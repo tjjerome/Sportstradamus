@@ -305,6 +305,18 @@ def test_a_change_with_no_served_leg_on_one_side_of_its_date_is_not_fitted(date)
     pd.testing.assert_frame_equal(table, live_fit.fit(offers))
 
 
+def test_a_change_leaves_a_group_with_no_served_leg_as_it_was():
+    # Every leg withheld: the change has no served leg to price, or to count its prior from.
+    withheld = _settled(
+        np.random.default_rng(20), 20_000, book_class="C", fallback_share=1.0, w_fb=0.4
+    )
+    change = {"league": "NHL", "date": "2026-10-29", "note": ""}
+
+    table = live_fit.fit(withheld, changes=[change])
+
+    pd.testing.assert_frame_equal(table, live_fit.fit(withheld))
+
+
 def test_a_registered_change_widens_the_bound_on_the_model_weight():
     offers, change = _improved_two_weeks_in(np.random.default_rng(18), per_day=1_000)
 
