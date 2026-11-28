@@ -5,11 +5,10 @@ offer's Over hits: each pick kind has its own level and slope, an app's kinds sh
 weights on the books and the model, and a registered model change earns its own model weight
 from its date (docs/handoffs/profit-engine.md 5.1; the estimator and its evidence are
 docs/archive/researcher_ev_fit.md and researcher_ev_fit_revision.md). ``fit`` estimates the
-table, ``score``
-prices offers with it on the side the model took, and ``walk_forward`` prices each game date
-from earlier dates only. ``fit_gain`` and ``ev_bands`` read priced offers against their
-outcomes, for the fit's acceptance tests and kill lines. ``picks`` ranks priced offers by
-``EV`` to flag the board's picks (docs/handoffs/profit-engine.md 5.3). Pure.
+table, ``score`` prices offers with it on the side the model took, and ``walk_forward`` prices each
+game date from earlier dates only. ``fit_gain`` and ``ev_bands`` read priced offers against their
+outcomes, for the fit's acceptance tests and kill lines. ``picks`` ranks priced offers by ``EV`` to
+flag the board's picks (docs/handoffs/profit-engine.md 5.3). Pure.
 
 Offers are read under history's column names: ``League``, ``Platform``, ``Payout Over`` and
 ``Payout Under`` (full decimal payouts, 0 on a side the app did not post), ``Bet``,
@@ -230,7 +229,7 @@ def fit(
         lately = served & (day > day.max() - np.timedelta64(CHANGE_RATE_DAYS, "D"))
         for change in changes:
             since = served & (day >= np.datetime64(change["date"]))
-            if change["league"] == league and since.any() and (served & ~since).any():
+            if change["league"] == league and 0 < since.sum() < served.sum():
                 keys.append((None, "w_model"))
                 design.append(np.where(since, legs["w_model"], 0.0))
                 priors.append(CHANGE_PRIOR_SHARE * lately.sum())
