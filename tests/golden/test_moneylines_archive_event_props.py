@@ -32,6 +32,7 @@ from datetime import datetime
 import pytest
 
 from sportstradamus import moneylines
+from sportstradamus.helpers.distributions import ONE_SIDED_JUICE
 
 _PROPS = {"NBA": {"player_points": "PTS"}}
 
@@ -256,3 +257,20 @@ def test_a_side_listed_twice_prices_one_sided_not_as_a_pair(monkeypatch) -> None
     assert line == rung_line == 0.5
     assert under == pytest.approx(1 - rung_over)
     assert under > 0.8
+
+
+def test_a_lone_under_at_a_near_certain_price_flips_to_a_long_shot_over() -> None:
+    """A lone Under at 1.004 is an Over at 251.0, a quarter of a percent after the juice.
+
+    The flipped price is 100 or more whenever the Under is 1.0101 or shorter, so this rung
+    is priced by the same rule as a posted long shot.
+    """
+    rows = [
+        {"name": "Over", "price": 4.0, "point": 0.5},
+        {"name": "Under", "price": 1.004, "point": 2.5},
+    ]
+
+    rungs = dict(moneylines._devig_ladder(rows))
+
+    assert rungs[0.5] == pytest.approx(1 / 4.0 / ONE_SIDED_JUICE)
+    assert rungs[2.5] == pytest.approx(1 / 251.0 / ONE_SIDED_JUICE)

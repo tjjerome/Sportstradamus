@@ -10,8 +10,7 @@ Split into submodules by concern:
 * :mod:`sportstradamus.helpers.distributions` — the distributional math
   that the model/bookmaker fusion runs on: ``get_ev``, ``get_odds``,
   ``fused_loc``, ``set_model_start_values``, ``decode_predictive_mean``,
-  ``apply_temperature``, plus the smaller odds-conversion and ``no_vig_odds``
-  helpers.
+  ``apply_temperature``, plus the smaller ``no_vig_odds`` helper.
 * :mod:`sportstradamus.helpers.scraping` — the ``Scrape`` HTTP client with
   ScrapeOps-managed header rotation.
 * :mod:`sportstradamus.helpers.archive` — the ``Archive`` singleton that
@@ -79,10 +78,8 @@ from sportstradamus.helpers.distributions import (
     leg_kind,
     negbin_crps,
     no_vig_odds,
-    odds_to_prob,
     platform_payout,
     predictive_std,
-    prob_to_odds,
     set_model_start_values,
     shape_from_moments,
     skewnorm_crps,
@@ -139,10 +136,8 @@ __all__ = [
     "nhl_goalies",
     "no_vig_odds",
     "odds_api",
-    "odds_to_prob",
     "platform_payout",
     "predictive_std",
-    "prob_to_odds",
     "remove_accents",
     "requests",
     "set_model_start_values",

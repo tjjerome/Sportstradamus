@@ -12,12 +12,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from sportstradamus.helpers.distributions import no_vig_odds
+from sportstradamus.helpers.distributions import ONE_SIDED_JUICE, no_vig_odds
 
 
 def test_power_devig_matches_proportional_at_even_money():
-    # Two-sided callers pass decimal odds (a negative American ``under`` trips the
-    # one-sided branch); symmetric decimal -> 0.5 on both methods.
     assert no_vig_odds(1.909, 1.909, method="power") == pytest.approx([0.5, 0.5], abs=1e-9)
 
 
@@ -39,3 +37,13 @@ def test_power_devig_leaves_the_body_proportional():
     assert no_vig_odds(over_dec, under_dec, method="power") == pytest.approx(
         no_vig_odds(over_dec, under_dec), abs=1e-12
     )
+
+
+def test_a_price_of_100_or_more_is_a_long_shot_not_american_odds():
+    """Every caller passes decimal prices, and 200 to 1 posts as 201.0.
+
+    Read as American +201 it priced .31: every rung a book quoted at 100.0 or longer was
+    archived near a third, where the book says under one in a hundred.
+    """
+    assert no_vig_odds(201.0)[0] == pytest.approx(1 / 201.0 / ONE_SIDED_JUICE)
+    assert no_vig_odds(151.0, 1.004)[0] == pytest.approx((1 / 151.0) / (1 / 151.0 + 1 / 1.004))

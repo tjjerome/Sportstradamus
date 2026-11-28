@@ -2,9 +2,9 @@
 
 Three related jobs live here:
 
-1. **Odds-space conversion**: ``odds_to_prob`` / ``prob_to_odds`` /
-   ``no_vig_odds`` convert between American odds and raw probabilities and
-   strip the bookmaker's hold ("vig") so both sides sum to 1.
+1. **Odds-space conversion**: ``no_vig_odds`` turns decimal prices into
+   probabilities and strips the bookmaker's hold ("vig") so both sides sum
+   to 1.
 2. **Distribution inversion**: ``get_ev`` solves for the base-distribution
    mean that matches a (line, under-probability) pair under a given
    distribution family. ``get_odds`` runs the forward direction — given a
@@ -99,26 +99,14 @@ _SHAPE_FLOOR = 1e-6
 _BLEND_MODEL_SCALE_FLOOR = 0.8
 
 
-def odds_to_prob(odds):
-    """Convert American odds to an implied probability."""
-    if odds > 0:
-        return 100 / (odds + 100)
-    odds = -odds
-    return odds / (odds + 100)
-
-
-def prob_to_odds(p):
-    """Convert a probability to American odds (integer-rounded)."""
-    if p < 0.5:
-        return int(np.round((1 - p) / p * 100))
-    return int(np.round((p / (1 - p)) * -100))
-
-
 # Power de-vig applies only to lopsided quotes; on the body (near even money) it
 # is numerically identical to the proportional method, so gating it there is free.
 _DEVIG_LOPSIDED_FLAG = 0.3
 # Bracket ceiling for the power-exponent root-find; k stays near 1 for real vigs.
 _DEVIG_POWER_MAX = 50.0
+
+# The overround assumed on a line with one side posted: a conservative 6.5 % vig.
+ONE_SIDED_JUICE = 1.0652
 
 
 def _power_devig_exponent(o: float, u: float) -> float:
@@ -131,10 +119,10 @@ def _power_devig_exponent(o: float, u: float) -> float:
 def no_vig_odds(over, under=None, method="proportional"):
     """Return ``[p_over, p_under]`` with the bookmaker's hold removed.
 
-    Accepts either American odds (``|x| >= 100``) or decimal odds. When
-    ``under`` is omitted, the caller is treated as offering a one-sided
-    line; we fabricate an under from a conservative 6.5% vig assumption
-    so the two-sided math still works.
+    Prices are decimal odds, as every caller holds them: a price of 100 or more
+    is a long shot. When ``under`` is omitted, the caller is treated as offering
+    a one-sided line; we fabricate an under from a conservative 6.5% vig
+    assumption so the two-sided math still works.
 
     ``method="power"`` switches lopsided two-sided quotes (``|p_over - 0.5| >
     _DEVIG_LOPSIDED_FLAG``) to the power (logarithmic) de-vig, which corrects
@@ -142,13 +130,12 @@ def no_vig_odds(over, under=None, method="proportional"):
     every one-sided line stay on the proportional default (identical at even
     money).
     """
-    o = odds_to_prob(over) if np.abs(over) >= 100 else 1 / over
+    o = 1 / over
     if under is None or under <= 0:
-        juice = 1.0652
-        u = juice - o
-        return [o / juice, u / juice]
+        u = ONE_SIDED_JUICE - o
+        return [o / ONE_SIDED_JUICE, u / ONE_SIDED_JUICE]
 
-    u = odds_to_prob(under) if np.abs(under) >= 100 else 1 / under
+    u = 1 / under
     if method == "power" and np.abs(o / (o + u) - 0.5) > _DEVIG_LOPSIDED_FLAG:
         k = _power_devig_exponent(o, u)
         return [o**k, u**k]
