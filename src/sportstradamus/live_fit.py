@@ -39,7 +39,7 @@ MIN_FIT_LEGS = 400
 # The trailing game dates a fit reads.
 FIT_WINDOW_DAYS = 90
 # The prior on a registered change's model weight is worth this share of the fit's served legs
-# over its last CHANGE_RATE_DAYS: an eighth of four weeks, 3.5 days of legs. A true step in the
+# over their last CHANGE_RATE_DAYS: an eighth of four weeks, 3.5 days of legs. A true step in the
 # model's weight then shows k / (k + 3.5) of itself k days in: two thirds at one week, four
 # fifths at two, nine tenths at four (docs/archive/researcher_ev_fit_revision.md 1).
 CHANGE_PRIOR_SHARE = 1 / 8
@@ -195,7 +195,7 @@ def fit(
     ``changes`` are the registered model changes, each a ``league`` and the first game ``date``
     its changed models scored. In that league's fits the served legs from the date on carry a
     second model weight, held at zero by a prior worth ``CHANGE_PRIOR_SHARE`` of the fit's
-    served legs over its last ``CHANGE_RATE_DAYS``: the changed model starts from the old
+    served legs over their last ``CHANGE_RATE_DAYS``: the changed model starts from the old
     weight and earns the rest. A change with no served leg on one side of its date is not
     fitted.
 
@@ -226,10 +226,12 @@ def fit(
         keys, design, priors = list(columns), list(columns.values()), [prior_legs] * len(columns)
         day = pd.to_datetime(legs["Date"]).to_numpy()
         served = legs["w_model"].to_numpy() != 0
-        lately = served & (day > day.max() - np.timedelta64(CHANGE_RATE_DAYS, "D"))
         for change in changes:
             since = served & (day >= np.datetime64(change["date"]))
             if change["league"] == league and 0 < since.sum() < served.sum():
+                # From the last served date, not the fit's: withheld legs may run on past it.
+                rate_from = day[served].max() - np.timedelta64(CHANGE_RATE_DAYS, "D")
+                lately = served & (day > rate_from)
                 keys.append((None, "w_model"))
                 design.append(np.where(since, legs["w_model"], 0.0))
                 priors.append(CHANGE_PRIOR_SHARE * lately.sum())

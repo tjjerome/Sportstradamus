@@ -266,6 +266,21 @@ def test_a_change_is_held_by_an_eighth_of_four_weeks_of_served_legs():
     assert with_older["w_model_change"] == pytest.approx(earned["w_model_change"], abs=0.03)
 
 
+def test_a_change_is_held_by_the_served_legs_own_last_four_weeks():
+    rng = np.random.default_rng(19)
+    offers, change = _improved_two_weeks_in(rng, per_day=4_000)
+    # Every cell withheld from the day after the last served leg, for five weeks.
+    withheld = _later(_settled(rng, 35_000, book_class="C", fallback_share=1.0, dates=35), 54)
+
+    earned = _stratum(live_fit.fit(offers, changes=[change]), book_class="C")
+    then_withheld = _stratum(
+        live_fit.fit(pd.concat([offers, withheld], ignore_index=True), changes=[change]),
+        book_class="C",
+    )
+
+    assert then_withheld["w_model_change"] == pytest.approx(earned["w_model_change"], abs=0.03)
+
+
 def test_a_change_is_earned_in_its_own_league_only():
     rng = np.random.default_rng(15)
     offers, change = _improved_two_weeks_in(rng, per_day=1_000)

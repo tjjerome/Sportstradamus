@@ -155,7 +155,7 @@ that the Over hits:
   `{league, date, note}`, `date` the first game date the changed models scored. From that date
   the league's served legs carry a second model-weight column; the table's `w_model` is the sum
   of the two, with the change's part in `w_model_change`. Its prior is worth an eighth of the
-  fit's served legs over its last 28 days (`live_fit.CHANGE_PRIOR_SHARE`), 3.5 days of legs: a
+  fit's served legs over their last 28 days (`live_fit.CHANGE_PRIOR_SHARE`), 3.5 days of legs: a
   true step in the model's weight shows two thirds of itself a week in, four fifths at two
   weeks and nine tenths at four. With nothing registered the fit is the slow one above, which
   shows none of a step at two weeks. A line goes in when a send changes what a served model
