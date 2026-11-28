@@ -260,7 +260,7 @@ def test_a_side_listed_twice_prices_one_sided_not_as_a_pair(monkeypatch) -> None
 
 
 def test_a_lone_under_at_a_near_certain_price_flips_to_a_long_shot_over() -> None:
-    """A lone Under at 1.004 is an Over at 251.0, a quarter of a percent after the juice.
+    """A lone Under at 1.004 is an Over at 251.0, priced .0037 after the juice.
 
     The flipped price is 100 or more whenever the Under is 1.0101 or shorter, so this rung
     is priced by the same rule as a posted long shot.

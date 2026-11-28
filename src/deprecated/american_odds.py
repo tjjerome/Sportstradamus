@@ -1,7 +1,6 @@
 # ARCHIVED 2026-11-28 from src/sportstradamus/helpers/distributions.py
-# Reason: American-odds conversions with no caller. no_vig_odds used odds_to_prob for any
-#         price of 100 or more, which misread long decimal prices; every caller holds
-#         decimal prices, so it now reads them as such. prob_to_odds had no caller before.
+# Reason: no_vig_odds now reads every price as decimal (it took a decimal price of 100 or
+#         more for American odds), so odds_to_prob lost its one caller; prob_to_odds had none.
 # Last live SHA: a0ff9581
 # Original imports (now unresolved here):
 #   import numpy as np
