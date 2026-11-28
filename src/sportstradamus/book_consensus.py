@@ -76,7 +76,7 @@ def one_sided(p_over: np.ndarray) -> np.ndarray:
 def quote_weights(
     books: Sequence[str], p_over: np.ndarray, market: str, table: LeagueWeights
 ) -> np.ndarray:
-    """Each quote's weight in its line's mean: its book's for the quote's side, tilted by ``market``.
+    """Each quote's weight in its line's mean: its book's for its side, tilted by ``market``.
 
     A book the table does not name weighs as ``OTHER_BOOK``; a market it does not name tilts
     no book.
@@ -105,14 +105,17 @@ def fit(quotes: pd.DataFrame) -> LeagueWeights:
     """One league's table, from its books' graded quotes.
 
     ``quotes`` has a row a quote: ``line_id`` (the prop-line it prices), ``market``, ``book``,
-    ``p_over`` and ``hit`` (1.0 when the line's Over hit, 0.0 when it did not). A quote beyond
-    ``QUOTE_CLIP`` is left out, and a book with fewer than ``MIN_BOOK_QUOTES`` is fitted as
-    ``OTHER_BOOK``.
+    ``p_over`` and ``hit`` (1.0 when the line's Over hit, 0.0 when it did not). A quote closer
+    than ``QUOTE_CLIP`` to 0 or 1 is left out, and a book with fewer than ``MIN_BOOK_QUOTES`` is
+    fitted as ``OTHER_BOOK``.
 
     The terms maximise the likelihood of the outcomes under each line's weighted mean. A
     line's price moves only with its own books' weights against one another, so the ridges
     settle the common level, and they return even weights where the outcomes do not tell
     the books apart.
+
+    Returns:
+        The table, in log-weights with every term within ``MAX_LOG_WEIGHT`` of zero.
     """
     quotes = quotes[quotes["p_over"].between(QUOTE_CLIP, 1 - QUOTE_CLIP)]
     counts = quotes["book"].map(quotes["book"].value_counts())
@@ -123,12 +126,12 @@ def fit(quotes: pd.DataFrame) -> LeagueWeights:
     hit = quotes["hit"].to_numpy(float)[~pd.Series(line).duplicated().to_numpy()]
     quote = quotes["p_over"].to_numpy(float)
     book = np.searchsorted(books, fitted_book)
-    # A quote reads two terms: its book's for its side, and its market's tilt for its book.
+    # The terms run each book's two (two-sided, one-sided), then each market's tilt per book;
+    # a quote reads two of them: its book's for its side, and its market's tilt for its book.
+    tilt_start = len(books) * 2
     own = book * 2 + one_sided(quote)
-    tilt = len(books) * 2 + np.searchsorted(markets, quotes["market"]) * len(books) + book
-    ridge = np.r_[
-        np.full(len(books) * 2, BOOK_RIDGE), np.full(len(markets) * len(books), TILT_RIDGE)
-    ]
+    tilt = tilt_start + np.searchsorted(markets, quotes["market"]) * len(books) + book
+    ridge = np.r_[np.full(tilt_start, BOOK_RIDGE), np.full(len(markets) * len(books), TILT_RIDGE)]
 
     def penalized_loss(terms: np.ndarray) -> tuple[float, np.ndarray]:
         weight = np.exp(terms[own] + terms[tilt])
@@ -149,8 +152,8 @@ def fit(quotes: pd.DataFrame) -> LeagueWeights:
         method="L-BFGS-B",
         bounds=[(-MAX_LOG_WEIGHT, MAX_LOG_WEIGHT)] * len(ridge),
     ).x
-    by_book = terms[: len(books) * 2].reshape(-1, 2)
-    by_market = terms[len(books) * 2 :].reshape(len(markets), -1)
+    by_book = terms[:tilt_start].reshape(-1, 2)
+    by_market = terms[tilt_start:].reshape(len(markets), -1)
     return {
         "book": dict(zip(books, by_book.tolist(), strict=True)),
         "market": {

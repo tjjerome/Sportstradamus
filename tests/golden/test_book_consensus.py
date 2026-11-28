@@ -10,7 +10,8 @@ from sportstradamus.helpers.distributions import ONE_SIDED_JUICE, no_vig_odds
 from sportstradamus.moneylines import LEAGUES_OF_INTEREST
 from tests.conftest import BLANK_CONSENSUS as BLANK
 
-# A two-sided quote and the two ways a book posts one side of a rung.
+# A two-sided quote and the two ways a book posts one side of a rung: a lone Over, and a lone
+# Under at 1.6, which ``moneylines._devig_ladder`` flips to the Over price 1.6 / 0.6.
 TWO_SIDED = no_vig_odds(1.87, 1.95)[0]
 LONE_OVER = no_vig_odds(1.87)[0]
 LONE_UNDER = no_vig_odds(1.6 / 0.6)[0]
@@ -195,5 +196,4 @@ def test_the_committed_tables_weigh_every_league_the_board_scores():
         tilts = [tilt for market in table["market"].values() for tilt in market.values()]
         terms = np.r_[np.ravel([*table["book"].values()]), tilts]
         assert np.isfinite(terms).all()
-        # Past this one book is the whole mean.
-        assert np.abs(terms).max() <= 4.0
+        assert np.abs(terms).max() <= book_consensus.MAX_LOG_WEIGHT

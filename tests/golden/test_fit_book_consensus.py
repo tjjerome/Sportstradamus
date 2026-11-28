@@ -33,7 +33,7 @@ def one_game(monkeypatch):
     )
 
 
-def _graded(rows: list[tuple], league: str = "NHL") -> pd.DataFrame:
+def _graded(rows: list[tuple]) -> pd.DataFrame:
     """The graded quotes of a ladder holding ``rows``, in a fixed order.
 
     A row is (market, entity, book, line, p_over, observed_at), all on the one game.
@@ -57,7 +57,7 @@ def _graded(rows: list[tuple], league: str = "NHL") -> pd.DataFrame:
     connection = duckdb.connect()
     connection.execute(_SCHEMA_DDL)
     connection.execute("INSERT INTO ladder SELECT * FROM quotes")
-    graded = fit_book_consensus.graded_quotes(connection, league)
+    graded = fit_book_consensus.graded_quotes(connection, "NHL")
     return graded.sort_values(["market", "book", "p_over"]).reset_index(drop=True)
 
 
