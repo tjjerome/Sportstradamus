@@ -494,7 +494,17 @@ defect fixes never stop.
   against each other live. The weights `fit_book_weights` writes for the consensus line
   (`book_weights.json`) are a different fit: put in this pool they lose to the plain mean in
   NFL, NHL and MLB (+4.8, +4.4 and +6.6, intervals clear of zero), with one book carrying a
-  market's mean. They stay until the consensus line moves to this pool. Traps the study met:
+  market's mean. They stay until the consensus line moves to this pool. The fit concentrates
+  where the outcomes name one book. In the table of 2026-11-28 a FanDuel two-sided quote weighs
+  9 to 18 times the middle book in NBA (a DraftKings one-sided one 8 to 12) and a Fanatics
+  one-sided quote 11 to 20 times in NHL, so a line they price sits close to that one quote and
+  their bad quote moves it almost whole; MLB tops out near 6, NFL at 2.3, WNBA at 1.8. On NHL
+  goals the reason shows: where Fanatics sits a fifth or more under the other books (2,400 lines
+  of the window) it says .04 to .06, they say .07 to .08, and .043 hit; the other books' long
+  shots come out of the flat devig high. NBA's weights rest on last spring's alternate rungs,
+  and on the season's own lines, nearly all two-sided, the weighted and the plain mean score
+  alike (+0.5 [−0.7, +1.4] per 10,000 over the four weeks to 11-21, weights fitted before
+  them). Traps the study met:
   a ridge heavy enough to return even weights hides unequal books (the first read's "weights
   add under 1" was that); book prices in the `odds` table from before 2026-07-11 are
   re-decoded, not native; a one-sided quote is recognised by the two-decimal price left after
