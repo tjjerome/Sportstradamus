@@ -106,6 +106,7 @@ _DEVIG_LOPSIDED_FLAG = 0.3
 _DEVIG_POWER_MAX = 50.0
 
 # The overround assumed on a line with one side posted: a conservative 6.5 % vig.
+# ``book_consensus.one_sided`` recognises such a quote in the archive by it.
 ONE_SIDED_JUICE = 1.0652
 
 

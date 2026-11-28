@@ -1,0 +1,858 @@
+{
+ "fitted": {
+  "MLB": {
+   "from": "2026-08-06",
+   "through": "2026-10-28",
+   "lines": 118890
+  },
+  "NBA": {
+   "from": "2026-04-20",
+   "through": "2026-11-21",
+   "lines": 126556
+  },
+  "NFL": {
+   "from": "2026-01-12",
+   "through": "2026-11-15",
+   "lines": 26755
+  },
+  "NHL": {
+   "from": "2026-05-18",
+   "through": "2026-11-25",
+   "lines": 48598
+  },
+  "WNBA": {
+   "from": "2026-07-20",
+   "through": "2026-10-31",
+   "lines": 15664
+  }
+ },
+ "leagues": {
+  "MLB": {
+   "book": {
+    "betmgm": [
+     0.1216,
+     1.1641
+    ],
+    "betonlineag": [
+     -0.2461,
+     -0.0082
+    ],
+    "betrivers": [
+     0.0252,
+     0.1781
+    ],
+    "bovada": [
+     -0.6201,
+     0.9852
+    ],
+    "draftkings": [
+     0.0834,
+     0.0
+    ],
+    "fanatics": [
+     0.6884,
+     -0.4343
+    ],
+    "fanduel": [
+     0.1065,
+     -0.7408
+    ],
+    "mybookieag": [
+     -0.0973,
+     0.0
+    ],
+    "other": [
+     0.0,
+     0.0
+    ],
+    "williamhill_us": [
+     -0.5211,
+     -0.6844
+    ]
+   },
+   "market": {
+    "batter strikeouts": {
+     "betmgm": 0.0,
+     "betonlineag": 0.0,
+     "betrivers": 0.0,
+     "bovada": 0.0,
+     "draftkings": 0.0,
+     "fanatics": 0.0,
+     "fanduel": 0.0,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "doubles": {
+     "betmgm": -0.5995,
+     "betonlineag": 0.0,
+     "betrivers": 0.0,
+     "bovada": 0.3167,
+     "draftkings": 0.2912,
+     "fanatics": -0.009,
+     "fanduel": 0.0,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "hits": {
+     "betmgm": 0.031,
+     "betonlineag": -0.0203,
+     "betrivers": 0.2438,
+     "bovada": 0.0,
+     "draftkings": -0.2257,
+     "fanatics": -0.0288,
+     "fanduel": 0.0,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "hits allowed": {
+     "betmgm": 0.0849,
+     "betonlineag": 0.0,
+     "betrivers": 0.0,
+     "bovada": 0.0144,
+     "draftkings": 0.0107,
+     "fanatics": -0.1099,
+     "fanduel": 0.0,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "hits+runs+rbi": {
+     "betmgm": 0.5743,
+     "betonlineag": -0.1315,
+     "betrivers": 0.0,
+     "bovada": -0.1729,
+     "draftkings": -0.2561,
+     "fanatics": 0.0548,
+     "fanduel": 0.0,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": -0.0686
+    },
+    "home runs": {
+     "betmgm": 0.0,
+     "betonlineag": 0.0,
+     "betrivers": 0.2277,
+     "bovada": 0.0,
+     "draftkings": 0.0,
+     "fanatics": 0.0,
+     "fanduel": 0.0,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": -0.2277
+    },
+    "pitcher strikeouts": {
+     "betmgm": -0.0148,
+     "betonlineag": 0.0538,
+     "betrivers": 0.0082,
+     "bovada": 0.0107,
+     "draftkings": -0.1168,
+     "fanatics": 0.0187,
+     "fanduel": 0.0438,
+     "mybookieag": -0.0035,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "pitcher win": {
+     "betmgm": 0.0,
+     "betonlineag": -0.0816,
+     "betrivers": 0.0,
+     "bovada": 0.0134,
+     "draftkings": 0.1425,
+     "fanatics": -0.0742,
+     "fanduel": 0.0,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "pitching outs": {
+     "betmgm": 0.0032,
+     "betonlineag": 0.008,
+     "betrivers": -0.0264,
+     "bovada": -0.0018,
+     "draftkings": -0.0856,
+     "fanatics": 0.0942,
+     "fanduel": -0.0091,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0175
+    },
+    "rbi": {
+     "betmgm": -0.1501,
+     "betonlineag": 0.0,
+     "betrivers": -0.6192,
+     "bovada": 0.0,
+     "draftkings": 0.7362,
+     "fanatics": 0.0332,
+     "fanduel": 0.0,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "runs": {
+     "betmgm": -0.2045,
+     "betonlineag": 0.0,
+     "betrivers": 0.0,
+     "bovada": 0.0,
+     "draftkings": 0.2045,
+     "fanatics": 0.0,
+     "fanduel": 0.0,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "runs allowed": {
+     "betmgm": 0.1044,
+     "betonlineag": 0.0,
+     "betrivers": 0.0,
+     "bovada": 0.0413,
+     "draftkings": -0.1801,
+     "fanatics": 0.0343,
+     "fanduel": 0.0,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "singles": {
+     "betmgm": 0.1937,
+     "betonlineag": 0.0,
+     "betrivers": 0.0,
+     "bovada": 0.0,
+     "draftkings": -0.244,
+     "fanatics": 0.0503,
+     "fanduel": 0.0,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "stolen bases": {
+     "betmgm": 0.4767,
+     "betonlineag": 0.0,
+     "betrivers": 0.0,
+     "bovada": 0.0,
+     "draftkings": -0.109,
+     "fanatics": -0.1215,
+     "fanduel": -0.246,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "total bases": {
+     "betmgm": -0.0709,
+     "betonlineag": 0.0869,
+     "betrivers": 0.2327,
+     "bovada": -0.1115,
+     "draftkings": -0.1695,
+     "fanatics": 0.1087,
+     "fanduel": 0.0,
+     "mybookieag": -0.0286,
+     "other": 0.0,
+     "williamhill_us": -0.0478
+    },
+    "triples": {
+     "betmgm": 0.0,
+     "betonlineag": 0.0,
+     "betrivers": 0.0,
+     "bovada": 0.0,
+     "draftkings": 0.0,
+     "fanatics": 0.0,
+     "fanduel": 0.0,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "walks": {
+     "betmgm": 0.0,
+     "betonlineag": 0.0,
+     "betrivers": 0.0,
+     "bovada": 0.0,
+     "draftkings": 0.0411,
+     "fanatics": 0.0348,
+     "fanduel": 0.0,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": -0.0759
+    },
+    "walks allowed": {
+     "betmgm": 0.0,
+     "betonlineag": 0.0,
+     "betrivers": 0.0,
+     "bovada": 0.0116,
+     "draftkings": -0.0116,
+     "fanatics": 0.0,
+     "fanduel": 0.0,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    }
+   }
+  },
+  "NBA": {
+   "book": {
+    "betmgm": [
+     -0.2455,
+     -0.0741
+    ],
+    "betonlineag": [
+     -0.2021,
+     -1.3811
+    ],
+    "betrivers": [
+     -0.7157,
+     -0.8963
+    ],
+    "bovada": [
+     0.7707,
+     -0.4773
+    ],
+    "draftkings": [
+     -0.06,
+     2.146
+    ],
+    "fanatics": [
+     0.1098,
+     0.0522
+    ],
+    "fanduel": [
+     2.2711,
+     0.4698
+    ],
+    "mybookieag": [
+     0.0,
+     -1.3274
+    ],
+    "other": [
+     0.1082,
+     0.0
+    ],
+    "williamhill_us": [
+     0.2814,
+     -0.8304
+    ]
+   },
+   "market": {
+    "AST": {
+     "betmgm": 0.0745,
+     "betonlineag": -0.0429,
+     "betrivers": 0.1169,
+     "bovada": -0.1788,
+     "draftkings": -0.0424,
+     "fanatics": -0.0565,
+     "fanduel": 0.1472,
+     "mybookieag": 0.0034,
+     "other": 0.0057,
+     "williamhill_us": -0.0269
+    },
+    "BLK": {
+     "betmgm": -0.0169,
+     "betonlineag": 0.0,
+     "betrivers": 0.0,
+     "bovada": -0.03,
+     "draftkings": 0.0662,
+     "fanatics": 0.0,
+     "fanduel": -0.0192,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "BLST": {
+     "betmgm": 0.0,
+     "betonlineag": 0.0,
+     "betrivers": 0.0,
+     "bovada": 0.0,
+     "draftkings": -0.0591,
+     "fanatics": 0.0591,
+     "fanduel": 0.0,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "FG3M": {
+     "betmgm": 0.1073,
+     "betonlineag": -0.2098,
+     "betrivers": -0.1026,
+     "bovada": 0.0645,
+     "draftkings": 0.0944,
+     "fanatics": -0.0139,
+     "fanduel": 0.2027,
+     "mybookieag": -0.1264,
+     "other": 0.0073,
+     "williamhill_us": -0.0236
+    },
+    "PA": {
+     "betmgm": 0.06,
+     "betonlineag": 0.0,
+     "betrivers": -0.1401,
+     "bovada": 0.167,
+     "draftkings": -0.0133,
+     "fanatics": 0.0,
+     "fanduel": -0.0736,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "PR": {
+     "betmgm": -0.0937,
+     "betonlineag": 0.0,
+     "betrivers": -0.1266,
+     "bovada": -0.0102,
+     "draftkings": 0.0383,
+     "fanatics": 0.0,
+     "fanduel": 0.1923,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "PRA": {
+     "betmgm": -0.1007,
+     "betonlineag": 0.0498,
+     "betrivers": -0.0608,
+     "bovada": -0.0197,
+     "draftkings": 0.1025,
+     "fanatics": 0.0046,
+     "fanduel": 0.0243,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "PTS": {
+     "betmgm": 0.0119,
+     "betonlineag": -0.4067,
+     "betrivers": -0.1418,
+     "bovada": -0.0759,
+     "draftkings": 0.1552,
+     "fanatics": 0.1653,
+     "fanduel": 0.6222,
+     "mybookieag": -0.254,
+     "other": 0.0165,
+     "williamhill_us": -0.0927
+    },
+    "RA": {
+     "betmgm": -0.0287,
+     "betonlineag": 0.0,
+     "betrivers": -0.0588,
+     "bovada": 0.1271,
+     "draftkings": 0.0343,
+     "fanatics": 0.0,
+     "fanduel": -0.0738,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "REB": {
+     "betmgm": -0.1201,
+     "betonlineag": 0.0834,
+     "betrivers": -0.0239,
+     "bovada": 0.0072,
+     "draftkings": 0.3707,
+     "fanatics": -0.1033,
+     "fanduel": -0.1145,
+     "mybookieag": -0.0663,
+     "other": 0.0065,
+     "williamhill_us": -0.0396
+    },
+    "STL": {
+     "betmgm": 0.0,
+     "betonlineag": 0.0,
+     "betrivers": 0.0,
+     "bovada": 0.0471,
+     "draftkings": -0.0534,
+     "fanatics": 0.0,
+     "fanduel": 0.0063,
+     "mybookieag": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    }
+   }
+  },
+  "NFL": {
+   "book": {
+    "betmgm": [
+     0.7214,
+     -0.1301
+    ],
+    "betonlineag": [
+     -0.2378,
+     -0.2173
+    ],
+    "betrivers": [
+     -0.0847,
+     -0.2509
+    ],
+    "bovada": [
+     0.0595,
+     -0.7551
+    ],
+    "draftkings": [
+     -0.454,
+     0.5226
+    ],
+    "fanatics": [
+     0.1572,
+     -0.0637
+    ],
+    "fanduel": [
+     0.189,
+     0.2094
+    ],
+    "other": [
+     0.0,
+     0.0
+    ],
+    "williamhill_us": [
+     0.0149,
+     0.3196
+    ]
+   },
+   "market": {
+    "attempts": {
+     "betmgm": -0.0004,
+     "betonlineag": 0.0112,
+     "betrivers": -0.0049,
+     "bovada": 0.0031,
+     "draftkings": -0.0134,
+     "fanatics": 0.0134,
+     "fanduel": -0.009,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "carries": {
+     "betmgm": 0.0764,
+     "betonlineag": 0.0461,
+     "betrivers": -0.0077,
+     "bovada": -0.0265,
+     "draftkings": -0.0632,
+     "fanatics": -0.0181,
+     "fanduel": -0.007,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "completions": {
+     "betmgm": 0.0021,
+     "betonlineag": -0.0161,
+     "betrivers": -0.0377,
+     "bovada": 0.0154,
+     "draftkings": 0.0072,
+     "fanatics": 0.0216,
+     "fanduel": 0.0076,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "interceptions": {
+     "betmgm": -0.0175,
+     "betonlineag": 0.0049,
+     "betrivers": 0.0195,
+     "bovada": -0.007,
+     "draftkings": 0.0096,
+     "fanatics": 0.0,
+     "fanduel": -0.0094,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "passing tds": {
+     "betmgm": 0.0675,
+     "betonlineag": 0.0004,
+     "betrivers": 0.0017,
+     "bovada": -0.0178,
+     "draftkings": -0.0052,
+     "fanatics": -0.021,
+     "fanduel": -0.0269,
+     "other": 0.0,
+     "williamhill_us": 0.0014
+    },
+    "passing yards": {
+     "betmgm": -0.0333,
+     "betonlineag": -0.0413,
+     "betrivers": -0.0799,
+     "bovada": 0.0157,
+     "draftkings": -0.1843,
+     "fanatics": -0.0123,
+     "fanduel": 0.1016,
+     "other": 0.0,
+     "williamhill_us": 0.2336
+    },
+    "qb yards": {
+     "betmgm": -0.0013,
+     "betonlineag": 0.0,
+     "betrivers": 0.0031,
+     "bovada": 0.0015,
+     "draftkings": 0.0007,
+     "fanatics": 0.0,
+     "fanduel": -0.004,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "receiving yards": {
+     "betmgm": -0.0089,
+     "betonlineag": 0.1046,
+     "betrivers": -0.0322,
+     "bovada": -0.0725,
+     "draftkings": 0.0567,
+     "fanatics": 0.0224,
+     "fanduel": -0.0471,
+     "other": 0.0,
+     "williamhill_us": -0.0228
+    },
+    "receptions": {
+     "betmgm": 0.1051,
+     "betonlineag": -0.1163,
+     "betrivers": -0.0083,
+     "bovada": -0.1321,
+     "draftkings": 0.1505,
+     "fanatics": 0.0213,
+     "fanduel": -0.0016,
+     "other": 0.0,
+     "williamhill_us": -0.0186
+    },
+    "rushing yards": {
+     "betmgm": 0.0346,
+     "betonlineag": -0.1042,
+     "betrivers": -0.068,
+     "bovada": -0.0009,
+     "draftkings": 0.1114,
+     "fanatics": 0.0253,
+     "fanduel": 0.0675,
+     "other": 0.0,
+     "williamhill_us": -0.0656
+    },
+    "tds": {
+     "betmgm": -0.0287,
+     "betonlineag": -0.041,
+     "betrivers": 0.0995,
+     "bovada": -0.0091,
+     "draftkings": -0.0566,
+     "fanatics": -0.0209,
+     "fanduel": 0.0729,
+     "other": 0.0,
+     "williamhill_us": -0.0161
+    },
+    "yards": {
+     "betmgm": 0.0012,
+     "betonlineag": 0.0,
+     "betrivers": 0.0027,
+     "bovada": -0.0023,
+     "draftkings": 0.0104,
+     "fanatics": 0.0,
+     "fanduel": -0.0121,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    }
+   }
+  },
+  "NHL": {
+   "book": {
+    "betmgm": [
+     -0.3975,
+     -0.1145
+    ],
+    "betonlineag": [
+     0.2171,
+     -0.3563
+    ],
+    "betrivers": [
+     0.0,
+     -0.6722
+    ],
+    "bovada": [
+     -0.5584,
+     -0.3306
+    ],
+    "draftkings": [
+     0.1805,
+     -0.1465
+    ],
+    "fanatics": [
+     0.0,
+     2.4141
+    ],
+    "fanduel": [
+     0.5908,
+     -0.1761
+    ],
+    "other": [
+     -0.0014,
+     0.0
+    ],
+    "williamhill_us": [
+     0.0868,
+     -0.7376
+    ]
+   },
+   "market": {
+    "assists": {
+     "betmgm": -0.2248,
+     "betonlineag": -0.0238,
+     "betrivers": 0.0,
+     "bovada": -0.0222,
+     "draftkings": 0.2326,
+     "fanatics": 0.0382,
+     "fanduel": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "blocked": {
+     "betmgm": 0.0148,
+     "betonlineag": 0.0,
+     "betrivers": 0.0,
+     "bovada": 0.0,
+     "draftkings": -0.0148,
+     "fanatics": 0.0,
+     "fanduel": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "goals": {
+     "betmgm": -0.0381,
+     "betonlineag": -0.0009,
+     "betrivers": -0.2288,
+     "bovada": -0.0339,
+     "draftkings": 0.0081,
+     "fanatics": 0.5819,
+     "fanduel": -0.0579,
+     "other": -0.0004,
+     "williamhill_us": -0.2303
+    },
+    "points": {
+     "betmgm": -0.069,
+     "betonlineag": -0.0823,
+     "betrivers": 0.0046,
+     "bovada": -0.0546,
+     "draftkings": 0.0731,
+     "fanatics": 0.1443,
+     "fanduel": 0.0,
+     "other": 0.0,
+     "williamhill_us": -0.016
+    },
+    "powerPlayPoints": {
+     "betmgm": 0.0336,
+     "betonlineag": 0.0,
+     "betrivers": 0.0,
+     "bovada": 0.0,
+     "draftkings": -0.0336,
+     "fanatics": 0.0,
+     "fanduel": 0.0,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "saves": {
+     "betmgm": -0.0058,
+     "betonlineag": -0.0379,
+     "betrivers": 0.0,
+     "bovada": -0.0207,
+     "draftkings": -0.0288,
+     "fanatics": 0.0,
+     "fanduel": 0.0933,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "shots": {
+     "betmgm": 0.1187,
+     "betonlineag": 0.098,
+     "betrivers": 0.0,
+     "bovada": -0.1651,
+     "draftkings": -0.2254,
+     "fanatics": 0.0406,
+     "fanduel": 0.1042,
+     "other": 0.0,
+     "williamhill_us": 0.0289
+    }
+   }
+  },
+  "WNBA": {
+   "book": {
+    "betonlineag": [
+     0.2549,
+     0.0165
+    ],
+    "betrivers": [
+     0.0,
+     0.2848
+    ],
+    "draftkings": [
+     -0.4567,
+     0.0
+    ],
+    "fanduel": [
+     -0.3824,
+     0.0
+    ],
+    "other": [
+     0.0,
+     0.0
+    ],
+    "williamhill_us": [
+     0.2829,
+     0.0
+    ]
+   },
+   "market": {
+    "AST": {
+     "betonlineag": 0.0492,
+     "betrivers": -0.0881,
+     "draftkings": -0.0531,
+     "fanduel": 0.0002,
+     "other": 0.0,
+     "williamhill_us": 0.0919
+    },
+    "FG3M": {
+     "betonlineag": 0.0597,
+     "betrivers": -0.1133,
+     "draftkings": 0.0174,
+     "fanduel": 0.0304,
+     "other": 0.0,
+     "williamhill_us": 0.0058
+    },
+    "PA": {
+     "betonlineag": 0.0,
+     "betrivers": -0.0238,
+     "draftkings": 0.0109,
+     "fanduel": 0.0129,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "PR": {
+     "betonlineag": 0.0,
+     "betrivers": 0.0144,
+     "draftkings": 0.0397,
+     "fanduel": -0.0541,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "PRA": {
+     "betonlineag": 0.0549,
+     "betrivers": 0.0672,
+     "draftkings": -0.1373,
+     "fanduel": 0.0152,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "PTS": {
+     "betonlineag": -0.1284,
+     "betrivers": 0.2968,
+     "draftkings": 0.0024,
+     "fanduel": -0.1109,
+     "other": 0.0,
+     "williamhill_us": -0.0598
+    },
+    "RA": {
+     "betonlineag": 0.0,
+     "betrivers": 0.031,
+     "draftkings": -0.0171,
+     "fanduel": -0.014,
+     "other": 0.0,
+     "williamhill_us": 0.0
+    },
+    "REB": {
+     "betonlineag": 0.0547,
+     "betrivers": -0.0892,
+     "draftkings": -0.0159,
+     "fanduel": -0.0068,
+     "other": 0.0,
+     "williamhill_us": 0.0573
+    }
+   }
+  }
+ }
+}
