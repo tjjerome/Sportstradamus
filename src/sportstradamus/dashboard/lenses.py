@@ -20,11 +20,11 @@ import pandas as pd
 
 from sportstradamus.helpers import platform_payout
 
-# "Sharp edges": about the fit's top leg in twenty...
+# "Sharp edges": about the fit's top leg in fifteen...
 _SHARP_EV = 0.93
 # ...that the book's own price also puts near the top.
 _SHARP_MARKET_EV = 0.95
-# "Consensus" and "Contrarian" read further down the fit's ranking, about its top leg in ten.
+# "Consensus" and "Contrarian" read further down the fit's ranking, about its top leg in seven.
 _RANKED_EV = 0.92
 _EV_BREAK_EVEN = 1.0
 # "Contrarian": the book's own return sits under this, four points below the fit's floor.

@@ -19,6 +19,7 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 from sportstradamus import live_fit, plays, realized
+from sportstradamus.helpers import model_changes
 from sportstradamus.helpers.io import HISTORY_PATH, PARLAY_HIST_DIR, _atomic_write_parquet
 from sportstradamus.training.scorecard import _CI_HIGH_PCT, _CI_LOW_PCT, _GATE1_N_BOOT
 
@@ -162,7 +163,9 @@ def main(
     if walk_forward:
         # A scoring run's prices go first: the walk joins its own under the same names, and
         # its picks replace the run's.
-        offers = live_fit.walk_forward(offers.drop(columns=live_fit.SCORE_COLS, errors="ignore"))
+        offers = live_fit.walk_forward(
+            offers.drop(columns=live_fit.SCORE_COLS, errors="ignore"), changes=model_changes
+        )
         offers["Pick"] = live_fit.picks(offers)
     sides = plays.posted_sides(offers)
     # Each table draws from its own generator, so a play added to the registry moves no bound

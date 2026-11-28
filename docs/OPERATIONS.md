@@ -244,6 +244,13 @@ changed on prod after it was copied down. Send between board runs, after one
 `prophecize` logs `OK` and well before the next starts, so no run reads half a
 send.
 
+A send that changes what a served model knows (a new input, target, anchor or `book_pull`
+value) gets a line in `data/config/model_changes.json`, committed with the push that follows
+it: `{"league": "NFL", "date": "<first game date the changed models score>", "note": "..."}`.
+From that date the EV fit reads the league's served legs with a second model weight that earns
+credit fast ([handoffs/profit-engine.md](handoffs/profit-engine.md) §5.1). The routine weekly
+retrain gets no line: a change that is not real costs noise while it is earned.
+
 Every file a send replaces is kept on prod in
 `~/league-send-backup/<LEAGUE>-<UTC stamp>/`, laid out like the data folder, so
 one command run on prod puts them all back:

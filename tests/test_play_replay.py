@@ -166,7 +166,7 @@ def test_the_fit_check_marks_by_the_lower_bound_and_prints_the_gain_scaled(tmp_p
     history = pd.DataFrame([pick | {"Player": name} for name in "ABC"], columns=HISTORY_COLS)
     history = history.assign(**{"Book Prob": np.nan, "Book Class": "C"})
     said = {"Fit Prob": 0.6, "Fit Prob Low": [0.55, 0.5, 0.45], "EV": 1.2}
-    monkeypatch.setattr(live_fit, "walk_forward", lambda offers: offers.assign(**said))
+    monkeypatch.setattr(live_fit, "walk_forward", lambda offers, changes: offers.assign(**said))
 
     result, out = _replay(tmp_path, history, "--walk-forward")
 

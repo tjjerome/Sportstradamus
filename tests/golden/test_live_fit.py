@@ -155,6 +155,152 @@ def test_the_prior_holds_a_term_by_the_legs_that_carry_it():
     assert 0 < row["w_fb"] < 0.35
 
 
+def _later(offers: pd.DataFrame, days: int) -> pd.DataFrame:
+    moved = pd.to_datetime(offers["Date"]) + pd.Timedelta(days=days)
+    return offers.assign(Date=moved.dt.strftime("%Y-%m-%d"))
+
+
+def test_an_apps_pick_kinds_share_their_weights():
+    rng = np.random.default_rng(11)
+    offers = pd.concat(
+        [
+            _settled(rng, 30_000, c=0.15, w_book=0.8, w_model=0.3),
+            _settled(rng, 30_000, even=False, c=-0.15, a1=0.25, w_book=0.8, w_model=0.3),
+        ],
+        ignore_index=True,
+    )
+
+    table = live_fit.fit(offers, prior_legs=1)
+    even, modified = _stratum(table), _stratum(table, kind="underdog_modified")
+
+    assert even["c"] == pytest.approx(0.15, abs=0.06)
+    assert modified["c"] == pytest.approx(-0.15, abs=0.06)
+    assert np.isnan(even["a1"])
+    assert modified["a1"] == pytest.approx(0.25, abs=0.1)
+    for term, truth in (("w_book", 0.8), ("w_model", 0.3)):
+        assert even[term] == modified[term]
+        assert even[term] == pytest.approx(truth, abs=4 * even[f"se_{term}"])
+    assert even["n_legs"] == modified["n_legs"] == 30_000
+
+
+def test_each_app_fits_its_own_weights():
+    rng = np.random.default_rng(12)
+    offers = pd.concat(
+        [
+            _settled(rng, 20_000, book_class="C", w_model=0.6),
+            _settled(rng, 20_000, platform="Sleeper", even=False, book_class="C", w_model=-0.2),
+        ],
+        ignore_index=True,
+    )
+
+    table = live_fit.fit(offers, prior_legs=1)
+
+    assert _stratum(table, book_class="C")["w_model"] == pytest.approx(0.6, abs=0.1)
+    assert _stratum(table, kind="sleeper", book_class="C")["w_model"] == pytest.approx(
+        -0.2, abs=0.1
+    )
+
+
+def test_a_thin_pick_kind_is_priced_with_its_apps_weights():
+    rng = np.random.default_rng(17)
+    thin = live_fit.MIN_FIT_LEGS // 4
+    offers = pd.concat(
+        [
+            _settled(rng, 20_000, book_class="C", w_model=0.6),
+            _settled(rng, thin, even=False, book_class="C", w_model=0.6),
+            _settled(rng, thin, platform="Sleeper", even=False, book_class="C", w_model=0.6),
+        ],
+        ignore_index=True,
+    )
+
+    table = live_fit.fit(offers, prior_legs=1)
+    modified = _stratum(table, kind="underdog_modified", book_class="C")
+
+    assert modified["n_legs"] == thin
+    assert modified["w_model"] == _stratum(table, book_class="C")["w_model"]
+    assert modified["w_model"] == pytest.approx(0.6, abs=0.1)
+    # Sleeper's few legs are another app's: they borrow nothing and stay under the floor.
+    assert "sleeper" not in table["kind"].tolist()
+
+
+def _improved_two_weeks_in(rng, *, per_day: int) -> tuple[pd.DataFrame, dict]:
+    """Class C legs whose model weight steps from 0 to 1 two weeks before the last date."""
+    before = _settled(rng, 40 * per_day, book_class="C", w_model=0.0, dates=40)
+    after = _later(_settled(rng, 14 * per_day, book_class="C", w_model=1.0, dates=14), 40)
+    change = {"league": "NHL", "date": after["Date"].min(), "note": "a better model"}
+    return pd.concat([before, after], ignore_index=True), change
+
+
+def test_a_registered_change_earns_the_model_weight_from_its_date():
+    offers, change = _improved_two_weeks_in(np.random.default_rng(13), per_day=4_000)
+
+    plain = _stratum(live_fit.fit(offers), book_class="C")
+    earned = _stratum(live_fit.fit(offers, changes=[change]), book_class="C")
+
+    # Unregistered, the two better weeks are averaged into the window.
+    assert plain["w_model"] < 0.35
+    assert np.isnan(plain["w_model_change"])
+    assert np.isnan(plain["se_w_model_change"])
+    # Registered, the legs before the date keep the old weight near where it was and the legs
+    # from it earn the new one: two weeks in, the weight a leg is priced with shows four fifths
+    # of the step.
+    assert earned["w_model"] == pytest.approx(0.8, abs=0.08)
+    assert earned["w_model_change"] > 0.6
+    assert earned["w_model"] - earned["w_model_change"] < 0.15
+    assert earned["se_w_model_change"] > 0
+
+
+def test_a_change_is_held_by_an_eighth_of_four_weeks_of_served_legs():
+    rng = np.random.default_rng(14)
+    offers, change = _improved_two_weeks_in(rng, per_day=4_000)
+    # Four times the legs on every date before the change's last four weeks leave the prior,
+    # and so the share earned, where it was.
+    older = _settled(rng, 120_000, book_class="C", w_model=0.0, dates=20)
+
+    earned = _stratum(live_fit.fit(offers, changes=[change]), book_class="C")
+    with_older = _stratum(
+        live_fit.fit(pd.concat([offers, older], ignore_index=True), changes=[change]),
+        book_class="C",
+    )
+
+    assert with_older["w_model_change"] == pytest.approx(earned["w_model_change"], abs=0.03)
+
+
+def test_a_change_is_earned_in_its_own_league_only():
+    rng = np.random.default_rng(15)
+    offers, change = _improved_two_weeks_in(rng, per_day=1_000)
+    other, _ = _improved_two_weeks_in(rng, per_day=1_000)
+    both = pd.concat([offers, other.assign(League="NBA")], ignore_index=True)
+
+    table = live_fit.fit(both, changes=[change])
+    plain = live_fit.fit(both)
+
+    assert _stratum(table, book_class="C")["w_model_change"] > 0.5
+    nba = _stratum(table, league="NBA", book_class="C")
+    assert np.isnan(nba["w_model_change"])
+    assert nba["w_model"] == _stratum(plain, league="NBA", book_class="C")["w_model"]
+
+
+@pytest.mark.parametrize("date", ["2026-10-09", "2027-01-01"])
+def test_a_change_with_no_served_leg_on_one_side_of_its_date_is_not_fitted(date):
+    offers, _ = _improved_two_weeks_in(np.random.default_rng(16), per_day=500)
+
+    table = live_fit.fit(offers, changes=[{"league": "NHL", "date": date, "note": ""}])
+
+    pd.testing.assert_frame_equal(table, live_fit.fit(offers))
+
+
+def test_a_registered_change_widens_the_bound_on_the_model_weight():
+    offers, change = _improved_two_weeks_in(np.random.default_rng(18), per_day=1_000)
+
+    plain = _stratum(live_fit.fit(offers), book_class="C")
+    earned = _stratum(live_fit.fit(offers, changes=[change]), book_class="C")
+
+    # Class C even picks fit a level and the model weight: a two-by-two covariance.
+    plain_cov, earned_cov = (np.reshape(row["cov"], (2, 2)) for row in (plain, earned))
+    assert earned_cov[1, 1] > plain_cov[1, 1]
+
+
 def test_score_with_no_fit_is_the_apps_fair_price():
     offers = pd.DataFrame(
         {

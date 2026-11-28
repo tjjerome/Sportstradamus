@@ -1,7 +1,7 @@
 """Lab EV Fit — the fit behind the board's EV, and every play's record.
 
-The nightly job fits EV's win chance per league, pick kind and class of sportsbook coverage
-(``live_fit.fit``) and grades each play's settled legs over its trailing window
+The nightly job fits EV's win chance per league, app and class of sportsbook coverage, one
+row a pick kind (``live_fit.fit``), and grades each play's settled legs over its trailing window
 (``plays.play_record``). This page shows both tables as the job wrote them.
 """
 
@@ -34,9 +34,11 @@ desk_only_notice()
 
 st.subheader("Fit weights")
 st.caption(
-    "One fit per league, pick kind and class of book coverage (A: a book prices the line; "
-    "B: books price only other lines; C: no book quotes the player). Each weight is zero where "
-    "EV's win chance is the app's own price, and blank where its fit has no such term."
+    "One fit per league, app and class of book coverage (A: a book prices the line; B: books "
+    "price only other lines; C: no book quotes the player). An app's pick kinds share the "
+    "Books, Model and Book stand-in weights; each keeps its own level and slope. Each weight "
+    "is zero where EV's win chance is the app's own price, and blank where its fit has no "
+    "such term."
 )
 fit = sport_filtered(load_live_fit())
 if fit.empty:

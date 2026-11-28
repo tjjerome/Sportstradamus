@@ -79,16 +79,16 @@ Add `--walk-forward` and point `--history` at `history_stamped.parquet` (the sam
 its book stamps rebuilt): the replay prices each of the last 33 game dates from fits on earlier
 dates only and prints the fit check. A correct build prints:
 
-- The fit's log-loss gain over the app's price, × 10,000, every leg pooled: +5.7 [+2.1, +9.2] on
-  122,627 legs. NBA modified-payout picks: +10.2 on 36,866.
-- What the model's side paid, by band of EV: says .871 and paid .887 on 78,213 legs; .915 and
-  .916 on 42,030; .948 and .935 on 2,166; .980 and .982 on 173; at 1 or more, says 1.027 and
-  paid .803 on 45.
-- Legs the lower bound clears: 0 of 139,279. `ev_rank` minus `model_edge`: +0.028 a leg
-  [−0.003, +0.060], on 7,115 legs each.
-- Play `ev_pick`, the walked dates' picks: 1,956 legs, hit .574 against a break-even of .594,
-  return −3.6 % [−8.3, +0.8]; NHL 804 legs at +1.8 %, NBA 894 at −5.5 %, NFL 204 at −12.2 %.
-  `ev_pick` minus `model_edge`: +0.047 a leg [+0.004, +0.096].
+- The fit's log-loss gain over the app's price, × 10,000, every leg pooled: +6.1 [+2.3, +9.7] on
+  122,627 legs. NBA modified-payout picks: +10.4 on 36,866.
+- What the model's side paid, by band of EV: says .871 and paid .887 on 78,027 legs; .915 and
+  .915 on 41,334; .949 and .949 on 2,874; .980 and .961 on 336; at 1 or more, says 1.019 and
+  paid .901 on 56.
+- Legs the lower bound clears: 0 of 139,279. `ev_rank` minus `model_edge`: +0.039 a leg
+  [+0.007, +0.073], on 7,115 legs each.
+- Play `ev_pick`, the walked dates' picks: 1,956 legs, hit .578 against a break-even of .593,
+  return −2.7 % [−6.9, +1.5]; NHL 804 legs at +1.6 %, NBA 894 at −5.4 %, NFL 204 at −5.4 %.
+  `ev_pick` minus `model_edge`: +0.056 a leg [+0.013, +0.106].
 
 ### Volatile product assumptions
 
@@ -114,6 +114,10 @@ dates only and prints the fit check. A correct build prints:
 5. The owner reads real payouts in the app. No scripted quotes on the owner's account.
 6. The engine is patched first, and model work keeps going: it resumes as soon as the engine can
    measure it, aimed at where the model can add information (§7).
+7. A better model proves itself on live picks before the fit shifts weight to it: full credit
+   takes about two weeks of results (owner, 11-27; the registered change of §5.1).
+8. The books' price is a fitted mean, one fit behind both the board's consensus line and the EV
+   fit's book input (owner, 11-27; §7, M1, not built).
 
 `stat_meta.json` stays the owner's to commit.
 
@@ -136,15 +140,27 @@ that the Over hits:
   translated price joins class B when the model lane earns it weight (§7, M2).
 - **Model's P**: the served `Win Prob`. A withheld cell serves the book consensus under that
   name, so its rows carry their own weight `w_fb` and `w_model` reads served models only.
-- One fit per league, pick kind (Underdog even, Underdog modified payout, Sleeper) and class,
-  refit nightly on the trailing 90 days. A prior worth 4,000 legs pulls every coefficient toward
-  the no-evidence point (c = 0, a = 1, every w = 0), which is the app's fair price. Each
-  coefficient's prior is scaled by the legs that carry its term: scaled by every leg, a term
-  few legs carry (`w_fb` in a league with few withheld cells) is held too loosely and overfits
-  them. Below 400 settled legs a fit is not used and the leg takes that no-evidence value:
-  zero edge, on purpose. An offer with one side posted has no fair price and gets no EV: a third
-  of history's rows, nearly all alternate rungs, and on one in five of them (7 % of all rows,
+- One fit per league, app and class, refit nightly on the trailing 90 days. Each pick kind
+  (Underdog even, Underdog modified payout, Sleeper) keeps its own level `c` and slope `a`; an
+  app's kinds share the three weights, so Underdog's two kinds are fitted together and Sleeper
+  alone. A prior worth 4,000 legs pulls every coefficient toward the no-evidence point (c = 0,
+  a = 1, every w = 0), which is the app's fair price. Each coefficient's prior is scaled by the
+  legs that carry its term: scaled by every leg, a term few legs carry (`w_fb` in a league with
+  few withheld cells) is held too loosely and overfits them. Below 400 settled legs, counted
+  over the app's kinds, a fit is not used and the leg takes that no-evidence value: zero edge,
+  on purpose. An offer with one side posted has no fair price and gets no EV: a third of
+  history's rows, nearly all alternate rungs, and on one in five of them (7 % of all rows,
   mostly Sleeper's) the posted side is the model's.
+- A registered model change earns its own weight. `data/config/model_changes.json` lists
+  `{league, date, note}`, `date` the first game date the changed models scored. From that date
+  the league's served legs carry a second model-weight column; the table's `w_model` is the sum
+  of the two, with the change's part in `w_model_change`. Its prior is worth an eighth of the
+  fit's served legs over its last 28 days (`live_fit.CHANGE_PRIOR_SHARE`), 3.5 days of legs: a
+  true step in the model's weight shows two thirds of itself a week in, four fifths at two
+  weeks and nine tenths at four. With nothing registered the fit is the slow one above, which
+  shows none of a step at two weeks. A line goes in when a send changes what a served model
+  knows (a new input, target, anchor or `book_pull` value), never for the routine weekly
+  retrain: a change that is not real costs noise while it is earned (below).
 - The side a leg takes stays the model's. The fit values that side; it does not choose it.
 - `EV` is the fitted win chance times the posted payout, and it ranks legs. The fit's one-sided
   95 % lower bound rides beside it (`Fit Prob Low`). No stake reads the bound yet: the paper
@@ -170,6 +186,25 @@ none of them. Where the fit's better side differs from the model's, taking it re
 points less a leg. So a leg the bound clears stays rare until the evidence grows, and the board
 is carried by rank. The brief's six acceptance tests and five kill lines (its §3) are this
 fit's own.
+
+The structure was revised on 38 walk-forward dates (2026-10-19 to 11-25, 138,608 legs; brief
+[archive/researcher_ev_fit_revision.md](../archive/researcher_ev_fit_revision.md), reads in the
+lane's `research/ev_fit/`). Against one fit per pick kind, sharing the weights inside an app
+lowers log loss per 10,000 by 0.29 [0.00, 0.59] (Underdog 0.47 [0.00, 0.95]; Sleeper's fit is
+the same one) and its picks returned −1.8 % where the per-kind fit's returned −3.3 %. Sharing
+across both apps is worse on Sleeper, most on legs paying 1.9 or more (+8.3 [+0.4, +17.7]):
+Sleeper's weights sit near zero and Underdog's do not, and a Sleeper deviation shrunk toward
+the shared weights fails the same way at every strength tried (+6.7 to +8.5). An always-on
+fast correction of the model's weight (a 14-day league term) answers a step within two weeks
+and pays for it every day: Sleeper's log loss rises by 1.0 to 1.5 with intervals clear of
+zero, and the picks lose up to 2.6 points. No weight drifted in the record (2 of 48 drift tests
+past the 5 % point), so the speed is spent only where a change is registered. On real legs with
+a planted step, a registered change showed 0.71 of it at two weeks (NBA 0.68 to 0.85 by class,
+NHL 0.74 to 0.91, NFL 0.44 to 0.71) where the plain fit showed none. Registering a change that
+did not happen cost 1.1 per 10,000 [−0.8, +3.3] and 3.3 points of picks return, inside wide
+intervals, over the dates after it. The revision's tests (RT1 to RT5) and kill lines (RK1 to
+RK4) are the brief's §5. Not built from it: the nightly drift monitor, the lower bound on the
+date-clustered covariance, and the fitted consensus (§7, M1).
 
 The fit does not double count the model blend. The served number already passes two trust
 stages, the blend of model and book and the `book_pull` knob; the fit sits after both and is
@@ -272,39 +307,46 @@ competes for the places, wherever on the slate it sits. The paper play `ev_pick`
 every night (§5.2).
 
 The rank runs over the slate, not within each game. Walk-forward over the last 33 game dates
-(§3), the picks returned −3.6 % a leg on 1,956 legs where `model_edge` returned −8.4 % on 7,115:
-+4.7 points [+0.4, +9.6]. By league the picks returned +1.8 % in NHL (804 legs, [−4.6, +8.6]),
-−5.5 % in NBA (894, [−11.9, +0.7]) and −12.2 % in NFL (204, [−25.0, −1.0]), where `model_edge`
-returned −3.8 %, −10.0 % and −5.2 %. NFL is fourteen game dates, and its fit does not yet beat
-the app's price there (§3), so its rank separates little; its picks are read again on the
-nightly record before anything is built on them. Three places a game returned −7.5 % on
-4,887 legs: a game the fit has no view of still fills its places. A flat ten a slate returned
-−4.2 %, and on slates of one or two games −4.9 % against −1.2 % for a place a team (the lane's
-`research/phase2/`, read 2026-11-26).
+(§3), the picks returned −2.7 % a leg on 1,956 legs where `model_edge` returned −8.4 % on 7,115:
++5.6 points [+1.3, +10.6]. By league the picks returned +1.6 % in NHL (804 legs, [−5.0, +7.7]),
+−5.4 % in NBA (894, [−10.9, +0.3]) and −5.4 % in NFL (204, [−16.5, +4.7]), where `model_edge`
+returned −3.8 %, −10.0 % and −5.2 %. NFL is fourteen game dates, and its fit's gain over the
+app's price is not clear of zero there (§3), so its rank separates little; its picks are read
+again on the nightly record before anything is built on them. The rule's shape was chosen on
+the fit before its revision (the lane's `research/phase2/`, read 2026-11-26): three places a
+game returned −7.5 % on 4,887 legs, since a game the fit has no view of still fills its places;
+a flat ten a slate returned −4.2 %, and on slates of one or two games −4.9 % against −1.2 % for
+a place a team.
 
 **Lenses (built).** The Board's four stance lenses filter on `EV` and on `Market EV`, the
 consensus book's return at the same payout (`dashboard/lenses.py`). The app's cut leaves `EV`
 under 1.00 on nearly every leg, so a cut at break-even lists nothing. Each cut sits where
 walk-forward history separated legs while still listing a workable number: 38 game dates
-(2026-10-19 to 11-25), 138,403 priced legs, about 3,600 a date. Every priced leg returned
-−10.3 % [−10.9, −9.7] and the picks −3.3 % [−7.4, +0.7] at 60 a date.
+(2026-10-19 to 11-25), 138,608 priced legs, about 3,600 a date. Every priced leg returned
+−10.2 % [−10.9, −9.7] and the picks −1.8 % [−5.6, +2.1] at 60 a date.
 
 | Lens | Rule | Legs a date | Returned |
 |---|---|---|---|
-| Sharp edges | `EV` at least 0.93 and `Market EV` at least 0.95 | 70 | −4.3 % [−8.2, 0.0] |
-| Consensus | `EV` at least 0.92 and `Market EV` over 1.00 | 61 | −5.1 % [−8.4, −1.2] |
-| Contrarian | `EV` at least 0.92, a sportsbook line, and `Market EV` under 0.88 | 26 | −7.3 % [−11.3, −3.7] |
-| Longshots | the side pays at least 2.0 and `EV` at least 0.86 | 26 | −7.3 % [−13.6, −0.9] |
+| Sharp edges | `EV` at least 0.93 and `Market EV` at least 0.95 | 76 | −5.0 % [−8.6, −0.9] |
+| Consensus | `EV` at least 0.92 and `Market EV` over 1.00 | 66 | −5.0 % [−8.3, −1.0] |
+| Contrarian | `EV` at least 0.92, a sportsbook line, and `Market EV` under 0.88 | 24 | −7.2 % [−11.5, −3.5] |
+| Longshots | the side pays at least 2.0 and `EV` at least 0.86 | 27 | −8.0 % [−14.2, −1.7] |
 
-`EV` alone sorts: at or above 0.92 legs returned −7.2 %, at 0.93 −6.9 %, at 0.94 −5.6 %; the
-book's return on top of it buys two to three points. How far the fit lifts a leg over the
-app's price, and which way the book leans against the app, select nothing (−7.5 % to −10.2 %).
-Contrarian needs the sportsbook line because a leg no book quotes carries the app's own price
-as `Market EV`. No lens is a profit yet, and Sleeper's legs trail Underdog's inside three of
-them (Sharp edges −7.7 % against −2.1 %, Consensus −9.4 % against +0.7 %, Longshots −17.3 %
-against −1.6 %): the fit still over-claims on Sleeper's long odds. The cuts are read again with
-each change to the fit (the lane's `research/ev_fit/lens_study.py` and `lens_final.py`, read
-2026-11-27).
+`EV` alone sorts: at or above 0.92 legs returned −7.0 %, at 0.93 −6.0 %, at 0.94 −5.1 %, at
+0.95 −4.5 %; the book's return on top of it buys one to two points. How far the fit lifts a
+leg over the app's price selects less (−7.2 % to −10.1 %) and the consensus book's lean
+against the app nothing (−9.0 % to −10.0 %); a same-line book leaning .04 or more the leg's
+way returned −5.7 % [−10.3, −0.5] on 52 legs a date, which the fit's book weight already
+reads. Contrarian needs the sportsbook line because a leg no book quotes carries the app's own
+price as `Market EV`. No lens is a profit yet, and Sleeper's legs trail Underdog's inside three
+of them (Sharp edges −7.7 % against −3.4 %, Consensus −9.4 % against +0.1 %, Longshots −17.4 %
+against −2.6 %). On Sleeper's long legs (the side pays 1.9 or more) the fit sits at about the
+app's price and the loss it states is the loss they took, within noise: it says they return
+0.89 and they returned 0.85. The served model claims .53 on those legs and they hit .43, so
+the model's side there is a forced disagreement with a price keyed to the market; near-even
+legs are not marked down for it, since each kind has its own level and slope. The cuts are
+read again with each change to the fit (the lane's `research/ev_fit/lens_study.py` and
+`lens_final.py`, read 2026-11-28 on the revised fit).
 
 **Correlation tables (the builder's half built).** The entry search reads each team's own
 slot-pair correlations (`corr_same_team.parquet`, `corr_opposing.parquet`). A team's pair rests
@@ -379,13 +421,16 @@ structure census gets its own module with phase 3.
 
 ## 7. The model lane
 
-**The scoreboard.** The information weights of §1 by league, pick kind and class, with the
+**The scoreboard.** The information weights of §1 by league, app and class, with the
 play's return beside them: `reflect` writes both every night (`live_fit.parquet`,
 `play_record.parquet`), and `play-replay --walk-forward` reads a stamped history the same way
 offline. Two parts are not built: the weights by market, and the replay of a candidate model
 version (the realized replay's posted legs carry no book stamp). A candidate is judged on the
-scoreboard, by the keep rule of §5.2, before it ships. Brier and the six gates remain the test
-for serving a price; they no longer decide whether model work is paying.
+scoreboard, by the keep rule of §5.2, before it ships. Once it ships, its line in
+`model_changes.json` (§5.1) makes the fit read it apart: `w_model_change` with its standard
+error is the change's own live weight, at four fifths of full credit two weeks in. Brier and
+the six gates remain the test for serving a price; they no longer decide whether model work is
+paying.
 
 **When.** M1 ships inside phase 1. M2 and M3 run beside phases 2 to 4. The weekly retrain and
 defect fixes never stop.
@@ -406,10 +451,13 @@ defect fixes never stop.
   two to three times the average book). As the EV fit's book input it changes nothing
   measurable: on class-A offers the fit's walk-forward log loss moves by −0.25 [−1.40, +1.02]
   per 10,000 over 45,085 legs, under the kill line written before the read, so the plain mean
-  stays the input. The fit carries its own level per league, kind and class, and class-A legs
-  rest 86 % on two-sided quotes, where every book runs high alike. One stratum gains with an
-  interval clear of zero, NFL modified-payout picks (−8.75 [−13.98, −5.97] on 785 legs), where
-  few legs leave the fit's own level near its prior. Not tried: the same frozen fit on later
+  is still the input today. The fit carries its own level per league, kind and class, and
+  class-A legs rest 86 % on two-sided quotes, where every book runs high alike: a level and
+  slope correction of the book price that is the same for every leg is absorbed by the fit's
+  own level, slope and book weight, so only the terms by book, side and market can move it. One
+  stratum gains with an interval clear of zero, NFL modified-payout picks
+  (−8.75 [−13.98, −5.97] on 785 legs), where few legs leave the fit's own level near its prior;
+  none loses with an interval clear of zero. Not tried: the same frozen fit on later
   dates (the lane's scripts read it out of sample), a fit on quotes as of scoring time, a
   trailing window, weights by market, MLB and WNBA, and the level wherever a book price enters
   with no level fit of its own, as in training's book quotes. Traps the study met: book prices
@@ -417,6 +465,23 @@ defect fixes never stop.
   recognised by the two-decimal price left after the flat 6.52 % devig; NHL goals rungs above
   0.5 written from 2025-03-28 to 2026-06-14 do not hold the rung's price. Method and reads: lane
   `research/m1/`.
+- **M1, next: one fitted consensus (decision 8; not built).** The design is the revision
+  brief's §3 ([archive/researcher_ev_fit_revision.md](../archive/researcher_ev_fit_revision.md)).
+  Per league, one logit pool of the books' devigged prices: a level and slope, a slope by quote
+  type (two-sided or one-sided), a level by book and quote type, a level and slope by market,
+  and no weights by book (the read above's bias-and-market variant). It is fitted on the books'
+  own graded quotes from the archive's `ladder` table and frozen monthly, so the board's line
+  never rests on the apps' outcomes. One scoring run reads it out twice: `Book Prob`, the
+  pooled chance at the app's line, and the consensus line, the line where the pooled chance is
+  one half. A quote moves between lines by the market's own ladder slope; NHL posts no ladders
+  and interpolates between quoted lines. The plain mean stays in its own column for audit.
+  Known before it is built: the fair line sits under the posted main line, about half a point
+  on NBA points, because the books shade the Over; lens rules that read `Market EV` move by the
+  same level and are re-read with it. Its tests: the pooled price against the plain mean on
+  posted prop-lines (the 25 to 32 per 10,000 above should recur), the Over rate at the fitted
+  line inside .50 ± .01, and the EV fit's log loss with it as input no worse than 1 per 10,000
+  pooled with no league and kind clearly worse. The brief asks for NFL modified's −8.75 to be
+  explained first; it reads the sign backwards, and that stratum is the one clear gain.
 - **M1. The board a bettor can act on.** A run takes about 25 minutes and publishes once, at its
   end; games start on the hour or the half hour. History records a row only when its game was at
   least five minutes ahead as the board went out (`prediction.cli._recordable`): a later scoring

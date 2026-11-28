@@ -1,8 +1,11 @@
 """EV's win chance: the app's price, the books' and the model's, fitted on settled posted picks.
 
-One penalized logistic fit per league, pick kind and class of sportsbook coverage gives the
-chance an offer's Over hits (docs/handoffs/profit-engine.md 5.1; the estimator and its
-evidence are docs/archive/researcher_ev_fit.md). ``fit`` estimates the table, ``score``
+A penalized logistic fit per league, app and class of sportsbook coverage gives the chance an
+offer's Over hits: each pick kind has its own level and slope, an app's kinds share the
+weights on the books and the model, and a registered model change earns its own model weight
+from its date (docs/handoffs/profit-engine.md 5.1; the estimator and its evidence are
+docs/archive/researcher_ev_fit.md and researcher_ev_fit_revision.md). ``fit`` estimates the
+table, ``score``
 prices offers with it on the side the model took, and ``walk_forward`` prices each game date
 from earlier dates only. ``fit_gain`` and ``ev_bands`` read priced offers against their
 outcomes, for the fit's acceptance tests and kill lines. ``picks`` ranks priced offers by
@@ -13,6 +16,8 @@ Offers are read under history's column names: ``League``, ``Platform``, ``Payout
 ``Win Prob`` and ``Book Prob`` (both of the side ``Bet`` names), ``Model Version`` and
 ``Book Class`` (the last two as ``book_stamp`` writes them).
 """
+
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 import pandas as pd
@@ -25,13 +30,21 @@ from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 # weights on the books' and the model's disagreement with the app. A withheld cell serves the
 # book consensus as its model, so its rows carry their own weight (w_fb).
 TERMS: tuple[str, ...] = ("c", "a1", "w_book", "w_model", "w_fb")
+# A pick kind's own terms; an app's kinds share the weights after them.
+_KIND_TERMS: tuple[str, ...] = TERMS[:2]
 # Settled legs the prior on each coefficient is worth. It pulls the fit to the no-evidence
 # point; walk-forward, 4,000 scored best of 250 to 16,000 and unpenalized lost to the app's price.
 PRIOR_LEGS = 4000
-# Settled legs a league, kind and class needs before its fit is used.
+# Settled legs a league, app and class needs, over the app's pick kinds, before its fit is used.
 MIN_FIT_LEGS = 400
 # The trailing game dates a fit reads.
 FIT_WINDOW_DAYS = 90
+# The prior on a registered change's model weight is worth this share of the fit's served legs
+# over its last CHANGE_RATE_DAYS: an eighth of four weeks, 3.5 days of legs. A true step in the
+# model's weight then shows k / (k + 3.5) of itself k days in: two thirds at one week, four
+# fifths at two, nine tenths at four (docs/archive/researcher_ev_fit_revision.md 1).
+CHANGE_PRIOR_SHARE = 1 / 8
+CHANGE_RATE_DAYS = 28
 # One-sided 95 %: the bound the play ``ev_edge`` reads.
 LOWER_BOUND_Z = 1.645
 # Earlier game dates a walk-forward needs before it scores one.
@@ -54,6 +67,8 @@ FIT_COLS: list[str] = [
     "prior_legs",
     *TERMS,
     *(f"se_{term}" for term in TERMS),
+    "w_model_change",
+    "se_w_model_change",
     "cov",
 ]
 # What ``score`` prices an offer with, each for the side ``Bet`` names.
@@ -61,7 +76,7 @@ SCORE_COLS: list[str] = ["Fit Prob", "Fit Prob Low", "EV"]
 GAIN_COLS: list[str] = ["league", "kind", "n_legs", "n_dates", "gain", "gain_lo", "gain_hi"]
 BAND_COLS: list[str] = ["band", "n_legs", "says", "paid", "paid_lo", "paid_hi"]
 
-_STRATUM = ["League", "Kind", "Book Class"]
+_GROUP = ["League", "Platform", "Book Class"]
 _SLATE = ["League", "Date", "Platform"]
 # Probabilities are clipped this far inside (0, 1) before the logit.
 _PROB_EPS = 1e-3
@@ -112,6 +127,7 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "League": offers["League"].to_numpy(),
+            "Platform": offers["Platform"].to_numpy(),
             "Kind": pick_kind(offers),
             "Book Class": offers["Book Class"].to_numpy(),
             "x0": x0,
@@ -125,10 +141,25 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def _newton(
-    design: np.ndarray, hit: np.ndarray, offset: np.ndarray, precision: np.ndarray
+def _penalized_fit(
+    design: np.ndarray,
+    hit: np.ndarray,
+    offset: np.ndarray,
+    dates: np.ndarray,
+    prior_legs: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Penalized logistic fit: the coefficients, the inverse Hessian and the fitted chances."""
+    """Penalized logistic fit: the coefficients and two covariances of them.
+
+    A Gaussian prior centres every coefficient on zero and is worth its entry of ``prior_legs``
+    in legs that carry its regressor. The first covariance is the fit's own (the inverse
+    Hessian); the second is clustered by game date.
+    """
+    # Each term's mean square over the legs that carry it. Over every leg, a term few legs
+    # carry (a league with few withheld cells) is held too loosely and overfits them.
+    mean_square = (design**2).sum(axis=0) / (design != 0).sum(axis=0)
+    # A leg at chance one half adds a quarter of its regressor's square to the Hessian: this
+    # precision is what ``prior_legs`` such legs, each at the mean square, would add.
+    precision = prior_legs * 0.25 * np.maximum(mean_square, _MIN_MEAN_SQUARE)
     beta = np.zeros(design.shape[1])
     penalty = np.diag(precision)
     for _ in range(_NEWTON_MAX_ITER):
@@ -139,24 +170,42 @@ def _newton(
         if np.abs(step).max() < _NEWTON_TOL:
             break
     chance = expit(offset + design @ beta)
-    hessian = design.T @ (design * (chance * (1 - chance))[:, None]) + penalty
-    return beta, np.linalg.inv(hessian), chance
+    cov = np.linalg.inv(design.T @ (design * (chance * (1 - chance))[:, None]) + penalty)
+    date_scores = pd.DataFrame(design * (hit - chance)[:, None]).groupby(dates).sum().to_numpy()
+    n_dates = len(date_scores)
+    clustered = cov @ (date_scores.T @ date_scores) @ cov * n_dates / max(n_dates - 1, 1)
+    return beta, cov, clustered
 
 
-def fit(offers: pd.DataFrame, prior_legs: float = PRIOR_LEGS) -> pd.DataFrame:
-    """The fit table: one row per league, pick kind and book class holding ``MIN_FIT_LEGS``.
+def fit(
+    offers: pd.DataFrame,
+    prior_legs: float = PRIOR_LEGS,
+    changes: Sequence[Mapping[str, str]] = (),
+) -> pd.DataFrame:
+    """The fit table: one row per league, pick kind and book class.
 
     ``offers`` is settled (``Result`` Over or Under, ``Date`` its game date); the caller cuts
-    the window. Offers with one side posted, or no ``Win Prob``, are left out. A Gaussian
-    prior centres every coefficient on zero and is worth ``prior_legs`` of the legs that carry
-    its regressor. A term whose regressor is zero on every row of a stratum is not fitted
-    there and reads NaN: an even pick has no slope, a class without a book at the line no
-    book weight.
+    the window. Offers with one side posted, or no ``Win Prob``, are left out.
+
+    One fit runs per league, app and book class holding ``MIN_FIT_LEGS``: every pick kind of
+    the app has its own intercept and slope and the kinds share the three weights, so a thin
+    kind is priced with weights its app earned there. A term whose regressor is zero on every
+    row is not fitted and reads NaN: an even pick has no slope, a class without a book at the
+    line no book weight.
+
+    ``changes`` are the registered model changes, each a ``league`` and the first game ``date``
+    its changed models scored. In that league's fits the served legs from the date on carry a
+    second model weight, held at zero by a prior worth ``CHANGE_PRIOR_SHARE`` of the fit's
+    served legs over its last ``CHANGE_RATE_DAYS``: the changed model starts from the old
+    weight and earns the rest. A change with no served leg on one side of its date is not
+    fitted.
 
     Returns:
-        ``FIT_COLS``: the coefficients; ``se_*``, their standard errors clustered by game date,
-        for reading the weights; and ``cov``, the fit's own covariance over the fitted terms
-        in ``TERMS`` order, row by row, which ``score`` turns into each offer's lower bound.
+        ``FIT_COLS``: the coefficients, ``w_model`` the weight a leg scored now is priced with,
+        what the changes earned (``w_model_change``) included; ``se_*``, their standard errors
+        clustered by game date, for reading the weights; ``n_legs`` and the dates of the kind's
+        own legs; and ``cov``, the fit's own covariance over the row's fitted terms in
+        ``TERMS`` order, row by row, which ``score`` turns into each offer's lower bound.
     """
     terms = _terms(offers)
     usable = terms[["x0", "w_model", "w_fb"]].notna().all(axis=1)
@@ -165,41 +214,67 @@ def fit(offers: pd.DataFrame, prior_legs: float = PRIOR_LEGS) -> pd.DataFrame:
         Date=offers.loc[usable, "Date"].to_numpy(),
     )
     rows = []
-    for (league, kind, book_class), legs in terms.groupby(_STRATUM):
+    for (league, _, book_class), legs in terms.groupby(_GROUP):
         if len(legs) < MIN_FIT_LEGS:
             continue
-        fitted = [term for term in TERMS if legs[term].ne(0).any()]
-        design = legs[fitted].to_numpy(float)
-        # Each term's mean square over the legs that carry it. Over every leg, a term few legs
-        # carry (a league with few withheld cells) is held too loosely and overfits them.
-        mean_square = (design**2).sum(axis=0) / (design != 0).sum(axis=0)
-        # A leg at chance one half adds a quarter of its regressor's square to the Hessian: this
-        # precision is what ``prior_legs`` such legs, each at the mean square, would add.
-        precision = prior_legs * 0.25 * np.maximum(mean_square, _MIN_MEAN_SQUARE)
-        hit = legs["hit"].to_numpy()
-        beta, cov, chance = _newton(design, hit, legs["x0"].to_numpy(), precision)
-        date_scores = (
-            pd.DataFrame(design * (hit - chance)[:, None]).groupby(legs["Date"].to_numpy()).sum()
-        ).to_numpy()
-        n_dates = len(date_scores)
-        clustered = cov @ (date_scores.T @ date_scores) @ cov * n_dates / max(n_dates - 1, 1)
-        rows.append(
-            {
-                "league": league,
-                "kind": kind,
-                "book_class": book_class,
-                "n_legs": len(legs),
-                "n_dates": n_dates,
-                "first_date": legs["Date"].min(),
-                "last_date": legs["Date"].max(),
-                "prior_legs": prior_legs,
-                **dict(zip(fitted, beta, strict=True)),
-                **dict(
-                    zip((f"se_{term}" for term in fitted), np.sqrt(np.diag(clustered)), strict=True)
-                ),
-                "cov": cov.ravel().tolist(),
-            }
+        kinds = legs["Kind"].to_numpy()
+        columns = {
+            (kind, term): np.where(kinds == kind, legs[term], 0.0)
+            for kind in np.unique(kinds)
+            for term in _KIND_TERMS
+        } | {(None, term): legs[term].to_numpy(float) for term in TERMS[len(_KIND_TERMS) :]}
+        columns = {key: column for key, column in columns.items() if column.any()}
+        keys, design, priors = list(columns), list(columns.values()), [prior_legs] * len(columns)
+        day = pd.to_datetime(legs["Date"]).to_numpy()
+        served = legs["w_model"].to_numpy() != 0
+        lately = served & (day > day.max() - np.timedelta64(CHANGE_RATE_DAYS, "D"))
+        for change in changes:
+            since = served & (day >= np.datetime64(change["date"]))
+            if change["league"] == league and since.any() and (served & ~since).any():
+                keys.append((None, "w_model"))
+                design.append(np.where(since, legs["w_model"], 0.0))
+                priors.append(CHANGE_PRIOR_SHARE * lately.sum())
+        beta, cov, clustered = _penalized_fit(
+            np.column_stack(design),
+            legs["hit"].to_numpy(),
+            legs["x0"].to_numpy(),
+            legs["Date"].to_numpy(),
+            np.array(priors),
         )
+        changed = np.arange(len(columns), len(keys))
+        earned = {}
+        if len(changed):
+            earned = {
+                "w_model_change": beta[changed].sum(),
+                "se_w_model_change": np.sqrt(clustered[np.ix_(changed, changed)].sum()),
+            }
+        for kind, own in legs.groupby("Kind"):
+            at = [spot for spot, (owner, _) in enumerate(keys) if owner in (kind, None)]
+            names = list(dict.fromkeys(keys[spot][1] for spot in at))
+            # A change's weight adds into the model's: each term is the sum of its columns.
+            total = np.array([[keys[spot][1] == term for spot in at] for term in names], float)
+            rows.append(
+                {
+                    "league": league,
+                    "kind": kind,
+                    "book_class": book_class,
+                    "n_legs": len(own),
+                    "n_dates": own["Date"].nunique(),
+                    "first_date": own["Date"].min(),
+                    "last_date": own["Date"].max(),
+                    "prior_legs": prior_legs,
+                    **dict(zip(names, total @ beta[at], strict=True)),
+                    **dict(
+                        zip(
+                            (f"se_{term}" for term in names),
+                            np.sqrt(np.diag(total @ clustered[np.ix_(at, at)] @ total.T)),
+                            strict=True,
+                        )
+                    ),
+                    **earned,
+                    "cov": (total @ cov[np.ix_(at, at)] @ total.T).ravel().tolist(),
+                }
+            )
     return pd.DataFrame(rows, columns=FIT_COLS)
 
 
@@ -273,11 +348,12 @@ def picks(offers: pd.DataFrame) -> np.ndarray:
     return np.isin(np.arange(len(offers)), best_of_player.loc[placed, "Row"])
 
 
-def walk_forward(offers: pd.DataFrame) -> pd.DataFrame:
+def walk_forward(offers: pd.DataFrame, changes: Sequence[Mapping[str, str]] = ()) -> pd.DataFrame:
     """``score`` each game date with fits that read only the ``FIT_WINDOW_DAYS`` before it.
 
-    ``offers`` is settled, as ``fit`` reads it. The first ``MIN_TRAIN_DATES`` game dates only
-    train; every later date's offers come back with the ``score`` columns joined.
+    ``offers`` is settled and ``changes`` the registered model changes, both as ``fit`` reads
+    them. The first ``MIN_TRAIN_DATES`` game dates only train; every later date's offers come
+    back with the ``score`` columns joined.
     """
     dates = pd.to_datetime(offers["Date"])
     window = pd.Timedelta(days=FIT_WINDOW_DAYS)
@@ -285,7 +361,7 @@ def walk_forward(offers: pd.DataFrame) -> pd.DataFrame:
     for day in np.sort(dates.unique())[MIN_TRAIN_DATES:]:
         earlier = offers[(dates < day) & (dates >= day - window)]
         today = offers[dates == day]
-        scored.append(today.join(score(today, fit(earlier))))
+        scored.append(today.join(score(today, fit(earlier, changes=changes))))
     return pd.concat(scored)
 
 

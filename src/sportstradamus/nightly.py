@@ -36,7 +36,7 @@ from sportstradamus.analysis import (
     precompute_profit_sim_summary,
     resolve_history,
 )
-from sportstradamus.helpers import Archive, get_logger
+from sportstradamus.helpers import Archive, get_logger, model_changes
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.io import (
     CALIBRATION_SUMMARY_PATH,
@@ -486,7 +486,7 @@ def _precompute_live_fit(history):
     history = book_stamp.fill_history(history, Archive())
     write_history(history)
     recent = realized.window(settled_offers(history), live_fit.FIT_WINDOW_DAYS, datetime.now(UTC))
-    table = live_fit.fit(recent)
+    table = live_fit.fit(recent, changes=model_changes)
     _atomic_write_parquet(table, LIVE_FIT_PATH)
     logger.info(
         f"EV fit: wrote {len(table)} fits on {table['n_legs'].sum()} legs to {LIVE_FIT_PATH.name}"

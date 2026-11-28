@@ -425,15 +425,12 @@ class _EmptyLadder:
         return pd.DataFrame(columns=["entity", "book", "line", "p_over", "observed_at"])
 
 
-def test_precompute_live_fit_stamps_history_then_writes_the_fit_table(tmp_path, monkeypatch):
-    path = tmp_path / "live_fit.parquet"
-    written = []
-    monkeypatch.setattr(nightly, "LIVE_FIT_PATH", path)
-    monkeypatch.setattr(nightly, "Archive", _EmptyLadder)
-    monkeypatch.setattr(nightly, "write_history", written.append)
-    # Dated off the wall clock: the fit reads the trailing window of today.
-    now = datetime.now()
-    history = _build_history_fixture(now=now, n_per_cell=300).assign(
+def _even_pick_history(now: datetime) -> pd.DataFrame:
+    """The history fixture as even picks a scoring run posted, dated off the wall clock.
+
+    The fit reads the trailing window of today.
+    """
+    return _build_history_fixture(now=now, n_per_cell=300).assign(
         **{
             "Payout Over": 1.83,
             "Payout Under": 1.83,
@@ -441,6 +438,15 @@ def test_precompute_live_fit_stamps_history_then_writes_the_fit_table(tmp_path, 
             "Quote Observed At": pd.NaT,
         }
     )
+
+
+def test_precompute_live_fit_stamps_history_then_writes_the_fit_table(tmp_path, monkeypatch):
+    path = tmp_path / "live_fit.parquet"
+    written = []
+    monkeypatch.setattr(nightly, "LIVE_FIT_PATH", path)
+    monkeypatch.setattr(nightly, "Archive", _EmptyLadder)
+    monkeypatch.setattr(nightly, "write_history", written.append)
+    history = _even_pick_history(datetime.now())
 
     _precompute_live_fit(history)
 
@@ -452,6 +458,23 @@ def test_precompute_live_fit_stamps_history_then_writes_the_fit_table(tmp_path, 
         [league, "underdog_even", "C"] for league in ("NBA", "NFL", "WNBA")
     ]
     assert table["n_legs"].sum() == len(settled_offers(stamped))
+    assert table["w_model_change"].isna().all()
+
+
+def test_precompute_live_fit_fits_the_registered_model_changes(tmp_path, monkeypatch):
+    path = tmp_path / "live_fit.parquet"
+    now = datetime.now()
+    change = {"league": "NBA", "date": (now - timedelta(days=10)).strftime("%Y-%m-%d"), "note": ""}
+    monkeypatch.setattr(nightly, "LIVE_FIT_PATH", path)
+    monkeypatch.setattr(nightly, "Archive", _EmptyLadder)
+    monkeypatch.setattr(nightly, "write_history", lambda history: None)
+    monkeypatch.setattr(nightly, "model_changes", [change])
+
+    _precompute_live_fit(_even_pick_history(now))
+
+    earned = pd.read_parquet(path).set_index("league")["w_model_change"]
+    assert np.isfinite(earned["NBA"])
+    assert earned[["NFL", "WNBA"]].isna().all()
 
 
 def test_precompute_calibration_writes_the_realized_summary(tmp_path, monkeypatch):

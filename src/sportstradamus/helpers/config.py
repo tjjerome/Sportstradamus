@@ -29,6 +29,10 @@ fields default to safe values (cv=1.0, std=None, zi missing) that the
 legacy ``.get(..., default)`` call sites already tolerate.
 
 ``odds_api_budget.json`` is loaded by ``helpers/odds_budget.py``, not here.
+
+``model_changes.json`` (**committed**) is the register of model changes the EV fit lets earn
+their own weight: a list of ``{league, date, note}``, ``date`` the first game date the
+changed models scored (``live_fit.fit``; docs/handoffs/profit-engine.md 5.1).
 """
 
 import importlib.resources as pkg_resources
@@ -278,6 +282,9 @@ with (_config_dir / "feature_filter.json").open() as infile:
 
 with (_config_dir / "banned_combos.json").open() as infile:
     banned = json.load(infile)
+
+with (_config_dir / "model_changes.json").open() as infile:
+    model_changes: list[dict[str, str]] = json.load(infile)
 
 
 def apply_modifier_overrides(base: dict, overrides: dict) -> None:
