@@ -193,6 +193,15 @@ dev-side too and have no cron line or `run_job.sh` case: run them by hand beside
 rides an existing job: NBA's gamelog update refreshes the current season's per-game
 absence lists on every `prophecize`.
 
+The book weights behind the EV stamp's `Book Prob` (`data/config/book_consensus.json`,
+committed) are refit on the dev box beside the weekly retrain, after a
+`sync_from_prod.sh`: run `sportstradamus admin fit-book-consensus`, then commit the file.
+It opens the archive read-only, grades every league's `ladder` quotes with its gamelog,
+fetches the game starts the store lacks, fits each league on its last 13 weeks of play
+and takes a few minutes. History keeps the price each run stamped, so a refit moves only
+the offers scored after it lands ([handoffs/profit-engine.md](handoffs/profit-engine.md)
+§7, M1).
+
 `ctg-fetch` (NBA) runs on prod like `fp-fetch`. Cleaning the Glass's regular-season
 tables stop changing after April, so the line covers November through April;
 October is left out because the page's answer for a season with no games is

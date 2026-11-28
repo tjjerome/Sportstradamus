@@ -117,7 +117,10 @@ dates only and prints the fit check. A correct build prints:
 7. A better model proves itself on live picks before the fit shifts weight to it: full credit
    takes about two weeks of results (owner, 11-27; the registered change of §5.1).
 8. The books' price is a fitted mean, one fit behind both the board's consensus line and the EV
-   fit's book input (owner, 11-27; §7, M1, not built).
+   fit's book input (owner, 11-27). It is a weighted mean of the books' quotes, the weights
+   refit on three months of play and free to differ by market; no level or slope is laid on a
+   book's price (owner, 11-28). Built for the EV fit's book input; the consensus line is not
+   (§7, M1).
 
 `stat_meta.json` stays the owner's to commit.
 
@@ -134,10 +137,12 @@ that the Over hits:
                  + w_fb    * (logit(model's P)   - logit(app's fair price))    a withheld cell
 
 - **App's fair price**: the posted pair of payouts with the cut removed; one half on an even pick.
-- **Book price**: the plain mean of each sportsbook's own latest price at the app's exact line,
-  at most 90 minutes old, as the scoring run saw it, read off the archive's `ladder` table
-  (which holds every same-line quote the `odds` table holds). Present only in class A; a
-  translated price joins class B when the model lane earns it weight (§7, M2).
+- **Book price**: the sportsbooks' weighted consensus at the app's exact line
+  (`book_consensus`; §7, M1): the weighted mean of each book's own latest price there, at most
+  90 minutes old, as the scoring run saw it, read off the archive's `ladder` table (which
+  holds every same-line quote the `odds` table holds). A book's weight depends on whether it
+  posted both sides or one, and on the market. Present only in class A; a translated price
+  joins class B when the model lane earns it weight (§7, M2).
 - **Model's P**: the served `Win Prob`. A withheld cell serves the book consensus under that
   name, so its rows carry their own weight `w_fb` and `w_model` reads served models only.
 - One fit per league, app and class, refit nightly on the trailing 90 days. Each pick kind
@@ -167,14 +172,18 @@ that the Over hits:
   play `ev_edge` takes a leg when the bound times the payout reaches 1 (§5.2), the record a
   stake on the bound would rest on. `Win Prob` and `Model EV` keep their meaning.
 
-A scoring run stamps eight columns on each record (`prediction/ev_stamp.stamp_records`):
-`Book Prob`, `Book Count`, `Book Class` and `Book Observed At`, the books' price as that run
-read the archive (`book_stamp.stamp`), then `Fit Prob`, `Fit Prob Low` and `EV`
+A scoring run stamps nine columns on each record (`prediction/ev_stamp.stamp_records`):
+`Book Prob`, `Book Mean`, `Book Count`, `Book Class` and `Book Observed At`, the books' price
+as that run read the archive (`book_stamp.stamp`; `Book Mean` is the plain mean of the same
+quotes, kept to read the weighted consensus against), then `Fit Prob`, `Fit Prob Low` and `EV`
 (`live_fit.score` against the nightly table), then `Pick`, the slate's picks by that `EV`
 (`live_fit.picks`, §5.3). They ride to the board snapshot and to history.
 `reflect` refits the table every night (`data/runtime/live_fit.parquet`), and for history rows
-scored before the stamp existed it fills the four Book columns from the archive as their run
+scored before the stamp existed it fills the five Book columns from the archive as their run
 could read it (`book_stamp.fill_history`), so the fit's window is full from its first night.
+A stamped row keeps what its run wrote. A row from before the weighted consensus holds the
+plain mean in `Book Prob` and no `Book Mean`: the weights in force today were fitted on that
+row's own outcome, so re-pricing it would let the fit see ahead.
 
 The prior, the lower bound and the side rule come from the research brief
 ([archive/researcher_ev_fit.md](../archive/researcher_ev_fit.md)), walk-forward over the last 33
@@ -203,8 +212,9 @@ a planted step, a registered change showed 0.71 of it at two weeks (NBA 0.68 to 
 NHL 0.74 to 0.91, NFL 0.44 to 0.71) where the plain fit showed none. Registering a change that
 did not happen cost 1.1 per 10,000 [−0.8, +3.3] and 3.3 points of picks return, inside wide
 intervals, over the dates after it. The revision's tests (RT1 to RT5) and kill lines (RK1 to
-RK4) are the brief's §5. Not built from it: the nightly drift monitor, the lower bound on the
-date-clustered covariance, and the fitted consensus (§7, M1).
+RK4) are the brief's §5. Not built from it: the nightly drift monitor and the lower bound on
+the date-clustered covariance. Its fitted consensus (the brief's §3) gave way to the weighted
+mean of §7, M1.
 
 The fit does not double count the model blend. The served number already passes two trust
 stages, the blend of model and book and the `book_pull` knob; the fit sits after both and is
@@ -415,9 +425,11 @@ Gate 2 stays. `devel` is never gated by it.
 Where the code lives: `plays.py` holds the play registry, the posted sides, both money tables
 and the anytime-valid bound (`sequence_bounds`, which `scripts/books_lean.py` also reads);
 `helpers.leg_kind` names a side's pick kind beside `platform_payout`; `live_fit.py` holds the
-fit, the pricing, the pick rule and the fit's checks; `book_stamp.py` reads the books' same-line price for a
-run's offers and for stored rows; `prediction/ev_stamp.py` lays both on a run's records. The
-structure census gets its own module with phase 3.
+fit, the pricing, the pick rule and the fit's checks; `book_consensus.py` holds the book
+weights (the table's reader, a quote's weight and the estimator), and
+`scripts/fit_book_consensus.py` refits the table; `book_stamp.py` reads the books' weighted
+same-line price for a run's offers and for stored rows; `prediction/ev_stamp.py` lays both on
+a run's records. The structure census gets its own module with phase 3.
 
 ## 7. The model lane
 
@@ -435,53 +447,75 @@ paying.
 **When.** M1 ships inside phase 1. M2 and M3 run beside phases 2 to 4. The weekly retrain and
 defect fixes never stop.
 
-- **M1. Use the books raw** (class A; no retraining). The fit's book input is the plain mean of
-  same-line book prices, widened by any rung a book posts at the app's exact line.
+- **M1. Use the books' own prices** (class A; no retraining). The fit's book input is the
+  books' weighted consensus at the app's exact line (next item), over every rung a book posts
+  there.
   `book_pull` stays for now: the fit is estimated after it, so nothing is counted twice, and its
   cells have carried it only since 2026-11-23; its retirement is read on the money table with the
   kill lines' first reading. Target: `w_book` near 1 in every league.
-- **M1, read: a fitted average of the books.** Against outcomes, a fitted average beats the
-  plain mean. Fitted on each book's last pre-game price at every line it posted (the archive's
-  `ladder` table, two to four seasons) and priced walk-forward, each month by earlier months, it
-  lowers log loss per 10,000 by 25 in NFL, 32 in NBA and 28 in NHL (NBA and NHL with intervals
-  clear of zero, NFL's reaching it). Most of that is level: a book's devigged over-price runs
-  about two points high, and a quote devigged from one posted side runs higher, by an amount
-  that differs by book. A two-number level fit alone takes 17, 27 and 23 of it; terms by book
-  and by market add 4 to 8; weights by book add under 1, in NBA only (Caesars and FanDuel weigh
-  two to three times the average book). As the EV fit's book input it changes nothing
-  measurable: on class-A offers the fit's walk-forward log loss moves by −0.25 [−1.40, +1.02]
-  per 10,000 over 45,085 legs, under the kill line written before the read, so the plain mean
-  is still the input today. The fit carries its own level per league, kind and class, and
-  class-A legs rest 86 % on two-sided quotes, where every book runs high alike: a level and
-  slope correction of the book price that is the same for every leg is absorbed by the fit's
-  own level, slope and book weight, so only the terms by book, side and market can move it. One
-  stratum gains with an interval clear of zero, NFL modified-payout picks
-  (−8.75 [−13.98, −5.97] on 785 legs), where few legs leave the fit's own level near its prior;
-  none loses with an interval clear of zero. Not tried: the same frozen fit on later
-  dates (the lane's scripts read it out of sample), a fit on quotes as of scoring time, a
-  trailing window, weights by market, MLB and WNBA, and the level wherever a book price enters
-  with no level fit of its own, as in training's book quotes. Traps the study met: book prices
-  in the `odds` table from before 2026-07-11 are re-decoded, not native; a one-sided quote is
-  recognised by the two-decimal price left after the flat 6.52 % devig; NHL goals rungs above
-  0.5 written from 2025-03-28 to 2026-06-14 do not hold the rung's price. Method and reads: lane
+- **M1, built: the weighted consensus.** The books are not equally reliable. On each book's
+  last pre-game price at every line it posted (the archive's `ladder` table, two to four
+  seasons), a test of equal reliability by market and book fails in every league: the mean
+  squared z is 4 in NFL, 8 in WNBA, 22 in NBA, 29 in MLB and 35 in NHL, against 1 for equal
+  books and 0.8 to 1.0 with each line's quotes dealt to its books at random. A book's weight
+  also comes back three months later (slope 0.4 to 0.9 between windows that share no date). So
+  a line's price is the weighted mean of its quotes (`book_consensus`): each book carries a
+  log-weight for a two-sided quote and one for a quote devigged from one posted side, and each
+  market tilts each book. `sportstradamus admin fit-book-consensus` fits them per league by the
+  likelihood of the outcomes under the pooled price, on the league's last 13 weeks with a game,
+  each term held toward even weights by a ridge (1 on a book's own terms, 3 on a market's
+  tilt), and writes `data/config/book_consensus.json`. Books the outcomes do not tell apart
+  come out even. Priced walk-forward, each month by the 13 weeks of play before it, log loss per
+  10,000 prop-lines against the plain mean of the same quotes:
+
+  | League | Weighted mean | Books dealt at random |
+  |---|---|---|
+  | NFL | −4.0 [−7.2, −1.2] | +0.9 |
+  | WNBA | −4.9 [−7.4, −2.2] | +0.2 |
+  | NHL | −6.6 [−7.3, −6.0] | +0.4 |
+  | NBA | −6.6 [−7.5, −5.8] | +0.3 |
+  | MLB | −14.3 [−16.0, −12.8] | +0.4 |
+
+  The right column is what fitting costs when the books are equals by construction (each
+  line's quotes dealt to its books at random, a ridge of 1 on every term). The gain sits on
+  lines that carry a one-sided quote: alternate rungs and yes-or-no props
+  (MLB home runs −39, NFL receptions −19, NBA threes −15, NHL goals −13). On lines whose quotes
+  are all two-sided it is nil (−0.2 to +1.9, inside noise). A ridge of 0.1 gains no more and
+  costs two to three times as much on books dealt at random; a ridge of 10 returns near-even
+  weights and gives up a tenth to a half of the gain. A window of a year, or of every earlier
+  date, does the same as three months; the league's own 13 weeks matches a calendar 90 days on
+  the months both price and also prices a season's first months, from the end of the last one.
+  As the EV fit's book input it changes nothing measurable today: with the weights refit each
+  Monday, the fit's walk-forward log loss moves by +0.09 [−0.14, +0.30] per 10,000 over 122,627
+  legs (class A +0.24 [−0.33, +0.82] on 45,085), no league and kind clearly worse. The fit
+  carries its own level, slope and book weight per league, kind and class, and class-A legs
+  rest 86 % on two-sided quotes, where the books sit within a point or two of one another.
+  `Book Mean` keeps the plain mean beside `Book Prob` on every stamped leg, so the two are read
+  against each other live. The weights `fit_book_weights` writes for the consensus line
+  (`book_weights.json`) are a different fit: put in this pool they lose to the plain mean in
+  NFL, NHL and MLB (+4.8, +4.4 and +6.6, intervals clear of zero), with one book carrying a
+  market's mean. They stay until the consensus line moves to this pool. Traps the study met:
+  a ridge heavy enough to return even weights hides unequal books (the first read's "weights
+  add under 1" was that); book prices in the `odds` table from before 2026-07-11 are
+  re-decoded, not native; a one-sided quote is recognised by the two-decimal price left after
+  the flat 6.52 % devig; NHL goals rungs above 0.5 written from 2025-03-28 to 2026-06-14 do not
+  hold the rung's price; since 2026-10 the archive holds almost no NBA one-sided rung priced
+  away from even, so NBA's one-sided weights rest on spring quotes. Method and reads: lane
   `research/m1/`.
-- **M1, next: one fitted consensus (decision 8; not built).** The design is the revision
-  brief's §3 ([archive/researcher_ev_fit_revision.md](../archive/researcher_ev_fit_revision.md)).
-  Per league, one logit pool of the books' devigged prices: a level and slope, a slope by quote
-  type (two-sided or one-sided), a level by book and quote type, a level and slope by market,
-  and no weights by book (the read above's bias-and-market variant). It is fitted on the books'
-  own graded quotes from the archive's `ladder` table and frozen monthly, so the board's line
-  never rests on the apps' outcomes. One scoring run reads it out twice: `Book Prob`, the
-  pooled chance at the app's line, and the consensus line, the line where the pooled chance is
-  one half. A quote moves between lines by the market's own ladder slope; NHL posts no ladders
-  and interpolates between quoted lines. The plain mean stays in its own column for audit.
-  Known before it is built: the fair line sits under the posted main line, about half a point
-  on NBA points, because the books shade the Over; lens rules that read `Market EV` move by the
-  same level and are re-read with it. Its tests: the pooled price against the plain mean on
-  posted prop-lines (the 25 to 32 per 10,000 above should recur), the Over rate at the fitted
-  line inside .50 ± .01, and the EV fit's log loss with it as input no worse than 1 per 10,000
-  pooled with no league and kind clearly worse. The brief asks for NFL modified's −8.75 to be
-  explained first; it reads the sign backwards, and that stratum is the one clear gain.
+- **M1, next: the one-sided devig, then the consensus line (not built).** Most of what separates
+  the books is how each prices a lone side. The flat 6.52 % taken off every one-sided quote is
+  wrong by book, market and price, and the weights stand in for it crudely. One hold a book,
+  fitted on earlier outcomes and applied to its one-sided quotes alone, lowers the plain mean's
+  log loss on the same lines by 21 in NFL (its interval reaches zero), 19 in WNBA, 20 in NHL, 20
+  in NBA and 34 in MLB per 10,000, two to five times what the weights do, and the weights then
+  add 0 to 6. A level and slope per book and quote type reaches 23 to 44 but is the affine map
+  decision 8 rules out. The single hold is not stable by market (in NFL it gains 37 on receiving
+  yards and loses 45 on passing yards), and on today's class-A legs it too moves the EV fit by
+  nothing (+0.12 [−0.15, +0.37]), so its form is open and comes research first
+  ([archive/researcher_ev_fit_revision.md](../archive/researcher_ev_fit_revision.md) §3 is the
+  affine variant's brief). Waiting on it: the consensus line read from the same pool (the line
+  where the pooled chance is one half), which retires `book_weights.json`; and a book's price
+  carried to a line it does not quote, class B's book term (M2).
 - **M1. The board a bettor can act on.** A run takes about 25 minutes and publishes once, at its
   end; games start on the hour or the half hour. History records a row only when its game was at
   least five minutes ahead as the board went out (`prediction.cli._recordable`): a later scoring
@@ -532,7 +566,7 @@ engine's `Market Prob` as a line-shopping signal.
 | "No serving change; models only" (Part C) | Engine changes; model work re-aimed by the scoreboard |
 | Entry floors (claimed value at least 2.0), the menu floor, the pick'em filter thresholds | Rank by EV; floors deleted |
 | "Parlay EV is leg EV compounded", the premise that holds `parlay-dependence` behind gate D3 | Same-game stacks priced as joint hit rates at posted lines against the app's payout, in this lane's phase 3 (§5.4) |
-| `book_pull` as the way to trust the book | The fit's `w_book` on the raw same-line mean; the knob retires in M1 |
+| `book_pull` as the way to trust the book | The fit's `w_book` on the books' weighted same-line consensus; the knob retires in M1 |
 
 Kept: no scripted quotes on the owner's account; the priced-population rule as the floor; the six
 offline gates as the test for serving a price; the dashboard never opens the archive.

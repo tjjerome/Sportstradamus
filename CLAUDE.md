@@ -378,7 +378,8 @@ The old single-file modules no longer exist. Use these paths:
 | `get_ud`, `get_sleeper` | `sportstradamus.books` |
 | `posted_sides`, `play_record`, `entry_record` (the money tables) | `sportstradamus.plays` |
 | `fit`, `score`, `picks`, `walk_forward` (EV's fitted win chance, and the board's picks by it) | `sportstradamus.live_fit` |
-| `stamp`, `fill_history` (the sportsbooks' same-line price) | `sportstradamus.book_stamp` |
+| `stamp`, `fill_history` (the sportsbooks' weighted consensus at an offer's line) | `sportstradamus.book_stamp` |
+| `fit`, `quote_weights`, `tables` (the book weights behind that consensus) | `sportstradamus.book_consensus` |
 
 Full per-submodule breakdown is in docs/ARCHITECTURE.md §Package Map.
 
@@ -546,6 +547,7 @@ production data.
 | `config/feature_filter.json` | League-shared (`Common`) + per-market locked-in (`Always`) feature lists, and per-cell `Selected` training lists (see Feature selection above). The historical `Filtered` SHAP-ranked buckets were removed in the 2026-05-27 no-filter rewire |
 | `config/playerCompStats.json` | Learned player comp weights per league/position |
 | `config/book_weights.json` | **Gitignored.** Sportsbook reliability weights for consensus lines |
+| `config/book_consensus.json` | **Committed.** The weights behind the EV stamp's `Book Prob`: per league, each book's log-weight on a two-sided quote and on a one-sided one, and each market's tilt per book. Written by `sportstradamus admin fit-book-consensus` (dev-side, beside the weekly retrain; docs/OPERATIONS.md); read by `book_consensus.tables` |
 | `leagues/{league}/corr_same_team.parquet` + `corr_opposing.parquet` | Pre-computed player stat correlation matrices (written by `training/correlate.py`; never loaded by the dashboard — NBA is 2.85M rows, per-game slices only) |
 
 ### Data Storage
