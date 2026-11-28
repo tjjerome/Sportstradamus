@@ -57,22 +57,22 @@ def _game(home, away):
                     {
                         "key": "h2h",
                         "outcomes": [
-                            {"name": home, "price": -150},
-                            {"name": away, "price": 130},
+                            {"name": home, "price": 1.6},
+                            {"name": away, "price": 2.3},
                         ],
                     },
                     {
                         "key": "totals",
                         "outcomes": [
-                            {"name": "Over", "point": 220.5, "price": -110},
-                            {"name": "Under", "point": 220.5, "price": -110},
+                            {"name": "Over", "point": 220.5, "price": 1.91},
+                            {"name": "Under", "point": 220.5, "price": 1.91},
                         ],
                     },
                     {
                         "key": "spreads",
                         "outcomes": [
-                            {"name": home, "point": -3.5, "price": -110},
-                            {"name": away, "point": 3.5, "price": -110},
+                            {"name": home, "point": -3.5, "price": 1.91},
+                            {"name": away, "point": 3.5, "price": 1.91},
                         ],
                     },
                 ],
@@ -118,11 +118,13 @@ class _FakeArchive:
         self.stamps.append(observed_at)
 
 
+# Decimal prices, as the feed sends them. The totals and the spread are priced even, so the
+# 220.5 points split by the 3.5 spread: 108.5 and 112.
 _EXPECTED = [
-    ("NBA", "Moneyline", _GAME_DATE, "BOS", {"draftkings": 0.42016806722689076}),
-    ("NBA", "Moneyline", _GAME_DATE, "LAL", {"draftkings": 0.5798319327731092}),
-    ("NBA", "Totals", _GAME_DATE, "BOS", {"draftkings": 106.30129478600526}),
-    ("NBA", "Totals", _GAME_DATE, "LAL", {"draftkings": 109.72961408582509}),
+    ("NBA", "Moneyline", _GAME_DATE, "BOS", {"draftkings": 0.41025641025641024}),
+    ("NBA", "Moneyline", _GAME_DATE, "LAL", {"draftkings": 0.5897435897435896}),
+    ("NBA", "Totals", _GAME_DATE, "BOS", {"draftkings": 108.49999999999997}),
+    ("NBA", "Totals", _GAME_DATE, "LAL", {"draftkings": 111.99999999999997}),
 ]
 
 
