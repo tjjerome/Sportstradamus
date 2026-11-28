@@ -440,6 +440,7 @@ def _even_pick_history(now: datetime) -> pd.DataFrame:
     )
 
 
+@pytest.mark.usefixtures("blank_consensus")
 def test_precompute_live_fit_stamps_history_then_writes_the_fit_table(tmp_path, monkeypatch):
     path = tmp_path / "live_fit.parquet"
     written = []
@@ -461,6 +462,7 @@ def test_precompute_live_fit_stamps_history_then_writes_the_fit_table(tmp_path, 
     assert table["w_model_change"].isna().all()
 
 
+@pytest.mark.usefixtures("blank_consensus")
 def test_precompute_live_fit_fits_the_registered_model_changes(tmp_path, monkeypatch):
     path = tmp_path / "live_fit.parquet"
     now = datetime.now()

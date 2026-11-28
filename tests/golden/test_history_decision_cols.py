@@ -48,7 +48,7 @@ def test_scored_record_supplies_every_decision_col_the_writer_does_not_stamp():
 
 
 def test_history_keeps_every_column_of_the_ev_stamp():
-    # history_schema spells the eight out: importing them would close an import cycle.
+    # history_schema spells them out: importing them would close an import cycle.
     assert set(EV_STAMP_COLS) <= set(DECISION_COLS)
 
 
@@ -92,6 +92,7 @@ def test_upsert_over_pre_schema_rows_round_trips(tmp_path, monkeypatch):
 
 _STAMP = {
     "Book Prob": 0.56,
+    "Book Mean": 0.57,
     "Book Count": 2,
     "Book Class": "A",
     "Book Observed At": pd.Timestamp("2026-10-04T18:20:00"),
@@ -103,13 +104,14 @@ _STAMP = {
 
 
 def test_a_history_stored_before_the_ev_stamp_takes_stamped_rows(tmp_path, monkeypatch):
-    """The first run after the stamp ships: stored rows hold every column but its eight."""
+    """The first run after the stamp ships: stored rows hold every column but the stamp's."""
     monkeypatch.setattr(io, "HISTORY_PATH", tmp_path / "history.parquet")
     stored = pd.DataFrame([_row(24.5, "Underdog"), _row(25.5, "Underdog")]).drop(
         columns=EV_STAMP_COLS
     )
     unquoted = _STAMP | {
         "Book Prob": np.nan,
+        "Book Mean": np.nan,
         "Book Count": 0,
         "Book Class": "C",
         "Book Observed At": pd.NaT,
@@ -122,7 +124,7 @@ def test_a_history_stored_before_the_ev_stamp_takes_stamped_rows(tmp_path, monke
 
     assert back.loc[24.5].to_dict() == _STAMP
     assert back.loc[23.5, ["Book Count", "Book Class", "EV"]].tolist() == [0, "C", 0.97]
-    assert back.loc[23.5, ["Book Prob", "Book Observed At"]].isna().all()
+    assert back.loc[23.5, ["Book Prob", "Book Mean", "Book Observed At"]].isna().all()
     # The stored key this run did not re-score reads unstamped.
     assert back.loc[25.5].isna().all()
     assert back["Book Observed At"].dtype == "datetime64[ns]"

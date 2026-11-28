@@ -4,10 +4,20 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus import book_stamp
+from sportstradamus import book_consensus, book_stamp
 from sportstradamus.helpers.training_quotes import DFS_PLATFORM_BOOKS
+from tests.conftest import BLANK_CONSENSUS as BLANK
+
+pytestmark = pytest.mark.usefixtures("blank_consensus")
 
 SCORED_AT = pd.Timestamp("2026-11-20 23:50:00")
+# DraftKings' two-sided quote on shots weighs e times another book's: its own .6, the market's .4.
+WEIGHTED = {
+    "book": {"dk": [0.6, 0.0], "other": [0.0, 0.0]},
+    "market": {"shots": {"dk": 0.4, "other": 0.0}},
+}
+# What that table makes of DraftKings at .60 beside one other book at .50.
+WEIGHTED_PRICE = (np.e * 0.60 + 0.50) / (np.e + 1)
 
 
 def _rungs(rows):
@@ -16,8 +26,10 @@ def _rungs(rows):
     return frame
 
 
-def _book_inputs(rows, players, lines):
-    return book_stamp.book_inputs(_rungs(rows), players, np.array(lines, dtype=float), SCORED_AT)
+def _book_inputs(rows, players, lines, table=BLANK):
+    return book_stamp.book_inputs(
+        _rungs(rows), players, np.array(lines, dtype=float), SCORED_AT, "shots", table
+    )
 
 
 class _Ladder:
@@ -40,7 +52,7 @@ def _offers(rows, index=None):
     )
 
 
-def test_book_inputs_average_the_books_at_the_offered_line():
+def test_book_inputs_pool_the_books_at_the_offered_line():
     inputs = _book_inputs(
         [
             ("Ann", "dk", 24.5, 0.50, 10),
@@ -52,15 +64,27 @@ def test_book_inputs_average_the_books_at_the_offered_line():
     )
 
     assert inputs["Book Over"].iat[0] == pytest.approx(0.53)
+    assert inputs["Book Mean Over"].iat[0] == pytest.approx(0.53)
     assert inputs["Book Count"].iat[0] == 2
     assert inputs["Book Observed At"].iat[0] == SCORED_AT - pd.Timedelta(minutes=10)
     assert inputs["Book Class"].iat[0] == "A"
+
+
+def test_book_inputs_weigh_each_quote_by_the_leagues_table():
+    inputs = _book_inputs(
+        [("Ann", "dk", 24.5, 0.60, 10), ("Ann", "fd", 24.5, 0.50, 30)], ["Ann"], [24.5], WEIGHTED
+    )
+
+    assert inputs["Book Over"].iat[0] == pytest.approx(WEIGHTED_PRICE)
+    assert inputs["Book Mean Over"].iat[0] == pytest.approx(0.55)
+    assert inputs["Book Count"].iat[0] == 2
 
 
 def test_book_inputs_class_b_when_the_books_price_only_another_line():
     inputs = _book_inputs([("Ann", "dk", 25.5, 0.40, 10)], ["Ann"], [24.5])
 
     assert np.isnan(inputs["Book Over"].iat[0])
+    assert np.isnan(inputs["Book Mean Over"].iat[0])
     assert inputs["Book Count"].iat[0] == 0
     assert pd.isna(inputs["Book Observed At"].iat[0])
     assert inputs["Book Class"].iat[0] == "B"
@@ -92,7 +116,7 @@ def test_book_inputs_class_c_from_the_archives_empty_read():
     # Archive.get_ladder_rungs answers a date it cannot parse with an untyped empty frame.
     empty = pd.DataFrame(columns=["entity", "book", "line", "p_over", "observed_at"])
 
-    inputs = book_stamp.book_inputs(empty, ["Ann"], np.array([24.5]), SCORED_AT)
+    inputs = book_stamp.book_inputs(empty, ["Ann"], np.array([24.5]), SCORED_AT, "shots", BLANK)
 
     assert inputs["Book Class"].tolist() == ["C"]
     assert inputs["Book Count"].tolist() == [0]
@@ -122,10 +146,37 @@ def test_stamp_prices_the_side_each_offer_took():
     assert stamp.columns.tolist() == book_stamp.COLS
     assert stamp.index.tolist() == [7, 3, 9, 1]
     assert stamp["Book Prob"].tolist() == pytest.approx([0.60, 0.40, np.nan, np.nan], nan_ok=True)
+    assert stamp["Book Mean"].tolist() == pytest.approx([0.60, 0.40, np.nan, np.nan], nan_ok=True)
     assert stamp["Book Count"].tolist() == [1, 1, 0, 0]
     assert stamp["Book Class"].tolist() == ["A", "A", "B", "C"]
     assert stamp["Book Observed At"].tolist()[:2] == [SCORED_AT - pd.Timedelta(minutes=10)] * 2
     assert stamp["Book Observed At"].isna().tolist() == [False, False, True, True]
+
+
+def test_stamp_prices_each_league_with_its_own_table(monkeypatch):
+    monkeypatch.setattr(book_consensus, "tables", lambda: {"NHL": WEIGHTED, "NBA": BLANK})
+    ladder = _Ladder(
+        {
+            ("NHL", "shots", "2026-11-20"): _rungs(
+                [("Ann", "dk", 2.5, 0.60, 10), ("Ann", "fd", 2.5, 0.50, 10)]
+            ),
+            ("NBA", "PTS", "2026-11-20"): _rungs(
+                [("Bob", "dk", 2.5, 0.60, 10), ("Bob", "fd", 2.5, 0.50, 10)]
+            ),
+        }
+    )
+    offers = _offers(
+        [
+            ("NHL", "shots", "2026-11-20", "Ann", 2.5, "Over"),
+            ("NHL", "shots", "2026-11-20", "Ann", 2.5, "Under"),
+            ("NBA", "PTS", "2026-11-20", "Bob", 2.5, "Over"),
+        ]
+    )
+
+    stamp = book_stamp.stamp(offers, ladder, SCORED_AT)
+
+    assert stamp["Book Prob"].tolist() == pytest.approx([WEIGHTED_PRICE, 1 - WEIGHTED_PRICE, 0.55])
+    assert stamp["Book Mean"].tolist() == pytest.approx([0.55, 0.45, 0.55])
 
 
 def test_stamp_reads_each_slate_once_from_the_sportsbooks_alone():
@@ -186,26 +237,35 @@ def test_fill_history_stamps_the_rows_that_lack_a_class():
 def test_fill_history_leaves_a_stamped_row_as_its_run_wrote_it():
     ladder = _Ladder(
         {
+            ("NHL", "shots", "2026-11-18"): _rungs([("Ann", "dk", 2.5, 0.80, 10)]),
             ("NHL", "shots", "2026-11-19"): _rungs([("Ann", "dk", 2.5, 0.70, 10)]),
             ("NHL", "shots", "2026-11-20"): _rungs([("Ann", "dk", 2.5, 0.60, 10)]),
         }
     )
+    # The first row's run stamped the plain mean alone, before the weighted consensus existed.
     history = _history(
-        [("2026-11-19", "Ann", SCORED_AT, 900), ("2026-11-20", "Ann", SCORED_AT, 900)]
+        [
+            ("2026-11-18", "Ann", SCORED_AT, 900),
+            ("2026-11-19", "Ann", SCORED_AT, 900),
+            ("2026-11-20", "Ann", SCORED_AT, 900),
+        ]
     ).assign(
         **{
-            "Book Prob": [0.52, np.nan],
-            "Book Count": [3, np.nan],
-            "Book Class": ["A", None],
-            "Book Observed At": [SCORED_AT - pd.Timedelta(minutes=2), pd.NaT],
+            "Book Prob": [0.58, 0.52, np.nan],
+            "Book Mean": [np.nan, 0.53, np.nan],
+            "Book Count": [2, 3, np.nan],
+            "Book Class": ["A", "A", None],
+            "Book Observed At": [*[SCORED_AT - pd.Timedelta(minutes=2)] * 2, pd.NaT],
         }
     )
 
     filled = book_stamp.fill_history(history, ladder)
 
-    assert filled["Book Prob"].tolist() == pytest.approx([0.52, 0.60])
-    assert filled["Book Count"].tolist() == [3, 1]
+    assert filled["Book Prob"].tolist() == pytest.approx([0.58, 0.52, 0.60])
+    assert filled["Book Mean"].tolist() == pytest.approx([np.nan, 0.53, 0.60], nan_ok=True)
+    assert filled["Book Count"].tolist() == [2, 3, 1]
     assert filled["Book Observed At"].tolist() == [
+        SCORED_AT - pd.Timedelta(minutes=2),
         SCORED_AT - pd.Timedelta(minutes=2),
         SCORED_AT - pd.Timedelta(minutes=10),
     ]

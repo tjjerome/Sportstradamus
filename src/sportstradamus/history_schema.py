@@ -61,7 +61,7 @@ OFFER_LEVEL_COLS = [
 # Decision-time context: what the scorer saw when it chose the side. Research reads it
 # back from history; reporting reads only the columns whose comment names the reader.
 # Offer-level, NaN on rows written before the column existed, and never backfilled except
-# the EV stamp's four Book columns, which book_stamp.fill_history fills on rows no run stamped.
+# the EV stamp's Book columns, which book_stamp.fill_history fills on rows no run stamped.
 DECISION_COLS = [
     # One UTC stamp per prophecize run, so a row joins the archive state that run saw. A
     # row is the last scoring whose board went out before its game
@@ -108,8 +108,12 @@ DECISION_COLS = [
     "First Scored At",
     # The EV stamp (prediction/ev_stamp.py); live_fit.fit reads Book Prob and Book Class.
     #
-    # The sportsbooks' mean chance of the Bet side at this exact line; NaN when none prices it.
+    # The sportsbooks' weighted consensus chance of the Bet side at this exact line
+    # (book_consensus); NaN when none prices it. Their plain mean on a row stamped before
+    # Book Mean existed.
     "Book Prob",
+    # The plain mean of the same quotes, kept to read the consensus against.
+    "Book Mean",
     # How many sportsbooks price this exact line.
     "Book Count",
     # A: a sportsbook prices this line. B: books price only other lines. C: none quotes the player.

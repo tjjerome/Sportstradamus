@@ -20,6 +20,8 @@ from tests.golden.test_correlation_helpers import (
     _wnba_offers,
 )
 
+pytestmark = pytest.mark.usefixtures("blank_consensus")
+
 SCORED_AT = pd.Timestamp("2026-11-20 23:50:00")
 DAY = "2026-11-20"
 
@@ -105,9 +107,11 @@ def test_each_record_takes_the_books_price_of_its_own_offer_and_side():
     stamp_records(records, "Underdog", SCORED_AT, ladder)
 
     stamped = pd.DataFrame(records)
-    assert stamped["Book Prob"].tolist() == pytest.approx(
-        [0.70, 0.58, np.nan, 0.42, np.nan], nan_ok=True
-    )
+    # Every book weighs alike here, so the consensus is the plain mean that rides beside it.
+    for column in ("Book Prob", "Book Mean"):
+        assert stamped[column].tolist() == pytest.approx(
+            [0.70, 0.58, np.nan, 0.42, np.nan], nan_ok=True
+        )
     assert stamped["Book Count"].tolist() == [1, 2, 0, 2, 0]
     assert stamped["Book Class"].tolist() == ["A", "A", "C", "A", "B"]
     newest = SCORED_AT - pd.to_timedelta([5, 10, 10], unit="min")

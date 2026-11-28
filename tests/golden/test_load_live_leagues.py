@@ -256,6 +256,7 @@ def test_both_platforms_are_scored_under_the_stamp_their_history_rows_carry(monk
 def test_history_rows_keep_the_ev_stamp_a_scored_leg_carries(monkeypatch, tmp_path):
     stamp = {
         "Book Prob": 0.56,
+        "Book Mean": 0.57,
         "Book Count": 2,
         "Book Class": "A",
         "Book Observed At": pd.Timestamp("2026-10-12T17:40:00"),

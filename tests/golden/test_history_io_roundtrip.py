@@ -102,6 +102,7 @@ def test_the_ev_stamp_columns_keep_their_types(tmp_path, monkeypatch):
     stamp = pd.DataFrame(
         {
             "Book Prob": [0.56, np.nan],
+            "Book Mean": [0.57, np.nan],
             "Book Count": [2, 0],
             "Book Class": ["A", "C"],
             "Book Observed At": [pd.Timestamp("2026-05-04T17:45:00"), pd.NaT],

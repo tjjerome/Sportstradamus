@@ -13,7 +13,7 @@ from sportstradamus.helpers.io import LIVE_FIT_PATH, read_parquet_safe
 from sportstradamus.prediction.model_prob import normalize_market
 
 # What a scoring run stamps on each record: ``book_stamp.stamp``'s columns, ``live_fit.score``'s,
-# then the pick flag. ``history_schema.DECISION_COLS`` spells the same eight out; importing
+# then the pick flag. ``history_schema.DECISION_COLS`` spells the same columns out; importing
 # them from here would be a cycle, as ``live_fit`` imports ``history_schema``.
 EV_STAMP_COLS: list[str] = [*book_stamp.COLS, *live_fit.SCORE_COLS, "Pick"]
 
@@ -21,12 +21,12 @@ EV_STAMP_COLS: list[str] = [*book_stamp.COLS, *live_fit.SCORE_COLS, "Pick"]
 def stamp_records(records: list[dict], platform: str, scored_at: pd.Timestamp, archive) -> None:
     """Add ``EV_STAMP_COLS`` to each of one platform's scored records, in place.
 
-    The four book columns are ``book_stamp.stamp``'s: the sportsbooks' price at the record's
-    own line, for the side its ``Bet`` names. The next three are ``live_fit.score``'s, read
-    off the nightly fit table: before the first table exists every offer prices at the app's
-    own fair price, and a record with one side posted gets NaN. ``Pick`` is
-    ``live_fit.picks``' flag: the players with the highest ``EV`` on each league's game
-    date, per pick kind, as many as the slate has places.
+    The book columns are ``book_stamp.stamp``'s: the sportsbooks' weighted consensus at the
+    record's own line, for the side its ``Bet`` names. The next three are
+    ``live_fit.score``'s, read off the nightly fit table: before the first table exists every
+    offer prices at the app's own fair price, and a record with one side posted gets NaN.
+    ``Pick`` is ``live_fit.picks``' flag: the players with the highest ``EV`` on each
+    league's game date, per pick kind, as many as the slate has places.
 
     Args:
         records: The platform's scored records (``offer_records.SCORED_RECORD_COLS``), at
