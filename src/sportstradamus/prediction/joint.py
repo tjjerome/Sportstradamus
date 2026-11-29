@@ -2,7 +2,8 @@
 
 Σ is assembled in ``correlation.py`` as ``GameArrays``; joint slip pricing is
 consumed only through :func:`parlay_payout_prob`, and a pair's chance through
-:func:`pair_joint`.
+:func:`pair_joint` (``pair_correlation.fit`` reads its two pieces, :func:`pair_excess`
+and :func:`bivariate_density`).
 """
 
 from __future__ import annotations
@@ -66,7 +67,8 @@ def bivariate_density(a: np.ndarray, b: np.ndarray, rho: np.ndarray) -> np.ndarr
     """Standard bivariate normal density at ``(a, b)`` under correlation ``rho``, elementwise.
 
     By Plackett's identity it is also how fast the chance that both normals fall below
-    ``(a, b)`` moves with ``rho``.
+    ``(a, b)`` moves with ``rho``. ``rho`` must lie inside (-1, 1): the density is
+    undefined at ±1.
     """
     spread = 1 - rho * rho
     return np.exp(-(a * a - 2 * a * b * rho + b * b) / (2 * spread)) / (2 * np.pi * np.sqrt(spread))

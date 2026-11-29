@@ -26,6 +26,9 @@ The kernel unit tests below (`_leg_pair_corr_boost`, `_build_correlation_matrice
 drive a *real* ``c_map`` built from the NBA parquet via ``_build_game_corr_map``,
 so the correlation arithmetic is pinned on real values with no SciPy randomness: the
 pair chance's oracle is SciPy's bivariate normal CDF, which is deterministic.
+
+The last tests pin a league with a pair table (``_model_corr_map`` and ``find_correlation``)
+on a hand-made table, so they need none of the gitignored per-team parquets.
 """
 
 from __future__ import annotations
@@ -1554,6 +1557,7 @@ def test_find_correlation_prices_a_league_with_a_pair_table_from_it(monkeypatch)
         [o["Player"] for o in offers], "snap pct short", "route participation short"
     )
     weeks = ["2026-11-01", "2026-11-08", "2026-11-15", "2026-11-22", "2026-12-06"]
+    # Newest first, as no gamelog promises an order.
     stat_data.gamelog = pd.DataFrame(
         {
             "player display name": ["Wide One"] * 5 + ["Wide Two"] * 4,
@@ -1562,7 +1566,6 @@ def test_find_correlation_prices_a_league_with_a_pair_table_from_it(monkeypatch)
             # must not count.
             "target share": [0.2, 0.3, 0.4, 0.3, 0.9, 0.1, 0.1, 0.1, 0.1],
         }
-        # Newest first, as no gamelog promises an order.
     ).iloc[::-1]
     stat_data.log_strings = {"player": "player display name", "date": "gameday"}
     corr_sink: list = []

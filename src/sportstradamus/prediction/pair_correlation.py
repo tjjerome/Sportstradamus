@@ -223,7 +223,7 @@ def fit(pairs: pd.DataFrame, league: str) -> LeagueTable:
         for key, rows in pairs.groupby(keys.to_numpy()).indices.items():
             if len(rows) >= MIN_CELL_PAIRS:
                 kept = len(rows) / (len(rows) + SHRINK_PAIRS)
-                own = _coefficient(pairs.iloc[rows], 0.0, 1.0, 0.0)
+                own = _coefficient(pairs.iloc[rows], offset=0.0, design=1.0, ridge=0.0)
                 constant[rows] = table[level][key] = kept * own + (1 - kept) * constant[rows[0]]
     share_b = pairs["share_b"].to_numpy(float)
     for key, rows in pairs.groupby(group.to_numpy()).indices.items():

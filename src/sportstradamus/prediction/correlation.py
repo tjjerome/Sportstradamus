@@ -185,9 +185,8 @@ def _model_corr_map(
     teammates' otherwise, and both teams read the one table at full strength. A player's
     role shares are his trailing ones through his last game before ``date``.
     """
-    before = role_shares[role_shares["date"] < date]
-    shares = before.groupby("player").tail(1).set_index("player").drop(columns="date")
-    shares = shares.to_dict("index")
+    latest = role_shares[role_shares["date"] < date].groupby("player").tail(1)
+    shares = latest.set_index("player").drop(columns="date").to_dict("index")
     legs = {}
     for player, tokens in zip(game_df["Player"], game_df["cMarket"], strict=True):
         for token in tokens:
@@ -714,9 +713,10 @@ def find_correlation(
 ):
     """Annotate offers with correlation info and build parlay candidates.
 
-    Groups scored offers by game, loads the league correlation parquets, computes
-    pairwise boost modifiers, fills ``Corr Same`` / ``Corr Opp`` columns, and
-    calls :func:`beam_search_parlays` for each game.
+    Groups scored offers by game, reads each game's leg-pair correlations (the league's
+    pair table, else its per-team parquets), computes pairwise boost modifiers, fills
+    ``Corr Same`` / ``Corr Opp`` columns, and calls :func:`beam_search_parlays` for each
+    game.
 
     Args:
         offers: List of scored offer dicts from :func:`process_offers`.

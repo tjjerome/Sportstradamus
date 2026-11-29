@@ -21,7 +21,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from sportstradamus import data
-from sportstradamus.helpers.io import read_gamelog
+from sportstradamus.helpers.io import market_file_slug, read_gamelog
 from sportstradamus.helpers.training_quotes import PRICED_AUTHENTICITY
 from sportstradamus.nightly import LEAGUE_CLASSES
 from sportstradamus.prediction import pair_correlation
@@ -54,6 +54,7 @@ def settled_props(league: str) -> pd.DataFrame:
     shares = sorted(set(pair_correlation.ROLE_SHARES[league].values()))
     log = read_gamelog(league.lower())["gamelog"].sort_values([keys["player"], keys["date"]])
     through = pair_correlation.trailing_shares(log, keys["player"], keys["date"], shares)
+    # The shares join one game back: a prop is priced before its own game is played.
     games = pd.DataFrame(
         {
             "player": log[keys["player"]],
@@ -61,7 +62,6 @@ def settled_props(league: str) -> pd.DataFrame:
             "game": log[keys["game"]].astype(str),
             "team": log[keys["team"]],
         }
-        # One game back: a prop is priced before its own game is played.
     ).join(through.groupby(log[keys["player"]]).shift(1))
 
     frames = []
@@ -69,7 +69,7 @@ def settled_props(league: str) -> pd.DataFrame:
         matrix = pd.read_parquet(
             pkg_resources.files(data)
             / "training_data"
-            / f"{league}_{market.replace(' ', '-')}.parquet",
+            / f"{market_file_slug(league, market)}.parquet",
             columns=[
                 "Date",
                 "Player",
@@ -131,6 +131,8 @@ def settled_pairs(props: pd.DataFrame, league: str) -> pd.DataFrame:
         .add_suffix("_a")
         .merge(props[side].add_suffix("_b"), left_on="game_a", right_on="game_b")
     )
+    # NUL sorts below every name character, so a key orders as its (position, market) tuple
+    # does: the order ``pair_correlation.correlation`` reads a pair in.
     key_a = pairs["position_a"] + "\0" + pairs["market_a"]
     key_b = pairs["position_b"] + "\0" + pairs["market_b"]
     # The merge holds each pair in both orders and each prop against itself. One order stays:
