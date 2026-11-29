@@ -510,10 +510,11 @@ since serving cannot label a power-play unit yet.
   constant with roles pooled, then the role cell around it. A constant keeps
   information · τ² / (information · τ² + 1) of itself, τ the spread of that level's real
   constants in its scope; a level with no spread adds nothing. Between teammates the cells
-  spread .07 around their market pairs in the NFL, .06 in the NHL, .05 in MLB and nothing in
-  the NBA, where one constant a market pair is the whole table. With no league-specific
-  number the rule matches the best hand-picked strengths in the NHL, NBA and MLB and gives
-  up 0.4 [0.2, 0.7] between NFL teammates (the table's first two columns).
+  spread .07 around their market pairs in the NFL, .055 in the NHL, .047 in MLB and nothing
+  in the NBA, where one constant a market pair is the whole table. With no league-specific
+  number the rule matches the best hand-picked strengths in the NBA and MLB and between NHL
+  teammates, and gives up 0.4 [0.2, 0.7] between NFL teammates and 0.6 [0.4, 0.8] between
+  NHL opponents (the table's first two columns).
 - **Roles.** NHL: forward or defenseman with the power-play unit (a skater's share of his
   team's power-play time over his last eight games: .45 or more the first unit, .15 or more
   the second), goalies apart; the unit gains −2.9 [−3.5, −2.3] between teammates over the
