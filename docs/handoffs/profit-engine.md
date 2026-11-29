@@ -459,13 +459,16 @@ defect fixes never stop.
   squared z is 4 in NFL, 8 in WNBA, 22 in NBA, 29 in MLB and 35 in NHL, against 1 for equal
   books and 0.8 to 1.0 with each line's quotes dealt to its books at random. A book's weight
   also comes back three months later (slope 0.4 to 0.9 between windows that share no date). So
-  a line's price is the weighted mean of its quotes (`book_consensus`): each book carries a
-  log-weight for a two-sided quote and one for a quote devigged from one posted side, and each
-  market tilts each book. `sportstradamus admin fit-book-consensus` fits them per league by the
-  likelihood of the outcomes under the pooled price, on the league's last 13 weeks with a game,
-  each term held toward even weights by a ridge (1 on a book's own terms, 3 on a market's
-  tilt), and writes `data/config/book_consensus.json`. Books the outcomes do not tell apart
-  come out even. Priced walk-forward, each month by the 13 weeks of play before it, log loss per
+  a line's price is the weighted mean of its quotes (`book_consensus`). No quote is changed;
+  only its weight in the mean is fitted. Each book carries a league weight for a two-sided
+  quote and one for a quote devigged from one posted side, and each market carries its own
+  factor on each book's weight (the code's "tilt"), so every market has its own set of book
+  weights, each starting from the book's league weight. `sportstradamus admin
+  fit-book-consensus` fits them per league by the likelihood of the outcomes under the pooled
+  price, on the league's last 13 weeks with a game, each term held by a ridge: 1 pulling a
+  book's league weights toward even, 3 pulling a market's factors toward the league weights.
+  It writes `data/config/book_consensus.json`. Books the outcomes do not tell apart come out
+  even. Priced walk-forward, each month by the 13 weeks of play before it, log loss per
   10,000 prop-lines against the plain mean of the same quotes:
 
   | League | Weighted mean | Books dealt at random |
@@ -483,8 +486,8 @@ defect fixes never stop.
   −13). On lines whose quotes are all two-sided it is nil (−0.2 to +0.1 by league, each
   interval across zero): a line's two-sided quotes sit within .004 (NHL) to .011 (NBA) of one
   another, and weights fitted on those quotes alone, at a ridge of 1 or of 0.1, do no better
-  than their even mean. Three of some fifty markets are the exception there, read with a
-  market's tilt on each book: MLB stolen bases −7.3 [−8.5, −6.2], MLB total bases −1.0
+  than their even mean. Three of some fifty markets are the exception there, read with each
+  market's own weights: MLB stolen bases −7.3 [−8.5, −6.2], MLB total bases −1.0
   [−1.4, −0.6] and NHL power-play points −0.9 [−1.3, −0.4]. Over all lines a ridge of 0.1
   gains no more and costs two to three times as much on books dealt at random; a ridge of 10
   returns near-even weights and gives up a tenth to a half of the gain. A window of a year, or
