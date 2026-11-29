@@ -261,9 +261,7 @@ def _beam_inputs(p_fit=(0.82,) * 4, p_model=None, payouts=(3.0, 6.0, 10.0)) -> d
     C = np.eye(n)
     M = np.ones((n, n))
     P = p_fit.reshape(n, 1) * p_fit
-    var = p_fit * (1 - p_fit)
-    V = np.sqrt(var.reshape(n, 1) * var)
-    EV = np.exp(C * V) * P * (boosts.reshape(n, 1) * M * boosts)
+    EV = P * (boosts.reshape(n, 1) * M * boosts)
     bet_df = {
         i: {
             "Player": f"P{i}",
@@ -285,7 +283,7 @@ def _beam_inputs(p_fit=(0.82,) * 4, p_model=None, payouts=(3.0, 6.0, 10.0)) -> d
         C=C,
         M=M,
         EV=EV,
-        V=V,
+        lift=np.ones((n, n)),
         p_model=p_model,
         p_fit=p_fit,
         p_books=p_model - 0.2,
@@ -908,12 +906,10 @@ def _sleeper_flex_beam_inputs(*, m_pair: float = 1.0, p_push_leg0: float = 0.0) 
     M = np.full((n, n), m_pair)
     np.fill_diagonal(M, 0.0)
     P = p_model.reshape(n, 1) * p_model
-    var = p_model * (1 - p_model)
-    V = np.sqrt(var.reshape(n, 1) * var)
     search, full_payouts = payout_curve_for("Sleeper", "pooled")
     search = search[:3]
     full_payouts = {sz: v for sz, v in full_payouts.items() if sz <= 4}
-    EV = np.exp(C * V) * P * (boosts.reshape(n, 1) * M * boosts)
+    EV = P * (boosts.reshape(n, 1) * M * boosts)
     p_push = np.zeros(n)
     p_push[0] = p_push_leg0
     bet_df = {
@@ -937,7 +933,7 @@ def _sleeper_flex_beam_inputs(*, m_pair: float = 1.0, p_push_leg0: float = 0.0) 
         C=C,
         M=M,
         EV=EV,
-        V=V,
+        lift=np.ones((n, n)),
         p_model=p_model,
         p_fit=p_model,
         p_books=p_books,

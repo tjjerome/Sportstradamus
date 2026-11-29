@@ -1,7 +1,8 @@
 """Joint-probability math for correlated slips — the Gaussian-copula / Σ seam.
 
 Σ is assembled in ``correlation.py`` as ``GameArrays``; joint slip pricing is
-consumed only through :func:`parlay_payout_prob`.
+consumed only through :func:`parlay_payout_prob`, and a pair's chance through
+:func:`pair_joint`.
 """
 
 from __future__ import annotations
@@ -19,6 +20,13 @@ _PSD_EIG_TOLERANCE: float = 1e-4
 # Below this, a leg's push prob is treated as zero so the fast (analytical)
 # mvn.cdf path runs. Set just above floating-point noise from ``get_push_prob``.
 _PUSH_PROB_FLOOR: float = 1e-6
+
+# Gauss-Legendre rule on [0, 1] for the pair chance. At this order the integral over the
+# correlation is good to 1e-6 up to |rho| = 0.99; the nodes sit strictly inside the interval,
+# so a correlation of exactly 1 (a leg against itself) stays finite.
+_PAIR_QUADRATURE_ORDER: int = 24
+_PAIR_NODES, _PAIR_WEIGHTS = np.polynomial.legendre.leggauss(_PAIR_QUADRATURE_ORDER)
+_PAIR_NODES, _PAIR_WEIGHTS = (_PAIR_NODES + 1) / 2, _PAIR_WEIGHTS / 2
 
 
 def _nearest_psd(sigma: np.ndarray, tol: float = _PSD_EIG_TOLERANCE) -> np.ndarray:
@@ -52,6 +60,32 @@ def psd_or_none(SIG):
     if min_eig < _PSD_EIG_TOLERANCE:
         return _nearest_psd(SIG)
     return SIG
+
+
+def pair_joint(p: np.ndarray, rho: np.ndarray) -> np.ndarray:
+    """Chance that both legs of every pair hit, under the Gaussian copula.
+
+    Entry ``(i, j)`` is the bivariate normal orthant at the two legs' thresholds: the
+    independent product plus the bivariate density integrated over the correlation from 0
+    to ``rho[i, j]`` (Plackett's identity). It is the two-leg case of what
+    :func:`parlay_payout_prob` prices, vectorized over a game's leg-by-leg matrix.
+
+    Args:
+        p: Each leg's chance, shape ``(n,)``.
+        rho: Leg-by-leg correlation, shape ``(n, n)``.
+
+    Returns:
+        np.ndarray: ``(n, n)`` pair chances.
+    """
+    z = norm.ppf(p)
+    a, b = z[:, None, None], z[None, :, None]
+    rho = np.clip(rho, -1.0, 1.0)
+    r = rho[..., None] * _PAIR_NODES
+    spread = 1 - r * r
+    density = np.exp(-(a * a - 2 * a * b * r + b * b) / (2 * spread)) / (
+        2 * np.pi * np.sqrt(spread)
+    )
+    return np.outer(p, p) + rho * (density @ _PAIR_WEIGHTS)
 
 
 def parlay_payout_prob(

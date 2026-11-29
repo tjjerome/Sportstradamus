@@ -96,7 +96,7 @@ def _ctx(
         C=np.asarray(corr, dtype=float),
         M=np.ones((n, n)) - np.eye(n),
         EV=np.zeros((n, n)),
-        V=np.zeros((n, n)),
+        lift=np.ones((n, n)),
         p_model=probs,
         p_fit=fits,
         p_books=probs.copy(),

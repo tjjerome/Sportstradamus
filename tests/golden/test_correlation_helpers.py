@@ -37,6 +37,7 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pytest
+from scipy.stats import multivariate_normal, norm
 
 from sportstradamus import data
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
@@ -54,6 +55,11 @@ from sportstradamus.prediction.correlation import (
     find_correlation,
 )
 from sportstradamus.prediction.parlay import GameArrays
+
+
+def _both_hit(p_a: float, p_b: float, rho: float) -> float:
+    """Chance two legs both hit under a Gaussian copula, from SciPy's bivariate normal."""
+    return float(multivariate_normal.cdf(norm.ppf([p_a, p_b]), cov=[[1.0, rho], [rho, 1.0]]))
 
 
 def _has_corr_parquets(league: str) -> bool:
@@ -212,11 +218,11 @@ def _synthetic_offer_cmap() -> dict[tuple[str, str], float]:
 # Characterization snapshot of the offer_df correlation annotations under the synthetic c_map
 # above. Deterministic (pure-numpy grids, no SciPy randomness) and stable run-to-run because
 # the c_map is fixed. All twelve legs are in the pool and each annotates, with the Corr Same
-# and Corr Opp columns both exercised; a multiplier is exp(rho x V) at the legs' fitted
-# chances. Each partner is the structured record ``_annotate_correlation_columns`` writes
-# (player/market/bet/line/mult, plus a ``league`` the test adds: NBA on every leg here) —
-# ``leg_schema.leg_label`` renders it to a string on demand, so the test pins the structured
-# fields directly rather than a formatted label.
+# and Corr Opp columns both exercised; a multiplier is the copula's pair chance over the
+# independent product at the legs' fitted chances. Each partner is the structured record
+# ``_annotate_correlation_columns`` writes (player/market/bet/line/mult, plus a ``league`` the
+# test adds: NBA on every leg here) — ``leg_schema.leg_label`` renders it to a string on
+# demand, so the test pins the structured fields directly rather than a formatted label.
 _EXPECTED_OFFER_CORR = [
     (
         "De'Aaron Fox",
@@ -227,20 +233,20 @@ _EXPECTED_OFFER_CORR = [
                 "market": "BLK",
                 "bet": "Over",
                 "line": 3.5,
-                "mult": 1.11,
+                "mult": 1.2,
             },
-            {"player": "Luke Kornet", "market": "REB", "bet": "Over", "line": 3.5, "mult": 1.03},
+            {"player": "Luke Kornet", "market": "REB", "bet": "Over", "line": 3.5, "mult": 1.06},
         ],
         [
-            {"player": "Jalen Brunson", "market": "FTM", "bet": "Over", "line": 4.5, "mult": 1.08},
             {
                 "player": "Mitchell Robinson",
                 "market": "PRA",
                 "bet": "Over",
                 "line": 9.5,
-                "mult": 1.06,
+                "mult": 1.11,
             },
-            {"player": "Jose Alvarado", "market": "STL", "bet": "Under", "line": 0.5, "mult": 1.03},
+            {"player": "Jalen Brunson", "market": "FTM", "bet": "Over", "line": 4.5, "mult": 1.1},
+            {"player": "Jose Alvarado", "market": "STL", "bet": "Under", "line": 0.5, "mult": 1.06},
         ],
     ),
     (
@@ -252,20 +258,20 @@ _EXPECTED_OFFER_CORR = [
                 "market": "BLK",
                 "bet": "Over",
                 "line": 3.5,
-                "mult": 1.1,
+                "mult": 1.18,
             },
-            {"player": "Luke Kornet", "market": "PR", "bet": "Over", "line": 5.5, "mult": 1.04},
+            {"player": "Luke Kornet", "market": "PR", "bet": "Over", "line": 5.5, "mult": 1.06},
         ],
         [
-            {"player": "Jose Alvarado", "market": "PTS", "bet": "Over", "line": 2.5, "mult": 1.09},
+            {"player": "Jose Alvarado", "market": "PTS", "bet": "Over", "line": 2.5, "mult": 1.16},
             {
                 "player": "Mitchell Robinson",
                 "market": "REB",
                 "bet": "Over",
                 "line": 5.5,
-                "mult": 1.06,
+                "mult": 1.12,
             },
-            {"player": "Jalen Brunson", "market": "AST", "bet": "Under", "line": 6.5, "mult": 1.03},
+            {"player": "Jalen Brunson", "market": "AST", "bet": "Under", "line": 6.5, "mult": 1.05},
         ],
     ),
     (
@@ -273,13 +279,13 @@ _EXPECTED_OFFER_CORR = [
         "AST",
         [],
         [
-            {"player": "De'Aaron Fox", "market": "STL", "bet": "Over", "line": 1.5, "mult": 1.03},
+            {"player": "De'Aaron Fox", "market": "STL", "bet": "Over", "line": 1.5, "mult": 1.05},
             {
                 "player": "Victor Wembanyama",
                 "market": "BLST",
                 "bet": "Under",
                 "line": 4.5,
-                "mult": 1.02,
+                "mult": 1.04,
             },
         ],
     ),
@@ -287,17 +293,17 @@ _EXPECTED_OFFER_CORR = [
         "Jalen Brunson",
         "FTM",
         [
-            {"player": "Jose Alvarado", "market": "STL", "bet": "Under", "line": 0.5, "mult": 1.08},
+            {"player": "Jose Alvarado", "market": "STL", "bet": "Under", "line": 0.5, "mult": 1.11},
             {
                 "player": "Mitchell Robinson",
                 "market": "PRA",
                 "bet": "Over",
                 "line": 9.5,
-                "mult": 1.05,
+                "mult": 1.06,
             },
         ],
         [
-            {"player": "De'Aaron Fox", "market": "AST", "bet": "Under", "line": 5.5, "mult": 1.08},
+            {"player": "De'Aaron Fox", "market": "AST", "bet": "Under", "line": 5.5, "mult": 1.1},
             {
                 "player": "Victor Wembanyama",
                 "market": "BLST",
@@ -316,43 +322,43 @@ _EXPECTED_OFFER_CORR = [
                 "market": "PRA",
                 "bet": "Over",
                 "line": 9.5,
-                "mult": 1.07,
+                "mult": 1.11,
             }
         ],
         [
+            {"player": "De'Aaron Fox", "market": "STL", "bet": "Over", "line": 1.5, "mult": 1.16},
             {
                 "player": "Victor Wembanyama",
                 "market": "BLST",
                 "bet": "Under",
                 "line": 4.5,
-                "mult": 1.09,
+                "mult": 1.13,
             },
-            {"player": "De'Aaron Fox", "market": "STL", "bet": "Over", "line": 1.5, "mult": 1.09},
         ],
     ),
     (
         "Jose Alvarado",
         "STL",
         [
-            {"player": "Jalen Brunson", "market": "FTM", "bet": "Over", "line": 4.5, "mult": 1.08},
+            {"player": "Jalen Brunson", "market": "FTM", "bet": "Over", "line": 4.5, "mult": 1.11},
             {
                 "player": "Mitchell Robinson",
                 "market": "REB",
                 "bet": "Over",
                 "line": 5.5,
-                "mult": 1.04,
+                "mult": 1.08,
             },
         ],
         [
-            {"player": "Luke Kornet", "market": "PR", "bet": "Over", "line": 5.5, "mult": 1.11},
+            {"player": "Luke Kornet", "market": "PR", "bet": "Over", "line": 5.5, "mult": 1.19},
             {
                 "player": "Victor Wembanyama",
                 "market": "BLST",
                 "bet": "Under",
                 "line": 4.5,
-                "mult": 1.05,
+                "mult": 1.08,
             },
-            {"player": "De'Aaron Fox", "market": "AST", "bet": "Under", "line": 5.5, "mult": 1.03},
+            {"player": "De'Aaron Fox", "market": "AST", "bet": "Under", "line": 5.5, "mult": 1.06},
         ],
     ),
     (
@@ -364,18 +370,18 @@ _EXPECTED_OFFER_CORR = [
                 "market": "BLK",
                 "bet": "Over",
                 "line": 3.5,
-                "mult": 1.1,
+                "mult": 1.14,
             },
-            {"player": "De'Aaron Fox", "market": "STL", "bet": "Over", "line": 1.5, "mult": 1.04},
+            {"player": "De'Aaron Fox", "market": "STL", "bet": "Over", "line": 1.5, "mult": 1.06},
         ],
         [
-            {"player": "Jose Alvarado", "market": "STL", "bet": "Under", "line": 0.5, "mult": 1.11},
+            {"player": "Jose Alvarado", "market": "STL", "bet": "Under", "line": 0.5, "mult": 1.19},
             {
                 "player": "Mitchell Robinson",
                 "market": "PRA",
                 "bet": "Over",
                 "line": 9.5,
-                "mult": 1.03,
+                "mult": 1.05,
             },
         ],
     ),
@@ -383,13 +389,13 @@ _EXPECTED_OFFER_CORR = [
         "Luke Kornet",
         "REB",
         [
-            {"player": "De'Aaron Fox", "market": "AST", "bet": "Under", "line": 5.5, "mult": 1.03},
+            {"player": "De'Aaron Fox", "market": "AST", "bet": "Under", "line": 5.5, "mult": 1.06},
             {
                 "player": "Victor Wembanyama",
                 "market": "BLK",
                 "bet": "Over",
                 "line": 3.5,
-                "mult": 1.02,
+                "mult": 1.04,
             },
         ],
         [],
@@ -398,49 +404,49 @@ _EXPECTED_OFFER_CORR = [
         "Mitchell Robinson",
         "PRA",
         [
-            {"player": "Jose Alvarado", "market": "PTS", "bet": "Over", "line": 2.5, "mult": 1.07},
-            {"player": "Jalen Brunson", "market": "FTM", "bet": "Over", "line": 4.5, "mult": 1.05},
+            {"player": "Jose Alvarado", "market": "PTS", "bet": "Over", "line": 2.5, "mult": 1.11},
+            {"player": "Jalen Brunson", "market": "FTM", "bet": "Over", "line": 4.5, "mult": 1.06},
         ],
         [
-            {"player": "De'Aaron Fox", "market": "AST", "bet": "Under", "line": 5.5, "mult": 1.06},
+            {"player": "De'Aaron Fox", "market": "AST", "bet": "Under", "line": 5.5, "mult": 1.11},
             {
                 "player": "Victor Wembanyama",
                 "market": "BLST",
                 "bet": "Under",
                 "line": 4.5,
-                "mult": 1.03,
+                "mult": 1.05,
             },
-            {"player": "Luke Kornet", "market": "PR", "bet": "Over", "line": 5.5, "mult": 1.03},
+            {"player": "Luke Kornet", "market": "PR", "bet": "Over", "line": 5.5, "mult": 1.05},
         ],
     ),
     (
         "Mitchell Robinson",
         "REB",
-        [{"player": "Jose Alvarado", "market": "PTS", "bet": "Over", "line": 2.5, "mult": 1.05}],
-        [{"player": "De'Aaron Fox", "market": "STL", "bet": "Over", "line": 1.5, "mult": 1.06}],
+        [{"player": "Jose Alvarado", "market": "STL", "bet": "Under", "line": 0.5, "mult": 1.08}],
+        [{"player": "De'Aaron Fox", "market": "STL", "bet": "Over", "line": 1.5, "mult": 1.12}],
     ),
     (
         "Victor Wembanyama",
         "BLK",
         [
-            {"player": "De'Aaron Fox", "market": "AST", "bet": "Under", "line": 5.5, "mult": 1.11},
-            {"player": "Luke Kornet", "market": "PR", "bet": "Over", "line": 5.5, "mult": 1.1},
+            {"player": "De'Aaron Fox", "market": "AST", "bet": "Under", "line": 5.5, "mult": 1.2},
+            {"player": "Luke Kornet", "market": "PR", "bet": "Over", "line": 5.5, "mult": 1.14},
         ],
         [],
     ),
     (
         "Victor Wembanyama",
         "BLST",
-        [{"player": "De'Aaron Fox", "market": "AST", "bet": "Under", "line": 5.5, "mult": 1.04}],
+        [{"player": "De'Aaron Fox", "market": "AST", "bet": "Under", "line": 5.5, "mult": 1.06}],
         [
-            {"player": "Jose Alvarado", "market": "PTS", "bet": "Over", "line": 2.5, "mult": 1.09},
+            {"player": "Jose Alvarado", "market": "PTS", "bet": "Over", "line": 2.5, "mult": 1.13},
             {"player": "Jalen Brunson", "market": "FTM", "bet": "Over", "line": 4.5, "mult": 1.05},
             {
                 "player": "Mitchell Robinson",
                 "market": "PRA",
                 "bet": "Over",
                 "line": 9.5,
-                "mult": 1.03,
+                "mult": 1.05,
             },
         ],
     ),
@@ -1242,10 +1248,11 @@ def test_build_correlation_matrices_structure_and_values() -> None:
     assert M[0, 1] == pytest.approx(1.0)  # different players, no banned mod
 
     assert np.allclose(p_push, 0.0)  # no Push P column → zeros
-    # EV[0,1] = exp(C·V) · P · (boost·M·boost) at fitted chances 0.52 and 0.49, hand-checked.
-    v01 = np.sqrt(0.52 * 0.48 * 0.49 * 0.51)
-    assert g.V[0, 1] == pytest.approx(v01)
-    assert EV[0, 1] == pytest.approx(np.exp(0.4 * v01) * 0.52 * 0.49)
+    # EV[0,1] = the copula's pair chance · (boost·M·boost) at fitted chances 0.52 and 0.49.
+    both = _both_hit(0.52, 0.49, 0.4)
+    assert g.lift[0, 1] == pytest.approx(both / (0.52 * 0.49), abs=1e-3)
+    assert EV[0, 1] == pytest.approx(both, abs=1e-4)
+    assert g.lift[0, 2] == pytest.approx(1.0)  # unlinked legs: the independent product
     assert np.allclose(EV, EV.T)
 
 
@@ -1257,9 +1264,9 @@ def test_the_pair_grid_reads_the_models_chance_for_a_leg_the_fit_did_not_price()
 
     g = _build_correlation_matrices(game_df, game_dict, c_map, {}, {}, "Underdog")
 
-    v01 = np.sqrt(0.52 * 0.48 * 0.5 * 0.5)
-    assert g.V[0, 1] == pytest.approx(v01)
-    assert g.EV[0, 1] == pytest.approx(np.exp(0.4 * v01) * 0.52 * 0.5)
+    both = _both_hit(0.52, 0.5, 0.4)
+    assert g.lift[0, 1] == pytest.approx(both / (0.52 * 0.5), abs=1e-3)
+    assert g.EV[0, 1] == pytest.approx(both, abs=1e-4)
     assert not np.isnan(g.EV).any()
 
 
@@ -1372,7 +1379,8 @@ def test_a_legs_partners_are_the_pools_legs_it_correlates_with() -> None:
 
     assert partners(0, "Corr Same") == [("Bob", "Test3"), ("Fay", "Test1")]
     assert partners(0, "Corr Opp") == [("Dee", "Test5")]
-    assert df.at[0, "Corr Same"][0]["mult"] == round(float(np.exp(0.40 * 0.25)), 2)
+    # Two even chances at rho 0.40: both hit 0.25 + asin(0.40) / 2 pi, 1.26 times the product.
+    assert df.at[0, "Corr Same"][0]["mult"] == 1.26
     assert partners(4, "Corr Same") == []
     assert partners(4, "Corr Opp") == [("Ann", "Test0")]
 

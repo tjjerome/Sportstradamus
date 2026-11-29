@@ -30,7 +30,7 @@ class GameArrays:
     C: np.ndarray  # leg×leg correlation
     M: np.ndarray  # leg×leg boost modifier
     EV: np.ndarray  # leg×leg pair value at the lead chance (fitted, else the model's)
-    V: np.ndarray  # lead-chance std-dev outer product
+    lift: np.ndarray  # leg×leg chance both hit over the independent product, at the lead chance
     p_model: np.ndarray
     p_fit: np.ndarray  # the EV stamp's Fit Prob; nan on a leg the fit did not price
     p_books: np.ndarray

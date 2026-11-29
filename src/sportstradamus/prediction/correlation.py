@@ -25,6 +25,7 @@ from tqdm import tqdm
 from sportstradamus import data
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, banned, stat_map
 from sportstradamus.prediction.ev_stamp import EV_STAMP_COLS
+from sportstradamus.prediction.joint import pair_joint
 from sportstradamus.prediction.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction.parlay import (
     GameArrays,
@@ -211,10 +212,11 @@ def _build_correlation_matrices(game_df, game_dict, c_map, team_mod_map, opp_mod
     """Per-game leg×leg correlation (C) / boost (M) matrices and the pair-value grid.
 
     Returns a :class:`GameArrays` bundling the symmetric leg matrices ``C``/``M``,
-    the pair grid ``EV`` beam search ranks leg sets by and its std-dev outer
-    product ``V``, and the per-leg probability / boost vectors beam search
-    consumes. ``EV`` and ``V`` are built on each leg's lead chance: the fitted
-    one, and the model's for a leg the fit did not price.
+    the pair grid ``EV`` beam search ranks leg sets by, the ``lift`` behind it (the
+    copula's chance both legs hit over their independent product), and the per-leg
+    probability / boost vectors beam search consumes. ``EV`` and ``lift`` are built
+    on each leg's lead chance: the fitted one, and the model's for a leg the fit did
+    not price.
     """
     C = np.eye(len(game_dict))
     M = np.zeros([len(game_dict), len(game_dict)])
@@ -230,10 +232,6 @@ def _build_correlation_matrices(game_df, game_dict, c_map, team_mod_map, opp_mod
         p_push = np.zeros(len(game_df), dtype=float)
     boosts = game_df["Boost"].to_numpy()
     opp_boost = _leg_opp_boost(game_df, platform)
-    V = p_lead * (1 - p_lead)
-    V = V.reshape(len(game_dict), 1) * V
-    V = np.sqrt(V)
-    P = p_lead.reshape(len(p_lead), 1) * p_lead
     for i, j in combinations(range(len(game_dict)), 2):
         rho, boost = _leg_pair_corr_boost(
             game_dict[i], game_dict[j], c_map, team_mod_map, opp_mod_map
@@ -241,16 +239,14 @@ def _build_correlation_matrices(game_df, game_dict, c_map, team_mod_map, opp_mod
         C[i, j] = C[j, i] = rho
         M[i, j] = M[j, i] = boost
 
+    both = pair_joint(p_lead, C)
     # No payout scales EV: it only ranks leg sets, and a Flex-only list pays 0 at 2 picks.
-    EV = np.multiply(
-        np.multiply(np.exp(np.multiply(C, V)), P),
-        boosts.reshape(len(boosts), 1) * M * boosts,
-    )
+    EV = both * (boosts.reshape(len(boosts), 1) * M * boosts)
     return GameArrays(
         C=C,
         M=M,
         EV=EV,
-        V=V,
+        lift=both / np.outer(p_lead, p_lead),
         p_model=p_model,
         p_fit=p_fit,
         p_books=p_books,
@@ -445,13 +441,13 @@ def _annotate_correlation_columns(df, game_df, pool, g, market_map):
     is a structured record (player/market/bet/line/league/mult), not a display
     string — ``leg_schema.leg_label`` renders it on demand.
     """
-    C, M, V = g.C, g.M, g.V
+    C, M, lift = g.C, g.M, g.lift
     in_pool = game_df.index.isin(pool.index)
     for i, offer in game_df.iterrows():
         # M is 0 on the leg itself, on its player's other legs and on a banned pair.
         indices = in_pool & (C[:, i] > _DISPLAY_CORR_FLOOR) & (M[:, i] > 0)
         corr = game_df.loc[indices].copy()
-        corr["Corr Mult"] = np.exp(C[indices, i] * V[indices, i])
+        corr["Corr Mult"] = lift[indices, i]
         corr = corr.sort_values("Corr Mult", ascending=False).groupby("Player").head(1)
         same = corr.loc[corr["Team"] == offer["Team"]]
         other = corr.loc[corr["Team"] != offer["Team"]]
