@@ -62,13 +62,33 @@ def psd_or_none(SIG):
     return SIG
 
 
+def bivariate_density(a: np.ndarray, b: np.ndarray, rho: np.ndarray) -> np.ndarray:
+    """Standard bivariate normal density at ``(a, b)`` under correlation ``rho``, elementwise.
+
+    By Plackett's identity it is also how fast the chance that both normals fall below
+    ``(a, b)`` moves with ``rho``.
+    """
+    spread = 1 - rho * rho
+    return np.exp(-(a * a - 2 * a * b * rho + b * b) / (2 * spread)) / (2 * np.pi * np.sqrt(spread))
+
+
+def pair_excess(a: np.ndarray, b: np.ndarray, rho: np.ndarray) -> np.ndarray:
+    """How far the chance both normals fall below ``(a, b)`` sits above the independent product.
+
+    Plackett's identity: :func:`bivariate_density` integrated over the correlation from 0 to
+    ``rho``. The three arrays broadcast, so a game's leg-by-leg matrix (:func:`pair_joint`)
+    and a run of separate pairs (``pair_correlation.fit``) read one rule.
+    """
+    r = rho[..., None] * _PAIR_NODES
+    return rho * (bivariate_density(a[..., None], b[..., None], r) @ _PAIR_WEIGHTS)
+
+
 def pair_joint(p: np.ndarray, rho: np.ndarray) -> np.ndarray:
     """Chance that both legs of every pair hit, under the Gaussian copula.
 
     Entry ``(i, j)`` is the bivariate normal orthant at the two legs' thresholds: the
-    independent product plus the bivariate density integrated over the correlation from 0
-    to ``rho[i, j]`` (Plackett's identity). It is the two-leg case of what
-    :func:`parlay_payout_prob` prices, vectorized over a game's leg-by-leg matrix.
+    independent product plus :func:`pair_excess` at ``rho[i, j]``. It is the two-leg case
+    of what :func:`parlay_payout_prob` prices, vectorized over a game's leg-by-leg matrix.
 
     Args:
         p: Each leg's chance, strictly between 0 and 1, shape ``(n,)``.
@@ -78,14 +98,7 @@ def pair_joint(p: np.ndarray, rho: np.ndarray) -> np.ndarray:
         np.ndarray: ``(n, n)`` pair chances.
     """
     z = norm.ppf(p)
-    a, b = z[:, None, None], z[None, :, None]
-    rho = np.clip(rho, -1.0, 1.0)
-    r = rho[..., None] * _PAIR_NODES
-    spread = 1 - r * r
-    density = np.exp(-(a * a - 2 * a * b * r + b * b) / (2 * spread)) / (
-        2 * np.pi * np.sqrt(spread)
-    )
-    return np.outer(p, p) + rho * (density @ _PAIR_WEIGHTS)
+    return np.outer(p, p) + pair_excess(z[:, None], z[None, :], np.clip(rho, -1.0, 1.0))
 
 
 def parlay_payout_prob(
