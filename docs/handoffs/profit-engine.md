@@ -498,7 +498,7 @@ since serving cannot label a power-play unit yet.
 | NFL | 2.2 M | −24.7 [−28.0, −21.7] | −3.8 [−4.9, −2.8] | −13.8 [−24.1, −5.5] | +6.2 [+0.3, +11.2] |
 | NHL | 14.6 M | −17.9 [−19.8, −16.2] | −3.0 [−3.4, −2.6] | −16.7 [−21.1, −11.9] | +16.2 [+12.5, +19.9] |
 | NBA | 7.5 M | −1.1 [−1.4, −0.8] | −0.1 [−0.2, −0.0] | −0.4 [−0.8, −0.0] | +37.1 [+34.0, +39.9] |
-| MLB | 81.1 M | −13.5 [−14.6, −12.5] | −7.3 [−7.8, −6.9] | boards return in the spring | |
+| MLB | 81.1 M | −13.8 [−14.9, −12.9] | −8.2 [−8.7, −7.8] | boards return in the spring | |
 | WNBA | 1.0 M | +2.2 [−0.5, +4.8] | +0.5 [−0.4, +1.4] | boards return in May | |
 
 - **The per-team tables lose to no correlation in every league in season.** In the NBA their
@@ -510,10 +510,10 @@ since serving cannot label a power-play unit yet.
   constant with roles pooled, then the role cell around it. A constant keeps
   information · τ² / (information · τ² + 1) of itself, τ the spread of that level's real
   constants in its scope; a level with no spread adds nothing. Between teammates the cells
-  spread .07 around their market pairs in the NFL, .06 in the NHL and nothing in the NBA,
-  where one constant a market pair is the whole table. With no league-specific number the
-  rule matches the best hand-picked strengths in the NHL and NBA and gives up 0.4 [0.2, 0.7]
-  between NFL teammates (the table's first two columns; MLB's are cells at a fixed 300).
+  spread .07 around their market pairs in the NFL, .06 in the NHL, .05 in MLB and nothing in
+  the NBA, where one constant a market pair is the whole table. With no league-specific
+  number the rule matches the best hand-picked strengths in the NHL, NBA and MLB and gives
+  up 0.4 [0.2, 0.7] between NFL teammates (the table's first two columns).
 - **Roles.** NHL: forward or defenseman with the power-play unit (a skater's share of his
   team's power-play time over his last eight games: .45 or more the first unit, .15 or more
   the second), goalies apart; the unit gains −2.9 [−3.5, −2.3] between teammates over the
@@ -521,7 +521,9 @@ since serving cannot label a power-play unit yet.
   each other at .42 to .49 and an opposing skater's points with the goalie's fantasy score at
   −.40 to −.42, the goalie stack of §5.4, which the search then prices itself. NBA and WNBA:
   none; the listed position, depth by minutes and place on the team in the leg's own stat
-  each cost or tie one constant a market pair. MLB: the lineup slot and the starting pitcher.
+  each cost or tie one constant a market pair. MLB: the lineup slot between teammates, where
+  it gains −2.1 [−2.3, −1.9] over one constant a market pair; against the opposing pitcher
+  and lineup the slot adds nothing and the market pair is the table.
 - **Two players' own record is too thin to serve.** An offset the same two teammates earned
   on earlier dates, on top of the table: across duos its real spread is within noise of zero
   in the NBA (.035 [−.023, .057]), NFL and WNBA, and serving it costs. In the NHL it is real
@@ -538,6 +540,15 @@ since serving cannot label a power-play unit yet.
   independence: two scorers land together 0.02 to 0.03 less often when one is the fourth
   option or lower, the two lead passers 0.03 less, rebounders and opponents no differently,
   which also closes a factor the whole game shares.
+- **The NHL's link is the shared goal.** From the league's game feed (each goal's scorer and
+  assisters; 1,805 games), two teammates' props in the markets a goal moves (2.7 M settled
+  pairs) land on the same side +0.008 more often than independent props when the two shared
+  no goal over their last 15 games and +0.082 [+0.071, +0.093] at one in two games or more,
+  +0.025 [+0.015, +0.035] above what the role table claims. As a slope on goals shared off
+  the power play a game the pair gains −1.9 [−2.5, −1.3] over that table, the correlation
+  running from .08 at none to .25 at 0.47 a game. Goals shared on the power play add nothing
+  beside the unit role (−0.3 [−0.6, +0.0]), nor do the two players' own scoring rates (−0.2
+  [−0.4, +0.1]), and two goal props do not move with it.
 
 *The build* is one for every league. (1) `pair_correlation.fit` takes the two levels and the
 spread rule in place of the hand-made market kinds and the fixed 300, on pairs collapsed to
@@ -547,11 +558,12 @@ nothing lost. The NFL moves onto it when its registered acceptance shows no loss
 `MARKET_TYPES` and the kind groups then retire. (2) A league's role is one function of the
 listed position and the player's trailing shares going into the game (what `ROLE_SHARES`
 reads today), called by the fit and by serving in place of serving's digit-stripped slot. (3)
-A slope stays a per-group option; the NBA's needs one `PlayByPlayV3` call a finished game in
-the NBA update. (4) Serving keeps its lookup: the cell, else its market pair's constant, else
-zero. A league with a table stops reading its per-team tables; when all five have one,
-`_build_game_corr_map`, `_team_tables` and the per-team parquets retire, and
-`corr_market_summary.parquet` keeps feeding the Lab's heat map and the combined markets.
+A slope stays a per-group option, on a link read from play-by-play: the NBA's needs one
+`PlayByPlayV3` call a finished game in the NBA update, the NHL's one game-feed request a
+finished game in the NHL update. (4) Serving keeps its lookup: the cell, else its market
+pair's constant, else zero. A league with a table stops reading its per-team tables; when
+all five have one, `_build_game_corr_map`, `_team_tables` and the per-team parquets retire,
+and `corr_market_summary.parquet` keeps feeding the Lab's heat map and the combined markets.
 
 *Acceptance*, registered per league before its read, is the NFL's, through the entry search
 on boards after the table's last fitted date: the table beats what the per-team tables
@@ -562,11 +574,11 @@ to no correlation is not served. A role or a link is kept only if its interval a
 table without it clears zero on held-out dates.
 
 *Order.* The NHL and NBA first and together: both are in season, their per-team tables cost
-the most, and the build is the same. The NHL takes its unit role; the NBA takes its
-market-pair table, then the pass link once play-by-play is collected. MLB before its opening
-day, accepted on held-out seasons of real-line pairs. The WNBA's table does not beat no
-correlation between two players on its two seasons; it is re-read on the NBA's form before
-its season (the lane's `research/pairs/`).
+the most, and the build is the same. The NHL takes its unit role and the NBA its market-pair
+table; each takes its link (shared goals, the pass) once its play-by-play is collected. MLB
+before its opening day, accepted on held-out seasons of real-line pairs. The WNBA's table
+does not beat no correlation between two players on its two seasons; it is re-read on the
+NBA's form before its season (the lane's `research/pairs/`).
 
 ### 5.4 Stacks: "bet if the app pays at least X"
 
