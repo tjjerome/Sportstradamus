@@ -380,6 +380,7 @@ The old single-file modules no longer exist. Use these paths:
 | `fit`, `score`, `picks`, `walk_forward` (EV's fitted win chance, and the board's picks by it) | `sportstradamus.live_fit` |
 | `stamp`, `fill_history` (the sportsbooks' weighted consensus at an offer's line) | `sportstradamus.book_stamp` |
 | `fit`, `quote_weights`, `tables` (the book weights behind that consensus) | `sportstradamus.book_consensus` |
+| `correlation`, `fit`, `tables` (the pair model: two legs' correlation by scope, position and market) | `sportstradamus.prediction.pair_correlation` |
 
 Full per-submodule breakdown is in docs/ARCHITECTURE.md §Package Map.
 
@@ -548,7 +549,8 @@ production data.
 | `config/playerCompStats.json` | Learned player comp weights per league/position |
 | `config/book_weights.json` | **Gitignored.** Sportsbook reliability weights for consensus lines |
 | `config/book_consensus.json` | **Committed.** The weights behind the EV stamp's `Book Prob`: per league, each book's log-weight on a two-sided quote and on a one-sided one, and each market's tilt per book. Written by `sportstradamus admin fit-book-consensus` (dev-side, beside the weekly retrain; docs/OPERATIONS.md); read by `book_consensus.tables` |
-| `leagues/{league}/corr_same_team.parquet` + `corr_opposing.parquet` | Pre-computed player stat correlation matrices (written by `training/correlate.py`; never loaded by the dashboard — NBA is 2.85M rows, per-game slices only) |
+| `config/pair_correlation.json` | **Committed.** The pair model's tables: per league, the correlation of two legs of one game by scope, position and market (cells, the pooled groups they shrink toward, and role-share slopes). Written by `sportstradamus admin fit-pair-correlation` (dev-side, beside the weekly retrain; docs/OPERATIONS.md); read by `prediction.pair_correlation.tables`. A league in it has its same-game entries priced from it and not from its per-team parquets |
+| `leagues/{league}/corr_same_team.parquet` + `corr_opposing.parquet` | Pre-computed player stat correlation matrices: the entry search's correlations in a league without a pair table (written by `training/correlate.py`; never loaded by the dashboard — NBA is 2.85M rows, per-game slices only) |
 
 ### Data Storage
 

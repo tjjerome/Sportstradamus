@@ -202,6 +202,14 @@ and takes a few minutes. History keeps the price each run stamped, so a refit mo
 the offers scored after it lands ([handoffs/profit-engine.md](handoffs/profit-engine.md)
 §7, M1).
 
+The pair model's tables (`data/config/pair_correlation.json`, committed) are refit on the
+dev box once the weekly retrain has rebuilt the training matrices: run
+`sportstradamus admin fit-pair-correlation`, then commit the file. It reads the cached
+matrices and the gamelog of every league `pair_correlation.MARKET_TYPES` names, opens no
+archive and takes under a minute. A league in the file has its same-game entries priced
+from it, and a pull that brings a new file restarts the dashboard like any change under
+`data/config/` ([handoffs/profit-engine.md](handoffs/profit-engine.md) §5.3).
+
 `ctg-fetch` (NBA) runs on prod like `fp-fetch`. Cleaning the Glass's regular-season
 tables stop changing after April, so the line covers November through April;
 October is left out because the page's answer for a season with no games is

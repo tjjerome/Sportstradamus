@@ -57,9 +57,10 @@ is Date ≥ 2026-08-31; the evidence is the R2 brief
    path (`_PUSH_MC_SAMPLES`, `expected_payout_with_pushes`) lives in
    `prediction/payouts.py`; beam search stays in `prediction/parlay.py`.
 5. `src/sportstradamus/prediction/correlation.py` — how Σ is assembled today:
-   `find_correlation` reads the stratified `corr_same_team` / `corr_opposing`
-   parquets → `_build_game_corr_map` → per-leg-pair sums in
-   `_build_correlation_matrices`.
+   `find_correlation` reads a game's pair correlations from the league's pair table
+   (`prediction/pair_correlation.py`, the NFL; [profit-engine.md](profit-engine.md) §5.3)
+   or, without one, from the stratified `corr_same_team` / `corr_opposing` parquets →
+   `_build_game_corr_map`; then per-leg-pair sums in `_build_correlation_matrices`.
 6. `src/sportstradamus/training/correlate.py` — the residual machinery to
    REUSE: `_residualize_gamelog` rolling residualization
    (`ROLLING_WINDOW_GAMES` = 8), stratified same-team/opposing matrices

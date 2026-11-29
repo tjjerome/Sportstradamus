@@ -368,8 +368,9 @@ legs are not marked down for it, since each kind has its own level and slope. Th
 read again with each change to the fit (the lane's `research/ev_fit/lens_study.py` and
 `lens_final.py`, read 2026-11-28 on the revised fit).
 
-**Correlation tables (the builder's half built).** The entry search reads each team's own
-slot-pair correlations (`corr_same_team.parquet`, `corr_opposing.parquet`). A team's pair rests
+**Per-team correlation tables (every league but the NFL).** A league without a pair table
+(below) has its games priced from each team's own slot-pair correlations
+(`corr_same_team.parquet`, `corr_opposing.parquet`). A team's pair rests
 on that team's games alone, about 58 in the NBA and NHL and about ten in the NFL at the read
 below, where the median stored correlation was 0.12 in size, the level of the noise, and a
 search that ranks by fitted value picks the largest of them. Replayed walk-forward over 34 game
@@ -404,52 +405,97 @@ table's departure from the league-wide value, 3 % comes true (0.03 [0.02, 0.04] 
 0.02 to 0.03 in the NBA, 0.06 [−0.10, 0.19] in the NFL). What holds up is which role pairs
 with which, pooled over the league (the lane's `research/entries/`, read 2026-11-27).
 
-**What is specific to a player: his role (read; the build waits on the owner).** The owner's
-direction (2026-11-28) is that dependence must carry what is specific to a player's role on
-his team, which one league-wide value a market pair papers over: a quarterback's yards move
-with his top target's far more than with a fourth receiver's. In the NFL the correlation of a
-quarterback's market with a same-team catcher's rises in a straight line with the catcher's
-target share before kickoff: passing yards × receiving yards runs from .14 at a share of .05
-to .46 at .28 (ρ = .067 + 1.43 × share, on 19,891 pair-games since 2020). The share that
-serves best is the plainest, the trailing eight-game mean of the player's own game-level
-target share, which needs no teammate lookup. Fitted on games before 2025-09 and read on the
-5,332 pair-games since (94 dates; squared miss of the product of the two normal scores, less
-one league value's, ×10⁻⁴; intervals resample dates):
+**The pair model (built for the NFL).** The owner's direction (2026-11-28) is that dependence
+must carry what is specific to a player's role on his team, which one league-wide value a
+market pair papers over, across every market combination the board posts. A league with a
+table in `data/config/pair_correlation.json` has every pair of a game's legs priced from it
+(`prediction/pair_correlation.py`): two teammates, two opponents or two markets of one player,
+keyed by each leg's position and market.
 
-| QB market × catcher market | Depth-slot table | Line on the share |
-|---|---|---|
-| passing yards × receiving yards | −45 [−91, +0] | −88 [−136, −46] |
-| passing yards × receptions | −6 [−46, +34] | −56 [−94, −20] |
-| completions × receptions | −7 [−58, +40] | −46 [−81, −11] |
-| completions × receiving yards | −7 [−35, +22] | −28 [−50, −8] |
-| attempts × receptions | +5 [−37, +47] | −33 [−64, −2] |
-| passing touchdowns × touchdowns | −88 [−126, −53] | −88 [−129, −48] |
+- **Form.** ρ = 0.95 · tanh(η). η is the constant of the pair's cell (its scope, and each
+  leg's position and market). A constant fitted on n settled pairs keeps n / (n + 300) of
+  itself; the rest is the constant of its group, the same cell with markets of one kind pooled
+  (passing volume, receiving volume, rushing volume, each kind of score), which shrinks toward
+  zero the same way. A cell under 30 pairs reads its group's and a pair with no group reads
+  zero. Where a quarterback's leg meets his own receiver's or tight end's, η also moves with
+  the catcher's target share over his last eight games: a slope on the share's distance from
+  the group's mean, held by a ridge. Both teams of a game are read at one strength.
+- **Fit.** `sportstradamus admin fit-pair-correlation` pairs every settled prop the training
+  matrices hold at a posted line (a sportsbook's or an app's, pushes out) with every other
+  such prop of its game and fits each constant by the copula's own likelihood of the pair's
+  four outcomes, each leg over or under. The number is therefore the correlation an entry's
+  price is computed with, at lines like the ones the apps post, and not a correlation of stat
+  residuals mapped to one: posted pairs show more than the product moment of normal scores
+  claims (.17, .24 and .32 where it claims .10, .16 and .22). A prop's own chance is the over
+  rate of its market's posted props in the same tenth of the stored price. The NFL table rests
+  on 68,805 props since 2022: 2,150,005 pairs, 1,108 cells, 387 groups, a slope in 36 groups.
+  It is refit beside the weekly retrain ([OPERATIONS.md](../OPERATIONS.md), dev-side jobs).
+- **Acceptance**, registered before its read: every settled pair of two players' posted props
+  in one game on one app's board, 2026-10-05 to 11-27 (316,379 pair-games on 24 dates), each
+  leg at its last-scored two-sided line with the app's fair chance as its own; log loss of the
+  pair's four outcomes under the copula, ×10⁻⁴ a pair-game, intervals resampling dates. A
+  table fitted on pairs before 2026-08-01 and read through the serving lookup, less no
+  correlation: −11.7 [−19.9, −6.1] (teammates −21.4 [−33.8, −13.0], opponents −3.6
+  [−8.9, +1.4]). Less what the per-team tables served, on the game dates those tables had not
+  seen (from 10-29): −23.3 [−33.4, −14.4] (teammates −27.7, opponents −19.5). The per-team
+  tables as served sat behind no correlation there, +9.2 [+4.2, +12.8]: level with it on
+  teammates and worse across the two teams. The model's claims come true band by band
+  (claims of −.19, +.20, +.40 and +.53 show −.16, +.20, +.36 and +.40), where the per-team
+  table says +.03 to +.10 for pairs that show +.20 to +.40. The committed table, fitted
+  through 2026-11-15, reads −11.2 [−34.5, −3.5] against no correlation on the six dates after
+  it.
+- **What it says** (ρ). A quarterback's passing yards with his own receiver's receiving
+  yards: .30 at a target share of .10, .37 at the mean share (.175), .44 at .25, .48 at .30;
+  with his tight end's: .28 at .08, .35 at .14, .41 at .20. His passing touchdowns with a
+  receiver's touchdowns .53. His attempts with his own back's rushing yards −.18, his passing
+  yards with them −.12. Two receivers of one team −.05, a back's rushing with a receiver's
+  yards −.04, a tight end with a receiver +.01. The two quarterbacks' passing yards .11, the
+  two lead backs' rushing yards −.15. One correlation holds wherever the two lines sit, so a
+  quarterback's under moves his catchers as his over does, mirrored.
+- **The role slope's evidence.** On five seasons of real-line pairs, each season held out in
+  turn, the catcher's share gains −4.5 [−7.3, −1.6] over the constants beside his own
+  quarterback when he is a receiver and −3.0 [−6.4, +0.2] when he is a tight end; a share
+  slope anywhere else loses. The 24 dates of app boards do not resolve it (−0.2
+  [−1.0, +0.6]).
+- **One player's two markets** carry the largest constants (median .42, the two fantasy
+  scores at the cap). An entry never holds two legs of one player, so that scope reaches only
+  the board's partner multiplier.
 
-The line's claims come true: on passing yards × receiving yards later pairs show +0.89
-[+0.69, +1.11] of what it claims, and +0.73 [+0.50, +0.97] of what the slot table claims. A
-twenty-bin curve does no better than the line, and a pair's own history laid on the curve
-gives the gain back (+129 [−1, +251] against one league value, at a prior of eight games): a
-pair earns almost no weight of its own in a season. Two receivers of one team do not
-move together (+0.001 [−0.007, +0.009]) and move against each other once the quarterback's
-game is taken out (−.04 to −.17, more for larger shares), which a three-leg correlation matrix
-already encodes. A receiver against the lead back's rushing is zero (−.03 to −.01, intervals
-on zero), the quarterback's passing against it −.08 [−.11, −.05], and a quarterback's under
-moves his catchers as his over does, mirrored. In the NBA a passer's assists move with a
-teammate's points more the more of his assists go to that teammate (.04 to .13, and .24 on the
-few pairs past three in ten), but no table of it beats one league value on later games (the
-lane's `research/pairs/`, read 2026-11-28).
-
-**How the entry search weighs the two teams (found, not changed).** `_build_game_corr_map`
+**How the entry search weighs the two teams (per-team tables only).** `_build_game_corr_map`
 serves the first-listed team's own pairs at 0.75 of their table value, the other team's at
 0.25, and a pair across the teams at 0.75 of the sum of the two teams' estimates of it. The
 0.25 is a leftover. With one matrix a team, each team's own pairs carried 0.75 of their own
 value plus 0.25 of how opponents' pairs had moved against the other team; the split into two
 files (`0827be85`) kept no such rows and left the second team with the 0.25 alone. Its pairs
 are served at a third of the first team's, and which team is first is the order of the day's
-offers: Seattle's quarterback with his first receiver, 0.30 in the table, is served at 0.23
-or at 0.08. Lifting the 0.25 to 0.75 on the per-team tables would also triple the noise the
-second team's pairs carry, so the fix belongs with the role build: both teams at one strength
-on pooled values, and a cross pair at the mean of its two estimates.
+offers. Lifting the 0.25 to 0.75 on the per-team tables would also triple the noise the
+second team's pairs carry, so the weights go with each league's pair table and not before it.
+
+**The other leagues (read; builds queued).** The same every-pair read on each league's settled
+props at posted lines (one constant a cell shrunk toward zero, against no correlation, each
+fifth of the dates held out in turn; log loss ×10⁻⁴ a pair):
+
+| League | Pairs | Teammates | Opponents | Where the dependence sits |
+|---|---|---|---|---|
+| NHL | 14.6 M | −14.9 [−16.5, −13.2] | −3.1 [−3.6, −2.6] | Linemates (a center with a wing −24.4) and power-play points (.43 to .50); a goalie against the opposing skaters (−56 to −99) |
+| MLB | 81.1 M | −13.5 [−14.6, −12.5] | −7.3 [−7.8, −6.9] | A batter against the opposing pitcher (−70 to −106); nearby lineup slots (−23 to −31; a batter's runs with the RBI of the batter two slots on, .45) |
+| NBA | 7.5 M | +0.8 [+0.3, +1.3] | +1.8 [+1.4, +2.3] | Nothing by position: the strongest teammate cells are .10 to .14, and thirds of minutes, usage, shot, assist or rebound share cost more |
+| WNBA | 1.0 M | −0.1 [−2.6, +2.2] | +3.7 [+2.1, +5.3] | A guard's assists against a big's scoring (.17 to .20) |
+
+One player's two markets gain in every league (−750 to −1,020), which no entry uses. The NHL
+and MLB take the NFL build as it stands: their market kinds, a fit, and the same acceptance
+test against what the per-team tables serve (the NHL on this season's boards; MLB on held-out
+seasons of real-line pairs until its boards return in the spring). Each role key is then
+tested as the NFL's share was, one mechanism at a time and kept only if it gains held out: in
+the NHL a shared line or power-play unit, which a player's own share of ice time, shots or
+power-play time does not capture (−0.7 at most); in MLB the distance between two lineup
+slots. In the NBA and WNBA a position is not a role, so the
+cell is the wrong key and the candidates are structural: a factor every leg of a game shares
+(pace, the total, overtime), the split of a fixed pool inside a team (shots, rebounds,
+assists, by the two players' shares), and a passer's assists with the points of the teammates
+he feeds (.04 to .13, and .24 where three in ten of his assists go to one man). Each is fitted
+by the same likelihood on the same pairs and judged by the same test before any of it serves
+(the lane's `research/pairs/`, read 2026-11-28).
 
 ### 5.4 Stacks: "bet if the app pays at least X"
 
@@ -494,7 +540,9 @@ fit, the pricing, the pick rule and the fit's checks; `book_consensus.py` holds 
 weights (the table's reader, a quote's weight and the estimator), and
 `scripts/fit_book_consensus.py` refits the table; `book_stamp.py` reads the books' weighted
 same-line price for a run's offers and for stored rows; `prediction/ev_stamp.py` lays both on
-a run's records. The structure census gets its own module with phase 3.
+a run's records; `prediction/pair_correlation.py` holds the pair model (the lookup, the
+estimator and the table's reader), and `scripts/fit_pair_correlation.py` refits its table. The
+structure census gets its own module with phase 3.
 
 ## 7. The model lane
 
