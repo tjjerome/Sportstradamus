@@ -151,9 +151,11 @@ that the Over hits:
 
 - **App's fair price**: the posted pair of payouts with the cut removed; one half on an even pick.
   A lone side (the app posts no other) has the app's own overround taken off its implied
-  chance: the mean the app books on its two-sided offers, 16.1 % on Underdog's modified
-  payouts and 12.6 % on Sleeper (`live_fit.LONE_SIDE_OVERROUND`). The two numbers were
-  measured over 2026-10-09 to 11-28; the nightly fit does not re-measure them yet.
+  chance: the mean the app books on the two-sided offers of its league read with it,
+  Underdog's on its modified payouts. A fit reads its window's and a scoring run its own
+  board's, so the number is measured every time and none is stored. Where the offers at hand
+  hold no two-sided offer of the app in the league, `live_fit.LONE_SIDE_OVERROUND` stands in
+  (16.1 % on Underdog, 12.6 % on Sleeper: the means over 2026-10-09 to 11-28).
 - **Book price**: the sportsbooks' weighted consensus at the app's exact line
   (`book_consensus`; §7, M1): the weighted mean of the books' prices there in the prop's
   newest poll, as the scoring run saw it, read off the archive's `ladder` table (which holds
@@ -274,6 +276,15 @@ payouts 16.1 %. Walked over the fit's 33 dates (16,652 lone sides scored; the la
   nothing fitted, says it returns 0.888 and returned 0.880 [0.869, 0.892]. With no overround
   taken off, the fit says 0.95 to 1.00 on legs that returned 0.87 to 0.88, and its log loss
   per 10,000 is 246 worse [+192, +304].
+- **The overround is measured, not stored.** Sleeper's holds at 12.5 to 12.8 % every week of
+  the window. Underdog's on its modified payouts moved from 15.5 % to 17.4 %, and runs 17.0 %
+  in the NBA against 15.7 % in the NFL and the NHL. Read off the offers at hand in place of
+  the two stored numbers, the lone sides' log loss is the same (−0.1 [−0.9, +0.6]) and so is
+  the picks' return (−0.0 points [−0.1, +0.0]); no fit or date of the walk lacked a two-sided
+  offer to read. The mean takes no minimum count, as a thin board is rare and strays little:
+  over prod's 485 runs from 10-22 to 11-29, 97 % of Sleeper's priced lone sides and 99.6 % of
+  Underdog's stood beside 50 or more two-sided offers, a thinner board's mean sat within one
+  point of that day's fuller boards, and 8 lone sides in 254,046 had none to read.
 - **Fitted apart, the weights are nil so far.** On the lone sides the NBA's Sleeper model
   weight is −0.01 to 0.04 (standard errors .02 to .04) and the fitted price says 0.885 where
   they returned 0.879 [0.868, 0.890]: log loss −0.6 [−3.4, +2.3] against the price alone. It
@@ -289,12 +300,19 @@ payouts 16.1 %. Walked over the fit's 33 dates (16,652 lone sides scored; the la
   (+0.6 points [−0.1, +1.4]); the 58 returned +3.9 % [−12.0, +20.1] and the picks they
   displaced −16.4 %. Places of their own were read and dropped: 892 more picks at −7.4 %
   [−11.4, −3.2], 2.0 points off the picks' return [−3.7, −0.1].
-- **Entries and stories: not read on money.** A lone side enters a game's pool like any
-  priced leg (§5.3). Rehearsed on prod's 15:20Z board of 11-29: priced with the stored table,
-  which held no lone row, 2 of the 1,103 pool legs are lone sides and no entry holds one;
-  priced with that night's table, 15 of the 705 entries hold one, all Sleeper's in the NBA,
-  and they claim more than the rest (median 1.25 against 1.05), as do 3 of 272 stories. What
-  such an entry returns is not read.
+- **Entries: no harm on money, so lone sides stay in the pools.** A lone side enters a game's
+  pool like any priced leg (§5.3). The lane's entry replay ran twice over the same 40 dates,
+  lone sides priced and unpriced (18,862 entries an arm; `research/onesided/`). Priced, they
+  take 346 of Sleeper's 6,673 pool places in the NBA and 257 of its 2,018 in the NFL, one of
+  Underdog's, and 844 entries (4.5 %) hold one. In the games whose pool holds a lone side the
+  entries paid 0.980 a unit against 0.953 unpriced: +0.027 [−0.086, +0.161], Sleeper's NBA
+  +0.075 [−0.044, +0.208] and its NFL −0.150 [−0.391, +0.169]. That is inside the search's
+  own noise, since an entry's price is a Monte Carlo: in the games whose pool holds none,
+  where both arms searched the same legs, the arms still differ by −0.011 [−0.024, +0.002]
+  and by up to 0.11 in one app and league. The lone legs in entries hit at their fitted
+  chance (NBA .507 against .504 on 146 legs, NFL .712 against .731 on 104). The NBA's entries
+  claim 1.18 to 1.22 and paid 0.89 to 1.04 with a lone side or without: that gap is the
+  per-team correlation tables' (§5.3), not the lone price's.
 
 The stamp dropped a quote more than 90 minutes old until 2026-11-29, which left whole boards
 with no book price: every offer of that day's 02:20Z board was class C, and every NFL offer of

@@ -246,7 +246,8 @@ def test_a_record_with_one_side_posted_gets_its_book_stamp_and_a_price():
     posted, unposted = records
     assert (posted["Book Class"], posted["Book Count"]) == ("A", 1)
     assert posted["Book Prob"] == pytest.approx(0.60)
-    # Before a fit the lone side returns one over what the app books on its two-sided offers.
+    # No two-sided offer sits beside it, so before a fit the lone side returns 1 / (1 + the
+    # app's stored overround).
     assert posted["EV"] == pytest.approx(1 / (1 + live_fit.LONE_SIDE_OVERROUND["Underdog"]))
     assert posted["Fit Prob"] == pytest.approx(posted["EV"] / UNDERDOG_BOOST_BASELINE)
     # The model took the side the app does not post: nothing to price.

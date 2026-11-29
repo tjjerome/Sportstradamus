@@ -4,14 +4,15 @@ A penalized logistic fit per league, app and class of sportsbook coverage gives 
 offer's Over hits: the app's fair price, moved by the books' and the model's disagreement with
 it. Each pick kind has its own slope on the app's price, an app's kinds share the weights on
 the books and the model, and a registered model change earns its own model weight from its
-date. A lone side, the only one the app posts, is priced from its payout less the app's
-overround and fitted apart. The fit has no level of its own, so an offer leans only as far as
-its sources do (docs/handoffs/profit-engine.md 5.1; the estimator and its evidence are
-docs/archive/researcher_ev_fit.md and researcher_ev_fit_revision.md). ``fit`` estimates the
-table, ``score`` prices offers with it on the side the model took, and ``walk_forward`` prices each
-game date from earlier dates only. ``fit_gain`` and ``ev_bands`` read priced offers against their
-outcomes, for the fit's acceptance tests and kill lines. ``picks`` ranks priced offers by ``EV`` to
-flag the board's picks (docs/handoffs/profit-engine.md 5.3). Pure.
+date. A lone side, the only one the app posts, is priced from its payout less the overround
+the app books on the two-sided offers beside it, and fitted apart. The fit has no level of its
+own, so an offer leans only as far as its sources do (docs/handoffs/profit-engine.md 5.1; the
+estimator and its evidence are docs/archive/researcher_ev_fit.md and
+researcher_ev_fit_revision.md). ``fit`` estimates the table, ``score`` prices offers with it on
+the side the model took, and ``walk_forward`` prices each game date from earlier dates only.
+``fit_gain`` and ``ev_bands`` read priced offers against their outcomes, for the fit's
+acceptance tests and kill lines. ``picks`` ranks priced offers by ``EV`` to flag the board's
+picks (docs/handoffs/profit-engine.md 5.3). Pure.
 
 Offers are read under history's column names: ``League``, ``Platform``, ``Payout Over`` and
 ``Payout Under`` (full decimal payouts, 0 on a side the app did not post), ``Bet``,
@@ -57,10 +58,9 @@ EV_BAND_EDGES: tuple[float, ...] = (0.0, 0.9, 0.94, 0.97, 1.0, np.inf)
 # place a team. Walk-forward, those picks returned -3.5 % a leg where the board's 5 %-edge rule
 # returned -8.4 %, and three places a game -7.5 % (docs/handoffs/profit-engine.md 5.3).
 PICKS_PER_SLATE = 10
-# The overround each app books on its two-sided offers (Underdog's on its modified payouts),
-# taken off a lone side's implied chance: the mean over the settled offers of 2026-10-09 to
-# 11-28. Walk-forward, the lone sides priced this way returned 0.88 where the price said 0.89
-# (docs/handoffs/profit-engine.md 5.1).
+# The overround taken off a lone side when the offers read with it hold no two-sided offer of
+# its app in its league: each app's mean over the settled offers of 2026-10-09 to 11-28,
+# Underdog's on its modified payouts (docs/handoffs/profit-engine.md 5.1).
 LONE_SIDE_OVERROUND: dict[str, float] = {"Underdog": 0.161, "Sleeper": 0.126}
 
 FIT_COLS: list[str] = [
@@ -120,16 +120,27 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
     """Each offer's stratum, the app's fair logit of its Over (``x0``) and the fit's regressors.
 
     Two posted sides share the app's cut in proportion. A lone side, the other one unposted,
-    has ``LONE_SIDE_OVERROUND`` taken off its implied chance, and its offers are a kind of their
-    own (``<app>_lone``), fitted apart from the app's two-sided ones. With neither side
-    posted ``x0`` and the slope are NaN. A regressor an offer does not carry is zero: the
-    book term without a book at the line, the withheld weight on a served row and the model
-    weight on a withheld one.
+    has an overround taken off its implied chance: the mean its app books on the two-sided
+    offers of its league in ``offers`` (Underdog's on its modified payouts, the kind its lone
+    sides are), or ``LONE_SIDE_OVERROUND`` where ``offers`` holds none. So a fit reads the
+    overround of its window and a scoring run that of its own board. Lone offers are a kind
+    of their own (``<app>_lone``), fitted apart from the app's two-sided ones. With neither
+    side posted ``x0`` and the slope are NaN. A regressor an offer does not carry is zero:
+    the book term without a book at the line, the withheld weight on a served row and the
+    model weight on a withheld one.
     """
     implied_over = 1 / offers["Payout Over"].where(offers["Payout Over"] > 0).to_numpy(float)
     implied_under = 1 / offers["Payout Under"].where(offers["Payout Under"] > 0).to_numpy(float)
     lone = np.isnan(implied_over) != np.isnan(implied_under)
-    booked = 1 + offers["Platform"].map(LONE_SIDE_OVERROUND).to_numpy(float)
+    kind = pick_kind(offers)
+    # NaN unless both sides are posted, so the mean reads two-sided offers alone. An Underdog
+    # even pick is left out too: its lone sides are modified payouts.
+    overround = pd.Series(implied_over + implied_under - 1).mask(kind == "underdog_even")
+    measured = overround.groupby(
+        [offers["League"].to_numpy(), offers["Platform"].to_numpy()]
+    ).transform("mean")
+    stored = offers["Platform"].map(LONE_SIDE_OVERROUND).to_numpy(float)
+    booked = 1 + np.where(measured.isna(), stored, measured)
     x0 = _logit(
         np.select(
             [np.isnan(implied_under), np.isnan(implied_over)],
@@ -149,9 +160,7 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
             "League": offers["League"].to_numpy(),
             "Platform": platform,
             "Lone": lone,
-            "Kind": np.where(
-                lone, np.char.add(np.char.lower(platform), "_lone"), pick_kind(offers)
-            ),
+            "Kind": np.where(lone, np.char.add(np.char.lower(platform), "_lone"), kind),
             "Book Class": offers["Book Class"].to_numpy(),
             "x0": x0,
             "a1": x0,
@@ -307,7 +316,8 @@ def score(offers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
 
     An offer whose league, kind and class has no row in ``table`` takes the no-evidence
     value, the app's fair price, with no interval. A side the app does not post has no
-    price and gets NaN.
+    price and gets NaN. A lone side's price depends on the rest of ``offers``, whose two-sided
+    offers set the overround taken off it.
 
     Returns:
         On ``offers``' index: ``Fit Prob`` (the fitted chance the side wins), ``Fit Prob Low``

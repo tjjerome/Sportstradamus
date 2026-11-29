@@ -24,13 +24,17 @@ def _settled(
     w_model=0.0,
     w_fb=0.0,
     dates=40,
+    overround=0.08,
 ):
-    """Settled offers whose Over hits with the chance the given coefficients imply."""
+    """Settled offers whose Over hits with the chance the given coefficients imply.
+
+    An offer that is not ``even`` books ``overround`` over its two sides.
+    """
     if even:
         payout_over = payout_under = np.full(n, 1.83)
     else:
         payout_over = rng.uniform(1.35, 2.6, n)
-        payout_under = 1 / (1.08 - 1 / payout_over)
+        payout_under = 1 / (1 + overround - 1 / payout_over)
     fair = (1 / payout_over) / (1 / payout_over + 1 / payout_under)
     x0 = logit(fair)
     model_over = expit(x0 + rng.normal(0, 0.35, n))
@@ -140,10 +144,10 @@ def test_fit_skips_a_stratum_under_the_floor():
     assert table.columns.tolist() == live_fit.FIT_COLS
 
 
-def _lone(rng, n, *, w_model=0.0):
-    """Settled lone Sleeper Overs that hit at the chance their price less its overround implies."""
+def _lone(rng, n, *, w_model=0.0, overround=live_fit.LONE_SIDE_OVERROUND["Sleeper"]):
+    """Settled lone Sleeper Overs that hit at the chance their price less ``overround`` implies."""
     payout = rng.uniform(1.1, 1.9, n)
-    x0 = logit(1 / payout / (1 + live_fit.LONE_SIDE_OVERROUND["Sleeper"]))
+    x0 = logit(1 / payout / (1 + overround))
     model_over = expit(x0 + rng.normal(0, 0.35, n))
     over_hit = rng.random(n) < expit(x0 + w_model * (logit(model_over) - x0))
     return pd.DataFrame(
@@ -165,7 +169,7 @@ def _lone(rng, n, *, w_model=0.0):
     )
 
 
-def test_fit_reads_a_lone_side_at_its_price_less_the_apps_overround():
+def test_fit_reads_a_lone_side_at_its_price_less_the_stored_overround():
     rng = np.random.default_rng(40)
     offers = _lone(rng, 60_000, w_model=0.5)
 
@@ -173,7 +177,21 @@ def test_fit_reads_a_lone_side_at_its_price_less_the_apps_overround():
 
     assert row["n_legs"] == 60_000
     assert abs(row["w_model"] - 0.5) < 4 * row["se_w_model"]
-    # The price less the overround is the chance the legs hit at, so no slope is left to find.
+    # No two-sided offer sits beside them, so the stored overround comes off. The legs hit at
+    # the price less it, so no slope is left to find.
+    assert abs(row["a1"]) < 4 * row["se_a1"]
+    assert row["se_a1"] < 0.05
+
+
+def test_fit_takes_the_overround_of_the_apps_two_sided_offers_off_a_lone_side():
+    rng = np.random.default_rng(42)
+    # Sleeper books 4 % on its two-sided offers here, and its lone sides hit at their price
+    # less 4 %.
+    two_sided = _settled(rng, 2_000, platform="Sleeper", even=False, book_class="C", overround=0.04)
+    offers = pd.concat([two_sided, _lone(rng, 60_000, overround=0.04)], ignore_index=True)
+
+    row = _stratum(live_fit.fit(offers, prior_legs=1), kind="sleeper_lone", book_class="C")
+
     assert abs(row["a1"]) < 4 * row["se_a1"]
     assert row["se_a1"] < 0.05
 
@@ -455,7 +473,51 @@ def _lone_offers(**fields) -> pd.DataFrame:
     )
 
 
-def test_score_with_no_fit_prices_a_lone_side_less_the_apps_overround():
+def _two_sided_offers(**fields) -> pd.DataFrame:
+    """Two-sided NHL offers: two of Sleeper's, a modified payout of Underdog's and its even pick."""
+    return pd.DataFrame(
+        {
+            "League": "NHL",
+            "Platform": ["Sleeper", "Sleeper", "Underdog", "Underdog"],
+            "Payout Over": [2.0, 1.6, 1.5, 1.83],
+            "Payout Under": [1.6, 2.5, 2.4, 1.83],
+            "Bet": "Over",
+            "Win Prob": 0.55,
+            "Model Version": "v1",
+            "Book Prob": np.nan,
+            "Book Class": "C",
+        }
+        | fields
+    )
+
+
+def test_score_takes_the_overround_of_the_apps_two_sided_offers_off_a_lone_side():
+    offers = pd.concat([_lone_offers(), _two_sided_offers()], ignore_index=True)
+
+    scored = live_fit.score(offers, pd.DataFrame(columns=live_fit.FIT_COLS)).iloc[:3]
+
+    # Sleeper's two offers book 12.5 % and 2.5 %. Underdog's even pick sets nothing: its lone
+    # sides are modified payouts.
+    booked = 1 + np.array([1 / 1.5 + 1 / 2.4 - 1, 0.075, 0.075])
+    np.testing.assert_allclose(scored["Fit Prob"], 1 / np.array([1.25, 1.40, 1.60]) / booked)
+    np.testing.assert_allclose(scored["EV"], 1 / booked)
+
+
+def test_a_lone_side_reads_the_overround_of_its_own_league():
+    lone = _lone_offers().iloc[[1, 1]].assign(League=["NBA", "NHL"])
+    # The NBA's one two-sided Sleeper offer books nothing; the NHL has none at hand.
+    posted = _two_sided_offers(League="NBA").iloc[[0]].assign(**{"Payout Under": 2.0})
+    offers = pd.concat([lone, posted], ignore_index=True)
+
+    scored = live_fit.score(offers, pd.DataFrame(columns=live_fit.FIT_COLS)).iloc[:2]
+
+    np.testing.assert_allclose(
+        scored["EV"], [1.0, 1 / (1 + live_fit.LONE_SIDE_OVERROUND["Sleeper"])]
+    )
+
+
+def test_score_with_no_fit_prices_a_lone_side_less_the_stored_overround():
+    # No two-sided offer is at hand, so each app's stored overround comes off.
     offers = _lone_offers()
 
     scored = live_fit.score(offers, pd.DataFrame(columns=live_fit.FIT_COLS))
@@ -481,6 +543,7 @@ def test_score_prices_a_lone_side_with_its_own_fit():
 
     scored = live_fit.score(offers, table)
 
+    # Scored alone, the offer has the stored overround taken off.
     x0 = logit(1 / 1.40 / (1 + live_fit.LONE_SIDE_OVERROUND["Sleeper"]))
     eta = x0 + row["a1"] * x0 + row["w_model"] * (logit(0.66) - x0)
     np.testing.assert_allclose(scored["Fit Prob"], expit(eta))
