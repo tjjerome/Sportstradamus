@@ -2,10 +2,10 @@
 
 > Status: ACTIVE. Built: the Modifiers page fix (step 0), the money table (phase 0, offline and
 > nightly), EV with its scoreboard (phase 1: the stamp on every scored record, the nightly
-> weights table, the fit's plays, the replay's fit check) and the first piece of phase 2, the
-> slate's picks by EV (the `Pick` stamp and its play). Next: the entry search, the stories and
-> the dashboard read EV (§5.3); until then the board's ranking and stakes read the model's
-> claim. The model lane (§7) is open.
+> weights table, the fit's plays, the replay's fit check) and most of phase 2 (§5.3): the
+> slate's picks, the entry search, the stories, pick'em, the paper ledger and the dashboard
+> read EV, the two sides taking turns wherever the board ranks. Queued in phase 2: cross-game
+> entries on the board, entries graded in money. The model lane (§7) is open.
 
 ## 1. Mission & money logic
 
@@ -86,9 +86,9 @@ dates only and prints the fit check. A correct build prints:
   paid .901 on 56.
 - Legs the lower bound clears: 0 of 139,279. `ev_rank` minus `model_edge`: +0.039 a leg
   [+0.007, +0.073], on 7,115 legs each.
-- Play `ev_pick`, the walked dates' picks: 1,956 legs, hit .578 against a break-even of .593,
-  return −2.7 % [−6.9, +1.5]; NHL 804 legs at +1.6 %, NBA 894 at −5.4 %, NFL 204 at −5.4 %.
-  `ev_pick` minus `model_edge`: +0.056 a leg [+0.013, +0.106].
+- Play `ev_pick`, the walked dates' picks: 1,956 legs, hit .565 against a break-even of .588,
+  return −4.0 % [−7.7, −0.1]; NHL 804 legs at −0.8 %, NBA 894 at −5.0 %, NFL 204 at −12.8 %.
+  `ev_pick` minus `model_edge`: +0.043 a leg [+0.002, +0.084].
 
 ### Volatile product assumptions
 
@@ -104,11 +104,14 @@ dates only and prints the fit check. A correct build prints:
 1. Every pick kind and league stays on the board. The aim is to fix what is recommended, not to
    remove it; modified-payout picks are growing and cannot be ignored.
 2. `devel` is the lab: nothing is turned off there. `main` may be gated on a live money test.
-3. The fitted number leads: ranking and stake size follow it, and the dashboard calls it "EV".
-   The model's claim stays visible as "Model EV", except in the Board's grid and phone cards,
-   whose model column is the projected stat (owner, 11-27). The dashboard wears no "+EV" mark:
-   the Board's lenses sort legs by the fitted number instead (owner, 11-27; §5.3). Today's
-   5 %-edge rule keeps running as a tracked paper play (`model_edge`).
+3. The fitted number leads: stake size follows it, ranking follows it within a side, and the
+   dashboard calls it "EV". A board that is nearly all Unders is not accepted, whatever the
+   number says: "A healthy board will be roughly 50/50 and we need to aim for that" (owner,
+   11-29), so the two sides take turns wherever the board ranks (§5.3). The model's claim stays
+   visible as "Model EV", except in the Board's grid and phone cards, whose model column is the
+   projected stat (owner, 11-27). The dashboard wears no "+EV" mark: the Board's lenses sort
+   legs by the fitted number instead (owner, 11-27; §5.3). Today's 5 %-edge rule keeps running
+   as a tracked paper play (`model_edge`).
 4. Main's money test: a league's recommended even picks over the trailing 90 days, at least 300
    legs and a return at or above zero; it drops off `main` again below −3 %.
 5. The owner reads real payouts in the app. No scripted quotes on the owner's account.
@@ -273,20 +276,47 @@ Selection is by rank on the fitted number, so no league or kind goes empty, and 
 filtered on the model's claim: the story menu's edge floor, the entry search's claimed-value
 floors, the leg-pool floors and the pick'em filter's thresholds are gone.
 
-- **Legs.** The board lists legs by `EV`, and the slate's picks (below) are the legs it
-  recommends. A rung with one side posted carries no EV (§5.1), so it is never a pick, though on
-  7 % of rows the model's side is the only one posted: it lists after the legs EV ranks, by
-  `Model EV`, with no stake.
+**The sides take turns (built; owner, 11-29).** Ranked on `EV` alone the board is one side's.
+The apps shade their lines, so an Under starts ahead: on settled offers the Over hit .485, the
+model's side is the Under on 66 % of offers, and a kind's fitted level sits under zero where
+the weights on the books and the model are small, so nearly every Under outranks nearly every
+Over. On the walked dates below 86 % of the picks ranked on `EV` were Unders, and 77 of the 78
+picks on prod's board of 2026-11-29 02:20Z. Such a list says only "take the Under", which the
+app's price already says. So wherever the board ranks, each side is ranked on its own `EV` and
+the sides take turns, the Over leading a turn (`live_fit.in_turns`): the best Over and the best
+Under, then each side's second, and so on, a side that runs out leaving its places to the
+other. The rule runs in the picks, in each game's pool, in the entry search (by an entry's
+lean) and down the Board's list; a lens lists each side's best in its own way (Lenses, below).
+`EV` itself is untouched: it is still the fitted return a leg
+shows and the number a stake reads. The stories draw on the pools and have a lead rule of their
+own (Stories, below).
+
+- **Legs.** The board lists legs by `EV`, the sides in turn, and the slate's picks (below) are
+  the legs it recommends. A rung with one side posted carries no EV (§5.1), so it is never a
+  pick, though on 7 % of rows the model's side is the only one posted: it lists after the legs
+  EV ranks, by `Model EV`, with no stake.
 - **Same-game entries** (`prediction.correlation.find_correlation`,
-  `prediction.parlay.beam_search_parlays`). A game's pool is its priced legs by `EV`, at most 2 a
-  player, 12 a team and 24 a game. The beam ranks a leg set by its pairs: a pair's value is
-  the Gaussian copula's chance that both legs hit (`joint.pair_joint`, the two-leg case of the
-  entry's own price) times the pair's payout modifiers. Per entry size the search exact-prices
-  the first twelve admissible leg sets of its beam on the fitted chances and keeps the three
-  worth most, whether or not they clear 1. A row carries `EV`, the fitted value of a unit staked
-  and the rank key, beside `Model EV`, the claim. A game can lack an entry at sizes 4 to 6 when
-  the sets the beam carries are ones the app refuses ([PARLAY_AUDIT.md](../PARLAY_AUDIT.md)
-  §2.1). Against the factor the pair chance replaced (`exp(ρV)·p_i·p_j`, a correction laid on
+  `prediction.parlay.beam_search_parlays`). A game's pool is its priced legs by `EV`, the sides
+  in turn, at most 2 a player, 12 a team and 24 a game. The beam ranks a leg set by its pairs:
+  a pair's value is the Gaussian copula's chance that both legs hit (`joint.pair_joint`, the
+  two-leg case of the entry's own price) times the pair's payout modifiers. An entry's lean is
+  the side most of its legs take (more Overs, an even split, more Unders), and the leans take
+  turns twice: among the thousand sets the beam carries from one size to the next, and among
+  the three entries a size keeps. Per entry size the search exact-prices the first twelve
+  admissible leg sets of its beam on the fitted chances and keeps three of them, each lean's
+  best first, whether or not they clear 1. A row carries `EV`, the fitted value of a unit
+  staked and the rank key, beside `Model EV`, the claim. A game can lack an entry at sizes 4 to
+  6 when the sets the beam carries are ones the app refuses
+  ([PARLAY_AUDIT.md](../PARLAY_AUDIT.md) §2.1). On prod's board of 2026-11-29 02:20Z (40 game
+  pools on the two apps, 570 entries either way, the search's run time unchanged), 78 % of the
+  entries' legs were Unders and 78 % of the entries leaned Under. With the pools and the
+  entries in turn 56 % of the legs are Unders and the entries lean Over, even and Under 39 %,
+  19 % and 42 %, at a mean fitted value of 1.01 where it was 1.07. The NFL's legs come out 48 %
+  to 50 % Under and the NBA's 64 % to 68 %: the model's side was the Over on 164 of the NBA's
+  521 priced Underdog offers that night and three of its seven Sleeper games posted no Over, so
+  a pool there runs out of Overs. Giving the place an odd count leaves over to the higher value
+  instead keeps the Under lean at three and five legs (59 % of legs) (the lane's
+  `research/entries/lean_turns.py`, read 2026-11-29). Against the factor the pair chance replaced (`exp(ρV)·p_i·p_j`, a correction laid on
   the independent product), on the boards of 2026-11-26 to 11-29 (64 games, both apps; each
   grid's twelve sets priced once and its kept three a second time; intervals resample games)
   the two grids keep the same best entry in 81 % of game-sizes; the best entry is worth +0.005
@@ -294,9 +324,21 @@ floors, the leg-pool floors and the pick'em filter's thresholds are gone.
   [+0.007, +0.025]), and no size on either app is worth less. The grid's order agrees with the
   priced value at .91 where the old one agreed at .85. A best entry's shown value runs 0.004
   above a second pricing of it (0.009 at six legs): the Monte-Carlo price that won among twelve.
-- **Stories** (`prediction/stories/menu.py`). A story's presets are its best entry of two or
-  three legs (Builder) and its best larger one (Moon), both by fitted value; a game's lead story
-  is the one whose Builder is worth most.
+- **Stories** (`prediction/stories/menu.py`, `lead.py`). A game's story legs are its pool. Up
+  to two stories are led: one grows from the game's most prominent Over, only where the game's
+  script runs hot or lopsided (owner, 2026-10-17), and one from its most prominent Under; the
+  rest grow from the best leg left. A story's presets are its best entry of two or three legs
+  (Builder) and its best larger one (Moon), both by fitted value, the lead in both. Each game
+  headlines one led story, the Over-led ones filling toward half of a date's games. On prod's
+  board of 2026-11-29 02:20Z, rebuilt with the games' real scripts, the pools in turn take the
+  stories' legs from 80 % Unders to 60 % and the presets from leaning Over, even and Under
+  7 %, 13 % and 80 % to 25 %, 25 % and 50 %. Two things still lean. A story attaches its legs
+  by `EV` and picks its presets by value, so a story led by an Over is still 59 % Unders (one
+  led by an Under 78 %). And the half is counted over a date's games in every league at once,
+  the most prominent first, so that night's Over leads went to the NFL (17 of its 23 headline
+  stories) and the NBA headlined an Over in 4 of 14. Queued: a led story's presets leaning its
+  lead's side, and the half counted per league (the lane's `research/stories/`, read
+  2026-11-29).
 - **An entry carries no stake**: `Rec Bet`, a story's `kelly_stake` and the
   pick'em stake are 0. An entry's fitted value rests on how often its picks hit together, which
   the app prices with a cut of its own (§5.4), and the engine's graded entries paid under 1
@@ -310,7 +352,7 @@ floors, the leg-pool floors and the pick'em filter's thresholds are gone.
 - **The dashboard** leads with "EV" and shows "Model EV" beside it, on a leg's detail,
   entries, stories and the slip; the Board lists a leg's `Projection` in its place (the served
   mean for the stat: the model's, pooled with the book consensus where one is quoted, and the
-  consensus alone on a book-fallback leg). The Board's lenses filter on the fitted number
+  consensus alone on a book-fallback leg). The Board's lenses rank on the fitted number
   (below), and the board's picks show their play's record (§5.2). The slip rail prices a slip
   on the fitted chances, stakes it by Kelly on that value (zero at or under 1) and, for an
   all-or-nothing slip, shows the payout at which it breaks even, for the owner to hold against
@@ -322,51 +364,85 @@ floors, the leg-pool floors and the pick'em filter's thresholds are gone.
 
 **Picks (built).** `live_fit.picks` names a slate's picks and the scoring run stamps them as
 `Pick` (§5.1). A slate is one league's game date on one platform. It has a place for each of its
-teams, ten at most (`live_fit.PICKS_PER_SLATE`), per pick kind; each player's highest-EV offer
-competes for the places, wherever on the slate it sits. The paper play `ev_pick` scores them
-every night (§5.2).
+teams, ten at most (`live_fit.PICKS_PER_SLATE`), per pick kind, and the sides take turns at the
+places: each player's highest-EV Over and highest-EV Under compete, wherever on the slate they
+sit, and a player holds one place. The paper play `ev_pick` scores the picks every night as
+each run flagged them (§5.2), so its record follows this rule from the boards of 2026-11-29 and
+the EV-only rule before them.
 
-The rank runs over the slate, not within each game. Walk-forward over the last 33 game dates
-(§3), the picks returned −2.7 % a leg on 1,956 legs where `model_edge` returned −8.4 % on 7,115:
-+5.6 points [+1.3, +10.6]. By league the picks returned +1.6 % in NHL (804 legs, [−5.0, +7.7]),
-−5.4 % in NBA (894, [−10.9, +0.3]) and −5.4 % in NFL (204, [−16.5, +4.7]), where `model_edge`
-returned −3.8 %, −10.0 % and −5.2 %. NFL is fourteen game dates, and its fit's gain over the
-app's price is not clear of zero there (§3), so its rank separates little; its picks are read
-again on the nightly record before anything is built on them. The rule's shape was chosen on
-the fit before its revision (the lane's `research/phase2/`, read 2026-11-26): three places a
-game returned −7.5 % on 4,887 legs, since a game the fit has no view of still fills its places;
-a flat ten a slate returned −4.2 %, and on slates of one or two games −4.9 % against −1.2 % for
-a place a team.
+What the turns cost, walk-forward over 36 game dates (2026-10-23 to 11-27; 134,944 offers, each
+date priced from fits on the 90 days before it; the lane's `research/unders/`, read
+2026-11-29). Ranked on `EV` alone the picks were 86 % Unders and returned −2.9 % a leg on 2,100
+legs [−6.9, +1.1]. In turns they are half and half on every one of the 279 slates and kinds and
+returned −4.0 % [−7.9, +0.0]: 1.1 points under the EV-only picks on the same dates [−5.1,
++3.1], a cost the record does not tell from zero. The Over picks hit .549 and returned −6.4 %
+where the fit says .924; the Under picks hit .581 and returned −1.7 % where it says .951. The
+fit prices the Over half about 2.7 points lower, and that is about what it paid. Against the
+EV-only picks by league: NBA +0.8 [−5.7, +6.9], NHL −2.2 [−7.2, +2.4], and NFL −7.4 [−19.1,
++6.2] on 228 legs, whose Over picks hit .430 on 114, the weakest read on the board. By kind:
+Underdog even picks 0.0 [−5.9, +6.1], modified payouts −2.5 [−8.8, +4.0], Sleeper −0.8 [−6.2,
++4.2]. On the frozen history (§3) the picks return −4.0 % on 1,956 legs where `model_edge`
+returned −8.4 % on 7,115: +4.3 points [+0.2, +8.4]. NFL is fourteen game dates, and its fit's
+gain over the app's price is not clear of zero there (§3), so its rank separates little; its
+picks are read again on the nightly record before anything is built on them.
 
-**Lenses (built).** The Board's four stance lenses filter on `EV` and on `Market EV`, the
-consensus book's return at the same payout (`dashboard/lenses.py`). The app's cut leaves `EV`
-under 1.00 on nearly every leg, so a cut at break-even lists nothing. Each cut sits where
-walk-forward history separated legs while still listing a workable number: 38 game dates
-(2026-10-19 to 11-25), 138,608 priced legs, about 3,600 a date. Every priced leg returned
-−10.2 % [−10.9, −9.7] and the picks −1.8 % [−5.6, +2.1] at 60 a date.
+Three other ways to a balanced list were read on the same dates and not built. Ranking the
+model's side on what the fit adds over a price-only fit leaves 66 % Unders. Letting the side
+follow the fit (the Over wherever the fit's edge is on it) reaches 49 % and returns −10.1 %,
+7.2 points under the EV-only picks [−13.5, −0.8]: an Over the model does not favour loses. One
+offer a player, in place of his best on each side, costs 3.0 points [−6.4, +0.3]. Turns show
+each side's best; they cannot give the Overs information the fit lacks, which is the model
+lane's work (§7).
 
-| Lens | Rule | Legs a date | Returned |
-|---|---|---|---|
-| Sharp edges | `EV` at least 0.93 and `Market EV` at least 0.95 | 76 | −5.0 % [−8.6, −0.9] |
-| Consensus | `EV` at least 0.92 and `Market EV` over 1.00 | 66 | −5.0 % [−8.3, −1.0] |
-| Contrarian | `EV` at least 0.92, a sportsbook line, and `Market EV` under 0.88 | 24 | −7.2 % [−11.5, −3.5] |
-| Longshots | the side pays at least 2.0 and `EV` at least 0.86 | 27 | −8.0 % [−14.2, −1.7] |
+The places run over the slate, not within each game. On the EV-only picks and the fit before
+its revision (the lane's `research/phase2/`, read 2026-11-26), three places a game returned
+−7.5 % on 4,887 legs where a place a team returned −2.7 % on 1,956, since a game the fit has no
+view of still fills its places; a flat ten a slate returned −4.2 %, and on slates of one or two
+games −4.9 % against −1.2 % for a place a team.
 
-`EV` alone sorts: at or above 0.92 legs returned −7.0 %, at 0.93 −6.0 %, at 0.94 −5.1 %, at
-0.95 −4.5 %; the book's return on top of it buys one to two points. How far the fit lifts a
-leg over the app's price selects less (−7.2 % to −10.1 %) and the consensus book's lean
-against the app nothing (−9.0 % to −10.0 %); a same-line book leaning .04 or more the leg's
-way returned −5.7 % [−10.3, −0.5] on 52 legs a date, which the fit's book weight already
-reads. Contrarian needs the sportsbook line because a leg no book quotes carries the app's own
-price as `Market EV`. No lens is a profit yet, and Sleeper's legs trail Underdog's inside three
-of them (Sharp edges −7.7 % against −3.4 %, Consensus −9.4 % against +0.1 %, Longshots −17.4 %
-against −2.6 %). On Sleeper's long legs (the side pays 1.9 or more) the fit sits at about the
-app's price and the loss it states is the loss they took, within noise: it says they return
-0.89 and they returned 0.85. The served model claims .53 on those legs and they hit .43, so
-the model's side there is a forced disagreement with a price keyed to the market; near-even
-legs are not marked down for it, since each kind has its own level and slope. The cuts are
-read again with each change to the fit (the lane's `research/ev_fit/lens_study.py` and
-`lens_final.py`, read 2026-11-28 on the revised fit).
+**Lenses (built).** Each of the Board's four stance lenses keeps the legs that meet a stance
+and lists each slate's five best of them on each side by `EV` (`dashboard/lenses.py`). A
+stance is read off `Market EV`, the consensus book's return at the same payout, or off the
+payout. A side short of its five lists what it has and the other side does not take its
+places, so a lens leans only as far as its stance does. Walk-forward on the fit as served: 38
+game dates (2026-10-19 to 11-25), 138,608 priced legs, about 3,600 a date, which returned
+−10.2 % [−10.9, −9.7] taken whole.
+
+| Lens | Stance | Legs a date | Unders | Returned | Less the level cuts |
+|---|---|---|---|---|---|
+| Sharp edges | `Market EV` at least 0.95 | 40 | 65 % | −5.7 % [−10.8, −0.4] | −0.7 [−5.8, +4.7] |
+| Consensus | `Market EV` over 1.00 | 30 | 69 % | −6.8 % [−13.4, −0.3] | −1.9 [−7.9, +3.9] |
+| Contrarian | a sportsbook line and `Market EV` under 0.88 | 58 | 50 % | −10.8 % [−14.6, −7.1] | −3.6 [−7.7, +0.8] |
+| Longshots | the side pays at least 2.0 | 23 | 62 % | −10.5 % [−16.7, −4.0] | −2.5 [−8.8, +4.0] |
+
+The last column is the cost of the sides' balance, paired by date. The rule replaced kept legs
+whose `EV` cleared a level (0.93 for Sharp edges, 0.92 for Consensus and Contrarian, 0.86 for
+Longshots), and the Under side clears a level far more often: on the same legs those lenses
+were 91 %, 93 %, 83 % and 70 % Unders, and on prod's board of 2026-11-29 02:20Z Sharp edges
+listed 14 Unders of 14, Consensus 30 of 32 and Contrarian 14 of 16. On that board the built
+rule lists 64 legs at 61 % Unders, 39 at 67 %, 76 at 51 % and 33 at 48 %. Where a lens still
+leans, its stance does: the books return 0.95 or more on few NHL Overs, so the NHL's Sharp
+edges are 89 % Unders and its Consensus 99 %, where the NBA's are 50 % and 53 %.
+
+The Over half is what the balance costs. With no stance at all, each side's best five a slate
+returned −4.1 % on 60 legs a date [−7.7, −0.6]: the Unders +0.2 %, the Overs −8.4 %. No
+stance beats that ranking, and no lens is a profit yet. A book's price against a leg is right
+more often than the fit's rank for it: Contrarian's Overs returned −14.0 % and its Unders
+−7.6 %. Contrarian needs the sportsbook line because a leg no book quotes carries the app's own
+price as `Market EV`. Sleeper's legs trail Underdog's inside three of the lenses (Sharp edges
+−7.0 % against −4.6 %, Consensus −12.4 % against −1.9 %, Longshots −18.7 % against −3.7 %). On
+Sleeper's long legs (the side pays 1.9 or more) the fit sits at about the app's price and the
+loss it states is the loss they took, within noise: it says they return 0.89 and they returned
+0.85. The served model claims .53 on those legs and they hit .43, so the model's side there is
+a forced disagreement with a price keyed to the market; near-even legs are not marked down for
+it, since each kind has its own level and slope.
+
+What else was read as a lens rule and selects less than `EV`'s rank: how far the fit lifts a
+leg over the app's price (−7.2 % to −10.1 %), the consensus book's lean against the app (−9.0 %
+to −10.0 %), and a same-line book leaning .04 or more the leg's way (−5.7 % [−10.3, −0.5] on 52
+legs a date, which the fit's book weight already reads). The lenses are read again with each
+change to the fit (the lane's `research/ev_fit/lens_side_places.py` and
+`lens_side_places_paired.py`, read 2026-11-29; `lens_study.py`, read 2026-11-28).
 
 **Per-team correlation tables (every league but the NFL).** A league without a pair table
 (below) has its games priced from each team's own slot-pair correlations
@@ -420,7 +496,7 @@ keyed by each leg's position and market.
   zero. Where a quarterback's leg meets his own receiver's or tight end's, η also moves with
   the catcher's target share over his last eight games: a slope on the share's distance from
   the group's mean, held by a ridge. Both teams of a game are read at one strength.
-- **Fit.** `sportstradamus admin fit-pair-correlation` pairs every settled prop the training
+- **Fit.** `training/pair_fit.py` pairs every settled prop the training
   matrices hold at a posted line (a sportsbook's or an app's, pushes out) with every other
   such prop of its game and fits each constant by the copula's own likelihood of the pair's
   four outcomes, each leg over or under. The number is therefore the correlation an entry's
@@ -429,7 +505,8 @@ keyed by each leg's position and market.
   claims (.17, .24 and .32 where it claims .10, .16 and .22). A prop's own chance is the over
   rate of its market's posted props in the same tenth of the stored price. The NFL table rests
   on 68,805 props since 2022: 2,150,005 pairs, 1,108 cells, 387 groups, a slope in 36 groups.
-  It is refit beside the weekly retrain ([OPERATIONS.md](../OPERATIONS.md), dev-side jobs).
+  Meditate refits a league's table at the end of its whole-league pass, and the prod sync
+  sends it ([OPERATIONS.md](../OPERATIONS.md)).
 - **Acceptance**, registered before its read: every settled pair of two players' posted props
   in one game on one app's board, 2026-10-05 to 11-27 (316,379 pair-games on 24 dates), each
   leg at its last-scored two-sided line with the app's fair chance as its own; log loss of the
@@ -469,6 +546,25 @@ keyed by each leg's position and market.
   quarterback when he is a receiver and −3.0 [−6.4, +0.2] when he is a tight end; a share
   slope anywhere else loses. The 24 dates of app boards do not resolve it (−0.2
   [−1.0, +0.6]).
+- **Other role keys (read; none added).** On 2,031,772 pairs of settled real-line props
+  (2022-09 to 2026-11-15, each season held out in turn), a score test asks whether one more
+  slope would improve the built model: 15 keys of either side in each of 20 families of pairs,
+  570 tests, 1.5 of them expected past |z| = 3 by chance. None passes 3 (largest 2.92). The
+  keys are a player's trailing eight-game target, carry, snap, route-participation, air-yards,
+  red-zone target, red-zone carry and first-read target shares; the defense he faces (the
+  share of targets it allows his position, the pass rate against it, EPA allowed a pass and a
+  rush, pressure rate); and the game's total and spread. With the built slope taken out, six
+  of the catcher's shares each gain beside his own quarterback (first-read z −4.1, red-zone
+  target −3.9, target −3.7, route participation −3.6, snap −3.5, air yards −3.0; fitted alone,
+  −3.0 to −4.7 a pair of that family), and once target share is in none of the others adds
+  (route participation z −2.0, first-read −1.9). They are one fact, how much of the passing
+  game the catcher is, measured six ways (the lane's `research/pairs/nfl_keys_*.py`, read
+  2026-11-29).
+- **Defense stays in each leg's own chance.** The five defense keys above (about 190 of the
+  tests) reach |z| 2.9 at most, and an opponent layer's adjustment does not come true (above).
+  A defense moves what each player is expected to do, which his leg's model prices; given the
+  two legs' chances, no read shows it moving how they go together. Nothing here supports
+  averaging an offense's factor with a defense's, as the per-team tables do.
 - **One player's two markets** carry the largest constants (median .42, the two fantasy
   scores at the cap). An entry never holds two legs of one player, so that scope reaches only
   the board's partner multiplier.
@@ -613,7 +709,7 @@ Gate 2 stays. `devel` is never gated by it.
 | Step 0 | Lab › Modifiers loads with a cut-payout leg, so the owner's reads (§5.4) can start | Built |
 | Phase 0 | The money table, offline: `plays.py`, `sportstradamus admin play-replay` | Built |
 | Phase 1 | EV and the scoreboard: `live_fit.py` (fit, score, walk-forward, the fit's checks); the EV stamp on each scored record; nightly writes `live_fit.parquet` and `play_record.parquet`; the plays `ev_edge` and `ev_rank`; `play-replay --walk-forward`; history records only a board a bettor could act on (§7, M1). The fit follows the research brief ([archive/researcher_ev_fit.md](../archive/researcher_ev_fit.md)) and passes its acceptance tests on the frozen history (§3) | Built. `EV` is stamped and recorded; ranking and stakes wait for phase 2 |
-| Phase 2 | The engine reads EV (§5.3), one subagent per module | In progress. Built: the slate's picks (`live_fit.picks`, the `Pick` stamp, the play `ev_pick`); the entry search, the stories, pick'em, the paper ledger (`policy_v5`) and the dashboard read EV. Queued: cross-game entries on the board; entries graded in money |
+| Phase 2 | The engine reads EV (§5.3), one subagent per module | In progress. Built: the slate's picks (`live_fit.picks`, the `Pick` stamp, the play `ev_pick`); the entry search, the stories, pick'em, the paper ledger (`policy_v5`) and the dashboard read EV; the sides take turns in the picks, the pools, the entries and the Board's list, and a lens lists each side's best. Queued: a led story's presets leaning its lead's side and the Over leads' half counted per league; cross-game entries on the board; entries graded in money |
 | Phase 3 | Stacks (§5.4), after the owner's reads | Queued |
 | Phase 4 | Main's money test (§5.5) | Queued |
 
@@ -621,12 +717,12 @@ Where the code lives: `plays.py` holds the play registry, the posted sides, both
 and the anytime-valid bound (`sequence_bounds`, which `scripts/books_lean.py` also reads);
 `helpers.leg_kind` names a side's pick kind beside `platform_payout`; `live_fit.py` holds the
 fit, the pricing, the pick rule and the fit's checks; `book_consensus.py` holds the book
-weights (the table's reader, a quote's weight and the estimator), and
-`scripts/fit_book_consensus.py` refits the table; `book_stamp.py` reads the books' weighted
-same-line price for a run's offers and for stored rows; `prediction/ev_stamp.py` lays both on
-a run's records; `prediction/pair_correlation.py` holds the pair model (the lookup, the
-estimator and the table's reader), and `scripts/fit_pair_correlation.py` refits its table. The
-structure census gets its own module with phase 3.
+weights (the table's reader, a quote's weight, the estimator and reflect's nightly refit);
+`book_stamp.py` reads the books' weighted same-line price for a run's offers and for stored
+rows; `prediction/ev_stamp.py` lays both on a run's records; `prediction/pair_correlation.py`
+holds the pair model (the lookup, the estimator and the table's reader), and
+`training/pair_fit.py` refits its table inside meditate. The structure census gets its own
+module with phase 3.
 
 ## 7. The model lane
 
@@ -660,11 +756,11 @@ defect fixes never stop.
   only its weight in the mean is fitted. Each book carries a league weight for a two-sided
   quote and one for a quote devigged from one posted side, and each market carries its own
   factor on each book's weight (the code's "tilt"), so every market has its own set of book
-  weights, each starting from the book's league weight. `sportstradamus admin
-  fit-book-consensus` fits them per league by the likelihood of the outcomes under the pooled
+  weights, each starting from the book's league weight. Reflect refits them nightly
+  (`book_consensus.refit`) per league by the likelihood of the outcomes under the pooled
   price, on the league's last 13 weeks with a game, each term held by a ridge: 1 pulling a
   book's league weights toward even, 3 pulling a market's factors toward the league weights.
-  It writes `data/config/book_consensus.json`. Books the outcomes do not tell apart come out
+  It writes `data/runtime/book_consensus.json`. Books the outcomes do not tell apart come out
   even. Priced walk-forward, each month by the 13 weeks of play before it, log loss per
   10,000 prop-lines against the plain mean of the same quotes:
 

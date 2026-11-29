@@ -377,9 +377,9 @@ The old single-file modules no longer exist. Use these paths:
 | `confer`, `get_props`, `get_moneylines` | `sportstradamus.moneylines` |
 | `get_ud`, `get_sleeper` | `sportstradamus.books` |
 | `posted_sides`, `play_record`, `entry_record` (the money tables) | `sportstradamus.plays` |
-| `fit`, `score`, `picks`, `walk_forward` (EV's fitted win chance, and the board's picks by it) | `sportstradamus.live_fit` |
+| `fit`, `score`, `in_turns`, `picks`, `walk_forward` (EV's fitted win chance, the order the two sides take turns in, and the board's picks by both) | `sportstradamus.live_fit` |
 | `stamp`, `fill_history` (the sportsbooks' weighted consensus at an offer's line) | `sportstradamus.book_stamp` |
-| `fit`, `quote_weights`, `tables` (the book weights behind that consensus) | `sportstradamus.book_consensus` |
+| `fit`, `quote_weights`, `tables`, `refit` (the book weights behind that consensus) | `sportstradamus.book_consensus` |
 | `correlation`, `fit`, `tables` (the pair model: two legs' correlation by scope, position and market) | `sportstradamus.prediction.pair_correlation` |
 
 Full per-submodule breakdown is in docs/ARCHITECTURE.md §Package Map.
@@ -426,7 +426,8 @@ accumulate in in-memory buffers (`_pending_odds`, `_pending_lines`, `_pending_la
 latest. Public methods: `get_ev`, `get_line` (sportsbook consensus line),
 `get_reference_line` (that, else the entry's line of record), `get_composite_under_prob`,
 `get_moneyline`, `get_total`, `get_team_market`, `get_team_market_map`, `get_line_history`,
-`get_book_line_histories`, `get_ladder_rungs`, `get_ev_history`, `get_movement`, `get_training_book_quotes`,
+`get_book_line_histories`, `get_ladder_rungs`, `get_ladder_dates`, `get_pregame_rungs`, `get_ev_history`,
+`get_movement`, `get_training_book_quotes`,
 `get_training_quote_inputs`, `get_ev_line_inputs`, `to_pandas`, `add_dfs`, `add_ladder`,
 `merge_player_books`, `set_team_books`, `write`.
 
@@ -548,8 +549,8 @@ production data.
 | `config/feature_filter.json` | League-shared (`Common`) + per-market locked-in (`Always`) feature lists, and per-cell `Selected` training lists (see Feature selection above). The historical `Filtered` SHAP-ranked buckets were removed in the 2026-05-27 no-filter rewire |
 | `config/playerCompStats.json` | Learned player comp weights per league/position |
 | `config/book_weights.json` | **Gitignored.** Sportsbook reliability weights for consensus lines |
-| `config/book_consensus.json` | **Committed.** The weights behind the EV stamp's `Book Prob`: per league, each book's log-weight on a two-sided quote and on a one-sided one, and each market's tilt per book. Written by `sportstradamus admin fit-book-consensus` (dev-side, beside the weekly retrain; docs/OPERATIONS.md); read by `book_consensus.tables` |
-| `config/pair_correlation.json` | **Committed.** The pair model's tables: per league, the correlation of two legs of one game by scope, position and market (cells, the pooled groups they shrink toward, and role-share slopes). Written by `sportstradamus admin fit-pair-correlation` (dev-side, beside the weekly retrain; docs/OPERATIONS.md); read by `prediction.pair_correlation.tables`. A league in it has its same-game entries priced from it and not from its per-team parquets |
+| `runtime/book_consensus.json` | **Gitignored.** The weights behind the EV stamp's `Book Prob`: per league, each book's log-weight on a two-sided quote and on a one-sided one, and each market's tilt per book. Refit nightly by `reflect` (`book_consensus.refit`); read by `book_consensus.tables`. The committed `config/book_consensus.json` is the table a box reads until its first `reflect` |
+| `leagues/{league}/corr_pairs.json` | **Gitignored.** The league's pair model table: the correlation of two legs of one game by scope, position and market (cells, the pooled groups they shrink toward, and role-share slopes). Refit by `meditate` at the end of a whole-league pass (`training/pair_fit.py`) and sent to prod by `scripts/sync_to_prod.sh`; read by `prediction.pair_correlation.tables`. A league with a table has its same-game entries priced from it and not from its per-team parquets. The committed `config/pair_correlation.json` carries a league's first table: it is read until that league's weekly file reaches the box |
 | `leagues/{league}/corr_same_team.parquet` + `corr_opposing.parquet` | Pre-computed player stat correlation matrices: the entry search's correlations in a league without a pair table (written by `training/correlate.py`; never loaded by the dashboard — NBA is 2.85M rows, per-game slices only) |
 
 ### Data Storage
