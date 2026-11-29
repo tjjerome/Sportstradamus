@@ -43,9 +43,11 @@ def test_pair_joint_of_unlinked_legs_is_the_product_and_stays_inside_its_bounds(
 
     assert pair_joint(_CHANCES, np.zeros((n, n))) == pytest.approx(product, abs=1e-12)
 
+    # At |rho| = 1 the rule stops short of the bound (up to 0.004 inside it) and strays past
+    # it by less than 1e-7.
     for rho in (-1.0, -0.95, 0.95, 1.0):
         joint = pair_joint(_CHANCES, np.full((n, n), rho))
         assert np.isfinite(joint).all()
-        assert (joint <= np.minimum.outer(_CHANCES, _CHANCES) + 1e-3).all()
-        assert (joint >= np.maximum(np.add.outer(_CHANCES, _CHANCES) - 1, 0) - 1e-3).all()
+        assert (joint <= np.minimum.outer(_CHANCES, _CHANCES) + 1e-6).all()
+        assert (joint >= np.maximum(np.add.outer(_CHANCES, _CHANCES) - 1, 0) - 1e-6).all()
         assert ((joint > product) == (rho > 0)).all()

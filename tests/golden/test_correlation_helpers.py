@@ -24,7 +24,8 @@ different determinism:
 
 The kernel unit tests below (`_leg_pair_corr_boost`, `_build_correlation_matrices`)
 drive a *real* ``c_map`` built from the NBA parquet via ``_build_game_corr_map``,
-so the correlation arithmetic is pinned on real values with no SciPy randomness.
+so the correlation arithmetic is pinned on real values with no SciPy randomness: the
+pair chance's oracle is SciPy's two-dimensional CDF, which is deterministic.
 """
 
 from __future__ import annotations
