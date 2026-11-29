@@ -56,8 +56,8 @@ def test_book_inputs_pool_the_books_at_the_offered_line():
     inputs = _book_inputs(
         [
             ("Ann", "dk", 24.5, 0.50, 10),
-            ("Ann", "fd", 24.5, 0.56, 30),
-            ("Ann", "fd", 25.5, 0.40, 30),
+            ("Ann", "fd", 24.5, 0.56, 12),
+            ("Ann", "fd", 25.5, 0.40, 12),
         ],
         ["Ann"],
         [24.5],
@@ -72,7 +72,7 @@ def test_book_inputs_pool_the_books_at_the_offered_line():
 
 def test_book_inputs_weigh_each_quote_by_the_leagues_table():
     inputs = _book_inputs(
-        [("Ann", "dk", 24.5, 0.60, 10), ("Ann", "fd", 24.5, 0.50, 30)], ["Ann"], [24.5], WEIGHTED
+        [("Ann", "dk", 24.5, 0.60, 10), ("Ann", "fd", 24.5, 0.50, 12)], ["Ann"], [24.5], WEIGHTED
     )
 
     assert inputs["Book Over"].iat[0] == pytest.approx(WEIGHTED_PRICE)
@@ -97,19 +97,43 @@ def test_book_inputs_class_c_when_no_book_quotes_the_player():
     assert inputs.index.tolist() == [0, 1]
 
 
-def test_book_inputs_ignore_a_quote_older_than_the_freshness_cut():
-    stale = book_consensus.BOOK_MAX_AGE / pd.Timedelta(minutes=1) + 1
+def test_book_inputs_read_no_poll_older_than_the_bound():
+    bound = book_stamp.BOOK_MAX_AGE / pd.Timedelta(minutes=1)
     inputs = _book_inputs(
         [
-            ("Ann", "dk", 24.5, 0.50, stale),
-            ("Ann", "fd", 25.5, 0.40, 10),
-            ("Bob", "dk", 24.5, 0.50, stale),
+            ("Ann", "dk", 24.5, 0.50, bound),
+            ("Bob", "dk", 24.5, 0.50, bound + 1),
+            ("Cal", "dk", 25.5, 0.40, bound),
+            ("Dee", "dk", 25.5, 0.40, bound + 1),
+        ],
+        ["Ann", "Bob", "Cal", "Dee"],
+        [24.5, 24.5, 24.5, 24.5],
+    )
+
+    # A poll past the bound is no quote, at the offered line or at another.
+    assert inputs["Book Class"].tolist() == ["A", "C", "B", "C"]
+    assert inputs["Book Count"].tolist() == [1, 0, 0, 0]
+    assert inputs["Book Over"].iat[0] == pytest.approx(0.50)
+    assert inputs["Book Over"].iloc[1:].isna().all()
+
+
+def test_book_inputs_read_only_the_books_of_a_props_newest_poll():
+    # A book missing from a prop's newest poll no longer posts it. FanDuel left Ann's prop;
+    # Bob's line was priced only before his newest poll, which prices another.
+    inputs = _book_inputs(
+        [
+            ("Ann", "dk", 24.5, 0.50, 10),
+            ("Ann", "fd", 24.5, 0.60, 200),
+            ("Bob", "dk", 24.5, 0.50, 200),
+            ("Bob", "fd", 25.5, 0.40, 10),
         ],
         ["Ann", "Bob"],
         [24.5, 24.5],
     )
 
-    assert inputs["Book Class"].tolist() == ["B", "C"]
+    assert inputs["Book Count"].tolist() == [1, 0]
+    assert inputs["Book Over"].iat[0] == pytest.approx(0.50)
+    assert inputs["Book Class"].tolist() == ["A", "B"]
 
 
 def test_book_inputs_class_c_from_the_archives_empty_read():

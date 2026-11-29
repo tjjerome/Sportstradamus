@@ -118,12 +118,14 @@ def test_a_books_last_quote_before_the_start_is_the_one_kept(graded):
     assert quotes["p_over"].tolist() == [0.55]
 
 
-def test_a_quote_long_before_the_props_newest_is_left_out(graded):
+def test_a_book_missing_from_the_props_newest_poll_is_left_out(graded):
+    minute = pd.Timedelta(minutes=1)
     quotes = graded(
         [
             ("shots", "Aa Be", "fanduel", 3.5, 0.55, BEFORE),
-            ("shots", "Aa Be", "draftkings", 4.5, 0.28, BEFORE - pd.Timedelta(minutes=91)),
-            ("shots", "Aa Be", "betmgm", 4.5, 0.31, BEFORE - pd.Timedelta(minutes=89)),
+            # DraftKings last quoted the prop a poll earlier; BetMGM's stamp is the same poll's.
+            ("shots", "Aa Be", "draftkings", 4.5, 0.28, BEFORE - book_consensus.SAME_POLL - minute),
+            ("shots", "Aa Be", "betmgm", 4.5, 0.31, BEFORE - book_consensus.SAME_POLL + minute),
         ]
     )
 

@@ -32,9 +32,10 @@ reproduces the first five rows.
 **Where information beyond the app's price comes from.** On settled posted picks, how much weight
 does the data put on a source's disagreement with the app's own price (0: the app already knows
 it; 1: trust the source fully)? Legs fall into three classes by what the scoring run could see
-of the sportsbooks, in quotes at most 90 minutes old. Standard errors in brackets, clustered by
-game date. The shares and the class-A book weight are Underdog's; the other weights pool both
-apps, and the model's are read on rows a model served
+of the sportsbooks, in quotes at most 90 minutes old (the stamp's rule when these were read;
+§5.1 holds today's). Standard errors in brackets, clustered by game date. The shares and the
+class-A book weight are Underdog's; the other weights pool both apps, and the model's are read
+on rows a model served
 ([archive/researcher_ev_fit.md](../archive/researcher_ev_fit.md), E2, E9 and E12).
 
 | Class (share of legs NBA / NFL / NHL) | Sportsbooks | Our model |
@@ -124,9 +125,11 @@ dates only and prints the fit check. A correct build prints:
    refit on three months of play and free to differ by market; no level or slope is laid on a
    book's price (owner, 11-28). Built for the EV fit's book input; the consensus line is not
    (§7, M1).
-9. The books' price reads each book's freshest quote, whatever its age: "Get rid of the 90
-   minute cutoff as well. Just use the freshest book quotes available" (owner, 11-29). Not
-   built: the stamp still drops a quote older than 90 minutes (§5.1).
+9. The books' price reads a prop's newest poll while that poll is at most 8 hours old at the
+   run. The owner asked for no bound: "Get rid of the 90 minute cutoff as well. Just use the
+   freshest book quotes available" (owner, 11-29). The 90-minute cutoff is gone. The 8-hour
+   bound is the build's choice, not the owner's word, and waits on the owner's call: read at
+   any age the picks returned 4.6 points less [+1.9, +7.2] (§5.1).
 
 `stat_meta.json` stays the owner's to commit.
 
@@ -144,11 +147,13 @@ that the Over hits:
 
 - **App's fair price**: the posted pair of payouts with the cut removed; one half on an even pick.
 - **Book price**: the sportsbooks' weighted consensus at the app's exact line
-  (`book_consensus`; §7, M1): the weighted mean of each book's own latest price there, at most
-  90 minutes old, as the scoring run saw it, read off the archive's `ladder` table (which
-  holds every same-line quote the `odds` table holds). A book's weight depends on whether it
-  posted both sides or one, and on the market. Present only in class A; a translated price
-  joins class B when the model lane earns it weight (§7, M2).
+  (`book_consensus`; §7, M1): the weighted mean of the books' prices there in the prop's
+  newest poll, as the scoring run saw it, read off the archive's `ladder` table (which holds
+  every same-line quote the `odds` table holds). A book missing from that poll no longer
+  posts the prop, so its earlier quote is left out, and a poll more than 8 hours old at the
+  run is no quote (`book_stamp.BOOK_MAX_AGE`). A book's weight depends on whether it posted
+  both sides or one, and on the market. Present only in class A; a translated price joins
+  class B when the model lane earns it weight (§7, M2).
 - **Model's P**: the served `Win Prob`. A withheld cell serves the book consensus under that
   name, so its rows carry their own weight `w_fb` and `w_model` reads served models only.
 - One fit per league, app and class, refit nightly on the trailing 90 days. Each pick kind
@@ -245,6 +250,40 @@ Without it as well, log loss rises by 3.4 [+0.3, +6.4], by 5.0 [+1.7, +8.4] on U
 modified payouts, whose picks lose 4.8 points [−8.6, −1.3]: the fair price takes the app's
 cut off both sides in proportion, which misstates a favourite against a longshot. A hold
 model that splits the cut by price would put that in the price itself; it is not read yet.
+
+The stamp dropped a quote more than 90 minutes old until 2026-11-29, which left whole boards
+with no book price: every offer of that day's 02:20Z board was class C, and every NFL offer of
+the 14:20Z board, whose newest NFL quotes were a day old. It now reads each prop's newest poll
+while that poll is at most 8 hours old at the run; an older poll is no quote, so its offers
+are priced as they were, in class C by the model's weight. Over the dev archive's 536 runs a
+book then prices the line of 45 % of the NBA's offers where the 90-minute rule gave 31 %, of
+28 % against 23 % in the NFL and of 64 % against 47 % in the NHL; the polls behind the gained
+prices are 2.3 to 5.3 hours old (quartiles), 7.3 at most (the lane's
+`research/lean/stamp_check_bound.py`, where the built stamp also equals an independent
+reading on all 171,171 settled offers). The read is production's fit and pick rule walked
+over the same 33 dates on those offers, the book price their plain mean so that no book
+weight has seen an outcome (`replay_bound.py` there).
+
+- **To 8 hours the quote earns its weight.** Class A fitted on polls up to 8 hours old carries
+  0.30 (.15) in the NBA, 0.24 (.16) in the NFL and 0.52 (.13) in the NHL on Underdog, against
+  0.32 (.18), 0.32 (.18) and 0.56 (.15) on polls up to 90 minutes old. The 549 picks on polls
+  of 90 minutes to 8 hours returned +1.1 %, where the 90-minute rule's 241 picks on the same
+  offers returned −12.1 % [−22.4, −3.1].
+- **Past 8 hours it loses money.** Read at any age, the owner's ask, log loss per 10,000 moves
+  −0.6 [−1.9, +0.6] against the 90-minute rule and the picks lose 2.1 points [−5.2, +0.7],
+  Sleeper's 5.6 [−10.1, −0.7]: the 252 picks on a poll past 8 hours returned −22.5 %
+  [−30.9, −11.0]. A same-line quote's weight by its age, one fit a league over every date on
+  Underdog (`fit_pool.py`), reads 0.40 (.31), 0.67 (.56) and 0.75 (.27) at 30 minutes or less
+  in the NBA, NFL and NHL, and 0.02 (.22), 0.06 (.59) and −0.72 (.93) past 8 hours. The
+  reading: where a stale quote disagrees with the app's price the app has usually moved
+  since, and the picks are the offers that disagree most. A fit class of their own for such
+  offers did no better: its 118 picks on them returned −29.7 % [−48.2, −18.5], and leaving
+  the quote out beat it by 1.5 points [+0.2, +2.9] (`replay_dated_paired.py`).
+- **With the bound**, log loss moves −0.4 [−1.6, +0.7] against the 90-minute rule and the
+  picks return −1.1 % a leg against −3.5 %: +2.4 points [−0.9, +5.5] (NBA +3.0, NFL +6.2, NHL
+  +1.9), and +4.6 [+1.9, +7.2] against any age. The 8 was read off this same record: bounds of
+  4, 6 and 12 hours gain 1.0, 1.1 and 0.5 points on the 90-minute rule and 3.2, 3.2 and 2.7 on
+  any age (each of those three clear of zero), so about one point is the fairer size.
 
 The fit does not double count the model blend. The served number already passes two trust
 stages, the blend of model and book and the `book_pull` knob; the fit sits after both and is

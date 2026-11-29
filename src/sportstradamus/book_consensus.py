@@ -23,15 +23,15 @@ from scipy.optimize import minimize
 
 from sportstradamus import data
 from sportstradamus.helpers import Archive, remove_accents
+from sportstradamus.helpers.archive import LADDER_POLL_TOLERANCE_S
 from sportstradamus.helpers.distributions import ONE_SIDED_JUICE
 from sportstradamus.helpers.io import BOOK_CONSENSUS_PATH
 from sportstradamus.helpers.training_quotes import DFS_PLATFORM_BOOKS
 from sportstradamus.stats import Stats
 from sportstradamus.stats.game_starts import game_starts
 
-# A sportsbook quote older than this counts for nothing, at scoring (``book_stamp``) and in
-# the fit: the weights are earned on fresh quotes.
-BOOK_MAX_AGE = pd.Timedelta(minutes=90)
+# The stamps of one poll of a prop sit this close together.
+SAME_POLL = pd.Timedelta(seconds=LADDER_POLL_TOLERANCE_S)
 # The fit leaves out a quote this near 0 or 1: a feed glitch more often than a price.
 QUOTE_CLIP = 0.01
 # The books too thin to fit alone are fitted together under this name, and a book a table
@@ -112,6 +112,16 @@ def quote_weights(
     )
 
 
+def newest_poll(quotes: pd.DataFrame, prop: list[str]) -> pd.DataFrame:
+    """The quotes (``observed_at``) of each prop's newest poll, whatever its age.
+
+    ``prop`` names the columns that key a prop. A book missing from the newest poll no
+    longer posts the prop, so its earlier quote is left out.
+    """
+    newest = quotes.groupby(prop)["observed_at"].transform("max")
+    return quotes[newest - quotes["observed_at"] <= SAME_POLL]
+
+
 def recent_play(games: pd.DataFrame) -> pd.DataFrame:
     """The rows (``game_date``) of the league's last ``FIT_WEEKS`` weeks with a game.
 
@@ -126,10 +136,10 @@ def graded_quotes(archive: Archive, league: str, stat_data: Stats) -> pd.DataFra
     """Each book's last pre-game quote at every rung of a league's recent props, graded.
 
     Only the league's last ``FIT_WEEKS`` weeks with a quoted game are read
-    (``recent_play``). A quote more than ``BOOK_MAX_AGE`` older than the newest at its prop
-    is dropped, as the scoring run drops it, and so is a rung priced above a lower rung of
-    the same book. A market the gamelog holds no column for, a game with no stored start and
-    a push are left out.
+    (``recent_play``). A prop's quotes are those of its newest pre-game poll (``newest_poll``)
+    at any age: unlike the scoring run, the fit has no run to age a poll from. A rung priced
+    above a lower rung of the same book is dropped. A market the gamelog holds no column for,
+    a game with no stored start and a push are left out.
 
     Returns:
         ``fit``'s frame (``line_id``, ``market``, ``book``, ``p_over``, ``hit``) with each
@@ -157,8 +167,7 @@ def graded_quotes(archive: Archive, league: str, stat_data: Stats) -> pd.DataFra
         return pd.DataFrame(columns=_GRADED_COLS)
 
     prop = ["market", "game_date", "entity"]
-    newest = quotes.groupby(prop)["observed_at"].transform("max")
-    quotes = quotes[newest - quotes["observed_at"] <= BOOK_MAX_AGE]
+    quotes = newest_poll(quotes, prop)
     # A book's chance falls as its line rises, so a rung priced above a lower rung of the same
     # book is not a price. Until 2026-11 the collector read a price of 100.0 or longer as
     # American odds and stored it near a third (2.5 goals at .27, three home runs at .31).

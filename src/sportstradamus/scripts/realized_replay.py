@@ -39,6 +39,7 @@ import pandas as pd
 
 from sportstradamus import realized
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, archive_market
+from sportstradamus.helpers.archive import LADDER_POLL_TOLERANCE_S
 from sportstradamus.helpers.distributions import DFS_FAIR_PICK_PROB
 from sportstradamus.helpers.io import (
     REALIZED_REPLAY_PATH,
@@ -82,11 +83,10 @@ _PCT_90 = (10.0, 90.0)
 # One generator per scope key (key_rng), so a --league run reproduces the full run's bounds.
 REPLAY_SEED = 1729
 BREAK_EVEN = 1 / UNDERDOG_BOOST_BASELINE
-# The rungs one poll writes for a prop share a stamp to well inside this. A rung last seen
-# earlier is a line the app had moved off, which count-once never counts live (keeping them
-# doubled NFL's legs and lifted their hit .537 -> .583 on 2026-11-13: the line had moved toward
-# the model).
-SAME_POLL = pd.Timedelta(minutes=5)
+# The ladder's own poll tolerance. A rung last seen before its prop's last poll is a line the
+# app had moved off, which count-once never counts live (keeping them doubled NFL's legs and
+# lifted their hit .537 -> .583 on 2026-11-13: the line had moved toward the model).
+SAME_POLL = pd.Timedelta(seconds=LADDER_POLL_TOLERANCE_S)
 _PROP_KEY = ["League", "Market", "Player", "Date", "Platform"]
 _ROW_KEY = ["League", "cell", "Player", "Date"]
 _TEST_COLUMNS = ["Player", "Date", "Result", "Line", "P", "Odds", "QuoteAuthenticity", "Book_EV"]

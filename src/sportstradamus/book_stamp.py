@@ -27,6 +27,10 @@ COLS: list[str] = ["Book Prob", "Book Mean", "Book Count", "Book Class", "Book O
 # lock. Quotes stamped inside that last minute were committed after the lock, unless the run's
 # own served quotes show it read them (docs/archive/researcher_ev_fit.md, on visibility).
 _SAME_BATCH = pd.Timedelta(seconds=60)
+# A poll older than this at the run is no quote. Walk-forward, the picks a quote past eight
+# hours drove lost, and its fitted weight was indistinguishable from nil
+# (docs/handoffs/profit-engine.md 5.1).
+BOOK_MAX_AGE = pd.Timedelta(hours=8)
 
 
 def book_inputs(
@@ -40,8 +44,9 @@ def book_inputs(
     """What the sportsbooks said about each offer, as its scoring run saw them.
 
     ``rungs`` is ``Archive.get_ladder_rungs`` output for the offers' game date and ``market``,
-    sportsbooks only; ``table`` is their league's book weights. A quote older than
-    ``book_consensus.BOOK_MAX_AGE`` at ``scored_at`` counts for nothing.
+    sportsbooks only; ``table`` is their league's book weights. Only the quotes of a player's
+    newest poll count (``book_consensus.newest_poll``), and none of a poll older than
+    ``BOOK_MAX_AGE`` at ``scored_at``.
 
     Returns:
         Positional over ``players`` and ``lines``: ``Book Over`` (the weighted mean of the
@@ -51,7 +56,8 @@ def book_inputs(
         books price only other lines, ``C`` when none quotes the player.
     """
     offers = pd.DataFrame({"entity": players, "offered": lines})
-    fresh = rungs[scored_at - rungs["observed_at"] <= book_consensus.BOOK_MAX_AGE]
+    latest = book_consensus.newest_poll(rungs, ["entity"])
+    fresh = latest[scored_at - latest["observed_at"] <= BOOK_MAX_AGE]
     quoted = offers.reset_index().merge(fresh, on="entity")
     # The cast is for the archive's empty read, whose columns carry no type.
     priced = quoted[np.isclose(quoted["line"].astype(float), quoted["offered"])]
