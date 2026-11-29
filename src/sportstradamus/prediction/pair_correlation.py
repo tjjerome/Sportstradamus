@@ -6,7 +6,7 @@ instead of team by team: ``RHO_MAX * tanh(eta)``, where ``eta`` is the constant 
 cell (its scope, and each leg's position and market), shrunk toward the constant of its group
 (the same, with markets of one kind pooled), plus, in the groups ``ROLE_SHARES`` names, a
 slope on one player's trailing role share. ``fit`` estimates a table from a league's settled
-pairs, ``tables`` reads the committed ones and ``correlation`` looks a pair up
+pairs, ``tables`` reads each league's and ``correlation`` looks a pair up
 (docs/handoffs/profit-engine.md, correlation).
 """
 
@@ -23,6 +23,7 @@ from scipy.optimize import minimize
 from scipy.stats import norm
 
 from sportstradamus import data
+from sportstradamus.helpers.io import LEAGUES_DIR
 from sportstradamus.prediction.joint import bivariate_density, pair_excess
 
 # No correlation passes this, whatever eta: the pair chance's quadrature holds its 1e-6 only
@@ -74,6 +75,9 @@ ROLE_SHARES = {"NFL": {("team", "QB", "WR"): "target share", ("team", "QB", "TE"
 MAX_ETA = 3.0
 # The fit's floor under an outcome's chance, so no single pair costs an unbounded loss.
 _MIN_CHANCE = 1e-9
+# A league's table as its weekly refit writes it (``training.pair_fit.refit``), in the
+# league's folder beside its other correlation files.
+TABLE_FILE = "corr_pairs.json"
 
 
 class Leg(NamedTuple):
@@ -107,9 +111,16 @@ class LeagueTable(TypedDict):
 
 @functools.cache
 def tables() -> dict[str, LeagueTable]:
-    """Every league's table, as the last fit left them in ``data/config/pair_correlation.json``."""
+    """Every league's table: its last weekly refit's, else the committed one it started from.
+
+    The committed ``data/config/pair_correlation.json`` carries a league's first table to a
+    box; the weekly refit's file reaches production with the models (docs/OPERATIONS.md).
+    """
     path = pkg_resources.files(data) / "config" / "pair_correlation.json"
-    return json.loads(path.read_text())["leagues"]
+    by_league = json.loads(path.read_text())["leagues"]
+    for refit_file in LEAGUES_DIR.glob(f"*/{TABLE_FILE}"):
+        by_league[refit_file.parent.name.upper()] = json.loads(refit_file.read_text())["table"]
+    return by_league
 
 
 def trailing_shares(

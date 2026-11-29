@@ -98,7 +98,7 @@ def test_book_inputs_class_c_when_no_book_quotes_the_player():
 
 
 def test_book_inputs_ignore_a_quote_older_than_the_freshness_cut():
-    stale = book_stamp.BOOK_MAX_AGE / pd.Timedelta(minutes=1) + 1
+    stale = book_consensus.BOOK_MAX_AGE / pd.Timedelta(minutes=1) + 1
     inputs = _book_inputs(
         [
             ("Ann", "dk", 24.5, 0.50, stale),

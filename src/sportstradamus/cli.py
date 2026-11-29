@@ -108,8 +108,6 @@ cli.add_command(
             "play-replay": "sportstradamus.scripts.play_replay:main",
             "books-lean": "sportstradamus.scripts.books_lean:main",
             "feature-parity": "sportstradamus.scripts.feature_parity:main",
-            "fit-book-consensus": "sportstradamus.scripts.fit_book_consensus:main",
-            "fit-pair-correlation": "sportstradamus.scripts.fit_pair_correlation:main",
             "restamp-identity": "sportstradamus.scripts.restamp_strategy_identity:main",
         },
     )

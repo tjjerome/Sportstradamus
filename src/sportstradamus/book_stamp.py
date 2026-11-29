@@ -18,10 +18,6 @@ from sportstradamus.helpers.archive import archive_market
 from sportstradamus.helpers.training_quotes import DFS_PLATFORM_BOOKS
 from sportstradamus.realized import COUNT_ONCE_FROM
 
-# A sportsbook quote older than this at scoring counts for nothing: the weights are earned on
-# fresh quotes.
-BOOK_MAX_AGE = pd.Timedelta(minutes=90)
-
 # What a run stamps on each offer: the books' chance of the side the offer took (their
 # weighted consensus, then the plain mean of the same quotes, kept to read it against), how
 # many price its line, its class of coverage and the newest of those quotes.
@@ -45,7 +41,7 @@ def book_inputs(
 
     ``rungs`` is ``Archive.get_ladder_rungs`` output for the offers' game date and ``market``,
     sportsbooks only; ``table`` is their league's book weights. A quote older than
-    ``BOOK_MAX_AGE`` at ``scored_at`` counts for nothing.
+    ``book_consensus.BOOK_MAX_AGE`` at ``scored_at`` counts for nothing.
 
     Returns:
         Positional over ``players`` and ``lines``: ``Book Over`` (the weighted mean of the
@@ -55,7 +51,7 @@ def book_inputs(
         books price only other lines, ``C`` when none quotes the player.
     """
     offers = pd.DataFrame({"entity": players, "offered": lines})
-    fresh = rungs[scored_at - rungs["observed_at"] <= BOOK_MAX_AGE]
+    fresh = rungs[scored_at - rungs["observed_at"] <= book_consensus.BOOK_MAX_AGE]
     quoted = offers.reset_index().merge(fresh, on="entity")
     # The cast is for the archive's empty read, whose columns carry no type.
     priced = quoted[np.isclose(quoted["line"].astype(float), quoted["offered"])]

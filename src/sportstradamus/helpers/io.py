@@ -104,6 +104,9 @@ PLAY_RECORD_PATH = _RUNTIME_DIR / "play_record.parquet"
 # The EV fit's weights per league, pick kind and class of sportsbook coverage
 # (`live_fit.fit`); prophecize prices every offer's EV with it. Written nightly by reflect.
 LIVE_FIT_PATH = _RUNTIME_DIR / "live_fit.parquet"
+# Each league's sportsbook weights (`book_consensus.refit`); the scoring run pools a line's
+# book quotes with them. Written nightly by reflect.
+BOOK_CONSENSUS_PATH = _RUNTIME_DIR / "book_consensus.json"
 # Precomputed reliability (prob bin x alt-line split) grid (Receipts reads it instead
 # of re-binning history at page load). Written nightly by reflect.
 CALIBRATION_SUMMARY_PATH = _RUNTIME_DIR / "calibration_summary.parquet"

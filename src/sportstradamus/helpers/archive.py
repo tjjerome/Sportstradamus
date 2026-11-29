@@ -96,6 +96,9 @@ _BOOK_LINE_HISTORY_COLS = [
 # A poll stamps its rungs seconds apart; rungs within this of a book's last stamp are one poll.
 LADDER_POLL_TOLERANCE_S = 300
 _LADDER_RUNG_COLS = ["entity", "book", "line", "p_over", "observed_at"]
+# get_pregame_rungs joins the caller's games through this DuckDB view.
+_STARTS_JOIN_VIEW = "pregame_rung_starts"
+_PREGAME_RUNG_COLS = ["market", "game_date", "entity", "book", "line", "p_over", "observed_at"]
 
 # A training row reads the books' quotes this many hours before its game starts: the last board
 # before the game, as live serving prices it (owner, 2026-11-20).
@@ -1035,6 +1038,55 @@ class Archive:
             "GROUP BY ALL ORDER BY entity, book, line",
             params,
         ).fetchdf()
+
+    def get_ladder_dates(self, league: str) -> list[datetime.date]:
+        """Every game date a league's ladder holds a rung for."""
+        rows = self._connection.execute(
+            "SELECT DISTINCT game_date FROM ladder WHERE league = ?", [league]
+        ).fetchall()
+        return [row[0] for row in rows]
+
+    def get_pregame_rungs(
+        self, league: str, starts: pd.DataFrame, *, exclude_books: Sequence[str] = ()
+    ) -> pd.DataFrame:
+        """Each book's last quote before the game at every rung of some players' props.
+
+        Args:
+            league: The props' league.
+            starts: A row a player's game: ``entity``, ``game_date`` (a ``datetime.date``)
+                and ``start`` (naive UTC). Only these players' props on these dates are
+                read, and only quotes observed before ``start``.
+            exclude_books: Books to leave out, e.g. the DFS boards.
+
+        Returns:
+            ``[market, game_date, entity, book, line, p_over, observed_at]``, a row a rung a
+            book posted: its last quote. Column-stable and empty when ``starts`` is empty.
+        """
+        if starts.empty:
+            return pd.DataFrame(columns=_PREGAME_RUNG_COLS)
+        self._connection.register(_STARTS_JOIN_VIEW, starts[["entity", "game_date", "start"]])
+        try:
+            # The date bounds let the scan skip every block outside the games asked for.
+            return self._connection.execute(
+                "SELECT market, game_date, entity, book, line, p_over, observed_at FROM ("
+                "  SELECT l.market, l.game_date, l.entity, l.book, l.line, l.p_over,"
+                "    l.observed_at, row_number() OVER ("
+                "      PARTITION BY l.market, l.game_date, l.entity, l.book, l.line"
+                "      ORDER BY l.observed_at DESC) AS newest_first"
+                f"  FROM ladder l JOIN {_STARTS_JOIN_VIEW} s"
+                "    ON l.game_date = s.game_date AND l.entity = s.entity"
+                "  WHERE l.league = $league AND l.game_date BETWEEN $first AND $last"
+                "    AND l.observed_at < s.start AND NOT list_contains($exclude, l.book)"
+                ") WHERE newest_first = 1",
+                {
+                    "league": league,
+                    "first": starts["game_date"].min(),
+                    "last": starts["game_date"].max(),
+                    "exclude": list(exclude_books),
+                },
+            ).fetchdf()
+        finally:
+            self._connection.unregister(_STARTS_JOIN_VIEW)
 
     def get_ev_history(
         self,

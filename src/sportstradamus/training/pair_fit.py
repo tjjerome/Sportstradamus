@@ -1,32 +1,33 @@
-"""Fit the pair model: ``data/config/pair_correlation.json``.
+"""The pair model's weekly refit: a league's settled props, paired by game, and its table.
 
-For each league ``pair_correlation.MARKET_TYPES`` names, every settled prop the cached training
-matrices hold at a posted line (a sportsbook's or an app's) is paired with every other such
-prop of its game: two markets of one player, two teammates, two opponents.
-``pair_correlation.fit`` estimates the league's table from those pairs. Dev-side: it reads the
-training matrices and the gamelog. Run it beside the weekly retrain and commit the table:
-
-    sportstradamus admin fit-pair-correlation
+Every settled prop the cached training matrices hold at a posted line (a sportsbook's or an
+app's) is paired with every other such prop of its game: two markets of one player, two
+teammates, two opponents. ``pair_correlation.fit`` estimates the league's table from those
+pairs, and ``refit`` writes it to the league's folder, where ``pair_correlation.tables`` reads
+it. A pass of ``meditate`` over whole leagues calls ``refit`` once every league has trained, on
+the matrices it just refreshed.
 """
 
 from __future__ import annotations
 
 import importlib.resources as pkg_resources
 import json
-from pathlib import Path
 
 import click
 import numpy as np
 import pandas as pd
-from tqdm import tqdm
 
 from sportstradamus import data
-from sportstradamus.helpers.io import market_file_slug, read_gamelog
+from sportstradamus.helpers.io import (
+    LEAGUES_DIR,
+    _atomic_write_json,
+    market_file_slug,
+    read_gamelog,
+)
 from sportstradamus.helpers.training_quotes import PRICED_AUTHENTICITY
-from sportstradamus.nightly import LEAGUE_CLASSES
 from sportstradamus.prediction import pair_correlation
+from sportstradamus.stats import Stats
 
-_TABLE_PATH = Path(str(pkg_resources.files(data) / "config" / "pair_correlation.json"))
 # A table's values are written to this many places: a correlation moves under 1e-4.
 _PLACES = 4
 # A prop's chance to go over is the over rate of its market's props in the same tenth of the
@@ -41,7 +42,7 @@ _MIN_DISTINCT_PRICES = 20
 _CHANCE_CLIP = 0.02
 
 
-def settled_props(league: str) -> pd.DataFrame:
+def settled_props(stat_data: Stats) -> pd.DataFrame:
     """A league's settled props at posted lines, one row a player, game and market.
 
     A row carries its ``game``, ``team``, ``player``, ``position`` (the label the entry search
@@ -49,9 +50,10 @@ def settled_props(league: str) -> pd.DataFrame:
     the player's role shares going into the game (one column a share ``ROLE_SHARES`` names).
     A push, a stand-in line and a prop whose game the gamelog does not hold are left out.
     """
-    stat_data = LEAGUE_CLASSES[league]()
-    keys = stat_data.log_strings
+    league, keys = stat_data.league, stat_data.log_strings
     shares = sorted(set(pair_correlation.ROLE_SHARES[league].values()))
+    # From disk, not ``stat_data.gamelog``: a meditate pass cuts that to the training window
+    # (``trim_gamelog``) before the refit runs.
     log = read_gamelog(league.lower())["gamelog"].sort_values([keys["player"], keys["date"]])
     through = pair_correlation.trailing_shares(log, keys["player"], keys["date"], shares)
     # The shares join one game back: a prop is priced before its own game is played.
@@ -168,46 +170,21 @@ def settled_pairs(props: pd.DataFrame, league: str) -> pd.DataFrame:
     return pairs[columns].reset_index(drop=True)
 
 
-@click.command()
-@click.option(
-    "--league",
-    "leagues",
-    multiple=True,
-    type=click.Choice(sorted(pair_correlation.MARKET_TYPES)),
-    help="Fit only these leagues (repeatable); needs --out.",
-)
-@click.option(
-    "--out",
-    type=click.Path(dir_okay=False, path_type=Path),
-    help="Where to write the tables (default: the committed data/config/pair_correlation.json).",
-)
-def main(leagues: tuple[str, ...], out: Path | None) -> None:
-    """Fit each league's pair model on its settled props at posted lines."""
-    if leagues and out is None:
-        raise click.UsageError(
-            "--league needs --out: a partial file would leave every other league without a table"
-        )
-    fitted, tables = {}, {}
-    for league in tqdm(
-        leagues or sorted(pair_correlation.MARKET_TYPES), desc="fitting pair models"
-    ):
-        props = settled_props(league)
-        pairs = settled_pairs(props, league)
-        table = pair_correlation.fit(pairs, league)
-        tables[league] = json.loads(
-            json.dumps(table), parse_float=lambda text: round(float(text), _PLACES)
-        )
-        fitted[league] = {
-            "from": props["date"].min(),
-            "through": props["date"].max(),
-            "pairs": len(pairs),
-        }
-        tqdm.write(
-            f"{league}: {len(props):,} props, {fitted[league]['from']} to "
-            f"{fitted[league]['through']}; {len(pairs):,} pairs "
-            f"({pairs['scope'].value_counts().to_dict()}); {len(table['cells']):,} cells, "
-            f"{len(table['groups']):,} groups, slopes in {len(table['slopes'])}"
-        )
-    out = out or _TABLE_PATH
-    out.write_text(json.dumps({"fitted": fitted, "leagues": tables}, indent=1))
-    print(f"wrote {len(tables)} leagues to {out}")
+def refit(stat_data: Stats) -> None:
+    """Fit a league's pair model on its settled props at posted lines and write its table."""
+    league = stat_data.league
+    props = settled_props(stat_data)
+    pairs = settled_pairs(props, league)
+    table = pair_correlation.fit(pairs, league)
+    fitted = {"from": props["date"].min(), "through": props["date"].max(), "pairs": len(pairs)}
+    rounded = json.loads(json.dumps(table), parse_float=lambda text: round(float(text), _PLACES))
+    _atomic_write_json(
+        {"fitted": fitted, "table": rounded},
+        LEAGUES_DIR / league.lower() / pair_correlation.TABLE_FILE,
+    )
+    click.echo(
+        f"[{league}] pair model: {len(props):,} props, {fitted['from']} to {fitted['through']}; "
+        f"{len(pairs):,} pairs ({pairs['scope'].value_counts().to_dict()}); "
+        f"{len(table['cells']):,} cells, {len(table['groups']):,} groups, "
+        f"slopes in {len(table['slopes'])}"
+    )

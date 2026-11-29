@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 from scipy.special import expit
 
-from sportstradamus import book_stamp, live_fit
+from sportstradamus import book_consensus, live_fit
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.prediction import ev_stamp, persist, scoring
 from sportstradamus.prediction.correlation import find_correlation
@@ -145,7 +145,7 @@ def test_the_archive_is_read_under_its_own_name_for_the_market(platform, label, 
 
 def test_a_quotes_age_is_measured_from_the_runs_stamp():
     # SCORED_AT is long past: aged against the clock, the fresh quote would be stale too.
-    cut = book_stamp.BOOK_MAX_AGE / pd.Timedelta(minutes=1)
+    cut = book_consensus.BOOK_MAX_AGE / pd.Timedelta(minutes=1)
     ladder = _Ladder(
         {
             ("NHL", "shots", DAY): _rungs(

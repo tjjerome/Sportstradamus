@@ -1,5 +1,7 @@
 """The pair model: two legs' correlation by what each leg's player is."""
 
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -94,6 +96,31 @@ def test_the_pair_excess_prices_each_pair_at_its_own_correlation():
         for a, b, r in zip(z_a, z_b, rho, strict=True)
     ]
     assert both == pytest.approx(exact, abs=1e-6)
+
+
+def test_a_leagues_weekly_table_is_read_ahead_of_the_committed_one(tmp_path, monkeypatch):
+    weekly = {
+        "cells": {"team|QB|passing yards|WR|receiving yards": 0.5},
+        "groups": {},
+        "slopes": {},
+    }
+    for league in ("nfl", "xfl"):
+        (tmp_path / league).mkdir()
+        (tmp_path / league / "corr_pairs.json").write_text(
+            json.dumps({"fitted": {"through": "2026-11-29"}, "table": weekly})
+        )
+    # Uncached, so neither read outlives the test.
+    monkeypatch.setattr(pair_correlation, "tables", pair_correlation.tables.__wrapped__)
+    committed = pair_correlation.tables()
+    monkeypatch.setattr(pair_correlation, "LEAGUES_DIR", tmp_path)
+
+    tables = pair_correlation.tables()
+
+    assert committed["NFL"] != weekly
+    assert tables["NFL"] == weekly
+    # A league the committed file does not name is served from its weekly table alone.
+    assert "XFL" not in committed
+    assert tables["XFL"] == weekly
 
 
 def test_the_committed_tables_key_every_cell_by_scope_position_and_market():

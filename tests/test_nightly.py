@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from datetime import datetime, timedelta
 
@@ -485,3 +486,25 @@ def test_precompute_calibration_writes_the_realized_summary(tmp_path, monkeypatc
     _precompute_calibration(_build_history_fixture())
     summary = pd.read_parquet(path)
     assert set(summary["Cohort"]) == {"posted", "recommended"}
+
+
+def test_refit_book_consensus_writes_the_tables_the_scoring_run_reads(tmp_path, monkeypatch):
+    path = tmp_path / "book_consensus.json"
+    refitted = {
+        "fitted": {"NHL": {"from": "2026-08-30", "through": "2026-11-28", "lines": 9}},
+        "leagues": {"NHL": {"book": {"other": [0.25, 0.0]}, "market": {}}},
+    }
+    asked = []
+
+    def refit(archive, stats):
+        asked.append(stats)
+        return refitted
+
+    monkeypatch.setattr(nightly, "BOOK_CONSENSUS_PATH", path)
+    monkeypatch.setattr(nightly, "Archive", _EmptyLadder)
+    monkeypatch.setattr(nightly.book_consensus, "refit", refit)
+
+    nightly._refit_book_consensus({"NHL": "the league's stats"})
+
+    assert asked == [{"NHL": "the league's stats"}]
+    assert json.loads(path.read_text()) == refitted

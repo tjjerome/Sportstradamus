@@ -30,8 +30,9 @@
 #   * SERVING ARTIFACTS (single files, additive): gitignored training outputs the
 #     prod serving pipeline reads — book_weights.json and stat_calibration.json
 #     (consensus weights + per-cell cv/zi read at serve), model_stats.{parquet,csv}
-#     (kelly shrinkage), each league's corr_* correlation trio (parlay scoring) and
-#     corr_market_summary.parquet (combo-market pricing, the dashboard's heatmap),
+#     (kelly shrinkage), each league's corr_* correlation trio (parlay scoring),
+#     corr_market_summary.parquet (combo-market pricing, the dashboard's heatmap)
+#     and, where a league has a pair model, its weekly table corr_pairs.json,
 #     and MLB's two Savant comp tables (player_data/MLB/affinity_*.csv, which only
 #     `meditate` refreshes: a model learns its comp features from the copy on the
 #     box that trained it). With prod's `meditate` cron disabled, this script is
@@ -123,6 +124,8 @@ MLB_COMP_RELS=(
 CORR_FILES=(
     corr_same_team.parquet corr_opposing.parquet corr_metadata.json corr_market_summary.parquet
 )
+# The pair model's table, written by meditate for the leagues that have one.
+PAIR_TABLE_FILE=corr_pairs.json
 # The files that hold every league at once, relative to the data dir: --league
 # merges them where the full sync sends them whole (see header).
 SHARED_RELS=(config/book_weights.json config/stat_calibration.json training/model_stats.parquet)
@@ -137,7 +140,7 @@ SERVING_FILE_RELS=(
 )
 for league_dir in "$LOCAL_DIR"/src/sportstradamus/data/leagues/*/; do
     [[ -d "$league_dir" ]] || continue
-    for name in "${CORR_FILES[@]}"; do
+    for name in "${CORR_FILES[@]}" "$PAIR_TABLE_FILE"; do
         [[ -f "$league_dir$name" ]] && SERVING_FILE_RELS+=("${league_dir#"$LOCAL_DIR/"}$name")
     done
 done
@@ -279,8 +282,9 @@ sync_league() {
     send_keeping_replaced config "$merged/book_weights.json" "$merged/stat_calibration.json"
     send_keeping_replaced training "$merged/model_stats.parquet" "$merged/model_stats.csv"
     echo ">> $LEAGUE correlation files"
-    (cd "$LOCAL_DIR/$DATA_REL/leagues/$lg" \
-        && send_keeping_replaced "leagues/$lg" "${CORR_FILES[@]}")
+    local corr=("${CORR_FILES[@]}")
+    [[ -f "$LOCAL_DIR/$DATA_REL/leagues/$lg/$PAIR_TABLE_FILE" ]] && corr+=("$PAIR_TABLE_FILE")
+    (cd "$LOCAL_DIR/$DATA_REL/leagues/$lg" && send_keeping_replaced "leagues/$lg" "${corr[@]}")
     if [[ "$LEAGUE" == MLB ]]; then
         echo ">> MLB comp tables"
         (cd "$LOCAL_DIR" && send_keeping_replaced player_data/MLB "${MLB_COMP_RELS[@]}")

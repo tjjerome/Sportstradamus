@@ -1,5 +1,7 @@
 """The sportsbooks' weighted consensus: how a line's quotes pool into one price."""
 
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -185,6 +187,19 @@ def test_recent_play_reaches_into_last_season_when_this_one_is_young():
 
     assert book_consensus.FIT_WEEKS == 13
     assert kept["game_date"].tolist() == [*last_season[10:].date, *this_season.date]
+
+
+def test_the_nightly_tables_are_read_ahead_of_the_committed_ones(tmp_path, monkeypatch):
+    nightly = {"NHL": {"book": {"other": [0.5, 0.0]}, "market": {}}}
+    path = tmp_path / "book_consensus.json"
+    monkeypatch.setattr(book_consensus, "BOOK_CONSENSUS_PATH", path)
+    # Uncached, so neither read outlives the test.
+    monkeypatch.setattr(book_consensus, "tables", book_consensus.tables.__wrapped__)
+    committed = book_consensus.tables()
+    path.write_text(json.dumps({"fitted": {}, "leagues": nightly}))
+
+    assert set(committed) == set(LEAGUES_OF_INTEREST)
+    assert book_consensus.tables() == nightly
 
 
 def test_the_committed_tables_weigh_every_league_the_board_scores():

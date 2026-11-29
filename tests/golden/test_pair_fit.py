@@ -1,9 +1,10 @@
-"""The pair model's fit command: a league's settled real-line props, and the pairs they make.
+"""The pair model's weekly refit: a league's settled real-line props, and the pairs they make.
 
 A hand-made gamelog and one market's matrix; no league file is read.
 """
 
 import json
+from unittest.mock import MagicMock
 
 import numpy as np
 import pandas as pd
@@ -11,7 +12,11 @@ import pytest
 from click.testing import CliRunner
 
 from sportstradamus.prediction import pair_correlation
-from sportstradamus.scripts import fit_pair_correlation
+from sportstradamus.stats import StatsNFL
+from sportstradamus.training import cli as training_cli
+from sportstradamus.training import pair_fit
+from sportstradamus.training.ship_config import TARGET_NORM_NONE
+from tests.golden.test_training_cli_normalization import _scaffold_meditate
 
 DATES = [f"2026-09-{day:02d}" for day in (6, 13, 20, 27)] + ["2026-10-04"]
 
@@ -45,7 +50,7 @@ def _pair(pairs: pd.DataFrame, market_a: str, p_b: float) -> pd.Series:
 
 
 def test_every_two_props_of_a_game_pair_once_and_no_pair_crosses_games(one_game):
-    pairs = fit_pair_correlation.settled_pairs(one_game, "NFL")
+    pairs = pair_fit.settled_pairs(one_game, "NFL")
 
     # Five props in the first game make ten pairs; the second game's lone prop makes none.
     assert len(pairs) == 10
@@ -53,7 +58,7 @@ def test_every_two_props_of_a_game_pair_once_and_no_pair_crosses_games(one_game)
 
 
 def test_side_a_is_the_smaller_position_and_market_whatever_order_the_props_arrive_in(one_game):
-    pairs = fit_pair_correlation.settled_pairs(one_game, "NFL")
+    pairs = pair_fit.settled_pairs(one_game, "NFL")
 
     keys_a = list(zip(pairs["position_a"], pairs["market_a"], strict=True))
     keys_b = list(zip(pairs["position_b"], pairs["market_b"], strict=True))
@@ -64,7 +69,7 @@ def test_side_a_is_the_smaller_position_and_market_whatever_order_the_props_arri
 
 
 def test_a_pair_is_scoped_by_whose_props_they_are(one_game):
-    pairs = fit_pair_correlation.settled_pairs(one_game, "NFL")
+    pairs = pair_fit.settled_pairs(one_game, "NFL")
 
     # One receiver's catches beside his own yards, his teammate's and the opposing receiver's.
     yards = pairs[(pairs["market_a"] == "receiving yards") & (pairs["market_b"] == "receptions")]
@@ -75,7 +80,7 @@ def test_a_pair_is_scoped_by_whose_props_they_are(one_game):
 
 
 def test_the_role_share_is_the_catchers_and_only_where_the_model_names_one(one_game):
-    pairs = fit_pair_correlation.settled_pairs(one_game, "NFL")
+    pairs = pair_fit.settled_pairs(one_game, "NFL")
 
     throws = pairs[(pairs["position_a"] == "QB") & (pairs["scope"] == "team")]
     assert sorted(throws["share_b"]) == [0.10, 0.30, 0.30]
@@ -86,7 +91,7 @@ def test_the_role_share_is_the_catchers_and_only_where_the_model_names_one(one_g
 def _league_files(monkeypatch, log: pd.DataFrame, matrix: pd.DataFrame) -> None:
     """Stand a gamelog and a receiving-yards matrix in for the league's files."""
     monkeypatch.setitem(pair_correlation.MARKET_TYPES, "NFL", {"receiving yards": "rec"})
-    monkeypatch.setattr(fit_pair_correlation, "read_gamelog", lambda league: {"gamelog": log})
+    monkeypatch.setattr(pair_fit, "read_gamelog", lambda league: {"gamelog": log})
     monkeypatch.setattr(pd, "read_parquet", lambda path, columns: matrix[columns])
 
 
@@ -124,7 +129,7 @@ def one_receiver(monkeypatch):
 
 
 def test_a_prop_is_kept_when_its_line_was_posted_and_it_settled_off_the_line(one_receiver):
-    props = fit_pair_correlation.settled_props("NFL")
+    props = pair_fit.settled_props(StatsNFL())
 
     # The third game's line is a stand-in, the fourth pushed, and one player has no game.
     assert props["date"].tolist() == [DATES[0], DATES[1], DATES[4]]
@@ -139,14 +144,14 @@ def test_a_prop_is_kept_when_its_line_was_posted_and_it_settled_off_the_line(one
 
 
 def test_a_market_of_one_price_gives_every_prop_its_over_rate(one_receiver):
-    props = fit_pair_correlation.settled_props("NFL")
+    props = pair_fit.settled_props(StatsNFL())
 
     # Three of the four settled posted props went over, the one without a game among them.
     assert props["p"].tolist() == [0.75] * 3
 
 
 def test_a_role_share_is_the_players_mean_over_his_games_before_the_one_priced(one_receiver):
-    props = fit_pair_correlation.settled_props("NFL")
+    props = pair_fit.settled_props(StatsNFL())
 
     # Blank until three earlier games; the fifth game reads the mean of the first four.
     assert props["target share"].isna().tolist() == [True, True, False]
@@ -183,7 +188,7 @@ def thirty_receivers(monkeypatch) -> list[str]:
 
 
 def test_a_props_chance_is_the_over_rate_of_its_tenth_of_the_prices(thirty_receivers):
-    props = fit_pair_correlation.settled_props("NFL").set_index("player")
+    props = pair_fit.settled_props(StatsNFL()).set_index("player")
 
     # A tenth where nobody or everybody went over stops short of 0 and of 1.
     assert props.loc[thirty_receivers[:3], "p"].tolist() == pytest.approx([0.02] * 3)
@@ -191,24 +196,98 @@ def test_a_props_chance_is_the_over_rate_of_its_tenth_of_the_prices(thirty_recei
     assert props.loc[thirty_receivers[3:-3], "p"].between(0.3, 0.7).all()
 
 
-def test_the_command_writes_the_table_the_model_reads(thirty_receivers, tmp_path):
-    out = tmp_path / "pair_correlation.json"
+def test_the_refit_writes_the_leagues_table_where_the_model_reads_it(
+    thirty_receivers, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(pair_fit, "LEAGUES_DIR", tmp_path)
+    monkeypatch.setattr(pair_correlation, "LEAGUES_DIR", tmp_path)
 
-    result = CliRunner().invoke(fit_pair_correlation.main, ["--league", "NFL", "--out", str(out)])
+    pair_fit.refit(StatsNFL())
 
-    assert result.exit_code == 0, result.output
-    written = json.loads(out.read_text())
-    assert written["fitted"] == {"NFL": {"from": DATES[0], "through": DATES[0], "pairs": 435}}
-    table = written["leagues"]["NFL"]
+    written = json.loads((tmp_path / "nfl" / "corr_pairs.json").read_text())
+    assert written["fitted"] == {"from": DATES[0], "through": DATES[0], "pairs": 435}
+    table = written["table"]
     assert set(table["cells"]) == {"team|WR|receiving yards|WR|receiving yards"}
     assert set(table["groups"]) == {"team|WR|WR|rec|rec"}
     assert table["slopes"] == {}
     constant = table["cells"]["team|WR|receiving yards|WR|receiving yards"]
     assert constant == round(constant, 4)
+    # Uncached, so the scratch table does not outlive the test.
+    assert pair_correlation.tables.__wrapped__()["NFL"] == table
 
 
-def test_one_league_alone_needs_its_own_file():
-    result = CliRunner().invoke(fit_pair_correlation.main, ["--league", "NFL"])
+SERVED_CELL = {"dist": "DPO", "shipped": "devel", "target_normalization": TARGET_NORM_NONE}
 
-    assert result.exit_code != 0
-    assert "--league needs --out" in result.output
+
+def _meditate_one_cell_league(monkeypatch, tmp_path) -> MagicMock:
+    """Meditate with every collaborator stubbed and the NFL cut to one cell; the refit's stub."""
+    _scaffold_meditate(
+        monkeypatch, tmp_path, configured_target=TARGET_NORM_NONE, cell_meta=SERVED_CELL
+    )
+    monkeypatch.setattr(training_cli, "ALL_MARKETS", {"NFL": ["passing tds"]})
+    refit = MagicMock()
+    monkeypatch.setattr(training_cli.pair_fit, "refit", refit)
+    return refit
+
+
+@pytest.mark.parametrize(
+    ("flags", "refits"),
+    [
+        ([], 1),
+        (["--rebuild-correlations"], 1),
+        # One market's pass refreshed one matrix; a sandbox run writes no production file.
+        (["--market", "passing tds"], 0),
+        (["--market", "passing tds", "--deterministic"], 0),
+    ],
+    ids=["whole-league", "rebuild-correlations", "one-market", "deterministic"],
+)
+def test_meditate_refits_a_leagues_pair_table_once_its_whole_pass_is_done(
+    flags, refits, monkeypatch, tmp_path
+):
+    refit = _meditate_one_cell_league(monkeypatch, tmp_path)
+
+    result = CliRunner().invoke(training_cli.meditate, ["--league", "NFL", *flags])
+
+    assert result.exit_code == 0, result.output
+    assert [call.args for call in refit.call_args_list] == [(training_cli.StatsNFL(),)] * refits
+
+
+def test_meditate_refits_pair_tables_once_every_league_has_trained(monkeypatch, tmp_path):
+    """A refit that fails then costs no later league its models."""
+    refit = _meditate_one_cell_league(monkeypatch, tmp_path)
+    cells = {"NFL": "passing tds", "NBA": "PTS"}
+    monkeypatch.setattr(training_cli, "ALL_MARKETS", {lg: [name] for lg, name in cells.items()})
+    monkeypatch.setattr(training_cli, "StatsNBA", training_cli.StatsNFL)
+    monkeypatch.setattr(training_cli.odds_budget, "league_is_live", lambda lg, _start: lg in cells)
+    monkeypatch.setattr(
+        training_cli,
+        "load_ship_config",
+        lambda *, branch: {lg: {name: TARGET_NORM_NONE} for lg, name in cells.items()},
+    )
+    monkeypatch.setattr(
+        training_cli,
+        "load_stat_meta",
+        lambda _path: {lg: {name: SERVED_CELL} for lg, name in cells.items()},
+    )
+    steps = MagicMock()
+    steps.attach_mock(training_cli.train_market, "train")
+    steps.attach_mock(refit, "refit")
+
+    result = CliRunner().invoke(training_cli.meditate, [])
+
+    assert result.exit_code == 0, result.output
+    assert [(step[0], step[1][0]) for step in steps.mock_calls] == [
+        ("train", "NFL"),
+        ("train", "NBA"),
+        ("refit", training_cli.StatsNFL()),
+    ]
+
+
+def test_meditate_leaves_a_league_without_a_pair_model_alone(monkeypatch, tmp_path):
+    refit = _meditate_one_cell_league(monkeypatch, tmp_path)
+    monkeypatch.setattr(pair_correlation, "MARKET_TYPES", {})
+
+    result = CliRunner().invoke(training_cli.meditate, ["--league", "NFL"])
+
+    assert result.exit_code == 0, result.output
+    refit.assert_not_called()

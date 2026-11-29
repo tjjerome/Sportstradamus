@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from sportstradamus import book_stamp, clv, data, live_fit, plays, realized
+from sportstradamus import book_consensus, book_stamp, clv, data, live_fit, plays, realized
 from sportstradamus.analysis import (
     _gameday_rows_for,
     _resolve_leg,
@@ -39,6 +39,7 @@ from sportstradamus.analysis import (
 from sportstradamus.helpers import Archive, get_logger, model_changes
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.io import (
+    BOOK_CONSENSUS_PATH,
     CALIBRATION_SUMMARY_PATH,
     LIVE_FIT_PATH,
     LIVE_GAP_PATH,
@@ -47,6 +48,7 @@ from sportstradamus.helpers.io import (
     PLAY_RECORD_PATH,
     PROFIT_SIM_SUMMARY_PATH,
     REALIZED_BY_SIDE_PATH,
+    _atomic_write_json,
     _atomic_write_parquet,
     read_history,
     read_parlay_hist,
@@ -493,6 +495,14 @@ def _precompute_live_fit(history):
     )
 
 
+def _refit_book_consensus(stats):
+    stored = book_consensus.refit(Archive(), stats)
+    _atomic_write_json(stored, BOOK_CONSENSUS_PATH)
+    logger.info(
+        f"Book weights: wrote {len(stored['leagues'])} leagues to {BOOK_CONSENSUS_PATH.name}"
+    )
+
+
 @click.command()
 @click.option("--league", default=None, help="Resolve only this league (default: all).")
 @click.option(
@@ -541,6 +551,7 @@ def run(league, skip_update, history_only, log_level):
     # Last, newest last: a failure in one of these costs the run no older output.
     _precompute_play_record(history)
     _precompute_live_fit(history)
+    _refit_book_consensus(stats)
 
 
 def _load_one_league(lg, cls, skip_update):

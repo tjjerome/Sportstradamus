@@ -75,7 +75,7 @@ leftover `<repo-dir>` as an input redirect, and the line never runs.
 | `confer` | 5 slots/day | broad odds/props fetch; the credit governor decides which leagues each slot fetches |
 | `ledger-commit` | 2×/day (morning + afternoon) | simulated-bettor ledger commit (policy: [handoffs/sim-bettor-ledger.md](handoffs/sim-bettor-ledger.md) §10) |
 | `meditate` | off on prod | retrain models — runs dev-side weekly; `scripts/sync_to_prod.sh` sends the results (below) |
-| `reflect` | nightly 2am | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table and the EV fit's table |
+| `reflect` | nightly 2am | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table and the sportsbook weights |
 | `close-lines` | every 10 min, game hours | closing-line capture for games starting in 5–25 min; no-op tick when nothing is due or spooled |
 | `gate-status` | monthly | Gate-2 promote/demote PR against `main`; needs `gh` auth and `HEALTHCHECK_URL_GATE_STATUS` |
 | `fp-fetch` | Wed 10am (NFL season) | Fantasy Points endpoint snapshots; needs a fresh session cookie and `HEALTHCHECK_URL_FP_FETCH` |
@@ -177,8 +177,8 @@ The dev-side collector `savant-fetch` (MLB) is **not** in the prod crontab — i
 runs on the dev box beside the manual weekly `meditate`, then
 `scripts/sync_to_prod.sh` uploads the models, the gitignored serving artifacts
 (`book_weights.json`, `stat_calibration.json`, `model_stats.{parquet,csv}`,
-per-league `corr_*` files, MLB's two Savant comp tables — see the script
-header), and its snapshots
+per-league `corr_*` files with the pair model's `corr_pairs.json`, MLB's two Savant
+comp tables — see the script header), and its snapshots
 (snapshots additive, never `--delete`). The models mirror skips
 `data/models/prior/` and the script never sends `data/test_sets/`: the superseded
 model files and test sets a retrain keeps stay on the box that trained them
@@ -193,22 +193,28 @@ dev-side too and have no cron line or `run_job.sh` case: run them by hand beside
 rides an existing job: NBA's gamelog update refreshes the current season's per-game
 absence lists on every `prophecize`.
 
-The book weights behind the EV stamp's `Book Prob` (`data/config/book_consensus.json`,
-committed) are refit on the dev box beside the weekly retrain, after a
-`sync_from_prod.sh`: run `sportstradamus admin fit-book-consensus`, then commit the file.
-It opens the archive read-only, grades every league's `ladder` quotes with its gamelog,
-fetches the game starts the store lacks, fits each league on its last 13 weeks of play
-and takes a few minutes. History keeps the price each run stamped, so a refit moves only
-the offers scored after it lands ([handoffs/profit-engine.md](handoffs/profit-engine.md)
-§7, M1).
+Two fitted tables refit inside the recurring jobs, with no step of their own:
 
-The pair model's tables (`data/config/pair_correlation.json`, committed) are refit on the
-dev box once the weekly retrain has rebuilt the training matrices: run
-`sportstradamus admin fit-pair-correlation`, then commit the file. It reads the cached
-matrices and the gamelog of every league `pair_correlation.MARKET_TYPES` names, opens no
-archive and takes under a minute. A league in the file has its same-game entries priced
-from it, and a pull that brings a new file restarts the dashboard like any change under
-`data/config/` ([handoffs/profit-engine.md](handoffs/profit-engine.md) §5.3).
+- **The book weights** behind the EV stamp's `Book Prob` refit nightly as `reflect`'s last
+  step (`book_consensus.refit`), into `data/runtime/book_consensus.json`. It grades each
+  league's `ladder` quotes of its last 13 weeks of play with the gamelog `reflect` just
+  updated, fetches the game starts the store lacks and takes about six seconds. The table is
+  written on prod where it is read, so no sync carries it; `sync_from_prod.sh` brings it to
+  the dev box with the rest of `data/runtime/`. History keeps the price each run stamped,
+  so a refit moves only the offers scored after it
+  ([handoffs/profit-engine.md](handoffs/profit-engine.md) §7, M1).
+- **The pair model's tables** refit weekly inside `meditate`: a pass with no `--market`
+  ends, once every league has trained, by refitting each league's table on the matrices it
+  just refreshed (`training/pair_fit.py`, about 20 seconds for the NFL), into
+  `data/leagues/{league}/corr_pairs.json`. `scripts/sync_to_prod.sh` sends it with the
+  league's other `corr_*` files, in a full sync and in a `--league` send.
+  `meditate --rebuild-correlations` refits it without retraining
+  ([handoffs/profit-engine.md](handoffs/profit-engine.md) §5.3).
+
+Each has a committed file under `data/config/` of the same name as its first table
+(`book_consensus.json`, `pair_correlation.json`): a box reads it until its own job-written
+file exists, so a league's first pair table ships by commit and every refit after it by
+the sync.
 
 `ctg-fetch` (NBA) runs on prod like `fp-fetch`. Cleaning the Glass's regular-season
 tables stop changing after April, so the line covers November through April;

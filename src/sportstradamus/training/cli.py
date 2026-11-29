@@ -23,8 +23,9 @@ from sportstradamus.helpers.locks import (
     TRAINING_ARTIFACTS_LOCK_FILE,
     hold_for_process,
 )
+from sportstradamus.prediction import pair_correlation
 from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA
-from sportstradamus.training import baselines, calibration
+from sportstradamus.training import baselines, calibration, pair_fit
 from sportstradamus.training.calibration import fit_book_weights
 from sportstradamus.training.correlate import correlate
 from sportstradamus.training.markets import ALL_MARKETS, select_markets
@@ -661,6 +662,9 @@ def meditate(
     if league != "All":
         active_markets = {league: ALL_MARKETS[league]}
     active_markets = select_markets(active_markets, market)
+    # The pair model refits on every matrix of a league; a pass over some markets refreshed
+    # only those. Read here: the market loop below reuses the name.
+    whole_league = market is None
     # A structural calibration method reshapes the target/CDF during training, so it
     # cannot run on the matrix-only or correlation-rebuild paths that stop before the fit.
     structural_cells = {
@@ -705,6 +709,8 @@ def meditate(
                 continue
             stat_data.update_player_comps()
             correlate(lg, stat_data, force=force)
+            if lg in pair_correlation.MARKET_TYPES:
+                pair_fit.refit(stat_data)
         return
 
     # LazyArchive defers the DuckDB connection until first attribute access. A --deterministic run
@@ -862,3 +868,9 @@ def meditate(
 
     if not deterministic and not matrix_only and artifact_output is None:
         _warn_ship_gate(active_markets, ship_config, set(stat_structs), log)
+        if whole_league:
+            # Once every league has trained: a refit that fails costs no league its models.
+            for lg in sorted(
+                active_markets.keys() & pair_correlation.MARKET_TYPES & stat_structs.keys()
+            ):
+                pair_fit.refit(stat_structs[lg])
