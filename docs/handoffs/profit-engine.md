@@ -478,13 +478,19 @@ defect fixes never stop.
 
   The right column is what fitting costs when the books are equals by construction (each
   line's quotes dealt to its books at random, a ridge of 1 on every term). The gain sits on
-  lines that carry a one-sided quote: alternate rungs and yes-or-no props
-  (MLB home runs −39, NFL receptions −19, NBA threes −15, NHL goals −13). On lines whose quotes
-  are all two-sided it is nil (−0.2 to +1.9, inside noise). A ridge of 0.1 gains no more and
-  costs two to three times as much on books dealt at random; a ridge of 10 returns near-even
-  weights and gives up a tenth to a half of the gain. A window of a year, or of every earlier
-  date, does the same as three months; the league's own 13 weeks matches a calendar 90 days on
-  the months both price and also prices a season's first months, from the end of the last one.
+  lines that carry a one-sided quote, 6 (NFL, WNBA) to 19 (MLB) over all of them: alternate
+  rungs and yes-or-no props (MLB home runs −39, NFL receptions −19, NBA threes −15, NHL goals
+  −13). On lines whose quotes are all two-sided it is nil (−0.2 to +0.1 by league, each
+  interval across zero): a line's two-sided quotes sit within .004 (NHL) to .011 (NBA) of one
+  another, and weights fitted on those quotes alone, at a ridge of 1 or of 0.1, do no better
+  than their even mean. Three of some fifty markets are the exception there, read with a
+  market's tilt on each book: MLB stolen bases −7.3 [−8.5, −6.2], MLB total bases −1.0
+  [−1.4, −0.6] and NHL power-play points −0.9 [−1.3, −0.4]. Over all lines a ridge of 0.1
+  gains no more and costs two to three times as much on books dealt at random; a ridge of 10
+  returns near-even weights and gives up a tenth to a half of the gain. A window of a year, or
+  of every earlier date, does the same as three months; the league's own 13 weeks matches a
+  calendar 90 days on the months both price and also prices a season's first months, from the
+  end of the last one.
   As the EV fit's book input it changes nothing measurable today: with the weights refit each
   Monday, the fit's walk-forward log loss moves by +0.09 [−0.14, +0.30] per 10,000 over 122,627
   legs (class A +0.24 [−0.33, +0.82] on 45,085), no league and kind clearly worse. The fit
@@ -504,7 +510,11 @@ defect fixes never stop.
   shots come out of the flat devig high. NBA's weights rest on last spring's alternate rungs,
   and on the season's own lines, nearly all two-sided, the weighted and the plain mean score
   alike (+0.5 [−0.7, +1.4] per 10,000 over the four weeks to 11-21, weights fitted before
-  them). Traps the study met:
+  them). The weights are served uncapped, because holding the heavy quote back gives the gain
+  away: the lines where one quote takes nine tenths or more of the weight are where the
+  weighted mean gains most (NFL −17, WNBA −18, NBA −24, NHL −34, MLB −73), and a cap of one
+  half on a quote's share keeps half (NFL, WNBA, MLB) to three quarters (NHL) of a league's
+  gain. Traps the study met:
   a ridge heavy enough to return even weights hides unequal books (the first read's "weights
   add under 1" was that); book prices in the `odds` table from before 2026-07-11 are
   re-decoded, not native; a one-sided quote is recognised by the two-decimal price left after
@@ -514,18 +524,36 @@ defect fixes never stop.
   `research/m1/`.
 - **M1, next: the one-sided devig, then the consensus line (not built).** Most of what separates
   the books is how each prices a lone side. The flat 6.52 % taken off every one-sided quote is
-  wrong by book, market and price, and the weights stand in for it crudely. One hold a book,
-  fitted on earlier outcomes and applied to its one-sided quotes alone, lowers the plain mean's
-  log loss on the same lines by 21 in NFL (its interval reaches zero), 19 in WNBA, 20 in NHL, 20
-  in NBA and 34 in MLB per 10,000, two to five times what the weights do, and the weights then
-  add 0 to 6. A level and slope per book and quote type reaches 23 to 44 but is the affine map
-  decision 8 rules out. The single hold is not stable by market (in NFL it gains 37 on receiving
-  yards and loses 45 on passing yards), and on today's class-A legs it too moves the EV fit by
-  nothing (+0.12 [−0.15, +0.37]), so its form is open and comes research first
-  ([archive/researcher_ev_fit_revision.md](../archive/researcher_ev_fit_revision.md) §3 is the
-  affine variant's brief). Waiting on it: the consensus line read from the same pool (the line
-  where the pooled chance is one half), which retires `book_weights.json`; and a book's price
-  carried to a line it does not quote, class B's book term (M2).
+  wrong by book, market and price, and the weights stand in for it crudely. A lone Over's stored
+  chance runs 2 to 3.4 points above its hit rate in every league (NBA .346 against .316, MLB
+  .239 against .205): the real hold on a lone price is 15 to 24 %. A lone Under is stored after
+  a flip to the Over price, which takes its hold off the wrong side and leaves it 6.1 points
+  under its own devig at every price (rare outside NBA FanDuel: 19,317 quotes stored at .105,
+  hit .150). One hold a book, fitted on earlier outcomes and applied to its one-sided quotes
+  alone, lowers the plain mean's log loss on the same lines by 21 in NFL (its interval reaches
+  zero), 19 in WNBA, 20 in NHL, 20 in NBA and 34 in MLB per 10,000, two to five times what the
+  weights do, and the weights then add 0 to 6. A level and slope per book and quote type
+  reaches 23 to 44 but is the affine map decision 8 rules out. The single hold is not stable by
+  market (in NFL it gains 37 on receiving yards and loses 45 on passing yards), so the form
+  read since is a hold model with a term a book and a ridge-held term a market, fitted on
+  earlier outcomes (lane `research/m2/lone_hold.py`): the posted side's implied chance q is
+  priced as q·exp(−K), the same hold at every price, or as q^K, a long shot carrying more of
+  it; a lone Under is devigged on its own side; two-sided quotes are untouched. On held-out
+  one-sided quotes it beats the stored devig by 8 per 10,000 in NFL (interval across zero), 18
+  in WNBA and NBA, 12 in NHL and 42 in MLB; the held-out dates pick the flat form in NFL and
+  NBA and the power form in WNBA, NHL and MLB (over flat, NHL −8.0 [−11.8, −4.4] and MLB −13.9
+  [−19.0, −8.6]). By book the hold runs, in NBA, from 5 % (FanDuel) and 8 % (DraftKings)
+  through 12 % (BetMGM) to 20 % (BetOnline) and 26 % (MyBookie), and a market scales it from
+  two thirds (NFL passing yards) to 1.8 times (NBA blocks, rebounds + assists). Money does not
+  move on it today: on class-A legs the EV fit shifts by +0.12 [−0.15, +0.37], and class B's
+  translated price earns the same weight with it as without (M2). It is a correctness step for
+  wherever a book's price is read with no fit after it, the consensus line first. The survey of
+  devig forms and pools, with its literature:
+  [archive/researcher_methods_beyond_linear.md](../archive/researcher_methods_beyond_linear.md)
+  (§2.3 the devig). Waiting on it: the consensus line read from the same pool (the line where
+  the pooled chance is one half), which retires `book_weights.json`. Storing both raw prices of
+  a two-sided quote, where the archive keeps only their proportional devig, would let each
+  quote's own hold be read with no fitted term.
 - **M1. The board a bettor can act on.** A run takes about 25 minutes and publishes once, at its
   end; games start on the hour or the half hour. History records a row only when its game was at
   least five minutes ahead as the board went out (`prediction.cli._recordable`): a later scoring
@@ -536,21 +564,33 @@ defect fixes never stop.
   fires at :20 and the broad poll at :05: over the 46 days measured, 77 % of last passes then
   land in time, on a board 16 to 21 minutes old at the start, scored on sportsbook quotes at
   most 30 minutes old for 59 % of offers (24 %, 46 to 51 minutes and 37 % with the run at :50
-  and the poll at :30). Weights are earned on fresh quotes (M2's slope price reads 0.52 at 20
-  minutes or less against 0.12 at 45 to 90). Open: a capture before every run lifts the
+  and the poll at :30). Weights are earned on fresh quotes (an earlier carried price of M2 read
+  0.52 at 20 minutes or less against 0.12 at 45 to 90). Open: a capture before every run lifts the
   fresh-quote share to 99 % for about 4,300 credits a month, and the feature log and the entries
   record (`parlay_hist`) still keep scorings that landed too late.
-- **M2. Translate a book's price to another line** (class B, and every modified-payout rung): the
-  largest pool of unused information. Step 1 interpolates between the same book's two nearest
-  rungs where they bracket the app's line (4 % of class B). Step 2 shifts the nearest quote by
-  that market's own slope between adjacent rungs, built from earlier dates' ladders and never
-  from outcomes (69 % of class B: nine NBA markets and three NFL yardage markets). Step 3 puts
-  the translated price into the fit as class B's book term. The model's own curve is not used
-  for the shift: on a held-out rung it misses by two to four times the book slope's error. NHL
-  has no ladders, so its class B stays without a book term. Target: class B's book weight at 0.5
-  or more in NBA and NFL; the slope reads 0.26 (.16) in NBA against 0.07 (.10) for the engine's
-  number. Kill line, set before any run: a step is dropped when its paired gain over today's
-  number, on the same legs, is under one standard error of that difference.
+- **M2. Translate a book's price to another line** (class B, and every modified-payout rung;
+  read, not built). The method read: each market's ladder has a slope in probit against the
+  line, its root or its log (the scale picked per market by how well a prop's other lines
+  rebuild a left-out one; fitted on earlier dates' ladders, never on outcomes). Every fresh
+  quote of the prop at another line is carried to the app's line by the prop's own slope where
+  two or more lines are quoted (shrunk to the market's), else by the market's, and the carried
+  quotes are pooled. It covers 96 % of class B. As class B's book term on the settled legs of
+  10-09 to 11-24 (21,430, nine in ten modified-payout) the weight reads NBA 0.31 (.09), NFL
+  0.07 (.05), NHL −0.01 (.08), MLB 0.06 (.06) against a target of 0.5 in NBA and NFL: missed.
+  Walk-forward, the fit's log loss with the term on less off is −1.8 [−4.4, +1.1] per 10,000
+  on class B (NBA −3.0 [−7.9, +2.1], NFL −0.4, NHL +0.5). In NBA a carried quote is worth about
+  what a same-line quote is (class A's own weight reads .33 to .36 under today's fit) and beats
+  the engine's `Market Prob` by 37 [8, 68]; in NFL and NHL it carries nothing. It fails with
+  distance: with the nearest quoted line within 1 of the app's it ties the app's own fair price
+  (+1.5 [−12.2, +15.2]); beyond 1 it loses by 52 [12, 93]. Re-devigging the one-sided rungs
+  with the hold model (M1, next) makes the ladders more self-consistent and changes none of
+  this (NBA 0.30, NFL 0.06; beyond 1 line +49), so that rerun was dropped by its own kill line
+  (a weight within one standard error of the first read's). The model's own curve is not used
+  for the shift: on a held-out rung it misses by two to four times the book slope's error.
+  Open: a count distribution in place of the continuous slope for low-count markets (the
+  probit ladder keeps 89 % of the same-line information in NHL and does worse than no book in
+  MLB), and alternate lines in the live polls, which request none, so the season's ladders are
+  thin. Reads: lane `research/m2/`.
 - **M3. Price what no book quotes** (class C). NHL first, where the model already carries 0.48
   (blocked shots, skater and goalie fantasy points, points and assists for players the books
   skip); target 0.8. NBA gets a diagnosis before any build: class C carries −0.05, so split its
