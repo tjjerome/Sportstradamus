@@ -207,8 +207,8 @@ assembly. Editing outside this footprint is a stop condition (§8).
 - Acceptance: offline A/B vs incumbent on cached test sets shows a
   joint-calibration gain; golden tests pin both flag paths.
 - Also in scope per PARLAY_AUDIT.md §4 dispositions: explicit
-  `multivariate_normal.cdf` tolerances (or MC routing) at d≥5; bound/replace
-  the unbounded beam pseudo-EV; ID-based same-player guard.
+  `multivariate_normal.cdf` tolerances (or MC routing) at d≥5; ID-based
+  same-player guard.
 - Est. 2–3 sessions.
 - Kill: A/B flat or negative → lane-level if-it-fails (below).
 

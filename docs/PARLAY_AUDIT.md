@@ -19,21 +19,19 @@ closed live in git history, not in this body.
 **Pairwise EV matrix** (`_build_correlation_matrices`, `prediction/correlation.py`):
 
 ```
-EV[i, j] = exp(C[i,j] * V[i,j]) * P[i,j] * boosts[i] * M[i,j] * boosts[j]
+EV[i, j] = Φ₂(Φ⁻¹(p_i), Φ⁻¹(p_j); C[i,j]) * boosts[i] * M[i,j] * boosts[j]
 ```
 
-with `V[i,j] = sqrt(p_i(1-p_i) p_j(1-p_j))`, `P[i,j] = p_i p_j`, where `p` is each
-leg's lead chance: the EV stamp's `Fit Prob`, and the model's `Win Prob` for a leg the
-fit did not price (such a leg is outside the pool, §2.3, so the model's chance only
-scales the `Corr Mult` of its display partners). The grid carries no payout factor: a
-Flex-only payout list pays 0 at two picks, which would zero it. This is a log-linear
-boost on the independent product — **not a probability, unbounded above 1** for high
-`C` and intermediate `p`. It only ranks candidates inside the beam (final pricing is
-the copula, §2.2), so it is a ranking-only defect — but an EV leak: the grid decides
-which sets reach the copula, and overconfident pseudo-EV can promote weak candidates
-into the `_BEAM_WIDTH=1000` beam and crowd out better ones. Disposition: bound or
-replace with the true pairwise copula CDF — parked, scoped into parlay-dependence
-stage 3 (gated on D3).
+`Φ₂` is the Gaussian copula's chance that both legs hit (`joint.pair_joint`: the
+independent product plus the bivariate normal density integrated over the correlation), so
+the grid is the two-leg case of the final price and a probability, bounded by the rarer
+leg. `p` is each leg's lead chance: the EV stamp's `Fit Prob`, and the model's `Win Prob`
+for a leg the fit did not price (such a leg is outside the pool, §2.3, so the model's
+chance only scales the `Corr Mult` of its display partners). `Corr Mult` is that pair
+chance over the independent product `p_i p_j`: how many times likelier the pair is than
+two unlinked legs. The grid carries no payout factor: a Flex-only payout list pays 0 at
+two picks, which would zero it. It only ranks candidates inside the beam; final pricing is
+the copula over the whole leg set (§2.2).
 
 **Final pricing** (`parlay_payout_prob`, `prediction/joint.py`) is a Gaussian copula:
 `Φ_n(Φ⁻¹(p); Σ)` via `scipy.stats.multivariate_normal.cdf` — called with **default
@@ -228,16 +226,15 @@ repair is on; payout curves are variant-aware config; every offer row is priced 
 own line (alt lines included — `model_prob` evaluates the CDF per-row, and the
 `(Player, Market)` dedup is archive-write-only, not a scoring-path collapse). The real
 exposure is operational, not mathematical: on production outcomes the selected parlays
-realize **0.08 of their priced probability** (§3); candidate ranking runs on an
-**unbounded pseudo-EV** (§1.1); and the credibility weighting **shrinks toward zero** against the product's
-own edge (§1.1, already sentenced by R3). The copula-on-PIT rebuild (parlay-dependence
+realize **0.08 of their priced probability** (§3); and the credibility weighting
+**shrinks toward zero** against the product's own edge (§1.1, already sentenced by R3). The copula-on-PIT rebuild (parlay-dependence
 lane, gated on D3) remains the right structural upgrade — nothing in this audit
 justifies unparking it early.
 
 | Weakness | Verdict | Actionable now? | Recorded where |
 |---|---|---|---|
 | MVN cdf default tolerances at d=5–6 (§1.1) | real, cheap | parked behind D3 | here + parlay-dependence §6 stage-3 scope |
-| Beam heuristic unbounded (§1.1) | ranking-only EV leak | parked | here + same stage-3 scope |
+| Beam heuristic unbounded (§1.1) | fixed: the pair grid is the copula's pair chance | done | here |
 | Beam can hold no admissible set at a size (§2.1) | seen at the larger sizes on synthetic games | open — measure on a real slate | here |
 | Cross-game ρ=0 (§1.1) | accepted for player-only slips | mixed-slip case → dfs-products | here + dfs-products brief |
 | PSD-repair distortion (§2.2) | drop-bias fixed; distortion unmeasured | YES — read-only rider on production re-run | hygiene-closeout stage 2 + here |
