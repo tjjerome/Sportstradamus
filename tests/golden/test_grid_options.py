@@ -3,8 +3,9 @@
 ``dashboard/components/grid.py`` is the one place the stat grids turn a frame into
 ``gridOptions``. These goldens hold its three promises: numbers never center (DESIGN.md §4),
 every color it paints is a committed design token, and the board lenses / edge derivation
-read the EV columns as edge-vs-DFS (Consensus Edge = ``Market EV − 1``; the stance lenses cut
-on the fitted ``EV`` and the book's ``Market EV``), with the board's picks a lens of their own.
+read the EV columns as edge-vs-DFS (Consensus Edge = ``Market EV − 1``; a stance lens reads the
+book's ``Market EV`` or the payout and ranks on the fitted ``EV``), with the board's picks a
+lens of their own.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus.dashboard import theme
+from sportstradamus.dashboard import lenses, theme
 from sportstradamus.dashboard.columns import (
     CONSENSUS_EDGE,
     LABELS,
@@ -166,24 +167,24 @@ def test_header_tooltips_attached() -> None:
     assert defs[CONSENSUS_EDGE]["headerTooltip"] == "book's view"
 
 
-# One row per case the stance lenses must tell apart. ``Model EV`` rides along as a decoy: it
-# is over break-even exactly where the fitted ``EV`` is under a lens's floor (rows 5 to 7), so
-# a lens that still read the model's claim would list them. ``Boost`` is the payout on Sleeper
-# and a multiplier over the 1.83 baseline on Underdog.
+# One row per case the stance lenses must tell apart. Every row is an NBA Over and no slate fills
+# its five places, so the stance alone decides. ``Model EV`` rides along as a decoy: no lens
+# reads the model's claim, which is over break-even on the row the fit did not price. ``Boost``
+# is the payout on Sleeper and a multiplier over the 1.83 baseline on Underdog.
 _LENS_DF = pd.DataFrame(
     [
         # EV, Market EV, Consensus Line, Boost, Platform, Model EV, Date, Pick
-        (0.95, 1.02, 10.5, 1.83, "Sleeper", 0.90, "2026-07-04", False),  # 0: book over 1.00 too
-        (0.93, 0.95, 10.5, 1.82, "Sleeper", 0.90, "2026-07-04", True),  # 1: sharp, at both cuts
+        (0.95, 1.02, 10.5, 1.83, "Sleeper", 0.90, "2026-07-04", False),  # 0: book over 1.00
+        (0.93, 0.95, 10.5, 1.82, "Sleeper", 0.90, "2026-07-04", True),  # 1: book at the sharp cut
         (0.925, 0.87, 4.5, 1.85, "Sleeper", 0.90, "2026-07-05", False),  # 2: book well under
         (0.925, 0.87, np.nan, 1.85, "Sleeper", 0.90, "2026-07-04", False),  # 3: no book line
         (0.90, 0.90, 4.5, 1.20, "Underdog", 0.90, "2026-07-05", True),  # 4: pays 2.196x
-        (0.84, 1.10, 4.5, 2.40, "Sleeper", 1.30, "2026-07-05", False),  # 5: EV under the floor
+        (0.84, 1.10, 4.5, 2.40, "Sleeper", 1.30, "2026-07-05", False),  # 5: pays 2.40x, book over
         (np.nan, 1.00, 4.5, 2.30, "Sleeper", 1.20, "2026-07-05", False),  # 6: fit did not price
         (0.915, 1.05, 4.5, 1.09, "Underdog", 1.10, "2026-07-05", False),  # 7: pays 1.995x
     ],
     columns=["EV", "Market EV", "Consensus Line", "Boost", "Platform", "Model EV", "Date", "Pick"],
-)
+).assign(League="NBA", Bet="Over")
 
 
 def test_each_lens_narrows() -> None:
@@ -201,19 +202,45 @@ def test_each_lens_narrows() -> None:
     assert set(LENSES["Tonight"](_LENS_DF).index) == {0, 1, 3}
 
 
-def test_stance_lenses_cut_on_the_fitted_ev_and_the_books_price() -> None:
-    """You play against DFS, and the fitted ``EV`` sits under break-even on nearly every leg,
-    so each lens cuts where the money record separates legs, not at 1.00.
+def test_each_stance_lens_keeps_the_legs_that_meet_its_stance() -> None:
+    """A stance lens keeps each leg that meets its stance, whatever ``EV`` the fit gave it.
 
-    Sharp edges = the fit's best legs the book is not against; Consensus = the book itself
-    scores the leg over break-even; Contrarian = a sportsbook prices it well under while the
-    fit still ranks it high; Longshots = a leg paying at least double that the fit does not
-    rank at the bottom.
+    Sharp edges = the book is not against the leg; Consensus = the book itself scores it over
+    break-even; Contrarian = a sportsbook prices it well under; Longshots = the side pays at
+    least double. A leg the fit did not price is in none of them.
     """
-    assert set(LENSES["Sharp edges"](_LENS_DF).index) == {0, 1}
-    assert set(LENSES["Consensus"](_LENS_DF).index) == {0}
+    assert set(LENSES["Sharp edges"](_LENS_DF).index) == {0, 1, 5, 7}
+    assert set(LENSES["Consensus"](_LENS_DF).index) == {0, 5, 7}
     assert set(LENSES["Contrarian"](_LENS_DF).index) == {2}
-    assert set(LENSES["Longshots"](_LENS_DF).index) == {4}
+    assert set(LENSES["Longshots"](_LENS_DF).index) == {4, 5}
+
+
+def test_a_stance_lens_lists_each_sides_best_a_slate(monkeypatch) -> None:
+    """Of the legs that meet its stance a lens lists each side's best by the fitted ``EV``, per
+    league, app and game date.
+
+    Cut on ``EV``'s level instead, a lens is nearly all Unders, the way the apps' lines lean. A
+    side short of its places leaves them empty: the NHL slate's second Under stays out though
+    the slate has no Over.
+    """
+    monkeypatch.setattr(lenses, "_PLACES_A_SIDE", 1)
+    board = pd.DataFrame(
+        [
+            # EV, Market EV, Model EV, League, Platform, Date, Bet
+            (0.96, 0.97, 0.90, "NBA", "Underdog", "2026-07-04", "Under"),  # 0: the best Under
+            (0.95, 0.96, 1.30, "NBA", "Underdog", "2026-07-04", "Under"),  # 1: the second Under
+            (0.90, 0.96, 0.90, "NBA", "Underdog", "2026-07-04", "Over"),  # 2: the best Over
+            (0.99, 0.90, 0.90, "NBA", "Underdog", "2026-07-04", "Over"),  # 3: book against it
+            (np.nan, 0.99, 1.30, "NBA", "Sleeper", "2026-07-04", "Over"),  # 4: fit did not price
+            (0.94, 0.98, 0.90, "NBA", "Sleeper", "2026-07-04", "Under"),  # 5: another app
+            (0.93, 0.99, 0.90, "NHL", "Underdog", "2026-07-04", "Under"),  # 6: another league
+            (0.91, 0.99, 0.90, "NHL", "Underdog", "2026-07-04", "Under"),  # 7: its second Under
+            (0.92, 0.99, 0.90, "NBA", "Underdog", "2026-07-05", "Under"),  # 8: another date
+        ],
+        columns=["EV", "Market EV", "Model EV", "League", "Platform", "Date", "Bet"],
+    )
+
+    assert set(LENSES["Sharp edges"](board).index) == {0, 2, 5, 6, 8}
 
 
 def test_tonight_lens_missing_date_col_unchanged() -> None:
