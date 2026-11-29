@@ -5,7 +5,7 @@ from itertools import permutations
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.special import expit
+from scipy.special import expit, logit
 
 from sportstradamus import book_consensus, live_fit
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
@@ -177,15 +177,14 @@ def test_before_the_first_fit_table_an_offer_prices_at_the_apps_fair_price():
 
 
 def test_the_fit_values_are_the_nightly_tables_price_of_each_stamped_offer(fit_path):
-    # One fitted stratum, NHL even picks a book prices at the line: c, w_book and w_model.
+    # One fitted stratum, NHL even picks a book prices at the line: w_book and w_model.
     fitted = dict.fromkeys(live_fit.FIT_COLS, np.nan) | {
         "league": "NHL",
         "kind": "underdog_even",
         "book_class": "A",
-        "c": 0.05,
         "w_book": 0.9,
         "w_model": 0.2,
-        "cov": (0.01 * np.eye(3)).ravel().tolist(),
+        "cov": (0.01 * np.eye(2)).ravel().tolist(),
     }
     pd.DataFrame([fitted]).to_parquet(fit_path)
     ladder = _Ladder({("NHL", "shots", DAY): _rungs([("Ann", "dk", 2.5, 0.60, 10)])})
@@ -217,24 +216,24 @@ def test_the_fit_values_are_the_nightly_tables_price_of_each_stamped_offer(fit_p
 
 
 def test_an_offer_is_priced_in_its_own_platforms_stratum_of_the_table(fit_path):
-    # One fitted stratum, Sleeper picks no book quotes: an intercept and nothing else.
-    intercept = 0.05
+    # One fitted stratum, Sleeper picks no book quotes: a weight on the model and nothing else.
+    w_model = 0.5
     fitted = dict.fromkeys(live_fit.FIT_COLS, np.nan) | {
         "league": "NHL",
         "kind": "sleeper",
         "book_class": "C",
-        "c": intercept,
+        "w_model": w_model,
         "cov": [0.01],
     }
     pd.DataFrame([fitted]).to_parquet(fit_path)
-    on_sleeper = [_record("Ann", "Over", market="blocked_shots")]
-    on_underdog = [_record("Ann", "Over")]
+    on_sleeper = [_record("Ann", "Over", market="blocked_shots", win_prob=0.62)]
+    on_underdog = [_record("Ann", "Over", win_prob=0.62)]
 
     stamp_records(on_sleeper, "Sleeper", SCORED_AT, _Ladder({}))
     stamp_records(on_underdog, "Underdog", SCORED_AT, _Ladder({}))
 
-    # An even pick's fair logit is zero, so the fitted chance is the intercept's alone.
-    assert on_sleeper[0]["Fit Prob"] == pytest.approx(expit(intercept))
+    # An even pick's fair logit is zero, so the fitted chance is the model's term alone.
+    assert on_sleeper[0]["Fit Prob"] == pytest.approx(expit(w_model * logit(0.62)))
     assert on_underdog[0]["Fit Prob"] == pytest.approx(0.5)
 
 
@@ -399,9 +398,8 @@ def _model_led_fit(fit_path, league: str = "NHL") -> None:
         "league": league,
         "kind": "underdog_even",
         "book_class": "C",
-        "c": 0.0,
         "w_model": 1.0,
-        "cov": np.zeros(4).tolist(),
+        "cov": [0.0],
     }
     pd.DataFrame([fitted]).to_parquet(fit_path)
 

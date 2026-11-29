@@ -377,7 +377,7 @@ The old single-file modules no longer exist. Use these paths:
 | `confer`, `get_props`, `get_moneylines` | `sportstradamus.moneylines` |
 | `get_ud`, `get_sleeper` | `sportstradamus.books` |
 | `posted_sides`, `play_record`, `entry_record` (the money tables) | `sportstradamus.plays` |
-| `fit`, `score`, `in_turns`, `picks`, `walk_forward` (EV's fitted win chance, the order the two sides take turns in, and the board's picks by both) | `sportstradamus.live_fit` |
+| `fit`, `score`, `picks`, `walk_forward` (EV's fitted win chance, and the board's picks by it) | `sportstradamus.live_fit` |
 | `stamp`, `fill_history` (the sportsbooks' weighted consensus at an offer's line) | `sportstradamus.book_stamp` |
 | `fit`, `quote_weights`, `tables`, `refit` (the book weights behind that consensus) | `sportstradamus.book_consensus` |
 | `correlation`, `fit`, `tables` (the pair model: two legs' correlation by scope, position and market) | `sportstradamus.prediction.pair_correlation` |

@@ -13,7 +13,6 @@ from sportstradamus.dashboard.data import load_live_fit, load_play_record, sport
 
 # The fit's coefficients (``live_fit.TERMS``), named for what each one weighs.
 _TERMS = {
-    "c": "Intercept",
     "a1": "App price",
     "w_book": "Books",
     "w_model": "Model",
@@ -36,9 +35,9 @@ st.subheader("Fit weights")
 st.caption(
     "One fit per league, app and class of book coverage (A: a book prices the line; B: books "
     "price only other lines; C: no book quotes the player). An app's pick kinds share the "
-    "Books, Model and Book stand-in weights; each keeps its own level and slope. Each weight "
-    "is zero where EV's win chance is the app's own price, and blank where its fit has no "
-    "such term."
+    "Books, Model and Book stand-in weights; each keeps its own slope on the app's price. Each "
+    "weight is zero where EV's win chance is the app's own price, and blank where its fit has "
+    "no such term."
 )
 fit = sport_filtered(load_live_fit())
 if fit.empty:

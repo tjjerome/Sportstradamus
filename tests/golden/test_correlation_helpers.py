@@ -1046,12 +1046,11 @@ def test_collect_game_corr_carries_platform_and_modifier() -> None:
 # --- the pool the entry search draws from -----------------------------------
 
 
-def test_the_pool_is_the_games_priced_legs_the_sides_in_turn() -> None:
+def test_the_pool_is_the_games_priced_legs_highest_ev_first() -> None:
     """A leg enters the pool on its fitted value alone. Every leg here sits under EV 1, and
     several under the floors on the model's and the books' value this replaced. The leg the
     fit did not price stays out though the model values it most, and of a line's two sides
-    the one worth more stays. That side, the best leg of the game, is listed last. The three
-    Unders come up in turn with the three best Overs, each side's highest EV first."""
+    the one worth more stays. That side, the best leg of the game, is listed last."""
     game_df = pd.DataFrame(_nba_offers())
     game_df["EV"] = np.linspace(0.80, 0.91, len(game_df))
     game_df.loc[7, "EV"] = np.nan
@@ -1061,22 +1060,14 @@ def test_the_pool_is_the_games_priced_legs_the_sides_in_turn() -> None:
     pool = _select_bet_offers(game_df)
 
     assert game_df.loc[7, "Model EV"] == game_df["Model EV"].max()
-    assert game_df.loc[[6, 3, 0], "Bet"].eq("Under").all()
-    assert list(pool.index) == [12, 6, 10, 3, 9, 0, 8, 5, 4, 2, 1]
+    assert list(pool.index) == [12, 10, 9, 8, 6, 5, 4, 3, 2, 1, 0]
 
 
 def _pool_legs(legs: list[tuple[str, str, float]]) -> pd.DataFrame:
     """A game frame of ``(team, player, EV)`` legs, each on a market of its own."""
     return pd.DataFrame(
         [
-            {
-                "Team": team,
-                "Player": player,
-                "Market": f"M{i}",
-                "Line": 0.5,
-                "Bet": "Over",
-                "EV": ev,
-            }
+            {"Team": team, "Player": player, "Market": f"M{i}", "Line": 0.5, "EV": ev}
             for i, (team, player, ev) in enumerate(legs)
         ]
     )
@@ -1112,15 +1103,6 @@ def test_the_pool_holds_the_games_best_legs_up_to_the_game_cap(small_caps) -> No
     team_a = [("A", "A1", 0.60), ("A", "A2", 0.61), ("A", "A3", 0.62)]
     team_b = [("B", "B1", 0.70), ("B", "B2", 0.71), ("B", "B3", 0.72)]
     game_df = _pool_legs([*team_a, *team_b])
-
-    assert sorted(_select_bet_offers(game_df).index) == [1, 2, 3, 4, 5]
-
-
-def test_the_pool_takes_its_legs_from_the_sides_in_turn(small_caps) -> None:
-    """Every Under outranks every Over on EV. The five places still hold both Overs."""
-    unders = [("A", "A1", 0.92), ("A", "A2", 0.95), ("B", "B1", 0.94), ("B", "B2", 0.93)]
-    game_df = _pool_legs([*unders, ("A", "A3", 0.85), ("B", "B3", 0.84)])
-    game_df["Bet"] = ["Under"] * 4 + ["Over"] * 2
 
     assert sorted(_select_bet_offers(game_df).index) == [1, 2, 3, 4, 5]
 

@@ -71,17 +71,34 @@ def _stratum(table, league="NHL", kind="underdog_even", book_class="A"):
 
 def test_fit_recovers_the_weights_that_made_the_outcomes():
     rng = np.random.default_rng(0)
-    offers = _settled(rng, 60_000, even=False, c=0.10, a1=0.25, w_book=0.8, w_model=0.3)
+    offers = _settled(rng, 60_000, even=False, a1=0.25, w_book=0.8, w_model=0.3)
 
     row = _stratum(live_fit.fit(offers, prior_legs=1), kind="underdog_modified")
 
-    for term, truth in (("c", 0.10), ("a1", 0.25), ("w_book", 0.8), ("w_model", 0.3)):
+    for term, truth in (("a1", 0.25), ("w_book", 0.8), ("w_model", 0.3)):
         assert abs(row[term] - truth) < 4 * row[f"se_{term}"], term
         assert row[f"se_{term}"] < 0.08, term
     assert row["n_legs"] == 60_000
     assert row["n_dates"] == 40
     assert row["first_date"] == "2026-10-09"
     assert row["last_date"] == "2026-11-17"
+
+
+def test_a_lean_in_the_outcomes_moves_no_price_its_sources_do_not():
+    rng = np.random.default_rng(30)
+    # Every Over hits less often than the app, the books and the model say, by one margin.
+    offers = _settled(rng, 60_000, c=-0.3, w_book=0.8, w_model=0.3)
+    table = live_fit.fit(offers, prior_legs=1)
+    agreed = offers.iloc[[0, 1]].assign(
+        Bet=["Over", "Under"], **{"Win Prob": 0.5, "Book Prob": 0.5}
+    )
+
+    scored = live_fit.score(agreed, table)
+
+    # The fit has no level of its own: where the books and the model agree with the app, the
+    # price is the app's, on either side.
+    assert "c" not in table.columns
+    np.testing.assert_allclose(scored["Fit Prob"], 0.5)
 
 
 def test_fit_gives_withheld_cells_their_own_model_weight():
@@ -104,8 +121,8 @@ def test_fit_leaves_out_a_term_its_rows_cannot_show():
     # was withheld: the slope, the book weight and the withheld weight have nothing to read.
     absent = ["a1", "w_book", "w_fb", "se_a1", "se_w_book", "se_w_fb"]
     assert row[absent].astype(float).isna().all()
-    assert np.isfinite(row[["c", "w_model", "se_c", "se_w_model"]].astype(float)).all()
-    assert np.array(row["cov"]).shape == (4,)
+    assert np.isfinite(row[["w_model", "se_w_model"]].astype(float)).all()
+    assert np.array(row["cov"]).shape == (1,)
 
 
 def test_fit_skips_a_stratum_under_the_floor():
@@ -164,8 +181,8 @@ def test_an_apps_pick_kinds_share_their_weights():
     rng = np.random.default_rng(11)
     offers = pd.concat(
         [
-            _settled(rng, 30_000, c=0.15, w_book=0.8, w_model=0.3),
-            _settled(rng, 30_000, even=False, c=-0.15, a1=0.25, w_book=0.8, w_model=0.3),
+            _settled(rng, 30_000, w_book=0.8, w_model=0.3),
+            _settled(rng, 30_000, even=False, a1=0.25, w_book=0.8, w_model=0.3),
         ],
         ignore_index=True,
     )
@@ -173,8 +190,6 @@ def test_an_apps_pick_kinds_share_their_weights():
     table = live_fit.fit(offers, prior_legs=1)
     even, modified = _stratum(table), _stratum(table, kind="underdog_modified")
 
-    assert even["c"] == pytest.approx(0.15, abs=0.06)
-    assert modified["c"] == pytest.approx(-0.15, abs=0.06)
     assert np.isnan(even["a1"])
     assert modified["a1"] == pytest.approx(0.25, abs=0.1)
     for term, truth in (("w_book", 0.8), ("w_model", 0.3)):
@@ -323,9 +338,9 @@ def test_a_registered_change_widens_the_bound_on_the_model_weight():
     plain = _stratum(live_fit.fit(offers), book_class="C")
     earned = _stratum(live_fit.fit(offers, changes=[change]), book_class="C")
 
-    # Class C even picks fit a level and the model weight: a two-by-two covariance.
-    plain_cov, earned_cov = (np.reshape(row["cov"], (2, 2)) for row in (plain, earned))
-    assert earned_cov[1, 1] > plain_cov[1, 1]
+    # Class C even picks fit the model weight alone: a covariance of one term.
+    assert earned["cov"][0] > plain["cov"][0]
+    assert len(earned["cov"]) == len(plain["cov"]) == 1
 
 
 def test_score_with_no_fit_is_the_apps_fair_price():
@@ -356,7 +371,7 @@ def test_score_with_no_fit_is_the_apps_fair_price():
 
 def test_score_prices_the_side_the_model_took():
     rng = np.random.default_rng(6)
-    offers = _settled(rng, 30_000, c=0.0, w_book=0.9, w_model=0.2)
+    offers = _settled(rng, 30_000, w_book=0.9, w_model=0.2)
     table = live_fit.fit(offers, prior_legs=1)
     row = _stratum(table)
     leg = offers.iloc[[0, 1]].assign(
@@ -365,16 +380,16 @@ def test_score_prices_the_side_the_model_took():
 
     scored = live_fit.score(leg, table)
 
-    eta_over = row["c"] + row["w_book"] * logit(0.56) + row["w_model"] * logit(0.60)
-    eta_under = row["c"] + row["w_book"] * logit(0.44) + row["w_model"] * logit(0.40)
+    eta_over = row["w_book"] * logit(0.56) + row["w_model"] * logit(0.60)
+    eta_under = row["w_book"] * logit(0.44) + row["w_model"] * logit(0.40)
     np.testing.assert_allclose(scored["Fit Prob"], [expit(eta_over), expit(-eta_under)])
     np.testing.assert_allclose(scored["EV"], scored["Fit Prob"] * 1.83)
     assert (scored["Fit Prob Low"] < scored["Fit Prob"]).all()
     # The bound is the same distance below the point on the logit scale for either side.
     drop = logit(scored["Fit Prob"]) - logit(scored["Fit Prob Low"])
     assert drop.iat[0] > 0
-    cov = np.array(row["cov"]).reshape(3, 3)
-    x = np.array([1.0, logit(0.56), logit(0.60)])
+    cov = np.array(row["cov"]).reshape(2, 2)
+    x = np.array([logit(0.56), logit(0.60)])
     assert drop.iat[0] == pytest.approx(live_fit.LOWER_BOUND_Z * np.sqrt(x @ cov @ x))
 
 
@@ -399,6 +414,24 @@ def test_score_reads_the_table_as_parquet_stores_it(tmp_path):
 
     assert _stratum(table)["w_book"] != 0
     pd.testing.assert_frame_equal(live_fit.score(offers, stored), live_fit.score(offers, table))
+
+
+def test_score_reads_a_table_fitted_with_a_level_without_the_level():
+    rng = np.random.default_rng(31)
+    offers = _settled(rng, 3_000, w_book=0.8, w_model=0.3)
+    table = live_fit.fit(offers)
+    # The table as the nightly job wrote it through 2026-11-29: a level, first among each
+    # row's terms and first in its covariance.
+    with_level = table.assign(
+        c=-0.3,
+        se_c=0.02,
+        cov=[
+            np.pad(np.reshape(cov, (2, 2)), ((1, 0), (1, 0)), constant_values=0.01).ravel()
+            for cov in table["cov"]
+        ],
+    )
+
+    pd.testing.assert_frame_equal(live_fit.score(offers, with_level), live_fit.score(offers, table))
 
 
 def test_score_before_the_first_table_is_the_apps_fair_price(tmp_path):
@@ -607,36 +640,6 @@ def test_pick_kind_names_each_offers_stratum_of_the_fit():
     assert live_fit.pick_kind(offers).tolist() == ["underdog_even", "underdog_modified", "sleeper"]
 
 
-def test_in_turns_alternates_the_sides_the_over_leading_and_a_tie_keeps_row_order():
-    # Overs: b and d tied, then f. Unders: e, then a and c tied. The Over leads every turn.
-    offers = pd.DataFrame(
-        {
-            "Bet": ["Under", "Over", "Under", "Over", "Under", "Over"],
-            "EV": [0.90, 0.90, 0.90, 0.90, 0.95, 0.50],
-            "Player": list("abcdef"),
-        }
-    )
-
-    assert live_fit.in_turns(offers)["Player"].tolist() == list("bedafc")
-
-
-def test_in_turns_gives_each_field_its_own_turns():
-    # Slate X's one Over is the worst Over of the frame, yet it leads X's first turn.
-    offers = pd.DataFrame(
-        {
-            "Slate": ["X", "X", "X", "Y", "Y"],
-            "Bet": ["Under", "Under", "Over", "Over", "Over"],
-            "EV": [0.95, 0.94, 0.50, 0.90, 0.80],
-            "Player": list("abcde"),
-        }
-    )
-
-    ordered = live_fit.in_turns(offers, ["Slate"])
-
-    assert ordered.loc[ordered["Slate"] == "X", "Player"].tolist() == list("cab")
-    assert ordered.loc[ordered["Slate"] == "Y", "Player"].tolist() == list("de")
-
-
 def test_picks_give_each_platforms_slate_its_own_places():
     # One league's game date. Underdog posts three teams, so its lowest EV still holds a place;
     # Sleeper posts one, so its second-highest does not.
@@ -647,7 +650,6 @@ def test_picks_give_each_platforms_slate_its_own_places():
             "Platform": ["Underdog"] * 3 + ["Sleeper"] * 2,
             "Team": ["BOS", "NYR", "TOR", "BOS", "BOS"],
             "Player": list("ABCDE"),
-            "Bet": "Under",
             "Payout Over": 1.83,
             "Payout Under": 1.83,
             "EV": [0.90, 0.91, 0.92, 0.95, 0.94],
@@ -655,60 +657,6 @@ def test_picks_give_each_platforms_slate_its_own_places():
     )
 
     assert live_fit.picks(offers).tolist() == [True, True, True, True, False]
-
-
-def _slate(sides: str, evs: list[float], teams: int, players: str | None = None) -> pd.DataFrame:
-    """One Underdog slate of even picks: an offer per letter of ``sides`` (O or U)."""
-    return pd.DataFrame(
-        {
-            "League": "NHL",
-            "Date": "2026-11-20",
-            "Platform": "Underdog",
-            "Team": [f"T{spot % teams}" for spot in range(len(sides))],
-            "Player": list(players or "ABCDEFGHIJ"[: len(sides)]),
-            "Bet": ["Over" if side == "O" else "Under" for side in sides],
-            "Payout Over": 1.83,
-            "Payout Under": 1.83,
-            "EV": evs,
-        }
-    )
-
-
-def test_picks_split_a_slates_places_between_the_sides():
-    # Four places. Every Under outranks every Over on EV; the two best of each side are picks.
-    offers = _slate("OUUOUU", [0.90, 0.97, 0.96, 0.89, 0.95, 0.94], teams=4)
-
-    assert live_fit.picks(offers).tolist() == [True, True, True, True, False, False]
-
-
-def test_an_odd_place_goes_to_the_over():
-    # Three places: each side's best, then the Over at 0.89 ahead of the Under at 0.96.
-    offers = _slate("OOUUU", [0.89, 0.90, 0.96, 0.97, 0.95], teams=3)
-
-    assert live_fit.picks(offers).tolist() == [True, True, False, True, False]
-
-
-def test_a_side_short_of_offers_leaves_its_places_to_the_other():
-    # Four places and one Over: it holds a place and the three best Unders the rest.
-    offers = _slate("UUOUU", [0.94, 0.95, 0.80, 0.96, 0.97], teams=4)
-
-    assert live_fit.picks(offers).tolist() == [False, True, True, True, True]
-
-
-def test_a_player_posted_on_both_sides_holds_one_place():
-    # Two places. Player A leads both sides, and the Over leads a turn: he keeps his Over, so
-    # the Unders' place goes to C.
-    offers = _slate("OUUO", [0.90, 0.95, 0.97, 0.93], teams=2, players="BCAA")
-
-    assert live_fit.picks(offers).tolist() == [False, True, False, True]
-
-
-def test_a_player_posted_on_both_sides_keeps_the_side_whose_turn_comes_first():
-    # Two places. Player A's Under leads the Unders and his Over is the second Over: he keeps
-    # the Under, and B's Over holds the other place.
-    offers = _slate("OOUU", [0.93, 0.90, 0.97, 0.95], teams=2, players="BAAC")
-
-    assert live_fit.picks(offers).tolist() == [True, False, True, False]
 
 
 def test_a_player_may_hold_a_pick_in_each_pick_kind():
@@ -721,7 +669,6 @@ def test_a_player_may_hold_a_pick_in_each_pick_kind():
             "Platform": "Underdog",
             "Team": ["BOS", "BOS", "NYR"],
             "Player": ["A", "A", "B"],
-            "Bet": "Under",
             "Payout Over": [1.83, 1.5, 1.83],
             "Payout Under": [1.83, 2.4, 1.83],
             "EV": [0.92, 0.90, 0.91],

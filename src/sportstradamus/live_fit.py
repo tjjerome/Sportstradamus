@@ -1,15 +1,16 @@
 """EV's win chance: the app's price, the books' and the model's, fitted on settled posted picks.
 
 A penalized logistic fit per league, app and class of sportsbook coverage gives the chance an
-offer's Over hits: each pick kind has its own level and slope, an app's kinds share the
-weights on the books and the model, and a registered model change earns its own model weight
-from its date (docs/handoffs/profit-engine.md 5.1; the estimator and its evidence are
+offer's Over hits: the app's fair price, moved by the books' and the model's disagreement with
+it. Each pick kind has its own slope on the app's price, an app's kinds share the weights on
+the books and the model, and a registered model change earns its own model weight from its
+date. The fit has no level of its own, so an offer leans only as far as its sources do
+(docs/handoffs/profit-engine.md 5.1; the estimator and its evidence are
 docs/archive/researcher_ev_fit.md and researcher_ev_fit_revision.md). ``fit`` estimates the
 table, ``score`` prices offers with it on the side the model took, and ``walk_forward`` prices each
 game date from earlier dates only. ``fit_gain`` and ``ev_bands`` read priced offers against their
-outcomes, for the fit's acceptance tests and kill lines. ``picks`` flags the board's picks: each
-slate's best Overs and best Unders by ``EV``, taking turns (``in_turns``;
-docs/handoffs/profit-engine.md 5.3). Pure.
+outcomes, for the fit's acceptance tests and kill lines. ``picks`` ranks priced offers by ``EV`` to
+flag the board's picks (docs/handoffs/profit-engine.md 5.3). Pure.
 
 Offers are read under history's column names: ``League``, ``Platform``, ``Payout Over`` and
 ``Payout Under`` (full decimal payouts, 0 on a side the app did not post), ``Bet``,
@@ -26,12 +27,12 @@ from scipy.special import expit, logit
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 
 # The fit's coefficients, each zero at the no-evidence point, where the fitted chance is the
-# app's own fair price: an intercept, the excess slope on the app's fair logit, and the
-# weights on the books' and the model's disagreement with the app. A withheld cell serves the
-# book consensus as its model, so its rows carry their own weight (w_fb).
-TERMS: tuple[str, ...] = ("c", "a1", "w_book", "w_model", "w_fb")
-# A pick kind's own terms; an app's kinds share the weights after them.
-_KIND_TERMS: tuple[str, ...] = TERMS[:2]
+# app's own fair price: the excess slope on the app's fair logit, and the weights on the
+# books' and the model's disagreement with the app. A withheld cell serves the book consensus
+# as its model, so its rows carry their own weight (w_fb).
+TERMS: tuple[str, ...] = ("a1", "w_book", "w_model", "w_fb")
+# A pick kind's own term; an app's kinds share the weights after it.
+_KIND_TERMS: tuple[str, ...] = TERMS[:1]
 # Settled legs the prior on each coefficient is worth. It pulls the fit to the no-evidence
 # point; walk-forward, 4,000 scored best of 250 to 16,000 and unpenalized lost to the app's price.
 PRIOR_LEGS = 4000
@@ -52,8 +53,8 @@ MIN_TRAIN_DATES = 14
 # The EV bands of the research brief's honesty test (docs/archive/researcher_ev_fit.md, AT3).
 EV_BAND_EDGES: tuple[float, ...] = (0.0, 0.9, 0.94, 0.97, 1.0, np.inf)
 # The most players a slate's board calls picks, per pick kind; a slate of fewer teams has one
-# place a team. Walk-forward, three places a game returned less: a game the fit has no view of
-# still fills its places (docs/handoffs/profit-engine.md 5.3).
+# place a team. Walk-forward, those picks returned -3.5 % a leg where the board's 5 %-edge rule
+# returned -8.4 %, and three places a game -7.5 % (docs/handoffs/profit-engine.md 5.3).
 PICKS_PER_SLATE = 10
 
 FIT_COLS: list[str] = [
@@ -84,6 +85,10 @@ _PROB_EPS = 1e-3
 _MIN_MEAN_SQUARE = 1e-6
 _NEWTON_MAX_ITER = 60
 _NEWTON_TOL = 1e-8
+# A table the nightly job fitted through 2026-11-29 carries a level (column ``c``), first among
+# each row's terms and in its covariance. ``score`` reads past it; delete this and that read
+# once the stored table has no level column.
+_RETIRED_LEVEL = "c"
 
 
 def _logit(prob) -> np.ndarray:
@@ -131,7 +136,6 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
             "Kind": pick_kind(offers),
             "Book Class": offers["Book Class"].to_numpy(),
             "x0": x0,
-            "c": 1.0,
             "a1": x0,
             "w_book": np.where(np.isnan(book_prob), 0.0, d_book),
             "w_model": np.where(served, d_model, 0.0),
@@ -188,10 +192,10 @@ def fit(
     the window. Offers with one side posted, or no ``Win Prob``, are left out.
 
     One fit runs per league, app and book class holding ``MIN_FIT_LEGS``: every pick kind of
-    the app has its own intercept and slope and the kinds share the three weights, so a thin
-    kind is priced with weights its app earned there. A term whose regressor is zero on every
-    row is not fitted and reads NaN: an even pick has no slope, a class without a book at the
-    line no book weight.
+    the app has its own slope and the kinds share the three weights, so a thin kind is priced
+    with weights its app earned there. A term whose regressor is zero on every row is not
+    fitted and reads NaN: an even pick has no slope, a class without a book at the line no
+    book weight.
 
     ``changes`` are the registered model changes, each a ``league`` and the first game ``date``
     its changed models scored. In that league's fits the served legs from the date on carry a
@@ -295,6 +299,7 @@ def score(offers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
     terms = _terms(offers)
     eta = terms["x0"].to_numpy(copy=True)
     variance = np.zeros(len(terms))
+    retired = int(_RETIRED_LEVEL in table.columns)
     for fitted in table.itertuples(index=False):
         in_stratum = (
             terms["League"].eq(fitted.league)
@@ -306,7 +311,7 @@ def score(offers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
         names = [term for term in TERMS if not np.isnan(getattr(fitted, term))]
         design = terms.loc[in_stratum, names].to_numpy(float)
         eta[in_stratum] += design @ np.array([getattr(fitted, term) for term in names])
-        cov = np.reshape(fitted.cov, (len(names), len(names)))
+        cov = np.reshape(fitted.cov, (len(names) + retired,) * 2)[retired:, retired:]
         variance[in_stratum] = np.einsum("ij,jk,ik->i", design, cov, design)
     over = offers["Bet"].eq("Over").to_numpy()
     side_eta = np.where(over, eta, -eta)
@@ -321,33 +326,13 @@ def score(offers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def in_turns(offers: pd.DataFrame, field: Sequence[str] = ()) -> pd.DataFrame:
-    """``offers`` in the order their sides take turns in.
-
-    Each field's best Over and best Under by ``EV`` come first, then each side's second, and
-    so on. The Over leads its turn, so a cut that falls mid-turn keeps the Over; a tie on
-    ``EV`` keeps row order; a side that runs out leaves the rest of the order to the other.
-    The apps' lines lean to the Under, so ranked on ``EV`` alone a board is nearly all
-    Unders; in turns it shows each side's best (docs/handoffs/profit-engine.md 5.3).
-
-    Args:
-        offers: Offers with ``Bet`` and ``EV``.
-        field: The columns that name a field the sides share; none, the default, for a single
-            field. Each field takes its own turns, and their offers interleave in the result.
-    """
-    best_first = offers.sort_values("EV", ascending=False, kind="stable")
-    turn = best_first.groupby([*field, "Bet"]).cumcount()
-    return best_first.iloc[np.lexsort((best_first["Bet"].eq("Under"), turn))]
-
-
 def picks(offers: pd.DataFrame) -> np.ndarray:
-    """Which offers a board calls its picks: each slate's best Overs and best Unders.
+    """Which offers a board calls its picks, by the ``EV`` it priced them at.
 
     A slate is one league's game date on one platform, with a place for each of its teams up
-    to ``PICKS_PER_SLATE``. Per pick kind (:func:`pick_kind`) the sides take turns at the
-    places (:func:`in_turns`): each player's highest-``EV`` Over and highest-``EV`` Under
-    compete, wherever on the slate they sit, and a player holds one place. An offer with no
-    ``EV`` is never a pick.
+    to ``PICKS_PER_SLATE``. Per pick kind (:func:`pick_kind`) each player's highest-``EV``
+    offer competes for the places, wherever on the slate it sits, and a tie goes to the
+    earlier offer. An offer with no ``EV`` is never a pick.
 
     Args:
         offers: Offers as the module reads them, with ``Date``, ``Team``, ``Player`` and
@@ -359,20 +344,15 @@ def picks(offers: pd.DataFrame) -> np.ndarray:
     # A combo's Team joins its players' teams with a slash.
     teams = offers.assign(Team=offers["Team"].str.split("/")).explode("Team")
     places = teams.groupby(_SLATE)["Team"].nunique().clip(upper=PICKS_PER_SLATE)
-    field = [*_SLATE, "Kind"]
-    best_of_side = (
+    best_of_player = (
         offers.assign(Kind=pick_kind(offers), Row=np.arange(len(offers)))
         .dropna(subset="EV")
         .sort_values("EV", ascending=False, kind="stable")
-        .drop_duplicates([*field, "Player", "Bet"])
+        .drop_duplicates([*_SLATE, "Kind", "Player"])
     )
-    # A player posted on both sides keeps the offer whose turn comes first; the turns are then
-    # drawn again without the player's other offer.
-    one_a_player = in_turns(best_of_side, field).drop_duplicates([*field, "Player"])
-    order = in_turns(one_a_player, field)
-    rank = order.groupby(field).cumcount()
-    placed = rank < order.join(places.rename("Places"), on=_SLATE)["Places"]
-    return np.isin(np.arange(len(offers)), order.loc[placed, "Row"])
+    rank = best_of_player.groupby([*_SLATE, "Kind"]).cumcount()
+    placed = rank < best_of_player.join(places.rename("Places"), on=_SLATE)["Places"]
+    return np.isin(np.arange(len(offers)), best_of_player.loc[placed, "Row"])
 
 
 def walk_forward(offers: pd.DataFrame, changes: Sequence[Mapping[str, str]] = ()) -> pd.DataFrame:
