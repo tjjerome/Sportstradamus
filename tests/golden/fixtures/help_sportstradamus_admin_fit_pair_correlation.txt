@@ -1,0 +1,9 @@
+Usage: sportstradamus admin fit-pair-correlation [OPTIONS]
+
+  Fit each league's pair model on its settled props at posted lines.
+
+Options:
+  --league [NFL]  Fit only these leagues (repeatable); needs --out.
+  --out FILE      Where to write the tables (default: the committed
+                  data/config/pair_correlation.json).
+  --help          Show this message and exit.
