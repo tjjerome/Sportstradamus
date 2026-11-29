@@ -624,35 +624,10 @@ since serving cannot label a power-play unit yet.
   beside the unit role (−0.3 [−0.6, +0.0]), nor do the two players' own scoring rates (−0.2
   [−0.4, +0.1]), and two goal props do not move with it.
 
-*The build* is one for every league. (1) `pair_correlation.fit` takes the two levels and the
-spread rule in place of the hand-made market kinds and the fixed 300, on pairs collapsed to
-counts: a prop's chance takes one of ten values a market, so a pair is its cell, its two
-tenths and its four outcomes, and the NHL's 14.6 M pairs become about 500,000 rows with
-nothing lost. The NFL moves onto it when its registered acceptance shows no loss, and
-`MARKET_TYPES` and the kind groups then retire. (2) A league's role is one function of the
-listed position and the player's trailing shares going into the game (what `ROLE_SHARES`
-reads today), called by the fit and by serving in place of serving's digit-stripped slot. (3)
-A slope stays a per-group option, on a link read from play-by-play: the NBA's needs one
-`PlayByPlayV3` call a finished game in the NBA update, the NHL's one game-feed request a
-finished game in the NHL update. (4) Serving keeps its lookup: the cell, else its market
-pair's constant, else zero. A league with a table stops reading its per-team tables; when
-all five have one, `_build_game_corr_map`, `_team_tables` and the per-team parquets retire,
-and `corr_market_summary.parquet` keeps feeding the Lab's heat map and the combined markets.
-
-*Acceptance*, registered per league before its read, is the NFL's, through the entry search
-on boards after the table's last fitted date: the table beats what the per-team tables
-served, and beats no correlation or, where a league has nothing to find between two players,
-stays within 1 of it; by band of the served correlation the two bets agree as often as
-claimed; the three-search money replay is reported raw and at no leg luck. A table that loses
-to no correlation is not served. A role or a link is kept only if its interval against the
-table without it clears zero on held-out dates.
-
-*Order.* The NHL and NBA first and together: both are in season, their per-team tables cost
-the most, and the build is the same. The NHL takes its unit role and the NBA its market-pair
-table; each takes its link (shared goals, the pass) once its play-by-play is collected. MLB
-before its opening day, accepted on held-out seasons of real-line pairs. The WNBA's table
-does not beat no correlation between two players on its two seasons; it is re-read on the
-NBA's form before its season (the lane's `research/pairs/`).
+The build these reads call for, its acceptance and its order are the lane brief
+[pair-correlation.md](pair-correlation.md): one fit for every league on the two levels and
+the spread rule above, each league's role, and a slope on its link once its play-by-play is
+collected (the reads are the lane's `research/pairs/`).
 
 ### 5.4 Stacks: "bet if the app pays at least X"
 
