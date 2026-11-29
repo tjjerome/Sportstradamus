@@ -372,6 +372,48 @@ def test_each_size_exact_prices_the_head_of_the_beam_and_keeps_its_best_few(monk
     assert [r["EV"] for r in res] == sorted((r["EV"] for r in res), reverse=True)
 
 
+def test_a_games_entries_take_their_leans_in_turn(monkeypatch) -> None:
+    """A size's places go to its Over-leaning, even and Under-leaning sets in turn, and the
+    beam carries the leans in turn too.
+
+    Each team posts two Unders the fit likes and two Overs it likes less, all independent, so
+    by value alone every kept entry is Unders. At two legs each lean's best is kept. At three
+    a set leans one way or the other: the Over-leaning best, the Under-leaning best, and the
+    place left over goes to the Over-leaning second. A beam six wide cut on value alone
+    carries six pairs of Unders, which no Over-leaning set of three can grow from.
+    """
+    monkeypatch.setattr(parlay, "_BEAM_WIDTH", 6)
+    inputs = _beam_inputs(
+        p_fit=(0.62, 0.60, 0.52, 0.50, 0.61, 0.59, 0.51, 0.49), payouts=(3.0, 6.0)
+    )
+    for leg in (0, 1, 4, 5):
+        inputs["bet_df"][leg]["Bet"] = "Under"
+
+    res = beam_search_parlays(**inputs)
+
+    kept = {size: {r["Bet ID"] for r in res if r["Bet Size"] == size} for size in (2, 3)}
+    assert kept[2] == {(2, 6), (2, 4), (0, 4)}
+    assert kept[3] == {(0, 2, 6), (0, 1, 4), (2, 4, 6)}
+
+
+def test_leans_in_turn_deals_the_over_leaning_even_and_under_leaning_best_first() -> None:
+    """Each lean's sets come best value first, and a turn deals the Over-leaning set, then the
+    even one, then the Under-leaning; a lean that runs out leaves its turns to the others.
+    Legs 0 and 1 are Unders, 2 and 3 Overs."""
+    leg_unders = {0: True, 1: True, 2: False, 3: False}
+    scored = [
+        (0.9, (0, 1)),  # Under-leaning
+        (0.8, (0, 2)),  # even
+        (0.7, (1, 2)),  # even
+        (0.6, (2, 3)),  # Over-leaning
+        (0.5, (0, 3)),  # even
+    ]
+
+    dealt = parlay._leans_in_turn(scored, leg_unders)
+
+    assert [legs for _, legs in dealt] == [(2, 3), (0, 2), (0, 1), (1, 2), (0, 3)]
+
+
 def test_the_parlay_snapshot_lists_entries_highest_ev_first() -> None:
     """``current_parlays`` is the search's rows by their fitted value, less the internal
     columns the board does not show. The model values these entries in another order: its

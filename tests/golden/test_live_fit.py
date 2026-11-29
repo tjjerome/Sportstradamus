@@ -607,6 +607,36 @@ def test_pick_kind_names_each_offers_stratum_of_the_fit():
     assert live_fit.pick_kind(offers).tolist() == ["underdog_even", "underdog_modified", "sleeper"]
 
 
+def test_in_turns_alternates_the_sides_the_over_leading_and_a_tie_keeps_row_order():
+    # Overs: b and d tied, then f. Unders: e, then a and c tied. The Over leads every turn.
+    offers = pd.DataFrame(
+        {
+            "Bet": ["Under", "Over", "Under", "Over", "Under", "Over"],
+            "EV": [0.90, 0.90, 0.90, 0.90, 0.95, 0.50],
+            "Player": list("abcdef"),
+        }
+    )
+
+    assert live_fit.in_turns(offers)["Player"].tolist() == list("bedafc")
+
+
+def test_in_turns_gives_each_field_its_own_turns():
+    # Slate X's one Over is the worst Over of the frame, yet it leads X's first turn.
+    offers = pd.DataFrame(
+        {
+            "Slate": ["X", "X", "X", "Y", "Y"],
+            "Bet": ["Under", "Under", "Over", "Over", "Over"],
+            "EV": [0.95, 0.94, 0.50, 0.90, 0.80],
+            "Player": list("abcde"),
+        }
+    )
+
+    ordered = live_fit.in_turns(offers, ["Slate"])
+
+    assert ordered.loc[ordered["Slate"] == "X", "Player"].tolist() == list("cab")
+    assert ordered.loc[ordered["Slate"] == "Y", "Player"].tolist() == list("de")
+
+
 def test_picks_give_each_platforms_slate_its_own_places():
     # One league's game date. Underdog posts three teams, so its lowest EV still holds a place;
     # Sleeper posts one, so its second-highest does not.
@@ -617,6 +647,7 @@ def test_picks_give_each_platforms_slate_its_own_places():
             "Platform": ["Underdog"] * 3 + ["Sleeper"] * 2,
             "Team": ["BOS", "NYR", "TOR", "BOS", "BOS"],
             "Player": list("ABCDE"),
+            "Bet": "Under",
             "Payout Over": 1.83,
             "Payout Under": 1.83,
             "EV": [0.90, 0.91, 0.92, 0.95, 0.94],
@@ -624,6 +655,60 @@ def test_picks_give_each_platforms_slate_its_own_places():
     )
 
     assert live_fit.picks(offers).tolist() == [True, True, True, True, False]
+
+
+def _slate(sides: str, evs: list[float], teams: int, players: str | None = None) -> pd.DataFrame:
+    """One Underdog slate of even picks: an offer per letter of ``sides`` (O or U)."""
+    return pd.DataFrame(
+        {
+            "League": "NHL",
+            "Date": "2026-11-20",
+            "Platform": "Underdog",
+            "Team": [f"T{spot % teams}" for spot in range(len(sides))],
+            "Player": list(players or "ABCDEFGHIJ"[: len(sides)]),
+            "Bet": ["Over" if side == "O" else "Under" for side in sides],
+            "Payout Over": 1.83,
+            "Payout Under": 1.83,
+            "EV": evs,
+        }
+    )
+
+
+def test_picks_split_a_slates_places_between_the_sides():
+    # Four places. Every Under outranks every Over on EV; the two best of each side are picks.
+    offers = _slate("OUUOUU", [0.90, 0.97, 0.96, 0.89, 0.95, 0.94], teams=4)
+
+    assert live_fit.picks(offers).tolist() == [True, True, True, True, False, False]
+
+
+def test_an_odd_place_goes_to_the_over():
+    # Three places: each side's best, then the Over at 0.89 ahead of the Under at 0.96.
+    offers = _slate("OOUUU", [0.89, 0.90, 0.96, 0.97, 0.95], teams=3)
+
+    assert live_fit.picks(offers).tolist() == [True, True, False, True, False]
+
+
+def test_a_side_short_of_offers_leaves_its_places_to_the_other():
+    # Four places and one Over: it holds a place and the three best Unders the rest.
+    offers = _slate("UUOUU", [0.94, 0.95, 0.80, 0.96, 0.97], teams=4)
+
+    assert live_fit.picks(offers).tolist() == [False, True, True, True, True]
+
+
+def test_a_player_posted_on_both_sides_holds_one_place():
+    # Two places. Player A leads both sides, and the Over leads a turn: he keeps his Over, so
+    # the Unders' place goes to C.
+    offers = _slate("OUUO", [0.90, 0.95, 0.97, 0.93], teams=2, players="BCAA")
+
+    assert live_fit.picks(offers).tolist() == [False, True, False, True]
+
+
+def test_a_player_posted_on_both_sides_keeps_the_side_whose_turn_comes_first():
+    # Two places. Player A's Under leads the Unders and his Over is the second Over: he keeps
+    # the Under, and B's Over holds the other place.
+    offers = _slate("OOUU", [0.93, 0.90, 0.97, 0.95], teams=2, players="BAAC")
+
+    assert live_fit.picks(offers).tolist() == [True, False, True, False]
 
 
 def test_a_player_may_hold_a_pick_in_each_pick_kind():
@@ -636,6 +721,7 @@ def test_a_player_may_hold_a_pick_in_each_pick_kind():
             "Platform": "Underdog",
             "Team": ["BOS", "BOS", "NYR"],
             "Player": ["A", "A", "B"],
+            "Bet": "Under",
             "Payout Over": [1.83, 1.5, 1.83],
             "Payout Under": [1.83, 2.4, 1.83],
             "EV": [0.92, 0.90, 0.91],

@@ -104,6 +104,19 @@ def test_board_opens_on_the_picks_in_ev_order(monkeypatch, tmp_path):
     assert _grid_rows(at)["Player"].tolist() == ["A. Pick", "B. Pick"]
 
 
+def test_the_board_lists_its_legs_with_the_sides_in_turn(monkeypatch, tmp_path):
+    """Both Unders outrank both Overs on EV. The sides still take turns down the list, the
+    Over leading each turn, so the first rows are not one side's."""
+    snapshot = [
+        _offer("A. Under", 0.53, 0.96, 1.00, pick=True) | {"Bet": "Under"},
+        _offer("B. Under", 0.52, 0.95, 1.00, pick=True) | {"Bet": "Under"},
+        _offer("C. Over", 0.51, 0.92, 1.00, pick=True),
+        _offer("D. Over", 0.50, 0.91, 1.00, pick=True),
+    ]
+    at = _board(monkeypatch, tmp_path, snapshot)
+    assert _grid_rows(at)["Player"].tolist() == ["C. Over", "A. Under", "D. Over", "B. Under"]
+
+
 def test_the_picks_view_needs_only_the_columns_it_reads(monkeypatch, tmp_path):
     """A snapshot without a column only another lens reads still opens on the picks."""
     snapshot = pd.DataFrame(_OFFERS).drop(columns="Consensus Line")

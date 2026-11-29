@@ -7,8 +7,9 @@ from its date (docs/handoffs/profit-engine.md 5.1; the estimator and its evidenc
 docs/archive/researcher_ev_fit.md and researcher_ev_fit_revision.md). ``fit`` estimates the
 table, ``score`` prices offers with it on the side the model took, and ``walk_forward`` prices each
 game date from earlier dates only. ``fit_gain`` and ``ev_bands`` read priced offers against their
-outcomes, for the fit's acceptance tests and kill lines. ``picks`` ranks priced offers by ``EV`` to
-flag the board's picks (docs/handoffs/profit-engine.md 5.3). Pure.
+outcomes, for the fit's acceptance tests and kill lines. ``picks`` flags the board's picks: each
+slate's best Overs and best Unders by ``EV``, taking turns (``in_turns``;
+docs/handoffs/profit-engine.md 5.3). Pure.
 
 Offers are read under history's column names: ``League``, ``Platform``, ``Payout Over`` and
 ``Payout Under`` (full decimal payouts, 0 on a side the app did not post), ``Bet``,
@@ -51,8 +52,8 @@ MIN_TRAIN_DATES = 14
 # The EV bands of the research brief's honesty test (docs/archive/researcher_ev_fit.md, AT3).
 EV_BAND_EDGES: tuple[float, ...] = (0.0, 0.9, 0.94, 0.97, 1.0, np.inf)
 # The most players a slate's board calls picks, per pick kind; a slate of fewer teams has one
-# place a team. Walk-forward, those picks returned -3.6 % a leg where the board's 5 %-edge rule
-# returned -8.4 %, and three places a game -7.5 % (docs/handoffs/profit-engine.md 5.3).
+# place a team. Walk-forward, three places a game returned less: a game the fit has no view of
+# still fills its places (docs/handoffs/profit-engine.md 5.3).
 PICKS_PER_SLATE = 10
 
 FIT_COLS: list[str] = [
@@ -320,13 +321,33 @@ def score(offers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def in_turns(offers: pd.DataFrame, field: Sequence[str] = ()) -> pd.DataFrame:
+    """``offers`` in the order their sides take turns in.
+
+    Each field's best Over and best Under by ``EV`` come first, then each side's second, and
+    so on. The Over leads its turn, so a cut that falls mid-turn keeps the Over; a tie on
+    ``EV`` keeps row order; a side that runs out leaves the rest of the order to the other.
+    The apps' lines lean to the Under, so ranked on ``EV`` alone a board is nearly all
+    Unders; in turns it shows each side's best (docs/handoffs/profit-engine.md 5.3).
+
+    Args:
+        offers: Offers with ``Bet`` and ``EV``.
+        field: The columns that name a field the sides share; none, the default, for a single
+            field. Each field takes its own turns, and their offers interleave in the result.
+    """
+    best_first = offers.sort_values("EV", ascending=False, kind="stable")
+    turn = best_first.groupby([*field, "Bet"]).cumcount()
+    return best_first.iloc[np.lexsort((best_first["Bet"].eq("Under"), turn))]
+
+
 def picks(offers: pd.DataFrame) -> np.ndarray:
-    """Which offers a board calls its picks, by the ``EV`` it priced them at.
+    """Which offers a board calls its picks: each slate's best Overs and best Unders.
 
     A slate is one league's game date on one platform, with a place for each of its teams up
-    to ``PICKS_PER_SLATE``. Per pick kind (:func:`pick_kind`) each player's highest-``EV``
-    offer competes for the places, wherever on the slate it sits, and a tie goes to the
-    earlier offer. An offer with no ``EV`` is never a pick.
+    to ``PICKS_PER_SLATE``. Per pick kind (:func:`pick_kind`) the sides take turns at the
+    places (:func:`in_turns`): each player's highest-``EV`` Over and highest-``EV`` Under
+    compete, wherever on the slate they sit, and a player holds one place. An offer with no
+    ``EV`` is never a pick.
 
     Args:
         offers: Offers as the module reads them, with ``Date``, ``Team``, ``Player`` and
@@ -338,15 +359,20 @@ def picks(offers: pd.DataFrame) -> np.ndarray:
     # A combo's Team joins its players' teams with a slash.
     teams = offers.assign(Team=offers["Team"].str.split("/")).explode("Team")
     places = teams.groupby(_SLATE)["Team"].nunique().clip(upper=PICKS_PER_SLATE)
-    best_of_player = (
+    field = [*_SLATE, "Kind"]
+    best_of_side = (
         offers.assign(Kind=pick_kind(offers), Row=np.arange(len(offers)))
         .dropna(subset="EV")
         .sort_values("EV", ascending=False, kind="stable")
-        .drop_duplicates([*_SLATE, "Kind", "Player"])
+        .drop_duplicates([*field, "Player", "Bet"])
     )
-    rank = best_of_player.groupby([*_SLATE, "Kind"]).cumcount()
-    placed = rank < best_of_player.join(places.rename("Places"), on=_SLATE)["Places"]
-    return np.isin(np.arange(len(offers)), best_of_player.loc[placed, "Row"])
+    # A player posted on both sides keeps the offer whose turn comes first; the turns are then
+    # drawn again without the player's other offer.
+    one_a_player = in_turns(best_of_side, field).drop_duplicates([*field, "Player"])
+    order = in_turns(one_a_player, field)
+    rank = order.groupby(field).cumcount()
+    placed = rank < order.join(places.rename("Places"), on=_SLATE)["Places"]
+    return np.isin(np.arange(len(offers)), order.loc[placed, "Row"])
 
 
 def walk_forward(offers: pd.DataFrame, changes: Sequence[Mapping[str, str]] = ()) -> pd.DataFrame:

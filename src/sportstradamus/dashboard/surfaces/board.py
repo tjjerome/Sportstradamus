@@ -3,6 +3,7 @@
 import pandas as pd
 import streamlit as st
 
+from sportstradamus import live_fit
 from sportstradamus.dashboard import columns
 from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
 from sportstradamus.dashboard.components.grid import render_themed_grid
@@ -138,9 +139,16 @@ if range_cols:
             vals = pd.to_numeric(filtered[col], errors="coerce")
             filtered = filtered.loc[vals.between(sel[0], sel[1]) | vals.isna()]
 
-# EV ranks the board; a leg the fit did not price follows, by the model's own EV; Projection
-# is in each stat's own units, so it cannot rank across markets.
-filtered = filtered.sort_values(["EV", "Model EV"], ascending=False, na_position="last")
+# EV ranks the board, the sides taking turns down it: ranked on EV alone the apps' lean fills
+# the first screen with Unders. A leg the fit did not price follows, by the model's own EV;
+# Projection is in each stat's own units, so it cannot rank across markets.
+priced = filtered["EV"].notna()
+filtered = pd.concat(
+    [
+        live_fit.in_turns(filtered[priced]),
+        filtered[~priced].sort_values("Model EV", ascending=False),
+    ]
+)
 
 filtered = filtered.reset_index(drop=True)
 st.caption(f"Showing **{len(filtered):,}** of {len(offers):,} offers")

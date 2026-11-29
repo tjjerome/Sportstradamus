@@ -25,8 +25,8 @@ def stamp_records(records: list[dict], platform: str, scored_at: pd.Timestamp, a
     record's own line, for the side its ``Bet`` names. The next three are
     ``live_fit.score``'s, read off the nightly fit table: before the first table exists every
     offer prices at the app's own fair price, and a record with one side posted gets NaN.
-    ``Pick`` is ``live_fit.picks``' flag: the players with the highest ``EV`` on each
-    league's game date, per pick kind, as many as the slate has places.
+    ``Pick`` is ``live_fit.picks``' flag: on each league's game date, per pick kind, the best
+    Overs and the best Unders by ``EV`` in turn, as many as the slate has places.
 
     Args:
         records: The platform's scored records (``offer_records.SCORED_RECORD_COLS``), at

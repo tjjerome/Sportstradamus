@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from operator import itemgetter
 
@@ -66,9 +67,10 @@ class GameScoringContext:
 
 # --- Beam-search constants --------------------------------------------------
 
-# Leg sets carried from one entry size to the next. A size's admissible sets can sit hundreds
-# deep behind one-team and over-boosted ones (a 250-wide beam priced no six-leg entry on a
-# synthetic pool of boosted legs); at this width a game at the pool cap costs about 1.4 s.
+# Leg sets carried from one entry size to the next, their leans in turn. A size's admissible
+# sets can sit hundreds deep behind one-team and over-boosted ones (a 250-wide beam priced no
+# six-leg entry on a synthetic pool of boosted legs); at this width a game at the pool cap
+# costs about 1.4 s.
 _BEAM_WIDTH: int = 1000
 
 # Boost-product gates: drop entries whose modifier product implies hard-banned
@@ -79,11 +81,32 @@ _MIN_PRODUCT_BOOST: float = 0.7
 # call of up to 20 ms, so with no value floor left this is what bounds a game's run time.
 _EXACT_PRICED_PER_SIZE: int = 12
 
-# Entries a game keeps per size: the exact-priced sets worth most at the fitted chances.
+# Entries a game keeps per size: the exact-priced sets worth most at the fitted chances, their
+# leans in turn.
 _KEPT_PER_SIZE: int = 3
 
 
-def _expand_candidates(candidates, leg_indices, leg_players, EV, target_size, k):
+def _leans_in_turn(scored: list[tuple], leg_unders: dict[int, bool]) -> list[tuple]:
+    """``scored`` leg sets, each ``(value, legs, ...)``, in the order their leans take turns in.
+
+    ``live_fit.in_turns``' rule on leg sets: ranked on value alone a game's entries are nearly
+    all Unders (docs/handoffs/profit-engine.md 5.3). A set's lean is the side most of its legs
+    take. Each lean's best set by value comes first, then each lean's second, and so on;
+    within a turn the Over-leaning set leads, then the even one, then the Under-leaning.
+    """
+    taken = Counter()
+    turns = []
+    for entry in sorted(scored, key=itemgetter(0), reverse=True):
+        legs = entry[1]
+        unders = sum(leg_unders[i] for i in legs)
+        overs = len(legs) - unders
+        lean = (unders > overs) - (unders < overs)
+        turns.append((taken[lean], lean, entry))
+        taken[lean] += 1
+    return [entry for _, _, entry in sorted(turns, key=itemgetter(0, 1))]
+
+
+def _expand_candidates(candidates, leg_indices, leg_players, leg_unders, EV, target_size, k):
     next_candidates = []
     for parlay in candidates:
         used_players = {leg_players[i] for i in parlay}
@@ -99,9 +122,8 @@ def _expand_candidates(candidates, leg_indices, leg_players, EV, target_size, k)
             extended = (*parlay, new_leg)
             n_pairs = target_size * (target_size - 1) // 2
             ev_prod = np.prod(EV[np.ix_(extended, extended)][np.triu_indices(target_size, 1)])
-            next_candidates.append((extended, ev_prod ** (1 / n_pairs)))
-    next_candidates.sort(key=lambda x: x[1], reverse=True)
-    return [parlay for parlay, _ in next_candidates[:k]]
+            next_candidates.append((ev_prod ** (1 / n_pairs), extended))
+    return [parlay for _, parlay in _leans_in_turn(next_candidates, leg_unders)[:k]]
 
 
 def _parlay_admissible(bet_id, leg_teams, team, opp, M, boosts, bet_size, max_boost):
@@ -267,12 +289,13 @@ def beam_search_parlays(
 ):
     """Build a game's entries: a beam ranks leg sets, the fitted chances price the best.
 
-    Extends leg sets one leg at a time up to ``len(payouts) + 1`` legs, carrying the
-    ``_BEAM_WIDTH`` sets of each size with the highest geometric-mean pair value
-    (``g.EV``). At each size the first ``_EXACT_PRICED_PER_SIZE`` admissible sets of the
-    beam (a leg of each team, boost product in range) are priced on the fitted chances
-    through the copula, and the ``_KEPT_PER_SIZE`` worth most become rows. No value floor
-    applies: an entry's rank decides.
+    Extends leg sets one leg at a time up to ``len(payouts) + 1`` legs, carrying
+    ``_BEAM_WIDTH`` sets of each size: those with the highest geometric-mean pair value
+    (``g.EV``), their leans taking turns (:func:`_leans_in_turn`). At each size the first
+    ``_EXACT_PRICED_PER_SIZE`` admissible sets of the beam (a leg of each team, boost
+    product in range) are priced on the fitted chances through the copula, and
+    ``_KEPT_PER_SIZE`` of them become rows: the sets worth most, their leans in turn again.
+    No value floor applies: an entry's rank decides.
 
     Args:
         idx: DataFrame of candidate legs (filtered from the game DataFrame); every one
@@ -302,6 +325,7 @@ def beam_search_parlays(
     leg_indices = sorted(idx.index.to_numpy())
     leg_players = {i: bet_df[i]["Player"] for i in leg_indices}
     leg_teams = {i: bet_df[i]["Team"] for i in leg_indices}
+    leg_unders = {i: bet_df[i]["Bet"] == "Under" for i in leg_indices}
     stat_by_label = leg_market_map(info["League"], info["Platform"])
 
     candidates = [(i,) for i in leg_indices]
@@ -311,7 +335,7 @@ def beam_search_parlays(
         range(2, max_bet_size + 1), desc=f"{info['League']}, {team}/{opp} Parlays", leave=False
     ):
         candidates = _expand_candidates(
-            candidates, leg_indices, leg_players, g.EV, target_size, _BEAM_WIDTH
+            candidates, leg_indices, leg_players, leg_unders, g.EV, target_size, _BEAM_WIDTH
         )
         payout_base = payouts[target_size - 2]
         if payout_base == 0:
@@ -327,11 +351,10 @@ def beam_search_parlays(
                 continue
             sig = psd_or_none(g.C[np.ix_(bet_id, bet_id)])
             payout, ev = _price_parlay(g, g.p_fit, bet_id, boost, sig, *pricing)
-            priced.append((ev, payout, bet_id, boost, sig))
+            priced.append((ev, bet_id, payout, boost, sig))
             if len(priced) == _EXACT_PRICED_PER_SIZE:
                 break
-        priced.sort(key=itemgetter(0), reverse=True)
-        for ev, payout, bet_id, boost, sig in priced[:_KEPT_PER_SIZE]:
+        for ev, bet_id, payout, boost, sig in _leans_in_turn(priced, leg_unders)[:_KEPT_PER_SIZE]:
             _, model_ev = _price_parlay(g, g.p_model, bet_id, boost, sig, *pricing)
             parlay_rows.append(
                 _parlay_row(

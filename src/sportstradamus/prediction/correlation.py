@@ -24,7 +24,7 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from sportstradamus import data
+from sportstradamus import data, live_fit
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, banned, stat_map
 from sportstradamus.prediction import pair_correlation
 from sportstradamus.prediction.ev_stamp import EV_STAMP_COLS
@@ -460,16 +460,16 @@ def _game_frames(league_df):
 def _select_bet_offers(game_df):
     """The game's pool, the legs its entries and stories are built from.
 
-    The legs the fit priced, highest ``EV`` first: one side of a line, then as many as the
-    per-player, per-team and per-game caps allow. No floor applies, so a game whose every
-    leg sits under break-even still fills its pool.
+    The legs the fit priced, the better side of each line, taken with the sides in turn
+    (``live_fit.in_turns``) up to the per-player, per-team and per-game caps. No floor
+    applies, so a game whose every leg sits under break-even still fills its pool.
     """
-    ranked = (
+    priced = (
         game_df.dropna(subset="EV")
         .sort_values("EV", ascending=False, kind="stable")
         .drop_duplicates(subset=["Player", "Team", "Market", "Line"])
     )
-    ranked = ranked.groupby("Player").head(_MAX_OFFERS_PER_PLAYER)
+    ranked = live_fit.in_turns(priced).groupby("Player").head(_MAX_OFFERS_PER_PLAYER)
     return ranked.groupby("Team").head(_MAX_OFFERS_PER_TEAM).head(_MAX_OFFERS_PER_GAME)
 
 

@@ -127,7 +127,7 @@ DECISION_COLS = [
     # Fit Prob times the Bet side's payout.
     "EV",
     # True on the rows the board called picks: per platform, league, game date and pick kind,
-    # the players with the highest EV, each at their highest-EV offer (live_fit.picks).
+    # each side's highest-EV offers in turn, one place to a player (live_fit.picks).
     "Pick",
 ]
 
