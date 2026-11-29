@@ -1228,8 +1228,8 @@ def _matrix_game() -> tuple[pd.DataFrame, dict]:
 
 
 def test_build_correlation_matrices_structure_and_values() -> None:
-    """C/M are symmetric leg matrices; the pair grid follows its closed form at the legs'
-    fitted chances, not the model's."""
+    """C/M are symmetric leg matrices; the pair grid is the copula's pair chance at the
+    legs' fitted chances, not the model's."""
     game_df, game_dict = _matrix_game()
     c_map = {("G1.PTS", "G2.AST"): 0.4, ("G2.AST", "C1.REB"): 0.2}
 

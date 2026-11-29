@@ -71,8 +71,8 @@ def pair_joint(p: np.ndarray, rho: np.ndarray) -> np.ndarray:
     :func:`parlay_payout_prob` prices, vectorized over a game's leg-by-leg matrix.
 
     Args:
-        p: Each leg's chance, shape ``(n,)``.
-        rho: Leg-by-leg correlation, shape ``(n, n)``.
+        p: Each leg's chance, strictly between 0 and 1, shape ``(n,)``.
+        rho: Leg-by-leg correlation, shape ``(n, n)``; clipped to [-1, 1].
 
     Returns:
         np.ndarray: ``(n, n)`` pair chances.

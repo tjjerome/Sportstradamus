@@ -212,11 +212,11 @@ def _build_correlation_matrices(game_df, game_dict, c_map, team_mod_map, opp_mod
     """Per-game leg×leg correlation (C) / boost (M) matrices and the pair-value grid.
 
     Returns a :class:`GameArrays` bundling the symmetric leg matrices ``C``/``M``,
-    the pair grid ``EV`` beam search ranks leg sets by, the ``lift`` behind it (the
-    copula's chance both legs hit over their independent product), and the per-leg
-    probability / boost vectors beam search consumes. ``EV`` and ``lift`` are built
-    on each leg's lead chance: the fitted one, and the model's for a leg the fit did
-    not price.
+    the pair grid ``EV`` beam search ranks leg sets by (the copula's chance both legs
+    hit, scaled by the legs' boosts and ``M``), the ``lift`` the partner columns show
+    (that chance over the legs' independent product), and the per-leg probability /
+    boost vectors beam search consumes. ``EV`` and ``lift`` are built on each leg's
+    lead chance: the fitted one, and the model's for a leg the fit did not price.
     """
     C = np.eye(len(game_dict))
     M = np.zeros([len(game_dict), len(game_dict)])
