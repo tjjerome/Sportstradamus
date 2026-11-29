@@ -83,8 +83,7 @@ def _slate_picks(offers: pd.DataFrame, date: datetime.date, platform: str) -> li
 def _fitted_legs(offers: pd.DataFrame, platform: str) -> list[_ScoredLeg]:
     """One leg per row of ``offers`` the fit priced, at its ``Fit Prob``.
 
-    The fit wants both sides posted, so a row with one side posted has no fitted chance
-    and makes no leg.
+    A side the app does not post gets no price from ``live_fit.score``, so its row makes no leg.
     """
     out = []
     for i, row in offers.dropna(subset=["Fit Prob"]).reset_index(drop=True).iterrows():

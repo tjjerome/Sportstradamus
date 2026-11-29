@@ -92,7 +92,7 @@ def leg_field_float(leg: Mapping, field: str, default: float = 0.0) -> float:
 def is_priced(leg: Mapping) -> bool:
     """Whether the EV fit priced the leg — the star-vs-the-rest split the constellation
     draws on. Runs on either a canonical leg or a raw current_offers row via leg_field;
-    a one-sided rung, and a leg stored before the fit existed, read as not priced.
+    a leg stored before the fit priced it reads as not priced.
     """
     return bool(pd.notna(leg_field(leg, "ev")))
 

@@ -88,8 +88,8 @@ Max slip adds the payout it breaks even at ("worth a bet if the app pays at leas
 assume 3.50x)", `1 / joint`), for the owner to hold the app's real payout against; with two
 legs from one game it adds that the value is unproven until that check, since the app cuts a
 same-game entry by its own read of how the picks hit together. A slip holding a leg the fit did
-not price names that leg (only one side of it is posted) and shows its Model EV alone: no
-joint, no dials, stake 0; it can still be locked.
+not price (one saved while a lone side had no price) names that leg and shows its Model EV
+alone: no joint, no dials, stake 0; it can still be locked.
 
 Save slip → `data/runtime/user_slips.parquet`; `reflect` grades pending slips nightly; graded
 slips appear on Receipts ("your record vs the model's"). Both platforms price off a real pooled

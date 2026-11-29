@@ -237,16 +237,21 @@ def test_an_offer_is_priced_in_its_own_platforms_stratum_of_the_table(fit_path):
     assert on_underdog[0]["Fit Prob"] == pytest.approx(0.5)
 
 
-def test_a_record_with_one_side_posted_gets_its_book_stamp_and_no_fit():
+def test_a_record_with_one_side_posted_gets_its_book_stamp_and_a_price():
     ladder = _Ladder({("NHL", "shots", DAY): _rungs([("Ann", "dk", 2.5, 0.60, 10)])})
-    records = [_record("Ann", "Over", boost_under=0.0)]
+    records = [_record("Ann", "Over", boost_under=0.0), _record("Bob", "Under", boost_under=0.0)]
 
     stamp_records(records, "Underdog", SCORED_AT, ladder)
 
-    (record,) = records
-    assert (record["Book Class"], record["Book Count"]) == ("A", 1)
-    assert record["Book Prob"] == pytest.approx(0.60)
-    assert np.isnan([record["Fit Prob"], record["Fit Prob Low"], record["EV"]]).all()
+    posted, unposted = records
+    assert (posted["Book Class"], posted["Book Count"]) == ("A", 1)
+    assert posted["Book Prob"] == pytest.approx(0.60)
+    # Before a fit the lone side returns one over what the app books on its two-sided offers.
+    assert posted["EV"] == pytest.approx(1 / (1 + live_fit.LONE_SIDE_OVERROUND["Underdog"]))
+    assert posted["Fit Prob"] == pytest.approx(posted["EV"] / UNDERDOG_BOOST_BASELINE)
+    # The model took the side the app does not post: nothing to price.
+    assert np.isnan([unposted["Fit Prob"], unposted["Fit Prob Low"], unposted["EV"]]).all()
+    assert not unposted["Pick"]
 
 
 def test_the_stamp_adds_its_columns_and_changes_no_key_a_record_already_had():
@@ -476,6 +481,6 @@ def test_each_game_date_league_and_pick_kind_ranks_its_own_picks(fit_path):
 
 def test_an_offer_the_fit_does_not_price_is_no_pick_on_a_slate_with_places_to_spare(fit_path):
     _model_led_fit(fit_path)
-    unpriced = _record("one side posted", "Over", win_prob=0.9, boost_under=0.0) | {"Team": "T0"}
+    unpriced = _record("side not posted", "Under", win_prob=0.9, boost_under=0.0) | {"Team": "T0"}
 
     assert _picks([unpriced, *_ranked(3)]) == [False, True, True, True]

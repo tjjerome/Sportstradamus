@@ -24,8 +24,8 @@ def stamp_records(records: list[dict], platform: str, scored_at: pd.Timestamp, a
     The book columns are ``book_stamp.stamp``'s: the sportsbooks' weighted consensus at the
     record's own line, for the side its ``Bet`` names. The next three are
     ``live_fit.score``'s, read off the nightly fit table: before the first table exists every
-    offer prices at the app's own fair price, and a record with one side posted gets NaN.
-    ``Pick`` is ``live_fit.picks``' flag: the players with the highest ``EV`` on each
+    offer prices at the app's own fair price, and a record whose side the app does not post
+    gets NaN. ``Pick`` is ``live_fit.picks``' flag: the players with the highest ``EV`` on each
     league's game date, per pick kind, as many as the slate has places.
 
     Args:

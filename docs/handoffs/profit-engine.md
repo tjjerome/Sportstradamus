@@ -130,6 +130,10 @@ dates only and prints the fit check. A correct build prints:
    freshest book quotes available" (owner, 11-29). The 90-minute cutoff is gone. The 8-hour
    bound is the build's choice, not the owner's word, and waits on the owner's call: read at
    any age the picks returned 4.6 points less [+1.9, +7.2] (§5.1).
+10. Every side the app posts carries an EV: "why are there rows with blank EV in the board?
+    that shouldn't be the case. even if the book odds are stale I still want an honest EV
+    there" (owner, 11-29). An offer with one side posted is priced from that side's payout
+    less the overround the app books on its two-sided offers (§5.1).
 
 `stat_meta.json` stays the owner's to commit.
 
@@ -146,6 +150,10 @@ that the Over hits:
                + w_fb    * (logit(model's P)   - logit(app's fair price))    a withheld cell
 
 - **App's fair price**: the posted pair of payouts with the cut removed; one half on an even pick.
+  A lone side (the app posts no other) has the app's own overround taken off its implied
+  chance: the mean the app books on its two-sided offers, 16.1 % on Underdog's modified
+  payouts and 12.6 % on Sleeper (`live_fit.LONE_SIDE_OVERROUND`). The two numbers were
+  measured over 2026-10-09 to 11-28; the nightly fit does not re-measure them yet.
 - **Book price**: the sportsbooks' weighted consensus at the app's exact line
   (`book_consensus`; §7, M1): the weighted mean of the books' prices there in the prop's
   newest poll, as the scoring run saw it, read off the archive's `ladder` table (which holds
@@ -164,9 +172,11 @@ that the Over hits:
   legs that carry its term: scaled by every leg, a term few legs carry (`w_fb` in a league with
   few withheld cells) is held too loosely and overfits them. Below 400 settled legs, counted
   over the app's kinds, a fit is not used and the leg takes that no-evidence value: zero edge,
-  on purpose. An offer with one side posted has no fair price and gets no EV: a third of
-  history's rows, nearly all alternate rungs, and on one in five of them (7 % of all rows,
-  mostly Sleeper's) the posted side is the model's.
+  on purpose. An app's lone sides are a kind of their own, fitted apart from its two-sided
+  offers with a slope and weights of their own, so no two-sided price reads them. A third of
+  history's rows hold one side, nearly all alternate rungs, and on one in five of them (7 %
+  of all rows, mostly Sleeper's) the posted side is the model's; on the rest the model's
+  side is not posted and has no price.
 - The fit has no level of its own (owner, 11-29: no bias term). A side's fitted chance moves
   off the app's fair price only as far as the books and the model move it, so a lean on the
   board is a lean in its sources (the read is below).
@@ -250,6 +260,41 @@ Without it as well, log loss rises by 3.4 [+0.3, +6.4], by 5.0 [+1.7, +8.4] on U
 modified payouts, whose picks lose 4.8 points [−8.6, −1.3]: the fair price takes the app's
 cut off both sides in proportion, which misstates a favourite against a longshot. A hold
 model that splits the cut by price would put that in the price itself; it is not read yet.
+
+A lone side had no EV until 2026-11-29: the fit read no fair price in one payout, and 685 of
+the 4,902 rows on prod's 19:20Z board listed blank, Sleeper's 652 of them, every one an Over
+with no Under posted. The cut the record supports is the overround the app books on its
+two-sided offers. Over the 51 game dates to 11-28 the lone sides the model took (20,838 settled) hit
+.85 to .89 of their implied chance in every payout band on Sleeper, a return of −11 % to
+−15 %, where Sleeper's two-sided offers carry an overround of 12.6 % and Underdog's modified
+payouts 16.1 %. Walked over the fit's 33 dates (16,652 lone sides scored; the lane's
+`research/onesided/`):
+
+- **The overround is the price.** A lone side priced at its payout less that overround,
+  nothing fitted, says it returns 0.888 and returned 0.880 [0.869, 0.892]. With no overround
+  taken off, the fit says 0.95 to 1.00 on legs that returned 0.87 to 0.88, and its log loss
+  per 10,000 is 246 worse [+192, +304].
+- **Fitted apart, the weights are nil so far.** On the lone sides the NBA's Sleeper model
+  weight is −0.01 to 0.04 (standard errors .02 to .04) and the fitted price says 0.885 where
+  they returned 0.879 [0.868, 0.890]: log loss −0.6 [−3.4, +2.3] against the price alone. It
+  reads true on the NBA's Sleeper sides (0.885 against 0.879 [0.865, 0.893]) and low on the
+  NHL's (0.891 against 0.939 [0.910, 0.968]); the NBA's 296 on Underdog returned 0.817
+  [0.749, 0.894] against 0.861, each Underdog stratum under the fit's floor of 400 legs.
+- **Inside the app's fit they help nothing.** As one more kind of the app's fit, or mixed
+  into its kinds, the lone sides' log loss is no better (+0.7 [−2.4, +3.8] either way) and a
+  two-sided price moves by up to .05 for no gain (−0.0 [−0.2, +0.2]). Apart, no two-sided
+  price moves: 1e-16 at most over 122,627 offers.
+- **The picks.** Lone sides compete for their app's places, Underdog's among the modified
+  payouts. The picks then hold 58 of them in 1,956 and returned −0.5 % against −1.1 %
+  (+0.6 points [−0.1, +1.4]); the 58 returned +3.9 % [−12.0, +20.1] and the picks they
+  displaced −16.4 %. Places of their own were read and dropped: 892 more picks at −7.4 %
+  [−11.4, −3.2], 2.0 points off the picks' return [−3.7, −0.1].
+- **Entries and stories: not read on money.** A lone side enters a game's pool like any
+  priced leg (§5.3). Rehearsed on prod's 15:20Z board of 11-29: priced with the stored table,
+  which held no lone row, 2 of the 1,103 pool legs are lone sides and no entry holds one;
+  priced with that night's table, 15 of the 705 entries hold one, all Sleeper's in the NBA,
+  and they claim more than the rest (median 1.25 against 1.05), as do 3 of 272 stories. What
+  such an entry returns is not read.
 
 The stamp dropped a quote more than 90 minutes old until 2026-11-29, which left whole boards
 with no book price: every offer of that day's 02:20Z board was class C, and every NFL offer of
@@ -343,9 +388,8 @@ filtered on the model's claim: the story menu's edge floor, the entry search's c
 floors, the leg-pool floors and the pick'em filter's thresholds are gone.
 
 - **Legs.** The board lists legs by `EV`, and the slate's picks (below) are the legs it
-  recommends. A rung with one side posted carries no EV (§5.1), so it is never a pick, though on
-  7 % of rows the model's side is the only one posted: it lists after the legs EV ranks, by
-  `Model EV`, with no stake.
+  recommends. A lone side carries its EV (§5.1) and competes for its app's places, Underdog's
+  among the modified payouts; it has no places of its own.
 - **Same-game entries** (`prediction.correlation.find_correlation`,
   `prediction.parlay.beam_search_parlays`). A game's pool is its priced legs by `EV`, at most 2 a
   player, 12 a team and 24 a game. The beam ranks a leg set by its pairs: a pair's value is

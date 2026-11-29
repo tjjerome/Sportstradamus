@@ -106,7 +106,7 @@ def star_label(leg: Mapping) -> str:
 def node_info(leg: Mapping) -> dict:
     """Everything a node carries: its caption, team, numbers, hover text and card.
 
-    ``ev`` is the fitted EV, None on a leg the fit did not price (one side posted);
+    ``ev`` is the fitted EV, None on a leg stored before the fit priced it;
     ``model_ev`` is the model's own claim, its win chance times the payout. The hover
     leads with the fitted win chance and EV and gives the model's beside them, and
     ``card`` is what the component's hover card reads from ``customdata`` after the

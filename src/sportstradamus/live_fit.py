@@ -4,8 +4,9 @@ A penalized logistic fit per league, app and class of sportsbook coverage gives 
 offer's Over hits: the app's fair price, moved by the books' and the model's disagreement with
 it. Each pick kind has its own slope on the app's price, an app's kinds share the weights on
 the books and the model, and a registered model change earns its own model weight from its
-date. The fit has no level of its own, so an offer leans only as far as its sources do
-(docs/handoffs/profit-engine.md 5.1; the estimator and its evidence are
+date. A lone side, the only one the app posts, is priced from its payout less the app's
+overround and fitted apart. The fit has no level of its own, so an offer leans only as far as
+its sources do (docs/handoffs/profit-engine.md 5.1; the estimator and its evidence are
 docs/archive/researcher_ev_fit.md and researcher_ev_fit_revision.md). ``fit`` estimates the
 table, ``score`` prices offers with it on the side the model took, and ``walk_forward`` prices each
 game date from earlier dates only. ``fit_gain`` and ``ev_bands`` read priced offers against their
@@ -56,6 +57,11 @@ EV_BAND_EDGES: tuple[float, ...] = (0.0, 0.9, 0.94, 0.97, 1.0, np.inf)
 # place a team. Walk-forward, those picks returned -3.5 % a leg where the board's 5 %-edge rule
 # returned -8.4 %, and three places a game -7.5 % (docs/handoffs/profit-engine.md 5.3).
 PICKS_PER_SLATE = 10
+# The overround each app books on its two-sided offers (Underdog's on its modified payouts),
+# taken off a lone side's implied chance: the mean over the settled offers of 2026-10-09 to
+# 11-28. Walk-forward, the lone sides priced this way returned 0.88 where the price said 0.89
+# (docs/handoffs/profit-engine.md 5.1).
+LONE_SIDE_OVERROUND: dict[str, float] = {"Underdog": 0.161, "Sleeper": 0.126}
 
 FIT_COLS: list[str] = [
     "league",
@@ -77,7 +83,7 @@ SCORE_COLS: list[str] = ["Fit Prob", "Fit Prob Low", "EV"]
 GAIN_COLS: list[str] = ["league", "kind", "n_legs", "n_dates", "gain", "gain_lo", "gain_hi"]
 BAND_COLS: list[str] = ["band", "n_legs", "says", "paid", "paid_lo", "paid_hi"]
 
-_GROUP = ["League", "Platform", "Book Class"]
+_GROUP = ["League", "Platform", "Lone", "Book Class"]
 _SLATE = ["League", "Date", "Platform"]
 # Probabilities are clipped this far inside (0, 1) before the logit.
 _PROB_EPS = 1e-3
@@ -96,10 +102,10 @@ def _logit(prob) -> np.ndarray:
 
 
 def pick_kind(offers: pd.DataFrame) -> np.ndarray:
-    """Each offer's pick kind, the fit's stratum of payout structure.
+    """Each offer's pick kind, the payout structure its picks compete in.
 
     Off Underdog it is the platform's name in lower case; on Underdog ``underdog_even`` when
-    both sides pay the same and ``underdog_modified`` when they do not.
+    both sides pay the same and ``underdog_modified`` when they do not, a lone side among them.
     """
     platform = offers["Platform"].to_numpy(str)
     # Even when both sides pay the same: the fair price is one half on every such offer.
@@ -113,16 +119,25 @@ def pick_kind(offers: pd.DataFrame) -> np.ndarray:
 def _terms(offers: pd.DataFrame) -> pd.DataFrame:
     """Each offer's stratum, the app's fair logit of its Over (``x0``) and the fit's regressors.
 
-    An offer with one side posted has no fair price, so its ``x0`` and slope are NaN. A
-    regressor an offer does not carry is zero: the book term without a book at the line, the
-    withheld weight on a served row and the model weight on a withheld one.
+    Two posted sides share the app's cut in proportion. A lone side, the other one unposted,
+    has ``LONE_SIDE_OVERROUND`` taken off its implied chance, and its offers are a kind of their
+    own (``<app>_lone``), fitted apart from the app's two-sided ones. With neither side
+    posted ``x0`` and the slope are NaN. A regressor an offer does not carry is zero: the
+    book term without a book at the line, the withheld weight on a served row and the model
+    weight on a withheld one.
     """
-    payout_over = offers["Payout Over"].to_numpy(float)
-    payout_under = offers["Payout Under"].to_numpy(float)
-    posted = (payout_over > 0) & (payout_under > 0)
-    implied_over = 1 / np.where(posted, payout_over, np.nan)
-    implied_under = 1 / np.where(posted, payout_under, np.nan)
-    x0 = _logit(implied_over / (implied_over + implied_under))
+    implied_over = 1 / offers["Payout Over"].where(offers["Payout Over"] > 0).to_numpy(float)
+    implied_under = 1 / offers["Payout Under"].where(offers["Payout Under"] > 0).to_numpy(float)
+    lone = np.isnan(implied_over) != np.isnan(implied_under)
+    booked = 1 + offers["Platform"].map(LONE_SIDE_OVERROUND).to_numpy(float)
+    x0 = _logit(
+        np.select(
+            [np.isnan(implied_under), np.isnan(implied_over)],
+            [implied_over / booked, 1 - implied_under / booked],
+            implied_over / (implied_over + implied_under),
+        )
+    )
+    platform = offers["Platform"].to_numpy(str)
     over = offers["Bet"].eq("Over").to_numpy()
     win_prob = offers["Win Prob"].to_numpy(float)
     book_prob = offers["Book Prob"].to_numpy(float)
@@ -132,8 +147,11 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "League": offers["League"].to_numpy(),
-            "Platform": offers["Platform"].to_numpy(),
-            "Kind": pick_kind(offers),
+            "Platform": platform,
+            "Lone": lone,
+            "Kind": np.where(
+                lone, np.char.add(np.char.lower(platform), "_lone"), pick_kind(offers)
+            ),
             "Book Class": offers["Book Class"].to_numpy(),
             "x0": x0,
             "a1": x0,
@@ -189,13 +207,13 @@ def fit(
     """The fit table: one row per league, pick kind and book class.
 
     ``offers`` is settled (``Result`` Over or Under, ``Date`` its game date); the caller cuts
-    the window. Offers with one side posted, or no ``Win Prob``, are left out.
+    the window. Offers with neither side posted, or no ``Win Prob``, are left out.
 
-    One fit runs per league, app and book class holding ``MIN_FIT_LEGS``: every pick kind of
-    the app has its own slope and the kinds share the three weights, so a thin kind is priced
-    with weights its app earned there. A term whose regressor is zero on every row is not
-    fitted and reads NaN: an even pick has no slope, a class without a book at the line no
-    book weight.
+    One fit runs per league, app and book class holding ``MIN_FIT_LEGS``, an app's lone sides
+    fitted apart from its two-sided offers. Every pick kind of the app has its own slope and
+    the kinds share the three weights, so a thin kind is priced with weights its app earned
+    there. A term whose regressor is zero on every row is not fitted and reads NaN: an even
+    pick has no slope, a class without a book at the line no book weight.
 
     ``changes`` are the registered model changes, each a ``league`` and the first game ``date``
     its changed models scored. In that league's fits the served legs from the date on carry a
@@ -218,7 +236,7 @@ def fit(
         Date=offers.loc[usable, "Date"].to_numpy(),
     )
     rows = []
-    for (league, _, book_class), legs in terms.groupby(_GROUP):
+    for (league, _, _, book_class), legs in terms.groupby(_GROUP):
         if len(legs) < MIN_FIT_LEGS:
             continue
         kinds = legs["Kind"].to_numpy()
@@ -288,7 +306,7 @@ def score(offers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
     """Price each offer on the side ``Bet`` names, from a ``fit`` table.
 
     An offer whose league, kind and class has no row in ``table`` takes the no-evidence
-    value, the app's fair price, with no interval. One with a side unposted has no fair
+    value, the app's fair price, with no interval. A side the app does not post has no
     price and gets NaN.
 
     Returns:
@@ -314,13 +332,14 @@ def score(offers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
         cov = np.reshape(fitted.cov, (len(names) + retired,) * 2)[retired:, retired:]
         variance[in_stratum] = np.einsum("ij,jk,ik->i", design, cov, design)
     over = offers["Bet"].eq("Over").to_numpy()
-    side_eta = np.where(over, eta, -eta)
+    payout = np.where(over, offers["Payout Over"], offers["Payout Under"])
+    side_eta = np.where(payout > 0, np.where(over, eta, -eta), np.nan)
     prob = expit(side_eta)
     return pd.DataFrame(
         {
             "Fit Prob": prob,
             "Fit Prob Low": expit(side_eta - LOWER_BOUND_Z * np.sqrt(variance)),
-            "EV": prob * np.where(over, offers["Payout Over"], offers["Payout Under"]),
+            "EV": prob * payout,
         },
         index=offers.index,
     )

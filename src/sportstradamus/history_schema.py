@@ -120,7 +120,7 @@ DECISION_COLS = [
     "Book Class",
     # When the newest quote behind Book Prob was observed.
     "Book Observed At",
-    # The fitted chance that the Bet side wins (live_fit.score); NaN when one side is unposted.
+    # The fitted chance that the Bet side wins (live_fit.score); NaN when that side is unposted.
     "Fit Prob",
     # The one-sided 95 % lower bound on Fit Prob.
     "Fit Prob Low",

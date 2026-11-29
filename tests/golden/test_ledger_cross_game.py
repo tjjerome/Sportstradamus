@@ -605,18 +605,18 @@ def test_every_pool_prices_and_records_a_leg_at_its_fitted_chance(build) -> None
 
 @pytest.mark.parametrize("build", _BUILDERS)
 def test_leg_without_a_fitted_chance_never_enters_a_candidate(build) -> None:
-    """The fit wants both sides posted. A record with one side posted has no fitted chance,
-    and neither has the unposted side's record, which carries a zero multiplier."""
-    one_sided = _offer_row("One Side", "BOS/MIA", fit_prob=float("nan"))
+    """A record the fit gave no price makes no leg, and neither does the record of a side
+    the app does not post, which carries a zero multiplier."""
+    unpriced = _offer_row("No Price", "BOS/MIA", fit_prob=float("nan"))
     offers = _offers_df(
         [_offer_row(f"Player {i}", f"G{i}A/G{i}B") for i in range(3)]
-        + [one_sided, one_sided | {"Bet": "Under", "Boost": 0.0}]
+        + [unpriced, unpriced | {"Bet": "Under", "Boost": 0.0}]
     )
 
     candidates = build(offers, DATE, "morning")
 
     assert {c.entry_size for c in candidates} == {2, 3}
-    assert all("One Side" not in c.players for c in candidates)
+    assert all("No Price" not in c.players for c in candidates)
 
 
 @pytest.mark.parametrize("build", _BUILDERS)

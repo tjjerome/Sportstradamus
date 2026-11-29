@@ -73,9 +73,10 @@ def test_build_leg_carries_the_fit_and_the_pick_flag():
 
 
 def test_a_leg_the_fit_did_not_price_reads_none_and_is_no_pick():
-    # One side posted: the stamp leaves NaN. A snapshot older than the stamp has no column.
-    one_sided = {**OFFER_ROW, "Fit Prob": float("nan"), "EV": float("nan"), "Pick": False}
-    for row in (one_sided, OFFER_ROW):
+    # A leg stored before the fit priced it holds a blank stamp, and a snapshot older than
+    # the stamp has no column.
+    blank = {**OFFER_ROW, "Fit Prob": float("nan"), "EV": float("nan"), "Pick": False}
+    for row in (blank, OFFER_ROW):
         leg = build_leg(row)
         assert leg["fit_prob"] is None and leg["ev"] is None and leg["pick"] is False
 
@@ -116,12 +117,12 @@ def test_leg_field_reads_the_fit_off_a_raw_offer_row():
 
 def test_a_leg_is_priced_when_the_fit_gave_it_an_ev():
     # Neither the model's Kelly nor the board's pick flag decides: a leg under break-even
-    # that is no slate pick is still priced, and a one-sided rung is not.
+    # that is no slate pick is still priced, and a leg with a blank stamp is not.
     priced = {**OFFER_ROW, "Kelly": 0.0, "Fit Prob": 0.52, "EV": 0.93, "Pick": False}
-    one_sided = {**OFFER_ROW, "Kelly": 0.12, "Fit Prob": float("nan"), "EV": float("nan")}
+    blank = {**OFFER_ROW, "Kelly": 0.12, "Fit Prob": float("nan"), "EV": float("nan")}
     for leg in (priced, build_leg(priced)):
         assert is_priced(leg) is True
-    for leg in (one_sided, build_leg(one_sided)):
+    for leg in (blank, build_leg(blank)):
         assert is_priced(leg) is False
 
 
