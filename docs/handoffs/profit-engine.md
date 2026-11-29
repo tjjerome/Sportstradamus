@@ -279,11 +279,21 @@ floors, the leg-pool floors and the pick'em filter's thresholds are gone.
   `Model EV`, with no stake.
 - **Same-game entries** (`prediction.correlation.find_correlation`,
   `prediction.parlay.beam_search_parlays`). A game's pool is its priced legs by `EV`, at most 2 a
-  player, 12 a team and 24 a game. Per entry size the search exact-prices the first twelve
-  admissible leg sets of its beam on the fitted chances and keeps the three worth most, whether
-  or not they clear 1. A row carries `EV`, the fitted value of a unit staked and the rank key,
-  beside `Model EV`, the claim. A game can lack an entry at sizes 4 to 6 when the sets the beam
-  carries are ones the app refuses ([PARLAY_AUDIT.md](../PARLAY_AUDIT.md) §2.1).
+  player, 12 a team and 24 a game. The beam ranks a leg set by its pairs: a pair's value is
+  the Gaussian copula's chance that both legs hit (`joint.pair_joint`, the two-leg case of the
+  entry's own price) times the pair's payout modifiers. Per entry size the search exact-prices
+  the first twelve admissible leg sets of its beam on the fitted chances and keeps the three
+  worth most, whether or not they clear 1. A row carries `EV`, the fitted value of a unit staked
+  and the rank key, beside `Model EV`, the claim. A game can lack an entry at sizes 4 to 6 when
+  the sets the beam carries are ones the app refuses ([PARLAY_AUDIT.md](../PARLAY_AUDIT.md)
+  §2.1). Against the factor the pair chance replaced (`exp(ρV)·p_i·p_j`, a correction laid on
+  the independent product), on the boards of 2026-11-26 to 11-29 (64 games, both apps; each
+  grid's twelve sets priced once and its kept three a second time; intervals resample games)
+  the two grids keep the same best entry in 81 % of game-sizes; the best entry is worth +0.005
+  [+0.003, +0.007] more and the kept three +0.008 [+0.005, +0.011], most at six legs (+0.015
+  [+0.007, +0.025]), and no size on either app is worth less. The grid's order agrees with the
+  priced value at .91 where the old one agreed at .85. A best entry's shown value runs 0.004
+  above a second pricing of it (0.009 at six legs): the Monte-Carlo price that won among twelve.
 - **Stories** (`prediction/stories/menu.py`). A story's presets are its best entry of two or
   three legs (Builder) and its best larger one (Moon), both by fitted value; a game's lead story
   is the one whose Builder is worth most.
@@ -382,9 +392,64 @@ games, and a market pair's value is the mean of its slot pairs' weighted by thei
 the table the replay read. One addition: a pair resting on fewer than 30 shared games is shrunk
 toward zero by that share, as the other scopes shrink theirs. It touches the NFL's two-quarterback
 pairs early in a season (20 games at the replay's first cutoff, 29 at its third) and no pair at
-its last. **Queued:** the entry search reads it in place of the two per-team
-files, which then retire; a league-wide baseline adjusted for a game's offense and defense is
-read against it before anything more is built.
+its last. The entry search does not read it; the Lab's heat map and the combined-market
+prices do.
+
+**What is specific to a team (read, none built).** A layer for the team, for the opponent or
+for the game's context (moneyline third, total third) on top of the league-wide table was read
+on held-out games. Later games realize −0.02 to +0.04 of an opponent layer's adjustment, every
+interval on zero; over all pairs the NBA's team layer across the summer is the only one whose
+interval clears zero (+0.21 [0.05, 0.39]), and it moves a correlation by 0.005. Of a per-team
+table's departure from the league-wide value, 3 % comes true (0.03 [0.02, 0.04] in the NHL,
+0.02 to 0.03 in the NBA, 0.06 [−0.10, 0.19] in the NFL). What holds up is which role pairs
+with which, pooled over the league (the lane's `research/entries/`, read 2026-11-27).
+
+**What is specific to a player: his role (read; the build waits on the owner).** The owner's
+direction (2026-11-28) is that dependence must carry what is specific to a player's role on
+his team, which one league-wide value a market pair papers over: a quarterback's yards move
+with his top target's far more than with a fourth receiver's. In the NFL the correlation of a
+quarterback's market with a same-team catcher's rises in a straight line with the catcher's
+target share before kickoff: passing yards × receiving yards runs from .14 at a share of .05
+to .46 at .28 (ρ = .067 + 1.43 × share, on 19,891 pair-games since 2020). The share that
+serves best is the plainest, the trailing eight-game mean of the player's own game-level
+target share, which needs no teammate lookup. Fitted on games before 2025-09 and read on the
+5,332 pair-games since (94 dates; squared miss of the product of the two normal scores, less
+one league value's, ×10⁻⁴; intervals resample dates):
+
+| QB market × catcher market | Depth-slot table | Line on the share |
+|---|---|---|
+| passing yards × receiving yards | −45 [−91, +0] | −88 [−136, −46] |
+| passing yards × receptions | −6 [−46, +34] | −56 [−94, −20] |
+| completions × receptions | −7 [−58, +40] | −46 [−81, −11] |
+| completions × receiving yards | −7 [−35, +22] | −28 [−50, −8] |
+| attempts × receptions | +5 [−37, +47] | −33 [−64, −2] |
+| passing touchdowns × touchdowns | −88 [−126, −53] | −88 [−129, −48] |
+
+The line's claims come true: on passing yards × receiving yards later pairs show +0.89
+[+0.69, +1.11] of what it claims, and +0.73 [+0.50, +0.97] of what the slot table claims. A
+twenty-bin curve does no better than the line, and a pair's own history laid on the curve
+gives the gain back (+129 [−1, +251] against one league value, at a prior of eight games): a
+pair earns almost no weight of its own in a season. Two receivers of one team do not
+move together (+0.001 [−0.007, +0.009]) and move against each other once the quarterback's
+game is taken out (−.04 to −.17, more for larger shares), which a three-leg correlation matrix
+already encodes. A receiver against the lead back's rushing is zero (−.03 to −.01, intervals
+on zero), the quarterback's passing against it −.08 [−.11, −.05], and a quarterback's under
+moves his catchers as his over does, mirrored. In the NBA a passer's assists move with a
+teammate's points more the more of his assists go to that teammate (.04 to .13, and .24 on the
+few pairs past three in ten), but no table of it beats one league value on later games (the
+lane's `research/pairs/`, read 2026-11-28).
+
+**How the entry search weighs the two teams (found, not changed).** `_build_game_corr_map`
+serves the first-listed team's own pairs at 0.75 of their table value, the other team's at
+0.25, and a pair across the teams at 0.75 of the sum of the two teams' estimates of it. The
+0.25 is a leftover. With one matrix a team, each team's own pairs carried 0.75 of their own
+value plus 0.25 of how opponents' pairs had moved against the other team; the split into two
+files (`0827be85`) kept no such rows and left the second team with the 0.25 alone. Its pairs
+are served at a third of the first team's, and which team is first is the order of the day's
+offers: Seattle's quarterback with his first receiver, 0.30 in the table, is served at 0.23
+or at 0.08. Lifting the 0.25 to 0.75 on the per-team tables would also triple the noise the
+second team's pairs carry, so the fix belongs with the role build: both teams at one strength
+on pooled values, and a cross pair at the mean of its two estimates.
 
 ### 5.4 Stacks: "bet if the app pays at least X"
 
