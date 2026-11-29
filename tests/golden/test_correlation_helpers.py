@@ -15,7 +15,7 @@ different determinism:
 
 * **parlay_df** depends on ``beam_search_parlays`` → SciPy's multivariate-normal
   CDF, which uses a randomized (unseeded) Genz–Bretz estimator whenever the leg
-  correlation submatrix is non-diagonal — so exact parlay EVs are *not*
+  correlation submatrix of three or more legs is non-diagonal — so exact parlay EVs are *not*
   reproducible run to run. We therefore only assert parlay-assembly *structure*
   (non-empty, well-formed columns, plausible bet sizes) on a synthetic WNBA
   slate. The parlay engine's numeric output is pinned separately, on identity
@@ -25,7 +25,7 @@ different determinism:
 The kernel unit tests below (`_leg_pair_corr_boost`, `_build_correlation_matrices`)
 drive a *real* ``c_map`` built from the NBA parquet via ``_build_game_corr_map``,
 so the correlation arithmetic is pinned on real values with no SciPy randomness: the
-pair chance's oracle is SciPy's two-dimensional CDF, which is deterministic.
+pair chance's oracle is SciPy's bivariate normal CDF, which is deterministic.
 """
 
 from __future__ import annotations
