@@ -444,6 +444,18 @@ keyed by each leg's position and market.
   table says +.03 to +.10 for pairs that show +.20 to +.40. The committed table, fitted
   through 2026-11-15, reads −11.2 [−34.5, −3.5] against no correlation on the six dates after
   it.
+- **Money**, report-only. Three searches of the same NFL boards (14 graded dates, 69 games,
+  about 1,620 graded same-game entries a search; paid per 1 staked at the payout rules the
+  engine assumes, §5.4; intervals resample games): on the per-team tables the search claimed
+  1.045 and paid 1.076 [0.829, 1.365], on the model (fitted on pairs before 2026) 0.984 and
+  0.794 [0.586, 1.052], with no correlation 0.859 and 0.685 [0.528, 0.859]. The model's search
+  paid 0.282 [0.012, 0.577] less than the per-team one through the legs each reused, not
+  through dependence: the bets paired inside their entries agree .511 and .510 of the time
+  (.501 if independent), while the reused legs hit +0.021 above their fitted chance in the
+  per-team search and −0.018 below it in the model's. At no leg luck (a game's paid regressed
+  on its legs' hit less fitted chance, read at zero) the three pay 0.886 [0.713, 1.084],
+  0.897 [0.722, 1.095] and 0.703 [0.600, 0.808]: same-game NFL entries return about 0.89
+  under either table, and the model's claim sits nearer it.
 - **What it says** (ρ). A quarterback's passing yards with his own receiver's receiving
   yards: .30 at a target share of .10, .37 at the mean share (.175), .44 at .25, .48 at .30;
   with his tight end's: .28 at .08, .35 at .14, .41 at .20. His passing touchdowns with a
@@ -471,31 +483,90 @@ are served at a third of the first team's, and which team is first is the order 
 offers. Lifting the 0.25 to 0.75 on the per-team tables would also triple the noise the
 second team's pairs carry, so the weights go with each league's pair table and not before it.
 
-**The other leagues (read; builds queued).** The same every-pair read on each league's settled
-props at posted lines (one constant a cell shrunk toward zero, against no correlation, each
-fifth of the dates held out in turn; log loss ×10⁻⁴ a pair):
+**The other leagues (read; one build queued).** Their roles are less defined than the NFL's,
+so the reads below ask what a pair table can key on there: each league's settled props at
+posted lines under the pair model's own likelihood (log loss ×10⁻⁴ a pair against no
+correlation, negative better, intervals resampling dates). The teammate and opponent columns
+hold each fifth of the dates out in turn. The entry-search columns score every posted pair of
+two players' legs on this season's boards where the search builds its matrix (the NHL and NBA
+on 33 dates, the NFL on 14): a table pooled over the league and fitted on earlier pairs, and
+the per-team tables as served. The NHL's pooled table there keys on the listed position,
+since serving cannot label a power-play unit yet.
 
-| League | Pairs | Teammates | Opponents | Where the dependence sits |
-|---|---|---|---|---|
-| NHL | 14.6 M | −14.9 [−16.5, −13.2] | −3.1 [−3.6, −2.6] | Linemates (a center with a wing −24.4) and power-play points (.43 to .50); a goalie against the opposing skaters (−56 to −99) |
-| MLB | 81.1 M | −13.5 [−14.6, −12.5] | −7.3 [−7.8, −6.9] | A batter against the opposing pitcher (−70 to −106); nearby lineup slots (−23 to −31; a batter's runs with the RBI of the batter two slots on, .45) |
-| NBA | 7.5 M | +0.8 [+0.3, +1.3] | +1.8 [+1.4, +2.3] | Nothing by position: the strongest teammate cells are .10 to .14, and thirds of minutes, usage, shot, assist or rebound share cost more |
-| WNBA | 1.0 M | −0.1 [−2.6, +2.2] | +3.7 [+2.1, +5.3] | A guard's assists against a big's scoring (.17 to .20) |
+| League | Pairs | Teammates | Opponents | Entry search: pooled table | Entry search: per-team tables |
+|---|---|---|---|---|---|
+| NFL | 2.2 M | −24.7 [−28.0, −21.7] | −3.8 [−4.9, −2.8] | −13.8 [−24.1, −5.5] | +6.2 [+0.3, +11.2] |
+| NHL | 14.6 M | −17.9 [−19.8, −16.2] | −3.0 [−3.4, −2.6] | −16.7 [−21.1, −11.9] | +16.2 [+12.5, +19.9] |
+| NBA | 7.5 M | −1.1 [−1.4, −0.8] | −0.1 [−0.2, −0.0] | −0.4 [−0.8, −0.0] | +37.1 [+34.0, +39.9] |
+| MLB | 81.1 M | −13.5 [−14.6, −12.5] | −7.3 [−7.8, −6.9] | boards return in the spring | |
+| WNBA | 1.0 M | +2.2 [−0.5, +4.8] | +0.5 [−0.4, +1.4] | boards return in May | |
 
-One player's two markets gain in every league (−750 to −1,020), which no entry uses. The NHL
-and MLB take the NFL build as it stands: their market kinds, a fit, and the same acceptance
-test against what the per-team tables serve (the NHL on this season's boards; MLB on held-out
-seasons of real-line pairs until its boards return in the spring). Each role key is then
-tested as the NFL's share was, one mechanism at a time and kept only if it gains held out: in
-the NHL a shared line or power-play unit, which a player's own share of ice time, shots or
-power-play time does not capture (−0.7 at most); in MLB the distance between two lineup
-slots. In the NBA and WNBA a position is not a role, so the
-cell is the wrong key and the candidates are structural: a factor every leg of a game shares
-(pace, the total, overtime), the split of a fixed pool inside a team (shots, rebounds,
-assists, by the two players' shares), and a passer's assists with the points of the teammates
-he feeds (.04 to .13, and .24 where three in ten of his assists go to one man). Each is fitted
-by the same likelihood on the same pairs and judged by the same test before any of it serves
-(the lane's `research/pairs/`, read 2026-11-28).
+- **The per-team tables lose to no correlation in every league in season.** In the NBA their
+  outer bands claim ±.37, and the two bets of a pair land on the same side +0.004 to +0.005
+  more often than independent bets in every band of the claim: no information, sign or size.
+  In the NHL their claims come true at two fifths of their size or less, and across the two
+  teams they cost +34.7 [+30.0, +39.6].
+- **Pooling follows each league's own spread.** Two levels fit all of them: a market pair's
+  constant with roles pooled, then the role cell around it. A constant keeps
+  information · τ² / (information · τ² + 1) of itself, τ the spread of that level's real
+  constants in its scope; a level with no spread adds nothing. Between teammates the cells
+  spread .07 around their market pairs in the NFL, .06 in the NHL and nothing in the NBA,
+  where one constant a market pair is the whole table. With no league-specific number the
+  rule matches the best hand-picked strengths in the NHL and NBA and gives up 0.4 [0.2, 0.7]
+  between NFL teammates (the table's first two columns; MLB's are cells at a fixed 300).
+- **Roles.** NHL: forward or defenseman with the power-play unit (a skater's share of his
+  team's power-play time over his last eight games: .45 or more the first unit, .15 or more
+  the second), goalies apart; the unit gains −2.9 [−3.5, −2.3] between teammates over the
+  listed position, depth by ice time −0.8. That table reads teammates' power-play points with
+  each other at .42 to .49 and an opposing skater's points with the goalie's fantasy score at
+  −.40 to −.42, the goalie stack of §5.4, which the search then prices itself. NBA and WNBA:
+  none; the listed position, depth by minutes and place on the team in the leg's own stat
+  each cost or tie one constant a market pair. MLB: the lineup slot and the starting pitcher.
+- **Two players' own record is too thin to serve.** An offset the same two teammates earned
+  on earlier dates, on top of the table: across duos its real spread is within noise of zero
+  in the NBA (.035 [−.023, .057]), NFL and WNBA, and serving it costs. In the NHL it is real
+  and small (.044 [.031, .055]) and adds −0.2 to −0.4 to a table worth −17.9. What is
+  specific to two players has to come through a measured link, as the NFL's target share does.
+- **The NBA's link is the pass.** From play-by-play (who assisted whose basket; 1,519 stored
+  games), a passer's assists prop against a teammate's points, field goals or threes
+  (138,919 settled pairs) lands on the same side +0.008 more often than independent props
+  when he has fed that teammate under 0.3 assists a game over his last 15, +0.027 at 0.6 to
+  1.0 and +0.047 [+0.024, +0.069] at 1.5 or more. As a slope on feeds a game the pair gains
+  −1.07 [−2.00, −0.14] over its constant, the correlation running from .02 at no feeds to
+  .10 at 1.1 a game. The reversed pass adds nothing beside it, nor does the link under the
+  passer's rebounds (−0.14 [−0.77, +0.48]) or points. Elsewhere two NBA players sit near
+  independence: two scorers land together 0.02 to 0.03 less often when one is the fourth
+  option or lower, the two lead passers 0.03 less, rebounders and opponents no differently,
+  which also closes a factor the whole game shares.
+
+*The build* is one for every league. (1) `pair_correlation.fit` takes the two levels and the
+spread rule in place of the hand-made market kinds and the fixed 300, on pairs collapsed to
+counts: a prop's chance takes one of ten values a market, so a pair is its cell, its two
+tenths and its four outcomes, and the NHL's 14.6 M pairs become about 500,000 rows with
+nothing lost. The NFL moves onto it when its registered acceptance shows no loss, and
+`MARKET_TYPES` and the kind groups then retire. (2) A league's role is one function of the
+listed position and the player's trailing shares going into the game (what `ROLE_SHARES`
+reads today), called by the fit and by serving in place of serving's digit-stripped slot. (3)
+A slope stays a per-group option; the NBA's needs one `PlayByPlayV3` call a finished game in
+the NBA update. (4) Serving keeps its lookup: the cell, else its market pair's constant, else
+zero. A league with a table stops reading its per-team tables; when all five have one,
+`_build_game_corr_map`, `_team_tables` and the per-team parquets retire, and
+`corr_market_summary.parquet` keeps feeding the Lab's heat map and the combined markets.
+
+*Acceptance*, registered per league before its read, is the NFL's, through the entry search
+on boards after the table's last fitted date: the table beats what the per-team tables
+served, and beats no correlation or, where a league has nothing to find between two players,
+stays within 1 of it; by band of the served correlation the two bets agree as often as
+claimed; the three-search money replay is reported raw and at no leg luck. A table that loses
+to no correlation is not served. A role or a link is kept only if its interval against the
+table without it clears zero on held-out dates.
+
+*Order.* The NHL and NBA first and together: both are in season, their per-team tables cost
+the most, and the build is the same. The NHL takes its unit role; the NBA takes its
+market-pair table, then the pass link once play-by-play is collected. MLB before its opening
+day, accepted on held-out seasons of real-line pairs. The WNBA's table does not beat no
+correlation between two players on its two seasons; it is re-read on the NBA's form before
+its season (the lane's `research/pairs/`).
 
 ### 5.4 Stacks: "bet if the app pays at least X"
 
