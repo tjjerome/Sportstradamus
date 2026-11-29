@@ -1,10 +1,12 @@
 """Pairwise correlation scoring and parlay-construction entry point.
 
 :func:`find_correlation` takes the flat list of scored offers produced by
-:func:`process_offers`, groups them by game, looks up the pre-computed
-stratified correlation matrices (``leagues/{league}/corr_same_team.parquet`` and
-``leagues/{league}/corr_opposing.parquet``), and annotates each offer with its most
-correlated team-mate and opponent legs.  It also calls
+:func:`process_offers`, groups them by game, looks up each game's leg-pair
+correlations, and annotates each offer with its most correlated team-mate and
+opponent legs.  A league with a pair table reads them from the pair model
+(:mod:`sportstradamus.prediction.pair_correlation`); the others read the per-team
+stratified matrices (``leagues/{league}/corr_same_team.parquet`` and
+``leagues/{league}/corr_opposing.parquet``).  It also calls
 :func:`sportstradamus.prediction.parlay.beam_search_parlays` to enumerate the
 top parlay combinations.
 """
@@ -24,6 +26,7 @@ from tqdm import tqdm
 
 from sportstradamus import data
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, banned, stat_map
+from sportstradamus.prediction import pair_correlation
 from sportstradamus.prediction.ev_stamp import EV_STAMP_COLS
 from sportstradamus.prediction.joint import pair_joint
 from sportstradamus.prediction.offer_records import SCORED_RECORD_COLS
@@ -138,6 +141,66 @@ def _build_game_corr_map(
         key = (b, f"_OPP_{a}")
         c_map[key] = c_map.get(key, 0.0) + r * _OFFENSIVE_PAIR_WEIGHT
 
+    return c_map
+
+
+def _team_tables(league: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """A league's per-team correlation tables: its same-team pairs, then its opposing pairs."""
+    league_dir = pkg_resources.files(data) / "leagues" / league.lower()
+    tables = []
+    for name in ("corr_same_team.parquet", "corr_opposing.parquet"):
+        table = pd.read_parquet(league_dir / name)
+        table.rename_axis(["team", "market", "correlation"], inplace=True)
+        table.columns = ["R"]
+        tables.append(table)
+    return tables[0], tables[1]
+
+
+def _role_shares(league: str, stat_data) -> pd.DataFrame:
+    """Each player's trailing role shares through each of his games on record, oldest first.
+
+    One row a player's game: ``player``, ``date`` (as the gamelog writes it, an ISO day)
+    and the gamelog's share columns the league's pair model reads
+    (``pair_correlation.ROLE_SHARES``).
+    """
+    keys = stat_data.log_strings
+    columns = sorted(set(pair_correlation.ROLE_SHARES[league].values()))
+    log = stat_data.gamelog
+    shares = pair_correlation.trailing_shares(log, keys["player"], keys["date"], columns)
+    return shares.assign(player=log[keys["player"]], date=log[keys["date"]]).sort_values("date")
+
+
+def _model_corr_map(
+    game_df: pd.DataFrame,
+    date: str,
+    league: str,
+    table: pair_correlation.LeagueTable,
+    role_shares: pd.DataFrame,
+) -> dict[tuple[str, str], float]:
+    """One game's token-pair correlations from the league's pair model.
+
+    Keyed as :func:`_build_game_corr_map` keys a game's, so :func:`_leg_pair_corr_boost`
+    reads either: a pair of ``position.market`` tokens, the opponent's ``_OPP_``-prefixed.
+    Two tokens of one side are a player's own two markets when they share a slot and two
+    teammates' otherwise, and both teams read the one table at full strength. A player's
+    role shares are his trailing ones through his last game before ``date``.
+    """
+    before = role_shares[role_shares["date"] < date]
+    shares = before.groupby("player").tail(1).set_index("player").drop(columns="date")
+    shares = shares.to_dict("index")
+    legs = {}
+    for player, tokens in zip(game_df["Player"], game_df["cMarket"], strict=True):
+        for token in tokens:
+            slot, market = token.split(".", 1)
+            position = re.sub(r"[0-9]", "", slot).replace("_OPP_", "")
+            legs[token] = slot, pair_correlation.Leg(position, market, shares.get(player, {}))
+    c_map = {}
+    for (x, (slot_x, leg_x)), (y, (slot_y, leg_y)) in combinations(legs.items(), 2):
+        if ("_OPP_" in slot_x) != ("_OPP_" in slot_y):
+            scope = "opp"
+        else:
+            scope = "player" if slot_x == slot_y else "team"
+        c_map[x, y] = pair_correlation.correlation(table, league, scope, leg_x, leg_y)
     return c_map
 
 
@@ -540,8 +603,7 @@ def _process_league_games(
     league_df,
     league,
     platform,
-    c_same,
-    c_opp,
+    stat_data,
     team_mod_map,
     opp_mod_map,
     search_payouts,
@@ -557,13 +619,24 @@ def _process_league_games(
     matrices, annotate ``df``'s display columns, collect the per-game correlation
     slice into ``corr_sink`` (when not None), and — unless the platform/league is
     parlay-ineligible — capture the game's scoring bundle into ``story_sink``
-    (when not None) and beam-search parlays onto ``parlay_df`` (returned).
+    (when not None) and beam-search parlays onto ``parlay_df`` (returned). A game's
+    correlations come from the league's pair table where it has one, else from its
+    per-team tables.
     """
+    table = pair_correlation.tables().get(league)
+    if table is None:
+        c_same, c_opp = _team_tables(league)
+    else:
+        role_shares = _role_shares(league, stat_data)
     # Listed up front so the bar has a total.
     for game_df, team, opp, date in tqdm(
         list(_game_frames(league_df)), desc=f"Checking {league} games", unit="game"
     ):
-        c_map = _build_game_corr_map(team, opp, c_same, c_opp)
+        c_map = (
+            _build_game_corr_map(team, opp, c_same, c_opp)
+            if table is None
+            else _model_corr_map(game_df, date, league, table, role_shares)
+        )
         game_df.reset_index(drop=True, inplace=True)
         game_dict = game_df.to_dict("index")
         pool = _select_bet_offers(game_df)
@@ -742,13 +815,6 @@ def find_correlation(
         league_df = df.loc[df["League"] == league]
         if league_df.empty:
             continue
-        league_dir = pkg_resources.files(data) / "leagues" / league.lower()
-        c_same = pd.read_parquet(league_dir / "corr_same_team.parquet")
-        c_same.rename_axis(["team", "market", "correlation"], inplace=True)
-        c_same.columns = ["R"]
-        c_opp = pd.read_parquet(league_dir / "corr_opposing.parquet")
-        c_opp.rename_axis(["team", "market", "correlation"], inplace=True)
-        c_opp.columns = ["R"]
         stat_data = stats.get(league)
         team_mod_map = banned[platform][league]["team"]
         opp_mod_map = banned[platform][league]["opponent"]
@@ -771,8 +837,7 @@ def find_correlation(
             league_df,
             league,
             platform,
-            c_same,
-            c_opp,
+            stat_data,
             team_mod_map,
             opp_mod_map,
             search_payouts,

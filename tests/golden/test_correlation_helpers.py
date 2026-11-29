@@ -43,7 +43,7 @@ from scipy.stats import multivariate_normal, norm
 from sportstradamus import data
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.leg_schema import LEG_FIELDS
-from sportstradamus.prediction import correlation, parlay
+from sportstradamus.prediction import correlation, pair_correlation, parlay
 from sportstradamus.prediction.correlation import (
     _annotate_correlation_columns,
     _build_cmarket,
@@ -51,6 +51,7 @@ from sportstradamus.prediction.correlation import (
     _build_game_corr_map,
     _collect_game_corr,
     _leg_pair_corr_boost,
+    _model_corr_map,
     _resolve_player_positions,
     _select_bet_offers,
     find_correlation,
@@ -1410,3 +1411,171 @@ def test_kernel_reads_real_nba_cmap() -> None:
     rho, boost = _leg_pair_corr_boost(_leg("A", "Over", x), _leg("B", "Over", y), c_map, {}, {})
     assert rho == pytest.approx(expected)
     assert boost == 1
+
+
+# --- a league with a pair table (the pair model's game map) ------------------
+
+# A quarterback's yards run with his own receiver's, more for a receiver who sees more of
+# the targets; two quarterbacks' yards run together across the line; one receiver's catches
+# run with his own yards. Every other pair reads zero.
+_PAIR_TABLE = {
+    "cells": {
+        "team|QB|passing yards|WR|receiving yards": 0.4,
+        "opp|QB|passing yards|QB|passing yards": 0.1,
+        "player|WR|receiving yards|WR|receptions": 1.5,
+    },
+    "groups": {},
+    "slopes": {"team|QB|WR|pass|rec": {"share": "target share", "center": 0.2, "slope": 2.0}},
+}
+
+
+def _rho(eta: float) -> float:
+    return pair_correlation.RHO_MAX * np.tanh(eta)
+
+
+def _nfl_game() -> pd.DataFrame:
+    """One game's legs as the game loop holds them: the listed team, then the ``_OPP_`` side."""
+    legs = [
+        ("Arm One", "QB1.passing yards"),
+        ("Wide One", "WR1.receiving yards"),
+        ("Wide One", "WR1.receptions"),
+        ("Wide Two", "WR2.receiving yards"),
+        ("Arm Opp", "_OPP_QB1.passing yards"),
+        ("Wide Opp", "_OPP_WR1.receiving yards"),
+    ]
+    return pd.DataFrame(
+        {"Player": [player for player, _ in legs], "cMarket": [[token] for _, token in legs]}
+    )
+
+
+def _shares(rows: list[tuple[str, str, float]]) -> pd.DataFrame:
+    """Trailing target shares of (player, through his game on a date, share)."""
+    return pd.DataFrame(rows, columns=["player", "date", "target share"])
+
+
+def _pair(c_map: dict, x: str, y: str) -> float:
+    """A token pair's correlation, read in either order as ``_leg_pair_corr_boost`` does."""
+    return c_map.get((x, y), c_map.get((y, x)))
+
+
+def test_the_pair_model_scopes_a_token_pair_by_side_and_slot() -> None:
+    shares = _shares(
+        [
+            ("Wide One", "2026-09-13", 0.30),
+            ("Wide Two", "2026-09-13", 0.10),
+            ("Wide Opp", "2026-09-13", 0.30),
+        ]
+    )
+
+    c_map = _model_corr_map(_nfl_game(), "2026-09-20", "NFL", _PAIR_TABLE, shares)
+
+    # Teammates, each receiver at his own share of the targets.
+    assert _pair(c_map, "QB1.passing yards", "WR1.receiving yards") == pytest.approx(_rho(0.6))
+    assert _pair(c_map, "QB1.passing yards", "WR2.receiving yards") == pytest.approx(_rho(0.2))
+    assert _pair(c_map, "WR1.receiving yards", "WR2.receiving yards") == 0.0
+    # Opponents: the table pairs the two quarterbacks, not a quarterback with the other
+    # team's receiver.
+    assert _pair(c_map, "QB1.passing yards", "_OPP_QB1.passing yards") == pytest.approx(_rho(0.1))
+    assert _pair(c_map, "QB1.passing yards", "_OPP_WR1.receiving yards") == 0.0
+    # One player's two markets.
+    assert _pair(c_map, "WR1.receiving yards", "WR1.receptions") == pytest.approx(_rho(1.5))
+
+
+def test_the_pair_model_reads_both_teams_at_one_strength() -> None:
+    shares = _shares([("Wide One", "2026-09-13", 0.30), ("Wide Opp", "2026-09-13", 0.30)])
+
+    c_map = _model_corr_map(_nfl_game(), "2026-09-20", "NFL", _PAIR_TABLE, shares)
+
+    listed = _pair(c_map, "QB1.passing yards", "WR1.receiving yards")
+    other = _pair(c_map, "_OPP_QB1.passing yards", "_OPP_WR1.receiving yards")
+    assert other == listed == pytest.approx(_rho(0.6))
+
+
+def test_the_pair_model_takes_a_players_share_going_into_the_game() -> None:
+    shares = _shares(
+        [
+            ("Wide One", "2026-09-06", 0.10),
+            ("Wide One", "2026-09-13", 0.30),
+            # Through the game being priced, and through a later one.
+            ("Wide One", "2026-09-20", 0.50),
+            ("Wide One", "2026-09-27", 0.60),
+        ]
+    )
+
+    c_map = _model_corr_map(_nfl_game(), "2026-09-20", "NFL", _PAIR_TABLE, shares)
+
+    assert _pair(c_map, "QB1.passing yards", "WR1.receiving yards") == pytest.approx(_rho(0.6))
+    # A receiver with no game on record pairs at the cell's constant.
+    assert _pair(c_map, "QB1.passing yards", "WR2.receiving yards") == pytest.approx(_rho(0.4))
+
+
+def _nfl_offers() -> list[dict]:
+    raw = [
+        ("Arm One", "SEA", "LV", "Passing Yards", 240.5, 1, 0.56),
+        ("Wide One", "SEA", "LV", "Receiving Yards", 70.5, 2, 0.55),
+        ("Wide Two", "SEA", "LV", "Receiving Yards", 40.5, 2, 0.54),
+        ("Arm Opp", "LV", "SEA", "Passing Yards", 220.5, 1, 0.57),
+    ]
+    return [
+        {
+            "League": "NFL",
+            "Date": "2026-11-29",
+            "Team": team,
+            "Opponent": opp,
+            "Player": player,
+            "Market": market,
+            "Line": line,
+            "Boost": UNDERDOG_BOOST_BASELINE,
+            "Bet": "Over",
+            "Win Prob": chance,
+            "Market Prob": round(chance - 0.05, 4),
+            "Model EV": 1.0 + (chance - 0.5),
+            "Market EV": 1.0,
+            "Kelly": 1.0,
+            "Player position": position,
+        }
+        for player, team, opp, market, line, position, chance in raw
+    ]
+
+
+def test_find_correlation_prices_a_league_with_a_pair_table_from_it(monkeypatch) -> None:
+    """NFL has a pair table, so a game's correlations come from the model and each listed
+    player's trailing share, and the per-team tables are not opened."""
+    monkeypatch.setattr(pair_correlation, "tables", lambda: {"NFL": _PAIR_TABLE})
+    real_read = pd.read_parquet
+
+    def _no_team_tables(path, *args, **kwargs):
+        assert not str(path).endswith(("corr_same_team.parquet", "corr_opposing.parquet"))
+        return real_read(path, *args, **kwargs)
+
+    monkeypatch.setattr(pd, "read_parquet", _no_team_tables)
+    offers = _stamped(_nfl_offers())
+    stat_data = _stats_for(
+        [o["Player"] for o in offers], "snap pct short", "route participation short"
+    )
+    weeks = ["2026-11-01", "2026-11-08", "2026-11-15", "2026-11-22", "2026-12-06"]
+    stat_data.gamelog = pd.DataFrame(
+        {
+            "player display name": ["Wide One"] * 5 + ["Wide Two"] * 4,
+            "gameday": weeks + weeks[:4],
+            # Wide One's last four games before the board average 0.30; the game after it
+            # must not count.
+            "target share": [0.2, 0.3, 0.4, 0.3, 0.9, 0.1, 0.1, 0.1, 0.1],
+        }
+        # Newest first, as no gamelog promises an order.
+    ).iloc[::-1]
+    stat_data.log_strings = {"player": "player display name", "date": "gameday"}
+    corr_sink: list = []
+
+    find_correlation(
+        offers, {"NFL": stat_data}, "Underdog", contest_variant="power", corr_sink=corr_sink
+    )
+
+    rho = {
+        frozenset(leg.split("|")[0] for leg in (row["leg_a"], row["leg_b"])): row["rho"]
+        for row in corr_sink
+    }
+    assert rho[frozenset({"Arm One", "Wide One"})] == pytest.approx(_rho(0.4 + 2.0 * 0.10))
+    assert rho[frozenset({"Arm One", "Wide Two"})] == pytest.approx(_rho(0.4 - 2.0 * 0.10))
+    assert rho[frozenset({"Arm One", "Arm Opp"})] == pytest.approx(_rho(0.1))
+    assert rho[frozenset({"Wide One", "Wide Two"})] == 0.0

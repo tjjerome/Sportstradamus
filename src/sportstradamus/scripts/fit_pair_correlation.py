@@ -57,7 +57,7 @@ def settled_props(league: str) -> pd.DataFrame:
     games = pd.DataFrame(
         {
             "player": log[keys["player"]],
-            "date": log[keys["date"]].astype(str).str[:10],
+            "date": log[keys["date"]],
             "game": log[keys["game"]].astype(str),
             "team": log[keys["team"]],
         }
@@ -94,7 +94,7 @@ def settled_props(league: str) -> pd.DataFrame:
             pd.DataFrame(
                 {
                     "player": posted["Player"],
-                    "date": posted["Date"].astype(str).str[:10],
+                    "date": posted["Date"].dt.strftime("%Y-%m-%d"),
                     # The matrix numbers a position by its place in the league's list, from 1.
                     "position": posted["Player position"].map(
                         lambda slot: stat_data.positions[int(slot) - 1]
