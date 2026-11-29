@@ -145,7 +145,7 @@ Sportstradamus/
 | `offer_records.py` | `book_over_prob` (devigs the book leg into `Market EV`) and `finalize_records`, the last stage both scoring paths share: boost-aware payouts, the chosen side, per-player dedup |
 | `line_movement.py` | `build_line_movement` — one row per offer from the archive's ladder: the main line and the fair line its price implies, per poll |
 | `payouts.py` | `payout_curve_for`, `expected_payout_with_pushes`, clip constants — platform payout tables/curves |
-| `joint.py` | `parlay_payout_prob`, `psd_or_none` — Gaussian-copula joint pricing, the swappable Σ seam |
+| `joint.py` | `parlay_payout_prob`, `pair_joint` (the chance both legs of a pair hit, the grid the entry search ranks leg sets by), `psd_or_none` — Gaussian-copula joint pricing, the swappable Σ seam |
 | `stories/` | Narrative generation for the dashboard: game context, offer "why" text, parlay theses, offer details |
 | `persist.py` | Atomic parquet snapshot writers (`write_current_offers`, game corr + pair modifiers, context/stories/details, line movement) — the `current_*` snapshots the dashboard reads |
 | `feature_log.py` | `upsert_feature_log`, `prune_feature_log` — the serve-time feature log, `data/runtime/feature_log/date=YYYY-MM-DD/{LEAGUE}_{market}.parquet`: one row per scored player and game holding the frame fed to the model, its outputs before the book blend, and the decision-time book leg (row contract in the module docstring). Train/serve parity diagnostics, read by `sportstradamus admin feature-parity` and kept `FEATURE_LOG_RETENTION_DAYS`; not a dashboard input and never part of `history.parquet` |
@@ -327,7 +327,7 @@ change is about the seam.
 | Cell lifecycle | `stat_meta.json` `shipped` flag; serving a new strategy touches `stat_meta.json`, `training/baselines.py`, and the `prediction/model_prob.py` decode | model ships/demotes |
 | Target normalizations | `training/baselines.py` registry — add a slug + forward/decode pair; no pipeline edit | new target transforms |
 | Payout curves | `prediction/payouts.py` + `data/config/underdog_payouts.json`; Sleeper is a per-leg-multiplier EV path, not a table entry | every product pricer |
-| Joint pricing (Σ/copula) | `prediction/joint.py`; Σ is assembled only in `correlation.py` → `GameArrays`; consumed only via `joint.parlay_payout_prob` | parlay pricing; dashboard/stories read-only |
+| Joint pricing (Σ/copula) | `prediction/joint.py`; Σ is assembled only in `correlation.py` → `GameArrays`; consumed only via `joint.parlay_payout_prob` (an entry's price) and `joint.pair_joint` (the search's pair grid) | parlay pricing; dashboard/stories read-only |
 | Money sizing | `strategies/kelly.py` — `fractional_kelly_stake`, `joint_kelly_portfolio` | whatever stakes money sizes through these: the slip rail, `bet kelly`, the ledger's `kelly_growth` persona |
 | Dashboard snapshots | `prediction/persist.py` atomic parquet writers; the dashboard reads parquet only, never `Archive` (golden-enforced) | anything surfacing data in the dashboard |
 | Game scoring bundle | `prediction/parlay.py:GameScoringContext` (subset re-pricing) | story menu, slip engine, product engines |
