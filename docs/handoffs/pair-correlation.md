@@ -145,6 +145,20 @@ league that fails keeps its per-team tables and the failure is reported.
 **A role or a link** is kept only if its interval against the table without it clears zero on
 held-out dates.
 
+**The links**, each league on its own, registered before any read. A pair of teammates' link
+is read over the last 15 games the two played together before the date, at least 5 of them:
+in the NBA the passes from one to the other a game, in the NHL the goals both earned a point
+on off the power play a game (`stats/pair_links.py`). It enters a market pair of two
+teammates' legs as a slope on the eta scale around the link's mean, one slope a market pair,
+fitted with the NFL's ridge on top of the table: in the NBA one player's assists with the
+other's points, field goals made or threes made, the link read from the assists leg's player
+to the other; in the NHL every two of points, assists, goals, power-play points and skater
+fantasy points. A pair with no link reads the table alone. The table and its slopes are
+fitted on props dated before October 2026 and read through the serving lookup on every posted
+pair of the 33 board dates, against the same table with no slope. A league's link is kept
+only if that interval sits wholly below zero; its table ships without slopes otherwise. Each
+read reports its slopes and the share of their pair-games that found a link.
+
 **MLB** is accepted on held-out seasons of real-line pairs, its boards being months away; the
 **WNBA**'s table did not beat no correlation on its two seasons and is re-read on the NBA's
 form before its season. Register each one's dates and lines here before its read.
