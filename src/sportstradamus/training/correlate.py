@@ -597,20 +597,12 @@ def _load_or_warmstart_matrix(raw_filepath, force):
 
 
 def _append_new_records(league, log, matrix, latest_date, raw_filepath):
-    prior_rows = len(matrix)
     new_records = _build_team_game_records(league, log, latest_date)
     matrix = pd.concat([matrix, pd.json_normalize(new_records)], ignore_index=True)
     if "DATE" in matrix.columns:
         # Keep DATE as pandas datetime64 for stable parquet writes across
         # pyarrow versions/environments.
         matrix["DATE"] = pd.to_datetime(matrix["DATE"], errors="coerce")
-    if prior_rows > 0 and len(matrix) == 0:
-        logger.warning(
-            "%s: rebuild produced 0 rows (had %d) - writing anyway, investigate "
-            "_build_team_game_records",
-            league,
-            prior_rows,
-        )
     matrix.to_parquet(raw_filepath, compression="zstd")
     return matrix
 
