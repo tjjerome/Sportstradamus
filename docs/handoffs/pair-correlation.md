@@ -246,6 +246,28 @@ the WNBA's 187 market pairs from 961,728 pairs (June 2023 to October 2026), an 8
 Neither league posts a board before its 2027 season, so no rehearsal has read either table;
 the golden tests run a slate of each through it.
 
+**The NFL**, registered before any read, on its own acceptance's population and scoring
+([profit-engine.md](profit-engine.md) §5.3, "Acceptance"): every settled pair of two players'
+posted props in one game on one app's board, 5 October to 27 November 2026 (316,379
+pair-games on 24 dates, from production's history as copied at 01:40Z on 29 November, kept in
+the lane folder's `data/`), each leg at its last-scored two-sided line with the app's fair
+chance as its own, read through the serving lookup. Every table is fitted by the production
+code on pairs before 1 August 2026. Each read reports its coverage and the bands of line 3.
+
+1. **The move.** The fit of §4 with the catcher's target-share slope fitted on top of it in
+   the two families the committed form slopes, a quarterback with his own receiver and with
+   his own tight end: one slope a role cell, on side b's trailing share, with today's ridge,
+   pair floor and spread floor. Against the committed form fitted the same way, the NFL moves
+   if the point estimate is under +1 and the interval is not wholly above zero (§4).
+2. **The NHL's method.** The share as a role tier in place of the slope: a receiver's or tight
+   end's role carries tier 1 at a trailing target share of .20 or more, tier 2 from .10, tier 3
+   below .10 or with no share on record, and no slope is fitted. It replaces the slope only if,
+   less the form read 1 leaves the NFL on, its interval sits wholly below zero.
+
+Not read: a quarterback-to-catcher link from play-by-play, the NBA's and NHL's method. For a
+starting quarterback the catcher's share of his team's targets is that link, and no further
+role key of fifteen added to it (§5.3, "Other role keys").
+
 ## 6. Where things live
 
 **Code.**
