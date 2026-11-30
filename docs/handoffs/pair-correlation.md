@@ -1,16 +1,16 @@
 # Lane brief — pair correlation: a pair table for every league
 
-> Status: ACTIVE. Built: the NFL's, NHL's and NBA's tables, served and refit weekly; the
-> NBA's and NHL's play-by-play links, collected nightly; and both leagues' slopes on their links
-> (the NBA's read neutral and the owner kept it). Queued, in order: MLB and the WNBA, then the
-> NFL's review.
+> Status: ACTIVE. Built: every league's table, served and refit weekly; the NBA's and NHL's
+> play-by-play links, collected nightly; and both leagues' slopes on their links (the NBA's read
+> neutral and the owner kept it). Queued, in order: the NFL's review, then one build for the
+> five leagues with the per-team tables retired.
 
 ## 1. Mission
 
 A same-game entry is priced on how its legs go together. The NFL prices every pair of a game's
 legs from one table fitted at posted lines and keyed by each leg's role
-([profit-engine.md](profit-engine.md) §5.3, "The pair model"). The other four leagues still read
-per-team tables that lose to no correlation at all on this season's boards (§5.3, "The other
+([profit-engine.md](profit-engine.md) §5.3, "The pair model"). The other four leagues read
+per-team tables that lost to no correlation at all on this season's boards (§5.3, "The other
 leagues"). This lane gives each of them a pair table of the same build, carries what is specific
 to two players through a link measured from play-by-play, and retires the per-team tables once
 all five leagues have one.
@@ -84,7 +84,7 @@ One build serves every league.
    links slope their markets (`LINK_MARKETS`): the NHL's passed its keep test, and the NBA's
    read neutral and the owner kept it (§5).
 4. **Serving** keeps its lookup: the cell, else its market pair's constant, else zero. A
-   league with a table stops reading its per-team tables. When all five have one,
+   league with a table reads no per-team table, and every league has one, so
    `_build_game_corr_map`, `_team_tables` and the per-team parquets retire with the 0.75 / 0.25
    team weights (§5.3, "How the entry search weighs the two teams"), and
    `corr_market_summary.parquet` keeps feeding the Lab's heat map and the combined markets.
@@ -223,6 +223,29 @@ whole dates). The bands are line 3's above, counted in pairs; each read reports 
 
 A league that fails keeps its per-team tables.
 
+**Results.** Both leagues pass, on tables fitted by the build of `e0626a1e` (the lane folder's
+`out/read_reg_mlb.txt` and `out/read_reg_wnba.txt`, scored by `scripts/season_pairs.py`):
+
+| | MLB | WNBA |
+|---|---|---|
+| Fitted on | 359,583 props, 16 April to 1 November 2025 | 7,796 props, June 2023 to October 2025 |
+| Read on | 457,256 props on 194 dates: 41,667,947 pairs | 22,567 props on 114 dates: 761,411 pairs |
+| Less no correlation | −9.0 [−9.9, −8.2] | −0.7 [−1.3, −0.1] |
+| … teammates | −11.4 [−12.8, −10.1] | −1.5 [−2.7, −0.2] |
+| … opponents | −6.9 [−7.5, −6.4] | −0.0 [−0.0, +0.0] |
+| Bands of 1,000 pairs or more | all six agree in sign | both agree (−.15 to −.05 and .05 to .15; the other four hold none) |
+| Pairs naming a market pair the table lacks | 6,889,916: batter strikeouts and both fantasy-points markets, under 200 props before March 2026 | 210,520: field goals attempted and blocks + steals, under 200 props before 2026 |
+
+MLB's bands come true at nine tenths of their claimed size or more, all but the one from .05
+to .15, at three fifths. MLB's slot is kept: the table less its market pairs alone reads
+−0.8 [−0.9, −0.7] (teammates −1.6 [−1.8, −1.5]; opponents +0.0 [−0.0, +0.0], so the
+opponents' role cells add nothing). Each league's first table, refit on every priced prop, is
+in `data/config/pair_correlation.json`: MLB's 474 market pairs and 12,960 role cells from
+73.8 M pairs (April 2025 to October 2026), a 4-minute refit at a 6.2 GB peak on the dev box;
+the WNBA's 187 market pairs from 961,728 pairs (June 2023 to October 2026), an 8-second refit.
+Neither league posts a board before its 2027 season, so no rehearsal has read either table;
+the golden tests run a slate of each through it.
+
 ## 6. Where things live
 
 **Code.**
@@ -233,8 +256,8 @@ A league that fails keeps its per-team tables.
 | `src/sportstradamus/training/pair_fit.py` | `settled_props`, `settled_pairs`, `pair_counts`, `refit`; meditate calls `refit` for each league the committed config names, once after every league has trained, on a whole-league pass only |
 | `src/sportstradamus/prediction/correlation.py` | `find_correlation`, `_build_game_corr_map`, `_team_tables`: where a game's legs meet the table. 850 lines: new logic goes elsewhere |
 | `src/sportstradamus/prediction/joint.py` | `pair_joint`: the Gaussian copula an entry is priced with |
-| `src/sportstradamus/training/correlate.py` | The per-team parquets and `corr_market_summary.parquet`. It still writes the NFL's per-team tables, which nothing reads |
-| `src/sportstradamus/data/config/pair_correlation.json` | Committed: a league's first table (the NFL's, NHL's and NBA's) |
+| `src/sportstradamus/training/correlate.py` | The per-team parquets and `corr_market_summary.parquet`. It still writes every league's per-team tables, which nothing reads |
+| `src/sportstradamus/data/config/pair_correlation.json` | Committed: each league's first table |
 | `src/sportstradamus/data/leagues/{league}/corr_pairs.json` | The weekly refit, gitignored, sent by `scripts/sync_to_prod.sh` |
 | `src/sportstradamus/stats/pair_links.py` | The play-by-play links: `update`, `reflect`'s last step, and the store `data/leagues/{nba,nhl}/pair_links.parquet` |
 | `tests/golden/test_pair_correlation.py`, `test_pair_fit.py`, `test_pair_links.py`, `test_correlation_helpers.py`, `test_parlay_search.py`, `test_job_modules_import_cold.py` | The contracts to extend |
@@ -272,7 +295,7 @@ stamped with `scripts/state.sh "text"`, and whatever the lane writes.
 - A push to `devel` deploys to production at the next job's start. Ask the owner whether this
   lane may push before its first push, and push only between a prophecize `OK` and the next
   `:20` start. Production is read-only; `scripts/sync_to_prod.sh` is the owner's to run.
-- Three `find_correlation` tests skip where a worktree has no league data, and the board
+- The test of the NBA's per-team kernel skips where a worktree has no league data, and the board
   rehearsal is the check before an engine push: memory notes
   `corr_gated_tests_skip_in_worktree_gates` and `prod_board_rehearsal_scratch_tree`.
 - `run_engine_pairs.sh` names the scratch rehearsal tree of the session that wrote it, which a

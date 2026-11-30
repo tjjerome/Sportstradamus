@@ -728,7 +728,8 @@ since serving cannot label a power-play unit yet.
 The build these reads call for, its acceptance and its order are the lane brief
 [pair-correlation.md](pair-correlation.md): one fit for every league on the two levels and
 the spread rule above, each league's role, and a slope on its link once its play-by-play is
-collected (the reads are the lane's `research/pairs/`); the NHL's and NBA's tables passed there (§5).
+collected (the reads are the lane's `research/pairs/`); the other four leagues' tables passed
+there (§5).
 
 ### 5.4 Stacks: "bet if the app pays at least X"
 

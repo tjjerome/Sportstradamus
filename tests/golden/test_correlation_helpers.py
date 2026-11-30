@@ -82,14 +82,6 @@ _needs_nba_corr = pytest.mark.skipif(
     not _has_corr_parquets("nba"),
     reason="NBA correlation parquets are gitignored; absent in CI",
 )
-_needs_wnba_corr = pytest.mark.skipif(
-    not _has_corr_parquets("wnba"),
-    reason="WNBA correlation parquets are gitignored; absent in CI",
-)
-_needs_mlb_corr = pytest.mark.skipif(
-    not _has_corr_parquets("mlb"),
-    reason="MLB correlation parquets are gitignored; absent in CI",
-)
 
 
 class _FakeStats:
@@ -97,11 +89,14 @@ class _FakeStats:
 
     ``find_correlation``'s non-MLB branch calls ``profile_market`` (side-effect
     only here) and reads ``playerProfile`` for the usage + tiebreaker columns
-    that drive position ranking.
+    that drive position ranking. A league's pair model reads its players' trailing
+    shares off ``gamelog``, which holds no game unless a test writes one.
     """
 
     def __init__(self, profile: pd.DataFrame) -> None:
         self.playerProfile = profile
+        self.log_strings = {"player": "PLAYER_NAME", "date": "GAME_DATE"}
+        self.gamelog = pd.DataFrame(columns=list(self.log_strings.values()))
 
     def profile_market(self, _usage_col: str) -> None:
         pass
@@ -551,7 +546,6 @@ def _wnba_offers() -> list[dict]:
     ]
 
 
-@_needs_wnba_corr
 def test_find_correlation_builds_parlays_wnba() -> None:
     """find_correlation wires beam_search + assembles a well-formed parlay_df.
 
@@ -713,7 +707,6 @@ def test_a_flex_only_search_builds_the_entries_the_fit_values_most(monkeypatch) 
     assert {leg["player"] for leg in best} == {"Kelsey Plum", "Breanna Stewart", "Jonquel Jones"}
 
 
-@_needs_wnba_corr
 def test_find_correlation_writes_position_labels_wnba() -> None:
     """Resolved depth-chart labels survive onto the returned offers frame.
 
@@ -744,11 +737,14 @@ class _FakeMLBStats:
     aligns on the profile index, so a player the profile does not carry stays
     absent from the ``depth`` column. A ``None`` slot puts a player in the
     profile with no entry in that dict, i.e. NaN depth, which is what the real
-    method's ``continue`` leaves behind for a hitter it cannot place.
+    method's ``continue`` leaves behind for a hitter it cannot place. Its ``gamelog``
+    holds no game: MLB's pair model reads no share off it.
     """
 
     def __init__(self, slots: dict[str, int | None]) -> None:
         self.playerProfile = pd.DataFrame(index=pd.Index(list(slots), name="playerName"))
+        self.log_strings = {"player": "playerName", "date": "gameDate"}
+        self.gamelog = pd.DataFrame(columns=list(self.log_strings.values()))
         self._slots = {k: v for k, v in slots.items() if v is not None}
         self.depth_calls: list[tuple[list[dict], object]] = []
 
@@ -892,7 +888,6 @@ def _mlb_offers() -> list[dict]:
     ]
 
 
-@_needs_mlb_corr
 def test_find_correlation_mlb_position_stays_a_string_column() -> None:
     """The ``Position`` writeback must not leak a combo leg's list of labels.
 
@@ -1708,7 +1703,6 @@ def _nba_stats_with_a_gamelog() -> tuple[list[dict], _FakeStats]:
     stat_data.gamelog = pd.DataFrame(
         {"PLAYER_NAME": ["Jalen Brunson"], "GAME_DATE": ["2026-06-01"]}
     )
-    stat_data.log_strings = {"player": "PLAYER_NAME", "date": "GAME_DATE"}
     return offers, stat_data
 
 
