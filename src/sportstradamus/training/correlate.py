@@ -1,24 +1,18 @@
-"""Per-league player-stat correlation matrix builder.
+"""Per-league player-stat correlation summary builder.
 
-Produces *stratified* Spearman correlation matrices on residualized per-game
-stats with sample-size-aware shrinkage, plus a metadata sidecar for
+Pools Spearman correlations of residualized per-game stats into market-pair
+values with sample-size-aware shrinkage, plus a metadata sidecar for
 reproducibility.
 
-Outputs (per league, all under ``data/leagues/{league}/``):
+Outputs (per league, both under ``data/leagues/{league}/``):
 
-* ``corr_same_team.parquet`` — within-team pair correlations indexed by
-  ``(team, market_a, market_b)``.
-* ``corr_opposing.parquet`` — cross-team pair correlations indexed by
-  ``(team, team_market, opp_market)``. Both sides keyed by their raw
-  (un-prefixed) market names; the file structure encodes the team-vs-opponent
-  relationship.
 * ``corr_market_summary.parquet`` — market-level pair correlations, one row per
   ``(market_a, market_b, scope)``. ``same_team`` and ``opposing`` pool the whole
   league: one Spearman pass over every team's games, then each market pair's
   slot pairs averaged by their shared games. ``same_player`` (same-slot pairs —
-  one player's own stat pair) pools the per-team unshrunk pre-floor correlations
-  with an n-weighted Fisher-z mean. Every scope's pooled value is shrunk once at
-  its pooled overlap.
+  one player's own stat pair) pools each team's unshrunk correlations with an
+  n-weighted Fisher-z mean. Every scope's pooled value is shrunk once at its
+  pooled overlap.
 * ``corr_metadata.json`` — date range covered, per-team observation counts,
   generation timestamp, git SHA.
 
@@ -60,10 +54,9 @@ MIN_ROLLING_OBSERVATIONS: int = 3
 # below this floor a single noisy game can dominate the estimate.
 MIN_OVERLAP_FOR_FULL_WEIGHT: int = 30
 
-# Pairs with absolute (post-shrinkage) correlation below this magnitude are
-# dropped from the output — keeps the on-disk matrix sparse. The market summary
-# instead floors the unshrunk *pooled* value (see _league_pair_summary and
-# _same_player_summary).
+# A market pair whose unshrunk pooled correlation sits at or under this magnitude is
+# dropped from the summary, and its readers take a missing pair as independent (see
+# _league_pair_summary and _same_player_summary).
 CORR_MAGNITUDE_FLOOR: float = 0.05
 
 # Fisher-z pooling needs |rho| strictly below 1: tiny-overlap same-slot pairs
@@ -464,7 +457,7 @@ def _build_cache_key(league: str, stat_data) -> dict:
 
 
 def _corr_outputs_present(league: str) -> bool:
-    """Return True when the three correlate outputs and a healthy warm-start cache exist.
+    """Return True when the summary, the metadata and a healthy warm-start cache exist.
 
     "Healthy" means the intermediate cache (``training_data/{league}_corr.parquet``)
     holds at least as many rows as the metadata's own
@@ -479,7 +472,7 @@ def _corr_outputs_present(league: str) -> bool:
     """
     league_dir = pkg_resources.files(data) / "leagues" / league.lower()
     metadata_path = league_dir / "corr_metadata.json"
-    for name in ("corr_same_team.parquet", "corr_opposing.parquet", "corr_metadata.json"):
+    for name in ("corr_market_summary.parquet", "corr_metadata.json"):
         if not (league_dir / name).is_file():
             return False
     raw_filepath = pkg_resources.files(data) / "training_data" / f"{league}_corr.parquet"
@@ -743,48 +736,8 @@ def _shrink_correlations(
     return corr * weight
 
 
-def _stratify_team_pairs(team_corr: pd.Series) -> tuple[pd.Series, pd.Series]:
-    """Split a team's stacked pair series into same-team and opposing series.
-
-    Args:
-        team_corr: Series indexed by ``(market_a, market_b)`` for one team's
-            pairs. Markets prefixed with ``_OPP_`` denote opponent stats.
-
-    Returns:
-        ``(same_team, opposing)`` where:
-            * ``same_team`` keeps pairs where neither marker has the ``_OPP_``
-              prefix; the opposite-side ``(_OPP_a, _OPP_b)`` pairs are dropped
-              because they are the same team's opponent's same-team
-              correlations and belong to ``same_team`` keyed under the
-              opponent's row, not this team's.
-            * ``opposing`` keeps pairs with exactly one ``_OPP_`` side,
-              normalized so the team's market is the first index level and
-              the opp's market (without the ``_OPP_`` prefix) is the second.
-    """
-    is_opp_a = team_corr.index.get_level_values(0).str.startswith("_OPP_")
-    is_opp_b = team_corr.index.get_level_values(1).str.startswith("_OPP_")
-
-    same_mask = ~is_opp_a & ~is_opp_b
-    cross_mask = is_opp_a ^ is_opp_b
-
-    same = team_corr[same_mask]
-
-    cross = team_corr[cross_mask].copy()
-    cross_idx_a = cross.index.get_level_values(0).to_numpy()
-    cross_idx_b = cross.index.get_level_values(1).to_numpy()
-    cross_is_opp_a = is_opp_a[cross_mask]
-
-    team_market = np.where(cross_is_opp_a, cross_idx_b, cross_idx_a)
-    opp_market = np.where(cross_is_opp_a, cross_idx_a, cross_idx_b)
-    opp_market = np.array([s.removeprefix("_OPP_") for s in opp_market])
-
-    cross.index = pd.MultiIndex.from_arrays([team_market, opp_market], names=team_corr.index.names)
-    cross = cross[~cross.index.duplicated(keep="first")]
-    return same, cross
-
-
 def correlate(league: str, stat_data, *, force: bool = False) -> None:
-    """Build stratified per-league correlation matrices and metadata sidecar.
+    """Build the per-league market-pair correlation summary and metadata sidecar.
 
     When the prior run's outputs are present and the inputs are unchanged
     (gamelog freshness, tracked stat schema, and module constants all
@@ -798,16 +751,16 @@ def correlate(league: str, stat_data, *, force: bool = False) -> None:
        ``LOOKBACK_DAYS`` window.
     2. Replace each stat with its per-player ``ROLLING_WINDOW_GAMES``-game
        residual.
-    3. Build per-team matrices, computing pairwise Spearman correlations
-       and pairwise overlap counts.
-    4. Apply shrinkage proportional to the overlap deficit below
-       ``MIN_OVERLAP_FOR_FULL_WEIGHT``.
-    5. Stratify into same-team and opposing pair series; drop pairs below
-       ``CORR_MAGNITUDE_FLOOR``. Same-slot pairs are captured pre-shrink,
-       pre-floor for the ``same_player`` summary pool.
-    6. Pool every team's games into the summary's ``same_team`` and
-       ``opposing`` market pairs (:func:`_league_pair_summary`).
-    7. Write the three parquets and the metadata JSON sidecar.
+    3. Per team, compute pairwise Spearman correlations and overlap counts;
+       keep its same-slot pairs, unshrunk, for the ``same_player`` pool and
+       its game count for the metadata.
+    4. Pool every team's games into the summary's ``same_team`` and
+       ``opposing`` market pairs (:func:`_league_pair_summary`) and the
+       same-slot pairs into ``same_player`` (:func:`_same_player_summary`).
+       Each pooled value is shrunk by its overlap deficit below
+       ``MIN_OVERLAP_FOR_FULL_WEIGHT``; a pair whose unshrunk pooled value sits
+       at or under ``CORR_MAGNITUDE_FLOOR`` is dropped.
+    5. Write the summary parquet and the metadata JSON sidecar.
 
     Args:
         league: One of NFL/NBA/MLB/NHL/WNBA.
@@ -833,12 +786,8 @@ def correlate(league: str, stat_data, *, force: bool = False) -> None:
     matrix = _append_new_records(league, log, matrix, latest_date, raw_filepath)
     matrix_for_corr = matrix.drop(columns="DATE", errors="ignore")
 
-    same_team_blocks, opposing_blocks, same_player_pairs, per_team_obs = _correlate_teams(
-        matrix_for_corr
-    )
-    _write_corr_outputs(
-        league, same_team_blocks, opposing_blocks, same_player_pairs, matrix_for_corr
-    )
+    same_player_pairs, per_team_obs = _correlate_teams(matrix_for_corr)
+    _write_corr_outputs(league, same_player_pairs, matrix_for_corr)
     _write_corr_metadata(league, matrix, per_team_obs, cache_key)
 
 
@@ -878,14 +827,13 @@ def _append_new_records(league, log, matrix, latest_date, raw_filepath):
 
 
 def _same_slot_pairs(team, c_remap: pd.DataFrame, overlap: pd.DataFrame) -> pd.DataFrame | None:
-    """One team's unshrunk, pre-floor same-slot (own-player) market-pair rows.
+    """One team's unshrunk, unfloored same-slot (own-player) market-pair rows.
 
-    Captured before ``_shrink_correlations`` runs, so ``_same_player_summary`` can
-    pool honestly from unshrunk, unfloored correlations. The ``_OPP_`` side is
-    skipped: those are the opponent's own pairs, captured under the opponent's row
-    of the same game. The mask is symmetric, so both (a, b) and (b, a) rows emit,
-    mirroring the other scopes' pair grids. ``None`` when the team has no same-slot
-    pair with a defined correlation.
+    ``_same_player_summary`` shrinks and floors only the pooled value. The ``_OPP_``
+    side is skipped: those are the opponent's own pairs, captured under the
+    opponent's row of the same game. The mask is symmetric, so both (a, b) and
+    (b, a) rows emit, mirroring the other scopes' pair grids. ``None`` when the team
+    has no same-slot pair with a defined correlation.
     """
     labels = c_remap.columns
     own = ~labels.str.startswith("_OPP_")
@@ -910,8 +858,6 @@ def _same_slot_pairs(team, c_remap: pd.DataFrame, overlap: pd.DataFrame) -> pd.D
 
 
 def _correlate_teams(matrix_for_corr):
-    same_team_blocks: dict = {}
-    opposing_blocks: dict = {}
     same_player_frames: list[pd.DataFrame] = []
     per_team_obs: dict[str, int] = {}
 
@@ -933,24 +879,12 @@ def _correlate_teams(matrix_for_corr):
         same_player_frame = _same_slot_pairs(team, c_remap, overlap)
         if same_player_frame is not None:
             same_player_frames.append(same_player_frame)
-
-        c_shrunk = _shrink_correlations(c_remap, overlap)
-
-        c_stack = c_shrunk.unstack().dropna()
-        c_stack = c_stack.loc[c_stack.abs() > CORR_MAGNITUDE_FLOOR]
-        c_stack = c_stack.reindex(c_stack.abs().sort_values(ascending=False).index)
-
-        same, opposing = _stratify_team_pairs(c_stack)
-        if not same.empty:
-            same_team_blocks[team] = same
-        if not opposing.empty:
-            opposing_blocks[team] = opposing
     same_player_pairs = (
         pd.concat(same_player_frames, ignore_index=True)
         if same_player_frames
         else pd.DataFrame(columns=["team", "market_a", "market_b", "rho", "n"])
     )
-    return same_team_blocks, opposing_blocks, same_player_pairs, per_team_obs
+    return same_player_pairs, per_team_obs
 
 
 def _league_pair_summary(matrix_for_corr: pd.DataFrame) -> pd.DataFrame:
@@ -1009,11 +943,10 @@ def _same_player_summary(pairs: pd.DataFrame) -> pd.DataFrame:
     """Pool captured same-slot pairs into ``same_player`` market-pair rows.
 
     ``pairs`` holds one row per (team, slot) same-slot market pair with its
-    unshrunk pre-floor correlation ``rho`` and pairwise overlap ``n``, captured
-    in ``_correlate_teams`` before ``_shrink_correlations``. Pooling the stored
-    per-team R instead would double-attenuate: each stored value is already
-    ``min(1, n/30)``-shrunk, and the post-shrink floor has deleted weak-overlap
-    pairs outright.
+    unshrunk, unfloored correlation ``rho`` and pairwise overlap ``n``, captured
+    in ``_correlate_teams``. Shrinking each team's value before pooling would
+    attenuate a pair twice (``min(1, n/30)`` per team, then again at the pool),
+    and flooring it would delete weak-overlap pairs outright.
 
     ``rho_mean`` for this scope is the once-shrunk Fisher-z pool:
     ``tanh(sum(n * arctanh(rho)) / sum(n))`` times a single credibility shrink
@@ -1044,18 +977,9 @@ def _same_player_summary(pairs: pd.DataFrame) -> pd.DataFrame:
     return agg.loc[rho_pool.abs() > CORR_MAGNITUDE_FLOOR, _SUMMARY_COLUMNS].reset_index(drop=True)
 
 
-def _write_corr_outputs(
-    league, same_team_blocks, opposing_blocks, same_player_pairs, matrix_for_corr
-):
+def _write_corr_outputs(league, same_player_pairs, matrix_for_corr):
     league_dir = pkg_resources.files(data) / "leagues" / league.lower()
     league_dir.mkdir(parents=True, exist_ok=True)
-    for name, blocks in (
-        ("corr_same_team.parquet", same_team_blocks),
-        ("corr_opposing.parquet", opposing_blocks),
-    ):
-        stored = pd.concat(blocks).to_frame("R") if blocks else pd.DataFrame(columns=["R"])
-        stored.to_parquet(league_dir / name, compression="zstd")
-
     parts = [_league_pair_summary(matrix_for_corr), _same_player_summary(same_player_pairs)]
     non_empty = [p for p in parts if not p.empty]
     summary = pd.concat(non_empty, ignore_index=True) if non_empty else parts[0]

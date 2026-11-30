@@ -5,9 +5,9 @@ the ``same_team`` and ``opposing`` scopes; ``_correlate_teams`` captures same-sl
 (one player's own) cross-market pairs pre-shrink, pre-floor, and
 ``_same_player_summary`` pools them n-weighted in Fisher z with a single
 credibility shrink at the pooled n — the ``same_player`` scope the combo-pricing
-kernel pools rho from; ``_write_corr_outputs`` writes it all beside the two
-per-team parquets; ``load_corr_market_summary`` reads it back for the dashboard,
-returning an empty-but-shaped frame for a league with no corr data yet.
+kernel pools rho from; ``_write_corr_outputs`` writes it all;
+``load_corr_market_summary`` reads it back for the dashboard, returning an
+empty-but-shaped frame for a league with no corr data yet.
 """
 
 from __future__ import annotations
@@ -176,20 +176,6 @@ def test_league_pair_summary_of_an_empty_matrix_is_empty_and_shaped() -> None:
     assert out.empty
 
 
-def _synthetic_blocks() -> dict[str, pd.Series]:
-    """Two teams' stored per-team blocks, one pair repeated across teams."""
-    return {
-        "CHI": pd.Series(
-            {
-                ("B1.AST", "B1.AST"): 1.0,
-                ("B1.AST", "W1.PTS"): 0.4,
-                ("W1.PTS", "W1.PTS"): 1.0,
-            }
-        ),
-        "DAL": pd.Series({("B1.AST", "W1.PTS"): 0.6}),
-    }
-
-
 @pytest.fixture
 def _isolated_correlate_data_dir(monkeypatch, tmp_path):
     """Redirect ``correlate``'s ``pkg_resources.files(data)`` root to ``tmp_path``.
@@ -209,21 +195,15 @@ def _isolated_correlate_data_dir(monkeypatch, tmp_path):
     return tmp_path
 
 
-def test_write_corr_outputs_summarizes_the_matrix_beside_the_two_per_team_files(
-    _isolated_correlate_data_dir,
-) -> None:
-    same_blocks = _synthetic_blocks()
-    opposing_blocks = {"CHI": pd.Series({("B1.AST", "_OPP_W1.PTS"): 0.3})}
+def test_write_corr_outputs_summarizes_the_matrix(_isolated_correlate_data_dir) -> None:
     matrix = _league_matrix()
 
-    _write_corr_outputs("NBA", same_blocks, opposing_blocks, pd.DataFrame(), matrix)
+    _write_corr_outputs("NBA", pd.DataFrame(), matrix)
 
     league_dir = _isolated_correlate_data_dir / "leagues" / "nba"
-    assert (league_dir / "corr_same_team.parquet").is_file()
-    assert (league_dir / "corr_opposing.parquet").is_file()
     summary = pd.read_parquet(league_dir / "corr_market_summary.parquet")
-    # The team scopes are the league-wide pool of the matrix, whatever the per-team
-    # blocks hold; no captured same-slot pairs were passed, so no same_player rows.
+    # The team scopes are the league-wide pool of the matrix; no captured same-slot
+    # pairs were passed, so no same_player rows.
     pd.testing.assert_frame_equal(summary, _league_pair_summary(matrix))
     assert set(summary["scope"]) == {"same_team", "opposing"}
 
@@ -231,45 +211,13 @@ def test_write_corr_outputs_summarizes_the_matrix_beside_the_two_per_team_files(
 def test_write_corr_outputs_empty_inputs_write_an_empty_market_summary(
     _isolated_correlate_data_dir,
 ) -> None:
-    """``correlate`` on a league with no records: empty blocks, pairs and matrix."""
-    _write_corr_outputs("NBA", {}, {}, pd.DataFrame(), pd.DataFrame())
+    """``correlate`` on a league with no records: empty pairs and matrix."""
+    _write_corr_outputs("NBA", pd.DataFrame(), pd.DataFrame())
 
     league_dir = _isolated_correlate_data_dir / "leagues" / "nba"
     summary = pd.read_parquet(league_dir / "corr_market_summary.parquet")
     assert list(summary.columns) == _SUMMARY_COLUMNS
     assert summary.empty
-
-
-def _slot_paired_blocks() -> dict[str, pd.Series]:
-    """Three teams, slots B1/B2, markets singles/walks/runs.
-
-    Carries one R=1.0 self-pair, one cross-player (B1 x B2) pair, and one
-    reversed-ordering pair. Feeds the stored per-team file's pin only — the
-    summary pools from the matrix and from the pre-shrink pairs
-    ``_correlate_teams`` captures, not from these stored blocks.
-    """
-    return {
-        "ATL": pd.Series(
-            {
-                ("B1.singles", "B1.singles"): 1.0,
-                ("B1.singles", "B1.walks"): 0.3,
-                ("B1.singles", "B2.walks"): 0.9,
-            }
-        ),
-        "BOS": pd.Series(
-            {
-                ("B1.singles", "B1.walks"): 0.5,
-                ("B2.runs", "B2.walks"): 0.2,
-            }
-        ),
-        "CHI": pd.Series(
-            {
-                ("B1.singles", "B1.walks"): 0.3,
-                ("B2.singles", "B2.walks"): 0.1,
-                ("B2.walks", "B2.singles"): 0.1,
-            }
-        ),
-    }
 
 
 def _same_player_pairs() -> pd.DataFrame:
@@ -286,7 +234,7 @@ def _same_player_pairs() -> pd.DataFrame:
 def test_write_corr_outputs_same_player_scope_pools_fisher_z(
     _isolated_correlate_data_dir,
 ) -> None:
-    _write_corr_outputs("MLB", _slot_paired_blocks(), {}, _same_player_pairs(), _league_matrix())
+    _write_corr_outputs("MLB", _same_player_pairs(), _league_matrix())
 
     league_dir = _isolated_correlate_data_dir / "leagues" / "mlb"
     summary = pd.read_parquet(league_dir / "corr_market_summary.parquet")
@@ -337,7 +285,7 @@ def test_correlate_teams_captures_same_slot_pairs_unshrunk_with_overlap() -> Non
             "_OPP_B1.walks": [1.5, 2.5, 3.5, 4.5],
         }
     )
-    _, _, pairs, _ = _correlate_teams(matrix)
+    pairs, _ = _correlate_teams(matrix)
 
     keyed = pairs.set_index(["market_a", "market_b"])
     assert set(keyed.index) == {("hits", "walks"), ("walks", "hits")}
@@ -348,21 +296,15 @@ def test_correlate_teams_captures_same_slot_pairs_unshrunk_with_overlap() -> Non
     assert (pairs["team"] == "ATL").all()
 
 
-def test_write_corr_outputs_stores_the_per_team_blocks_as_given(
+def test_write_corr_outputs_with_no_team_scope_rows_writes_the_same_player_pool_alone(
     _isolated_correlate_data_dir,
 ) -> None:
-    blocks = _slot_paired_blocks()
-    _write_corr_outputs("MLB", blocks, {}, _same_player_pairs(), pd.DataFrame())
+    """A league whose team scopes all pool under the floor still gets its same_player rows."""
+    _write_corr_outputs("MLB", _same_player_pairs(), pd.DataFrame())
 
     league_dir = _isolated_correlate_data_dir / "leagues" / "mlb"
-    stored = pd.read_parquet(league_dir / "corr_same_team.parquet")["R"]
-    expected = pd.concat(blocks)
-    assert list(stored.index) == list(expected.index)
-    assert list(stored.to_numpy()) == list(expected.to_numpy())
-
-    # The blocks' self-pairs and cross-player rows no longer reach the summary: with no
-    # matrix rows its only scope is the captured same-slot pool.
     summary = pd.read_parquet(league_dir / "corr_market_summary.parquet")
+    assert list(summary.columns) == _SUMMARY_COLUMNS
     assert set(summary["scope"]) == {"same_player"}
 
 

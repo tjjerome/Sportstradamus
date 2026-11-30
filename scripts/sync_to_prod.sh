@@ -30,9 +30,9 @@
 #   * SERVING ARTIFACTS (single files, additive): gitignored training outputs the
 #     prod serving pipeline reads — book_weights.json and stat_calibration.json
 #     (consensus weights + per-cell cv/zi read at serve), model_stats.{parquet,csv}
-#     (kelly shrinkage), each league's corr_* correlation trio (parlay scoring),
-#     corr_market_summary.parquet (combo-market pricing, the dashboard's heatmap)
-#     and, where a league has a pair model, its weekly table corr_pairs.json,
+#     (kelly shrinkage), each league's corr_market_summary.parquet (combo-market
+#     pricing, the dashboard's heatmap) with its corr_metadata.json sidecar and,
+#     where a league has a pair model, its weekly table corr_pairs.json,
 #     and MLB's two Savant comp tables (player_data/MLB/affinity_*.csv, which only
 #     `meditate` refreshes: a model learns its comp features from the copy on the
 #     box that trained it). With prod's `meditate` cron disabled, this script is
@@ -121,9 +121,7 @@ MLB_COMP_RELS=(
     "src/sportstradamus/data/player_data/MLB/affinity_hittersByHittingProfile_matchScores.csv"
     "src/sportstradamus/data/player_data/MLB/affinity_pitchersBySHV_matchScores.csv"
 )
-CORR_FILES=(
-    corr_same_team.parquet corr_opposing.parquet corr_metadata.json corr_market_summary.parquet
-)
+CORR_FILES=(corr_metadata.json corr_market_summary.parquet)
 # The pair model's table, written by meditate for the leagues that have one.
 PAIR_TABLE_FILE=corr_pairs.json
 # The files that hold every league at once, relative to the data dir: --league

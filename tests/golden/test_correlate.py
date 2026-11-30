@@ -206,21 +206,33 @@ def test_metadata_written_with_required_keys(_preserve_nba_correlate_outputs) ->
     assert isinstance(metadata["per_team_observations"], dict)
 
 
+def test_correlate_writes_the_summary_and_metadata_only(_preserve_nba_correlate_outputs) -> None:
+    """Same-game pairs price from the pair table, so no per-team correlation table is written."""
+    league_dir = Path(str(pkg_resources.files(data) / "leagues" / "nba"))
+
+    correlate("NBA", _StubStats(), force=True)
+
+    assert sorted(path.name for path in league_dir.iterdir()) == [
+        "corr_market_summary.parquet",
+        "corr_metadata.json",
+    ]
+
+
 def test_correlate_skips_when_cache_valid(_preserve_nba_correlate_outputs) -> None:
     """A second non-force call with unchanged inputs leaves the prior outputs untouched."""
     stub = _StubStats()
     metadata_path = Path(str(pkg_resources.files(data) / "leagues" / "nba" / "corr_metadata.json"))
-    same_path = Path(str(pkg_resources.files(data) / "leagues" / "nba" / "corr_same_team.parquet"))
+    summary_path = metadata_path.with_name("corr_market_summary.parquet")
 
     correlate("NBA", stub, force=True)
     first_meta = json.loads(metadata_path.read_text())
-    first_same_mtime = same_path.stat().st_mtime if same_path.is_file() else None
+    first_summary_mtime = summary_path.stat().st_mtime
 
     # Second call with the same stub (same empty gamelog) and force=False must
     # take the skip path — the metadata timestamp and parquet mtime stay put.
     correlate("NBA", stub, force=False)
     second_meta = json.loads(metadata_path.read_text())
-    second_same_mtime = same_path.stat().st_mtime if same_path.is_file() else None
+    second_summary_mtime = summary_path.stat().st_mtime
 
     assert first_meta["generated_at"] == second_meta["generated_at"], (
         "skip path must not rewrite corr_metadata.json"
@@ -228,7 +240,21 @@ def test_correlate_skips_when_cache_valid(_preserve_nba_correlate_outputs) -> No
     assert first_meta.get("cache_key") == second_meta.get("cache_key"), (
         "cache_key should round-trip unchanged"
     )
-    assert first_same_mtime == second_same_mtime, "skip path must not rewrite the parquet"
+    assert first_summary_mtime == second_summary_mtime, "skip path must not rewrite the parquet"
+
+
+def test_correlate_rebuilds_a_missing_summary(_preserve_nba_correlate_outputs) -> None:
+    """Matching inputs do not skip the rebuild of a summary no longer on disk."""
+    stub = _StubStats()
+    summary_path = Path(
+        str(pkg_resources.files(data) / "leagues" / "nba" / "corr_market_summary.parquet")
+    )
+    correlate("NBA", stub, force=True)
+    summary_path.unlink()
+
+    correlate("NBA", stub, force=False)
+
+    assert summary_path.is_file()
 
 
 def test_correlate_rebuilds_outputs_written_under_an_older_definition(

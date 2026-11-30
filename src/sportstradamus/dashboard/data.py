@@ -521,9 +521,8 @@ def load_corr_market_summary(league: str) -> pd.DataFrame:
     Columns ``market_a, market_b, rho_mean, n_teams, scope`` (scope is
     ``same_team``, ``opposing``, or ``same_player``; regenerated files add
     ``n_teams_distinct``), written by ``training.correlate``'s
-    ``_write_corr_outputs`` alongside the dashboard-forbidden per-team corr
-    parquets. Returns an empty DataFrame for a league with no corr data
-    generated yet — callers caption that rather than crash.
+    ``_write_corr_outputs``. Returns an empty DataFrame for a league with no
+    corr data generated yet — callers caption that rather than crash.
     """
     path = _corr_market_summary_path(league)
     return _load_corr_market_summary_cached(league, _mtime(path))
