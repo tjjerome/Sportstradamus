@@ -138,6 +138,22 @@ def test_push_aware_payout_one_leg_pushes_promotes_to_refund() -> None:
     assert abs(ev - 1.0) < 1e-6
 
 
+def test_push_aware_payout_repeats_without_a_generator() -> None:
+    """With no generator passed, the same slip prices the same on every call."""
+    p_win = np.array([0.6, 0.55])
+    p_push = np.array([0.05, 0.10])
+    sigma = np.array([[1.0, 0.3], [0.3, 1.0]])
+    payout_curve = {2: [3.0, 0.0]}
+
+    first, second = (
+        expected_payout_with_pushes(
+            p_win, p_push, sigma, bet_size=2, boost=1.0, payout_curve=payout_curve
+        )
+        for _ in range(2)
+    )
+    assert first == second
+
+
 def test_flex_vs_power_diverges_under_misses() -> None:
     """A 5-leg parlay with non-trivial miss probability earns more EV under
     flex than power because flex pays at 1+ misses and power doesn't."""
