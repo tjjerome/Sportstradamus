@@ -2,9 +2,9 @@
 
 > Status: ACTIVE. Built: every league's table on the one fit of §4, served and refit weekly
 > (the NFL moved onto it on its review, §5); the NBA's and NHL's play-by-play links, collected
-> nightly; and both leagues' slopes on their links (the NBA's read neutral and the owner kept
-> it). Queued: one build for the five leagues, with the per-team tables and the NFL's first form
-> retired.
+> nightly; both leagues' slopes on their links (the NBA's read neutral and the owner kept it);
+> and one build for the five leagues, the per-team tables retired. Queued: the NFL's first form
+> retires once the dev box's checkout is past the move (§4).
 
 ## 1. Mission
 
@@ -22,8 +22,9 @@ all five leagues have one.
    other leagues": the NFL's form, fit and acceptance, then every read behind this lane (what
    pools, which role each league keys on, the NBA's pass, the NHL's shared goal). The numbers
    live there and are not repeated here. §5.2 holds the keep rule.
-2. `src/sportstradamus/prediction/pair_correlation.py` and
-   `src/sportstradamus/training/pair_fit.py`: the model and its weekly refit, 780 lines together.
+2. `src/sportstradamus/prediction/pair_correlation.py`, `src/sportstradamus/training/pair_table.py`
+   and `src/sportstradamus/training/pair_fit.py`: the lookup, the fit and the weekly refit, 814
+   lines together.
 3. [OPERATIONS.md](../OPERATIONS.md), where meditate's outputs and the prod sync are listed: a
    league's first table ships by commit, every refit after it by the sync.
 4. The profit-engine lane's `STATE.md` entries of 2026-11-28 and 2026-11-29
@@ -60,14 +61,19 @@ all five leagues have one.
 
 One build serves every league.
 
-1. **The fit.** `pair_correlation.fit` takes two levels and one pooling rule in place of the
-   hand-made market kinds (`MARKET_TYPES`) and the fixed strength (`SHRINK_PAIRS`): a market
-   pair's constant with roles pooled, then the role cell around it. A constant keeps
-   information · τ² / (information · τ² + 1) of itself, τ the spread of that level's real
-   constants in its scope; a level with no spread adds nothing. Pairs are collapsed to counts
-   first: a prop's chance takes one of ten values a market, so a pair is its cell, its two
-   tenths and its four outcomes, and the NHL's 14.6 M pairs become about 500,000 rows with
-   nothing lost. A league's table then holds its market pairs, its cells and its slopes.
+1. **The fit.** `pair_table.fit` takes two levels and one pooling rule in place of the
+   hand-made market kinds and the fixed strength the NFL's first form used: a market pair's
+   constant with roles pooled, then the role cell around it. A constant is the value that fits
+   its pairs best less η² / 2τ², τ the spread of that level's real constants in its scope: where
+   the likelihood is quadratic that keeps information · τ² / (information · τ² + 1) of its best
+   value, and near the bound, where tanh flattens and the information there is small, it keeps
+   what the pairs show (one quarterback's passing yards and qb yards agree in 92 % of 266 games
+   and read .90, where that share of the best value kept .23). A level with no spread adds
+   nothing. Each constant is found by forty halvings of the bound's range, every key at once,
+   which is most of a fit's time (252 seconds of MLB's 7-minute refit). Pairs are collapsed
+   to counts first: a prop's chance takes one of ten values a market, so a pair is its cell,
+   its two tenths and its four outcomes, and the NHL's 14.6 M pairs become about 500,000 rows
+   with nothing lost. A league's table then holds its market pairs, its cells and its slopes.
 2. **The role.** A league's role is one function of the listed position and the player's
    trailing shares going into the game (what `ROLE_SHARES` reads today), called by the fit and
    by serving in place of serving's digit-stripped slot. NHL: forward or defenseman with the
@@ -84,11 +90,10 @@ One build serves every league.
    The tables came first, the NHL's with its unit role and the NBA's on its market pairs. Both
    links slope their markets (`LINK_MARKETS`): the NHL's passed its keep test, and the NBA's
    read neutral and the owner kept it (§5).
-4. **Serving** keeps its lookup: the cell, else its market pair's constant, else zero. A
-   league with a table reads no per-team table, and every league has one, so
-   `_build_game_corr_map`, `_team_tables` and the per-team parquets retire with the 0.75 / 0.25
-   team weights (§5.3, "How the entry search weighs the two teams"), and
-   `corr_market_summary.parquet` keeps feeding the Lab's heat map and the combined markets.
+4. **Serving** keeps its lookup: the cell, else its market pair's constant, else zero. Every
+   league reads its table. The per-team tables and their 0.75 / 0.25 team weights (§5.3, "How
+   the entry search weighs the two teams") are gone; `correlate` writes only
+   `corr_market_summary.parquet`, which feeds the Lab's heat map and the combined markets.
 
 The NFL moved onto this fit on its review (§5), its slope on the catcher's target share now one
 a role cell of the two families its first form sloped by group. That form's fit is gone. The
@@ -189,7 +194,7 @@ before October 2026 over the accepted tables' constants (the lane folder's
 
 The NHL's slopes, refit on every priced prop, are in `data/config/pair_correlation.json`: 15
 market pairs (skater fantasy points with itself joins), from 2.7 M linked pairs of 4.1 M; the
-refit takes 81 s at a 3.9 GB peak on the dev box, against 42 s and 1.5 GB without. The NHL's
+refit takes about 100 s at a 3.9 GB peak on the dev box, against 65 s and 1.5 GB without. The NHL's
 money replay on the same dates (`out/money_nhl_link_b1001.txt`), reported and deciding nothing:
 with its slopes the table claims 1.039, pays 1.003 and returns 1.023 [0.951, 1.100] at no leg
 luck; less the table without slopes, +0.007 [−0.018, +0.035] at no leg luck and −0.006
@@ -197,7 +202,7 @@ luck; less the table without slopes, +0.007 [−0.018, +0.035] at no leg luck an
 
 The owner kept the NBA's slopes on 2026-11-30, a neutral read counting as a keep. Refit the
 same way, they read +0.065 (assists with points) and +0.046 (assists with threes), from 131,402
-linked pairs of 138,919; the link adds 3 s to a 23 s refit at a 1.0 GB peak, and 0.9 s to a
+linked pairs of 138,919; the link adds 3 s to a 30 s refit at a 1.0 GB peak, and 0.9 s to a
 prophecize run, which reads each league's links once (the NHL's take 3.3 s).
 
 **MLB and the WNBA**, each league on its own, registered before either read. Neither has a board
@@ -242,8 +247,8 @@ to .15, at three fifths. MLB's slot is kept: the table less its market pairs alo
 −0.8 [−0.9, −0.7] (teammates −1.6 [−1.8, −1.5]; opponents +0.0 [−0.0, +0.0], so the
 opponents' role cells add nothing). Each league's first table, refit on every priced prop, is
 in `data/config/pair_correlation.json`: MLB's 474 market pairs and 12,960 role cells from
-73.8 M pairs (April 2025 to October 2026), a 4-minute refit at a 6.2 GB peak on the dev box;
-the WNBA's 187 market pairs from 961,728 pairs (June 2023 to October 2026), an 8-second refit.
+73.8 M pairs (April 2025 to October 2026), a 7-minute refit at a 6.4 GB peak on the dev box;
+the WNBA's 187 market pairs from 961,728 pairs (June 2023 to October 2026), an 11-second refit.
 Neither league posts a board before its 2027 season, so no rehearsal has read either table;
 the golden tests run a slate of each through it.
 
@@ -287,7 +292,7 @@ August 2026, so it read their pairs at zero, and still tied. Of the families, on
 running back with receiver reads wholly against the move, +1.2 [+0.4, +1.9]. Refit on every
 priced prop (8 September 2022 to 15 November 2026, the kind-group table's 2,150,005 pairs), the
 NFL's table holds all fifteen markets: 301 market pairs, 1,037 role cells and 115 share slopes,
-a 24-second refit at a 2.7 GB peak, in `data/config/pair_correlation.json`. Read in sample on
+a 34-second refit at a 2.7 GB peak, in `data/config/pair_correlation.json`. Read in sample on
 the same dates (both tables fitted through 15 November, so a diagnostic only), it names every
 pair-game and reads +1.4 [−0.3, +3.3] against the kind-group table, opponents
 +2.7 [+0.3, +5.0].
@@ -298,11 +303,12 @@ pair-game and reads +1.4 [−0.3, +3.3] against the kind-group table, opponents
 
 | Path | What |
 |---|---|
-| `src/sportstradamus/prediction/pair_correlation.py` | `tables`, `trailing_shares`, `roles`, `correlation` (the serving lookup), `fit`, `fit_share_slopes`, `fit_link_slopes` |
+| `src/sportstradamus/prediction/pair_correlation.py` | `tables`, `trailing_shares`, `roles`, `correlation` (the serving lookup) |
+| `src/sportstradamus/training/pair_table.py` | `fit`, `fit_share_slopes`, `fit_link_slopes`: a league's table from its settled pairs |
 | `src/sportstradamus/training/pair_fit.py` | `settled_props`, `settled_pairs`, `pair_counts`, `refit`; meditate calls `refit` for each league the committed config names, once after every league has trained, on a whole-league pass only |
-| `src/sportstradamus/prediction/correlation.py` | `find_correlation`, `_build_game_corr_map`, `_team_tables`: where a game's legs meet the table. 850 lines: new logic goes elsewhere |
+| `src/sportstradamus/prediction/correlation.py` | `find_correlation`, `_model_corr_map`: where a game's legs meet the table. 763 lines: new logic goes elsewhere |
 | `src/sportstradamus/prediction/joint.py` | `pair_joint`: the Gaussian copula an entry is priced with |
-| `src/sportstradamus/training/correlate.py` | The per-team parquets and `corr_market_summary.parquet`. It still writes every league's per-team tables, which nothing reads |
+| `src/sportstradamus/training/correlate.py` | `corr_market_summary.parquet`, the market-pair correlations the Lab and the combined markets read |
 | `src/sportstradamus/data/config/pair_correlation.json` | Committed: each league's first table |
 | `src/sportstradamus/data/leagues/{league}/corr_pairs.json` | The weekly refit, gitignored, sent by `scripts/sync_to_prod.sh` |
 | `src/sportstradamus/stats/pair_links.py` | The play-by-play links: `update`, `reflect`'s last step, and the store `data/leagues/{nba,nhl}/pair_links.parquet` |
@@ -341,9 +347,8 @@ stamped with `scripts/state.sh "text"`, and whatever the lane writes.
 - A push to `devel` deploys to production at the next job's start. Ask the owner whether this
   lane may push before its first push, and push only between a prophecize `OK` and the next
   `:20` start. Production is read-only; `scripts/sync_to_prod.sh` is the owner's to run.
-- The test of the NBA's per-team kernel skips where a worktree has no league data, and the board
-  rehearsal is the check before an engine push: memory notes
-  `corr_gated_tests_skip_in_worktree_gates` and `prod_board_rehearsal_scratch_tree`.
+- The board rehearsal is the check before an engine push: memory note
+  `prod_board_rehearsal_scratch_tree`.
 - `run_engine_pairs.sh` names the scratch rehearsal tree of the session that wrote it, which a
   reboot clears. Build your own with the profit-engine lane's
   `scripts/build_rehearsal_tree.sh` and point a copy of the script at it. The rehearsal's stub
@@ -354,6 +359,5 @@ stamped with `scripts/state.sh "text"`, and whatever the lane writes.
   `SPORTSTRADAMUS_ARCHIVE_READ_ONLY=1`. One heavy job at a time on the dev box.
 - Player names differ across feeds in the NBA, WNBA and NHL: memory notes
   `serve_feature_log_contract` and `nhl_moneypuck_stripped_names`.
-- Open findings: the NBA's level of correlation moves with the phase of the season (the
-  profit-engine lane's `research/entries/corr_level_by_month.py`); `_LEAGUE_POSITIONS`
-  duplicates `Stats.positions`.
+- Open finding: the NBA's level of correlation moves with the phase of the season (the
+  profit-engine lane's `research/entries/corr_level_by_month.py`).

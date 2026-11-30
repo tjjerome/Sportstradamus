@@ -522,8 +522,8 @@ has its own slope. The cuts are read again with each change to the fit (the lane
 `research/ev_fit/lens_study.py` and `lens_final.py`, read 2026-11-29 on the fit without a
 level).
 
-**Per-team correlation tables (every league but the NFL).** A league without a pair table
-(below) has its games priced from each team's own slot-pair correlations
+**Per-team correlation tables (retired once every league had a pair table).** A league
+without a pair table (below) had its games priced from each team's own slot-pair correlations
 (`corr_same_team.parquet`, `corr_opposing.parquet`). A team's pair rests
 on that team's games alone, about 58 in the NBA and NHL and about ten in the NFL at the read
 below, where the median stored correlation was 0.12 in size, the level of the noise, and a
@@ -642,20 +642,21 @@ keyed by each leg's position and market.
   tests) reach |z| 2.9 at most, and an opponent layer's adjustment does not come true (above).
   A defense moves what each player is expected to do, which his leg's model prices; given the
   two legs' chances, no read shows it moving how they go together. Nothing here supports
-  averaging an offense's factor with a defense's, as the per-team tables do.
+  averaging an offense's factor with a defense's, as the per-team tables did.
 - **One player's two markets** carry the largest constants (median .42, the two fantasy
   scores at the cap). An entry never holds two legs of one player, so that scope reaches only
   the board's partner multiplier.
 
-**How the entry search weighs the two teams (per-team tables only).** `_build_game_corr_map`
-serves the first-listed team's own pairs at 0.75 of their table value, the other team's at
+**How the entry search weighed the two teams (per-team tables, retired).** `_build_game_corr_map`
+served the first-listed team's own pairs at 0.75 of their table value, the other team's at
 0.25, and a pair across the teams at 0.75 of the sum of the two teams' estimates of it. The
-0.25 is a leftover. With one matrix a team, each team's own pairs carried 0.75 of their own
+0.25 was a leftover. With one matrix a team, each team's own pairs carried 0.75 of their own
 value plus 0.25 of how opponents' pairs had moved against the other team; the split into two
 files (`0827be85`) kept no such rows and left the second team with the 0.25 alone. Its pairs
-are served at a third of the first team's, and which team is first is the order of the day's
-offers. Lifting the 0.25 to 0.75 on the per-team tables would also triple the noise the
-second team's pairs carry, so the weights go with each league's pair table and not before it.
+were served at a third of the first team's, and which team came first was the order of the
+day's offers. Lifting the 0.25 to 0.75 on the per-team tables would also have tripled the noise
+the second team's pairs carried, so the weights went with the per-team tables once every league
+had a pair table, which reads both teams at full strength.
 
 **The other leagues (read; the NHL and NBA built).** Their roles are less defined than the NFL's,
 so the reads below ask what a pair table can key on there: each league's settled props at

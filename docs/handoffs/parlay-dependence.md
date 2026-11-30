@@ -58,13 +58,11 @@ is Date ≥ 2026-08-31; the evidence is the R2 brief
    `prediction/payouts.py`; beam search stays in `prediction/parlay.py`.
 5. `src/sportstradamus/prediction/correlation.py` — how Σ is assembled today:
    `find_correlation` reads a game's pair correlations from the league's pair table
-   (`prediction/pair_correlation.py`, the NFL; [profit-engine.md](profit-engine.md) §5.3)
-   or, without one, from the stratified `corr_same_team` / `corr_opposing` parquets →
-   `_build_game_corr_map`; then per-leg-pair sums in `_build_correlation_matrices`.
+   (`prediction/pair_correlation.py`; [pair-correlation.md](pair-correlation.md)) →
+   `_model_corr_map`; then per-leg-pair sums in `_build_correlation_matrices`.
 6. `src/sportstradamus/training/correlate.py` — the residual machinery to
    REUSE: `_residualize_gamelog` rolling residualization
-   (`ROLLING_WINDOW_GAMES` = 8), stratified same-team/opposing matrices
-   (`_stratify_team_pairs`), Spearman→Pearson remap `2·sin(πρ_s/6)` (in
+   (`ROLLING_WINDOW_GAMES` = 8), Spearman→Pearson remap `2·sin(πρ_s/6)` (in
    `_correlate_teams`), linear overlap-credibility shrinkage
    (`_shrink_correlations`, `MIN_OVERLAP_FOR_FULL_WEIGHT`).
 7. `src/sportstradamus/scripts/audit_parlay_calibration.py` — the calibration

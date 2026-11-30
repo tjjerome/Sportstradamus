@@ -128,8 +128,8 @@ above is what shipped):
    invert machinery from the fallback rewrite (now
    `helpers/training_quotes.quote_pricing_params`) applies per component.
 2. Combine into the weighted-sum distribution: PMF convolution for count
-   components, Monte-Carlo with a Gaussian copula (rho from
-   `corr_same_team.parquet` same-slot pairs) when families are mixed or
+   components, Monte-Carlo with a Gaussian copula (rho from the `same_player`
+   pairs of `corr_market_summary.parquet`) when families are mixed or
    weights non-integer — the general fantasy case.
 3. Emit `under_prob` at the offered combo line. Feed all three consumers the
    same object; retire the mean-only path.

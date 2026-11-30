@@ -40,21 +40,14 @@ error is a 3–6% EV error at flex payouts. Disposition: pass explicit `abseps`/
 or route d ≥ 5 through the push-MC path — parked with the beam fix (parlay-dependence
 stage 3).
 
-**Correlation estimator verdict.** In a league with a pair table (the NFL) the Σ entries
-are the pair model's: one league-wide latent correlation per scope, position pair and
-market pair, fitted by the copula's own likelihood on settled pairs at posted lines
-(`prediction/pair_correlation.py`). On posted pairs it beats both no correlation and the
-per-team tables below, which sat behind no correlation on game dates they had not seen
-([handoffs/profit-engine.md](handoffs/profit-engine.md) §5.3). In every other league the Σ
-entries come from each team's residualized
-8-game-rolling Spearman correlations remapped `2·sin(πρ_s/6)` (`_correlate_teams`,
-`training/correlate.py`). That remap **is** the principled rank→Gaussian-copula
-parameter map, robust to marginals — the estimator is sound, and it rests on one team's
-games. Its two real estimator-level items: the <30-overlap credibility weighting shrinks toward **zero**,
-biasing against the product's own edge (superseded by design: the R3 copula brief
-prescribes two-level hierarchical Fisher-z EB — `docs/archive/researcher_copula_stage0.md`,
-model_improvement_track.md §6.11); and Σ is assembled pair-by-pair with no global PSD
-projection — §2.2 covers the repair in place.
+**Correlation estimator verdict.** In every league the Σ entries are the pair model's: one
+league-wide latent correlation per scope, role pair and market pair, fitted by the copula's
+own likelihood on settled pairs at posted lines, each level held toward zero by its own
+spread ([handoffs/pair-correlation.md](handoffs/pair-correlation.md) §4). On posted pairs it
+beats both no correlation and the per-team tables it replaced, which sat behind no
+correlation on game dates they had not seen ([handoffs/profit-engine.md](handoffs/profit-engine.md)
+§5.3). Σ is assembled pair-by-pair with no global PSD projection — §2.2 covers the repair in
+place.
 
 **Cross-game legs are independent** (block-diagonal Σ; `correlation.py` processes one
 game at a time). Verdict: **accepted** for player-only slips — same-day cross-game
@@ -226,8 +219,7 @@ reliability deciles. Keep the script's `PAYOUT_FLOOR` / `PAYOUT_CEIL` in step wi
 
 ## 4. Dispositions
 
-**Overall verdict.** The engine core is right: Σ comes from the pair model where a league
-has one and from the per-team Spearman→Gaussian-copula remap elsewhere (§1.1); the
+**Overall verdict.** The engine core is right: Σ comes from each league's pair model (§1.1); the
 analytical-MVN / push-MC pricing split is correct; PSD
 repair is on; payout curves are variant-aware config; every offer row is priced at its
 own line (alt lines included — `model_prob` evaluates the CDF per-row, and the

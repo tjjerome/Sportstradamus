@@ -205,8 +205,8 @@ Two fitted tables refit inside the recurring jobs, with no step of their own:
   ([handoffs/profit-engine.md](handoffs/profit-engine.md) §7, M1).
 - **The pair model's tables** refit weekly inside `meditate`: a pass with no `--market`
   ends, once every league has trained, by refitting each league's table on the matrices it
-  just refreshed (`training/pair_fit.py`; about 6 minutes for the five leagues, 4 of them
-  MLB's at a 6.2 GB peak), into
+  just refreshed (`training/pair_fit.py`; about 10 minutes for the five leagues, 7 of them
+  MLB's at a 6.4 GB peak), into
   `data/leagues/{league}/corr_pairs.json`. `scripts/sync_to_prod.sh` sends it with the
   league's other `corr_*` files, in a full sync and in a `--league` send.
   `meditate --rebuild-correlations` refits it without retraining

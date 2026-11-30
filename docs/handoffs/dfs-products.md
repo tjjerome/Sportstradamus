@@ -134,7 +134,7 @@ relevant stage-0 capture, revise this brief in place, resume.
   a pair-specific, asymmetric joint that is 1.0 wherever it has no history (a rookie
   TE, opposing QBs' yards). What the pricer does with that: (a) reproduce m_flex
   offline from our de-vigged line probabilities and that ρ table, so Flex EV is
-  computable without a token; (b) our `corr_same_team.parquet` ρ against their 0.48
+  computable without a token; (b) our pair table's teammate ρ against their 0.48
   says which receivers Flex overcharges (low-target TE/RB) and which it undercharges
   (a WR1 with ρ above 0.48); (c) positive-ρ pairs Power quotes at 1.0 (new pairings,
   opposing QBs in a shootout) are free correlation and the only place a same-game
