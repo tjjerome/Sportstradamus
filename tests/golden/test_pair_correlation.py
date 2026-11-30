@@ -5,7 +5,7 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.optimize import minimize_scalar
+from scipy.optimize import brentq, minimize_scalar
 from scipy.stats import multivariate_normal, norm
 
 from sportstradamus.prediction import joint, pair_correlation
@@ -112,6 +112,21 @@ def _exact_at_even_chances(agreed: int, split: int) -> tuple[float, float]:
     information = agreed * (density / each_side * per_eta) ** 2
     information += split * (density / (0.5 - each_side) * per_eta) ** 2
     return eta, information
+
+
+def _held_at_even_chances(agreed: int, split: int, spread: float) -> float:
+    """The constant pairs at even chances keep under their scope's ``spread``: the one that
+    fits them best less ``eta**2 / (2 * spread)``, where that objective's slope is zero."""
+
+    def slope(eta: float) -> float:
+        rho = _rho(eta)
+        each_side = 0.25 + np.arcsin(rho) / (2 * np.pi)
+        per_eta = pair_correlation.RHO_MAX * (1 - np.tanh(eta) ** 2)
+        side_per_eta = per_eta / (2 * np.pi * np.sqrt(1 - rho**2))
+        return side_per_eta * (agreed / each_side - split / (0.5 - each_side)) - eta / spread
+
+    bound = pair_correlation.MAX_ETA
+    return brentq(slope, -bound, bound, xtol=1e-14)
 
 
 def _with_shares(rng, n: int, *, scope="team", spread=0.15) -> pd.DataFrame:
@@ -336,7 +351,7 @@ def test_counted_pairs_fit_as_the_pairs_they_count():
     assert by_count["cells"] == pytest.approx(by_row["cells"], abs=1e-9)
 
 
-def test_a_market_pair_keeps_its_information_share_of_its_scopes_spread():
+def test_a_market_pair_keeps_its_best_constant_held_by_its_scopes_spread():
     # Teammates' market pairs spread wide; opponents' sit near zero, so they keep less.
     landed = {
         "team": {
@@ -355,11 +370,28 @@ def test_a_market_pair_keeps_its_information_share_of_its_scopes_spread():
     for scope, pairs in landed.items():
         eta, information = np.array([_exact_at_even_chances(*n) for n in pairs.values()]).T
         spread = (information @ eta**2 - len(eta)) / information.sum()
-        kept = eta * information * spread / (information * spread + 1)
+        kept = np.array([_held_at_even_chances(*n, spread) for n in pairs.values()])
         found = [table["pairs"][f"{scope}|{low}|{high}"] for low, high in pairs]
         assert found == pytest.approx(kept, abs=1e-9)
         shares.append(kept / eta)
     assert shares[1].max() < 0.7 < shares[0].min()
+
+
+def test_a_market_pair_whose_legs_nearly_always_agree_keeps_nearly_all_of_it():
+    # One quarterback's passing yards and his passing and rushing yards agree in 244 of 266
+    # games, more often than the bound lets two legs agree. Near the bound tanh flattens and the
+    # information there is small, yet the pairs still rule out a weak correlation.
+    landed = {
+        ("attempts", "completions"): (800, 200),
+        ("receptions", "targets"): (700, 300),
+        ("carries", "receptions"): (600, 400),
+        ("interceptions", "passing tds"): (500, 500),
+        ("passing yards", "qb yards"): (244, 22),
+    }
+
+    table = pair_correlation.fit(_at_even_chances(landed, "QB", "player"))
+
+    assert _rho(table["pairs"]["player|passing yards|qb yards"]) > 0.9
 
 
 def test_a_market_pair_seen_is_written_even_when_it_keeps_nothing():

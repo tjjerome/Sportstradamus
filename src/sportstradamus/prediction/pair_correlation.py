@@ -98,6 +98,9 @@ MAX_ETA = 3.0
 # a constant can travel from zero to the bound; the research fit took the same.
 _SCORING_STEPS = 10
 _MAX_STEP = 0.5
+# ``fit`` holds each constant by halving the bound's range this many times, to far finer than
+# the four decimals a table keeps.
+_HALVINGS = 40
 # The fit's floor under an outcome's chance, so no single pair costs an unbounded loss.
 _MIN_CHANCE = 1e-9
 # A league's table as its weekly refit writes it (``training.pair_fit.refit``), in the
@@ -355,14 +358,16 @@ def _kept(
     offset: np.ndarray,
     eligible: np.ndarray,
 ) -> np.ndarray:
-    """Each key's constant on top of ``offset``, kept by its scope's spread of constants.
+    """Each key's constant on top of ``offset``, held toward zero by its scope's spread.
 
-    The constants come by scoring steps on every key at once, each with its information (its
-    points' summed squared scores, ``n`` pairs a point). An ``eligible`` key with
-    ``MIN_CELL_PAIRS`` pairs or more keeps information * tau^2 / (information * tau^2 + 1) of
-    itself, tau^2 the spread of its scope's constants found by moments: their
-    information-weighted squares, less what their noise alone puts there. Every other key
-    keeps nothing.
+    Each key's best constant comes by scoring steps on every key at once, with its information
+    (its points' summed squared scores, ``n`` pairs a point). tau^2, the spread of a scope's
+    constants, is found from them by moments: their information-weighted squares, less what
+    their noise alone puts there. An ``eligible`` key with ``MIN_CELL_PAIRS`` pairs or more
+    keeps the constant that fits its pairs best less eta^2 / (2 tau^2). Where its likelihood is
+    quadratic that is information * tau^2 / (information * tau^2 + 1) of its best constant;
+    near the bound, where tanh flattens and the information is small, its pairs still rule out
+    a weak correlation. Every other key keeps nothing.
 
     Args:
         points: The support points.
@@ -384,12 +389,20 @@ def _kept(
         eta = np.clip(eta + np.clip(step, -_MAX_STEP, _MAX_STEP), -MAX_ETA, MAX_ETA)
     live = eligible & (np.bincount(code, n, len(names)) >= MIN_CELL_PAIRS) & (information > 0)
     scope = names.str.split("|", n=1).str[0].to_numpy()
-    kept_fraction = np.zeros(len(names))
+    precision = np.zeros(len(names))
     for which in np.unique(scope[live]):
         own = live & (scope == which)
-        spread = max((information[own] @ eta[own] ** 2 - own.sum()) / information[own].sum(), 0.0)
-        kept_fraction[own] = information[own] * spread / (information[own] * spread + 1)
-    return eta * kept_fraction
+        spread = (information[own] @ eta[own] ** 2 - own.sum()) / information[own].sum()
+        if spread > 0:
+            precision[own] = 1 / spread
+    # The kept constant is where a key's summed score less eta / tau^2 crosses zero.
+    low, high = np.full(len(names), -MAX_ETA), np.full(len(names), MAX_ETA)
+    for _ in range(_HALVINGS):
+        middle = (low + high) / 2
+        _, score = _chance_and_score(points, offset + middle[code])
+        rising = np.bincount(code, n * score, len(names)) > middle * precision
+        low, high = np.where(rising, middle, low), np.where(rising, high, middle)
+    return np.where(precision > 0, (low + high) / 2, 0.0)
 
 
 def fit(counts: pd.DataFrame) -> LeagueTable:
