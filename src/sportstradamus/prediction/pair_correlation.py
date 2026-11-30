@@ -8,9 +8,7 @@ roles pooled), else zero. ``roles`` names a leg's role, ``tables`` reads each le
 (``training.pair_table`` fits them) and ``correlation`` looks a pair up
 (docs/handoffs/pair-correlation.md). A role cell ``ROLE_SHARES`` names moves off that
 constant by a slope on side b's trailing share, and two teammates' legs of markets
-``LINK_MARKETS`` names by a slope on their play-by-play link. The lookup also reads the NFL's
-first form, cells shrunk toward groups of market kinds, which a refit from before the NFL
-moved writes.
+``LINK_MARKETS`` names by a slope on their play-by-play link.
 """
 
 import functools
@@ -33,26 +31,6 @@ RHO_MAX = 0.95
 # ``ROLE_MIN_GAMES`` of them carry a value.
 ROLE_WINDOW = 8
 ROLE_MIN_GAMES = 3
-# The kind-group form's markets by kind: a table in that form keys a pair's group by them.
-MARKET_TYPES = {
-    "NFL": {
-        "passing yards": "pass",
-        "attempts": "pass",
-        "completions": "pass",
-        "passing tds": "ptd",
-        "interceptions": "int",
-        "rushing yards": "rush",
-        "carries": "rush",
-        "receiving yards": "rec",
-        "receptions": "rec",
-        "targets": "rec",
-        "tds": "td",
-        "fantasy points underdog": "fan",
-        "fantasy points prizepicks": "fan",
-        "yards": "mix",
-        "qb yards": "mix",
-    }
-}
 # Per league, the role families (scope, role a, role b) whose cells carry a slope on side b's
 # share, and that share's gamelog column. Held out, the catcher's target share gains only
 # beside his own quarterback; a slope anywhere else loses.
@@ -114,11 +92,8 @@ class LeagueTable(TypedDict):
     # By cell, ``scope|role a|market a|role b|market b``, side a the smaller (role, market).
     cells: dict[str, float]
     # By market pair, ``scope|market|market`` with the markets in order.
-    pairs: NotRequired[dict[str, float]]
-    # The kind-group form: by group, ``scope|role a|role b|kind a|kind b``.
-    groups: NotRequired[dict[str, float]]
-    # By the key they ride on: the group in the kind-group form; in the other, the role cell for
-    # a share and the market pair for a link.
+    pairs: dict[str, float]
+    # By the key they ride on: the role cell for a share, the market pair for a link.
     slopes: NotRequired[dict[str, Slope]]
 
 
@@ -191,7 +166,6 @@ def roles(league: str, position: pd.Series, shares: pd.DataFrame) -> np.ndarray:
 
 def correlation(
     table: LeagueTable,
-    league: str,
     scope: str,
     one: Leg,
     other: Leg,
@@ -201,7 +175,6 @@ def correlation(
 
     Args:
         table: The league's table.
-        league: Its league, for the kind-group form's market kinds.
         scope: ``player`` for two markets of one player, ``team`` for two teammates, ``opp``
             for two opponents.
         one: A leg.
@@ -216,14 +189,9 @@ def correlation(
     # Side a is the smaller (role, market), as ``training.pair_fit.settled_pairs`` orders a pair.
     a, b = sorted((one, other), key=lambda leg: (leg.role, leg.market))
     cell = f"{scope}|{a.role}|{a.market}|{b.role}|{b.market}"
-    if "groups" in table:
-        kinds = MARKET_TYPES[league]
-        key = f"{scope}|{a.role}|{b.role}|{kinds.get(a.market)}|{kinds.get(b.market)}"
-        eta = table["cells"].get(cell, table["groups"].get(key, 0.0))
-    else:
-        low, high = sorted((a.market, b.market))
-        key = f"{scope}|{low}|{high}"
-        eta = table["cells"].get(cell, table["pairs"].get(key, 0.0))
+    low, high = sorted((a.market, b.market))
+    key = f"{scope}|{low}|{high}"
+    eta = table["cells"].get(cell, table["pairs"].get(key, 0.0))
     slopes = table.get("slopes", {})
     slope = slopes.get(cell, slopes.get(key))
     if slope is None:

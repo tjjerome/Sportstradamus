@@ -384,20 +384,15 @@ def test_the_refit_writes_the_leagues_table_where_the_model_reads_it(
     assert pair_correlation.tables()["NFL"] == table
 
 
-def test_a_table_in_the_kind_group_form_is_refit_on_market_pairs(
+def test_thirty_teammates_in_one_market_refit_to_one_market_pair_and_no_cell(
     thirty_receivers, tmp_path, monkeypatch
 ):
-    """A refit from before the NFL moved left a weekly table in its first form."""
     monkeypatch.setattr(pair_fit, "LEAGUES_DIR", tmp_path)
-    monkeypatch.setattr(
-        pair_correlation, "tables", lambda: {"NFL": {"cells": {}, "groups": {}, "slopes": {}}}
-    )
 
     pair_fit.refit(StatsNFL())
 
     written = json.loads((tmp_path / "nfl" / "corr_pairs.json").read_text())
-    assert written["fitted"] == {"from": DATES[0], "through": DATES[0], "pairs": 435}
-    # Thirty teammates in one market make one market pair, and a cell alone in it is that pair.
+    # A cell alone in its market pair is that pair.
     # No quarterback: no role cell the NFL's shares slope.
     assert written["table"].keys() == {"pairs", "cells", "slopes"}
     assert written["table"]["pairs"].keys() == {"team|receiving yards|receiving yards"}

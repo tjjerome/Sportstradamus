@@ -1,10 +1,10 @@
 # Lane brief — pair correlation: a pair table for every league
 
-> Status: ACTIVE. Built: every league's table on the one fit of §4, served and refit weekly
-> (the NFL moved onto it on its review, §5); the NBA's and NHL's play-by-play links, collected
-> nightly; both leagues' slopes on their links (the NBA's read neutral and the owner kept it);
-> and one build for the five leagues, the per-team tables retired. Queued: the NFL's first form
-> retires once the dev box's checkout is past the move (§4).
+> Status: DONE (closed 2026-11-30). Built: every league's table on the one fit of §4, served
+> and refit weekly (the NFL moved onto it on its review, §5); the NBA's and NHL's play-by-play
+> links, collected nightly; both leagues' slopes on their links (the NBA's read neutral and the
+> owner kept it); and one build for the five leagues, the per-team tables and the NFL's first
+> form retired.
 
 ## 1. Mission
 
@@ -95,10 +95,9 @@ One build serves every league.
    the entry search weighs the two teams") are gone; `correlate` writes only
    `corr_market_summary.parquet`, which feeds the Lab's heat map and the combined markets.
 
-The NFL moved onto this fit on its review (§5), its slope on the catcher's target share now one
-a role cell of the two families its first form sloped by group. That form's fit is gone. The
-lookup still reads a table in it, which only a refit from a checkout older than the move
-writes; that branch and `MARKET_TYPES` retire once the dev box's checkout is past the move.
+The NFL moved onto this fit on its review (§5), its slope on the catcher's target share now on
+a role cell of the two families its first form sloped by group. That form, its fit and its
+lookup are gone.
 
 ## 5. Acceptance
 

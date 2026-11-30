@@ -140,7 +140,7 @@ def _model_corr_map(
             scope = "opp"
         else:
             scope = "player" if slot_x == slot_y else "team"
-        c_map[x, y] = pair_correlation.correlation(table, league, scope, leg_x, leg_y, link_of)
+        c_map[x, y] = pair_correlation.correlation(table, scope, leg_x, leg_y, link_of)
     return c_map
 
 
