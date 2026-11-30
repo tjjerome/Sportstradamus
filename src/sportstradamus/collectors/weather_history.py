@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import click
-import nfl_data_py as nfl
+import nflreadpy as nflr
 import numpy as np
 import pandas as pd
 import requests
@@ -128,7 +128,7 @@ def _games(league: str, seasons: list[int]) -> pd.DataFrame:
     Each carries its season, its archive and the first and last UTC dates its window touches.
     """
     if league == "NFL":
-        schedule = nfl.import_schedules(seasons)
+        schedule = nflr.load_schedules(seasons).to_pandas()
         by_season = {
             season: weather.nfl_games(schedule[schedule["season"] == season]) for season in seasons
         }

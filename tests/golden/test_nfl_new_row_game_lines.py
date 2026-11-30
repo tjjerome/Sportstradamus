@@ -87,8 +87,8 @@ def _snap_counts() -> pd.DataFrame:
     )
 
 
-def _schedule(years) -> pd.DataFrame:
-    return pd.DataFrame(
+def _schedule(years) -> SimpleNamespace:
+    schedule = pd.DataFrame(
         {
             "game_id": ["thursday", "sunday"],
             "week": WEEK,
@@ -97,6 +97,7 @@ def _schedule(years) -> pd.DataFrame:
             "away_team": ["DET", "KC"],
         }
     )
+    return SimpleNamespace(to_pandas=lambda: schedule)
 
 
 def _schedule_unreachable(years):
@@ -126,7 +127,7 @@ def _stubbed_stats(monkeypatch, player_stats) -> tuple[StatsNFL, dict]:
     monkeypatch.setattr(
         nfl_module.nflr, "load_snap_counts", lambda: SimpleNamespace(to_pandas=_snap_counts)
     )
-    monkeypatch.setattr(nfl_module.nfl, "import_schedules", _schedule)
+    monkeypatch.setattr(nfl_module.nflr, "load_schedules", _schedule)
     monkeypatch.setattr(
         nfl_module,
         "write_gamelog",
@@ -164,13 +165,13 @@ def test_new_rows_wait_out_a_run_without_the_schedule(monkeypatch):
     monkeypatch.setattr(
         nfl_module.nflr, "load_player_stats", lambda: SimpleNamespace(to_pandas=_player_stats)
     )
-    monkeypatch.setattr(nfl_module.nfl, "import_schedules", _schedule_unreachable)
+    monkeypatch.setattr(nfl_module.nflr, "load_schedules", _schedule_unreachable)
 
     stats._update()
 
     assert set(written["gamelog"]["team"]) == {"BUF", "DET"}
 
-    monkeypatch.setattr(nfl_module.nfl, "import_schedules", _schedule)
+    monkeypatch.setattr(nfl_module.nflr, "load_schedules", _schedule)
 
     stats._update()
 

@@ -111,7 +111,7 @@ def _locate(games: pd.DataFrame, league: str) -> pd.DataFrame:
 def nfl_games(schedule: pd.DataFrame) -> pd.DataFrame:
     """One row per NFL game with a kickoff time, at its venue.
 
-    ``schedule`` is the nflverse frame ``nfl_data_py.import_schedules`` returns, ``gametime`` in
+    ``schedule`` is ``nflreadpy.load_schedules(...).to_pandas()``, ``gametime`` in
     US Eastern; a game without one (TBD) gets no row. ``schedule_label`` is nflverse's ``roof``,
     wrong at some neutral sites and blank at a retractable until the game is played, so the
     table's ``roof`` decides.

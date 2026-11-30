@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -118,13 +119,14 @@ def _stub(
         response._content = json.dumps(body).encode()
         return response
 
-    def fake_import_schedules(years):
+    def fake_load_schedules(years):
         asked["nflverse"].append(list(years))
-        return nfl if nfl is not None else _nfl_schedule()
+        schedule = nfl if nfl is not None else _nfl_schedule()
+        return SimpleNamespace(to_pandas=lambda: schedule)
 
     monkeypatch.setattr(wh, "LEAGUES_DIR", tmp_path)
     monkeypatch.setattr(wh.requests, "get", fake_get)
-    monkeypatch.setattr(wh.nfl, "import_schedules", fake_import_schedules)
+    monkeypatch.setattr(wh.nflr, "load_schedules", fake_load_schedules)
     monkeypatch.setattr(wh.time, "sleep", asked["slept"].append)
     return asked
 

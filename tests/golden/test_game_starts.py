@@ -345,18 +345,19 @@ def test_mlb_starts_keep_a_postponed_games_played_instance(store, monkeypatch):
 def test_nfl_starts_convert_eastern_kickoffs_to_utc_across_dst(store, monkeypatch):
     """8:20 PM EDT in September is 00:20 UTC the next day; 1:00 PM EST in December is 18:00."""
     seasons = []
+    schedule = pd.DataFrame(
+        {
+            "game_id": ["2025_01_DAL_PHI", "2025_14_CHI_GB"],
+            "gameday": ["2025-09-04", "2025-12-07"],
+            "gametime": ["20:20", "13:00"],
+        }
+    )
 
-    def import_schedules(years):
+    def load_schedules(years):
         seasons.append(years)
-        return pd.DataFrame(
-            {
-                "game_id": ["2025_01_DAL_PHI", "2025_14_CHI_GB"],
-                "gameday": ["2025-09-04", "2025-12-07"],
-                "gametime": ["20:20", "13:00"],
-            }
-        )
+        return SimpleNamespace(to_pandas=lambda: schedule)
 
-    monkeypatch.setattr(game_starts.nfl, "import_schedules", import_schedules)
+    monkeypatch.setattr(game_starts.nflr, "load_schedules", load_schedules)
     games = pd.DataFrame(
         {
             "game_id": ["2025_01_DAL_PHI", "2025_14_CHI_GB"],

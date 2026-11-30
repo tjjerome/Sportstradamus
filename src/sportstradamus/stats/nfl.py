@@ -671,7 +671,7 @@ class StatsNFL(Stats):
 
     def _fetch_schedule(self):
         try:
-            sched = nfl.import_schedules([self.season_start.year])
+            sched = nflr.load_schedules([self.season_start.year]).to_pandas()
             sched.loc[sched["away_team"] == "LA", "away_team"] = "LAR"
             sched.loc[sched["home_team"] == "LA", "home_team"] = "LAR"
             sched.loc[sched["away_team"] == "OAK", "away_team"] = "LV"
@@ -1610,7 +1610,7 @@ class StatsNFL(Stats):
         return self._resolve_comp_cache_key(date)
 
     def _lookup_season_week(self, target_game_date: datetime | date) -> tuple[int, int]:
-        """Resolve a calendar date to ``(season, week)`` via nfl_data_py's schedule.
+        """Resolve a calendar date to ``(season, week)`` via nflverse's schedule.
 
         Builds + caches a date → (season, week) index across the
         seasons that overlap the requested date. For dates in the
@@ -1647,9 +1647,9 @@ class StatsNFL(Stats):
                     )
                 )
                 try:
-                    sched = nfl.import_schedules(years)
+                    sched = nflr.load_schedules(years).to_pandas()
                 except Exception as exc:
-                    logger.warning("import_schedules(%s) failed: %s", years, exc)
+                    logger.warning("load_schedules(%s) failed: %s", years, exc)
                     self._sched_index = pd.DataFrame(columns=["gameday", "season", "week"])
                     return self._sched_index
             sched = sched.dropna(subset=["gameday", "season", "week"]).copy()

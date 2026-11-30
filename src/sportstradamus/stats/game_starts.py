@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import date, timedelta
 
-import nfl_data_py as nfl
+import nflreadpy as nflr
 import pandas as pd
 import requests
 
@@ -169,7 +169,8 @@ def _mlb_starts(_league: str, missing: pd.DataFrame) -> pd.Series:
 def _nfl_starts(_league: str, missing: pd.DataFrame) -> pd.Series:
     """Every game of each season holding a missing game, from nflverse's schedule."""
     # An nflverse game id leads with its season: 2026_10_MIA_IND.
-    schedule = nfl.import_schedules(sorted({int(game_id[:4]) for game_id in missing["game_id"]}))
+    seasons = sorted({int(game_id[:4]) for game_id in missing["game_id"]})
+    schedule = nflr.load_schedules(seasons).to_pandas()
     return nfl_kickoffs(schedule).set_axis(schedule["game_id"])
 
 
