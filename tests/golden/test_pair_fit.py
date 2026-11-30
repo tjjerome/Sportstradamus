@@ -1,6 +1,6 @@
 """The pair model's weekly refit: a league's settled real-line props, and the pairs they make.
 
-A hand-made gamelog and one market's matrix; no league file is read.
+A hand-made gamelog and each market's matrix; no league file is read.
 """
 
 import json
@@ -11,19 +11,22 @@ import pandas as pd
 import pytest
 from click.testing import CliRunner
 
+from sportstradamus.helpers.io import market_file_slug
 from sportstradamus.prediction import pair_correlation
-from sportstradamus.stats import StatsNFL
+from sportstradamus.stats import StatsNFL, StatsNHL
 from sportstradamus.training import cli as training_cli
 from sportstradamus.training import pair_fit
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
 from tests.golden.test_training_cli_normalization import _scaffold_meditate
 
 DATES = [f"2026-09-{day:02d}" for day in (6, 13, 20, 27)] + ["2026-10-04"]
+# All a pair's outcome chance depends on: what the fit counts pairs by.
+SUPPORT = ["scope", "role_a", "market_a", "role_b", "market_b", "p_a", "p_b", "over_a", "over_b"]
 
 
 def _props(rows: list[tuple]) -> pd.DataFrame:
-    """Props of (game, team, player, position, market, p, over, target share)."""
-    columns = ["game", "team", "player", "position", "market", "p", "over", "target share"]
+    """Props of (game, team, player, role, market, p, over, target share)."""
+    columns = ["game", "team", "player", "role", "market", "p", "over", "target share"]
     return pd.DataFrame(rows, columns=columns)
 
 
@@ -57,14 +60,14 @@ def test_every_two_props_of_a_game_pair_once_and_no_pair_crosses_games(one_game)
     assert not pairs.duplicated().any()
 
 
-def test_side_a_is_the_smaller_position_and_market_whatever_order_the_props_arrive_in(one_game):
+def test_side_a_is_the_smaller_role_and_market_whatever_order_the_props_arrive_in(one_game):
     pairs = pair_fit.settled_pairs(one_game, "NFL")
 
-    keys_a = list(zip(pairs["position_a"], pairs["market_a"], strict=True))
-    keys_b = list(zip(pairs["position_b"], pairs["market_b"], strict=True))
+    keys_a = list(zip(pairs["role_a"], pairs["market_a"], strict=True))
+    keys_b = list(zip(pairs["role_b"], pairs["market_b"], strict=True))
     assert all(key_a <= key_b for key_a, key_b in zip(keys_a, keys_b, strict=True))
     throw = _pair(pairs, "passing yards", 0.4)
-    assert (throw["position_a"], throw["position_b"]) == ("QB", "WR")
+    assert (throw["role_a"], throw["role_b"]) == ("QB", "WR")
     assert (throw["p_a"], throw["over_a"], throw["over_b"]) == (0.5, True, False)
 
 
@@ -82,23 +85,56 @@ def test_a_pair_is_scoped_by_whose_props_they_are(one_game):
 def test_the_role_share_is_the_catchers_and_only_where_the_model_names_one(one_game):
     pairs = pair_fit.settled_pairs(one_game, "NFL")
 
-    throws = pairs[(pairs["position_a"] == "QB") & (pairs["scope"] == "team")]
+    throws = pairs[(pairs["role_a"] == "QB") & (pairs["scope"] == "team")]
     assert sorted(throws["share_b"]) == [0.10, 0.30, 0.30]
     # The opposing receiver has a share too; a passer's pair with him carries none.
     assert pairs.loc[~pairs.index.isin(throws.index), "share_b"].isna().all()
 
 
-def _league_files(monkeypatch, log: pd.DataFrame, matrix: pd.DataFrame) -> None:
-    """Stand a gamelog and a receiving-yards matrix in for the league's files."""
-    monkeypatch.setitem(pair_correlation.MARKET_TYPES, "NFL", {"receiving yards": "rec"})
-    monkeypatch.setattr(pair_fit, "read_gamelog", lambda league: {"gamelog": log})
-    monkeypatch.setattr(pd, "read_parquet", lambda path, columns: matrix[columns])
+def test_pairs_counted_a_date_at_a_time_are_every_games_pairs_counted():
+    first = [
+        ("g1", "SEA", "Arm One", "QB", "passing yards", 0.5, True, np.nan),
+        ("g1", "SEA", "Wide One", "WR", "receiving yards", 0.4, False, 0.30),
+        ("g1", "LV", "Wide Opp", "WR", "receiving yards", 0.45, False, 0.20),
+    ]
+    # The same matchup a week on, the passer's receiver over this time, beside a third game's
+    # lone prop.
+    second = [
+        ("g2", "SEA", "Arm One", "QB", "passing yards", 0.5, True, np.nan),
+        ("g2", "SEA", "Wide One", "WR", "receiving yards", 0.4, True, 0.30),
+        ("g2", "LV", "Wide Opp", "WR", "receiving yards", 0.45, False, 0.20),
+        ("g3", "DAL", "Arm Two", "QB", "passing yards", 0.5, True, np.nan),
+    ]
+    props = pd.concat(
+        [_props(first).assign(date=DATES[0]), _props(second).assign(date=DATES[1])],
+        ignore_index=True,
+    )
+
+    counts = pair_fit.pair_counts(props, "NFL")
+
+    every_pair = pair_fit.settled_pairs(props, "NFL")
+    expected = every_pair.groupby(SUPPORT, as_index=False).size().rename(columns={"size": "n"})
+    pd.testing.assert_frame_equal(counts, expected)
+    # Three pairs a game; the passer beside the opposing receiver landed alike both weeks.
+    assert sorted(counts["n"]) == [1, 1, 1, 1, 2]
 
 
-@pytest.fixture
-def one_receiver(monkeypatch):
-    """Five games of one receiver, and his receiving-yards matrix over the same dates."""
-    log = pd.DataFrame(
+def _league_files(
+    monkeypatch, log: pd.DataFrame, matrices: dict[str, pd.DataFrame], league: str = "NFL"
+) -> None:
+    """Stand a gamelog and each market's matrix in for the league's files, with no floor."""
+    by_file = {
+        f"{market_file_slug(league, market)}.parquet": matrix for market, matrix in matrices.items()
+    }
+    monkeypatch.setattr(pair_fit, "ALL_MARKETS", {league: list(matrices)})
+    monkeypatch.setattr(pair_fit, "_MIN_MARKET_PROPS", 1)
+    monkeypatch.setattr(pair_fit, "read_gamelog", lambda _league: {"gamelog": log})
+    monkeypatch.setattr(pd, "read_parquet", lambda path, columns: by_file[path.name][columns])
+
+
+def _receiver_log() -> pd.DataFrame:
+    """Five games of one receiver, latest first."""
+    return pd.DataFrame(
         {
             "player display name": "Wide One",
             "gameday": DATES[::-1],
@@ -107,6 +143,11 @@ def one_receiver(monkeypatch):
             "target share": [0.5, 0.4, 0.3, 0.2, 0.1],
         }
     )
+
+
+@pytest.fixture
+def one_receiver(monkeypatch):
+    """Five games of one receiver, and his receiving-yards matrix over the same dates."""
     matrix = pd.DataFrame(
         {
             "Date": pd.to_datetime([*DATES, DATES[4]]),
@@ -125,7 +166,7 @@ def one_receiver(monkeypatch):
             "Player position": 2.0,
         }
     )
-    _league_files(monkeypatch, log, matrix)
+    _league_files(monkeypatch, _receiver_log(), {"receiving yards": matrix})
 
 
 def test_a_prop_is_kept_when_its_line_was_posted_and_it_settled_off_the_line(one_receiver):
@@ -136,11 +177,24 @@ def test_a_prop_is_kept_when_its_line_was_posted_and_it_settled_off_the_line(one
     assert props["player"].eq("Wide One").all()
     assert props["over"].tolist() == [True, False, True]
     assert props["game"].tolist() == ["g1", "g2", "g5"]
-    assert props[["position", "market", "team"]].iloc[0].tolist() == [
+    assert props[["position", "role", "market", "team"]].iloc[0].tolist() == [
+        "WR",
         "WR",
         "receiving yards",
         "SEA",
     ]
+
+
+def test_a_gamelog_that_dates_its_games_with_a_time_still_finds_their_props(monkeypatch):
+    # The NBA's gamelog writes a game's date as 2026-09-06T00:00:00.
+    log = _receiver_log().assign(gameday=lambda frame: frame["gameday"] + "T00:00:00")
+    matrix = _receiver_matrix([70.0, 30.0], ["authentic", "pickem"])
+    _league_files(monkeypatch, log, {"receiving yards": matrix})
+
+    props = pair_fit.settled_props(StatsNFL())
+
+    assert props["date"].tolist() == DATES[:2]
+    assert props["game"].tolist() == ["g1", "g2"]
 
 
 def test_a_market_of_one_price_gives_every_prop_its_over_rate(one_receiver):
@@ -156,6 +210,76 @@ def test_a_role_share_is_the_players_mean_over_his_games_before_the_one_priced(o
     # Blank until three earlier games; the fifth game reads the mean of the first four.
     assert props["target share"].isna().tolist() == [True, True, False]
     assert props["target share"].iloc[2] == pytest.approx(0.25)
+
+
+def _receiver_matrix(results: list[float], authenticity: list[str]) -> pd.DataFrame:
+    """The receiver's props over his first games, one a game, at one line and one price."""
+    return pd.DataFrame(
+        {
+            "Date": pd.to_datetime(DATES[: len(results)]),
+            "Player": "Wide One",
+            "Line": 50.5,
+            "Odds": 0.5,
+            "Result": results,
+            "QuoteAuthenticity": authenticity,
+            "Player position": 2.0,
+        }
+    )
+
+
+def test_a_market_with_fewer_posted_settled_props_than_the_floor_is_left_out(monkeypatch):
+    matrices = {
+        "receiving yards": _receiver_matrix(
+            [70.0, 30.0, 80.0], ["authentic", "pickem", "authentic"]
+        ),
+        # Four props, but one pushed and one was a stand-in: two count.
+        "yards": _receiver_matrix(
+            [70.0, 30.0, 50.5, 80.0], ["authentic", "pickem", "authentic", "synthetic"]
+        ),
+    }
+    _league_files(monkeypatch, _receiver_log(), matrices)
+    monkeypatch.setattr(pair_fit, "_MIN_MARKET_PROPS", 3)
+
+    props = pair_fit.settled_props(StatsNFL())
+
+    # Three is the floor, and a market at it is kept.
+    assert props["market"].tolist() == ["receiving yards"] * 3
+
+
+def test_an_nhl_props_role_is_cut_from_his_power_play_share_before_the_game(monkeypatch):
+    keys = StatsNHL().log_strings
+    players = ["Center One"] * 4 + ["Blue One"] * 4 + ["Wing New"] * 3
+    dates = DATES[:4] * 2 + DATES[1:4]
+    # Each skater's last game would move him to another unit: the prop is priced before it.
+    log = pd.DataFrame(
+        {
+            keys["player"]: players,
+            keys["date"]: dates,
+            # One game a date.
+            keys["game"]: dates,
+            keys["team"]: "BOS",
+            "powerPlayShare": [0.5, 0.5, 0.5, 0.0, 0.1, 0.1, 0.1, 0.9, 0.6, 0.6, 0.6],
+        }
+    )
+    matrix = pd.DataFrame(
+        {
+            "Date": pd.Timestamp(DATES[3]),
+            "Player": ["Center One", "Blue One", "Wing New"],
+            "Line": 0.5,
+            "Odds": 0.5,
+            "Result": [1.0, 0.0, 1.0],
+            "QuoteAuthenticity": "authentic",
+            # A center, a defenseman and a winger, by place in the league's list.
+            "Player position": [1.0, 3.0, 2.0],
+        }
+    )
+    _league_files(monkeypatch, log, {"points": matrix}, league="NHL")
+
+    props = pair_fit.settled_props(StatsNHL()).set_index("player")
+
+    # A first-unit forward, a defenseman off the power play, and a winger two games in.
+    assert props["role"].to_dict() == {"Center One": "F1", "Blue One": "D0", "Wing New": "F0"}
+    assert props["position"].to_dict() == {"Center One": "C", "Blue One": "D", "Wing New": "W"}
 
 
 @pytest.fixture
@@ -183,7 +307,7 @@ def thirty_receivers(monkeypatch) -> list[str]:
             "Player position": 2.0,
         }
     )
-    _league_files(monkeypatch, log, matrix)
+    _league_files(monkeypatch, log, {"receiving yards": matrix})
     return players
 
 
@@ -201,30 +325,52 @@ def test_the_refit_writes_the_leagues_table_where_the_model_reads_it(
 ):
     monkeypatch.setattr(pair_fit, "LEAGUES_DIR", tmp_path)
     monkeypatch.setattr(pair_correlation, "LEAGUES_DIR", tmp_path)
+    # Uncached, so the scratch table does not outlive the test.
+    monkeypatch.setattr(pair_correlation, "tables", pair_correlation.tables.__wrapped__)
 
     pair_fit.refit(StatsNFL())
 
     written = json.loads((tmp_path / "nfl" / "corr_pairs.json").read_text())
     assert written["fitted"] == {"from": DATES[0], "through": DATES[0], "pairs": 435}
     table = written["table"]
+    # The NFL's committed table is in the kind-group form, and its refit keeps the form.
     assert set(table["cells"]) == {"team|WR|receiving yards|WR|receiving yards"}
     assert set(table["groups"]) == {"team|WR|WR|rec|rec"}
     assert table["slopes"] == {}
     constant = table["cells"]["team|WR|receiving yards|WR|receiving yards"]
     assert constant == round(constant, 4)
-    # Uncached, so the scratch table does not outlive the test.
-    assert pair_correlation.tables.__wrapped__()["NFL"] == table
+    assert pair_correlation.tables()["NFL"] == table
+
+
+def test_a_league_whose_table_is_on_market_pairs_is_refit_on_them(
+    thirty_receivers, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(pair_fit, "LEAGUES_DIR", tmp_path)
+    monkeypatch.setattr(pair_correlation, "tables", lambda: {"NFL": {"pairs": {}, "cells": {}}})
+
+    pair_fit.refit(StatsNFL())
+
+    written = json.loads((tmp_path / "nfl" / "corr_pairs.json").read_text())
+    assert written["fitted"] == {"from": DATES[0], "through": DATES[0], "pairs": 435}
+    # Thirty teammates in one market make one market pair, and a cell alone in it is that pair.
+    assert written["table"].keys() == {"pairs", "cells"}
+    assert written["table"]["pairs"].keys() == {"team|receiving yards|receiving yards"}
+    assert written["table"]["cells"] == {}
 
 
 SERVED_CELL = {"dist": "DPO", "shipped": "devel", "target_normalization": TARGET_NORM_NONE}
 
 
 def _meditate_one_cell_league(monkeypatch, tmp_path) -> MagicMock:
-    """Meditate with every collaborator stubbed and the NFL cut to one cell; the refit's stub."""
+    """Meditate with every collaborator stubbed, the NFL cut to one cell and alone on the pair
+    model; the refit's stub."""
     _scaffold_meditate(
         monkeypatch, tmp_path, configured_target=TARGET_NORM_NONE, cell_meta=SERVED_CELL
     )
     monkeypatch.setattr(training_cli, "ALL_MARKETS", {"NFL": ["passing tds"]})
+    # The real list reads the committed table from the package's data, which the scaffold
+    # moves, and adds whatever weekly tables a checkout holds.
+    monkeypatch.setattr(pair_correlation, "tables", lambda: {"NFL": {"cells": {}}})
     refit = MagicMock()
     monkeypatch.setattr(training_cli.pair_fit, "refit", refit)
     return refit
@@ -285,7 +431,7 @@ def test_meditate_refits_pair_tables_once_every_league_has_trained(monkeypatch, 
 
 def test_meditate_leaves_a_league_without_a_pair_model_alone(monkeypatch, tmp_path):
     refit = _meditate_one_cell_league(monkeypatch, tmp_path)
-    monkeypatch.setattr(pair_correlation, "MARKET_TYPES", {})
+    monkeypatch.setattr(pair_correlation, "tables", dict)
 
     result = CliRunner().invoke(training_cli.meditate, ["--league", "NFL"])
 

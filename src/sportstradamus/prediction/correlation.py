@@ -160,11 +160,11 @@ def _role_shares(league: str, stat_data) -> pd.DataFrame:
     """Each player's trailing role shares through each of his games on record, oldest first.
 
     One row a player's game: ``player``, ``date`` (as the gamelog writes it, an ISO day)
-    and the gamelog's share columns the league's pair model reads
-    (``pair_correlation.ROLE_SHARES``).
+    and the gamelog's share columns the league's pair model reads, if any
+    (``pair_correlation.SHARE_COLUMNS``).
     """
     keys = stat_data.log_strings
-    columns = sorted(set(pair_correlation.ROLE_SHARES[league].values()))
+    columns = pair_correlation.SHARE_COLUMNS.get(league, [])
     log = stat_data.gamelog
     shares = pair_correlation.trailing_shares(log, keys["player"], keys["date"], columns)
     return shares.assign(player=log[keys["player"]], date=log[keys["date"]]).sort_values("date")
@@ -182,17 +182,27 @@ def _model_corr_map(
     Keyed as :func:`_build_game_corr_map` keys a game's, so :func:`_leg_pair_corr_boost`
     reads either: a pair of ``position.market`` tokens, the opponent's ``_OPP_``-prefixed.
     Two tokens of one side are a player's own two markets when they share a slot and two
-    teammates' otherwise, and both teams read the one table at full strength. A player's
-    role shares are his trailing ones through his last game before ``date``.
+    teammates' otherwise, and both teams read the one table at full strength. A leg's role
+    (``pair_correlation.roles``) is cut from its slot and its player's trailing shares
+    through his last game before ``date``.
     """
     latest = role_shares[role_shares["date"] < date].groupby("player").tail(1)
-    shares = latest.set_index("player").drop(columns="date").to_dict("index")
-    legs = {}
-    for player, tokens in zip(game_df["Player"], game_df["cMarket"], strict=True):
-        for token in tokens:
-            slot, market = token.split(".", 1)
-            position = re.sub(r"[0-9]", "", slot).replace("_OPP_", "")
-            legs[token] = slot, pair_correlation.Leg(position, market, shares.get(player, {}))
+    shares = latest.set_index("player").drop(columns="date")
+    player_of = {
+        token: player
+        for player, tokens in zip(game_df["Player"], game_df["cMarket"], strict=True)
+        for token in tokens
+    }
+    slots, markets = zip(*(token.split(".", 1) for token in player_of), strict=True)
+    positions = pd.Series(slots).str.replace("_OPP_", "")
+    roles = pair_correlation.roles(league, positions, shares.reindex(list(player_of.values())))
+    by_player = shares.to_dict("index")
+    legs = {
+        token: (slot, pair_correlation.Leg(role, market, by_player.get(player, {})))
+        for (token, player), slot, market, role in zip(
+            player_of.items(), slots, markets, roles, strict=True
+        )
+    }
     c_map = {}
     for (x, (slot_x, leg_x)), (y, (slot_y, leg_y)) in combinations(legs.items(), 2):
         if ("_OPP_" in slot_x) != ("_OPP_" in slot_y):

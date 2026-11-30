@@ -709,7 +709,7 @@ def meditate(
                 continue
             stat_data.update_player_comps()
             correlate(lg, stat_data, force=force)
-            if lg in pair_correlation.MARKET_TYPES:
+            if lg in pair_correlation.tables():
                 pair_fit.refit(stat_data)
         return
 
@@ -871,6 +871,6 @@ def meditate(
         if whole_league:
             # Once every league has trained: a refit that fails costs no league its models.
             for lg in sorted(
-                active_markets.keys() & pair_correlation.MARKET_TYPES & stat_structs.keys()
+                active_markets.keys() & pair_correlation.tables().keys() & stat_structs.keys()
             ):
                 pair_fit.refit(stat_structs[lg])

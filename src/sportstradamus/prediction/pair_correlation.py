@@ -3,11 +3,11 @@
 The entry search prices two legs of one game with a Gaussian copula (``joint.pair_joint``)
 and needs the correlation of every pair of legs. A league's table gives it league-wide
 instead of team by team: ``RHO_MAX * tanh(eta)``, where ``eta`` is the constant of the pair's
-cell (its scope, and each leg's position and market), shrunk toward the constant of its group
-(the same, with markets of one kind pooled), plus, in the groups ``ROLE_SHARES`` names, a
-slope on one player's trailing role share. ``fit`` estimates a table from a league's settled
-pairs, ``tables`` reads each league's and ``correlation`` looks a pair up
-(docs/handoffs/profit-engine.md, correlation).
+cell (its scope, and each leg's role and market), else of its market pair (the same with the
+roles pooled), else zero. ``roles`` names a leg's role, ``fit`` estimates a table from a
+league's settled pairs, ``tables`` reads each league's and ``correlation`` looks a pair up
+(docs/handoffs/pair-correlation.md). The NFL's table is still in its first form: cells shrunk
+toward groups of market kinds, with a slope on the catcher's role share (``fit_kind_groups``).
 """
 
 import functools
@@ -15,7 +15,7 @@ import importlib.resources as pkg_resources
 import json
 import math
 from collections.abc import Mapping, Sequence
-from typing import NamedTuple, TypedDict
+from typing import NamedTuple, NotRequired, TypedDict
 
 import numpy as np
 import pandas as pd
@@ -29,10 +29,10 @@ from sportstradamus.prediction.joint import bivariate_density, pair_excess
 # No correlation passes this, whatever eta: the pair chance's quadrature holds its 1e-6 only
 # up to 0.99 (``joint.pair_joint``).
 RHO_MAX = 0.95
-# A cell or a group with fewer settled pairs than this gets no constant of its own.
+# A cell or a market pair with fewer settled pairs than this gets no constant of its own.
 MIN_CELL_PAIRS = 30
-# A constant fitted on n pairs keeps n / (n + this) of itself. Held-out loss is flat from a
-# third of it to three times it.
+# The kind-group form: a constant fitted on n pairs keeps n / (n + this) of itself. Held-out
+# loss is flat from a third of it to three times it.
 SHRINK_PAIRS = 300
 # The ridge holding a role slope at zero, per SD of the share: the penalty is this times the
 # slope squared, heavy enough that only a well-sampled group moves off a constant.
@@ -45,8 +45,8 @@ MIN_SHARE_SPREAD = 0.01
 # ``ROLE_MIN_GAMES`` of them carry a value.
 ROLE_WINDOW = 8
 ROLE_MIN_GAMES = 3
-# Each league's markets by kind. Markets of one kind share a group, so a thin cell reads a
-# constant fitted on its kin.
+# The kind-group form's markets by kind. Markets of one kind share a group, so a thin cell
+# reads a constant fitted on its kin.
 MARKET_TYPES = {
     "NFL": {
         "passing yards": "pass",
@@ -66,13 +66,24 @@ MARKET_TYPES = {
         "qb yards": "mix",
     }
 }
-# Per league, the groups (scope, position a, position b) that carry a role slope, and the
-# gamelog column of side b's share. Held out, the catcher's target share gains only beside
-# his own quarterback; a slope anywhere else loses.
+# Per league, the groups (scope, role a, role b) that carry a role slope, and the gamelog
+# column of side b's share. Held out, the catcher's target share gains only beside his own
+# quarterback; a slope anywhere else loses.
 ROLE_SHARES = {"NFL": {("team", "QB", "WR"): "target share", ("team", "QB", "TE"): "target share"}}
+# Per league, the gamelog share columns its pair model reads, each a player's trailing mean
+# (``trailing_shares``): what its role is cut from and what its slopes read.
+SHARE_COLUMNS = {"NFL": sorted(set(ROLE_SHARES["NFL"].values())), "NHL": ["powerPlayShare"]}
+# An NHL skater's power-play unit, from his share of his team's power-play time: the first
+# unit plays about half of it or more, the second a sixth or more.
+PP_FIRST = 0.45
+PP_SECOND = 0.15
 # A fitted coefficient stops this far from zero. Pairs that always agree (one player's two
 # fantasy scores) have no finite best constant; past this, tanh moves a correlation under 0.005.
 MAX_ETA = 3.0
+# ``fit`` finds its constants by this many scoring steps, none longer than ``_MAX_STEP``, so
+# a constant can travel from zero to the bound; the research fit took the same.
+_SCORING_STEPS = 10
+_MAX_STEP = 0.5
 # The fit's floor under an outcome's chance, so no single pair costs an unbounded loss.
 _MIN_CHANCE = 1e-9
 # A league's table as its weekly refit writes it (``training.pair_fit.refit``), in the
@@ -83,8 +94,9 @@ TABLE_FILE = "corr_pairs.json"
 class Leg(NamedTuple):
     """One leg of a pair, as the table keys it."""
 
-    position: str
-    # The league's own market name, as ``MARKET_TYPES`` spells it.
+    # The player's role in his league's table (``roles``).
+    role: str
+    # The league's own market name, as ``training.markets.ALL_MARKETS`` spells it.
     market: str
     # The player's trailing role shares by gamelog column (``trailing_shares``); may be empty.
     shares: Mapping[str, float]
@@ -101,12 +113,24 @@ class Slope(TypedDict):
 class LeagueTable(TypedDict):
     """One league's table, on the eta scale: a pair it does not name reads zero."""
 
-    # By cell, ``scope|position a|market a|position b|market b``: shrunk toward its group's.
+    # By cell, ``scope|role a|market a|role b|market b``, side a the smaller (role, market).
     cells: dict[str, float]
-    # By group, ``scope|position a|position b|kind a|kind b``: shrunk toward zero.
-    groups: dict[str, float]
-    # By group.
-    slopes: dict[str, Slope]
+    # By market pair, ``scope|market|market`` with the markets in order.
+    pairs: NotRequired[dict[str, float]]
+    # The kind-group form: by group, ``scope|role a|role b|kind a|kind b``, and its slopes.
+    groups: NotRequired[dict[str, float]]
+    slopes: NotRequired[dict[str, Slope]]
+
+
+class _Points(NamedTuple):
+    """Settled pairs as the copula scores them: one row a pair, or a support point of many."""
+
+    p_a: np.ndarray
+    p_b: np.ndarray
+    z_a: np.ndarray
+    z_b: np.ndarray
+    over_a: np.ndarray
+    over_b: np.ndarray
 
 
 @functools.cache
@@ -147,12 +171,41 @@ def trailing_shares(
     return trailing.droplevel(0).reindex(log.index)
 
 
+def roles(league: str, position: pd.Series, shares: pd.DataFrame) -> np.ndarray:
+    """Each leg's role in its league's table.
+
+    The NFL keys a leg by its listed position, the NHL by forward or defenseman and the
+    skater's power-play unit (``PP_FIRST``, ``PP_SECOND``; the goalie apart), MLB by the lineup
+    slot (``B1`` to ``B9``, ``P``). The NBA and WNBA have one role: no role read beat the market
+    pair between two of their players.
+
+    Args:
+        league: The legs' league.
+        position: Each leg's listed position, or MLB's slot. The entry search's usage rank
+            (``WR1``) is not part of a role.
+        shares: Each leg's player's trailing shares (``SHARE_COLUMNS``), in ``position``'s order.
+
+    Returns:
+        One role a leg.
+    """
+    if league == "MLB":
+        return position.to_numpy(str)
+    listed = position.str.replace(r"[0-9]", "", regex=True).to_numpy(str)
+    if league in ("NBA", "WNBA"):
+        return np.full(len(listed), "")
+    if league == "NHL":
+        share = shares["powerPlayShare"].to_numpy(float)
+        unit = np.select([share >= PP_FIRST, share >= PP_SECOND], ["1", "2"], "0")
+        return np.where(listed == "G", "G", np.char.add(np.where(listed == "D", "D", "F"), unit))
+    return listed
+
+
 def correlation(table: LeagueTable, league: str, scope: str, one: Leg, other: Leg) -> float:
     """The latent correlation of two legs' outcomes, whichever order they come in.
 
     Args:
         table: The league's table.
-        league: Its league, for the markets' kinds.
+        league: Its league, for the kind-group form's market kinds.
         scope: ``player`` for two markets of one player, ``team`` for two teammates, ``opp``
             for two opponents.
         one: A leg.
@@ -161,16 +214,49 @@ def correlation(table: LeagueTable, league: str, scope: str, one: Leg, other: Le
     Returns:
         A correlation within ``RHO_MAX`` of zero: 0.0 for a pair the table does not name.
     """
-    # Side a is the smaller (position, market): the order ``fit``'s pairs come in.
-    a, b = sorted((one, other), key=lambda leg: (leg.position, leg.market))
-    kinds = MARKET_TYPES[league]
-    cell = f"{scope}|{a.position}|{a.market}|{b.position}|{b.market}"
-    group = f"{scope}|{a.position}|{b.position}|{kinds.get(a.market)}|{kinds.get(b.market)}"
-    eta = table["cells"].get(cell, table["groups"].get(group, 0.0))
-    if group in table["slopes"]:
-        role = table["slopes"][group]
-        eta += np.nan_to_num(role["slope"] * (b.shares.get(role["share"], np.nan) - role["center"]))
+    # Side a is the smaller (role, market): the order ``fit``'s pairs come in.
+    a, b = sorted((one, other), key=lambda leg: (leg.role, leg.market))
+    cell = f"{scope}|{a.role}|{a.market}|{b.role}|{b.market}"
+    if "groups" in table:
+        kinds = MARKET_TYPES[league]
+        group = f"{scope}|{a.role}|{b.role}|{kinds.get(a.market)}|{kinds.get(b.market)}"
+        eta = table["cells"].get(cell, table["groups"].get(group, 0.0))
+        if group in table["slopes"]:
+            role = table["slopes"][group]
+            share = b.shares.get(role["share"], np.nan)
+            eta += np.nan_to_num(role["slope"] * (share - role["center"]))
+        return RHO_MAX * math.tanh(eta)
+    low, high = sorted((a.market, b.market))
+    eta = table["cells"].get(cell, table["pairs"].get(f"{scope}|{low}|{high}", 0.0))
     return RHO_MAX * math.tanh(eta)
+
+
+def _points(pairs: pd.DataFrame) -> _Points:
+    p_a, p_b = pairs["p_a"].to_numpy(float), pairs["p_b"].to_numpy(float)
+    over_a, over_b = pairs["over_a"].to_numpy(bool), pairs["over_b"].to_numpy(bool)
+    return _Points(p_a, p_b, norm.ppf(p_a), norm.ppf(p_b), over_a, over_b)
+
+
+def _chance_and_score(points: _Points, eta: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Each point's outcome chance under the copula at ``RHO_MAX * tanh(eta)``.
+
+    Returns:
+        The chances, and each log chance's derivative in ``eta``.
+    """
+    squashed = np.tanh(eta)
+    rho = RHO_MAX * squashed
+    both = points.p_a * points.p_b + pair_excess(points.z_a, points.z_b, rho)
+    over_a, over_b = points.over_a, points.over_b
+    chance = np.select(
+        [over_a & over_b, over_a, over_b],
+        [both, points.p_a - both, points.p_b - both],
+        1 - points.p_a - points.p_b + both,
+    )
+    chance = np.clip(chance, _MIN_CHANCE, 1)
+    # More correlation makes the two outcomes where the legs agree likelier, the others rarer.
+    agree = np.where(over_a == over_b, 1.0, -1.0)
+    density = bivariate_density(points.z_a, points.z_b, rho)
+    return chance, agree * density / chance * RHO_MAX * (1 - squashed**2)
 
 
 def _coefficient(
@@ -182,24 +268,13 @@ def _coefficient(
     ``RHO_MAX * tanh(eta)`` gives each its chance. ``theta`` maximises the likelihood of the
     outcomes seen, less ``ridge * theta**2``.
     """
-    p_a, p_b = pairs["p_a"].to_numpy(float), pairs["p_b"].to_numpy(float)
-    over_a, over_b = pairs["over_a"].to_numpy(bool), pairs["over_b"].to_numpy(bool)
-    z_a, z_b = norm.ppf(p_a), norm.ppf(p_b)
-    # More correlation makes the two outcomes where the legs agree likelier, the others rarer.
-    agree = np.where(over_a == over_b, 1.0, -1.0)
+    points = _points(pairs)
 
     def penalized_loss(theta: np.ndarray) -> tuple[float, np.ndarray]:
-        squashed = np.tanh(offset + design * theta)
-        rho = RHO_MAX * squashed
-        both = p_a * p_b + pair_excess(z_a, z_b, rho)
-        chance = np.select(
-            [over_a & over_b, over_a, over_b], [both, p_a - both, p_b - both], 1 - p_a - p_b + both
-        )
-        chance = np.clip(chance, _MIN_CHANCE, 1)
-        by_eta = -agree * bivariate_density(z_a, z_b, rho) / chance * RHO_MAX * (1 - squashed**2)
+        chance, score = _chance_and_score(points, offset + design * theta)
         return (
             -np.log(chance).sum() + ridge * theta @ theta,
-            (design * by_eta).sum() + 2 * ridge * theta,
+            -(design * score).sum() + 2 * ridge * theta,
         )
 
     best = minimize(
@@ -208,24 +283,117 @@ def _coefficient(
     return float(best.x[0])
 
 
-def fit(pairs: pd.DataFrame, league: str) -> LeagueTable:
-    """A league's table from its settled pairs.
+def _kept(
+    points: _Points,
+    n: np.ndarray,
+    code: np.ndarray,
+    names: pd.Index,
+    offset: np.ndarray,
+    eligible: np.ndarray,
+) -> np.ndarray:
+    """Each key's constant on top of ``offset``, kept by its scope's spread of constants.
+
+    The constants come by scoring steps on every key at once, each with its information (its
+    points' summed squared scores, ``n`` pairs a point). An ``eligible`` key with
+    ``MIN_CELL_PAIRS`` pairs or more keeps information * tau^2 / (information * tau^2 + 1) of
+    itself, tau^2 the spread of its scope's constants found by moments: their
+    information-weighted squares, less what their noise alone puts there. Every other key
+    keeps nothing.
+
+    Args:
+        points: The support points.
+        n: Each point's pairs.
+        code: Each point's key, as an index into ``names``.
+        names: The keys, ``scope|...``.
+        offset: Each point's eta before this level.
+        eligible: Per key, whether it may keep anything.
+
+    Returns:
+        Each key's kept constant.
+    """
+    eta = np.zeros(len(names))
+    for _ in range(_SCORING_STEPS):
+        _, score = _chance_and_score(points, offset + eta[code])
+        total = np.bincount(code, n * score, len(names))
+        info = np.bincount(code, n * score**2, len(names))
+        step = np.divide(total, info, out=np.zeros(len(names)), where=info > 0)
+        eta = np.clip(eta + np.clip(step, -_MAX_STEP, _MAX_STEP), -MAX_ETA, MAX_ETA)
+    live = eligible & (np.bincount(code, n, len(names)) >= MIN_CELL_PAIRS) & (info > 0)
+    scope = names.str.split("|", n=1).str[0].to_numpy()
+    share = np.zeros(len(names))
+    for which in np.unique(scope[live]):
+        own = live & (scope == which)
+        spread = max((info[own] @ eta[own] ** 2 - own.sum()) / info[own].sum(), 0.0)
+        share[own] = info[own] * spread / (info[own] * spread + 1)
+    return eta * share
+
+
+def fit(counts: pd.DataFrame) -> LeagueTable:
+    """A league's table from its settled pairs at posted lines, counted.
+
+    Two levels: each market pair's constant with the roles pooled, then each role cell's
+    increment on top of it, each kept by its own level's spread (``_kept``), so a level with
+    no spread adds nothing and no league-specific number goes in. A cell alone in its market
+    pair is that pair: its increment would only re-fit the pair's shrinkage.
+
+    Args:
+        counts: One row a support point: its ``scope``, each side's ``role_*`` and
+            ``market_*``, chance to go over ``p_*`` and whether it did ``over_*``, and ``n``
+            the pairs that landed there. Side a is the smaller (role, market).
+
+    Returns:
+        The league's table: every market pair seen, and the cells that add to theirs.
+    """
+    points, n = _points(counts), counts["n"].to_numpy(float)
+    ordered = np.sort(counts[["market_a", "market_b"]].to_numpy(str), axis=1)
+    pair_code, pairs = pd.factorize(counts["scope"] + "|" + ordered[:, 0] + "|" + ordered[:, 1])
+    pair_value = _kept(
+        points, n, pair_code, pairs, np.zeros(len(counts)), np.ones(len(pairs), bool)
+    )
+    base = pair_value[pair_code]
+    cell_code, cells = pd.factorize(
+        counts["scope"]
+        + "|"
+        + counts["role_a"]
+        + "|"
+        + counts["market_a"]
+        + "|"
+        + counts["role_b"]
+        + "|"
+        + counts["market_b"]
+    )
+    pair_of = np.zeros(len(cells), int)
+    pair_of[cell_code] = pair_code
+    shares_a_pair = np.bincount(pair_of, minlength=len(pairs))[pair_of] > 1
+    increment = _kept(points, n, cell_code, cells, base, shares_a_pair)
+    return {
+        "pairs": dict(zip(pairs, pair_value, strict=True)),
+        "cells": {
+            cell: pair_value[pair] + step
+            for cell, pair, step in zip(cells, pair_of, increment, strict=True)
+            if step != 0
+        },
+    }
+
+
+def fit_kind_groups(pairs: pd.DataFrame, league: str) -> LeagueTable:
+    """A league's table in the kind-group form, from its settled pairs.
 
     Args:
         pairs: One row a pair of settled props of one game: its ``scope``; each side's
-            ``position_*``, ``market_*``, chance to go over ``p_*`` and whether it did
+            ``role_*``, ``market_*``, chance to go over ``p_*`` and whether it did
             ``over_*``; and ``share_b``, side b's role share where ``ROLE_SHARES`` names one
-            for the pair, blank elsewhere. Side a is the smaller (position, market).
+            for the pair, blank elsewhere. Side a is the smaller (role, market).
         league: The pairs' league.
 
     Returns:
         The league's table.
     """
     types = MARKET_TYPES[league]
-    side_a = pairs["scope"] + "|" + pairs["position_a"]
-    cell = side_a + "|" + pairs["market_a"] + "|" + pairs["position_b"] + "|" + pairs["market_b"]
+    side_a = pairs["scope"] + "|" + pairs["role_a"]
+    cell = side_a + "|" + pairs["market_a"] + "|" + pairs["role_b"] + "|" + pairs["market_b"]
     kinds = pairs["market_a"].map(types) + "|" + pairs["market_b"].map(types)
-    group = side_a + "|" + pairs["position_b"] + "|" + kinds
+    group = side_a + "|" + pairs["role_b"] + "|" + kinds
     table = {"cells": {}, "groups": {}, "slopes": {}}
     # Each pair's constant so far: zero, then its group's, then its cell's. A level shrinks
     # toward the one before it.

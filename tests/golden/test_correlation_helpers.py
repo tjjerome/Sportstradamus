@@ -36,6 +36,7 @@ from __future__ import annotations
 import importlib.resources as pkg_resources
 import json
 from itertools import permutations
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -56,6 +57,7 @@ from sportstradamus.prediction.correlation import (
     _leg_pair_corr_boost,
     _model_corr_map,
     _resolve_player_positions,
+    _role_shares,
     _select_bet_offers,
     find_correlation,
 )
@@ -1436,18 +1438,23 @@ def _rho(eta: float) -> float:
     return pair_correlation.RHO_MAX * np.tanh(eta)
 
 
-def _nfl_game() -> pd.DataFrame:
+def _game(legs: list[tuple[str, str]]) -> pd.DataFrame:
     """One game's legs as the game loop holds them: the listed team, then the ``_OPP_`` side."""
-    legs = [
-        ("Arm One", "QB1.passing yards"),
-        ("Wide One", "WR1.receiving yards"),
-        ("Wide One", "WR1.receptions"),
-        ("Wide Two", "WR2.receiving yards"),
-        ("Arm Opp", "_OPP_QB1.passing yards"),
-        ("Wide Opp", "_OPP_WR1.receiving yards"),
-    ]
     return pd.DataFrame(
         {"Player": [player for player, _ in legs], "cMarket": [[token] for _, token in legs]}
+    )
+
+
+def _nfl_game() -> pd.DataFrame:
+    return _game(
+        [
+            ("Arm One", "QB1.passing yards"),
+            ("Wide One", "WR1.receiving yards"),
+            ("Wide One", "WR1.receptions"),
+            ("Wide Two", "WR2.receiving yards"),
+            ("Arm Opp", "_OPP_QB1.passing yards"),
+            ("Wide Opp", "_OPP_WR1.receiving yards"),
+        ]
     )
 
 
@@ -1510,6 +1517,67 @@ def test_the_pair_model_takes_a_players_share_going_into_the_game() -> None:
     assert _pair(c_map, "QB1.passing yards", "WR1.receiving yards") == pytest.approx(_rho(0.6))
     # A receiver with no game on record pairs at the cell's constant.
     assert _pair(c_map, "QB1.passing yards", "WR2.receiving yards") == pytest.approx(_rho(0.4))
+
+
+def test_the_pair_model_keys_an_nhl_leg_by_its_power_play_unit() -> None:
+    table = {
+        "pairs": {"team|assists|points": 0.2, "opp|assists|points": 0.1},
+        "cells": {"team|D0|assists|F1|points": 0.6, "opp|D2|assists|F1|points": -0.5},
+    }
+    days = ["2026-11-01", "2026-11-04", "2026-11-08"]
+    # A forward on the first power-play unit, a defenseman on none, an opposing one on the second.
+    regulars = [("Top Line", 0.5), ("Blue Line", 0.1), ("Opp Blue", 0.2)]
+    gamelog = pd.DataFrame(
+        [(player, day, share) for player, share in regulars for day in days]
+        # Two games: too few for a trailing share, however high.
+        + [("New Guy", day, 0.6) for day in days[1:]],
+        columns=["playerName", "gameDate", "powerPlayShare"],
+    )
+    stat_data = SimpleNamespace(
+        gamelog=gamelog, log_strings={"player": "playerName", "date": "gameDate"}
+    )
+    game = _game(
+        [
+            ("Top Line", "C1.points"),
+            ("Blue Line", "D2.assists"),
+            ("New Guy", "W1.points"),
+            ("Opp Blue", "_OPP_D1.assists"),
+        ]
+    )
+
+    c_map = _model_corr_map(game, "2026-11-12", "NHL", table, _role_shares("NHL", stat_data))
+
+    assert _pair(c_map, "C1.points", "D2.assists") == pytest.approx(_rho(0.6))
+    assert _pair(c_map, "C1.points", "_OPP_D1.assists") == pytest.approx(_rho(-0.5))
+    # No trailing share puts a forward on no unit, which has no cell: he reads market pairs.
+    assert _pair(c_map, "D2.assists", "W1.points") == pytest.approx(_rho(0.2))
+    assert _pair(c_map, "W1.points", "_OPP_D1.assists") == pytest.approx(_rho(0.1))
+
+
+def test_the_pair_model_reads_a_one_role_league_by_market_pair() -> None:
+    table = {
+        "pairs": {"player|PTS|REB": 0.8, "team|PTS|REB": 0.3, "opp|PTS|REB": -0.2},
+        "cells": {},
+    }
+    stat_data = SimpleNamespace(
+        gamelog=pd.DataFrame({"PLAYER_NAME": ["Guard One"], "GAME_DATE": ["2026-11-10"]}),
+        log_strings={"player": "PLAYER_NAME", "date": "GAME_DATE"},
+    )
+    game = _game(
+        [
+            ("Guard One", "P1.PTS"),
+            ("Guard One", "P1.REB"),
+            ("Guard Two", "P2.REB"),
+            ("Opp Big", "_OPP_C1.REB"),
+        ]
+    )
+
+    c_map = _model_corr_map(game, "2026-11-12", "NBA", table, _role_shares("NBA", stat_data))
+
+    assert _pair(c_map, "P1.PTS", "P1.REB") == pytest.approx(_rho(0.8))
+    # Two guards ranked apart are one role, and still two teammates.
+    assert _pair(c_map, "P1.PTS", "P2.REB") == pytest.approx(_rho(0.3))
+    assert _pair(c_map, "P1.PTS", "_OPP_C1.REB") == pytest.approx(_rho(-0.2))
 
 
 def _nfl_offers() -> list[dict]:

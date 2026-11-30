@@ -3,9 +3,10 @@
 Every settled prop the cached training matrices hold at a posted line (a sportsbook's or an
 app's) is paired with every other such prop of its game: two markets of one player, two
 teammates, two opponents. ``pair_correlation.fit`` estimates the league's table from those
-pairs, and ``refit`` writes it to the league's folder, where ``pair_correlation.tables`` reads
-it. A pass of ``meditate`` over whole leagues calls ``refit`` once every league has trained, on
-the matrices it just refreshed.
+pairs, counted (``pair_counts``); a league whose table is still in the kind-group form refits
+it with ``pair_correlation.fit_kind_groups``. ``refit`` writes the table to the league's
+folder, where ``pair_correlation.tables`` reads it. A pass of ``meditate`` over whole leagues
+calls ``refit`` once every league has trained, on the matrices it just refreshed.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from sportstradamus.helpers.io import (
 from sportstradamus.helpers.training_quotes import PRICED_AUTHENTICITY
 from sportstradamus.prediction import pair_correlation
 from sportstradamus.stats import Stats
+from sportstradamus.training.markets import ALL_MARKETS
 
 # A table's values are written to this many places: a correlation moves under 1e-4.
 _PLACES = 4
@@ -40,18 +42,25 @@ _MIN_DISTINCT_PRICES = 20
 # No band's rate is taken closer to 0 or 1 than this: the copula scores a chance by its
 # normal quantile.
 _CHANCE_CLIP = 0.02
+# A market with fewer posted, settled props than this is left out: its bands' over rates
+# would be noise, which the fit reads as correlation. The research reads used the same floor.
+_MIN_MARKET_PROPS = 200
+# All a pair's outcome chance depends on, and so all ``pair_counts`` keeps of a pair.
+_SUPPORT = ["scope", "role_a", "market_a", "role_b", "market_b", "p_a", "p_b", "over_a", "over_b"]
 
 
 def settled_props(stat_data: Stats) -> pd.DataFrame:
     """A league's settled props at posted lines, one row a player, game and market.
 
-    A row carries its ``game``, ``team``, ``player``, ``position`` (the label the entry search
-    keys a leg by), ``market``, ``date``, whether it went ``over``, its chance ``p`` to, and
-    the player's role shares going into the game (one column a share ``ROLE_SHARES`` names).
-    A push, a stand-in line and a prop whose game the gamelog does not hold are left out.
+    A row carries its ``game``, ``team``, ``player``, listed ``position``, ``role`` (what the
+    table keys a leg by, ``pair_correlation.roles``), ``market``, ``date``, whether it went
+    ``over``, its chance ``p`` to, and the player's role shares going into the game (one
+    column a share ``SHARE_COLUMNS`` names). A push, a stand-in line and a prop whose game the
+    gamelog does not hold are left out, and so is a market with fewer posted, settled props
+    than ``_MIN_MARKET_PROPS``.
     """
     league, keys = stat_data.league, stat_data.log_strings
-    shares = sorted(set(pair_correlation.ROLE_SHARES[league].values()))
+    shares = pair_correlation.SHARE_COLUMNS.get(league, [])
     # From disk, not ``stat_data.gamelog``: a meditate pass cuts that to the training window
     # (``trim_gamelog``) before the refit runs.
     log = read_gamelog(league.lower())["gamelog"].sort_values([keys["player"], keys["date"]])
@@ -60,14 +69,15 @@ def settled_props(stat_data: Stats) -> pd.DataFrame:
     games = pd.DataFrame(
         {
             "player": log[keys["player"]],
-            "date": log[keys["date"]],
+            # The day alone: the NBA's gamelog writes 2026-11-21T00:00:00.
+            "date": log[keys["date"]].astype(str).str[:10],
             "game": log[keys["game"]].astype(str),
             "team": log[keys["team"]],
         }
     ).join(through.groupby(log[keys["player"]]).shift(1))
 
     frames = []
-    for market in pair_correlation.MARKET_TYPES[league]:
+    for market in ALL_MARKETS[league]:
         matrix = pd.read_parquet(
             pkg_resources.files(data)
             / "training_data"
@@ -86,6 +96,8 @@ def settled_props(stat_data: Stats) -> pd.DataFrame:
             matrix["QuoteAuthenticity"].isin(PRICED_AUTHENTICITY)
             & (matrix["Result"] != matrix["Line"])
         ]
+        if len(posted) < _MIN_MARKET_PROPS:
+            continue
         over = posted["Result"] > posted["Line"]
         band = (
             pd.qcut(posted["Odds"].rank(method="first"), _PRICE_BANDS, labels=False)
@@ -107,36 +119,38 @@ def settled_props(stat_data: Stats) -> pd.DataFrame:
                 }
             )
         )
-    return pd.concat(frames, ignore_index=True).merge(games, on=["player", "date"])
+    props = pd.concat(frames, ignore_index=True).merge(games, on=["player", "date"])
+    props["role"] = pair_correlation.roles(league, props["position"], props)
+    return props
 
 
 def settled_pairs(props: pd.DataFrame, league: str) -> pd.DataFrame:
-    """Every pair of one game's props, as ``pair_correlation.fit`` takes them.
+    """Every pair of one game's props, as ``pair_correlation.fit_kind_groups`` takes them.
 
-    Side a is the leg with the smaller ``(position, market)``, the order
+    Side a is the leg with the smaller ``(role, market)``, the order
     ``pair_correlation.correlation`` reads a pair in. ``share_b`` is the side-b player's role
-    share where ``ROLE_SHARES`` names one for the pair's scope and positions, blank elsewhere.
+    share where ``ROLE_SHARES`` names one for the pair's scope and roles, blank elsewhere.
     """
-    roles = pair_correlation.ROLE_SHARES[league]
+    role_shares = pair_correlation.ROLE_SHARES.get(league, {})
     side = [
         "game",
         "team",
         "player",
-        "position",
+        "role",
         "market",
         "p",
         "over",
-        *sorted(set(roles.values())),
+        *sorted(set(role_shares.values())),
     ]
     pairs = (
         props[side]
         .add_suffix("_a")
         .merge(props[side].add_suffix("_b"), left_on="game_a", right_on="game_b")
     )
-    # NUL sorts below every name character, so a key orders as its (position, market) tuple
-    # does: the order ``pair_correlation.correlation`` reads a pair in.
-    key_a = pairs["position_a"] + "\0" + pairs["market_a"]
-    key_b = pairs["position_b"] + "\0" + pairs["market_b"]
+    # NUL sorts below every name character, so a key orders as its (role, market) tuple does:
+    # the order ``pair_correlation.correlation`` reads a pair in.
+    key_a = pairs["role_a"] + "\0" + pairs["market_a"]
+    key_b = pairs["role_b"] + "\0" + pairs["market_b"]
     # The merge holds each pair in both orders and each prop against itself. One order stays:
     # the smaller key first, and two players on one key by name.
     pairs = pairs[
@@ -148,43 +162,61 @@ def settled_pairs(props: pd.DataFrame, league: str) -> pd.DataFrame:
         "opp",
     )
     pairs["share_b"] = np.nan
-    for (scope, position_a, position_b), share in roles.items():
+    for (scope, role_a, role_b), share in role_shares.items():
         named = (
-            (pairs["scope"] == scope)
-            & (pairs["position_a"] == position_a)
-            & (pairs["position_b"] == position_b)
+            (pairs["scope"] == scope) & (pairs["role_a"] == role_a) & (pairs["role_b"] == role_b)
         )
         pairs.loc[named, "share_b"] = pairs.loc[named, f"{share}_b"]
-    columns = [
-        "scope",
-        "position_a",
-        "market_a",
-        "position_b",
-        "market_b",
-        "p_a",
-        "p_b",
-        "over_a",
-        "over_b",
-        "share_b",
-    ]
-    return pairs[columns].reset_index(drop=True)
+    return pairs[[*_SUPPORT, "share_b"]].reset_index(drop=True)
+
+
+def pair_counts(props: pd.DataFrame, league: str) -> pd.DataFrame:
+    """Every pair of one game's props, counted, as ``pair_correlation.fit`` takes them.
+
+    A pair's outcome chance depends only on its scope and each side's role, market, chance and
+    outcome, so one row a support point of those, with ``n`` the pairs that landed there, loses
+    nothing. The pairs are built a date at a time, so no league's are held whole: MLB's run to
+    81 million.
+    """
+    counts = []
+    for _, day in props.groupby("date"):
+        counts.append(settled_pairs(day, league).value_counts(_SUPPORT))
+        # Within a date nearly every pair is a point of its own, so every date's counts kept
+        # apart would come near the pairs' own size. Folding the new counts into the total once
+        # they outnumber it holds no more than about twice the league's points.
+        if sum(map(len, counts[1:])) >= len(counts[0]):
+            counts = [pd.concat(counts).groupby(level=_SUPPORT).sum()]
+    return pd.concat(counts).groupby(level=_SUPPORT).sum().rename("n").reset_index()
 
 
 def refit(stat_data: Stats) -> None:
-    """Fit a league's pair model on its settled props at posted lines and write its table."""
+    """Fit a league's pair model on its settled props at posted lines and write its table.
+
+    The table keeps the form the league's current one has: the kind-group form refits on the
+    pairs one by one (``fit_kind_groups``), the market-pair form on their counts (``fit``).
+    """
     league = stat_data.league
     props = settled_props(stat_data)
-    pairs = settled_pairs(props, league)
-    table = pair_correlation.fit(pairs, league)
-    fitted = {"from": props["date"].min(), "through": props["date"].max(), "pairs": len(pairs)}
+    if "groups" in pair_correlation.tables()[league]:
+        pairs = settled_pairs(props, league)
+        table = pair_correlation.fit_kind_groups(pairs, league)
+        by_scope = pairs["scope"].value_counts()
+    else:
+        counts = pair_counts(props, league)
+        table = pair_correlation.fit(counts)
+        by_scope = counts.groupby("scope")["n"].sum()
+    fitted = {
+        "from": props["date"].min(),
+        "through": props["date"].max(),
+        "pairs": int(by_scope.sum()),
+    }
     rounded = json.loads(json.dumps(table), parse_float=lambda text: round(float(text), _PLACES))
     _atomic_write_json(
         {"fitted": fitted, "table": rounded},
         LEAGUES_DIR / league.lower() / pair_correlation.TABLE_FILE,
     )
+    sizes = ", ".join(f"{key} {len(entries):,}" for key, entries in table.items())
     click.echo(
         f"[{league}] pair model: {len(props):,} props, {fitted['from']} to {fitted['through']}; "
-        f"{len(pairs):,} pairs ({pairs['scope'].value_counts().to_dict()}); "
-        f"{len(table['cells']):,} cells, {len(table['groups']):,} groups, "
-        f"slopes in {len(table['slopes'])}"
+        f"{fitted['pairs']:,} pairs ({by_scope.to_dict()}); table {sizes}"
     )
