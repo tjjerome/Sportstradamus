@@ -106,6 +106,15 @@ passes on all three:
 3. By band of the served correlation, the two bets agree with the sign claimed in every band
    holding 1,000 pair-games or more.
 
+How the lines are read, fixed before the first run: the per-team tables as served are the
+weekly tables each board date would have read, built from earlier weeks' games. Line 3's bands
+are the six outside −.05 to .05 (the middle one claims no sign); a band agrees when its point
+estimate of agreement less independence has the band's sign. The NHL's unit role is kept only
+if the unit-role table less a listed-position table (the same fit with each leg keyed by its
+listed position) has an interval wholly below zero on the same pair-games; otherwise the NHL's
+table ships on the listed position. Each read reports its coverage: how many lookups name a
+market pair the table lacks.
+
 The three-search money replay is reported, raw and at no leg luck, and decides nothing. A
 league that fails keeps its per-team tables and the failure is reported.
 
