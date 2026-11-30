@@ -26,7 +26,7 @@ from scipy.optimize import brentq
 from sportstradamus.helpers import no_vig_odds, sleeper_payouts, underdog_payouts
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction import parlay, persist
-from sportstradamus.prediction.joint import _nearest_psd
+from sportstradamus.prediction.joint import _nearest_psd, parlay_payout_prob
 from sportstradamus.prediction.parlay import (
     GameArrays,
     _leg_boost_payout,
@@ -150,6 +150,19 @@ def test_push_aware_payout_repeats_without_a_generator() -> None:
             p_win, p_push, sigma, bet_size=2, boost=1.0, payout_curve=payout_curve
         )
         for _ in range(2)
+    )
+    assert first == second
+
+
+def test_the_all_hit_path_repeats_call_to_call() -> None:
+    """A slip with no push and one paying tier prices through ``mvn.cdf``, whose quasi-random
+    points come from a seeded generator: the same slip prices the same on every call."""
+    p = np.array([0.55, 0.6, 0.52])
+    sigma = np.array([[1.0, 0.3, 0.1], [0.3, 1.0, 0.2], [0.1, 0.2, 1.0]])
+    curve = {3: [6.0, 0.0, 0.0]}
+
+    first, second = (
+        parlay_payout_prob(p, np.zeros(3), sigma, 3, 1.0, 6.0, curve, 6.0) for _ in range(2)
     )
     assert first == second
 

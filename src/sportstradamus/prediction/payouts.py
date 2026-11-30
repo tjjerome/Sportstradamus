@@ -15,9 +15,10 @@ PAYOUT_CLIP_HI: float = 100.0
 
 # Monte-Carlo sample count for the push-aware copula (audit follow-up).
 _PUSH_MC_SAMPLES: int = 50_000
-# The push-aware copula's default seed, so a slip prices the same on every run: unseeded, a
-# board's parlay EVs moved about .003 between two runs on the same inputs.
-_PUSH_MC_SEED: int = 0
+# The seed of a slip's random draws, the push-aware copula's samples and ``mvn.cdf``'s
+# quasi-random points (``joint.parlay_payout_prob``), so a slip prices the same on every run:
+# unseeded, a board's parlay EVs moved about .003 between two runs on the same inputs.
+PRICING_SEED: int = 0
 
 # Pooled-variant split: slips of this size or smaller pay on the all-or-nothing
 # ``power`` schedule; larger slips, up to UNDERDOG_FLEX_CAP, pay on the
@@ -272,7 +273,7 @@ def expected_payout_with_pushes(
         bet_size: Number of legs (``len(p_win)``).
         boost: The picks' own payout multipliers, per leg or one fused scalar.
         payout_curve: ``{size: [mult_at_0_misses, mult_at_1_miss, ...]}``.
-        rng: Optional ``np.random.Generator``; one seeded with ``_PUSH_MC_SEED`` by default.
+        rng: Optional ``np.random.Generator``; one seeded with ``PRICING_SEED`` by default.
         full_refund_below_size: Entry size at or below which any push refunds
             the entry in full.
         pair_modifier: Product of the slip's same-game pair modifiers.
@@ -280,7 +281,7 @@ def expected_payout_with_pushes(
     Returns:
         float: Expected payout per unit staked.
     """
-    rng = rng if rng is not None else np.random.default_rng(_PUSH_MC_SEED)
+    rng = rng if rng is not None else np.random.default_rng(PRICING_SEED)
     samples = rng.multivariate_normal(np.zeros(bet_size), sigma, size=_PUSH_MC_SAMPLES)
 
     # Per leg: cuts split the standard normal into LOSS / PUSH / WIN bands so

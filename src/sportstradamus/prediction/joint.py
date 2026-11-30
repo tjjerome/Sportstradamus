@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.stats import multivariate_normal, norm
 
-from sportstradamus.prediction.payouts import expected_payout_with_pushes
+from sportstradamus.prediction.payouts import PRICING_SEED, expected_payout_with_pushes
 
 # PSD repair: floor on minimum eigenvalue. Sub-floor matrices are projected
 # to the nearest PSD instead of dropped (audit §2.1, finding bullet 3).
@@ -146,4 +146,4 @@ def parlay_payout_prob(
             full_refund_below_size=full_refund_below_size,
             pair_modifier=pair_modifier,
         )
-    return payout * multivariate_normal.cdf(norm.ppf(p), np.zeros(bet_size), SIG)
+    return payout * multivariate_normal.cdf(norm.ppf(p), np.zeros(bet_size), SIG, rng=PRICING_SEED)

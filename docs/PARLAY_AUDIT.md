@@ -181,8 +181,8 @@ the search returns, the board run orders the slate's entries by `EV`, and there 
 family clustering. Overlap-aware selection remains a consumer concern.
 
 At the Flex sizes, and for any set with a push leg, the value is a Monte-Carlo estimate
-(§2.2) drawn from one fixed seed (`_PUSH_MC_SEED`), so a set prices the same on every
-run. One estimate carries 1 to 1.5 % sampling noise; on a synthetic game the priced sets
+(§2.2) drawn from one fixed seed (`PRICING_SEED`), so a set prices the same on every
+run; the other sets' `mvn.cdf` takes its quasi-random points from the same seed. One estimate carries 1 to 1.5 % sampling noise; on a synthetic game the priced sets
 of a size spread 4–12 % in value, and the noise changed up to one of the three entries
 kept.
 
