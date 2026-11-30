@@ -63,8 +63,9 @@ def settled_props(stat_data: Stats) -> pd.DataFrame:
     ``pair_correlation.roles``), ``market``, ``date``, whether it went ``over``, its chance
     ``p`` to, and the player's role shares going into the game (one column a share
     ``SHARE_COLUMNS`` names). A push, a stand-in line, a prop whose game the gamelog does not
-    hold and a player's props on a date he played twice are left out, and so is a market with
-    fewer posted, settled props than ``_MIN_MARKET_PROPS``.
+    hold, a player's props on a date he played twice and an MLB prop whose player had no place
+    in the lineup its market prices are left out, and so is a market with fewer posted, settled
+    props than ``_MIN_MARKET_PROPS``.
     """
     league, keys = stat_data.league, stat_data.log_strings
     shares = pair_correlation.SHARE_COLUMNS.get(league, [])
@@ -145,9 +146,9 @@ def _lineup_slots(props: pd.DataFrame) -> pd.Series:
     pitcher's ``P``; any other prop's player had no place in the lineup that market prices.
     """
     pitcher = props["market"].map(is_mlb_pitcher_market)
-    batter = props["starting batter"] & props["battingOrder"].between(1, 9)
-    slot = "B" + props["battingOrder"].astype(int).astype(str)
-    placed = np.select([pitcher & props["starting pitcher"], ~pitcher & batter], ["P", slot], None)
+    slot = "B" + props["battingOrder"].astype(str)
+    conditions = [pitcher & props["starting pitcher"], ~pitcher & props["starting batter"]]
+    placed = np.select(conditions, ["P", slot], None)
     return pd.Series(placed, index=props.index)
 
 

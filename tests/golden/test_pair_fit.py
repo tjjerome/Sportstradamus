@@ -298,11 +298,11 @@ def test_an_mlb_props_role_is_its_players_place_in_that_games_lineup(monkeypatch
         }
     )
 
-    def matrix(players: list[str]) -> pd.DataFrame:
+    def matrix(names: list[str]) -> pd.DataFrame:
         return pd.DataFrame(
             {
                 "Date": pd.Timestamp(DATES[0]),
-                "Player": players,
+                "Player": names,
                 "Line": 0.5,
                 "Odds": 0.5,
                 "Result": 1.0,
