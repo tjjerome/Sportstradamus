@@ -63,6 +63,9 @@ NHL_GOALIE_UNDERDOG_BERNOULLI = (("win", 6),)
 # Keeps the goalie win probability off the exact 0/1 poles so it always clears
 # combo_quote's strict open-interval admission check.
 _GOALIE_WIN_P_CLIP: float = 0.01
+# dobbersports' API, behind the upcoming games' sides and predicted goalies. Its old host,
+# core.api.dobbersports.com, stopped resolving in November 2026.
+_DOBBERSPORTS_API = "https://core-api.dobbersports.com/v1"
 # The per-game sums behind the moneypuck season-summary rates (_fetch_skater_summary,
 # _fetch_goalie_summary), kept per gamelog row so a comp profile can stop at a game date.
 SEASON_SUM_COLUMNS = {
@@ -852,9 +855,7 @@ class StatsNHL(Stats):
 
     def _fetch_upcoming_games_nhl(self, today):
         """Populate self.upcoming_games with opponent + predicted goalie from dobbersports."""
-        res = scraper.get(
-            "https://core.api.dobbersports.com/v1/weekly-schedule/weekly-games?week=0"
-        )
+        res = scraper.get(f"{_DOBBERSPORTS_API}/weekly-schedule/weekly-games?week=0")
         self.upcoming_games = {}
         for team in res.get("data", {}).get("content", {}).get("weeklyGames", []):
             for game in team.get("games", []):
@@ -864,7 +865,7 @@ class StatsNHL(Stats):
                 if abbr in self.upcoming_games:
                     continue
                 idx = game["gameId"]
-                details = scraper.get(f"https://core.api.dobbersports.com/v1/game/{idx}")
+                details = scraper.get(f"{_DOBBERSPORTS_API}/game/{idx}")
                 if (
                     datetime.strptime(
                         details.get("data", {}).get("gameDate"), "%Y-%m-%dT%H:%M:%S%z"
