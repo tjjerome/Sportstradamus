@@ -307,7 +307,7 @@ def _chance_and_score(points: _Points, eta: np.ndarray) -> tuple[np.ndarray, np.
 
 
 def _coefficient(
-    pairs: pd.DataFrame, offset: np.ndarray | float, design: np.ndarray | float, ridge: float
+    pairs: pd.DataFrame, offset: np.ndarray, design: np.ndarray, ridge: float
 ) -> float:
     """The ``theta`` that fits some settled pairs best at ``eta = offset + design * theta``.
 
@@ -448,8 +448,10 @@ def _slopes_on(
 
 
 def fit_share_slopes(table: LeagueTable, pairs: pd.DataFrame, league: str) -> dict[str, Slope]:
-    """Each role cell's slope on side b's role share, where ``ROLE_SHARES`` names one for the
-    cell's scope and roles, on top of the league's table.
+    """Each role cell's slope on side b's role share, on top of the league's table.
+
+    Only a cell of a role family ``ROLE_SHARES`` names for the league (its scope and two roles)
+    gets one.
 
     Args:
         table: The league's table (``fit``).
@@ -463,8 +465,8 @@ def fit_share_slopes(table: LeagueTable, pairs: pd.DataFrame, league: str) -> di
     families = zip(pairs["scope"], pairs["role_a"], pairs["role_b"], strict=True)
     share = pd.Series([ROLE_SHARES[league].get(family) for family in families], pairs.index)
     named = pairs[share.notna()]
-    cell = _keys(named)[0]
-    share_of = dict(zip(cell, share[share.notna()], strict=True))
+    cell, _ = _keys(named)
+    share_of = dict(zip(cell, share.dropna(), strict=True))
     slopes = _slopes_on(table, named, cell.to_numpy(), named["share_b"].to_numpy(float))
     return {key: {"share": share_of[key], **slope} for key, slope in slopes.items()}
 
@@ -480,5 +482,5 @@ def fit_link_slopes(table: LeagueTable, linked: pd.DataFrame) -> dict[str, Slope
     Returns:
         By market pair, the slope ``_slope`` finds.
     """
-    pair = _keys(linked)[1].to_numpy()
-    return _slopes_on(table, linked, pair, linked["link"].to_numpy(float))
+    _, pair = _keys(linked)
+    return _slopes_on(table, linked, pair.to_numpy(), linked["link"].to_numpy(float))

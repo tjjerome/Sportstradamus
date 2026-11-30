@@ -6,9 +6,9 @@ teammates, two opponents. ``pair_correlation.fit`` estimates the league's table 
 pairs, counted (``pair_counts``). In a league ``pair_correlation.ROLE_SHARES`` names, the role
 cells it names take a slope on side b's trailing share; in a league
 ``pair_correlation.LINK_MARKETS`` names, two teammates' legs of the linked markets take a slope
-on their play-by-play link, fit on ``linked_pairs``. ``refit`` writes the table to the league's folder, where
-``pair_correlation.tables`` reads it. A pass of ``meditate`` over whole leagues calls ``refit``
-once every league has trained, on the matrices it just refreshed.
+on their play-by-play link, fit on ``linked_pairs``. ``refit`` writes the table to the league's
+folder, where ``pair_correlation.tables`` reads it. A pass of ``meditate`` over whole leagues calls
+``refit`` once every league has trained, on the matrices it just refreshed.
 """
 
 from __future__ import annotations
@@ -153,10 +153,10 @@ def _lineup_slots(props: pd.DataFrame) -> pd.Series:
 
 
 def settled_pairs(props: pd.DataFrame, league: str) -> pd.DataFrame:
-    """Every pair of one game's props, as ``pair_counts`` counts them and
-    ``pair_correlation.fit_share_slopes`` takes them.
+    """Every pair of one game's props, one row a pair.
 
-    Side a is the leg with the smaller ``(role, market)``, the order
+    ``pair_counts`` counts them for ``pair_correlation.fit`` and ``fit_share_slopes`` takes them
+    uncounted. Side a is the leg with the smaller ``(role, market)``, the order
     ``pair_correlation.correlation`` reads a pair in. ``share_b`` is the side-b player's role
     share where ``ROLE_SHARES`` names one for the pair's scope and roles, blank elsewhere;
     ``player_a`` and ``player_b`` name each side's player.

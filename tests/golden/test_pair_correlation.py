@@ -276,8 +276,8 @@ def test_a_legs_role_is_cut_from_its_listed_position_and_its_trailing_shares(
 
 
 def test_every_league_reads_the_shares_its_role_and_its_slopes_are_cut_from():
-    for league, by_group in pair_correlation.ROLE_SHARES.items():
-        assert set(by_group.values()) <= set(pair_correlation.SHARE_COLUMNS[league])
+    for league, by_family in pair_correlation.ROLE_SHARES.items():
+        assert set(by_family.values()) <= set(pair_correlation.SHARE_COLUMNS[league])
     assert pair_correlation.SHARE_COLUMNS["NHL"] == ["powerPlayShare"]
 
 
@@ -546,10 +546,9 @@ def test_a_share_slope_is_the_ridge_held_optimum_on_top_of_each_pairs_table_cons
 )
 def test_fit_share_slopes_gives_no_slope(n: int, drawn: dict):
     pairs = _with_shares(np.random.default_rng(58), n, **drawn)
+    table = pair_correlation.fit(_counted(pairs))
 
-    assert (
-        pair_correlation.fit_share_slopes(pair_correlation.fit(_counted(pairs)), pairs, "NFL") == {}
-    )
+    assert pair_correlation.fit_share_slopes(table, pairs, "NFL") == {}
 
 
 def test_every_linked_market_is_its_leagues_and_its_links_are_collected():

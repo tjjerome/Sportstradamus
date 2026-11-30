@@ -419,7 +419,6 @@ def test_the_nfls_table_on_market_pairs_is_refit_with_a_slope_on_each_shared_rol
     props["target share"] = np.where(receiver, np.repeat(np.linspace(0.1, 0.4, 40), 2), np.nan)
     monkeypatch.setattr(pair_fit, "LEAGUES_DIR", tmp_path)
     monkeypatch.setattr(pair_fit, "settled_props", lambda _stat_data: props)
-    monkeypatch.setattr(pair_correlation, "tables", lambda: {"NFL": {"pairs": {}, "cells": {}}})
     monkeypatch.setattr(pair_correlation, "MIN_SLOPE_PAIRS", 30)
 
     pair_fit.refit(StatsNFL())
@@ -666,7 +665,6 @@ def test_a_league_with_a_link_is_refit_with_a_slope_on_each_linked_market_pair(
     monkeypatch.setattr(
         pair_fit.pair_links, "trailing", lambda *args: read.append(args[:2]) or links
     )
-    monkeypatch.setattr(pair_correlation, "tables", lambda: {league: {"pairs": {}, "cells": {}}})
     monkeypatch.setattr(pair_correlation, "MIN_SLOPE_PAIRS", 30)
 
     pair_fit.refit(stats())
