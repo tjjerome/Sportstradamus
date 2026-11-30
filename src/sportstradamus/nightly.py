@@ -59,7 +59,7 @@ from sportstradamus.helpers.io import (
 )
 from sportstradamus.helpers.parlay_modifiers import fold_overlay
 from sportstradamus.realized import calibration_summary, compute_realized_by_side, settled_offers
-from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA
+from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, pair_links
 from sportstradamus.strategies import _ledger_bankroll, _ledger_settlement, _ledger_store
 from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
 
@@ -552,6 +552,8 @@ def run(league, skip_update, history_only, log_level):
     _precompute_play_record(history)
     _precompute_live_fit(history)
     _refit_book_consensus(stats)
+    if not skip_update:
+        pair_links.update(stats)
 
 
 def _load_one_league(lg, cls, skip_update):
