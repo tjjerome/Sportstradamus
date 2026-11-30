@@ -96,7 +96,7 @@ def _coefficient(
     """The ``theta`` that fits some settled pairs best at ``eta = offset + design * theta``.
 
     A pair lands in one of four outcomes, each leg over or under, and the copula at
-    ``RHO_MAX * tanh(eta)`` gives each its chance. ``theta`` maximises the likelihood of the
+    ``RHO_MAX * tanh(eta)`` gives each its chance. ``theta`` maximises the log likelihood of the
     outcomes seen, less ``ridge * theta**2``.
     """
     points = _points(pairs)
@@ -145,10 +145,10 @@ def _kept(
     (its points' summed squared scores, ``n`` pairs a point). tau^2, the spread of a scope's
     constants, is found from them by moments: their information-weighted squares, less what
     their noise alone puts there. An ``eligible`` key with ``MIN_CELL_PAIRS`` pairs or more
-    keeps the constant that fits its pairs best less eta^2 / (2 tau^2). Where its likelihood is
-    quadratic that is information * tau^2 / (information * tau^2 + 1) of its best constant;
-    near the bound, where tanh flattens and the information is small, its pairs still rule out
-    a weak correlation. Every other key keeps nothing.
+    keeps the constant that maximises its pairs' log likelihood less eta^2 / (2 tau^2). Where
+    the log likelihood is quadratic that is information * tau^2 / (information * tau^2 + 1) of
+    its best constant; near the bound, where tanh flattens and the information is small, its
+    pairs still rule out a weak correlation. Every other key keeps nothing.
 
     Args:
         points: The support points.

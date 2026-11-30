@@ -213,7 +213,7 @@ def correlation(
     Returns:
         A correlation within ``RHO_MAX`` of zero: 0.0 for a pair the table does not name.
     """
-    # Side a is the smaller (role, market), as the fit's pairs come (``training.pair_table``).
+    # Side a is the smaller (role, market), as ``training.pair_fit.settled_pairs`` orders a pair.
     a, b = sorted((one, other), key=lambda leg: (leg.role, leg.market))
     cell = f"{scope}|{a.role}|{a.market}|{b.role}|{b.market}"
     if "groups" in table:

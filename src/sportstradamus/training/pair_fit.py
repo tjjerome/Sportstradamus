@@ -62,7 +62,7 @@ def settled_props(stat_data: Stats) -> pd.DataFrame:
     A row carries its ``game``, ``team``, ``player``, listed ``position`` (MLB's: the player's
     place in that game's lineup, ``_lineup_slots``), ``role`` (what the table keys a leg by,
     ``pair_correlation.roles``), ``market``, ``date``, whether it went ``over``, its chance
-    ``p`` to, and the player's role shares going into the game (one column a share
+    ``p`` of going over, and the player's role shares going into the game (one column a share
     ``SHARE_COLUMNS`` names). A push, a stand-in line, a prop whose game the gamelog does not
     hold, a player's props on a date he played twice and an MLB prop whose player had no place
     in the lineup its market prices are left out, and so is a market with fewer posted, settled
@@ -156,8 +156,8 @@ def _lineup_slots(props: pd.DataFrame) -> pd.Series:
 def settled_pairs(props: pd.DataFrame, league: str) -> pd.DataFrame:
     """Every pair of one game's props, one row a pair.
 
-    ``pair_counts`` counts them for ``pair_table.fit`` and ``fit_share_slopes`` takes them
-    uncounted. Side a is the leg with the smaller ``(role, market)``, the order
+    ``pair_counts`` counts them for ``pair_table.fit`` and ``pair_table.fit_share_slopes`` takes
+    them uncounted. Side a is the leg with the smaller ``(role, market)``, the order
     ``pair_correlation.correlation`` reads a pair in. ``share_b`` is the side-b player's role
     share where ``ROLE_SHARES`` names one for the pair's scope and roles, blank elsewhere;
     ``player_a`` and ``player_b`` name each side's player.
@@ -262,11 +262,11 @@ def linked_pairs(props: pd.DataFrame, league: str, links: pd.DataFrame) -> pd.Da
 def refit(stat_data: Stats) -> None:
     """Fit a league's pair model on its settled props at posted lines and write its table.
 
-    The table is fitted on the pairs' counts (``fit``), whatever form the league's current one
-    has. It adds, in a league ``pair_correlation.ROLE_SHARES`` names, the slopes
-    ``fit_share_slopes`` finds on its settled pairs and, in a league
-    ``pair_correlation.LINK_MARKETS`` names, the slopes ``fit_link_slopes`` finds on its
-    ``linked_pairs``.
+    The table is fitted on the pairs' counts (``pair_table.fit``), whatever form the league's
+    current one has. It adds, in a league ``pair_correlation.ROLE_SHARES`` names, the slopes
+    ``pair_table.fit_share_slopes`` finds on its settled pairs and, in a league
+    ``pair_correlation.LINK_MARKETS`` names, the slopes ``pair_table.fit_link_slopes`` finds on
+    its ``linked_pairs``.
     """
     league = stat_data.league
     props = settled_props(stat_data)
