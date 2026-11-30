@@ -205,13 +205,8 @@ def _model_corr_map(
     # The game's players first: a league's links run to a million rows.
     mates = links[links["one"].isin(game_df["Player"])]
     latest_links = mates[mates["date"] < date].groupby(["one", "two"]).tail(1)
-    link_of = dict(
-        zip(
-            zip(latest_links["one"], latest_links["two"], strict=True),
-            latest_links["link"],
-            strict=True,
-        )
-    )
+    pairs = zip(latest_links["one"], latest_links["two"], strict=True)
+    link_of = dict(zip(pairs, latest_links["link"], strict=True))
     player_of = {
         token: player
         for player, tokens in zip(game_df["Player"], game_df["cMarket"], strict=True)

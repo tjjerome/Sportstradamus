@@ -36,13 +36,14 @@ MIN_CELL_PAIRS = 30
 # The kind-group form: a constant fitted on n pairs keeps n / (n + this) of itself. Held-out
 # loss is flat from a third of it to three times it.
 SHRINK_PAIRS = 300
-# The ridge holding a role slope at zero, per SD of the share: the penalty is this times the
-# slope squared, heavy enough that only a well-sampled group moves off a constant.
+# The ridge holding a slope at zero, per SD of the value it reads (a role share or a link): the
+# penalty is this times the slope squared, heavy enough that only a well-sampled group moves
+# off a constant.
 SLOPE_RIDGE = 300.0
-# A group gets a role slope only with this many pairs, and only where the share's SD passes
-# ``MIN_SHARE_SPREAD``: a share that barely varies tells no slope from the constant.
+# A group or market pair gets a slope only with this many pairs, and only where its value's SD
+# passes ``MIN_SLOPE_SPREAD``: a value that barely varies tells no slope from the constant.
 MIN_SLOPE_PAIRS = 300
-MIN_SHARE_SPREAD = 0.01
+MIN_SLOPE_SPREAD = 0.01
 # A player's role share is his mean over this many of his latest games, blank until
 # ``ROLE_MIN_GAMES`` of them carry a value.
 ROLE_WINDOW = 8
@@ -134,8 +135,9 @@ class LeagueTable(TypedDict):
     cells: dict[str, float]
     # By market pair, ``scope|market|market`` with the markets in order.
     pairs: NotRequired[dict[str, float]]
-    # The kind-group form: by group, ``scope|role a|role b|kind a|kind b``, and its slopes.
+    # The kind-group form: by group, ``scope|role a|role b|kind a|kind b``.
     groups: NotRequired[dict[str, float]]
+    # By the key they ride on: the group in the kind-group form, the market pair in the other.
     slopes: NotRequired[dict[str, Slope]]
 
 
@@ -329,11 +331,11 @@ def _slope(pairs: pd.DataFrame, offset: np.ndarray, values: np.ndarray) -> Slope
     It is fitted a standard deviation of the values at a time and held toward zero by
     ``SLOPE_RIDGE``; a blank value pairs as the mean does. There is none for fewer than
     ``MIN_SLOPE_PAIRS`` pairs, or for values whose deviation does not pass
-    ``MIN_SHARE_SPREAD``.
+    ``MIN_SLOPE_SPREAD``.
     """
     if len(pairs) >= MIN_SLOPE_PAIRS:
         center, spread = np.nanmean(values), np.nanstd(values)
-        if spread > MIN_SHARE_SPREAD:
+        if spread > MIN_SLOPE_SPREAD:
             standardized = np.nan_to_num((values - center) / spread)
             beta = _coefficient(pairs, offset, standardized, SLOPE_RIDGE)
             return {"center": float(center), "slope": beta / spread}

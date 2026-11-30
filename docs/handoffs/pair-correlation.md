@@ -188,7 +188,10 @@ over the accepted tables' constants (the lane folder's `out/read_link_nhl_b1001.
 The NHL's slopes, refit on every priced prop, are in `data/config/pair_correlation.json`: 15
 market pairs (skater fantasy points with itself joins), from 2.7 M linked pairs of 4.1 M; the
 refit takes 81 s at a 3.9 GB peak on the dev box, against 42 s and 1.5 GB without. The NBA's
-table ships without slopes.
+table ships without slopes. The NHL's money replay on the same dates
+(`out/money_nhl_link_b1001.txt`), reported and deciding nothing: with its slopes the table
+claims 1.039, pays 1.003 and returns 1.023 [0.951, 1.100] at no leg luck; less the table
+without slopes, +0.007 [−0.018, +0.035] at no leg luck and −0.006 [−0.038, +0.031] paid.
 
 **MLB** is accepted on held-out seasons of real-line pairs, its boards being months away; the
 **WNBA**'s table did not beat no correlation on its two seasons and is re-read on the NBA's

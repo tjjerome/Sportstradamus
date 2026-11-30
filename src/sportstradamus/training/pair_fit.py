@@ -4,9 +4,11 @@ Every settled prop the cached training matrices hold at a posted line (a sportsb
 app's) is paired with every other such prop of its game: two markets of one player, two
 teammates, two opponents. ``pair_correlation.fit`` estimates the league's table from those
 pairs, counted (``pair_counts``); a league whose table is still in the kind-group form refits
-it with ``pair_correlation.fit_kind_groups``. ``refit`` writes the table to the league's
-folder, where ``pair_correlation.tables`` reads it. A pass of ``meditate`` over whole leagues
-calls ``refit`` once every league has trained, on the matrices it just refreshed.
+it with ``pair_correlation.fit_kind_groups``. In a league ``pair_correlation.LINK_MARKETS`` names,
+two teammates' legs of the linked markets also take a slope on their play-by-play link, fit on
+``linked_pairs``. ``refit`` writes the table to the league's folder, where
+``pair_correlation.tables`` reads it. A pass of ``meditate`` over whole leagues calls ``refit``
+once every league has trained, on the matrices it just refreshed.
 """
 
 from __future__ import annotations
@@ -204,7 +206,7 @@ def linked_pairs(props: pd.DataFrame, league: str, links: pd.DataFrame) -> pd.Da
             (``pair_links.trailing``).
 
     Returns:
-        ``settled_pairs``' columns and ``link``, one row a pair.
+        ``settled_pairs``' columns, the game's ``date`` and the pair's ``link``, one row a pair.
     """
     linked_props = props[props["market"].isin(pair_correlation.LINK_MARKETS[league])]
     pairs = pd.concat(
@@ -230,7 +232,9 @@ def refit(stat_data: Stats) -> None:
     """Fit a league's pair model on its settled props at posted lines and write its table.
 
     The table keeps the form the league's current one has: the kind-group form refits on the
-    pairs one by one (``fit_kind_groups``), the market-pair form on their counts (``fit``).
+    pairs one by one (``fit_kind_groups``), the market-pair form on their counts (``fit``) and,
+    in a league ``pair_correlation.LINK_MARKETS`` names, adds the slopes ``fit_link_slopes``
+    finds on its ``linked_pairs``.
     """
     league = stat_data.league
     props = settled_props(stat_data)
