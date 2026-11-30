@@ -30,6 +30,7 @@ from sportstradamus.helpers.io import (
 from sportstradamus.helpers.training_quotes import PRICED_AUTHENTICITY
 from sportstradamus.prediction import pair_correlation
 from sportstradamus.stats import Stats, pair_links
+from sportstradamus.stats.base import is_mlb_pitcher_market
 from sportstradamus.training.markets import ALL_MARKETS
 
 # A table's values are written to this many places: a correlation moves under 1e-4.
@@ -49,17 +50,21 @@ _CHANCE_CLIP = 0.02
 _MIN_MARKET_PROPS = 200
 # All a pair's outcome chance depends on, and so all ``pair_counts`` keeps of a pair.
 _SUPPORT = ["scope", "role_a", "market_a", "role_b", "market_b", "p_a", "p_b", "over_a", "over_b"]
+# MLB's gamelog columns a prop's place in its game's lineup is read from: its matrices number no
+# position.
+_LINEUP = ["battingOrder", "starting batter", "starting pitcher"]
 
 
 def settled_props(stat_data: Stats) -> pd.DataFrame:
     """A league's settled props at posted lines, one row a player, game and market.
 
-    A row carries its ``game``, ``team``, ``player``, listed ``position``, ``role`` (what the
-    table keys a leg by, ``pair_correlation.roles``), ``market``, ``date``, whether it went
-    ``over``, its chance ``p`` to, and the player's role shares going into the game (one
-    column a share ``SHARE_COLUMNS`` names). A push, a stand-in line and a prop whose game the
-    gamelog does not hold are left out, and so is a market with fewer posted, settled props
-    than ``_MIN_MARKET_PROPS``.
+    A row carries its ``game``, ``team``, ``player``, listed ``position`` (MLB's: the player's
+    place in that game's lineup, ``_lineup_slots``), ``role`` (what the table keys a leg by,
+    ``pair_correlation.roles``), ``market``, ``date``, whether it went ``over``, its chance
+    ``p`` to, and the player's role shares going into the game (one column a share
+    ``SHARE_COLUMNS`` names). A push, a stand-in line, a prop whose game the gamelog does not
+    hold and a player's props on a date he played twice are left out, and so is a market with
+    fewer posted, settled props than ``_MIN_MARKET_PROPS``.
     """
     league, keys = stat_data.league, stat_data.log_strings
     shares = pair_correlation.SHARE_COLUMNS.get(league, [])
@@ -77,6 +82,10 @@ def settled_props(stat_data: Stats) -> pd.DataFrame:
             "team": log[keys["team"]],
         }
     ).join(through.groupby(log[keys["player"]]).shift(1))
+    if league == "MLB":
+        games = games.join(log[_LINEUP])
+    # A prop does not say which of a player's two games on one date it was for.
+    games = games[games.groupby(["player", "date"])["game"].transform("nunique") == 1]
 
     frames = []
     for market in ALL_MARKETS[league]:
@@ -111,10 +120,7 @@ def settled_props(stat_data: Stats) -> pd.DataFrame:
                 {
                     "player": posted["Player"],
                     "date": posted["Date"].dt.strftime("%Y-%m-%d"),
-                    # The matrix numbers a position by its place in the league's list, from 1.
-                    "position": posted["Player position"].map(
-                        lambda slot: stat_data.positions[int(slot) - 1]
-                    ),
+                    "position": posted["Player position"],
                     "market": market,
                     "over": over,
                     "p": over.groupby(band).transform("mean").clip(_CHANCE_CLIP, 1 - _CHANCE_CLIP),
@@ -122,8 +128,27 @@ def settled_props(stat_data: Stats) -> pd.DataFrame:
             )
         )
     props = pd.concat(frames, ignore_index=True).merge(games, on=["player", "date"])
+    if league == "MLB":
+        props["position"] = _lineup_slots(props)
+        props = props.dropna(subset="position")
+    else:
+        # The matrix numbers a position by its place in the league's list, from 1.
+        props["position"] = props["position"].map(lambda slot: stat_data.positions[int(slot) - 1])
     props["role"] = pair_correlation.roles(league, props["position"], props)
     return props
+
+
+def _lineup_slots(props: pd.DataFrame) -> pd.Series:
+    """Each MLB prop's place in its game's lineup: ``B1`` to ``B9``, ``P``, or blank.
+
+    A batter market's prop takes a starting batter's slot and a pitcher market's the starting
+    pitcher's ``P``; any other prop's player had no place in the lineup that market prices.
+    """
+    pitcher = props["market"].map(is_mlb_pitcher_market)
+    batter = props["starting batter"] & props["battingOrder"].between(1, 9)
+    slot = "B" + props["battingOrder"].astype(int).astype(str)
+    placed = np.select([pitcher & props["starting pitcher"], ~pitcher & batter], ["P", slot], None)
+    return pd.Series(placed, index=props.index)
 
 
 def settled_pairs(props: pd.DataFrame, league: str) -> pd.DataFrame:

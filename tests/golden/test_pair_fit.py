@@ -13,7 +13,7 @@ from click.testing import CliRunner
 
 from sportstradamus.helpers.io import market_file_slug
 from sportstradamus.prediction import pair_correlation
-from sportstradamus.stats import StatsNBA, StatsNFL, StatsNHL, pair_links
+from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, pair_links
 from sportstradamus.training import cli as training_cli
 from sportstradamus.training import pair_fit
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
@@ -280,6 +280,52 @@ def test_an_nhl_props_role_is_cut_from_his_power_play_share_before_the_game(monk
     # A first-unit forward, a defenseman off the power play, and a winger two games in.
     assert props["role"].to_dict() == {"Center One": "F1", "Blue One": "D0", "Wing New": "F0"}
     assert props["position"].to_dict() == {"Center One": "C", "Blue One": "D", "Wing New": "W"}
+
+
+def test_an_mlb_props_role_is_its_players_place_in_that_games_lineup(monkeypatch):
+    keys = StatsMLB().log_strings
+    players = ["Ace Arm", "Lead Off", "Clean Up", "Bench Bat", "Two Games", "Two Games"]
+    log = pd.DataFrame(
+        {
+            keys["player"]: players,
+            keys["date"]: DATES[0],
+            # One game but the doubleheader's second.
+            keys["game"]: ["g1"] * 5 + ["g2"],
+            keys["team"]: "SEA",
+            "battingOrder": [0, 1, 4, 9, 2, 2],
+            "starting batter": [False, True, True, False, True, True],
+            "starting pitcher": [True, False, False, False, False, False],
+        }
+    )
+
+    def matrix(players: list[str]) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                "Date": pd.Timestamp(DATES[0]),
+                "Player": players,
+                "Line": 0.5,
+                "Odds": 0.5,
+                "Result": 1.0,
+                "QuoteAuthenticity": "authentic",
+                # MLB's matrices number no position.
+                "Player position": 0.0,
+            }
+        )
+
+    matrices = {
+        "hits": matrix(["Lead Off", "Clean Up", "Bench Bat", "Two Games"]),
+        "pitcher strikeouts": matrix(["Ace Arm", "Lead Off"]),
+    }
+    _league_files(monkeypatch, log, matrices, league="MLB")
+
+    props = pair_fit.settled_props(StatsMLB()).set_index(["player", "market"])
+
+    # A bench bat, a batter's pitcher prop and a doubleheader's props leave.
+    assert props["role"].to_dict() == {
+        ("Lead Off", "hits"): "B1",
+        ("Clean Up", "hits"): "B4",
+        ("Ace Arm", "pitcher strikeouts"): "P",
+    }
 
 
 @pytest.fixture
