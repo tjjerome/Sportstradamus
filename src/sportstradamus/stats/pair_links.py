@@ -42,7 +42,7 @@ FIRST_DATE = "2025-10-01"
 # season's backfill (the research's read of the NHL's 1,805 games took 13 minutes) spreads over
 # several runs instead of holding up the job that calls it.
 BUDGET_S = 300.0
-# Fetches failing in a row that stop a run: a block or an outage is not hammered.
+# Fetches failing in a row that stop a league's pass: a block or an outage is not hammered.
 _MAX_FAILURES_IN_A_ROW = 3
 NHL_PLAY_BY_PLAY_URL = "https://api-web.nhle.com/v1/gamecenter/{game}/play-by-play"
 # api-web publishes no rate limit; the research read its 1,805 games at this spacing.
