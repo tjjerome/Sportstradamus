@@ -165,8 +165,9 @@ on off the power play a game (`stats/pair_links.py`). It enters a market pair of
 teammates' legs as a slope on the eta scale around the link's mean, one slope a market pair,
 fitted with the NFL's ridge on top of the table: in the NBA one player's assists with the
 other's points, field goals made or threes made, the link read from the assists leg's player
-to the other; in the NHL every two of points, assists, goals, power-play points and skater
-fantasy points. A pair with no link reads the table alone. The table and its slopes are
+to the other (no field-goals-made prop is posted, so two slopes can fit); in the NHL every two
+of points, assists, goals, power-play points and skater fantasy points, a market with itself
+among them, 15 market pairs. A pair with no link reads the table alone. The table and its slopes are
 fitted on props dated before October 2026 and read through the serving lookup on every posted
 pair of the 33 board dates, against the same table with no slope. A league's link is kept
 only if that interval sits wholly below zero; its table ships without slopes otherwise. Each
