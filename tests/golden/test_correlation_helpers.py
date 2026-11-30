@@ -473,7 +473,9 @@ def _stamped(offers: list[dict]) -> list[dict]:
 
 def _stub_corr_sources(monkeypatch, c_map: dict[tuple[str, str], float]) -> None:
     """Stand a fixed ``c_map`` in for every game's, and an empty frame for the gitignored
-    corr parquets it is built from, so a slate scores the same on any box."""
+    corr parquets it is built from, so a slate scores the same on any box. No league is on the
+    pair model, so every game reads the per-team path the stand-in replaces."""
+    monkeypatch.setattr(pair_correlation, "tables", dict)
     monkeypatch.setattr(correlation, "_build_game_corr_map", lambda *a, **k: c_map)
     real_read = pd.read_parquet
 

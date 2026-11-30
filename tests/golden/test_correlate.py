@@ -300,10 +300,18 @@ def test_rebuild_correlations_does_not_touch_models(monkeypatch) -> None:
         raise AssertionError(sentinel)
 
     monkeypatch.setattr("sportstradamus.training.cli.train_market", fail_train_market)
+    # A league on the pair model has its pair table refit beside its correlations.
+    refits: list[object] = []
+    monkeypatch.setattr(
+        "sportstradamus.training.cli.pair_correlation.tables",
+        lambda: {"NBA": {"pairs": {}, "cells": {}}},
+    )
+    monkeypatch.setattr("sportstradamus.training.cli.pair_fit.refit", refits.append)
 
     runner = CliRunner()
     result = runner.invoke(meditate, ["--rebuild-correlations", "--league", "NBA"])
 
     assert result.exit_code == 0, f"meditate exited {result.exit_code}: {result.output}"
     assert calls == [("NBA", False)], f"expected single NBA correlate call, got {calls}"
+    assert len(refits) == 1, f"expected one NBA pair refit, got {len(refits)}"
     assert _models_snapshot() == before, "model files were modified during --rebuild-correlations"
