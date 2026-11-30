@@ -58,8 +58,8 @@ _DIRECTIONS_BY_ARCHETYPE = {
 }
 
 # Unit {grp} display words: a raw depth-chart letter reads poorly in prose, so
-# every group in a league's Stats.positions carries one, as do MLB's B/P
-# (labelled B1..B9/P by correlation, rank digit stripped by _pos_group). Anything else
+# every group in a league's Stats.positions carries one, as do MLB's B/P (labelled
+# B1..B9/P by correlation, rank digit stripped by _pos_group). Anything else
 # passes through raw. The unit templates inflect the word as "{grp}s",
 # "{grp} room", "{grp} group", so a bare "back" (reads as a place) takes its
 # two-word form and an irregular plural ("defensemen") is out.
@@ -84,12 +84,11 @@ _UNIT_GROUP_DISPLAY = {
     ("NHL", "G"): "goalie",
 }
 
-# Archetype firing gates (named per CLAUDE.md §9). A player must hold a *unique*
-# leg majority of at least _PLAYER_MIN_LEGS; a stack needs _STACK_MIN_LEGS
-# correlated legs across at least _STACK_MIN_PLAYERS players, averaging at
-# least _STACK_MEAN_RHO; a unit needs _UNIT_MIN_LEGS legs in one (team, group,
-# direction) whose matchup edge clears _UNIT_EDGE_FLOOR (the DVPOA floor the
-# per-offer "why" uses).
+# Archetype firing gates. A player must hold a *unique* leg majority of at least
+# _PLAYER_MIN_LEGS; a stack needs _STACK_MIN_LEGS correlated legs across at least
+# _STACK_MIN_PLAYERS players, averaging at least _STACK_MEAN_RHO; a unit needs
+# _UNIT_MIN_LEGS legs in one (team, group, direction) whose matchup edge clears
+# _UNIT_EDGE_FLOOR (the DVPOA floor the per-offer "why" uses).
 _PLAYER_MIN_LEGS: int = 2
 _STACK_MIN_LEGS: int = 3
 _STACK_MIN_PLAYERS: int = 2

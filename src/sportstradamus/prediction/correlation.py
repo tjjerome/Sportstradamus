@@ -64,9 +64,9 @@ _LEAGUE_USAGE_TIEBREAKER = {
     "NHL": "Fenwick short",
 }
 
-# The MLB correlation matrices key hitters B1..B9, so a leg whose resolved slot
-# falls outside the lineup — a pitcher, or a hitter get_depth could not place —
-# takes the pitcher label.
+# The MLB pair table's roles are the lineup slots B1..B9 and P, so a leg whose
+# resolved slot falls outside the lineup — a pitcher, or a hitter get_depth could
+# not place — takes the pitcher label.
 _MLB_LINEUP_SLOTS: int = 9
 
 
@@ -107,11 +107,10 @@ def _model_corr_map(
 
     Keyed by a pair of ``position.market`` tokens, the opponent's ``_OPP_``-prefixed, as
     :func:`_leg_pair_corr_boost` reads them. Two tokens of one side are a player's own two
-    markets when they share a slot and two teammates' otherwise, and both teams read the
-    one table at full strength. A leg's role (``pair_correlation.roles``) is cut from its
-    slot and its player's trailing shares through his last game before ``date``, and two
-    teammates' link (``links``, as ``pair_links.trailing`` reads it) through their last game
-    together before it.
+    markets when they share a slot and two teammates' otherwise. A leg's role
+    (``pair_correlation.roles``) is cut from its slot and its player's trailing shares
+    through his last game before ``date``, and two teammates' link (``links``, as
+    ``pair_links.trailing`` reads it) through their last game together before it.
     """
     latest = role_shares[role_shares["date"] < date].groupby("player").tail(1)
     shares = latest.set_index("player").drop(columns="date")
@@ -172,8 +171,8 @@ def _leg_pair_corr_boost(leg1, leg2, c_map, team_mod_map, opp_mod_map):
     for xi, x in enumerate(cm1):
         for yi, y in enumerate(cm2):
             # Two players resolved to one position key (MLB's modal batting-slot
-            # fallback before lineups post) would read the slot's own block — a
-            # within-player correlation that says nothing about the pair.
+            # fallback before lineups post) would read as one player's own two
+            # markets — a within-player correlation that says nothing about the pair.
             if distinct and x.split(".", 1)[0] == y.split(".", 1)[0]:
                 increment = 0
             else:
@@ -261,7 +260,7 @@ def _build_correlation_matrices(game_df, game_dict, c_map, team_mod_map, opp_mod
 
 
 def _resolve_player_positions(league_df, league, stat_data):
-    """Label each leg with the position+rank the correlation matrices are keyed by.
+    """Label each leg with its slot: the position+rank that tells teammates apart.
 
     Non-MLB: drop combo / ``vs.`` legs, rank players within (team, position) by
     the league's usage profile, and suffix the rank (``G1``/``G2``/...). MLB:
@@ -330,11 +329,11 @@ def _resolve_player_positions(league_df, league, stat_data):
 
 
 def _build_cmarket(league_df, league, platform):
-    """Add ``cMarket``, each leg's key into the league's correlation matrices.
+    """Add ``cMarket``, each leg's key into the game's correlation map (:func:`_model_corr_map`).
 
     One ``position.market`` token per leg — a list, for multi-position combo
-    legs — with the market under the league's own name, the one its correlation
-    matrices are keyed by.
+    legs — with the market under the league's own name, the one its pair table
+    is keyed by.
     """
     stat_by_label = leg_market_map(league, platform)
     league_df["cMarket"] = league_df.apply(
@@ -584,38 +583,16 @@ def _process_league_games(
         game = "/".join(sorted([team, opp]))
         if corr_sink is not None:
             corr_sink.extend(
-                _collect_game_corr(
-                    game_df,
-                    g.C,
-                    g.M,
-                    platform,
-                    league,
-                    game,
-                    market_map,
-                )
+                _collect_game_corr(game_df, g.C, g.M, platform, league, game, market_map)
             )
 
         if platform in ["Chalkboard", "ParlayPlay"] and league == "MLB":
             continue
-        info = {
-            "Game": game,
-            "Date": date,
-            "League": league,
-            "Platform": platform,
-        }
+        info = {"Game": game, "Date": date, "League": league, "Platform": platform}
         max_boost = _MAX_BOOST_UNDERDOG if platform == "Underdog" else _MAX_BOOST_OTHER
         full_refund_below_size = SLEEPER_FULL_REFUND_MAX_SIZE if platform == "Sleeper" else None
         _append_story_context(
-            story_sink,
-            platform,
-            league,
-            game,
-            date,
-            g,
-            bet_df,
-            pool,
-            search_payouts,
-            full_payouts,
+            story_sink, platform, league, game, date, g, bet_df, pool, search_payouts, full_payouts
         )
         best_bets = beam_search_parlays(
             pool,

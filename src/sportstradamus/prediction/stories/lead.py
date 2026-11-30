@@ -16,9 +16,9 @@ from collections.abc import Mapping
 
 import pandas as pd
 
-# Rank-1 depth labels: Stats.positions groups plus the usage rank
-# within team x group (NBA "B" is the big, not the bench). No MLB entry: B1..B9 is
-# the batting slot, not usage (owner decision 2026-10-03).
+# Rank-1 depth labels: Stats.positions groups plus the usage rank within team x group
+# (NBA "B" is the big, not the bench). No MLB entry: B1..B9 is the batting slot, not
+# usage (owner decision 2026-10-03).
 STAR_RANK_ONE: dict[str, frozenset[str]] = {
     "NBA": frozenset({"P1", "W1", "B1", "C1", "F1"}),
     "WNBA": frozenset({"G1", "F1", "C1"}),
