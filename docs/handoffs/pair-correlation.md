@@ -142,6 +142,19 @@ market pairs from 7.5 M pairs (December 2025 to November 2026).
 The three-search money replay is reported, raw and at no leg luck, and decides nothing. A
 league that fails keeps its per-team tables and the failure is reported.
 
+The money replay on the same dates and tables (`out/money_nhl_b1001.txt`,
+`out/money_nba_b1001.txt`; return a unit staked, intervals resampling games):
+
+| Return | NHL claimed | paid | no leg luck | NBA claimed | paid | no leg luck |
+|---|---|---|---|---|---|---|
+| The table | 1.034 | 1.009 | 1.017 [0.955, 1.082] | 0.924 | 0.969 | 0.969 [0.882, 1.060] |
+| Per-team tables | 1.130 | 1.000 | 1.003 [0.929, 1.076] | 1.252 | 0.900 | 0.850 [0.772, 0.924] |
+| No correlation | 0.966 | 1.004 | 0.963 [0.896, 1.026] | 0.918 | 0.941 | 0.926 [0.844, 1.009] |
+
+At no leg luck the table less the per-team tables reads +0.014 [−0.054, +0.084] in the NHL and
++0.119 [+0.014, +0.226] in the NBA, and less no correlation +0.054 [−0.015, +0.123] and
++0.043 [−0.030, +0.112]. The per-team tables claim the most and pay the least.
+
 **A role or a link** is kept only if its interval against the table without it clears zero on
 held-out dates.
 
