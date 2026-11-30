@@ -4,8 +4,6 @@ config/stat_calibration.json
 config/book_weights.json
 config/goalies.json
 leagues/*/comps.json
-leagues/*/corr_same_team.parquet
-leagues/*/corr_opposing.parquet
 leagues/*/corr_pairs.json
 leagues/*/gamelog.parquet
 leagues/*/teamlog.parquet

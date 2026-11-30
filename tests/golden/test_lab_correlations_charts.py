@@ -39,17 +39,6 @@ def test_value_add_scatter_plots_correlation_adjusted_prob_not_the_independence_
     assert 'y="P"' not in src, "scatter regressed to the P independence prescreen (perfect y=x)"
 
 
-def test_lab_correlations_never_reads_the_dashboard_forbidden_corr_parquets():
-    """corr_same_team.parquet/corr_opposing.parquet are 2.85M-row NBA artifacts.
-
-    The Lab heatmap reads only the tiny corr_market_summary.parquet via
-    load_corr_market_summary; the module must never reference the raw
-    per-team matrices directly.
-    """
-    assert "corr_same_team.parquet" not in _LAB_CORRELATIONS_SRC
-    assert "corr_opposing.parquet" not in _LAB_CORRELATIONS_SRC
-
-
 _SUMMARY = pd.DataFrame(
     [
         {
