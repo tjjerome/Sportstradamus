@@ -29,7 +29,7 @@ from sportstradamus.prediction.joint import bivariate_density, pair_excess
 # No correlation passes this, whatever eta: the pair chance's quadrature holds its 1e-6 only
 # up to 0.99 (``joint.pair_joint``).
 RHO_MAX = 0.95
-# A cell or a market pair with fewer settled pairs than this gets no constant of its own.
+# A cell, market pair or kind group with fewer settled pairs than this gets no constant of its own.
 MIN_CELL_PAIRS = 30
 # The kind-group form: a constant fitted on n pairs keeps n / (n + this) of itself. Held-out
 # loss is flat from a third of it to three times it.
@@ -222,9 +222,9 @@ def correlation(table: LeagueTable, league: str, scope: str, one: Leg, other: Le
         group = f"{scope}|{a.role}|{b.role}|{kinds.get(a.market)}|{kinds.get(b.market)}"
         eta = table["cells"].get(cell, table["groups"].get(group, 0.0))
         if group in table["slopes"]:
-            role = table["slopes"][group]
-            share = b.shares.get(role["share"], np.nan)
-            eta += np.nan_to_num(role["slope"] * (share - role["center"]))
+            role_slope = table["slopes"][group]
+            share = b.shares.get(role_slope["share"], np.nan)
+            eta += np.nan_to_num(role_slope["slope"] * (share - role_slope["center"]))
         return RHO_MAX * math.tanh(eta)
     low, high = sorted((a.market, b.market))
     eta = table["cells"].get(cell, table["pairs"].get(f"{scope}|{low}|{high}", 0.0))
@@ -315,17 +315,17 @@ def _kept(
     for _ in range(_SCORING_STEPS):
         _, score = _chance_and_score(points, offset + eta[code])
         total = np.bincount(code, n * score, len(names))
-        info = np.bincount(code, n * score**2, len(names))
-        step = np.divide(total, info, out=np.zeros(len(names)), where=info > 0)
+        information = np.bincount(code, n * score**2, len(names))
+        step = np.divide(total, information, out=np.zeros(len(names)), where=information > 0)
         eta = np.clip(eta + np.clip(step, -_MAX_STEP, _MAX_STEP), -MAX_ETA, MAX_ETA)
-    live = eligible & (np.bincount(code, n, len(names)) >= MIN_CELL_PAIRS) & (info > 0)
+    live = eligible & (np.bincount(code, n, len(names)) >= MIN_CELL_PAIRS) & (information > 0)
     scope = names.str.split("|", n=1).str[0].to_numpy()
-    share = np.zeros(len(names))
+    kept_fraction = np.zeros(len(names))
     for which in np.unique(scope[live]):
         own = live & (scope == which)
-        spread = max((info[own] @ eta[own] ** 2 - own.sum()) / info[own].sum(), 0.0)
-        share[own] = info[own] * spread / (info[own] * spread + 1)
-    return eta * share
+        spread = max((information[own] @ eta[own] ** 2 - own.sum()) / information[own].sum(), 0.0)
+        kept_fraction[own] = information[own] * spread / (information[own] * spread + 1)
+    return eta * kept_fraction
 
 
 def fit(counts: pd.DataFrame) -> LeagueTable:
@@ -351,16 +351,9 @@ def fit(counts: pd.DataFrame) -> LeagueTable:
         points, n, pair_code, pairs, np.zeros(len(counts)), np.ones(len(pairs), bool)
     )
     base = pair_value[pair_code]
+    side_a = counts["scope"] + "|" + counts["role_a"]
     cell_code, cells = pd.factorize(
-        counts["scope"]
-        + "|"
-        + counts["role_a"]
-        + "|"
-        + counts["market_a"]
-        + "|"
-        + counts["role_b"]
-        + "|"
-        + counts["market_b"]
+        side_a + "|" + counts["market_a"] + "|" + counts["role_b"] + "|" + counts["market_b"]
     )
     pair_of = np.zeros(len(cells), int)
     pair_of[cell_code] = pair_code
