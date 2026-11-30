@@ -1422,13 +1422,19 @@ def test_kernel_reads_real_nba_cmap() -> None:
 # the targets; two quarterbacks' yards run together across the line; one receiver's catches
 # run with his own yards. Every other pair reads zero.
 _PAIR_TABLE = {
+    "pairs": {},
     "cells": {
         "team|QB|passing yards|WR|receiving yards": 0.4,
         "opp|QB|passing yards|QB|passing yards": 0.1,
         "player|WR|receiving yards|WR|receptions": 1.5,
     },
-    "groups": {},
-    "slopes": {"team|QB|WR|pass|rec": {"share": "target share", "center": 0.2, "slope": 2.0}},
+    "slopes": {
+        "team|QB|passing yards|WR|receiving yards": {
+            "share": "target share",
+            "center": 0.2,
+            "slope": 2.0,
+        }
+    },
 }
 
 

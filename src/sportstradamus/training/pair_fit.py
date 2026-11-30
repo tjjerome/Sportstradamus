@@ -3,10 +3,10 @@
 Every settled prop the cached training matrices hold at a posted line (a sportsbook's or an
 app's) is paired with every other such prop of its game: two markets of one player, two
 teammates, two opponents. ``pair_correlation.fit`` estimates the league's table from those
-pairs, counted (``pair_counts``); a league whose table is still in the kind-group form refits
-it with ``pair_correlation.fit_kind_groups``. In a league ``pair_correlation.LINK_MARKETS`` names,
-two teammates' legs of the linked markets also take a slope on their play-by-play link, fit on
-``linked_pairs``. ``refit`` writes the table to the league's folder, where
+pairs, counted (``pair_counts``). In a league ``pair_correlation.ROLE_SHARES`` names, the role
+cells it names take a slope on side b's trailing share; in a league
+``pair_correlation.LINK_MARKETS`` names, two teammates' legs of the linked markets take a slope
+on their play-by-play link, fit on ``linked_pairs``. ``refit`` writes the table to the league's folder, where
 ``pair_correlation.tables`` reads it. A pass of ``meditate`` over whole leagues calls ``refit``
 once every league has trained, on the matrices it just refreshed.
 """
@@ -153,7 +153,8 @@ def _lineup_slots(props: pd.DataFrame) -> pd.Series:
 
 
 def settled_pairs(props: pd.DataFrame, league: str) -> pd.DataFrame:
-    """Every pair of one game's props, as ``pair_correlation.fit_kind_groups`` takes them.
+    """Every pair of one game's props, as ``pair_counts`` counts them and
+    ``pair_correlation.fit_share_slopes`` takes them.
 
     Side a is the leg with the smaller ``(role, market)``, the order
     ``pair_correlation.correlation`` reads a pair in. ``share_b`` is the side-b player's role
@@ -260,32 +261,26 @@ def linked_pairs(props: pd.DataFrame, league: str, links: pd.DataFrame) -> pd.Da
 def refit(stat_data: Stats) -> None:
     """Fit a league's pair model on its settled props at posted lines and write its table.
 
-    The table keeps the form the league's current one has: the kind-group form refits on the
-    pairs one by one (``fit_kind_groups``), the market-pair form on their counts (``fit``). The
-    market-pair form adds, in a league ``pair_correlation.ROLE_SHARES`` names, the slopes
+    The table is fitted on the pairs' counts (``fit``), whatever form the league's current one
+    has. It adds, in a league ``pair_correlation.ROLE_SHARES`` names, the slopes
     ``fit_share_slopes`` finds on its settled pairs and, in a league
     ``pair_correlation.LINK_MARKETS`` names, the slopes ``fit_link_slopes`` finds on its
     ``linked_pairs``.
     """
     league = stat_data.league
     props = settled_props(stat_data)
-    if "groups" in pair_correlation.tables()[league]:
+    counts = pair_counts(props, league)
+    table = pair_correlation.fit(counts)
+    if league in pair_correlation.ROLE_SHARES:
         pairs = settled_pairs(props, league)
-        table = pair_correlation.fit_kind_groups(pairs, league)
-        by_scope = pairs["scope"].value_counts()
-    else:
-        counts = pair_counts(props, league)
-        table = pair_correlation.fit(counts)
-        if league in pair_correlation.ROLE_SHARES:
-            pairs = settled_pairs(props, league)
-            table["slopes"] = pair_correlation.fit_share_slopes(table, pairs, league)
-        if league in pair_correlation.LINK_MARKETS:
-            # From disk, as ``settled_props`` reads it.
-            log = read_gamelog(league.lower())["gamelog"]
-            links = pair_links.trailing(league, log, stat_data.log_strings)
-            linked = linked_pairs(props, league, links)
-            table["slopes"] = pair_correlation.fit_link_slopes(table, linked)
-        by_scope = counts.groupby("scope")["n"].sum()
+        table["slopes"] = pair_correlation.fit_share_slopes(table, pairs, league)
+    if league in pair_correlation.LINK_MARKETS:
+        # From disk, as ``settled_props`` reads it.
+        log = read_gamelog(league.lower())["gamelog"]
+        links = pair_links.trailing(league, log, stat_data.log_strings)
+        linked = linked_pairs(props, league, links)
+        table["slopes"] = pair_correlation.fit_link_slopes(table, linked)
+    by_scope = counts.groupby("scope")["n"].sum()
     fitted = {
         "from": props["date"].min(),
         "through": props["date"].max(),

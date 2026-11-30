@@ -567,13 +567,13 @@ table in `data/config/pair_correlation.json` has every pair of a game's legs pri
 keyed by each leg's position and market.
 
 - **Form.** ρ = 0.95 · tanh(η). η is the constant of the pair's cell (its scope, and each
-  leg's position and market). A constant fitted on n settled pairs keeps n / (n + 300) of
-  itself; the rest is the constant of its group, the same cell with markets of one kind pooled
-  (passing volume, receiving volume, rushing volume, each kind of score), which shrinks toward
-  zero the same way. A cell under 30 pairs reads its group's and a pair with no group reads
-  zero. Where a quarterback's leg meets his own receiver's or tight end's, η also moves with
-  the catcher's target share over his last eight games: a slope on the share's distance from
-  the group's mean, held by a ridge. Both teams of a game are read at one strength.
+  leg's position and market), else of its market pair (the same with the positions pooled),
+  else zero, each level kept by its own spread ([pair-correlation.md](pair-correlation.md)
+  §4). Where a quarterback's leg meets his own receiver's or tight end's, η also moves with the
+  catcher's target share over his last eight games: a slope a cell on the share's distance
+  from its mean, held by a ridge. Both teams of a game are read at one strength. The first
+  form, cells shrunk toward groups of market kinds with the slope a group, tied this one on its
+  own acceptance's pairs and gave way to it (pair-correlation.md §5, "The NFL").
 - **Fit.** `training/pair_fit.py` pairs every settled prop the training
   matrices hold at a posted line (a sportsbook's or an app's, pushes out) with every other
   such prop of its game and fits each constant by the copula's own likelihood of the pair's
@@ -582,7 +582,7 @@ keyed by each leg's position and market.
   residuals mapped to one: posted pairs show more than the product moment of normal scores
   claims (.17, .24 and .32 where it claims .10, .16 and .22). A prop's own chance is the over
   rate of its market's posted props in the same tenth of the stored price. The NFL table rests
-  on 68,805 props since 2022: 2,150,005 pairs, 1,108 cells, 387 groups, a slope in 36 groups.
+  on 68,805 props since 2022: 2,150,005 pairs, 301 market pairs, 1,037 cells, a slope in 115.
   Meditate refits a league's table at the end of its whole-league pass, and the prod sync
   sends it ([OPERATIONS.md](../OPERATIONS.md)).
 - **Acceptance**, registered before its read: every settled pair of two players' posted props
@@ -596,9 +596,9 @@ keyed by each leg's position and market.
   tables as served sat behind no correlation there, +9.2 [+4.2, +12.8]: level with it on
   teammates and worse across the two teams. The model's claims come true band by band
   (claims of −.19, +.20, +.40 and +.53 show −.16, +.20, +.36 and +.40), where the per-team
-  table says +.03 to +.10 for pairs that show +.20 to +.40. The committed table, fitted
-  through 2026-11-15, reads −11.2 [−34.5, −3.5] against no correlation on the six dates after
-  it.
+  table says +.03 to +.10 for pairs that show +.20 to +.40. The first form's committed
+  table, fitted through 2026-11-15, read −11.2 [−34.5, −3.5] against no correlation on the six
+  dates after it.
 - **Money**, report-only. Three searches of the same NFL boards (14 graded dates, 69 games,
   about 1,620 graded same-game entries a search; paid per 1 staked at the payout rules the
   engine assumes, §5.4; intervals resample games): on the per-team tables the search claimed

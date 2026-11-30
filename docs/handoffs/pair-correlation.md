@@ -1,9 +1,10 @@
 # Lane brief — pair correlation: a pair table for every league
 
-> Status: ACTIVE. Built: every league's table, served and refit weekly; the NBA's and NHL's
-> play-by-play links, collected nightly; and both leagues' slopes on their links (the NBA's read
-> neutral and the owner kept it). Queued, in order: the NFL's review, then one build for the
-> five leagues with the per-team tables retired.
+> Status: ACTIVE. Built: every league's table on the one fit of §4, served and refit weekly
+> (the NFL moved onto it on its review, §5); the NBA's and NHL's play-by-play links, collected
+> nightly; and both leagues' slopes on their links (the NBA's read neutral and the owner kept
+> it). Queued: one build for the five leagues, with the per-team tables and the NFL's first form
+> retired.
 
 ## 1. Mission
 
@@ -22,7 +23,7 @@ all five leagues have one.
    pools, which role each league keys on, the NBA's pass, the NHL's shared goal). The numbers
    live there and are not repeated here. §5.2 holds the keep rule.
 2. `src/sportstradamus/prediction/pair_correlation.py` and
-   `src/sportstradamus/training/pair_fit.py`: the model and its weekly refit, 450 lines together.
+   `src/sportstradamus/training/pair_fit.py`: the model and its weekly refit, 780 lines together.
 3. [OPERATIONS.md](../OPERATIONS.md), where meditate's outputs and the prod sync are listed: a
    league's first table ships by commit, every refit after it by the sync.
 4. The profit-engine lane's `STATE.md` entries of 2026-11-28 and 2026-11-29
@@ -51,7 +52,7 @@ all five leagues have one.
    time for that nightly run. We can move it to weekly meditate if it takes too long to run
    nightly"; "Start on MLB and wnba after the two active leagues are done and NFL is updated
    and pushed" (2026-11-29). The NFL's update was read and added nothing (§5.3, "Other role
-   keys"), so its table stands as built.
+   keys"); its review later moved its table onto the one fit (§5).
 6. `devel` is the lab: no league's entries are switched off there. A league whose table fails
    its acceptance keeps its per-team tables.
 
@@ -89,10 +90,10 @@ One build serves every league.
    team weights (§5.3, "How the entry search weighs the two teams"), and
    `corr_market_summary.parquet` keeps feeding the Lab's heat map and the combined markets.
 
-The NFL moves onto this fit only if, fitted on pairs before 2026-08-01 and read on its
-registered 24 dates (§5.3, "Acceptance"), its loss less the committed form's has a point
-estimate under +1 and an interval not wholly above zero; `MARKET_TYPES` and the kind groups
-then retire. Otherwise the NFL keeps its form.
+The NFL moved onto this fit on its review (§5), its slope on the catcher's target share now one
+a role cell of the two families its first form sloped by group. That form's fit is gone. The
+lookup still reads a table in it, which only a refit from a checkout older than the move
+writes; that branch and `MARKET_TYPES` retire once the dev box's checkout is past the move.
 
 ## 5. Acceptance
 
@@ -268,13 +269,36 @@ Not read: a quarterback-to-catcher link from play-by-play, the NBA's and NHL's m
 starting quarterback the catcher's share of his team's targets is that link, and no further
 role key of fifteen added to it (§5.3, "Other role keys").
 
+**Results.** The NFL moves onto the one fit, and the tiers are not kept (the lane folder's
+`out/read_nflrev.txt`; tables fitted by `scripts/fit_nfl_before.py` on the build of `ff6d0e8d`,
+read by `scripts/nfl_move_read.py`):
+
+| | Every pair-game | Teammates | Opponents |
+|---|---|---|---|
+| 1. The one fit with share slopes, less the kind-group form | +0.2 [−1.1, +1.5] | −0.1 [−1.3, +1.5] | +0.4 [−1.3, +2.0] |
+| 2. The tiers, less the one fit with share slopes | +0.4 [−0.0, +1.0] | +0.9 [−0.0, +2.0] | +0.0 [−0.2, +0.2] |
+| The kind-group form, less no correlation | −11.7 [−19.6, −6.2] | −21.4 [−33.2, −12.7] | −3.5 [−8.9, +1.7] |
+| The one fit with share slopes, less no correlation | −11.5 [−18.4, −6.9] | −21.4 [−32.5, −13.8] | −3.1 [−7.0, +0.5] |
+
+In all three tables every band holding 1,000 pair-games or more agrees in sign (five of the
+six; none falls under −.30). The one fit named nothing for 68,505 pair-games against the
+kind-group form's 47,315: `yards`, `qb yards` and `targets` had under 200 priced props before
+August 2026, so it read their pairs at zero, and still tied. Of the families, only teammates'
+running back with receiver reads wholly against the move, +1.2 [+0.4, +1.9]. Refit on every
+priced prop (8 September 2022 to 15 November 2026, the kind-group table's 2,150,005 pairs), the
+NFL's table holds all fifteen markets: 301 market pairs, 1,037 role cells and 115 share slopes,
+a 24-second refit at a 2.7 GB peak, in `data/config/pair_correlation.json`. Read in sample on
+the same dates (both tables fitted through 15 November, so a diagnostic only), it names every
+pair-game and reads +1.4 [−0.3, +3.3] against the kind-group table, opponents
++2.7 [+0.3, +5.0].
+
 ## 6. Where things live
 
 **Code.**
 
 | Path | What |
 |---|---|
-| `src/sportstradamus/prediction/pair_correlation.py` | `tables`, `trailing_shares`, `roles`, `correlation` (the serving lookup), `fit`, and `fit_kind_groups` for the NFL's form |
+| `src/sportstradamus/prediction/pair_correlation.py` | `tables`, `trailing_shares`, `roles`, `correlation` (the serving lookup), `fit`, `fit_share_slopes`, `fit_link_slopes` |
 | `src/sportstradamus/training/pair_fit.py` | `settled_props`, `settled_pairs`, `pair_counts`, `refit`; meditate calls `refit` for each league the committed config names, once after every league has trained, on a whole-league pass only |
 | `src/sportstradamus/prediction/correlation.py` | `find_correlation`, `_build_game_corr_map`, `_team_tables`: where a game's legs meet the table. 850 lines: new logic goes elsewhere |
 | `src/sportstradamus/prediction/joint.py` | `pair_joint`: the Gaussian copula an entry is priced with |

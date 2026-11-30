@@ -6,10 +6,11 @@ instead of team by team: ``RHO_MAX * tanh(eta)``, where ``eta`` is the constant 
 cell (its scope, and each leg's role and market), else of its market pair (the same with the
 roles pooled), else zero. ``roles`` names a leg's role, ``fit`` estimates a table from a
 league's settled pairs, ``tables`` reads each league's and ``correlation`` looks a pair up
-(docs/handoffs/pair-correlation.md). Two teammates' legs of markets ``LINK_MARKETS`` names
-move off that constant by a slope on their play-by-play link (``fit_link_slopes``). The
-NFL's table is still in its first form: cells shrunk toward groups of market kinds, with a slope
-on the catcher's role share (``fit_kind_groups``).
+(docs/handoffs/pair-correlation.md). A role cell ``ROLE_SHARES`` names moves off that
+constant by a slope on side b's trailing share (``fit_share_slopes``), and two teammates' legs
+of markets ``LINK_MARKETS`` names by a slope on their play-by-play link (``fit_link_slopes``).
+The lookup also reads the NFL's first form, cells shrunk toward groups of market kinds, which a
+refit from before the NFL moved writes.
 """
 
 import functools
@@ -31,16 +32,13 @@ from sportstradamus.prediction.joint import bivariate_density, pair_excess
 # No correlation passes this, whatever eta: the pair chance's quadrature holds its 1e-6 only
 # up to 0.99 (``joint.pair_joint``).
 RHO_MAX = 0.95
-# A cell, market pair or kind group with fewer settled pairs than this gets no constant of its own.
+# A cell or market pair with fewer settled pairs than this gets no constant of its own.
 MIN_CELL_PAIRS = 30
-# The kind-group form: a constant fitted on n pairs keeps n / (n + this) of itself. Held-out
-# loss is flat from a third of it to three times it.
-SHRINK_PAIRS = 300
 # The ridge holding a slope at zero, per SD of the value it reads (a role share or a link): the
-# penalty is this times the slope squared, heavy enough that only a well-sampled group moves
-# off a constant.
+# penalty is this times the slope squared, heavy enough that only a well-sampled cell or market
+# pair moves off its constant.
 SLOPE_RIDGE = 300.0
-# A group or market pair gets a slope only with this many pairs, and only where its value's SD
+# A cell or market pair gets a slope only with this many pairs, and only where its value's SD
 # passes ``MIN_SLOPE_SPREAD``: a value that barely varies tells no slope from the constant.
 MIN_SLOPE_PAIRS = 300
 MIN_SLOPE_SPREAD = 0.01
@@ -48,8 +46,7 @@ MIN_SLOPE_SPREAD = 0.01
 # ``ROLE_MIN_GAMES`` of them carry a value.
 ROLE_WINDOW = 8
 ROLE_MIN_GAMES = 3
-# The kind-group form's markets by kind. Markets of one kind share a group, so a thin cell
-# reads a constant fitted on its kin.
+# The kind-group form's markets by kind: a table in that form keys a pair's group by them.
 MARKET_TYPES = {
     "NFL": {
         "passing yards": "pass",
@@ -69,9 +66,9 @@ MARKET_TYPES = {
         "qb yards": "mix",
     }
 }
-# Per league, the groups (scope, role a, role b) that carry a role slope, and the gamelog
-# column of side b's share. Held out, the catcher's target share gains only beside his own
-# quarterback; a slope anywhere else loses.
+# Per league, the role families (scope, role a, role b) whose cells carry a slope on side b's
+# share, and that share's gamelog column. Held out, the catcher's target share gains only
+# beside his own quarterback; a slope anywhere else loses.
 ROLE_SHARES = {"NFL": {("team", "QB", "WR"): "target share", ("team", "QB", "TE"): "target share"}}
 # Per league, the gamelog share columns its pair model reads, each a player's trailing mean
 # (``trailing_shares``): what its role is cut from and what its slopes read.
@@ -431,45 +428,6 @@ def fit(counts: pd.DataFrame) -> LeagueTable:
             if step != 0
         },
     }
-
-
-def fit_kind_groups(pairs: pd.DataFrame, league: str) -> LeagueTable:
-    """A league's table in the kind-group form, from its settled pairs.
-
-    Args:
-        pairs: One row a pair of settled props of one game: its ``scope``; each side's
-            ``role_*``, ``market_*``, chance to go over ``p_*`` and whether it did
-            ``over_*``; and ``share_b``, side b's role share where ``ROLE_SHARES`` names one
-            for the pair, blank elsewhere. Side a is the smaller (role, market).
-        league: The pairs' league.
-
-    Returns:
-        The league's table.
-    """
-    types = MARKET_TYPES[league]
-    side_a = pairs["scope"] + "|" + pairs["role_a"]
-    cell = side_a + "|" + pairs["market_a"] + "|" + pairs["role_b"] + "|" + pairs["market_b"]
-    kinds = pairs["market_a"].map(types) + "|" + pairs["market_b"].map(types)
-    group = side_a + "|" + pairs["role_b"] + "|" + kinds
-    table = {"cells": {}, "groups": {}, "slopes": {}}
-    # Each pair's constant so far: zero, then its group's, then its cell's. A level shrinks
-    # toward the one before it.
-    constant = np.zeros(len(pairs))
-    for level, keys in (("groups", group), ("cells", cell)):
-        for key, rows in pairs.groupby(keys.to_numpy()).indices.items():
-            if len(rows) >= MIN_CELL_PAIRS:
-                kept = len(rows) / (len(rows) + SHRINK_PAIRS)
-                own = _coefficient(pairs.iloc[rows], offset=0.0, design=1.0, ridge=0.0)
-                constant[rows] = table[level][key] = kept * own + (1 - kept) * constant[rows[0]]
-    share_b = pairs["share_b"].to_numpy(float)
-    for key, rows in pairs.groupby(group.to_numpy()).indices.items():
-        column = ROLE_SHARES[league].get(tuple(key.split("|")[:3]))
-        if column is None:
-            continue
-        slope = _slope(pairs.iloc[rows], constant[rows], share_b[rows])
-        if slope is not None:
-            table["slopes"][key] = {"share": column, **slope}
-    return table
 
 
 def _slopes_on(

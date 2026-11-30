@@ -15,10 +15,8 @@ from sportstradamus.training.markets import ALL_MARKETS
 
 QB_YARDS = Leg("QB", "passing yards", {})
 QB_ATTEMPTS = Leg("QB", "attempts", {})
-QB_COMPLETIONS = Leg("QB", "completions", {})
 WR_YARDS = Leg("WR", "receiving yards", {})
 WR_CATCHES = Leg("WR", "receptions", {})
-WR_TARGETS = Leg("WR", "targets", {})
 FIRST_ASSISTS = Leg("F1", "assists", {})
 FIRST_POINTS = Leg("F1", "points", {})
 SECOND_ASSISTS = Leg("F2", "assists", {})
@@ -128,32 +126,6 @@ def _with_shares(rng, n: int, *, scope="team", spread=0.15) -> pd.DataFrame:
     return _settled(rng, n, _rho(eta), scope=scope, share_b=share)
 
 
-def _exact_eta(pairs: pd.DataFrame) -> float:
-    """The constant that fits ``pairs`` best, priced on SciPy's bivariate normal.
-
-    A leg that went under flips its score and a pair whose legs split flips the correlation,
-    so every outcome is the chance that both scores fall below.
-    """
-    side = np.where(pairs[["over_a", "over_b"]], 1.0, -1.0)
-    scores = norm.ppf(pairs[["p_a", "p_b"]]) * side
-    agree = side.prod(axis=1) > 0
-
-    def loss(eta: float) -> float:
-        rho = _rho(eta)
-        chance = np.r_[
-            multivariate_normal.cdf(scores[agree], cov=[[1, rho], [rho, 1]]),
-            multivariate_normal.cdf(scores[~agree], cov=[[1, -rho], [-rho, 1]]),
-        ]
-        return -np.log(chance).sum()
-
-    return minimize_scalar(loss, bounds=(-2, 2), method="bounded", options={"xatol": 1e-8}).x
-
-
-def _kept(n: int) -> float:
-    """How much of itself a constant fitted on ``n`` pairs keeps in the kind-group form."""
-    return n / (n + pair_correlation.SHRINK_PAIRS)
-
-
 def _linked(
     rng, n: int, slope: float, *, base=0.2, spread=1.0, a=MATTHEWS_GOALS, b=NYLANDER_POINTS
 ) -> pd.DataFrame:
@@ -168,7 +140,8 @@ def _ridge_held(pairs: pd.DataFrame, offset, values: pd.Series) -> tuple[float, 
     ``offset`` less the ridge, priced on the copula's pair excess, and that deviation."""
     spread = values.std(ddof=0)
     standardized = np.nan_to_num((values - values.mean()) / spread)
-    # As in ``_exact_eta``: flip an under's score, and the correlation where the legs split.
+    # A leg that went under flips its score and a pair whose legs split flips the correlation,
+    # so every outcome is the chance that both scores fall below.
     side = np.where(pairs[["over_a", "over_b"]], 1.0, -1.0)
     score_a, score_b = (norm.ppf(pairs[["p_a", "p_b"]]) * side).T
     agree = side.prod(axis=1)
@@ -311,7 +284,7 @@ def test_every_league_reads_the_shares_its_role_and_its_slopes_are_cut_from():
 def test_a_pair_reads_its_cell_else_its_market_pair_else_zero():
     table = {
         "pairs": {"team|assists|points": 0.2, "opp|points|shots": -0.4},
-        "cells": {"team|D1|points|F1|assists": 0.5},
+        "cells": {"team|D1|points|F1|assists": 0.5, "team|F1|assists|F1|points": 0.6},
     }
 
     def served(scope: str, one: Leg, other: Leg) -> float:
@@ -321,6 +294,8 @@ def test_a_pair_reads_its_cell_else_its_market_pair_else_zero():
 
     assert served("team", FIRST_ASSISTS, Leg("D1", "points", {})) == pytest.approx(_rho(0.5))
     assert served("team", SECOND_ASSISTS, Leg("D1", "points", {})) == pytest.approx(_rho(0.2))
+    # One role on both sides: the market alone orders the legs.
+    assert served("team", FIRST_POINTS, FIRST_ASSISTS) == pytest.approx(_rho(0.6))
     # A market pair is keyed by its markets in order, whatever roles carry them.
     assert served("opp", BLUE_SHOTS, FIRST_POINTS) == pytest.approx(_rho(-0.4))
     assert served("team", BLUE_SHOTS, FIRST_POINTS) == 0.0
@@ -476,155 +451,24 @@ def test_a_market_pair_whose_legs_always_agree_stays_within_the_bound():
     assert 0 < value <= pair_correlation.MAX_ETA
 
 
-def test_fit_kind_groups_recovers_a_planted_correlation():
-    table = pair_correlation.fit_kind_groups(
-        _settled(np.random.default_rng(41), 20_000, 0.4), "NFL"
-    )
-
-    found = pair_correlation.correlation(table, "NFL", "team", QB_YARDS, WR_YARDS, {})
-
-    assert found == pytest.approx(0.4, abs=0.03)
-
-
-def test_fit_kind_groups_shrinks_a_cell_toward_its_group_and_the_group_toward_zero():
-    rng = np.random.default_rng(42)
-    # Two cells of one group: passing yards and attempts are one kind of market, receiving
-    # yards and receptions another.
-    yards = _settled(rng, 400, 0.5)
-    volume = _settled(rng, 200, -0.2, QB_ATTEMPTS, WR_CATCHES)
-    both = pd.concat([yards, volume], ignore_index=True)
-
-    table = pair_correlation.fit_kind_groups(both, "NFL")
-
-    group = table["groups"]["team|QB|WR|pass|rec"]
-    assert group == pytest.approx(_kept(600) * _exact_eta(both), abs=1e-4)
-    cells = {
-        "team|QB|passing yards|WR|receiving yards": yards,
-        "team|QB|attempts|WR|receptions": volume,
+def test_a_table_in_the_kind_group_form_reads_its_cell_else_its_kind_group_else_zero():
+    """The NFL's first form, which a refit from before the NFL moved writes."""
+    table = {
+        "cells": {"team|QB|passing yards|WR|receiving yards": 0.5},
+        "groups": {"team|QB|WR|pass|rec": 0.3},
+        "slopes": {"team|QB|WR|pass|rec": {"share": "target share", "center": 0.2, "slope": 2.0}},
     }
-    assert set(table["cells"]) == set(cells)
-    for cell, own in cells.items():
-        expected = _kept(len(own)) * _exact_eta(own) + (1 - _kept(len(own))) * group
-        assert table["cells"][cell] == pytest.approx(expected, abs=1e-4)
+    receiver = Leg("WR", "receiving yards", {"target share": 0.3})
 
+    def served(scope: str, one: Leg, other: Leg) -> float:
+        return pair_correlation.correlation(table, "NFL", scope, one, other, {})
 
-def test_fit_kind_groups_stops_a_cell_whose_legs_always_agree_at_the_bound():
-    rng = np.random.default_rng(49)
-    # One player's two fantasy scores: both over or both under, every time.
-    chance, over = rng.uniform(0.2, 0.8, 200), rng.random(200) < 0.5
-    pairs = _settled(rng, 200, 0.0, scope="player").assign(
-        p_a=chance, p_b=chance, over_a=over, over_b=over
-    )
-
-    table = pair_correlation.fit_kind_groups(pairs, "NFL")
-
-    group = table["groups"]["player|QB|WR|pass|rec"]
-    assert group == pytest.approx(_kept(200) * pair_correlation.MAX_ETA, abs=1e-6)
-    cell = table["cells"]["player|QB|passing yards|WR|receiving yards"]
-    expected = _kept(200) * pair_correlation.MAX_ETA + (1 - _kept(200)) * group
-    assert cell == pytest.approx(expected, abs=1e-6)
-
-
-def test_correlation_orders_its_two_legs_itself():
-    rng = np.random.default_rng(43)
-    pairs = [_settled(rng, 500, 0.5), _settled(rng, 500, -0.3, WR_YARDS, WR_CATCHES)]
-    table = pair_correlation.fit_kind_groups(pd.concat(pairs, ignore_index=True), "NFL")
-
-    # The second cell has one role on both sides: the market alone orders its legs.
-    for first, second in ((QB_YARDS, WR_YARDS), (WR_YARDS, WR_CATCHES)):
-        cell = f"team|{first.role}|{first.market}|{second.role}|{second.market}"
-        swapped = pair_correlation.correlation(table, "NFL", "team", second, first, {})
-        assert swapped == pair_correlation.correlation(table, "NFL", "team", first, second, {})
-        assert swapped == pytest.approx(_rho(table["cells"][cell]))
-
-
-def test_a_cell_too_thin_for_a_constant_reads_its_kind_group():
-    rng = np.random.default_rng(44)
-    floor = pair_correlation.MIN_CELL_PAIRS
-    # Three cells of one group; the two small ones run against the large one.
-    pairs = [
-        _settled(rng, 2_000, 0.4),
-        _settled(rng, floor, -0.5, QB_ATTEMPTS, WR_CATCHES),
-        _settled(rng, floor - 1, -0.5, QB_COMPLETIONS, WR_TARGETS),
-    ]
-
-    table = pair_correlation.fit_kind_groups(pd.concat(pairs, ignore_index=True), "NFL")
-
-    assert set(table["cells"]) == {
-        "team|QB|passing yards|WR|receiving yards",
-        "team|QB|attempts|WR|receptions",
-    }
-    thin = pair_correlation.correlation(table, "NFL", "team", QB_COMPLETIONS, WR_TARGETS, {})
-    group = table["groups"]["team|QB|WR|pass|rec"]
-    assert thin == pytest.approx(_rho(group))
-
-
-def test_a_pair_with_no_cell_and_no_kind_group_reads_zero():
-    rng = np.random.default_rng(45)
-    thin_group = _settled(rng, pair_correlation.MIN_CELL_PAIRS - 1, 0.6, scope="opp")
-    pairs = pd.concat([_settled(rng, 2_000, 0.4), thin_group], ignore_index=True)
-
-    table = pair_correlation.fit_kind_groups(pairs, "NFL")
-
-    assert set(table["groups"]) == {"team|QB|WR|pass|rec"}
-    assert pair_correlation.correlation(table, "NFL", "opp", QB_YARDS, WR_YARDS, {}) == 0.0
+    assert served("team", receiver, QB_YARDS) == pytest.approx(_rho(0.5 + 2.0 * (0.3 - 0.2)))
+    # No share on record: the group's constant alone.
+    assert served("team", QB_ATTEMPTS, WR_CATCHES) == pytest.approx(_rho(0.3))
+    assert served("opp", QB_YARDS, WR_YARDS) == 0.0
     # A market the league gives no kind has neither, whatever group its roles make.
-    unkind = Leg("WR", "longest reception", {})
-    assert pair_correlation.correlation(table, "NFL", "team", QB_YARDS, unkind, {}) == 0.0
-
-
-def test_fit_kind_groups_gives_a_role_group_a_slope_on_the_receivers_share():
-    pairs = _with_shares(np.random.default_rng(46), 20_000)
-
-    table = pair_correlation.fit_kind_groups(pairs, "NFL")
-
-    slope = table["slopes"]["team|QB|WR|pass|rec"]
-    assert slope["share"] == "target share"
-    assert slope["center"] == pytest.approx(pairs["share_b"].mean())
-    assert slope["slope"] > 0
-
-    def with_share(shares: dict[str, float]) -> float:
-        receiver = Leg("WR", "receiving yards", shares)
-        return pair_correlation.correlation(table, "NFL", "team", receiver, QB_YARDS, {})
-
-    # What the pairs were drawn at, a tenth of a share either side of the middle.
-    low, high = with_share({"target share": 0.10}), with_share({"target share": 0.30})
-    assert low == pytest.approx(_rho(-0.1), abs=0.08)
-    assert high == pytest.approx(_rho(0.7), abs=0.08)
-    constant = table["cells"]["team|QB|passing yards|WR|receiving yards"]
-    at_the_centre = pytest.approx(_rho(constant))
-    assert with_share({"target share": slope["center"]}) == at_the_centre
-    assert with_share({}) == at_the_centre
-    assert with_share({"target share": np.nan}) == at_the_centre
-
-
-def test_a_role_slope_is_the_ridge_held_optimum_beside_the_cells_constant():
-    pairs = _with_shares(np.random.default_rng(48), 600)
-
-    table = pair_correlation.fit_kind_groups(pairs, "NFL")
-
-    constant = table["cells"]["team|QB|passing yards|WR|receiving yards"]
-    best, spread = _ridge_held(pairs, constant, pairs["share_b"])
-    # Unheld, 600 pairs put the slope near the 4.0 a share they were drawn at.
-    assert 0 < best / spread < 2.0
-    assert table["slopes"]["team|QB|WR|pass|rec"]["slope"] == pytest.approx(best / spread, rel=1e-3)
-
-
-@pytest.mark.parametrize(
-    ("n", "drawn"),
-    [
-        pytest.param(20_000, {"scope": "opp"}, id="outside the role groups"),
-        pytest.param(pair_correlation.MIN_SLOPE_PAIRS - 1, {}, id="too few pairs"),
-        pytest.param(20_000, {"spread": 0.005}, id="a share that barely varies"),
-    ],
-)
-def test_fit_kind_groups_gives_no_slope(n: int, drawn: dict):
-    table = pair_correlation.fit_kind_groups(
-        _with_shares(np.random.default_rng(47), n, **drawn), "NFL"
-    )
-
-    assert len(table["cells"]) == 1
-    assert table["slopes"] == {}
+    assert served("team", QB_YARDS, Leg("WR", "longest reception", {})) == 0.0
 
 
 def test_a_role_cells_share_slope_moves_its_constant_by_side_bs_share():

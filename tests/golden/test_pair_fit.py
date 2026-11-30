@@ -379,20 +379,19 @@ def test_the_refit_writes_the_leagues_table_where_the_model_reads_it(
     written = json.loads((tmp_path / "nfl" / "corr_pairs.json").read_text())
     assert written["fitted"] == {"from": DATES[0], "through": DATES[0], "pairs": 435}
     table = written["table"]
-    # The NFL's committed table is in the kind-group form, and its refit keeps the form.
-    assert set(table["cells"]) == {"team|WR|receiving yards|WR|receiving yards"}
-    assert set(table["groups"]) == {"team|WR|WR|rec|rec"}
-    assert table["slopes"] == {}
-    constant = table["cells"]["team|WR|receiving yards|WR|receiving yards"]
+    constant = table["pairs"]["team|receiving yards|receiving yards"]
     assert constant == round(constant, 4)
     assert pair_correlation.tables()["NFL"] == table
 
 
-def test_a_league_whose_table_is_on_market_pairs_is_refit_on_them(
+def test_a_table_in_the_kind_group_form_is_refit_on_market_pairs(
     thirty_receivers, tmp_path, monkeypatch
 ):
+    """A refit from before the NFL moved left a weekly table in its first form."""
     monkeypatch.setattr(pair_fit, "LEAGUES_DIR", tmp_path)
-    monkeypatch.setattr(pair_correlation, "tables", lambda: {"NFL": {"pairs": {}, "cells": {}}})
+    monkeypatch.setattr(
+        pair_correlation, "tables", lambda: {"NFL": {"cells": {}, "groups": {}, "slopes": {}}}
+    )
 
     pair_fit.refit(StatsNFL())
 
