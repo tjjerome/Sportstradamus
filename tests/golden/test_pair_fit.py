@@ -399,9 +399,37 @@ def test_a_league_whose_table_is_on_market_pairs_is_refit_on_them(
     written = json.loads((tmp_path / "nfl" / "corr_pairs.json").read_text())
     assert written["fitted"] == {"from": DATES[0], "through": DATES[0], "pairs": 435}
     # Thirty teammates in one market make one market pair, and a cell alone in it is that pair.
-    assert written["table"].keys() == {"pairs", "cells"}
+    # No quarterback: no role cell the NFL's shares slope.
+    assert written["table"].keys() == {"pairs", "cells", "slopes"}
     assert written["table"]["pairs"].keys() == {"team|receiving yards|receiving yards"}
     assert written["table"]["cells"] == {}
+    assert written["table"]["slopes"] == {}
+
+
+def test_the_nfls_table_on_market_pairs_is_refit_with_a_slope_on_each_shared_role_cell(
+    tmp_path, monkeypatch
+):
+    """Forty games of a quarterback and his receiver, the receiver's share climbing game on
+    game."""
+    props = _forty_games(
+        [("SEA", "Sam Darnold", "passing yards"), ("SEA", "Jaxon Smith-Njigba", "receiving yards")],
+        "QB",
+    )
+    receiver = props["player"] == "Jaxon Smith-Njigba"
+    props.loc[receiver, "role"] = "WR"
+    props["target share"] = np.where(receiver, np.repeat(np.linspace(0.1, 0.4, 40), 2), np.nan)
+    monkeypatch.setattr(pair_fit, "LEAGUES_DIR", tmp_path)
+    monkeypatch.setattr(pair_fit, "settled_props", lambda _stat_data: props)
+    monkeypatch.setattr(pair_correlation, "tables", lambda: {"NFL": {"pairs": {}, "cells": {}}})
+    monkeypatch.setattr(pair_correlation, "MIN_SLOPE_PAIRS", 30)
+
+    pair_fit.refit(StatsNFL())
+
+    table = json.loads((tmp_path / "nfl" / "corr_pairs.json").read_text())["table"]
+    cell = "team|QB|passing yards|WR|receiving yards"
+    assert table["slopes"].keys() == {cell}
+    assert table["slopes"][cell]["share"] == "target share"
+    assert table["slopes"][cell]["center"] == pytest.approx(0.25)
 
 
 SERVED_CELL = {"dist": "DPO", "shipped": "devel", "target_normalization": TARGET_NORM_NONE}

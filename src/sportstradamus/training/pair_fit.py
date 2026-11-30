@@ -261,9 +261,11 @@ def refit(stat_data: Stats) -> None:
     """Fit a league's pair model on its settled props at posted lines and write its table.
 
     The table keeps the form the league's current one has: the kind-group form refits on the
-    pairs one by one (``fit_kind_groups``), the market-pair form on their counts (``fit``) and,
-    in a league ``pair_correlation.LINK_MARKETS`` names, adds the slopes ``fit_link_slopes``
-    finds on its ``linked_pairs``.
+    pairs one by one (``fit_kind_groups``), the market-pair form on their counts (``fit``). The
+    market-pair form adds, in a league ``pair_correlation.ROLE_SHARES`` names, the slopes
+    ``fit_share_slopes`` finds on its settled pairs and, in a league
+    ``pair_correlation.LINK_MARKETS`` names, the slopes ``fit_link_slopes`` finds on its
+    ``linked_pairs``.
     """
     league = stat_data.league
     props = settled_props(stat_data)
@@ -274,6 +276,9 @@ def refit(stat_data: Stats) -> None:
     else:
         counts = pair_counts(props, league)
         table = pair_correlation.fit(counts)
+        if league in pair_correlation.ROLE_SHARES:
+            pairs = settled_pairs(props, league)
+            table["slopes"] = pair_correlation.fit_share_slopes(table, pairs, league)
         if league in pair_correlation.LINK_MARKETS:
             # From disk, as ``settled_props`` reads it.
             log = read_gamelog(league.lower())["gamelog"]

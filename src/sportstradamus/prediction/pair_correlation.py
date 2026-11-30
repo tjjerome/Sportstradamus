@@ -124,8 +124,8 @@ class Leg(NamedTuple):
 class Slope(TypedDict):
     """What a value away from ``center`` adds to eta.
 
-    A role group's slope reads side b's ``share``; a linked market pair's, with no ``share``,
-    reads the pair's link.
+    A role group's or role cell's slope reads side b's ``share``; a linked market pair's, with
+    no ``share``, reads the pair's link.
     """
 
     share: NotRequired[str]
@@ -142,7 +142,8 @@ class LeagueTable(TypedDict):
     pairs: NotRequired[dict[str, float]]
     # The kind-group form: by group, ``scope|role a|role b|kind a|kind b``.
     groups: NotRequired[dict[str, float]]
-    # By the key they ride on: the group in the kind-group form, the market pair in the other.
+    # By the key they ride on: the group in the kind-group form; in the other, the role cell for
+    # a share and the market pair for a link.
     slopes: NotRequired[dict[str, Slope]]
 
 
@@ -259,7 +260,8 @@ def correlation(
         low, high = sorted((a.market, b.market))
         key = f"{scope}|{low}|{high}"
         eta = table["cells"].get(cell, table["pairs"].get(key, 0.0))
-    slope = table.get("slopes", {}).get(key)
+    slopes = table.get("slopes", {})
+    slope = slopes.get(cell, slopes.get(key))
     if slope is None:
         return RHO_MAX * math.tanh(eta)
     if "share" in slope:
@@ -470,6 +472,45 @@ def fit_kind_groups(pairs: pd.DataFrame, league: str) -> LeagueTable:
     return table
 
 
+def _slopes_on(
+    table: LeagueTable, pairs: pd.DataFrame, keys: np.ndarray, values: np.ndarray
+) -> dict[str, Slope]:
+    """Each key's slope on its pairs' ``values`` (``_slope``), on top of each pair's constant.
+
+    A pair's constant is its cell's in ``table``, else its market pair's.
+    """
+    cell, pair = _keys(pairs)
+    offset = cell.map(table["cells"]).fillna(pair.map(table["pairs"])).fillna(0.0).to_numpy()
+    slopes = {}
+    for key, rows in pairs.groupby(keys).indices.items():
+        slope = _slope(pairs.iloc[rows], offset[rows], values[rows])
+        if slope is not None:
+            slopes[key] = slope
+    return slopes
+
+
+def fit_share_slopes(table: LeagueTable, pairs: pd.DataFrame, league: str) -> dict[str, Slope]:
+    """Each role cell's slope on side b's role share, where ``ROLE_SHARES`` names one for the
+    cell's scope and roles, on top of the league's table.
+
+    Args:
+        table: The league's table (``fit``).
+        pairs: Its settled pairs, one row a pair, as ``fit`` takes them uncounted, with each
+            one's ``share_b`` (``training.pair_fit.settled_pairs``).
+        league: Their league.
+
+    Returns:
+        By role cell, the slope ``_slope`` finds and the share it reads.
+    """
+    families = zip(pairs["scope"], pairs["role_a"], pairs["role_b"], strict=True)
+    share = pd.Series([ROLE_SHARES[league].get(family) for family in families], pairs.index)
+    named = pairs[share.notna()]
+    cell = _keys(named)[0]
+    share_of = dict(zip(cell, share[share.notna()], strict=True))
+    slopes = _slopes_on(table, named, cell.to_numpy(), named["share_b"].to_numpy(float))
+    return {key: {"share": share_of[key], **slope} for key, slope in slopes.items()}
+
+
 def fit_link_slopes(table: LeagueTable, linked: pd.DataFrame) -> dict[str, Slope]:
     """Each linked market pair's slope on its pairs' link, on top of the league's table.
 
@@ -479,15 +520,7 @@ def fit_link_slopes(table: LeagueTable, linked: pd.DataFrame) -> dict[str, Slope
             game, one row a pair, as ``fit`` takes pairs uncounted, with each one's ``link``.
 
     Returns:
-        By market pair, the slope ``_slope`` finds on top of each pair's constant in
-        ``table``: its cell's, else its market pair's.
+        By market pair, the slope ``_slope`` finds.
     """
-    cell, pair = _keys(linked)
-    offset = cell.map(table["cells"]).fillna(pair.map(table["pairs"])).fillna(0.0).to_numpy()
-    link = linked["link"].to_numpy(float)
-    slopes = {}
-    for key, rows in linked.groupby(pair.to_numpy()).indices.items():
-        slope = _slope(linked.iloc[rows], offset[rows], link[rows])
-        if slope is not None:
-            slopes[key] = slope
-    return slopes
+    pair = _keys(linked)[1].to_numpy()
+    return _slopes_on(table, linked, pair, linked["link"].to_numpy(float))

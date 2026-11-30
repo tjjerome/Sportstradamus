@@ -627,6 +627,87 @@ def test_fit_kind_groups_gives_no_slope(n: int, drawn: dict):
     assert table["slopes"] == {}
 
 
+def test_a_role_cells_share_slope_moves_its_constant_by_side_bs_share():
+    """Whichever order the legs come in. A cell whose constant is its market pair's still reads
+    its slope; a leg with no share on record reads the constant alone."""
+    table = {
+        "pairs": {"team|passing yards|receiving yards": 0.2},
+        "cells": {"team|QB|passing yards|WR|receiving yards": 0.4},
+        "slopes": {
+            "team|QB|passing yards|WR|receiving yards": {
+                "share": "target share",
+                "center": 0.2,
+                "slope": 2.0,
+            },
+            "team|QB|passing yards|TE|receiving yards": {
+                "share": "target share",
+                "center": 0.15,
+                "slope": 1.0,
+            },
+        },
+    }
+    receiver = Leg("WR", "receiving yards", {"target share": 0.3})
+    tight_end = Leg("TE", "receiving yards", {"target share": 0.25})
+
+    for one, other in ((QB_YARDS, receiver), (receiver, QB_YARDS)):
+        found = pair_correlation.correlation(table, "NFL", "team", one, other, {})
+        assert found == pytest.approx(_rho(0.4 + 2.0 * (0.3 - 0.2)))
+    with_tight_end = pair_correlation.correlation(table, "NFL", "team", QB_YARDS, tight_end, {})
+    assert with_tight_end == pytest.approx(_rho(0.2 + 1.0 * (0.25 - 0.15)))
+    unknown = pair_correlation.correlation(table, "NFL", "team", QB_YARDS, WR_YARDS, {})
+    assert unknown == pytest.approx(_rho(0.4))
+
+
+def test_a_share_slope_recovers_the_slope_its_pairs_were_drawn_at():
+    """One slope a role cell the league's role shares name, read from side b's share."""
+    pairs = _with_shares(np.random.default_rng(56), 20_000)
+    table = pair_correlation.fit(_counted(pairs))
+
+    slopes = pair_correlation.fit_share_slopes(table, pairs, "NFL")
+
+    cell = "team|QB|passing yards|WR|receiving yards"
+    assert slopes.keys() == {cell}
+    assert slopes[cell]["share"] == "target share"
+    assert slopes[cell]["center"] == pytest.approx(pairs["share_b"].mean())
+    table["slopes"] = slopes
+
+    def with_share(share: float) -> float:
+        receiver = Leg("WR", "receiving yards", {"target share": share})
+        return pair_correlation.correlation(table, "NFL", "team", receiver, QB_YARDS, {})
+
+    # What the pairs were drawn at, a tenth of a share either side of the middle.
+    assert with_share(0.10) == pytest.approx(_rho(-0.1), abs=0.08)
+    assert with_share(0.30) == pytest.approx(_rho(0.7), abs=0.08)
+
+
+def test_a_share_slope_is_the_ridge_held_optimum_on_top_of_each_pairs_table_constant():
+    pairs = _with_shares(np.random.default_rng(57), 600)
+    table = {"pairs": {"team|passing yards|receiving yards": 0.25}, "cells": {}}
+
+    slope = pair_correlation.fit_share_slopes(table, pairs, "NFL")[
+        "team|QB|passing yards|WR|receiving yards"
+    ]
+
+    best, spread = _ridge_held(pairs, 0.25, pairs["share_b"])
+    assert slope["slope"] == pytest.approx(best / spread, rel=1e-3)
+
+
+@pytest.mark.parametrize(
+    ("n", "drawn"),
+    [
+        pytest.param(20_000, {"scope": "opp"}, id="outside the role shares"),
+        pytest.param(pair_correlation.MIN_SLOPE_PAIRS - 1, {}, id="too few pairs"),
+        pytest.param(20_000, {"spread": 0.005}, id="a share that barely varies"),
+    ],
+)
+def test_fit_share_slopes_gives_no_slope(n: int, drawn: dict):
+    pairs = _with_shares(np.random.default_rng(58), n, **drawn)
+
+    assert (
+        pair_correlation.fit_share_slopes(pair_correlation.fit(_counted(pairs)), pairs, "NFL") == {}
+    )
+
+
 def test_every_linked_market_is_its_leagues_and_its_links_are_collected():
     assert pair_correlation.LINK_MARKETS.keys() <= set(pair_links.LEAGUES)
     for league, (leads, follows) in pair_correlation.LINK_MARKETS.items():
