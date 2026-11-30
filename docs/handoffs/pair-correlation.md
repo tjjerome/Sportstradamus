@@ -199,9 +199,29 @@ same way, they read +0.065 (assists with points) and +0.046 (assists with threes
 linked pairs of 138,919; the link adds 3 s to a 23 s refit at a 1.0 GB peak, and 0.9 s to a
 prophecize run, which reads each league's links once (the NHL's take 3.3 s).
 
-**MLB** is accepted on held-out seasons of real-line pairs, its boards being months away; the
-**WNBA**'s table did not beat no correlation on its two seasons and is re-read on the NBA's
-form before its season. Register each one's dates and lines here before its read.
+**MLB and the WNBA**, each league on its own, registered before either read. Neither has a board
+to replay, so each is read on a later season of its own settled props at posted lines: every
+pair of two players' props of one game, teammates and opponents, each prop's chance the over
+rate of its market's props in the same tenth of the stored price on the read's own props, read
+through the serving lookup against no correlation (log loss ×10⁻⁴ a pair, intervals resampling
+whole dates). The bands are line 3's above, counted in pairs; each read reports its coverage.
+
+- **MLB** is fitted by the production code on its props dated before March 2026 (the 2025
+  season, 378,502 props) and read on its 2026 season (25 March to 11 October, 480,869 props).
+  A prop's role is its player's place in that game's lineup as the gamelog records it: `B1` to
+  `B9` for a starting batter in a batter market, `P` for the starting pitcher in a pitcher
+  market; any other prop leaves, and so does a player's every prop on a date he played twice (a
+  doubleheader: a prop does not say which game it was). MLB passes if (1) its interval sits
+  wholly below zero, with teammates and opponents each below zero at the point estimate, and
+  (2) every band holding 1,000 pairs or more agrees in sign. The slot is kept only if the table
+  less the same table without its role cells (its market pairs alone) has an interval wholly
+  below zero; otherwise MLB ships on market pairs.
+- **The WNBA**, on the NBA's form (one role), is fitted on its props dated before 2026 (7,796,
+  nearly all of 2025) and read on its 2026 season (15 May to 9 October, 22,651 props). It
+  passes if its point estimate is under +1 and every band holding 1,000 pairs or more agrees
+  in sign.
+
+A league that fails keeps its per-team tables.
 
 ## 6. Where things live
 
