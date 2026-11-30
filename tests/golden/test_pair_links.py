@@ -10,6 +10,7 @@ sleeps, so nothing touches the network or waits.
 import logging
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 from nba_api.stats.endpoints import playbyplayv3
@@ -290,27 +291,31 @@ def _loaded(cls: type, gamelog: pd.DataFrame) -> dict:
     return {stats.league: stats}
 
 
+_NBA_LOG_COLUMNS = ["GAME_ID", "GAME_DATE", "PLAYER_ID", "PLAYER_NAME", "TEAM_ABBREVIATION"]
+
+
 def _nba_log(*games: tuple[str, str]) -> pd.DataFrame:
-    """The NBA gamelog as stored: Brunson and Towns in each ``(game, date)``."""
+    """The NBA gamelog as stored: Brunson and Towns, for New York, in each ``(game, date)``."""
     return pd.DataFrame(
         [
-            (game, f"{day}T00:00:00", player, _NBA_NAMES[player])
+            (game, f"{day}T00:00:00", player, _NBA_NAMES[player], "NYK")
             for game, day in games
             for player in (_BRUNSON, _TOWNS)
         ],
-        columns=["GAME_ID", "GAME_DATE", "PLAYER_ID", "PLAYER_NAME"],
+        columns=_NBA_LOG_COLUMNS,
     )
 
 
 def _nhl_log(*games: int) -> pd.DataFrame:
-    """The NHL gamelog as stored: Matthews and Nylander in each game, on its ``_NHL_DAYS`` date."""
+    """The NHL gamelog as stored: Matthews and Nylander, for Toronto, in each game, on its
+    ``_NHL_DAYS`` date."""
     return pd.DataFrame(
         [
-            (game, _NHL_DAYS[game], str(player), name)
+            (game, _NHL_DAYS[game], str(player), name, "TOR")
             for game in games
             for player, name in ((_MATTHEWS, "Auston Matthews"), (_NYLANDER, "William Nylander"))
         ],
-        columns=["gameId", "gameDate", "playerId", "playerName"],
+        columns=["gameId", "gameDate", "playerId", "playerName", "team"],
     )
 
 
@@ -356,6 +361,25 @@ def _one_assist(game_id: str) -> dict:
 
 def _stored(tmp_path, league: str) -> pd.DataFrame:
     return pd.read_parquet(tmp_path / league / "pair_links.parquet")
+
+
+def _store(tmp_path, league: str, *games: pd.DataFrame) -> None:
+    """The league's store under ``tmp_path``: each game's rows as ``update`` stores them."""
+    path = tmp_path / league / "pair_links.parquet"
+    path.parent.mkdir()
+    pd.concat(games, ignore_index=True).to_parquet(path)
+
+
+def _passes(game_id: str, day: str, count: int) -> pd.DataFrame:
+    """A stored NBA game in which Brunson found Towns ``count`` times, and no one else scored
+    off a pass."""
+    return pair_links._store_rows(game_id, day, [(str(_BRUNSON), str(_TOWNS))] * count)
+
+
+def _read(links: pd.DataFrame, one: str, two: str) -> dict[str, float]:
+    """``trailing``'s link from ``one`` to ``two``, by date."""
+    rows = links[(links["one"] == one) & (links["two"] == two)]
+    return dict(zip(rows["date"], rows["link"], strict=True))
 
 
 def test_every_league_reflect_loaded_is_handed_over_and_only_the_nba_and_nhl_collected(
@@ -539,3 +563,83 @@ def test_the_budget_stops_new_fetches_and_what_was_fetched_is_written(
 
     assert calls == [(_NHL_URL.format(game), 1) for game in reversed(games)]
     assert len(writes) == 2
+
+
+def test_a_link_is_the_passes_a_game_over_the_pairs_last_fifteen_games_together(tmp_path, writes):
+    """Brunson finds Towns 0, 1, 2, 3, 0, 1, ... times over twenty straight games: the link
+    is read from the fifth on, over the last fifteen through each, and Towns finds him none."""
+    games = [(f"00225007{index:02d}", f"2026-01-{index + 1:02d}") for index in range(20)]
+    passes = [index % 4 for index in range(20)]
+    _store(
+        tmp_path,
+        "nba",
+        *(_passes(game, day, count) for (game, day), count in zip(games, passes, strict=True)),
+    )
+
+    links = pair_links.trailing("NBA", _nba_log(*games), StatsNBA().log_strings)
+
+    days = [day for _, day in games]
+    expected = {days[last]: np.mean(passes[max(0, last - 14) : last + 1]) for last in range(4, 20)}
+    assert _read(links, "Jalen Brunson", "Karl-Anthony Towns") == pytest.approx(expected)
+    assert _read(links, "Karl-Anthony Towns", "Jalen Brunson") == dict.fromkeys(days[4:], 0.0)
+    assert list(links.columns) == ["one", "two", "date", "link"]
+
+
+def test_only_the_games_the_store_holds_count_toward_a_link(tmp_path, writes):
+    """Seven games together, the store lacking the second and the fourth: the fifth game it
+    holds is the seventh, and the two it lacks count as no game at all."""
+    games = [(f"00225008{index:02d}", f"2026-02-{index + 1:02d}") for index in range(7)]
+    _store(
+        tmp_path,
+        "nba",
+        *(_passes(game, day, 2) for index, (game, day) in enumerate(games) if index not in (1, 3)),
+    )
+
+    links = pair_links.trailing("NBA", _nba_log(*games), StatsNBA().log_strings)
+
+    assert _read(links, "Jalen Brunson", "Karl-Anthony Towns") == {"2026-02-07": 2.0}
+
+
+def test_games_the_two_did_not_play_together_do_not_count(tmp_path, writes):
+    """Towns sits out two of seven games; Hart plays all seven for the other side."""
+    games = [(f"00225009{index:02d}", f"2026-03-{index + 1:02d}") for index in range(7)]
+    sat_out = {games[1][0], games[4][0]}
+    opponent = pd.DataFrame(
+        [(game, f"{day}T00:00:00", _HART, "Josh Hart", "BOS") for game, day in games],
+        columns=_NBA_LOG_COLUMNS,
+    )
+    log = pd.concat([_nba_log(*games), opponent], ignore_index=True)
+    log = log[~((log["PLAYER_ID"] == _TOWNS) & log["GAME_ID"].isin(sat_out))]
+    _store(tmp_path, "nba", *(_passes(game, day, int(game not in sat_out)) for game, day in games))
+
+    links = pair_links.trailing("NBA", log, StatsNBA().log_strings)
+
+    assert _read(links, "Jalen Brunson", "Karl-Anthony Towns") == {"2026-03-07": 1.0}
+    assert "Josh Hart" not in {*links["one"], *links["two"]}
+
+
+def test_an_nhl_link_runs_both_ways(tmp_path, writes):
+    """The store holds a shared goal once, the smaller id first; the read gives it each way."""
+    games = list(_NHL_DAYS)[1:7]
+    one, two = sorted((str(_MATTHEWS), str(_NYLANDER)))
+    _store(
+        tmp_path,
+        "nhl",
+        *(
+            pair_links._store_rows(str(game), _NHL_DAYS[game], [(one, two)] * shared)
+            for game, shared in zip(games, [1, 0, 2, 1, 0, 1], strict=True)
+        ),
+    )
+
+    links = pair_links.trailing("NHL", _nhl_log(*games), StatsNHL().log_strings)
+
+    expected = {_NHL_DAYS[games[4]]: 4 / 5, _NHL_DAYS[games[5]]: 5 / 6}
+    assert _read(links, "Auston Matthews", "William Nylander") == pytest.approx(expected)
+    assert _read(links, "William Nylander", "Auston Matthews") == pytest.approx(expected)
+
+
+def test_a_league_with_no_store_reads_no_link(writes):
+    links = pair_links.trailing("NHL", _nhl_log(2025020601), StatsNHL().log_strings)
+
+    assert links.empty
+    assert list(links.columns) == ["one", "two", "date", "link"]

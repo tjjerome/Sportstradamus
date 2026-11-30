@@ -4402,6 +4402,68 @@
     "team|F2|skater fantasy points underdog|G|goalie fantasy points underdog": 0.1752,
     "team|F2|skater fantasy points underdog|G|goalsAgainst": 0.0869,
     "team|F2|skater fantasy points underdog|G|saves": 0.1278
+   },
+   "slopes": {
+    "team|assists|assists": {
+     "center": 0.0749,
+     "slope": 0.3671
+    },
+    "team|assists|goals": {
+     "center": 0.0512,
+     "slope": 0.5938
+    },
+    "team|assists|points": {
+     "center": 0.0746,
+     "slope": 0.6244
+    },
+    "team|assists|powerPlayPoints": {
+     "center": 0.0812,
+     "slope": 0.2146
+    },
+    "team|assists|skater fantasy points underdog": {
+     "center": 0.0934,
+     "slope": 0.6326
+    },
+    "team|goals|goals": {
+     "center": 0.0388,
+     "slope": 0.0567
+    },
+    "team|goals|points": {
+     "center": 0.0511,
+     "slope": 0.4657
+    },
+    "team|goals|powerPlayPoints": {
+     "center": 0.0534,
+     "slope": 0.0723
+    },
+    "team|goals|skater fantasy points underdog": {
+     "center": 0.064,
+     "slope": 0.3092
+    },
+    "team|points|points": {
+     "center": 0.0741,
+     "slope": 0.7743
+    },
+    "team|points|powerPlayPoints": {
+     "center": 0.0808,
+     "slope": 0.1852
+    },
+    "team|points|skater fantasy points underdog": {
+     "center": 0.092,
+     "slope": 0.6211
+    },
+    "team|powerPlayPoints|powerPlayPoints": {
+     "center": 0.0873,
+     "slope": 0.6185
+    },
+    "team|powerPlayPoints|skater fantasy points underdog": {
+     "center": 0.1179,
+     "slope": 0.2916
+    },
+    "team|skater fantasy points underdog|skater fantasy points underdog": {
+     "center": 0.1423,
+     "slope": 0.4121
+    }
    }
   }
  }

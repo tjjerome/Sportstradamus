@@ -292,6 +292,8 @@ def test_rebuild_correlations_does_not_touch_models(monkeypatch) -> None:
     monkeypatch.setattr("sportstradamus.training.cli.StatsNBA", _StubStats)
     monkeypatch.setattr("sportstradamus.training.cli.StatsNFL", _StubStats)
     monkeypatch.setattr("sportstradamus.training.cli.StatsWNBA", _StubStats)
+    # The play-by-play pull goes to the network, as the stub's gamelog update would.
+    monkeypatch.setattr("sportstradamus.training.cli.pair_links.update", lambda _stats: 0)
     monkeypatch.setattr("sportstradamus.training.cli.correlate", fake_correlate)
 
     sentinel = "training pipeline must not run when --rebuild-correlations is set"

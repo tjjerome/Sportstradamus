@@ -39,6 +39,7 @@ from sportstradamus.prediction.parlay import (
 )
 from sportstradamus.prediction.payouts import SLEEPER_FULL_REFUND_MAX_SIZE, payout_curve_for
 from sportstradamus.spiderLogger import logger
+from sportstradamus.stats import pair_links
 from sportstradamus.stats.base import earliest_last
 
 # Legacy weighting from the unified-matrix era: same-team and cross pairs
@@ -170,12 +171,24 @@ def _role_shares(league: str, stat_data) -> pd.DataFrame:
     return shares.assign(player=log[keys["player"]], date=log[keys["date"]]).sort_values("date")
 
 
+def _links(league: str, stat_data) -> pd.DataFrame:
+    """Each pair of teammates' link through each of their games together on record.
+
+    As ``pair_links.trailing`` reads it, and only in a league whose table slopes on it
+    (``pair_correlation.LINK_MARKETS``): none elsewhere.
+    """
+    if league in pair_correlation.LINK_MARKETS:
+        return pair_links.trailing(league, stat_data.gamelog, stat_data.log_strings)
+    return pd.DataFrame(columns=["one", "two", "date", "link"])
+
+
 def _model_corr_map(
     game_df: pd.DataFrame,
     date: str,
     league: str,
     table: pair_correlation.LeagueTable,
     role_shares: pd.DataFrame,
+    links: pd.DataFrame,
 ) -> dict[tuple[str, str], float]:
     """One game's token-pair correlations from the league's pair model.
 
@@ -184,10 +197,21 @@ def _model_corr_map(
     Two tokens of one side are a player's own two markets when they share a slot and two
     teammates' otherwise, and both teams read the one table at full strength. A leg's role
     (``pair_correlation.roles``) is cut from its slot and its player's trailing shares
-    through his last game before ``date``.
+    through his last game before ``date``, and two teammates' link (``links``, as
+    ``pair_links.trailing`` reads it) through their last game together before it.
     """
     latest = role_shares[role_shares["date"] < date].groupby("player").tail(1)
     shares = latest.set_index("player").drop(columns="date")
+    # The game's players first: a league's links run to a million rows.
+    mates = links[links["one"].isin(game_df["Player"])]
+    latest_links = mates[mates["date"] < date].groupby(["one", "two"]).tail(1)
+    link_of = dict(
+        zip(
+            zip(latest_links["one"], latest_links["two"], strict=True),
+            latest_links["link"],
+            strict=True,
+        )
+    )
     player_of = {
         token: player
         for player, tokens in zip(game_df["Player"], game_df["cMarket"], strict=True)
@@ -198,7 +222,7 @@ def _model_corr_map(
     roles = pair_correlation.roles(league, positions, shares.reindex(list(player_of.values())))
     by_player = shares.to_dict("index")
     legs = {
-        token: (slot, pair_correlation.Leg(role, market, by_player.get(player, {})))
+        token: (slot, pair_correlation.Leg(role, market, by_player.get(player, {}), player))
         for (token, player), slot, market, role in zip(
             player_of.items(), slots, markets, roles, strict=True
         )
@@ -209,7 +233,7 @@ def _model_corr_map(
             scope = "opp"
         else:
             scope = "player" if slot_x == slot_y else "team"
-        c_map[x, y] = pair_correlation.correlation(table, league, scope, leg_x, leg_y)
+        c_map[x, y] = pair_correlation.correlation(table, league, scope, leg_x, leg_y, link_of)
     return c_map
 
 
@@ -637,6 +661,7 @@ def _process_league_games(
         c_same, c_opp = _team_tables(league)
     else:
         role_shares = _role_shares(league, stat_data)
+        links = _links(league, stat_data)
     # Listed up front so the bar has a total.
     for game_df, team, opp, date in tqdm(
         list(_game_frames(league_df)), desc=f"Checking {league} games", unit="game"
@@ -644,7 +669,7 @@ def _process_league_games(
         c_map = (
             _build_game_corr_map(team, opp, c_same, c_opp)
             if table is None
-            else _model_corr_map(game_df, date, league, table, role_shares)
+            else _model_corr_map(game_df, date, league, table, role_shares, links)
         )
         game_df.reset_index(drop=True, inplace=True)
         game_dict = game_df.to_dict("index")

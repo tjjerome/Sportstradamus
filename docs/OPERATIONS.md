@@ -222,7 +222,9 @@ request a game the store lacks, about 20 seconds a night for both leagues (0.75 
 game, stats.nba.com's spacing; 0.5 s an NHL game). A box's first run would fetch every game
 since 2025-10-01, about 35 minutes, so a run starts no new game after five minutes and the
 backfill spreads over its first week of nights, newest games first. `--skip-update` skips it.
-Each box that runs it keeps its own store; no sync carries it.
+Each box that runs it keeps its own store; no sync carries it. `meditate` makes the same pull
+after each league's gamelog update, since its pair refit reads the NHL's store and the dev box
+runs no `reflect`.
 
 `ctg-fetch` (NBA) runs on prod like `fp-fetch`. Cleaning the Glass's regular-season
 tables stop changing after April, so the line covers November through April;

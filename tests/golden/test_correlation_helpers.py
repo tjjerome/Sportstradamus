@@ -37,6 +37,7 @@ import importlib.resources as pkg_resources
 import json
 from itertools import permutations
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import numpy as np
 import pandas as pd
@@ -1436,6 +1437,16 @@ _PAIR_TABLE = {
 }
 
 
+# No pair of teammates with a link on record (``pair_links.trailing``'s columns).
+_NO_LINKS = pd.DataFrame(columns=["one", "two", "date", "link"])
+# The NHL's table with a slope on two linemates' link: the goals a game both earned a point on.
+_LINKED_TABLE = {
+    "pairs": {"team|goals|points": 0.1},
+    "cells": {},
+    "slopes": {"team|goals|points": {"center": 0.1, "slope": 0.5}},
+}
+
+
 def _rho(eta: float) -> float:
     return pair_correlation.RHO_MAX * np.tanh(eta)
 
@@ -1479,7 +1490,7 @@ def test_the_pair_model_scopes_a_token_pair_by_side_and_slot() -> None:
         ]
     )
 
-    c_map = _model_corr_map(_nfl_game(), "2026-09-20", "NFL", _PAIR_TABLE, shares)
+    c_map = _model_corr_map(_nfl_game(), "2026-09-20", "NFL", _PAIR_TABLE, shares, _NO_LINKS)
 
     # Teammates, each receiver at his own share of the targets.
     assert _pair(c_map, "QB1.passing yards", "WR1.receiving yards") == pytest.approx(_rho(0.6))
@@ -1496,7 +1507,7 @@ def test_the_pair_model_scopes_a_token_pair_by_side_and_slot() -> None:
 def test_the_pair_model_reads_both_teams_at_one_strength() -> None:
     shares = _shares([("Wide One", "2026-09-13", 0.30), ("Wide Opp", "2026-09-13", 0.30)])
 
-    c_map = _model_corr_map(_nfl_game(), "2026-09-20", "NFL", _PAIR_TABLE, shares)
+    c_map = _model_corr_map(_nfl_game(), "2026-09-20", "NFL", _PAIR_TABLE, shares, _NO_LINKS)
 
     listed = _pair(c_map, "QB1.passing yards", "WR1.receiving yards")
     other = _pair(c_map, "_OPP_QB1.passing yards", "_OPP_WR1.receiving yards")
@@ -1514,7 +1525,7 @@ def test_the_pair_model_takes_a_players_share_going_into_the_game() -> None:
         ]
     )
 
-    c_map = _model_corr_map(_nfl_game(), "2026-09-20", "NFL", _PAIR_TABLE, shares)
+    c_map = _model_corr_map(_nfl_game(), "2026-09-20", "NFL", _PAIR_TABLE, shares, _NO_LINKS)
 
     assert _pair(c_map, "QB1.passing yards", "WR1.receiving yards") == pytest.approx(_rho(0.6))
     # A receiver with no game on record pairs at the cell's constant.
@@ -1547,7 +1558,9 @@ def test_the_pair_model_keys_an_nhl_leg_by_its_power_play_unit() -> None:
         ]
     )
 
-    c_map = _model_corr_map(game, "2026-11-12", "NHL", table, _role_shares("NHL", stat_data))
+    c_map = _model_corr_map(
+        game, "2026-11-12", "NHL", table, _role_shares("NHL", stat_data), _NO_LINKS
+    )
 
     assert _pair(c_map, "C1.points", "D2.assists") == pytest.approx(_rho(0.6))
     assert _pair(c_map, "C1.points", "_OPP_D1.assists") == pytest.approx(_rho(-0.5))
@@ -1574,12 +1587,46 @@ def test_the_pair_model_reads_a_one_role_league_by_market_pair() -> None:
         ]
     )
 
-    c_map = _model_corr_map(game, "2026-11-12", "NBA", table, _role_shares("NBA", stat_data))
+    c_map = _model_corr_map(
+        game, "2026-11-12", "NBA", table, _role_shares("NBA", stat_data), _NO_LINKS
+    )
 
     assert _pair(c_map, "P1.PTS", "P1.REB") == pytest.approx(_rho(0.8))
     # Two guards ranked apart are one role, and still two teammates.
     assert _pair(c_map, "P1.PTS", "P2.REB") == pytest.approx(_rho(0.3))
     assert _pair(c_map, "P1.PTS", "_OPP_C1.REB") == pytest.approx(_rho(-0.2))
+
+
+def test_the_pair_model_reads_two_teammates_link_going_into_the_game() -> None:
+    stat_data = SimpleNamespace(
+        gamelog=pd.DataFrame(
+            {"playerName": ["Top Line"], "gameDate": ["2026-11-10"], "powerPlayShare": [0.5]}
+        ),
+        log_strings={"player": "playerName", "date": "gameDate"},
+    )
+    links = pd.DataFrame(
+        [
+            (one, two, day, link)
+            for day, link in [
+                ("2026-11-08", 0.1),
+                ("2026-11-10", 0.3),
+                # Through the game being priced, and through a later one.
+                ("2026-11-12", 0.9),
+                ("2026-11-14", 0.9),
+            ]
+            for one, two in [("Top Line", "Wing Man"), ("Wing Man", "Top Line")]
+        ],
+        columns=["one", "two", "date", "link"],
+    )
+    game = _game([("Top Line", "C1.goals"), ("Wing Man", "W1.points"), ("Third Man", "W2.points")])
+
+    c_map = _model_corr_map(
+        game, "2026-11-12", "NHL", _LINKED_TABLE, _role_shares("NHL", stat_data), links
+    )
+
+    assert _pair(c_map, "C1.goals", "W1.points") == pytest.approx(_rho(0.1 + 0.5 * (0.3 - 0.1)))
+    # A teammate with no link on record reads the market pair alone.
+    assert _pair(c_map, "C1.goals", "W2.points") == pytest.approx(_rho(0.1))
 
 
 def _nfl_offers() -> list[dict]:
@@ -1652,3 +1699,69 @@ def test_find_correlation_prices_a_league_with_a_pair_table_from_it(monkeypatch)
     assert rho[frozenset({"Arm One", "Wide Two"})] == pytest.approx(_rho(0.4 - 2.0 * 0.10))
     assert rho[frozenset({"Arm One", "Arm Opp"})] == pytest.approx(_rho(0.1))
     assert rho[frozenset({"Wide One", "Wide Two"})] == 0.0
+
+
+def _nba_stats_with_a_gamelog() -> tuple[list[dict], _FakeStats]:
+    """The NBA fixture's offers, and its stats holding a one-game gamelog."""
+    offers = _stamped(_nba_offers())
+    stat_data = _stats_for([o["Player"] for o in offers], "MIN short", "USG_PCT short")
+    stat_data.gamelog = pd.DataFrame(
+        {"PLAYER_NAME": ["Jalen Brunson"], "GAME_DATE": ["2026-06-01"]}
+    )
+    stat_data.log_strings = {"player": "PLAYER_NAME", "date": "GAME_DATE"}
+    return offers, stat_data
+
+
+def test_find_correlation_reads_the_link_two_teammates_have_on_record(monkeypatch) -> None:
+    """A league whose link is kept slopes two teammates' legs on the link its store gives
+    through its gamelog: the NBA fixture stands in, its assists and points linked."""
+    monkeypatch.setitem(pair_correlation.LINK_MARKETS, "NBA", frozenset({"AST", "PTS"}))
+    table = {
+        "pairs": {"team|AST|PTS": 0.1},
+        "cells": {},
+        "slopes": {"team|AST|PTS": {"center": 1.0, "slope": 0.2}},
+    }
+    monkeypatch.setattr(pair_correlation, "tables", lambda: {"NBA": table})
+    offers, stat_data = _nba_stats_with_a_gamelog()
+    read = []
+
+    def trailing(league, log, keys):
+        read.append((league, log is stat_data.gamelog, keys is stat_data.log_strings))
+        return pd.DataFrame(
+            [
+                ("Jalen Brunson", "Jose Alvarado", "2026-06-01", 3.0),
+                ("Jose Alvarado", "Jalen Brunson", "2026-06-01", 3.0),
+            ],
+            columns=["one", "two", "date", "link"],
+        )
+
+    monkeypatch.setattr(correlation.pair_links, "trailing", trailing)
+    corr_sink: list = []
+
+    find_correlation(
+        offers, {"NBA": stat_data}, "Underdog", contest_variant="power", corr_sink=corr_sink
+    )
+
+    rho = {
+        frozenset("|".join(leg.split("|")[:2]) for leg in (row["leg_a"], row["leg_b"])): row["rho"]
+        for row in corr_sink
+    }
+    linked = frozenset({"Jalen Brunson|AST", "Jose Alvarado|PTS"})
+    # Brunson's assists under beside Alvarado's points over: the bets turn the sign.
+    assert rho[linked] == pytest.approx(-_rho(0.1 + 0.2 * (3.0 - 1.0)))
+    assert read == [("NBA", True, True)]
+
+
+def test_find_correlation_reads_no_link_in_a_league_whose_link_was_not_kept(monkeypatch) -> None:
+    """The NBA's pass did not clear its held-out read (docs/handoffs/pair-correlation.md §5):
+    its store is not read."""
+    monkeypatch.setattr(
+        pair_correlation, "tables", lambda: {"NBA": {"pairs": {"team|AST|PTS": 0.1}, "cells": {}}}
+    )
+    offers, stat_data = _nba_stats_with_a_gamelog()
+    trailing = MagicMock()
+    monkeypatch.setattr(correlation.pair_links, "trailing", trailing)
+
+    find_correlation(offers, {"NBA": stat_data}, "Underdog", contest_variant="power", corr_sink=[])
+
+    trailing.assert_not_called()

@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, call
 import pytest
 from click.testing import CliRunner
 
+from sportstradamus.stats import pair_links
 from sportstradamus.training import cli as training_cli
 from sportstradamus.training.ship_config import TARGET_NORM_NONE, WITHHELD
 
@@ -18,6 +19,7 @@ def _scaffold_meditate(monkeypatch, tmp_path, *, configured_target, cell_meta):
     (package_root / "config").mkdir(parents=True)
 
     monkeypatch.setattr(training_cli, "StatsNFL", lambda: fake_stats)
+    monkeypatch.setattr(pair_links, "update", MagicMock())
     monkeypatch.setattr(training_cli, "LazyArchive", MagicMock)
     monkeypatch.setattr(training_cli, "book_weights", {})
     monkeypatch.setattr(training_cli.pkg_resources, "files", lambda _package: package_root)

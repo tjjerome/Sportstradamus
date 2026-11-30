@@ -6,8 +6,10 @@ instead of team by team: ``RHO_MAX * tanh(eta)``, where ``eta`` is the constant 
 cell (its scope, and each leg's role and market), else of its market pair (the same with the
 roles pooled), else zero. ``roles`` names a leg's role, ``fit`` estimates a table from a
 league's settled pairs, ``tables`` reads each league's and ``correlation`` looks a pair up
-(docs/handoffs/pair-correlation.md). The NFL's table is still in its first form: cells shrunk
-toward groups of market kinds, with a slope on the catcher's role share (``fit_kind_groups``).
+(docs/handoffs/pair-correlation.md). Two teammates' legs of markets ``LINK_MARKETS`` names
+move off that constant by a slope on their play-by-play link (``fit_link_slopes``). The
+NFL's table is still in its first form: cells shrunk toward groups of market kinds, with a slope
+on the catcher's role share (``fit_kind_groups``).
 """
 
 import functools
@@ -77,6 +79,15 @@ SHARE_COLUMNS = {"NFL": sorted(set(ROLE_SHARES["NFL"].values())), "NHL": ["power
 # unit plays about half of it or more, the second a sixth or more.
 PP_FIRST = 0.45
 PP_SECOND = 0.15
+# Per league, the markets whose two teammates' legs read a slope on their link
+# (``stats.pair_links.trailing``), any two of them, a market with itself among them. The NHL's
+# shared goal cleared its held-out read; the NBA's pass did not (docs/handoffs/pair-correlation.md
+# §5, "The links").
+LINK_MARKETS = {
+    "NHL": frozenset(
+        {"assists", "goals", "points", "powerPlayPoints", "skater fantasy points underdog"}
+    )
+}
 # A fitted coefficient stops this far from zero. Pairs that always agree (one player's two
 # fantasy scores) have no finite best constant; past this, tanh moves a correlation under 0.005.
 MAX_ETA = 3.0
@@ -100,12 +111,18 @@ class Leg(NamedTuple):
     market: str
     # The player's trailing role shares by gamelog column (``trailing_shares``); may be empty.
     shares: Mapping[str, float]
+    # The player, as the gamelog spells him: what a link is looked up by.
+    player: str = ""
 
 
 class Slope(TypedDict):
-    """A group's role slope: what a share away from ``center`` adds to eta."""
+    """What a value away from ``center`` adds to eta.
 
-    share: str
+    A role group's slope reads side b's ``share``; a linked market pair's, with no ``share``,
+    reads the pair's link.
+    """
+
+    share: NotRequired[str]
     center: float
     slope: float
 
@@ -200,7 +217,14 @@ def roles(league: str, position: pd.Series, shares: pd.DataFrame) -> np.ndarray:
     return listed
 
 
-def correlation(table: LeagueTable, league: str, scope: str, one: Leg, other: Leg) -> float:
+def correlation(
+    table: LeagueTable,
+    league: str,
+    scope: str,
+    one: Leg,
+    other: Leg,
+    links: Mapping[tuple[str, str], float],
+) -> float:
     """The latent correlation of two legs' outcomes, whichever order they come in.
 
     Args:
@@ -210,6 +234,8 @@ def correlation(table: LeagueTable, league: str, scope: str, one: Leg, other: Le
             for two opponents.
         one: A leg.
         other: The other leg.
+        links: Each pair of teammates' link going into the game, by ``(player, teammate)`` in
+            both orders (``stats.pair_links.trailing``); may be empty.
 
     Returns:
         A correlation within ``RHO_MAX`` of zero: 0.0 for a pair the table does not name.
@@ -219,16 +245,30 @@ def correlation(table: LeagueTable, league: str, scope: str, one: Leg, other: Le
     cell = f"{scope}|{a.role}|{a.market}|{b.role}|{b.market}"
     if "groups" in table:
         kinds = MARKET_TYPES[league]
-        group = f"{scope}|{a.role}|{b.role}|{kinds.get(a.market)}|{kinds.get(b.market)}"
-        eta = table["cells"].get(cell, table["groups"].get(group, 0.0))
-        if group in table["slopes"]:
-            role_slope = table["slopes"][group]
-            share = b.shares.get(role_slope["share"], np.nan)
-            eta += np.nan_to_num(role_slope["slope"] * (share - role_slope["center"]))
+        key = f"{scope}|{a.role}|{b.role}|{kinds.get(a.market)}|{kinds.get(b.market)}"
+        eta = table["cells"].get(cell, table["groups"].get(key, 0.0))
+    else:
+        low, high = sorted((a.market, b.market))
+        key = f"{scope}|{low}|{high}"
+        eta = table["cells"].get(cell, table["pairs"].get(key, 0.0))
+    slope = table.get("slopes", {}).get(key)
+    if slope is None:
         return RHO_MAX * math.tanh(eta)
-    low, high = sorted((a.market, b.market))
-    eta = table["cells"].get(cell, table["pairs"].get(f"{scope}|{low}|{high}", 0.0))
-    return RHO_MAX * math.tanh(eta)
+    if "share" in slope:
+        value = b.shares.get(slope["share"], np.nan)
+    else:
+        value = links.get((a.player, b.player), np.nan)
+    return RHO_MAX * math.tanh(eta + np.nan_to_num(slope["slope"] * (value - slope["center"])))
+
+
+def _keys(pairs: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """Each pair's cell and market pair, as a table names them."""
+    ordered = np.sort(pairs[["market_a", "market_b"]].to_numpy(str), axis=1)
+    side_a = pairs["scope"] + "|" + pairs["role_a"] + "|" + pairs["market_a"]
+    return (
+        side_a + "|" + pairs["role_b"] + "|" + pairs["market_b"],
+        pairs["scope"] + "|" + ordered[:, 0] + "|" + ordered[:, 1],
+    )
 
 
 def _points(pairs: pd.DataFrame) -> _Points:
@@ -281,6 +321,23 @@ def _coefficient(
         penalized_loss, np.zeros(1), jac=True, method="L-BFGS-B", bounds=[(-MAX_ETA, MAX_ETA)]
     )
     return float(best.x[0])
+
+
+def _slope(pairs: pd.DataFrame, offset: np.ndarray, values: np.ndarray) -> Slope | None:
+    """The slope on ``values`` about their mean that fits ``pairs`` best on top of ``offset``.
+
+    It is fitted a standard deviation of the values at a time and held toward zero by
+    ``SLOPE_RIDGE``; a blank value pairs as the mean does. There is none for fewer than
+    ``MIN_SLOPE_PAIRS`` pairs, or for values whose deviation does not pass
+    ``MIN_SHARE_SPREAD``.
+    """
+    if len(pairs) >= MIN_SLOPE_PAIRS:
+        center, spread = np.nanmean(values), np.nanstd(values)
+        if spread > MIN_SHARE_SPREAD:
+            standardized = np.nan_to_num((values - center) / spread)
+            beta = _coefficient(pairs, offset, standardized, SLOPE_RIDGE)
+            return {"center": float(center), "slope": beta / spread}
+    return None
 
 
 def _kept(
@@ -345,16 +402,13 @@ def fit(counts: pd.DataFrame) -> LeagueTable:
         The league's table: every market pair seen, and the cells that add to theirs.
     """
     points, n = _points(counts), counts["n"].to_numpy(float)
-    ordered = np.sort(counts[["market_a", "market_b"]].to_numpy(str), axis=1)
-    pair_code, pairs = pd.factorize(counts["scope"] + "|" + ordered[:, 0] + "|" + ordered[:, 1])
+    cell_key, pair_key = _keys(counts)
+    pair_code, pairs = pd.factorize(pair_key)
     pair_value = _kept(
         points, n, pair_code, pairs, np.zeros(len(counts)), np.ones(len(pairs), bool)
     )
     base = pair_value[pair_code]
-    side_a = counts["scope"] + "|" + counts["role_a"]
-    cell_code, cells = pd.factorize(
-        side_a + "|" + counts["market_a"] + "|" + counts["role_b"] + "|" + counts["market_b"]
-    )
+    cell_code, cells = pd.factorize(cell_key)
     pair_of = np.zeros(len(cells), int)
     pair_of[cell_code] = pair_code
     shares_a_pair = np.bincount(pair_of, minlength=len(pairs))[pair_of] > 1
@@ -400,16 +454,32 @@ def fit_kind_groups(pairs: pd.DataFrame, league: str) -> LeagueTable:
     share_b = pairs["share_b"].to_numpy(float)
     for key, rows in pairs.groupby(group.to_numpy()).indices.items():
         column = ROLE_SHARES[league].get(tuple(key.split("|")[:3]))
-        if column is None or len(rows) < MIN_SLOPE_PAIRS:
+        if column is None:
             continue
-        share = share_b[rows]
-        center, spread = np.nanmean(share), np.nanstd(share)
-        if spread > MIN_SHARE_SPREAD:
-            standardized = np.nan_to_num((share - center) / spread)
-            beta = _coefficient(pairs.iloc[rows], constant[rows], standardized, SLOPE_RIDGE)
-            table["slopes"][key] = {
-                "share": column,
-                "center": float(center),
-                "slope": beta / spread,
-            }
+        slope = _slope(pairs.iloc[rows], constant[rows], share_b[rows])
+        if slope is not None:
+            table["slopes"][key] = {"share": column, **slope}
     return table
+
+
+def fit_link_slopes(table: LeagueTable, linked: pd.DataFrame) -> dict[str, Slope]:
+    """Each linked market pair's slope on its pairs' link, on top of the league's table.
+
+    Args:
+        table: The league's table (``fit``).
+        linked: Settled pairs of two teammates' legs whose link was read going into their
+            game, one row a pair, as ``fit`` takes pairs uncounted, with each one's ``link``.
+
+    Returns:
+        By market pair, the slope ``_slope`` finds on top of each pair's constant in
+        ``table``: its cell's, else its market pair's.
+    """
+    cell, pair = _keys(linked)
+    offset = cell.map(table["cells"]).fillna(pair.map(table["pairs"])).fillna(0.0).to_numpy()
+    link = linked["link"].to_numpy(float)
+    slopes = {}
+    for key, rows in linked.groupby(pair.to_numpy()).indices.items():
+        slope = _slope(linked.iloc[rows], offset[rows], link[rows])
+        if slope is not None:
+            slopes[key] = slope
+    return slopes

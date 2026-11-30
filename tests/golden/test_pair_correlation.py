@@ -10,6 +10,7 @@ from scipy.stats import multivariate_normal, norm
 
 from sportstradamus.prediction import joint, pair_correlation
 from sportstradamus.prediction.pair_correlation import Leg
+from sportstradamus.stats import pair_links
 from sportstradamus.training.markets import ALL_MARKETS
 
 QB_YARDS = Leg("QB", "passing yards", {})
@@ -23,6 +24,14 @@ FIRST_POINTS = Leg("F1", "points", {})
 SECOND_ASSISTS = Leg("F2", "assists", {})
 SECOND_POINTS = Leg("F2", "points", {})
 BLUE_SHOTS = Leg("D1", "shots", {})
+MATTHEWS_GOALS = Leg("F1", "goals", {}, "Auston Matthews")
+NYLANDER_POINTS = Leg("F1", "points", {}, "William Nylander")
+# Two linemates' link going into the game priced, the goals a game both earned a point on, read
+# in both orders as the store gives it.
+LINEMATES = {
+    ("Auston Matthews", "William Nylander"): 0.3,
+    ("William Nylander", "Auston Matthews"): 0.3,
+}
 # The prices a market's props take: a prop's chance is its tenth of the prices' over rate.
 TENTHS = np.linspace(0.3, 0.7, 10)
 SUPPORT = ["scope", "role_a", "market_a", "role_b", "market_b", "p_a", "p_b", "over_a", "over_b"]
@@ -143,6 +152,34 @@ def _exact_eta(pairs: pd.DataFrame) -> float:
 def _kept(n: int) -> float:
     """How much of itself a constant fitted on ``n`` pairs keeps in the kind-group form."""
     return n / (n + pair_correlation.SHRINK_PAIRS)
+
+
+def _linked(
+    rng, n: int, slope: float, *, base=0.2, spread=1.0, a=MATTHEWS_GOALS, b=NYLANDER_POINTS
+) -> pd.DataFrame:
+    """``n`` settled pairs of one cell, drawn at ``base`` plus ``slope`` a unit of their link,
+    which runs ``spread`` either side of 1.5."""
+    link = rng.uniform(1.5 - spread, 1.5 + spread, n)
+    return _settled(rng, n, _rho(base + slope * (link - 1.5)), a, b).assign(link=link)
+
+
+def _ridge_held(pairs: pd.DataFrame, offset, values: pd.Series) -> tuple[float, float]:
+    """The slope a standard deviation of ``values`` that fits ``pairs`` best on top of
+    ``offset`` less the ridge, priced on the copula's pair excess, and that deviation."""
+    spread = values.std(ddof=0)
+    standardized = np.nan_to_num((values - values.mean()) / spread)
+    # As in ``_exact_eta``: flip an under's score, and the correlation where the legs split.
+    side = np.where(pairs[["over_a", "over_b"]], 1.0, -1.0)
+    score_a, score_b = (norm.ppf(pairs[["p_a", "p_b"]]) * side).T
+    agree = side.prod(axis=1)
+
+    def loss(per_sd: float) -> float:
+        rho = agree * _rho(offset + standardized * per_sd)
+        chance = norm.cdf(score_a) * norm.cdf(score_b) + joint.pair_excess(score_a, score_b, rho)
+        return -np.log(chance).sum() + pair_correlation.SLOPE_RIDGE * per_sd**2
+
+    best = minimize_scalar(loss, bounds=(-1, 1), method="bounded", options={"xatol": 1e-9}).x
+    return best, spread
 
 
 def test_the_pair_excess_prices_each_pair_at_its_own_correlation():
@@ -278,8 +315,8 @@ def test_a_pair_reads_its_cell_else_its_market_pair_else_zero():
     }
 
     def served(scope: str, one: Leg, other: Leg) -> float:
-        forward = pair_correlation.correlation(table, "NHL", scope, one, other)
-        assert pair_correlation.correlation(table, "NHL", scope, other, one) == forward
+        forward = pair_correlation.correlation(table, "NHL", scope, one, other, {})
+        assert pair_correlation.correlation(table, "NHL", scope, other, one, {}) == forward
         return forward
 
     assert served("team", FIRST_ASSISTS, Leg("D1", "points", {})) == pytest.approx(_rho(0.5))
@@ -302,7 +339,7 @@ def test_fit_recovers_each_market_pairs_planted_correlation():
     )
 
     for a, b, rho in planted:
-        assert pair_correlation.correlation(table, "NHL", "team", a, b) == pytest.approx(
+        assert pair_correlation.correlation(table, "NHL", "team", a, b, {}) == pytest.approx(
             rho, abs=0.03
         )
 
@@ -368,12 +405,12 @@ def test_a_role_cell_with_real_spread_keeps_most_of_its_own_constant():
     )
 
     assert set(table["cells"]) == {"team|F1|assists|F1|points", "team|F2|assists|F2|points"}
-    first = pair_correlation.correlation(table, "NHL", "team", FIRST_ASSISTS, FIRST_POINTS)
-    second = pair_correlation.correlation(table, "NHL", "team", SECOND_ASSISTS, SECOND_POINTS)
+    first = pair_correlation.correlation(table, "NHL", "team", FIRST_ASSISTS, FIRST_POINTS, {})
+    second = pair_correlation.correlation(table, "NHL", "team", SECOND_ASSISTS, SECOND_POINTS, {})
     assert first == pytest.approx(0.5, abs=0.03)
     assert second == pytest.approx(0.0, abs=0.03)
     # A cell with no pairs of its own reads the market pair, between the two.
-    unseen = pair_correlation.correlation(table, "NHL", "team", SECOND_ASSISTS, FIRST_POINTS)
+    unseen = pair_correlation.correlation(table, "NHL", "team", SECOND_ASSISTS, FIRST_POINTS, {})
     assert unseen == pytest.approx(_rho(table["pairs"]["team|assists|points"]))
     assert second < unseen < first
 
@@ -385,7 +422,7 @@ def test_cells_that_hold_the_same_pairs_add_nothing_to_their_market_pair():
     table = pair_correlation.fit(_counted(*copies))
 
     assert table["cells"] == {}
-    found = pair_correlation.correlation(table, "NHL", "team", FIRST_ASSISTS, FIRST_POINTS)
+    found = pair_correlation.correlation(table, "NHL", "team", FIRST_ASSISTS, FIRST_POINTS, {})
     assert found == pytest.approx(0.3, abs=0.03)
 
 
@@ -403,7 +440,7 @@ def test_a_cell_too_thin_for_a_constant_reads_its_market_pair():
     )
 
     assert set(table["cells"]) == {"team|F1|assists|F1|points", "team|F2|assists|F2|points"}
-    thin = pair_correlation.correlation(table, "NHL", "team", third_assists, third_points)
+    thin = pair_correlation.correlation(table, "NHL", "team", third_assists, third_points, {})
     assert thin == pytest.approx(_rho(table["pairs"]["team|assists|points"]))
 
 
@@ -419,7 +456,7 @@ def test_a_cell_alone_in_its_market_pair_is_that_pair():
     assert table["cells"] == {}
     assert len(table["pairs"]) == len(landed)
     scoring, dishes = Leg("", "c0", {}), Leg("", "d0", {})
-    found = pair_correlation.correlation(table, "NBA", "team", dishes, scoring)
+    found = pair_correlation.correlation(table, "NBA", "team", dishes, scoring, {})
     assert found == pytest.approx(_rho(table["pairs"]["team|c0|d0"]))
 
 
@@ -444,7 +481,7 @@ def test_fit_kind_groups_recovers_a_planted_correlation():
         _settled(np.random.default_rng(41), 20_000, 0.4), "NFL"
     )
 
-    found = pair_correlation.correlation(table, "NFL", "team", QB_YARDS, WR_YARDS)
+    found = pair_correlation.correlation(table, "NFL", "team", QB_YARDS, WR_YARDS, {})
 
     assert found == pytest.approx(0.4, abs=0.03)
 
@@ -496,8 +533,8 @@ def test_correlation_orders_its_two_legs_itself():
     # The second cell has one role on both sides: the market alone orders its legs.
     for first, second in ((QB_YARDS, WR_YARDS), (WR_YARDS, WR_CATCHES)):
         cell = f"team|{first.role}|{first.market}|{second.role}|{second.market}"
-        swapped = pair_correlation.correlation(table, "NFL", "team", second, first)
-        assert swapped == pair_correlation.correlation(table, "NFL", "team", first, second)
+        swapped = pair_correlation.correlation(table, "NFL", "team", second, first, {})
+        assert swapped == pair_correlation.correlation(table, "NFL", "team", first, second, {})
         assert swapped == pytest.approx(_rho(table["cells"][cell]))
 
 
@@ -517,7 +554,7 @@ def test_a_cell_too_thin_for_a_constant_reads_its_kind_group():
         "team|QB|passing yards|WR|receiving yards",
         "team|QB|attempts|WR|receptions",
     }
-    thin = pair_correlation.correlation(table, "NFL", "team", QB_COMPLETIONS, WR_TARGETS)
+    thin = pair_correlation.correlation(table, "NFL", "team", QB_COMPLETIONS, WR_TARGETS, {})
     group = table["groups"]["team|QB|WR|pass|rec"]
     assert thin == pytest.approx(_rho(group))
 
@@ -530,10 +567,10 @@ def test_a_pair_with_no_cell_and_no_kind_group_reads_zero():
     table = pair_correlation.fit_kind_groups(pairs, "NFL")
 
     assert set(table["groups"]) == {"team|QB|WR|pass|rec"}
-    assert pair_correlation.correlation(table, "NFL", "opp", QB_YARDS, WR_YARDS) == 0.0
+    assert pair_correlation.correlation(table, "NFL", "opp", QB_YARDS, WR_YARDS, {}) == 0.0
     # A market the league gives no kind has neither, whatever group its roles make.
     unkind = Leg("WR", "longest reception", {})
-    assert pair_correlation.correlation(table, "NFL", "team", QB_YARDS, unkind) == 0.0
+    assert pair_correlation.correlation(table, "NFL", "team", QB_YARDS, unkind, {}) == 0.0
 
 
 def test_fit_kind_groups_gives_a_role_group_a_slope_on_the_receivers_share():
@@ -548,7 +585,7 @@ def test_fit_kind_groups_gives_a_role_group_a_slope_on_the_receivers_share():
 
     def with_share(shares: dict[str, float]) -> float:
         receiver = Leg("WR", "receiving yards", shares)
-        return pair_correlation.correlation(table, "NFL", "team", receiver, QB_YARDS)
+        return pair_correlation.correlation(table, "NFL", "team", receiver, QB_YARDS, {})
 
     # What the pairs were drawn at, a tenth of a share either side of the middle.
     low, high = with_share({"target share": 0.10}), with_share({"target share": 0.30})
@@ -566,21 +603,8 @@ def test_a_role_slope_is_the_ridge_held_optimum_beside_the_cells_constant():
 
     table = pair_correlation.fit_kind_groups(pairs, "NFL")
 
-    share = pairs["share_b"]
-    spread = share.std(ddof=0)
-    standardized = np.nan_to_num((share - share.mean()) / spread)
     constant = table["cells"]["team|QB|passing yards|WR|receiving yards"]
-    # As in ``_exact_eta``: flip an under's score, and the correlation where the legs split.
-    side = np.where(pairs[["over_a", "over_b"]], 1.0, -1.0)
-    score_a, score_b = (norm.ppf(pairs[["p_a", "p_b"]]) * side).T
-    agree = side.prod(axis=1)
-
-    def loss(per_sd: float) -> float:
-        rho = agree * _rho(constant + standardized * per_sd)
-        chance = norm.cdf(score_a) * norm.cdf(score_b) + joint.pair_excess(score_a, score_b, rho)
-        return -np.log(chance).sum() + pair_correlation.SLOPE_RIDGE * per_sd**2
-
-    best = minimize_scalar(loss, bounds=(-1, 1), method="bounded", options={"xatol": 1e-9}).x
+    best, spread = _ridge_held(pairs, constant, pairs["share_b"])
     # Unheld, 600 pairs put the slope near the 4.0 a share they were drawn at.
     assert 0 < best / spread < 2.0
     assert table["slopes"]["team|QB|WR|pass|rec"]["slope"] == pytest.approx(best / spread, rel=1e-3)
@@ -601,3 +625,69 @@ def test_fit_kind_groups_gives_no_slope(n: int, drawn: dict):
 
     assert len(table["cells"]) == 1
     assert table["slopes"] == {}
+
+
+def test_every_linked_market_is_its_leagues_and_its_links_are_collected():
+    assert pair_correlation.LINK_MARKETS.keys() <= set(pair_links.LEAGUES)
+    for league, markets in pair_correlation.LINK_MARKETS.items():
+        assert markets <= set(ALL_MARKETS[league])
+
+
+def test_a_linked_pair_moves_off_its_table_constant_by_its_slope_on_the_link():
+    """Whichever order the legs come in; a pair with no link going into the game reads the
+    table alone."""
+    table = {
+        "pairs": {"team|goals|points": 0.1},
+        "cells": {},
+        "slopes": {"team|goals|points": {"center": 0.1, "slope": 0.5}},
+    }
+
+    for one, other in ((MATTHEWS_GOALS, NYLANDER_POINTS), (NYLANDER_POINTS, MATTHEWS_GOALS)):
+        found = pair_correlation.correlation(table, "NHL", "team", one, other, LINEMATES)
+        assert found == pytest.approx(_rho(0.1 + 0.5 * (0.3 - 0.1)))
+    alone = pair_correlation.correlation(table, "NHL", "team", MATTHEWS_GOALS, NYLANDER_POINTS, {})
+    assert alone == pytest.approx(_rho(0.1))
+
+
+def test_a_link_slope_recovers_the_slope_its_pairs_were_drawn_at():
+    pairs = _linked(np.random.default_rng(53), 40_000, 0.3)
+
+    slopes = pair_correlation.fit_link_slopes(pair_correlation.fit(_counted(pairs)), pairs)
+
+    assert slopes.keys() == {"team|goals|points"}
+    assert slopes["team|goals|points"]["center"] == pytest.approx(pairs["link"].mean())
+    assert slopes["team|goals|points"]["slope"] == pytest.approx(0.3, abs=0.05)
+
+
+def test_a_link_slope_is_the_ridge_held_optimum_on_top_of_each_pairs_table_constant():
+    """The first unit's pairs read their cell's constant, the second unit's their market
+    pair's."""
+    rng = np.random.default_rng(54)
+    pairs = pd.concat(
+        [
+            _linked(rng, 300, 0.3, base=0.6, a=FIRST_ASSISTS, b=FIRST_POINTS),
+            _linked(rng, 300, 0.3, base=0.25, a=SECOND_ASSISTS, b=SECOND_POINTS),
+        ],
+        ignore_index=True,
+    )
+    table = {"pairs": {"team|assists|points": 0.25}, "cells": {"team|F1|assists|F1|points": 0.6}}
+
+    slope = pair_correlation.fit_link_slopes(table, pairs)["team|assists|points"]
+
+    offset = np.where(pairs["role_a"] == "F1", 0.6, 0.25)
+    best, spread = _ridge_held(pairs, offset, pairs["link"])
+    assert slope["center"] == pytest.approx(pairs["link"].mean())
+    assert slope["slope"] == pytest.approx(best / spread, rel=1e-3)
+
+
+@pytest.mark.parametrize(
+    ("n", "spread"),
+    [
+        pytest.param(pair_correlation.MIN_SLOPE_PAIRS - 1, 1.0, id="too few linked pairs"),
+        pytest.param(20_000, 0.005, id="a link that barely varies"),
+    ],
+)
+def test_fit_link_slopes_gives_no_slope(n: int, spread: float):
+    pairs = _linked(np.random.default_rng(55), n, 0.3, spread=spread)
+
+    assert pair_correlation.fit_link_slopes(pair_correlation.fit(_counted(pairs)), pairs) == {}

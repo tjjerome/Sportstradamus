@@ -1,8 +1,8 @@
 # Lane brief — pair correlation: a pair table for every league
 
-> Status: ACTIVE. Built: the NFL's, NHL's and NBA's tables, served and refit weekly, and the
-> NBA's and NHL's play-by-play links, collected nightly. Queued, in order: a slope on each
-> link, then MLB and the WNBA.
+> Status: ACTIVE. Built: the NFL's, NHL's and NBA's tables, served and refit weekly; the
+> NBA's and NHL's play-by-play links, collected nightly; and the NHL's slopes on its link (the
+> NBA's link did not clear its read). Queued, in order: MLB and the WNBA, then the NFL's review.
 
 ## 1. Mission
 
@@ -79,8 +79,9 @@ One build serves every league.
    `stats/pair_links.py` makes both pulls as `reflect`'s last step: a night's games take about
    20 seconds for the two leagues (0.75 s an NBA game, 0.5 s an NHL game, measured on the dev
    box), so they run nightly (decision 4; [OPERATIONS.md](../OPERATIONS.md) has the backfill).
-   The tables came first, the NHL's with its unit role and the NBA's on its market pairs; a
-   league's link joins as a slope once it passes its keep test (§5).
+   The tables came first, the NHL's with its unit role and the NBA's on its market pairs. The
+   NHL's link passed its keep test and slopes its point markets (`LINK_MARKETS`); the NBA's did
+   not, and its pull keeps running for a read on another form (§5).
 4. **Serving** keeps its lookup: the cell, else its market pair's constant, else zero. A
    league with a table stops reading its per-team tables. When all five have one,
    `_build_game_corr_map`, `_team_tables` and the per-team parquets retire with the 0.75 / 0.25
@@ -172,6 +173,22 @@ fitted on props dated before October 2026 and read through the serving lookup on
 pair of the 33 board dates, against the same table with no slope. A league's link is kept
 only if that interval sits wholly below zero; its table ships without slopes otherwise. Each
 read reports its slopes and the share of their pair-games that found a link.
+
+**Results.** The NHL's link is kept and the NBA's is not, on slopes fitted before October 2026
+over the accepted tables' constants (the lane folder's `out/read_link_nhl_b1001.txt` and
+`out/read_link_nba_b1001.txt`):
+
+| | NHL | NBA |
+|---|---|---|
+| Slopes, eta a link unit | 14, from +0.04 (goals with power-play points) to +0.78 (points with points); link SD about 0.1 | +0.068 (assists with points), +0.052 (assists with threes); link SD 0.42 |
+| Linked teammate lookups that found a link | 98.2 % of 288,780 | 85.9 % of 49,682 |
+| Less the table without slopes | −1.3 [−2.0, −0.6] | −0.02 [−0.06, +0.03] |
+| … teammates | −2.7 [−4.3, −1.3] | −0.03 [−0.13, +0.06] |
+
+The NHL's slopes, refit on every priced prop, are in `data/config/pair_correlation.json`: 15
+market pairs (skater fantasy points with itself joins), from 2.7 M linked pairs of 4.1 M; the
+refit takes 81 s at a 3.9 GB peak on the dev box, against 42 s and 1.5 GB without. The NBA's
+table ships without slopes.
 
 **MLB** is accepted on held-out seasons of real-line pairs, its boards being months away; the
 **WNBA**'s table did not beat no correlation on its two seasons and is re-read on the NBA's

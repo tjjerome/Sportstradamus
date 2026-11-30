@@ -16,11 +16,13 @@ A fetched game with no link holds one row with ``one`` and ``two`` blank and ``l
 game is fetched twice; a game whose fetch fails is not stored, so the next run tries it again.
 Sources: the NBA's ``PlayByPlayV3`` through :func:`nba_client.fetch`, which spaces and retries
 its requests, and api-web's ``gamecenter/{game}/play-by-play`` for the NHL, one attempt a game.
+:func:`trailing` reads a pair of teammates' link out of the store.
 """
 
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Mapping
 from functools import partial
 from itertools import combinations
 from time import monotonic, sleep
@@ -61,6 +63,12 @@ _STORE_DTYPES = {
     "two": "string",
     "links": "float64",
 }
+# The gamelog's player id column, which the store's ``one`` and ``two`` spell.
+_PLAYER_ID = {"NBA": "PLAYER_ID", "NHL": "playerId"}
+# A pair of teammates' link is read over their last this many games together that the store
+# holds, once ``LINK_MIN_GAMES`` of them are in (docs/handoffs/pair-correlation.md §5).
+LINK_WINDOW = 15
+LINK_MIN_GAMES = 5
 
 
 def update(stats: dict[str, Stats], budget_s: float = BUDGET_S) -> int:
@@ -87,12 +95,7 @@ def update(stats: dict[str, Stats], budget_s: float = BUDGET_S) -> int:
             stored = pd.read_parquet(path)
         except FileNotFoundError:
             stored = pd.DataFrame(columns=list(_STORE_DTYPES)).astype(_STORE_DTYPES)
-        games = pd.DataFrame(
-            {
-                "game_id": gamelog[keys["game"]].astype(str),
-                "date": gamelog[keys["date"]].astype(str).str[:10],
-            }
-        ).drop_duplicates("game_id")
+        games = _played(league, gamelog, keys)[["game_id", "date"]].drop_duplicates("game_id")
         missing = games[(games["date"] >= FIRST_DATE) & ~games["game_id"].isin(stored["game_id"])]
         if league == "NBA":
             players = gamelog.drop_duplicates("PLAYER_ID")
@@ -125,6 +128,64 @@ def update(stats: dict[str, Stats], budget_s: float = BUDGET_S) -> int:
             _atomic_write_parquet(pd.concat([stored, *fetched], ignore_index=True), path)
         stored_games += len(fetched)
     return stored_games
+
+
+def trailing(league: str, log: pd.DataFrame, keys: Mapping[str, str]) -> pd.DataFrame:
+    """Each pair of teammates' link through every game of theirs together the store holds.
+
+    A row's ``link`` is the links from ``one`` to ``two`` a game (the NHL's shared goals, either
+    way) over the two's last ``LINK_WINDOW`` such games through the row's, read once
+    ``LINK_MIN_GAMES`` of them are in. It counts the row's own game: a read going into a date
+    takes each pair's last row before it. A game the store lacks is no game together.
+
+    Args:
+        league: The gamelog's league.
+        log: Its gamelog, one row a player's game.
+        keys: Its ``Stats.log_strings``.
+
+    Returns:
+        ``one`` and ``two`` (player names as the gamelog spells them), ``date`` (``YYYY-MM-DD``)
+        and ``link``, oldest first; no row for a league without a store.
+    """
+    columns = ["one", "two", "date", "link"]
+    try:
+        store = pd.read_parquet(LEAGUES_DIR / league.lower() / "pair_links.parquet")
+    except FileNotFoundError:
+        return pd.DataFrame(columns=columns)
+    played = _played(league, log, keys)
+    played = played[played["game_id"].isin(store["game_id"])]
+    together = played.merge(played, on=["game_id", "date", "team"], suffixes=("_one", "_two"))
+    links = store.dropna(subset="one").rename(columns={"one": "id_one", "two": "id_two"})
+    if league == "NHL":
+        links = pd.concat([links, links.rename(columns={"id_one": "id_two", "id_two": "id_one"})])
+    together = (
+        together[together["id_one"] != together["id_two"]]
+        .merge(links, how="left", on=["game_id", "date", "id_one", "id_two"])
+        .fillna({"links": 0.0})
+        .sort_values("date")
+    )
+    by_pair = together.groupby(["id_one", "id_two"], sort=False)["links"]
+    rolling = by_pair.rolling(LINK_WINDOW, min_periods=LINK_MIN_GAMES).mean()
+    together["link"] = rolling.droplevel([0, 1])
+    read = together.dropna(subset="link").rename(columns={"name_one": "one", "name_two": "two"})
+    return read[columns].reset_index(drop=True)
+
+
+def _played(league: str, log: pd.DataFrame, keys: Mapping[str, str]) -> pd.DataFrame:
+    """A gamelog's rows as the store spells them.
+
+    ``game_id``, ``date`` (``YYYY-MM-DD``), ``team``, and the player's ``id`` and ``name``.
+    """
+    return pd.DataFrame(
+        {
+            "game_id": log[keys["game"]].astype(str),
+            # The day alone: the NBA's gamelog writes 2026-11-21T00:00:00.
+            "date": log[keys["date"]].astype(str).str[:10],
+            "team": log[keys["team"]],
+            "id": log[_PLAYER_ID[league]].astype(str),
+            "name": log[keys["player"]],
+        }
+    )
 
 
 def _nba_play_by_play(game_id: str) -> dict:

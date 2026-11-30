@@ -24,7 +24,7 @@ from sportstradamus.helpers.locks import (
     hold_for_process,
 )
 from sportstradamus.prediction import pair_correlation
-from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA
+from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, pair_links
 from sportstradamus.training import baselines, calibration, pair_fit
 from sportstradamus.training.calibration import fit_book_weights
 from sportstradamus.training.correlate import correlate
@@ -700,6 +700,9 @@ def meditate(
         if not deterministic and not full_rebuild and frozen_matrix_dir is None:
             click.echo(f"[{lg_name}] updating from league API...")
             struct.update()
+            # The pair refit reads the play-by-play links, and on the dev box nothing else
+            # keeps their store; reflect keeps production's.
+            pair_links.update({lg_name: struct})
         stat_structs[lg_name] = struct
 
     if rebuild_correlations:

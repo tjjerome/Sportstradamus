@@ -27,7 +27,7 @@ from sportstradamus.helpers.io import (
 )
 from sportstradamus.helpers.training_quotes import PRICED_AUTHENTICITY
 from sportstradamus.prediction import pair_correlation
-from sportstradamus.stats import Stats
+from sportstradamus.stats import Stats, pair_links
 from sportstradamus.training.markets import ALL_MARKETS
 
 # A table's values are written to this many places: a correlation moves under 1e-4.
@@ -129,7 +129,8 @@ def settled_pairs(props: pd.DataFrame, league: str) -> pd.DataFrame:
 
     Side a is the leg with the smaller ``(role, market)``, the order
     ``pair_correlation.correlation`` reads a pair in. ``share_b`` is the side-b player's role
-    share where ``ROLE_SHARES`` names one for the pair's scope and roles, blank elsewhere.
+    share where ``ROLE_SHARES`` names one for the pair's scope and roles, blank elsewhere;
+    ``player_a`` and ``player_b`` name each side's player.
     """
     role_shares = pair_correlation.ROLE_SHARES.get(league, {})
     side = [
@@ -167,7 +168,7 @@ def settled_pairs(props: pd.DataFrame, league: str) -> pd.DataFrame:
             (pairs["scope"] == scope) & (pairs["role_a"] == role_a) & (pairs["role_b"] == role_b)
         )
         pairs.loc[named, "share_b"] = pairs.loc[named, f"{share}_b"]
-    return pairs[[*_SUPPORT, "share_b"]].reset_index(drop=True)
+    return pairs[[*_SUPPORT, "share_b", "player_a", "player_b"]].reset_index(drop=True)
 
 
 def pair_counts(props: pd.DataFrame, league: str) -> pd.DataFrame:
@@ -189,6 +190,42 @@ def pair_counts(props: pd.DataFrame, league: str) -> pd.DataFrame:
     return pd.concat(counts).groupby(level=_SUPPORT).sum().rename("n").reset_index()
 
 
+def linked_pairs(props: pd.DataFrame, league: str, links: pd.DataFrame) -> pd.DataFrame:
+    """The settled pairs a league's link slopes fit on, each with its link going into its game.
+
+    A pair is two teammates' legs of markets ``pair_correlation.LINK_MARKETS`` names, and its
+    link the two players' last row of ``links`` dated before the game. A pair with none is left
+    out. The pairs are built a date at a time from the linked markets' props alone.
+
+    Args:
+        props: The league's settled props (``settled_props``).
+        league: Their league.
+        links: Its teammates' links through each game together, in both orders
+            (``pair_links.trailing``).
+
+    Returns:
+        ``settled_pairs``' columns and ``link``, one row a pair.
+    """
+    linked_props = props[props["market"].isin(pair_correlation.LINK_MARKETS[league])]
+    pairs = pd.concat(
+        [
+            settled_pairs(props_of_day, league).assign(date=day)
+            for day, props_of_day in linked_props.groupby("date")
+        ],
+        ignore_index=True,
+    )
+    pairs = pairs[pairs["scope"] == "team"]
+    read = links.rename(columns={"one": "player_a", "two": "player_b"})
+    linked = pd.merge_asof(
+        pairs.assign(date=pd.to_datetime(pairs["date"])).sort_values("date"),
+        read.assign(date=pd.to_datetime(read["date"])).sort_values("date"),
+        on="date",
+        by=["player_a", "player_b"],
+        allow_exact_matches=False,
+    )
+    return linked.dropna(subset="link")
+
+
 def refit(stat_data: Stats) -> None:
     """Fit a league's pair model on its settled props at posted lines and write its table.
 
@@ -204,6 +241,12 @@ def refit(stat_data: Stats) -> None:
     else:
         counts = pair_counts(props, league)
         table = pair_correlation.fit(counts)
+        if league in pair_correlation.LINK_MARKETS:
+            # From disk, as ``settled_props`` reads it.
+            log = read_gamelog(league.lower())["gamelog"]
+            links = pair_links.trailing(league, log, stat_data.log_strings)
+            linked = linked_pairs(props, league, links)
+            table["slopes"] = pair_correlation.fit_link_slopes(table, linked)
         by_scope = counts.groupby("scope")["n"].sum()
     fitted = {
         "from": props["date"].min(),

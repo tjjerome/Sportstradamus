@@ -4,7 +4,7 @@ A hand-made gamelog and each market's matrix; no league file is read.
 """
 
 import json
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import numpy as np
 import pandas as pd
@@ -13,7 +13,7 @@ from click.testing import CliRunner
 
 from sportstradamus.helpers.io import market_file_slug
 from sportstradamus.prediction import pair_correlation
-from sportstradamus.stats import StatsNFL, StatsNHL
+from sportstradamus.stats import StatsNBA, StatsNFL, StatsNHL, pair_links
 from sportstradamus.training import cli as training_cli
 from sportstradamus.training import pair_fit
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
@@ -437,3 +437,133 @@ def test_meditate_leaves_a_league_without_a_pair_model_alone(monkeypatch, tmp_pa
 
     assert result.exit_code == 0, result.output
     refit.assert_not_called()
+
+
+@pytest.mark.parametrize(("flags", "updated"), [([], True), (["--deterministic"], False)])
+def test_meditate_brings_the_link_store_up_to_date_once_its_gamelog_is(
+    flags, updated, monkeypatch, tmp_path
+):
+    """Nothing else keeps the dev box's store, which the refit reads; the gamelog goes first,
+    since its games are what the store fetches."""
+    _meditate_one_cell_league(monkeypatch, tmp_path)
+    stats = training_cli.StatsNFL()
+    steps = MagicMock()
+    steps.attach_mock(stats.update, "gamelog")
+    steps.attach_mock(pair_links.update, "links")
+
+    result = CliRunner().invoke(training_cli.meditate, ["--league", "NFL", *flags])
+
+    assert result.exit_code == 0, result.output
+    assert steps.mock_calls == ([call.gamelog(), call.links({"NFL": stats})] if updated else [])
+
+
+def _game(rows: list[tuple], role: str) -> pd.DataFrame:
+    """One game's settled props of (team, player, market, p, over), every player in ``role``,
+    on ``DATES[1]``."""
+    return pd.DataFrame(rows, columns=["team", "player", "market", "p", "over"]).assign(
+        game="g1", role=role, date=DATES[1]
+    )
+
+
+def _forty_games(rows: list[tuple[str, str, str]], role: str) -> pd.DataFrame:
+    """Forty days of one game holding a prop of each (team, player, market), settled at random."""
+    over = np.random.default_rng(57).random((40, len(rows))) < 0.5
+    days = pd.date_range("2026-01-01", periods=40).strftime("%Y-%m-%d")
+    return pd.concat(
+        [
+            _game(
+                [(*row, 0.5, won) for row, won in zip(rows, over[day], strict=True)], role
+            ).assign(date=date, game=f"g{day}")
+            for day, date in enumerate(days)
+        ],
+        ignore_index=True,
+    )
+
+
+def _links(rows: list[tuple]) -> pd.DataFrame:
+    """Teammates' links of (one, two, through their game on a date, link), in both orders as
+    the store gives them."""
+    both = [*rows, *((two, one, date, link) for one, two, date, link in rows)]
+    return pd.DataFrame(both, columns=["one", "two", "date", "link"])
+
+
+def test_a_linked_pair_is_two_teammates_legs_of_linked_markets_with_their_link_going_in():
+    props = _game(
+        [
+            ("TOR", "Auston Matthews", "goals", 0.5, True),
+            ("TOR", "Auston Matthews", "points", 0.55, True),
+            ("TOR", "William Nylander", "points", 0.4, False),
+            ("TOR", "John Tavares", "shots", 0.45, False),
+            ("TOR", "Morgan Rielly", "points", 0.6, True),
+            ("BOS", "David Pastrnak", "points", 0.35, True),
+        ],
+        "F1",
+    )
+    links = _links(
+        [
+            ("Auston Matthews", "William Nylander", DATES[0], 0.2),
+            # Through the game being priced: not known going into it.
+            ("Auston Matthews", "William Nylander", DATES[1], 0.9),
+            ("Auston Matthews", "John Tavares", DATES[0], 0.4),
+            ("Auston Matthews", "David Pastrnak", DATES[0], 0.5),
+        ]
+    )
+
+    linked = pair_fit.linked_pairs(props, "NHL", links)
+
+    # Matthews' goals and his points, each beside Nylander's points. Rielly has no link,
+    # Tavares' shots are no linked market, and one player's own markets and an opponent are
+    # not linked.
+    landed = sorted(
+        zip(linked["market_a"], linked["p_a"], linked["p_b"], linked["link"], strict=True)
+    )
+    assert landed == [("goals", 0.5, 0.4, 0.2), ("points", 0.55, 0.4, 0.2)]
+    assert set(linked["scope"]) == {"team"}
+
+
+def test_a_league_whose_link_is_kept_is_refit_with_a_slope_on_each_linked_market_pair(
+    tmp_path, monkeypatch
+):
+    """Forty games of two linemates, their link climbing game on game."""
+    props = _forty_games(
+        [("TOR", "Auston Matthews", "goals"), ("TOR", "William Nylander", "points")], "F1"
+    )
+    days = props["date"].unique()
+    links = _links(
+        [("Auston Matthews", "William Nylander", date, day / 10) for day, date in enumerate(days)]
+    )
+    monkeypatch.setattr(pair_fit, "LEAGUES_DIR", tmp_path)
+    monkeypatch.setattr(pair_fit, "settled_props", lambda _stat_data: props)
+    monkeypatch.setattr(pair_fit, "read_gamelog", lambda _league: {"gamelog": "the gamelog"})
+    read = []
+    monkeypatch.setattr(
+        pair_fit.pair_links, "trailing", lambda *args: read.append(args[:2]) or links
+    )
+    monkeypatch.setattr(pair_correlation, "tables", lambda: {"NHL": {"pairs": {}, "cells": {}}})
+    monkeypatch.setattr(pair_correlation, "MIN_SLOPE_PAIRS", 30)
+
+    pair_fit.refit(StatsNHL())
+
+    table = json.loads((tmp_path / "nhl" / "corr_pairs.json").read_text())["table"]
+    # The first game has no link going into it: 39 pairs carry one.
+    assert table["slopes"].keys() == {"team|goals|points"}
+    center = table["slopes"]["team|goals|points"]["center"]
+    assert center == pytest.approx(np.mean(np.arange(39) / 10))
+    assert read == [("NHL", "the gamelog")]
+
+
+def test_a_league_whose_link_was_not_kept_is_refit_without_reading_one(tmp_path, monkeypatch):
+    """The NBA's pass did not clear its held-out read (docs/handoffs/pair-correlation.md §5)."""
+    props = _forty_games([("NYK", "Jalen Brunson", "AST"), ("NYK", "Josh Hart", "PTS")], "")
+    monkeypatch.setattr(pair_fit, "LEAGUES_DIR", tmp_path)
+    monkeypatch.setattr(pair_fit, "settled_props", lambda _stat_data: props)
+    monkeypatch.setattr(pair_fit, "read_gamelog", lambda _league: {"gamelog": "the gamelog"})
+    trailing = MagicMock(return_value=_links([]))
+    monkeypatch.setattr(pair_fit.pair_links, "trailing", trailing)
+    monkeypatch.setattr(pair_correlation, "tables", lambda: {"NBA": {"pairs": {}, "cells": {}}})
+
+    pair_fit.refit(StatsNBA())
+
+    table = json.loads((tmp_path / "nba" / "corr_pairs.json").read_text())["table"]
+    assert table.keys() == {"pairs", "cells"}
+    trailing.assert_not_called()
