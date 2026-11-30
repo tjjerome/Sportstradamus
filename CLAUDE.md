@@ -380,7 +380,7 @@ The old single-file modules no longer exist. Use these paths:
 | `fit`, `score`, `picks`, `walk_forward` (EV's fitted win chance, and the board's picks by it) | `sportstradamus.live_fit` |
 | `stamp`, `fill_history` (the sportsbooks' weighted consensus at an offer's line) | `sportstradamus.book_stamp` |
 | `fit`, `quote_weights`, `tables`, `refit` (the book weights behind that consensus) | `sportstradamus.book_consensus` |
-| `correlation`, `fit`, `tables` (the pair model: two legs' correlation by scope, position and market) | `sportstradamus.prediction.pair_correlation` |
+| `correlation`, `fit`, `tables` (the pair model: two legs' correlation by scope, role and market) | `sportstradamus.prediction.pair_correlation` |
 
 Full per-submodule breakdown is in docs/ARCHITECTURE.md §Package Map.
 
@@ -550,7 +550,7 @@ production data.
 | `config/playerCompStats.json` | Learned player comp weights per league/position |
 | `config/book_weights.json` | **Gitignored.** Sportsbook reliability weights for consensus lines |
 | `runtime/book_consensus.json` | **Gitignored.** The weights behind the EV stamp's `Book Prob`: per league, each book's log-weight on a two-sided quote and on a one-sided one, and each market's tilt per book. Refit nightly by `reflect` (`book_consensus.refit`); read by `book_consensus.tables`. The committed `config/book_consensus.json` is the table a box reads until its first `reflect` |
-| `leagues/{league}/corr_pairs.json` | **Gitignored.** The league's pair model table: the correlation of two legs of one game by scope, position and market (cells, the pooled groups they shrink toward, and role-share slopes). Refit by `meditate` at the end of a whole-league pass (`training/pair_fit.py`) and sent to prod by `scripts/sync_to_prod.sh`; read by `prediction.pair_correlation.tables`. A league with a table has its same-game entries priced from it and not from its per-team parquets. The committed `config/pair_correlation.json` carries a league's first table: it is read until that league's weekly file reaches the box |
+| `leagues/{league}/corr_pairs.json` | **Gitignored.** The league's pair model table: the correlation of two legs of one game by scope, role and market (market pairs and the role cells around them; the NFL's market-kind groups and role-share slopes). Refit by `meditate` at the end of a whole-league pass (`training/pair_fit.py`) and sent to prod by `scripts/sync_to_prod.sh`; read by `prediction.pair_correlation.tables`. A league with a table has its same-game entries priced from it and not from its per-team parquets. The committed `config/pair_correlation.json` carries a league's first table: it is read until that league's weekly file reaches the box |
 | `leagues/{league}/corr_same_team.parquet` + `corr_opposing.parquet` | Pre-computed player stat correlation matrices: the entry search's correlations in a league without a pair table (written by `training/correlate.py`; never loaded by the dashboard — NBA is 2.85M rows, per-game slices only) |
 
 ### Data Storage

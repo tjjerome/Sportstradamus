@@ -75,7 +75,7 @@ leftover `<repo-dir>` as an input redirect, and the line never runs.
 | `confer` | 5 slots/day | broad odds/props fetch; the credit governor decides which leagues each slot fetches |
 | `ledger-commit` | 2×/day (morning + afternoon) | simulated-bettor ledger commit (policy: [handoffs/sim-bettor-ledger.md](handoffs/sim-bettor-ledger.md) §10) |
 | `meditate` | off on prod | retrain models — runs dev-side weekly; `scripts/sync_to_prod.sh` sends the results (below) |
-| `reflect` | nightly 2am | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table and the sportsbook weights |
+| `reflect` | nightly 2am | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights and the NBA's and NHL's play-by-play links |
 | `close-lines` | every 10 min, game hours | closing-line capture for games starting in 5–25 min; no-op tick when nothing is due or spooled |
 | `gate-status` | monthly | Gate-2 promote/demote PR against `main`; needs `gh` auth and `HEALTHCHECK_URL_GATE_STATUS` |
 | `fp-fetch` | Wed 10am (NFL season) | Fantasy Points endpoint snapshots; needs a fresh session cookie and `HEALTHCHECK_URL_FP_FETCH` |
@@ -215,6 +215,14 @@ Each has a committed file under `data/config/` of the same name as its first tab
 (`book_consensus.json`, `pair_correlation.json`): a box reads it until its own job-written
 file exists, so a league's first pair table ships by commit and every refit after it by
 the sync.
+
+`reflect`'s last step collects what two players' play shares in each finished NBA and NHL
+game (`stats/pair_links.py`) into `data/leagues/{league}/pair_links.parquet`: one
+request a game the store lacks, about 20 seconds a night for both leagues (0.75 s an NBA
+game, stats.nba.com's spacing; 0.5 s an NHL game). A box's first run would fetch every game
+since 2025-10-01, about 35 minutes, so a run starts no new game after five minutes and the
+backfill spreads over its first week of nights, newest games first. `--skip-update` skips it.
+Each box that runs it keeps its own store; no sync carries it.
 
 `ctg-fetch` (NBA) runs on prod like `fp-fetch`. Cleaning the Glass's regular-season
 tables stop changing after April, so the line covers November through April;

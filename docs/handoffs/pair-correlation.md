@@ -1,7 +1,8 @@
 # Lane brief — pair correlation: a pair table for every league
 
-> Status: ACTIVE. Built: the NFL's table, served and refit weekly. Queued, in order: the NHL
-> and NBA tables with their play-by-play links, then MLB and the WNBA.
+> Status: ACTIVE. Built: the NFL's, NHL's and NBA's tables, served and refit weekly, and the
+> NBA's and NHL's play-by-play links, collected nightly. Queued, in order: a slope on each
+> link, then MLB and the WNBA.
 
 ## 1. Mission
 
@@ -75,10 +76,11 @@ One build serves every league.
    is the pass (a passer's assists prop with the scoring props of the teammate he feeds) and
    needs one `PlayByPlayV3` call a finished game. The NHL's is the goal two teammates shared
    off the power play and needs one request a finished game to the league's public game feed.
-   Production makes neither pull today. Where each runs (the league's update, reflect or
-   meditate) is decided by its measured run time (decision 4). The tables come first, the
-   NHL's with its unit role and the NBA's on its market pairs; a league's link joins once its
-   play-by-play is collected.
+   `stats/pair_links.py` makes both pulls as `reflect`'s last step: a night's games take about
+   20 seconds for the two leagues (0.75 s an NBA game, 0.5 s an NHL game, measured on the dev
+   box), so they run nightly (decision 4; [OPERATIONS.md](../OPERATIONS.md) has the backfill).
+   The tables came first, the NHL's with its unit role and the NBA's on its market pairs; a
+   league's link joins as a slope once it passes its keep test (§5).
 4. **Serving** keeps its lookup: the cell, else its market pair's constant, else zero. A
    league with a table stops reading its per-team tables. When all five have one,
    `_build_game_corr_map`, `_team_tables` and the per-team parquets retire with the 0.75 / 0.25
@@ -115,6 +117,28 @@ listed position) has an interval wholly below zero on the same pair-games; other
 table ships on the listed position. Each read reports its coverage: how many lookups name a
 market pair the table lacks.
 
+**Results.** Both leagues pass, on tables fitted before October 2026 by the build of
+`cbf9e8e3` (the lane folder's `out/read_nhl_b1001.txt` and `out/read_nba_b1001.txt`):
+
+| | NHL | NBA |
+|---|---|---|
+| Posted pair-games | 985,827 | 2,211,113 |
+| 1. Less the per-team tables as served | −36.1 [−40.0, −32.2] | −37.7 [−40.5, −34.4] |
+| 2. Less no correlation | −19.9 [−24.8, −15.1] | −0.5 [−0.9, −0.2] |
+| … teammates | −35.8 [−44.8, −26.7] | −1.2 [−1.8, −0.5] |
+| … opponents | −5.1 [−6.9, −3.1] | −0.0 [−0.2, +0.1] |
+| 3. Bands of 1,000 pair-games or more | all six agree in sign | none: every pair is served inside ±.05 |
+| Lookups naming a market pair the table lacks | 3 of 1,118,586 (two goalies of one team) | 0 of 2,683,503 |
+
+In the NHL the three positive bands and the one under −.30 come true at their claimed size
+or above, the band from −.30 to −.15 at nine tenths of it and the one from −.15 to −.05 at
+a third. The NHL's unit role
+is kept: the unit-role table less the listed-position table reads −3.4 [−5.1, −1.9]
+(teammates −7.2 [−10.9, −3.8], opponents +0.1 [−0.5, +0.7]). Each league's first table,
+refit on every priced prop, is in `data/config/pair_correlation.json`: the NHL's 157 market
+pairs and 2,191 role cells from 14.6 M pairs (March 2024 to November 2026), the NBA's 345
+market pairs from 7.5 M pairs (December 2025 to November 2026).
+
 The three-search money replay is reported, raw and at no leg luck, and decides nothing. A
 league that fails keeps its per-team tables and the failure is reported.
 
@@ -131,15 +155,15 @@ form before its season. Register each one's dates and lines here before its read
 
 | Path | What |
 |---|---|
-| `src/sportstradamus/prediction/pair_correlation.py` | `tables`, `trailing_shares`, `correlation` (the serving lookup), `fit` |
-| `src/sportstradamus/training/pair_fit.py` | `settled_props`, `settled_pairs`, `refit`; meditate calls `refit` once after every league has trained, on a whole-league pass only |
+| `src/sportstradamus/prediction/pair_correlation.py` | `tables`, `trailing_shares`, `roles`, `correlation` (the serving lookup), `fit`, and `fit_kind_groups` for the NFL's form |
+| `src/sportstradamus/training/pair_fit.py` | `settled_props`, `settled_pairs`, `pair_counts`, `refit`; meditate calls `refit` for each league the committed config names, once after every league has trained, on a whole-league pass only |
 | `src/sportstradamus/prediction/correlation.py` | `find_correlation`, `_build_game_corr_map`, `_team_tables`: where a game's legs meet the table. 850 lines: new logic goes elsewhere |
 | `src/sportstradamus/prediction/joint.py` | `pair_joint`: the Gaussian copula an entry is priced with |
 | `src/sportstradamus/training/correlate.py` | The per-team parquets and `corr_market_summary.parquet`. It still writes the NFL's per-team tables, which nothing reads |
-| `src/sportstradamus/data/config/pair_correlation.json` | Committed: a league's first table (the NFL's today) |
+| `src/sportstradamus/data/config/pair_correlation.json` | Committed: a league's first table (the NFL's, NHL's and NBA's) |
 | `src/sportstradamus/data/leagues/{league}/corr_pairs.json` | The weekly refit, gitignored, sent by `scripts/sync_to_prod.sh` |
-| `src/sportstradamus/stats/nba.py`, `stats/nhl.py` | Each league's `_update`, where a finished game's data is pulled today |
-| `tests/golden/test_pair_correlation.py`, `test_pair_fit.py`, `test_correlation_helpers.py`, `test_parlay_search.py`, `test_job_modules_import_cold.py` | The contracts to extend |
+| `src/sportstradamus/stats/pair_links.py` | The play-by-play links: `update`, `reflect`'s last step, and the store `data/leagues/{nba,nhl}/pair_links.parquet` |
+| `tests/golden/test_pair_correlation.py`, `test_pair_fit.py`, `test_pair_links.py`, `test_correlation_helpers.py`, `test_parlay_search.py`, `test_job_modules_import_cold.py` | The contracts to extend |
 
 **Research**, in the profit-engine lane's folder
 `~/backups/sportstradamus/2026-11-25-profit-engine/research/pairs/`. Treat it as read-only

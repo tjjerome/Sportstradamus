@@ -657,7 +657,7 @@ are served at a third of the first team's, and which team is first is the order 
 offers. Lifting the 0.25 to 0.75 on the per-team tables would also triple the noise the
 second team's pairs carry, so the weights go with each league's pair table and not before it.
 
-**The other leagues (read; one build queued).** Their roles are less defined than the NFL's,
+**The other leagues (read; the NHL and NBA built).** Their roles are less defined than the NFL's,
 so the reads below ask what a pair table can key on there: each league's settled props at
 posted lines under the pair model's own likelihood (log loss ×10⁻⁴ a pair against no
 correlation, negative better, intervals resampling dates). The teammate and opponent columns
@@ -728,7 +728,7 @@ since serving cannot label a power-play unit yet.
 The build these reads call for, its acceptance and its order are the lane brief
 [pair-correlation.md](pair-correlation.md): one fit for every league on the two levels and
 the spread rule above, each league's role, and a slope on its link once its play-by-play is
-collected (the reads are the lane's `research/pairs/`).
+collected (the reads are the lane's `research/pairs/`); the NHL's and NBA's tables passed there (§5).
 
 ### 5.4 Stacks: "bet if the app pays at least X"
 
