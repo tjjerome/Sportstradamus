@@ -93,7 +93,7 @@ def test_a_scored_board_reaches_the_dashboard_through_prophecizes_own_writers(
     )
     monkeypatch.setattr(scoring, "_match_league_offers", lambda *league_pass: records)
     # The search ranks a team's players by the usage profile profile_market builds.
-    usage = _stats_for([leg["Player"] for leg in records], "MIN short", "USG_PCT short")
+    usage = _stats_for("WNBA", [leg["Player"] for leg in records], "MIN short", "USG_PCT short")
     monkeypatch.setattr(
         StatsWNBA,
         "profile_market",

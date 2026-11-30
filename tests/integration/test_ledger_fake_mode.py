@@ -10,9 +10,8 @@ seam for tests (see its docstring and ``construct_entries``'s
 ``parlay_dfs``/``offers_df`` injection params) -- faking it here, rather than
 its internals (``get_ud``/``get_sleeper``/``process_offers``), avoids feeding
 a hand-built ``offers_df`` through the real ``find_correlation`` beam search,
-which depends on committed ``leagues/{league}/corr_same_team.parquet`` /
-``corr_opposing.parquet`` matrices that aren't practical to fixture for a
-small synthetic slate. Faking at this seam still exercises the real
+which depends on the pair tables and each league's gamelog, neither practical to
+fixture for a small synthetic slate. Faking at this seam still exercises the real
 ``ledger_commit`` CLI, ``build_candidate_universe``'s real per-platform loop,
 ``construct_entries``'s real ranking, ``_ledger_cross_game``'s real
 beam search + pooled-curve pricing, ``run_commit``'s real draw/budget/dedup

@@ -16,7 +16,6 @@ from itertools import combinations
 import pandas as pd
 import pytest
 
-from sportstradamus.prediction.correlation import _LEAGUE_POSITIONS
 from sportstradamus.prediction.parlay import leg_market_map
 from sportstradamus.prediction.stories import engine
 from sportstradamus.prediction.stories.context import GameCtx, Leg
@@ -31,6 +30,7 @@ from sportstradamus.prediction.stories.engine import (
     thesis_variants,
 )
 from sportstradamus.prediction.stories.legs import enrich_legs, lower_leg, narrative_side
+from sportstradamus.stats import StatsNBA, StatsNFL, StatsNHL, StatsWNBA
 
 
 def test_enrich_legs_joins_offer_context():
@@ -375,13 +375,17 @@ def test_unit_subject_filters_group_and_maps_display():
     assert [leg.player for leg in sub] == ["A", "B"]
 
 
-# Every (league, depth-chart group) pair the resolver can emit. MLB is absent from
-# _LEAGUE_POSITIONS because correlation labels its slots B1..B9 / P separately;
-# _pos_group strips the rank digit, so the display lookup still sees a bare letter.
+# Every (league, depth-chart group) pair the resolver can emit: each league's Stats.positions,
+# and MLB's B / P (StatsMLB lists none: correlation labels its slots B1..B9 / P from the batting
+# order). _pos_group strips the rank digit, so the display lookup still sees a bare letter.
 _UNIT_GROUPS = [
-    (league, position)
-    for league, positions in (*_LEAGUE_POSITIONS.items(), ("MLB", ["B", "P"]))
-    for position in positions
+    *(
+        (stats.league, position)
+        for stats in (StatsNBA(), StatsNFL(), StatsNHL(), StatsWNBA())
+        for position in stats.positions
+    ),
+    ("MLB", "B"),
+    ("MLB", "P"),
 ]
 
 

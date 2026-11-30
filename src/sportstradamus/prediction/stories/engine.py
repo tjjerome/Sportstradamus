@@ -58,8 +58,8 @@ _DIRECTIONS_BY_ARCHETYPE = {
 }
 
 # Unit {grp} display words: a raw depth-chart letter reads poorly in prose, so
-# every group correlation._LEAGUE_POSITIONS emits carries one, as do MLB's B/P
-# (labelled B1..B9/P there, rank digit stripped by _pos_group). Anything else
+# every group in a league's Stats.positions carries one, as do MLB's B/P
+# (labelled B1..B9/P by correlation, rank digit stripped by _pos_group). Anything else
 # passes through raw. The unit templates inflect the word as "{grp}s",
 # "{grp} room", "{grp} group", so a bare "back" (reads as a place) takes its
 # two-word form and an irregular plural ("defensemen") is out.

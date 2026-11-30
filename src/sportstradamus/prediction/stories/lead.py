@@ -16,7 +16,7 @@ from collections.abc import Mapping
 
 import pandas as pd
 
-# Rank-1 depth labels: correlation._LEAGUE_POSITIONS groups plus the usage rank
+# Rank-1 depth labels: Stats.positions groups plus the usage rank
 # within team x group (NBA "B" is the big, not the bench). No MLB entry: B1..B9 is
 # the batting slot, not usage (owner decision 2026-10-03).
 STAR_RANK_ONE: dict[str, frozenset[str]] = {

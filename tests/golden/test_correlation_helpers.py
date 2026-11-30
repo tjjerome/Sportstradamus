@@ -8,10 +8,10 @@ different determinism:
   and each leg's lead chance — fully deterministic for a *fixed* c_map. The real NBA offer
   slate (``NYK/SAS``, 2026-06-03 from ``current_offers.parquet``) is the input,
   but the correlation source is a FIXED synthetic c_map (:func:`_synthetic_offer_cmap`),
-  not the gitignored, periodically-regenerated corr parquets — pinning against those
-  made the old ``_real_nba`` test a chronic false positive (boundary-sensitive 2-dp
-  drift whenever the parquets were rebuilt). Three snapshot-dropped input columns
-  (``Books P``, ``K``, ``Player position``) are reconstructed in :func:`_nba_offers`.
+  not the league's weekly-refit pair table — pinning against a regenerated source (the
+  old per-team parquets) made the old ``_real_nba`` test a chronic false positive
+  (boundary-sensitive 2-dp drift whenever they were rebuilt). Three snapshot-dropped input
+  columns (``Books P``, ``K``, ``Player position``) are reconstructed in :func:`_nba_offers`.
 
 * **parlay_df** depends on ``beam_search_parlays`` → SciPy's multivariate-normal
   CDF, which uses a randomized (unseeded) Genz–Bretz estimator whenever the leg
@@ -23,12 +23,12 @@ different determinism:
   (``test_beam_search_keeps_each_sizes_best_entries_by_fitted_value``).
 
 The kernel unit tests below (`_leg_pair_corr_boost`, `_build_correlation_matrices`)
-drive a *real* ``c_map`` built from the NBA parquet via ``_build_game_corr_map``,
-so the correlation arithmetic is pinned on real values with no SciPy randomness: the
-pair chance's oracle is SciPy's bivariate normal CDF, which is deterministic.
+drive hand-made ``c_map``s, so the correlation arithmetic is pinned with no SciPy
+randomness: the pair chance's oracle is SciPy's bivariate normal CDF, which is
+deterministic.
 
-The last tests pin a league with a pair table (``_model_corr_map`` and ``find_correlation``)
-on a hand-made table, so they need none of the gitignored per-team parquets.
+The last tests pin the pair model (``_model_corr_map`` and ``find_correlation``) on
+hand-made tables, so no weekly refit moves them.
 """
 
 from __future__ import annotations
@@ -53,7 +53,6 @@ from sportstradamus.prediction.correlation import (
     _annotate_correlation_columns,
     _build_cmarket,
     _build_correlation_matrices,
-    _build_game_corr_map,
     _collect_game_corr,
     _leg_pair_corr_boost,
     _model_corr_map,
@@ -63,6 +62,7 @@ from sportstradamus.prediction.correlation import (
     find_correlation,
 )
 from sportstradamus.prediction.parlay import GameArrays
+from sportstradamus.stats import StatsNBA, StatsNFL, StatsWNBA
 
 
 def _both_hit(p_a: float, p_b: float, rho: float) -> float:
@@ -70,31 +70,19 @@ def _both_hit(p_a: float, p_b: float, rho: float) -> float:
     return float(multivariate_normal.cdf(norm.ppf([p_a, p_b]), cov=[[1.0, rho], [rho, 1.0]]))
 
 
-def _has_corr_parquets(league: str) -> bool:
-    league_dir = pkg_resources.files(data) / "leagues" / league
-    return (league_dir / "corr_same_team.parquet").is_file()
-
-
-# The per-league correlation parquets are gitignored, so they are absent in CI.
-# The tests that read them skip when the data is missing; the synthetic-c_map
-# kernel tests below run regardless.
-_needs_nba_corr = pytest.mark.skipif(
-    not _has_corr_parquets("nba"),
-    reason="NBA correlation parquets are gitignored; absent in CI",
-)
-
-
 class _FakeStats:
     """Minimal stand-in for a league ``Stats`` object.
 
-    ``find_correlation``'s non-MLB branch calls ``profile_market`` (side-effect
-    only here) and reads ``playerProfile`` for the usage + tiebreaker columns
-    that drive position ranking. A league's pair model reads its players' trailing
-    shares off ``gamelog``, which holds no game unless a test writes one.
+    ``find_correlation``'s non-MLB branch names each leg's position code from the
+    league's ``positions``, calls ``profile_market`` (side-effect only here) and reads
+    ``playerProfile`` for the usage + tiebreaker columns that drive position ranking.
+    A league's pair model reads its players' trailing shares off ``gamelog``, which
+    holds no game unless a test writes one.
     """
 
-    def __init__(self, profile: pd.DataFrame) -> None:
+    def __init__(self, profile: pd.DataFrame, positions: list[str]) -> None:
         self.playerProfile = profile
+        self.positions = positions
         self.log_strings = {"player": "PLAYER_NAME", "date": "GAME_DATE"}
         self.gamelog = pd.DataFrame(columns=list(self.log_strings.values()))
 
@@ -102,7 +90,7 @@ class _FakeStats:
         pass
 
 
-def _stats_for(players: list[str], usage_col: str, tiebreaker_col: str) -> _FakeStats:
+def _stats_for(league: str, players: list[str], usage_col: str, tiebreaker_col: str) -> _FakeStats:
     uniq = list(dict.fromkeys(players))
     profile = pd.DataFrame(
         {
@@ -111,7 +99,8 @@ def _stats_for(players: list[str], usage_col: str, tiebreaker_col: str) -> _Fake
         },
         index=pd.Index(uniq, name="PLAYER_NAME"),
     )
-    return _FakeStats(profile)
+    stats_class = {"NBA": StatsNBA, "NFL": StatsNFL, "WNBA": StatsWNBA}[league]
+    return _FakeStats(profile, stats_class().positions)
 
 
 def test_find_correlation_empty_slate_returns_column_stable_frames() -> None:
@@ -191,7 +180,7 @@ def _nba_offers() -> list[dict]:
 # The 12 cMarket tokens the NBA offer slate resolves to (position prefix from the fake usage
 # profile in _stats_for + the market map — a stable code path, independent of any data file). A
 # FIXED synthetic correlation per token-pair makes the offer-corr annotation deterministic,
-# decoupled from the gitignored corr parquets whose periodic regeneration drifted the old pin.
+# decoupled from the pair tables, whose weekly refit would drift the pin.
 _OFFER_CORR_TOKENS = (
     "C1.PTS",
     "C1.STL",
@@ -468,29 +457,21 @@ def _stamped(offers: list[dict]) -> list[dict]:
 
 
 def _stub_corr_sources(monkeypatch, c_map: dict[tuple[str, str], float]) -> None:
-    """Stand a fixed ``c_map`` in for every game's, and an empty frame for the gitignored
-    corr parquets it is built from, so a slate scores the same on any box. No league is on the
-    pair model, so every game reads the per-team path the stand-in replaces."""
-    monkeypatch.setattr(pair_correlation, "tables", dict)
-    monkeypatch.setattr(correlation, "_build_game_corr_map", lambda *a, **k: c_map)
-    real_read = pd.read_parquet
-
-    def _stub_corr_read(path, *args, **kwargs):
-        if str(path).endswith(("corr_same_team.parquet", "corr_opposing.parquet")):
-            return pd.DataFrame({0: []}, index=pd.MultiIndex.from_arrays([[], [], []]))
-        return real_read(path, *args, **kwargs)
-
-    monkeypatch.setattr(pd, "read_parquet", _stub_corr_read)
+    """Stand a fixed ``c_map`` in for every game's pair-model map, so a slate scores the same
+    on any box. No league reads a link either: on a box holding the NBA's gitignored link store,
+    the read would join it on gamelog columns these fakes lack."""
+    monkeypatch.setattr(pair_correlation, "LINK_MARKETS", {})
+    monkeypatch.setattr(correlation, "_model_corr_map", lambda *a, **k: c_map)
 
 
 def test_find_correlation_offer_correlations_synthetic(monkeypatch) -> None:
     """Pin the deterministic offer_df correlation annotation: the real NBA offer slate driven by
-    a FIXED synthetic c_map (and a stubbed corr-parquet read), so it no longer false-positives on
-    the drifting, gitignored correlation parquets and runs everywhere (no real data needed)."""
+    a FIXED synthetic c_map, so it does not drift with the pair tables' refits and runs
+    everywhere (no real data needed)."""
     _stub_corr_sources(monkeypatch, _synthetic_offer_cmap())
 
     offers = _stamped(_nba_offers())
-    stats = {"NBA": _stats_for([o["Player"] for o in offers], "MIN short", "USG_PCT short")}
+    stats = {"NBA": _stats_for("NBA", [o["Player"] for o in offers], "MIN short", "USG_PCT short")}
 
     offer_df, _ = find_correlation(offers, stats, "Underdog", contest_variant="power")
 
@@ -555,7 +536,9 @@ def test_find_correlation_builds_parlays_wnba() -> None:
     ``Desc`` / ``Family`` columns.
     """
     offers = _stamped(_wnba_offers())
-    stats = {"WNBA": _stats_for([o["Player"] for o in offers], "MIN short", "USG_PCT short")}
+    stats = {
+        "WNBA": _stats_for("WNBA", [o["Player"] for o in offers], "MIN short", "USG_PCT short")
+    }
 
     _, parlay_df = find_correlation(offers, stats, "Underdog", contest_variant="power")
 
@@ -596,7 +579,9 @@ def test_find_correlation_builds_one_game_frame_per_game_date(monkeypatch) -> No
     later = [{**leg, "Date": "2026-05-09", "Line": leg["Line"] + 1.0} for leg in first]
     later[0]["Line"] = first[0]["Line"]
     offers = later + first
-    stats = {"WNBA": _stats_for([o["Player"] for o in offers], "MIN short", "USG_PCT short")}
+    stats = {
+        "WNBA": _stats_for("WNBA", [o["Player"] for o in offers], "MIN short", "USG_PCT short")
+    }
     story_sink: list = []
 
     offer_df, parlay_df = find_correlation(
@@ -630,7 +615,7 @@ def test_find_correlation_builds_one_game_frame_per_game_date(monkeypatch) -> No
 def _wnba_slate(monkeypatch, offers: list[dict]) -> dict:
     """Stats for a slate of the WNBA fixture's players, every pair of its legs correlated 0.2."""
     _stub_corr_sources(monkeypatch, dict.fromkeys(permutations(_WNBA_TOKENS, 2), 0.2))
-    return {"WNBA": _stats_for([o["Player"] for o in offers], "MIN short", "USG_PCT short")}
+    return {"WNBA": _stats_for("WNBA", [o["Player"] for o in offers], "MIN short", "USG_PCT short")}
 
 
 def test_find_correlation_hands_back_the_searchs_kept_rows(monkeypatch) -> None:
@@ -715,7 +700,9 @@ def test_find_correlation_writes_position_labels_wnba() -> None:
     column so ``build_game_context`` can aggregate positional matchup edges.
     """
     offers = _stamped(_wnba_offers())
-    stats = {"WNBA": _stats_for([o["Player"] for o in offers], "MIN short", "USG_PCT short")}
+    stats = {
+        "WNBA": _stats_for("WNBA", [o["Player"] for o in offers], "MIN short", "USG_PCT short")
+    }
 
     offer_df, _ = find_correlation(offers, stats, "Underdog", contest_variant="power")
 
@@ -838,7 +825,7 @@ def test_resolve_player_positions_mlb_hands_get_depth_one_record_a_leg() -> None
 
 
 def test_build_cmarket_mlb_keys_by_batting_slot() -> None:
-    """cMarket tokens must key the way the MLB corr parquets do: ``B{n}``/``P``."""
+    """cMarket tokens must key the way MLB's pair table does: ``B{n}``/``P``."""
     resolved = _resolve_player_positions(_mlb_legs(), "MLB", _mlb_stats())
 
     cmarket = _build_cmarket(resolved, "MLB", "Underdog")["cMarket"]
@@ -1390,32 +1377,6 @@ def test_a_legs_partners_are_the_pools_legs_it_correlates_with() -> None:
     assert partners(4, "Corr Opp") == [("Ann", "Test0")]
 
 
-@_needs_nba_corr
-def test_kernel_reads_real_nba_cmap() -> None:
-    """End-to-end on real data: a real c_map entry flows through the kernel.
-
-    ``_build_game_corr_map`` reads the packaged NBA parquets; the kernel must
-    reproduce one of its (weighted) entries as the leg-pair correlation.
-    """
-    league_dir = pkg_resources.files(data) / "leagues" / "nba"
-    c_same = pd.read_parquet(league_dir / "corr_same_team.parquet")
-    c_same.rename_axis(["team", "market", "correlation"], inplace=True)
-    c_same.columns = ["R"]
-    c_opp = pd.read_parquet(league_dir / "corr_opposing.parquet")
-    c_opp.rename_axis(["team", "market", "correlation"], inplace=True)
-    c_opp.columns = ["R"]
-
-    c_map = _build_game_corr_map("NYK", "SAS", c_same, c_opp)
-    assert c_map, "real NBA c_map is empty — parquet vocabulary changed?"
-
-    (x, y), expected = next(
-        (k, v) for k, v in c_map.items() if k[0].split(".")[0] != k[1].split(".")[0]
-    )
-    rho, boost = _leg_pair_corr_boost(_leg("A", "Over", x), _leg("B", "Over", y), c_map, {}, {})
-    assert rho == pytest.approx(expected)
-    assert boost == 1
-
-
 # --- a league with a pair table (the pair model's game map) ------------------
 
 # A quarterback's yards run with his own receiver's, more for a receiver who sees more of
@@ -1661,18 +1622,11 @@ def _nfl_offers() -> list[dict]:
 
 def test_find_correlation_prices_a_league_with_a_pair_table_from_it(monkeypatch) -> None:
     """NFL has a pair table, so a game's correlations come from the model and each listed
-    player's trailing share, and the per-team tables are not opened."""
+    player's trailing share."""
     monkeypatch.setattr(pair_correlation, "tables", lambda: {"NFL": _PAIR_TABLE})
-    real_read = pd.read_parquet
-
-    def _no_team_tables(path, *args, **kwargs):
-        assert not str(path).endswith(("corr_same_team.parquet", "corr_opposing.parquet"))
-        return real_read(path, *args, **kwargs)
-
-    monkeypatch.setattr(pd, "read_parquet", _no_team_tables)
     offers = _stamped(_nfl_offers())
     stat_data = _stats_for(
-        [o["Player"] for o in offers], "snap pct short", "route participation short"
+        "NFL", [o["Player"] for o in offers], "snap pct short", "route participation short"
     )
     weeks = ["2026-11-01", "2026-11-08", "2026-11-15", "2026-11-22", "2026-12-06"]
     # Newest first, as no gamelog promises an order.
@@ -1705,7 +1659,7 @@ def test_find_correlation_prices_a_league_with_a_pair_table_from_it(monkeypatch)
 def _nba_stats_with_a_gamelog() -> tuple[list[dict], _FakeStats]:
     """The NBA fixture's offers, and its stats holding a one-game gamelog."""
     offers = _stamped(_nba_offers())
-    stat_data = _stats_for([o["Player"] for o in offers], "MIN short", "USG_PCT short")
+    stat_data = _stats_for("NBA", [o["Player"] for o in offers], "MIN short", "USG_PCT short")
     stat_data.gamelog = pd.DataFrame(
         {"PLAYER_NAME": ["Jalen Brunson"], "GAME_DATE": ["2026-06-01"]}
     )

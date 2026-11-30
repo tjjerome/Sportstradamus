@@ -1,19 +1,16 @@
 """Pairwise correlation scoring and parlay-construction entry point.
 
 :func:`find_correlation` takes the flat list of scored offers produced by
-:func:`process_offers`, groups them by game, looks up each game's leg-pair
-correlations, and annotates each offer with its most correlated team-mate and
-opponent legs.  A league with a pair table reads them from the pair model
-(:mod:`sportstradamus.prediction.pair_correlation`); the others read the per-team
-stratified matrices (``leagues/{league}/corr_same_team.parquet`` and
-``leagues/{league}/corr_opposing.parquet``).  It also calls
+:func:`process_offers`, groups them by game, reads each game's leg-pair
+correlations from the league's pair model
+(:mod:`sportstradamus.prediction.pair_correlation`), and annotates each offer with
+its most correlated team-mate and opponent legs.  It also calls
 :func:`sportstradamus.prediction.parlay.beam_search_parlays` to enumerate the
 top parlay combinations.
 """
 
 from __future__ import annotations
 
-import importlib.resources as pkg_resources
 import re
 import warnings
 from itertools import combinations
@@ -24,7 +21,6 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from sportstradamus import data
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, banned, stat_map
 from sportstradamus.prediction import pair_correlation
 from sportstradamus.prediction.ev_stamp import EV_STAMP_COLS
@@ -42,12 +38,6 @@ from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import pair_links
 from sportstradamus.stats.base import earliest_last
 
-# Legacy weighting from the unified-matrix era: same-team and cross pairs
-# (where the team is the offensive actor) are weighted higher than the
-# team's view of the opposing team's same-team pairs.
-_OFFENSIVE_PAIR_WEIGHT: float = 0.75
-_DEFENSIVE_PAIR_WEIGHT: float = 1.0 - _OFFENSIVE_PAIR_WEIGHT
-
 # Boost-product caps for the parlay search (consumed by ``beam_search_parlays``
 # via the ``max_boost`` arg). Underdog promo stacking is tighter than the rest.
 _MAX_BOOST_UNDERDOG: float = 2.5
@@ -64,9 +54,8 @@ _MAX_OFFERS_PER_GAME: int = 24
 _DISPLAY_CORR_FLOOR: float = 0.05
 
 # Per-league player-position resolution (consumed by _resolve_player_positions):
-# the usage-profile stat that ranks players within a (team, position) group, its
-# tiebreaker column, and the depth-chart position labels indexed by lineup slot.
-# MLB is absent — it ranks by batting order instead.
+# the usage-profile stat that ranks players within a (team, position) group, and
+# its tiebreaker column. MLB is absent — it ranks by batting order instead.
 _LEAGUE_USAGE_STAT = {"NBA": "MIN", "WNBA": "MIN", "NFL": "snap pct", "NHL": "TimeShare"}
 _LEAGUE_USAGE_TIEBREAKER = {
     "NBA": "USG_PCT short",
@@ -74,87 +63,11 @@ _LEAGUE_USAGE_TIEBREAKER = {
     "NFL": "route participation short",
     "NHL": "Fenwick short",
 }
-_LEAGUE_POSITIONS = {
-    "NBA": ["P", "C", "F", "W", "B"],
-    "NFL": ["QB", "WR", "RB", "TE"],
-    "NHL": ["C", "W", "D", "G"],
-    "WNBA": ["G", "F", "C"],
-}
 
 # The MLB correlation matrices key hitters B1..B9, so a leg whose resolved slot
 # falls outside the lineup — a pitcher, or a hitter get_depth could not place —
 # takes the pitcher label.
 _MLB_LINEUP_SLOTS: int = 9
-
-
-def _team_slice(corr_df: pd.DataFrame, team: str) -> pd.Series:
-    """Return the R series for one team from a stratified correlation DataFrame.
-
-    Args:
-        corr_df: Stratified correlation DataFrame with MultiIndex
-            ``(team, market_a, market_b)`` and a single ``R`` column.
-        team: Team abbreviation to look up.
-
-    Returns:
-        A Series indexed by ``(market_a, market_b)`` for the requested team,
-        empty if the team has no entries.
-    """
-    try:
-        return corr_df.loc[team]["R"]
-    except KeyError:
-        return pd.Series([], dtype=float)
-
-
-def _build_game_corr_map(
-    team: str,
-    opp: str,
-    c_same: pd.DataFrame,
-    c_opp: pd.DataFrame,
-) -> dict[tuple[str, str], float]:
-    """Combine same-team and opposing matrices into one pair-keyed lookup.
-
-    Keys preserve the legacy ``_OPP_`` prefix convention so the rest of
-    :func:`find_correlation` can keep using string-keyed lookups:
-
-    * ``(a, b)`` — same-team pair on ``team``.
-    * ``(_OPP_a, _OPP_b)`` — same-team pair on ``opp`` (i.e. ``team`` faces it).
-    * ``(a, _OPP_b)`` — cross pair where ``a`` is on ``team`` and ``b`` on ``opp``.
-
-    Cross pairs are summed across the two perspectives (team's gamelog and
-    opp's gamelog) to mirror the legacy unified-matrix arithmetic.
-    """
-    c_map: dict[tuple[str, str], float] = {}
-
-    for (a, b), r in _team_slice(c_same, team).items():
-        key = (a, b)
-        c_map[key] = c_map.get(key, 0.0) + r * _OFFENSIVE_PAIR_WEIGHT
-
-    for (a, b), r in _team_slice(c_same, opp).items():
-        key = (f"_OPP_{a}", f"_OPP_{b}")
-        c_map[key] = c_map.get(key, 0.0) + r * _DEFENSIVE_PAIR_WEIGHT
-
-    for (a, b), r in _team_slice(c_opp, team).items():
-        key = (a, f"_OPP_{b}")
-        c_map[key] = c_map.get(key, 0.0) + r * _OFFENSIVE_PAIR_WEIGHT
-
-    for (a, b), r in _team_slice(c_opp, opp).items():
-        # opp file convention: level 1 is opp's market, level 2 is team's market.
-        key = (b, f"_OPP_{a}")
-        c_map[key] = c_map.get(key, 0.0) + r * _OFFENSIVE_PAIR_WEIGHT
-
-    return c_map
-
-
-def _team_tables(league: str) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """A league's per-team correlation tables: its same-team pairs, then its opposing pairs."""
-    league_dir = pkg_resources.files(data) / "leagues" / league.lower()
-    tables = []
-    for name in ("corr_same_team.parquet", "corr_opposing.parquet"):
-        table = pd.read_parquet(league_dir / name)
-        table.rename_axis(["team", "market", "correlation"], inplace=True)
-        table.columns = ["R"]
-        tables.append(table)
-    return tables[0], tables[1]
 
 
 def _role_shares(league: str, stat_data) -> pd.DataFrame:
@@ -192,13 +105,13 @@ def _model_corr_map(
 ) -> dict[tuple[str, str], float]:
     """One game's token-pair correlations from the league's pair model.
 
-    Keyed as :func:`_build_game_corr_map` keys a game's, so :func:`_leg_pair_corr_boost`
-    reads either: a pair of ``position.market`` tokens, the opponent's ``_OPP_``-prefixed.
-    Two tokens of one side are a player's own two markets when they share a slot and two
-    teammates' otherwise, and both teams read the one table at full strength. A leg's role
-    (``pair_correlation.roles``) is cut from its slot and its player's trailing shares
-    through his last game before ``date``, and two teammates' link (``links``, as
-    ``pair_links.trailing`` reads it) through their last game together before it.
+    Keyed by a pair of ``position.market`` tokens, the opponent's ``_OPP_``-prefixed, as
+    :func:`_leg_pair_corr_boost` reads them. Two tokens of one side are a player's own two
+    markets when they share a slot and two teammates' otherwise, and both teams read the
+    one table at full strength. A leg's role (``pair_correlation.roles``) is cut from its
+    slot and its player's trailing shares through his last game before ``date``, and two
+    teammates' link (``links``, as ``pair_links.trailing`` reads it) through their last game
+    together before it.
     """
     latest = role_shares[role_shares["date"] < date].groupby("player").tail(1)
     shares = latest.set_index("player").drop(columns="date")
@@ -360,9 +273,9 @@ def _resolve_player_positions(league_df, league, stat_data):
     if league != "MLB":
         league_df["Player position"] = league_df["Player position"].apply(
             lambda x: (
-                _LEAGUE_POSITIONS[league][x - 1]
+                stat_data.positions[x - 1]
                 if isinstance(x, int)
-                else [_LEAGUE_POSITIONS[league][i - 1] for i in x]
+                else [stat_data.positions[i - 1] for i in x]
             )
         )
         combo_df = league_df.loc[league_df.Player.str.contains(r"\+|vs.")]
@@ -648,24 +561,16 @@ def _process_league_games(
     slice into ``corr_sink`` (when not None), and — unless the platform/league is
     parlay-ineligible — capture the game's scoring bundle into ``story_sink``
     (when not None) and beam-search parlays onto ``parlay_df`` (returned). A game's
-    correlations come from the league's pair table where it has one, else from its
-    per-team tables.
+    correlations come from the league's pair table (:func:`_model_corr_map`).
     """
-    table = pair_correlation.tables().get(league)
-    if table is None:
-        c_same, c_opp = _team_tables(league)
-    else:
-        role_shares = _role_shares(league, stat_data)
-        links = _links(league, stat_data)
+    table = pair_correlation.tables()[league]
+    role_shares = _role_shares(league, stat_data)
+    links = _links(league, stat_data)
     # Listed up front so the bar has a total.
     for game_df, team, opp, date in tqdm(
         list(_game_frames(league_df)), desc=f"Checking {league} games", unit="game"
     ):
-        c_map = (
-            _build_game_corr_map(team, opp, c_same, c_opp)
-            if table is None
-            else _model_corr_map(game_df, date, league, table, role_shares, links)
-        )
+        c_map = _model_corr_map(game_df, date, league, table, role_shares, links)
         game_df.reset_index(drop=True, inplace=True)
         game_dict = game_df.to_dict("index")
         pool = _select_bet_offers(game_df)
@@ -743,10 +648,9 @@ def find_correlation(
 ):
     """Annotate offers with correlation info and build parlay candidates.
 
-    Groups scored offers by game, reads each game's leg-pair correlations (the league's
-    pair table, else its per-team parquets), computes pairwise boost modifiers, fills
-    ``Corr Same`` / ``Corr Opp`` columns, and calls :func:`beam_search_parlays` for each
-    game.
+    Groups scored offers by game, reads each game's leg-pair correlations from the
+    league's pair table, computes pairwise boost modifiers, fills ``Corr Same`` /
+    ``Corr Opp`` columns, and calls :func:`beam_search_parlays` for each game.
 
     Args:
         offers: List of scored offer dicts from :func:`process_offers`.

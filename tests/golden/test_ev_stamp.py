@@ -349,7 +349,9 @@ def test_find_correlation_carries_the_stamp_and_builds_entries_from_it(monkeypat
         {("WNBA", "PTS", "2026-05-08"): _rungs([("Aja Wilson", "dk", 22.5, 0.60, 10)])}
     )
     stamp_records(records, "Underdog", SCORED_AT, ladder)
-    stats = {"WNBA": _stats_for([leg["Player"] for leg in records], "MIN short", "USG_PCT short")}
+    stats = {
+        "WNBA": _stats_for("WNBA", [leg["Player"] for leg in records], "MIN short", "USG_PCT short")
+    }
 
     def search(slate):
         return find_correlation(slate, stats, "Underdog", contest_variant="power")
