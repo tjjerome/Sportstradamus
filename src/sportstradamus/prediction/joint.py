@@ -2,7 +2,7 @@
 
 Σ is assembled in ``correlation.py`` as ``GameArrays``; joint slip pricing is
 consumed only through :func:`parlay_payout_prob`, and a pair's chance through
-:func:`pair_joint` (``pair_correlation.fit`` reads its two pieces, :func:`pair_excess`
+:func:`pair_joint` (``training.pair_table.fit`` reads its two pieces, :func:`pair_excess`
 and :func:`bivariate_density`).
 """
 
@@ -79,7 +79,7 @@ def pair_excess(a: np.ndarray, b: np.ndarray, rho: np.ndarray) -> np.ndarray:
 
     Plackett's identity: :func:`bivariate_density` integrated over the correlation from 0 to
     ``rho``. The three arrays broadcast, so a game's leg-by-leg matrix (:func:`pair_joint`)
-    and a run of separate pairs (``pair_correlation.fit``) read one rule.
+    and a run of separate pairs (``training.pair_table.fit``) read one rule.
     """
     r = rho[..., None] * _PAIR_NODES
     return rho * (bivariate_density(a[..., None], b[..., None], r) @ _PAIR_WEIGHTS)

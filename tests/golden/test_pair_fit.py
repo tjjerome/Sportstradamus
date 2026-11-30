@@ -15,7 +15,7 @@ from sportstradamus.helpers.io import market_file_slug
 from sportstradamus.prediction import pair_correlation
 from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, pair_links
 from sportstradamus.training import cli as training_cli
-from sportstradamus.training import pair_fit
+from sportstradamus.training import pair_fit, pair_table
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
 from tests.golden.test_training_cli_normalization import _scaffold_meditate
 
@@ -419,7 +419,7 @@ def test_the_nfls_table_on_market_pairs_is_refit_with_a_slope_on_each_shared_rol
     props["target share"] = np.where(receiver, np.repeat(np.linspace(0.1, 0.4, 40), 2), np.nan)
     monkeypatch.setattr(pair_fit, "LEAGUES_DIR", tmp_path)
     monkeypatch.setattr(pair_fit, "settled_props", lambda _stat_data: props)
-    monkeypatch.setattr(pair_correlation, "MIN_SLOPE_PAIRS", 30)
+    monkeypatch.setattr(pair_table, "MIN_SLOPE_PAIRS", 30)
 
     pair_fit.refit(StatsNFL())
 
@@ -665,7 +665,7 @@ def test_a_league_with_a_link_is_refit_with_a_slope_on_each_linked_market_pair(
     monkeypatch.setattr(
         pair_fit.pair_links, "trailing", lambda *args: read.append(args[:2]) or links
     )
-    monkeypatch.setattr(pair_correlation, "MIN_SLOPE_PAIRS", 30)
+    monkeypatch.setattr(pair_table, "MIN_SLOPE_PAIRS", 30)
 
     pair_fit.refit(stats())
 

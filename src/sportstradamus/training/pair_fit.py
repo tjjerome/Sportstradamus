@@ -2,7 +2,7 @@
 
 Every settled prop the cached training matrices hold at a posted line (a sportsbook's or an
 app's) is paired with every other such prop of its game: two markets of one player, two
-teammates, two opponents. ``pair_correlation.fit`` estimates the league's table from those
+teammates, two opponents. ``pair_table.fit`` estimates the league's table from those
 pairs, counted (``pair_counts``). In a league ``pair_correlation.ROLE_SHARES`` names, the role
 cells it names take a slope on side b's trailing share; in a league
 ``pair_correlation.LINK_MARKETS`` names, two teammates' legs of the linked markets take a slope
@@ -31,6 +31,7 @@ from sportstradamus.helpers.training_quotes import PRICED_AUTHENTICITY
 from sportstradamus.prediction import pair_correlation
 from sportstradamus.stats import Stats, pair_links
 from sportstradamus.stats.base import is_mlb_pitcher_market
+from sportstradamus.training import pair_table
 from sportstradamus.training.markets import ALL_MARKETS
 
 # A table's values are written to this many places: a correlation moves under 1e-4.
@@ -155,7 +156,7 @@ def _lineup_slots(props: pd.DataFrame) -> pd.Series:
 def settled_pairs(props: pd.DataFrame, league: str) -> pd.DataFrame:
     """Every pair of one game's props, one row a pair.
 
-    ``pair_counts`` counts them for ``pair_correlation.fit`` and ``fit_share_slopes`` takes them
+    ``pair_counts`` counts them for ``pair_table.fit`` and ``fit_share_slopes`` takes them
     uncounted. Side a is the leg with the smaller ``(role, market)``, the order
     ``pair_correlation.correlation`` reads a pair in. ``share_b`` is the side-b player's role
     share where ``ROLE_SHARES`` names one for the pair's scope and roles, blank elsewhere;
@@ -201,7 +202,7 @@ def settled_pairs(props: pd.DataFrame, league: str) -> pd.DataFrame:
 
 
 def pair_counts(props: pd.DataFrame, league: str) -> pd.DataFrame:
-    """Every pair of one game's props, counted, as ``pair_correlation.fit`` takes them.
+    """Every pair of one game's props, counted, as ``pair_table.fit`` takes them.
 
     A pair's outcome chance depends only on its scope and each side's role, market, chance and
     outcome, so one row a support point of those, with ``n`` the pairs that landed there, loses
@@ -270,16 +271,16 @@ def refit(stat_data: Stats) -> None:
     league = stat_data.league
     props = settled_props(stat_data)
     counts = pair_counts(props, league)
-    table = pair_correlation.fit(counts)
+    table = pair_table.fit(counts)
     if league in pair_correlation.ROLE_SHARES:
         pairs = settled_pairs(props, league)
-        table["slopes"] = pair_correlation.fit_share_slopes(table, pairs, league)
+        table["slopes"] = pair_table.fit_share_slopes(table, pairs, league)
     if league in pair_correlation.LINK_MARKETS:
         # From disk, as ``settled_props`` reads it.
         log = read_gamelog(league.lower())["gamelog"]
         links = pair_links.trailing(league, log, stat_data.log_strings)
         linked = linked_pairs(props, league, links)
-        table["slopes"] = pair_correlation.fit_link_slopes(table, linked)
+        table["slopes"] = pair_table.fit_link_slopes(table, linked)
     by_scope = counts.groupby("scope")["n"].sum()
     fitted = {
         "from": props["date"].min(),
