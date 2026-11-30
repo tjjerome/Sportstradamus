@@ -132,6 +132,7 @@ def test_pipeline_smoke(
 
     monkeypatch.setattr(training_cli, "fit_book_weights", lambda *a, **kw: {})
     monkeypatch.setattr(training_cli, "correlate", lambda *a, **kw: None)
+    monkeypatch.setattr(training_cli.pair_fit, "refit", lambda *a, **kw: None)
 
     train_market_calls: list[tuple[str, str]] = []
 
