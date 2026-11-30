@@ -1713,9 +1713,8 @@ def _nba_stats_with_a_gamelog() -> tuple[list[dict], _FakeStats]:
 
 
 def test_find_correlation_reads_the_link_two_teammates_have_on_record(monkeypatch) -> None:
-    """A league whose link is kept slopes two teammates' legs on the link its store gives
-    through its gamelog: the NBA fixture stands in, its assists and points linked."""
-    monkeypatch.setitem(pair_correlation.LINK_MARKETS, "NBA", frozenset({"AST", "PTS"}))
+    """A league with a link slopes two teammates' legs on the link its store gives through its
+    gamelog: the NBA's, from the assists leg's player to the scorer."""
     table = {
         "pairs": {"team|AST|PTS": 0.1},
         "cells": {},
@@ -1752,9 +1751,9 @@ def test_find_correlation_reads_the_link_two_teammates_have_on_record(monkeypatc
     assert read == [("NBA", True, True)]
 
 
-def test_find_correlation_reads_no_link_in_a_league_whose_link_was_not_kept(monkeypatch) -> None:
-    """The NBA's pass did not clear its held-out read (docs/handoffs/pair-correlation.md §5):
-    its store is not read."""
+def test_find_correlation_reads_no_link_in_a_league_without_one(monkeypatch) -> None:
+    """A league ``LINK_MARKETS`` does not name has no store to read: the NBA fixture stands in."""
+    monkeypatch.delitem(pair_correlation.LINK_MARKETS, "NBA")
     monkeypatch.setattr(
         pair_correlation, "tables", lambda: {"NBA": {"pairs": {"team|AST|PTS": 0.1}, "cells": {}}}
     )

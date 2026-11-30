@@ -521,17 +521,71 @@ def test_a_linked_pair_is_two_teammates_legs_of_linked_markets_with_their_link_g
     assert set(linked["scope"]) == {"team"}
 
 
-def test_a_league_whose_link_is_kept_is_refit_with_a_slope_on_each_linked_market_pair(
-    tmp_path, monkeypatch
+def test_the_nbas_linked_pairs_are_a_passers_assists_beside_a_teammates_scoring():
+    """Read from the passer to the scorer. Two scorers, two passers and a rebounder are no
+    linked pair, whatever their link; a passer and a scorer with none on record is dropped."""
+    props = _game(
+        [
+            ("IND", "Tyrese Haliburton", "AST", 0.5, True),
+            ("IND", "Pascal Siakam", "PTS", 0.45, True),
+            ("IND", "Aaron Nesmith", "FG3M", 0.4, False),
+            ("IND", "Andrew Nembhard", "AST", 0.55, False),
+            ("IND", "Bennedict Mathurin", "PTS", 0.35, False),
+            ("IND", "Myles Turner", "REB", 0.6, True),
+        ],
+        "",
+    )
+    feeds = pd.DataFrame(
+        [
+            ("Tyrese Haliburton", "Pascal Siakam", DATES[0], 1.2),
+            ("Pascal Siakam", "Tyrese Haliburton", DATES[0], 0.3),
+            ("Tyrese Haliburton", "Aaron Nesmith", DATES[0], 0.8),
+            ("Tyrese Haliburton", "Andrew Nembhard", DATES[0], 0.6),
+            ("Tyrese Haliburton", "Myles Turner", DATES[0], 0.9),
+            ("Pascal Siakam", "Bennedict Mathurin", DATES[0], 0.5),
+        ],
+        columns=["one", "two", "date", "link"],
+    )
+
+    linked = pair_fit.linked_pairs(props, "NBA", feeds)
+
+    landed = sorted(
+        zip(linked["player_a"], linked["market_a"], linked["player_b"], linked["link"], strict=True)
+    )
+    assert landed == [
+        ("Tyrese Haliburton", "AST", "Aaron Nesmith", 0.8),
+        ("Tyrese Haliburton", "AST", "Pascal Siakam", 1.2),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("stats", "rows", "role", "key"),
+    [
+        pytest.param(
+            StatsNHL,
+            [("TOR", "Auston Matthews", "goals"), ("TOR", "William Nylander", "points")],
+            "F1",
+            "team|goals|points",
+            id="NHL",
+        ),
+        pytest.param(
+            StatsNBA,
+            [("NYK", "Jalen Brunson", "AST"), ("NYK", "Josh Hart", "PTS")],
+            "",
+            "team|AST|PTS",
+            id="NBA",
+        ),
+    ],
+)
+def test_a_league_with_a_link_is_refit_with_a_slope_on_each_linked_market_pair(
+    stats, rows, role, key, tmp_path, monkeypatch
 ):
-    """Forty games of two linemates, their link climbing game on game."""
-    props = _forty_games(
-        [("TOR", "Auston Matthews", "goals"), ("TOR", "William Nylander", "points")], "F1"
-    )
+    """Forty games of two teammates, their link climbing game on game."""
+    props = _forty_games(rows, role)
     days = props["date"].unique()
-    links = _links(
-        [("Auston Matthews", "William Nylander", date, day / 10) for day, date in enumerate(days)]
-    )
+    (_, one, _), (_, two, _) = rows
+    links = _links([(one, two, date, day / 10) for day, date in enumerate(days)])
+    league = stats.__name__.removeprefix("Stats")
     monkeypatch.setattr(pair_fit, "LEAGUES_DIR", tmp_path)
     monkeypatch.setattr(pair_fit, "settled_props", lambda _stat_data: props)
     monkeypatch.setattr(pair_fit, "read_gamelog", lambda _league: {"gamelog": "the gamelog"})
@@ -539,31 +593,13 @@ def test_a_league_whose_link_is_kept_is_refit_with_a_slope_on_each_linked_market
     monkeypatch.setattr(
         pair_fit.pair_links, "trailing", lambda *args: read.append(args[:2]) or links
     )
-    monkeypatch.setattr(pair_correlation, "tables", lambda: {"NHL": {"pairs": {}, "cells": {}}})
+    monkeypatch.setattr(pair_correlation, "tables", lambda: {league: {"pairs": {}, "cells": {}}})
     monkeypatch.setattr(pair_correlation, "MIN_SLOPE_PAIRS", 30)
 
-    pair_fit.refit(StatsNHL())
+    pair_fit.refit(stats())
 
-    table = json.loads((tmp_path / "nhl" / "corr_pairs.json").read_text())["table"]
+    table = json.loads((tmp_path / league.lower() / "corr_pairs.json").read_text())["table"]
     # The first game has no link going into it: 39 pairs carry one.
-    assert table["slopes"].keys() == {"team|goals|points"}
-    center = table["slopes"]["team|goals|points"]["center"]
-    assert center == pytest.approx(np.mean(np.arange(39) / 10))
-    assert read == [("NHL", "the gamelog")]
-
-
-def test_a_league_whose_link_was_not_kept_is_refit_without_reading_one(tmp_path, monkeypatch):
-    """The NBA's pass did not clear its held-out read (docs/handoffs/pair-correlation.md §5)."""
-    props = _forty_games([("NYK", "Jalen Brunson", "AST"), ("NYK", "Josh Hart", "PTS")], "")
-    monkeypatch.setattr(pair_fit, "LEAGUES_DIR", tmp_path)
-    monkeypatch.setattr(pair_fit, "settled_props", lambda _stat_data: props)
-    monkeypatch.setattr(pair_fit, "read_gamelog", lambda _league: {"gamelog": "the gamelog"})
-    trailing = MagicMock(return_value=_links([]))
-    monkeypatch.setattr(pair_fit.pair_links, "trailing", trailing)
-    monkeypatch.setattr(pair_correlation, "tables", lambda: {"NBA": {"pairs": {}, "cells": {}}})
-
-    pair_fit.refit(StatsNBA())
-
-    table = json.loads((tmp_path / "nba" / "corr_pairs.json").read_text())["table"]
-    assert table.keys() == {"pairs", "cells"}
-    trailing.assert_not_called()
+    assert table["slopes"].keys() == {key}
+    assert table["slopes"][key]["center"] == pytest.approx(np.mean(np.arange(39) / 10))
+    assert read == [(league, "the gamelog")]

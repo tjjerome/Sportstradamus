@@ -195,20 +195,21 @@ def pair_counts(props: pd.DataFrame, league: str) -> pd.DataFrame:
 def linked_pairs(props: pd.DataFrame, league: str, links: pd.DataFrame) -> pd.DataFrame:
     """The settled pairs a league's link slopes fit on, each with its link going into its game.
 
-    A pair is two teammates' legs of markets ``pair_correlation.LINK_MARKETS`` names, and its
-    link the two players' last row of ``links`` dated before the game. A pair with none is left
-    out. The pairs are built a date at a time from the linked markets' props alone.
+    A pair is two teammates' legs, side a's of a leading market and side b's of a following one
+    (``pair_correlation.LINK_MARKETS``), and its link the last row of ``links`` from side a's
+    player to side b's dated before the game. A pair with none is left out. The pairs are built
+    a date at a time from the linked markets' props alone.
 
     Args:
         props: The league's settled props (``settled_props``).
         league: Their league.
-        links: Its teammates' links through each game together, in both orders
-            (``pair_links.trailing``).
+        links: Its teammates' links through each game together (``pair_links.trailing``).
 
     Returns:
         ``settled_pairs``' columns, the game's ``date`` and the pair's ``link``, one row a pair.
     """
-    linked_props = props[props["market"].isin(pair_correlation.LINK_MARKETS[league])]
+    leads, follows = pair_correlation.LINK_MARKETS[league]
+    linked_props = props[props["market"].isin(leads | follows)]
     pairs = pd.concat(
         [
             settled_pairs(props_of_day, league).assign(date=day)
@@ -216,7 +217,9 @@ def linked_pairs(props: pd.DataFrame, league: str, links: pd.DataFrame) -> pd.Da
         ],
         ignore_index=True,
     )
-    pairs = pairs[pairs["scope"] == "team"]
+    pairs = pairs[
+        (pairs["scope"] == "team") & pairs["market_a"].isin(leads) & pairs["market_b"].isin(follows)
+    ]
     read = links.rename(columns={"one": "player_a", "two": "player_b"})
     linked = pd.merge_asof(
         pairs.assign(date=pd.to_datetime(pairs["date"])).sort_values("date"),

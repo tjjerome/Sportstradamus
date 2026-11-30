@@ -629,8 +629,26 @@ def test_fit_kind_groups_gives_no_slope(n: int, drawn: dict):
 
 def test_every_linked_market_is_its_leagues_and_its_links_are_collected():
     assert pair_correlation.LINK_MARKETS.keys() <= set(pair_links.LEAGUES)
-    for league, markets in pair_correlation.LINK_MARKETS.items():
-        assert markets <= set(ALL_MARKETS[league])
+    for league, (leads, follows) in pair_correlation.LINK_MARKETS.items():
+        assert leads | follows <= set(ALL_MARKETS[league])
+
+
+def test_a_link_runs_from_its_leading_markets_leg_whichever_order_the_legs_come_in():
+    """The NBA's link is the passes from the assists leg's player to the scorer, not back."""
+    passer, scorer = Leg("", "AST", {}, "Tyrese Haliburton"), Leg("", "PTS", {}, "Pascal Siakam")
+    feeds = {
+        ("Tyrese Haliburton", "Pascal Siakam"): 1.2,
+        ("Pascal Siakam", "Tyrese Haliburton"): 0.3,
+    }
+    table = {
+        "pairs": {"team|AST|PTS": 0.02},
+        "cells": {},
+        "slopes": {"team|AST|PTS": {"center": 0.45, "slope": 0.07}},
+    }
+
+    for one, other in ((passer, scorer), (scorer, passer)):
+        found = pair_correlation.correlation(table, "NBA", "team", one, other, feeds)
+        assert found == pytest.approx(_rho(0.02 + 0.07 * (1.2 - 0.45)))
 
 
 def test_a_linked_pair_moves_off_its_table_constant_by_its_slope_on_the_link():

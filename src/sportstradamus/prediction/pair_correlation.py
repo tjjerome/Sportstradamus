@@ -80,14 +80,19 @@ SHARE_COLUMNS = {"NFL": sorted(set(ROLE_SHARES["NFL"].values())), "NHL": ["power
 # unit plays about half of it or more, the second a sixth or more.
 PP_FIRST = 0.45
 PP_SECOND = 0.15
-# Per league, the markets whose two teammates' legs read a slope on their link
-# (``stats.pair_links.trailing``), any two of them, a market with itself among them. The NHL's
-# shared goal cleared its held-out read; the NBA's pass did not (docs/handoffs/pair-correlation.md
-# §5, "The links").
-LINK_MARKETS = {
-    "NHL": frozenset(
-        {"assists", "goals", "points", "powerPlayPoints", "skater fantasy points underdog"}
-    )
+# Per league, the (leading, following) markets: two teammates' legs read a slope on their link
+# (``stats.pair_links.trailing``) when side a's market leads and side b's follows, the link read
+# from side a's player to side b's. The NHL's, the goals two linemates shared off the power play,
+# joins any two of its point markets. The NBA's, the passes from one teammate to another, runs
+# from the assists leg's player to the scorer: with the NBA's one role, "AST" sorts to side a.
+# The NHL's cleared its held-out read; the NBA's read neutral and the owner kept it
+# (docs/handoffs/pair-correlation.md §5, "The links").
+_NHL_POINTS = frozenset(
+    {"assists", "goals", "points", "powerPlayPoints", "skater fantasy points underdog"}
+)
+LINK_MARKETS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "NBA": (frozenset({"AST"}), frozenset({"FG3M", "PTS"})),
+    "NHL": (_NHL_POINTS, _NHL_POINTS),
 }
 # A fitted coefficient stops this far from zero. Pairs that always agree (one player's two
 # fantasy scores) have no finite best constant; past this, tanh moves a correlation under 0.005.
@@ -236,8 +241,9 @@ def correlation(
             for two opponents.
         one: A leg.
         other: The other leg.
-        links: Each pair of teammates' link going into the game, by ``(player, teammate)`` in
-            both orders (``stats.pair_links.trailing``); may be empty.
+        links: Each pair of teammates' link going into the game, by ``(player, teammate)``
+            (``stats.pair_links.trailing``), read from side a's player to side b's; may be
+            empty.
 
     Returns:
         A correlation within ``RHO_MAX`` of zero: 0.0 for a pair the table does not name.

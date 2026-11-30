@@ -2048,7 +2048,17 @@
     "team|TOV|fantasy points prizepicks": -0.008,
     "team|fantasy points prizepicks|fantasy points prizepicks": -0.0122
    },
-   "cells": {}
+   "cells": {},
+   "slopes": {
+    "team|AST|FG3M": {
+     "center": 0.464,
+     "slope": 0.0458
+    },
+    "team|AST|PTS": {
+     "center": 0.4619,
+     "slope": 0.0652
+    }
+   }
   },
   "NHL": {
    "pairs": {

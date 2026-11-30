@@ -1,8 +1,9 @@
 # Lane brief — pair correlation: a pair table for every league
 
 > Status: ACTIVE. Built: the NFL's, NHL's and NBA's tables, served and refit weekly; the
-> NBA's and NHL's play-by-play links, collected nightly; and the NHL's slopes on its link (the
-> NBA's link did not clear its read). Queued, in order: MLB and the WNBA, then the NFL's review.
+> NBA's and NHL's play-by-play links, collected nightly; and both leagues' slopes on their links
+> (the NBA's read neutral and the owner kept it). Queued, in order: MLB and the WNBA, then the
+> NFL's review.
 
 ## 1. Mission
 
@@ -79,9 +80,9 @@ One build serves every league.
    `stats/pair_links.py` makes both pulls as `reflect`'s last step: a night's games take about
    20 seconds for the two leagues (0.75 s an NBA game, 0.5 s an NHL game, measured on the dev
    box), so they run nightly (decision 4; [OPERATIONS.md](../OPERATIONS.md) has the backfill).
-   The tables came first, the NHL's with its unit role and the NBA's on its market pairs. The
-   NHL's link passed its keep test and slopes its point markets (`LINK_MARKETS`); the NBA's did
-   not, and its pull keeps running for a read on another form (§5).
+   The tables came first, the NHL's with its unit role and the NBA's on its market pairs. Both
+   links slope their markets (`LINK_MARKETS`): the NHL's passed its keep test, and the NBA's
+   read neutral and the owner kept it (§5).
 4. **Serving** keeps its lookup: the cell, else its market pair's constant, else zero. A
    league with a table stops reading its per-team tables. When all five have one,
    `_build_game_corr_map`, `_team_tables` and the per-team parquets retire with the 0.75 / 0.25
@@ -174,9 +175,9 @@ pair of the 33 board dates, against the same table with no slope. A league's lin
 only if that interval sits wholly below zero; its table ships without slopes otherwise. Each
 read reports its slopes and the share of their pair-games that found a link.
 
-**Results.** The NHL's link is kept and the NBA's is not, on slopes fitted before October 2026
-over the accepted tables' constants (the lane folder's `out/read_link_nhl_b1001.txt` and
-`out/read_link_nba_b1001.txt`):
+**Results.** The NHL's link clears its line and the NBA's reads neutral, on slopes fitted
+before October 2026 over the accepted tables' constants (the lane folder's
+`out/read_link_nhl_b1001.txt` and `out/read_link_nba_b1001.txt`):
 
 | | NHL | NBA |
 |---|---|---|
@@ -187,11 +188,16 @@ over the accepted tables' constants (the lane folder's `out/read_link_nhl_b1001.
 
 The NHL's slopes, refit on every priced prop, are in `data/config/pair_correlation.json`: 15
 market pairs (skater fantasy points with itself joins), from 2.7 M linked pairs of 4.1 M; the
-refit takes 81 s at a 3.9 GB peak on the dev box, against 42 s and 1.5 GB without. The NBA's
-table ships without slopes. The NHL's money replay on the same dates
-(`out/money_nhl_link_b1001.txt`), reported and deciding nothing: with its slopes the table
-claims 1.039, pays 1.003 and returns 1.023 [0.951, 1.100] at no leg luck; less the table
-without slopes, +0.007 [−0.018, +0.035] at no leg luck and −0.006 [−0.038, +0.031] paid.
+refit takes 81 s at a 3.9 GB peak on the dev box, against 42 s and 1.5 GB without. The NHL's
+money replay on the same dates (`out/money_nhl_link_b1001.txt`), reported and deciding nothing:
+with its slopes the table claims 1.039, pays 1.003 and returns 1.023 [0.951, 1.100] at no leg
+luck; less the table without slopes, +0.007 [−0.018, +0.035] at no leg luck and −0.006
+[−0.038, +0.031] paid.
+
+The owner kept the NBA's slopes on 2026-11-30, a neutral read counting as a keep. Refit the
+same way, they read +0.065 (assists with points) and +0.046 (assists with threes), from 131,402
+linked pairs of 138,919; the link adds 3 s to a 23 s refit at a 1.0 GB peak, and 0.9 s to a
+prophecize run, which reads each league's links once (the NHL's take 3.3 s).
 
 **MLB** is accepted on held-out seasons of real-line pairs, its boards being months away; the
 **WNBA**'s table did not beat no correlation on its two seasons and is re-read on the NBA's
