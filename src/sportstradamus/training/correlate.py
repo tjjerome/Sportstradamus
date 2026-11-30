@@ -76,10 +76,10 @@ _TEAMS_PER_GAME: int = 2
 _MIN_CORR_DIMENSIONS: int = 2
 
 # _TRACKED_STATS groups markets by correlation role (NBA/WNBA by position,
-# other leagues flat) for matrix stratification -- a different concept from
-# training.markets.ALL_MARKETS (the flat per-league model-training list). The
-# two deliberately share only incidental scoring-stat windows; DRY-merging them
-# would couple unrelated configs, so the duplicate-code check is silenced here.
+# other leagues flat) -- a different concept from training.markets.ALL_MARKETS
+# (the flat per-league model-training list). The two deliberately share only
+# incidental scoring-stat windows; DRY-merging them would couple unrelated
+# configs, so the duplicate-code check is silenced here.
 # pylint: disable=duplicate-code
 _TRACKED_STATS: dict[str, dict] = {
     "NFL": {
@@ -471,12 +471,10 @@ def _corr_outputs_present(league: str) -> bool:
     than it should have.
     """
     league_dir = pkg_resources.files(data) / "leagues" / league.lower()
+    summary_path = league_dir / "corr_market_summary.parquet"
     metadata_path = league_dir / "corr_metadata.json"
-    for name in ("corr_market_summary.parquet", "corr_metadata.json"):
-        if not (league_dir / name).is_file():
-            return False
     raw_filepath = pkg_resources.files(data) / "training_data" / f"{league}_corr.parquet"
-    if not raw_filepath.is_file():
+    if not (summary_path.is_file() and metadata_path.is_file() and raw_filepath.is_file()):
         return False
     try:
         expected_rows = json.loads(metadata_path.read_text())["total_team_game_observations"]
@@ -486,7 +484,6 @@ def _corr_outputs_present(league: str) -> bool:
 
 
 def _cache_key_matches(league: str, cache_key: dict) -> bool:
-    """Return True when the prior metadata's cache_key equals the current one."""
     metadata_path = pkg_resources.files(data) / "leagues" / league.lower() / "corr_metadata.json"
     try:
         prior = json.loads(metadata_path.read_text())
@@ -651,15 +648,13 @@ def _build_team_game_records(
     return records
 
 
-def _pairwise_spearman_with_overlap(
-    team_matrix: pd.DataFrame,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
+def _pairwise_spearman_with_overlap(stat_matrix: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Vectorized pairwise Spearman correlation + integer pairwise overlap.
 
     Roughly equivalent to:
 
-        corr = team_matrix.corr(method="spearman")
-        overlap = team_matrix.notna().astype(int).T @ team_matrix.notna().astype(int)
+        corr = stat_matrix.corr(method="spearman")
+        overlap = stat_matrix.notna().astype(int).T @ stat_matrix.notna().astype(int)
 
     but ~30–50× faster: a single rank pass per column, then three matrix
     products (``M.T @ M``, ``X.T @ M``, ``X.T @ X``) yield every pairwise
@@ -675,16 +670,16 @@ def _pairwise_spearman_with_overlap(
     relative to the prior pandas-based output.
 
     Args:
-        team_matrix: Per-team stat values, one row per game. NaN means the
-            stat was not observed in that game.
+        stat_matrix: Stat values, one row per game: one team's games, or every
+            team's stacked. NaN means the stat was not observed in that game.
 
     Returns:
-        ``(corr, overlap)`` — both square, indexed by ``team_matrix.columns``.
+        ``(corr, overlap)`` — both square, indexed by ``stat_matrix.columns``.
         ``overlap`` is integer (number of shared rows per pair); ``corr`` is
         float Spearman with the diagonal pinned to 1.0.
     """
-    cols = list(team_matrix.columns)
-    ranks = team_matrix.rank(method="average").values  # NaN preserved
+    cols = list(stat_matrix.columns)
+    ranks = stat_matrix.rank(method="average").values  # NaN preserved
     present = ~np.isnan(ranks)
     M = present.astype(np.float64)
     X = np.where(present, ranks, 0.0)
@@ -857,7 +852,7 @@ def _same_slot_pairs(team, c_remap: pd.DataFrame, overlap: pd.DataFrame) -> pd.D
     )
 
 
-def _correlate_teams(matrix_for_corr):
+def _correlate_teams(matrix_for_corr: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, int]]:
     same_player_frames: list[pd.DataFrame] = []
     per_team_obs: dict[str, int] = {}
 
