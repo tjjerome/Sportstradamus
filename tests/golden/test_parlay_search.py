@@ -714,7 +714,7 @@ def test_leg_boost_payout_applies_the_pair_modifier_on_the_monte_carlo_path() ->
     product apart, so a taxed stack prices at its modifier product times the untaxed price.
 
     Three legs at multiplier 1.0, so the fused boost is the pair product alone: three pairs
-    at 0.8. The Flex curve routes to the unseeded 50k-draw sampler, hence the loose
+    at 0.8. The Flex curve routes to the 50k-draw Monte-Carlo sampler, hence the loose
     tolerance against the 0.8 ** 3 = 0.512 ratio.
     """
     g = _beam_inputs()["g"]
@@ -985,9 +985,8 @@ def test_sleeper_flex_bypasses_boost_product_mechanism() -> None:
 
     ``Boost`` (== the Flex-curve payout, a pure function of devigged_p/flex_k
     with zero dependence on M/boost) is the exact, deterministic proof.
-    ``Model EV`` is a Monte-Carlo estimate re-sampled fresh (unseeded) on
-    every call -- pre-existing behavior, not something this stage changes --
-    so it's checked only loosely, as a sanity bound against a real bug.
+    ``Model EV`` is a 50k-draw Monte-Carlo estimate, so it's checked only
+    loosely, as a sanity bound against a real bug.
     """
     res_neutral = beam_search_parlays(**_sleeper_flex_beam_inputs(m_pair=1.0))
     res_bumped = beam_search_parlays(**_sleeper_flex_beam_inputs(m_pair=1.05))
@@ -1029,8 +1028,8 @@ def test_sleeper_flex_ignores_push_probability_by_design() -> None:
     K(n,k)-at-push-reduced-size extrapolation this would otherwise require.
 
     ``Boost`` is the exact, deterministic proof (_sleeper_flex_payout never
-    even receives p_push). ``Model EV`` is a Monte-Carlo estimate re-sampled
-    fresh (unseeded) on every call, so it's checked only loosely.
+    even receives p_push). ``Model EV`` is a 50k-draw Monte-Carlo estimate, so
+    it's checked only loosely.
     """
     res_no_push = beam_search_parlays(**_sleeper_flex_beam_inputs(p_push_leg0=0.0))
     res_with_push = beam_search_parlays(**_sleeper_flex_beam_inputs(p_push_leg0=0.3))

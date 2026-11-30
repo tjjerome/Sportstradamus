@@ -77,8 +77,8 @@ class Leg(NamedTuple):
 class Slope(TypedDict):
     """What a value away from ``center`` adds to eta.
 
-    A role group's or role cell's slope reads side b's ``share``; a linked market pair's, with
-    no ``share``, reads the pair's link.
+    A role cell's slope reads side b's ``share``; a linked market pair's, with no ``share``,
+    reads the pair's link.
     """
 
     share: NotRequired[str]
@@ -190,10 +190,10 @@ def correlation(
     a, b = sorted((one, other), key=lambda leg: (leg.role, leg.market))
     cell = f"{scope}|{a.role}|{a.market}|{b.role}|{b.market}"
     low, high = sorted((a.market, b.market))
-    key = f"{scope}|{low}|{high}"
-    eta = table["cells"].get(cell, table["pairs"].get(key, 0.0))
+    pair = f"{scope}|{low}|{high}"
+    eta = table["cells"].get(cell, table["pairs"].get(pair, 0.0))
     slopes = table.get("slopes", {})
-    slope = slopes.get(cell, slopes.get(key))
+    slope = slopes.get(cell, slopes.get(pair))
     if slope is None:
         return RHO_MAX * math.tanh(eta)
     if "share" in slope:

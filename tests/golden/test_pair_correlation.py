@@ -15,9 +15,7 @@ from sportstradamus.training import pair_table
 from sportstradamus.training.markets import ALL_MARKETS
 
 QB_YARDS = Leg("QB", "passing yards", {})
-QB_ATTEMPTS = Leg("QB", "attempts", {})
 WR_YARDS = Leg("WR", "receiving yards", {})
-WR_CATCHES = Leg("WR", "receptions", {})
 FIRST_ASSISTS = Leg("F1", "assists", {})
 FIRST_POINTS = Leg("F1", "points", {})
 SECOND_ASSISTS = Leg("F2", "assists", {})
