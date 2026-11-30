@@ -15,7 +15,8 @@ PAYOUT_CLIP_HI: float = 100.0
 
 # Monte-Carlo sample count for the push-aware copula (audit follow-up).
 _PUSH_MC_SAMPLES: int = 50_000
-# The seed of a slip's random draws, the push-aware copula's samples and ``mvn.cdf``'s
+
+# The seed of a slip's two random draws, the push-aware copula's samples and ``mvn.cdf``'s
 # quasi-random points (``joint.parlay_payout_prob``), so a slip prices the same on every run:
 # unseeded, a board's parlay EVs moved about .003 between two runs on the same inputs.
 PRICING_SEED: int = 0

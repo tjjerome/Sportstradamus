@@ -1,8 +1,8 @@
 """Behavior guards for ``prediction/correlation.py`` — the parlay-core half-2
 decomposition of :func:`find_correlation`.
 
-Two complementary fixtures, because the function has two output halves with
-different determinism:
+Two complementary fixtures, because the function has two output halves, one exact and
+one an estimate from random draws:
 
 * **offer_df correlation columns** are a pure function of the c_map, the game's pool
   and each leg's lead chance — fully deterministic for a *fixed* c_map. The real NBA offer
@@ -14,12 +14,11 @@ different determinism:
   columns (``Books P``, ``K``, ``Player position``) are reconstructed in :func:`_nba_offers`.
 
 * **parlay_df** depends on ``beam_search_parlays`` → SciPy's multivariate-normal
-  CDF, which uses a randomized (unseeded) Genz–Bretz estimator whenever the leg
-  correlation submatrix of three or more legs is non-diagonal — so exact parlay EVs are *not*
-  reproducible run to run. We therefore only assert parlay-assembly *structure*
-  (non-empty, well-formed columns, plausible bet sizes) on a synthetic WNBA
-  slate. The parlay engine's numeric output is pinned separately, on identity
-  correlation, by ``tests/golden/test_parlay_search.py``
+  CDF and the push-aware sampler, estimates from random draws that ``PRICING_SEED`` fixes,
+  so an exact parlay EV would pin that draw, not the assembly. We therefore only assert
+  parlay-assembly *structure* (non-empty, well-formed columns, plausible bet sizes) on a
+  synthetic WNBA slate. The parlay engine's numeric output is pinned separately, on
+  identity correlation, by ``tests/golden/test_parlay_search.py``
   (``test_beam_search_keeps_each_sizes_best_entries_by_fitted_value``).
 
 The kernel unit tests below (`_leg_pair_corr_boost`, `_build_correlation_matrices`)
@@ -530,7 +529,7 @@ def _wnba_offers() -> list[dict]:
 def test_find_correlation_builds_parlays_wnba() -> None:
     """find_correlation wires beam_search + assembles a well-formed parlay_df.
 
-    Structural only (parlay EVs are non-deterministic on correlated legs); the
+    Structural only (parlay EVs are estimates from random draws); the
     guard is that the assembly path runs and produces sane rows. ``legs`` (the
     P8 structured-leg schema) replaces the retired ``Leg 1..6`` / ``Legs`` /
     ``Desc`` / ``Family`` columns.
