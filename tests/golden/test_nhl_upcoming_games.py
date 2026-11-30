@@ -8,8 +8,7 @@ resolves comes back empty, as the scraper returns it. Nothing here touches the n
 
 from datetime import date
 
-from sportstradamus.stats import nhl
-from sportstradamus.stats.nhl import StatsNHL
+from sportstradamus.stats import StatsNHL, nhl
 
 _API = "https://core-api.dobbersports.com/v1"
 _TODAY = date(2026, 11, 30)
