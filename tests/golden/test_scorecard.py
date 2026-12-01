@@ -65,7 +65,6 @@ from sportstradamus.training.scorecard import (
     _make_meanyr_lookup_from_gamelog,
     _memmel_sharpe_z,
     _pred_cdf_pmf,
-    _pred_midpit,
     _pred_ppf,
     _randomized_pit_draws,
     _randomized_pit_ks,
@@ -2355,8 +2354,6 @@ def test_dispersion_diagnostics_zinb_is_finite_and_bounded():
     for v in (pit_ks, tail_pit_ks, cov50, cov80):
         assert np.isfinite(v) and 0.0 <= v <= 1.0
     assert tail_pit_ks <= pit_ks
-    pit = _pred_midpit(df, "ZINB", df["Result"].to_numpy(), strategy="baseline")
-    assert np.all((pit >= 0.0) & (pit <= 1.0))
 
 
 def test_randomized_pit_ks_collapses_count_lattice():
@@ -2377,7 +2374,8 @@ def test_randomized_pit_ks_collapses_count_lattice():
         }
     )
     assert _infer_dist_from_columns(df) == "NegBin"
-    mid_ks = _ks_uniform(_pred_midpit(df, "NegBin", y, strategy="baseline"))
+    cdf, pmf = _pred_cdf_pmf(df, "NegBin", y, strategy="baseline")
+    mid_ks = _ks_uniform(cdf - 0.5 * pmf)
     rand_ks = _randomized_pit_ks(df, "NegBin", y, strategy="baseline")
     assert rand_ks < mid_ks - 0.02  # randomization removes the discreteness inflation
     assert rand_ks < 0.05  # calibrated cell clears the gate on the fixed statistic
@@ -2388,7 +2386,7 @@ def test_randomized_pit_ks_continuous_is_deterministic_ordinary_pit():
     ``KS(F(y))`` — no draw dependence."""
     df = _skewnormal_frame(pred_scale=4.0)
     y = df["Result"].to_numpy()
-    expected = _ks_uniform(_pred_midpit(df, "SkewNormal", y, strategy="baseline"))
+    expected = _ks_uniform(_pred_cdf_pmf(df, "SkewNormal", y, strategy="baseline")[0])
     assert _randomized_pit_ks(df, "SkewNormal", y, strategy="baseline") == pytest.approx(expected)
 
 

@@ -1143,9 +1143,8 @@ def _pred_cdf_pmf(
 
     The point mass is 0 everywhere for the continuous families (SkewNormal,
     Mixture, Gamma) and the per-row probability of the realized integer for the
-    count / zero-inflated families. Shared by the mid-PIT and the randomized PIT
-    so both read the same family parameterization; the zero-inflated mixtures
-    fold the gate into both terms.
+    count / zero-inflated families. The zero-inflated mixtures fold the gate into
+    both terms.
 
     Raises:
         ValueError: If ``dist`` is unknown, or if a component sum is evaluated
@@ -1203,18 +1202,6 @@ def _pred_cdf_pmf(
             return cdf, np.where(y == 0, gate, 0.0)
         return cdf, np.zeros_like(y)
     raise ValueError(f"Unknown distribution family for PIT: {dist!r}")
-
-
-def _pred_midpit(df: pd.DataFrame, dist: str, y: np.ndarray, *, strategy: str) -> np.ndarray:
-    """Per-row mid-PIT ``F(y) − ½·P(Y=y)`` of the actual outcome ``y``.
-
-    Continuous families collapse to the ordinary PIT ``F(y)``; the count /
-    zero-inflated families subtract half the realized point mass (Czado-Gneiting-Held
-    2009). Reported alongside the coverage as a diagnostic; the gate statistic is the
-    randomized PIT (:func:`_randomized_pit_draws`), which is the lattice-exact version.
-    """
-    cdf, pmf = _pred_cdf_pmf(df, dist, y, strategy=strategy)
-    return cdf - 0.5 * pmf
 
 
 def _ks_uniform(values: np.ndarray) -> float:

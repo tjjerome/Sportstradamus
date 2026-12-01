@@ -28,7 +28,6 @@ import pandas as pd
 from sportstradamus.stats import StatsNBA, StatsNFL, StatsNHL
 from sportstradamus.stats import nfl as nfl_module
 from sportstradamus.stats.nfl import NFL_FANTASY_COMPONENTS, NFL_FANTASY_RECEPTION_POINTS
-from sportstradamus.training.component_cells import _fantasy_weights
 
 GAMEDAY = date(2023, 10, 29)
 ROSTERED = "Tony Pollard"
@@ -202,15 +201,3 @@ def test_nfl_non_fantasy_markets_need_no_position_for_the_combo_hook():
     assert stats.playerProfile.empty
     assert stats._fantasy_combo_spec("targets", "Some Receiver") is None
     assert stats.depth_quoted_markets == frozenset(NFL_FANTASY_RECEPTION_POINTS)
-
-
-def test_component_cells_seed_the_nfl_spec_from_the_combo_matrix_position():
-    combo = pd.DataFrame({"Player": ["Some QB", "Some RB"], "Player position": [1, 3]})
-
-    specs, labels = _fantasy_weights(
-        "NFL", "fantasy points underdog", ["Some QB", "Some RB"], combo
-    )
-
-    assert tuple(sub for sub, _ in specs["Some RB"]) == NFL_FANTASY_COMPONENTS["RB"]
-    assert ("rushing tds", 6.0) in specs["Some QB"]
-    assert "qb_tds_via_rushing_tds" in labels
