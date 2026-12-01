@@ -130,8 +130,10 @@ def test_athlete_id_comes_from_the_first_espn_player_link():
 
 
 def test_a_field_the_feed_leaves_out_is_na():
-    """Most NFL rows carry no details, a side is missing more often still, and a row entered by
-    hand has no comment."""
+    """Most NFL rows carry no details, and a side is missing more often still.
+
+    A row ESPN enters by hand has no comment.
+    """
     rows = ic.injury_rows(_PAYLOAD, _SCORED_AT).set_index("name")
     details = ["body_part", "side", "return_date", "fantasy_status"]
 
