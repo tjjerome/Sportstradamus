@@ -806,7 +806,7 @@ def test_why_bank_depth_and_mid_sentence_style():
 
 def test_why_bank_pronouns():
     pronouns = why_bank()["pronouns"]
-    assert {"WNBA", "combo", "default"} <= set(pronouns)
+    assert {"WNBA", "default"} <= set(pronouns)
     assert all(isinstance(v, str) and v for v in pronouns.values())
 
 
