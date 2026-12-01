@@ -26,14 +26,12 @@ from sportstradamus.dashboard.components.constellation_deep import (
 from sportstradamus.dashboard.components.constellation_slate import game_edges
 from sportstradamus.dashboard.components.constellation_traces import (
     INACTIVE_ALPHA,
-    INACTIVE_DESAT,
-    desaturate,
     edge_record,
     ev_scale,
     node_info,
+    star_fills,
 )
 from sportstradamus.dashboard.legs import corr_key
-from sportstradamus.dashboard.theme import GRAY
 
 
 def add_deep_layer(
@@ -96,7 +94,7 @@ def add_deep_layer(
         px,
     )
     alphas = ev_scale(deep, info, floor=DEEP_ALPHA_MIN, ceiling=INACTIVE_ALPHA)
-    team_fills = [team_color.get(info[k]["team"], GRAY) for k in deep]
+    full, dimmed = star_fills(deep, info, team_color)
     add_deep_trace(
         fig,
         deep,
@@ -104,12 +102,13 @@ def add_deep_layer(
         info,
         sizes=sizes,
         # A priced leg the cut left behind is a candidate, just smaller; a leg the
-        # fit did not price wears the lens's own gray.
+        # fit did not price wears the lens's own gray — at both ends of a game line's
+        # gradient, so a click still paints the two teams onto it.
         colors=[
-            desaturate(fill, INACTIVE_DESAT) if info[k]["ev"] is not None else _DEEP_COLOR
-            for k, fill in zip(deep, team_fills, strict=True)
+            fill if info[k]["ev"] is not None else [_DEEP_COLOR] * len(fill)
+            for k, fill in zip(deep, dimmed, strict=True)
         ],
-        flip_colors=team_fills,
+        flip_colors=full,
         alphas=[alphas[k] for k in deep],
     )
     _add_lens_edges(

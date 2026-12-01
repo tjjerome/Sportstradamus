@@ -44,7 +44,12 @@ from sportstradamus.dashboard.components.constellation_spacing import (
     Y_RANGE,
     settle,
 )
-from sportstradamus.dashboard.components.constellation_traces import bet_marker_line
+from sportstradamus.dashboard.components.constellation_traces import (
+    bet_marker_line,
+    card_row,
+    fill_marker,
+    fill_meta,
+)
 
 # The legs the fit did not price: a flat cool gray, distinct from both a team color
 # and GRAY (the unknown-team fallback and the label color), so it reads as "not
@@ -72,13 +77,14 @@ DEEP_EDGES_PER_STAR = 2
 def deep_tier(node_info: Mapping[str, dict], keys: Sequence[str]) -> list[str]:
     """Every known leg that is not a main star, highest ``EV`` first.
 
-    The legs the fit did not price follow the rest, highest Model EV first.
+    The legs the fit did not price follow the rest, and within one EV the higher
+    Model EV leads; a leg no model prices (every line) comes after those it ties.
     """
     main = set(keys)
 
     def rank(key: str) -> tuple:
-        ev = node_info[key]["ev"]
-        return (ev is None, -(ev or 0.0), -node_info[key]["model_ev"], key)
+        ev, model_ev = node_info[key]["ev"], node_info[key]["model_ev"]
+        return (ev is None, -(ev or 0.0), model_ev is None, -(model_ev or 0.0), key)
 
     return sorted((key for key in node_info if key not in main), key=rank)
 
@@ -220,8 +226,8 @@ def add_deep_trace(
     pos: Mapping[str, tuple[float, float]],
     node_info: Mapping[str, dict],
     *,
-    colors: Sequence[str],
-    flip_colors: Sequence[str],
+    colors: Sequence[Sequence[str]],
+    flip_colors: Sequence[Sequence[str]],
     alphas: Sequence[float],
     sizes: Mapping[str, float],
 ) -> None:
@@ -230,9 +236,11 @@ def add_deep_trace(
     Everything arrives per point because the tier carries two readings and a
     ranking inside each: a priced leg the cut left behind wears the candidate
     look, sized and lit by its EV, and a leg the fit did not price the cool gray
-    of the lens itself at the tier's floor. ``flip_colors`` is the full team color
-    each star burns once a click puts it in the slip; it rides as ``meta`` so the
-    component can paint it before the rerun promotes the star.
+    of the lens itself at the tier's floor. A star's colours are one per team it
+    wears (a game line's two, drawn as a gradient by ``fill_marker``).
+    ``flip_colors`` is the full team colours each star burns once a click puts it
+    in the slip; they ride as ``meta`` so the component can paint them before the
+    rerun promotes the star.
     """
     if not keys:
         return
@@ -245,13 +253,13 @@ def add_deep_trace(
             marker={
                 "symbol": "star",
                 "size": [sizes[key] for key in keys],
-                "color": list(colors),
+                **fill_marker(colors),
                 "opacity": list(alphas),
                 "line": bet_marker_line(node_info, keys),
             },
-            customdata=[[key, *node_info[key]["card"], 0] for key in keys],
+            customdata=[card_row(key, node_info, False) for key in keys],
             hovertext=[node_info[key]["hover"] for key in keys],
             hoverinfo="none",
-            meta=list(flip_colors),
+            meta=fill_meta(flip_colors),
         )
     )

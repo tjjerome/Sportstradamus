@@ -75,11 +75,13 @@
   const RECEDE_MS = 500; // wider on or off: the map glides between its poses
   const DEEP_GROUPS = ".tracedeep, .tracedeep_banned, #edges g.lens";
   const SKY_GROUPS = ".tracewider, .tracewider_labels, .tracewider_banned";
-  // The opacity a star wears while a click contradicts its in_slip: a candidate or deep star
-  // lights fully, a slip star dims to layout.meta's dim_alpha, and a wider star hides until
-  // Python redraws it as a slip leg.
-  const FLIP_OPACITY = { candidate: 1, deep: 1, wider: 0 };
+  // The opacity a star out of the slip wears while a click contradicts its in_slip, by trace: a
+  // candidate, deep or game star lights fully, and a wider star hides until Python redraws it as
+  // a slip leg. A slip star dims to layout.meta's dim_alpha instead (flipOpacity).
+  const FLIP_OPACITY = { candidate: 1, deep: 1, game: 1, wider: 0 };
   const NO_EDGES = { edges: [], focus_scale: 1 }; // an empty figure carries no layout.meta
+  // A player star's customdata ends at its in-slip flag, cd[10]; a line's goes on (showCard).
+  const PLAYER_FIELDS = 11;
   const REDUCED_MOTION =
     window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const COARSE_POINTER =
@@ -256,6 +258,11 @@
         inSlip[cd[0]] = !!cd[10];
       });
       const opacity = trace.marker.opacity === undefined ? 1 : trace.marker.opacity;
+      // A trace whose stars wear a gradient (a game line's two teams) carries its flip look as
+      // {color, gradient}, the gradient's right-hand ends beside the fills; any other trace
+      // carries the fills alone, and a wider trace none (constellation_traces.fill_meta).
+      const gradient = trace.marker.gradient;
+      const flip = Array.isArray(trace.meta) ? { color: trace.meta } : trace.meta || {};
       const star = {
         index: index,
         name: trace.name,
@@ -267,15 +274,17 @@
         y: trace.y,
         sizes: trace.marker.size,
         colors: perPoint(trace.marker.color, points),
+        gradients: gradient && perPoint(gradient.color, points),
         opacities: perPoint(opacity, points),
-        flipColors: trace.meta,
-        flipOpacity: trace.name === "active" ? meta.dim_alpha : FLIP_OPACITY[trace.name],
+        flipColors: flip.color,
+        flipGradients: flip.gradient,
       };
       const next = look(star);
       star.flipped = next.flipped;
       if (next.flipped) {
         trace.marker.color = next.colors;
         trace.marker.opacity = next.opacities;
+        if (gradient) gradient.color = next.gradients;
       }
       stars.push(star);
     });
@@ -527,44 +536,47 @@
     return key in intents ? intents[key].lit : !!inSlip[key];
   }
 
-  // A star trace's colours and opacities as the paint rule has them, and which points flipped.
+  // A star trace's colours, gradient ends and opacities as the paint rule has them, and which
+  // points flipped. A trace with no gradient has no gradient ends.
   function look(star) {
     const colors = star.colors.slice();
+    const gradients = star.gradients && star.gradients.slice();
     const opacities = star.opacities.slice();
     const flipped = [];
     star.keys.forEach(function (key, i) {
       if (isLit(key) === inSlip[key]) return;
       flipped.push(i);
       if (star.flipColors) colors[i] = star.flipColors[i];
-      opacities[i] = star.flipOpacity;
+      if (star.flipGradients) gradients[i] = star.flipGradients[i];
+      opacities[i] = flipOpacity(star, key);
     });
-    return { flipped: flipped.join(), colors: colors, opacities: opacities };
+    return { flipped: flipped.join(), colors: colors, gradients: gradients, opacities: opacities };
+  }
+
+  // Read per star, not per trace: the game trace holds slip stars and candidates side by side.
+  function flipOpacity(star, key) {
+    return inSlip[key] ? meta.dim_alpha : FLIP_OPACITY[star.name];
   }
 
   // A wider star a click has hidden stays out of reach of hover and clicks until Python
   // redraws it.
   function hidden(star, i) {
     const key = star.keys[i];
-    return (isLit(key) === inSlip[key] ? star.opacities[i] : star.flipOpacity) === 0;
+    return (isLit(key) === inSlip[key] ? star.opacities[i] : flipOpacity(star, key)) === 0;
   }
 
   // Repaints stars and ties after a click. Only star traces whose flipped points changed are
-  // restyled, so a click restyles one trace.
+  // restyled, so a click restyles one trace. A trace restyles on its own because only a trace
+  // that wears a gradient has gradient ends to repaint.
   function paint() {
-    const index = [];
-    const colors = [];
-    const opacities = [];
     stars.forEach(function (star) {
       const next = look(star);
       if (next.flipped === star.flipped) return;
       star.flipped = next.flipped;
-      index.push(star.index);
-      colors.push(next.colors);
-      opacities.push(next.opacities);
+      const update = { "marker.color": [next.colors], "marker.opacity": [next.opacities] };
+      if (next.gradients) update["marker.gradient.color"] = [next.gradients];
+      Plotly.restyle(chartDiv, update, [star.index]);
     });
-    if (index.length) {
-      Plotly.restyle(chartDiv, { "marker.color": colors, "marker.opacity": opacities }, index);
-    }
     paintEdges(lines);
   }
 
@@ -681,7 +693,8 @@
   // --- Hover card --------------------------------------------------------------
   function showCard(hit) {
     clearTimeout(hideTimer);
-    // [key, player, market, bet, line, win, boost, ev, model_win, model_ev, inSlip]
+    // [key, player, market, bet, line, win, boost, ev, model_win, model_ev, inSlip], and on a
+    // line's star [..., level, book, sim, team codes] (constellation_traces.card_row)
     const cd = hit.star.points[hit.i];
     activeKey = cd[0];
     card.innerHTML = cardHtml(cd);
@@ -746,8 +759,9 @@
   }
 
   // --- Card content ------------------------------------------------------------
+  // A chance nothing priced (no model, no book, no simulation) arrives null and reads "—".
   function pct(v) {
-    return Math.round((Number(v) || 0) * 100) + "%";
+    return v === null ? "—" : Math.round(Number(v) * 100) + "%";
   }
 
   function initials(name) {
@@ -802,6 +816,11 @@
       : '<div class="cst-shot">' + esc(initials(player)) + "</div>";
   }
 
+  // A team's code in the headshot's disc, where a player's initials would be.
+  function codeHtml(code) {
+    return '<div class="cst-shot">' + esc(code) + "</div>";
+  }
+
   // The platform's refusal to pair this leg with one already in the slip, worded
   // server-side. Most stars carry none, and those draw no row.
   function banHtml(key) {
@@ -809,6 +828,9 @@
     return ban ? '<div class="cst-ban">' + esc(ban) + "</div>" : "";
   }
 
+  // A team, matchup or game line has no face and no model. Its team codes stand where a
+  // headshot goes, its name is its label (which already reads market, side and line), and the
+  // chances it has stand where the model's would.
   function cardHtml(cd) {
     const player = cd[1];
     const market = cd[2];
@@ -817,26 +839,31 @@
     const win = cd[5];
     const boost = (Number(cd[6]) || 1).toFixed(2) + "x";
     const ev = cd[7];
+    const isLine = cd.length > PLAYER_FIELDS;
     // A leg the fit did not price (one side posted) has no win chance or EV of its own.
     const fitted =
       ev === null
         ? boost + " · no EV"
         : "Win " + pct(win) + " · " + boost + ' · <span class="cst-ev">EV ' +
           Number(ev).toFixed(2) + "</span>";
+    const modelEv = cd[9] === null ? "—" : Number(cd[9]).toFixed(2);
+    const chances = isLine
+      ? "Fit " + pct(win) + " · Book " + pct(cd[12]) + " · Sim " + pct(cd[13])
+      : "Model win " + pct(cd[8]) + " · Model EV " + modelEv;
     return [
       '<div class="cst-head">',
-      shotHtml(player),
+      isLine ? cd[14].map(codeHtml).join("") : shotHtml(player),
       '<div class="cst-id"><div class="cst-name">',
       esc(player),
-      '</div><div class="cst-leg">',
-      esc(market) + " · " + esc(bet) + " " + esc(line),
-      "</div></div></div>",
+      "</div>",
+      isLine
+        ? ""
+        : '<div class="cst-leg">' + esc(market) + " · " + esc(bet) + " " + esc(line) + "</div>",
+      "</div></div>",
       '<div class="cst-stats">',
       fitted,
-      '<br><span class="cst-model">Model win ',
-      pct(cd[8]),
-      " · Model EV ",
-      Number(cd[9]).toFixed(2),
+      '<br><span class="cst-model">',
+      chances,
       "</span></div>",
       banHtml(cd[0]),
       sparkHtml(cd[0]),

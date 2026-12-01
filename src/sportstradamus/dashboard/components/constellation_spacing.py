@@ -27,6 +27,7 @@ from collections.abc import Container, Mapping, Sequence
 import numpy as np
 
 from sportstradamus.leg_schema import is_priced, leg_field, leg_field_float
+from sportstradamus.prediction.team_legs import is_line
 
 X_RANGE, Y_RANGE = 1.6, 1.4  # the figure's locked axis ranges (constellation_traces.blank_figure)
 
@@ -176,11 +177,16 @@ def default_stars(
     ``cap`` bounds the open ranking, not the result: the team floors are filled
     first and keep what they took, so ``per_team`` times the number of teams
     overshoots ``cap`` when it is set above it (the shipped 6 + 6 sits under 20).
+
+    A team, matchup or game line stands outside both floors and takes a slot only in
+    the open ranking: a game's lines all carry its home team's code as their player,
+    so read as one player they would cap at ``per_player`` and spend that team's floor.
     """
     ranked = sorted(
         (key for key, leg in universe.items() if is_priced(leg)),
         key=lambda key: (-leg_field_float(universe[key], "ev"), key),
     )
+    lines = {key for key in ranked if is_line(universe[key])}
     chosen: list[str] = []
     legs_of_player: Counter[str] = Counter()
 
@@ -191,10 +197,12 @@ def default_stars(
             player = str(leg_field(universe[key], "player"))
             if key not in chosen and legs_of_player[player] < per_player:
                 chosen.append(key)
-                legs_of_player[player] += 1
+                legs_of_player[player] += key not in lines  # a line spends no player's cap
 
     for team in teams:
-        own = [key for key in ranked if leg_field(universe[key], "team") == team]
+        own = [
+            key for key in ranked if key not in lines and leg_field(universe[key], "team") == team
+        ]
         fill(own, len(chosen) + per_team)
     fill(ranked, cap)
     return sorted(chosen)

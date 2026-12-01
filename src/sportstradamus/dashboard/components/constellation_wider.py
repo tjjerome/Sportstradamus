@@ -39,7 +39,11 @@ from sportstradamus.dashboard.components.constellation_spacing import (
     Y_RANGE,
     settle,
 )
-from sportstradamus.dashboard.components.constellation_traces import bet_marker_line
+from sportstradamus.dashboard.components.constellation_traces import (
+    bet_marker_line,
+    card_row,
+    fill_marker,
+)
 from sportstradamus.dashboard.legs import corr_key
 from sportstradamus.dashboard.theme import GRAY, team_colors
 
@@ -181,6 +185,11 @@ def add_wider_layer(
         )
     rows = [row for _, group in groups for row in group if corr_key(row) in pos]
     keys = [corr_key(row) for row in rows]
+    # The sky can hold more than one league, so a star reads its own league's colours.
+    fills = [
+        [team_colors(str(row["League"]), str(code))[0] for code in node_info[key]["fill"]]
+        for row, key in zip(rows, keys, strict=True)
+    ]
     fig.add_trace(
         go.Scatter(
             x=[pos[key][0] for key in keys],
@@ -190,11 +199,11 @@ def add_wider_layer(
             marker={
                 "symbol": "star",
                 "size": [size] * len(keys),
-                "color": [team_colors(str(row["League"]), str(row["Team"]))[0] for row in rows],
+                **fill_marker(fills),
                 "line": bet_marker_line(node_info, keys),
             },
             opacity=_WIDER_ALPHA,
-            customdata=[[key, *node_info[key]["card"], 0] for key in keys],
+            customdata=[card_row(key, node_info, False) for key in keys],
             hovertext=[node_info[key]["hover"] for key in keys],
             hoverinfo="none",
         )

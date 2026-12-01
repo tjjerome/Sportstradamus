@@ -24,6 +24,7 @@ import hashlib
 import math
 import random
 from collections import defaultdict
+from collections.abc import Container
 
 import networkx as nx
 
@@ -65,18 +66,23 @@ def cluster_players(
     nodes: list[str],
     edges: list[tuple[str, str, float]],
     rho_min: float,
+    *,
+    lines: Container[str] = frozenset(),
 ) -> dict[str, list[str]]:
     """Map supernode key -> its member leg keys, sorted.
 
     Leg keys are ``"Player|Market|Bet"``. Same-player legs merge along pairwise
     ``|rho| >= rho_min`` connected components; different players never merge, however
     correlated, because two players stacking is exactly the structure the star map
-    exists to show. Singletons pass through under their own key.
+    exists to show. A team, matchup or game line (a key in ``lines``) never merges:
+    a game's lines all carry its home team's code as their player, yet each is a bet
+    of its own. Singletons pass through under their own key.
     """
     graph = nx.Graph()
     graph.add_nodes_from(sorted(nodes))
     for node_a, node_b, rho in edges:
-        if abs(rho) >= rho_min and node_a.split("|")[0] == node_b.split("|")[0]:
+        same_player = node_a.split("|")[0] == node_b.split("|")[0]
+        if abs(rho) >= rho_min and same_player and node_a not in lines and node_b not in lines:
             graph.add_edge(node_a, node_b)
     clusters = {}
     for component in nx.connected_components(graph):

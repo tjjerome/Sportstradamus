@@ -24,6 +24,13 @@ legs, sketched over the rest, and hovering any star faint-previews its other tie
 tie. Each team's most-connected leg is pinned to its side, so a cross-matchup leg floats
 toward the centre and an unrepresented side leaves its half empty.
 
+A team, matchup or game line is a star like any other (DESIGN.md §4a): a team or matchup
+line fills with the team it backs and sits on that team's half, and a game line, which backs
+neither, rides a trace of its own (``game``) on the centre band, filled with both teams'
+colours as a gradient. The lines stand outside the per-player and per-team floors, and no
+model prices one, so its border makes no Over/Under call and no edge reaches it until the
+pair model prices it.
+
 Two optional lenses layer onto the same figure (P8 Task C6) instead of living as
 separate expanders below the map; ``constellation_deep`` and ``constellation_wider``
 draw one each:
@@ -45,11 +52,12 @@ lens on or off, so adding one can never re-deal the template.
 The figure is pure (no Streamlit, no Archive): each node carries its
 ``Player|Market|Bet`` key plus its hover-card fields as ``customdata`` (the key at
 index 0 — a plotly click turns into an add/remove), and the main and deep star traces
-carry in ``meta`` the fill a click flips each star to, so the component's JS can light
-or dim it before the rerun lands. Edges are not traces — ``Plotly.react``'s cost grows
-with trace count — but records in ``layout.meta`` that ``main.js`` draws as SVG lines
-beneath the stars: each carries its two endpoint keys, so a hover can dim-in a star's
-incident ties, and ``lens`` marks a deeper-lens tie so the JS fades it with its stars.
+carry in ``meta`` the fill a click flips each star to (both ends of a gradient), so the
+component's JS can light or dim it before the rerun lands. Edges are not traces —
+``Plotly.react``'s cost grows with trace count — but records in ``layout.meta`` that
+``main.js`` draws as SVG lines beneath the stars: each carries its two endpoint keys, so
+a hover can dim-in a star's incident ties, and ``lens`` marks a deeper-lens tie so the
+JS fades it with its stars.
 It locks its own axes (no zoom/pan) — the builder hides the modebar. Positions come
 from ``constellation_slate`` when the game carries a template and from
 ``constellation_spring``'s force solve when it doesn't; ``constellation_traces`` owns
@@ -100,7 +108,7 @@ from sportstradamus.dashboard.components.constellation_traces import (
     LABEL_FONT_SIZE_MOBILE,
     SIZE_MIN,
     SIZE_MIN_MOBILE,
-    add_node_trace,
+    add_star_traces,
     add_team_tags,
     blank_figure,
     edge_record,
@@ -224,6 +232,7 @@ def constellation_figure(
         [(a, b, abs(r)) for a, b, r in edges],
         shape,
         shape_scale,
+        lines={k for k in keys if info[k]["level"] != "player"},
     )
     sizes = ev_scale(keys, info, floor=floor)
     focus_scale = WIDER_SCALE if wider_groups is not None else 1.0
@@ -269,27 +278,8 @@ def constellation_figure(
         font_px=label_size,
     )
     edge_records += [edge_record(a, b, pos[a], pos[b], r, active=active) for a, b, r in edges]
-    add_node_trace(
-        fig,
-        [k for k in keys if k not in active],
-        pos,
-        info,
-        sizes,
-        team_color,
-        captions,
-        active=False,
-        label_size=label_size,
-    )
-    add_node_trace(
-        fig,
-        [k for k in keys if k in active],
-        pos,
-        info,
-        sizes,
-        team_color,
-        captions,
-        active=True,
-        label_size=label_size,
+    add_star_traces(
+        fig, keys, pos, info, sizes, team_color, captions, active=active, label_size=label_size
     )
     if wider_groups is not None:
         groups = wider_groups[:WIDER_GAMES]

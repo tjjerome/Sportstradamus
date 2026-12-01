@@ -10,6 +10,8 @@ that path (supernodes, vertex assignment, the engraving) lives there.
 
 from __future__ import annotations
 
+from collections.abc import Container
+
 import networkx as nx
 
 from sportstradamus.dashboard.components.constellation_slate import template_positions
@@ -28,16 +30,20 @@ def star_positions(
     edges: list[tuple[str, str, float]],
     template: dict | None,
     scale: tuple[float, float],
+    *,
+    lines: Container[str] = frozenset(),
 ) -> tuple[dict[str, tuple[float, float]], list[int]]:
     """Star positions, plus the template vertices no star filled.
 
     Without a template this is the spring layout and an empty filler list — the
     original behavior, untouched; with one, ``constellation_slate`` places the
-    stars on the shape.
+    stars on the shape, never knotting a line (a key in ``lines``) into a supernode.
+    A line of no team is a game line, which the spring holds at the centre.
     """
     if template is None:
-        return _layout(nodes, node_team, teams, edges), []
-    return template_positions(nodes, node_team, teams, edges, template, scale)
+        centre = {node for node in lines if node_team[node] is None}
+        return _layout(nodes, node_team, teams, edges, centre), []
+    return template_positions(nodes, node_team, teams, edges, template, scale, lines=lines)
 
 
 def _layout(
@@ -45,6 +51,7 @@ def _layout(
     node_team: dict[str, str | None],
     teams: list[str],
     edges: list[tuple[str, str, float]],
+    centre: Container[str],
 ) -> dict[str, tuple[float, float]]:
     """Team-anchored force-directed positions.
 
@@ -52,9 +59,14 @@ def _layout(
     (|ρ| edges) then places the rest, so cross-team correlations pull stars toward
     the centre and an unrepresented team leaves an empty half. Deterministic: a
     team-biased warm start over every node plus a fixed seed (no random init).
+    A ``centre`` node backs neither team (a game line), so it holds the centre band
+    its warm start gives it, x = 0 between the two clusters, whatever the solve does;
+    the rescale that recentres the solve would otherwise carry it off the axis.
     """
+    held = _initial_positions([n for n in nodes if n in centre], node_team, teams)
+    nodes = [n for n in nodes if n not in centre]
     if not nodes:
-        return {}  # nx.spring_layout cannot warm-start an empty graph
+        return held  # nx.spring_layout cannot warm-start an empty graph
     graph = nx.Graph()
     graph.add_nodes_from(nodes)
     for u, v, w in edges:
@@ -64,7 +76,7 @@ def _layout(
     pos = nx.spring_layout(
         graph, pos=init, fixed=list(anchors) or None, weight="weight", seed=_LAYOUT_SEED
     )
-    return _rescale(pos)
+    return _rescale(pos) | held
 
 
 def _anchors(

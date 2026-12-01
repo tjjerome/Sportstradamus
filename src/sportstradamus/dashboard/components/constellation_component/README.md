@@ -28,13 +28,22 @@ declares the component against `build/` and exposes
 ### Figure
 
 - Python passes the plotly figure as `figure_json` (`fig.to_json()`). The star traces —
-  `candidate`, `active`, `deep` and `wider` — carry `customdata`
+  `candidate`, `active`, `game`, `deep` and `wider` — carry `customdata`
   `[key, player, market, bet, line, win, boost, ev, model_win, model_ev, in_slip]`: `win` and
   `ev` are the fitted win chance and EV (`null` on a leg the fit did not price), `model_win` and
-  `model_ev` the model's own. All but `wider` also carry a
-  per-point `meta` list: the colour each star wears while a click flips it (the team colour for
-  `candidate` and `deep`, the desaturated one for `active`). A star the platform won't pair with
-  the slip wears an × from an overlay trace named `<host>_banned`, which has no `customdata`.
+  `model_ev` the model's own (`null` on a leg no model prices: every line). A team, matchup or
+  game line's star goes on past `in_slip` with `[level, book, sim, codes]`: its Market Level,
+  its book and simulation chances (`null` where absent), and the team codes its card shows
+  (both, away first, for a game line). Its `player` is its label, e.g. `NYK +4.5 Spread`.
+- A game line's stars ride the `game` trace, which can hold slip stars and candidates side by
+  side, so its opacity and caption colour are per point. Each wears a horizontal
+  `marker.gradient` from the left team's colour (`marker.color`) to the right one's
+  (`marker.gradient.color`); a `deep` or `wider` trace holding a game line wears one per point.
+- All but `wider` also carry a per-point `meta`: the colour each star wears while a click flips
+  it (the team colour for `candidate`, `deep` and an unlit `game` star, the desaturated one for
+  `active` and a lit `game` star) as a list, or as `{color, gradient}` with both ends on a
+  trace that wears a gradient. A star the platform won't pair with the slip wears an × from an
+  overlay trace named `<host>_banned`, which has no `customdata`.
 - `layout.meta` (absent from an empty figure) is `{edges, edge_base, dim_alpha, focus_scale}`.
   Each edge is `{a, b, x, y, width, dash, opacity, lit, lens}`: its stars' keys, its data
   coordinates, its stroke width, `"dot"` or `"solid"`, the server's opacity, the opacity when
@@ -69,8 +78,9 @@ edge alignment, clicks and the wider glide live before bumping it.
   render that predates a click never flickers its star, and a value Streamlit drops lands with
   the next one.
 - Paint rule: a star is lit by its pending intent, else by `in_slip`. A star whose intent
-  contradicts `in_slip` wears its `meta` colour at opacity 1 (`candidate`, `deep`), at
-  `dim_alpha` (`active`), or hides until Python redraws it (`wider`). An edge touching an intent
+  contradicts `in_slip` wears its `meta` look (both gradient ends where it has them) at
+  `dim_alpha` when it is in the slip, else at opacity 1 (`candidate`, `deep`, `game`), or
+  hides until Python redraws it (`wider`). An edge touching an intent
   shows `lit` when both its stars are lit, else `edge_base`; every other edge keeps its
   `opacity`. Hover lifts a star's edges to at least 0.18.
 - A click finds its star from its own coordinates, by plotly's closest-point rule (within
@@ -85,7 +95,9 @@ edge alignment, clicks and the wider glide live before bumping it.
   reads `window.parent.__cstCards` when a card opens. `sparks` and `moves` map a star's key to
   its card's last-five and line-movement SVG; `shots` maps a player's name to a headshot data
   URI. A key with no `sparks` entry keeps the scar, one with no `moves` entry draws no row, and
-  a player with no `shots` entry gets the initials disc.
+  a player with no `shots` entry gets the initials disc. A line's card shows its team codes in
+  that disc, names the line by its label, and reads `Fit · Book · Sim` where a player's reads
+  `Model win · Model EV`; a `null` chance reads "—".
 - `bans` maps a star's key to its "won't pair" row text; no entry, no row.
 - `mobile` switches to the touch flow: the first tap docks the card and previews the star's
   edges, a second tap on that star or the card's button toggles it, a tap on empty sky

@@ -22,7 +22,7 @@ browser rerun.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from typing import NamedTuple
 
 import pandas as pd
@@ -44,6 +44,7 @@ from sportstradamus.dashboard.components.constellation_shapes import (
 from sportstradamus.dashboard.components.constellation_spacing import default_stars
 from sportstradamus.dashboard.legs import corr_key
 from sportstradamus.leg_schema import is_priced, leg_field
+from sportstradamus.prediction.team_legs import is_line
 
 # |ρ| floor to draw an edge or weight the layout — the story-menu edge floor.
 _MIN_EDGE_RHO = 0.05
@@ -137,13 +138,16 @@ def supernodes(
     nodes: list[str],
     node_team: dict[str, str | None],
     edges: list[tuple[str, str, float]],
+    *,
+    lines: Container[str] = frozenset(),
 ) -> tuple[dict[str, list[str]], dict[str, str | None], list[tuple[str, str, float]]]:
     """Collapse a game's legs into supernodes: ``(clusters, team per cluster, edges)``.
 
     Both the slate classifier and the per-game layout start here, so they always
-    agree about how many nodes a game really has.
+    agree about how many nodes a game really has. ``lines`` never collapse
+    (``cluster_players``).
     """
-    clusters = cluster_players(nodes, edges, tuning()["cluster_rho"])
+    clusters = cluster_players(nodes, edges, tuning()["cluster_rho"], lines=lines)
     return (
         clusters,
         {key: node_team[members[0]] for key, members in clusters.items()},
@@ -158,6 +162,8 @@ def template_positions(
     edges: list[tuple[str, str, float]],
     template: dict,
     scale: tuple[float, float],
+    *,
+    lines: Container[str] = frozenset(),
 ) -> tuple[dict[str, tuple[float, float]], list[int]]:
     """Star positions on ``template``, plus the vertices no star filled.
 
@@ -169,7 +175,7 @@ def template_positions(
     the same shape from one game to the next. The only thing applied to them is
     ``scale``, the viewport's aspect correction, which the engraving takes too.
     """
-    clusters, super_team, collapsed = supernodes(nodes, node_team, edges)
+    clusters, super_team, collapsed = supernodes(nodes, node_team, edges, lines=lines)
     placed, fillers = assign_stars(sorted(clusters), super_team, teams, collapsed, template)
     sx, sy = scale
     exploded = explode_clusters(placed, clusters)
@@ -196,12 +202,15 @@ def slate_shapes(
     sport filter, and no two games showing at the same time wear the same shape.
     The graph classified is the one actually drawn — the capped default star set,
     not every priced leg of the game — so the tuning cockpit's readings and
-    ``n_supernodes`` describe what a viewer sees.
+    ``n_supernodes`` describe what a viewer sees. Team, matchup and game lines stay
+    out of the deal, so a night's shapes hold when its lines arrive: the deal reads
+    the player legs alone, and a game with no player leg is not dealt.
     """
     cfg = tuning()
     catalog = shape_catalog()["templates"]
     graphs = {}
-    for game, group in offers.groupby("Game"):
+    players = offers.loc[[not is_line(row) for row in offers.to_dict("records")]]
+    for game, group in players.groupby("Game"):
         universe = game_universe(group, [])
         keys = default_stars(universe, teams_of(str(game)))
         node_team = {key: leg_field(universe[key], "team") for key in keys}

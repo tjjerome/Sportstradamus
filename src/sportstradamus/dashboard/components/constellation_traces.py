@@ -2,16 +2,17 @@
 
 ``constellation.py`` orchestrates the figure; this module owns the pieces it and
 the lenses draw with: the caption, hover text and card fields a node carries
-(:func:`star_label`, :func:`node_info`), the node traces and edge records, the two team
-tags, the blank locked frame, and the one EV scale the main map and the deeper lens's
-tier both rank themselves by (:func:`ev_scale`). Nothing here decides where a star
-sits — positions arrive from ``constellation_spring``, ``constellation_slate`` and the
-lens modules.
+(:func:`star_label`, :func:`node_info`, :func:`card_row`), the node traces — a game
+line's two-team stars on one of their own (:func:`add_game_trace`) — and edge records,
+the two team tags, the blank locked frame, and the one EV scale the main map and the
+deeper lens's tier both rank themselves by (:func:`ev_scale`). Nothing here decides
+where a star sits — positions arrive from ``constellation_spring``,
+``constellation_slate`` and the lens modules.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -19,7 +20,7 @@ import plotly.graph_objects as go
 from sportstradamus.dashboard.components.constellation_spacing import X_RANGE, Y_RANGE
 from sportstradamus.dashboard.theme import GRAY, GREEN, RED, team_name
 from sportstradamus.helpers import market_display_name, platform_payout
-from sportstradamus.leg_schema import leg_field, leg_field_float
+from sportstradamus.leg_schema import build_leg, leg_field, leg_field_float, leg_label, leg_level
 
 _NAME_SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
 
@@ -34,6 +35,9 @@ INACTIVE_ALPHA = 0.60
 # Flat stroke width for the Over/Under border, every tier — matches the module's
 # other flat stroke constants (_EDGE_WIDTH_MIN) rather than scaling with star size.
 BET_BORDER_WIDTH = 1.5
+# A star no model priced (every line) makes no Over/Under call, so its border draws
+# nothing; a clear stroke keeps the trace's one border width.
+NO_CALL_BORDER = "rgba(0,0,0,0)"
 
 _EDGE_WIDTH_MIN = 1.0
 _EDGE_WIDTH_SPAN = 6.0  # width at |ρ|=1 ≈ 7px; weak ties stay hairlines for contrast
@@ -73,11 +77,8 @@ def bet_color(bet_word: str) -> str:
 
 
 def bet_marker_line(info: Mapping[str, dict], keys: Sequence[str]) -> dict:
-    """Marker ``line`` style for a trace's Over/Under border, keyed off each key's ``card``."""
-    return {
-        "color": [bet_color(info[k]["card"][2]) for k in keys],
-        "width": BET_BORDER_WIDTH,
-    }
+    """Marker ``line`` style for a trace's Over/Under border, keyed off each key's ``border``."""
+    return {"color": [info[k]["border"] for k in keys], "width": BET_BORDER_WIDTH}
 
 
 def _market_name(leg: Mapping) -> str:
@@ -96,46 +97,94 @@ def star_label(leg: Mapping) -> str:
 
     ``leg`` is a canonical lowercase leg or a raw uppercase ``current_offers``
     row — ``leg_field`` bridges the two shapes (the constellation draws both a
-    game's candidate pool and the slip's own legs on one map).
+    game's candidate pool and the slip's own legs on one map). A team, matchup or
+    game line names no player, so it reads as the slip names it (``leg_label``).
     """
+    if leg_level(leg) != "player":
+        return leg_label(leg if "market" in leg else build_leg(leg))
     ou = "o" if _bet_word(leg_field(leg, "bet")) == "Over" else "u"
     last_name = _last_name(str(leg_field(leg, "player")))
     return f"{last_name} {_market_name(leg)} {ou}{float(leg_field(leg, 'line')):.10g}"
 
 
+def _number(value) -> float | None:
+    """A leg's number, or None where it is blank: NaN, None, or a column the row lacks."""
+    return None if pd.isna(value) else float(value)
+
+
+def _line_teams(leg: Mapping, level: str, bet: str) -> tuple[list[str], list[str]]:
+    """A line's fill teams, left to right, and the codes its card shows where a face goes.
+
+    A matchup's record is keyed on the home team, whose side its Over backs, so its
+    Under backs the away team. A game line backs neither: it fills with both teams in
+    the map's order and its card shows both, away first, as its label reads.
+    """
+    home = str(leg_field(leg, "team"))
+    away = next(code for code in str(leg_field(leg, "game")).split("/") if code != home)
+    if level == "game":
+        return sorted((home, away)), [away, home]
+    team = away if level == "matchup" and bet == "Under" else home
+    return [team], [team]
+
+
 def node_info(leg: Mapping) -> dict:
     """Everything a node carries: its caption, team, numbers, hover text and card.
 
-    ``ev`` is the fitted EV, None on a leg stored before the fit priced it;
-    ``model_ev`` is the model's own claim, its win chance times the payout. The hover
-    leads with the fitted win chance and EV and gives the model's beside them, and
-    ``card`` is what the component's hover card reads from ``customdata`` after the
-    key: player, market, side, line, fitted win, boost, EV, model win, Model EV.
+    ``fill`` is the team codes the star wears, one, or a game line's two (left to right),
+    and ``team`` the one whose half it sits on, None for a game line, which takes the
+    centre. ``ev`` is the fitted EV, None on a leg stored before the fit priced it;
+    ``model_ev`` is the model's own claim, its win chance times the payout, None on a
+    leg no model prices (every line), whose border then makes no Over/Under call. The
+    hover leads with the fitted win chance and EV and gives the model's beside them, a
+    blank one as "—", and ``card`` is what the component's hover card reads from
+    ``customdata`` after the key: name, market, side, line, fitted win, boost, EV, model
+    win, Model EV. A line's name is its label, and ``line_card`` is what its card reads
+    past the in-slip flag: level, book and simulation chances, and its team codes.
     """
-    ev = leg_field(leg, "ev")
-    ev = None if pd.isna(ev) else float(ev)
+    level = leg_level(leg)
+    ev = _number(leg_field(leg, "ev"))
     fit = None if ev is None else float(leg_field(leg, "fit_prob"))
-    win = leg_field_float(leg, "win_prob")
+    win = _number(leg_field(leg, "win_prob"))
     boost = leg_field_float(leg, "boost", 1.0)
-    model_ev = win * float(platform_payout(boost, leg_field(leg, "platform")))
-    player = str(leg_field(leg, "player"))
+    payout = float(platform_payout(boost, leg_field(leg, "platform")))
+    model_ev = None if win is None else win * payout
     market = _market_name(leg)
     bet = _bet_word(leg_field(leg, "bet"))
     line = float(leg_field(leg, "line"))
+    label = star_label(leg)
+    if level == "player":
+        name = str(leg_field(leg, "player"))
+        heading = f"{name} — {market} {bet} {line:.10g}"
+        fill, line_card = [leg_field(leg, "team")], []
+    else:
+        name = heading = label
+        fill, codes = _line_teams(leg, level, bet)
+        line_card = [level, _number(leg.get("Book Prob")), _number(leg.get("Sim Prob")), codes]
     fitted = (
         f"{boost:.2f}x · no EV" if ev is None else f"Win {fit:.0%} · {boost:.2f}x · EV {ev:.2f}"
     )
+    model_win = "—" if win is None else f"{win:.0%}"
+    model_value = "—" if model_ev is None else f"{model_ev:.2f}"
     return {
-        "label": star_label(leg),
-        "team": leg_field(leg, "team"),
+        "label": label,
+        "fill": fill,
+        "team": fill[0] if len(fill) == 1 else None,
+        "level": level,
         "ev": ev,
         "model_ev": model_ev,
-        "hover": (
-            f"{player} — {market} {bet} {line:.10g}"
-            f"<br>{fitted}<br>Model win {win:.0%} · Model EV {model_ev:.2f}"
-        ),
-        "card": [player, market, bet, line, fit, boost, ev, win, model_ev],
+        "border": NO_CALL_BORDER if win is None else bet_color(bet),
+        "hover": f"{heading}<br>{fitted}<br>Model win {model_win} · Model EV {model_value}",
+        "card": [name, market, bet, line, fit, boost, ev, win, model_ev],
+        "line_card": line_card,
     }
+
+
+def card_row(key: str, info: Mapping[str, dict], in_slip: bool) -> list:
+    """A star's ``customdata``: the key a click sends, its card and its in-slip flag.
+
+    A line's own card fields follow, appended so a player star's row reads as it always has.
+    """
+    return [key, *info[key]["card"], int(in_slip), *info[key]["line_card"]]
 
 
 def ev_scale(
@@ -245,7 +294,42 @@ def edge_record(
     }
 
 
-def add_node_trace(
+def star_fills(
+    keys: Sequence[str], info: Mapping[str, dict], team_color: Mapping[str, str]
+) -> tuple[list[list[str]], list[list[str]]]:
+    """Each star's fill, full and as a candidate wears it: one colour per team it wears."""
+    full = [[team_color.get(code, GRAY) for code in info[k]["fill"]] for k in keys]
+    return full, [[desaturate(color, INACTIVE_DESAT) for color in star] for star in full]
+
+
+def fill_marker(fills: Sequence[Sequence[str]]) -> dict:
+    """Marker fill for stars of one colour or two.
+
+    A two-colour star (a game line) runs left to right from its first colour to its
+    second: plotly's horizontal gradient ends on ``gradient.color``. A trace with no
+    such star carries no gradient at all, so a player-only figure is unchanged.
+    """
+    marker: dict = {"color": [fill[0] for fill in fills]}
+    if any(len(fill) > 1 for fill in fills):
+        marker["gradient"] = {
+            "type": ["horizontal" if len(fill) > 1 else "none" for fill in fills],
+            "color": [fill[-1] for fill in fills],
+        }
+    return marker
+
+
+def fill_meta(fills: Sequence[Sequence[str]]) -> list[str] | dict[str, list[str]]:
+    """The look ``main.js`` paints a clicked star in before the rerun.
+
+    The fills alone, or the fills and their gradient ends on a trace whose stars wear one.
+    """
+    marker = fill_marker(fills)
+    if "gradient" not in marker:
+        return marker["color"]
+    return {"color": marker["color"], "gradient": marker["gradient"]["color"]}
+
+
+def add_star_traces(
     fig: go.Figure,
     keys: list[str],
     pos: dict,
@@ -254,47 +338,86 @@ def add_node_trace(
     team_color: dict[str, str],
     captions: Mapping[str, str],
     *,
-    active: bool,
+    active: Container[str],
     label_size: int = LABEL_FONT_SIZE,
 ) -> None:
-    """One scatter trace of stars: active = full team color, candidate = desaturated/dim.
+    """The main map's stars: in the slip = full team color, candidate = desaturated/dim.
 
+    Up to three traces, each drawn only when it holds a star: the candidates, the slip's
+    own over them, and the game lines' stars on a ``game`` trace of their own, which can
+    hold both states and whose gradient ``main.js`` repaints on a click.
     ``captions`` (``constellation_spacing.caption_positions``) decides which stars
     are labelled and where; the rest carry empty text and read from the hover card.
     Both active and candidate stars are eligible and active stars render on top —
     the active/candidate signal is the star's fill color and opacity, never the label.
-    ``meta`` holds each star's fill in the other state, so the component can light or
-    dim a clicked star before the rerun redraws it.
+    ``meta`` holds each star's fill in the other state (:func:`fill_meta`), so the
+    component can light or dim a clicked star before the rerun redraws it.
     """
-    if not keys:
-        return
-    base_colors = [team_color.get(info[k]["team"], GRAY) for k in keys]
-    dimmed = [desaturate(c, INACTIVE_DESAT) for c in base_colors]
-    colors, flipped = (base_colors, dimmed) if active else (dimmed, base_colors)
-    fig.add_trace(
-        go.Scatter(
-            x=[pos[k][0] for k in keys],
-            y=[pos[k][1] for k in keys],
-            mode="markers+text",
-            name="active" if active else "candidate",
-            marker={
-                "symbol": "star",
-                "size": [sizes[k] for k in keys],
-                "color": colors,
-                "opacity": 1.0 if active else INACTIVE_ALPHA,
-                "line": bet_marker_line(info, keys),
-            },
-            text=[info[k]["label"] if k in captions else "" for k in keys],
-            textposition=[captions.get(k, "top center") for k in keys],
-            textfont={
-                "color": _ACTIVE_LABEL_COLOR if active else GRAY,
-                "size": label_size,
-            },
-            customdata=[[k, *info[k]["card"], 1 if active else 0] for k in keys],
-            meta=flipped,
-            hovertext=[info[k]["hover"] for k in keys],
-            hoverinfo="none",  # the component draws the hover card; suppress the native tooltip
-        )
+    games = {k for k in keys if info[k]["level"] == "game"}
+    for name, members in (
+        ("candidate", [k for k in keys if k not in active and k not in games]),
+        ("active", [k for k in keys if k in active and k not in games]),
+        ("game", [k for k in keys if k in games]),
+    ):
+        if members:
+            fig.add_trace(
+                _star_trace(
+                    name,
+                    members,
+                    pos,
+                    info,
+                    sizes,
+                    team_color,
+                    captions,
+                    active=active,
+                    label_size=label_size,
+                )
+            )
+
+
+def _star_trace(
+    name: str,
+    keys: list[str],
+    pos: dict,
+    info: dict[str, dict],
+    sizes: dict[str, float],
+    team_color: dict[str, str],
+    captions: Mapping[str, str],
+    *,
+    active: Container[str],
+    label_size: int,
+) -> go.Scatter:
+    """One trace of stars.
+
+    A trace whose stars share one state (the ``candidate`` and ``active`` traces always
+    do) draws its opacity and caption colour once; the ``game`` trace can hold both, so
+    it draws them star by star.
+    """
+    lit = [k in active for k in keys]
+    full, dim = star_fills(keys, info, team_color)
+    opacity = [1.0 if on else INACTIVE_ALPHA for on in lit]
+    label_color = [_ACTIVE_LABEL_COLOR if on else GRAY for on in lit]
+    if len(set(lit)) == 1:
+        opacity, label_color = opacity[0], label_color[0]
+    return go.Scatter(
+        x=[pos[k][0] for k in keys],
+        y=[pos[k][1] for k in keys],
+        mode="markers+text",
+        name=name,
+        marker={
+            "symbol": "star",
+            "size": [sizes[k] for k in keys],
+            **fill_marker([f if on else d for on, f, d in zip(lit, full, dim, strict=True)]),
+            "opacity": opacity,
+            "line": bet_marker_line(info, keys),
+        },
+        text=[info[k]["label"] if k in captions else "" for k in keys],
+        textposition=[captions.get(k, "top center") for k in keys],
+        textfont={"color": label_color, "size": label_size},
+        customdata=[card_row(k, info, on) for k, on in zip(keys, lit, strict=True)],
+        meta=fill_meta([d if on else f for on, f, d in zip(lit, full, dim, strict=True)]),
+        hovertext=[info[k]["hover"] for k in keys],
+        hoverinfo="none",  # the component draws the hover card; suppress the native tooltip
     )
 
 
