@@ -31,18 +31,19 @@ from sportstradamus.dashboard.components.constellation import constellation_figu
 from sportstradamus.dashboard.components.constellation_component import render_constellation
 from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
 from sportstradamus.dashboard.components.form_spark import form_sparks, move_sparks
-from sportstradamus.dashboard.components.game_lines import coming_scar
 from sportstradamus.dashboard.components.pair_note import render_pair_note
 from sportstradamus.dashboard.components.satellite_picker import (
     render_added_legs,
     satellite_groups,
 )
+from sportstradamus.dashboard.components.scars import coming_scar
 from sportstradamus.dashboard.components.slip_readout import rail_lines
 from sportstradamus.dashboard.components.slip_state import (
     _BANKROLL,
     _BUILDER,
     _LEGS,
     _PLATFORM,
+    add_leg,
     clear_slip,
     lock_in,
     remove_leg,
@@ -57,7 +58,7 @@ from sportstradamus.dashboard.slip_engine import (
     slip_headline,
 )
 from sportstradamus.dashboard.viewport import is_mobile
-from sportstradamus.leg_schema import build_leg, leg_label
+from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction.stories.legs import validate_parlay_legs
 from sportstradamus.strategies.kelly import NO_EVIDENCE_SHRINKAGE
 
@@ -409,7 +410,7 @@ def _apply_constellation_action(
         match = _pool_match_for_key(pool, star)
         row = match[1] if match else _wider_row_for_key(wider_groups, star)
         if row is not None:
-            legs.append(build_leg(row))
+            add_leg(row)
     if value["detail"]:
         _open_offer_detail(value["detail"], offers, pool, wider_groups)
     return True

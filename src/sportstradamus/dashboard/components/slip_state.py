@@ -123,7 +123,12 @@ def add_to_simple_slip(row: Mapping) -> None:
         ss[_PLATFORM] = row["Platform"]
     if row["Platform"] != ss[_PLATFORM]:
         return
-    ss[_LEGS].append(build_leg(row))
+    add_leg(row)
+
+
+def add_leg(row: Mapping) -> None:
+    """Append an offer row to the active slip as it stands, whichever builder holds it."""
+    st.session_state[_LEGS].append(build_leg(row))
 
 
 def remove_leg(i: int) -> None:

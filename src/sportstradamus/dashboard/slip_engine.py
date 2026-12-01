@@ -128,9 +128,7 @@ def score_slip(
     n = len(legs)
     claim, fit = _chances(legs, "win_prob"), _chances(legs, "fit_prob")
     indep_p = None if fit is None else float(np.prod(fit))
-    play_type, full_payouts, base, payout_approximate, full_refund_below_size = _platform_pricing(
-        platform, n
-    )
+    play_type, full_payouts, base, full_refund_below_size = _platform_pricing(platform, n)
     zero = SlipScore(
         ev=None if fit is None else 0.0,
         indep_p=indep_p,
@@ -140,7 +138,7 @@ def score_slip(
         bet_size=n,
         play_type=play_type,
         stake=Decimal("0"),
-        payout_approximate=payout_approximate,
+        payout_approximate=False,
         pair_mods=tuple(_same_game_pairs(legs, mods.get(platform, {}))),
     )
     if n < 2 or base <= 0.0 or zero.banned:
@@ -289,8 +287,8 @@ def payout_check(
     return lines
 
 
-def _platform_pricing(platform: str, n: int) -> tuple[str, dict, float, bool, int | None]:
-    """(play_type, full payout curve, base multiplier, payout_approximate, full-refund size).
+def _platform_pricing(platform: str, n: int) -> tuple[str, dict, float, int | None]:
+    """(play_type, full payout curve, base multiplier, full-refund size) for a platform/size.
 
     Both platforms read a real pooled schedule (Underdog Power/Flex, Sleeper
     Max/Flex, sportstradamus.prediction.payouts) — ``base`` is the per-size
@@ -306,7 +304,7 @@ def _platform_pricing(platform: str, n: int) -> tuple[str, dict, float, bool, in
     search, full_curve = payout_curve_for("Sleeper" if sleeper else "Underdog", "pooled")
     base = search[n - 2] if 0 <= n - 2 < len(search) else 0.0
     full_refund_below_size = SLEEPER_FULL_REFUND_MAX_SIZE if sleeper else None
-    return play_type_for(platform, n), full_curve, float(base), False, full_refund_below_size
+    return play_type_for(platform, n), full_curve, float(base), full_refund_below_size
 
 
 def _block_diagonal_sig(legs: Sequence[Mapping], ctxs: Mapping[str, GameCtx]) -> np.ndarray:

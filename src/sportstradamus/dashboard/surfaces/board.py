@@ -5,10 +5,10 @@ import streamlit as st
 
 from sportstradamus.dashboard import columns
 from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
-from sportstradamus.dashboard.components.game_lines import LINES_LANE, coming_scar
 from sportstradamus.dashboard.components.grid import render_themed_grid
 from sportstradamus.dashboard.components.hero import page_hero
 from sportstradamus.dashboard.components.offer_cards import render_offer_cards
+from sportstradamus.dashboard.components.scars import LINES_LANE, coming_scar
 from sportstradamus.dashboard.components.slip_builder import render_simple_builder
 from sportstradamus.dashboard.components.slip_state import add_to_simple_slip
 from sportstradamus.dashboard.data import (

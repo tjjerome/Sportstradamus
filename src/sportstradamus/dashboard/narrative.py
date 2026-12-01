@@ -65,7 +65,8 @@ def match_label(team: str, opp: str, home: bool) -> str:
     return f"{team} {'v' if home else '@'} {opp}"
 
 
-def _game_date_mask(df: pd.DataFrame, game: str, date) -> pd.Series:
+def game_date_mask(df: pd.DataFrame, game: str, date) -> pd.Series:
+    """Mask of ``df``'s rows for one ``(Game, Date)``, the key that keeps a doubleheader apart."""
     return (df["Game"] == game) & (df["Date"].astype(str) == str(date))
 
 
@@ -87,7 +88,7 @@ def top_thesis(parlays: pd.DataFrame, *, game: str, date) -> str:
     """
     if parlays.empty or "Thesis" not in parlays.columns or "Model EV" not in parlays.columns:
         return ""
-    top = _top_row(parlays.loc[_game_date_mask(parlays, game, date)], "EV", "Model EV")
+    top = _top_row(parlays.loc[game_date_mask(parlays, game, date)], "EV", "Model EV")
     if top is None:
         return ""
     return str(top["Thesis"]) if pd.notna(top["Thesis"]) else ""
@@ -96,7 +97,7 @@ def top_thesis(parlays: pd.DataFrame, *, game: str, date) -> str:
 def _story_rows(stories: pd.DataFrame, game: str, date, platform: str | None) -> pd.DataFrame:
     if stories.empty:
         return stories
-    mask = _game_date_mask(stories, game, date)
+    mask = game_date_mask(stories, game, date)
     if platform is not None:
         mask &= stories["platform"] == platform
     return stories.loc[mask]
@@ -165,7 +166,7 @@ def context_strip(ctx_df: pd.DataFrame, *, game: str, date) -> dict | None:
     """
     if ctx_df.empty:
         return None
-    sub = ctx_df.loc[_game_date_mask(ctx_df, game, date)]
+    sub = ctx_df.loc[game_date_mask(ctx_df, game, date)]
     if sub.empty:
         return None
     row = sub.iloc[0]

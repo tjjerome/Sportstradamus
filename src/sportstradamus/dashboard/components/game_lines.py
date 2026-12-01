@@ -1,32 +1,19 @@
-"""Team, matchup and game lines on the Games page, and the "coming" scar the surfaces show
-until the three-pillars lane lands them.
+"""Team, matchup and game lines on the Games page, or the scar that stands in for them.
 
-A line (``Market Level`` team, matchup or game) has no model, and no simulation yet. Where a
-surface would show what a line lacks, it shows the scar instead: a gold kicker (the page
-hero's idiom) over a quiet caption naming the lane. Each surface feature-detects its rows,
-so the scar gives way by itself the night the lines arrive.
+A line (``Market Level`` team, matchup or game) has no model, and no simulation yet. The page
+feature-detects the focus game's lines, so the scar (``scars.coming_scar``) gives way by itself
+the night they arrive.
 """
 
 from __future__ import annotations
 
 import pandas as pd
-import streamlit as st
 
 from sportstradamus.dashboard.columns import add_market_display, number_text
 from sportstradamus.dashboard.components.offer_cards import render_offer_cards
-from sportstradamus.dashboard.components.slip_state import _LEGS
-from sportstradamus.leg_schema import build_leg
-
-LINES_LANE = "Team, matchup and game lines land with the three-pillars lane."
-
-
-def coming_scar(feature: str, lane: str, facts: str = "") -> None:
-    """The panel standing in for ``feature``: its kicker, ``facts`` already known, the lane."""
-    with st.container(border=True):
-        st.html(f'<div class="celestial-kicker">◈ {feature} — coming</div>')
-        if facts:
-            st.markdown(facts)
-        st.caption(lane)
+from sportstradamus.dashboard.components.scars import LINES_LANE, coming_scar
+from sportstradamus.dashboard.components.slip_state import add_leg
+from sportstradamus.dashboard.narrative import game_date_mask
 
 
 def render_game_lines(
@@ -39,16 +26,12 @@ def render_game_lines(
     ``None`` for a game with no context row.
     """
     lines = offers.loc[
-        (offers["Game"] == game)
-        & (offers["Date"].astype(str) == date)
+        game_date_mask(offers, game, date)
         & (offers["Platform"] == platform)
         & (offers["Market Level"] != "player")
     ]
     if not lines.empty:
-        render_offer_cards(
-            add_market_display(lines),
-            add_leg=lambda row: st.session_state[_LEGS].append(build_leg(row)),
-        )
+        render_offer_cards(add_market_display(lines), add_leg=add_leg)
         return
     facts = ""
     if strip:

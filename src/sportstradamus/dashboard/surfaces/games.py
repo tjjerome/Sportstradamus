@@ -40,6 +40,7 @@ from sportstradamus.dashboard.narrative import (
     SHAPE_DISPLAY,
     SHAPE_HELP,
     context_strip,
+    game_date_mask,
     game_headline,
     home_away,
 )
@@ -189,11 +190,7 @@ def _render_story_preloader(
     # game_headline guards the hero the same way.
     if stories.empty:
         return
-    sub = stories.loc[
-        (stories["platform"] == platform)
-        & (stories["Game"] == game)
-        & (stories["Date"].astype(str) == date)
-    ]
+    sub = stories.loc[game_date_mask(stories, game, date) & (stories["platform"] == platform)]
     if sub.empty:
         return
     story_ids = sorted(
@@ -360,9 +357,7 @@ else:
     with gcol:
         focus_game, focus_date = _game_select(games, legs)
     if focus_game:
-        group = offers.loc[
-            (offers["Game"] == focus_game) & (offers["Date"].astype(str) == focus_date)
-        ]
+        group = offers.loc[game_date_mask(offers, focus_game, focus_date)]
         league = str(group["League"].iloc[0]) if not group.empty else ""
         home, away = home_away(group) if not group.empty else ("", "")
         # Dealt from the whole night — every league, every platform — so a game's shape

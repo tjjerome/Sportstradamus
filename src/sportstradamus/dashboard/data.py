@@ -105,8 +105,8 @@ TIMEFRAME_OPTIONS = {
 # filesystem ever misreports mtime.
 _CACHE_TTL_SECONDS = 600
 
-# TTL for static config loaders (stat_map.json). No mtime key — these files
-# change only on deploy, so a 1-hour TTL is sufficient.
+# TTL for static config loaders (stat_meta.json, stat_tooltips.json). No mtime key — these
+# files change only on deploy, so a 1-hour TTL is sufficient.
 _STATIC_CONFIG_TTL_SECONDS = 3600
 
 
@@ -351,9 +351,9 @@ def load_play_record() -> pd.DataFrame:
 
 
 def load_live_fit() -> pd.DataFrame:
-    """The EV fit's weights by league, pick kind and book class, as the nightly job wrote them.
+    """The EV fit's weights by league, pick kind, book class and level, as the job wrote them.
 
-    Columns are ``live_fit.FIT_COLS``; empty before the job's first run.
+    Columns are ``live_fit.FIT_COLS``; empty before the nightly job's first run.
     """
     return _load_nightly_cached(LIVE_FIT_PATH, _mtime(LIVE_FIT_PATH))
 

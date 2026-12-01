@@ -26,8 +26,8 @@ from sportstradamus.dashboard.components.deep_dive_tabs import (
     render_model_tab,
     render_other_stats_tab,
 )
-from sportstradamus.dashboard.components.game_lines import coming_scar
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
+from sportstradamus.dashboard.components.scars import coming_scar
 from sportstradamus.dashboard.data import (
     load_current_game_context,
     load_current_line_movement,
@@ -200,6 +200,7 @@ def _render_nav() -> None:
 
 @st.dialog("Offer detail", width="large")
 def show_detail(row: pd.Series, filtered: pd.DataFrame) -> None:
+    """The offer-detail dialog for ``row``; ``filtered`` is the pool its Correlated tab draws on."""
     _render_nav()
     _render_header(row)
     if row["Pick"]:

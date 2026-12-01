@@ -82,9 +82,9 @@ def _p_over(row: pd.Series) -> float | None:
     ``Win Prob`` is ``max(Model Over, Model Under)`` with ``Bet`` its argmax, so it
     approximates P(over) on an Over pick and its complement on an Under pick. The raw
     ``Model Over`` is not persisted to the offer snapshot; this recovers it. Note:
-    ``_finalize_records`` clips each side to 90% independently before taking the max,
-    so on a >90%-confidence Under pick the derived complement can slightly overstate
-    true P(over).
+    ``model.offer_records.finalize_records`` clips each side to 90% independently before
+    taking the max, so on a >90%-confidence Under pick the derived complement can slightly
+    overstate true P(over).
     """
     win = row.get("Win Prob")
     if not pd.notna(win):
