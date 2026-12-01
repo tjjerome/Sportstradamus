@@ -557,13 +557,6 @@ def load_model_stats() -> pd.DataFrame:
     return _load_model_stats_cached(MODEL_STATS_PATH, _mtime(MODEL_STATS_PATH))
 
 
-@st.cache_data(ttl=_STATIC_CONFIG_TTL_SECONDS, show_spinner="Loading stat map...")
-def load_stat_map() -> dict:
-    """Load the stat name mapping config (static, long-lived cache)."""
-    with open(pkg_resources.files(data) / "config" / "stat_map.json") as f:
-        return json.load(f)
-
-
 # Axes that are always present on a stat_meta.json cell; the rest of
 # FILTER_AXES (blending, hpo_selection, count_dispersion_objective, zinb_mode)
 # are sparse Optuna search axes that default to "none" when absent.
