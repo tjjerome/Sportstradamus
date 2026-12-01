@@ -181,7 +181,7 @@ filtered = columns.add_market_display(filtered)
 filtered = columns.add_line_movement(filtered, load_current_line_movement())
 
 # Bet and Market Level ride along hidden for the Line arrow cellRenderer's params.data,
-# which draws no arrow on a matchup; the Market slug rides along, renamed out of the way,
+# which leaves a matchup's cell blank; the Market slug rides along, renamed out of the way,
 # for the row-selection/slip-building code below (which matches offers by slug) — it
 # would otherwise collide with Market Display's LABELS rename to the same "Market"
 # header. Move Spark carries the finished sparkline SVG the Move cellRenderer draws, and
