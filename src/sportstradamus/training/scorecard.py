@@ -275,11 +275,10 @@ N_DECILES = 10
 DECILE_COL = "MeanYr"
 ACTUAL_COL = "Result"
 
-# A combo priced as a weighted sum of its component cells' predictives has no closed-form
-# family — the sum is evaluated by Monte-Carlo — so there are no per-row family params for
-# `_infer_dist_from_columns` to key on and Gate 4 would silently fall back to the point-IQR
-# estimator. Instead the assembler persists the CDF endpoints it already sampled, and the
-# gate reads them. The four quantiles are the complete set the gate asks for
+# A predictive with no closed-form family (a weighted sum of component predictives, a game
+# simulation's draws) has no per-row family params for `_infer_dist_from_columns` to key on, so
+# Gate 4 would silently fall back to the point-IQR estimator. Instead its producer persists the
+# CDF endpoints it sampled, and the gate reads them. The four quantiles are the complete set the gate asks for
 # (`_iqr_pred_analytical` at 0.25/0.75, `_dispersion_diagnostics` at 0.10/0.25/0.75/0.90);
 # `SUM_CDF` / `SUM_PMF` are evaluated at the row's own realized outcome and nowhere else.
 COMPONENT_SUM_DIST = "ComponentSum"
