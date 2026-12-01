@@ -81,7 +81,7 @@ def injury_rows(payload: dict, polled_at: pd.Timestamp) -> pd.DataFrame:
             "status": injury["status"],
             "type": injury["type"]["name"],
             "updated": pd.Timestamp(injury["date"]).tz_convert(None),
-            "comment": injury["shortComment"],
+            "comment": injury.get("shortComment"),
             "body_part": details.get("type"),
             "side": details.get("side"),
             "return_date": details.get("returnDate"),

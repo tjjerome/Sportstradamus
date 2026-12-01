@@ -15,7 +15,8 @@ from sportstradamus.helpers.scraping import CAPTURE_TIMEOUT_S
 _SCORED_AT = pd.Timestamp("2026-11-12 18:50:07.123456")
 # Trimmed from the 2026-11-11 NFL and MLB feeds, which share one shape: an Active row that is a
 # news item, a row with no details, one with every field and one with no side. As in the feeds,
-# each athlete's own status reads Active.
+# each athlete's own status reads Active. Gonzalez's comment is cut: a row ESPN enters by hand
+# carries none, as one in the 2026-11-30 MLB feed did.
 _PAYLOAD = {
     "injuries": [
         {
@@ -83,7 +84,6 @@ _PAYLOAD = {
                 {
                     "status": "Out",
                     "date": "2026-11-03T21:44Z",
-                    "shortComment": "Gonzalez is still recovering from a hyperextended elbow.",
                     "athlete": {
                         "displayName": "Romy Gonzalez",
                         "links": [{"href": "https://www.espn.com/mlb/player/_/id/42826"}],
@@ -130,13 +130,19 @@ def test_athlete_id_comes_from_the_first_espn_player_link():
 
 
 def test_a_field_the_feed_leaves_out_is_na():
-    """Most NFL rows carry no details, and a side is missing more often still."""
+    """Most NFL rows carry no details, a side is missing more often still, and a row entered by
+    hand has no comment."""
     rows = ic.injury_rows(_PAYLOAD, _SCORED_AT).set_index("name")
     details = ["body_part", "side", "return_date", "fantasy_status"]
 
     assert rows.loc["Roman Anthony", details].tolist() == ["Hand", "Right", "2027-02-01", "OUT"]
     assert rows.loc["Romy Gonzalez", details].tolist() == ["Elbow", pd.NA, "2027-02-01", "OUT"]
     assert rows.loc["Case Keenum", details].isna().all()
+    assert rows["comment"].tolist() == [
+        "Keenum (coach's decision) is inactive.",
+        "Anthony (finger) will be re-evaluated in a couple weeks.",
+        pd.NA,
+    ]
 
 
 def _espn(monkeypatch, tmp_path, **responses: tuple[int, dict]) -> list[tuple[str, float]]:
