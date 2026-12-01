@@ -101,11 +101,9 @@ cli.add_command(
             "backfill-live-metrics": "sportstradamus.scripts.backfill_live_metrics:main",
             "backfill-history-eras": "sportstradamus.scripts.backfill_history_eras:backfill_history_eras",
             "backfill-gamelog": "sportstradamus.scripts.backfill_gamelog:main",
-            "count-family-screen": "sportstradamus.scripts.count_family_screen:main",
             "tail-scorecard": "sportstradamus.scripts.tail_scorecard:main",
             "realized-replay": "sportstradamus.scripts.realized_replay:main",
             "play-replay": "sportstradamus.scripts.play_replay:main",
-            "books-lean": "sportstradamus.scripts.books_lean:main",
             "feature-parity": "sportstradamus.scripts.feature_parity:main",
         },
     )
