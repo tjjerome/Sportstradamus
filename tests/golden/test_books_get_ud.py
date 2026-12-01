@@ -440,6 +440,31 @@ def test_each_line_is_stamped_with_what_it_is_about(offline) -> None:
     assert feed == {"f1": "player", "f2": "player", "f6": "player", "f7": "player"}
 
 
+def test_a_line_of_an_unknown_appearance_type_is_dropped_alone(offline) -> None:
+    lobby = {
+        **_NBA_LOBBY,
+        "appearances": {
+            **_NBA_LOBBY["appearances"],
+            "e1": {"id": "e1", "type": "Event", "player_id": None, "team_id": None, "match_id": 1},
+        },
+        "over_under_lines": {
+            **_NBA_LOBBY["over_under_lines"],
+            "c99": _line(
+                "c99",
+                "e1",
+                "total_ejections",
+                "Ejections",
+                "0.5",
+                [("higher", "1.0", "active"), ("lower", "1.0", "active")],
+            ),
+        },
+    }
+
+    parsed = {line["id"] for _, line in underdog._ud_offers(lobby)}
+
+    assert parsed == {line["id"] for _, line in underdog._ud_offers(_NBA_LOBBY)}
+
+
 def test_get_ud_capture_dir_writes_the_poll(
     monkeypatch: pytest.MonkeyPatch, offline, tmp_path, caplog
 ) -> None:

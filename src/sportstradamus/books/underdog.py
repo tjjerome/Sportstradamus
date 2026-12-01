@@ -254,12 +254,14 @@ def _ud_offer(
 
     ``Market Level`` is stamped here, where the appearance type and the options are in
     hand: the label's prefix is no stand-in, since the board renames the market later and
-    drops the prefix.
+    drops the prefix. A line of an appearance type outside ``_APPEARANCE_LEVEL`` is one the
+    pipeline cannot use, so a new type the API adds drops its lines, not the platform's run.
     """
     stat = line["over_under"]["appearance_stat"]
     appearance = appearances[stat["appearance_id"]]
+    level = _APPEARANCE_LEVEL.get(appearance["type"])
     game = matches.get(str(appearance["match_id"]))
-    if game is None:
+    if level is None or game is None:
         return None
     subject = _ud_subject(appearance, game, players, team_abbr)
     if subject is None:
@@ -269,7 +271,6 @@ def _ud_offer(
         market = _ud_fantasy_market(entity, league, stat["display_stat"])
     else:
         market = f"{appearance['type'].lower()} {stat['stat']}"
-    level = _APPEARANCE_LEVEL[appearance["type"]]
     if level == "game" and _SIDE_CHOICES & {option["choice"] for option in line["options"]}:
         level = "matchup"
     opponent = game["Away"] if game["Home"] == team else game["Home"]
