@@ -316,8 +316,8 @@ def _resolve_player_positions(league_df, league, stat_data):
             labels = [f"B{int(s)}" if 1 <= s <= _MLB_LINEUP_SLOTS else "P" for s in slots]
             slot_labels.append(labels[0] if len(labels) == 1 else labels)
         league_df["Player position"] = pd.Series(slot_labels, index=league_df.index, dtype=object)
-    slots = lines["Market Level"].map(team_legs.SLOTS)
-    return pd.concat([league_df, lines.assign(**{"Player position": slots})])
+    line_slots = lines["Market Level"].map(team_legs.SLOTS)
+    return pd.concat([league_df, lines.assign(**{"Player position": line_slots})])
 
 
 def _build_cmarket(league_df, league, platform):
@@ -403,10 +403,10 @@ def _select_bet_offers(game_df):
         .sort_values("EV", ascending=False, kind="stable")
         .drop_duplicates(subset=["Player", "Team", "Market", "Line"])
     )
-    lines = ranked["Market Level"] != "player"
-    pool = ranked[~lines].groupby("Player").head(_MAX_OFFERS_PER_PLAYER)
+    is_line = ranked["Market Level"] != "player"
+    pool = ranked[~is_line].groupby("Player").head(_MAX_OFFERS_PER_PLAYER)
     pool = pool.groupby("Team").head(_MAX_OFFERS_PER_TEAM).head(_MAX_OFFERS_PER_GAME)
-    return pd.concat([pool, ranked[lines].head(team_legs.MAX_GAME_LINES)])
+    return pd.concat([pool, ranked[is_line].head(team_legs.MAX_GAME_LINES)])
 
 
 def _corr_partners(legs: pd.DataFrame, market_map: dict[str, str]) -> list[dict]:
@@ -554,10 +554,10 @@ def _process_league_games(
 
     For each game frame (:func:`_game_frames`): build the correlation / boost
     matrices, annotate ``df``'s display columns, collect the per-game correlation
-    slice into ``corr_sink`` (when not None), and — unless the platform/league is
-    parlay-ineligible — capture the game's scoring bundle into ``story_sink``
-    (when not None) and beam-search parlays onto ``parlay_df`` (returned). A game's
-    correlations come from the league's pair table (:func:`_model_corr_map`).
+    slice into ``corr_sink`` (when not None), capture the game's scoring bundle into
+    ``story_sink`` (when not None) and beam-search parlays onto ``parlay_df``
+    (returned). A game's correlations come from the league's pair table
+    (:func:`_model_corr_map`).
     """
     table = pair_correlation.tables()[league]
     role_shares = _role_shares(league, stat_data)
@@ -631,7 +631,7 @@ def find_correlation(
         contest_variant: Underdog or Sleeper payout pool. Default ``"pooled"``
             combines ``power`` (sizes 2-3) and ``flex`` (sizes 4-6) into one
             pool; the single-variant names are accepted for the
-            ``bet pickem`` path. The legacy single-payout platforms ignore it.
+            ``bet pickem`` path.
         corr_sink: When provided, each game appends its upper-triangle
             correlation + pair-modifier slice (``Platform, League, Game, leg_a,
             leg_b, rho, modifier``) to this list for the dashboard rail/

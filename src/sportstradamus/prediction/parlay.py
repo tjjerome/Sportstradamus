@@ -101,7 +101,7 @@ def _expand_candidates(candidates, leg_indices, clashes, EV, target_size, k):
 
 def _parlay_admissible(bet_id, bet_df, team, opp, M, boosts, bet_size, max_boost):
     legs = [bet_df[i] for i in bet_id]
-    sides = [leg["Team"] for leg in legs if not team_legs.is_line(leg)]
+    sides = team_legs.player_teams(legs)
     covers_team = any(team in side for side in sides)
     covers_opp = any(opp in side for side in sides)
     if not (covers_team and covers_opp and team_legs.lines_allowed(legs)):

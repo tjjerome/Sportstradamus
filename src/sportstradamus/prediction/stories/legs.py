@@ -16,7 +16,6 @@ from itertools import combinations
 
 import pandas as pd
 
-from sportstradamus.leg_schema import leg_field
 from sportstradamus.prediction import team_legs
 from sportstradamus.prediction.parlay import resolve_leg_stat
 from sportstradamus.prediction.stories.context import Leg
@@ -236,8 +235,8 @@ def validate_parlay_legs(
     on one team never share an entry either (``team_legs.same_subject``), and only
     player legs count toward the sides. Shared by the dashboard slip editor's lock-in
     gate and the story-menu preset generator, so a seeded preset is valid by
-    construction. ``leg_field`` reads player/team off either a canonical lowercase leg
-    or a raw uppercase ``current_offers`` row; a leg without a team can't satisfy the
+    construction. A leg is either a canonical lowercase leg or a raw uppercase
+    ``current_offers`` row (``leg_field``); a leg without a team can't satisfy the
     both-sides rule on its own.
 
     ``require_both_teams=False`` relaxes only the both-sides rule (never the
@@ -250,8 +249,7 @@ def validate_parlay_legs(
             if team_legs.is_line(one):
                 return False, "Two legs are lines of one team or game — keep one."
             return False, "Two legs share a player — each leg needs a distinct player."
-    sides = {t for leg in legs if not team_legs.is_line(leg) and (t := leg_field(leg, "team"))}
-    if require_both_teams and len(sides) < 2:
+    if require_both_teams and len(team_legs.player_teams(legs)) < 2:
         return False, "Add a leg from the other team — a parlay needs both sides."
     if not team_legs.lines_allowed(legs):
         return False, "A game line needs a player of each of its teams beside it."

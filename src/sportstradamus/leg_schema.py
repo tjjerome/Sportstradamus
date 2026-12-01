@@ -36,16 +36,6 @@ LEG_FIELDS = (
     "level",
 )
 
-_OFFER_KEYS = {
-    "player": "Player",
-    "team": "Team",
-    "market": "Market",
-    "bet": "Bet",
-    "league": "League",
-    "game": "Game",
-    "platform": "Platform",
-}
-
 # Only the fields the dual-shape helpers below actually read off a raw offer
 # row — league among them, because the constellation resolves a board's display
 # name for its labels, hovers and cards off raw candidate rows as readily as off
@@ -69,6 +59,12 @@ _FIELD_TO_OFFER_COL = {
     "fit_prob": "Fit Prob",
     "ev": "EV",
     "level": "Market Level",
+}
+
+# The fields ``build_leg`` snapshots as text.
+_OFFER_KEYS = {
+    field: _FIELD_TO_OFFER_COL[field]
+    for field in ("player", "team", "market", "bet", "league", "game", "platform")
 }
 
 

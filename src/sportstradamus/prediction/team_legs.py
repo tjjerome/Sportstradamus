@@ -37,11 +37,19 @@ def same_subject(one: Mapping, other: Mapping) -> bool:
     return a in b or b in a
 
 
+def player_teams(legs: Sequence[Mapping]) -> set[str]:
+    """The teams of an entry's player legs, the sides it covers.
+
+    A line's own team is no player of it, so only player legs count. A team is as the leg
+    spells it, so a combo of both teams' players is one ``A/B`` string.
+    """
+    return {team for leg in legs if not is_line(leg) and (team := leg_field(leg, "team"))}
+
+
 def lines_allowed(legs: Sequence[Mapping]) -> bool:
     """Whether each line of an entry has a player leg of each of its game's teams beside it.
 
-    Underdog refuses a game line unless a player of both teams is selected. A line's own
-    team is no player of it, so only player legs count.
+    Underdog refuses a game line unless a player of both teams is selected.
     """
-    teams = {leg_field(leg, "team") for leg in legs if not is_line(leg)}
+    teams = player_teams(legs)
     return all(set(leg_field(leg, "game").split("/")) <= teams for leg in legs if is_line(leg))

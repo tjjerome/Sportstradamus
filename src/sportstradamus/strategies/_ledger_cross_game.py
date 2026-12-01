@@ -85,8 +85,7 @@ def _fitted_legs(offers: pd.DataFrame, platform: str) -> list[_ScoredLeg]:
 
     A side the app does not post gets no price from ``live_fit.score``, so its row makes no leg.
     """
-    # Reflect grades no team, matchup or game leg yet: analysis._resolve_leg finds no
-    # gamelog row for one and settlement books it a push.
+    # Lines stay out until reflect grades them; ``ledger._platform_candidates`` says why.
     players = offers[offers["Market Level"] == "player"]
     out = []
     for i, row in players.dropna(subset=["Fit Prob"]).reset_index(drop=True).iterrows():

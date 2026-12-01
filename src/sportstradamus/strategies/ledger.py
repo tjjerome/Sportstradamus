@@ -80,12 +80,13 @@ def _platform_candidates(
     ``construct_entries`` gets ``parlay_dfs`` so it does not scrape the platform a second time.
     """
     entries = construct_entries(_SHARED_CONFIG, parlay_dfs=parlay_dfs, platform=platform)
+    # Reflect grades no team, matchup or game leg yet: analysis._resolve_leg finds no
+    # gamelog row for one and settlement books it a push. Cross-game pools leave lines
+    # out for the same reason (``_ledger_cross_game._fitted_legs``).
     same_game = _partition_by_size_rule(
         [
             _ledger_selection.from_recommended_entry(e)
             for e in entries
-            # Reflect grades no team, matchup or game leg yet: analysis._resolve_leg finds
-            # no gamelog row for one and settlement books it a push.
             if not any(map(team_legs.is_line, e.canonical_legs))
         ]
     )

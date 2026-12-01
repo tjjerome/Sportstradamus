@@ -50,8 +50,8 @@ def attach_prominence(offers: pd.DataFrame) -> pd.DataFrame:
     if offers.empty:
         offers["Star"] = pd.Series(dtype="float64")
         return offers
-    player = offers["Market Level"] == "player"
-    legs = offers[player]
+    is_player = offers["Market Level"] == "player"
+    legs = offers[is_player]
     median_line = legs.groupby(["League", "Market", "Player"])["Line"].median()
     line_pct = median_line.groupby(level=["League", "Market"]).rank(pct=True, method="average")
     n_markets = legs.groupby(["League", "Player"])["Market"].nunique()
@@ -66,7 +66,7 @@ def attach_prominence(offers: pd.DataFrame) -> pd.DataFrame:
         .join(breadth.rename("breadth"), on=["League", "Player"])
         .assign(depth=depth)
     )
-    offers["Star"] = (terms["depth"] + terms["line_pct"] + terms["breadth"]).where(player, 0.0)
+    offers["Star"] = (terms["depth"] + terms["line_pct"] + terms["breadth"]).where(is_player, 0.0)
     return offers
 
 
