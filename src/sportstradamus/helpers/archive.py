@@ -126,14 +126,13 @@ _LOCK_BACKOFF_MAX: float = 16.0
 # this row count. Lookups don't need the index — zone-map pruning on naturally
 # sorted data scans 15M rows in ~1ms. ``observed_at`` is left nullable in DDL
 # so the auto-migration path below can backfill in place against pre-rework
-# DBs without rebuilding the table; the standalone migration script tightens
-# it to NOT NULL when run.
+# DBs without rebuilding the table.
 #
 # ``under_prob`` / ``line`` are the shape-free book quote (the de-vigged
 # under-probability and the line it was quoted at), stored so the distribution
-# shape need not be baked into ``ev``. They are nullable: pre-migration rows and
-# team-market writes leave them NULL, and readers fall back to ``ev``. Forward
-# player-prop writes populate them; the migration backfills history.
+# shape need not be baked into ``ev``. They are nullable: team-market writes and
+# rows whose quote was never recovered leave them NULL, and readers fall back to
+# ``ev``. Player-prop writes populate them.
 _SCHEMA_DDL = """
 CREATE TABLE IF NOT EXISTS odds (
     league       TEXT NOT NULL,
@@ -430,8 +429,7 @@ class Archive:
     def _auto_migrate_shapefree_columns(self) -> None:
         """Add the nullable shape-free ``under_prob`` / ``line`` columns to ``odds``.
 
-        Idempotent. The columns stay NULL until the standalone migration backfills
-        history; readers fall back to ``ev`` while they are NULL.
+        Idempotent. Readers fall back to ``ev`` while the columns are NULL.
         """
         cols = self._table_columns("odds")
         for col in ("under_prob", "line"):

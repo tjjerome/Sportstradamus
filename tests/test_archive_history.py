@@ -8,9 +8,7 @@ Covers the four guarantees the rework introduced:
   observation);
 * ``get_line_history`` / ``get_ev_history`` enumerate all observations in
   observation order, optionally bounded by ``since``/``until``;
-* ``get_movement`` summarises a synthetic 5-observation series correctly;
-* legacy single-point rows backfilled to ``game_date`` midnight remain
-  visible to any ``at >= midnight`` query (the back-compat guarantee).
+* ``get_movement`` summarises a synthetic 5-observation series correctly.
 """
 
 from __future__ import annotations
@@ -442,35 +440,6 @@ def test_get_movement_synthetic_5_observation_series(archive):
     assert movement["time_span_minutes"] == pytest.approx(60.0)
     assert movement["open_ev"] == pytest.approx(0.50)
     assert movement["close_ev"] == pytest.approx(0.58)
-
-
-# --------------------------------------------------------------------------
-# legacy single-point fallback
-# --------------------------------------------------------------------------
-
-
-def test_legacy_single_point_row_visible_to_at_queries_after_midnight(archive):
-    """Mimics what ``add_observed_at_to_archive`` produces for old rows."""
-    d = date(2026, 5, 8)
-    midnight = dt(2026, 5, 8, 0, 0, 0)
-    _insert_odds(
-        archive,
-        league="WNBA",
-        market="PTS",
-        d=d,
-        entity="P",
-        book="pinnacle",
-        ev=0.55,
-        observed_at=midnight,
-    )
-
-    # Any at >= midnight returns the legacy observation.
-    assert archive.get_ev("WNBA", "PTS", "2026-05-08", "P", at=midnight) == pytest.approx(0.55)
-    assert archive.get_ev(
-        "WNBA", "PTS", "2026-05-08", "P", at=midnight + timedelta(hours=12)
-    ) == pytest.approx(0.55)
-    # Default at=None still resolves it.
-    assert archive.get_ev("WNBA", "PTS", "2026-05-08", "P") == pytest.approx(0.55)
 
 
 def test_two_polls_accrue_distinct_observations(archive):

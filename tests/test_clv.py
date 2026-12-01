@@ -399,8 +399,7 @@ def test_fill_from_archive_resolves_each_distinct_line_independently():
 
 
 def test_fill_from_archive_quarantines_out_of_range_close_p(monkeypatch):
-    """A conversion result outside [0, 1] must never be written — clamp to NaN instead,
-    consistent with migrate_leg_schema.py's existing Close Market Prob > 1 quarantine."""
+    """A conversion result outside [0, 1] must never be written — clamp to NaN instead."""
 
     def _bogus_get_odds(*args, **kwargs):
         del args, kwargs

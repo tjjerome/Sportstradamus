@@ -543,9 +543,9 @@ def get_moneylines(
     from the Odds API sports index and filters to ``LEAGUES_OF_INTEREST`` —
     or to ``leagues`` when the broad-run budget governor passes an allowance.
     When called with an explicit ``sport`` + ``key`` the caller supplies
-    the Odds API sport key directly (used by ``scripts/moneylines_hist.py``
-    for backfills); rows fetched for a historical ``date`` are stamped with
-    that as-of time, not with the time of the run.
+    the Odds API sport key directly (used by ``scripts/backfill_historical_odds.py``);
+    rows fetched for a historical ``date`` are stamped with that as-of time, not
+    with the time of the run.
     """
     historical = date.date() != datetime.today().date()
     # A historical snapshot keeps its own as-of time, not the day the backfill ran, so the

@@ -1,10 +1,10 @@
 """WS1 shape-free storage + WS2 read re-encode for the ``odds`` table.
 
 **Storage (WS1):** the table carries the book's ``(under_prob, line)`` quote alongside the
-legacy ``ev``, and every write/backfill stays an exact inverse of ``get_ev``. Those pins are
+legacy ``ev``, and every write stays an exact inverse of ``get_ev``. Those pins are
 calibration-*invariant*: they assert the round trip ``get_ev(line, stored_under, shape) ==
-stored_ev`` rather than any frozen EV, and that un-invertible rows (``ev`` beyond
-``SN_MAX_MEAN_FACTOR*line``) and team markets stay NULL so readers fall back to ``ev``.
+stored_ev`` rather than any frozen EV, and that team markets stay NULL so readers fall back
+to ``ev``.
 
 **Reads (WS2):** ``get_ev`` / ``to_pandas`` return the stored (symmetric-devigged) ``ev``
 regardless of a fitted ``book_shape`` — the settling verdict routed the shaped book to the
@@ -25,9 +25,8 @@ import pytest
 from sportstradamus.helpers import config
 from sportstradamus.helpers.archive import Archive
 from sportstradamus.helpers.config import book_gate, stat_cv, stat_dist
-from sportstradamus.helpers.distributions import SN_MAX_MEAN_FACTOR, get_ev
+from sportstradamus.helpers.distributions import get_ev
 from sportstradamus.helpers.training_quotes import resolve_training_quote
-from sportstradamus.scripts.migrate_archive_shapefree import _migrate_cell
 
 _TS = datetime.datetime(2026, 5, 8, 12, 0, 0)
 
@@ -379,110 +378,15 @@ def test_merge_player_books_quotes_optional(archive):
     assert bare == (None, None)
 
 
-@pytest.mark.parametrize("league,market", _CELLS)
-def test_migration_backfills_and_preserves_ev(archive, league, market):
-    """The backfill recovers the true under-prob, leaves ``ev`` untouched, and drops only
-    un-invertible (cap-exceeding) rows to NULL."""
-    dist, cv, gate = _shape(league, market)
-    line = 3.5
-    known_unders = [0.45, 0.6, 0.75]
-    evs = [get_ev(line, u, cv, dist=dist, gate=gate) for u in known_unders]
-    over_cap_ev = SN_MAX_MEAN_FACTOR * line + 2.0  # no faithful devig -> must stay NULL
-    rows = [(f"P{i}", ev) for i, ev in enumerate(evs)] + [("Pcap", over_cap_ev)]
-    for ent, ev in rows:
-        archive._connection.execute(
-            "INSERT INTO odds (league, market, game_date, entity, book, ev, observed_at) "
-            "VALUES (?, ?, DATE '2026-05-08', ?, 'pinnacle', ?, ?)",
-            [league, market, ent, float(ev), _TS],
-        )
-        archive._connection.execute(
-            "INSERT INTO lines (league, market, game_date, entity, line, observed_at) "
-            "VALUES (?, ?, DATE '2026-05-08', ?, ?, ?)",
-            [league, market, ent, line, _TS],
-        )
-
-    n, err, dropped = _migrate_cell(archive._connection, league, market)
-    assert n == len(known_unders) and dropped == 1 and err <= 1e-6
-
-    for (ent, ev), u0 in zip(rows, known_unders, strict=False):  # cap row has no under to check
-        stored_ev, u, ln = archive._connection.execute(
-            "SELECT ev, under_prob, line FROM odds WHERE entity=?", [ent]
-        ).fetchone()
-        assert stored_ev == pytest.approx(ev)  # ev never rewritten
-        assert u == pytest.approx(u0, abs=1e-6) and ln == line
-    cap_row = archive._connection.execute(
-        "SELECT under_prob FROM odds WHERE entity='Pcap'"
-    ).fetchone()
-    assert cap_row == (None,)
-
-    # Idempotent in effect: a second pass writes nothing (the cap row stays NULL and is
-    # harmlessly re-examined, never re-filled).
-    n2, err2, _ = _migrate_cell(archive._connection, league, market)
-    assert n2 == 0 and err2 == 0.0
-
-
-@pytest.mark.skipif(_SN_CELL is None, reason="no SkewNormal cell in live config")
-def test_migration_recovers_floored_cv_cell(archive, monkeypatch):
-    """A SkewNormal cell whose live cv was floored (the MLB doubles/hits, NHL goals/assists class
-    at ``cv==0.02``) recovers the true quote. Crucially this pins the floored-cv *distrust*: even
-    though one mean sits at the window edge and DOES round-trip at the degenerate floor (the MLB
-    doubles partial-success that would otherwise migrate ~0% of the cell at the spike), the floored
-    cv is never accepted — the decode falls through to the std-recovered cv (``std / median ev``)
-    and recovers every row. ``std == cv*mean`` by construction, so the recovery is exact.
-    """
-    from sportstradamus.scripts import migrate_archive_shapefree as mig
-
-    league, market = _SN_CELL
-    dist = "SkewNormal"
-    gate = book_gate(league, market, dist)
-    line = 1.5
-    cv_true = 0.6  # the real, wide cv the ev was encoded at, before the floor
-    # 0.40 -> mean ~1.8 sits near the window edge and round-trips at the floored cv=0.02 (the
-    # doubles partial-success); 0.50/0.65 collapse to the spike. Without the floored-cv distrust
-    # the backfill would accept the 0.02 decode and migrate just the edge row at a wrong ~0.5.
-    known_unders = [0.40, 0.50, 0.65]
-    evs = [get_ev(line, u, cv_true, dist=dist, gate=gate) for u in known_unders]
-
-    # Live config after the floor: cv clamped to 0.02, std still sane. Pick std so
-    # std/median(ev) == cv_true exactly, mirroring the real cells (cv == std/mean).
-    monkeypatch.setitem(mig.stat_cv[league], market, 0.02)
-    monkeypatch.setitem(
-        mig.stat_std.setdefault(league, {}), market, cv_true * float(np.median(evs))
-    )
-
-    for i, ev in enumerate(evs):
-        archive._connection.execute(
-            "INSERT INTO odds (league, market, game_date, entity, book, ev, observed_at) "
-            "VALUES (?, ?, DATE '2026-05-08', ?, 'pinnacle', ?, ?)",
-            [league, market, f"F{i}", float(ev), _TS],
-        )
-        archive._connection.execute(
-            "INSERT INTO lines (league, market, game_date, entity, line, observed_at) "
-            "VALUES (?, ?, DATE '2026-05-08', ?, ?, ?)",
-            [league, market, f"F{i}", line, _TS],
-        )
-
-    n, err, dropped = _migrate_cell(archive._connection, league, market)
-    assert n == len(known_unders) and dropped == 0 and err <= 1e-6
-
-    for i, u0 in enumerate(known_unders):
-        stored_ev, u, ln = archive._connection.execute(
-            "SELECT ev, under_prob, line FROM odds WHERE entity=?", [f"F{i}"]
-        ).fetchone()
-        assert u == pytest.approx(u0, abs=1e-6) and ln == line
-        assert stored_ev == pytest.approx(evs[i])  # ev never rewritten
-
-
 def test_confer_prop_write_keeps_shapefree_quote(archive):
     """Durability guard: the live confer prop-write path must keep the shape-free scheme.
 
     Runs a synthetic Odds-API event through the real parser (``_archive_event_props`` ->
     ``merge_player_books``) into a real archive, flushes, and asserts every player-prop row
-    persists a ``(under_prob, line)`` quote that round-trips to its stored ``ev``. The
-    migration is only durable if new odds keep landing in this shape — were the write path to
-    regress to ev-only, migrated cells would silently erode. One row per (player, book): each
-    book stores its OWN line (LeBron is priced at 25.5 on DK, 26.5 on FD). Team markets stay
-    ev-only by design (the migration skips ``_TEAM_ONLY_MARKETS``) and are not asserted here.
+    persists a ``(under_prob, line)`` quote that round-trips to its stored ``ev``. Were the
+    write path to regress to ev-only, the quote would silently erode from the archive. One row
+    per (player, book): each book stores its OWN line (LeBron is priced at 25.5 on DK, 26.5 on
+    FD). Team markets stay ev-only by design (``_TEAM_ONLY_MARKETS``) and are not asserted here.
     """
     from sportstradamus import moneylines
 

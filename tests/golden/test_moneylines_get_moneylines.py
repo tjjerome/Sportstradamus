@@ -165,7 +165,7 @@ def test_get_moneylines_leagues_filter(monkeypatch) -> None:
 
 
 # The two shapes callers pass for one instant: backfill_historical_odds builds its
-# as-of in UTC, moneylines_hist.py in Chicago wall time.
+# as-of in UTC, a confer run's default date is Chicago wall time.
 @pytest.mark.parametrize(
     "as_of",
     [pytz.utc.localize(datetime(2025, 6, 1, 6, 0)), _CHICAGO.localize(datetime(2025, 6, 1, 1, 0))],

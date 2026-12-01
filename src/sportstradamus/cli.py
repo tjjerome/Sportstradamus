@@ -98,7 +98,6 @@ cli.add_command(
         lazy_subcommands={
             "merge-archives": "sportstradamus.scripts.merge_archives:main",
             "fold-overrides": "sportstradamus.scripts.fold_modifier_overrides:fold_modifier_overrides",
-            "sweep-runaway-odds": "sportstradamus.scripts.sweep_runaway_odds:main",
             "backfill-live-metrics": "sportstradamus.scripts.backfill_live_metrics:main",
             "backfill-history-eras": "sportstradamus.scripts.backfill_history_eras:backfill_history_eras",
             "backfill-gamelog": "sportstradamus.scripts.backfill_gamelog:main",
@@ -108,7 +107,6 @@ cli.add_command(
             "play-replay": "sportstradamus.scripts.play_replay:main",
             "books-lean": "sportstradamus.scripts.books_lean:main",
             "feature-parity": "sportstradamus.scripts.feature_parity:main",
-            "restamp-identity": "sportstradamus.scripts.restamp_strategy_identity:main",
         },
     )
 )
