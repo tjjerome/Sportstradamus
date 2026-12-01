@@ -100,8 +100,7 @@ def leg_level(leg: Mapping) -> str:
 
 
 def line_teams(leg: Mapping) -> tuple[str, str, str | None]:
-    """A line's own team, the other team of its game and the team its bet backs, off either
-    shape.
+    """A line's own team, its game's other team and the team its bet backs, off either shape.
 
     A team line is keyed on its own team, which it backs; a matchup or a game line on the home
     team, so the other is the away team. A matchup's Over backs the home team, whose handicap

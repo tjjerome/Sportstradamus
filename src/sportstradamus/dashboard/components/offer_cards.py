@@ -19,7 +19,7 @@ import streamlit as st
 from sportstradamus.dashboard import columns
 from sportstradamus.dashboard.components.slip_state import add_to_simple_slip
 from sportstradamus.dashboard.legs import offer_subject
-from sportstradamus.leg_schema import leg_level
+from sportstradamus.prediction.team_legs import is_line
 
 # Cards rendered before the "Show more" button extends the list; sized so a full
 # slate stays scrollable without flooding the phone DOM.
@@ -50,7 +50,7 @@ def _render_card(idx, row: pd.Series, add_leg: Callable[[Mapping], None]) -> Non
     heading = f"**{offer_subject(row)}**"
     # A line's label already names its side, its line and its market; its stored line beside
     # it would read a matchup's home handicap on the away side its Under backs.
-    if leg_level(row) == "player":
+    if not is_line(row):
         arrow = "▲ " if str(row.get("Bet", "")).lower().startswith("o") else "▼ "
         market = row.get("Market Display") or row.get("Market", "")
         heading += f" · {market} {arrow}`{row['Line']:.10g}`"
