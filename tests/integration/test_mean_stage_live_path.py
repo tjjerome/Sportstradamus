@@ -152,6 +152,7 @@ def _offers(players):
             "Opponent": "BOS",
             "Date": "2026-06-03",
             "Market": _MARKET,
+            "Market Level": "player",
             "Line": _LINE,
             "Boost": 1.0,
             "Boost_Over": 1.0,

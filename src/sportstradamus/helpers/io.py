@@ -314,9 +314,22 @@ def write_history(df: pd.DataFrame) -> None:
     _atomic_write_parquet(df, HISTORY_PATH)
 
 
-def read_history() -> pd.DataFrame:
-    """Read the prediction history."""
-    return read_parquet_safe(HISTORY_PATH)
+# What a history file written before a column existed reads as there: every row it holds is a
+# player's, and no run simulated it.
+_HISTORY_FILL = {"Market Level": "player", "Sim Prob": np.nan}
+
+
+def read_history(path: Path | str | None = None) -> pd.DataFrame:
+    """Read the prediction history, or the copy at ``path`` (a frozen file, say).
+
+    Columns a file predates are filled as ``_HISTORY_FILL`` says. A caller that writes the
+    frame back, as prophecize and the nightly job do, heals the file.
+    """
+    history = read_parquet_safe(HISTORY_PATH if path is None else path)
+    for column, fill in _HISTORY_FILL.items():
+        if column not in history:
+            history[column] = fill
+    return history
 
 
 # ---------------------------------------------------------------------------

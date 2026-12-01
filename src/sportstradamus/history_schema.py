@@ -21,6 +21,8 @@ PREDICTION_KEY = ["Player", "League", "Date", "Market"]
 BOOK_FALLBACK_VERSION = "book_fallback"
 
 PREDICTION_LEVEL_COLS = [
+    # What the line is about: player, team, matchup or game (older rows read as player).
+    "Market Level",
     "Team",
     "Projection",
     "Market Projection",

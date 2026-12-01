@@ -76,8 +76,9 @@ def test_upsert_over_pre_schema_rows_round_trips(tmp_path, monkeypatch):
     io.write_history(_upsert_history(old, new))
     back = io.read_history().set_index("Platform")
 
-    # concat appends the columns the older rows lacked; readers go by name, not order.
-    assert set(back.columns) == set(HISTORY_COLS) - {"Platform"}
+    # concat appends the columns the older rows lacked; readers go by name, not order. A file
+    # written before Sim Prob reads it as a column of NaN.
+    assert set(back.columns) == (set(HISTORY_COLS) | {"Sim Prob"}) - {"Platform"}
     assert back.loc["Sleeper", "Quote Source"] == "book_direct"
     assert back.loc["Sleeper", "Scored At"] == stamp
     assert back.loc["Sleeper", "First Scored At"] == stamp

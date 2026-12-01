@@ -1,10 +1,11 @@
 """Offer scoring: the outer loop over one platform's scraped offers.
 
 :func:`process_offers` archives every league/market pair in the scraped offer dict, scores
-each league one game date at a time (:func:`~sportstradamus.model.serve.score_league`), stamps
-the scored offers with the books' price and the fit's EV (:func:`stamp_records`), and
-finally passes them through :func:`find_correlation` to annotate correlations and build
-parlays.
+each league's player markets one game date at a time
+(:func:`~sportstradamus.model.serve.score_league`) and hands its other levels to
+:func:`score_team_offers`, stamps the scored offers with the books' price and the fit's EV
+(:func:`stamp_records`), and finally passes them through :func:`find_correlation` to annotate
+correlations and build parlays.
 """
 
 from __future__ import annotations
@@ -15,13 +16,39 @@ from tqdm import tqdm
 
 from sportstradamus.blend.ev_stamp import stamp_records
 from sportstradamus.helpers import LazyArchive
-from sportstradamus.model.serve import score_league
+from sportstradamus.model.serve import archive_markets, score_league
 from sportstradamus.prediction.correlation import find_correlation
 from sportstradamus.spiderLogger import logger
 
 # LazyArchive defers DuckDB lock acquisition until the first attribute
 # access. See LazyArchive docstring in helpers/archive.py.
 archive = LazyArchive()
+
+
+def score_team_offers(league: str, markets: dict[str, list[dict]], platform: str) -> list[dict]:
+    """The seam the team-market pricer fills: price one league's team, matchup and game lines.
+
+    ``markets`` is ``{market: [offer, ...]}`` of the offers whose ``Market Level`` is not
+    ``player``. Their lines reach the archive here, as a player's do in ``score_league``. No
+    pricer exists yet, so no record comes back. A pricer returns records in the shape of
+    ``offer_records.SCORED_RECORD_COLS``, boosts scaled as ``finalize_records`` leaves them,
+    and ``process_offers`` stamps and correlates them with the player's. It lives in this
+    pipeline module and not under ``model/`` because the pricer may draw on any pillar.
+    """
+    archive_markets(markets, platform)
+    waiting = sum(map(len, markets.values()))
+    logger.info(f"{league}: {waiting} team-level offers wait for their pricer")
+    return []
+
+
+def _split_by_level(markets: dict[str, list[dict]]) -> tuple[dict, dict]:
+    """One league's ``{market: [offer, ...]}`` as ``(player, other)``, split by each offer's level."""
+    player, other = {}, {}
+    for market, offers in markets.items():
+        for offer in offers:
+            side = player if offer["Market Level"] == "player" else other
+            side.setdefault(market, []).append(offer)
+    return player, other
 
 
 @line_profiler.profile
@@ -42,6 +69,9 @@ def process_offers(
     each matrix with :func:`model_prob`, stamps each scored record with the
     books' price and the fit's EV (:func:`stamp_records`), then calls
     :func:`find_correlation` to annotate correlations and enumerate parlays.
+    A league's offers split by ``Market Level``: the player's go to ``score_league``, the
+    rest to :func:`score_team_offers`, which runs first so the archive holds every line
+    before the player scoring can raise.
 
     Args:
         offer_dict: ``{league: {market: [offer, ...]}}`` from the scraper.
@@ -63,7 +93,12 @@ def process_offers(
         total = sum(sum(len(i) for i in v.values()) for v in offer_dict.values())
         with tqdm(total=total, desc=f"Matching {book} Offers", unit="offer") as pbar:
             for league, markets in offer_dict.items():
-                new_offers.extend(score_league(league, markets, stats, book, pbar))
+                player, other = _split_by_level(markets)
+                if other:
+                    new_offers.extend(score_team_offers(league, other, book))
+                    pbar.update(sum(map(len, other.values())))
+                if player:
+                    new_offers.extend(score_league(league, player, stats, book, pbar))
 
     if new_offers:
         stamp_records(new_offers, book, scored_at, archive)

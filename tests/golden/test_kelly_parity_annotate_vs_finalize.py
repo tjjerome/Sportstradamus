@@ -56,6 +56,7 @@ def _scored(platform: str) -> pd.DataFrame:
                 "Opponent": "BOS",
                 "Player": player,
                 "Market": "points",
+                "Market Level": "player",
                 "Line": 25.5,
                 "Model Over": model_over,
                 "Model Under": 0.05,

@@ -357,7 +357,8 @@ def test_process_offers_stamps_the_records_before_find_correlation_sees_them(
 
     monkeypatch.setattr(scoring, "find_correlation", find_correlation)
 
-    scoring.process_offers({"NHL": {label: [{}]}}, platform, {}, scored_at=SCORED_AT)
+    offer = {"Market Level": "player"}
+    scoring.process_offers({"NHL": {label: [offer]}}, platform, {}, scored_at=SCORED_AT)
 
     (record,) = seen
     assert list(record)[-len(EV_STAMP_COLS) :] == EV_STAMP_COLS

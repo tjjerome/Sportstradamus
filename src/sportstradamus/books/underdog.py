@@ -95,6 +95,11 @@ _BINARY_LINE = 0.5
 # Option choices by payout slot: over is higher / yes / the home side of a
 # moneyline or spread, under the other side.
 _CHOICE_SLOT = {"higher": 0, "yes": 0, "home": 0, "lower": 1, "no": 1, "away": 1}
+# What a line is about, by its appearance's type: a player's stat, a team's, or the whole
+# game's. A match line whose options are the two sides (moneyline, spread, their period
+# versions) is a pick between the teams, a "matchup", not a game stat.
+_APPEARANCE_LEVEL = {"Player": "player", "Team": "team", "Match": "game"}
+_SIDE_CHOICES = frozenset({"home", "away"})
 # A line is priced only when each of its options is one of these, once. Mass-option
 # markets (race to X, winning margin, halftime/fulltime, first team to score) repeat
 # yes / no once per outcome inside one line and have no two-sided reading.
@@ -246,6 +251,10 @@ def _ud_offer(
     in the archive (``archive._TEAM_ONLY_MARKETS``) and the bare slug (``runs``,
     ``points``) is a player market's internal name, and the archive enumerates a
     market's entities as players when it builds training data.
+
+    ``Market Level`` is stamped here, where the appearance type and the options are in
+    hand: the label's prefix is no stand-in, since the board renames the market later and
+    drops the prefix.
     """
     stat = line["over_under"]["appearance_stat"]
     appearance = appearances[stat["appearance_id"]]
@@ -260,6 +269,9 @@ def _ud_offer(
         market = _ud_fantasy_market(entity, league, stat["display_stat"])
     else:
         market = f"{appearance['type'].lower()} {stat['stat']}"
+    level = _APPEARANCE_LEVEL[appearance["type"]]
+    if level == "game" and _SIDE_CHOICES & {option["choice"] for option in line["options"]}:
+        level = "matchup"
     opponent = game["Away"] if game["Home"] == team else game["Home"]
     boosts = _ud_boosts(line["options"])
     return {
@@ -270,6 +282,7 @@ def _ud_offer(
         "Date": game["Date"],
         "Commence": game["Commence"],
         "Market": market,
+        "Market Level": level,
         "Line": _BINARY_LINE if line["stat_value"] is None else float(line["stat_value"]),
         "Boost_Over": boosts[0],
         "Boost_Under": boosts[1],
@@ -460,7 +473,8 @@ def get_ud(
         dict: ``{league: {market: [offer, ...]}}`` where each offer carries
             ``Player``, ``League``, ``Team``, ``Opponent``, ``Date``, ``Commence``
             (full tip-off ISO timestamp, for the dashboard's "locks in"
-            countdown), ``Market``, ``Line``, ``Boost_Over`` and ``Boost_Under``.
+            countdown), ``Market``, ``Market Level`` (``player``, ``team``,
+            ``matchup`` or ``game``), ``Line``, ``Boost_Over`` and ``Boost_Under``.
             Team and game markets are keyed on the team (the home team for
             match-level lines) under ``"team <slug>"`` / ``"match <slug>"``;
             alternate lines are extra offers on the same market with their own

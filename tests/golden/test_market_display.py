@@ -56,6 +56,21 @@ def test_unmapped_board_name_falls_back_to_the_leagues_own_key():
     assert market_display_name("NBA", "not a market underdog") == "not a market prizepicks"
 
 
+@pytest.mark.parametrize(
+    ("league", "raw_label", "label"),
+    [
+        ("NBA", "match nba_1h_moneyline", "1H Moneyline"),
+        ("NBA", "match spread", "Spread"),
+        ("NHL", "match overtime_yes_no", "Overtime Yes No"),
+        ("MLB", "team runs", "Runs"),
+    ],
+)
+def test_a_team_line_no_table_names_reads_as_its_stat(league, raw_label, label):
+    # The raw label is the appearance type plus Underdog's stat slug, which the board keeps
+    # for a line its platform map does not name: neither prefix is worth showing.
+    assert market_display_name(league, raw_label) == label
+
+
 def test_leg_label_renders_display_name():
     leg = build_leg(
         {

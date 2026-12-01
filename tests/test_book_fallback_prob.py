@@ -87,6 +87,7 @@ def _offer(player="Test Player", line=_LINE):
         "Opponent": "BOS",
         "Date": "2026-06-03",
         "Market": _RAW_MARKET,
+        "Market Level": "player",
         "Line": line,
         "Boost_Over": 1.0,
         "Boost_Under": 1.0,

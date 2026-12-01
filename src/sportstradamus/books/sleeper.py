@@ -41,7 +41,8 @@ def _sleeper_prop_offers(prop: dict, players: dict, league: str, games: dict) ->
 
     Returns ``[]`` when the player is unknown or the game lacks two teams. A
     line carrying a single outcome is padded with an empty option so the
-    over boost always lands in slot 0 and the under boost in slot 1.
+    over boost always lands in slot 0 and the under boost in slot 1. A team
+    subject is no entry of ``players``, so every offer here is a player's.
     """
     player = players.get(prop["subject_id"])
     if player is None:
@@ -74,6 +75,7 @@ def _sleeper_prop_offers(prop: dict, players: dict, league: str, games: dict) ->
                 "Opponent": opp,
                 "Date": game_date,
                 "Market": prop["wager_type"],
+                "Market Level": "player",
                 "Line": line,
                 "Boost_Over": float(outcomes[0].get("payout_multiplier", 0)),
                 "Boost_Under": float(outcomes[1].get("payout_multiplier", 0)),
@@ -99,7 +101,8 @@ def get_sleeper():
     Returns:
         dict: ``{league: {market: [offer, ...]}}`` where each offer contains
             ``Player``, ``League``, ``Team``, ``Opponent``, ``Date``,
-            ``Market``, ``Line``, ``Boost_Over``, and ``Boost_Under``.
+            ``Market``, ``Market Level``, ``Line``, ``Boost_Over``, and
+            ``Boost_Under``.
             Returns ``{}`` on API failure.
     """
     offers = {}

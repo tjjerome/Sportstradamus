@@ -147,6 +147,7 @@ def test_cdf_recal_warps_served_win_prob_end_to_end(tmp_path, monkeypatch):
             "Opponent": "BOS",
             "Date": "2026-06-03",
             "Market": _MARKET,
+            "Market Level": "player",
             "Line": 5.5,
             "Boost": 1.0,
             "Boost_Over": 1.0,

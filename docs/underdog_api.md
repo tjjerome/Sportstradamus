@@ -73,7 +73,10 @@ appearance type plus the API `stat` slug as the market (`team runs`, `team
 team_total_points`, `match moneyline`, `match period_1_moneyline`, …): the display
 name would collide with the sportsbook team markets in the archive and the bare slug
 (`runs`, `points`, `goals`) with a player market's internal name; a null `stat_value`
-becomes a 0.5 line. The frozen contract is
+becomes a 0.5 line. Each offer is stamped with a `Market Level` where the appearance type
+and the options are in hand: `Player` is `player`, `Team` is `team`, `Match` is `game`, or
+`matchup` when its options are `home` / `away` (moneyline, spread and their period
+lines). The frozen contract is
 [tests/golden/test_books_get_ud.py](../tests/golden/test_books_get_ud.py). An empty
 feed logs at WARNING and returns nothing: a 426 from a retired path is the signature
 to watch (§12). A full feed with no even pick raises (§7.4). `/v1/teams` and

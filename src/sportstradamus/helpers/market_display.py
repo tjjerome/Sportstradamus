@@ -12,6 +12,10 @@ from functools import cache
 from sportstradamus import data
 from sportstradamus.helpers.archive import archive_market
 
+# What Underdog's team and match lines put before their stat slug (``match spread``), which the
+# board keeps as the market when its platform map names the line no other way.
+_APPEARANCE_PREFIXES = ("team ", "match ")
+
 
 @cache
 def _market_display() -> dict:
@@ -24,6 +28,14 @@ def market_display_name(league: str, slug: str) -> str:
 
     The label is read under the league's own key, so a board name from a platform's
     map (NHL ``AST``, NBA ``fantasy points underdog``) reads like the league's other rows.
+    A team or match line the table does not name reads as its stat slug, minus the
+    appearance and league prefixes: ``match nba_1h_moneyline`` is ``1H Moneyline``.
     """
     key = archive_market(league, slug)
-    return _market_display().get(league, {}).get(key, key)
+    names = _market_display().get(league, {})
+    if key in names:
+        return names[key]
+    if key.startswith(_APPEARANCE_PREFIXES):
+        stat = key.partition(" ")[2].removeprefix(f"{league.lower()}_")
+        return stat.replace("_", " ").title()
+    return key

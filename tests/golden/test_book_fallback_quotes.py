@@ -8,7 +8,7 @@ offered line with the exact shape used to invert the quote, so
 ``decode(invert(p)) == p`` at the quote line. Rows nothing real priced never
 serve. ``offer_records.finalize_records`` fills a missing ``Market EV`` with the payout-implied
 probability of the chosen side (never a flat 0.5) and drops unquoted
-single-player rows whose model probability disagrees with that only-available
+rows whose model probability disagrees with that only-available
 price beyond ``UNQUOTED_BOOK_DISAGREEMENT_MAX``.
 """
 
@@ -92,6 +92,7 @@ def _offer(player, line):
         "Opponent": "BOS",
         "Date": _DATE,
         "Market": _MARKET,
+        "Market Level": "player",
         "Line": line,
         "Boost_Over": 1.0,
         "Boost_Under": 1.0,
@@ -321,6 +322,7 @@ def _finalize_input(rows):
     df["Team"] = "LAL"
     df["Opponent"] = "BOS"
     df["Market"] = _MARKET
+    df["Market Level"] = "player"
     df["Projection"] = 1.2
     df["Market Projection"] = 1.2
     df["Push Prob"] = 0.0
@@ -369,16 +371,6 @@ def test_unquoted_rows_price_payout_implied_and_phantoms_drop(monkeypatch):
             "Boost_Over": 1.55,
             "Boost_Under": np.nan,
         },
-        # Combo/H2H entities are exempt from the unquoted-disagreement gate.
-        {
-            "Player": "A vs. B",
-            "Line": 1.5,
-            "Model Over": 0.60,
-            "Model Under": 0.40,
-            "Market EV": np.nan,
-            "Boost_Over": 1.55,
-            "Boost_Under": np.nan,
-        },
     ]
 
     records = offer_records.finalize_records(
@@ -394,18 +386,16 @@ def test_unquoted_rows_price_payout_implied_and_phantoms_drop(monkeypatch):
     )
 
     by_player = {r["Player"]: r for r in records}
-    assert set(by_player) == {"Near Miss", "Quoted Twin", "A vs. B"}
+    assert set(by_player) == {"Near Miss", "Quoted Twin"}
     implied = dfs_boost_probs(decimal, 0)[0]
     assert implied == pytest.approx(1 / decimal)
     assert by_player["Near Miss"]["Market Prob"] == pytest.approx(implied)
     assert by_player["Near Miss"]["Market EV"] == pytest.approx(implied * decimal)
-    assert by_player["A vs. B"]["Market Prob"] == pytest.approx(implied)
     # A quoted probability is never overwritten by the payout-implied one.
     assert by_player["Quoted Twin"]["Market Prob"] == pytest.approx(0.62)
     assert {player: r["Market Prob Implied"] for player, r in by_player.items()} == {
         "Near Miss": True,
         "Quoted Twin": False,
-        "A vs. B": True,
     }
     # This caller sets none of the model path's decision columns, so they read NaN.
     model_cols = ["Standalone Prob", "Served Skew", "Skew Cal", "Hist Gate"]

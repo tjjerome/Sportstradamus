@@ -45,7 +45,7 @@ _EVEN_PICK_PAYOUT = {"Underdog": UNDERDOG_BOOST_BASELINE, "Sleeper": 1.78}
 # a 3.65x payout when an even pick paid 1.78x on both platforms.
 _MAX_EVEN_PICK_MULTIPLE = 3.65 / 1.78
 
-# Drop an unquoted single-player leg when the model disagrees with the payout-implied
+# Drop an unquoted leg when the model disagrees with the payout-implied
 # probability by more than this. Underdog prices its own boosts near-fair, so a model
 # >15 pts from the only price available has no independent support — these were the
 # +51%-edge phantom picks the flat 0.5 prior manufactured.
@@ -72,6 +72,7 @@ SCORED_RECORD_COLS = [
     "Home",
     "Player",
     "Market",
+    "Market Level",
     "Line",
     "Boost",
     "Boost_Over",
@@ -220,8 +221,8 @@ def finalize_records(
     ``offer_df`` to already carry ``Model Over`` / ``Model Under`` (win
     probabilities for each side), the raw ``Market EV`` over-probability (NaN when no
     book quoted the leg — filled with the payout-implied probability of the chosen
-    side, and the unquoted-disagreement gate then drops single-player rows the model
-    disagrees with beyond ``UNQUOTED_BOOK_DISAGREEMENT_MAX``), ``Push Prob``,
+    side, and the unquoted-disagreement gate then drops rows the model disagrees with
+    beyond ``UNQUOTED_BOOK_DISAGREEMENT_MAX``), ``Push Prob``,
     ``Projection`` and ``Market Projection``. Feature-derived passenger columns absent on a
     book-fallback record (built without a feature matrix) are filled neutral so
     correlation and the dashboard read sane values — ``Player position`` in
@@ -292,10 +293,8 @@ def finalize_records(
         axis=1,
     )
     offer_df["Market Prob"] = offer_df["Market EV"].fillna(implied)
-    phantom = (
-        unquoted
-        & ~offer_df["Player"].str.contains(" vs. ", regex=False)
-        & ((offer_df["Win Prob"] - offer_df["Market Prob"]).abs() > UNQUOTED_BOOK_DISAGREEMENT_MAX)
+    phantom = unquoted & (
+        (offer_df["Win Prob"] - offer_df["Market Prob"]).abs() > UNQUOTED_BOOK_DISAGREEMENT_MAX
     )
     if phantom.any():
         logger.warning(

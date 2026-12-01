@@ -21,7 +21,12 @@ import pyarrow.parquet as pq
 from sportstradamus import plays, realized
 from sportstradamus.blend import live_fit
 from sportstradamus.helpers import model_changes
-from sportstradamus.helpers.io import HISTORY_PATH, PARLAY_HIST_DIR, _atomic_write_parquet
+from sportstradamus.helpers.io import (
+    HISTORY_PATH,
+    PARLAY_HIST_DIR,
+    _atomic_write_parquet,
+    read_history,
+)
 from sportstradamus.training.scorecard import _CI_HIGH_PCT, _CI_LOW_PCT, _GATE1_N_BOOT
 
 # The parlay history's columns the entry table reads. Its nested ``legs`` column costs
@@ -159,7 +164,7 @@ def main(
             "--walk-forward needs the book stamp, and this history has no Book Class column."
         )
     # Count-once reads every row of a prop, so the window is cut after the offers are settled.
-    offers = realized.settled_offers(pd.read_parquet(history_path))
+    offers = realized.settled_offers(read_history(history_path))
     offers = offers[pd.to_datetime(offers["Date"]).between(since, last)]
     if walk_forward:
         # A scoring run's prices go first: the walk joins its own under the same names, and

@@ -285,6 +285,7 @@ _BOARD_PASSENGERS = dict.fromkeys(
     [
         "Team",
         "Opponent",
+        "Market Level",
         "Push Prob",
         "Quote Source",
         "Quote Authenticity",

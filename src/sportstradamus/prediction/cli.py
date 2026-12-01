@@ -191,12 +191,19 @@ def _name_markets(offers: pd.DataFrame, platform: str) -> pd.DataFrame:
     cell and archive rows go by. ``Market`` becomes the board's name for it, which is not
     that key for every league: NHL assists is AST on the board. Both are read off the
     platform's raw label, so ``Stat`` is set before ``Market`` is renamed.
+
+    A team, matchup or game line the map does not name keeps its raw label (``match spread``)
+    for both: it has no model cell, and the archive files its lines under that label.
     """
+    labels = offers["Market"]
     offers["Stat"] = [
         cell_market(league, platform, label)
-        for league, label in zip(offers["League"], offers["Market"], strict=True)
+        for league, label in zip(offers["League"], labels, strict=True)
     ]
-    offers["Market"] = offers["Market"].map(stat_map[platform])
+    offers["Market"] = labels.map(stat_map[platform])
+    is_player = offers["Market Level"] == "player"
+    for column in ("Stat", "Market"):
+        offers[column] = offers[column].where(offers[column].notna() | is_player, labels)
     return offers
 
 
@@ -417,8 +424,9 @@ def main(progress, contest_variant, log_level):
                 how="left",
             )
         # History names a leg by its model cell except on NBA and WNBA, which keep the
-        # platform's "... underdog" markets: only the NHL names are folded here.
-        nhl = all_df["League"] == "NHL"
+        # platform's "... underdog" markets: only the NHL names are folded here, and only
+        # a player's, since a team line's label names no cell.
+        nhl = (all_df["League"] == "NHL") & (all_df["Market Level"] == "player")
         all_df.loc[nhl, "Market"] = all_df.loc[nhl, "Market"].map(partial(archive_market, "NHL"))
         all_df.dropna(subset="Market", inplace=True, ignore_index=True)
         if "Consensus Line" in all_df.columns:

@@ -130,7 +130,9 @@ _WRITER_PREFIXES = ("write_", "_write_", "upsert_", "trim_", "prune_", "snapshot
 
 
 # No offers, under the columns ``main`` reads before it checks a platform's frame for rows.
-_EMPTY_SLATE = pd.DataFrame(columns=["League", "Market", "Boost", "Boost_Over", "Boost_Under"])
+_EMPTY_SLATE = pd.DataFrame(
+    columns=["League", "Market", "Market Level", "Boost", "Boost_Over", "Boost_Under"]
+)
 
 
 def _run_board(
@@ -217,6 +219,7 @@ def _nhl_assists_slate() -> pd.DataFrame:
             "Game": "CGY/EDM",
             "Player": "Connor McDavid",
             "Market": "Assists",
+            "Market Level": "player",
             "Line": 1.5,
             "Bet": "Over",
             "Boost": 1.0,
@@ -241,6 +244,32 @@ def test_board_stat_is_the_leagues_own_key_and_market_the_boards_name(monkeypatc
     assert board.loc["Underdog", ["Market", "Stat"]].tolist() == ["AST", "assists"]
     # Sleeper's map holds no "Assists" label: a market with no board name has no key.
     assert board.loc["Sleeper", ["Market", "Stat"]].isna().all()
+
+
+def test_a_team_line_keeps_its_raw_label_on_the_board_and_in_history(monkeypatch, tmp_path):
+    """A team line the platform's map does not name has no cell: its raw label is its market,
+    and the NHL fold that names a player's AST as assists leaves it alone, though this label
+    spells the board name."""
+    team_line = _nhl_assists_slate().assign(Player="EDM", Market="AST", **{"Market Level": "team"})
+    slate = pd.concat([_nhl_assists_slate(), team_line], ignore_index=True)
+
+    result, writers = _run_board(monkeypatch, tmp_path, updates_failed=[], offers=slate)
+
+    assert result.exit_code == 0
+    board = writers.write_current_offers.call_args.args[0].query("Platform == 'Underdog'")
+    assert board.set_index("Player")[["Market", "Stat"]].to_dict("index") == {
+        "Connor McDavid": {"Market": "AST", "Stat": "assists"},
+        "EDM": {"Market": "AST", "Stat": "AST"},
+    }
+    history = writers.write_history.call_args.args[0].query("Platform == 'Underdog'")
+    assert history.set_index("Player")["Market"].to_dict() == {
+        "Connor McDavid": "assists",
+        "EDM": "AST",
+    }
+    assert history.set_index("Player")["Market Level"].to_dict() == {
+        "Connor McDavid": "player",
+        "EDM": "team",
+    }
 
 
 def test_both_platforms_are_scored_under_the_stamp_their_history_rows_carry(monkeypatch, tmp_path):

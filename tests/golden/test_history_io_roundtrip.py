@@ -85,7 +85,8 @@ def test_write_then_read_preserves_flat_shape_and_values(tmp_path, monkeypatch):
 
     assert len(back) == len(original) == 2
     assert "Offers" not in back.columns
-    assert list(back.columns) == list(original.columns)
+    # The read adds the two columns this file predates, after the ones it holds.
+    assert list(back.columns) == [*original.columns, "Market Level", "Sim Prob"]
     assert back.loc[0, "Line"] == 24.5
     assert back.loc[0, "Platform"] == "Underdog"
     assert np.isnan(back.loc[0, "Close Market Prob"])
@@ -94,6 +95,53 @@ def test_write_then_read_preserves_flat_shape_and_values(tmp_path, monkeypatch):
     assert bool(back.loc[1, "Alt Line"]) is True
     assert back.loc[0, "Payout Over"] == 1.78
     assert back.loc[1, "Payout Under"] == 1.9
+
+
+def test_a_history_stored_before_the_level_reads_its_rows_as_players(tmp_path, monkeypatch):
+    _patch_path(tmp_path, monkeypatch)
+    io.write_history(_flat_history())
+
+    back = io.read_history()
+
+    assert back["Market Level"].tolist() == ["player", "player"]
+    assert back["Sim Prob"].isna().all()
+    assert back["Sim Prob"].dtype == np.float64
+
+
+def test_a_history_that_holds_the_columns_reads_them_as_written(tmp_path, monkeypatch):
+    _patch_path(tmp_path, monkeypatch)
+    io.write_history(
+        _flat_history().assign(**{"Market Level": ["team", "player"], "Sim Prob": [0.4, 0.6]})
+    )
+
+    back = io.read_history()
+
+    assert back["Market Level"].tolist() == ["team", "player"]
+    assert back["Sim Prob"].tolist() == [0.4, 0.6]
+
+
+def test_a_history_written_back_stores_the_columns_it_was_filled_with(tmp_path, monkeypatch):
+    """Prophecize and the nightly job write back what they read, so the file heals."""
+    _patch_path(tmp_path, monkeypatch)
+    io.write_history(_flat_history())
+
+    io.write_history(io.read_history())
+
+    stored = pd.read_parquet(tmp_path / "history.parquet")
+    assert stored["Market Level"].tolist() == ["player", "player"]
+    assert "Sim Prob" in stored.columns
+
+
+def test_a_copy_of_the_history_is_read_through_the_same_fill(tmp_path, monkeypatch):
+    _patch_path(tmp_path, monkeypatch)
+    frozen = tmp_path / "frozen.parquet"
+    _flat_history().to_parquet(frozen)
+
+    back = io.read_history(frozen)
+
+    assert len(back) == 2
+    assert back["Market Level"].tolist() == ["player", "player"]
+    assert io.read_history().empty
 
 
 def test_the_ev_stamp_columns_keep_their_types(tmp_path, monkeypatch):

@@ -375,6 +375,7 @@ def _score(
             "Opponent": "BOS",
             "Date": _DATE,
             "Market": _MARKET,
+            "Market Level": "player",
             "Line": (lines or {}).get(player, _LINE),
             "Boost": 1.0,
             "Boost_Over": 1.0,

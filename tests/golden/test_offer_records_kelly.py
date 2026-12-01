@@ -49,6 +49,7 @@ def _row(player: str, model_over: float, model_under: float, boost_over: float) 
         "Opponent": "BOS",
         "Player": player,
         "Market": _MARKET,
+        "Market Level": "player",
         "Line": 25.5,
         "Model Over": model_over,
         "Model Under": model_under,

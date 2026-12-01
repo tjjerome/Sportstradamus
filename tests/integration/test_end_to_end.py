@@ -437,6 +437,7 @@ def _synthetic_offers() -> pd.DataFrame:
                 "Opponent": opp,
                 "Player": player,
                 "Market": "PTS",
+                "Market Level": "player",
                 "Line": line,
                 "Boost": 1.0,
                 "Boost_Over": 1.0,

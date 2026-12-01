@@ -4,6 +4,8 @@
 market's feature matrix comes from :func:`match_offers`, which slices ``Stats.get_stats`` down
 to the schema the model pickle was trained on (its ``expected_columns``), and is scored by
 :func:`model_prob`, or by :func:`book_fallback_prob` when the matrix comes back empty.
+Its capture step, :func:`archive_markets`, is shared with ``scoring.score_team_offers``,
+which archives the offers that are not a player's.
 """
 
 from __future__ import annotations
@@ -31,6 +33,15 @@ from sportstradamus.training.ship_config import WITHHELD
 archive = LazyArchive()
 
 
+def archive_markets(markets, book):
+    """Add every offer of ``{market: [offer, ...]}`` to the archive as a ``book`` line.
+
+    Runs ahead of anything that can raise, so a scoring crash never costs a capture.
+    """
+    for offers in markets.values():
+        archive.add_dfs(offers, book, stat_map[book])
+
+
 def score_league(league, markets, stats, book, pbar):
     """Archive and score one league's markets; return its scored offer records.
 
@@ -49,9 +60,8 @@ def score_league(league, markets, stats, book, pbar):
     """
     # style: allow-complexity — one pass a game date, its feature prep and each market's
     # scoring behind their own catches, as get_training_matrix loops its gamedays.
-    for offers in markets.values():
-        archive.add_dfs(offers, book, stat_map[book])
-        pbar.update(len(offers))
+    archive_markets(markets, book)
+    pbar.update(sum(map(len, markets.values())))
     if league not in stats:
         return []
     markets = _in_season_markets(league, markets)

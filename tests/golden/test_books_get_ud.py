@@ -6,11 +6,11 @@ so this pins its output and its request plan on hand-built payloads. The feed
 a combo player, a suspended line, a season future with no game, a one-sided
 line whose other side is suspended, and a solo-game line in an unmodeled
 league. The NBA lobby payload (dict containers) carries a team total, a spread,
-a moneyline, a yes/no line, a three-way period moneyline, a suspended line, a
-live line and a mass-option line. One lobby read per modeled league in the feed
-asks for all four team and game categories; only the NBA player line qualifies
-for an alternate-line fetch. The feed's NBA game title is listed away-first so
-the lobby ``teams`` dict, not the title, must set the sides; the MLB lobby
+a moneyline, a yes/no line, a three-way period moneyline, a game total, a yes/no
+game prop, a suspended line, a live line and a mass-option line. One lobby read per
+modeled league in the feed asks for all four team and game categories; only the NBA
+player line qualifies for an alternate-line fetch. The feed's NBA game title is listed
+away-first so the lobby ``teams`` dict, not the title, must set the sides; the MLB lobby
 answers empty so its sides come from the title. A copy of the feed with every
 side at the app's decimal price drives the even-pick check, its line floor
 patched down to the feed's four priced lines. A capture run adds, after the
@@ -209,6 +209,15 @@ _NBA_LOBBY = {
             "c6", "h1", "team_total_points", "Team Total Points", "110.5", _EVEN, status="suspended"
         ),
         "c7": _line("c7", "m1", "points", "Total Points", "225.5", _EVEN, live=True),
+        "c9": _line("c9", "m1", "points", "Total Points", "225.5", _EVEN),
+        "c10": _line(
+            "c10",
+            "m1",
+            "overtime_yes_no",
+            "Overtime",
+            None,
+            [("yes", "1.5", "active"), ("no", "0.5", "active")],
+        ),
         # A mass-option market: yes / no repeated once per outcome in one line.
         "c8": _line(
             "c8",
@@ -329,7 +338,7 @@ class _FakeRequests:
     Session = _FakeSession
 
 
-def _offer(player, league, team, opponent, market, line, over, under):
+def _offer(player, league, team, opponent, market, line, over, under, level="player"):
     return {
         "Player": player,
         "League": league,
@@ -338,6 +347,7 @@ def _offer(player, league, team, opponent, market, line, over, under):
         "Date": "2026-06-03",
         "Commence": _SCHEDULED,
         "Market": market,
+        "Market Level": level,
         "Line": line,
         "Boost_Over": over,
         "Boost_Under": under,
@@ -362,15 +372,25 @@ _EXPECTED = {
             _offer("Jayson Tatum", "NBA", "BOS", "LAL", "Technical Fouls", 0.5, 1.9, 0.0)
         ],
         "team team_total_points": [
-            _offer("LAL", "NBA", "LAL", "BOS", "team team_total_points", 112.5, 0.9, 1.0)
+            _offer("LAL", "NBA", "LAL", "BOS", "team team_total_points", 112.5, 0.9, 1.0, "team")
         ],
-        "match spread": [_offer("LAL", "NBA", "LAL", "BOS", "match spread", -3.5, 0.95, 0.95)],
-        "match moneyline": [_offer("LAL", "NBA", "LAL", "BOS", "match moneyline", 0.5, 0.7, 1.3)],
+        "match spread": [
+            _offer("LAL", "NBA", "LAL", "BOS", "match spread", -3.5, 0.95, 0.95, "matchup")
+        ],
+        "match moneyline": [
+            _offer("LAL", "NBA", "LAL", "BOS", "match moneyline", 0.5, 0.7, 1.3, "matchup")
+        ],
         "team team_first_basket": [
-            _offer("BOS", "NBA", "BOS", "LAL", "team team_first_basket", 0.5, 1.5, 0.5)
+            _offer("BOS", "NBA", "BOS", "LAL", "team team_first_basket", 0.5, 1.5, 0.5, "team")
         ],
         "match period_1_moneyline": [
-            _offer("LAL", "NBA", "LAL", "BOS", "match period_1_moneyline", 0.5, 0.8, 0.0)
+            _offer("LAL", "NBA", "LAL", "BOS", "match period_1_moneyline", 0.5, 0.8, 0.0, "matchup")
+        ],
+        "match points": [
+            _offer("LAL", "NBA", "LAL", "BOS", "match points", 225.5, 1.0, 1.0, "game")
+        ],
+        "match overtime_yes_no": [
+            _offer("LAL", "NBA", "LAL", "BOS", "match overtime_yes_no", 0.5, 1.5, 0.5, "game")
         ],
     },
     # Solo games carry no team id: the legacy quirk keeps Team empty and names
@@ -396,6 +416,28 @@ def test_get_ud_parses_feed_and_lobby(monkeypatch: pytest.MonkeyPatch, offline) 
     assert underdog.get_ud() == _EXPECTED
     assert scraper.calls == [underdog.UD_LINES_URL, _core_url("MLB"), _core_url("NBA")]
     assert _FakeSession.calls == [_ALT_F1_URL]
+
+
+def test_each_line_is_stamped_with_what_it_is_about(offline) -> None:
+    """A player's stat, a team's, a pick between the teams, a stat of the whole game.
+
+    A match line is a matchup when its options are the two sides (the three-way period
+    moneyline's draw does not change that) and a game stat when they are higher / lower or
+    yes / no, so the stamp follows the options, not the label.
+    """
+    lobby = {line["id"]: offer["Market Level"] for offer, line in underdog._ud_offers(_NBA_LOBBY)}
+    feed = {line["id"]: offer["Market Level"] for offer, line in underdog._ud_offers(_FEED)}
+
+    assert lobby == {
+        "c1": "team",
+        "c2": "matchup",
+        "c3": "matchup",
+        "c4": "team",
+        "c5": "matchup",
+        "c9": "game",
+        "c10": "game",
+    }
+    assert feed == {"f1": "player", "f2": "player", "f6": "player", "f7": "player"}
 
 
 def test_get_ud_capture_dir_writes_the_poll(

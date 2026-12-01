@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 from click.testing import CliRunner
 
-from sportstradamus import plays
+from sportstradamus import plays, realized
 from sportstradamus.blend import live_fit
 from sportstradamus.history_schema import HISTORY_COLS
 from sportstradamus.scripts import play_replay
@@ -107,6 +107,27 @@ def test_play_replay_scores_the_window_and_writes_both_tables(tmp_path):
     ]
     assert "model_edge" in result.output
     assert "NFL" in result.output
+
+
+def test_a_history_copy_older_than_the_level_is_read_with_its_rows_as_players(
+    tmp_path, monkeypatch
+):
+    frozen = pd.DataFrame([_OFFER], columns=HISTORY_COLS).drop(
+        columns=["Market Level", "Sim Prob"], errors="ignore"
+    )
+    settled = []
+    settle = realized.settled_offers
+
+    def spy(history):
+        settled.append(history)
+        return settle(history)
+
+    monkeypatch.setattr(realized, "settled_offers", spy)
+
+    result, _ = _replay(tmp_path, frozen)
+
+    assert result.exit_code == 0, result.output
+    assert settled[0]["Market Level"].tolist() == ["player"]
 
 
 def test_walk_forward_scores_the_walked_dates_and_prints_the_fit_check(tmp_path):
