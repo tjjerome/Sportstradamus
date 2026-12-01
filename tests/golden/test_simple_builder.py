@@ -6,13 +6,16 @@ pair-modifier map is seeded beside them.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 from sportstradamus.dashboard.legs import corr_key
 from sportstradamus.dashboard.slip_engine import modifier_map
 from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
-from sportstradamus.leg_schema import leg_label
+from sportstradamus.leg_schema import build_leg, leg_label
 
 _SCRIPT = """
 import pandas as pd
@@ -111,3 +114,17 @@ def test_unpriced_slip_says_so_and_still_locks():
         f"Not priced: only one side is posted for {leg_label(unpriced)}.",
     ]
     assert not at.button(key="sb_lock").disabled
+
+
+def test_a_line_without_a_player_of_each_team_says_why_it_cannot_lock():
+    """The Board relaxes the both-teams rule, never the line rule; the line has no model
+    chance, so the slip prices on its fit and reads its Model EV as a dash."""
+    records = json.loads(Path("tests/golden/fixtures/team_leg_records.json").read_text())
+    line = build_leg(records[0] | {"Platform": "Underdog", "Game": "BOS/NYK"})
+    tatum = _leg("Jayson Tatum", "PTS", "BOS") | {"game": "BOS/NYK", "date": "2026-12-04"}
+    at = _builder([tatum, line], {})
+    assert [w.value for w in at.warning] == [
+        "A game line needs a player of each of its teams beside it."
+    ]
+    assert at.button(key="sb_lock").disabled
+    assert "Model EV —" in at.caption[0].value

@@ -287,6 +287,13 @@ def test_corr_tab_prints_each_pairs_ev_over_its_model_ev(monkeypatch):
     ]
 
 
+def test_corr_tab_prints_a_dash_for_a_pair_with_no_model_chance(monkeypatch):
+    filtered, _focus_leg, ctxs = _corr_fixture()
+    at = _render_corr_tab(monkeypatch, filtered.assign(**{"Win Prob": [0.61, None, 0.55]}), ctxs)
+    young = [m.value for m in at.markdown][2]
+    assert young.startswith("**EV ") and young.endswith(":gray[Model EV —]")
+
+
 def test_corr_tab_of_an_offer_the_fit_did_not_price_lists_no_pair(monkeypatch):
     filtered, _focus_leg, ctxs = _corr_fixture()
     unpriced = filtered.assign(**{"Fit Prob": [None, 0.4, 0.46]})

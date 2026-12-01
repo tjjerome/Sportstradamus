@@ -7,14 +7,18 @@ directly and are Streamlit-runtime — verified manually, per the dashboard-wide
 the shell depends on — the detail-row joins (the sidecar's five keys, the movement
 snapshot's Platform-split keys), the cross-page detail-stack reset, and the
 context-strip formatting. The tab-body unit logic lives in ``test_deep_dive_tabs.py``.
+One AppTest pins the dialog on a team, matchup or game line, which no model prices: it
+opens on the Movement tab alone, under the game simulation's "coming" scar.
 """
 
 from __future__ import annotations
 
 import importlib.resources as pkg_resources
 import json
+from pathlib import Path
 
 import pandas as pd
+from streamlit.testing.v1 import AppTest
 
 from sportstradamus import data as data_pkg
 from sportstradamus.dashboard.components.deep_dive import (
@@ -164,3 +168,33 @@ def test_win_prob_text_from_ml_fav_prob():
     # NaN prob (no moneyline) and a missing strip both degrade to N/A, not a crash.
     assert _win_prob_text({"ml_fav_prob": float("nan")}) == "win prob N/A"
     assert _win_prob_text(None) == "win prob N/A"
+
+
+def _detail(row, filtered):  # an AppTest script body: it runs without this module's imports
+    from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
+
+    init_detail_state()
+    show_detail(row, filtered)
+
+
+def test_a_lines_detail_opens_on_its_movement_under_the_simulation_scar(monkeypatch):
+    """The matchup's Under backs the Knicks at +4.5: the header names that side by its label
+    and wears no arrow, and no model number reads as anything but a dash."""
+    records = json.loads(Path("tests/golden/fixtures/team_leg_records.json").read_text())
+    row = pd.Series(records[1] | {"Platform": "Underdog", "Game": "BOS/NYK"}, name=0)
+    dive = "sportstradamus.dashboard.components.deep_dive"
+    for snapshot in ("game_context", "line_movement", "offer_details"):
+        monkeypatch.setattr(f"{dive}.load_current_{snapshot}", pd.DataFrame)
+    at = AppTest.from_function(_detail, args=(row, pd.DataFrame([row])), default_timeout=15)
+    at.run()
+    assert not at.exception
+
+    assert [tab.label for tab in at.tabs] == [":material/timeline: Movement"]
+    html = " ".join(block.body for block in at.get("html"))
+    assert '<div class="celestial-kicker">◈ Game simulation — coming</div>' in html
+    assert "The simulation's distribution for this line lands with the three-pillars lane." in [
+        c.value for c in at.caption
+    ]
+    header = next(m.value for m in at.markdown if "celestial-kicker" in m.value)
+    assert "NYK +4.5 Spread" in header and "<svg" not in header
+    assert any(m.value.endswith(":gray[Model EV — · Model win —]") for m in at.markdown)

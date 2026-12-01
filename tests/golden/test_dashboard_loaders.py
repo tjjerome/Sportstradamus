@@ -70,6 +70,18 @@ def test_offers_loader_keeps_the_fitted_numbers_a_snapshot_already_has(monkeypat
     assert offers["Pick"].tolist() == [False, False]
 
 
+def test_offers_loader_reads_a_snapshot_from_before_game_lines_as_all_player(monkeypatch, tmp_path):
+    data_module = _loaders(
+        monkeypatch,
+        tmp_path,
+        offers_rows=[{"Player": "J. Brunson", "Kelly": 0.03, "Star": 2.4}],
+        stories_rows=[{"story_id": "NYK/SAS#0"}],
+    )
+    offers = data_module.load_current_offers()
+    assert offers["Market Level"].tolist() == ["player"]
+    assert offers["Sim Prob"].isna().all()
+
+
 def test_stories_loader_backfills_lead_columns(monkeypatch, tmp_path):
     data_module = _loaders(
         monkeypatch,

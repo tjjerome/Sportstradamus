@@ -11,6 +11,7 @@ consensus book's probability, so ``Market EV − 1`` (**Consensus Edge**) is how
 thinks the DFS line is — above 0 it agrees, below 0 you're contrarian. This module relabels
 the columns, attaches header tooltips, and derives Consensus Edge plus the Board's matchup,
 market-name, and line-movement columns. Display-only: the raw snapshot columns are unchanged.
+A number no model gave (a team, matchup or game line has no model) reads "—" (``number_text``).
 """
 
 from __future__ import annotations
@@ -55,6 +56,11 @@ HELP = {
     "for an Under), red when it moved away, and gray when it came back; a flat gray rule "
     "means neither the line nor its price ever moved.",
 }
+
+
+def number_text(value: float | None, spec: str) -> str:
+    """``value`` formatted by ``spec``, or "—" when it is blank."""
+    return "—" if pd.isna(value) else format(value, spec)
 
 
 def add_consensus_edge(df: pd.DataFrame) -> pd.DataFrame:

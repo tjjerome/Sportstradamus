@@ -1,6 +1,7 @@
 """Leg helpers every surface shares.
 
-The offer row, the correlation key, the model cell and the picks' record line.
+The offer row, the subject an offer reads under, the correlation key, the model cell and the
+picks' record line.
 """
 
 from collections.abc import Mapping
@@ -8,9 +9,10 @@ from collections.abc import Mapping
 import pandas as pd
 
 from sportstradamus.helpers import archive_market
-from sportstradamus.leg_schema import leg_field
+from sportstradamus.leg_schema import build_leg, leg_field, leg_label
+from sportstradamus.prediction.team_legs import is_line
 
-__all__ = ["corr_key", "find_offer_idx", "leg_cell_market", "record_line"]
+__all__ = ["corr_key", "find_offer_idx", "leg_cell_market", "offer_subject", "record_line"]
 
 # How the record line names each kind of the play record (``helpers.leg_kind``) to a bettor.
 _KIND_WORDS = {
@@ -42,6 +44,15 @@ def record_line(record: pd.DataFrame, league: str, kind: str) -> tuple[str, str 
     )
     plural = "s" if row["n"] != 1 else ""
     return f"{title}: {row['n']:,} leg{plural}, {row['roi']:+.1%}", hover
+
+
+def offer_subject(row: Mapping) -> str:
+    """The name an offer row reads under: its player, or a line's whole label.
+
+    A line's ``Player`` is a team code (the home team's on a matchup or game line), which
+    names neither a game total nor the side a matchup backs, so it reads its ``leg_label``.
+    """
+    return leg_label(build_leg(row)) if is_line(row) else row["Player"]
 
 
 def corr_key(leg: Mapping) -> str:

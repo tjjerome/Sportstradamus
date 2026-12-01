@@ -31,6 +31,7 @@ from sportstradamus.dashboard.components.constellation import constellation_figu
 from sportstradamus.dashboard.components.constellation_component import render_constellation
 from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
 from sportstradamus.dashboard.components.form_spark import form_sparks, move_sparks
+from sportstradamus.dashboard.components.game_lines import coming_scar
 from sportstradamus.dashboard.components.pair_note import render_pair_note
 from sportstradamus.dashboard.components.satellite_picker import (
     render_added_legs,
@@ -133,7 +134,8 @@ def render_constellation_builder(
     Below the map the elements keep one order at every leg count — leg panel, notes,
     astrolabe, then the detail dialog, which inserts a block while open — so Streamlit
     never moves the astrolabe's iframe and remounts it. Below two legs the notes hold
-    the prompt caption and the astrolabe rests.
+    the prompt caption and the astrolabe rests. While the game holds no team, matchup or
+    game line, the "Team stars" scar sits under the leg panel, inside its block.
     """
     if not focus_game:
         st.info("Pick a game above to see its constellation.")
@@ -159,11 +161,7 @@ def render_constellation_builder(
         shape=shape,
         bans=banned_partners(legs, mods, platform=platform),
     )
-    with st.container():
-        if legs:
-            with st.container(height=_LEG_PANEL_HEIGHT, border=False, key="constellation_legpanel"):
-                _render_leg_list(key_prefix, focus_game=focus_game, removable=False, columns=2)
-                _render_non_star_legs(legs, focus_game=focus_game, key_prefix=key_prefix)
+    _render_leg_panel(legs, pool, focus_game=focus_game, key_prefix=key_prefix)
     valid, reason = validate_parlay_legs(legs)
     notes = st.container()
     if len(legs) < 2:
@@ -189,6 +187,26 @@ def render_constellation_builder(
             headline=headline,
         )
     _draw_detail_dialog(offers)
+
+
+def _render_leg_panel(
+    legs: list[dict], pool: pd.DataFrame, *, focus_game: str, key_prefix: str
+) -> None:
+    """The block under the map: the slip's legs, then the "Team stars" scar while the
+    game's ``pool`` holds no team, matchup or game line.
+
+    One block at every leg count, so the notes and the astrolabe below it never move.
+    """
+    with st.container():
+        if legs:
+            with st.container(height=_LEG_PANEL_HEIGHT, border=False, key="constellation_legpanel"):
+                _render_leg_list(key_prefix, focus_game=focus_game, removable=False, columns=2)
+                _render_non_star_legs(legs, focus_game=focus_game, key_prefix=key_prefix)
+        if (pool["Market Level"] == "player").all():
+            coming_scar(
+                "Team stars",
+                "Team, matchup and game stars join the constellation with the three-pillars lane.",
+            )
 
 
 def render_simple_builder(

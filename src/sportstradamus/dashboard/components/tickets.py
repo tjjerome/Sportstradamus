@@ -71,7 +71,8 @@ def build_tickets(user_slips: pd.DataFrame) -> list[dict]:
     line, per-leg ``(label, outcome)`` pairs, EV, Model EV, stake, and the value/label pair.
 
     ``ev`` is the fitted value the slip was locked with, ``None`` on a slip the fit did not
-    price or one locked before it priced slips; ``model_ev`` is the model's claim.
+    price or one locked before it priced slips; ``model_ev`` is the model's claim, ``None``
+    on a slip holding a leg no model prices.
     """
     if user_slips.empty:
         return []
@@ -92,7 +93,7 @@ def build_tickets(user_slips: pd.DataFrame) -> list[dict]:
                 f"{n_legs} legs · {short_date}".replace("  ", " "),
                 "legs": _leg_outcomes(row),
                 "ev": float(row["ev"]) if pd.notna(row.get("ev")) else None,
-                "model_ev": float(row["model_ev"]),
+                "model_ev": float(row["model_ev"]) if pd.notna(row["model_ev"]) else None,
                 "stake": float(row.get("stake", 0.0) or 0.0),
                 "value_label": value_label,
                 "value": value,

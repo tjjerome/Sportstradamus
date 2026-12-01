@@ -1,9 +1,9 @@
 """Games — pick a game, see its constellation, build a slip.
 
 Folds the former Game + Slips surfaces together: a shared platform + game picker
-drives the nebula hero (matchup, shape glyph, prophecy subline, Total/Spread/Shape)
-and the interactive constellation. A slip is then built by clicking candidate stars
-from scratch, or pre-seeded from a story.
+drives the nebula hero (matchup, shape glyph, prophecy subline, Total/Spread/Shape),
+the game's team, matchup and game lines, and the interactive constellation. A slip is
+then built by clicking candidate stars from scratch, or pre-seeded from a story.
 """
 
 import html
@@ -13,6 +13,7 @@ import streamlit as st
 
 from sportstradamus.dashboard.assets import ambient_css, constellation_credit
 from sportstradamus.dashboard.components.constellation_slate import GameShape
+from sportstradamus.dashboard.components.game_lines import render_game_lines
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
 from sportstradamus.dashboard.components.hero import page_hero
 from sportstradamus.dashboard.components.slip_builder import render_constellation_builder
@@ -109,7 +110,7 @@ def _hero_stat(label: str, value: str, *, title: str = "", mono: bool = True) ->
 
 
 def _render_hero(
-    game_context: pd.DataFrame,
+    strip: dict | None,
     parlays: pd.DataFrame,
     stories: pd.DataFrame,
     platform: str,
@@ -121,12 +122,12 @@ def _render_hero(
 ) -> None:
     """Nebula game hero: matchup, shape glyph, prophecy subline, Total/Spread/Shape.
 
-    Blank if the game has no context row (unknown game — same graceful no-op as the
-    banner this replaces). The matchup line speaks full team names
-    (:func:`theme.team_name`, abbrev fallback); the prophecy subline is the story
-    engine's lead headline for the game on ``platform`` (:func:`narrative.game_headline`).
+    ``strip`` is the game's :func:`narrative.context_strip` read; the hero is blank on a
+    game with no context row (unknown game — same graceful no-op as the banner this
+    replaces). The matchup line speaks full team names (:func:`theme.team_name`, abbrev
+    fallback); the prophecy subline is the story engine's lead headline for the game on
+    ``platform`` (:func:`narrative.game_headline`).
     """
-    strip = context_strip(game_context, game=game, date=date)
     if not strip:
         return
     fav, spread = strip["fav_team"], strip["spread"]
@@ -368,9 +369,9 @@ else:
         # can't change under the user when they switch Underdog <-> Sleeper or narrow
         # the sport filter, and two games showing at once can't wear the same shape.
         shapes = load_slate_shapes(focus_date)
-        _render_hero(
-            game_context, parlays, stories, platform, league, focus_game, focus_date, home, away
-        )
+        strip = context_strip(game_context, game=focus_game, date=focus_date)
+        _render_hero(strip, parlays, stories, platform, league, focus_game, focus_date, home, away)
+        render_game_lines(offers, strip, platform=platform, game=focus_game, date=focus_date)
         _render_story_preloader(stories, platform, focus_game, focus_date, offers)
 
 st.divider()

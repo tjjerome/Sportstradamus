@@ -1,21 +1,25 @@
 """The Board's mobile card list — one bordered card per offer (Phase M spec §4.3).
 
 The phone replacement for the Board's AG-Grid, which can't fit a 390px
-viewport. Each card carries the row's read (player, market, line/side, Win %,
-EV, the model's projection, platform, any line movement) with numerals in the mono code face,
-plus the grid's two actions: Detail (the deep-dive dialog, via the shared
-``detail_stack``) and Add to slip (the same ``add_to_simple_slip`` path the grid
+viewport. Each card carries the row's read (player or a line's label, market, line/side,
+Win %, EV, the model's projection, platform, any line movement) with numerals in the mono
+code face, plus the grid's two actions: Detail (the deep-dive dialog, via the shared
+``detail_stack``) and Add to slip (by default the same ``add_to_simple_slip`` path the grid
 selection uses). Pages ``_PAGE_SIZE`` at a time — a slate can run hundreds of
 offers and phone DOM is the constraint.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
+
 import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard import columns
 from sportstradamus.dashboard.components.slip_state import add_to_simple_slip
+from sportstradamus.dashboard.legs import offer_subject
+from sportstradamus.leg_schema import leg_level
 
 # Cards rendered before the "Show more" button extends the list; sized so a full
 # slate stays scrollable without flooding the phone DOM.
@@ -23,15 +27,18 @@ _PAGE_SIZE = 30
 _SHOWN = "offer_cards_shown"
 
 
-def render_offer_cards(offers: pd.DataFrame) -> None:
+def render_offer_cards(
+    offers: pd.DataFrame, *, add_leg: Callable[[Mapping], None] = add_to_simple_slip
+) -> None:
     """Render the paged card list over a filtered, scored offers frame.
 
     ``Fit Prob`` arrives as the raw 0–1 probability, ``EV`` as the return per $1 and
-    ``Projection`` in the line's units.
+    ``Projection`` in the line's units. ``add_leg`` takes the row of a card's Add to slip:
+    the Board's cross-game slip, or the slip of the page that shows the cards.
     """
     shown = st.session_state.setdefault(_SHOWN, _PAGE_SIZE)
     for idx, row in offers.head(shown).iterrows():
-        _render_card(idx, row)
+        _render_card(idx, row, add_leg)
     if len(offers) > shown and st.button(
         f"Show more ({len(offers) - shown} left)", key="offer_cards_more"
     ):
@@ -39,8 +46,11 @@ def render_offer_cards(offers: pd.DataFrame) -> None:
         st.rerun()
 
 
-def _render_card(idx, row: pd.Series) -> None:
-    arrow = "▲" if str(row.get("Bet", "")).lower().startswith("o") else "▼"
+def _render_card(idx, row: pd.Series, add_leg: Callable[[Mapping], None]) -> None:
+    # A matchup's Over and Under back the home and the away team, not a higher or lower number.
+    arrow = "▲ " if str(row.get("Bet", "")).lower().startswith("o") else "▼ "
+    if leg_level(row) == "matchup":
+        arrow = ""
     fitted = (
         "No EV" if pd.isna(row["EV"]) else f"Win `{row['Fit Prob']:.0%}` · EV `{row['EV']:.2f}`"
     )
@@ -52,13 +62,14 @@ def _render_card(idx, row: pd.Series) -> None:
     moved = f"  \n{move_text}" if move_text else ""
     with st.container(border=True):
         st.markdown(
-            f"**{row['Player']}** · {market} {arrow} `{row['Line']:.10g}`  \n"
-            f"{fitted} · Proj `{row['Projection']:.2f}` · {row.get('Platform', '')} · "
+            f"**{offer_subject(row)}** · {market} {arrow}`{row['Line']:.10g}`  \n"
+            f"{fitted} · Proj `{columns.number_text(row['Projection'], '.2f')}` · "
+            f"{row.get('Platform', '')} · "
             f"{row.get('League', '')}{moved}"
         )
         detail_col, add_col = st.columns(2)
         if detail_col.button("Detail", key=f"offer_card_detail_{idx}"):
             st.session_state.detail_stack = [idx]
         if add_col.button("Add to slip", key=f"offer_card_add_{idx}"):
-            add_to_simple_slip(row.to_dict())
+            add_leg(row.to_dict())
             st.rerun()

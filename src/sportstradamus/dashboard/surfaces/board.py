@@ -5,6 +5,7 @@ import streamlit as st
 
 from sportstradamus.dashboard import columns
 from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
+from sportstradamus.dashboard.components.game_lines import LINES_LANE, coming_scar
 from sportstradamus.dashboard.components.grid import render_themed_grid
 from sportstradamus.dashboard.components.hero import page_hero
 from sportstradamus.dashboard.components.offer_cards import render_offer_cards
@@ -20,17 +21,19 @@ from sportstradamus.dashboard.data import (
     load_play_record,
     sport_filtered,
 )
-from sportstradamus.dashboard.legs import record_line
+from sportstradamus.dashboard.legs import offer_subject, record_line
 from sportstradamus.dashboard.lenses import LENSES
 from sportstradamus.dashboard.viewport import is_mobile
 from sportstradamus.helpers import leg_kind, market_display_name
+from sportstradamus.prediction.team_legs import is_line
 
 meta = load_current_meta()
 generated = format_ts(meta.get("generated_at", "no run on record"))
 page_hero("THE BOARD", "Today's Predictions", generated)
 
 mobile = is_mobile()
-offers = sport_filtered(load_current_offers())
+snapshot = load_current_offers()
+offers = sport_filtered(snapshot)
 
 if offers.empty:
     st.info(
@@ -56,6 +59,10 @@ MAIN_COLS = [
 
 RANGE_COLS = ["EV", columns.CONSENSUS_EDGE]
 
+# A team or game line's market chip names its level: "Points" also names a player's market,
+# and Streamlit keys a chip by its text, so two chips of one name would select as one.
+LEVEL_PREFIX = {"team": "Team ", "game": "Game "}
+
 signal_cols = [c for c in ["Boost", "Model EV", "Market EV"] if c in offers.columns]
 if signal_cols:
     signal = offers[signal_cols].fillna(0)
@@ -63,13 +70,21 @@ if signal_cols:
 
 # wrap=True on the widgets placed straight in a column below: Streamlit otherwise keeps
 # them on one scrolling row, which hides lenses on a phone and filter chips on a desktop.
-lens_col, side_col = st.columns([3, 1])
+# Markets is no lens: a lens is single-select, and the level must compose with any of them.
+lens_col, level_col, side_col = st.columns([3, 1, 1])
 with lens_col:
     lens = (
         st.segmented_control(
             "Prophecy lens", list(LENSES), default="Picks", key="board_lens", wrap=True
         )
         or "Picks"
+    )
+with level_col:
+    level = (
+        st.segmented_control(
+            "Markets", ["All", "Players", "Teams"], default="All", key="board_level", wrap=True
+        )
+        or "All"
     )
 with side_col:
     side = st.segmented_control(
@@ -90,8 +105,10 @@ with filter_host:
         markets = sorted(offers["Market"].dropna().unique())
         # Chips show the prose market name; the stored value stays the slug the filter keys off.
         market_labels = {
-            m: market_display_name(lg, m)
-            for lg, m in zip(offers["League"], offers["Market"], strict=True)
+            m: LEVEL_PREFIX.get(lvl, "") + market_display_name(lg, m)
+            for lg, m, lvl in zip(
+                offers["League"], offers["Market"], offers["Market Level"], strict=True
+            )
             if pd.notna(m)
         }
         selected_markets = st.multiselect(
@@ -105,6 +122,9 @@ with filter_host:
     player_query = st.text_input("Player search", placeholder="e.g. Jokic")
 
 filtered = LENSES[lens](offers)
+if level != "All":
+    lines = filtered["Market Level"] != "player"
+    filtered = filtered.loc[lines if level == "Teams" else ~lines]
 if selected_leagues:
     filtered = filtered.loc[filtered["League"].isin(selected_leagues)]
 if selected_platforms and "Platform" in filtered:
@@ -160,16 +180,20 @@ filtered = columns.add_match_column(filtered)
 filtered = columns.add_market_display(filtered)
 filtered = columns.add_line_movement(filtered, load_current_line_movement())
 
-# Bet rides along hidden (grid.py's arrow_col auto-hides it) for the Line arrow
-# cellRenderer's params.data.Bet; the Market slug rides along, renamed out of the way,
+# Bet and Market Level ride along hidden for the Line arrow cellRenderer's params.data,
+# which draws no arrow on a matchup; the Market slug rides along, renamed out of the way,
 # for the row-selection/slip-building code below (which matches offers by slug) — it
 # would otherwise collide with Market Display's LABELS rename to the same "Market"
-# header. Move Spark carries the finished sparkline SVG the Move cellRenderer draws.
-# None of the three is a displayed MAIN_COLS entry.
+# header. Move Spark carries the finished sparkline SVG the Move cellRenderer draws, and
+# Subject the text the Player column shows: a line's label in place of its team code,
+# which the selection still matches on. None of them is a displayed MAIN_COLS entry.
 display_cols = [
-    c for c in [*MAIN_COLS, "Bet", "Market", columns.MOVE_SPARK] if c in filtered.columns
+    c
+    for c in [*MAIN_COLS, "Bet", "Market", "Market Level", columns.MOVE_SPARK]
+    if c in filtered.columns
 ]
 grid_df = filtered[display_cols].copy()
+grid_df["Subject"] = [offer_subject(row) for row in filtered.to_dict("records")]
 if "Market" in grid_df.columns:
     grid_df = grid_df.rename(columns={"Market": "Market Slug"})
 
@@ -190,7 +214,10 @@ numeric_cols = [
     for c in ("Line", columns.MOVE, "Projection", "Boost", "Win %", "EV", "Cons Edge")
     if c in grid_df.columns
 ]
-if mobile:
+if level == "Teams" and (snapshot["Market Level"] == "player").all():
+    selected_rows = []
+    coming_scar("Game lines", LINES_LANE)
+elif mobile:
     # Cards read the pre-rename filtered frame: the raw 0–1 win chance and EV.
     selected_rows = []
     render_offer_cards(filtered)
@@ -201,10 +228,12 @@ else:
         header_help=columns.HELP,
         percent_cols=["Win %"],
         signed_percent_cols=["Cons Edge"],
+        dash_cols=["Projection"],
         arrow_col="Line",
         spark_col=columns.MOVE,
         spark_svg_col=columns.MOVE_SPARK,
-        hidden_cols=["Bet", "Market Slug", columns.MOVE_SPARK],
+        hidden_cols=["Bet", "Market Slug", "Market Level", "Subject", columns.MOVE_SPARK],
+        label_cols={"Player": "Subject"},
     )
 
 if st.session_state.corr_nav:
@@ -249,10 +278,12 @@ if not mobile:
         match = filtered.loc[mask]
         if not match.empty and match.iloc[0]["Platform"] in ("Underdog", "Sleeper"):
             full = match.iloc[0]
-            if st.button(
-                f"Add {full['Player']} {full['Bet']} {full['Line']:.10g} to slip",
-                key="board_add_slip",
-            ):
+            leg_text = (
+                offer_subject(full)
+                if is_line(full)
+                else f"{full['Player']} {full['Bet']} {full['Line']:.10g}"
+            )
+            if st.button(f"Add {leg_text} to slip", key="board_add_slip"):
                 add_to_simple_slip(full.to_dict())
                 st.rerun()
         else:

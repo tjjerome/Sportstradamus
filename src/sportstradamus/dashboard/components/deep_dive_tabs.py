@@ -19,6 +19,7 @@ from decimal import Decimal
 import pandas as pd
 import streamlit as st
 
+from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.deep_dive_charts import (
     DIST_PARAM_COLS,
     build_h2h_history,
@@ -35,7 +36,7 @@ from sportstradamus.dashboard.data import (
     load_pair_modifiers,
     load_stat_tooltips,
 )
-from sportstradamus.dashboard.legs import find_offer_idx
+from sportstradamus.dashboard.legs import find_offer_idx, offer_subject
 from sportstradamus.dashboard.slip_engine import SlipScore, score_slip
 from sportstradamus.dashboard.theme import DIVERGING_COLORS, GRAY, SEQUENTIAL_COLORS
 from sportstradamus.helpers.distributions import resolve_std
@@ -265,7 +266,8 @@ def _render_corr_cards(
     ``_ranked_partners`` already resolved to their offer rows, so the row's Boost/View
     lookup is fixed to the displayed offer's own book (``find_correlation`` runs once per
     platform; ``filtered`` can hold both books for a game, so the resolution is pinned).
-    Each pair prints its EV over its Model EV, the way the dialog's header prints a leg's.
+    Each pair prints its EV over its Model EV, the way the dialog's header prints a leg's: a
+    dash when a leg of it has no model chance.
     """
     if not ranked:
         return
@@ -273,14 +275,16 @@ def _render_corr_cards(
     for i, (item, idx, pair) in enumerate(ranked):
         col1, col2, col3, col4 = st.columns([3, 1, 1, 1])
         col1.markdown(f"**{leg_label(item)}**")
-        col2.markdown(f"**EV {pair.ev:.2f}**  \n:gray[Model EV {pair.model_ev:.2f}]")
+        col2.markdown(
+            f"**EV {pair.ev:.2f}**  \n:gray[Model EV {number_text(pair.model_ev, '.2f')}]"
+        )
         if col3.button("View", icon=":material/arrow_forward:", key=f"{tab_key_prefix}_view_{i}"):
             st.session_state.detail_stack.append(idx)
             st.session_state.corr_nav = True
             st.rerun()
         if col4.button("+ slip", icon=":material/add:", key=f"{tab_key_prefix}_slip_{i}"):
             add_to_simple_slip(filtered.loc[idx])
-            st.toast(f"Added {filtered.loc[idx]['Player']} to slip")
+            st.toast(f"Added {offer_subject(filtered.loc[idx])} to slip")
 
 
 def _select_history_df(

@@ -45,6 +45,12 @@ _SIGNED_FORMATTER = JsCode(
     "function(params){if(params.value==null||isNaN(params.value))return '';"
     "return (params.value>0?'+':'')+params.value.toFixed(2);}"
 )
+# A number no model gave reads as a dash, not an empty cell, which would pass for a missing
+# read (no model projects a team, matchup or game line); a present value shows as it would
+# with no formatter.
+_DASH_FORMATTER = JsCode(
+    "function(params){return (params.value==null||isNaN(params.value))?'—':String(params.value);}"
+)
 
 # The sparkline cell holds a fixed 78px SVG box (spark_svg's geometry) plus the signed delta.
 # fit_columns_on_grid_load sizes every other column from its header text, which would clip
@@ -157,13 +163,16 @@ def _arrow_cellrenderer() -> JsCode:
     returns an SVG string renders it as an *escaped* text node in AG Grid 34 — the ``<svg>``
     shows as literal markup — whereas ``getGui``'s DOM element takes the SVG through
     ``innerHTML``. The cell value is left untouched, so the Line column still sorts
-    numerically. ``narrative.bet_arrow`` stays the one source of the SVG strings.
+    numerically. ``narrative.bet_arrow`` stays the one source of the SVG strings. A row whose
+    ``Market Level`` is "matchup" wears no arrow: its Over and Under back the home and the
+    away team, not a higher or a lower number.
     """
     up, down = bet_arrow("Over"), bet_arrow("Under")
     return JsCode(
         "class ArrowCellRenderer{init(p){"
         "this.eGui=document.createElement('span');"
-        "this.eGui.innerHTML=(p.data.Bet==='Over'?" + repr(up) + ":" + repr(down) + ")"
+        "this.eGui.innerHTML=(p.data['Market Level']==='matchup'?'':"
+        "p.data.Bet==='Over'?" + repr(up) + ":" + repr(down) + ")"
         "+(p.value==null?'':p.value);"
         "}getGui(){return this.eGui;}}"
     )
@@ -238,18 +247,16 @@ def _numeric_col_kwargs(
     *,
     heatmap_col: str | None,
     heatmap_center: float,
-    pct: set[str],
-    signed_pct: set[str],
-    decimal: set[str],
+    formatter: JsCode | None,
     arrow_col: str | None,
     has_bet: bool,
     spark_col: str | None,
     spark_svg_col: str | None,
     tip: str | None,
 ) -> dict:
-    """``configure_column`` kwargs for one numeric column: heatmap-or-plain cellStyle, an
-    optional "%" formatter (signed for ``signed_pct``, plain for ``pct``) or a 3-decimal
-    formatter (``decimal``), an optional arrow or sparkline cellRenderer, an optional tooltip.
+    """``configure_column`` kwargs for one numeric column: heatmap-or-plain cellStyle, its
+    format bucket's ``formatter`` if any, an optional arrow or sparkline cellRenderer, an
+    optional tooltip.
 
     The sparkline column brings its own signed-delta formatter and width rather than taking
     them from the format buckets: a trace plus a "%" suffix is not a combination any caller
@@ -257,12 +264,8 @@ def _numeric_col_kwargs(
     """
     cell_style = _heatmap_cellstyle(heatmap_center) if col == heatmap_col else dict(_RIGHT_STYLE)
     kwargs = {"cellStyle": cell_style}
-    if col in signed_pct:
-        kwargs["valueFormatter"] = _SIGNED_PERCENT_FORMATTER
-    elif col in pct:
-        kwargs["valueFormatter"] = _PERCENT_FORMATTER
-    elif col in decimal:
-        kwargs["valueFormatter"] = _FIXED3_FORMATTER
+    if formatter:
+        kwargs["valueFormatter"] = formatter
     if col == arrow_col and has_bet:
         kwargs["cellRenderer"] = _arrow_cellrenderer()
     elif col == spark_col and spark_svg_col:
@@ -361,13 +364,24 @@ def _configure_remaining_columns(
     glyph_colors: Mapping[str, str] | None,
     help_map: Mapping[str, str],
     hidden_cols: Sequence[str],
+    label_cols: Mapping[str, str],
 ) -> None:
-    """The non-numeric column passes: glyph cellStyles, header tooltips on columns
-    ``numeric_cols`` didn't already cover, and ``hide`` on ``hidden_cols``.
+    """The non-numeric column passes: glyph cellStyles, the ``label_cols`` text shown in a
+    column's place, header tooltips on columns ``numeric_cols`` didn't already cover, and
+    ``hide`` on ``hidden_cols``.
     """
     for col in glyph_cols:
         if col in present:
             gb.configure_column(col, cellStyle=_glyph_cellstyle(glyph_colors or {}))
+    # A formatter, not a swapped value: the selected row hands back the column's own value,
+    # which the caller matches its frame on.
+    for col in present.intersection(label_cols):
+        gb.configure_column(
+            col,
+            valueFormatter=JsCode(
+                "function(params){return params.data[" + repr(label_cols[col]) + "];}"
+            ),
+        )
     for col, tip in help_map.items():
         if col not in numeric_cols and col in present:
             gb.configure_column(col, headerTooltip=tip)
@@ -387,10 +401,12 @@ def build_themed_grid_options(
     percent_cols: Sequence[str] = (),
     signed_percent_cols: Sequence[str] = (),
     decimal_cols: Sequence[str] = (),
+    dash_cols: Sequence[str] = (),
     arrow_col: str | None = None,
     spark_col: str | None = None,
     spark_svg_col: str | None = None,
     hidden_cols: Sequence[str] = (),
+    label_cols: Mapping[str, str] | None = None,
     flag_col: str | None = None,
     flag_below: float = 0.0,
     rail_col: str | None = None,
@@ -403,7 +419,9 @@ def build_themed_grid_options(
     ``percent_cols`` (kept numeric underneath). ``signed_percent_cols`` is the same suffix
     with a leading "+" on positives, for signed deltas like the edge columns.
     ``decimal_cols`` renders at a fixed 3 decimals (e.g. a Brier Skill Score), value kept
-    numeric so sorting is unaffected. Pure — no Streamlit call.
+    numeric so sorting is unaffected; ``dash_cols`` prints a blank cell as "—". A column in
+    several format buckets takes the first of signed percent, percent, decimal and dash.
+    Pure — no Streamlit call.
 
     ``arrow_col`` prefixes that column's cells with the row's Over/Under arrow, keyed
     off a ``Bet`` column in the row data. ``spark_col`` does the same with a sparkline,
@@ -420,12 +438,18 @@ def build_themed_grid_options(
     ``getRowStyle`` and ``rail_col`` always wins if both are given, regardless of
     kwarg order (a fixed precedence, not "last kwarg wins").
     ``glyph_cols``/``glyph_colors`` color cells by their own literal value (e.g. a
-    ●/○ pass/fail glyph) rather than by a numeric heatmap.
+    ●/○ pass/fail glyph) rather than by a numeric heatmap. ``label_cols`` maps a column to
+    the (normally hidden) column whose text the cell shows in its place, the column's own
+    value kept for sorting and for the selected row.
     """
     help_map = dict(header_help or {})
-    pct = set(percent_cols)
-    signed_pct = set(signed_percent_cols)
-    decimal = set(decimal_cols)
+    # Later buckets win, so the order is the precedence reversed.
+    formatters = {
+        **dict.fromkeys(dash_cols, _DASH_FORMATTER),
+        **dict.fromkeys(decimal_cols, _FIXED3_FORMATTER),
+        **dict.fromkeys(percent_cols, _PERCENT_FORMATTER),
+        **dict.fromkeys(signed_percent_cols, _SIGNED_PERCENT_FORMATTER),
+    }
     present = set(df.columns)
     has_bet = "Bet" in present
     gb = GridOptionsBuilder.from_dataframe(df)
@@ -442,9 +466,7 @@ def build_themed_grid_options(
             col,
             heatmap_col=heatmap_col,
             heatmap_center=heatmap_center,
-            pct=pct,
-            signed_pct=signed_pct,
-            decimal=decimal,
+            formatter=formatters.get(col),
             arrow_col=arrow_col,
             has_bet=has_bet,
             spark_col=spark_col,
@@ -460,6 +482,7 @@ def build_themed_grid_options(
         glyph_colors=glyph_colors,
         help_map=help_map,
         hidden_cols=hidden_cols,
+        label_cols=label_cols or {},
     )
     return gb.build()
 
@@ -475,10 +498,12 @@ def render_themed_grid(
     percent_cols: Sequence[str] = (),
     signed_percent_cols: Sequence[str] = (),
     decimal_cols: Sequence[str] = (),
+    dash_cols: Sequence[str] = (),
     arrow_col: str | None = None,
     spark_col: str | None = None,
     spark_svg_col: str | None = None,
     hidden_cols: Sequence[str] = (),
+    label_cols: Mapping[str, str] | None = None,
     flag_col: str | None = None,
     flag_below: float = 0.0,
     rail_col: str | None = None,
@@ -503,10 +528,12 @@ def render_themed_grid(
         percent_cols=percent_cols,
         signed_percent_cols=signed_percent_cols,
         decimal_cols=decimal_cols,
+        dash_cols=dash_cols,
         arrow_col=arrow_col,
         spark_col=spark_col,
         spark_svg_col=spark_svg_col,
         hidden_cols=hidden_cols,
+        label_cols=label_cols,
         flag_col=flag_col,
         flag_below=flag_below,
         rail_col=rail_col,

@@ -6,7 +6,9 @@ player + market, side line, EV badge, gold rule), a pick's record line, the mode
 Other stats, Correlated, Movement). The Comps / Other-stats tabs read the
 ``current_offer_details`` sidecar prerendered at ``prophecize`` time so the server never
 recomputes them live; the Movement tab reads the ``current_line_movement`` snapshot,
-matched on Platform too, because each app moves its own line.
+matched on Platform too, because each app moves its own line. A team, matchup or game
+line has no model behind the first five tabs, so it opens on its Movement alone, under the
+game simulation's "coming" scar.
 """
 
 import html
@@ -15,6 +17,7 @@ from collections.abc import Sequence
 import pandas as pd
 import streamlit as st
 
+from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.deep_dive_movement import render_movement_tab
 from sportstradamus.dashboard.components.deep_dive_tabs import (
     render_comps_tab,
@@ -23,6 +26,7 @@ from sportstradamus.dashboard.components.deep_dive_tabs import (
     render_model_tab,
     render_other_stats_tab,
 )
+from sportstradamus.dashboard.components.game_lines import coming_scar
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
 from sportstradamus.dashboard.data import (
     load_current_game_context,
@@ -30,11 +34,12 @@ from sportstradamus.dashboard.data import (
     load_current_offer_details,
     load_play_record,
 )
-from sportstradamus.dashboard.legs import record_line
+from sportstradamus.dashboard.legs import offer_subject, record_line
 from sportstradamus.dashboard.narrative import SHAPE_HELP, bet_arrow, context_strip
 from sportstradamus.dashboard.theme import GOLD, GRAY
 from sportstradamus.helpers import leg_kind
 from sportstradamus.helpers.io import LINE_MOVEMENT_KEYS
+from sportstradamus.prediction.team_legs import is_line
 
 _DETAIL_KEY = ("League", "Date", "Player", "Market", "Opponent")
 
@@ -71,7 +76,10 @@ def _ev_badge(row: pd.Series) -> str:
     """The fitted EV and win chance over the model's own claim; a leg the fit did not
     price shows no EV of its own.
     """
-    model = f":gray[Model EV {row['Model EV']:.2f} · Model win {row['Win Prob']:.0%}]"
+    model = (
+        f":gray[Model EV {number_text(row['Model EV'], '.2f')} · "
+        f"Model win {number_text(row['Win Prob'], '.0%')}]"
+    )
     if pd.isna(row["EV"]):
         return f"**No EV**  \n{model}"
     return f"**EV {row['EV']:.2f}** · Win {row['Fit Prob']:.0%}  \n{model}"
@@ -83,18 +91,24 @@ def _esc_field(row: pd.Series, key: str) -> str:
 
 
 def _render_header(row: pd.Series) -> None:
-    """Themed-workbench header: Cinzel kicker, Plex name + market, side line, gold rule."""
+    """Themed-workbench header: Cinzel kicker, Plex name + market, side line, gold rule.
+
+    A line's label names its side, its line and its market, so it stands for the title and
+    its side line is the game alone.
+    """
     market = html.escape(str(row.get("Market Display", row.get("Market", "?"))))
     bet = _esc_field(row, "Bet")
     arrow = bet_arrow(bet) if bet in ("Over", "Under") else ""
+    title = f"{_esc_field(row, 'Player')} — {market}"
+    side = f"{arrow} {bet} {_esc_field(row, 'Line')} · "
+    if is_line(row):
+        title, side = html.escape(offer_subject(row)), ""
     head, badge = st.columns([4, 1])
     head.markdown(
         f'<div class="celestial-kicker">◈ {_esc_field(row, "League")} · '
         f"{_esc_field(row, 'Platform')}</div>"
-        f'<div style="font-size:19px;font-weight:700;margin:2px 0 1px">'
-        f"{_esc_field(row, 'Player')} — {market}</div>"
-        f'<div style="color:{GRAY};font-size:13px">{arrow} '
-        f"{bet} {_esc_field(row, 'Line')} · "
+        f'<div style="font-size:19px;font-weight:700;margin:2px 0 1px">{title}</div>'
+        f'<div style="color:{GRAY};font-size:13px">{side}'
         f"{_esc_field(row, 'Team')} vs "
         f"{_esc_field(row, 'Opponent')}</div>",
         unsafe_allow_html=True,
@@ -195,8 +209,17 @@ def show_detail(row: pd.Series, filtered: pd.DataFrame) -> None:
     _render_case(row)
     _render_context_strip(row, load_current_game_context())
 
-    detail = _detail_row(row, load_current_offer_details())
     movement = _detail_row(row, load_current_line_movement(), LINE_MOVEMENT_KEYS)
+    if is_line(row):
+        coming_scar(
+            "Game simulation",
+            "The simulation's distribution for this line lands with the three-pillars lane.",
+        )
+        (movement_tab,) = st.tabs([":material/timeline: Movement"])
+        with movement_tab:
+            render_movement_tab(movement, row)
+        return
+    detail = _detail_row(row, load_current_offer_details())
     tabs = st.tabs(
         [
             ":material/history: History",

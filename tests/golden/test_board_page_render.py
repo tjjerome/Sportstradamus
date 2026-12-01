@@ -4,11 +4,15 @@ The offers mix two picks with legs the board did not pick. The pick the model li
 (Model EV 1.10, the only positive Kelly among the picks) has the lower EV, and the leg with
 the highest EV is no pick, so a Board that ranks or filters on the model's claim, or on EV
 alone, comes out in a different order.
+
+The Markets control composes with any lens: Players keeps the player rows, Teams the team,
+matchup and game lines, and Teams on a board with no line shows the "coming" scar instead.
 """
 
 from __future__ import annotations
 
 import importlib
+import json
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +22,9 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 _APP = Path("src/sportstradamus/dashboard/app.py").resolve()
+_LINE_RECORDS = Path("tests/golden/fixtures/team_leg_records.json")
+_SCAR = '<div class="celestial-kicker">◈ Game lines — coming</div>'
+_LINES_LANE = "Team, matchup and game lines land with the three-pillars lane."
 
 _BASE = {
     "League": "NBA",
@@ -60,6 +67,14 @@ _OFFERS = [
     _offer("E. Passed", 0.54, 0.99, 0.85),
 ]
 
+# The fixture's team, matchup and game lines as the snapshot carries them, beside the
+# player rows (the writer stamps every row's level).
+_LINES = [
+    row | {"Platform": "Underdog", "Game": "BOS/NYK"}
+    for row in json.loads(_LINE_RECORDS.read_text())
+]
+_MIXED = [row | {"Market Level": "player"} for row in _OFFERS] + _LINES
+
 _RECORD_ROW = {
     "dates": 30,
     "first_date": "2026-09-01",
@@ -75,7 +90,7 @@ _RECORD = [
 ]
 
 
-def _board(monkeypatch, tmp_path, snapshot=_OFFERS) -> AppTest:
+def _board(monkeypatch, tmp_path, snapshot=_OFFERS, *, mobile: bool = False) -> AppTest:
     offers, record = tmp_path / "current_offers.parquet", tmp_path / "play_record.parquet"
     pd.DataFrame(snapshot).to_parquet(offers)
     pd.DataFrame(_RECORD).to_parquet(record)
@@ -85,6 +100,8 @@ def _board(monkeypatch, tmp_path, snapshot=_OFFERS) -> AppTest:
     st.cache_data.clear()
 
     at = AppTest.from_file(str(_APP), default_timeout=30)
+    if mobile:
+        at.session_state["_force_mobile"] = True
     at.run()
     at.switch_page("surfaces/board.py")
     at.run()
@@ -92,10 +109,31 @@ def _board(monkeypatch, tmp_path, snapshot=_OFFERS) -> AppTest:
     return at
 
 
+def _grids(at: AppTest) -> list:
+    return [c for c in at.get("component_instance") if "AgGrid" in c.proto.component_name]
+
+
 def _grid_rows(at: AppTest) -> pd.DataFrame:
-    grid = next(c for c in at.get("component_instance") if "AgGrid" in c.proto.component_name)
-    rows = next(arg for arg in grid.proto.special_args if arg.key == "data")
+    rows = next(arg for arg in _grids(at)[0].proto.special_args if arg.key == "data")
     return pa.ipc.open_stream(rows.arrow_dataframe.data.data).read_all().to_pandas()
+
+
+def _grid_defs(at: AppTest) -> dict[str, dict]:
+    """The grid's column definitions by field, a ``JsCode`` as its ``::JSCODE::`` text."""
+    options = json.loads(_grids(at)[0].proto.json_args)["gridOptions"]
+    return {column["field"]: column for column in options["columnDefs"]}
+
+
+def _html(at: AppTest) -> str:
+    return " ".join(block.body for block in at.get("html"))
+
+
+def _markets(at: AppTest, level: str) -> AppTest:
+    """The board over every lens's rows (the lines are no picks) at ``level``."""
+    at.segmented_control(key="board_lens").set_value("All")
+    at.segmented_control(key="board_level").set_value(level).run()
+    assert not at.exception
+    return at
 
 
 def test_board_opens_on_the_picks_in_ev_order(monkeypatch, tmp_path):
@@ -152,3 +190,85 @@ def test_a_picks_detail_leads_with_its_ev_and_carries_its_record(monkeypatch, tm
     assert not at.exception
     assert any(m.value.startswith("**EV 0.95** · Win 52%") for m in at.markdown)
     assert [c.value for c in at.caption].count("NBA even picks: 269 legs, +2.7%") == 2
+
+
+def test_the_markets_control_offers_all_players_or_teams(monkeypatch, tmp_path):
+    level = _board(monkeypatch, tmp_path).segmented_control(key="board_level")
+    assert (level.label, level.options, level.value) == (
+        "Markets",
+        ["All", "Players", "Teams"],
+        "All",
+    )
+
+
+def test_teams_on_a_board_with_no_line_shows_the_scar_in_the_grids_place(monkeypatch, tmp_path):
+    at = _markets(_board(monkeypatch, tmp_path), "Teams")
+    assert not _grids(at)
+    assert _SCAR in _html(at)
+    assert _LINES_LANE in [c.value for c in at.caption]
+
+
+def test_teams_on_a_phone_with_no_line_shows_the_scar_in_the_cards_place(monkeypatch, tmp_path):
+    at = _board(monkeypatch, tmp_path, mobile=True)
+    assert any((b.key or "").startswith("offer_card_") for b in at.button)
+    at = _markets(at, "Teams")
+    assert not any((b.key or "").startswith("offer_card_") for b in at.button)
+    assert _SCAR in _html(at)
+
+
+def test_teams_keeps_the_lines_and_players_hides_them(monkeypatch, tmp_path):
+    """A team or game total's chip names its level, or its "Points" would select as the
+    player's: Streamlit keys a chip by its text."""
+    at = _markets(_board(monkeypatch, tmp_path, _MIXED), "Teams")
+    chips = next(m for m in at.multiselect if m.label == "Market")
+    assert chips.options == ["Points", "Game Points", "Spread", "Team Points"]
+    assert _grid_rows(at)["Market Level"].tolist() == ["team", "game", "matchup"]
+    assert _SCAR not in _html(at)
+    players = _grid_rows(_markets(at, "Players"))
+    assert players["Player"].tolist() == [
+        "E. Passed",
+        "A. Pick",
+        "B. Pick",
+        "C. Unpriced",
+        "D. Unpriced",
+    ]
+    assert set(players["Market Level"]) == {"player"}
+    assert len(_grid_rows(_markets(at, "All"))) == len(_MIXED)
+
+
+def test_a_line_row_reads_its_label_and_a_matchup_wears_no_arrow(monkeypatch, tmp_path):
+    """The label is display-only: the row keeps its team code under Player, which the
+    selection and the slip match on, and its level rides hidden for the arrow renderer."""
+    at = _markets(_board(monkeypatch, tmp_path, _MIXED), "Teams")
+    rows = _grid_rows(at)
+    assert rows["Player"].tolist() == ["BOS", "BOS", "BOS"]
+    assert rows["Subject"].tolist() == [
+        "BOS Under 114.5 Points",
+        "NYK @ BOS Over 221.5 Points",
+        "NYK +4.5 Spread",
+    ]
+    defs = _grid_defs(at)
+    assert defs["Market Level"]["hide"] and defs["Subject"]["hide"]
+    assert "params.data['Subject']" in defs["Player"]["valueFormatter"]
+    assert "p.data['Market Level']==='matchup'" in defs["Line"]["cellRenderer"]
+    assert "'—'" in defs["Projection"]["valueFormatter"]
+    players = _grid_rows(_markets(at, "Players"))
+    assert players["Subject"].tolist() == players["Player"].tolist()
+
+
+def test_a_selected_line_adds_to_the_slip_under_its_label(monkeypatch, tmp_path):
+    """The grid hands back the row's own team code under Player, which the slip matches on."""
+    grid_module = importlib.import_module("sportstradamus.dashboard.components.grid")
+    monkeypatch.setattr(
+        grid_module,
+        "render_themed_grid",
+        lambda df, **_: df.loc[df["Market Level"] == "matchup"].to_dict("records"),
+    )
+    at = _markets(_board(monkeypatch, tmp_path, _MIXED), "Teams")
+    add = at.button(key="board_add_slip")
+    assert add.label == "Add NYK +4.5 Spread to slip"
+    add.click().run()
+    assert not at.exception
+    assert [(leg["player"], leg["level"]) for leg in at.session_state["slip_legs"]] == [
+        ("BOS", "matchup")
+    ]

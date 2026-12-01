@@ -225,5 +225,12 @@ def test_a_slip_locked_before_the_fit_has_only_its_model_ev():
         assert ticket["model_ev"] == pytest.approx(1.145)
 
 
+def test_a_slip_with_no_model_chance_has_no_model_ev():
+    """A slip holding a line locks with no model EV; it reads back blank, never NaN."""
+    for blank in (None, float("nan")):
+        (ticket,) = build_tickets(pd.DataFrame([_slip(ev=0.97, model_ev=blank)]))
+        assert ticket["model_ev"] is None
+
+
 def test_empty_frame_returns_empty_list():
     assert build_tickets(pd.DataFrame()) == []

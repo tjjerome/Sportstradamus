@@ -2,7 +2,8 @@
 
 An entry's fitted value leads as EV with the model's claim beside it as Model EV, in the
 format a leg prints them. An entry with no fitted value (the fit did not price one of its
-legs, or it was stored before the fit existed) shows its Model EV alone.
+legs, or it was stored before the fit existed) shows its Model EV alone, and one holding a
+leg no model prices (a team, matchup or game line) shows its Model EV as "—".
 """
 
 from __future__ import annotations
@@ -11,18 +12,22 @@ from collections.abc import Mapping, Sequence
 
 import pandas as pd
 
+from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.slip_engine import SlipScore, payout_check
 from sportstradamus.leg_schema import leg_label
 
 
-def ev_text(ev: float | None, model_ev: float) -> str:
-    """``"EV 0.95 · Model EV 1.12"``, or ``"Model EV 1.12"`` when ``ev`` is None or NaN."""
+def ev_text(ev: float | None, model_ev: float | None) -> str:
+    """``"EV 0.95 · Model EV 1.12"``, or ``"Model EV 1.12"`` when ``ev`` is None or NaN.
+
+    A blank ``model_ev`` (a slip holding a line) reads ``"Model EV —"``.
+    """
     return " · ".join(f"{label} {value}" for label, value in ev_metrics(ev, model_ev))
 
 
-def ev_metrics(ev: float | None, model_ev: float) -> list[tuple[str, str]]:
+def ev_metrics(ev: float | None, model_ev: float | None) -> list[tuple[str, str]]:
     """:func:`ev_text` as ``(label, value)`` metric pairs: EV then Model EV, or Model EV alone."""
-    claim = ("Model EV", f"{model_ev:.2f}")
+    claim = ("Model EV", number_text(model_ev, ".2f"))
     return [claim] if pd.isna(ev) else [("EV", f"{ev:.2f}"), claim]
 
 

@@ -17,7 +17,9 @@ rail and the story preloader print. All pinned below.
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -33,7 +35,7 @@ from sportstradamus.dashboard.slip_engine import (
     score_slip,
 )
 from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
-from sportstradamus.leg_schema import leg_label
+from sportstradamus.leg_schema import build_leg, leg_label
 from sportstradamus.prediction.joint import parlay_payout_prob, psd_or_none
 from sportstradamus.prediction.payouts import (
     PAYOUT_CLIP_HI,
@@ -134,6 +136,31 @@ def test_a_leg_the_fit_did_not_price_leaves_the_slip_unpriced():
     assert score.payout == twin.payout
     assert twin.stake > Decimal("0")
     assert score.stake == Decimal("0")
+
+
+def test_a_slip_with_a_line_prices_it_on_its_fit_and_claims_no_model_ev():
+    """A line has no model chance, so the slip's ev reads the line's fitted chance (the
+    board's price of it) beside the players' and its model EV stays blank, not invented."""
+    records = json.loads(Path("tests/golden/fixtures/team_leg_records.json").read_text())
+    line = build_leg(records[2] | {"Platform": "Underdog", "Game": "BOS/NYK"})
+    players = [
+        _leg("Jalen Brunson", "PTS", "Over", 25.5, 0.6, 1.0, "BOS/NYK") | {"fit_prob": 0.55},
+        _leg("Jayson Tatum", "PTS", "Over", 27.5, 0.6, 1.0, "BOS/NYK") | {"fit_prob": 0.55},
+    ]
+
+    def price(leg):
+        return score_slip(
+            [*players, leg], _corr([]), _mods([]), platform="Underdog", bankroll=Decimal("1000")
+        )
+
+    score = price(line)
+    assert line["win_prob"] is None
+    assert score.model_ev is None
+    assert score.indep_p == pytest.approx(0.55 * 0.55 * 0.515)
+    claimed = price(line | {"win_prob": 0.515})
+    assert score.ev == pytest.approx(claimed.ev, rel=1e-9)
+    assert claimed.model_ev is not None
+    assert price(line | {"fit_prob": 0.6}).ev > score.ev
 
 
 def test_cross_game_pair_scores_as_independent():

@@ -3,6 +3,9 @@ frame, paging extends, Add seeds the simple slip, Detail pushes the dialog stack
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from streamlit.testing.v1 import AppTest
 
 from sportstradamus.dashboard import columns
@@ -103,3 +106,20 @@ def test_card_leads_with_the_fitted_win_and_ev_and_shows_the_models_projection()
     assert "Win `52%` · EV `0.95` · Proj `23.46`" in priced
     assert "No EV · Proj `23.46`" in unpriced
     assert "Model EV" not in priced + unpriced
+
+
+def test_a_line_card_reads_its_label_a_blank_projection_and_no_matchup_arrow():
+    """Over and Under on a matchup back the home and the away team, so its card wears no
+    arrow; the team total and the game total keep theirs. No model projects a line."""
+    lines = json.loads(Path("tests/golden/fixtures/team_leg_records.json").read_text())
+    rows = [
+        row | {"Platform": "Underdog", "Game": "BOS/NYK", "Market Display": display}
+        for row, display in zip(lines, ["Points", "Spread", "Points"], strict=True)
+    ]
+    team, matchup, game = (m.value for m in _card_test(rows).markdown)
+    assert team == (
+        "**BOS Under 114.5 Points** · Points ▼ `114.5`  \n"
+        "Win `52%` · EV `0.95` · Proj `—` · Underdog · NBA"
+    )
+    assert matchup.startswith("**NYK +4.5 Spread** · Spread `-4.5`  \n")
+    assert game.startswith("**NYK @ BOS Over 221.5 Points** · Points ▲ `221.5`  \n")

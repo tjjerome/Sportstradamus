@@ -11,13 +11,16 @@ tmp parquet.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
 from sportstradamus.dashboard.legs import corr_key
 from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
-from sportstradamus.leg_schema import leg_label
+from sportstradamus.leg_schema import build_leg, leg_label
 
 _SCRIPT = """
 import streamlit as st
@@ -143,3 +146,19 @@ def test_lock_stores_the_fitted_ev_beside_the_model_ev(monkeypatch, tmp_path):
     assert slips["ev"].tolist()[0] == pytest.approx(3.5 * 0.55**2)
     assert pd.isna(slips["ev"].tolist()[1])
     assert slips["model_ev"].tolist() == pytest.approx([3.5 * 0.6**2] * 2)
+
+
+def _line_slip() -> list[dict]:
+    """A Boston player beside the fixture's Boston team total: no Knick on the slip."""
+    records = json.loads(Path("tests/golden/fixtures/team_leg_records.json").read_text())
+    tatum = _leg("Jayson Tatum", "PTS", "BOS") | {"game": "BOS/NYK", "date": "2026-12-04"}
+    return [tatum, build_leg(records[0] | {"Platform": "Underdog", "Game": "BOS/NYK"})]
+
+
+def test_the_sheet_refuses_a_line_slip_by_the_validators_reason_and_dashes_its_model_ev():
+    at = _dock_test(_line_slip(), open_sheet=True)
+    assert [w.value for w in at.warning] == [
+        "Add a leg from the other team — a parlay needs both sides."
+    ]
+    assert at.button(key="slip_dock_lock").disabled
+    assert "Model EV —" in " ".join(m.value for m in at.markdown)

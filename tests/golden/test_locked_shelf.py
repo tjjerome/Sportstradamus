@@ -79,3 +79,10 @@ def test_slip_detail_labels_the_fit_ev_and_the_claim_model_ev(monkeypatch, tmp_p
         ("Model EV", "1.20"),
         ("Stake", "$12.00"),
     ]
+
+
+def test_a_slip_with_no_model_chance_shows_its_model_ev_as_a_dash(monkeypatch, tmp_path):
+    at = _shelf(monkeypatch, tmp_path, [_slip("s1", ev=0.97, model_ev=None)])
+    assert "3.50x · EV 0.97 · Model EV — · $12.00 · pending" in [c.value for c in at.caption]
+    at.button(key="shelf_view_s1").click().run()
+    assert ("Model EV", "—") in [(m.label, m.value) for m in at.metric]
