@@ -99,6 +99,25 @@ def leg_level(leg: Mapping) -> str:
     return level if isinstance(level, str) else "player"
 
 
+def line_teams(leg: Mapping) -> tuple[str, str, str | None]:
+    """A line's home team, its away team and the team its bet backs, off either shape.
+
+    A line is keyed on its home team, so the away team is the other code of its game. A team
+    line backs its own team. A matchup's Over backs the home team, whose handicap the line is,
+    and its Under the away team. A game line backs neither, so its third is ``None``.
+    """
+    home = str(leg_field(leg, "team"))
+    away = next(code for code in str(leg_field(leg, "game")).split("/") if code != home)
+    level = leg_level(leg)
+    if level == "game":
+        backed = None
+    elif level == "matchup":
+        backed = home if leg_field(leg, "bet") == "Over" else away
+    else:
+        backed = home
+    return home, away, backed
+
+
 def is_priced(leg: Mapping) -> bool:
     """Whether the EV fit priced the leg — the star-vs-the-rest split the constellation
     draws on. Runs on either a canonical leg or a raw current_offers row via leg_field;
@@ -138,21 +157,20 @@ def build_leg(row: Mapping) -> dict:
 def leg_label(leg: Mapping) -> str:
     """Human display string for a leg. Render-only — never parsed back.
 
-    A matchup names the side it backs at that side's own line: its record is keyed on the
-    home team, whose handicap the line is, and its Under backs the away team. A game
-    names both teams, away first.
+    A matchup names the side it backs (``line_teams``) at that side's own line: the stored
+    line is the home team's, so the away team's is its negation. A game names both teams,
+    away first.
     """
     market = market_display_name(leg.get("league", ""), leg["market"])
     level = leg_level(leg)
     if level in ("player", "team"):
         return f"{leg['player']} {leg['bet']} {leg['line']:.10g} {market}"
-    home = leg["team"]
-    away = next(team for team in leg["game"].split("/") if team != home)
+    home, away, backed = line_teams(leg)
     if level == "game":
         return f"{away} @ {home} {leg['bet']} {leg['line']:.10g} {market}"
-    team, line = (home, leg["line"]) if leg["bet"] == "Over" else (away, -leg["line"])
+    line = leg["line"] if backed == home else -leg["line"]
     # A moneyline's line is the scraper's placeholder; Underdog names MLB's inning-range
     # moneylines "_ml".
     if "moneyline" in leg["market"] or leg["market"].endswith("_ml"):
-        return f"{team} {market}"
-    return f"{team} {line:+.10g} {market}"
+        return f"{backed} {market}"
+    return f"{backed} {line:+.10g} {market}"

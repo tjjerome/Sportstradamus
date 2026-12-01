@@ -2,10 +2,10 @@
 
 ``constellation.py`` orchestrates the figure; this module owns the pieces it and
 the lenses draw with: the caption, hover text and card fields a node carries
-(:func:`star_label`, :func:`node_info`, :func:`card_row`), the node traces — a game
-line's two-team stars on one of their own (:func:`add_game_trace`) — and edge records,
-the two team tags, the blank locked frame, and the one EV scale the main map and the
-deeper lens's tier both rank themselves by (:func:`ev_scale`). Nothing here decides
+(:func:`star_label`, :func:`node_info`, :func:`card_row`), the main map's star traces
+(:func:`add_star_traces`; a game line's two-team stars ride one of their own) and edge
+records, the two team tags, the blank locked frame, and the one EV scale the main map and
+the deeper lens's tier both rank themselves by (:func:`ev_scale`). Nothing here decides
 where a star sits — positions arrive from ``constellation_spring``,
 ``constellation_slate`` and the lens modules.
 """
@@ -20,7 +20,14 @@ import plotly.graph_objects as go
 from sportstradamus.dashboard.components.constellation_spacing import X_RANGE, Y_RANGE
 from sportstradamus.dashboard.theme import GRAY, GREEN, RED, team_name
 from sportstradamus.helpers import market_display_name, platform_payout
-from sportstradamus.leg_schema import build_leg, leg_field, leg_field_float, leg_label, leg_level
+from sportstradamus.leg_schema import (
+    build_leg,
+    leg_field,
+    leg_field_float,
+    leg_label,
+    leg_level,
+    line_teams,
+)
 
 _NAME_SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
 
@@ -112,19 +119,16 @@ def _number(value) -> float | None:
     return None if pd.isna(value) else float(value)
 
 
-def _line_teams(leg: Mapping, level: str, bet: str) -> tuple[list[str], list[str]]:
+def _line_fill(leg: Mapping) -> tuple[list[str], list[str]]:
     """A line's fill teams, left to right, and the codes its card shows where a face goes.
 
-    A matchup's record is keyed on the home team, whose side its Over backs, so its
-    Under backs the away team. A game line backs neither: it fills with both teams in
-    the map's order and its card shows both, away first, as its label reads.
+    A game line backs neither team: it fills with both in the map's order and its card
+    shows both, away first, as its label reads.
     """
-    home = str(leg_field(leg, "team"))
-    away = next(code for code in str(leg_field(leg, "game")).split("/") if code != home)
-    if level == "game":
+    home, away, backed = line_teams(leg)
+    if backed is None:
         return sorted((home, away)), [away, home]
-    team = away if level == "matchup" and bet == "Under" else home
-    return [team], [team]
+    return [backed], [backed]
 
 
 def node_info(leg: Mapping) -> dict:
@@ -158,7 +162,7 @@ def node_info(leg: Mapping) -> dict:
         fill, line_card = [leg_field(leg, "team")], []
     else:
         name = heading = label
-        fill, codes = _line_teams(leg, level, bet)
+        fill, codes = _line_fill(leg)
         line_card = [level, _number(leg.get("Book Prob")), _number(leg.get("Sim Prob")), codes]
     fitted = (
         f"{boost:.2f}x · no EV" if ev is None else f"Win {fit:.0%} · {boost:.2f}x · EV {ev:.2f}"
