@@ -361,7 +361,7 @@
         },
         "blocked": {
             "dist": "DPO",
-            "shipped": "devel",
+            "shipped": "main",
             "target_normalization": "none",
             "posthoc": "none",
             "count_dispersion_objective": "crps",
@@ -433,7 +433,7 @@
         },
         "shots": {
             "dist": "DPO",
-            "shipped": "devel",
+            "shipped": "main",
             "target_normalization": "none",
             "posthoc": "none",
             "count_dispersion_objective": "crps",
