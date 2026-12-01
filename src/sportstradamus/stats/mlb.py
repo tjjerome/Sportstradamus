@@ -62,11 +62,11 @@ _MLB_DEFAULT_SERIES_WINS: int = 3
 _MLB_SPORT_ID: int = 1
 
 # Batting-order plate-appearance structure, measured from the backfilled ~2-season
-# MLB gamelog (scripts/measure_mlb_volume_constants.py). The batting slot fixes a
-# hitter's PA regardless of who fills it, so a missing starter's PAs go to his
-# replacement in the same slot -- no team budget redistribution is needed. Away
-# teams bat a full ninth every game; home teams skip the bottom 9th when leading,
-# so away slots carry ~0.18 PA more. Index 0 = leadoff (slot 1) .. index 8 = slot 9.
+# MLB gamelog. The batting slot fixes a hitter's PA regardless of who fills it, so a
+# missing starter's PAs go to his replacement in the same slot -- no team budget
+# redistribution is needed. Away teams bat a full ninth every game; home teams skip
+# the bottom 9th when leading, so away slots carry ~0.18 PA more. Index 0 = leadoff
+# (slot 1) .. index 8 = slot 9.
 SLOT_PA_HOME = (4.404, 4.291, 4.208, 4.110, 3.971, 3.831, 3.688, 3.533, 3.358)
 SLOT_PA_AWAY = (4.584, 4.488, 4.377, 4.284, 4.149, 4.008, 3.862, 3.705, 3.543)
 SLOT_PA_ALL = tuple((h + a) / 2 for h, a in zip(SLOT_PA_HOME, SLOT_PA_AWAY, strict=True))
