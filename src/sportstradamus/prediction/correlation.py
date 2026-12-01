@@ -252,7 +252,7 @@ def _build_correlation_matrices(game_df, game_dict, c_map, team_mod_map, opp_mod
 def _resolve_player_positions(league_df, league, stat_data):
     """Label each leg with its slot: the position+rank that tells teammates apart.
 
-    Non-MLB: drop combo / ``vs.`` legs, rank players within (team, position) by
+    Non-MLB: drop combo (``A + B``) legs, rank players within (team, position) by
     the league's usage profile, and suffix the rank (``G1``/``G2``/...). MLB:
     re-resolve the batting order through ``stat_data`` and label the slot
     ``B1``..``B9``, or ``P`` for a pitcher or an unresolved hitter. A line takes
@@ -271,7 +271,7 @@ def _resolve_player_positions(league_df, league, stat_data):
                 else [stat_data.positions[i - 1] for i in x]
             )
         )
-        combo_df = league_df.loc[league_df.Player.str.contains(r"\+|vs.")]
+        combo_df = league_df.loc[league_df.Player.str.contains(" + ", regex=False)]
         league_df = league_df.loc[~league_df.index.isin(combo_df.index)]
         player_df = league_df[["Player", "Team", "Player position"]]
         player_df.drop_duplicates(inplace=True)

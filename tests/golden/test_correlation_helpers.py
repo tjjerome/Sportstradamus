@@ -714,6 +714,27 @@ def test_find_correlation_writes_position_labels_wnba() -> None:
     assert labels.str.match(r"^[GFC]\d+$").all()
 
 
+def test_a_name_holding_vs_is_a_player_and_only_a_plus_makes_a_combo() -> None:
+    """A combo leg is "A + B". The test once read any "vs" and a letter as one, so a name
+    like Vasilevskiy or Bobrovsky left the search with no slot, partner or entry."""
+    players = ["Lane Kravsky", "Ike Moore"]
+    legs = pd.DataFrame(
+        {
+            "Player": [*players, "Ike Moore + Lane Kravsky"],
+            "Team": ["BOS", "BOS", "BOS"],
+            "Player position": [1, 1, [1, 1]],
+            "Market Level": ["player"] * 3,
+        }
+    )
+
+    resolved = _resolve_player_positions(
+        legs, "NBA", _stats_for("NBA", players, "MIN short", "USG_PCT short")
+    )
+
+    assert sorted(resolved["Player"]) == sorted(players)
+    assert resolved["Player position"].str.match(r"^[A-Z]+\d$").all()
+
+
 # --- MLB batting slots (correlation-matrix keys) ----------------------------
 
 
