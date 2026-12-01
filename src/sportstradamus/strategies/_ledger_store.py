@@ -91,7 +91,3 @@ def _json_default(obj: object) -> str:
         return str(obj)
     msg = f"Object of type {type(obj).__name__} is not JSON serializable"
     raise TypeError(msg)
-
-
-def decode_stake(record: dict) -> Decimal:
-    return Decimal(record["stake"])

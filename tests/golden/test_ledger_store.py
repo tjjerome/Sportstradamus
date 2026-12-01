@@ -1,4 +1,4 @@
-"""Pin JSONL append/idempotency/Decimal-codec behavior of ``_ledger_store``.
+"""Pin JSONL append/idempotency behavior of ``_ledger_store``.
 
 Every test monkeypatches ``entries_path`` to resolve inside pytest's
 ``tmp_path`` fixture -- this suite runs under pytest-xdist with ``-n auto``
@@ -11,7 +11,6 @@ location for tests.
 from __future__ import annotations
 
 import datetime
-from decimal import Decimal
 
 from sportstradamus.strategies import _ledger_store
 
@@ -31,7 +30,6 @@ def _record(
     run_slot: str = "morning",
     persona: str = "safe",
     replicate_id: int = 0,
-    stake: str = "12.34",
 ) -> dict:
     return {
         "id": rec_id,
@@ -40,7 +38,7 @@ def _record(
         "lines": [20.5],
         "model_probs": [0.55],
         "book_devig": [0.52],
-        "stake": stake,
+        "stake": "12.34",
         "policy_version": "policy_v1",
         "git_sha": "deadbeef",
         "committed_at": "2026-07-12T12:00:00Z",
@@ -68,19 +66,6 @@ def test_append_entries_idempotent_on_repeat_call(monkeypatch, tmp_path) -> None
     assert second == 0
     stored = _ledger_store.read_records(DATE)
     assert sorted(rec["id"] for rec in stored) == ["id-1", "id-2"]
-
-
-def test_decode_stake_round_trips_decimal_exactly(monkeypatch, tmp_path) -> None:
-    _redirect(monkeypatch, tmp_path)
-    record = _record("id-1", stake="12.34")
-    _ledger_store.append_entries(DATE, [record])
-
-    stored = _ledger_store.read_records(DATE)[0]
-    decoded = _ledger_store.decode_stake(stored)
-
-    assert decoded == Decimal("12.34")
-    assert isinstance(decoded, Decimal)
-    assert str(decoded) == "12.34"
 
 
 def test_already_committed_entries_spans_both_run_slots(monkeypatch, tmp_path) -> None:
