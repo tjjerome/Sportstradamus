@@ -130,7 +130,8 @@ Each item names where it plugs in. The scars of item 9 flip by themselves when r
    need a source). With grading in place: let a non-player row with no `Win Prob` through
    `realized.settled_offers`, make `live_fit.fit` skip a stratum whose design has no column
    (an even-payout line with no book, model or simulation price; the complexity gate counts
-   that branch), and lift the ledger's skip (`strategies/ledger.py:_platform_candidates`).
+   that branch), and lift the ledger's two skips (`strategies/ledger.py:_platform_candidates`
+   for same-game entries, `strategies/_ledger_cross_game._fitted_legs` for the cross-game pools).
 7. **Correlation**: pair-table cells for the `TEAM` / `GAME` roles; a side-free `game` scope
    in `correlation._model_corr_map` and `training/pair_fit.settled_pairs`; a team branch in
    `pair_fit` reading archive lines and `teamlog` results; the role-free pair fallback
