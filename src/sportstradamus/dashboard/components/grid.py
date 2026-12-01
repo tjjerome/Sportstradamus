@@ -164,14 +164,14 @@ def _arrow_cellrenderer() -> JsCode:
     shows as literal markup — whereas ``getGui``'s DOM element takes the SVG through
     ``innerHTML``. The cell value is left untouched, so the Line column still sorts
     numerically. ``narrative.bet_arrow`` stays the one source of the SVG strings. A row whose
-    ``Market Level`` is "matchup" wears no arrow: its Over and Under back the home and the
-    away team, not a higher or a lower number.
+    ``Market Level`` is "matchup" shows a blank cell: its stored line is the home team's
+    handicap, while its label names the side it backs at that side's own line.
     """
     up, down = bet_arrow("Over"), bet_arrow("Under")
     return JsCode(
         "class ArrowCellRenderer{init(p){"
         "this.eGui=document.createElement('span');"
-        "this.eGui.innerHTML=(p.data['Market Level']==='matchup'?'':"
+        "this.eGui.innerHTML=p.data['Market Level']==='matchup'?'':("
         "p.data.Bet==='Over'?" + repr(up) + ":" + repr(down) + ")"
         "+(p.value==null?'':p.value);"
         "}getGui(){return this.eGui;}}"

@@ -1,11 +1,11 @@
 """The Board's mobile card list — one bordered card per offer (Phase M spec §4.3).
 
 The phone replacement for the Board's AG-Grid, which can't fit a 390px
-viewport. Each card carries the row's read (player or a line's label, market, line/side,
-Win %, EV, the model's projection, platform, any line movement) with numerals in the mono
-code face, plus the grid's two actions: Detail (the deep-dive dialog, via the shared
-``detail_stack``) and Add to slip (by default the same ``add_to_simple_slip`` path the grid
-selection uses). Pages ``_PAGE_SIZE`` at a time — a slate can run hundreds of
+viewport. Each card carries the row's read (a player's market and side of the line, or a
+line's own label; Win %, EV, the model's projection, platform, any line movement) with
+numerals in the mono code face, plus the grid's two actions: Detail (the deep-dive dialog,
+via the shared ``detail_stack``) and Add to slip (by default the same ``add_to_simple_slip``
+path the grid selection uses). Pages ``_PAGE_SIZE`` at a time — a slate can run hundreds of
 offers and phone DOM is the constraint.
 """
 
@@ -47,14 +47,16 @@ def render_offer_cards(
 
 
 def _render_card(idx, row: pd.Series, add_leg: Callable[[Mapping], None]) -> None:
-    # A matchup's Over and Under back the home and the away team, not a higher or lower number.
-    arrow = "▲ " if str(row.get("Bet", "")).lower().startswith("o") else "▼ "
-    if leg_level(row) == "matchup":
-        arrow = ""
+    heading = f"**{offer_subject(row)}**"
+    # A line's label already names its side, its line and its market; its stored line beside
+    # it would read a matchup's home handicap on the away side its Under backs.
+    if leg_level(row) == "player":
+        arrow = "▲ " if str(row.get("Bet", "")).lower().startswith("o") else "▼ "
+        market = row.get("Market Display") or row.get("Market", "")
+        heading += f" · {market} {arrow}`{row['Line']:.10g}`"
     fitted = (
         "No EV" if pd.isna(row["EV"]) else f"Win `{row['Fit Prob']:.0%}` · EV `{row['EV']:.2f}`"
     )
-    market = row.get("Market Display") or row.get("Market", "")
     # A 78px sparkline is unreadable at 390px, so the phone reads the posted line's move as
     # text instead — and reads nothing when that line held, which on a same-day board is
     # most of it.
@@ -62,7 +64,7 @@ def _render_card(idx, row: pd.Series, add_leg: Callable[[Mapping], None]) -> Non
     moved = f"  \n{move_text}" if move_text else ""
     with st.container(border=True):
         st.markdown(
-            f"**{offer_subject(row)}** · {market} {arrow}`{row['Line']:.10g}`  \n"
+            f"{heading}  \n"
             f"{fitted} · Proj `{columns.number_text(row['Projection'], '.2f')}` · "
             f"{row.get('Platform', '')} · "
             f"{row.get('League', '')}{moved}"

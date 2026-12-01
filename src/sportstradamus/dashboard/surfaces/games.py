@@ -12,6 +12,7 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard.assets import ambient_css, constellation_credit
+from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.constellation_slate import GameShape
 from sportstradamus.dashboard.components.game_lines import render_game_lines
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
@@ -132,7 +133,12 @@ def _render_hero(
     if not strip:
         return
     fav, spread = strip["fav_team"], strip["spread"]
-    spread_text = f"{fav} -{spread:.1f}" if fav and spread > 0 else "Even"
+    if pd.isna(spread):
+        spread_text = "—"
+    elif fav and spread > 0:
+        spread_text = f"{fav} -{spread:.1f}"
+    else:
+        spread_text = "Even"
     headline = game_headline(stories, parlays, game=game, date=date, platform=platform)
     shape = str(strip["shape"])
     glyph = game_shape_glyph(shape, size=_HERO_GLYPH_SIZE)
@@ -145,7 +151,7 @@ def _render_hero(
     )
     stats = "".join(
         (
-            _hero_stat("Total", f"{strip['game_total']:.1f}"),
+            _hero_stat("Total", number_text(strip["game_total"], ".1f")),
             _hero_stat("Spread", spread_text),
             _hero_stat("Shape", shape_name, title=SHAPE_HELP, mono=False),
         )

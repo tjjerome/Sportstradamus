@@ -108,9 +108,10 @@ def test_card_leads_with_the_fitted_win_and_ev_and_shows_the_models_projection()
     assert "Model EV" not in priced + unpriced
 
 
-def test_a_line_card_reads_its_label_a_blank_projection_and_no_matchup_arrow():
-    """Over and Under on a matchup back the home and the away team, so its card wears no
-    arrow; the team total and the game total keep theirs. No model projects a line."""
+def test_a_line_card_reads_its_label_alone_and_a_blank_projection():
+    """A line's label names its side, its line and its market, so the card shows nothing
+    beside it: a matchup's stored line is the home team's handicap, which contradicts the
+    away side its Under backs. No model projects a line."""
     lines = json.loads(Path("tests/golden/fixtures/team_leg_records.json").read_text())
     rows = [
         row | {"Platform": "Underdog", "Game": "BOS/NYK", "Market Display": display}
@@ -118,8 +119,7 @@ def test_a_line_card_reads_its_label_a_blank_projection_and_no_matchup_arrow():
     ]
     team, matchup, game = (m.value for m in _card_test(rows).markdown)
     assert team == (
-        "**BOS Under 114.5 Points** · Points ▼ `114.5`  \n"
-        "Win `52%` · EV `0.95` · Proj `—` · Underdog · NBA"
+        "**BOS Under 114.5 Points**  \nWin `52%` · EV `0.95` · Proj `—` · Underdog · NBA"
     )
-    assert matchup.startswith("**NYK +4.5 Spread** · Spread `-4.5`  \n")
-    assert game.startswith("**NYK @ BOS Over 221.5 Points** · Points ▲ `221.5`  \n")
+    assert matchup.startswith("**NYK +4.5 Spread**  \n")
+    assert game.startswith("**NYK @ BOS Over 221.5 Points**  \n")

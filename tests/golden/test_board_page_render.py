@@ -236,9 +236,11 @@ def test_teams_keeps_the_lines_and_players_hides_them(monkeypatch, tmp_path):
     assert len(_grid_rows(_markets(at, "All"))) == len(_MIXED)
 
 
-def test_a_line_row_reads_its_label_and_a_matchup_wears_no_arrow(monkeypatch, tmp_path):
+def test_a_line_row_reads_its_label_and_a_matchup_line_cell_stays_blank(monkeypatch, tmp_path):
     """The label is display-only: the row keeps its team code under Player, which the
-    selection and the slip match on, and its level rides hidden for the arrow renderer."""
+    selection and the slip match on, and its level rides hidden for the arrow renderer. A
+    matchup's stored line is the home team's handicap, so its Line cell shows nothing (its
+    label names the backed side's own line); its value stays for the sort."""
     at = _markets(_board(monkeypatch, tmp_path, _MIXED), "Teams")
     rows = _grid_rows(at)
     assert rows["Player"].tolist() == ["BOS", "BOS", "BOS"]
@@ -250,7 +252,7 @@ def test_a_line_row_reads_its_label_and_a_matchup_wears_no_arrow(monkeypatch, tm
     defs = _grid_defs(at)
     assert defs["Market Level"]["hide"] and defs["Subject"]["hide"]
     assert "params.data['Subject']" in defs["Player"]["valueFormatter"]
-    assert "p.data['Market Level']==='matchup'" in defs["Line"]["cellRenderer"]
+    assert "p.data['Market Level']==='matchup'?'':(" in defs["Line"]["cellRenderer"]
     assert "'—'" in defs["Projection"]["valueFormatter"]
     players = _grid_rows(_markets(at, "Players"))
     assert players["Subject"].tolist() == players["Player"].tolist()

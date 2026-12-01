@@ -88,7 +88,7 @@ def _html(at: AppTest) -> str:
 
 def test_a_game_with_lines_shows_them_as_cards_that_add_to_the_games_slip():
     at = _render([*_PLAYERS, *_LINES], _STRIP)
-    assert [m.value.split(" · ")[0] for m in at.markdown] == [
+    assert [m.value.split("  \n")[0] for m in at.markdown] == [
         "**BOS Under 114.5 Points**",
         "**NYK +4.5 Spread**",
         "**NYK @ BOS Over 221.5 Points**",
@@ -143,4 +143,32 @@ def test_a_game_with_no_line_wears_both_scars(monkeypatch, tmp_path):
 def test_a_game_with_lines_shows_their_cards_and_no_scar(monkeypatch, tmp_path):
     at = _games_page(monkeypatch, tmp_path, [*_PLAYERS, *_LINES])
     assert _LINES_SCAR not in _html(at) and _STARS_SCAR not in _html(at)
-    assert "**NYK +4.5 Spread** · Spread `-4.5`" in " ".join(m.value for m in at.markdown)
+    assert "**NYK +4.5 Spread**  \n" in " ".join(m.value for m in at.markdown)
+
+
+def test_a_game_the_books_have_not_priced_reads_dashes_in_the_hero(monkeypatch, tmp_path):
+    """With no book total or spread yet, the hero's Total and Spread read "—", as the lines
+    scar under it does: never "nan", and never an even game."""
+    context = tmp_path / "current_game_context.parquet"
+    blank = float("nan")
+    pd.DataFrame(
+        [
+            {
+                "League": "NBA",
+                "Game": "BOS/NYK",
+                "Date": "2026-12-04",
+                "game_total": blank,
+                "spread": blank,
+                "fav_team": None,
+                "shape": "even",
+                "baseline_total": blank,
+                "ml_fav_prob": blank,
+            }
+        ]
+    ).to_parquet(context)
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    monkeypatch.setattr(data_module, "CURRENT_GAME_CONTEXT_PATH", context)
+    at = _games_page(monkeypatch, tmp_path, _PLAYERS)
+    hero = next(m.value for m in at.markdown if ">Total</div>" in m.value)
+    assert hero.count(">—</div>") == 2
+    assert ">nan</div>" not in hero and ">Even</div>" not in hero
