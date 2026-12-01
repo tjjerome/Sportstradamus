@@ -132,7 +132,7 @@ def book_over_prob(
     :func:`model_prob` and :func:`book_fallback_prob`. For SkewNormal the book ``(sigma, skew)``
     comes from the per-cell fitted shape evaluated at the book mean (:func:`book_skewnormal_shape`);
     an unfitted cell returns ``(mean*cv, 0)``, the legacy symmetric constant-CV read. A NaN
-    ``Market Projection`` (no independent quote) stays NaN so ``_finalize_records`` prices the
+    ``Market Projection`` (no independent quote) stays NaN so ``finalize_records`` prices the
     row payout-implied.
     """
     quoted = offer_df.loc[offer_df["Market Projection"].notna()]
