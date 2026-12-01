@@ -91,7 +91,7 @@ def seed_from_story(story_legs: Sequence[Mapping], platform: str, offers: pd.Dat
     """Populate the constellation builder from a story objective's leg list.
 
     ``story_legs`` is ``current_game_stories.parquet``'s ``legs`` cell — a list of
-    canonical structured legs (``prediction.stories.menu.build_leg`` output), not a
+    canonical structured legs (``leg_schema.build_leg`` output), not a
     JSON string.
     """
     st.session_state[_LEGS] = _legs_from_records(story_legs, platform, offers)

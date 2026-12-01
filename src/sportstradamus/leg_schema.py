@@ -100,22 +100,24 @@ def leg_level(leg: Mapping) -> str:
 
 
 def line_teams(leg: Mapping) -> tuple[str, str, str | None]:
-    """A line's home team, its away team and the team its bet backs, off either shape.
+    """A line's own team, the other team of its game and the team its bet backs, off either
+    shape.
 
-    A line is keyed on its home team, so the away team is the other code of its game. A team
-    line backs its own team. A matchup's Over backs the home team, whose handicap the line is,
-    and its Under the away team. A game line backs neither, so its third is ``None``.
+    A team line is keyed on its own team, which it backs; a matchup or a game line on the home
+    team, so the other is the away team. A matchup's Over backs the home team, whose handicap
+    the line is, and its Under the away team. A game line backs neither, so its third is
+    ``None``.
     """
-    home = str(leg_field(leg, "team"))
-    away = next(code for code in str(leg_field(leg, "game")).split("/") if code != home)
+    team = str(leg_field(leg, "team"))
+    other = next(code for code in str(leg_field(leg, "game")).split("/") if code != team)
     level = leg_level(leg)
     if level == "game":
         backed = None
     elif level == "matchup":
-        backed = home if leg_field(leg, "bet") == "Over" else away
+        backed = team if leg_field(leg, "bet") == "Over" else other
     else:
-        backed = home
-    return home, away, backed
+        backed = team
+    return team, other, backed
 
 
 def is_priced(leg: Mapping) -> bool:

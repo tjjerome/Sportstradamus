@@ -17,6 +17,7 @@ from collections.abc import Container, Mapping, Sequence
 import pandas as pd
 import plotly.graph_objects as go
 
+from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.constellation_spacing import X_RANGE, Y_RANGE
 from sportstradamus.dashboard.theme import GRAY, GREEN, RED, team_name
 from sportstradamus.helpers import market_display_name, platform_payout
@@ -167,8 +168,7 @@ def node_info(leg: Mapping) -> dict:
     fitted = (
         f"{boost:.2f}x · no EV" if ev is None else f"Win {fit:.0%} · {boost:.2f}x · EV {ev:.2f}"
     )
-    model_win = "—" if win is None else f"{win:.0%}"
-    model_value = "—" if model_ev is None else f"{model_ev:.2f}"
+    model = f"Model win {number_text(win, '.0%')} · Model EV {number_text(model_ev, '.2f')}"
     return {
         "label": label,
         "fill": fill,
@@ -177,7 +177,7 @@ def node_info(leg: Mapping) -> dict:
         "ev": ev,
         "model_ev": model_ev,
         "border": NO_CALL_BORDER if win is None else bet_color(bet),
-        "hover": f"{heading}<br>{fitted}<br>Model win {model_win} · Model EV {model_value}",
+        "hover": f"{heading}<br>{fitted}<br>{model}",
         "card": [name, market, bet, line, fit, boost, ev, win, model_ev],
         "line_card": line_card,
     }
