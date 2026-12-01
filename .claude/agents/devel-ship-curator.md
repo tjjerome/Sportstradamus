@@ -56,12 +56,7 @@ server.
    for a per-market ship.
 3. **Hard-exclude the denylist** (this list is the keep/drop rule; no other live doc
    carries one):
-   - the dev diagnostics `src/sportstradamus/scripts/zinb_routing_diagnostics.py`,
-     `icc_diagnostics.py` and `count_family_screen.py`, their tests under
-     `tests/diagnostics/`, the `statsmodels` dependency and the
-     `admin count-family-screen` subcommand already ship on `devel`, so a carve adds
-     no copy of them. It adds no console-script entry either: `sportstradamus` is
-     the only one;
+   - any console-script entry: `sportstradamus` is the only one;
    - never bring a `/tmp` harness or a heavy determinism integration test that is
      pure dev scaffolding;
    - `training/scorecard.py` is **production** (inline-called by `report()`, which

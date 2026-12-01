@@ -119,17 +119,10 @@ a method's projected lift justifies its build cost.
 
 ### Inputs you consume
 
-- `data/zinb_routing/{LEAGUE}_diagnostics.parquet` (repo root) — marginal
-  routing diagnostics (var/mean, zero-inflation index, Schwarz-corrected Vuong —
-  read as descriptive only), produced by
-  `python -m sportstradamus.scripts.zinb_routing_diagnostics`.
 - `scorecard` decile tables / run log — top-decile-MAE A/B output, the
   ship/kill gate harness.
 - `src/sportstradamus/data/training/model_stats.parquet` — the per-market diagnostics
   (`brier_skill_score`, `kelly_shrinkage`, shape ratios, calibration).
-- `data/icc/{LEAGUE}_icc.parquet` (repo root, from
-  `python -m sportstradamus.scripts.icc_diagnostics`) — per-market ICC /
-  between-vs-within variance.
 - `src/sportstradamus/data/test_sets/` — deterministic held-out splits.
 - Cached feature matrices `src/sportstradamus/data/training_data/{LEAGUE}_{market}.parquet`
   — the matrix the model actually fits on (use for conditional, not just
@@ -141,10 +134,8 @@ a method's projected lift justifies its build cost.
 
 - **Re-run read-only diagnostics with Bash** when you need numbers that aren't
   already on disk:
-  `poetry run python -m sportstradamus.scripts.zinb_routing_diagnostics`,
   `poetry run python -m sportstradamus.training.scorecard --baseline ... --candidate ...`,
-  `poetry run python -m sportstradamus.scripts.icc_diagnostics`, or a
-  `poetry run python`/`duckdb` one-liner to inspect a parquet's schema,
+  or a `poetry run python`/`duckdb` one-liner to inspect a parquet's schema,
   dispersion, or season column. These write only diagnostic parquets under
   `data/`, never production artifacts.
 - **Route on conditional dispersion, not marginal var/mean alone.** The marginal
