@@ -296,7 +296,7 @@ inference-path compatibility checklist in
 - The dashboard reads parquet snapshots only, never DuckDB —
   [`CLAUDE.md`](../../CLAUDE.md) §Hard rules.
 - `books/sleeper.py` is read-only here (§4); platform quirks live downstream, the way
-  [`offer_records.finalize_records`](../../src/sportstradamus/prediction/offer_records.py)
+  [`offer_records.finalize_records`](../../src/sportstradamus/model/offer_records.py)
   applies `UNDERDOG_BOOST_BASELINE` to Underdog only, leaving Sleeper boosts raw.
 - Parameterize, don't duplicate: parallel code only where the *knowledge*
   differs (payout mechanics); everything else takes a platform argument —

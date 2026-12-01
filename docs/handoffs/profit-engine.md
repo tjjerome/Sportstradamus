@@ -149,6 +149,9 @@ that the Over hits:
                + w_model * (logit(model's P)   - logit(app's fair price))    a model served
                + w_fb    * (logit(model's P)   - logit(app's fair price))    a withheld cell
 
+The simulation pillar adds a term of its own, and the fit also runs per market level
+([three-pillars.md](three-pillars.md) §4).
+
 - **App's fair price**: the posted pair of payouts with the cut removed; one half on an even pick.
   A lone side (the app posts no other) has the app's own overround taken off its implied
   chance: the mean the app books on the two-sided offers of its league read with it,
@@ -198,7 +201,7 @@ that the Over hits:
   play `ev_edge` takes a leg when the bound times the payout reaches 1 (§5.2), the record a
   stake on the bound would rest on. `Win Prob` and `Model EV` keep their meaning.
 
-A scoring run stamps nine columns on each record (`prediction/ev_stamp.stamp_records`):
+A scoring run stamps nine columns on each record (`blend/ev_stamp.stamp_records`):
 `Book Prob`, `Book Mean`, `Book Count`, `Book Class` and `Book Observed At`, the books' price
 as that run read the archive (`book_stamp.stamp`; `Book Mean` is the plain mean of the same
 quotes, kept to read the weighted consensus against), then `Fit Prob`, `Fit Prob Low` and `EV`
@@ -769,12 +772,12 @@ Gate 2 stays. `devel` is never gated by it.
 | Phase 4 | Main's money test (§5.5) | Queued |
 
 Where the code lives: `plays.py` holds the play registry, the posted sides, both money tables
-and the anytime-valid bound (`sequence_bounds`, which `scripts/books_lean.py` also reads);
-`helpers.leg_kind` names a side's pick kind beside `platform_payout`; `live_fit.py` holds the
-fit, the pricing, the pick rule and the fit's checks; `book_consensus.py` holds the book
-weights (the table's reader, a quote's weight, the estimator and reflect's nightly refit);
-`book_stamp.py` reads the books' weighted same-line price for a run's offers and for stored
-rows; `prediction/ev_stamp.py` lays both on a run's records; `prediction/pair_correlation.py`
+and the anytime-valid bound (`sequence_bounds`);
+`helpers.leg_kind` names a side's pick kind beside `platform_payout`; `blend/live_fit.py` holds
+the fit, the pricing, the pick rule and the fit's checks; `consensus/book_consensus.py` holds the
+book weights (the table's reader, a quote's weight, the estimator and reflect's nightly refit);
+`consensus/book_stamp.py` reads the books' weighted same-line price for a run's offers and for
+stored rows; `blend/ev_stamp.py` lays both on a run's records; `prediction/pair_correlation.py`
 holds the pair model (the lookup, the estimator and the table's reader), and
 `training/pair_fit.py` refits its table inside meditate. The structure census gets its own
 module with phase 3.

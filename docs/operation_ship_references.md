@@ -171,7 +171,7 @@ tol). The fix would regress the 6 P2.B SHIP markets.
 MZINB head (B3) if it's ever revived.
 
 **B1.2 — routing diagnostics:** read-only
-`scripts/zinb_routing_diagnostics.py` writes
+`scripts/zinb_routing_diagnostics.py` (deleted 2026-12-01; git history) wrote
 `data/zinb_routing/{LEAGUE}_diagnostics.parquet` for all 23 cells.
 
 **Marginal split** (NB the conditional pass in §7 overrides this):
@@ -296,7 +296,7 @@ player feature apply, but count-family reasoning does not.
 wholesale; A2 pivots to T3 tail head (deferred behind breadth).**
 
 **Stage A1 — ICC₁ table (36 cells).** Read-only
-`scripts/icc_diagnostics.py` (`python -m sportstradamus.scripts.icc_diagnostics`) writes
+`scripts/icc_diagnostics.py` (deleted 2026-12-01; git history) wrote
 `data/icc/{NBA,WNBA,NFL}_icc.parquet`.
 
 **Routing verdict:** 25 ambiguous, 10 eb_centering, 1 tail_extension.
@@ -342,7 +342,7 @@ primary build (deferred behind 75% breadth).
   (no-op default in [`stats/base.py`](../src/sportstradamus/stats/base.py),
   NFL override in [`stats/nfl.py`](../src/sportstradamus/stats/nfl.py)).
 - Cached parquets cleaned via
-  [`scripts/prune_nfl_matrix_positions.py`](../src/sportstradamus/scripts/prune_nfl_matrix_positions.py):
+  `scripts/prune_nfl_matrix_positions.py` (one-shot, deleted 2026-12-01):
   passing-yards 15000 → 2646 rows, mean 38.1 → 215.9.
 - New Stage A4 entry **T11**: per-position model-split bias experiment
   (originally deferred to Ship 90; now a live lever —
@@ -378,7 +378,7 @@ last-verified against `fbec3cc` (HEAD before Ship 75 rework):
 | [`src/sportstradamus/skew_normal.py`](../src/sportstradamus/skew_normal.py) | custom SkewNormal (location-scale, supports negatives) | 30–199 |
 | [`src/sportstradamus/hurdle.py`](../src/sportstradamus/hurdle.py) | HurdleZINB (Stage 2 ZTNB lives here, unwired) | ~201 (NegBin loss) |
 | [`src/sportstradamus/training/scorecard.py`](../src/sportstradamus/training/scorecard.py) | P0 harness (promoted from `scripts/compression_eval.py` in `98e1b45`) — decile table, compression ratio, run log, diff verdict, gate scorecard, `supersede_verdict` | 84–149 (gate constants), 927 (`_gate4_iqr_spread`), 1110 (`gate_row`), 1295 (`apply_thresholds`), 1389 (`write_gate_scorecard`), 1641 (`supersede_verdict`), 1989 (`main`) |
-| [`src/sportstradamus/prediction/model_prob.py`](../src/sportstradamus/prediction/model_prob.py) | Live-path confound — shipped strategies must survive end-to-end | SkewNormal decode ~276, NegBin/ZINB decode 259–272, hurdle dispatch 205, `fused_loc` w≈0.9 blend, `temperature` ≈ 1.37 |
+| [`src/sportstradamus/model/model_prob.py`](../src/sportstradamus/model/model_prob.py) | Live-path confound — shipped strategies must survive end-to-end | SkewNormal decode ~276, NegBin/ZINB decode 259–272, hurdle dispatch 205, `fused_loc` w≈0.9 blend, `temperature` ≈ 1.37 |
 | [`src/sportstradamus/training/ship_config.py`](../src/sportstradamus/training/ship_config.py) | per-cell `stat_meta.json` loader and validator + `resolve_cell_target_normalization` + `WITHHELD` | 71 (`WITHHELD`), 107 (`load_stat_meta`), 155 (`load_ship_config`), 213 (`resolve_cell_target_normalization`) |
 | [`src/sportstradamus/training/baselines.py`](../src/sportstradamus/training/baselines.py) | strategy registry | 243–268 (`_STRATEGIES`), 272 (`STRATEGY_SLUGS`), 278 (`ZINB_MODES`) |
 

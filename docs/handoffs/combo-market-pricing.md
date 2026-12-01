@@ -43,7 +43,7 @@ cell is ~6 pt overconfident like the MLB cells, not condemned. The cell itself:
 
 The MLB hitter cell currently has **no pickle** (culled), so before the gate it
 served 100% fallback → combo inversion. Since this lane's opening commit,
-`servable_fallback_quotes` (`prediction/book_quotes.py`) runs its combo second
+`servable_fallback_quotes` (`model/book_quotes.py`) runs its combo second
 pass — now the component sum — **only for `combo_props` markets**; fantasy
 markets get none, so the fallback path never prices them from their
 components. Pinned by
@@ -60,7 +60,7 @@ derived market. It fed three consumers:
    the training matrix. The stop-serve commit left it ungated on purpose, a
    temporary train/serve divergence that Lane A closed: the kernel quote now
    outranks it (`7757cab3`), and the mean is the rung below.
-2. **Model-path Market EV** — `prediction/book_quotes.py`
+2. **Model-path Market EV** — `model/book_quotes.py`
    (`book_evs_for_players`): rebuilt 2026-08-30 on the same modal-cohort
    admission as the fallback path. A player with no real-book cohort (and no
    `combo_props` component sum) gets a NaN book leg: the blend runs model-only
@@ -69,7 +69,7 @@ derived market. It fed three consumers:
    path's market side, and serving runs no component sum on a fantasy market,
    so a served fantasy model's only market reference is still the platform's
    own payout.
-3. **Fallback serving** — `prediction/book_quotes.py` `servable_fallback_quotes`
+3. **Fallback serving** — `model/book_quotes.py` `servable_fallback_quotes`
    second pass (now the component sum, `combo_props` only; see above).
 
 Mechanics of the mean:
@@ -164,6 +164,10 @@ not on any serving path; the lane's deliverable is this verdict.
 
 ### What was built
 
+Deleted 2026-12-01 with the closed-research scripts (the scorecard's `ComponentSum` family
+stays); `git log --diff-filter=D -- src/sportstradamus/training/component_sum.py` finds the
+commit to restore it from.
+
 * `training/component_cells.py` — which components, at what weight, decoded per row.
   Weights come from the tables serving already uses (`combo_props`, each league's
   `Stats._fantasy_combo_spec`), never a copy. Per-row predictives are read out of each
@@ -178,11 +182,6 @@ not on any serving path; the lane's deliverable is this verdict.
   component sum — silently fell back to a point-IQR estimator.
 * `scripts/backtest_component_sum.py` — the sweep driver.
 
-Reproduce:
-
-    poetry run python -m sportstradamus.scripts.backtest_component_sum --rho both
-    poetry run python -m sportstradamus.scripts.backtest_component_sum \
-        --rho book --mixture-weight 0.5
 
 ### The arms
 

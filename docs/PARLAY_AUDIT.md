@@ -192,8 +192,8 @@ entries kept.
 `Rec Bet` is 0.0 on every row: an entry gets no stake until the entries' money record
 supports one
 ([profit-engine.md §5.3](handoffs/profit-engine.md)). Nothing sizes or filters a parlay
-by Kelly; the units score that did is archived in
-`src/deprecated/parlay_search_orphans.py`. Pick'em entries are staked by
+by Kelly; the units score that did is deleted (git history holds
+`src/deprecated/parlay_search_orphans.py`). Pick'em entries are staked by
 `strategies/kelly.py::fractional_kelly_stake` (called from
 `underdog_pickem._row_to_entry`).
 

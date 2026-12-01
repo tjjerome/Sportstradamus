@@ -1,9 +1,9 @@
 # DFS Products — game lines, Ladders, alt-line hardening
 
 > Status: ACTIVE — stage 0 substantially complete (B7-P4 TAXED verified in-app; residue:
-> tax-curve sweep + owner packet); stage 1 retired; 2a, 2b, 2c and 5 startable on their §6
-> entry checks (sleeper-parity merged 2026-07-14, `b9f8a95e`; stage 5 never interleaves with
-> parlay-dependence, roadmap §5); stage 4 owner-gated
+> tax-curve sweep + owner packet); stage 1 retired; 2a, 2b and 2c startable on their §6 entry
+> checks (sleeper-parity merged 2026-07-14, `b9f8a95e`). Game lines (stages 4 and 5) moved to
+> [three-pillars.md](three-pillars.md) 2026-12-01; Ladders and alt-lines stay here.
 
 ## 1. Mission & money logic
 
@@ -30,14 +30,13 @@ empirical-calibration run is still open, PARLAY_AUDIT §3).
 2. [`archive/researcher_ladders_stage0.md`](../archive/researcher_ladders_stage0.md) —
    Ladders pricing brief in full (A1–A8 + VERIFY register). Load-bearing for Stage 3.
 3. [`archive/researcher_gamelines_stage0.md`](../archive/researcher_gamelines_stage0.md) —
-   game-line combo brief in full (B1–B8 + kill rule). Load-bearing for Stage 4; **B7-P4**
-   is the single fact that gates whether Stage 4 builds at all.
+   game-line combo brief in full (B1–B8 + kill rule); its game-line work now runs in
+   [three-pillars.md](three-pillars.md).
 4. [`archive/researcher_copula_stage0.md`](../archive/researcher_copula_stage0.md) —
    R3, the dependence-estimator conventions (hierarchical Fisher-z EB, PIT extraction,
    `census_parlay_pairs.py` design) both product briefs extend rather than reinvent.
 5. [`parlay-dependence.md`](parlay-dependence.md) §5 + §7 — the sibling lane rebuilding
-   `parlay.py`/`correlation.py` internals; this lane's stage 5 works the same files and
-   never interleaves with it (roadmap §5.1).
+   `parlay.py`/`correlation.py` internals (roadmap §5.1).
 6. `src/sportstradamus/strategies/underdog_pickem.py` — the orchestrator pattern to rhyme
    with (`RecommendedEntry`, YAML emit, `sportstradamus bet pickem`). Rivals retired
    2026-09-10 (owner): the scraper no longer parses `rival_lines` and `underdog_pickem` no
@@ -68,7 +67,7 @@ ls -la src/sportstradamus/data/config/underdog_payouts.json
 # before building it a second time
 find . -iname "census_parlay_pairs.py" 2>/dev/null
 
-# parlay-dependence status — stage 5 never interleaves with it (roadmap §5.1)
+# parlay-dependence status (roadmap §5.1)
 head -3 docs/handoffs/parlay-dependence.md
 ```
 
@@ -119,8 +118,10 @@ relevant stage-0 capture, revise this brief in place, resume.
   Correlated 3-leg (ML 1.79x + same-team pitcher-Ks 1.62x + other-game filler 2.33x)
   quoted 6.11x vs 6.50x with the correlated leg swapped for an uncorrelated 1.62x leg
   (leg product 6.76x) ⇒ base parlay haircut ~3.8%, correlation penalty ~6.0% ≈ implied
-  pair ρ ~0.08. Pairing is allowed but requires an unrelated filler leg (game line +
-  correlated player alone is refused, like the single-team player rule). The same
+  pair ρ ~0.08. Pairing is allowed when the entry holds a player of each team of the line's
+  game (owner, 2026-12-01: two players on opposing teams and a line of their game is valid; a
+  line beside one correlated player alone is refused, like the single-team player rule); the
+  entry search enforces it (`prediction/team_legs.lines_allowed`). The same
   modifier mechanism applies to plain fantasy parlays; the hand-documented map is
   `data/config/banned_combos.json` (platform × league × team/opponent ×
   `"POS.market & POS.market"` → `[same-direction, opposite-direction]` modifiers,
@@ -140,7 +141,7 @@ relevant stage-0 capture, revise this brief in place, resume.
   opposing QBs in a shootout) are free correlation and the only place a same-game
   Power stack is ever fairly priced; (d) opposite-side and WR + WR pairs are quoted as
   independent although the joint probability is lower, so they are always overpriced.
-  `underdog_payouts.json` carries the Power/Flex tables it quotes. Stage-4 edge thesis is therefore
+  `underdog_payouts.json` carries the Power/Flex tables it quotes. The game-line edge thesis is therefore
   tax-vs-true-ρ mismatch per pair-type, not an untaxed coupling; B8's "taxed ⇒ kill"
   fires only if the tax-curve sweep (weak/strong/negative-ρ pairs, filler variation)
   shows no exploitable mismatch. **UD alt-rung API breadth** (`get_ud`): probe P1
@@ -165,7 +166,10 @@ relevant stage-0 capture, revise this brief in place, resume.
   captured — the two are tracked separately in the ledger.
 - 2026-07-10 — **Book-implied game-line marginals only; no team-market model training.**
   `model_improvement_track.md` §1.1 — the sharp de-vigged consensus is the truth estimate;
-  this lane never trains a team-outcome model.
+  this lane never trains a team-outcome model. Lifted 2026-12-01 (next line).
+- 2026-12-01 — **Game lines join the three-pillar blend** (owner): the consensus, the models and
+  a game simulation price them, weighted by the EV fit, and they enter the entry search beside
+  player legs. Stages 4 and 5 moved to [three-pillars.md](three-pillars.md).
 - 2026-07-10 — **No automated authed quote probing on the owner's account** (owner, after
   mitm confirmed slip quotes are computed server-side). Modifier extraction runs through
   the expected-vs-actual quote reconciler (owner-designed), dashboard-only since
@@ -214,15 +218,13 @@ Per `docs/ARCHITECTURE.md` §Package Map; do not recreate deleted shims.
 |---|---|---|
 | `strategies/underdog_ladders.py` (NEW) | conflict-free | Ladders pricer + candidate builder, rhyming with `underdog_pickem.py` (ladders brief §0, A6, A8) |
 | `strategies/` Rivals difference-pricer | **RETIRED** | Never built — Underdog dropped Rivals 2026-09-10 (Stage 1) |
-| `strategies/` combo-EV module (NEW, Stage 4 only) | conflict-free | B1 combo-EV algebra + B5 mixed-slip composition, import-only against `parlay.py` |
 | `scripts/audit_ladder_calibration.py` (NEW) | conflict-free | Ladders brief A7 validation harness (Track 1 reliability, Track 2 joint calibration) |
 | `scripts/estimate_game_line_corr.py` (NEW) | conflict-free | Gamelines brief B3 standalone ρ estimator; **do not build a second census** — extends `census_parlay_pairs.py --source gameline` per both briefs |
 | `scripts/census_parlay_pairs.py` (NEW when built) | conflict-free | Shared with `parlay-dependence` Stage 0; add `--source gameline` mode here rather than forking |
-| `books/underdog.py` + `books/sleeper.py` (ingestion only) | conflict-free | Underdog team/game markets + budgeted alternate lines now ingested; Sleeper alt-line de-vig (Stage 2a); game-line contract/combo payload capture (Stage 0/4); **never touches `prediction/`** |
+| `books/underdog.py` + `books/sleeper.py` (ingestion only) | conflict-free | Underdog team/game markets + budgeted alternate lines now ingested; Sleeper alt-line de-vig (Stage 2a); game-line contract/combo payload capture (Stage 0); **never touches `prediction/`** |
 | `data/config/stat_map.json`, payout config | conflict-free | New ingestion entries; payout tables consumed, never owned (§3) |
-| `prediction/correlation.py`, `prediction/parlay.py` | **import-only** | Every new pricer imports Σ assembly / MVN+push-MC machinery; zero edits at v1 (all stage-0 briefs confirmed this composes cleanly) |
+| `prediction/correlation.py`, `prediction/parlay.py` | **import-only** | Every new pricer imports Σ assembly / MVN+push-MC machinery |
 | `prediction/cli.py`, `persist.py` | conflict-free | Alt-line columns into snapshots (Stage 2c), scoring-path wiring (Stage 2b) |
-| `training/correlate.py`, `prediction/correlation.py` Σ assembly | **CONFLICTED (Stage 5)** | Team markets / game-line legs into the correlation engine — never interleaved with `parlay-dependence` |
 | `tests/golden/` | conflict-free | One golden suite per new pricer, vs hand-computed cases |
 
 Serving path is touched at Stages 2b/2c/4/5 ⇒ the inference-path compatibility checklist
@@ -296,41 +298,10 @@ in-app-only facts.
   sub-item BLOCKED (on: model-track calibration) for that league. A t-copula does not
   rescue a marginal-survival miscalibration (ladders brief, KILL rule) — don't try.
 
-**Stage 4 — Game-line combo engine v1 (CONDITIONAL).** Conflict-free (`books/underdog.py`
-ingestion + `stat_map`/payout config + new `strategies/` module + standalone `scripts/`).
-- Entry: Stage 0 verified **including B7-P4**, and the owner go/no-go from the Stage-0
-  packet recorded in this brief's §4 (a new dated line) before any pricer code lands.
-- Scope: new combo-EV `strategies/` module; `scripts/estimate_game_line_corr.py`
-  (standalone — **not** `correlate.py`; census reuse as `census_parlay_pairs.py --source
-  gameline`); `tests/golden/`.
-- Work per gamelines brief §B: combo-EV closed form (B1); book-implied event marginals via
-  the Odds-API de-vigged consensus, power-de-vig for lopsided moneylines (B4); book-derived
-  `p_push` for spread/total legs feeding the incumbent's existing push-MC path (B5 — the
-  one real gap: `get_push_prob` returns 0 for `dist="Normal"`, fix by supplying a nonzero
-  `p_push`, no `distributions.py` edit); mixed-slip composition via `parlay.py`'s MVN/MC,
-  import-only.
-- Acceptance: golden tests vs hand-computed combo-EV cases; offline calibration A/B shows
-  the augmented MVN `P11` tracks empirical joint hit rate within ±2% absolute on a held-out
-  slate sample (gamelines brief Stage-2 gate); measured wall-time within budget (§4).
-- Est. 3–4 sessions.
-- Kill: any of the B8 conditions fires (app prices event×pick correlation; pairing rules
-  block correlated combos; fees exceed median edge; contract prices are strictly sharper
-  than our consensus) → close the combo sub-lane DONE(no-ship); game-line rows stay
-  dashboard-only book-implied per the `dashboard_ux_redesign.md` §8 game-line scar.
-
-**Stage 5 — Correlation-engine + snapshot integration.** **CONFLICTED** — never interleave
-with `parlay-dependence` (roadmap §5.1).
-- Entry: `sleeper-parity` merged (met); if `parlay-dependence` (D3) fired first, this stage
-  delivers through `parlay-dependence`'s stages instead, with this lane supplying the ρ
-  design (B3's estimand + estimator) as an input, not a competing implementation.
-- Scope: team markets into `correlate.py`/`correlation.py` Σ assembly; game-line legs into
-  beam/slip scoring; snapshot artifacts flip the `dashboard_ux_redesign.md` §8 scars this
-  lane's earlier stages left open.
-- Acceptance: held-out joint calibration on team-market pairs beats independence per the
-  copula brief's estimator conventions; the `dashboard_ux_redesign.md` §8 game-line scar clears.
-- Est. 2–3 sessions.
-- If-it-fails: `parlay-dependence` replaced Σ assembly first → re-express this stage's ρ
-  work on the new path (branch, not kill — the estimator design survives either way).
+**Stages 4 and 5 — game lines.** Moved to [three-pillars.md](three-pillars.md) on
+2026-12-01 (§4): the lines' pricing (the three-pillar blend), their place in the entry search
+and their pair-table cells are that lane's. The stage-0 facts in §3 (the apps' pairing rules
+and their repricing of event × pick pairs) stand as its inputs.
 
 ## 7. Working rules
 
@@ -382,6 +353,7 @@ at the swimlane index for the next lane.
 
 ## 10. Ledger (append-only, newest first, cap ~15 — older lines live in git)
 
+- 2026-12-01 · game lines (stages 4 and 5) moved to `three-pillars` (owner) · next: Ladders, alt-lines
 - 2026-09-11 · Underdog scraper rebuilt on the lobby API (`books/underdog.py`): team/game
   markets + budgeted alternate lines ingested, `/v1/teams` and `rival_lines` requests gone;
   Rivals retired across scraper, pickem variant and payouts · next: unchanged

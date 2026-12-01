@@ -366,15 +366,15 @@ error that fails quietly.
   parameters (`F841`).
 - **Don't comment code out** to "keep it around" — that's just dead code with
   extra noise.
-- **If code is temporarily dark but genuinely intended to return,** move it to
-  `src/deprecated/` with the archive header (see `src/deprecated/README.md`)
-  and add a TODO to `README.md`. Don't leave it commented in place.
+- **Code that may return is still deleted.** Git is the archive:
+  `git log --diff-filter=D -- <path>` finds the commit that removed it. Don't
+  leave it commented in place.
 - **A dead wrapper layer is dead code.** A function that only forwards to one
   other function with no added clarity, validation, or naming improvement gets
   inlined (§10, §18.7).
 - **Orphan methods.** After removing a caller, grep for all call sites.
-  Zero-caller methods go to `src/deprecated/`, not into the next refactor's
-  surprise pile.
+  Delete a zero-caller method with the tests that only cover it, rather than
+  leaving it to the next refactor's surprise pile.
 
 ---
 
@@ -538,7 +538,8 @@ grepping the codebase for meaning.
   - `meditate` trains models — the `training/` package, entry `training/cli.py`,
     per-market work in `training/pipeline.py:train_market`.
   - `prophecize` scores offers and writes dashboard snapshots — the `prediction/`
-    package, entry `prediction/cli.py`, scoring in `prediction/model_prob.py`.
+    package, entry `prediction/cli.py`, each offer priced by the pillars
+    (`consensus/`, `model/`, `simulation/`) and their blend (`blend/`).
   - `confer` fetches current odds — `moneylines.py`.
   - `reflect` runs the nightly resolution (grades history, parlays and the
     ledger; writes the live metrics) — `nightly.py`.

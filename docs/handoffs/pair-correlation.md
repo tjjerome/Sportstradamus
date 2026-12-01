@@ -79,7 +79,9 @@ One build serves every league.
    by serving in place of serving's digit-stripped slot. NHL: forward or defenseman with the
    power-play unit, from the share of his team's power-play time over his last eight games
    (.45 or more the first unit, .15 or more the second), goalies apart. NBA and WNBA: none.
-   MLB: the lineup slot between teammates.
+   MLB: the lineup slot between teammates. In every league a team, matchup or game line takes
+   the role `TEAM` or `GAME` (`prediction/team_legs.SLOTS`) ahead of these rules, so a table
+   cell for lines keys on those two ([three-pillars.md](three-pillars.md) §6.7).
 3. **The link.** A slope stays a per-group option, on a link read from play-by-play. The NBA's
    is the pass (a passer's assists prop with the scoring props of the teammate he feeds) and
    needs one `PlayByPlayV3` call a finished game. The NHL's is the goal two teammates shared

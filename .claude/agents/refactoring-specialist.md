@@ -44,7 +44,7 @@ The CLI entry points and the per-unit-of-work orchestrators they call ARE
 the workflow:
 
 - `meditate` → `sportstradamus.training.cli` → `train_market` (per market)
-- `prophecize` → `sportstradamus.prediction` → `model_prob` (per offer)
+- `prophecize` → `sportstradamus.prediction.cli` → `process_offers` (per platform)
 - `confer` → `sportstradamus.moneylines`
 - `reflect` → `nightly.py`
 - `dashboard` → `dashboard/__init__.py:run` (launches `dashboard/app.py`)

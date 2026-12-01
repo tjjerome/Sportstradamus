@@ -24,29 +24,32 @@ PR workflow, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 ```
 Sportstradamus/
 ├── src/
-│   ├── sportstradamus/          # installable package
-│   │   ├── helpers/             # shared utilities (HTTP, archive, distributions, config, IO)
-│   │   ├── stats/               # per-league Stats classes + feature engineering
-│   │   ├── training/            # meditate pipeline (train, calibrate, report, gates)
-│   │   ├── prediction/          # prophecize pipeline (score, parlay search, snapshots)
-│   │   ├── strategies/          # Kelly sizing, Underdog pick'em builder, simulated ledger
-│   │   ├── collectors/          # authenticated data-collector framework (fp/ctg/savant) + forward-capture collectors
-│   │   ├── dashboard/           # Streamlit dashboard package
-│   │   ├── scripts/             # standalone maintenance / backfill / diagnostic scripts
-│   │   ├── books/               # DFS scrapers
-│   │   │   ├── __init__.py      # re-exports get_ud, get_sleeper
-│   │   │   ├── underdog.py      # Underdog: props, team/game markets, alternate lines
-│   │   │   └── sleeper.py       # Sleeper props
-│   │   ├── moneylines.py        # Odds API ingest (confer command)
-│   │   ├── nightly.py           # reflect command (prediction resolution)
-│   │   ├── analysis.py          # outcome resolution for reflect, profit-sim precompute, scoring rules
-│   │   ├── clv.py               # closing-line-value computation
-│   │   ├── skew_normal.py       # custom LightGBMLSS distributions, with
-│   │   │                        #   skew_normal_centered.py, double_poisson.py, hurdle.py
-│   │   ├── history_schema.py    # prediction-history frame schema (+ leg_schema.py)
-│   │   ├── creds/               # API keys (git-ignored; see README)
-│   │   └── data/                # JSON config, per-league data, models, snapshots
-│   └── deprecated/              # archived modules with no active callers
+│   └── sportstradamus/          # installable package
+│       ├── helpers/             # shared utilities (HTTP, archive, distributions, config, IO)
+│       ├── stats/               # per-league Stats classes + feature engineering
+│       ├── training/            # meditate pipeline (train, calibrate, report, gates)
+│       ├── prediction/          # prophecize pipeline (score, parlay search, snapshots)
+│       ├── consensus/           # pillar 1: the sportsbooks' weighted consensus (Book Prob)
+│       ├── model/               # pillar 2: LightGBMLSS serving (Win Prob)
+│       ├── simulation/          # pillar 3: the game simulation (Sim Prob; NaN until built)
+│       ├── blend/               # the EV fit that weighs the pillars (Fit Prob, EV)
+│       ├── strategies/          # Kelly sizing, Underdog pick'em builder, simulated ledger
+│       ├── collectors/          # authenticated data-collector framework (fp/ctg/savant) + forward-capture collectors
+│       ├── dashboard/           # Streamlit dashboard package
+│       ├── scripts/             # standalone maintenance / backfill / diagnostic scripts
+│       ├── books/               # DFS scrapers
+│       │   ├── __init__.py      # re-exports get_ud, get_sleeper
+│       │   ├── underdog.py      # Underdog: props, team/game markets, alternate lines
+│       │   └── sleeper.py       # Sleeper props
+│       ├── moneylines.py        # Odds API ingest (confer command)
+│       ├── nightly.py           # reflect command (prediction resolution)
+│       ├── analysis.py          # outcome resolution for reflect, profit-sim precompute, scoring rules
+│       ├── clv.py               # closing-line-value computation
+│       ├── skew_normal.py       # custom LightGBMLSS distributions, with
+│       │                        #   skew_normal_centered.py, double_poisson.py, hurdle.py
+│       ├── history_schema.py    # prediction-history frame schema (+ leg_schema.py)
+│       ├── creds/               # API keys (git-ignored; see README)
+│       └── data/                # JSON config, per-league data, models, snapshots
 ├── tests/                       # behavioral unit tests, golden/ snapshots, integration/ smoke
 ├── docs/                        # this file, STYLE_GUIDE.md, subsystem guides
 ├── scripts/                     # ops scripts (cron wrapper, prod sync, pre-commit check) + dev probes
@@ -128,7 +131,6 @@ Sportstradamus/
 | `ship_config.py` / `config.py` | Per-cell ship-config resolution and JSON I/O for the split config files |
 | `shap.py` | Post-train drift-monitoring SHAP only — writes `feature_importances.csv` / `feature_correlations.csv`; does not drive feature selection |
 | `prior_models.py` | `keep_prior_model` — before a retrain overwrites a served pickle and its test set, copies the pickle to `data/models/prior/{LEAGUE}_{market}__{version}.mdl` and gzips the test set to `data/test_sets/prior/{LEAGUE}_{market}__{version}.csv.gz`, both named for the `Model Version` that model stamped in history, so an offline pass (`sportstradamus admin feature-parity --versions`, or a re-read of a version's offline gates) can use the previous model and the test set it was graded on. The same call deletes prior files of either kind superseded more than `PRIOR_MODEL_RETENTION_DAYS` (400) ago. Nothing serves from either `prior/`, and `sync_to_prod.sh` sends neither. `retire_test_set` moves a withheld cell's test set into `test_sets/prior/` (under the pickle's version when the pickle is still on disk, else a file-time stamp) before `meditate` prunes the pickle, so no offline reader scores a test set no model serves |
-| `component_cells.py` / `component_sum.py` | A combo cell priced as the weighted sum of its component cells' served predictives, read from their test sets: evidence for the ship scorecard, not a serving path |
 | `lineage.py` / `matrix_audit.py` | Deterministic matrix manifests for quarantined rebuilds; read-only cache integrity audit |
 | `model_strategy/` | Per-cell strategy sweep/confirm harness: registry, sweep, TPE search, and the confirm walk (`confirm` walks the cells, `confirm_nominees` picks each cell's nominees, `confirm_runs` runs and scores them); `priced_select` is rule PR-1, which ranks and guards a priced cell's recipes on the rows we price |
 | `role_specs.py`, `structural_context.py`, `structural_strategies.py` | Role/position group columns and shared context for the structural calibration methods |
@@ -139,21 +141,37 @@ Sportstradamus/
 | Module | What's in it |
 |---|---|
 | `cli.py` | `main` click command — loads/updates `Stats` for active leagues, scrapes DFS offers (Underdog, Sleeper), scores via `process_offers`, snapshots scored offers + parlays as parquet for the dashboard, persists `history.parquet` / the `parlay_hist/` day partitions. History records a row only when its game was still five minutes ahead as the board went out (`_recordable`): a later scoring leaves the stored row alone, and an offer first seen that late is never stored |
-| `model_prob.py` | `model_prob` — loads a trained model, computes blended probability distributions for a league/market/platform batch, decodes per the cell's target normalization. Temperature and post-hoc price an offer at its authentic sportsbook quote line; an offer at another line moves off that price by the model's own logit gap (`helpers/distributions.anchor_to_reference`; `scripts/tail_pricing.serve` does the same at a test row's authentic `Test Line`) |
 | `scoring.py` | `process_offers` — the outer loop over a platform's scraped offers. A league's offers split by `Market Level`: a player's go to `model.serve.score_league`, the rest to `score_team_offers`, the seam the team-market pricer fills. Then the EV stamp and `find_correlation` |
-| `ev_stamp.py` | `stamp_records` — lays the EV stamp on a platform's scored records before `find_correlation` sees them: the sportsbooks' weighted consensus at the offer's own line as this run read the archive (`book_stamp.stamp`), the fitted win chance and `EV` (`live_fit.score` against the nightly `live_fit.parquet`), and the slate's picks by that `EV` (`live_fit.picks`). `EV_STAMP_COLS` names the columns, which ride to `current_offers` and history |
 | `correlation.py` | `find_correlation` — pools each game's priced legs by `EV`, reads the correlation of every pair of the game's legs (from the league's pair table through `pair_correlation`), assembles Σ and builds the game's entries (calls `parlay.beam_search_parlays`) |
 | `parlay.py` | `beam_search_parlays` (the entry search: per size, the entries the fitted chances value most, each with the model's claim beside it), `GameArrays`, `GameScoringContext`, `leg_market_map` (a platform's market labels under the league's own cell keys), `resolve_leg_stat` |
-| `book_quotes.py` | Per-player book quotes both scoring paths read: admission (a DFS platform's own line is not support), the model path's book leg (`book_evs_for_players`; `apply_rung_book_leg` re-legs it from the sportsbook rungs on a cell whose `stat_meta.json` carries `book_leg: "rung"`), the book-fallback path's prices |
-| `offer_records.py` | `book_over_prob` (devigs the book leg into `Market EV`) and `finalize_records`, the last stage both scoring paths share: boost-aware payouts, the chosen side, per-player dedup |
+| `team_legs.py` | How a team, matchup or game line differs in the entry search: its slot (`SLOTS`, `TEAM` / `GAME` in place of a position), `MAX_GAME_LINES` (a game's lines in the pool, outside the player caps), `same_subject` (two lines of one team or game never share an entry) and `lines_allowed` (a line needs a player of each of its game's teams beside it) |
 | `line_movement.py` | `build_line_movement` — one row per offer from the archive's ladder: the main line and the fair line its price implies, per poll |
 | `payouts.py` | `payout_curve_for`, `expected_payout_with_pushes`, clip constants — platform payout tables/curves |
 | `joint.py` | `parlay_payout_prob`, `pair_joint` (the chance both legs of a pair hit, the grid the entry search ranks leg sets by) with its two pieces `pair_excess` and `bivariate_density` (the pair model's fit reads them), `psd_or_none` — Gaussian-copula joint pricing, the swappable Σ seam |
 | `pair_correlation.py` | The pair model: two legs' latent correlation from one league-wide table keyed by scope (one player's two markets, two teammates, two opponents) and each leg's role and market. `roles` labels a leg (the NFL's listed position, the NHL's forward or defenseman with his power-play unit, one role in the NBA and WNBA, MLB's lineup slot), `correlation` looks a pair up (its role cell, else its market pair, else zero; the NHL's and NBA's slope two teammates' legs of the markets `LINK_MARKETS` names on their play-by-play link; the NFL's slope a catcher's role cell beside his own quarterback on the catcher's trailing target share, where `ROLE_SHARES` names it), `tables` reads each league's weekly `data/leagues/{league}/corr_pairs.json` (else its first table, the committed `data/config/pair_correlation.json`), `trailing_shares` is the share both the fit and serving read; `training/pair_table.py` fits a table and `training/pair_fit.py` refits each league's inside meditate. Every league has one. Design and evidence: [handoffs/pair-correlation.md](handoffs/pair-correlation.md) and [handoffs/profit-engine.md](handoffs/profit-engine.md) §5.3 |
 | `stories/` | Narrative generation for the dashboard: game context, offer "why" text, parlay theses, offer details |
 | `persist.py` | Atomic parquet snapshot writers (`write_current_offers`, game corr + pair modifiers, context/stories/details, line movement) — the `current_*` snapshots the dashboard reads |
-| `feature_log.py` | `upsert_feature_log`, `prune_feature_log` — the serve-time feature log, `data/runtime/feature_log/date=YYYY-MM-DD/{LEAGUE}_{market}.parquet`: one row per scored player and game holding the frame fed to the model, its outputs before the book blend, and the decision-time book leg (row contract in the module docstring). Train/serve parity diagnostics, read by `sportstradamus admin feature-parity` and kept `FEATURE_LOG_RETENTION_DAYS`; not a dashboard input and never part of `history.parquet` |
-| `__init__.py` | Re-exports the public API (including `beam_search_parlays`) |
+| `__init__.py` | A docstring only: its re-exports closed an import cycle through `training`, so import each module by its own path |
+
+### Pillars and the blend — `consensus/`, `model/`, `simulation/`, `blend/`
+
+Each pillar stamps one chance of the offer's `Bet` side at the offer's own line (`Book Prob`,
+`Win Prob`, `Sim Prob`); they meet only in `blend/`, whose fit weighs each by its record on
+settled posted picks. Imports run `prediction` → `blend` → {`consensus`, `model`,
+`simulation`}. Lane brief: [handoffs/three-pillars.md](handoffs/three-pillars.md).
+
+| Module | What's in it |
+|---|---|
+| `consensus/book_stamp.py` | The sportsbooks' weighted consensus at an offer's own line (`book_consensus`), with the plain mean of the same quotes beside it, as its scoring run saw the archive's ladder: `stamp` for one run's offers (prophecize), `fill_history` for the history rows no run stamped (nightly). Each takes a loaded `Archive`; none opens one |
+| `consensus/book_consensus.py` | The book weights behind that consensus: one table per league holding each book's log-weight on a two-sided quote and on a one devigged from one posted side, and each market's tilt per book; a line's price is the weighted mean of its quotes (`quote_weights`). `fit` estimates a table from the books' own graded quotes (`graded_quotes`: each book's last pre-game quote at a rung over the league's last 13 weeks of play, read through a loaded `Archive`), with a ridge toward even weights; `refit` is reflect's nightly step, written to `data/runtime/book_consensus.json`, which `tables` reads (else the committed `data/config/book_consensus.json`). Design and evidence: [handoffs/profit-engine.md](handoffs/profit-engine.md) §7, M1 |
+| `model/serve.py` | `score_league` — a league's player offers matched to their stats (`match_offers`) and scored market by market through `model_prob`; `archive_markets` archives a platform's lines |
+| `model/model_prob.py` | `model_prob` — loads a trained model, computes blended probability distributions for a league/market/platform batch, decodes per the cell's target normalization. Temperature and post-hoc price an offer at its authentic sportsbook quote line; an offer at another line moves off that price by the model's own logit gap (`helpers/distributions.anchor_to_reference`; `scripts/tail_pricing.serve` does the same at a test row's authentic `Test Line`) |
+| `model/book_quotes.py` | Per-player book quotes both scoring paths read: admission (a DFS platform's own line is not support), the model path's book leg (`book_evs_for_players`; `apply_rung_book_leg` re-legs it from the sportsbook rungs on a cell whose `stat_meta.json` carries `book_leg: "rung"`), the book-fallback path's prices |
+| `model/offer_records.py` | `book_over_prob` (devigs the book leg into `Market EV`) and `finalize_records`, the last stage both scoring paths share: boost-aware payouts, the chosen side, per-player dedup |
+| `model/feature_log.py` | `upsert_feature_log`, `prune_feature_log` — the serve-time feature log, `data/runtime/feature_log/date=YYYY-MM-DD/{LEAGUE}_{market}.parquet`: one row per scored player and game holding the frame fed to the model, its outputs before the book blend, and the decision-time book leg (row contract in the module docstring). Train/serve parity diagnostics, read by `sportstradamus admin feature-parity` and kept `FEATURE_LOG_RETENTION_DAYS`; not a dashboard input and never part of `history.parquet` |
+| `simulation/__init__.py` | `COLS` (`Sim Prob`) and `stamp(offers, scored_at)`, the simulation pillar's contract in its docstring; NaN on every offer until the simulation is built |
+| `blend/ev_stamp.py` | `stamp_records` — lays the EV stamp on a platform's scored records before `find_correlation` sees them: the sportsbooks' weighted consensus at the offer's own line as this run read the archive (`book_stamp.stamp`), the simulation's chance (`simulation.stamp`), the fitted win chance and `EV` (`live_fit.score` against the nightly `live_fit.parquet`), and the slate's picks by that `EV` (`live_fit.picks`). `EV_STAMP_COLS` names the columns, which ride to `current_offers` and history |
+| `blend/live_fit.py` | EV's win chance: one penalized logistic fit per league, app, class of sportsbook coverage and market level, on settled posted picks, of the app's fair price and each pillar's chance at the same line, a term each (`TERMS`, `PILLAR_PROBS`; a pillar that did not price an offer adds zero, and a term no row feeds is never fitted) (`fit`; the fit has no level of its own, each pick kind keeps its own slope on the app's price, an app's offers with one side posted are priced from that side's payout less the app's overround and fitted apart, and a model change registered in `data/config/model_changes.json` earns its own model weight from its date); `score` prices offers with the table on the side the model took, with a one-sided lower bound; `picks` names a slate's picks by that `EV`; `walk_forward` prices each game date from earlier dates only. Nightly writes the table (`data/runtime/live_fit.parquet`) and prophecize prices each offer's `EV` with it. Design and evidence: [handoffs/profit-engine.md](handoffs/profit-engine.md) §5.1, §5.3 |
 
 ### `strategies/` — Bet sizing and contest construction
 
@@ -215,12 +233,9 @@ with the pipelines use `LazyArchive` from `sportstradamus.helpers`.
 | `moneylines.py` | `confer` | Odds API ingest for game-level and player-prop markets: `get_moneylines`, `get_props` |
 | `books/` | (called from `prediction/cli.py`) | Underdog (`underdog.py:get_ud` — player props, team/game markets, alternate lines) and Sleeper (`sleeper.py:get_sleeper`) scrapers. Underdog API reference: [underdog_api.md](underdog_api.md) |
 | `nightly.py` | `reflect` | Resolves predictions against results; historical parlay performance |
-| `analysis.py` / `clv.py` | — | Outcome resolution for `reflect` (`resolve_history`, `annotate_offer_outcomes`, Kelly at the platform payout), the nightly profit-sim precompute, proper scoring rules (Brier skill, Murphy decomposition, coverage); the flat −110 reporting helpers live in `src/deprecated/analysis_flat_odds.py`; closing-line-value computation, each row's close read as of its kickoff (`clv.commence_times`) |
+| `analysis.py` / `clv.py` | — | Outcome resolution for `reflect` (`resolve_history`, `annotate_offer_outcomes`, Kelly at the platform payout), the nightly profit-sim precompute, proper scoring rules (Brier skill, Murphy decomposition, coverage); closing-line-value computation, each row's close read as of its kickoff (`clv.commence_times`) |
 | `realized.py` | — | The one pricing truth for realized performance: settled offers the platform posted, priced at the platform payout and counted once per prop from `COUNT_ONCE_FROM` (`settled_offers`; `last_scored_lines` is that count-once mask alone, taken by the Receipts filter before it drops pushes), windows, the posted / recommended cohorts (`recommended`), the play `ev_edge`'s rule (`lower_bound_clears`), the by-side ledger and the calibration summary. Receipts, Lab › Diagnostics and `reflect` all read it |
 | `plays.py` | — | Plays: named rules that pick sides from the board, scored in money. `posted_sides` lays out both sides of every settled offer, each graded at its own payout; `play_record` is the money table (per play, league and pick kind: legs, hit rate against break-even with an anytime-valid bound, return a leg, and the exact return of the one-leg-per-game Power entries those legs could have built); `entry_record` scores the engine's own graded entries. Lane brief: [handoffs/profit-engine.md](handoffs/profit-engine.md) |
-| `live_fit.py` | — | EV's win chance: one penalized logistic fit per league, app and class of sportsbook coverage, on settled posted picks, of the app's fair price, the books' weighted consensus at the same line and the model's (`fit`; the fit has no level of its own, each pick kind keeps its own slope on the app's price, an app's offers with one side posted are priced from that side's payout less the app's overround and fitted apart, and a model change registered in `data/config/model_changes.json` earns its own model weight from its date); `score` prices offers with the table on the side the model took, with a one-sided lower bound; `picks` names a slate's picks by that `EV`; `walk_forward` prices each game date from earlier dates only. Nightly writes the table (`data/runtime/live_fit.parquet`) and prophecize prices each offer's `EV` with it. Design and evidence: [handoffs/profit-engine.md](handoffs/profit-engine.md) §5.1, §5.3 |
-| `book_stamp.py` | — | The sportsbooks' weighted consensus at an offer's own line (`book_consensus`), with the plain mean of the same quotes beside it, as its scoring run saw the archive's ladder: `stamp` for one run's offers (prophecize), `fill_history` for the history rows no run stamped (nightly). Each takes a loaded `Archive`; none opens one |
-| `book_consensus.py` | — | The book weights behind that consensus: one table per league holding each book's log-weight on a two-sided quote and on a one devigged from one posted side, and each market's tilt per book; a line's price is the weighted mean of its quotes (`quote_weights`). `fit` estimates a table from the books' own graded quotes (`graded_quotes`: each book's last pre-game quote at a rung over the league's last 13 weeks of play, read through a loaded `Archive`), with a ridge toward even weights; `refit` is reflect's nightly step, written to `data/runtime/book_consensus.json`, which `tables` reads (else the committed `data/config/book_consensus.json`). Design and evidence: [handoffs/profit-engine.md](handoffs/profit-engine.md) §7, M1 |
 | `skew_normal.py`, `skew_normal_centered.py`, `double_poisson.py`, `hurdle.py` | — | Custom PyTorch distributions for LightGBMLSS (SkewNormal, centered parametrization, Double Poisson, HurdleZINB) |
 | `history_schema.py`, `leg_schema.py` | — | Canonical schemas for the prediction-history frame and structured parlay legs |
 
@@ -254,8 +269,11 @@ prophecize  (prediction/cli.py)
   Stats{League}.get_stats(market, offers, date)
         │
         ▼
-  prediction/scoring.process_offers()  →  model_prob.model_prob()
-    └─ prediction/feature_log.py  →  data/runtime/feature_log/  (diagnostics)
+  prediction/scoring.process_offers()
+    ├─ model/serve.score_league()  →  model_prob.model_prob()   (player lines)
+    │    └─ model/feature_log.py  →  data/runtime/feature_log/  (diagnostics)
+    ├─ score_team_offers()   (team, matchup and game lines: the pricer's seam)
+    └─ blend/ev_stamp.stamp_records()   (book_stamp, simulation.stamp, live_fit.score)
   prediction/correlation.find_correlation()
   prediction/parlay.beam_search_parlays()
   prediction/stories.*
@@ -309,14 +327,13 @@ stability as a gate before `scripts/optimize_comp_weights.py --save`.
 | See the 5 %-edge rule replayed at posted rungs and market lines, read against the live record | `sportstradamus admin realized-replay` (`scripts/realized_replay.py`) — the offline realized-money replay: the `posted` scope (dumps priced at the posted rungs by their own pickle) and the first replay's scopes with the L2 league gap column; a report, never a gate (`docs/ship_gate.md`) |
 | See what each play's legs, and the engine's own entries, returned in money | `sportstradamus admin play-replay` (`scripts/play_replay.py`) — the money tables (`plays.play_record`, `plays.entry_record`) over a window of game dates, from this box's history and parlay history or frozen copies, written to a sandbox directory; a report ([handoffs/profit-engine.md](handoffs/profit-engine.md)) |
 | Judge a candidate against a baseline on the rows we price | `sportstradamus ship priced` (`scripts/priced_score.py`) — KEEP / KILL / NEUTRAL on posted rungs and priced held-out rows, intervals over whole game dates; the rule is in `docs/ship_gate.md`, "The priced-row verdict" |
-| Price a cell's book leg from the sportsbook rungs instead of the decode | `stat_meta.json` `book_leg: "rung"` per cell (the owner flips it after the X3 read; default `"quote"`) — `prediction/book_quotes.py:apply_rung_book_leg` through `Archive.get_ladder_rungs`; `docs/ship_gate.md`, "The rung book leg" |
+| Price a cell's book leg from the sportsbook rungs instead of the decode | `stat_meta.json` `book_leg: "rung"` per cell (the owner flips it after the X3 read; default `"quote"`) — `model/book_quotes.py:apply_rung_book_leg` through `Archive.get_ladder_rungs`; `docs/ship_gate.md`, "The rung book leg" |
 | Serve a cell's mean from the plain squared-error model, keeping the distribution's shape | `stat_meta.json` `mean_anchor: "plain"` per cell (default `"none"`; the owner sets it on a KEEP; `meditate --mean-anchor` overrides it in a sandbox) — the pickle carries the booster under `mean_anchor`, so serving reads no stat_meta; an anchored dump adds `MeanAnchor` |
-| Pull a cell's served price toward the sportsbook | `stat_meta.json` `book_pull` per cell, the share of the way to the book's price (set at a league send from its book-pull read; absent: no pull) — `helpers/distributions.apply_book_pull` in `prediction/model_prob._served_over_and_push`, `training/pipeline.py` and `scripts/tail_pricing.serve`; the pickle carries the knob, so serving reads no stat_meta; the rule is in `docs/ship_gate.md`, "The book pull" |
-| Grade the sportsbooks' lean at the posted line against the apps (X2) | `sportstradamus admin books-lean` (`scripts/books_lean.py`) — the model-free paper test (X2, closed 2026-11-11; kept for a hand read), every look appended to `data/training/books_lean_looks.parquet`; a report, never a serving rule |
+| Pull a cell's served price toward the sportsbook | `stat_meta.json` `book_pull` per cell, the share of the way to the book's price (set at a league send from its book-pull read; absent: no pull) — `helpers/distributions.apply_book_pull` in `model/model_prob._served_over_and_push`, `training/pipeline.py` and `scripts/tail_pricing.serve`; the pickle carries the knob, so serving reads no stat_meta; the rule is in `docs/ship_gate.md`, "The book pull" |
 | Check that serving feeds a model the features it trained on | `sportstradamus admin feature-parity` (`scripts/feature_parity.py`) — re-scores the serve-time feature log through the model file each row names (the served pickle or its `data/models/prior/` copy), compares each logged row with its training-matrix row feature by feature and by the model's own probability, flags a cell whose difference has a root mean square above one percentage point at the lower end of its player-clustered 95% interval, ranks cells by that RMS as served times their settled live legs, and lists settled cells and dates the log missed; `--fixed-file` scores every logged row through the served pickle instead, and `--versions` adds the paired same-leg difference between model versions. Dev-side and read-only; a diagnostic, never a gate |
 | Capture what a run could know | `collectors/underdog_capture.py` (per prophecize poll: line states, pill entry counts), `collectors/lineup_capture.py` (per prophecize run: MLB / NHL / NBA starters), `collectors/weather_capture.py` (per run: NFL / MLB game-window forecasts), `collectors/injury_capture.py` (per run: ESPN injury lists, all leagues); parquet under `data/runtime/`, never read by the dashboard |
 | Pull weather or injury history for training | `sportstradamus fetch weather-history` (`collectors/weather_history.py`: archived forecasts for played games, `data/leagues/<league>/weather_history.parquet`), `sportstradamus fetch injury-history` (`collectors/injury_history.py` + `collectors/game_absences.py`: `player_data/<league>/injuries/<season>.parquet` for all five leagues, NHL injured-reserve moves in `player_data/NHL/injured_reserve/<year>.parquet`); dev-side |
-| Read archived / removed code | `src/deprecated/` (reintroduction protocol in its README) |
+| Read removed code | git is the archive: `git log --diff-filter=D --name-only -- <path>` finds the commit that deleted it |
 
 ---
 
@@ -329,12 +346,14 @@ change is about the seam.
 | Seam | Home | Who imports it |
 |---|---|---|
 | Data collectors | `collectors/` — subclass `Source`, wire with the command builders | any new data source (the fp/ctg/savant pattern) |
-| Cell lifecycle | `stat_meta.json` `shipped` flag; serving a new strategy touches `stat_meta.json`, `training/baselines.py`, and the `prediction/model_prob.py` decode | model ships/demotes |
+| Cell lifecycle | `stat_meta.json` `shipped` flag; serving a new strategy touches `stat_meta.json`, `training/baselines.py`, and the `model/model_prob.py` decode | model ships/demotes |
 | Target normalizations | `training/baselines.py` registry — add a slug + forward/decode pair; no pipeline edit | new target transforms |
 | Payout curves | `prediction/payouts.py` + `data/config/underdog_payouts.json`; Sleeper is a per-leg-multiplier EV path, not a table entry | every product pricer |
 | Joint pricing (Σ/copula) | `prediction/joint.py`; Σ is assembled only in `correlation.py` → `GameArrays`; consumed only via `joint.parlay_payout_prob` (an entry's price) and `joint.pair_joint` (the search's pair grid) | parlay pricing; dashboard/stories read-only |
 | Money sizing | `strategies/kelly.py` — `fractional_kelly_stake`, `joint_kelly_portfolio` | whatever stakes money sizes through these: the slip rail, `bet kelly`, the ledger's `kelly_growth` persona |
 | Dashboard snapshots | `prediction/persist.py` atomic parquet writers; the dashboard reads parquet only, never `Archive` (golden-enforced) | anything surfacing data in the dashboard |
+| Pillars | each pillar's `stamp` writes one `<X> Prob` column; `blend/live_fit.PILLAR_PROBS` and `TERMS` are the only place pillars meet (three-pillars.md §4) | a new pillar, the simulation |
+| Line legs | `prediction/team_legs.py` (slot, identity, pairing rule) and `prediction/scoring.py:score_team_offers` (the pricer's seam) | the team-market pricer, the pair table's line cells |
 | Game scoring bundle | `prediction/parlay.py:GameScoringContext` (subset re-pricing) | story menu, slip engine, product engines |
 
 ---

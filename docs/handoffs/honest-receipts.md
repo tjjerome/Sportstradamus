@@ -352,7 +352,7 @@ nowhere on the page.
 | 4 | `1d2efb58` | Parlay payout facts (decision 9): `underdog_payouts.json` carries the live Power and Flex tables to 8 picks, a Flex loss tier pays on the largest remaining pick multipliers, the pair modifier travels beside them, the 523 Underdog pair values above 1.0 become 1.0 |
 | 4 | `f6138bab` | `UNDERDOG_BOOST_BASELINE` 1.78 → 1.83 (decision 8); the archive prices a one-sided rung through the same constant, so `Market Prob` and the close `clv` reads stay on one scale |
 | 4 | `308db57c` | Sim ledger `policy_v2` (decisions 9, 12): settlement at table × pick multipliers × pair modifier through `payouts.outcome_payouts`, the rule the pricers use; the `even_picks` paper bettor; cross-game stakes on the all-hit payout and the priced EV ([sim-bettor-ledger.md](sim-bettor-ledger.md) §10) |
-| 4 | `fe394eb6`, `6f6dcb3d` | Serve-time feature log (`prediction/feature_log.py`) and `sportstradamus admin feature-parity` (decision 13, I6e) |
+| 4 | `fe394eb6`, `6f6dcb3d` | Serve-time feature log (`model/feature_log.py`) and `sportstradamus admin feature-parity` (decision 13, I6e) |
 | 4 | `a7ca8e21` | The temperature fit without its penalty (decision 14, I6c) |
 | 4 | `dcf084fe` | 14-day prior model files (`training/prior_models.py`, I6g) |
 | 4 | `1a8cabd8` | Sportsbook-only consensus line (decision 11): `Archive.get_line`, `get_reference_line`, the quote resolver's line vote, the book-weight fit, the board stamp ([archive/consensus_line_trace.md](../archive/consensus_line_trace.md)) |
@@ -497,7 +497,7 @@ inside its group; §8 restates each open one as a plain question.
   Retrains go through `meditate` and the existing gates unchanged.
   1. **I6e serve-time feature log + parity monitor — built** (no retrain, no served probability
      moves). `model_prob` upserts one row per scored player and game to
-     `data/runtime/feature_log/date=<game date>/` (`prediction/feature_log.py`: the frame fed to the
+     `data/runtime/feature_log/date=<game date>/` (`model/feature_log.py`: the frame fed to the
      model, the decision-time book leg, the model's outputs, the probable pitcher; 400 days kept; never
      `history.parquet` or a dashboard snapshot). `sportstradamus admin feature-parity` replays it by
      hand, not from cron: it checks each logged batch reproduces through the file carrying its
@@ -506,7 +506,7 @@ inside its group; §8 restates each open one as a plain question.
      (`--versions`) and lists the settled cells with no log rows. The first read (live-gap-2 E5, the
      games of 10-05 → 10-17 inside the 10-18 matrices) flagged 11 of 15 NFL and NHL cells; the
      classification is [live-gap-2](live-gap-2.md) §4.3. Its two builder mismatches are repaired in
-     `prediction/scoring.py`: serving zeroes ±inf as training does (which also clears the WNBA `Team
+     `model/serve.py`: serving zeroes ±inf as training does (which also clears the WNBA `Team
      BLK_RATIO` rows), and builds each offer's row as of its game date, one pass per date. What is
      left is timing (I6f); the data gap, production's zero NFL FTN/PFR columns, is fixed (live-gap-2 §8 ask 5).
   2. **I6g version-age test** (pre-registered; a cadence change only if it confirms). `meditate`
@@ -702,8 +702,8 @@ eras.
   nightly precompute's ranking column now zeroes it, so such legs only reach the sim through the
   floor sampling weight). Owner call whether the sim should mirror the board's cap.
 - The orphans left in `analysis.py` after the retirement (`backfill_crps`, whose caller was
-  already archived, the CRPS helpers reachable only through it, and `reconstruct_prob`) are in
-  `src/deprecated/analysis_flat_odds.py` (decision 61). `analysis.py` is 581 lines; the natural
+  already archived, the CRPS helpers reachable only through it, and `reconstruct_prob`) went to
+  `src/deprecated/` (decision 61), deleted with it on 2026-12-01. `analysis.py` is 581 lines; the natural
   split is outcome resolution / profit-sim precompute / scoring rules.
 - Lab › Diagnostics' interval-coverage panel calls `compute_coverage` per row, uncached, twice
   (overall, then per league): ~4 minutes per rerun on the default 90-day window (158k

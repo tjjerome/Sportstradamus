@@ -1,0 +1,177 @@
+# Lane brief — three pillars: consensus, model and simulation, blended; game lines
+
+> Status: ACTIVE (opened 2026-12-01). Built 2026-12-01 (the preparation): each pillar in its
+> own package, the blend's simulation term, and the team-market seams through the scrape,
+> scoring, entry search, ledger and dashboard, dormant until rows arrive and scarred in the UI.
+> Next, from 2026-12-04 (owner): the simulation and the team-market pricer, then §6 in order.
+
+## 1. Mission
+
+Every offer is priced from three pillars, the sportsbooks' consensus, the LightGBMLSS models
+and a game simulation, blended by one fit that weighs each pillar by its record on settled
+posted picks: the technique behind the board's Win % ([profit-engine.md](profit-engine.md)
+§5.1). Game lines (spread, total, moneyline, team totals, first-half and period lines) join
+the player props on the board, in the entry search and on the slip.
+
+## 2. Read first (in order)
+
+1. [profit-engine.md](profit-engine.md) §5.1: the EV fit this lane extends (its form, prior,
+   strata and the no-evidence price). Not restated here.
+2. §3 to §6 of this brief.
+3. `src/sportstradamus/simulation/__init__.py` (the simulation's contract, in its docstring),
+   `blend/ev_stamp.py`, `blend/live_fit.py`, `prediction/scoring.py` (`score_team_offers`)
+   and `prediction/team_legs.py`.
+4. [docs/underdog_api.md](../underdog_api.md): the team and match lines' payloads (which side
+   the Over slot is, and the handicap's sign).
+
+## 3. Locked decisions (owner, 2026-12-01)
+
+1. Predictions are a blend of three pillars: the consensus line, the LightGBMLSS models and a
+   game simulation, weighted by past performance as Win % already is.
+2. Each pillar lives in its own package (`consensus/`, `model/`, `simulation/`); they meet only
+   in `blend/`. `training/` and the distribution modules (`skew_normal.py`,
+   `skew_normal_centered.py`, `double_poisson.py`, `hurdle.py`) stay where they are: every
+   served pickle references those module paths.
+3. Game lines, first-half picks included, join the offerings.
+4. A game line mixes with player legs in one entry. In the owner's words: "Underdog refuses a
+   game line unless a player of both teams is selected. You can pick two players on opposing
+   teams and a game line for their game and have it be valid. There will be no correlation
+   across games. Build the search with empty correlations and that constraint. It should
+   work fine once the correlation engine is extended to include game lines."
+5. `src/deprecated/` is gone: code with no caller is deleted, and git is the archive.
+
+## 4. The pillars and the blend
+
+| Pillar | Package | Stamps (the chance of the `Bet` side at the offer's line) | Today |
+|---|---|---|---|
+| Consensus | `consensus/` (`book_consensus`, `book_stamp`) | `Book Prob`, with `Book Mean`, `Book Count`, `Book Class`, `Book Observed At` | live; no game line yet (§6.4) |
+| Model | `model/` (`serve`, `model_prob`, `book_quotes`, `offer_records`, `feature_log`) | `Win Prob`, with the model's fields (`Projection`, `Model EV`, …) | live on player markets; NaN on a line no model prices |
+| Simulation | `simulation/` | `Sim Prob` | the hook: NaN on every offer |
+
+`blend/ev_stamp.stamp_records` stamps the pillars in turn (books, then
+`simulation.stamp`), then `blend/live_fit.score` prices each record (`Fit Prob`,
+`Fit Prob Low`, `EV`) and `live_fit.picks` flags the board's picks. Every column rides to
+`current_offers` and history.
+
+The fit gives each pillar one term: `w_book`, `w_model` (`w_fb` on a withheld cell's book
+stand-in) and `w_sim`, beside the app's own price (`a1`). A pillar that did not price an offer
+adds zero to it, and a term no row feeds is never fitted (NaN in the table), so the simulation
+earns weight only from settled live picks it priced, against the prior toward zero. The fit
+runs per league, app, book class and market level (§5): team lines never share weights with
+player props, and a stratum without `MIN_FIT_LEGS` settled legs prices at the app's fair price.
+
+Adding a pillar: its package, a `stamp` that returns its column, one entry in
+`live_fit.PILLAR_PROBS`, its term last in `live_fit.TERMS` (a stored table's covariance
+follows that order), its column in `history_schema.DECISION_COLS`, and its call in
+`stamp_records`.
+
+## 5. Game lines through the pipeline
+
+`Market Level` says what a line is about. Underdog's scraper stamps it from the appearance
+type and the line's options (`books/underdog.py:_ud_offer`); Sleeper posts player lines only.
+
+| `Market Level` | What the line is about | `Player` | Over / Under slot |
+|---|---|---|---|
+| `player` | a player's stat | the player | higher / lower, yes / no |
+| `team` | one team's stat (team total, team TDs) | the team | higher / lower, yes / no |
+| `matchup` | a pick between the teams (moneyline, spread, 1H / F5 / period versions) | home team | home / away |
+| `game` | a game-wide stat (game total, period total) | home team | higher / lower, yes / no |
+
+A history file or snapshot written before the column existed reads its rows as `player`
+(`helpers/io.read_history`, the dashboard's `_OFFER_DEFAULTS`): exact, since no team line was
+ever recorded.
+
+The path of a non-player line:
+
+1. `prediction/scoring.py:process_offers` archives every line, then hands the non-player
+   offers to `score_team_offers(league, markets, platform)`. It returns no record today.
+2. Its records are stamped and blended with the players' (§4).
+3. The entry search (`prediction/correlation.py` with `prediction/team_legs.py`) gives each
+   non-player leg a slot (`TEAM` for team and matchup lines, `GAME` for game lines; no
+   position), keeps a game's lines out of one entry, caps a game's lines in the pool, and
+   admits a line only beside a player of each team in its game. Every pair with a team leg
+   prices at ρ = 0 until a pair table names the `TEAM` / `GAME` roles. No model scores a
+   line, so an entry's model chance (`parlay.GameArrays.p_model`) takes the line's
+   `Fit Prob`: the `Model EV` of an entry holding a line is part model, part blend.
+4. Stories read player legs only; the paper ledger skips an entry with a non-player leg until
+   `reflect` grades team lines (§6.6).
+5. The dashboard shows it through `leg_schema.leg_label`, the Board's Markets control
+   (All / Players / Teams) and the scars of §6.9; a field no pillar wrote reads "—".
+
+**The record a pricer returns** has `offer_records.SCORED_RECORD_COLS`, as a player's: `Player`,
+`Team`, `Opponent`, `Market` (the raw label, e.g. `match spread`), `Market Level` and `Line` as
+the scraper keyed them; boosts scaled as `finalize_records` leaves them; `Bet` chosen by the
+pricer; `Win Prob` the model's chance of that side or NaN (then `Model Version` NaN); the
+model-only fields (`Projection`, `Model EV`, `Standalone Prob`, `Kelly`, distribution
+parameters) NaN; `Push Prob` for an integer line.
+
+## 6. Friday plug-in list (owner)
+
+Each item names where it plugs in. The scars of item 9 flip by themselves when rows arrive.
+
+1. **The simulation**: the body of `simulation.stamp`, under the contract in its docstring
+   (budget, refits in `reflect` or `meditate`, deep-dive distributions through `persist`).
+   To grade its predictive offline, `training/scorecard.py`'s `ComponentSum` family scores a
+   family-free predictive from six persisted endpoints per row (`SUM_CDF`, `SUM_PMF` at the
+   outcome, `SUM_Q10`/`Q25`/`Q75`/`Q90`), which simulated draws give directly.
+2. **The team-market pricer**: the body of `prediction/scoring.py:score_team_offers`,
+   returning records as §5 says.
+3. **Names**: team markets in `stat_map.json` and `market_display.json`. Until then a label
+   reads as its slug (`match spread` → "Spread"), so a game total reads "Points".
+4. **Book game lines**: the archive keeps no game-line ladder (`set_team_books` stores `ev`
+   only), so `book_stamp` cannot price a game line; no spread market is stored and no `_h1`
+   market is requested from the Odds API.
+5. **Team codes**: Underdog's lobby codes for some teams (NBA `NY`, `SA`, `LA`) differ from
+   the stats' and the books' (`NYK`, `SAS`, `LAC`); `helpers/text.py:ABBR_MAP` holds none of
+   these, and the archive title-cases Underdog's team entities. Normalize before joining a team
+   line to book quotes or `teamlog` results.
+6. **Grading**: `analysis._resolved_actual` reads the player gamelog, so a team line stays
+   pending. `teamlog` holds final scores; no period score is stored anywhere (first-half lines
+   need a source). With grading in place: let a non-player row with no `Win Prob` through
+   `realized.settled_offers`, make `live_fit.fit` skip a stratum whose design has no column
+   (an even-payout line with no book, model or simulation price; the complexity gate counts
+   that branch), and lift the ledger's skip (`strategies/ledger.py:_platform_candidates`).
+7. **Correlation**: pair-table cells for the `TEAM` / `GAME` roles; a side-free `game` scope
+   in `correlation._model_corr_map` and `training/pair_fit.settled_pairs`; a team branch in
+   `pair_fit` reading archive lines and `teamlog` results; the role-free pair fallback
+   (`pair_correlation.correlation`) limited to player legs; team keys in `banned_combos.json`
+   where Underdog reprices a team × player pair.
+8. **Stories** that tell a game line's side of the night (they read player legs only today).
+9. **Scars** flip when their rows exist: the Board's "◈ Game lines — coming" (Markets on
+   Teams with no line on the board), the Games page's game-lines panel (the book's total,
+   spread and favourite until the game's lines arrive, `dashboard/components/game_lines.py`),
+   "◈ Team stars — coming" under the constellation (`slip_builder`), and the deep dive's
+   "◈ Game simulation — coming" where a line's projected distribution goes.
+
+## 7. Acceptance
+
+A pillar or a pricer is judged as CLAUDE.md's "Judging model changes" says: by its error on
+the priced population (posted lines at their posted price), with intervals that resample whole
+game dates, then by the scoreboard ([profit-engine.md](profit-engine.md) §5.2, §7). The blend
+needs no separate gate: a pillar's weight is what its settled picks earned. Before the
+simulation's first push, replay it on settled game dates (`live_fit.walk_forward` over history
+rows that carry its `Sim Prob`) and read `w_sim` and the replay's return against the control.
+
+## 8. Where things live
+
+| Path | What |
+|---|---|
+| `src/sportstradamus/consensus/` | `book_consensus` (the weights behind `Book Prob`, refit nightly), `book_stamp` |
+| `src/sportstradamus/model/` | `serve.score_league` and `archive_markets`, `model_prob`, `book_quotes`, `offer_records` (`SCORED_RECORD_COLS`), `feature_log` |
+| `src/sportstradamus/simulation/__init__.py` | `COLS`, `stamp` |
+| `src/sportstradamus/blend/` | `live_fit` (`TERMS`, `PILLAR_PROBS`, `fit`, `score`, `picks`, `walk_forward`), `ev_stamp` (`stamp_records`, `EV_STAMP_COLS`) |
+| `src/sportstradamus/prediction/scoring.py` | `process_offers`, `score_team_offers` |
+| `src/sportstradamus/prediction/team_legs.py` | how a non-player leg differs in the entry search |
+| `src/sportstradamus/leg_schema.py` | the stored leg (`level`) and `leg_label` |
+| `src/sportstradamus/dashboard/components/game_lines.py` | the Games page's game lines, or their scar |
+| `tests/golden/fixtures/team_leg_records.json` | one team, one matchup and one game record the engine and dashboard tests share |
+
+## 9. Working rules and traps
+
+- Player output stays byte-identical until a team row exists: rehearse prod's board before an
+  engine or dashboard push ([pair-correlation.md](pair-correlation.md) §7 names the scripts).
+- Imports run `prediction` → `blend` → {`consensus`, `model`, `simulation`}; `model` never
+  imports `prediction`, and `prediction/__init__.py` stays a docstring (its re-exports closed
+  an import cycle through `training`).
+- A pickle names its module path: never move `training/` or a distribution module.
+- The correlation key is `Player|Market|Bet`, with no line: two lines of one market share it.

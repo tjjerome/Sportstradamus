@@ -328,7 +328,7 @@ claimed on later dates only. The live-gap-2 lane sends by league on KEEP
 ### The rung book leg (`book_leg: "rung"`, X3)
 
 A cell whose `stat_meta.json` entry carries `book_leg: "rung"` prices its book leg from the
-sportsbooks' raw ladder rungs at the offered line (`prediction/book_quotes.py:apply_rung_book_leg`,
+sportsbooks' raw ladder rungs at the offered line (`model/book_quotes.py:apply_rung_book_leg`,
 read by `Archive.get_ladder_rungs`, each sportsbook's latest poll, the DFS boards excluded) instead
 of the decoded composite EV: `Market EV` is the rungs' mean over-probability (exact rung, else a
 logit interpolation between the bracketing rungs, at least two sportsbooks), `Market Projection`
@@ -389,20 +389,14 @@ holdout-blind, and a confirm's harm guard reads its canonical refit's test half,
 would have trained on. A knob cell's kept pick therefore serves its 70 % fit until its next
 knob-on retrain (the weekly `meditate` or a send retrain).
 
-### The books'-lean paper test (`admin books-lean`, report only)
+### The books'-lean paper test (X2, closed)
 
-`sportstradamus admin books-lean` (`scripts/books_lean.py`) grades a model-free paper rule on the
-settled legs since `COUNT_ONCE_FROM`: where the sportsbooks' rungs at the posted line, as of the
-leg's scoring, lean .55–.65 to a side, take that side at the payout the app posted for it
-(`Payout Over` / `Payout Under`); rare-outcome cells sit out. Each look appends one row per stratum
-(arm × platform × league group) to `data/training/books_lean_looks.parquet`, with the date-block
-lower bound of the excess over break-even and an anytime-valid normal-mixture confidence sequence,
-both at the stratum's α (.10, tightest at 1,000 legs; the three secondary arms Bonferroni-split).
-Pre-registered in `docs/archive/researcher_model_class_and_edge.md` (X2): accept at 1,000 legs over
-60 dates with the lower bound above 0, or the sequence above 0 at any look; kill when the sequence
-sits below 0 or 400 legs hit .53 or less. Never a serving rule. Closed by the owner on 2026-11-11
-after look 1, which killed by construction (the apps' shade covers the books' lean); the command
-stays for a hand read: [handoffs/live-gap-2.md](handoffs/live-gap-2.md) §5 item 5.
+A model-free paper rule on settled legs: where the sportsbooks' rungs at the posted line, as of the
+leg's scoring, lean .55–.65 to a side, take that side at the payout the app posted for it.
+Pre-registered in `docs/archive/researcher_model_class_and_edge.md` (X2); never a serving rule.
+Closed by the owner on 2026-11-11 after look 1, which killed by construction (the apps' shade
+covers the books' lean): [handoffs/live-gap-2.md](handoffs/live-gap-2.md) §5 item 5. Its command,
+`admin books-lean`, was deleted on 2026-12-01; git history holds it.
 
 ### The money table and the EV fit (`admin play-replay`, report only)
 

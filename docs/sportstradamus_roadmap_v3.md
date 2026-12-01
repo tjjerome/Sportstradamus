@@ -80,13 +80,14 @@ an exception. A session works one lane and reads that lane's brief.
 | `model-track` | Profit-first: beat the DFS apps/mispriced books live (WS-1) + standing breadth harvest → D3/D5 + MLB/NHL post-GO grind (WS-2); the lead lane | ACTIVE | — | [model_improvement_track.md](handoffs/model_improvement_track.md) |
 | `profit-engine` | Recommendations that pay: every pick rule scored in money, one EV fitted on settled posted picks leading ranking and stakes, same-game stacks priced against the app's own payout, a money test for `main`, and model work aimed at what the app's price lacks | ACTIVE | — (step 0, phases 0 and 1 built; phase 2, the engine reads EV, built but for cross-game entries on the board and entries graded in money, which are next) | [handoffs/profit-engine.md](handoffs/profit-engine.md) |
 | `pair-correlation` | A pair table for every league: same-game entries priced from one table fitted at posted lines and keyed by each leg's role, with what is specific to two players read from play-by-play | DONE (closed 2026-11-30; every league's table built and served on one fit, the per-team tables and the NFL's first form retired) | — | [handoffs/pair-correlation.md](handoffs/pair-correlation.md) |
+| `three-pillars` | Every offer priced from three pillars (sportsbook consensus, LightGBMLSS models, a game simulation) blended by the EV fit, and game lines (first half included) on the board, in the entry search and on the slip | ACTIVE (opened 2026-12-01; the preparation is built: pillar packages, the simulation term, line seams dormant and scarred; the simulation and the team-market pricer are next) | — | [handoffs/three-pillars.md](handoffs/three-pillars.md) |
 | `nfl-ship15-recovery` | NFL back to ≥15/20 honest ships after the FantasyPoints bump re-rolled every verdict; passing / rushing / receiving yards, the two yards combos and targets mandatory | OPEN (count goal met: the seven `stat_meta` flips committed `8dfbe48c` 2026-10-10, the NFL rebuilt and retrained 2026-10-15, those models on production since 2026-10-16 (honest-receipts decision 70); passing yards withheld — next step is FantasyPoints feature design) | owner decisions in the brief §6 | [handoffs/nfl-ship15-recovery.md](handoffs/nfl-ship15-recovery.md) |
 | `sim-bettor-ledger` | Pre-registered paper-trading ledger + circuit breakers | ACTIVE | — (stages 1–2 live from cron; stage 3 analytics + circuit breaker next) | [handoffs/sim-bettor-ledger.md](handoffs/sim-bettor-ledger.md) |
 | `sleeper-parity` | Full Sleeper decision-layer parity | QUEUED (stages 0–4 merged to `devel` 2026-07-14, `b9f8a95e`; stage 5 live soak open, its acceptance `sportstradamus bet pickem --platform sleeper` output on live slates (owner, 2026-10-16); blocks nothing) | — | [handoffs/sleeper-parity.md](handoffs/sleeper-parity.md) |
 | `parlay-dependence` | Copula on PIT residuals — biggest product-EV lever | BLOCKED (on: D3; same-game stack pricing against the app's payout runs in `profit-engine` phase 3) | D3 | [handoffs/parlay-dependence.md](handoffs/parlay-dependence.md) |
-| `dfs-products` | New bet-type decision engines: game-line combos (verify-first) + Underdog Ladders + alt-line hardening | ACTIVE | — (stage 0 near-done; 1 retired; 2a/2b/2c/5 startable — stage 5 never interleaves with `parlay-dependence`, §5; stage 4 owner go/no-go) | [handoffs/dfs-products.md](handoffs/dfs-products.md) |
+| `dfs-products` | New bet-type decision engines: Underdog Ladders + alt-line hardening (game lines moved to `three-pillars` 2026-12-01) | ACTIVE | — (stage 0 near-done; 1 retired; 2a/2b/2c startable) | [handoffs/dfs-products.md](handoffs/dfs-products.md) |
 | `mlb-nhl-activation` | Activated both leagues (D1/D2 = GO); post-GO grind runs in model-track WS-2; brief keeps the per-league detail | DONE (absorbed: model-track WS-2) | — | [archive/mlb-nhl-activation.md](archive/mlb-nhl-activation.md) |
-| `dashboard-ux` | Narrative-first dashboard: surfaces, slip builder, receipts, celestial skin, phone loop | DONE (closed 2026-09-11; the §5b UI scars flip on behind dfs-products, spec §8) | — | [archive/dashboard-ux.md](archive/dashboard-ux.md) |
+| `dashboard-ux` | Narrative-first dashboard: surfaces, slip builder, receipts, celestial skin, phone loop | DONE (closed 2026-09-11; the §5b UI scars flip on behind dfs-products and three-pillars, spec §8) | — | [archive/dashboard-ux.md](archive/dashboard-ux.md) |
 | `bestball-2027` | Draft products for the 2027 season | BLOCKED (on: D4) | D4 | [handoffs/bestball-2027.md](handoffs/bestball-2027.md) |
 | `low-weight-models` | Repaired the model legs hidden behind a floor blend weight; its criterion (free `w ≥ 0.3` + 6/6 gates) is retired | CLOSED 2026-11-24 (rule PR-1 picks a priced cell's recipe on the rows we price, no weight floor: [ship_gate.md](ship_gate.md) "Recipe choice on priced rows"; the record keeps the census and three unchecked owner packets) | — | [handoffs/low_weight_models.md](handoffs/low_weight_models.md) |
 | `hygiene-closeout` | Triage, calibration re-run, drift fixes, recurring checks | ACTIVE | — | [handoffs/hygiene-closeout.md](handoffs/hygiene-closeout.md) |
@@ -144,8 +145,13 @@ flowchart LR
         DP2a["S2a Sleeper alt-line de-vig (startable)"]:::sonnet
         DP2bc["S2b/2c ladder + alt-line snapshot columns"]:::sonnet
         DP3["S3 Ladders QMC pricer + DeepScore"]:::opus
-        DP4["S4 game-line combo engine (conditional)"]:::opus
-        DP5["S5 correlation-engine integration"]:::sonnet
+    end
+
+    subgraph TP["three-pillars"]
+        TP0["Prep: pillar packages, simulation term, line seams (built)"]:::opus
+        TP1["Simulation pillar + team-market pricer"]:::fable
+        TP2["Line cells in the pair table (was dfs-products S5)"]:::opus
+        TP0 --> TP1 --> TP2
     end
 
     subgraph PD["parlay-dependence"]
@@ -159,7 +165,6 @@ flowchart LR
     end
 
     subgraph HG["hygiene-closeout"]
-        HG1["S1 deprecated triage"]:::sonnet
         HG23["S2 calibration re-run (owner-assisted) + S3 recurring sweeps"]:::haiku
     end
 
@@ -173,27 +178,22 @@ flowchart LR
     D4{"D4 start bestball-2027 (~Nov 2026)"}:::owner
     D5{"D5 declare Ship-90"}:::owner
     D6{"D6 ledger policy sign-off"}:::owner
-    GL{"stage-4 go/no-go (B7-P4 packet)"}:::owner
     D7["D7 real-stake scaling (outside repo)"]:::ext
 
     MT0 --> D3
     MT0 --> D5
     SP14 --> D3
     SP14 --> DP2bc
-    SP14 --> DP5
     D3 --> PD14
     PD0 -.-> PD14
     DP0 --> DP3
-    DP0 --> GL
-    GL --> DP4
     SBL0 --> D6
     D6 --> SBL14
     SBL14 --> D7
-    HG1 --> BB
     D4 --> BB
     HG23 -. "calibration baseline" .- PD14
     DP2bc -. "coordinate columns" .- DU
-    PD14 -. "never interleave (§5)" .- DP5
+    PD14 -. "never interleave (§5)" .- TP2
 
     subgraph LEG["Legend — recommended agent tier"]
         L0["Haiku — mechanical / soaks / sweeps"]:::haiku
@@ -210,9 +210,10 @@ Everything not listed here is pivot-free.
 
 1. File serialization on the joint-pricing surface — **operational, not
    architectural** (the import graph is acyclic; the risk is two lanes editing
-   the same files): `parlay-dependence` and the `dfs-products` stages that
-   touch `prediction/joint.py` + `correlation.py` Σ assembly (ARCHITECTURE
-   §Stable Seams), `payouts.py` or `training/correlate.py` never interleave.
+   the same files): `parlay-dependence` and `three-pillars`' pair-table work
+   for lines (its §6.7, formerly `dfs-products` stage 5), which touch
+   `prediction/joint.py` + `correlation.py` Σ assembly (ARCHITECTURE §Stable
+   Seams) or `payouts.py`, never interleave.
    `sleeper-parity`, the third lane on that surface, merged its code stages
    first (`b9f8a95e`, 2026-07-14). Import-only / new-module / ingestion / docs
    stages are pivot-free.
@@ -228,8 +229,8 @@ Everything not listed here is pivot-free.
 
 **Critical path:** none today. `sleeper-parity` merged its code stages
 2026-07-14 (`b9f8a95e`) and blocks nothing: D3 is the owner's call once its
-§7 inputs hold, and `dfs-products` 2b/2c/5 are startable, stage 5 never
-interleaving with `parlay-dependence` (constraint 1).
+§7 inputs hold, `dfs-products` 2b/2c are startable, and `three-pillars`' line
+cells never interleave with `parlay-dependence` (constraint 1).
 
 ### Seasonality (advisory — best windows, never a schedule)
 
@@ -325,6 +326,7 @@ sketches live in the archived v2.
 
 ## Changelog
 
+- 2026-12-01 — three-pillars lane opened (§4 row, §4.1 nodes); dfs-products' game-line stages 4–5 moved to it and the stage-4 go/no-go gate retired by the owner's call; §5 constraint 1 re-cut; hygiene S1 node gone (`src/deprecated/` deleted).
 - 2026-10-16 — constellation-art DONE, brief archived; reachability sub-lane closed (code kept), brief archived; sleeper-parity stage 5 acceptance = `bet pickem --platform sleeper` on live slates; NFL row: retrained models on production.
 - 2026-10-16 — trued to git: sleeper-parity merged (`b9f8a95e`) → no critical path, §5 constraint 1 re-cut, constraint 3 met, stage 5 acceptance needs re-scope; honest-receipts / story-balance / nfl-ship15 / ledger / dfs-products rows trued; seven closed briefs → `docs/archive/`; §3 CLI names; §4 sub-lane note.
 - honest-receipts briefs back: R1 trust layer KILL; R2 pricer sound, legs fail (I5 = payout-truth refresh); R3 skews ≤0.7 pp of 12.5 pp selected-tail gap, rest = selection w/ little at-market info → I6 = model information (feature log, version-age test, as-of inputs); `admin tail-scorecard` diagnostic added; §4 row trued.

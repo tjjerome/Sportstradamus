@@ -72,7 +72,7 @@ league; the live instruments (§6) read the fixed versions over a stable window;
    where it disagrees most. `ship graduation` reads every served NFL cell `demoted` (0 graduated, 10
    demoted) on the 10-15, 10-18 and 10-21 live-metrics files: the verdict predates the campaign and
    scores the 09-27 / 10-03 / 10-15 versions; the 10-18 versions' own 30-day read lands about 11-17.
-5. **What serving persists.** `prediction/feature_log.py` writes one row per scored player, game
+5. **What serving persists.** `model/feature_log.py` writes one row per scored player, game
    and platform with the frame fed to the model, the decision-time book leg (`Quote Over Prob`, `Quote
    EV`), the raw outputs and the pre-blend projection; partitions older than `FEATURE_LOG_RETENTION_DAYS`
    (400 since week 1, 30 before) are deleted at the end of `prophecize`. `scripts/sync_from_prod.sh` pulls
@@ -140,8 +140,8 @@ populations and Holm family that §3 pins.
 
 | item | where | status |
 |---|---|---|
-| Feature-log retention | `prediction/feature_log.py` | done: `FEATURE_LOG_RETENTION_DAYS` 30 → 400 (~5 MB a day; production has 13 GB free) |
-| History columns | `history_schema.py`, `prediction/model_prob.py`, `prediction/offer_records.py`, `prediction/cli.py` | done: the six columns in §2 fact 5, offer-level and never backfilled. `First Scored At` is the stamp of the key's first stored row: a re-score keeps it and a key stored before the column stays NaN. `persist.py` needed no change; its allow-list keeps the six out of `current_offers` |
+| Feature-log retention | `model/feature_log.py` | done: `FEATURE_LOG_RETENTION_DAYS` 30 → 400 (~5 MB a day; production has 13 GB free) |
+| History columns | `history_schema.py`, `model/model_prob.py`, `model/offer_records.py`, `prediction/cli.py` | done: the six columns in §2 fact 5, offer-level and never backfilled. `First Scored At` is the stamp of the key's first stored row: a re-score keeps it and a key stored before the column stays NaN. `persist.py` needed no change; its allow-list keeps the six out of `current_offers` |
 | Prior model files | `training/prior_models.py` | done: 14 → 400 days on the dev box |
 | Test-set dumps per version | `training/prior_models.py` (`keep_prior_model`, called from the dump path) | done as flat files, `data/test_sets/prior/{LEAGUE}_{market}__{version}.csv.gz`, not `prior/<version>/` folders: one glob prunes both prior folders, the name joins a test set to its pickle, and no `*.csv` glob over `test_sets/` matches it |
 | Dev-side sync | dev crontab | done: weekly, Monday 06:30 CDT; the line and its keep-the-newest-3-backups rule live in [OPERATIONS.md](../OPERATIONS.md) |
@@ -190,7 +190,7 @@ verdicts, E5's is below:**
   a timing gap (as-of game lines or quotes) routes to I6f. No retrain.
   Result: 11 of 15 cells flag (NHL points, assists, goals, shots, hits, skater and goalie fantasy; NFL
   receiving yards, tds, rushing yards, yards). The two builder mismatches are repaired in
-  `prediction/scoring.py`: serving fed ±inf where training holds 0 (a 0-target game's yards per target),
+  `model/serve.py`: serving fed ±inf where training holds 0 (a 0-target game's yards per target),
   and built every row as of the run's date where training builds it as of the game's (NFL tds: 64 % of
   its gap); each game date is now its own pass. The data gaps are production's NFL FTN/PFR-fed columns,
   0 on every 2026 row until the ingest fix of §8 ask 5, and dev's NHL game lines, defaulted on 72
@@ -377,7 +377,7 @@ Mechanisms are tested now on the data in hand (§4); live data grades the fixes.
 | candidate | verdict | why |
 |---|---|---|
 | Instrumentation (§4.2) | do now | no model change, no clock reset |
-| Serve-side parity repairs (E5) | done in week 1: ±inf zeroed, features built as of each game date (`prediction/scoring.py`) | serve-side, no retrain; E5's FTN/PFR data gap is fixed (§8 ask 5), its timing gaps are I6f |
+| Serve-side parity repairs (E5) | done in week 1: ±inf zeroed, features built as of each game date (`model/serve.py`) | serve-side, no retrain; E5's FTN/PFR data gap is fixed (§8 ask 5), its timing gaps are I6f |
 | Train fraction / refit on all (H1) | not a lever | E1: no cell's forward Brier moved (0 of 5) |
 | Blind confirm walk (H2) | built in week 2; started 10-29 10:12 CDT on the served NFL + NBA cells (48 h cap) | protocol; changes no served probability by itself |
 | Book-leg levelling (H3, I6d) | re-read adopted, built, its decode table fit and the matrices re-injected in week 2; the deciding read failed on three cells the diagnosis traces to book level, so the retrains wait on the owner (§5) | H3 holds: offline skill on the count cells is the training book leg's level error, and NHL's priced rows show the same; the brief traced it to two defects (§5) |
@@ -402,7 +402,7 @@ Mechanisms are tested now on the data in hand (§4); live data grades the fixes.
    them. Packet: the lane folder's `e2/PACKET_E2.md` (answered 2026-10-23: yes, all four leave `devel`
    serving, so the board prices their quoted props at the book consensus. Their pickles left
    production's models folder at 16:14 CDT, record and undo line in the lane folder's `pull/`; a withheld
-   cell now serves the book consensus instead of leaving the board (`prediction/scoring.py::match_offers`);
+   cell now serves the book consensus instead of leaving the board (`model/serve.py::match_offers`);
    the four `withheld` flips in `stat_meta.json` are the owner's. No sportsbook prices NFL fantasy points,
    so its props, about 200 Sleeper rows a board, left the board with the pickle (`pull/after_pull_board.txt`):
    it stays off, owner 10-27).

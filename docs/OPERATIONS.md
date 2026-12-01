@@ -27,7 +27,7 @@ names, and the constant stands. To force a gamelog update in the offseason, set
 `SPORTSTRADAMUS_FORCE_UPDATE=1`.
 
 Pre-season is never priced: a game dated before the feed's opening night for its
-league is archived and not scored (`_in_season_markets` in `prediction/scoring.py`).
+league is archived and not scored (`_in_season_markets` in `model/serve.py`).
 A new NBA season reads the newest earlier `player_data/NBA/nba_players_<season>.csv`
 seed, with a warning in the log, until `ctg-fetch` writes that season's own file
 (or the export is dropped in by hand).
@@ -367,9 +367,6 @@ Quick checks when collection or serving looks wrong:
   2.3 hours a season, about 7 hours for the 7,400 games of 2024-26), writing the gamelog after
   each season; a stopped run resumes in the season it stopped in. On prod, run it while MLB is out
   of season or in a gap with no `prophecize`.
-- **Poisoned odds rows**: `sportstradamus admin sweep-runaway-odds`
-  (dry-run; add `--apply` after review). Follow with `meditate --league <LG>` so
-  `fit_book_weights` refits off the cleaned archive.
 - **Withheld cell still serving**: the dev box's `meditate` prunes withheld
   pickles, and the next full `scripts/sync_to_prod.sh` removes them from prod
   (`--league` never deletes); a volume denominator in `VOLUME_STATS` keeps its

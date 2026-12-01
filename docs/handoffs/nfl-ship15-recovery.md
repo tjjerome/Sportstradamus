@@ -354,7 +354,7 @@ on every board and need nothing. Interceptions is the owner's lowest-priority ce
    2026-09-27 06:09 CDT; receiving yards back to `devel` in `34fbdcb4` after the floor-20k
    retrain), which put the remaining eight on the fresh lane: `ship sweep --league NFL --confirm`
    auto-ships a withheld cell on a clean 6/6. Serving never reads a withheld cell's model: its offers
-   serve the book consensus whether or not its pickle is on disk (`prediction/scoring.py::match_offers`;
+   serve the book consensus whether or not its pickle is on disk (`model/serve.py::match_offers`;
    until 2026-10-23 a pickle on disk blanked the market); a dev
    `meditate` prunes a withheld cell's pickle and `sync_to_prod.sh` mirrors `models/` with
    `--delete`.
@@ -476,7 +476,7 @@ on every board and need nothing. Interceptions is the owner's lowest-priority ce
    one, while no NBA matrix holds a `pickem` row. The WNBA's rebuild follows honest-receipts
    asks 7 and 14.
 10. **A pick'em composite hides its component sum at serve — recorded, no change proposed here.**
-    `prediction/book_quotes.py` anchors a combo's component sum on the composite's own direct
+    `model/book_quotes.py` anchors a combo's component sum on the composite's own direct
     quote whenever one exists, a pick'em-only one included, and the anchored quote then fails
     `_has_serving_support`. So once a platform's row for the composite is archived, the player
     has no book leg although the sum was admitted. It predates this lane, costs nothing while a

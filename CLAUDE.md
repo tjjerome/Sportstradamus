@@ -195,12 +195,14 @@ Do not undo that work:
   - Stats classes → `sportstradamus.stats`
   - Training pipeline → `sportstradamus.training`
   - Prediction pipeline → `sportstradamus.prediction`
+  - The pillars → `sportstradamus.consensus`, `sportstradamus.model`,
+    `sportstradamus.simulation`; their blend → `sportstradamus.blend`
   - Shared utilities → `sportstradamus.helpers`
-* **No commented-out code.** Delete it. If it might return, move it to `src/deprecated/`
-  with the archive header (see `src/deprecated/README.md`).
+* **No commented-out code.** Delete it; git history keeps it if it might return.
 * **No orphan methods.** Before finishing any work that removes a caller, grep for all
-  call sites of the affected method. Zero-caller methods go to `src/deprecated/`, not
-  into the next refactor's surprise pile.
+  call sites of the affected method. Delete a method left with no caller, with the tests
+  that only cover it, rather than leaving it to the next refactor's surprise pile. Git is
+  the archive: `git log --diff-filter=D -- <path>` finds deleted code.
 * **No magic numbers.** Named constants at module level with a one-line reason comment.
   See STYLE_GUIDE.md §9.
 * **Dashboard never touches the DuckDB archive.** The Streamlit dashboard reads
@@ -373,13 +375,17 @@ The old single-file modules no longer exist. Use these paths:
 | `Archive`, `Scrape`, `fused_loc`, `get_ev`, config dicts | `sportstradamus.helpers` |
 | `meditate` CLI, `report`, `correlate` | `sportstradamus.training` |
 | `train_market` | `sportstradamus.training.pipeline` |
-| `main` (prophecize) CLI, `model_prob`, `find_correlation` | `sportstradamus.prediction` |
+| `main` (prophecize) CLI, `process_offers`, `find_correlation` | `sportstradamus.prediction.cli`, `.scoring`, `.correlation` (the package `__init__` re-exports nothing) |
+| `model_prob`, `score_league` (the model pillar: LightGBMLSS serving) | `sportstradamus.model.model_prob`, `sportstradamus.model.serve` |
+| `stamp` (the simulation pillar's `Sim Prob`; NaN until it is built) | `sportstradamus.simulation` |
+| `is_line`, `same_subject`, `lines_allowed` (team, matchup and game lines in the entry search) | `sportstradamus.prediction.team_legs` |
 | `confer`, `get_props`, `get_moneylines` | `sportstradamus.moneylines` |
 | `get_ud`, `get_sleeper` | `sportstradamus.books` |
 | `posted_sides`, `play_record`, `entry_record` (the money tables) | `sportstradamus.plays` |
-| `fit`, `score`, `picks`, `walk_forward` (EV's fitted win chance, and the board's picks by it) | `sportstradamus.live_fit` |
-| `stamp`, `fill_history` (the sportsbooks' weighted consensus at an offer's line) | `sportstradamus.book_stamp` |
-| `fit`, `quote_weights`, `tables`, `refit` (the book weights behind that consensus) | `sportstradamus.book_consensus` |
+| `fit`, `score`, `picks`, `walk_forward` (EV's fitted win chance, and the board's picks by it) | `sportstradamus.blend.live_fit` |
+| `stamp_records` (every pillar's stamp, then the fit's price) | `sportstradamus.blend.ev_stamp` |
+| `stamp`, `fill_history` (the sportsbooks' weighted consensus at an offer's line) | `sportstradamus.consensus.book_stamp` |
+| `fit`, `quote_weights`, `tables`, `refit` (the book weights behind that consensus) | `sportstradamus.consensus.book_consensus` |
 | `correlation`, `tables` (the pair model: two legs' correlation by scope, role and market) | `sportstradamus.prediction.pair_correlation` |
 | `fit`, `fit_share_slopes`, `fit_link_slopes` (the pair model's tables from settled pairs) | `sportstradamus.training.pair_table` |
 
@@ -400,10 +406,13 @@ Full per-submodule breakdown is in docs/ARCHITECTURE.md §Package Map.
 3. **Training** (`training/`): `train_market` in `training/pipeline.py` builds feature
    matrices per market, tunes LightGBMLSS with Optuna, calibrates against bookmaker
    lines, and writes model pickles.
-4. **Prediction** (`prediction/`): `model_prob` loads trained models, `process_offers`
-   scores each offer for EV, `find_correlation` scores parlay legs, and `persist.py`
-   writes parquet snapshots (`current_offers`, `history`) the Streamlit
-   dashboard reads.
+4. **Prediction** (`prediction/`): `process_offers` sends a league's player lines to the
+   model pillar (`model/serve.score_league` → `model_prob`) and its team, matchup and game
+   lines to `score_team_offers` (the pricer's seam); `blend/ev_stamp.stamp_records` adds the
+   consensus and simulation pillars and the fit's `Fit Prob` / `EV`
+   ([docs/handoffs/three-pillars.md](docs/handoffs/three-pillars.md));
+   `find_correlation` builds the entries, and `persist.py` writes the parquet snapshots
+   (`current_offers`, `history`) the Streamlit dashboard reads.
 
 ### Core Class Hierarchy
 

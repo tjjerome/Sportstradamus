@@ -43,14 +43,15 @@ Platform taxonomy (binding for all display copy and slip logic):
 - Rivals legs are retired since 2026-09-10 (Underdog dropped the product); the H2H chip is gone.
 - Internal pipeline names (`contest_variant` in pickem emit/parquet) are unchanged; the taxonomy
   governs UI language and slip-engine rules only.
-- **Game lines are event-contract legs, not pick'em legs.** Underdog "Prediction Picks" and
-  Sleeper "Sleeper Markets" (Total / Spread / Moneyline) are CFTC event contracts at market
-  prices; on Underdog they combine with player picks only via a **Combo Entry** (contract +
-  fantasy picks, compounded payout). Product mechanics + engine live in
-  [handoffs/dfs-products.md](handoffs/dfs-products.md) §3/§6 — this doc owns presentation only
-  (§5b). Game lines get **no model** (book-implied probabilities — locked, dfs-products §4);
-  they are scarred into the UI (game-line rows on the Game board, team nodes in the
-  constellation, slip accepts them) and join the correlation engine at dfs-products stage 5.
+- **Game lines** (team totals, spreads, moneylines, game totals, first-half and period lines;
+  `Market Level` `team` / `matchup` / `game`) are pick'em legs on Underdog's lobby: an entry
+  holds one only beside a player of each team of its game (owner, 2026-12-01). They are priced
+  by the three-pillar blend like every leg, and their engine, pricing and Friday plug-ins live
+  in [handoffs/three-pillars.md](handoffs/three-pillars.md); this doc owns presentation only
+  (§5b), scarred (§8) until their rows arrive. Underdog "Prediction Picks" and Sleeper
+  "Sleeper Markets" are a separate product: event contracts at market prices that combine with
+  player picks only via a **Combo Entry** ([handoffs/dfs-products.md](handoffs/dfs-products.md)
+  §3).
 - **Ladders is a play type** (Underdog: 3–5 picks × 3 rungs, payout keyed to the lowest rung
   reached). Product names stay the DFS apps' own — Ladder, Combo Entry, game lines — in
   every voice; no prophecy-voice renames (locked,
@@ -64,8 +65,8 @@ into **Games** and the Pick'em tab retired, both owner-approved during the build
 | Surface | Job | Key content |
 |---|---|---|
 | **Tonight** (home) | "What's on tonight?" | Nebula game cards: matchup, tip-off urgency, the story engine's `game_headline` (the lead story's, quoted, with no side mark), the game's top EV, the game's pick count. Cards sort urgent first, then by the star prominence of the game's picks (per-league normalized), then pick count, then tip-off. Click → Games. |
-| **Board** | Cross-game shopping | Every offer in the Obsidian AG Grid (phone: card list), ranked by EV: `Move` line-movement spark, `Projection` (the served mean for the stat, in the line's units), Win % and EV (the fit), Consensus Edge; prophecy lenses (Picks, the default / All / Tonight / Sharp edges / Longshots / Contrarian / Consensus); the picks' record per league and kind; "+ slip" per row; detail dialog. |
-| **Games** | One matchup, fully told — and the slip editor | Platform + game picker → Total / Spread / Shape hero, the story menu (≤ 5 stories × Bankroll Builder / Shoot the Moon; opens on the slate's lead story, each labelled "Over-led · " / "Under-led · "), the constellation (click or tap stars to build; deeper / wider lenses; hover card with last five + movement), satellite and disliked-leg pickers, legs panel, Lock it in. |
+| **Board** | Cross-game shopping | Every offer in the Obsidian AG Grid (phone: card list), ranked by EV: `Move` line-movement spark, `Projection` (the served mean for the stat, in the line's units), Win % and EV (the fit), Consensus Edge; prophecy lenses (Picks, the default / All / Tonight / Sharp edges / Longshots / Contrarian / Consensus) and a Markets control beside them (All / Players / Teams); the picks' record per league and kind; "+ slip" per row; detail dialog. |
+| **Games** | One matchup, fully told — and the slip editor | Platform + game picker → Total / Spread / Shape hero, the game's lines (or their scar), the story menu (≤ 5 stories × Bankroll Builder / Shoot the Moon; opens on the slate's lead story, each labelled "Over-led · " / "Under-led · "), the constellation (click or tap stars to build; deeper / wider lenses; hover card with last five + movement), satellite and disliked-leg pickers, legs panel, Lock it in. |
 | **Receipts** | Prove it | Every number prices posted sides at the platform payout (`realized.settled_offers`), a prop whose line moved counted once for games from 2026-10-09. Hero: the model's recommended legs (edge ≥ 5% at the payout, payout ≤ 2.5×) — ROI / hit / model read / breakeven / avg payout / record — over an all-posted context row. Skeptic checks: CLV beat rate, Brier vs book, worst month (losers shown, never hidden). Realized-by-side panel (league / platform / cell / quote splits, edge captured), reliability panel by cohort, rolling accuracy against breakeven, precomputed strategy-sim grid + live Customize, **your slips** graded nightly. |
 | **Model Lab** (Diagnostics · EV Fit · Correlations · Training · Modifiers) | How the sausage is made | Per-cell health (model_stats + live metrics + lifecycle), calibration/diagnostics, the fit behind EV and every play's record (EV Fit), correlation heatmap from `corr_market_summary`, gate matrix, the modifier reconciler; deep-link target from every "market trust" line. |
 
@@ -156,11 +157,11 @@ brief's current phase.
   our de-vigged consensus beside it; divergence badge when the dfs-products B4 trigger
   fires. Provenance stated honestly: "market price, not model."
 - Combo Entry in the rail: fee-split EV breakdown (contract stake vs fantasy
-  reservation, compounded payout); correlation-aware combo EV appears only after
-  dfs-products stage 5; cash-out is not valued (lane brief §4).
-- Evidence chain for an event leg: no projected-distribution tab (no model);
-  shows consensus source, and price history once the line-movement snapshot covers event legs
-  (today it reads DFS player-prop ladders only).
+  reservation, compounded payout); correlation-aware combo EV appears only once the pair
+  table carries line cells (three-pillars §6.7); cash-out is not valued (dfs-products §4).
+- Evidence chain for a game line: the header, the case, the context strip and the Movement
+  tab; the simulation's distribution takes the projected distribution's place when it lands
+  (scar, §8); the player-model tabs never open on a line.
 
 **Alt-line markers** (Board + rail + Receipts):
 - Alt-line flag chip on any offer row whose `Alt Line` is true (flag already stamped
@@ -176,8 +177,8 @@ brief's current phase.
   primary colours, centre-anchored between the team clusters (locked, dfs-products §4).
 - Ladder picks render as one star per pick (no new mark grammar); rung detail lives in
   the hover card and rail only.
-- Edges to game-line stars appear only when player×game-line ρ exists (dfs-products
-  stage 5); until then game-line stars render edge-less.
+- Edges to game-line stars appear only when player×game-line ρ exists (the pair table's line
+  cells, three-pillars §6.7); until then game-line stars render edge-less.
 - Every star (main map, *deeper* and *wider* lenses) carries a thin green/red border
   for the model's own Over/Under call (`theme.GREEN`/`theme.RED`) — leg-type-agnostic,
   a grammar channel alongside fill/size/brightness (locked, DESIGN §4a).
@@ -241,7 +242,7 @@ Owned by the pipeline (canonical detail in code; this table is the UI's reading 
 | `data/training/feature_importances.csv` | existing, newly wired | deep-dive chip ranking |
 | `data/runtime/live_metrics_per_market.parquet` | existing, newly wired | market-trust lines, Model Lab |
 | `data/runtime/current_line_movement.parquet` (per-offer posted + fair line history) | new file (written by `prophecize`) | Board `Move` column, deep-dive Movement tab, Games hover card |
-| game-line offer rows (provenance=book-implied) in `current_offers` | later stage (dfs-products stage 4) | Game board rows, rail, §5b chips |
+| `Market Level` (player / team / matchup / game) and `Sim Prob` in `current_offers` | columns (three-pillars; line rows and `Sim Prob` values arrive with its §6) | Board Markets control, Games lines, deep dive, constellation, rail |
 | `Alt Line` flag column in `current_offers` | later stage (dfs-products stage 2c; `persist.py` `_OFFER_KEEP_COLS`) | §5b alt markers, Receipts split |
 | ladder entry/rung columns (new snapshot artifact) | later stage (dfs-products stage 3) | §5b Ladders views, Receipts per-rung grading |
 
@@ -254,19 +255,21 @@ Every scar renders a real panel with "coming" microcopy, feature-detects its dat
 the ambient-image slots (owner-sourced files, [art_assets.md](art_assets.md)), the ticket
 card's player headshots (§6), and the rail's pairing rules (§4).
 
-1. Game-line rows on the Game board + team nodes in the constellation — book-implied probs only
-   (**no modeling engine** — locked, [handoffs/dfs-products.md](handoffs/dfs-products.md) §4;
-   Combo-Entry mechanics live there §3); joins the correlation engine at dfs-products stage 5.
+1. Game lines ([handoffs/three-pillars.md](handoffs/three-pillars.md) §6.9): the Board's
+   "◈ Game lines — coming" (Markets on Teams), the Games page's game-lines panel, "◈ Team stars —
+   coming" under the constellation and the deep dive's "◈ Game simulation — coming"; each flips
+   when line rows (or `Sim Prob`) exist.
 2. Team marks — skipped by the owner, colours only ([art_assets.md](art_assets.md)).
 3. Optional free-LLM prose rewriter seam — documented only; templates are the contract.
 4. Ladders views (§5b) — flip on the ladder snapshot artifact (dfs-products stage 3).
 5. Alt-line markers + per-rung Receipts grading (§5b) — flip on the `Alt Line` snapshot column
    (dfs-products stage 2c).
-6. Combo-EV chips on the rail (§5b) — flip on game-line offer rows (dfs-products stage 4;
-   correlation-aware EV at stage 5).
+6. Combo-EV chips on the rail (§5b) — flip on game-line rows
+   ([handoffs/three-pillars.md](handoffs/three-pillars.md)).
 
 ## Changelog
 
+- 2026-12-01 — game lines priced by the three-pillar blend: Board Markets control, Games lines, line evidence chain, `Market Level` / `Sim Prob` contracts, scars #1 and #6 rewritten (§2, §3, §5b, §7, §8).
 - 2026-09-13 — rail prices the apps' pair modifiers; refused pair = $0, lock off, star ×; pairing scar filled, §8 renumbered (§4, §7; DESIGN §4a).
 - 2026-09-13 — star border keyed to the model's Over/Under call, green/red (§5b; DESIGN §4a).
 - 2026-09-12 — product names locked to the DFS apps' own and the game-total star fill to a two-team gradient (§2, §5b; dfs-products §4); headshots routed to the `player-headshots` lane (§6, §8).
