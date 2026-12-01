@@ -57,17 +57,14 @@ def _gameday_rows_for(gamelog, ls, date, game):
 def _leg_result_value(game, ls, player, market):
     """Realized ``market`` value for a leg's player(s), or ``None`` if unavailable.
 
-    Combo (``" + "``) and matchup (``" vs. "``) legs sum the two players' values;
-    an absent player or market column yields ``None`` so the caller skips the leg.
+    A combo (``" + "``) leg sums the two players' values; an absent player or
+    market column yields ``None`` so the caller skips the leg.
     """
     try:
-        if " + " in player:
-            players = player.split(" + ")
-        elif " vs. " in player:
-            players = player.split(" vs. ")
-        else:
+        if " + " not in player:
             result = game.loc[game[ls["player"]] == player, market]
             return None if result.empty else result.iat[0]
+        players = player.split(" + ")
         r1 = game.loc[game[ls["player"]] == players[0], market]
         r2 = game.loc[game[ls["player"]] == players[1], market]
         if r1.empty or r2.empty:
@@ -117,17 +114,10 @@ def check_bet(bet, stats):
     return legs, misses
 
 
-def _offer_result(actual, line, player):
-    """Over / Under / Push for one offer, or NaN if actual or line is missing.
-
-    Matchup (``" vs. "``) players resolve on the sign of ``actual + line``;
-    everyone else on ``actual`` vs ``line``.
-    """
+def _offer_result(actual, line):
+    """Over / Under / Push for one offer, or NaN if actual or line is missing."""
     if not (pd.notna(actual) and pd.notna(line)):
         return np.nan
-    if " vs. " in str(player):
-        diff = actual + line
-        return "Over" if diff > 0 else ("Under" if diff < 0 else "Push")
     return "Over" if actual > line else ("Under" if actual < line else "Push")
 
 
@@ -166,9 +156,7 @@ def annotate_offer_outcomes(history):
     if history.empty:
         return history
     out = history.copy()
-    out["Result"] = out.apply(
-        lambda r: _offer_result(r.get("Actual"), r.get("Line"), r.get("Player", "")), axis=1
-    )
+    out["Result"] = out.apply(lambda r: _offer_result(r.get("Actual"), r.get("Line")), axis=1)
     return _add_kelly_columns(out)
 
 
@@ -189,9 +177,8 @@ def _player_date_value(gamelog, ls, player, market, date):
 def _resolved_actual(gamelog, ls, row):
     """Actual value for one history row, or None if it cannot be resolved.
 
-    Combo (``" + "``) sums the two players' market values; matchup (``" vs. "``)
-    subtracts; a plain player uses its own. None on an unavailable player /
-    value or a missing market column (KeyError).
+    Combo (``" + "``) sums the two players' market values; a plain player uses its
+    own. None on an unavailable player / value or a missing market column (KeyError).
     """
     player = row["Player"]
     market = row["Market"]
@@ -202,11 +189,6 @@ def _resolved_actual(gamelog, ls, row):
             v1 = _player_date_value(gamelog, ls, players[0], market, date)
             v2 = _player_date_value(gamelog, ls, players[1], market, date)
             return None if v1 is None or v2 is None else v1 + v2
-        if " vs. " in player:
-            players = player.split(" vs. ")
-            v1 = _player_date_value(gamelog, ls, players[0], market, date)
-            v2 = _player_date_value(gamelog, ls, players[1], market, date)
-            return None if v1 is None or v2 is None else v1 - v2
         return _player_date_value(gamelog, ls, player, market, date)
     except KeyError:
         return None

@@ -4,8 +4,8 @@
 ``(legs, misses)`` — the grading kernel every resolved-parlay P&L number
 downstream depends on. Pinned with synthetic fixtures: Over/Under hit and
 miss grading, the push rule (``result == line`` skips the leg entirely),
-combo (``" + "``) and matchup (``" vs. "``) legs summing both players, and
-the unresolvable short-circuits returning NaN — never a graded loss.
+combo (``" + "``) legs summing both players, and the unresolvable
+short-circuits returning NaN — never a graded loss.
 """
 
 from __future__ import annotations
@@ -68,18 +68,6 @@ def test_plus_combo_leg_sums_both_players():
             "line": 35.5,
             "stat": "points",
         }  # 30+10=40 > 35.5
-    ]
-    assert check_bet(_bet(legs), _nba_stats()) == (1, 0)
-
-
-def test_versus_combo_leg_sums_both_players():
-    legs = [
-        {
-            "player": "LeBron James vs. Stephen Curry",
-            "bet": "Over",
-            "line": 55.5,
-            "stat": "points",
-        }  # 30+28=58 > 55.5
     ]
     assert check_bet(_bet(legs), _nba_stats()) == (1, 0)
 
