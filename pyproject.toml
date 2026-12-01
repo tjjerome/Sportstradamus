@@ -82,7 +82,6 @@ pytest-xdist = "^3.6"
 matplotlib = "^3.7.1"
 optuna = ">=4.9.0,<5.0.0"
 optuna-dashboard = "^0.20.0"   # 0.10.x predates Optuna 4 but only floors optuna>=2.4.0, so it resolves and then breaks at runtime
-seaborn = "^0.13.1"
 ruff = "0.15.8"         # exact-pin; keep == .pre-commit-config.yaml ruff rev (a caret floats the venv off the hook version → format ping-pong)
 mypy = "^2.3.0"
 pre-commit = "^3.7.0"
