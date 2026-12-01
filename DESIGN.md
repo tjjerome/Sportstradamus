@@ -203,8 +203,8 @@ gray fallback. Team fills are never gold — gold is the correlation-edge color.
 star keeps the grammar (owner-locked, [dfs-products §4](docs/handoffs/dfs-products.md)): a team
 or matchup line fills with the team it backs; a game total, which backs no team, fills with a
 gradient of both teams' primary colors and sits centre-anchored between the two sides; line
-stars stay outside the per-player and per-team caps and draw no edge until a pair model prices
-them.
+stars stay outside the per-player and per-team caps, draw no edge until a pair model prices
+them, and draw no border until a model calls their side.
 
 ## 4b. Table skin — the Obsidian Tablet, and the AG-Grid iframe
 

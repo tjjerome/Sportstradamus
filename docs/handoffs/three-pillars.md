@@ -176,3 +176,6 @@ rows that carry its `Sim Prob`) and read `w_sim` and the replay's return against
   an import cycle through `training`).
 - A pickle names its module path: never move `training/` or a distribution module.
 - The correlation key is `Player|Market|Bet`, with no line: two lines of one market share it.
+- Line stars compete with players for the map's default places on `EV`
+  (`constellation_spacing.default_stars`, outside the per-player and per-team floors). A line
+  at the app's fair price can outrank most player legs; if lines crowd the map, cap them there.
