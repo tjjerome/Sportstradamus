@@ -1,4 +1,4 @@
-"""Each cron job's command module imports in a fresh interpreter.
+"""Each cron job's module, and each pillar module the jobs reach, imports in a fresh interpreter.
 
 The CLI imports a job's module on use, so a module that loads only after some other one (a
 circular import a luckier import order hides) fails the job and no in-process test.
@@ -17,6 +17,9 @@ import pytest
         "sportstradamus.moneylines",
         "sportstradamus.training.cli",
         "sportstradamus.nightly",
+        "sportstradamus.model.model_prob",
+        "sportstradamus.model.serve",
+        "sportstradamus.blend.ev_stamp",
     ],
 )
 def test_a_jobs_module_imports_on_its_own(module):

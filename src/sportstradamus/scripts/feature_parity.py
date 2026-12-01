@@ -66,9 +66,6 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-# model_prob closes an import cycle through training and prediction that resolves only when
-# prediction loads first.
-import sportstradamus.prediction  # noqa: F401
 from sportstradamus import data
 from sportstradamus.helpers.archive import archive_market
 from sportstradamus.helpers.io import (
