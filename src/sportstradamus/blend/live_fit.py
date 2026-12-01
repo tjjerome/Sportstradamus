@@ -43,7 +43,8 @@ _KIND_TERMS: tuple[str, ...] = TERMS[:1]
 # Settled legs the prior on each coefficient is worth. It pulls the fit to the no-evidence
 # point; walk-forward, 4,000 scored best of 250 to 16,000 and unpenalized lost to the app's price.
 PRIOR_LEGS = 4000
-# Settled legs a league, app and class needs, over the app's pick kinds, before its fit is used.
+# Settled legs a league, app, class and market level needs, over the app's pick kinds, before
+# its fit is used.
 MIN_FIT_LEGS = 400
 # The trailing game dates a fit reads.
 FIT_WINDOW_DAYS = 90

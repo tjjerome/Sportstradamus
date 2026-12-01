@@ -42,7 +42,7 @@ def score_team_offers(league: str, markets: dict[str, list[dict]], platform: str
 
 
 def _split_by_level(markets: dict[str, list[dict]]) -> tuple[dict, dict]:
-    """One league's ``{market: [offer, ...]}`` as ``(player, other)``, split by each offer's level."""
+    """One league's ``{market: [offer, ...]}`` as ``(player, other)``, split by offer level."""
     player, other = {}, {}
     for market, offers in markets.items():
         for offer in offers:
@@ -64,14 +64,12 @@ def process_offers(
 ):
     """Score all offers from one platform and return annotated DataFrames.
 
-    Iterates every league/market pair in ``offer_dict``, adds DFS lines to
-    the archive, builds feature matrices via ``Stats.get_stats``, scores
-    each matrix with :func:`model_prob`, stamps each scored record with the
-    books' price and the fit's EV (:func:`stamp_records`), then calls
-    :func:`find_correlation` to annotate correlations and enumerate parlays.
-    A league's offers split by ``Market Level``: the player's go to ``score_league``, the
-    rest to :func:`score_team_offers`, which runs first so the archive holds every line
-    before the player scoring can raise.
+    A league's offers split by ``Market Level``: the player's go to ``score_league``, which
+    archives their lines and scores them with the models; the rest go first to
+    :func:`score_team_offers`, so their lines reach the archive before the player scoring can
+    raise. The scored records are stamped with the books' price and the fit's EV
+    (:func:`stamp_records`), then :func:`find_correlation` annotates correlations and
+    enumerates parlays.
 
     Args:
         offer_dict: ``{league: {market: [offer, ...]}}`` from the scraper.

@@ -33,7 +33,7 @@ from sportstradamus.training.ship_config import WITHHELD
 archive = LazyArchive()
 
 
-def archive_markets(markets, book):
+def archive_markets(markets: dict[str, list[dict]], book: str) -> None:
     """Add every offer of ``{market: [offer, ...]}`` to the archive as a ``book`` line.
 
     Runs ahead of anything that can raise, so a scoring crash never costs a capture.
