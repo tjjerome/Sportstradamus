@@ -39,6 +39,7 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 
+from sportstradamus.prediction import team_legs
 from sportstradamus.prediction.parlay import GameScoringContext, leg_market_map
 from sportstradamus.prediction.payouts import POWER_MAX_SIZE
 from sportstradamus.prediction.stories.context import GameCtx, ctxs_from_frame
@@ -192,18 +193,17 @@ def _cluster_legs(
     ``("", "")``, where an isolated leg forms no story. A cluster attaches any
     leg correlated with a member.
     """
-    players = {i: sctx.bet_df[i]["Player"] for i in order}
     remaining = set(order)
     clusters = []
     for side in LEAD_SIDES:
         if side in seeds:
             pool = remaining - set(seeds.values())
-            cluster = _grow_cluster(seeds[side], pool, order, sctx.g.C, players)
+            cluster = _grow_cluster(seeds[side], pool, order, sctx.g.C, sctx.bet_df)
             remaining -= set(cluster)
-            clusters.append((sorted(cluster), side, players[seeds[side]]))
+            clusters.append((sorted(cluster), side, sctx.bet_df[seeds[side]]["Player"]))
     while remaining:
         seed = next(i for i in order if i in remaining)
-        cluster = _grow_cluster(seed, remaining, order, sctx.g.C, players)
+        cluster = _grow_cluster(seed, remaining, order, sctx.g.C, sctx.bet_df)
         if len(cluster) >= 2:
             clusters.append((sorted(cluster), "", ""))
     return clusters
@@ -234,29 +234,28 @@ def _grow_cluster(
     remaining: set[int],
     order: Sequence[int],
     corr: np.ndarray,
-    players: Mapping[int, str],
+    legs: Mapping[int, Mapping],
 ) -> list[int]:
     """Attach legs correlated (|ρ| ≥ floor) with any member, highest EV first, up to the cap.
 
-    One leg per player: a player's highest-EV leg claims their slot and their
-    remaining legs stay in the pool for a later cluster. Same-player legs
-    correlate near 1, so without the rule one hot player's five markets fill the
-    cap and ``validate_parlay_legs`` (distinct players) finds no valid subset.
-    The seed and every attached leg are discarded from ``remaining`` in place;
-    the unled pass of ``_cluster_legs`` loops until that is empty.
+    One leg per subject (``team_legs.same_subject``, as ``validate_parlay_legs`` reads
+    it): a player's highest-EV leg, or a combo's, claims the slot of every player it
+    names, and their other legs stay in the pool for a later cluster. Same-player legs
+    correlate near 1, so without the rule one hot player's five markets fill the cap and
+    ``validate_parlay_legs`` finds no valid subset. ``legs`` maps each story leg to its
+    offer record. The seed and every attached leg are discarded from ``remaining`` in
+    place; the unled pass of ``_cluster_legs`` loops until that is empty.
     """
     cluster = [seed]
-    claimed = {players[seed]}
     remaining.discard(seed)
     changed = True
     while changed and len(cluster) < _MAX_CLUSTER_LEGS:
         changed = False
         for j in order:
-            if j not in remaining or players[j] in claimed:
+            if j not in remaining or any(team_legs.same_subject(legs[j], legs[m]) for m in cluster):
                 continue
             if any(abs(corr[j, m]) >= _CLUSTER_RHO_FLOOR for m in cluster):
                 cluster.append(j)
-                claimed.add(players[j])
                 remaining.discard(j)
                 changed = True
                 if len(cluster) >= _MAX_CLUSTER_LEGS:

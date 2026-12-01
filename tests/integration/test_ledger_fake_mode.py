@@ -89,6 +89,7 @@ def _offers_df(platform: str) -> pd.DataFrame:
             "Fit Prob": 0.58,
             "Pick": True,
             "Market Prob": 0.545,
+            "Market Level": "player",
         },
         {
             "League": league,
@@ -106,6 +107,7 @@ def _offers_df(platform: str) -> pd.DataFrame:
             "Fit Prob": 0.56,
             "Pick": True,
             "Market Prob": 0.53,
+            "Market Level": "player",
         },
     ]
     return pd.DataFrame(rows)

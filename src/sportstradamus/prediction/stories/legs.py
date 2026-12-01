@@ -12,10 +12,12 @@ list is the one place that knowledge is written down.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from itertools import combinations
 
 import pandas as pd
 
 from sportstradamus.leg_schema import leg_field
+from sportstradamus.prediction import team_legs
 from sportstradamus.prediction.parlay import resolve_leg_stat
 from sportstradamus.prediction.stories.context import Leg
 
@@ -181,11 +183,13 @@ def enrich_legs(parsed: list[dict], offers: pd.DataFrame) -> list[Leg]:
     both tables below key on the slug: "INTs Thrown" would categorize as
     ``production`` and lose the valence flip ``narrative_side`` reads off it.
     Such a leg carries no game/team/position (it simply can't anchor a
-    unit/stack).
+    unit/stack). A team, matchup or game leg tells no story and is left out.
     """
     idx = offer_index(offers)
     out: list[Leg] = []
     for leg in parsed:
+        if team_legs.is_line(leg):
+            continue
         match = idx.get((leg["player"], leg["bet"], leg["line"])) or {}
         market = match.get("Market") or leg.get("stat") or leg["market"]
         win_prob = match.get("Win Prob")
@@ -226,21 +230,29 @@ def validate_parlay_legs(
 ) -> tuple[bool, str]:
     """Whether a same-game leg-set is a valid DFS entry; ``(ok, reason_if_not)``.
 
-    Underdog/Sleeper reject a same-game parlay that repeats a player (two markets
-    on one name) or sits entirely on one team. Shared by the dashboard slip
-    editor's lock-in gate and the story-menu preset generator, so a seeded preset
-    is valid by construction. ``leg_field`` reads player/team off either a
-    canonical lowercase leg or a raw uppercase ``current_offers`` row; a leg
-    without a team can't satisfy the both-sides rule on its own.
+    Underdog/Sleeper reject a same-game parlay that repeats a player (two markets on
+    one name, or a combo beside its player) or sits entirely on one team, and Underdog
+    refuses a line unless a player of each of its teams sits beside it. Two lines keyed
+    on one team never share an entry either (``team_legs.same_subject``), and only
+    player legs count toward the sides. Shared by the dashboard slip editor's lock-in
+    gate and the story-menu preset generator, so a seeded preset is valid by
+    construction. ``leg_field`` reads player/team off either a canonical lowercase leg
+    or a raw uppercase ``current_offers`` row; a leg without a team can't satisfy the
+    both-sides rule on its own.
 
     ``require_both_teams=False`` relaxes only the both-sides rule (never the
-    distinct-player rule): the menu sets it for a game whose story legs all sit on
-    one team, so it can still offer that team's preset — the user adds the second
-    team from another game (a satellite leg) in the editor.
+    distinct-subject or line rules): the menu sets it for a game whose story legs all
+    sit on one team, so it can still offer that team's preset — the user adds the
+    second team from another game (a satellite leg) in the editor.
     """
-    players = [leg_field(leg, "player") for leg in legs]
-    if len(set(players)) < len(players):
-        return False, "Two legs share a player — each leg needs a distinct player."
-    if require_both_teams and len({t for leg in legs if (t := leg_field(leg, "team"))}) < 2:
+    for one, other in combinations(legs, 2):
+        if team_legs.same_subject(one, other):
+            if team_legs.is_line(one):
+                return False, "Two legs are lines of one team or game — keep one."
+            return False, "Two legs share a player — each leg needs a distinct player."
+    sides = {t for leg in legs if not team_legs.is_line(leg) and (t := leg_field(leg, "team"))}
+    if require_both_teams and len(sides) < 2:
         return False, "Add a leg from the other team — a parlay needs both sides."
+    if not team_legs.lines_allowed(legs):
+        return False, "A game line needs a player of each of its teams beside it."
     return True, ""

@@ -32,6 +32,8 @@ LEG_FIELDS = (
     "fit_prob",
     "ev",
     "pick",
+    # The record's Market Level: player, team, matchup or game (``leg_level``).
+    "level",
 )
 
 _OFFER_KEYS = {
@@ -48,10 +50,11 @@ _OFFER_KEYS = {
 # row — league among them, because the constellation resolves a board's display
 # name for its labels, hovers and cards off raw candidate rows as readily as off
 # slip legs; the platform, fit_prob and ev too, because a star's size and card
-# read them off either shape. The rest of LEG_FIELDS
-# (stat/game/date/push_prob/kelly/pick) is canonical-only: every call site that
+# read them off either shape; level and game because the engine's identity and
+# line rules (prediction.team_legs) run on either. The rest of LEG_FIELDS
+# (stat/date/push_prob/kelly/pick) is canonical-only: every call site that
 # needs one of those only ever holds a canonical leg, never a raw offer row, so it
-# indexes directly (leg["game"]) instead of going through leg_field.
+# indexes directly (leg["date"]) instead of going through leg_field.
 _FIELD_TO_OFFER_COL = {
     "player": "Player",
     "team": "Team",
@@ -59,11 +62,13 @@ _FIELD_TO_OFFER_COL = {
     "bet": "Bet",
     "line": "Line",
     "league": "League",
+    "game": "Game",
     "platform": "Platform",
     "win_prob": "Win Prob",
     "boost": "Boost",
     "fit_prob": "Fit Prob",
     "ev": "EV",
+    "level": "Market Level",
 }
 
 
@@ -89,6 +94,15 @@ def leg_field_float(leg: Mapping, field: str, default: float = 0.0) -> float:
     return float(leg_field(leg, field, default) or default)
 
 
+def leg_level(leg: Mapping) -> str:
+    """A leg's Market Level off either shape: player, team, matchup or game.
+
+    A leg or row stored before legs carried one reads blank, and is a player's.
+    """
+    level = leg_field(leg, "level")
+    return level if isinstance(level, str) else "player"
+
+
 def is_priced(leg: Mapping) -> bool:
     """Whether the EV fit priced the leg — the star-vs-the-rest split the constellation
     draws on. Runs on either a canonical leg or a raw current_offers row via leg_field;
@@ -104,13 +118,16 @@ def _numeric_or_default(row: Mapping, col: str, default: float | None) -> float 
 
 
 def build_leg(row: Mapping) -> dict:
-    """Snapshot an offer row (dict or Series) into one canonical leg record."""
-    leg = {field: str(row[col]) for field, col in _OFFER_KEYS.items()}
+    """Snapshot an offer row (dict or Series) into one canonical leg record.
+
+    A blank text field reads ``""``, and a line's blank model chance ``None``.
+    """
+    leg = {field: "" if pd.isna(row[col]) else str(row[col]) for field, col in _OFFER_KEYS.items()}
     stat = row.get("Stat")
     leg["stat"] = str(stat) if pd.notna(stat) and stat else str(row["Market"])
     leg["date"] = str(row["Date"])[:10]
     leg["line"] = float(row["Line"])
-    leg["win_prob"] = float(row["Win Prob"])
+    leg["win_prob"] = _numeric_or_default(row, "Win Prob", None)
     leg["boost"] = _numeric_or_default(row, "Boost", 1.0)
     leg["push_prob"] = _numeric_or_default(row, "Push Prob", 0.0)
     leg["kelly"] = _numeric_or_default(row, "Kelly", 0.0)
@@ -118,10 +135,28 @@ def build_leg(row: Mapping) -> dict:
     leg["ev"] = _numeric_or_default(row, "EV", None)
     pick = row.get("Pick")
     leg["pick"] = bool(pd.notna(pick) and pick)
+    leg["level"] = leg_level(row)
     return leg
 
 
 def leg_label(leg: Mapping) -> str:
-    """Human display string for a leg. Render-only — never parsed back."""
+    """Human display string for a leg. Render-only — never parsed back.
+
+    A matchup names the side it backs at that side's own line: its record is keyed on the
+    home team, whose handicap the line is, and its Under backs the away team. A game
+    names both teams, away first.
+    """
     market = market_display_name(leg.get("league", ""), leg["market"])
-    return f"{leg['player']} {leg['bet']} {leg['line']:.10g} {market}"
+    level = leg_level(leg)
+    if level in ("player", "team"):
+        return f"{leg['player']} {leg['bet']} {leg['line']:.10g} {market}"
+    home = leg["team"]
+    away = next(team for team in leg["game"].split("/") if team != home)
+    if level == "game":
+        return f"{away} @ {home} {leg['bet']} {leg['line']:.10g} {market}"
+    team, line = (home, leg["line"]) if leg["bet"] == "Over" else (away, -leg["line"])
+    # A moneyline's line is the scraper's placeholder; Underdog names MLB's inning-range
+    # moneylines "_ml".
+    if "moneyline" in leg["market"] or leg["market"].endswith("_ml"):
+        return f"{team} {market}"
+    return f"{team} {line:+.10g} {market}"

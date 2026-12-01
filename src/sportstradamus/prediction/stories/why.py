@@ -111,8 +111,6 @@ def _form_branch(deviation: float, bet: str) -> str:
 
 def _pronoun(row: pd.Series) -> str:
     pronouns = why_bank()["pronouns"]
-    if " vs. " in str(row.get("Player", "")):
-        return pronouns["combo"]
     return pronouns.get(str(row.get("League", "")), pronouns["default"])
 
 

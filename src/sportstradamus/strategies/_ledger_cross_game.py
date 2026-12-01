@@ -81,12 +81,15 @@ def _slate_picks(offers: pd.DataFrame, date: datetime.date, platform: str) -> li
 
 
 def _fitted_legs(offers: pd.DataFrame, platform: str) -> list[_ScoredLeg]:
-    """One leg per row of ``offers`` the fit priced, at its ``Fit Prob``.
+    """One leg per player row of ``offers`` the fit priced, at its ``Fit Prob``.
 
     A side the app does not post gets no price from ``live_fit.score``, so its row makes no leg.
     """
+    # Reflect grades no team, matchup or game leg yet: analysis._resolve_leg finds no
+    # gamelog row for one and settlement books it a push.
+    players = offers[offers["Market Level"] == "player"]
     out = []
-    for i, row in offers.dropna(subset=["Fit Prob"]).reset_index(drop=True).iterrows():
+    for i, row in players.dropna(subset=["Fit Prob"]).reset_index(drop=True).iterrows():
         leg = build_leg(row)
         cell = cell_market(leg["league"], platform, row["Market"])
         if cell:

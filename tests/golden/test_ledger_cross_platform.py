@@ -92,7 +92,7 @@ def _recommended_entry(cand_id: str, player: str, platform: str) -> RecommendedE
 
 def _no_offers() -> pd.DataFrame:
     """A board with no offers, carrying the columns the ledger's builders read."""
-    return pd.DataFrame(columns=["Boost", "Win Prob", "Fit Prob", "Pick", "Date"])
+    return pd.DataFrame(columns=["Boost", "Win Prob", "Fit Prob", "Pick", "Date", "Market Level"])
 
 
 # --- build_candidate_universe combines both platforms' scrapes -----------------
@@ -196,6 +196,7 @@ def _offer(player: str, game: str, boost: float, platform: str, win_prob: float 
         "Pick": True,
         "Market Prob": 0.50,
         "Boost": boost,
+        "Market Level": "player",
     }
 
 

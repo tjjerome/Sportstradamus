@@ -55,6 +55,7 @@ def _offer_row(
         "Boost": boost,
         "Push Prob": push_prob,
         "Pick": pick,
+        "Market Level": "player",
     }
 
 

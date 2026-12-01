@@ -44,14 +44,17 @@ def attach_prominence(offers: pd.DataFrame) -> pd.DataFrame:
     exist for the star the minutes rank buries (A'ja Wilson posts as F3): a top
     line on a full market menu can outscore a rank-1 label. Combo legs score on
     those terms like any player while their blank ``Position`` keeps depth at
-    zero. The frame is mutated in place and returned.
+    zero. A team, matchup or game leg is no star: it scores 0 and sits outside the
+    players' ranks. The frame is mutated in place and returned.
     """
     if offers.empty:
         offers["Star"] = pd.Series(dtype="float64")
         return offers
-    median_line = offers.groupby(["League", "Market", "Player"])["Line"].median()
+    player = offers["Market Level"] == "player"
+    legs = offers[player]
+    median_line = legs.groupby(["League", "Market", "Player"])["Line"].median()
     line_pct = median_line.groupby(level=["League", "Market"]).rank(pct=True, method="average")
-    n_markets = offers.groupby(["League", "Player"])["Market"].nunique()
+    n_markets = legs.groupby(["League", "Player"])["Market"].nunique()
     breadth = n_markets / n_markets.groupby(level="League").transform("max")
     depth = [
         position in STAR_RANK_ONE.get(league, frozenset())
@@ -63,7 +66,7 @@ def attach_prominence(offers: pd.DataFrame) -> pd.DataFrame:
         .join(breadth.rename("breadth"), on=["League", "Player"])
         .assign(depth=depth)
     )
-    offers["Star"] = terms["depth"] + terms["line_pct"] + terms["breadth"]
+    offers["Star"] = (terms["depth"] + terms["line_pct"] + terms["breadth"]).where(player, 0.0)
     return offers
 
 

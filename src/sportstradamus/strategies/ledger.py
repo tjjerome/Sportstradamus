@@ -25,6 +25,7 @@ import pandas as pd
 
 from sportstradamus.helpers.logging import get_logger
 from sportstradamus.helpers.provenance import git_sha
+from sportstradamus.prediction import team_legs
 from sportstradamus.prediction.payouts import POWER_MAX_SIZE, UNDERDOG_FLEX_CAP
 from sportstradamus.strategies import _ledger_cross_game, _ledger_selection, _ledger_store
 from sportstradamus.strategies._ledger_selection import LedgerCandidate
@@ -80,7 +81,13 @@ def _platform_candidates(
     """
     entries = construct_entries(_SHARED_CONFIG, parlay_dfs=parlay_dfs, platform=platform)
     same_game = _partition_by_size_rule(
-        [_ledger_selection.from_recommended_entry(e) for e in entries]
+        [
+            _ledger_selection.from_recommended_entry(e)
+            for e in entries
+            # Reflect grades no team, matchup or game leg yet: analysis._resolve_leg finds
+            # no gamelog row for one and settlement books it a push.
+            if not any(map(team_legs.is_line, e.canonical_legs))
+        ]
     )
     cross_game = _ledger_cross_game.build_cross_game_candidates(
         offers_df, date, run_slot, platform=platform

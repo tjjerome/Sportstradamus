@@ -28,7 +28,8 @@ _MIRROR = 5.0
 
 
 def _offers(*rows):
-    return pd.DataFrame(list(rows), columns=["League", "Market", "Player", "Line", "Position"])
+    frame = pd.DataFrame(list(rows), columns=["League", "Market", "Player", "Line", "Position"])
+    return frame.assign(**{"Market Level": "player"})
 
 
 @pytest.mark.parametrize(

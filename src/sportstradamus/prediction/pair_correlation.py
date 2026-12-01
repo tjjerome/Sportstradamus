@@ -23,6 +23,7 @@ import pandas as pd
 
 from sportstradamus import data
 from sportstradamus.helpers.io import LEAGUES_DIR
+from sportstradamus.prediction import team_legs
 
 # No correlation passes this, whatever eta: the pair chance's quadrature holds its 1e-6 only
 # up to 0.99 (``joint.pair_joint``).
@@ -141,7 +142,8 @@ def roles(league: str, position: pd.Series, shares: pd.DataFrame) -> np.ndarray:
     The NFL keys a leg by its listed position, the NHL by forward or defenseman and the
     skater's power-play unit (``PP_FIRST``, ``PP_SECOND``; the goalie apart), MLB by the lineup
     slot (``B1`` to ``B9``, ``P``). The NBA and WNBA have one role: no role read beat the market
-    pair between two of their players.
+    pair between two of their players. A team, matchup or game leg's role is its slot
+    (``team_legs.SLOTS``) in every league.
 
     Args:
         league: The legs' league.
@@ -152,16 +154,18 @@ def roles(league: str, position: pd.Series, shares: pd.DataFrame) -> np.ndarray:
     Returns:
         One role a leg.
     """
-    if league == "MLB":
-        return position.to_numpy(str)
     listed = position.str.replace(r"[0-9]", "", regex=True).to_numpy(str)
-    if league in ("NBA", "WNBA"):
-        return np.full(len(listed), "")
-    if league == "NHL":
+    if league == "MLB":
+        role = position.to_numpy(str)
+    elif league in ("NBA", "WNBA"):
+        role = np.full(len(listed), "")
+    elif league == "NHL":
         share = shares["powerPlayShare"].to_numpy(float)
         unit = np.select([share >= PP_FIRST, share >= PP_SECOND], ["1", "2"], "0")
-        return np.where(listed == "G", "G", np.char.add(np.where(listed == "D", "D", "F"), unit))
-    return listed
+        role = np.where(listed == "G", "G", np.char.add(np.where(listed == "D", "D", "F"), unit))
+    else:
+        role = listed
+    return np.where(np.isin(listed, list(team_legs.SLOTS.values())), listed, role)
 
 
 def correlation(

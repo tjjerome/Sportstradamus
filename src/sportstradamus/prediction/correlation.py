@@ -24,7 +24,7 @@ from tqdm import tqdm
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, banned, stat_map
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
-from sportstradamus.prediction import pair_correlation
+from sportstradamus.prediction import pair_correlation, team_legs
 from sportstradamus.prediction.joint import pair_joint
 from sportstradamus.prediction.parlay import (
     GameArrays,
@@ -144,14 +144,6 @@ def _model_corr_map(
     return c_map
 
 
-def _leg_bets(player: str, bet: str, n_markets: int) -> list[str]:
-    """Per-cMarket Over/Under labels for a leg; the 2nd flips for ``vs.`` props."""
-    bets = [bet] * n_markets
-    if "vs." in player:
-        bets[1] = "Under" if bet == "Over" else "Over"
-    return bets
-
-
 def _leg_pair_corr_boost(leg1, leg2, c_map, team_mod_map, opp_mod_map):
     """Correlation and boost modifier for one leg pair (the cm1×cm2 inner loops).
 
@@ -160,16 +152,12 @@ def _leg_pair_corr_boost(leg1, leg2, c_map, team_mod_map, opp_mod_map):
     """
     cm1 = leg1["cMarket"]
     cm2 = leg2["cMarket"]
-    b1 = _leg_bets(leg1["Player"], leg1["Bet"], len(cm1))
-    b2 = _leg_bets(leg2["Player"], leg2["Bet"], len(cm2))
-    n1 = leg1["Player"]
-    n2 = leg2["Player"]
-
-    distinct = not (n1 in n2 or n2 in n1)
+    same_side = leg1["Bet"] == leg2["Bet"]
+    distinct = not team_legs.same_subject(leg1, leg2)
     rho = 0
     boost = 1 if distinct else 0
-    for xi, x in enumerate(cm1):
-        for yi, y in enumerate(cm2):
+    for x in cm1:
+        for y in cm2:
             # Two players resolved to one position key (MLB's modal batting-slot
             # fallback before lineups post) would read as one player's own two
             # markets — a within-player correlation that says nothing about the pair.
@@ -177,7 +165,7 @@ def _leg_pair_corr_boost(leg1, leg2, c_map, team_mod_map, opp_mod_map):
                 increment = 0
             else:
                 increment = c_map.get((x, y), c_map.get((y, x), 0))
-            if b1[xi] != b2[yi]:
+            if not same_side:
                 increment = -increment
             rho += increment
 
@@ -187,7 +175,7 @@ def _leg_pair_corr_boost(leg1, leg2, c_map, team_mod_map, opp_mod_map):
             y_key = re.sub(r"[0-9]", "", y).replace("_OPP_", "")
 
             modifier = mod_map.get(frozenset([x_key, y_key]), [1, 1])
-            boost *= modifier[0] if b1[xi] == b2[yi] else modifier[1]
+            boost *= modifier[0] if same_side else modifier[1]
 
     return rho / len(cm1) / len(cm2), boost
 
@@ -219,12 +207,14 @@ def _build_correlation_matrices(game_df, game_dict, c_map, team_mod_map, opp_mod
     hit, scaled by the legs' boosts and ``M``), the ``lift`` the partner columns show
     (that chance over the legs' independent product), and the per-leg probability /
     boost vectors beam search consumes. ``EV`` and ``lift`` are built on each leg's
-    lead chance: the fitted one, and the model's for a leg the fit did not price.
+    lead chance: the fitted one, and the model's for a leg the fit did not price. A
+    line's model chance is its fitted one: no model scores a line, so an entry holding
+    one claims the model's chances on its player legs alone.
     """
     C = np.eye(len(game_dict))
     M = np.zeros([len(game_dict), len(game_dict)])
-    p_model = game_df["Win Prob"].to_numpy()
     p_fit = game_df["Fit Prob"].to_numpy()
+    p_model = np.where(game_df["Market Level"] == "player", game_df["Win Prob"], p_fit)
     p_lead = np.where(np.isnan(p_fit), p_model, p_fit)
     p_books = game_df["Market Prob"].to_numpy()
     # ``Push Prob`` is added by :func:`model_prob` for integer-line discrete markets;
@@ -265,10 +255,14 @@ def _resolve_player_positions(league_df, league, stat_data):
     Non-MLB: drop combo / ``vs.`` legs, rank players within (team, position) by
     the league's usage profile, and suffix the rank (``G1``/``G2``/...). MLB:
     re-resolve the batting order through ``stat_data`` and label the slot
-    ``B1``..``B9``, or ``P`` for a pitcher or an unresolved hitter. Returns the
+    ``B1``..``B9``, or ``P`` for a pitcher or an unresolved hitter. A line takes
+    its level's slot (``team_legs.SLOTS``) and follows the player legs. Returns the
     updated ``league_df`` (the non-MLB branch drops rows, so the caller must
     rebind).
     """
+    is_line = league_df["Market Level"] != "player"
+    lines = league_df[is_line]
+    league_df = league_df[~is_line]
     if league != "MLB":
         league_df["Player position"] = league_df["Player position"].apply(
             lambda x: (
@@ -318,14 +312,12 @@ def _resolve_player_positions(league_df, league, stat_data):
         depth = stat_data.playerProfile["depth"].to_dict()
         slot_labels = []
         for player in league_df.Player:
-            # find_correlation has already collapsed a " vs. " leg's Team to one
-            # abbreviation, so its second component carries that player's modal slot
-            # rather than the slot his own team posted.
-            slots = [depth.get(p, 0) for p in player.replace(" vs. ", " + ").split(" + ")]
+            slots = [depth.get(p, 0) for p in player.split(" + ")]
             labels = [f"B{int(s)}" if 1 <= s <= _MLB_LINEUP_SLOTS else "P" for s in slots]
             slot_labels.append(labels[0] if len(labels) == 1 else labels)
         league_df["Player position"] = pd.Series(slot_labels, index=league_df.index, dtype=object)
-    return league_df
+    slots = lines["Market Level"].map(team_legs.SLOTS)
+    return pd.concat([league_df, lines.assign(**{"Player position": slots})])
 
 
 def _build_cmarket(league_df, league, platform):
@@ -401,17 +393,20 @@ def _game_frames(league_df):
 def _select_bet_offers(game_df):
     """The game's pool, the legs its entries and stories are built from.
 
-    The legs the fit priced, highest ``EV`` first: one side of a line, then as many as the
-    per-player, per-team and per-game caps allow. No floor applies, so a game whose every
-    leg sits under break-even still fills its pool.
+    The legs the fit priced, highest ``EV`` first: one side of a line, then as many player
+    legs as the per-player, per-team and per-game caps allow, and beside them the game's
+    best ``team_legs.MAX_GAME_LINES`` team, matchup and game legs. No floor applies, so a
+    game whose every leg sits under break-even still fills its pool.
     """
     ranked = (
         game_df.dropna(subset="EV")
         .sort_values("EV", ascending=False, kind="stable")
         .drop_duplicates(subset=["Player", "Team", "Market", "Line"])
     )
-    ranked = ranked.groupby("Player").head(_MAX_OFFERS_PER_PLAYER)
-    return ranked.groupby("Team").head(_MAX_OFFERS_PER_TEAM).head(_MAX_OFFERS_PER_GAME)
+    lines = ranked["Market Level"] != "player"
+    pool = ranked[~lines].groupby("Player").head(_MAX_OFFERS_PER_PLAYER)
+    pool = pool.groupby("Team").head(_MAX_OFFERS_PER_TEAM).head(_MAX_OFFERS_PER_GAME)
+    return pd.concat([pool, ranked[lines].head(team_legs.MAX_GAME_LINES)])
 
 
 def _corr_partners(legs: pd.DataFrame, market_map: dict[str, str]) -> list[dict]:
@@ -507,15 +502,17 @@ def _collect_game_corr(game_df, C, M, platform, league, game_label, market_map):
 
 
 def _append_story_context(
-    story_sink, platform, league, game, date, g, bet_df, pool, search_payouts, full_payouts
+    story_sink, platform, league, game, date, g, pool, search_payouts, full_payouts
 ):
     """Capture one game's scoring bundle for the story-menu generator.
 
     No-op unless ``story_sink`` is provided (the pickem variant-sweep caller and
-    beam-search-only runs leave it None) and the game's pool holds a leg. The
-    bundle lets the generator price story subsets beam search never enumerates.
+    beam-search-only runs leave it None) and the game's pool holds a player leg. The
+    bundle lets the generator price story subsets beam search never enumerates; a
+    story reads the pool's player legs alone.
     """
-    if story_sink is None or pool.empty:
+    legs = pool[pool["Market Level"] == "player"]
+    if story_sink is None or legs.empty:
         return
     story_sink.append(
         GameScoringContext(
@@ -524,8 +521,8 @@ def _append_story_context(
             game=game,
             date=str(date),
             g=g,
-            bet_df=bet_df,
-            leg_indices=tuple(sorted(pool.index.to_numpy())),
+            bet_df=legs.to_dict("index"),
+            leg_indices=tuple(sorted(legs.index.to_numpy())),
             full_payouts=full_payouts,
             payout_base_by_size={
                 s: search_payouts[s - 2] for s in range(2, len(search_payouts) + 2)
@@ -592,7 +589,7 @@ def _process_league_games(
         max_boost = _MAX_BOOST_UNDERDOG if platform == "Underdog" else _MAX_BOOST_OTHER
         full_refund_below_size = SLEEPER_FULL_REFUND_MAX_SIZE if platform == "Sleeper" else None
         _append_story_context(
-            story_sink, platform, league, game, date, g, bet_df, pool, search_payouts, full_payouts
+            story_sink, platform, league, game, date, g, pool, search_payouts, full_payouts
         )
         best_bets = beam_search_parlays(
             pool,
@@ -650,10 +647,11 @@ def find_correlation(
 
     Returns:
         tuple[pd.DataFrame, pd.DataFrame]: ``(offer_df, parlay_df)`` where
-            ``offer_df`` is the full scored slate, the legs the fit priced first by
-            ``EV`` and the rest after them by ``Model EV``, and ``parlay_df`` has each
-            game's kept entries. An empty ``offers`` list returns empty frames
-            carrying the same offer columns.
+            ``offer_df`` is the scored slate (the legs a model scored and the lines
+            the fit priced), the legs the fit priced first by ``EV`` and the rest
+            after them by ``Model EV``, and ``parlay_df`` has each game's kept
+            entries. An empty ``offers`` list returns empty frames carrying the same
+            offer columns.
     """
     if not offers:
         # cli.py maps Market and divides Boost before it checks .empty, so a platform
@@ -673,15 +671,6 @@ def find_correlation(
     warnings.simplefilter("ignore")
 
     df = pd.DataFrame(offers)
-    versus_mask = df["Player"].str.contains(" vs. ")
-    if versus_mask.any():
-        df.loc[versus_mask, "Team"] = df.loc[versus_mask].apply(
-            lambda x: x["Team"].split("/")[0 if x["Bet"] == "Over" else 1], axis=1
-        )
-        df.loc[versus_mask, "Opponent"] = df.loc[versus_mask].apply(
-            lambda x: x["Opponent"].split("/")[0 if x["Bet"] == "Over" else 1], axis=1
-        )
-
     combo_mask = df["Team"].apply(lambda x: len(set(x.split("/"))) == 1)
     df.loc[combo_mask, "Team"] = df.loc[combo_mask, "Team"].apply(lambda x: x.split("/")[0])
     df.loc[combo_mask, "Opponent"] = df.loc[combo_mask, "Opponent"].apply(lambda x: x.split("/")[0])
@@ -738,9 +727,12 @@ def find_correlation(
         # build_game_context can read Position. Combo legs keep "" — outside MLB
         # they are absent from the slice, and inside it they carry one label per
         # component, which pyarrow refuses to mix with the plain strings when
-        # persist writes the offers parquet.
-        df.loc[league_df.index, "Position"] = league_df["Player position"].map(
-            lambda p: p if isinstance(p, str) else ""
+        # persist writes the offers parquet. A line keeps "" too: its slot is no
+        # depth chart's.
+        df.loc[league_df.index, "Position"] = (
+            league_df["Player position"]
+            .map(lambda p: p if isinstance(p, str) else "")
+            .where(league_df["Market Level"] == "player", "")
         )
         league_df = _build_cmarket(league_df, league, platform)
         parlay_df = _process_league_games(
@@ -759,5 +751,6 @@ def find_correlation(
             stat_map[platform],
         )
 
-    scored = df.dropna(subset="Model EV")
+    # No model scores a line, so the board lists one the fit priced.
+    scored = df[df["Model EV"].notna() | ((df["Market Level"] != "player") & df["EV"].notna())]
     return scored.sort_values(["EV", "Model EV"], ascending=False), parlay_df

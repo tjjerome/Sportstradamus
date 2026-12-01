@@ -171,6 +171,7 @@ def _nba_offers() -> list[dict]:
             "Market EV": books,
             "Kelly": round(mp, 4),
             "Player position": pos_of[player],
+            "Market Level": "player",
         }
         for team, opp, player, market, line, boost, bet, mp, model, books in raw
     ]
@@ -521,6 +522,7 @@ def _wnba_offers() -> list[dict]:
             "Market EV": 1.0,
             "Kelly": 1.0,
             "Player position": pos,
+            "Market Level": "player",
         }
         for player, team, opp, market, line, pos, mp in raw
     ]
@@ -751,6 +753,7 @@ def _mlb_legs() -> pd.DataFrame:
                 "Date": "2026-09-04",
                 "Market": "hits",
                 "Player position": 0,
+                "Market Level": "player",
             }
             for player, team in [
                 ("Kyle Tucker", "CHC"),
@@ -839,9 +842,9 @@ def test_build_cmarket_mlb_keys_by_batting_slot() -> None:
     ]
 
 
-# No live product posts an MLB "A vs. B" leg any more, but the shape survives the
-# correlation stage where other leagues' combo legs don't, so the slate keeps one as
-# a pin against it reaching persist unhandled.
+# An MLB combo leg survives the correlation stage where other leagues' combo legs
+# don't, so the slate keeps a cross-team one as a pin against it reaching persist
+# unhandled.
 def _mlb_offers() -> list[dict]:
     raw = [
         # player, team, opp, market, line
@@ -850,7 +853,7 @@ def _mlb_offers() -> list[dict]:
         ("Shota Imanaga", "CHC", "PIT", "pitcher strikeouts", 5.5),
         ("Oneil Cruz", "PIT", "CHC", "hits", 0.5),
         ("Bryan Reynolds", "PIT", "CHC", "runs", 0.5),
-        ("Kyle Tucker vs. Oneil Cruz", "CHC/PIT", "PIT/CHC", "hits", 0.5),
+        ("Kyle Tucker + Oneil Cruz", "CHC/PIT", "PIT/CHC", "hits", 0.5),
     ]
     return [
         {
@@ -869,6 +872,7 @@ def _mlb_offers() -> list[dict]:
             "Market EV": 1.0,
             "Kelly": 1.0,
             "Player position": 0,
+            "Market Level": "player",
         }
         for player, team, opp, market, line in raw
     ]
@@ -878,7 +882,7 @@ def test_find_correlation_mlb_position_stays_a_string_column() -> None:
     """The ``Position`` writeback must not leak a combo leg's list of labels.
 
     ``persist`` writes the offers frame to parquet, and pyarrow refuses a column
-    mixing lists with strings, so a single "A vs. B" leg would take prophecize down.
+    mixing lists with strings, so a single combo leg would take prophecize down.
     Combo legs get ``""`` — what ``stories/context._pos_edges`` already expects —
     while ``Player position`` keeps the list ``_build_cmarket`` splits on.
     """
@@ -898,7 +902,7 @@ def test_find_correlation_mlb_position_stays_a_string_column() -> None:
     labels = dict(zip(offer_df["Player"], offer_df["Position"], strict=True))
     assert labels["Kyle Tucker"] == "B3"
     assert labels["Shota Imanaga"] == "P"
-    assert labels["Kyle Tucker vs. Oneil Cruz"] == ""
+    assert labels["Kyle Tucker + Oneil Cruz"] == ""
     pa.Table.from_pandas(offer_df[["Position"]])  # the snapshot write, which a mix aborts
 
 
@@ -1053,7 +1057,14 @@ def _pool_legs(legs: list[tuple[str, str, float]]) -> pd.DataFrame:
     """A game frame of ``(team, player, EV)`` legs, each on a market of its own."""
     return pd.DataFrame(
         [
-            {"Team": team, "Player": player, "Market": f"M{i}", "Line": 0.5, "EV": ev}
+            {
+                "Team": team,
+                "Player": player,
+                "Market": f"M{i}",
+                "Line": 0.5,
+                "EV": ev,
+                "Market Level": "player",
+            }
             for i, (team, player, ev) in enumerate(legs)
         ]
     )
@@ -1213,6 +1224,7 @@ def _matrix_game() -> tuple[pd.DataFrame, dict]:
             "Bet": ["Over", "Over", "Over"],
             "cMarket": [["G1.PTS"], ["G2.AST"], ["C1.REB"]],
             "Market": ["Test1", "Test2", "Test3"],
+            "Market Level": "player",
         }
     )
     return game_df, game_df.to_dict("index")
@@ -1356,6 +1368,7 @@ def test_a_legs_partners_are_the_pools_legs_it_correlates_with() -> None:
             "Line": 0.5,
             "League": "NBA",
             "Date": "2026-06-03",
+            "Market Level": "player",
         }
     )
     game_df.loc[4, "Fit Prob"] = np.nan
@@ -1614,6 +1627,7 @@ def _nfl_offers() -> list[dict]:
             "Market EV": 1.0,
             "Kelly": 1.0,
             "Player position": position,
+            "Market Level": "player",
         }
         for player, team, opp, market, line, position, chance in raw
     ]

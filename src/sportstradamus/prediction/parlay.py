@@ -10,6 +10,7 @@ from tqdm import tqdm
 
 from sportstradamus.helpers import cell_market, no_vig_odds, sleeper_payouts, stat_map
 from sportstradamus.leg_schema import build_leg
+from sportstradamus.prediction import team_legs
 from sportstradamus.prediction.joint import parlay_payout_prob, psd_or_none
 from sportstradamus.prediction.payouts import (
     PAYOUT_CLIP_HI,
@@ -31,7 +32,7 @@ class GameArrays:
     M: np.ndarray  # leg×leg boost modifier
     EV: np.ndarray  # leg×leg pair value at the lead chance (fitted, else the model's)
     lift: np.ndarray  # leg×leg chance both hit over the independent product, at the lead chance
-    p_model: np.ndarray
+    p_model: np.ndarray  # Win Prob; a line's Fit Prob, as no model scores a line
     p_fit: np.ndarray  # the EV stamp's Fit Prob; nan on a leg the fit did not price
     p_books: np.ndarray
     p_push: np.ndarray
@@ -47,9 +48,9 @@ class GameScoringContext:
     payout tables for the beam search; the story-menu generator reuses the same
     objects to score story subsets that beam search never enumerates (it only
     keeps both-team parlays). ``leg_indices`` are positions into ``g``'s matrices
-    (the legs of the game's pool); ``bet_df`` maps the same positions to their offer
-    records (``Player``/``Team``/``Market``/``Bet``/``EV``/…). Collected per game into the
-    opt-in ``story_sink``; one context per ``(platform, game)``.
+    (the player legs of the game's pool); ``bet_df`` maps the same positions to their
+    offer records (``Player``/``Team``/``Market``/``Bet``/``EV``/…). Collected per game
+    into the opt-in ``story_sink``; one context per ``(platform, game)``.
     """
 
     platform: str
@@ -83,18 +84,12 @@ _EXACT_PRICED_PER_SIZE: int = 12
 _KEPT_PER_SIZE: int = 3
 
 
-def _expand_candidates(candidates, leg_indices, leg_players, EV, target_size, k):
+def _expand_candidates(candidates, leg_indices, clashes, EV, target_size, k):
     next_candidates = []
     for parlay in candidates:
-        used_players = {leg_players[i] for i in parlay}
         last_idx = parlay[-1]
         for new_leg in leg_indices:
-            if new_leg <= last_idx:
-                continue
-            new_player = leg_players[new_leg]
-            if new_player in used_players:
-                continue
-            if any(new_player in p or p in new_player for p in used_players):
+            if new_leg <= last_idx or not clashes[new_leg].isdisjoint(parlay):
                 continue
             extended = (*parlay, new_leg)
             n_pairs = target_size * (target_size - 1) // 2
@@ -104,10 +99,12 @@ def _expand_candidates(candidates, leg_indices, leg_players, EV, target_size, k)
     return [parlay for parlay, _ in next_candidates[:k]]
 
 
-def _parlay_admissible(bet_id, leg_teams, team, opp, M, boosts, bet_size, max_boost):
-    covers_team = any(team in leg_teams[i] for i in bet_id)
-    covers_opp = any(opp in leg_teams[i] for i in bet_id)
-    if not (covers_team and covers_opp):
+def _parlay_admissible(bet_id, bet_df, team, opp, M, boosts, bet_size, max_boost):
+    legs = [bet_df[i] for i in bet_id]
+    sides = [leg["Team"] for leg in legs if not team_legs.is_line(leg)]
+    covers_team = any(team in side for side in sides)
+    covers_opp = any(opp in side for side in sides)
+    if not (covers_team and covers_opp and team_legs.lines_allowed(legs)):
         return None
     boost = np.prod(M[np.ix_(bet_id, bet_id)][np.triu_indices(bet_size, 1)]) * np.prod(
         boosts[np.ix_(bet_id)]
@@ -269,10 +266,11 @@ def beam_search_parlays(
 
     Extends leg sets one leg at a time up to ``len(payouts) + 1`` legs, carrying the
     ``_BEAM_WIDTH`` sets of each size with the highest geometric-mean pair value
-    (``g.EV``). At each size the first ``_EXACT_PRICED_PER_SIZE`` admissible sets of the
-    beam (a leg of each team, boost product in range) are priced on the fitted chances
-    through the copula, and the ``_KEPT_PER_SIZE`` worth most become rows. No value floor
-    applies: an entry's rank decides.
+    (``g.EV``), no two legs of one subject (``team_legs.same_subject``). At each size the
+    first ``_EXACT_PRICED_PER_SIZE`` admissible sets of the beam (a player leg of each team,
+    each line beside a player of each of its teams, boost product in range) are priced on
+    the fitted chances through the copula, and the ``_KEPT_PER_SIZE`` worth most become
+    rows. No value floor applies: an entry's rank decides.
 
     Args:
         idx: DataFrame of candidate legs (filtered from the game DataFrame); every one
@@ -287,7 +285,7 @@ def beam_search_parlays(
         bet_df: Dict of leg metadata keyed by DataFrame index.
         info: ``{Game, Date, League, Platform}`` metadata dict.
         team: One of the game's two team abbreviations.
-        opp: The other; a parlay must hold a leg of each.
+        opp: The other; a parlay must hold a player leg of each.
         full_refund_below_size: Threaded to :func:`payouts.expected_payout_with_pushes`
             — entries at or below this size refund in full on any push
             (Sleeper's 2-pick divergence). ``None`` keeps the generic
@@ -296,12 +294,14 @@ def beam_search_parlays(
     Returns:
         list[dict]: One row per kept entry, highest ``EV`` first. ``EV`` is the value of
         a unit staked at the fitted chances; ``Model EV`` is the same pricing at the
-        model's own chances.
+        model's own chances, a line's its fitted one.
     """
     max_bet_size = len(payouts) + 1
     leg_indices = sorted(idx.index.to_numpy())
-    leg_players = {i: bet_df[i]["Player"] for i in leg_indices}
-    leg_teams = {i: bet_df[i]["Team"] for i in leg_indices}
+    clashes = {
+        i: {j for j in leg_indices if j != i and team_legs.same_subject(bet_df[i], bet_df[j])}
+        for i in leg_indices
+    }
     stat_by_label = leg_market_map(info["League"], info["Platform"])
 
     candidates = [(i,) for i in leg_indices]
@@ -311,7 +311,7 @@ def beam_search_parlays(
         range(2, max_bet_size + 1), desc=f"{info['League']}, {team}/{opp} Parlays", leave=False
     ):
         candidates = _expand_candidates(
-            candidates, leg_indices, leg_players, g.EV, target_size, _BEAM_WIDTH
+            candidates, leg_indices, clashes, g.EV, target_size, _BEAM_WIDTH
         )
         payout_base = payouts[target_size - 2]
         if payout_base == 0:
@@ -321,7 +321,7 @@ def beam_search_parlays(
         priced = []
         for bet_id in candidates:
             boost = _parlay_admissible(
-                bet_id, leg_teams, team, opp, g.M, g.boosts, target_size, max_boost
+                bet_id, bet_df, team, opp, g.M, g.boosts, target_size, max_boost
             )
             if boost is None:
                 continue

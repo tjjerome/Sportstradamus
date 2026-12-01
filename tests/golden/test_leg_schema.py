@@ -4,6 +4,7 @@ import json
 
 import pandas as pd
 
+from sportstradamus.helpers import market_display_name
 from sportstradamus.leg_schema import LEG_FIELDS, build_leg, is_priced, leg_field, leg_label
 
 OFFER_ROW = {
@@ -130,3 +131,57 @@ def test_a_leg_stored_before_the_fit_is_not_priced():
     stored = {k: v for k, v in build_leg(OFFER_ROW).items() if k not in ("fit_prob", "ev", "pick")}
     assert is_priced(stored) is False
     assert is_priced({**stored, "ev": None}) is False
+
+
+def _line(level: str, market: str, line: float, bet: str) -> dict:
+    """One BOS/NYK line as the board lists it: keyed on BOS, the home side."""
+    return {
+        **OFFER_ROW,
+        "Player": "BOS",
+        "Team": "BOS",
+        "Game": "BOS/NYK",
+        "Market": market,
+        "Stat": market,
+        "Line": line,
+        "Bet": bet,
+        "Win Prob": float("nan"),
+        "Market Level": level,
+    }
+
+
+def test_a_leg_carries_its_level_and_a_row_without_one_is_a_players():
+    assert build_leg(_line("game", "match points", 221.5, "Over"))["level"] == "game"
+    assert build_leg(OFFER_ROW)["level"] == "player"
+
+
+def test_a_lines_blank_model_chance_and_team_read_as_blanks():
+    # No model scores a line, and a row's blank team must not become the text "nan".
+    leg = build_leg({**_line("team", "team points", 114.5, "Under"), "Team": float("nan")})
+    assert leg["win_prob"] is None
+    assert leg["team"] == ""
+
+
+def test_a_matchup_names_the_side_it_backs_at_that_sides_own_line():
+    spread = market_display_name("NBA", "match spread")
+    home = build_leg(_line("matchup", "match spread", -4.5, "Over"))
+    away = build_leg(_line("matchup", "match spread", -4.5, "Under"))
+    assert leg_label(home) == f"BOS -4.5 {spread}"
+    assert leg_label(away) == f"NYK +4.5 {spread}"
+    # A moneyline's line is a placeholder, so the label leaves it out.
+    moneyline = build_leg(_line("matchup", "match moneyline", 0.5, "Under"))
+    assert leg_label(moneyline) == f"NYK {market_display_name('NBA', 'match moneyline')}"
+
+
+def test_a_game_line_names_both_teams_away_first_and_its_side():
+    total = market_display_name("NBA", "match points")
+    leg = build_leg(_line("game", "match points", 221.5, "Over"))
+    assert leg_label(leg) == f"NYK @ BOS Over 221.5 {total}"
+
+
+def test_a_team_line_and_a_leg_stored_without_a_level_read_like_a_players():
+    points = market_display_name("NBA", "team points")
+    assert leg_label(build_leg(_line("team", "team points", 114.5, "Under"))) == (
+        f"BOS Under 114.5 {points}"
+    )
+    stored = {k: v for k, v in build_leg(OFFER_ROW).items() if k != "level"}
+    assert leg_label(stored) == "Luka Doncic Over 26.5 Points"

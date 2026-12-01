@@ -250,6 +250,21 @@ def test_cluster_holds_one_leg_per_player():
     assert len({sctx.bet_df[i]["Player"] for i in clusters[0][0]}) == 4
 
 
+def test_cluster_holds_a_combo_or_its_player_never_both():
+    """A combo leg is its players' subject, as ``validate_parlay_legs`` reads it: a cluster
+    holding both would leave the menu a subset it cannot offer."""
+    sctx, _offers = _ctx(
+        [0.66, 0.65, 0.64],
+        _block_diag_corr([3], 0.4),
+        evs=[0.90, 0.88, 0.86],
+        players=["Star", "Star + Mate", "Other"],
+        teams=["AAA", "AAA", "BBB"],
+    )
+    ev = menu_mod._leg_evs(sctx)
+    order = sorted(ev, key=lambda i: -ev[i])
+    assert menu_mod._cluster_legs(order, sctx, {}) == [([0, 2], "", "")]
+
+
 def test_each_side_leads_a_story_and_led_stories_rank_first():
     # Over block {0,1,2} seeds on the star Player0 and Under block {3,4,5} on the
     # brighter Player4; the unled pair {6,7} is the richest cluster in the game by the
