@@ -20,6 +20,7 @@ from sportstradamus.model import offer_records, serve
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import cli, persist, scoring
 from tests.golden.test_offer_records_kelly import _finalize_all, _row, _StubArchive
+from tests.golden.test_scoring_bulkhead import _ArchiveRecorder
 
 _BOOK = "Underdog"
 _SCORED_AT = pd.Timestamp("2026-11-30T18:20:00")
@@ -40,20 +41,6 @@ def _slate() -> dict:
             "match total": [_offer("BOS", "match total", "game")],
         }
     }
-
-
-class _ArchiveRecorder:
-    """Stands in for the serve module's ``LazyArchive``, keeping every ``add_dfs`` batch."""
-
-    def __init__(self):
-        self.calls = []
-
-    def add_dfs(self, offers, platform, key):
-        self.calls.append((platform, key, list(offers)))
-
-    @property
-    def markets(self):
-        return sorted({offer["Market"] for _, _, batch in self.calls for offer in batch})
 
 
 @pytest.fixture
