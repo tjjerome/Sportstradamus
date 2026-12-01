@@ -20,7 +20,6 @@ from scipy.stats import skewnorm
 
 from sportstradamus.helpers import (
     GATE_PUBLISH_THRESHOLD,
-    LazyArchive,
     anchor_to_reference,
     apply_book_pull,
     apply_cdf_recal,
@@ -97,10 +96,6 @@ from sportstradamus.training.structural_strategies import (
     AFFINE_STRATEGY,
     TWO_PART_STRATEGY,
 )
-
-# LazyArchive defers DuckDB lock acquisition until the first attribute
-# access. See LazyArchive docstring in helpers/archive.py.
-archive = LazyArchive()
 
 # Minimum bookmaker line for a "yards" market to be scored. Combo legs ("vs.")
 # are exempt; single-player yards lines at or below this are too low to model
