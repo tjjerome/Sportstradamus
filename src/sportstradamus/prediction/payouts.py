@@ -137,24 +137,13 @@ def payout_curve_for(
     (:func:`_pooled_underdog_curve`); the single-variant names serve the
     ``bet pickem`` path and settlement. An Underdog payout table carries
     every size the app takes, while the search list stops at
-    ``UNDERDOG_FLEX_CAP``. PrizePicks, ParlayPlay and Chalkboard keep the
-    legacy single-payout table.
+    ``UNDERDOG_FLEX_CAP``.
     """
     if platform == "Sleeper":
         full_curve = _sleeper_curve(contest_variant)
         max_size = max(full_curve.keys())
         search = [full_curve[sz][0] for sz in range(2, max_size + 1)]
         return search, full_curve
-
-    legacy_tables: dict[str, list[float]] = {
-        "PrizePicks": [3.0, 5.3, 10.0, 20.8, 38.8],
-        "ParlayPlay": [1.0, 1.0, 1.0, 1.0, 1.0],
-        "Chalkboard": [1.0, 1.0, 1.0, 1.0, 1.0],
-    }
-    if platform != "Underdog":
-        lst = legacy_tables[platform]
-        full = {i + 2: [mult, 0.0] for i, mult in enumerate(lst)}
-        return lst, full
 
     if contest_variant == "pooled":
         full_curve = _pooled_underdog_curve()

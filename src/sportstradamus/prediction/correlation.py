@@ -583,8 +583,6 @@ def _process_league_games(
                 _collect_game_corr(game_df, g.C, g.M, platform, league, game, market_map)
             )
 
-        if platform in ["Chalkboard", "ParlayPlay"] and league == "MLB":
-            continue
         info = {"Game": game, "Date": date, "League": league, "Platform": platform}
         max_boost = _MAX_BOOST_UNDERDOG if platform == "Underdog" else _MAX_BOOST_OTHER
         full_refund_below_size = SLEEPER_FULL_REFUND_MAX_SIZE if platform == "Sleeper" else None
