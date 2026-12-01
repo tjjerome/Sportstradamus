@@ -104,7 +104,7 @@ def _close_prob_at_line(
     """Convert one group's fetched archive value into a probability at ``offer_line``.
 
     Mirrors the book-EV-to-probability conversion the live pipeline already runs at
-    open (:func:`sportstradamus.model.model_prob._book_over_prob`): a book
+    open (:func:`sportstradamus.model.offer_records.book_over_prob`): a book
     stat-mean must be inverted through ``get_odds`` at the offer's own line under the
     prediction's stored ``(Dist, CV)``. When ``fetched`` is already the composite
     under-probability (NaN-Dist/CV fallback), it's returned as-is — line-invariant by
