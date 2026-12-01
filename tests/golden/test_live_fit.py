@@ -17,18 +17,21 @@ def _settled(
     platform="Underdog",
     even=True,
     book_class="A",
+    level="player",
     fallback_share=0.0,
     c=0.0,
     a1=0.0,
     w_book=0.0,
     w_model=0.0,
     w_fb=0.0,
+    w_sim=None,
     dates=40,
     overround=0.08,
 ):
     """Settled offers whose Over hits with the chance the given coefficients imply.
 
-    An offer that is not ``even`` books ``overround`` over its two sides.
+    An offer that is not ``even`` books ``overround`` over its two sides. With ``w_sim`` None
+    the simulation priced none of them.
     """
     if even:
         payout_over = payout_under = np.full(n, 1.83)
@@ -39,17 +42,21 @@ def _settled(
     x0 = logit(fair)
     model_over = expit(x0 + rng.normal(0, 0.35, n))
     book_over = expit(x0 + rng.normal(0, 0.15, n)) if book_class == "A" else np.full(n, np.nan)
+    sim_over = np.full(n, np.nan) if w_sim is None else expit(x0 + rng.normal(0, 0.35, n))
     fallback = rng.random(n) < fallback_share
     d_model = logit(model_over) - x0
     eta = x0 + c + a1 * x0 + np.where(fallback, w_fb, w_model) * d_model
     if book_class == "A":
         eta = eta + w_book * (logit(book_over) - x0)
+    if w_sim is not None:
+        eta = eta + w_sim * (logit(sim_over) - x0)
     over_hit = rng.random(n) < expit(eta)
     over = model_over >= 0.5
     return pd.DataFrame(
         {
             "League": league,
             "Platform": platform,
+            "Market Level": level,
             "Date": (
                 pd.Timestamp("2026-10-09") + pd.to_timedelta(rng.integers(0, dates, n), unit="D")
             ).strftime("%Y-%m-%d"),
@@ -59,15 +66,19 @@ def _settled(
             "Win Prob": np.where(over, model_over, 1 - model_over),
             "Model Version": np.where(fallback, "book_fallback", "v1"),
             "Book Prob": np.where(over, book_over, 1 - book_over),
+            "Sim Prob": np.where(over, sim_over, 1 - sim_over),
             "Book Class": book_class,
             "Result": np.where(over_hit, "Over", "Under"),
         }
     )
 
 
-def _stratum(table, league="NHL", kind="underdog_even", book_class="A"):
+def _stratum(table, league="NHL", kind="underdog_even", book_class="A", level="player"):
     row = table[
-        (table["league"] == league) & (table["kind"] == kind) & (table["book_class"] == book_class)
+        (table["league"] == league)
+        & (table["kind"] == kind)
+        & (table["book_class"] == book_class)
+        & (table["level"] == level)
     ]
     assert len(row) == 1
     return row.iloc[0]
@@ -86,6 +97,23 @@ def test_fit_recovers_the_weights_that_made_the_outcomes():
     assert row["n_dates"] == 40
     assert row["first_date"] == "2026-10-09"
     assert row["last_date"] == "2026-11-17"
+
+
+def test_a_simulation_that_knows_something_earns_its_own_weight():
+    rng = np.random.default_rng(50)
+    truths = {"a1": 0.25, "w_book": 0.8, "w_model": 0.3, "w_sim": 0.5}
+    offers = _settled(rng, 60_000, even=False, **truths)
+
+    loose = _stratum(live_fit.fit(offers, prior_legs=1), kind="underdog_modified")
+    held = _stratum(live_fit.fit(offers.iloc[:3_000]), kind="underdog_modified")
+
+    for term, truth in truths.items():
+        assert abs(loose[term] - truth) < 4 * loose[f"se_{term}"], term
+    assert loose["w_sim"] > 0
+    # The prior pulls each pillar's weight toward the app's price, the simulation's like the rest:
+    # on fewer legs every one keeps less of what it earned.
+    for term in ("w_book", "w_model", "w_sim"):
+        assert 0 < held[term] < loose[term], term
 
 
 def test_a_lean_in_the_outcomes_moves_no_price_its_sources_do_not():
@@ -121,9 +149,9 @@ def test_fit_leaves_out_a_term_its_rows_cannot_show():
 
     row = _stratum(live_fit.fit(offers), book_class="C")
 
-    # An even pick's fair price is one half on every row, no book priced the line and no cell
-    # was withheld: the slope, the book weight and the withheld weight have nothing to read.
-    absent = ["a1", "w_book", "w_fb", "se_a1", "se_w_book", "se_w_fb"]
+    # An even pick's fair price is one half on every row, no book priced the line, no cell was
+    # withheld and no game simulated: the slope and those three weights have nothing to read.
+    absent = ["a1", "w_book", "w_fb", "w_sim", "se_a1", "se_w_book", "se_w_fb", "se_w_sim"]
     assert row[absent].astype(float).isna().all()
     assert np.isfinite(row[["w_model", "se_w_model"]].astype(float)).all()
     assert np.array(row["cov"]).shape == (1,)
@@ -144,6 +172,36 @@ def test_fit_skips_a_stratum_under_the_floor():
     assert table.columns.tolist() == live_fit.FIT_COLS
 
 
+def test_a_leg_no_model_priced_is_fitted_with_its_model_terms_at_zero():
+    rng = np.random.default_rng(51)
+    offers = _settled(rng, 6_000, w_book=0.8, w_model=0.3)
+    unmodelled = offers.index < 2_000
+
+    table = live_fit.fit(offers.assign(**{"Win Prob": offers["Win Prob"].mask(unmodelled)}))
+
+    assert _stratum(table)["n_legs"] == 6_000
+    # An even pick's fair price is one half: a model that said one half disagreed with the app
+    # by nothing, as a leg no model priced does.
+    at_the_apps_price = offers.assign(**{"Win Prob": offers["Win Prob"].mask(unmodelled, 0.5)})
+    pd.testing.assert_frame_equal(table, live_fit.fit(at_the_apps_price))
+
+
+def test_fit_holds_each_market_level_apart():
+    rng = np.random.default_rng(52)
+    player = _settled(rng, 20_000, book_class="C", w_model=0.5)
+    game = _settled(rng, 2_000, book_class="C", level="game", w_model=-0.5)
+
+    table = live_fit.fit(pd.concat([player, game], ignore_index=True), prior_legs=1)
+
+    row = _stratum(table, book_class="C", level="game")
+    assert row["n_legs"] == 2_000
+    assert row["w_model"] < 0
+    # A game's legs move no weight of the players' fit.
+    pd.testing.assert_frame_equal(
+        table[table["level"] == "player"].reset_index(drop=True), live_fit.fit(player, prior_legs=1)
+    )
+
+
 def _lone(rng, n, *, w_model=0.0, overround=live_fit.LONE_SIDE_OVERROUND["Sleeper"]):
     """Settled lone Sleeper Overs that hit at the chance their price less ``overround`` implies."""
     payout = rng.uniform(1.1, 1.9, n)
@@ -154,6 +212,7 @@ def _lone(rng, n, *, w_model=0.0, overround=live_fit.LONE_SIDE_OVERROUND["Sleepe
         {
             "League": "NHL",
             "Platform": "Sleeper",
+            "Market Level": "player",
             "Date": (
                 pd.Timestamp("2026-10-09") + pd.to_timedelta(rng.integers(0, 40, n), unit="D")
             ).strftime("%Y-%m-%d"),
@@ -163,6 +222,7 @@ def _lone(rng, n, *, w_model=0.0, overround=live_fit.LONE_SIDE_OVERROUND["Sleepe
             "Win Prob": model_over,
             "Model Version": "v1",
             "Book Prob": np.nan,
+            "Sim Prob": np.nan,
             "Book Class": "C",
             "Result": np.where(over_hit, "Over", "Under"),
         }
@@ -410,12 +470,14 @@ def test_score_with_no_fit_is_the_apps_fair_price():
         {
             "League": "NHL",
             "Platform": ["Underdog", "Underdog", "Sleeper"],
+            "Market Level": "player",
             "Payout Over": [1.83, 1.50, 2.00],
             "Payout Under": [1.83, 2.40, 1.60],
             "Bet": ["Over", "Under", "Over"],
             "Win Prob": [0.62, 0.55, 0.58],
             "Model Version": "v1",
             "Book Prob": np.nan,
+            "Sim Prob": np.nan,
             "Book Class": "C",
         }
     )
@@ -455,18 +517,37 @@ def test_score_prices_the_side_the_model_took():
     assert drop.iat[0] == pytest.approx(live_fit.LOWER_BOUND_Z * np.sqrt(x @ cov @ x))
 
 
+def test_a_market_level_with_no_fit_prices_at_the_apps_price():
+    rng = np.random.default_rng(54)
+    table = live_fit.fit(_settled(rng, 30_000, w_book=0.9, w_model=0.2), prior_legs=1)
+    row = _stratum(table)
+    # One league, kind and class: a player's leg, then a game's, which no row of the table fits.
+    legs = _settled(rng, 2).assign(
+        **{"Bet": "Over", "Win Prob": 0.60, "Book Prob": 0.56, "Market Level": ["player", "game"]}
+    )
+
+    scored = live_fit.score(legs, table)
+
+    fitted = expit(row["w_book"] * logit(0.56) + row["w_model"] * logit(0.60))
+    np.testing.assert_allclose(scored["Fit Prob"], [fitted, 0.5])
+    assert scored["Fit Prob Low"].iat[0] < fitted
+    assert scored["Fit Prob Low"].iat[1] == pytest.approx(0.5)
+
+
 def _lone_offers(**fields) -> pd.DataFrame:
     """Three offers with one side posted: an Underdog Over, a Sleeper Over and a Sleeper Under."""
     return pd.DataFrame(
         {
             "League": "NHL",
             "Platform": ["Underdog", "Sleeper", "Sleeper"],
+            "Market Level": "player",
             "Payout Over": [1.25, 1.40, 0.0],
             "Payout Under": [0.0, 0.0, 1.60],
             "Bet": ["Over", "Over", "Under"],
             "Win Prob": [0.70, 0.66, 0.60],
             "Model Version": "v1",
             "Book Prob": np.nan,
+            "Sim Prob": np.nan,
             "Book Class": "C",
         }
         | fields
@@ -479,12 +560,14 @@ def _two_sided_offers(**fields) -> pd.DataFrame:
         {
             "League": "NHL",
             "Platform": ["Sleeper", "Sleeper", "Underdog", "Underdog"],
+            "Market Level": "player",
             "Payout Over": [2.0, 1.6, 1.5, 1.83],
             "Payout Under": [1.6, 2.5, 2.4, 1.83],
             "Bet": "Over",
             "Win Prob": 0.55,
             "Model Version": "v1",
             "Book Prob": np.nan,
+            "Sim Prob": np.nan,
             "Book Class": "C",
         }
         | fields
@@ -574,22 +657,19 @@ def test_score_reads_the_table_as_parquet_stores_it(tmp_path):
     pd.testing.assert_frame_equal(live_fit.score(offers, stored), live_fit.score(offers, table))
 
 
-def test_score_reads_a_table_fitted_with_a_level_without_the_level():
+def test_score_reads_a_table_fitted_before_market_levels_and_the_simulation(tmp_path):
     rng = np.random.default_rng(31)
     offers = _settled(rng, 3_000, w_book=0.8, w_model=0.3)
     table = live_fit.fit(offers)
-    # The table as the nightly job wrote it through 2026-11-29: a level, first among each
-    # row's terms and first in its covariance.
-    with_level = table.assign(
-        c=-0.3,
-        se_c=0.02,
-        cov=[
-            np.pad(np.reshape(cov, (2, 2)), ((1, 0), (1, 0)), constant_values=0.01).ravel()
-            for cov in table["cov"]
-        ],
-    )
+    # The table as the nightly job wrote it before either existed: every row a player's.
+    table.drop(columns=["level", "w_sim", "se_w_sim"]).to_parquet(tmp_path / "live_fit.parquet")
 
-    pd.testing.assert_frame_equal(live_fit.score(offers, with_level), live_fit.score(offers, table))
+    stored = pd.read_parquet(tmp_path / "live_fit.parquet")
+
+    assert table["level"].eq("player").all()
+    assert table["w_sim"].isna().all()
+    assert _stratum(table)["w_book"] != 0
+    pd.testing.assert_frame_equal(live_fit.score(offers, stored), live_fit.score(offers, table))
 
 
 def test_score_before_the_first_table_is_the_apps_fair_price(tmp_path):
@@ -648,6 +728,7 @@ def _priced(**fields) -> dict:
     return {
         "League": "NHL",
         "Platform": "Underdog",
+        "Market Level": "player",
         "Date": "2026-11-01",
         "Payout Over": 1.83,
         "Payout Under": 1.83,
@@ -655,6 +736,7 @@ def _priced(**fields) -> dict:
         "Win Prob": 0.6,
         "Model Version": "v1",
         "Book Prob": np.nan,
+        "Sim Prob": np.nan,
         "Book Class": "C",
         "Result": "Over",
         "Fit Prob": 0.56,

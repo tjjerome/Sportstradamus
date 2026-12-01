@@ -18,6 +18,7 @@ from streamlit.util import calc_hash
 
 _APP = Path("src/sportstradamus/dashboard/app.py").resolve()
 
+# A table as the nightly job wrote it before market levels and the simulation's weight.
 _FIT = [
     {
         "league": "NHL",
@@ -66,12 +67,14 @@ def _lab(monkeypatch, tmp_path, *, fit: list[dict], record: list[dict]) -> AppTe
 def test_lab_shows_each_weight_beside_its_standard_error_and_the_whole_record(
     monkeypatch, tmp_path
 ):
-    at = _lab(monkeypatch, tmp_path, fit=_FIT, record=_RECORD)
+    fit = [_FIT[0] | {"level": "game", "w_sim": 0.12, "se_w_sim": 0.04}]
+    at = _lab(monkeypatch, tmp_path, fit=fit, record=_RECORD)
     weights, record = (frame.value for frame in at.dataframe)
     assert weights.columns.tolist() == [
         "League",
         "Pick kind",
         "Class",
+        "Level",
         "Legs",
         "App price",
         "App price SE",
@@ -81,9 +84,21 @@ def test_lab_shows_each_weight_beside_its_standard_error_and_the_whole_record(
         "Model SE",
         "Book stand-in",
         "Book stand-in SE",
+        "Simulation",
+        "Simulation SE",
     ]
-    assert weights.loc[0, ["Books", "Books SE"]].tolist() == [0.31, 0.05]
+    assert weights.loc[0, ["Level", "Books", "Books SE"]].tolist() == ["game", 0.31, 0.05]
+    assert weights.loc[0, ["Simulation", "Simulation SE"]].tolist() == [0.12, 0.04]
     assert record[["play", "n"]].values.tolist() == [["model_edge", 900], ["ev_pick", 269]]
+
+
+def test_lab_shows_a_table_fitted_before_levels_and_the_simulation_with_those_blank(
+    monkeypatch, tmp_path
+):
+    at = _lab(monkeypatch, tmp_path, fit=_FIT, record=_RECORD)
+    weights, _ = (frame.value for frame in at.dataframe)
+    assert weights.loc[0, ["Level", "Simulation", "Simulation SE"]].isna().all()
+    assert weights.loc[0, ["Books", "Books SE"]].tolist() == [0.31, 0.05]
 
 
 def test_lab_before_the_nightly_job_runs_says_so(monkeypatch, tmp_path):

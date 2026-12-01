@@ -260,6 +260,7 @@ def test_history_rows_keep_the_ev_stamp_a_scored_leg_carries(monkeypatch, tmp_pa
         "Book Count": 2,
         "Book Class": "A",
         "Book Observed At": pd.Timestamp("2026-10-12T17:40:00"),
+        "Sim Prob": 0.54,
         "Fit Prob": 0.53,
         "Fit Prob Low": 0.5,
         "EV": 0.97,

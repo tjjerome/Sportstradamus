@@ -434,10 +434,12 @@ def _even_pick_history(now: datetime) -> pd.DataFrame:
     """
     return _build_history_fixture(now=now, n_per_cell=300).assign(
         **{
+            "Market Level": "player",
             "Payout Over": 1.83,
             "Payout Under": 1.83,
             "Scored At": pd.Timestamp(now),
             "Quote Observed At": pd.NaT,
+            "Sim Prob": np.nan,
         }
     )
 

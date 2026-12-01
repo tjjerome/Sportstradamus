@@ -7,10 +7,12 @@ import pandas as pd
 import pytest
 from scipy.special import expit, logit
 
+from sportstradamus import simulation
 from sportstradamus.blend import ev_stamp, live_fit
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS, stamp_records
 from sportstradamus.consensus import book_stamp
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
+from sportstradamus.history_schema import HISTORY_COLS
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import persist, scoring
 from sportstradamus.prediction.correlation import find_correlation
@@ -68,6 +70,7 @@ def _record(
     payout = boost_over if bet == "Over" else boost_under
     return dict.fromkeys(SCORED_RECORD_COLS) | {
         "League": "NHL",
+        "Market Level": "player",
         "Date": DAY,
         "Player": player,
         "Market": market,
@@ -201,11 +204,13 @@ def test_the_fit_values_are_the_nightly_tables_price_of_each_stamped_offer(fit_p
         {
             "League": "NHL",
             "Platform": "Underdog",
+            "Market Level": "player",
             "Payout Over": UNDERDOG_BOOST_BASELINE,
             "Payout Under": UNDERDOG_BOOST_BASELINE,
             "Bet": ["Over", "Under", "Over"],
             "Win Prob": [0.62, 0.57, 0.55],
             "Book Prob": [0.60, 0.40, np.nan],
+            "Sim Prob": np.nan,
             "Model Version": "v1",
             "Book Class": ["A", "A", "C"],
         }
@@ -236,6 +241,46 @@ def test_an_offer_is_priced_in_its_own_platforms_stratum_of_the_table(fit_path):
     # An even pick's fair logit is zero, so the fitted chance is the model's term alone.
     assert on_sleeper[0]["Fit Prob"] == pytest.approx(expit(w_model * logit(0.62)))
     assert on_underdog[0]["Fit Prob"] == pytest.approx(0.5)
+
+
+def test_every_record_carries_the_simulations_price_nan_until_it_runs():
+    records = [_record("Ann", "Over"), _record("Bob", "Under")]
+
+    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}))
+
+    assert np.isnan([record["Sim Prob"] for record in records]).all()
+    # It rides to the board snapshot and to history with the rest of the stamp.
+    assert "Sim Prob" in EV_STAMP_COLS
+    assert "Sim Prob" in HISTORY_COLS
+
+
+def test_the_fit_weighs_the_simulations_price_of_each_record(fit_path, monkeypatch):
+    # One fitted stratum, NHL even picks no book quotes: a weight on the simulation alone.
+    fitted = dict.fromkeys(live_fit.FIT_COLS, np.nan) | {
+        "league": "NHL",
+        "kind": "underdog_even",
+        "book_class": "C",
+        "level": "player",
+        "w_sim": 1.0,
+        "cov": [0.0],
+    }
+    pd.DataFrame([fitted]).to_parquet(fit_path)
+    runs = []
+
+    def simulate(offers, scored_at):
+        runs.append(scored_at)
+        return pd.DataFrame({"Sim Prob": 0.62}, index=offers.index)
+
+    monkeypatch.setattr(simulation, "stamp", simulate)
+    records = [_record("Ann", "Over"), _record("Bob", "Under")]
+
+    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}))
+
+    assert runs == [SCORED_AT]
+    assert [record["Sim Prob"] for record in records] == [0.62, 0.62]
+    # An even pick's fair logit is zero, so at a weight of one the fitted chance is the
+    # simulation's, on whichever side the record took.
+    assert [record["Fit Prob"] for record in records] == pytest.approx([0.62, 0.62])
 
 
 def test_a_record_with_one_side_posted_gets_its_book_stamp_and_a_price():
@@ -341,6 +386,7 @@ def test_process_offers_leaves_a_platform_with_no_records_alone(monkeypatch):
 def test_find_correlation_carries_the_stamp_and_builds_entries_from_it(monkeypatch):
     _stub_corr_sources(monkeypatch, dict.fromkeys(permutations(_WNBA_TOKENS, 2), 0.2))
     even_pick = {
+        "Market Level": "player",
         "Boost_Over": UNDERDOG_BOOST_BASELINE,
         "Boost_Under": UNDERDOG_BOOST_BASELINE,
         "Model Version": "v1",

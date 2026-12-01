@@ -1,23 +1,23 @@
-"""EV's win chance: the app's price, the books' and the model's, fitted on settled posted picks.
+"""EV's win chance: the app's price and the pillars', fitted on settled posted picks.
 
-A penalized logistic fit per league, app and class of sportsbook coverage gives the chance an
-offer's Over hits: the app's fair price, moved by the books' and the model's disagreement with
-it. Each pick kind has its own slope on the app's price, an app's kinds share the weights on
-the books and the model, and a registered model change earns its own model weight from its
-date. A lone side, the only one the app posts, is priced from its payout less the overround
-the app books on the two-sided offers beside it, and fitted apart. The fit has no level of its
-own, so an offer leans only as far as its sources do (docs/handoffs/profit-engine.md 5.1; the
-estimator and its evidence are docs/archive/researcher_ev_fit.md and
-researcher_ev_fit_revision.md). ``fit`` estimates the table, ``score`` prices offers with it on
-the side the model took, and ``walk_forward`` prices each game date from earlier dates only.
-``fit_gain`` and ``ev_bands`` read priced offers against their outcomes, for the fit's
-acceptance tests and kill lines. ``picks`` ranks priced offers by ``EV`` to flag the board's
-picks (docs/handoffs/profit-engine.md 5.3). Pure.
+A penalized logistic fit per league, app, class of sportsbook coverage and market level gives
+the chance an offer's Over hits: the app's fair price, moved by the books', the model's and the
+simulation's disagreement with it. Each pick kind has its own slope on the app's price, an
+app's kinds share the weights on the pillars, and a registered model change earns its own
+model weight from its date. A lone side, the only one the app posts, is priced from its payout
+less the overround the app books on the two-sided offers beside it, and fitted apart. The fit
+has no level (intercept) of its own, so an offer leans only as far as its sources do
+(docs/handoffs/profit-engine.md 5.1; the estimator and its evidence are
+docs/archive/researcher_ev_fit.md and researcher_ev_fit_revision.md). ``fit`` estimates the
+table, ``score`` prices offers with it on the side the model took, and ``walk_forward`` prices
+each game date from earlier dates only. ``fit_gain`` and ``ev_bands`` read priced offers
+against their outcomes, for the fit's acceptance tests and kill lines. ``picks`` ranks priced
+offers by ``EV`` to flag the board's picks (docs/handoffs/profit-engine.md 5.3). Pure.
 
-Offers are read under history's column names: ``League``, ``Platform``, ``Payout Over`` and
-``Payout Under`` (full decimal payouts, 0 on a side the app did not post), ``Bet``,
-``Win Prob`` and ``Book Prob`` (both of the side ``Bet`` names), ``Model Version`` and
-``Book Class`` (the last two as ``book_stamp`` writes them).
+Offers are read under history's column names: ``League``, ``Platform``, ``Market Level``,
+``Payout Over`` and ``Payout Under`` (full decimal payouts, 0 on a side the app did not post),
+``Bet``, ``Win Prob``, ``Book Prob`` and ``Sim Prob`` (each of the side ``Bet`` names),
+``Model Version`` and ``Book Class`` (the last two as ``book_stamp`` writes them).
 """
 
 from collections.abc import Mapping, Sequence
@@ -30,9 +30,14 @@ from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 
 # The fit's coefficients, each zero at the no-evidence point, where the fitted chance is the
 # app's own fair price: the excess slope on the app's fair logit, and the weights on the
-# books' and the model's disagreement with the app. A withheld cell serves the book consensus
-# as its model, so its rows carry their own weight (w_fb).
-TERMS: tuple[str, ...] = ("a1", "w_book", "w_model", "w_fb")
+# books', the model's and the simulation's disagreement with the app. A withheld cell serves
+# the book consensus as its model, so its rows carry their own weight (w_fb). A stored
+# table's ``cov`` follows this order, so a new term goes last.
+TERMS: tuple[str, ...] = ("a1", "w_book", "w_model", "w_fb", "w_sim")
+# The pillars beside the model, each by the column holding its chance of the side ``Bet``
+# names. A pillar's regressor is zero on an offer it did not price, so its weight moves only
+# the offers it did. A new pillar is an entry here and a term in TERMS.
+PILLAR_PROBS: dict[str, str] = {"w_book": "Book Prob", "w_sim": "Sim Prob"}
 # A pick kind's own term; an app's kinds share the weights after it.
 _KIND_TERMS: tuple[str, ...] = TERMS[:1]
 # Settled legs the prior on each coefficient is worth. It pulls the fit to the no-evidence
@@ -67,6 +72,7 @@ FIT_COLS: list[str] = [
     "league",
     "kind",
     "book_class",
+    "level",
     "n_legs",
     "n_dates",
     "first_date",
@@ -83,7 +89,7 @@ SCORE_COLS: list[str] = ["Fit Prob", "Fit Prob Low", "EV"]
 GAIN_COLS: list[str] = ["league", "kind", "n_legs", "n_dates", "gain", "gain_lo", "gain_hi"]
 BAND_COLS: list[str] = ["band", "n_legs", "says", "paid", "paid_lo", "paid_hi"]
 
-_GROUP = ["League", "Platform", "Lone", "Book Class"]
+_GROUP = ["League", "Platform", "Lone", "Book Class", "Market Level"]
 _SLATE = ["League", "Date", "Platform"]
 # Probabilities are clipped this far inside (0, 1) before the logit.
 _PROB_EPS = 1e-3
@@ -91,10 +97,6 @@ _PROB_EPS = 1e-3
 _MIN_MEAN_SQUARE = 1e-6
 _NEWTON_MAX_ITER = 60
 _NEWTON_TOL = 1e-8
-# A table the nightly job fitted through 2026-11-29 carries a level (column ``c``), first among
-# each row's terms and in its covariance. ``score`` reads past it; delete this and that read
-# once the stored table has no level column.
-_RETIRED_LEVEL = "c"
 
 
 def _logit(prob) -> np.ndarray:
@@ -125,9 +127,10 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
     sides are), or ``LONE_SIDE_OVERROUND`` where ``offers`` holds none. So a fit reads the
     overround of its window and a scoring run that of its own board. Lone offers are a kind
     of their own (``<app>_lone``), fitted apart from the app's two-sided ones. With neither
-    side posted ``x0`` and the slope are NaN. A regressor an offer does not carry is zero:
-    the book term without a book at the line, the withheld weight on a served row and the
-    model weight on a withheld one.
+    side posted ``x0`` and the slope are NaN. A regressor an offer does not carry is zero: a
+    pillar's where it gave the offer no price (a book without a quote at the line, a game not
+    simulated, no model), the withheld weight on a served row and the model weight on a
+    withheld one.
     """
     implied_over = 1 / offers["Payout Over"].where(offers["Payout Over"] > 0).to_numpy(float)
     implied_under = 1 / offers["Payout Under"].where(offers["Payout Under"] > 0).to_numpy(float)
@@ -150,10 +153,11 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
     )
     platform = offers["Platform"].to_numpy(str)
     over = offers["Bet"].eq("Over").to_numpy()
-    win_prob = offers["Win Prob"].to_numpy(float)
-    book_prob = offers["Book Prob"].to_numpy(float)
-    d_model = _logit(np.where(over, win_prob, 1 - win_prob)) - x0
-    d_book = _logit(np.where(over, book_prob, 1 - book_prob)) - x0
+    # Each pillar's logit of the Over less the app's, by the column holding its price.
+    gap = {}
+    for column in ("Win Prob", *PILLAR_PROBS.values()):
+        prob = offers[column].to_numpy(float)
+        gap[column] = np.where(np.isnan(prob), 0.0, _logit(np.where(over, prob, 1 - prob)) - x0)
     served = offers["Model Version"].ne(BOOK_FALLBACK_VERSION).to_numpy()
     return pd.DataFrame(
         {
@@ -162,11 +166,12 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
             "Lone": lone,
             "Kind": np.where(lone, np.char.add(np.char.lower(platform), "_lone"), kind),
             "Book Class": offers["Book Class"].to_numpy(),
+            "Market Level": offers["Market Level"].to_numpy(),
             "x0": x0,
             "a1": x0,
-            "w_book": np.where(np.isnan(book_prob), 0.0, d_book),
-            "w_model": np.where(served, d_model, 0.0),
-            "w_fb": np.where(served, 0.0, d_model),
+            "w_model": np.where(served, gap["Win Prob"], 0.0),
+            "w_fb": np.where(served, 0.0, gap["Win Prob"]),
+            **{term: gap[column] for term, column in PILLAR_PROBS.items()},
         },
         index=offers.index,
     )
@@ -213,16 +218,19 @@ def fit(
     prior_legs: float = PRIOR_LEGS,
     changes: Sequence[Mapping[str, str]] = (),
 ) -> pd.DataFrame:
-    """The fit table: one row per league, pick kind and book class.
+    """The fit table: one row per league, pick kind, book class and market level.
 
     ``offers`` is settled (``Result`` Over or Under, ``Date`` its game date); the caller cuts
-    the window. Offers with neither side posted, or no ``Win Prob``, are left out.
+    the window. Offers with neither side posted are left out. An offer no model priced (no
+    ``Win Prob``) is fitted with its model terms at zero, as one no book priced is with its
+    book term.
 
-    One fit runs per league, app and book class holding ``MIN_FIT_LEGS``, an app's lone sides
-    fitted apart from its two-sided offers. Every pick kind of the app has its own slope and
-    the kinds share the three weights, so a thin kind is priced with weights its app earned
-    there. A term whose regressor is zero on every row is not fitted and reads NaN: an even
-    pick has no slope, a class without a book at the line no book weight.
+    One fit runs per league, app, book class and market level holding ``MIN_FIT_LEGS``, an
+    app's lone sides fitted apart from its two-sided offers. Every pick kind of the app has its
+    own slope and the kinds share the weights, so a thin kind is priced with weights its app
+    earned there. A term whose regressor is zero on every row is not fitted and reads NaN: an
+    even pick has no slope, a class without a book at the line no book weight, legs no game
+    simulation priced no simulation weight.
 
     ``changes`` are the registered model changes, each a ``league`` and the first game ``date``
     its changed models scored. In that league's fits the served legs from the date on carry a
@@ -239,13 +247,13 @@ def fit(
         ``TERMS`` order, row by row, which ``score`` turns into each offer's lower bound.
     """
     terms = _terms(offers)
-    usable = terms[["x0", "w_model", "w_fb"]].notna().all(axis=1)
+    usable = terms["x0"].notna()
     terms = terms[usable].assign(
         hit=offers.loc[usable, "Result"].eq("Over").to_numpy(float),
         Date=offers.loc[usable, "Date"].to_numpy(),
     )
     rows = []
-    for (league, _, _, book_class), legs in terms.groupby(_GROUP):
+    for (league, _, _, book_class, level), legs in terms.groupby(_GROUP):
         if len(legs) < MIN_FIT_LEGS:
             continue
         kinds = legs["Kind"].to_numpy()
@@ -291,6 +299,7 @@ def fit(
                     "league": league,
                     "kind": kind,
                     "book_class": book_class,
+                    "level": level,
                     "n_legs": len(own),
                     "n_dates": own["Date"].nunique(),
                     "first_date": own["Date"].min(),
@@ -314,10 +323,10 @@ def fit(
 def score(offers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
     """Price each offer on the side ``Bet`` names, from a ``fit`` table.
 
-    An offer whose league, kind and class has no row in ``table`` takes the no-evidence
-    value, the app's fair price, with no interval. A side the app does not post has no
-    price and gets NaN. A lone side's price depends on the rest of ``offers``, whose two-sided
-    offers set the overround taken off it.
+    An offer whose league, kind, class and market level has no row in ``table`` takes the
+    no-evidence value, the app's fair price, with no interval. A side the app does not post
+    has no price and gets NaN. A lone side's price depends on the rest of ``offers``, whose
+    two-sided offers set the overround taken off it.
 
     Returns:
         On ``offers``' index: ``Fit Prob`` (the fitted chance the side wins), ``Fit Prob Low``
@@ -327,19 +336,21 @@ def score(offers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
     terms = _terms(offers)
     eta = terms["x0"].to_numpy(copy=True)
     variance = np.zeros(len(terms))
-    retired = int(_RETIRED_LEVEL in table.columns)
+    # A table fitted before market levels and the simulation existed: every row a player's.
+    table = table.reindex(columns=FIT_COLS).fillna({"level": "player"})
     for fitted in table.itertuples(index=False):
         in_stratum = (
             terms["League"].eq(fitted.league)
             & terms["Kind"].eq(fitted.kind)
             & terms["Book Class"].eq(fitted.book_class)
+            & terms["Market Level"].eq(fitted.level)
         ).to_numpy()
         if not in_stratum.any():
             continue
         names = [term for term in TERMS if not np.isnan(getattr(fitted, term))]
         design = terms.loc[in_stratum, names].to_numpy(float)
         eta[in_stratum] += design @ np.array([getattr(fitted, term) for term in names])
-        cov = np.reshape(fitted.cov, (len(names) + retired,) * 2)[retired:, retired:]
+        cov = np.reshape(fitted.cov, (len(names),) * 2)
         variance[in_stratum] = np.einsum("ij,jk,ik->i", design, cov, design)
     over = offers["Bet"].eq("Over").to_numpy()
     payout = np.where(over, offers["Payout Over"], offers["Payout Under"])

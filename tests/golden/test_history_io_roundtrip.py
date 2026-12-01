@@ -106,6 +106,7 @@ def test_the_ev_stamp_columns_keep_their_types(tmp_path, monkeypatch):
             "Book Count": [2, 0],
             "Book Class": ["A", "C"],
             "Book Observed At": [pd.Timestamp("2026-05-04T17:45:00"), pd.NaT],
+            "Sim Prob": [np.nan, np.nan],
             "Fit Prob": [0.53, 0.5],
             "Fit Prob Low": [0.5, 0.5],
             "EV": [0.97, 0.89],
