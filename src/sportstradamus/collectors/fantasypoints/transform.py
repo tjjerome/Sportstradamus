@@ -40,8 +40,7 @@ _DATA_BASE = Path(data.__path__[0])
 PLAYER_DATA_BASE = _DATA_BASE / "player_data"
 TEAM_DATA_BASE = _DATA_BASE / "team_data"
 
-# Catalog entries are named ``{context}_{slug_underscore}`` (as the archived
-# src/deprecated/fantasypoints_discover.py wrote them). ``opponent`` rows are
+# Catalog entries are named ``{context}_{slug_underscore}``. ``opponent`` rows are
 # defensive aggregates — still team-level data — so they land under team_data
 # with an ``_opp`` suffix to keep them separate from the offensive view of the
 # same tool.

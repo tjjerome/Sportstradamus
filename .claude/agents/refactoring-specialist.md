@@ -165,10 +165,9 @@ pi`) alone.
 
 - No new monoliths. If a file is approaching ~300 lines after your edit,
   stop and split it along the package boundary.
-- No commented-out code. Delete; if it might return, move to
-  `src/deprecated/` with the archive header.
-- No orphan methods. After a removal, grep for callers. Zero-caller
-  methods go to `src/deprecated/`.
+- No commented-out code. Delete it; git history is the archive.
+- No orphan methods. After a removal, grep for callers. Delete zero-caller
+  methods and the tests that only covered them; git history is the archive.
 - No back-compat shims. Old import paths are gone — fix callers, do not
   re-export.
 

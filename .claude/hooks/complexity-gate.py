@@ -49,10 +49,10 @@ CC_HARD_MAX = 49
 LEN_MAX = 200
 NEST_MAX = 4
 
-# Gate package source only. Scripts, tests, and archived code are looser by
-# design — this mirrors the per-file-ignores in pyproject.toml.
+# Gate package source only. Scripts and tests are looser by design — this
+# mirrors the per-file-ignores in pyproject.toml.
 INCLUDE_PREFIX = "src/sportstradamus/"
-EXCLUDE_PREFIXES = ("src/sportstradamus/scripts/", "src/deprecated/", "tests/")
+EXCLUDE_PREFIXES = ("src/sportstradamus/scripts/", "tests/")
 # ----------------------------------------------------------------------------
 
 ALLOW_RE = re.compile(r"#\s*style:\s*allow-(complexity|length|nesting|wrapper|all)")

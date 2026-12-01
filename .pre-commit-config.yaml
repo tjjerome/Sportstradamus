@@ -45,7 +45,6 @@ repos:
         entry: python scripts/check_defensive_except.py
         language: system
         types: [python]
-        exclude: '^src/deprecated/'
 
       # Smoke test: confer/meditate/prophecize wired through fixtures + stubs.
       # Forced into fake-API mode so the hook never hits the network. Live-API

@@ -2,8 +2,7 @@
 
 These are the two DFS platforms still scraped directly. Sportsbook odds
 (DraftKings, FanDuel, Pinnacle, Caesars, etc.) are ingested via the Odds
-API in :mod:`sportstradamus.moneylines`; the deprecated per-book scrapers
-live in ``src/deprecated/books_deprecated.py``.
+API in :mod:`sportstradamus.moneylines`.
 """
 
 from sportstradamus.books.sleeper import get_sleeper
