@@ -18,7 +18,8 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
-from sportstradamus import live_fit, plays, realized
+from sportstradamus import plays, realized
+from sportstradamus.blend import live_fit
 from sportstradamus.helpers import model_changes
 from sportstradamus.helpers.io import HISTORY_PATH, PARLAY_HIST_DIR, _atomic_write_parquet
 from sportstradamus.training.scorecard import _CI_HIGH_PCT, _CI_LOW_PCT, _GATE1_N_BOOT

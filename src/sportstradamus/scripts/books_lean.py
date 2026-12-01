@@ -35,8 +35,8 @@ from sportstradamus.helpers.io import (
     read_parquet_safe,
 )
 from sportstradamus.helpers.training_quotes import DFS_PLATFORM_BOOKS
+from sportstradamus.model.book_quotes import rung_book_leg
 from sportstradamus.plays import sequence_bounds
-from sportstradamus.prediction.book_quotes import rung_book_leg
 from sportstradamus.scripts.tail_information import key_rng
 from sportstradamus.scripts.tail_pricing import open_archive
 from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered

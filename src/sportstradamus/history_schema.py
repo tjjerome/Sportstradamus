@@ -106,7 +106,7 @@ DECISION_COLS = [
     "Market Prob Implied",
     # Scored At of the run that first wrote the key; a key older than this column stays NaN.
     "First Scored At",
-    # The EV stamp (prediction/ev_stamp.py); live_fit.fit reads Book Prob and Book Class.
+    # The EV stamp (blend/ev_stamp.py); live_fit.fit reads Book Prob and Book Class.
     #
     # The sportsbooks' weighted consensus chance of the Bet side at this exact line
     # (book_consensus); NaN when none prices it. Their plain mean on a row stamped before

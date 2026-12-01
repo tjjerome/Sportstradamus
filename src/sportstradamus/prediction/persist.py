@@ -13,6 +13,7 @@ from collections.abc import Iterable
 import numpy as np
 import pandas as pd
 
+from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
 from sportstradamus.helpers.io import (
     CURRENT_GAME_CONTEXT_PATH,
     CURRENT_GAME_CORR_PATH,
@@ -27,7 +28,6 @@ from sportstradamus.helpers.io import (
     _atomic_write_json,
     _atomic_write_parquet,
 )
-from sportstradamus.prediction.ev_stamp import EV_STAMP_COLS
 from sportstradamus.prediction.stories import STORIES_VERSION
 
 # Display columns kept in current_offers.parquet. The dashboard reads:

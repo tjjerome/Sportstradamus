@@ -10,7 +10,7 @@ import pytest
 from scipy.stats import skewnorm
 
 from sportstradamus.helpers import skewnormal_loc_from_mean
-from sportstradamus.prediction.model_prob import (
+from sportstradamus.model.model_prob import (
     _affine_candidate_calibration,
     _apply_affine_candidate_distribution,
     _apply_two_part_candidate_distribution,
@@ -36,7 +36,7 @@ from sportstradamus.training.structural_strategies import (
     TWO_PART_STRATEGY,
 )
 
-model_prob_module = importlib.import_module("sportstradamus.prediction.model_prob")
+model_prob_module = importlib.import_module("sportstradamus.model.model_prob")
 
 # The pilot two-part cell; serving derives its role score from this spec.
 _TWO_PART_SPEC = role_spec_for("NFL", "receiving yards")

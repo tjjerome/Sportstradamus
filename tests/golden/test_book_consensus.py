@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 from scipy.special import expit
 
-from sportstradamus import book_consensus
+from sportstradamus.consensus import book_consensus
 from sportstradamus.helpers.distributions import ONE_SIDED_JUICE, no_vig_odds
 from sportstradamus.moneylines import LEAGUES_OF_INTEREST
 from tests.conftest import BLANK_CONSENSUS as BLANK

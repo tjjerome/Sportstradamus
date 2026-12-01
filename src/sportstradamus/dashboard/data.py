@@ -205,7 +205,7 @@ def load_parlays(columns: Sequence[str] | None = None) -> pd.DataFrame:
 
 
 # What a snapshot written before a column existed reads in its place: no prominence, and
-# for the EV stamp's columns (prediction/ev_stamp.py) a leg nobody priced and nobody picked.
+# for the EV stamp's columns (blend/ev_stamp.py) a leg nobody priced and nobody picked.
 _OFFER_DEFAULTS = {
     "Star": 0.0,
     "Fit Prob": np.nan,

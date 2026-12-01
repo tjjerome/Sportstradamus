@@ -11,7 +11,7 @@ pipelines apart:
    (the user-stated equivalence).
 
 2. **Decode parity.** :func:`decode_predictive_mean` is the single decode kernel
-   shared by ``prediction.model_prob`` and ``training.pipeline``; it must
+   shared by ``model.model_prob`` and ``training.pipeline``; it must
    reproduce the closed-form means/shape the two pipelines used inline before the
    consolidation.
 """
@@ -30,9 +30,9 @@ from sportstradamus.helpers import (
     fused_loc,
     get_odds,
 )
-from sportstradamus.prediction import offer_records
+from sportstradamus.model import offer_records
 
-mp = importlib.import_module("sportstradamus.prediction.model_prob")
+mp = importlib.import_module("sportstradamus.model.model_prob")
 
 
 def _book_over(dist, line, book_ev, cv, step, gate):

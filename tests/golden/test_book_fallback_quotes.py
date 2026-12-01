@@ -29,10 +29,10 @@ from sportstradamus.helpers.distributions import (
     dfs_boost_probs,
     get_ev,
 )
-from sportstradamus.prediction import book_quotes, offer_records
+from sportstradamus.model import book_quotes, offer_records
 from sportstradamus.stats import base
 
-mp = importlib.import_module("sportstradamus.prediction.model_prob")
+mp = importlib.import_module("sportstradamus.model.model_prob")
 
 _LEAGUE = "NBA"
 _MARKET = "TESTMKT"

@@ -1,6 +1,6 @@
 """Serve-time feature log: upsert, retention, exact round trip, failure isolation.
 
-``prediction/feature_log.py`` records what each model was fed, so train/serve parity can
+``model/feature_log.py`` records what each model was fed, so train/serve parity can
 be checked and a leg re-scored offline under another model file. The log sits on the
 serving path, so the last tests drive the real ``model_prob``: every scored player is
 logged, and a log that cannot be written costs no prediction. The same harness pins what a
@@ -25,19 +25,19 @@ import pyarrow.parquet as pq
 import pytest
 
 from sportstradamus.helpers.training_quotes import ArchivedBookQuote, TrainingQuote
-from sportstradamus.prediction import book_quotes, feature_log, offer_records, persist
-from sportstradamus.prediction.feature_log import (
+from sportstradamus.model import book_quotes, feature_log, offer_records
+from sportstradamus.model.feature_log import (
     FEATURE_LOG_KEY,
     FEATURE_LOG_RETENTION_DAYS,
     prune_feature_log,
     upsert_feature_log,
 )
+from sportstradamus.prediction import persist
 from sportstradamus.scripts import feature_parity
 from sportstradamus.scripts.tail_pricing import serve_live
 from sportstradamus.stats.mlb import StatsMLB
 
-# The package __init__ re-exports the model_prob *function*, shadowing the submodule.
-mp = importlib.import_module("sportstradamus.prediction.model_prob")
+mp = importlib.import_module("sportstradamus.model.model_prob")
 
 _DATE = "2026-10-04"
 _NEXT_DATE = "2026-10-05"

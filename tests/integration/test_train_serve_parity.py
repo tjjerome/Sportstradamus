@@ -76,7 +76,7 @@ def _load_fg3m_case():
 
 
 def _blend(model_ev, decoded, line, books_ev):
-    mp = importlib.import_module("sportstradamus.prediction.model_prob")
+    mp = importlib.import_module("sportstradamus.model.model_prob")
     offer_df = pd.DataFrame(
         {
             "Projection": model_ev,
@@ -118,7 +118,7 @@ def test_clean_book_ev_blend_matches_offline_decode_in_band():
     # base (independent of the gate). The published Model EV then only applies the
     # re-pooled gate (1 - gate) * base, so it stays in (0, base]. This isolates the
     # pool from the legitimate gate transform that decode_predictive_mean leaves off.
-    from sportstradamus.prediction.model_prob import _sanitize_book_ev
+    from sportstradamus.model.model_prob import _sanitize_book_ev
 
     decoded, line = _load_fg3m_case()
     model_ev = np.asarray(decoded.ev, dtype=float)

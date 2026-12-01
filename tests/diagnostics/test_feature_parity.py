@@ -32,12 +32,11 @@ import pandas as pd
 import pytest
 from click.testing import CliRunner
 
-from sportstradamus.prediction import feature_log
-from sportstradamus.prediction.feature_log import upsert_feature_log
+from sportstradamus.model import feature_log
+from sportstradamus.model.feature_log import upsert_feature_log
 from sportstradamus.scripts import feature_parity
 
-# The package __init__ re-exports the model_prob *function*, shadowing the submodule.
-mp = importlib.import_module("sportstradamus.prediction.model_prob")
+mp = importlib.import_module("sportstradamus.model.model_prob")
 
 pytestmark = pytest.mark.diagnostics
 

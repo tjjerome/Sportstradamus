@@ -26,7 +26,7 @@ LEG_FIELDS = (
     "boost",
     "push_prob",
     "kelly",
-    # The EV stamp's read of the leg (prediction/ev_stamp.py): the fitted win chance and
+    # The EV stamp's read of the leg (blend/ev_stamp.py): the fitted win chance and
     # its EV, None on a leg the fit did not price, and whether the board called it a pick.
     # Nothing reads a leg's `pick` back; it stays so the stored list<struct> keeps one shape.
     "fit_prob",

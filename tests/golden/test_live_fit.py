@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 from scipy.special import expit, logit
 
-from sportstradamus import live_fit
+from sportstradamus.blend import live_fit
 from sportstradamus.helpers.io import read_parquet_safe
 
 

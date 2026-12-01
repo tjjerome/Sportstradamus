@@ -1,6 +1,6 @@
 """Feature parity: the serve-time feature log replayed against the training matrix.
 
-``prediction.feature_log`` keeps, for every player-game ``model_prob`` scores, the frame the
+``model.feature_log`` keeps, for every player-game ``model_prob`` scores, the frame the
 model was fed and what it answered. This command replays that log and reports, per cell and
 model version:
 
@@ -66,6 +66,9 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
+# model_prob closes an import cycle through training and prediction that resolves only when
+# prediction loads first.
+import sportstradamus.prediction  # noqa: F401
 from sportstradamus import data
 from sportstradamus.helpers.archive import archive_market
 from sportstradamus.helpers.io import (
@@ -77,7 +80,7 @@ from sportstradamus.helpers.io import (
     resolve_model_version,
 )
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
-from sportstradamus.prediction.model_prob import (
+from sportstradamus.model.model_prob import (
     _build_prob_params,
     _decode_model_params,
     _model_over_and_push,

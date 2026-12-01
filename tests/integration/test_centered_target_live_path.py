@@ -26,7 +26,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus import data
-from sportstradamus.prediction.model_prob import _decode_skewnormal
+from sportstradamus.model.model_prob import _decode_skewnormal
 from sportstradamus.skew_normal import SkewNormal as SkewNormalDist
 from sportstradamus.stats import StatsNBA
 from sportstradamus.training.baselines import get_target_normalization, serve_offset_mode

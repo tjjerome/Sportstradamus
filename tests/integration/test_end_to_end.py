@@ -178,7 +178,7 @@ def test_pipeline_smoke(
 
     # The stubbed process_offers scores nothing, so this run logs no features (the write
     # is covered by tests/golden/test_feature_log.py); what it owns is the retention prune.
-    from sportstradamus.prediction.feature_log import FEATURE_LOG_RETENTION_DAYS
+    from sportstradamus.model.feature_log import FEATURE_LOG_RETENTION_DAYS
 
     today = datetime.date.today()
     expired = today - datetime.timedelta(days=FEATURE_LOG_RETENTION_DAYS + 1)

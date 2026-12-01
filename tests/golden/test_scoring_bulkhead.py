@@ -1,7 +1,7 @@
 """One cell's crash must not blank a whole DFS platform.
 
 ``prediction/cli.py`` scores each platform inside a single try/except, so before
-the bulkhead in ``_match_league_offers`` one raising ``(league, market)`` cost that
+the bulkhead in ``score_league`` one raising ``(league, market)`` cost that
 platform its scoring, its parlays and every ``archive.add_dfs`` capture that had not
 yet run — 305 blackouts across 1642 prod runs. Captures now land ahead of anything
 that can raise, and the two catches hold the blast radius at one game date's pass
@@ -23,7 +23,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.helpers import stat_map, stat_meta
-from sportstradamus.prediction import scoring
+from sportstradamus.model import serve
 
 _BOOK = "Underdog"
 _DATE = "2026-09-12"
@@ -32,7 +32,7 @@ _DATE = "2026-09-12"
 @pytest.fixture(autouse=True)
 def no_opening_night(monkeypatch):
     """No opening night known unless a test sets one, whatever feed snapshot the box holds."""
-    monkeypatch.setattr(scoring.odds_budget, "season_opener", lambda league: None)
+    monkeypatch.setattr(serve.odds_budget, "season_opener", lambda league: None)
 
 
 class _ArchiveRecorder:
@@ -52,8 +52,8 @@ class _ArchiveRecorder:
 @pytest.fixture(autouse=True)
 def recorder(monkeypatch):
     """Every test archives into a recorder, never the real DuckDB."""
-    monkeypatch.setattr(scoring, "archive", _ArchiveRecorder())
-    return scoring.archive
+    monkeypatch.setattr(serve, "archive", _ArchiveRecorder())
+    return serve.archive
 
 
 class _Pbar:
@@ -110,12 +110,12 @@ def test_one_market_crash_costs_only_that_market(monkeypatch, caplog, recorder):
             raise ValueError("unservable cell")
         return [{"Player": offer["Player"], "Market": market} for offer in offers]
 
-    monkeypatch.setattr(scoring, "_score_market", score)
+    monkeypatch.setattr(serve, "_score_market", score)
     pbar = _Pbar()
     stats = {"NBA": _StatsStub()}
 
     with caplog.at_level(logging.ERROR, logger="log"):
-        scored = scoring._match_league_offers("NBA", _nba_markets(), stats, _BOOK, pbar)
+        scored = serve.score_league("NBA", _nba_markets(), stats, _BOOK, pbar)
 
     assert [record["Player"] for record in scored] == ["B", "C"]
     assert recorder.markets == ["PTS", "REB"]
@@ -126,12 +126,12 @@ def test_one_market_crash_costs_only_that_market(monkeypatch, caplog, recorder):
 
 
 def test_feature_prep_crash_scores_nothing_but_keeps_every_capture(monkeypatch, caplog, recorder):
-    monkeypatch.setattr(scoring, "_score_market", lambda *args: [{"scored": True}])
+    monkeypatch.setattr(serve, "_score_market", lambda *args: [{"scored": True}])
     pbar = _Pbar()
     stats = {"NBA": _StatsStub(depth_error=KeyError("proj carries loc"))}
 
     with caplog.at_level(logging.ERROR, logger="log"):
-        scored = scoring._match_league_offers("NBA", _nba_markets(), stats, _BOOK, pbar)
+        scored = serve.score_league("NBA", _nba_markets(), stats, _BOOK, pbar)
 
     assert scored == []
     assert recorder.markets == ["PTS", "REB"]
@@ -140,10 +140,10 @@ def test_feature_prep_crash_scores_nothing_but_keeps_every_capture(monkeypatch, 
 
 
 def test_inactive_league_is_archived_but_not_scored(monkeypatch, recorder):
-    monkeypatch.setattr(scoring, "_score_market", lambda *args: [{"scored": True}])
+    monkeypatch.setattr(serve, "_score_market", lambda *args: [{"scored": True}])
     pbar = _Pbar()
 
-    scored = scoring._match_league_offers("NBA", _nba_markets(), {}, _BOOK, pbar)
+    scored = serve.score_league("NBA", _nba_markets(), {}, _BOOK, pbar)
 
     assert scored == []
     assert recorder.markets == ["PTS", "REB"]
@@ -156,13 +156,13 @@ def _score_every_offer(offers, league, market, book, stat_data, date):
 
 
 def test_preseason_offers_are_archived_but_never_scored(monkeypatch, caplog, recorder):
-    monkeypatch.setattr(scoring, "_score_market", _score_every_offer)
-    monkeypatch.setattr(scoring.odds_budget, "season_opener", lambda league: date(2026, 9, 13))
+    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
+    monkeypatch.setattr(serve.odds_budget, "season_opener", lambda league: date(2026, 9, 13))
     pbar = _Pbar()
     stats = {"NBA": _StatsStub()}
 
     with caplog.at_level(logging.INFO, logger="log"):
-        scored = scoring._match_league_offers("NBA", _nba_markets(), stats, _BOOK, pbar)
+        scored = serve.score_league("NBA", _nba_markets(), stats, _BOOK, pbar)
 
     assert scored == []
     assert recorder.markets == ["PTS", "REB"]
@@ -172,36 +172,34 @@ def test_preseason_offers_are_archived_but_never_scored(monkeypatch, caplog, rec
 
 
 def test_opening_night_offers_are_scored(monkeypatch):
-    monkeypatch.setattr(scoring, "_score_market", _score_every_offer)
-    monkeypatch.setattr(scoring.odds_budget, "season_opener", lambda league: date(2026, 9, 12))
+    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
+    monkeypatch.setattr(serve.odds_budget, "season_opener", lambda league: date(2026, 9, 12))
 
-    scored = scoring._match_league_offers(
-        "NBA", _nba_markets(), {"NBA": _StatsStub()}, _BOOK, _Pbar()
-    )
+    scored = serve.score_league("NBA", _nba_markets(), {"NBA": _StatsStub()}, _BOOK, _Pbar())
 
     assert [record["Player"] for record in scored] == ["A", "B", "C"]
 
 
 def test_a_market_keeps_only_its_in_season_offers(monkeypatch, recorder):
-    monkeypatch.setattr(scoring, "_score_market", _score_every_offer)
-    monkeypatch.setattr(scoring.odds_budget, "season_opener", lambda league: date(2026, 9, 12))
+    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
+    monkeypatch.setattr(serve.odds_budget, "season_opener", lambda league: date(2026, 9, 12))
     markets = _nba_markets()
     markets["PTS"][0]["Date"] = "2026-09-11"
     markets["REB"][0]["Date"] = "2026-09-11"
 
-    scored = scoring._match_league_offers("NBA", markets, {"NBA": _StatsStub()}, _BOOK, _Pbar())
+    scored = serve.score_league("NBA", markets, {"NBA": _StatsStub()}, _BOOK, _Pbar())
 
     assert scored == [{"Player": "C", "Market": "REB"}]
     assert recorder.markets == ["PTS", "REB"]
 
 
 def test_an_offer_with_no_date_is_never_dropped_as_preseason(monkeypatch):
-    monkeypatch.setattr(scoring, "_score_market", _score_every_offer)
-    monkeypatch.setattr(scoring.odds_budget, "season_opener", lambda league: date(2026, 9, 13))
+    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
+    monkeypatch.setattr(serve.odds_budget, "season_opener", lambda league: date(2026, 9, 13))
     markets = _nba_markets()
     markets["PTS"][0]["Date"] = None
 
-    scored = scoring._match_league_offers("NBA", markets, {"NBA": _StatsStub()}, _BOOK, _Pbar())
+    scored = serve.score_league("NBA", markets, {"NBA": _StatsStub()}, _BOOK, _Pbar())
 
     assert scored == [{"Player": "A", "Market": "PTS"}]
 
@@ -210,14 +208,14 @@ def test_feature_prep_gets_each_players_earliest_dated_offer(monkeypatch):
     """Features are one row a player, built for his earlier game, so depth and volume
     have to be prepared for that game too.
     """
-    monkeypatch.setattr(scoring, "_score_market", _score_every_offer)
+    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
     later = "2026-09-13"
     markets = _nba_markets()
     markets["PTS"].append(markets["PTS"][0] | {"Date": later})
     markets["REB"][0]["Date"] = later
     stats = {"NBA": _StatsStub()}
 
-    scoring._match_league_offers("NBA", markets, stats, _BOOK, _Pbar())
+    serve.score_league("NBA", markets, stats, _BOOK, _Pbar())
 
     prepared = {offer["Player"]: offer["Date"] for offer in stats["NBA"].depth_offers}
     assert prepared == {"A": _DATE, "B": later, "C": _DATE}
@@ -230,7 +228,7 @@ def test_each_game_date_is_one_pass_in_date_order(monkeypatch):
     ``base_profile`` rebuilds the profile whenever the date moves, so a call at another
     date inside a pass would leave its scoring on wiped depth and volume columns.
     """
-    monkeypatch.setattr(scoring, "_score_market", _score_every_offer)
+    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
     today = date.today()
     later = today + timedelta(days=3)
     markets = _dated_markets(
@@ -241,7 +239,7 @@ def test_each_game_date_is_one_pass_in_date_order(monkeypatch):
     )
     stats = _StatsStub()
 
-    scoring._match_league_offers("NBA", markets, {"NBA": stats}, _BOOK, _Pbar())
+    serve.score_league("NBA", markets, {"NBA": stats}, _BOOK, _Pbar())
 
     assert stats.events == [
         ("depth", today, ["A"]),
@@ -263,7 +261,7 @@ def test_a_player_is_scored_in_every_market_in_his_earliest_pass(monkeypatch):
         handed[market, date] = [(offer["Player"], offer["Date"]) for offer in offers]
         return []
 
-    monkeypatch.setattr(scoring, "_score_market", score)
+    monkeypatch.setattr(serve, "_score_market", score)
     today = date.today()
     later = today + timedelta(days=3)
     markets = _dated_markets(
@@ -272,7 +270,7 @@ def test_a_player_is_scored_in_every_market_in_his_earliest_pass(monkeypatch):
         ("X", "REB", later.isoformat()),
     )
 
-    scoring._match_league_offers("NBA", markets, {"NBA": _StatsStub()}, _BOOK, _Pbar())
+    serve.score_league("NBA", markets, {"NBA": _StatsStub()}, _BOOK, _Pbar())
 
     assert handed == {
         ("PTS", today): [("X", today.isoformat())],
@@ -283,13 +281,13 @@ def test_a_player_is_scored_in_every_market_in_his_earliest_pass(monkeypatch):
 
 def test_past_and_undated_offers_are_built_as_of_today(monkeypatch):
     """A past date would build the row from the realized game; no date has no other day."""
-    monkeypatch.setattr(scoring, "_score_market", _score_every_offer)
+    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
     today = date.today()
     yesterday = today - timedelta(days=1)
     markets = _dated_markets(("A", "PTS", yesterday.isoformat()), ("B", "PTS", None))
     stats = _StatsStub()
 
-    scoring._match_league_offers("NBA", markets, {"NBA": stats}, _BOOK, _Pbar())
+    serve.score_league("NBA", markets, {"NBA": stats}, _BOOK, _Pbar())
 
     assert stats.events == [
         ("depth", today, ["A", "B"]),
@@ -299,14 +297,14 @@ def test_past_and_undated_offers_are_built_as_of_today(monkeypatch):
 
 
 def test_a_feature_prep_crash_costs_only_its_dates_pass(monkeypatch, caplog):
-    monkeypatch.setattr(scoring, "_score_market", _score_every_offer)
+    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
     today = date.today()
     later = today + timedelta(days=3)
     markets = _dated_markets(("A", "PTS", today.isoformat()), ("B", "PTS", later.isoformat()))
     stats = _StatsStub(depth_error=KeyError("proj carries loc"), failing_day=today)
 
     with caplog.at_level(logging.ERROR, logger="log"):
-        scored = scoring._match_league_offers("NBA", markets, {"NBA": stats}, _BOOK, _Pbar())
+        scored = serve.score_league("NBA", markets, {"NBA": stats}, _BOOK, _Pbar())
 
     assert scored == [{"Player": "B", "Market": "PTS"}]
     assert "NBA features unavailable" in caplog.text
@@ -314,13 +312,13 @@ def test_a_feature_prep_crash_costs_only_its_dates_pass(monkeypatch, caplog):
 
 
 def test_mlb_prepares_pitcher_volume_in_every_pass(monkeypatch):
-    monkeypatch.setattr(scoring, "_score_market", _score_every_offer)
+    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
     today = date.today()
     later = today + timedelta(days=1)
     markets = _dated_markets(("A", "hits", today.isoformat()), ("B", "hits", later.isoformat()))
     stats = _StatsStub()
 
-    scoring._match_league_offers("MLB", markets, {"MLB": stats}, _BOOK, _Pbar())
+    serve.score_league("MLB", markets, {"MLB": stats}, _BOOK, _Pbar())
 
     assert stats.events == [
         ("depth", today, ["A"]),
@@ -339,7 +337,7 @@ def test_match_offers_builds_as_of_its_date_and_zeroes_inf_as_training_does(monk
     (tmp_path / "models").mkdir()
     with open(tmp_path / "models" / "NBA_PTS.mdl", "wb") as outfile:
         pickle.dump({"expected_columns": ["MeanYr", "Rate", "Unbuilt"]}, outfile)
-    monkeypatch.setattr(scoring.pkg_resources, "files", lambda package: tmp_path)
+    monkeypatch.setattr(serve.pkg_resources, "files", lambda package: tmp_path)
     monkeypatch.setitem(stat_meta["NBA"]["PTS"], "shipped", "devel")
     asked = []
 
@@ -357,7 +355,7 @@ def test_match_offers_builds_as_of_its_date_and_zeroes_inf_as_training_does(monk
     stat_data = SimpleNamespace(gamelog=pd.DataFrame(columns=["PTS"]), get_stats=get_stats)
     later = date.today() + timedelta(days=3)
 
-    built = scoring.match_offers([], "NBA", "PTS", _BOOK, stat_data, later)
+    built = serve.match_offers([], "NBA", "PTS", _BOOK, stat_data, later)
 
     assert asked == [("PTS", later)]
     assert list(built.columns) == ["MeanYr", "Rate", "Unbuilt"]

@@ -985,7 +985,7 @@ def apply_cdf_recal(blob: dict | None, u):
 
     ``blob`` is fit by :func:`sportstradamus.training.posthoc.fit_isotonic_pit` /
     ``select_pit_recal`` on the validation PIT; shared here (not left in
-    ``training.posthoc``) because both prediction (:mod:`sportstradamus.prediction.model_prob`,
+    ``training.posthoc``) because both prediction (:mod:`sportstradamus.model.model_prob`,
     the dashboard deep-dive) and training (``pipeline``, ``scorecard``) apply the same fitted
     map. Identity when ``blob`` is ``None`` (no map fitted, or a pre-Rung-C pickle).
     """

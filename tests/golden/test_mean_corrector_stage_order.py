@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.helpers.distributions import fused_loc
-from sportstradamus.prediction.model_prob import _blend_with_book
+from sportstradamus.model.model_prob import _blend_with_book
 from sportstradamus.training import posthoc
 
 _SLUG = "roe_mean"

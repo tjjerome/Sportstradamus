@@ -21,9 +21,9 @@ import numpy as np
 import pandas as pd
 from click.testing import CliRunner
 
+from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
+from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import cli as prediction_cli
-from sportstradamus.prediction.ev_stamp import EV_STAMP_COLS
-from sportstradamus.prediction.offer_records import SCORED_RECORD_COLS
 from sportstradamus.stats import live
 
 _LEAGUES = ["NBA", "NFL", "WNBA", "MLB", "NHL"]

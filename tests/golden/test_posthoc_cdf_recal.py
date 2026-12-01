@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from sportstradamus.prediction.model_prob import _apply_cdf_recal_over
+from sportstradamus.model.model_prob import _apply_cdf_recal_over
 from sportstradamus.training import pipeline, posthoc
 from sportstradamus.training.pipeline import (
     _build_y_proba_raw,

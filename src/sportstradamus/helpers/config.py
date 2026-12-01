@@ -78,7 +78,7 @@ else:
     _stat_cal = {}
 
 # A cell's book leg: the decoded composite quote (the default) or the sportsbooks' raw ladder
-# rungs at the offered line (prediction.book_quotes.apply_rung_book_leg); read by book_leg().
+# rungs at the offered line (model.book_quotes.apply_rung_book_leg); read by book_leg().
 QUOTE_BOOK_LEG = "quote"
 RUNG_BOOK_LEG = "rung"
 BOOK_LEG_VALUES = frozenset({QUOTE_BOOK_LEG, RUNG_BOOK_LEG})
@@ -155,7 +155,7 @@ def book_leg(league: str, market: str) -> str:
     """How a cell prices its book leg: ``"quote"`` (the decoded composite EV) or ``"rung"``.
 
     ``"rung"`` reads the sportsbooks' raw ladder rungs at the offered line
-    (:func:`sportstradamus.prediction.book_quotes.apply_rung_book_leg`); a cell without the
+    (:func:`sportstradamus.model.book_quotes.apply_rung_book_leg`); a cell without the
     knob is ``"quote"``. Flipped per cell in ``stat_meta.json`` after X3's acceptance read.
     """
     return stat_meta.get(league, {}).get(market, {}).get("book_leg", QUOTE_BOOK_LEG)

@@ -45,8 +45,7 @@ from sportstradamus.training.model_strategy import (
 from sportstradamus.training.refit import resolve_refit
 from sportstradamus.training.structural_strategies import AFFINE_STRATEGY
 
-# The package __init__ re-exports the model_prob *function*, shadowing the submodule.
-mp = importlib.import_module("sportstradamus.prediction.model_prob")
+mp = importlib.import_module("sportstradamus.model.model_prob")
 
 LEAGUE, MARKET = "NFL", "refit carry"
 SLUG = market_file_slug(LEAGUE, MARKET)

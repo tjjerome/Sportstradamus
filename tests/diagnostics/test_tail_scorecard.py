@@ -29,8 +29,8 @@ from click.testing import CliRunner
 
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, archive
 from sportstradamus.helpers.archive import _dfs_offer_probs
-from sportstradamus.prediction import offer_records
-from sportstradamus.prediction.offer_records import book_over_prob, finalize_records
+from sportstradamus.model import offer_records
+from sportstradamus.model.offer_records import book_over_prob, finalize_records
 from sportstradamus.realized import RECOMMENDED_EDGE_MIN, RECOMMENDED_PAYOUT_MAX
 from sportstradamus.scripts.tail_information import information_rows, information_table
 from sportstradamus.scripts.tail_pricing import (

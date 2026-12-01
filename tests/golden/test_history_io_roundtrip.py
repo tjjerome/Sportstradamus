@@ -12,9 +12,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
 from sportstradamus.helpers import io
 from sportstradamus.history_schema import HISTORY_COLS
-from sportstradamus.prediction.ev_stamp import EV_STAMP_COLS
 
 
 def _patch_path(tmp_path, monkeypatch):

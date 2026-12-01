@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from sportstradamus import book_consensus
+from sportstradamus.consensus import book_consensus
 from sportstradamus.helpers.archive import archive_market
 from sportstradamus.helpers.training_quotes import DFS_PLATFORM_BOOKS
 from sportstradamus.realized import COUNT_ONCE_FROM

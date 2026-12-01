@@ -4,7 +4,11 @@ import collections
 
 import pytest
 
-from sportstradamus import book_consensus
+# model_prob, ev_stamp and serve close an import cycle through training and prediction that
+# resolves only when prediction loads first, so a test file whose first import is one of them
+# would not collect.
+import sportstradamus.prediction  # noqa: F401
+from sportstradamus.consensus import book_consensus
 
 # The consensus table that weighs every quote alike: a line prices at the plain mean of its
 # quotes.

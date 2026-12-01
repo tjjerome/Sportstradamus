@@ -29,10 +29,7 @@ from sportstradamus.training.baselines import (
     serve_offset_mode,
 )
 
-# The function ``model_prob`` (re-exported in prediction/__init__) shadows the submodule
-# in the package namespace, so ``import ... as`` binds the function; go through
-# importlib to get the real module object the monkeypatching below needs.
-_MP = importlib.import_module("sportstradamus.prediction.model_prob")
+_MP = importlib.import_module("sportstradamus.model.model_prob")
 
 # Intended serve seeding per strategy, declared explicitly (NOT derived from the
 # registry) so adding a strategy forces a human to state and verify its seeding —

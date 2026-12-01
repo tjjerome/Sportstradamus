@@ -24,7 +24,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.helpers.distributions import _dp_mean
-from sportstradamus.prediction.model_prob import _decode_skewnormal
+from sportstradamus.model.model_prob import _decode_skewnormal
 from sportstradamus.stats import base
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.nba import StatsNBA

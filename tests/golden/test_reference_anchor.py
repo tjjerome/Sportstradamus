@@ -22,8 +22,7 @@ from sportstradamus.helpers.distributions import REFERENCE_ANCHOR_CLIP
 from sportstradamus.helpers.training_quotes import AUTHENTIC
 from sportstradamus.scripts.tail_pricing import serve, serve_live
 
-# The package __init__ re-exports the model_prob *function*, shadowing the submodule.
-mp = importlib.import_module("sportstradamus.prediction.model_prob")
+mp = importlib.import_module("sportstradamus.model.model_prob")
 
 # A step isotonic post-hoc: above 0.52 it serves (all but) 1, below 0.48 (all but) 0.
 _SATURATING_ISOTONIC = {"kind": "isotonic", "x": [0.0, 0.48, 0.52, 1.0], "y": [0.0, 0.0, 1.0, 1.0]}

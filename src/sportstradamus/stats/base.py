@@ -2188,7 +2188,7 @@ class Stats:
         Seeding and decode both run through the artifact's own
         ``normalized`` / ``target_normalization`` / ``offset_meta`` metadata, so a
         volume projection lands on the stat scale by the same route
-        ``prediction.model_prob`` takes for a market model. The family algebra
+        ``model.model_prob`` takes for a market model. The family algebra
         stays in ``decode_model_params`` — this path is family-agnostic, which the
         DPO ``carries`` model requires.
 

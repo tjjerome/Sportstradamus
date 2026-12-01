@@ -48,7 +48,7 @@ from sportstradamus.helpers.io import (
     read_history,
 )
 from sportstradamus.helpers.training_quotes import AUTHENTIC, PICKEM
-from sportstradamus.prediction.offer_records import _MAX_CONFIDENCE, UNQUOTED_BOOK_DISAGREEMENT_MAX
+from sportstradamus.model.offer_records import _MAX_CONFIDENCE, UNQUOTED_BOOK_DISAGREEMENT_MAX
 from sportstradamus.scripts.tail_information import key_rng
 from sportstradamus.scripts.tail_pricing import (
     SERVED_MODELS_DIR,

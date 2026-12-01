@@ -31,10 +31,10 @@ from sportstradamus import data
 from sportstradamus.helpers.config import book_count_dispersion
 from sportstradamus.helpers.distributions import get_odds
 from sportstradamus.helpers.training_quotes import ArchivedBookQuote
-from sportstradamus.prediction import book_quotes, offer_records
+from sportstradamus.model import book_quotes, offer_records
 from sportstradamus.training import posthoc
 
-mp = importlib.import_module("sportstradamus.prediction.model_prob")
+mp = importlib.import_module("sportstradamus.model.model_prob")
 
 pytestmark = pytest.mark.integration
 

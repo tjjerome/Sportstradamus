@@ -40,7 +40,7 @@ from tqdm import tqdm
 from sportstradamus import data
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, platform_payout
 from sportstradamus.helpers.io import TAIL_SCORECARD_PATH, _atomic_write_parquet, read_history
-from sportstradamus.prediction.offer_records import (
+from sportstradamus.model.offer_records import (
     _MAX_CONFIDENCE,
     SCORED_RECORD_COLS,
     finalize_records,

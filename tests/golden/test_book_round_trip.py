@@ -14,7 +14,7 @@ import pytest
 
 from sportstradamus.helpers import stat_cv, stat_dist
 from sportstradamus.helpers.distributions import get_ev, get_odds
-from sportstradamus.prediction.model_prob import _book_cell_params
+from sportstradamus.model.model_prob import _book_cell_params
 
 # First three SkewNormal cells in the live config: discovered rather than named so a
 # strategy sweep that reships a cell under a new family retargets these pins instead

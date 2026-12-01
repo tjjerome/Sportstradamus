@@ -48,7 +48,7 @@ Shipping a cell that has cleared Gate 1 is a one-field edit to
 ``"main"`` after Gate 2 graduation). Inference never reads this config for
 *how* to serve — the strategy is decoded from the self-describing pickle, so
 training config and inference cannot drift — but serving
-(``prediction.scoring.match_offers``) sends a cell whose ``shipped`` is
+(``model.serve.match_offers``) sends a cell whose ``shipped`` is
 :data:`WITHHELD` to the book consensus, even when a missed ``meditate`` prune
 leaves a stale pickle on disk.
 """

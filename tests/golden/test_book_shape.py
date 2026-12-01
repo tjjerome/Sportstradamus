@@ -183,7 +183,7 @@ _OVER_SHAPE = {"a": 1.3, "b": 1.1, "skew_c": 0.6, "skew_d": -0.1, "n_bins": 9}
 
 
 def test_book_over_prob_unfitted_is_legacy_symmetric(monkeypatch):
-    from sportstradamus.prediction.offer_records import book_over_prob
+    from sportstradamus.model.offer_records import book_over_prob
 
     league, market = "WNBA", "AST"
     cv = config.stat_cv[league][market]
@@ -203,7 +203,7 @@ def test_book_over_prob_unfitted_is_legacy_symmetric(monkeypatch):
 
 
 def test_book_over_prob_fitted_uses_shape(monkeypatch):
-    from sportstradamus.prediction.offer_records import book_over_prob
+    from sportstradamus.model.offer_records import book_over_prob
 
     league, market = "WNBA", "AST"
     cv = config.stat_cv[league][market]
@@ -245,7 +245,7 @@ def _sn_blend_df():
 
 
 def test_blend_with_book_collapses_to_cv(monkeypatch):
-    from sportstradamus.prediction.model_prob import _blend_with_book
+    from sportstradamus.model.model_prob import _blend_with_book
 
     league, market = "WNBA", "AST"
     cv = config.stat_cv[league][market]
@@ -263,7 +263,7 @@ def test_blend_with_book_collapses_to_cv(monkeypatch):
 
 
 def test_skewnormal_model_gate_does_not_contaminate_book_endpoint():
-    from sportstradamus.prediction.model_prob import _blend_with_book
+    from sportstradamus.model.model_prob import _blend_with_book
 
     book = np.array([8.0, 15.0])
     frame = pd.DataFrame(

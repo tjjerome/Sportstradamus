@@ -51,8 +51,7 @@ from sportstradamus.training.model_strategy import (
 from sportstradamus.training.plain_baseline import fit_plain_baseline
 from sportstradamus.training.scorecard import _decode_sn_loc_scale
 
-# The package __init__ re-exports the model_prob *function*, shadowing the submodule.
-mp = importlib.import_module("sportstradamus.prediction.model_prob")
+mp = importlib.import_module("sportstradamus.model.model_prob")
 
 LEAGUE, MARKET = "NFL", "anchor parity"
 PLAYERS = ["A", "B", "C", "D", "E", "F"]

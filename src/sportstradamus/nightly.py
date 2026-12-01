@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from sportstradamus import book_consensus, book_stamp, clv, data, live_fit, plays, realized
+from sportstradamus import clv, data, plays, realized
 from sportstradamus.analysis import (
     _gameday_rows_for,
     _resolve_leg,
@@ -36,6 +36,8 @@ from sportstradamus.analysis import (
     precompute_profit_sim_summary,
     resolve_history,
 )
+from sportstradamus.blend import live_fit
+from sportstradamus.consensus import book_consensus, book_stamp
 from sportstradamus.helpers import Archive, get_logger, model_changes
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.io import (

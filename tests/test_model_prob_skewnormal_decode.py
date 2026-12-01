@@ -1,4 +1,4 @@
-"""Unit tests for SkewNormal decode in :mod:`sportstradamus.prediction.model_prob`.
+"""Unit tests for SkewNormal decode in :mod:`sportstradamus.model.model_prob`.
 
 Pins the train/predict mirror for the SkewNormal branch added in P1 Task 5:
 
@@ -18,7 +18,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from sportstradamus.prediction.model_prob import _decode_skewnormal, _dispersion_calibrate
+from sportstradamus.model.model_prob import _decode_skewnormal, _dispersion_calibrate
 from sportstradamus.training.baselines import EB_SHRINKAGE_K, compute_eb_prior
 
 # Floor applied to ``MeanYr`` before division. Mirrors the value pinned in

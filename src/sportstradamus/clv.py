@@ -9,7 +9,7 @@ none, and 20:00 UTC on the game date where there is none to borrow
 (:func:`commence_times`).
 
 ``Market Prob``, ``Win Prob``, and ``Close Market Prob`` are all already
-expressed on the bet side (``prediction/offer_records.py`` flips an Under
+expressed on the bet side (``model/offer_records.py`` flips an Under
 row's book price before either column is derived), so CLV is a plain
 difference for either side, in no-vig probability units:
 
@@ -104,7 +104,7 @@ def _close_prob_at_line(
     """Convert one group's fetched archive value into a probability at ``offer_line``.
 
     Mirrors the book-EV-to-probability conversion the live pipeline already runs at
-    open (:func:`sportstradamus.prediction.model_prob._book_over_prob`): a book
+    open (:func:`sportstradamus.model.model_prob._book_over_prob`): a book
     stat-mean must be inverted through ``get_odds`` at the offer's own line under the
     prediction's stored ``(Dist, CV)``. When ``fetched`` is already the composite
     under-probability (NaN-Dist/CV fallback), it's returned as-is — line-invariant by

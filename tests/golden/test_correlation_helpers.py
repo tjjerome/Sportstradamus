@@ -446,7 +446,7 @@ _EXPECTED_OFFER_CORR = [
 
 def _stamped(offers: list[dict]) -> list[dict]:
     """``offers`` as a scoring run hands them to ``find_correlation``: each with the EV
-    stamp's fitted chance (``prediction/ev_stamp.py``), here a notch under the model's, and
+    stamp's fitted chance (``blend/ev_stamp.py``), here a notch under the model's, and
     the ``EV`` that chance is worth at the leg's own payout."""
     stamped = []
     for offer in offers:
@@ -799,13 +799,13 @@ def test_resolve_player_positions_mlb_labels_batting_slots() -> None:
             ("Oneil Cruz", "PIT"),
         ]
     ]
-    assert call_date is None  # the default, today, exactly as scoring.py calls it
+    assert call_date is None  # the default, today, exactly as serve.py calls it
 
 
 def test_resolve_player_positions_mlb_hands_get_depth_one_record_a_leg() -> None:
     """A leg offered on two dates reaches ``get_depth`` once, dated by its earlier game.
 
-    That is the game its feature row is built on, as ``prediction/scoring.py`` hands it
+    That is the game its feature row is built on, as ``model/serve.py`` hands it
     over. ``StatsMLB.get_depth`` splits a combo leg's name each time it is listed, and the
     second split pops a team the first one already took: the ``KeyError`` would cost the
     platform its whole board.

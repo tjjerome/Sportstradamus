@@ -21,11 +21,11 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
+from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, banned, stat_map
+from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import pair_correlation
-from sportstradamus.prediction.ev_stamp import EV_STAMP_COLS
 from sportstradamus.prediction.joint import pair_joint
-from sportstradamus.prediction.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction.parlay import (
     GameArrays,
     GameScoringContext,

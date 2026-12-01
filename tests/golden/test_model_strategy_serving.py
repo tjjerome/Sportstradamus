@@ -6,7 +6,7 @@ from copy import deepcopy
 
 import pytest
 
-from sportstradamus.prediction.model_prob import _resolve_serving_strategy
+from sportstradamus.model.model_prob import _resolve_serving_strategy
 from sportstradamus.training.model_strategy import (
     BASE_STRUCTURAL_STRATEGY,
     MODEL_STRATEGY_MODEL_KEY,

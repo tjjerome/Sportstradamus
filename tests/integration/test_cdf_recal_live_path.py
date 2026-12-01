@@ -25,10 +25,7 @@ import pytest
 
 from sportstradamus import data
 from sportstradamus.helpers.training_quotes import ArchivedBookQuote
-
-# ``sportstradamus.prediction`` re-exports the ``model_prob`` function, shadowing the
-# submodule under attribute access — fetch the module so monkeypatch hits its globals.
-from sportstradamus.prediction import book_quotes, offer_records
+from sportstradamus.model import book_quotes, offer_records
 from sportstradamus.skew_normal import SkewNormal as SkewNormalDist
 from sportstradamus.stats import StatsNBA
 from sportstradamus.training import posthoc
@@ -39,7 +36,7 @@ from sportstradamus.training.pipeline import (
     fit_predict_params,
 )
 
-mp = importlib.import_module("sportstradamus.prediction.model_prob")
+mp = importlib.import_module("sportstradamus.model.model_prob")
 
 _LEAGUE, _MARKET, _PLATFORM = "NBA", "DREB", "Underdog"
 _N_TRAIN_ROWS = 4000

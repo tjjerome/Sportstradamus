@@ -1,5 +1,5 @@
 """Unit tests for the missing-model book-odds fallback in
-:mod:`sportstradamus.prediction.model_prob`.
+:mod:`sportstradamus.model.model_prob`.
 
 ``book_fallback_prob`` is routed to by ``process_offers`` whenever a cell would
 otherwise score empty (no trained model pickle, or a model that matched no
@@ -22,13 +22,10 @@ import pytest
 
 from sportstradamus.helpers.distributions import get_ev
 from sportstradamus.helpers.training_quotes import ArchivedBookQuote
-from sportstradamus.prediction import book_quotes, offer_records
+from sportstradamus.model import book_quotes, offer_records
 from sportstradamus.stats import base
 
-# ``sportstradamus.prediction`` re-exports the ``model_prob`` function, which
-# shadows the submodule under attribute access — fetch the module explicitly so
-# monkeypatching its module-level ``archive`` / ``stat_*`` globals works.
-mp = importlib.import_module("sportstradamus.prediction.model_prob")
+mp = importlib.import_module("sportstradamus.model.model_prob")
 
 _LEAGUE = "NBA"
 _RAW_MARKET = "points"

@@ -14,8 +14,8 @@ from scipy.special import expit, logit
 from sportstradamus.helpers import get_ev, get_odds
 from sportstradamus.helpers.archive import Archive
 from sportstradamus.helpers.training_quotes import DFS_PLATFORM_BOOKS
-from sportstradamus.prediction import book_quotes as bq
-from sportstradamus.prediction.model_prob import _zi_kwargs
+from sportstradamus.model import book_quotes as bq
+from sportstradamus.model.model_prob import _zi_kwargs
 
 
 def _rungs(*rows):

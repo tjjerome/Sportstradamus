@@ -48,6 +48,8 @@ _CLEARED_PREFIXES = (
     "sportstradamus.dashboard",
     "sportstradamus.stats",
     "sportstradamus.prediction",
+    "sportstradamus.model",
+    "sportstradamus.blend",
 )
 
 

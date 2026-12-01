@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from sportstradamus.prediction.model_prob import (
+from sportstradamus.model.model_prob import (
     _drop_no_history_offers,
     _own_scale,
     _sanitize_model_ev,

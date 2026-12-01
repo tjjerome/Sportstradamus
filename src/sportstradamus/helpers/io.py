@@ -211,7 +211,7 @@ def prune_model_pickle(league: str, market: str) -> bool:
 
     Used by ``meditate`` on a cell marked ``shipped="withheld"`` in
     ``stat_meta.json``. Serving already prices such a cell at the book consensus
-    (``prediction.scoring.match_offers``), so this only keeps a stale model off disk.
+    (``model.serve.match_offers``), so this only keeps a stale model off disk.
     A volume denominator (``VOLUME_STATS``) is never deleted: the league's other
     cells project their volume from it.
 

@@ -20,11 +20,12 @@ import streamlit as st
 from click.testing import CliRunner
 from streamlit.testing.v1 import AppTest
 
+from sportstradamus.blend import ev_stamp
 from sportstradamus.dashboard import data as dashboard_data
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, io
+from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import cli as prediction_cli
-from sportstradamus.prediction import ev_stamp, persist, scoring
-from sportstradamus.prediction.offer_records import SCORED_RECORD_COLS
+from sportstradamus.prediction import persist, scoring
 from sportstradamus.stats.wnba import StatsWNBA
 from tests.golden.test_correlation_helpers import _stats_for, _stub_corr_sources
 from tests.golden.test_dashboard_render_smoke import _APP, _hero_title
@@ -91,7 +92,7 @@ def test_a_scored_board_reaches_the_dashboard_through_prophecizes_own_writers(
         "get_ud",
         lambda capture_dir=None, scored_at=None: {"WNBA": {"Points": records}},
     )
-    monkeypatch.setattr(scoring, "_match_league_offers", lambda *league_pass: records)
+    monkeypatch.setattr(scoring, "score_league", lambda *league_pass: records)
     # The search ranks a team's players by the usage profile profile_market builds.
     usage = _stats_for("WNBA", [leg["Player"] for leg in records], "MIN short", "USG_PCT short")
     monkeypatch.setattr(

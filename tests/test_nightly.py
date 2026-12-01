@@ -10,7 +10,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus import live_fit, nightly, plays
+from sportstradamus import nightly, plays
+from sportstradamus.blend import live_fit
 from sportstradamus.nightly import (
     _MIN_BETS_FOR_PRECISION,
     LIVE_METRICS_COLUMNS,

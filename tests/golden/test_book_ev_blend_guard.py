@@ -4,7 +4,7 @@ Defense-in-depth behind the ``get_ev`` zero-inflation fix (see
 ``tests/golden/test_get_ev_robustness.py``): even when a blown book EV is already
 committed in the archive — as on the 2026-06-05 FG3M slate, where ``get_ev`` had
 written ~7800 to the ``odds`` table — the live decode in
-``prediction/model_prob.py`` must ride the line instead of letting the
+``model/model_prob.py`` must ride the line instead of letting the
 log-opinion pool ``fused_loc`` chase the garbage.
 
 A book mean beyond ``_BOOK_EV_LINE_CAP`` times its line is implausible (model and
@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus.prediction.model_prob import (
+from sportstradamus.model.model_prob import (
     _BOOK_EV_LINE_CAP,
     _BOOK_EV_MODEL_SD_CAP,
     _blend_with_book,

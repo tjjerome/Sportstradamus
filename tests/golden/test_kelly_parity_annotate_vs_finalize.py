@@ -15,7 +15,7 @@ import pytest
 
 from sportstradamus.analysis import annotate_offer_outcomes
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
-from sportstradamus.prediction import offer_records
+from sportstradamus.model import offer_records
 
 # (player, raw Over boost, Model Over) per platform; Over always wins the side.
 _BOARD = {

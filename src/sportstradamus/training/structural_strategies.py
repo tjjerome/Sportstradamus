@@ -2,7 +2,7 @@
 
 Both methods are graduated into the single-valued ``posthoc`` calibration pool
 (:data:`sportstradamus.training.posthoc.STRUCTURAL_STAGE`); selection and dispatch live
-there and in ``training.pipeline`` / ``prediction.model_prob``. This module holds only the
+there and in ``training.pipeline`` / ``model.model_prob``. This module holds only the
 method-slug constants, the per-cell support floors, and the shared role-column literals a
 builder reads. Both methods discover their per-cell position codes from the training matrix
 (:func:`sportstradamus.training.role_specs.league_position_codes`), so no position literals

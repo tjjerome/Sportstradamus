@@ -132,7 +132,7 @@ class HurdleZINB:
 
     The public prediction surface (``total_count``, ``probs``, ``gate``)
     matches the LightGBMLSS ZINB column contract so downstream consumers in
-    ``prediction/model_prob.py`` require no changes.
+    ``model/model_prob.py`` require no changes.
 
     Class attribute ``is_hurdle = True`` lets the pipeline and model_prob
     distinguish this object from a plain ``LightGBMLSS`` without ``isinstance``
@@ -263,7 +263,7 @@ class HurdleZINB:
         Computes the derived-π gate via the ZINB identity so the returned
         ``gate`` column is the structural-inflation probability π, not the
         raw classifier output q.  Downstream consumers in
-        ``prediction/model_prob.py`` can use ``total_count``, ``probs``,
+        ``model/model_prob.py`` can use ``total_count``, ``probs``,
         and ``gate`` unchanged.
 
         The ZINB identity:

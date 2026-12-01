@@ -6,11 +6,11 @@ Also the ``Alt Line`` flag the writer stamps beside ``Consensus Line``.
 import numpy as np
 import pandas as pd
 
+from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
 from sportstradamus.helpers import config, io
 from sportstradamus.history_schema import DECISION_COLS, HISTORY_COLS, OFFER_LEVEL_COLS
+from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction.cli import _stamp_alt_line, _upsert_history
-from sportstradamus.prediction.ev_stamp import EV_STAMP_COLS
-from sportstradamus.prediction.offer_records import SCORED_RECORD_COLS
 
 
 def _row(line: float, platform: str, **extra) -> dict:

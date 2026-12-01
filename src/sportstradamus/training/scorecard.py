@@ -991,7 +991,7 @@ def _decode_sn_loc_scale(df: pd.DataFrame, strategy: str) -> tuple[np.ndarray, n
     """Decode raw SkewNormal ``loc`` / ``scale`` to EV-space per strategy.
 
     Dispatches through the canonical ``baselines`` registry so the gate scores the
-    same absolute predictive that ``prediction.model_prob`` prices, rather than a
+    same absolute predictive that ``model.model_prob`` prices, rather than a
     hand-rolled mirror that can drift. ``ratio_meanyr`` multiplies both by the cell's
     denominator; ``centered_additive_mean10`` re-adds the Mean10 baseline to ``loc`` —
     irrelevant for the location-free IQR but load-bearing for the PIT, which is where

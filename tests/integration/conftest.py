@@ -119,7 +119,7 @@ def feature_log_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     partitions past the retention window. Autouse so the live-path tests, which score
     synthetic offers through the real ``model_prob``, are covered without opting in.
     """
-    from sportstradamus.prediction import feature_log
+    from sportstradamus.model import feature_log
 
     log_dir = tmp_path / "feature_log"
     monkeypatch.setattr(feature_log, "FEATURE_LOG_DIR", log_dir)

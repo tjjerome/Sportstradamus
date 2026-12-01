@@ -7,12 +7,13 @@ import pandas as pd
 import pytest
 from scipy.special import expit, logit
 
-from sportstradamus import book_stamp, live_fit
+from sportstradamus.blend import ev_stamp, live_fit
+from sportstradamus.blend.ev_stamp import EV_STAMP_COLS, stamp_records
+from sportstradamus.consensus import book_stamp
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
-from sportstradamus.prediction import ev_stamp, persist, scoring
+from sportstradamus.model.offer_records import SCORED_RECORD_COLS
+from sportstradamus.prediction import persist, scoring
 from sportstradamus.prediction.correlation import find_correlation
-from sportstradamus.prediction.ev_stamp import EV_STAMP_COLS, stamp_records
-from sportstradamus.prediction.offer_records import SCORED_RECORD_COLS
 from tests.golden.test_correlation_helpers import (
     _WNBA_TOKENS,
     _stats_for,
@@ -302,7 +303,7 @@ def test_process_offers_stamps_the_records_before_find_correlation_sees_them(
     ladder = _Ladder({("NHL", archive_name, DAY): _rungs([("Ann", "dk", 2.5, 0.60, 10)])})
     monkeypatch.setattr(scoring, "archive", ladder)
     scored = [_record("Ann", "Under", market=label)]
-    monkeypatch.setattr(scoring, "_match_league_offers", lambda *league_pass: scored)
+    monkeypatch.setattr(scoring, "score_league", lambda *league_pass: scored)
     seen = []
 
     def find_correlation(offers, stats, book, **sinks):

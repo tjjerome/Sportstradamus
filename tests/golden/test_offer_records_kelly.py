@@ -1,5 +1,5 @@
 """Golden tests for the honest-Kelly / favored-payout-cap rule and the per-player rung trim
-in :func:`sportstradamus.prediction.offer_records.finalize_records`.
+in :func:`sportstradamus.model.offer_records.finalize_records`.
 
 Kelly is zeroed rather than computed outside ``(1, MAX_FAVORED_PAYOUT]``: a payout at
 or below 1x can never carry edge, and the realized ledger doesn't trust the model's
@@ -15,7 +15,7 @@ import pytest
 
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.helpers.archive import _dfs_offer_probs
-from sportstradamus.prediction import offer_records
+from sportstradamus.model import offer_records
 
 _LEAGUE = "NBA"
 _MARKET = "points"

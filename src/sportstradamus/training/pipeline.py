@@ -1149,7 +1149,7 @@ def _step_build_splits(
     # ``expected_columns`` in the model pickle (see ``_build_filedict``);
     # the inference path slices each offer's feature frame to that list
     # before ``model.predict`` (see ``match_offers`` in
-    # ``prediction/scoring.py``), so pruning at train time propagates
+    # ``model/serve.py``), so pruning at train time propagates
     # cleanly to serving without any inference-side change.
     kept_cols = _prune_uninformative_features(X_train, categories)
     if structural_strategy == TWO_PART_STRATEGY:

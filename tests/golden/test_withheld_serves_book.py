@@ -17,7 +17,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.helpers import stat_meta
-from sportstradamus.prediction import scoring
+from sportstradamus.model import serve
 from sportstradamus.training.ship_config import WITHHELD
 
 _DAY = date(2026, 10, 23)
@@ -29,7 +29,7 @@ _MODEL_ROW = {"Player": "A", "Model Weight": 0.6}
 def scorers(monkeypatch, tmp_path):
     """Models load from ``tmp_path``; each scorer ``_score_market`` reaches is logged in order."""
     (tmp_path / "models").mkdir()
-    monkeypatch.setattr(scoring.pkg_resources, "files", lambda package: tmp_path)
+    monkeypatch.setattr(serve.pkg_resources, "files", lambda package: tmp_path)
     reached = []
 
     def book_fallback_prob(offers, league, market, platform, stat_data, day):
@@ -40,8 +40,8 @@ def scorers(monkeypatch, tmp_path):
         reached.append(("model", market))
         return [_MODEL_ROW]
 
-    monkeypatch.setattr(scoring, "book_fallback_prob", book_fallback_prob)
-    monkeypatch.setattr(scoring, "model_prob", model_prob)
+    monkeypatch.setattr(serve, "book_fallback_prob", book_fallback_prob)
+    monkeypatch.setattr(serve, "model_prob", model_prob)
     return reached
 
 
@@ -64,7 +64,7 @@ def _write_pickle(tmp_path, market):
 
 def _score(market, stats):
     offers = [{"Player": "A", "Market": market, "Line": 20.5, "Date": _DAY.isoformat()}]
-    return scoring._score_market(offers, "WNBA", market, "Underdog", stats, _DAY)
+    return serve._score_market(offers, "WNBA", market, "Underdog", stats, _DAY)
 
 
 @pytest.mark.parametrize(

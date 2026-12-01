@@ -1,12 +1,12 @@
 """A diverged calibration fit must never scale the served distribution.
 
-Two fail-closed serving guards in ``prediction/model_prob.py``. A
+Two fail-closed serving guards in ``model/model_prob.py``. A
 ``dispersion_cal`` pinned at its optimizer bound (the 2026-08 WNBA
 overconfident-unders vector) means the joint ``(c, s)`` fit diverged, so
 ``_serving_dispersion_cal`` serves the unscaled shape instead. And a pickle
 whose strategy identity no longer validates costs its own cell only — it is
 a known-unservable cell rather than a crash, so it warns and serves nothing
-instead of reaching ``_match_league_offers``' per-market bulkhead as an
+instead of reaching ``score_league``' per-market bulkhead as an
 unexpected failure.
 """
 
@@ -18,7 +18,7 @@ import pickle
 import pandas as pd
 import pytest
 
-from sportstradamus.prediction.model_prob import _serving_dispersion_cal
+from sportstradamus.model.model_prob import _serving_dispersion_cal
 from sportstradamus.training.model_strategy import (
     MODEL_STRATEGY_MODEL_KEY,
     build_artifact_identity,
@@ -26,9 +26,7 @@ from sportstradamus.training.model_strategy import (
     strategy_controls,
 )
 
-# The package __init__ re-exports the model_prob *function*, shadowing the
-# submodule on any attribute-style import; go through sys.modules instead.
-model_prob_module = importlib.import_module("sportstradamus.prediction.model_prob")
+model_prob_module = importlib.import_module("sportstradamus.model.model_prob")
 
 
 @pytest.mark.parametrize(

@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus import book_consensus, book_stamp
+from sportstradamus.consensus import book_consensus, book_stamp
 from sportstradamus.helpers.training_quotes import DFS_PLATFORM_BOOKS
 from tests.conftest import BLANK_CONSENSUS as BLANK
 

@@ -48,15 +48,15 @@ from sportstradamus.helpers.io import (
 )
 from sportstradamus.helpers.training_quotes import AUTHENTIC, AUTHENTICITY_VALUES
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
-from sportstradamus.prediction.book_quotes import (
+from sportstradamus.model.book_quotes import (
     annotate_quote_provenance,
     apply_rung_book_leg,
     book_evs_for_players,
     price_offers_at_quotes,
     servable_fallback_quotes,
 )
-from sportstradamus.prediction.feature_log import upsert_feature_log
-from sportstradamus.prediction.offer_records import (
+from sportstradamus.model.feature_log import upsert_feature_log
+from sportstradamus.model.offer_records import (
     book_over_prob,
     col_or_none,
     finalize_records,
@@ -1144,7 +1144,7 @@ def model_prob(
         strategy_identity = _resolve_serving_strategy(filedict, league, market)
     except ValueError as e:
         # A known-unservable cell, not a crash: warn without a traceback rather than let
-        # _match_league_offers' per-market bulkhead log this one as an unexpected failure.
+        # score_league's per-market bulkhead log this one as an unexpected failure.
         logger.warning(f"{filename} not served: {e}")
         return []
     structural_strategy = strategy_identity.structural_strategy
@@ -1217,7 +1217,7 @@ def model_prob(
 
     # The feature log is diagnostics, so nothing that goes wrong in it may cost the market its
     # predictions: an exception leaving here is caught by the per-market bulkhead in
-    # scoring._match_league_offers, which drops the whole market for the run.
+    # serve.score_league, which drops the whole market for the run.
     try:
         upsert_feature_log(
             league,

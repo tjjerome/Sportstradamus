@@ -17,7 +17,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.helpers.training_quotes import AUTHENTIC
-from sportstradamus.prediction.offer_records import book_over_prob
+from sportstradamus.model.offer_records import book_over_prob
 from sportstradamus.scripts.tail_pricing import (
     RECONSTRUCTION_TOL,
     CellExcludedError,

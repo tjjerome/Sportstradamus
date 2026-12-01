@@ -8,9 +8,10 @@ board snapshot and to history (docs/handoffs/profit-engine.md 5.1, 5.3).
 
 import pandas as pd
 
-from sportstradamus import book_stamp, live_fit
+from sportstradamus.blend import live_fit
+from sportstradamus.consensus import book_stamp
 from sportstradamus.helpers.io import LIVE_FIT_PATH, read_parquet_safe
-from sportstradamus.prediction.model_prob import normalize_market
+from sportstradamus.model.model_prob import normalize_market
 
 # What a scoring run stamps on each record: ``book_stamp.stamp``'s columns, ``live_fit.score``'s,
 # then the pick flag. ``history_schema.DECISION_COLS`` spells the same columns out; importing

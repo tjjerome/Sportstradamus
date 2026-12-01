@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus import book_consensus
+from sportstradamus.consensus import book_consensus
 from sportstradamus.helpers.archive import Archive
 
 START = pd.Timestamp("2026-11-10 00:00")

@@ -35,7 +35,7 @@ from sportstradamus.helpers import (
 from sportstradamus.helpers.distributions import _DP_PHI_CEILING, DecodedParams, predictive_std
 from sportstradamus.helpers.io import MODELS_DIR, model_pickle_path, resolve_model_version
 from sportstradamus.helpers.training_quotes import AUTHENTIC, DFS_PLATFORM_BOOKS
-from sportstradamus.prediction.offer_records import book_over_prob
+from sportstradamus.model.offer_records import book_over_prob
 from sportstradamus.scripts.tail_information import information_rows
 from sportstradamus.training.model_strategy import BASE_STRUCTURAL_STRATEGY
 from sportstradamus.training.posthoc import (

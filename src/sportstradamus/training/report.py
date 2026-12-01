@@ -413,7 +413,7 @@ def _layer_gates_from_test_set(
         # one greppable line), and the stale-identity family. That includes
         # InactiveStrategyArtifactError — a cell whose structural experiment self-killed to its
         # pooled fallback is a legitimate training outcome, and the serving path
-        # (prediction.model_prob) still refuses to serve it.
+        # (model.model_prob) still refuses to serve it.
         mismatch = str(e).strip()
     else:
         model_is_legacy = expected_identity.controls_json is None

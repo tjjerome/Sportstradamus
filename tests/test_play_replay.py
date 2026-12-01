@@ -5,7 +5,8 @@ import pandas as pd
 import pytest
 from click.testing import CliRunner
 
-from sportstradamus import live_fit, plays
+from sportstradamus import plays
+from sportstradamus.blend import live_fit
 from sportstradamus.history_schema import HISTORY_COLS
 from sportstradamus.scripts import play_replay
 

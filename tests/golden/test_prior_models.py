@@ -32,8 +32,8 @@ from sportstradamus.training import pipeline as pipe
 from sportstradamus.training import prior_models
 from sportstradamus.training.model_strategy import MODEL_STRATEGY_MODEL_KEY
 
-# Both packages re-export a function under their submodule's name (``model_prob``,
-# ``report``), which shadows the submodule on attribute access.
+# ``sportstradamus.training`` re-exports the ``report`` function under its submodule's name,
+# which shadows the submodule on attribute access.
 report_module = importlib.import_module("sportstradamus.training.report")
 
 OUTGOING = "20260917.none.aaaaaaaa"

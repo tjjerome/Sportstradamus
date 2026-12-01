@@ -16,7 +16,8 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import brentq
 
-from sportstradamus import live_fit, realized
+from sportstradamus import realized
+from sportstradamus.blend import live_fit
 from sportstradamus.helpers import (
     leg_kind,
     platform_payout,

@@ -3,7 +3,7 @@
 ``get_training_matrix`` (``stats/base.py`` ``get_training_matrix``) and the live
 serving path both compute features through the **same** ``Stats.get_stats``:
 training calls it per gameday inside the matrix loop, serving calls it from
-``prediction/scoring.py`` ``match_offers`` / ``prediction/model_prob.py``. With the
+``model/serve.py`` ``match_offers`` / ``model/model_prob.py``. With the
 ``date`` argument fixed to a gameday ``D`` every feature helper is keyed on ``date``
 and is identical across the two paths -- except ``_game_context``, which branches on
 ``date < datetime.today().date()``:

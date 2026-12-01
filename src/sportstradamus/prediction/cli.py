@@ -48,7 +48,7 @@ from sportstradamus.helpers.io import (
     write_history,
 )
 from sportstradamus.history_schema import HISTORY_COLS, PREDICTION_KEY
-from sportstradamus.prediction.feature_log import prune_feature_log
+from sportstradamus.model.feature_log import prune_feature_log
 from sportstradamus.prediction.line_movement import build_line_movement
 from sportstradamus.prediction.persist import (
     write_current_game_context,

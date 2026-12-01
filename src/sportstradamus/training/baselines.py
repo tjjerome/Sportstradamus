@@ -3,7 +3,7 @@
 Single source of truth for the forward target transform applied during
 training and the inverse decode applied at prediction time. The training
 pipeline (``training/pipeline.py``) and the live prediction path
-(``prediction/model_prob.py``) both call into this module, so the two cannot
+(``model/model_prob.py``) both call into this module, so the two cannot
 drift between train and predict.
 
 Each strategy bundles:
@@ -593,7 +593,7 @@ def decode_model_params(
     the target-normalization inverse the count families don't need: only SkewNormal
     trains in a transformed space, so only it routes ``loc``/``scale`` back through
     the registry. Every consumer — training's decode, the market path in
-    ``prediction.model_prob`` and the volume-projection path in ``stats.base`` —
+    ``model.model_prob`` and the volume-projection path in ``stats.base`` —
     decodes here, so a cell cannot mean one thing scored as a market and another
     scored as a volume dependency.
 

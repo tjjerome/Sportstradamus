@@ -8,7 +8,7 @@ ships offline but behaves differently in production. These tests pin them togeth
 
 import numpy as np
 
-from sportstradamus.prediction.model_prob import _apply_prob_posthoc
+from sportstradamus.model.model_prob import _apply_prob_posthoc
 from sportstradamus.training import posthoc
 
 
@@ -54,7 +54,7 @@ def test_mean_stage_seam_matches_across_train_and_serve():
     """
     import pandas as pd
 
-    from sportstradamus.prediction.model_prob import _blend_with_book
+    from sportstradamus.model.model_prob import _blend_with_book
     from sportstradamus.training.pipeline import _step_correct_fused_mean
 
     rng = np.random.default_rng(7)
