@@ -96,7 +96,9 @@ The path of a non-player line:
 4. Stories read player legs only; the paper ledger skips an entry with a non-player leg until
    `reflect` grades team lines (§6.6).
 5. The dashboard shows it through `leg_schema.leg_label`, the Board's Markets control
-   (All / Players / Teams) and the scars of §6.9; a field no pillar wrote reads "—".
+   (All / Players / Teams) and the scars of §6.9; a field no pillar wrote reads "—". The
+   label carries the side and its line, so a line's card shows the label alone and a
+   matchup's Line cell stays blank: its stored line is the home team's handicap.
 
 **The record a pricer returns** has `offer_records.SCORED_RECORD_COLS`, as a player's: `Player`,
 `Team`, `Opponent`, `Market` (the raw label, e.g. `match spread`), `Market Level` and `Line` as
@@ -165,6 +167,7 @@ rows that carry its `Sim Prob`) and read `w_sim` and the replay's return against
 | `src/sportstradamus/prediction/team_legs.py` | how a non-player leg differs in the entry search |
 | `src/sportstradamus/leg_schema.py` | the stored leg (`level`) and `leg_label` |
 | `src/sportstradamus/dashboard/components/game_lines.py` | the Games page's game lines, or their scar |
+| `src/sportstradamus/dashboard/components/scars.py` | `coming_scar`, the panel every §6.9 scar renders |
 | `tests/golden/fixtures/team_leg_records.json` | one team, one matchup and one game record the engine and dashboard tests share |
 
 ## 9. Working rules and traps
