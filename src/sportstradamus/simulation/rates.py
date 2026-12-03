@@ -1,11 +1,14 @@
 """Rates from counts: what the simulation expects, given how much it has seen.
 
 A table cell or a player's rate is a count pulled toward a wider one, in proportion to how
-little was seen (``pulled``). A count that the field or the clock cut short is put back to
-what it would have been (``uncensored``).
+little was seen (``pulled``, ``shrunk``), with recent games weighing more (``decayed_sums``).
+A count that the field or the clock cut short is put back to what it would have been
+(``uncensored``), and the share of a player who sits is handed to those who play
+(``spread_absent``).
 """
 
 import numpy as np
+import pandas as pd
 
 
 def tally(cells: np.ndarray, values: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:
@@ -56,3 +59,51 @@ def uncensored(
     distribution = reached * hazard
     distribution[..., -1] += survival[..., -1]
     return distribution * at_risk[..., :1]
+
+
+def shrunk(
+    events: np.ndarray, trials: np.ndarray, toward: float | np.ndarray, prior: float
+) -> np.ndarray:
+    """A rate of ``events`` per trial, pulled toward ``toward`` by ``prior`` trials."""
+    return (events + prior * toward) / (trials + prior)
+
+
+def decayed_sums(history: pd.DataFrame, entity: str, half_life: float) -> pd.DataFrame:
+    """Per entity, every numeric column summed over its rows, the newest weighing most.
+
+    Args:
+        history: One row per entity and game, oldest first.
+        entity: Column naming the player or team.
+        half_life: Games back at which a row weighs half what the newest does.
+
+    Returns:
+        The weighted sums, indexed by entity. A rate read off them is a ratio of two columns,
+        so the weights need no normalizing.
+    """
+    back = history.groupby(entity).cumcount(ascending=False)
+    weight = np.power(0.5, back / half_life)
+    numbers = history.select_dtypes("number")
+    return numbers.mul(weight, axis=0).groupby(history[entity]).sum()
+
+
+def spread_absent(share: np.ndarray, active: np.ndarray, alike: np.ndarray) -> np.ndarray:
+    """Each active player's share once the absent players' shares are handed round.
+
+    An absent player's share goes to the active players in proportion to their own shares
+    times how alike they are to him, so a receiver's targets go mostly to receivers.
+
+    Args:
+        share: (players,) or (games, players) each player's usual share.
+        active: (games, players) whether he plays.
+        alike: (players, players) how readily the row player's share passes to the column
+            player; 0 between teams.
+
+    Returns:
+        (games, players) shares, 0 where a player sits. A team's shares sum to what they
+        summed to before, wherever one of its players is there to take them.
+    """
+    takers = active * share
+    vacated = ~active * share
+    reach = takers @ alike.T
+    handed = np.divide(vacated, reach, out=np.zeros_like(reach), where=reach > 0) @ alike
+    return takers * (1 + handed)

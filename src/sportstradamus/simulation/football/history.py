@@ -1,0 +1,137 @@
+"""NFL usage by game, as the inputs read it, and the league rates it is measured against."""
+
+from dataclasses import dataclass
+
+import pandas as pd
+
+from sportstradamus.simulation import roster
+from sportstradamus.simulation.football import situation as sit
+from sportstradamus.simulation.inputs import Game
+
+GAME = ["game_id", "game_date", "season", "season_type"]
+# A player's share is of his team's count of the same name in the games he played.
+SHARED = ["targets", "red zone targets", "designed carries", "red zone carries"]
+# Team counts each player row also carries, to read his catches beside his passer's.
+TEAM_TOTALS = [*SHARED, "aimed attempts", "completions", "expected completions"]
+# What a defense allowed is what the offense it faced did.
+# A player who sat counts as absent, his share handed to those who played, while he was part
+# of one of his team's last few games; longer gone, the others' own shares already show it.
+RECENT_GAMES = 4
+ALLOWED = [
+    "aimed attempts", "completions", "expected completions", "attempts", "interceptions",
+    "yards after catch", "expected yac", "designed carries", "designed gains", "sacks taken",
+]  # fmt: skip
+
+
+@dataclass(frozen=True)
+class History:
+    """Every stored game, oldest first.
+
+    Attributes:
+        players: One row per player and game: the period store's stats summed over the
+            game, his ``position``, and his team's ``team <stat>`` for each of ``TEAM_TOTALS``.
+        teams: One row per team and game: its points and play counts, its players' summed
+            ``ALLOWED`` stats, and the opponent's dropbacks and ``ALLOWED`` stats under
+            ``<stat> allowed``.
+        names: Display name by player id.
+        positions: Position by player id.
+    """
+
+    players: pd.DataFrame
+    teams: pd.DataFrame
+    names: pd.Series
+    positions: pd.Series
+
+
+def load_history(
+    periodlog: pd.DataFrame, period_scores: pd.DataFrame, gamelog: pd.DataFrame
+) -> History:
+    """The period store summed to games, with each player's position from the gamelog.
+
+    A player the gamelog does not hold (a lineman, a fullback it never listed) has no row of
+    his own; his touches still count in his team's totals, and the engine plays them through
+    the team's ``other`` slot.
+    """
+    listed = gamelog.drop_duplicates("player id", keep="last").set_index("player id")
+    keys = [*GAME, "team", "player id"]
+    players = periodlog.drop(columns=["qtr", "week"]).groupby(keys, as_index=False).sum()
+    by_team = players.groupby(["game_id", "team"])
+    for stat in TEAM_TOTALS:
+        players[f"team {stat}"] = by_team[stat].transform("sum")
+    offense = players.groupby(["game_id", "team"], as_index=False)[ALLOWED].sum()
+    scores = (
+        period_scores.drop(columns=["qtr", "week"])
+        .groupby([*GAME, "team", "opponent", "home"], as_index=False)
+        .sum()
+    )
+    teams = scores.merge(offense, on=["game_id", "team"])
+    faced = teams[["game_id", "team", "dropbacks", *ALLOWED]].rename(columns={"team": "opponent"})
+    teams = teams.merge(faced, on=["game_id", "opponent"], suffixes=("", " allowed"))
+    players["position"] = players["player id"].map(listed["position"])
+    players = players.dropna(subset="position")
+    return History(
+        players=_dated(players),
+        teams=_dated(teams),
+        names=listed["player display name"],
+        positions=listed["position"],
+    )
+
+
+def past_roster(history: History, game: Game) -> pd.DataFrame:
+    """The roster of a game already played, as ``inputs.build_inputs`` reads one.
+
+    ``roster.past`` of the game, with each player's name and position and the quarterback
+    who took his team's first dropback as its starter.
+    """
+    listed = roster.past(history.players, game, RECENT_GAMES)
+    played = history.players[history.players["game_id"] == game.game_id]
+    started = played.loc[played["starts"] > 0, "player id"]
+    return listed.assign(
+        name=listed["player id"].map(history.names),
+        position=listed["player id"].map(history.positions),
+        starter=listed["player id"].isin(started),
+    )
+
+
+def _dated(frame: pd.DataFrame) -> pd.DataFrame:
+    frame = frame.assign(game_date=pd.to_datetime(frame["game_date"]))
+    return frame.sort_values(["game_date", "game_id"], ignore_index=True)
+
+
+def baselines(history: History) -> dict[str, dict[str, float]]:
+    """The league rates a player's or a team's own are measured against.
+
+    Returns:
+        ``share``: by ``SHARED`` stat, a listed player's mean share by position, and
+        ``other`` for the share that goes to players the gamelog does not list. ``gain``:
+        mean air yards gained per target by receiver group and mean yards gained per designed
+        carry by rusher group, in group order. ``rate``: sacks and scrambles per dropback,
+        interceptions per incompletion, and seconds per snap at an unhurried pace.
+    """
+    players, teams = history.players, history.teams
+    share = {}
+    for stat in SHARED:
+        of_team = players[stat] / players[f"team {stat}"]
+        listed = players[stat].groupby([players["game_id"], players["team"]]).sum()
+        totals = players.groupby(["game_id", "team"])[f"team {stat}"].first()
+        share[stat] = {
+            **of_team.groupby(players["position"]).mean().to_dict(),
+            "other": 1 - listed.sum() / totals.sum(),
+        }
+    receivers = players.groupby(players["position"].map(sit.RECEIVER_GROUP).fillna(0))
+    rushers = players.groupby(players["position"].map(sit.RUSHER_GROUP).fillna(0))
+    sums = players[["sacks taken", "scrambles", "dropbacks", "interceptions"]].sum()
+    passes = players[["attempts", "completions"]].sum()
+    return {
+        "share": share,
+        "gain": {
+            "air": (receivers["air gains"].sum() / receivers["depth targets"].sum()).tolist(),
+            "run": (rushers["designed gains"].sum() / rushers["designed carries"].sum()).tolist(),
+        },
+        "rate": {
+            "sack": sums["sacks taken"] / sums["dropbacks"],
+            "scramble": sums["scrambles"] / sums["dropbacks"],
+            "interception": sums["interceptions"] / (passes["attempts"] - passes["completions"]),
+            "pace": teams["paced seconds"].sum() / teams["paced plays"].sum(),
+        },
+    }

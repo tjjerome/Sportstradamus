@@ -122,6 +122,12 @@ NFL_FANTASY_RECEPTION_POINTS = {
     "fantasy points prizepicks": 1.0,
     "fantasy points underdog": 0.5,
 }
+# Points per fumble lost. No book quotes the stat, so the quoted component sum leaves it
+# out; the simulation's box score holds it.
+NFL_FANTASY_FUMBLE_POINTS = {
+    "fantasy points prizepicks": -1.0,
+    "fantasy points underdog": -2.0,
+}
 
 # nfl-data-py delivers the advanced-stat columns (yards per carry, passer
 # rating, the target-share metrics, ...) as object-dtype numeric strings. Every

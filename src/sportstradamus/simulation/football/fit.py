@@ -52,7 +52,7 @@ def fit(pbp: pd.DataFrame, positions: pd.Series) -> dict[str, np.ndarray]:
     Returns:
         Arrays by table name: probabilities, or distributions on their last axis.
     """
-    plays = _with_next_snap(pbp)
+    plays = with_next_snap(pbp[COLUMNS])
     snaps = plays[plays["is_snap"]].copy()
     for column in ("down", "ydstogo", "yardline_100", "score_differential"):
         snaps[column] = snaps[column].astype(int)
@@ -60,7 +60,7 @@ def fit(pbp: pd.DataFrame, positions: pd.Series) -> dict[str, np.ndarray]:
     snaps["clock"] = sit.clock_bucket(
         snaps["half"].to_numpy(), snaps["half_seconds_remaining"].to_numpy().astype(int)
     )
-    snaps["call"] = _calls(snaps)
+    snaps["call"] = snap_calls(snaps)
     lost = snaps[snaps["fumble_lost"] == 1]
     scooped = (lost["touchdown"] == 1) & (lost["td_team"] == lost["defteam"])
     return {
@@ -74,9 +74,13 @@ def fit(pbp: pd.DataFrame, positions: pd.Series) -> dict[str, np.ndarray]:
     }
 
 
-def _with_next_snap(pbp: pd.DataFrame) -> pd.DataFrame:
-    """``pbp`` with each play's following snap in the same half: its offense, spot and clock."""
-    plays = pbp[COLUMNS].reset_index(drop=True)
+def with_next_snap(pbp: pd.DataFrame) -> pd.DataFrame:
+    """``pbp`` with each play's following snap in the same half: its offense, spot and clock.
+
+    Adds ``is_snap`` and the ``next_posteam``, ``next_yardline_100`` and
+    ``next_half_seconds_remaining`` of the snap that follows, null where the half ends first.
+    """
+    plays = pbp.reset_index(drop=True)
     voided = (plays["play_type"] == "no_play") & plays["penalty_yards"].isna()
     plays["is_snap"] = plays["down"].notna() & plays["play_type"].isin(SNAP_TYPES) & ~voided
     half = plays["game_id"] + plays["game_half"]
@@ -87,7 +91,7 @@ def _with_next_snap(pbp: pd.DataFrame) -> pd.DataFrame:
     return plays
 
 
-def _calls(snaps: pd.DataFrame) -> np.ndarray:
+def snap_calls(snaps: pd.DataFrame) -> np.ndarray:
     """Call per snap; a penalty that wiped the play out reads ``PENALTY``."""
     kind = snaps["play_type"]
     scramble = (kind == "run") & (snaps["qb_scramble"] == 1)

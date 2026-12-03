@@ -3,7 +3,6 @@
 from dataclasses import replace
 
 import numpy as np
-import pandas as pd
 import pytest
 
 from sportstradamus.simulation.football import fit, plays
@@ -11,6 +10,7 @@ from sportstradamus.simulation.football import situation as sit
 from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.inputs import FootballInputs
 from sportstradamus.simulation.football.tables import compile_tables
+from tests.golden.simulation_plays import gamelog, synthetic_pbp
 
 N_SIMS = 400
 # Each team: two quarterbacks, a back, a receiver, a tight end and its ``other`` slot.
@@ -19,77 +19,9 @@ STARTER, BACKUP, BACK = 0, 1, 2
 COUNTS = [plays.STATS.index(stat) for stat in plays.STATS if "yards" not in stat]
 
 
-def _synthetic_pbp(games: int = 40, snaps: int = 80) -> pd.DataFrame:
-    """Random plays in nflverse's columns: enough of every kind to fill every table."""
-    rng = np.random.default_rng(0)
-    n = games * 2 * snaps
-    slot = np.tile(np.arange(snaps), games * 2)
-    down = rng.integers(1, 5, n).astype(float)
-    to_goal = rng.integers(1, 100, n)
-    kind = rng.choice(["pass", "run", "no_play", "qb_kneel"], n, p=[0.55, 0.38, 0.05, 0.02])
-    kind = np.where(down == 4, np.where(to_goal < 38, "field_goal", "punt"), kind)
-    kind = np.where(slot % 10 == 0, "kickoff", np.where(slot % 10 == 1, "extra_point", kind))
-    down[np.isin(kind, ["kickoff", "extra_point"])] = np.nan
-    thrown = kind == "pass"
-    sack = thrown & (rng.random(n) < 0.07)
-    caught = thrown & ~sack & (rng.random(n) < 0.62)
-    air = rng.integers(-4, 40, n)
-    after = rng.integers(0, 12, n)
-    gained = np.select(
-        [caught, sack, kind == "run"],
-        [air + after, -rng.integers(1, 10, n), rng.integers(-3, 12, n)],
-        0,
-    )
-    gained = np.minimum(gained, to_goal)
-    handed_over = np.isin(kind, ["punt", "field_goal", "extra_point"])
-    offense = np.cumsum(np.append(0, handed_over[:-1])) % 2
-    fumbled = np.isin(kind, ["pass", "run"]) & (rng.random(n) < 0.02)
-    scored = (np.isin(kind, ["pass", "run"]) & (gained == to_goal)) | (rng.random(n) < 0.01)
-    team = np.array(["AWY", "HOM"])
-    seconds = np.sort(rng.integers(1, 1801, (games * 2, snaps)), axis=1)[:, ::-1].reshape(-1)
-    return pd.DataFrame(
-        {
-            "game_id": np.repeat([f"g{game}" for game in range(games)], 2 * snaps),
-            "season": 2026,
-            "game_half": np.tile(np.repeat(["Half1", "Half2"], snaps), games),
-            "half_seconds_remaining": seconds.astype(float),
-            "play_type": kind,
-            "down": down,
-            "ydstogo": rng.integers(1, 15, n),
-            "yardline_100": to_goal.astype(float),
-            "score_differential": rng.integers(-20, 21, n).astype(float),
-            "posteam": team[offense],
-            "defteam": team[1 - offense],
-            "yards_gained": gained.astype(float),
-            "air_yards": np.where(thrown & ~sack, air, np.nan),
-            "yards_after_catch": np.where(caught, after, np.nan),
-            "complete_pass": caught.astype(float),
-            "interception": (thrown & ~sack & ~caught & (rng.random(n) < 0.1)).astype(float),
-            "sack": sack.astype(float),
-            "fumble_lost": fumbled.astype(float),
-            "touchdown": scored.astype(float),
-            "td_team": np.where(scored, team[np.where(fumbled, 1 - offense, offense)], None),
-            "return_yards": rng.integers(0, 30, n).astype(float),
-            "field_goal_result": np.where(rng.random(n) < 0.8, "made", "missed"),
-            "penalty_yards": np.where(kind == "no_play", rng.integers(5, 16, n), np.nan),
-            "penalty_team": team[rng.integers(0, 2, n)],
-            "first_down_penalty": (rng.random(n) < 0.3).astype(float),
-            "qb_scramble": ((kind == "run") & (rng.random(n) < 0.1)).astype(float),
-            "two_point_attempt": ((kind == "extra_point") & (rng.random(n) < 0.2)).astype(float),
-            "two_point_conv_result": np.where(rng.random(n) < 0.5, "success", "failure"),
-            "extra_point_result": np.where(rng.random(n) < 0.94, "good", "failed"),
-            "receiver_player_id": np.where(
-                thrown & ~sack & (rng.random(n) > 0.03), rng.choice(["RB", "WR", "TE"], n), None
-            ),
-            "rusher_player_id": np.where(kind == "run", rng.choice(["RB", "WR", "QB"], n), None),
-        }
-    )
-
-
 @pytest.fixture(scope="module")
 def fitted():
-    positions = pd.Series({"RB": "RB", "WR": "WR", "TE": "TE", "QB": "QB"})
-    return fit.fit(_synthetic_pbp(), positions)
+    return fit.fit(synthetic_pbp(), gamelog().set_index("player id")["position"])
 
 
 @pytest.fixture(scope="module")

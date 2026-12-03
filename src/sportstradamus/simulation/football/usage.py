@@ -1,0 +1,182 @@
+"""What each NFL player and team did in every game, by quarter, from nflverse play-by-play.
+
+The gamelog holds a game's totals. The engine also needs how a player was used (where his
+targets came and how deep, his scrambles apart from his designed runs) and a first-half
+projection needs each quarter apart, so the play-by-play is summed once here, under the
+gamelog's stat names, into the league's period store.
+"""
+
+import numpy as np
+import pandas as pd
+
+from sportstradamus.simulation.football import fit
+from sportstradamus.simulation.football import situation as sit
+from sportstradamus.simulation.football.fit_clock import clock_class
+
+# Play-by-play columns the summary reads beyond ``fit.COLUMNS``.
+COLUMNS = [
+    *fit.COLUMNS,
+    "week", "season_type", "game_date", "qtr", "home_team", "away_team", "passer_player_id",
+    "incomplete_pass", "passing_yards", "pass_touchdown", "first_down_pass", "cp",
+    "xyac_mean_yardage", "rush_attempt", "rushing_yards", "rush_touchdown", "qb_kneel",
+    "receiving_yards", "fumbled_1_player_id", "xpass", "total_home_score", "total_away_score",
+]  # fmt: skip
+# nflverse's team codes that the gamelog spells another way.
+TEAM_CODES = {"LA": "LAR", "WSH": "WAS", "OAK": "LV"}
+RED_ZONE = 20
+GAME_KEYS = ["game_id", "season", "week", "season_type", "game_date", "qtr"]
+
+
+def summarize(pbp: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Player rows and team rows per game and quarter.
+
+    Args:
+        pbp: nflverse play-by-play in play order, at least ``COLUMNS``.
+
+    Returns:
+        The player frame (``player id``, ``team`` and the summed stats per game and quarter)
+        and the team frame (``team``, ``opponent``, ``home``, ``points`` and the offense's
+        play counts per game and quarter).
+    """
+    plays = fit.with_next_snap(pbp[COLUMNS])
+    plays[["posteam", "defteam", "home_team", "away_team"]] = plays[
+        ["posteam", "defteam", "home_team", "away_team"]
+    ].replace(TEAM_CODES)
+    snaps = plays[plays["is_snap"]].copy()
+    snaps["call"] = fit.snap_calls(snaps)
+    players = (
+        pd.concat([_passing(snaps), _rushing(snaps), _receiving(snaps), _fumbles(snaps)])
+        .groupby([*GAME_KEYS, "team", "player id"], as_index=False)
+        .sum()
+    )
+    return players, _teams(plays, snaps)
+
+
+def _credits(plays: pd.DataFrame, player: str, stats: dict[str, pd.Series]) -> pd.DataFrame:
+    """One row per play of ``plays`` crediting its ``player`` column's player with ``stats``."""
+    frame = plays[GAME_KEYS].assign(team=plays["posteam"], **{"player id": plays[player]})
+    return frame.assign(**{name: value.fillna(0) for name, value in stats.items()})
+
+
+def _passing(snaps: pd.DataFrame) -> pd.DataFrame:
+    thrown = snaps[["complete_pass", "incomplete_pass", "interception"]].sum(axis=1) > 0
+    plays = snaps[(thrown | (snaps["sack"] == 1)) & snaps["passer_player_id"].notna()]
+    attempt = thrown[plays.index].astype(float)
+    aimed = attempt * plays["cp"].notna()
+    return _credits(
+        plays,
+        "passer_player_id",
+        {
+            "starts": (~plays.duplicated(["game_id", "posteam"])).astype(float),
+            "attempts": attempt,
+            "completions": plays["complete_pass"],
+            "passing yards": plays["passing_yards"],
+            "passing tds": plays["pass_touchdown"] * attempt,
+            "interceptions": plays["interception"],
+            "sacks taken": plays["sack"],
+            "passing first downs": plays["first_down_pass"] * attempt,
+            "dropbacks": attempt + plays["sack"],
+            "aimed attempts": aimed,
+            "expected completions": plays["cp"] * aimed,
+        },
+    )
+
+
+def _rushing(snaps: pd.DataFrame) -> pd.DataFrame:
+    plays = snaps[(snaps["rush_attempt"] == 1) & snaps["rusher_player_id"].notna()]
+    scramble = (plays["qb_scramble"] == 1).astype(float)
+    kneel = (plays["qb_kneel"] == 1).astype(float)
+    designed = 1 - scramble - kneel
+    return _credits(
+        plays,
+        "rusher_player_id",
+        {
+            "carries": designed + scramble + kneel,
+            "rushing yards": plays["rushing_yards"],
+            "rushing tds": plays["rush_touchdown"],
+            "dropbacks": scramble,
+            "scrambles": scramble,
+            "scramble yards": plays["rushing_yards"] * scramble,
+            "designed carries": designed,
+            "designed yards": plays["rushing_yards"] * designed,
+            "designed gains": plays["rushing_yards"].clip(lower=0) * designed,
+            "red zone carries": designed * (plays["yardline_100"] <= RED_ZONE),
+        },
+    )
+
+
+def _receiving(snaps: pd.DataFrame) -> pd.DataFrame:
+    thrown = snaps[["complete_pass", "incomplete_pass", "interception"]].sum(axis=1) > 0
+    plays = snaps[thrown & snaps["receiver_player_id"].notna()]
+    caught = plays["complete_pass"]
+    return _credits(
+        plays,
+        "receiver_player_id",
+        {
+            "targets": pd.Series(1.0, index=plays.index),
+            "receptions": caught,
+            "receiving yards": plays["receiving_yards"],
+            "receiving tds": plays["pass_touchdown"] * caught,
+            "red zone targets": (plays["yardline_100"] <= RED_ZONE).astype(float),
+            "depth targets": plays["air_yards"].notna().astype(float),
+            "air yards": plays["air_yards"],
+            "air gains": plays["air_yards"].clip(lower=0),
+            "yards after catch": plays["yards_after_catch"] * caught,
+            "expected receptions": plays["cp"],
+            "expected yac": plays["xyac_mean_yardage"] * caught,
+        },
+    )
+
+
+def _fumbles(snaps: pd.DataFrame) -> pd.DataFrame:
+    """Fumbles lost by the passer, runner or receiver of the play."""
+    lost = snaps[snaps["fumble_lost"] == 1]
+    own = lost[["passer_player_id", "rusher_player_id", "receiver_player_id"]]
+    lost = lost[own.eq(lost["fumbled_1_player_id"], axis=0).any(axis=1)]
+    return _credits(lost, "fumbled_1_player_id", {"fumbles lost": pd.Series(1.0, index=lost.index)})
+
+
+def _teams(plays: pd.DataFrame, snaps: pd.DataFrame) -> pd.DataFrame:
+    """Each team's points and its offense's play counts per game and quarter."""
+    snaps = snaps[snaps["posteam"].notna()]
+    half = snaps["game_half"].map({"Half1": 1, "Half2": 2, "Overtime": 3}).to_numpy()
+    clock = sit.clock_bucket(half, snaps["half_seconds_remaining"].to_numpy().astype(int))
+    running = np.isin(clock_class(snaps), [sit.COMPLETE, sit.RUSH, sit.SACK])
+    following = snaps["next_half_seconds_remaining"]
+    paced = running & np.isin(clock, sit.UNHURRIED_CLOCKS) & following.notna().to_numpy()
+    scrimmage = snaps["call"].isin([sit.PASS, sit.RUN]) & snaps["xpass"].notna()
+    offense = (
+        snaps[GAME_KEYS]
+        .assign(
+            team=snaps["posteam"],
+            **{
+                "dropbacks": (snaps["call"] == sit.PASS).astype(float),
+                "designed runs": (snaps["call"] == sit.RUN).astype(float),
+                "scrimmage plays": scrimmage.astype(float),
+                "expected dropbacks": snaps["xpass"].where(scrimmage, 0.0),
+                "paced plays": paced.astype(float),
+                "paced seconds": (snaps["half_seconds_remaining"] - following).where(paced, 0.0),
+            },
+        )
+        .groupby([*GAME_KEYS, "team"], as_index=False)
+        .sum()
+    )
+    scores = plays.groupby(GAME_KEYS, as_index=False).agg(
+        home_team=("home_team", "first"),
+        away_team=("away_team", "first"),
+        home_score=("total_home_score", "max"),
+        away_score=("total_away_score", "max"),
+    )
+    sides = []
+    for side, other in (("home", "away"), ("away", "home")):
+        before = scores.groupby("game_id")[f"{side}_score"].shift(1).fillna(0)
+        sides.append(
+            scores[GAME_KEYS].assign(
+                team=scores[f"{side}_team"],
+                opponent=scores[f"{other}_team"],
+                home=side == "home",
+                points=scores[f"{side}_score"] - before,
+            )
+        )
+    teams = pd.concat(sides).merge(offense, on=[*GAME_KEYS, "team"], how="left")
+    return teams.fillna(0.0).sort_values([*GAME_KEYS, "home"], ignore_index=True)

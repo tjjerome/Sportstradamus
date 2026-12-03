@@ -17,6 +17,11 @@ from sportstradamus.simulation.sampling import (
     round_randomly,
     scale_odds,
 )
+from sportstradamus.stats.nfl import (
+    NFL_FANTASY_FUMBLE_POINTS,
+    NFL_FANTASY_RECEPTION_POINTS,
+    NFL_FANTASY_WEIGHTS,
+)
 
 # Base stats of the box score, under the gamelog's names.
 STATS = (
@@ -29,6 +34,13 @@ STATS = (
     PASSING_FIRST_DOWNS, CARRIES, RUSHING_YARDS, RUSHING_TDS, TARGETS, RECEPTIONS,
     RECEIVING_YARDS, RECEIVING_TDS, FUMBLES_LOST,
 ) = range(len(STATS))  # fmt: skip
+# Fantasy points per unit of each market they count, by fantasy market. The gamelog's
+# formula also pays two points for a two-point conversion, which the box score does not hold.
+SCORING = {
+    market: NFL_FANTASY_WEIGHTS
+    | {"receptions": catch, "fumbles lost": NFL_FANTASY_FUMBLE_POINTS[market]}
+    for market, catch in NFL_FANTASY_RECEPTION_POINTS.items()
+}
 
 # Columns of the uniform block every snap draws from. Two draws share a column only where
 # one snap cannot need both.
@@ -202,7 +214,7 @@ def _throws(snap: Snap, rows: np.ndarray) -> None:
     group = inputs.receiver_group[target]
 
     air = draw_values(tables.air_yards, sit.yardage_cell(group, togo, to_goal), uniform[:, U_YARDS])
-    air = round_randomly(air * inputs.depth_scale[target], uniform[:, U_ROUND])
+    air = _scaled(air, inputs.depth_scale[target], uniform[:, U_ROUND])
     depth = sit.air_bucket(np.clip(air, sit.YARD_FLOOR, sit.YARD_FLOOR + sit.YARD_SIZE - 1))
     catch_chance = scale_odds(
         tables.completion[sit.completion_cell(group, to_goal, depth)],

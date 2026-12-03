@@ -38,7 +38,7 @@ def seconds_table(snaps: pd.DataFrame) -> np.ndarray:
         snaps["score_differential"].to_numpy(), snaps["clock"].to_numpy(), _spot_after(snaps)
     )
     counts = uncensored(
-        (_clock_class(snaps) * sit.N_TEMPOS + tempo)[kept],
+        (clock_class(snaps) * sit.N_TEMPOS + tempo)[kept],
         np.clip(used, 0, SECONDS_SIZE - 1).astype(int)[kept],
         cut_short[kept],
         (sit.N_CLOCK_CLASSES, sit.N_CLOCKS, 3, 2, SECONDS_SIZE),
@@ -60,7 +60,7 @@ def closing_table(snaps: pd.DataFrame) -> np.ndarray:
     """
     closing = snaps[(snaps["half"] < 3) & (snaps["half_seconds_remaining"] <= sit.CLOSING_SECONDS)]
     cell = sit.closing_cell(
-        _clock_class(closing),
+        clock_class(closing),
         closing["score_differential"].to_numpy(),
         _spot_after(closing),
         closing["half_seconds_remaining"].to_numpy().astype(int),
@@ -81,7 +81,7 @@ def _spot_after(snaps: pd.DataFrame) -> np.ndarray:
     return (snaps["yardline_100"] - snaps["yards_gained"].fillna(0)).to_numpy()
 
 
-def _clock_class(snaps: pd.DataFrame) -> np.ndarray:
+def clock_class(snaps: pd.DataFrame) -> np.ndarray:
     """Clock class of each snap: what the play left the clock doing."""
     changed = snaps["next_posteam"].notna() & (snaps["next_posteam"] != snaps["posteam"])
     return np.select(
