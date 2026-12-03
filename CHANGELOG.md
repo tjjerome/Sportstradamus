@@ -47,6 +47,8 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
   refused pair prices $0, blocks Lock it in! and crosses its stars.
 
 ### Fixed
+- Sleeper GETs read for 120 s and try 3 times (`books/sleeper.py`): the games feed's origin took
+  4-113 s on a CDN miss, so the one 60 s read failed `prophecize` and `ledger-commit`.
 - `HurdleZINB` caps its count stage's mean at the largest positive training count: fit on the
   positive rows only, it read ~480 goals for some NHL low scorers (MLB home runs test MSE +698 %).
   P(Y = 0) is unchanged; pickles fit before the cap predict as before.

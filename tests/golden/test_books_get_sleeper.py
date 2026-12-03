@@ -7,7 +7,7 @@ string-form team metadata), the ``available`` + ``alt`` line merge, per-line
 outcome padding (over-only and under-only), opponent resolution, the
 unknown-player skip, and the missing-game skip — so the CC-19 decomposition
 can be proven behavior preserving. A second test pins the opponent of a team
-whose code ``ABBR_MAP`` remaps.
+whose code ``ABBR_MAP`` remaps; two more pin the fetch's retry of a timed-out feed.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import copy
 from http import HTTPStatus
 
 import pytest
+import requests
 
 from sportstradamus.books import sleeper
 
@@ -173,6 +174,44 @@ def test_get_sleeper_skips_prop_whose_game_is_missing(monkeypatch: pytest.Monkey
 
     assert "Blocks" not in offers["NBA"]
     assert offers == _EXPECTED
+
+
+@pytest.mark.parametrize("error", [requests.Timeout, requests.ConnectionError])
+def test_get_sleeper_retries_a_timed_out_or_dropped_feed(
+    monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    """The games feed fails in transit, then answers on the last try: the board still builds.
+
+    Every GET reads for ``SLEEPER_TIMEOUT_S``, not the shared 60 s the slow origin outran.
+    """
+    calls: list[str] = []
+
+    def get(url, timeout=None):
+        assert timeout == sleeper.SLEEPER_TIMEOUT_S
+        calls.append(url)
+        if url == sleeper.SLEEPER_GAMES_URL and calls.count(url) < sleeper.SLEEPER_ATTEMPTS:
+            raise error
+        return _FakeResponse(_ROUTES[url])
+
+    monkeypatch.setattr(sleeper.requests, "get", get)
+
+    assert sleeper.get_sleeper() == _EXPECTED
+    assert calls.count(sleeper.SLEEPER_GAMES_URL) == sleeper.SLEEPER_ATTEMPTS
+
+
+def test_get_sleeper_raises_once_every_try_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A sustained outage stays loud: the last try's timeout propagates for the job's alert."""
+    calls: list[str] = []
+
+    def get(url, timeout=None):
+        calls.append(url)
+        raise requests.Timeout
+
+    monkeypatch.setattr(sleeper.requests, "get", get)
+
+    with pytest.raises(requests.Timeout):
+        sleeper.get_sleeper()
+    assert len(calls) == sleeper.SLEEPER_ATTEMPTS
 
 
 @pytest.mark.parametrize(

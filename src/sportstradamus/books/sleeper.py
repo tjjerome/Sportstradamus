@@ -6,12 +6,17 @@ from operator import itemgetter
 from tqdm import tqdm
 
 from sportstradamus.helpers import ABBR_MAP, remove_accents, requests
-from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
+from sportstradamus.spiderLogger import logger
 
 SLEEPER_AVAILABLE_URL = "https://api.sleeper.app/lines/available"
 SLEEPER_ALT_URL = "https://api.sleeper.app/lines/available_alt"
 SLEEPER_GAMES_URL = "https://api.sleeper.app/scores/lines_game_picker"
 SLEEPER_PLAYERS_URL = "https://api.sleeper.app/players/{league}?exclude_injury=false"
+
+# Games feed origin took 4 to 113 s on a CDN miss in 11 probes; the shared 60 s cut 3 of them.
+SLEEPER_TIMEOUT_S = 120
+# Tries per GET: a prompt retry often lands on the CDN entry the slow try warmed.
+SLEEPER_ATTEMPTS = 3
 
 
 def _sleeper_games_map(game_payload: list[dict]) -> dict:
@@ -85,8 +90,21 @@ def _sleeper_prop_offers(prop: dict, players: dict, league: str, games: dict) ->
 
 
 def _sleeper_fetch_json(url: str) -> dict | list | None:
-    """GET a Sleeper endpoint; return the parsed JSON body, or ``None`` on a non-200."""
-    response = requests.get(url, timeout=REQUEST_TIMEOUT_S)
+    """GET a Sleeper endpoint; return the parsed JSON body, or ``None`` on a non-200.
+
+    A timeout or dropped connection is tried again, ``SLEEPER_ATTEMPTS`` tries in all; the
+    last try's error raises.
+    """
+    for attempt in range(1, SLEEPER_ATTEMPTS + 1):
+        try:
+            response = requests.get(url, timeout=SLEEPER_TIMEOUT_S)
+            break
+        except (requests.ConnectionError, requests.Timeout) as error:
+            if attempt == SLEEPER_ATTEMPTS:
+                raise
+            logger.warning(
+                f"Sleeper GET {attempt}/{SLEEPER_ATTEMPTS} failed: {url} ({type(error).__name__})"
+            )
     if response.status_code != HTTPStatus.OK:
         return None
     return response.json()
@@ -103,7 +121,11 @@ def get_sleeper():
             ``Player``, ``League``, ``Team``, ``Opponent``, ``Date``,
             ``Market``, ``Market Level``, ``Line``, ``Boost_Over``, and
             ``Boost_Under``.
-            Returns ``{}`` on API failure.
+            Returns ``{}`` when the lines or games feed answers a non-200.
+
+    Raises:
+        requests.Timeout: A feed timed out on each of ``SLEEPER_ATTEMPTS`` tries
+            (``requests.ConnectionError`` likewise, on a dropped connection).
     """
     offers = {}
     res = _sleeper_fetch_json(SLEEPER_AVAILABLE_URL)
