@@ -38,7 +38,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus import realized
-from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, archive_market
+from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, archive_market, key_rng
 from sportstradamus.helpers.archive import LADDER_POLL_TOLERANCE_S
 from sportstradamus.helpers.distributions import DFS_FAIR_PICK_PROB
 from sportstradamus.helpers.io import (
@@ -49,7 +49,6 @@ from sportstradamus.helpers.io import (
 )
 from sportstradamus.helpers.training_quotes import AUTHENTIC, PICKEM
 from sportstradamus.model.offer_records import _MAX_CONFIDENCE, UNQUOTED_BOOK_DISAGREEMENT_MAX
-from sportstradamus.scripts.tail_information import key_rng
 from sportstradamus.scripts.tail_pricing import (
     SERVED_MODELS_DIR,
     dump_paths,

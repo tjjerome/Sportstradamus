@@ -45,9 +45,9 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
+from sportstradamus.helpers import key_rng
 from sportstradamus.helpers.training_quotes import AUTHENTIC, PRICED_AUTHENTICITY
 from sportstradamus.scripts.realized_replay import still_posted
-from sportstradamus.scripts.tail_information import key_rng
 from sportstradamus.scripts.tail_pricing import (
     CellExcludedError,
     dump_paths,

@@ -133,28 +133,38 @@ class FootballInputs:
     playoff: bool
 
 
-def build_inputs(
-    history: History,
-    tables: FootballTables,
-    league: dict[str, dict],
-    game: Game,
-    roster: pd.DataFrame,
-) -> FootballInputs:
+@dataclass(frozen=True)
+class League:
+    """What every NFL game's inputs are built from.
+
+    Attributes:
+        history: The usage history.
+        tables: The play tables.
+        rates: The league's rates (``history.baselines``), the fitted ``half_life`` and
+            ``prior`` of every share and multiplier (``priors.fit_pulls``), and
+            ``home_edge``: the strength shift a home team plays at, the away team at its
+            negative.
+    """
+
+    history: History
+    tables: FootballTables
+    rates: dict
+
+
+def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballInputs:
     """A game's inputs from what its players and teams did before its date.
 
     Args:
-        history: The league's usage history.
-        tables: The league's play tables.
-        league: The league's rates (``history.baselines``) with the fitted ``half_life`` and
-            ``prior`` of every share and multiplier (``priors.fit_pulls``).
+        league: The league.
         game: The game.
         roster: One row per listed player (``history.past_roster``): ``player id``,
             ``name``, ``position`` (one the baselines hold), ``side`` (0 away, 1 home),
             ``play_chance`` and ``starter`` (the quarterback expected under center).
 
     Returns:
-        The inputs at no strength shift and fair weather.
+        The inputs at the home edge alone and fair weather.
     """
+    history, tables, league = league.history, league.tables, league.rates
     half_life, prior = league["half_life"], league["prior"]
     listed = roster.reset_index(drop=True)
     earlier = history.players[history.players["game_date"] < game.date]
@@ -204,7 +214,7 @@ def build_inputs(
             name: multiplier(sums, pull, prior[name]).to_numpy(float)
             for name, pull in TEAM_PULLS.items()
         },
-        strength=np.zeros(2),
+        strength=league["home_edge"] * np.array([-1.0, 1.0]),
         kick_odds=1.0,
         playoff=game.playoff,
     )

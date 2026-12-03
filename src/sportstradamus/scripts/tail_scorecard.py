@@ -38,7 +38,7 @@ from sklearn.metrics import log_loss
 from tqdm import tqdm
 
 from sportstradamus import data
-from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, platform_payout
+from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, key_rng, platform_payout
 from sportstradamus.helpers.io import TAIL_SCORECARD_PATH, _atomic_write_parquet, read_history
 from sportstradamus.model.offer_records import (
     _MAX_CONFIDENCE,
@@ -46,7 +46,7 @@ from sportstradamus.model.offer_records import (
     finalize_records,
 )
 from sportstradamus.realized import cohort_summary, settled_offers
-from sportstradamus.scripts.tail_information import DAY_RESAMPLES, information_table, key_rng
+from sportstradamus.scripts.tail_information import DAY_RESAMPLES, information_table
 from sportstradamus.scripts.tail_pricing import (
     SCORED_PLATFORMS,
     SERVED_MODELS_DIR,

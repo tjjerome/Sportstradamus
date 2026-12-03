@@ -14,10 +14,14 @@ import numpy as np
 
 # Simulated games of a pilot run: enough to place a team's mean score within about 1 %.
 PILOT_SIMS = 2_000
-# A mean within this of its target, on the log scale, is met.
-TOLERANCE = 0.01
+# A mean within this of its target, on the log scale, is met: the weights take out what is
+# left, and a miss this size costs them under 1 % of the simulated games.
+TOLERANCE = 0.02
 # Pilot runs after the first that the solve may take.
 MAX_STEPS = 3
+# A strength shift is on the log scale of scoring, so the first step takes a score to follow
+# it one for one; the pilots' own secant replaces the guess.
+FIRST_RESPONSE = 1.0
 # A secant slope read off a step shorter than this is noise; the last slope stands.
 MIN_STEP = 0.01
 # Newton steps of the weights' solve, and the gap (in standard deviations of the score) at
@@ -43,7 +47,6 @@ def solve_strength(
     mean_scores: Callable[[np.ndarray], np.ndarray],
     book: np.ndarray | None,
     book_weight: float,
-    response: float,
 ) -> tuple[np.ndarray, np.ndarray]:
     """The strength shift per team at which the pilot's mean scores meet their targets.
 
@@ -54,15 +57,15 @@ def solve_strength(
         mean_scores: (2,) mean scores of a pilot run at a given (2,) strength shift.
         book: (2,) the book's implied team totals, None when no book quotes the game.
         book_weight: Weight on the book in the target.
-        response: A first guess at the change in log mean score per unit of strength.
 
     Returns:
-        The (2,) strength shift and the (2,) target mean scores.
+        The (2,) strength shift, and the (2,) mean scores at no shift: the engine's own
+        expectation, which ``target_scores`` reads again when the line moves.
     """
     strength = np.zeros(2)
-    means = mean_scores(strength)
-    targets = target_scores(means, book, book_weight)
-    slope = np.full(2, response)
+    own = means = mean_scores(strength)
+    targets = target_scores(own, book, book_weight)
+    slope = np.full(2, FIRST_RESPONSE)
     for _ in range(MAX_STEPS):
         gap = np.log(targets / means)
         if (np.abs(gap) < TOLERANCE).all():
@@ -72,7 +75,7 @@ def solve_strength(
         secant = np.log(moved / means) / np.where(step == 0, 1.0, step)
         slope = np.where((np.abs(step) > MIN_STEP) & (secant > 0), secant, slope)
         strength, means = strength + step, moved
-    return strength, targets
+    return strength, own
 
 
 def reanchor(scores: np.ndarray, targets: np.ndarray) -> np.ndarray:

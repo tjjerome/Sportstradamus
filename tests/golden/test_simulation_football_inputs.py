@@ -7,8 +7,19 @@ import pytest
 from sportstradamus.simulation import roster
 from sportstradamus.simulation.football import fit, usage
 from sportstradamus.simulation.football.engine import simulate
-from sportstradamus.simulation.football.history import baselines, load_history, past_roster
-from sportstradamus.simulation.football.inputs import PLAYER_PULLS, SHARES, TEAM_PULLS, build_inputs
+from sportstradamus.simulation.football.history import (
+    baselines,
+    games_of,
+    load_history,
+    past_roster,
+)
+from sportstradamus.simulation.football.inputs import (
+    PLAYER_PULLS,
+    SHARES,
+    TEAM_PULLS,
+    League,
+    build_inputs,
+)
 from sportstradamus.simulation.football.priors import HALF_LIVES, fit_pulls
 from sportstradamus.simulation.football.tables import compile_tables
 from sportstradamus.simulation.inputs import Game
@@ -17,6 +28,7 @@ from tests.golden.simulation_plays import UNLISTED, game_date, gamelog, syntheti
 
 # The last made-up game: each team's first quarterback has sat for the two before it.
 LAST = Game("NFL", "g39", game_date(39), "AWY", "HOM")
+HOME_EDGE = 0.05
 
 
 @pytest.fixture(scope="module")
@@ -35,22 +47,22 @@ def history(stored):
 
 
 @pytest.fixture(scope="module")
-def league(history):
-    rates = baselines(history)
-    return rates | fit_pulls(history, rates, since=game_date(10))
+def rates(history):
+    found = baselines(history)
+    return found | fit_pulls(history, found, since=game_date(10)) | {"home_edge": HOME_EDGE}
 
 
 @pytest.fixture(scope="module")
-def tables(pbp, history):
-    return compile_tables(fit.fit(pbp, history.positions))
+def league(pbp, history, rates):
+    return League(history, compile_tables(fit.fit(pbp, history.positions)), rates)
 
 
 @pytest.fixture(scope="module")
-def inputs(history, league, tables):
-    listed = past_roster(history, LAST)
+def inputs(league):
+    listed = past_roster(league.history, LAST)
     # The away team names no starter.
     listed["starter"] &= listed["side"] == 1
-    return build_inputs(history, tables, league, LAST, listed)
+    return build_inputs(league, LAST, listed)
 
 
 def test_every_catch_is_credited_to_its_passer_and_its_receiver(pbp, stored):
@@ -144,6 +156,12 @@ def test_a_past_roster_names_the_quarterback_who_started(history):
     assert listed.loc["HOM-WR", ["name", "position"]].tolist() == ["HOM WR", "WR"]
 
 
+def test_the_games_of_a_history_are_its_home_rows_in_date_order(history):
+    games = games_of(history.teams)
+
+    assert len(games) == 40 and games[-1] == LAST
+
+
 def test_inputs_list_the_away_team_first_and_each_teams_other_slot_last(inputs):
     away = [name for name in inputs.players if name.startswith("AWY")]
 
@@ -161,29 +179,35 @@ def test_the_named_starter_leads_the_quarterbacks_and_dropbacks_order_the_rest(i
     assert inputs.play_chance[inputs.players.index("AWY QB")] == 0
 
 
-def test_shares_follow_what_each_player_did_and_the_other_slot_reads_the_leagues(inputs, league):
+def test_shares_follow_what_each_player_did_and_the_other_slot_reads_the_leagues(inputs, rates):
     share = dict(zip(inputs.players, inputs.target_share, strict=False))
 
     assert share["AWY WR"] > share["AWY TE"] > share["AWY RB"] > share["AWY QB2"]
     assert share["AWY QB2"] == pytest.approx(0, abs=1e-3)
-    assert share["AWY other"] == league["share"]["targets"]["other"]
+    assert share["AWY other"] == rates["share"]["targets"]["other"]
     assert sum(value for name, value in share.items() if name.startswith("HOM")) == pytest.approx(
         1.0, abs=0.03
     )
 
 
-def test_a_player_with_no_game_behind_him_reads_his_positions_league_rates(history, league, tables):
-    listed = past_roster(history, LAST)
+def test_a_player_with_no_game_behind_him_reads_his_positions_league_rates(league):
+    listed = past_roster(league.history, LAST)
     rookie = {"player id": "new", "name": "New Back", "position": "RB", "side": 0}
     listed = pd.concat(
         [listed, pd.DataFrame([rookie | {"play_chance": 1.0, "starter": False}])], ignore_index=True
     )
 
-    built = build_inputs(history, tables, league, LAST, listed)
+    built = build_inputs(league, LAST, listed)
 
     index = built.players.index("New Back")
-    assert built.carry_share[index] == pytest.approx(league["share"]["designed carries"]["RB"])
+    assert built.carry_share[index] == pytest.approx(
+        league.rates["share"]["designed carries"]["RB"]
+    )
     assert built.rush_scale[index] == built.catch_odds[index] == 1.0
+
+
+def test_the_home_team_plays_at_the_home_edge_and_the_away_team_at_its_negative(inputs):
+    assert inputs.strength.tolist() == [-HOME_EDGE, HOME_EDGE]
 
 
 def test_the_engine_plays_a_game_built_from_history(inputs):
@@ -194,16 +218,16 @@ def test_the_engine_plays_a_game_built_from_history(inputs):
     assert (draws.score.sum(axis=1) > 0).all()
 
 
-def test_the_fit_reads_a_half_life_and_a_prior_for_every_share_and_multiplier(league):
-    assert set(league["half_life"]) == {"usage", "skill", "team"}
-    assert set(league["half_life"].values()) <= set(HALF_LIVES)
-    assert set(league["prior"]) == {*SHARES.values(), *PLAYER_PULLS, *TEAM_PULLS}
+def test_the_fit_reads_a_half_life_and_a_prior_for_every_share_and_multiplier(rates):
+    assert set(rates["half_life"]) == {"usage", "skill", "team"}
+    assert set(rates["half_life"].values()) <= set(HALF_LIVES)
+    assert set(rates["prior"]) == {*SHARES.values(), *PLAYER_PULLS, *TEAM_PULLS}
     low, high = PRIOR_RANGE
-    assert all(low * 0.999 < prior < high * 1.001 for prior in league["prior"].values())
+    assert all(low * 0.999 < prior < high * 1.001 for prior in rates["prior"].values())
 
 
-def test_a_fitted_share_keeps_the_unlisted_part_and_ranks_the_positions(history, league):
-    share = league["share"]["targets"]
+def test_a_fitted_share_keeps_the_unlisted_part_and_ranks_the_positions(history, rates):
+    share = rates["share"]["targets"]
 
     assert share["other"] == baselines(history)["share"]["targets"]["other"]
     assert share["WR"] > share["TE"] > share["RB"] > share["QB"]

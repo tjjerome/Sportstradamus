@@ -3,13 +3,17 @@
 from dataclasses import replace
 
 import numpy as np
+import pandas as pd
 import pytest
 
+from sportstradamus.simulation import anchor
 from sportstradamus.simulation.football import fit, plays
 from sportstradamus.simulation.football import situation as sit
 from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.inputs import FootballInputs
 from sportstradamus.simulation.football.tables import compile_tables
+from sportstradamus.simulation.inputs import Game
+from sportstradamus.simulation.run import simulate_game
 from tests.golden.simulation_plays import gamelog, synthetic_pbp
 
 N_SIMS = 400
@@ -17,6 +21,7 @@ N_SIMS = 400
 POSITIONS = ("QB", "QB", "RB", "WR", "TE", "RB")
 STARTER, BACKUP, BACK = 0, 1, 2
 COUNTS = [plays.STATS.index(stat) for stat in plays.STATS if "yards" not in stat]
+GAME = Game("NFL", "g", pd.Timestamp("2026-12-06"), "AWY", "HOM")
 
 
 @pytest.fixture(scope="module")
@@ -141,3 +146,26 @@ def test_only_the_regular_season_ends_level(inputs, draws):
 
     assert (playoff.score[:, 0] != playoff.score[:, 1]).all()
     assert draws.box.dtype == np.int16
+
+
+def test_a_game_no_book_quotes_is_simulated_at_the_engines_own_rating(inputs):
+    unquoted = simulate_game(simulate, inputs, GAME, None, 1.0, n_sims=N_SIMS)
+
+    assert not unquoted.strength.any()
+    assert unquoted.weights == pytest.approx(np.full(N_SIMS, 1 / N_SIMS))
+    assert unquoted.targets == pytest.approx(unquoted.draws.score.mean(axis=0))
+
+
+def test_a_game_simulated_to_a_book_line_meets_it_and_comes_out_the_same_twice(inputs):
+    own = simulate_game(simulate, inputs, GAME, None, 1.0, n_sims=N_SIMS).own
+    book = own * np.array([0.85, 1.2])
+
+    anchored = simulate_game(simulate, inputs, GAME, book, 1.0, n_sims=N_SIMS)
+    again = simulate_game(simulate, inputs, GAME, book, 1.0, n_sims=N_SIMS)
+
+    assert anchored.strength[0] < 0 < anchored.strength[1]
+    assert anchored.weights @ anchored.draws.score == pytest.approx(book)
+    # The solve leaves the weights little to do.
+    assert anchor.effective_number(anchored.weights) > 0.8 * N_SIMS
+    assert np.array_equal(again.draws.box, anchored.draws.box)
+    assert again.weights == pytest.approx(anchored.weights)

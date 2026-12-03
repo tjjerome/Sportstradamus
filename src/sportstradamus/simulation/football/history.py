@@ -9,15 +9,15 @@ from sportstradamus.simulation import roster
 from sportstradamus.simulation.football import situation as sit
 from sportstradamus.simulation.inputs import Game
 
-GAME = ["game_id", "game_date", "season", "season_type"]
+GAME = ["game_id", "game_date", "season", "week", "season_type"]
 # A player's share is of his team's count of the same name in the games he played.
 SHARED = ["targets", "red zone targets", "designed carries", "red zone carries"]
 # Team counts each player row also carries, to read his catches beside his passer's.
 TEAM_TOTALS = [*SHARED, "aimed attempts", "completions", "expected completions"]
-# What a defense allowed is what the offense it faced did.
 # A player who sat counts as absent, his share handed to those who played, while he was part
 # of one of his team's last few games; longer gone, the others' own shares already show it.
 RECENT_GAMES = 4
+# What a defense allowed is what the offense it faced did.
 ALLOWED = [
     "aimed attempts", "completions", "expected completions", "attempts", "interceptions",
     "yards after catch", "expected yac", "designed carries", "designed gains", "sacks taken",
@@ -55,13 +55,13 @@ def load_history(
     """
     listed = gamelog.drop_duplicates("player id", keep="last").set_index("player id")
     keys = [*GAME, "team", "player id"]
-    players = periodlog.drop(columns=["qtr", "week"]).groupby(keys, as_index=False).sum()
+    players = periodlog.drop(columns="qtr").groupby(keys, as_index=False).sum()
     by_team = players.groupby(["game_id", "team"])
     for stat in TEAM_TOTALS:
         players[f"team {stat}"] = by_team[stat].transform("sum")
     offense = players.groupby(["game_id", "team"], as_index=False)[ALLOWED].sum()
     scores = (
-        period_scores.drop(columns=["qtr", "week"])
+        period_scores.drop(columns="qtr")
         .groupby([*GAME, "team", "opponent", "home"], as_index=False)
         .sum()
     )
@@ -92,6 +92,14 @@ def past_roster(history: History, game: Game) -> pd.DataFrame:
         position=listed["player id"].map(history.positions),
         starter=listed["player id"].isin(started),
     )
+
+
+def games_of(teams: pd.DataFrame) -> list[Game]:
+    """The games among ``history.teams`` rows, in their order."""
+    return [
+        Game("NFL", row.game_id, row.game_date, row.opponent, row.team, row.season_type == "POST")
+        for row in teams[teams["home"]].itertuples()
+    ]
 
 
 def _dated(frame: pd.DataFrame) -> pd.DataFrame:

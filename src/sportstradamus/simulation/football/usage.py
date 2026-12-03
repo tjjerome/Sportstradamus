@@ -6,9 +6,12 @@ projection needs each quarter apart, so the play-by-play is summed once here, un
 gamelog's stat names, into the league's period store.
 """
 
+import nflreadpy as nflr
 import numpy as np
 import pandas as pd
+from tqdm import tqdm
 
+from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_parquet, read_parquet_safe
 from sportstradamus.simulation.football import fit
 from sportstradamus.simulation.football import situation as sit
 from sportstradamus.simulation.football.fit_clock import clock_class, spot_after
@@ -25,6 +28,31 @@ COLUMNS = [
 TEAM_CODES = {"LA": "LAR", "WSH": "WAS", "OAK": "LV"}
 RED_ZONE = 20
 GAME_KEYS = ["game_id", "season", "week", "season_type", "game_date", "qtr"]
+# The period store: player rows and team rows per game and quarter.
+PERIODLOG_PATH = LEAGUES_DIR / "nfl" / "periodlog.parquet"
+PERIOD_SCORES_PATH = LEAGUES_DIR / "nfl" / "period_scores.parquet"
+# The first season the store holds: the play tables are fitted on six seasons and a
+# player's rates decay inside two.
+FIRST_SEASON = 2020
+
+
+def update(season: int) -> None:
+    """Bring the period store up to ``season``: every season it lacks, and ``season`` anew.
+
+    nflverse republishes a season's play-by-play as its games are played and corrected, so
+    the newest season is summed again on every call; an earlier one is read once.
+    """
+    paths = (PERIODLOG_PATH, PERIOD_SCORES_PATH)
+    stored = [read_parquet_safe(path) for path in paths]
+    held = set(stored[0]["season"]) if len(stored[0]) else set()
+    stale = [year for year in range(FIRST_SEASON, season + 1) if year == season or year not in held]
+    fresh = [
+        summarize(nflr.load_pbp(year).select(COLUMNS).to_pandas())
+        for year in tqdm(stale, desc="NFL period store", unit="season")
+    ]
+    for path, kept, new in zip(paths, stored, zip(*fresh, strict=True), strict=True):
+        earlier = kept[~kept["season"].isin(stale)] if len(kept) else kept
+        _atomic_write_parquet(pd.concat([earlier, *new], ignore_index=True), path)
 
 
 def summarize(pbp: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:

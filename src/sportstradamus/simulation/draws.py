@@ -66,71 +66,62 @@ def _parts(market: str, scoring: Mapping[str, Mapping[str, float]]) -> dict[str,
     return parts
 
 
-def market_draws(
+def market_values(
     draws: GameDraws,
-    player: int,
+    players: np.ndarray,
     weights: np.ndarray,
     game_weights: np.ndarray | None = None,
     first: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """One player's market in each simulated game he took the field in.
+    """One market, per simulated game, for each of several players.
+
+    Each player is read over the simulated games he took the field in: a prop on a player
+    who sits is void, so those games price nothing.
 
     Args:
         draws: The simulated games.
-        player: His index in ``draws.players``.
+        players: (offers,) index of each offer's player in ``draws.players``.
         weights: ``stat_weights`` of the market.
         game_weights: (simulations,) weight of each simulated game (``anchor.reanchor``);
             None weighs them alike.
         first: Read the first segment instead of the full game.
 
     Returns:
-        The market's value per game and each game's share of the weight, summing to 1. Both
-        are empty where he sits in every simulated game.
-    """
-    took_field = draws.played[:, player]
-    box = draws.first_box if first else draws.box
-    values = box[took_field, player] @ weights
-    share = np.ones(len(values)) if game_weights is None else game_weights[took_field]
-    return values, share / share.sum()
-
-
-def chance_over(
-    draws: GameDraws,
-    players: np.ndarray,
-    weights: np.ndarray,
-    lines: np.ndarray,
-    game_weights: np.ndarray | None = None,
-    first: bool = False,
-) -> np.ndarray:
-    """Per offer of one market, the chance it lands over its line, a push counted as half.
-
-    Each offer is read over the simulated games its player took the field in: a prop on a
-    player who sits is void, so those games price nothing.
-
-    Args:
-        draws: The simulated games.
-        players: (offers,) index of each offer's player in ``draws.players``.
-        weights: ``stat_weights`` of the market.
-        lines: (offers,) each offer's line.
-        game_weights: (simulations,) weight of each simulated game; None weighs them alike.
-        first: Read the first segment instead of the full game.
-
-    Returns:
-        (offers,) chances, NaN where the player sits in every simulated game.
+        (simulations, offers) the market's value, and each simulated game's share of the
+        player's weight: 0 where he sits, summing to 1 down a column, and NaN down the
+        column of a player who sits in every simulated game.
     """
     box = draws.first_box if first else draws.box
     values = box[:, players] @ weights
     counted = draws.played[:, players].astype(float)
     if game_weights is not None:
         counted *= game_weights[:, None]
-    over = np.where(np.isclose(values, lines), 0.5, values > lines)
     total = counted.sum(axis=0)
-    chance = np.full(len(lines), np.nan)
-    return np.divide((counted * over).sum(axis=0), total, out=chance, where=total > 0)
+    share = np.divide(counted, total, out=np.full_like(counted, np.nan), where=total > 0)
+    return values, share
+
+
+def chance_over(values: np.ndarray, share: np.ndarray, lines: np.ndarray) -> np.ndarray:
+    """Per offer, the chance its market lands over its line, a push counted as half.
+
+    Args:
+        values: (simulations, offers) ``market_values``.
+        share: Their shares.
+        lines: (offers,) each offer's line.
+    """
+    return (share * np.where(np.isclose(values, lines), 0.5, values > lines)).sum(axis=0)
 
 
 def quantiles(values: np.ndarray, share: np.ndarray, levels: np.ndarray) -> np.ndarray:
-    """Per level, the smallest of ``values`` at or below which that share of the weight lies."""
-    order = np.argsort(values)
-    reached = np.cumsum(share[order])
-    return values[order][np.searchsorted(reached, levels).clip(max=len(values) - 1)]
+    """Per level and offer, the smallest value at or below which that share of the weight lies.
+
+    Returns:
+        (levels, offers), NaN for a player who sits in every simulated game.
+    """
+    order = np.argsort(values, axis=0)
+    reached = np.cumsum(np.take_along_axis(share, order, axis=0), axis=0)
+    rank = (reached[None] < np.asarray(levels)[:, None, None]).sum(axis=1)
+    found = np.take_along_axis(
+        np.take_along_axis(values, order, axis=0), rank.clip(max=len(values) - 1), axis=0
+    )
+    return np.where(np.isnan(reached[-1]), np.nan, found)

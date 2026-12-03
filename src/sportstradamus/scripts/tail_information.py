@@ -22,13 +22,12 @@ count quotes, contaminates it.
 
 from __future__ import annotations
 
-import zlib
-
 import duckdb
 import numpy as np
 import pandas as pd
 from scipy.special import expit, logit
 
+from sportstradamus.helpers import key_rng
 from sportstradamus.helpers.training_quotes import AUTHENTIC, DFS_PLATFORM_BOOKS
 from sportstradamus.training.scorecard import (
     _CI_HIGH_PCT,
@@ -68,11 +67,6 @@ WITH quotes AS (
 )
 SELECT rid, 1 - avg(under_prob) AS p_decision FROM quotes GROUP BY rid
 """
-
-
-def key_rng(seed: int, key: str) -> np.random.Generator:
-    """One generator per scope key, so a partial run's CIs for a key match the full run's."""
-    return np.random.default_rng([seed, zlib.crc32(key.encode())])
 
 
 def information_rows(
