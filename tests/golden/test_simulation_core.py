@@ -94,6 +94,71 @@ def test_decayed_sums_halve_a_games_weight_every_half_life():
     assert list(sums.columns) == ["targets"]
 
 
+def test_decayed_before_is_the_decayed_sum_each_game_found():
+    rng = np.random.default_rng(1)
+    history = pd.DataFrame(
+        {"player": rng.choice(["a", "b", "c"], 30), "targets": rng.integers(0, 12, 30)}
+    )
+
+    before = rates.decayed_before(history, "player", half_life=3.0)
+
+    for row in (0, 7, 19, 29):
+        earlier = history.iloc[:row]
+        mine = earlier[earlier["player"] == history.at[row, "player"]]
+        expected = rates.decayed_sums(mine, "player", 3.0)["targets"].sum()
+        assert before.at[row, "targets"] == pytest.approx(expected)
+
+
+def test_a_multiplier_reads_one_unseen_and_the_ratio_once_seen_often():
+    sums = pd.DataFrame(
+        {"made": [0.0, 660.0], "expected": [0.0, 600.0], "tries": [0.0, 1_000.0]},
+    )
+
+    scale = rates.multiplier(sums, ("made", "expected", None), prior=5.0)
+    odds = rates.multiplier(sums, ("made", "expected", "tries"), prior=5.0)
+
+    assert scale.tolist() == pytest.approx([1.0, 665 / 605])
+    assert odds[0] == pytest.approx(1.0)
+    assert odds[1] == pytest.approx((0.66 / 0.34) / (0.6 / 0.4), rel=0.01)
+
+
+def test_a_passers_lift_is_taken_out_of_his_receivers_odds():
+    sums = pd.DataFrame({"made": [7_000.0], "expected": [6_000.0], "tries": [10_000.0]})
+    lift = (0.7 / 0.3) / (0.6 / 0.4)
+
+    odds = rates.multiplier(sums, ("made", "expected", "tries"), prior=5.0, lift=lift)
+
+    assert odds[0] == pytest.approx(1.0, abs=1e-3)
+
+
+def test_the_best_prior_is_the_spread_of_the_players_own_rates():
+    # 600 players whose true rates are Beta(8, 12): a prior worth 20 tries foretells them best.
+    rng = np.random.default_rng(2)
+    players, games, tries = 600, 12, 30
+    truth = np.repeat(rng.beta(8, 12, players), games)
+    history = pd.DataFrame(
+        {
+            "player": np.repeat(np.arange(players), games),
+            "made": rng.binomial(tries, truth).astype(float),
+            "tries": float(tries),
+        }
+    ).assign(expected=lambda frame: frame["tries"] * 0.4)
+    before = rates.decayed_before(history, "player", half_life=1e6)
+    pull = ("made", "expected", "tries")
+
+    prior, error = rates.best_prior(lambda prior: rates.pull_error(before, history, pull, prior))
+
+    assert 14 < prior < 28
+    assert error < rates.pull_error(before, history, pull, 200.0)
+    assert error < rates.pull_error(before, history, pull, 2.0)
+
+
+def test_count_error_weighs_a_miss_by_what_was_expected():
+    events, expected = pd.Series([4.0, 0.0, 9.0]), pd.Series([2.0, 0.0, 9.0])
+
+    assert rates.count_error(events, expected) == pytest.approx(2.0)
+
+
 def test_an_absent_players_share_goes_mostly_to_those_like_him_and_stays_on_his_team():
     share = np.array([0.4, 0.3, 0.3, 0.5, 0.5])
     team = np.array([0, 0, 0, 1, 1])

@@ -1,14 +1,29 @@
 """Rates from counts: what the simulation expects, given how much it has seen.
 
 A table cell or a player's rate is a count pulled toward a wider one, in proportion to how
-little was seen (``pulled``, ``shrunk``), with recent games weighing more (``decayed_sums``).
+little was seen (``pulled``, ``shrunk``, ``beside_expected``), with recent games weighing more
+(``decayed_sums``). How hard to pull is itself read off the games: ``best_prior`` takes the
+prior under which each game was best foretold by the ones before it (``decayed_before``).
 A count that the field or the clock cut short is put back to what it would have been
 (``uncensored``), and the share of a player who sits is handed to those who play
 (``spread_absent``).
 """
 
+from collections.abc import Callable
+
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize_scalar
+
+from sportstradamus.simulation.sampling import scale_odds
+
+# The span a fitted prior is searched over, in the trials or expected events it is worth.
+PRIOR_RANGE = (0.05, 5_000.0)
+# Stands in for an expected rate nobody has a trial of. The odds ratio read against it is 1
+# whatever it is.
+_UNSEEN_RATE = 0.5
+# Keeps a foretold chance off 0 and 1, where one surprise would cost without bound.
+_CHANCE_FLOOR = 1e-6
 
 
 def tally(cells: np.ndarray, values: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:
@@ -84,6 +99,116 @@ def decayed_sums(history: pd.DataFrame, entity: str, half_life: float) -> pd.Dat
     weight = np.power(0.5, back / half_life)
     numbers = history.select_dtypes("number")
     return numbers.mul(weight, axis=0).groupby(history[entity]).sum()
+
+
+def decayed_before(history: pd.DataFrame, entity: str, half_life: float) -> pd.DataFrame:
+    """``decayed_sums`` as each game found them: per row, the sums over the entity's earlier rows.
+
+    Args:
+        history: One row per entity and game, oldest first.
+        entity: Column naming the player or team.
+        half_life: Games back at which a row weighs half what the newest does.
+
+    Returns:
+        The weighted sums on ``history``'s index: zeros on an entity's first row.
+    """
+    growth = np.power(2.0, history.groupby(entity).cumcount() / half_life)
+    grown = history.select_dtypes("number").mul(growth, axis=0)
+    earlier = grown.groupby(history[entity]).cumsum() - grown
+    return earlier.div(growth / np.power(2.0, 1 / half_life), axis=0)
+
+
+def beside_expected(events: pd.Series, expected: pd.Series, prior: float) -> pd.Series:
+    """A count as a multiple of what was expected of the same tries.
+
+    Pulled toward 1 by ``prior`` expected events, so a player or team nobody has seen reads
+    the league's rate.
+    """
+    return (events + prior) / (expected + prior)
+
+
+def odds_beside_expected(
+    made: pd.Series, expected: pd.Series, tries: pd.Series, prior: float, lift=1.0
+) -> pd.Series:
+    """Odds ratio of a success rate to the rate expected of the same tries.
+
+    Args:
+        made: Successes.
+        expected: Successes a league-average player would have had from those tries.
+        tries: Trials.
+        prior: Trials the rate is pulled toward the expected one by.
+        lift: Odds ratio already owed to someone else (a passer's part of his receiver's
+            catches), taken out of the answer.
+    """
+    fair = scale_odds((expected / tries).where(tries > 0, _UNSEEN_RATE), lift)
+    rate = shrunk(made, tries, fair, prior)
+    return (rate / (1 - rate)) / (fair / (1 - fair))
+
+
+def multiplier(
+    sums: pd.DataFrame, pull: tuple[str, str, str | None], prior: float, lift=1.0
+) -> pd.Series:
+    """One multiplier beside the league's, off a frame of sums.
+
+    Args:
+        sums: Summed counts per player or team.
+        pull: The column of events, the column of what was expected of the same tries, and
+            the column of tries where the multiplier is an odds ratio of the success rate
+            (None for a plain multiple).
+        prior: ``beside_expected``'s, or ``odds_beside_expected``'s.
+        lift: ``odds_beside_expected``'s.
+    """
+    events, expected, tries = pull
+    if tries is None:
+        return beside_expected(sums[events], sums[expected], prior)
+    return odds_beside_expected(sums[events], sums[expected], sums[tries], prior, lift)
+
+
+def pull_error(
+    before: pd.DataFrame,
+    game: pd.DataFrame,
+    pull: tuple[str, str, str | None],
+    prior: float,
+    lift=1.0,
+) -> float:
+    """How badly a multiplier read off the games before foretold each game's own count.
+
+    Args:
+        before: ``decayed_before`` of the games, with the expected columns.
+        game: Each game's own counts, row for row.
+        pull: ``multiplier``'s.
+        prior: The prior tried.
+        lift: ``multiplier``'s; the game's chance is foretold with it put back.
+    """
+    events, expected, tries = pull
+    foretold = multiplier(before, pull, prior, lift)
+    if tries is None:
+        return count_error(game[events], foretold * game[expected])
+    played = game[tries] > 0
+    fair = game.loc[played, expected] / game.loc[played, tries]
+    chance = scale_odds(fair, (foretold * lift)[played])
+    return chance_error(game.loc[played, events], game.loc[played, tries], chance)
+
+
+def count_error(events: pd.Series, expected: pd.Series) -> float:
+    """How far counts fell from what was foretold of them, each weighed by its own noise."""
+    seen = expected > 0
+    return float(((events[seen] - expected[seen]) ** 2 / expected[seen]).sum())
+
+
+def chance_error(made: pd.Series, tries: pd.Series, chance: pd.Series) -> float:
+    """Binomial deviance of successes in ``tries`` against a foretold ``chance`` of each."""
+    chance = np.clip(chance, _CHANCE_FLOOR, 1 - _CHANCE_FLOOR)
+    return float(-(made * np.log(chance) + (tries - made) * np.log1p(-chance)).sum())
+
+
+def best_prior(error: Callable[[float], float]) -> tuple[float, float]:
+    """The prior inside ``PRIOR_RANGE`` with the least ``error``, and that error."""
+    low, high = np.log(PRIOR_RANGE)
+    found = minimize_scalar(
+        lambda log_prior: error(np.exp(log_prior)), bounds=(low, high), method="bounded"
+    )
+    return float(np.exp(found.x)), float(found.fun)
 
 
 def spread_absent(share: np.ndarray, active: np.ndarray, alike: np.ndarray) -> np.ndarray:

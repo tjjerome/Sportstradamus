@@ -35,7 +35,7 @@ def seconds_table(snaps: pd.DataFrame) -> np.ndarray:
     used = left - np.where(cut_short, stopped_at, following)
     kept = (snaps["half"] < 3).to_numpy() | ~np.isnan(following)
     tempo = sit.tempo_cell(
-        snaps["score_differential"].to_numpy(), snaps["clock"].to_numpy(), _spot_after(snaps)
+        snaps["score_differential"].to_numpy(), snaps["clock"].to_numpy(), spot_after(snaps)
     )
     counts = uncensored(
         (clock_class(snaps) * sit.N_TEMPOS + tempo)[kept],
@@ -62,7 +62,7 @@ def closing_table(snaps: pd.DataFrame) -> np.ndarray:
     cell = sit.closing_cell(
         clock_class(closing),
         closing["score_differential"].to_numpy(),
-        _spot_after(closing),
+        spot_after(closing),
         closing["half_seconds_remaining"].to_numpy().astype(int),
     )
     counts = tally(
@@ -76,7 +76,7 @@ def closing_table(snaps: pd.DataFrame) -> np.ndarray:
     return pulled(counts, by_range, TEMPO_PRIOR).reshape(-1, sit.CLOSING_SECONDS + 1)
 
 
-def _spot_after(snaps: pd.DataFrame) -> np.ndarray:
+def spot_after(snaps: pd.DataFrame) -> np.ndarray:
     """Yards to the goal once each play's yards are counted."""
     return (snaps["yardline_100"] - snaps["yards_gained"].fillna(0)).to_numpy()
 

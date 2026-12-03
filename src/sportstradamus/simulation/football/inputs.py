@@ -6,46 +6,55 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.simulation.football import situation as sit
-from sportstradamus.simulation.football.history import History
+from sportstradamus.simulation.football.history import (
+    History,
+    expected_of_players,
+    expected_of_teams,
+)
 from sportstradamus.simulation.football.tables import FootballTables
 from sportstradamus.simulation.inputs import Game
-from sportstradamus.simulation.rates import decayed_sums, shrunk
-from sportstradamus.simulation.sampling import scale_odds
-
-# Games back at which a game counts half: how a player is used moves in weeks, how well he
-# plays in months, and a team's ways somewhere between.
-USAGE_HALF_LIFE = 5.0
-SKILL_HALF_LIFE = 12.0
-TEAM_HALF_LIFE = 8.0
-# Trials a rate is worth before a player's or a team's own count outweighs the league's:
-# team targets or carries for a share, targets for depth and catching, expected yards for the
-# run after the catch, carries, a passer's attempts or dropbacks, a team's plays.
-SHARE_PRIOR = 40.0
-DEPTH_PRIOR = 30.0
-CATCH_PRIOR = 80.0
-AFTER_CATCH_PRIOR = 200.0
-RUSH_PRIOR = 100.0
-PASSER_PRIOR = 300.0
-TEAM_PRIOR = 250.0
-# Stands in for an expected rate nobody has a trial of. The odds ratio read against it is 1
-# whatever it is.
-_UNSEEN_RATE = 0.5
+from sportstradamus.simulation.rates import decayed_sums, multiplier, shrunk
 
 # Each share the engine reads, and the period store's stat it is a share of.
-_SHARES = {
+SHARES = {
     "target_share": "targets",
     "red_zone_target_share": "red zone targets",
     "carry_share": "designed carries",
     "red_zone_carry_share": "red zone carries",
 }
-_SKILLS = (
-    "depth_scale", "catch_odds", "after_catch_scale", "rush_scale", "completion_odds",
-    "sack_rate", "scramble_rate", "interception_rate",
-)  # fmt: skip
-_TEAM_RATES = (
-    "pass_odds", "pace", "completion_odds_allowed", "pass_scale_allowed", "rush_scale_allowed",
-    "sack_rate_forced", "interception_rate_forced",
-)  # fmt: skip
+# Each multiplier the engine reads beside the league's (``rates.multiplier``): the events it
+# counts, what a league-average player or team would have had from the same tries, and the
+# tries where it is an odds ratio of a success rate. A player's first, then a team's.
+PLAYER_PULLS = {
+    "depth_scale": ("air gains", "expected air gains", None),
+    "catch_odds": ("receptions", "expected receptions", "targets"),
+    "after_catch_scale": ("yards after catch", "expected yac", None),
+    "rush_scale": ("designed gains", "expected designed gains", None),
+    "completion_odds": ("completions", "expected completions", "aimed attempts"),
+    "sack_rate": ("sacks taken", "expected sacks", None),
+    "scramble_rate": ("scrambles", "expected scrambles", None),
+    "interception_rate": ("interceptions", "expected interceptions", None),
+}
+TEAM_PULLS = {
+    "pass_odds": ("dropbacks", "expected dropbacks", "scrimmage plays"),
+    "pace": ("paced seconds", "expected paced seconds", None),
+    "completion_odds_allowed": (
+        "completions allowed",
+        "expected completions allowed",
+        "aimed attempts allowed",
+    ),
+    "pass_scale_allowed": ("yards after catch allowed", "expected yac allowed", None),
+    "rush_scale_allowed": ("designed gains allowed", "expected designed gains allowed", None),
+    "sack_rate_forced": ("sacks taken allowed", "expected sacks allowed", None),
+    "interception_rate_forced": (
+        "interceptions allowed",
+        "expected interceptions allowed",
+        None,
+    ),
+}
+# A receiver's catches are read beside his passers': their completions over expected in the
+# games he played, under the prior of ``completion_odds``.
+PASSER_LIFT = ("team completions", "team expected completions", "team aimed attempts")
 
 
 @dataclass(frozen=True)
@@ -136,7 +145,8 @@ def build_inputs(
     Args:
         history: The league's usage history.
         tables: The league's play tables.
-        league: ``history.baselines`` of the seasons the tables were fitted on.
+        league: The league's rates (``history.baselines``) with the fitted ``half_life`` and
+            ``prior`` of every share and multiplier (``priors.fit_pulls``).
         game: The game.
         roster: One row per listed player (``history.past_roster``): ``player id``,
             ``name``, ``position`` (one the baselines hold), ``side`` (0 away, 1 home),
@@ -145,19 +155,27 @@ def build_inputs(
     Returns:
         The inputs at no strength shift and fair weather.
     """
+    half_life, prior = league["half_life"], league["prior"]
     listed = roster.reset_index(drop=True)
     earlier = history.players[history.players["game_date"] < game.date]
     theirs = earlier[earlier["player id"].isin(listed["player id"])]
-    usage = _sums_for(listed, decayed_sums(theirs, "player id", USAGE_HALF_LIFE))
-    skill = _sums_for(listed, decayed_sums(theirs, "player id", SKILL_HALF_LIFE))
-    for name, stat in _SHARES.items():
+    usage = _sums_for(listed, decayed_sums(theirs, "player id", half_life["usage"]))
+    for name, stat in SHARES.items():
         toward = listed["position"].map(league["share"][stat])
-        listed[name] = shrunk(usage[stat], usage[f"team {stat}"], toward, SHARE_PRIOR)
-    listed = listed.join(_skills(listed["position"], skill, league))
+        listed[name] = shrunk(usage[stat], usage[f"team {stat}"], toward, prior[stat])
+    skill = expected_of_players(
+        _sums_for(listed, decayed_sums(theirs, "player id", half_life["skill"])),
+        listed["position"],
+        league,
+    )
+    passer_lift = multiplier(skill, PASSER_LIFT, prior["completion_odds"])
+    for name, pull in PLAYER_PULLS.items():
+        lift = passer_lift if name == "catch_odds" else 1.0
+        listed[name] = multiplier(skill, pull, prior[name], lift)
     # The quarterback named to start leads the depth order, then whoever has dropped back most.
     listed["depth"] = usage["dropbacks"] + listed["starter"] * (1 + usage["dropbacks"].sum())
 
-    other = {name: league["share"][stat]["other"] for name, stat in _SHARES.items()}
+    other = {name: league["share"][stat]["other"] for name, stat in SHARES.items()}
     sides = (game.away, game.home)
     players = pd.concat(
         [
@@ -165,13 +183,13 @@ def build_inputs(
             for side, team in enumerate(sides)
             for frame in (listed[listed["side"] == side], _blank(side, f"{team} other", other))
         ]
-        + [_blank(0, "", dict.fromkeys(_SHARES, 0.0))],
+        + [_blank(0, "", dict.fromkeys(SHARES, 0.0))],
         ignore_index=True,
     )
     passers = players[players["position"] == "QB"].sort_values("depth", ascending=False)
     before = history.teams[history.teams["game_date"] < game.date]
-    sums = decayed_sums(before[before["team"].isin(sides)], "team", TEAM_HALF_LIFE)
-    teams = _team_rates(sums.reindex(sides).fillna(0.0), league)
+    sums = decayed_sums(before[before["team"].isin(sides)], "team", half_life["team"])
+    sums = expected_of_teams(sums.reindex(sides).fillna(0.0), league)
     return FootballInputs(
         tables=tables,
         teams=sides,
@@ -181,8 +199,11 @@ def build_inputs(
         rusher_group=players["position"].map(sit.RUSHER_GROUP).fillna(0).to_numpy(int),
         play_chance=players["play_chance"].to_numpy(float),
         quarterbacks=tuple(tuple(passers.index[passers["side"] == side]) for side in (0, 1)),
-        **{name: players[name].to_numpy(float) for name in (*_SHARES, *_SKILLS)},
-        **{name: teams[name].to_numpy(float) for name in _TEAM_RATES},
+        **{name: players[name].to_numpy(float) for name in (*SHARES, *PLAYER_PULLS)},
+        **{
+            name: multiplier(sums, pull, prior[name]).to_numpy(float)
+            for name, pull in TEAM_PULLS.items()
+        },
         strength=np.zeros(2),
         kick_odds=1.0,
         playoff=game.playoff,
@@ -197,117 +218,4 @@ def _sums_for(listed: pd.DataFrame, sums: pd.DataFrame) -> pd.DataFrame:
 def _blank(side: int, name: str, shares: dict[str, float]) -> pd.DataFrame:
     """One league-average row that always plays: a team's ``other`` slot, or the sink."""
     row = {"player id": name, "name": name, "side": side, "play_chance": 1.0, "depth": 0.0}
-    return pd.DataFrame([row | dict.fromkeys(_SKILLS, 1.0) | shares])
-
-
-def _odds_over_expected(
-    made: pd.Series,
-    expected: pd.Series,
-    tries: pd.Series,
-    prior: float,
-    lift: pd.Series | float = 1.0,
-) -> pd.Series:
-    """Odds ratio of a success rate to the rate expected of those tries.
-
-    Args:
-        made: Successes.
-        expected: Successes a league-average player would have had from the same tries.
-        tries: Trials.
-        prior: Trials the rate is pulled toward the expected one by.
-        lift: Odds ratio already owed to someone else (a passer's part of his receiver's
-            catches), taken out of the answer.
-    """
-    fair = scale_odds((expected / tries).where(tries > 0, _UNSEEN_RATE), lift)
-    rate = shrunk(made, tries, fair, prior)
-    return (rate / (1 - rate)) / (fair / (1 - fair))
-
-
-def _skills(position: pd.Series, skill: pd.DataFrame, league: dict[str, dict]) -> pd.DataFrame:
-    """Each listed player's efficiencies beside the league's, from his decayed sums."""
-    air = np.asarray(league["gain"]["air"])[position.map(sit.RECEIVER_GROUP).fillna(0).astype(int)]
-    run = np.asarray(league["gain"]["run"])[position.map(sit.RUSHER_GROUP).fillna(0).astype(int)]
-    rate = league["rate"]
-    passer_lift = _odds_over_expected(
-        skill["team completions"],
-        skill["team expected completions"],
-        skill["team aimed attempts"],
-        PASSER_PRIOR,
-    )
-    missed = skill["attempts"] - skill["completions"]
-    return pd.DataFrame(
-        {
-            "depth_scale": shrunk(
-                skill["air gains"], skill["depth targets"] * air, 1.0, DEPTH_PRIOR * air
-            ),
-            "catch_odds": _odds_over_expected(
-                skill["receptions"],
-                skill["expected receptions"],
-                skill["targets"],
-                CATCH_PRIOR,
-                passer_lift,
-            ),
-            "after_catch_scale": shrunk(
-                skill["yards after catch"], skill["expected yac"], 1.0, AFTER_CATCH_PRIOR
-            ),
-            "rush_scale": shrunk(
-                skill["designed gains"], skill["designed carries"] * run, 1.0, RUSH_PRIOR * run
-            ),
-            "completion_odds": _odds_over_expected(
-                skill["completions"],
-                skill["expected completions"],
-                skill["aimed attempts"],
-                PASSER_PRIOR,
-            ),
-            "sack_rate": _beside(skill["sacks taken"], skill["dropbacks"], rate["sack"]),
-            "scramble_rate": _beside(skill["scrambles"], skill["dropbacks"], rate["scramble"]),
-            "interception_rate": _beside(skill["interceptions"], missed, rate["interception"]),
-        }
-    )
-
-
-def _beside(events: pd.Series, trials: pd.Series, league_rate: float) -> pd.Series:
-    """A passer's rate as a multiple of the league's."""
-    return shrunk(events, trials, league_rate, PASSER_PRIOR) / league_rate
-
-
-def _team_rates(sums: pd.DataFrame, league: dict[str, dict]) -> pd.DataFrame:
-    """Each team's play calling, pace and defense beside the league's, from its decayed sums."""
-    rate = league["rate"]
-    run = league["gain"]["run"][sit.RUSHER_GROUP["RB"]]
-    missed = sums["attempts allowed"] - sums["completions allowed"]
-    return pd.DataFrame(
-        {
-            "pass_odds": _odds_over_expected(
-                sums["dropbacks"], sums["expected dropbacks"], sums["scrimmage plays"], TEAM_PRIOR
-            ),
-            "pace": shrunk(
-                sums["paced seconds"],
-                sums["paced plays"] * rate["pace"],
-                1.0,
-                TEAM_PRIOR * rate["pace"],
-            ),
-            "completion_odds_allowed": _odds_over_expected(
-                sums["completions allowed"],
-                sums["expected completions allowed"],
-                sums["aimed attempts allowed"],
-                TEAM_PRIOR,
-            ),
-            "pass_scale_allowed": shrunk(
-                sums["yards after catch allowed"], sums["expected yac allowed"], 1.0, TEAM_PRIOR
-            ),
-            "rush_scale_allowed": shrunk(
-                sums["designed gains allowed"],
-                sums["designed carries allowed"] * run,
-                1.0,
-                TEAM_PRIOR * run,
-            ),
-            "sack_rate_forced": shrunk(
-                sums["sacks taken allowed"], sums["dropbacks allowed"], rate["sack"], TEAM_PRIOR
-            )
-            / rate["sack"],
-            "interception_rate_forced": shrunk(
-                sums["interceptions allowed"], missed, rate["interception"], TEAM_PRIOR
-            )
-            / rate["interception"],
-        }
-    )
+    return pd.DataFrame([row | dict.fromkeys(PLAYER_PULLS, 1.0) | shares])

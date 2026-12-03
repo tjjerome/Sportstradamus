@@ -8,9 +8,11 @@ from sportstradamus.simulation import roster
 from sportstradamus.simulation.football import fit, usage
 from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.history import baselines, load_history, past_roster
-from sportstradamus.simulation.football.inputs import build_inputs
+from sportstradamus.simulation.football.inputs import PLAYER_PULLS, SHARES, TEAM_PULLS, build_inputs
+from sportstradamus.simulation.football.priors import HALF_LIVES, fit_pulls
 from sportstradamus.simulation.football.tables import compile_tables
 from sportstradamus.simulation.inputs import Game
+from sportstradamus.simulation.rates import PRIOR_RANGE
 from tests.golden.simulation_plays import UNLISTED, game_date, gamelog, synthetic_pbp
 
 # The last made-up game: each team's first quarterback has sat for the two before it.
@@ -33,12 +35,22 @@ def history(stored):
 
 
 @pytest.fixture(scope="module")
-def inputs(pbp, history):
+def league(history):
+    rates = baselines(history)
+    return rates | fit_pulls(history, rates, since=game_date(10))
+
+
+@pytest.fixture(scope="module")
+def tables(pbp, history):
+    return compile_tables(fit.fit(pbp, history.positions))
+
+
+@pytest.fixture(scope="module")
+def inputs(history, league, tables):
     listed = past_roster(history, LAST)
     # The away team names no starter.
     listed["starter"] &= listed["side"] == 1
-    tables = compile_tables(fit.fit(pbp, history.positions))
-    return build_inputs(history, tables, baselines(history), LAST, listed)
+    return build_inputs(history, tables, league, LAST, listed)
 
 
 def test_every_catch_is_credited_to_its_passer_and_its_receiver(pbp, stored):
@@ -149,24 +161,23 @@ def test_the_named_starter_leads_the_quarterbacks_and_dropbacks_order_the_rest(i
     assert inputs.play_chance[inputs.players.index("AWY QB")] == 0
 
 
-def test_shares_follow_what_each_player_did_and_the_other_slot_reads_the_leagues(inputs, history):
+def test_shares_follow_what_each_player_did_and_the_other_slot_reads_the_leagues(inputs, league):
     share = dict(zip(inputs.players, inputs.target_share, strict=False))
 
-    assert share["AWY WR"] > share["AWY TE"] > share["AWY RB"] > share["AWY QB2"] == 0
-    assert share["AWY other"] == baselines(history)["share"]["targets"]["other"]
+    assert share["AWY WR"] > share["AWY TE"] > share["AWY RB"] > share["AWY QB2"]
+    assert share["AWY QB2"] == pytest.approx(0, abs=1e-3)
+    assert share["AWY other"] == league["share"]["targets"]["other"]
     assert sum(value for name, value in share.items() if name.startswith("HOM")) == pytest.approx(
         1.0, abs=0.03
     )
 
 
-def test_a_player_with_no_game_behind_him_reads_his_positions_league_rates(pbp, history):
-    league = baselines(history)
+def test_a_player_with_no_game_behind_him_reads_his_positions_league_rates(history, league, tables):
     listed = past_roster(history, LAST)
     rookie = {"player id": "new", "name": "New Back", "position": "RB", "side": 0}
     listed = pd.concat(
         [listed, pd.DataFrame([rookie | {"play_chance": 1.0, "starter": False}])], ignore_index=True
     )
-    tables = compile_tables(fit.fit(pbp, history.positions))
 
     built = build_inputs(history, tables, league, LAST, listed)
 
@@ -181,3 +192,18 @@ def test_the_engine_plays_a_game_built_from_history(inputs):
 
     assert not draws.box[:, sitting].any()
     assert (draws.score.sum(axis=1) > 0).all()
+
+
+def test_the_fit_reads_a_half_life_and_a_prior_for_every_share_and_multiplier(league):
+    assert set(league["half_life"]) == {"usage", "skill", "team"}
+    assert set(league["half_life"].values()) <= set(HALF_LIVES)
+    assert set(league["prior"]) == {*SHARES.values(), *PLAYER_PULLS, *TEAM_PULLS}
+    low, high = PRIOR_RANGE
+    assert all(low * 0.999 < prior < high * 1.001 for prior in league["prior"].values())
+
+
+def test_a_fitted_share_keeps_the_unlisted_part_and_ranks_the_positions(history, league):
+    share = league["share"]["targets"]
+
+    assert share["other"] == baselines(history)["share"]["targets"]["other"]
+    assert share["WR"] > share["TE"] > share["RB"] > share["QB"]

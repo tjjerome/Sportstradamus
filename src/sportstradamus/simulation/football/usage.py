@@ -11,7 +11,7 @@ import pandas as pd
 
 from sportstradamus.simulation.football import fit
 from sportstradamus.simulation.football import situation as sit
-from sportstradamus.simulation.football.fit_clock import clock_class
+from sportstradamus.simulation.football.fit_clock import clock_class, spot_after
 
 # Play-by-play columns the summary reads beyond ``fit.COLUMNS``.
 COLUMNS = [
@@ -141,9 +141,15 @@ def _teams(plays: pd.DataFrame, snaps: pd.DataFrame) -> pd.DataFrame:
     snaps = snaps[snaps["posteam"].notna()]
     half = snaps["game_half"].map({"Half1": 1, "Half2": 2, "Overtime": 3}).to_numpy()
     clock = sit.clock_bucket(half, snaps["half_seconds_remaining"].to_numpy().astype(int))
-    running = np.isin(clock_class(snaps), [sit.COMPLETE, sit.RUSH, sit.SACK])
+    left_running = clock_class(snaps)
+    running = np.isin(left_running, [sit.COMPLETE, sit.RUSH, sit.SACK])
     following = snaps["next_half_seconds_remaining"]
     paced = running & np.isin(clock, sit.UNHURRIED_CLOCKS) & following.notna().to_numpy()
+    # What the league took to its next snap in the same spot: a team that leads lets the clock
+    # run, and that is the game's doing and not its own pace.
+    tempo = sit.tempo_cell(snaps["score_differential"].to_numpy(), clock, spot_after(snaps))
+    seconds = (snaps["half_seconds_remaining"] - following).where(paced)
+    usual = seconds.groupby(left_running * sit.N_TEMPOS + tempo).transform("mean")
     scrimmage = snaps["call"].isin([sit.PASS, sit.RUN]) & snaps["xpass"].notna()
     offense = (
         snaps[GAME_KEYS]
@@ -155,7 +161,8 @@ def _teams(plays: pd.DataFrame, snaps: pd.DataFrame) -> pd.DataFrame:
                 "scrimmage plays": scrimmage.astype(float),
                 "expected dropbacks": snaps["xpass"].where(scrimmage, 0.0),
                 "paced plays": paced.astype(float),
-                "paced seconds": (snaps["half_seconds_remaining"] - following).where(paced, 0.0),
+                "paced seconds": seconds.fillna(0.0),
+                "expected paced seconds": usual.where(paced, 0.0),
             },
         )
         .groupby([*GAME_KEYS, "team"], as_index=False)

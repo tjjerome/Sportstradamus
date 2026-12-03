@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
 
 from sportstradamus.simulation import roster
@@ -105,10 +106,10 @@ def baselines(history: History) -> dict[str, dict[str, float]]:
         ``share``: by ``SHARED`` stat, a listed player's mean share by position, and
         ``other`` for the share that goes to players the gamelog does not list. ``gain``:
         mean air yards gained per target by receiver group and mean yards gained per designed
-        carry by rusher group, in group order. ``rate``: sacks and scrambles per dropback,
-        interceptions per incompletion, and seconds per snap at an unhurried pace.
+        carry by rusher group, in group order. ``rate``: sacks and scrambles per dropback
+        and interceptions per incompletion.
     """
-    players, teams = history.players, history.teams
+    players = history.players
     share = {}
     for stat in SHARED:
         of_team = players[stat] / players[f"team {stat}"]
@@ -132,6 +133,40 @@ def baselines(history: History) -> dict[str, dict[str, float]]:
             "sack": sums["sacks taken"] / sums["dropbacks"],
             "scramble": sums["scrambles"] / sums["dropbacks"],
             "interception": sums["interceptions"] / (passes["attempts"] - passes["completions"]),
-            "pace": teams["paced seconds"].sum() / teams["paced plays"].sum(),
         },
     }
+
+
+def expected_of_players(sums: pd.DataFrame, position: pd.Series, league: dict) -> pd.DataFrame:
+    """``sums`` with what a league-average player of the position would have had from the same tries.
+
+    The ``expected`` columns the play-by-play does not carry itself: yards gained in the air
+    and on designed runs, sacks, scrambles and interceptions.
+    """
+    air = np.asarray(league["gain"]["air"])[position.map(sit.RECEIVER_GROUP).fillna(0).astype(int)]
+    run = np.asarray(league["gain"]["run"])[position.map(sit.RUSHER_GROUP).fillna(0).astype(int)]
+    rate = league["rate"]
+    missed = sums["attempts"] - sums["completions"]
+    return sums.assign(
+        **{
+            "expected air gains": sums["depth targets"] * air,
+            "expected designed gains": sums["designed carries"] * run,
+            "expected sacks": sums["dropbacks"] * rate["sack"],
+            "expected scrambles": sums["dropbacks"] * rate["scramble"],
+            "expected interceptions": missed * rate["interception"],
+        }
+    )
+
+
+def expected_of_teams(sums: pd.DataFrame, league: dict) -> pd.DataFrame:
+    """``sums`` with what a league-average team would have had, or allowed, from the same tries."""
+    rate = league["rate"]
+    missed = sums["attempts allowed"] - sums["completions allowed"]
+    return sums.assign(
+        **{
+            "expected designed gains allowed": sums["designed carries allowed"]
+            * league["gain"]["run"][sit.RUSHER_GROUP["RB"]],
+            "expected sacks allowed": sums["dropbacks allowed"] * rate["sack"],
+            "expected interceptions allowed": missed * rate["interception"],
+        }
+    )
