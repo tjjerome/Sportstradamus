@@ -52,6 +52,11 @@ CURRENT_GAME_STORIES_PATH = _RUNTIME_DIR / "current_game_stories.parquet"
 # Per-offer deep-dive detail prerender (comps-vs-opponent, volume trend, SHAP "other
 # stats"), keyed by (League, Date, Player, Market, Opponent). Written by prophecize.
 CURRENT_OFFER_DETAILS_PATH = _RUNTIME_DIR / "current_offer_details.parquet"
+# Each simulated player-market's distribution (``Values`` and their ``Mass``), keyed by
+# SIM_LEG_KEYS, for the offers of the current snapshot. Written by prophecize; the deep dive
+# draws the fit's distribution from it (``blend.fit_curve``).
+CURRENT_SIM_LEGS_PATH = _RUNTIME_DIR / "current_sim_legs.parquet"
+SIM_LEG_KEYS = ["League", "Date", "Player", "Stat"]
 # Per-offer trajectory of the DFS book's main line, and of the fair line its price
 # implies, since the offer went up. Written by prophecize; the dashboard left-joins it
 # onto current_offers on the key columns, so producer and reader share one spelling of
@@ -100,6 +105,11 @@ PLAY_RECORD_PATH = _RUNTIME_DIR / "play_record.parquet"
 # The EV fit's weights per league, pick kind and class of sportsbook coverage
 # (`live_fit.fit`); prophecize prices every offer's EV with it. Written nightly by reflect.
 LIVE_FIT_PATH = _RUNTIME_DIR / "live_fit.parquet"
+# Each pillar's accuracy on the EV fit's settled window, against the app's price and on the
+# rows every pillar prices, and its calibration bins (``blend.pillar_scores``). Written
+# nightly by reflect; Lab Diagnostics draws them.
+PILLAR_SCORES_PATH = _RUNTIME_DIR / "pillar_scores.parquet"
+PILLAR_CALIBRATION_PATH = _RUNTIME_DIR / "pillar_calibration.parquet"
 # Each league's sportsbook weights (`book_consensus.refit`); the scoring run pools a line's
 # book quotes with them. Written nightly by reflect.
 BOOK_CONSENSUS_PATH = _RUNTIME_DIR / "book_consensus.json"
