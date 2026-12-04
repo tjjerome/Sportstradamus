@@ -51,6 +51,7 @@ def stored(fingerprint: str = "inputs") -> store.Stored:
         score=score,
         first_score=score // 2,
         played=rng.random((50, 2)) < 0.8,
+        tilt=rng.standard_normal((50, 2)).astype(np.float32),
         scoring={"fantasy": {"rushing yards": 0.1, "rushing tds": 6.0}},
     )
     return store.Stored(
@@ -64,7 +65,7 @@ def test_a_stored_simulation_reads_back_as_it_was_written():
     store.write(GAME, written)
     back = store.read(GAME)
 
-    for name in ("side", "box", "first_box", "score", "first_score", "played"):
+    for name in ("side", "box", "first_box", "score", "first_score", "played", "tilt"):
         kept, was = getattr(back.draws, name), getattr(written.draws, name)
         assert kept.dtype == was.dtype and (kept == was).all()
     for name in ("league", "teams", "players", "stats", "scoring"):
@@ -86,7 +87,7 @@ def test_a_game_never_simulated_has_nothing_stored_and_a_new_simulation_replaces
 def test_a_file_an_older_engine_wrote_reads_as_nothing_stored():
     store.write(GAME, stored())
     with np.load(store.path_of(GAME)) as file:
-        older = {name: file[name] for name in file.files if name != "side"}
+        older = {name: file[name] for name in file.files if name != "tilt"}
     np.savez(store.path_of(GAME), **older)
 
     assert store.read(GAME) is None

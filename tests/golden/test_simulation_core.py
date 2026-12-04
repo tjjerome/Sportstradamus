@@ -1,5 +1,7 @@
 """The simulation's shared draws and count-to-rate helpers."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -7,6 +9,19 @@ import pytest
 from sportstradamus.simulation import anchor, rates, sampling
 
 GRID = (np.arange(200_000) + 0.5) / 200_000
+
+
+def made_up_games(strength, sims=10_000, seed=0, base=(21.0, 24.0), spread=0.12, cross=0.0):
+    """Simulated games whose scoring follows each team's form: its strength and a day's luck.
+
+    ``tilt`` is the luck in the units a strength shift weighs it by (``GameDraws.tilt``), and
+    ``cross`` how far a team's scoring falls with the other team's form.
+    """
+    rng = np.random.default_rng(seed)
+    luck = rng.standard_normal((sims, 2))
+    form = np.asarray(strength) + spread * luck
+    rate = np.asarray(base) * np.exp(form - cross * form[:, ::-1])
+    return SimpleNamespace(score=rng.poisson(rate).astype(float), tilt=luck / spread)
 
 
 def test_draw_category_follows_its_weights():
@@ -244,69 +259,113 @@ def test_the_target_score_is_the_engines_own_without_a_book_and_the_books_at_ful
     assert anchor.target_scores(own, book, 0.5) == pytest.approx(np.sqrt(own * book))
 
 
-def test_the_strength_solve_meets_the_books_totals_within_its_tolerance():
-    calls = []
+def test_weighing_reads_games_as_they_count_at_a_shifted_strength():
+    shift = np.array([0.06, -0.04])
+    drawn, fresh = made_up_games([0.0, 0.0], sims=200_000), made_up_games(shift, 200_000, seed=1)
 
-    def mean_scores(strength):
-        calls.append(strength)
-        # Not the response the solve first expects, and bent, so one step cannot land.
-        return np.array([21.0, 23.0]) * np.exp(0.7 * strength + 0.3 * strength**2)
+    weights = anchor.weigh(drawn.tilt, shift)
+
+    assert weights.sum() == pytest.approx(1.0)
+    assert anchor.weigh(drawn.tilt, np.zeros(2)) == pytest.approx(np.full(200_000, 5e-6))
+    # The mean scores, and how often the first team wins: every reading follows the strength.
+    assert weights @ drawn.score == pytest.approx(fresh.score.mean(axis=0), rel=0.005)
+    first_wins = drawn.score[:, 0] > drawn.score[:, 1]
+    fresh_wins = fresh.score[:, 0] > fresh.score[:, 1]
+    assert weights @ first_wins == pytest.approx(fresh_wins.mean(), abs=0.004)
+    assert abs(first_wins.mean() - weights @ first_wins) > 0.05
+
+
+def test_the_shift_to_a_target_meets_it_and_is_none_where_nothing_moved():
+    games = made_up_games([0.0, 0.0])
+    own = games.score.mean(axis=0)
+
+    still = anchor.shift_to(games.score, own, games.tilt)
+    moved = anchor.shift_to(games.score, np.array([22.0, 23.5]), games.tilt)
+
+    assert not still.any()
+    assert anchor.weigh(games.tilt, moved) @ games.score == pytest.approx([22.0, 23.5])
+    # A team's score follows its own strength one for one in these games.
+    assert moved == pytest.approx(np.log([22.0, 23.5] / own), abs=0.01)
+
+
+def test_a_target_out_of_the_games_reach_is_left_unmet_at_the_tilts_limit():
+    games = made_up_games([0.0, 0.0])
+
+    shift = anchor.shift_to(games.score, np.array([45.0, 24.0]), games.tilt)
+
+    assert np.abs(shift * games.tilt.std(axis=0)).max() == pytest.approx(anchor.TILT_LIMIT)
+    weights = anchor.weigh(games.tilt, shift)
+    assert np.isfinite(weights).all() and 22 < (weights @ games.score)[0] < 30
+
+
+def test_the_strength_solve_lands_the_engines_mean_scores_on_the_books_totals():
+    asked = []
+
+    def pilot(strength):
+        asked.append(strength)
+        # A team scores against the other team's strength as well as with its own.
+        return made_up_games(strength, sims=anchor.PILOT_SIMS, cross=0.2)
 
     book = np.array([27.0, 16.5])
 
-    strength, own = anchor.solve_strength(mean_scores, book, 1.0)
+    strength, own = anchor.solve_strength(pilot, book, 1.0)
 
-    assert own.tolist() == [21.0, 23.0]
-    assert np.abs(np.log(mean_scores(strength) / book)).max() < anchor.TOLERANCE
-    assert 2 < len(calls) <= 1 + anchor.MAX_STEPS + 1
+    assert not asked[0].any() and own == pytest.approx(pilot(np.zeros(2)).score.mean(axis=0))
+    full = made_up_games(strength, sims=200_000, seed=5, cross=0.2)
+    alike = np.full(200_000, 5e-6)
+    lifted = anchor.as_means(book, full.score.sum(axis=1), alike)
+    assert full.score.mean(axis=0) == pytest.approx(lifted, rel=0.03)
+    # Too far for one pilot to read: each later one is run where the last pointed.
+    assert 2 < len(asked) - 1 <= 1 + anchor.MAX_STEPS
+    # The limit is in spreads of a pilot's own tilt, which its games place within a few percent.
+    assert all(
+        np.abs(step).max() <= anchor.TILT_LIMIT * 0.12 * 1.05
+        for step in np.diff(asked[:-1], axis=0)
+    )
 
 
-def test_the_strength_solve_tells_a_teams_own_response_from_the_other_teams_shift():
+def test_the_strength_solve_stops_at_its_last_pilot_where_the_book_lies_out_of_reach():
     asked = []
 
-    def mean_scores(strength):
+    def pilot(strength):
         asked.append(strength)
-        # A team scores with its own shift and against the other's: a weaker offense leaves
-        # its opponent the ball more often.
-        return np.array([18.35, 24.35]) * np.exp(1.2 * strength - 0.3 * strength[::-1])
+        return made_up_games(strength, sims=anchor.PILOT_SIMS)
 
-    # The away team is asked for far less and the home team for a little less, so the home
-    # team's first pilot moves with the away team's shift more than with its own.
-    book = np.array([16.0, 23.5])
+    strength, _ = anchor.solve_strength(pilot, np.array([400.0, 1.0]), 1.0)
 
-    strength, _ = anchor.solve_strength(mean_scores, book, 1.0)
-
-    assert np.abs(np.log(mean_scores(strength) / book)).max() < anchor.TOLERANCE
-    # No pilot is run far from the answer: the home team's flat first step is not read as
-    # a team that barely answers its own shift.
-    assert np.abs(asked).max() < 0.25
+    assert len(asked) == 1 + anchor.MAX_STEPS
+    assert np.isfinite(strength).all() and strength[0] > 0 > strength[1]
 
 
-def test_the_strength_solve_runs_one_pilot_where_the_engine_already_agrees_or_no_book_quotes():
-    calls = []
+def test_the_strength_solve_goes_part_of_the_way_to_the_book_at_a_weight_under_one():
+    def pilot(strength):
+        return made_up_games(strength, sims=anchor.PILOT_SIMS)
 
-    def mean_scores(strength):
-        calls.append(strength)
-        return np.array([21.0, 23.0])
+    book = pilot(np.zeros(2)).score.mean(axis=0) * np.array([1.08, 0.94])
 
-    agreed, _ = anchor.solve_strength(mean_scores, np.array([21.1, 22.9]), 1.0)
-    unquoted, _ = anchor.solve_strength(mean_scores, None, 1.0)
+    full, _ = anchor.solve_strength(pilot, book, 1.0)
+    half, _ = anchor.solve_strength(pilot, book, 0.5)
 
-    assert len(calls) == 2 and not agreed.any() and not unquoted.any()
+    # The engine's own expectation is weighed in on the log scale its strength is on.
+    assert half == pytest.approx(full / 2, abs=0.005)
+    assert np.abs(full).min() > 0.04
 
 
-def test_reanchoring_weights_meet_the_targets_and_are_even_where_nothing_moved():
-    rng = np.random.default_rng(0)
-    scores = rng.poisson([21.0, 24.0], (10_000, 2)).astype(float)
+def test_the_strength_solve_runs_one_pilot_where_the_engine_nearly_agrees_or_no_book_quotes():
+    asked = []
 
-    still = anchor.reanchor(scores, scores.mean(axis=0))
-    moved = anchor.reanchor(scores, np.array([22.0, 23.5]))
+    def pilot(strength):
+        asked.append(strength)
+        return made_up_games(strength, sims=anchor.PILOT_SIMS)
 
-    assert still == pytest.approx(np.full(10_000, 1e-4))
-    assert moved @ scores == pytest.approx([22.0, 23.5])
-    assert moved.sum() == pytest.approx(1.0)
-    assert anchor.effective_number(still) == pytest.approx(10_000)
-    assert 8_000 < anchor.effective_number(moved) < 10_000
+    own = pilot(np.zeros(2)).score.mean(axis=0)
+
+    agreed, _ = anchor.solve_strength(pilot, own * np.array([1.04, 0.97]), 1.0)
+    unquoted, unquoted_own = anchor.solve_strength(pilot, None, 1.0)
+
+    assert len(asked) == 3 and not unquoted.any() and unquoted_own == pytest.approx(own)
+    # The one pilot's own reading of how far the line lies from it stands.
+    assert agreed[0] > 0.02 and agreed[1] < 0
 
 
 def test_the_even_line_splits_a_counts_weight_with_each_whole_number_spread_over_its_step():
@@ -323,17 +382,18 @@ def test_the_even_line_splits_a_counts_weight_with_each_whole_number_spread_over
 
 
 def test_weighing_to_a_book_sets_its_total_at_the_even_line_and_its_margin_at_the_mean():
-    rng = np.random.default_rng(0)
-    # Scores with a long right tail, as a game's have: the mean total lies over the even one.
-    means = np.array([21.0, 24.0])
-    scores = rng.negative_binomial(4, 4 / (4 + means), (10_000, 2)).astype(float)
+    # A wide spread of form gives scores the long right tail a game's have: the mean total
+    # lies over the even one.
+    games = made_up_games([0.0, 0.0], spread=0.3)
+    scores, tilt = games.score, games.tilt
     own, book, total = scores.mean(axis=0), np.array([20.0, 26.0]), scores.sum(axis=1)
 
-    targets, weights = anchor.meet_book(scores, own, book, 1.0)
-    half, half_weights = anchor.meet_book(scores, own, book, 0.5)
+    targets, shift = anchor.meet_book(scores, own, book, 1.0, tilt)
+    half, half_shift = anchor.meet_book(scores, own, book, 0.5, tilt)
 
-    assert weights.sum() == pytest.approx(1.0) and weights @ scores == pytest.approx(targets)
-    assert anchor.even_line(total, weights) == pytest.approx(book.sum(), abs=0.002)
+    weights, half_weights = anchor.weigh(tilt, shift), anchor.weigh(tilt, half_shift)
+    assert weights @ scores == pytest.approx(targets)
+    assert anchor.even_line(total, weights) == pytest.approx(book.sum(), abs=0.01)
     assert targets[1] - targets[0] == pytest.approx(book[1] - book[0])
     assert targets.sum() - book.sum() > 0.5
     # At half weight the engine's own means are weighed in with the book's totals so lifted.
@@ -355,18 +415,19 @@ def test_the_book_weight_is_the_one_whose_blend_with_the_lifted_totals_foretells
     rng = np.random.default_rng(0)
     means = np.array([[18.0, 26.0], [24.0, 20.0], [21.0, 21.0]])
     pilots = [rng.negative_binomial(4, 4 / (4 + mean), (2_000, 2)).astype(float) for mean in means]
-    own = np.array([scores.mean(axis=0) for scores in pilots])
+    # Each pilot read at a strength its games were not drawn at, as one read at a home edge is.
+    weights = [anchor.weigh(scores, np.array([-0.03, 0.03])) for scores in pilots]
+    own = np.array([weight @ scores for weight, scores in zip(weights, pilots, strict=True)])
     book = np.array([[24.0, 23.0], [17.0, 27.0], [28.0, 16.0]])
-    alike = np.full(2_000, 1 / 2_000)
     lifted = np.array(
         [
-            anchor.as_means(quote, scores.sum(axis=1), alike)
-            for quote, scores in zip(book, pilots, strict=True)
+            anchor.as_means(quote, scores.sum(axis=1), weight)
+            for quote, scores, weight in zip(book, pilots, weights, strict=True)
         ]
     )
 
     def weight(played: np.ndarray) -> float:
-        return anchor.fit_book_weight(pilots, book, played)
+        return anchor.fit_book_weight(pilots, weights, book, played)
 
     assert weight(anchor.target_scores(own, lifted, 0.6)) == pytest.approx(0.6, abs=1e-3)
     assert weight(lifted) == pytest.approx(1.0, abs=1e-3)
@@ -387,9 +448,23 @@ def test_a_book_that_agrees_with_games_even_about_their_mean_moves_no_weight():
     scores = np.array([21.0, 24.0]) + np.concatenate([apart, -apart])
     own = scores.mean(axis=0)
 
-    targets, weights = anchor.meet_book(scores, own, own, 1.0)
+    targets, shift = anchor.meet_book(scores, own, own, 1.0, scores - own)
 
-    assert targets == pytest.approx(own) and weights == pytest.approx(np.full(10_000, 1e-4))
+    assert targets == pytest.approx(own) and not shift.any()
+
+
+def test_the_home_edge_is_the_strength_that_parts_the_pilots_scores_as_the_played_ones():
+    bases = [(18.0, 26.0), (24.0, 20.0), (21.0, 21.0), (27.0, 17.0)]
+    # A team's score answers its own strength in full and the other team's a fifth against,
+    # so an edge parts the two scores by a fifth more than its own size.
+    pilots = [
+        made_up_games([0.0, 0.0], sims=anchor.PILOT_SIMS, seed=seed, base=base, cross=0.2)
+        for seed, base in enumerate(bases)
+    ]
+
+    assert anchor.fit_edge(pilots, 0.06) == pytest.approx(0.05, abs=0.003)
+    assert anchor.fit_edge(pilots, 0.0) == pytest.approx(0.0, abs=1e-9)
+    assert anchor.fit_edge(pilots, -0.03) == pytest.approx(-0.025, abs=0.003)
 
 
 def test_the_effective_number_of_one_heavy_game_is_one():

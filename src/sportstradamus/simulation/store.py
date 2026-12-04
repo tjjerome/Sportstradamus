@@ -21,7 +21,7 @@ from sportstradamus.helpers.io import SIM_DRAWS_DIR, _atomic_tmp
 from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.inputs import Game
 
-_ARRAYS = ("side", "box", "first_box", "score", "first_score", "played")
+_ARRAYS = ("side", "box", "first_box", "score", "first_score", "played", "tilt")
 _NAMES = ("teams", "players", "stats")
 
 

@@ -17,9 +17,12 @@ from sportstradamus.simulation.run import SEED, simulate_game
 from tests.golden.simulation_plays import gamelog, synthetic_pbp
 
 N_SIMS = 400
+# Simulated games enough to tell a strength shift's reading from the games as they were drawn.
+READ_SIMS = 8_000
 # Each team: two quarterbacks, a back, a receiver, a tight end and its ``other`` slot.
 POSITIONS = ("QB", "QB", "RB", "WR", "TE", "RB")
 STARTER, BACKUP, BACK = 0, 1, 2
+HOME_STARTER = len(POSITIONS)
 COUNTS = [plays.STATS.index(stat) for stat in plays.STATS if "yards" not in stat]
 GAME = Game("NFL", "g", pd.Timestamp("2026-12-06"), 2026, "AWY", "HOM")
 
@@ -71,6 +74,11 @@ def inputs(fitted):
 @pytest.fixture(scope="module")
 def draws(inputs):
     return simulate(inputs, N_SIMS, np.random.default_rng(7))
+
+
+@pytest.fixture(scope="module")
+def many(inputs):
+    return simulate(inputs, READ_SIMS, np.random.default_rng(7))
 
 
 def test_a_starter_is_relieved_at_his_last_dropback_and_a_trick_play_relieves_nobody():
@@ -231,6 +239,37 @@ def test_another_seed_draws_other_games_of_the_same_matchup(inputs):
     assert np.array_equal(again.draws.score, served.draws.score)
     assert not np.array_equal(other.draws.score, served.draws.score)
     assert other.draws.score.mean() == pytest.approx(served.draws.score.mean(), rel=0.1)
+
+
+def test_weighing_by_tilt_reads_games_as_a_simulation_at_the_shifted_strength(inputs, many):
+    shift = np.array([0.1, -0.1])
+    fresh = simulate(replace(inputs, strength=shift), READ_SIMS, np.random.default_rng(8))
+
+    weights = anchor.weigh(many.tilt, shift)
+
+    assert many.tilt.shape == (READ_SIMS, 2) and many.tilt.dtype == np.float32
+    assert weights @ many.score == pytest.approx(fresh.score.mean(axis=0), rel=0.015)
+    # As they were drawn the games lie further from the shifted strength than a reading's noise.
+    assert np.abs(many.score.mean(axis=0) / fresh.score.mean(axis=0) - 1).min() > 0.04
+    # A passer's yards follow his team's strength as its score does.
+    yards = many.box[:, HOME_STARTER, plays.STATS.index("passing yards")]
+    fresh_yards = fresh.box[:, HOME_STARTER, plays.STATS.index("passing yards")]
+    assert weights @ yards == pytest.approx(fresh_yards.mean(), rel=0.015)
+    assert fresh_yards.mean() < 0.96 * yards.mean()
+
+
+def test_the_home_edge_read_off_games_parts_a_simulations_scores_by_the_gap_asked(inputs, many):
+    def parted(games):
+        return np.log(games.score[:, 1].mean() / games.score[:, 0].mean()) / 2
+
+    edge = anchor.fit_edge([many], 0.03)
+    at_edge = simulate(
+        replace(inputs, strength=edge * anchor.EDGE_BY_TEAM), READ_SIMS, np.random.default_rng(7)
+    )
+
+    assert parted(at_edge) - parted(many) == pytest.approx(0.03, abs=0.004)
+    # These teams' scores follow their strength by about half, so the edge is wider than the gap.
+    assert edge > 0.04
 
 
 def test_a_game_simulated_to_a_book_line_meets_it_and_comes_out_the_same_twice(inputs):

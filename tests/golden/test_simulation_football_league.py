@@ -9,6 +9,7 @@ import pandas as pd
 import polars as pl
 import pytest
 
+from sportstradamus.helpers import key_rng
 from sportstradamus.simulation import anchor, gates, validate
 from sportstradamus.simulation.football import fit, league, plays, usage, walk, weather
 from sportstradamus.simulation.football.engine import simulate
@@ -20,7 +21,7 @@ from sportstradamus.simulation.football.history import (
 )
 from sportstradamus.simulation.football.inputs import build_inputs
 from sportstradamus.simulation.inputs import Game
-from sportstradamus.simulation.run import simulate_game
+from sportstradamus.simulation.run import SEED, simulate_game
 from sportstradamus.stats.weather_features import WEATHER_COLUMNS
 from tests.golden.simulation_plays import (
     game_date,
@@ -153,8 +154,9 @@ def test_refit_writes_the_table_a_run_loads(nflverse, monkeypatch):
         ],
     )
     players = gamelog().assign(season=2026)
-    fitted = []
-    monkeypatch.setattr(anchor, "fit_book_weight", lambda *args: fitted.append(args) or 0.75)
+    edge_fit, weight_fit = [], []
+    monkeypatch.setattr(anchor, "fit_edge", lambda *args: edge_fit.append(args) or 0.03)
+    monkeypatch.setattr(anchor, "fit_book_weight", lambda *args: weight_fit.append(args) or 0.75)
 
     league.refit(SimpleNamespace(gamelog=players))
     loaded = league.load(SimpleNamespace(gamelog=players))
@@ -165,11 +167,27 @@ def test_refit_writes_the_table_a_run_loads(nflverse, monkeypatch):
     assert rates["play_share"]["listed"] == {"Questionable": 1.0}
     assert rates["play_share"]["unlisted"][0] == 1.0
     assert rates["play_share"]["last_game"] == [1.0] * TIERS
-    # The book weight is fitted on the last games' pilots, each beside its closing totals
-    # and the points played, away then home.
-    (pilots, book, played), points = fitted[0], loaded.history.teams.set_index(["game_id", "home"])
+    # The home edge is read off pilots of the last games at no edge, each on its game's own
+    # seed, beside how far the league's home teams outscored its away teams.
+    (pilots, gap), by_side = edge_fit[0], loaded.history.teams.groupby("home")["points"].mean()
+    assert rates["home_edge"] == 0.03
+    assert gap == pytest.approx(np.log(by_side[True] / by_side[False]) / 2)
+    at_rest = replace(
+        build_inputs(loaded, LAST, past_roster(loaded.history, LAST)), strength=np.zeros(2)
+    )
+    again = simulate(at_rest, anchor.PILOT_SIMS, key_rng(SEED, LAST.game_id))
+    assert len(pilots) == 2 and np.array_equal(pilots[1].score, again.score)
+    # The book weight is fitted on those pilots, read at the fitted edge, each beside its
+    # closing totals and the points played, away then home.
+    (scores, weights, book, played), points = (
+        weight_fit[0],
+        loaded.history.teams.set_index(["game_id", "home"]),
+    )
     assert rates["book_weight"] == 0.75
-    assert [scores.shape for scores in pilots] == [(anchor.PILOT_SIMS, 2)] * 2
+    assert all(
+        np.array_equal(score, pilot.score) for score, pilot in zip(scores, pilots, strict=True)
+    )
+    assert weights[1] == pytest.approx(anchor.weigh(pilots[1].tilt, np.array([-0.03, 0.03])))
     assert book.tolist() == [[21.0, 24.0]] * 2
     assert played.tolist() == [
         [points.at[(game, False), "points"], points.at[(game, True), "points"]]
@@ -178,9 +196,8 @@ def test_refit_writes_the_table_a_run_loads(nflverse, monkeypatch):
     assert (played[:, 0] != played[:, 1]).any()
     assert rates["weather"] == pytest.approx(weather.fit(loaded.history.teams, FORECASTS))
     assert rates["weather"]["gale"] != 0
-    points = loaded.history.teams.groupby("home")["points"].mean()
-    assert rates["home_edge"] == pytest.approx(np.log(points[True] / points[False]) / 2)
     inputs = build_inputs(loaded, LAST, past_roster(loaded.history, LAST))
+    assert inputs.strength.tolist() == [-0.03, 0.03]
     assert (simulate(inputs, 50, np.random.default_rng(0)).score.sum(axis=1) > 0).all()
 
 
@@ -270,6 +287,8 @@ def short_walk(nflverse, monkeypatch):
     monkeypatch.setattr(league, "BOOK_FIT_GAMES", 2)
     monkeypatch.setattr(fit, "KICKOFF_MIN_ROWS", 100)
     monkeypatch.setattr(anchor, "PILOT_SIMS", 100)
+    # A dozen random games part home from away by more than any pilot can be read at.
+    monkeypatch.setattr(anchor, "fit_edge", lambda pilots, gap: 0.0)
     monkeypatch.setattr(
         validate, "simulate_game", lambda *args, **_: simulate_game(*args, n_sims=200)
     )

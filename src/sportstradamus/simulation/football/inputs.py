@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from sportstradamus.simulation import anchor
 from sportstradamus.simulation.football import situation as sit
 from sportstradamus.simulation.football.history import (
     History,
@@ -154,7 +155,7 @@ class League:
             off its games (the ``half_life`` and ``prior`` of every share and multiplier, a
             share's rate by position and rank, ``stale`` and ``same_position``), and
             ``home_edge``: the strength shift a home team plays at, the away team at its
-            negative.
+            negative (``anchor.fit_edge``).
     """
 
     history: History
@@ -246,7 +247,7 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
             for name, pull in TEAM_PULLS.items()
         },
         same_position={name: league["same_position"][stat] for name, stat in SHARES.items()},
-        strength=league["home_edge"] * np.array([-1.0, 1.0]),
+        strength=league["home_edge"] * anchor.EDGE_BY_TEAM,
         playoff=game.playoff,
     )
 

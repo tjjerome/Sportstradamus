@@ -48,6 +48,8 @@ def simulate(inputs: Inputs, n_sims: int, rng: np.random.Generator) -> GameDraws
         score=score,
         first_score=rng.binomial(score, 0.5),
         played=played,
+        # A Poisson score counts at a strength shift higher by exp(shift * score).
+        tilt=score.astype(float),
         scoring=SCORING,
     )
 

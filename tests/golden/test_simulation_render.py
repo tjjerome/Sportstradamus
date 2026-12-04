@@ -44,6 +44,7 @@ def simulated(weights: tuple[float, ...] = (0.25, 0.25, 0.25, 0.25)) -> Simulate
         score=SCORE,
         first_score=SCORE // 2,
         played=PLAYED,
+        tilt=np.zeros(SCORE.shape),
         scoring={},
     )
     return Simulated(draws, np.zeros(2), np.zeros(2), np.zeros(2), np.array(weights))

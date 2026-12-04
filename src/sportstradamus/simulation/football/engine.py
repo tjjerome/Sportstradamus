@@ -131,6 +131,7 @@ def simulate(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) -> G
         score=record.score,
         first_score=record.first_score,
         played=played,
+        tilt=pregame.tilt,
         scoring=plays.SCORING,
     )
 

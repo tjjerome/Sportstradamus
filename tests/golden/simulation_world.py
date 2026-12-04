@@ -113,6 +113,8 @@ class World:
             score=score,
             first_score=score // 2,
             played=np.tile(~np.isin(inputs.players, inputs.sitting), (n_sims, 1)),
+            # A Poisson score counts at a strength shift higher by exp(shift * score).
+            tilt=score.astype(float),
             scoring={},
         )
 

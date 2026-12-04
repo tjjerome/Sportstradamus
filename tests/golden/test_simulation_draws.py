@@ -24,6 +24,7 @@ def _game_draws() -> draws.GameDraws:
         score=np.zeros((6, 2), dtype=np.int16),
         first_score=np.zeros((6, 2), dtype=np.int16),
         played=played,
+        tilt=np.zeros((6, 2)),
         scoring={"fantasy": {"yards": 0.1, "tds": 6.0, "receiving yards": 0.5}},
     )
 

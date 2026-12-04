@@ -27,6 +27,9 @@ class GameDraws:
         first_score: The same at the first segment's end.
         played: (simulations, players) whether the player took the field in that simulated
             game.
+        tilt: (simulations, 2) by team, what a strength shift weighs each simulated game by:
+            a game drawn at one strength is ``exp(shift @ tilt)`` times as likely at a
+            strength ``shift`` higher (``anchor.weigh``).
         scoring: The league's markets that are weighted sums of others, beyond the plain
             sums every league shares (``helpers.combo_props``): fantasy points, by market,
             as points per unit of each market they count.
@@ -42,6 +45,7 @@ class GameDraws:
     score: np.ndarray
     first_score: np.ndarray
     played: np.ndarray
+    tilt: np.ndarray
     scoring: Mapping[str, Mapping[str, float]]
 
 

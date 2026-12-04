@@ -42,7 +42,8 @@ TABLE_PATH = LEAGUES_DIR / "nfl" / "sim_tables.json"
 PLAY_SEASONS = 6
 # Years of games the half-lives, priors and home edge are read off.
 FIT_YEARS = 3
-# Latest games with a closing line the book weight is fitted on; each costs a pilot run.
+# Latest games with a closing line the home edge and the book weight are fitted on; each
+# costs a pilot run.
 BOOK_FIT_GAMES = 256
 # Report statuses that leave a player's game open; any other listed status sits him.
 GAME_TIME_STATUSES = ("Questionable", "Doubtful")
@@ -125,12 +126,13 @@ def fit_tables(
     rates |= fit_pulls(history, rates, since)
     recent = history.teams[history.teams["game_date"] >= since]
     by_side = recent.groupby("home")["points"].mean()
-    rates["home_edge"] = float(np.log(by_side[True] / by_side[False]) / 2)
     rates["play_share"] = _play_shares(history, reports)
     rates["weather"] = weather.fit(history.teams, forecasts)
     plays = fit.fit(pbp, history.positions)
+    # The pilots the edge is read off are run at none.
+    rates["home_edge"] = 0.0
     league = League(history=history, tables=compile_tables(plays), rates=rates)
-    rates["book_weight"] = _book_weight(league, lines)
+    rates |= _strength_fits(league, lines, float(np.log(by_side[True] / by_side[False]) / 2))
     return {
         "fitted": {"through": f"{last:%Y-%m-%d}", "plays": len(pbp)},
         "league": rates,
@@ -222,11 +224,18 @@ def _play_shares(history: History, reports: pd.DataFrame) -> dict:
     }
 
 
-def _book_weight(league: League, lines: pd.DataFrame) -> float:
-    """The weight on the book's team totals under which the latest scores were best foretold.
+def _strength_fits(league: League, lines: pd.DataFrame, gap: float) -> dict[str, float]:
+    """The home edge and the weight on the book's team totals, off pilots of the latest lined games.
 
-    Each game is run as a pilot for the engine's own expectation, beside its closing line
-    (``anchor.fit_book_weight``).
+    Each game is run as a pilot at no home edge. Read at an edge, the pilots say how far it
+    parts home and away points, which gives the edge that parts them as the league's games
+    did (``anchor.fit_edge``). Read at that edge they are the engine's own expectation, set
+    beside each closing line and the score played (``anchor.fit_book_weight``).
+
+    Args:
+        league: The league, its ``home_edge`` at 0.
+        lines: ``closing_lines`` of its games.
+        gap: Half the log of home points over away points in the league's games.
     """
     teams = league.history.teams
     lined = teams[teams["game_id"].isin(lines.index)]
@@ -236,9 +245,17 @@ def _book_weight(league: League, lines: pd.DataFrame) -> float:
             build_inputs(league, game, past_roster(league.history, game)),
             anchor.PILOT_SIMS,
             key_rng(SEED, game.game_id),
-        ).score
-        for game in tqdm(games, desc="NFL book weight", unit="game")
+        )
+        for game in tqdm(games, desc="NFL strength fits", unit="game")
     ]
+    edge = anchor.fit_edge(pilots, gap)
+    weights = [anchor.weigh(pilot.tilt, edge * anchor.EDGE_BY_TEAM) for pilot in pilots]
     ids = [game.game_id for game in games]
     played = lined.pivot(index="game_id", columns="home", values="points").loc[ids].to_numpy()
-    return anchor.fit_book_weight(pilots, lines.loc[ids, ["away", "home"]].to_numpy(), played)
+    book_weight = anchor.fit_book_weight(
+        [pilot.score for pilot in pilots],
+        weights,
+        lines.loc[ids, ["away", "home"]].to_numpy(),
+        played,
+    )
+    return {"home_edge": edge, "book_weight": book_weight}

@@ -50,6 +50,8 @@ class Pregame:
         pass_scale: (keys,) scale on its yards after the catch.
         rush_scale: (keys,) scale on its run yards.
         pass_odds: (keys,) odds it calls a pass.
+        tilt: (games, 2) each team's form above its strength, as a strength shift weighs it
+            (``GameDraws.tilt``).
     """
 
     played: np.ndarray
@@ -66,6 +68,7 @@ class Pregame:
     pass_scale: np.ndarray
     rush_scale: np.ndarray
     pass_odds: np.ndarray
+    tilt: np.ndarray
 
 
 def draw_pregame(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) -> Pregame:
@@ -74,7 +77,8 @@ def draw_pregame(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) 
     team = inputs.team[:n_players]
     active = rng.random((n_sims, n_players)) < inputs.play_chance[:n_players]
     usage = rng.gamma(USAGE_SHAPE, 1 / USAGE_SHAPE, (2, n_sims, n_players))
-    form = inputs.strength + FORM_SD * rng.standard_normal((n_sims, 2))
+    luck = rng.standard_normal((n_sims, 2))
+    form = inputs.strength + FORM_SD * luck
     lean = np.exp(PASS_LEAN_SD * rng.standard_normal((n_sims, 2)))
 
     members = [np.flatnonzero(team == side) for side in (0, 1)]
@@ -144,6 +148,9 @@ def draw_pregame(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) 
         pass_scale=_per_key(np.exp(YARDS_LOAD * form) * inputs.pass_scale_allowed[defense]),
         rush_scale=_per_key(np.exp(YARDS_LOAD * form) * inputs.rush_scale_allowed[defense]),
         pass_odds=_per_key(inputs.pass_odds * lean),
+        # Strength reaches a game through its form alone, and a normal draw ``luck`` spreads
+        # above its mean is exp(shift * luck / spread) times as likely at a mean ``shift`` higher.
+        tilt=(luck / FORM_SD).astype(np.float32),
     )
 
 
