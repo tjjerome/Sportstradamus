@@ -132,7 +132,7 @@ def test_a_games_report_reads_as_its_snapshot_and_stores_nothing(world):
     result = run(*THE_GAME)
 
     assert result.exit_code == 0
-    assert "spread HOM -4.0 (book HOM -4.0)     total 44.0 (book 44.0)" in result.output
+    assert "spread HOM -4.0 (book HOM -4.0)     over/under 44.0 (book 44.0)" in result.output
     assert "simulated afresh, seed 3" in result.output
     assert "as of 2026-12-05 18:20 UTC" in result.output
     # A report is no scoring run: the board's next run must find what its last one left.
@@ -182,14 +182,14 @@ def test_the_stored_report_reads_what_the_board_last_read_and_simulates_nothing(
     standing = run(*THE_GAME[:-2], *at(RUN + HOUR), "--stored").output
 
     assert "stored 12-05 18:20 UTC, its inputs stand" in standing
-    assert "total 44.0 (book 44.0)" in standing and worth(standing) > 9_900
+    assert "over/under 44.0 (book 44.0)" in standing and worth(standing) > 9_900
     # A line that has moved since is met by weighing the stored games, a ruled-out player
     # by nothing: the stored games are read behind their news, and said to be.
     world.quote(EARLY, "HOM", 27.0, RUN + HOUR)
     world.out["home catcher"] = RUN + HOUR
     behind = run(*THE_GAME[:-2], *at(RUN + 2 * HOUR), "--stored").output
     assert "stored 12-05 18:20 UTC, behind its news" in behind
-    assert "total 47.0 (book 47.0)" in behind and worth(behind) < worth(standing)
+    assert "over/under 47.0 (book 47.0)" in behind and worth(behind) < worth(standing)
     assert world.full == simulated
 
 
@@ -272,7 +272,8 @@ def test_a_slate_lists_each_game_of_its_day_and_never_writes_the_store(world):
     )
     home_win = games.weights @ (games.draws.score[:, 1] > games.draws.score[:, 0])
     row = next(line for line in afresh.output.split("\n") if "AWY@HOM" in line)
-    assert row.split() == ["AWY@HOM", "20.0", "24.0", f"{home_win:.1%}", "44.0", "44.0", "afresh"]
+    # The mean scores lie a little over the book's totals: its total is the even line.
+    assert row.split() == ["AWY@HOM", "20.1", "24.1", f"{home_win:.1%}", "44.0", "44.0", "afresh"]
     assert "FAR@NEAR" not in afresh.output and "1 games" in afresh.output
     # The leaders of each headline market, best first; one who sits leads nothing.
     leaders = afresh.output.split("leaders")[1].split("\n")[1:]

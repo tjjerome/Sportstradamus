@@ -10,6 +10,7 @@ import click
 import numpy as np
 from tabulate import tabulate
 
+from sportstradamus.simulation import anchor
 from sportstradamus.simulation.draws import market_values, quantiles, ranked, stat_weights
 from sportstradamus.simulation.run import Simulated
 from sportstradamus.simulation.validate import Past
@@ -120,10 +121,12 @@ def scoreboard(
     tied = f"    tie {level:.1%}" if level >= 0.0005 else ""
     quoted = "no book" if book is None else f"book {_favorite(draws.teams, book)}"
     booked = "" if book is None else f" (book {book.sum():.1f})"
+    # A book's total is the one a game is as likely to go over as under, not its mean.
+    even = anchor.even_line(total, weights)
     lines = [
         f"{away} {points[0]:5.1f}  {weights @ (margin < 0):6.1%}     @     "
         f"{home} {points[1]:5.1f}  {weights @ (margin > 0):6.1%}{tied}",
-        f"spread {_favorite(draws.teams, points)} ({quoted})     total {points.sum():.1f}{booked}",
+        f"spread {_favorite(draws.teams, points)} ({quoted})     over/under {even:.1f}{booked}",
         f"{first}  {away} {early[0]:.1f}  {home} {early[1]:.1f}  total {early.sum():.1f}",
     ]
     if past is not None:

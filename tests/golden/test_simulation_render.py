@@ -201,7 +201,8 @@ def test_a_scoreboard_leaves_out_a_tie_no_game_ended_in_and_a_book_that_quoted_n
 
     assert "tie" not in unbooked and "(no book)" in unbooked and "(book" not in unbooked
     assert "AWY  14.2   25.0%     @     HOM  18.5   75.0%" in unbooked
-    assert "spread HOM -4.2 (book HOM -7.5)     total 32.8 (book 33.5)" in booked
+    # Totals of 16, 28, 30 and 57: as likely over 28.5 as under, though their mean is 32.8.
+    assert "spread HOM -4.2 (book HOM -7.5)     over/under 28.5 (book 33.5)" in booked
     assert "1st half  AWY 6.8  HOM 9.0  total 15.8" in booked
     assert "by 3 25.0%" in booked and "final" not in booked
 
@@ -236,20 +237,26 @@ def test_the_win_chance_is_scored_beside_the_books_on_the_games_it_quoted():
 def test_the_run_is_summed_up_by_game_and_by_how_the_weighing_met_the_book():
     games = pd.DataFrame(
         {
-            "game_id": ["a", "a", "b", "b"],
-            "book": [20.0, 24.0, np.nan, np.nan],
-            "own": [22.0, 23.0, 21.0, 21.0],
-            "mean": [20.0, 24.004, 21.0, 21.0],
-            "effective": [9_000.0, 9_000.0, 10_000.0, 10_000.0],
-            "seconds own": [1.0, 1.0, 3.0, 3.0],
-            "seconds book": [2.0, 2.0, 4.0, 4.0],
-            "seconds read": [0.5, 0.5, 1.5, 1.5],
+            "game_id": ["a", "a", "b", "b", "c", "c"],
+            "side": ["away", "home"] * 3,
+            "book": [20.0, 24.0, np.nan, np.nan, 17.0, 27.0],
+            "own": [22.0, 23.0, 21.0, 21.0, 18.0, 26.0],
+            "mean": [20.3, 24.304, 21.0, 21.0, 17.3, 27.29],
+            "even": [44.01, 44.01, 41.5, 41.5, 43.98, 43.98],
+            "effective": [9_000.0, 9_000.0, 10_000.0, 10_000.0, 9_500.0, 9_500.0],
+            "seconds own": [1.0, 1.0, 3.0, 3.0, 2.0, 2.0],
+            "seconds book": [2.0, 2.0, 4.0, 4.0, 3.0, 3.0],
+            "seconds read": [0.5, 0.5, 1.5, 1.5, 1.0, 1.0],
         }
     )
 
     text = report._run(games)
 
-    assert text.startswith("2 games; seconds a game: 2.00 at the engine's own rating, 3.00 weighed")
-    assert "1.00 read" in text and "largest gap 0.004" in text
-    assert "least 9,000, middle 9,000" in text
-    assert "mean +0.50, mean size 1.50" in text
+    assert text.startswith("3 games; seconds a game: 2.00 at the engine's own rating, 3.00 weighed")
+    assert "1.00 read" in text
+    # The widest miss either way counts, on the games a book quoted.
+    assert "even total against the book's total: largest gap 0.020" in text
+    assert "mean margin against the book's: largest gap 0.010" in text
+    assert "mean total over the book's: +0.60" in text
+    assert "least 9,000, middle 9,250" in text
+    assert "mean +0.25, mean size 1.25" in text

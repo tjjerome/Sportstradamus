@@ -241,7 +241,7 @@ def slate_report(league: str, day: datetime | None, at: datetime | None) -> None
             ]
         )
     )
-    headers = ["game", "away", "home", "home win", "total", "book", ""]
+    headers = ["game", "away", "home", "home win", "over/under", "book", ""]
     click.echo(render.table(headers, rows, texts=1) + "\n")
     best = pd.DataFrame(leaders, columns=["market", "player", "team", "expected"])
     best = best.sort_values("expected", ascending=False).groupby("market", sort=False)
@@ -263,7 +263,10 @@ def _next_day(games: list[Game]) -> pd.Timestamp:
 
 
 def _slate_row(game: Game, simulated: Simulated, book: np.ndarray | None, read: str) -> list[str]:
-    """A slate's line of one game: its mean scores, the home win chance and the totals."""
+    """A slate's line of one game: its mean scores, the home win chance and the totals.
+
+    The simulated total is the one the game is as likely to go over as under, as a book's is.
+    """
     score = simulated.draws.score.astype(int)
     points = simulated.weights @ score
     return [
@@ -271,7 +274,7 @@ def _slate_row(game: Game, simulated: Simulated, book: np.ndarray | None, read: 
         f"{points[0]:.1f}",
         f"{points[1]:.1f}",
         f"{simulated.weights @ (score[:, 1] > score[:, 0]):.1%}",
-        f"{points.sum():.1f}",
+        f"{anchor.even_line(score.sum(axis=1), simulated.weights):.1f}",
         "" if book is None else f"{book.sum():.1f}",
         read,
     ]

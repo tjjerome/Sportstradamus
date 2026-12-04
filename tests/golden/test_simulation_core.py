@@ -309,6 +309,89 @@ def test_reanchoring_weights_meet_the_targets_and_are_even_where_nothing_moved()
     assert 8_000 < anchor.effective_number(moved) < 10_000
 
 
+def test_the_even_line_splits_a_counts_weight_with_each_whole_number_spread_over_its_step():
+    # A quarter at 1, half at 2 and a quarter at 3: as likely over 2 as under, the push split.
+    assert anchor.even_line(np.array([2.0, 1.0, 3.0, 2.0]), np.full(4, 0.25)) == pytest.approx(2.0)
+    # Three quarters at 0: half the weight is reached two thirds of the way through its step.
+    lopsided = anchor.even_line(np.array([10.0, 0.0]), np.array([0.5, 1.5]))
+    assert lopsided == pytest.approx(-0.5 + 0.5 / 0.75)
+    # A half-point line has no push: the weight over 6.5 is the weight above 6.
+    values, weights = np.array([5.0, 6.0, 7.0, 8.0]), np.array([0.2, 0.3, 0.3, 0.2])
+    assert anchor.even_line(values, weights) == pytest.approx(6.5)
+    # With no game between 1 and 4 every line from 1.5 to 3.5 is even: the lowest is read.
+    assert anchor.even_line(np.array([1.0, 4.0]), np.full(2, 0.5)) == pytest.approx(1.5)
+
+
+def test_weighing_to_a_book_sets_its_total_at_the_even_line_and_its_margin_at_the_mean():
+    rng = np.random.default_rng(0)
+    # Scores with a long right tail, as a game's have: the mean total lies over the even one.
+    means = np.array([21.0, 24.0])
+    scores = rng.negative_binomial(4, 4 / (4 + means), (10_000, 2)).astype(float)
+    own, book, total = scores.mean(axis=0), np.array([20.0, 26.0]), scores.sum(axis=1)
+
+    targets, weights = anchor.meet_book(scores, own, book, 1.0)
+    half, half_weights = anchor.meet_book(scores, own, book, 0.5)
+
+    assert weights.sum() == pytest.approx(1.0) and weights @ scores == pytest.approx(targets)
+    assert anchor.even_line(total, weights) == pytest.approx(book.sum(), abs=0.002)
+    assert targets[1] - targets[0] == pytest.approx(book[1] - book[0])
+    assert targets.sum() - book.sum() > 0.5
+    # At half weight the engine's own means are weighed in with the book's totals so lifted.
+    gap = half_weights @ total - anchor.even_line(total, half_weights)
+    assert half == pytest.approx(anchor.target_scores(own, book + gap / 2, 0.5), abs=0.01)
+    assert half_weights @ scores == pytest.approx(half)
+
+
+def test_a_books_totals_are_lifted_to_means_by_half_the_gap_over_the_even_line_each():
+    # A mean of 45.75 over an even line of 41.5: the long game lifts the mean alone.
+    total, weights = np.array([40.0, 41.0, 42.0, 60.0]), np.full(4, 0.25)
+
+    assert anchor.as_means(np.array([20.0, 24.0]), total, weights) == pytest.approx(
+        [22.125, 26.125]
+    )
+
+
+def test_the_book_weight_is_the_one_whose_blend_with_the_lifted_totals_foretells_the_scores():
+    rng = np.random.default_rng(0)
+    means = np.array([[18.0, 26.0], [24.0, 20.0], [21.0, 21.0]])
+    pilots = [rng.negative_binomial(4, 4 / (4 + mean), (2_000, 2)).astype(float) for mean in means]
+    own = np.array([scores.mean(axis=0) for scores in pilots])
+    book = np.array([[24.0, 23.0], [17.0, 27.0], [28.0, 16.0]])
+    alike = np.full(2_000, 1 / 2_000)
+    lifted = np.array(
+        [
+            anchor.as_means(quote, scores.sum(axis=1), alike)
+            for quote, scores in zip(book, pilots, strict=True)
+        ]
+    )
+
+    def weight(played: np.ndarray) -> float:
+        return anchor.fit_book_weight(pilots, book, played)
+
+    assert weight(anchor.target_scores(own, lifted, 0.6)) == pytest.approx(0.6, abs=1e-3)
+    assert weight(lifted) == pytest.approx(1.0, abs=1e-3)
+    assert weight(own) == pytest.approx(0.0, abs=1e-3)
+    # Scores no weight foretells: the one that misses them by the least squares.
+    noise = np.array([[2.0, -3.0], [3.0, -2.0], [-4.0, 3.0]])
+    played = anchor.target_scores(own, lifted, 0.6) + noise
+    tried = np.linspace(0, 1, 1001)
+    missed = [((played - anchor.target_scores(own, lifted, each)) ** 2).sum() for each in tried]
+    assert weight(played) == pytest.approx(tried[np.argmin(missed)], abs=1e-3)
+    assert 0.05 < weight(played) < 0.95
+
+
+def test_a_book_that_agrees_with_games_even_about_their_mean_moves_no_weight():
+    rng = np.random.default_rng(0)
+    apart = rng.poisson(9.0, (5_000, 2)) - rng.poisson(9.0, (5_000, 2))
+    # Every simulated game beside its mirror image: the total is even about its mean.
+    scores = np.array([21.0, 24.0]) + np.concatenate([apart, -apart])
+    own = scores.mean(axis=0)
+
+    targets, weights = anchor.meet_book(scores, own, own, 1.0)
+
+    assert targets == pytest.approx(own) and weights == pytest.approx(np.full(10_000, 1e-4))
+
+
 def test_the_effective_number_of_one_heavy_game_is_one():
     assert anchor.effective_number(np.array([1.0, 0.0, 0.0])) == pytest.approx(1.0)
     assert anchor.effective_number(np.array([2.0, 2.0, 2.0, 2.0])) == pytest.approx(4.0)

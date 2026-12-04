@@ -153,6 +153,8 @@ def test_refit_writes_the_table_a_run_loads(nflverse, monkeypatch):
         ],
     )
     players = gamelog().assign(season=2026)
+    fitted = []
+    monkeypatch.setattr(anchor, "fit_book_weight", lambda *args: fitted.append(args) or 0.75)
 
     league.refit(SimpleNamespace(gamelog=players))
     loaded = league.load(SimpleNamespace(gamelog=players))
@@ -163,7 +165,17 @@ def test_refit_writes_the_table_a_run_loads(nflverse, monkeypatch):
     assert rates["play_share"]["listed"] == {"Questionable": 1.0}
     assert rates["play_share"]["unlisted"][0] == 1.0
     assert rates["play_share"]["last_game"] == [1.0] * TIERS
-    assert 0 <= rates["book_weight"] <= 1
+    # The book weight is fitted on the last games' pilots, each beside its closing totals
+    # and the points played, away then home.
+    (pilots, book, played), points = fitted[0], loaded.history.teams.set_index(["game_id", "home"])
+    assert rates["book_weight"] == 0.75
+    assert [scores.shape for scores in pilots] == [(anchor.PILOT_SIMS, 2)] * 2
+    assert book.tolist() == [[21.0, 24.0]] * 2
+    assert played.tolist() == [
+        [points.at[(game, False), "points"], points.at[(game, True), "points"]]
+        for game in ("g10", "g11")
+    ]
+    assert (played[:, 0] != played[:, 1]).any()
     assert rates["weather"] == pytest.approx(weather.fit(loaded.history.teams, FORECASTS))
     assert rates["weather"]["gale"] != 0
     points = loaded.history.teams.groupby("home")["points"].mean()

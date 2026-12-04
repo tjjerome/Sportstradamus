@@ -241,7 +241,17 @@ def test_a_game_simulated_to_a_book_line_meets_it_and_comes_out_the_same_twice(i
     again = simulate_game(simulate, inputs, GAME, book, 1.0, n_sims=N_SIMS)
 
     assert anchored.strength[0] < 0 < anchored.strength[1]
-    assert anchored.weights @ anchored.draws.score == pytest.approx(book)
+    score = anchored.draws.score
+    assert anchored.weights @ score == pytest.approx(anchored.targets)
+    # The book's total is the one the game is as likely to go over as under.
+    even = anchor.even_line(score.sum(axis=1), anchored.weights)
+    assert even == pytest.approx(book.sum(), abs=0.02)
+    assert anchored.targets[1] - anchored.targets[0] == pytest.approx(book[1] - book[0])
+    # At half weight the engine's own means are weighed in with the book's totals.
+    half = simulate_game(simulate, inputs, GAME, book, 0.5, n_sims=N_SIMS)
+    lifted = anchor.as_means(book, half.draws.score.sum(axis=1), half.weights)
+    assert half.targets == pytest.approx(anchor.target_scores(own, lifted, 0.5), abs=0.05)
+    assert half.weights @ half.draws.score == pytest.approx(half.targets)
     # The solve leaves the weights little to do.
     assert anchor.effective_number(anchored.weights) > 0.8 * N_SIMS
     assert np.array_equal(again.draws.box, anchored.draws.box)

@@ -137,17 +137,23 @@ def _table(summary: pd.DataFrame, keys: int) -> str:
 
 
 def _run(games: pd.DataFrame) -> str:
-    """How the walk ran: its games, the seconds a game took and how the solve met the book."""
+    """How the walk ran: its games, the seconds a game took and how the weights met the book."""
     each = games.drop_duplicates("game_id")
     lined = games.dropna(subset="book")
     seconds = each[["seconds own", "seconds book", "seconds read"]].mean()
-    gap = (lined["mean"] - lined["book"]).abs().max()
+    by_game = lined.groupby("game_id")
+    even = by_game["even"].first() - by_game["book"].sum()
+    over = lined["mean"] - lined["book"]
+    total = over.groupby(lined["game_id"]).sum()
+    margin = over.where(lined["side"] == "home", -over).groupby(lined["game_id"]).sum()
     apart = lined["own"] - lined["book"]
     return (
         f"{len(each):,} games; seconds a game: {seconds['seconds own']:.2f} at the engine's own "
         f"rating, {seconds['seconds book']:.2f} weighed to the book, "
         f"{seconds['seconds read']:.2f} read\n"
-        f"weighed mean score against the book's team total: largest gap {gap:.3f}; "
+        f"weighed games' even total against the book's total: largest gap "
+        f"{even.abs().max():.3f}; mean margin against the book's: largest gap "
+        f"{margin.abs().max():.3f}; mean total over the book's: {total.mean():+.2f}\n"
         f"effective number of games: least {lined['effective'].min():,.0f}, "
         f"middle {lined['effective'].median():,.0f}\n"
         f"the engine's own team total less the book's: mean {apart.mean():+.2f}, "

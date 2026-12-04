@@ -60,9 +60,8 @@ def test_an_offer_reads_the_chance_of_its_side_at_its_line_off_its_games_simulat
     assert stamped.index.tolist() == [7, 3, 5] and stamped.columns.tolist() == simulation.COLS
     assert stamped["Sim Prob"].tolist() == pytest.approx([over, 1 - over, by_carry])
     assert 0.2 < over < 0.8 and (carries == 7).any()
-    assert kept.simulated_at == RUN and games.weights @ kept.draws.score == pytest.approx(
-        [20.0, 24.0]
-    )
+    mean = games.weights @ kept.draws.score
+    assert kept.simulated_at == RUN and mean[1] - mean[0] == pytest.approx(4.0)
 
 
 def test_an_offer_the_simulation_cannot_price_reads_nan(world):

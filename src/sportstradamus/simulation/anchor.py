@@ -1,16 +1,17 @@
 """Meeting the book's game line.
 
 The book's implied team totals set the level of a simulated game; the simulation sets
-everything else. ``solve_strength`` finds the shift on each team's scoring that makes its mean
-score meet its target, before the full simulation. ``reanchor`` then weighs the simulated
-games so the means meet a target exactly: the leftover of the solve, and any move of the line
-since. The weights change which simulated games count for how much, never a probability read
-off them.
+everything else. ``solve_strength`` finds the shift on each team's scoring that brings its
+mean score to the book's total, before the full simulation. ``meet_book`` then weighs the
+simulated games so they meet the book's line as a book states it (as likely over its total
+as under), which takes out the leftover of the solve and any move of the line since. The
+weights change which simulated games count for how much, never a probability read off them.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import numpy as np
+from scipy.optimize import minimize_scalar
 
 # Simulated games of a pilot run: enough to place a team's mean score within about 1 %.
 PILOT_SIMS = 2_000
@@ -32,6 +33,10 @@ STEP_LIMIT = 2.0
 # which it stops; it converges in a handful.
 TILT_STEPS = 25
 TILT_TOLERANCE = 1e-10
+# Rounds of ``meet_book``. The gap between a game's mean total and its even line moves
+# little with the weights: a round leaves a quarter of the miss it found at most, and four
+# land the even line within a hundredth of a point of the book's total.
+LIFT_ROUNDS = 4
 
 
 def target_scores(own: np.ndarray, book: np.ndarray | None, book_weight: float) -> np.ndarray:
@@ -116,6 +121,94 @@ def reanchor(scores: np.ndarray, targets: np.ndarray) -> np.ndarray:
         weights = np.exp(exponent - exponent.max())
         weights /= weights.sum()
     return weights
+
+
+def even_line(values: np.ndarray, weights: np.ndarray) -> float:
+    """The line a whole-number count is as likely to land over as under, a push split.
+
+    Each whole number's weight is spread over the step around it, which prices a half-point
+    line with no push and a whole line with half of it on either side.
+
+    Args:
+        values: (simulations,) whole numbers.
+        weights: (simulations,) their weights.
+    """
+    levels, slot = np.unique(values, return_inverse=True)
+    mass = np.bincount(slot, weights)
+    reached = np.cumsum(mass)
+    half = reached[-1] / 2
+    at = np.searchsorted(reached, half)
+    return float(levels[at] - 0.5 + (half - (reached[at] - mass[at])) / mass[at])
+
+
+def as_means(book: np.ndarray, total: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    """A book's team totals as mean scores.
+
+    A book's total is the line it prices evenly: the game is as likely to go over it as
+    under. A game's total runs further over that line than under it, so its mean lies
+    above, and each team's book total is lifted by half that gap. The margin is left be:
+    played margins lie as far to one side of the book's as to the other.
+
+    Args:
+        book: (2,) the book's implied team totals.
+        total: (simulations,) simulated total scores.
+        weights: (simulations,) their weights, summing to 1.
+    """
+    return book + (weights @ total - even_line(total, weights)) / 2
+
+
+def meet_book(
+    scores: np.ndarray, own: np.ndarray, book: np.ndarray, book_weight: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Target mean scores for a book's team totals, and the weights that meet them.
+
+    The book's totals are read ``as_means`` of the weighted games before ``target_scores``
+    weighs the engine's own expectation in. At full weight on the book the weighted games
+    go over its total as often as under, and their mean margin is the book's.
+
+    Args:
+        scores: (simulations, 2) simulated scores.
+        own: (2,) the engine's mean scores at no strength shift.
+        book: (2,) the book's implied team totals.
+        book_weight: Weight on the book, 0 to 1.
+
+    Returns:
+        The (2,) target mean scores, and the (simulations,) weights under which the
+        simulated games meet them.
+    """
+    total = scores.sum(axis=1)
+    weights = np.full(len(scores), 1 / len(scores))
+    for _ in range(LIFT_ROUNDS):
+        targets = target_scores(own, as_means(book, total, weights), book_weight)
+        weights = reanchor(scores, targets)
+    return targets, weights
+
+
+def fit_book_weight(pilots: Sequence[np.ndarray], book: np.ndarray, played: np.ndarray) -> float:
+    """The weight on the book's team totals under which past scores were best foretold.
+
+    The weight is the one whose blend of the engine's own expectation and the book's totals
+    (``target_scores``, the totals ``as_means`` of each game's pilot) misses the scores
+    played by the least squares.
+
+    Args:
+        pilots: Per game, the (simulations, 2) scores of a pilot run at no strength shift.
+        book: (games, 2) the book's team totals at the close.
+        played: (games, 2) the scores played.
+    """
+    own = np.array([scores.mean(axis=0) for scores in pilots])
+    lifted = np.array(
+        [
+            as_means(quote, scores.sum(axis=1), np.full(len(scores), 1 / len(scores)))
+            for quote, scores in zip(book, pilots, strict=True)
+        ]
+    )
+    found = minimize_scalar(
+        lambda weight: ((played - target_scores(own, lifted, weight)) ** 2).sum(),
+        bounds=(0.0, 1.0),
+        method="bounded",
+    )
+    return float(found.x)
 
 
 def effective_number(weights: np.ndarray) -> float:

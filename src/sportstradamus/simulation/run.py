@@ -32,7 +32,7 @@ class Simulated:
         strength: (2,) the strength shift they were simulated at.
         own: (2,) the engine's mean scores at no shift.
         targets: (2,) the mean scores ``weights`` meets.
-        weights: (simulations,) each simulated game's weight (``anchor.reanchor``).
+        weights: (simulations,) each simulated game's weight (``anchor.meet_book``).
     """
 
     draws: GameDraws
@@ -59,7 +59,7 @@ def simulate_game(
         game: The game; its league, date and teams seed every run.
         book: (2,) the book's implied team totals, away then home; None when no book quotes
             the game, and the engine's own expectation stands.
-        book_weight: Weight on the book in the target (``anchor.target_scores``).
+        book_weight: Weight on the book in the target (``anchor.meet_book``).
         n_sims: Simulated games.
         seed: Another seed draws other games of the same matchup: how far two runs' prices
             lie apart is the simulation's own noise.
@@ -93,9 +93,12 @@ def anchored(
         book_weight: Weight on the book in the target.
     """
     scores = draws.score.astype(float)
-    # With no book the simulated games are their own target, and weigh alike.
-    targets = scores.mean(axis=0) if book is None else anchor.target_scores(own, book, book_weight)
-    weights = anchor.reanchor(scores, targets)
+    if book is None:
+        # With no book the simulated games are their own target, and weigh alike.
+        targets = scores.mean(axis=0)
+        weights = anchor.reanchor(scores, targets)
+    else:
+        targets, weights = anchor.meet_book(scores, own, book, book_weight)
     return Simulated(draws=draws, strength=strength, own=own, targets=targets, weights=weights)
 
 

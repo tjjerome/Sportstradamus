@@ -92,7 +92,7 @@ def market_values(
         draws: The simulated games.
         players: (offers,) index of each offer's player in ``draws.players``.
         weights: ``stat_weights`` of the market.
-        game_weights: (simulations,) weight of each simulated game (``anchor.reanchor``);
+        game_weights: (simulations,) weight of each simulated game (``anchor.meet_book``);
             None weighs them alike.
         first: Read the first segment instead of the full game.
 

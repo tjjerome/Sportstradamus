@@ -13,7 +13,6 @@ import click
 import nflreadpy as nflr
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize_scalar
 from tqdm import tqdm
 
 from sportstradamus.helpers import key_rng
@@ -226,29 +225,20 @@ def _play_shares(history: History, reports: pd.DataFrame) -> dict:
 def _book_weight(league: League, lines: pd.DataFrame) -> float:
     """The weight on the book's team totals under which the latest scores were best foretold.
 
-    Each game is run as a pilot for the engine's own expectation; the weight is the one
-    whose blend of that and the closing line (``anchor.target_scores``) misses the scores
-    played by the least squares.
+    Each game is run as a pilot for the engine's own expectation, beside its closing line
+    (``anchor.fit_book_weight``).
     """
     teams = league.history.teams
     lined = teams[teams["game_id"].isin(lines.index)]
     games = games_of(lined)[-BOOK_FIT_GAMES:]
-    own = np.array(
-        [
-            simulate(
-                build_inputs(league, game, past_roster(league.history, game)),
-                anchor.PILOT_SIMS,
-                key_rng(SEED, game.game_id),
-            ).score.mean(axis=0)
-            for game in tqdm(games, desc="NFL book weight", unit="game")
-        ]
-    )
+    pilots = [
+        simulate(
+            build_inputs(league, game, past_roster(league.history, game)),
+            anchor.PILOT_SIMS,
+            key_rng(SEED, game.game_id),
+        ).score
+        for game in tqdm(games, desc="NFL book weight", unit="game")
+    ]
     ids = [game.game_id for game in games]
     played = lined.pivot(index="game_id", columns="home", values="points").loc[ids].to_numpy()
-    book = lines.loc[ids, ["away", "home"]].to_numpy()
-    found = minimize_scalar(
-        lambda weight: ((played - anchor.target_scores(own, book, weight)) ** 2).sum(),
-        bounds=(0.0, 1.0),
-        method="bounded",
-    )
-    return float(found.x)
+    return anchor.fit_book_weight(pilots, lines.loc[ids, ["away", "home"]].to_numpy(), played)

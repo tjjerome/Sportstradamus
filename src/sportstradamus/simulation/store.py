@@ -2,8 +2,8 @@
 
 One file a game: its simulated box scores, the strength they were simulated at, the engine's
 own mean scores and the ``fingerprint`` of the inputs behind them. The book's line is no part
-of the fingerprint: a line move weighs the stored games anew (``anchor.reanchor``) and leaves
-them be.
+of the fingerprint: a line move weighs the stored games anew (``anchor.meet_book``) and
+leaves them be.
 """
 
 import hashlib

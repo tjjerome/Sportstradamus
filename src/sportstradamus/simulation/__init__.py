@@ -12,7 +12,7 @@ every scoring run inside its time without ever simulating fewer:
   where they changed: a player ruled out or back, new games in the gamelog, a new weekly
   table.
 - A line move changes no input. Each run weighs the stored games to the books' team totals
-  as they now stand (``anchor.reanchor``), and simulates afresh only where so few of them
+  as they now stand (``anchor.meet_book``), and simulates afresh only where so few of them
   would still count that the price would be read off under ``run.EFFECTIVE_FLOOR``.
 - ``reflect`` simulates every game of the days ahead overnight (``prewarm``), and a run
   stops simulating after ``RUN_BUDGET_S``: a game left over is read off its stored games.
