@@ -6,7 +6,6 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from sportstradamus.collectors.tabular import PLAYER_DATA_BASE
 from sportstradamus.simulation import gates, validate
 from sportstradamus.simulation.draws import stat_weights
 from sportstradamus.simulation.football import plays, usage
@@ -14,20 +13,20 @@ from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.history import (
     History,
     games_of,
+    listed_roster,
     load_history,
     past_roster,
 )
 from sportstradamus.simulation.football.inputs import build_inputs
 from sportstradamus.simulation.football.league import (
     PLAY_SEASONS,
-    REPORT_COLUMNS,
     as_league,
     closing_lines,
     fit_tables,
     load_plays,
+    official_reports,
 )
 from sportstradamus.simulation.inputs import Game
-from sportstradamus.stats.availability import stored_lists
 from sportstradamus.training.markets import ALL_MARKETS
 
 FIRST_HALF_QUARTERS = 2
@@ -40,7 +39,9 @@ MARKS = {
 _STATS = list(plays.STATS)
 
 
-def walk(seasons: Sequence[int], gamelog: pd.DataFrame) -> dict[str, pd.DataFrame]:
+def walk(
+    seasons: Sequence[int], gamelog: pd.DataFrame, listed: bool = False
+) -> dict[str, pd.DataFrame]:
     """Replay every stored game of ``seasons``, each season on tables fitted before it.
 
     A game's roster is who appeared in it (``history.past_roster``) and its line the
@@ -49,6 +50,10 @@ def walk(seasons: Sequence[int], gamelog: pd.DataFrame) -> dict[str, pd.DataFram
     Args:
         seasons: The seasons to score.
         gamelog: The gamelog (``history.load_history``).
+        listed: Replay each game on the roster its week's injury report implied
+            (``history.listed_roster``), which a run before the game could know, in place
+            of who went on to appear. The gap between the two walks is what not knowing
+            the inactive list costs.
 
     Returns:
         ``validate.replay``'s frames over every game, the players' with ``MeanYr``.
@@ -57,7 +62,9 @@ def walk(seasons: Sequence[int], gamelog: pd.DataFrame) -> dict[str, pd.DataFram
     history = load_history(periodlog, period_scores, fielded, gamelog)
     markets = list(ALL_MARKETS["NFL"])
     lines = closing_lines(list(range(usage.FIRST_SEASON, max(seasons) + 1)))
-    reports = stored_lists("NFL", PLAYER_DATA_BASE, REPORT_COLUMNS)
+    reports = official_reports()
+    week = history.teams[["season", "week", "team", "game_id"]]
+    named = dict(tuple(reports.merge(week, on=["season", "week", "team"]).groupby("game_id")))
     opener = history.teams.loc[history.teams["season"] == min(seasons), "game_date"].min()
     offers = dict(tuple(gates.posted_lines("NFL", markets, opener).groupby("Date")))
     touches = dict(
@@ -77,13 +84,17 @@ def walk(seasons: Sequence[int], gamelog: pd.DataFrame) -> dict[str, pd.DataFram
         league = as_league(history, table)
         games = games_of(history.teams[history.teams["season"] == season])
         for game in tqdm(games, desc=f"NFL {season}", unit="game"):
-            roster = past_roster(history, game)
+            appeared = past_roster(history, game)
+            roster = appeared
+            if listed:
+                report = named.get(game.game_id, reports.iloc[:0])
+                roster = listed_roster(history, game, report, league.rates["play_share"])
             inputs = build_inputs(league, game, roster)
             posted = offers.get(f"{game.date:%Y-%m-%d}", pd.DataFrame(columns=["Player"]))
             past = _past(
                 game,
                 inputs.players,
-                roster.loc[roster["play_chance"] > 0, "name"],
+                appeared.loc[appeared["play_chance"] > 0, "name"],
                 touches[game.game_id],
                 points[game.game_id],
                 lines.reindex([game.game_id]).iloc[0],

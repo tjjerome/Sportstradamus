@@ -1,15 +1,21 @@
 """Football's usage summary, history and game inputs, on made-up play-by-play."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
 import pytest
 
+from sportstradamus.helpers.io import write_capture_parquet
+from sportstradamus.simulation import inputs as run_inputs
 from sportstradamus.simulation import roster
-from sportstradamus.simulation.football import fit, pregame, priors, usage
+from sportstradamus.simulation.football import fit, live, pregame, priors, usage
 from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.history import (
+    History,
     baselines,
     games_of,
+    listed_roster,
     load_history,
     past_roster,
 )
@@ -37,6 +43,13 @@ from tests.golden.simulation_plays import (
 # The last made-up game: each team's first quarterback has sat for the two before it.
 LAST = Game("NFL", "g39", game_date(39), 2026, "AWY", "HOM")
 HOME_EDGE = 0.05
+# A run the day before the last game, and how often a listed player then plays.
+RUN = LAST.date - pd.Timedelta(hours=6)
+PLAY_SHARE = {
+    "listed": {"Questionable": 0.7, "Doubtful": 0.02},
+    "unlisted": [0.9, 0.3, 0.1, 0.05, 0.02],
+}
+REPORT = pd.DataFrame(columns=["team", "player id", "status"])
 
 
 @pytest.fixture(scope="module")
@@ -169,22 +182,6 @@ def test_baselines_split_a_teams_targets_by_position_and_the_unlisted(history):
     assert share["QB"] == 0
 
 
-def test_recent_players_leaves_out_one_who_has_since_played_elsewhere():
-    first, second = game_date(0), game_date(1)
-    appearances = pd.DataFrame(
-        {
-            "game_id": ["a", "a", "b", "b"],
-            "game_date": [first, first, second, second],
-            "team": ["AWY", "AWY", "AWY", "HOM"],
-            "player id": ["stays", "traded", "stays", "traded"],
-        }
-    )
-
-    assert roster.recent_players(appearances, "AWY", game_date(2), games=2) == ["stays"]
-    assert roster.recent_players(appearances, "HOM", game_date(2), games=2) == ["traded"]
-    assert roster.recent_players(appearances, "AWY", second, games=2) == ["stays", "traded"]
-
-
 def test_a_past_roster_sits_a_recent_player_who_did_not_appear(history):
     listed = roster.past(history.players, LAST, games=6).set_index("player id")
     longer_gone = roster.past(history.players, LAST, games=2)
@@ -200,6 +197,102 @@ def test_a_past_roster_names_the_quarterback_who_started(history):
 
     assert listed.index[listed["starter"]].tolist() == ["AWY-QB2", "HOM-QB2"]
     assert listed.loc["HOM-WR", ["name", "position"]].tolist() == ["HOM WR", "WR"]
+
+
+def test_a_listed_roster_starts_the_latest_starter_the_report_leaves_a_chance(history):
+    # Each second quarterback started the last two games; the first has been two games gone.
+    def starters(*report: tuple[str, str, str]) -> list[str]:
+        rows = pd.DataFrame(report, columns=["team", "player id", "status"])
+        listed = listed_roster(history, LAST, rows, PLAY_SHARE)
+        return listed.loc[listed["starter"], "player id"].tolist()
+
+    listed = listed_roster(history, LAST, REPORT.iloc[:0], PLAY_SHARE).set_index("player id")
+
+    assert listed.loc["HOM-WR", ["name", "position", "side"]].tolist() == ["HOM WR", "WR", 1]
+    assert listed.loc[["AWY-QB", "AWY-QB2"], "play_chance"].tolist() == [0.1, 0.9]
+    assert starters() == ["AWY-QB2", "HOM-QB2"]
+    assert starters(("AWY", "AWY-QB2", "Questionable")) == ["AWY-QB2", "HOM-QB2"]
+    assert starters(("AWY", "AWY-QB2", "Out")) == ["AWY-QB", "HOM-QB2"]
+    assert starters(("AWY", "AWY-QB2", "Out"), ("AWY", "AWY-QB", "Out")) == ["HOM-QB2"]
+
+
+def test_the_starter_is_the_quarterback_who_started_last_not_first():
+    # One quarterback starts the first and fourth weeks, the other the two between.
+    players = pd.DataFrame(
+        {
+            "game_id": [f"g{week}" for week in range(4) for _ in range(2)],
+            "game_date": [game_date(week) for week in range(4) for _ in range(2)],
+            "team": "HOM",
+            "player id": ["opener", "reliever"] * 4,
+            "starts": [1, 0, 0, 1, 0, 1, 1, 0],
+        }
+    )
+    names = pd.Series({"opener": "Opener", "reliever": "Reliever"})
+    history = History(players, None, names, names.map(lambda name: "QB"))
+
+    def starter(week: int) -> list[str]:
+        game = Game("NFL", f"g{week}", game_date(week), 2026, "AWY", "HOM")
+        listed = listed_roster(history, game, REPORT, PLAY_SHARE)
+        return listed.loc[listed["starter"], "player id"].tolist()
+
+    assert starter(4) == ["opener"]
+    # A run before the fourth week has not seen who starts it.
+    assert starter(3) == ["reliever"]
+
+
+@pytest.fixture
+def captures(tmp_path, monkeypatch, league):
+    """Three captured reports, the middle one the newest a run at ``RUN`` reads."""
+    monkeypatch.setattr(run_inputs, "INJURY_CAPTURE_DIR", tmp_path)
+    # The report's own code for the away team.
+    monkeypatch.setitem(usage.TEAM_CODES, "AWAY", "AWY")
+    for hours, rows in (
+        (-30, [("AWAY", "AWY TE", "Out")]),
+        (
+            -2,
+            [
+                ("AWAY", "Awy Wr Jr.", "Out"),
+                ("HOM", "AWY RB", "Out"),
+                ("HOM", "HOM TE", "Doubtful"),
+            ],
+        ),
+        (3, [("AWAY", "AWY RB", "Out")]),
+    ):
+        report = pd.DataFrame(rows, columns=["team", "name", "status"])
+        write_capture_parquet(report, tmp_path / "NFL", RUN + pd.Timedelta(hours=hours))
+    table = league.rates | {"play_share": PLAY_SHARE}
+    return League(league.history, league.tables, table)
+
+
+def test_live_inputs_seat_each_player_by_the_report_of_his_own_team_as_of_the_run(captures):
+    built = live.inputs(captures, LAST, RUN)
+    chance = dict(zip(built.players, built.play_chance, strict=False))
+
+    # The receiver is out under the report's code for his team and its spelling of his name.
+    assert chance["AWY WR"] == 0
+    # The back is named by the other team's report alone, and by his own only after the run.
+    assert chance["AWY RB"] == 0.9
+    assert chance["AWY TE"] == 0.9
+    assert chance["HOM TE"] == PLAY_SHARE["listed"]["Doubtful"]
+    assert built.players[built.quarterbacks[0][0]] == "AWY QB2"
+
+
+def test_the_seasons_games_are_the_schedules_rows_played_or_not():
+    schedule = pd.DataFrame(
+        {
+            "game_id": ["2026_13_KC_BUF", "2026_19_LA_SEA"],
+            "season": [2026, 2026],
+            "game_type": ["REG", "WC"],
+            "gameday": ["2026-12-06", "2027-01-16"],
+            "away_team": ["KC", "LAR"],
+            "home_team": ["BUF", "SEA"],
+        }
+    )
+
+    assert live.games(SimpleNamespace(schedule=schedule)) == [
+        Game("NFL", "2026_13_KC_BUF", pd.Timestamp("2026-12-06"), 2026, "KC", "BUF"),
+        Game("NFL", "2026_19_LA_SEA", pd.Timestamp("2027-01-16"), 2026, "LAR", "SEA", True),
+    ]
 
 
 def test_the_games_of_a_history_are_its_home_rows_in_date_order(history):

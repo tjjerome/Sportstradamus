@@ -1,5 +1,6 @@
 """NFL usage by game, as the inputs read it, and the league rates it is measured against."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import numpy as np
@@ -14,9 +15,10 @@ GAME = ["game_id", "game_date", "season", "week", "season_type"]
 SHARED = ["targets", "red zone targets", "designed carries", "red zone carries"]
 # Team counts each player row also carries, to read his catches beside his passer's.
 TEAM_TOTALS = [*SHARED, "aimed attempts", "completions", "expected completions"]
-# A player who sat counts as absent, his share handed to those who played, while he was part
-# of one of his team's last few games; longer gone, the others' own shares already show it.
-RECENT_GAMES = 4
+# A roster lists a player while he was part of one of his team's last few games: one who
+# sits is absent, his share handed to those who play, and longer gone the others' own shares
+# already show it. Five reach a player back from injured reserve, who has missed four.
+RECENT_GAMES = 5
 # What a defense allowed is what the offense it faced did.
 ALLOWED = [
     "aimed attempts", "completions", "expected completions", "attempts", "interceptions",
@@ -108,6 +110,33 @@ def past_roster(history: History, game: Game) -> pd.DataFrame:
         name=listed["player id"].map(history.names),
         position=listed["player id"].map(history.positions),
         starter=listed["player id"].isin(started),
+    )
+
+
+def listed_roster(
+    history: History, game: Game, report: pd.DataFrame, play_share: Mapping
+) -> pd.DataFrame:
+    """The roster a run before the game can know, as ``inputs.build_inputs`` reads one.
+
+    ``roster.listed`` of the game, with each player's name and position. A team's starter
+    is the quarterback who started most lately among those the report leaves a chance to
+    play.
+
+    Args:
+        history: The usage history.
+        game: The game.
+        report: The injury report: ``team``, ``player id`` and ``status``.
+        play_share: The league's ``play_share`` (``league._play_shares``).
+    """
+    listed = roster.listed(history.players, game, report, play_share)
+    earlier = history.players[history.players["game_date"] < game.date]
+    started = earlier[earlier["starts"] > 0].drop_duplicates("player id", keep="last")
+    last_start = listed["player id"].map(started.set_index("player id")["game_date"])
+    last_start = last_start.where(listed["play_chance"] > 0)
+    return listed.assign(
+        name=listed["player id"].map(history.names),
+        position=listed["player id"].map(history.positions),
+        starter=last_start == last_start.groupby(listed["side"]).transform("max"),
     )
 
 

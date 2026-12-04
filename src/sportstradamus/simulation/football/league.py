@@ -46,7 +46,7 @@ FIT_YEARS = 3
 BOOK_FIT_GAMES = 256
 # Report statuses that leave a player's game open; any other listed status sits him.
 GAME_TIME_STATUSES = ("Questionable", "Doubtful")
-# What the fit reads of the NFL's stored weekly injury reports.
+# What a reader takes of the NFL's stored weekly injury reports.
 REPORT_COLUMNS = ["season", "week", "team", "gsis_id", "report_status"]
 
 
@@ -70,8 +70,7 @@ def refit(stat_data: Stats) -> None:
     history = load_history(*usage.read_store(), stat_data.gamelog)
     seasons = list(range(season - PLAY_SEASONS + 1, season + 1))
     pbp = load_plays(seasons)
-    reports = stored_lists("NFL", PLAYER_DATA_BASE, REPORT_COLUMNS)
-    table = fit_tables(pbp, history, closing_lines(seasons), reports)
+    table = fit_tables(pbp, history, closing_lines(seasons), official_reports())
     _atomic_write_json(table, TABLE_PATH)
     rates = table["league"]
     click.echo(
@@ -99,7 +98,7 @@ def fit_tables(
         pbp: nflverse play-by-play, ``fit.COLUMNS``.
         history: The usage history; a validation cuts it, and ``pbp``, at a date.
         lines: ``closing_lines`` of the history's games.
-        reports: ``REPORT_COLUMNS`` of the NFL's stored injury reports.
+        reports: ``official_reports`` of its seasons.
     """
     last = history.players["game_date"].max()
     since = last - pd.DateOffset(years=FIT_YEARS)
@@ -140,28 +139,58 @@ def closing_lines(seasons: list[int]) -> pd.DataFrame:
     )
 
 
-def _play_shares(history: History, reports: pd.DataFrame) -> dict[str, float]:
-    """Share of his games a player listed questionable, or doubtful, went on to play.
+def official_reports() -> pd.DataFrame:
+    """The NFL's stored weekly injury reports, under the history's team codes and player ids.
 
-    A listing counts where the player took the field in one of his team's last
-    ``RECENT_GAMES`` games: the roster lists nobody else.
+    Returns:
+        ``season``, ``week``, ``team``, ``player id`` and ``status``: None for a player a
+        report names without one, as it does one limited in practice and cleared to play.
+    """
+    reports = stored_lists("NFL", PLAYER_DATA_BASE, REPORT_COLUMNS)
+    return reports.assign(team=reports["team"].replace(usage.TEAM_CODES)).rename(
+        columns={"gsis_id": "player id", "report_status": "status"}
+    )
+
+
+def _play_shares(history: History, reports: pd.DataFrame) -> dict:
+    """How often a player a roster lists went on to play, by what the report said of him.
+
+    A player counts toward each of his team's next ``RECENT_GAMES`` games after one he took
+    the field in, until he does so for another team: the games ``roster.listed`` lists him
+    for. Only games of the seasons ``reports`` hold count.
+
+    Returns:
+        ``listed``: by game-time status, the share who played. ``unlisted``: the same for
+        the players no report gave a status, by ``roster.games_since``, 1 first; 0 where
+        nobody has been that long gone.
     """
     slot = ["season", "week", "team"]
     teams = history.teams
-    numbered = teams[slot].assign(number=teams.groupby("team").cumcount())
-    fielded = history.players.merge(numbered, on=slot)[["player id", "team", "number"]]
-    listed = reports[reports["report_status"].isin(GAME_TIME_STATUSES)]
-    listed = listed.assign(team=listed["team"].replace(usage.TEAM_CODES)).merge(numbered, on=slot)
-    near = listed.merge(
-        fielded, left_on=["gsis_id", "team"], right_on=["player id", "team"], suffixes=("", " of")
+    numbered = teams[[*slot, "game_date"]].assign(number=teams.groupby("team").cumcount())
+    fielded = history.players[[*slot, "player id"]].merge(numbered, on=slot)
+    following = fielded.groupby("player id")[["team", "game_date"]].shift(-1)
+    fielded = fielded.assign(next_team=following["team"], next_date=following["game_date"])
+    ahead = pd.concat(
+        [
+            fielded.assign(number=fielded["number"] + since, since=since)
+            for since in range(1, RECENT_GAMES + 1)
+        ]
+    ).drop(columns=["season", "week", "game_date"])
+    # His latest game for the team is the one fewest games back.
+    ahead = ahead.sort_values("since").drop_duplicates(["player id", "team", "number"])
+    listed = ahead.merge(numbered, on=["team", "number"])
+    moved = (listed["next_team"] != listed["team"]) & (listed["next_date"] < listed["game_date"])
+    listed = listed[~moved & listed["season"].isin(reports["season"])].merge(
+        reports.drop_duplicates([*slot, "player id"]), on=[*slot, "player id"], how="left"
     )
-    back = near["number"] - near["number of"]
-    listing = (
-        near.assign(played=back == 0, recent=back.between(1, RECENT_GAMES))
-        .groupby([*slot, "gsis_id", "report_status"], as_index=False)[["played", "recent"]]
-        .any()
-    )
-    return listing[listing["recent"]].groupby("report_status")["played"].mean().to_dict()
+    again = fielded.set_index(["player id", "team", "number"]).index
+    listed["played"] = listed.set_index(["player id", "team", "number"]).index.isin(again)
+    named = listed[listed["status"].isin(GAME_TIME_STATUSES)]
+    unnamed = listed[listed["status"].isna()].groupby("since")["played"].mean()
+    return {
+        "listed": named.groupby("status")["played"].mean().to_dict(),
+        "unlisted": unnamed.reindex(range(1, RECENT_GAMES + 1), fill_value=0.0).tolist(),
+    }
 
 
 def _book_weight(league: League, lines: pd.DataFrame) -> float:

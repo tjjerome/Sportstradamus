@@ -112,7 +112,8 @@ def test_refit_writes_the_table_a_run_loads(nflverse, monkeypatch, tmp_path):
     rates = loaded.rates
     assert nflverse == [2026, 2026]
     # The receiver plays every week; the second quarterback has yet to take a snap.
-    assert rates["play_share"] == {"Questionable": 1.0}
+    assert rates["play_share"]["listed"] == {"Questionable": 1.0}
+    assert rates["play_share"]["unlisted"][0] == 1.0
     assert 0 <= rates["book_weight"] <= 1
     points = loaded.history.teams.groupby("home")["points"].mean()
     assert rates["home_edge"] == pytest.approx(np.log(points[True] / points[False]) / 2)
@@ -120,39 +121,47 @@ def test_refit_writes_the_table_a_run_loads(nflverse, monkeypatch, tmp_path):
     assert (simulate(inputs, 50, np.random.default_rng(0)).score.sum(axis=1) > 0).all()
 
 
-def test_a_listing_counts_for_a_player_who_took_the_field_of_late():
-    # Five weeks of one team. Two regulars and a reserve are questionable for the fifth and
-    # only the first regular plays it; a third regular is doubtful and sits.
+def test_play_shares_count_who_played_by_status_and_unlisted_by_games_since_his_last():
+    # Six weeks of one team. For the fifth, two regulars and a reserve are questionable and
+    # only the first regular plays; a third regular is doubtful and sits. The rest of each
+    # week's recent players go unlisted.
     fielded = {
         "plays": [1, 2, 3, 4, 5],
         "sits": [1, 2, 3, 4],
-        "reserve": [3],
         "doubtful": [1, 2, 3, 4],
+        "reserve": [3],
+        "gone": [1, 6],
+        "returns": [1, 4],
+        "back": [2, 4],
+        "moved": [1, 2],
     }
-    players = pd.DataFrame(
-        [
-            {"season": 2026, "week": week, "team": "LAR", "player id": player}
-            for player, weeks in fielded.items()
-            for week in weeks
-        ]
-    )
-    teams = pd.DataFrame({"season": 2026, "week": range(1, 6), "team": "LAR"})
+    played = [("LAR", player, week) for player, weeks in fielded.items() for week in weeks]
+    # The week after his last for the team he plays for another, and is its player from then.
+    played.append(("SEA", "moved", 3))
+    players = pd.DataFrame(played, columns=["team", "player id", "week"]).assign(season=2026)
+    players["game_date"] = [game_date(week) for week in players["week"]]
+    players = players.sort_values("game_date", kind="stable", ignore_index=True)
+    teams = players.drop(columns="player id").drop_duplicates(ignore_index=True)
     listed = ["plays", "sits", "reserve", "unseen", "doubtful"]
     reports = pd.DataFrame(
         {
             "season": 2026,
             "week": 5,
-            # nflverse's code for the team.
-            "team": "LA",
-            "gsis_id": listed,
-            "report_status": ["Questionable"] * 4 + ["Doubtful"],
+            "team": "LAR",
+            "player id": listed,
+            "status": ["Questionable"] * 4 + ["Doubtful"],
         }
     )
 
     shares = league._play_shares(History(players, teams, None, None), reports)
 
     # The regulars and the reserve were on the field of late; nobody has seen the fourth.
-    assert shares == pytest.approx({"Questionable": 1 / 3, "Doubtful": 0.0})
+    assert shares["listed"] == pytest.approx({"Questionable": 1 / 3, "Doubtful": 0.0})
+    # One game on: 4 of 6 played the second week, 3 of 5 the third (the player who moved
+    # still counts there), 3 of 4 the fourth, neither of 2 the fifth, nor the 1 the sixth.
+    # Two games on: none of 2, then the 1 who is back (the player who moved is no longer his
+    # old team's), then none of 4. Only the player five games gone plays the sixth week.
+    assert shares["unlisted"] == pytest.approx([10 / 18, 1 / 7, 1 / 3, 0.0, 1.0])
 
 
 def test_a_home_favorites_implied_total_is_the_higher(nflverse, monkeypatch):
@@ -175,15 +184,17 @@ def test_a_home_favorites_implied_total_is_the_higher(nflverse, monkeypatch):
     assert lines.at["lined", "home_win"] == pytest.approx((8 / 13) / (8 / 13 + 5 / 12))
 
 
-def test_the_walk_replays_a_season_on_a_table_fitted_on_the_seasons_before_it(
-    nflverse, monkeypatch, tmp_path
-):
+@pytest.fixture
+def short_walk(nflverse, monkeypatch):
+    """The walk cut to its wiring: a season's last two games at a few simulated games each.
+
+    Returns:
+        The seasons whose play-by-play was asked for, in order.
+    """
     monkeypatch.setattr(usage, "FIRST_SEASON", 2025)
     monkeypatch.setattr(walk, "PLAY_SEASONS", 1)
     monkeypatch.setattr(league, "BOOK_FIT_GAMES", 2)
     monkeypatch.setattr(fit, "KICKOFF_MIN_ROWS", 100)
-    monkeypatch.setattr(walk, "PLAYER_DATA_BASE", tmp_path)
-    # Two games at a few simulated games each: the walk's wiring, not its numbers.
     monkeypatch.setattr(anchor, "PILOT_SIMS", 100)
     monkeypatch.setattr(walk, "games_of", lambda teams: games_of(teams)[-2:])
     monkeypatch.setattr(
@@ -201,11 +212,14 @@ def test_the_walk_replays_a_season_on_a_table_fitted_on_the_seasons_before_it(
     )
     monkeypatch.setattr(gates, "posted_lines", lambda league, markets, since: posted)
     usage.update(2026)
+    return nflverse
 
+
+def test_the_walk_replays_a_season_on_a_table_fitted_on_the_seasons_before_it(short_walk):
     frames = walk.walk([2026], gamelog())
 
     # The store read both seasons; the play tables then read 2025 alone.
-    assert nflverse == [2025, 2026, 2025]
+    assert short_walk == [2025, 2026, 2025]
     assert set(frames) == {"lines", "players", "posted", "games"}
     assert frames["games"]["game_id"].tolist() == ["g10", "g10", "g11", "g11"]
     assert frames["games"]["book"].tolist() == [21.0, 24.0] * 2
@@ -214,6 +228,61 @@ def test_the_walk_replays_a_season_on_a_table_fitted_on_the_seasons_before_it(
     receiver = frames["players"][frames["players"]["Player"] == "HOM WR"]
     assert set(receiver["market"]) == set(walk.ALL_MARKETS["NFL"])
     assert receiver["MeanYr"].notna().all()
+
+
+def test_a_listed_walk_replays_each_game_on_the_roster_its_weeks_report_implied(
+    short_walk, tmp_path
+):
+    reports = pd.DataFrame(
+        [
+            # A season earlier: where the table learns how often a roster's players play.
+            (2025, 3, "AWY", "AWY-TE", "Questionable"),
+            (2026, GAMES, "HOM", "HOM-WR", "Out"),
+            (2026, GAMES - 1, "HOM", "HOM-TE", "Out"),
+        ],
+        columns=league.REPORT_COLUMNS,
+    )
+    (tmp_path / "NFL" / "injuries").mkdir(parents=True)
+    reports.to_parquet(tmp_path / "NFL" / "injuries" / "2026.parquet")
+
+    frames = walk.walk([2026], gamelog(), listed=True)
+
+    # Ruled out of the last game, the receiver is simulated sitting it out, so his line goes
+    # unpriced. He went on to play, and the frames still hold what he did.
+    (line,) = frames["posted"].to_dict("records")
+    assert line["Player"] == "HOM WR" and line["Result"] == 55.0 and np.isnan(line["P"])
+    targets = frames["players"].query("market == 'targets' and segment == 'full'")
+    simulated = targets.set_index(["game_id", "Player"])["EV"]
+    assert np.isnan(simulated["g11", "HOM WR"]) and simulated["g10", "HOM WR"] > 0
+    # Each game reads the report of its own week.
+    assert np.isnan(simulated["g10", "HOM TE"]) and simulated["g11", "HOM TE"] > 0
+    # A player no report names plays as those unlisted a season earlier did: every week.
+    assert simulated["g11", "AWY WR"] > 0
+
+
+def test_the_official_reports_carry_the_historys_team_codes_and_player_ids(tmp_path, monkeypatch):
+    monkeypatch.setattr(league, "PLAYER_DATA_BASE", tmp_path)
+    (tmp_path / "NFL" / "injuries").mkdir(parents=True)
+    stored = pd.DataFrame(
+        {
+            "season": 2026,
+            "week": 5,
+            # nflverse's code for the Rams.
+            "team": ["LA", "SEA"],
+            "gsis_id": ["00-1", "00-2"],
+            "report_status": ["Out", None],
+            "full_name": "a column no reader asks for",
+        }
+    )
+    stored.to_parquet(tmp_path / "NFL" / "injuries" / "2026.parquet")
+
+    assert league.official_reports().to_dict("list") == {
+        "season": [2026, 2026],
+        "week": [5, 5],
+        "team": ["LAR", "SEA"],
+        "player id": ["00-1", "00-2"],
+        "status": ["Out", None],
+    }
 
 
 def test_a_played_game_is_laid_out_in_the_simulations_player_order():

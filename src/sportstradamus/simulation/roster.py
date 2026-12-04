@@ -1,28 +1,35 @@
 """Who is listed for a game, and how likely each is to play."""
 
+from collections.abc import Mapping
+
+import numpy as np
 import pandas as pd
 
 from sportstradamus.simulation.inputs import Game
 
 
-def recent_players(appearances: pd.DataFrame, team: str, date: pd.Timestamp, games: int) -> list:
-    """Players who appeared for ``team`` in its last ``games`` games before ``date``.
+def games_since(appearances: pd.DataFrame, team: str, date: pd.Timestamp, games: int) -> pd.Series:
+    """By player, how many of ``team``'s games it is since his last, the one on ``date`` included.
 
-    A player who has since appeared for another team is left out: he was traded or cut.
+    1 for a player in its last game before ``date``, 2 for one who sat that game out. A
+    player whose last game was for another team is left out: he was traded or cut.
 
     Args:
         appearances: One row per player and game: ``game_id``, ``game_date``, ``team`` and
             ``player id``, oldest first.
         team: The team's code.
         date: Only games before this count.
-        games: How many of the team's latest games to look back over.
+        games: The most a listed player may read; one longer gone is left out.
+
+    Returns:
+        The count by ``player id``.
     """
     earlier = appearances[appearances["game_date"] < date]
-    of_team = earlier[earlier["team"] == team]
-    window = of_team.drop_duplicates("game_id", keep="last")["game_id"].tail(games)
-    seen = of_team.loc[of_team["game_id"].isin(window), "player id"].unique()
-    latest = earlier[earlier["player id"].isin(seen)].drop_duplicates("player id", keep="last")
-    return latest.loc[latest["team"] == team, "player id"].tolist()
+    latest = earlier.drop_duplicates("player id", keep="last")
+    latest = latest[latest["team"] == team]
+    played = earlier.loc[earlier["team"] == team, "game_date"].drop_duplicates().to_numpy()
+    since = (played[None, :] > latest["game_date"].to_numpy()[:, None]).sum(axis=1) + 1
+    return pd.Series(since, latest["player id"].to_numpy())[since <= games]
 
 
 def past(appearances: pd.DataFrame, game: Game, games: int) -> pd.DataFrame:
@@ -39,13 +46,55 @@ def past(appearances: pd.DataFrame, game: Game, games: int) -> pd.DataFrame:
     sides = []
     for side, team in enumerate((game.away, game.home)):
         appeared = played.loc[played["team"] == team, "player id"]
-        sat = set(recent_players(appearances, team, game.date, games)) - set(appeared)
+        sat = set(games_since(appearances, team, game.date, games).index) - set(appeared)
         sides.append(
             pd.DataFrame(
                 {
                     "player id": [*appeared, *sorted(sat)],
                     "side": side,
                     "play_chance": [1.0] * len(appeared) + [0.0] * len(sat),
+                }
+            )
+        )
+    return pd.concat(sides, ignore_index=True)
+
+
+def listed(
+    appearances: pd.DataFrame, game: Game, report: pd.DataFrame, play_share: Mapping
+) -> pd.DataFrame:
+    """The roster a run before the game can know: who played of late, and what the report says.
+
+    A player the report names plays at the share players of his status went on to play, and
+    not at all under a status that leaves no game open. One it does not name plays at the
+    share of unlisted players as many of their team's games on from their last: most of
+    those in its last game, and few of those who have missed one since, who have mostly left
+    the active roster without a report saying so.
+
+    Args:
+        appearances: As ``games_since`` reads them.
+        game: The game.
+        report: The injury report: ``team``, ``player id`` and ``status``. A row counts for
+            the player of that id on that team.
+        play_share: ``listed``, the share who played by status; ``unlisted``, the same for
+            players no report named by ``games_since``, 1 first. Its length is how far back
+            the roster looks.
+
+    Returns:
+        ``player id``, ``side`` (0 away, 1 home) and ``play_chance``.
+    """
+    unlisted = np.asarray(play_share["unlisted"])
+    status = report.drop_duplicates(["team", "player id"]).set_index(["team", "player id"])
+    sides = []
+    for side, team in enumerate((game.away, game.home)):
+        since = games_since(appearances, team, game.date, len(unlisted))
+        named = status["status"].reindex([(team, player) for player in since.index])
+        chance = named.map(play_share["listed"]).fillna(0.0)
+        sides.append(
+            pd.DataFrame(
+                {
+                    "player id": since.index,
+                    "side": side,
+                    "play_chance": chance.where(named.notna(), unlisted[since - 1]).to_numpy(),
                 }
             )
         )
