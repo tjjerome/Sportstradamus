@@ -64,7 +64,25 @@ def simulate_game(
     strength, own = anchor.solve_strength(
         lambda shift: at(shift, anchor.PILOT_SIMS).score.mean(axis=0), book, book_weight
     )
-    draws = at(strength, n_sims)
+    return anchored(at(strength, n_sims), strength, own, book, book_weight)
+
+
+def anchored(
+    draws: GameDraws,
+    strength: np.ndarray,
+    own: np.ndarray,
+    book: np.ndarray | None,
+    book_weight: float,
+) -> Simulated:
+    """Simulated games weighed to meet the book's line as it now stands.
+
+    Args:
+        draws: The simulated games.
+        strength: (2,) the strength shift they were simulated at.
+        own: (2,) the engine's mean scores at no shift.
+        book: (2,) the book's implied team totals; None when no book quotes the game.
+        book_weight: Weight on the book in the target.
+    """
     scores = draws.score.astype(float)
     # With no book the simulated games are their own target, and weigh alike.
     targets = scores.mean(axis=0) if book is None else anchor.target_scores(own, book, book_weight)

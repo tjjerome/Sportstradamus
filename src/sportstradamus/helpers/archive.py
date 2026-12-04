@@ -838,6 +838,28 @@ class Archive:
             grouped.setdefault(key, []).append((book, ev, line))
         return {key: self._weighted_book_ev(league, market, rows) for key, rows in grouped.items()}
 
+    def get_team_quotes(
+        self, league: str, market: str, dates: Iterable[str | datetime.date]
+    ) -> pd.DataFrame:
+        """Every stored poll of one team market on ``dates``: a row a team, book and poll.
+
+        For a caller that forms its own consensus as of a moment, as the game simulation
+        does for the line it meets. :meth:`get_team_market` gives the weighted mean of
+        each book's newest quote, which one junk quote moves and which, read after a
+        game, holds the quotes taken while it was played.
+
+        Returns:
+            ``game_date`` (datetime64), ``entity`` (upper case), ``book``, ``ev`` and
+            ``observed_at``; no rows when no date is given.
+        """
+        days = sorted({_safe_date(day) for day in dates} - {None})
+        sql = (
+            "SELECT game_date, UPPER(entity) AS entity, book, ev, observed_at FROM odds "
+            f"WHERE league=? AND market=? AND game_date IN ({','.join('?' * len(days)) or 'NULL'})"
+        )
+        quotes = self._connection.execute(sql, [league, market, *days]).df()
+        return quotes.assign(game_date=pd.to_datetime(quotes["game_date"]))
+
     def get_line(self, league, market, date, player, *, at: datetime.datetime | None = None):
         """Sportsbook consensus line for ``player`` on ``date``: median, floored to ½.
 

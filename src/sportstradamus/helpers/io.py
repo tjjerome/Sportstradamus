@@ -123,6 +123,9 @@ UNDERDOG_CAPTURE_DIR = _RUNTIME_DIR / "underdog_capture"
 LINEUP_CAPTURE_DIR = _RUNTIME_DIR / "lineups"
 WEATHER_CAPTURE_DIR = _RUNTIME_DIR / "weather"
 INJURY_CAPTURE_DIR = _RUNTIME_DIR / "injuries"
+# Each upcoming game's simulated games, "{LEAGUE}/{YYYY-MM-DD}/{AWAY}@{HOME}.npz", kept until
+# the game's date passes (simulation/store.py). The dashboard never reads them.
+SIM_DRAWS_DIR = _RUNTIME_DIR / "sim_draws"
 
 # Root for trained model pickles. model_pickle_path builds the per-cell path
 # from this root; prune_model_pickle deletes a withheld cell's.

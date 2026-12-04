@@ -316,6 +316,23 @@ def test_team_market_map_stops_at_the_cutoff_on_each_game_date(archive):
     )
 
 
+def test_team_quotes_are_every_poll_of_the_dates_asked(archive):
+    """Each poll is a row of its own, the in-game ones too: the caller cuts them at a moment."""
+    _seed_game_lines(archive)
+
+    quotes = archive.get_team_quotes("MLB", "Moneyline", ["2026-05-08"])
+
+    assert quotes["game_date"].eq(pd.Timestamp("2026-05-08")).all()
+    assert sorted(zip(quotes["entity"], quotes["book"], quotes["ev"], strict=True)) == [
+        ("BOS", "pinnacle", 0.20),
+        ("CHC", "pinnacle", 0.48),
+        ("NYY", "pinnacle", 0.55),
+        ("NYY", "pinnacle", 0.80),
+    ]
+    assert quotes["observed_at"].max() == pd.Timestamp("2026-05-08 23:40")
+    assert archive.get_team_quotes("MLB", "Moneyline", []).empty
+
+
 def test_enrich_team_markets_writes_the_pre_game_line(archive, monkeypatch):
     """A quote taken while the game was being played never reaches the gamelog."""
     _seed_game_lines(archive)
