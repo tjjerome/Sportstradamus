@@ -7,10 +7,10 @@ import pandas as pd
 import pytest
 
 from sportstradamus.simulation import anchor
-from sportstradamus.simulation.football import fit, plays
+from sportstradamus.simulation.football import fit, fit_plays, plays
 from sportstradamus.simulation.football import situation as sit
 from sportstradamus.simulation.football.engine import simulate
-from sportstradamus.simulation.football.inputs import FootballInputs
+from sportstradamus.simulation.football.inputs import SHARES, FootballInputs
 from sportstradamus.simulation.football.tables import compile_tables
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import simulate_game
@@ -21,7 +21,7 @@ N_SIMS = 400
 POSITIONS = ("QB", "QB", "RB", "WR", "TE", "RB")
 STARTER, BACKUP, BACK = 0, 1, 2
 COUNTS = [plays.STATS.index(stat) for stat in plays.STATS if "yards" not in stat]
-GAME = Game("NFL", "g", pd.Timestamp("2026-12-06"), "AWY", "HOM")
+GAME = Game("NFL", "g", pd.Timestamp("2026-12-06"), 2026, "AWY", "HOM")
 
 
 @pytest.fixture(scope="module")
@@ -62,6 +62,7 @@ def inputs(fitted):
         rush_scale_allowed=np.ones(2),
         sack_rate_forced=np.ones(2),
         interception_rate_forced=np.ones(2),
+        same_position=dict.fromkeys(SHARES, 3.0),
         strength=np.zeros(2),
         kick_odds=1.0,
         playoff=False,
@@ -71,6 +72,49 @@ def inputs(fitted):
 @pytest.fixture(scope="module")
 def draws(inputs):
     return simulate(inputs, N_SIMS, np.random.default_rng(7))
+
+
+def test_a_starter_is_relieved_at_his_last_dropback_and_a_trick_play_relieves_nobody():
+    # The away starter gives way after his third dropback, a scramble, a teammate's one
+    # throw before it; the home starter is back after his teammate's. One such game at each
+    # margin the table cuts by, all in the first half.
+    game = pd.DataFrame(
+        {
+            "posteam": ["AWY"] * 6 + ["HOM"] * 3,
+            "passer_player_id": ["a", "a", "b", None, "c", "c", "x", "y", "x"],
+            "rusher_player_id": [None, None, None, "a", None, None, None, None, None],
+            "clock": 0,
+        }
+    )
+    dropbacks = pd.concat(
+        [
+            game.assign(game_id=f"g{margin}", score_differential=margin)
+            for margin in (-20, -10, 0, 10, 20)
+        ],
+        ignore_index=True,
+    )
+
+    table = fit_plays.relief_table(dropbacks)
+
+    # One of the five dropbacks a game's two starters took; the later stages, with no
+    # dropback of their own, read the first half's rate.
+    assert table.shape == (3, 5)
+    assert table == pytest.approx(1 / 5)
+
+
+def test_a_relieved_starter_hands_the_rest_of_the_game_to_the_next_quarterback(inputs):
+    def played_under(relief: float):
+        tables = replace(inputs.tables, relief=np.full_like(inputs.tables.relief, relief))
+        return simulate(replace(inputs, tables=tables), N_SIMS, np.random.default_rng(7))
+
+    never, always = played_under(0.0), played_under(1.0)
+    dropbacks = [plays.STATS.index(stat) for stat in ("attempts", "sacks taken")]
+
+    assert not never.played[:, BACKUP].any() and not never.box[:, BACKUP].any()
+    # His first dropback is his last, unless he scrambles on it.
+    assert (always.box[:, STARTER][:, dropbacks].sum(axis=1) <= 1).all()
+    assert always.played[:, BACKUP].mean() > 0.99
+    assert always.box[:, BACKUP, plays.STATS.index("attempts")].mean() > 20
 
 
 def _team_totals(draws, stat):

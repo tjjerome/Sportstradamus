@@ -13,7 +13,13 @@ from sportstradamus.simulation.football.history import (
 )
 from sportstradamus.simulation.football.tables import FootballTables
 from sportstradamus.simulation.inputs import Game
-from sportstradamus.simulation.rates import decayed_sums, multiplier, shrunk
+from sportstradamus.simulation.rates import (
+    decayed_before,
+    decayed_sums,
+    game_clock,
+    multiplier,
+    shrunk,
+)
 
 # Each share the engine reads, and the period store's stat it is a share of.
 SHARES = {
@@ -22,6 +28,9 @@ SHARES = {
     "carry_share": "designed carries",
     "red_zone_carry_share": "red zone carries",
 }
+# A share is pulled toward the league's rate for a player of his position and rank on his
+# team: its leader, the next man, and everyone behind them.
+RANKS = 3
 # Each multiplier the engine reads beside the league's (``rates.multiplier``): the events it
 # counts, what a league-average player or team would have had from the same tries, and the
 # tries where it is an odds ratio of a success rate. A player's first, then a team's.
@@ -95,6 +104,8 @@ class FootballInputs:
         rush_scale_allowed: Per team, its defense's scale on run yards.
         sack_rate_forced: Per team, its defense's rate of sacks.
         interception_rate_forced: Per team, its defense's rate of interceptions.
+        same_position: By share, how many times more readily a sitting player's passes to
+            a teammate of his position group than to another.
         strength: Per team, the shift on its offense's form (log scale) that the book's
             game line sets.
         kick_odds: Odds a field goal is good, for the weather.
@@ -128,6 +139,7 @@ class FootballInputs:
     rush_scale_allowed: np.ndarray
     sack_rate_forced: np.ndarray
     interception_rate_forced: np.ndarray
+    same_position: dict[str, float]
     strength: np.ndarray
     kick_odds: float
     playoff: bool
@@ -140,8 +152,9 @@ class League:
     Attributes:
         history: The usage history.
         tables: The play tables.
-        rates: The league's rates (``history.baselines``), the fitted ``half_life`` and
-            ``prior`` of every share and multiplier (``priors.fit_pulls``), and
+        rates: The league's rates (``history.baselines``), what ``priors.fit_pulls`` read
+            off its games (the ``half_life`` and ``prior`` of every share and multiplier, a
+            share's rate by position and rank, ``stale`` and ``same_position``), and
             ``home_edge``: the strength shift a home team plays at, the away team at its
             negative.
     """
@@ -166,15 +179,34 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
     """
     history, tables, league = league.history, league.tables, league.rates
     half_life, prior = league["half_life"], league["prior"]
+    sides = (game.away, game.home)
     listed = roster.reset_index(drop=True)
     earlier = history.players[history.players["game_date"] < game.date]
     theirs = earlier[earlier["player id"].isin(listed["player id"])]
-    usage = _sums_for(listed, decayed_sums(theirs, "player id", half_life["usage"]))
+    # The game itself as one more row per listed player, all zeros: the sums it finds before
+    # it are what he brings to the game.
+    ahead = pd.DataFrame(0.0, listed.index, theirs.select_dtypes("number").columns).assign(
+        **{"player id": listed["player id"], "team": np.take(sides, listed["side"])},
+        season=game.season,
+    )
+    rows = pd.concat([theirs, ahead], ignore_index=True)
+    played = pd.Series(rows.index < len(theirs))
+    clock = game_clock(rows, "player id", played, **league["stale"])
+    usage = decayed_before(rows, "player id", half_life["usage"], clock)[~played]
+    usage = usage.set_axis(listed.index)
     for name, stat in SHARES.items():
-        toward = listed["position"].map(league["share"][stat])
+        ranks = position_rank(
+            usage[stat], usage[f"team {stat}"], [listed["side"], listed["position"]]
+        )
+        toward = np.array(
+            [
+                league["share"][stat][position][rank]
+                for position, rank in zip(listed["position"], ranks, strict=True)
+            ]
+        )
         listed[name] = shrunk(usage[stat], usage[f"team {stat}"], toward, prior[stat])
     skill = expected_of_players(
-        _sums_for(listed, decayed_sums(theirs, "player id", half_life["skill"])),
+        decayed_before(rows, "player id", half_life["skill"])[~played].set_axis(listed.index),
         listed["position"],
         league,
     )
@@ -186,7 +218,6 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
     listed["depth"] = usage["dropbacks"] + listed["starter"] * (1 + usage["dropbacks"].sum())
 
     other = {name: league["share"][stat]["other"] for name, stat in SHARES.items()}
-    sides = (game.away, game.home)
     players = pd.concat(
         [
             frame
@@ -214,15 +245,27 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
             name: multiplier(sums, pull, prior[name]).to_numpy(float)
             for name, pull in TEAM_PULLS.items()
         },
+        same_position={name: league["same_position"][stat] for name, stat in SHARES.items()},
         strength=league["home_edge"] * np.array([-1.0, 1.0]),
         kick_odds=1.0,
         playoff=game.playoff,
     )
 
 
-def _sums_for(listed: pd.DataFrame, sums: pd.DataFrame) -> pd.DataFrame:
-    """``sums`` in ``listed``'s row order, zeros for a player with no game behind him."""
-    return sums.reindex(listed["player id"]).fillna(0.0).set_axis(listed.index)
+def position_rank(events: pd.Series, trials: pd.Series, position: list[pd.Series]) -> np.ndarray:
+    """Each listed player's rank at his position by share: 0 for the largest.
+
+    Players level on share, as those nobody has seen are, share a rank, and none ranks past
+    ``RANKS - 1``.
+
+    Args:
+        events: Each player's decayed count.
+        trials: His team's count over the same games.
+        position: The columns that set one team's position apart from another's.
+    """
+    own = (events / trials).fillna(0.0)
+    rank = own.groupby(position).rank(method="min", ascending=False)
+    return rank.clip(upper=RANKS).to_numpy(int) - 1
 
 
 def _blank(side: int, name: str, shares: dict[str, float]) -> pd.DataFrame:

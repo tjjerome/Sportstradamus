@@ -54,8 +54,7 @@ def load(gamelog: pd.DataFrame) -> League:
     """The league as the period store and the newest weekly table hold it."""
     with TABLE_PATH.open() as file:
         table = json.load(file)
-    stored = (pd.read_parquet(path) for path in (usage.PERIODLOG_PATH, usage.PERIOD_SCORES_PATH))
-    return as_league(load_history(*stored, gamelog), table)
+    return as_league(load_history(*usage.read_store(), gamelog), table)
 
 
 def as_league(history: History, table: dict) -> League:
@@ -68,13 +67,9 @@ def refit(stat_data: Stats) -> None:
     """Bring the period store up to date, fit the NFL's weekly table and write it."""
     season = int(stat_data.gamelog["season"].max())
     usage.update(season)
-    stored = (pd.read_parquet(path) for path in (usage.PERIODLOG_PATH, usage.PERIOD_SCORES_PATH))
-    history = load_history(*stored, stat_data.gamelog)
+    history = load_history(*usage.read_store(), stat_data.gamelog)
     seasons = list(range(season - PLAY_SEASONS + 1, season + 1))
-    pbp = pd.concat(
-        [nflr.load_pbp(year).select(fit.COLUMNS).to_pandas() for year in seasons],
-        ignore_index=True,
-    )
+    pbp = load_plays(seasons)
     reports = stored_lists("NFL", PLAYER_DATA_BASE, REPORT_COLUMNS)
     table = fit_tables(pbp, history, closing_lines(seasons), reports)
     _atomic_write_json(table, TABLE_PATH)
@@ -84,6 +79,14 @@ def refit(stat_data: Stats) -> None:
         f"through {table['fitted']['through']}; half-lives {rates['half_life']}; "
         f"home edge {rates['home_edge']:.3f}; book weight {rates['book_weight']:.2f}; "
         f"play shares {rates['play_share']}"
+    )
+
+
+def load_plays(seasons: list[int]) -> pd.DataFrame:
+    """The nflverse play-by-play of ``seasons``: the columns the play tables are fitted on."""
+    return pd.concat(
+        [nflr.load_pbp(year).select(fit.COLUMNS).to_pandas() for year in seasons],
+        ignore_index=True,
     )
 
 
@@ -120,17 +123,19 @@ def closing_lines(seasons: list[int]) -> pd.DataFrame:
     """Each game's closing line from the nflverse schedule.
 
     Returns:
-        By ``game_id``: the book's implied ``away`` and ``home`` team totals, and the two
-        American moneylines.
+        By ``game_id``: the book's implied ``away`` and ``home`` team totals, and
+        ``home_win``, its chance the home team wins with the hold removed.
     """
     schedule = nflr.load_schedules(seasons).to_pandas()
     lined = schedule.dropna(subset=["spread_line", "total_line"]).set_index("game_id")
+    price = lined[["away_moneyline", "home_moneyline"]]
+    # An American price as the chance it implies, the book's hold still in it.
+    implied = price.abs().where(price < 0, 100.0) / (price.abs() + 100.0)
     return pd.DataFrame(
         {
             "away": (lined["total_line"] - lined["spread_line"]) / 2,
             "home": (lined["total_line"] + lined["spread_line"]) / 2,
-            "away_moneyline": lined["away_moneyline"],
-            "home_moneyline": lined["home_moneyline"],
+            "home_win": implied["home_moneyline"] / implied.sum(axis=1),
         }
     )
 
@@ -138,30 +143,25 @@ def closing_lines(seasons: list[int]) -> pd.DataFrame:
 def _play_shares(history: History, reports: pd.DataFrame) -> dict[str, float]:
     """Share of his games a player listed questionable, or doubtful, went on to play.
 
-    Playing is read as a touch in the game, which tells a regular who played from one who
-    sat and says little of a reserve, who can play a game through without one. So a listing
-    counts by how many of his team's last ``RECENT_GAMES`` games the player had a touch in,
-    and not at all where he had none: the roster would not list him either.
+    A listing counts where the player took the field in one of his team's last
+    ``RECENT_GAMES`` games: the roster lists nobody else.
     """
     slot = ["season", "week", "team"]
     teams = history.teams
     numbered = teams[slot].assign(number=teams.groupby("team").cumcount())
-    touched = history.players.merge(numbered, on=slot)[["player id", "team", "number"]]
+    fielded = history.players.merge(numbered, on=slot)[["player id", "team", "number"]]
     listed = reports[reports["report_status"].isin(GAME_TIME_STATUSES)]
     listed = listed.assign(team=listed["team"].replace(usage.TEAM_CODES)).merge(numbered, on=slot)
     near = listed.merge(
-        touched, left_on=["gsis_id", "team"], right_on=["player id", "team"], suffixes=("", " of")
+        fielded, left_on=["gsis_id", "team"], right_on=["player id", "team"], suffixes=("", " of")
     )
     back = near["number"] - near["number of"]
     listing = (
         near.assign(played=back == 0, recent=back.between(1, RECENT_GAMES))
         .groupby([*slot, "gsis_id", "report_status"], as_index=False)[["played", "recent"]]
-        .sum()
+        .any()
     )
-    by_status = listing.assign(played=listing["played"] * listing["recent"]).groupby(
-        "report_status"
-    )
-    return (by_status["played"].sum() / by_status["recent"].sum()).to_dict()
+    return listing[listing["recent"]].groupby("report_status")["played"].mean().to_dict()
 
 
 def _book_weight(league: League, lines: pd.DataFrame) -> float:

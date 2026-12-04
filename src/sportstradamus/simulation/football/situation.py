@@ -48,6 +48,13 @@ N_TEMPOS = N_CLOCKS * 6
 
 # Whether each margin bucket trails (0), is level (1) or leads (2).
 MARGIN_SIGN = np.array([0, 0, 0, 0, 1, 2, 2, 2, 2])
+# A starting quarterback's relief is cut by the stage of the game (first half | third quarter
+# | fourth quarter and overtime) and by his offense's margin (routed | down more than a score
+# | within one | up more than one | routing): he is hurt at any time and rested or benched
+# once a game is decided.
+RELIEF_SHAPE = (3, 5)
+_RELIEF_STAGE = np.array([0, 0, 0, 0, 1, 2, 2, 2, 2, 2])
+_RELIEF_MARGIN = np.array([0, 1, 2, 2, 2, 2, 2, 3, 4])
 
 # The coarser cut sparse cells fall back on: yards to go 1-3 | 4-6 | 7+, and yards to the
 # goal inside field-goal range | 38-50 | 51-94 | 95+.
@@ -108,6 +115,11 @@ def clock_bucket(half: np.ndarray, seconds: np.ndarray) -> np.ndarray:
 def margin_bucket(margin: np.ndarray) -> np.ndarray:
     """Bucket 0..8 of the offense's score margin."""
     return _MARGIN[np.clip(margin, -_MAX_MARGIN, _MAX_MARGIN) + _MAX_MARGIN]
+
+
+def relief_cell(clock: np.ndarray, margin: np.ndarray) -> np.ndarray:
+    """Flat cell of the relief table, from the clock bucket and the offense's margin."""
+    return _RELIEF_STAGE[clock] * RELIEF_SHAPE[1] + _RELIEF_MARGIN[margin_bucket(margin)]
 
 
 def call_cell(

@@ -2,7 +2,8 @@
 
 A table cell or a player's rate is a count pulled toward a wider one, in proportion to how
 little was seen (``pulled``, ``shrunk``, ``beside_expected``), with recent games weighing more
-(``decayed_sums``). How hard to pull is itself read off the games: ``best_prior`` takes the
+(``decayed_sums``) and a role held last season or for another team weighing less again
+(``game_clock``). How hard to pull is itself read off the games: ``best_prior`` takes the
 prior under which each game was best foretold by the ones before it (``decayed_before``).
 A count that the field or the clock cut short is put back to what it would have been
 (``uncensored``), and the share of a player who sits is handed to those who play
@@ -101,21 +102,50 @@ def decayed_sums(history: pd.DataFrame, entity: str, half_life: float) -> pd.Dat
     return numbers.mul(weight, axis=0).groupby(history[entity]).sum()
 
 
-def decayed_before(history: pd.DataFrame, entity: str, half_life: float) -> pd.DataFrame:
+def decayed_before(
+    history: pd.DataFrame, entity: str, half_life: float, age: pd.Series | None = None
+) -> pd.DataFrame:
     """``decayed_sums`` as each game found them: per row, the sums over the entity's earlier rows.
 
     Args:
         history: One row per entity and game, oldest first.
         entity: Column naming the player or team.
         half_life: Games back at which a row weighs half what the newest does.
+        age: Each row's ``game_clock``; None puts an entity's rows one game apart.
 
     Returns:
         The weighted sums on ``history``'s index: zeros on an entity's first row.
     """
-    growth = np.power(2.0, history.groupby(entity).cumcount() / half_life)
+    if age is None:
+        age = history.groupby(entity).cumcount()
+    growth = np.power(2.0, age / half_life)
     grown = history.select_dtypes("number").mul(growth, axis=0)
     earlier = grown.groupby(history[entity]).cumsum() - grown
     return earlier.div(growth / np.power(2.0, 1 / half_life), axis=0)
+
+
+def game_clock(
+    rows: pd.DataFrame, entity: str, played: pd.Series, new_season: float, new_team: float
+) -> pd.Series:
+    """Each row's age clock: two rows of an entity lie as many games apart as theirs differ.
+
+    A game played moves the clock by one. A season begun or a team changed in between moves
+    it further: the role a player held before either says less of the one he holds now than
+    as many games of play would have it.
+
+    Args:
+        rows: One row per entity and game, oldest first, with its ``season`` and ``team``.
+        entity: Column naming the player.
+        played: Whether the row is a game he played. One he is only listed for (a game he
+            sat out, or the one about to be played) is read at the clock and does not move it.
+        new_season: Games a new season counts as.
+        new_team: Games a change of team counts as.
+    """
+    by_entity = rows.groupby(entity)
+    games = played.groupby(rows[entity]).cumsum() - played
+    seasons = rows["season"] - by_entity["season"].transform("first")
+    moves = (by_entity["team"].shift() != rows["team"]).groupby(rows[entity]).cumsum()
+    return games + new_season * seasons + new_team * moves
 
 
 def beside_expected(events: pd.Series, expected: pd.Series, prior: float) -> pd.Series:
@@ -211,17 +241,21 @@ def best_prior(error: Callable[[float], float]) -> tuple[float, float]:
     return float(np.exp(found.x)), float(found.fun)
 
 
-def spread_absent(share: np.ndarray, active: np.ndarray, alike: np.ndarray) -> np.ndarray:
+def spread_absent(
+    share: np.ndarray, active: np.ndarray, team: np.ndarray, group: np.ndarray, same_group: float
+) -> np.ndarray:
     """Each active player's share once the absent players' shares are handed round.
 
-    An absent player's share goes to the active players in proportion to their own shares
-    times how alike they are to him, so a receiver's targets go mostly to receivers.
+    An absent player's share goes to his active teammates in proportion to their own shares,
+    one of his own group counting ``same_group`` times: a receiver's targets go mostly to
+    receivers.
 
     Args:
         share: (players,) or (games, players) each player's usual share.
         active: (games, players) whether he plays.
-        alike: (players, players) how readily the row player's share passes to the column
-            player; 0 between teams.
+        team: (players,) index of each player's team.
+        group: (players,) index of his position group.
+        same_group: How many times more readily a share passes within a group than across.
 
     Returns:
         (games, players) shares, 0 where a player sits. A team's shares sum to what they
@@ -229,6 +263,19 @@ def spread_absent(share: np.ndarray, active: np.ndarray, alike: np.ndarray) -> n
     """
     takers = active * share
     vacated = ~active * share
-    reach = takers @ alike.T
-    handed = np.divide(vacated, reach, out=np.zeros_like(reach), where=reach > 0) @ alike
-    return takers * (1 + handed)
+    reach = _among(takers, team, group, same_group)
+    asked = np.divide(vacated, reach, out=np.zeros_like(reach), where=reach > 0)
+    return takers * (1 + _among(asked, team, group, same_group))
+
+
+def _among(
+    amount: np.ndarray, team: np.ndarray, group: np.ndarray, same_group: float
+) -> np.ndarray:
+    """Per player, ``amount`` summed over his team, his own group counted ``same_group`` times."""
+    games, groups = len(amount), group.max() + 1
+    cell = team * groups + group
+    cells = (team.max() + 1) * groups
+    in_game = (np.arange(games)[:, None] * cells + cell).ravel()
+    by_cell = np.bincount(in_game, amount.ravel(), games * cells).reshape(games, cells)
+    by_team = by_cell.reshape(games, -1, groups).sum(axis=-1)
+    return by_team[:, team] + (same_group - 1) * by_cell[:, cell]

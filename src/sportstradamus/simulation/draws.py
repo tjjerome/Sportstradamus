@@ -43,14 +43,22 @@ class GameDraws:
     scoring: Mapping[str, Mapping[str, float]]
 
 
-def stat_weights(draws: GameDraws, market: str) -> np.ndarray | None:
-    """(stats,) what one of each base stat adds to ``market``; None where the box lacks one."""
-    parts = _parts(market, draws.scoring)
-    if not parts.keys() <= set(draws.stats):
+def stat_weights(
+    market: str, stats: tuple[str, ...], scoring: Mapping[str, Mapping[str, float]]
+) -> np.ndarray | None:
+    """(stats,) what one of each base stat adds to ``market``; None where the box lacks one.
+
+    Args:
+        market: The market, under the gamelog's name.
+        stats: A box's stat names (``GameDraws.stats``).
+        scoring: Its league's weighted sums (``GameDraws.scoring``).
+    """
+    parts = _parts(market, scoring)
+    if not parts.keys() <= set(stats):
         return None
-    weights = np.zeros(len(draws.stats))
+    weights = np.zeros(len(stats))
     for stat, points in parts.items():
-        weights[draws.stats.index(stat)] = points
+        weights[stats.index(stat)] = points
     return weights
 
 
@@ -92,7 +100,9 @@ def market_values(
         column of a player who sits in every simulated game.
     """
     box = draws.first_box if first else draws.box
-    values = box[:, players] @ weights
+    # Only the stats the market counts: most markets count one or two of the box's fifteen.
+    counted_stats = np.flatnonzero(weights)
+    values = box[:, np.asarray(players)[:, None], counted_stats] @ weights[counted_stats]
     counted = draws.played[:, players].astype(float)
     if game_weights is not None:
         counted *= game_weights[:, None]
@@ -112,16 +122,24 @@ def chance_over(values: np.ndarray, share: np.ndarray, lines: np.ndarray) -> np.
     return (share * np.where(np.isclose(values, lines), 0.5, values > lines)).sum(axis=0)
 
 
-def quantiles(values: np.ndarray, share: np.ndarray, levels: np.ndarray) -> np.ndarray:
+def ranked(values: np.ndarray, share: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Each offer's ``market_values`` in rising order, and the share of its weight each holds."""
+    order = np.argsort(values, axis=0)
+    return np.take_along_axis(values, order, axis=0), np.take_along_axis(share, order, axis=0)
+
+
+def quantiles(rising: np.ndarray, weight: np.ndarray, levels: np.ndarray) -> np.ndarray:
     """Per level and offer, the smallest value at or below which that share of the weight lies.
+
+    Args:
+        rising: (simulations, offers) ``ranked`` values.
+        weight: Their weights.
+        levels: (levels,) shares of the weight, 0 to 1.
 
     Returns:
         (levels, offers), NaN for a player who sits in every simulated game.
     """
-    order = np.argsort(values, axis=0)
-    reached = np.cumsum(np.take_along_axis(share, order, axis=0), axis=0)
+    reached = np.cumsum(weight, axis=0)
     rank = (reached[None] < np.asarray(levels)[:, None, None]).sum(axis=1)
-    found = np.take_along_axis(
-        np.take_along_axis(values, order, axis=0), rank.clip(max=len(values) - 1), axis=0
-    )
+    found = np.take_along_axis(rising, rank.clip(max=len(rising) - 1), axis=0)
     return np.where(np.isnan(reached[-1]), np.nan, found)

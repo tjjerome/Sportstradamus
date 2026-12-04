@@ -30,16 +30,18 @@ def _game_draws() -> draws.GameDraws:
 def test_a_market_is_a_stat_a_plain_sum_or_a_weighted_sum_of_the_box():
     game = _game_draws()
 
-    assert draws.stat_weights(game, "rushing yards").tolist() == [1, 0, 0, 0]
-    assert draws.stat_weights(game, "yards").tolist() == [1, 1, 0, 0]
-    assert draws.stat_weights(game, "fantasy") == pytest.approx([0.1, 0.6, 6.0, 6.0])
-    assert draws.stat_weights(game, "passing yards") is None
-    assert draws.stat_weights(game, "qb yards") is None
+    assert draws.stat_weights("rushing yards", game.stats, game.scoring).tolist() == [1, 0, 0, 0]
+    assert draws.stat_weights("yards", game.stats, game.scoring).tolist() == [1, 1, 0, 0]
+    assert draws.stat_weights("fantasy", game.stats, game.scoring) == pytest.approx(
+        [0.1, 0.6, 6.0, 6.0]
+    )
+    assert draws.stat_weights("passing yards", game.stats, game.scoring) is None
+    assert draws.stat_weights("qb yards", game.stats, game.scoring) is None
 
 
 def test_the_chance_over_a_line_is_a_count_of_the_games_he_played_with_a_push_as_half():
     game = _game_draws()
-    rushing = draws.stat_weights(game, "rushing yards")
+    rushing = draws.stat_weights("rushing yards", game.stats, game.scoring)
 
     back = draws.market_values(game, np.array([0, 0, 0]), rushing)
     receiver = draws.market_values(game, np.array([1, 1]), rushing)
@@ -53,7 +55,7 @@ def test_the_chance_over_a_line_is_a_count_of_the_games_he_played_with_a_push_as
 
 def test_game_weights_and_the_first_segment_change_what_is_counted():
     game = _game_draws()
-    yards = draws.stat_weights(game, "yards")
+    yards = draws.stat_weights("yards", game.stats, game.scoring)
     heavy_last = np.array([0.0, 0.0, 0.0, 0.0, 0.5, 0.5])
 
     weighted = draws.market_values(game, np.array([0]), yards, heavy_last)
@@ -71,18 +73,23 @@ def test_a_player_who_never_takes_the_field_has_no_chance_to_read():
     values, share = draws.market_values(benched, np.array([0]), np.ones(4))
 
     assert np.isnan(draws.chance_over(values, share, np.array([0.5]))).all()
-    assert np.isnan(draws.quantiles(values, share, np.array([0.5]))).all()
+    assert np.isnan(draws.quantiles(*draws.ranked(values, share), np.array([0.5]))).all()
 
 
 def test_market_values_and_their_quantiles_read_only_the_games_he_played():
     game = _game_draws()
 
-    values, share = draws.market_values(game, np.array([1, 0]), draws.stat_weights(game, "yards"))
+    values, share = draws.market_values(
+        game, np.array([1, 0]), draws.stat_weights("yards", game.stats, game.scoring)
+    )
 
     assert values[:, 0].tolist() == [35, 40, 19, 33, 0, 0]
     assert share[:, 0] == pytest.approx([0.25, 0.25, 0.25, 0.25, 0, 0])
     # The receiver's 19, 33, 35 and 40 yards; the back's 40, 62, 63, 67, 80 and 94.
-    assert draws.quantiles(values, share, np.array([0.25, 0.5, 0.99])).tolist() == [
+    rising, weight = draws.ranked(values, share)
+    assert rising[:, 0].tolist() == [0, 0, 19, 33, 35, 40]
+    assert weight[:, 0] == pytest.approx([0, 0, 0.25, 0.25, 0.25, 0.25])
+    assert draws.quantiles(rising, weight, np.array([0.25, 0.5, 0.99])).tolist() == [
         [19, 62],
         [33, 63],
         [40, 94],

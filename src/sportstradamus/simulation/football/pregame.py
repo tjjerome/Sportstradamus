@@ -25,9 +25,6 @@ USAGE_SHAPE = 20.0
 COMPLETION_LOAD = 1.0
 YARDS_LOAD = 0.5
 HAVOC_LOAD = 1.0
-# How much more readily an absent player's targets or carries pass to a teammate of his own
-# position group than to one of another.
-SAME_POSITION = 3.0
 
 
 @dataclass(frozen=True)
@@ -37,7 +34,9 @@ class Pregame:
     Attributes:
         played: (games, players) whether each player takes the field: active, and for a
             quarterback, under center.
-        quarterback: (keys,) player index of the team's quarterback.
+        quarterback: (keys,) player index of the team's starting quarterback.
+        relief: (keys,) player index of the one who takes over should the starter leave: the
+            next quarterback active, else the team's ``other`` slot.
         target_cumulative: (keys * 2, slots + 1) cumulative target shares, the row at
             key * 2 + 1 for snaps inside the 20; the last slot is a throw-away.
         carry_cumulative: The same for designed runs; its last slot is never drawn.
@@ -55,6 +54,7 @@ class Pregame:
 
     played: np.ndarray
     quarterback: np.ndarray
+    relief: np.ndarray
     target_cumulative: np.ndarray
     carry_cumulative: np.ndarray
     target_slot: np.ndarray
@@ -84,6 +84,14 @@ def draw_pregame(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) 
             for depth, team_members in zip(inputs.quarterbacks, members, strict=True)
         ]
     )
+    behind = active.copy()
+    np.put_along_axis(behind, quarterback, False, axis=1)
+    relief = np.column_stack(
+        [
+            _first_active(depth, behind, fallback=team_members[-1])
+            for depth, team_members in zip(inputs.quarterbacks, members, strict=True)
+        ]
+    )
     # A quarterback not under center takes no snaps and leaves no share behind: the one who
     # is has his own.
     idle = np.zeros((n_sims, n_players), dtype=bool)
@@ -93,25 +101,26 @@ def draw_pregame(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) 
     played = active & ~idle
 
     target_cumulative, target_slot = _slot_shares(
-        (inputs.target_share, inputs.red_zone_target_share),
+        inputs,
+        ("target_share", "red_zone_target_share"),
         played,
         usage[0] * ~idle,
-        _alike(team, inputs.receiver_group[:n_players]),
-        members,
+        inputs.receiver_group,
         inputs.tables.throwaway,
     )
     carry_cumulative, carry_slot = _slot_shares(
-        (inputs.carry_share, inputs.red_zone_carry_share),
+        inputs,
+        ("carry_share", "red_zone_carry_share"),
         played,
         usage[1] * ~idle,
-        _alike(team, inputs.rusher_group[:n_players]),
-        members,
+        inputs.rusher_group,
         0.0,
     )
     defense = np.array([1, 0])
     return Pregame(
         played=played,
         quarterback=quarterback.reshape(-1),
+        relief=relief.reshape(-1),
         target_cumulative=target_cumulative,
         carry_cumulative=carry_cumulative,
         target_slot=target_slot,
@@ -150,29 +159,23 @@ def _first_active(depth: tuple[int, ...], played: np.ndarray, fallback: int) -> 
     return starter
 
 
-def _alike(team: np.ndarray, group: np.ndarray) -> np.ndarray:
-    """(players, players) how readily one player's share passes to another (``spread_absent``)."""
-    same_group = group[:, None] == group[None, :]
-    return (team[:, None] == team[None, :]) * np.where(same_group, SAME_POSITION, 1.0)
-
-
 def _slot_shares(
-    shares: tuple[np.ndarray, np.ndarray],
+    inputs: FootballInputs,
+    shares: tuple[str, str],
     played: np.ndarray,
     lean: np.ndarray,
-    alike: np.ndarray,
-    members: list[np.ndarray],
+    group: np.ndarray,
     spare: float,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Cumulative shares per game, team and field (open, then red zone), and the slot map.
 
     Args:
-        shares: Open-field and red-zone share per player.
+        inputs: The game.
+        shares: Its open-field and its red-zone share, by name.
         played: (games, players) whether each player takes the field.
         lean: (games, players) the day's multiplier on each player's share; 0 for a player
             whose share nobody inherits.
-        alike: ``_alike`` of the players.
-        members: Player indices of each team.
+        group: Position group per player, among which a sitting player's share mostly passes.
         spare: Probability of the extra last slot, which belongs to no player.
 
     Returns:
@@ -180,14 +183,18 @@ def _slot_shares(
         the (2, slots + 1) player index of each slot, the sink where a slot is empty.
     """
     n_games, n_players = played.shape
-    slots = max(team.size for team in members)
+    team = inputs.team[:n_players]
+    members = [np.flatnonzero(team == side) for side in (0, 1)]
+    slots = max(side.size for side in members)
     slot_player = np.full((2, slots + 1), n_players)
     weights = np.zeros((n_games, 2, 2, slots + 1))
-    for field, share in enumerate(shares):
-        spread = spread_absent(share[:n_players] * (lean > 0), played, alike) * lean
-        for side, team in enumerate(members):
-            slot_player[side, : team.size] = team
-            weights[:, side, field, : team.size] = spread[:, team]
+    for field, name in enumerate(shares):
+        usual = getattr(inputs, name)[:n_players] * (lean > 0)
+        same_position = inputs.same_position[name]
+        spread = spread_absent(usual, played, team, group[:n_players], same_position) * lean
+        for side, mates in enumerate(members):
+            slot_player[side, : mates.size] = mates
+            weights[:, side, field, : mates.size] = spread[:, mates]
     weights[..., :slots] *= (1 - spare) / weights[..., :slots].sum(axis=-1, keepdims=True)
     weights[..., slots] = spare
     return cumulative_rows(weights).reshape(n_games * 4, slots + 1), slot_player

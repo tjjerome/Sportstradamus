@@ -50,8 +50,36 @@ def dropback_tables(dropbacks: pd.DataFrame, positions: pd.Series) -> dict[str, 
         "scramble_yards": pooled(scramble_yards, 0, YARDAGE_PRIOR),
         "throwaway": np.array(throws["receiver_player_id"].isna().mean()),
         "interception_return": returns / returns.sum(),
+        "relief": relief_table(dropbacks),
         **_throw_tables(throws, positions),
     }
+
+
+def relief_table(dropbacks: pd.DataFrame) -> np.ndarray:
+    """How often a dropback is the starting quarterback's last with more of his team's to come.
+
+    A dropback's quarterback is its passer, or the runner of a scramble. The starter is
+    whoever takes a team's first dropback of a game. He is relieved at his last one where
+    another takes a later one: hurt, benched, or rested with the game decided, which is why
+    the rate is cut by ``situation.relief_cell``. A trick play's passer, with the starter
+    back after it, relieves nobody.
+
+    Args:
+        dropbacks: Snaps called as a pass, in play order, with ``clock``.
+    """
+    quarterback = dropbacks["passer_player_id"].fillna(dropbacks["rusher_player_id"])
+    known = dropbacks[quarterback.notna()]
+    of_team = [known["game_id"], known["posteam"]]
+    quarterback = quarterback[known.index]
+    by_starter = quarterback == quarterback.groupby(of_team).transform("first")
+    turn = known.groupby(["game_id", "posteam"]).cumcount()
+    last = turn.where(by_starter).groupby(of_team).transform("max")
+    relieved = (turn == last) & (last < turn.groupby(of_team).transform("max"))
+    cell = sit.relief_cell(known["clock"].to_numpy(), known["score_differential"].to_numpy())
+    counts = tally(
+        cell[by_starter], relieved[by_starter].to_numpy().astype(int), (*sit.RELIEF_SHAPE, 2)
+    )
+    return pooled(counts, 0, RATE_PRIOR)[..., 1]
 
 
 def _throw_tables(throws: pd.DataFrame, positions: pd.Series) -> dict[str, np.ndarray]:

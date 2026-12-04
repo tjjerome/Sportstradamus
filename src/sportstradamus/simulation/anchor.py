@@ -19,11 +19,15 @@ PILOT_SIMS = 2_000
 TOLERANCE = 0.02
 # Pilot runs after the first that the solve may take.
 MAX_STEPS = 3
-# A strength shift is on the log scale of scoring, so the first step takes a score to follow
-# it one for one; the pilots' own secant replaces the guess.
+# A strength shift is on the log scale of scoring, so the first step takes a team's score to
+# follow its own shift one for one and the other team's not at all; the pilots correct it.
 FIRST_RESPONSE = 1.0
-# A secant slope read off a step shorter than this is noise; the last slope stands.
-MIN_STEP = 0.01
+# A response read off a step shorter than this is a fifth pilot luck or more: two pilots on
+# one seed still part by about 0.01 on the log scale. The last response stands.
+MIN_STEP = 0.05
+# A step this many times the widest gap it answers is a response misread: on a true one no
+# step is much longer than the gap.
+STEP_LIMIT = 2.0
 # Newton steps of the weights' solve, and the gap (in standard deviations of the score) at
 # which it stops; it converges in a handful.
 TILT_STEPS = 25
@@ -50,8 +54,10 @@ def solve_strength(
 ) -> tuple[np.ndarray, np.ndarray]:
     """The strength shift per team at which the pilot's mean scores meet their targets.
 
-    Each pilot runs on the game's own seed, so two of them differ by their strength and not
-    by their luck, and a secant step per team closes most of the gap at once.
+    Each pilot runs on the game's own seed, so two of them differ by their strength and
+    little by their luck. The two shifts are solved together, because a team's score answers
+    the other team's shift as well as its own (a weaker offense hands the ball back sooner),
+    and each pilot corrects the response the next step is read off (Broyden's method).
 
     Args:
         mean_scores: (2,) mean scores of a pilot run at a given (2,) strength shift.
@@ -65,15 +71,17 @@ def solve_strength(
     strength = np.zeros(2)
     own = means = mean_scores(strength)
     targets = target_scores(own, book, book_weight)
-    slope = np.full(2, FIRST_RESPONSE)
+    response = FIRST_RESPONSE * np.eye(2)
     for _ in range(MAX_STEPS):
         gap = np.log(targets / means)
         if (np.abs(gap) < TOLERANCE).all():
             break
-        step = gap / slope
+        limit = STEP_LIMIT * np.abs(gap).max()
+        step = np.clip(np.linalg.solve(response, gap), -limit, limit)
         moved = mean_scores(strength + step)
-        secant = np.log(moved / means) / np.where(step == 0, 1.0, step)
-        slope = np.where((np.abs(step) > MIN_STEP) & (secant > 0), secant, slope)
+        if step @ step > MIN_STEP**2:
+            # The least change to the response that accounts for the pilot just run.
+            response += np.outer(np.log(moved / means) - response @ step, step) / (step @ step)
         strength, means = strength + step, moved
     return strength, own
 

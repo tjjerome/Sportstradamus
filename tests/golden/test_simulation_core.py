@@ -109,6 +109,57 @@ def test_decayed_before_is_the_decayed_sum_each_game_found():
         assert before.at[row, "targets"] == pytest.approx(expected)
 
 
+def test_decayed_before_weighs_a_row_by_how_far_back_its_clock_lies():
+    history = pd.DataFrame({"player": ["a"] * 3, "targets": [8.0, 4.0, 0.0]})
+    # Five games' worth of clock pass between the second row and the third.
+    age = pd.Series([0.0, 1.0, 7.0])
+
+    before = rates.decayed_before(history, "player", half_life=2.0, age=age)
+
+    assert before["targets"].tolist() == pytest.approx([0.0, 8.0, 4.0 * 0.5**2.5 + 8.0 * 0.5**3])
+
+
+def test_a_game_clock_moves_with_each_game_played_and_further_at_a_new_season_or_team():
+    rows = pd.DataFrame(
+        {
+            "player": ["a", "a", "a", "a", "a", "b"],
+            "season": [2025, 2025, 2025, 2026, 2026, 2026],
+            "team": ["x", "x", "x", "x", "y", "y"],
+        }
+    )
+    # He sat the third game out.
+    played = pd.Series([True, True, False, True, True, True])
+
+    clock = rates.game_clock(rows, "player", played, new_season=5.0, new_team=3.0)
+
+    # A game played, then the new season alone, then a game and the new team.
+    assert clock[:5].diff()[1:].tolist() == [1, 1, 5, 4]
+
+
+def test_a_row_only_listed_reads_the_sums_a_game_played_there_would_find():
+    rng = np.random.default_rng(3)
+    history = pd.DataFrame(
+        {
+            "player": ["a"] * 6,
+            "season": [2024, 2024, 2025, 2025, 2026, 2026],
+            "team": ["x", "x", "x", "y", "y", "y"],
+            "targets": rng.integers(0, 12, 6).astype(float),
+        }
+    )
+    everything = pd.Series(True, index=history.index)
+    listed = everything.copy()
+    listed[4:] = False
+
+    def sums(played: pd.Series) -> pd.Series:
+        zeroed = history.assign(targets=history["targets"].where(played, 0.0))
+        clock = rates.game_clock(zeroed, "player", played, new_season=4.0, new_team=2.0)
+        return rates.decayed_before(zeroed, "player", 3.0, clock)["targets"]
+
+    # Listed for the fifth game and the sixth, he finds at both what he brought to the fifth.
+    assert sums(listed)[4] == pytest.approx(sums(everything)[4])
+    assert sums(listed)[5] == pytest.approx(sums(everything)[4])
+
+
 def test_a_multiplier_reads_one_unseen_and_the_ratio_once_seen_often():
     sums = pd.DataFrame(
         {"made": [0.0, 660.0], "expected": [0.0, 600.0], "tries": [0.0, 1_000.0]},
@@ -163,10 +214,9 @@ def test_an_absent_players_share_goes_mostly_to_those_like_him_and_stays_on_his_
     share = np.array([0.4, 0.3, 0.3, 0.5, 0.5])
     team = np.array([0, 0, 0, 1, 1])
     group = np.array([0, 0, 1, 0, 1])
-    alike = (team[:, None] == team[None, :]) * np.where(group[:, None] == group[None, :], 3.0, 1.0)
     active = np.array([[False, True, True, True, True], [True, True, True, True, True]])
 
-    spread = rates.spread_absent(share, active, alike)
+    spread = rates.spread_absent(share, active, team, group, same_group=3.0)
 
     assert spread[1] == pytest.approx(share)
     assert spread[0, 0] == 0
@@ -177,9 +227,11 @@ def test_an_absent_players_share_goes_mostly_to_those_like_him_and_stays_on_his_
 
 
 def test_a_share_nobody_is_there_to_take_is_dropped():
-    alike = np.ones((2, 2))
+    team = np.zeros(2, dtype=int)
 
-    spread = rates.spread_absent(np.array([0.6, 0.4]), np.zeros((1, 2), dtype=bool), alike)
+    spread = rates.spread_absent(
+        np.array([0.6, 0.4]), np.zeros((1, 2), dtype=bool), team, team, 3.0
+    )
 
     assert not spread.any()
 
@@ -207,6 +259,27 @@ def test_the_strength_solve_meets_the_books_totals_within_its_tolerance():
     assert own.tolist() == [21.0, 23.0]
     assert np.abs(np.log(mean_scores(strength) / book)).max() < anchor.TOLERANCE
     assert 2 < len(calls) <= 1 + anchor.MAX_STEPS + 1
+
+
+def test_the_strength_solve_tells_a_teams_own_response_from_the_other_teams_shift():
+    asked = []
+
+    def mean_scores(strength):
+        asked.append(strength)
+        # A team scores with its own shift and against the other's: a weaker offense leaves
+        # its opponent the ball more often.
+        return np.array([18.35, 24.35]) * np.exp(1.2 * strength - 0.3 * strength[::-1])
+
+    # The away team is asked for far less and the home team for a little less, so the home
+    # team's first pilot moves with the away team's shift more than with its own.
+    book = np.array([16.0, 23.5])
+
+    strength, _ = anchor.solve_strength(mean_scores, book, 1.0)
+
+    assert np.abs(np.log(mean_scores(strength) / book)).max() < anchor.TOLERANCE
+    # No pilot is run far from the answer: the home team's flat first step is not read as
+    # a team that barely answers its own shift.
+    assert np.abs(asked).max() < 0.25
 
 
 def test_the_strength_solve_runs_one_pilot_where_the_engine_already_agrees_or_no_book_quotes():

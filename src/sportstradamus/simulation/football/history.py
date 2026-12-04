@@ -45,26 +45,43 @@ class History:
 
 
 def load_history(
-    periodlog: pd.DataFrame, period_scores: pd.DataFrame, gamelog: pd.DataFrame
+    periodlog: pd.DataFrame,
+    period_scores: pd.DataFrame,
+    fielded: pd.DataFrame,
+    gamelog: pd.DataFrame,
 ) -> History:
     """The period store summed to games, with each player's position from the gamelog.
 
     A player the gamelog does not hold (a lineman, a fullback it never listed) has no row of
     his own; his touches still count in his team's totals, and the engine plays them through
-    the team's ``other`` slot.
+    the team's ``other`` slot. One who took the field in a game the play-by-play credits him
+    no touch in has a row of zeros for it: left out, his shares would be read off his better
+    days and he would pass for absent, his share handed to his teammates.
+
+    Args:
+        periodlog: The period store's player rows.
+        period_scores: Its team rows.
+        fielded: Its rows of who took the field (``usage.fielded``).
+        gamelog: The gamelog's ``player id``, ``player display name`` and ``position``.
     """
     listed = gamelog.drop_duplicates("player id", keep="last").set_index("player id")
     keys = [*GAME, "team", "player id"]
-    players = periodlog.drop(columns="qtr").groupby(keys, as_index=False).sum()
-    by_team = players.groupby(["game_id", "team"])
-    for stat in TEAM_TOTALS:
-        players[f"team {stat}"] = by_team[stat].transform("sum")
-    offense = players.groupby(["game_id", "team"], as_index=False)[ALLOWED].sum()
     scores = (
         period_scores.drop(columns="qtr")
         .groupby([*GAME, "team", "opponent", "home"], as_index=False)
         .sum()
     )
+    touched = periodlog.drop(columns="qtr").groupby(keys, as_index=False).sum()
+    played = fielded[["game_id", "team", "player id"]].merge(
+        scores[[*GAME, "team"]], on=["game_id", "team"]
+    )
+    untouched = played.merge(touched[["game_id", "player id"]], how="left", indicator=True)
+    untouched = untouched.loc[untouched["_merge"] == "left_only", keys]
+    players = pd.concat([touched, untouched], ignore_index=True).fillna(0.0)
+    by_team = players.groupby(["game_id", "team"])
+    for stat in TEAM_TOTALS:
+        players[f"team {stat}"] = by_team[stat].transform("sum")
+    offense = players.groupby(["game_id", "team"], as_index=False)[ALLOWED].sum()
     teams = scores.merge(offense, on=["game_id", "team"])
     faced = teams[["game_id", "team", "dropbacks", *ALLOWED]].rename(columns={"team": "opponent"})
     teams = teams.merge(faced, on=["game_id", "opponent"], suffixes=("", " allowed"))
@@ -97,7 +114,15 @@ def past_roster(history: History, game: Game) -> pd.DataFrame:
 def games_of(teams: pd.DataFrame) -> list[Game]:
     """The games among ``history.teams`` rows, in their order."""
     return [
-        Game("NFL", row.game_id, row.game_date, row.opponent, row.team, row.season_type == "POST")
+        Game(
+            "NFL",
+            row.game_id,
+            row.game_date,
+            row.season,
+            row.opponent,
+            row.team,
+            row.season_type == "POST",
+        )
         for row in teams[teams["home"]].itertuples()
     ]
 

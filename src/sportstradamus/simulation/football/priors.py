@@ -1,66 +1,106 @@
 """How hard the NFL's shares and multipliers are pulled toward the league's, read off its games.
 
 Each half-life and prior is the one under which a game's counts were best foretold by the
-games before it, so nothing here is hand-set. A share's prior carries its own league rate by
-position too: what a player nobody has seen is expected to take, which is less than the mean
-of those who play every week.
+games before it, so nothing here is hand-set. A share is fitted as the engine deals it: each
+listed player's own pulled toward the league's for his position and rank, a sitting player's
+handed to his teammates, and a team's made to sum to 1. So the same fit says what a player
+nobody has seen is expected to take, how far a new season or a new team ages a role, and how
+much of a sitting player's share stays in his position group.
 """
 
 from collections.abc import Callable
+from functools import cache
 
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
 from scipy.special import expit, logit
 
+from sportstradamus.simulation import roster
+from sportstradamus.simulation.football import situation as sit
 from sportstradamus.simulation.football.history import (
+    RECENT_GAMES,
     SHARED,
     History,
     expected_of_players,
     expected_of_teams,
+    games_of,
 )
-from sportstradamus.simulation.football.inputs import PASSER_LIFT, PLAYER_PULLS, TEAM_PULLS
+from sportstradamus.simulation.football.inputs import (
+    PASSER_LIFT,
+    PLAYER_PULLS,
+    RANKS,
+    TEAM_PULLS,
+    position_rank,
+)
 from sportstradamus.simulation.rates import (
     PRIOR_RANGE,
     best_prior,
     chance_error,
     decayed_before,
+    game_clock,
     multiplier,
     pull_error,
     shrunk,
+    spread_absent,
 )
 
 # Half-lives tried, in games: from a role that turns over in a fortnight to one that holds
 # for seasons.
 HALF_LIVES = (2.0, 3.0, 5.0, 8.0, 12.0, 20.0, 40.0)
-# A share's league rate by position is searched between these, as log odds.
+# Games a new season, or a new team, is tried as worth on a player's usage clock: from
+# nothing to most of a season.
+STALE_GAMES = (0.0, 3.0, 6.0, 12.0)
+# A share's league rate by position and rank is searched between these, as log odds.
 _SHARE_LOGIT_RANGE = (-12.0, 4.0)
 # Where the search for a share's prior starts, in team trials.
 _FIRST_PRIOR = 10.0
+# The span a share's same-group weight is searched over, and where the search starts: from
+# a sitting player's share passing mostly to other groups to nearly all of it staying in his.
+_SAME_GROUP_RANGE = (0.2, 200.0)
+_FIRST_SAME_GROUP = 3.0
+# The position groups a sitting player's share of each stat passes among, as the engine
+# passes it (``pregame.draw_pregame``).
+_GROUPS = {
+    "targets": sit.RECEIVER_GROUP,
+    "red zone targets": sit.RECEIVER_GROUP,
+    "designed carries": sit.RUSHER_GROUP,
+    "red zone carries": sit.RUSHER_GROUP,
+}
+_LISTING = ["player id", "game_id", "game_date", "season", "team", "position"]
 
 Fits = dict[str, tuple]
 
 
 def fit_pulls(history: History, league: dict, since: pd.Timestamp) -> dict:
-    """The half-lives, priors and new-player shares that best foretold each game from ``since``.
+    """The half-lives, priors and usage rates that best foretold each game from ``since``.
 
     Args:
         history: The usage history; games before ``since`` only warm the sums.
         league: ``history.baselines`` of the same history.
 
     Returns:
-        ``half_life`` by family (``usage``, ``skill``, ``team``), ``prior`` by share stat and
-        by multiplier, and ``share``: ``league["share"]`` with each position's rate replaced
-        by the fitted one.
+        ``half_life`` by family (``usage``, ``skill``, ``team``); ``prior`` by share stat and
+        by multiplier; ``share``: ``league["share"]`` with each position's rate replaced by
+        the fitted ones, by rank; ``stale``: the games a new season and a new team each age
+        a player's usage by (``rates.game_clock``); and ``same_position`` by share stat
+        (``rates.spread_absent``).
     """
     players, teams = history.players, history.teams
     scored = players["game_date"] >= since
     position = players.loc[scored, "position"]
     game = expected_of_players(players[scored], position, league)
+    listed = listings(history, since)
+    late = listed["game_date"] >= since
 
-    def shares_at(half_life: float) -> Fits:
-        before = decayed_before(players, "player id", half_life)[scored]
-        return {stat: _fit_share(before, game, stat) for stat in SHARED}
+    @cache
+    def shares_at(half_life: float, new_season: float, new_team: float) -> Fits:
+        clock = game_clock(listed, "player id", ~listed["sat"], new_season, new_team)
+        before = decayed_before(listed, "player id", half_life, clock)[late]
+        return {
+            stat: _fit_share(listed[late], before, stat, league["share"][stat]["other"])
+            for stat in SHARED
+        }
 
     def skills_at(half_life: float) -> Fits:
         sums = decayed_before(players, "player id", half_life)[scored]
@@ -85,53 +125,155 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp) -> dict:
             for name, pull in TEAM_PULLS.items()
         }
 
-    half_life, prior = {}, {}
-    fitted = {}
-    for family, fits_at in (("usage", shares_at), ("skill", skills_at), ("team", teams_at)):
-        half_life[family], fitted[family] = _best_half_life(fits_at)
-        prior |= {name: fit[0] for name, fit in fitted[family].items()}
-    share = {stat: league["share"][stat] | fitted["usage"][stat][1] for stat in SHARED}
-    return {"half_life": half_life, "prior": prior, "share": share}
-
-
-def _best_half_life(fits_at: Callable[[float], Fits]) -> tuple[float, Fits]:
-    """The half-life whose fits err least, each fit's error beside its own best."""
-    by_half_life = {half_life: fits_at(half_life) for half_life in HALF_LIVES}
-    names = by_half_life[HALF_LIVES[0]].keys()
-    least = {name: min(fits[name][-1] for fits in by_half_life.values()) for name in names}
-    best = min(
-        HALF_LIVES,
-        key=lambda half_life: sum(
-            by_half_life[half_life][name][-1] / least[name] for name in names
-        ),
+    half_life = {}
+    half_life["skill"], skills = _best(HALF_LIVES, skills_at)
+    half_life["team"], of_teams = _best(HALF_LIVES, teams_at)
+    # The usage clock one setting at a time: the half-life on a plain count of games, then
+    # what a new season adds to it, then a new team.
+    half_life["usage"], _ = _best(HALF_LIVES, lambda games: shares_at(games, 0.0, 0.0))
+    new_season, _ = _best(STALE_GAMES, lambda games: shares_at(half_life["usage"], games, 0.0))
+    new_team, shares = _best(
+        STALE_GAMES, lambda games: shares_at(half_life["usage"], new_season, games)
     )
-    return best, by_half_life[best]
+    return {
+        "half_life": half_life,
+        "prior": {
+            name: fit[0] for fits in (shares, skills, of_teams) for name, fit in fits.items()
+        },
+        "share": {stat: league["share"][stat] | shares[stat][1] for stat in SHARED},
+        "stale": {"new_season": new_season, "new_team": new_team},
+        "same_position": {stat: shares[stat][2] for stat in SHARED},
+    }
+
+
+def _best(options: tuple[float, ...], fits_at: Callable[[float], Fits]) -> tuple[float, Fits]:
+    """The option whose fits err least, each fit's error beside its own best."""
+    by_option = {option: fits_at(option) for option in options}
+    names = by_option[options[0]].keys()
+    least = {name: min(fits[name][-1] for fits in by_option.values()) for name in names}
+    best = min(
+        options,
+        key=lambda option: sum(by_option[option][name][-1] / least[name] for name in names),
+    )
+    return best, by_option[best]
+
+
+def listings(history: History, since: pd.Timestamp) -> pd.DataFrame:
+    """Every player's games, and from ``since`` the games he was listed for and sat out.
+
+    A game sat out is a row of zeros (``sat``) for each player ``roster.past`` lists beside
+    those who played: his is the share handed round.
+
+    Returns:
+        ``_LISTING``, ``sat`` and every ``SHARED`` stat with its team total, oldest first.
+    """
+    counted = [*SHARED, *(f"team {stat}" for stat in SHARED)]
+    late = history.teams[history.teams["game_date"] >= since]
+    sat = pd.concat(
+        [
+            roster.past(history.players, game, RECENT_GAMES)
+            .loc[lambda rows: rows["play_chance"] == 0]
+            .assign(
+                game_id=game.game_id,
+                game_date=game.date,
+                season=game.season,
+                team=lambda rows, game=game: np.take((game.away, game.home), rows["side"]),
+            )
+            for game in games_of(late)
+        ]
+    )
+    sat = sat.assign(position=sat["player id"].map(history.positions), sat=True)
+    played = history.players[[*_LISTING, *counted]].assign(sat=False)
+    rows = pd.concat([played, sat[[*_LISTING, "sat"]]], ignore_index=True)
+    rows[counted] = rows[counted].fillna(0.0)
+    return rows.sort_values("game_date", kind="stable", ignore_index=True)
+
+
+def dealer(
+    listed: pd.DataFrame, stat: str, other: float
+) -> Callable[[np.ndarray, float], np.ndarray]:
+    """How the engine deals a team's count of ``stat`` among the players listed for a game.
+
+    Args:
+        listed: ``listings`` rows of the games dealt.
+        stat: The ``SHARED`` stat.
+        other: The usual share of a team's unlisted players.
+
+    Returns:
+        A function of every listed player's usual share and the stat's same-group weight
+        that gives each playing player's share of his team's count: a sitting player's
+        handed round (``rates.spread_absent``) and a team's, ``other`` with them, made to
+        sum to 1.
+    """
+    playing = ~listed["sat"].to_numpy()
+    slot = listed.groupby(["game_id", "team"]).ngroup().to_numpy()
+    group = listed["position"].map(_GROUPS[stat]).fillna(0).to_numpy(int)
+    # A team's unlisted players are one more who always plays, in the first group, as the
+    # engine's ``other`` slot is.
+    teams = np.arange(slot.max() + 1)
+    team = np.append(slot, teams)
+    group = np.append(group, np.zeros_like(teams))
+    active = np.append(playing, np.ones(teams.size, dtype=bool))[None, :]
+    others = np.full(teams.size, other)
+
+    def deal(usual: np.ndarray, same_group: float) -> np.ndarray:
+        spread = spread_absent(np.append(usual, others), active, team, group, same_group)[0]
+        return (spread / np.bincount(team, spread)[team])[: playing.size][playing]
+
+    return deal
 
 
 def _fit_share(
-    before: pd.DataFrame, game: pd.DataFrame, stat: str
-) -> tuple[float, dict[str, float], float]:
-    """A share's prior, its league rate by position and the error of the two.
+    listed: pd.DataFrame, before: pd.DataFrame, stat: str, other: float
+) -> tuple[float, dict[str, list[float]], float, float]:
+    """A share's prior, its league rate by position and rank, its same-group weight, their error.
 
-    Every player-game's count out of his team's is foretold from his decayed share before
-    it, pulled toward his position's rate by the prior; the prior and the rates that foretell
-    best are found together.
+    Every listed player's decayed share before a game is pulled toward the rate of his
+    position and rank by the prior, and his team's shares are dealt as the engine deals them
+    (``dealer``). The prior, the rates and the weight under which each player's count out of
+    his team's was best foretold are found together.
+
+    Args:
+        listed: ``listings`` rows of the games foretold.
+        before: Their ``decayed_before``.
+        stat: The ``SHARED`` stat.
+        other: The usual share of a team's unlisted players.
     """
-    seen, trials_seen = before[stat].to_numpy(), before[f"team {stat}"].to_numpy()
-    events, trials = game[stat].to_numpy(), game[f"team {stat}"].to_numpy()
-    codes, positions = pd.factorize(game["position"])
+    playing = ~listed["sat"].to_numpy()
+    events, trials = listed[stat].to_numpy()[playing], listed[f"team {stat}"].to_numpy()[playing]
+    codes, positions = pd.factorize(listed["position"])
+    of_position = [listed["game_id"], listed["team"], listed["position"]]
+    cell = codes * RANKS + position_rank(before[stat], before[f"team {stat}"], of_position)
+    seen, team_seen = before[stat].to_numpy(), before[f"team {stat}"].to_numpy()
+    deal = dealer(listed, stat, other)
 
     def error(guess: np.ndarray) -> float:
-        toward = expit(guess[1:])[codes]
-        return chance_error(events, trials, shrunk(seen, trials_seen, toward, np.exp(guess[0])))
+        usual = shrunk(seen, team_seen, expit(guess[2:])[cell], np.exp(guess[0]))
+        return chance_error(events, trials, deal(usual, np.exp(guess[1])))
 
-    plain = pd.Series(events).groupby(codes).sum() / pd.Series(trials).groupby(codes).sum()
-    start = np.append(np.log(_FIRST_PRIOR), logit(plain.clip(*expit(_SHARE_LOGIT_RANGE))))
+    cells = len(positions) * RANKS
+    counted = np.bincount(cell[playing], trials, cells)
+    plain = np.divide(
+        np.bincount(cell[playing], events, cells), counted, out=np.zeros(cells), where=counted > 0
+    )
     found = minimize(
         error,
-        start,
+        [
+            np.log(_FIRST_PRIOR),
+            np.log(_FIRST_SAME_GROUP),
+            *logit(plain.clip(*expit(_SHARE_LOGIT_RANGE))),
+        ],
         method="L-BFGS-B",
-        bounds=[tuple(np.log(PRIOR_RANGE)), *[_SHARE_LOGIT_RANGE] * len(positions)],
+        bounds=[
+            tuple(np.log(PRIOR_RANGE)),
+            tuple(np.log(_SAME_GROUP_RANGE)),
+            *[_SHARE_LOGIT_RANGE] * cells,
+        ],
     )
-    rates = dict(zip(positions, expit(found.x[1:]).tolist(), strict=True))
-    return float(np.exp(found.x[0])), rates, float(found.fun)
+    rates = expit(found.x[2:]).reshape(len(positions), RANKS).tolist()
+    return (
+        float(np.exp(found.x[0])),
+        dict(zip(positions, rates, strict=True)),
+        float(np.exp(found.x[1])),
+        float(found.fun),
+    )

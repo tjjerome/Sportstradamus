@@ -1,0 +1,184 @@
+"""The NFL's walk-forward: each season replayed on a table fitted on the games before it."""
+
+from collections.abc import Sequence
+
+import numpy as np
+import pandas as pd
+from tqdm import tqdm
+
+from sportstradamus.collectors.tabular import PLAYER_DATA_BASE
+from sportstradamus.simulation import gates, validate
+from sportstradamus.simulation.draws import stat_weights
+from sportstradamus.simulation.football import plays, usage
+from sportstradamus.simulation.football.engine import simulate
+from sportstradamus.simulation.football.history import (
+    History,
+    games_of,
+    load_history,
+    past_roster,
+)
+from sportstradamus.simulation.football.inputs import build_inputs
+from sportstradamus.simulation.football.league import (
+    PLAY_SEASONS,
+    REPORT_COLUMNS,
+    as_league,
+    closing_lines,
+    fit_tables,
+    load_plays,
+)
+from sportstradamus.simulation.inputs import Game
+from sportstradamus.stats.availability import stored_lists
+from sportstradamus.training.markets import ALL_MARKETS
+
+FIRST_HALF_QUARTERS = 2
+# The margins a field goal and a touchdown leave, and a game level after overtime.
+MARKS = {
+    "by 3": lambda score: np.abs(score[:, 1] - score[:, 0]) == 3,
+    "by 7": lambda score: np.abs(score[:, 1] - score[:, 0]) == 7,
+    "tied": lambda score: score[:, 1] == score[:, 0],
+}
+_STATS = list(plays.STATS)
+
+
+def walk(seasons: Sequence[int], gamelog: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Replay every stored game of ``seasons``, each season on tables fitted before it.
+
+    A game's roster is who appeared in it (``history.past_roster``) and its line the
+    nflverse schedule's closing line; everything else is cut at its date.
+
+    Args:
+        seasons: The seasons to score.
+        gamelog: The gamelog (``history.load_history``).
+
+    Returns:
+        ``validate.replay``'s frames over every game, the players' with ``MeanYr``.
+    """
+    periodlog, period_scores, fielded = usage.read_store()
+    history = load_history(periodlog, period_scores, fielded, gamelog)
+    markets = list(ALL_MARKETS["NFL"])
+    lines = closing_lines(list(range(usage.FIRST_SEASON, max(seasons) + 1)))
+    reports = stored_lists("NFL", PLAYER_DATA_BASE, REPORT_COLUMNS)
+    opener = history.teams.loc[history.teams["season"] == min(seasons), "game_date"].min()
+    offers = dict(tuple(gates.posted_lines("NFL", markets, opener).groupby("Date")))
+    touches = dict(
+        tuple(periodlog.assign(name=periodlog["player id"].map(history.names)).groupby("game_id"))
+    )
+    points = dict(tuple(period_scores.groupby("game_id")))
+    replays = []
+    for season in seasons:
+        before = [frame[frame["season"] < season] for frame in (history.players, history.teams)]
+        earlier = list(range(max(season - PLAY_SEASONS, usage.FIRST_SEASON), season))
+        table = fit_tables(
+            load_plays(earlier),
+            History(*before, history.names, history.positions),
+            lines,
+            reports[reports["season"] < season],
+        )
+        league = as_league(history, table)
+        games = games_of(history.teams[history.teams["season"] == season])
+        for game in tqdm(games, desc=f"NFL {season}", unit="game"):
+            roster = past_roster(history, game)
+            inputs = build_inputs(league, game, roster)
+            posted = offers.get(f"{game.date:%Y-%m-%d}", pd.DataFrame(columns=["Player"]))
+            past = _past(
+                game,
+                inputs.players,
+                roster.loc[roster["play_chance"] > 0, "name"],
+                touches[game.game_id],
+                points[game.game_id],
+                lines.reindex([game.game_id]).iloc[0],
+                posted[posted["Player"].isin(inputs.players)],
+            )
+            replays.append(
+                validate.replay(
+                    simulate, inputs, game, past, league.rates["book_weight"], markets, MARKS
+                )
+            )
+    frames = {
+        name: pd.concat([each[name] for each in replays], ignore_index=True) for name in replays[0]
+    }
+    scored = history.players["season"].isin(seasons)
+    frames["players"] = frames["players"].merge(
+        _usual(history, periodlog, markets, scored),
+        on=["game_id", "Player", "market", "segment"],
+        how="left",
+    )
+    return frames
+
+
+def _past(
+    game: Game,
+    players: tuple[str, ...],
+    playing: pd.Series,
+    touches: pd.DataFrame,
+    points: pd.DataFrame,
+    line: pd.Series,
+    offers: pd.DataFrame,
+) -> validate.Past:
+    """What happened in ``game``, laid out in the order of its simulated ``players``.
+
+    Args:
+        game: The game.
+        players: The simulation's player names.
+        playing: The names of those the roster has playing.
+        touches: The game's period store rows, with each player's display ``name``.
+        points: Its period score rows.
+        line: Its ``closing_lines`` row, NaN where the book quoted none.
+        offers: Its posted player lines.
+    """
+    position = {name: at for at, name in enumerate(players)}
+    listed = touches[touches["name"].isin(position)]
+    at = listed["name"].map(position).to_numpy()
+    early = (listed["qtr"] <= FIRST_HALF_QUARTERS).to_numpy()
+    box, first_box = (np.zeros((len(players), len(_STATS))) for _ in range(2))
+    np.add.at(box, at, listed[_STATS].to_numpy())
+    np.add.at(first_box, at[early], listed.loc[early, _STATS].to_numpy())
+    home = points["team"] == game.home
+    halves = points["qtr"] <= FIRST_HALF_QUARTERS
+    score, first_score = (
+        np.array([rows.loc[~home, "points"].sum(), rows.loc[home, "points"].sum()])
+        for rows in (points, points[halves])
+    )
+    book = line[["away", "home"]].to_numpy(float)
+    return validate.Past(
+        box=box,
+        first_box=first_box,
+        score=score,
+        first_score=first_score,
+        appeared=np.isin(players, playing),
+        book=None if np.isnan(book).any() else book,
+        home_win=float(line["home_win"]),
+        offers=offers,
+    )
+
+
+def _usual(
+    history: History, periodlog: pd.DataFrame, markets: list[str], scored: pd.Series
+) -> pd.DataFrame:
+    """``MeanYr`` by game, player, market and segment: his mean over the year before the game.
+
+    Args:
+        history: The usage history.
+        periodlog: The period store's player rows, for the first half.
+        markets: The markets.
+        scored: Which of ``history.players``' rows to return a mean for.
+    """
+    weights = np.column_stack(
+        [stat_weights(market, plays.STATS, plays.SCORING) for market in markets]
+    )
+    keys = ["game_id", "game_date", "player id"]
+    early = periodlog[periodlog["qtr"] <= FIRST_HALF_QUARTERS]
+    halves = early.assign(game_date=pd.to_datetime(early["game_date"]))
+    halves = halves.groupby(keys, as_index=False)[_STATS].sum()
+    halves = history.players[keys].merge(halves, on=keys, how="left").fillna(0.0)
+    frames = []
+    for segment, games in (("full", history.players), ("first", halves)):
+        values = pd.DataFrame(games[_STATS].to_numpy() @ weights, columns=markets)
+        means = gates.usual(games, values)[scored].assign(
+            game_id=games["game_id"], Player=games["player id"].map(history.names)
+        )
+        long = means.melt(["game_id", "Player"], var_name="market", value_name="MeanYr")
+        frames.append(long.assign(segment=segment))
+    return pd.concat(frames, ignore_index=True).drop_duplicates(
+        ["game_id", "Player", "market", "segment"]
+    )

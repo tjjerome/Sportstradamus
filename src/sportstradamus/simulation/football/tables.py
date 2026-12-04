@@ -24,6 +24,7 @@ class FootballTables:
     penalty_first_down: float
     sack_rate: np.ndarray
     scramble_rate: np.ndarray
+    relief: np.ndarray  # (cells,): a dropback is the starting quarterback's last
     sack_yards: np.ndarray
     sack_fumble: float
     scramble_yards: np.ndarray
@@ -62,6 +63,7 @@ def compile_tables(fitted: dict[str, np.ndarray]) -> FootballTables:
         penalty_first_down=float(fitted["penalty_first_down"]),
         sack_rate=fitted["dropback"][:, 0].astype(np.float32),
         scramble_rate=fitted["dropback"][:, 1].astype(np.float32),
+        relief=fitted["relief"].reshape(-1).astype(np.float32),
         sack_yards=_yard_rows(fitted["sack_yards"]),
         sack_fumble=float(fitted["sack_fumble"]),
         scramble_yards=_yard_rows(fitted["scramble_yards"]),

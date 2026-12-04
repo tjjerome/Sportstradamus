@@ -47,8 +47,9 @@ SCORING = {
 (
     U_FLAG, U_CALL, U_PASS, U_SPLIT, U_WHO, U_YARDS, U_ROUND, U_CATCH, U_AFTER, U_AFTER_ROUND,
     U_TURNOVER, U_RETURN, U_CLOCK, U_CLOCK_ROUND, U_TRY, U_TRY_GOOD, U_KICKOFF, U_REKICK,
-) = range(18)  # fmt: skip
-N_UNIFORMS = 18
+    U_RELIEF,
+) = range(19)  # fmt: skip
+N_UNIFORMS = 19
 
 RED_ZONE = 20
 # A kneel-down is scored as a one-yard loss by the quarterback.
@@ -84,6 +85,7 @@ class Snap:
         game: Simulation index of each live game.
         key: ``game * 2 + offense``, the row of a per-team pregame draw.
         offense: Team with the ball.
+        passer: Player index of its quarterback: the starter, or his relief once he has left.
         down, togo, to_goal: The situation.
         uniform: (live games, ``N_UNIFORMS``) uniform draws.
         gain: Yards the offense moved.
@@ -102,6 +104,7 @@ class Snap:
     game: np.ndarray
     key: np.ndarray
     offense: np.ndarray
+    passer: np.ndarray
     down: np.ndarray
     togo: np.ndarray
     to_goal: np.ndarray
@@ -132,7 +135,7 @@ def resolve_dropbacks(snap: Snap, rows: np.ndarray) -> None:
 
 def _sacks(snap: Snap, rows: np.ndarray) -> None:
     tables = snap.inputs.tables
-    passer = snap.pregame.quarterback[snap.key[rows]]
+    passer = snap.passer[rows]
     fumbled = snap.uniform[rows, U_TURNOVER] < tables.sack_fumble
     snap.gain[rows] = draw_values(
         tables.sack_yards, sit.field_cell(snap.to_goal[rows]), snap.uniform[rows, U_YARDS]
@@ -145,13 +148,11 @@ def _sacks(snap: Snap, rows: np.ndarray) -> None:
 
 def _scrambles(snap: Snap, rows: np.ndarray) -> None:
     tables = snap.inputs.tables
-    key = snap.key[rows]
-    passer = snap.pregame.quarterback[key]
     yards = draw_values(
         tables.scramble_yards, sit.field_cell(snap.to_goal[rows]), snap.uniform[rows, U_YARDS]
     )
-    yards = _scaled(yards, snap.pregame.rush_scale[key], snap.uniform[rows, U_ROUND])
-    _carry(snap, rows, passer, yards, tables.run_fumble[sit.RUSHER_GROUP["QB"]])
+    yards = _scaled(yards, snap.pregame.rush_scale[snap.key[rows]], snap.uniform[rows, U_ROUND])
+    _carry(snap, rows, snap.passer[rows], yards, tables.run_fumble[sit.RUSHER_GROUP["QB"]])
 
 
 def resolve_runs(snap: Snap, rows: np.ndarray) -> None:
@@ -162,6 +163,8 @@ def resolve_runs(snap: Snap, rows: np.ndarray) -> None:
         pregame.carry_cumulative[key * 2 + (to_goal <= RED_ZONE)], snap.uniform[rows, U_WHO]
     )
     carrier = pregame.carry_slot[snap.offense[rows], slot]
+    # The starter's designed runs are his relief's once he has left.
+    carrier = np.where(carrier == pregame.quarterback[key], snap.passer[rows], carrier)
     group = inputs.rusher_group[carrier]
     yards = draw_values(
         inputs.tables.run_yards,
@@ -175,8 +178,7 @@ def resolve_runs(snap: Snap, rows: np.ndarray) -> None:
 
 def resolve_kneels(snap: Snap, rows: np.ndarray) -> None:
     """Kneel-downs: a one-yard loss by the quarterback that keeps the clock running."""
-    passer = snap.pregame.quarterback[snap.key[rows]]
-    _carry(snap, rows, passer, np.full(rows.size, KNEEL_YARDS), 0.0)
+    _carry(snap, rows, snap.passer[rows], np.full(rows.size, KNEEL_YARDS), 0.0)
     snap.clock[rows] = sit.KNELT
 
 
@@ -241,7 +243,7 @@ def _throws(snap: Snap, rows: np.ndarray) -> None:
     snap.clock[rows] = np.where(caught, sit.COMPLETE, sit.INCOMPLETE)
     snap.fumbled[rows] = fumbled
     snap.takeover[rows] = np.where(picked, intercepted_at, -1)
-    game, passer = snap.game[rows], pregame.quarterback[key]
+    game, passer = snap.game[rows], snap.passer[rows]
     box = snap.box
     box.credit(game, passer, ATTEMPTS, 1)
     box.credit(game, passer, COMPLETIONS, caught)

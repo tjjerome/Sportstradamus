@@ -3,7 +3,9 @@
 The gamelog holds a game's totals. The engine also needs how a player was used (where his
 targets came and how deep, his scrambles apart from his designed runs) and a first-half
 projection needs each quarter apart, so the play-by-play is summed once here, under the
-gamelog's stat names, into the league's period store.
+gamelog's stat names, into the league's period store. The store also holds who took the
+field in each game, from nflverse snap counts: the play-by-play names only who touched the
+ball, and the gamelog listed nobody else before 2025.
 """
 
 import nflreadpy as nflr
@@ -19,7 +21,7 @@ from sportstradamus.simulation.football.fit_clock import clock_class, spot_after
 # Play-by-play columns the summary reads beyond ``fit.COLUMNS``.
 COLUMNS = [
     *fit.COLUMNS,
-    "week", "season_type", "game_date", "qtr", "home_team", "away_team", "passer_player_id",
+    "week", "season_type", "game_date", "qtr", "home_team", "away_team",
     "incomplete_pass", "passing_yards", "pass_touchdown", "first_down_pass", "cp",
     "xyac_mean_yardage", "rush_attempt", "rushing_yards", "rush_touchdown", "qb_kneel",
     "receiving_yards", "fumbled_1_player_id", "xpass", "total_home_score", "total_away_score",
@@ -28,9 +30,12 @@ COLUMNS = [
 TEAM_CODES = {"LA": "LAR", "WSH": "WAS", "OAK": "LV"}
 RED_ZONE = 20
 GAME_KEYS = ["game_id", "season", "week", "season_type", "game_date", "qtr"]
-# The period store: player rows and team rows per game and quarter.
+# The period store: player rows and team rows per game and quarter, and who took the field.
 PERIODLOG_PATH = LEAGUES_DIR / "nfl" / "periodlog.parquet"
 PERIOD_SCORES_PATH = LEAGUES_DIR / "nfl" / "period_scores.parquet"
+FIELDED_PATH = LEAGUES_DIR / "nfl" / "fielded.parquet"
+# The positions the simulation lists, as the snap counts spell them: some backs are HB or FB.
+FIELDED_POSITIONS = ("QB", "RB", "HB", "FB", "WR", "TE")
 # The first season the store holds: the play tables are fitted on six seasons and a
 # player's rates decay inside two.
 FIRST_SEASON = 2020
@@ -39,20 +44,31 @@ FIRST_SEASON = 2020
 def update(season: int) -> None:
     """Bring the period store up to ``season``: every season it lacks, and ``season`` anew.
 
-    nflverse republishes a season's play-by-play as its games are played and corrected, so
-    the newest season is summed again on every call; an earlier one is read once.
+    nflverse republishes a season's play-by-play and snap counts as its games are played
+    and corrected, so the newest season is read again on every call; an earlier one once.
     """
-    paths = (PERIODLOG_PATH, PERIOD_SCORES_PATH)
+    paths = (PERIODLOG_PATH, PERIOD_SCORES_PATH, FIELDED_PATH)
     stored = [read_parquet_safe(path) for path in paths]
     held = set(stored[0]["season"]) if len(stored[0]) else set()
     stale = [year for year in range(FIRST_SEASON, season + 1) if year == season or year not in held]
+    known = nflr.load_players().to_pandas().dropna(subset=["pfr_id", "gsis_id"])
+    gsis_ids = known.drop_duplicates("pfr_id").set_index("pfr_id")["gsis_id"]
     fresh = [
-        summarize(nflr.load_pbp(year).select(COLUMNS).to_pandas())
+        (
+            *summarize(nflr.load_pbp(year).select(COLUMNS).to_pandas()),
+            fielded(nflr.load_snap_counts([year]).to_pandas(), gsis_ids),
+        )
         for year in tqdm(stale, desc="NFL period store", unit="season")
     ]
     for path, kept, new in zip(paths, stored, zip(*fresh, strict=True), strict=True):
         earlier = kept[~kept["season"].isin(stale)] if len(kept) else kept
         _atomic_write_parquet(pd.concat([earlier, *new], ignore_index=True), path)
+
+
+def read_store() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """The store's player rows, its team rows and its rows of who took the field."""
+    paths = (PERIODLOG_PATH, PERIOD_SCORES_PATH, FIELDED_PATH)
+    return tuple(pd.read_parquet(path) for path in paths)
 
 
 def summarize(pbp: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -78,6 +94,33 @@ def summarize(pbp: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
         .sum()
     )
     return players, _teams(plays, snaps)
+
+
+def fielded(snap_counts: pd.DataFrame, gsis_ids: pd.Series) -> pd.DataFrame:
+    """Who took the field in each game: every quarterback, back, receiver and tight end with a snap.
+
+    A snap on offense or on special teams counts: what tells a player who dressed from one
+    who sat is what an inactive list tells a run before the game.
+
+    Args:
+        snap_counts: nflverse snap counts, one row per player and game.
+        gsis_ids: The play-by-play's player id by Pro Football Reference id.
+
+    Returns:
+        ``game_id``, ``season``, ``team`` and ``player id`` per player and game.
+    """
+    listed = snap_counts[snap_counts["position"].isin(FIELDED_POSITIONS)]
+    rows = pd.DataFrame(
+        {
+            "game_id": listed["game_id"],
+            "season": listed["season"],
+            "team": listed["team"].replace(TEAM_CODES),
+            "player id": listed["pfr_player_id"].map(gsis_ids),
+        }
+    )
+    return rows.dropna(subset="player id").drop_duplicates(
+        ["game_id", "player id"], ignore_index=True
+    )
 
 
 def _credits(plays: pd.DataFrame, player: str, stats: dict[str, pd.Series]) -> pd.DataFrame:

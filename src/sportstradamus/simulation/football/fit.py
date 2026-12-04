@@ -25,7 +25,7 @@ COLUMNS = [
     "yards_after_catch", "complete_pass", "interception", "sack", "fumble_lost", "touchdown",
     "td_team", "return_yards", "field_goal_result", "penalty_yards", "penalty_team",
     "first_down_penalty", "qb_scramble", "two_point_attempt", "two_point_conv_result",
-    "extra_point_result", "receiver_player_id", "rusher_player_id",
+    "extra_point_result", "passer_player_id", "receiver_player_id", "rusher_player_id",
 ]  # fmt: skip
 SNAP_TYPES = ("pass", "run", "punt", "field_goal", "qb_kneel", "qb_spike", "no_play")
 

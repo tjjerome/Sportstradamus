@@ -15,13 +15,55 @@ FIRST_GAME = pd.Timestamp("2026-09-06")
 def gamelog() -> pd.DataFrame:
     """What the gamelog knows of the made-up players: id, display name and position."""
     ids = [f"{team}-{role}" for team in TEAMS for role in ROLES]
-    positions = [position for _ in TEAMS for position in ROLES.values()]
-    names = [player.replace("-", " ") for player in ids]
-    return pd.DataFrame({"player id": ids, "player display name": names, "position": positions})
+    return pd.DataFrame(
+        {
+            "player id": ids,
+            "player display name": [player.replace("-", " ") for player in ids],
+            "position": [position for _ in TEAMS for position in ROLES.values()],
+        }
+    )
+
+
+def snap_counts(pbp: pd.DataFrame) -> pd.DataFrame:
+    """nflverse snap counts of made-up plays: a row for each player a play of a game credits.
+
+    A player's Pro Football Reference id is his id in lower case (``gsis_ids``).
+    """
+    credited = pd.concat(
+        [
+            pbp[["game_id", "season", "posteam", column]].set_axis(
+                ["game_id", "season", "team", "player"], axis=1
+            )
+            for column in ("passer_player_id", "receiver_player_id", "rusher_player_id")
+        ]
+    )
+    rows = credited.dropna(subset="player").drop_duplicates(["game_id", "player"])
+    role = rows["player"].str.split("-").str[1]
+    return rows.assign(
+        position=role.map(ROLES).fillna(UNLISTED), pfr_player_id=rows["player"].str.lower()
+    ).drop(columns="player")
+
+
+def gsis_ids() -> pd.Series:
+    """Each made-up player's id by his Pro Football Reference id."""
+    ids = [f"{team}-{role}" for team in TEAMS for role in (*ROLES, UNLISTED)]
+    return pd.Series(ids, index=[player.lower() for player in ids])
 
 
 def game_date(game: int) -> pd.Timestamp:
     return FIRST_GAME + pd.Timedelta(weeks=game)
+
+
+def in_season(pbp: pd.DataFrame, season: int) -> pd.DataFrame:
+    """Made-up plays as another season's: its own game ids, as many years off."""
+    if season == FIRST_GAME.year:
+        return pbp
+    played = pd.to_datetime(pbp["game_date"]) + pd.DateOffset(years=season - FIRST_GAME.year)
+    return pbp.assign(
+        season=season,
+        game_id=pbp["game_id"] + f"-{season}",
+        game_date=played.dt.strftime("%Y-%m-%d"),
+    )
 
 
 def synthetic_pbp(games: int = 40, snaps: int = 80) -> pd.DataFrame:

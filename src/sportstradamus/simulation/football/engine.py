@@ -67,12 +67,16 @@ class _Live:
 
 @dataclass
 class _Record:
-    """What the simulated games leave behind: box scores and scores, full and first half."""
+    """What the simulated games leave behind: box scores and scores, full and first half.
+
+    ``relieved`` is (games, 2): whether each team's starting quarterback has left the game.
+    """
 
     box: plays.Box
     first_box: np.ndarray
     score: np.ndarray
     first_score: np.ndarray
+    relieved: np.ndarray
 
 
 def simulate(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) -> GameDraws:
@@ -93,6 +97,7 @@ def simulate(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) -> G
         first_box=np.zeros((n_sims, n_players + 1, len(plays.STATS)), dtype=np.int16),
         score=np.zeros((n_sims, 2), dtype=np.int16),
         first_score=np.zeros((n_sims, 2), dtype=np.int16),
+        relieved=np.zeros((n_sims, 2), dtype=bool),
     )
     opening = rng.random((n_sims, 2), dtype=np.float32)
     receiver = (opening[:, 0] < 0.5).astype(np.intp)
@@ -111,6 +116,10 @@ def simulate(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) -> G
     while live.game.size:
         uniform = rng.random((n_sims, plays.N_UNIFORMS), dtype=np.float32)[live.game]
         _play_snap(inputs, pregame, live, record, uniform)
+    # A relief quarterback took the field in the games his starter left.
+    played = pregame.played.copy()
+    came_in = pregame.relief.reshape(n_sims, 2)[record.relieved]
+    played[np.nonzero(record.relieved)[0], came_in] = True
     return GameDraws(
         league="NFL",
         teams=inputs.teams,
@@ -120,7 +129,7 @@ def simulate(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) -> G
         first_box=record.first_box[:, :n_players],
         score=record.score,
         first_score=record.first_score,
-        played=pregame.played,
+        played=played,
         scoring=plays.SCORING,
     )
 
@@ -139,6 +148,7 @@ def _play_snap(
     key = live.game * 2 + live.offense
     margin = (live.score[rows, live.offense] - live.score[rows, 1 - live.offense]).astype(np.intp)
     clock = sit.clock_bucket(live.half, live.seconds)
+    relieved = record.relieved[live.game, live.offense]
     snap = plays.Snap(
         inputs=inputs,
         pregame=pregame,
@@ -146,6 +156,7 @@ def _play_snap(
         game=live.game,
         key=key,
         offense=live.offense,
+        passer=np.where(relieved, pregame.relief[key], pregame.quarterback[key]),
         down=live.down,
         togo=live.togo,
         to_goal=live.to_goal,
@@ -163,6 +174,9 @@ def _play_snap(
         drew = np.flatnonzero(call == kind)
         if drew.size:
             resolve(snap, drew)
+    leaves = uniform[:, plays.U_RELIEF] < inputs.tables.relief[sit.relief_cell(clock, margin)]
+    leaves &= (call == sit.PASS) & ~relieved
+    record.relieved[live.game[leaves], live.offense[leaves]] = True
     ended = _advance(inputs, live, snap, margin)
     _run_clock(inputs, live, snap, ended, margin, clock)
     finished = _turn_periods(inputs, live, record, snap, ended)
