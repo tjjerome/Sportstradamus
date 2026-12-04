@@ -41,12 +41,12 @@ from sportstradamus.stats.base import Stats
 
 # What a scoring run stamps on each offer.
 COLS: list[str] = ["Sim Prob"]
-# Each simulated league's module. It gives ``load`` (the league from its ``Stats``),
-# ``games`` (the season's), ``inputs`` (a game's, as of a moment), ``as_of`` (the league
-# with the games before a day alone), ``simulate`` (the engine), ``TEAM_TOTAL_BAND`` (the
-# team totals a book may quote before a game), ``update`` (the nightly store of the games
-# played) and ``refit`` (the weekly table); a loaded league holds its
-# ``rates["book_weight"]``.
+# Each simulated league's module. It gives ``stats`` (its ``Stats``, loaded as a reader that
+# writes nothing), ``load`` (the league from its ``Stats``), ``games`` (the season's),
+# ``inputs`` (a game's, as of a moment), ``as_of`` (the league with the games before a day
+# alone), ``simulate`` (the engine), ``TEAM_TOTAL_BAND`` (the team totals a book may quote
+# before a game), ``update`` (the nightly store of the games played) and ``refit`` (the
+# weekly table); a loaded league holds its ``rates["book_weight"]``.
 LEAGUES = {"NFL": football}
 # Seconds of full simulation one scoring run may spend, both platforms' calls together. The
 # overnight pre-warm leaves a run only what the day's news changed; this caps a day when

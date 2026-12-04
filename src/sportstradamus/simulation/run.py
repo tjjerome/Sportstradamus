@@ -144,16 +144,16 @@ def read_game(
     """
     book = book_totals(quotes, game, at, module.TEAM_TOTAL_BAND)
     weight = league.rates["book_weight"]
-    print_of_inputs = store.fingerprint(inputs)
+    fingerprint = store.fingerprint(inputs)
     held = None
     if stored is not None:
         held = anchored(stored.draws, stored.strength, stored.own, book, weight)
-        stands = stored.fingerprint == print_of_inputs
+        stands = stored.fingerprint == fingerprint
         if stands and anchor.effective_number(held.weights) >= EFFECTIVE_FLOOR:
             return held, None
     if may_simulate:
         simulated = simulate_game(module.simulate, inputs, game, book, weight)
-        fresh = Stored(simulated.draws, simulated.strength, simulated.own, print_of_inputs, at)
+        fresh = Stored(simulated.draws, simulated.strength, simulated.own, fingerprint, at)
         return simulated, fresh
     read_off = "no price" if stored is None else f"read off {stored.simulated_at:%m-%d %H:%M}'s"
     logger.warning(

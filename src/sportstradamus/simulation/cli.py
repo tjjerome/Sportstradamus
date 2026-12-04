@@ -282,7 +282,7 @@ def _slate_row(game: Game, simulated: Simulated, book: np.ndarray | None, read: 
 
 
 def _leaders(simulated: Simulated, headlines: dict[str, int]) -> list[tuple]:
-    """A game's leaders of each headline market: market, player, team and what he is expected to add."""
+    """A game's leaders of each headline market, as (market, player, team, expected add) rows."""
     draws = simulated.draws
     everyone = np.arange(len(draws.players))
     leaders = []

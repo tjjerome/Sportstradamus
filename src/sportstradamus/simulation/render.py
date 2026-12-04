@@ -1,7 +1,8 @@
 """A simulated game as terminal text: the banner, the scoreboard, histograms and player tables.
 
-Every function returns text and ``cli`` prints it. The colour is ``click.style``'s, which
-``click.echo`` drops where the output is no terminal, so a report reads the same in a file.
+Every public function but ``spread`` and ``read_market``, the numbers a table reads, returns
+text and ``cli`` prints it. The colour is ``click.style``'s, which ``click.echo`` drops where
+the output is no terminal, so a report reads the same in a file.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -35,6 +36,8 @@ TAIL = 0.005
 LEVELS = (0.1, 0.5, 0.9)
 # A spread nearer level than this is a pick.
 PICK = 0.05
+# A tie less likely than this would print as 0.0%, so the scoreboard leaves it off.
+TIE_FLOOR = 0.0005
 # A table notes a player who takes the field in a smaller share of the simulated games than
 # this. A regular no report names plays in 92 to 98 % of them, and a note on every row says
 # nothing.
@@ -118,7 +121,7 @@ def scoreboard(
     points, early = weights @ score, weights @ draws.first_score
     margin, total = score[:, 1] - score[:, 0], score.sum(axis=1)
     level = weights @ (margin == 0)
-    tied = f"    tie {level:.1%}" if level >= 0.0005 else ""
+    tied = f"    tie {level:.1%}" if level >= TIE_FLOOR else ""
     quoted = "no book" if book is None else f"book {_favorite(draws.teams, book)}"
     booked = "" if book is None else f" (book {book.sum():.1f})"
     # A book's total is the one a game is as likely to go over as under, not its mean.
@@ -284,7 +287,7 @@ def read_market(simulated: Simulated, players: np.ndarray, market: str, past: Pa
 
 
 def _cells(read: dict, at: int) -> list[str]:
-    """One player's cells of ``read_market`` under ``_columns``; the last notes a player who may sit."""
+    """One player's cells of ``read_market`` under ``_columns``; the last notes who may sit."""
     actual = [] if read["actual"] is None else [_number(read["actual"][at])]
     plays = "" if read["plays"][at] >= SURE else f"plays {read['plays'][at]:.0%}"
     return [
