@@ -244,6 +244,7 @@ def test_the_run_is_summed_up_by_game_and_by_how_the_weighing_met_the_book():
             "mean": [20.3, 24.304, 21.0, 21.0, 17.3, 27.29],
             "even": [44.01, 44.01, 41.5, 41.5, 43.98, 43.98],
             "effective": [9_000.0, 9_000.0, 10_000.0, 10_000.0, 9_500.0, 9_500.0],
+            "book_weight": [0.9, 0.9, 0.5, 0.5, 1.0, 1.0],
             "seconds own": [1.0, 1.0, 3.0, 3.0, 2.0, 2.0],
             "seconds book": [2.0, 2.0, 4.0, 4.0, 3.0, 3.0],
             "seconds read": [0.5, 0.5, 1.5, 1.5, 1.0, 1.0],
@@ -254,7 +255,9 @@ def test_the_run_is_summed_up_by_game_and_by_how_the_weighing_met_the_book():
 
     assert text.startswith("3 games; seconds a game: 2.00 at the engine's own rating, 3.00 weighed")
     assert "1.00 read" in text
-    # The widest miss either way counts, on the games a book quoted.
+    # A weight under 1 leaves the engine's own rating a say, so it is named beside the gaps
+    # it explains. The widest miss either way counts, on the games a book quoted.
+    assert "weight on the book's team totals: least 0.90, most 1.00" in text
     assert "even total against the book's total: largest gap 0.020" in text
     assert "mean margin against the book's: largest gap 0.010" in text
     assert "mean total over the book's: +0.60" in text

@@ -136,6 +136,7 @@ def test_the_run_at_the_books_line_meets_it_and_the_run_at_the_engines_rating_do
     assert games["mean"].diff()[1] == pytest.approx(BOOK[1] - BOOK[0])
     assert lines.at[("book", "full", "total"), "P"] == pytest.approx(0.5, abs=0.002)
     assert (games["effective"] > 9_000).all()
+    assert games["book_weight"].tolist() == [1.0, 1.0]
     assert BOOK.sum() < lines.at[("book", "full", "total"), "EV"] < BOOK.sum() + 0.5
     assert lines.at[("own", "full", "total"), "EV"] == pytest.approx(MEANS.sum(), rel=0.03)
     assert all((frame["game_id"] == "g").all() for frame in frames.values())

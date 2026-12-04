@@ -87,8 +87,8 @@ def replay(
         By name, each frame with the game's ``game_id`` and ``Date``: ``games`` (a row a
         team: the book's total, the engine's ``own``, the ``strength`` solved and the
         ``mean`` score under the weights; and for the game, the ``even`` total the weighted
-        games are as likely over as under, the weights' ``effective`` number and the
-        seconds each step took), ``lines`` (``line_rows`` of both runs,
+        games are as likely over as under, the weights' ``effective`` number, the
+        ``book_weight`` and the seconds each step took), ``lines`` (``line_rows`` of both runs,
         ``run`` naming ``own`` and ``book``), ``players`` (``player_rows`` at the book's
         line) and ``posted`` (``posted_rows``).
     """
@@ -124,6 +124,7 @@ def replay(
     ).assign(
         even=anchor.even_line(served.draws.score.sum(axis=1), served.weights),
         effective=anchor.effective_number(served.weights),
+        book_weight=book_weight,
         **seconds,
     )
     day = f"{game.date:%Y-%m-%d}"

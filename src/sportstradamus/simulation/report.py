@@ -151,6 +151,8 @@ def _run(games: pd.DataFrame) -> str:
         f"{len(each):,} games; seconds a game: {seconds['seconds own']:.2f} at the engine's own "
         f"rating, {seconds['seconds book']:.2f} weighed to the book, "
         f"{seconds['seconds read']:.2f} read\n"
+        f"weight on the book's team totals: least {lined['book_weight'].min():.2f}, "
+        f"most {lined['book_weight'].max():.2f}\n"
         f"weighed games' even total against the book's total: largest gap "
         f"{even.abs().max():.3f}; mean margin against the book's: largest gap "
         f"{margin.abs().max():.3f}; mean total over the book's: {total.mean():+.2f}\n"
