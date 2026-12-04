@@ -17,7 +17,6 @@ from sportstradamus.simulation.football.league import load, refit, update
 from sportstradamus.simulation.football.weather import in_weather
 from sportstradamus.simulation.inputs import Game, listed_statuses
 from sportstradamus.stats import StatsNFL
-from sportstradamus.stats.base import Stats
 from sportstradamus.stats.weather_features import forecast_weather
 
 __all__ = [
@@ -48,7 +47,7 @@ def stats() -> StatsNFL:
     return stat_data
 
 
-def games(stat_data: Stats) -> list[Game]:
+def games(stat_data: StatsNFL) -> list[Game]:
     """The season's games as the schedule ``stat_data`` last fetched lists them, played or not."""
     schedule = stat_data.schedule
     return [

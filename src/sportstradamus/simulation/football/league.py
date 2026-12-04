@@ -162,7 +162,7 @@ def closing_lines(seasons: list[int]) -> pd.DataFrame:
 
 
 def official_reports(seasons: list[int]) -> pd.DataFrame:
-    """The NFL's weekly injury reports of ``seasons``, under the history's team codes and player ids.
+    """The NFL's weekly injury reports of ``seasons`` under the history's team codes and player ids.
 
     Returns:
         ``season``, ``week``, ``team``, ``player id`` and ``status``: None for a player a

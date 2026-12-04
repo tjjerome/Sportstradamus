@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.simulation.football import situation as sit
-from sportstradamus.simulation.football.fit_clock import closing_table, seconds_table
+from sportstradamus.simulation.football.fit_clock import HALF_NUMBER, closing_table, seconds_table
 from sportstradamus.simulation.football.fit_plays import (
     RATE_PRIOR,
     YARDAGE_PRIOR,
@@ -56,7 +56,7 @@ def fit(pbp: pd.DataFrame, positions: pd.Series) -> dict[str, np.ndarray]:
     snaps = plays[plays["is_snap"]].copy()
     for column in ("down", "ydstogo", "yardline_100", "score_differential"):
         snaps[column] = snaps[column].astype(int)
-    snaps["half"] = snaps["game_half"].map({"Half1": 1, "Half2": 2, "Overtime": 3})
+    snaps["half"] = snaps["game_half"].map(HALF_NUMBER)
     snaps["clock"] = sit.clock_bucket(
         snaps["half"].to_numpy(), snaps["half_seconds_remaining"].to_numpy().astype(int)
     )

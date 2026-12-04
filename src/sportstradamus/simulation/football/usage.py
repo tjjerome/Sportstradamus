@@ -16,7 +16,7 @@ from tqdm import tqdm
 from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_parquet, read_parquet_safe
 from sportstradamus.simulation.football import fit
 from sportstradamus.simulation.football import situation as sit
-from sportstradamus.simulation.football.fit_clock import clock_class, spot_after
+from sportstradamus.simulation.football.fit_clock import HALF_NUMBER, clock_class, spot_after
 
 # Play-by-play columns the summary reads beyond ``fit.COLUMNS``.
 COLUMNS = [
@@ -210,7 +210,7 @@ def _fumbles(snaps: pd.DataFrame) -> pd.DataFrame:
 def _teams(plays: pd.DataFrame, snaps: pd.DataFrame) -> pd.DataFrame:
     """Each team's points and its offense's play counts per game and quarter."""
     snaps = snaps[snaps["posteam"].notna()]
-    half = snaps["game_half"].map({"Half1": 1, "Half2": 2, "Overtime": 3}).to_numpy()
+    half = snaps["game_half"].map(HALF_NUMBER).to_numpy()
     clock = sit.clock_bucket(half, snaps["half_seconds_remaining"].to_numpy().astype(int))
     left_running = clock_class(snaps)
     running = np.isin(left_running, sit.PACED)

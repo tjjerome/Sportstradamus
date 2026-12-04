@@ -150,7 +150,7 @@ def run_tables(runs: pd.DataFrame, positions: pd.Series) -> dict[str, np.ndarray
 
 
 def _by_field(counts: np.ndarray) -> np.ndarray:
-    """A yardage table's counts (``situation.YARDAGE_SHAPE``), each sparse cell pulled toward plays like it.
+    """Yardage counts (``situation.YARDAGE_SHAPE``), each sparse cell pulled toward plays like it.
 
     Toward its group's plays from the same field at any distance, and those toward every
     group's from there: a receiver's run from the 2 is rare, a run from the 2 is not.
@@ -160,7 +160,7 @@ def _by_field(counts: np.ndarray) -> np.ndarray:
 
 
 def _by_room(counts: np.ndarray, prior: float) -> np.ndarray:
-    """A catch table's counts (``situation.CATCH_SHAPE``), each sparse cell pulled toward throws like it.
+    """Catch counts (``situation.CATCH_SHAPE``), each sparse cell pulled toward throws like it.
 
     Toward every group's throws with its room and depth, and those toward every throw with
     its room: near the goal line the room left says more of a throw than its depth does.

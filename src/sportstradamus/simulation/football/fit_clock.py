@@ -6,6 +6,9 @@ import pandas as pd
 from sportstradamus.simulation.football import situation as sit
 from sportstradamus.simulation.rates import pooled, pulled, tally, uncensored
 
+# The half number ``situation.clock_bucket`` reads, by nflverse's ``game_half``.
+HALF_NUMBER = {"Half1": 1, "Half2": 2, "Overtime": 3}
+OVERTIME = HALF_NUMBER["Overtime"]
 # Seconds between snaps the clock table holds; the last also stands for anything longer.
 SECONDS_SIZE = 91
 # Snaps a sparse tempo cell is worth before its own seconds outweigh the pooled cells'.
@@ -41,7 +44,7 @@ def seconds_table(snaps: pd.DataFrame) -> np.ndarray:
     )
     cut_short = ~np.isnan(stopped_at)
     used = left - np.where(cut_short, stopped_at, following)
-    kept = (snaps["half"] < 3).to_numpy() | ~np.isnan(following)
+    kept = (snaps["half"] < OVERTIME).to_numpy() | ~np.isnan(following)
     tempo = sit.tempo_cell(
         snaps["score_differential"].to_numpy(), snaps["clock"].to_numpy(), spot_after(snaps)
     )
@@ -72,7 +75,7 @@ def closing_table(snaps: pd.DataFrame) -> np.ndarray:
     An untimed down, snapped with no time left, is none of the engine's snaps and is left out.
     """
     timed = snaps["half_seconds_remaining"].between(1, sit.CLOSING_SECONDS)
-    closing = snaps[(snaps["half"] < 3) & timed]
+    closing = snaps[(snaps["half"] < OVERTIME) & timed]
     cell = sit.closing_cell(
         clock_class(closing),
         closing["half"].to_numpy(),

@@ -190,7 +190,7 @@ def _dated(frame: pd.DataFrame) -> pd.DataFrame:
     return frame.sort_values(["game_date", "game_id"], ignore_index=True)
 
 
-def baselines(history: History) -> dict[str, dict[str, float]]:
+def baselines(history: History) -> dict[str, dict]:
     """The league rates a player's or a team's own are measured against.
 
     Returns:
@@ -229,7 +229,7 @@ def baselines(history: History) -> dict[str, dict[str, float]]:
 
 
 def expected_of_players(sums: pd.DataFrame, position: pd.Series, league: dict) -> pd.DataFrame:
-    """``sums`` with what a league-average player of the position would have had from the same tries.
+    """``sums`` with what league-average players of the position would have had from the same tries.
 
     The ``expected`` columns the play-by-play does not carry itself: yards gained in the air
     and on designed runs, sacks, scrambles and interceptions.
