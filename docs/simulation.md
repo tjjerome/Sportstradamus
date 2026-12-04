@@ -367,6 +367,10 @@ pass) is in [the lane brief](handoffs/game-simulation.md) §6. A stored game is 
   live statuses read differently (a Questionable player played 80 % of the time on the live
   feed, 68 % on the official reports).
 - Means over every player-game run 5 to 9 % high on rows no book prices (§8.2).
+- A player's share of playing is his own, whoever else sits: a backup quarterback whose
+  starter is out plays at a backup's share (SF's on 2026-11-29: 34 % of simulated games),
+  and the team's `other` slot, a league-average passer, takes the snaps in the rest. His
+  own props are read off the games he plays; his teammates' off all of them.
 - Margins of exactly 3 are under-produced (§8.2).
 - On its own rating, with no book, the NFL's margin fails the evenness bound (§8.2).
 

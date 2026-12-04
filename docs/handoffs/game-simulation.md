@@ -220,6 +220,10 @@ Apply each from the start, and back-port where a later league improves on it.
    weekly reports, while a run reads ESPN's capture: a Questionable player played 80 % of the
    time on the live feed and 68 % on the official reports. The captures run from 2026-11-13
    for every league; once a league has a season of them, fit its shares on what a run reads.
+   The share is also a player's own, whoever else sits: a backup quarterback whose starter
+   is out plays at a backup's share (simulation.md §8.6). Condition it on who sits ahead of
+   him before the basketball engine's minutes copy the pattern, and back-port that to the
+   NFL.
 8. **Rows no book prices.** Over every player-game the NFL's means run 5 to 9 % high: a backup,
    or a player who leaves a game early, is played at his usual share whenever he takes the
    field. On the posted lines the same markets miss by under 1 %. Expect the basketball
