@@ -246,8 +246,8 @@ Apply each from the start, and back-port where a later league improves on it.
 
 ## 8. Working rules and traps
 
-- Work in a worktree on a side branch off `origin/devel`: the owner's editor pushes local
-  `devel` within seconds.
+- Work in a worktree on a side branch off `origin/devel` (off `sim-pillar` while it is
+  unpushed): the owner's editor pushes local `devel` within seconds.
 - A worktree's `data/` holds symlinks into the main checkout. Never write through them (no
   `Stats.update()` there) and never run the integration suite or the whole golden suite
   there; run the clean-tree gates with `~/wt-sportstradamus/ci_worktree_check_ref.sh <sha>`.
