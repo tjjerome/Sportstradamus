@@ -51,8 +51,6 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "HEADLINES", {"NFL": {"rushing yards": 2, "carries": 1}})
     monkeypatch.setattr(cli, "ALL_MARKETS", {"NFL": ["passing yards", "rushing yards", "carries"]})
     monkeypatch.setattr(cli, "Archive", lambda: made_up)
-    # The group switches the archive to read-only for the life of the process; undo it.
-    monkeypatch.delenv("SPORTSTRADAMUS_ARCHIVE_READ_ONLY", raising=False)
     simulation._run.cache_clear()
     return made_up
 

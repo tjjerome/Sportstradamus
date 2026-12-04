@@ -29,6 +29,20 @@ def isolated_lock_dir(tmp_path_factory) -> None:
     os.environ[_LOCK_DIR_ENV] = str(tmp_path_factory.mktemp("locks"))
 
 
+@pytest.fixture(autouse=True)
+def archive_mode_restored(monkeypatch) -> None:
+    """Undo ``simulate``'s switch of the archive to read-only once each test ends.
+
+    The group sets it for the life of the process: a command's in use, but a whole xdist
+    worker's in a test, where a later test could no longer create an archive. Even
+    ``simulate game --help`` runs the group.
+    """
+    monkeypatch.setenv(
+        "SPORTSTRADAMUS_ARCHIVE_READ_ONLY",
+        os.environ.get("SPORTSTRADAMUS_ARCHIVE_READ_ONLY", "0"),
+    )
+
+
 @pytest.fixture
 def fixtures_dir() -> Path:
     """Absolute path to the committed golden-snapshot fixtures."""
