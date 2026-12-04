@@ -222,6 +222,8 @@ def slate_report(league: str, day: datetime | None, at: datetime | None) -> None
     games = module.games(stats)
     date = pd.Timestamp(day) if day else _next_day(games)
     slated = [game for game in games if game.date == date]
+    if not slated:
+        raise click.ClickException(f"the schedule holds no {league} game on {date:%Y-%m-%d}")
     moment, loaded = _as_of(module, stats, date, at)
     quotes = Archive().get_team_quotes(league, simulation.TEAM_TOTALS, {date})
     rows, leaders = [], []

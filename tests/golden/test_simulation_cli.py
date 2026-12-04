@@ -311,6 +311,12 @@ def test_a_slate_with_no_date_is_the_next_day_with_a_game():
         cli._next_day(games[:1])
 
 
+def test_a_slate_on_a_day_with_no_game_says_so(world):
+    empty = run("slate", "NFL", "--date", "2026-12-02")
+
+    assert empty.exit_code == 1 and "no NFL game on 2026-12-02" in empty.output
+
+
 def test_a_matchup_names_its_game_on_the_day_asked_else_its_next_else_its_last():
     today = pd.Timestamp.now().normalize()
     older, last, soon, later = (
