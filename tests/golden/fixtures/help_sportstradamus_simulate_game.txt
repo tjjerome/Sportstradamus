@@ -5,7 +5,7 @@ Usage: sportstradamus simulate game [OPTIONS] {NFL} MATCHUP
 Options:
   --date [%Y-%m-%d]               The game's date. Default: the matchup's next
                                   game.
-  --at [%Y-%m-%d|%Y-%m-%dT%H:%M:%S|%Y-%m-%d %H:%M:%S]
+  --at [%Y-%m-%d %H:%M|%Y-%m-%d %H:%M:%S]
                                   Read as of this moment, UTC. Default: now, or
                                   the morning of a day that has come.
   --sims INTEGER                  Simulated games.  [default: 10000]

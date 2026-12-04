@@ -47,7 +47,8 @@ MORNING = pd.Timedelta(hours=12)
 LEAGUE = click.Choice(sorted(simulation.LEAGUES))
 AT = click.option(
     "--at",
-    type=click.DateTime(),
+    # To the minute, as a report prints its moment, or to the second, as history stamps a run.
+    type=click.DateTime(["%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S"]),
     help="Read as of this moment, UTC. Default: now, or the morning of a day that has come.",
 )
 

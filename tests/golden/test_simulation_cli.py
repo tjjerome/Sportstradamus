@@ -173,6 +173,13 @@ def test_a_game_is_read_as_of_the_moment_asked_else_now_else_the_morning_of_its_
     assert abs(moment - pd.Timestamp.now(tz="UTC").tz_localize(None)) < pd.Timedelta(minutes=1)
 
 
+def test_a_moment_is_read_to_the_minute_as_a_report_prints_it(world):
+    to_the_minute = run(*THE_GAME[:-1], f"{RUN:%Y-%m-%d %H:%M}")
+
+    assert to_the_minute.exit_code == 0
+    assert to_the_minute.output == run(*THE_GAME).output
+
+
 def test_the_stored_report_reads_what_the_board_last_read_and_simulates_nothing(world):
     nothing = run(*THE_GAME, "--stored")
     assert nothing.exit_code == 1 and "no simulation of AWY@HOM is stored" in nothing.output
