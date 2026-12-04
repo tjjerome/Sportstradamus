@@ -179,8 +179,10 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
     half_life, prior = league["half_life"], league["prior"]
     sides = (game.away, game.home)
     listed = roster.reset_index(drop=True)
-    earlier = history.players[history.players["game_date"] < game.date]
-    theirs = earlier[earlier["player id"].isin(listed["player id"])]
+    players = history.players
+    theirs = players[
+        (players["game_date"] < game.date) & players["player id"].isin(listed["player id"])
+    ]
     # The game itself as one more row per listed player, all zeros: the sums it finds before
     # it are what he brings to the game.
     ahead = pd.DataFrame(0.0, listed.index, theirs.select_dtypes("number").columns).assign(

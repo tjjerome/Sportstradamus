@@ -24,7 +24,9 @@ def games_since(appearances: pd.DataFrame, team: str, date: pd.Timestamp, games:
     Returns:
         The count by ``player id``.
     """
-    earlier = appearances[appearances["game_date"] < date]
+    # Only the columns read: a league's appearances run to a hundred, and every game of a
+    # run cuts them at its date.
+    earlier = appearances.loc[appearances["game_date"] < date, ["game_date", "team", "player id"]]
     latest = earlier.drop_duplicates("player id", keep="last")
     latest = latest[latest["team"] == team]
     played = earlier.loc[earlier["team"] == team, "game_date"].drop_duplicates().to_numpy()

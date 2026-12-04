@@ -155,8 +155,11 @@ def listed_roster(
         play_share: The league's ``play_share`` (``league._play_shares``).
     """
     listed = roster.listed(history.players, game, report, play_share)
-    earlier = history.players[history.players["game_date"] < game.date]
-    started = earlier[earlier["starts"] > 0].drop_duplicates("player id", keep="last")
+    players = history.players
+    starts = players.loc[
+        (players["game_date"] < game.date) & (players["starts"] > 0), ["player id", "game_date"]
+    ]
+    started = starts.drop_duplicates("player id", keep="last")
     last_start = listed["player id"].map(started.set_index("player id")["game_date"])
     last_start = last_start.where(listed["play_chance"] > 0)
     return listed.assign(
