@@ -136,13 +136,14 @@ def game_report(
     )
     click.echo(
         render.banner(
+            league,
             [
                 "game simulation",
                 f"{league}  {game.date:%a %Y-%m-%d}  {len(simulated.weights):,} simulated games",
                 f"as of {moment:%Y-%m-%d %H:%M} UTC  {source}",
                 f"worth {anchor.effective_number(simulated.weights):,.0f} at the line; "
                 f"own rating {own}",
-            ]
+            ],
         )
     )
     click.echo(render.scoreboard(simulated, book, walks.MARKS, past) + "\n")
@@ -237,11 +238,12 @@ def slate_report(league: str, day: datetime | None, at: datetime | None) -> None
         leaders += _leaders(simulated, HEADLINES[league])
     click.echo(
         render.banner(
+            league,
             [
                 "slate",
                 f"{league}  {date:%a %Y-%m-%d}  {len(slated)} games",
                 f"as of {moment:%Y-%m-%d %H:%M} UTC",
-            ]
+            ],
         )
     )
     headers = ["game", "away", "home", "home win", "over/under", "book", ""]

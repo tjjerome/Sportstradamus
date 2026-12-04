@@ -19,13 +19,16 @@ from sportstradamus.simulation.validate import Past
 # DESIGN.md's ``goldColor``.
 GOLD = (201, 162, 39)
 TITLE = "S P O R T S T R A D A M U S"
-WORDMARK = (
-    r" ____  ___ __  __ ",
-    r"/ ___||_ _|  \/  |",
-    r"\___ \ | || |\/| |",
-    r" ___) || || |  | |",
-    r"|____/|___|_|  |_|",
+# A ball through the uprights: the NFL's art beside the banner's text.
+FIELD_GOAL = (
+    r"||    .-'-.    ||",
+    r"||   < +-+ >   ||",
+    r"||    '-.-'    ||",
+    r"||=============||",
+    r"       ||        ",
 )
+# Each simulated league's art: rows of one width, so the text beside them lines up.
+ART = {"NFL": FIELD_GOAL}
 # A histogram's bars, lowest first.
 BLOCKS = " ▁▂▃▄▅▆▇█"
 # The most bars a histogram is drawn with.
@@ -53,12 +56,14 @@ FIRST_SEGMENT = {
 INDENT = "  "
 
 
-def banner(lines: Sequence[str]) -> str:
-    """The wordmark with the title and up to four lines of text beside it."""
-    beside = [TITLE, *lines, *[""] * len(WORDMARK)][: len(WORDMARK)]
+def banner(league: str, lines: Sequence[str]) -> str:
+    """The league's art with the title and up to four lines of text beside it."""
+    art = ART[league]
+    beside = [TITLE, *lines, *[""] * len(art)][: len(art)]
+    # An art row's trailing blanks stay outside its colour, so a row with no text strips clean.
     rows = [
-        f"{INDENT}{click.style(art, fg=GOLD)}   {text}"
-        for art, text in zip(WORDMARK, beside, strict=True)
+        f"{INDENT}{click.style(drawn.rstrip(), fg=GOLD)}{drawn[len(drawn.rstrip()) :]}   {text}"
+        for drawn, text in zip(art, beside, strict=True)
     ]
     return "\n".join(row.rstrip() for row in rows)
 

@@ -1,8 +1,8 @@
-   ____  ___ __  __    S P O R T S T R A D A M U S
-  / ___||_ _|  \/  |   game simulation
-  \___ \ | || |\/| |   NFL  Sun 2026-12-06  10,000 simulated games
-   ___) || || |  | |   as of 2026-12-05 18:20 UTC  simulated afresh, seed 3
-  |____/|___|_|  |_|   worth 9,999 at the line; own rating AWY 22.1, HOM 22.1
+  ||    .-'-.    ||   S P O R T S T R A D A M U S
+  ||   < +-+ >   ||   game simulation
+  ||    '-.-'    ||   NFL  Sun 2026-12-06  10,000 simulated games
+  ||=============||   as of 2026-12-05 18:20 UTC  simulated afresh, seed 3
+         ||           worth 9,999 at the line; own rating AWY 22.1, HOM 22.1
   +-------------------------------------------------------------------+
   |  AWY  20.1   25.2%     @     HOM  24.1   69.9%    tie 4.9%        |
   |  spread HOM -4.0 (book HOM -4.0)     over/under 44.0 (book 44.0)  |

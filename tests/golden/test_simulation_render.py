@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from sportstradamus import simulation
 from sportstradamus.simulation import render, report
 from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.run import Simulated
@@ -85,14 +86,21 @@ def test_a_spread_names_the_favourite_and_the_points_it_gives():
     assert render._favorite(("AWY", "HOM"), np.array([22.0, 22.04])) == "pick"
 
 
-def test_the_banner_sets_the_title_and_up_to_four_lines_beside_the_wordmark():
-    rows = banner(["game simulation", "NFL"]).split("\n")
+def test_the_banner_sets_the_title_and_up_to_four_lines_beside_the_leagues_art():
+    rows = banner("NFL", ["game simulation", "Sun 2026-12-06"]).split("\n")
 
-    assert len(rows) == len(render.WORDMARK)
+    assert len(rows) == len(render.FIELD_GOAL)
     assert rows[0].endswith(render.TITLE) and rows[1].endswith("game simulation")
-    assert rows[2].endswith("NFL") and rows[4] == f"{render.INDENT}{render.WORDMARK[4]}"
+    assert rows[2].endswith("Sun 2026-12-06")
+    assert rows[4] == f"{render.INDENT}{render.FIELD_GOAL[4].rstrip()}"
     assert all(row == row.rstrip() for row in rows)
-    assert len(banner(["a", "b", "c", "d", "e"]).split("\n")) == len(render.WORDMARK)
+    assert len(banner("NFL", ["a", "b", "c", "d", "e"]).split("\n")) == len(render.FIELD_GOAL)
+
+
+def test_every_simulated_league_brings_art_of_one_width():
+    assert set(render.ART) == set(simulation.LEAGUES)
+    for art in render.ART.values():
+        assert len({len(row) for row in art}) == 1
 
 
 def test_a_frame_is_as_wide_as_its_longest_line():

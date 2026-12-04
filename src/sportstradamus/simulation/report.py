@@ -86,11 +86,12 @@ def validation_report(
     roster = "the roster its injury report implied" if listed else "the players who appeared"
     click.echo(
         render.banner(
+            league,
             [
                 "validation",
                 f"{league}  {first:%Y-%m-%d} to {last:%Y-%m-%d}",
                 f"each game on {roster}",
-            ]
+            ],
         )
     )
     click.echo("\n" + validation(frames, league))
