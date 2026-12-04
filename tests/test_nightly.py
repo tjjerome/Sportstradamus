@@ -453,7 +453,7 @@ def test_precompute_live_fit_stamps_history_then_writes_the_fit_table(tmp_path, 
     monkeypatch.setattr(nightly, "write_history", written.append)
     history = _even_pick_history(datetime.now())
 
-    _precompute_live_fit(history)
+    _precompute_live_fit(history, {})
 
     [stamped] = written
     assert stamped["Book Class"].eq("C").all()
@@ -467,6 +467,33 @@ def test_precompute_live_fit_stamps_history_then_writes_the_fit_table(tmp_path, 
 
 
 @pytest.mark.usefixtures("blank_consensus")
+def test_precompute_live_fit_fills_the_simulations_price_over_the_fits_window(
+    tmp_path, monkeypatch
+):
+    written, asked = [], []
+
+    def fill_history(history, stats, archive, since):
+        asked.append((history["Book Class"].eq("C").all(), stats, archive, since))
+        return history.assign(**{"Sim Prob": 0.6})
+
+    monkeypatch.setattr(nightly, "LIVE_FIT_PATH", tmp_path / "live_fit.parquet")
+    monkeypatch.setattr(nightly, "Archive", _EmptyLadder)
+    monkeypatch.setattr(nightly, "write_history", written.append)
+    monkeypatch.setattr(nightly.simulation, "fill_history", fill_history)
+    stats = {"NFL": "the league's stats"}
+
+    _precompute_live_fit(_even_pick_history(datetime.now()), stats)
+
+    # The simulation fills the history the books' price is already on.
+    [(book_filled, given, archive, since)] = asked
+    assert book_filled and given is stats and isinstance(archive, _EmptyLadder)
+    window = pd.Timedelta(days=live_fit.FIT_WINDOW_DAYS)
+    assert since == pd.Timestamp.now(tz="UTC").tz_localize(None).normalize() - window
+    [stamped] = written
+    assert stamped["Sim Prob"].eq(0.6).all()
+
+
+@pytest.mark.usefixtures("blank_consensus")
 def test_precompute_live_fit_fits_the_registered_model_changes(tmp_path, monkeypatch):
     path = tmp_path / "live_fit.parquet"
     now = datetime.now()
@@ -476,7 +503,7 @@ def test_precompute_live_fit_fits_the_registered_model_changes(tmp_path, monkeyp
     monkeypatch.setattr(nightly, "write_history", lambda history: None)
     monkeypatch.setattr(nightly, "model_changes", [change])
 
-    _precompute_live_fit(_even_pick_history(now))
+    _precompute_live_fit(_even_pick_history(now), {})
 
     earned = pd.read_parquet(path).set_index("league")["w_model_change"]
     assert np.isfinite(earned["NBA"])

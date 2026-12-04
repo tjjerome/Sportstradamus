@@ -7,6 +7,7 @@ pass calls, and the weight on the book's team totals.
 """
 
 import json
+from time import perf_counter
 
 import click
 import nflreadpy as nflr
@@ -62,10 +63,21 @@ def as_league(history: History, table: dict) -> League:
     return League(history=history, tables=compile_tables(plays), rates=table["league"])
 
 
-def refit(stat_data: Stats) -> None:
-    """Bring the period store up to date, fit the NFL's weekly table and write it."""
+def update(stat_data: Stats) -> int:
+    """Store the games played since the period store was last brought up to date.
+
+    Returns:
+        The gamelog's newest season, the one read anew.
+    """
     season = int(stat_data.gamelog["season"].max())
     usage.update(season)
+    return season
+
+
+def refit(stat_data: Stats) -> None:
+    """Bring the period store up to date, fit the NFL's weekly table and write it."""
+    start = perf_counter()
+    season = update(stat_data)
     history = load_history(*usage.read_store(), stat_data.gamelog)
     seasons = list(range(season - PLAY_SEASONS + 1, season + 1))
     pbp = load_plays(seasons)
@@ -78,7 +90,8 @@ def refit(stat_data: Stats) -> None:
         f"[NFL] simulation tables: {len(pbp):,} plays of {seasons[0]} to {seasons[-1]}, "
         f"through {table['fitted']['through']}; half-lives {rates['half_life']}; "
         f"home edge {rates['home_edge']:.3f}; book weight {rates['book_weight']:.2f}; "
-        f"play shares {rates['play_share']}; weather {rates['weather']}"
+        f"play shares {rates['play_share']}; weather {rates['weather']}; "
+        f"fitted in {perf_counter() - start:.0f} s"
     )
 
 

@@ -13,7 +13,7 @@ import pandas as pd
 import tabulate
 from tqdm import tqdm
 
-from sportstradamus import data
+from sportstradamus import data, simulation
 from sportstradamus.helpers import LazyArchive, book_weights, get_logger, odds_budget
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.config import MEAN_ANCHOR_VALUES, REFIT_VALUES
@@ -873,7 +873,8 @@ def meditate(
         _warn_ship_gate(active_markets, ship_config, set(stat_structs), log)
         if whole_league:
             # Once every league has trained: a refit that fails costs no league its models.
-            for lg in sorted(
-                active_markets.keys() & pair_correlation.tables().keys() & stat_structs.keys()
-            ):
+            trained = active_markets.keys() & stat_structs.keys()
+            for lg in sorted(trained & pair_correlation.tables().keys()):
                 pair_fit.refit(stat_structs[lg])
+            for lg in sorted(trained & simulation.LEAGUES.keys()):
+                simulation.LEAGUES[lg].refit(stat_structs[lg])

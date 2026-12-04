@@ -5,6 +5,7 @@ config/book_weights.json
 config/goalies.json
 leagues/*/comps.json
 leagues/*/corr_pairs.json
+leagues/*/sim_tables.json
 leagues/*/gamelog.parquet
 leagues/*/teamlog.parquet
 leagues/*/players.json

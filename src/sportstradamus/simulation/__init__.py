@@ -42,8 +42,9 @@ from sportstradamus.stats.base import Stats
 COLS: list[str] = ["Sim Prob"]
 # Each simulated league's module. It gives ``load`` (the league from its ``Stats``),
 # ``games`` (the season's), ``inputs`` (a game's, as of a moment), ``as_of`` (the league
-# with the games before a day alone), ``simulate`` (the engine) and ``TEAM_TOTAL_BAND``
-# (the team totals a book may quote before a game); a loaded league holds its
+# with the games before a day alone), ``simulate`` (the engine), ``TEAM_TOTAL_BAND`` (the
+# team totals a book may quote before a game), ``update`` (the nightly store of the games
+# played) and ``refit`` (the weekly table); a loaded league holds its
 # ``rates["book_weight"]``.
 LEAGUES = {"NFL": football}
 # Seconds of full simulation one scoring run may spend, both platforms' calls together. The
@@ -111,6 +112,19 @@ def stamp(
     return stamped
 
 
+def update(stats: Mapping[str, Stats]) -> None:
+    """Store the games each simulated league has played since its store was last updated.
+
+    ``reflect`` runs it nightly, ahead of ``fill_history`` and ``prewarm``, which read the
+    store. A league's failure is logged and costs no other league its update.
+
+    Args:
+        stats: The loaded ``Stats`` by league, their gamelogs updated.
+    """
+    for code in LEAGUES.keys() & stats.keys():
+        _guarded(_update_league, code, stats[code])
+
+
 def prewarm(stats: Mapping[str, Stats], archive, now: pd.Timestamp) -> None:
     """Simulate every game of the days ahead that its inputs have left behind.
 
@@ -171,6 +185,13 @@ def _guarded(step: Callable, code: str, *args):
     except Exception:
         logger.exception(f"[{code}] simulation failed in {step.__name__}")
     return None
+
+
+def _update_league(code: str, stat_data: Stats) -> None:
+    """Bring one league's store up to date, and log what it took."""
+    start = perf_counter()
+    LEAGUES[code].update(stat_data)
+    logger.info(f"[{code}] simulation store updated in {perf_counter() - start:.0f} s")
 
 
 def _stamp_league(
@@ -238,7 +259,7 @@ def _fill_league(
     code: str, rows: pd.DataFrame, stat_data: Stats, archive, deadline: float
 ) -> pd.Series:
     """``Sim Prob`` of one league's history rows whose run simulated no game of theirs."""
-    module = LEAGUES[code]
+    module, start = LEAGUES[code], perf_counter()
     league = module.load(stat_data)
     offers = rows.assign(Market=[archive_market(code, market) for market in rows["Market"]])
     ids, games = _named_games(module, stat_data, offers)
@@ -264,7 +285,10 @@ def _fill_league(
             if fresh is not None:
                 kept[game_id] = fresh
             chances.append(offer_chances(simulated, game_rows))
-    logger.info(f"[{code}] simulation fill: {sum(map(len, chances))} history rows read")
+    logger.info(
+        f"[{code}] simulation fill: {sum(map(len, chances))} history rows read "
+        f"in {perf_counter() - start:.0f} s"
+    )
     return pd.concat(chances)
 
 

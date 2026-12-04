@@ -20,6 +20,8 @@ def _scaffold_meditate(monkeypatch, tmp_path, *, configured_target, cell_meta):
 
     monkeypatch.setattr(training_cli, "StatsNFL", lambda: fake_stats)
     monkeypatch.setattr(pair_links, "update", MagicMock())
+    # A real refit reads nflverse.
+    monkeypatch.setattr(training_cli.simulation, "LEAGUES", {})
     monkeypatch.setattr(training_cli, "LazyArchive", MagicMock)
     monkeypatch.setattr(training_cli, "book_weights", {})
     monkeypatch.setattr(training_cli.pkg_resources, "files", lambda _package: package_root)

@@ -124,3 +124,17 @@ def feature_log_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     log_dir = tmp_path / "feature_log"
     monkeypatch.setattr(feature_log, "FEATURE_LOG_DIR", log_dir)
     return log_dir
+
+
+@pytest.fixture(autouse=True)
+def sim_draws_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the simulation's stored games at a scratch directory; return it.
+
+    A scoring run stores each game it simulates and the nightly pre-warm deletes the stored
+    games of days gone: unredirected, either would reach the developer's real store.
+    """
+    from sportstradamus.simulation import store
+
+    draws_dir = tmp_path / "sim_draws"
+    monkeypatch.setattr(store, "SIM_DRAWS_DIR", draws_dir)
+    return draws_dir

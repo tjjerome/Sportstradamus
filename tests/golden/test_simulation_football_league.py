@@ -129,6 +129,15 @@ def test_the_period_store_reads_an_earlier_season_once_and_the_newest_anew(nflve
     assert took_field["player id"].isin(gsis_ids()).all()
 
 
+def test_the_nightly_update_reads_the_gamelogs_newest_season_anew(monkeypatch):
+    read = []
+    monkeypatch.setattr(usage, "update", read.append)
+    players = pd.DataFrame({"season": [2025, 2026, 2026]})
+
+    assert league.update(SimpleNamespace(gamelog=players)) == 2026
+    assert read == [2026]
+
+
 def test_refit_writes_the_table_a_run_loads(nflverse, monkeypatch):
     monkeypatch.setattr(usage, "FIRST_SEASON", 2026)
     monkeypatch.setattr(league, "PLAY_SEASONS", 1)

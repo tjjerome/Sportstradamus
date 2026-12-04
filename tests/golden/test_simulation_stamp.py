@@ -54,6 +54,7 @@ class World:
         loads: How often the league was loaded.
         full: The teams of each game simulated at the serving count, in order.
         days: Each day a league was cut at (``as_of``).
+        updated: The ``Stats`` its store was updated from, in order.
     """
 
     TEAM_TOTAL_BAND = (5.0, 60.0)
@@ -71,10 +72,14 @@ class World:
         self.loads = 0
         self.full: list[tuple[str, str]] = []
         self.days: list[pd.Timestamp] = []
+        self.updated: list = []
 
     def load(self, stat_data):
         self.loads += 1
         return SimpleNamespace(rates={"book_weight": 1.0})
+
+    def update(self, stat_data):
+        self.updated.append(stat_data)
 
     def games(self, stat_data):
         return [EARLY, LATE, *stat_data.more_games]
@@ -287,6 +292,26 @@ def test_a_league_whose_simulation_fails_costs_no_other_league(world, monkeypatc
     assert not failed["WARNING"].exc_info
 
 
+def test_the_nightly_update_stores_each_leagues_games_and_a_failure_costs_no_other(
+    world, monkeypatch, caplog
+):
+    def broken(stat_data):
+        raise RuntimeError("nflverse is down")
+
+    leagues = {"NHL": SimpleNamespace(update=broken), "NFL": world, "MLB": world}
+    monkeypatch.setattr(simulation, "LEAGUES", leagues)
+    # The NBA has no simulation, and MLB no ``Stats`` this night.
+    stats = SEASON | {"NHL": None, "NBA": None}
+
+    with caplog.at_level(logging.INFO, logger="log"):
+        simulation.update(stats)
+
+    assert world.updated == [SEASON["NFL"]]
+    assert "[NHL] simulation failed" in caplog.text
+    assert "[NFL] simulation store updated" in caplog.text
+    assert "[NBA]" not in caplog.text
+
+
 def test_the_pre_warm_simulates_the_days_ahead_and_drops_the_days_gone(world):
     gone = Game("NFL", "gone", DAY - pd.Timedelta(days=3), 2026, "FAR", "NEAR")
     far = Game("NFL", "far", DAY + pd.Timedelta(days=30), 2026, "AWY", "HOM")
@@ -371,10 +396,11 @@ def test_the_fill_keeps_no_game_stored_and_simulates_one_once_while_its_inputs_s
 def test_the_fill_takes_the_newest_runs_first_and_stops_at_its_budget(world, monkeypatch):
     runs = [RUN - 2 * HOUR, RUN - HOUR, RUN]
     history = settled(*[(HOME_BACK, at, np.nan) for at in runs])
-    # A clock that ticks once each time it is read, and a budget of two ticks.
+    # A clock that ticks once each time it is read: the fill reads it as it starts, the
+    # league as it starts, and then each run. The budget ends before the third run's read.
     ticks = count()
     monkeypatch.setattr(simulation, "perf_counter", lambda: float(next(ticks)))
-    monkeypatch.setattr(simulation, "FILL_BUDGET_S", 2.5)
+    monkeypatch.setattr(simulation, "FILL_BUDGET_S", 3.5)
 
     filled = simulation.fill_history(history, SEASON, world, SINCE)
 

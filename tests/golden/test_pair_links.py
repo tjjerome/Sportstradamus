@@ -405,8 +405,8 @@ def test_every_league_reflect_loaded_is_handed_over_and_only_the_nba_and_nhl_col
 
 @pytest.mark.parametrize("skip_update", [False, True])
 def test_reflect_collects_the_links_last_unless_it_skips_updates(monkeypatch, skip_update):
-    """Reflect hands the stats it loaded to ``update`` after every output it writes, so a
-    failed fetch costs the night nothing else; ``--skip-update`` makes no request."""
+    """Reflect hands the stats it loaded to ``update`` after every table it writes, so a
+    failed fetch costs the night none of them; ``--skip-update`` makes no request."""
     steps = []
     answers = {
         "_load_league_stats": {"NHL": "the league's stats"},
@@ -434,6 +434,10 @@ def test_reflect_collects_the_links_last_unless_it_skips_updates(monkeypatch, sk
             nightly, step, lambda *args, step=step: steps.append(step) or answers.get(step)
         )
     monkeypatch.setattr(pair_links, "update", lambda stats: steps.append(("links", stats)))
+    # The simulation's steps around it are pinned in test_simulation_jobs.
+    monkeypatch.setattr(nightly, "Archive", lambda: None)
+    monkeypatch.setattr(nightly.simulation, "update", lambda stats: None)
+    monkeypatch.setattr(nightly.simulation, "prewarm", lambda stats, archive, now: None)
 
     nightly.run.callback(league=None, skip_update=skip_update, history_only=False, log_level="INFO")
 
