@@ -1,0 +1,25 @@
+Usage: sportstradamus simulate game [OPTIONS] {NFL} MATCHUP
+
+  One game's simulation. MATCHUP is AWAY@HOME in the gamelog's team codes.
+
+Options:
+  --date [%Y-%m-%d]               The game's date. Default: the matchup's next
+                                  game.
+  --at [%Y-%m-%d|%Y-%m-%dT%H:%M:%S|%Y-%m-%d %H:%M:%S]
+                                  Read as of this moment, UTC. Default: now, or
+                                  the morning of a day that has come.
+  --sims INTEGER                  Simulated games.  [default: 10000]
+  --seed INTEGER                  Another seed shows the simulation's noise.
+                                  [default: 3]
+  --no-book                       Leave out the books' totals: the engine's own
+                                  rating.
+  --stored                        Report the simulation the board last read, and
+                                  simulate nothing.
+  --player TEXT                   A player to drill into. Twice, each with
+                                  --market and --line: the chance of both.
+  --market TEXT                   The market of the --player it follows.
+  --line FLOAT                    The line to price it at.
+  --segment [full|first]          Price a --line on the full game or its first
+                                  segment (half, period or inning).  [default:
+                                  full]
+  --help                          Show this message and exit.

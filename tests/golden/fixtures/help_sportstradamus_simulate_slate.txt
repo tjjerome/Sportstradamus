@@ -1,0 +1,14 @@
+Usage: sportstradamus simulate slate [OPTIONS] {NFL}
+
+  One line a game of a day's slate, and the leaders of each headline market.
+
+  A game whose stored simulation still stands is read off it; any other is
+  simulated.
+
+Options:
+  --date [%Y-%m-%d]               The slate's date. Default: the next with a
+                                  game.
+  --at [%Y-%m-%d|%Y-%m-%dT%H:%M:%S|%Y-%m-%d %H:%M:%S]
+                                  Read as of this moment, UTC. Default: now, or
+                                  the morning of a day that has come.
+  --help                          Show this message and exit.

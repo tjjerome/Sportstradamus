@@ -1,0 +1,13 @@
+Usage: sportstradamus simulate validate [OPTIONS] {NFL}
+
+  Replay past games, each on tables fitted before it, and score the simulation.
+
+Options:
+  --from [%Y-%m-%d]  The first game date to score. Default: the first day of the
+                     league's standing validation.
+  --to [%Y-%m-%d]    The last game date to score. Default: today.
+  --out DIRECTORY    Write the walk's frames here as parquet, and each market's
+                     posted lines as a CSV.
+  --listed           Replay each game on the roster its injury report implied,
+                     not on who appeared.
+  --help             Show this message and exit.
