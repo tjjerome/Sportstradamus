@@ -49,6 +49,7 @@ def simulate_game(
     book: np.ndarray | None,
     book_weight: float,
     n_sims: int = N_SIMS,
+    seed: int = SEED,
 ) -> Simulated:
     """Simulate a game at the strength that meets the book's line.
 
@@ -60,12 +61,14 @@ def simulate_game(
             the game, and the engine's own expectation stands.
         book_weight: Weight on the book in the target (``anchor.target_scores``).
         n_sims: Simulated games.
+        seed: Another seed draws other games of the same matchup: how far two runs' prices
+            lie apart is the simulation's own noise.
     """
     key = f"{game.league}/{game.date:%Y-%m-%d}/{game.away}@{game.home}"
 
     def at(strength: np.ndarray, sims: int) -> GameDraws:
         shifted = replace(inputs, strength=inputs.strength + strength)
-        return simulate(shifted, sims, key_rng(SEED, key))
+        return simulate(shifted, sims, key_rng(seed, key))
 
     strength, own = anchor.solve_strength(
         lambda shift: at(shift, anchor.PILOT_SIMS).score.mean(axis=0), book, book_weight
@@ -100,6 +103,7 @@ def read_game(
     module,
     league,
     game: Game,
+    inputs,
     at: pd.Timestamp,
     quotes: pd.DataFrame,
     stored: Stored | None,
@@ -116,7 +120,8 @@ def read_game(
         module: The league's module (``simulation.LEAGUES``).
         league: The league as its module loaded it.
         game: The game.
-        at: The run's moment: the inputs and the books' totals are read as of it.
+        inputs: The game's inputs as of ``at`` (the module's ``inputs``).
+        at: The run's moment: the books' totals are read as of it.
         quotes: ``Archive.get_team_quotes`` of the league's team totals on the game's date.
         stored: The game's simulation kept from an earlier run, if any.
         may_simulate: Whether the run has time left to simulate.
@@ -125,7 +130,6 @@ def read_game(
         The simulated games, None where none are stored and none may be simulated; and the
         simulation to keep where the game was simulated afresh.
     """
-    inputs = module.inputs(league, game, at)
     book = book_totals(quotes, game, at, module.TEAM_TOTAL_BAND)
     weight = league.rates["book_weight"]
     print_of_inputs = store.fingerprint(inputs)

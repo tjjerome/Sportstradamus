@@ -33,6 +33,7 @@ import pandas as pd
 from sportstradamus.helpers.archive import archive_market
 from sportstradamus.simulation import store
 from sportstradamus.simulation.football import live as football
+from sportstradamus.simulation.inputs import named_games
 from sportstradamus.simulation.run import offer_chances, read_game
 from sportstradamus.simulation.store import Stored
 from sportstradamus.spiderLogger import logger
@@ -74,10 +75,12 @@ class _Run:
 
     Attributes:
         leagues: Each league as loaded, by code.
+        inputs: Each game's inputs as of the run, by league code and game id.
         spent: Seconds of full simulation so far.
     """
 
     leagues: dict = field(default_factory=dict)
+    inputs: dict = field(default_factory=dict)
     spent: float = 0.0
 
 
@@ -163,6 +166,8 @@ def fill_history(
         since: The first game date to fill, the oldest the EV fit reads. No row dated
             before ``FIRST_CAPTURE`` is filled either way.
     """
+    # A history written before the simulation served holds no column of its price.
+    history = history.assign(**{"Sim Prob": history.reindex(columns=COLS)["Sim Prob"]})
     recent = history[pd.to_datetime(history["Date"]) >= max(since, FIRST_CAPTURE)]
     deadline = perf_counter() + FILL_BUDGET_S
     fills = [
@@ -171,8 +176,7 @@ def fill_history(
         if code in LEAGUES and code in stats
     ]
     filled = pd.concat([pd.Series(dtype=float), *(fill for fill in fills if fill is not None)])
-    stamped = history.reindex(columns=COLS)["Sim Prob"]
-    return history.assign(**{"Sim Prob": stamped.fillna(filled.reindex(history.index))})
+    return history.assign(**{"Sim Prob": history["Sim Prob"].fillna(filled.reindex(history.index))})
 
 
 def _guarded(step: Callable, code: str, *args):
@@ -201,7 +205,9 @@ def _stamp_league(
     module, run = LEAGUES[code], _run(scored_at)
     if code not in run.leagues:
         run.leagues[code] = module.load(stat_data)
-    ids, games = _named_games(module, stat_data, offers)
+    league = run.leagues[code]
+    games = {game.game_id: game for game in module.games(stat_data)}
+    ids = named_games(games.values(), offers)
     named = [(games[game_id], rows) for game_id, rows in offers.groupby(ids)]
     # Where the budget runs out, the games never simulated have had it first, then the
     # earliest: only a game never simulated is left with no price at all.
@@ -210,15 +216,12 @@ def _stamp_league(
     chances = pd.Series(np.nan, offers.index)
     afresh = 0
     for game, rows in named:
-        start = perf_counter()
+        key = (code, game.game_id)
+        if key not in run.inputs:
+            run.inputs[key] = module.inputs(league, game, scored_at)
+        start, may_simulate = perf_counter(), run.spent < RUN_BUDGET_S
         simulated, fresh = read_game(
-            module,
-            run.leagues[code],
-            game,
-            scored_at,
-            quotes,
-            store.read(game),
-            run.spent < RUN_BUDGET_S,
+            module, league, game, run.inputs[key], scored_at, quotes, store.read(game), may_simulate
         )
         if fresh is not None:
             store.write(game, fresh)
@@ -245,7 +248,8 @@ def _prewarm_league(
     quotes = archive.get_team_quotes(code, TEAM_TOTALS, {game.date for game in ahead})
     start, afresh = perf_counter(), 0
     for game in ahead:
-        _, fresh = read_game(module, league, game, now, quotes, store.read(game), True)
+        inputs = module.inputs(league, game, now)
+        _, fresh = read_game(module, league, game, inputs, now, quotes, store.read(game), True)
         if fresh is not None:
             store.write(game, fresh)
             afresh += 1
@@ -262,7 +266,8 @@ def _fill_league(
     module, start = LEAGUES[code], perf_counter()
     league = module.load(stat_data)
     offers = rows.assign(Market=[archive_market(code, market) for market in rows["Market"]])
-    ids, games = _named_games(module, stat_data, offers)
+    games = {game.game_id: game for game in module.games(stat_data)}
+    ids = named_games(games.values(), offers)
     runs = pd.MultiIndex.from_arrays([offers["Scored At"], ids])
     simulated_then = runs.isin(runs[offers["Sim Prob"].notna().to_numpy()])
     pending = offers[ids.notna().to_numpy() & ~simulated_then]
@@ -279,8 +284,10 @@ def _fill_league(
         # Only the games this run names stay in memory for the next, older run.
         kept = {game_id: kept[game_id] for game_id in named.groups if game_id in kept}
         for game_id, game_rows in named:
+            game = games[game_id]
+            inputs = module.inputs(then, game, scored_at)
             simulated, fresh = read_game(
-                module, then, games[game_id], scored_at, quotes, kept.get(game_id), True
+                module, then, game, inputs, scored_at, quotes, kept.get(game_id), True
             )
             if fresh is not None:
                 kept[game_id] = fresh
@@ -290,17 +297,3 @@ def _fill_league(
         f"in {perf_counter() - start:.0f} s"
     )
     return pd.concat(chances)
-
-
-def _named_games(module, stat_data: Stats, offers: pd.DataFrame) -> tuple[pd.Series, dict]:
-    """Each offer's game: the one its team plays on its date.
-
-    Returns:
-        By offer, the game's id, None where the schedule holds no such game; and the season's
-        games by id.
-    """
-    games = module.games(stat_data)
-    id_of = {(game.date, team): game.game_id for game in games for team in (game.away, game.home)}
-    keys = zip(pd.to_datetime(offers["Date"]), offers["Team"], strict=True)
-    ids = pd.Series([id_of.get(key) for key in keys], offers.index, dtype=object)
-    return ids, {game.game_id: game for game in games}

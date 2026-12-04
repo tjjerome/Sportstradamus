@@ -52,6 +52,7 @@ class World:
         out: When each ruled-out player's report came, by player.
         quotes: The archive's team-total quotes.
         loads: How often the league was loaded.
+        built: Each game's inputs as they were built: the game and the moment.
         full: The teams of each game simulated at the serving count, in order.
         days: Each day a league was cut at (``as_of``).
         updated: The ``Stats`` its store was updated from, in order.
@@ -70,6 +71,7 @@ class World:
             columns=["game_date", "entity", "book", "ev", "observed_at"],
         )
         self.loads = 0
+        self.built: list[tuple[str, pd.Timestamp]] = []
         self.full: list[tuple[str, str]] = []
         self.days: list[pd.Timestamp] = []
         self.updated: list = []
@@ -89,6 +91,7 @@ class World:
         return league
 
     def inputs(self, league, game, at):
+        self.built.append((game.game_id, at))
         teams = (game.away, game.home)
         players = tuple(player for team in teams for player in ROSTERS[team])
         sitting = tuple(sorted(player for player, since in self.out.items() if since <= at))
@@ -105,6 +108,7 @@ class World:
             league="NFL",
             teams=inputs.teams,
             players=inputs.players,
+            side=side,
             stats=STATS,
             box=box,
             first_box=box // 2,
@@ -198,10 +202,13 @@ def test_both_platforms_of_a_run_read_one_simulation_and_load_the_league_once(wo
     second = price(world, posted.iloc[::-1])
 
     assert world.full == [EARLY_GAME, LATE_GAME] and world.loads == 1
+    # The second platform reads the inputs the first one built.
+    assert world.built == [("early", RUN), ("late", RUN)]
     assert second == first[::-1]
     # The next run finds both games stored as their inputs still stand.
     assert price(world, posted, RUN + HOUR) == first
     assert len(world.full) == 2 and world.loads == 2
+    assert world.built[2:] == [("early", RUN + HOUR), ("late", RUN + HOUR)]
 
 
 def test_a_line_move_weighs_the_stored_games_anew_and_news_simulates_afresh(world):
@@ -380,6 +387,14 @@ def test_history_is_filled_on_the_games_no_run_simulated_as_each_run_saw_them(wo
     # Nothing dated before the first day the fit reads is filled.
     late = simulation.fill_history(history, season, world, DAY + pd.Timedelta(days=1))
     assert late["Sim Prob"].equals(history["Sim Prob"])
+
+
+def test_a_history_written_before_the_simulation_served_is_filled_all_the_same(world):
+    history = settled((HOME_BACK, RUN, np.nan), (NEAR_BACK, RUN, np.nan)).drop(columns="Sim Prob")
+
+    filled = simulation.fill_history(history, SEASON, world, SINCE)
+
+    assert filled["Sim Prob"].tolist() == price(world, offers(HOME_BACK, NEAR_BACK))
 
 
 def test_the_fill_keeps_no_game_stored_and_simulates_one_once_while_its_inputs_stand(world):

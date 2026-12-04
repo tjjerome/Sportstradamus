@@ -7,6 +7,7 @@ from dataclasses import replace
 
 import pandas as pd
 
+from sportstradamus.collectors.weather import nfl_kickoffs
 from sportstradamus.helpers import remove_accents
 from sportstradamus.simulation.football import usage
 from sportstradamus.simulation.football.engine import simulate
@@ -15,18 +16,41 @@ from sportstradamus.simulation.football.inputs import FootballInputs, League, bu
 from sportstradamus.simulation.football.league import load, refit, update
 from sportstradamus.simulation.football.weather import in_weather
 from sportstradamus.simulation.inputs import Game, listed_statuses
+from sportstradamus.stats import StatsNFL
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.weather_features import forecast_weather
 
-__all__ = ["TEAM_TOTAL_BAND", "as_of", "games", "inputs", "load", "refit", "simulate", "update"]
+__all__ = [
+    "TEAM_TOTAL_BAND",
+    "as_of",
+    "games",
+    "inputs",
+    "load",
+    "refit",
+    "simulate",
+    "stats",
+    "update",
+]
 
 # The lowest and the highest team total a book quotes before a game. Two seasons of archived
 # quotes ran from 9 to 40 before kickoff; those taken while a game is played run far outside.
 TEAM_TOTAL_BAND = (6.0, 45.0)
 
 
+def stats() -> StatsNFL:
+    """The NFL's ``Stats`` with the gamelog and schedule a scoring run holds, nothing written.
+
+    For a reader that must not write the gamelog, as a run's ``update`` does.
+    """
+    stat_data = StatsNFL()
+    stat_data.load()
+    stat_data.schedule = stat_data.fetch_schedule()
+    return stat_data
+
+
 def games(stat_data: Stats) -> list[Game]:
     """The season's games as the schedule ``stat_data`` last fetched lists them, played or not."""
+    schedule = stat_data.schedule
     return [
         Game(
             "NFL",
@@ -36,8 +60,9 @@ def games(stat_data: Stats) -> list[Game]:
             row.away_team,
             row.home_team,
             row.game_type != "REG",
+            None if pd.isna(kickoff) else kickoff,
         )
-        for row in stat_data.schedule.itertuples()
+        for row, kickoff in zip(schedule.itertuples(), nfl_kickoffs(schedule), strict=True)
     ]
 
 

@@ -1,5 +1,7 @@
 """What a run reads of a game as of its moment: the books' team totals and the injury report."""
 
+from dataclasses import replace
+
 import pandas as pd
 import pytest
 
@@ -36,6 +38,25 @@ def test_a_team_total_is_the_median_of_each_books_newest_quote_before_the_run():
     )
 
     assert book_totals(polled, GAME, RUN, BAND) == pytest.approx([23.0, 26.75])
+
+
+def test_a_quote_taken_once_the_game_has_started_is_not_its_line():
+    kickoff = RUN - pd.Timedelta(hours=3)
+    started = replace(GAME, start=kickoff)
+    polled = quotes(
+        [
+            ("AWY", "one", 21.0, 5),
+            # Two hours into the game the book quotes the score it now expects.
+            ("AWY", "one", 38.0, 1),
+            ("HOM", "one", 24.0, 5),
+            ("HOM", "one", 9.0, 1),
+        ]
+    )
+
+    assert book_totals(polled, started, RUN, BAND) == pytest.approx([21.0, 24.0])
+    # A run before the start reads up to its own moment, as for a game with no start known.
+    assert book_totals(polled, started, kickoff - pd.Timedelta(hours=3), BAND) is None
+    assert book_totals(polled, GAME, RUN, BAND) == pytest.approx([38.0, 9.0])
 
 
 def test_a_quote_no_game_could_reach_moves_no_total():

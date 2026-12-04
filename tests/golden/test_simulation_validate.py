@@ -41,6 +41,7 @@ def simulate(inputs: Inputs, n_sims: int, rng: np.random.Generator) -> GameDraws
         league="NFL",
         teams=("AWY", "HOM"),
         players=PLAYERS,
+        side=np.zeros(len(PLAYERS), dtype=int),
         stats=STATS,
         box=box,
         first_box=box // 2,

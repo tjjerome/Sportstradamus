@@ -13,12 +13,14 @@ from sportstradamus.simulation import roster
 from sportstradamus.simulation.football import fit, live, pregame, priors, usage
 from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.history import (
+    TIERS,
     History,
     baselines,
     games_of,
     listed_roster,
     load_history,
     past_roster,
+    tiers,
 )
 from sportstradamus.simulation.football.inputs import (
     PLAYER_PULLS,
@@ -32,7 +34,7 @@ from sportstradamus.simulation.football.priors import HALF_LIVES, STALE_GAMES, f
 from sportstradamus.simulation.football.tables import compile_tables
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.rates import PRIOR_RANGE, decayed_before, game_clock, shrunk
-from sportstradamus.stats import weather_features
+from sportstradamus.stats import nfl, weather_features
 from tests.golden.simulation_plays import (
     UNLISTED,
     game_date,
@@ -50,6 +52,7 @@ RUN = LAST.date - pd.Timedelta(hours=6)
 PLAY_SHARE = {
     "listed": {"Questionable": 0.7, "Doubtful": 0.02},
     "unlisted": [0.9, 0.3, 0.1, 0.05, 0.02],
+    "last_game": [0.9] * TIERS,
 }
 REPORT = pd.DataFrame(columns=["team", "player id", "status"])
 WEATHER_PULLS = {"level": 0.01, "gale": -0.02, "wet": -0.1, "frost": -0.3}
@@ -195,6 +198,22 @@ def test_a_past_roster_sits_a_recent_player_who_did_not_appear(history):
     assert "AWY-QB" not in set(longer_gone["player id"])
 
 
+def test_a_players_tier_is_the_band_of_his_touches_with_passers_in_bands_of_their_own(history):
+    players = pd.DataFrame(
+        {
+            "position": ["WR", "WR", "RB", "RB", "TE", "QB", "QB", "QB"],
+            "targets": [0, 1, 2, 6, 13, 0, 0, 0],
+            "designed carries": [0, 0, 2, 20, 0, 2, 3, 0],
+            "dropbacks": [0, 0, 0, 0, 0, 10, 10, 40],
+        }
+    )
+
+    # A quarterback's dozen plays are a relief appearance; a back's are a full day.
+    assert tiers(players).tolist() == [0, 1, 3, 6, 5, 7, 8, 9]
+    assert max(tiers(players)) == TIERS - 1
+    assert history.players["tier"].tolist() == tiers(history.players).tolist()
+
+
 def test_a_past_roster_names_the_quarterback_who_started(history):
     listed = past_roster(history, LAST).set_index("player id")
 
@@ -228,6 +247,7 @@ def test_the_starter_is_the_quarterback_who_started_last_not_first():
             "team": "HOM",
             "player id": ["opener", "reliever"] * 4,
             "starts": [1, 0, 0, 1, 0, 1, 1, 0],
+            "tier": 0,
         }
     )
     names = pd.Series({"opener": "Opener", "reliever": "Reliever"})
@@ -319,15 +339,27 @@ def test_the_seasons_games_are_the_schedules_rows_played_or_not():
             "season": [2026, 2026],
             "game_type": ["REG", "WC"],
             "gameday": ["2026-12-06", "2027-01-16"],
+            # A playoff game is listed before its hour is set.
+            "gametime": ["13:00", None],
             "away_team": ["KC", "LAR"],
             "home_team": ["BUF", "SEA"],
         }
     )
+    kickoff = pd.Timestamp("2026-12-06 18:00")
 
     assert live.games(SimpleNamespace(schedule=schedule)) == [
-        Game("NFL", "2026_13_KC_BUF", pd.Timestamp("2026-12-06"), 2026, "KC", "BUF"),
+        Game(
+            "NFL", "2026_13_KC_BUF", pd.Timestamp("2026-12-06"), 2026, "KC", "BUF", False, kickoff
+        ),
         Game("NFL", "2026_19_LA_SEA", pd.Timestamp("2027-01-16"), 2026, "LAR", "SEA", True),
     ]
+
+
+def test_a_schedule_the_fetch_failed_on_lists_no_game(monkeypatch):
+    monkeypatch.setattr(nfl.nflr, "load_schedules", lambda seasons: 1 / 0)
+    season = SimpleNamespace(season_start=pd.Timestamp("2026-09-01"))
+
+    assert live.games(SimpleNamespace(schedule=nfl.StatsNFL.fetch_schedule(season))) == []
 
 
 def test_a_league_as_of_a_day_holds_the_games_before_it_alone(league):

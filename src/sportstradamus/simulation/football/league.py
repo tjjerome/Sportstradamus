@@ -23,6 +23,7 @@ from sportstradamus.simulation.football import fit, usage, weather
 from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.history import (
     RECENT_GAMES,
+    TIERS,
     History,
     baselines,
     games_of,
@@ -183,12 +184,14 @@ def _play_shares(history: History, reports: pd.DataFrame) -> dict:
     Returns:
         ``listed``: by game-time status, the share who played. ``unlisted``: the same for
         the players no report gave a status, by ``roster.games_since``, 1 first; 0 where
-        nobody has been that long gone.
+        nobody has been that long gone. ``last_game``: the same for those of them in their
+        team's last game, by the tier of their part in it (``history.tiers``); a tier nobody
+        was in reads the share of them all.
     """
     slot = ["season", "week", "team"]
     teams = history.teams
     numbered = teams[[*slot, "game_date"]].assign(number=teams.groupby("team").cumcount())
-    fielded = history.players[[*slot, "player id"]].merge(numbered, on=slot)
+    fielded = history.players[[*slot, "player id", "tier"]].merge(numbered, on=slot)
     following = fielded.groupby("player id")[["team", "game_date"]].shift(-1)
     fielded = fielded.assign(next_team=following["team"], next_date=following["game_date"])
     ahead = pd.concat(
@@ -209,10 +212,14 @@ def _play_shares(history: History, reports: pd.DataFrame) -> dict:
     again = fielded.set_index(["player id", "team", "number"]).index
     listed["played"] = listed.set_index(["player id", "team", "number"]).index.isin(again)
     named = listed[listed["status"].isin(GAME_TIME_STATUSES)]
-    unnamed = listed[listed["status"].isna()].groupby("since")["played"].mean()
+    unnamed = listed[listed["status"].isna()]
+    by_since = unnamed.groupby("since")["played"].mean()
+    by_since = by_since.reindex(range(1, RECENT_GAMES + 1), fill_value=0.0)
+    by_tier = unnamed[unnamed["since"] == 1].groupby("tier")["played"].mean()
     return {
         "listed": named.groupby("status")["played"].mean().to_dict(),
-        "unlisted": unnamed.reindex(range(1, RECENT_GAMES + 1), fill_value=0.0).tolist(),
+        "unlisted": by_since.tolist(),
+        "last_game": by_tier.reindex(range(TIERS), fill_value=by_since[1]).tolist(),
     }
 
 

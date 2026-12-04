@@ -19,6 +19,14 @@ TEAM_TOTALS = [*SHARED, "aimed attempts", "completions", "expected completions"]
 # sits is absent, his share handed to those who play, and longer gone the others' own shares
 # already show it. Five reach a player back from injured reserve, who has missed four.
 RECENT_GAMES = 5
+# The fewest touches (targets, designed carries and dropbacks) of each tier of a player's
+# part in a game above the lowest: who goes on to play the next one rises with them, from
+# 85 % of those on the field without a touch to 98 % of those with 13 or more.
+TOUCH_TIERS = (1, 2, 4, 7, 13, 26)
+# A quarterback's tiers sit above those, apart: one with a dozen plays came on in relief and
+# plays the next game a third of the time, where a back with a dozen is a regular.
+PASSER_TIERS = (13, 26)
+TIERS = len(TOUCH_TIERS) + len(PASSER_TIERS) + 2
 # What a defense allowed is what the offense it faced did.
 ALLOWED = [
     "aimed attempts", "completions", "expected completions", "attempts", "interceptions",
@@ -32,7 +40,8 @@ class History:
 
     Attributes:
         players: One row per player and game: the period store's stats summed over the
-            game, his ``position``, and his team's ``team <stat>`` for each of ``TEAM_TOTALS``.
+            game, his ``position``, his ``tier`` (``tiers``), and his team's ``team <stat>``
+            for each of ``TEAM_TOTALS``.
         teams: One row per team and game: its points and play counts, its players' summed
             ``ALLOWED`` stats, and the opponent's dropbacks and ``ALLOWED`` stats under
             ``<stat> allowed``.
@@ -89,12 +98,29 @@ def load_history(
     teams = teams.merge(faced, on=["game_id", "opponent"], suffixes=("", " allowed"))
     players["position"] = players["player id"].map(listed["position"])
     players = players.dropna(subset="position")
+    players = players.assign(tier=tiers(players))
     return History(
         players=_dated(players),
         teams=_dated(teams),
         names=listed["player display name"],
         positions=listed["position"],
     )
+
+
+def tiers(players: pd.DataFrame) -> np.ndarray:
+    """The tier of each player's part in a game, 0 the smallest, by his touches in it.
+
+    Args:
+        players: ``History.players`` rows: ``position``, ``targets``, ``designed carries``
+            and ``dropbacks``.
+
+    Returns:
+        ``TIERS`` tiers: ``TOUCH_TIERS``' bands, then ``PASSER_TIERS``' for a quarterback.
+    """
+    touches = players["targets"] + players["designed carries"] + players["dropbacks"]
+    passer = len(TOUCH_TIERS) + 1 + np.searchsorted(PASSER_TIERS, touches, side="right")
+    other = np.searchsorted(TOUCH_TIERS, touches, side="right")
+    return np.where(players["position"] == "QB", passer, other)
 
 
 def past_roster(history: History, game: Game) -> pd.DataFrame:

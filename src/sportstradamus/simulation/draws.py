@@ -19,6 +19,7 @@ class GameDraws:
         league: League code.
         teams: Away team, then home team.
         players: Player names, in ``box``'s player order.
+        side: (players,) 0 for a player of the away team, 1 for one of the home team.
         stats: Base stat names under the gamelog's spelling, in ``box``'s stat order.
         box: (simulations, players, stats) counts.
         first_box: The same at the first segment's end.
@@ -34,6 +35,7 @@ class GameDraws:
     league: str
     teams: tuple[str, str]
     players: tuple[str, ...]
+    side: np.ndarray
     stats: tuple[str, ...]
     box: np.ndarray
     first_box: np.ndarray

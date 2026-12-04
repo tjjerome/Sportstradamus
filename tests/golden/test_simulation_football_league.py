@@ -1,5 +1,6 @@
 """Football's period store and weekly table, with nflverse answering in made-up plays."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import nflreadpy as nflr
@@ -12,8 +13,8 @@ from sportstradamus.simulation import anchor, gates, validate
 from sportstradamus.simulation.football import fit, league, plays, usage, walk, weather
 from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.history import (
+    TIERS,
     History,
-    games_of,
     load_history,
     past_roster,
 )
@@ -161,6 +162,7 @@ def test_refit_writes_the_table_a_run_loads(nflverse, monkeypatch):
     # The receiver plays every week; the second quarterback has yet to take a snap.
     assert rates["play_share"]["listed"] == {"Questionable": 1.0}
     assert rates["play_share"]["unlisted"][0] == 1.0
+    assert rates["play_share"]["last_game"] == [1.0] * TIERS
     assert 0 <= rates["book_weight"] <= 1
     assert rates["weather"] == pytest.approx(weather.fit(loaded.history.teams, FORECASTS))
     assert rates["weather"]["gale"] != 0
@@ -192,6 +194,11 @@ def test_play_shares_count_who_played_by_status_and_unlisted_by_games_since_his_
     players["game_date"] = [game_date(week) for week in players["week"]]
     players = players.sort_values("game_date", kind="stable", ignore_index=True)
     teams = players.drop(columns="player id").drop_duplicates(ignore_index=True)
+    # One regular has the larger part every week, another in the third week alone.
+    large = (players["player id"] == "plays") | (
+        (players["player id"] == "sits") & (players["week"] == 3)
+    )
+    players["tier"] = large.astype(int)
     listed = ["plays", "sits", "reserve", "unseen", "doubtful"]
     statuses = dict.fromkeys(listed, "Questionable") | {"doubtful": "Doubtful"}
     # Every other week's report names one player, with no status.
@@ -212,6 +219,11 @@ def test_play_shares_count_who_played_by_status_and_unlisted_by_games_since_his_
     # Nobody on the field in the sixth week plays the seventh, and it counts against nobody:
     # with no report held, a player it ruled out would pass for one it never named.
     assert shares["unlisted"] == pytest.approx([10 / 18, 1 / 7, 1 / 3, 0.0, 1.0])
+    # Of the 18 one game on, 5 had the larger part in their last: the first regular before
+    # the second, third, fourth and sixth weeks and the other before the fourth, and all
+    # played but the first regular in the sixth. A tier nobody was in reads the share of
+    # all 18.
+    assert shares["last_game"] == pytest.approx([6 / 13, 4 / 5] + [10 / 18] * (TIERS - 2))
 
 
 def test_a_home_favorites_implied_total_is_the_higher(nflverse, monkeypatch):
@@ -246,7 +258,6 @@ def short_walk(nflverse, monkeypatch):
     monkeypatch.setattr(league, "BOOK_FIT_GAMES", 2)
     monkeypatch.setattr(fit, "KICKOFF_MIN_ROWS", 100)
     monkeypatch.setattr(anchor, "PILOT_SIMS", 100)
-    monkeypatch.setattr(walk, "games_of", lambda teams: games_of(teams)[-2:])
     monkeypatch.setattr(
         validate, "simulate_game", lambda *args, **_: simulate_game(*args, n_sims=200)
     )
@@ -276,7 +287,7 @@ def test_the_walk_replays_a_season_on_a_table_fitted_on_the_seasons_before_it(
 
     monkeypatch.setattr(walk, "in_weather", in_weather)
 
-    frames = walk.walk([2026], gamelog())
+    frames = walk.walk(game_date(GAMES - 2), LAST.date, gamelog())
 
     # Each game is played in its own forecast, under pulls fitted on the season before alone.
     assert [(held is FORECASTS, game_id) for held, game_id, _ in played] == [
@@ -313,7 +324,7 @@ def test_a_listed_walk_replays_each_game_on_the_roster_its_weeks_report_implied(
         ],
     )
 
-    frames = walk.walk([2026], gamelog(), listed=True)
+    frames = walk.walk(game_date(GAMES - 2), LAST.date, gamelog(), listed=True)
 
     # Ruled out of the last game, the receiver is simulated sitting it out, so his line goes
     # unpriced. He went on to play, and the frames still hold what he did.
@@ -340,6 +351,27 @@ def test_the_official_reports_carry_the_historys_team_codes_and_player_ids(monke
         "player id": ["00-1", "00-2"],
         "status": ["Out", None],
     }
+
+
+def test_a_stored_game_reads_back_as_what_happened_and_one_not_yet_stored_as_nothing(
+    nflverse, monkeypatch
+):
+    monkeypatch.setattr(usage, "FIRST_SEASON", 2026)
+    usage.update(2026)
+    periodlog, period_scores, _ = usage.read_store()
+    loaded = SimpleNamespace(history=load_history(*usage.read_store(), gamelog()))
+
+    past = walk.played(loaded, LAST, ("HOM WR", "AWY RB", "nobody stored"))
+
+    last = period_scores[period_scores["game_id"] == LAST.game_id]
+    points = last.groupby("team")["points"].sum()
+    assert past.score.tolist() == [points["AWY"], points["HOM"]] and past.score.sum() > 0
+    assert (past.first_score <= past.score).all()
+    targets = periodlog[periodlog["game_id"] == LAST.game_id].groupby("player id")["targets"].sum()
+    assert past.box[0, plays.STATS.index("targets")] == targets["HOM-WR"] > 0
+    assert past.appeared.tolist() == [True, True, False]
+    assert past.book is None and past.offers.empty
+    assert walk.played(loaded, replace(LAST, game_id="not played yet"), ("HOM WR",)) is None
 
 
 def test_a_played_game_is_laid_out_in_the_simulations_player_order():

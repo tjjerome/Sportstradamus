@@ -116,7 +116,7 @@ def nfl_games(schedule: pd.DataFrame) -> pd.DataFrame:
     wrong at some neutral sites and blank at a retractable until the game is played, so the
     table's ``roof`` decides.
     """
-    # A failed fetch leaves StatsNFL._fetch_schedule's fallback, which has no gametime or stadium:
+    # A failed fetch leaves StatsNFL.fetch_schedule's fallback, which has no gametime or stadium:
     # read it as a schedule of no games, so the result carries the dtypes of a full one.
     if schedule.empty:
         schedule = pd.DataFrame(columns=["game_id", "gameday", "gametime", "roof", "stadium"])

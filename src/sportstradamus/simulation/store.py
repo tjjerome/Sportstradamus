@@ -21,7 +21,7 @@ from sportstradamus.helpers.io import SIM_DRAWS_DIR, _atomic_tmp
 from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.inputs import Game
 
-_ARRAYS = ("box", "first_box", "score", "first_score", "played")
+_ARRAYS = ("side", "box", "first_box", "score", "first_score", "played")
 _NAMES = ("teams", "players", "stats")
 
 
@@ -117,10 +117,15 @@ def read(game: Game) -> Stored | None:
         return None
     with file:
         about = json.loads(str(file["about"]))
+        try:
+            arrays = {name: file[name] for name in _ARRAYS}
+        except KeyError:
+            # A file an engine before this one wrote: its games are not this engine's.
+            return None
         draws = GameDraws(
             league=about["league"],
             scoring=about["scoring"],
-            **{name: file[name] for name in _ARRAYS},
+            **arrays,
             **{name: tuple(file[name].tolist()) for name in _NAMES},
         )
         return Stored(

@@ -1,5 +1,6 @@
 """One game as every engine is handed it, and what a run reads of it as of its own moment."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 import numpy as np
@@ -23,6 +24,7 @@ class Game:
         away: Away team's gamelog code.
         home: Home team's gamelog code.
         playoff: Whether it is a postseason game.
+        start: When it starts, naive UTC; None where the schedule gives no hour.
     """
 
     league: str
@@ -32,6 +34,7 @@ class Game:
     away: str
     home: str
     playoff: bool = False
+    start: pd.Timestamp | None = None
 
 
 def book_totals(
@@ -39,9 +42,11 @@ def book_totals(
 ) -> np.ndarray | None:
     """The books' implied team totals for a game as a run at ``at`` saw them.
 
-    A book counts by its newest quote at or before ``at``, and a team's total is the median
-    over the books whose quote lies inside ``band``. The archive holds quotes no game could
-    reach (a total of 582, or of -74), and one such quote moves a mean, never this median.
+    A book counts by its newest quote at or before ``at`` and the game's start: the books
+    go on quoting a game while it is played, and those quotes follow its score. A team's
+    total is the median over the books whose quote lies inside ``band``. The archive holds
+    quotes no game could reach (a total of 582, or of -74), and one such quote moves a mean,
+    never this median.
 
     Args:
         quotes: ``Archive.get_team_quotes`` of the league's ``Totals`` market.
@@ -52,11 +57,27 @@ def book_totals(
     Returns:
         (2,) away then home; None where either team has no quote left.
     """
-    known = quotes[(quotes["game_date"] == game.date) & (quotes["observed_at"] <= at)]
+    last = at if game.start is None else min(at, game.start)
+    known = quotes[(quotes["game_date"] == game.date) & (quotes["observed_at"] <= last)]
     newest = known.sort_values("observed_at").drop_duplicates(["entity", "book"], keep="last")
     sound = newest[newest["ev"].between(*band)]
     totals = sound.groupby("entity")["ev"].median().reindex([game.away, game.home])
     return None if totals.isna().any() else totals.to_numpy()
+
+
+def named_games(games: Iterable[Game], offers: pd.DataFrame) -> pd.Series:
+    """Each offer's game: the id of the one its ``Team`` plays on its ``Date``.
+
+    Args:
+        games: The season's games.
+        offers: Offers under history's column names.
+
+    Returns:
+        By offer; None where the season holds no such game.
+    """
+    id_of = {(game.date, team): game.game_id for game in games for team in (game.away, game.home)}
+    keys = zip(pd.to_datetime(offers["Date"]), offers["Team"], strict=True)
+    return pd.Series([id_of.get(key) for key in keys], offers.index, dtype=object)
 
 
 def listed_statuses(league: str, at: pd.Timestamp) -> pd.DataFrame:

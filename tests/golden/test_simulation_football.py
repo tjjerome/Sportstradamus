@@ -13,7 +13,7 @@ from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.inputs import SHARES, FootballInputs
 from sportstradamus.simulation.football.tables import compile_tables
 from sportstradamus.simulation.inputs import Game
-from sportstradamus.simulation.run import simulate_game
+from sportstradamus.simulation.run import SEED, simulate_game
 from tests.golden.simulation_plays import gamelog, synthetic_pbp
 
 N_SIMS = 400
@@ -157,6 +157,12 @@ def test_the_books_balance_in_every_simulated_game(draws):
     assert (draws.score >= 6 * touchdowns).all()
 
 
+def test_the_box_lists_each_player_on_his_side_of_the_game(inputs, draws):
+    # The inputs' last entry is the sink a thrown-away pass is charged to, no player.
+    assert draws.side.tolist() == inputs.team[:-1].tolist()
+    assert len(draws.side) == len(draws.players) == draws.box.shape[1]
+
+
 def test_the_first_half_never_exceeds_the_full_game(draws):
     assert (draws.first_box[:, :, COUNTS] <= draws.box[:, :, COUNTS]).all()
     assert (draws.first_score <= draws.score).all()
@@ -215,6 +221,16 @@ def test_a_game_no_book_quotes_is_simulated_at_the_engines_own_rating(inputs):
     assert not unquoted.strength.any()
     assert unquoted.weights == pytest.approx(np.full(N_SIMS, 1 / N_SIMS))
     assert unquoted.targets == pytest.approx(unquoted.draws.score.mean(axis=0))
+
+
+def test_another_seed_draws_other_games_of_the_same_matchup(inputs):
+    served = simulate_game(simulate, inputs, GAME, None, 1.0, n_sims=N_SIMS)
+    again = simulate_game(simulate, inputs, GAME, None, 1.0, n_sims=N_SIMS, seed=SEED)
+    other = simulate_game(simulate, inputs, GAME, None, 1.0, n_sims=N_SIMS, seed=SEED + 1)
+
+    assert np.array_equal(again.draws.score, served.draws.score)
+    assert not np.array_equal(other.draws.score, served.draws.score)
+    assert other.draws.score.mean() == pytest.approx(served.draws.score.mean(), rel=0.1)
 
 
 def test_a_game_simulated_to_a_book_line_meets_it_and_comes_out_the_same_twice(inputs):

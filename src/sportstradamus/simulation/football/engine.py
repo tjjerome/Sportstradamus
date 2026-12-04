@@ -124,6 +124,7 @@ def simulate(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) -> G
         league="NFL",
         teams=inputs.teams,
         players=inputs.players,
+        side=inputs.team[:n_players],
         stats=plays.STATS,
         box=record.box.totals[:, :n_players],
         first_box=record.first_box[:, :n_players],

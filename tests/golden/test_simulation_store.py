@@ -44,6 +44,7 @@ def stored(fingerprint: str = "inputs") -> store.Stored:
         league="NFL",
         teams=("AWY", "HOM"),
         players=("back", "reserve"),
+        side=np.array([0, 1], dtype=np.int8),
         stats=("carries", "rushing yards", "rushing tds"),
         box=box,
         first_box=box // 2,
@@ -63,7 +64,7 @@ def test_a_stored_simulation_reads_back_as_it_was_written():
     store.write(GAME, written)
     back = store.read(GAME)
 
-    for name in ("box", "first_box", "score", "first_score", "played"):
+    for name in ("side", "box", "first_box", "score", "first_score", "played"):
         kept, was = getattr(back.draws, name), getattr(written.draws, name)
         assert kept.dtype == was.dtype and (kept == was).all()
     for name in ("league", "teams", "players", "stats", "scoring"):
@@ -80,6 +81,15 @@ def test_a_game_never_simulated_has_nothing_stored_and_a_new_simulation_replaces
 
     assert store.read(GAME).fingerprint == "after the news"
     assert [path.name for path in store.path_of(GAME).parent.iterdir()] == ["AWY@HOM.npz"]
+
+
+def test_a_file_an_older_engine_wrote_reads_as_nothing_stored():
+    store.write(GAME, stored())
+    with np.load(store.path_of(GAME)) as file:
+        older = {name: file[name] for name in file.files if name != "side"}
+    np.savez(store.path_of(GAME), **older)
+
+    assert store.read(GAME) is None
 
 
 def test_a_fingerprint_moves_with_any_input_and_with_the_engines_code(monkeypatch):

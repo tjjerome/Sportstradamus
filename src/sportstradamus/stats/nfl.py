@@ -569,7 +569,7 @@ class StatsNFL(Stats):
         )
         nfl_data = self._fetch_player_stats()
         snaps = self._fetch_snap_counts()
-        sched = self._fetch_schedule()
+        sched = self.fetch_schedule()
         self.schedule = sched
         self._compute_upcoming_games(sched)
         if sched.empty:
@@ -675,7 +675,8 @@ class StatsNFL(Stats):
             )
         return snaps
 
-    def _fetch_schedule(self):
+    def fetch_schedule(self):
+        """The season's nflverse schedule under the gamelog's team codes."""
         try:
             sched = nflr.load_schedules([self.season_start.year]).to_pandas()
             sched.loc[sched["away_team"] == "LA", "away_team"] = "LAR"
@@ -690,7 +691,9 @@ class StatsNFL(Stats):
                 "wait for the next run",
                 exc,
             )
-            sched = pd.DataFrame(columns=["away_team", "home_team", "gameday", "week", "game_id"])
+            sched = pd.DataFrame(
+                columns=["away_team", "home_team", "gameday", "gametime", "week", "game_id"]
+            )
         return sched
 
     def _compute_upcoming_games(self, sched):
@@ -762,7 +765,7 @@ class StatsNFL(Stats):
         stats["CanClinch"] = stats["Playoff"]
 
     def _assemble_gamelog_frame(self, nfl_data, sched, snaps):
-        # Spelled as _fetch_schedule spells them, ahead of the join on team below.
+        # Spelled as fetch_schedule spells them, ahead of the join on team below.
         nfl_data.loc[nfl_data["team"] == "LA", "team"] = "LAR"
         nfl_data.loc[nfl_data["team"] == "WSH", "team"] = "WAS"
         nfl_data.loc[nfl_data["team"] == "OAK", "team"] = "LV"

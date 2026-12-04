@@ -17,6 +17,7 @@ def _game_draws() -> draws.GameDraws:
         league="NFL",
         teams=("AWY", "HOM"),
         players=("Back", "Receiver"),
+        side=np.array([0, 1]),
         stats=("rushing yards", "receiving yards", "rushing tds", "receiving tds"),
         box=box,
         first_box=box // 2,

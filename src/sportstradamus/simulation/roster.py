@@ -66,35 +66,40 @@ def listed(
 
     A player the report names plays at the share players of his status went on to play, and
     not at all under a status that leaves no game open. One it does not name plays at the
-    share of unlisted players as many of their team's games on from their last: most of
-    those in its last game, and few of those who have missed one since, who have mostly left
-    the active roster without a report saying so.
+    share of unlisted players as many of their team's games on from their last: few of those
+    who have missed one since, who have mostly left the active roster without a report
+    saying so, and most of those in its last game, the more surely the larger his part in it.
 
     Args:
-        appearances: As ``games_since`` reads them.
+        appearances: As ``games_since`` reads them, with ``tier``: the league's whole-number
+            band of the player's part in the game, 0 the smallest.
         game: The game.
         report: The injury report: ``team``, ``player id`` and ``status``. A row counts for
             the player of that id on that team.
         play_share: ``listed``, the share who played by status; ``unlisted``, the same for
-            players no report named by ``games_since``, 1 first. Its length is how far back
-            the roster looks.
+            players no report named by ``games_since``, 1 first, its length how far back
+            the roster looks; ``last_game``, the same for those in their team's last game by
+            the ``tier`` of their part in it.
 
     Returns:
         ``player id``, ``side`` (0 away, 1 home) and ``play_chance``.
     """
-    unlisted = np.asarray(play_share["unlisted"])
+    unlisted, last_game = np.asarray(play_share["unlisted"]), np.asarray(play_share["last_game"])
     status = report.drop_duplicates(["team", "player id"]).set_index(["team", "player id"])
+    earlier = appearances.loc[appearances["game_date"] < game.date, ["player id", "tier"]]
+    tier = earlier.drop_duplicates("player id", keep="last").set_index("player id")["tier"]
     sides = []
     for side, team in enumerate((game.away, game.home)):
         since = games_since(appearances, team, game.date, len(unlisted))
         named = status["status"].reindex([(team, player) for player in since.index])
         chance = named.map(play_share["listed"]).fillna(0.0)
+        unnamed = np.where(since == 1, last_game[tier[since.index]], unlisted[since - 1])
         sides.append(
             pd.DataFrame(
                 {
                     "player id": since.index,
                     "side": side,
-                    "play_chance": chance.where(named.notna(), unlisted[since - 1]).to_numpy(),
+                    "play_chance": chance.where(named.notna(), unnamed).to_numpy(),
                 }
             )
         )

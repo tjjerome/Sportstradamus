@@ -1,7 +1,5 @@
 """The NFL's walk-forward: each season replayed on a table fitted on the games before it."""
 
-from collections.abc import Sequence
-
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
@@ -17,7 +15,7 @@ from sportstradamus.simulation.football.history import (
     load_history,
     past_roster,
 )
-from sportstradamus.simulation.football.inputs import build_inputs
+from sportstradamus.simulation.football.inputs import League, build_inputs
 from sportstradamus.simulation.football.league import (
     PLAY_SEASONS,
     as_league,
@@ -32,6 +30,9 @@ from sportstradamus.stats.weather_features import history_weather
 from sportstradamus.training.markets import ALL_MARKETS
 
 FIRST_HALF_QUARTERS = 2
+# The first day of the seasons a validation scores unless told otherwise: 2024, 2025 and the
+# season under way, on tables warmed by 2020 to 2023.
+SCORED_SINCE = pd.Timestamp("2024-09-01")
 # The margins a field goal and a touchdown leave, and a game level after overtime.
 MARKS = {
     "by 3": lambda score: np.abs(score[:, 1] - score[:, 0]) == 3,
@@ -42,16 +43,17 @@ _STATS = list(plays.STATS)
 
 
 def walk(
-    seasons: Sequence[int], gamelog: pd.DataFrame, listed: bool = False
+    since: pd.Timestamp, until: pd.Timestamp, gamelog: pd.DataFrame, listed: bool = False
 ) -> dict[str, pd.DataFrame]:
-    """Replay every stored game of ``seasons``, each season on tables fitted before it.
+    """Replay every stored game of a stretch of days, each season on tables fitted before it.
 
     A game's roster is who appeared in it (``history.past_roster``), its line the nflverse
     schedule's closing line and its weather the stored forecast of the day before; everything
     else is cut at its date.
 
     Args:
-        seasons: The seasons to score.
+        since: The first game date to score.
+        until: The last.
         gamelog: The gamelog (``history.load_history``).
         listed: Replay each game on the roster its week's injury report implied
             (``history.listed_roster``), which a run before the game could know, in place
@@ -64,14 +66,15 @@ def walk(
     periodlog, period_scores, fielded = usage.read_store()
     history = load_history(periodlog, period_scores, fielded, gamelog)
     markets = list(ALL_MARKETS["NFL"])
+    scored = history.teams["game_date"].between(since, until)
+    seasons = sorted(history.teams.loc[scored, "season"].unique())
     stored = list(range(usage.FIRST_SEASON, max(seasons) + 1))
     lines = closing_lines(stored)
     reports = official_reports(stored)
     forecasts = history_weather("NFL")
     week = history.teams[["season", "week", "team", "game_id"]]
     named = dict(tuple(reports.merge(week, on=["season", "week", "team"]).groupby("game_id")))
-    opener = history.teams.loc[history.teams["season"] == min(seasons), "game_date"].min()
-    offers = dict(tuple(gates.posted_lines("NFL", markets, opener).groupby("Date")))
+    offers = dict(tuple(gates.posted_lines("NFL", markets, since).groupby("Date")))
     touches = dict(
         tuple(periodlog.assign(name=periodlog["player id"].map(history.names)).groupby("game_id"))
     )
@@ -88,7 +91,7 @@ def walk(
             forecasts,
         )
         league = as_league(history, table)
-        games = games_of(history.teams[history.teams["season"] == season])
+        games = games_of(history.teams[scored & (history.teams["season"] == season)])
         for game in tqdm(games, desc=f"NFL {season}", unit="game"):
             appeared = past_roster(history, game)
             roster = appeared
@@ -116,13 +119,33 @@ def walk(
     frames = {
         name: pd.concat([each[name] for each in replays], ignore_index=True) for name in replays[0]
     }
-    scored = history.players["season"].isin(seasons)
     frames["players"] = frames["players"].merge(
-        _usual(history, periodlog, markets, scored),
+        _usual(history, periodlog, markets, history.players["game_date"].between(since, until)),
         on=["game_id", "Player", "market", "segment"],
         how="left",
     )
     return frames
+
+
+def played(league: League, game: Game, players: tuple[str, ...]) -> validate.Past | None:
+    """What happened in a stored game, laid out for its simulated ``players``.
+
+    Args:
+        league: The league as loaded.
+        game: The game.
+        players: The simulation's player names.
+
+    Returns:
+        The game with no book line and no posted offers; None while the store lacks it.
+    """
+    periodlog, period_scores, _ = usage.read_store()
+    touches = periodlog[periodlog["game_id"] == game.game_id]
+    if touches.empty:
+        return None
+    touches = touches.assign(name=touches["player id"].map(league.history.names))
+    points = period_scores[period_scores["game_id"] == game.game_id]
+    unlined = pd.Series(np.nan, index=["away", "home", "home_win"])
+    return _past(game, players, touches["name"], touches, points, unlined, pd.DataFrame())
 
 
 def _past(
