@@ -14,6 +14,8 @@ N_CALLS = 5
 # What a play leaves the game clock doing until the next snap.
 INCOMPLETE, COMPLETE, RUSH, SACK, CHANGE, PUNTED, KICKED, FLAGGED, KNELT = range(9)
 N_CLOCK_CLASSES = 9
+# The plays that leave the clock running to the next snap at the offense's own pace.
+PACED = (COMPLETE, RUSH, SACK)
 
 # Position groups that share a table: receivers for air yards, completion and yards after
 # the catch; rushers for run yards. A position not listed reads the first group.
@@ -36,30 +38,34 @@ EARLY_ZONE = np.array([0, 1, 2, 3, 3, 3, 6, 6, 8, 9, 10])
 # Offense's margin: <=-17 | -16..-9 | -8..-4 | -3..-1 | 0 | 1..3 | 4..8 | 9..16 | >=17, the
 # scores a field goal or a touchdown changes hands at.
 MARGIN_EDGES = (-16, -8, -3, 0, 1, 4, 9, 17)
-# Seconds left in the half where the clock starts to drive the call: one last play (10
-# seconds), the final 35 seconds, the last minute, two minutes, five minutes, and (second
-# half) the fourth quarter. A minute out an offense throws faster, or kneels sooner, than it
-# does at the two-minute warning. Overtime reads the second half's buckets, so its last
-# minutes are played as a tied fourth quarter's are.
-HALF_ENDGAME_EDGES = (11, 36, 61, 121)
-GAME_ENDGAME_EDGES = (11, 36, 61, 121, 301, 901)
+# Seconds left in the half where the clock starts to drive the call: one last play (5
+# seconds), perhaps two (10), the final 35 seconds, the last minute, two minutes, five
+# minutes, and (second half) the fourth quarter. A minute out an offense throws faster, or
+# kneels sooner, than it does at the two-minute warning. Overtime reads the second half's
+# buckets, so its last minutes are played as a tied fourth quarter's are.
+HALF_ENDGAME_EDGES = (6, 11, 36, 61, 121)
+GAME_ENDGAME_EDGES = (6, 11, 36, 61, 121, 301, 901)
 N_HALF_CLOCKS = len(HALF_ENDGAME_EDGES) + 1
 N_CLOCKS = N_HALF_CLOCKS + len(GAME_ENDGAME_EDGES) + 1
-# Inside this many seconds a team manages the time left at its next snap rather than the
-# time a play takes, so the clock table there is cut on the time left, in bins this wide.
-CLOSING_SECONDS = HALF_ENDGAME_EDGES[1] - 1
+# Inside the last minute a team manages the time left at its next snap rather than the time
+# a play takes: it lets the clock run to its last seconds for a kick, or stops it at once.
+# The clock table there is cut on the time left, in bins this wide.
+CLOSING_SECONDS = 60
 CLOSING_BIN = 5
-# The clock class, the half (overtime reads the second's), who leads, whether the ball is in
-# kicking range, and the time left. A team ahead still hurries for points before halftime,
-# and lets the clock run at the end of the game.
+# The clock class, the half (overtime reads the second's), what the offense needs, whether the
+# ball is in kicking range, and the time left. A team ahead still hurries for points before
+# halftime, and lets the clock run at the end of the game; so the first half is not cut on
+# the need at all, and every offense in it reads the first need's cells.
 CLOSING_SHAPE = (N_CLOCK_CLASSES, 2, 3, 2, CLOSING_SECONDS // CLOSING_BIN)
 # Clock buckets with no hurry in them: the first half, the third quarter and the fourth
 # before its last five minutes.
 UNHURRIED_CLOCKS = (0, N_HALF_CLOCKS, N_HALF_CLOCKS + 1)
 N_TEMPOS = N_CLOCKS * 6
 
-# Whether each margin bucket trails (0), is level (1) or leads (2).
-MARGIN_SIGN = np.array([0, 0, 0, 0, 1, 2, 2, 2, 2])
+# What each margin bucket leaves the offense needing: a touchdown (0), a field goal to level
+# or win (1), or only the clock (2). Three points down an offense plays the end of a game as
+# a level one does, for the kick, and unlike one a touchdown down.
+MARGIN_NEED = np.array([0, 0, 0, 1, 1, 2, 2, 2, 2])
 # A starting quarterback's relief is cut by the stage of the game (first half | third quarter
 # | fourth quarter and overtime) and by his offense's margin (routed | down more than a score
 # | within one | up more than one | routing): he is hurt at any time and rested or benched
@@ -186,15 +192,15 @@ def coarse_call_cell(
 def tempo_cell(margin: np.ndarray, clock: np.ndarray, spot: np.ndarray) -> np.ndarray:
     """Index below ``N_TEMPOS`` of the pace the offense plays at.
 
-    The clock bucket, whether it trails, is level or leads, and whether the play left the ball
-    in field-goal range: a team that can kick stops the clock where another lets it run.
+    The clock bucket, what the offense needs (``MARGIN_NEED``), and whether the play left the
+    ball in field-goal range: a team that can kick stops the clock where another lets it run.
 
     Args:
         margin: Offense's score less the defense's before the snap.
         clock: ``clock_bucket`` of the snap.
         spot: Yards to the goal once the play's yards are counted.
     """
-    return (clock * 3 + np.sign(margin) + 1) * 2 + (spot < KICK_RANGE)
+    return (clock * 3 + MARGIN_NEED[margin_bucket(margin)]) * 2 + (spot < KICK_RANGE)
 
 
 def closing_cell(
@@ -216,7 +222,7 @@ def closing_cell(
     index = (
         clock_class,
         np.minimum(half, 2) - 1,
-        np.sign(margin) + 1,
+        np.where(half > 1, MARGIN_NEED[margin_bucket(margin)], 0),
         (spot < KICK_RANGE).astype(int),
         (seconds - 1) // CLOSING_BIN,
     )

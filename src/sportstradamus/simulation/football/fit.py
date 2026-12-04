@@ -141,23 +141,27 @@ def _call_fallback(coarse: np.ndarray) -> np.ndarray:
     """The call on the coarse grid, each sparse cell pulled toward one that knows a bit less.
 
     The chain drops one piece of the situation at a time, the least telling first: the size
-    of the margin (keeping who leads), then the margin, then the clock, then the field and
-    distance. A last-play cell with three snaps in it therefore still reads as a last play,
-    where falling straight back on the unscripted call would have it run or punt.
+    of the margin (keeping what the offense needs, ``situation.MARGIN_NEED``), then the
+    distance, then the need, then the clock, then the field and distance. A last-play cell
+    with three snaps in it therefore still reads as the last play of an offense a kick wins
+    the game for, where falling straight back on the unscripted call would have it run or
+    punt.
 
     Args:
         coarse: Counts on ``COARSE_SHAPE`` plus the call axis.
     """
-    lead = sit.MARGIN_SIGN
-    by_lead = np.stack([coarse[:, :, :, lead == sign].sum(axis=3) for sign in range(3)], axis=3)
-    by_clock = by_lead.sum(axis=3)
+    need = sit.MARGIN_NEED
+    by_need = np.stack([coarse[:, :, :, need == kind].sum(axis=3) for kind in range(3)], axis=3)
+    any_distance = by_need.sum(axis=1, keepdims=True)
+    by_clock = by_need.sum(axis=3)
     unscripted = by_clock.sum(axis=3)
     by_down = unscripted.sum(axis=(1, 2))
     call = by_down / by_down.sum(axis=-1, keepdims=True)
     call = pulled(unscripted, call[:, None, None], CALL_PRIOR)
     call = pulled(by_clock, call[:, :, :, None], CALL_PRIOR)
-    call = pulled(by_lead, call[:, :, :, None], CALL_PRIOR)
-    return pulled(coarse, call[:, :, :, sit.MARGIN_SIGN], CALL_PRIOR)
+    call = pulled(any_distance, call[:, :, :, None], CALL_PRIOR)
+    call = pulled(by_need, call, CALL_PRIOR)
+    return pulled(coarse, call[:, :, :, need], CALL_PRIOR)
 
 
 def _kick_tables(plays: pd.DataFrame, snaps: pd.DataFrame) -> dict[str, np.ndarray]:

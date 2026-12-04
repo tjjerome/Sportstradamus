@@ -42,7 +42,7 @@ RESOLVERS = (
 
 # Where a team's own pace shows: a running clock outside the end of a half.
 _PACED = np.zeros((sit.N_CLOCK_CLASSES, sit.N_CLOCKS), dtype=bool)
-_PACED[np.ix_([sit.COMPLETE, sit.RUSH, sit.SACK], sit.UNHURRIED_CLOCKS)] = True
+_PACED[np.ix_(sit.PACED, sit.UNHURRIED_CLOCKS)] = True
 
 
 @dataclass

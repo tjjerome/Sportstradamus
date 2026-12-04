@@ -213,12 +213,13 @@ def _teams(plays: pd.DataFrame, snaps: pd.DataFrame) -> pd.DataFrame:
     half = snaps["game_half"].map({"Half1": 1, "Half2": 2, "Overtime": 3}).to_numpy()
     clock = sit.clock_bucket(half, snaps["half_seconds_remaining"].to_numpy().astype(int))
     left_running = clock_class(snaps)
-    running = np.isin(left_running, [sit.COMPLETE, sit.RUSH, sit.SACK])
+    running = np.isin(left_running, sit.PACED)
     following = snaps["next_half_seconds_remaining"]
     paced = running & np.isin(clock, sit.UNHURRIED_CLOCKS) & following.notna().to_numpy()
     # What the league took to its next snap in the same spot: a team that leads lets the clock
     # run, and that is the game's doing and not its own pace.
-    tempo = sit.tempo_cell(snaps["score_differential"].to_numpy(), clock, spot_after(snaps))
+    margin = snaps["score_differential"].to_numpy().astype(int)
+    tempo = sit.tempo_cell(margin, clock, spot_after(snaps))
     seconds = (snaps["half_seconds_remaining"] - following).where(paced)
     usual = seconds.groupby(left_running * sit.N_TEMPOS + tempo).transform("mean")
     scrimmage = snaps["call"].isin([sit.PASS, sit.RUN]) & snaps["xpass"].notna()

@@ -50,6 +50,9 @@ def _throws(
         {
             "game_id": "g",
             "posteam": "AWY",
+            "defteam": "HOM",
+            "touchdown": 0.0,
+            "td_team": None,
             "play_type": "pass",
             "down": 1,
             "ydstogo": min(10, to_goal),
@@ -143,16 +146,51 @@ def test_the_run_after_a_catch_is_read_by_the_room_left_to_the_goal():
     assert _chance_of(in_the_open, 10) == pytest.approx(1.0, abs=0.02)
 
 
+def _picks(returned: int, scored: bool) -> pd.DataFrame:
+    """Interceptions at midfield, each run back ``returned`` yards, into the end zone or not."""
+    return _throws(55, 5, caught=0.0, plays=PLAYS // 4).assign(
+        interception=1.0,
+        return_yards=float(returned),
+        touchdown=float(scored),
+        td_team="HOM" if scored else None,
+    )
+
+
+def test_a_return_that_scored_counts_as_one_that_would_have_gone_further():
+    # Of the returns that had 30 yards to the goal, half were run in. Of those with more
+    # field ahead, half went 60. Every return that got as far as 30 went on where it could,
+    # so half of all returns are worth 60, not the quarter that were logged at it.
+    picks = pd.concat(
+        [
+            _picks(30, scored=True),
+            _picks(0, scored=False),
+            _picks(60, scored=False),
+            _picks(0, scored=False),
+        ],
+        ignore_index=True,
+    )
+
+    returns = fit_plays.dropback_tables(picks, POSITIONS)["interception_return"]
+
+    assert _chance_of(returns, 60) == pytest.approx(0.5, abs=0.02)
+
+
 def _snaps(
-    down: int, to_goal: int, call: int, flagged: str | None = None, clock: int = 0
+    down: int,
+    to_goal: int,
+    call: int,
+    flagged: str | None = None,
+    clock: int = 0,
+    togo: int = 5,
+    margin: int = 0,
 ) -> pd.DataFrame:
-    """Snaps of one call in one situation: five yards to go, level, in one clock bucket."""
+    """Snaps of one call in one situation, a level game with five yards to go unless told."""
     return pd.DataFrame(
         {
             "down": down,
-            "ydstogo": 5,
+            "ydstogo": togo,
             "yardline_100": to_goal,
-            "score_differential": 0,
+            "score_differential": margin,
             "clock": clock,
             "call": call,
             "posteam": "AWY",
@@ -167,93 +205,152 @@ def _snaps(
 def test_fourth_down_reads_the_field_finer_than_the_downs_before_it():
     # A fourth down is kicked from the 32 and punted from the 37, five yards on. A third down
     # is thrown from the one and run from the other by chance alone, and is read as one spot.
-    snaps = pd.concat(
-        [
-            _snaps(4, 32, sit.FIELD_GOAL),
-            _snaps(4, 37, sit.PUNT),
-            _snaps(3, 32, sit.PASS),
-            _snaps(3, 37, sit.RUN),
-            _snaps(1, 50, sit.PENALTY, flagged="AWY"),
-            _snaps(1, 50, sit.PENALTY, flagged="HOM"),
-        ],
-        ignore_index=True,
-    )
+    snaps = [
+        _snaps(4, 32, sit.FIELD_GOAL),
+        _snaps(4, 37, sit.PUNT),
+        _snaps(3, 32, sit.PASS),
+        _snaps(3, 37, sit.RUN),
+    ]
 
-    call = fit._call_tables(snaps)["call"].reshape(-1, sit.N_CALLS)
-
-    def called(down: int, to_goal: int) -> np.ndarray:
-        situation = (down, 5, to_goal, 0, 0)
-        return call[sit.call_cell(*(np.array(value) for value in situation))]
-
-    assert called(4, 32)[sit.FIELD_GOAL] == pytest.approx(1.0, abs=0.02)
-    assert called(4, 37)[sit.PUNT] == pytest.approx(1.0, abs=0.02)
-    assert called(3, 32)[sit.PASS] == pytest.approx(0.5, abs=0.02)
-    assert called(3, 37)[sit.PASS] == pytest.approx(0.5, abs=0.02)
+    assert _called(snaps, 4, 5, 32, 0, 0)[sit.FIELD_GOAL] == pytest.approx(1.0, abs=0.02)
+    assert _called(snaps, 4, 5, 37, 0, 0)[sit.PUNT] == pytest.approx(1.0, abs=0.02)
+    assert _called(snaps, 3, 5, 32, 0, 0)[sit.PASS] == pytest.approx(0.5, abs=0.02)
+    assert _called(snaps, 3, 5, 37, 0, 0)[sit.PASS] == pytest.approx(0.5, abs=0.02)
 
 
-def test_the_last_minute_of_a_half_is_called_apart_from_the_minute_before_it():
-    # With 50 seconds left an offense content with the score kneels; with 100 left it has to
-    # run a play first. Read together, it would kneel half the time at either.
-    last_minute, minute_before = (
-        int(sit.clock_bucket(np.array(2), np.array(seconds))) for seconds in (50, 100)
-    )
-    snaps = pd.concat(
-        [
-            _snaps(1, 50, sit.KNEEL, clock=last_minute),
-            _snaps(1, 50, sit.RUN, clock=minute_before),
-            _snaps(1, 50, sit.PENALTY, flagged="AWY"),
-            _snaps(1, 50, sit.PENALTY, flagged="HOM"),
-        ],
-        ignore_index=True,
-    )
-
-    call = fit._call_tables(snaps)["call"].reshape(-1, sit.N_CALLS)
-
-    def called(clock: int) -> np.ndarray:
-        situation = (1, 5, 50, 0, clock)
-        return call[sit.call_cell(*(np.array(value) for value in situation))]
-
-    assert called(last_minute)[sit.KNEEL] == pytest.approx(1.0, abs=0.02)
-    assert called(minute_before)[sit.RUN] == pytest.approx(1.0, abs=0.02)
+FLAGS = [_snaps(1, 50, sit.PENALTY, flagged=team) for team in ("AWY", "HOM")]
 
 
-def _late_runs(half: int, next_snap_at: float) -> pd.DataFrame:
-    """Runs at midfield by an offense a touchdown ahead, 20 seconds from the end of a half.
+def _called(snaps: list[pd.DataFrame], *situation: int) -> np.ndarray:
+    """The call fitted on ``snaps`` for a down, distance, spot, margin and clock bucket."""
+    table = fit._call_tables(pd.concat([*snaps, *FLAGS], ignore_index=True))["call"]
+    cell = sit.call_cell(*(np.array(value) for value in situation))
+    return table.reshape(-1, sit.N_CALLS)[cell]
+
+
+def _clock(seconds: int) -> int:
+    """Clock bucket of a second-half snap with ``seconds`` left."""
+    return int(sit.clock_bucket(np.array(2), np.array(seconds)))
+
+
+@pytest.mark.parametrize(("sooner", "later"), [(50, 100), (4, 8)])
+def test_the_end_of_a_half_is_called_apart_from_the_seconds_before_it(sooner, later):
+    # With 50 seconds left an offense content with the score kneels where with 100 left it
+    # has to run a play first, and with 4 left it has one play where with 8 it may have two.
+    # Read together, it would do either half the time.
+    snaps = [
+        _snaps(1, 50, sit.KNEEL, clock=_clock(sooner)),
+        _snaps(1, 50, sit.RUN, clock=_clock(later)),
+    ]
+
+    assert _called(snaps, 1, 5, 50, 0, _clock(sooner))[sit.KNEEL] == pytest.approx(1.0, abs=0.02)
+    assert _called(snaps, 1, 5, 50, 0, _clock(later))[sit.RUN] == pytest.approx(1.0, abs=0.02)
+
+
+def test_a_situation_never_seen_is_called_by_what_the_offense_needs():
+    # On the last play an offense level kicks and one six down throws for the end zone. An
+    # offense two down has never been seen there: a kick wins it the game, so it kicks.
+    last_play = _clock(3)
+    snaps = [
+        _snaps(1, 30, sit.FIELD_GOAL, clock=last_play),
+        _snaps(1, 30, sit.PASS, clock=last_play, margin=-6),
+    ]
+
+    assert _called(snaps, 1, 5, 30, -2, last_play)[sit.FIELD_GOAL] == pytest.approx(1.0, abs=0.02)
+
+
+def test_a_distance_never_seen_late_is_called_by_the_clock_before_the_distance():
+    # A level offense kicks on the last play with ten yards to go, and runs early in a game
+    # with five to go. With five to go on the last play, never seen, the clock decides.
+    last_play = _clock(3)
+    snaps = [
+        _snaps(2, 30, sit.FIELD_GOAL, clock=last_play, togo=10),
+        _snaps(2, 30, sit.RUN, clock=0, togo=5),
+    ]
+
+    assert _called(snaps, 2, 5, 30, 0, last_play)[sit.FIELD_GOAL] == pytest.approx(1.0, abs=0.02)
+
+
+def _late_plays(
+    half: int,
+    next_snap_at: float,
+    margin: int = 7,
+    seconds: float = 20.0,
+    caught: bool = False,
+) -> pd.DataFrame:
+    """Plays at midfield late in a half: runs by an offense a touchdown ahead unless told.
 
     Args:
         half: 1 or 2.
         next_snap_at: Seconds left at the offense's next snap, NaN where the half ran out.
+        margin: The offense's lead.
+        seconds: Seconds left at the snap.
+        caught: Completed passes in place of runs.
     """
     return pd.DataFrame(
         {
             "half": half,
-            "half_seconds_remaining": 20.0,
+            "half_seconds_remaining": seconds,
             "next_half_seconds_remaining": next_snap_at,
-            "score_differential": 7,
+            "score_differential": margin,
             "yardline_100": 50,
             "yards_gained": 3.0,
-            "call": sit.RUN,
-            "play_type": "run",
+            "call": sit.PASS if caught else sit.RUN,
+            "play_type": "pass" if caught else "run",
             "posteam": "AWY",
             "next_posteam": "AWY",
             "touchdown": 0.0,
             "sack": 0.0,
-            "complete_pass": 0.0,
+            "complete_pass": float(caught),
         },
         index=range(PLAYS),
     )
 
 
+def _seconds_left(snaps: list[pd.DataFrame], *situation: int) -> np.ndarray:
+    """Seconds left at the next snap, fitted on ``snaps``, for a class, half, margin, spot and time."""
+    table = fit_clock.closing_table(pd.concat(snaps, ignore_index=True))
+    return table[sit.closing_cell(*(np.array(value) for value in situation))]
+
+
 def test_a_team_ahead_hurries_before_halftime_and_lets_the_game_run_out():
     # Ahead late in the first half an offense still wants points and snaps again; ahead late
     # in the second it lets the clock run. Read together, each would do a bit of both.
-    snaps = pd.concat([_late_runs(1, 8.0), _late_runs(2, np.nan)], ignore_index=True)
+    snaps = [_late_plays(1, 8.0), _late_plays(2, np.nan)]
 
-    seconds_left = fit_clock.closing_table(snaps)
+    assert _seconds_left(snaps, sit.RUSH, 1, 7, 47, 20)[8] == pytest.approx(1.0, abs=0.02)
+    assert _seconds_left(snaps, sit.RUSH, 2, 7, 47, 20)[0] == pytest.approx(1.0, abs=0.02)
 
-    def at_the_next_snap(half: int) -> np.ndarray:
-        situation = (sit.RUSH, half, 7, 47, 20)
-        return seconds_left[sit.closing_cell(*(np.array(value) for value in situation))]
 
-    assert at_the_next_snap(1)[8] == pytest.approx(1.0, abs=0.02)
-    assert at_the_next_snap(2)[0] == pytest.approx(1.0, abs=0.02)
+def test_an_offense_a_kick_would_level_runs_the_clock_down_as_a_level_one_does():
+    # Level with 50 seconds left, an offense lets the clock run to its last 3 seconds for the
+    # kick; a touchdown down, it snaps again at once. Two points down a kick wins the game.
+    snaps = [
+        _late_plays(2, 3.0, margin=0, seconds=50.0),
+        _late_plays(2, 40.0, margin=-7, seconds=50.0),
+    ]
+
+    assert _seconds_left(snaps, sit.RUSH, 2, -2, 47, 50)[3] == pytest.approx(1.0, abs=0.02)
+
+
+def test_a_play_never_seen_late_is_timed_by_what_the_offense_needs_before_by_the_play():
+    # A level offense has thrown its way down the field and let the clock run to its last 3
+    # seconds; only teams ahead have run the ball there, and let the game end. A level
+    # offense's run leaves the clock running as its catch does, and it is no team ahead.
+    snaps = [
+        _late_plays(2, 3.0, margin=0, seconds=50.0, caught=True),
+        _late_plays(2, np.nan, margin=7, seconds=50.0),
+    ]
+
+    assert _seconds_left(snaps, sit.RUSH, 2, 0, 47, 50)[3] == pytest.approx(1.0, abs=0.02)
+
+
+def test_before_halftime_the_lead_does_not_change_the_clock():
+    # Before halftime an offense wants the same points whatever the score, so one that leads
+    # and one that trails are read as one: apart, each would be half as well known.
+    snaps = [_late_plays(1, 8.0, margin=7), _late_plays(1, 14.0, margin=-7)]
+
+    left = _seconds_left(snaps, sit.RUSH, 1, -7, 47, 20)
+
+    assert left[8] == pytest.approx(0.5, abs=0.02)
+    assert left[14] == pytest.approx(0.5, abs=0.02)

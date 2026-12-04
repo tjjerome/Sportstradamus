@@ -10,6 +10,14 @@ from sportstradamus.simulation.rates import pooled, pulled, tally, uncensored
 SECONDS_SIZE = 91
 # Snaps a sparse tempo cell is worth before its own seconds outweigh the pooled cells'.
 TEMPO_PRIOR = 30.0
+# The same for a closing cell. It is worth less: what an offense does with its last minute
+# turns on every piece of its cell, so the cells it would borrow from tell less about it.
+CLOSING_PRIOR = 10.0
+# Closing time bins a sparse cell reads as one before it gives up what the offense needs.
+WIDE_BINS = 2
+# Whether each clock class leaves the clock running. A sparse closing cell reads the other
+# plays that leave the clock as its own does before it reads any play.
+_RUNS = np.isin(np.arange(sit.N_CLOCK_CLASSES), (*sit.PACED, sit.KNELT))
 
 
 def seconds_table(snaps: pd.DataFrame) -> np.ndarray:
@@ -54,8 +62,13 @@ def seconds_table(snaps: pd.DataFrame) -> np.ndarray:
 def closing_table(snaps: pd.DataFrame) -> np.ndarray:
     """Seconds left at the next snap, for a regulation snap inside the closing seconds.
 
-    0 where the half ended. The table is cut on ``situation.CLOSING_SHAPE``; a sparse cell is
-    pulled toward the cells of its class, half and time with the lead pooled, then the range.
+    0 where the half ended. The table is cut on ``situation.CLOSING_SHAPE``. A sparse cell is
+    pulled toward one that knows a bit less, the least telling piece dropped first: which
+    play it was among those that leave the clock as it does, then the time to wider bins,
+    then what the offense needs, the range, and the play. An offense a kick would win the
+    game for is so timed by other offenses that needed the kick, where the plays it has
+    rarely called there are mostly a leader's, who lets the game run out.
+
     An untimed down, snapped with no time left, is none of the engine's snaps and is left out.
     """
     timed = snaps["half_seconds_remaining"].between(1, sit.CLOSING_SECONDS)
@@ -72,10 +85,15 @@ def closing_table(snaps: pd.DataFrame) -> np.ndarray:
         closing["next_half_seconds_remaining"].fillna(0).to_numpy().astype(int),
         (*sit.CLOSING_SHAPE, sit.CLOSING_SECONDS + 1),
     )
+    by_kind = np.stack([counts[~_RUNS].sum(axis=0), counts[_RUNS].sum(axis=0)])[_RUNS.astype(int)]
+    grid = counts.shape[:4]
+    by_wide_time = by_kind.reshape(*grid, -1, WIDE_BINS, counts.shape[-1]).sum(axis=5)
     by_range = counts.sum(axis=2, keepdims=True)
-    by_time = pooled(by_range.sum(axis=3, keepdims=True), 0, TEMPO_PRIOR)
-    by_range = pulled(by_range, by_time, TEMPO_PRIOR)
-    return pulled(counts, by_range, TEMPO_PRIOR).reshape(-1, sit.CLOSING_SECONDS + 1)
+    seconds = pooled(by_range.sum(axis=3, keepdims=True), 0, CLOSING_PRIOR)
+    seconds = pulled(by_range, seconds, CLOSING_PRIOR)
+    seconds = pulled(np.repeat(by_wide_time, WIDE_BINS, axis=4), seconds, CLOSING_PRIOR)
+    seconds = pulled(by_kind, seconds, CLOSING_PRIOR)
+    return pulled(counts, seconds, CLOSING_PRIOR).reshape(-1, sit.CLOSING_SECONDS + 1)
 
 
 def spot_after(snaps: pd.DataFrame) -> np.ndarray:

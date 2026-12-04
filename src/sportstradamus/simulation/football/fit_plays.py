@@ -40,8 +40,15 @@ def dropback_tables(dropbacks: pd.DataFrame, positions: pd.Series) -> dict[str, 
         _reached_goal(scrambles),
         _FIELD_YARDS,
     )
-    picked_off = dropbacks.loc[dropbacks["interception"] == 1, "return_yards"].fillna(0)
-    returns = np.bincount(sit.yard_index(picked_off.to_numpy()), minlength=sit.YARD_SIZE)
+    picked_off = dropbacks[dropbacks["interception"] == 1]
+    # A return for a score ran out of field: it was worth the yards it covered, or more.
+    run_in = (picked_off["touchdown"] == 1) & (picked_off["td_team"] == picked_off["defteam"])
+    returns = uncensored(
+        np.zeros(len(picked_off), dtype=int),
+        sit.yard_index(picked_off["return_yards"].fillna(0).to_numpy()),
+        run_in.to_numpy(),
+        (1, sit.YARD_SIZE),
+    )[0]
     throws = dropbacks[~sack & ~scramble]
     return {
         "dropback": split / split.sum(axis=1, keepdims=True),
