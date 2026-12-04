@@ -1,12 +1,14 @@
 """The simulation's shared draws and count-to-rate helpers."""
 
+from dataclasses import dataclass
 from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus.simulation import anchor, rates, sampling
+from sportstradamus.simulation import anchor, rates, run, sampling
+from sportstradamus.simulation.inputs import Game
 
 GRID = (np.arange(200_000) + 0.5) / 200_000
 
@@ -366,6 +368,41 @@ def test_the_strength_solve_runs_one_pilot_where_the_engine_nearly_agrees_or_no_
     assert len(asked) == 3 and not unquoted.any() and unquoted_own == pytest.approx(own)
     # The one pilot's own reading of how far the line lies from it stands.
     assert agreed[0] > 0.02 and agreed[1] < 0
+
+
+@dataclass(frozen=True)
+class Rated:
+    strength: np.ndarray
+
+
+def test_a_game_its_pilots_left_short_of_the_line_is_simulated_once_more_where_it_points():
+    game = Game("NFL", "g", pd.Timestamp("2026-12-06"), 2026, "AWY", "HOM")
+    book = np.array([24.0, 20.0])
+    asked = []
+
+    def engine(misread: float):
+        def simulate(inputs, sims, rng):
+            asked.append(sims)
+            # A pilot that reads both teams this far above the games it leads to.
+            high = misread if sims == anchor.PILOT_SIMS else 0.0
+            return made_up_games(inputs.strength + high, sims)
+
+        return simulate
+
+    true = run.simulate_game(engine(0.0), Rated(np.zeros(2)), game, book, 1.0)
+    assert asked.count(run.N_SIMS) == 1
+    # The floor is a share of the games simulated, however few are asked for.
+    run.simulate_game(engine(0.0), Rated(np.zeros(2)), game, book, 1.0, n_sims=4_000)
+    assert asked.count(4_000) == 1
+
+    asked.clear()
+    misled = run.simulate_game(engine(0.08), Rated(np.zeros(2)), game, book, 1.0)
+
+    # The games the pilots led to are worth under the floor at the line. Read as one more
+    # pilot, they lead to games simulated where a true pilot's are.
+    assert asked.count(run.N_SIMS) == 2
+    assert misled.strength == pytest.approx(true.strength, abs=0.01)
+    assert anchor.effective_number(misled.weights) > 0.95 * run.N_SIMS
 
 
 def test_the_even_line_splits_a_counts_weight_with_each_whole_number_spread_over_its_step():

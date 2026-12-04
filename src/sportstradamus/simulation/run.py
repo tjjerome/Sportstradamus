@@ -74,7 +74,15 @@ def simulate_game(
     strength, own = anchor.solve_strength(
         lambda shift: at(shift, anchor.PILOT_SIMS), book, book_weight
     )
-    return anchored(at(strength, n_sims), strength, own, book, book_weight)
+    simulated = anchored(at(strength, n_sims), strength, own, book, book_weight)
+    if anchor.effective_number(simulated.weights) >= EFFECTIVE_FLOOR / N_SIMS * n_sims:
+        return simulated
+    # The pilots' noise left these games further from the line than they can be read across
+    # in full. They are a better pilot than any, so the game is simulated once more where
+    # they point.
+    draws = simulated.draws
+    _, shift = anchor.meet_book(draws.score.astype(float), own, book, book_weight, draws.tilt)
+    return anchored(at(strength + shift, n_sims), strength + shift, own, book, book_weight)
 
 
 def anchored(
