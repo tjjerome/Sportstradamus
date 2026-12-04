@@ -329,8 +329,8 @@ stamp): a reader assigns each to the run whose `Scored At` is the latest before 
 **Ops.** No capture has a cron line or `fetch` command of its own: all ride the
 `prophecize` job ([OPERATIONS.md](OPERATIONS.md)). A capture that fails is an ERROR with its traceback in the
 run's log; it never fails the run, so no healthcheck sees it.
-`scripts/sync_from_prod.sh` pulls `data/runtime` whole, so the captures reach the
-dev box with the rest of it; `sync_to_prod.sh` never sends them.
+`scripts/sync_from_prod.sh` pulls all of `data/runtime` but the stored simulations, so the
+captures reach the dev box with the rest of it; `sync_to_prod.sh` never sends them.
 
 ## History pulls
 

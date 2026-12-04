@@ -280,6 +280,7 @@ sportstradamus confer           # fetch current odds/props
 sportstradamus meditate         # train/retrain ML models
 sportstradamus reflect          # historical parlay performance
 sportstradamus dashboard        # Streamlit dashboard
+sportstradamus simulate game NFL AWAY@HOME   # one game's simulation report (also: slate, validate)
 sportstradamus bet pickem       # Underdog/Sleeper Power/Flex recommendations YAML
 sportstradamus bet kelly        # re-size a recommendations YAML offline
 
@@ -377,7 +378,7 @@ The old single-file modules no longer exist. Use these paths:
 | `train_market` | `sportstradamus.training.pipeline` |
 | `main` (prophecize) CLI, `process_offers`, `find_correlation` | `sportstradamus.prediction.cli`, `.scoring`, `.correlation` (the package `__init__` re-exports nothing) |
 | `model_prob`, `score_league` (the model pillar: LightGBMLSS serving) | `sportstradamus.model.model_prob`, `sportstradamus.model.serve` |
-| `stamp` (the simulation pillar's `Sim Prob`; NaN until it is built) | `sportstradamus.simulation` |
+| `stamp`, `update`, `fill_history`, `prewarm`, `LEAGUES` (the simulation pillar: `Sim Prob` off each game's 10,000 simulated box scores; the NFL so far, [docs/simulation.md](docs/simulation.md)) | `sportstradamus.simulation` |
 | `is_line`, `same_subject`, `lines_allowed` (team, matchup and game lines in the entry search) | `sportstradamus.prediction.team_legs` |
 | `confer`, `get_props`, `get_moneylines` | `sportstradamus.moneylines` |
 | `get_ud`, `get_sleeper` | `sportstradamus.books` |
@@ -435,7 +436,8 @@ accumulate in in-memory buffers (`_pending_odds`, `_pending_lines`, `_pending_la
 `Archive().write()` appends them: each poll keeps its `observed_at`, and readers take the
 latest. Public methods: `get_ev`, `get_line` (sportsbook consensus line),
 `get_reference_line` (that, else the entry's line of record), `get_composite_under_prob`,
-`get_moneyline`, `get_total`, `get_team_market`, `get_team_market_map`, `get_line_history`,
+`get_moneyline`, `get_total`, `get_team_market`, `get_team_market_map`, `get_team_quotes`,
+`get_line_history`,
 `get_book_line_histories`, `get_ladder_rungs`, `get_ladder_dates`, `get_pregame_rungs`, `get_ev_history`,
 `get_movement`, `get_training_book_quotes`,
 `get_training_quote_inputs`, `get_ev_line_inputs`, `to_pandas`, `add_dfs`, `add_ladder`,
@@ -561,14 +563,18 @@ production data.
 | `config/book_weights.json` | **Gitignored.** Sportsbook reliability weights for consensus lines |
 | `runtime/book_consensus.json` | **Gitignored.** The weights behind the EV stamp's `Book Prob`: per league, each book's log-weight on a two-sided quote and on a one-sided one, and each market's tilt per book. Refit nightly by `reflect` (`book_consensus.refit`); read by `book_consensus.tables`. The committed `config/book_consensus.json` is the table a box reads until its first `reflect` |
 | `leagues/{league}/corr_pairs.json` | **Gitignored.** The league's pair model table: the correlation of two legs of one game by scope, role and market (market pairs and the role cells around them, the NFL's slopes on a catcher's trailing target share beside his own quarterback, and the NHL's and NBA's on two teammates' play-by-play link). Refit by `meditate` at the end of a whole-league pass (`training/pair_fit.py`) and sent to prod by `scripts/sync_to_prod.sh`; read by `prediction.pair_correlation.tables`. Every league's same-game entries are priced from its table. The committed `config/pair_correlation.json` carries a league's first table: it is read until that league's weekly file reaches the box |
+| `leagues/{league}/sim_tables.json` | **Gitignored.** A simulated league's weekly table: its play tables and league rates, the half-lives and priors behind a player's shares and efficiencies, the home edge, how often a listed player plays by report status, weather's pull and the weight on the book's team totals. Refit by `meditate` at the end of a whole pass (`simulation.LEAGUES[league].refit`) and sent to prod by `scripts/sync_to_prod.sh`; read by the league's `load`. No first table is committed: a box the file has not reached prices no `Sim Prob` for the league ([docs/simulation.md](docs/simulation.md) §6, §9) |
 | `leagues/{league}/corr_market_summary.parquet` + `corr_metadata.json` | Market-pair correlations by scope (`same_team`, `opposing`, `same_player`) from residualized game logs, written by `training/correlate.py`: the Lab's heat map and the combined markets' same-player ρ |
 
 ### Data Storage
 
 - `data/models/` — Trained LightGBMLSS model pickles
 - `data/training_data/` — Cached training matrices
-- `data/leagues/{league}/` — game logs (`gamelog.parquet`, `teamlog.parquet`, `players.json`)
-  and correlation parquets
+- `data/leagues/{league}/` — game logs (`gamelog.parquet`, `teamlog.parquet`, `players.json`),
+  correlation parquets, and a simulated league's period store (the NFL's
+  `periodlog.parquet`, `period_scores.parquet`, `fielded.parquet`)
+- `data/runtime/sim_draws/` — each upcoming game's stored simulation, deleted once its date
+  passes; each box keeps its own
 - `data/player_data/` — roster seeds, MLB affinity CSVs, collector snapshots
 - `data/test_sets/` — Holdout test data
 - `creds/` — API keys (`keys.json`)

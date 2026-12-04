@@ -1,9 +1,11 @@
 # Lane brief — three pillars: consensus, model and simulation, blended; game lines
 
-> Status: ACTIVE (opened 2026-12-01). Built 2026-12-01 (the preparation): each pillar in its
-> own package, the blend's simulation term, and the team-market seams through the scrape,
-> scoring, entry search, ledger and dashboard, dormant until rows arrive and scarred in the UI.
-> Next, from 2026-12-04 (owner): the simulation and the team-market pricer, then §6 in order.
+> Status: ACTIVE (opened 2026-12-01). Built: each pillar in its own package, the blend's
+> simulation term, the team-market seams through the scrape, scoring, entry search, ledger
+> and dashboard (dormant until rows arrive and scarred in the UI), and the simulation's shared
+> core with its NFL engine ([simulation.md](../simulation.md)).
+> Next (owner): the simulation's dashboard panels and its NBA, NHL, MLB and WNBA engines (their
+> own lane, [game-simulation.md](game-simulation.md)), the team-market pricer, then §6 in order.
 
 ## 1. Mission
 
@@ -18,7 +20,8 @@ the player props on the board, in the entry search and on the slip.
 1. [profit-engine.md](profit-engine.md) §5.1: the EV fit this lane extends (its form, prior,
    strata and the no-evidence price). Not restated here.
 2. §3 to §6 of this brief.
-3. `src/sportstradamus/simulation/__init__.py` (the simulation's contract, in its docstring),
+3. [docs/simulation.md](../simulation.md) and `src/sportstradamus/simulation/__init__.py`
+   (the simulation's contract, in its docstring),
    `blend/ev_stamp.py`, `blend/live_fit.py`, `prediction/scoring.py` (`score_team_offers`)
    and `prediction/team_legs.py`.
 4. [docs/underdog_api.md](../underdog_api.md): the team and match lines' payloads (which side
@@ -46,7 +49,7 @@ the player props on the board, in the entry search and on the slip.
 |---|---|---|---|
 | Consensus | `consensus/` (`book_consensus`, `book_stamp`) | `Book Prob`, with `Book Mean`, `Book Count`, `Book Class`, `Book Observed At` | live; no game line yet (§6.4) |
 | Model | `model/` (`serve`, `model_prob`, `book_quotes`, `offer_records`, `feature_log`) | `Win Prob`, with the model's fields (`Projection`, `Model EV`, …) | live on player markets; NaN on a line no model prices |
-| Simulation | `simulation/` | `Sim Prob` | the hook: NaN on every offer |
+| Simulation | `simulation/` | `Sim Prob` | live on NFL player markets; NaN for a league with no engine, a player the game does not list and a market its box cannot form |
 
 `blend/ev_stamp.stamp_records` stamps the pillars in turn (books, then
 `simulation.stamp`), then `blend/live_fit.score` prices each record (`Fit Prob`,
@@ -111,11 +114,9 @@ parameters) NaN; `Push Prob` for an integer line.
 
 Each item names where it plugs in. The scars of item 9 flip by themselves when rows arrive.
 
-1. **The simulation**: the body of `simulation.stamp`, under the contract in its docstring
-   (budget, refits in `reflect` or `meditate`, deep-dive distributions through `persist`).
-   To grade its predictive offline, `training/scorecard.py`'s `ComponentSum` family scores a
-   family-free predictive from six persisted endpoints per row (`SUM_CDF`, `SUM_PMF` at the
-   outcome, `SUM_Q10`/`Q25`/`Q75`/`Q90`), which simulated draws give directly.
+1. **The simulation's next leagues and its panels**: the NFL is simulated
+   ([simulation.md](../simulation.md)); the NBA, NHL, MLB and WNBA engines and the dashboard's
+   panels are the [game-simulation](game-simulation.md) lane's.
 2. **The team-market pricer**: the body of `prediction/scoring.py:score_team_offers`,
    returning records as §5 says.
 3. **Names**: team markets in `stat_map.json` and `market_display.json`. Until then a label
@@ -128,8 +129,9 @@ Each item names where it plugs in. The scars of item 9 flip by themselves when r
    these, and the archive title-cases Underdog's team entities. Normalize before joining a team
    line to book quotes or `teamlog` results.
 6. **Grading**: `analysis._resolved_actual` reads the player gamelog, so a team line stays
-   pending. `teamlog` holds final scores; no period score is stored anywhere (first-half lines
-   need a source). With grading in place: let a non-player row with no `Win Prob` through
+   pending. `teamlog` holds final scores; period scores are stored for the NFL alone
+   (`data/leagues/nfl/period_scores.parquet`, simulation.md §9), so another league's
+   first-half lines need a source. With grading in place: let a non-player row with no `Win Prob` through
    `realized.settled_offers`, make `live_fit.fit` skip a stratum whose design has no column
    (an even-payout line with no book, model or simulation price; the complexity gate counts
    that branch), and lift the ledger's two skips (`strategies/ledger.py:_platform_candidates`
@@ -151,9 +153,10 @@ Each item names where it plugs in. The scars of item 9 flip by themselves when r
 A pillar or a pricer is judged as CLAUDE.md's "Judging model changes" says: by its error on
 the priced population (posted lines at their posted price), with intervals that resample whole
 game dates, then by the scoreboard ([profit-engine.md](profit-engine.md) §5.2, §7). The blend
-needs no separate gate: a pillar's weight is what its settled picks earned. Before the
-simulation's first push, replay it on settled game dates (`live_fit.walk_forward` over history
-rows that carry its `Sim Prob`) and read `w_sim` and the replay's return against the control.
+needs no separate gate: a pillar's weight is what its settled picks earned. Before a
+simulated league's first push, replay it on settled game dates (`live_fit.walk_forward` over
+history rows that carry its `Sim Prob`) and read `w_sim` and the replay's return against the
+control; [simulation.md](../simulation.md) §8 holds the checks and each league's read.
 
 ## 8. Where things live
 
@@ -161,7 +164,7 @@ rows that carry its `Sim Prob`) and read `w_sim` and the replay's return against
 |---|---|
 | `src/sportstradamus/consensus/` | `book_consensus` (the weights behind `Book Prob`, refit nightly), `book_stamp` |
 | `src/sportstradamus/model/` | `serve.score_league` and `archive_markets`, `model_prob`, `book_quotes`, `offer_records` (`SCORED_RECORD_COLS`), `feature_log` |
-| `src/sportstradamus/simulation/__init__.py` | `COLS`, `stamp` |
+| `src/sportstradamus/simulation/` | the simulation: `stamp`, the nightly jobs and `LEAGUES` in `__init__.py`; its module map is [simulation.md](../simulation.md) §1 |
 | `src/sportstradamus/blend/` | `live_fit` (`TERMS`, `PILLAR_PROBS`, `fit`, `score`, `picks`, `walk_forward`), `ev_stamp` (`stamp_records`, `EV_STAMP_COLS`) |
 | `src/sportstradamus/prediction/scoring.py` | `process_offers`, `score_team_offers` |
 | `src/sportstradamus/prediction/team_legs.py` | how a non-player leg differs in the entry search |

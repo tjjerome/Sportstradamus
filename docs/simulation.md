@@ -1,0 +1,460 @@
+# The game simulation
+
+The third pillar of the price ([handoffs/three-pillars.md](handoffs/three-pillars.md) §4).
+An event-level Monte Carlo engine plays each game 10,000 times and keeps every simulated
+game's box score. An offer's `Sim Prob` is the share of those games in which its `Bet` side
+wins at the offer's own line, a push counted as half. The EV fit (`blend/live_fit.py`) is its
+only reader. The NFL is simulated; every other league reads NaN until its engine is built
+(NBA, NHL, MLB and WNBA, in that order).
+
+This page is the pillar's one home; the package's contract is the docstring of
+`simulation/__init__.py`.
+
+## 1. The shared core
+
+Everything outside `football/` is league-free, and the next engines reuse it.
+
+| Module | Holds |
+|---|---|
+| `__init__.py` | The serving face: `stamp` (a scoring run's `Sim Prob`), the recurring jobs `update`, `fill_history` and `prewarm` (§6), and `LEAGUES`, each simulated league's module (§10) |
+| `run.py` | One game from its inputs to priced offers: `simulate_game`, `anchored`, `read_game`, `offer_chances`; `N_SIMS`, `SEED`, `EFFECTIVE_FLOOR` |
+| `anchor.py` | Meeting the book's game line (§4): `solve_strength`, `weigh`, `shift_to`, `meet_book`, `even_line`, `effective_number`, and the weekly fits `fit_edge` and `fit_book_weight` |
+| `draws.py` | `GameDraws`, a game's simulated box scores, and how a market is read off them |
+| `store.py` | A game's simulated games on disk, the `fingerprint` of the inputs behind them, `prune` |
+| `inputs.py` | `Game`; the books' team totals (`book_totals`) and the injury report (`listed_statuses`) as a run saw them |
+| `roster.py` | Who is listed for a game and how likely each is to play: `listed` (what a run can know) and `past` (who appeared) |
+| `rates.py` | Rates from counts: sums that decay by game, the pull toward a wider rate, priors read off the games themselves, a sitting player's share handed to those who play |
+| `sampling.py` | The vectorized draws the engines share |
+| `validate.py`, `gates.py`, `report.py` | The validation (§8): a game replayed against what happened, in the scorecard's test-set columns |
+| `render.py`, `cli.py` | The terminal report and the `simulate` commands (§7) |
+| `football/` | The NFL engine (§9) |
+
+The serving path imports no other pillar, nor `blend` or `prediction`.
+
+## 2. One game, simulated once
+
+- An engine is one function, `simulate(inputs, n_sims, rng) -> GameDraws`. The state of every
+  simulated game is one entry in a set of numpy arrays, and each pass of the loop resolves
+  one event in all the games still being played.
+- The engine copies its running box score at the end of the league's first segment (the
+  first half in the NFL), so a first-segment number comes off the same simulated games as
+  the full-game number and can never disagree with it.
+- `run.N_SIMS` is 10,000: a chance read off them is good to about half a point. The count is
+  never the lever for speed (§5).
+- The seed comes from the league, the date and the teams (`helpers.key_rng`), not from the
+  clock. Both platforms and every run read the same simulated games, and a game's price
+  moves only when its inputs do. An engine hands each simulated game the same block of
+  uniform numbers at each event whatever happened before (`sampling`), so two runs of one
+  seed that differ only in a team's strength stay in step.
+- `GameDraws` holds, per simulated game, each listed player's base stats and both teams'
+  scores, for the full game and the first segment, whether each player took the field, and
+  what a shift of either team's strength weighs the game by (`tilt`, §4). A market is one
+  column, or a weighted sum of columns: the plain sums of `helpers.combo_props` and the
+  league's fantasy scoring. A player is read over the simulated games he takes the field
+  in, since a prop on a player who sits is void.
+- `Sim Prob` is NaN for a player the game does not list, one who sits in every simulated
+  game, and a market the box cannot form. The NFL's box forms all 20 of its markets.
+
+## 3. Inputs as of a moment
+
+A league module's `inputs(league, game, at)` builds a game as a run at `at` could know it.
+A live run, the nightly fill of history (§6) and a report of a past date all go through it.
+
+| Input | Read |
+|---|---|
+| Player and team rates | The league's own store of games before the game's date (§9 for the NFL) |
+| Roster | `roster.listed`: the players in the team's last few games. One the injury report names plays at the share players of his status went on to play, and not at all under a status that leaves no game open. One it does not name plays at the share of unlisted players as long gone, and at the share of his tier where he was in the team's last game. The report is the newest ESPN capture at or before the run (`data/runtime/injuries/<league>/`) |
+| Weather | The newest forecast capture at or before the run (`stats/weather_features.forecast_weather`) |
+| The book's game line | `inputs.book_totals`: each sportsbook's newest implied team total at or before the run and the game's start, then the median over the books, inside the league's band |
+
+- Player prop lines are never an input.
+- A player who may sit plays in that share of the simulated games. His own props are read
+  from the games he plays, his teammates' from all of them, so a doubtful starter widens his
+  backup's distribution without a rule saying so.
+- The books go on quoting a game while it is played and those quotes follow its score, so a
+  game's line is read no later than its start. The median and the band keep out the quotes
+  no game could reach (the archive's 2026 rows hold team totals from −74 to 582).
+- A game no book quotes runs on the engine's own expectation, so every game is simulated.
+
+## 4. Meeting the book's game line
+
+The book's implied team totals set the level of a simulated game. The simulation sets
+everything else: the shape of the score distribution, the win chance that follows from it,
+the first-segment split, and how a team's scoring divides among its players.
+
+1. **The target.** `anchor.target_scores` blends the engine's own mean score with the book's
+   team total on the log scale, with one weight a league (`rates["book_weight"]`). The
+   weekly refit sets it by least squares on past scores (`anchor.fit_book_weight`); the
+   NFL's is 1.00, so the book's total stands alone there.
+2. **The strength.** Each team has one strength, the only handle on the level of its
+   scoring: the book's line never touches a simulated game any other way. An engine draws
+   a team's form for the day around its strength, and hands back with every simulated game
+   how that draw counts at another strength (`GameDraws.tilt`): a game drawn at one
+   strength is `exp(shift · tilt)` times as likely at a strength `shift` higher. Games
+   weighed so (`anchor.weigh`) are the games a simulation at the shifted strength draws,
+   each as often as it would draw it. Every count read off them moves as a fresh
+   simulation's would, the players' with the score.
+3. **The solve.** `anchor.solve_strength` runs a pilot of 2,000 simulated games on the
+   game's own seed and reads off it the shift at which its games meet the line. Where that
+   shift leaves the pilot worth under half its games (`PILOT_TRUST`) the reading is a rough
+   one, and the next pilot runs there; at most four follow the first. The two teams' shifts
+   are solved together, because a team's score answers the other team's strength too. The
+   10,000 games are then simulated at the solved strength. Where they, weighed to the line,
+   are worth under `run.EFFECTIVE_FLOOR`, they read the strength better than any pilot, and
+   the game is simulated once more where they point.
+4. **The weights.** `anchor.meet_book` reads those games at the shift where they meet the
+   line exactly. That takes out what a pilot's noise left (a few tenths of a point), and it
+   is how a stored simulation follows a move of the line (§5). `anchor.effective_number`
+   says how many evenly weighed games the weighed ones are worth. A shift is held within
+   one spread of a team's form (`TILT_LIMIT`), where the games are worth too few to read; a
+   target further off is left unmet and the game is simulated afresh.
+
+**A book's total is the line it prices evenly, not a mean score.** The archive derives a
+total as the point both sides are priced alike at, and a game's total is right-skewed (NFL
+results less the book's total, 750 games of 2024 to 2026: skewness +0.29 ± 0.09), so its
+mean lies above its even line, by 0.4 to 0.7 points in the NFL. `meet_book` therefore lifts
+each team's book total by half the gap between the weighed games' mean total and their even
+line (`anchor.even_line`), over four rounds, and the weighed games end as likely over the
+book's total as under it. Games that met the total at their mean would go over it 48.1 % of
+the time. The margin stays at its mean: played margins lie as far to one side of the spread
+as to the other (skewness +0.005 ± 0.089). The book weight is fitted on totals lifted the
+same way.
+
+**The home edge is a strength.** A home team plays `rates["home_edge"]` above its own
+strength and the away team as far below. A team's score answers the other team's strength
+as well as its own, so the edge is not the gap it opens between the two scores. The weekly
+refit therefore runs pilots of the latest lined games at no edge and takes the edge at
+which, read there, they part home and away points as the league's games did
+(`anchor.fit_edge`). The same pilots, read at that edge, give the book weight.
+
+## 5. When a game is simulated
+
+Speed never comes from simulating fewer games. It comes from not repeating work whose inputs
+have not changed, and from doing the heavy work overnight.
+
+- **Stored simulated games.** A game's simulated games are kept on disk, one file a game
+  under `data/runtime/sim_draws/<league>/<date>/`, with the strength they were simulated at,
+  the engine's own mean scores and the `store.fingerprint` of the inputs behind them. The
+  fingerprint digests the inputs (who is listed and at what chance to play, shares, rates,
+  tables, weather) and the simulation's own source. The book's line is no part of it.
+- **News means a full simulation, the same hour.** Every scoring run rebuilds each game's
+  inputs after its injury, lineup and weather captures. A game whose fingerprint changed is
+  simulated afresh: a player ruled out, back or moved between statuses, new games in the
+  store, a new weekly table, weather that crosses a band, or a change to the simulation's
+  code (the first run after a deploy that touches `simulation/` simulates every game).
+- **A line move means reading the stored games at the new line, every run.** With the
+  inputs unchanged, a move of the line is a move of the two strengths. Each run reads the
+  stored games at the strength that meets the books' totals as they now stand
+  (`anchor.meet_book`), so every game is priced at the newest line.
+- **A floor under quality.** The further the line has moved, the fewer games the stored
+  ones are worth there. Under `run.EFFECTIVE_FLOOR` (8,000) the game is simulated afresh at
+  the new line. §8.3 gives how far that lets a line move and how often it happens.
+- **Overnight pre-warm.** `reflect` ends by simulating every game of the next seven days
+  whose stored games fell behind (`prewarm`), so the morning's first run simulates only what
+  the night's news changed. A stored game whose day has passed is deleted.
+- **A budget inside the run.** Full simulations in one run stop after `RUN_BUDGET_S`
+  (120 seconds, both platforms' calls together). Games never simulated go first, then the
+  earliest. A game left over is read off its stored games at the newest line, logged, and
+  simulated by a later run; only a game never simulated reads NaN.
+- **A failure costs nothing else.** One bulkhead a league logs the traceback and leaves
+  that league's `Sim Prob` NaN. A box the weekly table or the store has not reached logs a
+  warning on each platform's stamp and reads NaN.
+
+## 6. Recurring jobs
+
+Nothing the simulation fits or stores is a manual step. Timings and disk use:
+[OPERATIONS.md](OPERATIONS.md) (the recurring fits).
+
+| Job | Step | What it does |
+|---|---|---|
+| `reflect`, nightly | `simulation.update` | Stores the games each league played since its store was last brought up to date (§9) |
+| `reflect` | `simulation.fill_history` | Prices the settled history rows no scoring run priced, each as its run could have: the roster, report and book totals as of its `Scored At`, and the games stored by then. Newest runs first, under `FILL_BUDGET_S`; a backlog spreads over a few nights. No row dated before `FIRST_CAPTURE` (2026-11-13, the first injury capture) is filled, so the EV fit never reads a price its run could not have had |
+| `reflect` | `simulation.prewarm` | §5, after the night's games are stored |
+| `meditate`, weekly | `simulation.LEAGUES[league].refit` | Refits the league's table, `data/leagues/<league>/sim_tables.json`, once every league has trained |
+| `scripts/sync_to_prod.sh` | | Sends `sim_tables.json` beside `corr_pairs.json`, in a full sync and a `--league` send |
+
+A table's layout belongs to the code that reads it. A push that changes what `refit` writes
+needs the refit and the sync beside it; until then the league logs its traceback every run
+and reads NaN.
+
+## 7. The `simulate` commands
+
+`sportstradamus simulate` only reads: no command writes a gamelog, the archive (opened
+read-only) or the stored simulations, so a report can run beside any cron job.
+
+- `simulate game LEAGUE AWAY@HOME`: one game's report. The scoreboard gives the mean scores,
+  the win chances, the spread and the over/under beside the book's, and the first segment;
+  under it come histograms of margin and total and each team's leaders. `--date` and `--at`
+  (to the minute, UTC) read a game as of a moment, and a played game prints its result
+  beside the projection. `--no-book` shows the engine's own rating. `--stored` reports the
+  simulation the board last read, its age and what it is still worth, and simulates
+  nothing. `--player` lists one player's markets; `--player --market --line` prices a line,
+  and given twice the chance of both legs, straight from the simulated games.
+  `--segment first` prices the first segment, `--seed` shows the simulation's own noise.
+- `simulate slate LEAGUE`: one line a game (scores, win chance, over/under against the
+  book's, whether it was read off the store) and the leaders of each headline market. A
+  leader's `expected` counts the games he sits as nothing; a game report's `mean` is over
+  the games he plays.
+- `simulate validate LEAGUE`: the validation of §8. `--out` writes the walk's frames as
+  parquet and each market's posted lines as a test-set CSV, which
+  `sportstradamus ship scorecard --test-sets-dir <dir> --league LEAGUE` scores. The
+  scorecard's `--baseline` / `--candidate` comparison takes two model test sets and refuses
+  a simulation's.
+
+## 8. Validation
+
+### 8.1 What a league must show before it serves
+
+`simulate validate LEAGUE --from --to --out` walks game dates forward
+(`football/walk.py` for the NFL). Each game is built as of its date on tables fitted on the
+seasons before its own, simulated at the serving count and weighed to the book's closing
+line, and set beside what happened. `--listed` replays a game on the roster its week's
+injury report implied (`roster.listed`, what a run before it could know); without it, on the
+players who appeared. The walk writes four frames: `games` (one row a team), `lines` (game
+lines, full game and first segment, at the book's line and at the engine's own rating),
+`players` (every player-game with a year of games behind it) and `posted` (the priced
+population: rows of the cached training matrices whose `QuoteAuthenticity` is `authentic` or
+`pickem`, at the posted line). A star is a row in the top tenth of season-to-date mean for
+its market (`training/scorecard._segment_masks`). Every interval resamples whole game dates.
+
+A league serves when:
+
+1. its unit checks hold: every engine's books balance in every simulated game, its first
+   segment never exceeds its full game, a seed repeats its games, and weighing games
+   simulated at one strength to another matches a simulation there;
+2. its stars' mean error passes Gate 2's bar (|z| < 0.5) on the headline markets, and its
+   game totals and margins pass Gate 4's evenness bound, `max(0.05, 1.358/√n)`, or the
+   cause is fixed in the engine. No level or slope is fitted on a probability to pass a
+   check;
+3. its timing meets the targets of §8.5, and its stored games read at a moved line agree
+   with a fresh simulation there within the simulation's own noise (§8.3);
+4. the EV fit's replay (`live_fit.walk_forward` over a copy of history with `Sim Prob`
+   filled, against the same copy blank) does not lower the play's return. Neutral is a
+   keep.
+
+A market that misses is fixed or put to the owner with its numbers; none is switched off
+silently. Each league's read is kept below, in the form the NFL's takes.
+
+### 8.2 The NFL's read
+
+The walk of record: the 750 games of the 2024 and 2025 seasons and of 2026 through week 11,
+on the roster as listed, each season on tables fitted before it.
+
+**Game lines.** At the book's line the simulation is a fair price of the game: every shape
+test passes and it matches the book's error. The book's weight on the team totals fits at
+1.00 (§4). Weighed games end as likely over the book's total as under it (largest gap
+0.15 points); their margin sits on the book's spread.
+
+| Line | Error | Mean abs. error | Book's | Evenness (KS) | 50 % / 80 % ranges hold |
+|---|---|---|---|---|---|
+| Total | −0.67 | 10.17 | 10.19 | 0.037 | 53.7 % / 82.9 % |
+| Margin (home) | −0.18 | 9.60 | 9.60 | 0.033 | 56.7 % / 82.0 % |
+| Away points | −0.25 | 7.18 | 7.18 | 0.025 | 56.1 % / 83.1 % |
+| Home points | −0.42 | 7.21 | 7.23 | 0.045 | 54.8 % / 83.3 % |
+| First-half total | +0.27 | 7.02 | | 0.039 | 55.2 % / 83.3 % |
+| First-half margin | −0.55 | 7.59 | | 0.035 | 54.3 % / 84.9 % |
+
+The home win chance scores a Brier of 0.2076 against the book's no-vig moneyline's 0.2066
+(log loss 0.6038 against 0.6014; the gap's interval spans zero). Margins of exactly 3 are
+under-produced: 11.9 % of simulated games against 15.5 % played (7: 8.4 % against 8.0 %).
+
+On the engine's own rating, with no book (a game no book quotes), the total runs 1.1 points
+low and the margin 0.7 points toward home, and the margin fails the evenness bound
+(KS 0.061); its moneyline Brier is 0.2318. A served NFL game almost always has a book.
+
+**Players.** Stars' mean error passes Gate 2 on every market, full game and first half: the
+largest |z| is 0.28 (first-half sacks taken), 0.20 on a full-game market (rushing TDs) and
+0.19 on the posted lines (passing TDs). Over every player-game, means run 5 to 9 % high
+(passing yards +13 on 167, receiving yards +1.9 on 22): the rows no book prices, a backup
+or a player who leaves a game early, whom the engine plays at his usual share whenever he
+takes the field. On the posted lines the same markets miss by under 1 %.
+
+**Posted lines.** 46,684 of 46,691 rows priced. The simulation alone scores a Brier 0.0055
+above the book's (2024 +0.0055 [+0.0031, +0.0078], 2025 +0.0054 [+0.0034, +0.0075], 2026
++0.0060 [+0.0029, +0.0099]). By market, Brier less the book's:
+
+| Market | Rows | Brier less book's |
+|---|---|---|
+| TDs | 12,299 | +0.001 [−0.000, +0.002] |
+| Receiving yards | 8,383 | +0.005 [+0.003, +0.008] |
+| Receptions | 8,168 | +0.010 [+0.007, +0.013] |
+| Rushing yards | 3,746 | +0.010 [+0.005, +0.016] |
+| Carries | 3,377 | +0.016 [+0.010, +0.022] |
+| Passing TDs | 1,368 | −0.007 [−0.011, −0.004] |
+| Passing yards | 1,350 | −0.000 [−0.006, +0.005] |
+| Attempts | 1,347 | +0.006 [+0.000, +0.012] |
+| Completions | 1,346 | +0.006 [−0.001, +0.012] |
+| Interceptions | 941 | −0.004 [−0.009, +0.000] |
+| Yards | 528 | +0.019 [−0.001, +0.041] |
+| QB yards | 263 | −0.001 [−0.015, +0.014] |
+
+**Beside the model.** On the 14,767 posted rows the served models' test sets share with the
+walk (106 game dates): Brier 0.2236 for the simulation, 0.2200 for the
+model, 0.2206 for the book. The simulation's mean with the book beats the book by 0.0016
+[0.0001, 0.0029]; its mean with the model ties the model (−0.0011 [−0.0025, +0.0004]); its
+correlation with the model is 0.81. It beats both on interceptions and the book on passing
+TDs, and trails on receptions and carries.
+
+**The EV fit's replay.** History filled on 98 % of the NFL rows since `FIRST_CAPTURE` (25,971
+of 26,485) gave the fit eight settled dates of `Sim Prob` (6,446 offers). `w_sim` sits within
+about one standard error of zero in every stratum. Walked forward, the filled copy's price
+moved 0.0012 a leg on average (0.0225 at most) and its log loss is a hair worse than the
+blank copy's (−0.00006 [−0.00019, −0.00000] nats a leg, 6,843 legs, 9 dates). Return a leg
+did not fall: `ev_rank` +0.012 [−0.018, +0.073], `ev_pick` +0.003 [−0.073, +0.061], the
+model's and the flat plays unchanged. Neutral: a keep. The fit earns the simulation its
+weight as settled dates accumulate.
+
+**Roster.** A past game replayed on the players who appeared knows one thing a run cannot:
+who was inactive. On the walk's posted lines, the roster as listed scores a Brier 0.0006
+[0.0000, 0.0012] above the roster as played (last measured before §4's strength tilt).
+
+### 8.3 How far a line may move before a game is simulated afresh
+
+The stored games of one Sunday slate (10 games, 2026-11-29) were read at moved lines and
+set beside a fresh simulation there, 5,132 posted offers a move. The simulation's own noise is a fresh
+simulation against one on another seed: 0.0068 to 0.0076 rms.
+
+| Move of the team totals | Worth (least) | Read off the store | Stored less fresh: rms / largest / mean |
+|---|---|---|---|
+| Away +0.5 | 9,492 (8,777) | all | 0.0041 / 0.043 / −0.0002 |
+| Home −1.0 | 7,982 (6,172) | half | 0.0056 / 0.055 / +0.0001 |
+| Both +0.25 | 9,612 (8,818) | all | 0.0037 / 0.032 / 0.0000 |
+| Both +0.5 | 9,085 (8,002) | all | 0.0048 / 0.046 / +0.0002 |
+| Spread by 1 | 9,279 (8,571) | all | 0.0056 / 0.055 / 0.0000 |
+| Both to the floor (+0.5 to +1.1) | 8,000 | all | 0.0057 / 0.050 / +0.0001 |
+| Both +1.5 | 4,283 (2,454) | none | 0.0135 / 0.126 / −0.0004 |
+| Spread by 5 | 2,887 (1,715) | none | 0.0105 / 0.098 / +0.0002 |
+
+Every move the floor lets through is read inside the simulation's noise and without bias: a
+move of about a point on both team totals, or a little more on one. Larger moves fall under
+the floor and are simulated afresh.
+
+Over the 124 hourly runs of that slate's last five days (10 games, 6,582 offers): after the first run simulated every game, 92 runs of 123 simulated none. Fresh
+simulations came 61 times from news (a report status, a forecast band) and 5 times from a
+line moving past the floor. A price moved 0.0008 an hour on average; 1.8 % of offer-hours
+moved more than 0.01.
+
+### 8.4 First segment
+
+The NFL's first half is read off the same simulated games at the end of the second quarter
+and validated against the period store (`period_scores.parquet`): its total and margin pass
+the evenness bound (§8.2) and every first-half player market passes Gate 2.
+
+### 8.5 Timing and disk
+
+On the dev box, alone:
+
+| Measure | Target | NFL |
+|---|---|---|
+| One game's full simulation, 10,000 games with its pilots | 2 s | 1.69 s (1.65 to 1.77), two pilots |
+| Reading one stored game at a moved line | 0.1 s | 0.074 s |
+| A run with no news, both platforms | 15 s on the heaviest slate | 5.1 to 5.5 s for 10 games and 6,582 offers |
+| A run that simulates everything, both platforms | 2 min, overnight | 24 s for 10 games |
+| The overnight pre-warm | | 44 s for the 24 games of an eight-day window; 5 s when nothing changed |
+| The weekly table | | 149 s, 95 s of it the strength fits' 256 pilots |
+
+A run with no news spends, per game, 0.16 s on its inputs and 0.07 s on each platform's
+read of its stored games, and 0.4 ms an offer on reading its players' chances. A 16-game
+NFL Sunday therefore runs in about 8 s. A 45-game day at those costs would take 22 to 26 s:
+the next leagues' first run-time work (reading a game once a run, and its offers in one
+pass) is in [the lane brief](handoffs/game-simulation.md) §6. A stored game is about 22 MB (519 MB for the 24 games above).
+
+### 8.6 Limits
+
+- A walked game is replayed on the injury report its week implied, from the NFL's official
+  weekly reports; a live run reads ESPN's capture as of the run.
+- The share of listed players who go on to play is fitted on the official reports; ESPN's
+  live statuses read differently (a Questionable player played 80 % of the time on the live
+  feed, 68 % on the official reports).
+- Means over every player-game run 5 to 9 % high on rows no book prices (§8.2).
+- Margins of exactly 3 are under-produced (§8.2).
+- On its own rating, with no book, the NFL's margin fails the evenness bound (§8.2).
+
+## 9. The NFL engine (`football/`)
+
+| Module | Holds |
+|---|---|
+| `usage.py` | The period store (below), summed once from nflverse play-by-play and snap counts |
+| `history.py` | The store as games (`History`), the league rates a player's or a team's own are measured against, and the rosters (`past_roster`, `listed_roster`) |
+| `situation.py` | The grid the play tables are cut on: down, yards to go, field zone, score margin and clock. The fit and the engine look a snap up in the same cells |
+| `fit.py`, `fit_plays.py`, `fit_clock.py` | The play tables: counts of real plays per cell, a sparse cell pulled toward a coarser one |
+| `priors.py` | The half-lives and priors under which each game was best foretold by the ones before it |
+| `weather.py` | Rough weather's pull on pass calls |
+| `league.py` | `load`, `update`, `refit` and the weekly table's fits (`fit_tables`) |
+| `tables.py` | The fitted tables in the form the engine draws from |
+| `inputs.py` | `FootballInputs` and `build_inputs`: a game's rosters, shares and efficiencies |
+| `pregame.py` | What a simulated game draws before its first snap |
+| `engine.py`, `plays.py` | The snap loop, and how each kind of snap resolves |
+| `live.py` | The module `simulation.LEAGUES` holds (§10) |
+| `walk.py` | The walk-forward validation (§8) |
+
+**The period store.** `data/leagues/nfl/periodlog.parquet` holds one row a player, game and
+quarter under the gamelog's stat names, with how he was used (where his targets came and
+how deep, his scrambles apart from his designed runs); `period_scores.parquet` one row a
+team, game and quarter; `fielded.parquet` who took the field, from nflverse snap counts. It
+starts at 2020. Each update reads the newest season anew, because nflverse republishes a
+season as its games are played and corrected. Each box keeps its own; no sync carries it.
+
+**The weekly table** (`sim_tables.json`). Every entry is fitted, none hand-set:
+
+- the play tables, from six seasons of play-by-play;
+- the league's rates by position and rank;
+- the half-lives of a player's skill, a team's tendencies and a player's usage, and the
+  prior behind each share and multiplier, each the one under which three years of games
+  were best foretold by the games before them;
+- the home edge, and the weight on the book's team totals, both off pilots of the latest
+  256 lined games (§4);
+- the share of listed players who went on to play: by report status (from the NFL's
+  official weekly reports), by how many of the team's games it is since a player's last,
+  and, for those in its last game, by the tier of their part in it;
+- rough weather's pull on the odds of a pass call (wind, rain or snow, frost). Its pull on
+  completions and on field goals did not hold up on seasons the fit had not seen, so a
+  game's inputs carry no other weather.
+
+The refit prints each fitted value, and the table's `league` block holds them.
+
+**A game's inputs.** Each listed quarterback, back, receiver and tight end, and one `other`
+slot a team for the touches of everyone else. A player's shares (targets, red-zone targets,
+designed carries, red-zone carries) are sums that decay by game, pulled toward the league's
+rate for his position and rank; a sitting player's share is handed to those who play, more
+readily within his position group. His efficiencies (depth of target, catch odds, yards
+after the catch, yards a carry; a passer's completion odds and his sack, scramble and
+interception rates) and his team's (pass rate beside what its situations foretell, pace,
+and what its defense allows) are multiples of the league's, pulled toward 1 in proportion
+to how little was seen.
+
+**A simulated game.** Before the first snap each simulated game draws who is active, who is
+under center, how the day's targets and carries lean, and each team's form. Held for the
+whole game, they are what makes one team's players rise and fall together. A team's form
+is a normal draw around its strength, and it is all of the game that the strength reaches:
+it lifts completions and yards gained and cuts sacks and interceptions. The draw's distance
+from the strength, in spreads, is therefore the game's `tilt` (§4). Each snap then draws a
+flag or the play call (pass, run, punt, field goal, kneel) from its situation, shifted by
+the team's pass rate and the weather. A dropback is a sack, a scramble or a throw: the
+target, its depth, the catch, the run after it, or the interception. Touchdowns come from
+field position, so scores land on 3 and 7 without a rule saying so; a trailing team passes
+more and faster, and a leading one runs and kneels. Overtime follows the current rules,
+ties included.
+
+## 10. Adding a league
+
+An engine joins through its module in `simulation.LEAGUES`. The module gives:
+
+| Name | What |
+|---|---|
+| `load(stat_data)` | The league as its store and weekly table hold it, with `rates["book_weight"]` |
+| `games(stat_data)` | The season's `Game`s, played or not |
+| `inputs(league, game, at)` | A game's inputs as a run at `at` can know them: a dataclass with a (2,) `strength` |
+| `as_of(league, day)` | The league with the games before `day` alone |
+| `simulate(inputs, n_sims, rng)` | The engine. Its `GameDraws.tilt` must be the exact weight of §4: every way `strength` reaches a simulated game is counted in it |
+| `TEAM_TOTAL_BAND` | The lowest and the highest team total a book quotes before a game |
+| `update(stat_data)`, `refit(stat_data)` | The nightly store and the weekly table (§6) |
+| `stats()` | The league's `Stats` as a scoring run holds it, nothing written: the commands' reader |
+
+Beside it go the league's walk in `report.WALKS` and its headline markets in
+`cli.HEADLINES`. `training/cli.py` refits every league in `LEAGUES`, and `sync_to_prod.sh`
+sends each league's table by file name.
+
+An engine's test weighs games simulated at one strength to another and sets them beside a
+simulation there (`tests/golden/test_simulation_football.py`); a `tilt` that leaves a route
+out fails it.

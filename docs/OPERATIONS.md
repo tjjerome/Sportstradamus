@@ -75,7 +75,7 @@ leftover `<repo-dir>` as an input redirect, and the line never runs.
 | `confer` | 5 slots/day | broad odds/props fetch; the credit governor decides which leagues each slot fetches |
 | `ledger-commit` | 2×/day (morning + afternoon) | simulated-bettor ledger commit (policy: [handoffs/sim-bettor-ledger.md](handoffs/sim-bettor-ledger.md) §10) |
 | `meditate` | off on prod | retrain models — runs dev-side weekly; `scripts/sync_to_prod.sh` sends the results (below) |
-| `reflect` | nightly 2am | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights and the NBA's and NHL's play-by-play links |
+| `reflect` | nightly 2am | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, the NBA's and NHL's play-by-play links and the game simulation's nightly steps (below) |
 | `close-lines` | every 10 min, game hours | closing-line capture for games starting in 5–25 min; no-op tick when nothing is due or spooled |
 | `gate-status` | monthly | Gate-2 promote/demote PR against `main`; needs `gh` auth and `HEALTHCHECK_URL_GATE_STATUS` |
 | `fp-fetch` | Wed 10am (NFL season) | Fantasy Points endpoint snapshots; needs a fresh session cookie and `HEALTHCHECK_URL_FP_FETCH` |
@@ -193,7 +193,7 @@ dev-side too and have no cron line or `run_job.sh` case: run them by hand beside
 rides an existing job: NBA's gamelog update refreshes the current season's per-game
 absence lists on every `prophecize`.
 
-Two fitted tables refit inside the recurring jobs, with no step of their own:
+Three fitted tables refit inside the recurring jobs, with no step of their own:
 
 - **The book weights** behind the EV stamp's `Book Prob` refit nightly as `reflect`'s last
   step (`book_consensus.refit`), into `data/runtime/book_consensus.json`. It grades each
@@ -211,11 +211,19 @@ Two fitted tables refit inside the recurring jobs, with no step of their own:
   league's other `corr_*` files, in a full sync and in a `--league` send.
   `meditate --rebuild-correlations` refits it without retraining
   ([handoffs/profit-engine.md](handoffs/profit-engine.md) §5.3).
+- **The game simulation's tables** refit weekly inside `meditate`, after the pair model's:
+  each simulated league's `refit` (`simulation.LEAGUES`) brings its store of played games up
+  to date and writes `data/leagues/{league}/sim_tables.json`. The NFL's takes about two and
+  a half minutes, 95 seconds of it the 256 pilot games its home edge and book weight are
+  read off. `scripts/sync_to_prod.sh` sends the file with the league's `corr_*` files, in a
+  full sync and in a `--league` send ([simulation.md](simulation.md) §6, §9).
 
-Each has a committed file under `data/config/` of the same name as its first table
-(`book_consensus.json`, `pair_correlation.json`): a box reads it until its own job-written
-file exists, so a league's first pair table ships by commit and every refit after it by
-the sync.
+The first two have a committed file under `data/config/` of the same name as their first
+table (`book_consensus.json`, `pair_correlation.json`): a box reads it until its own
+job-written file exists, so a league's first pair table ships by commit and every refit
+after it by the sync. The simulation has none: a box its table has not reached logs a
+warning on each platform's stamp and prices no `Sim Prob` for that league, so a league's first deploy is the
+push, then a `meditate` pass (or the league's `refit` alone) and the sync.
 
 `reflect`'s last step collects what two players' play shares in each finished NBA and NHL
 game (`stats/pair_links.py`) into `data/leagues/{league}/pair_links.parquet`: one
@@ -226,6 +234,23 @@ backfill spreads over its first week of nights, newest games first. `--skip-upda
 Each box that runs it keeps its own store; no sync carries it. `meditate` makes the same pull
 after each league's gamelog update, since its pair refit reads the NHL's store and the dev box
 runs no `reflect`.
+
+`reflect` also runs the game simulation's three nightly steps
+([simulation.md](simulation.md) §5, §6):
+
+- `simulation.update` stores the games each simulated league played: the NFL's reads the
+  season's nflverse play-by-play anew, a few seconds. `--skip-update` skips it.
+- `simulation.fill_history` prices the settled history rows no scoring run priced, newest
+  runs first, for at most 15 minutes a night. A box's first nights work through the rows
+  since 2026-11-13 (about half an hour of simulation for three weeks of NFL rows); after
+  that it has nothing to do.
+- `simulation.prewarm` simulates the games of the next seven days whose stored simulation
+  fell behind, about 1.8 seconds a game: 44 seconds for the 24 games of an eight-day NFL
+  window from an empty store, 5 seconds when nothing changed.
+
+The stored simulations live in `data/runtime/sim_draws/`, about 22 MB a game (520 MB for
+those 24 games), and a game's file is deleted once its date passes. Each box keeps its own:
+`sync_from_prod.sh` leaves the directory out.
 
 `ctg-fetch` (NBA) runs on prod like `fp-fetch`. Cleaning the Glass's regular-season
 tables stop changing after April, so the line covers November through April;

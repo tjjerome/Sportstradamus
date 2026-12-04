@@ -1,0 +1,262 @@
+# Lane brief — game simulation: the NBA, NHL, MLB and WNBA engines, and their panels
+
+> Status: OPEN (opened 2026-12-04). Built: the simulation's shared core and its NFL engine,
+> wired into the EV stamp, `reflect`, `meditate` and the prod sync, and validated on three
+> seasons ([simulation.md](../simulation.md) §8.2). It sits on branch `sim-pillar` until the
+> owner's go to push it to `devel`.
+> Next: the dashboard panels beside the NBA engine, then the NHL, MLB and WNBA engines.
+
+## 1. Mission
+
+Pillar 3 of [three-pillars.md](three-pillars.md) in every league. Each league gets an
+event-level Monte Carlo engine that plays a game 10,000 times and keeps every simulated
+game's box score, each player's stats and both teams' scores, for the full game and its
+first segment: the first half in the NBA and WNBA, the first period in the NHL, the first
+inning in MLB. An offer's `Sim Prob` is read off those games at its own line, and the EV fit
+weighs it by what its settled picks earned. The dashboard shows a game's simulated lines and
+a player's simulated distribution. Code is shared between leagues wherever it can be, and
+what a later league teaches goes back into the earlier ones.
+
+## 2. Read first (in order)
+
+1. [simulation.md](../simulation.md), all of it: the shared core (§1, §2), a game's inputs
+   (§3), how a game meets the book's line (§4), when a game is simulated (§5), the recurring
+   jobs (§6), the `simulate` commands (§7), what a league must show before it serves and the
+   NFL's read (§8), the NFL engine as the worked example (§9) and what a league's module
+   gives (§10). Nothing there is restated here.
+2. `src/sportstradamus/simulation/__init__.py` (the contract, in its docstring), `run.py`,
+   `anchor.py`, and `football/live.py`, the interface `simulation.LEAGUES` asks of a league.
+3. [three-pillars.md](three-pillars.md) §3, §4 and §7: the pillars, the blend, how a pillar
+   is accepted.
+4. CLAUDE.md "Judging model changes", and [profit-engine.md](profit-engine.md) §5.1 for the
+   EV fit.
+5. The plan the owner approved, for its reasoning:
+   `~/.claude/plans/i-have-an-idea-curried-rabin-of-d785e14e-0025-4ef9-9025-2b6a8c6089cc.md`.
+   What still binds is carried in §3 and §5 below.
+6. The lane folder `~/backups/sportstradamus/2026-12-04-game-simulation/` (its README): the
+   dev scripts behind every number in simulation.md §8, and the NFL's walk of record.
+
+## 3. Locked decisions (owner)
+
+1. **Event-level engines**: every NBA and WNBA possession, every MLB plate appearance, and
+   each NHL period's shots and goals (every NFL play).
+2. **Inputs**: "Game lines should be included. Player prop lines should not. We do have
+   access to the injury reports and weather." A book's game line sets a game's level
+   (simulation.md §4); a player prop line is never an input.
+3. **Outputs**: player stats and game scores, each with its first-segment projection ("First
+   period or inning for NHL and MLB").
+4. **Validation**: at least two years of historical outcomes a league, "primarily interested
+   in accuracy on the game lines and stats for the stars of the game".
+5. **Sharing**: "Share code between leagues whenever possible. Use potential improvements you
+   learn in later league builds to improve the first ones you made."
+6. **Order**: NFL (built), then NBA, then NHL, and finally MLB and WNBA.
+7. **Extras**: the dashboard panels (stage 2). Pricing and settling team, matchup and game-line
+   offers stays on [three-pillars.md](three-pillars.md) §6.2 and §6.6.
+8. **Period store**: results by period, from the play-by-play requests already made, with a
+   one-time backfill, so first-segment output can be validated.
+9. **Simulation count**: "I don't want to compromise quality with a lower number of
+   simulations, but I also want to make sure the simulations are able to track the latest
+   news and game lines." Every game is simulated 10,000 times; speed comes from not repeating
+   work (simulation.md §5).
+10. **Pace**: the owner sets it. The NFL ended in a performance report and a pause ("pause the
+    plan after the NFL sim is done and give me a report on its performance. Don't continue
+    with the other leagues until prompted"). End each league with its report in the form of
+    simulation.md §8.2, and pause where the kickoff says to.
+
+The owner's standing rules hold as CLAUDE.md and the saved feedback state them; four bite
+here. No level or slope is fitted on a probability, to pass a check or otherwise. A recurring
+fit runs in `reflect` (nightly) or `meditate` (weekly), is timed, and a `meditate` output prod
+reads goes into `scripts/sync_to_prod.sh`. Every posted side keeps an honest EV, so a league
+the simulation cannot price reads NaN, never a blank board. `devel` is the lab: a market that
+misses is fixed or put to the owner with its numbers, never switched off silently.
+
+## 4. Where the build stands
+
+- The shared core, the NFL engine and the CLI: simulation.md §1, §7 and §9.
+- Wiring: `blend/ev_stamp.stamp_records` calls `simulation.stamp`; `nightly.py` runs
+  `simulation.update`, `fill_history` and `prewarm`; `training/cli.py` refits every league in
+  `simulation.LEAGUES` once all have trained; `sync_to_prod.sh` sends each league's
+  `sim_tables.json`; `sync_from_prod.sh` leaves `data/runtime/sim_draws/` on prod.
+- A league's first deploy is its push, then a `meditate` pass (or its `refit` alone) and the
+  sync ([OPERATIONS.md](../OPERATIONS.md), the recurring fits). Until its table arrives a box
+  logs a warning on each platform's stamp and prices no `Sim Prob` for the league.
+- The prod-board rehearsal of the NFL push: prod's last board run through the base code and
+  through the branch, with and without the NFL's table, in the lane folder's
+  `rehearse_sim_board.py`.
+
+## 5. The stages ahead
+
+Each league stage ends with its simulation.md §8 read, its timing table and a back-port
+pass: every shared-core change made in the stage is walked again on the earlier leagues
+(`combine.py <new walk> <old walk>` compares posted Brier row for row) and kept where their
+numbers improve or hold. Each league adds its read to simulation.md §8 in the NFL's form.
+
+### Stage 2: dashboard panels
+
+Its own module; it can run beside stage 3 as one subagent. Read
+[DESIGN.md](../../DESIGN.md) first.
+
+- `prophecize` writes `data/runtime/current_sim_games.parquet` through `prediction/persist.py`:
+  one row a simulated game, with projected scores, win chance, quantiles and a small
+  histogram of margin and total, full game and first segment, and the book totals used. It
+  adds a `sim` payload to `current_offer_details.parquet`: the simulated distribution of the
+  offer's stat, its mean, and the first-segment mean.
+- Games page (`dashboard/components/game_lines.py`): a game with a simulation row shows its
+  simulated lines (scores, win chance, spread and total beside the book's, first segment) in
+  place of the "Game lines — coming" scar. A game without one keeps the scar, so each league
+  flips the night its engine serves.
+- Deep dive (`dashboard/components/deep_dive.py`): a player offer gains a Simulation tab drawn
+  with `deep_dive_charts.distribution_chart`; a line's "Game simulation — coming" scar gives
+  way to the game's simulated distribution where the snapshot holds the game.
+- The dashboard reads parquet only and never imports `simulation`
+  (`tests/golden/test_dashboard_no_archive_lock.py`, `test_design_tokens.py`). The rows come
+  from the run's simulated games: keep each game's `Simulated` in the run's cache
+  (`simulation._Run`), which §6 item 5 needs anyway, and hand the snapshot rows to `persist`.
+
+### Stage 3: NBA
+
+- **Engine** (one engine for the NBA and the WNBA; the league's rules and tables are its only
+  difference). Before the game each simulated game draws every player's minutes (recent
+  mean, lifted where teammates are out, with his own spread), a shared pace shock and each
+  team's form. The five on court are redrawn every two minutes of game clock so court time
+  follows those minutes; the bench plays more when the margin is large late. A possession is
+  a turnover (a steal credited) or a shot by a player on court chosen by usage: two or
+  three, shooting foul, make by his percentage against the defense, assist, block, and a
+  rebound by rebound rates (an offensive rebound continues the possession), then free
+  throws, fouls and foul-outs. Blowouts cut starters' minutes and overtime adds them.
+- **Strength** reaches a game by one route, the team's form drawn normal around it, so the
+  tilt is that draw's luck over its spread, as the NFL's (§6 item 1).
+- **Inputs**: gamelog box rates and minutes, teamlog pace and opponent rates; the lineup
+  capture (`data/runtime/lineups/`) and the ESPN injury capture; the books' team totals.
+  The NBA's 2026 archive rows hold junk team totals (6.5 % of rows, −74 to 582):
+  `inputs.book_totals`' median and band keep them out once the league has its
+  `TEAM_TOTAL_BAND`.
+- **Period store**: from the play-by-play `stats/pair_links.update` already fetches nightly
+  (it starts 2025-10-01): share its fetch loop so no game is requested twice, and backfill
+  2024-25 once (an `admin` command, network-bound). Steals, blocks and assists sit in the
+  description text; a parsed game is kept only where its periods sum to the gamelog's row
+  for every stat. If too many games fail, read the box-score endpoint bounded by period. The
+  feature study's 1,519 cached games are the offline fixture
+  (`~/backups/sportstradamus/2026-11-16-gbdt-feature-study/pbp/`).
+- **Validation**: 2024-25, 2025-26 and 2026-27 to date (21 markets). The dev gamelog starts
+  2024-04-16, so spring 2024 is the only warm-up and early 2024-25 is reported apart. Marks:
+  the overtime share.
+
+### Stage 4: NHL
+
+- **Engine**: each period in five-minute slices. A slice draws penalties (power-play time),
+  each side's shots at even strength and on the power play (more for the trailing side), the
+  shooter by ice-time-weighted shot share, the goal by his finishing against the starting
+  goalie, up to two assists, and blocks, hits and faceoffs. A side trailing by one or two late
+  pulls its goalie, with six-on-five and empty-net rates. Overtime is three on three; a
+  shootout gives the winner one goal in the final score and no player a stat. The starting
+  goalie comes from `upcoming_games` and the lineup capture live, and from the gamelog's
+  goalie of record for a past date.
+- **Period store**: from the NHL play-by-play `pair_links` already fetches
+  (`api-web.nhle.com`, from 2025-10-01), backfilled to 2024-25.
+- **Validation**: 2024-25, 2025-26 and 2026-27 to date (15 markets), warmed on 2022-23 and
+  2023-24 (the gamelog starts 2022-11-28). Marks: the overtime and empty-net shares.
+
+### Stage 5: MLB
+
+- **Engine**: state is the inning, outs, bases, score, each side's batting slot, the pitcher
+  and his pitch count. A plate appearance draws strikeout, walk or hit by pitch, single,
+  double, triple, home run or out in play by the generalized odds ratio of batter, pitcher and
+  league rates, with platoon split, times through the order, park (`config/park_factor.json`)
+  and weather. Runner advancement, double plays and sacrifice flies come from a league table
+  whose one scale is fitted so league-average inputs reproduce league runs a game and the
+  first-inning scoring rate. Steals use the runner's own rate. The starter leaves on a pitch
+  limit drawn around his recent counts, or after a blow-up, and a team bullpen composite
+  follows. Extra innings start with the automatic runner.
+- **Inputs**: the probable pitcher and posted batting order (`upcoming_games`), weather.
+- **Period store**: by inning, from the Savant game feed `stats/mlb_pitch.py` already reads.
+- **Validation**: 2025 and 2026 (19 markets), warmed on 2024. Marks: first-inning scoring.
+  Out of season: validate and ship before opening day.
+
+### Stage 6: WNBA
+
+The basketball engine under WNBA rules and tables; its priors come from its own shorter
+seasons, so a player is pulled harder toward the league. Period store from the NBA's
+play-by-play endpoint on the WNBA's host. Validation 2025 and 2026 (18 markets), warmed on
+2021 to 2024; ship before the May season.
+
+### Stage 7: close
+
+simulation.md trued, this brief archived, the roadmap row closed.
+
+## 6. What the NFL taught
+
+Apply each from the start, and back-port where a later league improves on it.
+
+1. **The tilt must be exact.** A stored game is read at a moved line by weighing it with
+   `GameDraws.tilt` (simulation.md §4); weighing on the scores a game ended at biased prices
+   by up to 0.12 at the old floor. Every route by which `strength` reaches a game must be in
+   the tilt. The engine test that weighs games simulated at one strength to another and sets
+   them beside a fresh simulation there (`tests/golden/test_simulation_football.py`) is the
+   template every engine copies.
+2. **Fit on the scale you apply.** The home edge is a strength, fitted by `anchor.fit_edge`
+   from pilots run at no edge, and the book weight by `anchor.fit_book_weight` on the same
+   pilots; a league's `refit` reuses both on its latest lined games. A made-up fixture league
+   can part home from away by more than any pilot reaches (`fit_edge` then raises): stub the
+   fit in such a fixture and test it on the real engine.
+3. **A book's total is its even-money line**, not a mean; the core already lifts it
+   (simulation.md §4).
+4. **The archive keeps quotes taken while a game is played.** A game's line is read no later
+   than its start, inside the league's `TEAM_TOTAL_BAND` (pre-game quotes only).
+5. **Run time on a 45-game day** (simulation.md §8.5). A quiet run costs 0.16 s a game for
+   inputs, 0.07 s a game for each platform's read of its stored games, and 0.4 ms an offer:
+   22 to 26 s at 45 games against the 15 s target. Before the NBA's first timing read, read
+   each game once a run (keep its `Simulated` in `_Run`, shared by both platforms' calls) and
+   a game's offers in one pass (`run.offer_chances` loops over markets per platform;
+   `draws.market_values` and `chance_over` took 1.2 s and 0.7 s of a 6.5 s profiled run).
+   For full simulations the plan's levers stay in order: profile and vectorize, worker
+   processes, then numba (a new declared dependency: the owner's call).
+6. **Disk.** A stored NFL game is 22 MB and the pre-warm keeps eight days. The NBA and NHL play
+   about 15 games a night each, so eight days of both at that size is about 5 GB. Before they
+   pre-warm, give each league its own horizon (their boards post a day or two ahead;
+   `PREWARM_AHEAD` is one constant today) and store a game smaller (integer counts,
+   compressed).
+7. **Play shares.** The share of listed players who play is fitted on the NFL's official
+   weekly reports, while a run reads ESPN's capture: a Questionable player played 80 % of the
+   time on the live feed and 68 % on the official reports. The captures run from 2026-11-13
+   for every league; once a league has a season of them, fit its shares on what a run reads.
+8. **Rows no book prices.** Over every player-game the NFL's means run 5 to 9 % high: a backup,
+   or a player who leaves a game early, is played at his usual share whenever he takes the
+   field. On the posted lines the same markets miss by under 1 %. Expect the basketball
+   version on bench minutes and garbage time.
+9. **Margins of exactly 3** are under-produced in the NFL (11.9 % against 15.5 % played), and
+   on its own rating the NFL's margin fails the evenness bound. Both are open; neither moves a
+   priced player market.
+
+## 7. Method
+
+- A real-data diagnostic before any fix; the test first; every new branch of logic
+  mutation-checked (`mutate.py`: each one-line mutation of a source must fail a named test).
+- A performance change is proven by price parity: a quiet run's `Sim Prob` equal, offer for
+  offer, to the run before it (`quiet_run.py`).
+- The walk is the arbiter, at the serving count. A league's seasons run side by side, one
+  process a season (about 25 minutes for the NFL's three on 16 cores).
+- Keep and kill by error on the priced population with intervals that resample whole game
+  dates; neutral is a keep.
+- Commit each logical change on its own, with explicit pathspecs.
+
+## 8. Working rules and traps
+
+- Work in a worktree on a side branch off `origin/devel`: the owner's editor pushes local
+  `devel` within seconds.
+- A worktree's `data/` holds symlinks into the main checkout. Never write through them (no
+  `Stats.update()` there) and never run the integration suite or the whole golden suite
+  there; run the clean-tree gates with `~/wt-sportstradamus/ci_worktree_check_ref.sh <sha>`.
+  The simulation's own files (the period store, `sim_tables.json`, `sim_draws/`) are real
+  files in the worktree.
+- Read the archive with `SPORTSTRADAMUS_ARCHIVE_DB=<main checkout>/archive/archive.duckdb`
+  and `SPORTSTRADAMUS_ARCHIVE_READ_ONLY=1`; never copy it, never open it writable.
+- One heavy job at a time: at least 40 GB free on `/mnt/c` and 8 GB of memory before a walk
+  or a backfill.
+- A tqdm log is `\r`-joined: read it through `tr '\r' '\n'`.
+- Before any review or push: the refactoring-specialist on every touched file, one agent per
+  file group in its own throwaway worktree; then price parity; then the three gates once.
+- Before an engine push: rehearse prod's board (memory note
+  `prod_board_rehearsal_scratch_tree`; the lane folder's `rehearse_sim_board.py` wraps the
+  profit-engine lane's `rehearse_board.py` with the real simulation stamp). Outside
+  `Sim Prob` the board stays byte-identical while the live fit's `w_sim` is unfitted.

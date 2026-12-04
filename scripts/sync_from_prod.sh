@@ -57,6 +57,9 @@ PULL_RELS=(
     "src/sportstradamus/data/team_data"
     "data/ledger"
 )
+# Left on prod: the stored simulated games (docs/simulation.md). Each box simulates its own,
+# a week of them is hundreds of MB, and this pull never deletes what prod has pruned.
+PULL_EXCLUDES=(--exclude='/sim_draws/')
 SSH_OPTS=(-o "ConnectTimeout=$SSH_CONNECT_TIMEOUT" -o BatchMode=yes)
 RSYNC_SSH="ssh -o ConnectTimeout=$SSH_CONNECT_TIMEOUT -o BatchMode=yes"
 
@@ -106,7 +109,7 @@ run rsync -a --partial --timeout="$RSYNC_TIMEOUT" -e "$RSYNC_SSH" \
 #    prod, so this pull is its one copy off the box.
 for rel in "${PULL_RELS[@]}"; do
     run mkdir -p "$LOCAL_DIR/$rel"
-    run rsync -au --timeout="$RSYNC_TIMEOUT" -e "$RSYNC_SSH" \
+    run rsync -au "${PULL_EXCLUDES[@]}" --timeout="$RSYNC_TIMEOUT" -e "$RSYNC_SSH" \
         "$PROD_SSH:$PROD_DIR/$rel/" "$LOCAL_DIR/$rel/"
 done
 
