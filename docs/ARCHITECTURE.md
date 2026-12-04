@@ -73,6 +73,7 @@ Sportstradamus/
 | `odds_budget.py` | Odds API credit-budget governor: usage ledger, cycle math, cost estimates, broad-run league admission, the leftover a historical backfill may spend (`backfill_allowance`), season/activity windows (`league_is_live`, `update_window_open`, `season_opener`). Loads `config/odds_api_budget.json` itself, not through `config.py` |
 | `distributions.py` | Model/bookmaker fusion math: `fused_loc`, `get_ev`, `get_odds`, `fit_distro`, `no_vig_odds` |
 | `integer_distribution.py` | Exact CDF endpoints and settlement for nonnegative-integer outcomes |
+| `rng.py` | `key_rng` — one seeded generator per scope key, so a run over one key draws what a run over every key draws for it (the scripts' bootstrap intervals, the simulation's games) |
 | `combined_markets.py` | Scrambled-Sobol NORTA kernel (`ComboComponent`, `combo_sum_quote`) that combines weighted component marginals into one combo-market predictive under a same-player residual correlation |
 | `io.py` | Atomic parquet/JSON IO and schema converters for the data hot path (history, parlay history, model pickles); `newest_capture`, a capture table's newest poll no later than a moment |
 | `locks.py` | Advisory file locks serializing the long-running jobs that share one checkout |

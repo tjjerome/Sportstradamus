@@ -853,9 +853,11 @@ class Archive:
             ``observed_at``; no rows when no date is given.
         """
         days = sorted({_safe_date(day) for day in dates} - {None})
+        # With no date ``IN (NULL)`` matches no row; DuckDB does not parse ``IN ()``.
+        placeholders = ",".join("?" * len(days)) or "NULL"
         sql = (
             "SELECT game_date, UPPER(entity) AS entity, book, ev, observed_at FROM odds "
-            f"WHERE league=? AND market=? AND game_date IN ({','.join('?' * len(days)) or 'NULL'})"
+            f"WHERE league=? AND market=? AND game_date IN ({placeholders})"
         )
         quotes = self._connection.execute(sql, [league, market, *days]).df()
         return quotes.assign(game_date=pd.to_datetime(quotes["game_date"]))

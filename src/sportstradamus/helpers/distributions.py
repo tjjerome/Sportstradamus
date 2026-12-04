@@ -26,7 +26,6 @@ to the other lines of a ladder; the fitters themselves live in ``training.postho
 ``apply_book_pull`` pulls the served price toward the sportsbook's on quoted rows.
 """
 
-import zlib
 from dataclasses import dataclass
 
 import numpy as np
@@ -116,11 +115,6 @@ def _power_devig_exponent(o: float, u: float) -> float:
     if o + u <= 1:
         return 1.0
     return brentq(lambda k: o**k + u**k - 1.0, 1.0, _DEVIG_POWER_MAX, xtol=1e-10)
-
-
-def key_rng(seed: int, key: str) -> np.random.Generator:
-    """One generator per key: a run over one key draws what a run over all of them draws for it."""
-    return np.random.default_rng([seed, zlib.crc32(key.encode())])
 
 
 def no_vig_odds(over, under=None, method="proportional"):

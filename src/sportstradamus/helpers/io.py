@@ -280,7 +280,8 @@ def newest_capture(table_dir: Path, at: pd.Timestamp) -> Path | None:
     day, clock = f"date={at:%Y-%m-%d}", f"{at:%H%M%S}.parquet"
     days = sorted(path.name for path in table_dir.glob("date=*"))
     for held in reversed([name for name in days if name <= day]):
-        polls = sorted(path.name for path in (table_dir / held).iterdir())
+        # Only ``.parquet``: a write killed mid-way leaves its ``.tmp`` (``_atomic_tmp``) here.
+        polls = sorted(path.name for path in (table_dir / held).glob("*.parquet"))
         polls = [name for name in polls if held < day or name <= clock]
         if polls:
             return table_dir / held / polls[-1]

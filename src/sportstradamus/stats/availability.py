@@ -69,7 +69,7 @@ def official_absences(
         ``team`` (through ``team_codes``), ``date`` (datetime64[ns], midnight) and ``player_id``
         (int64); no rows when no list is stored.
     """
-    lists = stored_lists(league, base, ["game_date", "team", "player_id", "status"])
+    lists = _stored_lists(league, base, ["game_date", "team", "player_id", "status"])
     known = lists.loc[~lists["status"].isin(_GAME_TIME_STATUSES)]
     absences = pd.DataFrame(
         {
@@ -88,14 +88,13 @@ def listed_games(league: str, base: Path = PLAYER_DATA_BASE) -> pd.DataFrame:
         ``player_id`` (int64) and ``date`` (datetime64[ns], midnight); no rows when no list is
         stored.
     """
-    lists = stored_lists(league, base, ["game_date", "player_id"])
+    lists = _stored_lists(league, base, ["game_date", "player_id"])
     return pd.DataFrame({"player_id": lists["player_id"], "date": lists["game_date"]}).astype(
         _LISTED_DTYPES
     )
 
 
-def stored_lists(league: str, base: Path, columns: list[str]) -> pd.DataFrame:
-    """``columns`` of every season of ``league``'s stored official lists; no rows when none is."""
+def _stored_lists(league: str, base: Path, columns: list[str]) -> pd.DataFrame:
     paths = sorted((base / league / "injuries").glob("*.parquet"))
     if not paths:
         return pd.DataFrame(columns=columns)

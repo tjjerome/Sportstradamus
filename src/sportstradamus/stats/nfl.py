@@ -675,7 +675,7 @@ class StatsNFL(Stats):
             )
         return snaps
 
-    def fetch_schedule(self):
+    def fetch_schedule(self) -> pd.DataFrame:
         """The season's nflverse schedule under the gamelog's team codes."""
         try:
             sched = nflr.load_schedules([self.season_start.year]).to_pandas()
@@ -691,6 +691,7 @@ class StatsNFL(Stats):
                 "wait for the next run",
                 exc,
             )
+            # ``gametime`` too: ``nfl_kickoffs`` reads it off even an empty schedule.
             sched = pd.DataFrame(
                 columns=["away_team", "home_team", "gameday", "gametime", "week", "game_id"]
             )
