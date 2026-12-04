@@ -10,7 +10,8 @@ has no level (intercept) of its own, so an offer leans only as far as its source
 (docs/handoffs/profit-engine.md 5.1; the estimator and its evidence are
 docs/archive/researcher_ev_fit.md and researcher_ev_fit_revision.md). ``fit`` estimates the
 table, ``score`` prices offers with it on the side the model took, and ``walk_forward`` prices
-each game date from earlier dates only. ``fit_gain`` and ``ev_bands`` read priced offers
+each game date from earlier dates only. ``strata`` pairs each fitted stratum with the offers in
+it, for ``score`` and for the fit's distribution (``fit_curve``). ``fit_gain`` and ``ev_bands`` read priced offers
 against their outcomes, for the fit's acceptance tests and kill lines. ``picks`` ranks priced
 offers by ``EV`` to flag the board's picks (docs/handoffs/profit-engine.md 5.3). Pure.
 
@@ -20,7 +21,7 @@ Offers are read under history's column names: ``League``, ``Platform``, ``Market
 ``Model Version`` and ``Book Class`` (the last two as ``book_stamp`` writes them).
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
@@ -321,6 +322,27 @@ def fit(
     return pd.DataFrame(rows, columns=FIT_COLS)
 
 
+def strata(offers: pd.DataFrame, table: pd.DataFrame) -> Iterator[tuple[np.ndarray, tuple]]:
+    """Each row of a ``fit`` table that prices some of ``offers``, with the offers it prices.
+
+    Yields:
+        A boolean mask over ``offers``' rows, and the table row as a named tuple of
+        ``FIT_COLS``, a term its stratum did not fit NaN.
+    """
+    terms = _terms(offers)
+    # A table fitted before market levels and the simulation existed: every row a player's.
+    table = table.reindex(columns=FIT_COLS).fillna({"level": "player"})
+    for fitted in table.itertuples(index=False):
+        in_stratum = (
+            terms["League"].eq(fitted.league)
+            & terms["Kind"].eq(fitted.kind)
+            & terms["Book Class"].eq(fitted.book_class)
+            & terms["Market Level"].eq(fitted.level)
+        ).to_numpy()
+        if in_stratum.any():
+            yield in_stratum, fitted
+
+
 def score(offers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
     """Price each offer on the side ``Bet`` names, from a ``fit`` table.
 
@@ -337,17 +359,7 @@ def score(offers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
     terms = _terms(offers)
     eta = terms["x0"].to_numpy(copy=True)
     variance = np.zeros(len(terms))
-    # A table fitted before market levels and the simulation existed: every row a player's.
-    table = table.reindex(columns=FIT_COLS).fillna({"level": "player"})
-    for fitted in table.itertuples(index=False):
-        in_stratum = (
-            terms["League"].eq(fitted.league)
-            & terms["Kind"].eq(fitted.kind)
-            & terms["Book Class"].eq(fitted.book_class)
-            & terms["Market Level"].eq(fitted.level)
-        ).to_numpy()
-        if not in_stratum.any():
-            continue
+    for in_stratum, fitted in strata(offers, table):
         names = [term for term in TERMS if not np.isnan(getattr(fitted, term))]
         design = terms.loc[in_stratum, names].to_numpy(float)
         eta[in_stratum] += design @ np.array([getattr(fitted, term) for term in names])

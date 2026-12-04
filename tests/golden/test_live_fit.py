@@ -517,6 +517,32 @@ def test_score_prices_the_side_the_model_took():
     assert drop.iat[0] == pytest.approx(live_fit.LOWER_BOUND_Z * np.sqrt(x @ cov @ x))
 
 
+def test_strata_pairs_each_fitted_row_with_the_offers_in_it():
+    offers = _settled(np.random.default_rng(3), 4).assign(
+        League=["NHL", "NHL", "NBA", "NHL"],
+        **{"Market Level": ["player", "game", "player", "player"]},
+    )
+    # Written before market levels existed, so every row is a player's; WNBA prices no offer.
+    table = pd.DataFrame(
+        {
+            "league": ["NHL", "NBA", "WNBA"],
+            "kind": "underdog_even",
+            "book_class": "A",
+            "w_sim": [0.3, 0.1, 0.2],
+        }
+    )
+
+    strata = [
+        (mask.tolist(), fitted.league, fitted.level, fitted.w_sim, np.isnan(fitted.w_book))
+        for mask, fitted in live_fit.strata(offers, table)
+    ]
+
+    assert strata == [
+        ([True, False, False, True], "NHL", "player", 0.3, True),
+        ([False, False, True, False], "NBA", "player", 0.1, True),
+    ]
+
+
 def test_a_market_level_with_no_fit_prices_at_the_apps_price():
     rng = np.random.default_rng(54)
     table = live_fit.fit(_settled(rng, 30_000, w_book=0.9, w_model=0.2), prior_legs=1)
