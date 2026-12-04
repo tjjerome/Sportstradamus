@@ -12,8 +12,8 @@ PASS, RUN, PUNT, FIELD_GOAL, KNEEL, PENALTY = range(6)
 N_CALLS = 5
 
 # What a play leaves the game clock doing until the next snap.
-INCOMPLETE, COMPLETE, RUSH, SACK, CHANGE, PUNTED, KICKED, FLAGGED, KNELT = range(9)
 N_CLOCK_CLASSES = 9
+INCOMPLETE, COMPLETE, RUSH, SACK, CHANGE, PUNTED, KICKED, FLAGGED, KNELT = range(N_CLOCK_CLASSES)
 # The plays that leave the clock running to the next snap at the offense's own pace.
 PACED = (COMPLETE, RUSH, SACK)
 
@@ -91,7 +91,7 @@ N_FIELDS = len(FIELD_EDGES) + 1
 N_ROOMS = N_FIELDS + 1
 # Air yards: behind the line | 0-2 | 3-5 | 6-9 | 10-14 | 15-19 | 20-29 | 30+.
 AIR_EDGES = (0, 3, 6, 10, 15, 20, 30)
-N_AIR = 8
+N_AIR = len(AIR_EDGES) + 1
 
 CALL_SHAPE = (4, len(TOGO_EDGES) + 1, len(ZONE_EDGES) + 1, len(MARGIN_EDGES) + 1, N_CLOCKS)
 COARSE_SHAPE = (4, 3, COARSE_ZONE.max() + 1, len(MARGIN_EDGES) + 1, N_CLOCKS)
@@ -103,8 +103,9 @@ YARD_FLOOR = -30
 YARD_SIZE = 130
 # A field goal travels the yards to the goal plus the end zone and the hold.
 KICK_DEPTH = 18
-# Seconds left in a half at which the clock stops whatever the play did: the end of the
-# first or third quarter, and the two-minute warning.
+# Seconds in a half, and the seconds left in one at which the clock stops whatever the play
+# did: the end of the first or third quarter, and the two-minute warning.
+HALF_SECONDS = 1800
 CLOCK_STOPPAGES = (900, 120)
 # Lead of the scoring team after a touchdown, clipped, that the two-point choice is cut on.
 TRY_MARGIN = 20
@@ -113,7 +114,6 @@ PUNT_EDGES = (45, 55, 65, 75)
 
 # No game reaches a margin past this; it only sizes the lookup.
 _MAX_MARGIN = 80
-_HALF_SECONDS = 1800
 
 _TOGO = np.digitize(np.arange(100), TOGO_EDGES)
 _FOURTH_ZONE = np.digitize(np.arange(101), ZONE_EDGES)
@@ -123,7 +123,7 @@ _ROOM = np.append(N_FIELDS, _FIELD[1:])
 _AIR = np.digitize(np.arange(YARD_FLOOR, YARD_FLOOR + YARD_SIZE), AIR_EDGES)
 _PUNT = np.digitize(np.arange(101), PUNT_EDGES)
 _MARGIN = np.digitize(np.arange(-_MAX_MARGIN, _MAX_MARGIN + 1), MARGIN_EDGES)
-_SECONDS = np.arange(_HALF_SECONDS + 1)
+_SECONDS = np.arange(HALF_SECONDS + 1)
 _SECOND_HALF_CLOCK = N_CLOCKS - 1 - np.digitize(_SECONDS, GAME_ENDGAME_EDGES)
 _CLOCK = np.stack(
     [
@@ -143,7 +143,7 @@ def clock_bucket(half: np.ndarray, seconds: np.ndarray) -> np.ndarray:
         half: 1, 2, or 3 for overtime.
         seconds: Seconds left in the half.
     """
-    return _CLOCK[half - 1, np.clip(seconds, 0, _HALF_SECONDS)]
+    return _CLOCK[half - 1, np.clip(seconds, 0, HALF_SECONDS)]
 
 
 def margin_bucket(margin: np.ndarray) -> np.ndarray:
@@ -210,7 +210,7 @@ def closing_cell(
     spot: np.ndarray,
     seconds: np.ndarray,
 ) -> np.ndarray:
-    """Flat index into the closing-seconds table (``CLOSING_SHAPE``) for a snap inside ``CLOSING_SECONDS``.
+    """Flat index into the closing-seconds table (``CLOSING_SHAPE``) of each snap's situation.
 
     Args:
         clock_class: What the play left the clock doing.

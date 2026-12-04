@@ -22,7 +22,6 @@ from sportstradamus.simulation.sampling import (
     scale_odds,
 )
 
-HALF_SECONDS = 1800
 # Overtime lasts ten minutes in the regular season and a full quarter in the playoffs.
 OVERTIME_SECONDS = 600
 PLAYOFF_OVERTIME_SECONDS = 900
@@ -108,7 +107,7 @@ def simulate(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) -> G
         down=np.ones(n_sims, dtype=np.intp),
         togo=np.full(n_sims, 10),
         half=np.ones(n_sims, dtype=np.intp),
-        seconds=np.full(n_sims, HALF_SECONDS),
+        seconds=np.full(n_sims, sit.HALF_SECONDS),
         score=np.zeros((n_sims, 2), dtype=np.int16),
         possessions=np.zeros(n_sims, dtype=np.intp),
         second_half_offense=1 - receiver,
@@ -164,7 +163,7 @@ def _play_snap(
         to_goal=live.to_goal,
         uniform=uniform,
         gain=np.zeros(n_live, dtype=np.intp),
-        clock=np.zeros(n_live, dtype=np.intp),
+        clock_class=np.zeros(n_live, dtype=np.intp),
         takeover=np.full(n_live, -1),
         fumbled=np.zeros(n_live, dtype=bool),
         kick_good=np.zeros(n_live, dtype=bool),
@@ -252,7 +251,7 @@ def _advance(inputs: FootballInputs, live: _Live, snap: plays.Snap, margin: np.n
         np.minimum(np.where(first_down, 10, live.togo - snap.gain), live.to_goal), 1, 99
     )
     live.possessions += (live.half == 3) & (changes | runback)
-    throw_or_run = snap.clock < sit.CHANGE
+    throw_or_run = snap.clock_class < sit.CHANGE
     return _Ended(
         stopped_clock=touchdown | stopped | safety | (handed_over & throw_or_run),
         defense_scored=runback | safety,
@@ -280,7 +279,7 @@ def _run_clock(
     """Take the seconds the snap used off the clock, at the offense's pace where it shows."""
     uniform = snap.uniform
     spot = snap.to_goal - snap.gain
-    clock_class = np.where(ended.stopped_clock, sit.CHANGE, snap.clock)
+    clock_class = np.where(ended.stopped_clock, sit.CHANGE, snap.clock_class)
     used = draw_values(
         inputs.tables.seconds,
         clock_class * sit.N_TEMPOS + sit.tempo_cell(margin, clock, spot),
@@ -329,7 +328,7 @@ def _turn_periods(
     live.down = np.where(restart, 1, live.down)
     live.togo = np.where(restart, 10, live.togo)
     extra_time = PLAYOFF_OVERTIME_SECONDS if inputs.playoff else OVERTIME_SECONDS
-    live.seconds = np.where(halftime, HALF_SECONDS, np.where(restart, extra_time, live.seconds))
+    live.seconds = np.where(halftime, sit.HALF_SECONDS, np.where(restart, extra_time, live.seconds))
     live.possessions = np.where(to_overtime, 0, live.possessions)
     live.half = live.half + (halftime | to_overtime)
     return finished

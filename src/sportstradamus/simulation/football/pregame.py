@@ -74,34 +74,13 @@ class Pregame:
 def draw_pregame(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) -> Pregame:
     """Draw every simulated game's lineup, usage lean and team form."""
     n_players = len(inputs.players)
-    team = inputs.team[:n_players]
     active = rng.random((n_sims, n_players)) < inputs.play_chance[:n_players]
     usage = rng.gamma(USAGE_SHAPE, 1 / USAGE_SHAPE, (2, n_sims, n_players))
     luck = rng.standard_normal((n_sims, 2))
     form = inputs.strength + FORM_SD * luck
     lean = np.exp(PASS_LEAN_SD * rng.standard_normal((n_sims, 2)))
 
-    members = [np.flatnonzero(team == side) for side in (0, 1)]
-    quarterback = np.column_stack(
-        [
-            _first_active(depth, active, fallback=team_members[-1])
-            for depth, team_members in zip(inputs.quarterbacks, members, strict=True)
-        ]
-    )
-    behind = active.copy()
-    np.put_along_axis(behind, quarterback, False, axis=1)
-    relief = np.column_stack(
-        [
-            _first_active(depth, behind, fallback=team_members[-1])
-            for depth, team_members in zip(inputs.quarterbacks, members, strict=True)
-        ]
-    )
-    # A quarterback not under center takes no snaps and leaves no share behind: the one who
-    # is has his own.
-    idle = np.zeros((n_sims, n_players), dtype=bool)
-    for depth, under_center in zip(inputs.quarterbacks, quarterback.T, strict=True):
-        for passer in depth:
-            idle[:, passer] = under_center != passer
+    quarterback, relief, idle = _quarterbacks(inputs, active)
     played = active & ~idle
 
     target_cumulative, target_slot = _slot_shares(
@@ -156,6 +135,45 @@ def draw_pregame(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) 
 
 def _per_key(by_game_and_team: np.ndarray) -> np.ndarray:
     return by_game_and_team.reshape(-1).astype(np.float32)
+
+
+def _quarterbacks(
+    inputs: FootballInputs, active: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Each team's quarterback under center in every simulated game, his relief, and who sits.
+
+    Args:
+        inputs: The game.
+        active: (games, players) whether each player is active.
+
+    Returns:
+        (games, 2) player index of each team's starter and of the one who takes over should
+        he leave, and (games, players) whether each player is a quarterback not under center.
+    """
+    n_games, n_players = active.shape
+    team = inputs.team[:n_players]
+    members = [np.flatnonzero(team == side) for side in (0, 1)]
+    quarterback = np.column_stack(
+        [
+            _first_active(depth, active, fallback=team_members[-1])
+            for depth, team_members in zip(inputs.quarterbacks, members, strict=True)
+        ]
+    )
+    behind = active.copy()
+    np.put_along_axis(behind, quarterback, False, axis=1)
+    relief = np.column_stack(
+        [
+            _first_active(depth, behind, fallback=team_members[-1])
+            for depth, team_members in zip(inputs.quarterbacks, members, strict=True)
+        ]
+    )
+    # A quarterback not under center takes no snaps and leaves no share behind: the one who
+    # is has his own.
+    idle = np.zeros((n_games, n_players), dtype=bool)
+    for depth, under_center in zip(inputs.quarterbacks, quarterback.T, strict=True):
+        for passer in depth:
+            idle[:, passer] = under_center != passer
+    return quarterback, relief, idle
 
 
 def _first_active(depth: tuple[int, ...], played: np.ndarray, fallback: int) -> np.ndarray:

@@ -176,49 +176,11 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
     Returns:
         The inputs at the home edge alone, before the weather (``weather.in_weather``).
     """
-    history, tables, league = league.history, league.tables, league.rates
-    half_life, prior = league["half_life"], league["prior"]
+    history, tables, rates = league.history, league.tables, league.rates
+    half_life, prior = rates["half_life"], rates["prior"]
     sides = (game.away, game.home)
-    listed = roster.reset_index(drop=True)
-    players = history.players
-    theirs = players[
-        (players["game_date"] < game.date) & players["player id"].isin(listed["player id"])
-    ]
-    # The game itself as one more row per listed player, all zeros: the sums it finds before
-    # it are what he brings to the game.
-    ahead = pd.DataFrame(0.0, listed.index, theirs.select_dtypes("number").columns).assign(
-        **{"player id": listed["player id"], "team": np.take(sides, listed["side"])},
-        season=game.season,
-    )
-    rows = pd.concat([theirs, ahead], ignore_index=True)
-    played = pd.Series(rows.index < len(theirs))
-    clock = game_clock(rows, "player id", played, **league["stale"])
-    usage = decayed_before(rows, "player id", half_life["usage"], clock)[~played]
-    usage = usage.set_axis(listed.index)
-    for name, stat in SHARES.items():
-        ranks = position_rank(
-            usage[stat], usage[f"team {stat}"], [listed["side"], listed["position"]]
-        )
-        toward = np.array(
-            [
-                league["share"][stat][position][rank]
-                for position, rank in zip(listed["position"], ranks, strict=True)
-            ]
-        )
-        listed[name] = shrunk(usage[stat], usage[f"team {stat}"], toward, prior[stat])
-    skill = expected_of_players(
-        decayed_before(rows, "player id", half_life["skill"])[~played].set_axis(listed.index),
-        listed["position"],
-        league,
-    )
-    passer_lift = multiplier(skill, PASSER_LIFT, prior["completion_odds"])
-    for name, pull in PLAYER_PULLS.items():
-        lift = passer_lift if name == "catch_odds" else 1.0
-        listed[name] = multiplier(skill, pull, prior[name], lift)
-    # The quarterback named to start leads the depth order, then whoever has dropped back most.
-    listed["depth"] = usage["dropbacks"] + listed["starter"] * (1 + usage["dropbacks"].sum())
-
-    other = {name: league["share"][stat]["other"] for name, stat in SHARES.items()}
+    listed = _rated_players(history, rates, game, roster)
+    other = {name: rates["share"][stat]["other"] for name, stat in SHARES.items()}
     players = pd.concat(
         [
             frame
@@ -231,7 +193,7 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
     passers = players[players["position"] == "QB"].sort_values("depth", ascending=False)
     before = history.teams[history.teams["game_date"] < game.date]
     sums = decayed_sums(before[before["team"].isin(sides)], "team", half_life["team"])
-    sums = expected_of_teams(sums.reindex(sides).fillna(0.0), league)
+    sums = expected_of_teams(sums.reindex(sides).fillna(0.0), rates)
     return FootballInputs(
         tables=tables,
         teams=sides,
@@ -246,8 +208,8 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
             name: multiplier(sums, pull, prior[name]).to_numpy(float)
             for name, pull in TEAM_PULLS.items()
         },
-        same_position={name: league["same_position"][stat] for name, stat in SHARES.items()},
-        strength=league["home_edge"] * anchor.EDGE_BY_TEAM,
+        same_position={name: rates["same_position"][stat] for name, stat in SHARES.items()},
+        strength=rates["home_edge"] * anchor.EDGE_BY_TEAM,
         playoff=game.playoff,
     )
 
@@ -266,6 +228,51 @@ def position_rank(events: pd.Series, trials: pd.Series, position: list[pd.Series
     own = (events / trials).fillna(0.0)
     rank = own.groupby(position).rank(method="min", ascending=False)
     return rank.clip(upper=RANKS).to_numpy(int) - 1
+
+
+def _rated_players(history: History, rates: dict, game: Game, roster: pd.DataFrame) -> pd.DataFrame:
+    """``roster`` with each player's shares, multipliers and depth as of ``game``'s date."""
+    half_life, prior = rates["half_life"], rates["prior"]
+    sides = (game.away, game.home)
+    listed = roster.reset_index(drop=True)
+    players = history.players
+    theirs = players[
+        (players["game_date"] < game.date) & players["player id"].isin(listed["player id"])
+    ]
+    # The game itself as one more row per listed player, all zeros: the sums it finds before
+    # it are what he brings to the game.
+    ahead = pd.DataFrame(0.0, listed.index, theirs.select_dtypes("number").columns).assign(
+        **{"player id": listed["player id"], "team": np.take(sides, listed["side"])},
+        season=game.season,
+    )
+    rows = pd.concat([theirs, ahead], ignore_index=True)
+    played = pd.Series(rows.index < len(theirs))
+    clock = game_clock(rows, "player id", played, **rates["stale"])
+    usage = decayed_before(rows, "player id", half_life["usage"], clock)[~played]
+    usage = usage.set_axis(listed.index)
+    for name, stat in SHARES.items():
+        ranks = position_rank(
+            usage[stat], usage[f"team {stat}"], [listed["side"], listed["position"]]
+        )
+        toward = np.array(
+            [
+                rates["share"][stat][position][rank]
+                for position, rank in zip(listed["position"], ranks, strict=True)
+            ]
+        )
+        listed[name] = shrunk(usage[stat], usage[f"team {stat}"], toward, prior[stat])
+    skill = expected_of_players(
+        decayed_before(rows, "player id", half_life["skill"])[~played].set_axis(listed.index),
+        listed["position"],
+        rates,
+    )
+    passer_lift = multiplier(skill, PASSER_LIFT, prior["completion_odds"])
+    for name, pull in PLAYER_PULLS.items():
+        lift = passer_lift if name == "catch_odds" else 1.0
+        listed[name] = multiplier(skill, pull, prior[name], lift)
+    # The quarterback named to start leads the depth order, then whoever has dropped back most.
+    listed["depth"] = usage["dropbacks"] + listed["starter"] * (1 + usage["dropbacks"].sum())
+    return listed
 
 
 def _blank(side: int, name: str, shares: dict[str, float]) -> pd.DataFrame:

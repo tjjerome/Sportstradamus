@@ -53,9 +53,7 @@ def compile_tables(fitted: dict[str, np.ndarray]) -> FootballTables:
     call = fitted["call"].reshape(-1, sit.N_CALLS)
     scrimmage = call[:, sit.PASS] + call[:, sit.RUN]
     return FootballTables(
-        call_cumulative=cumulative_rows(
-            np.column_stack([scrimmage, call[:, sit.PUNT :]]),
-        ),
+        call_cumulative=cumulative_rows(np.column_stack([scrimmage, call[:, sit.PUNT :]])),
         pass_share=(call[:, sit.PASS] / np.maximum(scrimmage, 1e-12)).astype(np.float32),
         penalty_rate=float(fitted["penalty_rate"]),
         penalty_on_defense=float(fitted["penalty_on_defense"]),

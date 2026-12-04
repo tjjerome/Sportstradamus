@@ -44,12 +44,12 @@ SCORING = {
 
 # Columns of the uniform block every snap draws from. Two draws share a column only where
 # one snap cannot need both.
+N_UNIFORMS = 19
 (
     U_FLAG, U_CALL, U_PASS, U_SPLIT, U_WHO, U_YARDS, U_ROUND, U_CATCH, U_AFTER, U_AFTER_ROUND,
     U_TURNOVER, U_RETURN, U_CLOCK, U_CLOCK_ROUND, U_TRY, U_TRY_GOOD, U_KICKOFF, U_REKICK,
     U_RELIEF,
-) = range(19)  # fmt: skip
-N_UNIFORMS = 19
+) = range(N_UNIFORMS)  # fmt: skip
 
 RED_ZONE = 20
 # A kneel-down is scored as a one-yard loss by the quarterback.
@@ -89,7 +89,7 @@ class Snap:
         down, togo, to_goal: The situation.
         uniform: (live games, ``N_UNIFORMS``) uniform draws.
         gain: Yards the offense moved.
-        clock: ``situation`` clock class the play left.
+        clock_class: ``situation`` clock class the play left.
         takeover: Yards to the goal the defense starts with after an interception, punt or
             missed kick; 0 where it scored on the return, -1 where none of those happened.
         fumbled: A fumble lost where the play ended.
@@ -110,7 +110,7 @@ class Snap:
     to_goal: np.ndarray
     uniform: np.ndarray
     gain: np.ndarray
-    clock: np.ndarray
+    clock_class: np.ndarray
     takeover: np.ndarray
     fumbled: np.ndarray
     kick_good: np.ndarray
@@ -140,7 +140,7 @@ def _sacks(snap: Snap, rows: np.ndarray) -> None:
     snap.gain[rows] = draw_values(
         tables.sack_yards, sit.field_cell(snap.to_goal[rows]), snap.uniform[rows, U_YARDS]
     )
-    snap.clock[rows] = sit.SACK
+    snap.clock_class[rows] = sit.SACK
     snap.fumbled[rows] = fumbled
     snap.box.credit(snap.game[rows], passer, SACKS_TAKEN, 1)
     snap.box.credit(snap.game[rows], passer, FUMBLES_LOST, fumbled)
@@ -179,7 +179,7 @@ def resolve_runs(snap: Snap, rows: np.ndarray) -> None:
 def resolve_kneels(snap: Snap, rows: np.ndarray) -> None:
     """Kneel-downs: a one-yard loss by the quarterback that keeps the clock running."""
     _carry(snap, rows, snap.passer[rows], np.full(rows.size, KNEEL_YARDS), 0.0)
-    snap.clock[rows] = sit.KNELT
+    snap.clock_class[rows] = sit.KNELT
 
 
 def _scaled(yards: np.ndarray, scale: np.ndarray, uniform: np.ndarray) -> np.ndarray:
@@ -194,7 +194,7 @@ def _carry(snap: Snap, rows: np.ndarray, carrier: np.ndarray, yards: np.ndarray,
     scored = gain == to_goal
     fumbled = ~scored & (snap.uniform[rows, U_TURNOVER] < fumble)
     snap.gain[rows] = gain
-    snap.clock[rows] = sit.RUSH
+    snap.clock_class[rows] = sit.RUSH
     snap.fumbled[rows] = fumbled
     game = snap.game[rows]
     snap.box.credit(game, carrier, CARRIES, 1)
@@ -242,7 +242,7 @@ def _throws(snap: Snap, rows: np.ndarray) -> None:
     intercepted_at = np.where(caught_at <= 0, TOUCHBACK, np.clip(100 - caught_at - runback, 0, 99))
 
     snap.gain[rows] = gain
-    snap.clock[rows] = np.where(caught, sit.COMPLETE, sit.INCOMPLETE)
+    snap.clock_class[rows] = np.where(caught, sit.COMPLETE, sit.INCOMPLETE)
     snap.fumbled[rows] = fumbled
     snap.takeover[rows] = np.where(picked, intercepted_at, -1)
     game, passer = snap.game[rows], snap.passer[rows]
@@ -268,7 +268,7 @@ def resolve_punts(snap: Snap, rows: np.ndarray) -> None:
     )
     landed = to_goal - net
     snap.takeover[rows] = np.where(landed < 1, TOUCHBACK, np.clip(100 - landed, 0, 99))
-    snap.clock[rows] = sit.PUNTED
+    snap.clock_class[rows] = sit.PUNTED
 
 
 def resolve_field_goals(snap: Snap, rows: np.ndarray) -> None:
@@ -277,7 +277,7 @@ def resolve_field_goals(snap: Snap, rows: np.ndarray) -> None:
     good = snap.uniform[rows, U_CATCH] < snap.inputs.tables.field_goal[to_goal + sit.KICK_DEPTH]
     snap.kick_good[rows] = good
     snap.takeover[rows] = np.where(good, -1, np.minimum(100 - to_goal - KICK_SPOT, TOUCHBACK))
-    snap.clock[rows] = sit.KICKED
+    snap.clock_class[rows] = sit.KICKED
 
 
 def resolve_penalties(snap: Snap, rows: np.ndarray) -> None:
@@ -290,4 +290,4 @@ def resolve_penalties(snap: Snap, rows: np.ndarray) -> None:
     snap.gain[rows] = np.where(on_defense, yards, -yards)
     snap.awarded[rows] = on_defense & (uniform[:, U_CATCH] < tables.penalty_first_down)
     snap.replayed[rows] = True
-    snap.clock[rows] = sit.FLAGGED
+    snap.clock_class[rows] = sit.FLAGGED
