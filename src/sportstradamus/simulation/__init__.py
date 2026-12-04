@@ -13,7 +13,7 @@ every scoring run inside its time without ever simulating fewer:
   table.
 - A line move changes no input. Each run weighs the stored games to the books' team totals
   as they now stand (``anchor.reanchor``), and simulates afresh only where so few of them
-  would still count that the price would be read off under ``EFFECTIVE_FLOOR``.
+  would still count that the price would be read off under ``run.EFFECTIVE_FLOOR``.
 - ``reflect`` simulates every game of the days ahead overnight (``prewarm``), and a run
   stops simulating after ``RUN_BUDGET_S``: a game left over is read off its stored games.
 
@@ -31,11 +31,9 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.helpers.archive import archive_market
-from sportstradamus.simulation import anchor, store
-from sportstradamus.simulation.draws import chance_over, market_values, stat_weights
+from sportstradamus.simulation import store
 from sportstradamus.simulation.football import live as football
-from sportstradamus.simulation.inputs import Game, book_totals
-from sportstradamus.simulation.run import Simulated, anchored, simulate_game
+from sportstradamus.simulation.run import offer_chances, read_game
 from sportstradamus.simulation.store import Stored
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
@@ -52,9 +50,6 @@ LEAGUES = {"NFL": football}
 # overnight pre-warm leaves a run only what the day's news changed; this caps a day when
 # everything changed at once.
 RUN_BUDGET_S = 120.0
-# Simulated games a stored simulation must still be worth once weighed to a moved line
-# (``anchor.effective_number``). Under it the game is simulated afresh at the new line.
-EFFECTIVE_FLOOR = 8_000
 # The archive's market of a book's implied team total.
 TEAM_TOTALS = "Totals"
 # A game's date is its day in this zone.
@@ -195,7 +190,7 @@ def _stamp_league(
     afresh = 0
     for game, rows in named:
         start = perf_counter()
-        simulated, fresh = _simulation(
+        simulated, fresh = read_game(
             module,
             run.leagues[code],
             game,
@@ -209,7 +204,7 @@ def _stamp_league(
             run.spent += perf_counter() - start
             afresh += 1
         if simulated is not None:
-            chances[rows.index] = _chances(simulated, rows)
+            chances[rows.index] = offer_chances(simulated, rows)
     logger.info(
         f"[{code}] simulation: {len(named)} games read, {afresh} simulated afresh; "
         f"{run.spent:.0f} s of the run's {RUN_BUDGET_S:.0f} spent"
@@ -229,7 +224,7 @@ def _prewarm_league(
     quotes = archive.get_team_quotes(code, TEAM_TOTALS, {game.date for game in ahead})
     start, afresh = perf_counter(), 0
     for game in ahead:
-        _, fresh = _simulation(module, league, game, now, quotes, store.read(game), True)
+        _, fresh = read_game(module, league, game, now, quotes, store.read(game), True)
         if fresh is not None:
             store.write(game, fresh)
             afresh += 1
@@ -263,56 +258,14 @@ def _fill_league(
         # Only the games this run names stay in memory for the next, older run.
         kept = {game_id: kept[game_id] for game_id in named.groups if game_id in kept}
         for game_id, game_rows in named:
-            simulated, fresh = _simulation(
+            simulated, fresh = read_game(
                 module, then, games[game_id], scored_at, quotes, kept.get(game_id), True
             )
             if fresh is not None:
                 kept[game_id] = fresh
-            chances.append(_chances(simulated, game_rows))
+            chances.append(offer_chances(simulated, game_rows))
     logger.info(f"[{code}] simulation fill: {sum(map(len, chances))} history rows read")
     return pd.concat(chances)
-
-
-def _simulation(
-    module,
-    league,
-    game: Game,
-    at: pd.Timestamp,
-    quotes: pd.DataFrame,
-    stored: Stored | None,
-    may_simulate: bool,
-) -> tuple[Simulated | None, Stored | None]:
-    """A game's simulated games as a run at ``at`` reads them.
-
-    The stored games stand while their inputs do and, weighed to the books' team totals as
-    the run sees them, are still worth ``EFFECTIVE_FLOOR`` of them. Otherwise the game is
-    simulated afresh at those totals where ``may_simulate``; where not, the stored games are
-    read behind their news, at the new totals.
-
-    Returns:
-        The simulated games, None where none are stored and none may be simulated; and the
-        simulation to keep where the game was simulated afresh.
-    """
-    inputs = module.inputs(league, game, at)
-    book = book_totals(quotes, game, at, module.TEAM_TOTAL_BAND)
-    weight = league.rates["book_weight"]
-    print_of_inputs = store.fingerprint(inputs)
-    held = None
-    if stored is not None:
-        held = anchored(stored.draws, stored.strength, stored.own, book, weight)
-        stands = stored.fingerprint == print_of_inputs
-        if stands and anchor.effective_number(held.weights) >= EFFECTIVE_FLOOR:
-            return held, None
-    if may_simulate:
-        simulated = simulate_game(module.simulate, inputs, game, book, weight)
-        fresh = Stored(simulated.draws, simulated.strength, simulated.own, print_of_inputs, at)
-        return simulated, fresh
-    read_off = "no price" if stored is None else f"read off {stored.simulated_at:%m-%d %H:%M}'s"
-    logger.warning(
-        f"[{game.league}] {game.away}@{game.home} {game.date:%m-%d}: over the run's "
-        f"simulation budget, {read_off}"
-    )
-    return held, None
 
 
 def _named_games(module, stat_data: Stats, offers: pd.DataFrame) -> tuple[pd.Series, dict]:
@@ -327,24 +280,3 @@ def _named_games(module, stat_data: Stats, offers: pd.DataFrame) -> tuple[pd.Ser
     keys = zip(pd.to_datetime(offers["Date"]), offers["Team"], strict=True)
     ids = pd.Series([id_of.get(key) for key in keys], offers.index, dtype=object)
     return ids, {game.game_id: game for game in games}
-
-
-def _chances(simulated: Simulated, offers: pd.DataFrame) -> pd.Series:
-    """``Sim Prob`` of one game's offers, off its simulated games.
-
-    NaN for a player the game does not list, one who sits in every simulated game, and a
-    market its box cannot form.
-    """
-    draws = simulated.draws
-    position = {name: at for at, name in enumerate(draws.players)}
-    chances = pd.Series(np.nan, offers.index)
-    listed = offers[offers["Player"].isin(position)]
-    for market, rows in listed.groupby("Market"):
-        weights = stat_weights(market, draws.stats, draws.scoring)
-        if weights is None:
-            continue
-        players = rows["Player"].map(position).to_numpy()
-        values, share = market_values(draws, players, weights, simulated.weights)
-        over = chance_over(values, share, rows["Line"].to_numpy(float))
-        chances[rows.index] = np.where(rows["Bet"] == "Over", over, 1 - over)
-    return chances
