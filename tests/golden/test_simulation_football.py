@@ -117,6 +117,24 @@ def test_a_relieved_starter_hands_the_rest_of_the_game_to_the_next_quarterback(i
     assert always.box[:, BACKUP, plays.STATS.index("attempts")].mean() > 20
 
 
+def test_a_throw_that_would_carry_past_the_goal_line_comes_down_in_the_end_zone(inputs):
+    # Every throw is drawn 60 yards deep, and only one into the end zone from the 1 or the 2
+    # is ever caught: read at the depth it was drawn at, none would be.
+    tables = inputs.tables
+    caught = np.zeros(sit.CATCH_SHAPE, dtype=np.float32)
+    caught[:, sit.N_ROOMS - 1, sit.air_bucket(np.array([1, 2]))] = 1.0
+    bombs = replace(
+        tables, air_yards=np.full_like(tables.air_yards, 60), completion=caught.reshape(-1)
+    )
+
+    draws = simulate(replace(inputs, tables=bombs), N_SIMS, np.random.default_rng(7))
+
+    catches = draws.box[:, :, plays.RECEPTIONS]
+    assert catches.sum() > 0
+    assert np.array_equal(catches, draws.box[:, :, plays.RECEIVING_TDS])
+    assert (draws.box[:, :, plays.RECEIVING_YARDS] <= 2 * catches).all()
+
+
 def _team_totals(draws, stat):
     """(simulations, 2) sum of one stat over each team's players."""
     column = draws.box[:, :, plays.STATS.index(stat)].astype(int)

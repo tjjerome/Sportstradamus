@@ -291,7 +291,9 @@ def _run_clock(
     closing = live.seconds <= sit.CLOSING_SECONDS
     managed = draw_values(
         inputs.tables.closing_seconds,
-        sit.closing_cell(clock_class, margin, spot, np.clip(live.seconds, 1, sit.CLOSING_SECONDS)),
+        sit.closing_cell(
+            clock_class, live.half, margin, spot, np.clip(live.seconds, 1, sit.CLOSING_SECONDS)
+        ),
         uniform[:, plays.U_CLOCK],
     )
     live.seconds = np.where(closing, np.minimum(managed, live.seconds - 1), left)

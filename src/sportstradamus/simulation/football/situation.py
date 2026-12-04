@@ -23,27 +23,39 @@ N_GROUPS = 3
 
 # Yards to go: 1 | 2-3 | 4-6 | 7-10 | 11+.
 TOGO_EDGES = (2, 4, 7, 11)
-# Yards to the goal: 1-3 | 4-10 | 11-20 | 21-37 | 38-50 | 51-80 | 81-94 | 95-99. 37 is the
-# edge of field-goal range (a 55-yard kick); inside its own 5 an offense calls to get out.
-ZONE_EDGES = (4, 11, 21, 38, 51, 81, 95)
+# Yards to the goal inside which a field goal is in range: a 55-yard kick.
+KICK_RANGE = 38
+# Yards to the goal: 1-3 | 4-10 | 11-20 | 21-30 | 31-35 | 36-39 | 40-43 | 44-50 | 51-80 |
+# 81-94 | 95-99. Inside its own 5 an offense calls to get out.
+ZONE_EDGES = (4, 11, 21, 31, 36, 40, 44, 51, 81, 95)
+# The zone downs one to three read in place of each: 21-39 as one and 40-50 as one. Between
+# the 21 and the 50 a fourth down's choice turns from a kick to a punt or a try a few yards
+# at a time, where the run or pass of an earlier down hardly turns on the field at all, and
+# cut as fine its cells would only be thinner.
+EARLY_ZONE = np.array([0, 1, 2, 3, 3, 3, 6, 6, 8, 9, 10])
 # Offense's margin: <=-17 | -16..-9 | -8..-4 | -3..-1 | 0 | 1..3 | 4..8 | 9..16 | >=17, the
 # scores a field goal or a touchdown changes hands at.
 MARGIN_EDGES = (-16, -8, -3, 0, 1, 4, 9, 17)
 # Seconds left in the half where the clock starts to drive the call: one last play (10
-# seconds), the final 35 seconds, two minutes, five minutes, and (second half) the fourth
-# quarter. Overtime reads the second half's buckets, so its last minutes are played as a tied
-# fourth quarter's are.
-HALF_ENDGAME_EDGES = (11, 36, 121)
-GAME_ENDGAME_EDGES = (11, 36, 121, 301, 901)
-N_CLOCKS = 10
+# seconds), the final 35 seconds, the last minute, two minutes, five minutes, and (second
+# half) the fourth quarter. A minute out an offense throws faster, or kneels sooner, than it
+# does at the two-minute warning. Overtime reads the second half's buckets, so its last
+# minutes are played as a tied fourth quarter's are.
+HALF_ENDGAME_EDGES = (11, 36, 61, 121)
+GAME_ENDGAME_EDGES = (11, 36, 61, 121, 301, 901)
+N_HALF_CLOCKS = len(HALF_ENDGAME_EDGES) + 1
+N_CLOCKS = N_HALF_CLOCKS + len(GAME_ENDGAME_EDGES) + 1
 # Inside this many seconds a team manages the time left at its next snap rather than the
 # time a play takes, so the clock table there is cut on the time left, in bins this wide.
 CLOSING_SECONDS = HALF_ENDGAME_EDGES[1] - 1
 CLOSING_BIN = 5
-N_CLOSING_BINS = CLOSING_SECONDS // CLOSING_BIN
+# The clock class, the half (overtime reads the second's), who leads, whether the ball is in
+# kicking range, and the time left. A team ahead still hurries for points before halftime,
+# and lets the clock run at the end of the game.
+CLOSING_SHAPE = (N_CLOCK_CLASSES, 2, 3, 2, CLOSING_SECONDS // CLOSING_BIN)
 # Clock buckets with no hurry in them: the first half, the third quarter and the fourth
 # before its last five minutes.
-UNHURRIED_CLOCKS = (0, 4, 5)
+UNHURRIED_CLOCKS = (0, N_HALF_CLOCKS, N_HALF_CLOCKS + 1)
 N_TEMPOS = N_CLOCKS * 6
 
 # Whether each margin bucket trails (0), is level (1) or leads (2).
@@ -53,24 +65,32 @@ MARGIN_SIGN = np.array([0, 0, 0, 0, 1, 2, 2, 2, 2])
 # | within one | up more than one | routing): he is hurt at any time and rested or benched
 # once a game is decided.
 RELIEF_SHAPE = (3, 5)
-_RELIEF_STAGE = np.array([0, 0, 0, 0, 1, 2, 2, 2, 2, 2])
+_RELIEF_STAGE = np.array([0] * N_HALF_CLOCKS + [1] + [2] * (N_CLOCKS - N_HALF_CLOCKS - 1))
 _RELIEF_MARGIN = np.array([0, 1, 2, 2, 2, 2, 2, 3, 4])
 
 # The coarser cut sparse cells fall back on: yards to go 1-3 | 4-6 | 7+, and yards to the
-# goal inside field-goal range | 38-50 | 51-94 | 95+.
+# goal inside the 30 | 31-35 | 36-39 | 40-43 | 44-50 | 51-94 | 95+.
 COARSE_TOGO = np.array([0, 0, 1, 2, 2])
-COARSE_ZONE = np.array([0, 0, 0, 0, 1, 2, 2, 3])
+COARSE_ZONE = np.array([0, 0, 0, 0, 1, 2, 3, 4, 5, 5, 6])
 
-# Yards to the goal for the yardage tables: 1-3 | 4-10 | 11-25 | 26-89 | 90+. The end zone
-# ahead squeezes what a play can gain, and the one behind what it can lose.
-FIELD_EDGES = (4, 11, 26, 90)
+# Yards to the goal for the yardage tables: each of the last seven alone, then 8-10 | 11-15 |
+# 16-25 | 26-89 | 90+. A play the goal line cut short is read as worth what plays with more
+# room gained (``rates.uncensored``), which holds only among plays a defense meets alike,
+# and it meets a snap at its 1 unlike one at its 3. The end zone behind an offense squeezes
+# what a play can lose.
+FIELD_EDGES = (2, 3, 4, 5, 6, 7, 8, 11, 16, 26, 90)
+N_FIELDS = len(FIELD_EDGES) + 1
+# Where a throw comes down: the field cell of the yards left to the goal there, and one more
+# for a throw into the end zone.
+N_ROOMS = N_FIELDS + 1
 # Air yards: behind the line | 0-2 | 3-5 | 6-9 | 10-14 | 15-19 | 20-29 | 30+.
 AIR_EDGES = (0, 3, 6, 10, 15, 20, 30)
 N_AIR = 8
 
 CALL_SHAPE = (4, len(TOGO_EDGES) + 1, len(ZONE_EDGES) + 1, len(MARGIN_EDGES) + 1, N_CLOCKS)
-COARSE_SHAPE = (4, 3, 4, len(MARGIN_EDGES) + 1, N_CLOCKS)
-YARDAGE_SHAPE = (N_GROUPS, len(FIELD_EDGES) + 1, 3)
+COARSE_SHAPE = (4, 3, COARSE_ZONE.max() + 1, len(MARGIN_EDGES) + 1, N_CLOCKS)
+YARDAGE_SHAPE = (N_GROUPS, N_FIELDS, 3)
+CATCH_SHAPE = (N_GROUPS, N_ROOMS, N_AIR)
 
 # Yardage tables run from a 30-yard loss to a 99-yard gain.
 YARD_FLOOR = -30
@@ -90,20 +110,28 @@ _MAX_MARGIN = 80
 _HALF_SECONDS = 1800
 
 _TOGO = np.digitize(np.arange(100), TOGO_EDGES)
-_ZONE = np.digitize(np.arange(101), ZONE_EDGES)
+_FOURTH_ZONE = np.digitize(np.arange(101), ZONE_EDGES)
+_ZONE = np.stack([*[EARLY_ZONE[_FOURTH_ZONE]] * 3, _FOURTH_ZONE])
 _FIELD = np.digitize(np.arange(101), FIELD_EDGES)
+_ROOM = np.append(N_FIELDS, _FIELD[1:])
 _AIR = np.digitize(np.arange(YARD_FLOOR, YARD_FLOOR + YARD_SIZE), AIR_EDGES)
 _PUNT = np.digitize(np.arange(101), PUNT_EDGES)
 _MARGIN = np.digitize(np.arange(-_MAX_MARGIN, _MAX_MARGIN + 1), MARGIN_EDGES)
 _SECONDS = np.arange(_HALF_SECONDS + 1)
-_SECOND_HALF_CLOCK = 9 - np.digitize(_SECONDS, GAME_ENDGAME_EDGES)
+_SECOND_HALF_CLOCK = N_CLOCKS - 1 - np.digitize(_SECONDS, GAME_ENDGAME_EDGES)
 _CLOCK = np.stack(
-    [3 - np.digitize(_SECONDS, HALF_ENDGAME_EDGES), _SECOND_HALF_CLOCK, _SECOND_HALF_CLOCK]
+    [
+        N_HALF_CLOCKS - 1 - np.digitize(_SECONDS, HALF_ENDGAME_EDGES),
+        _SECOND_HALF_CLOCK,
+        _SECOND_HALF_CLOCK,
+    ]
 )
 
 
 def clock_bucket(half: np.ndarray, seconds: np.ndarray) -> np.ndarray:
-    """Clock bucket 0..9: four for the first half, six for the second half and overtime.
+    """Clock bucket below ``N_CLOCKS``: the first half's, then the second half's and overtime's.
+
+    Each half's run from its unhurried start to its last play.
 
     Args:
         half: 1, 2, or 3 for overtime.
@@ -134,8 +162,25 @@ def call_cell(
         margin: Offense's score less the defense's.
         clock: ``clock_bucket`` of the snap.
     """
-    index = (down - 1, _TOGO[togo], _ZONE[to_goal], margin_bucket(margin), clock)
+    index = (down - 1, _TOGO[togo], _ZONE[down - 1, to_goal], margin_bucket(margin), clock)
     return np.ravel_multi_index(index, CALL_SHAPE)
+
+
+def coarse_call_cell(
+    down: np.ndarray, togo: np.ndarray, to_goal: np.ndarray, margin: np.ndarray, clock: np.ndarray
+) -> np.ndarray:
+    """Flat index into the coarser grid (``COARSE_SHAPE``) a sparse call cell falls back on.
+
+    Takes ``call_cell``'s arguments.
+    """
+    index = (
+        down - 1,
+        COARSE_TOGO[_TOGO[togo]],
+        COARSE_ZONE[_ZONE[down - 1, to_goal]],
+        margin_bucket(margin),
+        clock,
+    )
+    return np.ravel_multi_index(index, COARSE_SHAPE)
 
 
 def tempo_cell(margin: np.ndarray, clock: np.ndarray, spot: np.ndarray) -> np.ndarray:
@@ -149,22 +194,33 @@ def tempo_cell(margin: np.ndarray, clock: np.ndarray, spot: np.ndarray) -> np.nd
         clock: ``clock_bucket`` of the snap.
         spot: Yards to the goal once the play's yards are counted.
     """
-    return (clock * 3 + np.sign(margin) + 1) * 2 + (spot < ZONE_EDGES[3])
+    return (clock * 3 + np.sign(margin) + 1) * 2 + (spot < KICK_RANGE)
 
 
 def closing_cell(
-    clock_class: np.ndarray, margin: np.ndarray, spot: np.ndarray, seconds: np.ndarray
+    clock_class: np.ndarray,
+    half: np.ndarray,
+    margin: np.ndarray,
+    spot: np.ndarray,
+    seconds: np.ndarray,
 ) -> np.ndarray:
-    """Flat index into the closing-seconds table for a snap inside ``CLOSING_SECONDS``.
+    """Flat index into the closing-seconds table (``CLOSING_SHAPE``) for a snap inside ``CLOSING_SECONDS``.
 
     Args:
         clock_class: What the play left the clock doing.
+        half: 1, 2, or 3 for overtime.
         margin: Offense's score less the defense's before the snap.
         spot: Yards to the goal once the play's yards are counted.
         seconds: Seconds left in the half at the snap, 1..``CLOSING_SECONDS``.
     """
-    lead_and_range = (np.sign(margin) + 1) * 2 + (spot < ZONE_EDGES[3])
-    return (clock_class * 6 + lead_and_range) * N_CLOSING_BINS + (seconds - 1) // CLOSING_BIN
+    index = (
+        clock_class,
+        np.minimum(half, 2) - 1,
+        np.sign(margin) + 1,
+        (spot < KICK_RANGE).astype(int),
+        (seconds - 1) // CLOSING_BIN,
+    )
+    return np.ravel_multi_index(index, CLOSING_SHAPE)
 
 
 def yardage_cell(group: np.ndarray, togo: np.ndarray, to_goal: np.ndarray) -> np.ndarray:
@@ -191,9 +247,28 @@ def air_bucket(air: np.ndarray) -> np.ndarray:
     return _AIR[air - YARD_FLOOR]
 
 
-def completion_cell(group: np.ndarray, to_goal: np.ndarray, depth: np.ndarray) -> np.ndarray:
-    """Flat index into the completion table: receiver group, field, ``air_bucket``."""
-    return (group * YARDAGE_SHAPE[1] + _FIELD[to_goal]) * N_AIR + depth
+def room_cell(to_goal: np.ndarray, air: np.ndarray) -> np.ndarray:
+    """Index below ``N_ROOMS`` of where a throw comes down.
+
+    ``field_cell`` of the yards left to the goal there, and the last index for a throw into
+    the end zone: the same depth of throw is covered unlike on either side of the goal line.
+
+    Args:
+        to_goal: Yards to the goal at the snap.
+        air: The throw's air yards.
+    """
+    return _ROOM[np.clip(to_goal - air, 0, 100)]
+
+
+def catch_cell(group: np.ndarray, room: np.ndarray, depth: np.ndarray) -> np.ndarray:
+    """Flat index into the completion and after-catch tables (``CATCH_SHAPE``).
+
+    Args:
+        group: Receiver group.
+        room: ``room_cell`` of the throw.
+        depth: Its ``air_bucket``.
+    """
+    return (group * N_ROOMS + room) * N_AIR + depth
 
 
 def punt_cell(to_goal: np.ndarray) -> np.ndarray:
@@ -202,5 +277,5 @@ def punt_cell(to_goal: np.ndarray) -> np.ndarray:
 
 
 def field_cell(to_goal: np.ndarray) -> np.ndarray:
-    """Index 0..3 of the field a play has to work with (``FIELD_EDGES``)."""
+    """Index below ``N_FIELDS`` of the field a play has to work with (``FIELD_EDGES``)."""
     return _FIELD[to_goal]

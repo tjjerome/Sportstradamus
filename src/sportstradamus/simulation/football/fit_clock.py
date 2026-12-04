@@ -54,13 +54,15 @@ def seconds_table(snaps: pd.DataFrame) -> np.ndarray:
 def closing_table(snaps: pd.DataFrame) -> np.ndarray:
     """Seconds left at the next snap, for a regulation snap inside the closing seconds.
 
-    0 where the half ended. The table is cut on the play's clock class, on who leads and
-    whether the ball is in field-goal range, and on the time left; a sparse cell is pulled
-    toward the cells of its class and time with the lead pooled, then the range.
+    0 where the half ended. The table is cut on ``situation.CLOSING_SHAPE``; a sparse cell is
+    pulled toward the cells of its class, half and time with the lead pooled, then the range.
+    An untimed down, snapped with no time left, is none of the engine's snaps and is left out.
     """
-    closing = snaps[(snaps["half"] < 3) & (snaps["half_seconds_remaining"] <= sit.CLOSING_SECONDS)]
+    timed = snaps["half_seconds_remaining"].between(1, sit.CLOSING_SECONDS)
+    closing = snaps[(snaps["half"] < 3) & timed]
     cell = sit.closing_cell(
         clock_class(closing),
+        closing["half"].to_numpy(),
         closing["score_differential"].to_numpy(),
         spot_after(closing),
         closing["half_seconds_remaining"].to_numpy().astype(int),
@@ -68,10 +70,10 @@ def closing_table(snaps: pd.DataFrame) -> np.ndarray:
     counts = tally(
         cell,
         closing["next_half_seconds_remaining"].fillna(0).to_numpy().astype(int),
-        (sit.N_CLOCK_CLASSES, 3, 2, sit.N_CLOSING_BINS, sit.CLOSING_SECONDS + 1),
+        (*sit.CLOSING_SHAPE, sit.CLOSING_SECONDS + 1),
     )
-    by_range = counts.sum(axis=1, keepdims=True)
-    by_time = pooled(by_range.sum(axis=2, keepdims=True), 0, TEMPO_PRIOR)
+    by_range = counts.sum(axis=2, keepdims=True)
+    by_time = pooled(by_range.sum(axis=3, keepdims=True), 0, TEMPO_PRIOR)
     by_range = pulled(by_range, by_time, TEMPO_PRIOR)
     return pulled(counts, by_range, TEMPO_PRIOR).reshape(-1, sit.CLOSING_SECONDS + 1)
 

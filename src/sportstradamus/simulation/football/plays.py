@@ -216,14 +216,16 @@ def _throws(snap: Snap, rows: np.ndarray) -> None:
     group = inputs.receiver_group[target]
 
     air = draw_values(tables.air_yards, sit.yardage_cell(group, togo, to_goal), uniform[:, U_YARDS])
-    air = _scaled(air, inputs.depth_scale[target], uniform[:, U_ROUND])
-    depth = sit.air_bucket(np.clip(air, sit.YARD_FLOOR, sit.YARD_FLOOR + sit.YARD_SIZE - 1))
+    # A throw that would carry past the goal line comes down in the end zone, and is as
+    # deep as the field lets it be.
+    air = np.minimum(_scaled(air, inputs.depth_scale[target], uniform[:, U_ROUND]), to_goal)
+    depth = sit.air_bucket(air)
+    cell = sit.catch_cell(group, sit.room_cell(to_goal, air), depth)
     catch_chance = scale_odds(
-        tables.completion[sit.completion_cell(group, to_goal, depth)],
-        pregame.completion_odds[key] * inputs.catch_odds[target],
+        tables.completion[cell], pregame.completion_odds[key] * inputs.catch_odds[target]
     )
     caught = aimed & (uniform[:, U_CATCH] < catch_chance)
-    after = draw_values(tables.after_catch, group * sit.N_AIR + depth, uniform[:, U_AFTER])
+    after = draw_values(tables.after_catch, cell, uniform[:, U_AFTER])
     after = _scaled(
         after, inputs.after_catch_scale[target] * pregame.pass_scale[key], uniform[:, U_AFTER_ROUND]
     )

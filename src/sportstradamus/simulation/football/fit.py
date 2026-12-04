@@ -111,23 +111,13 @@ def snap_calls(snaps: pd.DataFrame) -> np.ndarray:
 def _call_tables(snaps: pd.DataFrame) -> dict[str, np.ndarray]:
     """The play call by situation, and how often a flag wipes the snap out."""
     played = snaps[snaps["call"] != sit.PENALTY]
-    down, togo, to_goal = (played[c].to_numpy() for c in ("down", "ydstogo", "yardline_100"))
-    margin, clock, call = (played[c].to_numpy() for c in ("score_differential", "clock", "call"))
-    fine = tally(
-        sit.call_cell(down, togo, to_goal, margin, clock), call, (*sit.CALL_SHAPE, sit.N_CALLS)
-    )
-    coarse_index = (
-        down - 1,
-        sit.COARSE_TOGO[np.digitize(togo, sit.TOGO_EDGES)],
-        sit.COARSE_ZONE[np.digitize(to_goal, sit.ZONE_EDGES)],
-        sit.margin_bucket(margin),
-        clock,
-    )
-    coarse = tally(
-        np.ravel_multi_index(coarse_index, sit.COARSE_SHAPE),
-        call,
-        (*sit.COARSE_SHAPE, sit.N_CALLS),
-    )
+    situation = [
+        played[column].to_numpy()
+        for column in ("down", "ydstogo", "yardline_100", "score_differential", "clock")
+    ]
+    call = played["call"].to_numpy()
+    fine = tally(sit.call_cell(*situation), call, (*sit.CALL_SHAPE, sit.N_CALLS))
+    coarse = tally(sit.coarse_call_cell(*situation), call, (*sit.COARSE_SHAPE, sit.N_CALLS))
     coarse = _call_fallback(coarse)[:, sit.COARSE_TOGO][:, :, sit.COARSE_ZONE]
 
     flagged = snaps[snaps["call"] == sit.PENALTY]
