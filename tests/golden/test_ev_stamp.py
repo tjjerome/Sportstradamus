@@ -108,7 +108,7 @@ def test_each_record_takes_the_books_price_of_its_own_offer_and_side():
         _record("Bob", "Over"),
     ]
 
-    stamp_records(records, "Underdog", SCORED_AT, ladder)
+    stamp_records(records, "Underdog", SCORED_AT, ladder, {})
 
     stamped = pd.DataFrame(records)
     # Every book weighs alike here, so the consensus is the plain mean that rides beside it.
@@ -141,7 +141,7 @@ def test_the_archive_is_read_under_its_own_name_for_the_market(platform, label, 
     ladder = _Ladder({("NHL", archive_name, DAY): _rungs([("Ann", "dk", 2.5, 0.60, 10)])})
     records = [_record("Ann", "Over", market=label)]
 
-    stamp_records(records, platform, SCORED_AT, ladder)
+    stamp_records(records, platform, SCORED_AT, ladder, {})
 
     assert ladder.reads == [("NHL", archive_name, DAY)]
     assert records[0]["Book Class"] == "A"
@@ -159,7 +159,7 @@ def test_a_quotes_age_is_measured_from_the_runs_stamp():
     )
     records = [_record("Ann", "Over"), _record("Bob", "Over")]
 
-    stamp_records(records, "Underdog", SCORED_AT, ladder)
+    stamp_records(records, "Underdog", SCORED_AT, ladder, {})
 
     assert [record["Book Class"] for record in records] == ["A", "C"]
 
@@ -167,7 +167,7 @@ def test_a_quotes_age_is_measured_from_the_runs_stamp():
 def test_before_the_first_fit_table_an_offer_prices_at_the_apps_fair_price():
     records = [_record("Ann", "Over"), _record("Bob", "Under", boost_over=1.5, boost_under=2.4)]
 
-    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}))
+    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}), {})
 
     even, modified = records
     assert even["Fit Prob"] == pytest.approx(0.5)
@@ -198,7 +198,7 @@ def test_the_fit_values_are_the_nightly_tables_price_of_each_stamped_offer(fit_p
         _record("Dee", "Over", win_prob=0.55),
     ]
 
-    stamp_records(records, "Underdog", SCORED_AT, ladder)
+    stamp_records(records, "Underdog", SCORED_AT, ladder, {})
 
     offers = pd.DataFrame(
         {
@@ -235,18 +235,18 @@ def test_an_offer_is_priced_in_its_own_platforms_stratum_of_the_table(fit_path):
     on_sleeper = [_record("Ann", "Over", market="blocked_shots", win_prob=0.62)]
     on_underdog = [_record("Ann", "Over", win_prob=0.62)]
 
-    stamp_records(on_sleeper, "Sleeper", SCORED_AT, _Ladder({}))
-    stamp_records(on_underdog, "Underdog", SCORED_AT, _Ladder({}))
+    stamp_records(on_sleeper, "Sleeper", SCORED_AT, _Ladder({}), {})
+    stamp_records(on_underdog, "Underdog", SCORED_AT, _Ladder({}), {})
 
     # An even pick's fair logit is zero, so the fitted chance is the model's term alone.
     assert on_sleeper[0]["Fit Prob"] == pytest.approx(expit(w_model * logit(0.62)))
     assert on_underdog[0]["Fit Prob"] == pytest.approx(0.5)
 
 
-def test_every_record_carries_the_simulations_price_nan_until_it_runs():
+def test_every_record_carries_the_simulations_price_nan_in_a_league_it_does_not_simulate():
     records = [_record("Ann", "Over"), _record("Bob", "Under")]
 
-    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}))
+    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}), {})
 
     assert np.isnan([record["Sim Prob"] for record in records]).all()
     # It rides to the board snapshot and to history with the rest of the stamp.
@@ -267,16 +267,18 @@ def test_the_fit_weighs_the_simulations_price_of_each_record(fit_path, monkeypat
     pd.DataFrame([fitted]).to_parquet(fit_path)
     runs = []
 
-    def simulate(offers, scored_at):
-        runs.append(scored_at)
+    def simulate(offers, scored_at, stats, archive):
+        runs.append((offers["Market"].tolist(), scored_at, stats, archive))
         return pd.DataFrame({"Sim Prob": 0.62}, index=offers.index)
 
     monkeypatch.setattr(simulation, "stamp", simulate)
     records = [_record("Ann", "Over"), _record("Bob", "Under")]
+    ladder, stats = _Ladder({}), {"NHL": object()}
 
-    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}))
+    stamp_records(records, "Underdog", SCORED_AT, ladder, stats)
 
-    assert runs == [SCORED_AT]
+    # The simulation reads each market under the gamelog's name, not the platform's label.
+    assert runs == [(["shots", "shots"], SCORED_AT, stats, ladder)]
     assert [record["Sim Prob"] for record in records] == [0.62, 0.62]
     # An even pick's fair logit is zero, so at a weight of one the fitted chance is the
     # simulation's, on whichever side the record took.
@@ -287,7 +289,7 @@ def test_a_record_with_one_side_posted_gets_its_book_stamp_and_a_price():
     ladder = _Ladder({("NHL", "shots", DAY): _rungs([("Ann", "dk", 2.5, 0.60, 10)])})
     records = [_record("Ann", "Over", boost_under=0.0), _record("Bob", "Under", boost_under=0.0)]
 
-    stamp_records(records, "Underdog", SCORED_AT, ladder)
+    stamp_records(records, "Underdog", SCORED_AT, ladder, {})
 
     posted, unposted = records
     assert (posted["Book Class"], posted["Book Count"]) == ("A", 1)
@@ -306,7 +308,7 @@ def test_the_stamp_adds_its_columns_and_changes_no_key_a_record_already_had():
     records = [_record("Ann", "Over"), _record("Bob", "Under", boost_over=1.5, boost_under=2.4)]
     before = [dict(record) for record in records]
 
-    stamp_records(records, "Underdog", SCORED_AT, ladder)
+    stamp_records(records, "Underdog", SCORED_AT, ladder, {})
 
     for record, was in zip(records, before, strict=True):
         assert list(record) == [*was, *EV_STAMP_COLS]
@@ -316,7 +318,7 @@ def test_the_stamp_adds_its_columns_and_changes_no_key_a_record_already_had():
 def test_the_board_snapshot_keeps_the_stamp():
     ladder = _Ladder({("NHL", "shots", DAY): _rungs([("Ann", "dk", 2.5, 0.60, 10)])})
     records = [_record("Ann", "Over"), _record("Dee", "Under", win_prob=0.55)]
-    stamp_records(records, "Underdog", SCORED_AT, ladder)
+    stamp_records(records, "Underdog", SCORED_AT, ladder, {})
     scored = pd.DataFrame(records)
 
     snapshot = persist._normalize_offers(scored)
@@ -396,7 +398,7 @@ def test_find_correlation_carries_the_stamp_and_builds_entries_from_it(monkeypat
     ladder = _Ladder(
         {("WNBA", "PTS", "2026-05-08"): _rungs([("Aja Wilson", "dk", 22.5, 0.60, 10)])}
     )
-    stamp_records(records, "Underdog", SCORED_AT, ladder)
+    stamp_records(records, "Underdog", SCORED_AT, ladder, {})
     stats = {
         "WNBA": _stats_for("WNBA", [leg["Player"] for leg in records], "MIN short", "USG_PCT short")
     }
@@ -469,7 +471,7 @@ def _ranked(count: int, teams: int = 12) -> list[dict]:
 
 
 def _picks(records: list[dict]) -> list[bool]:
-    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}))
+    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}), {})
     return [record["Pick"] for record in records]
 
 

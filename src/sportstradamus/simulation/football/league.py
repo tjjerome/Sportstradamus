@@ -48,11 +48,11 @@ GAME_TIME_STATUSES = ("Questionable", "Doubtful")
 REPORT_COLUMNS = ["season", "week", "team", "gsis_id", "report_status"]
 
 
-def load(gamelog: pd.DataFrame) -> League:
+def load(stat_data: Stats) -> League:
     """The league as the period store and the newest weekly table hold it."""
     with TABLE_PATH.open() as file:
         table = json.load(file)
-    return as_league(load_history(*usage.read_store(), gamelog), table)
+    return as_league(load_history(*usage.read_store(), stat_data.gamelog), table)
 
 
 def as_league(history: History, table: dict) -> League:

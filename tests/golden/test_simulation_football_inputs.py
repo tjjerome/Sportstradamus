@@ -295,6 +295,17 @@ def test_the_seasons_games_are_the_schedules_rows_played_or_not():
     ]
 
 
+def test_a_league_as_of_a_day_holds_the_games_before_it_alone(league):
+    then = live.as_of(league, game_date(38))
+
+    assert then.history.players["game_date"].max() == game_date(37)
+    assert then.history.teams["game_date"].max() == game_date(37)
+    assert then.tables is league.tables and then.rates is league.rates
+    assert then.history.names is league.history.names
+    # The league it was cut from keeps every game.
+    assert league.history.teams["game_date"].max() == LAST.date
+
+
 def test_the_games_of_a_history_are_its_home_rows_in_date_order(history):
     games = games_of(history.teams)
 

@@ -1,13 +1,22 @@
-"""NFL games before they are played: the season's schedule, and a game's inputs as a run knows them."""
+"""The NFL as a scoring run simulates it: the league, its games, and a game's inputs as of a moment.
+
+The names in ``__all__`` are what ``sportstradamus.simulation`` asks of a league.
+"""
+
+from dataclasses import replace
 
 import pandas as pd
 
 from sportstradamus.helpers import remove_accents
 from sportstradamus.simulation.football import usage
+from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.history import listed_roster
 from sportstradamus.simulation.football.inputs import FootballInputs, League, build_inputs
+from sportstradamus.simulation.football.league import load
 from sportstradamus.simulation.inputs import Game, listed_statuses
 from sportstradamus.stats.base import Stats
+
+__all__ = ["TEAM_TOTAL_BAND", "as_of", "games", "inputs", "load", "simulate"]
 
 # The lowest and the highest team total a book quotes before a game. Two seasons of archived
 # quotes ran from 9 to 40 before kickoff; those taken while a game is played run far outside.
@@ -28,6 +37,17 @@ def games(stat_data: Stats) -> list[Game]:
         )
         for row in stat_data.schedule.itertuples()
     ]
+
+
+def as_of(league: League, day: pd.Timestamp) -> League:
+    """The league with the games before ``day`` alone: what a run of that day had stored."""
+    history = league.history
+    known = replace(
+        history,
+        players=history.players[history.players["game_date"] < day],
+        teams=history.teams[history.teams["game_date"] < day],
+    )
+    return replace(league, history=known)
 
 
 def inputs(league: League, game: Game, at: pd.Timestamp) -> FootballInputs:

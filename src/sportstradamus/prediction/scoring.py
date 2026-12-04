@@ -99,7 +99,7 @@ def process_offers(
                     new_offers.extend(score_league(league, player, stats, book, pbar))
 
     if new_offers:
-        stamp_records(new_offers, book, scored_at, archive)
+        stamp_records(new_offers, book, scored_at, archive, stats)
 
     offer_df, parlays = find_correlation(
         new_offers,

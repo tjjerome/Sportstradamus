@@ -20,6 +20,7 @@ import pytest
         "sportstradamus.model.model_prob",
         "sportstradamus.model.serve",
         "sportstradamus.blend.ev_stamp",
+        "sportstradamus.simulation",
     ],
 )
 def test_a_jobs_module_imports_on_its_own(module):

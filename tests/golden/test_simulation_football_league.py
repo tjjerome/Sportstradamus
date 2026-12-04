@@ -120,7 +120,7 @@ def test_refit_writes_the_table_a_run_loads(nflverse, monkeypatch):
     players = gamelog().assign(season=2026)
 
     league.refit(SimpleNamespace(gamelog=players))
-    loaded = league.load(players)
+    loaded = league.load(SimpleNamespace(gamelog=players))
 
     rates = loaded.rates
     assert nflverse == [2026, 2026]
