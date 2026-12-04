@@ -274,10 +274,7 @@ def resolve_punts(snap: Snap, rows: np.ndarray) -> None:
 def resolve_field_goals(snap: Snap, rows: np.ndarray) -> None:
     """Field goals: good, or the defense's ball where it was kicked."""
     to_goal = snap.to_goal[rows]
-    chance = scale_odds(
-        snap.inputs.tables.field_goal[to_goal + sit.KICK_DEPTH], snap.inputs.kick_odds
-    )
-    good = snap.uniform[rows, U_CATCH] < chance
+    good = snap.uniform[rows, U_CATCH] < snap.inputs.tables.field_goal[to_goal + sit.KICK_DEPTH]
     snap.kick_good[rows] = good
     snap.takeover[rows] = np.where(good, -1, np.minimum(100 - to_goal - KICK_SPOT, TOUCHBACK))
     snap.clock[rows] = sit.KICKED

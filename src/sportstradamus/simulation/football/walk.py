@@ -26,7 +26,9 @@ from sportstradamus.simulation.football.league import (
     load_plays,
     official_reports,
 )
+from sportstradamus.simulation.football.weather import in_weather
 from sportstradamus.simulation.inputs import Game
+from sportstradamus.stats.weather_features import history_weather
 from sportstradamus.training.markets import ALL_MARKETS
 
 FIRST_HALF_QUARTERS = 2
@@ -44,8 +46,9 @@ def walk(
 ) -> dict[str, pd.DataFrame]:
     """Replay every stored game of ``seasons``, each season on tables fitted before it.
 
-    A game's roster is who appeared in it (``history.past_roster``) and its line the
-    nflverse schedule's closing line; everything else is cut at its date.
+    A game's roster is who appeared in it (``history.past_roster``), its line the nflverse
+    schedule's closing line and its weather the stored forecast of the day before; everything
+    else is cut at its date.
 
     Args:
         seasons: The seasons to score.
@@ -64,6 +67,7 @@ def walk(
     stored = list(range(usage.FIRST_SEASON, max(seasons) + 1))
     lines = closing_lines(stored)
     reports = official_reports(stored)
+    forecasts = history_weather("NFL")
     week = history.teams[["season", "week", "team", "game_id"]]
     named = dict(tuple(reports.merge(week, on=["season", "week", "team"]).groupby("game_id")))
     opener = history.teams.loc[history.teams["season"] == min(seasons), "game_date"].min()
@@ -81,6 +85,7 @@ def walk(
             History(*before, history.names, history.positions),
             lines,
             reports[reports["season"] < season],
+            forecasts,
         )
         league = as_league(history, table)
         games = games_of(history.teams[history.teams["season"] == season])
@@ -90,7 +95,9 @@ def walk(
             if listed:
                 report = named.get(game.game_id, reports.iloc[:0])
                 roster = listed_roster(history, game, report, league.rates["play_share"])
-            inputs = build_inputs(league, game, roster)
+            inputs = in_weather(
+                build_inputs(league, game, roster), forecasts, game.game_id, league.rates["weather"]
+            )
             posted = offers.get(f"{game.date:%Y-%m-%d}", pd.DataFrame(columns=["Player"]))
             past = _past(
                 game,

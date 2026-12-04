@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.collectors.weather import VENUES
-from sportstradamus.helpers.io import LEAGUES_DIR, WEATHER_CAPTURE_DIR
+from sportstradamus.helpers.io import LEAGUES_DIR, WEATHER_CAPTURE_DIR, newest_capture
 
 _SHARED_COLUMNS = (
     "weather wind",
@@ -62,18 +62,23 @@ def history_weather(league: str) -> pd.DataFrame:
     return _game_weather(history.merge(picked, on=["game_id", "lead_days"]), league)
 
 
-def forecast_weather(league: str) -> pd.DataFrame:
+def forecast_weather(league: str, at: pd.Timestamp = pd.Timestamp.max) -> pd.DataFrame:
     """Each game's :data:`WEATHER_COLUMNS` in the league's newest weather capture.
 
     ``weather lead`` is the days from the capture's run to kickoff.
 
+    Args:
+        league: League code.
+        at: Read the newest capture no later than this, what a run at ``at`` could read, in
+            place of the newest of all.
+
     Returns:
-        Floats indexed by game id (text); no rows when no capture is stored.
+        Floats indexed by game id (text); no rows when no capture is that old.
     """
-    captures = sorted((WEATHER_CAPTURE_DIR / league).glob("date=*/*.parquet"))
-    if not captures:
+    newest = newest_capture(WEATHER_CAPTURE_DIR / league, at)
+    if newest is None:
         return pd.DataFrame(columns=list(WEATHER_COLUMNS[league]), dtype=float)
-    capture = pd.read_parquet(captures[-1])
+    capture = pd.read_parquet(newest)
     lead_days = (capture["kickoff"] - capture["polled_at"]) / pd.Timedelta(days=1)
     return _game_weather(capture.assign(lead_days=lead_days), league)
 

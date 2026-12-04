@@ -9,12 +9,18 @@ import polars as pl
 import pytest
 
 from sportstradamus.simulation import anchor, gates, validate
-from sportstradamus.simulation.football import fit, league, plays, usage, walk
+from sportstradamus.simulation.football import fit, league, plays, usage, walk, weather
 from sportstradamus.simulation.football.engine import simulate
-from sportstradamus.simulation.football.history import History, games_of, past_roster
+from sportstradamus.simulation.football.history import (
+    History,
+    games_of,
+    load_history,
+    past_roster,
+)
 from sportstradamus.simulation.football.inputs import build_inputs
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import simulate_game
+from sportstradamus.stats.weather_features import WEATHER_COLUMNS
 from tests.golden.simulation_plays import (
     game_date,
     gamelog,
@@ -33,6 +39,23 @@ REPORT_TYPES = {
     "gsis_id": pl.String,
     "report_status": pl.String,
 }
+
+
+# Every made-up game's stored forecast: fair in the open air, but for a storm every fourth
+# game. The seasons are the same plays a year apart, so the storms fall on other games.
+STORMS = [game % 4 == 1 for game in range(GAMES)] + [game % 4 == 2 for game in range(GAMES)]
+FORECASTS = pd.DataFrame(
+    {
+        "weather wind": np.where(STORMS, 22.0, 6.0),
+        "weather precip": np.where(STORMS, 3.0, 0.0),
+        "weather temp": 50.0,
+        "weather snow": 0.0,
+        "weather lead": 1.0,
+        "weather indoor": 0.0,
+        "weather retractable": 0.0,
+    },
+    index=[f"g{game}{season}" for season in ("", "-2025") for game in range(GAMES)],
+).reindex(columns=list(WEATHER_COLUMNS["NFL"]))
 
 
 def reported(monkeypatch, rows: list[tuple]) -> None:
@@ -82,6 +105,8 @@ def nflverse(tmp_path, monkeypatch):
     monkeypatch.setattr(usage, "PERIOD_SCORES_PATH", tmp_path / "period_scores.parquet")
     monkeypatch.setattr(usage, "FIELDED_PATH", tmp_path / "fielded.parquet")
     monkeypatch.setattr(league, "TABLE_PATH", tmp_path / "sim_tables.json")
+    monkeypatch.setattr(league, "history_weather", lambda code: FORECASTS)
+    monkeypatch.setattr(walk, "history_weather", lambda code: FORECASTS)
     reported(monkeypatch, [])
     return asked
 
@@ -128,6 +153,8 @@ def test_refit_writes_the_table_a_run_loads(nflverse, monkeypatch):
     assert rates["play_share"]["listed"] == {"Questionable": 1.0}
     assert rates["play_share"]["unlisted"][0] == 1.0
     assert 0 <= rates["book_weight"] <= 1
+    assert rates["weather"] == pytest.approx(weather.fit(loaded.history.teams, FORECASTS))
+    assert rates["weather"]["gale"] != 0
     points = loaded.history.teams.groupby("home")["points"].mean()
     assert rates["home_edge"] == pytest.approx(np.log(points[True] / points[False]) / 2)
     inputs = build_inputs(loaded, LAST, past_roster(loaded.history, LAST))
@@ -229,8 +256,28 @@ def short_walk(nflverse, monkeypatch):
     return nflverse
 
 
-def test_the_walk_replays_a_season_on_a_table_fitted_on_the_seasons_before_it(short_walk):
+def test_the_walk_replays_a_season_on_a_table_fitted_on_the_seasons_before_it(
+    short_walk, monkeypatch
+):
+    played = []
+
+    def in_weather(inputs, forecasts, game_id, pulls):
+        played.append((forecasts, game_id, pulls))
+        return weather.in_weather(inputs, forecasts, game_id, pulls)
+
+    monkeypatch.setattr(walk, "in_weather", in_weather)
+
     frames = walk.walk([2026], gamelog())
+
+    # Each game is played in its own forecast, under pulls fitted on the season before alone.
+    assert [(held is FORECASTS, game_id) for held, game_id, _ in played] == [
+        (True, "g10"),
+        (True, "g11"),
+    ]
+    teams = load_history(*usage.read_store(), gamelog()).teams
+    earlier = weather.fit(teams[teams["season"] < 2026], FORECASTS)
+    assert earlier != pytest.approx(weather.fit(teams, FORECASTS))
+    assert all(pulls == pytest.approx(earlier) for _, _, pulls in played)
 
     # The store read both seasons; the play tables then read 2025 alone.
     assert short_walk == [2025, 2026, 2025]

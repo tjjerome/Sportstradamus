@@ -2,8 +2,8 @@
 
 ``load`` joins the period store (``usage.update``, nightly) with the table ``refit`` writes
 each week: the play tables, the league's rates, the fitted half-lives and priors, the home
-edge, the share of games a questionable or doubtful player plays, and the weight on the
-book's team totals.
+edge, the share of games a questionable or doubtful player plays, rough weather's pull on
+pass calls, and the weight on the book's team totals.
 """
 
 import json
@@ -18,7 +18,7 @@ from tqdm import tqdm
 from sportstradamus.helpers import key_rng
 from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_json
 from sportstradamus.simulation import anchor
-from sportstradamus.simulation.football import fit, usage
+from sportstradamus.simulation.football import fit, usage, weather
 from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.history import (
     RECENT_GAMES,
@@ -33,6 +33,7 @@ from sportstradamus.simulation.football.priors import fit_pulls
 from sportstradamus.simulation.football.tables import compile_tables
 from sportstradamus.simulation.run import SEED
 from sportstradamus.stats.base import Stats
+from sportstradamus.stats.weather_features import history_weather
 
 TABLE_PATH = LEAGUES_DIR / "nfl" / "sim_tables.json"
 # Seasons of play-by-play behind the play tables: enough plays for their sparse cells, few
@@ -68,14 +69,16 @@ def refit(stat_data: Stats) -> None:
     history = load_history(*usage.read_store(), stat_data.gamelog)
     seasons = list(range(season - PLAY_SEASONS + 1, season + 1))
     pbp = load_plays(seasons)
-    table = fit_tables(pbp, history, closing_lines(seasons), official_reports(seasons))
+    table = fit_tables(
+        pbp, history, closing_lines(seasons), official_reports(seasons), history_weather("NFL")
+    )
     _atomic_write_json(table, TABLE_PATH)
     rates = table["league"]
     click.echo(
         f"[NFL] simulation tables: {len(pbp):,} plays of {seasons[0]} to {seasons[-1]}, "
         f"through {table['fitted']['through']}; half-lives {rates['half_life']}; "
         f"home edge {rates['home_edge']:.3f}; book weight {rates['book_weight']:.2f}; "
-        f"play shares {rates['play_share']}"
+        f"play shares {rates['play_share']}; weather {rates['weather']}"
     )
 
 
@@ -88,7 +91,11 @@ def load_plays(seasons: list[int]) -> pd.DataFrame:
 
 
 def fit_tables(
-    pbp: pd.DataFrame, history: History, lines: pd.DataFrame, reports: pd.DataFrame
+    pbp: pd.DataFrame,
+    history: History,
+    lines: pd.DataFrame,
+    reports: pd.DataFrame,
+    forecasts: pd.DataFrame,
 ) -> dict:
     """The table ``refit`` writes, from games that ``history`` and ``pbp`` hold alone.
 
@@ -97,6 +104,7 @@ def fit_tables(
         history: The usage history; a validation cuts it, and ``pbp``, at a date.
         lines: ``closing_lines`` of the history's games.
         reports: ``official_reports`` of its seasons.
+        forecasts: ``stats.weather_features.history_weather``'s frame.
     """
     last = history.players["game_date"].max()
     since = last - pd.DateOffset(years=FIT_YEARS)
@@ -106,6 +114,7 @@ def fit_tables(
     by_side = recent.groupby("home")["points"].mean()
     rates["home_edge"] = float(np.log(by_side[True] / by_side[False]) / 2)
     rates["play_share"] = _play_shares(history, reports)
+    rates["weather"] = weather.fit(history.teams, forecasts)
     plays = fit.fit(pbp, history.positions)
     league = League(history=history, tables=compile_tables(plays), rates=rates)
     rates["book_weight"] = _book_weight(league, lines)

@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from sportstradamus.collectors.weather_capture import CAPTURE_DTYPES
 from sportstradamus.helpers.io import write_capture_parquet
 from sportstradamus.simulation import inputs as run_inputs
 from sportstradamus.simulation import roster
@@ -31,6 +32,7 @@ from sportstradamus.simulation.football.priors import HALF_LIVES, STALE_GAMES, f
 from sportstradamus.simulation.football.tables import compile_tables
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.rates import PRIOR_RANGE, decayed_before, game_clock, shrunk
+from sportstradamus.stats import weather_features
 from tests.golden.simulation_plays import (
     UNLISTED,
     game_date,
@@ -50,6 +52,7 @@ PLAY_SHARE = {
     "unlisted": [0.9, 0.3, 0.1, 0.05, 0.02],
 }
 REPORT = pd.DataFrame(columns=["team", "player id", "status"])
+WEATHER_PULLS = {"level": 0.01, "gale": -0.02, "wet": -0.1, "frost": -0.3}
 
 
 @pytest.fixture(scope="module")
@@ -260,7 +263,26 @@ def captures(tmp_path, monkeypatch, league):
     ):
         report = pd.DataFrame(rows, columns=["team", "name", "status"])
         write_capture_parquet(report, tmp_path / "NFL", RUN + pd.Timedelta(hours=hours))
-    table = league.rates | {"play_share": PLAY_SHARE}
+    monkeypatch.setattr(weather_features, "WEATHER_CAPTURE_DIR", tmp_path / "weather")
+    # A storm the run could read, then a fair day forecast only after it.
+    for hours, wind, rain in ((-30, 4.0, 0.0), (-2, 21.0, 2.5), (3, 4.0, 0.0)):
+        polled_at = RUN + pd.Timedelta(hours=hours)
+        hour = pd.DataFrame(
+            {
+                "polled_at": polled_at,
+                "game_id": LAST.game_id,
+                "roof": "open",
+                "kickoff": LAST.date + pd.Timedelta(hours=18),
+                "wind_speed_10m": wind,
+                "temperature_2m": 50.0,
+                "precipitation": rain,
+                "snowfall": 0.0,
+            },
+            index=[0],
+        )
+        typed = hour.reindex(columns=list(CAPTURE_DTYPES)).astype(CAPTURE_DTYPES)
+        write_capture_parquet(typed, tmp_path / "weather" / "NFL", polled_at)
+    table = league.rates | {"play_share": PLAY_SHARE, "weather": WEATHER_PULLS}
     return League(league.history, league.tables, table)
 
 
@@ -275,6 +297,19 @@ def test_live_inputs_seat_each_player_by_the_report_of_his_own_team_as_of_the_ru
     assert chance["AWY TE"] == 0.9
     assert chance["HOM TE"] == PLAY_SHARE["listed"]["Doubtful"]
     assert built.players[built.quarterbacks[0][0]] == "AWY QB2"
+
+
+def test_live_inputs_play_in_the_weather_the_run_could_read(captures):
+    fair = dict.fromkeys(WEATHER_PULLS, 0.0)
+    dry = live.inputs(
+        League(captures.history, captures.tables, captures.rates | {"weather": fair}), LAST, RUN
+    )
+
+    built = live.inputs(captures, LAST, RUN)
+
+    # Wind of 21 mph reads as 20, ten past the calm, and the game is wet.
+    assert built.pass_odds == pytest.approx(dry.pass_odds * np.exp(0.01 - 0.02 * 10 - 0.1))
+    assert built.pace == pytest.approx(dry.pace)
 
 
 def test_the_seasons_games_are_the_schedules_rows_played_or_not():

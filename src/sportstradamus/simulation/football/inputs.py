@@ -108,7 +108,6 @@ class FootballInputs:
             a teammate of his position group than to another.
         strength: Per team, the shift on its offense's form (log scale) that the book's
             game line sets.
-        kick_odds: Odds a field goal is good, for the weather.
         playoff: Whether a tie after overtime is played off.
     """
 
@@ -141,7 +140,6 @@ class FootballInputs:
     interception_rate_forced: np.ndarray
     same_position: dict[str, float]
     strength: np.ndarray
-    kick_odds: float
     playoff: bool
 
 
@@ -175,7 +173,7 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
             ``play_chance`` and ``starter`` (the quarterback expected under center).
 
     Returns:
-        The inputs at the home edge alone and fair weather.
+        The inputs at the home edge alone, before the weather (``weather.in_weather``).
     """
     history, tables, league = league.history, league.tables, league.rates
     half_life, prior = league["half_life"], league["prior"]
@@ -247,7 +245,6 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
         },
         same_position={name: league["same_position"][stat] for name, stat in SHARES.items()},
         strength=league["home_edge"] * np.array([-1.0, 1.0]),
-        kick_odds=1.0,
         playoff=game.playoff,
     )
 

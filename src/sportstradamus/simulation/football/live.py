@@ -13,8 +13,10 @@ from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.history import listed_roster
 from sportstradamus.simulation.football.inputs import FootballInputs, League, build_inputs
 from sportstradamus.simulation.football.league import load
+from sportstradamus.simulation.football.weather import in_weather
 from sportstradamus.simulation.inputs import Game, listed_statuses
 from sportstradamus.stats.base import Stats
+from sportstradamus.stats.weather_features import forecast_weather
 
 __all__ = ["TEAM_TOTAL_BAND", "as_of", "games", "inputs", "load", "simulate"]
 
@@ -54,9 +56,9 @@ def inputs(league: League, game: Game, at: pd.Timestamp) -> FootballInputs:
     """A game's inputs as a run at ``at`` can know them.
 
     Its roster is ``history.listed_roster`` under the newest injury report the run could
-    read. The report names a player by team and name, so a row counts for the gamelog's
-    player of that name only on that team: a linebacker's listing never sits the
-    quarterback who shares his name.
+    read, and its weather the newest forecast it could. The report names a player by team
+    and name, so a row counts for the gamelog's player of that name only on that team: a
+    linebacker's listing never sits the quarterback who shares his name.
     """
     history = league.history
     report = listed_statuses("NFL", at)
@@ -65,4 +67,9 @@ def inputs(league: League, game: Game, at: pd.Timestamp) -> FootballInputs:
         team=report["team"].replace(usage.TEAM_CODES), **{"player id": report["name"].map(ids)}
     )
     listed = listed_roster(history, game, report, league.rates["play_share"])
-    return build_inputs(league, game, listed)
+    return in_weather(
+        build_inputs(league, game, listed),
+        forecast_weather("NFL", at),
+        game.game_id,
+        league.rates["weather"],
+    )

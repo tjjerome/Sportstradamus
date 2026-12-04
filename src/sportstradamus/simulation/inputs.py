@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.helpers import remove_accents
-from sportstradamus.helpers.io import INJURY_CAPTURE_DIR
+from sportstradamus.helpers.io import INJURY_CAPTURE_DIR, newest_capture
 
 REPORT_COLUMNS = ["team", "name", "status"]
 
@@ -66,14 +66,8 @@ def listed_statuses(league: str, at: pd.Timestamp) -> pd.DataFrame:
         ``team`` under the report's own code, ``name`` as the gamelogs spell one
         (``remove_accents``) and ``status``; no rows where no capture is that old.
     """
-    day, clock = f"date={at:%Y-%m-%d}", f"{at:%H%M%S}.parquet"
-    days = sorted(path.name for path in (INJURY_CAPTURE_DIR / league).glob("date=*"))
-    for held in reversed([name for name in days if name <= day]):
-        polls = sorted(path.name for path in (INJURY_CAPTURE_DIR / league / held).iterdir())
-        polls = [name for name in polls if held < day or name <= clock]
-        if polls:
-            report = pd.read_parquet(
-                INJURY_CAPTURE_DIR / league / held / polls[-1], columns=REPORT_COLUMNS
-            )
-            return report.assign(name=report["name"].map(remove_accents))
-    return pd.DataFrame(columns=REPORT_COLUMNS)
+    capture = newest_capture(INJURY_CAPTURE_DIR / league, at)
+    if capture is None:
+        return pd.DataFrame(columns=REPORT_COLUMNS)
+    report = pd.read_parquet(capture, columns=REPORT_COLUMNS)
+    return report.assign(name=report["name"].map(remove_accents))

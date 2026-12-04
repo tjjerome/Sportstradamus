@@ -186,6 +186,37 @@ def test_serving_reads_only_the_newest_capture(stores):
     pd.testing.assert_frame_equal(forecast_weather("NFL"), expected)
 
 
+def test_a_run_reads_the_newest_capture_no_later_than_itself(stores):
+    _, capture_dir = stores
+    game = "2026_11_MIA_BUF"
+    for polled_at, wind in (
+        ("2026-11-14 20:20:05", 3),
+        ("2026-11-15 18:20:07", 8),
+        ("2026-11-15 19:20:04", 20),
+        # A later day's capture, at an hour before the run's own.
+        ("2026-11-16 09:20:06", 30),
+    ):
+        hour = [(game, "open", H1, wind, 9, 40, 0, 0, 70)]
+        _store_capture(
+            capture_dir, "NFL", polled_at, hour, kickoff=pd.Timestamp("2026-11-17 12:50")
+        )
+
+    def wind_at(run: str) -> float:
+        return forecast_weather("NFL", pd.Timestamp(run)).at[game, "weather wind"]
+
+    assert wind_at("2026-11-15 19:00") == 8
+    # The capture of the run's own stamp is the run's.
+    assert wind_at("2026-11-15 19:20:04") == 20
+    # A run on a day with no capture yet reads the day before's last.
+    assert wind_at("2026-11-15 12:00") == 3
+    assert wind_at("2026-11-16 23:00") == 30
+    early = forecast_weather("NFL", pd.Timestamp("2026-11-14 20:00"))
+    assert early.empty and list(early.columns) == list(WEATHER_COLUMNS["NFL"])
+    # The lead runs from the capture read, not from the run asking.
+    lead = forecast_weather("NFL", pd.Timestamp("2026-11-16 08:00")).at[game, "weather lead"]
+    assert lead == pytest.approx(pd.Timedelta("1 days 17:29:56") / pd.Timedelta(days=1))
+
+
 @pytest.mark.parametrize("league", ["NFL", "MLB"])
 @pytest.mark.parametrize("reader", [history_weather, forecast_weather], ids=["history", "capture"])
 def test_with_nothing_stored_a_table_is_empty_with_the_leagues_columns(stores, reader, league):

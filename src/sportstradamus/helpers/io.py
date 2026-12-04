@@ -271,6 +271,22 @@ def write_capture_parquet(
     _atomic_write_parquet(frame, table_dir / f"date={day}" / f"{clock}.parquet")
 
 
+def newest_capture(table_dir: Path, at: pd.Timestamp) -> Path | None:
+    """The newest capture ``write_capture_parquet`` left in ``table_dir`` no later than ``at``.
+
+    Returns:
+        Its path; None where no capture is that old.
+    """
+    day, clock = f"date={at:%Y-%m-%d}", f"{at:%H%M%S}.parquet"
+    days = sorted(path.name for path in table_dir.glob("date=*"))
+    for held in reversed([name for name in days if name <= day]):
+        polls = sorted(path.name for path in (table_dir / held).iterdir())
+        polls = [name for name in polls if held < day or name <= clock]
+        if polls:
+            return table_dir / held / polls[-1]
+    return None
+
+
 def _atomic_write_json(obj, path) -> None:
     with _atomic_tmp(path) as tmp, tmp.open("w") as f:
         json.dump(obj, f, indent=2, default=str)

@@ -64,7 +64,6 @@ def inputs(fitted):
         interception_rate_forced=np.ones(2),
         same_position=dict.fromkeys(SHARES, 3.0),
         strength=np.zeros(2),
-        kick_odds=1.0,
         playoff=False,
     )
 
