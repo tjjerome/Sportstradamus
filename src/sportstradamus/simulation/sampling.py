@@ -56,7 +56,7 @@ def draw_category(cumulative: np.ndarray, uniform: np.ndarray) -> np.ndarray:
     return (uniform[:, None] >= cumulative).sum(axis=1)
 
 
-def scale_odds(prob: np.ndarray, odds_ratio: np.ndarray) -> np.ndarray:
+def scale_odds(prob: np.ndarray, odds_ratio: float | np.ndarray) -> np.ndarray:
     """``prob`` with its odds multiplied by ``odds_ratio`` (a shift on the logit scale)."""
     scaled = prob * odds_ratio
     return scaled / (1.0 - prob + scaled)

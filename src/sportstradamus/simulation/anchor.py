@@ -198,11 +198,11 @@ def meet_book(
 
 
 def fit_edge(pilots: Sequence[GameDraws], gap: float) -> float:
-    """The strength a home team plays above its own, and an away team below, to part their scores by ``gap``.
+    """The home edge: the strength a home team plays above its own, and an away team below.
 
-    A team's score answers the other team's strength as well as its own, so an edge parts
-    the two scores by more than its own size. Pilots of past games at no edge, read at each
-    edge tried (``weigh``), say by how much.
+    The edge is the one that parts their scores by ``gap``. A team's score answers the other
+    team's strength as well as its own, so an edge parts the two scores by more than its own
+    size. Pilots of past games at no edge, read at each edge tried (``weigh``), say by how much.
 
     Args:
         pilots: Pilot games of past matchups, simulated at no edge.
@@ -247,7 +247,7 @@ def fit_book_weight(
         ]
     )
     found = minimize_scalar(
-        lambda weight: ((played - target_scores(own, lifted, weight)) ** 2).sum(),
+        lambda book_weight: ((played - target_scores(own, lifted, book_weight)) ** 2).sum(),
         bounds=(0.0, 1.0),
         method="bounded",
     )

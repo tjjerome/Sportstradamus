@@ -158,7 +158,11 @@ def beside_expected(events: pd.Series, expected: pd.Series, prior: float) -> pd.
 
 
 def odds_beside_expected(
-    made: pd.Series, expected: pd.Series, tries: pd.Series, prior: float, lift=1.0
+    made: pd.Series,
+    expected: pd.Series,
+    tries: pd.Series,
+    prior: float,
+    lift: float | pd.Series = 1.0,
 ) -> pd.Series:
     """Odds ratio of a success rate to the rate expected of the same tries.
 
@@ -176,7 +180,10 @@ def odds_beside_expected(
 
 
 def multiplier(
-    sums: pd.DataFrame, pull: tuple[str, str, str | None], prior: float, lift=1.0
+    sums: pd.DataFrame,
+    pull: tuple[str, str, str | None],
+    prior: float,
+    lift: float | pd.Series = 1.0,
 ) -> pd.Series:
     """One multiplier beside the league's, off a frame of sums.
 
@@ -199,7 +206,7 @@ def pull_error(
     game: pd.DataFrame,
     pull: tuple[str, str, str | None],
     prior: float,
-    lift=1.0,
+    lift: float | pd.Series = 1.0,
 ) -> float:
     """How badly a multiplier read off the games before foretold each game's own count.
 
