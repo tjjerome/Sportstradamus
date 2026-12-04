@@ -34,6 +34,10 @@ TAIL = 0.005
 LEVELS = (0.1, 0.5, 0.9)
 # A spread nearer level than this is a pick.
 PICK = 0.05
+# A table notes a player who takes the field in a smaller share of the simulated games than
+# this. A regular no report names plays in 92 to 98 % of them, and a note on every row says
+# nothing.
+SURE = 0.9
 # What each league's first segment is called.
 FIRST_SEGMENT = {
     "NFL": "1st half",
@@ -279,7 +283,7 @@ def read_market(simulated: Simulated, players: np.ndarray, market: str, past: Pa
 def _cells(read: dict, at: int) -> list[str]:
     """One player's cells of ``read_market`` under ``_columns``; the last notes a player who may sit."""
     actual = [] if read["actual"] is None else [_number(read["actual"][at])]
-    plays = "" if read["plays"][at] > 0.995 else f"plays {read['plays'][at]:.0%}"
+    plays = "" if read["plays"][at] >= SURE else f"plays {read['plays'][at]:.0%}"
     return [
         f"{read['mean'][at]:.1f}",
         *actual,
