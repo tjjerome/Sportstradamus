@@ -61,8 +61,9 @@ def walk(
     periodlog, period_scores, fielded = usage.read_store()
     history = load_history(periodlog, period_scores, fielded, gamelog)
     markets = list(ALL_MARKETS["NFL"])
-    lines = closing_lines(list(range(usage.FIRST_SEASON, max(seasons) + 1)))
-    reports = official_reports()
+    stored = list(range(usage.FIRST_SEASON, max(seasons) + 1))
+    lines = closing_lines(stored)
+    reports = official_reports(stored)
     week = history.teams[["season", "week", "team", "game_id"]]
     named = dict(tuple(reports.merge(week, on=["season", "week", "team"]).groupby("game_id")))
     opener = history.teams.loc[history.teams["season"] == min(seasons), "game_date"].min()

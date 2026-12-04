@@ -15,7 +15,6 @@ import pandas as pd
 from scipy.optimize import minimize_scalar
 from tqdm import tqdm
 
-from sportstradamus.collectors.tabular import PLAYER_DATA_BASE
 from sportstradamus.helpers import key_rng
 from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_json
 from sportstradamus.simulation import anchor
@@ -33,7 +32,6 @@ from sportstradamus.simulation.football.inputs import League, build_inputs
 from sportstradamus.simulation.football.priors import fit_pulls
 from sportstradamus.simulation.football.tables import compile_tables
 from sportstradamus.simulation.run import SEED
-from sportstradamus.stats.availability import stored_lists
 from sportstradamus.stats.base import Stats
 
 TABLE_PATH = LEAGUES_DIR / "nfl" / "sim_tables.json"
@@ -46,7 +44,7 @@ FIT_YEARS = 3
 BOOK_FIT_GAMES = 256
 # Report statuses that leave a player's game open; any other listed status sits him.
 GAME_TIME_STATUSES = ("Questionable", "Doubtful")
-# What a reader takes of the NFL's stored weekly injury reports.
+# What a reader takes of nflverse's weekly injury reports.
 REPORT_COLUMNS = ["season", "week", "team", "gsis_id", "report_status"]
 
 
@@ -70,7 +68,7 @@ def refit(stat_data: Stats) -> None:
     history = load_history(*usage.read_store(), stat_data.gamelog)
     seasons = list(range(season - PLAY_SEASONS + 1, season + 1))
     pbp = load_plays(seasons)
-    table = fit_tables(pbp, history, closing_lines(seasons), official_reports())
+    table = fit_tables(pbp, history, closing_lines(seasons), official_reports(seasons))
     _atomic_write_json(table, TABLE_PATH)
     rates = table["league"]
     click.echo(
@@ -139,14 +137,14 @@ def closing_lines(seasons: list[int]) -> pd.DataFrame:
     )
 
 
-def official_reports() -> pd.DataFrame:
-    """The NFL's stored weekly injury reports, under the history's team codes and player ids.
+def official_reports(seasons: list[int]) -> pd.DataFrame:
+    """The NFL's weekly injury reports of ``seasons``, under the history's team codes and player ids.
 
     Returns:
         ``season``, ``week``, ``team``, ``player id`` and ``status``: None for a player a
         report names without one, as it does one limited in practice and cleared to play.
     """
-    reports = stored_lists("NFL", PLAYER_DATA_BASE, REPORT_COLUMNS)
+    reports = nflr.load_injuries(seasons).select(REPORT_COLUMNS).to_pandas()
     return reports.assign(team=reports["team"].replace(usage.TEAM_CODES)).rename(
         columns={"gsis_id": "player id", "report_status": "status"}
     )
@@ -157,7 +155,8 @@ def _play_shares(history: History, reports: pd.DataFrame) -> dict:
 
     A player counts toward each of his team's next ``RECENT_GAMES`` games after one he took
     the field in, until he does so for another team: the games ``roster.listed`` lists him
-    for. Only games of the seasons ``reports`` hold count.
+    for. Only games of the weeks ``reports`` hold count: in any other, a player a report
+    ruled out would pass for one it never named.
 
     Returns:
         ``listed``: by game-time status, the share who played. ``unlisted``: the same for
@@ -180,7 +179,9 @@ def _play_shares(history: History, reports: pd.DataFrame) -> dict:
     ahead = ahead.sort_values("since").drop_duplicates(["player id", "team", "number"])
     listed = ahead.merge(numbered, on=["team", "number"])
     moved = (listed["next_team"] != listed["team"]) & (listed["next_date"] < listed["game_date"])
-    listed = listed[~moved & listed["season"].isin(reports["season"])].merge(
+    reported = reports[["season", "week"]].drop_duplicates()
+    listed = listed[~moved].merge(reported, on=["season", "week"])
+    listed = listed.merge(
         reports.drop_duplicates([*slot, "player id"]), on=[*slot, "player id"], how="left"
     )
     again = fielded.set_index(["player id", "team", "number"]).index
