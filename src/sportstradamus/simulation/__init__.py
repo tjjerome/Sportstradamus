@@ -52,8 +52,9 @@ COLS: list[str] = ["Sim Prob", "Sim Mean"]
 # writes nothing), ``load`` (the league from its ``Stats``), ``games`` (the season's),
 # ``inputs`` (a game's, as of a moment), ``as_of`` (the league with the games before a day
 # alone), ``simulate`` (the engine), ``TEAM_TOTAL_BAND`` (the team totals a book may quote
-# before a game), ``update`` (the nightly store of the games played) and ``refit`` (the
-# weekly table); a loaded league holds its ``rates["book_weight"]``.
+# before a game), ``update`` (the nightly store of the games played), ``due`` (why the weekly
+# table wants a refit, or None) and ``refit`` (the weekly table); a loaded league holds its
+# ``rates["book_weight"]``.
 LEAGUES = {"NFL": football}
 # Seconds of full simulation one scoring run may spend, both platforms' calls together. The
 # overnight pre-warm leaves a run only what the day's news changed; this caps a day when
@@ -160,6 +161,20 @@ def update(stats: Mapping[str, Stats]) -> None:
         guarded(_update_league, code, stats[code])
 
 
+def refit_due(stats: Mapping[str, Stats], now: pd.Timestamp) -> None:
+    """Refit each simulated league's weekly table where one is due.
+
+    Run it after ``update``, whose store says whether games have come in since the table's
+    fit. A league's failure is logged and costs no other league its refit; its table stays.
+
+    Args:
+        stats: The loaded ``Stats`` by league, their gamelogs updated.
+        now: Naive UTC.
+    """
+    for code in LEAGUES.keys() & stats.keys():
+        guarded(_refit_if_due, code, stats[code], now)
+
+
 def prewarm(stats: Mapping[str, Stats], archive, now: pd.Timestamp) -> None:
     """Simulate every game of the days ahead that its inputs have left behind.
 
@@ -217,6 +232,15 @@ def _update_league(code: str, stat_data: Stats) -> None:
     start = perf_counter()
     LEAGUES[code].update(stat_data)
     logger.info(f"[{code}] simulation store updated in {perf_counter() - start:.0f} s")
+
+
+def _refit_if_due(code: str, stat_data: Stats, now: pd.Timestamp) -> None:
+    """Refit one league's weekly table where it is due, saying why."""
+    module = LEAGUES[code]
+    reason = module.due(stat_data, now)
+    if reason is not None:
+        logger.info(f"[{code}] simulation table due: {reason}")
+        module.refit(stat_data)
 
 
 def _stamp_league(
