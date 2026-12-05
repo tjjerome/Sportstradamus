@@ -505,10 +505,11 @@ def skewnorm_crps(y, loc, scale, alpha, gate=None) -> np.ndarray:
 
 
 def ev_ceiling(line: float) -> float:
-    """The mean ``get_ev`` stops at for ``line``: a mean there is a bound on the price, not its mean.
+    """The mean ``get_ev`` stops at for ``line``.
 
-    A price no mean up to the cap reproduces (a hurdle cell's gate above the books' zero
-    chance, or a family too tight for an extreme price) inverts to exactly this value.
+    A mean at the ceiling is a bound on the price, not its mean: a price no mean up to the cap
+    reproduces (a hurdle cell's gate above the books' zero chance, or a family too tight for an
+    extreme price) inverts to exactly this value.
     """
     return max(SN_MAX_MEAN_FACTOR * float(line), 1.0)
 
@@ -762,8 +763,9 @@ def predictive_cdf(
             ``"ZAGamma"``.
         mean: The base distribution's mean, before the gate: ``get_odds``' ``ev``.
         cv: The cell's CV, which sets the shape where ``param`` is NaN as in ``get_odds``.
-        param: The record's ``Model Param``: NegBin/ZINB ``r``, DPO ``phi``, SkewNormal
-            ``sigma``, Gamma/ZAGamma ``alpha``. NaN reads the ``cv`` default.
+        param: The leg's shape as a record keeps it (``Model Param`` for the served model,
+            ``Book Param`` for the books): NegBin/ZINB ``r``, DPO ``phi``, SkewNormal ``sigma``,
+            Gamma/ZAGamma ``alpha``. NaN reads the ``cv`` default.
         skew: SkewNormal skewness; NaN reads 0.
         gate: Zero-inflation probability; NaN or 0 is none.
 
