@@ -2,7 +2,7 @@
 
 The phone replacement for the Board's AG-Grid, which can't fit a 390px
 viewport. Each card carries the row's read (a player's market and side of the line, or a
-line's own label; Win %, EV, the model's projection, platform, any line movement) with
+line's own label; Win %, EV, the fit's projection, platform, any line movement) with
 numerals in the mono code face, plus the grid's two actions: Detail (the deep-dive dialog,
 via the shared ``detail_stack``) and Add to slip (by default the same ``add_to_simple_slip``
 path the grid selection uses). Pages ``_PAGE_SIZE`` at a time — a slate can run hundreds of
@@ -33,8 +33,9 @@ def render_offer_cards(
     """Render the paged card list over a filtered, scored offers frame.
 
     ``Fit Prob`` arrives as the raw 0–1 probability, ``EV`` as the return per $1 and
-    ``Projection`` in the line's units. ``add_leg`` takes the row of a card's Add to slip:
-    the Board's cross-game slip, or the slip of the page that shows the cards.
+    ``Fit Mean``, the Board's projection, in the line's units. ``add_leg`` takes the row of a
+    card's Add to slip: the Board's cross-game slip, or the slip of the page that shows the
+    cards.
     """
     shown = st.session_state.setdefault(_SHOWN, _PAGE_SIZE)
     for idx, row in offers.head(shown).iterrows():
@@ -65,7 +66,7 @@ def _render_card(idx, row: pd.Series, add_leg: Callable[[Mapping], None]) -> Non
     with st.container(border=True):
         st.markdown(
             f"{heading}  \n"
-            f"{fitted} · Proj `{columns.number_text(row['Projection'], '.2f')}` · "
+            f"{fitted} · Proj `{columns.number_text(row['Fit Mean'], '.2f')}` · "
             f"{row.get('Platform', '')} · "
             f"{row.get('League', '')}{moved}"
         )

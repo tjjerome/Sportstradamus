@@ -49,7 +49,7 @@ MAIN_COLS = [
     "Market Display",
     "Line",
     columns.MOVE,
-    "Projection",
+    "Fit Mean",
     "Boost",
     "Fit Prob",
     "EV",
@@ -181,34 +181,31 @@ filtered = columns.add_market_display(filtered)
 filtered = columns.add_line_movement(filtered, load_current_line_movement())
 
 # Bet and Market Level ride along hidden for the Line arrow cellRenderer's params.data,
-# which leaves a matchup's cell blank; the Market slug rides along, renamed out of the way,
-# for the row-selection/slip-building code below (which matches offers by slug) — it
-# would otherwise collide with Market Display's LABELS rename to the same "Market"
-# header. Move Spark carries the finished sparkline SVG the Move cellRenderer draws, and
-# Subject the text the Player column shows: a line's label in place of its team code,
-# which the selection still matches on. None of them is a displayed MAIN_COLS entry.
+# which leaves a matchup's cell blank. Move Spark carries the finished sparkline SVG the
+# Move cellRenderer draws, and Subject the text the Player column shows: a line's label in
+# place of its team code. Offer Row, the row's label in filtered, reads a click back as that
+# very offer: another line or app of one player's market is another row, with its own Win %
+# and Projection. None of them is a displayed MAIN_COLS entry.
 display_cols = [
-    c
-    for c in [*MAIN_COLS, "Bet", "Market", "Market Level", columns.MOVE_SPARK]
-    if c in filtered.columns
+    c for c in [*MAIN_COLS, "Bet", "Market Level", columns.MOVE_SPARK] if c in filtered.columns
 ]
 grid_df = filtered[display_cols].copy()
 grid_df["Subject"] = [offer_subject(row) for row in filtered.to_dict("records")]
-if "Market" in grid_df.columns:
-    grid_df = grid_df.rename(columns={"Market": "Market Slug"})
+grid_df["Offer Row"] = filtered.index
 
 # The win chance and Consensus Edge (Market EV − 1) are kept numeric (0–100) so the
 # columns click-sort; the "%" is a display-only valueFormatter (percent_cols below).
 for col in ("Fit Prob", columns.CONSENSUS_EDGE):
     if col in grid_df.columns:
         grid_df[col] = (pd.to_numeric(grid_df[col], errors="coerce") * 100).round(1)
-for col in ("Projection", "Boost", "EV"):
+for col in ("Fit Mean", "Boost", "EV"):
     if col in grid_df.columns:
         grid_df[col] = pd.to_numeric(grid_df[col], errors="coerce").round(2)
 grid_df = grid_df.rename(columns=columns.LABELS)
 
 # columns.LABELS renames the columns before the grid ever sees the frame, so every lookup
-# below keys off the post-rename name (Fit Prob -> Win %, Consensus Edge -> Cons Edge).
+# below keys off the post-rename name (Fit Prob -> Win %, Fit Mean -> Projection,
+# Consensus Edge -> Cons Edge).
 numeric_cols = [
     c
     for c in ("Line", columns.MOVE, "Projection", "Boost", "Win %", "EV", "Cons Edge")
@@ -232,25 +229,19 @@ else:
         arrow_col="Line",
         spark_col=columns.MOVE,
         spark_svg_col=columns.MOVE_SPARK,
-        hidden_cols=["Bet", "Market Slug", "Market Level", "Subject", columns.MOVE_SPARK],
+        hidden_cols=["Bet", "Market Level", "Subject", columns.MOVE_SPARK, "Offer Row"],
         label_cols={"Player": "Subject"},
     )
 
+# The row comes back through AG-Grid's JSON, which need not keep the label an int.
+clicked = int(selected_rows[0]["Offer Row"]) if selected_rows else None
 if st.session_state.corr_nav:
     # Rerun from "View →" button — keep the stack as-is, just clear the flag.
     st.session_state.corr_nav = False
-elif selected_rows:
-    r = selected_rows[0]
-    current_key = (r.get("Player"), r.get("Market Slug"))
-    if current_key != st.session_state.last_grid_key:
-        st.session_state.last_grid_key = current_key
-        player, market = r["Player"], r.get("Market Slug")
-        mask = filtered["Player"] == player
-        if market:
-            mask &= filtered["Market"] == market
-        matches = filtered.loc[mask]
-        if not matches.empty:
-            st.session_state.detail_stack = [matches.index[0]]
+elif clicked is not None:
+    if clicked != st.session_state.last_grid_key:
+        st.session_state.last_grid_key = clicked
+        st.session_state.detail_stack = [clicked]
 elif not mobile:
     # Grid reports no selection (tab switch, filter cleared the table, etc.)
     # — close popup and reset tracking. Mobile has no grid selection; its cards
@@ -267,17 +258,9 @@ else:
 if not mobile:
     # Mobile adds legs straight from each card; this selected-row path is grid-only.
     st.subheader("Build a cross-game slip")
-    if selected_rows:
-        sel = selected_rows[0]
-        mask = (
-            (filtered["Player"] == sel.get("Player"))
-            & (filtered["Market"] == sel.get("Market Slug"))
-            & (filtered["Bet"] == sel.get("Bet"))
-            & (filtered["Platform"] == sel.get("Platform"))
-        )
-        match = filtered.loc[mask]
-        if not match.empty and match.iloc[0]["Platform"] in ("Underdog", "Sleeper"):
-            full = match.iloc[0]
+    if clicked is not None:
+        full = filtered.loc[clicked]
+        if full["Platform"] in ("Underdog", "Sleeper"):
             leg_text = (
                 offer_subject(full)
                 if is_line(full)

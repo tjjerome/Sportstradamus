@@ -30,6 +30,7 @@ from sportstradamus.helpers.io import (
     CURRENT_OFFERS_PATH,
     CURRENT_PAIR_MODIFIERS_PATH,
     CURRENT_PARLAYS_PATH,
+    CURRENT_SIM_LEGS_PATH,
     HISTORY_PATH,
     LINE_MOVEMENT_COLS,
     LINE_MOVEMENT_KEYS,
@@ -37,6 +38,8 @@ from sportstradamus.helpers.io import (
     MODEL_STATS_PATH,
     PAIR_MODIFIER_COLS,
     PARLAY_HIST_PATH,
+    PILLAR_CALIBRATION_PATH,
+    PILLAR_SCORES_PATH,
     PLAY_RECORD_PATH,
     PROFIT_SIM_SUMMARY_PATH,
     USER_SLIPS_PATH,
@@ -205,8 +208,9 @@ def load_parlays(columns: Sequence[str] | None = None) -> pd.DataFrame:
 
 
 # What a snapshot written before a column existed reads in its place: no prominence, for
-# the EV stamp's columns (blend/ev_stamp.py) a leg nobody priced and nobody picked, and a
-# player's leg with no simulation chance (no team line was written before the level was).
+# the EV stamp's columns (blend/ev_stamp.py) a leg nobody priced and nobody picked, a
+# player's leg with no simulation chance (no team line was written before the level was),
+# and no fit distribution: no mean, no pillar shares and nothing to rebuild one from.
 _OFFER_DEFAULTS = {
     "Star": 0.0,
     "Fit Prob": np.nan,
@@ -214,6 +218,23 @@ _OFFER_DEFAULTS = {
     "Pick": False,
     "Market Level": "player",
     "Sim Prob": np.nan,
+    **dict.fromkeys(
+        [
+            "Fit Mean",
+            "Model Share",
+            "Book Share",
+            "Sim Share",
+            "Sim Mean",
+            "Model Param",
+            "Served Skew",
+            "Hist Gate",
+            "Book Base Mean",
+            "Book Param",
+            "Book Skew",
+            "Book Gate",
+        ],
+        np.nan,
+    ),
 }
 # The same for the entry snapshots: one written before the fit priced entries has no
 # fitted EV, so its readers take their not-priced path, and a story from before the lead
@@ -238,7 +259,8 @@ def load_current_offers() -> pd.DataFrame:
     A column the snapshot predates reads its ``_OFFER_DEFAULTS`` value, so a dashboard
     restarted on the pull that brought it keeps rendering until the next ``prophecize``
     writes the real values: ``Star`` (player prominence) 0.0, the EV stamp's ``Fit Prob``
-    and ``EV`` blank with ``Pick`` False, ``Market Level`` "player" and ``Sim Prob`` blank.
+    and ``EV`` blank with ``Pick`` False, ``Market Level`` "player", ``Sim Prob`` blank, and
+    the fit distribution's ``Fit Mean``, pillar shares, ``Sim Mean`` and rebuild columns blank.
     """
     return _load_current_offers_cached(CURRENT_OFFERS_PATH, _mtime(CURRENT_OFFERS_PATH))
 
@@ -313,7 +335,7 @@ def load_current_game_stories() -> pd.DataFrame:
     )
 
 
-# One cached read for the four parquet files the nightly job (``reflect``) writes.
+# One cached read for the parquet files the nightly job (``reflect``) writes.
 @st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner=False)
 def _load_nightly_cached(path: Path, mtime: float) -> pd.DataFrame:
     return read_parquet_safe(path)
@@ -356,6 +378,22 @@ def load_live_fit() -> pd.DataFrame:
     Columns are ``live_fit.FIT_COLS``; empty before the nightly job's first run.
     """
     return _load_nightly_cached(LIVE_FIT_PATH, _mtime(LIVE_FIT_PATH))
+
+
+def load_pillar_scores() -> pd.DataFrame:
+    """Each pillar's accuracy on the EV fit's settled window, beside the app's price.
+
+    Columns are ``pillar_scores.SCORE_COLS``; empty before the nightly job's first run.
+    """
+    return _load_nightly_cached(PILLAR_SCORES_PATH, _mtime(PILLAR_SCORES_PATH))
+
+
+def load_pillar_calibration() -> pd.DataFrame:
+    """Each pillar's chances in bins, beside how often the sides they named hit.
+
+    Columns are ``pillar_scores.CALIBRATION_COLS``; empty before the nightly job's first run.
+    """
+    return _load_nightly_cached(PILLAR_CALIBRATION_PATH, _mtime(PILLAR_CALIBRATION_PATH))
 
 
 @st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading game context...")
@@ -470,6 +508,21 @@ def load_current_offer_details() -> pd.DataFrame:
     return _load_current_offer_details_cached(
         CURRENT_OFFER_DETAILS_PATH, _mtime(CURRENT_OFFER_DETAILS_PATH)
     )
+
+
+@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading simulated legs...")
+def _load_current_sim_legs_cached(path: Path, mtime: float) -> pd.DataFrame:
+    return read_parquet_safe(path)
+
+
+def load_current_sim_legs() -> pd.DataFrame:
+    """Each simulated player-market's distribution from the latest ``prophecize`` snapshot.
+
+    One row per ``SIM_LEG_KEYS`` (``League, Date, Player, Stat``) with list columns ``Values``
+    and ``Mass``, the simulation's outcomes and their weights, from which the deep dive draws
+    the fit's distribution. Empty when the sidecar is absent.
+    """
+    return _load_current_sim_legs_cached(CURRENT_SIM_LEGS_PATH, _mtime(CURRENT_SIM_LEGS_PATH))
 
 
 @st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner=False)

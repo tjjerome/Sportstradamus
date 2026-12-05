@@ -13,6 +13,24 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard.legs import record_line
+from sportstradamus.helpers.io import SIM_LEG_KEYS
+
+# The fit distribution's columns the scoring job stamps: its mean, the pillars' shares, the
+# simulation's mean and the columns that rebuild the model's and the books' distributions.
+_FIT_COLS = [
+    "Fit Mean",
+    "Model Share",
+    "Book Share",
+    "Sim Share",
+    "Sim Mean",
+    "Model Param",
+    "Served Skew",
+    "Hist Gate",
+    "Book Base Mean",
+    "Book Param",
+    "Book Skew",
+    "Book Gate",
+]
 
 
 def _loaders(monkeypatch, tmp_path, *, offers_rows, stories_rows):
@@ -80,6 +98,70 @@ def test_offers_loader_reads_a_snapshot_from_before_game_lines_as_all_player(mon
     offers = data_module.load_current_offers()
     assert offers["Market Level"].tolist() == ["player"]
     assert offers["Sim Prob"].isna().all()
+
+
+def test_offers_loader_reads_a_snapshot_from_before_the_fit_distribution_as_none_drawn(
+    monkeypatch, tmp_path
+):
+    data_module = _loaders(
+        monkeypatch,
+        tmp_path,
+        offers_rows=[{"Player": "J. Brunson", "Projection": 26.4, "Fit Prob": 0.52, "EV": 0.95}],
+        stories_rows=[{"story_id": "NYK/SAS#0"}],
+    )
+    offers = data_module.load_current_offers()
+    assert offers[_FIT_COLS].isna().all().all()
+    assert offers["Projection"].tolist() == [26.4]
+
+
+def test_sim_legs_loader_reads_each_legs_values_and_their_mass(monkeypatch, tmp_path):
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    path = tmp_path / "current_sim_legs.parquet"
+    leg = {"League": "NFL", "Date": "2026-12-06", "Player": "J. Allen", "Stat": "passing yards"}
+    pd.DataFrame([leg | {"Values": [180.0, 240.0, 310.0], "Mass": [0.25, 0.5, 0.25]}]).to_parquet(
+        path
+    )
+    monkeypatch.setattr(data_module, "CURRENT_SIM_LEGS_PATH", path)
+    st.cache_data.clear()
+    legs = data_module.load_current_sim_legs()
+    assert legs[SIM_LEG_KEYS].to_dict("records") == [leg]
+    assert list(legs.at[0, "Values"]) == [180.0, 240.0, 310.0]
+    assert list(legs.at[0, "Mass"]) == [0.25, 0.5, 0.25]
+
+
+def test_sim_legs_loader_reads_no_legs_before_a_run_writes_them(monkeypatch, tmp_path):
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    monkeypatch.setattr(data_module, "CURRENT_SIM_LEGS_PATH", tmp_path / "current_sim_legs.parquet")
+    st.cache_data.clear()
+    assert data_module.load_current_sim_legs().empty
+
+
+def test_pillar_loaders_read_the_nightly_scores_and_calibration(monkeypatch, tmp_path):
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    scores = tmp_path / "pillar_scores.parquet"
+    calibration = tmp_path / "pillar_calibration.parquet"
+    pd.DataFrame(
+        [{"league": "NFL", "market": "all", "pillar": "Simulation", "metric": "brier"}]
+    ).to_parquet(scores)
+    pd.DataFrame(
+        [{"league": "NFL", "pillar": "Fit", "bin_lo": 0.5, "bin_hi": 0.6, "said": 0.55}]
+    ).to_parquet(calibration)
+    monkeypatch.setattr(data_module, "PILLAR_SCORES_PATH", scores)
+    monkeypatch.setattr(data_module, "PILLAR_CALIBRATION_PATH", calibration)
+    st.cache_data.clear()
+    assert data_module.load_pillar_scores()["pillar"].tolist() == ["Simulation"]
+    assert data_module.load_pillar_calibration()["said"].tolist() == [0.55]
+
+
+def test_before_the_nightly_job_runs_the_pillar_loaders_read_empty(monkeypatch, tmp_path):
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    monkeypatch.setattr(data_module, "PILLAR_SCORES_PATH", tmp_path / "pillar_scores.parquet")
+    monkeypatch.setattr(
+        data_module, "PILLAR_CALIBRATION_PATH", tmp_path / "pillar_calibration.parquet"
+    )
+    st.cache_data.clear()
+    assert data_module.load_pillar_scores().empty
+    assert data_module.load_pillar_calibration().empty
 
 
 def test_stories_loader_backfills_lead_columns(monkeypatch, tmp_path):

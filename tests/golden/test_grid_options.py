@@ -683,9 +683,10 @@ def test_market_display_labels_back_to_market_header() -> None:
 def test_board_grid_omits_team_opponent_kelly_date() -> None:
     """Board 14->10 (+Move at L1): Team/Opponent/Bet/Kelly/Date must never resurface as
     displayed grid columns — Match/Market/Platform/League already cover what a viewer needs
-    (Tonight lens covers the recency Date carried). Mirrors surfaces/board.py's own
-    MAIN_COLS + hidden-cols contract without executing the Streamlit script (importing
-    board.py runs the whole page against real snapshot data).
+    (Tonight lens covers the recency Date carried); the fit's mean wears the Projection
+    header, and Offer Row rides hidden. Mirrors surfaces/board.py's own MAIN_COLS +
+    hidden-cols contract without executing the Streamlit script (importing board.py runs the
+    whole page against real snapshot data).
     """
     main_cols = [
         "League",
@@ -694,7 +695,7 @@ def test_board_grid_omits_team_opponent_kelly_date() -> None:
         "Market Display",
         "Line",
         MOVE,
-        "Projection",
+        "Fit Mean",
         "Boost",
         "Fit Prob",
         "EV",
@@ -714,19 +715,19 @@ def test_board_grid_omits_team_opponent_kelly_date() -> None:
             "Date": ["2026-07-04", "2026-07-05"],
         }
     )
-    display_cols = [c for c in [*main_cols, "Bet", "Market", MOVE_SPARK] if c in df.columns]
-    grid_df = df[display_cols].rename(columns={"Market": "Market Slug"})
-    grid_df = grid_df.rename(columns=LABELS)
+    display_cols = [c for c in [*main_cols, "Bet", MOVE_SPARK] if c in df.columns]
+    grid_df = df[display_cols].assign(**{"Offer Row": df.index}).rename(columns=LABELS)
     options = build_themed_grid_options(
         grid_df,
-        numeric_cols=["Line", MOVE, "Boost"],
+        numeric_cols=["Line", MOVE, "Projection", "Boost"],
         arrow_col="Line",
         spark_col=MOVE,
         spark_svg_col=MOVE_SPARK,
-        hidden_cols=["Bet", "Market Slug", MOVE_SPARK],
+        hidden_cols=["Bet", MOVE_SPARK, "Offer Row"],
     )
     defs = _column_defs(options)
-    for dropped in ("Team", "Opponent", "Kelly", "Date"):
+    for dropped in ("Team", "Opponent", "Kelly", "Date", "Fit Mean"):
         assert dropped not in defs, f"{dropped} leaked into the Board grid's columnDefs"
-    assert "Match" in defs and "Market" in defs
+    assert "Match" in defs and "Market" in defs and "Projection" in defs
     assert defs[MOVE_SPARK]["hide"] is True and defs[MOVE].get("hide") is None
+    assert defs["Offer Row"]["hide"] is True

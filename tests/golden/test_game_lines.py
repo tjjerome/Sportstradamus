@@ -13,13 +13,14 @@ import importlib
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 _APP = Path("src/sportstradamus/dashboard/app.py").resolve()
 _LINES = [
-    row | {"Platform": "Underdog", "Game": "BOS/NYK"}
+    row | {"Platform": "Underdog", "Game": "BOS/NYK", "Fit Mean": np.nan}
     for row in json.loads(Path("tests/golden/fixtures/team_leg_records.json").read_text())
 ]
 _STRIP = {
@@ -52,6 +53,7 @@ def _player(name: str, team: str) -> dict:
         "Boost": 1.0,
         "Win Prob": 0.58,
         "Projection": 27.1,
+        "Fit Mean": 26.4,
         "Model EV": 1.07,
         "Market EV": 1.02,
         "Fit Prob": 0.52,

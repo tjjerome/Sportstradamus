@@ -7,6 +7,9 @@ alone, comes out in a different order.
 
 The Markets control composes with any lens: Players keeps the player rows, Teams the team,
 matchup and game lines, and Teams on a board with no line shows the "coming" scar instead.
+
+The grid's Projection is the fit's mean (``Fit Mean``), the one the deep dive draws, and a
+click opens the very offer clicked, read back by its hidden ``Offer Row``.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pyarrow as pa
+import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
@@ -41,6 +45,7 @@ _BASE = {
     "Boost": 1.0,
     "Win Prob": 0.55,
     "Projection": 23.456,
+    "Fit Mean": 21.987,
     "Market EV": 1.0,
     "Kelly": 0.0,
     "Star": 1.0,
@@ -61,10 +66,16 @@ def _offer(player: str, fit: float, ev: float, model_ev: float, *, pick: bool = 
 
 _OFFERS = [
     _offer("C. Unpriced", np.nan, np.nan, 1.20),
-    _offer("B. Pick", 0.50, 0.915, 1.10, pick=True) | {"Kelly": 0.05},
+    _offer("B. Pick", 0.50, 0.915, 1.10, pick=True) | {"Kelly": 0.05, "Fit Mean": np.nan},
     _offer("D. Unpriced", np.nan, np.nan, 0.90),
     _offer("A. Pick", 0.52, 0.95, 1.02, pick=True),
     _offer("E. Passed", 0.54, 0.99, 0.85),
+]
+
+# Two lines of one player's market on one app; the higher line's higher EV ranks it first.
+_TWO_LINES = [
+    _offer("A. Pick", 0.54, 0.99, 1.10, pick=True) | {"Line": 22.5},
+    _offer("A. Pick", 0.52, 0.95, 1.02, pick=True),
 ]
 
 # The fixture's team, matchup and game lines as the snapshot carries them, beside the
@@ -164,13 +175,18 @@ def test_legs_with_no_ev_list_after_the_ranked_legs_by_model_ev(monkeypatch, tmp
     assert not {"Model win %", "Model EV", "Model Edge"} & set(rows.columns)
 
 
-def test_board_shows_the_models_projection_between_the_line_and_the_payout(monkeypatch, tmp_path):
-    """The model's read is its projected stat, in the line's own units, not a second EV."""
+def test_board_projection_is_the_fits_mean_between_the_line_and_the_payout(monkeypatch, tmp_path):
+    """The projection is the fit's mean, in the line's own units, not a second EV and not the
+    model's own served mean; a row with no fit distribution reads "—"."""
     at = _board(monkeypatch, tmp_path)
     rows = _grid_rows(at)
-    assert rows["Projection"].tolist() == [23.46, 23.46]
+    assert list(rows.columns).count("Projection") == 1
+    assert rows["Projection"].iloc[0] == 21.99
+    assert np.isnan(rows["Projection"].iloc[1])
+    assert "Fit Mean" not in rows.columns
     order = list(rows.columns)
     assert order.index("Line") < order.index("Projection") < order.index("Boost")
+    assert "'—'" in _grid_defs(at)["Projection"]["valueFormatter"]
     assert "Model EV" not in [slider.label for slider in at.slider]
 
 
@@ -190,6 +206,30 @@ def test_a_picks_detail_leads_with_its_ev_and_carries_its_record(monkeypatch, tm
     assert not at.exception
     assert any(m.value.startswith("**EV 0.95** · Win 52%") for m in at.markdown)
     assert [c.value for c in at.caption].count("NBA even picks: 269 legs, +2.7%") == 2
+
+
+@pytest.mark.parametrize("as_returned", [float, str])
+def test_a_click_opens_the_offer_clicked_not_another_line_of_its_market(
+    monkeypatch, tmp_path, as_returned
+):
+    """A click on the lower of two lines of one player's market opens that line, with the EV
+    and Win % the board showed on its row, and offers that line to the slip. The grid hands
+    the hidden Offer Row back through JSON, which may not keep it an int."""
+    grid_module = importlib.import_module("sportstradamus.dashboard.components.grid")
+
+    def click_the_lower_line(df, **_):
+        return [
+            row | {"Offer Row": as_returned(row["Offer Row"])}
+            for row in df.loc[df["Line"] == 20.5].to_dict("records")
+        ]
+
+    monkeypatch.setattr(grid_module, "render_themed_grid", click_the_lower_line)
+    at = _board(monkeypatch, tmp_path, _TWO_LINES)
+    assert at.session_state["detail_stack"] == [1]
+    assert at.session_state["last_grid_key"] == 1
+    badges = [m.value for m in at.markdown if m.value.startswith("**EV ")]
+    assert len(badges) == 1 and badges[0].startswith("**EV 0.95** · Win 52%")
+    assert at.button(key="board_add_slip").label == "Add A. Pick Over 20.5 to slip"
 
 
 def test_the_markets_control_offers_all_players_or_teams(monkeypatch, tmp_path):
@@ -237,10 +277,10 @@ def test_teams_keeps_the_lines_and_players_hides_them(monkeypatch, tmp_path):
 
 
 def test_a_line_row_reads_its_label_and_a_matchup_line_cell_stays_blank(monkeypatch, tmp_path):
-    """The label is display-only: the row keeps its team code under Player, which the
-    selection and the slip match on, and its level rides hidden for the arrow renderer. A
-    matchup's stored line is the home team's handicap, so its Line cell shows nothing (its
-    label names the backed side's own line); its value stays for the sort."""
+    """The label is display-only: the row keeps its team code under Player, and its level
+    rides hidden for the arrow renderer. A matchup's stored line is the home team's handicap,
+    so its Line cell shows nothing (its label names the backed side's own line); its value
+    stays for the sort."""
     at = _markets(_board(monkeypatch, tmp_path, _MIXED), "Teams")
     rows = _grid_rows(at)
     assert rows["Player"].tolist() == ["BOS", "BOS", "BOS"]
@@ -259,7 +299,7 @@ def test_a_line_row_reads_its_label_and_a_matchup_line_cell_stays_blank(monkeypa
 
 
 def test_a_selected_line_adds_to_the_slip_under_its_label(monkeypatch, tmp_path):
-    """The grid hands back the row's own team code under Player, which the slip matches on."""
+    """The slip takes the row the grid hands back, its own team code under Player."""
     grid_module = importlib.import_module("sportstradamus.dashboard.components.grid")
     monkeypatch.setattr(
         grid_module,
