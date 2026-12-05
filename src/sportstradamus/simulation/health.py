@@ -82,16 +82,18 @@ def _facts(
 ) -> Facts:
     """What the plumbing checks read of a league, the league's own through its module."""
     module = simulation.LEAGUES[code]
-    columns = ["League", "Date", "Market Level", "Sim Prob"]
-    offers = read_parquet_safe(CURRENT_OFFERS_PATH).reindex(columns=columns)
+    offers = read_parquet_safe(CURRENT_OFFERS_PATH).reindex(
+        columns=["League", "Date", "Market Level", "Sim Prob"]
+    )
     current = (
         (offers["League"] == code)
         & (offers["Market Level"] == "player")
         & (pd.to_datetime(offers["Date"]) >= simulation.game_day(now))
     )
     failed = failures.recorded()
-    columns = ["time", "league", "setting", "group", "value", "at_bound"]
-    fits = read_parquet_safe(SIM_FITS_PATH).reindex(columns=columns)
+    fits = read_parquet_safe(SIM_FITS_PATH).reindex(
+        columns=["time", "league", "setting", "group", "value", "at_bound"]
+    )
     return Facts(
         now=now,
         failures=failed[failed["league"] == code],

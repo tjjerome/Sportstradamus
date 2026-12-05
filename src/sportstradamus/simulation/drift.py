@@ -51,6 +51,8 @@ LIMITS = {
     # Provisional until a walk-forward has set them.
     "team rate": Limit(0.05, 3.0, 60),
 }
+# The middle share of the simulated games each coverage check asks a result to fall in.
+POSTED_COVERAGE = 0.8
 GAME_COVERAGE = {"game 80% coverage": 0.8, "game 50% coverage": 0.5}
 # What each check's value says of its ``scope`` over its ``n`` rows.
 DETAILS = {
@@ -71,7 +73,7 @@ DETAILS = {
     "team games, in points: {value:+.2f}",
 }
 # The columns read of each replay frame; a frame that holds no rows may lack them.
-READ = {
+READ_COLUMNS = {
     "games": ["game_id", "Date", "book", "own", "posted_lines"],
     "posted": [
         "game_id", "Date", "market", "Line", "Result", "Odds", "P", "EV", "SUM_CDF", "SUM_PMF",
@@ -116,7 +118,7 @@ def drift(frames: Mapping[str, pd.DataFrame], end: pd.Timestamp) -> pd.DataFrame
 
 
 def newest_replays(frames: Mapping[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
-    """Each frame in ``READ``'s columns, a replayed game read as its newest logged replay.
+    """Each frame in ``READ_COLUMNS``, a replayed game read as its newest logged replay.
 
     What a replay wrote before it died, ahead of its log, counts for nothing. A walk's frames
     carry no stamp and are taken whole.
@@ -124,7 +126,7 @@ def newest_replays(frames: Mapping[str, pd.DataFrame]) -> dict[str, pd.DataFrame
     log = frames["games"].reindex(columns=["game_id", "replayed_at"])
     latest = log.groupby("game_id")["replayed_at"].max()
     held = {}
-    for name, columns in READ.items():
+    for name, columns in READ_COLUMNS.items():
         frame = frames.get(name, pd.DataFrame())
         if "replayed_at" in frame:
             frame = frame[frame["replayed_at"] == frame["game_id"].map(latest)]
@@ -161,9 +163,10 @@ def _posted_measures(posted: pd.DataFrame) -> dict[tuple[str, str], Measure]:
         error = rows["P"] - hit
         # ``Odds`` is the books' chance of the under.
         brier = error**2 - (1 - rows["Odds"] - hit) ** 2
+        inside = _inside(rows, POSTED_COVERAGE) - POSTED_COVERAGE
         measures |= {
             ("posted bias", market): _measure(error, dates, len(rows)),
-            ("posted 80% coverage", market): _measure(_inside(rows, 0.8) - 0.8, dates, len(rows)),
+            ("posted 80% coverage", market): _measure(inside, dates, len(rows)),
             ("posted Brier less book's", market): _measure(
                 brier, dates, int(rows["Odds"].notna().sum())
             ),

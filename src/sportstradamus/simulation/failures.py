@@ -1,11 +1,12 @@
 """The pillar's bulkhead, and its record of what failed behind it.
 
-Each league's step of a scoring run, of ``reflect`` and of the fill runs behind ``guarded``:
-a failure goes to the log and to ``helpers.io.SIM_FAILURES_PATH``, one row a failure, and
-costs the board and the other leagues nothing.
+Each league's step, whether of a scoring run, of ``reflect`` or of the history fill, runs
+behind ``guarded``: a failure goes to the log and to ``helpers.io.SIM_FAILURES_PATH``, one row
+a failure, and costs the board and the other leagues nothing.
 """
 
 from collections.abc import Callable
+from typing import TypeVar
 
 import pandas as pd
 
@@ -19,14 +20,18 @@ MESSAGE_CHARS = 500
 # What the record holds of each failure.
 COLUMNS = ["time", "league", "step", "kind", "message"]
 
+_R = TypeVar("_R")
+
 
 # Not an ...Error: the refit ran, and this is its verdict on the table it made.
 class RefitRefused(RuntimeError):  # noqa: N818
     """A new weekly table is not fit to take the place of the one held, which stays."""
 
 
-def guarded(step: Callable, code: str, *args):
-    """One league's ``step``; a failure is logged with its traceback, recorded, and returns None.
+def guarded(step: Callable[..., _R], code: str, *args) -> _R | None:
+    """One league's ``step``; a failure is logged and recorded, and returns None.
+
+    The log holds the failure's traceback, except for a missing file, which is a warning.
 
     Args:
         step: Run as ``step(code, *args)``; the record names it.

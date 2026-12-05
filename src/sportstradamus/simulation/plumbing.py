@@ -38,8 +38,8 @@ REPLAY_DUE_DAYS = 7
 UNPRICED_WATCH = 0.2
 # Days the weather history may trail the period store; every refit tops it up.
 WEATHER_WATCH_DAYS = 21
-# Refits running at an end of its range after which a setting wants its range looked at.
-BOUND_DEVELOPER_REFITS = 3
+# Refits running at an end of its range at which a setting is a watch, then a developer's.
+BOUND_WATCH_REFITS, BOUND_DEVELOPER_REFITS = 1, 3
 
 
 @dataclass(frozen=True)
@@ -292,7 +292,7 @@ def _setting_rows(facts: Facts) -> list[dict]:
             continue
         running = len(bound) - 1 - np.flatnonzero(~bound)[-1]
         scope = f"{setting} {group}".strip()
-        status, limit = "watch", 1
+        status, limit = "watch", BOUND_WATCH_REFITS
         if running >= BOUND_DEVELOPER_REFITS:
             status, limit = "developer", BOUND_DEVELOPER_REFITS
         detail = (
@@ -303,4 +303,4 @@ def _setting_rows(facts: Facts) -> list[dict]:
             _row(check, status, detail, scope=scope, value=running, limit=limit, n=len(mine))
         )
     detail = "No setting has come to rest at an end of its range."
-    return rows or [_row(check, "ok", detail, value=0, limit=1)]
+    return rows or [_row(check, "ok", detail, value=0, limit=BOUND_WATCH_REFITS)]

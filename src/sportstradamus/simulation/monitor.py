@@ -15,7 +15,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from sportstradamus import simulation
-from sportstradamus.helpers.archive import archive_market
+from sportstradamus.helpers.archive import Archive, archive_market
 from sportstradamus.helpers.io import SIM_REPLAY_DIR, _atomic_write_parquet, read_parquet_safe
 from sportstradamus.simulation import report, validate
 from sportstradamus.simulation.failures import guarded
@@ -39,7 +39,7 @@ TWO_PLAYERS = r" (?:\+|vs\.) "
 
 
 def replay_finished(
-    stats: Mapping[str, Stats], history: pd.DataFrame, archive, now: pd.Timestamp
+    stats: Mapping[str, Stats], history: pd.DataFrame, archive: Archive, now: pd.Timestamp
 ) -> None:
     """Replay every finished game not yet logged under the table layout serving it.
 
