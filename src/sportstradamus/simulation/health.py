@@ -23,7 +23,7 @@ from sportstradamus.helpers.io import (
 from sportstradamus.simulation import failures, monitor
 from sportstradamus.simulation.drift import ROW, drift
 from sportstradamus.simulation.failures import guarded
-from sportstradamus.simulation.inputs import listed_statuses
+from sportstradamus.simulation.inputs import Game, listed_statuses
 from sportstradamus.simulation.plumbing import Facts, plumbing
 from sportstradamus.stats.base import Stats
 
@@ -90,6 +90,8 @@ def _facts(
         & (offers["Market Level"] == "player")
         & (pd.to_datetime(offers["Date"]) >= simulation.game_day(now))
     )
+    # Read ahead of the failures, so a schedule that cannot be read is among tonight's.
+    games = guarded(_season_games, code, stat_data) or []
     failed = failures.recorded()
     fits = read_parquet_safe(SIM_FITS_PATH).reindex(
         columns=["time", "league", "setting", "group", "value", "at_bound"]
@@ -98,7 +100,7 @@ def _facts(
         now=now,
         failures=failed[failed["league"] == code],
         table=module.held_fit(),
-        games=module.games(stat_data),
+        games=games,
         stored=module.stored_games(),
         offers=offers[current],
         statuses=listed_statuses(code, now)["status"],
@@ -106,3 +108,14 @@ def _facts(
         replays=replays,
         fits=fits[fits["league"] == code],
     )
+
+
+def _season_games(code: str, stat_data: Stats) -> list[Game]:
+    """The league's games of the season.
+
+    A failed schedule fetch lists none rather than raising, so none is a failure here.
+    """
+    games = simulation.LEAGUES[code].games(stat_data)
+    if not games:
+        raise RuntimeError(f"the {code} season's schedule lists no game")
+    return games

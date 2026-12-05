@@ -223,7 +223,8 @@ yards in 2025 and 2026, on the narrow ranges of carries and the yardage markets 
 them (§8.6), and once on receptions in the 2025 playoffs; the game checks never passed
 `watch`.
 
-**Plumbing** (`plumbing.py`) judges the machinery:
+**Plumbing** (`plumbing.py`) judges the machinery. A season whose schedule cannot be read
+counts as a failed step.
 
 | Check | `watch` | `developer` |
 |---|---|---|

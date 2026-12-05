@@ -442,8 +442,27 @@ def test_a_sound_night_finds_nothing_wrong():
         ),
         # A refit that refused its own table needs someone at once.
         ([("refit_if_due", "RefitRefused", 20)], {"refit_if_due": "developer"}),
+        # A step run after the night's clock is read: last night's is under a day old.
+        (
+            [("replay_league", "KeyError", -0.2), ("replay_league", "KeyError", 23.8)],
+            {"replay_league": "developer"},
+        ),
+        # Every scoring run of one day alone.
+        (
+            [("stamp_league", "KeyError", hours) for hours in (6, 12, 18)],
+            {"stamp_league": "watch"},
+        ),
     ],
-    ids=["too-old", "once", "two-nights", "twice-a-night", "two-steps", "refused-refit"],
+    ids=[
+        "too-old",
+        "once",
+        "two-nights",
+        "twice-a-night",
+        "two-steps",
+        "refused-refit",
+        "two-nights-after-the-clock",
+        "one-days-scoring-runs",
+    ],
 )
 def test_a_failed_step_is_a_watch_and_a_persisting_one_or_a_refused_refit_a_developers(
     recorded, statuses
@@ -676,6 +695,20 @@ def test_a_nights_check_keeps_its_rows_and_names_what_needs_looking_at(season):
     later = health.check({"NFL": season.stats()}, NOW + DAY)
     assert pd.read_parquet(health.SIM_HEALTH_PATH)["checked_at"].nunique() == 2
     assert later.startswith("Simulation health: NFL")
+
+
+def test_a_season_with_no_schedule_is_recorded_as_a_failed_step(season, monkeypatch):
+    monkeypatch.setattr(season, "games", lambda stat_data: [])
+    # The record stamps a failure with the clock, as a night's own run would.
+    now = pd.Timestamp.now(tz="UTC").tz_localize(None)
+
+    line = health.check({"NFL": season.stats()}, now)
+
+    assert failures.recorded()["step"].tolist() == ["season_games"]
+    rows = pd.read_parquet(health.SIM_HEALTH_PATH)
+    assert judged(rows, "failures", "season_games")["status"] == "watch"
+    assert judged(rows, "period store")["status"] == "waiting"
+    assert "failures season_games" in line
 
 
 def test_a_night_checked_again_keeps_only_the_later_rows(season):

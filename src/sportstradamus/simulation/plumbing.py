@@ -18,8 +18,10 @@ from sportstradamus.simulation.inputs import Game
 
 # How far back the failure record is read: last night's run and the one before it.
 FAILURE_LOOKBACK = pd.Timedelta(hours=36)
-# One night's span: a step that failed in each of the last two keeps failing.
-NIGHT = pd.Timedelta(hours=24)
+# A failure this young is tonight's and one up to a day older is last night's, however the two
+# runs' clocks jitter: a step that failed on both sides keeps failing.
+TONIGHT = pd.Timedelta(hours=20)
+LAST_NIGHT = TONIGHT + pd.Timedelta(days=1)
 # Days the weekly table may leave stored games unread: its Wednesday refit missed once,
 # then twice.
 TABLE_WATCH_DAYS, TABLE_DEVELOPER_DAYS = 9, 16
@@ -50,7 +52,7 @@ class Facts:
         now: Naive UTC.
         failures: The league's rows of ``failures.recorded``.
         table: What its weekly table says of its fit (``held_fit``), or None.
-        games: Its season's games.
+        games: Its season's games; none where no schedule was read.
         stored: ``stored_games``.
         offers: Its current player offers of games from today on, with their ``Sim Prob``.
         statuses: Each listed player's status on its newest injury report capture.
@@ -129,7 +131,7 @@ def _failure_rows(facts: Facts) -> list[dict]:
     rows = []
     for step, mine in recent.groupby("step"):
         age = facts.now - failed.loc[failed["step"] == step, "time"]
-        kept_on = (age <= NIGHT).any() and ((age > NIGHT) & (age <= 2 * NIGHT)).any()
+        kept_on = (age <= TONIGHT).any() and ((age > TONIGHT) & (age <= LAST_NIGHT)).any()
         refused = (mine["kind"] == RefitRefused.__name__).any()
         last = mine.sort_values("time").iloc[-1]
         detail = (
@@ -165,6 +167,9 @@ def _table_row(facts: Facts, today: pd.Timestamp) -> dict:
 
 def _store_row(facts: Facts, today: pd.Timestamp) -> dict:
     """How long the oldest finished game missing from the period store has been over."""
+    if not facts.games:
+        detail = "No schedule was read to check the period store against."
+        return _row("period store", "waiting", detail, limit=MISSING_WATCH_DAYS)
     held = set(facts.stored["game_id"])
     missing = [game for game in facts.games if game.date < today and game.game_id not in held]
     if not missing:
