@@ -539,6 +539,52 @@ def test_the_fit_reads_a_half_life_and_a_prior_for_every_share_and_multiplier(ra
     assert set(rates["same_position"]) == set(SHARES.values())
 
 
+def test_a_tables_settings_mark_each_fitted_value_that_ran_to_an_end_of_its_search():
+    low, high = PRIOR_RANGE
+    rates = {
+        "half_life": {"usage": HALF_LIVES[0], "skill": HALF_LIVES[-1], "team": 8.0},
+        # Two inside 1 % of an end of the search, by ratio, and two just outside it.
+        "prior": {"a": low * 1.009, "b": low * 1.011, "c": high / 1.009, "d": high / 1.011},
+        "share": {"targets": {"other": 0.1}},
+        # No game at all is a real answer for a change; the longest tried may not be.
+        "stale": {"new_season": STALE_GAMES[0], "new_team": STALE_GAMES[-1]},
+        "same_position": {"targets": 0.2, "red zone targets": 199.0, "designed carries": 3.0},
+        "home_edge": 0.0,
+        "book_weight": 0.5,
+        "play_share": {"listed": {"Doubtful": 0.0}, "unlisted": [0.9], "last_game": [0.9]},
+        "weather": {"level": 0.0, "gale": -0.02},
+    }
+
+    settings = priors.fitted_settings(rates)
+
+    assert list(settings.columns) == ["setting", "group", "value", "at_bound"]
+    assert settings["value"].dtype == float and settings["at_bound"].dtype == bool
+    assert {
+        (row.setting, row.group): (row.value, row.at_bound) for row in settings.itertuples()
+    } == {
+        ("half_life", "usage"): (HALF_LIVES[0], True),
+        ("half_life", "skill"): (HALF_LIVES[-1], True),
+        ("half_life", "team"): (8.0, False),
+        ("prior", "a"): (low * 1.009, True),
+        ("prior", "b"): (low * 1.011, False),
+        ("prior", "c"): (high / 1.009, True),
+        ("prior", "d"): (high / 1.011, False),
+        ("stale", "new_season"): (STALE_GAMES[0], False),
+        ("stale", "new_team"): (STALE_GAMES[-1], True),
+        ("same_position", "targets"): (0.2, True),
+        ("same_position", "red zone targets"): (199.0, True),
+        ("same_position", "designed carries"): (3.0, False),
+        ("home_edge", ""): (0.0, False),
+        ("book_weight", ""): (0.5, False),
+        ("play_share", "Doubtful"): (0.0, False),
+        ("weather", "level"): (0.0, False),
+        ("weather", "gale"): (-0.02, False),
+    }
+    for weight in (0.9992, 0.0008):
+        book = priors.fitted_settings(rates | {"book_weight": weight}).set_index("setting")
+        assert book.loc["book_weight", "at_bound"], weight
+
+
 def test_a_fitted_share_keeps_the_unlisted_part_and_ranks_the_positions(history, rates):
     share = rates["share"]["targets"]
 

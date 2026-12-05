@@ -59,6 +59,10 @@ _FIRST_PRIOR = 10.0
 # a sitting player's share passing mostly to other groups to nearly all of it staying in his.
 _SAME_GROUP_RANGE = (0.2, 200.0)
 _FIRST_SAME_GROUP = 3.0
+# A fitted prior or weight within this ratio of an end of its search has run out of it.
+_AT_END = 1.01
+# A book weight this near 0 or 1 sits at that end.
+_BOOK_WEIGHT_END = 0.001
 # The position groups a sitting player's share of each stat passes among, as the engine
 # passes it (``pregame.draw_pregame``).
 _GROUPS = {
@@ -144,6 +148,48 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp) -> dict:
         "stale": {"new_season": new_season, "new_team": new_team},
         "same_position": {stat: shares[stat][2] for stat in SHARED},
     }
+
+
+def fitted_settings(rates: dict) -> pd.DataFrame:
+    """The settings a weekly table's fits chose.
+
+    Args:
+        rates: The table's ``league`` rates.
+
+    Returns:
+        ``setting``; ``group``, the family, prior, change, stat, report status or weather
+        term it was fitted for, "" where the league has one; ``value``; and ``at_bound``,
+        whether it ran to an end of the range it was searched in. The home edge, the play
+        shares and the weather's pulls are searched in none.
+    """
+    chosen = {
+        "half_life": rates["half_life"],
+        "prior": rates["prior"],
+        "stale": rates["stale"],
+        "same_position": rates["same_position"],
+        "home_edge": {"": rates["home_edge"]},
+        "book_weight": {"": rates["book_weight"]},
+        "play_share": rates["play_share"]["listed"],
+        "weather": rates["weather"],
+    }
+    ran_out = {
+        "half_life": lambda games: games in (min(HALF_LIVES), max(HALF_LIVES)),
+        "prior": lambda prior: _at_end(prior, PRIOR_RANGE),
+        # A change worth no game at all is a real answer.
+        "stale": lambda games: games == max(STALE_GAMES),
+        "same_position": lambda weight: _at_end(weight, _SAME_GROUP_RANGE),
+        "book_weight": lambda weight: not _BOOK_WEIGHT_END < weight < 1 - _BOOK_WEIGHT_END,
+    }
+    rows = [
+        (setting, group, float(value), setting in ran_out and ran_out[setting](value))
+        for setting, values in chosen.items()
+        for group, value in values.items()
+    ]
+    return pd.DataFrame(rows, columns=["setting", "group", "value", "at_bound"])
+
+
+def _at_end(value: float, span: tuple[float, float]) -> bool:
+    return value <= span[0] * _AT_END or value >= span[1] / _AT_END
 
 
 def _best(options: tuple[float, ...], fits_at: Callable[[float], Fits]) -> tuple[float, Fits]:
