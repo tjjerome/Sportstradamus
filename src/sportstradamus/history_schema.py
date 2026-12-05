@@ -63,7 +63,8 @@ OFFER_LEVEL_COLS = [
 # Decision-time context: what the scorer saw when it chose the side. Research reads it
 # back from history; reporting reads only the columns whose comment names the reader.
 # Offer-level, NaN on rows written before the column existed, and never backfilled except
-# the EV stamp's Book columns, which book_stamp.fill_history fills on rows no run stamped.
+# the EV stamp's Book and Sim columns, which book_stamp.fill_history and simulation.fill_history
+# fill on rows no run stamped.
 DECISION_COLS = [
     # One UTC stamp per prophecize run, so a row joins the archive state that run saw. A
     # row is the last scoring whose board went out before its game
