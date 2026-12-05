@@ -119,8 +119,8 @@ def due(stat_data: Stats, now: pd.Timestamp) -> str | None:
         return "no table yet"
     if fitted["layout"] != TABLE_LAYOUT:
         return f"its layout is {fitted['layout']}, this code's {TABLE_LAYOUT}"
-    week = now.normalize() - pd.Timedelta(days=(now.weekday() - REFIT_WEEKDAY) % 7)
-    if pd.Timestamp(fitted["fitted_at"]) >= week:
+    fell_due = now.normalize() - pd.Timedelta(days=(now.weekday() - REFIT_WEEKDAY) % 7)
+    if pd.Timestamp(fitted["fitted_at"]) >= fell_due:
         return None
     newest = load_history(*usage.read_store(), stat_data.gamelog).players["game_date"].max()
     if newest <= pd.Timestamp(fitted["through"]):
@@ -259,9 +259,8 @@ def fit_tables(
     # The pilots the edge is read off are run at none.
     rates["home_edge"] = 0.0
     league = League(history=history, tables=compile_tables(plays), rates=rates)
-    pilot_fits, own_miss = _strength_fits(
-        league, lines, float(np.log(by_side[True] / by_side[False]) / 2)
-    )
+    gap = float(np.log(by_side[True] / by_side[False]) / 2)
+    pilot_fits, own_miss = _strength_fits(league, lines, gap)
     rates |= pilot_fits
     return {
         "fitted": {

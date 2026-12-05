@@ -348,7 +348,9 @@ def weather_history(
     leagues: tuple[str, ...], seasons: tuple[int, ...], max_cost: float, dry_run: bool
 ) -> None:
     """Store the archived pre-game forecast of NFL and MLB games already played."""
+    leagues = leagues or _LEAGUES
     if dry_run:
-        _echo_plan(*_planned(leagues or _LEAGUES, seasons)[1:])
+        _, plan, domes = _planned(leagues, seasons)
+        _echo_plan(plan, domes)
         return
-    click.echo(backfill(leagues or _LEAGUES, seasons, max_cost))
+    click.echo(backfill(leagues, seasons, max_cost))

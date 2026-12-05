@@ -138,7 +138,7 @@ INJURY_CAPTURE_DIR = _RUNTIME_DIR / "injuries"
 SIM_DRAWS_DIR = _RUNTIME_DIR / "sim_draws"
 # The simulation's record of itself (docs/simulation.md): each step that failed (the last 90
 # days), the settings each weekly refit chose, the finished games replayed on the table then
-# serving, and the health checks of the last night, which Lab Diagnostics draws.
+# serving, and every night's health checks, for Lab Diagnostics to draw.
 SIM_FAILURES_PATH = _RUNTIME_DIR / "sim_failures.parquet"
 SIM_FITS_PATH = _RUNTIME_DIR / "sim_fits.parquet"
 SIM_REPLAY_DIR = _RUNTIME_DIR / "sim_replay"
