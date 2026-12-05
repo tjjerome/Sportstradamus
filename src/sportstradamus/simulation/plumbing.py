@@ -16,7 +16,7 @@ from sportstradamus.simulation.drift import ROW, in_window, newest_replays
 from sportstradamus.simulation.failures import RefitRefused
 from sportstradamus.simulation.inputs import Game
 
-# How far back the failure record is read: last night's run and the one before it.
+# How recent a failure must be for its step to be listed: tonight's run and last night's.
 FAILURE_LOOKBACK = pd.Timedelta(hours=36)
 # A failure this young is tonight's and one up to a day older is last night's, however the two
 # runs' clocks jitter: a step that failed on both sides keeps failing.

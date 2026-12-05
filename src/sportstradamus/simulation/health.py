@@ -113,7 +113,7 @@ def _facts(
 def _season_games(code: str, stat_data: Stats) -> list[Game]:
     """The league's games of the season.
 
-    A failed schedule fetch lists none rather than raising, so none is a failure here.
+    A failed schedule fetch lists no game rather than raising, so an empty list raises here.
     """
     games = simulation.LEAGUES[code].games(stat_data)
     if not games:
