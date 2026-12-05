@@ -34,7 +34,7 @@ from scipy.optimize import brentq
 from scipy.special import logit
 
 from sportstradamus.blend import live_fit
-from sportstradamus.helpers.distributions import apply_cdf_recal, predictive_cdf
+from sportstradamus.helpers.distributions import apply_cdf_recal, ev_ceiling, predictive_cdf
 from sportstradamus.helpers.io import SIM_LEG_KEYS
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 
@@ -117,10 +117,12 @@ def _shapes(row: Record) -> tuple[Shape | None, Shape | None]:
 
     The served model's base mean is its ``Projection`` before the gate. Either is None where
     the offer lacks it: the first on a book-fallback row, which served no model, the second
-    where the books gave no price.
+    where the books gave no price or their read stopped at ``ev_ceiling``.
     """
     book = None
-    if pd.notna(row["Book Base Mean"]):
+    # A read at get_ev's ceiling is a bound on the books' price, not their mean: a hurdle cell's
+    # gate above their zero chance stops it there, on a tail no book priced.
+    if pd.notna(row["Book Base Mean"]) and row["Book Base Mean"] < ev_ceiling(row["Line"]):
         book = (
             row["Dist"],
             row["Book Base Mean"],

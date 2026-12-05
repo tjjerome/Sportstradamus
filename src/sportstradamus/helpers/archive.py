@@ -47,9 +47,9 @@ import pandas as pd
 from sportstradamus.helpers.book_levelling import level_book_rows
 from sportstradamus.helpers.config import book_gate, book_weights, stat_cv, stat_dist, stat_map
 from sportstradamus.helpers.distributions import (
-    SN_MAX_MEAN_FACTOR,
     UNDERDOG_BOOST_BASELINE,
     dfs_boost_probs,
+    ev_ceiling,
     get_ev,
 )
 from sportstradamus.helpers.text import remove_accents
@@ -1351,7 +1351,7 @@ class Archive:
             # 10x line and deliberately spares 5x, so the placeholder rode into the served
             # blend. Storing NULL drops the platform from _weighted_book_ev instead; the quote
             # and the line beside it are untouched and still carry the entry.
-            clamped = ev >= max(SN_MAX_MEAN_FACTOR * line, 1.0)
+            clamped = ev >= ev_ceiling(line)
             self._stage_book_ev(
                 league,
                 market,

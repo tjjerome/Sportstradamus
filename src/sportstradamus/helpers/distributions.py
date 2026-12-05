@@ -516,6 +516,15 @@ def skewnorm_crps(y, loc, scale, alpha, gate=None) -> np.ndarray:
     return np.sum((cdf - indicator) ** 2, axis=0) * dx
 
 
+def ev_ceiling(line: float) -> float:
+    """The mean ``get_ev`` stops at for ``line``: a mean there is a bound on the price, not its mean.
+
+    A price no mean up to the cap reproduces (a hurdle cell's gate above the books' zero
+    chance, or a family too tight for an extreme price) inverts to exactly this value.
+    """
+    return max(SN_MAX_MEAN_FACTOR * float(line), 1.0)
+
+
 def get_ev(
     line, under, cv=1, dist="SkewNormal", gate=None, skew_alpha=None, sigma=None, phi=None, r=None
 ):
@@ -573,7 +582,7 @@ def get_ev(
         )
 
     lo = 1e-6
-    hi = max(SN_MAX_MEAN_FACTOR * float(line), 1.0)
+    hi = ev_ceiling(line)
     p_lo, p_hi = p_under(lo), p_under(hi)
     if p_lo <= p_hi:  # non-monotone bracket (e.g. a negative line) — no inversion
         return float(line)

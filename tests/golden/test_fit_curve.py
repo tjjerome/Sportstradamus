@@ -8,7 +8,7 @@ import pytest
 from scipy.stats import gamma, nbinom
 
 from sportstradamus.blend import fit_curve, live_fit
-from sportstradamus.helpers.distributions import apply_cdf_recal, predictive_cdf
+from sportstradamus.helpers.distributions import apply_cdf_recal, ev_ceiling, predictive_cdf
 from sportstradamus.helpers.io import SIM_LEG_KEYS
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 from sportstradamus.simulation import run
@@ -167,6 +167,18 @@ def test_the_book_leg_reads_the_book_columns_and_the_bins_hold_its_mass(model, b
     np.testing.assert_allclose(curve.book, _binned(cdf), atol=1e-12)
     assert cdf[0] < missing
     assert cdf[-1] > 1 - missing
+
+
+@pytest.mark.parametrize(("base_mean", "has_leg"), [(ev_ceiling(0.5), False), (2.4, True)])
+def test_a_book_read_at_get_evs_ceiling_is_no_leg(base_mean, has_leg):
+    # A hurdle cell's gate above the books' zero chance clamps their read at the cap: a bound,
+    # not their mean, so the model takes the books' share.
+    columns = {"Model Param": 40.0, "Book Base Mean": base_mean, "Book Gate": 0.85}
+    row = _row(Dist="ZINB", Line=0.5, Projection=0.6, Gate=0.6, **columns, **{"Fit Prob": 0.4})
+    curve = fit_curve.curve(row, None)
+
+    assert curve.book.any() == has_leg
+    assert (curve.shares.book > 0) == has_leg
 
 
 def test_a_gamma_legs_bins_reach_its_own_spread():
