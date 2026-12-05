@@ -135,17 +135,14 @@ def _banner(tonight: pd.DataFrame) -> None:
 
 
 def _named(row) -> str:
-    """A check as the banner lists it: its name, its value against its limit where it holds
-    one, and its sentence.
+    """A check as the banner lists it: its name and its sentence, which follows its value
+    against its limit for a plumbing check that holds one (a drift sentence says both).
 
     ``row`` is a row of the checks as ``itertuples`` yields it.
     """
-    if np.isnan(row.value):
-        against = ""
-    elif row.family == "plumbing":
+    against = ""
+    if row.family == "plumbing" and not np.isnan(row.value):
         against = f"{row.value:.3g} against a limit of {row.limit:g}. "
-    else:
-        against = f"{row.value:+.3f} against a limit of ±{row.limit:g}. "
     return f"- **{_as_text(_check_name(row))}**: {against}{_as_text(row.detail)}"
 
 

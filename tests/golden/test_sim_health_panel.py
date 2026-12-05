@@ -214,9 +214,10 @@ def test_a_developer_check_turns_the_banner_red_and_names_each_one(monkeypatch, 
     (banner,) = at.error
     assert banner.icon == ":material/error:"
     assert banner.value.startswith("**Needs a developer**")
+    # A drift check's sentence holds its value and limit; a plumbing one's does not.
     assert (
-        "- **NFL · posted bias (carries)**: +0.107 against a limit of ±0.04. "
-        "Carries went over less often than said, as it was a week ago."
+        "- **NFL · posted bias (carries)**: Carries went over less often than said, as it was "
+        "a week ago."
     ) in banner.value
     assert (
         "- **NFL · offers priced**: 0 against a limit of 0.1. "
@@ -233,9 +234,7 @@ def test_a_watch_is_the_banner_when_nothing_needs_a_developer(monkeypatch, tmp_p
     at = _page(monkeypatch, tmp_path, pd.DataFrame(rows))
     (banner,) = _warnings(at)
     assert banner.startswith("**Watch**")
-    assert "- **NFL · team rate (sack rate)**: -0.105 against a limit of ±0.05. Sacks run low." in (
-        banner
-    )
+    assert "- **NFL · team rate (sack rate)**: Sacks run low." in banner
     assert "receptions" not in banner
     assert not at.error
     assert not at.success
