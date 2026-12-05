@@ -439,18 +439,6 @@ def _dp_ppf(q, mu, phi):
     return grid[idx]
 
 
-def dp_pmf_curve(xs, ev, phi):
-    """DP pmf on an integer grid for one ``(exact mean, phi)`` pair.
-
-    Chart/diagnostic surface: inverts the mean once, then evaluates the
-    normalized pmf at each ``xs``.
-    """
-    mu = _dp_mu_from_mean(np.array([float(ev)]), np.array([float(phi)]))[0]
-    n = len(xs)
-    _, pmf = _dp_cdf_pmf(np.asarray(xs, dtype=float), np.full(n, mu), np.full(n, float(phi)))
-    return pmf
-
-
 def dp_crps(y, mu, phi) -> np.ndarray:
     """Per-row CRPS of a Double Poisson predictive: ``Σ_k (F(k) − 1{y≤k})²``.
 
@@ -996,8 +984,8 @@ def resolve_std(projection_std: float | None, ev: float, cv: float) -> float:
     Prefers the model's ``Projection STD``; book-fallback offers carry none, so it falls
     back to the CV-implied ``ev * cv`` (``cv`` is always present), then
     ``ev * _FALLBACK_CV``. The NaN guard matters: ``NaN or default`` keeps the NaN (NaN is
-    truthy), which would blank the deep-dive curve's x-range and every fair line the
-    line-movement snapshot scales by this spread.
+    truthy), which would blank every fair line the line-movement snapshot scales by this
+    spread.
     """
     if pd.notna(projection_std) and projection_std > 0:
         return float(projection_std)

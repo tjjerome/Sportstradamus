@@ -3,37 +3,22 @@
 import altair as alt
 import numpy as np
 import pandas as pd
-from scipy import stats
 
 from sportstradamus.dashboard.data import load_gamelog
 from sportstradamus.dashboard.theme import GOLD, GRAY, GREEN, RED
-from sportstradamus.helpers.distributions import apply_cdf_recal, dp_pmf_curve
-
-# Distribution families, mirrored from the prediction pipeline.
-_CONTINUOUS = ("Gamma", "ZAGamma", "SkewNormal")
-_ZERO_INFLATED = ("ZAGamma", "ZINB")
-
-# Offer columns -> distribution-parameter names the curve builders read.
-DIST_PARAM_COLS = {
-    "Model R": "r",
-    "Model Alpha": "alpha",
-    "Model Sigma": "sigma",
-    "Model Skew": "skew_alpha",
-    "Model Phi": "phi",
-    "Gate": "gate",
-}
 
 # A value on the line is a push: the stake comes back, so the game is neither an Over nor an
 # Under and both charts draw it in the neutral gray, not a settled side's green or red. The
 # split keys off position against the line, so a color legend would be chart junk (mockup rev 3).
-_SIDE_COLOR = alt.Color(
+SIDE_COLOR = alt.Color(
     "Side:N",
     scale=alt.Scale(domain=["Over", "Under", "Push"], range=[GREEN, RED, GRAY]),
     legend=None,
 )
 
 
-def _side(values, line: float) -> np.ndarray:
+def side(values, line: float) -> np.ndarray:
+    """Each value's side of ``line``, the ``SIDE_COLOR`` domain: a value on it pushes."""
     return np.select([values > line, values < line], ["Over", "Under"], "Push")
 
 
@@ -56,7 +41,7 @@ def history_chart(df: pd.DataFrame, line: float) -> alt.Chart:
 
     ``df`` must have columns ``Label`` (ordered x-axis string), ``StatValue`` (y) and
     ``Side`` (``"Over"`` / ``"Under"`` / ``"Push"``, each value read against the line by
-    :func:`_side`). The most-recent game should be last so the bars read left-to-right
+    :func:`side`). The most-recent game should be last so the bars read left-to-right
     chronologically. Bars over the line read green, under it red and a push gray; the
     white dashed rule sits in front, gold-tagged with its value.
     """
@@ -66,7 +51,7 @@ def history_chart(df: pd.DataFrame, line: float) -> alt.Chart:
         .encode(
             x=alt.X("Label:N", sort=None, title="", axis=alt.Axis(labelAngle=-40)),
             y=alt.Y("StatValue:Q", title=""),
-            color=_SIDE_COLOR,
+            color=SIDE_COLOR,
             tooltip=["Label:N", "StatValue:Q"],
         )
     )
@@ -80,160 +65,6 @@ def history_chart(df: pd.DataFrame, line: float) -> alt.Chart:
         .encode(x=alt.X("Label:N", sort=None), y="Line:Q", text="tag:N")
     )
     return bars + app_line_rule(line, "y") + tag
-
-
-def _recal_density(xs: np.ndarray, cdf: np.ndarray, recal_blob: dict) -> np.ndarray:
-    """Density of the recalibrated predictive ``g∘F`` on ``xs``: ``d/dx g(F(x))``.
-
-    A ``cdf_recal_isotonic`` cell serves ``F*(x) = g(F(x))``, so the honest curve is
-    the numerical gradient of that warp — not the raw parametric density. Finite
-    differences on the piecewise-linear ``g`` can dip slightly negative; clip so the
-    over/under area shades cleanly.
-    """
-    return np.clip(np.gradient(apply_cdf_recal(recal_blob, cdf), xs), 0.0, None)
-
-
-def _continuous_curve(
-    dist: str, ev: float, std: float, params: dict, recal_blob: dict | None = None
-) -> tuple[np.ndarray, np.ndarray]:
-    xs = np.linspace(max(0.0, ev - 4 * std), ev + 4 * std, 300)
-    if dist == "SkewNormal":
-        sigma = params.get("sigma")
-        if not sigma or sigma <= 0:
-            sigma = ev * 0.3
-        skew = params.get("skew_alpha") or 0
-        pdf = stats.skewnorm.pdf(xs, skew, loc=ev, scale=sigma)
-        cdf = stats.skewnorm.cdf(xs, skew, loc=ev, scale=sigma)
-    else:
-        alpha = params.get("alpha")
-        if not alpha or alpha <= 0:
-            raise ValueError(f"{dist} requires Model Alpha > 0")
-        # gate is 0 for plain Gamma, so (1 - gate) collapses to the un-inflated curve.
-        gate = params.get("gate") or 0
-        pdf = (1 - gate) * stats.gamma.pdf(xs, alpha, scale=ev / alpha)
-        cdf = gate + (1 - gate) * stats.gamma.cdf(xs, alpha, scale=ev / alpha)
-    if recal_blob is not None:
-        return xs, _recal_density(xs, cdf, recal_blob)
-    return xs, pdf
-
-
-def _base_pmf(dist: str, xs: np.ndarray, ev: float, params: dict) -> np.ndarray:
-    """Raw predictive PMF on the integer grid ``xs`` for a discrete family."""
-    if dist == "Poisson":
-        return stats.poisson.pmf(xs, ev)
-    if dist == "DPO":
-        phi = params.get("phi")
-        if not phi or phi <= 0:
-            raise ValueError("DPO requires Model Phi > 0")
-        return dp_pmf_curve(xs, ev, phi)
-    if dist not in ("NegBin", "ZINB"):
-        raise ValueError(f"Unknown discrete dist: {dist}")
-    r = params.get("r")
-    if not r or r <= 0:
-        raise ValueError(f"{dist} requires Model R > 0")
-    pmf = stats.nbinom.pmf(xs, r, r / (r + ev))
-    if dist == "ZINB":
-        gate = params.get("gate") or 0
-        pmf = np.where(xs == 0, gate + (1 - gate) * pmf, (1 - gate) * pmf)
-    return pmf
-
-
-def _discrete_curve(
-    dist: str, ev: float, std: float, params: dict, recal_blob: dict | None = None
-) -> tuple[np.ndarray, np.ndarray]:
-    hi = int(np.ceil(ev + 4 * std)) + 1
-    xs = np.arange(0, hi + 1, dtype=int)
-    pmf = _base_pmf(dist, xs, ev, params)
-    if recal_blob is not None:
-        # Recalibrated bin masses g(F(k)) − g(F(k−1)); F is the running pmf sum.
-        warped = apply_cdf_recal(recal_blob, np.cumsum(pmf))
-        pmf = np.clip(np.diff(warped, prepend=0.0), 0.0, None)
-    return xs, pmf
-
-
-def distribution_frame(
-    dist: str, ev: float, std: float, params: dict, line: float, recal_blob: dict | None = None
-):
-    is_continuous = dist in _CONTINUOUS
-    if is_continuous:
-        xs, vals = _continuous_curve(dist, ev, std, params, recal_blob)
-        y_title = "Density"
-    else:
-        xs, vals = _discrete_curve(dist, ev, std, params, recal_blob)
-        y_title = "Probability"
-    df_pdf = pd.DataFrame({"x": xs, "P": vals, "Side": _side(xs, line)})
-    return df_pdf, y_title, is_continuous
-
-
-def _projection_overlay(df_pdf: pd.DataFrame, projection: float) -> tuple[alt.Chart, alt.Chart]:
-    """A dot at the model mean (sitting on its own density) plus a numeric label.
-
-    Not a rule — the projection is a point estimate, distinct from the two vertical
-    book lines. Its height interpolates the curve so the dot rides the distribution.
-    Returned as two charts (not pre-layered) so the caller's ``+`` keeps a flat layer
-    list rather than nesting a sub-LayerChart.
-    """
-    y_at = float(np.interp(projection, df_pdf["x"], df_pdf["P"]))
-    pt = pd.DataFrame({"x": [projection], "P": [y_at], "label": [f"{projection:.1f}"]})
-    dot = (
-        alt.Chart(pt)
-        .mark_point(filled=True, size=90, color=GOLD, shape="diamond")
-        .encode(x="x:Q", y="P:Q")
-    )
-    label = (
-        alt.Chart(pt)
-        .mark_text(dy=-12, color=GOLD, fontWeight="bold")
-        .encode(x="x:Q", y="P:Q", text="label:N")
-    )
-    return dot, label
-
-
-def distribution_chart(
-    df_pdf: pd.DataFrame,
-    is_continuous: bool,
-    line: float,
-    market: str,
-    y_title: str,
-    projection: float | None = None,
-    consensus_line: float | None = None,
-) -> alt.Chart:
-    if is_continuous:
-        x_enc = alt.X("x:Q", title=market)
-        y_enc = alt.Y("P:Q", title=y_title)
-        chart = alt.layer(
-            alt.Chart(df_pdf)
-            .mark_area(opacity=0.3)
-            .encode(x=x_enc, y=y_enc, color=_SIDE_COLOR, tooltip=["x:Q", "P:Q", "Side:N"]),
-            alt.Chart(df_pdf).mark_line(strokeWidth=2).encode(x=x_enc, y=y_enc, color=_SIDE_COLOR),
-        )
-    else:
-        # Discrete: touching bars via explicit half-integer boundaries.
-        df_pdf["x_start"] = df_pdf["x"] - 0.5
-        df_pdf["x_end"] = df_pdf["x"] + 0.5
-        chart = (
-            alt.Chart(df_pdf)
-            .mark_rect(stroke="#444", strokeWidth=1)
-            .encode(
-                x=alt.X("x_start:Q", title=market, axis=alt.Axis(tickMinStep=1)),
-                x2="x_end:Q",
-                y=alt.Y("P:Q", title=y_title),
-                color=_SIDE_COLOR,
-                tooltip=["x:Q", "P:Q", "Side:N"],
-            )
-        )
-    chart = chart + app_line_rule(line, "x")
-    # Consensus market line: solid GRAY rule, distinct from the white dashed app line,
-    # and carrying no color encoding so it never re-splits the over/under shading.
-    if consensus_line is not None and not pd.isna(consensus_line):
-        chart = chart + (
-            alt.Chart(pd.DataFrame({"Consensus": [consensus_line]}))
-            .mark_rule(color=GRAY, strokeWidth=2)
-            .encode(x="Consensus:Q")
-        )
-    if projection is not None and not pd.isna(projection):
-        dot, label = _projection_overlay(df_pdf, projection)
-        chart = chart + dot + label
-    return chart
 
 
 def _has_cols(df: pd.DataFrame, *cols: str | None) -> bool:
@@ -253,7 +84,7 @@ def _history_frame(label_vals, stat_vals, line, opp_vals) -> pd.DataFrame:
         {
             "Label": label_vals,
             "StatValue": stat_vals,
-            "Side": _side(stat_vals, line),
+            "Side": side(stat_vals, line),
             "Opponent": opp_vals,
         }
     )

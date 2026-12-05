@@ -190,8 +190,8 @@ def test_cdf_recal_warps_served_win_prob_end_to_end(tmp_path, monkeypatch):
     assert not np.allclose(warp_over[interior], base_over[interior], atol=1e-3)
 
     # The map itself is persisted on every offer so the dashboard can redraw the served
-    # g∘F (deep_dive_charts renders the recalibrated distribution, not the raw parametric
-    # one). A no-blob cell carries null — the raw curve is exact there.
+    # g∘F (fit_curve bins the model's leg through it, not the raw parametric CDF). A no-blob
+    # cell carries null — the raw curve is exact there.
     assert warped["Model PIT Recal"].notna().all()
     assert json.loads(warped["Model PIT Recal"].iloc[0]) == blob
     assert base["Model PIT Recal"].isna().all()

@@ -5,8 +5,9 @@ player + market, side line, EV badge, gold rule), a pick's record line, the mode
 (the per-offer ``Why``), a one-line game-context strip, and six tabs (History, Model, Comps,
 Other stats, Correlated, Movement). The Comps / Other-stats tabs read the
 ``current_offer_details`` sidecar prerendered at ``prophecize`` time so the server never
-recomputes them live; the Movement tab reads the ``current_line_movement`` snapshot,
-matched on Platform too, because each app moves its own line. A team, matchup or game
+recomputes them live; the Model tab draws the fit's distribution from the row and the offer's
+leg in the ``current_sim_legs`` sidecar; the Movement tab reads the ``current_line_movement``
+snapshot, matched on Platform too, because each app moves its own line. A team, matchup or game
 line has no model behind the first five tabs, so it opens on its Movement alone, under the
 game simulation's "coming" scar.
 """
@@ -18,12 +19,12 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard.columns import number_text
+from sportstradamus.dashboard.components.deep_dive_model import render_model_tab
 from sportstradamus.dashboard.components.deep_dive_movement import render_movement_tab
 from sportstradamus.dashboard.components.deep_dive_tabs import (
     render_comps_tab,
     render_corr_tab,
     render_history_tab,
-    render_model_tab,
     render_other_stats_tab,
 )
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
@@ -32,13 +33,14 @@ from sportstradamus.dashboard.data import (
     load_current_game_context,
     load_current_line_movement,
     load_current_offer_details,
+    load_current_sim_legs,
     load_play_record,
 )
 from sportstradamus.dashboard.legs import offer_subject, record_line
 from sportstradamus.dashboard.narrative import SHAPE_HELP, bet_arrow, context_strip
 from sportstradamus.dashboard.theme import GOLD, GRAY
 from sportstradamus.helpers import leg_kind
-from sportstradamus.helpers.io import LINE_MOVEMENT_KEYS
+from sportstradamus.helpers.io import LINE_MOVEMENT_KEYS, SIM_LEG_KEYS
 from sportstradamus.prediction.team_legs import is_line
 
 _DETAIL_KEY = ("League", "Date", "Player", "Market", "Opponent")
@@ -221,6 +223,7 @@ def show_detail(row: pd.Series, filtered: pd.DataFrame) -> None:
             render_movement_tab(movement, row)
         return
     detail = _detail_row(row, load_current_offer_details())
+    leg = _detail_row(row, load_current_sim_legs(), SIM_LEG_KEYS)
     tabs = st.tabs(
         [
             ":material/history: History",
@@ -234,7 +237,7 @@ def show_detail(row: pd.Series, filtered: pd.DataFrame) -> None:
     with tabs[0]:
         render_history_tab(row)
     with tabs[1]:
-        render_model_tab(row)
+        render_model_tab(row, leg)
     with tabs[2]:
         render_comps_tab(detail, row)
     with tabs[3]:

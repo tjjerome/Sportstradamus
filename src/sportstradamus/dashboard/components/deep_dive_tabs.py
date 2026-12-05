@@ -1,15 +1,15 @@
-"""The History, Model, Comps, Other-stats and Correlated tab bodies of the offer-detail
-dialog (the Movement tab is ``deep_dive_movement``).
+"""The History, Comps, Other-stats and Correlated tab bodies of the offer-detail dialog
+(the Model tab is ``deep_dive_model``, the Movement tab ``deep_dive_movement``).
 
 ``deep_dive.show_detail`` builds the header/case/context strip and the ``st.tabs``
-shell, then calls the five public renderers here. Split out of ``deep_dive.py`` so the
+shell, then calls the four public renderers here. Split out of ``deep_dive.py`` so the
 orchestration and the tab content live in one purpose each; the private helpers
 (``_decode``, ``_heat_css``, ``_gauge_svg``, ``_ranked_partners``, ``_render_stat_row``,
-``_render_corr_cards``, ``_select_history_df``, ``_p_over``) are used only within this
-file. The Comps / Other-stats tabs read the ``current_offer_details`` sidecar
-prerendered at ``prophecize`` time; the Correlated tab prices each partner beside the
-offer live through the slip rail's copula scorer (``slip_engine.score_slip``) and lists
-the best pairs by their fitted EV.
+``_render_corr_cards``, ``_select_history_df``) are used only within this file. The
+Comps / Other-stats tabs read the ``current_offer_details`` sidecar prerendered at
+``prophecize`` time; the Correlated tab prices each partner beside the offer live through
+the slip rail's copula scorer (``slip_engine.score_slip``) and lists the best pairs by
+their fitted EV.
 """
 
 import html
@@ -21,11 +21,8 @@ import streamlit as st
 
 from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.deep_dive_charts import (
-    DIST_PARAM_COLS,
     build_h2h_history,
     build_recent_history,
-    distribution_chart,
-    distribution_frame,
     history_chart,
     sparkline,
 )
@@ -39,7 +36,6 @@ from sportstradamus.dashboard.data import (
 from sportstradamus.dashboard.legs import find_offer_idx, offer_subject
 from sportstradamus.dashboard.slip_engine import SlipScore, score_slip
 from sportstradamus.dashboard.theme import DIVERGING_COLORS, GRAY, SEQUENTIAL_COLORS
-from sportstradamus.helpers.distributions import resolve_std
 from sportstradamus.leg_schema import build_leg, leg_label
 
 # Comps-tab heatmap on the "vs their avg" column: same diverging-ramp bucket semantics
@@ -74,22 +70,6 @@ _GAUGE_TRACK_H = 26.0
 # Partners listed per side in the Correlated tab: under the fitted EV most pairs price
 # below 1, so the tab ranks instead of filtering, and the best few fit the dialog unscrolled.
 _CORR_PARTNERS_SHOWN = 5
-
-
-def _p_over(row: pd.Series) -> float | None:
-    """Model P(outcome over the line), or ``None`` if ``Win Prob`` is absent.
-
-    ``Win Prob`` is ``max(Model Over, Model Under)`` with ``Bet`` its argmax, so it
-    approximates P(over) on an Over pick and its complement on an Under pick. The raw
-    ``Model Over`` is not persisted to the offer snapshot; this recovers it. Note:
-    ``model.offer_records.finalize_records`` clips each side to 90% independently before
-    taking the max, so on a >90%-confidence Under pick the derived complement can slightly
-    overstate true P(over).
-    """
-    win = row.get("Win Prob")
-    if not pd.notna(win):
-        return None
-    return float(win) if row.get("Bet") == "Over" else 1.0 - float(win)
 
 
 def _decode(detail: pd.Series | None, col: str):
@@ -321,45 +301,6 @@ def render_history_tab(row: pd.Series) -> None:
         st.altair_chart(history_chart(display_df, line), width="stretch")
     elif hist_df.empty:
         st.caption("No history available for this player/stat.")
-
-
-def render_model_tab(row: pd.Series) -> None:
-    """The model's fitted distribution vs. the app/consensus lines, plus P(over)."""
-    dist = row.get("Dist")
-    ev = row.get("Projection")
-    cv = row.get("CV")
-    line = row.get("Line")
-    if not (pd.notna(dist) and pd.notna(ev) and pd.notna(cv)):
-        st.caption("Distribution parameters unavailable — re-run `prophecize` to refresh.")
-        return
-
-    params = {
-        param: row.get(col) for col, param in DIST_PARAM_COLS.items() if pd.notna(row.get(col))
-    }
-    recal_raw = row.get("Model PIT Recal")
-    recal_blob = json.loads(recal_raw) if isinstance(recal_raw, str) and recal_raw else None
-    std = resolve_std(row.get("Projection STD"), ev, cv)
-    try:
-        df_pdf, y_title, is_continuous = distribution_frame(dist, ev, std, params, line, recal_blob)
-        chart = distribution_chart(
-            df_pdf,
-            is_continuous,
-            line,
-            row["Market"],
-            y_title,
-            projection=ev,
-            consensus_line=row.get("Consensus Line"),
-        )
-        st.altair_chart(chart, width="stretch")
-        p_over = _p_over(row)
-        if p_over is not None:
-            st.markdown(f":green[**P(over) {p_over:.0%}**]")
-        st.caption(
-            ":green[over] / :red[under] mass · app line (dashed white) · "
-            ":gray[consensus line (solid)] · model projection (gold dot)"
-        )
-    except Exception as e:
-        st.error(f"Error computing distribution: {e}")
 
 
 def render_corr_tab(row: pd.Series, filtered: pd.DataFrame) -> None:

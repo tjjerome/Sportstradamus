@@ -16,8 +16,10 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+import pytest
 from scipy.stats import norm
 
+from sportstradamus.helpers.distributions import resolve_std
 from sportstradamus.helpers.io import LINE_MOVEMENT_COLS
 from sportstradamus.prediction import cli as prediction_cli
 from sportstradamus.prediction.line_movement import _MOVEMENT_POINTS, build_line_movement
@@ -338,6 +340,18 @@ def test_missing_projection_std_falls_back_to_projection_times_cv():
 
     row = build_line_movement(ladder, offers).iloc[0]
     assert row["fair_move"] == round(4.0 * 0.5 * norm.ppf(0.6), 2)
+
+
+def test_resolve_std_falls_back_when_projection_std_missing():
+    # Model std present and positive → used as-is.
+    assert resolve_std(2.0, 9.5, 0.55) == 2.0
+    # NaN Projection STD (book-fallback offers carry none) → CV-implied spread, NOT NaN.
+    # Regression: the old `Projection STD or ev*0.3` returned NaN because NaN is truthy.
+    assert resolve_std(float("nan"), 9.5, 0.55) == pytest.approx(9.5 * 0.55)
+    # Non-positive std also falls back to the CV spread.
+    assert resolve_std(0.0, 9.5, 0.55) == pytest.approx(9.5 * 0.55)
+    # CV also missing → last-resort 0.3 fraction of the mean.
+    assert resolve_std(float("nan"), 10.0, float("nan")) == pytest.approx(3.0)
 
 
 def test_unpartnered_fair_line_is_not_floored_at_zero_but_stays_finite():

@@ -1,7 +1,7 @@
 """Pure helpers behind the deep-dive tab bodies (``deep_dive_tabs``): the sidecar JSON
-decode, the derived P(over), the comps-tab diverging heatmap buckets, the Other-stats
-percentile gauge geometry, the Correlated tab's ranking of partners by their pair's
-fitted EV, and the ``Corr Same``/``Corr Opp`` → ``find_offer_idx`` platform-pinned lookup.
+decode, the comps-tab diverging heatmap buckets, the Other-stats percentile gauge
+geometry, the Correlated tab's ranking of partners by their pair's fitted EV, and the
+``Corr Same``/``Corr Opp`` → ``find_offer_idx`` platform-pinned lookup.
 
 The render paths (``render_*_tab`` and their private ``_render_*`` helpers) call ``st.*``
 directly and are Streamlit-runtime — verified manually, per the dashboard-wide precedent —
@@ -25,7 +25,6 @@ from sportstradamus.dashboard.components.deep_dive_tabs import (
     _decode,
     _gauge_svg,
     _heat_css,
-    _p_over,
     _ranked_partners,
 )
 from sportstradamus.dashboard.legs import find_offer_idx
@@ -44,15 +43,6 @@ def test_decode_json_and_degenerate():
     assert _decode(row, "volume_trend") == []
     assert _decode(row, "other_stats") == []
     assert _decode(None, "comps_vs_opp") == []
-
-
-def test_p_over_flips_on_bet_side():
-    # Win Prob is max(Model Over, Model Under); on an Over pick it *is* P(over)...
-    assert _p_over(pd.Series({"Win Prob": 0.61, "Bet": "Over"})) == pytest.approx(0.61)
-    # ...and on an Under pick P(over) is its complement.
-    assert _p_over(pd.Series({"Win Prob": 0.61, "Bet": "Under"})) == pytest.approx(0.39)
-    # Book-fallback rows with no Win Prob yield None (caller hides the line).
-    assert _p_over(pd.Series({"Bet": "Over"})) is None
 
 
 def test_heat_css_diverging_buckets_center_zero():

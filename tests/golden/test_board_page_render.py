@@ -46,6 +46,17 @@ _BASE = {
     "Win Prob": 0.55,
     "Projection": 23.456,
     "Fit Mean": 21.987,
+    # The record's shape and shares the stamp wrote beside Fit Mean: the deep dive draws its
+    # curve from them.
+    "Model Version": "nba.v1",
+    "Dist": "SkewNormal",
+    "CV": 0.25,
+    "Gate": np.nan,
+    "Served Skew": 0.3,
+    "Model PIT Recal": None,
+    "Model Share": 1.0,
+    "Book Share": 0.0,
+    "Sim Share": 0.0,
     "Market EV": 1.0,
     "Kelly": 0.0,
     "Star": 1.0,
