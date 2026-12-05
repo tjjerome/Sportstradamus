@@ -32,7 +32,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import brentq, minimize
 from scipy.special import beta as beta_fn
-from scipy.special import expit, gammaln, logit, logsumexp, xlogy
+from scipy.special import expit, gammaln, logit, logsumexp, ndtr, owens_t, xlogy
 from scipy.stats import gamma, nbinom, norm, poisson, skewnorm
 
 # Grid resolution for the continuous CRPS integrands (SkewNormal, gated Gamma).
@@ -737,6 +737,76 @@ def get_odds(
             high, low, mix["w1"], mix["loc1"], mix["scale1"], mix["loc2"], mix["scale2"]
         )
     return _gamma_odds(high, low, ev, cv, alpha, gate, dist)
+
+
+def predictive_cdf(
+    x: np.ndarray | float,
+    dist: str,
+    mean: float,
+    cv: float,
+    param: float,
+    skew: float,
+    gate: float,
+) -> np.ndarray:
+    """P(X <= x) of the predictive distribution ``get_odds`` prices a line off.
+
+    Parameterised as ``get_odds`` is, so the two agree at every line: on a count family
+    ``get_odds`` at a half line ``L`` is ``predictive_cdf(L)`` and at a whole one the mean of
+    ``predictive_cdf(L)`` and ``predictive_cdf(L - 1)``, the push counted half; on a continuous
+    family it is the mean of ``predictive_cdf`` at its ``high`` and ``low`` step points. As in
+    ``get_odds`` only ZINB, SkewNormal and ZAGamma take the gate. ``get_odds`` adds the gate to
+    its CDF at every point; here it is an atom at 0, the same at every ``x >= 0`` and so at
+    every line, which keeps the distribution proper for the fit's (``blend.fit_curve``) bins
+    below 0.
+
+    Args:
+        x: The points, any shape.
+        dist: ``"NegBin"``, ``"ZINB"``, ``"DPO"``, ``"SkewNormal"``, ``"Gamma"`` or
+            ``"ZAGamma"``.
+        mean: The base distribution's mean, before the gate: ``get_odds``' ``ev``.
+        cv: The cell's CV, which sets the shape where ``param`` is NaN as in ``get_odds``.
+        param: The record's ``Model Param``: NegBin/ZINB ``r``, DPO ``phi``, SkewNormal
+            ``sigma``, Gamma/ZAGamma ``alpha``. NaN reads the ``cv`` default.
+        skew: SkewNormal skewness; NaN reads 0.
+        gate: Zero-inflation probability; NaN or 0 is none.
+
+    Returns:
+        P(X <= x), shaped as ``x``.
+
+    Raises:
+        ValueError: ``dist`` is a family a record keeps too little to rebuild: a Mixture's
+            component parameters never reach it.
+    """
+    # style: allow-complexity  flat per-family dispatch mirroring get_odds; each branch reads
+    # its own cv default, as each of get_odds' family helpers does.
+    x = np.asarray(x, dtype=float)
+    if dist in ("NegBin", "ZINB") and pd.isna(param) and cv == 1:
+        # get_odds' old encoding: no r and a CV of exactly 1 price as a Poisson, ungated.
+        return poisson.cdf(x, mean)
+    if dist in ("NegBin", "ZINB"):
+        r = 1 / cv if pd.isna(param) else param
+        base = nbinom.cdf(x, r, r / (r + mean))
+    elif dist == "DPO":
+        phi = 1.0 / (1.0 + cv * mean) if pd.isna(param) else param
+        mu = _dp_mu_from_mean(mean, phi)[0]
+        flat = x.ravel()
+        cdf, _ = _dp_cdf_pmf(flat, np.full(flat.size, mu), np.full(flat.size, phi))
+        base = cdf.reshape(x.shape)
+    elif dist == "SkewNormal":
+        sigma = mean * cv if pd.isna(param) else param
+        alpha = 0.0 if pd.isna(skew) else skew
+        z = (x - skewnormal_loc_from_mean(mean, sigma, alpha)) / sigma
+        # Owen's closed form: skewnorm.cdf integrates its far left tail numerically, about a
+        # thousand times slower over the span the fit's distribution bins.
+        base = ndtr(z) - 2 * owens_t(z, alpha)
+    elif dist in ("Gamma", "ZAGamma"):
+        alpha = 1 / cv**2 if pd.isna(param) else param
+        base = gamma.cdf(x, alpha, scale=mean / alpha)
+    else:
+        raise ValueError(f"a record keeps too little to rebuild a {dist}")
+    if dist not in ("ZINB", "SkewNormal", "ZAGamma") or pd.isna(gate):
+        return base
+    return gate * (x >= 0) + (1 - gate) * base
 
 
 def _dp_push_pmf(line_arr, ev_arr, cv, phi):
