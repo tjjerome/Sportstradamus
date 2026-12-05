@@ -14,6 +14,7 @@ from plotly.subplots import make_subplots
 from sportstradamus.blend.live_fit import FIT_WINDOW_DAYS
 from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.data import load_pillar_calibration, load_pillar_scores
+from sportstradamus.helpers import market_display_name
 
 _WINDOW = f"EV fit's last {FIT_WINDOW_DAYS} days of settled posted offers"
 # Each pillar's row on a chart, top to bottom.
@@ -100,7 +101,8 @@ def render_pillar_diagnostics() -> None:
             "high. Right, its mean absolute error beside the line's (gray) on the same rows."
         )
         st.plotly_chart(
-            _mean_error(priced.loc[priced["metric"] == "mean_error"]), key="pillars_mean_error"
+            _mean_error(priced.loc[priced["metric"] == "mean_error"], league),
+            key="pillars_mean_error",
         )
 
 
@@ -220,15 +222,18 @@ def _reliability(bins: pd.DataFrame) -> go.Figure:
     return fig
 
 
-def _mean_error(cells: pd.DataFrame) -> go.Figure:
+def _mean_error(cells: pd.DataFrame, league: str) -> go.Figure:
     """Per market, each pillar's mean error and its interval, and its MAE beside the line's.
 
-    Every market pooled leads, then the markets by their best-priced pillar's legs. A market's
-    error is in its own units, so each market has its own axes.
+    Every market pooled leads, then the markets by their best-priced pillar's legs, each named
+    as the Board names it. A market's error is in its own units, so each has its own axes.
     """
     legs = cells.groupby("market")["n_legs"].max()
     markets = sorted(legs.index, key=lambda market: (market != "all", -legs[market], market))
-    titles = ["All markets" if market == "all" else market for market in markets]
+    titles = [
+        "All markets" if market == "all" else market_display_name(league, market)
+        for market in markets
+    ]
     # The right column's title heads its first panel alone.
     right = [_MAE_TITLE, *[""] * (len(markets) - 1)]
     # A pillar with no mean in the league takes no row: one empty on every market is noise.

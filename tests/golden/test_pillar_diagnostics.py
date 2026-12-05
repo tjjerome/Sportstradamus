@@ -235,7 +235,9 @@ def test_head_to_head_without_common_rows_says_so_instead_of_drawing(monkeypatch
 def test_mean_error_puts_every_market_first_then_the_most_legs(monkeypatch, tmp_path):
     at = _section(monkeypatch, tmp_path, _scores(), _bins(), sport="NFL")
     (figure,) = _figures(at.tabs[3])
-    assert _market_titles(figure) == ["All markets", "rushing yards", "receptions", "attempts"]
+    # Titled as the Board names each market: NFL "attempts" are a passer's.
+    titles = ["All markets", "Rushing Yards", "Receptions", "Pass Attempts"]
+    assert _market_titles(figure) == titles
     dots = [trace for trace in _panel(figure, "x") if trace.get("error_x")]
     assert {trace["name"]: trace["marker"]["color"] for trace in dots} == theme.PILLAR_COLORS
 
