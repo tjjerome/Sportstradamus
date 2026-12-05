@@ -217,6 +217,11 @@ def price_offers_at_quotes(
     has one generic ``cv`` and no component dispersions, and grading the two across
     ±1.5 sd offset lines put the sum ahead on 9 of 10 markets. Its own quoted line is
     unaffected either way — the shape was anchored there.
+
+    Records the distribution it read in place too, so a record can redraw it: ``Book Base
+    Mean`` is the quote's mean, ``Book Param`` and ``Book Skew`` the fitted shape passed to
+    ``get_odds`` (NaN where ``cv`` set it). The read is ungated, so it sets no ``Book Gate``. A
+    component sum's row read no single family: its quote's mean stands in, with no shape.
     """
     combo_cdfs = {p: q.under_prob_at for p, q in quotes.items() if q.under_prob_at is not None}
     priced = {p: quote_pricing_params(q, league, market, dist, cv) for p, q in quotes.items()}
@@ -256,6 +261,11 @@ def price_offers_at_quotes(
         for player, line in zip(offer_df.index[~marginal], lines[~marginal], strict=True)
     ]
     offer_df["Market EV"] = over
+    offer_df["Book Base Mean"] = offer_df["Market Projection"]
+    param = shape_kwargs.get("sigma", shape_kwargs.get("phi", shape_kwargs.get("r")))
+    skew = shape_kwargs.get("skew_alpha")
+    offer_df["Book Param"] = np.nan if param is None else np.where(marginal, param, np.nan)
+    offer_df["Book Skew"] = np.nan if skew is None else np.where(marginal, skew, np.nan)
 
 
 def annotate_quote_provenance(frame: pd.DataFrame, quotes: Sequence[TrainingQuote | None]) -> None:
@@ -355,8 +365,10 @@ def apply_rung_book_leg(
     ``Book Gate`` (clipped to [0, 1]) that ``fused_loc`` pools with the model gate; every other row
     keeps ``hist_gate`` there. The quote provenance columns follow the rung (an authentic
     sportsbook price at the offered line, stamped at the ladder's newest poll), so the record
-    never carries the replaced quote's line or freshness on a ``book_rung`` row. Edits
-    ``offer_df`` in place; returns the number of re-legged rows.
+    never carries the replaced quote's line or freshness on a ``book_rung`` row. The rungs'
+    price is no single family's read, so a re-legged row's ``Book Base Mean`` is that mean, a
+    stand-in at the cv default with no ``Book Param`` or ``Book Skew``. Edits ``offer_df`` in
+    place; returns the number of re-legged rows.
     """
     legs = rung_book_legs(offer_df, league, market, date_map)
     priced = legs["p_over"].notna()
@@ -383,6 +395,8 @@ def apply_rung_book_leg(
             get_ev(line, 1 - p, cv, dist) for line, p in zip(lines, p_over, strict=True)
         ]
     offer_df.loc[priced, "Market EV"] = p_over
+    offer_df.loc[priced, "Book Base Mean"] = offer_df.loc[priced, "Market Projection"]
+    offer_df.loc[priced, ["Book Param", "Book Skew"]] = np.nan
     offer_df.loc[priced, "Quote Source"] = RUNG_QUOTE_SOURCE
     offer_df.loc[priced, "Quote Authenticity"] = AUTHENTIC
     offer_df.loc[priced, "Quote Books"] = legs.loc[priced, "n_books"].to_numpy(float)

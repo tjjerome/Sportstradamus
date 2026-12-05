@@ -92,6 +92,10 @@ SCORED_RECORD_COLS = [
     "Win Prob",
     "Push Prob",
     "Market Projection",
+    "Book Base Mean",
+    "Book Param",
+    "Book Skew",
+    "Book Gate",
     "Market Prob",
     "Kelly",
     "Dist",
@@ -128,37 +132,52 @@ def book_over_prob(
 ) -> pd.Series:
     """Devigged book probability of the over per row, inverted from ``Market Projection``.
 
-    Inverts the composite book EV through the cell distribution at each row's line. Shared by
-    :func:`model_prob` and :func:`book_fallback_prob`. For SkewNormal the book ``(sigma, skew)``
-    comes from the per-cell fitted shape evaluated at the book mean (:func:`book_skewnormal_shape`);
-    an unfitted cell returns ``(mean*cv, 0)``, the legacy symmetric constant-CV read. A NaN
-    ``Market Projection`` (no independent quote) stays NaN so ``finalize_records`` prices the
-    row payout-implied.
+    Inverts the composite book EV through the cell distribution at each row's line: the book
+    leg of :func:`model_prob`. For SkewNormal the book ``(sigma, skew)`` comes from the per-cell
+    fitted shape evaluated at the book mean (:func:`book_skewnormal_shape`); an unfitted cell
+    returns ``(mean*cv, 0)``, the legacy symmetric constant-CV read. A NaN ``Market Projection``
+    (no independent quote) stays NaN so ``finalize_records`` prices the row payout-implied.
+
+    Records the distribution it read in ``offer_df``, in place, so a record can redraw it:
+    ``Book Base Mean`` is the mean it read at, ``Book Param`` and ``Book Skew`` the SkewNormal
+    shape (NaN where ``cv`` sets the shape) and ``Book Gate`` the gate, where it passed one.
     """
-    quoted = offer_df.loc[offer_df["Market Projection"].notna()]
-    if quoted.empty:
-        return pd.Series(np.nan, index=offer_df.index)
-    offer_df = quoted
     if dist == "SkewNormal":
         # The archive encodes SkewNormal sportsbook EVs without the model's
         # external hurdle. Keep the book endpoint gate-free on decode too.
         gate = None
+    quoted = offer_df["Market Projection"].notna()
+    offer_df["Book Base Mean"] = offer_df["Market Projection"]
+    offer_df["Book Param"] = np.nan
+    offer_df["Book Skew"] = np.nan
+    if gate is not None:
+        # On every row: a zero-inflated blend pools its book gate from this column, the cell's
+        # own where no book quoted (model_prob._zi_kwargs). finalize_records clears it there.
+        offer_df["Book Gate"] = gate
+    if not quoted.any():
+        return pd.Series(np.nan, index=offer_df.index)
+    rows = offer_df.loc[quoted]
+    if dist == "SkewNormal":
 
-        def _sn_over(x):
+        def _sn_read(x):
             sigma, skew = book_skewnormal_shape(league, market, x["Market Projection"], cv)
-            return 1 - get_odds(
+            sigma, skew = float(sigma), float(skew)
+            over = 1 - get_odds(
                 x["Line"],
                 x["Market Projection"],
                 dist,
                 cv=cv,
                 step=step,
-                sigma=float(sigma),
-                skew_alpha=float(skew),
+                sigma=sigma,
+                skew_alpha=skew,
                 gate=gate,
             )
+            return over, sigma, skew
 
-        return offer_df.apply(_sn_over, axis=1)
-    return offer_df.apply(
+        read = rows.apply(_sn_read, axis=1, result_type="expand")
+        offer_df.loc[quoted, ["Book Param", "Book Skew"]] = read[[1, 2]].to_numpy()
+        return read[0]
+    return rows.apply(
         lambda x: 1 - get_odds(x["Line"], x["Market Projection"], dist, cv, step=step, gate=gate),
         axis=1,
     )
@@ -241,6 +260,11 @@ def finalize_records(
         "Standalone Prob",
         "Skew Cal",
         "Hist Gate",
+        # The books' distribution a book read records; NaN wherever no read set one.
+        "Book Base Mean",
+        "Book Param",
+        "Book Skew",
+        "Book Gate",
     ):
         if _col not in offer_df.columns:
             offer_df[_col] = np.nan
@@ -283,6 +307,9 @@ def finalize_records(
     )
     unquoted = offer_df["Market EV"].isna()
     offer_df["Market Prob Implied"] = unquoted
+    # An unquoted row read no book: the gate there is only the cell's, which book_over_prob
+    # stands on every row for the blend.
+    offer_df.loc[unquoted, "Book Gate"] = np.nan
     # Post-conversion Boost_Over/Boost_Under are full decimal odds on every platform, so
     # the payout-implied probability of the chosen side is the platform's own price for
     # the leg — the only price available when no book quoted it.
