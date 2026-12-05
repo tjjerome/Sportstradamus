@@ -1,5 +1,6 @@
 """Football's period store and weekly table, with nflverse answering in made-up plays."""
 
+import json
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -140,12 +141,24 @@ def test_the_nightly_update_reads_the_gamelogs_newest_season_anew(monkeypatch):
     assert read == [2026]
 
 
-def test_refit_writes_the_table_a_run_loads(nflverse, monkeypatch):
+@pytest.fixture
+def quick_refit(nflverse, monkeypatch):
+    """A refit cut to one season and two pilot games.
+
+    Returns:
+        The ``Stats`` to refit from.
+    """
     monkeypatch.setattr(usage, "FIRST_SEASON", 2026)
     monkeypatch.setattr(league, "PLAY_SEASONS", 1)
     monkeypatch.setattr(league, "BOOK_FIT_GAMES", 2)
     # A dozen made-up games kick off too seldom to count as a season of kickoffs.
     monkeypatch.setattr(fit, "KICKOFF_MIN_ROWS", 100)
+    # They part home from away by more than two pilots can be read at.
+    monkeypatch.setattr(anchor, "fit_edge", lambda pilots, gap: 0.03)
+    return SimpleNamespace(gamelog=gamelog().assign(season=2026))
+
+
+def test_refit_writes_the_table_a_run_loads(quick_refit, nflverse, monkeypatch):
     reported(
         monkeypatch,
         [
@@ -153,13 +166,14 @@ def test_refit_writes_the_table_a_run_loads(nflverse, monkeypatch):
             (2026, GAMES, "HOM", "HOM-QB2", "Doubtful"),
         ],
     )
-    players = gamelog().assign(season=2026)
     edge_fit, weight_fit = [], []
     monkeypatch.setattr(anchor, "fit_edge", lambda *args: edge_fit.append(args) or 0.03)
     monkeypatch.setattr(anchor, "fit_book_weight", lambda *args: weight_fit.append(args) or 0.75)
+    monkeypatch.setattr(league, "git_sha", lambda: "abc1234")
+    before = pd.Timestamp.now(tz="UTC").tz_localize(None).floor("s")
 
-    league.refit(SimpleNamespace(gamelog=players))
-    loaded = league.load(SimpleNamespace(gamelog=players))
+    league.refit(quick_refit)
+    loaded = league.load(quick_refit)
 
     rates = loaded.rates
     assert nflverse == [2026, 2026]
@@ -199,6 +213,15 @@ def test_refit_writes_the_table_a_run_loads(nflverse, monkeypatch):
     inputs = build_inputs(loaded, LAST, past_roster(loaded.history, LAST))
     assert inputs.strength.tolist() == [-0.03, 0.03]
     assert (simulate(inputs, 50, np.random.default_rng(0)).score.sum(axis=1) > 0).all()
+    # When, by what code and in what layout it was fitted, and how far the pilots' own game
+    # totals at the fitted edge ran over the books' 21 and 24 points.
+    fitted = json.loads(league.TABLE_PATH.read_text())["fitted"]
+    assert fitted["through"] == f"{LAST.date:%Y-%m-%d}"
+    assert fitted["git_sha"] == "abc1234" and fitted["layout"] == league.TABLE_LAYOUT
+    fitted_at = pd.to_datetime(fitted["fitted_at"], format="%Y-%m-%dT%H:%M:%S")
+    assert before <= fitted_at <= pd.Timestamp.now(tz="UTC").tz_localize(None)
+    own = [anchor.weigh(pilot.tilt, np.array([-0.03, 0.03])) @ pilot.score for pilot in pilots]
+    assert fitted["own_miss"] == pytest.approx(np.mean([total.sum() - 45.0 for total in own]))
 
 
 def test_play_shares_count_who_played_by_status_and_unlisted_by_games_since_his_last():

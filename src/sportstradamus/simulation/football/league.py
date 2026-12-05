@@ -17,6 +17,7 @@ from tqdm import tqdm
 
 from sportstradamus.helpers import key_rng
 from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_json
+from sportstradamus.helpers.provenance import git_sha
 from sportstradamus.simulation import anchor
 from sportstradamus.simulation.football import fit, usage, weather
 from sportstradamus.simulation.football.engine import simulate
@@ -37,6 +38,8 @@ from sportstradamus.stats.base import Stats
 from sportstradamus.stats.weather_features import history_weather
 
 TABLE_PATH = LEAGUES_DIR / "nfl" / "sim_tables.json"
+# The table's shape; bumped when new code needs a refit before it reads one as meant.
+TABLE_LAYOUT = 1
 # Seasons of play-by-play behind the play tables: enough plays for their sparse cells, few
 # enough that the game they describe is today's.
 PLAY_SEASONS = 6
@@ -119,6 +122,13 @@ def fit_tables(
         lines: ``closing_lines`` of the history's games.
         reports: ``official_reports`` of its seasons.
         forecasts: ``stats.weather_features.history_weather``'s frame.
+
+    Returns:
+        ``plays`` (the play tables), ``league`` (its rates) and ``fitted``: the newest game
+        date read (``through``), the plays read, when it was fitted (``fitted_at``, naive
+        UTC) by what code (``git_sha``) in what ``layout``, and ``own_miss``: the points by
+        which the engine's own expected total of a pilot game, at the fitted home edge,
+        runs over the book's closing total on average.
     """
     last = history.players["game_date"].max()
     since = last - pd.DateOffset(years=FIT_YEARS)
@@ -132,9 +142,19 @@ def fit_tables(
     # The pilots the edge is read off are run at none.
     rates["home_edge"] = 0.0
     league = League(history=history, tables=compile_tables(plays), rates=rates)
-    rates |= _strength_fits(league, lines, float(np.log(by_side[True] / by_side[False]) / 2))
+    pilot_fits, own_miss = _strength_fits(
+        league, lines, float(np.log(by_side[True] / by_side[False]) / 2)
+    )
+    rates |= pilot_fits
     return {
-        "fitted": {"through": f"{last:%Y-%m-%d}", "plays": len(pbp)},
+        "fitted": {
+            "through": f"{last:%Y-%m-%d}",
+            "plays": len(pbp),
+            "fitted_at": f"{pd.Timestamp.now(tz='UTC'):%Y-%m-%dT%H:%M:%S}",
+            "git_sha": git_sha(),
+            "layout": TABLE_LAYOUT,
+            "own_miss": own_miss,
+        },
         "league": rates,
         "plays": {name: table.tolist() for name, table in plays.items()},
     }
@@ -224,7 +244,9 @@ def _play_shares(history: History, reports: pd.DataFrame) -> dict:
     }
 
 
-def _strength_fits(league: League, lines: pd.DataFrame, gap: float) -> dict[str, float]:
+def _strength_fits(
+    league: League, lines: pd.DataFrame, gap: float
+) -> tuple[dict[str, float], float]:
     """The home edge and the weight on the book's team totals, off pilots of the latest lined games.
 
     Each game is run as a pilot at no home edge. Read at an edge, the pilots say how far it
@@ -236,6 +258,10 @@ def _strength_fits(league: League, lines: pd.DataFrame, gap: float) -> dict[str,
         league: The league, its ``home_edge`` at 0.
         lines: ``closing_lines`` of its games.
         gap: Half the log of home points over away points in the league's games.
+
+    Returns:
+        ``home_edge`` and ``book_weight``, and the engine's own expected total of a pilot
+        game at that edge less the book's closing total, in points, on average.
     """
     teams = league.history.teams
     lined = teams[teams["game_id"].isin(lines.index)]
@@ -252,10 +278,9 @@ def _strength_fits(league: League, lines: pd.DataFrame, gap: float) -> dict[str,
     weights = [anchor.weigh(pilot.tilt, edge * anchor.EDGE_BY_TEAM) for pilot in pilots]
     ids = [game.game_id for game in games]
     played = lined.pivot(index="game_id", columns="home", values="points").loc[ids].to_numpy()
-    book_weight = anchor.fit_book_weight(
-        [pilot.score for pilot in pilots],
-        weights,
-        lines.loc[ids, ["away", "home"]].to_numpy(),
-        played,
-    )
-    return {"home_edge": edge, "book_weight": book_weight}
+    scores = [pilot.score for pilot in pilots]
+    quoted = lines.loc[ids, ["away", "home"]].to_numpy()
+    book_weight = anchor.fit_book_weight(scores, weights, quoted, played)
+    own = np.array([weight @ score for weight, score in zip(weights, scores, strict=True)])
+    own_miss = float((own - quoted).sum(axis=1).mean())
+    return {"home_edge": edge, "book_weight": book_weight}, own_miss
