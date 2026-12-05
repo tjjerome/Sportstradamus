@@ -1,6 +1,7 @@
-"""Lab Diagnostics — market diagnostics and forecast quality.
+"""Lab Diagnostics — the pillars, market diagnostics and forecast quality.
 
-Combines market-level diagnostics with professional forecasting metrics
+Opens on each pricing pillar's nightly scorecard (``components.pillar_diagnostics``), then
+combines market-level diagnostics with professional forecasting metrics
 following Gneiting & Raftery (2007) and Murphy (1973). Accuracy, Brier, BSS and
 reliability score the posted offers ``realized.settled_offers`` keeps; interval
 coverage scores every prediction once, posted or not, since it does not depend on
@@ -20,6 +21,7 @@ from sportstradamus.analysis import (
 from sportstradamus.dashboard.components.grid import render_themed_grid
 from sportstradamus.dashboard.components.hero import desk_only_notice, page_hero
 from sportstradamus.dashboard.components.lab_filters import apply_lab_filters, render_lab_filters
+from sportstradamus.dashboard.components.pillar_diagnostics import render_pillar_diagnostics
 from sportstradamus.dashboard.data import (
     get_prediction_history,
     load_resolved_history_or_stop,
@@ -50,6 +52,8 @@ _START_HERE_COUNT = 3
 
 page_hero("MODEL LAB · DIAGNOSTICS", "Market Diagnostics & Forecast Quality")
 desk_only_notice()
+# Ahead of the stops below: the pillar scores are reflect's own files, not the history.
+render_pillar_diagnostics()
 
 
 stat_meta = load_stat_meta()
