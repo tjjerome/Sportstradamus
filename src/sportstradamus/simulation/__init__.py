@@ -1,9 +1,11 @@
-"""Pillar 3: the game simulation's price of each offer, ``Sim Prob``.
+"""Pillar 3: the game simulation's price of each offer: ``Sim Prob`` and ``Sim Mean``.
 
 ``Sim Prob`` is the simulation's chance that the side ``Bet`` names wins, at the offer's own
 line (the side convention of ``Win Prob`` and ``Book Prob``); NaN where it did not simulate
 the game or the game does not hold the player. The EV fit weighs it beside the books and the
-model (``blend.live_fit``).
+model (``blend.live_fit``). ``Sim Mean`` is the offer's market mean over the same simulated
+games, the same on both sides of a line, and NaN where ``Sim Prob`` is. ``legs`` holds the
+whole distribution each player-market of a run was priced off.
 
 A game is simulated once, at ``run.N_SIMS`` games, and kept (``store``). What follows keeps
 every scoring run inside its time without ever simulating fewer:
@@ -34,13 +36,13 @@ from sportstradamus.helpers.archive import archive_market
 from sportstradamus.simulation import store
 from sportstradamus.simulation.football import live as football
 from sportstradamus.simulation.inputs import named_games
-from sportstradamus.simulation.run import offer_chances, read_game
+from sportstradamus.simulation.run import offer_chances, offer_legs, read_game
 from sportstradamus.simulation.store import Stored
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 
 # What a scoring run stamps on each offer.
-COLS: list[str] = ["Sim Prob"]
+COLS: list[str] = ["Sim Prob", "Sim Mean"]
 # Each simulated league's module. It gives ``stats`` (its ``Stats``, loaded as a reader that
 # writes nothing), ``load`` (the league from its ``Stats``), ``games`` (the season's),
 # ``inputs`` (a game's, as of a moment), ``as_of`` (the league with the games before a day
@@ -76,11 +78,14 @@ class _Run:
     Attributes:
         leagues: Each league as loaded, by code.
         inputs: Each game's inputs as of the run, by league code and game id.
+        legs: Each priced player-market's ``(values, mass)`` (``offer_legs``), by league code,
+            the date its offers carry, player and stat.
         spent: Seconds of full simulation so far.
     """
 
     leagues: dict = field(default_factory=dict)
     inputs: dict = field(default_factory=dict)
+    legs: dict = field(default_factory=dict)
     spent: float = 0.0
 
 
@@ -96,7 +101,7 @@ def stamp(
     """``COLS`` for one scoring run's offers, on ``offers``' index.
 
     A league's failure is logged and leaves its offers NaN: the pillar must cost the board,
-    and another league, nothing.
+    and another league, nothing. Each priced game's legs are kept for ``legs``.
 
     Args:
         offers: A platform's scored records under history's column names (``League``,
@@ -111,8 +116,31 @@ def stamp(
         if code in LEAGUES and code in stats:
             chances = _guarded(_stamp_league, code, rows, scored_at, stats[code], archive)
             if chances is not None:
-                stamped.loc[rows.index, "Sim Prob"] = chances
+                stamped.loc[rows.index] = chances
     return stamped
+
+
+def legs(scored_at: pd.Timestamp) -> pd.DataFrame:
+    """Each player-market's simulated distribution that the run stamped ``scored_at`` has read.
+
+    Every ``stamp`` call of the run feeds it, one a platform: a player-market two platforms
+    post has one row.
+
+    Args:
+        scored_at: The run's stamp, as ``stamp`` was given it. A stamp no run holds starts a
+            new run and forgets the last (``_run``).
+
+    Returns:
+        ``League``, ``Date`` (as the offers carry it), ``Player``, ``Stat`` (the offers'
+        ``Market``), ``Values`` (the market's simulated values to ``run.LEG_DECIMALS``, unique
+        and rising) and ``Mass`` (the share of the player's weight at each); no rows where the
+        run has priced nothing.
+    """
+    read = _run(scored_at).legs
+    return pd.DataFrame(
+        [(*key, *leg) for key, leg in read.items()],
+        columns=["League", "Date", "Player", "Stat", "Values", "Mass"],
+    )
 
 
 def update(stats: Mapping[str, Stats]) -> None:
@@ -149,13 +177,13 @@ def prewarm(stats: Mapping[str, Stats], archive, now: pd.Timestamp) -> None:
 def fill_history(
     history: pd.DataFrame, stats: Mapping[str, Stats], archive, since: pd.Timestamp
 ) -> pd.DataFrame:
-    """History with ``Sim Prob`` filled on the games no scoring run simulated.
+    """History with ``COLS`` filled on the games no scoring run simulated.
 
     A game scored before the simulation served, or by a run whose simulation failed, is
     priced as that run could have priced it: on the roster, the injury report and the
     books' team totals as of its ``Scored At``, and the games stored by then. Only the weekly
-    table is today's. A game some row of the run has a price for was simulated then, and its
-    blank rows are players it could not price.
+    table is today's. A game some row of the run has a ``Sim Prob`` for was simulated then,
+    and its blank rows are players it could not price. A value a row holds is never replaced.
 
     Runs are taken newest first until ``FILL_BUDGET_S`` is spent. Nothing is stored.
 
@@ -166,8 +194,8 @@ def fill_history(
         since: The first game date to fill, the oldest the EV fit reads. No row dated
             before ``FIRST_CAPTURE`` is filled either way.
     """
-    # A history written before the simulation served holds no column of its price.
-    history = history.assign(**{"Sim Prob": history.reindex(columns=COLS)["Sim Prob"]})
+    # A history written before a column was stamped does not hold it.
+    history = history.assign(**history.reindex(columns=COLS))
     recent = history[pd.to_datetime(history["Date"]) >= max(since, FIRST_CAPTURE)]
     deadline = perf_counter() + FILL_BUDGET_S
     fills = [
@@ -175,8 +203,9 @@ def fill_history(
         for code, rows in recent.groupby("League")
         if code in LEAGUES and code in stats
     ]
-    filled = pd.concat([pd.Series(dtype=float), *(fill for fill in fills if fill is not None)])
-    return history.assign(**{"Sim Prob": history["Sim Prob"].fillna(filled.reindex(history.index))})
+    empty = pd.DataFrame(columns=COLS, dtype=float)
+    filled = pd.concat([empty, *(fill for fill in fills if fill is not None)])
+    return history.assign(**history[COLS].fillna(filled.reindex(history.index)))
 
 
 def _guarded(step: Callable, code: str, *args):
@@ -200,8 +229,12 @@ def _update_league(code: str, stat_data: Stats) -> None:
 
 def _stamp_league(
     code: str, offers: pd.DataFrame, scored_at: pd.Timestamp, stat_data: Stats, archive
-) -> pd.Series:
-    """``Sim Prob`` of one league's offers, each game simulated only where it must be."""
+) -> pd.DataFrame:
+    """``COLS`` of one league's offers, each game simulated only where it must be.
+
+    The legs reach the run only once every game is read: a league that fails part-way leaves
+    its offers NaN, and no leg may stand for a price that never reached the board.
+    """
     module, run = LEAGUES[code], _run(scored_at)
     if code not in run.leagues:
         run.leagues[code] = module.load(stat_data)
@@ -213,7 +246,8 @@ def _stamp_league(
     # earliest: only a game never simulated is left with no price at all.
     named.sort(key=lambda pair: (store.path_of(pair[0]).exists(), pair[0].date))
     quotes = archive.get_team_quotes(code, TEAM_TOTALS, {game.date for game, _ in named})
-    chances = pd.Series(np.nan, offers.index)
+    chances = pd.DataFrame(np.nan, offers.index, COLS)
+    read = {}
     afresh = 0
     for game, rows in named:
         key = (code, game.game_id)
@@ -228,7 +262,10 @@ def _stamp_league(
             run.spent += perf_counter() - start
             afresh += 1
         if simulated is not None:
-            chances[rows.index] = offer_chances(simulated, rows)
+            chances.loc[rows.index] = offer_chances(simulated, rows)
+            for leg in offer_legs(simulated, rows).itertuples(index=False):
+                read[code, rows["Date"].iloc[0], leg.Player, leg.Market] = (leg.Values, leg.Mass)
+    run.legs.update(read)
     logger.info(
         f"[{code}] simulation: {len(named)} games read, {afresh} simulated afresh; "
         f"{run.spent:.0f} s of the run's {RUN_BUDGET_S:.0f} spent"
@@ -261,8 +298,8 @@ def _prewarm_league(
 
 def _fill_league(
     code: str, rows: pd.DataFrame, stat_data: Stats, archive, deadline: float
-) -> pd.Series:
-    """``Sim Prob`` of one league's history rows whose run simulated no game of theirs."""
+) -> pd.DataFrame:
+    """``COLS`` of one league's history rows whose run simulated no game of theirs."""
     module, start = LEAGUES[code], perf_counter()
     league = module.load(stat_data)
     offers = rows.assign(Market=[archive_market(code, market) for market in rows["Market"]])
@@ -273,7 +310,7 @@ def _fill_league(
     pending = offers[ids.notna().to_numpy() & ~simulated_then]
     quotes = archive.get_team_quotes(code, TEAM_TOTALS, set(pd.to_datetime(pending["Date"])))
     kept: dict[str, Stored] = {}
-    chances = [pd.Series(dtype=float)]
+    chances = [pd.DataFrame(columns=COLS, dtype=float)]
     # A row with no ``Scored At`` falls out here: groupby drops the missing key.
     by_run = sorted(pending.groupby("Scored At"), key=lambda pair: pair[0], reverse=True)
     for scored_at, run in by_run:
