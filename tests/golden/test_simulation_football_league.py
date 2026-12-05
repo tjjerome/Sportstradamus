@@ -338,6 +338,7 @@ def test_refit_refuses_games_that_end_before_the_held_tables(quick_refit):
         league.refit(quick_refit)
 
     assert league.TABLE_PATH.read_text() == held
+    assert not league.SIM_FITS_PATH.exists()
     # Through the same games, as nflverse corrects them, a new table is taken.
     hold(through=f"{LAST.date:%Y-%m-%d}")
     league.refit(quick_refit)
