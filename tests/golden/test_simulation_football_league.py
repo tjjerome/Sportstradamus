@@ -1,14 +1,17 @@
 """Football's period store and weekly table, with nflverse answering in made-up plays."""
 
 import json
+import logging
 from dataclasses import replace
 from types import SimpleNamespace
 
+import click
 import nflreadpy as nflr
 import numpy as np
 import pandas as pd
 import polars as pl
 import pytest
+import requests
 
 from sportstradamus.helpers import key_rng
 from sportstradamus.simulation import anchor, gates, validate
@@ -110,6 +113,9 @@ def nflverse(tmp_path, monkeypatch):
     monkeypatch.setattr(league, "TABLE_PATH", tmp_path / "sim_tables.json")
     monkeypatch.setattr(league, "history_weather", lambda code: FORECASTS)
     monkeypatch.setattr(walk, "history_weather", lambda code: FORECASTS)
+    monkeypatch.setattr(
+        league.weather_history, "backfill", lambda leagues, max_cost: "weather-history: nothing new"
+    )
     reported(monkeypatch, [])
     return asked
 
@@ -155,7 +161,19 @@ def quick_refit(nflverse, monkeypatch):
     monkeypatch.setattr(fit, "KICKOFF_MIN_ROWS", 100)
     # They part home from away by more than two pilots can be read at.
     monkeypatch.setattr(anchor, "fit_edge", lambda pilots, gap: 0.03)
+    # And their own totals miss the made-up closing lines by more than any refit may.
+    monkeypatch.setattr(league, "MAX_OWN_MISS", np.inf)
     return SimpleNamespace(gamelog=gamelog().assign(season=2026))
+
+
+def held_table() -> dict:
+    return json.loads(league.TABLE_PATH.read_text())
+
+
+def hold(**fitted) -> str:
+    """Write a table fitted as ``fitted`` says; returns the file's text."""
+    league.TABLE_PATH.write_text(json.dumps({"fitted": fitted}))
+    return league.TABLE_PATH.read_text()
 
 
 def test_refit_writes_the_table_a_run_loads(quick_refit, nflverse, monkeypatch):
@@ -215,13 +233,105 @@ def test_refit_writes_the_table_a_run_loads(quick_refit, nflverse, monkeypatch):
     assert (simulate(inputs, 50, np.random.default_rng(0)).score.sum(axis=1) > 0).all()
     # When, by what code and in what layout it was fitted, and how far the pilots' own game
     # totals at the fitted edge ran over the books' 21 and 24 points.
-    fitted = json.loads(league.TABLE_PATH.read_text())["fitted"]
+    fitted = held_table()["fitted"]
     assert fitted["through"] == f"{LAST.date:%Y-%m-%d}"
     assert fitted["git_sha"] == "abc1234" and fitted["layout"] == league.TABLE_LAYOUT
     fitted_at = pd.to_datetime(fitted["fitted_at"], format="%Y-%m-%dT%H:%M:%S")
     assert before <= fitted_at <= pd.Timestamp.now(tz="UTC").tz_localize(None)
     own = [anchor.weigh(pilot.tilt, np.array([-0.03, 0.03])) @ pilot.score for pilot in pilots]
     assert fitted["own_miss"] == pytest.approx(np.mean([total.sum() - 45.0 for total in own]))
+
+
+def test_refit_tops_up_the_weather_history_before_it_fits_on_it(quick_refit, monkeypatch, caplog):
+    asked = []
+
+    def backfill(leagues, max_cost):
+        # The period store is current by now, and the fit has yet to read the weather.
+        asked.append((leagues, max_cost, usage.PERIODLOG_PATH.exists()))
+        return "weather-history: 3 requests, cost 17.0, new rows NFL=18"
+
+    monkeypatch.setattr(league.weather_history, "backfill", backfill)
+    monkeypatch.setattr(
+        league, "history_weather", lambda code: FORECASTS if asked else FORECASTS.iloc[:0]
+    )
+
+    with caplog.at_level(logging.INFO, logger="log"):
+        league.refit(quick_refit)
+
+    assert asked == [(("NFL",), 200, True)]
+    assert held_table()["league"]["weather"]["gale"] != 0
+    assert "weather-history: 3 requests" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [requests.ConnectionError("no route to Open-Meteo"), click.ClickException("limit spent")],
+    ids=["unreachable", "rate-limited"],
+)
+def test_refit_fits_on_the_stored_weather_where_the_top_up_fails(
+    failure, quick_refit, monkeypatch, caplog
+):
+    def backfill(leagues, max_cost):
+        raise failure
+
+    monkeypatch.setattr(league.weather_history, "backfill", backfill)
+
+    with caplog.at_level(logging.WARNING, logger="log"):
+        league.refit(quick_refit)
+
+    assert held_table()["league"]["weather"]["gale"] != 0
+    assert str(failure) in caplog.text
+
+
+def test_refit_refuses_plays_that_lack_a_season_and_leaves_the_held_table(quick_refit, monkeypatch):
+    monkeypatch.setattr(league, "PLAY_SEASONS", 2)
+    load_pbp = nflr.load_pbp
+    monkeypatch.setattr(
+        nflr,
+        "load_pbp",
+        lambda season: load_pbp(season).clear() if season == 2025 else load_pbp(season),
+    )
+    held = hold(through="2026-01-04")
+
+    with pytest.raises(league.RefitRefused, match="no plays of 2025"):
+        league.refit(quick_refit)
+
+    assert league.TABLE_PATH.read_text() == held
+
+
+def test_refit_refuses_games_that_end_before_the_held_tables(quick_refit):
+    held = hold(through=f"{LAST.date + pd.Timedelta(days=1):%Y-%m-%d}")
+
+    with pytest.raises(league.RefitRefused, match="end 2026-11-22"):
+        league.refit(quick_refit)
+
+    assert league.TABLE_PATH.read_text() == held
+    # Through the same games, as nflverse corrects them, a new table is taken.
+    hold(through=f"{LAST.date:%Y-%m-%d}")
+    league.refit(quick_refit)
+    assert held_table()["fitted"]["layout"] == league.TABLE_LAYOUT
+
+
+# Far under, and far over, anything the pilots score in a game.
+@pytest.mark.parametrize("total_line", [5.0, 500.0], ids=["pilots-over", "pilots-under"])
+def test_refit_refuses_pilots_that_miss_the_books_game_totals_by_too_much(
+    total_line, quick_refit, monkeypatch
+):
+    schedule = nflr.load_schedules([2026]).with_columns(total_line=pl.lit(total_line))
+    monkeypatch.setattr(nflr, "load_schedules", lambda seasons: schedule)
+    league.refit(quick_refit)
+    miss = held_table()["fitted"]["own_miss"]
+    assert (miss > 0) == (total_line == 5.0)
+    held = hold(through="2026-01-04")
+
+    monkeypatch.setattr(league, "MAX_OWN_MISS", abs(miss) - 0.01)
+    with pytest.raises(league.RefitRefused, match="game totals"):
+        league.refit(quick_refit)
+
+    assert league.TABLE_PATH.read_text() == held
+    monkeypatch.setattr(league, "MAX_OWN_MISS", abs(miss) + 0.01)
+    league.refit(quick_refit)
+    assert held_table()["fitted"]["own_miss"] == pytest.approx(miss)
 
 
 def test_play_shares_count_who_played_by_status_and_unlisted_by_games_since_his_last():

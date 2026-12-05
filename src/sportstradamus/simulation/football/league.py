@@ -13,10 +13,12 @@ import click
 import nflreadpy as nflr
 import numpy as np
 import pandas as pd
+import requests
 from tqdm import tqdm
 
+from sportstradamus.collectors import weather_history
 from sportstradamus.helpers import key_rng
-from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_json
+from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_json, _read_json
 from sportstradamus.helpers.provenance import git_sha
 from sportstradamus.simulation import anchor
 from sportstradamus.simulation.football import fit, usage, weather
@@ -34,6 +36,7 @@ from sportstradamus.simulation.football.inputs import League, build_inputs
 from sportstradamus.simulation.football.priors import fit_pulls
 from sportstradamus.simulation.football.tables import compile_tables
 from sportstradamus.simulation.run import SEED
+from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.weather_features import history_weather
 
@@ -48,10 +51,21 @@ FIT_YEARS = 3
 # Latest games with a closing line the home edge and the book weight are fitted on; each
 # costs a pilot run.
 BOOK_FIT_GAMES = 256
+# Open-Meteo calls a refit may spend on the weather history: about three weeks of games, and
+# little beside the free tier's day, which the box's per-run capture draws on too.
+REFIT_WEATHER_COST = 200
+# Points a game the pilots' own expected totals may miss the book's closing totals by on
+# average: they ran within 0.8 of them in each 2024-2026 replayed season.
+MAX_OWN_MISS = 3.0
 # Report statuses that leave a player's game open; any other listed status sits him.
 GAME_TIME_STATUSES = ("Questionable", "Doubtful")
 # What a reader takes of nflverse's weekly injury reports.
 REPORT_COLUMNS = ["season", "week", "team", "gsis_id", "report_status"]
+
+
+# Not an ...Error: the refit ran, and this is its verdict on the table it made.
+class RefitRefused(RuntimeError):  # noqa: N818
+    """A new weekly table is not fit to take the place of the one held, which stays."""
 
 
 def load(stat_data: Stats) -> League:
@@ -79,20 +93,44 @@ def update(stat_data: Stats) -> int:
 
 
 def refit(stat_data: Stats) -> None:
-    """Bring the period store up to date, fit the NFL's weekly table and write it."""
+    """Bring the period store and the weather history up to date, and write a new weekly table.
+
+    Raises:
+        RefitRefused: nflverse gave no plays of a season read, the games end before those of
+            the table held, or the engine's own game totals miss the book's by too much.
+    """
     start = perf_counter()
     season = update(stat_data)
+    try:
+        logger.info(weather_history.backfill(("NFL",), max_cost=REFIT_WEATHER_COST))
+    except (requests.RequestException, click.ClickException) as failure:
+        logger.warning(f"[NFL] weather history not topped up, fitting on the stored: {failure}")
     history = load_history(*usage.read_store(), stat_data.gamelog)
     seasons = list(range(season - PLAY_SEASONS + 1, season + 1))
     pbp = load_plays(seasons)
+    unplayed = sorted(set(seasons) - set(pbp["season"]))
+    if unplayed:
+        raise RefitRefused(f"nflverse gave no plays of {', '.join(map(str, unplayed))}")
     table = fit_tables(
         pbp, history, closing_lines(seasons), official_reports(seasons), history_weather("NFL")
     )
+    fitted = table["fitted"]
+    held = _read_json(TABLE_PATH, None)
+    if held and fitted["through"] < held["fitted"]["through"]:
+        raise RefitRefused(
+            f"the games read end {fitted['through']}, before the held table's "
+            f"{held['fitted']['through']}"
+        )
+    if abs(fitted["own_miss"]) > MAX_OWN_MISS:
+        raise RefitRefused(
+            f"the engine's own game totals miss the book's by {fitted['own_miss']:+.2f} points "
+            f"on average, more than {MAX_OWN_MISS}"
+        )
     _atomic_write_json(table, TABLE_PATH)
     rates = table["league"]
     click.echo(
         f"[NFL] simulation tables: {len(pbp):,} plays of {seasons[0]} to {seasons[-1]}, "
-        f"through {table['fitted']['through']}; half-lives {rates['half_life']}; "
+        f"through {fitted['through']}; half-lives {rates['half_life']}; "
         f"home edge {rates['home_edge']:.3f}; book weight {rates['book_weight']:.2f}; "
         f"play shares {rates['play_share']}; weather {rates['weather']}; "
         f"fitted in {perf_counter() - start:.0f} s"
