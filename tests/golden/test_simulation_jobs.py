@@ -104,12 +104,14 @@ def test_the_nfl_says_when_its_table_is_due(sim_failures, tmp_path, monkeypatch)
 @pytest.mark.parametrize(
     ("flags", "ran"),
     [
-        ([], ["store", "fit", "links", "prewarm"]),
-        (["--skip-update"], ["fit", "prewarm"]),
+        ([], ["store", "fit", "links", "replay", "refit", "prewarm", "health"]),
+        (["--skip-update"], ["fit", "replay", "prewarm", "health"]),
     ],
     ids=["nightly", "skip-update"],
 )
-def test_reflect_stores_the_nights_games_before_the_fit_and_pre_warms_last(flags, ran, monkeypatch):
+def test_reflect_stores_the_nights_games_then_replays_refits_pre_warms_and_says_health(
+    flags, ran, monkeypatch
+):
     history, stats = pd.DataFrame({"League": ["NFL"]}), {"NFL": "the league's stats"}
     for step in (
         "_resolve_parlays",
@@ -136,7 +138,11 @@ def test_reflect_stores_the_nights_games_before_the_fit_and_pre_warms_last(flags
     monkeypatch.setattr(nightly.simulation, "update", steps.store)
     monkeypatch.setattr(nightly, "_precompute_live_fit", steps.fit)
     monkeypatch.setattr(nightly.pair_links, "update", steps.links)
+    monkeypatch.setattr(nightly.monitor, "replay_finished", steps.replay)
+    monkeypatch.setattr(nightly.simulation, "refit_due", steps.refit)
     monkeypatch.setattr(nightly.simulation, "prewarm", steps.prewarm)
+    steps.health.return_value = "Simulation health: NFL ok"
+    monkeypatch.setattr(nightly.health, "check", steps.health)
 
     result = CliRunner().invoke(nightly.run, flags)
 
@@ -147,3 +153,8 @@ def test_reflect_stores_the_nights_games_before_the_fit_and_pre_warms_last(flags
     assert warmed is stats and archive == "the archive"
     # The pre-warm reads the games as of now, on the scoring runs' clock: naive UTC.
     assert abs(now - pd.Timestamp.now(tz="UTC").tz_localize(None)) < pd.Timedelta(minutes=1)
+    # The replay grades each finished game on the table that served it, so it runs on the
+    # same clock ahead of any refit; the health check reads what both left.
+    steps.replay.assert_called_once_with(stats, history, "the archive", now)
+    assert steps.refit.call_args_list == ([] if flags else [call(stats, now)])
+    steps.health.assert_called_once_with(stats, now)

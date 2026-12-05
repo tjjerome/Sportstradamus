@@ -596,7 +596,7 @@ def test_precompute_pillar_scores_writes_empty_tables_for_a_window_with_no_settl
     assert list(bins.columns) == pillar_scores.CALIBRATION_COLS
 
 
-def test_reflect_grades_the_pillars_last_on_the_window_the_fit_read(monkeypatch):
+def test_reflect_grades_the_pillars_after_the_simulations_steps_on_the_fits_window(monkeypatch):
     history, stats = pd.DataFrame({"League": ["NFL"]}), {"NFL": "the league's stats"}
     window = pd.DataFrame({"League": ["NFL"], "Hit": [True]})
     for step in (
@@ -624,14 +624,19 @@ def test_reflect_grades_the_pillars_last_on_the_window_the_fit_read(monkeypatch)
     monkeypatch.setattr(nightly.simulation, "update", steps.store)
     monkeypatch.setattr(nightly, "_precompute_live_fit", steps.fit)
     monkeypatch.setattr(nightly.pair_links, "update", steps.links)
+    monkeypatch.setattr(nightly.monitor, "replay_finished", steps.replay)
+    monkeypatch.setattr(nightly.simulation, "refit_due", steps.refit)
     monkeypatch.setattr(nightly.simulation, "prewarm", steps.prewarm)
     monkeypatch.setattr(nightly, "_precompute_pillar_scores", steps.scores)
+    steps.health.return_value = "Simulation health: NFL ok"
+    monkeypatch.setattr(nightly.health, "check", steps.health)
 
     result = CliRunner().invoke(nightly.run)
 
     assert result.exit_code == 0, result.output
     # Newest last: a failure in the scorecard costs the night no other output.
-    assert [step[0] for step in steps.mock_calls] == ["store", "fit", "links", "prewarm", "scores"]
+    ran = ["store", "fit", "links", "replay", "refit", "prewarm", "scores", "health"]
+    assert [step[0] for step in steps.mock_calls] == ran
     steps.scores.assert_called_once_with(window)
 
 

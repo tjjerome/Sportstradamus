@@ -437,7 +437,12 @@ def test_reflect_collects_the_links_last_unless_it_skips_updates(monkeypatch, sk
     # The simulation's steps around it are pinned in test_simulation_jobs.
     monkeypatch.setattr(nightly, "Archive", lambda: None)
     monkeypatch.setattr(nightly.simulation, "update", lambda stats: None)
+    monkeypatch.setattr(nightly.simulation, "refit_due", lambda stats, now: None)
     monkeypatch.setattr(nightly.simulation, "prewarm", lambda stats, archive, now: None)
+    monkeypatch.setattr(
+        nightly.monitor, "replay_finished", lambda stats, history, archive, now: None
+    )
+    monkeypatch.setattr(nightly.health, "check", lambda stats, now: "Simulation health: NFL ok")
     monkeypatch.setattr(nightly, "_precompute_pillar_scores", lambda recent: None)
 
     nightly.run.callback(league=None, skip_update=skip_update, history_only=False, log_level="INFO")

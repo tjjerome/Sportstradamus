@@ -11,7 +11,9 @@ Runs after games finish to:
    modifier overlay; write the money table
 8. Last: store the night's games for the simulation, stamp the books' same-line price and
    the simulation's on history rows no scoring run stamped, write the EV fit's table,
-   simulate the games of the days ahead, and grade each pillar on the window the fit read
+   replay the finished games for the simulation's monitor, refit its weekly table where one
+   is due, simulate the games of the days ahead, grade each pillar on the window the fit
+   read and say how the simulation's health stands
 
 Cron runs it through ``scripts/run_job.sh reflect``; the schedule is in
 ``docs/OPERATIONS.md``.
@@ -65,6 +67,7 @@ from sportstradamus.helpers.io import (
 )
 from sportstradamus.helpers.parlay_modifiers import fold_overlay
 from sportstradamus.realized import calibration_summary, compute_realized_by_side, settled_offers
+from sportstradamus.simulation import health, monitor
 from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, pair_links
 from sportstradamus.strategies import _ledger_bankroll, _ledger_settlement, _ledger_store
 from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
@@ -583,8 +586,14 @@ def run(league, skip_update, history_only, log_level):
     _refit_book_consensus(stats)
     if not skip_update:
         pair_links.update(stats)
-    simulation.prewarm(stats, Archive(), pd.Timestamp.now(tz="UTC").tz_localize(None))
+    now = pd.Timestamp.now(tz="UTC").tz_localize(None)
+    # Ahead of the refit, so each finished game is replayed on the table that served it.
+    monitor.replay_finished(stats, history, Archive(), now)
+    if not skip_update:
+        simulation.refit_due(stats, now)
+    simulation.prewarm(stats, Archive(), now)
     _precompute_pillar_scores(recent)
+    logger.info(health.check(stats, now))
 
 
 def _load_one_league(lg, cls, skip_update):
