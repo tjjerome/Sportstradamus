@@ -242,6 +242,32 @@ def test_mean_error_puts_every_market_first_then_the_most_legs(monkeypatch, tmp_
     assert {trace["name"]: trace["marker"]["color"] for trace in dots} == theme.PILLAR_COLORS
 
 
+def test_mean_error_keeps_the_slugs_of_markets_the_board_names_alike(monkeypatch, tmp_path):
+    # The Board calls a goalie's and a skater's fantasy points both "Fantasy Points".
+    markets = (
+        ("shots", 1200),
+        ("skater fantasy points underdog", 900),
+        ("goalie fantasy points underdog", 300),
+    )
+    cells = [
+        _cell("NHL", pillar, "priced", metric, 0.001)
+        for pillar in _PILLARS
+        for metric in ("brier", "log_loss", "bias")
+    ] + [
+        _cell("NHL", pillar, "priced", "mean_error", 0.2, market=market, n_legs=n_legs)
+        for market, n_legs in markets
+        for pillar in _PILLARS
+    ]
+    scores = pd.concat([_scores(), pd.DataFrame(cells)], ignore_index=True)
+    at = _section(monkeypatch, tmp_path, scores, _bins(), sport="NHL")
+    (figure,) = _figures(at.tabs[3])
+    assert _market_titles(figure) == [
+        "Shots on Goal",
+        "skater fantasy points underdog",
+        "goalie fantasy points underdog",
+    ]
+
+
 def test_mean_error_gives_rows_only_to_the_pillars_that_priced_a_mean(monkeypatch, tmp_path):
     at = _section(monkeypatch, tmp_path, _scores(), _bins(), sport="NBA")
     (figure,) = _figures(at.tabs[3])

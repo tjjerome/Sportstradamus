@@ -6,6 +6,8 @@ calibration bins each night. ``render_pillar_diagnostics`` draws them in four ta
 league the sport switch names, every league pooled under All.
 """
 
+from collections import Counter
+
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -225,15 +227,19 @@ def _reliability(bins: pd.DataFrame) -> go.Figure:
 def _mean_error(cells: pd.DataFrame, league: str) -> go.Figure:
     """Per market, each pillar's mean error and its interval, and its MAE beside the line's.
 
-    Every market pooled leads, then the markets by their best-priced pillar's legs, each named
-    as the Board names it. A market's error is in its own units, so each has its own axes.
+    Every market pooled leads, then the markets by their best-priced pillar's legs. Each is
+    titled as the Board names it, but by its slug where the Board names two alike (an NHL
+    goalie's and a skater's Fantasy Points). A market's error is in its own units, so each has
+    its own axes.
     """
     legs = cells.groupby("market")["n_legs"].max()
     markets = sorted(legs.index, key=lambda market: (market != "all", -legs[market], market))
-    titles = [
-        "All markets" if market == "all" else market_display_name(league, market)
+    names = {
+        market: "All markets" if market == "all" else market_display_name(league, market)
         for market in markets
-    ]
+    }
+    counts = Counter(names.values())
+    titles = [name if counts[name] == 1 else market for market, name in names.items()]
     # The right column's title heads its first panel alone.
     right = [_MAE_TITLE, *[""] * (len(markets) - 1)]
     # A pillar with no mean in the league takes no row: one empty on every market is noise.
