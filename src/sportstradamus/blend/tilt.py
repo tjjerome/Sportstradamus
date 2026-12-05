@@ -42,7 +42,7 @@ def fit(
     """The pool tilted to the offers' chances of the Over; None where no tilt is the pillars'.
 
     First the tilt of the mean alone, solved so the curve gives the offers their mean chance:
-    at one line that meets every offer. Over two lines or more (θ₁, θ₂) then minimise the
+    at one line that is the whole tilt. Over two lines or more (θ₁, θ₂) then minimise the
     offers' summed log loss from there, within ``TILT_SPAN`` and ``SPREAD_SPAN``.
 
     Args:
