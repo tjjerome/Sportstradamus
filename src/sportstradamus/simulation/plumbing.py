@@ -229,7 +229,7 @@ def _replayed_row(facts: Facts, today: pd.Timestamp, replays: Mapping[str, pd.Da
     over = monitor.finished(facts.games, today)
     due = [game for game in over if (today - game.date).days >= REPLAY_DUE_DAYS]
     if not due:
-        return _row("games replayed", "waiting", "No finished game is a week old yet.", limit=0)
+        return _row("games not replayed", "waiting", "No finished game is a week old yet.", limit=0)
     replayed = set(replays["games"]["game_id"])
     late = [game for game in due if game.game_id not in replayed]
     detail = "Every finished game a week old has been replayed."
@@ -241,7 +241,7 @@ def _replayed_row(facts: Facts, today: pd.Timestamp, replays: Mapping[str, pd.Da
             f"{oldest.away}@{oldest.home} of {oldest.date:%Y-%m-%d}."
         )
     status = "watch" if late else "ok"
-    return _row("games replayed", status, detail, value=len(late), limit=0, n=len(due))
+    return _row("games not replayed", status, detail, value=len(late), limit=0, n=len(due))
 
 
 def _priced_row(today: pd.Timestamp, replays: Mapping[str, pd.DataFrame]) -> dict:
@@ -251,12 +251,12 @@ def _priced_row(today: pd.Timestamp, replays: Mapping[str, pd.DataFrame]) -> dic
     asked = int(games["posted_lines"].sum())
     if not asked:
         detail = "No replay of the window has had a posted line."
-        return _row("posted lines priced", "waiting", detail, limit=UNPRICED_WATCH)
+        return _row("posted lines unpriced", "waiting", detail, limit=UNPRICED_WATCH)
     unpriced = 1 - in_window(replays["posted"], yesterday)["P"].notna().sum() / asked
     status = "watch" if unpriced > UNPRICED_WATCH else "ok"
     detail = f"{unpriced:.0%} of the {asked} posted lines replayed in the window went unpriced."
     return _row(
-        "posted lines priced", status, detail, value=unpriced, limit=UNPRICED_WATCH, n=asked
+        "posted lines unpriced", status, detail, value=unpriced, limit=UNPRICED_WATCH, n=asked
     )
 
 

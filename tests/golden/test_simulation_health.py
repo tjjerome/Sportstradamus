@@ -413,8 +413,8 @@ def test_a_sound_night_finds_nothing_wrong():
         "period store",
         "offers priced",
         "injury statuses",
-        "games replayed",
-        "posted lines priced",
+        "games not replayed",
+        "posted lines unpriced",
         "weather history",
         "settings at a range end",
     ]
@@ -531,13 +531,13 @@ def test_a_finished_game_not_replayed_in_a_week_is_a_watch(date, status):
     games = [scheduled(date, 9), *GAMES]
     held = stored([f"{date} 9", *PLAYED], [True] * 3)
 
-    row = judged(found(games=games, stored=held), "games replayed")
+    row = judged(found(games=games, stored=held), "games not replayed")
 
     assert row["status"] == status
 
 
 def test_no_finished_game_old_enough_to_have_been_replayed_waits():
-    assert judged(found(games=GAMES[2:]), "games replayed")["status"] == "waiting"
+    assert judged(found(games=GAMES[2:]), "games not replayed")["status"] == "waiting"
 
 
 @pytest.mark.parametrize(
@@ -562,7 +562,7 @@ def test_no_finished_game_old_enough_to_have_been_replayed_waits():
     ids=["a-fifth", "over-a-fifth", "none-posted", "before-the-window"],
 )
 def test_posted_lines_going_unpriced_are_a_watch(replays, status):
-    row = judged(found(replays=replays), "posted lines priced")
+    row = judged(found(replays=replays), "posted lines unpriced")
 
     assert row["status"] == status
 
