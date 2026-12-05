@@ -141,8 +141,8 @@ def _shapes(row: Record) -> tuple[Shape | None, Shape | None]:
 def _reach(shape: Shape) -> tuple[float, float]:
     """The values a parametric leg's mass, and a tilt of it, reach.
 
-    ``GRID_SPAN_SD`` of its spreads either side of its mean: from 0 on a count family, and
-    down to 0 under a gate.
+    ``GRID_SPAN_SD`` of its spreads either side of its mean, floored at 0 on every family but
+    SkewNormal and reaching down to 0 under a gate.
     """
     dist, mean, cv, param, _, gate = shape
     if dist == "SkewNormal":
@@ -249,9 +249,9 @@ def curve(row: Record, leg: Record | None) -> Curve | None:
     """One offer's fit distribution: its pillars' log pool, tilted to ``Fit Prob``.
 
     The bins run whole units over every leg's reach: ``GRID_SPAN_SD`` of a parametric leg's
-    spreads either side of its mean (from the bin holding 0 on a count family, and down to it
-    under a gate), and every value the simulation drew. A parametric leg's mass in a bin is
-    its CDF's rise across it, the served model's through its recal map; a family
+    spreads either side of its mean (floored at 0 on every family but SkewNormal, and reaching
+    down to 0 under a gate), and every value the simulation drew. A parametric leg's mass in a
+    bin is its CDF's rise across it, the served model's through its recal map; a family
     ``predictive_cdf`` cannot rebuild gives none. The simulation's is the ``Mass`` of its
     ``Values`` in it, with ``SIM_GAME_SHARE`` of the model's curve mixed in. The pool weighs
     each leg's log mass by the row's share of it. A leg the offer lacks is left out and the

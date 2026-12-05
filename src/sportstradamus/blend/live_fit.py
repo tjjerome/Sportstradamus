@@ -11,9 +11,9 @@ has no level (intercept) of its own, so an offer leans only as far as its source
 docs/archive/researcher_ev_fit.md and researcher_ev_fit_revision.md). ``fit`` estimates the
 table, ``score`` prices offers with it on the side the model took, and ``walk_forward`` prices
 each game date from earlier dates only. ``strata`` pairs each fitted stratum with the offers in
-it, for ``score`` and for the fit's distribution (``fit_curve``). ``fit_gain`` and ``ev_bands`` read priced offers
-against their outcomes, for the fit's acceptance tests and kill lines. ``picks`` ranks priced
-offers by ``EV`` to flag the board's picks (docs/handoffs/profit-engine.md 5.3). Pure.
+it, for ``score`` and for the fit's distribution (``fit_curve``). ``fit_gain`` and ``ev_bands``
+read priced offers against their outcomes, for the fit's acceptance tests and kill lines. ``picks``
+ranks priced offers by ``EV`` to flag the board's picks (docs/handoffs/profit-engine.md 5.3). Pure.
 
 Offers are read under history's column names: ``League``, ``Platform``, ``Market Level``,
 ``Payout Over`` and ``Payout Under`` (full decimal payouts, 0 on a side the app did not post),
