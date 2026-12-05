@@ -1,10 +1,11 @@
 """Archived pre-game forecasts of NFL and MLB games already played, to train weather features on.
 
-``sportstradamus fetch weather-history``, a dev-side backfill run by hand, stores for each game
-that kicked off two days ago or more the forecast that existed before it: the per-run capture's
-rows (:mod:`weather`) plus ``lead_days`` and ``source``, one file per league at
-``data/leagues/<league>/weather_history.parquet``. A dome game gets the capture's one row, no
-weather and ``lead_days`` NA, without a request, so the file tells a dome from a game not fetched.
+``sportstradamus fetch weather-history`` (``backfill``, which the NFL simulation's weekly refit
+also runs on a small budget) stores for each game that kicked off two days ago or more the
+forecast that existed before it: the per-run capture's rows (:mod:`weather`) plus ``lead_days``
+and ``source``, one file per league at ``data/leagues/<league>/weather_history.parquet``. A
+dome game gets the capture's one row, no weather and ``lead_days`` NA, without a request, so
+the file tells a dome from a game not fetched.
 
 Seasons from 2024 read Open-Meteo's Previous Runs archive, each hour as forecast 0 to 7 days
 before it (``lead_days``; every lead from 2024-01-25); earlier seasons the Historical Forecast,
@@ -21,6 +22,7 @@ record: a rerun requests only the games it lacks, so rerun daily until ``--dry-r
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 from datetime import date, timedelta
 from http import HTTPStatus
 from pathlib import Path
@@ -257,6 +259,63 @@ def _echo_plan(plan: list[_Request], domes: dict[str, pd.DataFrame]) -> None:
         )
 
 
+def _planned(
+    leagues: Sequence[str], seasons: Sequence[int] | None
+) -> tuple[dict[str, pd.DataFrame], list[_Request], dict[str, pd.DataFrame]]:
+    """Each league's stored rows, the requests its missing games need and its missing dome games.
+
+    ``seasons`` None means each league's ``_FIRST_SEASON`` through the current year.
+    """
+    stored = {league: _stored(league) for league in leagues}
+    plan, domes = [], {}
+    for league in stored:
+        default = range(_FIRST_SEASON[league], date.today().year + 1)
+        league_plan, domes[league] = _plan(league, list(seasons or default), stored[league])
+        plan.extend(league_plan)
+    return stored, plan, domes
+
+
+def backfill(
+    leagues: Sequence[str],
+    seasons: Sequence[int] | None = None,
+    max_cost: float = _DEFAULT_MAX_COST,
+) -> str:
+    """Store the archived forecasts the leagues' files lack, up to ``max_cost`` calls.
+
+    Args:
+        leagues: Of ``NFL`` and ``MLB``.
+        seasons: Seasons to read; None reads each league's first season through this year.
+        max_cost: Open-Meteo calls this run may spend.
+
+    Returns:
+        The run's one-line summary: requests, cost and new rows by league.
+
+    Raises:
+        click.ClickException: Open-Meteo's rate limit is spent. Rows so far are written.
+        requests.RequestException: A schedule or forecast request failed otherwise.
+    """
+    stored, plan, domes = _planned(leagues, seasons)
+    held = {league: [_dome_rows(games)] if len(games) else [] for league, games in domes.items()}
+    added = {league: len(games) for league, games in domes.items()}
+    made, spent, stopped = 0, 0.0, ""
+    try:
+        for request in tqdm(plan, desc="weather history", unit="request"):
+            if spent >= max_cost:
+                stopped = f"; stopped at --max-cost {max_cost:g}, rerun tomorrow"
+                break
+            rows, cost = _fetch(request)
+            held[request.league].append(rows)
+            added[request.league] += len(rows)
+            made, spent = made + 1, spent + cost
+            if made % _WRITE_EVERY == 0:
+                _flush(stored, held)
+            time.sleep(cost * _SECONDS_PER_CALL)
+    finally:
+        _flush(stored, held)
+    counts = " ".join(f"{league}={count}" for league, count in added.items())
+    return f"weather-history: {made} requests, cost {spent:.1f}, new rows {counts}{stopped}"
+
+
 @click.command()
 @click.option(
     "--league",
@@ -289,31 +348,7 @@ def weather_history(
     leagues: tuple[str, ...], seasons: tuple[int, ...], max_cost: float, dry_run: bool
 ) -> None:
     """Store the archived pre-game forecast of NFL and MLB games already played."""
-    stored = {league: _stored(league) for league in leagues or _LEAGUES}
-    plan, domes = [], {}
-    for league in stored:
-        default = range(_FIRST_SEASON[league], date.today().year + 1)
-        league_plan, domes[league] = _plan(league, list(seasons or default), stored[league])
-        plan.extend(league_plan)
     if dry_run:
-        _echo_plan(plan, domes)
+        _echo_plan(*_planned(leagues or _LEAGUES, seasons)[1:])
         return
-    held = {league: [_dome_rows(games)] if len(games) else [] for league, games in domes.items()}
-    added = {league: len(games) for league, games in domes.items()}
-    made, spent, stopped = 0, 0.0, ""
-    try:
-        for request in tqdm(plan, desc="weather history", unit="request"):
-            if spent >= max_cost:
-                stopped = f"; stopped at --max-cost {max_cost:g}, rerun tomorrow"
-                break
-            rows, cost = _fetch(request)
-            held[request.league].append(rows)
-            added[request.league] += len(rows)
-            made, spent = made + 1, spent + cost
-            if made % _WRITE_EVERY == 0:
-                _flush(stored, held)
-            time.sleep(cost * _SECONDS_PER_CALL)
-    finally:
-        _flush(stored, held)
-    counts = " ".join(f"{league}={count}" for league, count in added.items())
-    click.echo(f"weather-history: {made} requests, cost {spent:.1f}, new rows {counts}{stopped}")
+    click.echo(backfill(leagues or _LEAGUES, seasons, max_cost))

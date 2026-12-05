@@ -320,6 +320,20 @@ def test_max_cost_stops_once_the_run_has_spent_it(monkeypatch, tmp_path, max_cos
     )
 
 
+def test_a_caller_backfills_every_season_since_the_first_within_its_budget(monkeypatch, tmp_path):
+    """The weekly simulation refit tops the file up this way: no season named, a small budget."""
+    asked = _stub(monkeypatch, tmp_path, nfl=_nfl_schedule(*_WEEK_2), billed="7.5")
+
+    summary = wh.backfill(("NFL",), max_cost=10)
+
+    assert asked["nflverse"] == [list(range(2021, date.today().year + 1))]
+    assert _stored(tmp_path)["game_id"].nunique() == 2
+    assert summary == (
+        "weather-history: 2 requests, cost 15.0, new rows NFL=96; "
+        "stopped at --max-cost 10, rerun tomorrow"
+    )
+
+
 def test_a_rerun_requests_only_games_without_rows_from_their_source(monkeypatch, tmp_path):
     """Buffalo's game is stored from its source; Chicago's only from the other archive."""
     stored = pd.DataFrame(
