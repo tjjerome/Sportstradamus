@@ -60,8 +60,8 @@ FIT_YEARS = 3
 BOOK_FIT_GAMES = 256
 # The weekday, Monday 0, a week's refit falls due: Wednesday, once Monday night's game is in.
 REFIT_WEEKDAY = 2
-# Open-Meteo calls a refit may spend on the weather history: about three weeks of games, and
-# little beside the free tier's day, which the box's per-run capture draws on too.
+# Open-Meteo calls a refit may spend on the weather history: a week's games cost about 70,
+# and the free tier's 10,000 a day are shared with the box's per-run capture.
 REFIT_WEATHER_COST = 200
 # Points a game the pilots' own expected totals may miss the book's closing totals by on
 # average: they ran within 0.8 of them in each 2024-2026 replayed season.
