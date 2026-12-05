@@ -308,6 +308,22 @@ def test_one_line_on_two_apps_reads_the_mean_of_their_offers_over_chances():
     assert curve.win(2.5, "Over") == pytest.approx((0.55 + 0.52) / 2, abs=1e-9)
 
 
+def test_a_line_an_app_lists_twice_pools_both_listings_whatever_their_order():
+    # Two payouts of one Underdog line, each priced alone: their shares differ with their prices.
+    first = _row(**MODEL_ALONE, **{"Offer Fit Prob": 0.56})
+    second = _row(**BOOKS_ALONE, **{"Offer Fit Prob": 0.50})
+    ladder = _row(Platform="Sleeper", Line=3.5, Bet="Under", **{"Offer Fit Prob": 0.6})
+    # The line counts once: its chance and its pool the mean of its listings' (a log pool is
+    # linear in its shares).
+    merged = _row(
+        **{"Model Share": 0.5, "Book Share": 0.5, "Sim Share": 0.0, "Offer Fit Prob": 0.53}
+    )
+
+    curve = _curve(first, second, ladder, leg=LEG)
+    np.testing.assert_allclose(_curve(second, first, ladder, leg=LEG).fit, curve.fit, atol=1e-12)
+    np.testing.assert_allclose(_curve(merged, ladder, leg=LEG).fit, curve.fit, atol=1e-9)
+
+
 def test_a_ladder_tilts_the_pools_spread_to_its_offers_and_beats_the_mean_alone():
     # The model's NegBin leg alone, wider than the Poisson the offers' chances come from.
     shape = {"Projection": 3.5, "Book Base Mean": NAN, **MODEL_ALONE}

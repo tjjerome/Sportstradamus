@@ -24,6 +24,7 @@ module: nothing here may import the simulation or construct ``Archive()``.
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from itertools import compress
 
 import numpy as np
 import pandas as pd
@@ -217,11 +218,12 @@ def curve(rows: pd.DataFrame, leg: Record | None) -> Curve | None:
     """A player-market's fit distribution: its offers' log pools, averaged and tilted to them.
 
     Its offers are the rows the app posts (``Offer Fit Prob`` present), one an app and line;
-    each gives the chance its Over hits, its two sides' averaged. The bins run whole units over
-    every offer's legs' reach, from no lower than the bin holding 0: ``GRID_SPAN_SD`` of a
-    parametric leg's spreads either side of its mean (floored at 0, and down to 0 under a gate),
-    and every value the simulation drew, one below 0 in the bin holding 0. Each offer's log pool
-    (``_log_pool``) weighs alike in the average.
+    each gives the chance its Over hits, its two sides' averaged, and a line the app lists at
+    two payouts the mean of its listings'. The bins run whole units over every offer's legs'
+    reach, from no lower than the bin holding 0: ``GRID_SPAN_SD`` of a parametric leg's spreads
+    either side of its mean (floored at 0, and down to 0 under a gate), and every value the
+    simulation drew, one below 0 in the bin holding 0. Each offer's log pool (``_log_pool``, a
+    listed-twice line's the mean of its listings') weighs alike in the average.
 
     Args:
         rows: Every row of one player-market, any app, line and side, each a scored record or
@@ -243,9 +245,11 @@ def curve(rows: pd.DataFrame, leg: Record | None) -> Curve | None:
     if posted.empty:
         return None
     over = posted["Offer Fit Prob"].where(posted["Bet"].eq("Over"), 1 - posted["Offer Fit Prob"])
-    targets = over.groupby([posted["Platform"], posted["Line"]]).mean().to_numpy()
-    offers = posted.drop_duplicates(["Platform", "Line"]).to_dict("records")
-    lines = np.array([offer["Line"] for offer in offers], dtype=float)
+    by_line = over.groupby([posted["Platform"], posted["Line"]])
+    targets = by_line.mean()
+    lines = targets.index.get_level_values("Line").to_numpy(dtype=float)
+    line_of = by_line.ngroup().to_numpy()
+    offers = posted.to_dict("records")
     origin = _origin(lines)
     shapes = [_shapes(offer) for offer in offers]
     reaches = [_reach(shape) for pair in shapes for shape in pair if shape is not None]
@@ -267,10 +271,15 @@ def curve(rows: pd.DataFrame, leg: Record | None) -> Curve | None:
     pools = [
         _log_pool(offer, *pair, edges, drawn) for offer, pair in zip(offers, shapes, strict=True)
     ]
-    pools = [pool for pool in pools if pool is not None]
-    if not pools:
+    kept = np.array([pool is not None for pool in pools])
+    if not kept.any():
         return None
-    fit = tilt.fit(np.mean(pools, axis=0), centers, lines, targets)
+    # A line listed twice pools as the mean of its listings, so no listing's place in the rows
+    # picks the curve: the board's rows come in another order than the run's records, and the
+    # dashboard redraws from them.
+    listings = pd.DataFrame(np.vstack(list(compress(pools, kept))))
+    pool = listings.groupby(line_of[kept]).mean().mean().to_numpy()
+    fit = tilt.fit(pool, centers, lines, targets.to_numpy())
     return None if fit is None else Curve(centers, fit)
 
 
