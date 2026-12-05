@@ -18,7 +18,14 @@ from tqdm import tqdm
 
 from sportstradamus.collectors import weather_history
 from sportstradamus.helpers import key_rng
-from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_json, _read_json
+from sportstradamus.helpers.io import (
+    LEAGUES_DIR,
+    SIM_FITS_PATH,
+    _atomic_write_json,
+    _atomic_write_parquet,
+    _read_json,
+    read_parquet_safe,
+)
 from sportstradamus.helpers.provenance import git_sha
 from sportstradamus.simulation import anchor
 from sportstradamus.simulation.football import fit, usage, weather
@@ -33,7 +40,7 @@ from sportstradamus.simulation.football.history import (
     past_roster,
 )
 from sportstradamus.simulation.football.inputs import League, build_inputs
-from sportstradamus.simulation.football.priors import fit_pulls
+from sportstradamus.simulation.football.priors import fit_pulls, fitted_settings
 from sportstradamus.simulation.football.tables import compile_tables
 from sportstradamus.simulation.run import SEED
 from sportstradamus.spiderLogger import logger
@@ -158,6 +165,7 @@ def refit(stat_data: Stats) -> None:
             f"on average, more than {MAX_OWN_MISS}"
         )
     _atomic_write_json(table, TABLE_PATH)
+    _record_settings(table)
     rates = table["league"]
     click.echo(
         f"[NFL] simulation tables: {len(pbp):,} plays of {seasons[0]} to {seasons[-1]}, "
@@ -166,6 +174,24 @@ def refit(stat_data: Stats) -> None:
         f"play shares {rates['play_share']}; weather {rates['weather']}; "
         f"fitted in {perf_counter() - start:.0f} s"
     )
+
+
+def _record_settings(table: dict) -> None:
+    """Add the settings ``table``'s fits chose to the record of every refit's."""
+    fitted = table["fitted"]
+    settings = fitted_settings(table["league"])
+    stamp = pd.DataFrame(
+        {
+            "time": pd.Timestamp(fitted["fitted_at"]),
+            "through": fitted["through"],
+            "git_sha": fitted["git_sha"],
+            "layout": fitted["layout"],
+        },
+        index=settings.index,
+    )
+    rows = pd.concat([stamp, settings], axis=1)
+    record = pd.concat([read_parquet_safe(SIM_FITS_PATH), rows], ignore_index=True)
+    _atomic_write_parquet(record, SIM_FITS_PATH)
 
 
 def load_plays(seasons: list[int]) -> pd.DataFrame:

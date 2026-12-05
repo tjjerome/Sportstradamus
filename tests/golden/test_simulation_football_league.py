@@ -15,7 +15,7 @@ import requests
 
 from sportstradamus.helpers import key_rng
 from sportstradamus.simulation import anchor, gates, validate
-from sportstradamus.simulation.football import fit, league, plays, usage, walk, weather
+from sportstradamus.simulation.football import fit, league, plays, priors, usage, walk, weather
 from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.history import (
     TIERS,
@@ -111,6 +111,7 @@ def nflverse(tmp_path, monkeypatch):
     monkeypatch.setattr(usage, "PERIOD_SCORES_PATH", tmp_path / "period_scores.parquet")
     monkeypatch.setattr(usage, "FIELDED_PATH", tmp_path / "fielded.parquet")
     monkeypatch.setattr(league, "TABLE_PATH", tmp_path / "sim_tables.json")
+    monkeypatch.setattr(league, "SIM_FITS_PATH", tmp_path / "sim_fits.parquet")
     monkeypatch.setattr(league, "history_weather", lambda code: FORECASTS)
     monkeypatch.setattr(walk, "history_weather", lambda code: FORECASTS)
     monkeypatch.setattr(
@@ -240,6 +241,37 @@ def test_refit_writes_the_table_a_run_loads(quick_refit, nflverse, monkeypatch):
     assert before <= fitted_at <= pd.Timestamp.now(tz="UTC").tz_localize(None)
     own = [anchor.weigh(pilot.tilt, np.array([-0.03, 0.03])) @ pilot.score for pilot in pilots]
     assert fitted["own_miss"] == pytest.approx(np.mean([total.sum() - 45.0 for total in own]))
+
+
+def test_a_refit_adds_the_settings_it_chose_to_the_record(quick_refit):
+    earlier = pd.DataFrame(
+        {
+            "time": [pd.Timestamp("2026-11-18 09:00")],
+            "through": "2026-11-15",
+            "git_sha": "abc1234",
+            "layout": league.TABLE_LAYOUT,
+            "setting": "home_edge",
+            "group": "",
+            "value": 0.02,
+            "at_bound": False,
+        }
+    )
+    earlier.to_parquet(league.SIM_FITS_PATH, index=False)
+
+    league.refit(quick_refit)
+
+    record = pd.read_parquet(league.SIM_FITS_PATH)
+    assert list(record.columns) == list(earlier.columns)
+    pd.testing.assert_frame_equal(record.iloc[:1], earlier, check_dtype=False)
+    added = record.iloc[1:].reset_index(drop=True)
+    table = held_table()
+    fitted = table["fitted"]
+    assert (added["time"] == pd.Timestamp(fitted["fitted_at"])).all()
+    for column in ("through", "git_sha", "layout"):
+        assert (added[column] == fitted[column]).all()
+    pd.testing.assert_frame_equal(
+        added[["setting", "group", "value", "at_bound"]], priors.fitted_settings(table["league"])
+    )
 
 
 def test_refit_tops_up_the_weather_history_before_it_fits_on_it(quick_refit, monkeypatch, caplog):
