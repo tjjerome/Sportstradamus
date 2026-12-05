@@ -19,9 +19,10 @@ _WINDOW = f"EV fit's last {FIT_WINDOW_DAYS} days of settled posted offers"
 # Each pillar's row on a chart, top to bottom.
 _PLACE = {pillar: place for place, pillar in enumerate(theme.PILLAR_COLORS)}
 _GAINS = {"brier": "Brier gain on the app's price", "log_loss": "Log-loss gain on the app's price"}
-# Chart sizes (px): a pillar's row on the gain and bias charts (two lines of label) and in a
-# market's panel (one); the room above a chart for its zero line's name or first titles and
-# below it for its x axis; between two markets' panels; and the reliability chart.
+# Chart sizes (px): a score's marker; a pillar's row on the gain and bias charts (two lines of
+# label) and in a market's panel (one); the room above a chart for its zero line's name or first
+# titles and below it for its x axis; between two markets' panels; and the reliability chart.
+_DOT_PX = 10
 _ROW_PX = 36
 _MARKET_ROW_PX = 20
 _TOP_PX = 32
@@ -114,7 +115,7 @@ def _dot(cell, place: int, hover: str) -> go.Scatter:
         y=[place],
         name=cell.pillar,
         mode="markers",
-        marker={"color": color, "size": 10},
+        marker={"color": color, "size": _DOT_PX},
         error_x={
             "type": "data",
             "symmetric": False,
@@ -258,7 +259,7 @@ def _mean_error(cells: pd.DataFrame) -> go.Figure:
                     marker={
                         "color": [theme.GRAY, theme.PILLAR_COLORS[cell.pillar]],
                         "symbol": ["line-ns-open", "circle"],
-                        "size": 10,
+                        "size": _DOT_PX,
                     },
                     hovertemplate=(
                         f"{cell.pillar}, {title}: MAE {cell.score:.3f}, "

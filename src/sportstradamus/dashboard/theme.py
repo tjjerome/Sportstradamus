@@ -66,9 +66,9 @@ SEQUENTIAL_COLORS = [
     "#0E2350",
 ]
 
-# One hue per pricing pillar (blend.pillar_scores.PILLARS) on the Lab's pillar charts: the first
-# four of config.toml chartCategoricalColors once its green and red, which mean win and loss
-# on this dashboard, are skipped.
+# One hue per pricing pillar (blend.pillar_scores.PILLARS): the first four of config.toml
+# chartCategoricalColors once its green and red, which mean win and loss on this dashboard,
+# are skipped.
 PILLAR_COLORS = {
     "Books": "#2E6BE6",
     "Model": "#E69F00",
