@@ -15,6 +15,7 @@ import pandas as pd
 
 from sportstradamus.simulation import anchor
 from sportstradamus.simulation.draws import (
+    GameDraws,
     chance_over,
     market_values,
     quantiles,
@@ -26,6 +27,8 @@ from sportstradamus.simulation.run import Simulated, simulate_game
 from sportstradamus.training.scorecard import COMPONENT_SUM_QUANTILE_COLUMNS
 
 SEGMENTS = {"full": False, "first": True}
+# A box's sides and a score's columns, in their order.
+SIDES = ("away", "home")
 # A game's lines as ``game_lines`` reads them off scores. The spread is the home team's score
 # less the away team's, and the moneyline is it again, priced at a line of 0.
 GAME_LINES = ("total", "spread", "moneyline", "away", "home")
@@ -84,19 +87,23 @@ def replay(
             its rows' ``EV`` is the chance and ``Result`` 1 where it happened.
 
     Returns:
-        By name, each frame with the game's ``game_id`` and ``Date``: ``games`` (a row a
-        team: the book's total, the engine's ``own``, the ``strength`` solved and the
-        ``mean`` score under the weights; and for the game, the ``even`` total the weighted
-        games are as likely over as under, the weights' ``effective`` number, the
-        ``book_weight`` and the seconds each step took), ``lines`` (``line_rows`` of both runs,
-        ``run`` naming ``own`` and ``book``), ``players`` (``player_rows`` at the book's
-        line) and ``posted`` (``posted_rows``).
+        By name, each frame with the game's ``game_id``, ``Date`` and ``league``: ``games``
+        (a row a team: the book's total, the engine's ``own``, the ``strength`` solved and
+        the ``mean`` score under the weights; and for the game, the ``even`` total the
+        weighted games are as likely over as under, the weights' ``effective`` number, the
+        ``book_weight``, the ``posted_lines`` in markets the box can form, the
+        ``unlisted_lines`` of them naming a player it did not list, and the seconds each
+        step took), ``lines`` (``line_rows`` of both runs, ``run`` naming ``own`` and
+        ``book``), ``players`` (``player_rows`` at the book's line), ``posted``
+        (``posted_rows``) and ``teams`` (``team_rows``).
     """
     clock = [perf_counter()]
     own = simulate_game(simulate, inputs, game, None, book_weight, n_sims=anchor.PILOT_SIMS)
     clock.append(perf_counter())
     served = simulate_game(simulate, inputs, game, past.book, book_weight)
     clock.append(perf_counter())
+    offers = _formable(served.draws, past.offers)
+    posted = posted_rows(served, offers)
     frames = {
         "lines": pd.concat(
             [
@@ -106,7 +113,8 @@ def replay(
             ignore_index=True,
         ),
         "players": player_rows(served, past, markets),
-        "posted": posted_rows(served, past.offers),
+        "posted": posted,
+        "teams": team_rows(served, past),
     }
     clock.append(perf_counter())
     seconds = dict(
@@ -114,7 +122,7 @@ def replay(
     )
     frames["games"] = pd.DataFrame(
         {
-            "side": ["away", "home"],
+            "side": SIDES,
             "team": [game.away, game.home],
             "book": np.nan if past.book is None else past.book,
             "own": served.own,
@@ -125,10 +133,12 @@ def replay(
         even=anchor.even_line(served.draws.score.sum(axis=1), served.weights),
         effective=anchor.effective_number(served.weights),
         book_weight=book_weight,
+        posted_lines=len(offers),
+        unlisted_lines=len(offers) - len(posted),
         **seconds,
     )
-    day = f"{game.date:%Y-%m-%d}"
-    return {name: frame.assign(game_id=game.game_id, Date=day) for name, frame in frames.items()}
+    stamp = {"game_id": game.game_id, "Date": f"{game.date:%Y-%m-%d}", "league": game.league}
+    return {name: frame.assign(**stamp) for name, frame in frames.items()}
 
 
 def read_rows(
@@ -179,7 +189,10 @@ def read_rows(
 
 
 def player_rows(sim: Simulated, past: Past, markets: Iterable[str]) -> pd.DataFrame:
-    """``read_rows`` of every market of every player who appeared, by ``market`` and ``segment``."""
+    """``read_rows`` of every market of every player who appeared, by ``market`` and ``segment``.
+
+    No rows where ``markets`` names none.
+    """
     draws = sim.draws
     appeared = np.flatnonzero(past.appeared)
     names = np.asarray(draws.players)[appeared]
@@ -191,17 +204,23 @@ def player_rows(sim: Simulated, past: Past, markets: Iterable[str]) -> pd.DataFr
             simulated = market_values(draws, appeared, weights, sim.weights, first)
             rows = read_rows(*simulated, box[appeared] @ weights)
             frames.append(rows.assign(Player=names, market=market, segment=segment))
-    return pd.concat(frames, ignore_index=True)
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
 def posted_rows(sim: Simulated, offers: pd.DataFrame) -> pd.DataFrame:
-    """A game's posted player lines with ``read_rows`` of each, at its line and result."""
+    """A game's posted player lines with ``read_rows`` of each, at its line and result.
+
+    A line in a market the box cannot form, or naming a player the simulation did not
+    list, is left out.
+    """
+    offers = _formable(sim.draws, offers)
     if offers.empty:
         return offers
     draws = sim.draws
     position = {name: at for at, name in enumerate(draws.players)}
+    listed = offers[offers["Player"].isin(position)]
     frames = []
-    for market, posted in offers.groupby("market", sort=False):
+    for market, posted in listed.groupby("market", sort=False):
         players = posted["Player"].map(position).to_numpy()
         weights = stat_weights(market, draws.stats, draws.scoring)
         simulated = market_values(draws, players, weights, sim.weights)
@@ -209,7 +228,43 @@ def posted_rows(sim: Simulated, offers: pd.DataFrame) -> pd.DataFrame:
             *simulated, posted["Result"].to_numpy(float), posted["Line"].to_numpy(float)
         )
         frames.append(posted.drop(columns=["Result", "Line"]).reset_index(drop=True).join(rows))
+    return pd.concat(frames, ignore_index=True) if frames else listed
+
+
+def team_rows(sim: Simulated, past: Past) -> pd.DataFrame:
+    """Each team's box stats, summed over its players, its ``other`` slot among them.
+
+    Returns:
+        ``side``, ``team``, ``stat``, ``EV`` (the weighted simulated mean) and ``Result``.
+    """
+    draws = sim.draws
+    frames = []
+    for number, side in enumerate(SIDES):
+        theirs = draws.side == number
+        frames.append(
+            pd.DataFrame(
+                {
+                    "side": side,
+                    "team": draws.teams[number],
+                    "stat": draws.stats,
+                    "EV": sim.weights @ draws.box[:, theirs].sum(axis=1),
+                    "Result": past.box[theirs].sum(axis=0),
+                }
+            )
+        )
     return pd.concat(frames, ignore_index=True)
+
+
+def _formable(draws: GameDraws, offers: pd.DataFrame) -> pd.DataFrame:
+    """The offers in markets the box can form; a frame holding no offer is returned as it is."""
+    if offers.empty:
+        return offers
+    formed = [
+        market
+        for market in offers["market"].unique()
+        if stat_weights(market, draws.stats, draws.scoring) is not None
+    ]
+    return offers[offers["market"].isin(formed)]
 
 
 def game_lines(score: np.ndarray) -> np.ndarray:

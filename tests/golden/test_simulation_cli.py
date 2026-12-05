@@ -367,7 +367,8 @@ def test_the_validation_walks_the_days_asked_and_writes_its_frames(world, tmp_pa
     # The home back and the far back; the away back has no year of games behind him.
     assert full[3] == "2"
     posted = f"{market_file_slug('NFL', 'rushing yards')}.csv"
-    frames = ["games.parquet", "lines.parquet", "players.parquet", "posted.parquet"]
+    frames = ["games", "lines", "players", "posted", "teams"]
+    frames = [f"{name}.parquet" for name in frames]
     assert sorted(path.name for path in out.iterdir()) == sorted([posted, *frames])
     assert pd.read_csv(out / posted)["Player"].tolist() == ["home back"] * 2 + ["home catcher"]
     assert len(pd.read_parquet(out / "games.parquet")) == 4

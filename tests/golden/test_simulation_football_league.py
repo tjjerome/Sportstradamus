@@ -543,7 +543,7 @@ def test_the_walk_replays_a_season_on_a_table_fitted_on_the_seasons_before_it(
 
     # The store read both seasons; the play tables then read 2025 alone.
     assert short_walk == [2025, 2026, 2025]
-    assert set(frames) == {"lines", "players", "posted", "games"}
+    assert set(frames) == {"lines", "players", "posted", "games", "teams"}
     assert frames["games"]["game_id"].tolist() == ["g10", "g10", "g11", "g11"]
     assert frames["games"]["book"].tolist() == [21.0, 24.0] * 2
     (line,) = frames["posted"].to_dict("records")
@@ -603,7 +603,9 @@ def test_a_stored_game_reads_back_as_what_happened_and_one_not_yet_stored_as_not
     periodlog, period_scores, _ = usage.read_store()
     loaded = SimpleNamespace(history=load_history(*usage.read_store(), gamelog()))
 
-    past = walk.played(loaded, LAST, ("HOM WR", "AWY RB", "nobody stored"))
+    past = walk.played(
+        loaded, LAST, ("HOM WR", "AWY RB", "nobody stored", "AWY other", "HOM other")
+    )
 
     last = period_scores[period_scores["game_id"] == LAST.game_id]
     points = last.groupby("team")["points"].sum()
@@ -611,14 +613,64 @@ def test_a_stored_game_reads_back_as_what_happened_and_one_not_yet_stored_as_not
     assert (past.first_score <= past.score).all()
     targets = periodlog[periodlog["game_id"] == LAST.game_id].groupby("player id")["targets"].sum()
     assert past.box[0, plays.STATS.index("targets")] == targets["HOM-WR"] > 0
-    assert past.appeared.tolist() == [True, True, False]
+    assert past.appeared.tolist() == [True, True, False, False, False]
     assert past.book is None and past.offers.empty
     assert walk.played(loaded, replace(LAST, game_id="not played yet"), ("HOM WR",)) is None
 
 
+def test_a_stored_games_box_sums_to_each_teams_rows_unlisted_players_and_all(nflverse, monkeypatch):
+    monkeypatch.setattr(usage, "FIRST_SEASON", 2026)
+    usage.update(2026)
+    periodlog = usage.read_store()[0]
+    loaded = SimpleNamespace(history=load_history(*usage.read_store(), gamelog()))
+    names = gamelog()["player display name"]
+    sides = [(*names[names.str.startswith(team)], f"{team} other") for team in ("AWY", "HOM")]
+
+    past = walk.played(loaded, LAST, (*sides[0], *sides[1]))
+
+    rows = periodlog[periodlog["game_id"] == LAST.game_id]
+    half = len(sides[0])
+    for team, slots in (("AWY", slice(half)), ("HOM", slice(half, None))):
+        mine = rows[rows["team"] == team]
+        stats = list(plays.STATS)
+        assert past.box[slots].sum(axis=0) == pytest.approx(mine[stats].sum().to_numpy())
+        early = mine[mine["qtr"] <= 2]
+        assert past.first_box[slots].sum(axis=0) == pytest.approx(early[stats].sum().to_numpy())
+        # No gamelog lists the fullback, so what he did is the other slot's.
+        fullback = mine.loc[mine["player id"] == f"{team}-FB", stats].sum()
+        assert past.box[slots][-1] == pytest.approx(fullback.to_numpy())
+    assert past.box[half - 1].sum() > 0
+
+
+def test_crediting_the_other_slots_moves_no_row_of_a_walk_but_its_team_totals(
+    short_walk, monkeypatch
+):
+    frames = walk.walk(game_date(GAMES - 2), LAST.date, gamelog())
+    credited = walk._past
+
+    def uncredited(game, players, *args):
+        past = credited(game, players, *args)
+        others = [name.endswith(" other") for name in players]
+        past.box[others] = past.first_box[others] = 0.0
+        return past
+
+    monkeypatch.setattr(walk, "_past", uncredited)
+    without = walk.walk(game_date(GAMES - 2), LAST.date, gamelog())
+
+    for name in ("lines", "players", "posted"):
+        pd.testing.assert_frame_equal(frames[name], without[name])
+    games = [frame.filter(regex="^(?!seconds)") for frame in (frames["games"], without["games"])]
+    pd.testing.assert_frame_equal(*games)
+    # The slots are in the team totals alone, which they make whole.
+    apart = frames["teams"]["Result"] - without["teams"]["Result"]
+    assert (apart >= 0).all() and apart.sum() > 0
+
+
 def test_a_played_game_is_laid_out_in_the_simulations_player_order():
     touches = pd.DataFrame(0.0, index=range(4), columns=list(plays.STATS)).assign(
-        name=["AWY RB", "AWY RB", "HOM WR", None], qtr=[1, 3, 2, 1]
+        name=["AWY RB", "AWY RB", "HOM WR", None],
+        team=["AWY", "AWY", "HOM", "AWY"],
+        qtr=[1, 3, 2, 1],
     )
     touches["carries"] = [5.0, 7.0, 0.0, 2.0]
     touches["targets"] = [1.0, 0.0, 9.0, 0.0]
@@ -626,18 +678,18 @@ def test_a_played_game_is_laid_out_in_the_simulations_player_order():
         {"team": ["AWY", "HOM", "AWY", "HOM"], "qtr": [1, 2, 3, 4], "points": [7, 3, 10, 14]}
     )
     line = pd.Series({"away": 20.5, "home": 24.0, "home_win": 0.6})
-    players = ("HOM WR", "AWY RB", "AWY QB", "AWY other")
+    players = ("HOM WR", "AWY RB", "AWY QB", "AWY other", "HOM other")
     offers = pd.DataFrame({"Player": ["HOM WR"]})
 
     past = walk._past(LAST, players, pd.Series(["AWY RB", "HOM WR"]), touches, points, line, offers)
     unlined = walk._past(LAST, players, pd.Series([]), touches, points, line * np.nan, offers)
 
     carries, targets = plays.STATS.index("carries"), plays.STATS.index("targets")
-    # The fullback's two carries are nobody's the simulation lists.
-    assert past.box[:, carries].tolist() == [0.0, 12.0, 0.0, 0.0]
-    assert past.first_box[:, carries].tolist() == [0.0, 5.0, 0.0, 0.0]
-    assert past.box[:, targets].tolist() == past.first_box[:, targets].tolist() == [9, 1, 0, 0]
+    # The two carries of a player the simulation did not list are his team's other slot's.
+    assert past.box[:, carries].tolist() == [0.0, 12.0, 0.0, 2.0, 0.0]
+    assert past.first_box[:, carries].tolist() == [0.0, 5.0, 0.0, 2.0, 0.0]
+    assert past.box[:, targets].tolist() == past.first_box[:, targets].tolist() == [9, 1, 0, 0, 0]
     assert past.score.tolist() == [17, 17] and past.first_score.tolist() == [7, 3]
-    assert past.appeared.tolist() == [True, True, False, False]
+    assert past.appeared.tolist() == [True, True, False, False, False]
     assert past.book.tolist() == [20.5, 24.0] and past.home_win == 0.6 and past.offers is offers
     assert unlined.book is None and not unlined.appeared.any()

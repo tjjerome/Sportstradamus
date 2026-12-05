@@ -1,6 +1,6 @@
 """A played game's scored rows, and the scorecard's reading of them, on a made-up engine."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -41,7 +41,7 @@ def simulate(inputs: Inputs, n_sims: int, rng: np.random.Generator) -> GameDraws
         league="NFL",
         teams=("AWY", "HOM"),
         players=PLAYERS,
-        side=np.zeros(len(PLAYERS), dtype=int),
+        side=np.array([0, 1, 1]),
         stats=STATS,
         box=box,
         first_box=box // 2,
@@ -143,6 +143,7 @@ def test_the_run_at_the_books_line_meets_it_and_the_run_at_the_engines_rating_do
     assert lines.at[("own", "full", "total"), "EV"] == pytest.approx(MEANS.sum(), rel=0.03)
     assert all((frame["game_id"] == "g").all() for frame in frames.values())
     assert all((frame["Date"] == "2026-12-06").all() for frame in frames.values())
+    assert all((frame["league"] == "NFL").all() for frame in frames.values())
 
 
 def test_a_full_games_lines_are_priced_at_the_books_and_a_first_segments_at_none(frames):
@@ -187,6 +188,56 @@ def test_a_posted_line_is_priced_over_the_games_its_player_took_the_field_in(pas
     assert posted.loc["home reserve", ["Line", "Result", "Odds"]].tolist() == [4.0, 4.0, 0.4]
     assert posted.at["home back", "EV"] == pytest.approx(80.0, rel=0.02)
     assert validate.posted_rows(sim, past.offers.iloc[:0]).empty
+
+
+def test_each_teams_box_is_its_players_summed_beside_what_happened(frames):
+    teams = frames["teams"]
+    assert teams[["side", "team", "stat"]].to_numpy().tolist() == [
+        ["away", "AWY", "gains"],
+        ["away", "AWY", "touches"],
+        ["home", "HOM", "gains"],
+        ["home", "HOM", "touches"],
+    ]
+    by_stat = teams.set_index(["side", "stat"])
+    assert by_stat["Result"].tolist() == [70.0, 14.0, 91.0, 20.0]
+    # The home reserve sits every other simulated game: he adds half his 20 gains to a game.
+    assert by_stat.at[("away", "gains"), "EV"] == pytest.approx(60.0, rel=0.01)
+    assert by_stat.at[("home", "gains"), "EV"] == pytest.approx(80.0 + 20.0 / 2, rel=0.01)
+
+
+def test_a_posted_line_the_simulation_cannot_price_is_left_out(past):
+    sim = simulate_game(simulate, Inputs(np.zeros(2)), GAME, BOOK, 1.0, n_sims=2_000)
+    unlisted = past.offers.assign(Player="nobody listed")
+    unformed = past.offers.assign(market="longest gain")
+    offers = pd.concat([unlisted, past.offers, unformed], ignore_index=True)
+
+    posted = validate.posted_rows(sim, offers)
+
+    assert posted[["Player", "market"]].to_numpy().tolist() == [
+        ["home back", "gains"],
+        ["home reserve", "fantasy"],
+    ]
+    assert posted["P"].between(0, 1).all()
+    assert validate.posted_rows(sim, unlisted).empty
+    assert validate.posted_rows(sim, unformed).empty
+
+
+def test_a_replay_may_score_no_player_market_and_counts_the_posted_lines_it_left_out(past):
+    unlisted = past.offers.assign(Player="nobody listed")
+    unformed = past.offers.assign(market="longest gain")
+    offers = pd.concat([past.offers, unlisted, unformed], ignore_index=True)
+
+    frames = validate.replay(
+        simulate, Inputs(np.zeros(2)), GAME, replace(past, offers=offers), 1.0, (), {}
+    )
+
+    assert frames["players"].empty
+    assert frames["posted"]["Player"].tolist() == ["home back", "home reserve"]
+    # The lines in markets the box can form, and those of them naming a player it did not list;
+    # a line in a market it cannot form is no line the simulation was asked to price.
+    assert frames["games"]["posted_lines"].tolist() == [4, 4]
+    assert frames["games"]["unlisted_lines"].tolist() == [2, 2]
+    assert len(frames["teams"]) == 4 and len(frames["lines"]) == 2 * 2 * 5
 
 
 def test_a_players_usual_is_his_mean_over_the_year_before_each_game():

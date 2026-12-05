@@ -169,12 +169,13 @@ def _past(
         offers: Its posted player lines.
     """
     position = {name: at for at, name in enumerate(players)}
-    listed = touches[touches["name"].isin(position)]
-    at = listed["name"].map(position).to_numpy()
-    early = (listed["qtr"] <= FIRST_HALF_QUARTERS).to_numpy()
+    # A touch of anyone the simulation did not list is its team's ``other`` slot's.
+    slots = touches["name"].where(touches["name"].isin(position), touches["team"] + " other")
+    at = slots.map(position).to_numpy()
+    early = (touches["qtr"] <= FIRST_HALF_QUARTERS).to_numpy()
     box, first_box = (np.zeros((len(players), len(_STATS))) for _ in range(2))
-    np.add.at(box, at, listed[_STATS].to_numpy())
-    np.add.at(first_box, at[early], listed.loc[early, _STATS].to_numpy())
+    np.add.at(box, at, touches[_STATS].to_numpy())
+    np.add.at(first_box, at[early], touches.loc[early, _STATS].to_numpy())
     home = points["team"] == game.home
     halves = points["qtr"] <= FIRST_HALF_QUARTERS
     score, first_score = (
