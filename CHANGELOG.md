@@ -11,6 +11,9 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
   first release that allows Pillow 13.
 
 ### Changed
+- The Board's Projection is `Fit Mean`, the mean of the fit's distribution: the pillars'
+  distributions pooled by their earned weights and pinned to Win % (`blend/fit_curve.py`);
+  the detail's Model tab draws that curve.
 - `ship sweep` / `--confirm` pick a priced cell's recipe on priced rows (rule PR-1,
   `model_strategy/priced_select.py`); `--min-model-weight` and its blend-weight floor are gone.
 - `admin backfill-nhl-gamelog` is now `admin backfill-gamelog --league NHL`; `--league MLB`
@@ -24,6 +27,11 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - Training's SkewNormal push probabilities use the cell's `step`, as serving does.
 
 ### Added
+- The game simulation, pillar 3 (`simulation/`): the NFL's games played 10,000 times give
+  each player offer `Sim Prob` and `Sim Mean`, weighed by the EV fit; `simulate` reports a
+  game, a slate and the validation under the league's art (the NFL's field goal).
+- Lab Diagnostics' Pillars section: each pillar graded nightly against the app's price
+  (`blend/pillar_scores.py`).
 - `ship priced` prints `deff_player`, the player design effect, beside each interval.
 - MLB pitch counts per player-game from Savant's game feed (`stats/mlb_pitch.py`), and inputs
   built on them (`stats/mlb_profile.py`): pitch-level rates, leash, lineup spot, platoon

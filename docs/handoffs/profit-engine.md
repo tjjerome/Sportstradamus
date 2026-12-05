@@ -446,9 +446,10 @@ floors, the leg-pool floors and the pick'em filter's thresholds are gone.
   picks into cross-game entries. Every persona stakes flat but `kelly_growth`, which commits
   only an entry whose fitted value clears 1: the paper test of an entry stake.
 - **The dashboard** leads with "EV" and shows "Model EV" beside it, on a leg's detail,
-  entries, stories and the slip; the Board lists a leg's `Projection` in its place (the served
-  mean for the stat: the model's, pooled with the book consensus where one is quoted, and the
-  consensus alone on a book-fallback leg). The Board's lenses filter on the fitted number
+  entries, stories and the slip; the Board lists a leg's projection in its place: `Fit Mean`,
+  the mean of the fit's distribution, the pillars' own distributions pooled and pinned to the
+  fitted chance ([three-pillars.md](three-pillars.md) §4.1). The Board's lenses filter on the
+  fitted number
   (below), and the board's picks show their play's record (§5.2). The slip rail prices a slip
   on the fitted chances, stakes it by Kelly on that value (zero at or under 1) and, for an
   all-or-nothing slip, shows the payout at which it breaks even, for the owner to hold against

@@ -2,9 +2,11 @@
 
 > Status: ACTIVE (opened 2026-12-01). Built: each pillar in its own package, the blend's
 > simulation term, the team-market seams through the scrape, scoring, entry search, ledger
-> and dashboard (dormant until rows arrive and scarred in the UI), and the simulation's shared
-> core with its NFL engine ([simulation.md](../simulation.md)).
-> Next (owner): the simulation's dashboard panels and its NBA, NHL, MLB and WNBA engines (their
+> and dashboard (dormant until rows arrive and scarred in the UI), the simulation's shared
+> core with its NFL engine ([simulation.md](../simulation.md)), the fit's distribution behind
+> the board's Projection and the detail's Model tab (§4.1), and the pillars' nightly scorecard
+> on Lab Diagnostics (§4.2).
+> Next (owner): the simulation's Games-page lines and its NBA, NHL, MLB and WNBA engines (their
 > own lane, [game-simulation.md](game-simulation.md)), the team-market pricer, then §6 in order.
 
 ## 1. Mission
@@ -48,13 +50,14 @@ the player props on the board, in the entry search and on the slip.
 | Pillar | Package | Stamps (the chance of the `Bet` side at the offer's line) | Today |
 |---|---|---|---|
 | Consensus | `consensus/` (`book_consensus`, `book_stamp`) | `Book Prob`, with `Book Mean`, `Book Count`, `Book Class`, `Book Observed At` | live; no game line yet (§6.4) |
-| Model | `model/` (`serve`, `model_prob`, `book_quotes`, `offer_records`, `feature_log`) | `Win Prob`, with the model's fields (`Projection`, `Model EV`, …) | live on player markets; NaN on a line no model prices |
-| Simulation | `simulation/` | `Sim Prob` | live on NFL player markets; NaN for a league with no engine, a player the game does not list and a market its box cannot form |
+| Model | `model/` (`serve`, `model_prob`, `book_quotes`, `offer_records`, `feature_log`) | `Win Prob`, with the model's fields (`Projection`, `Model EV`, …) and the books' distribution its book leg read (`Book Base Mean`, `Book Param`, `Book Skew`, `Book Gate`) | live on player markets; NaN on a line no model prices |
+| Simulation | `simulation/` | `Sim Prob`, with `Sim Mean` | live on NFL player markets; NaN for a league with no engine, a player the game does not list and a market its box cannot form |
 
 `blend/ev_stamp.stamp_records` stamps the pillars in turn (books, then
 `simulation.stamp`), then `blend/live_fit.score` prices each record (`Fit Prob`,
-`Fit Prob Low`, `EV`) and `live_fit.picks` flags the board's picks. Every column rides to
-`current_offers` and history.
+`Fit Prob Low`, `EV`), `live_fit.picks` flags the board's picks and `blend/fit_curve.stamp`
+draws each player offer's fit distribution (§4.1). Every column rides to `current_offers` and
+history.
 
 The fit gives each pillar one term: `w_book`, `w_model` (`w_fb` on a withheld cell's book
 stand-in) and `w_sim`, beside the app's own price (`a1`). A pillar that did not price an offer
@@ -65,8 +68,64 @@ player props, and a stratum without `MIN_FIT_LEGS` settled legs prices at the ap
 
 Adding a pillar: its package, a `stamp` that returns its column, one entry in
 `live_fit.PILLAR_PROBS`, its term last in `live_fit.TERMS` (a stored table's covariance
-follows that order), its column in `history_schema.DECISION_COLS`, and its call in
-`stamp_records`.
+follows that order), its column in `history_schema.DECISION_COLS`, its call in
+`stamp_records`, its leg and share in `fit_curve` (a distribution the pool weighs by its term's
+weight), and its row in `pillar_scores.PILLARS`.
+
+### 4.1 The fit's distribution
+
+The board's Win % is the fit's `Fit Prob`. Its Projection, and the curve the detail dialog's
+Model tab draws, come out of one distribution that agrees with it (`blend/fit_curve.py`). The
+owner, 2026-12-04: "The projection and win % shown on the board should be able to be pulled
+directly out of the distribution shown in the details. Don't change the honest fit of the win
+%, though. If anything, the distribution might need to change."
+
+- **Legs.** Each pillar's own distribution of the offer's stat, binned in whole units with the
+  line on a bin edge, or at the centre of the push bin when the line is whole:
+  - the served model's predictive distribution (`helpers/distributions.predictive_cdf`, through
+    the cell's recal map); on a book-fallback row, the books' distribution it served;
+  - the books' distribution at the mean and fitted shape the model pillar read their price
+    (`Market EV`) at; none where that read stopped at `get_ev`'s ceiling (`ev_ceiling`), a
+    bound on their price and not their mean;
+  - the simulation's simulated values at their games' weights (`simulation.legs`), with one
+    simulated game's share of the model's curve mixed in, so a value no game reached keeps a
+    chance.
+- **Pool.** A logarithmic pool, the way `fused_loc` blends the model with the books, weighted
+  by `Model Share`, `Book Share` and `Sim Share`: each pillar's part of the positive weight its
+  term earned in the offer's stratum of the fit (`w_model`, or `w_fb` on a fallback row;
+  `w_book`; `w_sim`), counted only where the pillar priced the offer. Where no weight is
+  earned, the model has it all.
+- **Pin.** The pool is tilted by `exp(θ(x − line))` until its push-void chance of the `Bet`
+  side equals `Fit Prob`: a straight line added to its log-density, so a Poisson stays a
+  Poisson and a Normal keeps its spread, and the device the simulation uses to meet the books'
+  line. `Fit Prob` itself is never touched. A fit no tilt within `TILT_SPAN` spreads meets,
+  and a pool on one value (a served mean of 0), draw no curve: `Fit Mean` is NaN and the
+  board's Projection reads "—".
+- **Columns.** `Fit Mean`, the tilted pool's mean, is the board's Projection. `Projection`
+  keeps the model pillar's served mean, which the nightly diagnostics read. Over and Under of
+  one line share one `Fit Mean`; two lines of one player-market can differ, since the fit
+  prices each offer. History keeps the shares and `Fit Mean`. The board snapshot keeps every
+  column `fit_curve.curve` reads, and `current_sim_legs.parquet` the simulation's legs of the
+  board's offers, so the dashboard redraws the same curve
+  (`tests/golden/test_fit_curve_roundtrip.py`).
+- **Not yet.** A team, matchup or game line draws no curve: no model or simulation leg prices
+  one yet. The books' leg is the model pillar's read of their price while its share is the
+  weight the consensus (`Book Prob`) earned, and the two reads can disagree.
+
+### 4.2 The pillars' scorecard
+
+Each night `reflect` grades every pillar, the fit included, on the fit's own settled window
+(`blend/pillar_scores.py`; written last, after `simulation.prewarm`, to
+`data/runtime/pillar_scores.parquet` and `pillar_calibration.parquet`):
+
+- its Brier score and log loss less the app's price (the fit's no-evidence price), on the rows
+  it priced and on the rows every pillar priced;
+- its bias and its reliability bins;
+- its mean's error against the result, by market, beside the line's.
+
+Intervals resample whole game dates. The model pillar is graded on its served rows only: a
+fallback row's number is the books'. Lab Diagnostics' Pillars section draws the scores
+(`dashboard/components/pillar_diagnostics.py`).
 
 ## 5. Game lines through the pipeline
 
@@ -165,12 +224,14 @@ control; [simulation.md](../simulation.md) §8 holds the checks and each league'
 | `src/sportstradamus/consensus/` | `book_consensus` (the weights behind `Book Prob`, refit nightly), `book_stamp` |
 | `src/sportstradamus/model/` | `serve.score_league` and `archive_markets`, `model_prob`, `book_quotes`, `offer_records` (`SCORED_RECORD_COLS`), `feature_log` |
 | `src/sportstradamus/simulation/` | the simulation: `stamp`, the nightly jobs and `LEAGUES` in `__init__.py`; its module map is [simulation.md](../simulation.md) §1 |
-| `src/sportstradamus/blend/` | `live_fit` (`TERMS`, `PILLAR_PROBS`, `fit`, `score`, `picks`, `walk_forward`), `ev_stamp` (`stamp_records`, `EV_STAMP_COLS`) |
+| `src/sportstradamus/blend/` | `live_fit` (`TERMS`, `PILLAR_PROBS`, `fit`, `score`, `strata`, `picks`, `walk_forward`), `ev_stamp` (`stamp_records`, `EV_STAMP_COLS`), `fit_curve` (`curve`, `shares`, `stamp`; §4.1), `pillar_scores` (`scores`, `calibration`; §4.2) |
 | `src/sportstradamus/prediction/scoring.py` | `process_offers`, `score_team_offers` |
 | `src/sportstradamus/prediction/team_legs.py` | how a non-player leg differs in the entry search |
 | `src/sportstradamus/leg_schema.py` | the stored leg (`level`) and `leg_label` |
 | `src/sportstradamus/dashboard/components/game_lines.py` | the Games page's game lines, or their scar |
 | `src/sportstradamus/dashboard/components/scars.py` | `coming_scar`, the panel every §6.9 scar renders |
+| `src/sportstradamus/dashboard/components/deep_dive_model.py` | the detail dialog's Model tab: the fit's distribution and the legs it pools |
+| `src/sportstradamus/dashboard/components/pillar_diagnostics.py` | Lab Diagnostics' Pillars section |
 | `tests/golden/fixtures/team_leg_records.json` | one team, one matchup and one game record the engine and dashboard tests share |
 
 ## 9. Working rules and traps

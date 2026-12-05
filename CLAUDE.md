@@ -208,8 +208,9 @@ Do not undo that work:
 * **Dashboard never touches the DuckDB archive.** The Streamlit dashboard reads
   pre-computed parquet snapshots only (`data/runtime/`: `history.parquet`, the
   `parlay_hist/` day partitions, the `current_*` snapshots, `profit_sim_summary`,
-  `calibration_summary`, `live_metrics_per_market`, `live_gap_per_cell` and its own
-  `user_slips`; `data/training/model_stats.parquet` and `tail_scorecard.parquet`;
+  `calibration_summary`, `live_metrics_per_market`, `live_gap_per_cell`,
+  `pillar_scores`, `pillar_calibration` and its own `user_slips`;
+  `data/training/model_stats.parquet` and `tail_scorecard.parquet`;
   each league's `gamelog.parquet` and
   `corr_market_summary.parquet`). DuckDB holds an
   exclusive file lock for the entire lifetime of any read-write connection;
@@ -378,13 +379,15 @@ The old single-file modules no longer exist. Use these paths:
 | `train_market` | `sportstradamus.training.pipeline` |
 | `main` (prophecize) CLI, `process_offers`, `find_correlation` | `sportstradamus.prediction.cli`, `.scoring`, `.correlation` (the package `__init__` re-exports nothing) |
 | `model_prob`, `score_league` (the model pillar: LightGBMLSS serving) | `sportstradamus.model.model_prob`, `sportstradamus.model.serve` |
-| `stamp`, `update`, `fill_history`, `prewarm`, `LEAGUES` (the simulation pillar: `Sim Prob` off each game's 10,000 simulated box scores; the NFL so far, [docs/simulation.md](docs/simulation.md)) | `sportstradamus.simulation` |
+| `stamp`, `legs`, `update`, `fill_history`, `prewarm`, `LEAGUES` (the simulation pillar: `Sim Prob` and `Sim Mean` off each game's 10,000 simulated box scores, and the values behind them; the NFL so far, [docs/simulation.md](docs/simulation.md)) | `sportstradamus.simulation` |
 | `is_line`, `same_subject`, `lines_allowed` (team, matchup and game lines in the entry search) | `sportstradamus.prediction.team_legs` |
 | `confer`, `get_props`, `get_moneylines` | `sportstradamus.moneylines` |
 | `get_ud`, `get_sleeper` | `sportstradamus.books` |
 | `posted_sides`, `play_record`, `entry_record` (the money tables) | `sportstradamus.plays` |
 | `fit`, `score`, `picks`, `walk_forward` (EV's fitted win chance, and the board's picks by it) | `sportstradamus.blend.live_fit` |
-| `stamp_records` (every pillar's stamp, then the fit's price) | `sportstradamus.blend.ev_stamp` |
+| `stamp_records` (every pillar's stamp, then the fit's price and distribution) | `sportstradamus.blend.ev_stamp` |
+| `curve`, `shares`, `stamp` (the fit's distribution: the pillars pooled and pinned to `Fit Prob`; its mean is the board's Projection) | `sportstradamus.blend.fit_curve` |
+| `scores`, `calibration` (the pillars' nightly scorecard against the app's price) | `sportstradamus.blend.pillar_scores` |
 | `stamp`, `fill_history` (the sportsbooks' weighted consensus at an offer's line) | `sportstradamus.consensus.book_stamp` |
 | `fit`, `quote_weights`, `tables`, `refit` (the book weights behind that consensus) | `sportstradamus.consensus.book_consensus` |
 | `correlation`, `tables` (the pair model: two legs' correlation by scope, role and market) | `sportstradamus.prediction.pair_correlation` |
@@ -410,7 +413,8 @@ Full per-submodule breakdown is in docs/ARCHITECTURE.md §Package Map.
 4. **Prediction** (`prediction/`): `process_offers` sends a league's player lines to the
    model pillar (`model/serve.score_league` → `model_prob`) and its team, matchup and game
    lines to `score_team_offers` (the pricer's seam); `blend/ev_stamp.stamp_records` adds the
-   consensus and simulation pillars and the fit's `Fit Prob` / `EV`
+   consensus and simulation pillars, the fit's `Fit Prob` / `EV` and its distribution's
+   `Fit Mean`, the board's Projection
    ([docs/handoffs/three-pillars.md](docs/handoffs/three-pillars.md));
    `find_correlation` builds the entries, and `persist.py` writes the parquet snapshots
    (`current_offers`, `history`) the Streamlit dashboard reads.

@@ -195,8 +195,8 @@ absence lists on every `prophecize`.
 
 Three fitted tables refit inside the recurring jobs, with no step of their own:
 
-- **The book weights** behind the EV stamp's `Book Prob` refit nightly as `reflect`'s last
-  step (`book_consensus.refit`), into `data/runtime/book_consensus.json`. It grades each
+- **The book weights** behind the EV stamp's `Book Prob` refit nightly in `reflect`, after
+  the EV fit's table (`book_consensus.refit`), into `data/runtime/book_consensus.json`. It grades each
   league's `ladder` quotes of its last 13 weeks of play with the gamelog `reflect` just
   updated, fetches the game starts the store lacks and takes about six seconds. The table is
   written on prod where it is read, so no sync carries it; `sync_from_prod.sh` brings it to
@@ -225,7 +225,7 @@ after it by the sync. The simulation has none: a box its table has not reached l
 warning on each platform's stamp and prices no `Sim Prob` for that league, so a league's first deploy is the
 push, then a `meditate` pass (or the league's `refit` alone) and the sync.
 
-`reflect`'s last step collects what two players' play shares in each finished NBA and NHL
+`reflect` also collects what two players' play shares in each finished NBA and NHL
 game (`stats/pair_links.py`) into `data/leagues/{league}/pair_links.parquet`: one
 request a game the store lacks, about 20 seconds a night for both leagues (0.75 s an NBA
 game, stats.nba.com's spacing; 0.5 s an NHL game). A box's first run would fetch every game
@@ -247,6 +247,12 @@ runs no `reflect`.
 - `simulation.prewarm` simulates the games of the next seven days whose stored simulation
   fell behind, about 1.8 seconds a game: 44 seconds for the 24 games of an eight-day NFL
   window from an empty store, 5 seconds when nothing changed.
+
+Its last step grades every pillar on the EV fit's settled window (`blend/pillar_scores.py`,
+about 7 seconds on prod's history) into `data/runtime/pillar_scores.parquet` and
+`pillar_calibration.parquet`, which Lab Diagnostics draws
+([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.2). Written on prod where it is
+read; `sync_from_prod.sh` brings both to the dev box with the rest of `data/runtime/`.
 
 The stored simulations live in `data/runtime/sim_draws/`, about 22 MB a game (520 MB for
 those 24 games), and a game's file is deleted once its date passes. Each box keeps its own:

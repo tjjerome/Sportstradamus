@@ -2,9 +2,12 @@
 
 > Status: OPEN (opened 2026-12-04). Built: the simulation's shared core and its NFL engine,
 > wired into the EV stamp, `reflect`, `meditate` and the prod sync, and validated on three
-> seasons ([simulation.md](../simulation.md) §8.2). It sits on branch `sim-pillar` until the
-> owner's go to push it to `devel`.
-> Next: the dashboard panels beside the NBA engine, then the NHL, MLB and WNBA engines.
+> seasons ([simulation.md](../simulation.md) §8.2); on `devel` since 2026-12-04 with Stage 2's
+> player half: the board's Projection and the detail dialog's Model tab pool the simulated
+> values ([three-pillars.md](three-pillars.md) §4.1), and Lab Diagnostics grades the pillars
+> (§4.2).
+> Next: the Games page's simulated lines (the rest of Stage 2) beside the NBA engine, then the
+> NHL, MLB and WNBA engines.
 
 ## 1. Mission
 
@@ -96,18 +99,21 @@ numbers improve or hold. Each league adds its read to simulation.md §8 in the N
 Its own module; it can run beside stage 3 as one subagent. Read
 [DESIGN.md](../../DESIGN.md) first.
 
+The player half is built: `prophecize` writes the simulated values of the board's
+player-markets to `data/runtime/current_sim_legs.parquet`, and the detail dialog's Model tab
+pools them into the fit's distribution beside the model's and the books'
+([three-pillars.md](three-pillars.md) §4.1). It supersedes the Simulation tab and the `sim`
+payload in `current_offer_details.parquet` this stage first planned. Open:
+
 - `prophecize` writes `data/runtime/current_sim_games.parquet` through `prediction/persist.py`:
   one row a simulated game, with projected scores, win chance, quantiles and a small
-  histogram of margin and total, full game and first segment, and the book totals used. It
-  adds a `sim` payload to `current_offer_details.parquet`: the simulated distribution of the
-  offer's stat, its mean, and the first-segment mean.
+  histogram of margin and total, full game and first segment, and the book totals used.
 - Games page (`dashboard/components/game_lines.py`): a game with a simulation row shows its
   simulated lines (scores, win chance, spread and total beside the book's, first segment) in
   place of the "Game lines — coming" scar. A game without one keeps the scar, so each league
   flips the night its engine serves.
-- Deep dive (`dashboard/components/deep_dive.py`): a player offer gains a Simulation tab drawn
-  with `deep_dive_charts.distribution_chart`; a line's "Game simulation — coming" scar gives
-  way to the game's simulated distribution where the snapshot holds the game.
+- Deep dive (`dashboard/components/deep_dive.py`): a line's "Game simulation — coming" scar
+  gives way to the game's simulated distribution where the snapshot holds the game.
 - The dashboard reads parquet only and never imports `simulation`
   (`tests/golden/test_dashboard_no_archive_lock.py`, `test_design_tokens.py`). The rows come
   from the run's simulated games: keep each game's `Simulated` in the run's cache

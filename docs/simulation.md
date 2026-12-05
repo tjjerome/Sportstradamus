@@ -3,9 +3,14 @@
 The third pillar of the price ([handoffs/three-pillars.md](handoffs/three-pillars.md) §4).
 An event-level Monte Carlo engine plays each game 10,000 times and keeps every simulated
 game's box score. An offer's `Sim Prob` is the share of those games in which its `Bet` side
-wins at the offer's own line, a push counted as half. The EV fit (`blend/live_fit.py`) is its
-only reader. The NFL is simulated; every other league reads NaN until its engine is built
-(NBA, NHL, MLB and WNBA, in that order).
+wins at the offer's own line, a push counted as half; its `Sim Mean` is the market's mean over
+them. The EV fit (`blend/live_fit.py`) weighs `Sim Prob` beside the books and the model; the
+fit's distribution (`blend/fit_curve.py`) pools the simulated values themselves (`legs`), which
+the board snapshot carries to the dashboard in `current_sim_legs.parquet`; and the nightly
+pillar scorecard (`blend/pillar_scores.py`) grades both
+([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1, §4.2). The NFL is simulated;
+every other league reads NaN until its engine is built (NBA, NHL, MLB and WNBA, in that
+order).
 
 This page is the pillar's one home; the package's contract is the docstring of
 `simulation/__init__.py`.
@@ -16,8 +21,8 @@ Everything outside `football/` is league-free, and the next engines reuse it.
 
 | Module | Holds |
 |---|---|
-| `__init__.py` | The serving face: `stamp` (a scoring run's `Sim Prob`), the recurring jobs `update`, `fill_history` and `prewarm` (§6), and `LEAGUES`, each simulated league's module (§10) |
-| `run.py` | One game from its inputs to priced offers: `simulate_game`, `anchored`, `read_game`, `offer_chances`; `N_SIMS`, `SEED`, `EFFECTIVE_FLOOR` |
+| `__init__.py` | The serving face: `stamp` (a scoring run's `Sim Prob` and `Sim Mean`), `legs` (the simulated values each player-market of the run was priced off), the recurring jobs `update`, `fill_history` and `prewarm` (§6), and `LEAGUES`, each simulated league's module (§10) |
+| `run.py` | One game from its inputs to priced offers: `simulate_game`, `anchored`, `read_game`, `offer_chances`, `offer_legs`; `N_SIMS`, `SEED`, `EFFECTIVE_FLOOR`, `LEG_DECIMALS` |
 | `anchor.py` | Meeting the book's game line (§4): `solve_strength`, `weigh`, `shift_to`, `meet_book`, `even_line`, `effective_number`, and the weekly fits `fit_edge` and `fit_book_weight` |
 | `draws.py` | `GameDraws`, a game's simulated box scores, and how a market is read off them |
 | `store.py` | A game's simulated games on disk, the `fingerprint` of the inputs behind them, `prune` |
@@ -455,9 +460,10 @@ An engine joins through its module in `simulation.LEAGUES`. The module gives:
 | `update(stat_data)`, `refit(stat_data)` | The nightly store and the weekly table (§6) |
 | `stats()` | The league's `Stats` as a scoring run holds it, nothing written: the commands' reader |
 
-Beside it go the league's walk in `report.WALKS` and its headline markets in
-`cli.HEADLINES`. `training/cli.py` refits every league in `LEAGUES`, and `sync_to_prod.sh`
-sends each league's table by file name.
+Beside it go the league's walk in `report.WALKS`, its headline markets in `cli.HEADLINES`
+and the art its reports open on in `render.ART` (the NFL's is a field goal).
+`training/cli.py` refits every league in `LEAGUES`, and `sync_to_prod.sh` sends each league's
+table by file name.
 
 An engine's test weighs games simulated at one strength to another and sets them beside a
 simulation there (`tests/golden/test_simulation_football.py`); a `tilt` that leaves a route
