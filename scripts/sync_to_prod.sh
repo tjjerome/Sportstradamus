@@ -32,8 +32,8 @@
 #     (consensus weights + per-cell cv/zi read at serve), model_stats.{parquet,csv}
 #     (kelly shrinkage), each league's corr_market_summary.parquet (combo-market
 #     pricing, the dashboard's heatmap) with its corr_metadata.json sidecar and,
-#     where a league has a pair model or a game simulation, their weekly tables
-#     corr_pairs.json and sim_tables.json,
+#     where a league has a pair model, its weekly table corr_pairs.json (the game
+#     simulation's sim_tables.json is not sent: prod's reflect fits its own),
 #     and MLB's two Savant comp tables (player_data/MLB/affinity_*.csv, which only
 #     `meditate` refreshes: a model learns its comp features from the copy on the
 #     box that trained it). With prod's `meditate` cron disabled, this script is
@@ -123,9 +123,8 @@ MLB_COMP_RELS=(
     "src/sportstradamus/data/player_data/MLB/affinity_pitchersBySHV_matchScores.csv"
 )
 CORR_FILES=(corr_metadata.json corr_market_summary.parquet)
-# The pair model's table and the game simulation's, written by meditate for the leagues
-# that have one.
-WEEKLY_TABLE_FILES=(corr_pairs.json sim_tables.json)
+# The pair model's table, written by meditate for the leagues that have one.
+WEEKLY_TABLE_FILES=(corr_pairs.json)
 # The files that hold every league at once, relative to the data dir: --league
 # merges them where the full sync sends them whole (see header).
 SHARED_RELS=(config/book_weights.json config/stat_calibration.json training/model_stats.parquet)
