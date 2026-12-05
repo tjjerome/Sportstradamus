@@ -365,14 +365,16 @@ def _configure_remaining_columns(
     help_map: Mapping[str, str],
     hidden_cols: Sequence[str],
     label_cols: Mapping[str, str],
+    col_widths: Mapping[str, int],
 ) -> None:
-    """The non-numeric column passes: glyph cellStyles, the ``label_cols`` text shown in a
-    column's place, header tooltips on columns ``numeric_cols`` didn't already cover, and
-    ``hide`` on ``hidden_cols``.
+    """The passes beyond the numeric styling: glyph cellStyles, the ``label_cols`` text shown in
+    a column's place, the wrapping ``col_widths``, header tooltips on columns ``numeric_cols``
+    didn't already cover, and ``hide`` on ``hidden_cols``.
     """
-    for col in glyph_cols:
-        if col in present:
-            gb.configure_column(col, cellStyle=_glyph_cellstyle(glyph_colors or {}))
+    for col in present.intersection(glyph_cols):
+        gb.configure_column(col, cellStyle=_glyph_cellstyle(glyph_colors or {}))
+    for col in present.intersection(col_widths):
+        gb.configure_column(col, width=col_widths[col], wrapText=True, autoHeight=True)
     # A formatter, not a swapped value: the selected row hands back the column's own value,
     # which the caller matches its frame on.
     for col in present.intersection(label_cols):
@@ -407,6 +409,7 @@ def build_themed_grid_options(
     spark_svg_col: str | None = None,
     hidden_cols: Sequence[str] = (),
     label_cols: Mapping[str, str] | None = None,
+    col_widths: Mapping[str, int] | None = None,
     flag_col: str | None = None,
     flag_below: float = 0.0,
     rail_col: str | None = None,
@@ -440,7 +443,9 @@ def build_themed_grid_options(
     ``glyph_cols``/``glyph_colors`` color cells by their own literal value (e.g. a
     ●/○ pass/fail glyph) rather than by a numeric heatmap. ``label_cols`` maps a column to
     the (normally hidden) column whose text the cell shows in its place, the column's own
-    value kept for sorting and for the selected row.
+    value kept for sorting and for the selected row. ``col_widths`` gives each named column a
+    width, shared out in proportion when the grid fits its columns, and runs text past it onto
+    more lines.
     """
     help_map = dict(header_help or {})
     # Later buckets win, so the order is the precedence reversed.
@@ -483,6 +488,7 @@ def build_themed_grid_options(
         help_map=help_map,
         hidden_cols=hidden_cols,
         label_cols=label_cols or {},
+        col_widths=col_widths or {},
     )
     return gb.build()
 
@@ -504,6 +510,7 @@ def render_themed_grid(
     spark_svg_col: str | None = None,
     hidden_cols: Sequence[str] = (),
     label_cols: Mapping[str, str] | None = None,
+    col_widths: Mapping[str, int] | None = None,
     flag_col: str | None = None,
     flag_below: float = 0.0,
     rail_col: str | None = None,
@@ -534,6 +541,7 @@ def render_themed_grid(
         spark_svg_col=spark_svg_col,
         hidden_cols=hidden_cols,
         label_cols=label_cols,
+        col_widths=col_widths,
         flag_col=flag_col,
         flag_below=flag_below,
         rail_col=rail_col,

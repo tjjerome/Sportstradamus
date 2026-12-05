@@ -106,6 +106,8 @@ def _section(monkeypatch, tmp_path, scores, bins, *, sport: str = "All") -> AppT
         if frame is not None:
             frame.to_parquet(path)
         monkeypatch.setattr(data_module, name, path)
+    # The simulation panel above the section would add tabs and charts of its own.
+    monkeypatch.setattr(data_module, "SIM_HEALTH_PATH", tmp_path / "no_sim_health.parquet")
     missing = tmp_path / "no_history.parquet"
     monkeypatch.setattr(io_module, "HISTORY_PATH", missing)
     monkeypatch.setattr(data_module, "HISTORY_PATH", missing)

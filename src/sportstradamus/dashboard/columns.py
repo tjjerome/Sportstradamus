@@ -18,6 +18,7 @@ matchup or game line; no fit distribution drawn) reads "—" (``number_text``).
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Sequence
 
 import pandas as pd
@@ -155,6 +156,18 @@ def add_line_movement(df: pd.DataFrame, movement: pd.DataFrame) -> pd.DataFrame:
     df[MOVE_SUMMARY] = summaries
     df[MOVE_TEXT] = texts
     return df
+
+
+def market_titles(league: str, markets: Sequence[str]) -> list[str]:
+    """Each of ``league``'s markets as the Board names it, by its slug where it names two alike.
+
+    The Board calls an NHL goalie's and a skater's fantasy points both "Fantasy Points".
+    """
+    names = [market_display_name(league, market) for market in markets]
+    counts = Counter(names)
+    return [
+        name if counts[name] == 1 else market for name, market in zip(names, markets, strict=True)
+    ]
 
 
 def add_market_display(df: pd.DataFrame) -> pd.DataFrame:

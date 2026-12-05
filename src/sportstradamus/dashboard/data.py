@@ -42,6 +42,8 @@ from sportstradamus.helpers.io import (
     PILLAR_SCORES_PATH,
     PLAY_RECORD_PATH,
     PROFIT_SIM_SUMMARY_PATH,
+    SIM_FITS_PATH,
+    SIM_HEALTH_PATH,
     USER_SLIPS_PATH,
     parlay_hist_mtime,
     read_history,
@@ -334,7 +336,7 @@ def load_current_game_stories() -> pd.DataFrame:
     )
 
 
-# One cached read for the parquet files the nightly job (``reflect``) writes.
+# One cached read for the parquet files the recurring jobs (``reflect``, ``meditate``) write.
 @st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner=False)
 def _load_nightly_cached(path: Path, mtime: float) -> pd.DataFrame:
     return read_parquet_safe(path)
@@ -393,6 +395,23 @@ def load_pillar_calibration() -> pd.DataFrame:
     Columns are ``pillar_scores.CALIBRATION_COLS``; empty before the nightly job's first run.
     """
     return _load_nightly_cached(PILLAR_CALIBRATION_PATH, _mtime(PILLAR_CALIBRATION_PATH))
+
+
+def load_sim_health() -> pd.DataFrame:
+    """The game simulation's health checks, one row a check, every night ``reflect`` kept.
+
+    Columns are ``simulation.health.COLUMNS``; empty before the first night's check.
+    """
+    return _load_nightly_cached(SIM_HEALTH_PATH, _mtime(SIM_HEALTH_PATH))
+
+
+def load_sim_fits() -> pd.DataFrame:
+    """The settings each weekly refit of a simulation's table chose, one row a setting.
+
+    Columns are ``time, league, through, git_sha, layout, setting, group, value, at_bound``
+    (``simulation.football.league``); empty before the first refit records them.
+    """
+    return _load_nightly_cached(SIM_FITS_PATH, _mtime(SIM_FITS_PATH))
 
 
 @st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading game context...")
