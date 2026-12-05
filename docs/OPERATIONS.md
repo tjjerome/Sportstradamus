@@ -132,8 +132,9 @@ Couplings to keep in sync:
 - Open-Meteo's free tier is 10,000 calls a day per IP, and the dev and prod boxes
   share the home IP. `prophecize`'s weather capture bills about one call per open
   or retractable venue with a game in the next week (12 a run on an NFL week, so
-  ~160 a day), and `fetch weather-history` stops at its `--max-cost` (8,000); keep
-  the two under the cap if either grows.
+  ~160 a day), the NFL simulation's weekly refit tops up its weather history with
+  at most 200, and `fetch weather-history` stops at its `--max-cost` (8,000); keep
+  them under the cap if any grows.
 - The headshot cache is per-box and gitignored, so `headshots` runs on the dev box
   and the prod box independently and is deliberately absent from `sync_to_prod.sh`'s
   `COLLECTOR_RELS` — don't "fix" that omission by adding it.
@@ -189,9 +190,10 @@ each other's models and serving artifacts.
 `HEALTHCHECK_URL_SAVANT_FETCH` set) is possible. See [data_collectors.md](data_collectors.md).
 The two history pulls, `fetch weather-history` and `fetch injury-history`, are
 dev-side too and have no cron line or `run_job.sh` case: run them by hand beside
-`meditate` ([data_collectors.md](data_collectors.md), History pulls). The one exception
-rides an existing job: NBA's gamelog update refreshes the current season's per-game
-absence lists on every `prophecize`.
+`meditate` ([data_collectors.md](data_collectors.md), History pulls). Two exceptions
+ride existing jobs: NBA's gamelog update refreshes the current season's per-game
+absence lists on every `prophecize`, and the NFL simulation's weekly refit tops up its
+weather history inside `reflect` (below).
 
 Three fitted tables refit inside the recurring jobs, with no step of their own:
 
@@ -211,19 +213,22 @@ Three fitted tables refit inside the recurring jobs, with no step of their own:
   league's other `corr_*` files, in a full sync and in a `--league` send.
   `meditate --rebuild-correlations` refits it without retraining
   ([handoffs/profit-engine.md](handoffs/profit-engine.md) §5.3).
-- **The game simulation's tables** refit weekly inside `meditate`, after the pair model's:
-  each simulated league's `refit` (`simulation.LEAGUES`) brings its store of played games up
-  to date and writes `data/leagues/{league}/sim_tables.json`. The NFL's takes about two and
-  a half minutes, 95 seconds of it the 256 pilot games its home edge and book weight are
-  read off. `scripts/sync_to_prod.sh` sends the file with the league's `corr_*` files, in a
-  full sync and in a `--league` send ([simulation.md](simulation.md) §6, §9).
+- **The game simulation's tables** refit weekly inside `reflect` where one is due
+  (`simulation.refit_due`), and inside `meditate` after the pair model's. Each simulated
+  league's `refit` (`simulation.LEAGUES`) brings its store of played games, and the NFL's
+  weather history, up to date and writes `data/leagues/{league}/sim_tables.json`. The NFL's
+  takes about two and a half minutes on the dev box, 95 seconds of it the 256 pilot games its
+  home edge and book weight are read off. Each box fits its own: no sync carries the file
+  ([simulation.md](simulation.md) §6, §9).
 
 The first two have a committed file under `data/config/` of the same name as their first
 table (`book_consensus.json`, `pair_correlation.json`): a box reads it until its own
 job-written file exists, so a league's first pair table ships by commit and every refit
-after it by the sync. The simulation has none: a box its table has not reached logs a
-warning on each platform's stamp and prices no `Sim Prob` for that league, so a league's first deploy is the
-push, then a `meditate` pass (or the league's `refit` alone) and the sync.
+after it by the sync. The simulation has none: a box without a table logs a warning on each
+platform's stamp and prices no `Sim Prob` for that league until `reflect`, which finds the
+missing table due, fits it. A box new to the NFL also wants a copy of another box's
+`data/leagues/nfl/weather_history.parquet`: a refit tops up only 200 calls a night and fits
+the weather on whatever the file holds, none of it where there is no file.
 
 `reflect` also collects what two players' play shares in each finished NBA and NHL
 game (`stats/pair_links.py`) into `data/leagues/{league}/pair_links.parquet`: one
@@ -235,7 +240,7 @@ Each box that runs it keeps its own store; no sync carries it. `meditate` makes 
 after each league's gamelog update, since its pair refit reads the NHL's store and the dev box
 runs no `reflect`.
 
-`reflect` also runs the game simulation's three nightly steps
+`reflect` also runs the game simulation's nightly steps
 ([simulation.md](simulation.md) §5, §6):
 
 - `simulation.update` stores the games each simulated league played: the NFL's reads the
@@ -244,15 +249,28 @@ runs no `reflect`.
   runs first, for at most 15 minutes a night. A box's first nights work through the rows
   since 2026-11-13 (about half an hour of simulation for three weeks of NFL rows); after
   that it has nothing to do.
+- `monitor.replay_finished` replays each finished game not yet replayed, for at most 10
+  minutes a night (about 2.6 seconds a game on the dev box), into
+  `data/runtime/sim_replay/`. A box's first nights work through the games since 2026-11-13.
+- `simulation.refit_due` refits a table where one is due: weekly, once the week's games are
+  stored, or after a push that wants a new layout. It adds the settings it chose to
+  `data/runtime/sim_fits.parquet`. `--skip-update` skips it.
 - `simulation.prewarm` simulates the games of the next seven days whose stored simulation
   fell behind, about 1.8 seconds a game: 44 seconds for the 24 games of an eight-day NFL
   window from an empty store, 5 seconds when nothing changed.
+- `health.check`, the run's last step, judges drift and plumbing into
+  `data/runtime/sim_health.parquet`, which Lab Diagnostics draws
+  ([simulation.md](simulation.md) §6.1).
 
-Its last step grades every pillar on the EV fit's settled window (`blend/pillar_scores.py`,
-about 7 seconds on prod's history) into `data/runtime/pillar_scores.parquet` and
-`pillar_calibration.parquet`, which Lab Diagnostics draws
-([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.2). Written on prod where it is
-read; `sync_from_prod.sh` brings both to the dev box with the rest of `data/runtime/`.
+A step that fails for a league is logged, recorded in `data/runtime/sim_failures.parquet`
+and costs no other. `sync_from_prod.sh` brings these runtime files to the dev box with the
+rest of `data/runtime/`.
+
+Before the health check it grades every pillar on the EV fit's settled window
+(`blend/pillar_scores.py`, about 7 seconds on prod's history) into
+`data/runtime/pillar_scores.parquet` and `pillar_calibration.parquet`, which Lab Diagnostics
+draws ([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.2). Written on prod where it
+is read; `sync_from_prod.sh` brings both to the dev box with the rest of `data/runtime/`.
 
 The stored simulations live in `data/runtime/sim_draws/`, about 22 MB a game (520 MB for
 those 24 games), and a game's file is deleted once its date passes. Each box keeps its own:

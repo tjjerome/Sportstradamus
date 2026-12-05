@@ -21,7 +21,7 @@ Everything outside `football/` is league-free, and the next engines reuse it.
 
 | Module | Holds |
 |---|---|
-| `__init__.py` | The serving face: `stamp` (a scoring run's `Sim Prob` and `Sim Mean`), `legs` (the simulated values each player-market of the run was priced off), the recurring jobs `update`, `fill_history` and `prewarm` (§6), and `LEAGUES`, each simulated league's module (§10) |
+| `__init__.py` | The serving face: `stamp` (a scoring run's `Sim Prob` and `Sim Mean`), `legs` (the simulated values each player-market of the run was priced off), the recurring jobs `update`, `fill_history`, `refit_due` and `prewarm` (§6), and `LEAGUES`, each simulated league's module (§10) |
 | `run.py` | One game from its inputs to priced offers: `simulate_game`, `anchored`, `read_game`, `offer_chances`, `offer_legs`; `N_SIMS`, `SEED`, `EFFECTIVE_FLOOR`, `LEG_DECIMALS` |
 | `anchor.py` | Meeting the book's game line (§4): `solve_strength`, `weigh`, `shift_to`, `meet_book`, `even_line`, `effective_number`, and the weekly fits `fit_edge` and `fit_book_weight` |
 | `draws.py` | `GameDraws`, a game's simulated box scores, and how a market is read off them |
@@ -31,6 +31,8 @@ Everything outside `football/` is league-free, and the next engines reuse it.
 | `rates.py` | Rates from counts: sums that decay by game, the pull toward a wider rate, priors read off the games themselves, a sitting player's share handed to those who play |
 | `sampling.py` | The vectorized draws the engines share |
 | `validate.py`, `gates.py`, `report.py` | The validation (§8): a game replayed against what happened, in the scorecard's test-set columns |
+| `failures.py` | The bulkhead every league's step runs behind (`guarded`), and its record of what failed |
+| `monitor.py`, `health.py`, `drift.py`, `plumbing.py` | The nightly health check (§6.1): each finished game replayed, then drift and plumbing judged |
 | `render.py`, `cli.py` | The terminal report and the `simulate` commands (§7) |
 | `football/` | The NFL engine (§9) |
 
@@ -161,7 +163,8 @@ have not changed, and from doing the heavy work overnight.
   (120 seconds, both platforms' calls together). Games never simulated go first, then the
   earliest. A game left over is read off its stored games at the newest line, logged, and
   simulated by a later run; only a game never simulated reads NaN.
-- **A failure costs nothing else.** One bulkhead a league logs the traceback and leaves
+- **A failure costs nothing else.** One bulkhead a league (`failures.guarded`) logs the
+  traceback, records the failure in `data/runtime/sim_failures.parquet` (90 days) and leaves
   that league's `Sim Prob` NaN. A box the weekly table or the store has not reached logs a
   warning on each platform's stamp and reads NaN.
 
@@ -174,13 +177,59 @@ Nothing the simulation fits or stores is a manual step. Timings and disk use:
 |---|---|---|
 | `reflect`, nightly | `simulation.update` | Stores the games each league played since its store was last brought up to date (§9) |
 | `reflect` | `simulation.fill_history` | Prices the settled history rows no scoring run priced, each as its run could have: the roster, report and book totals as of its `Scored At`, and the games stored by then. Newest runs first, under `FILL_BUDGET_S`; a backlog spreads over a few nights. No row dated before `FIRST_CAPTURE` (2026-11-13, the first injury capture) is filled, so the EV fit never reads a price its run could not have had |
-| `reflect` | `simulation.prewarm` | §5, after the night's games are stored |
-| `meditate`, weekly | `simulation.LEAGUES[league].refit` | Refits the league's table, `data/leagues/<league>/sim_tables.json`, once every league has trained |
-| `scripts/sync_to_prod.sh` | | Sends `sim_tables.json` beside `corr_pairs.json`, in a full sync and a `--league` send |
+| `reflect` | `monitor.replay_finished` | Replays the finished games not yet replayed, ahead of any refit, so a game is judged on the table that served it (§6.1) |
+| `reflect` | `simulation.refit_due` | Refits a league's table where one is due: there is none, its layout is not the code's, or it was fitted before the latest Wednesday, 00:00 UTC, and the store holds a game past those it read. Not under `--skip-update` |
+| `reflect` | `simulation.prewarm` | §5, after the night's games are stored and any refit |
+| `reflect`, last | `health.check` | Judges drift and plumbing and logs one line (§6.1) |
+| `meditate`, weekly | `simulation.LEAGUES[league].refit` | Refits the dev box's table once every league has trained. Each box fits its own: no sync carries `sim_tables.json` |
 
 A table's layout belongs to the code that reads it. A push that changes what `refit` writes
-needs the refit and the sync beside it; until then the league logs its traceback every run
-and reads NaN.
+bumps the league's `TABLE_LAYOUT`, which makes the table due that night; until then the new
+code must read the old layout.
+
+### 6.1 The nightly health check
+
+`monitor.replay_finished` replays each finished game of the last 63 days, none before
+`FIRST_CAPTURE`, that it has not yet replayed under the table's layout, newest first, for at
+most 10 minutes a night. A replay (`validate.replay`) reads the inputs a run at kickoff could
+know, the books' totals as of kickoff, the posted main lines as the last run before kickoff
+scored them, and what happened. The frames go to `data/runtime/sim_replay/`, each row stamped
+with the layout and fit of the table that replayed it, and whether that fit had read the game
+(`in_sample`). A replay changes no price.
+
+`health.check` then judges each league and appends one row a check a night to
+`data/runtime/sim_health.parquet`, which Lab Diagnostics draws
+(`dashboard/components/sim_health.py`) above the pillars. A row reads `ok`, `watch`,
+`developer` (needs a developer), `waiting` (too little yet to judge) or `info` (shown, never
+judged). Beside the file, only the line in `reflect`'s log says it.
+
+**Drift** (`drift.py`) reads the replays of the six weeks of game dates up to yesterday.
+Standard errors resample whole game dates. A window past its limit is `watch`; where the window
+ending a week earlier is past it the same way too, `developer`.
+
+| Check | Limit | At least |
+|---|---|---|
+| Posted P(over) less the hit rate, a push half, per market | .04 and 3 standard errors | 150 lines |
+| Posted lines inside the simulation's middle 80 %, less 80 %, per market | .05 and 3 | 150 lines |
+| Game total and spread inside the middle 80 % of the run on the books' totals, less 80 % | .08 and 2.5 | 60 games |
+| The same at the middle half | .08 and 2.5, `watch` at most | 60 games |
+| Team yards a carry, completion rate, yards an attempt, sack rate, pass share and plays: simulated over real, less 1 | .05 and 3 (provisional) | 60 games |
+
+A window also needs rows of two game dates, or it reads `waiting`. The posted Brier score against the books', the posted mean error, and the engine's own team
+totals against the books' are shown as information.
+
+**Plumbing** (`plumbing.py`) judges the machinery:
+
+| Check | `watch` | `developer` |
+|---|---|---|
+| Failures on record | any in 36 hours | a step failed in each of the last two nights, or a refit refused its table |
+| Table age while stored games are unread | 9 days | 16 days, or no table with a game within a week |
+| A finished game missing from the period store | 3 days | 7 days |
+| Current player offers carrying `Sim Prob`, over at least 20 | under half | under a tenth |
+| An injury report status the roster has not been seen to read | named | |
+| A game a week old not replayed, or over a fifth of the window's posted lines unpriced | yes | |
+| Weather history behind the period store | 21 days | |
+| A fitted setting come to rest at an end of its range (`sim_fits.parquet`), unless there since its first refit | one or two refits running | three or more |
 
 ## 7. The `simulate` commands
 
@@ -380,6 +429,9 @@ pass) is in [the lane brief](handoffs/game-simulation.md) §6. A stored game is 
   own props are read off the games he plays; his teammates' off all of them.
 - Margins of exactly 3 are under-produced (§8.2).
 - On its own rating, with no book, the NFL's spread fails the evenness bound (§8.2).
+- Simulated carry counts are too narrow: on the walk of record the posted carries fell inside
+  the simulation's middle 80 % in 75 %, 77 % and 74 % of cases in 2024, 2025 and 2026, with
+  more than a tenth of them past each end. The health check's posted coverage flags it (§6.1).
 
 ## 9. The NFL engine (`football/`)
 
@@ -391,13 +443,13 @@ pass) is in [the lane brief](handoffs/game-simulation.md) §6. A stored game is 
 | `fit.py`, `fit_plays.py`, `fit_clock.py` | The play tables: counts of real plays per cell, a sparse cell pulled toward a coarser one |
 | `priors.py` | The half-lives and priors under which each game was best foretold by the ones before it |
 | `weather.py` | Rough weather's pull on pass calls |
-| `league.py` | `load`, `update`, `refit` and the weekly table's fits (`fit_tables`) |
+| `league.py` | `load`, `update`, `due`, `refit` and its refusals, the weekly table's fits (`fit_tables`), and what the health check reads of both |
 | `tables.py` | The fitted tables in the form the engine draws from |
 | `inputs.py` | `FootballInputs` and `build_inputs`: a game's rosters, shares and efficiencies |
 | `pregame.py` | What a simulated game draws before its first snap |
 | `engine.py`, `plays.py` | The snap loop, and how each kind of snap resolves |
 | `live.py` | The module `simulation.LEAGUES` holds (§10) |
-| `walk.py` | The walk-forward validation (§8) |
+| `walk.py` | The walk-forward validation (§8), `played` (what happened in a stored game) and the team rates the health check holds the engine to |
 
 **The period store.** `data/leagues/nfl/periodlog.parquet` holds one row a player, game and
 quarter under the gamelog's stat names, with how he was used (where his targets came and
@@ -422,7 +474,15 @@ season as its games are played and corrected. Each box keeps its own; no sync ca
   completions and on field goals did not hold up on seasons the fit had not seen, so a
   game's inputs carry no other weather.
 
-The refit prints each fitted value, and the table's `league` block holds them.
+The refit prints each fitted value, and the table's `league` block holds them; `fitted` says
+when and by what code it was fitted, in what layout, and `own_miss`, the points by which the
+engine's own game totals of the pilots run over the books' closing totals on average. A refit
+first tops up the NFL's weather history (at most 200 Open-Meteo calls), and fits on the
+stored weather where Open-Meteo fails. It writes no table, raising `RefitRefused` and keeping
+the old one, where a season it reads returns no plays, its games end before the held table's,
+or `own_miss` is more than 3 points either way; the table then stays due, and the next night
+tries again. Every refit adds the settings it chose to `data/runtime/sim_fits.parquet`, with
+whether each ran to an end of its search.
 
 **A game's inputs.** Each listed quarterback, back, receiver and tight end, and one `other`
 slot a team for the touches of everyone else. A player's shares (targets, red-zone targets,
@@ -436,16 +496,18 @@ to how little was seen.
 
 **A simulated game.** Before the first snap each simulated game draws who is active, who is
 under center, how the day's targets and carries lean, and each team's form. Held for the
-whole game, they are what makes one team's players rise and fall together. A team's form
-is a normal draw around its strength, and it is all of the game that the strength reaches:
-it lifts completions and yards gained and cuts sacks and interceptions. The draw's distance
-from the strength, in spreads, is therefore the game's `tilt` (§4). Each snap then draws a
-flag or the play call (pass, run, punt, field goal, kneel) from its situation, shifted by
-the team's pass rate and the weather. A dropback is a sack, a scramble or a throw: the
-target, its depth, the catch, the run after it, or the interception. Touchdowns come from
-field position, so scores land on 3 and 7 without a rule saying so; a trailing team passes
-more and faster, and a leading one runs and kneels. Overtime follows the current rules,
-ties included.
+whole game, they are what makes one team's players rise and fall together. A team's form is
+a normal draw around its strength, and it is all of the game that the strength reaches: it
+lifts completions and yards gained and cuts sacks and interceptions. The draw's distance
+from the strength, in spreads, is therefore the game's `tilt` (§4). The spreads of form,
+pass lean and usage and the loads of form on the offense (`pregame.py`) are set by hand and
+never refitted; the health check's game and posted coverage watch them (§6.1). Each snap
+then draws a flag or the play call (pass, run, punt, field goal, kneel) from its situation,
+shifted by the team's pass rate and the weather. A dropback is a sack, a scramble or a
+throw: the target, its depth, the catch, the run after it, or the interception. Touchdowns
+come from field position, so scores land on 3 and 7 without a rule saying so; a trailing
+team passes more and faster, and a leading one runs and kneels. Overtime follows the current
+rules, ties included.
 
 ## 10. Adding a league
 
@@ -459,13 +521,13 @@ An engine joins through its module in `simulation.LEAGUES`. The module gives:
 | `as_of(league, day)` | The league with the games before `day` alone |
 | `simulate(inputs, n_sims, rng)` | The engine. Its `GameDraws.tilt` must be the exact weight of §4: every way `strength` reaches a simulated game is counted in it |
 | `TEAM_TOTAL_BAND` | The lowest and the highest team total a book quotes before a game |
-| `update(stat_data)`, `refit(stat_data)` | The nightly store and the weekly table (§6) |
+| `update(stat_data)`, `due(stat_data, now)`, `refit(stat_data)` | The nightly store, why the weekly table wants a refit (or None), and the refit (§6) |
+| `held_fit()`, `stored_games()`, `KNOWN_STATUSES` | What the health check reads (§6.1): the held table's `fitted`, the games the store holds and whether the weather history holds each, and the injury report statuses the roster reads |
 | `stats()` | The league's `Stats` as a scoring run holds it, nothing written: the commands' reader |
 
-Beside it go the league's walk in `report.WALKS`, its headline markets in `cli.HEADLINES`
-and the art its reports open on in `render.ART` (the NFL's is a field goal).
-`training/cli.py` refits every league in `LEAGUES`, and `sync_to_prod.sh` sends each league's
-table by file name.
+Beside it go the league's walk in `report.WALKS` (with `played` and `TEAM_RATES`), its
+headline markets in `cli.HEADLINES` and the art its reports open on in `render.ART` (the
+NFL's is a field goal). `reflect` and `meditate` refit every league in `LEAGUES`.
 
 An engine's test weighs games simulated at one strength to another and sets them beside a
 simulation there (`tests/golden/test_simulation_football.py`); a `tilt` that leaves a route

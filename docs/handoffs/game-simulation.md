@@ -1,7 +1,7 @@
 # Lane brief — game simulation: the NBA, NHL, MLB and WNBA engines, and their panels
 
 > Status: OPEN (opened 2026-12-04). Built: the simulation's shared core and its NFL engine,
-> wired into the EV stamp, `reflect`, `meditate` and the prod sync, and validated on three
+> wired into the EV stamp, `reflect` and `meditate`, and validated on three
 > seasons ([simulation.md](../simulation.md) §8.2); on `devel` since 2026-12-04 with Stage 2's
 > player half: the board's Projection and the detail dialog's Model tab pool the simulated
 > values ([three-pillars.md](three-pillars.md) §4.1), and Lab Diagnostics grades the pillars
@@ -77,12 +77,14 @@ misses is fixed or put to the owner with its numbers, never switched off silentl
 
 - The shared core, the NFL engine and the CLI: simulation.md §1, §7 and §9.
 - Wiring: `blend/ev_stamp.stamp_records` calls `simulation.stamp`; `nightly.py` runs
-  `simulation.update`, `fill_history` and `prewarm`; `training/cli.py` refits every league in
-  `simulation.LEAGUES` once all have trained; `sync_to_prod.sh` sends each league's
-  `sim_tables.json`; `sync_from_prod.sh` leaves `data/runtime/sim_draws/` on prod.
-- A league's first deploy is its push, then a `meditate` pass (or its `refit` alone) and the
-  sync ([OPERATIONS.md](../OPERATIONS.md), the recurring fits). Until its table arrives a box
-  logs a warning on each platform's stamp and prices no `Sim Prob` for the league.
+  `simulation.update`, `fill_history`, `monitor.replay_finished`, `refit_due`, `prewarm` and,
+  last, `health.check`; `training/cli.py` refits every league in `simulation.LEAGUES` once all
+  have trained; `sync_from_prod.sh` leaves `data/runtime/sim_draws/` on prod.
+- Each box fits its own weekly table, and the nightly health check watches it
+  (simulation.md §6, §6.1).
+- A league's first deploy is its push: that night's `reflect` stores its games, finds no table
+  and fits one ([OPERATIONS.md](../OPERATIONS.md), the recurring fits). Until then a box logs a
+  warning on each platform's stamp and prices no `Sim Prob` for the league.
 - The prod-board rehearsal of the NFL push: prod's last board run through the base code and
   through the branch, with and without the NFL's table, in the lane folder's
   `rehearse_sim_board.py`.
