@@ -138,3 +138,17 @@ def sim_draws_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     draws_dir = tmp_path / "sim_draws"
     monkeypatch.setattr(store, "SIM_DRAWS_DIR", draws_dir)
     return draws_dir
+
+
+@pytest.fixture(autouse=True)
+def sim_failures_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the simulation's record of failed steps at a scratch file; return it.
+
+    A step that fails behind the pillar's bulkhead is recorded: unredirected, among the
+    developer's real runtime files.
+    """
+    from sportstradamus.simulation import failures
+
+    path = tmp_path / "sim_failures.parquet"
+    monkeypatch.setattr(failures, "SIM_FAILURES_PATH", path)
+    return path

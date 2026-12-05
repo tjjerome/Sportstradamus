@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus import simulation
-from sportstradamus.simulation import store
+from sportstradamus.simulation import failures, store
 from sportstradamus.simulation.draws import GameDraws, chance_over
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import Simulated, anchored, offer_chances, offer_legs
@@ -25,9 +25,16 @@ from tests.golden.test_simulation_draws import _game_draws
 def world(tmp_path, monkeypatch):
     made_up = World()
     monkeypatch.setattr(store, "SIM_DRAWS_DIR", tmp_path)
+    monkeypatch.setattr(failures, "SIM_FAILURES_PATH", tmp_path / "sim_failures.parquet")
     monkeypatch.setattr(simulation, "LEAGUES", {"NFL": made_up})
     simulation._run.cache_clear()
     return made_up
+
+
+def recorded() -> list[list[str]]:
+    """The failures on record: each one's league, step and kind, by league."""
+    record = pd.read_parquet(failures.SIM_FAILURES_PATH).sort_values("league")
+    return record[["league", "step", "kind"]].to_numpy().tolist()
 
 
 SEASON = {"NFL": SimpleNamespace(more_games=[])}
@@ -324,6 +331,10 @@ def test_a_league_whose_simulation_fails_costs_no_other_league(world, monkeypatc
     # A box the weekly table has yet to reach is no error.
     assert "sim_tables.json" in failed["WARNING"].getMessage()
     assert not failed["WARNING"].exc_info
+    assert recorded() == [
+        ["MLB", "stamp_league", "FileNotFoundError"],
+        ["NHL", "stamp_league", "RuntimeError"],
+    ]
 
 
 def test_a_league_that_fails_after_some_games_keeps_no_leg_of_a_price_the_board_never_saw(
@@ -363,6 +374,7 @@ def test_the_nightly_update_stores_each_leagues_games_and_a_failure_costs_no_oth
     assert "[NHL] simulation failed" in caplog.text
     assert "[NFL] simulation store updated" in caplog.text
     assert "[NBA]" not in caplog.text
+    assert recorded() == [["NHL", "update_league", "RuntimeError"]]
 
 
 def test_the_pre_warm_simulates_the_days_ahead_and_drops_the_days_gone(world):

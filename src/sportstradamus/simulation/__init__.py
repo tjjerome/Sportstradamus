@@ -19,12 +19,15 @@ every scoring run inside its time without ever simulating fewer:
 - ``reflect`` simulates every game of the days ahead overnight (``prewarm``), and a run
   stops simulating after ``RUN_BUDGET_S``: a game left over is read off its stored games.
 
+A league's failure at any of these costs the others nothing and goes on record
+(``failures``).
+
 Anything the simulation fits recurs inside ``reflect`` (nightly) or ``meditate`` (weekly),
 never as a manual step; a meditate output it reads on prod goes into
 ``scripts/sync_to_prod.sh``.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache
 from time import perf_counter
@@ -35,6 +38,7 @@ import pandas as pd
 from sportstradamus.helpers.archive import archive_market
 from sportstradamus.helpers.io import SIM_LEG_KEYS
 from sportstradamus.simulation import store
+from sportstradamus.simulation.failures import guarded
 from sportstradamus.simulation.football import live as football
 from sportstradamus.simulation.inputs import named_games
 from sportstradamus.simulation.run import offer_chances, offer_legs, read_game
@@ -115,7 +119,7 @@ def stamp(
     stamped = pd.DataFrame(np.nan, index=offers.index, columns=COLS)
     for code, rows in offers.groupby("League"):
         if code in LEAGUES and code in stats:
-            chances = _guarded(_stamp_league, code, rows, scored_at, stats[code], archive)
+            chances = guarded(_stamp_league, code, rows, scored_at, stats[code], archive)
             if chances is not None:
                 stamped.loc[rows.index] = chances
     return stamped
@@ -153,7 +157,7 @@ def update(stats: Mapping[str, Stats]) -> None:
         stats: The loaded ``Stats`` by league, their gamelogs updated.
     """
     for code in LEAGUES.keys() & stats.keys():
-        _guarded(_update_league, code, stats[code])
+        guarded(_update_league, code, stats[code])
 
 
 def prewarm(stats: Mapping[str, Stats], archive, now: pd.Timestamp) -> None:
@@ -170,7 +174,7 @@ def prewarm(stats: Mapping[str, Stats], archive, now: pd.Timestamp) -> None:
     """
     today = now.tz_localize("UTC").tz_convert(GAME_DAY_ZONE).normalize().tz_localize(None)
     for code in LEAGUES.keys() & stats.keys():
-        _guarded(_prewarm_league, code, now, today, stats[code], archive)
+        guarded(_prewarm_league, code, now, today, stats[code], archive)
     store.prune(today)
 
 
@@ -199,25 +203,13 @@ def fill_history(
     recent = history[pd.to_datetime(history["Date"]) >= max(since, FIRST_CAPTURE)]
     deadline = perf_counter() + FILL_BUDGET_S
     fills = [
-        _guarded(_fill_league, code, rows, stats[code], archive, deadline)
+        guarded(_fill_league, code, rows, stats[code], archive, deadline)
         for code, rows in recent.groupby("League")
         if code in LEAGUES and code in stats
     ]
     empty = pd.DataFrame(columns=COLS, dtype=float)
     filled = pd.concat([empty, *(fill for fill in fills if fill is not None)])
     return history.assign(**history[COLS].fillna(filled.reindex(history.index)))
-
-
-def _guarded(step: Callable, code: str, *args):
-    """One league's ``step``; a failure is logged with its traceback and returns None."""
-    try:
-        return step(code, *args)
-    except FileNotFoundError as missing:
-        # A box the weekly table or the period store has yet to reach.
-        logger.warning(f"[{code}] simulation not set up on this box: no {missing.filename}")
-    except Exception:
-        logger.exception(f"[{code}] simulation failed in {step.__name__}")
-    return None
 
 
 def _update_league(code: str, stat_data: Stats) -> None:
