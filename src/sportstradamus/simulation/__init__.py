@@ -22,6 +22,11 @@ every scoring run inside its time without ever simulating fewer:
 A league's failure at any of these costs the others nothing and goes on record
 (``failures``).
 
+Once the night's games are stored, ``monitor`` replays each finished one on the table that
+served it and ``health`` judges those replays and the pillar's plumbing. A caller imports
+the two itself: they read the validation, which imports the scorecard in ``training``, which
+imports this package.
+
 Anything the simulation fits recurs inside ``reflect`` (nightly) or ``meditate`` (weekly),
 never as a manual step; a meditate output it reads on prod goes into
 ``scripts/sync_to_prod.sh``.
@@ -53,8 +58,10 @@ COLS: list[str] = ["Sim Prob", "Sim Mean"]
 # ``inputs`` (a game's, as of a moment), ``as_of`` (the league with the games before a day
 # alone), ``simulate`` (the engine), ``TEAM_TOTAL_BAND`` (the team totals a book may quote
 # before a game), ``update`` (the nightly store of the games played), ``due`` (why the weekly
-# table wants a refit, or None) and ``refit`` (the weekly table); a loaded league holds its
-# ``rates["book_weight"]``.
+# table wants a refit, or None), ``refit`` (the weekly table), ``held_fit`` (what the table
+# held says of its fit, or None), ``stored_games`` (those the store holds, and whether the
+# weather history holds each) and ``KNOWN_STATUSES`` (the injury report statuses it has been
+# seen to read); a loaded league holds its ``rates["book_weight"]``.
 LEAGUES = {"NFL": football}
 # Seconds of full simulation one scoring run may spend, both platforms' calls together. The
 # overnight pre-warm leaves a run only what the day's news changed; this caps a day when
@@ -175,6 +182,11 @@ def refit_due(stats: Mapping[str, Stats], now: pd.Timestamp) -> None:
         guarded(_refit_if_due, code, stats[code], now)
 
 
+def game_day(now: pd.Timestamp) -> pd.Timestamp:
+    """The day, at midnight, that ``now`` (naive UTC) falls on where games are dated."""
+    return now.tz_localize("UTC").tz_convert(GAME_DAY_ZONE).normalize().tz_localize(None)
+
+
 def prewarm(stats: Mapping[str, Stats], archive, now: pd.Timestamp) -> None:
     """Simulate every game of the days ahead that its inputs have left behind.
 
@@ -187,7 +199,7 @@ def prewarm(stats: Mapping[str, Stats], archive, now: pd.Timestamp) -> None:
         archive: A loaded ``Archive``.
         now: The moment the games are read as of, UTC.
     """
-    today = now.tz_localize("UTC").tz_convert(GAME_DAY_ZONE).normalize().tz_localize(None)
+    today = game_day(now)
     for code in LEAGUES.keys() & stats.keys():
         guarded(_prewarm_league, code, now, today, stats[code], archive)
     store.prune(today)

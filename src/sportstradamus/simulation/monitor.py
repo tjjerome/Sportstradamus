@@ -1,0 +1,185 @@
+"""Each finished game replayed on the table that served it, kept for ``health`` to judge.
+
+``reflect`` calls ``replay_finished`` nightly, once the night's games are stored. A replay
+changes no price: it simulates the game as a run at its start could know it, sets what
+happened and the posted lines against it (``validate.replay``), and appends the frames under
+``helpers.io.SIM_REPLAY_DIR``, each row stamped with the table's ``layout`` and fit. A game
+is replayed once under each table layout.
+"""
+
+from collections.abc import Iterable, Mapping
+from dataclasses import replace
+from time import perf_counter
+
+import pandas as pd
+from tqdm import tqdm
+
+from sportstradamus import simulation
+from sportstradamus.helpers.archive import archive_market
+from sportstradamus.helpers.io import SIM_REPLAY_DIR, _atomic_write_parquet, read_parquet_safe
+from sportstradamus.simulation import report, validate
+from sportstradamus.simulation.failures import guarded
+from sportstradamus.simulation.inputs import Game, book_totals
+from sportstradamus.spiderLogger import logger
+from sportstradamus.stats.base import Stats
+
+# Days back a finished game is still replayed: the drift window and its week's lag, with two
+# weeks to spare for games the period store got late.
+REPLAY_DAYS = 63
+# Seconds one night's replays may take; a backlog is replayed newest first over a few nights.
+HEALTH_BUDGET_S = 600.0
+# Where the schedule gives a game no hour, it is read as starting 17:00 UTC on its date, an
+# NFL Sunday's early kickoff.
+UNLISTED_START = pd.Timedelta(hours=17)
+# The frames kept of a replay. ``games`` is written last: it is the log of the games
+# replayed, so a game whose frames are half written is replayed again.
+FRAMES = ("posted", "lines", "teams", "games")
+# A leg of two players, which no one row of a box answers.
+TWO_PLAYERS = r" (?:\+|vs\.) "
+
+
+def replay_finished(
+    stats: Mapping[str, Stats], history: pd.DataFrame, archive, now: pd.Timestamp
+) -> None:
+    """Replay every finished game not yet logged under the table layout serving it.
+
+    Newest first, until ``HEALTH_BUDGET_S`` is spent. A failure of a game, or of a league's
+    whole step, is logged and recorded and costs no other.
+
+    Args:
+        stats: The loaded ``Stats`` by league, their gamelogs updated.
+        history: The history frame, its settled rows holding their ``Actual``.
+        archive: A loaded ``Archive``.
+        now: Naive UTC.
+    """
+    deadline = perf_counter() + HEALTH_BUDGET_S
+    for code in simulation.LEAGUES.keys() & stats.keys():
+        guarded(_replay_league, code, stats[code], history, archive, now, deadline)
+
+
+def finished(games: Iterable[Game], today: pd.Timestamp) -> list[Game]:
+    """The games a replay reads, newest first: over, since the first capture, within reach."""
+    first = max(simulation.FIRST_CAPTURE, today - pd.Timedelta(days=REPLAY_DAYS))
+    return sorted(
+        (game for game in games if first <= game.date < today),
+        key=lambda game: game.date,
+        reverse=True,
+    )
+
+
+def read_replays(league: str) -> dict[str, pd.DataFrame]:
+    """A league's replay frames by name (``FRAMES``); one never written holds no rows."""
+    frames = {}
+    for name in FRAMES:
+        held = read_parquet_safe(SIM_REPLAY_DIR / f"{name}.parquet")
+        frames[name] = held[held["league"] == league] if len(held) else held
+    return frames
+
+
+def _replay_league(
+    code: str,
+    stat_data: Stats,
+    history: pd.DataFrame,
+    archive,
+    now: pd.Timestamp,
+    deadline: float,
+) -> None:
+    """Replay one league's games its held table has not, newest first, until ``deadline``."""
+    module, start = simulation.LEAGUES[code], perf_counter()
+    league = module.load(stat_data)
+    table = module.held_fit()
+    log = read_replays(code)["games"].reindex(columns=["game_id", "layout"])
+    done = set(log.loc[log["layout"] == table["layout"], "game_id"])
+    over = finished(module.games(stat_data), simulation.game_day(now))
+    pending = [game for game in over if game.game_id not in done]
+    quotes = archive.get_team_quotes(code, simulation.TEAM_TOTALS, {game.date for game in pending})
+    lines = _main_lines(history, code)
+    replayed = 0
+    for game in tqdm(pending, desc=f"{code} replays", unit="game"):
+        if perf_counter() >= deadline:
+            break
+        replayed += bool(guarded(_replay_game, code, league, table, game, quotes, lines, now))
+    logger.info(
+        f"[{code}] simulation replays: {replayed} of {len(pending)} pending games "
+        f"in {perf_counter() - start:.0f} s"
+    )
+
+
+def _replay_game(
+    code: str,
+    league,
+    table: dict,
+    game: Game,
+    quotes: pd.DataFrame,
+    lines: pd.DataFrame,
+    now: pd.Timestamp,
+) -> bool:
+    """Replay one game and keep its frames; False while the period store lacks it."""
+    logger.info(f"[{code}] replaying {game.away}@{game.home} of {game.date:%Y-%m-%d}")
+    module = simulation.LEAGUES[code]
+    at = game.start or game.date + UNLISTED_START
+    then = module.as_of(league, game.date)
+    inputs = module.inputs(then, game, at)
+    past = report.WALKS[code].played(then, game, inputs.players)
+    if past is None:
+        return False
+    past = replace(
+        past,
+        book=book_totals(quotes, game, at, module.TEAM_TOTAL_BAND),
+        offers=_posted(lines, game, at),
+    )
+    frames = validate.replay(
+        module.simulate, inputs, game, past, then.rates["book_weight"], markets=(), marks={}
+    )
+    stamps = {
+        "layout": table["layout"],
+        "fitted_at": pd.Timestamp(table["fitted_at"]),
+        "replayed_at": now,
+        "in_sample": game.date <= pd.Timestamp(table["through"]),
+    }
+    for name in FRAMES:
+        _keep(name, frames[name].assign(**stamps), game.game_id, table["layout"])
+    return True
+
+
+def _main_lines(history: pd.DataFrame, code: str) -> pd.DataFrame:
+    """The league's settled player main lines, in the columns a replay's posted lines carry.
+
+    ``market`` is named as the box names it, ``Result`` is ``Actual``, and ``Odds`` is the
+    books' chance of the under (``Book Prob`` is their chance of the side ``Bet`` names).
+    """
+    mine = history[
+        (history["League"] == code)
+        & (history["Market Level"] == "player")
+        & ~history["Player"].str.contains(TWO_PLAYERS)
+        & history["Alt Line"].ne(True)
+        & history["Actual"].notna()
+    ]
+    return mine.assign(
+        market=[archive_market(code, market) for market in mine["Market"]],
+        Result=mine["Actual"],
+        Odds=mine["Book Prob"].where(mine["Bet"] == "Under", 1 - mine["Book Prob"]),
+    )
+
+
+def _posted(lines: pd.DataFrame, game: Game, at: pd.Timestamp) -> pd.DataFrame:
+    """The game's main lines as the last run before ``at`` scored them, one a player and market."""
+    seen = lines[
+        (lines["Date"] == f"{game.date:%Y-%m-%d}")
+        & lines["Team"].isin([game.away, game.home])
+        & (lines["Scored At"] <= at)
+    ]
+    latest = seen.sort_values("Scored At", kind="stable").drop_duplicates(
+        ["Player", "market"], keep="last"
+    )
+    return latest[["Player", "market", "Line", "Result", "Odds"]]
+
+
+def _keep(name: str, rows: pd.DataFrame, game_id: str, layout: int) -> None:
+    """Add a game's rows to a replay frame, in place of any it holds under the same layout."""
+    path = SIM_REPLAY_DIR / f"{name}.parquet"
+    held = read_parquet_safe(path)
+    if len(held):
+        replaced = (held["game_id"] == game_id) & (held["layout"] == layout)
+        rows = pd.concat([held[~replaced], rows], ignore_index=True)
+    _atomic_write_parquet(rows, path)
