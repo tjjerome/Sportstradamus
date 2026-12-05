@@ -85,8 +85,17 @@ def test_write_then_read_preserves_flat_shape_and_values(tmp_path, monkeypatch):
 
     assert len(back) == len(original) == 2
     assert "Offers" not in back.columns
-    # The read adds the two columns this file predates, after the ones it holds.
-    assert list(back.columns) == [*original.columns, "Market Level", "Sim Prob"]
+    # The read adds the columns this file predates, after the ones it holds.
+    assert list(back.columns) == [
+        *original.columns,
+        "Market Level",
+        "Sim Prob",
+        "Sim Mean",
+        "Model Share",
+        "Book Share",
+        "Sim Share",
+        "Fit Mean",
+    ]
     assert back.loc[0, "Line"] == 24.5
     assert back.loc[0, "Platform"] == "Underdog"
     assert np.isnan(back.loc[0, "Close Market Prob"])
@@ -104,8 +113,10 @@ def test_a_history_stored_before_the_level_reads_its_rows_as_players(tmp_path, m
     back = io.read_history()
 
     assert back["Market Level"].tolist() == ["player", "player"]
-    assert back["Sim Prob"].isna().all()
-    assert back["Sim Prob"].dtype == np.float64
+    # Nor did a run simulate a row of it or draw a row's fit distribution.
+    unstamped = back[["Sim Prob", "Sim Mean", "Model Share", "Book Share", "Sim Share", "Fit Mean"]]
+    assert unstamped.isna().all(axis=None)
+    assert (unstamped.dtypes == np.float64).all()
 
 
 def test_a_history_that_holds_the_columns_reads_them_as_written(tmp_path, monkeypatch):
@@ -155,9 +166,14 @@ def test_the_ev_stamp_columns_keep_their_types(tmp_path, monkeypatch):
             "Book Class": ["A", "C"],
             "Book Observed At": [pd.Timestamp("2026-05-04T17:45:00"), pd.NaT],
             "Sim Prob": [np.nan, np.nan],
+            "Sim Mean": [np.nan, np.nan],
             "Fit Prob": [0.53, 0.5],
             "Fit Prob Low": [0.5, 0.5],
             "EV": [0.97, 0.89],
+            "Model Share": [0.35, 1.0],
+            "Book Share": [0.65, 0.0],
+            "Sim Share": [0.0, 0.0],
+            "Fit Mean": [25.1, 24.2],
             "Pick": [True, False],
         }
     )

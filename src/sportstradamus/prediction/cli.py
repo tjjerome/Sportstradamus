@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from sportstradamus import clv, data
+from sportstradamus import clv, data, simulation
 from sportstradamus.books import get_sleeper, get_ud
 from sportstradamus.collectors.injury_capture import capture_injuries
 from sportstradamus.collectors.lineup_capture import capture_lineups
@@ -56,6 +56,7 @@ from sportstradamus.prediction.persist import (
     write_current_game_stories,
     write_current_offer_details,
     write_current_offers,
+    write_current_sim_legs,
     write_line_movement,
 )
 from sportstradamus.prediction.scoring import process_offers
@@ -384,6 +385,8 @@ def main(progress, contest_variant, log_level):
     game_stories = build_game_stories(story_sink, snapshot_offers, game_context, corr_sink)
     offer_details = _offer_details_frame(snapshot_offers, stats)
 
+    # The legs go first, so the board never points at a leg file older than its curves.
+    write_current_sim_legs(simulation.legs(scored_at), snapshot_offers)
     write_current_offers(
         snapshot_offers,
         parlay_df,

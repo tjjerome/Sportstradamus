@@ -543,11 +543,15 @@ def test_a_skewnormal_win_prob_reprices_from_its_record(log_dir, monkeypatch, tm
     unshifted = reprice(served["Served Skew"] - served["Skew Cal"])
     assert not np.isclose(unshifted, served["Win Prob"]).any()
 
-    # The dashboard snapshot keeps its NaN Model Skew and none of the history-only columns.
-    # It orders by the stamp's EV, which a scoring run lays on after this test's records.
+    # The dashboard snapshot keeps the served shape the fit's curve is drawn from, and none of
+    # the other history-only columns. It orders by the stamp's EV, which a scoring run lays on
+    # after this test's records.
     snapshot = persist._normalize_offers(served.assign(EV=np.nan))
-    assert snapshot["Model Skew"].isna().all()
-    assert snapshot.columns.intersection(_RECORD_DECISION_COLS).empty
+    shape = ["Player", "Model Param", "Served Skew"]
+    pd.testing.assert_frame_equal(
+        snapshot[shape].sort_values("Player", ignore_index=True), served[shape]
+    )
+    assert snapshot.columns.intersection(_RECORD_DECISION_COLS).tolist() == ["Served Skew"]
 
 
 def _overwrite_quote_column(monkeypatch, column: str, value) -> None:

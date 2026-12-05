@@ -24,7 +24,9 @@ from sportstradamus.helpers.io import (
     CURRENT_OFFERS_PATH,
     CURRENT_PAIR_MODIFIERS_PATH,
     CURRENT_PARLAYS_PATH,
+    CURRENT_SIM_LEGS_PATH,
     PAIR_MODIFIER_COLS,
+    SIM_LEG_KEYS,
     _atomic_write_json,
     _atomic_write_parquet,
 )
@@ -37,22 +39,26 @@ from sportstradamus.prediction.stories import STORIES_VERSION
 #   Platform, Bet, Line, Consensus Line (the sportsbook consensus line from
 #   archive.get_line, NaN when no sportsbook posts one — the Model-tab consensus marker,
 #   distinct from the DFS app Line), Boost
-# - Scoring: Win Prob (hit probability), Model EV (edge), Market EV, Projection (stat mean),
-#   Kelly, Projection STD, Push Prob
+# - Scoring: Win Prob (hit probability), Model EV (edge), Market EV, Projection (the served
+#   model's mean), Kelly, Projection STD, Push Prob
 # - Context: Avg 5, Avg H2H, Moneyline, O/U, DVPOA, Position (depth-chart label),
 #   Star (player prominence in [0, 3], stories/lead.py),
 #   Bats / Opp Hand / Lineup (MLB hitters only — batting side, probable starter's
 #   throwing hand, and whether the batting slot is posted or the usual one)
 # - Correlations: Corr Same, Corr Opp
 # - Narrative: Why (precomputed "the case" string, prediction/stories)
-# - Stat key: Stat (for history lookups); Model Version (identity of the model that scored the leg)
-# - Distribution (for PDF/PMF): Dist, CV, Gate, and shape parameters (Model R, Alpha, Sigma, Skew)
+# - Stat key: Stat (for history lookups; with League, Date and Player, the key of the offer's
+#   leg in current_sim_legs); Model Version (identity of the model that scored the leg)
+# - Distribution: the columns blend.fit_curve.curve draws the offer's fit distribution from:
+#   Dist, CV, Gate, Model Param and Served Skew (the served model's shape), Model PIT Recal
+#   (its recal map), and Book Base Mean, Book Param, Book Skew and Book Gate (the books')
 #
-# EV_STAMP_COLS ride whole. The Board reads the fit's EV, win chance and picks; no page reads
+# EV_STAMP_COLS ride whole. The Board reads the fit's EV, win chance and picks, and its
+# Projection is the fit's mean, Fit Mean; the curve reads the pillars' shares. No page reads
 # the sportsbooks' price at the offer's own line or the fit's lower bound yet.
 #
-# Dropped internal columns: Model Param (generic workaround), Temperature, Disp Cal, Step,
-# Market Prob, Player position (numeric depth slot — the resolved label rides in Position).
+# Dropped internal columns: Temperature, Disp Cal, Step, Market Prob, Player position
+# (numeric depth slot — the resolved label rides in Position).
 _OFFER_KEEP_COLS = [
     "League",
     "Date",
@@ -94,12 +100,13 @@ _OFFER_KEEP_COLS = [
     "Dist",
     "CV",
     "Gate",
-    "Model R",
-    "Model Alpha",
-    "Model Sigma",
-    "Model Skew",
-    "Model Phi",
+    "Model Param",
+    "Served Skew",
     "Model PIT Recal",
+    "Book Base Mean",
+    "Book Param",
+    "Book Skew",
+    "Book Gate",
     *EV_STAMP_COLS,
 ]
 
@@ -148,6 +155,22 @@ def write_current_offers(
         },
         CURRENT_META_PATH,
     )
+
+
+def write_current_sim_legs(legs: pd.DataFrame, offers: pd.DataFrame) -> None:
+    """Write the simulation's legs of the snapshot's offers atomically.
+
+    ``legs`` is the run's ``simulation.legs``; ``offers`` the frame ``write_current_offers``
+    is handed. A leg no offer names on all of ``SIM_LEG_KEYS`` is left out: a platform that
+    failed after its stamp leaves legs no board row reads. The dashboard draws an offer's fit
+    distribution (``blend.fit_curve.curve``) from its board row and the leg its keys find
+    here. Column-stable when empty, so a run that simulated nothing still writes a
+    header-only sidecar.
+    """
+    # A run whose every platform failed hands over a frame without even its columns.
+    posted = pd.MultiIndex.from_frame(offers.reindex(columns=SIM_LEG_KEYS))
+    kept = legs[pd.MultiIndex.from_frame(legs[SIM_LEG_KEYS]).isin(posted)]
+    _atomic_write_parquet(kept[[*SIM_LEG_KEYS, "Values", "Mass"]], CURRENT_SIM_LEGS_PATH)
 
 
 def write_current_game_corr(corr_rows: list[dict] | pd.DataFrame) -> None:
@@ -254,32 +277,13 @@ def _normalize_offers(offers: pd.DataFrame) -> pd.DataFrame:
         signal = df[signal_cols].fillna(0)
         df = df.loc[(signal != 0).any(axis=1)]
 
-    df = _split_dist_params(df)
-
     # Ensure Gate is present (zero-inflation probability for ZINB, ZAGamma).
     if "Gate" not in df.columns:
         df["Gate"] = np.nan
-    if "Model Skew" not in df.columns:
-        df["Model Skew"] = np.nan
 
     keep = [c for c in _OFFER_KEEP_COLS if c in df.columns]
     # EV orders the board; a leg the fit did not price follows, by the model's own EV.
     return df[keep].sort_values(["EV", "Model EV"], ascending=False, ignore_index=True)
-
-
-def _split_dist_params(df: pd.DataFrame) -> pd.DataFrame:
-    """Split the generic "Model Param" shape value into distribution-specific
-    columns (Model R / Model Alpha / Model Sigma / Model Phi) the dashboard's
-    distribution decodes expect. No-op when the scoring pipeline didn't attach
-    Model Param / Dist.
-    """
-    if "Model Param" not in df.columns or "Dist" not in df.columns:
-        return df
-    df["Model R"] = np.where(df["Dist"].isin(("NegBin", "ZINB")), df["Model Param"], np.nan)
-    df["Model Alpha"] = np.where(df["Dist"].isin(("Gamma", "ZAGamma")), df["Model Param"], np.nan)
-    df["Model Sigma"] = np.where(df["Dist"] == "SkewNormal", df["Model Param"], np.nan)
-    df["Model Phi"] = np.where(df["Dist"] == "DPO", df["Model Param"], np.nan)
-    return df
 
 
 def _normalize_parlays(parlays: pd.DataFrame) -> pd.DataFrame:

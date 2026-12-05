@@ -290,9 +290,14 @@ def test_history_rows_keep_the_ev_stamp_a_scored_leg_carries(monkeypatch, tmp_pa
         "Book Class": "A",
         "Book Observed At": pd.Timestamp("2026-10-12T17:40:00"),
         "Sim Prob": 0.54,
+        "Sim Mean": 1.2,
         "Fit Prob": 0.53,
         "Fit Prob Low": 0.5,
         "EV": 0.97,
+        "Model Share": 0.3,
+        "Book Share": 0.5,
+        "Sim Share": 0.2,
+        "Fit Mean": 1.4,
         "Pick": True,
     }
     slate = _nhl_assists_slate().assign(**stamp)

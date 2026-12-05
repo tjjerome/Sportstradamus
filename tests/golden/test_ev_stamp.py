@@ -1,5 +1,6 @@
 """The EV stamp on scored records: the books' price at each offer's own line, then the fit's EV."""
 
+import logging
 from itertools import permutations
 
 import numpy as np
@@ -8,7 +9,7 @@ import pytest
 from scipy.special import expit, logit
 
 from sportstradamus import simulation
-from sportstradamus.blend import ev_stamp, live_fit
+from sportstradamus.blend import ev_stamp, fit_curve, live_fit
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS, stamp_records
 from sportstradamus.consensus import book_stamp
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
@@ -66,7 +67,10 @@ def _record(
     boost_under=UNDERDOG_BOOST_BASELINE,
     win_prob=0.6,
 ) -> dict:
-    """A scored NHL record under Underdog's market label, an even pick unless a payout is given."""
+    """A scored NHL record under Underdog's market label, an even pick unless a payout is given.
+
+    Its model projects the line, and no book's distribution rides with it.
+    """
     payout = boost_over if bet == "Over" else boost_under
     return dict.fromkeys(SCORED_RECORD_COLS) | {
         "League": "NHL",
@@ -83,6 +87,9 @@ def _record(
         "Model EV": win_prob * payout,
         "Kelly": (win_prob * payout - 1) / (payout - 1),
         "Model Version": "v1",
+        "Dist": "NegBin",
+        "CV": 0.5,
+        "Projection": line,
     }
 
 
@@ -269,7 +276,7 @@ def test_the_fit_weighs_the_simulations_price_of_each_record(fit_path, monkeypat
 
     def simulate(offers, scored_at, stats, archive):
         runs.append((offers["Market"].tolist(), scored_at, stats, archive))
-        return pd.DataFrame({"Sim Prob": 0.62}, index=offers.index)
+        return pd.DataFrame({"Sim Prob": 0.62, "Sim Mean": 2.9}, index=offers.index)
 
     monkeypatch.setattr(simulation, "stamp", simulate)
     records = [_record("Ann", "Over"), _record("Bob", "Under")]
@@ -279,7 +286,7 @@ def test_the_fit_weighs_the_simulations_price_of_each_record(fit_path, monkeypat
 
     # The simulation reads each market under the gamelog's name, not the platform's label.
     assert runs == [(["shots", "shots"], SCORED_AT, stats, ladder)]
-    assert [record["Sim Prob"] for record in records] == [0.62, 0.62]
+    assert [(record["Sim Prob"], record["Sim Mean"]) for record in records] == [(0.62, 2.9)] * 2
     # An even pick's fair logit is zero, so at a weight of one the fitted chance is the
     # simulation's, on whichever side the record took.
     assert [record["Fit Prob"] for record in records] == pytest.approx([0.62, 0.62])
@@ -301,6 +308,36 @@ def test_a_record_with_one_side_posted_gets_its_book_stamp_and_a_price():
     # The model took the side the app does not post: nothing to price.
     assert np.isnan([unposted["Fit Prob"], unposted["Fit Prob Low"], unposted["EV"]]).all()
     assert not unposted["Pick"]
+
+
+@pytest.mark.parametrize("players", [[], ["Ann"]], ids=["alone", "beside_a_players_line"])
+def test_a_team_line_is_stamped_with_no_curve_and_costs_a_players_curve_nothing(players, caplog):
+    # A level no model scores: its records carry none of the columns a curve is drawn from.
+    team_line = {
+        "League": "NHL",
+        "Market Level": "team",
+        "Date": DAY,
+        "Team": "EDM",
+        "Player": "EDM",
+        "Market": "Goals",
+        "Line": 3.5,
+        "Boost_Over": UNDERDOG_BOOST_BASELINE,
+        "Boost_Under": UNDERDOG_BOOST_BASELINE,
+        "Win Prob": np.nan,
+        "Model Version": np.nan,
+    }
+    records = [team_line | {"Bet": "Over"}, team_line | {"Bet": "Under"}]
+    records += [_record(player, "Over") for player in players]
+
+    with caplog.at_level(logging.ERROR, logger="log"):
+        stamp_records(records, "Underdog", SCORED_AT, _Ladder({}), {})
+
+    assert not caplog.records
+    stamped = pd.DataFrame(records)
+    assert stamped.loc[:1, fit_curve.COLS].isna().all(axis=None)
+    assert stamped.loc[2:, fit_curve.COLS].notna().all(axis=None)
+    # The rest of the stamp prices a team line as it does a player's: here at the app's price.
+    assert stamped.loc[:1, "Fit Prob"].tolist() == pytest.approx([0.5, 0.5])
 
 
 def test_the_stamp_adds_its_columns_and_changes_no_key_a_record_already_had():
@@ -393,8 +430,14 @@ def test_find_correlation_carries_the_stamp_and_builds_entries_from_it(monkeypat
         "Boost_Over": UNDERDOG_BOOST_BASELINE,
         "Boost_Under": UNDERDOG_BOOST_BASELINE,
         "Model Version": "v1",
+        "Dist": "NegBin",
+        "CV": 0.5,
     }
-    records = [leg | even_pick for leg in _wnba_offers()]
+    # Records as scoring hands them over, each model projecting its own line.
+    records = [
+        dict.fromkeys(SCORED_RECORD_COLS) | leg | even_pick | {"Projection": leg["Line"]}
+        for leg in _wnba_offers()
+    ]
     ladder = _Ladder(
         {("WNBA", "PTS", "2026-05-08"): _rungs([("Aja Wilson", "dk", 22.5, 0.60, 10)])}
     )

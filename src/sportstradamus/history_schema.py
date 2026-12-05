@@ -124,12 +124,23 @@ DECISION_COLS = [
     "Book Observed At",
     # The simulation's chance of the Bet side at this line; NaN where it did not price the offer.
     "Sim Prob",
+    # The simulation's mean of the player's stat over the games he plays; NaN where Sim Prob is.
+    "Sim Mean",
     # The fitted chance that the Bet side wins (live_fit.score); NaN when that side is unposted.
     "Fit Prob",
     # The one-sided 95 % lower bound on Fit Prob.
     "Fit Prob Low",
     # Fit Prob times the Bet side's payout.
     "EV",
+    # The served model's share of the fit's distribution (blend/fit_curve); NaN off a player line.
+    "Model Share",
+    # The books' share: each share is its pillar's part of the weight the EV fit earned.
+    "Book Share",
+    # The simulation's share; the three sum to 1.
+    "Sim Share",
+    # The mean of the fit's distribution (blend/fit_curve): the board's Projection; NaN where no
+    # curve meets Fit Prob.
+    "Fit Mean",
     # True on the rows the board called picks: per platform, league, game date and pick kind,
     # the players with the highest EV, each at their highest-EV offer (live_fit.picks).
     "Pick",
