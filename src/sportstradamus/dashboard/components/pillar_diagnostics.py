@@ -239,14 +239,14 @@ def _mean_error(cells: pd.DataFrame, league: str) -> go.Figure:
     # A pillar with no mean in the league takes no row: one empty on every market is noise.
     priced = set(cells["pillar"])
     places = {pillar: place for place, pillar in enumerate(p for p in _PLACE if p in priced)}
-    panels = len(markets) * _MARKET_ROW_PX * len(places) + (len(markets) - 1) * _MARKET_GAP_PX
+    plot_px = len(markets) * _MARKET_ROW_PX * len(places) + (len(markets) - 1) * _MARKET_GAP_PX
     fig = make_subplots(
         rows=len(markets),
         cols=2,
         shared_yaxes=True,
         subplot_titles=[text for pair in zip(titles, right, strict=True) for text in pair],
         # A lone market has no gap, and its short panel would ask plotly for a spacing over 1.
-        vertical_spacing=_MARKET_GAP_PX / panels if len(markets) > 1 else 0,
+        vertical_spacing=_MARKET_GAP_PX / plot_px if len(markets) > 1 else 0,
     )
     for row, (market, title) in enumerate(zip(markets, titles, strict=True), start=1):
         for cell in cells.loc[cells["market"] == market].itertuples():
@@ -279,7 +279,7 @@ def _mean_error(cells: pd.DataFrame, league: str) -> go.Figure:
         tickvals=list(places.values()), ticktext=list(places), range=[len(places) - 0.5, -0.5]
     )
     fig.update_layout(
-        height=panels + _TOP_PX + _BOTTOM_PX,
+        height=plot_px + _TOP_PX + _BOTTOM_PX,
         margin={"t": _TOP_PX, "b": _BOTTOM_PX},
         showlegend=False,
     )
