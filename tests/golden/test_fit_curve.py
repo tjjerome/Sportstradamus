@@ -319,8 +319,22 @@ def test_fit_prob_is_met(columns, leg):
         (NO_PARAMETRIC | {"Sim Share": 0.0}, LEG),
         ({"Fit Prob": NAN}, LEG),
         ({"Fit Prob": 1 - 1e-9}, None),
+        # A served mean of 0 puts the model's whole leg on 0, so the pool has no spread to tilt.
+        (
+            {"Projection": 0.0, "Bet": "Under", "Line": 1.5, "Fit Prob": 0.87, "Book Share": 0.0},
+            None,
+        ),
+        ({"Projection": 0.0, "Bet": "Under", "Line": 0.5, "Fit Prob": 0.62}, None),
     ],
-    ids=["one-side-empty", "no-leg", "no-share-left", "no-fit-prob", "no-root-in-bracket"],
+    ids=[
+        "one-side-empty",
+        "no-leg",
+        "no-share-left",
+        "no-fit-prob",
+        "no-root-in-bracket",
+        "model-on-zero",
+        "pool-on-zero",
+    ],
 )
 def test_no_curve(columns, leg):
     assert fit_curve.curve(_row(**columns), leg) is None

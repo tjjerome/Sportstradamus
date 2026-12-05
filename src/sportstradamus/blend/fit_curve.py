@@ -54,6 +54,9 @@ SIM_GAME_SHARE = 1 / 10_000
 # point rounds to nothing, or a CDF that dips by an ulp from one edge to the next, never takes
 # the pool to log(0).
 _TAIL_FLOOR = np.finfo(float).tiny
+# The most the tilted pool's log odds of the side may miss Fit Prob's: brentq's own tolerance
+# leaves ~1e-11 on a pool with any spread, and the dashboard redraws to 1e-9.
+_MEET_TOL = 1e-9
 
 Record = Mapping[str, object] | pd.Series
 # A parametric leg as ``predictive_cdf`` reads it: Dist, base mean, CV, shape, skew and gate.
@@ -230,7 +233,13 @@ def _tilt(
 
     if excess(-TILT_SPAN) > 0 or excess(TILT_SPAN) < 0:
         return None
-    tilted = log_pool + brentq(excess, -TILT_SPAN, TILT_SPAN) * gap
+    spreads = brentq(excess, -TILT_SPAN, TILT_SPAN)
+    # A pool on one value (a served mean of 0) keeps only the floor's mass elsewhere and next to
+    # no spread, so the tilt leaps past Fit Prob inside brentq's tolerance: a root that misses
+    # it is no curve.
+    if not abs(excess(spreads)) <= _MEET_TOL:
+        return None
+    tilted = log_pool + spreads * gap
     return np.exp(tilted - np.logaddexp.reduce(tilted))
 
 
