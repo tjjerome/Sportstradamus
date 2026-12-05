@@ -156,11 +156,7 @@ def _win_prob_text(row: pd.Series) -> str:
 
 
 def _render_context_strip(row: pd.Series, game_context: pd.DataFrame) -> None:
-    strip = (
-        context_strip(game_context, game=row.get("Game", ""), date=row.get("Date", ""))
-        if not game_context.empty
-        else None
-    )
+    strip = context_strip(game_context, game=row.get("Game", ""), date=row.get("Date", ""))
     shape = strip["shape"] if strip else None
     glyph = (
         game_shape_glyph(str(shape), size=_STRIP_GLYPH_SIZE)
