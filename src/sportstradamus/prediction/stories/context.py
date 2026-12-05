@@ -34,7 +34,6 @@ _CTX_COLS = [
     "spread",
     "fav_team",
     "home_team",
-    "ml_fav_prob",
     "ml_margin",
     "total_ratio",
     "baseline_total",
@@ -220,11 +219,10 @@ def _game_row(key: tuple, grp: pd.DataFrame) -> dict:
         else pd.Series(dtype=float)
     )
     if not mls.empty:
-        ml_fav_prob = float(mls.max())
         ml_margin = float((mls - 0.5).abs().max())
         fav_team = grp.loc[mls.idxmax(), "Team"]
     else:
-        ml_fav_prob = ml_margin = float("nan")
+        ml_margin = float("nan")
         fav_team = None
 
     home_team = None
@@ -241,7 +239,6 @@ def _game_row(key: tuple, grp: pd.DataFrame) -> dict:
         "spread": spread,
         "fav_team": fav_team,
         "home_team": home_team,
-        "ml_fav_prob": ml_fav_prob,
         "ml_margin": ml_margin,
         "pos_edges": _pos_edges(grp),
         "n_offers": len(grp),

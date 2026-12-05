@@ -16,6 +16,18 @@ from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
 from sportstradamus.helpers import io
 from sportstradamus.history_schema import HISTORY_COLS
 
+# The columns a file written before them reads as NaN, in the order the read adds them.
+_FILLED = [
+    "Sim Prob",
+    "Sim Mean",
+    "Offer Fit Prob",
+    "Model Share",
+    "Book Share",
+    "Sim Share",
+    "Fit Mean",
+    "Fit Median",
+]
+
 
 def _patch_path(tmp_path, monkeypatch):
     monkeypatch.setattr(io, "HISTORY_PATH", tmp_path / "history.parquet")
@@ -86,16 +98,7 @@ def test_write_then_read_preserves_flat_shape_and_values(tmp_path, monkeypatch):
     assert len(back) == len(original) == 2
     assert "Offers" not in back.columns
     # The read adds the columns this file predates, after the ones it holds.
-    assert list(back.columns) == [
-        *original.columns,
-        "Market Level",
-        "Sim Prob",
-        "Sim Mean",
-        "Model Share",
-        "Book Share",
-        "Sim Share",
-        "Fit Mean",
-    ]
+    assert list(back.columns) == [*original.columns, "Market Level", *_FILLED]
     assert back.loc[0, "Line"] == 24.5
     assert back.loc[0, "Platform"] == "Underdog"
     assert np.isnan(back.loc[0, "Close Market Prob"])
@@ -113,8 +116,9 @@ def test_a_history_stored_before_the_level_reads_its_rows_as_players(tmp_path, m
     back = io.read_history()
 
     assert back["Market Level"].tolist() == ["player", "player"]
-    # Nor did a run simulate a row of it or draw a row's fit distribution.
-    unstamped = back[["Sim Prob", "Sim Mean", "Model Share", "Book Share", "Sim Share", "Fit Mean"]]
+    # Nor did a run simulate a row of it, draw its fit distribution or keep the offer fit's own
+    # chance beside the curve's.
+    unstamped = back[_FILLED]
     assert unstamped.isna().all(axis=None)
     assert (unstamped.dtypes == np.float64).all()
 
@@ -122,13 +126,18 @@ def test_a_history_stored_before_the_level_reads_its_rows_as_players(tmp_path, m
 def test_a_history_that_holds_the_columns_reads_them_as_written(tmp_path, monkeypatch):
     _patch_path(tmp_path, monkeypatch)
     io.write_history(
-        _flat_history().assign(**{"Market Level": ["team", "player"], "Sim Prob": [0.4, 0.6]})
+        _flat_history().assign(
+            **{"Market Level": ["team", "player"], "Sim Prob": [0.4, 0.6], "Fit Mean": [25.1, 24.2]}
+        )
     )
 
     back = io.read_history()
 
     assert back["Market Level"].tolist() == ["team", "player"]
     assert back["Sim Prob"].tolist() == [0.4, 0.6]
+    # A file written before the median existed holds the mean without it.
+    assert back["Fit Mean"].tolist() == [25.1, 24.2]
+    assert back["Fit Median"].isna().all()
 
 
 def test_a_history_written_back_stores_the_columns_it_was_filled_with(tmp_path, monkeypatch):
@@ -140,7 +149,7 @@ def test_a_history_written_back_stores_the_columns_it_was_filled_with(tmp_path, 
 
     stored = pd.read_parquet(tmp_path / "history.parquet")
     assert stored["Market Level"].tolist() == ["player", "player"]
-    assert "Sim Prob" in stored.columns
+    assert set(_FILLED) <= set(stored.columns)
 
 
 def test_a_copy_of_the_history_is_read_through_the_same_fill(tmp_path, monkeypatch):
@@ -167,6 +176,7 @@ def test_the_ev_stamp_columns_keep_their_types(tmp_path, monkeypatch):
             "Book Observed At": [pd.Timestamp("2026-05-04T17:45:00"), pd.NaT],
             "Sim Prob": [np.nan, np.nan],
             "Sim Mean": [np.nan, np.nan],
+            "Offer Fit Prob": [0.52, 0.5],
             "Fit Prob": [0.53, 0.5],
             "Fit Prob Low": [0.5, 0.5],
             "EV": [0.97, 0.89],
@@ -174,6 +184,7 @@ def test_the_ev_stamp_columns_keep_their_types(tmp_path, monkeypatch):
             "Book Share": [0.65, 0.0],
             "Sim Share": [0.0, 0.0],
             "Fit Mean": [25.1, 24.2],
+            "Fit Median": [24.9, 24.1],
             "Pick": [True, False],
         }
     )

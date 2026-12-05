@@ -1,10 +1,10 @@
 """Pick'em orchestrator for Underdog and Sleeper.
 
-Pure orchestrator over ``prediction.scoring.process_offers`` and
-``prediction.correlation.find_correlation`` (one search per contest
-variant). Each search row becomes an entry valued at its fitted ``EV`` and
-staked 0; rank/dedupe and YAML emit live in :mod:`._pickem_emit` to keep
-this file under the CLAUDE.md 300-line ceiling.
+Pure orchestrator over ``prediction.scoring.process_offers``,
+``blend.ev_stamp.price_curves`` and ``prediction.correlation.find_correlation``
+(one search per contest variant). Each search row becomes an entry valued at its
+fitted ``EV`` and staked 0; rank/dedupe and YAML emit live in :mod:`._pickem_emit`
+to keep this file under the CLAUDE.md 300-line ceiling.
 """
 
 from __future__ import annotations
@@ -98,15 +98,15 @@ def construct_entries(
     """
     config = config or PickemConfig()
     if parlay_dfs is None:
-        # Function-local, as are ``_parlays_per_variant``'s and ``live_load``'s imports: the
-        # dashboard imports ``strategies.kelly`` and the package loads this module with it, so
-        # the league loaders, scrapers and scoring stack stay off the dashboard's import path.
+        # Function-local, as are ``live_load``'s imports: the dashboard imports
+        # ``strategies.kelly`` and the package loads this module with it, so the league
+        # loaders, scrapers and scoring stack stay off the dashboard's import path.
         from sportstradamus.stats import load_live_leagues
 
         # A league whose gamelog update failed is logged by the loader and sits this build
         # out; the board run of the same hour is what raises the alarm.
         stats, _ = load_live_leagues()
-        parlay_dfs, _ = live_load(config, platform, stats)
+        parlay_dfs, _ = live_load(config, stats)[platform]
 
     entries: list[RecommendedEntry] = []
     for variant in config.contest_variants:
@@ -120,69 +120,58 @@ def construct_entries(
     return rank_and_dedupe(entries, config)
 
 
-def _parlays_per_variant(
-    scored_offers_df: pd.DataFrame,
-    stats: dict[str, Stats],
-    config: PickemConfig,
-    platform: str = "Underdog",
-) -> dict[str, pd.DataFrame]:
-    """Run ``find_correlation`` once per contest variant on already-scored offers.
-
-    The expensive scrape + model scoring happened upstream; this only enumerates
-    correlated parlays per payout variant, which touches no archive. Every scored
-    record reaches the search, as in the board's own search (``process_offers``),
-    and the rank chooses among the entries. An empty board gets an empty parlay
-    frame back from ``find_correlation``.
-    """
-    # Function-local, see ``construct_entries``; also so a patch of
-    # ``prediction.correlation.find_correlation`` takes effect.
-    from sportstradamus.prediction.correlation import find_correlation
-
-    scored = scored_offers_df.to_dict("records")
-    return {
-        v: find_correlation(scored, stats, platform, contest_variant=v)[1]
-        for v in config.contest_variants
-    }
-
-
 def live_load(
-    config: PickemConfig, platform: str, stats: dict[str, Stats]
-) -> tuple[dict[str, pd.DataFrame], pd.DataFrame]:
-    """Re-run the prophecize scrape and scoring on ``stats`` and search per variant. Heavy.
+    config: PickemConfig, stats: dict[str, Stats]
+) -> dict[str, tuple[dict[str, pd.DataFrame], pd.DataFrame]]:
+    """Re-run the prophecize scrape, scoring and curves on ``stats``, then search. Heavy.
 
     ``stats`` comes from ``load_live_leagues``, which the caller runs because it updates
-    every league from its API: a build over both platforms loads once and scores each on
-    the same ``stats``, as prophecize does.
+    every league from its API. Both platforms are scraped and scored on it under one run
+    stamp, and each player-market's curve drawn over both apps' lines, as prophecize does,
+    before either platform's search: its entries are built from the curves' prices, one
+    search per contest variant, every record reaching each, and the rank chooses among
+    them. A failed scrape raises.
 
     Returns:
-        ``(parlay_dfs, offers_df)``. ``Boost`` on ``offers_df`` is the
-        platform's raw pick multiplier, the value the parlay rows' ``legs``
-        carry.
+        ``{platform: (parlay_dfs, offers_df)}``: the platform's entries per contest
+        variant, and its offers with ``Platform`` stamped. ``Boost`` on ``offers_df`` is
+        the platform's raw pick multiplier, the value the parlay rows' ``legs`` carry.
     """
     # Function-local, see ``construct_entries``; also so a patch of ``books.get_ud``,
-    # ``books.get_sleeper`` or ``prediction.scoring.process_offers`` takes effect.
+    # ``books.get_sleeper``, ``prediction.scoring.process_offers``,
+    # ``blend.ev_stamp.price_curves`` or ``prediction.correlation.find_correlation``
+    # takes effect.
+    from sportstradamus.blend.ev_stamp import price_curves
     from sportstradamus.books import get_sleeper, get_ud
+    from sportstradamus.prediction.correlation import find_correlation
     from sportstradamus.prediction.scoring import process_offers
 
     loaders = {"Underdog": get_ud, "Sleeper": get_sleeper}
+    scored_at = pd.Timestamp.now("UTC").tz_localize(None)
+    records = {
+        platform: process_offers(load(), platform, stats, scored_at=scored_at)
+        for platform, load in loaders.items()
+    }
+    price_curves(records, scored_at)
 
-    offers_df, _ = process_offers(
-        loaders[platform](),
-        platform,
-        stats,
-        scored_at=pd.Timestamp.now("UTC").tz_localize(None),
-        contest_variant=config.contest_variants[0],
-    )
-    # process_offers doesn't stamp Platform — prophecize adds it to its own copies
-    # (prediction/cli.py), and build_leg/parlay pricing require the column here too.
-    offers_df["Platform"] = platform
-    parlay_dfs = _parlays_per_variant(offers_df, stats, config, platform)
-    if platform == "Underdog":
-        # process_offers scales an Underdog Boost by the per-pick baseline and the search
-        # above divides it back out of its own copy; prophecize does the same before it
-        # persists (prediction/cli.py). An entry pays on the raw multiplier.
-        offers_df["Boost"] = offers_df["Boost"] / UNDERDOG_BOOST_BASELINE
-    return parlay_dfs, offers_df
+    boards = {}
+    for platform, priced in records.items():
+        searches = {
+            variant: find_correlation(priced, stats, platform, contest_variant=variant)
+            for variant in config.contest_variants
+        }
+        # Each variant's search hands back the same offers. The search doesn't stamp
+        # Platform — prophecize adds it to its own copies (prediction/cli.py), and
+        # build_leg/parlay pricing require the column here too.
+        offers_df = searches[config.contest_variants[0]][0]
+        offers_df["Platform"] = platform
+        if platform == "Underdog":
+            # process_offers scales an Underdog Boost by the per-pick baseline and each
+            # search divides it back out of its own copy; prophecize does the same before
+            # it persists (prediction/cli.py). An entry pays on the raw multiplier.
+            offers_df["Boost"] = offers_df["Boost"] / UNDERDOG_BOOST_BASELINE
+        boards[platform] = {v: parlays for v, (_, parlays) in searches.items()}, offers_df
+    return boards
 
 
 @click.command()

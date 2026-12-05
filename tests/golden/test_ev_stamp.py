@@ -1,4 +1,5 @@
-"""The EV stamp on scored records: the books' price at each offer's own line, then the fit's EV."""
+"""The EV stamp on scored records: the books' price at each offer's own line, the fit's EV, then
+the one curve of each player-market that reprices its offers."""
 
 import logging
 from itertools import permutations
@@ -10,7 +11,7 @@ from scipy.special import expit, logit
 
 from sportstradamus import simulation
 from sportstradamus.blend import ev_stamp, fit_curve, live_fit
-from sportstradamus.blend.ev_stamp import EV_STAMP_COLS, stamp_records
+from sportstradamus.blend.ev_stamp import EV_STAMP_COLS, price_curves, stamp_records
 from sportstradamus.consensus import book_stamp
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.history_schema import HISTORY_COLS
@@ -331,6 +332,7 @@ def test_a_team_line_is_stamped_with_no_curve_and_costs_a_players_curve_nothing(
 
     with caplog.at_level(logging.ERROR, logger="log"):
         stamp_records(records, "Underdog", SCORED_AT, _Ladder({}), {})
+        price_curves({"Underdog": records}, SCORED_AT)
 
     assert not caplog.records
     stamped = pd.DataFrame(records)
@@ -346,10 +348,86 @@ def test_the_stamp_adds_its_columns_and_changes_no_key_a_record_already_had():
     before = [dict(record) for record in records]
 
     stamp_records(records, "Underdog", SCORED_AT, ladder, {})
+    price_curves({"Underdog": records}, SCORED_AT)
 
     for record, was in zip(records, before, strict=True):
         assert list(record) == [*was, *EV_STAMP_COLS]
         assert {key: record[key] for key in was} == was
+
+
+def test_stamp_records_prices_each_offer_alone_and_leaves_its_curve_blank(fit_path):
+    _model_led_fit(fit_path)
+    records = [_record("Ann", "Over", win_prob=0.62), _record("Ann", "Under", win_prob=0.4)]
+
+    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}), {})
+
+    stamped = pd.DataFrame(records)
+    # The offer's own fitted chance, twice: the control the scoreboard reads beside the price
+    # its player-market's curve gives it once price_curves has drawn one.
+    assert stamped["Offer Fit Prob"].tolist() == stamped["Fit Prob"].tolist()
+    assert stamped["Fit Prob"].tolist() == pytest.approx([0.62, 0.4])
+    assert stamped[["Fit Mean", "Fit Median"]].isna().all(axis=None)
+    # The model earned the stratum's only weight, so it has the whole of each pool.
+    shares = stamped[["Model Share", "Book Share", "Sim Share"]].to_numpy()
+    np.testing.assert_array_equal(shares, [[1.0, 0.0, 0.0]] * 2)
+
+
+def test_price_curves_reprices_each_offer_off_its_player_markets_one_curve(fit_path):
+    fitted = dict.fromkeys(live_fit.FIT_COLS, np.nan) | {
+        "league": "NHL",
+        "kind": "underdog_even",
+        "book_class": "C",
+        "w_model": 1.0,
+        "cov": [0.04],
+    }
+    pd.DataFrame([fitted]).to_parquet(fit_path)
+    teams = {"Ann": {"Team": "EDM"}, "Bob": {"Team": "CGY"}}
+    underdog = [
+        _record("Ann", "Over", win_prob=0.51) | teams["Ann"],
+        _record("Ann", "Under", win_prob=0.49) | teams["Ann"],
+        _record("Bob", "Over", win_prob=0.55) | teams["Bob"],
+    ]
+    # Sleeper's payouts price Ann's Over at the same line well under Underdog's model.
+    on_sleeper = {"market": "shots", "boost_over": 2.1, "boost_under": 1.6}
+    sleeper = [_record("Ann", "Over", **on_sleeper) | teams["Ann"]]
+    stamp_records(underdog, "Underdog", SCORED_AT, _Ladder({}), {})
+    stamp_records(sleeper, "Sleeper", SCORED_AT, _Ladder({}), {})
+    before = pd.concat(
+        [
+            pd.DataFrame(underdog).assign(Platform="Underdog"),
+            pd.DataFrame(sleeper).assign(Platform="Sleeper"),
+        ],
+        ignore_index=True,
+    )
+
+    price_curves({"Underdog": underdog, "Sleeper": sleeper}, SCORED_AT)
+
+    after = pd.DataFrame([*underdog, *sleeper])
+    ann = fit_curve.curve(before.loc[[0, 1, 3]], None)
+    bob = fit_curve.curve(before.loc[[2]], None)
+    # One line on two apps: the curve reads the mean of the two offers' chances of the Over.
+    fair_over = (1 / 2.1) / (1 / 2.1 + 1 / 1.6)
+    assert ann.win(2.5, "Over") == pytest.approx((0.51 + fair_over) / 2, abs=1e-9)
+    curves = [ann, ann, bob, ann]
+    reads = [
+        curve.win(line, bet)
+        for curve, line, bet in zip(curves, after["Line"], after["Bet"], strict=True)
+    ]
+    assert after["Fit Prob"].tolist() == pytest.approx(reads, abs=1e-12)
+    assert after["Offer Fit Prob"].tolist() == before["Fit Prob"].tolist()
+    # The lower bound keeps its log-odds gap to the price; EV is the price times the payout.
+    np.testing.assert_allclose(
+        logit(after["Fit Prob Low"]) - logit(after["Fit Prob"]),
+        logit(before["Fit Prob Low"]) - logit(before["Fit Prob"]),
+        atol=1e-12,
+    )
+    payouts = [UNDERDOG_BOOST_BASELINE] * 3 + [2.1]
+    np.testing.assert_allclose(after["EV"], after["Fit Prob"] * payouts, rtol=1e-12)
+    for column, read in (("Fit Mean", "mean"), ("Fit Median", "median")):
+        assert after[column].tolist() == [getattr(curve, read) for curve in curves]
+    # The curve favours Ann's Under on Underdog, so her pick moves to it.
+    assert before["Pick"].tolist() == [True, False, True, True]
+    assert after["Pick"].tolist() == [False, True, True, True]
 
 
 def test_the_board_snapshot_keeps_the_stamp():
@@ -381,25 +459,15 @@ def test_the_board_snapshot_lists_priced_legs_by_ev_then_the_rest_by_model_ev():
 
 
 @_NHL_LABELS
-def test_process_offers_stamps_the_records_before_find_correlation_sees_them(
-    monkeypatch, platform, label, archive_name
-):
+def test_process_offers_hands_back_its_records_stamped(monkeypatch, platform, label, archive_name):
     ladder = _Ladder({("NHL", archive_name, DAY): _rungs([("Ann", "dk", 2.5, 0.60, 10)])})
     monkeypatch.setattr(scoring, "archive", ladder)
     scored = [_record("Ann", "Under", market=label)]
     monkeypatch.setattr(scoring, "score_league", lambda *league_pass: scored)
-    seen = []
-
-    def find_correlation(offers, stats, book, **sinks):
-        seen.extend(dict(offer) for offer in offers)
-        return pd.DataFrame(offers), pd.DataFrame()
-
-    monkeypatch.setattr(scoring, "find_correlation", find_correlation)
 
     offer = {"Market Level": "player"}
-    scoring.process_offers({"NHL": {label: [offer]}}, platform, {}, scored_at=SCORED_AT)
+    (record,) = scoring.process_offers({"NHL": {label: [offer]}}, platform, {}, scored_at=SCORED_AT)
 
-    (record,) = seen
     assert list(record)[-len(EV_STAMP_COLS) :] == EV_STAMP_COLS
     # The run's own stamp aged the quote, and the platform named the market.
     assert (record["Book Class"], record["Book Prob"]) == ("A", pytest.approx(0.40))
@@ -415,11 +483,13 @@ def test_process_offers_leaves_a_platform_with_no_records_alone(monkeypatch):
     ladder = _Ladder({})
     monkeypatch.setattr(scoring, "archive", ladder)
 
-    offers, parlays = scoring.process_offers({}, "Underdog", {}, scored_at=SCORED_AT)
+    records = scoring.process_offers({}, "Underdog", {}, scored_at=SCORED_AT)
+    offers, parlays = find_correlation(records, {}, "Underdog")
 
     assert ladder.reads == []
+    assert records == []
     assert offers.empty and parlays.empty
-    # The empty frame still names the stamp's columns, as it does every scored record's.
+    # The search's empty frame still names the stamp's columns, as it does every scored record's.
     assert set(EV_STAMP_COLS) <= set(offers.columns)
 
 

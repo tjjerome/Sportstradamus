@@ -683,7 +683,7 @@ def test_market_display_labels_back_to_market_header() -> None:
 def test_board_grid_omits_team_opponent_kelly_date() -> None:
     """Board 14->10 (+Move at L1): Team/Opponent/Bet/Kelly/Date must never resurface as
     displayed grid columns — Match/Market/Platform/League already cover what a viewer needs
-    (Tonight lens covers the recency Date carried); the fit's mean wears the Projection
+    (Tonight lens covers the recency Date carried); the fit's median wears the Projection
     header, and Offer Row rides hidden. Mirrors surfaces/board.py's own MAIN_COLS +
     hidden-cols contract without executing the Streamlit script (importing board.py runs the
     whole page against real snapshot data).
@@ -695,7 +695,7 @@ def test_board_grid_omits_team_opponent_kelly_date() -> None:
         "Market Display",
         "Line",
         MOVE,
-        "Fit Mean",
+        "Fit Median",
         "Boost",
         "Fit Prob",
         "EV",
@@ -726,7 +726,7 @@ def test_board_grid_omits_team_opponent_kelly_date() -> None:
         hidden_cols=["Bet", MOVE_SPARK, "Offer Row"],
     )
     defs = _column_defs(options)
-    for dropped in ("Team", "Opponent", "Kelly", "Date", "Fit Mean"):
+    for dropped in ("Team", "Opponent", "Kelly", "Date", "Fit Median"):
         assert dropped not in defs, f"{dropped} leaked into the Board grid's columnDefs"
     assert "Match" in defs and "Market" in defs and "Projection" in defs
     assert defs[MOVE_SPARK]["hide"] is True and defs[MOVE].get("hide") is None

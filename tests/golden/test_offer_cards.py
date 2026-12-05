@@ -47,7 +47,8 @@ def _rows(n: int) -> list[dict]:
             "Date": "2026-07-16",
             "Model EV": 1.05,
             "Projection": 23.456,
-            "Fit Mean": 22.987,
+            "Fit Mean": 23.412,
+            "Fit Median": 22.987,
             "Kelly": 0.03,
             "Push Prob": 0.0,
         }
@@ -100,11 +101,12 @@ def test_card_prints_move_text_as_given_with_no_arrow_from_the_fair_move():
 
 
 def test_card_leads_with_the_fitted_win_and_ev_and_shows_the_fits_projection():
-    """A leg the fit did not price shows no EV; a card's projection is the fit's mean, the
-    one the deep dive draws, not the model's own, and reads "—" where none was drawn."""
+    """A leg the fit did not price shows no EV; a card's projection is the median of the fit's
+    distribution, the one the deep dive draws, not its mean nor the model's own, and reads "—"
+    where none was drawn."""
     rows = _rows(3)
-    rows[1] |= {"Fit Prob": None, "EV": None, "Pick": False, "Fit Mean": None}
-    rows[2] |= {"Fit Mean": None}
+    rows[1] |= {"Fit Prob": None, "EV": None, "Pick": False, "Fit Median": None}
+    rows[2] |= {"Fit Median": None}
     priced, unpriced, undrawn = (m.value for m in _card_test(rows).markdown)
     assert "Win `52%` · EV `0.95` · Proj `22.99`" in priced
     assert "No EV · Proj `—`" in unpriced
@@ -120,7 +122,7 @@ def test_a_line_card_reads_its_label_alone_and_a_blank_projection():
     lines = json.loads(Path("tests/golden/fixtures/team_leg_records.json").read_text())
     rows = [
         row
-        | {"Platform": "Underdog", "Game": "BOS/NYK", "Market Display": display, "Fit Mean": None}
+        | {"Platform": "Underdog", "Game": "BOS/NYK", "Market Display": display, "Fit Median": None}
         for row, display in zip(lines, ["Points", "Spread", "Points"], strict=True)
     ]
     team, matchup, game = (m.value for m in _card_test(rows).markdown)

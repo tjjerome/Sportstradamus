@@ -8,8 +8,10 @@ alone, comes out in a different order.
 The Markets control composes with any lens: Players keeps the player rows, Teams the team,
 matchup and game lines, and Teams on a board with no line shows the "coming" scar instead.
 
-The grid's Projection is the fit's mean (``Fit Mean``), the one the deep dive draws, and a
-click opens the very offer clicked, read back by its hidden ``Offer Row``.
+The grid's Projection is the median of the fit's distribution (``Fit Median``), the one the
+deep dive draws, and a click opens the very offer clicked, read back by its hidden
+``Offer Row``. Its Model tab draws the curve of the offer's whole player-market, every line on
+either app, whatever the board's filters leave in view.
 """
 
 from __future__ import annotations
@@ -25,6 +27,9 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
+from sportstradamus.blend import fit_curve
+from sportstradamus.helpers.io import SIM_LEG_KEYS
+
 _APP = Path("src/sportstradamus/dashboard/app.py").resolve()
 _LINE_RECORDS = Path("tests/golden/fixtures/team_leg_records.json")
 _SCAR = '<div class="celestial-kicker">◈ Game lines — coming</div>'
@@ -38,6 +43,7 @@ _BASE = {
     "Home": False,
     "Game": "NYK/SAS",
     "Market": "PTS",
+    "Stat": "points",
     "Platform": "Underdog",
     "Bet": "Over",
     "Line": 20.5,
@@ -45,18 +51,26 @@ _BASE = {
     "Boost": 1.0,
     "Win Prob": 0.55,
     "Projection": 23.456,
-    "Fit Mean": 21.987,
-    # The record's shape and shares the stamp wrote beside Fit Mean: the deep dive draws its
-    # curve from them.
+    "Fit Mean": 22.413,
+    "Fit Median": 21.987,
+    # The record's shapes and shares its curve was drawn from, which the deep dive draws again:
+    # the served model's alone, the books having priced none.
     "Model Version": "nba.v1",
     "Dist": "SkewNormal",
     "CV": 0.25,
     "Gate": np.nan,
+    "Model Param": np.nan,
     "Served Skew": 0.3,
     "Model PIT Recal": None,
+    "Book Base Mean": np.nan,
+    "Book Param": np.nan,
+    "Book Skew": np.nan,
+    "Book Gate": np.nan,
     "Model Share": 1.0,
     "Book Share": 0.0,
     "Sim Share": 0.0,
+    # The Knicks' moneyline chance, which the dialog's context strip prints.
+    "Moneyline": 0.38,
     "Market EV": 1.0,
     "Kelly": 0.0,
     "Star": 1.0,
@@ -67,6 +81,7 @@ def _offer(player: str, fit: float, ev: float, model_ev: float, *, pick: bool = 
     return {
         **_BASE,
         "Player": player,
+        "Offer Fit Prob": fit,
         "Fit Prob": fit,
         "Fit Prob Low": fit - 0.04,
         "EV": ev,
@@ -77,7 +92,7 @@ def _offer(player: str, fit: float, ev: float, model_ev: float, *, pick: bool = 
 
 _OFFERS = [
     _offer("C. Unpriced", np.nan, np.nan, 1.20),
-    _offer("B. Pick", 0.50, 0.915, 1.10, pick=True) | {"Kelly": 0.05, "Fit Mean": np.nan},
+    _offer("B. Pick", 0.50, 0.915, 1.10, pick=True) | {"Kelly": 0.05, "Fit Median": np.nan},
     _offer("D. Unpriced", np.nan, np.nan, 0.90),
     _offer("A. Pick", 0.52, 0.95, 1.02, pick=True),
     _offer("E. Passed", 0.54, 0.99, 0.85),
@@ -186,15 +201,16 @@ def test_legs_with_no_ev_list_after_the_ranked_legs_by_model_ev(monkeypatch, tmp
     assert not {"Model win %", "Model EV", "Model Edge"} & set(rows.columns)
 
 
-def test_board_projection_is_the_fits_mean_between_the_line_and_the_payout(monkeypatch, tmp_path):
-    """The projection is the fit's mean, in the line's own units, not a second EV and not the
-    model's own served mean; a row with no fit distribution reads "—"."""
+def test_board_projection_is_the_fits_median_between_the_line_and_the_payout(monkeypatch, tmp_path):
+    """The projection is the median of the fit's distribution, in the line's own units: not a
+    second EV, not the distribution's mean and not the model's own served mean; a row with no
+    fit distribution reads "—"."""
     at = _board(monkeypatch, tmp_path)
     rows = _grid_rows(at)
     assert list(rows.columns).count("Projection") == 1
     assert rows["Projection"].iloc[0] == 21.99
     assert np.isnan(rows["Projection"].iloc[1])
-    assert "Fit Mean" not in rows.columns
+    assert not {"Fit Mean", "Fit Median"} & set(rows.columns)
     order = list(rows.columns)
     assert order.index("Line") < order.index("Projection") < order.index("Boost")
     assert "'—'" in _grid_defs(at)["Projection"]["valueFormatter"]
@@ -217,6 +233,41 @@ def test_a_picks_detail_leads_with_its_ev_and_carries_its_record(monkeypatch, tm
     assert not at.exception
     assert any(m.value.startswith("**EV 0.95** · Win 52%") for m in at.markdown)
     assert [c.value for c in at.caption].count("NBA even picks: 269 legs, +2.7%") == 2
+    assert any("<span>NYK 38% win prob</span>" in m.value for m in at.markdown)
+
+
+def _priced(rows: list[dict]) -> pd.DataFrame:
+    """The rows priced off their player-market's one curve, as a scoring run stamps them."""
+    offers = pd.DataFrame(rows)
+    curves = fit_curve.stamp(offers, pd.DataFrame(columns=[*SIM_LEG_KEYS, "Values", "Mass"]))
+    return offers.assign(
+        **{
+            "Fit Prob": curves["Curve Prob"],
+            "Fit Mean": curves["Fit Mean"],
+            "Fit Median": curves["Fit Median"],
+        }
+    )
+
+
+def test_a_picks_model_tab_draws_its_player_markets_curve_over_both_apps(monkeypatch, tmp_path):
+    """The Picks lens shows the Underdog pick alone, yet its dialog draws the one curve of its
+    player-market from every line in the snapshot, Sleeper's too: the tab's Win % is the
+    board's 52 %, read off that curve, not the 54 % the fit gave the Underdog offer alone."""
+    snapshot = _priced(
+        [
+            _offer("A. Pick", 0.54, 0.95, 1.02, pick=True),
+            _offer("A. Pick", 0.50, 0.92, 1.00) | {"Platform": "Sleeper", "Boost": 1.8},
+        ]
+    )
+    at = _board(monkeypatch, tmp_path, snapshot)
+    assert _grid_rows(at)["Platform"].tolist() == ["Underdog"]
+    at.session_state["detail_stack"] = [0]
+    at.session_state["corr_nav"] = True
+    at.run()
+    assert not at.exception
+
+    numbers = {m.label: m.value for m in at.metric if m.label in ("Win %", "Projection")}
+    assert numbers == {"Win %": "52.0%", "Projection": f"{snapshot.at[0, 'Fit Median']:.2f}"}
 
 
 @pytest.mark.parametrize("as_returned", [float, str])

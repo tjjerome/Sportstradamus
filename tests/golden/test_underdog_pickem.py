@@ -17,6 +17,7 @@ from sportstradamus.strategies.underdog_pickem import (
     RecommendedEntry,
     construct_entries,
 )
+from tests.golden.test_ledger_cross_platform import _live_load
 
 
 def _canonical_leg(player, *, market, league, game, platform="Underdog"):
@@ -84,38 +85,42 @@ def _parlay(
 def test_every_scored_record_reaches_each_variants_search(monkeypatch):
     """No leg gate: a leg the old gate dropped for its read, its book or their gap still
     seeds entries, as on the board, and the rank chooses among them."""
-    from sportstradamus.prediction import correlation
-    from sportstradamus.strategies import underdog_pickem as up
-
-    seen = {}
-
-    def fake_find_correlation(offers, stats, platform, *, contest_variant):
-        seen[contest_variant] = [o["Player"] for o in offers]
-        return pd.DataFrame(), pd.DataFrame()
-
-    monkeypatch.setattr(correlation, "find_correlation", fake_find_correlation)
-    scored = pd.DataFrame(
+    legs = pd.DataFrame(
         {
             "Player": ["Edge", "Weak Read", "No Book", "Far From Book"],
             "Win Prob": [0.56, 0.51, 0.58, 0.70],
             "Market Prob": [0.54, 0.505, float("nan"), 0.55],
+            "Boost": 1.0,
         }
-    )
-    cfg = PickemConfig(contest_variants=("power", "flex"))
-    out = up._parlays_per_variant(scored, {}, cfg, "Underdog")
+    ).to_dict("records")
+    log: dict[str, list] = {}
+
+    _live_load(monkeypatch, dict.fromkeys(("Underdog", "Sleeper"), legs), log)
+
     everyone = ["Edge", "Weak Read", "No Book", "Far From Book"]
-    assert seen == {"power": everyone, "flex": everyone}
-    assert set(out) == {"power", "flex"}
+    searched = {(platform, variant): records for platform, variant, records in log["searched"]}
+    assert {key: [leg["Player"] for leg in records] for key, records in searched.items()} == {
+        (platform, variant): everyone
+        for platform in ("Underdog", "Sleeper")
+        for variant in ("power", "flex")
+    }
 
 
-def test_an_empty_board_gets_an_empty_parlay_frame_per_variant():
+def test_an_empty_board_gets_an_empty_parlay_frame_per_variant(monkeypatch):
     from sportstradamus.strategies import underdog_pickem as up
 
+    # Neither app posts a line: the scoring, the search and the entry build run for real on it.
+    monkeypatch.setattr("sportstradamus.books.get_ud", dict)
+    monkeypatch.setattr("sportstradamus.books.get_sleeper", dict)
     cfg = PickemConfig(contest_variants=("power", "flex"))
-    out = up._parlays_per_variant(pd.DataFrame(), {}, cfg, "Underdog")
-    assert set(out) == {"power", "flex"}
-    assert all(df.empty for df in out.values())
-    assert construct_entries(cfg, parlay_dfs=out) == []
+
+    boards = up.live_load(cfg, {})
+
+    for parlay_dfs, offers_df in boards.values():
+        assert set(parlay_dfs) == {"power", "flex"}
+        assert all(df.empty for df in parlay_dfs.values())
+        assert offers_df.empty
+    assert construct_entries(cfg, parlay_dfs=boards["Underdog"][0]) == []
 
 
 # --- parlay-level filter ------------------------------------------------------

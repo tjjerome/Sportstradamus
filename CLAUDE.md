@@ -385,8 +385,9 @@ The old single-file modules no longer exist. Use these paths:
 | `get_ud`, `get_sleeper` | `sportstradamus.books` |
 | `posted_sides`, `play_record`, `entry_record` (the money tables) | `sportstradamus.plays` |
 | `fit`, `score`, `picks`, `walk_forward` (EV's fitted win chance, and the board's picks by it) | `sportstradamus.blend.live_fit` |
-| `stamp_records` (every pillar's stamp, then the fit's price and distribution) | `sportstradamus.blend.ev_stamp` |
-| `curve`, `shares`, `stamp` (the fit's distribution: the pillars pooled and pinned to `Fit Prob`; its mean is the board's Projection) | `sportstradamus.blend.fit_curve` |
+| `stamp_records`, `price_curves` (every pillar's stamp and the fit's price per app, then every app's player offers repriced off their player-market's one curve) | `sportstradamus.blend.ev_stamp` |
+| `curve`, `shares`, `stamp` (the fit's distribution, one per player-market: the pillars pooled and tilted to its offers' `Fit Prob`; its median is the board's Projection) | `sportstradamus.blend.fit_curve` |
+| `fit` (the one tilt of a player-market's pool, to its offers' fitted chances) | `sportstradamus.blend.tilt` |
 | `scores`, `calibration` (the pillars' nightly scorecard against the app's price) | `sportstradamus.blend.pillar_scores` |
 | `stamp`, `fill_history` (the sportsbooks' weighted consensus at an offer's line) | `sportstradamus.consensus.book_stamp` |
 | `fit`, `quote_weights`, `tables`, `refit` (the book weights behind that consensus) | `sportstradamus.consensus.book_consensus` |
@@ -413,8 +414,9 @@ Full per-submodule breakdown is in docs/ARCHITECTURE.md §Package Map.
 4. **Prediction** (`prediction/`): `process_offers` sends a league's player lines to the
    model pillar (`model/serve.score_league` → `model_prob`) and its team, matchup and game
    lines to `score_team_offers` (the pricer's seam); `blend/ev_stamp.stamp_records` adds the
-   consensus and simulation pillars, the fit's `Fit Prob` / `EV` and its distribution's
-   `Fit Mean`, the board's Projection
+   consensus and simulation pillars and the fit's `Fit Prob` / `EV`, then
+   `ev_stamp.price_curves` reads every app's player offers off their player-market's one
+   distribution, whose median, `Fit Median`, is the board's Projection
    ([docs/handoffs/three-pillars.md](docs/handoffs/three-pillars.md));
    `find_correlation` builds the entries, and `persist.py` writes the parquet snapshots
    (`current_offers`, `history`) the Streamlit dashboard reads.

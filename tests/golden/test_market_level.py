@@ -51,9 +51,9 @@ def recorder(monkeypatch):
 
 @pytest.fixture
 def seen(monkeypatch):
-    """Both scorers return one record each and log their calls; the stamp and the
-    correlation log the records they are handed."""
-    log = {"calls": [], "stamped": [], "correlated": []}
+    """Both scorers return one record each and log their calls; the stamp logs the records
+    it is handed."""
+    log = {"calls": [], "stamped": []}
 
     def score_league(league, markets, stats, book, pbar):
         log["calls"].append(("player", league, markets))
@@ -63,31 +63,26 @@ def seen(monkeypatch):
         log["calls"].append(("team", league, markets, platform))
         return [{"Player": "BOS"}]
 
-    def find_correlation(offers, stats, book, **sinks):
-        log["correlated"].extend(offers)
-        return pd.DataFrame(offers), pd.DataFrame()
-
     monkeypatch.setattr(scoring, "score_league", score_league)
     monkeypatch.setattr(scoring, "score_team_offers", score_team_offers)
     monkeypatch.setattr(
         scoring, "stamp_records", lambda records, *args: log["stamped"].extend(records)
     )
-    monkeypatch.setattr(scoring, "find_correlation", find_correlation)
     return log
 
 
 def test_a_slate_splits_by_level_between_the_two_scorers(seen):
     markets = _slate()["NBA"]
 
-    scoring.process_offers({"NBA": markets}, _BOOK, {}, scored_at=_SCORED_AT)
+    records = scoring.process_offers({"NBA": markets}, _BOOK, {}, scored_at=_SCORED_AT)
 
     # The team lines go first, so they are archived whatever the player scoring then does.
     assert seen["calls"] == [
         ("team", "NBA", {label: markets[label] for label in _TEAM_LABELS}, _BOOK),
         ("player", "NBA", {"points": markets["points"]}),
     ]
-    # What either scorer returns is stamped and correlated, a team's records with the rest.
-    for handed in (seen["stamped"], seen["correlated"]):
+    # What either scorer returns is stamped and handed back, a team's records with the rest.
+    for handed in (seen["stamped"], records):
         assert sorted(record["Player"] for record in handed) == ["Ann", "BOS"]
 
 
@@ -170,9 +165,6 @@ def test_every_offer_of_every_level_is_ticked_off_the_progress_bar(monkeypatch, 
     monkeypatch.setattr(scoring, "tqdm", open_bar)
     monkeypatch.setattr(serve.odds_budget, "season_opener", lambda league: None)
     monkeypatch.setattr(serve, "_score_market", lambda *args: [])
-    monkeypatch.setattr(
-        scoring, "find_correlation", lambda *args, **kwargs: (pd.DataFrame(), pd.DataFrame())
-    )
     nba = SimpleNamespace(get_depth=lambda *args: None, get_volume_stats=lambda *args, **kw: None)
 
     scoring.process_offers(_slate(), _BOOK, {"NBA": nba}, scored_at=_SCORED_AT)

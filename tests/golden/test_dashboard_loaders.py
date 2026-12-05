@@ -15,10 +15,13 @@ import streamlit as st
 from sportstradamus.dashboard.legs import record_line
 from sportstradamus.helpers.io import SIM_LEG_KEYS
 
-# The fit distribution's columns the scoring job stamps: its mean, the pillars' shares, the
-# simulation's mean and the columns that rebuild the model's and the books' distributions.
+# The fit distribution's columns the scoring job stamps: its mean and median, each offer's own
+# fitted chance it is tilted to, the pillars' shares, the simulation's mean and the columns that
+# rebuild the model's and the books' distributions.
 _FIT_COLS = [
     "Fit Mean",
+    "Fit Median",
+    "Offer Fit Prob",
     "Model Share",
     "Book Share",
     "Sim Share",

@@ -201,12 +201,16 @@ The simulation pillar adds a term of its own, and the fit also runs per market l
   play `ev_edge` takes a leg when the bound times the payout reaches 1 (§5.2), the record a
   stake on the bound would rest on. `Win Prob` and `Model EV` keep their meaning.
 
-A scoring run stamps nine columns on each record (`blend/ev_stamp.stamp_records`):
+A scoring run stamps on each record (`blend/ev_stamp.stamp_records`):
 `Book Prob`, `Book Mean`, `Book Count`, `Book Class` and `Book Observed At`, the books' price
 as that run read the archive (`book_stamp.stamp`; `Book Mean` is the plain mean of the same
 quotes, kept to read the weighted consensus against), then `Fit Prob`, `Fit Prob Low` and `EV`
-(`live_fit.score` against the nightly table), then `Pick`, the slate's picks by that `EV`
-(`live_fit.picks`, §5.3). They ride to the board snapshot and to history.
+(`live_fit.score` against the nightly table), that chance kept again as `Offer Fit Prob`.
+Once both apps are scored, `ev_stamp.price_curves` reads each player offer's `Fit Prob` off
+its player-market's one curve ([three-pillars.md](three-pillars.md) §4.1): `Fit Prob Low`
+keeps its log-odds gap below it, `EV` its payout, and `Offer Fit Prob` stays the offer's own
+chance, the control the curve is judged against (§7). Then `Pick`, the slate's picks by that
+`EV` (`live_fit.picks`, §5.3). They ride to the board snapshot and to history.
 `reflect` refits the table every night (`data/runtime/live_fit.parquet`), and for history rows
 scored before the stamp existed it fills the five Book columns from the archive as their run
 could read it (`book_stamp.fill_history`), so the fit's window is full from its first night.
@@ -446,9 +450,9 @@ floors, the leg-pool floors and the pick'em filter's thresholds are gone.
   picks into cross-game entries. Every persona stakes flat but `kelly_growth`, which commits
   only an entry whose fitted value clears 1: the paper test of an entry stake.
 - **The dashboard** leads with "EV" and shows "Model EV" beside it, on a leg's detail,
-  entries, stories and the slip; the Board lists a leg's projection in its place: `Fit Mean`,
-  the mean of the fit's distribution, the pillars' own distributions pooled and pinned to the
-  fitted chance ([three-pillars.md](three-pillars.md) §4.1). The Board's lenses filter on the
+  entries, stories and the slip; the Board lists a leg's projection in its place: `Fit Median`,
+  the median of its player-market's one fit distribution, the pillars' own distributions
+  pooled and tilted to the offers' fitted chances ([three-pillars.md](three-pillars.md) §4.1). The Board's lenses filter on the
   fitted number
   (below), and the board's picks show their play's record (§5.2). The slip rail prices a slip
   on the fitted chances, stakes it by Kelly on that value (zero at or under 1) and, for an
@@ -954,6 +958,15 @@ defect fixes never stop.
 - **M4. A model of the app's price**, trained on posted picks themselves. History has carried
   both sides' payouts only since 2026-10-05, so the first fit runs at 120 days, in early
   February 2027.
+- **The one curve per player-market** ([three-pillars.md](three-pillars.md) §4.1) prices
+  every player offer off one tilt of the pillars' pool; history keeps each offer's own fitted
+  chance beside it as `Offer Fit Prob`. It feeds nothing back to the fit, so its information
+  weights cannot move and error and return decide. Kill line, read 2026-12-26 per league: the
+  curve's Brier at the posted line worse than `Offer Fit Prob`'s with its 95 % interval
+  (resampling game dates) wholly above zero, or the picks' return per date below the control's
+  (`live_fit.picks` on `Offer Fit Prob` × payout) with its interval wholly below zero. A league
+  that crosses it goes back to the per-offer price and the numbers go to the owner, whose rule
+  the one curve is. NFL and MLB first: history could not rebuild them.
 
 Each step is written into the lane's `STATE.md` with its target rows, its expected weight change
 and its kill line before it runs.

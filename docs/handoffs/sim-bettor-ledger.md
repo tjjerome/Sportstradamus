@@ -225,8 +225,8 @@ lane doesn't have. Instead, a new module in the stage-1
 `strategies/ledger.py` footprint (import-only against
 `prediction.scoring.process_offers`) builds cross-game/cross-league
 candidates directly from the day's already-scored single-leg offers — the
-same input `_parlays_per_variant` starts from, upstream of the per-game
-split — and treats every cross-game leg pair as independent (ρ = 0). This
+same input `live_load`'s per-variant entry searches start from, upstream of
+the per-game split — and treats every cross-game leg pair as independent (ρ = 0). This
 is the same fallback the current code already applies to any leg pair with
 no correlation-matrix entry, so it's a conservative extension of existing
 behavior, not a new modeling claim (same-game correlation is the entire

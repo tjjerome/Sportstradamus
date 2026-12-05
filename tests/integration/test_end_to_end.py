@@ -162,16 +162,17 @@ def test_pipeline_smoke(
     from sportstradamus.prediction import cli as prediction_cli
 
     writes = _stub_prophecize_writers(monkeypatch)
+    curves = _stub_platform_flow(monkeypatch)
 
     captured: dict[str, tuple[pd.DataFrame, pd.DataFrame]] = {}
 
-    def stub_process_offers(offer_dict, book, stats, **kwargs):
+    def stub_find_correlation(records, stats, platform, **kwargs):
         offers = _synthetic_offers()
-        parlays = _synthetic_parlays(book)
-        captured[book] = (offers, parlays)
+        parlays = _synthetic_parlays(platform)
+        captured[platform] = (offers, parlays)
         return offers, parlays
 
-    monkeypatch.setattr(prediction_cli, "process_offers", stub_process_offers)
+    monkeypatch.setattr(prediction_cli, "find_correlation", stub_find_correlation)
 
     if not _REAL_APIS:
         _stub_stats_loaders(monkeypatch)
@@ -196,8 +197,10 @@ def test_pipeline_smoke(
     snapshot_calls = writes["offers"]
     assert snapshot_calls, "write_current_offers was never invoked"
 
+    # Both platforms' records were priced off their curves in one call, then searched.
+    assert [list(records) for records in curves] == [["Underdog", "Sleeper"]]
     # The orchestration produced offers with EV and at least one parlay candidate.
-    assert captured, "process_offers was never invoked"
+    assert captured, "find_correlation was never invoked"
     underdog_offers, _ = captured.get("Underdog", (pd.DataFrame(), pd.DataFrame()))
     assert len(underdog_offers) >= 10, f"expected >= 10 offers with EV, got {len(underdog_offers)}"
     assert underdog_offers["Projection"].notna().sum() >= 10, (
@@ -227,7 +230,7 @@ def test_pipeline_smoke(
     assert context["shape"].notna().all(), "every game context row carries a classified shape"
 
     # Story-menu writer fired with a column-stable frame. It is empty here: the
-    # stubbed process_offers populates no story_sink, so the generator yields no
+    # stubbed find_correlation populates no story_sink, so the generator yields no
     # stories (story generation itself is covered by tests/golden/test_story_menu).
     from sportstradamus.prediction.stories.menu import _STORY_COLS
 
@@ -236,21 +239,23 @@ def test_pipeline_smoke(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("stage", ["scrape", "search"])
 def test_prophecize_isolates_a_failed_platform(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     fixtures_dir: Path,
     reset_archive_singleton,
     preserve_data_files,
+    stage: str,
 ) -> None:
     """A platform that raises publishes none of its state, and the run alerts.
 
     Regression for the partial publish: ``corr_sink`` / ``story_sink`` are mutated
-    in place inside ``process_offers``, so sharing one sink across both platforms
+    in place inside ``find_correlation``, so sharing one sink across both platforms
     left a failed Underdog's correlation slices in ``current_game_corr`` for offers
-    that never reached the snapshot. The run must also exit non-zero —
-    ``run_job.sh`` pings Healthchecks off the exit code, and a swallowed platform
-    used to exit 0.
+    that never reached the snapshot. A platform whose scrape or scoring raises never
+    reaches the curves at all. The run must also exit non-zero — ``run_job.sh`` pings
+    Healthchecks off the exit code, and a swallowed platform used to exit 0.
     """
     (tmp_path / "archive").mkdir(parents=True)
     shutil.copy(
@@ -263,21 +268,28 @@ def test_prophecize_isolates_a_failed_platform(
 
     writes = _stub_prophecize_writers(monkeypatch)
     _stub_stats_loaders(monkeypatch)
+    curves = _stub_platform_flow(
+        monkeypatch, fail_scoring="Underdog" if stage == "scrape" else None
+    )
 
-    def stub_process_offers(offer_dict, book, stats, **kwargs):
+    def stub_find_correlation(records, stats, platform, **kwargs):
         # find_correlation fills the sink game by game, so a raise part-way through
         # leaves slices behind for a platform that goes on to publish no offers.
-        kwargs["corr_sink"].extend(_synthetic_corr(book))
-        if book == "Underdog":
-            raise TimeoutError("Underdog scrape stalled")
-        return _synthetic_offers(), _synthetic_parlays(book)
+        kwargs["corr_sink"].extend(_synthetic_corr(platform))
+        if platform == "Underdog":
+            raise TimeoutError("Underdog search stalled")
+        return _synthetic_offers(), _synthetic_parlays(platform)
 
-    monkeypatch.setattr(prediction_cli, "process_offers", stub_process_offers)
+    monkeypatch.setattr(prediction_cli, "find_correlation", stub_find_correlation)
 
     result = CliRunner().invoke(prediction_cli.main, [], catch_exceptions=False)
     assert result.exit_code == 1, f"a failed platform must exit non-zero: {result.output}"
     assert isinstance(result.exception, SystemExit)
     assert result.exception.code == 1
+
+    # A failed search still shaped the curves its offers shared; a failed scrape never did.
+    priced = ["Underdog", "Sleeper"] if stage == "search" else ["Sleeper"]
+    assert [list(records) for records in curves] == [priced]
 
     snapshot = writes["offers"][0]
     assert snapshot["platforms"] == ["Sleeper"], (
@@ -310,12 +322,34 @@ def _stub_prophecize_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(prediction_cli, "capture_injuries", lambda scored_at: None)
 
 
-def _stub_prophecize_writers(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
-    """Intercept every ``prophecize`` disk write; return the per-writer capture lists.
+def _stub_platform_flow(
+    monkeypatch: pytest.MonkeyPatch, fail_scoring: str | None = None
+) -> list[dict[str, list[dict]]]:
+    """Stand in for each platform's scoring and the curves drawn over them.
 
-    ``process_offers`` is deliberately left unpatched — it is the one seam the
-    two prophecize tests drive differently.
+    Each platform's scoring hands back the stand-in board as records, except
+    ``fail_scoring``'s, which raises. The curves change nothing; the returned list
+    collects the records each ``price_curves`` call was handed, by platform.
+    ``find_correlation`` is left unpatched — it is the seam the two prophecize tests
+    drive differently.
     """
+    from sportstradamus.prediction import cli as prediction_cli
+
+    def stub_process_offers(offer_dict, book, stats, *, scored_at):
+        if book == fail_scoring:
+            raise TimeoutError(f"{book} scrape stalled")
+        return _synthetic_offers().to_dict("records")
+
+    curves: list[dict[str, list[dict]]] = []
+    monkeypatch.setattr(prediction_cli, "process_offers", stub_process_offers)
+    monkeypatch.setattr(
+        prediction_cli, "price_curves", lambda records, scored_at: curves.append(dict(records))
+    )
+    return curves
+
+
+def _stub_prophecize_writers(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
+    """Intercept every ``prophecize`` disk write; return the per-writer capture lists."""
     from sportstradamus.prediction import cli as prediction_cli
 
     _stub_prophecize_inputs(monkeypatch)

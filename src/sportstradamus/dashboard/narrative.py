@@ -158,12 +158,12 @@ def home_away(group: pd.DataFrame) -> tuple[str, str]:
 
 
 def context_strip(ctx_df: pd.DataFrame, *, game: str, date) -> dict | None:
-    """Total / derived spread / favorite / shape / favorite win prob for one game.
+    """Total / derived spread / favorite / shape / league baseline total for one game.
 
     ``None`` if the game is absent. ``ctx_df`` is ``current_game_context`` (keyed
     ``League, Game, Date``). The caller formats — ``game_total`` and ``spread`` are NaN on a
-    game the books have not priced, and ``fav_team`` may be ``None`` and ``ml_fav_prob`` NaN
-    on a game with no moneyline (an even game has spread 0).
+    game the books have not priced, and ``fav_team`` may be ``None`` on a game with no
+    moneyline (an even game has spread 0).
     """
     if ctx_df.empty:
         return None
@@ -177,5 +177,4 @@ def context_strip(ctx_df: pd.DataFrame, *, game: str, date) -> dict | None:
         "fav_team": row["fav_team"],
         "shape": row["shape"],
         "baseline_total": float(row["baseline_total"]),
-        "ml_fav_prob": float(row["ml_fav_prob"]),
     }

@@ -99,6 +99,7 @@ _STAMP = {
     "Book Observed At": pd.Timestamp("2026-10-04T18:20:00"),
     "Sim Prob": 0.54,
     "Sim Mean": 23.9,
+    "Offer Fit Prob": 0.52,
     "Fit Prob": 0.53,
     "Fit Prob Low": 0.5,
     "EV": 0.97,
@@ -106,6 +107,7 @@ _STAMP = {
     "Book Share": 0.5,
     "Sim Share": 0.2,
     "Fit Mean": 24.8,
+    "Fit Median": 24.6,
     "Pick": True,
 }
 

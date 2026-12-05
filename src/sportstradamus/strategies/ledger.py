@@ -117,11 +117,12 @@ def build_candidate_universe(
     # A league whose gamelog update failed is logged by the loader and sits this build
     # out; the board run of the same hour is what raises the alarm.
     stats, _ = load_live_leagues()
+    boards = live_load(_SHARED_CONFIG, stats)
     universe: list[LedgerCandidate] = []
     even_picks_pool: list[LedgerCandidate] = []
     ev_picks_pool: list[LedgerCandidate] = []
     for platform in _PLATFORMS:
-        parlay_dfs, offers_df = live_load(_SHARED_CONFIG, platform, stats)
+        parlay_dfs, offers_df = boards[platform]
         universe.extend(_platform_candidates(parlay_dfs, offers_df, date, run_slot, platform))
         ev_picks_pool.extend(
             _ledger_cross_game.build_ev_pick_candidates(offers_df, date, run_slot, platform)

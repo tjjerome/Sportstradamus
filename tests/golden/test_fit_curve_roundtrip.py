@@ -1,9 +1,11 @@
 """The fit's distribution from a scoring run to the dashboard, which draws each curve again.
 
-A run stamps each player offer's ``Fit Mean`` off the curve its pillars and its ``Fit Prob``
-give (``blend/fit_curve``). The board snapshot and the simulation's legs sidecar must carry all
-that curve reads, so the dashboard's own loaders hand ``fit_curve.curve`` the same curve back.
-The made-up league of the simulation's tests plays the games (``simulation_world``).
+A run prices each player offer alone, then draws one curve a player-market across every line
+both apps post of it (``blend/fit_curve``) and reads each offer's ``Fit Prob`` off it, with the
+curve's ``Fit Mean`` and ``Fit Median``. The board snapshot and the simulation's legs sidecar
+must carry all that curve reads, so the dashboard's own loaders hand ``fit_curve.curve`` the
+same curve back. The made-up league of the simulation's tests plays the games
+(``simulation_world``).
 """
 
 import json
@@ -17,7 +19,7 @@ import streamlit as st
 
 from sportstradamus import simulation
 from sportstradamus.blend import ev_stamp, fit_curve, live_fit
-from sportstradamus.blend.ev_stamp import stamp_records
+from sportstradamus.blend.ev_stamp import price_curves, stamp_records
 from sportstradamus.dashboard import data as dashboard_data
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.helpers.io import SIM_LEG_KEYS
@@ -54,16 +56,25 @@ _CARRIES = {
 }
 _KICKER = _YARDS | {"Projection": 9.0, "Model Param": 4.0, "Book Base Mean": 9.5, "Book Param": 4.0}
 _WITHHELD = _YARDS | {"Model Version": BOOK_FALLBACK_VERSION, "Projection": 66.0}
-_OFFERS = [
-    # Player, team, game date, Underdog's label, line, side, the model's chance of it, shapes.
-    ("home back", "HOM", EARLY_DAY, "Rushing Yards", 72.5, "Over", 0.47, _YARDS),
-    ("home back", "HOM", EARLY_DAY, "Rushing Yards", 72.5, "Under", 0.53, _YARDS),
-    ("home back", "HOM", EARLY_DAY, "Rushing Attempts", 7.0, "Over", 0.48, _CARRIES),
-    ("near back", "NEAR", LATE_DAY, "Rushing Yards", 69.5, "Over", 0.51, _YARDS),
-    # The game lists no kicker: the simulation prices him nothing.
-    ("home kicker", "HOM", EARLY_DAY, "Rushing Yards", 10.5, "Over", 0.45, _KICKER),
-    ("far back", "FAR", LATE_DAY, "Rushing Yards", 64.5, "Under", 0.52, _WITHHELD),
-]
+# Each app's payouts of an even pick.
+_PAYOUT = {"Underdog": UNDERDOG_BOOST_BASELINE, "Sleeper": 1.85}
+_OFFERS = {
+    # Player, team, game date, the app's label, line, side, the model's chance of it, shapes.
+    "Underdog": [
+        ("home back", "HOM", EARLY_DAY, "Rushing Yards", 72.5, "Over", 0.47, _YARDS),
+        ("home back", "HOM", EARLY_DAY, "Rushing Yards", 72.5, "Under", 0.53, _YARDS),
+        ("home back", "HOM", EARLY_DAY, "Rushing Attempts", 7.0, "Over", 0.48, _CARRIES),
+        ("near back", "NEAR", LATE_DAY, "Rushing Yards", 69.5, "Over", 0.51, _YARDS),
+        # The game lists no kicker: the simulation prices him nothing.
+        ("home kicker", "HOM", EARLY_DAY, "Rushing Yards", 10.5, "Over", 0.45, _KICKER),
+        ("far back", "FAR", LATE_DAY, "Rushing Yards", 64.5, "Under", 0.52, _WITHHELD),
+    ],
+    # Sleeper posts the home back's yards and carries at lines of its own.
+    "Sleeper": [
+        ("home back", "HOM", EARLY_DAY, "rushing_yards", 66.5, "Under", 0.44, _YARDS),
+        ("home back", "HOM", EARLY_DAY, "rushing_attempts", 6.5, "Over", 0.55, _CARRIES),
+    ],
+}
 _QUOTED = RUN - pd.Timedelta(minutes=10)
 _RUNGS = ["entity", "book", "line", "p_over", "observed_at"]
 
@@ -97,8 +108,9 @@ def fit_table(tmp_path, monkeypatch):
     monkeypatch.setattr(ev_stamp, "LIVE_FIT_PATH", path)
 
 
-def _records() -> list[dict]:
-    """The board's offers as ``finalize_records`` hands them to the stamp: even picks."""
+def _records(platform: str) -> list[dict]:
+    """One app's offers as ``finalize_records`` hands them to the stamp: even picks."""
+    payout = _PAYOUT[platform]
     return [
         dict.fromkeys(SCORED_RECORD_COLS, np.nan)
         | {
@@ -110,20 +122,20 @@ def _records() -> list[dict]:
             "Market": label,
             "Line": line,
             "Bet": bet,
-            "Boost": UNDERDOG_BOOST_BASELINE,
-            "Boost_Over": UNDERDOG_BOOST_BASELINE,
-            "Boost_Under": UNDERDOG_BOOST_BASELINE,
+            "Boost": payout,
+            "Boost_Over": payout,
+            "Boost_Under": payout,
             "Win Prob": win_prob,
-            "Model EV": win_prob * UNDERDOG_BOOST_BASELINE,
+            "Model EV": win_prob * payout,
             "Model Version": "nfl.v1",
         }
         | shapes
-        for player, team, day, label, line, bet, win_prob, shapes in _OFFERS
+        for player, team, day, label, line, bet, win_prob, shapes in _OFFERS[platform]
     ]
 
 
-def _stamped(world: World) -> list[dict]:
-    """The records with one run's stamp: a sportsbook quotes the yards at every line posted."""
+def _stamped(world: World) -> dict[str, list[dict]]:
+    """Each app's records with one run's offer stamp: a sportsbook quotes Underdog's yards."""
     early = [("home back", "dk", 72.5, 0.45, _QUOTED), ("home kicker", "dk", 10.5, 0.40, _QUOTED)]
     late = [("near back", "dk", 69.5, 0.50, _QUOTED), ("far back", "dk", 64.5, 0.55, _QUOTED)]
     ladder = _Ladder(
@@ -135,73 +147,90 @@ def _stamped(world: World) -> list[dict]:
     archive = SimpleNamespace(
         get_ladder_rungs=ladder.get_ladder_rungs, get_team_quotes=world.get_team_quotes
     )
-    records = _records()
-    stamp_records(records, "Underdog", RUN, archive, SEASON)
+    records = {platform: _records(platform) for platform in _OFFERS}
+    for platform, stamped in records.items():
+        stamp_records(stamped, platform, RUN, archive, SEASON)
     return records
 
 
-def _board(tmp_path, monkeypatch, records: list[dict]) -> tuple[pd.DataFrame, pd.DataFrame]:
+def _frame(records: dict[str, list[dict]]) -> pd.DataFrame:
+    return pd.concat([pd.DataFrame(stamped) for stamped in records.values()], ignore_index=True)
+
+
+def _board(
+    tmp_path, monkeypatch, records: dict[str, list[dict]]
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Persist the records as prophecize does; read both files back through the dashboard."""
     for module in (persist, dashboard_data):
         for name in [n for n in vars(module) if n.startswith("CURRENT_") and n.endswith("_PATH")]:
             monkeypatch.setattr(module, name, tmp_path / getattr(module, name).name)
-    offers = cli._name_markets(pd.DataFrame(records), "Underdog").assign(Platform="Underdog")
+    offers = pd.concat(
+        [
+            cli._name_markets(pd.DataFrame(stamped), platform).assign(Platform=platform)
+            for platform, stamped in records.items()
+        ],
+        ignore_index=True,
+    )
     persist.write_current_sim_legs(simulation.legs(RUN), offers)
-    persist.write_current_offers(offers, pd.DataFrame(), ["NFL"], ["Underdog"])
+    persist.write_current_offers(offers, pd.DataFrame(), ["NFL"], list(records))
     st.cache_data.clear()
     return dashboard_data.load_current_offers(), dashboard_data.load_current_sim_legs()
 
 
-def test_the_dashboard_draws_each_stamped_curve_again_from_the_snapshot_and_its_legs(
+def test_the_dashboard_draws_each_player_markets_curve_again_from_the_snapshot_and_its_legs(
     world, tmp_path, monkeypatch
 ):
-    board, legs = _board(tmp_path, monkeypatch, _stamped(world))
+    records = _stamped(world)
+    price_curves(records, RUN)
+    board, legs = _board(tmp_path, monkeypatch, records)
 
     legs = legs.set_index(SIM_LEG_KEYS)
-    found = [key in legs.index for key in board[SIM_LEG_KEYS].itertuples(index=False, name=None)]
-    assert len(board) == len(_OFFERS) and board["Fit Mean"].notna().all()
-    for (_, row), has_leg in zip(board.iterrows(), found, strict=True):
-        leg = legs.loc[tuple(row[SIM_LEG_KEYS])] if has_leg else None
-        curve = fit_curve.curve(row, leg)
-        assert curve.mean == pytest.approx(row["Fit Mean"], abs=1e-9)
-        assert curve.win(row["Bet"]) == pytest.approx(row["Fit Prob"], abs=1e-9)
+    assert len(board) == sum(map(len, _OFFERS.values()))
+    assert board[["Fit Prob", "Fit Mean", "Fit Median"]].notna().all(axis=None)
+    for key, rows in board.groupby(SIM_LEG_KEYS):
+        curve = fit_curve.curve(rows, legs.loc[key] if key in legs.index else None)
+        reads = [curve.win(line, bet) for line, bet in zip(rows["Line"], rows["Bet"], strict=True)]
+        np.testing.assert_allclose(reads, rows["Fit Prob"], atol=1e-9)
+        np.testing.assert_allclose(rows["Fit Mean"], curve.mean, atol=1e-9)
+        np.testing.assert_allclose(rows["Fit Median"], curve.median, atol=1e-9)
+    # Both apps' lines of the home back's yards and carries are read off one curve each, which
+    # moved their prices off each offer's own.
+    both_apps = board[board["Player"].eq("home back")].groupby("Stat")
+    assert both_apps["Platform"].nunique().tolist() == [2, 2]
+    assert both_apps["Fit Median"].nunique().tolist() == [1, 1]
+    moved = board.loc[board["Player"].eq("home back"), ["Fit Prob", "Offer Fit Prob"]]
+    assert not np.allclose(moved["Fit Prob"], moved["Offer Fit Prob"])
     # Every pillar shares in some curve, the simulation through a leg the sidecar kept.
+    found = [key in legs.index for key in board[SIM_LEG_KEYS].itertuples(index=False, name=None)]
     assert (board[["Model Share", "Book Share"]] > 0).any().all()
     assert (board.loc[found, "Sim Share"] > 0).any()
     # The game lists no kicker: he has no leg, and the simulation no share of his curve.
     unlisted = board.loc[~np.array(found), ["Player", "Sim Share"]]
     assert unlisted.to_numpy().tolist() == [["home kicker", 0.0]]
-    # An offer's two sides are priced as complements, so they meet one curve.
+    # An offer's two sides are read off one curve, so their chances are complements.
     sides = board.pivot_table(
-        values=["Fit Prob", "Fit Mean"],
-        index=["Player", "Market", "Line", "Platform"],
-        columns="Bet",
+        values="Fit Prob", index=["Player", "Market", "Line", "Platform"], columns="Bet"
     ).dropna()
     assert len(sides) == 1
-    assert sides["Fit Prob"].sum(axis=1).tolist() == pytest.approx([1.0], abs=1e-12)
-    assert sides[("Fit Mean", "Over")].iat[0] == pytest.approx(
-        sides[("Fit Mean", "Under")].iat[0], abs=1e-9
-    )
+    assert sides.sum(axis=1).tolist() == pytest.approx([1.0], abs=1e-12)
 
 
-def test_a_curve_that_fails_leaves_its_columns_blank_and_the_board_its_prices_and_picks(
-    world, monkeypatch, caplog
-):
-    drawn = pd.DataFrame(_stamped(world))
+def test_a_curve_that_fails_leaves_every_offer_its_own_price_and_pick(world, monkeypatch, caplog):
+    records = _stamped(world)
+    stamped = _frame(records)
 
-    def broken(offers, table, legs):
+    def broken(offers, legs):
         raise RuntimeError("no curve")
 
     monkeypatch.setattr(fit_curve, "stamp", broken)
     with caplog.at_level(logging.ERROR, logger="log"):
-        failed = pd.DataFrame(_stamped(world))
+        price_curves(records, RUN)
 
-    assert drawn[fit_curve.COLS].notna().all(axis=None)
-    assert failed[fit_curve.COLS].isna().all(axis=None)
-    kept = ["Fit Prob", "Fit Prob Low", "EV", "Pick"]
-    pd.testing.assert_frame_equal(failed[kept], drawn[kept])
+    pd.testing.assert_frame_equal(_frame(records), stamped)
+    assert stamped[["Fit Mean", "Fit Median"]].isna().all(axis=None)
+    assert stamped["Fit Prob"].tolist() == stamped["Offer Fit Prob"].tolist()
     (logged,) = [record for record in caplog.records if record.levelno == logging.ERROR]
-    assert "Underdog" in logged.getMessage() and logged.exc_info
+    assert logged.exc_info
 
 
 def test_the_legs_sidecar_keeps_the_legs_the_boards_offers_name_on_all_four_keys(

@@ -1,18 +1,23 @@
-"""The EV stamp on a platform's scored records: the books' price, the fit's EV, picks and curve.
+"""The EV stamp on the scored records: the books' price, the fit's EV and picks, and the curves.
 
 ``stamp_records`` lays ``book_stamp`` (what the books said at each offer's own line, as this
 run saw the archive), ``simulation`` (the game simulation's chance of each offer's side, and its
-mean) and ``live_fit`` (the win chance fitted on settled posted picks) onto the records, then
-flags each slate's picks by that EV. Last it draws each player offer's fit distribution
-(``fit_curve``): the model's, the books' and the simulation's distributions pooled by the
-shares of the weight they earned in the fit, and tilted to its win chance. Its mean,
-``Fit Mean``, is the board's Projection. The records carry all of it to the board snapshot and
-to history (docs/handoffs/profit-engine.md 5.1, 5.3).
+mean) and ``live_fit`` (the win chance fitted on settled posted picks) onto one platform's
+records, then flags each slate's picks by that EV. Once every platform is stamped,
+``price_curves`` draws each player-market's one fit distribution over every line both apps post
+of it (``fit_curve``): the model's, the books' and the simulation's distributions pooled by the
+shares of the weight they earned in the fit, and tilted to its offers' fitted chances. Each
+offer's price is then read off its curve and the picks drawn again; the curve's median,
+``Fit Median``, is the board's Projection. The records carry all of it to the board snapshot
+and to history (docs/handoffs/profit-engine.md 5.1, 5.3).
 """
 
 from collections.abc import Mapping
+from itertools import chain
 
+import numpy as np
 import pandas as pd
+from scipy.special import expit, logit
 
 from sportstradamus import simulation
 from sportstradamus.blend import fit_curve, live_fit
@@ -23,16 +28,34 @@ from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 
 # What a scoring run stamps on each record: ``book_stamp.stamp``'s columns,
-# ``simulation.stamp``'s, ``live_fit.score``'s, ``fit_curve.stamp``'s, then the pick flag.
+# ``simulation.stamp``'s, the offer's own fitted chance, ``live_fit.score``'s (read off the
+# offer's curve once ``price_curves`` draws it), ``fit_curve.COLS``, then the pick flag.
 # ``history_schema.DECISION_COLS`` spells the same columns out; importing them from here would
 # be a cycle, as ``live_fit`` imports ``history_schema``.
 EV_STAMP_COLS: list[str] = [
     *book_stamp.COLS,
     *simulation.COLS,
+    "Offer Fit Prob",
     *live_fit.SCORE_COLS,
     *fit_curve.COLS,
     "Pick",
 ]
+
+
+def _offers(records: list[dict], platform: str) -> pd.DataFrame:
+    """One platform's records as the fit reads them, with ``Stat``, the archive's market name.
+
+    The archive files a ladder, and the simulation a leg, under the league's own market key,
+    not the platform's label.
+    """
+    offers = pd.DataFrame(records).rename(
+        columns={"Boost_Over": "Payout Over", "Boost_Under": "Payout Under"}
+    )
+    stat = [
+        normalize_market(league, label, platform)
+        for league, label in zip(offers["League"], offers["Market"], strict=True)
+    ]
+    return offers.assign(Platform=platform, Stat=stat)
 
 
 def stamp_records(
@@ -47,17 +70,17 @@ def stamp_records(
     The book columns are ``book_stamp.stamp``'s: the sportsbooks' weighted consensus at the
     record's own line, for the side its ``Bet`` names. ``Sim Prob`` and ``Sim Mean`` are
     ``simulation.stamp``'s: the simulation's chance of that side at the same line and its mean
-    of the market, NaN in a league it does not simulate. The next three are
-    ``live_fit.score``'s, read off the nightly fit table: before the first table exists every
-    offer prices at the app's own fair price, and a record whose side the app does not post
-    gets NaN. ``Model Share``, ``Book Share``, ``Sim Share`` and ``Fit Mean`` are
-    ``fit_curve.stamp``'s, off the same table: each pillar's share of the offer's fit
-    distribution, its part of the weight the fit earned where it priced the offer, and that
-    distribution's mean once tilted to ``Fit Prob``, the board's Projection. A team, matchup
-    or game line has no distribution to pool and gets NaN; ``Fit Mean`` is NaN too where
-    ``fit_curve.curve`` draws none. A failure to draw is logged and leaves all four NaN, the
-    prices and picks as they were. ``Pick`` is ``live_fit.picks``' flag: the players with the
-    highest ``EV`` on each league's game date, per pick kind, as many as the slate has places.
+    of the market, NaN in a league it does not simulate. ``Fit Prob``, ``Fit Prob Low`` and
+    ``EV`` are ``live_fit.score``'s, read off the nightly fit table: before the first table
+    exists every offer prices at the app's own fair price, and a record whose side the app does
+    not post gets NaN. ``Offer Fit Prob`` keeps that price of the offer alone once
+    ``price_curves`` moves the three to its player-market's curve. ``Model Share``,
+    ``Book Share`` and ``Sim Share`` are ``fit_curve.shares``', off the same table: each
+    pillar's part of the weight the fit earned where it priced the offer, NaN on a team,
+    matchup or game line, which has no distribution to pool. ``Fit Mean`` and ``Fit Median``
+    stay NaN until ``price_curves`` draws the curve. ``Pick`` is ``live_fit.picks``' flag: the
+    players with the highest ``EV`` on each league's game date, per pick kind, as many as the
+    slate has places.
 
     Args:
         records: The platform's scored records (``offer_records.SCORED_RECORD_COLS``), at
@@ -68,33 +91,69 @@ def stamp_records(
         stats: The run's loaded ``Stats`` by league, which the simulation builds its games
             from.
     """
-    offers = pd.DataFrame(records)
-    # The archive files a ladder under the league's own market key, not the platform's label.
-    archive_names = [
-        normalize_market(league, label, platform)
-        for league, label in zip(offers["League"], offers["Market"], strict=True)
-    ]
-    named = offers.assign(Market=archive_names)
-    books = book_stamp.stamp(named, archive, scored_at)
-    posted = (
-        offers.join(books)
-        .rename(columns={"Boost_Over": "Payout Over", "Boost_Under": "Payout Under"})
-        .assign(Platform=platform)
+    offers = _offers(records, platform)
+    named = offers.assign(Market=offers["Stat"])
+    simulated = offers.join(book_stamp.stamp(named, archive, scored_at)).join(
+        simulation.stamp(named, scored_at, stats, archive)
     )
-    simulated = posted.join(simulation.stamp(named, scored_at, stats, archive))
     table = read_parquet_safe(LIVE_FIT_PATH)
     priced = simulated.join(live_fit.score(simulated, table))
-    picked = priced.assign(Pick=live_fit.picks(priced))
     # Only a player's line has distributions to pool: no model prices a team, matchup or game
     # line yet, and the simulation keeps legs of a player's markets alone.
-    players = priced.assign(Stat=named["Market"]).loc[priced["Market Level"].eq("player")]
+    players = priced.loc[priced["Market Level"].eq("player")]
+    stamped = priced.join(fit_curve.shares(players, table)).assign(
+        **{"Offer Fit Prob": priced["Fit Prob"], "Fit Mean": np.nan, "Fit Median": np.nan},
+        Pick=live_fit.picks(priced),
+    )
+    for record, stamp in zip(records, stamped[EV_STAMP_COLS].to_dict("records"), strict=True):
+        record.update(stamp)
+
+
+def price_curves(records_by_platform: Mapping[str, list[dict]], scored_at: pd.Timestamp) -> None:
+    """Reprice every platform's player offers off their player-market's one curve, in place.
+
+    Run once every platform's records are stamped (``stamp_records``), so a player-market's
+    curve is drawn over every line either app posts of it (``fit_curve.stamp``). Where it
+    draws one, an offer's ``Fit Prob`` is the curve's chance of its side, a push voided; its
+    ``Fit Prob Low`` keeps its distance below it in log odds, and its ``EV`` its payout. Every
+    row of the player-market takes the curve's ``Fit Mean`` and ``Fit Median``. An offer with
+    no curve keeps its own price. ``Pick`` is drawn again off the new ``EV``. A failure to draw
+    is logged and leaves every record as ``stamp_records`` left it.
+
+    Args:
+        records_by_platform: Each platform's stamped records, by the platform that posted
+            them.
+        scored_at: The run's stamp, under which the simulation kept its legs.
+    """
+    if not any(records_by_platform.values()):
+        return
+    offers = pd.concat(
+        [
+            _offers(records, platform)
+            for platform, records in records_by_platform.items()
+            if records
+        ],
+        ignore_index=True,
+    )
     try:
-        curves = fit_curve.stamp(players, table, simulation.legs(scored_at))
+        curves = fit_curve.stamp(
+            offers.loc[offers["Market Level"].eq("player")], simulation.legs(scored_at)
+        )
     except Exception:
-        # The curve draws only the board's Projection: like the simulation's own failures, its
-        # failure costs the board none of the prices and picks above.
-        logger.exception(f"[{platform}] fit curve failed: Fit Mean and the shares go out blank")
-        curves = pd.DataFrame(columns=fit_curve.COLS, dtype=float)
-    stamps = picked.join(curves)[EV_STAMP_COLS].to_dict("records")
-    for record, stamp in zip(records, stamps, strict=True):
+        # The curve only refines prices and picks each offer already has: like the
+        # simulation's own failures, its failure costs the board none of them.
+        logger.exception("fit curve failed: the offers keep their own prices and no Projection")
+        return
+    read = curves["Curve Prob"].dropna()
+    alone = offers.loc[read.index]
+    offers.loc[read.index, "Fit Prob Low"] = expit(
+        logit(alone["Fit Prob Low"]) + logit(read) - logit(alone["Fit Prob"])
+    )
+    offers.loc[read.index, "EV"] = read * alone["EV"] / alone["Fit Prob"]
+    offers.loc[read.index, "Fit Prob"] = read
+    offers.loc[curves.index, ["Fit Mean", "Fit Median"]] = curves[["Fit Mean", "Fit Median"]]
+    offers["Pick"] = live_fit.picks(offers)
+    repriced = offers[[*live_fit.SCORE_COLS, "Fit Mean", "Fit Median", "Pick"]].to_dict("records")
+    records = chain.from_iterable(records_by_platform.values())
+    for record, stamp in zip(records, repriced, strict=True):
         record.update(stamp)

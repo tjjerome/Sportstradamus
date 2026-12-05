@@ -49,7 +49,7 @@ MAIN_COLS = [
     "Market Display",
     "Line",
     columns.MOVE,
-    "Fit Mean",
+    "Fit Median",
     "Boost",
     "Fit Prob",
     "EV",
@@ -185,7 +185,7 @@ filtered = columns.add_line_movement(filtered, load_current_line_movement())
 # Move cellRenderer draws, and Subject the text the Player column shows: a line's label in
 # place of its team code. Offer Row, the row's label in filtered, reads a click back as that
 # very offer: another line or app of one player's market is another row, with its own Win %
-# and Projection. None of them is a displayed MAIN_COLS entry.
+# and EV. None of them is a displayed MAIN_COLS entry.
 display_cols = [
     c for c in [*MAIN_COLS, "Bet", "Market Level", columns.MOVE_SPARK] if c in filtered.columns
 ]
@@ -198,13 +198,13 @@ grid_df["Offer Row"] = filtered.index
 for col in ("Fit Prob", columns.CONSENSUS_EDGE):
     if col in grid_df.columns:
         grid_df[col] = (pd.to_numeric(grid_df[col], errors="coerce") * 100).round(1)
-for col in ("Fit Mean", "Boost", "EV"):
+for col in ("Fit Median", "Boost", "EV"):
     if col in grid_df.columns:
         grid_df[col] = pd.to_numeric(grid_df[col], errors="coerce").round(2)
 grid_df = grid_df.rename(columns=columns.LABELS)
 
 # columns.LABELS renames the columns before the grid ever sees the frame, so every lookup
-# below keys off the post-rename name (Fit Prob -> Win %, Fit Mean -> Projection,
+# below keys off the post-rename name (Fit Prob -> Win %, Fit Median -> Projection,
 # Consensus Edge -> Cons Edge).
 numeric_cols = [
     c

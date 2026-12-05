@@ -3,9 +3,10 @@
 Orchestrates the full prediction pipeline:
 
 1. Load and update ``Stats`` objects for active leagues
-2. Scrape DFS offers (Underdog, Sleeper)
-3. Score via :func:`process_offers` (feature extraction + distributional model, then
-   the EV stamp)
+2. Scrape DFS offers (Underdog, Sleeper) and score each app's via :func:`process_offers`
+   (feature extraction + distributional model, then the EV stamp)
+3. Reprice both apps' offers off each player-market's one curve (:func:`price_curves`), then
+   build each app's entries from those prices (:func:`find_correlation`)
 4. Snapshot scored offers + parlays as parquet for the Streamlit dashboard
 5. Persist a rolling year of predictions to ``data/runtime/history.parquet``, a row only
    while its game is still ahead of the board (:func:`_recordable`), and the new parlays
@@ -26,6 +27,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from sportstradamus import clv, data, simulation
+from sportstradamus.blend.ev_stamp import price_curves
 from sportstradamus.books import get_sleeper, get_ud
 from sportstradamus.collectors.injury_capture import capture_injuries
 from sportstradamus.collectors.lineup_capture import capture_lineups
@@ -49,6 +51,7 @@ from sportstradamus.helpers.io import (
 )
 from sportstradamus.history_schema import HISTORY_COLS, PREDICTION_KEY
 from sportstradamus.model.feature_log import prune_feature_log
+from sportstradamus.prediction.correlation import find_correlation
 from sportstradamus.prediction.line_movement import build_line_movement
 from sportstradamus.prediction.persist import (
     write_current_game_context,
@@ -242,9 +245,10 @@ def _stamp_alt_line(offers: pd.DataFrame) -> pd.DataFrame:
 def main(progress, contest_variant, log_level):
     """Run the full prediction pipeline and write parquet snapshots for the dashboard."""
     # style: allow-complexity — prophecize entrypoint: a flat top-level pipeline
-    # (per-league load/update, per-platform fetch+score, snapshot + history
-    # persistence). The residual CC is sequential stages and per-platform
-    # guards, not nested logic; decomposing it would only scatter the pipeline.
+    # (per-league load/update, per-platform fetch+score, the curves, per-platform
+    # search, snapshot + history persistence). The residual CC is sequential stages
+    # and per-platform guards, not nested logic; decomposing it would only scatter
+    # the pipeline.
     cli_log = get_logger("prophecize")
     cli_log.setLevel(log_level)
     cli_log.info(
@@ -269,65 +273,55 @@ def main(progress, contest_variant, log_level):
     corr_sink: list[dict] = []
     story_sink: list = []
 
-    # Each platform scores into its own sinks and only merges them into the shared
-    # ones from ``else``, so a raise mid-block cannot leave that platform's parlays
-    # or corr slices in state the snapshot then publishes without its offers.
-    ud_corr, ud_story = [], []
-    try:
-        ud_offers, ud_parlays = process_offers(
-            get_ud(capture_dir=UNDERDOG_CAPTURE_DIR, scored_at=scored_at),
-            "Underdog",
-            stats,
-            scored_at=scored_at,
-            contest_variant=contest_variant,
-            corr_sink=ud_corr,
-            story_sink=ud_story,
-        )
-        ud_offers = _name_markets(ud_offers, "Underdog")
-        # model_prob pre-multiplied Boost by UNDERDOG_BOOST_BASELINE so that
-        # ``Model = Model P * Boost`` is per-$1 EV. The persisted snapshot
-        # (current_offers.parquet, history.parquet) is consumed downstream
-        # (dashboard display, nightly profit-sim) as the raw UD promo
-        # multiplier, so divide the baseline back out here. Matches what the
-        # user sees on Underdog (1.00 = no promo, 1.05 = 5% promo).
-        ud_offers["Boost"] = ud_offers["Boost"] / UNDERDOG_BOOST_BASELINE
-        ud_offers["Platform"] = "Underdog"
-    except Exception:
-        logger.exception("Failed to get Underdog")
-        platforms_failed.append("Underdog")
-    else:
-        parlay_df = pd.concat([parlay_df, ud_parlays])
-        all_offers.append(ud_offers)
-        platforms_run.append("Underdog")
-        corr_sink.extend(ud_corr)
-        story_sink.extend(ud_story)
+    loaders = {
+        "Underdog": partial(get_ud, capture_dir=UNDERDOG_CAPTURE_DIR, scored_at=scored_at),
+        "Sleeper": get_sleeper,
+    }
+    records: dict[str, list[dict]] = {}
+    for platform, load in loaders.items():
+        try:
+            records[platform] = process_offers(load(), platform, stats, scored_at=scored_at)
+        except Exception:
+            logger.exception(f"Failed to get {platform}")
+            platforms_failed.append(platform)
+    # Before either search: each app's entries are priced off curves drawn over both apps' lines.
+    price_curves(records, scored_at)
 
-    sl_corr, sl_story = [], []
-    try:
-        sl_offers, sl_parlays = process_offers(
-            get_sleeper(),
-            "Sleeper",
-            stats,
-            scored_at=scored_at,
-            contest_variant=contest_variant,
-            corr_sink=sl_corr,
-            story_sink=sl_story,
-        )
-        sl_offers = _name_markets(sl_offers, "Sleeper")
-        # Sleeper Boost stays at the raw books/sleeper.py value (model_prob only
-        # applies UNDERDOG_BOOST_BASELINE to platform == "Underdog"), so no
-        # division is needed here for display/storage to match the raw
-        # Sleeper promo multiplier.
-        sl_offers["Platform"] = "Sleeper"
-    except Exception:
-        logger.exception("Failed to get Sleeper")
-        platforms_failed.append("Sleeper")
-    else:
-        parlay_df = pd.concat([parlay_df, sl_parlays])
-        all_offers.append(sl_offers)
-        platforms_run.append("Sleeper")
-        corr_sink.extend(sl_corr)
-        story_sink.extend(sl_story)
+    # Each platform searches into its own sinks and only merges them into the shared
+    # ones from ``else``, so a raise mid-search cannot leave that platform's parlays
+    # or corr slices in state the snapshot then publishes without its offers. One that
+    # fails here still shaped the other's curves above; the run exits non-zero.
+    for platform, priced in records.items():
+        corr, stories = [], []
+        try:
+            offers, parlays = find_correlation(
+                priced,
+                stats,
+                platform,
+                contest_variant=contest_variant,
+                corr_sink=corr,
+                story_sink=stories,
+            )
+            offers = _name_markets(offers, platform)
+            if platform == "Underdog":
+                # model_prob pre-multiplied Boost by UNDERDOG_BOOST_BASELINE so that
+                # ``Model = Model P * Boost`` is per-$1 EV. The persisted snapshot
+                # (current_offers.parquet, history.parquet) is consumed downstream
+                # (dashboard display, nightly profit-sim) as the raw UD promo
+                # multiplier, so divide the baseline back out here. Matches what the
+                # user sees on Underdog (1.00 = no promo, 1.05 = 5% promo). Sleeper's
+                # Boost is already its raw multiplier.
+                offers["Boost"] = offers["Boost"] / UNDERDOG_BOOST_BASELINE
+            offers["Platform"] = platform
+        except Exception:
+            logger.exception(f"Failed to build {platform}'s entries")
+            platforms_failed.append(platform)
+        else:
+            parlay_df = pd.concat([parlay_df, parlays])
+            all_offers.append(offers)
+            platforms_run.append(platform)
+            corr_sink.extend(corr)
+            story_sink.extend(stories)
 
     snapshot_offers = pd.concat(all_offers) if all_offers else pd.DataFrame()
     if not parlay_df.empty:

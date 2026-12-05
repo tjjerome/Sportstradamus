@@ -65,7 +65,7 @@ into **Games** and the Pick'em tab retired, both owner-approved during the build
 | Surface | Job | Key content |
 |---|---|---|
 | **Tonight** (home) | "What's on tonight?" | Nebula game cards: matchup, tip-off urgency, the story engine's `game_headline` (the lead story's, quoted, with no side mark), the game's top EV, the game's pick count. Cards sort urgent first, then by the star prominence of the game's picks (per-league normalized), then pick count, then tip-off. Click → Games. |
-| **Board** | Cross-game shopping | Every offer in the Obsidian AG Grid (phone: card list), ranked by EV: `Move` line-movement spark, `Projection` (the mean of the fit's distribution, in the line's units: [handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1), Win % and EV (the fit), Consensus Edge; prophecy lenses (Picks, the default / All / Tonight / Sharp edges / Longshots / Contrarian / Consensus) and a Markets control beside them (All / Players / Teams); the picks' record per league and kind; "+ slip" per row; detail dialog. |
+| **Board** | Cross-game shopping | Every offer in the Obsidian AG Grid (phone: card list), ranked by EV: `Move` line-movement spark, `Projection` (the median of the player-market's one fit distribution, in the line's units: [handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1), Win % and EV (the fit), Consensus Edge; prophecy lenses (Picks, the default / All / Tonight / Sharp edges / Longshots / Contrarian / Consensus) and a Markets control beside them (All / Players / Teams); the picks' record per league and kind; "+ slip" per row; detail dialog. |
 | **Games** | One matchup, fully told — and the slip editor | Platform + game picker → Total / Spread / Shape hero, the game's lines (or their scar), the story menu (≤ 5 stories × Bankroll Builder / Shoot the Moon; opens on the slate's lead story, each labelled "Over-led · " / "Under-led · "), the constellation (click or tap stars to build; deeper / wider lenses; hover card with last five + movement), satellite and disliked-leg pickers, legs panel, Lock it in. |
 | **Receipts** | Prove it | Every number prices posted sides at the platform payout (`realized.settled_offers`), a prop whose line moved counted once for games from 2026-10-09. Hero: the model's recommended legs (edge ≥ 5% at the payout, payout ≤ 2.5×) — ROI / hit / model read / breakeven / avg payout / record — over an all-posted context row. Skeptic checks: CLV beat rate, Brier vs book, worst month (losers shown, never hidden). Realized-by-side panel (league / platform / cell / quote splits, edge captured), reliability panel by cohort, rolling accuracy against breakeven, precomputed strategy-sim grid + live Customize, **your slips** graded nightly. |
 | **Model Lab** (Diagnostics · EV Fit · Correlations · Training · Modifiers) | How the sausage is made | Per-cell health (model_stats + live metrics + lifecycle), calibration/diagnostics with each pillar graded against the app's price (`pillar_scores`), the fit behind EV and every play's record (EV Fit), correlation heatmap from `corr_market_summary`, gate matrix, the modifier reconciler; deep-link target from every "market trust" line. |
@@ -111,12 +111,12 @@ legs, and the constellation puts an orange × on every star the platform won't p
 
 - Header: headshot, jersey number, team colors, market + line + platform + EV badge (EV and
   win chance over the model's own; "No EV" on a leg the fit did not price).
-- **Projected distribution** (the Model tab) — the fit's distribution
-  ([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1) as bars by side of the app
-  line, each pillar's own distribution outlined in its color, the consensus line, and the
-  projection marked at the curve's mean. Win %, Projection (and the push, on a whole line) and
-  each pillar's share print under it, read off the drawn curve, so they are the Board's. A row
-  with no curve says why in one caption.
+- **Projected distribution** (the Model tab) — the player-market's one fit distribution
+  ([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1), the same on every line and
+  app, as bars by side of this offer's line, the consensus line, and the projection marked at
+  the curve's median; no value below 0. Win %, Projection (and the push, on a whole line)
+  print under it, read off the drawn curve, so they are the Board's. A row with no curve says
+  why in one caption.
 - **Stat chips** — the inputs that feed the projection (Avg L5, Avg H2H, DVPOA, game total,
   moneyline, minutes trend, comps*), ranked by per-market SHAP importance
   (`data/training/feature_importances.csv`). Clicking a chip flips the chart below to that
@@ -246,7 +246,7 @@ Owned by the pipeline (canonical detail in code; this table is the UI's reading 
 | `data/training/feature_importances.csv` | existing, newly wired | deep-dive chip ranking |
 | `data/runtime/live_metrics_per_market.parquet` | existing, newly wired | market-trust lines, Model Lab |
 | `data/runtime/current_line_movement.parquet` (per-offer posted + fair line history) | new file (written by `prophecize`) | Board `Move` column, deep-dive Movement tab, Games hover card |
-| `Market Level` (player / team / matchup / game), `Sim Prob`, `Sim Mean`, the pillars' shares and `Fit Mean` in `current_offers`; `data/runtime/current_sim_legs.parquet` | columns and a new file (three-pillars; line rows arrive with its §6) | Board Markets control and Projection, Games lines, deep dive Model tab, constellation, rail |
+| `Market Level` (player / team / matchup / game), `Sim Prob`, `Sim Mean`, the pillars' shares, `Offer Fit Prob`, `Fit Mean` and `Fit Median` in `current_offers`; `data/runtime/current_sim_legs.parquet` | columns and a new file (three-pillars; line rows arrive with its §6) | Board Markets control and Projection, Games lines, deep dive Model tab, constellation, rail |
 | `Alt Line` flag column in `current_offers` | later stage (dfs-products stage 2c; `persist.py` `_OFFER_KEEP_COLS`) | §5b alt markers, Receipts split |
 | ladder entry/rung columns (new snapshot artifact) | later stage (dfs-products stage 3) | §5b Ladders views, Receipts per-rung grading |
 

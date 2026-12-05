@@ -212,7 +212,8 @@ def load_parlays(columns: Sequence[str] | None = None) -> pd.DataFrame:
 # What a snapshot written before a column existed reads in its place: no prominence, for
 # the EV stamp's columns (blend/ev_stamp.py) a leg nobody priced and nobody picked, a
 # player's leg with no simulation chance (no team line was written before the level was),
-# and no fit distribution: no mean, no pillar shares and nothing to rebuild one from.
+# and no fit distribution: no mean or median, no offer's own fitted chance to tilt one to,
+# no pillar shares and nothing to rebuild one from.
 _OFFER_DEFAULTS = {
     "Star": 0.0,
     "Fit Prob": np.nan,
@@ -223,6 +224,8 @@ _OFFER_DEFAULTS = {
     **dict.fromkeys(
         [
             "Fit Mean",
+            "Fit Median",
+            "Offer Fit Prob",
             "Model Share",
             "Book Share",
             "Sim Share",
@@ -261,7 +264,8 @@ def load_current_offers() -> pd.DataFrame:
     restarted on the pull that brought it keeps rendering until the next ``prophecize``
     writes the real values: ``Star`` (player prominence) 0.0, the EV stamp's ``Fit Prob``
     and ``EV`` blank with ``Pick`` False, ``Market Level`` "player", ``Sim Prob`` blank, and
-    the fit distribution's ``Fit Mean``, pillar shares, ``Sim Mean`` and rebuild columns blank.
+    the fit distribution's ``Fit Mean``, ``Fit Median``, ``Offer Fit Prob``, pillar shares,
+    ``Sim Mean`` and rebuild columns blank.
     """
     return _load_current_offers_cached(CURRENT_OFFERS_PATH, _mtime(CURRENT_OFFERS_PATH))
 

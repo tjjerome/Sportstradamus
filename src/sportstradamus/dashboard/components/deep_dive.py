@@ -5,8 +5,9 @@ player + market, side line, EV badge, gold rule), a pick's record line, the mode
 (the per-offer ``Why``), a one-line game-context strip, and six tabs (History, Model, Comps,
 Other stats, Correlated, Movement). The Comps / Other-stats tabs read the
 ``current_offer_details`` sidecar prerendered at ``prophecize`` time so the server never
-recomputes them live; the Model tab draws the fit's distribution from the row and the offer's
-leg in the ``current_sim_legs`` sidecar; the Movement tab reads the ``current_line_movement``
+recomputes them live; the Model tab draws the fit's distribution of the offer's player-market
+from every ``current_offers`` row of it, any app, line and side, and its leg in the
+``current_sim_legs`` sidecar; the Movement tab reads the ``current_line_movement``
 snapshot, matched on Platform too, because each app moves its own line. A team, matchup or game
 line has no model behind the first five tabs, so it opens on its Movement alone, under the
 game simulation's "coming" scar.
@@ -33,6 +34,7 @@ from sportstradamus.dashboard.data import (
     load_current_game_context,
     load_current_line_movement,
     load_current_offer_details,
+    load_current_offers,
     load_current_sim_legs,
     load_play_record,
 )
@@ -143,12 +145,14 @@ def _team_total_text(ou, strip: dict | None) -> str:
     return f"{ou:.1f} team total"
 
 
-def _win_prob_text(strip: dict | None) -> str:
-    """``"64% win prob"`` from the game moneyline favorite prob, or ``"win prob N/A"``."""
-    prob = strip["ml_fav_prob"] if strip else None
-    if prob is not None and pd.notna(prob):
-        return f"{prob:.0%} win prob"
-    return "win prob N/A"
+def _win_prob_text(row: pd.Series) -> str:
+    """``"MIA 10% win prob"``: the moneyline's chance that the row's team wins.
+
+    ``"win prob N/A"`` where no book quoted one.
+    """
+    if pd.isna(row["Moneyline"]):
+        return "win prob N/A"
+    return f"{_esc_field(row, 'Team')} {row['Moneyline']:.0%} win prob"
 
 
 def _render_context_strip(row: pd.Series, game_context: pd.DataFrame) -> None:
@@ -168,11 +172,22 @@ def _render_context_strip(row: pd.Series, game_context: pd.DataFrame) -> None:
         f"color:{GRAY};font-size:12px;display:flex;align-items:center;gap:8px;"
         f'flex-wrap:wrap;margin:2px 0 6px">'
         f"<span>{_team_total_text(row.get('O/U'), strip)}</span><span>·</span>"
-        f"<span>{_win_prob_text(strip)}</span><span>·</span>"
+        f"<span>{_win_prob_text(row)}</span><span>·</span>"
         f"{glyph}<span>·</span>"
         f"<span>DVPOA {_pct(row.get('DVPOA'))}</span></div>",
         unsafe_allow_html=True,
     )
+
+
+def _detail_rows(row: pd.Series, frame: pd.DataFrame, keys: Sequence[str]) -> pd.DataFrame:
+    """The rows of a snapshot matching this offer on ``keys``.
+
+    Compared as text: the snapshots keep a key in different dtypes.
+    """
+    mask = pd.Series(True, index=frame.index)
+    for col in keys:
+        mask &= frame[col].astype(str) == str(row.get(col))
+    return frame[mask]
 
 
 def _detail_row(
@@ -181,10 +196,7 @@ def _detail_row(
     """The row of a per-offer snapshot matching this offer on ``keys``, or ``None``."""
     if frame.empty:
         return None
-    mask = pd.Series(True, index=frame.index)
-    for col in keys:
-        mask &= frame[col].astype(str) == str(row.get(col))
-    sub = frame[mask]
+    sub = _detail_rows(row, frame, keys)
     return sub.iloc[0] if not sub.empty else None
 
 
@@ -223,6 +235,9 @@ def show_detail(row: pd.Series, filtered: pd.DataFrame) -> None:
             render_movement_tab(movement, row)
         return
     detail = _detail_row(row, load_current_offer_details())
+    # The board's filters can leave out the player-market's other lines and app: its curve
+    # spans every row of it in the snapshot.
+    player_market = _detail_rows(row, load_current_offers(), SIM_LEG_KEYS)
     leg = _detail_row(row, load_current_sim_legs(), SIM_LEG_KEYS)
     tabs = st.tabs(
         [
@@ -237,7 +252,7 @@ def show_detail(row: pd.Series, filtered: pd.DataFrame) -> None:
     with tabs[0]:
         render_history_tab(row)
     with tabs[1]:
-        render_model_tab(row, leg)
+        render_model_tab(row, player_market, leg)
     with tabs[2]:
         render_comps_tab(detail, row)
     with tabs[3]:

@@ -54,8 +54,9 @@ from sportstradamus.prediction.stories import STORIES_VERSION
 #   (its recal map), and Book Base Mean, Book Param, Book Skew and Book Gate (the books')
 #
 # EV_STAMP_COLS ride whole. The Board reads the fit's EV, win chance and picks, and its
-# Projection is the fit's mean, Fit Mean; the curve reads the pillars' shares. No page reads
-# the sportsbooks' price at the offer's own line or the fit's lower bound yet.
+# Projection is the median of the player-market's curve, Fit Median; the curve reads the
+# pillars' shares. No page reads the sportsbooks' price at the offer's own line or the fit's
+# lower bound yet.
 #
 # Dropped internal columns: Temperature, Disp Cal, Step, Market Prob, Player position
 # (numeric depth slot — the resolved label rides in Position).
@@ -131,8 +132,8 @@ def write_current_offers(
 ) -> None:
     """Write the current-run snapshot atomically.
 
-    `offers` should be the concatenated post-`process_offers` per-platform
-    DataFrames (with a `Platform` column already attached). `parlays` is the
+    `offers` should be the concatenated per-platform offer frames `find_correlation`
+    hands back (with a `Platform` column already attached). `parlays` is the
     deduped post-loop parlay_df. `contest_variant` is the Underdog payout
     variant the parlays were scored under, recorded in meta so the dashboard
     can display which payout schedule the EV column reflects. Empty inputs

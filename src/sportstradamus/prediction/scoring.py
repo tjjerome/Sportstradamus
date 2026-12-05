@@ -3,9 +3,10 @@
 :func:`process_offers` archives every league/market pair in the scraped offer dict, scores
 each league's player markets one game date at a time
 (:func:`~sportstradamus.model.serve.score_league`) and hands its other levels to
-:func:`score_team_offers`, stamps the scored offers with the books' price and the fit's EV
-(:func:`stamp_records`), and finally passes them through :func:`find_correlation` to annotate
-correlations and build parlays.
+:func:`score_team_offers`, then stamps the scored offers with the books' price and the fit's EV
+(:func:`stamp_records`). Its callers reprice every platform's stamped offers off their
+player-markets' curves (``blend.ev_stamp.price_curves``) before ``find_correlation`` builds a
+platform's entries from them.
 """
 
 from __future__ import annotations
@@ -17,7 +18,6 @@ from tqdm import tqdm
 from sportstradamus.blend.ev_stamp import stamp_records
 from sportstradamus.helpers import LazyArchive
 from sportstradamus.model.serve import archive_markets, score_league
-from sportstradamus.prediction.correlation import find_correlation
 from sportstradamus.spiderLogger import logger
 
 # LazyArchive defers DuckDB lock acquisition until the first attribute
@@ -32,8 +32,8 @@ def score_team_offers(league: str, markets: dict[str, list[dict]], platform: str
     ``player``. Their lines reach the archive here, as a player's do in ``score_league``. No
     pricer exists yet, so no record comes back. A pricer returns records in the shape of
     ``offer_records.SCORED_RECORD_COLS``, boosts scaled as ``finalize_records`` leaves them,
-    and ``process_offers`` stamps and correlates them with the player's. It lives in this
-    pipeline module and not under ``model/`` because the pricer may draw on any pillar.
+    and ``process_offers`` stamps them with the player's. It lives in this pipeline module and
+    not under ``model/`` because the pricer may draw on any pillar.
     """
     archive_markets(markets, platform)
     waiting = sum(map(len, markets.values()))
@@ -52,38 +52,25 @@ def _split_by_level(markets: dict[str, list[dict]]) -> tuple[dict, dict]:
 
 
 @line_profiler.profile
-def process_offers(
-    offer_dict,
-    book,
-    stats,
-    *,
-    scored_at: pd.Timestamp,
-    contest_variant="pooled",
-    corr_sink=None,
-    story_sink=None,
-):
-    """Score all offers from one platform and return annotated DataFrames.
+def process_offers(offer_dict, book, stats, *, scored_at: pd.Timestamp) -> list[dict]:
+    """Score all offers from one platform and stamp them; return the stamped records.
 
     A league's offers split by ``Market Level``: the player's go to ``score_league``, which
     archives their lines and scores them with the models; the rest go first to
     :func:`score_team_offers`, so their lines reach the archive before the player scoring can
     raise. The scored records are stamped with the books' price and the fit's EV
-    (:func:`stamp_records`), then :func:`find_correlation` annotates correlations and
-    enumerates parlays.
+    (:func:`stamp_records`), each offer priced alone until ``blend.ev_stamp.price_curves``
+    reprices it off its player-market's curve.
 
     Args:
         offer_dict: ``{league: {market: [offer, ...]}}`` from the scraper.
         book: DFS platform name (e.g. ``"Underdog"``).
         stats: ``{league: Stats}`` dict for currently active leagues.
         scored_at: The run's stamp, which a sportsbook quote's age is measured from.
-        contest_variant: Underdog contest variant; passed to find_correlation.
-        corr_sink: Optional list the per-game correlation slices accumulate into;
-            forwarded to find_correlation. See its docstring.
-        story_sink: Optional list the per-game scoring bundles accumulate into;
-            forwarded to find_correlation for the story-menu generator.
 
     Returns:
-        tuple[pd.DataFrame, pd.DataFrame]: ``(offer_df, parlay_df)``.
+        The platform's scored records, ``offer_records.SCORED_RECORD_COLS`` then
+        ``EV_STAMP_COLS``; empty when no offer was scored.
     """
     new_offers = []
     logger.info(f"Processing {book} offers")
@@ -101,14 +88,5 @@ def process_offers(
     if new_offers:
         stamp_records(new_offers, book, scored_at, archive, stats)
 
-    offer_df, parlays = find_correlation(
-        new_offers,
-        stats,
-        book,
-        contest_variant=contest_variant,
-        corr_sink=corr_sink,
-        story_sink=story_sink,
-    )
-
-    logger.info(str(len(offer_df)) + " offers processed")
-    return offer_df, parlays
+    logger.info(f"{len(new_offers)} offers processed")
+    return new_offers

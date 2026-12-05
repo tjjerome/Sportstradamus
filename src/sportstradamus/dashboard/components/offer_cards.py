@@ -33,7 +33,7 @@ def render_offer_cards(
     """Render the paged card list over a filtered, scored offers frame.
 
     ``Fit Prob`` arrives as the raw 0–1 probability, ``EV`` as the return per $1 and
-    ``Fit Mean``, the Board's projection, in the line's units. ``add_leg`` takes the row of a
+    ``Fit Median``, the Board's projection, in the line's units. ``add_leg`` takes the row of a
     card's Add to slip: the Board's cross-game slip, or the slip of the page that shows the
     cards.
     """
@@ -66,7 +66,7 @@ def _render_card(idx, row: pd.Series, add_leg: Callable[[Mapping], None]) -> Non
     with st.container(border=True):
         st.markdown(
             f"{heading}  \n"
-            f"{fitted} · Proj `{columns.number_text(row['Fit Mean'], '.2f')}` · "
+            f"{fitted} · Proj `{columns.number_text(row['Fit Median'], '.2f')}` · "
             f"{row.get('Platform', '')} · "
             f"{row.get('League', '')}{moved}"
         )

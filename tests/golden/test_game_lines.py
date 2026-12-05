@@ -20,7 +20,7 @@ from streamlit.testing.v1 import AppTest
 
 _APP = Path("src/sportstradamus/dashboard/app.py").resolve()
 _LINES = [
-    row | {"Platform": "Underdog", "Game": "BOS/NYK", "Fit Mean": np.nan}
+    row | {"Platform": "Underdog", "Game": "BOS/NYK", "Fit Median": np.nan}
     for row in json.loads(Path("tests/golden/fixtures/team_leg_records.json").read_text())
 ]
 _STRIP = {
@@ -29,7 +29,6 @@ _STRIP = {
     "fav_team": "BOS",
     "shape": "even",
     "baseline_total": 220.0,
-    "ml_fav_prob": 0.64,
 }
 _LINES_SCAR = '<div class="celestial-kicker">◈ Game lines — coming</div>'
 _LINES_LANE = "Team, matchup and game lines land with the three-pillars lane."
@@ -53,7 +52,7 @@ def _player(name: str, team: str) -> dict:
         "Boost": 1.0,
         "Win Prob": 0.58,
         "Projection": 27.1,
-        "Fit Mean": 26.4,
+        "Fit Median": 26.4,
         "Model EV": 1.07,
         "Market EV": 1.02,
         "Fit Prob": 0.52,
@@ -164,7 +163,6 @@ def test_a_game_the_books_have_not_priced_reads_dashes_in_the_hero(monkeypatch, 
                 "fav_team": None,
                 "shape": "even",
                 "baseline_total": blank,
-                "ml_fav_prob": blank,
             }
         ]
     ).to_parquet(context)

@@ -19,12 +19,18 @@ from unittest.mock import Mock
 
 import numpy as np
 import pandas as pd
+import pytest
 from click.testing import CliRunner
 
-from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
+from sportstradamus.blend import ev_stamp
+from sportstradamus.blend.ev_stamp import EV_STAMP_COLS, price_curves
+from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import cli as prediction_cli
+from sportstradamus.prediction import scoring
+from sportstradamus.prediction.scoring import process_offers
 from sportstradamus.stats import live
+from tests.golden.test_ev_stamp import _Ladder, _model_led_fit, _record
 
 _LEAGUES = ["NBA", "NFL", "WNBA", "MLB", "NHL"]
 # One date per league, so the liveness gate is seen reading each league's own.
@@ -136,15 +142,23 @@ _EMPTY_SLATE = pd.DataFrame(
 
 
 def _run_board(
-    monkeypatch, tmp_path, updates_failed, offers=_EMPTY_SLATE, writers=None, parlays=None
+    monkeypatch,
+    tmp_path,
+    updates_failed,
+    offers=_EMPTY_SLATE,
+    writers=None,
+    parlays=None,
+    posted=None,
 ):
-    """Run ``prophecize`` with both platforms scoring ``offers`` and building ``parlays``
-    (none unless given); return its result and one mock holding its writers and its
-    ``process_offers`` calls.
+    """Run ``prophecize`` with both platforms' searches handing back ``offers`` and
+    ``parlays`` (none unless given); return its result and one mock holding its writers, its
+    ``process_offers`` and ``price_curves`` calls, and each search's platform and records
+    (``searched``).
 
-    The one loaded league is a bare name: no slate here has a row of that league, so
-    nothing reads its ``Stats``. A test that needs a writer to do something passes its
-    own ``writers`` mock.
+    Each platform posts its slate in ``posted``, nothing unless given, and the scoring and the
+    curves run for real on it. The one loaded league is a bare name: no slate here has a row
+    of that league, so nothing reads its ``Stats``. A test that needs a writer to do something
+    passes its own ``writers`` mock.
     """
     monkeypatch.chdir(tmp_path)  # get_logger opens its JSONL under the cwd
     # main rebinds tqdm.__init__ for the whole process; this hands it back afterwards.
@@ -158,10 +172,24 @@ def _run_board(
     monkeypatch.setattr(prediction_cli, "load_live_leagues", lambda: (stats, updates_failed))
     if parlays is None:
         parlays = pd.DataFrame()
-    writers.process_offers.side_effect = lambda *args, **kwargs: (offers.copy(), parlays.copy())
-    monkeypatch.setattr(prediction_cli, "process_offers", writers.process_offers)
-    monkeypatch.setattr(prediction_cli, "get_ud", lambda capture_dir=None, scored_at=None: {})
-    monkeypatch.setattr(prediction_cli, "get_sleeper", dict)
+    posted = posted or {}
+
+    def find_correlation(records, stats, platform, **sinks):
+        # A copy, as the real search reads the records into its frame when it is called.
+        writers.searched(platform, [dict(record) for record in records])
+        return offers.copy(), parlays.copy()
+
+    writers.process_offers.side_effect = process_offers
+    writers.price_curves.side_effect = price_curves
+    for name in ("process_offers", "price_curves"):
+        monkeypatch.setattr(prediction_cli, name, getattr(writers, name))
+    monkeypatch.setattr(prediction_cli, "find_correlation", find_correlation)
+    monkeypatch.setattr(
+        prediction_cli,
+        "get_ud",
+        lambda capture_dir=None, scored_at=None: posted.get("Underdog", {}),
+    )
+    monkeypatch.setattr(prediction_cli, "get_sleeper", lambda: posted.get("Sleeper", {}))
     monkeypatch.setattr(prediction_cli, "read_history", pd.DataFrame)
     monkeypatch.setattr(
         prediction_cli,
@@ -206,7 +234,7 @@ def test_board_run_builds_no_pickem_snapshot(monkeypatch, tmp_path):
 
 
 def _nhl_assists_slate() -> pd.DataFrame:
-    """One NHL leg as ``process_offers`` hands it back, its market under Underdog's label."""
+    """One NHL leg as ``find_correlation`` hands it back, its market under Underdog's label."""
     leg = dict.fromkeys(
         [*SCORED_RECORD_COLS, *EV_STAMP_COLS, "Corr Same", "Corr Opp", "Position", "Game"], np.nan
     )
@@ -282,6 +310,41 @@ def test_both_platforms_are_scored_under_the_stamp_their_history_rows_carry(monk
     assert scoring_stamps == [scored_at, scored_at]
 
 
+@pytest.mark.usefixtures("blank_consensus")
+def test_a_line_both_apps_post_is_searched_at_one_price_times_each_apps_payout(
+    monkeypatch, tmp_path
+):
+    """Both apps post Ann's Over 2.5 on shots, at different payouts. The run draws her one
+    curve over both apps' lines before either app's entry search, so both searches read one
+    chance of the Over, and each app's EV is that chance times its own payout."""
+    monkeypatch.setattr(ev_stamp, "LIVE_FIT_PATH", tmp_path / "live_fit.parquet")
+    _model_led_fit(ev_stamp.LIVE_FIT_PATH)
+    scored = {
+        "Underdog": [_record("Ann", "Over", win_prob=0.51) | {"Team": "EDM"}],
+        "Sleeper": [
+            _record("Ann", "Over", market="shots", boost_over=2.1, boost_under=1.6)
+            | {"Team": "EDM"}
+        ],
+    }
+    monkeypatch.setattr(
+        scoring, "score_league", lambda league, markets, stats, book, bar: scored[book]
+    )
+    monkeypatch.setattr(scoring, "archive", _Ladder({}))
+    offer = {"Market Level": "player"}
+    posted = {"Underdog": {"NHL": {"Shots": [offer]}}, "Sleeper": {"NHL": {"shots": [offer]}}}
+
+    result, writers = _run_board(monkeypatch, tmp_path, updates_failed=[], posted=posted)
+
+    assert result.exit_code == 0
+    searched = dict(call.args for call in writers.searched.call_args_list)
+    (underdog,), (sleeper,) = searched["Underdog"], searched["Sleeper"]
+    # Priced alone, the two offers disagree; the curve gives them one chance.
+    assert underdog["Offer Fit Prob"] != pytest.approx(sleeper["Offer Fit Prob"])
+    assert underdog["Fit Prob"] == sleeper["Fit Prob"]
+    assert underdog["EV"] == pytest.approx(underdog["Fit Prob"] * UNDERDOG_BOOST_BASELINE)
+    assert sleeper["EV"] == pytest.approx(sleeper["Fit Prob"] * 2.1)
+
+
 def test_history_rows_keep_the_ev_stamp_a_scored_leg_carries(monkeypatch, tmp_path):
     stamp = {
         "Book Prob": 0.56,
@@ -291,6 +354,7 @@ def test_history_rows_keep_the_ev_stamp_a_scored_leg_carries(monkeypatch, tmp_pa
         "Book Observed At": pd.Timestamp("2026-10-12T17:40:00"),
         "Sim Prob": 0.54,
         "Sim Mean": 1.2,
+        "Offer Fit Prob": 0.55,
         "Fit Prob": 0.53,
         "Fit Prob Low": 0.5,
         "EV": 0.97,
@@ -298,6 +362,7 @@ def test_history_rows_keep_the_ev_stamp_a_scored_leg_carries(monkeypatch, tmp_pa
         "Book Share": 0.5,
         "Sim Share": 0.2,
         "Fit Mean": 1.4,
+        "Fit Median": 1.0,
         "Pick": True,
     }
     slate = _nhl_assists_slate().assign(**stamp)

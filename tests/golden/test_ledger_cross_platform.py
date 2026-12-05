@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime
 from decimal import Decimal
+from itertools import chain
 
 import pandas as pd
 import pytest
@@ -99,8 +100,8 @@ def _no_offers() -> pd.DataFrame:
 
 
 def test_build_candidate_universe_combines_both_platforms(monkeypatch) -> None:
-    def _fake_live_load(config, platform, stats):
-        return {}, _no_offers()
+    def _fake_live_load(config, stats):
+        return dict.fromkeys(ledger._PLATFORMS, ({}, _no_offers()))
 
     def _fake_construct_entries(config, *, parlay_dfs, platform):
         prefix = "ud" if platform == "Underdog" else "sl"
@@ -136,18 +137,18 @@ def test_build_candidate_universe_combines_both_platforms(monkeypatch) -> None:
 
 
 def test_build_candidate_universe_loads_the_leagues_once_for_both_platforms(monkeypatch) -> None:
-    """Both platforms score on one league load, as they do in the board run. The load
-    updates every league from its API, and the ledger job holds the archive lock while it
-    runs."""
+    """Both platforms score on one league load in one scoring run, as they do in the board
+    run. The load updates every league from its API, and the ledger job holds the archive
+    lock while it runs."""
     loads, handed = [], []
 
     def _load_live_leagues():
         loads.append({"NBA": object()})
         return loads[-1], []
 
-    def _fake_live_load(config, platform, stats):
+    def _fake_live_load(config, stats):
         handed.append(stats)
-        return {}, _no_offers()
+        return dict.fromkeys(ledger._PLATFORMS, ({}, _no_offers()))
 
     monkeypatch.setattr("sportstradamus.stats.load_live_leagues", _load_live_leagues)
     monkeypatch.setattr(ledger, "live_load", _fake_live_load)
@@ -155,8 +156,8 @@ def test_build_candidate_universe_loads_the_leagues_once_for_both_platforms(monk
     ledger.build_candidate_universe(DATE, "morning")
 
     assert len(loads) == 1
-    assert len(handed) == len(ledger._PLATFORMS)
-    assert all(stats is loads[0] for stats in handed)
+    (stats,) = handed
+    assert stats is loads[0]
 
 
 # --- even_picks draws Underdog's recommended even picks, across games ----------
@@ -234,7 +235,7 @@ def _load_mixed_multiplier_frames(monkeypatch) -> dict:
     platform."""
     frames = {platform: _mixed_multiplier_frames(platform) for platform in ledger._PLATFORMS}
     monkeypatch.setattr("sportstradamus.stats.load_live_leagues", lambda: ({}, []))
-    monkeypatch.setattr(ledger, "live_load", lambda config, platform, stats: frames[platform])
+    monkeypatch.setattr(ledger, "live_load", lambda config, stats: frames)
     return frames
 
 
@@ -309,10 +310,13 @@ def _one_entry_a_platform(monkeypatch, evs: dict[str, float]) -> None:
     """Fake the league load and ``live_load``: each platform's board is one same-game entry
     valued at its ``evs`` figure, and no offer."""
 
-    def _live_load(config, platform, stats):
-        parlay = _same_game_parlay((f"{platform} A", f"{platform} B"), (1.0, 1.0), platform)
-        parlays = pd.DataFrame([parlay | {"EV": evs[platform]}])
-        return {"power": parlays, "flex": pd.DataFrame()}, _no_offers()
+    def _live_load(config, stats):
+        boards = {}
+        for platform in ledger._PLATFORMS:
+            parlay = _same_game_parlay((f"{platform} A", f"{platform} B"), (1.0, 1.0), platform)
+            parlays = pd.DataFrame([parlay | {"EV": evs[platform]}])
+            boards[platform] = {"power": parlays, "flex": pd.DataFrame()}, _no_offers()
+        return boards
 
     monkeypatch.setattr("sportstradamus.stats.load_live_leagues", lambda: ({}, []))
     monkeypatch.setattr(ledger, "live_load", _live_load)
@@ -434,56 +438,113 @@ def test_committed_records_carry_correct_platform_after_shared_draw(monkeypatch,
         assert rec["platform"] == id_to_platform[rec["id"]]
 
 
-# --- live_load stamps Platform on the scraped offers ---------------------------
+# --- live_load scores both platforms, draws their curves, then searches each -----
 
 
-def _live_load_offers(
-    monkeypatch, platform: str, boost: float, stamps: list | None = None
-) -> pd.DataFrame:
-    """``live_load``'s offers frame with the scrape and the search stubbed.
+def _even_picks() -> dict[str, list[dict]]:
+    """One record a platform, ``A``'s, an even pick at the ``Boost`` scoring hands back."""
+    boosts = {"Underdog": UNDERDOG_BOOST_BASELINE, "Sleeper": 1.0}
+    return {
+        platform: [{"Player": "A", "Market": "PTS", "Boost": boosts[platform]}]
+        for platform in boosts
+    }
 
-    ``boost`` is what ``process_offers`` hands back for the one offer. The stub takes the
-    scoring loop's own keywords, so a call the real loop would refuse fails here too, and
-    it appends the run stamp it was given to ``stamps``.
+
+def _live_load(
+    monkeypatch,
+    scored: dict[str, list[dict]] | None = None,
+    log: dict[str, list] | None = None,
+) -> dict[str, tuple[dict[str, pd.DataFrame], pd.DataFrame]]:
+    """``live_load`` on ``ledger._SHARED_CONFIG`` with the scrape, scoring, curves and search
+    stubbed.
+
+    Each platform's scoring hands back a copy of its records in ``scored``
+    (``_even_picks`` unless given). The stubs take the real ones' arguments, so a call the
+    real ones would refuse fails here too, and they log to ``log`` in call order: each
+    scoring's platform and run stamp, the stamp and records the curves were drawn under, and
+    each search's platform, variant and a copy of its records as it saw them.
     """
+    scored = _even_picks() if scored is None else scored
+    log = {} if log is None else log
 
-    def process_offers(offer_dict, book, stats, *, scored_at, contest_variant):
-        if stamps is not None:
-            stamps.append(scored_at)
-        return pd.DataFrame([{"Player": "A", "Market": "PTS", "Boost": boost}]), None
+    def process_offers(offer_dict, book, stats, *, scored_at):
+        log.setdefault("scored", []).append((book, scored_at))
+        return [dict(record) for record in scored[book]]
 
-    monkeypatch.setattr("sportstradamus.books.get_ud", list)
-    monkeypatch.setattr("sportstradamus.books.get_sleeper", list)
+    def price_curves(records_by_platform, scored_at):
+        log.setdefault("curves", []).append((scored_at, dict(records_by_platform)))
+        for record in chain.from_iterable(records_by_platform.values()):
+            record["Fit Prob"] = 0.5
+
+    def find_correlation(offers, stats, platform, *, contest_variant):
+        log.setdefault("searched", []).append(
+            (platform, contest_variant, [dict(offer) for offer in offers])
+        )
+        return pd.DataFrame(offers), pd.DataFrame({"Variant": [contest_variant]})
+
+    monkeypatch.setattr("sportstradamus.books.get_ud", dict)
+    monkeypatch.setattr("sportstradamus.books.get_sleeper", dict)
     monkeypatch.setattr("sportstradamus.prediction.scoring.process_offers", process_offers)
-    monkeypatch.setattr(underdog_pickem, "_parlays_per_variant", lambda *a: {})
+    monkeypatch.setattr("sportstradamus.blend.ev_stamp.price_curves", price_curves)
+    monkeypatch.setattr("sportstradamus.prediction.correlation.find_correlation", find_correlation)
 
-    _, offers_df = underdog_pickem.live_load(ledger._SHARED_CONFIG, platform, {})
-    return offers_df
+    return underdog_pickem.live_load(ledger._SHARED_CONFIG, {})
 
 
-def test_live_load_scores_under_its_own_run_stamp(monkeypatch) -> None:
+def test_live_load_scores_both_platforms_and_their_curves_under_its_own_run_stamp(
+    monkeypatch,
+) -> None:
     """The scoring loop prices the books' quotes as of a run stamp and takes no default
-    for it. ``live_load`` is a scoring run of its own, so it hands over the time it runs,
-    in the tz-naive UTC every other stamp uses."""
-    stamps: list = []
+    for it, and the curves read the simulation's legs kept under it. ``live_load`` is a
+    scoring run of its own, so it hands both platforms and the curves the time it runs, in
+    the tz-naive UTC every other stamp uses."""
+    log: dict[str, list] = {}
     before = pd.Timestamp.now("UTC").tz_localize(None)
 
-    _live_load_offers(monkeypatch, "Underdog", boost=UNDERDOG_BOOST_BASELINE, stamps=stamps)
+    _live_load(monkeypatch, log=log)
 
-    (stamp,) = stamps
+    (stamp,) = {scored_at for _, scored_at in log["scored"]}
+    assert [platform for platform, _ in log["scored"]] == list(ledger._PLATFORMS)
+    assert [scored_at for scored_at, _ in log["curves"]] == [stamp]
     assert stamp.tzinfo is None
     assert before <= stamp <= pd.Timestamp.now("UTC").tz_localize(None)
 
 
+def test_live_load_searches_each_variant_once_on_records_priced_off_both_platforms_curves(
+    monkeypatch,
+) -> None:
+    """One curve per player-market over both apps' lines, drawn before either search: every
+    variant's search reads the records it repriced, and runs once."""
+    log: dict[str, list] = {}
+
+    boards = _live_load(monkeypatch, log=log)
+
+    (curves,) = log["curves"]
+    assert list(curves[1]) == list(ledger._PLATFORMS)
+    variants = ledger._SHARED_CONFIG.contest_variants
+    assert [(platform, variant) for platform, variant, _ in log["searched"]] == [
+        (platform, variant) for platform in ledger._PLATFORMS for variant in variants
+    ]
+    for platform, _, records in log["searched"]:
+        assert records == curves[1][platform]
+        assert [record["Fit Prob"] for record in records] == [0.5]
+    for parlay_dfs, _ in boards.values():
+        assert {variant: df["Variant"].tolist() for variant, df in parlay_dfs.items()} == {
+            variant: [variant] for variant in variants
+        }
+
+
 def test_live_load_stamps_platform_on_offers(monkeypatch) -> None:
     """``live_load`` is the ledger's only offers source, and ``build_leg`` /
-    Sleeper flex pricing read ``Platform`` — a column ``process_offers`` never
+    Sleeper flex pricing read ``Platform`` — a column the search never
     stamps (prophecize adds it to its own copies in prediction/cli.py). The
     fake ``live_load``s elsewhere in the suite include the column in their
     fixtures, which is exactly how the missing stamp shipped unnoticed."""
-    offers_df = _live_load_offers(monkeypatch, "Underdog", boost=UNDERDOG_BOOST_BASELINE)
+    boards = _live_load(monkeypatch)
 
-    assert (offers_df["Platform"] == "Underdog").all()
+    for platform in ledger._PLATFORMS:
+        _, offers_df = boards[platform]
+        assert offers_df["Platform"].tolist() == [platform]
 
 
 def test_live_load_returns_the_raw_pick_multiplier(monkeypatch) -> None:
@@ -491,10 +552,13 @@ def test_live_load_returns_the_raw_pick_multiplier(monkeypatch) -> None:
     leaves Sleeper's alone. The cross-game builder prices on this frame and the
     committed record stores its legs, so both need the multiplier the platform
     quotes: an even pick comes back as exactly 1.0."""
-    even_pick = _live_load_offers(monkeypatch, "Underdog", boost=UNDERDOG_BOOST_BASELINE)
-    discounted = _live_load_offers(monkeypatch, "Underdog", boost=0.87 * UNDERDOG_BOOST_BASELINE)
-    sleeper = _live_load_offers(monkeypatch, "Sleeper", boost=1.9)
+    moved = _even_picks()
+    moved["Underdog"][0]["Boost"] *= 0.87
+    moved["Sleeper"][0]["Boost"] = 1.9
 
-    assert even_pick["Boost"].tolist() == [1.0]
-    assert discounted["Boost"].tolist() == pytest.approx([0.87])
-    assert sleeper["Boost"].tolist() == [1.9]
+    even_pick = _live_load(monkeypatch)
+    discounted = _live_load(monkeypatch, moved)
+
+    assert even_pick["Underdog"][1]["Boost"].tolist() == [1.0]
+    assert discounted["Underdog"][1]["Boost"].tolist() == pytest.approx([0.87])
+    assert discounted["Sleeper"][1]["Boost"].tolist() == [1.9]

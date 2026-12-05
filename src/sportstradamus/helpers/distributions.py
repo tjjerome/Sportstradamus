@@ -754,8 +754,7 @@ def predictive_cdf(
     family it is the mean of ``predictive_cdf`` at its ``high`` and ``low`` step points. As in
     ``get_odds`` only ZINB, SkewNormal and ZAGamma take the gate. ``get_odds`` adds the gate to
     its CDF at every point; here it is an atom at 0, the same at every ``x >= 0`` and so at
-    every line, which keeps the distribution proper for the fit's (``blend.fit_curve``) bins
-    below 0.
+    every line, which keeps the distribution proper at every ``x``.
 
     Args:
         x: The points, any shape.

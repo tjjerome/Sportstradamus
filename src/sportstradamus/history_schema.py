@@ -127,7 +127,10 @@ DECISION_COLS = [
     "Sim Prob",
     # The simulation's mean of the player's stat over the games he plays; NaN where Sim Prob is.
     "Sim Mean",
-    # The fitted chance that the Bet side wins (live_fit.score); NaN when that side is unposted.
+    # The EV fit's chance that the Bet side wins at this offer alone (live_fit.score): the control.
+    "Offer Fit Prob",
+    # The chance that the Bet side wins: its player-market's one curve (blend/fit_curve) read at
+    # the line, else Offer Fit Prob where no curve is drawn; NaN when that side is unposted.
     "Fit Prob",
     # The one-sided 95 % lower bound on Fit Prob.
     "Fit Prob Low",
@@ -139,9 +142,10 @@ DECISION_COLS = [
     "Book Share",
     # The simulation's share; the three sum to 1.
     "Sim Share",
-    # The mean of the fit's distribution (blend/fit_curve): the board's Projection; NaN where no
-    # curve meets Fit Prob.
+    # The mean of the player-market's one curve (blend/fit_curve); NaN where no curve is drawn.
     "Fit Mean",
+    # The median of that curve, the board's Projection; NaN where Fit Mean is.
+    "Fit Median",
     # True on the rows the board called picks: per platform, league, game date and pick kind,
     # the players with the highest EV, each at their highest-EV offer (live_fit.picks).
     "Pick",

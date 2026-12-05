@@ -163,11 +163,14 @@ def test_team_total_text_with_delta():
     assert _team_total_text(None, strip) == "team total N/A"
 
 
-def test_win_prob_text_from_ml_fav_prob():
-    assert _win_prob_text({"ml_fav_prob": 0.64}) == "64% win prob"
-    # NaN prob (no moneyline) and a missing strip both degrade to N/A, not a crash.
-    assert _win_prob_text({"ml_fav_prob": float("nan")}) == "win prob N/A"
-    assert _win_prob_text(None) == "win prob N/A"
+def test_win_prob_text_names_the_players_own_team_and_its_moneyline_chance():
+    """The strip once printed the game favourite's chance unlabelled, so a Miami player's
+    dialog read "90% win prob" off Denver's moneyline. It reads the row's own team now,
+    escaped, since the strip is raw HTML."""
+    assert _win_prob_text(_offer(Team="MIA", Moneyline=0.1)) == "MIA 10% win prob"
+    assert _win_prob_text(_offer(Team="A&M", Moneyline=0.55)) == "A&amp;M 55% win prob"
+    # No book quoted the moneyline.
+    assert _win_prob_text(_offer(Team="MIA", Moneyline=float("nan"))) == "win prob N/A"
 
 
 def _detail(row, filtered):  # an AppTest script body: it runs without this module's imports

@@ -88,7 +88,6 @@ def test_build_game_context_two_team_game():
     assert row["game_total"] == 238.0
     assert row["spread"] == 2.0
     assert row["fav_team"] == "BOS"
-    assert row["ml_fav_prob"] == 0.74
     assert round(row["ml_margin"], 2) == 0.24
     assert row["n_offers"] == 3
     # 1 game (< 4) ⇒ baseline = 2 × 111.667 ≈ 223.33; ratio ≈ 1.066 ⇒ shootout band,
@@ -333,7 +332,7 @@ def test_build_game_context_unquoted_game_reads_even_not_coinflip():
     row = build_game_context(offers, {"MLB": 4.671}).iloc[0]
     assert row["shape"] == "even"
     assert row["fav_team"] is None
-    assert pd.isna(row["ml_fav_prob"]) and pd.isna(row["ml_margin"])
+    assert pd.isna(row["ml_margin"])
     assert pd.isna(row["game_total"]) and pd.isna(row["total_ratio"])
 
 
@@ -347,7 +346,6 @@ def test_build_game_context_empty_safe():
         "spread",
         "fav_team",
         "home_team",
-        "ml_fav_prob",
         "ml_margin",
         "total_ratio",
         "baseline_total",

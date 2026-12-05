@@ -124,11 +124,11 @@ _PRICING_BY_PLATFORM = {
 
 
 def _fake_live_load(
-    config: PickemConfig, platform: str, stats: dict
-) -> tuple[dict[str, pd.DataFrame], pd.DataFrame]:
+    config: PickemConfig, stats: dict
+) -> dict[str, tuple[dict[str, pd.DataFrame], pd.DataFrame]]:
     """Stand-in for the real ``live_load``: no scrape, no correlation search.
 
-    Returns one same-game ``power`` parlay so ``construct_entries`` has
+    Returns, for each platform, one same-game ``power`` parlay so ``construct_entries`` has
     something to rank, plus a real ``offers_df`` for
     ``_ledger_cross_game.build_cross_game_candidates`` to beam-search over.
 
@@ -142,25 +142,27 @@ def _fake_live_load(
     swamps the other's). Splitting which persona favors which platform makes
     both platforms committed by construction, not RNG luck.
     """
-    ev, boost = _PRICING_BY_PLATFORM[platform]
-    player = f"{platform} Same-Game Player"
-    row = {
-        "League": _LEAGUE_BY_PLATFORM[platform],
-        "Date": DATE.isoformat(),
-        "Game": "BOS/LAL",
-        "Bet Size": 2,
-        "Boost": boost,
-        "Boost Pairs": (1.0,),
-        "EV": ev,
-        "Leg 1": f"{player} Over 22.5 points - 60.0%, 3.0x",
-        "Leg 2": f"{platform} Second Leg Over 10.5 rebounds - 58.0%, 3.0x",
-        "legs": [
-            _canonical_leg(player, platform, _LEAGUE_BY_PLATFORM[platform]),
-            _canonical_leg(f"{platform} Second Leg", platform, _LEAGUE_BY_PLATFORM[platform]),
-        ],
-    }
-    parlay_dfs = {"power": pd.DataFrame([row]), "flex": pd.DataFrame()}
-    return parlay_dfs, _offers_df(platform)
+    boards = {}
+    for platform, (ev, boost) in _PRICING_BY_PLATFORM.items():
+        player = f"{platform} Same-Game Player"
+        row = {
+            "League": _LEAGUE_BY_PLATFORM[platform],
+            "Date": DATE.isoformat(),
+            "Game": "BOS/LAL",
+            "Bet Size": 2,
+            "Boost": boost,
+            "Boost Pairs": (1.0,),
+            "EV": ev,
+            "Leg 1": f"{player} Over 22.5 points - 60.0%, 3.0x",
+            "Leg 2": f"{platform} Second Leg Over 10.5 rebounds - 58.0%, 3.0x",
+            "legs": [
+                _canonical_leg(player, platform, _LEAGUE_BY_PLATFORM[platform]),
+                _canonical_leg(f"{platform} Second Leg", platform, _LEAGUE_BY_PLATFORM[platform]),
+            ],
+        }
+        parlay_dfs = {"power": pd.DataFrame([row]), "flex": pd.DataFrame()}
+        boards[platform] = parlay_dfs, _offers_df(platform)
+    return boards
 
 
 @pytest.fixture
