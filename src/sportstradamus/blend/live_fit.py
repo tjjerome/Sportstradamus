@@ -93,8 +93,9 @@ BAND_COLS: list[str] = ["band", "n_legs", "says", "paid", "paid_lo", "paid_hi"]
 
 _GROUP = ["League", "Platform", "Lone", "Book Class", "Market Level"]
 _SLATE = ["League", "Date", "Platform"]
-# Probabilities are clipped this far inside (0, 1) before the logit.
-_PROB_EPS = 1e-3
+# Probabilities are clipped this far inside (0, 1) before the logit, and before the log in the
+# pillar scorecard's log loss (``pillar_scores``).
+PROB_EPS = 1e-3
 # Floor on a regressor's mean square, so a near-constant column keeps a finite prior.
 _MIN_MEAN_SQUARE = 1e-6
 _NEWTON_MAX_ITER = 60
@@ -102,7 +103,7 @@ _NEWTON_TOL = 1e-8
 
 
 def _logit(prob) -> np.ndarray:
-    return logit(np.clip(np.asarray(prob, dtype=float), _PROB_EPS, 1 - _PROB_EPS))
+    return logit(np.clip(np.asarray(prob, dtype=float), PROB_EPS, 1 - PROB_EPS))
 
 
 def pick_kind(offers: pd.DataFrame) -> np.ndarray:

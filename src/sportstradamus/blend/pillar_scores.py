@@ -53,9 +53,6 @@ CAL_BIN_EDGES = np.linspace(0, 1, 11)
 # Whole-game-date resamples behind each interval, as many as ``ship priced`` draws: a 90-day
 # window's cells read in ~13 s at 500, ~50 s at the gates' 2,000.
 N_RESAMPLES = 500
-# Chances are clipped this far inside (0, 1) before the log, as the EV fit clips them before
-# its logit: a sure price that missed costs a finite loss.
-_PROB_EPS = 1e-3
 
 
 def _priced(settled: pd.DataFrame) -> dict[str, np.ndarray]:
@@ -67,7 +64,8 @@ def _priced(settled: pd.DataFrame) -> dict[str, np.ndarray]:
 
 
 def _log_loss(prob: np.ndarray, hit: np.ndarray) -> np.ndarray:
-    chance = np.clip(prob, _PROB_EPS, 1 - _PROB_EPS)
+    # Clipped as the fit's logit is, so a sure price that missed costs a finite loss.
+    chance = np.clip(prob, live_fit.PROB_EPS, 1 - live_fit.PROB_EPS)
     return -np.log(np.where(hit, chance, 1 - chance))
 
 
@@ -122,9 +120,9 @@ def scores(settled: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
     of the side. The probability metrics read the rows the app priced too, the mean error those
     holding the pillar's mean and ``Actual``:
 
-    - ``brier``, ``log_loss`` (nats, chances clipped ``_PROB_EPS`` inside (0, 1)): ``score`` is
-      the pillar's mean loss and ``app_score`` the app's; ``estimate`` is the mean of the
-      app's loss less the pillar's, positive when the pillar is the better price.
+    - ``brier``, ``log_loss`` (nats, chances clipped ``live_fit.PROB_EPS`` inside (0, 1)):
+      ``score`` is the pillar's mean loss and ``app_score`` the app's; ``estimate`` is the mean
+      of the app's loss less the pillar's, positive when the pillar is the better price.
     - ``bias``: ``score`` is the pillar's mean chance and ``app_score`` the app's; ``estimate``
       is the mean of chance less hit, positive when the pillar reads high.
     - ``mean_error``: ``score`` is the mean absolute error of the pillar's mean against
