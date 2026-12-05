@@ -23,8 +23,9 @@ from sportstradamus.simulation import gates, render
 from sportstradamus.simulation.football import walk as football_walk
 
 # Each league's validation module: ``walk`` (its past games replayed), ``played`` (what
-# happened in a stored game), ``MARKS`` (its yes-or-no readings of a score) and
-# ``SCORED_SINCE`` (the first day a validation scores unless told otherwise).
+# happened in a stored game), ``MARKS`` (its yes-or-no readings of a score),
+# ``SCORED_SINCE`` (the first day a validation scores unless told otherwise) and
+# ``TEAM_RATES`` (the team metrics ``health`` reads off a replay's boxes).
 WALKS = {"NFL": football_walk}
 DAY = click.DateTime(["%Y-%m-%d"])
 # The columns of ``gates.summarize`` a table shows, under the headers it shows them by.

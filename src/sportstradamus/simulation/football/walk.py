@@ -39,6 +39,16 @@ MARKS = {
     "by 7": lambda score: np.abs(score[:, 1] - score[:, 0]) == 7,
     "tied": lambda score: score[:, 1] == score[:, 0],
 }
+# The team metrics the health check holds the simulation to, as the box stats summed over
+# the numerator and over the denominator; an empty denominator counts team games.
+TEAM_RATES = {
+    "yards per carry": (("rushing yards",), ("carries",)),
+    "completion rate": (("completions",), ("attempts",)),
+    "yards per attempt": (("passing yards",), ("attempts",)),
+    "sack rate": (("sacks taken",), ("attempts", "sacks taken")),
+    "pass share": (("attempts", "sacks taken"), ("attempts", "sacks taken", "carries")),
+    "plays per team game": (("attempts", "sacks taken", "carries"), ()),
+}
 _STATS = list(plays.STATS)
 
 
