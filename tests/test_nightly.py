@@ -5,13 +5,16 @@ from __future__ import annotations
 import json
 import math
 from datetime import datetime, timedelta
+from unittest.mock import MagicMock
 
 import numpy as np
 import pandas as pd
 import pytest
+from click.testing import CliRunner
 
 from sportstradamus import nightly, plays
-from sportstradamus.blend import live_fit
+from sportstradamus.blend import live_fit, pillar_scores
+from sportstradamus.helpers.io import read_parquet_safe
 from sportstradamus.nightly import (
     _MIN_BETS_FOR_PRECISION,
     LIVE_METRICS_COLUMNS,
@@ -19,6 +22,7 @@ from sportstradamus.nightly import (
     _compute_live_metrics,
     _precompute_calibration,
     _precompute_live_fit,
+    _precompute_pillar_scores,
     _precompute_play_record,
     _precompute_realized_by_side,
     _profit_sim_kelly_yield,
@@ -508,6 +512,127 @@ def test_precompute_live_fit_fits_the_registered_model_changes(tmp_path, monkeyp
     earned = pd.read_parquet(path).set_index("league")["w_model_change"]
     assert np.isfinite(earned["NBA"])
     assert earned[["NFL", "WNBA"]].isna().all()
+
+
+@pytest.mark.usefixtures("blank_consensus")
+def test_precompute_live_fit_hands_back_the_settled_window_it_fitted_on(tmp_path, monkeypatch):
+    path = tmp_path / "live_fit.parquet"
+    now = datetime.now()
+    history = _even_pick_history(now)
+    stale = (now - timedelta(days=live_fit.FIT_WINDOW_DAYS + 1)).strftime("%Y-%m-%d")
+    history.loc[history.index[:60], "Date"] = stale
+    monkeypatch.setattr(nightly, "LIVE_FIT_PATH", path)
+    monkeypatch.setattr(nightly, "Archive", _EmptyLadder)
+    monkeypatch.setattr(nightly, "write_history", lambda history: None)
+
+    recent = _precompute_live_fit(history, {})
+
+    # The window the fit read, cut from the history the books' price was filled into.
+    assert recent["Book Class"].eq("C").all()
+    assert recent["Date"].gt(stale).all()
+    assert len(recent) < len(settled_offers(history))
+    assert len(recent) == pd.read_parquet(path)["n_legs"].sum()
+
+
+def _priced_window(n_dates: int = 8) -> pd.DataFrame:
+    """Settled even picks of two leagues over ``n_dates`` game dates, every pillar pricing each."""
+    rng = np.random.default_rng(2026)
+    n_sides = 2 * n_dates
+    chances, means = zip(*pillar_scores.PILLARS.values(), strict=True)
+    return pd.DataFrame(
+        {
+            "League": ["NBA", "NHL"] * n_dates,
+            "Market": ["PTS", "shots"] * n_dates,
+            "Date": [f"2026-11-{day:02d}" for day in range(1, n_dates + 1) for _ in range(2)],
+            "Platform": "Underdog",
+            "Market Level": "player",
+            "Book Class": "A",
+            "Payout Over": 1.83,
+            "Payout Under": 1.83,
+            "Bet": "Over",
+            "Hit": rng.random(n_sides) < 0.5,
+            "Line": 20.5,
+            "Actual": rng.normal(20.5, 4.0, n_sides),
+            "Model Version": "v1",
+            **{column: rng.uniform(0.3, 0.7, n_sides) for column in chances},
+            **{column: rng.normal(20.5, 2.0, n_sides) for column in means},
+        }
+    )
+
+
+def test_precompute_pillar_scores_writes_the_scorecard_and_its_calibration(tmp_path, monkeypatch):
+    scores_path = tmp_path / "pillar_scores.parquet"
+    bins_path = tmp_path / "pillar_calibration.parquet"
+    monkeypatch.setattr(nightly, "PILLAR_SCORES_PATH", scores_path)
+    monkeypatch.setattr(nightly, "PILLAR_CALIBRATION_PATH", bins_path)
+    window = _priced_window()
+
+    _precompute_pillar_scores(window)
+
+    scores, bins = pd.read_parquet(scores_path), pd.read_parquet(bins_path)
+    assert list(scores.columns) == pillar_scores.SCORE_COLS
+    assert list(bins.columns) == pillar_scores.CALIBRATION_COLS
+    assert set(scores["pillar"]) == set(bins["pillar"]) == set(pillar_scores.PILLARS)
+    # Seeded: a rerun on the same window prints the same bounds.
+    seeded = np.random.default_rng(nightly._PILLAR_SCORES_SEED)
+    pd.testing.assert_frame_equal(scores, pillar_scores.scores(window, seeded))
+    pd.testing.assert_frame_equal(bins, pillar_scores.calibration(window))
+
+
+def test_precompute_pillar_scores_writes_empty_tables_for_a_window_with_no_settled_side(
+    tmp_path, monkeypatch
+):
+    scores_path = tmp_path / "pillar_scores.parquet"
+    bins_path = tmp_path / "pillar_calibration.parquet"
+    monkeypatch.setattr(nightly, "PILLAR_SCORES_PATH", scores_path)
+    monkeypatch.setattr(nightly, "PILLAR_CALIBRATION_PATH", bins_path)
+
+    _precompute_pillar_scores(_priced_window().iloc[:0])
+
+    scores, bins = read_parquet_safe(scores_path), read_parquet_safe(bins_path)
+    assert scores.empty
+    assert list(scores.columns) == pillar_scores.SCORE_COLS
+    assert bins.empty
+    assert list(bins.columns) == pillar_scores.CALIBRATION_COLS
+
+
+def test_reflect_grades_the_pillars_last_on_the_window_the_fit_read(monkeypatch):
+    history, stats = pd.DataFrame({"League": ["NFL"]}), {"NFL": "the league's stats"}
+    window = pd.DataFrame({"League": ["NFL"], "Hit": [True]})
+    for step in (
+        "_resolve_parlays",
+        "_resolve_user_slips",
+        "_resolve_ledger",
+        "_write_resolve_meta",
+        "_atomic_write_parquet",
+        "_warn_calibration_divergence",
+        "_precompute_realized_by_side",
+        "_precompute_live_gap",
+        "_precompute_profit_sim",
+        "_precompute_calibration",
+        "_precompute_play_record",
+        "_refit_book_consensus",
+    ):
+        monkeypatch.setattr(nightly, step, MagicMock(return_value=0))
+    monkeypatch.setattr(nightly, "_load_league_stats", lambda league, skip_update: stats)
+    monkeypatch.setattr(nightly, "_resolve_and_clv_history", lambda stats: (history, 0))
+    monkeypatch.setattr(nightly, "_compute_live_metrics", lambda history: pd.DataFrame())
+    monkeypatch.setattr(nightly, "fold_overlay", lambda: {"pairs": 0, "rakes": 0})
+    monkeypatch.setattr(nightly, "Archive", lambda: "the archive")
+    steps = MagicMock()
+    steps.fit.return_value = window
+    monkeypatch.setattr(nightly.simulation, "update", steps.store)
+    monkeypatch.setattr(nightly, "_precompute_live_fit", steps.fit)
+    monkeypatch.setattr(nightly.pair_links, "update", steps.links)
+    monkeypatch.setattr(nightly.simulation, "prewarm", steps.prewarm)
+    monkeypatch.setattr(nightly, "_precompute_pillar_scores", steps.scores)
+
+    result = CliRunner().invoke(nightly.run)
+
+    assert result.exit_code == 0, result.output
+    # Newest last: a failure in the scorecard costs the night no other output.
+    assert [step[0] for step in steps.mock_calls] == ["store", "fit", "links", "prewarm", "scores"]
+    steps.scores.assert_called_once_with(window)
 
 
 def test_precompute_calibration_writes_the_realized_summary(tmp_path, monkeypatch):

@@ -438,6 +438,7 @@ def test_reflect_collects_the_links_last_unless_it_skips_updates(monkeypatch, sk
     monkeypatch.setattr(nightly, "Archive", lambda: None)
     monkeypatch.setattr(nightly.simulation, "update", lambda stats: None)
     monkeypatch.setattr(nightly.simulation, "prewarm", lambda stats, archive, now: None)
+    monkeypatch.setattr(nightly, "_precompute_pillar_scores", lambda recent: None)
 
     nightly.run.callback(league=None, skip_update=skip_update, history_only=False, log_level="INFO")
 

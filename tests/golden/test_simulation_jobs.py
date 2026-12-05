@@ -68,6 +68,7 @@ def test_reflect_stores_the_nights_games_before_the_fit_and_pre_warms_last(flags
         "_precompute_calibration",
         "_precompute_play_record",
         "_refit_book_consensus",
+        "_precompute_pillar_scores",
     ):
         monkeypatch.setattr(nightly, step, MagicMock(return_value=0))
     monkeypatch.setattr(nightly, "_load_league_stats", lambda league, skip_update: stats)

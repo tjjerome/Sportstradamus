@@ -10,8 +10,8 @@ Runs after games finish to:
 7. Persist the realized-by-side, live-gap, profit-sim and calibration summaries; fold the
    modifier overlay; write the money table
 8. Last: store the night's games for the simulation, stamp the books' same-line price and
-   the simulation's on history rows no scoring run stamped, write the EV fit's table, and
-   simulate the games of the days ahead
+   the simulation's on history rows no scoring run stamped, write the EV fit's table,
+   simulate the games of the days ahead, and grade each pillar on the window the fit read
 
 Cron runs it through ``scripts/run_job.sh reflect``; the schedule is in
 ``docs/OPERATIONS.md``.
@@ -21,6 +21,7 @@ import importlib.resources as pkg_resources
 import json
 from datetime import UTC, date, datetime
 from pathlib import Path
+from time import perf_counter
 
 import click
 import numpy as np
@@ -37,7 +38,7 @@ from sportstradamus.analysis import (
     precompute_profit_sim_summary,
     resolve_history,
 )
-from sportstradamus.blend import live_fit
+from sportstradamus.blend import live_fit, pillar_scores
 from sportstradamus.consensus import book_consensus, book_stamp
 from sportstradamus.helpers import Archive, get_logger, model_changes
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
@@ -48,6 +49,8 @@ from sportstradamus.helpers.io import (
     LIVE_GAP_PATH,
     LIVE_METRICS_PATH,
     PARLAY_HIST_PATH,
+    PILLAR_CALIBRATION_PATH,
+    PILLAR_SCORES_PATH,
     PLAY_RECORD_PATH,
     PROFIT_SIM_SUMMARY_PATH,
     REALIZED_BY_SIDE_PATH,
@@ -120,6 +123,8 @@ _LIVE_GAP_DTYPES = {
 }
 # Fixed bootstrap seed: reruns on the same history print the same intervals.
 _LIVE_GAP_SEED = 0
+# Fixed bootstrap seed: reruns on the same window print the same bounds.
+_PILLAR_SCORES_SEED = 0
 # Minimum offers needed in a window before _top_decile_mae returns a value;
 # below this, the top decile would be a single row and the metric is noise.
 _TOP_DECILE_MIN_OFFERS = 10
@@ -500,6 +505,20 @@ def _precompute_live_fit(history, stats):
     logger.info(
         f"EV fit: wrote {len(table)} fits on {table['n_legs'].sum()} legs to {LIVE_FIT_PATH.name}"
     )
+    return recent
+
+
+def _precompute_pillar_scores(recent):
+    start = perf_counter()
+    scores = pillar_scores.scores(recent, np.random.default_rng(_PILLAR_SCORES_SEED))
+    bins = pillar_scores.calibration(recent)
+    _atomic_write_parquet(scores, PILLAR_SCORES_PATH)
+    _atomic_write_parquet(bins, PILLAR_CALIBRATION_PATH)
+    logger.info(
+        f"Pillar scores: wrote {len(scores)} score rows to {PILLAR_SCORES_PATH.name} and "
+        f"{len(bins)} calibration bins to {PILLAR_CALIBRATION_PATH.name} "
+        f"on {len(recent)} legs in {perf_counter() - start:.0f} s"
+    )
 
 
 def _refit_book_consensus(stats):
@@ -560,11 +579,12 @@ def run(league, skip_update, history_only, log_level):
     if not skip_update:
         # Ahead of the fit: its fill of history reads the games stored here.
         simulation.update(stats)
-    _precompute_live_fit(history, stats)
+    recent = _precompute_live_fit(history, stats)
     _refit_book_consensus(stats)
     if not skip_update:
         pair_links.update(stats)
     simulation.prewarm(stats, Archive(), pd.Timestamp.now(tz="UTC").tz_localize(None))
+    _precompute_pillar_scores(recent)
 
 
 def _load_one_league(lg, cls, skip_update):
