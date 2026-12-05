@@ -25,7 +25,6 @@ _FIT_COLS = [
     "Sim Mean",
     "Model Param",
     "Served Skew",
-    "Hist Gate",
     "Book Base Mean",
     "Book Param",
     "Book Skew",

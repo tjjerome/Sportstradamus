@@ -371,7 +371,7 @@ def finalize_records(
     offer_df["Dist"] = dist
     offer_df["CV"] = cv
     offer_df["Gate"] = offer_df.get("Model Gate", np.nan)
-    # Its own name: a "Model Skew" record would reach the snapshot, which keeps that column NaN.
+    # Under the name history and the board keep the served skew by.
     offer_df["Served Skew"] = offer_df.get("Model Skew", np.nan)
     offer_df["Temperature"] = temperature
     offer_df["Disp Cal"] = dispersion_cal

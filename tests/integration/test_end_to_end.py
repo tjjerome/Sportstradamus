@@ -339,6 +339,8 @@ def _stub_prophecize_writers(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]
     monkeypatch.setattr(prediction_cli, "write_current_game_corr", calls["corr"].append)
     monkeypatch.setattr(prediction_cli, "write_current_game_context", calls["context"].append)
     monkeypatch.setattr(prediction_cli, "write_current_game_stories", calls["stories"].append)
+    # A fresh file the protected-files restore would not take back out of data/runtime.
+    monkeypatch.setattr(prediction_cli, "write_current_sim_legs", lambda legs, offers: None)
 
     # Skip writing prediction history to data/history.dat.
     def _noop_write(_df, **_kwargs):

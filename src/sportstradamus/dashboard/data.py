@@ -227,7 +227,6 @@ _OFFER_DEFAULTS = {
             "Sim Mean",
             "Model Param",
             "Served Skew",
-            "Hist Gate",
             "Book Base Mean",
             "Book Param",
             "Book Skew",
