@@ -215,8 +215,13 @@ ending a week earlier is past it the same way too, `developer`.
 | The same at the middle half | .08 and 2.5, `watch` at most | 60 games |
 | Team yards a carry, completion rate, yards an attempt, sack rate, pass share and plays: simulated over real, less 1 | .05 and 3 (provisional) | 60 games |
 
-A window also needs rows of two game dates, or it reads `waiting`. The posted Brier score against the books', the posted mean error, and the engine's own team
-totals against the books' are shown as information.
+A window also needs rows of two game dates, or it reads `waiting`. The posted Brier score
+against the books', the posted mean error, and the engine's own team totals against the
+books' are shown as information. Judged each week over the walk of record (§8.2), which
+holds no team boxes, these limits asked for a developer on the over-forecast of rushing
+yards in 2025 and 2026, on the narrow ranges of carries and the yardage markets built on
+them (§8.6), and once on receptions in the 2025 playoffs; the game checks never passed
+`watch`.
 
 **Plumbing** (`plumbing.py`) judges the machinery:
 
