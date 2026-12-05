@@ -136,6 +136,13 @@ INJURY_CAPTURE_DIR = _RUNTIME_DIR / "injuries"
 # Each upcoming game's simulated games, "{LEAGUE}/{YYYY-MM-DD}/{AWAY}@{HOME}.npz", kept until
 # the game's date passes (simulation/store.py). The dashboard never reads them.
 SIM_DRAWS_DIR = _RUNTIME_DIR / "sim_draws"
+# The simulation's record of itself (docs/simulation.md): each step that failed (the last 90
+# days), the settings each weekly refit chose, the finished games replayed on the table then
+# serving, and the health checks of the last night, which Lab Diagnostics draws.
+SIM_FAILURES_PATH = _RUNTIME_DIR / "sim_failures.parquet"
+SIM_FITS_PATH = _RUNTIME_DIR / "sim_fits.parquet"
+SIM_REPLAY_DIR = _RUNTIME_DIR / "sim_replay"
+SIM_HEALTH_PATH = _RUNTIME_DIR / "sim_health.parquet"
 
 # Root for trained model pickles. model_pickle_path builds the per-cell path
 # from this root; prune_model_pickle deletes a withheld cell's.
