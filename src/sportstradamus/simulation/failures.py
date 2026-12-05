@@ -53,6 +53,7 @@ def _record(step: Callable, code: str, failure: Exception) -> None:
         record = pd.concat([read_parquet_safe(SIM_FAILURES_PATH), row], ignore_index=True)
         recent = record[record["time"] >= now - pd.Timedelta(days=RECORD_DAYS)]
         _atomic_write_parquet(recent, SIM_FAILURES_PATH)
-    except OSError:
-        # The record must cost the board nothing either.
+    except (OSError, ValueError):
+        # The record must cost the board nothing either, and pyarrow raises a ValueError on
+        # a file it cannot parse.
         logger.exception(f"[{code}] simulation failure not recorded")

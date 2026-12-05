@@ -85,3 +85,12 @@ def test_a_record_that_cannot_be_written_costs_the_run_nothing(tmp_path, monkeyp
 
     assert "[NFL] simulation failed in _stamp_league" in caplog.text
     assert "[NFL] simulation failure not recorded" in caplog.text
+
+
+def test_a_record_that_cannot_be_read_costs_the_run_nothing(record, caplog):
+    record.write_bytes(b"not a parquet file")
+
+    with caplog.at_level(logging.WARNING, logger="log"):
+        assert failures.guarded(_stamp_league, "NFL", "offers") is None
+
+    assert "[NFL] simulation failure not recorded" in caplog.text
