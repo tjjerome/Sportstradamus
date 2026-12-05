@@ -51,6 +51,8 @@ FIT_YEARS = 3
 # Latest games with a closing line the home edge and the book weight are fitted on; each
 # costs a pilot run.
 BOOK_FIT_GAMES = 256
+# The weekday, Monday 0, a week's refit falls due: Wednesday, once Monday night's game is in.
+REFIT_WEEKDAY = 2
 # Open-Meteo calls a refit may spend on the weather history: about three weeks of games, and
 # little beside the free tier's day, which the box's per-run capture draws on too.
 REFIT_WEATHER_COST = 200
@@ -90,6 +92,35 @@ def update(stat_data: Stats) -> int:
     season = int(stat_data.gamelog["season"].max())
     usage.update(season)
     return season
+
+
+def due(stat_data: Stats, now: pd.Timestamp) -> str | None:
+    """Why the weekly table wants a refit.
+
+    It does where there is none, where its layout is not this code's, and each week: where
+    it was fitted before the latest ``REFIT_WEEKDAY`` 00:00 UTC and the period store holds a
+    game after its ``through``.
+
+    Args:
+        stat_data: The league's ``Stats``, its gamelog loaded.
+        now: Naive UTC.
+
+    Returns:
+        The reason, or None while the table stands.
+    """
+    table = _read_json(TABLE_PATH, None)
+    if table is None:
+        return "no table yet"
+    fitted = table["fitted"]
+    if fitted.get("layout") != TABLE_LAYOUT:
+        return f"its layout is {fitted.get('layout')}, this code's {TABLE_LAYOUT}"
+    week = now.normalize() - pd.Timedelta(days=(now.weekday() - REFIT_WEEKDAY) % 7)
+    if pd.Timestamp(fitted["fitted_at"]) >= week:
+        return None
+    newest = load_history(*usage.read_store(), stat_data.gamelog).players["game_date"].max()
+    if newest <= pd.Timestamp(fitted["through"]):
+        return None
+    return f"games through {newest:%Y-%m-%d} have come in, its fit read to {fitted['through']}"
 
 
 def refit(stat_data: Stats) -> None:

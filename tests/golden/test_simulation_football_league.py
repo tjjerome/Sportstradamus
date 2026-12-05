@@ -334,6 +334,51 @@ def test_refit_refuses_pilots_that_miss_the_books_game_totals_by_too_much(
     assert held_table()["fitted"]["own_miss"] == pytest.approx(miss)
 
 
+@pytest.fixture
+def period_store(nflverse, monkeypatch):
+    """The made-up season, stored.
+
+    Returns:
+        The ``Stats`` it reads back under.
+    """
+    monkeypatch.setattr(usage, "FIRST_SEASON", 2026)
+    usage.update(2026)
+    return SimpleNamespace(gamelog=gamelog())
+
+
+def test_a_refit_is_due_without_a_table_or_one_of_this_codes_layout(nflverse):
+    now = pd.Timestamp("2026-11-24 12:00")
+    # Neither reads a game, so a Stats with no gamelog answers.
+    assert league.due(SimpleNamespace(), now) == "no table yet"
+    fitted = {"through": "2026-11-22", "fitted_at": "2026-11-24T11:00:00"}
+    for layout in ({}, {"layout": league.TABLE_LAYOUT - 1}):
+        hold(**fitted, **layout)
+        assert "layout" in league.due(SimpleNamespace(), now)
+
+
+# 2026-11-25 is a Wednesday, and the made-up season's last game is of Sunday the 22nd.
+@pytest.mark.parametrize(
+    "fitted_at, through, now, due",
+    [
+        ("2026-11-19T09:00:00", "2026-11-15", "2026-11-24 23:59:59", False),
+        ("2026-11-19T09:00:00", "2026-11-15", "2026-11-25 00:00:00", True),
+        ("2026-11-24T23:59:59", "2026-11-15", "2026-11-25 00:00:00", True),
+        ("2026-11-25T00:00:00", "2026-11-15", "2026-12-01 23:59:59", False),
+        ("2026-11-19T09:00:00", "2026-11-22", "2026-11-25 00:00:00", False),
+    ],
+    ids=["same-week", "next-wednesday", "fitted-tuesday", "fitted-wednesday", "no-new-game"],
+)
+def test_a_refit_is_due_each_week_that_brought_games_after_the_tables(
+    fitted_at, through, now, due, period_store
+):
+    hold(layout=league.TABLE_LAYOUT, fitted_at=fitted_at, through=through)
+
+    reason = league.due(period_store, pd.Timestamp(now))
+
+    assert (reason is not None) == due
+    assert reason is None or "2026-11-22" in reason
+
+
 def test_play_shares_count_who_played_by_status_and_unlisted_by_games_since_his_last():
     # Seven weeks of one team. For the fifth, two regulars and a reserve are questionable and
     # only the first regular plays; a third regular is doubtful and sits. The rest of each
