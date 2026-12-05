@@ -48,7 +48,11 @@ def stats() -> StatsNFL:
 
 
 def games(stat_data: StatsNFL) -> list[Game]:
-    """The season's games as the schedule ``stat_data`` last fetched lists them, played or not."""
+    """The season's games as ``stat_data``'s schedule lists them, played or not."""
+    # Only an update that reached its schedule fetched one: none under ``reflect
+    # --skip-update``, off season, or after an update that failed early.
+    if stat_data.schedule.empty:
+        stat_data.schedule = stat_data.fetch_schedule()
     schedule = stat_data.schedule
     return [
         Game(

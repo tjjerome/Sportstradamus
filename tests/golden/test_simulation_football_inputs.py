@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 
 from sportstradamus.collectors.weather_capture import CAPTURE_DTYPES
@@ -355,11 +356,33 @@ def test_the_seasons_games_are_the_schedules_rows_played_or_not():
     ]
 
 
+def test_a_season_no_update_fetched_is_fetched_once_as_its_games_are_read(monkeypatch):
+    schedule = pl.DataFrame(
+        {
+            "game_id": ["2026_13_LA_SEA"],
+            "season": [2026],
+            "game_type": ["REG"],
+            "gameday": ["2026-12-06"],
+            "gametime": ["13:00"],
+            "away_team": ["LA"],
+            "home_team": ["SEA"],
+        }
+    )
+    fetched = []
+    monkeypatch.setattr(nfl.nflr, "load_schedules", lambda seasons: fetched.append(1) or schedule)
+    # As ``reflect --skip-update`` and an off-season update leave it.
+    stat_data = nfl.StatsNFL()
+
+    first, again = live.games(stat_data), live.games(stat_data)
+
+    assert [(game.game_id, game.away) for game in first] == [("2026_13_LA_SEA", "LAR")]
+    assert again == first and len(fetched) == 1
+
+
 def test_a_schedule_the_fetch_failed_on_lists_no_game(monkeypatch):
     monkeypatch.setattr(nfl.nflr, "load_schedules", lambda seasons: 1 / 0)
-    season = SimpleNamespace(season_start=pd.Timestamp("2026-09-01"))
 
-    assert live.games(SimpleNamespace(schedule=nfl.StatsNFL.fetch_schedule(season))) == []
+    assert live.games(nfl.StatsNFL()) == []
 
 
 def test_a_league_as_of_a_day_holds_the_games_before_it_alone(league):
