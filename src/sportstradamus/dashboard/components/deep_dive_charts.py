@@ -7,8 +7,8 @@ import pandas as pd
 from sportstradamus.dashboard.data import load_gamelog
 from sportstradamus.dashboard.theme import GOLD, GRAY, GREEN, RED
 
-# A value on the line is a push: the stake comes back, so the game is neither an Over nor an
-# Under and both charts draw it in the neutral gray, not a settled side's green or red. The
+# A value on the line is a push: the stake comes back, so it is neither an Over nor an Under and
+# the History and Model charts draw it in the neutral gray, not a settled side's green or red. The
 # split keys off position against the line, so a color legend would be chart junk (mockup rev 3).
 SIDE_COLOR = alt.Color(
     "Side:N",
@@ -17,7 +17,7 @@ SIDE_COLOR = alt.Color(
 )
 
 
-def side(values, line: float) -> np.ndarray:
+def side(values: np.ndarray, line: float) -> np.ndarray:
     """Each value's side of ``line``, the ``SIDE_COLOR`` domain: a value on it pushes."""
     return np.select([values > line, values < line], ["Over", "Under"], "Push")
 

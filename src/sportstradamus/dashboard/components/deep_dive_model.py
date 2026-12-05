@@ -89,7 +89,7 @@ def _pillar_legs(curve: fit_curve.Curve, row: pd.Series) -> dict[str, tuple[np.n
     }
     if row["Model Version"] == BOOK_FALLBACK_VERSION:
         legs["Books"] = legs.pop("Model")
-    return {name: leg for name, leg in legs.items() if leg[0].any()}
+    return {name: (mass, share) for name, (mass, share) in legs.items() if mass.any()}
 
 
 def _chart_frames(
