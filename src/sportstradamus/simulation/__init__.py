@@ -33,6 +33,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.helpers.archive import archive_market
+from sportstradamus.helpers.io import SIM_LEG_KEYS
 from sportstradamus.simulation import store
 from sportstradamus.simulation.football import live as football
 from sportstradamus.simulation.inputs import named_games
@@ -139,7 +140,7 @@ def legs(scored_at: pd.Timestamp) -> pd.DataFrame:
     read = _run(scored_at).legs
     return pd.DataFrame(
         [(*key, *leg) for key, leg in read.items()],
-        columns=["League", "Date", "Player", "Stat", "Values", "Mass"],
+        columns=[*SIM_LEG_KEYS, "Values", "Mass"],
     )
 
 
