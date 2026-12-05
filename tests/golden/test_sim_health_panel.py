@@ -120,8 +120,8 @@ def _setting(setting, group, value, at_bound, refit, league="NFL") -> dict:
 
 
 def _fits() -> pd.DataFrame:
-    """Three refits: the book weight runs to its end in the last, a prior had in the first, and
-    a setting of a later stage is recorded by the last alone.
+    """Three refits: the book weight ran to an end of its range in the last, a prior in the
+    first, and ``recency``, a setting a later stage added, is recorded by the last alone.
     """
     return pd.DataFrame(
         [
@@ -468,7 +468,7 @@ def test_a_chart_of_one_night_or_refit_still_spans_days(monkeypatch, tmp_path):
     for tab, newest in ((at.tabs[1], _TONIGHT), (at.tabs[2], _REFITS[-1])):
         include = _figure(tab)["layout"]["xaxis"]["autorangeoptions"]["include"]
         # Six days back, and a day past the newest point so that it is not cut in half.
-        assert [pd.Timestamp(at) - newest for at in include] == [
+        assert [pd.Timestamp(end) - newest for end in include] == [
             pd.Timedelta(days=-6),
             pd.Timedelta(days=1),
         ]

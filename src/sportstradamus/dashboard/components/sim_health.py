@@ -140,12 +140,12 @@ def _named(row) -> str:
 
     ``row`` is a row of the checks as ``itertuples`` yields it.
     """
-    against = ""
-    if not np.isnan(row.value):
-        shape = "{:+.3f} against a limit of ±{:g}. "
-        if row.family == "plumbing":
-            shape = "{:.3g} against a limit of {:g}. "
-        against = shape.format(row.value, row.limit)
+    if np.isnan(row.value):
+        against = ""
+    elif row.family == "plumbing":
+        against = f"{row.value:.3g} against a limit of {row.limit:g}. "
+    else:
+        against = f"{row.value:+.3f} against a limit of ±{row.limit:g}. "
     return f"- **{_as_text(_check_name(row))}**: {against}{_as_text(row.detail)}"
 
 
