@@ -859,13 +859,13 @@ def _event_player_props(book, market, league, props, odds):
         dist = stat_dist.get(league, {}).get(market_name, "SkewNormal")
         gate = book_gate(league, market_name, dist)
         ev = get_ev(line, price[1], stat_cv[league].get(market_name, 1), dist=dist, gate=gate)
-        # get_ev returns its ceiling (ev_ceiling) when no mean up to it
-        # reproduces the price, so the value is a bound, not a mean — persisting it is how
-        # every 2026-06+ NFL tds row went bad. A gate refuted by a sharp quote is one cause
-        # (population zi 0.78 vs quoted-star unders ~0.42); an ungated family too tight for
-        # an extreme price is another, and both poison training identically. Store a NULL ev
-        # with the shape-free quote instead; the consensus reader None-skips the book. The
-        # DFS path (add_dfs) keeps its pinned clamp semantics — guarded downstream.
+        # get_ev returns its ceiling (ev_ceiling) when no mean up to it reproduces the
+        # price, so the value is a bound, not a mean — persisting it is how every 2026-06+
+        # NFL tds row went bad. A gate refuted by a sharp quote is one cause (population zi
+        # 0.78 vs quoted-star unders ~0.42); an ungated family too tight for an extreme
+        # price is another, and both poison training identically. Store a NULL ev with the
+        # shape-free quote instead; the consensus reader None-skips the book. The DFS path
+        # (add_dfs) keeps its pinned clamp semantics — guarded downstream.
         clamped = ev >= ev_ceiling(line)
         entry["EV"][book["key"]] = None if clamped else ev
         entry["Quotes"][book["key"]] = (line, price[1])
