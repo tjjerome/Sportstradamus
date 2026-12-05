@@ -189,13 +189,15 @@ read-only) or the stored simulations, so a report can run beside any cron job.
 
 - `simulate game LEAGUE AWAY@HOME`: one game's report. The scoreboard gives the mean scores,
   the win chances, the spread and the over/under beside the book's, and the first segment;
-  under it come histograms of margin and total and each team's leaders. `--date` and `--at`
-  (to the minute, UTC) read a game as of a moment, and a played game prints its result
-  beside the projection. `--no-book` shows the engine's own rating. `--stored` reports the
-  simulation the board last read, its age and what it is still worth, and simulates
-  nothing. `--player` lists one player's markets; `--player --market --line` prices a line,
-  and given twice the chance of both legs, straight from the simulated games.
-  `--segment first` prices the first segment, `--seed` shows the simulation's own noise.
+  under it come histograms of the spread and the total, and each team's leaders. The spread's
+  histogram is read for the team the spread line names (the home team on a pick): below zero,
+  that team wins by that much. `--date` and `--at` (to the minute, UTC) read a game as of a
+  moment, and a played game prints its result beside the projection. `--no-book` shows the
+  engine's own rating. `--stored` reports the simulation the board last read, its age and what
+  it is still worth, and simulates nothing. `--player` lists one player's markets;
+  `--player --market --line` prices a line, and given twice the chance of both legs, straight
+  from the simulated games. `--segment first` prices the first segment, `--seed` shows the
+  simulation's own noise.
 - `simulate slate LEAGUE`: one line a game (scores, win chance, over/under against the
   book's, whether it was read off the store) and the leaders of each headline market. A
   leader's `expected` counts the games he sits as nothing; a game report's `mean` is over
@@ -228,7 +230,7 @@ A league serves when:
    segment never exceeds its full game, a seed repeats its games, and weighing games
    simulated at one strength to another matches a simulation there;
 2. its stars' mean error passes Gate 2's bar (|z| < 0.5) on the headline markets, and its
-   game totals and margins pass Gate 4's evenness bound, `max(0.05, 1.358/√n)`, or the
+   game totals and spreads pass Gate 4's evenness bound, `max(0.05, 1.358/√n)`, or the
    cause is fixed in the engine. No level or slope is fitted on a probability to pass a
    check;
 3. its timing meets the targets of §8.5, and its stored games read at a moved line agree
@@ -248,23 +250,23 @@ on the roster as listed, each season on tables fitted before it.
 **Game lines.** At the book's line the simulation is a fair price of the game: every shape
 test passes and it matches the book's error. The book's weight on the team totals fits at
 1.00 (§4). Weighed games end as likely over the book's total as under it (largest gap
-0.15 points); their margin sits on the book's spread.
+0.15 points); their mean spread sits on the book's.
 
 | Line | Error | Mean abs. error | Book's | Evenness (KS) | 50 % / 80 % ranges hold |
 |---|---|---|---|---|---|
 | Total | −0.67 | 10.17 | 10.19 | 0.037 | 53.7 % / 82.9 % |
-| Margin (home) | −0.18 | 9.60 | 9.60 | 0.033 | 56.7 % / 82.0 % |
+| Spread (home less away) | −0.18 | 9.60 | 9.60 | 0.033 | 56.7 % / 82.0 % |
 | Away points | −0.25 | 7.18 | 7.18 | 0.025 | 56.1 % / 83.1 % |
 | Home points | −0.42 | 7.21 | 7.23 | 0.045 | 54.8 % / 83.3 % |
 | First-half total | +0.27 | 7.02 | | 0.039 | 55.2 % / 83.3 % |
-| First-half margin | −0.55 | 7.59 | | 0.035 | 54.3 % / 84.9 % |
+| First-half spread | −0.55 | 7.59 | | 0.035 | 54.3 % / 84.9 % |
 
 The home win chance scores a Brier of 0.2076 against the book's no-vig moneyline's 0.2066
 (log loss 0.6038 against 0.6014; the gap's interval spans zero). Margins of exactly 3 are
 under-produced: 11.9 % of simulated games against 15.5 % played (7: 8.4 % against 8.0 %).
 
 On the engine's own rating, with no book (a game no book quotes), the total runs 1.1 points
-low and the margin 0.7 points toward home, and the margin fails the evenness bound
+low and the spread 0.7 points toward home, and the spread fails the evenness bound
 (KS 0.061); its moneyline Brier is 0.2318. A served NFL game almost always has a book.
 
 **Players.** Stars' mean error passes Gate 2 on every market, full game and first half: the
@@ -342,7 +344,7 @@ moved more than 0.01.
 ### 8.4 First segment
 
 The NFL's first half is read off the same simulated games at the end of the second quarter
-and validated against the period store (`period_scores.parquet`): its total and margin pass
+and validated against the period store (`period_scores.parquet`): its total and spread pass
 the evenness bound (§8.2) and every first-half player market passes Gate 2.
 
 ### 8.5 Timing and disk
@@ -377,7 +379,7 @@ pass) is in [the lane brief](handoffs/game-simulation.md) §6. A stored game is 
   and the team's `other` slot, a league-average passer, takes the snaps in the rest. His
   own props are read off the games he plays; his teammates' off all of them.
 - Margins of exactly 3 are under-produced (§8.2).
-- On its own rating, with no book, the NFL's margin fails the evenness bound (§8.2).
+- On its own rating, with no book, the NFL's spread fails the evenness bound (§8.2).
 
 ## 9. The NFL engine (`football/`)
 

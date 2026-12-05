@@ -119,7 +119,7 @@ def test_a_row_without_a_line_is_priced_at_none():
     assert "P" not in validate.read_rows(values, share, np.array([1.0]))
 
 
-def test_a_games_lines_are_its_total_the_home_margin_twice_and_each_teams_points():
+def test_a_games_lines_are_its_total_the_home_spread_twice_and_each_teams_points():
     assert validate.game_lines(np.array([[17, 24], [30, 10]])).tolist() == [
         [41.0, 7.0, 7.0, 17.0, 24.0],
         [40.0, -20.0, -20.0, 30.0, 10.0],
@@ -133,7 +133,7 @@ def test_the_run_at_the_books_line_meets_it_and_the_run_at_the_engines_rating_do
     assert games["team"].tolist() == ["AWY", "HOM"] and games["book"].tolist() == BOOK.tolist()
     assert games["own"].to_numpy() == pytest.approx(MEANS, rel=0.03)
     # The weighted games are as likely over the book's total as under, and their mean
-    # margin is the book's; a total's mean lies over its even line.
+    # spread is the book's; a total's mean lies over its even line.
     assert games["even"].to_numpy() == pytest.approx(BOOK.sum(), abs=0.02)
     assert games["mean"].diff()[1] == pytest.approx(BOOK[1] - BOOK[0])
     assert lines.at[("book", "full", "total"), "P"] == pytest.approx(0.5, abs=0.002)
@@ -150,8 +150,8 @@ def test_a_full_games_lines_are_priced_at_the_books_and_a_first_segments_at_none
     priced = ["Line", "Odds", "Result", "MeanYr"]
 
     assert lines.loc[("book", "full", "total"), priced].tolist() == [45.0, 0.5, 44.0, 45.0]
-    assert lines.loc[("book", "full", "margin"), priced].tolist() == [10.0, 0.5, 10.0, 10.0]
-    # The moneyline is the margin at 0, against the book's chance the home team loses.
+    assert lines.loc[("book", "full", "spread"), priced].tolist() == [10.0, 0.5, 10.0, 10.0]
+    # The moneyline is the spread at 0, against the book's chance the home team loses.
     assert lines.loc[("book", "full", "moneyline"), priced].tolist() == pytest.approx(
         [0.0, 0.3, 10.0, 10.0]
     )

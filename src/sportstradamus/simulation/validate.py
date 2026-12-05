@@ -26,9 +26,9 @@ from sportstradamus.simulation.run import Simulated, simulate_game
 from sportstradamus.training.scorecard import COMPONENT_SUM_QUANTILE_COLUMNS
 
 SEGMENTS = {"full": False, "first": True}
-# A game's lines as ``game_lines`` reads them off scores. The moneyline is the home margin
-# again, priced at a line of 0.
-GAME_LINES = ("total", "margin", "moneyline", "away", "home")
+# A game's lines as ``game_lines`` reads them off scores. The spread is the home team's score
+# less the away team's, and the moneyline is it again, priced at a line of 0.
+GAME_LINES = ("total", "spread", "moneyline", "away", "home")
 # The book's chance of the under at its own main total or spread.
 MAIN_LINE_UNDER = 0.5
 
@@ -214,8 +214,8 @@ def posted_rows(sim: Simulated, offers: pd.DataFrame) -> pd.DataFrame:
 
 def game_lines(score: np.ndarray) -> np.ndarray:
     """(games, 5) ``GAME_LINES`` of (games, 2) scores."""
-    margin = score[:, 1] - score[:, 0]
-    return np.column_stack([score.sum(axis=1), margin, margin, score]).astype(float)
+    spread = score[:, 1] - score[:, 0]
+    return np.column_stack([score.sum(axis=1), spread, spread, score]).astype(float)
 
 
 def line_rows(
@@ -223,9 +223,9 @@ def line_rows(
 ) -> pd.DataFrame:
     """``read_rows`` of a game's lines and the league's marks, by ``market`` and ``segment``.
 
-    A full-game total and margin are priced at the book's own (``Line``, with ``Odds`` its
+    A full-game total and spread are priced at the book's own (``Line``, with ``Odds`` its
     chance of the under) and the moneyline at 0 against the book's win chance. ``MeanYr`` is
-    the book's number for the row: the total, the home margin or the team's total.
+    the book's number for the row: the total, the spread or the team's total.
     """
     book = np.full(2, np.nan) if past.book is None else past.book
     total, spread = book.sum(), book[1] - book[0]

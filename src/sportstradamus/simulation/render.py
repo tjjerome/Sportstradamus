@@ -111,7 +111,7 @@ def scoreboard(
     marks: Mapping[str, Callable[[np.ndarray], np.ndarray]],
     past: Past | None,
 ) -> str:
-    """The game's lines in a box, then the shape of its margin and total.
+    """The game's lines in a box, then the shape of its spread and total.
 
     Args:
         simulated: The simulated games.
@@ -143,12 +143,18 @@ def scoreboard(
             f"{first} {past.first_score[0]:.0f}-{past.first_score[1]:.0f}"
         )
     chances = "   ".join(f"{name} {weights @ mark(score):.1%}" for name, mark in marks.items())
+    # The spread's histogram reads as the box's spread line does, for the team that line names
+    # (the home team on a pick): below zero, that team wins by that much.
+    favorite = int(points[1] - points[0] > -PICK)
+    spreads = score[:, 1 - favorite] - score[:, favorite]
+    label = f"spread {draws.teams[favorite]}"
+    width = len(label) + 2
     _, low, middle, high = spread(total[:, None], weights[:, None])[:, 0]
     return "\n".join(
         [
             framed(lines),
-            f"{INDENT}margin  {histogram(margin, weights)}   {chances}",
-            f"{INDENT}total   {histogram(total, weights)}   "
+            f"{INDENT}{label:<{width}}{histogram(spreads, weights)}   {chances}",
+            f"{INDENT}{'total':<{width}}{histogram(total, weights)}   "
             f"p10 {low:.0f}  p50 {middle:.0f}  p90 {high:.0f}",
         ]
     )

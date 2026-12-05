@@ -216,6 +216,21 @@ def test_a_scoreboard_leaves_out_a_tie_no_game_ended_in_and_a_book_that_quoted_n
     assert "by 3 25.0%" in booked and "final" not in booked
 
 
+def test_the_spread_histogram_is_in_the_favorites_sign_and_names_who_the_box_does():
+    # The home team's score less the away team's in the four games: 10, -10, 3 and 14.
+    home, away, level = (
+        scoreboard(simulated(weights), None, {}, None).split("\n")[-2:]
+        for weights in ((0.25,) * 4, (0.1, 0.7, 0.1, 0.1), (0.0, 3 / 13, 10 / 13, 0.0))
+    )
+
+    # Below zero the named team wins by that much, so a home favourite's row mirrors those.
+    assert home[0].startswith("  spread HOM  █   █      █            █  -14 to 10")
+    assert away[0].startswith("  spread AWY  █            ▂      ▂   ▂  -10 to 14")
+    # A pick names the home team.
+    assert level[0].startswith("  spread HOM  █            ▃  -3 to 10")
+    assert home[1].startswith("  total       █")
+
+
 def test_the_win_chance_is_scored_beside_the_books_on_the_games_it_quoted():
     lines = pd.DataFrame(
         {
@@ -268,7 +283,7 @@ def test_the_run_is_summed_up_by_game_and_by_how_the_weighing_met_the_book():
     # it explains. The widest miss either way counts, on the games a book quoted.
     assert "weight on the book's team totals: least 0.90, most 1.00" in text
     assert "even total against the book's total: largest gap 0.020" in text
-    assert "mean margin against the book's: largest gap 0.010" in text
+    assert "mean spread against the book's: largest gap 0.010" in text
     assert "mean total over the book's: +0.60" in text
     assert "least 9,000, middle 9,250" in text
     assert "mean +0.25, mean size 1.25" in text

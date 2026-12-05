@@ -146,7 +146,7 @@ def _run(games: pd.DataFrame) -> str:
     even = by_game["even"].first() - by_game["book"].sum()
     over = lined["mean"] - lined["book"]
     total = over.groupby(lined["game_id"]).sum()
-    margin = over.where(lined["side"] == "home", -over).groupby(lined["game_id"]).sum()
+    spread = over.where(lined["side"] == "home", -over).groupby(lined["game_id"]).sum()
     apart = lined["own"] - lined["book"]
     return (
         f"{len(each):,} games; seconds a game: {seconds['seconds own']:.2f} at the engine's own "
@@ -155,8 +155,8 @@ def _run(games: pd.DataFrame) -> str:
         f"weight on the book's team totals: least {lined['book_weight'].min():.2f}, "
         f"most {lined['book_weight'].max():.2f}\n"
         f"weighed games' even total against the book's total: largest gap "
-        f"{even.abs().max():.3f}; mean margin against the book's: largest gap "
-        f"{margin.abs().max():.3f}; mean total over the book's: {total.mean():+.2f}\n"
+        f"{even.abs().max():.3f}; mean spread against the book's: largest gap "
+        f"{spread.abs().max():.3f}; mean total over the book's: {total.mean():+.2f}\n"
         f"effective number of games: least {lined['effective'].min():,.0f}, "
         f"middle {lined['effective'].median():,.0f}\n"
         f"the engine's own team total less the book's: mean {apart.mean():+.2f}, "

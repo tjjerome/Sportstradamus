@@ -107,7 +107,7 @@ payload in `current_offer_details.parquet` this stage first planned. Open:
 
 - `prophecize` writes `data/runtime/current_sim_games.parquet` through `prediction/persist.py`:
   one row a simulated game, with projected scores, win chance, quantiles and a small
-  histogram of margin and total, full game and first segment, and the book totals used.
+  histogram of spread and total, full game and first segment, and the book totals used.
 - Games page (`dashboard/components/game_lines.py`): a game with a simulation row shows its
   simulated lines (scores, win chance, spread and total beside the book's, first segment) in
   place of the "Game lines — coming" scar. A game without one keeps the scar, so each league
@@ -235,7 +235,7 @@ Apply each from the start, and back-port where a later league improves on it.
    field. On the posted lines the same markets miss by under 1 %. Expect the basketball
    version on bench minutes and garbage time.
 9. **Margins of exactly 3** are under-produced in the NFL (11.9 % against 15.5 % played), and
-   on its own rating the NFL's margin fails the evenness bound. Both are open; neither moves a
+   on its own rating the NFL's spread fails the evenness bound. Both are open; neither moves a
    priced player market.
 
 ## 7. Method
