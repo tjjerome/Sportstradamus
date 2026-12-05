@@ -213,15 +213,15 @@ ending a week earlier is past it the same way too, `developer`.
 | Posted lines inside the simulation's middle 80 %, less 80 %, per market | .05 and 3 | 150 lines |
 | Game total and spread inside the middle 80 % of the run on the books' totals, less 80 % | .08 and 2.5 | 60 games |
 | The same at the middle half | .08 and 2.5, `watch` at most | 60 games |
-| Team yards a carry, completion rate, yards an attempt, sack rate, pass share and plays: simulated over real, less 1 | .05 and 3 (provisional) | 60 games |
+| Team yards a carry, completion rate, yards an attempt, sack rate, pass share and plays: simulated over real, less 1 | .05 and 3 | 60 games |
 
 A window also needs rows of two game dates, or it reads `waiting`. The posted Brier score
 against the books', the posted mean error, and the engine's own team totals against the
-books' are shown as information. Judged each week over the walk of record (§8.2), which
-holds no team boxes, these limits asked for a developer on the over-forecast of rushing
-yards in 2025 and 2026, on the narrow ranges of carries and the yardage markets built on
-them (§8.6), and once on receptions in the 2025 playoffs; the game checks never passed
-`watch`.
+books' are shown as information. Judged each week over a walk of the §8.2 games that holds
+their team boxes, these limits asked for a developer on the over-forecast of rushing yards
+in 2025 and 2026 (late in 2026 on the team's yards a carry too), on the narrow ranges of
+carries and the yardage markets built on them (§8.6), and once on receptions in the 2025
+playoffs. The game checks never passed `watch`, and no other team rate left `ok`.
 
 **Plumbing** (`plumbing.py`) judges the machinery. A season whose schedule cannot be read
 counts as a failed step.

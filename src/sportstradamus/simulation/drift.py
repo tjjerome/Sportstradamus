@@ -48,7 +48,6 @@ LIMITS = {
     "game 80% coverage": Limit(0.08, 2.5, 60),
     # The same games' spread is judged at 80 %, so their middle half only asks for a look.
     "game 50% coverage": Limit(0.08, 2.5, 60, "watch"),
-    # Provisional until a walk-forward has set them.
     "team rate": Limit(0.05, 3.0, 60),
 }
 # The middle share of the simulated games each coverage check asks a result to fall in.
