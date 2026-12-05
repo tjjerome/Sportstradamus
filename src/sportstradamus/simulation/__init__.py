@@ -137,9 +137,8 @@ def legs(scored_at: pd.Timestamp) -> pd.DataFrame:
         and rising) and ``Mass`` (the share of the player's weight at each); no rows where the
         run has priced nothing.
     """
-    read = _run(scored_at).legs
     return pd.DataFrame(
-        [(*key, *leg) for key, leg in read.items()],
+        [(*key, *leg) for key, leg in _run(scored_at).legs.items()],
         columns=[*SIM_LEG_KEYS, "Values", "Mass"],
     )
 
@@ -248,7 +247,7 @@ def _stamp_league(
     named.sort(key=lambda pair: (store.path_of(pair[0]).exists(), pair[0].date))
     quotes = archive.get_team_quotes(code, TEAM_TOTALS, {game.date for game, _ in named})
     chances = pd.DataFrame(np.nan, offers.index, COLS)
-    read = {}
+    league_legs = {}
     afresh = 0
     for game, rows in named:
         key = (code, game.game_id)
@@ -264,9 +263,10 @@ def _stamp_league(
             afresh += 1
         if simulated is not None:
             chances.loc[rows.index] = offer_chances(simulated, rows)
+            offer_date = rows["Date"].iloc[0]
             for leg in offer_legs(simulated, rows).itertuples(index=False):
-                read[code, rows["Date"].iloc[0], leg.Player, leg.Market] = (leg.Values, leg.Mass)
-    run.legs.update(read)
+                league_legs[code, offer_date, leg.Player, leg.Market] = (leg.Values, leg.Mass)
+    run.legs.update(league_legs)
     logger.info(
         f"[{code}] simulation: {len(named)} games read, {afresh} simulated afresh; "
         f"{run.spent:.0f} s of the run's {RUN_BUDGET_S:.0f} spent"
