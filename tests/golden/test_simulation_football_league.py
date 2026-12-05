@@ -247,6 +247,7 @@ def test_a_refit_adds_the_settings_it_chose_to_the_record(quick_refit):
     earlier = pd.DataFrame(
         {
             "time": [pd.Timestamp("2026-11-18 09:00")],
+            "league": "NFL",
             "through": "2026-11-15",
             "git_sha": "abc1234",
             "layout": league.TABLE_LAYOUT,
@@ -267,6 +268,7 @@ def test_a_refit_adds_the_settings_it_chose_to_the_record(quick_refit):
     table = held_table()
     fitted = table["fitted"]
     assert (added["time"] == pd.Timestamp(fitted["fitted_at"])).all()
+    assert (added["league"] == "NFL").all()
     for column in ("through", "git_sha", "layout"):
         assert (added[column] == fitted[column]).all()
     pd.testing.assert_frame_equal(
@@ -365,6 +367,34 @@ def test_refit_refuses_pilots_that_miss_the_books_game_totals_by_too_much(
     monkeypatch.setattr(league, "MAX_OWN_MISS", abs(miss) + 0.01)
     league.refit(quick_refit)
     assert held_table()["fitted"]["own_miss"] == pytest.approx(miss)
+
+
+def test_a_tables_fit_reads_back_and_one_from_before_its_stamp_as_of_no_layout(nflverse):
+    assert league.held_fit() is None
+    hold(through="2026-11-22", plays=10)
+    assert league.held_fit() == {
+        "through": "2026-11-22",
+        "plays": 10,
+        "layout": 0,
+        "fitted_at": None,
+    }
+    stamp = {"through": "2026-11-22", "layout": 1, "fitted_at": "2026-11-25T08:00:00"}
+    hold(**stamp)
+    assert league.held_fit() == stamp
+
+
+def test_the_stored_games_say_which_of_them_the_weather_history_holds(nflverse, monkeypatch):
+    nothing = league.stored_games()
+    assert nothing.empty and nothing.columns.tolist() == ["game_id", "game_date", "weather"]
+    monkeypatch.setattr(usage, "FIRST_SEASON", 2026)
+    usage.update(2026)
+    monkeypatch.setattr(league, "history_weather", lambda code: FORECASTS.iloc[:3])
+
+    stored = league.stored_games().sort_values("game_date", ignore_index=True)
+
+    assert stored["game_id"].tolist() == [f"g{game}" for game in range(GAMES)]
+    assert stored["game_date"].tolist() == [game_date(game) for game in range(GAMES)]
+    assert stored["weather"].tolist() == [True] * 3 + [False] * (GAMES - 3)
 
 
 @pytest.fixture

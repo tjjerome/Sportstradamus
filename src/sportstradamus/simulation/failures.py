@@ -16,6 +16,13 @@ from sportstradamus.spiderLogger import logger
 RECORD_DAYS = 90
 # Characters of an exception's message the record holds: some carry a whole frame in theirs.
 MESSAGE_CHARS = 500
+# What the record holds of each failure.
+COLUMNS = ["time", "league", "step", "kind", "message"]
+
+
+# Not an ...Error: the refit ran, and this is its verdict on the table it made.
+class RefitRefused(RuntimeError):  # noqa: N818
+    """A new weekly table is not fit to take the place of the one held, which stays."""
 
 
 def guarded(step: Callable, code: str, *args):
@@ -35,6 +42,12 @@ def guarded(step: Callable, code: str, *args):
         logger.exception(f"[{code}] simulation failed in {step.__name__}")
         _record(step, code, failure)
     return None
+
+
+def recorded() -> pd.DataFrame:
+    """The record of failed steps, ``COLUMNS``; no rows where nothing is on record."""
+    record = read_parquet_safe(SIM_FAILURES_PATH).reindex(columns=COLUMNS)
+    return record.assign(time=pd.to_datetime(record["time"]))
 
 
 def _record(step: Callable, code: str, failure: Exception) -> None:

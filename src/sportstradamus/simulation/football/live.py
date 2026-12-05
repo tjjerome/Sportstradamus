@@ -13,22 +13,33 @@ from sportstradamus.simulation.football import usage
 from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.history import listed_roster
 from sportstradamus.simulation.football.inputs import FootballInputs, League, build_inputs
-from sportstradamus.simulation.football.league import due, load, refit, update
+from sportstradamus.simulation.football.league import (
+    KNOWN_STATUSES,
+    due,
+    held_fit,
+    load,
+    refit,
+    stored_games,
+    update,
+)
 from sportstradamus.simulation.football.weather import in_weather
 from sportstradamus.simulation.inputs import Game, listed_statuses
 from sportstradamus.stats import StatsNFL
 from sportstradamus.stats.weather_features import forecast_weather
 
 __all__ = [
+    "KNOWN_STATUSES",
     "TEAM_TOTAL_BAND",
     "as_of",
     "due",
     "games",
+    "held_fit",
     "inputs",
     "load",
     "refit",
     "simulate",
     "stats",
+    "stored_games",
     "update",
 ]
 

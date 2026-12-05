@@ -28,6 +28,7 @@ from sportstradamus.helpers.io import (
 )
 from sportstradamus.helpers.provenance import git_sha
 from sportstradamus.simulation import anchor
+from sportstradamus.simulation.failures import RefitRefused
 from sportstradamus.simulation.football import fit, usage, weather
 from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.history import (
@@ -68,13 +69,11 @@ REFIT_WEATHER_COST = 200
 MAX_OWN_MISS = 3.0
 # Report statuses that leave a player's game open; any other listed status sits him.
 GAME_TIME_STATUSES = ("Questionable", "Doubtful")
+# The statuses the injury report captures have held. One new to them sits its player too,
+# which the health check asks someone to confirm.
+KNOWN_STATUSES = (*GAME_TIME_STATUSES, "Out", "Injured Reserve", "Suspension")
 # What a reader takes of nflverse's weekly injury reports.
 REPORT_COLUMNS = ["season", "week", "team", "gsis_id", "report_status"]
-
-
-# Not an ...Error: the refit ran, and this is its verdict on the table it made.
-class RefitRefused(RuntimeError):  # noqa: N818
-    """A new weekly table is not fit to take the place of the one held, which stays."""
 
 
 def load(stat_data: Stats) -> League:
@@ -115,12 +114,11 @@ def due(stat_data: Stats, now: pd.Timestamp) -> str | None:
     Returns:
         The reason, or None while the table stands.
     """
-    table = _read_json(TABLE_PATH, None)
-    if table is None:
+    fitted = held_fit()
+    if fitted is None:
         return "no table yet"
-    fitted = table["fitted"]
-    if fitted.get("layout") != TABLE_LAYOUT:
-        return f"its layout is {fitted.get('layout')}, this code's {TABLE_LAYOUT}"
+    if fitted["layout"] != TABLE_LAYOUT:
+        return f"its layout is {fitted['layout']}, this code's {TABLE_LAYOUT}"
     week = now.normalize() - pd.Timedelta(days=(now.weekday() - REFIT_WEEKDAY) % 7)
     if pd.Timestamp(fitted["fitted_at"]) >= week:
         return None
@@ -128,6 +126,30 @@ def due(stat_data: Stats, now: pd.Timestamp) -> str | None:
     if newest <= pd.Timestamp(fitted["through"]):
         return None
     return f"games through {newest:%Y-%m-%d} have come in, its fit read to {fitted['through']}"
+
+
+def held_fit() -> dict | None:
+    """What the weekly table held says of its fit (``fit_tables``' ``fitted``); None without one.
+
+    A table written before its fit was stamped reads as layout 0, fitted at no known time.
+    """
+    table = _read_json(TABLE_PATH, None)
+    return None if table is None else {"layout": 0, "fitted_at": None} | table["fitted"]
+
+
+def stored_games() -> pd.DataFrame:
+    """The games the period store holds, and whether the weather history holds each.
+
+    Returns:
+        ``game_id``, ``game_date`` and ``weather``; no rows before the first store.
+    """
+    columns = ["game_id", "game_date"]
+    scores = read_parquet_safe(usage.PERIOD_SCORES_PATH, columns=columns).reindex(columns=columns)
+    games = scores.drop_duplicates("game_id", ignore_index=True)
+    return games.assign(
+        game_date=pd.to_datetime(games["game_date"]),
+        weather=games["game_id"].isin(history_weather("NFL").index),
+    )
 
 
 def refit(stat_data: Stats) -> None:
@@ -153,11 +175,10 @@ def refit(stat_data: Stats) -> None:
         pbp, history, closing_lines(seasons), official_reports(seasons), history_weather("NFL")
     )
     fitted = table["fitted"]
-    held = _read_json(TABLE_PATH, None)
-    if held and fitted["through"] < held["fitted"]["through"]:
+    held = held_fit()
+    if held and fitted["through"] < held["through"]:
         raise RefitRefused(
-            f"the games read end {fitted['through']}, before the held table's "
-            f"{held['fitted']['through']}"
+            f"the games read end {fitted['through']}, before the held table's {held['through']}"
         )
     if abs(fitted["own_miss"]) > MAX_OWN_MISS:
         raise RefitRefused(
@@ -183,6 +204,7 @@ def _record_settings(table: dict) -> None:
     stamp = pd.DataFrame(
         {
             "time": pd.Timestamp(fitted["fitted_at"]),
+            "league": "NFL",
             "through": fitted["through"],
             "git_sha": fitted["git_sha"],
             "layout": fitted["layout"],

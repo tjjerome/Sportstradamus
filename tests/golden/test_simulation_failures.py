@@ -58,6 +58,17 @@ def test_a_failed_step_goes_to_the_log_and_the_record(record, caplog):
     assert warning.getMessage() == "[MLB] simulation not set up on this box: no sim_tables.json"
 
 
+def test_the_record_reads_back_under_its_columns_even_before_anything_failed(record):
+    nothing = failures.recorded()
+    # A reader compares its times without first asking whether anything failed.
+    assert nothing.columns.tolist() == ["time", "league", "step", "kind", "message"]
+    assert nothing[nothing["time"] >= now()].empty
+
+    failures.guarded(_stamp_league, "NFL", "offers")
+
+    assert failures.recorded()["step"].tolist() == ["stamp_league"]
+
+
 def test_a_write_drops_the_failures_older_than_ninety_days(record):
     held = pd.DataFrame(
         {
