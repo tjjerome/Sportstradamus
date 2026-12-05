@@ -8,8 +8,8 @@
   |  spread HOM -4.0 (book HOM -4.0)     over/under 44.0 (book 44.0)  |
   |  1st half  AWY 9.8  HOM 11.8  total 21.6                          |
   +-------------------------------------------------------------------+
-  margin  ▁▁▂▃▄▆▇████▇▅▃▂▂▁▁  -13 to 22   by 3 8.9%
-  total   ▁▁▂▃▅▆████▇▅▄▃▂▁▁▁  28 to 62   p10 36  p50 44  p90 53
+  spread HOM  ▁▁▂▂▃▅▇████▇▆▄▃▂▁▁  -22 to 13   by 3 8.9%
+  total       ▁▁▂▃▅▆████▇▅▄▃▂▁▁▁  28 to 62   p10 36  p50 44  p90 53
 
   AWY                         mean    p10    p50    p90    1st half
   rushing yards  away back    61.2     42     60     81        30.4
