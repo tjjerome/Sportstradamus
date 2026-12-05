@@ -163,14 +163,15 @@ def live_load(
         # Each variant's search hands back the same offers. The search doesn't stamp
         # Platform — prophecize adds it to its own copies (prediction/cli.py), and
         # build_leg/parlay pricing require the column here too.
-        offers_df = searches[config.contest_variants[0]][0]
+        offers_df, _ = searches[config.contest_variants[0]]
         offers_df["Platform"] = platform
         if platform == "Underdog":
             # process_offers scales an Underdog Boost by the per-pick baseline and each
             # search divides it back out of its own copy; prophecize does the same before
             # it persists (prediction/cli.py). An entry pays on the raw multiplier.
             offers_df["Boost"] = offers_df["Boost"] / UNDERDOG_BOOST_BASELINE
-        boards[platform] = {v: parlays for v, (_, parlays) in searches.items()}, offers_df
+        parlay_dfs = {variant: parlays for variant, (_, parlays) in searches.items()}
+        boards[platform] = parlay_dfs, offers_df
     return boards
 
 
