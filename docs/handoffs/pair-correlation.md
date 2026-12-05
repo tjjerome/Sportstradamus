@@ -86,7 +86,7 @@ One build serves every league.
    is the pass (a passer's assists prop with the scoring props of the teammate he feeds) and
    needs one `PlayByPlayV3` call a finished game. The NHL's is the goal two teammates shared
    off the power play and needs one request a finished game to the league's public game feed.
-   `stats/pair_links.py` makes both pulls as `reflect`'s last step: a night's games take about
+   `stats/pair_links.py` makes both pulls in `reflect`: a night's games take about
    20 seconds for the two leagues (0.75 s an NBA game, 0.5 s an NHL game, measured on the dev
    box), so they run nightly (decision 4; [OPERATIONS.md](../OPERATIONS.md) has the backfill).
    The tables came first, the NHL's with its unit role and the NBA's on its market pairs. Both
@@ -312,7 +312,7 @@ pair-game and reads +1.4 [−0.3, +3.3] against the kind-group table, opponents
 | `src/sportstradamus/training/correlate.py` | `corr_market_summary.parquet`, the market-pair correlations the Lab and the combined markets read |
 | `src/sportstradamus/data/config/pair_correlation.json` | Committed: each league's first table |
 | `src/sportstradamus/data/leagues/{league}/corr_pairs.json` | The weekly refit, gitignored, sent by `scripts/sync_to_prod.sh` |
-| `src/sportstradamus/stats/pair_links.py` | The play-by-play links: `update`, `reflect`'s last step, and the store `data/leagues/{nba,nhl}/pair_links.parquet` |
+| `src/sportstradamus/stats/pair_links.py` | The play-by-play links: `update`, run in `reflect`, and the store `data/leagues/{nba,nhl}/pair_links.parquet` |
 | `tests/golden/test_pair_correlation.py`, `test_pair_fit.py`, `test_pair_links.py`, `test_correlation_helpers.py`, `test_parlay_search.py`, `test_job_modules_import_cold.py` | The contracts to extend |
 
 **Research**, in the profit-engine lane's folder
