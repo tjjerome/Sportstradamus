@@ -53,14 +53,15 @@ def test_pipeline_smoke(
     the one phase whose production code path runs unmodified — its
     ``--fixture-dir`` flag is the only fixture-mode hook in production.
     """
-    # ----- shared scaffolding -----
     _seed_legacy_archive(tmp_path, fixtures_dir, monkeypatch)
-
-    from sportstradamus.helpers.archive import Archive
-
     runner = CliRunner()
+    _assert_confer_archives_each_poll(runner, fixtures_dir)
+    _assert_meditate_reaches_train_market(runner, monkeypatch)
+    _assert_prophecize_writes_the_board(runner, monkeypatch, feature_log_dir)
 
-    # ----- Phase 1: confer (REAL flag path, fixture-fed) -----
+
+def _assert_confer_archives_each_poll(runner: CliRunner, fixtures_dir: Path) -> None:
+    from sportstradamus.helpers.archive import Archive
     from sportstradamus.moneylines import confer
 
     result = runner.invoke(
@@ -106,7 +107,10 @@ def test_pipeline_smoke(
                 "get_ev_history must return rows ordered by observed_at"
             )
 
-    # ----- Phase 2: meditate (CLI invoked; ML stubbed; no writes) -----
+
+def _assert_meditate_reaches_train_market(
+    runner: CliRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from sportstradamus.training import cli as training_cli
     from sportstradamus.training import markets as markets_module
 
@@ -151,7 +155,10 @@ def test_pipeline_smoke(
         f"train_market was not invoked for WNBA:PTS. calls={train_market_calls}"
     )
 
-    # ----- Phase 3: prophecize (CLI invoked; parquet snapshot + scrapers mocked) -----
+
+def _assert_prophecize_writes_the_board(
+    runner: CliRunner, monkeypatch: pytest.MonkeyPatch, feature_log_dir: Path
+) -> None:
     from sportstradamus.prediction import cli as prediction_cli
 
     writes = _stub_prophecize_writers(monkeypatch)
@@ -431,7 +438,6 @@ def _stub_prophecize_writers(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]
     # A fresh file the protected-files restore would not take back out of data/runtime.
     monkeypatch.setattr(prediction_cli, "write_current_sim_legs", lambda legs, offers: None)
 
-    # Skip writing prediction history to data/history.dat.
     def _noop_write(_df, **_kwargs):
         return None
 
@@ -454,32 +460,18 @@ def _stub_stats_loaders(monkeypatch: pytest.MonkeyPatch) -> None:
     update gate is pinned open so the run never consults the host's real
     ``league_activity.json`` snapshot (or the season calendar).
     """
-    import sportstradamus.stats.mlb as mlb_module
-    import sportstradamus.stats.nba as nba_module
-    import sportstradamus.stats.nfl as nfl_module
-    import sportstradamus.stats.nhl as nhl_module
-    import sportstradamus.stats.wnba as wnba_module
     from sportstradamus.helpers import odds_budget
+    from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA
 
     monkeypatch.setattr(odds_budget, "league_is_live", lambda league, season_start: True)
     monkeypatch.setattr(odds_budget, "update_window_open", lambda league, season_start: True)
     monkeypatch.setattr(odds_budget, "season_opener", lambda league: None)
 
-    for mod in (nba_module, nfl_module, wnba_module, mlb_module, nhl_module):
-        cls_name = {
-            nba_module: "StatsNBA",
-            nfl_module: "StatsNFL",
-            wnba_module: "StatsWNBA",
-            mlb_module: "StatsMLB",
-            nhl_module: "StatsNHL",
-        }[mod]
-        cls = getattr(mod, cls_name)
+    for cls in (StatsNBA, StatsNFL, StatsWNBA, StatsMLB, StatsNHL):
         monkeypatch.setattr(cls, "load", lambda self: None)
         monkeypatch.setattr(cls, "update", lambda self: None)
-        if hasattr(cls, "update_player_comps"):
-            monkeypatch.setattr(cls, "update_player_comps", lambda self: None)
-        if hasattr(cls, "trim_gamelog"):
-            monkeypatch.setattr(cls, "trim_gamelog", lambda self: datetime.date(2026, 5, 1))
+        monkeypatch.setattr(cls, "update_player_comps", lambda self: None)
+        monkeypatch.setattr(cls, "trim_gamelog", lambda self: datetime.date(2026, 5, 1))
 
 
 _PLAYER_LINES = [
