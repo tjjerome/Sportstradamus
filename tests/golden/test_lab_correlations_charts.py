@@ -17,9 +17,6 @@ from sportstradamus.dashboard.surfaces.lab_correlations_charts import (
     corr_heatmap,
     worst_driver_pair,
 )
-from sportstradamus.helpers import market_display_name
-
-_AST, _PTS, _TOV = (market_display_name("NBA", m) for m in ("AST", "PTS", "TOV"))
 
 _LAB_CORRELATIONS_SRC = Path(
     "src/sportstradamus/dashboard/surfaces/lab_correlations.py"
@@ -95,8 +92,8 @@ _SUMMARY = pd.DataFrame(
 def test_corr_heatmap_scopes_to_requested_scope():
     fig = corr_heatmap(_SUMMARY, "NBA", "same_team")
     heat = fig.data[0]
-    assert set(heat.x) == {_AST, _PTS, _TOV}
-    assert set(heat.y) == {_AST, _PTS, _TOV}
+    assert set(heat.x) == {"AST", "PTS", "TOV"}
+    assert set(heat.y) == {"AST", "PTS", "TOV"}
 
 
 def test_corr_heatmap_masks_thin_pairs_below_n_teams_floor():
@@ -104,18 +101,18 @@ def test_corr_heatmap_masks_thin_pairs_below_n_teams_floor():
     fig = corr_heatmap(_SUMMARY, "NBA", "same_team")
     heat = fig.data[0]
     z = pd.DataFrame(heat.z, index=list(heat.y), columns=list(heat.x))
-    assert pd.isna(z.loc[_AST, _TOV])
-    assert pd.isna(z.loc[_TOV, _AST])
+    assert pd.isna(z.loc["AST", "TOV"])
+    assert pd.isna(z.loc["TOV", "AST"])
     # TOV-TOV (self pair, n_teams=2) is also thin and must be masked too.
-    assert pd.isna(z.loc[_TOV, _TOV])
+    assert pd.isna(z.loc["TOV", "TOV"])
 
 
 def test_corr_heatmap_keeps_well_populated_pairs():
     fig = corr_heatmap(_SUMMARY, "NBA", "same_team")
     heat = fig.data[0]
     z = pd.DataFrame(heat.z, index=list(heat.y), columns=list(heat.x))
-    assert z.loc[_AST, _PTS] == pytest.approx(0.42)
-    assert z.loc[_AST, _AST] == pytest.approx(1.0)
+    assert z.loc["AST", "PTS"] == pytest.approx(0.42)
+    assert z.loc["AST", "AST"] == pytest.approx(1.0)
 
 
 def test_corr_heatmap_is_dark_centered_diverging_never_gold():
@@ -137,7 +134,28 @@ def test_corr_heatmap_opposing_scope_differs_from_same_team():
     fig = corr_heatmap(_SUMMARY, "NBA", "opposing")
     heat = fig.data[0]
     z = pd.DataFrame(heat.z, index=list(heat.y), columns=list(heat.x))
-    assert z.loc[_AST, _PTS] == pytest.approx(-0.1)
+    assert z.loc["AST", "PTS"] == pytest.approx(-0.1)
+
+
+def test_corr_heatmap_keeps_markets_of_one_name_apart():
+    """Each app's fantasy points read "Fantasy Points". Plotly places a heatmap's cells by
+    their labels, so two columns of one label shared a place and one hid the other: each market
+    keeps its own row and column, and its axis and hover still print the Board's name."""
+    slugs = ["PTS", "fantasy points prizepicks", "fantasy points underdog"]
+    summary = pd.DataFrame(
+        [
+            {"market_a": a, "market_b": b, "rho_mean": 0.3, "n_teams": 30, "scope": "same_team"}
+            for a in slugs
+            for b in slugs
+        ]
+    )
+    fig = corr_heatmap(summary, "NBA", "same_team")
+    heat = fig.data[0]
+    assert list(heat.x) == list(heat.y) == slugs
+    for axis in (fig.layout.xaxis, fig.layout.yaxis):
+        assert list(axis.tickvals) == slugs
+        assert list(axis.ticktext) == ["Points", "Fantasy Points", "Fantasy Points"]
+    assert heat.text[0][1] == "Fantasy Points vs Points"
 
 
 def test_corr_heatmap_empty_summary_returns_empty_figure():

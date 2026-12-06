@@ -47,23 +47,27 @@ def corr_heatmap(summary: pd.DataFrame, league: str, scope: str) -> go.Figure:
         index="market_b", columns="market_a", values="rho_mean"
     )
     labels = [market_display_name(league, slug) for slug in pivot.columns]
+    row_labels = [market_display_name(league, slug) for slug in pivot.index]
 
+    # Cells sit at their slugs and the axes print the names: Plotly places a cell by its label,
+    # and each app's fantasy points both read "Fantasy Points", so one hid the other.
     fig = go.Figure(
         data=go.Heatmap(
             z=pivot.to_numpy(),
-            x=labels,
-            y=[market_display_name(league, slug) for slug in pivot.index],
+            x=list(pivot.columns),
+            y=list(pivot.index),
+            text=[[f"{column} vs {row}" for column in labels] for row in row_labels],
             colorscale=_DARK_CENTERED_DIVERGING,
             zmid=0,
             zmin=-1,
             zmax=1,
-            hovertemplate="%{x} vs %{y}: %{z:.2f}<extra></extra>",
+            hovertemplate="%{text}: %{z:.2f}<extra></extra>",
             colorbar={"title": "ρ"},
         )
     )
     fig.update_layout(
-        xaxis_title="Market",
-        yaxis_title="Market",
+        xaxis={"title": "Market", "tickvals": list(pivot.columns), "ticktext": labels},
+        yaxis={"title": "Market", "tickvals": list(pivot.index), "ticktext": row_labels},
         height=max(400, len(labels) * 40),
     )
     return fig

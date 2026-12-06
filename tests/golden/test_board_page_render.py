@@ -112,6 +112,14 @@ _LINES = [
 ]
 _MIXED = [row | {"Market Level": "player"} for row in _OFFERS] + _LINES
 
+# Each app's fantasy points, which the Board names alike, beside a player's points.
+_FANTASY = [
+    _offer("A. Pick", 0.52, 0.95, 1.02, pick=True),
+    _offer("U. Fantasy", 0.53, 0.97, 1.0) | {"Market": "fantasy points underdog"},
+    _offer("S. Fantasy", 0.53, 0.97, 1.0)
+    | {"Market": "fantasy points prizepicks", "Platform": "Sleeper"},
+]
+
 _RECORD_ROW = {
     "dates": 30,
     "first_date": "2026-09-01",
@@ -319,8 +327,8 @@ def test_teams_on_a_phone_with_no_line_shows_the_scar_in_the_cards_place(monkeyp
 
 
 def test_teams_keeps_the_lines_and_players_hides_them(monkeypatch, tmp_path):
-    """A team or game total's chip names its level, or its "Points" would select as the
-    player's: Streamlit keys a chip by its text."""
+    """A team or game total's chip names its level, or its "Points" would share the player's
+    chip."""
     at = _markets(_board(monkeypatch, tmp_path, _MIXED), "Teams")
     chips = next(m for m in at.multiselect if m.label == "Market")
     assert chips.options == ["Points", "Game Points", "Spread", "Team Points"]
@@ -336,6 +344,20 @@ def test_teams_keeps_the_lines_and_players_hides_them(monkeypatch, tmp_path):
     ]
     assert set(players["Market Level"]) == {"player"}
     assert len(_grid_rows(_markets(at, "All"))) == len(_MIXED)
+
+
+def test_markets_the_board_names_alike_share_one_chip_and_keep_their_offers(monkeypatch, tmp_path):
+    """Each app's fantasy points read "Fantasy Points", as do an NHL goalie's and a skater's.
+    Streamlit keys a chip by its text, so a chip apiece selected as one after any click and
+    dropped the other markets' offers from the Board; one chip now stands for every market of
+    its name."""
+    at = _board(monkeypatch, tmp_path, _FANTASY)
+    at.segmented_control(key="board_lens").set_value("All").run()
+    chips = next(m for m in at.multiselect if m.label == "Market")
+    assert chips.options == ["Points", "Fantasy Points"]
+    chips.unselect("Points").run()
+    assert not at.exception
+    assert sorted(_grid_rows(at)["Player"]) == ["S. Fantasy", "U. Fantasy"]
 
 
 def test_a_line_row_reads_its_label_and_a_matchup_line_cell_stays_blank(monkeypatch, tmp_path):

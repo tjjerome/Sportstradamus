@@ -59,8 +59,8 @@ MAIN_COLS = [
 
 RANGE_COLS = ["EV", columns.CONSENSUS_EDGE]
 
-# A team or game line's market chip names its level: "Points" also names a player's market,
-# and Streamlit keys a chip by its text, so two chips of one name would select as one.
+# A team or game line's market chip names its level, so a team's "Points" keeps a chip apart
+# from a player's: markets of one name share their chip.
 LEVEL_PREFIX = {"team": "Team ", "game": "Game "}
 
 signal_cols = [c for c in ["Boost", "Model EV", "Market EV"] if c in offers.columns]
@@ -102,22 +102,23 @@ with filter_host:
         platforms = sorted(offers["Platform"].dropna().unique()) if "Platform" in offers else []
         selected_platforms = st.multiselect("Platform", platforms, default=platforms, wrap=True)
     with col3:
-        markets = sorted(offers["Market"].dropna().unique())
-        # Chips show the prose market name; the stored value stays the slug the filter keys off.
-        market_labels = {
-            m: LEVEL_PREFIX.get(lvl, "") + market_display_name(lg, m)
-            for lg, m, lvl in zip(
-                offers["League"], offers["Market"], offers["Market Level"], strict=True
-            )
-            if pd.notna(m)
-        }
-        selected_markets = st.multiselect(
-            "Market",
-            markets,
-            default=markets,
-            format_func=lambda s: market_labels.get(s, s),
-            wrap=True,
-        )
+        # One chip per prose market name, standing for every slug the filter keys off under it:
+        # each app's fantasy points read "Fantasy Points", as do an NHL goalie's and a skater's,
+        # and Streamlit keys a chip by its text, so a chip per slug selected as one and hid the
+        # other markets' offers.
+        market_chips: dict[str, set[str]] = {}
+        for lg, m, lvl in (
+            offers[["League", "Market", "Market Level"]]
+            .dropna(subset=["Market"])
+            .drop_duplicates()
+            .sort_values("Market")
+            .itertuples(index=False)
+        ):
+            market_chips.setdefault(
+                LEVEL_PREFIX.get(lvl, "") + market_display_name(lg, m), set()
+            ).add(m)
+        chips = st.multiselect("Market", list(market_chips), default=list(market_chips), wrap=True)
+        selected_markets = set().union(*(market_chips[chip] for chip in chips))
 
     player_query = st.text_input("Player search", placeholder="e.g. Jokic")
 
