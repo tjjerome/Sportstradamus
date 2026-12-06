@@ -349,10 +349,9 @@ def test_teams_keeps_the_lines_and_players_hides_them(monkeypatch, tmp_path):
 def test_markets_the_board_names_alike_share_one_chip_and_keep_their_offers(monkeypatch, tmp_path):
     """Each app's fantasy points read "Fantasy Points", as do an NHL goalie's and a skater's.
     Streamlit keys a chip by its text, so a chip apiece selected as one after any click and
-    dropped the other markets' offers from the Board; one chip now stands for every market of
-    its name."""
-    at = _board(monkeypatch, tmp_path, _FANTASY)
-    at.segmented_control(key="board_lens").set_value("All").run()
+    dropped the other markets' offers from the Board; one chip stands for every market of its
+    name."""
+    at = _markets(_board(monkeypatch, tmp_path, _FANTASY), "All")
     chips = next(m for m in at.multiselect if m.label == "Market")
     assert chips.options == ["Points", "Fantasy Points"]
     chips.unselect("Points").run()

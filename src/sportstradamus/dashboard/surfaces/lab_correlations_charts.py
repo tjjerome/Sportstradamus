@@ -1,5 +1,6 @@
 """Chart/aggregation builders for the Lab Correlations surface (P8 Task B3)."""
 
+import collections
 import itertools
 
 import pandas as pd
@@ -46,7 +47,7 @@ def corr_heatmap(summary: pd.DataFrame, league: str, scope: str) -> go.Figure:
     pivot = scoped.assign(rho_mean=scoped["rho_mean"].mask(thin)).pivot(
         index="market_b", columns="market_a", values="rho_mean"
     )
-    labels = [market_display_name(league, slug) for slug in pivot.columns]
+    column_labels = [market_display_name(league, slug) for slug in pivot.columns]
     row_labels = [market_display_name(league, slug) for slug in pivot.index]
 
     # Cells sit at their slugs and the axes print the names: Plotly places a cell by its label,
@@ -56,7 +57,7 @@ def corr_heatmap(summary: pd.DataFrame, league: str, scope: str) -> go.Figure:
             z=pivot.to_numpy(),
             x=list(pivot.columns),
             y=list(pivot.index),
-            text=[[f"{column} vs {row}" for column in labels] for row in row_labels],
+            text=[[f"{column} vs {row}" for column in column_labels] for row in row_labels],
             colorscale=_DARK_CENTERED_DIVERGING,
             zmid=0,
             zmin=-1,
@@ -66,9 +67,9 @@ def corr_heatmap(summary: pd.DataFrame, league: str, scope: str) -> go.Figure:
         )
     )
     fig.update_layout(
-        xaxis={"title": "Market", "tickvals": list(pivot.columns), "ticktext": labels},
+        xaxis={"title": "Market", "tickvals": list(pivot.columns), "ticktext": column_labels},
         yaxis={"title": "Market", "tickvals": list(pivot.index), "ticktext": row_labels},
-        height=max(400, len(labels) * 40),
+        height=max(400, len(column_labels) * 40),
     )
     return fig
 
@@ -96,14 +97,13 @@ def worst_driver_pair(resolved: pd.DataFrame) -> tuple[str, str, int] | None:
     if boosted_miss.empty:
         return None
 
-    pair_counts: dict[tuple[str, str], int] = {}
-    for legs in boosted_miss["legs"]:
-        for leg_a, leg_b in itertools.combinations(legs, 2):
-            pair = tuple(sorted((leg_a["market"], leg_b["market"])))
-            pair_counts[pair] = pair_counts.get(pair, 0) + 1
-
+    pair_counts = collections.Counter(
+        tuple(sorted((leg_a["market"], leg_b["market"])))
+        for legs in boosted_miss["legs"]
+        for leg_a, leg_b in itertools.combinations(legs, 2)
+    )
     if not pair_counts:
         return None
 
-    (market_a, market_b), count = max(pair_counts.items(), key=lambda kv: kv[1])
+    (market_a, market_b), count = pair_counts.most_common(1)[0]
     return market_a, market_b, count

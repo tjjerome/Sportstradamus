@@ -59,8 +59,10 @@ MAIN_COLS = [
 
 RANGE_COLS = ["EV", columns.CONSENSUS_EDGE]
 
-# A team or game line's market chip names its level, so a team's "Points" keeps a chip apart
-# from a player's: markets of one name share their chip.
+# A range filter's slider divides its span into this many steps.
+RANGE_SLIDER_STEPS = 100
+
+# A team or game line's chip names its level, or a team's "Points" would share a player's chip.
 LEVEL_PREFIX = {"team": "Team ", "game": "Game "}
 
 signal_cols = [c for c in ["Boost", "Model EV", "Market EV"] if c in offers.columns]
@@ -102,21 +104,19 @@ with filter_host:
         platforms = sorted(offers["Platform"].dropna().unique()) if "Platform" in offers else []
         selected_platforms = st.multiselect("Platform", platforms, default=platforms, wrap=True)
     with col3:
-        # One chip per prose market name, standing for every slug the filter keys off under it:
-        # each app's fantasy points read "Fantasy Points", as do an NHL goalie's and a skater's,
-        # and Streamlit keys a chip by its text, so a chip per slug selected as one and hid the
-        # other markets' offers.
+        # Streamlit keys a chip by its text, and several markets share a name (each app's fantasy
+        # points, an NHL goalie's and a skater's): a chip per slug selected as one and hid the
+        # others' offers, so one chip per name stands for every slug under it.
         market_chips: dict[str, set[str]] = {}
-        for lg, m, lvl in (
+        for league, slug, market_level in (
             offers[["League", "Market", "Market Level"]]
             .dropna(subset=["Market"])
             .drop_duplicates()
             .sort_values("Market")
             .itertuples(index=False)
         ):
-            market_chips.setdefault(
-                LEVEL_PREFIX.get(lvl, "") + market_display_name(lg, m), set()
-            ).add(m)
+            name = LEVEL_PREFIX.get(market_level, "") + market_display_name(league, slug)
+            market_chips.setdefault(name, set()).add(slug)
         chips = st.multiselect("Market", list(market_chips), default=list(market_chips), wrap=True)
         selected_markets = set().union(*(market_chips[chip] for chip in chips))
 
@@ -154,7 +154,7 @@ if range_cols:
             if lo == hi:
                 continue
             sel = slot.slider(
-                columns.LABELS.get(col, col), lo, hi, (lo, hi), step=(hi - lo) / 100 or 0.01
+                columns.LABELS.get(col, col), lo, hi, (lo, hi), step=(hi - lo) / RANGE_SLIDER_STEPS
             )
             vals = pd.to_numeric(filtered[col], errors="coerce")
             filtered = filtered.loc[vals.between(sel[0], sel[1]) | vals.isna()]

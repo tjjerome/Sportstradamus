@@ -13,7 +13,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.surfaces.lab_correlations_charts import (
+    _HEATMAP_SURFACE,
     corr_heatmap,
     worst_driver_pair,
 )
@@ -116,9 +118,6 @@ def test_corr_heatmap_keeps_well_populated_pairs():
 
 
 def test_corr_heatmap_is_dark_centered_diverging_never_gold():
-    from sportstradamus.dashboard import theme
-    from sportstradamus.dashboard.surfaces.lab_correlations_charts import _HEATMAP_SURFACE
-
     fig = corr_heatmap(_SUMMARY, "NBA", "same_team")
     heat = fig.data[0]
     colorscale_hexes = {stop[1] for stop in heat.colorscale}
@@ -210,9 +209,9 @@ def test_worst_driver_pair_picks_most_frequent_pair_among_boosted_misses():
             },
         ]
     )
-    result = worst_driver_pair(resolved)
-    assert result is not None
-    market_a, market_b, count = result
+    driver = worst_driver_pair(resolved)
+    assert driver is not None
+    market_a, market_b, count = driver
     assert {market_a, market_b} == {"AST", "TOV"}
     assert count == 2
 
@@ -261,8 +260,8 @@ def test_worst_driver_pair_handles_three_leg_parlay_pair_reconstruction():
             },
         ]
     )
-    result = worst_driver_pair(resolved)
-    assert result is not None
-    market_a, market_b, count = result
+    driver = worst_driver_pair(resolved)
+    assert driver is not None
+    market_a, market_b, count = driver
     assert {market_a, market_b} == {"AST", "TOV"}
     assert count == 2
