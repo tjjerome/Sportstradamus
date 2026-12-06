@@ -8,7 +8,7 @@ of its side at its line, and the board's Projection is the curve's median (``Fit
 ``deep_dive.show_detail`` hands the tab the offer's board row, every snapshot row of its
 player-market and the player-market's leg in the ``current_sim_legs`` sidecar; the tab draws
 the curve again from them, its chance in each bin as bars split at the offer's line, and prints
-the board's own Win % and Projection beside it.
+the board's own Win % and Projection under it.
 """
 
 import altair as alt
@@ -77,9 +77,8 @@ def render_model_tab(row: pd.Series, rows: pd.DataFrame, leg: pd.Series | None) 
     # The Games page's offers carry no Market Display; the dialog's header falls back alike.
     market = row.get("Market Display", row["Market"])
     st.altair_chart(_chart(curve, line, consensus, market, row["Fit Median"]), width="stretch")
-    # The Board's own numbers, formatted as its grid prints them: the run fits a ladder's tilt
-    # to the optimizer's tolerance, so the redraw can land a hair off the stamp (0.007 in a
-    # quarterback's median yards on prod's first curve board).
+    # A ladder's tilt is fit only to the optimizer's tolerance, so a redraw from the board's rows
+    # can land a hair off the run's stamp: print the stamp, formatted as the Board's grid does.
     numbers = [
         ("Win %", f"{row['Fit Prob']:.1%}"),
         ("Projection", f"{row['Fit Median']:.2f}"),

@@ -237,9 +237,8 @@ def test_the_tab_reads_the_boards_win_and_projection_off_the_curve_it_draws(boar
 
 
 def test_the_tab_prints_the_boards_own_numbers_where_its_redraw_lands_a_hair_off(board):
-    # The run fits a ladder's tilt to the optimizer's tolerance, so a redraw from the board's
-    # rows can land a hair off the stamp: on prod's first curve board, a quarterback's yards by
-    # 0.007 in its median. The tab prints what the Board prints and marks the Board's median.
+    # A ladder's tilt is fit only to the optimizer's tolerance, so a redraw can land a hair off
+    # the run's stamp. The redraw never reads the stamp, so moving it makes the two disagree.
     snapshot = board.copy()
     snapshot.loc[_CATCHES_GROUP, "Fit Median"] += 0.05
     snapshot.loc["catches", "Fit Prob"] += 0.004
@@ -248,11 +247,12 @@ def test_the_tab_prints_the_boards_own_numbers_where_its_redraw_lands_a_hair_off
     assert f"{curve.median:.2f}" != number_text(row["Fit Median"], ".2f")
 
     numbers = _numbers(_render(row, snapshot))
-    [point] = _layers(_spec(row, snapshot), "point")
+    spec = _spec(row, snapshot)
+    [point] = _layers(spec, "point")
 
     assert (numbers["Win %"], numbers["Projection"]) == _board_text(row)
     assert numbers["Win %"] != f"{curve.win(row['Line'], row['Bet']):.1%}"
-    [projection] = _spec(row, snapshot)["datasets"][point["data"]["name"]]
+    [projection] = spec["datasets"][point["data"]["name"]]
     assert projection["Projection"] == row["Fit Median"]
 
 
