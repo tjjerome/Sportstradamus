@@ -139,8 +139,10 @@ its offers, not piecewise, with no negative values on a curve.
   `Offer Fit Prob`, `Fit Mean` and `Fit Median`. The board snapshot keeps every column
   `fit_curve.curve` reads, and `current_sim_legs.parquet` the simulation's legs of the board's
   offers, so the dashboard redraws the same curve from a player-market's rows
-  (`tests/golden/test_fit_curve_roundtrip.py`). An app whose entry search fails after the
-  curves are drawn leaves its offers in the other app's curves for that run.
+  (`tests/golden/test_fit_curve_roundtrip.py`): exactly at one line, and over a ladder to the
+  optimizer's tolerance (on prod's first curve board, 0.007 in a quarterback's median yards),
+  so the Model tab prints the board's own Win % and Projection. An app whose entry search
+  fails after the curves are drawn leaves its offers in the other app's curves for that run.
 - **Not yet.** A team, matchup or game line draws no curve: no model or simulation leg prices
   one yet. The books' leg is the model pillar's read of their price while its share is the
   weight the consensus (`Book Prob`) earned, and the two reads can disagree.

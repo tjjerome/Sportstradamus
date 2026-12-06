@@ -114,9 +114,9 @@ legs, and the constellation puts an orange × on every star the platform won't p
 - **Projected distribution** (the Model tab) — the player-market's one fit distribution
   ([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1), the same on every line and
   app, as bars by side of this offer's line, the consensus line, and the projection marked at
-  the curve's median; no value below 0. Win %, Projection (and the push, on a whole line)
-  print under it, read off the drawn curve, so they are the Board's. A row with no curve says
-  why in one caption.
+  the curve's median; no value below 0. Win % and Projection print under it as the Board
+  prints them, and the push on a whole line reads off the drawn curve. A row with no curve
+  says why in one caption.
 - **Stat chips** — the inputs that feed the projection (Avg L5, Avg H2H, DVPOA, game total,
   moneyline, minutes trend, comps*), ranked by per-market SHAP importance
   (`data/training/feature_importances.csv`). Clicking a chip flips the chart below to that

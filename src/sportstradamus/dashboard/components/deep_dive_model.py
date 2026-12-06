@@ -8,7 +8,7 @@ of its side at its line, and the board's Projection is the curve's median (``Fit
 ``deep_dive.show_detail`` hands the tab the offer's board row, every snapshot row of its
 player-market and the player-market's leg in the ``current_sim_legs`` sidecar; the tab draws
 the curve again from them, its chance in each bin as bars split at the offer's line, and prints
-the board's numbers off it.
+the board's own Win % and Projection beside it.
 """
 
 import altair as alt
@@ -76,11 +76,13 @@ def render_model_tab(row: pd.Series, rows: pd.DataFrame, leg: pd.Series | None) 
     line, consensus = row["Line"], row["Consensus Line"]
     # The Games page's offers carry no Market Display; the dialog's header falls back alike.
     market = row.get("Market Display", row["Market"])
-    st.altair_chart(_chart(curve, line, consensus, market), width="stretch")
-    # Formatted as the Board's grid prints Win % and Projection, so the two read alike.
+    st.altair_chart(_chart(curve, line, consensus, market, row["Fit Median"]), width="stretch")
+    # The Board's own numbers, formatted as its grid prints them: the run fits a ladder's tilt
+    # to the optimizer's tolerance, so the redraw can land a hair off the stamp (0.007 in a
+    # quarterback's median yards on prod's first curve board).
     numbers = [
-        ("Win %", f"{curve.win(line, row['Bet']):.1%}"),
-        ("Projection", f"{curve.median:.2f}"),
+        ("Win %", f"{row['Fit Prob']:.1%}"),
+        ("Projection", f"{row['Fit Median']:.2f}"),
     ]
     if line.is_integer():
         numbers.append(("Push", f"{curve.push(line):.1%}"))
@@ -114,8 +116,10 @@ def _bars(curve: fit_curve.Curve, line: float, consensus: float) -> pd.DataFrame
     )
 
 
-def _chart(curve: fit_curve.Curve, line: float, consensus: float, market: str) -> alt.LayerChart:
-    """The fit's bars, the two lines as rules, and the projection as a white point on the axis."""
+def _chart(
+    curve: fit_curve.Curve, line: float, consensus: float, market: str, median: float
+) -> alt.LayerChart:
+    """The fit's bars, the two lines as rules, and the board's median as a white point."""
     fit = (
         alt.Chart(_bars(curve, line, consensus))
         .mark_bar()
@@ -148,9 +152,7 @@ def _chart(curve: fit_curve.Curve, line: float, consensus: float, market: str) -
             .encode(x="Consensus:Q")
         )
     projection = alt.Chart(
-        pd.DataFrame(
-            {"Projection": [curve.median], "Chance": [0.0], "Label": [f"proj {curve.median:.2f}"]}
-        )
+        pd.DataFrame({"Projection": [median], "Chance": [0.0], "Label": [f"proj {median:.2f}"]})
     )
     point = projection.mark_point(
         shape="triangle-up", filled=True, opacity=1, size=_PROJECTION_SIZE, color="#FFFFFF"
@@ -160,7 +162,7 @@ def _chart(curve: fit_curve.Curve, line: float, consensus: float, market: str) -
         tooltip=[alt.Tooltip("Projection:Q", format=".2f")],
     )
     # The label reads off the side of the point away from the app line, which it would cross.
-    above = curve.median >= line
+    above = median >= line
     label = projection.mark_text(
         align="left" if above else "right",
         baseline="bottom",

@@ -192,7 +192,7 @@ def _board_text(row: pd.Series) -> tuple[str, str]:
 
 def _spec(row: pd.Series, board: pd.DataFrame) -> dict:
     chart = deep_dive_model._chart(
-        _curve(row, board), row["Line"], row["Consensus Line"], row["Market"]
+        _curve(row, board), row["Line"], row["Consensus Line"], row["Market"], row["Fit Median"]
     )
     return chart.to_dict()
 
@@ -234,6 +234,26 @@ def test_the_tab_reads_the_boards_win_and_projection_off_the_curve_it_draws(boar
     # The curve's numbers alone: no pillar's share of it.
     assert list(numbers) == ["Win %", "Projection", *(["Push"] if offer == "whole" else [])]
     assert [c.value for c in at.caption] == [deep_dive_model._KEY]
+
+
+def test_the_tab_prints_the_boards_own_numbers_where_its_redraw_lands_a_hair_off(board):
+    # The run fits a ladder's tilt to the optimizer's tolerance, so a redraw from the board's
+    # rows can land a hair off the stamp: on prod's first curve board, a quarterback's yards by
+    # 0.007 in its median. The tab prints what the Board prints and marks the Board's median.
+    snapshot = board.copy()
+    snapshot.loc[_CATCHES_GROUP, "Fit Median"] += 0.05
+    snapshot.loc["catches", "Fit Prob"] += 0.004
+    row = snapshot.loc["catches"]
+    curve = _curve(row, snapshot)
+    assert f"{curve.median:.2f}" != number_text(row["Fit Median"], ".2f")
+
+    numbers = _numbers(_render(row, snapshot))
+    [point] = _layers(_spec(row, snapshot), "point")
+
+    assert (numbers["Win %"], numbers["Projection"]) == _board_text(row)
+    assert numbers["Win %"] != f"{curve.win(row['Line'], row['Bet']):.1%}"
+    [projection] = _spec(row, snapshot)["datasets"][point["data"]["name"]]
+    assert projection["Projection"] == row["Fit Median"]
 
 
 def test_the_projection_is_the_median_on_the_favoured_side_where_the_mean_is_not(board):
