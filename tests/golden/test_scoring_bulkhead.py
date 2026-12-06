@@ -1,6 +1,6 @@
 """One cell's crash must not blank a whole DFS platform.
 
-``prediction/cli.py`` scores each platform inside a single try/except, so before
+``prediction.scoring.score_platforms`` scores each platform inside a single try/except, so before
 the bulkhead in ``score_league`` one raising ``(league, market)`` cost that
 platform its scoring, its parlays and every ``archive.add_dfs`` capture that had not
 yet run — 305 blackouts across 1642 prod runs. Captures now land ahead of anything

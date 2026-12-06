@@ -244,8 +244,8 @@ def _stamp_alt_line(offers: pd.DataFrame) -> pd.DataFrame:
 def main(progress, contest_variant, log_level):
     """Run the full prediction pipeline and write parquet snapshots for the dashboard."""
     # style: allow-complexity — prophecize entrypoint: a flat top-level pipeline
-    # (per-league load/update, per-platform fetch+score, the curves, per-platform
-    # search, snapshot + history persistence). The residual CC is sequential stages
+    # (per-league load/update, both apps' scoring and curves, per-platform search,
+    # snapshot + history persistence). The residual CC is sequential stages
     # and per-platform guards, not nested logic; decomposing it would only scatter
     # the pipeline.
     cli_log = get_logger("prophecize")

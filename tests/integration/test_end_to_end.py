@@ -54,15 +54,7 @@ def test_pipeline_smoke(
     ``--fixture-dir`` flag is the only fixture-mode hook in production.
     """
     # ----- shared scaffolding -----
-    (tmp_path / "archive").mkdir(parents=True)
-    # Seed a pre-sample_ts archive so Archive.__init__ exercises the
-    # ALTER TABLE migration path on top of an existing on-disk DB. A
-    # greenfield CREATE TABLE IF NOT EXISTS hides schema-migration bugs.
-    shutil.copy(
-        fixtures_dir / "legacy_archive.duckdb",
-        tmp_path / "archive" / "archive.duckdb",
-    )
-    monkeypatch.chdir(tmp_path)
+    _seed_legacy_archive(tmp_path, fixtures_dir, monkeypatch)
 
     from sportstradamus.helpers.archive import Archive
 
@@ -258,12 +250,7 @@ def test_prophecize_isolates_a_failed_platform(
     reaches the curves at all. The run must also exit non-zero — ``run_job.sh`` pings
     Healthchecks off the exit code, and a swallowed platform used to exit 0.
     """
-    (tmp_path / "archive").mkdir(parents=True)
-    shutil.copy(
-        fixtures_dir / "legacy_archive.duckdb",
-        tmp_path / "archive" / "archive.duckdb",
-    )
-    monkeypatch.chdir(tmp_path)
+    _seed_legacy_archive(tmp_path, fixtures_dir, monkeypatch)
 
     from sportstradamus.prediction import cli as prediction_cli
 
@@ -324,12 +311,7 @@ def test_prophecize_publishes_every_platform_at_its_own_prices_when_the_curves_f
     non-zero: ``run_job.sh`` pings Healthchecks off the exit code, and a curve failure that was
     logged and exited 0 never alerted.
     """
-    (tmp_path / "archive").mkdir(parents=True)
-    shutil.copy(
-        fixtures_dir / "legacy_archive.duckdb",
-        tmp_path / "archive" / "archive.duckdb",
-    )
-    monkeypatch.chdir(tmp_path)
+    _seed_legacy_archive(tmp_path, fixtures_dir, monkeypatch)
 
     from sportstradamus.prediction import cli as prediction_cli
     from sportstradamus.prediction import scoring
@@ -367,6 +349,19 @@ def test_prophecize_publishes_every_platform_at_its_own_prices_when_the_curves_f
 
 
 # --- helpers --------------------------------------------------------------
+
+
+def _seed_legacy_archive(
+    tmp_path: Path, fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run from ``tmp_path`` on a copy of the pre-``sample_ts`` archive.
+
+    ``Archive.__init__`` then exercises the ALTER TABLE migration path on top of an existing
+    on-disk DB: a greenfield CREATE TABLE IF NOT EXISTS hides schema-migration bugs.
+    """
+    (tmp_path / "archive").mkdir(parents=True)
+    shutil.copy(fixtures_dir / "legacy_archive.duckdb", tmp_path / "archive" / "archive.duckdb")
+    monkeypatch.chdir(tmp_path)
 
 
 def _stub_prophecize_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
