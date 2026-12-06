@@ -93,7 +93,10 @@ its offers, not piecewise, with no negative values on a curve.
     the cell's recal map); on a book-fallback row, the books' distribution it served;
   - the books' distribution at the mean and fitted shape the model pillar read their price
     (`Market EV`) at; none where that read stopped at `get_ev`'s ceiling (`ev_ceiling`), a
-    bound on their price and not their mean;
+    bound on their price and not their mean. A SkewNormal at the skew clamp, a half-normal
+    whose wall gives its far side no chance (878 of a board's 2,150 books' SkewNormals on
+    2026-12-06), is read as the Normal of its mean and spread: the pool keeps no chance any
+    leg denies;
   - the simulation's simulated values at their games' weights (`simulation.legs`), with one
     simulated game's share of the model's curve mixed in, so a value no game reached keeps a
     chance.
@@ -109,8 +112,11 @@ its offers, not piecewise, with no negative values on a curve.
   alike. One line says nothing about spread: there θ₂ is 0 and the curve meets the offers' mean
   chance exactly (one offer: its own Win %), a straight line added to the log-density, so a
   Poisson stays a Poisson. Over two lines or more θ₂ lets the curve narrow to the apps'
-  ladders, never widen. It is one smooth factor with no step at any line: entropic tilting to a
-  mean and a variance (Robertson, Tallman & Whiteman 2005; Krüger, Clark & Ravazzolo 2017). θ₁
+  ladders, and a stretch lets it widen: before the factor, the pool's values spread from its
+  median on a log scale by s in `tilt.STRETCH_SPAN` (a value k times the median moves to as far
+  as k² times it; 0 stays at 0), at `tilt.STRETCH_PRICE` of log loss per unit of log s, fitted
+  with θ₁ and θ₂. The factor is one smooth factor with no step at any line: entropic tilting to
+  a mean and a variance (Robertson, Tallman & Whiteman 2005; Krüger, Clark & Ravazzolo 2017). θ₁
   stays within `tilt.TILT_SPAN` of the pool's standard deviations and θ₂ within
   `tilt.SPREAD_SPAN`, at most 0;
   a player-market the tilt cannot fit there, or a pool on one value (a served mean of 0), draws
@@ -119,17 +125,35 @@ its offers, not piecewise, with no negative values on a curve.
   voided; `Fit Prob Low` keeps its distance below it in log odds and `EV` its payout, and the
   picks are drawn again. `Offer Fit Prob` keeps the offer's own price: the control the
   scoreboard reads ([profit-engine.md](profit-engine.md) §7).
-- **Why the spread term, and why it only narrows.** On settled history priced by walk-forward
-  fits, NHL count markets rebuild exactly (44,844 offers): against the per-offer Win % the
-  curve's Brier moves −0.94 [−1.51, −0.42] ×10⁻⁴ and its log loss −2.02 [−3.24, −0.85] ×10⁻⁴
-  (intervals resample game dates), the alt lines −0.47 [−1.88, +1.13]. A tilt of the mean alone
-  priced the alt lines worse under every weighting tried (+4.5 to +9.0 ×10⁻⁴). A spread term
-  that may also widen priced worse (NHL −0.25) and broke the curve's shape: `exp(θ₂z²)` with
-  θ₂ above 0 outgrows any tail heavier than a Normal's, so a back's receiving yards drew a
-  median of 12 and a mean of 99. It was mostly fitting two apps that each price their own line
-  near even. NBA rebuilds only approximately (the books' per-player shapes are not stored),
-  −0.46 [−1.44, +0.55]; NFL, MLB and WNBA not at all (simulation draws and recal maps are not
-  stored). The picks' return moved by nothing the intervals tell from zero.
+- **Why the spread term narrows and the stretch widens.** On settled history priced by
+  walk-forward fits, NHL count markets rebuild exactly (44,844 offers): against the per-offer
+  Win % the narrowing curve's Brier moves −0.94 [−1.51, −0.42] ×10⁻⁴ and its log loss −2.02
+  [−3.24, −0.85] ×10⁻⁴ (intervals resample game dates), the alt lines −0.47 [−1.88, +1.13]. A
+  tilt of the mean alone priced the alt lines worse under every weighting tried (+4.5 to +9.0
+  ×10⁻⁴). A spread term that may also widen priced worse (NHL −0.25) and broke the curve's
+  shape: `exp(θ₂z²)` with θ₂ above 0 outgrows any tail heavier than a Normal's, so a back's
+  receiving yards drew a median of 12 and a mean of 99. NBA rebuilds only approximately (the
+  books' per-player shapes are not stored), −0.46 [−1.44, +0.55]; NFL approximately too (no
+  simulation draws or recal maps), MLB and WNBA not at all.
+  - Narrowing alone missed the NFL's alternate ladders: a log pool follows its thinnest-tailed
+    leg (Genest & Zidek 1986), the books' clamped SkewNormal or a model's Normal against the
+    simulation's heavier tail, and no factor puts chance where the pool has none. On the
+    2026-12-05/06 boards 5 to 10 NFL player-markets missed an offer's own fitted chance by over
+    10 points (a quarterback's rushing yards by 33), holding up to 9 of the 36 NFL picks, and
+    on the replay NFL's curve priced worse than the per-offer Win %, +2.50 [+1.03, +4.08].
+  - The stretch, against narrowing alone on the replay: NFL −1.66 [−2.61, −0.64] ×10⁻⁴ (11 % of
+    its ladders stretched; on them the realized log score gains 0.28 [0.11, 0.50] nats), NHL
+    +0.03 [−0.06, +0.13] (1.3 %), NBA −0.08 [−0.20, +0.06] (1.1 %). NFL against the per-offer
+    Win % becomes +0.85 [−0.48, +2.48]. On six saved boards no offer is missed by 10 points, 3 to
+    6 % of NFL and NBA ladders stretch and almost none of the NHL's, and none puts mass at the
+    grid's top.
+  - Its price is fixed per unit of log s, so a ladder that says little of spread is not
+    stretched at all. A price growing with log s stretched every ladder a little and pulled the
+    NHL's main lines toward their alternate rungs (+1.02 [+0.13, +2.00] ×10⁻⁴); fixed prices of
+    0.05 and 0.075 did the same (+0.78, +0.49, intervals above 0). Research: the lane's
+    `research/fit_curve/widening/`.
+
+  The picks' return moved by nothing the intervals tell from zero.
 - **Columns.** `Fit Median`, the curve's median (read inside the bin where its chance crosses
   ½, as if spread evenly across the values it holds, none below 0), is the board's Projection: it sits on the side the curve
   favours at every line, where the mean need not (a right-skewed curve's mean sat over a line

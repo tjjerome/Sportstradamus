@@ -5,11 +5,16 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.optimize import minimize_scalar
+from scipy.optimize import minimize, minimize_scalar
 from scipy.stats import gamma, nbinom, poisson
 
 from sportstradamus.blend import fit_curve, live_fit, tilt
-from sportstradamus.helpers.distributions import apply_cdf_recal, ev_ceiling, predictive_cdf
+from sportstradamus.helpers.distributions import (
+    apply_cdf_recal,
+    ev_ceiling,
+    predictive_cdf,
+    skewnormal_params_from_moments,
+)
 from sportstradamus.helpers.io import SIM_LEG_KEYS
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 from sportstradamus.simulation import run
@@ -212,6 +217,21 @@ def test_the_book_leg_reads_the_book_columns_and_the_bins_hold_its_mass(model, b
     assert cdf[-1] > 1 - missing
 
 
+def test_a_books_skewnormal_at_the_skew_clamp_reads_as_a_normal_of_its_mean_and_spread():
+    # The books' moment match clips a skew past the SkewNormal's bound and keeps the variance:
+    # a half-normal with no chance past its wall, which the log pool would then forbid.
+    scale, alpha = skewnormal_params_from_moments(1.0, 1.0)
+    model = {"Dist": "SkewNormal", "Line": 61.5, "Projection": 58.0, "Gate": 0.05}
+    columns = {"Book Base Mean": 63.0, "Book Param": 20.0, "Book Skew": -alpha, "Book Gate": 0.05}
+    shape = {"Model Param": 23.0, "Served Skew": 1.2, "Offer Fit Prob": 0.48}
+    curve = _curve(_row(**model, **columns, **shape, **BOOKS_ALONE))
+
+    _tilt(
+        curve,
+        _binned(predictive_cdf(_edges(curve), "SkewNormal", 63.0, 0.6, 20.0 / scale, 0.0, 0.05)),
+    )
+
+
 @pytest.mark.parametrize(("base_mean", "has_leg"), [(ev_ceiling(0.5), False), (2.4, True)])
 def test_a_book_read_at_get_evs_ceiling_is_no_leg(base_mean, has_leg):
     # A hurdle cell's gate above the books' zero chance clamps their read at the cap: a bound,
@@ -356,9 +376,9 @@ def test_a_ladder_tilts_the_pools_spread_to_its_offers_and_beats_the_mean_alone(
     assert ((curve.median > lines) == (reads > 0.5)).all()
 
 
-def test_a_ladder_flatter_than_its_pool_never_widens_it():
-    # Two apps each price their own line near even, two yards apart: a flatter ladder than a
-    # wide NegBin's, whose tail a widening parabola would outgrow into a hump at the grid's edge.
+def test_two_lines_near_even_say_too_little_of_spread_to_stretch_the_pool():
+    # Two apps each price their own line near even, two yards apart: what that says of spread is
+    # worth less than the stretch's price, so the curve is the pool times exp(θ₁z) alone.
     shape = {"Projection": 15.0, "Model Param": 1.5, "Book Base Mean": NAN, **MODEL_ALONE}
     curve = _curve(
         _row(Line=12.5, **shape, **{"Offer Fit Prob": 0.495}),
@@ -370,6 +390,40 @@ def test_a_ladder_flatter_than_its_pool_never_widens_it():
     assert spread == pytest.approx(0.0, abs=1e-8)
     # Past its mode the curve only falls.
     assert (np.diff(curve.fit[np.argmax(curve.fit) :]) <= 0).all()
+
+
+def test_a_ladder_wider_than_its_pool_stretches_it_and_keeps_one_body():
+    # The model's leg alone, a Normal the far rungs outrun: their chances come from a Gamma of
+    # about its median and a far heavier tail, a quarterback's rushing yards against his model.
+    shape = {"Dist": "SkewNormal", "Projection": 8.0, "Model Param": 3.0, "Book Base Mean": NAN}
+    lines = np.array([7.5, 14.5, 24.5])
+    over = gamma.sf(lines, 3.0, scale=3.0)
+    rows = [
+        _row(Line=line, **shape, **MODEL_ALONE, **{"Offer Fit Prob": chance})
+        for line, chance in zip(lines, over, strict=True)
+    ]
+    curve = _curve(*rows)
+
+    pool = _binned(predictive_cdf(_edges(curve), "SkewNormal", 8.0, 0.6, 3.0, NAN, 0.0))
+
+    def loss(reads):
+        return -(over * np.log(reads) + (1 - over) * np.log(1 - reads)).sum()
+
+    def narrowed(theta):
+        tilted = pool * np.exp(theta[0] * _z(curve, pool) + theta[1] * _z(curve, pool) ** 2)
+        return loss(np.array([_over(tilted, curve.centers, line) for line in lines]))
+
+    span = [(-tilt.TILT_SPAN, tilt.TILT_SPAN), tilt.SPREAD_SPAN]
+    best = minimize(narrowed, [0.0, 0.0], method="L-BFGS-B", bounds=span).fun
+    assert loss(np.array([curve.win(line, "Over") for line in lines])) < best - 0.1
+    # Still a shape of the pillars': one body as tall as half the pool's, none of it piled at
+    # the top of the grid.
+    peak = np.argmax(curve.fit)
+    assert (np.diff(curve.fit[: peak + 1]) >= 0).all()
+    assert (np.diff(curve.fit[peak:]) <= 0).all()
+    assert curve.fit.max() > pool.max() / 2
+    top = curve.centers > curve.centers[0] + 0.9 * (curve.centers[-1] - curve.centers[0])
+    assert curve.fit[top].sum() < 0.01
 
 
 def test_the_median_reads_inside_the_bin_where_the_chance_crosses_half():

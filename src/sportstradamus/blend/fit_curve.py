@@ -30,7 +30,12 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.blend import live_fit, tilt
-from sportstradamus.helpers.distributions import apply_cdf_recal, ev_ceiling, predictive_cdf
+from sportstradamus.helpers.distributions import (
+    apply_cdf_recal,
+    ev_ceiling,
+    predictive_cdf,
+    skewnormal_params_from_moments,
+)
 from sportstradamus.helpers.io import SIM_LEG_KEYS
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 
@@ -44,10 +49,10 @@ GRID_SPAN_SD = 8.0
 # game reached still holds a chance, which the parametric curve puts in its tail; the leg
 # borrows one game's worth of that curve.
 SIM_GAME_SHARE = 1 / 10_000
-# The least mass in a bin of a parametric leg, the least normal float: a tail that floating
-# point rounds to nothing, or a CDF that dips by an ulp from one edge to the next, never takes
-# the pool to log(0).
-_TAIL_FLOOR = np.finfo(float).tiny
+# A SkewNormal at the skew clamp, at unit variance: its scale and shape. The books' moment match
+# clips a skew past the family's bound to it and keeps the variance, which leaves a half-normal
+# with a wall no chance passes.
+_CLAMP_SCALE, _CLAMP_SHAPE = skewnormal_params_from_moments(1.0, 1.0)
 
 Record = Mapping[str, object] | pd.Series
 # A parametric leg as ``predictive_cdf`` reads it: Dist, base mean, CV, shape, skew and gate.
@@ -107,14 +112,12 @@ def _shapes(row: Record) -> tuple[Shape | None, Shape | None]:
     # A read at get_ev's ceiling is a bound on the books' price, not their mean: a hurdle cell's
     # gate above their zero chance stops it there, on a tail no book priced.
     if pd.notna(row["Book Base Mean"]) and row["Book Base Mean"] < ev_ceiling(row["Line"]):
-        book = (
-            row["Dist"],
-            row["Book Base Mean"],
-            row["CV"],
-            row["Book Param"],
-            row["Book Skew"],
-            row["Book Gate"],
-        )
+        param, skew = row["Book Param"], row["Book Skew"]
+        # The log pool keeps no chance a leg denies, so a wall would cut the curve off where the
+        # books priced no tail: a clamped leg is read as the Normal of its mean and spread.
+        if np.isclose(abs(skew), _CLAMP_SHAPE):
+            param, skew = param / _CLAMP_SCALE, 0.0
+        book = (row["Dist"], row["Book Base Mean"], row["CV"], param, skew, row["Book Gate"])
     if row["Model Version"] == BOOK_FALLBACK_VERSION:
         return None, book
     gate = 0.0 if pd.isna(row["Gate"]) else row["Gate"]
@@ -157,7 +160,7 @@ def _binned(edges: np.ndarray, shape: Shape, blob: object) -> np.ndarray | None:
         # A Mixture's record keeps no component parameters: the offer falls back on its others.
         return None
     recal = json.loads(blob) if isinstance(blob, str) else None
-    rise = np.fmax(np.diff(apply_cdf_recal(recal, cdf)[1:], prepend=0.0), _TAIL_FLOOR)
+    rise = np.fmax(np.diff(apply_cdf_recal(recal, cdf)[1:], prepend=0.0), tilt.TAIL_FLOOR)
     return rise / rise.sum()
 
 
