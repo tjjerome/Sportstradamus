@@ -366,8 +366,10 @@ before the pull — surfacing as an `ImportError` on a symbol that exists only i
 the new module, or a `KeyError` on a config key the new schema dropped.
 
 `run_job.sh` therefore restarts the unit whenever a pull moves anything under
-`src/sportstradamus/dashboard/` or `src/sportstradamus/data/config/`, logging
-`PULL_RESTART`. Two things must line up:
+`src/sportstradamus/`, logging `PULL_RESTART`: the pages import past `dashboard/`
+(the Model tab redraws the board's curve through `blend/fit_curve`), so a pull
+that moves only those modules would leave the old ones drawing. Two things must
+line up:
 
 - `DASHBOARD_UNIT` names the unit (default `sportstradamus-dashboard.service`);
   set it empty to skip the restart.

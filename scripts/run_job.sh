@@ -185,11 +185,12 @@ pull_devel() {
         else
             log "PULL_WARN job=$JOB reason=fold_failed"
         fi
-        # The dashboard is the only long-lived process, so a pull that moves its
-        # modules or a config it reads leaves it serving the sys.modules it
-        # imported before the pull.
+        # The dashboard is the only long-lived process, so a pull that moves any
+        # module or config it reads leaves it serving the sys.modules it imported
+        # before the pull. Its pages import beyond dashboard/: the Model tab
+        # redraws the board's curve through blend/fit_curve.
         if [[ -n "$DASHBOARD_UNIT" ]] \
-            && grep -qE '^src/sportstradamus/(dashboard/|data/config/)' <<<"$pulled"; then
+            && grep -qE '^src/sportstradamus/' <<<"$pulled"; then
             if sudo systemctl restart "$DASHBOARD_UNIT" >>"$LOG_FILE" 2>&1; then
                 log "PULL_RESTART job=$JOB unit=$DASHBOARD_UNIT ok"
             else

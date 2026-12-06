@@ -311,9 +311,10 @@ Python 3.11 required. PyTorch CPU-only (2.9.1) via custom Poetry source.
     configs are reset then re-folded from `modifier_overrides.json` with
     `--prune` so dashboard-captured corrections never block the pull;
     `GIT_PULL=0` skips),
-  - a dashboard restart when that pull moves `dashboard/` or `data/config/`
+  - a dashboard restart when that pull moves anything under `src/sportstradamus/`
     (the only long-lived process, so it otherwise serves pre-pull
-    `sys.modules`; unit from `DASHBOARD_UNIT`, empty to skip),
+    `sys.modules`, its pages' imports from `blend/` among them; unit from
+    `DASHBOARD_UNIT`, empty to skip),
   - a shared archive `flock -w 900` held for the whole job (serializes against
     DuckDB's single-writer lock so jobs don't collide on `archive.duckdb`);
     `close-lines` skips it and takes the lock itself around its archive write,
