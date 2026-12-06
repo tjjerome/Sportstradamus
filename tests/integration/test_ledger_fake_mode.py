@@ -125,8 +125,8 @@ _PRICING_BY_PLATFORM = {
 
 def _fake_live_load(
     config: PickemConfig, stats: dict
-) -> dict[str, tuple[dict[str, pd.DataFrame], pd.DataFrame]]:
-    """Stand-in for the real ``live_load``: no scrape, no correlation search.
+) -> tuple[dict[str, tuple[dict[str, pd.DataFrame], pd.DataFrame]], list[str]]:
+    """Stand-in for the real ``live_load``: no scrape, no correlation search, no failure.
 
     Returns, for each platform, one same-game ``power`` parlay so ``construct_entries`` has
     something to rank, plus a real ``offers_df`` for
@@ -162,7 +162,7 @@ def _fake_live_load(
         }
         parlay_dfs = {"power": pd.DataFrame([row]), "flex": pd.DataFrame()}
         boards[platform] = parlay_dfs, _offers_df(platform)
-    return boards
+    return boards, []
 
 
 @pytest.fixture
@@ -170,7 +170,7 @@ def _fake_mode_ledger(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Redirect the ledger JSONL store under ``tmp_path`` and fake the league load and
     ``live_load``.
 
-    Shared by both tests in this file so the CLI-invocation shape (fake
+    Shared by every test in this file so the CLI-invocation shape (fake
     scrape + on-disk store) isn't duplicated. Returns the entries directory
     so a test can inspect it directly if needed.
     """
@@ -220,3 +220,30 @@ def test_ledger_commit_fake_mode_idempotent_on_repeat_invocation(
 
     assert second.exit_code == 0
     assert "committed 0 new entries" in second.output
+
+
+@pytest.mark.integration
+def test_ledger_commit_commits_the_platform_that_loaded_then_fails_the_job(
+    _fake_mode_ledger: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On 2026-12-03 Sleeper's API timed out and the slot lost Underdog's entries with it.
+    A platform that fails costs the slot only its own entries: Underdog's are committed, then
+    the CLI exits 1, so run_job.sh pings Healthchecks /fail."""
+    boards, _ = _fake_live_load(PickemConfig(), {})
+    monkeypatch.setattr(
+        ledger,
+        "live_load",
+        lambda config, stats: ({"Underdog": boards["Underdog"]}, ["Sleeper"]),
+    )
+
+    result = CliRunner().invoke(
+        ledger.ledger_commit,
+        ["--run-slot", "morning", "--date", DATE.isoformat()],
+        catch_exceptions=False,
+    )
+
+    assert result.exit_code == 1
+    records = _ledger_store.read_records(DATE)
+    assert records
+    assert {rec["platform"] for rec in records} == {"Underdog"}
+    assert f"committed {len(records)} new entries" in result.output

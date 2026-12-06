@@ -3,10 +3,10 @@
 Orchestrates the full prediction pipeline:
 
 1. Load and update ``Stats`` objects for active leagues
-2. Scrape DFS offers (Underdog, Sleeper) and score each app's via :func:`process_offers`
-   (feature extraction + distributional model, then the EV stamp)
-3. Reprice both apps' offers off each player-market's one curve (:func:`price_curves`), then
-   build each app's entries from those prices (:func:`find_correlation`)
+2. Scrape DFS offers (Underdog, Sleeper), score each app's (feature extraction +
+   distributional model, then the EV stamp) and reprice both apps' offers off each
+   player-market's one curve (:func:`score_platforms`)
+3. Build each app's entries from those prices (:func:`find_correlation`)
 4. Snapshot scored offers + parlays as parquet for the Streamlit dashboard
 5. Persist a rolling year of predictions to ``data/runtime/history.parquet``, a row only
    while its game is still ahead of the board (:func:`_recordable`), and the new parlays
@@ -27,7 +27,6 @@ import pandas as pd
 from tqdm import tqdm
 
 from sportstradamus import clv, data, simulation
-from sportstradamus.blend.ev_stamp import price_curves
 from sportstradamus.books import get_sleeper, get_ud
 from sportstradamus.collectors.injury_capture import capture_injuries
 from sportstradamus.collectors.lineup_capture import capture_lineups
@@ -62,7 +61,7 @@ from sportstradamus.prediction.persist import (
     write_current_sim_legs,
     write_line_movement,
 )
-from sportstradamus.prediction.scoring import process_offers
+from sportstradamus.prediction.scoring import score_platforms
 from sportstradamus.prediction.stories import (
     attach_offer_why,
     attach_parlay_theses,
@@ -269,7 +268,6 @@ def main(progress, contest_variant, log_level):
     all_offers: list[pd.DataFrame] = []
     parlay_df = pd.DataFrame()
     platforms_run: list[str] = []
-    platforms_failed: list[str] = []
     corr_sink: list[dict] = []
     story_sink: list = []
 
@@ -277,15 +275,8 @@ def main(progress, contest_variant, log_level):
         "Underdog": partial(get_ud, capture_dir=UNDERDOG_CAPTURE_DIR, scored_at=scored_at),
         "Sleeper": get_sleeper,
     }
-    records: dict[str, list[dict]] = {}
-    for platform, load in loaders.items():
-        try:
-            records[platform] = process_offers(load(), platform, stats, scored_at=scored_at)
-        except Exception:
-            logger.exception(f"Failed to get {platform}")
-            platforms_failed.append(platform)
     # Before either search: each app's entries are priced off curves drawn over both apps' lines.
-    price_curves(records, scored_at)
+    records, failed = score_platforms(loaders, stats, scored_at=scored_at)
 
     # Each platform searches into its own sinks and only merges them into the shared
     # ones from ``else``, so a raise mid-search cannot leave that platform's parlays
@@ -315,7 +306,7 @@ def main(progress, contest_variant, log_level):
             offers["Platform"] = platform
         except Exception:
             logger.exception(f"Failed to build {platform}'s entries")
-            platforms_failed.append(platform)
+            failed.append(platform)
         else:
             parlay_df = pd.concat([parlay_df, parlays])
             all_offers.append(offers)
@@ -459,12 +450,13 @@ def main(progress, contest_variant, log_level):
     # Non-zero only after every capture and snapshot has landed: run_job.sh pings
     # Healthchecks /fail on the exit code, and a swallowed platform that exits 0
     # is how Underdog went dark for four days without an alert. A league that sat
-    # the run out on a failed gamelog update alerts the same way.
+    # the run out on a failed gamelog update alerts the same way, as do curves that
+    # failed and left every offer its own price.
     if updates_failed:
         logger.error("gamelog updates failed: %s", ", ".join(updates_failed))
-    if platforms_failed:
-        logger.error("platforms failed: %s", ", ".join(platforms_failed))
-    if updates_failed or platforms_failed:
+    if failed:
+        logger.error("failed this run: %s", ", ".join(failed))
+    if updates_failed or failed:
         raise SystemExit(1)
     logger.info("Success!")
 

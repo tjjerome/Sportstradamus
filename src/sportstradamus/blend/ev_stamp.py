@@ -24,7 +24,6 @@ from sportstradamus.blend import fit_curve, live_fit
 from sportstradamus.consensus import book_stamp
 from sportstradamus.helpers.io import LIVE_FIT_PATH, read_parquet_safe
 from sportstradamus.model.model_prob import normalize_market
-from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 
 # What a scoring run stamps on each record: ``book_stamp.stamp``'s columns,
@@ -118,7 +117,8 @@ def price_curves(records_by_platform: Mapping[str, list[dict]], scored_at: pd.Ti
     ``Fit Prob Low`` keeps its distance below it in log odds, and its ``EV`` its payout. Every
     row of the player-market takes the curve's ``Fit Mean`` and ``Fit Median``. An offer with
     no curve keeps its own price. ``Pick`` is drawn again off the new ``EV``. A failure to draw
-    is logged and leaves every record as ``stamp_records`` left it.
+    or reprice raises before any record changes, so the caller keeps the prices
+    ``stamp_records`` left.
 
     Args:
         records_by_platform: Each platform's stamped records, by the platform that posted
@@ -135,15 +135,9 @@ def price_curves(records_by_platform: Mapping[str, list[dict]], scored_at: pd.Ti
         ],
         ignore_index=True,
     )
-    try:
-        curves = fit_curve.stamp(
-            offers.loc[offers["Market Level"].eq("player")], simulation.legs(scored_at)
-        )
-    except Exception:
-        # The curve only refines prices and picks each offer already has: like the
-        # simulation's own failures, its failure costs the board none of them.
-        logger.exception("fit curve failed: the offers keep their own prices and no Projection")
-        return
+    curves = fit_curve.stamp(
+        offers.loc[offers["Market Level"].eq("player")], simulation.legs(scored_at)
+    )
     read = curves["Curve Prob"].dropna()
     alone = offers.loc[read.index]
     offers.loc[read.index, "Fit Prob Low"] = expit(

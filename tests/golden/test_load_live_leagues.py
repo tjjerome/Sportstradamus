@@ -181,8 +181,9 @@ def _run_board(
 
     writers.process_offers.side_effect = process_offers
     writers.price_curves.side_effect = price_curves
+    # In scoring, where score_platforms looks them up.
     for name in ("process_offers", "price_curves"):
-        monkeypatch.setattr(prediction_cli, name, getattr(writers, name))
+        monkeypatch.setattr(scoring, name, getattr(writers, name))
     monkeypatch.setattr(prediction_cli, "find_correlation", find_correlation)
     monkeypatch.setattr(
         prediction_cli,

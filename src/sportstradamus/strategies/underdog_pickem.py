@@ -1,10 +1,10 @@
 """Pick'em orchestrator for Underdog and Sleeper.
 
-Pure orchestrator over ``prediction.scoring.process_offers``,
-``blend.ev_stamp.price_curves`` and ``prediction.correlation.find_correlation``
-(one search per contest variant). Each search row becomes an entry valued at its
-fitted ``EV`` and staked 0; rank/dedupe and YAML emit live in :mod:`._pickem_emit`
-to keep this file under the CLAUDE.md 300-line ceiling.
+Pure orchestrator over ``prediction.scoring.score_platforms`` (each platform's scoring,
+then the curves) and ``prediction.correlation.find_correlation`` (one search per contest
+variant). Each search row becomes an entry valued at its fitted ``EV`` and staked 0;
+rank/dedupe and YAML emit live in :mod:`._pickem_emit` to keep this file under the
+CLAUDE.md 300-line ceiling.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ import pandas as pd
 
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.leg_schema import leg_label
+from sportstradamus.spiderLogger import logger
 from sportstradamus.strategies._pickem_emit import emit_yaml, rank_and_dedupe
 
 if TYPE_CHECKING:
@@ -95,6 +96,10 @@ def construct_entries(
 
     ``parlay_dfs`` injection short-circuits the live scraper so tests and
     offline reruns do not hit the network.
+
+    Raises:
+        RuntimeError: If the live load built no board for ``platform``; ``live_load``
+            logged why.
     """
     config = config or PickemConfig()
     if parlay_dfs is None:
@@ -106,7 +111,13 @@ def construct_entries(
         # A league whose gamelog update failed is logged by the loader and sits this build
         # out; the board run of the same hour is what raises the alarm.
         stats, _ = load_live_leagues()
-        parlay_dfs, _ = live_load(config, stats)[platform]
+        # What failed is logged; only this platform's missing board leaves nothing to build.
+        boards, _ = live_load(config, stats)
+        try:
+            parlay_dfs, _ = boards[platform]
+        except KeyError:
+            msg = f"{platform} has no board: its scrape, scoring or search failed (logged above)"
+            raise RuntimeError(msg) from None
 
     entries: list[RecommendedEntry] = []
     for variant in config.contest_variants:
@@ -122,7 +133,7 @@ def construct_entries(
 
 def live_load(
     config: PickemConfig, stats: dict[str, Stats]
-) -> dict[str, tuple[dict[str, pd.DataFrame], pd.DataFrame]]:
+) -> tuple[dict[str, tuple[dict[str, pd.DataFrame], pd.DataFrame]], list[str]]:
     """Re-run the prophecize scrape, scoring and curves on ``stats``, then search. Heavy.
 
     ``stats`` comes from ``load_live_leagues``, which the caller runs because it updates
@@ -130,36 +141,42 @@ def live_load(
     stamp, and each player-market's curve drawn over both apps' lines, as prophecize does,
     before either platform's search: its entries are built from the curves' prices, one
     search per contest variant, every record reaching each, and the rank chooses among
-    them. A failed scrape raises.
+    them. What fails is logged and costs only its own part, as in prophecize: a platform
+    whose scrape, scoring or search raises gets no board, and curves that fail leave each
+    offer the price its own stamp gave it. The caller decides what a failure does to its job.
 
     Returns:
-        ``{platform: (parlay_dfs, offers_df)}``: the platform's entries per contest
-        variant, and its offers with ``Platform`` stamped. ``Boost`` on ``offers_df`` is
-        the platform's raw pick multiplier, the value the parlay rows' ``legs`` carry.
+        ``(boards, failed)``. ``boards`` is ``{platform: (parlay_dfs, offers_df)}`` for each
+        platform that made it through: its entries per contest variant, and its offers with
+        ``Platform`` stamped. ``Boost`` on ``offers_df`` is the platform's raw pick
+        multiplier, the value the parlay rows' ``legs`` carry. ``failed`` names what failed,
+        in order: ``score_platforms``' names (a platform, or ``"fit curves"``), then each
+        platform whose search raised.
     """
     # Function-local, see ``construct_entries``; also so a patch of ``books.get_ud``,
-    # ``books.get_sleeper``, ``prediction.scoring.process_offers``,
-    # ``blend.ev_stamp.price_curves`` or ``prediction.correlation.find_correlation``
-    # takes effect.
-    from sportstradamus.blend.ev_stamp import price_curves
+    # ``books.get_sleeper`` or ``prediction.correlation.find_correlation`` takes effect, as
+    # does one of ``prediction.scoring.process_offers`` or ``.price_curves``, which
+    # ``score_platforms`` reads from its own module.
     from sportstradamus.books import get_sleeper, get_ud
     from sportstradamus.prediction.correlation import find_correlation
-    from sportstradamus.prediction.scoring import process_offers
+    from sportstradamus.prediction.scoring import score_platforms
 
-    loaders = {"Underdog": get_ud, "Sleeper": get_sleeper}
     scored_at = pd.Timestamp.now("UTC").tz_localize(None)
-    records = {
-        platform: process_offers(load(), platform, stats, scored_at=scored_at)
-        for platform, load in loaders.items()
-    }
-    price_curves(records, scored_at)
+    records, failed = score_platforms(
+        {"Underdog": get_ud, "Sleeper": get_sleeper}, stats, scored_at=scored_at
+    )
 
     boards = {}
     for platform, priced in records.items():
-        searches = {
-            variant: find_correlation(priced, stats, platform, contest_variant=variant)
-            for variant in config.contest_variants
-        }
+        try:
+            searches = {
+                variant: find_correlation(priced, stats, platform, contest_variant=variant)
+                for variant in config.contest_variants
+            }
+        except Exception:
+            logger.exception(f"Failed to build {platform}'s entries")
+            failed.append(platform)
+            continue
         # Each variant's search hands back the same offers. The search doesn't stamp
         # Platform — prophecize adds it to its own copies (prediction/cli.py), and
         # build_leg/parlay pricing require the column here too.
@@ -172,7 +189,7 @@ def live_load(
             offers_df["Boost"] = offers_df["Boost"] / UNDERDOG_BOOST_BASELINE
         parlay_dfs = {variant: parlays for variant, (_, parlays) in searches.items()}
         boards[platform] = parlay_dfs, offers_df
-    return boards
+    return boards, failed
 
 
 @click.command()

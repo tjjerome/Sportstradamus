@@ -101,7 +101,7 @@ def _no_offers() -> pd.DataFrame:
 
 def test_build_candidate_universe_combines_both_platforms(monkeypatch) -> None:
     def _fake_live_load(config, stats):
-        return dict.fromkeys(ledger._PLATFORMS, ({}, _no_offers()))
+        return dict.fromkeys(ledger._PLATFORMS, ({}, _no_offers())), []
 
     def _fake_construct_entries(config, *, parlay_dfs, platform):
         prefix = "ud" if platform == "Underdog" else "sl"
@@ -123,7 +123,7 @@ def test_build_candidate_universe_combines_both_platforms(monkeypatch) -> None:
     monkeypatch.setattr(ledger, "construct_entries", _fake_construct_entries)
     monkeypatch.setattr(ledger._ledger_cross_game, "build_cross_game_candidates", _fake_cross_game)
 
-    pools = ledger.build_candidate_universe(DATE, "morning")
+    pools, _ = ledger.build_candidate_universe(DATE, "morning")
 
     universe = pools["safe"]
     assert pools["high_ev"] is universe
@@ -148,7 +148,7 @@ def test_build_candidate_universe_loads_the_leagues_once_for_both_platforms(monk
 
     def _fake_live_load(config, stats):
         handed.append(stats)
-        return dict.fromkeys(ledger._PLATFORMS, ({}, _no_offers()))
+        return dict.fromkeys(ledger._PLATFORMS, ({}, _no_offers())), []
 
     monkeypatch.setattr("sportstradamus.stats.load_live_leagues", _load_live_leagues)
     monkeypatch.setattr(ledger, "live_load", _fake_live_load)
@@ -235,7 +235,7 @@ def _load_mixed_multiplier_frames(monkeypatch) -> dict:
     platform."""
     frames = {platform: _mixed_multiplier_frames(platform) for platform in ledger._PLATFORMS}
     monkeypatch.setattr("sportstradamus.stats.load_live_leagues", lambda: ({}, []))
-    monkeypatch.setattr(ledger, "live_load", lambda config, stats: frames)
+    monkeypatch.setattr(ledger, "live_load", lambda config, stats: (frames, []))
     return frames
 
 
@@ -245,7 +245,7 @@ def test_even_picks_pool_is_underdogs_recommended_even_picks_across_games(monkey
     entry is priced at the fitted chance."""
     _load_mixed_multiplier_frames(monkeypatch)
 
-    pools = ledger.build_candidate_universe(DATE, "morning")
+    pools, _ = ledger.build_candidate_universe(DATE, "morning")
 
     (entry,) = pools["even_picks"]
     assert entry.players == frozenset({"Even X", "Even Y"})
@@ -264,7 +264,7 @@ def test_shared_universe_is_every_candidate_whatever_its_multipliers(monkeypatch
         for candidate in ledger._platform_candidates(*frames[platform], DATE, "morning", platform)
     ]
 
-    pools = ledger.build_candidate_universe(DATE, "morning")
+    pools, _ = ledger.build_candidate_universe(DATE, "morning")
 
     assert pools["safe"] == full_frame_candidates
     multipliers = {leg["boost"] for c in pools["safe"] for leg in c.canonical_legs}
@@ -277,7 +277,7 @@ def test_a_board_worth_less_than_its_stakes_still_fills_every_pool(monkeypatch) 
     pool still holds candidates, the shared one of both kinds."""
     _load_mixed_multiplier_frames(monkeypatch)
 
-    pools = ledger.build_candidate_universe(DATE, "morning")
+    pools, _ = ledger.build_candidate_universe(DATE, "morning")
 
     assert {c.game_span > 1 for c in pools["safe"]} == {False, True}
     assert pools["even_picks"]
@@ -290,7 +290,7 @@ def test_ev_picks_deals_both_platforms_picks_into_entries_of_one_platform(monkey
     two platforms' picks: an entry is placed on one platform."""
     frames = _load_mixed_multiplier_frames(monkeypatch)
 
-    pools = ledger.build_candidate_universe(DATE, "morning")
+    pools, _ = ledger.build_candidate_universe(DATE, "morning")
 
     picks = {platform: set(frames[platform][1]["Player"]) for platform in ledger._PLATFORMS}
     for entry in pools["ev_picks"]:
@@ -301,6 +301,27 @@ def test_ev_picks_deals_both_platforms_picks_into_entries_of_one_platform(monkey
     for entry in pools["ev_picks"]:
         dealt[entry.platform] |= entry.players
     assert dealt == picks
+
+
+def test_build_candidate_universe_builds_on_the_boards_that_loaded_and_hands_back_the_rest(
+    monkeypatch,
+) -> None:
+    """Sleeper failed in ``live_load``: every pool is built from Underdog's board alone, and
+    the failure goes back for the CLI to fail the job on once the rest is committed."""
+    underdog = _mixed_multiplier_frames("Underdog")
+    monkeypatch.setattr("sportstradamus.stats.load_live_leagues", lambda: ({}, []))
+    monkeypatch.setattr(
+        ledger, "live_load", lambda config, stats: ({"Underdog": underdog}, ["Sleeper"])
+    )
+    underdog_candidates = ledger._platform_candidates(*underdog, DATE, "morning", "Underdog")
+
+    pools, failed = ledger.build_candidate_universe(DATE, "morning")
+
+    assert failed == ["Sleeper"]
+    assert pools["safe"] == underdog_candidates
+    assert pools["even_picks"]
+    assert pools["ev_picks"]
+    assert {c.platform for pool in pools.values() for c in pool} == {"Underdog"}
 
 
 # --- stakes: flat but for kelly_growth, which waits for a value above one --------
@@ -316,7 +337,7 @@ def _one_entry_a_platform(monkeypatch, evs: dict[str, float]) -> None:
             parlay = _same_game_parlay((f"{platform} A", f"{platform} B"), (1.0, 1.0), platform)
             parlays = pd.DataFrame([parlay | {"EV": evs[platform]}])
             boards[platform] = {"power": parlays, "flex": pd.DataFrame()}, _no_offers()
-        return boards
+        return boards, []
 
     monkeypatch.setattr("sportstradamus.stats.load_live_leagues", lambda: ({}, []))
     monkeypatch.setattr(ledger, "live_load", _live_load)
@@ -331,8 +352,9 @@ def test_personas_commit_the_flat_stake_while_kelly_growth_waits_for_a_value_abo
     _redirect_store(monkeypatch, tmp_path)
     _one_entry_a_platform(monkeypatch, {"Underdog": 0.95, "Sleeper": 0.90})
 
-    assert ledger.run_commit(DATE, "morning") > 0
+    appended, _ = ledger.run_commit(DATE, "morning")
 
+    assert appended > 0
     records = ledger._ledger_store.read_records(DATE)
     assert {rec["persona"] for rec in records} == {"safe", "high_ev"}
     assert {rec["stake"] for rec in records} == {str(_ledger_selection.FLAT_STAKE)}
@@ -394,7 +416,7 @@ def _force_full_draw(monkeypatch) -> None:
 
 def _patch_universe(monkeypatch, universe: list[LedgerCandidate]) -> None:
     pools = dict.fromkeys(_ledger_selection.PERSONAS, universe) | {"even_picks": [], "ev_picks": []}
-    monkeypatch.setattr(ledger, "build_candidate_universe", lambda date, run_slot: pools)
+    monkeypatch.setattr(ledger, "build_candidate_universe", lambda date, run_slot: (pools, []))
 
 
 def _safe_persona_records(tmp_path) -> list[dict]:
@@ -454,7 +476,8 @@ def _live_load(
     monkeypatch,
     scored: dict[str, list[dict]] | None = None,
     log: dict[str, list] | None = None,
-) -> dict[str, tuple[dict[str, pd.DataFrame], pd.DataFrame]]:
+    raising: str = "",
+) -> tuple[dict[str, tuple[dict[str, pd.DataFrame], pd.DataFrame]], list[str]]:
     """``live_load`` on ``ledger._SHARED_CONFIG`` with the scrape, scoring, curves and search
     stubbed.
 
@@ -462,17 +485,24 @@ def _live_load(
     (``_even_picks`` unless given). The stubs take the real ones' arguments, so a call the
     real ones would refuse fails here too, and they log to ``log`` in call order: each
     scoring's platform and run stamp, the stamp and records the curves were drawn under, and
-    each search's platform, variant and a copy of its records as it saw them.
+    each search's platform, variant and a copy of its records as it saw them. ``raising``
+    names the stub that raises once it has logged its call: ``"<platform> scoring"``,
+    ``"<platform> search"`` or ``"curves"``, which, like the real curves, raises before it
+    reprices a record.
     """
     scored = _even_picks() if scored is None else scored
     log = {} if log is None else log
 
     def process_offers(offer_dict, book, stats, *, scored_at):
         log.setdefault("scored", []).append((book, scored_at))
+        if raising == f"{book} scoring":
+            raise ConnectionError(f"{book}: Read timed out")
         return [dict(record) for record in scored[book]]
 
     def price_curves(records_by_platform, scored_at):
         log.setdefault("curves", []).append((scored_at, dict(records_by_platform)))
+        if raising == "curves":
+            raise ValueError("no curve drawn")
         for record in chain.from_iterable(records_by_platform.values()):
             record["Fit Prob"] = 0.5
 
@@ -480,12 +510,14 @@ def _live_load(
         log.setdefault("searched", []).append(
             (platform, contest_variant, [dict(offer) for offer in offers])
         )
+        if raising == f"{platform} search":
+            raise KeyError("Game")
         return pd.DataFrame(offers), pd.DataFrame({"Variant": [contest_variant]})
 
     monkeypatch.setattr("sportstradamus.books.get_ud", dict)
     monkeypatch.setattr("sportstradamus.books.get_sleeper", dict)
     monkeypatch.setattr("sportstradamus.prediction.scoring.process_offers", process_offers)
-    monkeypatch.setattr("sportstradamus.blend.ev_stamp.price_curves", price_curves)
+    monkeypatch.setattr("sportstradamus.prediction.scoring.price_curves", price_curves)
     monkeypatch.setattr("sportstradamus.prediction.correlation.find_correlation", find_correlation)
 
     return underdog_pickem.live_load(ledger._SHARED_CONFIG, {})
@@ -517,8 +549,9 @@ def test_live_load_searches_each_variant_once_on_records_priced_off_both_platfor
     variant's search reads the records it repriced, and runs once."""
     log: dict[str, list] = {}
 
-    boards = _live_load(monkeypatch, log=log)
+    boards, failed = _live_load(monkeypatch, log=log)
 
+    assert failed == []
     (curves,) = log["curves"]
     assert list(curves[1]) == list(ledger._PLATFORMS)
     variants = ledger._SHARED_CONFIG.contest_variants
@@ -540,7 +573,7 @@ def test_live_load_stamps_platform_on_offers(monkeypatch) -> None:
     stamps (prophecize adds it to its own copies in prediction/cli.py). The
     fake ``live_load``s elsewhere in the suite include the column in their
     fixtures, which is exactly how the missing stamp shipped unnoticed."""
-    boards = _live_load(monkeypatch)
+    boards, _ = _live_load(monkeypatch)
 
     for platform in ledger._PLATFORMS:
         _, offers_df = boards[platform]
@@ -556,9 +589,67 @@ def test_live_load_returns_the_raw_pick_multiplier(monkeypatch) -> None:
     moved["Underdog"][0]["Boost"] *= 0.87
     moved["Sleeper"][0]["Boost"] = 1.9
 
-    even_pick = _live_load(monkeypatch)
-    discounted = _live_load(monkeypatch, moved)
+    even_pick, _ = _live_load(monkeypatch)
+    discounted, _ = _live_load(monkeypatch, moved)
 
     assert even_pick["Underdog"][1]["Boost"].tolist() == [1.0]
     assert discounted["Underdog"][1]["Boost"].tolist() == pytest.approx([0.87])
     assert discounted["Sleeper"][1]["Boost"].tolist() == [1.9]
+
+
+# --- a platform or the curves that fail cost the load only their own part ---------
+
+
+def _plain(board: tuple[dict[str, pd.DataFrame], pd.DataFrame]) -> tuple[dict, list[dict]]:
+    """A board's parlays per variant and its offers as plain records, to compare with ``==``."""
+    parlay_dfs, offers_df = board
+    return {v: df.to_dict("records") for v, df in parlay_dfs.items()}, offers_df.to_dict("records")
+
+
+def test_live_load_leaves_out_a_platform_whose_scoring_raises_and_draws_the_curves_without_it(
+    monkeypatch,
+) -> None:
+    """On 2026-12-03 Sleeper's API timed out inside the ledger's live load, and the slot lost
+    Underdog's entries with it. A platform whose scrape or scoring raises is named and left
+    out: the curves are drawn over the other's lines, and its board is built."""
+    log: dict[str, list] = {}
+
+    boards, failed = _live_load(monkeypatch, log=log, raising="Sleeper scoring")
+
+    assert failed == ["Sleeper"]
+    assert list(boards) == ["Underdog"]
+    (curves,) = log["curves"]
+    assert list(curves[1]) == ["Underdog"]
+    assert {platform for platform, _, _ in log["searched"]} == {"Underdog"}
+
+
+def test_live_load_leaves_out_a_platform_whose_search_raises_and_builds_the_other_whole(
+    monkeypatch,
+) -> None:
+    """Underdog's search raises before Sleeper's runs: Underdog is named and has no board,
+    and Sleeper's is the board a load where nothing fails builds."""
+    whole, _ = _live_load(monkeypatch)
+
+    boards, failed = _live_load(monkeypatch, raising="Underdog search")
+
+    assert failed == ["Underdog"]
+    assert list(boards) == ["Sleeper"]
+    assert _plain(boards["Sleeper"]) == _plain(whole["Sleeper"])
+
+
+def test_live_load_builds_both_boards_on_the_records_as_scored_when_the_curves_raise(
+    monkeypatch,
+) -> None:
+    """Curves that fail leave every offer the price its own stamp gave it: both platforms
+    are searched on their records as scored, and the curves are named."""
+    log: dict[str, list] = {}
+
+    boards, failed = _live_load(monkeypatch, log=log, raising="curves")
+
+    assert failed == ["fit curves"]
+    assert list(boards) == list(ledger._PLATFORMS)
+    scored = _even_picks()
+    variants = ledger._SHARED_CONFIG.contest_variants
+    assert [(platform, records) for platform, _, records in log["searched"]] == [
+        (platform, scored[platform]) for platform in ledger._PLATFORMS for _ in variants
+    ]

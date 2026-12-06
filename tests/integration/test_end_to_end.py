@@ -25,6 +25,7 @@ in with ``pytest -m integration``.
 from __future__ import annotations
 
 import datetime
+import logging
 import os
 import shutil
 from pathlib import Path
@@ -307,6 +308,64 @@ def test_prophecize_isolates_a_failed_platform(
     )
 
 
+@pytest.mark.integration
+def test_prophecize_publishes_every_platform_at_its_own_prices_when_the_curves_fail(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fixtures_dir: Path,
+    reset_archive_singleton,
+    preserve_data_files,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A curve that raises costs the board no platform, and the run still alerts.
+
+    The curves only refine prices each offer already has, so each platform's search gets its
+    records as its scoring priced them and the snapshot publishes both. The run then exits
+    non-zero: ``run_job.sh`` pings Healthchecks off the exit code, and a curve failure that was
+    logged and exited 0 never alerted.
+    """
+    (tmp_path / "archive").mkdir(parents=True)
+    shutil.copy(
+        fixtures_dir / "legacy_archive.duckdb",
+        tmp_path / "archive" / "archive.duckdb",
+    )
+    monkeypatch.chdir(tmp_path)
+
+    from sportstradamus.prediction import cli as prediction_cli
+    from sportstradamus.prediction import scoring
+
+    writes = _stub_prophecize_writers(monkeypatch)
+    _stub_stats_loaders(monkeypatch)
+    _stub_platform_flow(monkeypatch)
+
+    def broken_curves(records, scored_at):
+        raise RuntimeError("no curve")
+
+    monkeypatch.setattr(scoring, "price_curves", broken_curves)
+    searched: dict[str, list[dict]] = {}
+
+    def stub_find_correlation(records, stats, platform, **kwargs):
+        searched[platform] = records
+        return pd.DataFrame(records), _synthetic_parlays(platform)
+
+    monkeypatch.setattr(prediction_cli, "find_correlation", stub_find_correlation)
+
+    with caplog.at_level(logging.ERROR, logger="log"):
+        result = CliRunner().invoke(prediction_cli.main, [], catch_exceptions=False)
+    assert result.exit_code == 1, f"a failed curve must exit non-zero: {result.output}"
+    assert isinstance(result.exception, SystemExit)
+    assert result.exception.code == 1
+    assert "failed this run: fit curves" in caplog.text
+
+    assert list(searched) == ["Underdog", "Sleeper"]
+    for records in searched.values():
+        pd.testing.assert_frame_equal(pd.DataFrame(records), _synthetic_offers())
+    snapshot = writes["offers"][0]
+    assert snapshot["platforms"] == ["Underdog", "Sleeper"]
+    assert set(snapshot["offers"]["Platform"]) == {"Underdog", "Sleeper"}
+    assert set(snapshot["parlays"]["Platform"]) == {"Underdog", "Sleeper"}
+
+
 # --- helpers --------------------------------------------------------------
 
 
@@ -329,11 +388,12 @@ def _stub_platform_flow(
 
     Each platform's scoring hands back the stand-in board as records, except
     ``fail_scoring``'s, which raises. The curves change nothing; the returned list
-    collects the records each ``price_curves`` call was handed, by platform.
-    ``find_correlation`` is left unpatched — it is the seam the two prophecize tests
+    collects the records each ``price_curves`` call was handed, by platform. Both are
+    patched in ``prediction.scoring``, where ``score_platforms`` looks them up.
+    ``find_correlation`` is left unpatched — it is the seam the prophecize tests
     drive differently.
     """
-    from sportstradamus.prediction import cli as prediction_cli
+    from sportstradamus.prediction import scoring
 
     def stub_process_offers(offer_dict, book, stats, *, scored_at):
         if book == fail_scoring:
@@ -341,9 +401,9 @@ def _stub_platform_flow(
         return _synthetic_offers().to_dict("records")
 
     curves: list[dict[str, list[dict]]] = []
-    monkeypatch.setattr(prediction_cli, "process_offers", stub_process_offers)
+    monkeypatch.setattr(scoring, "process_offers", stub_process_offers)
     monkeypatch.setattr(
-        prediction_cli, "price_curves", lambda records, scored_at: curves.append(dict(records))
+        scoring, "price_curves", lambda records, scored_at: curves.append(dict(records))
     )
     return curves
 

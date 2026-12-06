@@ -273,12 +273,13 @@ prophecize  (prediction/cli.py)
   Stats{League}.get_stats(market, offers, date)
         │
         ▼
-  prediction/scoring.process_offers()
-    ├─ model/serve.score_league()  →  model_prob.model_prob()   (player lines)
-    │    └─ model/feature_log.py  →  data/runtime/feature_log/  (diagnostics)
-    ├─ score_team_offers()   (team, matchup and game lines: the pricer's seam)
-    └─ blend/ev_stamp.stamp_records()   (book_stamp, simulation.stamp, live_fit.score, fit_curve.shares)
-  blend/ev_stamp.price_curves()   (every app's records at once: fit_curve.stamp, live_fit.picks)
+  prediction/scoring.score_platforms()   (a failed app or curve is logged; the run goes on, exits 1)
+    ├─ process_offers()   (each app)
+    │    ├─ model/serve.score_league()  →  model_prob.model_prob()   (player lines)
+    │    │    └─ model/feature_log.py  →  data/runtime/feature_log/  (diagnostics)
+    │    ├─ score_team_offers()   (team, matchup and game lines: the pricer's seam)
+    │    └─ blend/ev_stamp.stamp_records()   (book_stamp, simulation.stamp, live_fit.score, fit_curve.shares)
+    └─ blend/ev_stamp.price_curves()   (every app's records at once: fit_curve.stamp, live_fit.picks)
   prediction/correlation.find_correlation()
   prediction/parlay.beam_search_parlays()
   prediction/stories.*
@@ -288,7 +289,7 @@ prophecize  (prediction/cli.py)
   history.parquet / parlay_hist/ day partitions
 
 sportstradamus bet pickem  (strategies/underdog_pickem.py)
-  strategies/underdog_pickem.live_load()   (both apps: process_offers, then price_curves)
+  strategies/underdog_pickem.live_load()   (both apps: scoring.score_platforms)
   prediction/correlation.find_correlation(contest_variant=...)
   strategies/_pickem_emit.rank_and_dedupe()   (by fitted EV; no stake)
         │

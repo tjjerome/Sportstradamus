@@ -93,12 +93,16 @@ def _patch_universe(
     monkeypatch,
     universe: list[LedgerCandidate],
     own_pools: dict[str, list[LedgerCandidate]] | None = None,
+    failed: tuple[str, ...] = (),
 ) -> None:
     """Fake ``build_candidate_universe``: every persona shares ``universe`` but
-    ``even_picks`` and ``ev_picks``, which draw from ``own_pools`` (empty unless given)."""
+    ``even_picks`` and ``ev_picks``, which draw from ``own_pools`` (empty unless given), and
+    ``failed`` names what failed to load."""
     pools = dict.fromkeys(_ledger_selection.PERSONAS, universe)
     pools |= {"even_picks": [], "ev_picks": []} | (own_pools or {})
-    monkeypatch.setattr(ledger, "build_candidate_universe", lambda date, run_slot: pools)
+    monkeypatch.setattr(
+        ledger, "build_candidate_universe", lambda date, run_slot: (pools, list(failed))
+    )
 
 
 # --- from_recommended_entry platform threading ----------------------------------
@@ -148,8 +152,8 @@ def test_run_commit_repeat_call_appends_nothing_new(monkeypatch, tmp_path) -> No
     _redirect_store(monkeypatch, tmp_path)
     _patch_universe(monkeypatch, _small_universe())
 
-    first = ledger.run_commit(DATE, "morning")
-    second = ledger.run_commit(DATE, "morning")
+    first, _ = ledger.run_commit(DATE, "morning")
+    second, _ = ledger.run_commit(DATE, "morning")
 
     assert first > 0
     assert second == 0
@@ -178,14 +182,14 @@ def test_afternoon_run_adds_to_the_day_and_no_copy_holds_a_candidate_twice(
     _redirect_store(monkeypatch, tmp_path)
     _patch_universe(monkeypatch, _small_universe())
 
-    morning = ledger.run_commit(DATE, "morning")
-    afternoon = ledger.run_commit(DATE, "afternoon")
+    morning, _ = ledger.run_commit(DATE, "morning")
+    afternoon, _ = ledger.run_commit(DATE, "afternoon")
 
     records = _ledger_store.read_records(DATE)
     assert afternoon > 0
     assert len(records) == morning + afternoon
     assert len({_ledger_store.entry_key(rec) for rec in records}) == len(records)
-    assert ledger.run_commit(DATE, "afternoon") == 0
+    assert ledger.run_commit(DATE, "afternoon") == (0, [])
 
 
 # --- _committed_record schema ---------------------------------------------------
@@ -282,7 +286,23 @@ def test_run_commit_empty_universe_returns_zero_without_raising(monkeypatch, tmp
     _redirect_store(monkeypatch, tmp_path)
     _patch_universe(monkeypatch, [])
 
-    assert ledger.run_commit(DATE, "morning") == 0
+    assert ledger.run_commit(DATE, "morning") == (0, [])
+
+
+def test_run_commit_hands_back_what_failed_to_load_whether_or_not_it_drew(
+    monkeypatch, tmp_path
+) -> None:
+    """The CLI fails the job on what failed, after the commit: run_commit commits what
+    loaded and hands the failures back, and on an empty universe too."""
+    _redirect_store(monkeypatch, tmp_path)
+    _patch_universe(monkeypatch, _small_universe(), failed=("Sleeper",))
+
+    appended, failed = ledger.run_commit(DATE, "morning")
+
+    assert appended > 0
+    assert failed == ["Sleeper"]
+    _patch_universe(monkeypatch, [], failed=("Underdog", "Sleeper"))
+    assert ledger.run_commit(DATE, "afternoon") == (0, ["Underdog", "Sleeper"])
 
 
 # --- _resize_kelly_growth ----------------------------------------------------------

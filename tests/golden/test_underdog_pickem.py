@@ -114,13 +114,46 @@ def test_an_empty_board_gets_an_empty_parlay_frame_per_variant(monkeypatch):
     monkeypatch.setattr("sportstradamus.books.get_sleeper", dict)
     cfg = PickemConfig(contest_variants=("power", "flex"))
 
-    boards = up.live_load(cfg, {})
+    boards, failed = up.live_load(cfg, {})
 
+    # An empty slate is no failure: the ledger job must not alert on one.
+    assert failed == []
+    assert list(boards) == ["Underdog", "Sleeper"]
     for parlay_dfs, offers_df in boards.values():
         assert set(parlay_dfs) == {"power", "flex"}
         assert all(df.empty for df in parlay_dfs.values())
         assert offers_df.empty
     assert construct_entries(cfg, parlay_dfs=boards["Underdog"][0]) == []
+
+
+def _only_underdog_loaded(monkeypatch, parlay_dfs: dict[str, pd.DataFrame]) -> None:
+    """Fake the league load and ``live_load``: Underdog's board holds ``parlay_dfs``, and
+    Sleeper's scrape failed."""
+    monkeypatch.setattr("sportstradamus.stats.load_live_leagues", lambda: ({}, []))
+    monkeypatch.setattr(
+        "sportstradamus.strategies.underdog_pickem.live_load",
+        lambda config, stats: ({"Underdog": (parlay_dfs, pd.DataFrame())}, ["Sleeper"]),
+    )
+
+
+def test_construct_entries_raises_naming_the_platform_whose_board_failed(monkeypatch):
+    """``bet pickem`` builds one platform's entries: with that platform's board gone there is
+    nothing to build, and the error says whose board it was."""
+    _only_underdog_loaded(monkeypatch, {"power": pd.DataFrame([_parlay(["L1", "L2", "L3"])])})
+
+    with pytest.raises(RuntimeError, match="Sleeper"):
+        construct_entries(PickemConfig(entry_sizes=(3,)), platform="Sleeper")
+
+
+def test_construct_entries_builds_when_only_the_other_platform_failed(monkeypatch):
+    parlay_dfs = {"power": pd.DataFrame([_parlay(["L1", "L2", "L3"])])}
+    _only_underdog_loaded(monkeypatch, parlay_dfs)
+    cfg = PickemConfig(entry_sizes=(3,), contest_variants=("power",))
+
+    entries = construct_entries(cfg, platform="Underdog")
+
+    assert entries == construct_entries(cfg, parlay_dfs=parlay_dfs)
+    assert [entry.platform for entry in entries] == ["Underdog"]
 
 
 # --- parlay-level filter ------------------------------------------------------

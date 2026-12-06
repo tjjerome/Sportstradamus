@@ -98,7 +98,7 @@ def _platform_candidates(
 
 def build_candidate_universe(
     date: datetime.date, run_slot: str
-) -> dict[str, list[LedgerCandidate]]:
+) -> tuple[dict[str, list[LedgerCandidate]], list[str]]:
     """Build each persona's candidate pool from one league load and one scrape per platform.
 
     ``live_load`` scrapes each platform once and every candidate builder reuses that scrape.
@@ -107,9 +107,11 @@ def build_candidate_universe(
     the even picks the product recommends on ``date``'s games, whether or not the board picks
     them. ``ev_picks``'s holds both platforms' picks on ``date``'s games, dealt into entries of
     one platform each. No pool has a value floor: the personas' ranks choose among its entries.
+    A platform that failed in ``live_load`` has no board and adds nothing to any pool.
 
     Returns:
-        The candidates each persona draws from, keyed by persona.
+        ``(pools, failed)``: the candidates each persona draws from, keyed by persona, and
+        what failed in ``live_load``, as it names it.
     """
     # Function-local, so a patch of sportstradamus.stats.load_live_leagues takes effect.
     from sportstradamus.stats import load_live_leagues
@@ -117,11 +119,11 @@ def build_candidate_universe(
     # A league whose gamelog update failed is logged by the loader and sits this build
     # out; the board run of the same hour is what raises the alarm.
     stats, _ = load_live_leagues()
-    boards = live_load(_SHARED_CONFIG, stats)
+    boards, failed = live_load(_SHARED_CONFIG, stats)
     universe: list[LedgerCandidate] = []
     even_picks_pool: list[LedgerCandidate] = []
     ev_picks_pool: list[LedgerCandidate] = []
-    for platform in _PLATFORMS:
+    for platform in (p for p in _PLATFORMS if p in boards):
         parlay_dfs, offers_df = boards[platform]
         universe.extend(_platform_candidates(parlay_dfs, offers_df, date, run_slot, platform))
         ev_picks_pool.extend(
@@ -131,10 +133,11 @@ def build_candidate_universe(
             even_picks_pool = _ledger_cross_game.build_even_pick_candidates(
                 offers_df, date, run_slot
             )
-    return dict.fromkeys(_ledger_selection.PERSONAS, universe) | {
+    pools = dict.fromkeys(_ledger_selection.PERSONAS, universe) | {
         "even_picks": even_picks_pool,
         "ev_picks": ev_picks_pool,
     }
+    return pools, failed
 
 
 def _committed_record(
@@ -201,15 +204,16 @@ def _resize_kelly_growth(
     return [dataclasses.replace(c, stake=stakes[c.id]) for c in drawn if c.id in stakes]
 
 
-def run_commit(date: datetime.date, run_slot: str) -> int:
+def run_commit(date: datetime.date, run_slot: str) -> tuple[int, list[str]]:
     """Build the pools, draw each persona's entries on every replicate, and append them.
 
     A replicate that already holds a record from ``run_slot`` has drawn in it
     and is left alone, so a re-run of the slot adds nothing to it.
 
     Returns:
-        The count of newly-appended records (0 on an empty candidate universe or when a
-        re-run finds nothing new to commit).
+        ``(appended, failed)``: the count of newly-appended records (0 on an empty candidate
+        universe or when a re-run finds nothing new to commit), and what failed while
+        ``build_candidate_universe`` built the boards, as ``live_load`` names it.
 
     Raises:
         ValueError: If ``run_slot`` is not one of ``_ledger_selection.RUN_SLOTS``.
@@ -218,14 +222,14 @@ def run_commit(date: datetime.date, run_slot: str) -> int:
         msg = f"run_slot must be one of {_ledger_selection.RUN_SLOTS}, got {run_slot!r}"
         raise ValueError(msg)
 
-    pools = build_candidate_universe(date, run_slot)
+    pools, failed = build_candidate_universe(date, run_slot)
     if not any(pools.values()):
         _logger.info(
             "empty candidate universe for %s %s -- recording as an empty decision, not a failure",
             date.isoformat(),
             run_slot,
         )
-        return 0
+        return 0, failed
 
     rngs = _ledger_selection.replicate_rngs(date, run_slot)
     already_drew = _ledger_store.committed_replicates(date, run_slot)
@@ -254,7 +258,7 @@ def run_commit(date: datetime.date, run_slot: str) -> int:
                 for c in drawn
             )
         total += _ledger_store.append_entries(date, records)
-    return total
+    return total, failed
 
 
 @click.command()
@@ -263,8 +267,13 @@ def run_commit(date: datetime.date, run_slot: str) -> int:
 def ledger_commit(run_slot: str, date: str) -> None:
     """Twice-daily ledger commit: build each persona's pool, draw its entries, stake and append them."""
     slate_date = datetime.date.today() if date == "today" else datetime.date.fromisoformat(date)
-    appended = run_commit(slate_date, run_slot)
+    appended, failed = run_commit(slate_date, run_slot)
     click.echo(f"committed {appended} new entries -> {_ledger_store.entries_path(slate_date)}")
+    # Non-zero only once what loaded is committed: run_job.sh pings Healthchecks /fail on
+    # the exit code, so a platform the slot missed alerts without costing the other's entries.
+    if failed:
+        _logger.error("failed this slot: %s", ", ".join(failed))
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

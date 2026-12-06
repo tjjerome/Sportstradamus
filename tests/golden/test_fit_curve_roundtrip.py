@@ -9,7 +9,6 @@ same curve back. The made-up league of the simulation's tests plays the games
 """
 
 import json
-import logging
 from types import SimpleNamespace
 
 import numpy as np
@@ -215,22 +214,25 @@ def test_the_dashboard_draws_each_player_markets_curve_again_from_the_snapshot_a
     assert sides.sum(axis=1).tolist() == pytest.approx([1.0], abs=1e-12)
 
 
-def test_a_curve_that_fails_leaves_every_offer_its_own_price_and_pick(world, monkeypatch, caplog):
+@pytest.mark.parametrize(
+    ("module", "step"), [(fit_curve, "stamp"), (live_fit, "picks")], ids=["curve", "repricing"]
+)
+def test_a_failed_curve_raises_before_any_offer_loses_its_own_price_and_pick(
+    world, monkeypatch, module, step
+):
     records = _stamped(world)
     stamped = _frame(records)
 
-    def broken(offers, legs):
+    def broken(*args):
         raise RuntimeError("no curve")
 
-    monkeypatch.setattr(fit_curve, "stamp", broken)
-    with caplog.at_level(logging.ERROR, logger="log"):
+    monkeypatch.setattr(module, step, broken)
+    with pytest.raises(RuntimeError, match="no curve"):
         price_curves(records, RUN)
 
     pd.testing.assert_frame_equal(_frame(records), stamped)
     assert stamped[["Fit Mean", "Fit Median"]].isna().all(axis=None)
     assert stamped["Fit Prob"].tolist() == stamped["Offer Fit Prob"].tolist()
-    (logged,) = [record for record in caplog.records if record.levelno == logging.ERROR]
-    assert logged.exc_info
 
 
 def test_the_legs_sidecar_keeps_the_legs_the_boards_offers_name_on_all_four_keys(

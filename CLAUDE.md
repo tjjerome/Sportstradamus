@@ -377,7 +377,7 @@ The old single-file modules no longer exist. Use these paths:
 | `Archive`, `Scrape`, `fused_loc`, `get_ev`, config dicts | `sportstradamus.helpers` |
 | `meditate` CLI, `report`, `correlate` | `sportstradamus.training` |
 | `train_market` | `sportstradamus.training.pipeline` |
-| `main` (prophecize) CLI, `process_offers`, `find_correlation` | `sportstradamus.prediction.cli`, `.scoring`, `.correlation` (the package `__init__` re-exports nothing) |
+| `main` (prophecize) CLI, `process_offers`, `score_platforms`, `find_correlation` | `sportstradamus.prediction.cli`, `.scoring`, `.correlation` (the package `__init__` re-exports nothing) |
 | `model_prob`, `score_league` (the model pillar: LightGBMLSS serving) | `sportstradamus.model.model_prob`, `sportstradamus.model.serve` |
 | `stamp`, `legs`, `update`, `fill_history`, `refit_due`, `prewarm`, `LEAGUES` (the simulation pillar: `Sim Prob` and `Sim Mean` off each game's 10,000 simulated box scores, and the values behind them; the NFL so far; `monitor.replay_finished` and `health.check` are its nightly health check, [docs/simulation.md](docs/simulation.md)) | `sportstradamus.simulation` |
 | `is_line`, `same_subject`, `lines_allowed` (team, matchup and game lines in the entry search) | `sportstradamus.prediction.team_legs` |
@@ -411,7 +411,9 @@ Full per-submodule breakdown is in docs/ARCHITECTURE.md §Package Map.
 3. **Training** (`training/`): `train_market` in `training/pipeline.py` builds feature
    matrices per market, tunes LightGBMLSS with Optuna, calibrates against bookmaker
    lines, and writes model pickles.
-4. **Prediction** (`prediction/`): `process_offers` sends a league's player lines to the
+4. **Prediction** (`prediction/`): `scoring.score_platforms` scores each app, then reprices
+   them together; an app or curve that fails is logged, and the run publishes the rest and
+   exits 1 so Healthchecks alerts. `process_offers` sends a league's player lines to the
    model pillar (`model/serve.score_league` → `model_prob`) and its team, matchup and game
    lines to `score_team_offers` (the pricer's seam); `blend/ev_stamp.stamp_records` adds the
    consensus and simulation pillars and the fit's `Fit Prob` / `EV`, then

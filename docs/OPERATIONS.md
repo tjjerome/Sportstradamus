@@ -429,16 +429,25 @@ Quick checks when collection or serving looks wrong:
 - **Diverged dispersion fit**: serving logs "dispersion_cal … pinned at its fit
   bound" and serves the unscaled shape; retrain the cell to clear it.
 - **`prophecize` pings FAIL but a board was written**: grep its log for
-  `update failed` and `platforms failed`. A league whose gamelog update raised sits
+  `update failed` and `failed this run`. A league whose gamelog update raised sits
   that run out (`stats.load_live_leagues`): its lines are archived, the other
   leagues are scored, and the run exits 1 once its snapshots are written. It is not
   scored on the cached gamelog, because the day's schedule arrives only with an
-  update. `bet pickem` drops the league the same way and only logs it. An NFL
+  update. `bet pickem` drops the league the same way and only logs it. An app whose
+  scrape, scoring or search raised sits the run out the same way, beside the other
+  app's board; fit curves that fail leave every offer its own price and no Projection
+  (`prediction.scoring.score_platforms`). An NFL
   schedule fetch that fails is the exception: the update does not raise, keeps the
   stored gamelog and leaves that run's new rows to the next run (log line
   `Failed to fetch NFL schedule data`), and NFL is scored that hour without the
   day's schedule: every player away, no weekday (under 1 % of any NFL model's
   |SHAP|).
+- **`ledger-commit` pings FAIL but entries were committed**: grep its log for
+  `failed this slot`. An app whose scrape, scoring or search raised sits the slot out
+  and the other app's entries commit; fit curves that fail leave the entries on each
+  offer's own price. Re-running the slot adds nothing, since each replicate already drew
+  in it. `bet pickem` builds its app's entries when only the other app or the curves
+  failed, and fails when its own app did.
 - **Whole league unfit to serve** (retrain in flight, schema break): prefix the
   cron line with `SPORTSTRADAMUS_HOLD_LEAGUES=NFL` (comma-separated for several).
   `league_is_live` then reports the league idle, so `prophecize` and
