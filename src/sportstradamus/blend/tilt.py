@@ -49,8 +49,8 @@ STRETCH_SPAN = (1.0, 2.0)
 # priced better at the posted line; at a lower price the stretch dragged the NHL's main lines
 # toward their alternate rungs (docs/handoffs/three-pillars.md §4.1).
 STRETCH_PRICE = 0.1
-# The least median the stretch spreads from, the top of the bin holding 0: a count whose median
-# sits inside that bin keeps the bin whole and spreads the ones above it.
+# The least median the stretch spreads from, the top of the bin holding 0 where the lines are
+# whole or half: a count whose median sits inside that bin keeps it whole and spreads the rest.
 STRETCH_FLOOR = 0.5
 # The least mass in a bin, the least normal float: a tail that floating point rounds to nothing,
 # or a CDF that dips by an ulp from one edge to the next, never takes a log to -inf. fit_curve

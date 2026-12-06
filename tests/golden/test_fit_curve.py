@@ -39,7 +39,7 @@ FANTASY = {"Dist": "SkewNormal", "Projection": 31.0, "Model Param": 9.0, "Served
 
 
 def _row(**columns) -> dict:
-    """A served NegBin record, its Over at 2.5 on Underdog, priced by the books and given every share."""
+    """A served NegBin record, its Over at 2.5 on Underdog, book-priced and given every share."""
     return {
         "League": "NFL",
         "Platform": "Underdog",
@@ -405,12 +405,13 @@ def test_a_ladder_wider_than_its_pool_stretches_it_and_keeps_one_body():
     curve = _curve(*rows)
 
     pool = _binned(predictive_cdf(_edges(curve), "SkewNormal", 8.0, 0.6, 3.0, NAN, 0.0))
+    z = _z(curve, pool)
 
     def loss(reads):
         return -(over * np.log(reads) + (1 - over) * np.log(1 - reads)).sum()
 
     def narrowed(theta):
-        tilted = pool * np.exp(theta[0] * _z(curve, pool) + theta[1] * _z(curve, pool) ** 2)
+        tilted = pool * np.exp(theta[0] * z + theta[1] * z**2)
         return loss(np.array([_over(tilted, curve.centers, line) for line in lines]))
 
     span = [(-tilt.TILT_SPAN, tilt.TILT_SPAN), tilt.SPREAD_SPAN]
