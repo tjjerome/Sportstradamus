@@ -223,7 +223,7 @@ def test_every_line_on_either_app_draws_the_player_markets_one_curve(board):
 
 
 @pytest.mark.parametrize("offer", ["catches", "whole", "yards", "sleeper yards", "fantasy"])
-def test_the_tab_reads_the_boards_win_and_projection_off_the_curve_it_draws(board, offer):
+def test_the_curve_it_draws_meets_the_win_and_projection_it_prints(board, offer):
     row = board.loc[offer]
     curve = _curve(row, board)
     at = _render(row, board)
@@ -387,7 +387,6 @@ def test_the_chart_is_the_curves_bars_the_lines_and_the_projection_and_no_mark_i
 ):
     row = board.loc["yards"].copy()
     row["Consensus Line"] = consensus
-    curve = _curve(row, board)
 
     spec = _spec(row, board)
 
@@ -409,7 +408,7 @@ def test_the_chart_is_the_curves_bars_the_lines_and_the_projection_and_no_mark_i
     [point] = _layers(spec, "point")
     assert point["mark"]["color"] == "#FFFFFF"
     [projection] = spec["datasets"][point["data"]["name"]]
-    assert projection["Projection"] == curve.median and projection["Chance"] == 0
+    assert projection["Projection"] == row["Fit Median"] and projection["Chance"] == 0
     rules = _layers(spec, "rule")
     app = [rule for rule in rules if rule["mark"].get("strokeDash")]
     assert len(app) == 1 and app[0]["mark"]["color"] == "#FFFFFF"
