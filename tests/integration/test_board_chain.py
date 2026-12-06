@@ -10,7 +10,6 @@ snapshots and histories to scratch files, and the dashboard renders those files.
 from __future__ import annotations
 
 import datetime
-import shutil
 from itertools import permutations
 from pathlib import Path
 
@@ -31,6 +30,7 @@ from tests.golden.test_correlation_helpers import _stats_for, _stub_corr_sources
 from tests.golden.test_dashboard_render_smoke import _APP, _hero_title
 from tests.golden.test_ev_stamp import _model_led_fit
 from tests.integration.test_end_to_end import (
+    _seed_legacy_archive,
     _stub_prophecize_inputs,
     _stub_stats_loaders,
     _synthetic_offers,
@@ -68,9 +68,7 @@ def test_a_scored_board_reaches_the_dashboard_through_prophecizes_own_writers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fixtures_dir: Path, reset_archive_singleton
 ) -> None:
     repo_root = Path.cwd()
-    (tmp_path / "archive").mkdir()
-    shutil.copy(fixtures_dir / "legacy_archive.duckdb", tmp_path / "archive" / "archive.duckdb")
-    monkeypatch.chdir(tmp_path)
+    _seed_legacy_archive(tmp_path, fixtures_dir, monkeypatch)
 
     runtime = tmp_path / "runtime"
     runtime.mkdir()
