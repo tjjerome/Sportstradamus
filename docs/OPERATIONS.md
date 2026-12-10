@@ -249,8 +249,8 @@ runs no `reflect`.
   runs first, for at most 15 minutes a night. A box's first nights work through the rows
   since 2026-11-13 (about half an hour of simulation for three weeks of NFL rows); after
   that it has nothing to do.
-- `monitor.replay_finished` replays each finished game not yet replayed, for at most 10
-  minutes a night (about 2.6 seconds a game on the dev box), into
+- `monitor.replay_finished` replays each finished game once its posted lines are graded, for
+  at most 10 minutes a night (about 2.6 seconds a game on the dev box), into
   `data/runtime/sim_replay/`. A box's first nights work through the games since 2026-11-13.
 - `simulation.refit_due` refits a table where one is due: weekly, once the week's games are
   stored, or after a push that wants a new layout. It adds the settings it chose to

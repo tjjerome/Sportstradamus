@@ -4,7 +4,8 @@
 changes no price: it simulates the game as a run at its start could know it, sets what
 happened and the posted lines against it (``validate.replay``), and appends the frames under
 ``helpers.io.SIM_REPLAY_DIR``, each row stamped with the table's ``layout`` and fit. A game
-is replayed once under each table layout.
+is replayed once under each table layout, when its posted lines are graded: the gamelog
+grades them a day or so after the period store holds its box.
 """
 
 from collections.abc import Iterable, Mapping
@@ -43,8 +44,10 @@ def replay_finished(
 ) -> None:
     """Replay every finished game not yet logged under the table layout serving it.
 
-    Newest first, until ``HEALTH_BUDGET_S`` is spent. A failure of a game, or of a league's
-    whole step, is logged and recorded and costs no other.
+    A game waits until one of its posted lines is graded. One logged with no posted line is
+    replayed again once it has a graded one, and a game no run posted a line of is replayed
+    all the same, once. Newest first, until ``HEALTH_BUDGET_S`` is spent. A failure of a
+    game, or of a league's whole step, is logged and recorded and costs no other.
 
     Args:
         stats: The loaded ``Stats`` by league, their gamelogs updated.
@@ -88,8 +91,10 @@ def _replay_league(
     module, start = simulation.LEAGUES[code], perf_counter()
     league = module.load(stat_data)
     table = module.held_fit()
-    log = read_replays(code)["games"].reindex(columns=["game_id", "layout"])
-    done = set(log.loc[log["layout"] == table["layout"], "game_id"])
+    log = read_replays(code)["games"].reindex(columns=["game_id", "layout", "posted_lines"])
+    held = log[log["layout"] == table["layout"]]
+    logged = set(held["game_id"])
+    done = set(held.loc[held["posted_lines"] > 0, "game_id"])
     over = finished(module.games(stat_data), simulation.game_day(now))
     pending = [game for game in over if game.game_id not in done]
     quotes = archive.get_team_quotes(code, simulation.TEAM_TOTALS, {game.date for game in pending})
@@ -98,7 +103,12 @@ def _replay_league(
     for game in tqdm(pending, desc=f"{code} replays", unit="game"):
         if perf_counter() >= deadline:
             break
-        replayed += bool(guarded(_replay_game, code, league, table, game, quotes, lines, now))
+        at = game.start or game.date + UNLISTED_START
+        posted = _posted(lines, game, at)
+        graded = posted[posted["Result"].notna()]
+        if graded.empty and (game.game_id in logged or not posted.empty):
+            continue
+        replayed += bool(guarded(_replay_game, code, league, table, game, at, quotes, graded, now))
     logger.info(
         f"[{code}] simulation replays: {replayed} of {len(pending)} pending games "
         f"in {perf_counter() - start:.0f} s"
@@ -110,24 +120,23 @@ def _replay_game(
     league,
     table: dict,
     game: Game,
+    at: pd.Timestamp,
     quotes: pd.DataFrame,
-    lines: pd.DataFrame,
+    offers: pd.DataFrame,
     now: pd.Timestamp,
 ) -> bool:
-    """Replay one game and keep its frames; False while the period store lacks it."""
+    """Replay one game as of ``at`` against its graded ``offers`` and keep its frames.
+
+    False while the period store lacks it.
+    """
     logger.info(f"[{code}] replaying {game.away}@{game.home} of {game.date:%Y-%m-%d}")
     module = simulation.LEAGUES[code]
-    at = game.start or game.date + UNLISTED_START
     then = module.as_of(league, game.date)
     inputs = module.inputs(then, game, at)
     past = report.WALKS[code].played(then, game, inputs.players)
     if past is None:
         return False
-    past = replace(
-        past,
-        book=book_totals(quotes, game, at, module.TEAM_TOTAL_BAND),
-        offers=_posted(lines, game, at),
-    )
+    past = replace(past, book=book_totals(quotes, game, at, module.TEAM_TOTAL_BAND), offers=offers)
     frames = validate.replay(
         module.simulate, inputs, game, past, then.rates["book_weight"], markets=(), marks={}
     )
@@ -143,17 +152,17 @@ def _replay_game(
 
 
 def _main_lines(history: pd.DataFrame, code: str) -> pd.DataFrame:
-    """The league's settled player main lines, in the columns a replay's posted lines carry.
+    """The league's player main lines, in the columns a replay's posted lines carry.
 
-    ``market`` is named as the box names it, ``Result`` is ``Actual``, and ``Odds`` is the
-    books' chance of the under (``Book Prob`` is their chance of the side ``Bet`` names).
+    ``market`` is named as the box names it, ``Result`` is ``Actual`` (NaN until the line is
+    graded), and ``Odds`` is the books' chance of the under (``Book Prob`` is their chance of
+    the side ``Bet`` names).
     """
     mine = history[
         (history["League"] == code)
         & (history["Market Level"] == "player")
         & ~history["Player"].str.contains(TWO_PLAYERS)
         & history["Alt Line"].ne(True)
-        & history["Actual"].notna()
     ]
     return mine.assign(
         market=[archive_market(code, market) for market in mine["Market"]],

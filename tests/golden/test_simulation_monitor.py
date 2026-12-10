@@ -218,11 +218,45 @@ def test_the_posted_lines_replayed_are_the_main_lines_the_last_run_before_the_st
 
 
 def test_a_game_with_no_posted_line_is_replayed_all_the_same(night):
-    replay(night, HISTORY[HISTORY["Date"] == "2026-12-07"])
+    late_only = HISTORY[HISTORY["Date"] == "2026-12-07"]
+    replay(night, late_only)
 
     assert logged() == ["early", "late"]
     assert set(kept("posted")["game_id"]) == {"late"}
     assert kept("games").query("game_id == 'early'")["posted_lines"].tolist() == [0, 0]
+    # Once: with no line to wait for, the next night replays nothing.
+    replay(night, late_only, NOW + DAY)
+    assert len(night.built) == 2
+
+
+def test_a_game_waits_for_its_posted_lines_to_be_graded(night):
+    # The night the early game's box is stored, the gamelog has not yet graded its lines.
+    ungraded = HISTORY.assign(Actual=HISTORY["Actual"].where(HISTORY["Date"] != "2026-12-06"))
+
+    replay(night, ungraded)
+    assert logged() == ["late"]
+    assert [game for game, _ in night.built] == ["late"]
+
+    replay(night, now=NOW + DAY)
+
+    assert logged() == ["early", "late"]
+    early = kept("games").query("game_id == 'early'")
+    assert early["posted_lines"].tolist() == [4, 4]
+    assert early["replayed_at"].eq(NOW + DAY).all()
+
+
+def test_a_game_logged_with_no_posted_line_is_replayed_again_once_one_is_graded(night):
+    replay(night, HISTORY[HISTORY["Date"] == "2026-12-07"])
+    assert kept("games").query("game_id == 'early'")["posted_lines"].tolist() == [0, 0]
+
+    replay(night, now=NOW + DAY)
+
+    early = kept("games").query("game_id == 'early'")
+    assert early["posted_lines"].tolist() == [4, 4]
+    assert early["replayed_at"].eq(NOW + DAY).all()
+    assert len(kept("posted").query("game_id == 'early'")) == 3
+    replay(night, now=NOW + 2 * DAY)
+    assert [game for game, _ in night.built] == ["late", "early", "early"]
 
 
 def test_a_game_is_replayed_once_under_each_table_layout(night):

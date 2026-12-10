@@ -177,7 +177,7 @@ Nothing the simulation fits or stores is a manual step. Timings and disk use:
 |---|---|---|
 | `reflect`, nightly | `simulation.update` | Stores the games each league played since its store was last brought up to date (§9) |
 | `reflect` | `simulation.fill_history` | Prices the settled history rows no scoring run priced, each as its run could have: the roster, report and book totals as of its `Scored At`, and the games stored by then. Newest runs first, under `FILL_BUDGET_S`; a backlog spreads over a few nights. No row dated before `FIRST_CAPTURE` (2026-11-13, the first injury capture) is filled, so the EV fit never reads a price its run could not have had |
-| `reflect` | `monitor.replay_finished` | Replays the finished games not yet replayed, ahead of any refit, so a game is judged on the table that served it (§6.1) |
+| `reflect` | `monitor.replay_finished` | Replays each finished game once its posted lines are graded, ahead of any refit, so a game is judged on the table that served it (§6.1) |
 | `reflect` | `simulation.refit_due` | Refits a league's table where one is due: there is none, its layout is not the code's, or it was fitted before the latest Wednesday, 00:00 UTC, and the store holds a game past those it read. Not under `--skip-update` |
 | `reflect` | `simulation.prewarm` | §5, after the night's games are stored and any refit |
 | `reflect`, last | `health.check` | Judges drift and plumbing and logs one line (§6.1) |
@@ -191,11 +191,14 @@ code must read the old layout.
 
 `monitor.replay_finished` replays each finished game of the last 63 days, none before
 `FIRST_CAPTURE`, that it has not yet replayed under the table's layout, newest first, for at
-most 10 minutes a night. A replay (`validate.replay`) reads the inputs a run at kickoff could
-know, the books' totals as of kickoff, the posted main lines as the last run before kickoff
-scored them, and what happened. The frames go to `data/runtime/sim_replay/`, each row stamped
-with the layout and fit of the table that replayed it, and whether that fit had read the game
-(`in_sample`). A replay changes no price.
+most 10 minutes a night. A game waits until one of its posted lines is graded: the gamelog
+grades them a day or so after the period store holds the box, so a Sunday game is replayed
+early on Tuesday. One replayed before any was graded is replayed again once one is, and a game
+no run posted a line of is replayed all the same. A replay (`validate.replay`) reads the
+inputs a run at kickoff could know, the books' totals as of kickoff, the posted main lines as
+the last run before kickoff scored them, and what happened. The frames go to
+`data/runtime/sim_replay/`, each row stamped with the layout and fit of the table that
+replayed it, and whether that fit had read the game (`in_sample`). A replay changes no price.
 
 `health.check` then judges each league and appends one row a check a night to
 `data/runtime/sim_health.parquet`, which Lab Diagnostics draws
