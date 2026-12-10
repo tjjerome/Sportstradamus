@@ -633,16 +633,16 @@ def _load_league_stats(stages, league, skip_update):
     """
     stats = {}
     for lg in tqdm([league] if league else list(LEAGUE_CLASSES), desc="Loading league stats"):
-        obj = LEAGUE_CLASSES[lg]()
-        stages.run(f"load {lg}", obj.load)
+        stat_obj = LEAGUE_CLASSES[lg]()
+        stages.run(f"load {lg}", stat_obj.load)
         if f"load {lg}" in stages.failed:
             continue
         if not skip_update:
-            stages.run(f"update {lg}", obj.update)
-        if obj.gamelog.empty:
+            stages.run(f"update {lg}", stat_obj.update)
+        if stat_obj.gamelog.empty:
             logger.warning(f"{lg}: gamelog empty, skipping")
             continue
-        stats[lg] = obj
+        stats[lg] = stat_obj
     if not stats:
         logger.error("No league stats loaded. Aborting.")
         raise SystemExit(1)
