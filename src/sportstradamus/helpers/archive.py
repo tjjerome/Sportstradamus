@@ -109,9 +109,6 @@ TRAINING_LOOKBACK = timedelta(hours=TRAINING_LOOKBACK_HOURS)
 # morning confer poll (13:30 UTC, 14:30 in winter) and before any regular US start.
 GAME_LINE_TRAINING_CUTOFF = timedelta(hours=15)
 
-# Sharp books that anchor the movement-direction diagnostic in CLV.
-SHARP_BOOKS: tuple[str, ...] = ("pinnacle", "circa", "bookmaker")
-
 # Total seconds to wait for a conflicting writer (e.g. a confer pass that's
 # still flushing) to release the DuckDB file lock before giving up. DuckDB
 # holds the lock for the lifetime of the connection, so this is sized to

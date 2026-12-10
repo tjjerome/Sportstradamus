@@ -548,7 +548,7 @@ def delete_user_slip(slip_id: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Upcoming-events ledger (close-line scheduler input) and close-line capture spool
+# Cron job state: upcoming events, vigil's capture spool, stage stamps, the ledger pool
 # ---------------------------------------------------------------------------
 
 UPCOMING_EVENTS_PATH = _RUNTIME_DIR / "upcoming_events.json"
@@ -598,7 +598,7 @@ def write_ledger_pool(records: dict[str, list[dict]]) -> None:
 
 
 def read_ledger_pool() -> dict[str, list[dict]]:
-    """Return the pool's records by platform, ``Platform`` dropped, as ``write_ledger_pool`` got them."""
+    """Return the pool's records by platform, as ``write_ledger_pool`` got them."""
     pool = pd.read_parquet(LEDGER_POOL_PATH)
     return {
         platform: rows.drop(columns="Platform").to_dict("records")

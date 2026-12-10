@@ -60,7 +60,7 @@ class Stages:
         optional: bool = False,
         **kwargs,
     ) -> T | None:
-        """Run stage ``name`` as ``fn(*args, **kwargs)``; its result, or None when it fails or is skipped."""
+        """Run stage ``name`` as ``fn(*args, **kwargs)``; its result, or None on failure or skip."""
         unmet = [need for need in needs if need in self.failed or need in self.skipped]
         if unmet:
             return self._skip(name, "needs " + ", ".join(unmet))
