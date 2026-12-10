@@ -21,6 +21,7 @@ from __future__ import annotations
 import datetime
 import importlib.resources as pkg_resources
 import os
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial, partialmethod
 
 import click
@@ -31,7 +32,7 @@ from tqdm import tqdm
 
 from sportstradamus import clv, data, simulation
 from sportstradamus.blend.ev_stamp import price_curves
-from sportstradamus.books import get_sleeper, get_ud
+from sportstradamus.books import PLATFORMS, get_sleeper, get_ud
 from sportstradamus.collectors.injury_capture import capture_injuries
 from sportstradamus.collectors.lineup_capture import capture_lineups
 from sportstradamus.collectors.weather_capture import capture_weather
@@ -262,6 +263,10 @@ def main(progress, contest_variant, log_level):
     # point-in-time research needs.
     scored_at = pd.Timestamp.now("UTC").tz_localize(None)
     stages = Stages("prophecize")
+    # Underdog's scrape is mostly waits on its alternate-line reads, a two-minute budget: it
+    # runs beside the leagues' updates and Sleeper's scoring rather than ahead of them.
+    pool = ThreadPoolExecutor(max_workers=1)
+    underdog = pool.submit(get_ud, capture_dir=UNDERDOG_CAPTURE_DIR, scored_at=scored_at)
 
     stats = {}
     for league, cls in LIVE_LEAGUES:
@@ -274,17 +279,16 @@ def main(progress, contest_variant, log_level):
             stats[league] = struct
     stages.run("captures", _capture, stats, scored_at, optional=True)
 
-    loaders = {
-        "Underdog": partial(get_ud, capture_dir=UNDERDOG_CAPTURE_DIR, scored_at=scored_at),
-        "Sleeper": get_sleeper,
-    }
-    records = {}
-    for platform, load in loaders.items():
-        scored = stages.run(
-            f"score {platform}", score_platform, load, platform, stats, scored_at=scored_at
+    scrapes = {"Sleeper": get_sleeper, "Underdog": underdog.result}
+    scored = {
+        platform: stages.run(
+            f"score {platform}", score_platform, scrape, platform, stats, scored_at=scored_at
         )
-        if scored is not None:
-            records[platform] = scored
+        for platform, scrape in scrapes.items()
+    }
+    pool.shutdown()
+    # The later stages read the apps Underdog first, the order the curves pool their lines in.
+    records = {platform: scored[platform] for platform in PLATFORMS if scored[platform] is not None}
     if records:
         # Before either search: each app's entries are priced off curves drawn over both apps'
         # lines. The searches do not need this stage: price_curves raises before it changes a
@@ -296,7 +300,7 @@ def main(progress, contest_variant, log_level):
     platforms_run: list[str] = []
     corr_sink: list[dict] = []
     story_sink: list = []
-    for platform in loaders:
+    for platform in PLATFORMS:
         built = stages.run(
             f"entries {platform}",
             _build_entries,

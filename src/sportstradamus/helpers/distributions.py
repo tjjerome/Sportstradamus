@@ -26,6 +26,7 @@ to the other lines of a ladder; the fitters themselves live in ``training.postho
 ``apply_book_pull`` pulls the served price toward the sportsbook's on quoted rows.
 """
 
+import functools
 from dataclasses import dataclass
 
 import numpy as np
@@ -514,6 +515,10 @@ def ev_ceiling(line: float) -> float:
     return max(SN_MAX_MEAN_FACTOR * float(line), 1.0)
 
 
+# Pure in its numbers: a run inverts the same price again for every app, market pass and
+# quote resolution that reads it, each a root-find. A board run holds about 14,000 distinct
+# prices; the bound keeps a training run's millions of quotes from growing it without end.
+@functools.lru_cache(maxsize=1 << 15)
 def get_ev(
     line, under, cv=1, dist="SkewNormal", gate=None, skew_alpha=None, sigma=None, phi=None, r=None
 ):

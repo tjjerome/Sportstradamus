@@ -41,6 +41,8 @@ MLB_FINISHED_STATES = MLB_FINAL_BOX_SCORE_STATES | {
 ABBR_MAP = {"WSH": "WAS", "GS": "GSW", "PHO": "PHX", "NOP": "NO", "AZ": "ARI", "PDX": "POR"}
 
 
+# Pure in its string, and called on every gamelog row each time features are built.
+@functools.cache
 def remove_accents(input_str):
     """Normalize a player name to the project's canonical spelling.
 

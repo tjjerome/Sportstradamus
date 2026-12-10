@@ -171,11 +171,11 @@ def lower_leg(row: Mapping, stat_by_label: dict) -> dict:
     }
 
 
-def enrich_legs(parsed: list[dict], offers: pd.DataFrame) -> list[Leg]:
+def enrich_legs(parsed: list[dict], index: Mapping[tuple, Mapping]) -> list[Leg]:
     """Attach each leg's offer context (canonical market, game, team, position).
 
-    Joins on ``(Player, Bet, Line)`` against the offers frame's uppercase
-    columns; ``parsed`` legs carry the canonical lowercase schema keys
+    Joins on ``(Player, Bet, Line)`` through ``index``, the board's
+    :func:`offer_index`, built once by the caller; ``parsed`` legs carry the canonical lowercase schema keys
     (``player``/``bet``/``line``/``market``, plus the ``stat`` slug both
     ``lower_leg`` and ``leg_schema.build_leg`` resolve). A leg with no matching
     offer falls back to that slug rather than its platform display name, because
@@ -184,12 +184,11 @@ def enrich_legs(parsed: list[dict], offers: pd.DataFrame) -> list[Leg]:
     Such a leg carries no game/team/position (it simply can't anchor a
     unit/stack). A team, matchup or game leg tells no story and is left out.
     """
-    idx = offer_index(offers)
     out: list[Leg] = []
     for leg in parsed:
         if team_legs.is_line(leg):
             continue
-        match = idx.get((leg["player"], leg["bet"], leg["line"])) or {}
+        match = index.get((leg["player"], leg["bet"], leg["line"])) or {}
         market = match.get("Market") or leg.get("stat") or leg["market"]
         win_prob = match.get("Win Prob")
         out.append(

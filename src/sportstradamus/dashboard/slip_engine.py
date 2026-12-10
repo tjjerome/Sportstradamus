@@ -56,7 +56,7 @@ from sportstradamus.prediction.payouts import (
 )
 from sportstradamus.prediction.stories.context import GameCtx
 from sportstradamus.prediction.stories.engine import thesis_variants
-from sportstradamus.prediction.stories.legs import enrich_legs
+from sportstradamus.prediction.stories.legs import enrich_legs, offer_index
 from sportstradamus.strategies.kelly import fractional_kelly_stake
 
 # norm.ppf blows up at the open-interval ends; clip win probs just inside.
@@ -345,5 +345,5 @@ def slip_headline(legs: Sequence[Mapping], offers: pd.DataFrame, ctxs: Mapping) 
     # Canonicalize leg order so the headline is a pure function of the leg-set:
     # the engine's md5 seed already sorts, but routing tie-breaks can read order.
     ordered = sorted(legs, key=lambda leg: (leg["player"], leg["market"], leg["bet"], leg["line"]))
-    variants, vi, _ = thesis_variants(enrich_legs(ordered, offers), ctxs)
+    variants, vi, _ = thesis_variants(enrich_legs(ordered, offer_index(offers)), ctxs)
     return variants[vi] if variants else ""

@@ -735,9 +735,9 @@ def test_empty_core_guard_blanks_foreign_subject(monkeypatch):
         "thesis_variants",
         lambda _legs, _ctxs, lead=None: (["Ghost rules"], 0, {"p": "Ghost"}),
     )
-    sctx, offers = _ctx([0.66, 0.64], np.eye(2))
+    sctx, _ = _ctx([0.66, 0.64], np.eye(2))
     presets = ({"bet_id": (0,)}, {"bet_id": (1,)})
-    headline, dek = _story_prose(*presets, sctx, offers, {}, {}, {}, set(), "")
+    headline, dek = _story_prose(*presets, sctx, {}, {}, {}, set(), "")
     assert headline == ""
     assert dek == ""  # a sub-2-leg core carries no cluster clause and no anchor row facts
     # An unnamed (game-script) subject survives the same disjoint presets.
@@ -746,7 +746,7 @@ def test_empty_core_guard_blanks_foreign_subject(monkeypatch):
         "thesis_variants",
         lambda _legs, _ctxs, lead=None: (["The game tilts over"], 0, {"g": "X/Y"}),
     )
-    headline, _dek = _story_prose(*presets, sctx, offers, {}, {}, {}, set(), "")
+    headline, _dek = _story_prose(*presets, sctx, {}, {}, {}, set(), "")
     assert headline == "The game tilts over"
 
 

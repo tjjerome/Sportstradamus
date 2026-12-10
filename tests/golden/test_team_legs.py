@@ -29,7 +29,7 @@ from sportstradamus.prediction.correlation import (
     find_correlation,
 )
 from sportstradamus.prediction.stories.lead import attach_prominence
-from sportstradamus.prediction.stories.legs import enrich_legs
+from sportstradamus.prediction.stories.legs import enrich_legs, offer_index
 from sportstradamus.prediction.stories.why import attach_offer_why
 from sportstradamus.strategies import _ledger_cross_game, ledger
 from sportstradamus.strategies.underdog_pickem import RecommendedEntry
@@ -277,7 +277,9 @@ def test_a_story_reads_its_games_player_legs_alone(monkeypatch, lines):
 def test_a_line_leg_tells_no_story(lines):
     offers = pd.DataFrame([*_board(), *lines.values()])
 
-    enriched = enrich_legs([_leg(offer) for offer in offers.to_dict("records")], offers)
+    enriched = enrich_legs(
+        [_leg(offer) for offer in offers.to_dict("records")], offer_index(offers)
+    )
 
     assert [leg.player for leg in enriched] == [player for player, *_ in _PLAYERS]
 

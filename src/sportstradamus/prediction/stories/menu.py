@@ -103,6 +103,7 @@ def build_game_stories(
     ``Commence`` on any context of the game, since Sleeper rows carry none.
     """
     ctxs = ctxs_from_frame(context, corr)
+    index = offer_index(offers)
     seen: dict[tuple[str, str], set[str]] = defaultdict(set)
     commence_by_game: dict[tuple[str, str], str] = {}
     rows: list[dict] = []
@@ -111,13 +112,13 @@ def build_game_stories(
         commence_by_game[key] = commence_by_game.get(key) or next(
             (rec["Commence"] for rec in sctx.bet_df.values() if rec["Commence"]), ""
         )
-        rows.extend(_stories_for_game(sctx, offers, ctxs, seen[sctx.platform, sctx.date]))
+        rows.extend(_stories_for_game(sctx, index, ctxs, seen[sctx.platform, sctx.date]))
     return assign_leads(pd.DataFrame(rows, columns=_STORY_COLS), commence_by_game)
 
 
 def _stories_for_game(
     sctx: GameScoringContext,
-    offers: pd.DataFrame,
+    index: Mapping[tuple, Mapping],
     ctxs: Mapping[str, GameCtx],
     seen: set[str],
 ) -> list[dict]:
@@ -129,7 +130,6 @@ def _stories_for_game(
     # with legs on both teams still requires both-teams presets.
     require_both = len({team for i in ev if (team := sctx.bet_df[i].get("Team"))}) >= 2
     stat_by_label = leg_market_map(sctx.league, sctx.platform)
-    index = offer_index(offers)
     stars = {}
     for i in ev:
         rec = sctx.bet_df[i]
@@ -148,9 +148,7 @@ def _stories_for_game(
     scored.sort(key=lambda s: (s[3] == "", -s[1]["ev"], -max(ev[i] for i in s[0]), s[1]["bet_id"]))
     rows: list[dict] = []
     for rank, (_cluster, builder, moon, side, lead) in enumerate(scored[:_MAX_STORIES]):
-        headline, dek = _story_prose(
-            builder, moon, sctx, offers, index, ctxs, stat_by_label, seen, lead
-        )
+        headline, dek = _story_prose(builder, moon, sctx, index, ctxs, stat_by_label, seen, lead)
         story = {
             "story_id": f"{sctx.game}#{rank}",
             "headline": headline,
@@ -368,7 +366,6 @@ def _story_prose(
     builder: Mapping,
     moon: Mapping,
     sctx: GameScoringContext,
-    offers: pd.DataFrame,
     index: Mapping[tuple, Mapping],
     ctxs: Mapping[str, GameCtx],
     stat_by_label: dict,
@@ -381,7 +378,7 @@ def _story_prose(
     names is on whichever preset loads; disjoint presets (rare) render from
     the union and blank rather than name a player only one side carries. A
     led story's headline and dek are routed to ``lead_player`` (``""`` for an
-    unled one). ``index`` is the game's ``offer_index`` for the dek; ``seen``
+    unled one). ``index`` is the board's ``offer_index``, for the legs and the dek; ``seen``
     dedupes headlines across the (platform, date) slate.
     """
     per_sub = [
@@ -394,7 +391,7 @@ def _story_prose(
         else per_sub[0] + per_sub[1]
     )
     variants, vi, subject = thesis_variants(
-        enrich_legs(parsed, offers), ctxs, lead=lead_player or None
+        enrich_legs(parsed, index), ctxs, lead=lead_player or None
     )
     dek = story_dek(core, sctx, index, lead_player)
     named = subject.get("p")

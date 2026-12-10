@@ -15,6 +15,7 @@ from decimal import Decimal
 import pandas as pd
 import pytest
 
+from sportstradamus.books import PLATFORMS
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.helpers import io as helpers_io
 from sportstradamus.strategies import _ledger_selection, ledger, underdog_pickem
@@ -101,7 +102,7 @@ def _no_offers() -> pd.DataFrame:
 
 def test_build_candidate_universe_combines_both_platforms(monkeypatch) -> None:
     def _fake_pool_load(config):
-        return dict.fromkeys(ledger._PLATFORMS, ({}, _no_offers())), []
+        return dict.fromkeys(PLATFORMS, ({}, _no_offers())), []
 
     def _fake_construct_entries(config, *, parlay_dfs, platform):
         prefix = "ud" if platform == "Underdog" else "sl"
@@ -207,7 +208,7 @@ def _mixed_multiplier_frames(platform: str) -> tuple[dict[str, pd.DataFrame], pd
 
 def _load_mixed_multiplier_frames(monkeypatch) -> dict:
     """Fake ``pool_load`` with the frames above. Returns the frames by platform."""
-    frames = {platform: _mixed_multiplier_frames(platform) for platform in ledger._PLATFORMS}
+    frames = {platform: _mixed_multiplier_frames(platform) for platform in PLATFORMS}
     monkeypatch.setattr(ledger, "pool_load", lambda config: (frames, []))
     return frames
 
@@ -233,7 +234,7 @@ def test_shared_universe_is_every_candidate_whatever_its_multipliers(monkeypatch
     frames = _load_mixed_multiplier_frames(monkeypatch)
     full_frame_candidates = [
         candidate
-        for platform in ledger._PLATFORMS
+        for platform in PLATFORMS
         for candidate in ledger._platform_candidates(*frames[platform], DATE, "morning", platform)
     ]
 
@@ -265,12 +266,12 @@ def test_ev_picks_deals_both_platforms_picks_into_entries_of_one_platform(monkey
 
     pools, _ = ledger.build_candidate_universe(DATE, "morning")
 
-    picks = {platform: set(frames[platform][1]["Player"]) for platform in ledger._PLATFORMS}
+    picks = {platform: set(frames[platform][1]["Player"]) for platform in PLATFORMS}
     for entry in pools["ev_picks"]:
         assert {leg["platform"] for leg in entry.canonical_legs} == {entry.platform}
         assert entry.players <= picks[entry.platform]
         assert entry.game_span == entry.entry_size
-    dealt = {platform: set() for platform in ledger._PLATFORMS}
+    dealt = {platform: set() for platform in PLATFORMS}
     for entry in pools["ev_picks"]:
         dealt[entry.platform] |= entry.players
     assert dealt == picks
@@ -303,7 +304,7 @@ def _one_entry_a_platform(monkeypatch, evs: dict[str, float]) -> None:
 
     def _pool_load(config):
         boards = {}
-        for platform in ledger._PLATFORMS:
+        for platform in PLATFORMS:
             parlay = _same_game_parlay((f"{platform} A", f"{platform} B"), (1.0, 1.0), platform)
             parlays = pd.DataFrame([parlay | {"EV": evs[platform]}])
             boards[platform] = {"power": parlays, "flex": pd.DataFrame()}, _no_offers()
@@ -495,7 +496,7 @@ def test_pool_load_searches_each_variant_once_on_the_records_the_board_run_wrote
     assert failed == []
     variants = ledger._SHARED_CONFIG.contest_variants
     assert [(platform, variant) for platform, variant, _, _ in log["searched"]] == [
-        (platform, variant) for platform in ledger._PLATFORMS for variant in variants
+        (platform, variant) for platform in PLATFORMS for variant in variants
     ]
     for platform, _, records, _ in log["searched"]:
         assert records == _even_picks()[platform]
@@ -530,7 +531,7 @@ def test_pool_load_stamps_platform_on_offers(monkeypatch, tmp_path) -> None:
     fixtures, which is exactly how the missing stamp shipped unnoticed."""
     boards, _ = _pool_load(monkeypatch, tmp_path)
 
-    for platform in ledger._PLATFORMS:
+    for platform in PLATFORMS:
         _, offers_df = boards[platform]
         assert offers_df["Platform"].tolist() == [platform]
 

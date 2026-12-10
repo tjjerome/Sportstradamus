@@ -574,6 +574,9 @@ class Stats:
         # Every scheduled game the league's update saw, by (team, "YYYY-MM-DD"): the map
         # above holds one game a team, so a later-dated offer cannot read its own there.
         self.upcoming_games_by_date: dict[tuple[str, str], dict] = {}
+        # Archived moneylines and totals of upcoming games, by (reader, date, team): every
+        # market's features read them, and nothing writes the archive while a run scores.
+        self._upcoming_team_lines: dict[tuple[str, str, str], float] = {}
         self.usage_stat = ""
         self.tiebreaker_stat = ""
         self.comps = {}
@@ -1319,8 +1322,14 @@ class Stats:
 
         # Replace slow .filter(lambda) with aggregation-based pre-filtering
         _pc = self.log_strings["player"]
-        _grp_pre = self.short_gamelog.groupby(_pc)[market]
-        _agg = _grp_pre.agg(count="count", clipped_mean=lambda x: x.clip(0, 1).mean())
+        _played = self.short_gamelog[market]
+        _player = self.short_gamelog[_pc]
+        _agg = pd.DataFrame(
+            {
+                "count": _played.groupby(_player).count(),
+                "clipped_mean": _played.clip(0, 1).groupby(_player).mean(),
+            }
+        )
         _valid_players = _agg[
             (_agg["clipped_mean"] > _MIN_PARTICIPATION_RATE) & (_agg["count"] > 1)
         ].index
@@ -1735,13 +1744,15 @@ class Stats:
             # column -- pyarrow rejects a mixed bool/int object column at parquet write.
             stats["Home"] = [games[x].get("Home", False) for x in stats.index]
             stats["Moneyline"] = [
-                archive.get_moneyline(self.league, dates[x], teams[x]) for x in stats.index
+                self._upcoming_team_line(archive.get_moneyline, dates[x], teams[x])
+                for x in stats.index
             ]
             stats["Total"] = [
-                archive.get_total(self.league, dates[x], teams[x]) for x in stats.index
+                self._upcoming_team_line(archive.get_total, dates[x], teams[x]) for x in stats.index
             ]
             stats["OppTotal"] = [
-                archive.get_total(self.league, dates[x], opponents[x]) for x in stats.index
+                self._upcoming_team_line(archive.get_total, dates[x], opponents[x])
+                for x in stats.index
             ]
         stats["Spread"] = stats["Total"] - stats["OppTotal"]
         stats["GameTotal"] = stats["Total"] + stats["OppTotal"]
@@ -1754,6 +1765,13 @@ class Stats:
         self._availability_context(stats, date, teams, opponents)
         self._weather_context(stats, date, game_ids)
         return stats, teams, opponents, pitchers
+
+    def _upcoming_team_line(self, read: Callable, game_date: str, team: str) -> float:
+        """``read``'s archived line for ``team``'s game on ``game_date``, queried once a run."""
+        key = (read.__name__, game_date, team)
+        if key not in self._upcoming_team_lines:
+            self._upcoming_team_lines[key] = read(self.league, game_date, team)
+        return self._upcoming_team_lines[key]
 
     def _h2h_features(self, stats, market, opponents, pitchers):
         """Attach head-to-head Avg/Mean/Played against this opponent (MLB: vs the pitcher)."""

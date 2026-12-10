@@ -11,6 +11,9 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
   first release that allows Pillow 13.
 
 ### Changed
+- `prophecize` about half as long, same board: team lines read once a run, the offer
+  details, theses and stories built off one index a board, cached name and price inversions,
+  Underdog's scrape beside Sleeper's scoring.
 - Cron runs one job per cadence, each as named stages (`helpers/stages.py`): `prophecize`
   hourly (20 min limit), `confer` (10 min), `reflect` nightly (3 h), `meditate` weekly by
   hand (8 h); `close-lines` is `vigil`. A failed stage is named in the job's alert and the

@@ -25,6 +25,7 @@ from decimal import Decimal
 import click
 import pandas as pd
 
+from sportstradamus.books import PLATFORMS
 from sportstradamus.helpers.io import LEDGER_POOL_PATH
 from sportstradamus.helpers.logging import get_logger
 from sportstradamus.helpers.provenance import git_sha
@@ -54,7 +55,6 @@ _SHARED_CONFIG = PickemConfig(
     top_k=100,
     max_overlap=2,
 )
-_PLATFORMS: tuple[str, ...] = ("Underdog", "Sleeper")
 # The 17:05 confer slot.
 LEDGER_AFTERNOON_HOUR = 17
 # One missed board run is still fresh, two is not.
@@ -125,7 +125,7 @@ def build_candidate_universe(
     universe: list[LedgerCandidate] = []
     even_picks_pool: list[LedgerCandidate] = []
     ev_picks_pool: list[LedgerCandidate] = []
-    for platform in (p for p in _PLATFORMS if p in boards):
+    for platform in (p for p in PLATFORMS if p in boards):
         parlay_dfs, offers_df = boards[platform]
         universe.extend(_platform_candidates(parlay_dfs, offers_df, date, run_slot, platform))
         ev_picks_pool.extend(

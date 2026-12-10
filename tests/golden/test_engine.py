@@ -29,7 +29,12 @@ from sportstradamus.prediction.stories.engine import (
     route,
     thesis_variants,
 )
-from sportstradamus.prediction.stories.legs import enrich_legs, lower_leg, narrative_side
+from sportstradamus.prediction.stories.legs import (
+    enrich_legs,
+    lower_leg,
+    narrative_side,
+    offer_index,
+)
 from sportstradamus.stats import StatsNBA, StatsNFL, StatsNHL, StatsWNBA
 
 
@@ -57,7 +62,7 @@ def test_enrich_legs_joins_offer_context():
         ]
     )
     parsed = [{"player": "Jokic", "bet": "Over", "line": 9.5, "market": "Assists"}]
-    legs = enrich_legs(parsed, offers)
+    legs = enrich_legs(parsed, offer_index(offers))
     assert len(legs) == 1
     leg = legs[0]
     assert leg.market == "AST"  # canonical code from the joined offer, not "Assists"
@@ -66,10 +71,7 @@ def test_enrich_legs_joins_offer_context():
 
 
 def test_enrich_legs_unmatched_falls_back_to_parsed():
-    legs = enrich_legs(
-        [{"player": "Ghost", "bet": "Under", "line": 3.5, "market": "Points"}],
-        pd.DataFrame(columns=["Player", "Bet", "Line"]),
-    )
+    legs = enrich_legs([{"player": "Ghost", "bet": "Under", "line": 3.5, "market": "Points"}], {})
     leg = legs[0]
     assert leg.market == "Points" and leg.game is None and leg.team is None
     assert leg.category == "scoring"
@@ -90,10 +92,7 @@ def test_enrich_legs_reads_the_slug_when_the_offer_join_misses():
         {"Player": "Pocket Passer", "Bet": "Under", "Line": 0.5, "Market": name}
         for name in ("INTs Thrown", "interceptions")
     ]
-    for leg in enrich_legs(
-        [lower_leg(row, stat_by_label) for row in rows],
-        pd.DataFrame(columns=["Player", "Bet", "Line"]),
-    ):
+    for leg in enrich_legs([lower_leg(row, stat_by_label) for row in rows], {}):
         assert leg.market == "interceptions"
         assert leg.category == "mistakes"
         assert leg.negative is True
@@ -265,13 +264,14 @@ def test_enrich_legs_carries_valence_and_win_prob():
         ]
     )
     leg = enrich_legs(
-        [{"player": "Guarded Guy", "bet": "Under", "line": 2.5, "market": "Turnovers"}], offers
+        [{"player": "Guarded Guy", "bet": "Under", "line": 2.5, "market": "Turnovers"}],
+        offer_index(offers),
     )[0]
     assert leg.negative is True
     assert leg.win_prob == 0.62
     assert leg.category == "mistakes"
     ghost = enrich_legs(
-        [{"player": "Ghost", "bet": "Over", "line": 20.5, "market": "PTS"}], offers
+        [{"player": "Ghost", "bet": "Over", "line": 20.5, "market": "PTS"}], offer_index(offers)
     )[0]
     assert ghost.negative is False and ghost.win_prob is None
 

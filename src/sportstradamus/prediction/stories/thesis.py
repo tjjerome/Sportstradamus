@@ -15,7 +15,7 @@ import pandas as pd
 
 from sportstradamus.prediction.stories.context import build_game_context, ctxs_from_frame
 from sportstradamus.prediction.stories.engine import thesis_variants
-from sportstradamus.prediction.stories.legs import enrich_legs
+from sportstradamus.prediction.stories.legs import enrich_legs, offer_index
 
 
 @dataclass
@@ -49,10 +49,11 @@ def attach_parlay_theses(
         context = build_game_context(offers, {})
     ctxs = ctxs_from_frame(context, corr)
 
+    index = offer_index(offers)
     picks: dict[tuple, _Pick] = {}
     row_keys: list[tuple] = []
     for _, row in parlays.iterrows():
-        legs = enrich_legs(row.get("legs") or [], offers)
+        legs = enrich_legs(row.get("legs") or [], index)
         key = (
             row["League"],
             str(row.get("Date", "")),
