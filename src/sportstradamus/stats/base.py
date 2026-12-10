@@ -1320,7 +1320,7 @@ class Stats:
         if date is None:
             return
 
-        # Replace slow .filter(lambda) with aggregation-based pre-filtering
+        # Participation filter as two grouped reductions: a Python lambda per player group is slow.
         _pc = self.log_strings["player"]
         _played = self.short_gamelog[market]
         _player = self.short_gamelog[_pc]

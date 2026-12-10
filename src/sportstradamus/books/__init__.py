@@ -8,7 +8,8 @@ API in :mod:`sportstradamus.moneylines`.
 from sportstradamus.books.sleeper import get_sleeper
 from sportstradamus.books.underdog import get_ud
 
-# The apps a board scores, in the one order every stage reads them: Underdog first.
+# The apps a board scores, Underdog first: the order the curves pool their lines in and
+# every stage after scoring reads them.
 PLATFORMS: tuple[str, ...] = ("Underdog", "Sleeper")
 
 __all__ = ["PLATFORMS", "get_sleeper", "get_ud"]

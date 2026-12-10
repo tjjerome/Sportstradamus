@@ -378,8 +378,8 @@ def _story_prose(
     names is on whichever preset loads; disjoint presets (rare) render from
     the union and blank rather than name a player only one side carries. A
     led story's headline and dek are routed to ``lead_player`` (``""`` for an
-    unled one). ``index`` is the board's ``offer_index``, for the legs and the dek; ``seen``
-    dedupes headlines across the (platform, date) slate.
+    unled one). ``index`` is the board's ``offer_index``, for the legs and the
+    dek; ``seen`` dedupes headlines across the (platform, date) slate.
     """
     per_sub = [
         [lower_leg(sctx.bet_df[i], stat_by_label) for i in sub["bet_id"]] for sub in (builder, moon)

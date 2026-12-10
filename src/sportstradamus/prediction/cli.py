@@ -263,7 +263,7 @@ def main(progress, contest_variant, log_level):
     # point-in-time research needs.
     scored_at = pd.Timestamp.now("UTC").tz_localize(None)
     stages = Stages("prophecize")
-    # Underdog's scrape is mostly waits on its alternate-line reads, a two-minute budget: it
+    # Underdog's scrape mostly waits on its alternate-line reads (a two-minute budget), so it
     # runs beside the leagues' updates and Sleeper's scoring rather than ahead of them.
     pool = ThreadPoolExecutor(max_workers=1)
     underdog = pool.submit(get_ud, capture_dir=UNDERDOG_CAPTURE_DIR, scored_at=scored_at)
@@ -279,6 +279,7 @@ def main(progress, contest_variant, log_level):
             stats[league] = struct
     stages.run("captures", _capture, stats, scored_at, optional=True)
 
+    # Sleeper first: its scoring runs while Underdog's scrape finishes.
     scrapes = {"Sleeper": get_sleeper, "Underdog": underdog.result}
     scored = {
         platform: stages.run(

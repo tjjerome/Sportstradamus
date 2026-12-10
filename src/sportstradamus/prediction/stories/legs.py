@@ -1,12 +1,13 @@
 """Parlay-leg parsing, stat-category vocabulary, and offer enrichment.
 
 ``enrich_legs`` joins canonical lowercase-keyed legs (from ``lower_leg`` here
-or ``sportstradamus.leg_schema.build_leg``) back to the scored offers frame to
-attach each leg's canonical market, game, team, and depth-chart position — the
-fields the archetype engine routes on. ``_stat_category`` maps a market to the
-coarse category the phrase bank is keyed by, and ``narrative_side`` reads the
-market valence the same table sets: both live here because the negative-market
-list is the one place that knowledge is written down.
+or ``sportstradamus.leg_schema.build_leg``) back to the scored offers, through
+their ``offer_index``, to attach each leg's canonical market, game, team, and
+depth-chart position — the fields the archetype engine routes on.
+``_stat_category`` maps a market to the coarse category the phrase bank is
+keyed by, and ``narrative_side`` reads the market valence the same table sets:
+both live here because the negative-market list is the one place that knowledge
+is written down.
 """
 
 from __future__ import annotations
@@ -175,14 +176,15 @@ def enrich_legs(parsed: list[dict], index: Mapping[tuple, Mapping]) -> list[Leg]
     """Attach each leg's offer context (canonical market, game, team, position).
 
     Joins on ``(Player, Bet, Line)`` through ``index``, the board's
-    :func:`offer_index`, built once by the caller; ``parsed`` legs carry the canonical lowercase schema keys
-    (``player``/``bet``/``line``/``market``, plus the ``stat`` slug both
-    ``lower_leg`` and ``leg_schema.build_leg`` resolve). A leg with no matching
-    offer falls back to that slug rather than its platform display name, because
-    both tables below key on the slug: "INTs Thrown" would categorize as
-    ``production`` and lose the valence flip ``narrative_side`` reads off it.
-    Such a leg carries no game/team/position (it simply can't anchor a
-    unit/stack). A team, matchup or game leg tells no story and is left out.
+    :func:`offer_index`, which the caller builds once; ``parsed`` legs carry the
+    canonical lowercase schema keys (``player``/``bet``/``line``/``market``,
+    plus the ``stat`` slug both ``lower_leg`` and ``leg_schema.build_leg``
+    resolve). A leg with no matching offer falls back to that slug rather than
+    its platform display name, because both tables below key on the slug:
+    "INTs Thrown" would categorize as ``production`` and lose the valence flip
+    ``narrative_side`` reads off it. Such a leg carries no game/team/position
+    (it simply can't anchor a unit/stack). A team, matchup or game leg tells no
+    story and is left out.
     """
     out: list[Leg] = []
     for leg in parsed:
@@ -211,8 +213,9 @@ def enrich_legs(parsed: list[dict], index: Mapping[tuple, Mapping]) -> list[Leg]
 def offer_index(offers: pd.DataFrame) -> dict[tuple, dict]:
     """Map ``(Player, Bet, Line)`` to its first matching offer record.
 
-    Shared by :func:`enrich_legs` here and the story dek's anchor lookup in
-    ``why.py``. ``setdefault`` keeps the first offer on a duplicate key.
+    Both :func:`enrich_legs` and the story dek's anchor lookup in ``why.py`` read
+    it, so a caller builds it once a board. ``setdefault`` keeps the first offer
+    on a duplicate key.
     """
     if offers is None or offers.empty or not {"Player", "Bet", "Line"}.issubset(offers.columns):
         return {}

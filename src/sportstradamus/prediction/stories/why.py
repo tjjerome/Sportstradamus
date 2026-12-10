@@ -213,7 +213,7 @@ def story_dek(
 
     Built from the legs shared by both of the story's presets, so it stays
     valid whichever mode chip is active. ``index`` is ``legs.offer_index`` of
-    the offers frame, built once per game by the menu. A led story's dek is
+    the offers frame, built once a board by the menu. A led story's dek is
     about ``lead_player``'s own leg, like its headline; an unled one (``""``)
     keeps the core leg with the highest fitted chance. Clause-guarded and
     empty-safe — a sub-2-leg core carries no cluster clause and missing offer

@@ -106,7 +106,7 @@ def score_platform(
     """Scrape ``platform`` and score what it posts (:func:`process_offers`).
 
     ``scrape`` is called here, inside the platform's stage of the run, so a feed that raises
-    or stalls costs its platform as a scoring raise does. Underdog's waits on the scrape
-    ``prophecize`` starts beside its first stages.
+    or stalls costs its platform as a scoring raise does. Underdog's ``scrape`` waits on the
+    fetch ``prophecize`` starts beside its first stages, and raises that fetch's error here.
     """
     return process_offers(scrape(), platform, stats, scored_at=scored_at)
