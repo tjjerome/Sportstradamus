@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Monthly gate-status job: regenerate main's stat_meta.json from live
+# Monthly gate status: regenerate main's stat_meta.json from live
 # graduation metrics and, if it changed, open a PR for a human to merge.
-# main is the public branch, so this NEVER pushes to main directly. Invoked
-# via `run_job.sh gate-status` (which adds flock + healthchecks).
+# main is the public branch, so this NEVER pushes to main directly. Run as
+# reflect's `gate status` stage, due the 1st (docs/OPERATIONS.md).
 #
 # Environment (optional):
 #   GATE_STATUS_DRY_RUN       non-empty -> generate (or stub) and stop before git.

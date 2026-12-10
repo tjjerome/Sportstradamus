@@ -14,6 +14,7 @@ import tabulate
 from tqdm import tqdm
 
 from sportstradamus import data, simulation
+from sportstradamus.collectors.baseballsavant.cli import savant_fetch
 from sportstradamus.helpers import LazyArchive, book_weights, get_logger, odds_budget
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.config import MEAN_ANCHOR_VALUES, REFIT_VALUES
@@ -23,6 +24,7 @@ from sportstradamus.helpers.locks import (
     TRAINING_ARTIFACTS_LOCK_FILE,
     hold_for_process,
 )
+from sportstradamus.helpers.stages import Stages
 from sportstradamus.prediction import pair_correlation
 from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, pair_links
 from sportstradamus.training import baselines, calibration, pair_fit
@@ -257,6 +259,66 @@ def _lock_production_artifacts(
         )
     except RuntimeError as exc:
         raise click.ClickException(str(exc)) from exc
+
+
+def _load_league(lg: str, struct, *, full_rebuild: bool, refresh: bool) -> None:
+    """Load a league's cached game logs, then, on a refreshing run, its new games and links."""
+    click.echo(f"[{lg}] loading cached gamelogs...")
+    struct.load()
+    if full_rebuild:
+        struct.adopt_feed_opener()
+    if refresh:
+        click.echo(f"[{lg}] updating from league API...")
+        struct.update()
+        # The pair refit reads the play-by-play links, and on the dev box nothing else
+        # keeps their store; reflect keeps production's.
+        pair_links.update({lg: struct})
+
+
+def _fit_league_book_weights(lg: str, stat_data, archive) -> None:
+    """Fit the book weights of a league's markets no training cell covers; save every league's.
+
+    ``train_market`` fits each cell's own.
+    """
+    weighted_markets = ["Moneyline", "Totals"]
+    if lg == "MLB":
+        weighted_markets += ["1st 1 innings", "pitcher win", "triples"]
+    for weighted_market in weighted_markets:
+        book_weights.setdefault(lg, {}).setdefault(weighted_market, {})
+        book_weights[lg][weighted_market] = fit_book_weights(
+            lg, weighted_market, stat_data, archive, book_weights
+        )
+    with open(pkg_resources.files(data) / "config" / "book_weights.json", "w") as outfile:
+        json.dump(book_weights, outfile, indent=4)
+
+
+def _correlate_league(lg: str, stat_data, *, force: bool, matrix_only: bool) -> None:
+    """Refresh what a league's comps read (MLB's affinity CSVs), then its correlations."""
+    stat_data.update_player_comps()
+    if not matrix_only:
+        correlate(lg, stat_data, force=force)
+
+
+def _withhold_cell(
+    lg: str, market: str, stat_data, archive, league_start_date, **matrix_kwargs
+) -> None:
+    """Refresh a withheld cell's training matrix, then retire its test set and prune its pickle.
+
+    The warm matrix lets a later promotion (board sweep / confirm walk) train without a cold
+    multi-season rebuild; only the fit is skipped. ``matrix_kwargs`` go to ``train_market``.
+    """
+    train_market(
+        lg, market, stat_data, archive, league_start_date, matrix_only=True, **matrix_kwargs
+    )
+    # Before the prune: the outgoing pickle stamps the kept test set.
+    retired = retire_test_set(lg, market)
+    pruned = prune_model_pickle(lg, market)
+    click.echo(
+        f"[{lg}] {market}: withheld — matrix refreshed, "
+        f"{'pruned pickle' if pruned else 'no pickle pruned'}, "
+        f"{'test set moved to prior/' if retired else 'no test set moved'}, "
+        "skipped training"
+    )
 
 
 @click.command()
@@ -680,6 +742,18 @@ def meditate(
             "--rebuild-correlations and --matrix-only are not valid"
         )
 
+    # Only a production run refreshes its data; the sandbox modes read what is cached or pinned.
+    refresh = not deterministic and not full_rebuild and frozen_matrix_dir is None
+    stages = Stages("meditate")
+    # Savant's dated MLB snapshot rides the whole pass, which a full prod sync carries.
+    if (
+        refresh
+        and whole_league
+        and "MLB" in active_markets
+        and not (matrix_only or rebuild_correlations)
+    ):
+        stages.run("savant fetch", savant_fetch.main, ["run"], standalone_mode=False, optional=True)
+
     stat_structs = {}
     for lg_name, cls in (
         ("NBA", StatsNBA),
@@ -693,16 +767,14 @@ def meditate(
         struct = cls()
         if league == "All" and not odds_budget.league_is_live(lg_name, struct.season_start):
             continue
-        click.echo(f"[{lg_name}] loading cached gamelogs...")
-        struct.load()
-        if full_rebuild:
-            struct.adopt_feed_opener()
-        if not deterministic and not full_rebuild and frozen_matrix_dir is None:
-            click.echo(f"[{lg_name}] updating from league API...")
-            struct.update()
-            # The pair refit reads the play-by-play links, and on the dev box nothing else
-            # keeps their store; reflect keeps production's.
-            pair_links.update({lg_name: struct})
+        stages.run(
+            f"update {lg_name}",
+            _load_league,
+            lg_name,
+            struct,
+            full_rebuild=full_rebuild,
+            refresh=refresh,
+        )
         stat_structs[lg_name] = struct
 
     if rebuild_correlations:
@@ -710,10 +782,19 @@ def meditate(
             stat_data = stat_structs.get(lg)
             if stat_data is None:
                 continue
-            stat_data.update_player_comps()
-            correlate(lg, stat_data, force=force)
+            loaded = f"update {lg}"
+            stages.run(
+                f"correlate {lg}",
+                _correlate_league,
+                lg,
+                stat_data,
+                force=force,
+                matrix_only=False,
+                needs=[loaded],
+            )
             if lg in pair_correlation.tables():
-                pair_fit.refit(stat_data)
+                stages.run(f"pair fit {lg}", pair_fit.refit, stat_data, needs=[loaded])
+        stages.finish()
         return
 
     # LazyArchive defers the DuckDB connection until first attribute access. A --deterministic run
@@ -726,35 +807,42 @@ def meditate(
         stat_data = stat_structs.get(lg)
         if stat_data is None:
             continue
+        loaded = f"update {lg}"
 
         # --deterministic freezes the training matrix to the cached parquet
         # (new_M empty), so book weights, player comps, and correlation matrices
         # are never consumed by the train — skip the whole per-league setup
         # (including correlate's per-run rebuild). Only trim_gamelog, which
         # yields league_start_date, is still needed.
-        if not deterministic and not full_rebuild and frozen_matrix_dir is None:
-            # Markets no training cell covers; train_market fits each cell's own book weights.
-            weighted_markets = ["Moneyline", "Totals"]
-            if lg == "MLB":
-                weighted_markets += ["1st 1 innings", "pitcher win", "triples"]
-            for weighted_market in weighted_markets:
-                book_weights.setdefault(lg, {}).setdefault(weighted_market, {})
-                book_weights[lg][weighted_market] = fit_book_weights(
-                    lg, weighted_market, stat_data, archive, book_weights
-                )
+        if refresh:
+            stages.run(
+                f"book weights {lg}",
+                _fit_league_book_weights,
+                lg,
+                stat_data,
+                archive,
+                needs=[loaded],
+            )
+            stages.run(
+                f"correlate {lg}",
+                _correlate_league,
+                lg,
+                stat_data,
+                force=force,
+                matrix_only=matrix_only,
+                needs=[loaded],
+            )
 
-            with open(pkg_resources.files(data) / "config" / "book_weights.json", "w") as outfile:
-                json.dump(book_weights, outfile, indent=4)
-
-            stat_data.update_player_comps()
-            if not matrix_only:
-                correlate(lg, stat_data, force=force)
-
-        league_start_date = stat_data.trim_gamelog()
+        trimmed = f"trim gamelog {lg}"
+        league_start_date = stages.run(trimmed, stat_data.trim_gamelog, needs=[loaded])
+        # Each cell is an optional stage: the cells left past the job's time limit wait for
+        # the next run, while the report and the refits still run.
+        cell_needs = [loaded, trimmed]
 
         market_bar = tqdm(markets, unit="market")
         for market in market_bar:
             market_bar.set_description(f"[{lg}] {market}")
+            cell = f"train {lg} {market}"
             cell_meta = stat_meta_full.get(lg, {}).get(market, {})
             cell_dist = cell_meta.get("dist") if dist == LOSS_AUTO else dist
             cell_target_norm = resolve_cell_target_normalization(
@@ -774,30 +862,21 @@ def meditate(
                         f"(dist={cell_dist!r}, strategy={cell_target_norm!r})"
                     )
                 else:
-                    # Withheld cells keep their training matrix warm — a later promotion
-                    # (board sweep / confirm walk) trains from this cache without a
-                    # cold multi-season rebuild. Only the fit is skipped.
-                    train_market(
+                    stages.run(
+                        cell,
+                        _withhold_cell,
                         lg,
                         market,
                         stat_data,
                         archive,
                         league_start_date,
+                        needs=cell_needs,
+                        optional=True,
                         force=force,
-                        matrix_only=True,
                         full_rebuild=full_rebuild,
                         matrix_output=matrix_output,
                         dependency_root=dependency_root,
                         dependency_namespace=dependency_namespace,
-                    )
-                    # Before the prune: the outgoing pickle stamps the kept test set.
-                    retired = retire_test_set(lg, market)
-                    pruned = prune_model_pickle(lg, market)
-                    click.echo(
-                        f"[{lg}] {market}: withheld — matrix refreshed, "
-                        f"{'pruned pickle' if pruned else 'no pickle pruned'}, "
-                        f"{'test set moved to prior/' if retired else 'no test set moved'}, "
-                        "skipped training"
                     )
                     continue
             if cell_dist is not None and cell_dist not in CONTINUOUS_DISTS:
@@ -864,17 +943,37 @@ def meditate(
                 "holdout_blind": holdout_blind,
                 "params_from": params_from,
             }
-            train_market(lg, market, stat_data, archive, league_start_date, **train_kwargs)
+            stages.run(
+                cell,
+                train_market,
+                lg,
+                market,
+                stat_data,
+                archive,
+                league_start_date,
+                needs=cell_needs,
+                optional=True,
+                **train_kwargs,
+            )
 
         if not deterministic and not matrix_only and artifact_output is None:
-            report()
+            stages.run(f"report {lg}", report, needs=[loaded])
 
     if not deterministic and not matrix_only and artifact_output is None:
-        _warn_ship_gate(active_markets, ship_config, set(stat_structs), log)
+        updated = {lg for lg in stat_structs if f"update {lg}" not in stages.failed}
+        stages.run("ship gate warnings", _warn_ship_gate, active_markets, ship_config, updated, log)
         if whole_league:
             # Once every league has trained: a refit that fails costs no league its models.
             trained = active_markets.keys() & stat_structs.keys()
             for lg in sorted(trained & pair_correlation.tables().keys()):
-                pair_fit.refit(stat_structs[lg])
+                stages.run(
+                    f"pair fit {lg}", pair_fit.refit, stat_structs[lg], needs=[f"update {lg}"]
+                )
             for lg in sorted(trained & simulation.LEAGUES.keys()):
-                simulation.LEAGUES[lg].refit(stat_structs[lg])
+                stages.run(
+                    f"sim refit {lg}",
+                    simulation.LEAGUES[lg].refit,
+                    stat_structs[lg],
+                    needs=[f"update {lg}"],
+                )
+    stages.finish()

@@ -694,7 +694,7 @@ eras.
   version-age effect is observational until I6g. The NFL team-feature cliff feared for 2026-10-11
   did not arrive: both boxes hold `team_data/NFL/2026` weeks 1–3, and the serve-time log shows the
   Team and Defense blocks filled on every row for the games of 10-11 and 10-12 (checked
-  2026-10-05). It rests on the weekly `fp-fetch` from here.
+  2026-10-05). It rests on the weekly `fp fetch` from here.
 - Phantom rows (unquoted, |Win Prob − Market Prob| > 0.15, dropped at `offer_records.py`) are not
   persisted, and R1 keeps it that way: keep the phantom gate, never write those rows into history.
 - `strategies/profit_sim._settle_day` recomputes Kelly from prob and payout and ignores the
@@ -797,7 +797,8 @@ eras.
   probability that moves is the book leg on about 1.5 % of mixed entries (median 0.02–0.05 before
   the model weight); no model feature reads the consensus line, so no retrain is forced. Left as
   they are: `Stats._book_mean_shift`
-  (decision 24), `Archive.get_movement` and `get_line_history` (diagnostics on the mixed log), and
+  (decision 24), `Archive.get_movement` and `get_line_history` (diagnostics on the mixed log;
+  deleted 2026-12-10 with reflect's CLV log line, their last reader), and
   `Archive.get_ev` on an entry only a DFS platform posts.
 - The per-pick move to 1.83 (decision 8), replayed on post-fix legs: Underdog 1.00× recommended legs
   go from 1,082 at −6.2 % per pick to 1,657 at −1.8 % (hit .5365 against .5464 needed), counting
@@ -999,14 +1000,15 @@ eras.
   build each updated every live league before scoring anything, with no guard: on 2026-10-10
   the NBA update raised on its missing seed file, and production's board runs of 19:50 and
   20:50 UTC and its 20:05 ledger run each ended in five seconds, until decision 26's fix was
-  pulled at 21:10. Both load through `stats.load_live_leagues` now (decision 38). A league
-  whose update raises is logged with its traceback and left out of the run, its lines still
-  archived, and the board run exits 1 once its snapshots are written. The league is not scored
+  pulled at 21:10. Both loaded through `stats.load_live_leagues` (decision 38); since
+  2026-12-10 the board run updates each league in its own stage and the ledger build updates
+  nothing, searching the board run's scored records instead. A league whose update raises is
+  logged with its traceback and left out of the run, its lines still archived, and the board
+  run exits 1 once its snapshots are written. The league is not scored
   on its cached gamelog, because the day's schedule is fetched only inside an update: without
   it every player reads as away and an MLB hitter faces no pitcher, on a board that would look
   like any other. The guard covers a league's constructor and first load too (decision 54).
-  What it does not reach: the ledger build, which logs a failed update and raises no alarm of
-  its own. No update has raised on production since, so the guard has run there only where
+  No update has raised on production since, so the guard has run there only where
   nothing fails.
 - An MLB row scored near first pitch, or for a game of a later date, was scored without the
   day's schedule until decisions 45 and 50, and history keeps that scoring for about nine rows

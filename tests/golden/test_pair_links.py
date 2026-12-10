@@ -410,7 +410,8 @@ def test_reflect_collects_the_links_last_unless_it_skips_updates(monkeypatch, sk
     steps = []
     answers = {
         "_load_league_stats": {"NHL": "the league's stats"},
-        "_resolve_and_clv_history": ("history", 0),
+        "_grade_history": ("history", 0),
+        "_close_history": "history",
         "_compute_live_metrics": [],
         "fold_overlay": {"pairs": 0, "rakes": 0},
     }
@@ -444,6 +445,7 @@ def test_reflect_collects_the_links_last_unless_it_skips_updates(monkeypatch, sk
     )
     monkeypatch.setattr(nightly.health, "check", lambda stats, now: "Simulation health: NFL ok")
     monkeypatch.setattr(nightly, "_precompute_pillar_scores", lambda recent: None)
+    monkeypatch.setattr(nightly, "run_upkeep", lambda stages, today: None)
 
     nightly.run.callback(league=None, skip_update=skip_update, history_only=False, log_level="INFO")
 

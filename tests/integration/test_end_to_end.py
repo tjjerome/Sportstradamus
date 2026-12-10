@@ -25,7 +25,6 @@ in with ``pytest -m integration``.
 from __future__ import annotations
 
 import datetime
-import logging
 import os
 import shutil
 from pathlib import Path
@@ -98,14 +97,6 @@ def _assert_confer_archives_each_poll(runner: CliRunner, fixtures_dir: Path) -> 
     assert second_poll_rows > first_poll_rows, (
         f"second confer poll did not append new rows: {first_poll_rows} -> {second_poll_rows}"
     )
-
-    sample_player = next(iter(pts_df.index))[1] if not pts_df.empty else None
-    if sample_player is not None:
-        history = archive_obj.get_ev_history("WNBA", "PTS", "2026-05-08", sample_player)
-        if not history.empty:
-            assert history["observed_at"].is_monotonic_increasing, (
-                "get_ev_history must return rows ordered by observed_at"
-            )
 
 
 def _assert_meditate_reaches_train_market(
@@ -309,7 +300,6 @@ def test_prophecize_publishes_every_platform_at_its_own_prices_when_the_curves_f
     fixtures_dir: Path,
     reset_archive_singleton,
     preserve_data_files,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A curve that raises costs the board no platform, and the run still alerts.
 
@@ -321,7 +311,6 @@ def test_prophecize_publishes_every_platform_at_its_own_prices_when_the_curves_f
     _seed_legacy_archive(tmp_path, fixtures_dir, monkeypatch)
 
     from sportstradamus.prediction import cli as prediction_cli
-    from sportstradamus.prediction import scoring
 
     writes = _stub_prophecize_writers(monkeypatch)
     _stub_stats_loaders(monkeypatch)
@@ -330,7 +319,7 @@ def test_prophecize_publishes_every_platform_at_its_own_prices_when_the_curves_f
     def broken_curves(records, scored_at):
         raise RuntimeError("no curve")
 
-    monkeypatch.setattr(scoring, "price_curves", broken_curves)
+    monkeypatch.setattr(prediction_cli, "price_curves", broken_curves)
     searched: dict[str, list[dict]] = {}
 
     def stub_find_correlation(records, stats, platform, **kwargs):
@@ -339,12 +328,11 @@ def test_prophecize_publishes_every_platform_at_its_own_prices_when_the_curves_f
 
     monkeypatch.setattr(prediction_cli, "find_correlation", stub_find_correlation)
 
-    with caplog.at_level(logging.ERROR, logger="log"):
-        result = CliRunner().invoke(prediction_cli.main, [], catch_exceptions=False)
+    result = CliRunner().invoke(prediction_cli.main, [], catch_exceptions=False)
     assert result.exit_code == 1, f"a failed curve must exit non-zero: {result.output}"
     assert isinstance(result.exception, SystemExit)
     assert result.exception.code == 1
-    assert "failed this run: fit curves" in caplog.text
+    assert "STAGE\tfail\tfit curves\t" in result.output
 
     assert list(searched) == ["Underdog", "Sleeper"]
     for records in searched.values():
@@ -390,11 +378,13 @@ def _stub_platform_flow(
 
     Each platform's scoring hands back the stand-in board as records, except
     ``fail_scoring``'s, which raises. The curves change nothing; the returned list
-    collects the records each ``price_curves`` call was handed, by platform. Both are
-    patched in ``prediction.scoring``, where ``score_platforms`` looks them up.
+    collects the records each ``price_curves`` call was handed, by platform. Each is
+    patched where it is looked up: ``process_offers`` in ``prediction.scoring``, by
+    ``score_platform``, and ``price_curves`` in ``prediction.cli``.
     ``find_correlation`` is left unpatched — it is the seam the prophecize tests
     drive differently.
     """
+    from sportstradamus.prediction import cli as prediction_cli
     from sportstradamus.prediction import scoring
 
     def stub_process_offers(offer_dict, book, stats, *, scored_at):
@@ -405,7 +395,7 @@ def _stub_platform_flow(
     curves: list[dict[str, list[dict]]] = []
     monkeypatch.setattr(scoring, "process_offers", stub_process_offers)
     monkeypatch.setattr(
-        scoring, "price_curves", lambda records, scored_at: curves.append(dict(records))
+        prediction_cli, "price_curves", lambda records, scored_at: curves.append(dict(records))
     )
     return curves
 
@@ -443,6 +433,8 @@ def _stub_prophecize_writers(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]
 
     monkeypatch.setattr(prediction_cli, "write_history", _noop_write)
     monkeypatch.setattr(prediction_cli, "upsert_parlay_hist", _noop_write)
+    # Like the sim legs, a fresh file the protected-files restore would not take back out.
+    monkeypatch.setattr(prediction_cli, "write_ledger_pool", lambda records: None)
     # Retention runs on every slate now, parlays or not -- unstubbed it would
     # delete real day partitions out of the developer's data/runtime.
     monkeypatch.setattr(prediction_cli, "trim_parlay_hist", _noop_write)

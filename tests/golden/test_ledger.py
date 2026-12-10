@@ -1,7 +1,8 @@
 """Pin the twice-daily commit orchestrator of ``strategies.ledger``:
 idempotency across repeat calls, the committed-record schema, invalid
-run_slot handling, empty-universe no-op, Kelly-growth resizing, and the
-``even_picks`` and ``ev_picks`` personas' own pools and places in the draw order.
+run_slot handling, empty-universe no-op, Kelly-growth resizing, the
+``even_picks`` and ``ev_picks`` personas' own pools and places in the draw order,
+and the slot confer commits when (``due_slot``, ``commit_slot``).
 
 Every test monkeypatches ``build_candidate_universe`` to small, fixed
 synthetic ``LedgerCandidate`` pools and redirects ``_ledger_store.entries_path``
@@ -14,7 +15,10 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import os
 from decimal import Decimal
+
+import pytest
 
 from sportstradamus.strategies import _ledger_selection, _ledger_store, ledger
 from sportstradamus.strategies._ledger_selection import LedgerCandidate, from_recommended_entry
@@ -480,3 +484,112 @@ def test_even_picks_and_ev_picks_commit_only_from_their_own_pools(monkeypatch, t
         assert committed[persona] <= {c.id for c in pool}
     assert committed["others"]
     assert not committed["others"] & {c.id for pool in own_pools.values() for c in pool}
+
+
+# --- due_slot and commit_slot: the slot confer commits, and when ---------------------
+
+_TODAY = datetime.date(2026, 12, 10)
+
+
+def _at(hour: int, minute: int = 5, day: datetime.date = _TODAY) -> datetime.datetime:
+    return datetime.datetime.combine(day, datetime.time(hour, minute))
+
+
+def _pool_written(monkeypatch, tmp_path, at: datetime.datetime | None) -> None:
+    """Point the ledger at a pool the board run wrote at ``at``, local time, or at none."""
+    path = tmp_path / "ledger_pool.parquet"
+    monkeypatch.setattr(ledger, "LEDGER_POOL_PATH", path)
+    if at is not None:
+        path.touch()
+        os.utime(path, (at.timestamp(), at.timestamp()))
+
+
+def _drawn(monkeypatch, tmp_path, *slots: str) -> None:
+    """Today's ledger holds a record from each of ``slots``."""
+    _redirect_store(monkeypatch, tmp_path)
+    records = [
+        {"id": slot, "persona": "safe", "replicate_id": 0, "run_slot": slot} for slot in slots
+    ]
+    _ledger_store.append_entries(_TODAY, records)
+
+
+def test_the_morning_is_due_once_the_board_run_has_written_its_pool_today(
+    monkeypatch, tmp_path
+) -> None:
+    _drawn(monkeypatch, tmp_path)
+    _pool_written(monkeypatch, tmp_path, _at(20, 40, _TODAY - datetime.timedelta(days=1)))
+    assert ledger.due_slot(_at(8)) is None
+
+    _pool_written(monkeypatch, tmp_path, _at(10, 40))
+    assert ledger.due_slot(_at(11)) == "morning"
+
+
+def test_no_morning_is_due_before_a_board_run_has_written_a_pool(monkeypatch, tmp_path) -> None:
+    _drawn(monkeypatch, tmp_path)
+    _pool_written(monkeypatch, tmp_path, None)
+
+    assert ledger.due_slot(_at(11)) is None
+
+
+def test_the_afternoon_is_due_from_its_hour_and_wins_over_a_morning_still_due(
+    monkeypatch, tmp_path
+) -> None:
+    _drawn(monkeypatch, tmp_path)
+    _pool_written(monkeypatch, tmp_path, _at(16, 40))
+
+    assert ledger.due_slot(_at(ledger.LEDGER_AFTERNOON_HOUR - 1, 59)) == "morning"
+    assert ledger.due_slot(_at(ledger.LEDGER_AFTERNOON_HOUR)) == "afternoon"
+
+
+def test_a_morning_not_drawn_by_the_afternoon_is_missed(monkeypatch, tmp_path) -> None:
+    _pool_written(monkeypatch, tmp_path, _at(16, 40))
+    _drawn(monkeypatch, tmp_path, "afternoon")
+
+    assert ledger.due_slot(_at(18)) is None
+
+
+def test_a_slot_today_holds_a_record_from_is_not_due_again(monkeypatch, tmp_path) -> None:
+    _pool_written(monkeypatch, tmp_path, _at(10, 40))
+    _drawn(monkeypatch, tmp_path, "morning")
+    assert ledger.due_slot(_at(14)) is None
+
+    _drawn(monkeypatch, tmp_path, "afternoon")
+    assert ledger.due_slot(_at(20)) is None
+
+
+def test_commit_slot_draws_nothing_off_a_pool_two_board_runs_old(monkeypatch, tmp_path) -> None:
+    _redirect_store(monkeypatch, tmp_path)
+    _patch_universe(monkeypatch, _small_universe())
+    stale = datetime.datetime.now() - ledger.LEDGER_POOL_MAX_AGE - datetime.timedelta(minutes=1)
+    _pool_written(monkeypatch, tmp_path, stale)
+
+    with pytest.raises(RuntimeError, match="old"):
+        ledger.commit_slot("morning")
+
+    assert _ledger_store.read_records(datetime.date.today()) == []
+
+
+def test_commit_slot_commits_todays_slot_off_a_fresh_pool(monkeypatch, tmp_path) -> None:
+    _redirect_store(monkeypatch, tmp_path)
+    _patch_universe(monkeypatch, _small_universe())
+    _pool_written(monkeypatch, tmp_path, datetime.datetime.now() - datetime.timedelta(minutes=45))
+
+    ledger.commit_slot("morning")
+
+    records = _ledger_store.read_records(datetime.date.today())
+    assert records
+    assert {record["run_slot"] for record in records} == {"morning"}
+
+
+def test_commit_slot_commits_the_platform_that_loaded_then_names_the_one_that_failed(
+    monkeypatch, tmp_path
+) -> None:
+    """The job alerts on a failed platform without costing the other its entries."""
+    _redirect_store(monkeypatch, tmp_path)
+    _patch_universe(monkeypatch, _small_universe(), failed=("Sleeper",))
+    _pool_written(monkeypatch, tmp_path, datetime.datetime.now())
+
+    with pytest.raises(RuntimeError, match="Sleeper"):
+        ledger.commit_slot("afternoon")
+
+    assert _ledger_store.read_records(datetime.date.today())

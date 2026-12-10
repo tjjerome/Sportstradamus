@@ -623,7 +623,7 @@ Entry: none — this recurs.
    (the 2026-06 sweep found three WNBA cells, since promoted). After any lever or data change
    and at least monthly, `sportstradamus ship config` reports `ship == True` rows still
    `shipped: "withheld"` (`graduation.free_passer_cells`, report-only on both branches, so the
-   monthly `gate-status` cron logs them as `FREE-PASSER` lines); re-confirm each on the official
+   monthly `gate status` stage logs them as `FREE-PASSER` lines); re-confirm each on the official
    scorecard and flip it by hand. The flip stays manual: if the official scorecard disagrees with
    a sweep pass, that disagreement is a scorer bug to chase before anything else ships.
    *Acceptance:* no `ship == True ∧ withheld` rows older than a month.
@@ -1500,7 +1500,7 @@ snapshot.
   the population zi (0.777) refutes every quoted-star tds price (selection: books quote likely
   scorers), so `get_ev` clamped and confer persisted ev = 5×line on all 20,840 rows since
   2026-06. Fix: the moneylines parser stores a NULL ev + shape-free quote for gate-refuted
-  prices (`_event_player_props`; both live confer and close-lines route through it; the DFS
+  prices (`_event_player_props`; both live confer and vigil route through it; the DFS
   clamp semantics stay pinned); the poisoned evs are NULLed in the archive (quotes kept) and
   the tds matrix purged pending regen; (d) count-cell book decode round-trips ev→odds through
   drifting cv/zi — the matrix build should read the WS-1 `under_prob` column directly (true for
@@ -1658,7 +1658,7 @@ CRPS reliability decomposition (Arnold et al. 2024).
 (one-line `stat_meta.json` edit; production tracks devel) → live Gate-2 soak over the 30-day
 graduation window → `sportstradamus ship graduation` classifies {not-shipped, in-test, graduated,
 demoted} → the monthly
-`gate-status` cron promotes graduates to `main` via PR. Demotions flow back the same way — but a
+`gate status` stage of `reflect` promotes graduates to `main` via PR. Demotions flow back the same way — but a
 Gate-2 **demotion is a §6.10 (WS-1) input, not automatically a routing verdict**: the soak keys on
 sharp-book BSS while the money is the app line, and the two disagree (§3.3), so reconcile a
 demotion in WS-1 before it reorders a queue. The Gate-2 thresholds in `graduation.py` are
@@ -1823,7 +1823,7 @@ the code before relying on the list.
 
 - **Ship to devel = one-line `stat_meta.json` edit** (`shipped: "withheld" → "devel"`) the human
   commits; `sportstradamus ship config --branch devel` validates + summarizes. Promotion to
-  `main` is the monthly `gate-status` cron's PR. Never train or ship on `main`; production tracks
+  `main` is the monthly `gate status` stage's PR. Never train or ship on `main`; production tracks
   `devel`.
 - **Never push `devel` directly** — the `devel-ship-curator` agent carves every devel-bound ship
   PR and enforces the dev-only denylist (`zinb-routing-diagnostics`, `icc-diagnostics`,
@@ -2042,7 +2042,7 @@ justification to `.claude/.state/research_waiver`.
   still bound + `zi > 0.05` right-skewed → skew-t/SHASH (SHASH is not blocked by torch's
   missing `betainc`). Full 13-item build list preserved in the brief if ever reopened.
   Hardening backlog from the same brief: fail-fast on a `stat_meta` `dist` with no serve
-  capability (`dist:"Mixture"` today crashes confer/close-lines/matrix-regen at ~8 book-leg
+  capability (`dist:"Mixture"` today crashes confer/vigil/matrix-regen at ~8 book-leg
   sites), and `baselines.serve_offset_mode` is True only for SkewNormal (offset-drift class for
   any future non-SN continuous family).
 

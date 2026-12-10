@@ -1,17 +1,17 @@
-"""One league's failed gamelog update must not cost every league its board.
+"""A board run's stages: a stage that fails costs the run only what needs it.
 
-``prophecize`` and the ledger build load every league through
-``stats.load_live_leagues`` before they score anything. On 2026-10-10 an NBA update
-raised on a missing seed file and three production runs died in five seconds each,
-leaving no board for any league. The loader holds a failed update to its own league,
-which sits that run out, and ``prophecize`` still exits non-zero once its snapshots
-are written, so the job's health check fires. A constructor or a first load that
-raises is held the same way.
+``prophecize`` runs as named stages (``helpers.stages``), each leaving one line in the job
+log. On 2026-10-10 an NBA update raised on a missing seed file and three production runs
+died in five seconds each, leaving no board for any league. A league whose load or update
+raises now sits the run out while the others are scored; a platform whose scrape or scoring
+raises is left out of the curves and its entries; curves that fail leave each offer its own
+price; and the lines a run staged are archived even when its board fails to publish. The
+run exits non-zero once its snapshots are written, so the job's health check fires.
 """
 
 from __future__ import annotations
 
-import logging
+import re
 from datetime import date
 from functools import partial
 from types import SimpleNamespace
@@ -25,6 +25,7 @@ from click.testing import CliRunner
 from sportstradamus.blend import ev_stamp
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS, price_curves
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
+from sportstradamus.helpers.stages import DEADLINE_ENV
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import cli as prediction_cli
 from sportstradamus.prediction import scoring
@@ -35,12 +36,37 @@ from tests.golden.test_ev_stamp import _Ladder, _model_led_fit, _record
 _LEAGUES = ["NBA", "NFL", "WNBA", "MLB", "NHL"]
 # One date per league, so the liveness gate is seen reading each league's own.
 _SEASON_STARTS = {league: date(2026, month, 1) for month, league in enumerate(_LEAGUES, start=1)}
+# A stage's line as it ends; the line it starts with is left out.
+_STAGE_END = re.compile(r"STAGE\t(ok|fail|skip)\t([^\t]*)\t")
+# Every stage of a run with one league, in order; the alert names a stage by these.
+_EVERY_STAGE = [
+    "load NFL",
+    "update NFL",
+    "captures",
+    "score Underdog",
+    "score Sleeper",
+    "fit curves",
+    "entries Underdog",
+    "entries Sleeper",
+    "publish",
+    "archive write",
+    "line movement",
+    "history",
+    "ledger pool",
+    "prune feature log",
+]
+
+
+@pytest.fixture(autouse=True)
+def no_deadline(monkeypatch):
+    """No job deadline unless a test sets one: past it a run skips its optional stages."""
+    monkeypatch.delenv(DEADLINE_ENV, raising=False)
 
 
 class _FakeStats:
-    """What the loader touches on a ``Stats``; ``load`` and ``update`` land in ``calls``."""
+    """What a board run touches on a ``Stats``; ``load`` and ``update`` land in ``calls``."""
 
-    def __init__(self, league, calls, update_error):
+    def __init__(self, league, calls, update_error=None):
         self.league = league
         self.season_start = _SEASON_STARTS[league]
         self._calls = calls
@@ -55,78 +81,46 @@ class _FakeStats:
             raise self._update_error
 
 
-def _install_leagues(monkeypatch, live_leagues, update_errors):
-    """Swap the five ``Stats`` classes for ``_FakeStats``; return their shared call log.
-
-    The real classes read gamelog files and call the league APIs.
-    """
-    calls = []
-    for league in _LEAGUES:
-        fake = partial(_FakeStats, league, calls, update_errors.get(league))
-        monkeypatch.setattr(live, f"Stats{league}", fake)
-
-    def league_is_live(league, season_start):
-        assert season_start == _SEASON_STARTS[league]
-        return league in live_leagues
-
-    monkeypatch.setattr(live.odds_budget, "league_is_live", league_is_live)
-    return calls
-
-
-def test_every_live_league_is_loaded_updated_and_returned_in_order(monkeypatch):
-    calls = _install_leagues(monkeypatch, live_leagues=_LEAGUES, update_errors={})
-
-    stats, failed = live.load_live_leagues()
-
-    assert list(stats) == _LEAGUES
-    assert [struct.league for struct in stats.values()] == _LEAGUES
-    assert failed == []
-    assert calls == [(league, step) for league in _LEAGUES for step in ("load", "update")]
-
-
-def test_a_league_that_is_not_live_is_neither_updated_nor_returned(monkeypatch):
-    calls = _install_leagues(monkeypatch, live_leagues=["NFL", "NHL"], update_errors={})
-
-    stats, failed = live.load_live_leagues()
-
-    assert list(stats) == ["NFL", "NHL"]
-    assert failed == []
-    assert [league for league, step in calls if step == "update"] == ["NFL", "NHL"]
-
-
-def test_a_failed_update_is_held_to_its_own_league(monkeypatch, caplog):
-    seed_missing = FileNotFoundError("seed file")
-    calls = _install_leagues(
-        monkeypatch, live_leagues=_LEAGUES, update_errors={"NBA": seed_missing}
+def _fake_leagues(calls, leagues=_LEAGUES, update_errors=None):
+    """``LIVE_LEAGUES`` over ``_FakeStats``; the real classes read gamelog files and call
+    the league APIs."""
+    update_errors = update_errors or {}
+    return tuple(
+        (league, partial(_FakeStats, league, calls, update_errors.get(league)))
+        for league in leagues
     )
 
-    with caplog.at_level(logging.ERROR, logger="log"):
-        stats, failed = live.load_live_leagues()
 
-    assert list(stats) == ["NFL", "WNBA", "MLB", "NHL"]
-    assert failed == ["NBA"]
-    assert [league for league, step in calls if step == "update"] == _LEAGUES
-    (record,) = caplog.records
-    assert "NBA update failed" in record.getMessage()
-    assert record.exc_info[1] is seed_missing
+def _set_live(monkeypatch, leagues):
+    def league_is_live(league, season_start):
+        assert season_start == _SEASON_STARTS[league]
+        return league in leagues
+
+    monkeypatch.setattr(live.odds_budget, "league_is_live", league_is_live)
 
 
-def test_a_failed_constructor_or_first_load_is_held_to_its_own_league(monkeypatch, caplog):
-    _install_leagues(monkeypatch, live_leagues=_LEAGUES, update_errors={})
-    constructor_error = RuntimeError("MLB constructor")
-    load_error = OSError("NHL gamelog bundle")
-    unreadable = Mock()
-    unreadable.load.side_effect = load_error
-    monkeypatch.setattr(live, "StatsMLB", Mock(side_effect=constructor_error))
-    monkeypatch.setattr(live, "StatsNHL", Mock(return_value=unreadable))
+def test_the_live_leagues_name_their_own_classes_in_order():
+    assert [(league, cls.__name__) for league, cls in live.LIVE_LEAGUES] == [
+        (league, f"Stats{league}") for league in _LEAGUES
+    ]
 
-    with caplog.at_level(logging.ERROR, logger="log"):
-        stats, failed = live.load_live_leagues()
 
-    assert list(stats) == ["NBA", "NFL", "WNBA"]
-    assert failed == ["MLB", "NHL"]
-    assert [record.getMessage().split()[0] for record in caplog.records] == failed
-    assert [record.exc_info[1] for record in caplog.records] == [constructor_error, load_error]
+def test_a_live_league_is_loaded_and_left_to_its_caller_to_update(monkeypatch):
+    calls = []
+    _set_live(monkeypatch, ["NFL"])
+
+    struct = live.load_live("NFL", partial(_FakeStats, "NFL", calls))
+
+    assert struct.league == "NFL"
+    assert calls == [("NFL", "load")]
+
+
+def test_a_league_that_is_not_live_is_loaded_but_not_handed_back(monkeypatch):
+    calls = []
+    _set_live(monkeypatch, [])
+
+    assert live.load_live("NBA", partial(_FakeStats, "NBA", calls)) is None
+    assert calls == [("NBA", "load")]
 
 
 # The names ``main`` writes or deletes through, matched by prefix rather than listed:
@@ -144,21 +138,25 @@ _EMPTY_SLATE = pd.DataFrame(
 def _run_board(
     monkeypatch,
     tmp_path,
-    updates_failed,
+    leagues=None,
+    live_leagues=_LEAGUES,
     offers=_EMPTY_SLATE,
     writers=None,
     parlays=None,
     posted=None,
+    curves=price_curves,
 ):
     """Run ``prophecize`` with both platforms' searches handing back ``offers`` and
     ``parlays`` (none unless given); return its result and one mock holding its writers, its
-    ``process_offers`` and ``price_curves`` calls, and each search's platform and records
-    (``searched``).
+    ``process_offers``, ``price_curves`` and ``archive.write`` calls, and each search's
+    platform and records (``searched``).
 
-    Each platform posts its slate in ``posted``, nothing unless given, and the scoring and the
-    curves run for real on it. The one loaded league is a bare name: no slate here has a row
-    of that league, so nothing reads its ``Stats``. A test that needs a writer to do something
-    passes its own ``writers`` mock.
+    ``leagues`` stands in for ``LIVE_LEAGUES``, one ``_FakeStats`` league unless given, and
+    ``live_leagues`` names the leagues in season. Each platform posts its slate in ``posted``,
+    nothing unless given; a slate that is an exception is what the platform's scrape raises.
+    The scoring runs for real on it, and ``curves`` stands in for the curves, the real ones
+    unless given. No slate here has a row of the default league, so nothing reads its
+    ``Stats``. A test that needs a writer to do something passes its own ``writers`` mock.
     """
     monkeypatch.chdir(tmp_path)  # get_logger opens its JSONL under the cwd
     # main rebinds tqdm.__init__ for the whole process; this hands it back afterwards.
@@ -168,11 +166,19 @@ def _run_board(
     for name in list(vars(prediction_cli)):
         if name.startswith(_WRITER_PREFIXES):
             monkeypatch.setattr(prediction_cli, name, getattr(writers, name))
-    stats = dict.fromkeys(["NFL"])
-    monkeypatch.setattr(prediction_cli, "load_live_leagues", lambda: (stats, updates_failed))
+    if leagues is None:
+        leagues = _fake_leagues([], leagues=["NFL"])
+    monkeypatch.setattr(prediction_cli, "LIVE_LEAGUES", leagues)
+    _set_live(monkeypatch, live_leagues)
     if parlays is None:
         parlays = pd.DataFrame()
     posted = posted or {}
+
+    def scrape(platform):
+        slate = posted.get(platform, {})
+        if isinstance(slate, Exception):
+            raise slate
+        return slate
 
     def find_correlation(records, stats, platform, **sinks):
         # A copy, as the real search reads the records into its frame when it is called.
@@ -180,24 +186,22 @@ def _run_board(
         return offers.copy(), parlays.copy()
 
     writers.process_offers.side_effect = process_offers
-    writers.price_curves.side_effect = price_curves
-    # In scoring, where score_platforms looks them up.
-    for name in ("process_offers", "price_curves"):
-        monkeypatch.setattr(scoring, name, getattr(writers, name))
+    writers.price_curves.side_effect = curves
+    # In scoring, where score_platform looks it up.
+    monkeypatch.setattr(scoring, "process_offers", writers.process_offers)
+    monkeypatch.setattr(prediction_cli, "price_curves", writers.price_curves)
     monkeypatch.setattr(prediction_cli, "find_correlation", find_correlation)
     monkeypatch.setattr(
-        prediction_cli,
-        "get_ud",
-        lambda capture_dir=None, scored_at=None: posted.get("Underdog", {}),
+        prediction_cli, "get_ud", lambda capture_dir=None, scored_at=None: scrape("Underdog")
     )
-    monkeypatch.setattr(prediction_cli, "get_sleeper", lambda: posted.get("Sleeper", {}))
+    monkeypatch.setattr(prediction_cli, "get_sleeper", lambda: scrape("Sleeper"))
     monkeypatch.setattr(prediction_cli, "read_history", pd.DataFrame)
     monkeypatch.setattr(
         prediction_cli,
         "archive",
         SimpleNamespace(
             default_totals={},
-            write=lambda: None,
+            write=writers.archive_write,
             get_line=lambda *key: None,
             get_reference_line=lambda *key: None,
             get_team_market=lambda *key: np.nan,
@@ -206,30 +210,153 @@ def _run_board(
     return CliRunner().invoke(prediction_cli.main, [], catch_exceptions=False), writers
 
 
-def test_board_run_exits_nonzero_after_its_writes_when_a_league_update_failed(
-    monkeypatch, tmp_path, caplog
-):
-    with caplog.at_level(logging.ERROR, logger="log"):
-        result, writers = _run_board(monkeypatch, tmp_path, updates_failed=["NBA"])
-
-    assert result.exit_code == 1
-    writers.write_current_offers.assert_called_once()
-    writers.write_history.assert_called_once()
-    writers.prune_feature_log.assert_called_once()
-    assert "gamelog updates failed: NBA" in caplog.text
+def _stages(result) -> list[tuple[str, str]]:
+    """The run's stages as ``(status, name)``, in the order they ended."""
+    return _STAGE_END.findall(result.output)
 
 
-def test_board_run_exits_zero_when_every_league_updated(monkeypatch, tmp_path):
-    result, writers = _run_board(monkeypatch, tmp_path, updates_failed=[])
+def _ended(statuses: dict[str, str]) -> list[tuple[str, str]]:
+    """``_EVERY_STAGE`` ended with ``statuses``, each stage they leave out ``ok``."""
+    return [(statuses.get(name, "ok"), name) for name in _EVERY_STAGE]
+
+
+def test_a_board_run_ends_every_stage_in_order_and_exits_zero(monkeypatch, tmp_path):
+    result, writers = _run_board(monkeypatch, tmp_path)
 
     assert result.exit_code == 0
+    assert _stages(result) == _ended({})
+    writers.archive_write.assert_called_once()
+
+
+def test_a_league_whose_load_or_update_raised_sits_the_run_out(monkeypatch, tmp_path):
+    calls = []
+    unreadable = Mock()
+    unreadable.load.side_effect = OSError("NHL gamelog bundle")
+    leagues = dict(_fake_leagues(calls, update_errors={"NBA": FileNotFoundError("seed file")}))
+    leagues["MLB"] = Mock(side_effect=RuntimeError("MLB constructor"))
+    leagues["NHL"] = Mock(return_value=unreadable)
+
+    result, writers = _run_board(
+        monkeypatch,
+        tmp_path,
+        leagues=tuple(leagues.items()),
+        live_leagues=["NBA", "NFL", "MLB", "NHL"],
+    )
+
+    assert result.exit_code == 1
+    assert _stages(result)[:8] == [
+        ("ok", "load NBA"),
+        ("fail", "update NBA"),
+        ("ok", "load NFL"),
+        ("ok", "update NFL"),
+        ("ok", "load WNBA"),
+        ("fail", "load MLB"),
+        ("fail", "load NHL"),
+        ("ok", "captures"),
+    ]
+    assert "FileNotFoundError: seed file" in result.output
+    # WNBA is out of season: loaded, never updated.
+    assert calls == [
+        ("NBA", "load"),
+        ("NBA", "update"),
+        ("NFL", "load"),
+        ("NFL", "update"),
+        ("WNBA", "load"),
+    ]
+    # Only the league that updated is scored, and the board still goes out.
+    assert [list(call.args[2]) for call in writers.process_offers.call_args_list] == [
+        ["NFL"],
+        ["NFL"],
+    ]
+    writers.write_current_offers.assert_called_once()
     writers.write_history.assert_called_once()
+
+
+def test_a_platform_whose_scrape_raised_is_left_out_of_the_curves_and_the_board(
+    monkeypatch, tmp_path
+):
+    posted = {"Underdog": TimeoutError("Underdog feed stalled")}
+
+    result, writers = _run_board(monkeypatch, tmp_path, posted=posted)
+
+    assert result.exit_code == 1
+    assert _stages(result) == _ended({"score Underdog": "fail", "entries Underdog": "skip"})
+    assert "TimeoutError: Underdog feed stalled" in result.output
+    (curves,) = writers.price_curves.call_args_list
+    assert list(curves.args[0]) == ["Sleeper"]
+    assert [call.args[0] for call in writers.searched.call_args_list] == ["Sleeper"]
+    assert writers.write_current_offers.call_args.args[3] == ["Sleeper"]
+    assert list(writers.write_ledger_pool.call_args.args[0]) == ["Sleeper"]
+
+
+def test_failed_curves_cost_the_board_no_platform(monkeypatch, tmp_path):
+    """Each offer keeps the price its own stamp gave it (``price_curves`` raises before it
+    changes a record), so both platforms' entries are built and published, and the run
+    alerts."""
+
+    def broken_curves(records_by_platform, scored_at):
+        raise RuntimeError("no curve")
+
+    result, writers = _run_board(monkeypatch, tmp_path, curves=broken_curves)
+
+    assert result.exit_code == 1
+    assert _stages(result) == _ended({"fit curves": "fail"})
+    assert writers.write_current_offers.call_args.args[3] == ["Underdog", "Sleeper"]
+
+
+def test_a_board_that_failed_to_publish_still_archives_the_runs_lines(monkeypatch, tmp_path):
+    writers = Mock()
+    writers.write_current_offers.side_effect = OSError("disk full")
+
+    result, _ = _run_board(monkeypatch, tmp_path, writers=writers)
+
+    assert result.exit_code == 1
+    assert _stages(result) == _ended(
+        {"publish": "fail", "line movement": "skip", "history": "skip"}
+    )
+    writers.archive_write.assert_called_once()
+    writers.write_history.assert_not_called()
+
+
+def test_a_run_where_no_platform_scored_leaves_the_last_board_up(monkeypatch, tmp_path):
+    posted = {
+        "Underdog": TimeoutError("Underdog feed stalled"),
+        "Sleeper": ConnectionError("Sleeper down"),
+    }
+
+    result, writers = _run_board(monkeypatch, tmp_path, posted=posted)
+
+    assert result.exit_code == 1
+    assert _stages(result) == [
+        ("ok", "load NFL"),
+        ("ok", "update NFL"),
+        ("ok", "captures"),
+        ("fail", "score Underdog"),
+        ("fail", "score Sleeper"),
+        ("skip", "entries Underdog"),
+        ("skip", "entries Sleeper"),
+        ("ok", "archive write"),
+        ("ok", "prune feature log"),
+    ]
+    writers.price_curves.assert_not_called()
+    writers.write_current_offers.assert_not_called()
+    writers.write_ledger_pool.assert_not_called()
+
+
+def test_a_late_run_drops_its_optional_stages_and_still_publishes(monkeypatch, tmp_path):
+    monkeypatch.setenv(DEADLINE_ENV, "0")
+
+    result, writers = _run_board(monkeypatch, tmp_path)
+
+    assert result.exit_code == 1
+    assert _stages(result) == _ended({"captures": "skip", "prune feature log": "skip"})
+    writers.write_current_offers.assert_called_once()
 
 
 def test_board_run_builds_no_pickem_snapshot(monkeypatch, tmp_path):
     """``current_pickem.parquet`` had a writer and no reader: a parlay search per contest
     variant per platform, every run, for a file nothing opened."""
-    _, writers = _run_board(monkeypatch, tmp_path, updates_failed=[])
+    _, writers = _run_board(monkeypatch, tmp_path)
 
     assert not [name for name, _args, _kwargs in writers.mock_calls if "pickem" in name]
 
@@ -264,9 +391,7 @@ def test_board_stat_is_the_leagues_own_key_and_market_the_boards_name(monkeypatc
     way the league does, the gamelog column and archive key its readers look up: an NHL
     ``AST`` row is the ``assists`` stat. ``Market`` stays the board's name, which the
     correlation slice, pair modifiers and line-movement rows all join on."""
-    result, writers = _run_board(
-        monkeypatch, tmp_path, updates_failed=[], offers=_nhl_assists_slate()
-    )
+    result, writers = _run_board(monkeypatch, tmp_path, offers=_nhl_assists_slate())
 
     assert result.exit_code == 0
     board = writers.write_current_offers.call_args.args[0].set_index("Platform")
@@ -282,7 +407,7 @@ def test_a_team_line_keeps_its_raw_label_on_the_board_and_in_history(monkeypatch
     team_line = _nhl_assists_slate().assign(Player="EDM", Market="AST", **{"Market Level": "team"})
     slate = pd.concat([_nhl_assists_slate(), team_line], ignore_index=True)
 
-    result, writers = _run_board(monkeypatch, tmp_path, updates_failed=[], offers=slate)
+    result, writers = _run_board(monkeypatch, tmp_path, offers=slate)
 
     assert result.exit_code == 0
     board = writers.write_current_offers.call_args.args[0].query("Platform == 'Underdog'")
@@ -304,11 +429,15 @@ def test_a_team_line_keeps_its_raw_label_on_the_board_and_in_history(monkeypatch
 def test_both_platforms_are_scored_under_the_stamp_their_history_rows_carry(monkeypatch, tmp_path):
     """One stamp per run: a sportsbook quote is aged against the ``Scored At`` its leg is
     stored with, not against a clock read again for each platform."""
-    _, writers = _run_board(monkeypatch, tmp_path, updates_failed=[], offers=_nhl_assists_slate())
+    _, writers = _run_board(monkeypatch, tmp_path, offers=_nhl_assists_slate())
 
     (scored_at,) = writers.write_history.call_args.args[0]["Scored At"]
     scoring_stamps = [call.kwargs["scored_at"] for call in writers.process_offers.call_args_list]
     assert scoring_stamps == [scored_at, scored_at]
+    # Both platforms' records are priced off their curves in one call, under the same stamp.
+    (curves,) = writers.price_curves.call_args_list
+    assert list(curves.args[0]) == ["Underdog", "Sleeper"]
+    assert curves.args[1] == scored_at
 
 
 @pytest.mark.usefixtures("blank_consensus")
@@ -334,7 +463,7 @@ def test_a_line_both_apps_post_is_searched_at_one_price_times_each_apps_payout(
     offer = {"Market Level": "player"}
     posted = {"Underdog": {"NHL": {"Shots": [offer]}}, "Sleeper": {"NHL": {"shots": [offer]}}}
 
-    result, writers = _run_board(monkeypatch, tmp_path, updates_failed=[], posted=posted)
+    result, writers = _run_board(monkeypatch, tmp_path, posted=posted)
 
     assert result.exit_code == 0
     searched = dict(call.args for call in writers.searched.call_args_list)
@@ -344,6 +473,8 @@ def test_a_line_both_apps_post_is_searched_at_one_price_times_each_apps_payout(
     assert underdog["Fit Prob"] == sleeper["Fit Prob"]
     assert underdog["EV"] == pytest.approx(underdog["Fit Prob"] * UNDERDOG_BOOST_BASELINE)
     assert sleeper["EV"] == pytest.approx(sleeper["Fit Prob"] * 2.1)
+    # The ledger searches the records again later: the pool holds them as these searches read them.
+    assert writers.write_ledger_pool.call_args.args[0] == searched
 
 
 def test_history_rows_keep_the_ev_stamp_a_scored_leg_carries(monkeypatch, tmp_path):
@@ -368,7 +499,7 @@ def test_history_rows_keep_the_ev_stamp_a_scored_leg_carries(monkeypatch, tmp_pa
     }
     slate = _nhl_assists_slate().assign(**stamp)
 
-    _, writers = _run_board(monkeypatch, tmp_path, updates_failed=[], offers=slate)
+    _, writers = _run_board(monkeypatch, tmp_path, offers=slate)
 
     (row,) = writers.write_history.call_args.args[0][EV_STAMP_COLS].to_dict("records")
     assert row == stamp
@@ -388,7 +519,7 @@ def test_the_boards_entries_go_out_highest_ev_first(monkeypatch, tmp_path):
         }
     )
 
-    _, writers = _run_board(monkeypatch, tmp_path, updates_failed=[], parlays=entries)
+    _, writers = _run_board(monkeypatch, tmp_path, parlays=entries)
 
     assert writers.write_current_offers.call_args.args[1]["EV"].tolist() == [1.1, 1.0, 0.9]
     assert writers.upsert_parlay_hist.call_args.args[0]["EV"].tolist() == [1.1, 1.0, 0.9]
@@ -407,7 +538,7 @@ def _slate_starting_in(lead: pd.Timedelta) -> pd.DataFrame:
 def test_a_board_that_lands_before_the_game_is_recorded(monkeypatch, tmp_path):
     slate = _slate_starting_in(pd.Timedelta(hours=1))
 
-    _, writers = _run_board(monkeypatch, tmp_path, updates_failed=[], offers=slate)
+    _, writers = _run_board(monkeypatch, tmp_path, offers=slate)
 
     assert len(writers.write_history.call_args.args[0]) == 1
 
@@ -417,7 +548,7 @@ def test_a_board_that_lands_after_the_game_started_records_none_of_it(monkeypatc
     no bettor could have acted on it."""
     slate = _slate_starting_in(-pd.Timedelta(hours=1))
 
-    _, writers = _run_board(monkeypatch, tmp_path, updates_failed=[], offers=slate)
+    _, writers = _run_board(monkeypatch, tmp_path, offers=slate)
 
     assert len(writers.write_current_offers.call_args.args[0]) == 2
     assert writers.write_history.call_args.args[0].empty
@@ -439,8 +570,6 @@ def test_what_could_be_bet_is_judged_from_when_the_board_went_out(monkeypatch, t
 
     monkeypatch.setattr(prediction_cli, "_recordable", spy)
 
-    _run_board(
-        monkeypatch, tmp_path, updates_failed=[], offers=_nhl_assists_slate(), writers=writers
-    )
+    _run_board(monkeypatch, tmp_path, offers=_nhl_assists_slate(), writers=writers)
 
     assert clock["published_at"] >= clock["board_out"]

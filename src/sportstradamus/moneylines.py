@@ -1,6 +1,6 @@
 """Odds API ingest for game-level and player-prop markets.
 
-Entry point: ``confer`` (``sportstradamus confer``).
+Entry points: ``confer`` (``sportstradamus confer``) and ``vigil`` (``sportstradamus vigil``).
 Two internal workhorses:
 
 * :func:`get_moneylines` — fetches h2h / totals / spreads for every active
@@ -12,16 +12,20 @@ Two internal workhorses:
 Both support a historical mode (``date != today``) that routes the request
 through ``the-odds-api.com``'s historical endpoints; that path spends from
 the dedicated high-limit ``odds_api_max`` backfill key (the free tier has
-no history), while live confer/close-lines stay on ``odds_api``/``odds_api_plus``.
+no history), while live confer/vigil stay on ``odds_api``/``odds_api_plus``.
 
 Credit budgeting — the usage ledger and the broad-run pacing governor —
 lives in ``sportstradamus.helpers.odds_budget``. Game lines are decoupled
 from props admission: they are bought for the whole live slate whenever
 the close-lines floor holds, even on runs where props fit nothing.
 
-The ``--close-lines`` flag swaps the broad pipeline for a cheap targeted pass. It
-fetches each game in ``data/runtime/upcoming_events.json`` (refreshed by every broad
-``confer`` run) that starts within the closing window, spools the payload to
+``confer`` runs as named stages (``helpers/stages.py``): the governor, game lines and
+their archive write, props and theirs, then the simulated-bettor ledger's slot when one
+is due. A failed stage does not stop the ones after it; the job then exits 1 naming it.
+
+``vigil`` is the cheap targeted pass. It fetches each game in
+``data/runtime/upcoming_events.json`` (refreshed by every broad ``confer`` run) that
+starts within the closing window, spools the payload to
 ``data/runtime/close_line_captures.json``, then archives the spool. The archive lock is
 held for that write alone, and a busy lock leaves the spool to a later tick. With
 nothing due and nothing spooled it touches neither the network, the lock nor the
@@ -44,7 +48,7 @@ import pytz
 import requests
 from tqdm import tqdm
 
-from sportstradamus import creds, data
+from sportstradamus import creds
 from sportstradamus.helpers import (
     Archive,
     abbreviations,
@@ -56,6 +60,7 @@ from sportstradamus.helpers import (
     remove_accents,
     stat_cv,
     stat_dist,
+    stat_map,
 )
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.distributions import ev_ceiling
@@ -69,9 +74,10 @@ from sportstradamus.helpers.io import (
 )
 from sportstradamus.helpers.locks import ARCHIVE_LOCK_FILE, LockTimeoutError, file_lock
 from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
+from sportstradamus.helpers.stages import Stages
 from sportstradamus.spiderLogger import logger
 
-# Closing-line capture window. Run `confer --close-lines` every 10 minutes
+# Closing-line capture window. Run `vigil` every 10 minutes
 # during American-sports hours; only events commencing inside this window
 # get a per-event endpoint hit, so the worst-case token cost per tick is
 # bounded by `len(upcoming_events.json) * markets_per_event` and most ticks
@@ -79,8 +85,9 @@ from sportstradamus.spiderLogger import logger
 CLOSING_LEAD_MIN = 5
 CLOSING_LEAD_MAX = 25
 
-# Outlasts a broad confer's 15-105 s archive hold; prophecize, ledger-commit and reflect
-# hold it 17-90 min, so a tick behind them spools and a later tick archives.
+# Outlasts a broad confer's 15-105 s archive hold; prophecize and reflect hold it 17-90
+# min and a confer committing a ledger slot several, so a tick behind them spools and a
+# later tick archives.
 CLOSE_LINES_LOCK_WAIT_S = 120
 
 # Leagues with live odds we care about. All five tracked leagues since the
@@ -329,83 +336,75 @@ def _resolve_broad_run_leagues(keys, cli_log):
 
 @click.command()
 @click.option(
-    "--close-lines",
-    "close_lines",
-    is_flag=True,
-    default=False,
-    help=(
-        "Targeted close-line scrape only. Fetches games in data/runtime/upcoming_events.json "
-        "starting within the closing window into data/runtime/close_line_captures.json, then "
-        "archives that spool once the archive lock frees, else leaves it to a later run. Exits "
-        "without touching API, lock or archive when nothing is due or spooled."
-    ),
-)
-@click.option(
     "--fixture-dir",
     "fixture_dir",
     type=click.Path(exists=True, file_okay=False, dir_okay=True, path_type=Path),
     default=None,
     help=(
         "Read canned Odds API responses from this directory instead of hitting the "
-        "live API. Used by the integration test suite. Skips game-level moneyline "
-        "fetches; player props are loaded from <fixture_dir>/sports.json, "
-        "<fixture_dir>/events_<sport_key>.json, and "
+        "live API. Used by the integration test suite. Skips the budget governor, "
+        "game-level moneyline fetches and the ledger slot; player props are loaded from "
+        "<fixture_dir>/sports.json, <fixture_dir>/events_<sport_key>.json, and "
         "<fixture_dir>/odds_<sport_key>_<event_id>.json."
     ),
 )
 @LOG_LEVEL_OPTION
-def confer(close_lines: bool, fixture_dir: Path | None, log_level: str):
-    """Fetch current odds and player props into the archive."""
+def confer(fixture_dir: Path | None, log_level: str):
+    """Fetch current odds and player props into the archive, then commit a due ledger slot."""
     cli_log = get_logger("confer")
     cli_log.setLevel(log_level)
-    cli_log.info(
-        "confer invoked",
-        extra={"close_lines": close_lines, "fixture_dir": str(fixture_dir)},
-    )
-    filepath = pkg_resources.files(creds) / "keys.json"
-    with open(filepath) as infile:
+    cli_log.info("confer invoked", extra={"fixture_dir": str(fixture_dir)})
+    with (pkg_resources.files(creds) / "keys.json").open() as infile:
         keys = json.load(infile)
-
-    filepath = pkg_resources.files(data) / "config" / "stat_map.json"
-    with open(filepath) as infile:
-        stat_map = json.load(infile)
-
-    if close_lines:
-        odds_budget.set_run_context("close_lines")
-        _close_lines_pass(keys, stat_map["Odds API"])
-        cli_log.info("run usage", extra=odds_budget.run_summary())
-        return
+    stages = Stages("confer")
 
     props_leagues = gameline_leagues = None
+    skip_run = False
     if fixture_dir is None:
         odds_budget.set_run_context("broad")
-        props_leagues, gameline_leagues, skip_run = _resolve_broad_run_leagues(keys, cli_log)
-        if skip_run:
-            return
+        admission = stages.run("governor", _resolve_broad_run_leagues, keys, cli_log)
+        if admission is not None:
+            props_leagues, gameline_leagues, skip_run = admission
 
-    archive = Archive()
-    logger.info("Archive loaded")
+    # A budget skip leaves the fetch stages out on purpose and exits 0; a failed governor
+    # skips them through `needs`, which fails the job.
+    if not skip_run:
+        archive = Archive()
+        if fixture_dir is None:
+            stages.run(
+                "game lines",
+                get_moneylines,
+                archive,
+                keys,
+                leagues=gameline_leagues,
+                needs=("governor",),
+            )
+            # Flush now so staged game lines survive a props failure.
+            stages.run("archive write", archive.write)
+        # None (ungoverned or fixture mode) must run; only the governor's explicit () skips.
+        if props_leagues != ():
+            stages.run(
+                "props",
+                get_props,
+                archive,
+                keys["odds_api_plus"],
+                stat_map["Odds API"],
+                fixture_dir=fixture_dir,
+                leagues=props_leagues,
+                needs=("governor",),
+            )
+            stages.run("archive write props", archive.write)
+        cli_log.info("run usage", extra=odds_budget.run_summary())
 
+    # A fixture run belongs to the integration suite, which must never commit a real slot.
     if fixture_dir is None:
-        archive = get_moneylines(archive, keys, leagues=gameline_leagues)
-        # Flush now so staged game lines survive a props-phase exception.
-        archive.write()
-        logger.info("Game data complete")
+        # Imported here: the ledger pulls in the scoring stack, which vigil never needs.
+        from sportstradamus.strategies.ledger import commit_slot, due_slot
 
-    # None (ungoverned or fixture mode) must run; only the governor's explicit () skips.
-    if props_leagues != ():
-        archive = get_props(
-            archive,
-            keys["odds_api_plus"],
-            stat_map["Odds API"],
-            fixture_dir=fixture_dir,
-            leagues=props_leagues,
-        )
-        logger.info("Player data complete, writing to file...")
-
-        archive.write()
-        logger.info("Success!")
-    cli_log.info("run usage", extra=odds_budget.run_summary())
+        slot = due_slot(datetime.now())
+        if slot:
+            stages.run(f"ledger {slot}", commit_slot, slot)
+    stages.finish()
 
 
 def _moneyline_sports(apikey, sport, key, historical, leagues=None):
@@ -435,7 +434,7 @@ def _moneyline_request(apikey, date, historical):
     markets = ["h2h", "totals", "spreads"]
     if historical:
         # Historical fetches are the backfill path — funded by the dedicated
-        # high-limit key, never the live confer/close-lines keys.
+        # high-limit key, never the live confer/vigil keys.
         return (
             ODDS_API_HISTORICAL_ODDS_URL,
             _HIST_DAY_WINDOW,
@@ -636,7 +635,7 @@ def _region_markets(league, props):
 def _fetch_event_odds(req, sport, event_id, region_markets):
     """One event's odds, one request per region, merged into a single payload.
 
-    Returns ``False`` when the endpoint 404s (a broad run aborts; close-lines skips the
+    Returns ``False`` when the endpoint 404s (a broad run aborts; vigil skips the
     event), ``None`` when no region returned anything usable, else the payload with
     every region's bookmakers concatenated. The regions carry disjoint market lists, so
     no book can contribute the same market twice.
@@ -703,7 +702,7 @@ def _store_sport_props(archive, ledger, sport, league, props, date, req, observe
 
 
 def _record_upcoming_event(ledger, sport, event, league):
-    """Refresh an event's entry in the upcoming-events ledger close-lines reads."""
+    """Refresh an event's entry in the upcoming-events ledger vigil reads."""
     ledger[(sport, event["id"])] = {
         "sport_key": sport,
         "event_id": event["id"],
@@ -1046,6 +1045,26 @@ def _prune_upcoming_events(events):
     return keep
 
 
+@click.command()
+@LOG_LEVEL_OPTION
+def vigil(log_level: str):
+    """Capture closing lines for games about to start, then archive the capture spool.
+
+    Fetches each game in data/runtime/upcoming_events.json starting within the closing
+    window into data/runtime/close_line_captures.json, then archives that spool once the
+    archive lock frees, else leaves it to a later run. Exits without touching API, lock or
+    archive when nothing is due or spooled.
+    """
+    cli_log = get_logger("vigil")
+    cli_log.setLevel(log_level)
+    with (pkg_resources.files(creds) / "keys.json").open() as infile:
+        keys = json.load(infile)
+    # The usage ledger's stored kind for this pass, kept from before the job was renamed.
+    odds_budget.set_run_context("close_lines")
+    _close_lines_pass(keys, stat_map["Odds API"])
+    cli_log.info("run usage", extra=odds_budget.run_summary())
+
+
 def _close_lines_pass(keys, props):
     """Fetch the games entering their closing window, then archive the capture spool.
 
@@ -1067,7 +1086,7 @@ def _close_lines_pass(keys, props):
         if fresh and window_start <= commence <= window_end:
             due.append(e)
     if due:
-        logger.info(f"close-lines: {len(due)} event(s) due")
+        logger.info(f"vigil: {len(due)} event(s) due")
     req = _props_request(keys["odds_api_plus"], now, historical=False)
     for e in due:
         region_markets = _region_markets(e["league"], props)
@@ -1077,7 +1096,7 @@ def _close_lines_pass(keys, props):
             # One fallback per run: later events reuse the margin key, whose 401 propagates.
             if req.params["apiKey"] == keys["odds_api"]:
                 raise
-            logger.warning("close-lines: plus key exhausted, falling back to margin key")
+            logger.warning("vigil: plus key exhausted, falling back to margin key")
             req = req._replace(params={**req.params, "apiKey": keys["odds_api"]})
             game = _fetch_event_odds(req, e["sport_key"], e["event_id"], region_markets)
         # False (a 404) or None (nothing usable) leaves the event due for the next tick.
@@ -1103,7 +1122,7 @@ def _ingest_close_line_captures(captures, props):
         with file_lock(
             ARCHIVE_LOCK_FILE,
             timeout_s=CLOSE_LINES_LOCK_WAIT_S,
-            label="confer --close-lines",
+            label="vigil",
             contention_hint="A later tick archives the spool.",
         ):
             archive = Archive()
@@ -1117,10 +1136,10 @@ def _ingest_close_line_captures(captures, props):
                 _archive_event_props(archive, c["game"], c["league"], props, game_date, observed_at)
             archive.write()
     except LockTimeoutError as exc:
-        logger.info(f"close-lines: {len(pending)} capture(s) spooled; {exc}")
+        logger.info(f"vigil: {len(pending)} capture(s) spooled; {exc}")
         return
     write_close_line_captures([{**c, "game": None} for c in _prune_upcoming_events(captures)])
-    logger.info(f"close-lines: archived {len(pending)} capture(s)")
+    logger.info(f"vigil: archived {len(pending)} capture(s)")
 
 
 if __name__ == "__main__":

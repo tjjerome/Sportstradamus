@@ -1,5 +1,5 @@
 """Characterization of ``moneylines._close_lines_pass`` — the targeted
-close-line scrape behind ``confer --close-lines``.
+close-line scrape behind ``vigil``.
 
 Pins the closing-window event selection against the ``upcoming_events`` ledger
 (past-commence pruning, and the no-op tick that calls no API, takes no lock and
@@ -22,9 +22,11 @@ from types import SimpleNamespace
 
 import pytest
 import pytz
+from click.testing import CliRunner
 
 from sportstradamus import moneylines
-from sportstradamus.helpers import odds_budget
+from sportstradamus.cli import cli
+from sportstradamus.helpers import odds_budget, stat_map
 from sportstradamus.helpers.locks import _LOCK_DIR_ENV, ARCHIVE_LOCK_FILE, file_lock
 
 _PROPS = {"NBA": {"player_points": "PTS"}}
@@ -328,3 +330,20 @@ def test_close_lines_failed_fetch_stays_due(monkeypatch, tmp_path, status, caplo
     moneylines._close_lines_pass(_KEYS, _PROPS)
     assert calls == [_event_url("due1"), _event_url("due2"), _event_url("due1")]
     assert [c["event_id"] for c in wired.spool] == ["due2", "due1"]
+
+
+def test_vigil_runs_the_pass_under_the_close_lines_usage_kind(monkeypatch, tmp_path) -> None:
+    # get_logger writes its logs/ under the working directory.
+    monkeypatch.chdir(tmp_path)
+    runs = []
+    monkeypatch.setattr(
+        moneylines,
+        "_close_lines_pass",
+        lambda keys, props: runs.append((odds_budget.run_summary()["kind"], props)),
+    )
+
+    result = CliRunner().invoke(cli, ["vigil"], catch_exceptions=False)
+
+    assert result.exit_code == 0, result.output
+    # The usage ledger's stored kind outlives the job's old close-lines name.
+    assert runs == [("close_lines", stat_map["Odds API"])]

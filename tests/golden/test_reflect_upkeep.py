@@ -1,0 +1,282 @@
+"""Reflect's stages and its upkeep: what runs, in what order, and when a weekly or monthly stage is due."""
+
+import json
+import re
+from datetime import date
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import duckdb
+import pandas as pd
+import pytest
+from click.testing import CliRunner
+
+from sportstradamus import nightly, upkeep
+from sportstradamus.helpers import odds_budget
+from sportstradamus.helpers import stages as stages_module
+from sportstradamus.helpers.stages import DEADLINE_ENV, Stages
+from sportstradamus.scripts import backfill_historical_odds as bho
+
+# A night where every stage succeeds, by stage name in order: the owner's alert names these.
+NIGHTLY_STAGES = [
+    "load NFL",
+    "update NFL",
+    "grade history",
+    "closing lines",
+    "grade parlays",
+    "grade slips",
+    "settle ledger",
+    "resolve meta",
+    "live metrics",
+    "realized by side",
+    "live gap",
+    "profit sim",
+    "calibration",
+    "fold overrides",
+    "play record",
+    "sim update",
+    "ev fit",
+    "book weights",
+    "pair links",
+    "sim replay",
+    "sim refit",
+    "sim prewarm",
+    "pillar scores",
+    "sim health",
+]
+# The core stages that make requests, which --skip-update drops.
+REQUEST_STAGES = {"update NFL", "sim update", "pair links", "sim refit"}
+THURSDAY = date(2026, 12, 10)
+SUNDAY = date(2026, 11, 29)
+
+
+def _stage_names(output, status):
+    return re.findall(rf"STAGE\t{status}\t([^\t]*)\t", output)
+
+
+@pytest.fixture
+def reflect(monkeypatch):
+    monkeypatch.delenv(DEADLINE_ENV, raising=False)
+    league = SimpleNamespace(
+        load=MagicMock(), update=MagicMock(), gamelog=pd.DataFrame({"Date": ["2026-12-07"]})
+    )
+    monkeypatch.setattr(nightly, "LEAGUE_CLASSES", {"NFL": lambda: league})
+    history = pd.DataFrame({"League": ["NFL"]})
+    steps = SimpleNamespace(
+        league=league, grade=MagicMock(return_value=(history, 0)), upkeep=MagicMock()
+    )
+    monkeypatch.setattr(nightly, "_grade_history", steps.grade)
+    monkeypatch.setattr(nightly, "_close_history", lambda history: history)
+    for step in (
+        "_resolve_parlays",
+        "_resolve_user_slips",
+        "_resolve_ledger",
+        "_write_resolve_meta",
+        "_precompute_live_metrics",
+        "_precompute_realized_by_side",
+        "_precompute_live_gap",
+        "_precompute_profit_sim",
+        "_precompute_calibration",
+        "_fold_overrides",
+        "_precompute_play_record",
+        "_precompute_live_fit",
+        "_refit_book_consensus",
+        "_precompute_pillar_scores",
+    ):
+        monkeypatch.setattr(nightly, step, MagicMock(return_value=0))
+    for owner, step in (
+        (nightly.simulation, "update"),
+        (nightly.pair_links, "update"),
+        (nightly.monitor, "replay_finished"),
+        (nightly.simulation, "refit_due"),
+        (nightly.simulation, "prewarm"),
+    ):
+        monkeypatch.setattr(owner, step, MagicMock())
+    monkeypatch.setattr(nightly.health, "check", MagicMock(return_value="Simulation health: ok"))
+    monkeypatch.setattr(nightly, "Archive", lambda: "the archive")
+    monkeypatch.setattr(nightly, "run_upkeep", steps.upkeep)
+    return steps
+
+
+@pytest.mark.parametrize("flags", [[], ["--skip-update"]], ids=["nightly", "skip-update"])
+def test_reflect_runs_its_stages_in_order_then_its_upkeep_unless_it_skips_requests(reflect, flags):
+    result = CliRunner().invoke(nightly.run, flags)
+
+    assert result.exit_code == 0, result.output
+    dropped = REQUEST_STAGES if flags else set()
+    assert _stage_names(result.output, "ok") == [s for s in NIGHTLY_STAGES if s not in dropped]
+    if flags:
+        reflect.upkeep.assert_not_called()
+    else:
+        stages, today = reflect.upkeep.call_args.args
+        assert isinstance(stages, Stages) and today == date.today()
+
+
+def test_a_failed_stage_skips_what_needs_it_the_rest_run_and_reflect_exits_1(reflect):
+    reflect.league.update.side_effect = ConnectionError("stats API timed out")
+    reflect.grade.side_effect = ValueError("history.parquet is empty or missing")
+
+    result = CliRunner().invoke(nightly.run)
+
+    assert result.exit_code == 1
+    assert _stage_names(result.output, "fail") == ["update NFL", "grade history"]
+    # A league whose update failed grades on its stored gamelog.
+    assert reflect.grade.call_args.args == ({"NFL": reflect.league},)
+    assert _stage_names(result.output, "skip") == [
+        "closing lines",
+        "resolve meta",
+        "live metrics",
+        "realized by side",
+        "live gap",
+        "profit sim",
+        "calibration",
+        "play record",
+        "ev fit",
+        "sim replay",
+        "pillar scores",
+    ]
+    assert {"grade parlays", "book weights", "sim prewarm", "sim health"} <= set(
+        _stage_names(result.output, "ok")
+    )
+
+
+@pytest.mark.parametrize(
+    ("today", "weekday", "latest"),
+    [
+        (THURSDAY, upkeep.FP_WEEKDAY, THURSDAY),
+        (date(2026, 12, 9), upkeep.FP_WEEKDAY, date(2026, 12, 3)),
+        (date(2027, 1, 2), upkeep.FP_WEEKDAY, date(2026, 12, 31)),
+        (date(2026, 12, 7), upkeep.CTG_WEEKDAY, date(2026, 12, 7)),
+        (date(2026, 12, 13), upkeep.CTG_WEEKDAY, date(2026, 12, 7)),
+    ],
+)
+def test_latest_weekday_is_on_or_before_today(today, weekday, latest):
+    assert upkeep.latest_weekday(today, weekday) == latest
+
+
+@pytest.fixture
+def jobs(tmp_path, monkeypatch):
+    monkeypatch.delenv(DEADLINE_ENV, raising=False)
+    monkeypatch.setattr(stages_module, "STAGE_STAMPS_PATH", tmp_path / "stage_stamps.json")
+    mocks = MagicMock()
+    monkeypatch.setattr(upkeep, "backfill_historical_odds", mocks.backfill)
+    monkeypatch.setattr(upkeep, "fp_fetch", mocks.fp)
+    monkeypatch.setattr(upkeep, "ctg_fetch", mocks.ctg)
+    monkeypatch.setattr(upkeep, "subprocess", mocks.subprocess)
+    monkeypatch.setattr(upkeep, "headshots", mocks.headshots)
+    return mocks
+
+
+def _ran(jobs):
+    return [name for name, _, _ in jobs.mock_calls]
+
+
+def _stamp(tmp_path, day, names=("fp fetch", "ctg fetch", "gate status", "headshots")):
+    (tmp_path / "stage_stamps.json").write_text(json.dumps(dict.fromkeys(names, day)))
+
+
+def test_a_first_night_stamps_each_due_stage_and_runs_only_the_backfill(jobs, tmp_path):
+    upkeep.run_upkeep(Stages("reflect"), THURSDAY)
+
+    assert _ran(jobs) == ["backfill"]
+    assert json.loads((tmp_path / "stage_stamps.json").read_text()) == {
+        "fp fetch": "2026-12-10",
+        "ctg fetch": "2026-12-07",
+        "gate status": "2026-12-01",
+        "headshots": "2026-12-01",
+    }
+
+
+def test_every_upkeep_stage_past_its_day_runs_in_order(jobs, tmp_path):
+    _stamp(tmp_path, "2026-11-01")
+
+    upkeep.run_upkeep(Stages("reflect"), THURSDAY)
+
+    assert _ran(jobs) == ["backfill", "fp", "ctg", "subprocess.run", "headshots"]
+    jobs.fp.assert_called_once_with(["run"], standalone_mode=False)
+    jobs.ctg.assert_called_once_with(["run"], standalone_mode=False)
+    jobs.headshots.assert_called_once_with([], standalone_mode=False)
+    jobs.subprocess.run.assert_called_once_with(
+        ["bash", str(upkeep.GATE_STATUS_SCRIPT)], check=True
+    )
+    assert upkeep.GATE_STATUS_SCRIPT.is_file()
+
+
+def test_a_stage_that_succeeded_on_or_since_its_day_waits_for_the_next(jobs, tmp_path):
+    stamps = tmp_path / "stage_stamps.json"
+    stamps.write_text(
+        json.dumps(
+            {
+                "fp fetch": "2026-12-10",
+                "ctg fetch": "2026-12-06",
+                "gate status": "2026-12-01",
+                "headshots": "2026-11-30",
+            }
+        )
+    )
+
+    upkeep.run_upkeep(Stages("reflect"), THURSDAY)
+
+    assert _ran(jobs) == ["backfill", "ctg", "headshots"]
+    written = json.loads(stamps.read_text())
+    assert written["ctg fetch"] == written["headshots"] == date.today().isoformat()
+    assert (written["fp fetch"], written["gate status"]) == ("2026-12-10", "2026-12-01")
+
+
+@pytest.mark.parametrize(
+    ("monday", "fetches"),
+    [
+        (date(2026, 10, 26), False),
+        (date(2026, 11, 2), True),
+        (date(2027, 4, 26), True),
+        (date(2027, 5, 3), False),
+    ],
+)
+def test_ctg_fetch_runs_only_november_through_april(jobs, tmp_path, monday, fetches):
+    _stamp(tmp_path, "2026-01-01", names=("ctg fetch",))
+
+    upkeep.run_upkeep(Stages("reflect"), monday)
+
+    assert jobs.ctg.called == fetches
+
+
+def test_gate_status_waits_on_the_live_metrics_it_reads(jobs, tmp_path):
+    _stamp(tmp_path, "2026-11-01", names=("gate status",))
+    stages = Stages("reflect")
+    stages.run("live metrics", MagicMock(side_effect=ValueError("no settled offers")))
+
+    upkeep.run_upkeep(stages, THURSDAY)
+
+    jobs.subprocess.run.assert_not_called()
+    assert stages.skipped == {"gate status": "needs live metrics"}
+    assert json.loads((tmp_path / "stage_stamps.json").read_text())["gate status"] == "2026-11-01"
+
+
+def test_odds_backfill_pulls_the_budget_configs_range_with_the_leftover_only_flags(jobs):
+    upkeep.run_upkeep(Stages("reflect"), THURSDAY)
+
+    (args,), kwargs = jobs.backfill.call_args
+    assert kwargs == {"standalone_mode": False}
+    params = bho.main.make_context("backfill", list(args)).params
+    pull = odds_budget.BUDGET_CFG["backfill"]
+    assert params["league"] == pull["league"]
+    assert params["markets"].split(",") == pull["markets"]
+    assert (params["start"], params["end"]) == (pull["start"], pull["end"])
+    assert params["dates_from"].split(",") == pull["dates_from"]
+    assert params["key_name"] == "odds_api_plus"
+    assert params["props_only"] and params["newest_first"] and params["surplus_only"]
+
+
+def test_the_backfill_reads_its_dates_beside_the_archive_reflect_holds(tmp_path, monkeypatch):
+    db = tmp_path / "archive.duckdb"
+    monkeypatch.setattr(bho, "ARCHIVE_DB", db)
+    # The read-write connection Archive() keeps open for the rest of reflect.
+    with duckdb.connect(str(db)) as held:
+        held.execute("CREATE TABLE odds (league TEXT, market TEXT, game_date DATE, entity TEXT)")
+        held.executemany(
+            "INSERT INTO odds VALUES (?, ?, ?, ?)",
+            [("NFL", "Moneyline", SUNDAY, team) for team in ("Bal", "Kc")],
+        )
+
+        assert bho._game_dates("NFL", ["Moneyline"], "2026-11-01", "2026-11-30") == [SUNDAY]
+        assert bho._games_per_date("NFL", [SUNDAY]) == {SUNDAY: 1}

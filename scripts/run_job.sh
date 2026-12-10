@@ -4,21 +4,21 @@
 # Usage:
 #   run_job.sh <job> [extra args passed through to the underlying command]
 #
-# Jobs (all dispatch through `python -m sportstradamus`, see the case map):
-#   prophecize         prediction pipeline -> dashboard snapshots
-#   confer             fetch current odds/props
-#   close-lines        confer --close-lines
-#   meditate           train/retrain models
-#   reflect            nightly resolution
-#   export-line-movement  refresh the Board's DFS line-movement snapshot from the archive
-#   gate-status        scripts/gate_status_update.sh (monthly: refresh main's stat_meta.json, open PR)
-#   fp-fetch           fetch fp run (weekly: snapshot Fantasy Points Data Suite)
-#   ctg-fetch          fetch ctg run (weekly in season: snapshot Cleaning the Glass NBA tables)
-#   savant-fetch       fetch savant run (snapshot Baseball Savant MLB leaderboards)
-#   headshots          fetch headshots (monthly: refresh the player-headshot cache)
-#   ledger-commit      bet ledger-commit --run-slot {morning,afternoon}
-#   odds-backfill      scripts.backfill_historical_odds on the live polling key, in
-#                      leftover-only mode; the cron line names the pull
+# Jobs, one per cadence, each with a time limit (all dispatch through `python -m sportstradamus`):
+#   prophecize   hourly: the board                          20 min
+#   confer       a few times a day: odds, props, ledger     10 min
+#   reflect      nightly: grading, refits, due upkeep        3 h
+#   meditate     weekly, by hand on dev: training            8 h
+#   vigil        every 10 min: closing lines                 5 min
+# The rest of the case map is the old cron names, kept while a crontab still calls them;
+# each now also runs as a stage of reflect or confer (docs/OPERATIONS.md).
+#
+# Time limits:
+#   SPORTSTRADAMUS_JOB_DEADLINE (epoch seconds) tells the job when its limit passes; past it
+#   helpers/stages.py starts no optional stage. A run that ends past its limit pings /fail
+#   (status=overran); one still going at twice its limit is killed (status=killed).
+#   scripts/stage_summary.sh opens every ping body with the run's failed, skipped,
+#   unfinished and slowest stages.
 #
 # Environment (optional):
 #   HEALTHCHECK_URL_<JOB>   per-job healthchecks.io URL (e.g. HEALTHCHECK_URL_PROPHECIZE)
@@ -40,10 +40,10 @@
 #   - Per-job flock (-n): a second invocation of the *same* job is skipped.
 #   - Pull flock (-n): only one job pulls devel at a time; concurrent jobs skip
 #     the pull and run the checkout as-is. A failed pull never blocks the job.
-#   - Shared archive flock (-w): every job but close-lines serializes on the DuckDB
+#   - Shared archive flock (-w): every job but vigil serializes on the DuckDB
 #     archive so they don't fight over the single-writer lock. A queued job waits up to
 #     ARCHIVE_LOCK_TIMEOUT seconds, then logs FAIL_LOCK and exits 75 (EX_TEMPFAIL).
-#     close-lines takes the same lock from Python around its archive write alone, and
+#     vigil takes the same lock from Python around its archive write alone, and
 #     leaves what it fetched spooled for its next tick when the lock stays busy.
 #
 # Exit codes: propagates the wrapped command's exit code.
@@ -58,7 +58,7 @@ LOCK_DIR="${LOCK_DIR:-/tmp}"
 DASHBOARD_UNIT="${DASHBOARD_UNIT:-sportstradamus-dashboard.service}"
 
 if [[ $# -lt 1 ]]; then
-    echo "usage: $(basename "$0") <prophecize|confer|close-lines|meditate|reflect|export-line-movement|gate-status|fp-fetch|ctg-fetch|savant-fetch|headshots|ledger-commit|odds-backfill> [args...]" >&2
+    echo "usage: $(basename "$0") <prophecize|confer|reflect|meditate|vigil> [args...]" >&2
     exit 64
 fi
 
@@ -68,17 +68,17 @@ shift
 # Module form (python -m) never consults console-script stubs, so a job that
 # fires mid-`poetry install` can't hit a half-written entry point.
 UMBRELLA=(poetry run python -m sportstradamus)
+# The old cron names' limit: generous, since each ran unbounded before.
+LIMIT_S=7200
 case "$JOB" in
-    prophecize)   CMD=("${UMBRELLA[@]}" prophecize) ;;
-    confer)       CMD=("${UMBRELLA[@]}" confer) ;;
-    close-lines)  CMD=("${UMBRELLA[@]}" confer --close-lines) ;;
-    meditate)     CMD=("${UMBRELLA[@]}" meditate) ;;
-    reflect)      CMD=("${UMBRELLA[@]}" reflect) ;;
-    export-line-movement) CMD=("${UMBRELLA[@]}" export-line-movement) ;;
+    prophecize)   CMD=("${UMBRELLA[@]}" prophecize); LIMIT_S=1200 ;;
+    confer)       CMD=("${UMBRELLA[@]}" confer); LIMIT_S=600 ;;
+    reflect)      CMD=("${UMBRELLA[@]}" reflect); LIMIT_S=10800 ;;
+    meditate)     CMD=("${UMBRELLA[@]}" meditate); LIMIT_S=28800 ;;
+    vigil | close-lines) CMD=("${UMBRELLA[@]}" vigil); LIMIT_S=300 ;;
     gate-status)  CMD=(bash "$SCRIPT_DIR/gate_status_update.sh") ;;
     fp-fetch)     CMD=("${UMBRELLA[@]}" fetch fp run) ;;
     ctg-fetch)    CMD=("${UMBRELLA[@]}" fetch ctg run) ;;
-    savant-fetch) CMD=("${UMBRELLA[@]}" fetch savant run) ;;
     headshots)    CMD=("${UMBRELLA[@]}" fetch headshots) ;;
     ledger-commit) CMD=("${UMBRELLA[@]}" bet ledger-commit) ;;
     # The paying key and the leftover-only flags live here, not on the cron line: the
@@ -100,6 +100,10 @@ LOG_FILE="$LOG_DIR/${JOB}.log"
 LOCK_FILE="$LOCK_DIR/sportstradamus-${JOB}.lock"
 ARCHIVE_LOCK_FILE="$LOCK_DIR/sportstradamus-archive.lock"
 ARCHIVE_LOCK_TIMEOUT="${ARCHIVE_LOCK_TIMEOUT:-900}"
+# A run still going at twice its limit is hung, not slow.
+KILL_AT_S=$((2 * LIMIT_S))
+# Time for a terminated job to exit before it is killed outright.
+KILL_GRACE_S=60
 PULL_LOCK_FILE="$LOCK_DIR/sportstradamus-git-pull.lock"
 # Nightly-folded dashboard modifier corrections dirty these two tracked files;
 # they are reproducible from HEAD + data/runtime/modifier_overrides.json, so
@@ -201,25 +205,38 @@ pull_devel() {
 }
 
 run() {
-    log "START job=$JOB cmd=${CMD[*]}"
+    log "START job=$JOB cmd=${CMD[*]} limit=${LIMIT_S}s"
     ping_hc "/start" "$HC_TAG status=start
 cmd=${CMD[*]}"
 
-    local start_ts end_ts duration status
+    local start_ts duration offset summary verdict status=0
+    # This run's own lines, so the summary never reads an earlier run's stages.
+    offset=$(stat -c %s "$LOG_FILE")
     start_ts=$(date +%s)
-    set +e
-    "${CMD[@]}" >>"$LOG_FILE" 2>&1
-    status=$?
-    set -e
-    end_ts=$(date +%s)
-    duration=$((end_ts - start_ts))
+    # No stdin: a job run by hand from a terminal must not stop at a prompt (a collector's
+    # curl prompt on a lapsed cookie) whose text goes to the log, unseen.
+    SPORTSTRADAMUS_JOB_DEADLINE=$((start_ts + LIMIT_S)) \
+        timeout --kill-after="$KILL_GRACE_S" "$KILL_AT_S" "${CMD[@]}" </dev/null >>"$LOG_FILE" 2>&1 \
+        || status=$?
+    duration=$(($(date +%s) - start_ts))
+    summary=$(tail -c +$((offset + 1)) "$LOG_FILE" | bash "$SCRIPT_DIR/stage_summary.sh")
 
-    if [[ $status -eq 0 ]]; then
-        log "OK job=$JOB duration=${duration}s"
-        ping_hc "" "$HC_TAG status=ok duration=${duration}s"
+    if [[ $status -eq 124 || $status -eq 137 ]]; then
+        verdict=killed
+    elif [[ $status -ne 0 ]]; then
+        verdict=fail
+    elif [[ $duration -gt $LIMIT_S ]]; then
+        verdict=overran
     else
-        log "FAIL job=$JOB duration=${duration}s exit=$status"
-        ping_hc "/fail" "$HC_TAG status=fail duration=${duration}s exit=$status
+        verdict=ok
+    fi
+    log "${verdict^^} job=$JOB duration=${duration}s limit=${LIMIT_S}s exit=$status"
+    if [[ $verdict == ok ]]; then
+        ping_hc "" "$HC_TAG status=ok duration=${duration}s limit=${LIMIT_S}s
+$summary"
+    else
+        ping_hc "/fail" "$HC_TAG status=$verdict duration=${duration}s limit=${LIMIT_S}s exit=$status
+$summary
 log=$LOG_FILE
 --- last 40 log lines ---
 $(log_excerpt)"
@@ -242,11 +259,11 @@ fi
 
 # Shared archive lock: serialize against any other job touching the DuckDB
 # archive so we don't crash on DuckDB's single-writer constraint. Wait up to
-# ARCHIVE_LOCK_TIMEOUT seconds for the holder to finish. close-lines takes this lock
+# ARCHIVE_LOCK_TIMEOUT seconds for the holder to finish. vigil takes this lock
 # itself, around its archive write only: a 2-second job queued behind a 20-minute
 # prophecize misses the games it exists to capture.
 case "$JOB" in
-    close-lines) ;;
+    vigil | close-lines) ;;
     *)
         exec 8>"$ARCHIVE_LOCK_FILE"
         wait_start=$(date +%s)

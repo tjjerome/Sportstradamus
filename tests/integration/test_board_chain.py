@@ -76,7 +76,7 @@ def test_a_scored_board_reaches_the_dashboard_through_prophecizes_own_writers(
     for module in (persist, dashboard_data):
         for name in [n for n in vars(module) if n.startswith("CURRENT_") and n.endswith("_PATH")]:
             monkeypatch.setattr(module, name, runtime / getattr(io, name).name)
-    for name in ("HISTORY_PATH", "PARLAY_HIST_PATH", "PARLAY_HIST_DIR"):
+    for name in ("HISTORY_PATH", "PARLAY_HIST_PATH", "PARLAY_HIST_DIR", "LEDGER_POOL_PATH"):
         monkeypatch.setattr(io, name, runtime / getattr(io, name).name)
     monkeypatch.setattr(ev_stamp, "LIVE_FIT_PATH", runtime / "live_fit.parquet")
     _model_led_fit(runtime / "live_fit.parquet", league="WNBA")

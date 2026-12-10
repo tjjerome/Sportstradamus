@@ -19,9 +19,8 @@ class _StubArchive:
     ``get_ev`` returns a book stat-mean keyed by ``ev_table``; ``get_composite_under_prob``
     returns a devigged under-probability keyed by ``under_table``, used only by the
     NaN-Dist/CV fallback path. ``asked`` records every lookup key, so a test can assert
-    a group was never read, and ``movement_asked`` the key of every movement read;
-    ``asked_at`` and ``movement_until`` record the player and time-series cutoff of each
-    closing and movement read. The cutoff does not change what the stub answers.
+    a group was never read; ``asked_at`` records the player and time-series cutoff of
+    each closing read. The cutoff does not change what the stub answers.
     """
 
     def __init__(self, ev_table, under_table=None):
@@ -29,8 +28,6 @@ class _StubArchive:
         self._under_table = under_table or {}
         self.asked = []
         self.asked_at = []
-        self.movement_asked = []
-        self.movement_until = []
 
     def get_ev(self, league, market, date, player, *, at=None):
         self.asked.append((league, market, date, player))
@@ -41,10 +38,6 @@ class _StubArchive:
         self.asked.append((league, market, date, player))
         self.asked_at.append((player, at))
         return self._under_table.get((league, market, date, player), float("nan"))
-
-    def get_movement(self, league, market, date, player, *, until=None):
-        self.movement_asked.append((league, market, date, player))
-        self.movement_until.append((player, until))
 
 
 # Player A: NBA points, a Gamma cell. Archive close-EV is a realistic points stat mean
@@ -630,20 +623,8 @@ def test_row_without_parseable_date_is_read_with_no_cutoff_rather_than_nat():
     history["Date"] = "TBD"
     archive = _StubArchive({})
     clv.fill_from_archive(history, archive, now=datetime(2000, 1, 1))
-    clv.summarize(history, archive=archive)
 
-    no_cutoff = [("Player A", None), ("Player B", None)]
-    assert archive.asked_at == no_cutoff
-    assert archive.movement_until == no_cutoff
-
-
-def test_summarize_reads_line_movement_up_to_the_instant_the_close_was_read_at():
-    history = _kickoff_history(("Player A", "Underdog", "BOS", "2026-05-04T23:30:00Z"))
-    archive = _closing_archive("Player A")
-    df = clv.fill_from_archive(history, archive, now=_EVENING_KICKOFF)
-    clv.summarize(df, archive=archive)
-
-    assert archive.movement_until == [("Player A", _EVENING_KICKOFF)]
+    assert archive.asked_at == [("Player A", None), ("Player B", None)]
 
 
 def _history_filed_as(league, market):
@@ -698,16 +679,6 @@ def test_fill_from_archive_inverts_the_close_through_the_leagues_cell_shape(monk
     symmetric_under = get_odds(10.5, _PLAYER_A_CLOSE_EV, "SkewNormal", cv=_PLAYER_A_CV, step=0.5)
     assert fitted_under != pytest.approx(symmetric_under)
     assert df.loc[0, "Close Market Prob"] == pytest.approx(1.0 - fitted_under)
-
-
-def test_summarize_asks_for_line_movement_under_the_leagues_market_name():
-    history = _history_filed_as("WNBA", "fantasy points underdog")
-    archive = _StubArchive({})
-    clv.summarize(history, archive=archive)
-
-    assert archive.movement_asked == [
-        ("WNBA", "fantasy points prizepicks", "2026-05-04", "Player A")
-    ]
 
 
 def test_summarize_drops_unresolved_legs():

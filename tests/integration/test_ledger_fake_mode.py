@@ -5,18 +5,18 @@
 that proof, driven through the real ``ledger_commit`` CLI rather than a unit
 test of any one module.
 
-``underdog_pickem.live_load`` is this codebase's sanctioned short-circuit
+``underdog_pickem.pool_load`` is this codebase's sanctioned short-circuit
 seam for tests (see its docstring and ``construct_entries``'s
-``parlay_dfs``/``offers_df`` injection params) -- faking it here, rather than
-its internals (``get_ud``/``get_sleeper``/``process_offers``), avoids feeding
-a hand-built ``offers_df`` through the real ``find_correlation`` beam search,
+``parlay_dfs`` injection param) -- faking it here, rather than its internals
+(the pool read, the league load and ``find_correlation``), avoids feeding
+hand-built records through the real ``find_correlation`` beam search,
 which depends on the pair tables and each league's gamelog, neither practical to
 fixture for a small synthetic slate. Faking at this seam still exercises the real
-``ledger_commit`` CLI, ``build_candidate_universe``'s real per-platform loop,
-``construct_entries``'s real ranking, ``_ledger_cross_game``'s real
+``ledger_commit`` CLI, ``commit_slot``'s pool-age check, ``build_candidate_universe``'s
+real per-platform loop, ``construct_entries``'s real ranking, ``_ledger_cross_game``'s real
 beam search + pooled-curve pricing, ``run_commit``'s real draw/budget/dedup
 logic, and ``_ledger_store``'s real JSONL write -- everything except the
-league load, the scrape and the correlation search. ``test_ledger_cross_platform.py``
+pool read, the league load and the correlation search. ``test_ledger_cross_platform.py``
 (golden suite) already patches this same seam for platform-merge coverage;
 this file's addition is driving it through the CLI and asserting on the
 JSONL that actually lands on disk.
@@ -39,7 +39,8 @@ from click.testing import CliRunner
 from sportstradamus.strategies import _ledger_store, ledger
 from sportstradamus.strategies.underdog_pickem import PickemConfig
 
-DATE = datetime.date(2026, 7, 13)
+# The CLI commits today's slot, and the cross-game builders deal the slate date's picks.
+DATE = datetime.date.today()
 
 _LEAGUE_BY_PLATFORM = {"Underdog": "NBA", "Sleeper": "WNBA"}
 
@@ -67,7 +68,7 @@ def _offers_df(platform: str) -> pd.DataFrame:
     """Minimal offers frame carrying the columns downstream code reads.
 
     Realism only matters as far as ``_ledger_cross_game.build_cross_game_candidates``
-    (which runs for real against whatever ``live_load`` returns) -- it combines the
+    (which runs for real against whatever ``pool_load`` returns) -- it combines the
     slate date's picks (``Pick``) at their ``Fit Prob``, and its beam search needs >=2
     distinct games to produce a cross-game combo.
     """
@@ -114,7 +115,7 @@ def _offers_df(platform: str) -> pd.DataFrame:
 
 
 # (EV, Boost) chosen so each platform deterministically WINS a
-# different persona's draw -- see _fake_live_load's docstring for why an
+# different persona's draw -- see _fake_pool_load's docstring for why an
 # accidental tie or one-sided dominance between platforms is a fixture bug,
 # not something to leave to per-replicate RNG luck.
 _PRICING_BY_PLATFORM = {
@@ -123,10 +124,10 @@ _PRICING_BY_PLATFORM = {
 }
 
 
-def _fake_live_load(
-    config: PickemConfig, stats: dict
+def _fake_pool_load(
+    config: PickemConfig,
 ) -> tuple[dict[str, tuple[dict[str, pd.DataFrame], pd.DataFrame]], list[str]]:
-    """Stand-in for the real ``live_load``: no scrape, no correlation search, no failure.
+    """Stand-in for the real ``pool_load``: no pool, no correlation search, no failure.
 
     Returns, for each platform, one same-game ``power`` parlay so ``construct_entries`` has
     something to rank, plus a real ``offers_df`` for
@@ -167,19 +168,21 @@ def _fake_live_load(
 
 @pytest.fixture
 def _fake_mode_ledger(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """Redirect the ledger JSONL store under ``tmp_path`` and fake the league load and
-    ``live_load``.
+    """Redirect the ledger JSONL store under ``tmp_path``, point the ledger at a pool the
+    board run has just written, and fake ``pool_load``.
 
     Shared by every test in this file so the CLI-invocation shape (fake
-    scrape + on-disk store) isn't duplicated. Returns the entries directory
+    search + on-disk store) isn't duplicated. Returns the entries directory
     so a test can inspect it directly if needed.
     """
     entries_dir = tmp_path / "entries"
     monkeypatch.setattr(
         _ledger_store, "entries_path", lambda date: entries_dir / f"{date.isoformat()}.jsonl"
     )
-    monkeypatch.setattr("sportstradamus.stats.load_live_leagues", lambda: ({}, []))
-    monkeypatch.setattr(ledger, "live_load", _fake_live_load)
+    pool_path = tmp_path / "ledger_pool.parquet"
+    pool_path.touch()
+    monkeypatch.setattr(ledger, "LEDGER_POOL_PATH", pool_path)
+    monkeypatch.setattr(ledger, "pool_load", _fake_pool_load)
     return entries_dir
 
 
@@ -192,11 +195,7 @@ def test_ledger_commit_fake_mode_produces_platform_tagged_sleeper_rows(
     schema field that happens to exist."""
     runner = CliRunner()
 
-    result = runner.invoke(
-        ledger.ledger_commit,
-        ["--run-slot", "morning", "--date", DATE.isoformat()],
-        catch_exceptions=False,
-    )
+    result = runner.invoke(ledger.ledger_commit, ["--run-slot", "morning"], catch_exceptions=False)
 
     assert result.exit_code == 0
     records = _ledger_store.read_records(DATE)
@@ -211,7 +210,7 @@ def test_ledger_commit_fake_mode_idempotent_on_repeat_invocation(
 ) -> None:
     """Same (run_slot, date) invoked twice must not double-commit."""
     runner = CliRunner()
-    args = ["--run-slot", "morning", "--date", DATE.isoformat()]
+    args = ["--run-slot", "morning"]
 
     first = runner.invoke(ledger.ledger_commit, args, catch_exceptions=False)
     assert first.exit_code == 0
@@ -219,7 +218,7 @@ def test_ledger_commit_fake_mode_idempotent_on_repeat_invocation(
     second = runner.invoke(ledger.ledger_commit, args, catch_exceptions=False)
 
     assert second.exit_code == 0
-    assert "committed 0 new entries" in second.output
+    assert "committed 0 new morning entries" in second.output
 
 
 @pytest.mark.integration
@@ -228,22 +227,18 @@ def test_ledger_commit_commits_the_platform_that_loaded_then_fails_the_job(
 ) -> None:
     """On 2026-12-03 Sleeper's API timed out and the slot lost Underdog's entries with it.
     A platform that fails costs the slot only its own entries: Underdog's are committed, then
-    the CLI exits 1, so run_job.sh pings Healthchecks /fail."""
-    boards, _ = _fake_live_load(PickemConfig(), {})
+    the CLI exits 1 naming Sleeper, so the job pings Healthchecks /fail."""
+    boards, _ = _fake_pool_load(PickemConfig())
     monkeypatch.setattr(
-        ledger,
-        "live_load",
-        lambda config, stats: ({"Underdog": boards["Underdog"]}, ["Sleeper"]),
+        ledger, "pool_load", lambda config: ({"Underdog": boards["Underdog"]}, ["Sleeper"])
     )
 
-    result = CliRunner().invoke(
-        ledger.ledger_commit,
-        ["--run-slot", "morning", "--date", DATE.isoformat()],
-        catch_exceptions=False,
-    )
+    result = CliRunner().invoke(ledger.ledger_commit, ["--run-slot", "morning"])
 
     assert result.exit_code == 1
+    assert isinstance(result.exception, RuntimeError)
+    assert "Sleeper" in str(result.exception)
     records = _ledger_store.read_records(DATE)
     assert records
     assert {rec["platform"] for rec in records} == {"Underdog"}
-    assert f"committed {len(records)} new entries" in result.output
+    assert f"committed {len(records)} new morning entries" in result.output

@@ -47,7 +47,7 @@ alone (2026-11-25); the rule here stands until the profit-engine lane builds tha
 money. A served cell that fails a gate on a later retrain
 is flagged, not withheld: `meditate`'s post-run table and `sportstradamus ship config --branch
 devel` list it (`training.graduation.served_cells_failing_ship`), and the cull is the
-owner's. For `main`, the monthly `gate-status` job regenerates `stat_meta.json` from live
+owner's. For `main`, `reflect`'s monthly `gate status` stage regenerates `stat_meta.json` from live
 graduation (`training.graduation`) and opens a PR for a human to merge.
 
 ---
@@ -505,9 +505,9 @@ alternate line of a quoted prop keeps the model's own shape around the quote
 line's price (`helpers/distributions.anchor_to_reference`). `ship config` does
 not repeat this flag.
 `sportstradamus ship config --branch main` mutates `stat_meta.json` monthly
-(cron via `run_job.sh gate-status`) to promote graduated cells `"devel"` →
-`"main"` and demote the rest back to `"devel"`; the cron opens a PR a human
-merges.
+(`reflect`'s `gate status` stage, due the 1st, runs `scripts/gate_status_update.sh`) to
+promote graduated cells `"devel"` → `"main"` and demote the rest back to `"devel"`; the
+script opens a PR a human merges.
 `ship config --branch devel` only validates the current state
 and prints a summary — devel promotions are direct edits.
 

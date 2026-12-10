@@ -3,7 +3,8 @@ Usage: sportstradamus bet ledger-commit [OPTIONS]
   Twice-daily ledger commit: build each persona's pool, draw its entries, stake
   and append them.
 
+  Commits today's slot by hand; confer commits each when it is due.
+
 Options:
   --run-slot [morning|afternoon]  [required]
-  --date TEXT
   --help                          Show this message and exit.

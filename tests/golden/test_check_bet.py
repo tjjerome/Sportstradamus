@@ -5,14 +5,16 @@
 downstream depends on. Pinned with synthetic fixtures: Over/Under hit and
 miss grading, the push rule (``result == line`` skips the leg entirely),
 combo (``" + "``) legs summing both players, and the unresolvable
-short-circuits returning NaN — never a graded loss.
+short-circuits returning NaN — never a graded loss. The game's rows themselves come
+from :func:`analysis._gameday_rows_for`, pinned against the whole-log lookup it narrowed.
 """
 
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
-from sportstradamus.analysis import check_bet
+from sportstradamus.analysis import _gameday_rows_for, check_bet
 
 
 class _FakeStats:
@@ -85,3 +87,49 @@ def test_no_gameday_rows_returns_nan_not_a_loss():
     )
     legs, misses = check_bet(bet, _nba_stats())
     assert pd.isna(legs) and pd.isna(misses)
+
+
+def _naive_gameday_rows(gamelog, ls, date, game):
+    """The lookup before it narrowed to the game's teams: the whole log's dates parsed."""
+    game_dates = pd.to_datetime(gamelog[ls["date"]]).dt.date
+    return gamelog.loc[
+        (game_dates == pd.to_datetime(date).date()) & gamelog[ls["team"]].isin(str(game).split("/"))
+    ]
+
+
+@pytest.mark.parametrize(
+    ("date", "game"),
+    [
+        ("2025-01-15", "LAL/GSW"),
+        ("2025-01-15", "GSW/BOS"),  # one team played that night
+        ("2025-01-16", "BOS/LAL"),
+        ("2025-02-01", "LAL/GSW"),  # no game that date
+        ("2025-01-15", "NYK/MIA"),  # teams absent from the log
+    ],
+)
+def test_gameday_rows_match_the_whole_log_lookup(date, game):
+    gamelog = pd.DataFrame(
+        {
+            "GAME_DATE": [
+                "2025-01-15T00:00:00",
+                "2025-01-16T00:00:00",
+                "2025-01-15T00:00:00",
+                "2025-01-16T00:00:00",
+                "2025-01-15T00:00:00",
+            ],
+            "PLAYER_NAME": [
+                "LeBron James",
+                "LeBron James",
+                "Stephen Curry",
+                "Jayson Tatum",
+                "Anthony Davis",
+            ],
+            "TEAM_ABBREVIATION": ["LAL", "LAL", "GSW", "BOS", "LAL"],
+            "points": [30.0, 24.0, 28.0, 31.0, 10.0],
+        },
+        index=[12, 4, 30, 8, 17],
+    )
+
+    pd.testing.assert_frame_equal(
+        _gameday_rows_for(gamelog, _LS, date, game), _naive_gameday_rows(gamelog, _LS, date, game)
+    )

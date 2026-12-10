@@ -612,10 +612,12 @@ def test_reflect_grades_the_pillars_after_the_simulations_steps_on_the_fits_wind
         "_precompute_calibration",
         "_precompute_play_record",
         "_refit_book_consensus",
+        "run_upkeep",
     ):
         monkeypatch.setattr(nightly, step, MagicMock(return_value=0))
-    monkeypatch.setattr(nightly, "_load_league_stats", lambda league, skip_update: stats)
-    monkeypatch.setattr(nightly, "_resolve_and_clv_history", lambda stats: (history, 0))
+    monkeypatch.setattr(nightly, "_load_league_stats", lambda stages, league, skip_update: stats)
+    monkeypatch.setattr(nightly, "_grade_history", lambda stats: (history, 0))
+    monkeypatch.setattr(nightly, "_close_history", lambda history: history)
     monkeypatch.setattr(nightly, "_compute_live_metrics", lambda history: pd.DataFrame())
     monkeypatch.setattr(nightly, "fold_overlay", lambda: {"pairs": 0, "rakes": 0})
     monkeypatch.setattr(nightly, "Archive", lambda: "the archive")

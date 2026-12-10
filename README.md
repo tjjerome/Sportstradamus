@@ -68,7 +68,7 @@ git-ignored — see [SECURITY.md](SECURITY.md) for the credential layout):
 | Key | Service | Purpose |
 |---|---|---|
 | `odds_api_plus` | [The Odds API](https://the-odds-api.com) | The key `confer` polls with: player-prop lines and game lines from the major sportsbooks, paced by the credit governor (`odds_api_budget.json`) |
-| `odds_api` | [The Odds API](https://the-odds-api.com) | Fallback key `confer --close-lines` switches to when the plus key runs out; read at import, so it must be present |
+| `odds_api` | [The Odds API](https://the-odds-api.com) | Fallback key `vigil` switches to when the plus key runs out; read at import, so it must be present |
 | `scrapeops` | [ScrapeOps](https://scrapeops.io) | Realistic browser-header rotation (free tier available) |
 
 Then run the pipeline once, in order:
@@ -91,15 +91,15 @@ Everything is one umbrella command — `sportstradamus <command>` (or
 ```
 sportstradamus
 ├── prophecize            score offers, write dashboard snapshots
-├── confer                fetch current odds/props (--close-lines for closing lines)
+├── confer                fetch current odds/props, then a due ledger slot
 ├── meditate              train/retrain models (--league, --market, --force, ...)
 ├── reflect               nightly resolution: grade history, settle the ledger
+├── vigil                 capture closing lines for games about to start
 ├── dashboard             launch the Streamlit dashboard
-├── export-line-movement  rebuild the Board's DFS line-movement snapshot
 ├── bet
 │   ├── kelly             re-size a recommendations YAML offline
-│   ├── pickem            build Underdog/Sleeper Power/Flex entries -> YAML
-│   └── ledger-commit     twice-daily simulated-bettor ledger commit
+│   ├── pickem            Power/Flex entries off the last board -> YAML
+│   └── ledger-commit     commit a simulated-bettor ledger slot by hand
 ├── fetch
 │   ├── fp ...            Fantasy Points snapshots (NFL)
 │   ├── ctg ...           Cleaning the Glass snapshots (NBA)

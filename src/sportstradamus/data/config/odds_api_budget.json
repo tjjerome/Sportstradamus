@@ -16,5 +16,12 @@
     "NFL": 198,
     "MLB": 220,
     "NHL": 60
+  },
+  "backfill": {
+    "league": "NFL",
+    "markets": ["yards", "qb yards"],
+    "start": "2024-09-05",
+    "end": "2026-10-04",
+    "dates_from": ["Moneyline", "rushing yards"]
   }
 }

@@ -36,22 +36,15 @@ TIMEFRAMES = [
 ]
 
 
-def _bet_gameday_rows(gamelog, ls, bet):
-    game_dates = pd.to_datetime(gamelog[ls["date"]]).dt.date
-    bet_date = pd.to_datetime(bet.Date).date()
-    return gamelog.loc[(game_dates == bet_date) & (gamelog[ls["team"]].isin(bet.Game.split("/")))]
-
-
 def _gameday_rows_for(gamelog, ls, date, game):
-    """Gamelog rows for a leg's game on its date.
+    """Gamelog rows for a game's teams (``game`` is ``"AWAY/HOME"``) on ``date``.
 
-    Same lookup as :func:`_bet_gameday_rows` for callers holding plain
-    ``date``/``game`` scalars (a dict-derived leg) rather than a row-like
-    ``bet`` object with ``.Date``/``.Game`` attributes.
+    Narrowed to the teams before their dates are parsed: reflect calls this once per
+    parlay, slip leg and ledger game, and parsing a whole league's dates takes ~30 ms on
+    MLB's log.
     """
-    game_dates = pd.to_datetime(gamelog[ls["date"]]).dt.date
-    leg_date = pd.to_datetime(date).date()
-    return gamelog.loc[(game_dates == leg_date) & (gamelog[ls["team"]].isin(str(game).split("/")))]
+    rows = gamelog.loc[gamelog[ls["team"]].isin(str(game).split("/"))]
+    return rows.loc[pd.to_datetime(rows[ls["date"]]).dt.date == pd.to_datetime(date).date()]
 
 
 def _leg_result_value(game, ls, player, market):
@@ -98,7 +91,7 @@ def check_bet(bet, stats):
     stat_obj = stats[bet.League]
     ls = stat_obj.log_strings
 
-    game = _bet_gameday_rows(stat_obj.gamelog, ls, bet)
+    game = _gameday_rows_for(stat_obj.gamelog, ls, bet.Date, bet.Game)
     if game.empty:
         return np.nan, np.nan
 
@@ -160,36 +153,34 @@ def annotate_offer_outcomes(history):
     return _add_kelly_columns(out)
 
 
-def _player_date_value(gamelog, ls, player, market, date):
+def _player_date_value(gamelog, positions, player, market, date):
     """Realized ``market`` value for one player on ``date``, or None.
 
-    None when the player has no game that date or the value is NaN. A missing
-    ``market`` column raises KeyError, which the caller turns into a skip.
+    ``positions`` maps ``(player, date)`` to his gamelog row positions that date. None
+    when he has no game that date or any of those rows holds NaN; else the first row's
+    value (a doubleheader's first game). A missing ``market`` column raises KeyError,
+    which the caller turns into a skip.
     """
-    g = gamelog.loc[
-        (gamelog[ls["player"]] == player) & (pd.to_datetime(gamelog[ls["date"]]).dt.date == date)
-    ]
-    if g.empty or g[market].isna().any():
+    rows = positions.get((player, date))
+    if rows is None:
         return None
-    return g.iloc[0][market]
+    values = gamelog[market].to_numpy()[rows]
+    return None if pd.isna(values).any() else values[0]
 
 
-def _resolved_actual(gamelog, ls, row):
+def _resolved_actual(gamelog, positions, player, market, date):
     """Actual value for one history row, or None if it cannot be resolved.
 
     Combo (``" + "``) sums the two players' market values; a plain player uses its
     own. None on an unavailable player / value or a missing market column (KeyError).
     """
-    player = row["Player"]
-    market = row["Market"]
-    date = pd.to_datetime(row["Date"]).date()
     try:
         if " + " in player:
             players = player.split(" + ")
-            v1 = _player_date_value(gamelog, ls, players[0], market, date)
-            v2 = _player_date_value(gamelog, ls, players[1], market, date)
+            v1 = _player_date_value(gamelog, positions, players[0], market, date)
+            v2 = _player_date_value(gamelog, positions, players[1], market, date)
             return None if v1 is None or v2 is None else v1 + v2
-        return _player_date_value(gamelog, ls, player, market, date)
+        return _player_date_value(gamelog, positions, player, market, date)
     except KeyError:
         return None
 
@@ -203,18 +194,25 @@ def resolve_history(history, stats):
     if "Actual" not in history.columns:
         history["Actual"] = np.nan
 
-    pending = history.loc[
-        history["Actual"].isna()
-        & (pd.to_datetime(history["Date"], errors="coerce").dt.date < datetime.today().date())
-    ]
+    dates = pd.to_datetime(history["Date"], errors="coerce").dt.date
+    pending = history["Actual"].isna() & (dates < datetime.today().date())
+    rows = history.loc[pending, ["League", "Player", "Market"]].assign(Date=dates[pending])
 
-    for i, row in tqdm(pending.iterrows(), desc="Checking history", total=len(pending)):
-        if row["League"] not in stats:
+    for league, league_rows in tqdm(rows.groupby("League"), desc="Checking history"):
+        if league not in stats:
             continue
-        stat_obj = stats[row["League"]]
-        actual = _resolved_actual(stat_obj.gamelog, stat_obj.log_strings, row)
-        if actual is not None:
-            history.at[i, "Actual"] = actual
+        gamelog, ls = stats[league].gamelog, stats[league].log_strings
+        # One date parse per league, not per row: ~50k rows wait each night, and a parse
+        # of MLB's whole log takes ~30 ms.
+        positions = gamelog.groupby(
+            [gamelog[ls["player"]], pd.to_datetime(gamelog[ls["date"]]).dt.date]
+        ).indices
+        for i, player, market, date in league_rows[["Player", "Market", "Date"]].itertuples(
+            name=None
+        ):
+            actual = _resolved_actual(gamelog, positions, player, market, date)
+            if actual is not None:
+                history.at[i, "Actual"] = actual
 
     return history
 

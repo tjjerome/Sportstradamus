@@ -9,9 +9,9 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
-# scripts/run_job.sh wraps every cron but close-lines in this lock, and close-lines takes
+# scripts/run_job.sh wraps every cron but vigil in this lock, and vigil takes
 # it here around its archive write, so holding it serializes a one-off archive write
-# against a live confer / prophecize / close-lines.
+# against a live confer / prophecize / vigil.
 ARCHIVE_LOCK_FILE = "/tmp/sportstradamus-archive.lock"
 
 # Held for a whole confirm/supersede walk. The walk snapshots a cell's serve-read
@@ -40,7 +40,7 @@ class LockTimeoutError(RuntimeError):
     """A lock still held when the wait for it ran out.
 
     A ``RuntimeError``, so callers that treat contention as fatal need not tell it
-    apart; a caller that can defer its work (close-lines spools its fetch) catches
+    apart; a caller that can defer its work (vigil spools its fetch) catches
     just this.
     """
 

@@ -14,7 +14,7 @@ Every governed response appends one JSON line to
 ``run``/``kind`` come from :func:`set_run_context` ("broad" confer vs
 "close_lines"); ``key`` is the keys.json entry *name*, never the secret.
 
-Floor invariant: the close-lines pass is the per-game floor and is never
+Floor invariant: vigil's closing-line pass is the per-game floor and is never
 governed. Before a broad confer run, :func:`broad_run_allowance` reserves
 the projected floor spend to cycle end (recent close-lines cost/day x days
 left x ``floor_safety_factor``), then a small game-line reserve — the live

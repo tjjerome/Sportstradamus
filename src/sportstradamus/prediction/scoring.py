@@ -1,13 +1,13 @@
-"""Offer scoring: every platform's scraped offers scored, stamped and repriced off the curves.
+"""Offer scoring: a platform's scraped offers scored and stamped.
 
 :func:`process_offers` archives every league/market pair in one platform's scraped offer dict,
 scores each league's player markets one game date at a time
 (:func:`~sportstradamus.model.serve.score_league`) and hands its other levels to
 :func:`score_team_offers`, then stamps the scored offers with the books' price and the fit's EV
-(:func:`stamp_records`). :func:`score_platforms` runs it for each platform, then reprices every
-platform's stamped offers off their player-markets' curves (``blend.ev_stamp.price_curves``),
-before ``find_correlation`` builds a platform's entries from them. A platform or the curves that
-fail cost the run only their own part; the caller fails the job at its end.
+(:func:`stamp_records`). :func:`score_platform` scrapes one platform and runs it, as one stage of
+``prophecize``; the run then reprices every platform's stamped offers off their player-markets'
+curves (``blend.ev_stamp.price_curves``) before ``find_correlation`` builds a platform's entries
+from them.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import line_profiler
 import pandas as pd
 from tqdm import tqdm
 
-from sportstradamus.blend.ev_stamp import price_curves, stamp_records
+from sportstradamus.blend.ev_stamp import stamp_records
 from sportstradamus.helpers import LazyArchive
 from sportstradamus.model.serve import archive_markets, score_league
 from sportstradamus.spiderLogger import logger
@@ -96,43 +96,16 @@ def process_offers(offer_dict, book, stats, *, scored_at: pd.Timestamp) -> list[
     return new_offers
 
 
-def score_platforms(
-    loaders: Mapping[str, Callable[[], dict[str, dict[str, list[dict]]]]],
+def score_platform(
+    scrape: Callable[[], dict[str, dict[str, list[dict]]]],
+    platform: str,
     stats: Mapping[str, Stats],
     *,
     scored_at: pd.Timestamp,
-) -> tuple[dict[str, list[dict]], list[str]]:
-    """Scrape and score each platform's offers, then reprice them all off their curves.
+) -> list[dict]:
+    """Scrape ``platform`` and score what it posts (:func:`process_offers`).
 
-    Each platform's offers go through :func:`process_offers`; then ``price_curves`` draws each
-    player-market's curve over every line the platforms that scored post of it. A failure is
-    logged and the rest goes on: a platform whose scrape or scoring raises is left out, and a
-    curve that fails leaves every offer the price its own stamp gave it, with no Projection.
-    The caller publishes what survived and fails the job at its end.
-
-    Args:
-        loaders: Each platform's scrape, by platform name, returning
-            ``{league: {market: [offer, ...]}}``.
-        stats: The run's loaded ``Stats`` by league.
-        scored_at: The run's stamp, which every platform is scored and the curves drawn under.
-
-    Returns:
-        ``(records, failed)``: the records of each platform that scored, by platform, and the
-        names of what failed, in order: a platform's name or ``"fit curves"``.
+    The scrape runs here, inside the platform's stage of the run, so a feed that raises or
+    stalls costs its platform as a scoring raise does.
     """
-    records, failed = {}, []
-    for platform, load in loaders.items():
-        try:
-            records[platform] = process_offers(load(), platform, stats, scored_at=scored_at)
-        except Exception:
-            logger.exception(f"Failed to get {platform}")
-            failed.append(platform)
-    try:
-        price_curves(records, scored_at)
-    except Exception:
-        # price_curves raises before it changes a record, so each offer still holds its stamp.
-        logger.exception(
-            "Fit curves failed: the offers keep their own prices and get no Projection"
-        )
-        failed.append("fit curves")
-    return records, failed
+    return process_offers(scrape(), platform, stats, scored_at=scored_at)

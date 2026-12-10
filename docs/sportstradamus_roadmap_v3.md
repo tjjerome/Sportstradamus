@@ -65,7 +65,7 @@ ledgers, not here):
   celestial skin; reads parquet snapshots only
   ([`dashboard_ux_redesign.md`](dashboard_ux_redesign.md)).
 - Model lifecycle — six offline gates ([`ship_gate.md`](ship_gate.md)),
-  live Gate-2 graduation (`sportstradamus ship graduation`, `gate-status` cron),
+  live Gate-2 graduation (`sportstradamus ship graduation`, `reflect`'s monthly `gate status` stage),
   `stat_meta.json` `shipped` release control
   ([`MODEL_LIFECYCLE.md`](MODEL_LIFECYCLE.md) §4–§5).
 
@@ -313,9 +313,7 @@ sketches live in the archived v2.
   pairs the copula mis-prices (P8 spec §6.4).
 - **Dashboard logo commission** — the ambient files landed; the `st.logo` slot
   waits on the commissioned mark (`docs/art_briefs/logo_guru.md`).
-- **Dashboard follow-ups at lane close** — the optional `export-line-movement`
-  cron (owner call; `prophecize` already writes the snapshot hourly) and the
-  constellation residuals in [archive/dashboard-ux.md](archive/dashboard-ux.md)
+- **Dashboard follow-ups at lane close** — the constellation residuals in [archive/dashboard-ux.md](archive/dashboard-ux.md)
   §11. The name / star-fill decisions are locked in dfs-products §4; the routed
   debts, headshots and silhouettes each have a lane (§4).
 - **Idea backlog** — archived v2 §Suggestions for Further Improvement.

@@ -552,10 +552,16 @@ def delete_user_slip(slip_id: str) -> None:
 # ---------------------------------------------------------------------------
 
 UPCOMING_EVENTS_PATH = _RUNTIME_DIR / "upcoming_events.json"
-# Close-lines' fetches, held until a tick that gets the archive lock archives them. Only
-# close-lines writes it, so it never races the broad confer's rewrite of the ledger above.
+# vigil's fetches, held until a tick that gets the archive lock archives them. Only
+# vigil writes it, so it never races the broad confer's rewrite of the ledger above.
 CLOSE_LINE_CAPTURES_PATH = _RUNTIME_DIR / "close_line_captures.json"
 ODDS_USAGE_LEDGER_PATH = _RUNTIME_DIR / "odds_api_usage.jsonl"
+# Each due-gated cron stage's last success date (helpers/stages.py), so a weekly or monthly
+# stage that missed its night runs on the next one.
+STAGE_STAMPS_PATH = _RUNTIME_DIR / "stage_stamps.json"
+# The scored records prophecize hands to the entry search, one row per offer with its
+# ``Platform``: confer's ledger stage searches them again instead of rescoring the board.
+LEDGER_POOL_PATH = _RUNTIME_DIR / "ledger_pool.parquet"
 
 
 def read_upcoming_events() -> list[dict]:
@@ -574,13 +580,30 @@ def _has_nan(values) -> bool:
 
 
 def read_close_line_captures() -> list[dict]:
-    """Return close-lines' spooled captures, or empty list if the file is absent."""
+    """Return vigil's spooled captures, or empty list if the file is absent."""
     return _read_json(CLOSE_LINE_CAPTURES_PATH, [])
 
 
 def write_close_line_captures(captures: list[dict]) -> None:
-    """Atomically write close-lines' capture spool as JSON."""
+    """Atomically write vigil's capture spool as JSON."""
     _atomic_write_json(captures, CLOSE_LINE_CAPTURES_PATH)
+
+
+def write_ledger_pool(records: dict[str, list[dict]]) -> None:
+    """Atomically write each platform's scored records, tagged with their ``Platform``."""
+    rows = [{**rec, "Platform": platform} for platform, recs in records.items() for rec in recs]
+    # A day with nothing posted in our leagues still leaves the reader its Platform column.
+    pool = pd.DataFrame(rows) if rows else pd.DataFrame(columns=["Platform"])
+    _atomic_write_parquet(pool, LEDGER_POOL_PATH)
+
+
+def read_ledger_pool() -> dict[str, list[dict]]:
+    """Return the pool's records by platform, ``Platform`` dropped, as ``write_ledger_pool`` got them."""
+    pool = pd.read_parquet(LEDGER_POOL_PATH)
+    return {
+        platform: rows.drop(columns="Platform").to_dict("records")
+        for platform, rows in pool.groupby("Platform", sort=False)
+    }
 
 
 # ---------------------------------------------------------------------------

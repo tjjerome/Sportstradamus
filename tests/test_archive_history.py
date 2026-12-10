@@ -6,9 +6,7 @@ Covers the four guarantees the rework introduced:
 * point-in-time ``at=`` queries return the latest-per-book observation
   at-or-before the cutoff (and an empty result when ``at`` predates every
   observation);
-* ``get_line_history`` / ``get_ev_history`` enumerate all observations in
-  observation order, optionally bounded by ``since``/``until``;
-* ``get_movement`` summarises a synthetic 5-observation series correctly.
+* every poll's write is kept, and the latest reader picks the last one.
 """
 
 from __future__ import annotations
@@ -348,115 +346,8 @@ def test_enrich_team_markets_writes_the_pre_game_line(archive, monkeypatch):
 
 
 # --------------------------------------------------------------------------
-# history APIs
+# append-only writes
 # --------------------------------------------------------------------------
-
-
-def test_get_line_history_returns_observations_in_order(archive):
-    d = date(2026, 5, 8)
-    base = dt(2026, 5, 8, 12, 0, 0)
-    for offset, line in [(0, 22.0), (1, 22.5), (2, 23.0)]:
-        _insert_line(
-            archive,
-            league="WNBA",
-            market="PTS",
-            d=d,
-            entity="P",
-            line=line,
-            observed_at=base + timedelta(hours=offset),
-        )
-
-    full = archive.get_line_history("WNBA", "PTS", "2026-05-08", "P")
-    assert list(full["line"]) == [22.0, 22.5, 23.0]
-    assert list(full["observed_at"]) == [
-        base,
-        base + timedelta(hours=1),
-        base + timedelta(hours=2),
-    ]
-
-    bounded = archive.get_line_history(
-        "WNBA",
-        "PTS",
-        "2026-05-08",
-        "P",
-        since=base + timedelta(minutes=30),
-        until=base + timedelta(hours=1, minutes=30),
-    )
-    assert list(bounded["line"]) == [22.5]
-
-
-def test_get_ev_history_filters_by_books(archive):
-    d = date(2026, 5, 8)
-    base = dt(2026, 5, 8, 12, 0, 0)
-    _insert_odds(
-        archive,
-        league="WNBA",
-        market="PTS",
-        d=d,
-        entity="P",
-        book="pinnacle",
-        ev=0.55,
-        observed_at=base,
-    )
-    _insert_odds(
-        archive,
-        league="WNBA",
-        market="PTS",
-        d=d,
-        entity="P",
-        book="fanduel",
-        ev=0.52,
-        observed_at=base,
-    )
-
-    pin_only = archive.get_ev_history("WNBA", "PTS", "2026-05-08", "P", books=["pinnacle"])
-    assert list(pin_only["book"]) == ["pinnacle"]
-    assert pin_only["ev"].iloc[0] == pytest.approx(0.55)
-
-
-def test_get_movement_synthetic_5_observation_series(archive):
-    d = date(2026, 5, 8)
-    base = dt(2026, 5, 8, 12, 0, 0)
-    series = [
-        (0, 22.0),
-        (15, 22.5),
-        (30, 22.5),  # no move
-        (45, 23.0),
-        (60, 22.5),  # back down
-    ]
-    for minutes, line in series:
-        _insert_line(
-            archive,
-            league="WNBA",
-            market="PTS",
-            d=d,
-            entity="P",
-            line=line,
-            observed_at=base + timedelta(minutes=minutes),
-        )
-    for minutes, ev in [(0, 0.50), (60, 0.58)]:
-        _insert_odds(
-            archive,
-            league="WNBA",
-            market="PTS",
-            d=d,
-            entity="P",
-            book="pinnacle",
-            ev=ev,
-            observed_at=base + timedelta(minutes=minutes),
-        )
-
-    movement = archive.get_movement("WNBA", "PTS", "2026-05-08", "P")
-    assert movement["open_line"] == pytest.approx(22.0)
-    assert movement["close_line"] == pytest.approx(22.5)
-    assert movement["peak_line"] == pytest.approx(23.0)
-    assert movement["trough_line"] == pytest.approx(22.0)
-    assert movement["n_obs"] == 5
-    # 22.0→22.5 (move), 22.5→22.5 (no move), 22.5→23.0 (move), 23.0→22.5 (move) = 3.
-    assert movement["n_moves"] == 3
-    assert movement["time_span_minutes"] == pytest.approx(60.0)
-    assert movement["open_ev"] == pytest.approx(0.50)
-    assert movement["close_ev"] == pytest.approx(0.58)
 
 
 def test_two_polls_accrue_distinct_observations(archive):
@@ -478,9 +369,10 @@ def test_two_polls_accrue_distinct_observations(archive):
     )
     archive.write()
 
-    history = archive.get_ev_history("WNBA", "PTS", "2026-05-08", "P")
-    assert len(history) == 2
-    assert history["observed_at"].is_monotonic_increasing
+    polls = archive._connection.execute(
+        "SELECT COUNT(*) FROM odds WHERE league = 'WNBA' AND market = 'PTS' AND entity = 'P'"
+    ).fetchone()[0]
+    assert polls == 2
     # Latest reader picks the last observation.
     assert archive.get_ev("WNBA", "PTS", "2026-05-08", "P") == pytest.approx(0.55)
 
@@ -492,8 +384,10 @@ def test_set_team_books_is_append_only(archive):
     archive.set_team_books("MLB", "Moneyline", "2026-05-08", "NYY", {"pinnacle": 0.65})
     archive.write()
 
-    history = archive.get_ev_history("MLB", "Moneyline", "2026-05-08", "NYY")
-    assert len(history) == 2
+    polls = archive._connection.execute(
+        "SELECT COUNT(*) FROM odds WHERE league = 'MLB' AND market = 'Moneyline' AND entity = 'NYY'"
+    ).fetchone()[0]
+    assert polls == 2
     assert archive.get_moneyline("MLB", "2026-05-08", "NYY") == pytest.approx(0.65)
 
 

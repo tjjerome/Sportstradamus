@@ -1,11 +1,11 @@
 """One cell's crash must not blank a whole DFS platform.
 
-``prediction.scoring.score_platforms`` scores each platform inside a single try/except, so before
-the bulkhead in ``score_league`` one raising ``(league, market)`` cost that
-platform its scoring, its parlays and every ``archive.add_dfs`` capture that had not
-yet run — 305 blackouts across 1642 prod runs. Captures now land ahead of anything
-that can raise, and the two catches hold the blast radius at one game date's pass
-and one market's records.
+``prophecize`` scores each platform as one stage (``score <Platform>``), so before the
+bulkhead in ``score_league`` one raising ``(league, market)`` cost that platform its
+scoring, its parlays and every ``archive.add_dfs`` capture that had not yet run — 305
+blackouts across 1642 prod runs. Captures now land ahead of anything that can raise,
+and the two catches hold the blast radius at one game date's pass and one market's
+records.
 
 The passes are pinned here too: one a game date, never before today, its feature
 prep ahead of every market's scoring, as the training matrix builds each gameday.

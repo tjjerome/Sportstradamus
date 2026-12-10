@@ -11,6 +11,12 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
   first release that allows Pillow 13.
 
 ### Changed
+- Cron runs one job per cadence, each as named stages (`helpers/stages.py`): `prophecize`
+  hourly (20 min limit), `confer` (10 min), `reflect` nightly (3 h), `meditate` weekly by
+  hand (8 h); `close-lines` is `vigil`. A failed stage is named in the job's alert and the
+  stages after it still run. The ledger commits inside `confer` off the board run's scored
+  offers; the odds backfill, Fantasy Points, Cleaning the Glass, gate-status and headshot
+  jobs are `reflect` stages; `export-line-movement` is gone.
 - The Board's Projection is `Fit Mean`, the mean of the fit's distribution: the pillars'
   distributions pooled by their earned weights and pinned to Win % (`blend/fit_curve.py`);
   the detail's Model tab draws that curve.
@@ -36,8 +42,8 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - MLB pitch counts per player-game from Savant's game feed (`stats/mlb_pitch.py`), and inputs
   built on them (`stats/mlb_profile.py`): pitch-level rates, leash, lineup spot, platoon
   splits and the opposing lineup's rates against the pitcher's hand.
-- `odds-backfill` cron job: buys odds history with the credit cycle's leftover, newest
-  date first. `odds_budget.backfill_allowance` grants it on the cycle's last day only
+- Odds backfill, a `reflect` stage: buys odds history with the credit cycle's leftover,
+  newest date first. `odds_budget.backfill_allowance` grants it on the cycle's last day only
   (balance above the governor's reserve and a day of broad runs);
   `backfill_historical_odds` gains `--surplus-only` / `--newest-first`.
 - `backfill_historical_odds` `--key-name` / `--dates-from` / `--props-only`: fund the paid

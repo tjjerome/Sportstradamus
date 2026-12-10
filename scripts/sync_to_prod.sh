@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Push this dev machine's locally-produced data UP to the production server. Run
-# from the dev box after a local `meditate` and/or a collector run (`ctg-fetch`,
-# `savant-fetch`):
+# from the dev box after a local `meditate`, whose first stage is the Savant fetch, or a
+# collector run by hand:
 #
 #   scripts/sync_to_prod.sh             # sync models + serving artifacts + collector snapshots
 #   scripts/sync_to_prod.sh --dry-run   # show what would change, touch nothing
@@ -22,7 +22,7 @@
 #     never did) — a --delete there would wipe those. Hard rule:
 #     NEVER --delete on a player_data/ or team_data/ path. A collector dir absent
 #     on dev (catalog not yet populated) is skipped.
-#     NFL rides here even though prod runs its own weekly fp-fetch: when that job
+#     NFL rides here even though prod's reflect runs its own weekly fp fetch: when that stage
 #     returns empty (the 2026-09 API change did, for every endpoint), prod's
 #     snapshots silently go blank while dev's stay good, and the NFL models trained
 #     on dev then meet a feature schema prod cannot produce — which took the whole
@@ -30,7 +30,10 @@
 #   * SERVING ARTIFACTS (single files, additive): gitignored training outputs the
 #     prod serving pipeline reads — book_weights.json and stat_calibration.json
 #     (consensus weights + per-cell cv/zi read at serve), model_stats.{parquet,csv}
-#     (kelly shrinkage), each league's corr_market_summary.parquet (combo-market
+#     (kelly shrinkage), feature_importances.csv (the board's detail reads each cell's
+#     top features off it), tail_scorecard.parquet (the `tail-scorecard` diagnostic,
+#     run by hand on the test sets a retrain writes, which graduation shows beside the
+#     gates), each league's corr_market_summary.parquet (combo-market
 #     pricing, the dashboard's heatmap) with its corr_metadata.json sidecar and,
 #     where a league has a pair model, its weekly table corr_pairs.json (the game
 #     simulation's sim_tables.json is not sent: prod's reflect fits its own),
@@ -54,7 +57,9 @@
 #     hold every league, so prod's own copies are fetched and only this league's
 #     entries replaced (build_league_only_serving.py prints the proof). Nothing is
 #     sent unless that proof passes and prod's copies still have the checksums
-#     they had when fetched;
+#     they had when fetched. feature_importances.csv and tail_scorecard.parquet
+#     also hold every league but are read only for display, so they wait for the
+#     next full sync;
 #   * every file a send replaces is kept on prod, under
 #     league-send-backup/<LEAGUE>-<UTC stamp>/ beside the project root and in the
 #     data folder's layout, so the last line printed is one `cp -a` that puts
@@ -135,6 +140,8 @@ SERVING_FILE_RELS=(
     "src/sportstradamus/data/config/stat_calibration.json"
     "src/sportstradamus/data/training/model_stats.parquet"
     "src/sportstradamus/data/training/model_stats.csv"
+    "src/sportstradamus/data/training/feature_importances.csv"
+    "src/sportstradamus/data/training/tail_scorecard.parquet"
     "${MLB_COMP_RELS[@]}"
 )
 for league_dir in "$LOCAL_DIR"/src/sportstradamus/data/leagues/*/; do

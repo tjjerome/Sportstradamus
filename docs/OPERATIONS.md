@@ -12,7 +12,7 @@ morning:
   sportstradamus prophecize      # score + write dashboard snapshots
 
 weekly, on the dev box (or when model accuracy drops):
-  sportstradamus meditate        # retrain stale models, then scripts/sync_to_prod.sh
+  GIT_PULL=0 DASHBOARD_UNIT= scripts/run_job.sh meditate   # retrain, then scripts/sync_to_prod.sh
 ```
 
 League activity — which leagues `confer` polls and `prophecize`/`meditate` update —
@@ -29,59 +29,93 @@ names, and the constant stands. To force a gamelog update in the offseason, set
 Pre-season is never priced: a game dated before the feed's opening night for its
 league is archived and not scored (`_in_season_markets` in `model/serve.py`).
 A new NBA season reads the newest earlier `player_data/NBA/nba_players_<season>.csv`
-seed, with a warning in the log, until `ctg-fetch` writes that season's own file
+seed, with a warning in the log, until `reflect`'s `ctg fetch` writes that season's own file
 (or the export is dropped in by hand).
 
 ## Recommended Cron
 
-All jobs run through [`scripts/run_job.sh`](../scripts/run_job.sh), which adds a
-per-job `flock` (an overlapping run of the same job is skipped), a self-deploy
-`git pull` before each job (restarting the dashboard when that pull moves its
-code — see [Dashboard as a service](#dashboard-as-a-service)), a shared archive
-lock (DuckDB allows one writer; `close-lines` takes it itself, below), and Healthchecks.io
-start/fail/success pings. Each job pings
-`HEALTHCHECK_URL_<JOB>` (the job name uppercased, `-` → `_`; e.g. `close-lines`
-→ `HEALTHCHECK_URL_CLOSE_LINES`), falling back to the shared `HEALTHCHECK_URL`.
-
-Every ping carries a `?rid=` run ID and a body opening `job=<job> host=<host>
-status=…`; failures append the exit code and a tqdm-stripped log excerpt, and a
-lock timeout names the jobs that were running instead. Give every job its own
-check (schedule type cron, the job's cron line, timezone America/Chicago, grace
-above the job's longest lock wait plus run) and point its `HEALTHCHECK_URL_<JOB>`
-at it — with one shared UUID any job's success still marks the check alive, so a
-job that fails every run stays invisible.
+Four jobs, one per cadence and each with a time limit, plus `vigil`, which watches for
+closing lines between them. All run through [`scripts/run_job.sh`](../scripts/run_job.sh),
+which adds a per-job `flock` (an overlapping run of the same job is skipped), a self-deploy
+`git pull` before each job (restarting the dashboard when that pull moves its code — see
+[Dashboard as a service](#dashboard-as-a-service)), a shared archive lock (DuckDB allows one
+writer; `vigil` takes it itself, below), the time limit, and Healthchecks.io
+start/fail/success pings. Each job pings `HEALTHCHECK_URL_<JOB>` (the job name uppercased,
+e.g. `HEALTHCHECK_URL_VIGIL`), falling back to the shared `HEALTHCHECK_URL`.
 
 Replace `<repo-dir>` with the checkout's absolute path: cron's shell reads a
 leftover `<repo-dir>` as an input redirect, and the line never runs.
 
 ```cron
-20 8-20 * * *          <repo-dir>/scripts/run_job.sh prophecize
-5 8,11,14,17,20 * * *  <repo-dir>/scripts/run_job.sh confer
-45 8 * * *             ARCHIVE_LOCK_TIMEOUT=2400 <repo-dir>/scripts/run_job.sh ledger-commit --run-slot morning
-45 14 * * *            ARCHIVE_LOCK_TIMEOUT=2400 <repo-dir>/scripts/run_job.sh ledger-commit --run-slot afternoon
-# 0 1 * * 5            <repo-dir>/scripts/run_job.sh meditate   # off: models train dev-side (below)
-0 2 * * *              <repo-dir>/scripts/run_job.sh reflect
-*/10 11-23,0-1 * * *   <repo-dir>/scripts/run_job.sh close-lines
-0 4 1 * *              <repo-dir>/scripts/run_job.sh gate-status
-0 10 * * 3             <repo-dir>/scripts/run_job.sh fp-fetch
-30 7 * 11-12,1-4 1     <repo-dir>/scripts/run_job.sh ctg-fetch
-0 5 1 * *              <repo-dir>/scripts/run_job.sh headshots
-15 4 28-31 * *         <repo-dir>/scripts/run_job.sh odds-backfill --league NFL --markets 'yards,qb yards' --start 2024-09-05 --end 2026-10-04 --dates-from 'Moneyline,rushing yards'
+20 8-20 * * *            <repo-dir>/scripts/run_job.sh prophecize
+5 8,14,17,18,20 * * 1-5  <repo-dir>/scripts/run_job.sh confer
+5 8,11,14,17,18 * * 6,7  <repo-dir>/scripts/run_job.sh confer
+0 2 * * *                <repo-dir>/scripts/run_job.sh reflect
+*/10 11-23,0-1 * * *     <repo-dir>/scripts/run_job.sh vigil
 ```
 
-| Job | Cadence | Purpose |
-|---|---|---|
-| `prophecize` | hourly, 8am–8pm | score offers, write dashboard snapshots and the forward captures (below) |
-| `confer` | 5 slots/day | broad odds/props fetch; the credit governor decides which leagues each slot fetches |
-| `ledger-commit` | 2×/day (morning + afternoon) | simulated-bettor ledger commit (policy: [handoffs/sim-bettor-ledger.md](handoffs/sim-bettor-ledger.md) §10) |
-| `meditate` | off on prod | retrain models — runs dev-side weekly; `scripts/sync_to_prod.sh` sends the results (below) |
-| `reflect` | nightly 2am | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, the NBA's and NHL's play-by-play links and the game simulation's nightly steps (below) |
-| `close-lines` | every 10 min, game hours | closing-line capture for games starting in 5–25 min; no-op tick when nothing is due or spooled |
-| `gate-status` | monthly | Gate-2 promote/demote PR against `main`; needs `gh` auth and `HEALTHCHECK_URL_GATE_STATUS` |
-| `fp-fetch` | Wed 10am (NFL season) | Fantasy Points endpoint snapshots; needs a fresh session cookie and `HEALTHCHECK_URL_FP_FETCH` |
-| `ctg-fetch` | Mon 7:30am, Nov–Apr | Cleaning the Glass NBA player tables, regular season to date; needs a CTG cookie in `creds/keys.json` and `HEALTHCHECK_URL_CTG_FETCH` |
-| `headshots` | monthly | refresh the player-headshot cache the constellation card draws; needs `HEALTHCHECK_URL_HEADSHOTS` |
-| `odds-backfill` | 4:15am, days 28–31 | buy odds history with the credit cycle's leftover: acts on the cycle's last day only, newest date first, and makes no API call once its range is held; needs `HEALTHCHECK_URL_ODDS_BACKFILL` |
+| Job | Cadence | Limit | Purpose |
+|---|---|---|---|
+| `prophecize` | hourly, 8am–8pm | 20 min | score offers; write dashboard snapshots, the forward captures (below) and the ledger pool |
+| `confer` | 5 slots a day | 10 min | broad odds/props fetch, the credit governor deciding which leagues each slot fetches; then the simulated-bettor ledger's slot when one is due (below) |
+| `reflect` | nightly 2am | 3 h | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, the NBA's and NHL's play-by-play links and the game simulation's nightly steps; then the upkeep that has come due (below) |
+| `meditate` | weekly, by hand on the dev box | 8 h | retrain models; `scripts/sync_to_prod.sh` sends the results (below) |
+| `vigil` | every 10 min, game hours | 5 min | closing-line capture for games starting in 5–25 min; no-op tick when nothing is due or spooled |
+
+`meditate` has no cron line: it runs by hand on the dev box, through the wrapper for its
+limit, stages and pings, as `GIT_PULL=0 DASHBOARD_UNIT= scripts/run_job.sh meditate [args]`
+(`GIT_PULL=0` leaves the dev checkout where it is; the dev box runs no dashboard unit). Its
+output goes to `logs/meditate.log`.
+
+A job runs as named stages (`helpers/stages.py`). A stage that raises is logged with its
+traceback and the stages after it still run; a stage that needs a failed one's output is
+skipped; the job then exits 1. Past its limit a job starts no optional stage, while its core
+stages finish, so a late board still publishes. The optional stages are `prophecize`'s
+`captures` and `prune feature log`, `reflect`'s upkeep, and `meditate`'s `savant fetch` and
+each `train <league> <market>`, whose leftover cells wait for the next run; `confer` has
+none. A run still going at twice its limit is killed.
+
+Every ping carries a `?rid=` run ID and a body opening `job=<job> host=<host>
+status=<verdict> duration=… limit=…`, then the run's stages as
+[`scripts/stage_summary.sh`](../scripts/stage_summary.sh) reads them from the log:
+
+```
+failed: score Sleeper (KeyError: 'Platform')
+skipped: entries Sleeper (needs score Sleeper)
+unfinished: history
+slowest: score Underdog 630s, update NFL 212s, entries Underdog 190s
+```
+
+The verdict is `ok`, `fail` (a non-zero exit), `overran` (a clean run that ended past its
+limit) or `killed` (`unfinished` names the stage it was in). Every verdict but `ok` pings
+`/fail` and appends a tqdm-stripped log excerpt; a lock timeout names the jobs that were
+running instead. Give every job its own check (schedule type cron, the job's cron line,
+timezone America/Chicago, grace of twice the job's limit plus 15 minutes, which covers a
+killed run and the archive lock wait) and point its `HEALTHCHECK_URL_<JOB>` at it — with
+one shared UUID any job's success still marks the check alive, so a job that fails every
+run stays invisible.
+
+`reflect` ends with the upkeep that has come due, each an optional stage. A stage due on a
+date runs on the first night on or after it and stamps its success in
+`data/runtime/stage_stamps.json`, so a night that failed or skipped it leaves it due for the
+next. A stage with no stamp yet (a new box, or the first night after these stages took over
+their old cron lines) is stamped its latest date and waits for the next one; to run one
+early, run its command by hand. `--skip-update` skips the upkeep, since every stage of it
+makes requests.
+
+- `odds backfill`, nightly: buys odds history with the credit cycle's leftover, which it
+  finds only on the cycle's last day (couplings, below).
+- `fp fetch`, due Thursdays: Fantasy Points endpoint snapshots; needs a fresh session cookie
+  ([fantasypoints.md](fantasypoints.md)).
+- `ctg fetch`, due Mondays, November through April: Cleaning the Glass's NBA player tables,
+  regular season to date; needs the CTG cookie in prod's `creds/keys.json`
+  ([cleaningtheglass.md](cleaningtheglass.md)). The tables stop changing after April;
+  October is left out because the page's answer for a season with no games is unverified.
+  Besides the snapshots it rewrites the season's `nba_players_<season>.csv` roster seed in
+  place, which the next `prophecize` update reads.
+- `gate status`, due the 1st: the Gate-2 promote/demote PR against `main`
+  (`scripts/gate_status_update.sh`); needs `gh` auth. It needs the night's `live metrics`.
+- `headshots`, due the 1st: refreshes the player-headshot cache the constellation card draws.
 
 Forward capture (per-poll): `prophecize` also stores every Underdog feed and lobby
 line it polled, with its state, at
@@ -105,15 +139,16 @@ Couplings to keep in sync:
 - The number of `confer` slots must match `broad_slots_per_day` in
   `data/config/odds_api_budget.json` (currently 5). Fewer real slots than the
   config claims underspends the monthly credit budget; more overspends it.
-- `close-lines` is the per-game data floor and is never throttled by the
+- `vigil` is the per-game data floor and is never throttled by the
   governor — don't widen its hours without re-checking the credit budget.
-- Every job but `close-lines` holds the shared archive lock for its whole run,
-  including ones like `gate-status` that never read the archive, which is why
-  `gate-status` sits at 4am rather than inside `reflect`'s ~1.5 h hold from 2am.
-  `ledger-commit` fires at :45, as the 8:20 and 14:20 `prophecize` runs end (17-35 min),
-  and queues behind a long one, so its lines raise `ARCHIVE_LOCK_TIMEOUT` from 15 to
-  40 min. It holds the lock about 25 minutes itself, so the 9:20 and 15:20 runs start
-  late when it runs long.
+- Every job but `vigil` holds the shared archive lock for its whole run.
+- The simulated-bettor ledger commits inside `confer`: its morning slot at the first run
+  after the day's first board (14:05 on weekdays, 11:05 on weekends), its afternoon slot at
+  the first run at or after 17:00 (`strategies/ledger.py:due_slot`). It searches the scored
+  offers the last board left in `data/runtime/ledger_pool.parquet` instead of scoring them
+  again, and its stage fails when that pool is more than two hours old (policy:
+  [handoffs/sim-bettor-ledger.md](handoffs/sim-bettor-ledger.md) §10). Moving a `confer`
+  slot or `prophecize`'s first hour moves the slots with it.
 - The minutes follow the games: starts fall on the hour or the half hour and a run
   publishes its board once, at its end. `prophecize` at :20 lands it about a quarter of
   an hour before the :00 starts, and `confer` at :05 puts a fresh sportsbook poll in
@@ -121,7 +156,7 @@ Couplings to keep in sync:
   minutes before the game, so a run that lands later than that records nothing for the
   game. Move either minute only with the reads in
   [handoffs/profit-engine.md](handoffs/profit-engine.md) §7 (M1) in hand.
-- `close-lines` runs a few seconds but must not queue behind those holds, or the
+- `vigil` runs a few seconds but must not queue behind those holds, or the
   games starting inside them lose their closing line. It takes the archive lock
   itself, only to archive what it fetched and for at most
   `moneylines.CLOSE_LINES_LOCK_WAIT_S` (2 min): it fetches each due game on time
@@ -135,61 +170,53 @@ Couplings to keep in sync:
   ~160 a day), the NFL simulation's weekly refit tops up its weather history with
   at most 200, and `fetch weather-history` stops at its `--max-cost` (8,000); keep
   them under the cap if any grows.
-- The headshot cache is per-box and gitignored, so `headshots` runs on the dev box
-  and the prod box independently and is deliberately absent from `sync_to_prod.sh`'s
-  `COLLECTOR_RELS` — don't "fix" that omission by adding it.
+- The headshot cache is per-box and gitignored: prod's `reflect` refreshes its own and the
+  dev box runs `sportstradamus fetch headshots` by hand. It is deliberately absent from
+  `sync_to_prod.sh`'s `COLLECTOR_RELS` — don't "fix" that omission by adding it.
 - Season starts/ends never require cron edits: idle leagues cost one free
   events call per broad run, and `prophecize`/`meditate` skip them.
-- `odds-backfill` pays from the key `confer` and `close-lines` poll with. The
+- `reflect`'s `odds backfill` pays from the key `confer` and `vigil` poll with. The
   governor hands every spendable credit to props by the reset, so no credit is
-  idle on its books and the job takes only what
-  `helpers/odds_budget.py:backfill_allowance` grants: on the cycle's last day,
-  the balance above the governor's reserve and above a whole day of broad runs
-  at their last-week rate (padded by `floor_safety_factor`). Cron cannot name a
-  month's last day, so the line fires on days 28–31 and each earlier morning
-  costs one free quota probe. It sits at 4:15am to clear `reflect`.
-  `run_job.sh` holds the paying key and the leftover-only flags, because the
-  same pull without `--surplus-only` buys its whole range at once; the cron line
-  only names the pull. The job walks back from `--end`, so what is held is one
-  unbroken block. `--dates-from` names two markets because a 49ers game leaves
+  idle on its books and the stage takes only what
+  `helpers/odds_budget.py:backfill_allowance` grants: in the cycle's last day
+  (the 24 hours before the reset, midnight UTC), the balance above the
+  governor's reserve and above a whole day of broad runs at their last-week rate
+  (padded by `floor_safety_factor`). It runs every night, and each earlier night
+  costs one free quota probe. The paying key and the leftover-only flags are
+  constants beside the call (`upkeep.py`), because the same pull without
+  `--surplus-only` buys its whole range at once; the `backfill` block of
+  `data/config/odds_api_budget.json` names the pull. It walks back from the
+  block's `end`, so what is held is one unbroken block. `dates_from` names two
+  markets because a 49ers game leaves
   no `Moneyline` rows ([handoffs/honest-receipts.md](handoffs/honest-receipts.md)):
   the second market seeds the dates that team played alone, and every date is
   priced one game above the archive's count. A bought run therefore leaves
-  credits over, and the job plans again on the live balance until the next date
+  credits over, and the stage plans again on the live balance until the next date
   no longer fits. Why this pull and what follows it are in
   [handoffs/nfl-ship15-recovery.md](handoffs/nfl-ship15-recovery.md) §6. Its
   resume file, `archive/backfill_progress.json`, is per box: the same pull run
   by hand on another box buys the dates twice. The rows reach the dev box by the
   usual archive pull ([merge_archives.md](merge_archives.md)).
 
-`export-line-movement` is **not** in the crontab either, because `prophecize`
-already writes `current_line_movement.parquet` on every run — the Board's move
-column tracks the hourly pipeline by default. Schedule it only to refresh that
-snapshot between `prophecize` runs: it re-derives the movement from the archive
-against the offers already on disk, so it costs one archive read and no scrape.
+Training runs dev-side, so prod runs no `meditate`: the two would overwrite each other's
+models and serving artifacts. Each file a `meditate` pass reads or writes reaches the box
+that needs it one of five ways:
 
-```cron
-50 8-20 * * *          <repo-dir>/scripts/run_job.sh export-line-movement
-```
+| Files | Made by | Kept in step by |
+|---|---|---|
+| The odds archive; `data/runtime/` (captures, history); under `player_data/` and `team_data/` the Fantasy Points (NFL) and Cleaning the Glass (NBA) snapshots and the NBA roster seed, which prod's `reflect` fetches, and the NBA absence lists `prophecize` refreshes | prod | `scripts/sync_from_prod.sh` (the archive merged, the rest added or refreshed, never deleted) |
+| `data/models/`; `book_weights.json`, `stat_calibration.json`; `training/model_stats.{parquet,csv}`; `training/feature_importances.csv`, which the board's detail reads; each league's `corr_market_summary.parquet`, `corr_metadata.json` and `corr_pairs.json`; MLB's two Savant comp tables and the Savant snapshots (`savant fetch`) | dev's `meditate` | `scripts/sync_to_prod.sh`, header for the detail: a full sync sends all of it, `--league` one league's share, leaving `feature_importances.csv` to the next full sync |
+| Gamelogs, `game_starts.parquet`, `pair_links.parquet`, the NBA and WNBA season tables, the NFL period store, `sim_tables.json`, `weather_history.parquet` | each box | the box's own update, refit or history pull, from the same league APIs and forecast archive |
+| Test sets, `data/models/prior/`, the training matrices (`data/training_data/`), `feature_correlations.csv`, the injury history | dev | nothing: prod reads none of them |
+| `data/config/` (`stat_meta.json`, `feature_filter.json`, `book_decode.json`, …), bar the gitignored files above | the owner | git: prod pulls `devel` before each job |
 
-Keep it off `prophecize`'s `:20` minute — it takes the same archive lock.
-
-The dev-side collector `savant-fetch` (MLB) is **not** in the prod crontab — it
-runs on the dev box beside the manual weekly `meditate`, then
-`scripts/sync_to_prod.sh` uploads the models, the gitignored serving artifacts
-(`book_weights.json`, `stat_calibration.json`, `model_stats.{parquet,csv}`,
-per-league `corr_*` files with the pair model's `corr_pairs.json`, MLB's two Savant
-comp tables — see the script header), and its snapshots
-(snapshots additive, never `--delete`). The models mirror skips
-`data/models/prior/` and the script never sends `data/test_sets/`: the superseded
-model files and test sets a retrain keeps stay on the box that trained them
-(`training/prior_models.py` in [ARCHITECTURE.md](ARCHITECTURE.md)). Training runs dev-side this way, so prod's
-`meditate` cron line stays commented out — the two workflows would overwrite
-each other's models and serving artifacts.
-`savant-fetch` is a `run_job.sh` case, so scheduling it (with
-`HEALTHCHECK_URL_SAVANT_FETCH` set) is possible. See [data_collectors.md](data_collectors.md).
+`tail-scorecard`, run by hand on the test sets, writes `data/training/tail_scorecard.parquet`,
+which graduation shows beside the gates; a full sync sends it too. The models mirror skips
+`data/models/prior/`, the superseded model files a retrain keeps on the box that trained it
+(`training/prior_models.py` in [ARCHITECTURE.md](ARCHITECTURE.md)). Collectors:
+[data_collectors.md](data_collectors.md).
 The two history pulls, `fetch weather-history` and `fetch injury-history`, are
-dev-side too and have no cron line or `run_job.sh` case: run them by hand beside
+dev-side too and run in no job: run them by hand beside
 `meditate` ([data_collectors.md](data_collectors.md), History pulls). Two exceptions
 ride existing jobs: NBA's gamelog update refreshes the current season's per-game
 absence lists on every `prophecize`, and the NFL simulation's weekly refit tops up its
@@ -276,17 +303,6 @@ The stored simulations live in `data/runtime/sim_draws/`, about 22 MB a game (52
 those 24 games), and a game's file is deleted once its date passes. Each box keeps its own:
 `sync_from_prod.sh` leaves the directory out.
 
-`ctg-fetch` (NBA) runs on prod like `fp-fetch`. Cleaning the Glass's regular-season
-tables stop changing after April, so the line covers November through April;
-October is left out because the page's answer for a season with no games is
-unverified. Monday 7:30 falls after `reflect`'s archive-lock hold and before the
-first `confer` and `prophecize` runs, so it never queues (it takes the shared lock
-like every job but `close-lines`). It needs the CTG cookie in prod's
-`creds/keys.json` and `HEALTHCHECK_URL_CTG_FETCH` set; see
-[cleaningtheglass.md](cleaningtheglass.md). Besides the snapshots it rewrites the
-season's `nba_players_<season>.csv` roster seed in place, which the next `prophecize`
-update reads. The weekly `sync_from_prod.sh` brings both to the dev box.
-
 The dev box's own crontab holds one line: the weekly pull of production's archive,
 runtime outputs and collector snapshots (`scripts/sync_from_prod.sh`), so nothing
 prod prunes (feature-log partitions, history rows) is lost before dev has a copy.
@@ -295,7 +311,7 @@ prod prunes (feature-log partitions, history rows) is lost before dev has a copy
 30 6 * * 1 cd <repo-dir> && { date -u +"start \%FT\%TZ"; PATH=<home>/.local/bin:/usr/bin:/bin flock -n /tmp/sportstradamus-sync-from-prod.lock timeout 2h scripts/sync_from_prod.sh && ls -1 archive/archive.duckdb.bak-* | head -n -3 | xargs -r rm -fv --; echo "exit=$?"; } >> logs/sync_from_prod.log 2>&1
 ```
 
-Monday 06:30 CDT falls after `reflect` and `odds-backfill` and before the first
+Monday 06:30 CDT falls after `reflect` and before the first
 `confer`, so the weekend's games arrive before the Monday reads. `timeout` bounds
 the prod-side archive flock, which has no timeout of its own. After a green sync
 the line keeps the newest 3 `archive.duckdb.bak-*` copies (`merge-archives` writes
@@ -397,7 +413,7 @@ Quick checks when collection or serving looks wrong:
 - **Last paid props run per league** (from the ledger):
   `jq -r 'select(.kind=="broad" and .endpoint=="event_odds" and .cost>0) | [.league,.ts] | @tsv' src/sportstradamus/data/runtime/odds_api_usage.jsonl | sort -k2 | awk '{last[$1]=$2} END {for (l in last) print l, last[l]}'`
 - **What the backfill bought**:
-  `grep -hE "surplus:|credits spent|STOP|call failed" logs/odds-backfill.log | tail` — one
+  `grep -hE "surplus:|credits spent|STOP|call failed" logs/reflect.log | tail` — one
   `surplus:` line per plan (credits remaining, the leftover granted, the dates
   it covers and the most they can cost), then the credits the job spent. A date
   with a failed Odds API call fails the job and stays unbought, so the next
@@ -430,34 +446,41 @@ Quick checks when collection or serving looks wrong:
   `shipped: "withheld"`, or `sportstradamus ship config --branch devel --prune`.
 - **Diverged dispersion fit**: serving logs "dispersion_cal … pinned at its fit
   bound" and serves the unscaled shape; retrain the cell to clear it.
-- **`prophecize` pings FAIL but a board was written**: grep its log for
-  `update failed` and `failed this run`. A league whose gamelog update raised sits
-  that run out (`stats.load_live_leagues`): its lines are archived, the other
-  leagues are scored, and the run exits 1 once its snapshots are written. It is not
-  scored on the cached gamelog, because the day's schedule arrives only with an
-  update. `bet pickem` drops the league the same way and only logs it. An app whose
-  scrape, scoring or search raised sits the run out the same way, beside the other
-  app's board; fit curves that fail leave every offer its own price and no Projection
-  (`prediction.scoring.score_platforms`). An NFL
+- **`prophecize` pings FAIL but a board was written**: the ping names the failed stages.
+  A league whose `update <league>` failed sits that run out (`stats/live.py`): its lines
+  are archived, the other leagues are scored, and the run exits 1 once its snapshots are
+  written. It is not scored on the cached gamelog, because the day's schedule arrives
+  only with an update. A failed `score <app>` or `entries <app>` sits that app out
+  beside the other app's board; a failed `fit curves` leaves every offer its own price
+  and no Projection. With no app scored nothing publishes and the last board stays up;
+  `archive write` runs whatever failed before it, so the run's DFS lines are kept. An NFL
   schedule fetch that fails is the exception: the update does not raise, keeps the
   stored gamelog and leaves that run's new rows to the next run (log line
   `Failed to fetch NFL schedule data`), and NFL is scored that hour without the
   day's schedule: every player away, no weekday (under 1 % of any NFL model's
   |SHAP|).
-- **`ledger-commit` pings FAIL but entries were committed**: grep its log for
-  `failed this slot`. An app whose scrape, scoring or search raised sits the slot out
-  and the other app's entries commit; fit curves that fail leave the entries on each
-  offer's own price. Re-running the slot adds nothing, since each replicate already drew
-  in it. `bet pickem` builds its app's entries when only the other app or the curves
-  failed, and fails when its own app did.
+- **`reflect` pings FAIL**: the ping names the failed stages, and every stage after a
+  failed one still ran unless it needs that one's output (a failed `grade history` skips
+  each stage that reads history). A league whose `update <league>` failed is graded on its
+  stored gamelog. A due upkeep stage that failed or was skipped runs again the next night.
+- **`confer` pings FAIL on its `ledger <slot>` stage**: the ping names the error.
+  `the board run's pool is … old` means no `prophecize` run wrote
+  `data/runtime/ledger_pool.parquet` in the last two hours, and the slot drew nothing.
+  `failed this <slot> slot` means an app's entry search raised: that app sits the slot
+  out and the other app's entries commit. The pool holds what the last board run scored,
+  so an app whose scrape or scoring failed in that run has no entries in the slot, and
+  failed fit curves leave the entries on each offer's own price. Re-running a slot adds
+  nothing, since each replicate already drew in it; to commit a missed slot, run
+  `sportstradamus bet ledger-commit --run-slot <slot>` after a board run (a morning not
+  drawn before 17:00 is otherwise missed). `bet pickem` searches the same pool.
 - **Whole league unfit to serve** (retrain in flight, schema break): prefix the
   cron line with `SPORTSTRADAMUS_HOLD_LEAGUES=NFL` (comma-separated for several).
-  `league_is_live` then reports the league idle, so `prophecize` and
-  `bet pickem` skip it while still archiving its DFS lines; `confer` and
-  `close-lines` are unaffected. Clear it by removing the prefix — effective next
-  tick, nothing to deploy. The hold also stops the league's gamelog `update()` in
-  those two jobs; the nightly `reflect` job still runs it, so the gamelog stays
-  current through a hold.
+  `league_is_live` then reports the league idle, so `prophecize` skips it while
+  still archiving its DFS lines, and the ledger and `bet pickem`, which search its
+  scored records, have none of the league's; `confer`'s fetches and `vigil` are
+  unaffected. Clear it by removing the prefix — effective next tick, nothing to
+  deploy. The hold also stops the league's gamelog `update()` in `prophecize`; the
+  nightly `reflect` job still runs it, so the gamelog stays current through a hold.
   Keep it off `meditate --league All` lines: that loop honors the same gate.
 
 ## Related runbooks

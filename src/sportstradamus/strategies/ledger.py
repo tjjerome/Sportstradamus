@@ -1,13 +1,14 @@
 """Twice-daily commit orchestrator for the simulated-bettor ledger.
 
-Implements ``docs/handoffs/sim-bettor-ledger.md`` §10. Each run builds the candidate pools
-once: one live scrape per platform (Underdog and Sleeper) feeds a shared pool of same-game and
-cross-game entries, and two personas get pools of their own -- ``even_picks``'s, cross-game
-entries of the Underdog even picks the product recommends, and ``ev_picks``'s, cross-game
-entries dealt evenly over each platform's picks. Every persona then draws from its pool on each
-Monte-Carlo replicate, and the entries are appended to the append-only JSONL ledger. Every
-persona but ``kelly_growth`` stakes ``_ledger_selection.FLAT_STAKE``; ``kelly_growth``'s draw is
-re-sized by a portfolio solve.
+Implements ``docs/handoffs/sim-bettor-ledger.md`` §10. ``confer``'s ledger stage commits the
+slot :func:`due_slot` names with :func:`commit_slot`; ``bet ledger-commit`` commits one by hand.
+Each run builds the candidate pools once: one search per platform (Underdog and Sleeper) of the
+records the board run scored feeds a shared pool of same-game and cross-game entries, and two
+personas get pools of their own -- ``even_picks``'s, cross-game entries of the Underdog even
+picks the product recommends, and ``ev_picks``'s, cross-game entries dealt evenly over each
+platform's picks. Every persona then draws from its pool on each Monte-Carlo replicate, and the
+entries are appended to the append-only JSONL ledger. Every persona but ``kelly_growth`` stakes
+``_ledger_selection.FLAT_STAKE``; ``kelly_growth``'s draw is re-sized by a portfolio solve.
 
 Pure orchestration over :mod:`sportstradamus.strategies._ledger_selection`,
 :mod:`sportstradamus.strategies._ledger_cross_game`, and
@@ -18,11 +19,13 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import time
 from decimal import Decimal
 
 import click
 import pandas as pd
 
+from sportstradamus.helpers.io import LEDGER_POOL_PATH
 from sportstradamus.helpers.logging import get_logger
 from sportstradamus.helpers.provenance import git_sha
 from sportstradamus.prediction import team_legs
@@ -30,7 +33,7 @@ from sportstradamus.prediction.payouts import POWER_MAX_SIZE, UNDERDOG_FLEX_CAP
 from sportstradamus.strategies import _ledger_cross_game, _ledger_selection, _ledger_store
 from sportstradamus.strategies._ledger_selection import LedgerCandidate
 from sportstradamus.strategies.kelly import KellyCandidate, joint_kelly_portfolio
-from sportstradamus.strategies.underdog_pickem import PickemConfig, construct_entries, live_load
+from sportstradamus.strategies.underdog_pickem import PickemConfig, construct_entries, pool_load
 
 _logger = get_logger("ledger-commit")
 
@@ -52,6 +55,10 @@ _SHARED_CONFIG = PickemConfig(
     max_overlap=2,
 )
 _PLATFORMS: tuple[str, ...] = ("Underdog", "Sleeper")
+# The 17:05 confer slot.
+LEDGER_AFTERNOON_HOUR = 17
+# One missed board run is still fresh, two is not.
+LEDGER_POOL_MAX_AGE = datetime.timedelta(hours=2)
 
 
 def _partition_by_size_rule(candidates: list[LedgerCandidate]) -> list[LedgerCandidate]:
@@ -77,7 +84,7 @@ def _platform_candidates(
 ) -> list[LedgerCandidate]:
     """One platform's same-game entries off ``parlay_dfs`` plus cross-game combos of its picks.
 
-    ``construct_entries`` gets ``parlay_dfs`` so it does not scrape the platform a second time.
+    ``construct_entries`` gets ``parlay_dfs`` so it does not search the pool a second time.
     """
     entries = construct_entries(_SHARED_CONFIG, parlay_dfs=parlay_dfs, platform=platform)
     # Reflect grades no team, matchup or game leg yet: analysis._resolve_leg finds no
@@ -99,27 +106,22 @@ def _platform_candidates(
 def build_candidate_universe(
     date: datetime.date, run_slot: str
 ) -> tuple[dict[str, list[LedgerCandidate]], list[str]]:
-    """Build each persona's candidate pool from one league load and one scrape per platform.
+    """Build each persona's candidate pool from one search per platform of the board run's pool.
 
-    ``live_load`` scrapes each platform once and every candidate builder reuses that scrape.
-    Every persona shares one universe except ``even_picks`` and ``ev_picks``, whose pools are
-    built beside it. ``even_picks``'s comes from Underdog's offers alone: cross-game entries of
-    the even picks the product recommends on ``date``'s games, whether or not the board picks
-    them. ``ev_picks``'s holds both platforms' picks on ``date``'s games, dealt into entries of
-    one platform each. No pool has a value floor: the personas' ranks choose among its entries.
-    A platform that failed in ``live_load`` has no board and adds nothing to any pool.
+    ``pool_load`` searches each platform's records once and every candidate builder reuses
+    that search. Every persona shares one universe except ``even_picks`` and ``ev_picks``, whose
+    pools are built beside it. ``even_picks``'s comes from Underdog's offers alone: cross-game
+    entries of the even picks the product recommends on ``date``'s games, whether or not the
+    board picks them. ``ev_picks``'s holds both platforms' picks on ``date``'s games, dealt into
+    entries of one platform each. No pool has a value floor: the personas' ranks choose among
+    its entries. A platform whose search failed in ``pool_load`` has no board and adds nothing
+    to any pool.
 
     Returns:
         ``(pools, failed)``: the candidates each persona draws from, keyed by persona, and
-        what failed in ``live_load``, as it names it.
+        the platforms whose search failed.
     """
-    # Function-local, so a patch of sportstradamus.stats.load_live_leagues takes effect.
-    from sportstradamus.stats import load_live_leagues
-
-    # A league whose gamelog update failed is logged by the loader and sits this build
-    # out; the board run of the same hour is what raises the alarm.
-    stats, _ = load_live_leagues()
-    boards, failed = live_load(_SHARED_CONFIG, stats)
+    boards, failed = pool_load(_SHARED_CONFIG)
     universe: list[LedgerCandidate] = []
     even_picks_pool: list[LedgerCandidate] = []
     ev_picks_pool: list[LedgerCandidate] = []
@@ -212,8 +214,8 @@ def run_commit(date: datetime.date, run_slot: str) -> tuple[int, list[str]]:
 
     Returns:
         ``(appended, failed)``: the count of newly-appended records (0 on an empty candidate
-        universe or when a re-run finds nothing new to commit), and what failed while
-        ``build_candidate_universe`` built the boards, as ``live_load`` names it.
+        universe or when a re-run finds nothing new to commit), and the platforms whose
+        search failed while ``build_candidate_universe`` built the boards.
 
     Raises:
         ValueError: If ``run_slot`` is not one of ``_ledger_selection.RUN_SLOTS``.
@@ -261,19 +263,55 @@ def run_commit(date: datetime.date, run_slot: str) -> tuple[int, list[str]]:
     return total, failed
 
 
-@click.command()
-@click.option("--run-slot", type=click.Choice(_ledger_selection.RUN_SLOTS), required=True)
-@click.option("--date", default="today")
-def ledger_commit(run_slot: str, date: str) -> None:
-    """Twice-daily ledger commit: build each persona's pool, draw its entries, stake and append them."""
-    slate_date = datetime.date.today() if date == "today" else datetime.date.fromisoformat(date)
-    appended, failed = run_commit(slate_date, run_slot)
-    click.echo(f"committed {appended} new entries -> {_ledger_store.entries_path(slate_date)}")
-    # Non-zero only once what loaded is committed: run_job.sh pings Healthchecks /fail on
-    # the exit code, so a platform the slot missed alerts without costing the other's entries.
+def due_slot(now: datetime.datetime) -> str | None:
+    """The slot to commit at ``now``, local time, or None when neither is due.
+
+    The afternoon is due from ``LEDGER_AFTERNOON_HOUR`` until today holds an afternoon record.
+    Before that hour the morning is due once the board run has written its pool today, until
+    today holds a morning record; a morning not drawn by then is missed, never drawn after
+    the afternoon.
+    """
+    drawn = {record["run_slot"] for record in _ledger_store.read_records(now.date())}
+    if now.hour >= LEDGER_AFTERNOON_HOUR:
+        return None if "afternoon" in drawn else "afternoon"
+    try:
+        written = datetime.datetime.fromtimestamp(LEDGER_POOL_PATH.stat().st_mtime)
+    except FileNotFoundError:
+        # No board run has written a pool on this box yet.
+        return None
+    return "morning" if written.date() == now.date() and "morning" not in drawn else None
+
+
+def commit_slot(run_slot: str) -> None:
+    """Commit today's ``run_slot`` off the board run's pool.
+
+    Raises:
+        RuntimeError: If the pool is older than ``LEDGER_POOL_MAX_AGE``, before anything is
+            drawn; or, once the other platforms' entries are committed, if a platform's search
+            failed, so the job alerts without costing them.
+    """
+    age = datetime.timedelta(seconds=round(time.time() - LEDGER_POOL_PATH.stat().st_mtime))
+    if age > LEDGER_POOL_MAX_AGE:
+        msg = f"the board run's pool is {age} old, past {LEDGER_POOL_MAX_AGE}: no {run_slot} draw"
+        raise RuntimeError(msg)
+    today = datetime.date.today()
+    appended, failed = run_commit(today, run_slot)
+    click.echo(
+        f"committed {appended} new {run_slot} entries -> {_ledger_store.entries_path(today)}"
+    )
     if failed:
-        _logger.error("failed this slot: %s", ", ".join(failed))
-        raise SystemExit(1)
+        msg = f"{', '.join(failed)} failed this {run_slot} slot (logged above); the rest committed"
+        raise RuntimeError(msg)
+
+
+ledger_commit = click.command(
+    "ledger-commit",
+    params=[
+        click.Option(["--run-slot"], type=click.Choice(_ledger_selection.RUN_SLOTS), required=True)
+    ],
+    help="Twice-daily ledger commit: build each persona's pool, draw its entries, stake and "
+    "append them.\n\nCommits today's slot by hand; confer commits each when it is due.",
+)(commit_slot)
 
 
 if __name__ == "__main__":

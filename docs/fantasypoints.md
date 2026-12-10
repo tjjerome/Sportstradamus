@@ -343,18 +343,12 @@ and `--dry-run` (`--mode season_to_date` backfills cumulative weekly
 snapshots; `--mode postseason --start-week 1 --end-week 4` fills the
 playoff folders `week_19..22`).
 
-## Weekly cron
+## Weekly run
 
-On the production box (see [OPERATIONS.md](OPERATIONS.md) for the full
-crontab):
-
-```cron
-0 10 * * 3   /home/sportstradamus/Sportstradamus/scripts/run_job.sh fp-fetch
-```
-
-Wednesday 10:00 server time — after Monday/Tuesday stat corrections
-settle, well before Sunday games. Set `HEALTHCHECK_URL_FP_FETCH` in
-the environment so token-expiry failures alert via Healthchecks.io.
+On the production box the nightly `reflect` runs `fetch fp run` as its `fp fetch`
+stage, due Thursdays ([OPERATIONS.md](OPERATIONS.md)): after Monday/Tuesday stat
+corrections settle, well before Sunday games. A failed fetch fails `reflect`'s
+Healthchecks ping, which names the stage, and the next night tries again.
 
 ## When auth fails anyway
 

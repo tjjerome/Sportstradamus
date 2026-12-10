@@ -5,7 +5,7 @@ imports ``sportstradamus.stats``, which historically did
 ``archive = Archive()`` at module top. Because DuckDB takes an exclusive
 file lock for the lifetime of a read-write connection, the long-lived
 dashboard process held the archive lock forever — every overlapping cron
-job (prophecize, confer, close-lines) then crashed on import.
+job (prophecize, confer, vigil) then crashed on import.
 
 These tests pin the LazyArchive contract: constructing the proxy and
 importing modules that bind one MUST NOT open the DuckDB file. Only an

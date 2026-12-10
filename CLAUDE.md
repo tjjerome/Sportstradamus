@@ -217,7 +217,7 @@ Do not undo that work:
   the dashboard is the only long-lived process in the system, so any archive
   connection it opens — even accidentally via a module-level `Archive()` in
   a transitively-imported module — blocks every cron job (prophecize, confer,
-  close-lines) that needs to write odds. If a dashboard page ever needs
+  vigil) that needs to write odds. If a dashboard page ever needs
   archive-derived data, export it to parquet from a cron job and read the
   parquet from the dashboard; do not query DuckDB directly. New dashboard
   pages must not import any module whose top-level code constructs
@@ -317,54 +317,63 @@ Python 3.11 required. PyTorch CPU-only (2.9.1) via custom Poetry source.
     `DASHBOARD_UNIT`, empty to skip),
   - a shared archive `flock -w 900` held for the whole job (serializes against
     DuckDB's single-writer lock so jobs don't collide on `archive.duckdb`);
-    `close-lines` skips it and takes the lock itself around its archive write,
-  - Healthchecks.io `/start` / `/fail` / success pings,
-  - structured `START` / `OK` / `FAIL` / `WAIT` / `PULL` log lines per job.
+    `vigil` skips it and takes the lock itself around its archive write,
+  - the job's time limit, exported as `SPORTSTRADAMUS_JOB_DEADLINE`: past it no
+    optional stage starts, a run that ends late pings `/fail` (`overran`), and one
+    still going at twice its limit is killed (`killed`),
+  - Healthchecks.io `/start` / `/fail` / success pings whose body opens with the
+    run's failed, skipped, unfinished and slowest stages (`scripts/stage_summary.sh`),
+  - structured `START` / `OK` / `FAIL` / `OVERRAN` / `KILLED` / `WAIT` / `PULL` log
+    lines per job.
+* **One job per cadence, each run as named stages.** Hourly work goes in
+  `prophecize` (20 min limit), a few times a day in `confer` (10 min), nightly in
+  `reflect` (3 h), weekly in `meditate` (8 h, by hand on the dev box); `vigil`
+  watches closing lines every 10 minutes. Add a step to the job of its cadence as a
+  stage (`helpers/stages.py`), not as a new cron job: a stage that raises is logged
+  and named in the job's alert, the stages after it still run, and one whose `needs`
+  failed is skipped. Mark a stage `optional` when a late run should drop it; weekly
+  and monthly upkeep is a `run_due` stage of `reflect`.
 * **Production crontab** (run as `sportstradamus@<host>`): the canonical
-  schedule lives in [docs/OPERATIONS.md](docs/OPERATIONS.md).
+  schedule, limits and optional stages live in [docs/OPERATIONS.md](docs/OPERATIONS.md).
   Key coupling: the number of confer slots must match `broad_slots_per_day`
   in `data/config/odds_api_budget.json`.
 
-  The `odds-backfill` job fires on days 28–31 and acts on the credit
-  cycle's last morning: it buys historical odds on the live polling key with
-  only what `odds_budget.backfill_allowance` calls leftover, newest date
-  first. The flags on its cron line name the pull.
-
-  The `fp-fetch` job runs weekly during NFL season: it walks the
-  Fantasy Points Data Suite endpoint catalog
-  (`src/sportstradamus/data/config/fantasypoints_endpoints.json`) and
-  writes per-tool snapshots to
-  `src/sportstradamus/data/fantasypoints/{season}/week_NN/`. Needs a
-  fresh session cookie in `creds/keys.json` (see
-  `docs/fantasypoints.md`) and `HEALTHCHECK_URL_FP_FETCH` set so
-  cookie-expiry surfaces as an immediate alert.
-
-  The `ctg-fetch` job (NBA, Cleaning the Glass) runs weekly on prod, Mondays
-  November through April: it snapshots the regular-season player tables to
+  `reflect` ends with the upkeep that has come due: the odds backfill every night
+  (it acts on the credit cycle's last morning, buying historical odds on the live
+  polling key with only what `odds_budget.backfill_allowance` calls leftover; the
+  `backfill` block of `odds_api_budget.json` names the pull), the Fantasy Points
+  fetch on Thursdays and the Cleaning the Glass fetch on Mondays November through
+  April (session cookies in `creds/keys.json`: `docs/fantasypoints.md`,
+  `docs/cleaningtheglass.md`), and on the 1st the gate-status PR and the headshot
+  refresh. The Fantasy Points fetch walks the Data Suite endpoint catalog
+  (`src/sportstradamus/data/config/fantasypoints_endpoints.json`) into
+  `src/sportstradamus/data/{player,team}_data/NFL/{season}/week_NN/`; the Cleaning the Glass
+  fetch snapshots the regular-season player tables to
   `src/sportstradamus/data/player_data/NBA/cleaningtheglass/{season}/{date}/` and
   rewrites that season's `nba_players_<season>.csv` roster seed in place.
-  Needs a session cookie in `creds/keys.json` (see `docs/cleaningtheglass.md`)
-  and `HEALTHCHECK_URL_CTG_FETCH` set so a failed run surfaces as an alert.
 
-  The `savant-fetch` (MLB, Baseball Savant) collector is **dev-side**, not
-  prod-cron: run it on the dev box beside the manual weekly `meditate`, then a
-  full `scripts/sync_to_prod.sh` pushes its date-stamped snapshots up (it also
-  sends every league's models and serving files; `--league LEAGUE` sends one
-  league and no snapshots — docs/OPERATIONS.md). Both share the `fp-fetch`
-  framework (`sportstradamus.collectors`); `StatsNBA`/`StatsMLB` fold the
-  snapshots in via the `_join_fp_*_features` hooks once each source's join
-  schema is pinned. Canonical guide: `docs/data_collectors.md`.
-
-  The `gate-status` job runs monthly: it promotes/demotes cells in `main`'s
-  `stat_meta.json` based on live Gate-2 graduation and opens a PR (a human
-  merges — `main` is the public branch). It needs `gh` authenticated on
-  the box (`GH_TOKEN` or `gh auth`) and `HEALTHCHECK_URL_GATE_STATUS` set.
-  On `devel`, ship promotions are one-line edits to `stat_meta.json`
-  (`shipped: "withheld"` → `shipped: "devel"`) the human commits directly;
+  The gate-status PR promotes/demotes cells in `main`'s `stat_meta.json` based on
+  live Gate-2 graduation (a human merges — `main` is the public branch); it needs
+  `gh` authenticated on the box (`GH_TOKEN` or `gh auth`). On `devel`, ship
+  promotions are one-line edits to `stat_meta.json` (`shipped: "withheld"` →
+  `shipped: "devel"`) the human commits directly;
   `sportstradamus ship config --branch devel` only validates + summarizes.
 
-  `prophecize` and `close-lines` both fire at `:20` during peak hours.
-  close-lines does not queue behind prophecize: it fetches on time, and while
+  The Baseball Savant collector (MLB) is **dev-side**: `meditate`'s first stage on
+  a pass with no `--market` that includes MLB. A full `scripts/sync_to_prod.sh` then pushes its
+  date-stamped snapshots up (it also sends every league's models and serving files;
+  `--league LEAGUE` sends one league and no snapshots — docs/OPERATIONS.md). The
+  collectors share one framework (`sportstradamus.collectors`); `StatsNBA`/`StatsMLB`
+  fold the snapshots in via the `_join_fp_*_features` hooks once each source's join
+  schema is pinned. Canonical guide: `docs/data_collectors.md`.
+
+  The simulated-bettor ledger commits inside `confer`, its morning slot at the first
+  run after the day's first board and its afternoon slot at the first run at or after
+  17:00, searching the scored offers `prophecize` left in
+  `data/runtime/ledger_pool.parquet` rather than scoring the board again.
+
+  `prophecize` and `vigil` both fire at `:20` during peak hours.
+  vigil does not queue behind prophecize: it fetches on time, and while
   the archive is held its captures wait in `close_line_captures.json` for a
   later tick (docs/OPERATIONS.md, couplings).
 
@@ -378,7 +387,7 @@ The old single-file modules no longer exist. Use these paths:
 | `Archive`, `Scrape`, `fused_loc`, `get_ev`, config dicts | `sportstradamus.helpers` |
 | `meditate` CLI, `report`, `correlate` | `sportstradamus.training` |
 | `train_market` | `sportstradamus.training.pipeline` |
-| `main` (prophecize) CLI, `process_offers`, `score_platforms`, `find_correlation` | `sportstradamus.prediction.cli`, `.scoring`, `.correlation` (the package `__init__` re-exports nothing) |
+| `main` (prophecize) CLI, `process_offers`, `score_platform`, `find_correlation` | `sportstradamus.prediction.cli`, `.scoring`, `.correlation` (the package `__init__` re-exports nothing) |
 | `model_prob`, `score_league` (the model pillar: LightGBMLSS serving) | `sportstradamus.model.model_prob`, `sportstradamus.model.serve` |
 | `stamp`, `legs`, `update`, `fill_history`, `refit_due`, `prewarm`, `LEAGUES` (the simulation pillar: `Sim Prob` and `Sim Mean` off each game's 10,000 simulated box scores, and the values behind them; the NFL so far; `monitor.replay_finished` and `health.check` are its nightly health check, [docs/simulation.md](docs/simulation.md)) | `sportstradamus.simulation` |
 | `is_line`, `same_subject`, `lines_allowed` (team, matchup and game lines in the entry search) | `sportstradamus.prediction.team_legs` |
@@ -412,9 +421,10 @@ Full per-submodule breakdown is in docs/ARCHITECTURE.md §Package Map.
 3. **Training** (`training/`): `train_market` in `training/pipeline.py` builds feature
    matrices per market, tunes LightGBMLSS with Optuna, calibrates against bookmaker
    lines, and writes model pickles.
-4. **Prediction** (`prediction/`): `scoring.score_platforms` scores each app, then reprices
-   them together; an app or curve that fails is logged, and the run publishes the rest and
-   exits 1 so Healthchecks alerts. `process_offers` sends a league's player lines to the
+4. **Prediction** (`prediction/`): `prophecize` scores each app in its own stage
+   (`scoring.score_platform`), then reprices them together; an app or curve that fails is
+   logged and named in the job's alert, and the run publishes the rest and exits 1.
+   `process_offers` sends a league's player lines to the
    model pillar (`model/serve.score_league` → `model_prob`) and its team, matchup and game
    lines to `score_team_offers` (the pricer's seam); `blend/ev_stamp.stamp_records` adds the
    consensus and simulation pillars and the fit's `Fit Prob` / `EV`, then
@@ -446,9 +456,8 @@ accumulate in in-memory buffers (`_pending_odds`, `_pending_lines`, `_pending_la
 latest. Public methods: `get_ev`, `get_line` (sportsbook consensus line),
 `get_reference_line` (that, else the entry's line of record), `get_composite_under_prob`,
 `get_moneyline`, `get_total`, `get_team_market`, `get_team_market_map`, `get_team_quotes`,
-`get_line_history`,
-`get_book_line_histories`, `get_ladder_rungs`, `get_ladder_dates`, `get_pregame_rungs`, `get_ev_history`,
-`get_movement`, `get_training_book_quotes`,
+`get_book_line_histories`, `get_ladder_rungs`, `get_ladder_dates`, `get_pregame_rungs`,
+`get_training_book_quotes`,
 `get_training_quote_inputs`, `get_ev_line_inputs`, `to_pandas`, `add_dfs`, `add_ladder`,
 `merge_player_books`, `set_team_books`, `write`.
 
@@ -482,7 +491,7 @@ matrix keeps every column either way. `feature_filter.json` also ships the
 `Common`/`Always` buckets; `Filtered` is gone.
 `training/shap.py:compute_market_importance` runs after each cell trains, writing
 per-cell |SHAP| + corr to `feature_importances.csv` / `feature_correlations.csv` for
-drift monitoring only — those CSVs no longer drive selection.
+drift monitoring and the board detail's top features — those CSVs no longer drive selection.
 
 ### Training stats (`data/training/model_stats.parquet` + `.csv` mirror)
 

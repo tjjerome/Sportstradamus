@@ -41,8 +41,9 @@ Sportstradamus/
 │       │   ├── __init__.py      # re-exports get_ud, get_sleeper
 │       │   ├── underdog.py      # Underdog: props, team/game markets, alternate lines
 │       │   └── sleeper.py       # Sleeper props
-│       ├── moneylines.py        # Odds API ingest (confer command)
+│       ├── moneylines.py        # Odds API ingest (confer and vigil commands)
 │       ├── nightly.py           # reflect command (prediction resolution)
+│       ├── upkeep.py            # reflect's last stages: odds backfill, collectors, monthly jobs
 │       ├── analysis.py          # outcome resolution for reflect, profit-sim precompute, scoring rules
 │       ├── clv.py               # closing-line-value computation
 │       ├── skew_normal.py       # custom LightGBMLSS distributions, with
@@ -77,6 +78,7 @@ Sportstradamus/
 | `combined_markets.py` | Scrambled-Sobol NORTA kernel (`ComboComponent`, `combo_sum_quote`) that combines weighted component marginals into one combo-market predictive under a same-player residual correlation |
 | `io.py` | Atomic parquet/JSON IO and schema converters for the data hot path (history, parlay history, model pickles); `newest_capture`, a capture table's newest poll no later than a moment |
 | `locks.py` | Advisory file locks serializing the long-running jobs that share one checkout |
+| `stages.py` | `Stages`, a cron job's named stages: a stage that raises is logged and recorded, the stages after it still run, one whose `needs` failed is skipped, an `optional` one is skipped past the job's deadline (`SPORTSTRADAMUS_JOB_DEADLINE`, set by `scripts/run_job.sh`), and `run_due` runs a weekly or monthly stage once per date. Each stage prints one `STAGE` line to the job log, which `scripts/stage_summary.sh` reads into the Healthchecks ping |
 | `logging.py` | Structured JSON logging for CLI entry points (`get_logger`) |
 | `market_display.py` | Market slug → human display name |
 | `parlay_modifiers.py` | Expected-vs-actual quote reconciliation for pick'em correlation modifiers |
@@ -104,8 +106,8 @@ Sportstradamus/
 | `game_starts.py` | Each league's game start times by gamelog game id (`data/leagues/<league>/game_starts.parquet`; fetches only missing games: ScheduleLeagueV2 for NBA/WNBA, api-web for NHL, statsapi for MLB, nflverse for NFL); `read_times` gives each training row its book-quote read, its start minus `TRAINING_LOOKBACK` (1 h), or 12:00 UTC on the game date when no start is listed |
 | `pair_links.py` | What two players' play shares in a game, read off its play-by-play (`data/leagues/<league>/pair_links.parquet`; one request a game the store lacks since 2025-10-01, newest first, under a 300 s budget): the NBA's passes by passer and scorer (`PlayByPlayV3`) and the NHL's goals two teammates both earned a point on off the power play (api-web). `update` runs in `reflect` and follows each league's gamelog update in `meditate`; `trailing` reads two teammates' link over their last 15 games together, which the NHL's and NBA's pair tables slope on |
 | `model_dependencies.py` | Versioned, serving-independent model dependencies for matrix reconstruction |
-| `live.py` | `load_live_leagues`: the one loader `prophecize` and `bet pickem` score through. A live league whose gamelog update raises sits the run out |
-| `__init__.py` | Re-exports the five league classes and `load_live_leagues` |
+| `live.py` | `LIVE_LEAGUES` and `load_live`, the league loading `prophecize` and the ledger's pool search share: a league that is not live is left out. `prophecize` updates each one in its own stage, and a league whose update fails sits the run out |
+| `__init__.py` | Re-exports the five league classes |
 
 ### `training/` — The `meditate` pipeline
 
@@ -141,8 +143,8 @@ Sportstradamus/
 
 | Module | What's in it |
 |---|---|
-| `cli.py` | `main` click command — loads/updates `Stats` for active leagues, scrapes DFS offers (Underdog, Sleeper), scores them and reprices both apps' off each player-market's one curve (`scoring.score_platforms`), builds each app's entries from those prices (`find_correlation`), snapshots scored offers + parlays as parquet for the dashboard, persists `history.parquet` / the `parlay_hist/` day partitions. An app, the curves or a league's gamelog update that fails sits the run out, and the run exits 1 once its snapshots are written. History records a row only when its game was still five minutes ahead as the board went out (`_recordable`): a later scoring leaves the stored row alone, and an offer first seen that late is never stored |
-| `scoring.py` | `process_offers` — the outer loop over a platform's scraped offers. A league's offers split by `Market Level`: a player's go to `model.serve.score_league`, the rest to `score_team_offers`, the seam the team-market pricer fills. Then the EV stamp, each offer priced alone; it hands back the stamped records. `score_platforms` runs it for each app, then `blend.ev_stamp.price_curves` over every app's records: an app whose scrape or scoring raises is logged and left out, and curves that fail leave each offer its own price |
+| `cli.py` | `main` click command, run as stages — loads/updates `Stats` for active leagues, scrapes and scores each app's DFS offers (Underdog, Sleeper; `scoring.score_platform`), reprices both apps' off each player-market's one curve (`blend.ev_stamp.price_curves`), builds each app's entries from those prices (`find_correlation`), snapshots scored offers + parlays as parquet for the dashboard, persists `history.parquet` / the `parlay_hist/` day partitions, and writes the scored records to `data/runtime/ledger_pool.parquet` for the ledger's search. An app, the curves or a league's gamelog update that fails sits the run out, and the run exits 1 once its snapshots are written. History records a row only when its game was still five minutes ahead as the board went out (`_recordable`): a later scoring leaves the stored row alone, and an offer first seen that late is never stored |
+| `scoring.py` | `process_offers` — the outer loop over a platform's scraped offers. A league's offers split by `Market Level`: a player's go to `model.serve.score_league`, the rest to `score_team_offers`, the seam the team-market pricer fills. Then the EV stamp, each offer priced alone; it hands back the stamped records. `score_platform` scrapes one app and runs it, the app's stage in `prophecize` |
 | `correlation.py` | `find_correlation` — pools each game's priced legs by `EV`, reads the correlation of every pair of the game's legs (from the league's pair table through `pair_correlation`), assembles Σ and builds the game's entries (calls `parlay.beam_search_parlays`) |
 | `parlay.py` | `beam_search_parlays` (the entry search: per size, the entries the fitted chances value most, each with the model's claim beside it), `GameArrays`, `GameScoringContext`, `leg_market_map` (a platform's market labels under the league's own cell keys), `resolve_leg_stat` |
 | `team_legs.py` | How a team, matchup or game line differs in the entry search: its slot (`SLOTS`, `TEAM` / `GAME` in place of a position), `MAX_GAME_LINES` (a game's lines in the pool, outside the player caps), `same_subject` (two lines of one team or game never share an entry) and `lines_allowed` (a line needs a player of each of its game's teams beside it) |
@@ -182,9 +184,9 @@ settled posted picks. Imports run `prediction` → `blend` → {`consensus`, `mo
 | Module | What's in it |
 |---|---|
 | `kelly.py` | `fractional_kelly_stake`, `joint_kelly_portfolio` (cvxpy SCS), each taking the trust weight its caller supplies (`model_shrinkage`; `NO_EVIDENCE_SHRINKAGE` is the weight for a cell with no measured skill), and the `kelly` CLI, which sizes a recommendations YAML's entries by Kelly on their fitted hit chance. cvxpy / pyyaml / tabulate are ordinary runtime dependencies imported at module top |
-| `underdog_pickem.py` | `PickemConfig`, `RecommendedEntry`, `construct_entries`, and the `bet pickem` command. Pure orchestrator — no math: it takes the entry search's rows, ranks them by their fitted `EV` and stakes none ([profit-engine.md](handoffs/profit-engine.md) §5.3). Covers Power and Flex; emits `data/recommendations/{date}_{platform}.yaml` |
+| `underdog_pickem.py` | `PickemConfig`, `RecommendedEntry`, `construct_entries`, and the `bet pickem` command. Pure orchestrator — no math: it takes the entry search's rows over the last board run's scored records (`pool_load`), ranks them by their fitted `EV` and stakes none ([profit-engine.md](handoffs/profit-engine.md) §5.3). Covers Power and Flex; emits `data/recommendations/{date}_{platform}.yaml` |
 | `_pickem_emit.py` | YAML-emit helpers split out of `underdog_pickem.py` |
-| `ledger.py` + `_ledger_*.py` | Simulated-bettor ledger: twice-daily commit orchestrator with selection, cross-game candidate, settlement, bankroll, and JSONL store layers. The policy in force is [sim-bettor-ledger.md](handoffs/sim-bettor-ledger.md) §10 |
+| `ledger.py` + `_ledger_*.py` | Simulated-bettor ledger: the twice-daily commit `confer` runs off the board run's pool (`due_slot`, `commit_slot`), with selection, cross-game candidate, settlement, bankroll, and JSONL store layers. The policy in force is [sim-bettor-ledger.md](handoffs/sim-bettor-ledger.md) §10 |
 | `profit_sim.py` | Kelly-sized profit / ROI / Sharpe / drawdown backtest |
 | `README.md` | Module-level docs: pick'em entries, the trust weight, dependencies |
 
@@ -234,9 +236,10 @@ with the pipelines use `LazyArchive` from `sportstradamus.helpers`.
 
 | Module | CLI command | What it does |
 |---|---|---|
-| `moneylines.py` | `confer` | Odds API ingest for game-level and player-prop markets: `get_moneylines`, `get_props` |
+| `moneylines.py` | `confer`, `vigil` | Odds API ingest for game-level and player-prop markets: `get_moneylines`, `get_props`; `confer` then commits a due ledger slot. `vigil` fetches the games entering their closing window |
 | `books/` | (called from `prediction/cli.py`) | Underdog (`underdog.py:get_ud` — player props, team/game markets, alternate lines) and Sleeper (`sleeper.py:get_sleeper`) scrapers. Underdog API reference: [underdog_api.md](underdog_api.md) |
 | `nightly.py` | `reflect` | Resolves predictions against results; historical parlay performance |
+| `upkeep.py` | (`reflect`'s last stages) | The odds backfill every night, then the Fantasy Points and Cleaning the Glass fetches, the gate-status PR and the headshot refresh when each is due |
 | `analysis.py` / `clv.py` | — | Outcome resolution for `reflect` (`resolve_history`, `annotate_offer_outcomes`, Kelly at the platform payout), the nightly profit-sim precompute, proper scoring rules (Brier skill, Murphy decomposition, coverage); closing-line-value computation, each row's close read as of its kickoff (`clv.commence_times`) |
 | `realized.py` | — | The one pricing truth for realized performance: settled offers the platform posted, priced at the platform payout and counted once per prop from `COUNT_ONCE_FROM` (`settled_offers`; `last_scored_lines` is that count-once mask alone, taken by the Receipts filter before it drops pushes), windows, the posted / recommended cohorts (`recommended`), the play `ev_edge`'s rule (`lower_bound_clears`), the by-side ledger and the calibration summary. Receipts, Lab › Diagnostics and `reflect` all read it |
 | `plays.py` | — | Plays: named rules that pick sides from the board, scored in money. `posted_sides` lays out both sides of every settled offer, each graded at its own payout; `play_record` is the money table (per play, league and pick kind: legs, hit rate against break-even with an anytime-valid bound, return a leg, and the exact return of the one-leg-per-game Power entries those legs could have built); `entry_record` scores the engine's own graded entries. Lane brief: [handoffs/profit-engine.md](handoffs/profit-engine.md) |
@@ -273,13 +276,13 @@ prophecize  (prediction/cli.py)
   Stats{League}.get_stats(market, offers, date)
         │
         ▼
-  prediction/scoring.score_platforms()   (a failed app or curve is logged; the run goes on, exits 1)
-    ├─ process_offers()   (each app)
-    │    ├─ model/serve.score_league()  →  model_prob.model_prob()   (player lines)
-    │    │    └─ model/feature_log.py  →  data/runtime/feature_log/  (diagnostics)
-    │    ├─ score_team_offers()   (team, matchup and game lines: the pricer's seam)
-    │    └─ blend/ev_stamp.stamp_records()   (book_stamp, simulation.stamp, live_fit.score, fit_curve.shares)
-    └─ blend/ev_stamp.price_curves()   (every app's records at once: fit_curve.stamp, live_fit.picks)
+  prediction/scoring.score_platform()   (one stage per app: a failed app is logged; the run goes on, exits 1)
+    └─ process_offers()
+         ├─ model/serve.score_league()  →  model_prob.model_prob()   (player lines)
+         │    └─ model/feature_log.py  →  data/runtime/feature_log/  (diagnostics)
+         ├─ score_team_offers()   (team, matchup and game lines: the pricer's seam)
+         └─ blend/ev_stamp.stamp_records()   (book_stamp, simulation.stamp, live_fit.score, fit_curve.shares)
+  blend/ev_stamp.price_curves()   (every app's records at once: fit_curve.stamp, live_fit.picks)
   prediction/correlation.find_correlation()
   prediction/parlay.beam_search_parlays()
   prediction/stories.*
@@ -287,9 +290,10 @@ prophecize  (prediction/cli.py)
         ▼
   prediction/persist.py  →  parquet snapshots the dashboard reads
   history.parquet / parlay_hist/ day partitions
+  helpers/io.write_ledger_pool()  →  data/runtime/ledger_pool.parquet   (the ledger's candidates)
 
 sportstradamus bet pickem  (strategies/underdog_pickem.py)
-  strategies/underdog_pickem.live_load()   (both apps: scoring.score_platforms)
+  strategies/underdog_pickem.pool_load()   (both apps' records off the last board run's ledger_pool.parquet)
   prediction/correlation.find_correlation(contest_variant=...)
   strategies/_pickem_emit.rank_and_dedupe()   (by fitted EV; no stake)
         │

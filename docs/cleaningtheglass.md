@@ -98,10 +98,11 @@ sportstradamus fetch ctg run --only player_stats
 sportstradamus fetch ctg verify
 ```
 
-## Weekly cron
+## Weekly run
 
-The schedule, and why it sits where it does, live in [OPERATIONS.md](OPERATIONS.md). Set
-`HEALTHCHECK_URL_CTG_FETCH` so an expired cookie alerts immediately.
+The nightly `reflect` runs `fetch ctg run` as its `ctg fetch` stage, due Mondays November
+through April; why it sits there lives in [OPERATIONS.md](OPERATIONS.md). An expired cookie
+fails the stage, which `reflect`'s Healthchecks ping names, and the next night tries again.
 
 ## When the run fails
 

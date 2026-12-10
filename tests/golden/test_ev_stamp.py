@@ -1,7 +1,6 @@
 """The EV stamp on scored records: the books' price at each offer's own line, the fit's EV, then
 the one curve of each player-market that reprices its offers."""
 
-import copy
 import logging
 from itertools import permutations
 
@@ -492,88 +491,6 @@ def test_process_offers_leaves_a_platform_with_no_records_alone(monkeypatch):
     assert offers.empty and parlays.empty
     # The search's empty frame still names the stamp's columns, as it does every scored record's.
     assert set(EV_STAMP_COLS) <= set(offers.columns)
-
-
-def _stub_scoring(monkeypatch, scored: dict[str, list[dict]]) -> list[tuple]:
-    """Stand in for ``process_offers``, which hands back each platform's records in ``scored``,
-    and ``price_curves``; return both stand-ins' calls, in order."""
-    calls = []
-
-    def process_offers(offer_dict, book, stats, *, scored_at):
-        calls.append(("scored", book, offer_dict, stats, scored_at))
-        return scored[book]
-
-    def price_curves(records_by_platform, scored_at):
-        calls.append(("curves", dict(records_by_platform), scored_at))
-
-    monkeypatch.setattr(scoring, "process_offers", process_offers)
-    monkeypatch.setattr(scoring, "price_curves", price_curves)
-    return calls
-
-
-def test_score_platforms_prices_every_platforms_records_in_one_call_under_the_runs_stamp(
-    monkeypatch,
-):
-    scored = {"Underdog": [_record("Ann", "Over")], "Sleeper": [_record("Bob", "Under")]}
-    calls = _stub_scoring(monkeypatch, scored)
-    offer = {"Market Level": "player"}
-    underdog, sleeper = {"NHL": {"Shots": [offer]}}, {"NHL": {"shots": [offer]}}
-    stats = {"NHL": object()}
-
-    records, failed = scoring.score_platforms(
-        {"Underdog": lambda: underdog, "Sleeper": lambda: sleeper}, stats, scored_at=SCORED_AT
-    )
-
-    assert failed == []
-    assert records == scored
-    assert calls == [
-        ("scored", "Underdog", underdog, stats, SCORED_AT),
-        ("scored", "Sleeper", sleeper, stats, SCORED_AT),
-        ("curves", scored, SCORED_AT),
-    ]
-
-
-def test_score_platforms_leaves_out_a_platform_that_fails_and_prices_the_rest(monkeypatch, caplog):
-    scored = {"Sleeper": [_record("Bob", "Under")]}
-    calls = _stub_scoring(monkeypatch, scored)
-    stalled = TimeoutError("Underdog feed stalled")
-
-    def stalled_feed():
-        raise stalled
-
-    with caplog.at_level(logging.ERROR, logger="log"):
-        records, failed = scoring.score_platforms(
-            {"Underdog": stalled_feed, "Sleeper": dict}, {}, scored_at=SCORED_AT
-        )
-
-    assert failed == ["Underdog"]
-    assert records == scored
-    assert calls == [("scored", "Sleeper", {}, {}, SCORED_AT), ("curves", scored, SCORED_AT)]
-    (logged,) = caplog.records
-    assert "Underdog" in logged.getMessage()
-    assert logged.exc_info[1] is stalled
-
-
-def test_score_platforms_keeps_every_offers_own_price_when_the_curves_fail(monkeypatch, caplog):
-    scored = {"Underdog": [_record("Ann", "Over")], "Sleeper": [_record("Bob", "Under")]}
-    as_scored = copy.deepcopy(scored)
-    _stub_scoring(monkeypatch, scored)
-    no_curve = RuntimeError("no curve")
-
-    def broken(records_by_platform, scored_at):
-        raise no_curve
-
-    monkeypatch.setattr(scoring, "price_curves", broken)
-
-    with caplog.at_level(logging.ERROR, logger="log"):
-        records, failed = scoring.score_platforms(
-            {"Underdog": dict, "Sleeper": dict}, {}, scored_at=SCORED_AT
-        )
-
-    assert failed == ["fit curves"]
-    assert records == as_scored
-    (logged,) = caplog.records
-    assert logged.exc_info[1] is no_curve
 
 
 def test_find_correlation_carries_the_stamp_and_builds_entries_from_it(monkeypatch):

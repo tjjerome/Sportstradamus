@@ -17,7 +17,7 @@ from sportstradamus.strategies.underdog_pickem import (
     RecommendedEntry,
     construct_entries,
 )
-from tests.golden.test_ledger_cross_platform import _live_load
+from tests.golden.test_ledger_cross_platform import _pool_load
 
 
 def _canonical_leg(player, *, market, league, game, platform="Underdog"):
@@ -82,11 +82,12 @@ def _parlay(
 # --- parlay candidate pool ----------------------------------------------------
 
 
-def test_every_scored_record_reaches_each_variants_search(monkeypatch):
+def test_every_scored_record_reaches_each_variants_search(monkeypatch, tmp_path):
     """No leg gate: a leg the old gate dropped for its read, its book or their gap still
     seeds entries, as on the board, and the rank chooses among them."""
     legs = pd.DataFrame(
         {
+            "League": "NBA",
             "Player": ["Edge", "Weak Read", "No Book", "Far From Book"],
             "Win Prob": [0.56, 0.51, 0.58, 0.70],
             "Market Prob": [0.54, 0.505, float("nan"), 0.55],
@@ -95,10 +96,10 @@ def test_every_scored_record_reaches_each_variants_search(monkeypatch):
     ).to_dict("records")
     log: dict[str, list] = {}
 
-    _live_load(monkeypatch, dict.fromkeys(("Underdog", "Sleeper"), legs), log)
+    _pool_load(monkeypatch, tmp_path, dict.fromkeys(("Underdog", "Sleeper"), legs), log)
 
     everyone = ["Edge", "Weak Read", "No Book", "Far From Book"]
-    searched = {(platform, variant): records for platform, variant, records in log["searched"]}
+    searched = {(platform, variant): records for platform, variant, records, _ in log["searched"]}
     assert {key: [leg["Player"] for leg in records] for key, records in searched.items()} == {
         (platform, variant): everyone
         for platform in ("Underdog", "Sleeper")
@@ -106,33 +107,26 @@ def test_every_scored_record_reaches_each_variants_search(monkeypatch):
     }
 
 
-def test_an_empty_board_gets_an_empty_parlay_frame_per_variant(monkeypatch):
+def test_a_pool_without_offers_builds_no_board_and_names_no_failure(monkeypatch, tmp_path):
+    from sportstradamus.helpers import io as helpers_io
     from sportstradamus.strategies import underdog_pickem as up
 
-    # Neither app posts a line: the scoring, the search and the entry build run for real on it.
-    monkeypatch.setattr("sportstradamus.books.get_ud", dict)
-    monkeypatch.setattr("sportstradamus.books.get_sleeper", dict)
-    cfg = PickemConfig(contest_variants=("power", "flex"))
+    # Neither app posted a line on the board run: the pool and its search run for real on it.
+    monkeypatch.setattr(helpers_io, "LEDGER_POOL_PATH", tmp_path / "ledger_pool.parquet")
+    helpers_io.write_ledger_pool({"Underdog": [], "Sleeper": []})
 
-    boards, failed = up.live_load(cfg, {})
+    boards, failed = up.pool_load(PickemConfig(contest_variants=("power", "flex")))
 
     # An empty slate is no failure: the ledger job must not alert on one.
+    assert boards == {}
     assert failed == []
-    assert list(boards) == ["Underdog", "Sleeper"]
-    for parlay_dfs, offers_df in boards.values():
-        assert set(parlay_dfs) == {"power", "flex"}
-        assert all(df.empty for df in parlay_dfs.values())
-        assert offers_df.empty
-    assert construct_entries(cfg, parlay_dfs=boards["Underdog"][0]) == []
 
 
 def _only_underdog_loaded(monkeypatch, parlay_dfs: dict[str, pd.DataFrame]) -> None:
-    """Fake the league load and ``live_load``: Underdog's board holds ``parlay_dfs``, and
-    Sleeper's scrape failed."""
-    monkeypatch.setattr("sportstradamus.stats.load_live_leagues", lambda: ({}, []))
+    """Fake ``pool_load``: Underdog's board holds ``parlay_dfs``, and Sleeper's search failed."""
     monkeypatch.setattr(
-        "sportstradamus.strategies.underdog_pickem.live_load",
-        lambda config, stats: ({"Underdog": (parlay_dfs, pd.DataFrame())}, ["Sleeper"]),
+        "sportstradamus.strategies.underdog_pickem.pool_load",
+        lambda config: ({"Underdog": (parlay_dfs, pd.DataFrame())}, ["Sleeper"]),
     )
 
 

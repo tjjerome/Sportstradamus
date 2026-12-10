@@ -127,10 +127,12 @@ def test_reflect_stores_the_nights_games_then_replays_refits_pre_warms_and_says_
         "_precompute_play_record",
         "_refit_book_consensus",
         "_precompute_pillar_scores",
+        "run_upkeep",
     ):
         monkeypatch.setattr(nightly, step, MagicMock(return_value=0))
-    monkeypatch.setattr(nightly, "_load_league_stats", lambda league, skip_update: stats)
-    monkeypatch.setattr(nightly, "_resolve_and_clv_history", lambda stats: (history, 0))
+    monkeypatch.setattr(nightly, "_load_league_stats", lambda stages, league, skip_update: stats)
+    monkeypatch.setattr(nightly, "_grade_history", lambda stats: (history, 0))
+    monkeypatch.setattr(nightly, "_close_history", lambda history: history)
     monkeypatch.setattr(nightly, "_compute_live_metrics", lambda history: pd.DataFrame())
     monkeypatch.setattr(nightly, "fold_overlay", lambda: {"pairs": 0, "rakes": 0})
     monkeypatch.setattr(nightly, "Archive", lambda: "the archive")

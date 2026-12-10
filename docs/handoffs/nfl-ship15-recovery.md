@@ -309,7 +309,7 @@ weight on both cells (honest-receipts decision 70), on a sample thin enough to m
 retrain.
 
 1. The deep evidence is two seasons of Odds API history, and it exists: a one-date probe of the 2024
-   opener returned both markets with real cross-book spread. The `odds-backfill` job buys it from
+   opener returned both markets with real cross-book spread. `reflect`'s `odds backfill` stage buys it from
    each credit cycle's leftover, newest date first (section 6, decision 3). It is honest evidence,
    not a pass ticket: it can hold either cell withheld.
 2. The job writes prod's archive. Before a retrain that should see the new quotes, pull prod's
@@ -399,7 +399,7 @@ on every board and need nothing. Interceptions is the owner's lowest-priority ce
    spread. Filling 2024-09-05 to 2026-10-04 — the 2024 and 2025 seasons and the first four weeks
    of 2026 — is about 140 game dates and about 12,700 credits (one events call plus 20 a game).
 
-   The `odds-backfill` cron job (schedule, flags and couplings:
+   `reflect`'s `odds backfill` stage (schedule, pull and couplings:
    [docs/OPERATIONS.md](../OPERATIONS.md)) runs `backfill_historical_odds` on prod, newest date
    first and in leftover-only mode. It pays with `odds_api_plus` because the default
    `odds_api_max` key answers HTTP 401, seeds its dates from other markets because the combos

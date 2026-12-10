@@ -51,14 +51,18 @@ If command output contradicts brief prose, the output wins — fix in place
 git fetch origin && git log --oneline origin/devel -3
 ls data/recommendations/ 2>/dev/null | tail -3   # `bet pickem` output present?
 ls data/ledger/ 2>/dev/null                       # prior-stage artifacts
-grep -n "ledger-commit" scripts/run_job.sh        # cron wiring state
+grep -n "due_slot" src/sportstradamus/moneylines.py  # confer's ledger stage
 sportstradamus bet pickem --help                    # CLI alive
 ```
 
-The decision-time job is `ledger-commit` (`sportstradamus bet ledger-commit
---run-slot {morning,afternoon}`), twice daily on the canonical schedule in
-[OPERATIONS.md](../OPERATIONS.md); `sportstradamus bet pickem` is not on that
-schedule. Cron edits are owner-approved.
+The decision runs are `confer`'s `ledger morning` and `ledger afternoon` stages: the
+morning slot at the first `confer` run after the day's first board, the afternoon slot at the
+first at or after 17:00 (`strategies/ledger.py:due_slot`; clock times in
+[OPERATIONS.md](../OPERATIONS.md)). Each searches the scored offers the last board left in
+`data/runtime/ledger_pool.parquet` instead of scoring the board again, and its stage fails
+when that pool is more than two hours old. `sportstradamus bet ledger-commit --run-slot
+{morning,afternoon}` commits a slot by hand; `sportstradamus bet pickem` is on no schedule.
+Cron edits are owner-approved.
 
 ### Volatile product assumptions
 
@@ -104,8 +108,8 @@ dashboard surface reads parquet snapshots only — never DuckDB (CLAUDE.md
 1. **Commit path.** `policy_v1` selects from the day's recommendations and
    appends to `data/ledger/entries/{date}.jsonl`: legs, lines, model probs,
    book devig, stake, policy version, git SHA, `committed_at`. Idempotent
-   (re-runs don't duplicate); wired as the twice-daily `ledger-commit` job
-   through `run_job.sh` (owner approves crontab lines). Acceptance: two
+   (re-runs don't duplicate); committed twice a day by `confer`'s
+   `ledger <slot>` stage (§10). Acceptance: two
    consecutive live days produce entries; re-run produces no dupes. 2 sessions.
    *If recommendations are empty on quiet days:* that's data, not failure —
    log the empty decision.
@@ -120,7 +124,7 @@ dashboard surface reads parquet snapshots only — never DuckDB (CLAUDE.md
    for ≥ 90% of settled legs. 2 sessions.
 3. **Analytics + dashboard.** New dashboard surface (parquet only): bankroll
    curve, ROI, CLV per segment, drawdown; circuit-breaker state written to a
-   small file the `ledger-commit` job reads — drawdown > 20% from peak ⇒
+   small file the ledger commit reads — drawdown > 20% from peak ⇒
    policy halves stakes, > 30% ⇒ halt new entries until owner reset (reads
    **replicate 0's** lived drawdown, never the ensemble mean — §10 Ensemble
    sizing). Reports each persona's ensemble-mean ROI/CLV/bankroll plus an
@@ -225,7 +229,7 @@ lane doesn't have. Instead, a new module in the stage-1
 `strategies/ledger.py` footprint (import-only against
 `prediction.scoring.process_offers`) builds cross-game/cross-league
 candidates directly from the day's already-scored single-leg offers — the
-same input `live_load`'s per-variant entry searches start from, upstream of
+same input `pool_load`'s per-variant entry searches start from, upstream of
 the per-game split — and treats every cross-game leg pair as independent (ρ = 0). This
 is the same fallback the current code already applies to any leg pair with
 no correlation-matrix entry, so it's a conservative extension of existing
@@ -692,6 +696,9 @@ draws, and a pool of one entry draws nothing.
 
 ## 11. Ledger (append-only, newest first, cap ~15)
 
+- 2026-12-10 · slots move into `confer` (morning: first run after the day's first board,
+  14:05 weekdays / 11:05 weekends; afternoon: first at or after 17:00) · candidates read
+  from the board's ledger pool, not rescored · policy unchanged · detail OPERATIONS.md
 - 2026-11-26 · policy_v5 · legs at `Fit Prob`, no trust cut · shared
   cross-game = board's picks · no EV floor, rank decides · flat $25 but
   kelly_growth · rank by fitted `ev` (safe: `joint_prob`) · + `ev_picks` ·

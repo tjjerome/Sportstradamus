@@ -1,16 +1,19 @@
 """Main ``prophecize`` CLI entrypoint.
 
-Orchestrates the full prediction pipeline:
+Orchestrates the full prediction pipeline as named stages (``helpers.stages``): a stage that
+raises is logged, a stage that needs it is skipped and the rest go on, and the run exits 1 at
+its end so the job alerts.
 
 1. Load and update ``Stats`` objects for active leagues
 2. Scrape DFS offers (Underdog, Sleeper), score each app's (feature extraction +
-   distributional model, then the EV stamp) and reprice both apps' offers off each
-   player-market's one curve (:func:`score_platforms`)
+   distributional model, then the EV stamp: :func:`score_platform`) and reprice both apps'
+   offers off each player-market's one curve (``price_curves``)
 3. Build each app's entries from those prices (:func:`find_correlation`)
-4. Snapshot scored offers + parlays as parquet for the Streamlit dashboard
+4. Snapshot scored offers + parlays as parquet for the Streamlit dashboard, and the new
+   parlays to the ``data/runtime/parlay_hist/`` day partitions
 5. Persist a rolling year of predictions to ``data/runtime/history.parquet``, a row only
-   while its game is still ahead of the board (:func:`_recordable`), and the new parlays
-   to the ``data/runtime/parlay_hist/`` day partitions
+   while its game is still ahead of the board (:func:`_recordable`)
+6. Write the scored records the searches read to ``data/runtime/ledger_pool.parquet``
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from sportstradamus import clv, data, simulation
+from sportstradamus.blend.ev_stamp import price_curves
 from sportstradamus.books import get_sleeper, get_ud
 from sportstradamus.collectors.injury_capture import capture_injuries
 from sportstradamus.collectors.lineup_capture import capture_lineups
@@ -47,7 +51,9 @@ from sportstradamus.helpers.io import (
     trim_parlay_hist,
     upsert_parlay_hist,
     write_history,
+    write_ledger_pool,
 )
+from sportstradamus.helpers.stages import Stages
 from sportstradamus.history_schema import HISTORY_COLS, PREDICTION_KEY
 from sportstradamus.model.feature_log import prune_feature_log
 from sportstradamus.prediction.correlation import find_correlation
@@ -61,7 +67,7 @@ from sportstradamus.prediction.persist import (
     write_current_sim_legs,
     write_line_movement,
 )
-from sportstradamus.prediction.scoring import score_platforms
+from sportstradamus.prediction.scoring import score_platform
 from sportstradamus.prediction.stories import (
     attach_offer_why,
     attach_parlay_theses,
@@ -72,7 +78,7 @@ from sportstradamus.prediction.stories.details import build_offer_details
 from sportstradamus.prediction.stories.lead import attach_prominence
 from sportstradamus.prediction.stories.lineup import attach_lineup_columns
 from sportstradamus.spiderLogger import logger
-from sportstradamus.stats import load_live_leagues
+from sportstradamus.stats.live import LIVE_LEAGUES, load_live
 
 pd.set_option("mode.chained_assignment", None)
 pd.set_option("future.no_silent_downcasting", True)
@@ -159,8 +165,6 @@ def snapshot_line_movement(offers: pd.DataFrame) -> pd.DataFrame:
     Reads the ladder — every rung the offers' own platforms posted on every poll,
     each with its price — folds it into one row per offer (main line, fair line,
     change log; see ``build_line_movement``), and writes the dashboard snapshot.
-    Shared with the standalone ``export-line-movement`` refresh so both scan the
-    archive the same way.
 
     Must run after ``archive.write()``: rungs staged this run stay invisible to
     reads until that flush, so an earlier snapshot misses the run's own poll and
@@ -243,11 +247,9 @@ def _stamp_alt_line(offers: pd.DataFrame) -> pd.DataFrame:
 @line_profiler.profile
 def main(progress, contest_variant, log_level):
     """Run the full prediction pipeline and write parquet snapshots for the dashboard."""
-    # style: allow-complexity — prophecize entrypoint: a flat top-level pipeline
-    # (per-league load/update, both apps' scoring and curves, per-platform search,
-    # snapshot + history persistence). The residual CC is sequential stages
-    # and per-platform guards, not nested logic; decomposing it would only scatter
-    # the pipeline.
+    # style: allow-complexity — prophecize entrypoint: the job's stages in their order, the
+    # per-league and per-platform loops among them, and the guards on what a failed stage
+    # left behind. Kept together so the stages read as the one list the job's alert names.
     cli_log = get_logger("prophecize")
     cli_log.setLevel(log_level)
     cli_log.info(
@@ -259,61 +261,152 @@ def main(progress, contest_variant, log_level):
     # leg joins the archive state and the captures its own run saw, which is what
     # point-in-time research needs.
     scored_at = pd.Timestamp.now("UTC").tz_localize(None)
+    stages = Stages("prophecize")
 
-    stats, updates_failed = load_live_leagues()
-    capture_lineups(stats, scored_at)
-    capture_weather(stats, scored_at)
-    capture_injuries(scored_at)
+    stats = {}
+    for league, cls in LIVE_LEAGUES:
+        struct = stages.run(f"load {league}", load_live, league, cls)
+        if struct is None:
+            continue
+        stages.run(f"update {league}", struct.update)
+        # Not scored on its cached gamelog, which lacks the day's schedule (stats.live).
+        if f"update {league}" not in stages.failed:
+            stats[league] = struct
+    stages.run("captures", _capture, stats, scored_at, optional=True)
+
+    loaders = {
+        "Underdog": partial(get_ud, capture_dir=UNDERDOG_CAPTURE_DIR, scored_at=scored_at),
+        "Sleeper": get_sleeper,
+    }
+    records = {}
+    for platform, load in loaders.items():
+        scored = stages.run(
+            f"score {platform}", score_platform, load, platform, stats, scored_at=scored_at
+        )
+        if scored is not None:
+            records[platform] = scored
+    if records:
+        # Before either search: each app's entries are priced off curves drawn over both apps'
+        # lines. The searches do not need this stage: price_curves raises before it changes a
+        # record, so a failure leaves each offer the price its own stamp gave it.
+        stages.run("fit curves", price_curves, records, scored_at)
 
     all_offers: list[pd.DataFrame] = []
     parlay_df = pd.DataFrame()
     platforms_run: list[str] = []
     corr_sink: list[dict] = []
     story_sink: list = []
+    for platform in loaders:
+        built = stages.run(
+            f"entries {platform}",
+            _build_entries,
+            records.get(platform),
+            stats,
+            platform,
+            contest_variant,
+            needs=[f"score {platform}"],
+        )
+        # Merged only from a search that finished, so a raise mid-search cannot leave this
+        # platform's parlays or corr slices in state the snapshot publishes without its offers.
+        if built is None:
+            continue
+        offers, parlays, corr, stories = built
+        parlay_df = pd.concat([parlay_df, parlays])
+        all_offers.append(offers)
+        platforms_run.append(platform)
+        corr_sink.extend(corr)
+        story_sink.extend(stories)
 
-    loaders = {
-        "Underdog": partial(get_ud, capture_dir=UNDERDOG_CAPTURE_DIR, scored_at=scored_at),
-        "Sleeper": get_sleeper,
-    }
-    # Before either search: each app's entries are priced off curves drawn over both apps' lines.
-    records, failed = score_platforms(loaders, stats, scored_at=scored_at)
+    # With no platform scored there is no board to publish: the last one stays up.
+    published = None
+    if records:
+        published = stages.run(
+            "publish",
+            _publish,
+            all_offers,
+            parlay_df,
+            platforms_run,
+            corr_sink,
+            story_sink,
+            stats,
+            scored_at,
+            contest_variant,
+        )
+    # Needs nothing: the DFS lines this run staged are archived whatever became of its board.
+    stages.run("archive write", archive.write)
+    if records:
+        snapshot_offers, published_at = published or (None, None)
+        # After the flush, or the snapshot misses the ladder rungs this run just staged.
+        stages.run(
+            "line movement",
+            snapshot_line_movement,
+            snapshot_offers,
+            needs=["archive write", "publish"],
+        )
+        stages.run(
+            "history",
+            _record_history,
+            all_offers,
+            snapshot_offers,
+            scored_at,
+            published_at,
+            needs=["publish"],
+        )
+        stages.run("ledger pool", write_ledger_pool, records)
+    stages.run("prune feature log", prune_feature_log, optional=True)
+    stages.finish()
+    logger.info("Success!")
 
-    # Each platform searches into its own sinks and only merges them into the shared
-    # ones from ``else``, so a raise mid-search cannot leave that platform's parlays
-    # or corr slices in state the snapshot then publishes without its offers. One that
-    # fails here still shaped the other's curves above; the run exits non-zero.
-    for platform, priced in records.items():
-        corr, stories = [], []
-        try:
-            offers, parlays = find_correlation(
-                priced,
-                stats,
-                platform,
-                contest_variant=contest_variant,
-                corr_sink=corr,
-                story_sink=stories,
-            )
-            offers = _name_markets(offers, platform)
-            if platform == "Underdog":
-                # model_prob pre-multiplied Boost by UNDERDOG_BOOST_BASELINE so that
-                # ``Model = Model P * Boost`` is per-$1 EV. The persisted snapshot
-                # (current_offers.parquet, history.parquet) is consumed downstream
-                # (dashboard display, nightly profit-sim) as the raw UD promo
-                # multiplier, so divide the baseline back out here. Matches what the
-                # user sees on Underdog (1.00 = no promo, 1.05 = 5% promo). Sleeper's
-                # Boost is already its raw multiplier.
-                offers["Boost"] = offers["Boost"] / UNDERDOG_BOOST_BASELINE
-            offers["Platform"] = platform
-        except Exception:
-            logger.exception(f"Failed to build {platform}'s entries")
-            failed.append(platform)
-        else:
-            parlay_df = pd.concat([parlay_df, parlays])
-            all_offers.append(offers)
-            platforms_run.append(platform)
-            corr_sink.extend(corr)
-            story_sink.extend(stories)
 
+def _capture(stats: dict, scored_at: pd.Timestamp) -> None:
+    capture_lineups(stats, scored_at)
+    capture_weather(stats, scored_at)
+    capture_injuries(scored_at)
+
+
+def _build_entries(
+    priced: list[dict], stats: dict, platform: str, contest_variant: str
+) -> tuple[pd.DataFrame, pd.DataFrame, list[dict], list]:
+    """One platform's entries off its priced records: its offers, parlays, corr slices, stories."""
+    corr, stories = [], []
+    offers, parlays = find_correlation(
+        priced,
+        stats,
+        platform,
+        contest_variant=contest_variant,
+        corr_sink=corr,
+        story_sink=stories,
+    )
+    offers = _name_markets(offers, platform)
+    if platform == "Underdog":
+        # model_prob pre-multiplied Boost by UNDERDOG_BOOST_BASELINE so that
+        # ``Model = Model P * Boost`` is per-$1 EV. The persisted snapshot
+        # (current_offers.parquet, history.parquet) is consumed downstream
+        # (dashboard display, nightly profit-sim) as the raw UD promo
+        # multiplier, so divide the baseline back out here. Matches what the
+        # user sees on Underdog (1.00 = no promo, 1.05 = 5% promo). Sleeper's
+        # Boost is already its raw multiplier.
+        offers["Boost"] = offers["Boost"] / UNDERDOG_BOOST_BASELINE
+    offers["Platform"] = platform
+    return offers, parlays, corr, stories
+
+
+def _publish(
+    all_offers: list[pd.DataFrame],
+    parlay_df: pd.DataFrame,
+    platforms_run: list[str],
+    corr_sink: list[dict],
+    story_sink: list,
+    stats: dict,
+    scored_at: pd.Timestamp,
+    contest_variant: str,
+) -> tuple[pd.DataFrame, pd.Timestamp]:
+    """Write the board's snapshots and the parlay history.
+
+    Returns:
+        ``(snapshot_offers, published_at)``: the board's offers, their archive lines read,
+        and when the board went out.
+    """
     snapshot_offers = pd.concat(all_offers) if all_offers else pd.DataFrame()
     if not parlay_df.empty:
         parlay_df.sort_values("EV", ascending=False, inplace=True)
@@ -325,40 +418,7 @@ def main(progress, contest_variant, log_level):
         parlay_df[["Legs Resolved", "Misses", "Profit"]] = np.nan
 
     if not snapshot_offers.empty:
-        # Re-read letting a miss stay NaN, unlike the feature path's 0.5 / league-total
-        # default (needed there for train/serve parity). The game-context classifier
-        # must tell "unquoted game" from a real pick'em -- a defaulted 0.5 here hid a
-        # whole league going unfetched.
-        team_keys = ["League", "Date", "Team"]
-        for column, market in (("O/U", "Totals"), ("Moneyline", "Moneyline")):
-            if column not in snapshot_offers.columns:
-                continue
-            quotes = {
-                (league, date, team): archive.get_team_market(league, market, date, team)
-                for league, date, team in snapshot_offers[team_keys]
-                .drop_duplicates()
-                .itertuples(index=False, name=None)
-            }
-            snapshot_offers[column] = [
-                quotes[key] for key in snapshot_offers[team_keys].itertuples(index=False, name=None)
-            ]
-
-        key_cols = ["League", "Market", "Date", "Player"]
-        # The archive files a row under its own market key, not the board's label
-        # (an NHL board says AST where the archive says assists). A label missing from
-        # its platform's stat_map arrives NaN: it has no key, so it reads no line.
-        archive_keys = [
-            (league, archive_market(league, market), date, player)
-            for league, market, date, player in snapshot_offers[key_cols]
-            .fillna({"Market": ""})
-            .itertuples(index=False, name=None)
-        ]
-        consensus = {key: archive.get_line(*key) for key in set(archive_keys)}
-        reference = {
-            key: line or archive.get_reference_line(*key) for key, line in consensus.items()
-        }
-        snapshot_offers["Consensus Line"] = [consensus[key] or np.nan for key in archive_keys]
-        snapshot_offers["Reference Line"] = [reference[key] or np.nan for key in archive_keys]
+        snapshot_offers = _attach_archive_lines(snapshot_offers)
 
     snapshot_offers = attach_lineup_columns(snapshot_offers, stats)
     snapshot_offers = attach_prominence(snapshot_offers)
@@ -391,10 +451,52 @@ def main(progress, contest_variant, log_level):
     # Outside the empty check: a stretch of slates that build no parlays must not
     # stop retention, or the history grows past the window unnoticed.
     trim_parlay_hist(_HISTORY_RETENTION_DAYS)
+    return snapshot_offers, published_at
 
-    archive.write()
-    # After the flush, or the snapshot misses the ladder rungs this run just staged.
-    snapshot_line_movement(snapshot_offers)
+
+def _attach_archive_lines(snapshot_offers: pd.DataFrame) -> pd.DataFrame:
+    """Read each offer's team quotes (``O/U``, ``Moneyline``) and lines back off the archive."""
+    # Re-read letting a miss stay NaN, unlike the feature path's 0.5 / league-total
+    # default (needed there for train/serve parity). The game-context classifier
+    # must tell "unquoted game" from a real pick'em -- a defaulted 0.5 here hid a
+    # whole league going unfetched.
+    team_keys = ["League", "Date", "Team"]
+    for column, market in (("O/U", "Totals"), ("Moneyline", "Moneyline")):
+        if column not in snapshot_offers.columns:
+            continue
+        quotes = {
+            (league, date, team): archive.get_team_market(league, market, date, team)
+            for league, date, team in snapshot_offers[team_keys]
+            .drop_duplicates()
+            .itertuples(index=False, name=None)
+        }
+        snapshot_offers[column] = [
+            quotes[key] for key in snapshot_offers[team_keys].itertuples(index=False, name=None)
+        ]
+
+    key_cols = ["League", "Market", "Date", "Player"]
+    # The archive files a row under its own market key, not the board's label
+    # (an NHL board says AST where the archive says assists). A label missing from
+    # its platform's stat_map arrives NaN: it has no key, so it reads no line.
+    archive_keys = [
+        (league, archive_market(league, market), date, player)
+        for league, market, date, player in snapshot_offers[key_cols]
+        .fillna({"Market": ""})
+        .itertuples(index=False, name=None)
+    ]
+    consensus = {key: archive.get_line(*key) for key in set(archive_keys)}
+    reference = {key: line or archive.get_reference_line(*key) for key, line in consensus.items()}
+    snapshot_offers["Consensus Line"] = [consensus[key] or np.nan for key in archive_keys]
+    snapshot_offers["Reference Line"] = [reference[key] or np.nan for key in archive_keys]
+    return snapshot_offers
+
+
+def _record_history(
+    all_offers: list[pd.DataFrame],
+    snapshot_offers: pd.DataFrame,
+    scored_at: pd.Timestamp,
+    published_at: pd.Timestamp,
+) -> None:
     logger.info("Checking historical predictions")
 
     history = read_history()
@@ -444,21 +546,6 @@ def main(progress, contest_variant, log_level):
         <= gameDates
     ]
     write_history(history)
-    # Last, so a prune that raises costs the run no capture or snapshot.
-    prune_feature_log()
-
-    # Non-zero only after every capture and snapshot has landed: run_job.sh pings
-    # Healthchecks /fail on the exit code, and a swallowed platform that exits 0
-    # is how Underdog went dark for four days without an alert. A league that sat
-    # the run out on a failed gamelog update alerts the same way, as do curves that
-    # failed and left every offer its own price.
-    if updates_failed:
-        logger.error("gamelog updates failed: %s", ", ".join(updates_failed))
-    if failed:
-        logger.error("failed this run: %s", ", ".join(failed))
-    if updates_failed or failed:
-        raise SystemExit(1)
-    logger.info("Success!")
 
 
 def _recordable(

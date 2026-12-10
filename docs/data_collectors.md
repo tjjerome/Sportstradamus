@@ -202,17 +202,19 @@ matrix cache — no forced retrain, no `feature_filter.json` edit.
 
 1. **`src/sportstradamus/cli.py`** — add the source to the `fetch` group's
    `lazy_subcommands` (`"ctg": "sportstradamus.collectors.cleaningtheglass.cli:ctg_fetch"`).
-2. **`scripts/run_job.sh`** — add a `<name>-fetch)` case; the
-   `HEALTHCHECK_URL_<NAME>_FETCH` var auto-derives.
+2. **A stage, not a cron job.** A collector on a schedule runs as a stage of the job of
+   its cadence (`helpers/stages.py`): a weekly prod one is a `run_due` stage of
+   `reflect`'s upkeep, a dev-side one a stage of `meditate`. Its failure is named in
+   that job's Healthchecks ping.
 3. **`scripts/sync_to_prod.sh`** — `COLLECTOR_RELS` lists the six collector dirs
    (each source's `player_data/` and `team_data/` dir), pushed by an **additive**
    pass (never `--delete`, so prod-only siblings survive). A dir absent on dev is
    skipped. Only the models pass mirrors with `--delete`.
-4. **Cron.** FP and CTG run on prod from `run_job.sh` with a `HEALTHCHECK_URL_*`
-   set (schedule: [OPERATIONS.md](OPERATIONS.md)), and `sync_from_prod.sh` brings
-   their snapshots to the dev box. Savant is **dev-side**: run it on the dev box
-   beside the manual weekly `meditate`, then a full `scripts/sync_to_prod.sh`
-   uploads the snapshots (`--league` sends none).
+4. **Schedule.** FP and CTG run on prod as `reflect` stages (schedule:
+   [OPERATIONS.md](OPERATIONS.md)), and `sync_from_prod.sh` brings their snapshots
+   to the dev box. Savant is **dev-side**: `meditate`'s first stage on a pass with no
+   `--market` that includes MLB, then a full `scripts/sync_to_prod.sh` uploads the snapshots
+   (`--league` sends none).
 
 ## Forward capture collectors
 
@@ -401,7 +403,7 @@ on the dev box beside the weekly `meditate`, give the model build the past:
 3. **Wire consumption.** Add the join-schema constants and override the two hooks
    on the league's `Stats` subclass, delegating to `_collector_asof_features`
    (see `stats/nba.py`). Leave the schema empty until you capture real columns.
-4. **Ops + docs.** `cli.py` `fetch` entry, `run_job.sh` case, `sync_to_prod.sh`
+4. **Ops + docs.** `cli.py` `fetch` entry, a stage in the job of its cadence, `sync_to_prod.sh`
    dir and a `docs/<source>.md` cross-referencing this file, then regenerate the
    help snapshots (`REGENERATE_SNAPSHOTS=1 poetry run pytest
    tests/golden/test_cli_help.py`); the test walks the whole command tree, so

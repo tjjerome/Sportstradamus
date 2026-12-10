@@ -3,20 +3,23 @@
 Runs after games finish to:
 1. Fetch latest stats from league APIs (update)
 2. Fill in Actual column in history
-3. Fill in Close Market Prob / Market CLV / Model CLV per offer; log the CLV summary
+3. Fill in Close Market Prob / Market CLV / Model CLV per offer
 4. Resolve parlay_hist (Legs Resolved/Misses), user slips and the simulated-bettor ledger
 5. Write resolve_meta.json with last-run timestamp
 6. Compute and persist per-(league, market) live metrics (Gate 2)
 7. Persist the realized-by-side, live-gap, profit-sim and calibration summaries; fold the
    modifier overlay; write the money table
-8. Last: store the night's games for the simulation, stamp the books' same-line price and
+8. Store the night's games for the simulation, stamp the books' same-line price and
    the simulation's on history rows no scoring run stamped, write the EV fit's table,
    replay the finished games for the simulation's monitor, refit its weekly table where one
    is due, simulate the games of the days ahead, grade each pillar on the window the fit
    read and say how the simulation's health stands
+9. Last, the upkeep stages in ``upkeep.py``: the odds backfill and the collectors and
+   monthly jobs that are due
 
-Cron runs it through ``scripts/run_job.sh reflect``; the schedule is in
-``docs/OPERATIONS.md``.
+Each step is a named stage (``helpers/stages.py``): one that fails is recorded and the rest
+still run, and the job exits 1 at its end. Cron runs it through
+``scripts/run_job.sh reflect``; the schedule is in ``docs/OPERATIONS.md``.
 """
 
 import importlib.resources as pkg_resources
@@ -66,11 +69,13 @@ from sportstradamus.helpers.io import (
     write_user_slips,
 )
 from sportstradamus.helpers.parlay_modifiers import fold_overlay
+from sportstradamus.helpers.stages import Stages
 from sportstradamus.realized import calibration_summary, compute_realized_by_side, settled_offers
 from sportstradamus.simulation import health, monitor
 from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, pair_links
 from sportstradamus.strategies import _ledger_bankroll, _ledger_settlement, _ledger_store
 from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
+from sportstradamus.upkeep import run_upkeep
 
 logger = get_logger("reflect")
 
@@ -409,6 +414,13 @@ def _warn_calibration_divergence(metrics: pd.DataFrame) -> None:
         )
 
 
+def _precompute_live_metrics(history):
+    metrics = _compute_live_metrics(history)
+    _atomic_write_parquet(metrics, LIVE_METRICS_PATH)
+    logger.info(f"Live metrics: wrote {len(metrics)} rows to {LIVE_METRICS_PATH.name}")
+    _warn_calibration_divergence(metrics)
+
+
 def _precompute_profit_sim(history):
     summary = precompute_profit_sim_summary(annotate_offer_outcomes(history))
     _atomic_write_parquet(summary, PROFIT_SIM_SUMMARY_PATH)
@@ -532,6 +544,16 @@ def _refit_book_consensus(stats):
     )
 
 
+def _fold_overrides():
+    folded = fold_overlay()
+    if folded["pairs"] or folded["rakes"]:
+        logger.info(
+            "Modifier overlay: folded %d pair modifiers + %d rakes into the committed configs",
+            folded["pairs"],
+            folded["rakes"],
+        )
+
+
 @click.command()
 @click.option("--league", default=None, help="Resolve only this league (default: all).")
 @click.option(
@@ -551,89 +573,86 @@ def run(league, skip_update, history_only, log_level):
         "reflect invoked",
         extra={"league": league, "skip_update": skip_update, "history_only": history_only},
     )
-    stats = _load_league_stats(league, skip_update)
-    history, n_resolved_hist = _resolve_and_clv_history(stats)
-    n_resolved_parl = _resolve_parlays(stats, history_only)
-    n_resolved_slips = _resolve_user_slips(stats, history_only)
-    n_resolved_ledger = _resolve_ledger(stats, history_only)
-    _write_resolve_meta(
-        history, n_resolved_hist, n_resolved_parl, n_resolved_slips, n_resolved_ledger
+    stages = Stages("reflect")
+    stats = _load_league_stats(stages, league, skip_update)
+    graded = ("grade history",)
+    history, n_resolved_hist = stages.run("grade history", _grade_history, stats) or (None, None)
+    closed = stages.run("closing lines", _close_history, history, needs=graded)
+    if closed is not None:
+        history = closed
+    n_resolved_parl = stages.run("grade parlays", _resolve_parlays, stats, history_only)
+    n_resolved_slips = stages.run("grade slips", _resolve_user_slips, stats, history_only)
+    n_resolved_ledger = stages.run("settle ledger", _resolve_ledger, stats, history_only)
+    stages.run(
+        "resolve meta",
+        _write_resolve_meta,
+        history,
+        n_resolved_hist,
+        n_resolved_parl,
+        n_resolved_slips,
+        n_resolved_ledger,
+        needs=graded,
     )
-
-    metrics = _compute_live_metrics(history)
-    _atomic_write_parquet(metrics, LIVE_METRICS_PATH)
-    logger.info(f"Live metrics: wrote {len(metrics)} rows to {LIVE_METRICS_PATH.name}")
-    _warn_calibration_divergence(metrics)
-    _precompute_realized_by_side(history)
-    _precompute_live_gap(history)
-
-    _precompute_profit_sim(history)
-    _precompute_calibration(history)
-
-    folded = fold_overlay()
-    if folded["pairs"] or folded["rakes"]:
-        logger.info(
-            "Modifier overlay: folded %d pair modifiers + %d rakes into the committed configs",
-            folded["pairs"],
-            folded["rakes"],
-        )
-    # Last, newest last: a failure in one of these costs the run no older output.
-    _precompute_play_record(history)
+    stages.run("live metrics", _precompute_live_metrics, history, needs=graded)
+    stages.run("realized by side", _precompute_realized_by_side, history, needs=graded)
+    stages.run("live gap", _precompute_live_gap, history, needs=graded)
+    stages.run("profit sim", _precompute_profit_sim, history, needs=graded)
+    stages.run("calibration", _precompute_calibration, history, needs=graded)
+    stages.run("fold overrides", _fold_overrides)
+    stages.run("play record", _precompute_play_record, history, needs=graded)
     if not skip_update:
         # Ahead of the fit: its fill of history reads the games stored here.
-        simulation.update(stats)
-    recent = _precompute_live_fit(history, stats)
-    _refit_book_consensus(stats)
+        stages.run("sim update", simulation.update, stats)
+    recent = stages.run("ev fit", _precompute_live_fit, history, stats, needs=graded)
+    stages.run("book weights", _refit_book_consensus, stats)
     if not skip_update:
-        pair_links.update(stats)
+        stages.run("pair links", pair_links.update, stats)
     now = pd.Timestamp.now(tz="UTC").tz_localize(None)
-    # Ahead of the refit, so each finished game is replayed on the table that served it.
-    monitor.replay_finished(stats, history, Archive(), now)
+    # Ahead of the refit, so each finished game is replayed on the table that served it. The
+    # archive is opened inside the stage, so a refused connection fails that stage alone.
+    stages.run(
+        "sim replay",
+        lambda: monitor.replay_finished(stats, history, Archive(), now),
+        needs=graded,
+    )
     if not skip_update:
-        simulation.refit_due(stats, now)
-    simulation.prewarm(stats, Archive(), now)
-    _precompute_pillar_scores(recent)
-    logger.info(health.check(stats, now))
+        stages.run("sim refit", simulation.refit_due, stats, now)
+    stages.run("sim prewarm", lambda: simulation.prewarm(stats, Archive(), now))
+    stages.run("pillar scores", _precompute_pillar_scores, recent, needs=("ev fit",))
+    stages.run("sim health", lambda: logger.info(health.check(stats, now)))
+    if not skip_update:
+        # Every upkeep stage makes requests, which --skip-update promises not to.
+        run_upkeep(stages, date.today())
+    stages.finish()
 
 
-def _load_one_league(lg, cls, skip_update):
-    """Load one league's Stats object (optionally update); None on failure / empty."""
-    try:
-        obj = cls()
-        obj.load()
-        if not skip_update:
-            try:
-                obj.update()
-                logger.info(f"{lg}: stats updated")
-            except Exception:
-                logger.warning(f"{lg}: update() failed, using cached gamelog")
-        if not obj.gamelog.empty:
-            return obj
-        logger.warning(f"{lg}: gamelog empty, skipping")
-        return None
-    except Exception:
-        logger.warning(f"{lg}: load() failed, skipping")
-        return None
+def _load_league_stats(stages, league, skip_update):
+    """Each league whose gamelog loads, as a ``load <league>`` stage; exits when none does.
 
-
-def _load_league_stats(league, skip_update):
+    A failed ``update <league>`` stage leaves the league its stored gamelog to grade on.
+    """
     stats = {}
-    leagues_to_load = [league] if league else list(LEAGUE_CLASSES.keys())
-    for lg in tqdm(leagues_to_load, desc="Loading league stats"):
-        obj = _load_one_league(lg, LEAGUE_CLASSES[lg], skip_update)
-        if obj is not None:
-            stats[lg] = obj
+    for lg in tqdm([league] if league else list(LEAGUE_CLASSES), desc="Loading league stats"):
+        obj = LEAGUE_CLASSES[lg]()
+        stages.run(f"load {lg}", obj.load)
+        if f"load {lg}" in stages.failed:
+            continue
+        if not skip_update:
+            stages.run(f"update {lg}", obj.update)
+        if obj.gamelog.empty:
+            logger.warning(f"{lg}: gamelog empty, skipping")
+            continue
+        stats[lg] = obj
     if not stats:
         logger.error("No league stats loaded. Aborting.")
         raise SystemExit(1)
     return stats
 
 
-def _resolve_and_clv_history(stats):
+def _grade_history(stats):
     history = read_history()
     if history.empty:
-        logger.error("history.parquet is empty or missing. Aborting.")
-        raise SystemExit(1)
+        raise ValueError("history.parquet is empty or missing")
 
     if "Actual" not in history.columns:
         history["Actual"] = np.nan
@@ -643,29 +662,13 @@ def _resolve_and_clv_history(stats):
     history = resolve_history(history, stats)
     n_resolved_hist = n_before_hist - int(history["Actual"].isna().sum())
     logger.info(f"History: resolved {n_resolved_hist} / {n_before_hist} pending rows")
-
-    archive = Archive()
-    history = clv.fill_from_archive(history, archive)
-    write_history(history)
-
-    clv_summary = clv.summarize(history, archive=archive)
-    if clv_summary["n"]:
-        logger.info(
-            "CLV legs: %d  Market CLV mean: %+.3f  Model CLV mean: %+.3f  beat-close: %.1f%%",
-            clv_summary["n"],
-            clv_summary["market_clv_mean"],
-            clv_summary["model_clv_mean"],
-            100.0 * clv_summary["frac_beat_close"],
-        )
-        if not clv_summary["segments"].empty:
-            logger.info(
-                "CLV segments (n>=%d):\n%s",
-                clv.CLV_SEGMENT_MIN_N,
-                clv_summary["segments"].to_string(index=False),
-            )
-    else:
-        logger.info("CLV: no resolved legs with closing-line data")
     return history, n_resolved_hist
+
+
+def _close_history(history):
+    history = clv.fill_from_archive(history, Archive())
+    write_history(history)
+    return history
 
 
 def _resolve_parlays(stats, history_only):

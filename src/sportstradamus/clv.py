@@ -285,61 +285,30 @@ def fill_from_archive(
     return history
 
 
-def _row_movement(archive, league_val, market_val, date_val, player_val, until, movement_cache):
-    if archive is None or not date_val or not isinstance(player_val, str):
-        return None
-    cache_key = (league_val, market_val, date_val, player_val)
-    if cache_key not in movement_cache:
-        try:
-            movement_cache[cache_key] = archive.get_movement(
-                league_val,
-                archive_market(league_val, market_val),
-                date_val,
-                player_val,
-                until=None if pd.isna(until) else until,
-            )
-        except (KeyError, ValueError, TypeError):
-            movement_cache[cache_key] = None
-    return movement_cache[cache_key]
-
-
-def _offer_to_leg(row, movement) -> dict | None:
+def _offer_to_leg(row) -> dict | None:
     close_p = row.get("Close Market Prob")
     market_clv = row.get("Market CLV")
     if pd.isna(close_p) or pd.isna(market_clv):
         return None
     model_clv = row.get("Model CLV")
-    aligned = _movement_alignment(movement, row.get("Win Prob"), row.get("Bet"))
     return {
         "League": row.get("League"),
         "Market": row.get("Market"),
         "Platform": row.get("Platform"),
         "Market CLV": float(market_clv),
         "Model CLV": float(model_clv) if not pd.isna(model_clv) else np.nan,
-        "MoveAligned": aligned,
     }
 
 
-def _collect_clv_legs(history: pd.DataFrame, archive) -> list[dict]:
-    legs: list[dict] = []
-    movement_cache: dict = {}
-    # A line's movement runs up to its close, so it ends at the instant the close is read at.
-    untils = commence_times(history) if archive is not None else [None] * len(history)
-    for (_, row), until in zip(history.iterrows(), untils, strict=True):
-        league_val = row.get("League")
-        market_val = row.get("Market")
-        date_val = _normalize_date(row.get("Date"))
-        player_val = row.get("Player")
-        movement = _row_movement(
-            archive, league_val, market_val, date_val, player_val, until, movement_cache
-        )
-        leg = _offer_to_leg(row, movement)
-        if leg is not None:
-            legs.append(leg)
-    return legs
+def summarize(history: pd.DataFrame) -> dict:
+    """Return aggregate CLV stats for the Receipts page.
 
-
-def _aggregate_clv_segments(legs: list[dict], archive) -> dict:
+    Iterates offer rows and computes overall n / mean Market CLV / mean
+    Model CLV / fraction of legs that beat the close, and the same per
+    (League, Market, Platform) segment of at least ``CLV_SEGMENT_MIN_N``
+    legs. Drops legs with NaN closing values from the count.
+    """
+    legs = [leg for _, row in history.iterrows() if (leg := _offer_to_leg(row)) is not None]
     if not legs:
         return {
             "n": 0,
@@ -356,15 +325,14 @@ def _aggregate_clv_segments(legs: list[dict], archive) -> dict:
     frac_beat = float((df["Market CLV"] > 0).mean())
 
     df["_beat"] = (df["Market CLV"] > 0).astype(float)
-    agg_dict: dict = {
-        "n": ("Market CLV", "count"),
-        "market_clv": ("Market CLV", "mean"),
-        "frac_beat_close": ("_beat", "mean"),
-    }
-    if archive is not None:
-        agg_dict["frac_lines_moved_toward_model"] = ("MoveAligned", "mean")
     grouped = (
-        df.groupby(["League", "Market", "Platform"], dropna=False).agg(**agg_dict).reset_index()
+        df.groupby(["League", "Market", "Platform"], dropna=False)
+        .agg(
+            n=("Market CLV", "count"),
+            market_clv=("Market CLV", "mean"),
+            frac_beat_close=("_beat", "mean"),
+        )
+        .reset_index()
     )
     segments = grouped.loc[grouped["n"] >= CLV_SEGMENT_MIN_N].sort_values(
         "market_clv", ascending=False
@@ -377,23 +345,6 @@ def _aggregate_clv_segments(legs: list[dict], archive) -> dict:
         "frac_beat_close": frac_beat,
         "segments": segments,
     }
-
-
-def summarize(history: pd.DataFrame, archive=None) -> dict:
-    """Return aggregate CLV stats for logging by ``reflect``.
-
-    Iterates offer rows and computes overall n / mean Market CLV / mean
-    Model CLV / fraction of legs that beat the close. Drops legs with NaN
-    closing values from the count.
-
-    When ``archive`` is supplied, augments segments with
-    ``frac_lines_moved_toward_model`` — fraction of legs where the line
-    movement direction matches the model's lean (model_p vs 0.5 × bet
-    direction). Looked up per row via :meth:`Archive.get_movement` and
-    reused across all offers on the row.
-    """
-    legs = _collect_clv_legs(history, archive)
-    return _aggregate_clv_segments(legs, archive)
 
 
 def _normalize_date(date) -> str:
@@ -441,27 +392,3 @@ def _safe_get_composite_under_prob(
         return float(archive.get_composite_under_prob(league, market, date, player, at=at))
     except (KeyError, ValueError, TypeError):
         return np.nan
-
-
-def _movement_alignment(movement: dict | None, model_p, bet) -> float:
-    """Return 1.0 if line moved toward the model's lean, 0.0 if away, NaN when undefined.
-
-    "Toward the model" = sign(close_line − open_line) matches the
-    direction the model implicitly predicts via ``(model_p − 0.5) × sign(bet)``.
-    """
-    if not movement:
-        return np.nan
-    open_line = movement.get("open_line")
-    close_line = movement.get("close_line")
-    if pd.isna(open_line) or pd.isna(close_line):
-        return np.nan
-    if pd.isna(model_p):
-        return np.nan
-    line_delta = float(close_line) - float(open_line)
-    if line_delta == 0:
-        return np.nan
-    bet_sign = 1.0 if bet in _OVER_BETS else -1.0
-    model_lean = (float(model_p) - 0.5) * bet_sign  # >0 = model thinks line is too low
-    if model_lean == 0:
-        return np.nan
-    return 1.0 if (line_delta > 0) == (model_lean > 0) else 0.0

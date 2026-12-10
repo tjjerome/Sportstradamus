@@ -100,6 +100,7 @@ def test_budget_cfg_schema() -> None:
         "promote_within_days",
         "league_priority",
         "league_seed_costs",
+        "backfill",
     }
     assert set(odds_budget.BUDGET_CFG["league_seed_costs"]) == set(
         odds_budget.BUDGET_CFG["league_priority"]

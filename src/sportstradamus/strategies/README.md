@@ -9,7 +9,7 @@ prediction pipeline — no league-specific math lives here.
 |---|---|
 | `kelly` | Fractional-Kelly stake sizing, with a trust weight its caller supplies. CLI `sportstradamus bet kelly`. |
 | `underdog_pickem` | Pick'em (Power/Flex) entry construction for Underdog and Sleeper. CLI `sportstradamus bet pickem --platform {Underdog,Sleeper}` emits a recommendations YAML. |
-| `ledger` | Simulated-bettor ledger commit: draws and sizes each persona's entries and appends them to the JSONL ledger (`_ledger_*` hold selection, cross-game pricing, settlement, bankroll and storage). CLI `sportstradamus bet ledger-commit`. Policy: `docs/handoffs/sim-bettor-ledger.md` §10. |
+| `ledger` | Simulated-bettor ledger commit: draws and sizes each persona's entries off the scored offers the board run left in `data/runtime/ledger_pool.parquet` and appends them to the JSONL ledger (`_ledger_*` hold selection, cross-game pricing, settlement, bankroll and storage). `confer` commits each slot when it is due (`due_slot`, `commit_slot`); CLI `sportstradamus bet ledger-commit` commits one by hand. Policy: `docs/handoffs/sim-bettor-ledger.md` §10. |
 | `profit_sim` | Kelly-sized profit / ROI / Sharpe / drawdown Monte-Carlo backtest. |
 
 ## Pick'em entries (`underdog_pickem`)
@@ -18,10 +18,10 @@ prediction pipeline — no league-specific math lives here.
 them by their fitted value (`EV`), `platform`-parameterized (`"Underdog"` or
 `"Sleeper"`). No entry is staked: `recommended_stake` is 0 until the entries' money
 record supports a stake (`docs/handoffs/profit-engine.md` §5.3).
-`sportstradamus bet pickem --platform {Underdog,Sleeper}` runs the loader itself
-and emits a recommendations YAML; `sportstradamus bet kelly` sizes that YAML's
-entries by Kelly on their fitted hit chance, which stakes nothing on an entry valued
-under 1. The dashboard reads no pick'em file: its slip rail builds and sizes entries
+`sportstradamus bet pickem --platform {Underdog,Sleeper}` searches the board run's
+scored offers itself (`pool_load`) and emits a recommendations YAML;
+`sportstradamus bet kelly` sizes that YAML's entries by Kelly on their fitted hit
+chance, which stakes nothing on an entry valued under 1. The dashboard reads no pick'em file: its slip rail builds and sizes entries
 live.
 
 ## Trust weight (`model_shrinkage`)

@@ -31,7 +31,7 @@ A pull paid from the key live polling runs on takes ``--surplus-only``: it buys
 only the dates the credit cycle's leftover covers
 (:func:`sportstradamus.helpers.odds_budget.backfill_allowance`), and with
 ``--newest-first`` the history it holds is always one unbroken block ending at
-``--end``. The ``odds-backfill`` cron in docs/OPERATIONS.md runs it that way.
+``--end``. Reflect's ``odds backfill`` stage (``sportstradamus/upkeep.py``) runs it that way.
 """
 
 import bisect
@@ -57,7 +57,9 @@ from sportstradamus.moneylines import (
     get_props,
 )
 
-# Matches Archive's default DB location (resolved relative to the repo cwd).
+# Matches Archive's default DB location (resolved relative to the repo cwd). Opened read-write,
+# Archive's own configuration: DuckDB refuses a read-only connection beside the Archive() a host
+# process such as reflect already holds, and shares a same-configuration one.
 ARCHIVE_DB = Path("archive/archive.duckdb")
 # Per-date resume log: maps a job signature to its completed game-dates so a
 # credit-exhausted run can be re-launched and skip what already landed.
@@ -191,7 +193,7 @@ def _load_keys_and_props(league, markets=None, alt_mode=None):
 
 def _game_dates(league, markets, start, end):
     """Distinct archived game-dates for ``markets`` in ``[start, end]``."""
-    con = duckdb.connect(str(ARCHIVE_DB), read_only=True)
+    con = duckdb.connect(str(ARCHIVE_DB))
     rows = con.execute(
         "SELECT DISTINCT game_date FROM odds "
         "WHERE league=? AND market = ANY(?) AND game_date BETWEEN ? AND ? "
@@ -204,7 +206,7 @@ def _game_dates(league, markets, start, end):
 
 def _games_per_date(league, dates):
     """Games on each archived game-date, from its Moneyline rows: two team entities a game."""
-    con = duckdb.connect(str(ARCHIVE_DB), read_only=True)
+    con = duckdb.connect(str(ARCHIVE_DB))
     rows = con.execute(
         "SELECT game_date, COUNT(DISTINCT entity) FROM odds "
         "WHERE league=? AND market='Moneyline' AND game_date = ANY(?) GROUP BY game_date",
@@ -226,8 +228,6 @@ def _affordable_runs(dates, league, props, paying_key):
     the next date does not fit; a run ends there rather than buying a cheaper date behind it.
     """
     per_game = HISTORICAL_MARKET_COST * sum(len(m) for _, m in _region_markets(league, props))
-    # One read, before the first yield: the first bought run's Archive() takes the read-write
-    # lock for the rest of the process, and DuckDB refuses a read-only connection beside it.
     games = _games_per_date(league, dates)
     while dates:
         quota = _get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": paying_key})

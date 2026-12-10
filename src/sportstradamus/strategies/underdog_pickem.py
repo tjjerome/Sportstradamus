@@ -1,10 +1,9 @@
 """Pick'em orchestrator for Underdog and Sleeper.
 
-Pure orchestrator over ``prediction.scoring.score_platforms`` (each platform's scoring,
-then the curves) and ``prediction.correlation.find_correlation`` (one search per contest
-variant). Each search row becomes an entry valued at its fitted ``EV`` and staked 0;
-rank/dedupe and YAML emit live in :mod:`._pickem_emit` to keep this file under the
-CLAUDE.md 300-line ceiling.
+Pure orchestrator over the board run's scored records (``helpers.io.read_ledger_pool``) and
+``prediction.correlation.find_correlation`` (one search per contest variant). Each search
+row becomes an entry valued at its fitted ``EV`` and staked 0; rank/dedupe and YAML emit
+live in :mod:`._pickem_emit` to keep this file under the CLAUDE.md 300-line ceiling.
 """
 
 from __future__ import annotations
@@ -15,18 +14,15 @@ import math
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import click
 import pandas as pd
 
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
+from sportstradamus.helpers.io import read_ledger_pool
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.spiderLogger import logger
 from sportstradamus.strategies._pickem_emit import emit_yaml, rank_and_dedupe
-
-if TYPE_CHECKING:
-    from sportstradamus.stats import Stats
 
 _RECOMMENDATIONS_DIR = Path("data") / "recommendations"
 
@@ -94,29 +90,23 @@ def construct_entries(
 ) -> list[RecommendedEntry]:
     """Build Pick'em entries on ``platform``, ranked by their fitted value; none is staked.
 
-    ``parlay_dfs`` injection short-circuits the live scraper so tests and
-    offline reruns do not hit the network.
+    ``parlay_dfs`` injection short-circuits the pool search so tests and offline reruns
+    need no board run.
 
     Raises:
-        RuntimeError: If the live load built no board for ``platform``; ``live_load``
-            logged why.
+        RuntimeError: If the pool search built no board for ``platform``.
     """
     config = config or PickemConfig()
     if parlay_dfs is None:
-        # Function-local, as are ``live_load``'s imports: the dashboard imports
-        # ``strategies.kelly`` and the package loads this module with it, so the league
-        # loaders, scrapers and scoring stack stay off the dashboard's import path.
-        from sportstradamus.stats import load_live_leagues
-
-        # A league whose gamelog update failed is logged by the loader and sits this build
-        # out; the board run of the same hour is what raises the alarm.
-        stats, _ = load_live_leagues()
         # What failed is logged; only this platform's missing board leaves nothing to build.
-        boards, _ = live_load(config, stats)
+        boards, _ = pool_load(config)
         try:
             parlay_dfs, _ = boards[platform]
         except KeyError:
-            msg = f"{platform} has no board: its scrape, scoring or search failed (logged above)"
+            msg = (
+                f"{platform} has no board: the board run's pool holds none of its offers, "
+                "or its search failed (logged above)"
+            )
             raise RuntimeError(msg) from None
 
     entries: list[RecommendedEntry] = []
@@ -131,43 +121,40 @@ def construct_entries(
     return rank_and_dedupe(entries, config)
 
 
-def live_load(
-    config: PickemConfig, stats: dict[str, Stats]
+def pool_load(
+    config: PickemConfig,
 ) -> tuple[dict[str, tuple[dict[str, pd.DataFrame], pd.DataFrame]], list[str]]:
-    """Re-run the prophecize scrape, scoring and curves on ``stats``, then search. Heavy.
+    """Search each platform's records in the board run's pool, one search per contest variant.
 
-    ``stats`` comes from ``load_live_leagues``, which the caller runs because it updates
-    every league from its API. Both platforms are scraped and scored on it under one run
-    stamp, and each player-market's curve drawn over both apps' lines, as prophecize does,
-    before either platform's search: its entries are built from the curves' prices, one
-    search per contest variant, every record reaching each, and the rank chooses among
-    them. What fails is logged and costs only its own part, as in prophecize: a platform
-    whose scrape, scoring or search raises gets no board, and curves that fail leave each
-    offer the price its own stamp gave it. The caller decides what a failure does to its job.
+    The pool holds the records ``prophecize`` scored and priced off the curves, as it handed
+    them to its own search, so the entries are built from the board's prices with nothing
+    scraped or scored again. Every record reaches each variant's search, and the rank chooses
+    among the entries. The leagues the pool holds are loaded, not updated: the search reads
+    their gamelogs, which the board run's update wrote, but an MLB hitter takes his usual
+    batting slot, as the posted lineups arrive only with an update. A platform whose search
+    raises is logged and gets no board; the caller decides what that does to its job.
 
     Returns:
         ``(boards, failed)``. ``boards`` is ``{platform: (parlay_dfs, offers_df)}`` for each
-        platform that made it through: its entries per contest variant, and its offers with
-        ``Platform`` stamped. ``Boost`` on ``offers_df`` is the platform's raw pick
-        multiplier, the value the parlay rows' ``legs`` carry. ``failed`` names what failed,
-        in order: ``score_platforms``' names (a platform, or ``"fit curves"``), then each
-        platform whose search raised.
+        platform searched: its entries per contest variant, and its offers with ``Platform``
+        stamped. ``Boost`` on ``offers_df`` is the platform's raw pick multiplier, the value
+        the parlay rows' ``legs`` carry. ``failed`` names each platform whose search raised.
     """
-    # Function-local, see ``construct_entries``; also so a patch of ``books.get_ud``,
-    # ``books.get_sleeper`` or ``prediction.correlation.find_correlation`` takes effect, as
-    # does one of ``prediction.scoring.process_offers`` or ``.price_curves``, which
-    # ``score_platforms`` reads from its own module.
-    from sportstradamus.books import get_sleeper, get_ud
+    # Function-local: the dashboard imports ``strategies.kelly`` and the package loads this
+    # module with it, so the league loaders and the search stack stay off its import path.
     from sportstradamus.prediction.correlation import find_correlation
-    from sportstradamus.prediction.scoring import score_platforms
+    from sportstradamus.stats.live import LIVE_LEAGUES, load_live
 
-    scored_at = pd.Timestamp.now("UTC").tz_localize(None)
-    records, failed = score_platforms(
-        {"Underdog": get_ud, "Sleeper": get_sleeper}, stats, scored_at=scored_at
-    )
+    pool = read_ledger_pool()
+    held = {record["League"] for records in pool.values() for record in records}
+    stats = {
+        league: struct
+        for league, cls in LIVE_LEAGUES
+        if league in held and (struct := load_live(league, cls)) is not None
+    }
 
-    boards = {}
-    for platform, priced in records.items():
+    boards, failed = {}, []
+    for platform, priced in pool.items():
         try:
             searches = {
                 variant: find_correlation(priced, stats, platform, contest_variant=variant)

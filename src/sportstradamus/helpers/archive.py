@@ -930,41 +930,6 @@ class Archive:
         wide.index.names = ["date", "player"]
         return wide
 
-    def get_line_history(
-        self,
-        league: str,
-        market: str,
-        date: str | datetime.date,
-        entity: str,
-        *,
-        books: list[str] | None = None,
-        since: datetime.datetime | None = None,
-        until: datetime.datetime | None = None,
-    ) -> pd.DataFrame:
-        """Return ``[observed_at, line]`` rows sorted by ``observed_at``.
-
-        ``books`` is accepted for API symmetry with :meth:`get_ev_history`
-        but is ignored here — ``lines`` rows have no book column. ``since``
-        and ``until`` bound the time range (inclusive at both ends).
-        """
-        del books  # lines table has no book column
-        d = _safe_date(date)
-        if d is None:
-            return pd.DataFrame(columns=["observed_at", "line"])
-        sql = (
-            "SELECT observed_at, line FROM lines "
-            "WHERE league=? AND market=? AND game_date=? AND entity=?"
-        )
-        params: list = [league, market, d, entity]
-        if since is not None:
-            sql += " AND observed_at >= ?"
-            params.append(since)
-        if until is not None:
-            sql += " AND observed_at <= ?"
-            params.append(until)
-        sql += " ORDER BY observed_at"
-        return self._connection.execute(sql, params).fetchdf()
-
     def get_book_line_histories(
         self, keys: pd.DataFrame, *, books: Sequence[str], since: datetime.date
     ) -> pd.DataFrame:
@@ -1109,93 +1074,6 @@ class Archive:
             ).fetchdf()
         finally:
             self._connection.unregister(_STARTS_JOIN_VIEW)
-
-    def get_ev_history(
-        self,
-        league: str,
-        market: str,
-        date: str | datetime.date,
-        entity: str,
-        *,
-        books: list[str] | None = None,
-        since: datetime.datetime | None = None,
-        until: datetime.datetime | None = None,
-    ) -> pd.DataFrame:
-        """Return ``[observed_at, book, ev]`` rows sorted by ``observed_at``."""
-        d = _safe_date(date)
-        if d is None:
-            return pd.DataFrame(columns=["observed_at", "book", "ev"])
-        sql = (
-            "SELECT observed_at, book, ev FROM odds "
-            "WHERE league=? AND market=? AND game_date=? AND entity=?"
-        )
-        params: list = [league, market, d, entity]
-        if books:
-            placeholders = ", ".join("?" * len(books))
-            sql += f" AND book IN ({placeholders})"
-            params.extend(books)
-        if since is not None:
-            sql += " AND observed_at >= ?"
-            params.append(since)
-        if until is not None:
-            sql += " AND observed_at <= ?"
-            params.append(until)
-        sql += " ORDER BY observed_at"
-        return self._connection.execute(sql, params).fetchdf()
-
-    def get_movement(
-        self,
-        league: str,
-        market: str,
-        date: str | datetime.date,
-        entity: str,
-        *,
-        books: list[str] | None = None,
-        until: datetime.datetime | None = None,
-    ) -> dict:
-        """Summarize the line/EV movement across a (league, market, date, entity).
-
-        Returns ``open_*`` (first observation), ``close_*`` (last observation
-        at-or-before ``until``), counts of observations and direction
-        changes, peak/trough lines, and time-span minutes. NaN-filled when
-        no observations match.
-        """
-        line_hist = self.get_line_history(league, market, date, entity, until=until)
-        ev_hist = self.get_ev_history(league, market, date, entity, books=books, until=until)
-
-        out: dict = {
-            "open_line": np.nan,
-            "open_ev": np.nan,
-            "close_line": np.nan,
-            "close_ev": np.nan,
-            "n_obs": 0,
-            "n_moves": 0,
-            "peak_line": np.nan,
-            "trough_line": np.nan,
-            "time_span_minutes": np.nan,
-        }
-
-        if not line_hist.empty:
-            out["open_line"] = float(line_hist["line"].iloc[0])
-            out["close_line"] = float(line_hist["line"].iloc[-1])
-            out["peak_line"] = float(line_hist["line"].max())
-            out["trough_line"] = float(line_hist["line"].min())
-            out["n_obs"] = len(line_hist)
-            out["n_moves"] = int(line_hist["line"].diff().fillna(0).ne(0).sum())
-            span = line_hist["observed_at"].iloc[-1] - line_hist["observed_at"].iloc[0]
-            out["time_span_minutes"] = float(span.total_seconds() / 60.0)
-
-        if not ev_hist.empty:
-            first_ts = ev_hist["observed_at"].iloc[0]
-            last_ts = ev_hist["observed_at"].iloc[-1]
-            open_evs = ev_hist.loc[ev_hist["observed_at"] == first_ts, "ev"].dropna()
-            close_evs = ev_hist.loc[ev_hist["observed_at"] == last_ts, "ev"].dropna()
-            if len(open_evs):
-                out["open_ev"] = float(open_evs.mean())
-            if len(close_evs):
-                out["close_ev"] = float(close_evs.mean())
-
-        return out
 
     def _stage_book_ev(
         self,
