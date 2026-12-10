@@ -171,7 +171,7 @@ def snapshot_line_movement(offers: pd.DataFrame) -> pd.DataFrame:
     gives an offer first posted this run no row at all.
 
     Returns:
-        The frame that was written, so a caller can report on it.
+        The frame that was written.
     """
     observations = pd.DataFrame()
     if not offers.empty:
