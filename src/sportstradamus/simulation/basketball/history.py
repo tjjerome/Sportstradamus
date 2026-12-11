@@ -60,7 +60,8 @@ class History:
             counted, the ``plays`` he ended, his ``seconds`` on the court and those scaled
             to a regulation game (``regulation seconds``), his ``position``, his ``tier``
             (``tiers``) and what happened while he was on the court (the ``court`` columns:
-            his team's or the other's count over the game, times his share of it).
+            his team's or the other's count over the game, times his share of it; ``court
+            makes`` are his teammates' alone).
         teams: One row per team and game: its ``TEAM_COUNTS``, the other team's under
             ``<stat> allowed``, the game's ``paced seconds`` and both teams' ``game plays``.
         periods: The store's box by player and period, for a game's first half.
@@ -96,8 +97,15 @@ def load_history(box: pd.DataFrame, gamelog: pd.DataFrame, league: str = "NBA") 
         season=games["SEASON_YEAR"].str[:4].astype(int),
         home=games["HOME"].astype(bool),
     )[[*GAME, "team", "opponent", "home"]]
+    # A game on neutral ground has no home team in the gamelog: the later of its two codes
+    # stands as one, so every game has an away and a home side.
+    neutral = ~games.groupby("game_id")["home"].transform("any")
+    games = games.assign(home=games["home"] | (neutral & (games["team"] > games["opponent"])))
     rules = RULES[league]
     keys = ["game_id", "team", "player"]
+    # The store's single-precision seconds would carry into every rate read off them, and
+    # into the weekly table, which holds plain numbers.
+    box = box.astype({"seconds": float})
     # A game out of reach moves the last period's court time; the ones before it show a
     # night's own.
     early = box.loc[box["period"] < rules.periods].groupby(keys)["seconds"].sum()
@@ -131,7 +139,9 @@ def load_history(box: pd.DataFrame, gamelog: pd.DataFrame, league: str = "NBA") 
         **{
             "regulation seconds": share * rules.regulation_seconds,
             "court plays": own["plays"] * share,
-            "court makes": (own["FGM"] - players["FGM"]) * share,
+            # A player assists his teammates' makes alone, and all of his own fall while he
+            # is on the court.
+            "court makes": (own["FGM"] * share - players["FGM"]).clip(lower=0.0),
             "court own boards": (own["OREB"] + own["DREB allowed"]) * share,
             "court their boards": (own["OREB allowed"] + own["DREB"]) * share,
             "court turnovers": own["TOV allowed"] * share,
@@ -207,8 +217,7 @@ def baselines(history: History) -> dict[str, dict]:
     Returns:
         ``rate``: by ``PLAYER_RATES`` name, the league's rate by position, and ``other`` for
         a player of no known position; by ``TEAM_RATES`` name, the league's. ``seconds``: a
-        player's mean seconds of a regulation game when he plays, and ``other_seconds``,
-        those a team's unlisted players come to between them.
+        player's mean seconds of a regulation game when he plays.
     """
     players, teams = history.players, history.teams
     by_position = players.groupby("position")
@@ -220,13 +229,7 @@ def baselines(history: History) -> dict[str, dict]:
         }
     for name, (events, tries, _) in TEAM_RATES.items():
         rate[name] = teams[events].sum() / teams[tries].sum()
-    listed = players.groupby(["game_id", "team"])["regulation seconds"].sum()
-    full = ON_COURT * RULES["NBA"].regulation_seconds
-    return {
-        "rate": rate,
-        "seconds": players["regulation seconds"].mean(),
-        "other_seconds": float(np.maximum(full - listed, 0).mean()),
-    }
+    return {"rate": rate, "seconds": players["regulation seconds"].mean()}
 
 
 def expected_of_players(sums: pd.DataFrame, position: pd.Series, league: dict) -> pd.DataFrame:

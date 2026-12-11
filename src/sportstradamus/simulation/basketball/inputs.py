@@ -164,7 +164,7 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> Basketball
     listed = pd.concat([roster, others]).sort_values("side", kind="stable", ignore_index=True)
     players = _rated_players(history, rates, game, listed)
     other = players["player id"] < 0
-    players.loc[other, "seconds"] = max(rates["other_seconds"], OTHER_SECONDS)
+    players.loc[other, "seconds"] = OTHER_SECONDS
     before = history.teams[history.teams["game_date"] < game.date]
     sums = decayed_sums(before[before["team"].isin(sides)], "team", half_life["team"])
     sums = expected_of_teams(sums.reindex(sides).fillna(0.0), rates)

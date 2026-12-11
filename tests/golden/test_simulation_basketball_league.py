@@ -1,0 +1,587 @@
+"""The NBA's weekly table, live inputs and walk, on a made-up league's store."""
+
+import json
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from sportstradamus.helpers import remove_accents
+from sportstradamus.simulation import anchor, gates, validate, weekly
+from sportstradamus.simulation.basketball import fit, league, live, usage, walk
+from sportstradamus.simulation.basketball.engine import simulate
+from sportstradamus.simulation.basketball.history import (
+    TIERS,
+    games_of,
+    load_history,
+    past_roster,
+)
+from sportstradamus.simulation.basketball.inputs import build_inputs
+from sportstradamus.simulation.failures import RefitRefused
+from sportstradamus.simulation.inputs import REPORT_COLUMNS, Game
+from sportstradamus.simulation.run import simulate_game
+from tests.golden.basketball_world import (
+    LISTED_MINUTES,
+    SEASON_GAMES,
+    fitted_tables,
+    game_date,
+    game_id,
+    player_id,
+    player_name,
+    season,
+)
+
+BOX, LOG = season()
+HISTORY = load_history(BOX, LOG)
+GAMES = sum(SEASON_GAMES)
+LAST = Game("NBA", game_id(GAMES - 1), game_date(GAMES - 1), 2026, "AWY", "HOM")
+STAR = player_id("HOM", 0)
+CENTER = player_id("HOM", 4)
+PLAY_TABLES = {
+    name: table
+    for name, table in fitted_tables().items()
+    if name not in ("minutes_spread", "minutes_stretch")
+}
+# A report that names nobody of either team: its game still counts as one a capture reached.
+ELSEWHERE = [("BOS", "Somebody Else", "Out")]
+BOOKS = {"AWY": 110.0, "HOM": 114.0}
+
+
+def tip(number: int) -> pd.Timestamp:
+    """An evening tip in the east, naive UTC."""
+    return game_date(number) + pd.Timedelta(hours=24)
+
+
+def quotes(code: str, market: str, dates: set) -> pd.DataFrame:
+    """Two books an hour before each tip, and one that went on quoting into the game."""
+    rows = []
+    for number in range(GAMES):
+        if game_date(number) not in dates:
+            continue
+        for team, total in BOOKS.items():
+            rows += [
+                (game_date(number), team, "early", total - 1, tip(number) - pd.Timedelta(hours=1)),
+                (game_date(number), team, "late", total + 1, tip(number) - pd.Timedelta(minutes=5)),
+                (game_date(number), team, "late", 130.0, tip(number) + pd.Timedelta(hours=1)),
+            ]
+    return pd.DataFrame(rows, columns=["game_date", "entity", "book", "ev", "observed_at"])
+
+
+def report(rows: list[tuple]) -> pd.DataFrame:
+    """An injury report as ``inputs.listed_statuses`` hands one back."""
+    listed = pd.DataFrame(rows, columns=REPORT_COLUMNS)
+    return listed.assign(name=listed["name"].map(remove_accents))
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    """The made-up league as the box's store, archive and captures hold it.
+
+    Returns:
+        ``stat_data`` (the ``Stats`` a refit reads), ``reports`` (the injury report by the
+        moment it is read at; ``ELSEWHERE`` at any other) and ``starts`` (each game's tip).
+    """
+    events = pd.DataFrame({"game_id": [*(game_id(n) for n in range(GAMES)), "elsewhere"]})
+    reports, starts = {}, pd.Series({game_id(number): tip(number) for number in range(GAMES)})
+    (tmp_path / "nba").mkdir()
+    LOG.to_parquet(tmp_path / "nba" / "gamelog.parquet")
+    monkeypatch.setattr(usage, "read_box", lambda code: BOX)
+    monkeypatch.setattr(usage, "read_store", lambda code: (events, events.iloc[:1]))
+    monkeypatch.setattr(fit, "fit", lambda events, stints, usual, code: dict(PLAY_TABLES))
+    monkeypatch.setattr(league, "LEAGUES_DIR", tmp_path)
+    monkeypatch.setattr(league, "TABLE_PATH", tmp_path / "nba" / "sim_tables.json")
+    monkeypatch.setattr(weekly, "SIM_FITS_PATH", tmp_path / "sim_fits.parquet")
+    monkeypatch.setattr(league, "game_starts", lambda code, asked: starts)
+    monkeypatch.setattr(league, "Archive", lambda: SimpleNamespace(get_team_quotes=quotes))
+    monkeypatch.setattr(
+        league, "listed_statuses", lambda code, at: report(reports.get(at, ELSEWHERE))
+    )
+    monkeypatch.setattr(league, "BOOK_FIT_GAMES", 2)
+    monkeypatch.setattr(league, "CAPTURED_GAMES", 4)
+    monkeypatch.setattr(anchor, "PILOT_SIMS", 100)
+    # A dozen random games part home from away by more than two pilots can be read at.
+    monkeypatch.setattr(anchor, "fit_edge", lambda pilots, gap: 0.02)
+    return SimpleNamespace(
+        stat_data=SimpleNamespace(gamelog=LOG, season="2025-26"), reports=reports, starts=starts
+    )
+
+
+def held_table() -> dict:
+    return json.loads(league.TABLE_PATH.read_text())
+
+
+def hold(**fitted) -> None:
+    league.TABLE_PATH.write_text(json.dumps({"fitted": fitted}))
+
+
+def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
+    edge_fit, weight_fit = [], []
+    monkeypatch.setattr(anchor, "fit_edge", lambda *args: edge_fit.append(args) or 0.02)
+    monkeypatch.setattr(anchor, "fit_book_weight", lambda *args: weight_fit.append(args) or 0.75)
+    monkeypatch.setattr(weekly, "git_sha", lambda: "abc1234")
+
+    league.refit(store.stat_data)
+    loaded = league.load(store.stat_data)
+
+    rates, table = loaded.rates, held_table()
+    assert rates["play_share"]["lead_hours"] == [0.0, 3.0, 8.0]
+    assert [shares["last_game"] for shares in rates["play_share"]["by_lead"]] == [[1.0] * TIERS] * 3
+    assert set(rates["half_life"]) == {"usage", "skill", "team"}
+    assert rates["rate"]["pace"] == pytest.approx(
+        HISTORY.teams["game plays"].sum() / HISTORY.teams["paced seconds"].sum()
+    )
+    # The league tables are the store's, with the court-time ones the games' own.
+    assert set(table["plays"]) == {*PLAY_TABLES, "minutes_spread", "minutes_stretch"}
+    assert table["plays"]["charge"] == PLAY_TABLES["charge"]
+    assert len(table["plays"]["minutes_stretch"]) == TIERS
+    assert loaded.tables.minutes_spread.shape == (TIERS,)
+    # The home edge is read off pilots of the last lined games at no edge, beside how far
+    # the league's home teams outscored its away teams.
+    (pilots, gap), by_side = edge_fit[0], HISTORY.teams.groupby("home")["PTS"].mean()
+    assert rates["home_edge"] == 0.02 and len(pilots) == 2
+    assert gap == pytest.approx(np.log(by_side[True] / by_side[False]) / 2)
+    # The book weight on those pilots, each beside its closing totals and the points
+    # played, away then home.
+    (_, _, book, played), points = weight_fit[0], HISTORY.teams.set_index(["game_id", "team"])
+    assert rates["book_weight"] == 0.75
+    assert book.tolist() == [[BOOKS["AWY"], BOOKS["HOM"]]] * 2
+    assert played.tolist() == [
+        [points.at[(game_id(number), "AWY"), "PTS"], points.at[(game_id(number), "HOM"), "PTS"]]
+        for number in (GAMES - 2, GAMES - 1)
+    ]
+    inputs = build_inputs(loaded, LAST, past_roster(loaded.history, LAST))
+    assert inputs.strength.tolist() == [-0.02, 0.02]
+    assert (simulate(inputs, 50, np.random.default_rng(0)).score.sum(axis=1) > 0).all()
+    # Only the events of the games the history holds are read.
+    fitted = table["fitted"]
+    assert fitted["events"] == GAMES and fitted["through"] == f"{LAST.date:%Y-%m-%d}"
+    assert fitted["git_sha"] == "abc1234" and fitted["layout"] == league.TABLE_LAYOUT
+    record = pd.read_parquet(weekly.SIM_FITS_PATH)
+    assert set(record["league"]) == {"NBA"}
+    assert {"half_life", "prior", "stale", "home_edge", "book_weight"} <= set(record["setting"])
+
+
+def test_refit_refuses_a_store_that_lacks_too_many_of_the_gamelogs_games(store, monkeypatch):
+    held = BOX[BOX["game_id"].isin([game_id(number) for number in range(GAMES - 2)])]
+    monkeypatch.setattr(usage, "read_box", lambda code: held)
+
+    with pytest.raises(RefitRefused, match=r"holds 88% of the gamelog's 16 games.*backfill"):
+        league.refit(store.stat_data)
+
+    assert not league.TABLE_PATH.exists()
+    # A game short of the share still fits.
+    monkeypatch.setattr(league, "STORED_SHARE", 14 / 16)
+    league.refit(store.stat_data)
+    assert held_table()["fitted"]["through"] == f"{game_date(GAMES - 3):%Y-%m-%d}"
+
+
+def test_refit_counts_only_the_gamelogs_games_of_the_years_fitted_on(store, monkeypatch):
+    old = LOG[LOG["GAME_ID"] == game_id(0)].assign(GAME_ID="long ago", GAME_DATE="2023-01-01")
+    store.stat_data.gamelog = pd.concat([old, LOG], ignore_index=True)
+    monkeypatch.setattr(league, "STORED_SHARE", 1.0)
+
+    league.refit(store.stat_data)
+
+    assert league.TABLE_PATH.exists()
+
+
+def test_refit_refuses_where_the_injury_captures_reach_too_few_games(store, monkeypatch):
+    monkeypatch.setattr(league, "CAPTURED_GAMES", GAMES + 1)
+
+    with pytest.raises(RefitRefused, match=rf"cover {GAMES} stored games 0 h before"):
+        league.refit(store.stat_data)
+
+    assert not league.TABLE_PATH.exists()
+
+
+def test_refit_refuses_pilots_that_miss_the_books_totals_by_too_much(store, monkeypatch):
+    monkeypatch.setattr(league, "MAX_OWN_MISS", 0.0)
+
+    with pytest.raises(RefitRefused, match="miss the book's"):
+        league.refit(store.stat_data)
+
+
+def test_a_refit_is_due_without_a_table_and_each_week_that_brought_games(store):
+    monday = pd.Timestamp("2026-11-16")
+    assert monday.weekday() == league.REFIT_WEEKDAY
+    assert league.held_fit() is None
+    assert league.due(store.stat_data, monday) == "no table yet"
+
+    hold(layout=league.TABLE_LAYOUT, fitted_at="2026-11-15T23:00:00", through="2026-11-09")
+    assert league.held_fit()["through"] == "2026-11-09"
+    assert league.due(store.stat_data, monday) == (
+        f"games through {LAST.date:%Y-%m-%d} have come in, its fit read to 2026-11-09"
+    )
+    hold(layout=league.TABLE_LAYOUT, fitted_at="2026-11-16T00:00:00", through="2026-11-09")
+    assert league.due(store.stat_data, monday) is None
+    hold(
+        layout=league.TABLE_LAYOUT,
+        fitted_at="2026-11-15T23:00:00",
+        through=f"{LAST.date:%Y-%m-%d}",
+    )
+    assert league.due(store.stat_data, monday) is None
+    hold(layout=league.TABLE_LAYOUT - 1, fitted_at="2026-11-16T00:00:00", through="2026-11-09")
+    assert "layout" in league.due(store.stat_data, monday)
+
+
+def test_the_stored_games_are_the_boxs_under_the_gamelogs_dates(store, monkeypatch):
+    held = BOX[BOX["game_id"] != game_id(1)]
+    monkeypatch.setattr(usage, "read_box", lambda code: held)
+
+    stored = league.stored_games()
+
+    assert stored["game_id"].tolist() == [game_id(n) for n in range(GAMES) if n != 1]
+    assert stored["game_date"].tolist() == [game_date(n) for n in range(GAMES) if n != 1]
+
+
+def test_the_nightly_update_fetches_nothing_and_names_the_gamelogs_newest_season(store):
+    assert league.update(store.stat_data) == 2026
+
+
+def test_a_games_closing_totals_are_each_books_last_quote_before_its_tip(store):
+    games = games_of(HISTORY.teams)
+
+    lines = league.closing_lines(games, store.starts)
+
+    assert lines.index.tolist() == [game.game_id for game in games]
+    assert lines.loc[LAST.game_id, ["away", "home"]].tolist() == [BOOKS["AWY"], BOOKS["HOM"]]
+    assert lines["home_win"].isna().all()
+    # With no stored start, every quote of its date counts: the one made in the game too.
+    unknown = store.starts.drop(LAST.game_id)
+    untimed = league.closing_lines(games, unknown)
+    assert untimed.at[LAST.game_id, "home"] == pytest.approx((BOOKS["HOM"] - 1 + 130) / 2)
+    assert untimed.at[game_id(0), "home"] == BOOKS["HOM"]
+
+
+def test_a_game_no_book_quoted_inside_the_band_has_no_closing_line(store, monkeypatch):
+    def far_out(code: str, market: str, dates: set) -> pd.DataFrame:
+        held = quotes(code, market, dates)
+        last = held["game_date"] == LAST.date
+        return held.assign(ev=held["ev"].where(~last, league.TEAM_TOTAL_BAND[1] + 1))
+
+    asked = []
+    monkeypatch.setattr(
+        league,
+        "Archive",
+        lambda: SimpleNamespace(get_team_quotes=lambda *args: asked.append(args) or far_out(*args)),
+    )
+
+    lines = league.closing_lines(games_of(HISTORY.teams), store.starts)
+
+    assert LAST.game_id not in lines.index and len(lines) == GAMES - 1
+    assert asked == [("NBA", "Totals", {game_date(number) for number in range(GAMES)})]
+
+
+def test_a_report_takes_the_gamelogs_team_codes_and_player_ids():
+    names = pd.Series({7: "Nikola Jokić", 8: "Jalen Brunson"})
+    history = SimpleNamespace(names=names)
+    report = pd.DataFrame(
+        [
+            ("NY", "Jalen Brunson", "Out"),
+            ("DEN", "Nikola Jokic", "Day-To-Day"),
+            ("GS", "A Rookie", "Out"),
+        ],
+        columns=REPORT_COLUMNS,
+    )
+
+    named = league.resolved(history, report)
+
+    assert named["team"].tolist() == ["NYK", "DEN", "GSW"]
+    assert named["player id"].tolist()[:2] == [8, 7] and np.isnan(named["player id"].iloc[2])
+    assert named["status"].tolist() == report["status"].tolist()
+
+
+def test_each_games_report_is_the_one_a_run_that_long_before_its_tip_read(store):
+    lead = pd.Timedelta(hours=3)
+    store.reports[tip(GAMES - 1) - lead] = [("HOM", player_name("HOM", 0), "Day-To-Day")]
+    store.reports[tip(GAMES - 1)] = [("HOM", player_name("HOM", 0), "Out")]
+    # The feed was down before one game, and another has no stored start.
+    store.reports[tip(2) - lead] = []
+    starts = store.starts.drop(game_id(3))
+    earlier = walk._before(
+        HISTORY, HISTORY.players["game_date"] < game_date(GAMES - 1) + pd.Timedelta(days=1)
+    )
+
+    reports, reported = league.captured_reports(earlier, starts, lead)
+
+    assert reported == [game_id(n) for n in range(GAMES) if n not in (2, 3)]
+    assert reports.columns.tolist() == ["game_id", "team", "player id", "status"]
+    named = reports.dropna(subset="player id").to_dict("records")
+    assert named == [
+        {"game_id": LAST.game_id, "team": "HOM", "player id": STAR, "status": "Day-To-Day"}
+    ]
+    # A history cut at a date reads no report of a later game.
+    cut = walk._before(HISTORY, HISTORY.players["game_date"] < game_date(4))
+    _, before = league.captured_reports(cut, starts, lead)
+    assert before == [game_id(0), game_id(1)]
+    none, nothing = league.captured_reports(cut, starts.iloc[:0], lead)
+    assert none.empty and none.columns.tolist() == ["game_id", "team", "player id", "status"]
+    assert nothing == []
+
+
+def test_the_play_shares_are_fitted_at_each_lead_with_the_whole_team_one_group(store):
+    # The star sits the last game, named out by the tip and day-to-day three hours before;
+    # the center, unnamed, sits it too.
+    sat = (BOX["game_id"] == LAST.game_id) & BOX["player"].isin([STAR, CENTER])
+    history = load_history(
+        BOX[~sat], LOG[~((LOG["GAME_ID"] == LAST.game_id) & LOG["PLAYER_ID"].isin([STAR, CENTER]))]
+    )
+    store.reports[tip(GAMES - 1)] = [("HOM", player_name("HOM", 0), "Out")]
+    store.reports[tip(GAMES - 1) - pd.Timedelta(hours=3)] = [
+        ("HOM", player_name("HOM", 0), "Day-To-Day")
+    ]
+
+    shares = league.play_shares(history, store.starts)
+
+    assert shares["lead_hours"] == [0.0, 3.0, 8.0]
+    at_tip, earlier, longest = shares["by_lead"]
+    assert at_tip["listed"] == {} and earlier["listed"] == {"Day-To-Day": 0.0}
+    # A guard out promotes a center: he counts among those a named teammate sat ahead of,
+    # and never among his own tier's.
+    assert at_tip["last_game"] == [1.0] * TIERS
+    assert min(at_tip["promoted"]["last_game"]) < 1.0
+    # Nobody named him eight hours out, so there he sat as one of his own tier.
+    assert min(longest["last_game"]) < 1.0
+
+
+def test_a_run_reads_the_shares_fitted_nearest_its_lead_and_the_longest_without_one():
+    shares = {"lead_hours": [0.0, 3.0, 8.0], "by_lead": ["tip", "three", "eight"]}
+
+    assert league.shares_at(shares, pd.Timedelta(minutes=80)) == "tip"
+    assert league.shares_at(shares, pd.Timedelta(minutes=100)) == "three"
+    assert league.shares_at(shares, pd.Timedelta(hours=5)) == "three"
+    assert league.shares_at(shares, pd.Timedelta(hours=30)) == "eight"
+    assert league.shares_at(shares, pd.Timedelta(hours=-1)) == "tip"
+    assert league.shares_at(shares, None) == "eight"
+
+
+def scheduled(game: str, away: str, home: str, start: str = "2026-12-12T00:30:00Z") -> dict:
+    return {
+        "gameId": game,
+        "gameDateEst": "2026-12-11T00:00:00Z",
+        "gameDateTimeUTC": start,
+        "awayTeam": {"teamTricode": away},
+        "homeTeam": {"teamTricode": home},
+    }
+
+
+def test_the_seasons_games_are_the_schedules_counted_ones_under_the_gamelogs_codes(monkeypatch):
+    asked = []
+    listed = [
+        scheduled("0012600001", "BOS", "DEN"),
+        scheduled("0022600300", "NOP", "UTA"),
+        scheduled("0042600101", "BOS", "NYK", ""),
+        scheduled("0052600001", "MIA", "CHI"),
+        scheduled("0062600001", "", ""),
+        scheduled("0062600002", "OKC", "SAS"),
+        scheduled("0032600001", "EST", "WST"),
+    ]
+    monkeypatch.setattr(
+        live.nba_client,
+        "schedule_games",
+        lambda code, season: asked.append((code, season)) or listed,
+    )
+    live._scheduled.cache_clear()
+    stat_data = SimpleNamespace(season="2025-26", gamelog=LOG)
+
+    games = live.games(stat_data)
+
+    assert asked == [("NBA", "2026-27")]
+    assert [game.game_id for game in games] == [
+        "0022600300", "0042600101", "0052600001", "0062600002",
+    ]  # fmt: skip
+    first, playoff = games[0], games[1]
+    assert (first.away, first.home, first.season) == ("NO", "UTA", 2026)
+    assert first.date == pd.Timestamp("2026-12-11")
+    assert first.start == pd.Timestamp("2026-12-12 00:30")
+    assert first.league == "NBA" and not first.playoff
+    assert playoff.playoff and playoff.start is None
+    assert games[2].playoff and not games[3].playoff
+    # Every platform of a run asks, and the schedule is read once.
+    assert live.games(stat_data) is games and len(asked) == 1
+    # A season the code names past the gamelog's is the one asked for.
+    live.games(SimpleNamespace(season="2027-28", gamelog=LOG))
+    assert asked[-1] == ("NBA", "2027-28")
+    live._scheduled.cache_clear()
+
+
+@pytest.fixture
+def loaded(store, monkeypatch, tmp_path):
+    """The league a run loads, with a lineup sheet and an injury report to read."""
+    league.refit(store.stat_data)
+    sheet = pd.DataFrame(
+        {
+            "game_id": [LAST.game_id, LAST.game_id, "another game"],
+            "team": ["HOM", "HOM", "AWY"],
+            "person_id": [CENTER, player_id("HOM", 1), player_id("AWY", 0)],
+            "roster_status": ["Inactive", "Active", "Inactive"],
+            "more": 0,
+        }
+    )
+    sheet.to_parquet(tmp_path / "lineups.parquet")
+    captures = {"at": pd.Timestamp("2026-01-01"), "asked": []}
+
+    def newest_capture(folder, at):
+        captures["asked"].append((folder, at))
+        return tmp_path / "lineups.parquet" if at >= captures["at"] else None
+
+    monkeypatch.setattr(live, "newest_capture", newest_capture)
+    monkeypatch.setattr(
+        live,
+        "listed_statuses",
+        lambda code, at: report(
+            [
+                ("HOM", player_name("HOM", 0), "Day-To-Day"),
+                ("HOM", player_name("HOM", 4), "Day-To-Day"),
+                ("AWY", player_name("AWY", 1), "Suspension"),
+            ]
+        ),
+    )
+    held = league.load(store.stat_data)
+    by_lead = [
+        shares | {"listed": {"Day-To-Day": chance}}
+        for shares, chance in zip(held.rates["play_share"]["by_lead"], (0.2, 0.5, 0.7), strict=True)
+    ]
+    held.rates["play_share"]["by_lead"] = by_lead
+    return SimpleNamespace(league=held, captures=captures)
+
+
+def test_a_runs_inputs_sit_whom_the_lineup_sheet_lists_inactive_whatever_the_report(loaded):
+    game = Game("NBA", LAST.game_id, LAST.date, 2026, "AWY", "HOM", start=tip(GAMES - 1))
+    at = game.start - pd.Timedelta(hours=3)
+
+    inputs = live.inputs(live.as_of(loaded.league, LAST.date), game, at)
+
+    chance = dict(zip(inputs.players, inputs.play_chance, strict=True))
+    # The star plays at the share day-to-day players did three hours out.
+    assert chance[player_name("HOM", 0)] == 0.5
+    assert chance[player_name("HOM", 4)] == 0.0
+    assert chance[player_name("AWY", 1)] == 0.0
+    assert chance[player_name("HOM", 1)] == 1.0 and chance[player_name("AWY", 0)] == 1.0
+    folder, asked_at = loaded.captures["asked"][-1]
+    assert folder.name == "NBA" and asked_at == at
+    # By the tip the share is the tip's; with no start, the longest lead's.
+    by_tip = live.inputs(live.as_of(loaded.league, LAST.date), game, game.start)
+    assert by_tip.play_chance[by_tip.players.index(player_name("HOM", 0))] == 0.2
+    untimed = Game("NBA", LAST.game_id, LAST.date, 2026, "AWY", "HOM")
+    unknown = live.inputs(live.as_of(loaded.league, LAST.date), untimed, at)
+    assert unknown.play_chance[unknown.players.index(player_name("HOM", 0))] == 0.7
+
+
+def test_a_run_before_any_lineup_sheet_reads_the_report_alone(loaded):
+    loaded.captures["at"] = pd.Timestamp("2027-01-01")
+    game = Game("NBA", LAST.game_id, LAST.date, 2026, "AWY", "HOM", start=tip(GAMES - 1))
+
+    inputs = live.inputs(live.as_of(loaded.league, LAST.date), game, game.start)
+
+    assert inputs.play_chance[inputs.players.index(player_name("HOM", 4))] == 0.2
+
+
+@pytest.fixture
+def short_walk(store, monkeypatch):
+    """The walk cut to its wiring: a few simulated games each, and one posted line."""
+    monkeypatch.setattr(
+        validate, "simulate_game", lambda *args, **_: simulate_game(*args, n_sims=200)
+    )
+    posted = pd.DataFrame(
+        {
+            "Date": f"{LAST.date:%Y-%m-%d}",
+            "Player": [player_name("HOM", 0), "nobody listed"],
+            "market": "PTS",
+            "Line": 20.5,
+            "Result": 31.0,
+            "Odds": 0.5,
+        }
+    )
+    asked = []
+    monkeypatch.setattr(gates, "posted_lines", lambda *args: asked.append(args) or posted)
+    return SimpleNamespace(store=store, asked=asked)
+
+
+def test_the_walk_replays_a_season_on_a_table_fitted_on_the_seasons_before_it(
+    short_walk, monkeypatch
+):
+    fits = []
+
+    def fit_tables(events, stints, history, lines, shares):
+        fits.append((history, shares))
+        return league.fit_tables(events, stints, history, lines, shares)
+
+    monkeypatch.setattr(walk, "fit_tables", fit_tables)
+    since = game_date(GAMES - 2)
+
+    frames = walk.walk(since, LAST.date, LOG)
+
+    ((before, shares),) = fits
+    assert shares is None and set(before.players["season"]) == {2025}
+    assert set(before.teams["season"]) == {2025} and len(before.teams) == 2 * SEASON_GAMES[0]
+    assert short_walk.asked == [("NBA", list(walk.ALL_MARKETS["NBA"]), since)]
+    assert set(frames) == {"lines", "players", "posted", "games", "teams"}
+    assert frames["games"]["game_id"].tolist() == [game_id(GAMES - 2)] * 2 + [LAST.game_id] * 2
+    assert frames["games"]["book"].tolist() == [BOOKS["AWY"], BOOKS["HOM"]] * 2
+    (line,) = frames["posted"].to_dict("records")
+    assert line["Player"] == player_name("HOM", 0) and line["game_id"] == LAST.game_id
+    assert 0 < line["P"] < 1
+    star = frames["players"][frames["players"]["Player"] == player_name("HOM", 0)]
+    assert set(star["market"]) == set(walk.ALL_MARKETS["NBA"])
+    assert star["MeanYr"].notna().all()
+    # What he did is the store's: his points, and his minutes off its seconds, the first
+    # half's the first two periods'.
+    his = BOX[(BOX["game_id"] == LAST.game_id) & (BOX["player"] == STAR)]
+    did = star[star["game_id"] == LAST.game_id].set_index(["market", "segment"])["Result"]
+    assert did["PTS", "full"] == his["PTS"].sum()
+    assert did["PTS", "first"] == his.loc[his["period"] <= 2, "PTS"].sum()
+    assert did["MIN", "full"] == pytest.approx(LISTED_MINUTES[0])
+    assert did["MIN", "first"] == pytest.approx(LISTED_MINUTES[0] / 2)
+
+
+def test_a_listed_walk_replays_each_game_on_the_roster_its_report_implied(short_walk, monkeypatch):
+    fitted_on = []
+
+    def play_shares(history, starts):
+        fitted_on.append(history)
+        return league.play_shares(history, starts)
+
+    monkeypatch.setattr(walk, "play_shares", play_shares)
+    short_walk.store.reports[tip(GAMES - 1)] = [("HOM", player_name("HOM", 0), "Out")]
+    since = game_date(GAMES - 2)
+
+    frames = walk.walk(since, LAST.date, LOG, listed=True)
+
+    # The shares are fitted on the games before the first one scored.
+    (earlier,) = fitted_on
+    assert earlier.players["game_date"].max() == game_date(GAMES - 3)
+    assert earlier.teams["game_date"].max() == game_date(GAMES - 3)
+    # Ruled out of the last game, the star is simulated sitting it, so his line goes
+    # unpriced. He went on to play, and the frames still hold what he did.
+    (line,) = frames["posted"].to_dict("records")
+    assert line["Result"] == 31.0 and np.isnan(line["P"])
+    points = frames["players"].query("market == 'PTS' and segment == 'full'")
+    simulated = points.set_index(["game_id", "Player"])["EV"]
+    assert np.isnan(simulated[LAST.game_id, player_name("HOM", 0)])
+    assert simulated[game_id(GAMES - 2), player_name("HOM", 0)] > 0
+    assert simulated[LAST.game_id, player_name("HOM", 1)] > 0
+
+
+def test_a_stored_game_reads_back_as_what_happened_and_one_not_stored_as_nothing(store):
+    league.refit(store.stat_data)
+    loaded = league.load(store.stat_data)
+    inputs = build_inputs(loaded, LAST, past_roster(loaded.history, LAST))
+
+    past = walk.played(loaded, LAST, inputs.players)
+
+    team = HISTORY.teams.set_index(["game_id", "team"])
+    assert past.score.tolist() == [
+        team.at[(LAST.game_id, "AWY"), "PTS"],
+        team.at[(LAST.game_id, "HOM"), "PTS"],
+    ]
+    assert 0 < past.first_score.sum() < past.score.sum()
+    assert past.book is None and np.isnan(past.home_win) and past.offers.empty
+    # Everyone listed appeared; each team's other slot holds the man the gamelog lacks.
+    assert past.appeared.tolist() == [name.endswith("other") is False for name in inputs.players]
+    points = walk.plays.STATS.index("PTS")
+    assert past.box[:, points].sum() == past.score.sum()
+    assert past.box[inputs.other, walk.plays.STATS.index("SEC")].tolist() == [120.0, 120.0]
+    unplayed = Game("NBA", "not stored", LAST.date, 2026, "AWY", "HOM")
+    assert walk.played(loaded, unplayed, inputs.players) is None

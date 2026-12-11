@@ -27,6 +27,9 @@ LIFT_STEPS = 8
 LIFT_STEP = 2.0
 # The furthest a lift may run: past it a team has fewer than five who play.
 LIFT_LIMIT = 12.0
+# A share whose log odds are spread normally by s around m averages close to the share at
+# m / sqrt(1 + _MEAN_OF_SPREAD * s^2): the probit reading of a logistic-normal mean.
+_MEAN_OF_SPREAD = np.pi / 8
 
 
 @dataclass(frozen=True)
@@ -78,10 +81,12 @@ def draw_pregame(inputs: BasketballInputs, n_sims: int, rng: np.random.Generator
 def court_shares(inputs: BasketballInputs, active: np.ndarray, night: np.ndarray) -> np.ndarray:
     """Each player's share of a simulated game on the court, a team's summing to five.
 
-    A player's usual share moves with the night, by his tier's spread, in log odds. A team
-    whose players' shares then come short of five on the court, as one missing a starter's
-    do, is lifted until they do not, each player by his tier's stretch: the minutes a sitting
-    player leaves go mostly to the bench, and a share never passes the whole game.
+    A player's share moves with the night, by his tier's spread, in log odds, around the
+    level that leaves his nights averaging his usual share: a spread about the usual share's
+    own log odds would lift every share under half the game. A team whose players' shares
+    then come short of five on the court, as one missing a starter's do, is lifted until
+    they do not, each player by his tier's stretch: the minutes a sitting player leaves go
+    mostly to the bench, and a share never passes the whole game.
 
     Args:
         inputs: The game.
@@ -89,8 +94,9 @@ def court_shares(inputs: BasketballInputs, active: np.ndarray, night: np.ndarray
         night: (games, players) standard normal draws.
     """
     tables = inputs.tables
+    spread = tables.minutes_spread[inputs.tier]
     usual = logit(inputs.seconds / inputs.rules.regulation_seconds)
-    level = usual + tables.minutes_spread[inputs.tier] * night
+    level = usual * np.sqrt(1 + _MEAN_OF_SPREAD * spread**2) + spread * night
     stretch = tables.minutes_stretch[inputs.tier]
     sides = (inputs.team[:, None] == np.arange(2)).astype(float)
     lift = np.zeros((len(active), 2))

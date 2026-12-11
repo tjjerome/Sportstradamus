@@ -1,0 +1,495 @@
+"""Basketball's history, the pulls fitted on it and one game's inputs, on a made-up league."""
+
+from dataclasses import replace
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy.special import expit, logit
+
+from sportstradamus.simulation.basketball import priors
+from sportstradamus.simulation.basketball.history import (
+    PLAYER_RATES,
+    TEAM_RATES,
+    TIERS,
+    baselines,
+    games_of,
+    listed_roster,
+    load_history,
+    past_roster,
+    tiers,
+)
+from sportstradamus.simulation.basketball.inputs import OTHER_SECONDS, League, build_inputs
+from sportstradamus.simulation.basketball.plays import ON_COURT, RULES
+from sportstradamus.simulation.basketball.tables import compile_tables
+from sportstradamus.simulation.inputs import Game
+from sportstradamus.simulation.rates import PRIOR_RANGE
+from tests.golden.basketball_world import (
+    LISTED_MINUTES,
+    POSITIONS,
+    SEASON_GAMES,
+    UNLISTED_SLOT,
+    fitted_tables,
+    game_date,
+    game_id,
+    player_id,
+    player_name,
+    season,
+)
+
+BOX, LOG = season()
+HISTORY = load_history(BOX, LOG)
+GAMES = sum(SEASON_GAMES)
+REGULATION = RULES["NBA"].regulation_seconds
+LAST = Game("NBA", game_id(GAMES - 1), game_date(GAMES - 1), 2026, "AWY", "HOM")
+STAR = player_id("HOM", 0)
+# Sums that forget nothing and lean on no prior: a rate read off them is the player's own.
+OWN = {
+    "half_life": dict.fromkeys(("usage", "skill", "team"), 1e9),
+    "prior": dict.fromkeys((*PLAYER_RATES, *TEAM_RATES, "seconds"), 1e-9),
+    "stale": {"new_season": 0.0, "new_team": 0.0},
+    "home_edge": 0.02,
+}
+PLAY_SHARE = {
+    "listed": {"Day-To-Day": 0.5},
+    "unlisted": [0.9, 0.5],
+    "last_game": [0.8] * TIERS,
+    "promoted": {"unlisted": [0.95, 0.6], "last_game": [0.9] * TIERS},
+}
+
+
+def league(history=HISTORY, **rates) -> League:
+    return League(
+        history=history,
+        tables=compile_tables(fitted_tables()),
+        rates=baselines(history) | OWN | rates,
+    )
+
+
+def test_a_teams_row_sums_everyone_in_the_box_and_a_player_has_one_only_in_the_gamelog():
+    first = BOX[BOX["game_id"] == game_id(0)]
+    home, away = first[first["team"] == "HOM"], first[first["team"] == "AWY"]
+    team = HISTORY.teams.set_index(["game_id", "team"]).loc[(game_id(0), "HOM")]
+
+    assert team["PTS"] == home["PTS"].sum()
+    assert team["plays"] == (home["FGA"] + home["TOV"] + home["trips"]).sum()
+    assert team["twos made"] == (home["FGM"] - home["FG3M"]).sum()
+    assert team["PTS allowed"] == away["PTS"].sum()
+    assert team["plays allowed"] == (away["FGA"] + away["TOV"] + away["trips"]).sum()
+    assert team["game plays"] == team["plays"] + team["plays allowed"]
+    assert team["paced seconds"] == pytest.approx(REGULATION)
+    assert team["opponent"] == "AWY" and team["home"]
+    # The man the gamelog never lists counts in his team's row and has none of his own.
+    assert home.loc[home["player"] == player_id("HOM", UNLISTED_SLOT), "seconds"].sum() > 0
+    assert len(HISTORY.players) == GAMES * 2 * len(LISTED_MINUTES)
+    assert player_id("HOM", UNLISTED_SLOT) not in set(HISTORY.players["player id"])
+    assert HISTORY.names[STAR] == player_name("HOM", 0)
+    assert HISTORY.positions[STAR] == POSITIONS[0]
+    assert HISTORY.players["game_date"].is_monotonic_increasing
+    assert (
+        HISTORY.teams["season"].tolist()
+        == [2025] * 2 * SEASON_GAMES[0] + [2026] * 2 * SEASON_GAMES[1]
+    )
+
+
+def test_what_happened_while_a_player_was_on_the_court_is_his_share_of_his_teams_game():
+    first = BOX[BOX["game_id"] == game_id(0)]
+    home, away = first[first["team"] == "HOM"], first[first["team"] == "AWY"]
+    star = HISTORY.players.set_index(["game_id", "player id"]).loc[(game_id(0), STAR)]
+    his = home[home["player"] == STAR]
+    share = LISTED_MINUTES[0] * 60 / REGULATION
+
+    assert star["seconds"] == pytest.approx(LISTED_MINUTES[0] * 60)
+    assert star["regulation seconds"] == pytest.approx(LISTED_MINUTES[0] * 60)
+    assert star["early seconds"] == pytest.approx(LISTED_MINUTES[0] * 60)
+    assert star["tier"] == TIERS - 1
+    assert star["plays"] == (his["FGA"] + his["TOV"] + his["trips"]).sum()
+    assert star["court plays"] == pytest.approx(
+        share * (home["FGA"] + home["TOV"] + home["trips"]).sum()
+    )
+    # An assist is of a teammate's make, and every make of his own fell while he was on.
+    assert star["court makes"] == pytest.approx(share * home["FGM"].sum() - his["FGM"].sum())
+    assert star["court own boards"] == pytest.approx(
+        share * (home["OREB"].sum() + away["DREB"].sum())
+    )
+    assert star["court their boards"] == pytest.approx(
+        share * (away["OREB"].sum() + home["DREB"].sum())
+    )
+    assert star["court turnovers"] == pytest.approx(share * away["TOV"].sum())
+    assert star["court misses"] == pytest.approx(share * (away["FGA"] - away["FGM"]).sum())
+    assert star["court their plays"] == pytest.approx(
+        share * (away["FGA"] + away["TOV"] + away["trips"]).sum()
+    )
+
+
+def test_an_overtime_game_is_scaled_to_regulation_and_its_early_seconds_left_alone():
+    first = BOX[BOX["game_id"] == game_id(0)]
+    # Five more minutes, played by each team's first five.
+    extra = first[(first["period"] == 1) & first["player"].mod(100).lt(ON_COURT)].assign(
+        period=5, seconds=300.0
+    )
+    history = load_history(pd.concat([BOX, extra], ignore_index=True), LOG)
+
+    players = history.players.set_index(["game_id", "player id"])
+    star, sixth = players.loc[(game_id(0), STAR)], players.loc[(game_id(0), player_id("HOM", 5))]
+    assert star["seconds"] == pytest.approx(41 * 60)
+    assert star["regulation seconds"] == pytest.approx(41 / 53 * REGULATION)
+    assert sixth["regulation seconds"] == pytest.approx(LISTED_MINUTES[5] / 53 * REGULATION)
+    assert star["early seconds"] == pytest.approx(LISTED_MINUTES[0] * 60)
+    team = history.teams.set_index(["game_id", "team"]).loc[(game_id(0), "HOM")]
+    assert team["paced seconds"] == pytest.approx(53 * 60)
+
+
+def test_a_night_cut_short_in_the_last_period_still_reads_whole_before_it():
+    box = BOX.copy()
+    sat = (box["game_id"] == game_id(0)) & (box["player"] == STAR) & (box["period"] == 4)
+    box.loc[sat, "seconds"] = 0.0
+
+    star = (
+        load_history(box, LOG).players.set_index(["game_id", "player id"]).loc[(game_id(0), STAR)]
+    )
+
+    assert star["seconds"] == pytest.approx(LISTED_MINUTES[0] * 45)
+    assert star["early seconds"] == pytest.approx(LISTED_MINUTES[0] * 60)
+
+
+def test_a_game_on_neutral_ground_takes_its_later_code_as_the_home_team():
+    neutral = LOG["GAME_ID"] == game_id(3)
+
+    teams = load_history(BOX, LOG.assign(HOME=LOG["HOME"] & ~neutral)).teams
+
+    third = teams[teams["game_id"] == game_id(3)].set_index("team")["home"]
+    assert third.to_dict() == {"AWY": False, "HOM": True}
+    assert teams.groupby("game_id")["home"].sum().eq(1).all()
+    # A game with a home team keeps it, whatever its code.
+    swapped = load_history(BOX, LOG.assign(HOME=LOG["HOME"] ^ neutral)).teams
+    assert swapped[swapped["game_id"] == game_id(3)].set_index("team")["home"].to_dict() == {
+        "AWY": True,
+        "HOM": False,
+    }
+
+
+def test_a_tier_begins_at_its_minute():
+    minutes = np.array([0, 4.99, 5, 11.99, 12, 20, 28, 33.99, 34, 48])
+    assert tiers(minutes * 60).tolist() == [0, 0, 1, 1, 2, 3, 4, 4, 5, 5]
+
+
+def test_the_games_are_listed_once_each_away_team_first():
+    games = games_of(HISTORY.teams)
+
+    assert len(games) == GAMES
+    assert games[-1] == LAST
+    assert games[0].season == 2025 and games[0].date == game_date(0)
+
+
+def test_the_leagues_rates_are_by_position_and_overall_for_a_player_of_none():
+    rate = baselines(HISTORY)["rate"]
+    players, teams = HISTORY.players, HISTORY.teams
+    centers = players[players["position"] == "C"]
+
+    assert set(rate) == {*PLAYER_RATES, *TEAM_RATES}
+    assert set(rate["usage"]) == {*POSITIONS, "other"}
+    assert rate["usage"]["C"] == pytest.approx(
+        centers["plays"].sum() / centers["court plays"].sum()
+    )
+    assert rate["usage"]["other"] == pytest.approx(
+        players["plays"].sum() / players["court plays"].sum()
+    )
+    assert rate["make_three"]["C"] == pytest.approx(centers["FG3M"].sum() / centers["FG3A"].sum())
+    assert rate["pace"] == pytest.approx(teams["game plays"].sum() / teams["paced seconds"].sum())
+    assert rate["threes_made_allowed"] == pytest.approx(
+        teams["FG3M allowed"].sum() / teams["FG3A allowed"].sum()
+    )
+    assert baselines(HISTORY)["seconds"] == pytest.approx(players["regulation seconds"].mean())
+
+
+def test_a_past_roster_names_who_appeared():
+    listed = past_roster(HISTORY, LAST)
+
+    assert len(listed) == 2 * len(LISTED_MINUTES) and (listed["play_chance"] == 1).all()
+    star = listed.set_index("player id").loc[STAR]
+    assert star["name"] == player_name("HOM", 0) and star["position"] == POSITIONS[0]
+    assert star["side"] == 1
+
+
+def test_a_listed_roster_has_anyone_named_on_the_team_stand_ahead_whatever_his_position():
+    report = pd.DataFrame({"team": ["HOM"], "player id": [STAR], "status": ["Day-To-Day"]})
+
+    listed = listed_roster(HISTORY, LAST, report, PLAY_SHARE).set_index("player id")
+
+    center, away = listed.loc[player_id("HOM", 4)], listed.loc[player_id("AWY", 4)]
+    assert listed.at[STAR, "play_chance"] == 0.5
+    assert center["position"] == "C" and listed.at[STAR, "position"] == "B"
+    assert center["ahead"] == (STAR,) and center["promoted_chance"] == 0.9
+    assert center["play_chance"] == 0.8
+    assert away["ahead"] == () and center["name"] == player_name("HOM", 4)
+
+
+def test_inputs_list_the_away_team_first_and_each_teams_other_slot_last():
+    inputs = build_inputs(league(), LAST, past_roster(HISTORY, LAST))
+
+    size = len(LISTED_MINUTES) + 1
+    assert inputs.league == "NBA" and inputs.rules is RULES["NBA"]
+    assert inputs.teams == ("AWY", "HOM")
+    assert inputs.team.tolist() == [0] * size + [1] * size
+    assert inputs.other.tolist() == [size - 1, 2 * size - 1]
+    assert inputs.players[size - 1] == "AWY other" and inputs.players[-1] == "HOM other"
+    assert inputs.players[size] == player_name("HOM", 0)
+    assert inputs.seconds[inputs.other].tolist() == [OTHER_SECONDS] * 2
+    assert inputs.tier[inputs.other].tolist() == [0, 0]
+    assert inputs.play_chance[inputs.other].tolist() == [1.0, 1.0]
+    assert inputs.promoted_chance[inputs.other].tolist() == [1.0, 1.0]
+    assert not inputs.ahead.any()
+    assert inputs.strength.tolist() == [-0.02, 0.02]
+    # A slot nobody has seen plays at the league's rates for a player of no position.
+    rate = league().rates["rate"]
+    assert inputs.usage[-1] == pytest.approx(rate["usage"]["other"])
+    assert inputs.make[-1].tolist() == pytest.approx(
+        [rate["make_two"]["other"], rate["make_three"]["other"]]
+    )
+
+
+def test_a_players_rates_are_his_own_before_the_game_where_no_prior_pulls_them():
+    inputs = build_inputs(league(), LAST, past_roster(HISTORY, LAST))
+
+    star = inputs.players.index(player_name("HOM", 0))
+    before = HISTORY.players[
+        (HISTORY.players["player id"] == STAR) & (HISTORY.players["game_date"] < LAST.date)
+    ].sum(numeric_only=True)
+    own = {
+        "usage": before["plays"] / before["court plays"],
+        "turnover": before["TOV"] / before["plays"],
+        "trip": before["trips"] / before["plays"],
+        "three": before["FG3A"] / before["FGA"],
+        "free_throw": before["FTM"] / before["FTA"],
+        "assist": before["AST"] / before["court makes"],
+        "offensive_board": before["OREB"] / before["court own boards"],
+        "defensive_board": before["DREB"] / before["court their boards"],
+        "steal": before["STL"] / before["court turnovers"],
+        "block": before["BLK"] / before["court misses"],
+        "foul": before["PF"] / before["court their plays"],
+    }
+    for name, rate in own.items():
+        assert getattr(inputs, name)[star] == pytest.approx(rate, rel=1e-4), name
+    assert inputs.make[star].tolist() == pytest.approx(
+        [before["twos made"] / before["twos"], before["FG3M"] / before["FG3A"]], rel=1e-4
+    )
+    assert inputs.seconds[star] == pytest.approx(LISTED_MINUTES[0] * 60, rel=1e-4)
+    assert inputs.tier[star] == TIERS - 1
+    # He ends half again the plays of the other team's first man.
+    assert inputs.usage[star] > 1.25 * inputs.usage[0]
+
+
+def test_a_prior_pulls_a_rate_toward_the_leagues_for_his_position():
+    held = league()
+    pulled = league(prior=OWN["prior"] | {"usage": 1e9, "make_two": 1e9, "seconds": 1e9})
+
+    inputs = build_inputs(pulled, LAST, past_roster(HISTORY, LAST))
+
+    star = inputs.players.index(player_name("HOM", 0))
+    rate = held.rates["rate"]
+    assert inputs.usage[star] == pytest.approx(rate["usage"][POSITIONS[0]], rel=1e-4)
+    assert inputs.make[star, 0] == pytest.approx(rate["make_two"][POSITIONS[0]], rel=1e-4)
+    assert inputs.seconds[star] == pytest.approx(held.rates["seconds"], rel=1e-4)
+    own = build_inputs(held, LAST, past_roster(HISTORY, LAST))
+    assert inputs.turnover[star] == own.turnover[star]
+
+
+def test_a_game_reads_nothing_of_its_own_day_or_later():
+    game = Game("NBA", game_id(12), game_date(12), 2026, "AWY", "HOM")
+    roster = past_roster(HISTORY, game)
+    earlier = replace(
+        HISTORY,
+        players=HISTORY.players[HISTORY.players["game_date"] < game.date],
+        teams=HISTORY.teams[HISTORY.teams["game_date"] < game.date],
+    )
+
+    whole, cut = (
+        build_inputs(league(history, **baselines(HISTORY)), game, roster)
+        for history in (HISTORY, earlier)
+    )
+
+    for name in ("usage", "make", "seconds", "foul", "pace", "turnovers_forced", "makes_allowed"):
+        assert np.array_equal(getattr(whole, name), getattr(cut, name)), name
+    later = build_inputs(league(), LAST, past_roster(HISTORY, LAST))
+    assert not np.array_equal(whole.usage, later.usage)
+
+
+def test_a_player_new_to_the_league_plays_at_its_rates_for_his_position():
+    rookie = pd.DataFrame(
+        {
+            "player id": [999],
+            "name": ["AWY rookie"],
+            "position": ["C"],
+            "side": [0],
+            "play_chance": [1.0],
+            "promoted_chance": [1.0],
+            "ahead": [()],
+        }
+    )
+    roster = pd.concat([past_roster(HISTORY, LAST), rookie], ignore_index=True)
+    held = league(prior=dict.fromkeys(OWN["prior"], 5.0))
+
+    inputs = build_inputs(held, LAST, roster)
+
+    new = inputs.players.index("AWY rookie")
+    rate = held.rates["rate"]
+    assert inputs.team[new] == 0 and new < inputs.other[0]
+    assert inputs.usage[new] == pytest.approx(rate["usage"]["C"])
+    assert inputs.make[new].tolist() == pytest.approx(
+        [rate["make_two"]["C"], rate["make_three"]["C"]]
+    )
+    assert inputs.seconds[new] == pytest.approx(held.rates["seconds"])
+    assert inputs.tier[new] == tiers(np.array([held.rates["seconds"]]))[0]
+
+
+def test_a_team_is_read_beside_the_league_its_pace_as_the_seconds_a_play_takes():
+    held = league()
+    slow = league(rate=held.rates["rate"] | {"pace": held.rates["rate"]["pace"] / 2})
+
+    inputs = build_inputs(slow, LAST, past_roster(HISTORY, LAST))
+
+    before = HISTORY.teams[HISTORY.teams["game_date"] < LAST.date]
+    away = before[before["team"] == "AWY"].sum(numeric_only=True)
+    rate = held.rates["rate"]
+    # Twice the league's plays a second is half its seconds a play.
+    plays_a_second = away["game plays"] / away["paced seconds"]
+    assert inputs.pace.tolist() == pytest.approx([rate["pace"] / 2 / plays_a_second] * 2, rel=1e-4)
+    assert inputs.pace[0] == pytest.approx(0.5, rel=0.01)
+    assert inputs.turnovers_forced[0] == pytest.approx(
+        away["TOV allowed"] / away["plays allowed"] / rate["turnovers_forced"], rel=1e-4
+    )
+    assert inputs.trips_allowed[0] == pytest.approx(
+        away["trips allowed"] / away["plays allowed"] / rate["trips_allowed"], rel=1e-4
+    )
+
+    def odds(chance: float) -> float:
+        return chance / (1 - chance)
+
+    assert inputs.threes_allowed[0] == pytest.approx(
+        odds(away["FG3A allowed"] / away["FGA allowed"]) / odds(rate["threes_allowed"]), rel=1e-4
+    )
+    assert inputs.makes_allowed[0].tolist() == pytest.approx(
+        [
+            odds(away["twos made allowed"] / away["twos allowed"])
+            / odds(rate["twos_made_allowed"]),
+            odds(away["FG3M allowed"] / away["FG3A allowed"]) / odds(rate["threes_made_allowed"]),
+        ],
+        rel=1e-4,
+    )
+    assert inputs.turnovers_forced[0] != pytest.approx(inputs.turnovers_forced[1], rel=1e-3)
+
+
+def court_nights(stretch: dict[int, float], noise: float, seed: int = 0) -> tuple:
+    """Nights of teams one man short, each player moved by his tier's stretch of the lift.
+
+    Returns:
+        ``priors.court_time``'s ``usual`` and ``played``.
+    """
+    rng = np.random.default_rng(seed)
+    usual_minutes = np.array([36.0, 34, 32, 30, 26, 24, 20, 16, 10, 8, 4])
+    usual, played = [], []
+    for night in range(400):
+        sat = night % len(usual_minutes)
+        here = np.delete(usual_minutes, sat) * 60
+        level = logit(here / REGULATION)
+        lift = 0.0
+        for _ in range(50):
+            share = expit(level + lift)
+            lift += (ON_COURT - share.sum()) / (share * (1 - share)).sum()
+        by_tier = np.array([stretch[tier] for tier in tiers(here)])
+        moved = level + by_tier * lift + rng.normal(0, noise, len(here))
+        usual.append(here)
+        played.append(
+            pd.DataFrame(
+                {"game_id": f"g{night}", "team": "HOM", "early seconds": expit(moved) * REGULATION}
+            )
+        )
+    played = pd.concat(played, ignore_index=True)
+    return pd.Series(np.concatenate(usual), played.index), played
+
+
+def test_court_time_reads_each_tiers_stretch_of_a_short_teams_lift_and_its_spread():
+    planted = {0: 2.0, 1: 1.6, 2: 1.2, 3: 1.0, 4: 0.6, 5: 0.3}
+
+    fitted = priors.court_time(*court_nights(planted, noise=0.2), REGULATION)
+
+    assert fitted["minutes_stretch"] == pytest.approx(list(planted.values()), abs=0.25)
+    assert fitted["minutes_spread"] == pytest.approx([0.2] * TIERS, rel=0.25)
+    quiet = priors.court_time(*court_nights(planted, noise=0.0), REGULATION)
+    assert quiet["minutes_stretch"] == pytest.approx(list(planted.values()), abs=1e-6)
+    assert quiet["minutes_spread"] == pytest.approx([0.0] * TIERS, abs=1e-6)
+
+
+def test_court_time_floors_a_stretch_at_none_and_reads_an_empty_tier_as_the_whole():
+    usual, played = court_nights({0: 2.0, 1: 1.6, 2: 1.2, 3: 1.0, 4: 0.6, 5: -0.5}, noise=0.1)
+    kept = tiers(usual) != 2
+
+    fitted = priors.court_time(usual[kept], played[kept], REGULATION)
+
+    assert fitted["minutes_stretch"][5] == 0.0
+    assert fitted["minutes_stretch"][2] == 1.0
+    assert (
+        min(fitted["minutes_spread"])
+        <= fitted["minutes_spread"][2]
+        <= max(fitted["minutes_spread"])
+    )
+    assert fitted["minutes_spread"][2] > 0
+
+
+def test_the_pulls_name_every_rate_and_foretell_only_the_games_from_the_date_given():
+    rates = baselines(HISTORY)
+    since = game_date(SEASON_GAMES[0])
+
+    pulls = priors.fit_pulls(HISTORY, rates, since, REGULATION)
+
+    assert set(pulls) == {"half_life", "prior", "stale", "minutes_spread", "minutes_stretch"}
+    assert set(pulls["half_life"]) == {"usage", "skill", "team"}
+    assert set(pulls["half_life"].values()) <= set(priors.HALF_LIVES)
+    assert set(pulls["prior"]) == {*PLAYER_RATES, *TEAM_RATES, "seconds"}
+    assert all(PRIOR_RANGE[0] <= prior <= PRIOR_RANGE[1] for prior in pulls["prior"].values())
+    assert set(pulls["stale"]) == {"new_season", "new_team"}
+    assert set(pulls["stale"].values()) <= set(priors.STALE_GAMES)
+    assert len(pulls["minutes_spread"]) == len(pulls["minutes_stretch"]) == TIERS
+    # Everyone's minutes are his own every night, so a night says all of the next one's.
+    assert pulls["prior"]["seconds"] == pytest.approx(PRIOR_RANGE[0], rel=1e-3)
+    # The games before the date only warm the sums: a first season of other results moves
+    # the fit, while one cut off leaves nothing to warm it.
+    other_box, _ = season(seed=1)
+    second = BOX["game_id"].isin([game_id(number) for number in range(SEASON_GAMES[0], GAMES)])
+    mixed = load_history(pd.concat([other_box[~second], BOX[second]], ignore_index=True), LOG)
+    again = priors.fit_pulls(mixed, rates, since, REGULATION)
+    assert again["prior"] != pulls["prior"]
+
+
+def test_the_settings_record_names_each_play_share_by_its_status_and_lead():
+    rates = {
+        "half_life": {
+            "usage": min(priors.HALF_LIVES),
+            "skill": 25.0,
+            "team": max(priors.HALF_LIVES),
+        },
+        "prior": {"usage": PRIOR_RANGE[0], "seconds": 3.0},
+        "stale": {"new_season": max(priors.STALE_GAMES), "new_team": 0.0},
+        "home_edge": 0.02,
+        "book_weight": 1.0,
+        "play_share": {
+            "lead_hours": [0.0, 3.0],
+            "by_lead": [{"listed": {"Day-To-Day": 0.4}}, {"listed": {"Day-To-Day": 0.6}}],
+        },
+    }
+
+    settings = priors.fitted_settings(rates).set_index(["setting", "group"])
+
+    assert settings.at[("play_share", "Day-To-Day, 0 h"), "value"] == 0.4
+    assert settings.at[("play_share", "Day-To-Day, 3 h"), "value"] == 0.6
+    assert not settings.loc["play_share", "at_bound"].any()
+    assert settings.loc["half_life", "at_bound"].to_dict() == {
+        "usage": True,
+        "skill": False,
+        "team": True,
+    }
+    assert settings.loc["prior", "at_bound"].to_dict() == {"usage": True, "seconds": False}
+    assert settings.loc["stale", "at_bound"].to_dict() == {"new_season": True, "new_team": False}
+    assert settings.at[("book_weight", ""), "at_bound"]
+    assert not settings.at[("home_edge", ""), "at_bound"]

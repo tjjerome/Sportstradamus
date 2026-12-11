@@ -22,8 +22,9 @@ BENCH_MARGINS = (10, 15, 20, 25)
 BENCH_CHUNK = 60
 _TRIP = r"1 of [23]"
 _LAST_THROW = r"1 of 1|2 of 2|3 of 3"
-# Free throws the ball is not live after: the fouled team keeps it.
-_KEPT_AFTER = "Technical|Flagrant|Clear Path"
+# Free throws the ball is not live after: the fouled team keeps it. A technical's is no
+# numbered throw at all.
+_KEPT_AFTER = "Flagrant|Clear Path"
 
 
 def fit(
@@ -47,7 +48,7 @@ def fit(
     shot, throw = kind == pbp.SHOT, kind == pbp.FREE_THROW
     made = events["made"]
     trip = throw & text.str.contains(_TRIP) & (events["player"] > 0)
-    lone = throw & text.str.endswith("1 of 1") & ~text.str.contains("Technical")
+    lone = throw & text.str.endswith("1 of 1")
     turnover = (kind == pbp.TURNOVER) & (events["player"] > 0)
     play = shot | turnover | trip
 
@@ -139,10 +140,12 @@ def bench_table(
 
     The last period of regulation is cut into ``BENCH_CHUNK``s, each read at the margin it
     began at. A cell is the mean share of a chunk that players of a tier (by their usual
-    minutes) spent on the court, beside the same tier's in a close game.
+    minutes) spent on the court, beside the same tier's over every chunk: a player's usual
+    minutes are his close games' and his routs' together, so a close game plays the
+    starters past them.
 
     Returns:
-        (``BENCH_MARGINS`` + 1, ``TIERS``): the first row all ones.
+        (``BENCH_MARGINS`` + 1, ``TIERS``); 1 where nobody of a tier was seen at a margin.
     """
     rules = RULES[league]
     last = rules.periods
@@ -192,4 +195,4 @@ def bench_table(
     )
     mean = rows.groupby(["band", "tier"])["share"].mean().unstack()
     mean = mean.reindex(index=range(len(BENCH_MARGINS) + 1), columns=range(TIERS))
-    return (mean / mean.iloc[0]).fillna(1.0).to_numpy()
+    return (mean / rows.groupby("tier")["share"].mean()).fillna(1.0).to_numpy()

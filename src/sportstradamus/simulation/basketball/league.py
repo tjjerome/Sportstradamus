@@ -51,6 +51,8 @@ BOOK_FIT_GAMES = 400
 # The weekday, Monday 0, a week's refit falls due: Monday, once the weekend's games are in.
 REFIT_WEEKDAY = 0
 # ``weekly.keep``'s bound on the pilots' miss of the book's closing totals, in points a game.
+# The first fit's pilots ran 4.3 points over on games of 228; twice that says the store or
+# the tables have gone wrong.
 MAX_OWN_MISS = 8.0
 # ``roster.play_shares``' pull on a promoted share, in players.
 PROMOTED_PRIOR = 5.0

@@ -179,6 +179,20 @@ def test_a_teams_court_shares_sum_to_five_whoever_sits(inputs):
     assert not share[~active].any() and (share < 1).all()
 
 
+def test_a_players_nights_average_his_usual_share_however_wide_they_spread(inputs):
+    wide = _with_table(inputs, minutes_spread=np.array([1.5, 1.5, 0.9, 0.5, 0.4, 0.4]))
+    rng = np.random.default_rng(5)
+    active = np.ones((20_000, 2 * TEAM_SIZE), dtype=bool)
+
+    share = court_shares(wide, active, rng.standard_normal(active.shape))
+
+    # A spread about the usual share's own log odds would have the ten-minute man average
+    # fourteen, and take the difference from the starters.
+    usual = inputs.seconds / 60
+    assert share.mean(axis=0) * RULES.regulation_seconds / 60 == pytest.approx(usual, abs=0.8)
+    assert np.median(share[:, DEEP]) * RULES.regulation_seconds / 60 < usual[DEEP] - 2
+
+
 def test_court_time_follows_each_players_share_of_the_game(inputs, many):
     usual = inputs.seconds[AWAY] / 60
     played = many.box[:, AWAY, pl.SEC].mean(axis=0) / 60

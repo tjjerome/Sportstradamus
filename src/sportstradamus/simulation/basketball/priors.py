@@ -30,7 +30,6 @@ from sportstradamus.simulation.rates import (
     Fits,
     best_prior,
     best_setting,
-    count_error,
     decayed_before,
     game_clock,
     pull_error,
@@ -87,8 +86,12 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, regulation: i
         usage = pull(PLAYER_RATES, "usage")
         return {
             "usage": best_prior(lambda prior: pull_error(before, game, usage, prior)),
+            # Court time is no count: a starter's nights spread no wider than a reserve's,
+            # and weighed by their size the reserves' would pull every starter toward them.
             "seconds": best_prior(
-                lambda prior: count_error(game["regulation seconds"], usual(before, prior))
+                lambda prior: float(
+                    ((game["regulation seconds"] - usual(before, prior)) ** 2).sum()
+                )
             ),
         }
 
