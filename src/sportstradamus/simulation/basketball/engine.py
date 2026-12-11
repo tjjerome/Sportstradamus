@@ -28,7 +28,7 @@ HELP_CAP = 0.98
 class _Live:
     """State of the simulated games still being played, one entry per game.
 
-    ``second`` says the play follows an offensive rebound, ``court`` is (games, 2, 5) player
+    ``began`` says how the play begins (``plays.BEGAN``), ``court`` is (games, 2, 5) player
     indices, ``owed`` (games, players) the seconds each player's share has run ahead of his
     time on the court as of the last pick, ``since`` the seconds played since it and ``pick``
     whether a new one is forced.
@@ -38,7 +38,7 @@ class _Live:
     period: np.ndarray
     left: np.ndarray
     offense: np.ndarray
-    second: np.ndarray
+    began: np.ndarray
     court: np.ndarray
     owed: np.ndarray
     since: np.ndarray
@@ -78,7 +78,7 @@ def simulate(inputs: BasketballInputs, n_sims: int, rng: np.random.Generator) ->
         period=np.ones(n_sims, dtype=np.int8),
         left=np.full(n_sims, rules.period_seconds, dtype=np.int32),
         offense=rng.integers(0, 2, n_sims),
-        second=np.zeros(n_sims, dtype=bool),
+        began=np.full(n_sims, pl.PERIOD_START, dtype=np.intp),
         court=np.zeros((n_sims, 2, pl.ON_COURT), dtype=np.intp),
         owed=np.zeros((n_sims, n_players), dtype=np.float32),
         since=np.zeros(n_sims, dtype=np.int32),
@@ -103,7 +103,7 @@ def simulate(inputs: BasketballInputs, n_sims: int, rng: np.random.Generator) ->
         extra = live.period[ended] > rules.periods
         live.left[ended] = np.where(extra, rules.overtime_seconds, rules.period_seconds)
         live.offense[ended] = uniform[ended, pl.U_TIP] < 0.5
-        live.second[ended] = False
+        live.began[ended] = pl.PERIOD_START
         over[ended] = extra & (score[game, 0] != score[game, 1])
         if over.any():
             live.keep(~over)
@@ -182,7 +182,8 @@ def _play(
     five = np.ascontiguousarray(live.court[row, offense].T)
     guard = np.ascontiguousarray(live.court[row, defense].T)
 
-    seconds = draw_values(tables.seconds, live.second.astype(np.intp), uniform[:, pl.U_CLOCK])
+    began = live.began
+    seconds = draw_values(tables.seconds, began, uniform[:, pl.U_CLOCK])
     seconds = np.maximum(round_randomly(seconds * pregame.pace[game], uniform[:, pl.U_ROUND]), 1)
     # A play the period's end would cut short is made as often as its seconds fit what is
     # left: teams hurry a last shot, and without it each period would come up half a play short.
@@ -199,8 +200,14 @@ def _play(
     shot = played & ~turnover & ~trip
     three = uniform[:, pl.U_KIND] < scale_odds(inputs.three[who], inputs.threes_allowed[defense])
     kind = three.astype(np.intp)
+    # A team ahead makes less of its shots and one behind more, by the lead (``fit.lead_pull``).
+    lead = (record.score[game, offense] - record.score[game, defense]).astype(np.float32)
     make = scale_odds(
-        inputs.make[who, kind], pregame.form[game, offense] * inputs.makes_allowed[defense, kind]
+        inputs.make[who, kind],
+        pregame.form[game, offense]
+        * inputs.makes_allowed[defense, kind]
+        * tables.began_make[began, kind]
+        * np.exp(-tables.lead_pull * lead),
     )
     made = shot & (uniform[:, pl.U_MAKE] < make)
     missed = shot & ~made
@@ -258,7 +265,19 @@ def _play(
     )
     box[game[loose], rebounder[loose], np.where(kept, pl.OREB, pl.DREB)[loose]] += 1
 
-    live.second = kept
+    live.began = np.where(
+        kept,
+        pl.KEPT,
+        np.where(
+            made,
+            pl.AFTER_MAKE,
+            np.where(
+                missed,
+                pl.AFTER_MISS,
+                np.where(turnover, np.where(helped, pl.AFTER_STEAL, pl.DEAD_BALL), pl.AFTER_THROWS),
+            ),
+        ),
+    )
     live.offense = np.where(kept, offense, defense)
 
 

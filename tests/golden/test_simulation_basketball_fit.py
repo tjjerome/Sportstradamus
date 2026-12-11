@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.simulation.basketball import fit, pbp
+from sportstradamus.simulation.basketball import plays as pl
 from sportstradamus.simulation.basketball.history import TIERS
 from sportstradamus.simulation.basketball.tables import compile_tables
 
@@ -114,26 +115,93 @@ NO_STINTS = pd.DataFrame(
 ).astype(pbp.STINT_DTYPES)
 
 
+# Games whose second half answers the first by nothing a team's form would not explain.
+NO_ANSWER = pd.DataFrame({"first": [-4.0, 0.0, 4.0], "second": [-4.0, 0.0, 4.0]})
+
+
 def fitted(rows: list[dict] = GAME) -> dict[str, np.ndarray]:
-    return fit.fit(events(rows), NO_STINTS, pd.Series({1: 2000.0}))
+    return fit.fit(events(rows), NO_STINTS, pd.Series({1: 2000.0}), NO_ANSWER)
 
 
-def test_a_plays_seconds_run_from_the_play_before_it_apart_off_an_offensive_rebound():
+@pytest.fixture
+def unpooled(monkeypatch):
+    monkeypatch.setattr(fit, "SPARSE_PLAYS", 0.0)
+
+
+def test_a_plays_seconds_run_from_the_play_before_it_by_how_it_began(unpooled):
     seconds = fitted()["seconds"]
 
-    assert seconds.shape == (2, fit.SECONDS_CAP + 1)
-    # Eleven plays off a change of hands: nine of ten seconds, one of thirty and one capped.
-    held = np.zeros(fit.SECONDS_CAP + 1)
-    held[[10, 30, fit.SECONDS_CAP]] = [9 / 11, 1 / 11, 1 / 11]
-    assert seconds[0] == pytest.approx(held)
-    # Three off an offensive rebound, a team's among them.
-    assert seconds[1, 10] == 1.0 and seconds[1].sum() == 1.0
+    assert seconds.shape == (len(pl.BEGAN), fit.SECONDS_CAP + 1)
+    assert seconds.sum(axis=1) == pytest.approx(1.0)
+    # Two periods and the overtime open on a play of ten seconds, the second period on one
+    # a minute in, which counts as the longest a play is told apart at.
+    assert seconds[pl.PERIOD_START, [10, fit.SECONDS_CAP]] == pytest.approx([2 / 3, 1 / 3])
+    # The one play after a miss came thirty seconds on: a foul and a technical lay between.
+    assert seconds[pl.AFTER_MISS, 30] == 1.0
+    # Three after a make and one after a made shot's free throw, one after a steal, one
+    # after the charge, one after a trip, and three off an offensive rebound.
+    for began in (pl.AFTER_MAKE, pl.AFTER_STEAL, pl.DEAD_BALL, pl.AFTER_THROWS, pl.KEPT):
+        assert seconds[began, 10] == 1.0
+
+
+def test_a_beginnings_few_plays_are_pulled_toward_all_plays():
+    tables = fitted()
+
+    # One play after a miss, of thirty seconds, counts beside one more play shaped as all
+    # fourteen are: twelve of ten seconds, one of thirty and one capped.
+    assert tables["seconds"][pl.AFTER_MISS, [10, 30]] == pytest.approx(
+        [(12 / 14) / 2, (1 + 1 / 14) / 2]
+    )
+    # Two of three twos a period opened on fell, and half of all twos.
+    assert tables["began_make"][pl.PERIOD_START, 0] == pytest.approx(2.5 / 1.5)
+
+
+def test_a_shot_falls_by_how_its_play_began_against_all_shots_of_its_value(unpooled):
+    make = fitted()["began_make"]
+
+    # Half of all twos fall. Of the three off an offensive rebound two are twos, one made;
+    # of the three a period opened on, two were made.
+    assert make[pl.KEPT, 0] == pytest.approx(1.0)
+    assert make[pl.PERIOD_START, 0] == pytest.approx(2.0)
+    # A third of all threes fall, and the one three off an offensive rebound did.
+    assert make[pl.AFTER_MISS, 1] == 0.0
+    assert np.isinf(make[pl.KEPT, 1])
+
+
+def halves_of(answer: float, games: int = 4000) -> pd.DataFrame:
+    """Lined games whose second half's margin leans ``answer`` of the first's back."""
+    rng = np.random.default_rng(7)
+    first = rng.normal(0.0, 11.0, games)
+    return pd.DataFrame({"first": first, "second": answer * first + rng.normal(0.0, 9.0, games)})
+
+
+def test_a_second_half_that_gives_the_first_back_pulls_on_a_leaders_shots():
+    halves = halves_of(-0.2)
+    slope = halves["first"].cov(halves["second"]) / halves["first"].var()
+
+    pull = fit.lead_pull(halves, pairs=50.0, shot_weight=0.5)
+
+    # With form the engine holds all game, a lead worn at ``rate`` a half keeps exp(-rate)
+    # of it and adds what form carries: the pull found plays the measured slope back.
+    rate = -50.0 * np.log1p(-pull * 2 * 0.5)
+    form = 2 * (fit.FORM_SD * 0.5 * 50.0) ** 2 / halves["first"].var()
+    carried = (1 - np.exp(-rate)) / rate
+    assert np.exp(-rate) - 1 + carried**2 * form == pytest.approx(slope, abs=1e-9)
+    assert rate > -np.log1p(slope)
+    assert fit.lead_pull(halves_of(-0.4), pairs=50.0, shot_weight=0.5) > pull
+    # Twice the plays, each worth half as much, wear a lead as fast at the same pull.
+    assert fit.lead_pull(halves, pairs=100.0, shot_weight=0.25) == pytest.approx(pull, rel=0.02)
+
+
+def test_halves_that_answer_no_more_than_form_explains_pull_on_nothing():
+    assert fit.lead_pull(halves_of(0.3), pairs=50.0, shot_weight=0.5) == 0.0
+    assert fitted()["lead_pull"] == 0.0
 
 
 def test_the_events_are_read_in_the_feeds_order_whatever_the_stores():
     shuffled = events().sample(frac=1.0, random_state=0)
 
-    again = fit.fit(shuffled, NO_STINTS, pd.Series({1: 2000.0}))
+    again = fit.fit(shuffled, NO_STINTS, pd.Series({1: 2000.0}), NO_ANSWER)
 
     for name, table in fitted().items():
         assert np.array_equal(again[name], table), name

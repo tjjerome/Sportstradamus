@@ -14,7 +14,9 @@ class BasketballTables:
     A pair is a two-point shot's value, then a three's.
     """
 
-    seconds: np.ndarray  # (2, columns): a play's seconds off a change of hands, off a rebound
+    seconds: np.ndarray  # (plays.BEGAN, columns): a play's seconds by how it began
+    began_make: np.ndarray  # (plays.BEGAN, pair): scale on a shot's odds by how its play began
+    lead_pull: float  # log odds a shot loses per point its team leads by
     and_one: np.ndarray  # pair: a made shot is fouled
     three_shots: float  # a trip without a shot is for three throws
     assisted: np.ndarray  # pair: scale on the chance a made shot is assisted
@@ -34,6 +36,7 @@ def compile_tables(fitted: dict[str, np.ndarray]) -> BasketballTables:
     plain = {name: fitted[name].astype(np.float32) for name in _ARRAYS}
     return BasketballTables(
         seconds=quantile_rows(fitted["seconds"]),
+        lead_pull=float(fitted["lead_pull"]),
         three_shots=float(fitted["three_shots"]),
         charge=float(fitted["charge"]),
         loose_foul=float(fitted["loose_foul"]),
@@ -43,6 +46,6 @@ def compile_tables(fitted: dict[str, np.ndarray]) -> BasketballTables:
 
 
 _ARRAYS = (
-    "and_one", "assisted", "blocked", "team_board", "bench_margins", "bench", "minutes_spread",
-    "minutes_stretch",
+    "began_make", "and_one", "assisted", "blocked", "team_board", "bench_margins", "bench",
+    "minutes_spread", "minutes_stretch",
 )  # fmt: skip

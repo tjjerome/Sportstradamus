@@ -89,7 +89,7 @@ def store(tmp_path, monkeypatch):
     LOG.to_parquet(tmp_path / "nba" / "gamelog.parquet")
     monkeypatch.setattr(usage, "read_box", lambda code: BOX)
     monkeypatch.setattr(usage, "read_store", lambda code: (events, events.iloc[:1]))
-    monkeypatch.setattr(fit, "fit", lambda events, stints, usual, code: dict(PLAY_TABLES))
+    monkeypatch.setattr(fit, "fit", lambda events, stints, usual, halves, code: dict(PLAY_TABLES))
     monkeypatch.setattr(league, "LEAGUES_DIR", tmp_path)
     monkeypatch.setattr(league, "TABLE_PATH", tmp_path / "nba" / "sim_tables.json")
     monkeypatch.setattr(weekly, "SIM_FITS_PATH", tmp_path / "sim_fits.parquet")
@@ -117,7 +117,8 @@ def hold(**fitted) -> None:
 
 
 def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
-    edge_fit, weight_fit = [], []
+    edge_fit, weight_fit, plays_fit = [], [], []
+    monkeypatch.setattr(fit, "fit", lambda *args: plays_fit.append(args) or dict(PLAY_TABLES))
     monkeypatch.setattr(anchor, "fit_edge", lambda *args: edge_fit.append(args) or 0.02)
     monkeypatch.setattr(anchor, "fit_book_weight", lambda *args: weight_fit.append(args) or 0.75)
     monkeypatch.setattr(weekly, "git_sha", lambda: "abc1234")
@@ -137,6 +138,19 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
     assert table["plays"]["charge"] == PLAY_TABLES["charge"]
     assert len(table["plays"]["minutes_stretch"]) == TIERS
     assert loaded.tables.minutes_spread.shape == (TIERS,)
+    # The plays' fit is handed each lined game's halves: the home team's margin over the
+    # first two periods and over the last two, each less half the book's spread.
+    halves, early = plays_fit[0][3], BOX[BOX["period"] <= 2]
+    by_half = [frame.groupby(["game_id", "team"])["PTS"].sum() for frame in (early, BOX)]
+    first, both = (
+        points[(LAST.game_id, "HOM")] - points[(LAST.game_id, "AWY")] for points in by_half
+    )
+    spread = BOOKS["HOM"] - BOOKS["AWY"]
+    assert halves.index.tolist() == [game_id(number) for number in range(GAMES)]
+    assert halves.loc[LAST.game_id].to_dict() == {
+        "first": first - spread / 2,
+        "second": both - first - spread / 2,
+    }
     # The home edge is read off pilots of the last lined games at no edge, beside how far
     # the league's home teams outscored its away teams.
     (pilots, gap), by_side = edge_fit[0], HISTORY.teams.groupby("home")["PTS"].mean()

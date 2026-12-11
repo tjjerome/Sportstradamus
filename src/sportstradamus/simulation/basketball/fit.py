@@ -2,16 +2,20 @@
 
 A play is what the engine plays: a shot, a player's turnover, or a trip to the line no shot
 is counted with. Everything between two of them (a rebound, a foul that sends nobody to the
-line, a team's own turnover) belongs to the later one's seconds.
+line, a team's own turnover) belongs to the later one's seconds. How a play began is what
+the play before it in its period left (``plays.BEGAN``).
 """
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import brentq
 
 from sportstradamus.simulation.basketball import pbp
+from sportstradamus.simulation.basketball import plays as pl
 from sportstradamus.simulation.basketball.history import TIERS, tiers
 from sportstradamus.simulation.basketball.plays import RULES
-from sportstradamus.simulation.rates import tally
+from sportstradamus.simulation.basketball.pregame import FORM_SD
+from sportstradamus.simulation.rates import pooled, tally
 
 # The longest a play's seconds are counted apart; a longer one (a shot clock reset twice)
 # counts as this.
@@ -25,10 +29,20 @@ _LAST_THROW = r"1 of 1|2 of 2|3 of 3"
 # Free throws the ball is not live after: the fouled team keeps it. A technical's is no
 # numbered throw at all.
 _KEPT_AFTER = "Flagrant|Clear Path"
+# Plays a beginning's own counts are pulled toward all plays' by: one seen thousands of times
+# keeps its own, and one a thin store never saw reads as any play.
+SPARSE_PLAYS = 1.0
+# The rates a half may wear a lead away at, between which ``lead_pull`` solves: from next to
+# none to all of it many times over.
+_SLOWEST_WEAR, _FASTEST_WEAR = 1e-9, 50.0
 
 
 def fit(
-    events: pd.DataFrame, stints: pd.DataFrame, usual: pd.Series, league: str = "NBA"
+    events: pd.DataFrame,
+    stints: pd.DataFrame,
+    usual: pd.Series,
+    halves: pd.DataFrame,
+    league: str = "NBA",
 ) -> dict[str, np.ndarray]:
     """The league tables ``tables.compile_tables`` reads, but the two court-share ones.
 
@@ -36,12 +50,15 @@ def fit(
         events: The store's events (``pbp.EVENT_DTYPES``) of the games fitted on.
         stints: Their stints.
         usual: By player id, his mean seconds of a regulation game.
+        halves: By lined game among them, the home team's margin over the first half and
+            over the second of regulation, each less half the book's spread (``first``,
+            ``second``).
         league: Its ``plays.RULES`` give the periods' lengths.
 
     Returns:
-        By ``BasketballTables`` field: ``seconds`` as (2, ``SECONDS_CAP`` + 1) probabilities
-        of a play's seconds, off a change of hands and off an offensive rebound; the rest as
-        the field describes it.
+        By ``BasketballTables`` field: ``seconds`` as (``plays.BEGAN``, ``SECONDS_CAP`` + 1)
+        probabilities of a play's seconds by how it began; the rest as the field describes
+        it.
     """
     events = events.sort_values(["game_id", "order"], ignore_index=True)
     kind, text, game = events["kind"], events["sub_type"], events["game_id"]
@@ -65,27 +82,40 @@ def fit(
     board = ball[
         (ball["kind"] == pbp.REBOUND) & ((before["kind"] == pbp.SHOT) | after_throw)
     ].assign(after_throw=after_throw)
-    kept = board.loc[board["offensive"]]
     ours = board.groupby("after_throw")["offensive"].mean()
     by_player = (board["player"] > 0).sum()
     nobodys = board[board["player"] == 0]
 
-    kept_before = (
-        pd.Series(0, events.index)
-        .add(pd.Series(1, kept.index), fill_value=0)
-        .groupby(game)
-        .cumsum()[play]
-    )
     plays = events[play]
     rules = RULES[league]
-    length = np.where(plays["period"] > rules.periods, rules.overtime_seconds, rules.period_seconds)
     in_period = [plays["game_id"], plays["period"]]
-    elapsed = (
-        plays["seconds_left"].groupby(in_period).shift().fillna(pd.Series(length, plays.index))
-    )
+    before = plays.groupby(in_period)[["team", "seconds_left"]].shift()
+    left = pd.Series(
+        np.select(
+            [shot & made, shot, turnover],
+            [pl.AFTER_MAKE, pl.AFTER_MISS, pl.DEAD_BALL],
+            pl.AFTER_THROWS,
+        ),
+        events.index,
+    )[play]
+    stolen = (kind == pbp.STEAL).groupby(game).cumsum()[play].groupby(in_period).diff() > 0
+    began = np.select(
+        [before["team"].isna(), before["team"] == plays["team"], stolen],
+        [pl.PERIOD_START, pl.KEPT, pl.AFTER_STEAL],
+        left.groupby(in_period).shift(),
+    ).astype(int)
+    length = np.where(plays["period"] > rules.periods, rules.overtime_seconds, rules.period_seconds)
+    elapsed = before["seconds_left"].fillna(pd.Series(length, plays.index))
     spent = (elapsed - plays["seconds_left"]).round().clip(0, SECONDS_CAP).astype(int)
-    second = kept_before.groupby(plays["game_id"]).diff().fillna(0) > 0
-    seconds = tally(second.to_numpy().astype(int), spent.to_numpy(), (2, SECONDS_CAP + 1))
+    seconds = tally(began, spent.to_numpy(), (len(pl.BEGAN), SECONDS_CAP + 1))
+    shooting = shot[play].to_numpy()
+    three = (plays["points"] == 3).to_numpy()[shooting].astype(int)
+    fell = tally(
+        began[shooting] * 2 + three,
+        plays["made"].to_numpy()[shooting].astype(int),
+        (len(pl.BEGAN), 2, 2),
+    )
+    every = fell.sum(axis=0)
 
     # A made shot's free throw is the next thing its shooter does at the line.
     scoring = events[shot | throw]
@@ -110,8 +140,17 @@ def fit(
     charges = (turnover & (text == "Offensive Foul Turnover")).sum()
     whistles = (events["personal"] & ~text.str.startswith("Offensive")).sum()
     at_line = trip.sum() + len(and_one)
+    # Plays a team ends in a half, and the points a play gains per unit of log odds on its
+    # shot: what turns the answer of a second half to the first into a pull on a shot.
+    pairs = (plays["period"] <= rules.periods).sum() / (
+        2 * plays["game_id"].nunique() * rules.periods / rules.first_periods
+    )
+    shot_weight = (np.array([2, 3]) * every.prod(axis=1) / every.sum(axis=1)).sum() / len(plays)
     return {
-        "seconds": seconds / seconds.sum(axis=1, keepdims=True),
+        "seconds": pooled(seconds, 0, SPARSE_PLAYS),
+        "began_make": _odds(pooled(fell, 0, SPARSE_PLAYS)[..., 1])
+        / _odds(every[:, 1] / every.sum(axis=1)),
+        "lead_pull": np.array(lead_pull(halves, pairs, shot_weight)),
         "and_one": by_value(and_one["points"]) / makes,
         "three_shots": np.array((trip & text.str.contains("1 of 3")).mean() / trip.mean()),
         "assisted": (assists / makes) / (assists.sum() / makes.sum()),
@@ -128,8 +167,41 @@ def fit(
     }
 
 
-def _odds(chance: float) -> float:
+def _odds(chance: float | np.ndarray) -> float | np.ndarray:
     return chance / (1 - chance)
+
+
+def lead_pull(halves: pd.DataFrame, pairs: float, shot_weight: float) -> float:
+    """The log odds a shot loses per point its team leads by.
+
+    Real second halves answer the first: a team ahead of the book's spread at the half
+    gives a part of it back, where the form a simulated team holds all game says it would
+    add to it. A margin that wears away at one rate through a half keeps ``held`` of what
+    it began the half at, and a team's form adds ``carried`` of a half's worth while it
+    wears, so the slope of the second half's margin on the first's is
+    ``held - 1 + carried ** 2 * form``, ``form`` the share of the first half's variance
+    that form would make unworn. The rate is solved from that. Each of a half's pairs of
+    plays, one a team, then takes its share of the rate, a point of lead costing each
+    team's play ``shot_weight`` times the pull. Games that answer no more than form
+    explains, as a thin store's may, read no pull.
+
+    Args:
+        halves: ``fit``'s ``halves``.
+        pairs: Plays a team ends in a half.
+        shot_weight: Points a play gains per unit of log odds on its shot.
+    """
+    spread = halves["first"].var()
+    answer = halves["first"].cov(halves["second"]) / spread
+    form = 2 * (FORM_SD * shot_weight * pairs) ** 2 / spread
+
+    def unexplained(rate: float) -> float:
+        held = np.exp(-rate)
+        return held - 1 + ((1 - held) / rate) ** 2 * form - answer
+
+    if not answer < form:
+        return 0.0
+    rate = brentq(unexplained, _SLOWEST_WEAR, _FASTEST_WEAR)
+    return -np.expm1(-rate / pairs) / (2 * shot_weight)
 
 
 def bench_table(

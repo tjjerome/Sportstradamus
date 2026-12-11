@@ -59,11 +59,17 @@ def _with_table(inputs, **tables):
     return replace(inputs, tables=replace(inputs.tables, **tables))
 
 
-def _timed(inputs, seconds: dict[int, float]):
-    """``inputs`` whose every play takes one of ``seconds``, each with its chance."""
-    pmf = np.zeros(max(seconds) + 1)
-    pmf[list(seconds)] = list(seconds.values())
-    tables = compile_tables(fitted_tables() | {"seconds": np.stack([pmf, pmf])})
+def _timed(inputs, seconds: dict[int, float], own: dict[int, int] | None = None):
+    """``inputs`` whose every play takes one of ``seconds``, each with its chance.
+
+    A play that began as one of ``own``'s keys (``pl.BEGAN``) takes that many instead.
+    """
+    own = own or {}
+    pmf = np.zeros((len(pl.BEGAN), max([*seconds, *own.values()]) + 1))
+    pmf[:, list(seconds)] = list(seconds.values())
+    for began, taken in own.items():
+        pmf[began] = np.arange(pmf.shape[1]) == taken
+    tables = compile_tables(fitted_tables() | {"seconds": pmf})
     return replace(inputs, tables=replace(inputs.tables, seconds=tables.seconds))
 
 
@@ -447,6 +453,97 @@ def test_a_rebound_nobody_is_credited_falls_at_the_end_its_weight_sits(inputs):
     ]
     assert made[0] == pytest.approx(made[1], abs=0.02)
     assert kept.score.sum(axis=1).mean() > lost.score.sum(axis=1).mean() + 30
+
+
+def test_a_periods_first_play_and_one_after_a_make_take_their_own_seconds(traded_twos):
+    opening = _timed(traded_twos, {12: 1.0}, {pl.PERIOD_START: 36})
+    answering = _timed(traded_twos, {36: 1.0}, {pl.AFTER_MAKE: 12})
+
+    for timed in (opening, answering):
+        games = simulate(timed, N_SIMS, np.random.default_rng(7))
+
+        # One play of 36 seconds, then 57 of 12 to a period and 22 to the overtime.
+        assert (games.score.sum(axis=1) == 2 * (4 * 58 + 23)).all()
+
+
+def test_a_play_after_free_throws_takes_its_own_seconds(inputs, steady):
+    everyone, nobody = np.ones(2 * TEAM_SIZE), np.zeros(2 * TEAM_SIZE)
+    line = replace(
+        _timed(inputs, {12: 1.0}, {pl.AFTER_THROWS: 6}),
+        trip=everyone,
+        turnover=nobody,
+        free_throw=everyone,
+    )
+
+    games = simulate(_with_table(line, three_shots=0.0), N_SIMS, np.random.default_rng(7))
+
+    # A period's first trip takes 12 seconds and its other 118 take 6, for two throws each.
+    assert (_teams(games.first_box, pl.FTA).sum(axis=1) == 2 * 119 * 2).all()
+
+
+def test_a_turnover_leaves_a_dead_ball_unless_it_was_stolen(inputs, steady):
+    everyone, nobody = np.ones(2 * TEAM_SIZE), np.zeros(2 * TEAM_SIZE)
+    loose = replace(
+        _timed(inputs, {12: 1.0}, {pl.DEAD_BALL: 6}), turnover=0.5 * everyone, trip=nobody
+    )
+
+    def plays(games):
+        ended = _teams(games.first_box, pl.FGA) + _teams(games.first_box, pl.TOV)
+        return ended.sum(axis=1).mean()
+
+    dead = simulate(replace(loose, steal=nobody), N_SIMS, np.random.default_rng(7))
+    stolen = simulate(replace(loose, steal=everyone), N_SIMS, np.random.default_rng(7))
+
+    # Half the plays follow a turnover: 6 seconds each where nobody stole it, a mean of 9.
+    assert plays(dead) == pytest.approx(2 * RULES.period_seconds / 9, rel=0.03)
+    # Five stealers at a weight of 1 each reach the cap, and a play after a steal takes 12.
+    assert plays(stolen) == pytest.approx(
+        2 * RULES.period_seconds / (12 - 0.5 * 0.02 * 6), rel=0.03
+    )
+
+
+def test_a_miss_begins_the_rebounders_play_whichever_team_he_is_on(inputs, steady):
+    nobody = np.zeros(2 * TEAM_SIZE)
+    shooting = replace(_timed(inputs, {12: 1.0}, {pl.KEPT: 6}), turnover=nobody, trip=nobody)
+    theirs = _with_table(shooting, team_board=np.array([0.0, 1e6], dtype=np.float32))
+    ours = _with_table(shooting, team_board=np.array([1e6, 0.0], dtype=np.float32))
+
+    lost = simulate(theirs, N_SIMS, np.random.default_rng(7)).first_box
+    kept = simulate(ours, N_SIMS, np.random.default_rng(7)).first_box
+
+    half = 2 * RULES.period_seconds
+    shots, made = (_teams(kept, stat).sum(axis=1).mean() for stat in (pl.FGA, pl.FGM))
+    assert 12 * _teams(lost, pl.FGA).sum(axis=1).mean() == pytest.approx(half, rel=0.02)
+    # A shot after a kept miss takes 6 seconds; a period's last miss is followed by none.
+    assert 12 * shots - 6 * (shots - made) == pytest.approx(half, rel=0.02)
+
+
+def test_a_shot_falls_by_how_its_play_began(traded_twos):
+    # An overtime of 26 plays: one that opens on a miss and makes the rest cannot end level.
+    longer = replace(RULES, overtime_seconds=26 * 12)
+    even = replace(traded_twos, make=np.full_like(traded_twos.make, 0.5), rules=longer)
+    sure = np.full((len(pl.BEGAN), 2), 1e9, dtype=np.float32)
+    points = {}
+    for began in (pl.AFTER_MAKE, pl.PERIOD_START):
+        never = sure.copy()
+        never[began] = 0.0
+        games = simulate(_with_table(even, began_make=never), N_SIMS, np.random.default_rng(7))
+        points[began] = set(games.first_score.sum(axis=1))
+
+    # Sixty plays a period. A miss after every make leaves every other play a made two;
+    # a miss to open a period leaves the other fifty-nine.
+    assert points == {pl.AFTER_MAKE: {2 * 2 * 30}, pl.PERIOD_START: {2 * 2 * 59}}
+
+
+def test_a_lead_costs_the_leaders_shots_and_helps_the_trailers(inputs):
+    free = simulate(inputs, N_SIMS, np.random.default_rng(7))
+    pulled = simulate(_with_table(inputs, lead_pull=0.05), N_SIMS, np.random.default_rng(7))
+
+    def margin(games):
+        return np.abs(games.score[:, 0].astype(int) - games.score[:, 1]).mean()
+
+    assert margin(pulled) < 0.6 * margin(free)
+    assert pulled.score.sum(axis=1).mean() == pytest.approx(free.score.sum(axis=1).mean(), rel=0.02)
 
 
 def test_either_team_may_open_a_game(traded_twos):

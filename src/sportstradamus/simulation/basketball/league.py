@@ -195,7 +195,7 @@ def fit_tables(
     rates |= pulls
     rates["play_share"] = shares
     usual = history.players.groupby("player id")["regulation seconds"].mean()
-    plays = fit.fit(events, stints, usual, LEAGUE) | court
+    plays = fit.fit(events, stints, usual, _halves(history, lines), LEAGUE) | court
     # The pilots the edge is read off are run at none.
     rates["home_edge"] = 0.0
     league = League(history=history, tables=compile_tables(plays), rates=rates)
@@ -213,6 +213,19 @@ def fit_tables(
         "league": rates,
         "plays": {name: np.asarray(table).tolist() for name, table in plays.items()},
     }
+
+
+def _halves(history: History, lines: pd.DataFrame) -> pd.DataFrame:
+    """``fit.fit``'s ``halves``: each lined game's two halves around the book's spread."""
+    rules = RULES[LEAGUE]
+    home = history.teams.loc[history.teams["home"]].set_index("game_id")["team"]
+    periods = history.periods
+    played = periods[periods["game_id"].isin(home.index) & (periods["period"] <= rules.periods)]
+    ours = played["team"] == played["game_id"].map(home)
+    half = np.where(played["period"] <= rules.first_periods, "first", "second")
+    margin = played["PTS"].where(ours, -played["PTS"]).groupby([played["game_id"], half]).sum()
+    spread = (lines["home"] - lines["away"]) / 2
+    return margin.unstack().sub(spread, axis=0).dropna()
 
 
 def tips(history: History) -> pd.Series:

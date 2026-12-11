@@ -26,7 +26,11 @@ def seconds_pmf(mean: float, longest: int = 40) -> np.ndarray:
 
 def fitted_tables() -> dict[str, np.ndarray]:
     return {
-        "seconds": np.stack([seconds_pmf(14.0), seconds_pmf(6.0)]),
+        "seconds": np.stack(
+            [seconds_pmf(6.0 if began == pl.KEPT else 14.0) for began in range(len(pl.BEGAN))]
+        ),
+        "began_make": np.ones((len(pl.BEGAN), 2)),
+        "lead_pull": np.array(0.0),
         "and_one": np.array([0.035, 0.008]),
         "three_shots": np.array(0.04),
         "assisted": np.array([0.85, 1.35]),

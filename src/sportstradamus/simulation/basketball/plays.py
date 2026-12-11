@@ -20,6 +20,16 @@ SCORING = {
     "fantasy points prizepicks": dict(NBA_FANTASY_WEIGHTS),
 }
 
+# How a play begins: what the play before it left. The fit counts plays by these and the
+# engine moves from one to the next, so both name them here.
+BEGAN = (
+    "a make", "a miss", "a steal", "a dead ball", "free throws", "an offensive rebound",
+    "a period's start",
+)  # fmt: skip
+(AFTER_MAKE, AFTER_MISS, AFTER_STEAL, DEAD_BALL, AFTER_THROWS, KEPT, PERIOD_START) = range(
+    len(BEGAN)
+)
+
 # Columns of the uniform block every play draws from. Two draws share a column only where one
 # play cannot need both: a shot's kind and a trip's length, the foul on a made shot and the
 # one a turnover was.
