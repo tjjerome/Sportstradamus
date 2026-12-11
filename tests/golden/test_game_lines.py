@@ -1,10 +1,12 @@
 """AppTest pins for the Games page's game lines (``dashboard/components/game_lines.py``).
 
-The focus game's team, matchup and game lines on the page's platform and date show as offer
-cards whose Add puts the line on the Games slip. A game with none shows the "coming" scar,
-with the book's Total, Spread and favorite from the hero's context strip when the game has a
-context row. Two page renders pin the wiring and the constellation's "Team stars" scar under
-its legs panel, which shows only while the game holds no line.
+A focus game the simulation has played shows its simulated lines, full game and first segment,
+from its row of the ``current_sim_games`` snapshot. Its team, matchup and game lines on the
+page's platform and date show as offer cards whose Add puts the line on the Games slip. A game
+with neither shows the "coming" scar, with the book's Total, Spread and favorite from the
+hero's context strip when the game has a context row. The page renders pin the wiring and the
+constellation's "Team stars" scar under its legs panel, which shows only while the game holds
+no line.
 """
 
 from __future__ import annotations
@@ -17,6 +19,9 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from streamlit.testing.v1 import AppTest
+
+from sportstradamus.helpers.io import SIM_GAME_KEYS
+from tests.golden.sim_game_rows import sim_games
 
 _APP = Path("src/sportstradamus/dashboard/app.py").resolve()
 _LINES = [
@@ -34,6 +39,16 @@ _LINES_SCAR = '<div class="celestial-kicker">◈ Game lines — coming</div>'
 _LINES_LANE = "Team, matchup and game lines land with the three-pillars lane."
 _STARS_SCAR = '<div class="celestial-kicker">◈ Team stars — coming</div>'
 _STARS_LANE = "Team, matchup and game stars join the constellation with the three-pillars lane."
+_NO_SIM = pd.DataFrame(columns=SIM_GAME_KEYS)
+_SIM_KICKER = '<div class="celestial-kicker">◈ Simulated lines</div>'
+_SIM_GAME = (
+    "**Game** · NYK `19.5` @ BOS `23.0` (book `19.0` @ `23.5`) · BOS win `90%` · "
+    "Total `43.0` · Spread `BOS -3.5`"
+)
+_SIM_FIRST = (
+    "**First half** · NYK `9.6` @ BOS `11.1` · BOS win `40%` · Tie `30%` · "
+    "Total `19.9` · Spread `BOS -1.5`"
+)
 
 
 def _player(name: str, team: str) -> dict:
@@ -66,18 +81,25 @@ def _player(name: str, team: str) -> dict:
 _PLAYERS = [_player("Jayson Tatum", "BOS"), _player("Jalen Brunson", "NYK")]
 
 
-def _game_lines(offers, strip):  # an AppTest script body: it runs without this module's imports
+def _game_lines(offers, sim, strip, league):
+    # An AppTest script body: it runs without this module's imports.
     from sportstradamus.dashboard.components.deep_dive import init_detail_state
     from sportstradamus.dashboard.components.game_lines import render_game_lines
     from sportstradamus.dashboard.components.slip_state import init_slip_state
 
     init_slip_state()
     init_detail_state()
-    render_game_lines(offers, strip, platform="Underdog", game="BOS/NYK", date="2026-12-04")
+    render_game_lines(
+        offers, sim, strip, platform="Underdog", league=league, game="BOS/NYK", date="2026-12-04"
+    )
 
 
-def _render(rows: list[dict], strip: dict | None) -> AppTest:
-    at = AppTest.from_function(_game_lines, args=(pd.DataFrame(rows), strip), default_timeout=15)
+def _render(
+    rows: list[dict], strip: dict | None, sim: pd.DataFrame = _NO_SIM, league: str = "NBA"
+) -> AppTest:
+    at = AppTest.from_function(
+        _game_lines, args=(pd.DataFrame(rows), sim, strip, league), default_timeout=15
+    )
     at.run()
     assert not at.exception
     return at
@@ -120,11 +142,63 @@ def test_a_game_with_no_context_row_shows_the_scar_without_numbers():
     assert [c.value for c in at.caption] == [_LINES_LANE]
 
 
-def _games_page(monkeypatch, tmp_path, rows: list[dict]) -> AppTest:
+def test_a_simulated_game_shows_its_simulated_lines_in_place_of_the_scar():
+    """Full game, then first half: mean scores beside the book's team totals, the home side's
+    chance, the tie chance where a tie can happen, the even total and the home side's spread."""
+    at = _render(_PLAYERS, _STRIP, sim_games())
+    assert _SIM_KICKER in _html(at) and _LINES_SCAR not in _html(at)
+    assert [m.value for m in at.markdown] == [_SIM_GAME, _SIM_FIRST]
+    assert [c.value for c in at.caption] == [
+        "Over the game's simulated box scores: mean scores, the even-money total and the home "
+        "team's spread at the mean margin."
+    ]
+    assert not at.button
+
+
+def test_a_simulated_game_no_book_quotes_shows_no_book_totals():
+    at = _render(_PLAYERS, _STRIP, sim_games(book=(np.nan, np.nan)))
+    assert [m.value for m in at.markdown] == [
+        _SIM_GAME.replace(" (book `19.0` @ `23.5`)", ""),
+        _SIM_FIRST,
+    ]
+
+
+def test_a_leagues_first_segment_goes_by_its_own_name():
+    at = _render(_PLAYERS, _STRIP, sim_games("NHL"), league="NHL")
+    assert at.markdown[1].value == _SIM_FIRST.replace("First half", "First period")
+
+
+def test_a_simulated_game_with_lines_shows_both():
+    at = _render([*_PLAYERS, *_LINES], _STRIP, sim_games())
+    assert _SIM_KICKER in _html(at) and _LINES_SCAR not in _html(at)
+    assert [m.value.split("  \n")[0] for m in at.markdown] == [
+        _SIM_GAME,
+        _SIM_FIRST,
+        "**BOS Under 114.5 Points**",
+        "**NYK +4.5 Spread**",
+        "**NYK @ BOS Over 221.5 Points**",
+    ]
+
+
+def test_another_league_or_nights_simulated_game_leaves_the_scar():
+    """Two leagues can share a game key on one night, and a series its key across nights."""
+    elsewhere = pd.concat([sim_games("NFL"), sim_games().assign(Date="2026-12-05")])
+    at = _render(_PLAYERS, _STRIP, elsewhere)
+    assert _LINES_SCAR in _html(at) and _SIM_KICKER not in _html(at)
+    assert [m.value for m in at.markdown] == ["Total `221.5` · Spread `4.5` · Favorite `BOS`"]
+
+
+def _games_page(
+    monkeypatch, tmp_path, rows: list[dict], sim: pd.DataFrame | None = None
+) -> AppTest:
     offers = tmp_path / "current_offers.parquet"
     pd.DataFrame(rows).to_parquet(offers)
     data_module = importlib.import_module("sportstradamus.dashboard.data")
     monkeypatch.setattr(data_module, "CURRENT_OFFERS_PATH", offers)
+    games = tmp_path / "current_sim_games.parquet"
+    if sim is not None:
+        sim.to_parquet(games)
+    monkeypatch.setattr(data_module, "CURRENT_SIM_GAMES_PATH", games)
     st.cache_data.clear()
     at = AppTest.from_file(str(_APP), default_timeout=30)
     at.run()
@@ -145,6 +219,12 @@ def test_a_game_with_lines_shows_their_cards_and_no_scar(monkeypatch, tmp_path):
     at = _games_page(monkeypatch, tmp_path, [*_PLAYERS, *_LINES])
     assert _LINES_SCAR not in _html(at) and _STARS_SCAR not in _html(at)
     assert "**NYK +4.5 Spread**  \n" in " ".join(m.value for m in at.markdown)
+
+
+def test_a_simulated_games_page_shows_its_simulated_lines(monkeypatch, tmp_path):
+    at = _games_page(monkeypatch, tmp_path, _PLAYERS, sim_games())
+    assert _SIM_KICKER in _html(at) and _LINES_SCAR not in _html(at)
+    assert _SIM_GAME in [m.value for m in at.markdown]
 
 
 def test_a_game_the_books_have_not_priced_reads_dashes_in_the_hero(monkeypatch, tmp_path):

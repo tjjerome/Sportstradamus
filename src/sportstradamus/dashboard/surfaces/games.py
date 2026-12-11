@@ -32,6 +32,7 @@ from sportstradamus.dashboard.data import (
     load_current_meta,
     load_current_offers,
     load_current_parlays,
+    load_current_sim_games,
     load_game_ctxs,
     load_pair_modifiers,
     load_slate_shapes,
@@ -372,7 +373,15 @@ else:
         shapes = load_slate_shapes(focus_date)
         strip = context_strip(game_context, game=focus_game, date=focus_date)
         _render_hero(strip, parlays, stories, platform, league, focus_game, focus_date, home, away)
-        render_game_lines(offers, strip, platform=platform, game=focus_game, date=focus_date)
+        render_game_lines(
+            offers,
+            load_current_sim_games(),
+            strip,
+            platform=platform,
+            league=league,
+            game=focus_game,
+            date=focus_date,
+        )
         _render_story_preloader(stories, platform, focus_game, focus_date, offers)
 
 st.divider()
