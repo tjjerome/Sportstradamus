@@ -111,25 +111,25 @@ def validation(frames: Mapping[str, pd.DataFrame], league: str) -> str:
         QuoteAuthenticity=np.where(frames["lines"]["Odds"].notna(), "authentic", None),
     )
     players = frames["players"]
+    tables = [
+        _run(frames["games"]),
+        "game lines (run own: the engine's own rating; run book: weighed to the book)\n"
+        + _table(gates.summarize(lines, ["market", "segment", "run"], league), 3),
+        _moneyline(lines),
+        "player stats, every player-game with a year of games behind it\n"
+        + _table(gates.summarize(players[players["MeanYr"] > 0], ["segment", "market"], league), 2),
+    ]
+    # A span before the first cached matrix (the NBA's 2024-25) has no posted line to read.
+    if frames["posted"].empty:
+        return "\n\n".join([*tables, "posted lines: none in these games"])
     posted = frames["posted"].drop_duplicates(["Player", "Date", "market", "Line"])
     priced = posted.dropna(subset="P")
-    return "\n\n".join(
-        [
-            _run(frames["games"]),
-            "game lines (run own: the engine's own rating; run book: weighed to the book)\n"
-            + _table(gates.summarize(lines, ["market", "segment", "run"], league), 3),
-            _moneyline(lines),
-            "player stats, every player-game with a year of games behind it\n"
-            + _table(
-                gates.summarize(players[players["MeanYr"] > 0], ["segment", "market"], league), 2
-            ),
-            f"posted lines: {len(posted):,} rows, {len(posted) - len(priced):,} the simulation "
-            "could not price\n"
-            + _table(
-                gates.summarize(priced, ["market"], league).sort_values("n", ascending=False), 1
-            ),
-        ]
+    tables.append(
+        f"posted lines: {len(posted):,} rows, {len(posted) - len(priced):,} the simulation "
+        "could not price\n"
+        + _table(gates.summarize(priced, ["market"], league).sort_values("n", ascending=False), 1)
     )
+    return "\n\n".join(tables)
 
 
 def _table(summary: pd.DataFrame, keys: int) -> str:

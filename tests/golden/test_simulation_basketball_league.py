@@ -536,6 +536,16 @@ def test_the_walk_replays_a_season_on_a_table_fitted_on_the_seasons_before_it(
     assert did["MIN", "first"] == pytest.approx(LISTED_MINUTES[0] / 2)
 
 
+def test_a_walk_of_days_nothing_was_posted_for_keeps_the_lines_columns(short_walk, monkeypatch):
+    none = pd.DataFrame(columns=["Date", "Player", "market", "Line", "Result", "Odds"])
+    monkeypatch.setattr(gates, "posted_lines", lambda *args: none)
+
+    frames = walk.walk(LAST.date, LAST.date, LOG)
+
+    assert frames["posted"].empty and "market" in frames["posted"].columns
+    assert frames["games"]["game_id"].tolist() == [LAST.game_id] * 2
+
+
 def test_a_listed_walk_replays_each_game_on_the_roster_its_report_implied(short_walk, monkeypatch):
     fitted_on = []
 

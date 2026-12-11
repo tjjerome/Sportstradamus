@@ -374,6 +374,20 @@ def test_the_validation_walks_the_days_asked_and_writes_its_frames(world, tmp_pa
     assert len(pd.read_parquet(out / "games.parquet")) == 4
 
 
+def test_a_validation_of_days_nothing_was_posted_for_reads_the_rest(world, tmp_path, monkeypatch):
+    frames = walked_frames(world)
+    unposted = frames | {"posted": frames["posted"].iloc[:0]}
+    monkeypatch.setitem(report.WALKS, "NFL", SimpleNamespace(walk=lambda *args: unposted))
+    out = tmp_path / "walk"
+
+    result = run("validate", "NFL", "--from", "2026-12-06", "--to", "2026-12-07", "--out", str(out))
+
+    assert result.exit_code == 0
+    assert "player stats, every player-game" in result.output
+    assert result.output.rstrip().endswith("posted lines: none in these games")
+    assert sorted(path.suffix for path in out.iterdir()) == [".parquet"] * 5
+
+
 def test_the_validation_defaults_to_the_leagues_standing_days_on_who_appeared(world):
     result = run("validate", "NFL")
 

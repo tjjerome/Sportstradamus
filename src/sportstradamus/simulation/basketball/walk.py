@@ -92,7 +92,8 @@ def walk(
         shares = play_shares(earlier, starts)
         reports, _ = captured_reports(history, starts, LISTED_LEAD)
         named = dict(tuple(reports.groupby("game_id")))
-    offers = dict(tuple(gates.posted_lines(LEAGUE, markets, since).groupby("Date")))
+    posted_lines = gates.posted_lines(LEAGUE, markets, since)
+    offers = dict(tuple(posted_lines.groupby("Date")))
     touches = dict(tuple(_touches(history.periods, history.names).groupby("game_id")))
     replays = []
     for season in seasons:
@@ -108,7 +109,8 @@ def walk(
                 share = shares_at(league.rates["play_share"], LISTED_LEAD)
                 roster = listed_roster(history, game, report, share)
             inputs = build_inputs(league, game, roster)
-            posted = offers.get(f"{game.date:%Y-%m-%d}", pd.DataFrame(columns=["Player"]))
+            # A day nothing was posted for still hands on the lines' columns.
+            posted = offers.get(f"{game.date:%Y-%m-%d}", posted_lines.iloc[:0])
             past = _past(
                 game,
                 inputs.players,
