@@ -142,6 +142,7 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
     assert loaded.tables.minutes_spread.shape == (TIERS,)
     # The plays' fit is handed each lined game's halves: the home team's margin over the
     # first two periods and over the last two, each less half the book's spread.
+    assert plays_fit[0][2][STAR] == pytest.approx(LISTED_MINUTES[0] * 60)
     halves, early = plays_fit[0][3], BOX[BOX["period"] <= 2]
     by_half = [frame.groupby(["game_id", "team"])["PTS"].sum() for frame in (early, BOX)]
     first, both = (
@@ -215,6 +216,44 @@ def test_refit_refuses_where_the_injury_captures_reach_too_few_games(store, monk
         league.refit(store.stat_data)
 
     assert not league.TABLE_PATH.exists()
+    # As many as the floor asks are enough.
+    monkeypatch.setattr(league, "CAPTURED_GAMES", GAMES)
+    league.refit(store.stat_data)
+    assert league.TABLE_PATH.exists()
+
+
+def test_the_pulls_and_the_home_gap_are_read_off_the_last_years_alone(store, monkeypatch):
+    foretold, gaps, fit_pulls = [], [], league.fit_pulls
+    monkeypatch.setattr(
+        league, "fit_pulls", lambda *args: foretold.append(args[2]) or fit_pulls(*args)
+    )
+    monkeypatch.setattr(anchor, "fit_edge", lambda pilots, gap: gaps.append(gap) or 0.02)
+    # No year at all: the last day's games alone.
+    monkeypatch.setattr(league, "FIT_YEARS", 0)
+
+    league.refit(store.stat_data)
+
+    points = HISTORY.teams.set_index(["game_id", "team"])["PTS"]
+    assert foretold == [LAST.date]
+    assert gaps == [
+        pytest.approx(np.log(points[LAST.game_id, "HOM"] / points[LAST.game_id, "AWY"]) / 2)
+    ]
+
+
+def test_the_pilots_are_the_last_games_a_book_lined(store, monkeypatch):
+    weight_fit, closing = [], league.closing_lines
+    monkeypatch.setattr(
+        league, "closing_lines", lambda games, starts: closing(games, starts).drop(LAST.game_id)
+    )
+    monkeypatch.setattr(anchor, "fit_book_weight", lambda *args: weight_fit.append(args) or 0.75)
+
+    league.refit(store.stat_data)
+
+    (_, _, _, played), points = weight_fit[0], HISTORY.teams.set_index(["game_id", "team"])
+    assert played.tolist() == [
+        [points.at[(game_id(number), "AWY"), "PTS"], points.at[(game_id(number), "HOM"), "PTS"]]
+        for number in (GAMES - 3, GAMES - 2)
+    ]
 
 
 def test_refit_refuses_pilots_that_miss_the_books_totals_by_too_much(store, monkeypatch):
@@ -398,6 +437,7 @@ def test_the_seasons_games_are_the_schedules_counted_ones_under_the_gamelogs_cod
         scheduled("0062600001", "", ""),
         scheduled("0062600002", "OKC", "SAS"),
         scheduled("0032600001", "EST", "WST"),
+        scheduled("0022600301", "DEN", "NOP"),
     ]
     monkeypatch.setattr(
         live.nba_client,
@@ -411,8 +451,9 @@ def test_the_seasons_games_are_the_schedules_counted_ones_under_the_gamelogs_cod
 
     assert asked == [("NBA", "2026-27")]
     assert [game.game_id for game in games] == [
-        "0022600300", "0042600101", "0052600001", "0062600002",
+        "0022600300", "0042600101", "0052600001", "0062600002", "0022600301",
     ]  # fmt: skip
+    assert (games[-1].away, games[-1].home) == ("DEN", "NO")
     first, playoff = games[0], games[1]
     assert (first.away, first.home, first.season) == ("NO", "UTA", 2026)
     assert first.date == pd.Timestamp("2026-12-11")
@@ -435,7 +476,8 @@ def loaded(store, monkeypatch, tmp_path):
     sheet = pd.DataFrame(
         {
             "game_id": [LAST.game_id, LAST.game_id, "another game"],
-            "team": ["HOM", "HOM", "AWY"],
+            # The sheet writes a team by the league's code, which the gamelog's may differ from.
+            "team": ["HME", "HOM", "AWY"],
             "person_id": [CENTER, player_id("HOM", 1), player_id("AWY", 0)],
             "roster_status": ["Inactive", "Active", "Inactive"],
             "more": 0,
@@ -449,6 +491,7 @@ def loaded(store, monkeypatch, tmp_path):
         return tmp_path / "lineups.parquet" if at >= captures["at"] else None
 
     monkeypatch.setattr(live, "newest_capture", newest_capture)
+    monkeypatch.setattr(live, "TEAM_ABBR_FIXUPS", {"HME": "HOM"})
     monkeypatch.setattr(
         live,
         "listed_statuses",
@@ -532,6 +575,22 @@ def test_the_walk_replays_a_season_on_a_table_fitted_on_the_seasons_before_it(
 
     monkeypatch.setattr(walk, "fit_tables", fit_tables)
     since = game_date(GAMES - 2)
+    # The last game's line stands three points over the others'.
+    closing = league.closing_lines
+
+    def closing_lines(games, starts):
+        lines = closing(games, starts)
+        lines.loc[LAST.game_id, ["away", "home"]] += 3
+        return lines
+
+    monkeypatch.setattr(walk, "closing_lines", closing_lines)
+    # The game before the two scored went to overtime, played by each team's first five.
+    before_them = BOX[BOX["game_id"] == game_id(GAMES - 3)]
+    extra = before_them[
+        (before_them["period"] == 1) & before_them["player"].mod(100).lt(walk.plays.ON_COURT)
+    ].assign(period=5, seconds=300.0)
+    box = pd.concat([BOX, extra], ignore_index=True)
+    monkeypatch.setattr(usage, "read_box", lambda code: box)
 
     frames = walk.walk(since, LAST.date, LOG)
 
@@ -541,7 +600,11 @@ def test_the_walk_replays_a_season_on_a_table_fitted_on_the_seasons_before_it(
     assert short_walk.asked == [("NBA", list(walk.ALL_MARKETS["NBA"]), since)]
     assert set(frames) == {"lines", "players", "posted", "games", "teams"}
     assert frames["games"]["game_id"].tolist() == [game_id(GAMES - 2)] * 2 + [LAST.game_id] * 2
-    assert frames["games"]["book"].tolist() == [BOOKS["AWY"], BOOKS["HOM"]] * 2
+    assert frames["games"]["book"].tolist() == [
+        BOOKS["AWY"], BOOKS["HOM"], BOOKS["AWY"] + 3, BOOKS["HOM"] + 3,
+    ]  # fmt: skip
+    # A game's posted lines are those of its own players.
+    assert frames["games"]["posted_lines"].tolist() == [0, 0, 1, 1]
     (line,) = frames["posted"].to_dict("records")
     assert line["Player"] == player_name("HOM", 0) and line["game_id"] == LAST.game_id
     assert 0 < line["P"] < 1
@@ -556,6 +619,37 @@ def test_the_walk_replays_a_season_on_a_table_fitted_on_the_seasons_before_it(
     assert did["PTS", "first"] == his.loc[his["period"] <= 2, "PTS"].sum()
     assert did["MIN", "full"] == pytest.approx(LISTED_MINUTES[0])
     assert did["MIN", "first"] == pytest.approx(LISTED_MINUTES[0] / 2)
+    # His usual is his mean over the year before: the minutes he played, an overtime's
+    # among them, and for a first half the first two periods'.
+    usual = star[star["game_id"] == LAST.game_id].set_index(["market", "segment"])["MeanYr"]
+    assert usual["MIN", "full"] == pytest.approx(LISTED_MINUTES[0] + 5 / (GAMES - 1))
+    assert usual["MIN", "first"] == pytest.approx(LISTED_MINUTES[0] / 2)
+
+
+def test_a_walk_replays_each_seasons_games_once_and_none_past_its_last_day(short_walk, monkeypatch):
+    lines = league.closing_lines(games_of(HISTORY.teams), short_walk.store.starts)
+    table = league.fit_tables(*usage.read_store("NBA"), HISTORY, lines, None)
+    fits = []
+    monkeypatch.setattr(walk, "fit_tables", lambda *args: fits.append(args[2]) or table)
+    first = SEASON_GAMES[0]
+
+    frames = walk.walk(game_date(first - 1), game_date(first), LOG)
+
+    # The first season's last game on a table of nothing before it, the second's first on
+    # the first season's.
+    assert [set(before.players["season"]) for before in fits] == [set(), {2025}]
+    assert frames["games"]["game_id"].tolist() == [game_id(first - 1)] * 2 + [game_id(first)] * 2
+
+
+def test_a_player_who_sat_a_game_has_no_row_of_it(short_walk, monkeypatch):
+    sat = (BOX["game_id"] == LAST.game_id) & (BOX["player"] == STAR)
+    monkeypatch.setattr(usage, "read_box", lambda code: BOX[~sat])
+    log = LOG[~((LOG["GAME_ID"] == LAST.game_id) & (LOG["PLAYER_ID"] == STAR))]
+
+    frames = walk.walk(LAST.date, LAST.date, log)
+
+    assert player_name("HOM", 1) in set(frames["players"]["Player"])
+    assert player_name("HOM", 0) not in set(frames["players"]["Player"])
 
 
 def test_a_walk_of_days_nothing_was_posted_for_keeps_the_lines_columns(short_walk, monkeypatch):
@@ -576,10 +670,17 @@ def test_a_listed_walk_replays_each_game_on_the_roster_its_report_implied(short_
         return league.play_shares(history, starts)
 
     monkeypatch.setattr(walk, "play_shares", play_shares)
+    leads = []
+    monkeypatch.setattr(
+        walk, "shares_at", lambda shares, lead: leads.append(lead) or league.shares_at(shares, lead)
+    )
     short_walk.store.reports[tip(GAMES - 1)] = [("HOM", player_name("HOM", 0), "Out")]
     since = game_date(GAMES - 2)
 
     frames = walk.walk(since, LAST.date, LOG, listed=True)
+
+    # Each game's shares are those of the lead its report was read at.
+    assert leads == [walk.LISTED_LEAD] * 2
 
     # The shares are fitted on the games before the first one scored.
     (earlier,) = fitted_on
