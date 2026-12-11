@@ -65,6 +65,7 @@ from sportstradamus.prediction.persist import (
     write_current_game_stories,
     write_current_offer_details,
     write_current_offers,
+    write_current_sim_games,
     write_current_sim_legs,
     write_line_movement,
 )
@@ -437,6 +438,7 @@ def _publish(
 
     # The legs go first, so the board never points at a leg file older than its curves.
     write_current_sim_legs(simulation.legs(scored_at), snapshot_offers)
+    write_current_sim_games(simulation.games(scored_at))
     write_current_offers(
         snapshot_offers,
         parlay_df,
