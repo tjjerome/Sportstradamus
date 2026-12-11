@@ -53,6 +53,7 @@ def main(from_files: Path | None, limit: int | None) -> None:
             (game_id, json.loads(gzip.decompress((from_files / f"{game_id}.json.gz").read_bytes())))
             for game_id in reading
         )
+    # One payload iterator shared by every pass: each pass takes the next batch off it.
     stored = sum(
         usage.update("NBA", islice(payloads, _GAMES_A_WRITE), gamelog)
         for _ in range(0, len(wanted), _GAMES_A_WRITE)

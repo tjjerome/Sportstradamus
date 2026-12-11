@@ -86,11 +86,11 @@ def _render_simulated(sim: pd.Series) -> None:
         for label, segment, quoted in (("Game", "", book), (first, "First ", "")):
             away_score, home_score = sim[f"{segment}Away Score"], sim[f"{segment}Home Score"]
             tie = sim[f"{segment}Tie"]
+            tie_text = f"Tie `{tie:.0%}` · " if tie >= _TIE_SHOWN else ""
             st.markdown(
                 f"**{label}** · {away} `{away_score:.1f}` @ {home} `{home_score:.1f}`{quoted} · "
-                f"{home} win `{sim[f'{segment}Home Win']:.0%}` · "
-                + (f"Tie `{tie:.0%}` · " if tie >= _TIE_SHOWN else "")
-                + f"Total `{sim[f'{segment}Total']:.1f}` · "
+                f"{home} win `{sim[f'{segment}Home Win']:.0%}` · {tie_text}"
+                f"Total `{sim[f'{segment}Total']:.1f}` · "
                 f"Spread `{home} {away_score - home_score:+.1f}`"
             )
         st.caption(_SIM_NOTE)
