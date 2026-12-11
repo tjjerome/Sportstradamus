@@ -57,6 +57,11 @@ CURRENT_OFFER_DETAILS_PATH = _RUNTIME_DIR / "current_offer_details.parquet"
 # draws the fit's distribution from it (``blend.fit_curve``).
 CURRENT_SIM_LEGS_PATH = _RUNTIME_DIR / "current_sim_legs.parquet"
 SIM_LEG_KEYS = ["League", "Date", "Player", "Stat"]
+# Each simulated game of the current snapshot, keyed by SIM_GAME_KEYS (``Game`` as the board
+# names one: its two teams' codes, sorted, with a slash between): its scores, win chance and
+# the distribution of each game line (``simulation.snapshot``). Written by prophecize.
+CURRENT_SIM_GAMES_PATH = _RUNTIME_DIR / "current_sim_games.parquet"
+SIM_GAME_KEYS = ["League", "Date", "Game"]
 # Per-offer trajectory of the DFS book's main line, and of the fair line its price
 # implies, since the offer went up. Written by prophecize; the dashboard left-joins it
 # onto current_offers on the key columns, so producer and reader share one spelling of

@@ -38,6 +38,8 @@ class Simulated:
         targets: (2,) the mean scores the line asks of them (``anchor.meet_book``).
         weights: (simulations,) each simulated game's weight at the strength that meets
             ``targets`` (``anchor.weigh``).
+        book: (2,) the book's implied team totals they were weighed to; None where no book
+            quotes the game.
     """
 
     draws: GameDraws
@@ -45,6 +47,28 @@ class Simulated:
     own: np.ndarray
     targets: np.ndarray
     weights: np.ndarray
+    book: np.ndarray | None
+
+
+@dataclass(frozen=True)
+class MarketRead:
+    """One market of a game's offers, read off its simulated games once per player.
+
+    Attributes:
+        market: The market, under the gamelog's name.
+        offers: Its offers, of the players the game lists.
+        players: The distinct players among them, in the order they first appear.
+        column: (offers,) each offer's player, as an index into ``players``.
+        values: (simulations, players) ``market_values``.
+        share: Their shares.
+    """
+
+    market: str
+    offers: pd.DataFrame
+    players: pd.Index
+    column: np.ndarray
+    values: np.ndarray
+    share: np.ndarray
 
 
 def simulate_game(
@@ -112,7 +136,9 @@ def anchored(
     else:
         targets, shift = anchor.meet_book(scores, own, book, book_weight, draws.tilt)
     weights = anchor.weigh(draws.tilt, shift)
-    return Simulated(draws=draws, strength=strength, own=own, targets=targets, weights=weights)
+    return Simulated(
+        draws=draws, strength=strength, own=own, targets=targets, weights=weights, book=book
+    )
 
 
 def read_game(
@@ -182,46 +208,44 @@ def offer_chances(simulated: Simulated, offers: pd.DataFrame) -> pd.DataFrame:
         ``Sim Prob`` and ``Sim Mean`` on ``offers``' index.
     """
     chances = pd.DataFrame(np.nan, offers.index, ["Sim Prob", "Sim Mean"])
-    for _, rows, values, share in _market_reads(simulated, offers):
-        over = chance_over(values, share, rows["Line"].to_numpy(float))
-        chances.loc[rows.index, "Sim Prob"] = np.where(rows["Bet"] == "Over", over, 1 - over)
-        chances.loc[rows.index, "Sim Mean"] = (share * values).sum(axis=0)
+    for read in _market_reads(simulated, offers):
+        chances.loc[read.offers.index] = _chances(read)
     return chances
 
 
-def offer_legs(simulated: Simulated, offers: pd.DataFrame) -> pd.DataFrame:
-    """Each player-market of one game's offers, as the distribution its simulated games give it.
+def chances_and_legs(
+    simulated: Simulated, offers: pd.DataFrame
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """``offer_chances``, and each player-market's distribution, in one pass over the markets.
 
     Args:
         simulated: The game's simulated games.
-        offers: Its offers: ``Player`` and ``Market`` (the gamelog's name).
+        offers: Its offers: ``Player``, ``Market`` (the gamelog's name), ``Line`` and ``Bet``.
 
     Returns:
-        A row to each distinct player and market the game prices (``offer_chances`` is not NaN
-        for it, whatever the side or the line): ``Values``, the market's simulated values to
-        ``LEG_DECIMALS``, unique and rising, and ``Mass``, the share of the player's weight at
-        each, which sums to 1. A value only games he sat out held is left out.
+        ``offer_chances``; and a row to each distinct player and market the game prices (its
+        chance is not NaN, whatever the side or the line): ``Values``, the market's simulated
+        values to ``LEG_DECIMALS``, unique and rising, and ``Mass``, the share of the player's
+        weight at each, which sums to 1. A value only games he sat out held is left out.
     """
+    chances = pd.DataFrame(np.nan, offers.index, ["Sim Prob", "Sim Mean"])
     legs = []
-    for market, rows, values, share in _market_reads(simulated, offers):
+    for read in _market_reads(simulated, offers):
+        chances.loc[read.offers.index] = _chances(read)
         # A player who sits in every simulated game has a share of NaN: no distribution.
-        priced = ~rows["Player"].duplicated().to_numpy() & ~np.isnan(share).all(axis=0)
-        for at in np.flatnonzero(priced):
-            mass = pd.Series(share[:, at]).groupby(np.round(values[:, at], LEG_DECIMALS)).sum()
+        for at in np.flatnonzero(~np.isnan(read.share).all(axis=0)):
+            values = np.round(read.values[:, at], LEG_DECIMALS)
+            mass = pd.Series(read.share[:, at]).groupby(values).sum()
             mass = mass[mass > 0]
-            legs.append((rows["Player"].iloc[at], market, mass.index.to_numpy(), mass.to_numpy()))
-    return pd.DataFrame(legs, columns=["Player", "Market", "Values", "Mass"])
+            legs.append((read.players[at], read.market, mass.index.to_numpy(), mass.to_numpy()))
+    return chances, pd.DataFrame(legs, columns=["Player", "Market", "Values", "Mass"])
 
 
-def _market_reads(
-    simulated: Simulated, offers: pd.DataFrame
-) -> Iterator[tuple[str, pd.DataFrame, np.ndarray, np.ndarray]]:
+def _market_reads(simulated: Simulated, offers: pd.DataFrame) -> Iterator[MarketRead]:
     """Each market of ``offers`` the game's box can form, read off its simulated games.
 
+    A market is read once per player, however many sides and lines its offers post for him.
     Players the game does not list are left out.
-
-    Yields:
-        The market; its offers' rows; and ``market_values`` of them, one column to a row.
     """
     draws = simulated.draws
     position = {name: at for at, name in enumerate(draws.players)}
@@ -230,6 +254,17 @@ def _market_reads(
         weights = stat_weights(market, draws.stats, draws.scoring)
         if weights is None:
             continue
-        players = rows["Player"].map(position).to_numpy()
-        values, share = market_values(draws, players, weights, simulated.weights)
-        yield market, rows, values, share
+        column, players = pd.factorize(rows["Player"])
+        at = players.map(position).to_numpy()
+        values, share = market_values(draws, at, weights, simulated.weights)
+        yield MarketRead(market, rows, players, column, values, share)
+
+
+def _chances(read: MarketRead) -> np.ndarray:
+    """(offers, 2) ``Sim Prob`` and ``Sim Mean`` of one market's offers."""
+    rows = read.offers
+    over = chance_over(
+        read.values[:, read.column], read.share[:, read.column], rows["Line"].to_numpy(float)
+    )
+    mean = (read.share * read.values).sum(axis=0)[read.column]
+    return np.column_stack([np.where(rows["Bet"] == "Over", over, 1 - over), mean])

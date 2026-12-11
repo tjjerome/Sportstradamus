@@ -144,12 +144,22 @@ def even_line(values: np.ndarray, weights: np.ndarray) -> float:
         values: (simulations,) whole numbers.
         weights: (simulations,) their weights.
     """
-    levels, slot = np.unique(values, return_inverse=True)
-    mass = np.bincount(slot, weights)
+    levels, mass = weighed_counts(values, weights)
     reached = np.cumsum(mass)
     half = reached[-1] / 2
     at = np.searchsorted(reached, half)
     return float(levels[at] - 0.5 + (half - (reached[at] - mass[at])) / mass[at])
+
+
+def weighed_counts(values: np.ndarray, weights: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The distinct ``values``, rising, and the weight on each.
+
+    Args:
+        values: (simulations,) whole numbers.
+        weights: (simulations,) their weights.
+    """
+    levels, slot = np.unique(values, return_inverse=True)
+    return levels, np.bincount(slot, weights)
 
 
 def as_means(book: np.ndarray, total: np.ndarray, weights: np.ndarray) -> np.ndarray:

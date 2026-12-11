@@ -16,7 +16,7 @@ from sportstradamus import simulation
 from sportstradamus.simulation import failures, store
 from sportstradamus.simulation.draws import GameDraws, chance_over
 from sportstradamus.simulation.inputs import Game
-from sportstradamus.simulation.run import Simulated, anchored, offer_chances, offer_legs
+from sportstradamus.simulation.run import Simulated, anchored, chances_and_legs, offer_chances
 from tests.golden.simulation_world import DAY, EARLY, EARLY_GAME, HOUR, LATE, LATE_GAME, RUN, World
 from tests.golden.test_simulation_draws import _game_draws
 
@@ -107,7 +107,7 @@ UNEVEN = np.array([0.05, 0.1, 0.15, 0.2, 0.25, 0.25])
 
 
 def weighed(game: GameDraws) -> Simulated:
-    return Simulated(game, np.zeros(2), np.zeros(2), np.zeros(2), UNEVEN)
+    return Simulated(game, np.zeros(2), np.zeros(2), np.zeros(2), UNEVEN, None)
 
 
 def test_sim_mean_is_the_markets_mean_over_the_games_he_played_weighed_as_sim_prob_is():
@@ -151,8 +151,10 @@ def test_a_leg_holds_each_value_to_the_cent_once_with_the_weight_it_carries():
         ("NFL", "2026-12-06", "AWY", "Back", "passing yards", 200.5, "Over"),
     )
 
-    legs = offer_legs(weighed(scored), posted)
+    chances, legs = chances_and_legs(weighed(scored), posted)
 
+    # The one pass prices the offers as the chances alone do.
+    pd.testing.assert_frame_equal(chances, offer_chances(weighed(scored), posted))
     assert legs.columns.tolist() == ["Player", "Market", "Values", "Mass"]
     legs = legs.set_index(["Player", "Market"])
     # One leg to a player and market, however many sides and lines: not a player the game
@@ -171,18 +173,23 @@ def test_a_leg_holds_each_value_to_the_cent_once_with_the_weight_it_carries():
     benched = GameDraws(**{**vars(scored), "played": scored.played & np.array([True, False])})
 
     # A player who sits in every simulated game has no distribution to hand out.
-    assert offer_legs(weighed(benched), posted)["Player"].tolist() == ["Back"]
+    assert chances_and_legs(weighed(benched), posted)[1]["Player"].tolist() == ["Back"]
 
 
-def test_both_platforms_of_a_run_read_one_simulation_and_load_the_league_once(world):
+def test_both_platforms_of_a_run_read_one_simulation_and_load_the_league_once(world, monkeypatch):
     posted = offers(HOME_BACK, NEAR_BACK)
+    read_from_disk = []
+    read = store.read
+    monkeypatch.setattr(store, "read", lambda game: read_from_disk.append(game) or read(game))
 
     first = price(world, posted)
     second = price(world, posted.iloc[::-1])
 
     assert world.full == [EARLY_GAME, LATE_GAME] and world.loads == 1
-    # The second platform reads the inputs the first one built.
+    # The second platform reads the games the first one read: no inputs built again, and
+    # nothing read from disk.
     assert world.built == [("early", RUN), ("late", RUN)]
+    assert sorted(game.game_id for game in read_from_disk) == ["early", "late"]
     assert second == first[::-1]
     # The next run finds both games stored as their inputs still stand.
     assert price(world, posted, RUN + HOUR) == first
@@ -244,6 +251,52 @@ def test_a_runs_legs_hold_each_player_market_once_over_both_platforms_and_a_new_
     assert later.empty and later.columns.tolist() == legs.columns.tolist()
 
 
+def test_a_runs_games_hold_each_game_it_read_once_with_its_scores_and_the_book_it_met(world):
+    simulation.stamp(offers(HOME_BACK), RUN, SEASON, world)
+    simulation.stamp(offers(HOME_BACK, NEAR_BACK), RUN, SEASON, world)
+
+    read_out = simulation.games(RUN)
+    games = read_out.set_index("Game")
+
+    assert games.index.tolist() == ["AWY/HOM", "FAR/NEAR"]
+    early = games.loc["AWY/HOM"]
+    assert early[["League", "Date", "Away", "Home"]].tolist() == ["NFL", "2026-12-06", "AWY", "HOM"]
+    assert early[["Book Away", "Book Home"]].tolist() == [20.0, 24.0]
+    kept = store.read(EARLY)
+    read = anchored(kept.draws, kept.strength, kept.own, np.array([20.0, 24.0]), 1.0)
+    away, home = kept.draws.score.T
+    assert early[["Away Score", "Home Score"]].tolist() == pytest.approx(
+        read.weights @ kept.draws.score
+    )
+    assert early["Home Win"] == pytest.approx(read.weights @ (home > away))
+    assert early["Tie"] == pytest.approx(read.weights @ (home == away))
+    # The total is the line the game is as likely to go over as under, near the book's 44.
+    assert early["Total"] == pytest.approx(44.0, abs=1.0)
+    # Each line's distribution: its whole-number values, rising, and the weight on each.
+    for line, values in (("Total", home + away), ("Spread", home - away), ("Home", home)):
+        assert np.all(np.diff(early[f"{line} Values"]) > 0)
+        assert early[f"{line} Mass"].sum() == pytest.approx(1.0)
+        assert early[f"{line} Values"] @ early[f"{line} Mass"] == pytest.approx(
+            read.weights @ values
+        )
+    # The first segment comes off the same simulated games.
+    assert early["First Home Score"] == pytest.approx(read.weights @ kept.draws.first_score[:, 1])
+    assert early["First Total Values"] @ early["First Total Mass"] == pytest.approx(
+        read.weights @ kept.draws.first_score.sum(axis=1)
+    )
+    later = simulation.games(RUN + HOUR)
+    assert later.empty and later.columns.tolist() == read_out.columns.tolist()
+
+
+def test_a_game_no_book_quotes_holds_no_book_total(world):
+    world.quotes = world.quotes.iloc[:0]
+
+    simulation.stamp(offers(HOME_BACK), RUN, SEASON, world)
+
+    (game,) = simulation.games(RUN).to_dict("records")
+    assert np.isnan([game["Book Away"], game["Book Home"]]).all() and game["Home Score"] > 0
+
+
 def test_a_line_move_weighs_the_stored_games_anew_and_news_simulates_afresh(world):
     posted = offers(
         HOME_BACK, ("NFL", "2026-12-06", "AWY", "away back", "rushing yards", 60.5, "Over")
@@ -301,8 +354,9 @@ def test_over_budget_a_run_simulates_the_never_simulated_first_and_keeps_the_res
 
     monkeypatch.setattr(simulation, "RUN_BUDGET_S", 0.0)
     store.path_of(LATE).unlink()
-    # With no budget at all, a game never simulated has no price.
+    # With no budget at all, a game never simulated has no price, and the run holds no game.
     assert np.isnan(price(world, offers(NEAR_BACK), RUN + 2 * HOUR)).all()
+    assert simulation.games(RUN + 2 * HOUR).empty
 
 
 def test_a_league_whose_simulation_fails_costs_no_other_league(world, monkeypatch, caplog):

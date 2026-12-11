@@ -22,7 +22,7 @@ Everything outside `football/` is league-free, and the next engines reuse it.
 | Module | Holds |
 |---|---|
 | `__init__.py` | The serving face: `stamp` (a scoring run's `Sim Prob` and `Sim Mean`), `legs` (the simulated values each player-market of the run was priced off), the recurring jobs `update`, `fill_history`, `refit_due` and `prewarm` (§6), and `LEAGUES`, each simulated league's module (§10) |
-| `run.py` | One game from its inputs to priced offers: `simulate_game`, `anchored`, `read_game`, `offer_chances`, `offer_legs`; `N_SIMS`, `SEED`, `EFFECTIVE_FLOOR`, `LEG_DECIMALS` |
+| `run.py` | One game from its inputs to priced offers: `simulate_game`, `anchored`, `read_game`, `offer_chances`, `chances_and_legs`; `N_SIMS`, `SEED`, `EFFECTIVE_FLOOR`, `LEG_DECIMALS` |
 | `anchor.py` | Meeting the book's game line (§4): `solve_strength`, `weigh`, `shift_to`, `meet_book`, `even_line`, `effective_number`, and the weekly fits `fit_edge` and `fit_book_weight` |
 | `draws.py` | `GameDraws`, a game's simulated box scores, and how a market is read off them |
 | `store.py` | A game's simulated games on disk, the `fingerprint` of the inputs behind them, `prune` |
@@ -413,16 +413,16 @@ On the dev box, alone:
 |---|---|---|
 | One game's full simulation, 10,000 games with its pilots | 2 s | 1.69 s (1.65 to 1.77), two pilots |
 | Reading one stored game at a moved line | 0.1 s | 0.074 s |
-| A run with no news, both platforms | 15 s on the heaviest slate | 5.1 to 5.5 s for 10 games and 6,582 offers |
+| A run with no news, both platforms | 15 s on the heaviest slate | 3.9 s for 11 games and 7,200 offers |
 | A run that simulates everything, both platforms | 2 min, overnight | 24 s for 10 games |
 | The overnight pre-warm | | 44 s for the 24 games of an eight-day window; 5 s when nothing changed |
 | The weekly table | | 149 s, 95 s of it the strength fits' 256 pilots |
 
-A run with no news spends, per game, 0.16 s on its inputs and 0.07 s on each platform's
-read of its stored games, and 0.4 ms an offer on reading its players' chances. A 16-game
-NFL Sunday therefore runs in about 8 s. A 45-game day at those costs would take 22 to 26 s:
-the next leagues' first run-time work (reading a game once a run, and its offers in one
-pass) is in [the lane brief](handoffs/game-simulation.md) §6. A stored game is about 22 MB (519 MB for the 24 games above).
+A run with no news reads each game once, whichever platform names it first: per game,
+0.12 s on its inputs and 0.04 s on its stored games, then 0.3 ms an offer on its players'
+chances and legs (a market's players are read once, however many lines each has). A 16-game
+NFL Sunday therefore runs in about 6 s, and a 45-game day at the NFL's 650 offers a game in
+about 16 s. The run holds every game it read until it ends, about 21 MB each. A stored game is about 22 MB (519 MB for the 24 games above).
 
 ### 8.6 Limits
 

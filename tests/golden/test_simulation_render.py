@@ -1,12 +1,14 @@
 """A simulated game as text, on four hand-made simulated games: bars, tables, a line's price."""
 
+from dataclasses import replace
+
 import click
 import numpy as np
 import pandas as pd
 import pytest
 
 from sportstradamus import simulation
-from sportstradamus.simulation import render, report
+from sportstradamus.simulation import anchor, render, report, snapshot
 from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.run import Simulated
 from sportstradamus.simulation.validate import Past
@@ -48,7 +50,7 @@ def simulated(weights: tuple[float, ...] = (0.25, 0.25, 0.25, 0.25)) -> Simulate
         tilt=np.zeros(SCORE.shape),
         scoring={},
     )
-    return Simulated(draws, np.zeros(2), np.zeros(2), np.zeros(2), np.array(weights))
+    return Simulated(draws, np.zeros(2), np.zeros(2), np.zeros(2), np.array(weights), None)
 
 
 def test_a_histogram_draws_one_bar_a_whole_number_scaled_to_the_tallest():
@@ -287,3 +289,39 @@ def test_the_run_is_summed_up_by_game_and_by_how_the_weighing_met_the_book():
     assert "mean total over the book's: +0.60" in text
     assert "least 9,000, middle 9,250" in text
     assert "mean +0.25, mean size 1.25" in text
+
+
+def test_a_snapshot_row_reads_a_games_lines_off_its_weighed_simulated_games():
+    read = simulated((0.1, 0.2, 0.3, 0.4))
+    tied_once = np.array([[10, 20], [13, 13], [27, 30], [7, 21]])
+    draws = replace(read.draws, teams=("ZED", "ACE"), score=tied_once)
+    read = replace(read, draws=draws, book=np.array([14.0, 21.5]))
+
+    (row,) = snapshot.game_rows({("NFL", "one"): ("2026-11-29", read)}).to_dict("records")
+
+    assert [row[key] for key in ("League", "Date", "Game", "Away", "Home")] == [
+        "NFL",
+        "2026-11-29",
+        "ACE/ZED",
+        "ZED",
+        "ACE",
+    ]
+    assert (row["Book Away"], row["Book Home"]) == (14.0, 21.5)
+    assert (row["Away Score"], row["Home Score"]) == pytest.approx((14.5, 22.0))
+    assert (row["Home Win"], row["Tie"]) == pytest.approx((0.8, 0.2))
+    assert row["Total"] == anchor.even_line(tied_once.sum(axis=1), read.weights)
+    expected = {
+        "Total": ([26, 28, 30, 57], [0.2, 0.4, 0.1, 0.3]),
+        "Spread": ([0, 3, 10, 14], [0.2, 0.3, 0.1, 0.4]),
+        "Away": ([7, 10, 13, 27], [0.4, 0.1, 0.2, 0.3]),
+        "Home": ([13, 20, 21, 30], [0.2, 0.1, 0.4, 0.3]),
+        # The first segment's scores are the fixture's halved: 5-10, 6-1, 13-15, 3-10.
+        "First Total": ([7, 13, 15, 28], [0.2, 0.4, 0.1, 0.3]),
+        "First Spread": ([-5, 2, 5, 7], [0.2, 0.3, 0.1, 0.4]),
+    }
+    for line, (values, mass) in expected.items():
+        assert row[f"{line} Values"].tolist() == values
+        assert row[f"{line} Mass"] == pytest.approx(mass)
+    assert (row["First Away Score"], row["First Home Win"], row["First Tie"]) == pytest.approx(
+        (0.5 + 1.2 + 3.9 + 1.2, 0.8, 0.0)
+    )

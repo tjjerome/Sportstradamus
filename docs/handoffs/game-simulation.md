@@ -211,14 +211,13 @@ Apply each from the start, and back-port where a later league improves on it.
    (simulation.md §4).
 4. **The archive keeps quotes taken while a game is played.** A game's line is read no later
    than its start, inside the league's `TEAM_TOTAL_BAND` (pre-game quotes only).
-5. **Run time on a 45-game day** (simulation.md §8.5). A quiet run costs 0.16 s a game for
-   inputs, 0.07 s a game for each platform's read of its stored games, and 0.4 ms an offer:
-   22 to 26 s at 45 games against the 15 s target. Before the NBA's first timing read, read
-   each game once a run (keep its `Simulated` in `_Run`, shared by both platforms' calls) and
-   a game's offers in one pass (`run.offer_chances` loops over markets per platform;
-   `draws.market_values` and `chance_over` took 1.2 s and 0.7 s of a 6.5 s profiled run).
-   For full simulations the plan's levers stay in order: profile and vectorize, worker
-   processes, then numba (a new declared dependency: the owner's call).
+5. **Run time on a 45-game day** (simulation.md §8.5). A run reads each game once (its
+   `Simulated` is kept in `_Run`, shared by both platforms' calls) and a market's players
+   once (`run.chances_and_legs`): 0.16 s a game and 0.3 ms an offer, about 16 s at 45 games
+   of the NFL's 650 offers against the 15 s target. Re-read it on the first slate that holds
+   NBA games; what is left is the legs' `groupby` sum and the second platform's rebuild of
+   legs the run already holds. For full simulations the plan's levers stay in order: profile
+   and vectorize, worker processes, then numba (a new declared dependency: the owner's call).
 6. **Disk.** A stored NFL game is 22 MB and the pre-warm keeps eight days. The NBA and NHL play
    about 15 games a night each, so eight days of both at that size is about 5 GB. Before they
    pre-warm, give each league its own horizon (their boards post a day or two ahead;

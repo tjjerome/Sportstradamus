@@ -42,11 +42,11 @@ import pandas as pd
 
 from sportstradamus.helpers.archive import archive_market
 from sportstradamus.helpers.io import SIM_LEG_KEYS
-from sportstradamus.simulation import store
+from sportstradamus.simulation import snapshot, store
 from sportstradamus.simulation.failures import guarded
 from sportstradamus.simulation.football import live as football
 from sportstradamus.simulation.inputs import named_games
-from sportstradamus.simulation.run import offer_chances, offer_legs, read_game
+from sportstradamus.simulation.run import Simulated, chances_and_legs, offer_chances, read_game
 from sportstradamus.simulation.store import Stored
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
@@ -90,14 +90,15 @@ class _Run:
 
     Attributes:
         leagues: Each league as loaded, by code.
-        inputs: Each game's inputs as of the run, by league code and game id.
-        legs: Each priced player-market's ``(values, mass)`` (``offer_legs``), by league code,
-            the date its offers carry, player and stat.
+        games: Each game the run has read, by league code and game id: the date its offers
+            carry, and its simulated games as the run reads them.
+        legs: Each priced player-market's ``(values, mass)`` (``chances_and_legs``), by league
+            code, the date its offers carry, player and stat.
         spent: Seconds of full simulation so far.
     """
 
     leagues: dict = field(default_factory=dict)
-    inputs: dict = field(default_factory=dict)
+    games: dict[tuple[str, str], tuple[str, Simulated]] = field(default_factory=dict)
     legs: dict = field(default_factory=dict)
     spent: float = 0.0
 
@@ -153,6 +154,20 @@ def legs(scored_at: pd.Timestamp) -> pd.DataFrame:
         [(*key, *leg) for key, leg in _run(scored_at).legs.items()],
         columns=[*SIM_LEG_KEYS, "Values", "Mass"],
     )
+
+
+def games(scored_at: pd.Timestamp) -> pd.DataFrame:
+    """Each game the run stamped ``scored_at`` has read: its scores and game lines.
+
+    Args:
+        scored_at: The run's stamp, as ``stamp`` was given it. A stamp no run holds starts a
+            new run and forgets the last (``_run``).
+
+    Returns:
+        ``snapshot.game_rows``: one row a game, ``Date`` as the offers carry it; no rows where
+        the run has read no game.
+    """
+    return snapshot.game_rows(_run(scored_at).games)
 
 
 def update(stats: Mapping[str, Stats]) -> None:
@@ -278,22 +293,23 @@ def _stamp_league(
     league_legs = {}
     afresh = 0
     for game, rows in named:
-        key = (code, game.game_id)
-        if key not in run.inputs:
-            run.inputs[key] = module.inputs(league, game, scored_at)
-        start, may_simulate = perf_counter(), run.spent < RUN_BUDGET_S
-        simulated, fresh = read_game(
-            module, league, game, run.inputs[key], scored_at, quotes, store.read(game), may_simulate
-        )
-        if fresh is not None:
-            store.write(game, fresh)
-            run.spent += perf_counter() - start
-            afresh += 1
-        if simulated is not None:
-            chances.loc[rows.index] = offer_chances(simulated, rows)
-            offer_date = rows["Date"].iloc[0]
-            for leg in offer_legs(simulated, rows).itertuples(index=False):
-                league_legs[code, offer_date, leg.Player, leg.Market] = (leg.Values, leg.Mass)
+        key, offer_date = (code, game.game_id), rows["Date"].iloc[0]
+        if key not in run.games:
+            inputs = module.inputs(league, game, scored_at)
+            start, may_simulate = perf_counter(), run.spent < RUN_BUDGET_S
+            simulated, fresh = read_game(
+                module, league, game, inputs, scored_at, quotes, store.read(game), may_simulate
+            )
+            if fresh is not None:
+                store.write(game, fresh)
+                run.spent += perf_counter() - start
+                afresh += 1
+            if simulated is None:
+                continue
+            run.games[key] = (offer_date, simulated)
+        chances.loc[rows.index], legs = chances_and_legs(run.games[key][1], rows)
+        for leg in legs.itertuples(index=False):
+            league_legs[code, offer_date, leg.Player, leg.Market] = (leg.Values, leg.Mass)
     run.legs.update(league_legs)
     logger.info(
         f"[{code}] simulation: {len(named)} games read, {afresh} simulated afresh; "
