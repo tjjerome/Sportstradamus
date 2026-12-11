@@ -31,7 +31,7 @@ Sportstradamus/
 │       ├── prediction/          # prophecize pipeline (score, parlay search, snapshots)
 │       ├── consensus/           # pillar 1: the sportsbooks' weighted consensus (Book Prob)
 │       ├── model/               # pillar 2: LightGBMLSS serving (Win Prob)
-│       ├── simulation/          # pillar 3: the game simulation (Sim Prob, Sim Mean; the NFL so far)
+│       ├── simulation/          # pillar 3: the game simulation (Sim Prob, Sim Mean; the NFL and the NBA)
 │       ├── blend/               # the EV fit that weighs the pillars (Fit Prob, EV, Fit Median)
 │       ├── strategies/          # Kelly sizing, Underdog pick'em builder, simulated ledger
 │       ├── collectors/          # authenticated data-collector framework (fp/ctg/savant) + forward-capture collectors

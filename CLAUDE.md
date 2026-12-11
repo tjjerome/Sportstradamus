@@ -389,7 +389,7 @@ The old single-file modules no longer exist. Use these paths:
 | `train_market` | `sportstradamus.training.pipeline` |
 | `main` (prophecize) CLI, `process_offers`, `score_platform`, `find_correlation` | `sportstradamus.prediction.cli`, `.scoring`, `.correlation` (the package `__init__` re-exports nothing) |
 | `model_prob`, `score_league` (the model pillar: LightGBMLSS serving) | `sportstradamus.model.model_prob`, `sportstradamus.model.serve` |
-| `stamp`, `legs`, `update`, `fill_history`, `refit_due`, `prewarm`, `LEAGUES` (the simulation pillar: `Sim Prob` and `Sim Mean` off each game's 10,000 simulated box scores, and the values behind them; the NFL so far; `monitor.replay_finished` and `health.check` are its nightly health check, [docs/simulation.md](docs/simulation.md)) | `sportstradamus.simulation` |
+| `stamp`, `legs`, `games`, `update`, `fill_history`, `refit_due`, `prewarm`, `LEAGUES` (the simulation pillar: `Sim Prob` and `Sim Mean` off each game's 10,000 simulated box scores, the values behind them and each game's simulated lines; the NFL and the NBA; `monitor.replay_finished` and `health.check` are its nightly health check, [docs/simulation.md](docs/simulation.md)) | `sportstradamus.simulation` |
 | `is_line`, `same_subject`, `lines_allowed` (team, matchup and game lines in the entry search) | `sportstradamus.prediction.team_legs` |
 | `confer`, `get_props`, `get_moneylines` | `sportstradamus.moneylines` |
 | `get_ud`, `get_sleeper` | `sportstradamus.books` |
