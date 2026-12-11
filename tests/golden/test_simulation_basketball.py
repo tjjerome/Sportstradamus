@@ -742,6 +742,18 @@ def test_a_play_weight_is_a_usages_odds_times_the_mean_weight_of_the_four_he_mee
         assert not np.allclose(own, share, rtol=0.02)
 
 
+def test_a_nights_plays_lean_among_the_players_around_their_play_weights(inputs):
+    drawn = pregame.draw_pregame(inputs, 20_000, np.random.default_rng(11))
+
+    # A player's weight moves from game to game around his own, by the gamma's spread, and
+    # one player's night says nothing of another's.
+    weight = pregame.play_weights(inputs)
+    assert drawn.usage.mean(axis=0) == pytest.approx(weight, rel=0.01)
+    spread = drawn.usage.std(axis=0) / weight
+    assert spread == pytest.approx(1 / np.sqrt(pregame.USAGE_SHAPE), rel=0.03)
+    assert abs(np.corrcoef(drawn.usage[:, STAR], drawn.usage[:, SIXTH])[0, 1]) < 0.03
+
+
 def test_a_faster_team_gets_more_plays_into_a_game(inputs, draws):
     quick = simulate(replace(inputs, pace=np.array([0.8, 1.0])), N_SIMS, np.random.default_rng(7))
 
