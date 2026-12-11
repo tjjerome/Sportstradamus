@@ -1,13 +1,13 @@
 # Lane brief — game simulation: the NBA, NHL, MLB and WNBA engines, and their panels
 
-> Status: OPEN (opened 2026-12-04). Built: the simulation's shared core and its NFL engine,
-> wired into the EV stamp, `reflect` and `meditate`, and validated on three
-> seasons ([simulation.md](../simulation.md) §8.2); on `devel` since 2026-12-04 with Stage 2's
-> player half: the board's Projection and the detail dialog's Model tab pool the simulated
-> values ([three-pillars.md](three-pillars.md) §4.1), and Lab Diagnostics grades the pillars
-> (§4.2). Stage 2's game half is built too: the Games page and a line's detail dialog read a
-> game's simulated lines.
-> Next: the NBA engine, then the NHL, MLB and WNBA engines.
+> Status: OPEN (opened 2026-12-04). Built: the simulation's shared core and its NFL and NBA
+> engines, wired into the EV stamp, `reflect` and `meditate`, each validated on three
+> seasons ([simulation.md](../simulation.md) §8.2, §8.7). The NFL has served on `devel` since
+> 2026-12-04 with Stage 2's player half: the board's Projection and the detail dialog's Model
+> tab pool the simulated values ([three-pillars.md](three-pillars.md) §4.1), and Lab
+> Diagnostics grades the pillars (§4.2). Stage 2's game half is built too: the Games page and
+> a line's detail dialog read a game's simulated lines.
+> Next: the NHL engine, then the MLB and WNBA engines.
 
 ## 1. Mission
 
@@ -25,8 +25,8 @@ what a later league teaches goes back into the earlier ones.
 1. [simulation.md](../simulation.md), all of it: the shared core (§1, §2), a game's inputs
    (§3), how a game meets the book's line (§4), when a game is simulated (§5), the recurring
    jobs (§6), the `simulate` commands (§7), what a league must show before it serves and the
-   NFL's read (§8), the NFL engine as the worked example (§9) and what a league's module
-   gives (§10). Nothing there is restated here.
+   NFL's and the NBA's reads (§8), the NFL engine as the worked example (§9), what a league's
+   module gives (§10) and the NBA engine (§11). Nothing there is restated here.
 2. `src/sportstradamus/simulation/__init__.py` (the contract, in its docstring), `run.py`,
    `anchor.py`, and `football/live.py`, the interface `simulation.LEAGUES` asks of a league.
 3. [three-pillars.md](three-pillars.md) §3, §4 and §7: the pillars, the blend, how a pillar
@@ -36,8 +36,12 @@ what a later league teaches goes back into the earlier ones.
 5. The plan the owner approved, for its reasoning:
    `~/.claude/plans/i-have-an-idea-curried-rabin-of-d785e14e-0025-4ef9-9025-2b6a8c6089cc.md`.
    What still binds is carried in §3 and §5 below.
-6. The lane folder `~/backups/sportstradamus/2026-12-04-game-simulation/` (its README): the
-   dev scripts behind every number in simulation.md §8, and the NFL's walk of record.
+6. The lane folders (each one's README): `~/backups/sportstradamus/2026-12-04-game-simulation/`,
+   the dev scripts behind the NFL's numbers in simulation.md §8 and its walk of record, and
+   `~/backups/sportstradamus/2026-12-10-sim-nba/`, the same for the NBA, with the scripts made
+   to take a league (`combine.py`, `head2head.py`, `fill_run.py`, `wsim.py`,
+   `reanchor_check.py`, `lg_timing.py`, `lg_quiet_run.py`) and the mutation runner
+   (`mutate_run.py`).
 
 ## 3. Locked decisions (owner)
 
@@ -75,7 +79,12 @@ misses is fixed or put to the owner with its numbers, never switched off silentl
 
 ## 4. Where the build stands
 
-- The shared core, the NFL engine and the CLI: simulation.md §1, §7 and §9.
+- The shared core, the NFL engine, the NBA engine and the CLI: simulation.md §1, §7, §9 and
+  §11. What two leagues need alike lives in the core: a walk's frames (`walks.py`), the
+  weekly table's keeping and refusals (`weekly.py`), the share of listed players who play
+  (`roster.play_shares`), the strength fits (`run.strength_fits`), the clock a new season
+  ages a rate by (`rates.game_clock`) and the search of a fit's settings
+  (`rates.best_setting`).
 - Wiring: `blend/ev_stamp.stamp_records` calls `simulation.stamp`; `nightly.py` runs
   `simulation.update`, `fill_history`, `monitor.replay_finished`, `refit_due`, `prewarm` and,
   last, `health.check`; `training/cli.py` refits every league in `simulation.LEAGUES` once all
@@ -128,32 +137,21 @@ Built. Read [DESIGN.md](../../DESIGN.md) before changing a panel.
 
 ### Stage 3: NBA
 
-- **Engine** (one engine for the NBA and the WNBA; the league's rules and tables are its only
-  difference). Before the game each simulated game draws every player's minutes (recent
-  mean, lifted where teammates are out, with his own spread), a shared pace shock and each
-  team's form. The five on court are redrawn every two minutes of game clock so court time
-  follows those minutes; the bench plays more when the margin is large late. A possession is
-  a turnover (a steal credited) or a shot by a player on court chosen by usage: two or
-  three, shooting foul, make by his percentage against the defense, assist, block, and a
-  rebound by rebound rates (an offensive rebound continues the possession), then free
-  throws, fouls and foul-outs. Blowouts cut starters' minutes and overtime adds them.
-- **Strength** reaches a game by one route, the team's form drawn normal around it, so the
-  tilt is that draw's luck over its spread, as the NFL's (§6 item 1).
-- **Inputs**: gamelog box rates and minutes, teamlog pace and opponent rates; the lineup
-  capture (`data/runtime/lineups/`) and the ESPN injury capture; the books' team totals.
-  The NBA's 2026 archive rows hold junk team totals (6.5 % of rows, −74 to 582):
-  `inputs.book_totals`' median and band keep them out once the league has its
-  `TEAM_TOTAL_BAND`.
-- **Period store**: from the play-by-play `stats/pair_links.update` already fetches nightly
-  (it starts 2025-10-01): share its fetch loop so no game is requested twice, and backfill
-  2024-25 once (an `admin` command, network-bound). Steals, blocks and assists sit in the
-  description text; a parsed game is kept only where its periods sum to the gamelog's row
-  for every stat. If too many games fail, read the box-score endpoint bounded by period. The
-  feature study's 1,519 cached games are the offline fixture
-  (`~/backups/sportstradamus/2026-11-16-gbdt-feature-study/pbp/`).
-- **Validation**: 2024-25, 2025-26 and 2026-27 to date (21 markets). The dev gamelog starts
-  2024-04-16, so spring 2024 is the only warm-up and early 2024-25 is reported apart. Marks:
-  the overtime share.
+Built: the engine, its weekly table and its play-by-play store are simulation.md §11; its
+read, timing and limits are §8.7. One engine serves the NBA and the WNBA: a league's rules
+and tables are its only difference.
+
+- **What its push starts on a box.** The nightly `pair links` fetch fills the play-by-play
+  store, about 400 games a night ([OPERATIONS.md](../OPERATIONS.md)); `sportstradamus admin
+  backfill-play-by-play` fills it in one run. `refit` writes no table until the store holds
+  90 % of the gamelog's last two years, so the NBA prices no `Sim Prob` until then, and the
+  Games page keeps its scar.
+- **Open, each with its numbers in simulation.md §8.7**: the stars' court time and share of
+  the plays read low on the posted lines; rates dealt among the five on the court compress
+  toward the middle; the overtime share; the league's level by season on the engine's own
+  rating; the spreads of form, pace and usage, set by hand.
+- **Not built**: who starts tonight. The lineup capture's starting five is read for nobody's
+  court time, and the store's stints could say who started a past game.
 
 ### Stage 4: NHL
 
@@ -218,24 +216,19 @@ Apply each from the start, and back-port where a later league improves on it.
    than its start, inside the league's `TEAM_TOTAL_BAND` (pre-game quotes only).
 5. **Run time on a 45-game day** (simulation.md §8.5). A run reads each game once (its
    `Simulated` is kept in `_Run`, shared by both platforms' calls) and a market's players
-   once (`run.chances_and_legs`): 0.16 s a game and 0.3 ms an offer, about 16 s at 45 games
-   of the NFL's 650 offers against the 15 s target. Re-read it on the first slate that holds
-   NBA games; what is left is the legs' `groupby` sum and the second platform's rebuild of
-   legs the run already holds. For full simulations the plan's levers stay in order: profile
-   and vectorize, worker processes, then numba (a new declared dependency: the owner's call).
-6. **Disk.** A stored NFL game is 22 MB and the pre-warm keeps eight days. The NBA and NHL play
-   about 15 games a night each, so eight days of both at that size is about 5 GB. Before they
-   pre-warm, give each league its own horizon (their boards post a day or two ahead;
-   `PREWARM_AHEAD` is one constant today) and store a game smaller (integer counts,
-   compressed).
+   once (`run.chances_and_legs`). For full simulations the plan's levers stay in order:
+   profile and vectorize, worker processes, then numba (a new declared dependency: the
+   owner's call).
+6. **Disk.** A stored game is one deflated file of integer counts, and each league pre-warms
+   as far ahead as its boards post its players (the module's `PREWARM_AHEAD`): simulation.md
+   §5 and §8.5.
 7. **Play shares.** The share of listed players who play is fitted on the NFL's official
    weekly reports, while a run reads ESPN's capture: a Questionable player played 80 % of the
    time on the live feed and 68 % on the official reports. The captures run from 2026-11-13
-   for every league; once a league has a season of them, fit its shares on what a run reads.
-   The share is also a player's own, whoever else sits: a backup quarterback whose starter
-   is out plays at a backup's share (simulation.md §8.6). Condition it on who sits ahead of
-   him before the basketball engine's minutes copy the pattern, and back-port that to the
-   NFL.
+   for every league; the NBA's shares are fitted on them, by how long before a tip a run
+   reads the report (simulation.md §11), and the NFL's wait for a season of them. A player's
+   share is conditioned on who sits ahead of him in both leagues (`roster.active`,
+   simulation.md §3).
 8. **Rows no book prices.** Over every player-game the NFL's means run 5 to 9 % high: a backup,
    or a player who leaves a game early, is played at his usual share whenever he takes the
    field. On the posted lines the same markets miss by under 1 %. Expect the basketball
