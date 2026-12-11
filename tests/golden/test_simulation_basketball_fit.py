@@ -93,7 +93,7 @@ GAME = [
     event(2, 650, 11, pbp.TURNOVER, "Traveling"),
     # An overtime begins at its own length.
     shot(5, 290, 2, 2, False),
-    board(5, 288, NOBODY, False, team="AWY"),
+    board(5, 288, NOBODY, True, team="HOM"),
 ]
 
 
@@ -164,10 +164,10 @@ def test_a_trip_is_two_or_three_throws_with_no_shot_counted():
 def test_a_rebound_follows_a_missed_shot_or_a_missed_last_free_throw():
     tables = fitted()
 
-    # Off a shot: two of five the offense's. Off a last free throw: one of two.
-    assert tables["free_throw_board"] == pytest.approx((0.5 / 0.5) / (0.4 / 0.6))
-    # Five rebounds by a player; one at each end nobody was credited.
-    assert tables["team_board"] == pytest.approx([1 / 5, 1 / 5])
+    # Off a shot: three of five the offense's. Off a last free throw: one of two.
+    assert tables["free_throw_board"] == pytest.approx((0.5 / 0.5) / (0.6 / 0.4))
+    # Five rebounds by a player; two at the offense's end nobody was credited.
+    assert tables["team_board"] == pytest.approx([2 / 5, 0.0])
 
 
 def test_a_throw_by_another_player_is_no_and_one():
@@ -214,9 +214,10 @@ def test_the_bench_table_reads_the_last_periods_court_share_by_margin_and_tier()
     scores = events(
         [
             score("close", 3, 0, 80, 80),
-            # Down 22 into the last period, and 12 with five minutes left.
+            # Down 22 into the last period, and 10 with five minutes left: a band begins
+            # at its margin.
             score("rout", 3, 0, 60, 82),
-            score("rout", 4, 300, 75, 87),
+            score("rout", 4, 300, 75, 85),
             # A margin in overtime is read for no chunk.
             score("rout", 5, 100, 90, 130),
         ]

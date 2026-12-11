@@ -47,13 +47,14 @@ def fit(
     kind, text, game = events["kind"], events["sub_type"], events["game_id"]
     shot, throw = kind == pbp.SHOT, kind == pbp.FREE_THROW
     made = events["made"]
-    trip = throw & text.str.contains(_TRIP) & (events["player"] > 0)
+    trip = throw & text.str.contains(_TRIP)
     lone = throw & text.str.endswith("1 of 1")
     turnover = (kind == pbp.TURNOVER) & (events["player"] > 0)
     play = shot | turnover | trip
 
     # What a rebound follows says whether the ball was live: the feed also writes a team
-    # rebound after a free throw with another to come, and after a heave.
+    # rebound after a free throw with another to come, and after a heave. It writes none
+    # after a make.
     ball = events[shot | throw | (kind == pbp.REBOUND) | (kind == pbp.HEAVE)]
     before = ball.groupby("game_id")[["kind", "sub_type", "made", "player"]].shift()
     after_throw = (
@@ -62,9 +63,7 @@ def fit(
         & ~before["sub_type"].str.contains(_KEPT_AFTER, na=False)
     )
     board = ball[
-        (ball["kind"] == pbp.REBOUND)
-        & (before["made"] == False)  # noqa: E712
-        & ((before["kind"] == pbp.SHOT) | after_throw)
+        (ball["kind"] == pbp.REBOUND) & ((before["kind"] == pbp.SHOT) | after_throw)
     ].assign(after_throw=after_throw)
     kept = board.loc[board["offensive"]]
     ours = board.groupby("after_throw")["offensive"].mean()

@@ -1,6 +1,7 @@
 """The NBA's weekly table, live inputs and walk, on a made-up league's store."""
 
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -20,7 +21,7 @@ from sportstradamus.simulation.basketball.history import (
 from sportstradamus.simulation.basketball.inputs import build_inputs
 from sportstradamus.simulation.failures import RefitRefused
 from sportstradamus.simulation.inputs import REPORT_COLUMNS, Game
-from sportstradamus.simulation.run import simulate_game
+from sportstradamus.simulation.run import SEED, key_rng, simulate_game
 from tests.golden.basketball_world import (
     LISTED_MINUTES,
     SEASON_GAMES,
@@ -140,6 +141,11 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
     # the league's home teams outscored its away teams.
     (pilots, gap), by_side = edge_fit[0], HISTORY.teams.groupby("home")["PTS"].mean()
     assert rates["home_edge"] == 0.02 and len(pilots) == 2
+    at_rest = replace(
+        build_inputs(loaded, LAST, past_roster(loaded.history, LAST)), strength=np.zeros(2)
+    )
+    again = simulate(at_rest, anchor.PILOT_SIMS, key_rng(SEED, LAST.game_id))
+    assert np.array_equal(pilots[1].score, again.score)
     assert gap == pytest.approx(np.log(by_side[True] / by_side[False]) / 2)
     # The book weight on those pilots, each beside its closing totals and the points
     # played, away then home.

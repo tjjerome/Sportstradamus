@@ -169,6 +169,18 @@ def test_a_game_on_neutral_ground_takes_its_later_code_as_the_home_team():
     }
 
 
+def test_a_reserve_who_outscores_his_share_of_the_team_has_no_teammates_makes_against_him():
+    box = BOX.copy()
+    deep = player_id("HOM", 8)
+    hot = (box["game_id"] == game_id(0)) & (box["player"] == deep) & (box["period"] == 1)
+    box.loc[hot, ["FGM", "FGA"]] = 30
+
+    players = load_history(box, LOG).players.set_index(["game_id", "player id"])
+
+    assert players.at[(game_id(0), deep), "court makes"] == 0.0
+    assert players.at[(game_id(0), STAR), "court makes"] > 0
+
+
 def test_a_tier_begins_at_its_minute():
     minutes = np.array([0, 4.99, 5, 11.99, 12, 20, 28, 33.99, 34, 48])
     assert tiers(minutes * 60).tolist() == [0, 0, 1, 1, 2, 3, 4, 4, 5, 5]
@@ -295,6 +307,32 @@ def test_a_prior_pulls_a_rate_toward_the_leagues_for_his_position():
     assert inputs.turnover[star] == own.turnover[star]
 
 
+def test_a_new_season_ages_a_players_usage_and_court_time_and_none_of_his_skill():
+    # Last season the star sat half his minutes; this season he plays them all.
+    box = BOX.copy()
+    last_season = box["game_id"].isin([game_id(number) for number in range(SEASON_GAMES[0])])
+    box.loc[last_season & (box["player"] == STAR), "seconds"] /= 2
+    history = load_history(box, LOG)
+    lives = OWN["half_life"] | {"usage": 3.0}
+    roster = past_roster(history, LAST)
+
+    fresh, stale = (
+        build_inputs(
+            league(history, half_life=lives, stale={"new_season": games, "new_team": 0.0}),
+            LAST,
+            roster,
+        )
+        for games in (0.0, 50.0)
+    )
+
+    star = fresh.players.index(player_name("HOM", 0))
+    assert stale.seconds[star] == pytest.approx(LISTED_MINUTES[0] * 60, rel=1e-3)
+    assert fresh.seconds[star] < stale.seconds[star] - 20
+    assert stale.usage[star] != fresh.usage[star]
+    assert stale.turnover[star] == fresh.turnover[star]
+    assert np.array_equal(stale.make, fresh.make)
+
+
 def test_a_game_reads_nothing_of_its_own_day_or_later():
     game = Game("NBA", game_id(12), game_date(12), 2026, "AWY", "HOM")
     roster = past_roster(HISTORY, game)
@@ -380,6 +418,10 @@ def test_a_team_is_read_beside_the_league_its_pace_as_the_seconds_a_play_takes()
     assert inputs.turnovers_forced[0] != pytest.approx(inputs.turnovers_forced[1], rel=1e-3)
 
 
+# Every night's court share sits this far under the usual one in log odds, whatever the lift.
+NIGHT_OFFSET = -0.3
+
+
 def court_nights(stretch: dict[int, float], noise: float, seed: int = 0) -> tuple:
     """Nights of teams one man short, each player moved by his tier's stretch of the lift.
 
@@ -398,7 +440,7 @@ def court_nights(stretch: dict[int, float], noise: float, seed: int = 0) -> tupl
             share = expit(level + lift)
             lift += (ON_COURT - share.sum()) / (share * (1 - share)).sum()
         by_tier = np.array([stretch[tier] for tier in tiers(here)])
-        moved = level + by_tier * lift + rng.normal(0, noise, len(here))
+        moved = level + NIGHT_OFFSET + by_tier * lift + rng.normal(0, noise, len(here))
         usual.append(here)
         played.append(
             pd.DataFrame(
