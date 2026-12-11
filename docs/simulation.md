@@ -445,10 +445,12 @@ about 16 s. The run holds every game it read until it ends, about 21 MB each. A 
   live statuses read differently (a Questionable player played 80 % of the time on the live
   feed, 68 % on the official reports).
 - Means over every player-game run 5 to 9 % high on rows no book prices (§8.2).
-- A player's share of playing is his own, whoever else sits: a backup quarterback whose
-  starter is out plays at a backup's share (SF's on 2026-11-29: 34 % of simulated games),
-  and the team's `other` slot, a league-average passer, takes the snaps in the rest. His
-  own props are read off the games he plays; his teammates' off all of them.
+- A promoted player's share is one number a group and tier, whoever he is: a backup
+  quarterback plays 79 % of the simulated games his named starter sits and 28 % of the
+  rest, and the team's `other` slot, a league-average passer, takes the snaps he does not.
+  His own props are read off the games he plays; his teammates' off all of them. On the
+  walk's posted lines the promoted shares moved nothing (Brier +0.00001
+  [−0.00008, +0.00010] against the walk without them): few posted players are backups.
 - Margins of exactly 3 are under-produced (§8.2).
 - On its own rating, with no book, the NFL's spread fails the evenness bound (§8.2).
 - Simulated carry counts are too narrow: on the walk of record the posted carries fell inside
