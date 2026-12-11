@@ -206,7 +206,7 @@ def play_shares(
         (
             _played_of(rows, "since", counts),
             _played_of(rows[rows["since"] == 1], "tier", range(tiers)),
-            _played_of(rows[rows["since"] > 1], ["since", "tier"], cells),
+            _played_of(rows, ["since", "tier"], cells),
         )
         for rows in (listed[~listed["named"] & ~promoted], listed[~listed["named"] & promoted])
     )
