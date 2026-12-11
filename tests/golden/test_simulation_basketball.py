@@ -8,8 +8,10 @@ import pytest
 
 from sportstradamus.simulation import anchor
 from sportstradamus.simulation.basketball import plays as pl
+from sportstradamus.simulation.basketball import pregame
 from sportstradamus.simulation.basketball.engine import simulate
 from sportstradamus.simulation.basketball.pregame import court_shares
+from sportstradamus.simulation.basketball.tables import compile_tables
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import simulate_game
 from tests.golden.basketball_world import (
@@ -20,6 +22,7 @@ from tests.golden.basketball_world import (
     STAR,
     TEAM_SIZE,
     TIERS,
+    fitted_tables,
     game_inputs,
 )
 
@@ -54,6 +57,38 @@ def _teams(box: np.ndarray, stat: int) -> np.ndarray:
 
 def _with_table(inputs, **tables):
     return replace(inputs, tables=replace(inputs.tables, **tables))
+
+
+def _timed(inputs, seconds: dict[int, float]):
+    """``inputs`` whose every play takes one of ``seconds``, each with its chance."""
+    pmf = np.zeros(max(seconds) + 1)
+    pmf[list(seconds)] = list(seconds.values())
+    tables = compile_tables(fitted_tables() | {"seconds": np.stack([pmf, pmf])})
+    return replace(inputs, tables=replace(inputs.tables, seconds=tables.seconds))
+
+
+def _short(inputs, period_seconds: int, **rules):
+    """``inputs`` under shorter periods, each player's usual share of a game kept."""
+    shorter = replace(RULES, period_seconds=period_seconds, **rules)
+    scale = shorter.regulation_seconds / RULES.regulation_seconds
+    return replace(inputs, rules=shorter, seconds=inputs.seconds * scale)
+
+
+@pytest.fixture
+def steady(monkeypatch):
+    """No game runs faster or slower than its plays' own seconds."""
+    monkeypatch.setattr(pregame, "PACE_SD", 0.0)
+
+
+@pytest.fixture
+def traded_twos(inputs, steady):
+    """A game of made twos, twelve seconds each: the teams trade them, level every other play.
+
+    Sixty to a period leave regulation level; an overtime's twenty-five do not.
+    """
+    nobody = np.zeros(2 * TEAM_SIZE)
+    sure = _with_table(_timed(inputs, {12: 1.0}), and_one=np.zeros(2, np.float32), loose_foul=0.0)
+    return replace(sure, make=np.ones_like(inputs.make), three=nobody, turnover=nobody, trip=nobody)
 
 
 def test_the_books_balance_in_every_simulated_game(draws):
@@ -243,6 +278,240 @@ def test_a_game_out_of_reach_in_the_last_period_goes_to_the_bench(inputs):
     assert star[1] < star[0] - 2 and deep[1] > deep[0] + 2
     # Three periods are played before the margin can ease anybody's share.
     assert star[1] > 0.75 * star[0] - 1
+
+
+def test_a_bench_table_that_scales_every_tier_alike_moves_nobody(inputs):
+    make = inputs.make.copy()
+    make[HOME] *= 0.6
+    mismatch = replace(inputs, make=make)
+    halved = np.ones((3, TIERS), dtype=np.float32)
+    halved[1:] = 0.5
+
+    held = simulate(mismatch, N_SIMS, np.random.default_rng(7))
+    scaled = simulate(_with_table(mismatch, bench=halved), N_SIMS, np.random.default_rng(7))
+
+    # A team's eased shares are brought back to five on the court.
+    assert np.array_equal(scaled.box, held.box)
+
+
+def test_a_margin_band_begins_at_its_margin(traded_twos):
+    # The last period's fives are picked at a margin of nothing, then of two, by turns.
+    bench = np.ones((3, TIERS), dtype=np.float32)
+    bench[1, :2], bench[1, -1] = 4.0, 0.25
+    at_two = _with_table(traded_twos, bench_margins=np.array([2.0, 1e9], dtype=np.float32))
+
+    held = simulate(at_two, N_SIMS, np.random.default_rng(7))
+    eased = simulate(_with_table(at_two, bench=bench), N_SIMS, np.random.default_rng(7))
+
+    assert (held.score.sum(axis=1) == 2 * (4 * 60 + 25)).all()
+    assert eased.box[:, DEEP, pl.SEC].mean() > held.box[:, DEEP, pl.SEC].mean() + 60
+
+
+def test_overtime_is_played_as_a_close_last_period(traded_twos):
+    # A close game keeps its starters on: here the table sits them, so it shows.
+    bench = np.ones((3, TIERS), dtype=np.float32)
+    bench[0, -1] = 0.01
+    whole = replace(RULES, first_periods=RULES.periods)
+
+    games = simulate(
+        replace(_with_table(traded_twos, bench=bench), rules=whole),
+        N_SIMS,
+        np.random.default_rng(7),
+    )
+
+    extra = (games.box - games.first_box)[:, AWAY, pl.SEC].mean(axis=0)
+    assert extra.sum() == pytest.approx(pl.ON_COURT * RULES.overtime_seconds)
+    assert extra[STAR] < 0.2 * RULES.overtime_seconds < extra[SIXTH]
+
+
+def test_a_game_opens_with_the_five_owed_the_most_court_time(inputs, steady):
+    # Each team listed from its deepest reserve up, in periods too short for a second five.
+    listed = np.r_[np.arange(TEAM_SIZE)[::-1], np.arange(TEAM_SIZE)[::-1] + TEAM_SIZE]
+    upturned = replace(
+        _short(inputs, 100, overtime_seconds=50),
+        seconds=_short(inputs, 100).seconds[listed],
+        tier=inputs.tier[listed],
+    )
+
+    games = simulate(upturned, N_SIMS, np.random.default_rng(7))
+
+    starters = games.first_box[:, TEAM_SIZE - 5 : TEAM_SIZE, pl.SEC]
+    assert ((starters >= 100).all(axis=1)).mean() > 0.9
+
+
+def test_a_play_takes_a_second_at_the_least(inputs, steady):
+    nobody = np.zeros(2 * TEAM_SIZE)
+    quick = replace(_short(_timed(inputs, {0: 0.5, 2: 0.5}), 60), trip=nobody)
+
+    games = simulate(quick, N_SIMS, np.random.default_rng(7))
+
+    # A second or two a play, by turns: 80 plays fit a first half of 120 seconds.
+    plays = _teams(games.first_box, pl.FGA) + _teams(games.first_box, pl.TOV)
+    assert plays.sum(axis=1).mean() == pytest.approx(80, rel=0.05)
+
+
+def test_a_play_the_buzzer_would_cut_short_is_made_as_often_as_it_fits(inputs, steady):
+    nobody = np.zeros(2 * TEAM_SIZE)
+    slow = replace(_short(_timed(inputs, {40: 1.0}), 60), trip=nobody, turnover=nobody)
+
+    games = simulate(slow, N_SIMS, np.random.default_rng(7))
+
+    # One play of 40 seconds fits a period of 60, and half of the next.
+    shots = _teams(games.first_box, pl.FGA).sum(axis=1)
+    assert set(shots) == {2, 3, 4}
+    assert shots.mean() == pytest.approx(3.0, abs=0.12)
+
+
+def test_only_a_made_shot_is_fouled_for_one_more_and_a_defender_takes_the_foul(inputs):
+    nobody = np.zeros(2 * TEAM_SIZE)
+    table = {"and_one": np.ones(2, dtype=np.float32), "loose_foul": 0.0, "charge": 0.0}
+    fouled = replace(_with_table(inputs, **table), trip=nobody)
+
+    games = simulate(fouled, N_SIMS, np.random.default_rng(7))
+
+    assert np.array_equal(games.box[..., pl.FTA], games.box[..., pl.FGM])
+    assert np.array_equal(_teams(games.box, pl.PF)[:, ::-1], _teams(games.box, pl.FGM))
+
+
+def test_a_turnover_nobody_stole_may_be_a_charge_and_a_stolen_one_never(inputs):
+    nobody = np.zeros(2 * TEAM_SIZE)
+    table = {"and_one": np.zeros(2, dtype=np.float32), "loose_foul": 0.0, "charge": 1.0}
+    careless = replace(_with_table(inputs, **table), trip=nobody)
+
+    box = simulate(careless, N_SIMS, np.random.default_rng(7)).box.astype(int)
+
+    stolen = _teams(box, pl.STL)[:, ::-1]
+    assert stolen.sum() > 0.3 * _teams(box, pl.TOV).sum()
+    assert np.array_equal(_teams(box, pl.PF), _teams(box, pl.TOV) - stolen)
+
+
+def test_a_charge_at_the_foul_limit_takes_its_player_off_at_once(inputs):
+    # The away star turns over every play he ends, each a charge, under a limit of one.
+    star = np.arange(2 * TEAM_SIZE) == STAR
+    table = {"and_one": np.zeros(2, dtype=np.float32), "loose_foul": 0.0, "charge": 1.0}
+    reckless = replace(
+        _with_table(inputs, **table),
+        turnover=star.astype(float),
+        trip=np.zeros(2 * TEAM_SIZE),
+        steal=np.zeros(2 * TEAM_SIZE),
+        rules=replace(RULES, foul_limit=1),
+    )
+
+    box = simulate(reckless, N_SIMS, np.random.default_rng(7)).box
+
+    assert box[:, STAR, pl.PF].max() == 1 and box[:, STAR, pl.PF].mean() > 0.9
+    assert np.array_equal(box[:, STAR, pl.TOV], box[:, STAR, pl.PF])
+
+
+def test_a_foul_goes_with_a_play_that_was_made(inputs, steady):
+    nobody = np.zeros(2 * TEAM_SIZE)
+    table = {"and_one": np.zeros(2, dtype=np.float32), "loose_foul": 1.0, "charge": 0.0}
+    # A play of 40 seconds is cut short by the buzzer in half the periods of 60.
+    slow = replace(_short(_with_table(_timed(inputs, {40: 1.0}), **table), 60), trip=nobody)
+
+    box = simulate(slow, N_SIMS, np.random.default_rng(7)).box.astype(int)
+
+    plays = _teams(box, pl.FGA) + _teams(box, pl.TOV)
+    assert np.array_equal(_teams(box, pl.PF)[:, ::-1], plays)
+
+
+def test_a_missed_last_free_throw_is_rebounded_as_the_table_says(inputs):
+    everyone, nobody = np.ones(2 * TEAM_SIZE), np.zeros(2 * TEAM_SIZE)
+    line = replace(inputs, trip=everyone, turnover=nobody, free_throw=0.5 * everyone)
+    table = {"three_shots": 0.0, "team_board": np.zeros(2, dtype=np.float32)}
+
+    box = simulate(_with_table(line, **table), N_SIMS, np.random.default_rng(7)).box.astype(int)
+    lost = simulate(
+        _with_table(line, free_throw_board=0.0, **table), N_SIMS, np.random.default_rng(7)
+    ).box
+
+    # Half of the trips end on a miss, and somebody rebounds every one.
+    boards = box[..., pl.OREB].sum() + box[..., pl.DREB].sum()
+    assert boards == pytest.approx(0.5 * box[..., pl.FTA].sum() / 2, rel=0.05)
+    assert box[..., pl.OREB].sum() > 0.1 * boards
+    assert not lost[..., pl.OREB].any() and lost[..., pl.DREB].any()
+
+
+def test_a_rebound_nobody_is_credited_falls_at_the_end_its_weight_sits(inputs):
+    theirs = _with_table(inputs, team_board=np.array([0.0, 1e6], dtype=np.float32))
+    ours = _with_table(inputs, team_board=np.array([1e6, 0.0], dtype=np.float32))
+
+    lost = simulate(theirs, N_SIMS, np.random.default_rng(7))
+    kept = simulate(ours, N_SIMS, np.random.default_rng(7))
+
+    assert not lost.box[..., [pl.OREB, pl.DREB]].any()
+    assert not kept.box[..., [pl.OREB, pl.DREB]].any()
+    # A team that keeps every miss shoots until it scores or loses the ball.
+    made = [
+        _teams(games.box, pl.FGM).sum() / _teams(games.box, pl.FGA).sum() for games in (lost, kept)
+    ]
+    assert made[0] == pytest.approx(made[1], abs=0.02)
+    assert kept.score.sum(axis=1).mean() > lost.score.sum(axis=1).mean() + 30
+
+
+def test_either_team_may_open_a_game(traded_twos):
+    # One play a period: the first half's two points are the opener's.
+    single = _short(traded_twos, 12, first_periods=1, overtime_seconds=12)
+
+    games = simulate(single, N_SIMS, np.random.default_rng(7))
+
+    assert (games.first_score.sum(axis=1) == 2).all()
+    assert (games.first_score[:, 0] == 2).mean() == pytest.approx(0.5, abs=0.08)
+
+
+def test_a_trip_is_for_two_throws_or_for_three(inputs):
+    everyone, nobody = np.ones(2 * TEAM_SIZE), np.zeros(2 * TEAM_SIZE)
+    line = replace(inputs, trip=everyone, turnover=nobody)
+
+    twos = simulate(_with_table(line, three_shots=0.0), N_SIMS, np.random.default_rng(7))
+    threes = simulate(_with_table(line, three_shots=1.0), N_SIMS, np.random.default_rng(7))
+
+    assert not twos.box[..., pl.FGA].any()
+    assert (twos.box[..., pl.FTA] % 2 == 0).all() and (twos.box[..., pl.FTA] % 3 != 0).any()
+    assert (threes.box[..., pl.FTA] % 3 == 0).all() and (threes.box[..., pl.FTA] % 2 != 0).any()
+
+
+def test_how_often_a_shot_is_helped_goes_with_what_it_is_worth(inputs):
+    everyone = np.ones(2 * TEAM_SIZE)
+    # Twos are never assisted and threes never blocked; the rest reach the cap.
+    picky = replace(
+        _with_table(
+            inputs,
+            assisted=np.array([0.0, 1.0], dtype=np.float32),
+            blocked=np.array([1.0, 0.0], dtype=np.float32),
+        ),
+        assist=everyone,
+        block=everyone,
+    )
+
+    box = simulate(picky, N_SIMS, np.random.default_rng(7)).box.astype(int)
+
+    threes = _teams(box, pl.FG3M)
+    missed_twos = _teams(box, pl.FGA) - _teams(box, pl.FGM) - _teams(box, pl.FG3A) + threes
+    assert (_teams(box, pl.AST) <= threes).all()
+    assert _teams(box, pl.AST).sum() == pytest.approx(0.98 * threes.sum(), rel=0.02)
+    assert (_teams(box, pl.BLK) <= missed_twos[:, ::-1]).all()
+    assert _teams(box, pl.BLK).sum() == pytest.approx(0.98 * missed_twos.sum(), rel=0.02)
+
+
+def test_a_defense_that_gives_up_threes_and_makes_shows_in_the_shots_against_it(inputs):
+    soft = replace(
+        inputs,
+        threes_allowed=np.array([1.0, 3.0]),
+        makes_allowed=np.array([[1.0, 1.0], [1.0, 2.0]]),
+    )
+
+    box = simulate(soft, N_SIMS, np.random.default_rng(7)).box.astype(int)
+
+    # The away team shoots at the home defense: three times the odds of a three, and twice
+    # those of making one. Its twos fall as the home team's do.
+    tried, threes, made_threes, made = (
+        _teams(box, stat).sum(axis=0) for stat in (pl.FGA, pl.FG3A, pl.FG3M, pl.FGM)
+    )
+    assert threes / tried == pytest.approx([0.685, 0.42], abs=0.02)
+    assert made_threes / threes == pytest.approx([0.53, 0.36], abs=0.02)
+    twos = (made - made_threes) / (tried - threes)
+    assert twos[0] == pytest.approx(twos[1], abs=0.02)
 
 
 def test_a_shooter_never_assists_himself_and_nobody_is_credited_a_team_rebound(inputs):

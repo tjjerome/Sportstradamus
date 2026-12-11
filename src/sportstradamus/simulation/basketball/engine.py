@@ -130,9 +130,9 @@ def _pick_fives(
 
     A player's share accrues as the game runs and his time on the court pays it down, so the
     five sent out are those their shares are owed most and each tracks his share of the
-    game. In the last period a game out of reach eases the shares toward the bench, by the
-    margin's band. A player who has fouled out, or does not play, is never picked while five
-    others can be.
+    game. From the last period on the margin's band eases the shares: toward the bench in a
+    game out of reach, toward the starters in a close one, which an overtime is. A player
+    who has fouled out, or does not play, is never picked while five others can be.
     """
     rows = np.flatnonzero(due)
     if not rows.size:
@@ -144,7 +144,7 @@ def _pick_fives(
         np.int16
     )
     share = pregame.share[game]
-    late = live.period[rows] == rules.periods
+    late = live.period[rows] >= rules.periods
     margin = np.abs(record.score[game[late], 0] - record.score[game[late], 1])
     eased = (
         share[late]
@@ -208,7 +208,8 @@ def _play(
     throws = np.where(trip, 2 + (uniform[:, pl.U_KIND] < tables.three_shots), and_one)
     good = uniform[:, pl.U_THROWS] < inputs.free_throw[who, None]
     sunk = (good & (np.arange(pl.MOST_THROWS) < throws[:, None])).sum(axis=1)
-    last_missed = (throws > 0) & ~good[row, np.maximum(throws, 1) - 1]
+    # A trip's throws fall alike, so its first stands for the one a rebound follows.
+    last_missed = (throws > 0) & ~good[:, 0]
     points = made * (2 + kind) + sunk
     line = np.empty((n_games, pl.ENDING.stop), dtype=np.int16)
     line[:, pl.PTS] = points
@@ -258,7 +259,7 @@ def _play(
     box[game[loose], rebounder[loose], np.where(kept, pl.OREB, pl.DREB)[loose]] += 1
 
     live.second = kept
-    live.offense = np.where(kept | ~played, offense, defense)
+    live.offense = np.where(kept, offense, defense)
 
 
 def _drawn(
