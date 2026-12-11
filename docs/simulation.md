@@ -75,7 +75,7 @@ A live run, the nightly fill of history (§6) and a report of a past date all go
 | Input | Read |
 |---|---|
 | Player and team rates | The league's own store of games before the game's date (§9 for the NFL, §11 for the NBA) |
-| Roster | `roster.listed`: the players in the team's last few games. One the injury report names plays at the share players of his status went on to play, and not at all under a status that leaves no game open. One it does not name plays at the share of unlisted players as long gone, and at the share of his tier where he was in the team's last game. In the simulated games where a teammate the report names, who stands ahead of him, sits, he plays at the share of players so promoted (`roster.active`). The report is the newest ESPN capture at or before the run (`data/runtime/injuries/<league>/`); the NBA also sits whoever the league's lineup sheet lists inactive (§11) |
+| Roster | `roster.listed`: the players in the team's last few games. One the injury report names plays at the share players of his status went on to play, and not at all under a status that leaves no game open. One it does not name plays at the share of unlisted players of his tier as long gone: a regular who sat one game out unnamed mostly plays the next, a reserve mostly has left the roster. In the simulated games where a teammate the report names, who stands ahead of him, sits, he plays at the share of players so promoted (`roster.active`). The report is the newest ESPN capture at or before the run (`data/runtime/injuries/<league>/`); the NBA also sits whoever the league's lineup sheet lists inactive (§11) |
 | Weather | The newest forecast capture at or before the run (`stats/weather_features.forecast_weather`) |
 | The book's game line | `inputs.book_totals`: each sportsbook's newest implied team total at or before the run and the game's start, then the median over the books, inside the league's band |
 
@@ -492,8 +492,8 @@ season as its games are played and corrected. Each box keeps its own; no sync ca
 - the home edge, and the weight on the book's team totals, both off pilots of the latest
   256 lined games (§4);
 - the share of listed players who went on to play: by report status (from the NFL's
-  official weekly reports), by how many of the team's games it is since a player's last,
-  and, for those in its last game, by the tier of their part in it;
+  official weekly reports), and by how many of the team's games it is since a player's last
+  and the tier of his part in it;
 - rough weather's pull on the odds of a pass call (wind, rain or snow, frost). Its pull on
   completions and on field goals did not hold up on seasons the fit had not seen, so a
   game's inputs carry no other weather.
@@ -614,8 +614,10 @@ their length, overtime's, the foul limit) ride in a game's inputs.
   lined games (§4);
 - the share of listed players who went on to play, fitted on ESPN's captured reports as a
   run 0, 3 and 8 hours before a tip read them: by status (Day-To-Day), by how many of the
-  team's games it is since a player's last, by the tier of his part in its last game, and
-  the same where a named teammate ahead of him sat. A run reads the shares of the lead
+  team's games it is since a player's last and the tier of his part in it, and the same
+  where a named teammate ahead of him sat. An unnamed player who missed the last game
+  after 28 minutes or more in his own played 25 times of 25 over eleven days of this
+  season, and one after under five minutes one time in six. A run reads the shares of the lead
   nearest its own.
 
 A refit writes no table, raising `RefitRefused`, where the store holds under 90 % of the

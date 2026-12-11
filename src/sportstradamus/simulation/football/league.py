@@ -57,8 +57,8 @@ REFIT_WEATHER_COST = 200
 # ``weekly.keep``'s bound on the pilots' miss of the book's closing totals, in points a game:
 # they ran within 0.8 of them in each 2024-2026 replayed season.
 MAX_OWN_MISS = 3.0
-# ``roster.play_shares``' pull on a promoted share, in players.
-PROMOTED_PRIOR = 5.0
+# ``roster.play_shares``' pull on a thin cell, in players.
+CELL_PRIOR = 5.0
 # Report statuses that leave a player's game open; any other listed status sits him.
 GAME_TIME_STATUSES = ("Questionable", "Doubtful")
 # The statuses the injury report captures have held. One new to them sits its player too,
@@ -256,7 +256,7 @@ def _play_shares(history: History, reports: pd.DataFrame) -> dict:
         reports.merge(week, on=["season", "week", "team"]),
         week.merge(reports[["season", "week"]].drop_duplicates())["game_id"],
         GAME_TIME_STATUSES,
-        PROMOTED_PRIOR,
+        CELL_PRIOR,
         RECENT_GAMES,
         TIERS,
     )

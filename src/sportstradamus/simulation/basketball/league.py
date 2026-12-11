@@ -54,8 +54,8 @@ REFIT_WEEKDAY = 0
 # The first fit's pilots ran 4.3 points over on games of 228; twice that says the store or
 # the tables have gone wrong.
 MAX_OWN_MISS = 8.0
-# ``roster.play_shares``' pull on a promoted share, in players.
-PROMOTED_PRIOR = 5.0
+# ``roster.play_shares``' pull on a thin cell, in players.
+CELL_PRIOR = 5.0
 # The lowest and the highest team total a book quotes before a game. Three seasons of
 # archived quotes ran from 89 to 134 before a tip. Those taken while a game is played run
 # far outside, and the rows of March and April 2026 the archive holds scaled by 1.44 start
@@ -326,7 +326,7 @@ def play_shares(history: History, starts: pd.Series) -> dict:
                 reports,
                 reported,
                 GAME_TIME_STATUSES,
-                PROMOTED_PRIOR,
+                CELL_PRIOR,
                 RECENT_GAMES,
                 TIERS,
             )

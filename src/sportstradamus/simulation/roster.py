@@ -1,6 +1,6 @@
 """Who is listed for a game, and how likely each is to play."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 
 import numpy as np
 import pandas as pd
@@ -70,9 +70,10 @@ def listed(
 
     A player the report names plays at the share players of his status went on to play, and
     not at all under a status that leaves no game open. One it does not name plays at the
-    share of unlisted players as many of their team's games on from their last: few of those
-    who have missed one since, who have mostly left the active roster without a report
-    saying so, and most of those in its last game, the more surely the larger his part in it.
+    share of unlisted players as many of their team's games on from their last and of his
+    tier in it: few of those who have missed one since after a small part, who have mostly
+    left the active roster without a report saying so, most who missed one after a large
+    part, and most of those in its last game, the more surely the larger his part in it.
     Where a teammate the report names stands ahead of him (``named_ahead``) and sits, he
     plays at the share of unlisted players so placed instead: ``active`` draws it.
 
@@ -85,8 +86,9 @@ def listed(
         play_share: ``listed``, the share who played by status; ``unlisted``, the same for
             players no report named by ``games_since``, 1 first, its length how far back
             the roster looks; ``last_game``, the same for those in their team's last game by
-            the ``tier`` of their part in it; ``promoted``, its own ``unlisted`` and
-            ``last_game`` for those a named teammate ahead of sat.
+            the ``tier`` of their part in it; ``away``, the same for those who missed it,
+            by ``games_since``, 2 first, and tier; ``promoted``, its own of the three for
+            those a named teammate ahead of sat.
 
     Returns:
         ``player id``, ``side`` (0 away, 1 home), ``play_chance``, ``promoted_chance`` (his
@@ -112,9 +114,11 @@ def listed(
     chance = {}
     for state, share in shares.items():
         unlisted, last_game = np.asarray(share["unlisted"]), np.asarray(share["last_game"])
-        chance[state] = np.where(
-            players["since"] == 1, last_game[players["tier"]], unlisted[players["since"] - 1]
-        )
+        gone = unlisted[players["since"] - 1]
+        # A table fitted before the absent went by tier holds their share by games alone.
+        if share.get("away"):
+            gone = np.asarray(share["away"])[np.maximum(players["since"] - 2, 0), players["tier"]]
+        chance[state] = np.where(players["since"] == 1, last_game[players["tier"]], gone)
     by_status = players["status"].map(play_share["listed"]).fillna(0.0)
     waits = named_ahead(players, ["side"])
     ahead = pd.Series(players["player id"].to_numpy()[waits["ahead"]])
@@ -136,7 +140,7 @@ def play_shares(
     reports: pd.DataFrame,
     reported: Collection[str],
     game_time: Collection[str],
-    promoted_prior: float,
+    cell_prior: float,
     recent_games: int,
     tiers: int,
 ) -> dict:
@@ -154,8 +158,9 @@ def play_shares(
         reported: The games a report was read for. Only they count: in any other, a player
             a report ruled out would pass for one it never named.
         game_time: The statuses that leave a player's game open.
-        promoted_prior: Players a promoted share is pulled toward the share of those nobody
-            sat ahead of: a cell nobody was promoted in promotes nobody.
+        cell_prior: Players a thin cell is pulled toward the share above it by: a promoted
+            share toward that of those nobody sat ahead of, so a cell nobody was promoted
+            in promotes nobody, and an ``away`` share toward its tier's.
         recent_games: How many of his team's games on from his last a roster lists a player.
         tiers: How many tiers a player's part in a game falls in.
 
@@ -164,9 +169,12 @@ def play_shares(
         ``unlisted``: the same for the players no report gave a status, by ``games_since``,
         1 first; 0 where nobody has been that long gone. ``last_game``: the same for those
         of them in their team's last game, by tier; a tier nobody was in reads the share of
-        them all. Those three leave out an unlisted player a named teammate ahead of whom
-        sat (``named_ahead``); ``promoted`` holds ``unlisted`` and ``last_game`` for them,
-        each pulled toward the share above it.
+        them all. ``away``: the same for those who missed it, by ``games_since``, 2 first,
+        and tier, each cell pulled toward its tier's share of all who missed it: a regular
+        who sat a game out unnamed mostly plays the next, and a reserve mostly has left.
+        Those four leave out an unlisted player a named teammate ahead of whom sat
+        (``named_ahead``); ``promoted`` holds ``unlisted``, ``last_game`` and ``away`` for
+        them, each pulled toward the share above it.
     """
     game = ["game_id", "team"]
     numbered = teams[[*game, "game_date"]].assign(number=teams.groupby("team").cumcount())
@@ -192,34 +200,49 @@ def play_shares(
     waits = named_ahead(listed, ["team", "number"])
     sat = ~listed["played"].to_numpy()[waits["ahead"]]
     promoted = listed.index.isin(waits.loc[sat, "behind"])
-    (by_since, by_tier), (promoted_since, promoted_tier) = (
+    counts = range(1, recent_games + 1)
+    cells = pd.MultiIndex.from_product([counts[1:], range(tiers)], names=["since", "tier"])
+    (by_since, by_tier, by_cell), (promoted_since, promoted_tier, promoted_cell) = (
         (
-            rows.groupby("since")["played"]
-            .agg(["sum", "count"])
-            .reindex(range(1, recent_games + 1), fill_value=0),
-            rows[rows["since"] == 1]
-            .groupby("tier")["played"]
-            .agg(["sum", "count"])
-            .reindex(range(tiers), fill_value=0),
+            _played_of(rows, "since", counts),
+            _played_of(rows[rows["since"] == 1], "tier", range(tiers)),
+            _played_of(rows[rows["since"] > 1], ["since", "tier"], cells),
         )
         for rows in (listed[~listed["named"] & ~promoted], listed[~listed["named"] & promoted])
     )
     unlisted = (by_since["sum"] / by_since["count"]).fillna(0.0)
     last_game = (by_tier["sum"] / by_tier["count"]).fillna(unlisted[1])
+    missed = by_cell.groupby("tier").sum()
+    of_tier = (missed["sum"] / missed["count"]).fillna(
+        missed["sum"].sum() / max(missed["count"].sum(), 1)
+    )
+    away = shrunk(
+        by_cell["sum"], by_cell["count"], of_tier.reindex(cells, level="tier"), cell_prior
+    )
     named = listed[listed["status"].isin(game_time)]
     return {
         "listed": named.groupby("status")["played"].mean().to_dict(),
         "unlisted": unlisted.tolist(),
         "last_game": last_game.tolist(),
+        "away": away.unstack("tier").to_numpy().tolist(),
         "promoted": {
             "unlisted": shrunk(
-                promoted_since["sum"], promoted_since["count"], unlisted, promoted_prior
+                promoted_since["sum"], promoted_since["count"], unlisted, cell_prior
             ).tolist(),
             "last_game": shrunk(
-                promoted_tier["sum"], promoted_tier["count"], last_game, promoted_prior
+                promoted_tier["sum"], promoted_tier["count"], last_game, cell_prior
             ).tolist(),
+            "away": shrunk(promoted_cell["sum"], promoted_cell["count"], away, cell_prior)
+            .unstack("tier")
+            .to_numpy()
+            .tolist(),
         },
     }
+
+
+def _played_of(rows: pd.DataFrame, by: str | list[str], cells: Iterable) -> pd.DataFrame:
+    """How many of ``rows`` played (``sum``) and how many there were (``count``), by cell."""
+    return rows.groupby(by)["played"].agg(["sum", "count"]).reindex(cells, fill_value=0)
 
 
 def named_ahead(listed: pd.DataFrame, team: list[str]) -> pd.DataFrame:

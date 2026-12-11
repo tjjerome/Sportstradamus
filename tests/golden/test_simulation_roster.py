@@ -17,9 +17,20 @@ PLAY_SHARE = {
     "listed": {"Questionable": 0.7, "Doubtful": 0.02},
     "unlisted": [0.9, 0.3, 0.1],
     "last_game": [0.8, 0.97],
+    # One who missed its last game, by the games since his last, two first, and by the tier
+    # of his part in that one.
+    "away": [[0.25, 0.5], [0.05, 0.15]],
     # The same for an unlisted player a named teammate ahead of whom sits.
-    "promoted": {"unlisted": [0.95, 0.6, 0.4], "last_game": [0.85, 0.99]},
+    "promoted": {
+        "unlisted": [0.95, 0.6, 0.4],
+        "last_game": [0.85, 0.99],
+        "away": [[0.5, 0.7], [0.3, 0.45]],
+    },
 }
+# A table fitted before the absent went by tier.
+BY_GAMES_ALONE = {
+    key: share for key, share in PLAY_SHARE.items() if key not in ("away", "promoted")
+} | {"promoted": {"unlisted": [0.95, 0.6, 0.4], "last_game": [0.85, 0.99]}}
 # The games a player had the larger part in: every other is of the lower tier.
 LARGE_PART = {("traded", "HOM2"), ("visitor", "AWY3"), ("missed two", "HOM1")}
 
@@ -110,10 +121,25 @@ def test_a_listed_roster_holds_each_player_at_the_chance_his_status_or_his_absen
             "regular": 0.7,
             # A status that leaves a game open is the only one a listed player plays under.
             "missed one": 0.0,
-            # Unlisted, and three of his team's games since his last, whatever his part in it.
-            "missed two": 0.1,
+            # Unlisted, three of his team's games since his last, and a large part in it.
+            "missed two": 0.15,
         }
     )
+
+
+def test_a_player_who_missed_the_last_game_plays_at_the_share_of_his_tier_so_long_gone():
+    nobody = pd.DataFrame(columns=["team", "player id", "status"])
+    chance = {
+        name: roster.listed(PLAYED, GAME, nobody, table).set_index("player id")["play_chance"]
+        for name, table in {"by tier": PLAY_SHARE, "by games alone": BY_GAMES_ALONE}.items()
+    }
+
+    # Two games since a small part; three since a large one.
+    assert chance["by tier"][["missed one", "missed two"]].tolist() == [0.25, 0.15]
+    # A table fitted before the absent went by tier reads the games alone.
+    assert chance["by games alone"][["missed one", "missed two"]].tolist() == [0.3, 0.1]
+    # One in the last game reads his tier of it either way.
+    assert chance["by tier"]["regular"] == chance["by games alone"]["regular"] == 0.8
 
 
 def test_a_past_roster_plays_who_appeared_and_sits_who_of_late_did_not():
@@ -179,7 +205,8 @@ def test_an_unlisted_player_waits_on_the_named_teammates_ahead_of_him_at_his_pos
     assert chances == pytest.approx(
         {
             "backup": [0.8, 0.85],
-            "third": [0.1, 0.4],
+            # Three games since a large part, alone and promoted.
+            "third": [0.15, 0.45],
             # A named player's chance is his status's, whoever sits.
             "starter": [0.0, 0.0],
             "shelved": [0.0, 0.0],
@@ -194,6 +221,9 @@ def test_an_unlisted_player_waits_on_the_named_teammates_ahead_of_him_at_his_pos
     before = roster.listed(played, GAME, report, own_alone)
     assert before["promoted_chance"].tolist() == before["play_chance"].tolist()
     assert before["play_chance"].tolist() == listed["play_chance"].tolist()
+    # One fitted before the absent went by tier promotes by the games alone.
+    by_games = roster.listed(played, GAME, report, BY_GAMES_ALONE).set_index("player id")
+    assert by_games.loc["third", ["play_chance", "promoted_chance"]].tolist() == [0.1, 0.4]
 
 
 def test_a_player_is_active_at_his_promoted_chance_where_one_he_waits_on_sits():
@@ -212,3 +242,58 @@ def test_a_player_is_active_at_his_promoted_chance_where_one_he_waits_on_sits():
         [False, False, True],
         [True, True, True],
     ]
+
+
+def test_play_shares_of_those_who_missed_the_last_game_go_by_games_since_and_by_tier():
+    # Six games of one team. The star plays every other; the bench player the first and
+    # fourth; one more the first alone. A regular plays the first five and the report rules
+    # him out of the sixth, so the two of smaller part who are listed for it wait on him.
+    weeks = {
+        "filler": range(6),
+        "star": (0, 2, 4),
+        "bench": (0, 3),
+        "gone": (0,),
+        "regular": range(5),
+    }
+    played = pd.DataFrame(
+        [(player, week) for player, played_in in weeks.items() for week in played_in],
+        columns=["player id", "week"],
+    ).sort_values("week", kind="stable", ignore_index=True)
+    players = played.assign(
+        team="HOM",
+        game_id="HOM" + played["week"].astype(str),
+        game_date=FIRST + played["week"] * WEEK,
+        tier=played["player id"].isin(["star", "regular"]).astype(int),
+        position="WR",
+    )
+    teams = players[["game_id", "team", "game_date"]].drop_duplicates(ignore_index=True)
+    reports = pd.DataFrame(
+        [("HOM5", "HOM", "regular", "Out")], columns=["game_id", "team", "player id", "status"]
+    )
+    prior = 4.0
+
+    shares = roster.play_shares(
+        players, teams, reports, teams["game_id"], ("Questionable",), prior, 3, tiers=3
+    )
+
+    # Two games on, the star plays both times and neither of smaller part does once; three
+    # on, the bench player plays and the other does not. A cell counts beside ``prior``
+    # players at its tier's share of all who missed the last game: 1 of 4 of smaller part,
+    # 2 of 2 of larger. A tier nobody missed a game in reads the share of them all, 3 of 6.
+    small = 1 / 4
+    assert np.asarray(shares["away"]) == pytest.approx(
+        np.array(
+            [
+                [prior * small / (2 + prior), 1.0, 0.5],
+                [(1 + prior * small) / (2 + prior), 1.0, 0.5],
+            ]
+        )
+    )
+    # The bench player waits on the regular for the sixth game, two on from his last, and
+    # sits: he counts beside ``prior`` players at the share of those who waited on nobody.
+    promoted = shares["promoted"]["away"]
+    assert promoted[0][0] == pytest.approx(prior * shares["away"][0][0] / (1 + prior))
+    assert promoted[0][1:] == shares["away"][0][1:]
+    assert promoted[1] == shares["away"][1]
+    # The shares by games alone leave him out too.
+    assert shares["unlisted"] == pytest.approx([8 / 14, 2 / 4, 1 / 2])

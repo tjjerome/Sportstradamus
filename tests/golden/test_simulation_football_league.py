@@ -519,9 +519,9 @@ def test_play_shares_count_who_played_by_status_and_unlisted_by_games_since_his_
     assert shares["last_game"] == pytest.approx([6 / 12, 4 / 5] + [10 / 17] * (TIERS - 2))
     # Neither who waited on the doubtful regular played: one from the fourth week's game,
     # with the smaller part in it, and one four games gone. Each counts beside
-    # ``PROMOTED_PRIOR`` players at the share of those who waited on nobody, which a cell
+    # ``CELL_PRIOR`` players at the share of those who waited on nobody, which a cell
     # nobody waited in reads whole.
-    prior = league.PROMOTED_PRIOR
+    prior = league.CELL_PRIOR
     promoted = shares["promoted"]
     assert promoted["unlisted"] == pytest.approx(
         [prior * 10 / 17 / (prior + 1), 1 / 7, 1 / 3, 0.0, 1.0]
