@@ -7,7 +7,7 @@ import pytest
 
 from sportstradamus.helpers.io import write_capture_parquet
 from sportstradamus.simulation import inputs
-from sportstradamus.simulation.inputs import Game, book_totals, listed_statuses
+from sportstradamus.simulation.inputs import Game, book_totals, listed_statuses, named_games
 
 GAME = Game("NFL", "g", pd.Timestamp("2026-12-06"), 2026, "AWY", "HOM")
 RUN = pd.Timestamp("2026-12-05 18:20")
@@ -131,3 +131,18 @@ def test_a_run_before_any_capture_or_in_a_league_with_none_reads_nobody_listed(c
 
         assert report.empty
         assert report.columns.tolist() == ["team", "name", "status"]
+
+
+def test_an_offer_names_the_game_its_team_plays_that_day_under_a_boards_code_for_it_too():
+    games = [GAME, replace(GAME, game_id="next", date=pd.Timestamp("2026-12-13"))]
+    offers = pd.DataFrame(
+        {
+            "Date": ["2026-12-06", "2026-12-06", "2026-12-13", "2026-12-06", "2026-12-07"],
+            "Team": ["HOM", "HM", "AWY", "AW", "HOM"],
+        },
+        index=[4, 2, 9, 7, 1],
+    )
+
+    named = named_games(games, offers, {"HM": "HOM"})
+
+    assert named.to_dict() == {4: "g", 2: "g", 9: "next", 7: None, 1: None}

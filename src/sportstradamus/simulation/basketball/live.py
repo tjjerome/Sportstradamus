@@ -31,6 +31,7 @@ from sportstradamus.stats.nba import TEAM_ABBR_FIXUPS
 # The names ``simulation.LEAGUES`` asks of every league's module, so each lists the same.
 # pylint: disable=duplicate-code
 __all__ = [
+    "BOARD_TEAMS",
     "KNOWN_STATUSES",
     "PREWARM_AHEAD",
     "TEAM_TOTAL_BAND",
@@ -51,6 +52,9 @@ __all__ = [
 # How far ahead of a game the boards post its players, at the longest: tomorrow's games. A
 # night further out is fifteen more stored games that the next injury report simulates again.
 PREWARM_AHEAD = pd.Timedelta(days=1)
+# The schedule's code for a team by the code a board gives it. Underdog names the Clippers
+# LA (its Lakers are LAL), the Knicks NY and the Spurs SA.
+BOARD_TEAMS = {**TEAM_ABBR_FIXUPS, "LA": "LAC"}
 # The lead of a schedule game id by the part of the season it belongs to: the regular season,
 # the playoffs, the play-in and the Cup final. The preseason and the All-Star game, which the
 # gamelog and the store never hold, lead otherwise.

@@ -1,6 +1,6 @@
 """One game as every engine is handed it, and what a run reads of it as of its own moment."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import TypeVar
 
@@ -86,18 +86,22 @@ def as_of(league: League, day: pd.Timestamp) -> League:
     return replace(league, history=known)
 
 
-def named_games(games: Iterable[Game], offers: pd.DataFrame) -> pd.Series:
+def named_games(
+    games: Iterable[Game], offers: pd.DataFrame, board_teams: Mapping[str, str]
+) -> pd.Series:
     """Each offer's game: the id of the one its ``Team`` plays on its ``Date``.
 
     Args:
         games: The season's games.
         offers: Offers under history's column names.
+        board_teams: The schedule's code for a team by the code a board gives it, where the
+            two differ.
 
     Returns:
         By offer; None where the season holds no such game.
     """
     id_of = {(game.date, team): game.game_id for game in games for team in (game.away, game.home)}
-    keys = zip(pd.to_datetime(offers["Date"]), offers["Team"], strict=True)
+    keys = zip(pd.to_datetime(offers["Date"]), offers["Team"].replace(board_teams), strict=True)
     return pd.Series([id_of.get(key) for key in keys], offers.index, dtype=object)
 
 

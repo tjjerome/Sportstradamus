@@ -20,7 +20,7 @@ from sportstradamus.simulation.basketball.history import (
 )
 from sportstradamus.simulation.basketball.inputs import build_inputs
 from sportstradamus.simulation.failures import RefitRefused
-from sportstradamus.simulation.inputs import REPORT_COLUMNS, Game
+from sportstradamus.simulation.inputs import REPORT_COLUMNS, Game, named_games
 from sportstradamus.simulation.run import SEED, key_rng, simulate_game
 from tests.golden.basketball_world import (
     LISTED_MINUTES,
@@ -733,3 +733,17 @@ def test_a_stored_game_reads_back_as_what_happened_and_one_not_stored_as_nothing
     assert past.box[inputs.other, walk.plays.STATS.index("SEC")].tolist() == [120.0, 120.0]
     unplayed = Game("NBA", "not stored", LAST.date, 2026, "AWY", "HOM")
     assert walk.played(loaded, unplayed, inputs.players) is None
+
+
+def test_underdogs_own_codes_for_the_clippers_knicks_and_spurs_name_the_schedules_teams():
+    night = pd.Timestamp("2026-12-10")
+    games = [
+        Game("NBA", "clippers", night, 2026, "LAC", "LAL"),
+        Game("NBA", "cup", night, 2026, "NYK", "SAS"),
+    ]
+    teams = ["LA", "LAL", "LAC", "NY", "SA", "NYK"]
+    offers = pd.DataFrame({"Date": "2026-12-10", "Team": teams})
+
+    named = named_games(games, offers, live.BOARD_TEAMS)
+
+    assert named.tolist() == ["clippers"] * 3 + ["cup"] * 3

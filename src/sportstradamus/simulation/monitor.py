@@ -154,7 +154,7 @@ def _replay_game(
 def _main_lines(history: pd.DataFrame, code: str) -> pd.DataFrame:
     """The league's player main lines, in the columns a replay's posted lines carry.
 
-    ``market`` is named as the box names it, ``Result`` is ``Actual`` (NaN until the line is
+    ``market`` is named as the box names it, ``Team`` as the schedule names it, ``Result`` is ``Actual`` (NaN until the line is
     graded), and ``Odds`` is the books' chance of the under (``Book Prob`` is their chance of
     the side ``Bet`` names).
     """
@@ -166,6 +166,7 @@ def _main_lines(history: pd.DataFrame, code: str) -> pd.DataFrame:
     ]
     return mine.assign(
         market=[archive_market(code, market) for market in mine["Market"]],
+        Team=mine["Team"].replace(simulation.LEAGUES[code].BOARD_TEAMS),
         Result=mine["Actual"],
         Odds=mine["Book Prob"].where(mine["Bet"] == "Under", 1 - mine["Book Prob"]),
     )

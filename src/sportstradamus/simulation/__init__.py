@@ -59,7 +59,7 @@ COLS: list[str] = ["Sim Prob", "Sim Mean"]
 # ``inputs`` (a game's, as of a moment), ``as_of`` (the league with the games before a day
 # alone), ``simulate`` (the engine), ``TEAM_TOTAL_BAND`` (the team totals a book may quote
 # before a game), ``PREWARM_AHEAD`` (how far ahead of a game the boards post its players, at
-# the longest), ``update`` (the nightly store of the games played), ``due`` (why the weekly
+# the longest), ``BOARD_TEAMS`` (the schedule's code for a team by a board's own), ``update`` (the nightly store of the games played), ``due`` (why the weekly
 # table wants a refit, or None), ``refit`` (the weekly table), ``held_fit`` (what the table
 # held says of its fit, or None), ``stored_games`` (those the store holds, and for a league
 # played outdoors whether the weather history holds each) and ``KNOWN_STATUSES`` (the injury
@@ -282,7 +282,7 @@ def _stamp_league(
         run.leagues[code] = module.load(stat_data)
     league = run.leagues[code]
     by_id = {game.game_id: game for game in module.games(stat_data)}
-    ids = named_games(by_id.values(), offers)
+    ids = named_games(by_id.values(), offers, module.BOARD_TEAMS)
     named = [(by_id[game_id], rows) for game_id, rows in offers.groupby(ids)]
     # Where the budget runs out, the games never simulated have had it first, then the
     # earliest: only a game never simulated is left with no price at all.
@@ -350,7 +350,7 @@ def _fill_league(
     league = module.load(stat_data)
     offers = rows.assign(Market=[archive_market(code, market) for market in rows["Market"]])
     by_id = {game.game_id: game for game in module.games(stat_data)}
-    ids = named_games(by_id.values(), offers)
+    ids = named_games(by_id.values(), offers, module.BOARD_TEAMS)
     runs = pd.MultiIndex.from_arrays([offers["Scored At"], ids])
     simulated_then = runs.isin(runs[offers["Sim Prob"].notna().to_numpy()])
     pending = offers[ids.notna().to_numpy() & ~simulated_then]

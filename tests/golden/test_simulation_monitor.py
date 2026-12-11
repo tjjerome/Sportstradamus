@@ -217,6 +217,14 @@ def test_the_posted_lines_replayed_are_the_main_lines_the_last_run_before_the_st
     assert late["Player"].tolist() == ["far back"] and games.at["late", "posted_lines"] == 1
 
 
+def test_a_line_posted_under_a_boards_own_code_for_a_team_is_its_games(night):
+    replay(night, history([line("home back", "HM", 72.5)]))
+
+    assert kept("posted")[["game_id", "Player", "Line"]].to_numpy().tolist() == [
+        ["early", "home back", 72.5]
+    ]
+
+
 def test_a_game_with_no_posted_line_is_replayed_all_the_same(night):
     late_only = HISTORY[HISTORY["Date"] == "2026-12-07"]
     replay(night, late_only)

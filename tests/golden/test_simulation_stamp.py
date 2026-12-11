@@ -77,6 +77,14 @@ def test_an_offer_reads_the_chance_of_its_side_at_its_line_off_its_games_simulat
     assert kept.simulated_at == RUN and mean[1] - mean[0] == pytest.approx(4.0)
 
 
+def test_an_offer_under_a_boards_own_code_for_its_team_is_priced_as_its_games(world):
+    coded = (*HOME_BACK[:2], "HM", *HOME_BACK[3:])
+
+    schedule, board = price(world, offers(HOME_BACK, coded))
+
+    assert board == schedule and 0.2 < board < 0.8
+
+
 def test_an_offer_the_simulation_cannot_price_reads_nan(world):
     world.out["home catcher"] = RUN - HOUR
     posted = offers(
@@ -520,6 +528,16 @@ def test_history_is_filled_on_the_games_no_run_simulated_as_each_run_saw_them(wo
     # Nothing dated before the first day the fit reads is filled.
     late = simulation.fill_history(history, season, world, DAY + pd.Timedelta(days=1))
     assert late[simulation.COLS].equals(history[simulation.COLS])
+
+
+def test_the_fill_reads_a_boards_own_code_for_a_team_as_a_run_does(world):
+    coded = (*HOME_BACK[:2], "HM", *HOME_BACK[3:])
+
+    filled = simulation.fill_history(
+        settled((HOME_BACK, RUN, np.nan), (coded, RUN, np.nan)), SEASON, world, SINCE
+    )
+
+    assert filled["Sim Prob"].iloc[1] == filled["Sim Prob"].iloc[0] > 0.2
 
 
 def test_a_history_written_before_the_simulation_served_is_filled_all_the_same(world):
