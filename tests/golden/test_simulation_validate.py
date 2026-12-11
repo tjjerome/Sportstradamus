@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus.simulation import gates, validate
+from sportstradamus.simulation import gates, validate, walks
 from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import simulate_game
@@ -257,6 +257,58 @@ def test_a_players_usual_is_his_mean_over_the_year_before_each_game():
     assert usual["yards"].tolist() == pytest.approx(
         [np.nan, np.nan, 100.0, 40.0, 50.0], nan_ok=True
     )
+
+
+def test_a_walks_usual_is_one_mean_a_scored_row_market_and_segment():
+    games = pd.DataFrame(
+        {
+            "game_id": ["g1", "g2", "g2", "g2"],
+            "game_date": pd.to_datetime(["2026-09-06"] + ["2026-09-13"] * 3),
+            "player id": ["a", "a", "b", "c"],
+            "gains": [40.0, 60.0, 5.0, 9.0],
+            "scores": [1.0, 0.0, 0.0, 0.0],
+        }
+    )
+    segments = {"game": games, "first": games.assign(gains=games["gains"] / 2)}
+    # Two ids under one display name are one row of a replay, so one usual.
+    names = pd.Series({"a": "Ann", "b": "Bo", "c": "Bo"})
+
+    means = walks.usual(
+        segments,
+        ("gains", "scores"),
+        {"fantasy": {"gains": 0.1, "scores": 6.0}},
+        ["gains", "fantasy"],
+        names,
+        games["game_id"] == "g2",
+    )
+
+    assert not means.duplicated(walks.ROW).any() and len(means) == 2 * 2 * 2
+    assert (means["game_id"] == "g2").all()
+    ann = means[means["Player"] == "Ann"].set_index(["market", "segment"])["MeanYr"]
+    assert ann.to_dict() == {
+        ("gains", "game"): 40.0,
+        ("fantasy", "game"): 10.0,
+        ("gains", "first"): 20.0,
+        ("fantasy", "first"): 8.0,
+    }
+    assert means.loc[means["Player"] == "Bo", "MeanYr"].isna().all()
+
+
+def test_a_walks_replays_come_as_one_frame_a_name_each_player_row_beside_his_usual():
+    row = {"game_id": "g1", "Player": "Ann", "market": "yards", "segment": "game"}
+    later = [row | {"game_id": "g2"}, row | {"game_id": "g2", "Player": "Bo"}]
+    replays = [
+        {"players": pd.DataFrame([row]), "games": pd.DataFrame({"game_id": ["g1"]})},
+        {"players": pd.DataFrame(later), "games": pd.DataFrame({"game_id": ["g2"]})},
+    ]
+    means = pd.DataFrame([row | {"MeanYr": 40.0}, later[0] | {"MeanYr": 55.0}])
+
+    frames = walks.gathered(replays, means)
+
+    assert frames["games"]["game_id"].tolist() == ["g1", "g2"]
+    # A player with no game in the year behind him keeps his row, his usual unknown.
+    assert frames["players"]["Player"].tolist() == ["Ann", "Ann", "Bo"]
+    assert frames["players"]["MeanYr"].tolist() == pytest.approx([40.0, 55.0, np.nan], nan_ok=True)
 
 
 def test_posted_lines_are_the_priced_rows_since_a_date_with_the_books_chance_of_the_under(

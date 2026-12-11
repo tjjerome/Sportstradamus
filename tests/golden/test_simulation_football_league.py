@@ -369,6 +369,16 @@ def test_refit_refuses_pilots_that_miss_the_books_game_totals_by_too_much(
     assert held_table()["fitted"]["own_miss"] == pytest.approx(miss)
 
 
+def test_a_refit_whose_own_miss_sits_at_the_bound_is_kept(nflverse):
+    stamp = weekly.fitted(pd.Timestamp("2026-11-22"), league.TABLE_LAYOUT, own_miss=-3.0)
+    chosen = pd.DataFrame({"setting": ["home_edge"], "group": "", "value": 0.02, "at_bound": False})
+
+    weekly.keep("NFL", {"fitted": stamp}, league.TABLE_PATH, chosen, max_own_miss=3.0)
+
+    assert held_table() == {"fitted": stamp}
+    assert pd.read_parquet(weekly.SIM_FITS_PATH)["setting"].tolist() == ["home_edge"]
+
+
 def test_a_tables_fit_reads_back_and_one_from_before_its_stamp_as_of_no_layout(nflverse):
     assert league.held_fit() is None
     hold(through="2026-11-22", plays=10)
@@ -414,7 +424,7 @@ def test_a_refit_is_due_without_a_table_or_one_of_this_codes_layout(nflverse):
     # Neither reads a game, so a Stats with no gamelog answers.
     assert league.due(SimpleNamespace(), now) == "no table yet"
     fitted = {"through": "2026-11-22", "fitted_at": "2026-11-24T11:00:00"}
-    for layout in ({}, {"layout": league.TABLE_LAYOUT - 1}):
+    for layout in ({}, {"layout": league.TABLE_LAYOUT - 1}, {"layout": league.TABLE_LAYOUT + 1}):
         hold(**fitted, **layout)
         assert "layout" in league.due(SimpleNamespace(), now)
 
@@ -741,6 +751,9 @@ def test_a_played_game_is_laid_out_in_the_simulations_player_order():
     stats = plays.STATS
     past = walks.laid_out(LAST, players, ["AWY RB", "HOM WR"], touches, points, stats, line, offers)
     unlined = walks.laid_out(LAST, players, [], touches, points, stats, line * np.nan, offers)
+    half = walks.laid_out(
+        LAST, players, [], touches, points, stats, line.replace(24.0, np.nan), offers
+    )
 
     carries, targets = plays.STATS.index("carries"), plays.STATS.index("targets")
     # The two carries of a player the simulation did not list are his team's other slot's.
@@ -751,3 +764,5 @@ def test_a_played_game_is_laid_out_in_the_simulations_player_order():
     assert past.appeared.tolist() == [True, True, False, False, False]
     assert past.book.tolist() == [20.5, 24.0] and past.home_win == 0.6 and past.offers is offers
     assert unlined.book is None and not unlined.appeared.any()
+    # One team's total alone is no line to weigh a game to.
+    assert half.book is None
