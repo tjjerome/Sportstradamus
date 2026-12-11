@@ -22,6 +22,8 @@ PACE_SD = 0.02
 # Gamma shape of a player's share of the night's plays around his usual share: its spread
 # across games is 1 / sqrt(shape).
 USAGE_SHAPE = 30.0
+# Rounds ``play_weights`` runs: a team's weights settle to a thousandth of themselves in ten.
+WEIGHT_ROUNDS = 20
 # Newton steps of a team's lift, each held to ``LIFT_STEP``: a team short four starters
 # lands within a hundredth of a player of five on the court in six.
 LIFT_STEPS = 8
@@ -70,13 +72,37 @@ def draw_pregame(inputs: BasketballInputs, n_sims: int, rng: np.random.Generator
     return Pregame(
         active=active,
         share=court_shares(inputs, active, night).astype(np.float32),
-        usage=(inputs.usage * lean).astype(np.float32),
+        usage=(play_weights(inputs) * lean).astype(np.float32),
         form=np.exp(inputs.strength + FORM_SD * luck).astype(np.float32),
         pace=(tempo * inputs.pace.prod()).astype(np.float32),
         # Strength reaches a game through its form alone, and a normal draw ``luck`` spreads
         # above its mean is exp(shift * luck / spread) times as likely at a mean ``shift`` higher.
         tilt=(luck / FORM_SD).astype(np.float32),
     )
+
+
+def play_weights(inputs: BasketballInputs) -> np.ndarray:
+    """Each player's weight among the five on the court when one of them ends a play.
+
+    A usage is the share of his team's plays a player ended while on the court, beside
+    whoever shared it with him. Dealt by the usages themselves, a star beside four usual
+    teammates ends fewer plays than his share, the five's usages summing past the whole,
+    and five reserves each end more. A weight is what ends a player his usage beside four
+    teammates met as often as each is on the court: his usage's odds, times the mean weight
+    of those four. The weights of a team are solved together, round by round.
+    """
+    weight = inputs.usage.astype(float)
+    for side in range(2):
+        mine = inputs.team == side
+        usage, time = inputs.usage[mine], (inputs.seconds * inputs.play_chance)[mine]
+        level = time @ usage
+        own = usage.copy()
+        for _ in range(WEIGHT_ROUNDS):
+            others = (time @ own - time * own) / (time.sum() - time)
+            own = usage / (1 - usage) * (ON_COURT - 1) * others
+            own *= level / (time @ own)
+        weight[mine] = own
+    return weight
 
 
 def court_shares(inputs: BasketballInputs, active: np.ndarray, night: np.ndarray) -> np.ndarray:

@@ -642,12 +642,13 @@ def test_a_defense_that_gives_up_threes_and_makes_shows_in_the_shots_against_it(
 
 
 def test_a_shooter_never_assists_himself_and_nobody_is_credited_a_team_rebound(inputs):
-    alone = np.where(np.arange(2 * TEAM_SIZE) == STAR, 1.0, 0.0)
-    # The away star ends every away play and is the only away player who passes or rebounds.
+    alone = np.arange(2 * TEAM_SIZE) == STAR
+    # The away star ends every away play he is on for, near enough, and is the only away
+    # player who passes or rebounds.
     solo = replace(
         inputs,
-        usage=np.where(inputs.team == 0, alone, inputs.usage),
-        assist=np.where(inputs.team == 0, alone, inputs.assist),
+        usage=np.where(inputs.team == 0, np.where(alone, 0.9, 1e-12), inputs.usage),
+        assist=np.where(inputs.team == 0, alone.astype(float), inputs.assist),
         offensive_board=np.zeros(2 * TEAM_SIZE),
         defensive_board=np.zeros(2 * TEAM_SIZE),
     )
@@ -691,6 +692,22 @@ def test_a_defense_that_forces_turnovers_and_sends_shooters_to_the_line_shows_in
     assert after[0] > 1.7 * before[0] and after[1] == pytest.approx(before[1], rel=0.1)
     throws = _teams(games.box, pl.FTA).mean(axis=0)
     assert throws[0] > 1.5 * throws[1]
+
+
+def test_a_player_ends_his_usage_share_of_the_plays_run_while_he_is_on_whoever_he_is(inputs):
+    usage = np.where(np.isin(np.arange(2 * TEAM_SIZE), [STAR, HOME_STAR]), 0.34, 0.17)
+    starred = replace(inputs, usage=usage, trip=np.zeros(2 * TEAM_SIZE))
+
+    box = simulate(starred, 4000, np.random.default_rng(7)).box.astype(float).sum(axis=0)
+
+    ended = box[:, pl.FGA] + box[:, pl.TOV]
+    # The plays his team ran while he was on: its plays by his share of its court time.
+    on_for = ended[AWAY].sum() * box[AWAY, pl.SEC] / (box[AWAY, pl.SEC].sum() / pl.ON_COURT)
+    beside = (ended[AWAY] / on_for) / usage[AWAY]
+    # Whatever level the team's usages sum to, its star, its sixth man and its last man
+    # each end the same multiple of his own.
+    assert beside[STAR] == pytest.approx(beside[SIXTH], rel=0.03)
+    assert beside[STAR] == pytest.approx(beside[DEEP], rel=0.04)
 
 
 def test_a_faster_team_gets_more_plays_into_a_game(inputs, draws):
