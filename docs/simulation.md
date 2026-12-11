@@ -581,15 +581,18 @@ their length, overtime's, the foul limit) ride in a game's inputs.
 
 **The weekly table** (`sim_tables.json`). Every entry is fitted off the store:
 
-- the league tables (`fit.py`): how long a play takes, off a change of hands and off an
-  offensive rebound; how often a made two or three is fouled, and a trip is for three
-  throws; how much more a three is assisted, and a two blocked, than shots at large; the
+- the league tables (`fit.py`): how long a play takes by how it began (`plays.BEGAN`: after
+  a make, a miss, a steal, a dead-ball turnover or free throws, off an offensive rebound, at
+  a period's start), and how much more or less often a two or a three falls from each start
+  than at large; the log odds a shot loses per point its team leads by (`fit.lead_pull`,
+  below); how often a made two or three is fouled, and a trip is for three throws; how much more a three is assisted, and a two blocked, than shots at large; the
   share of unstolen turnovers that are charges, and of plays that carry a foul and no free
   throw; the offense's part of a missed free throw's rebound beside a missed shot's; the
   rebounds no player is credited, by end; and the bench table, how the last period's court
   time leans to each tier of player as the margin grows (bands at 10, 15, 20 and 25 points);
-- the league's rate by position of everything a player does, and of what a team's defense
-  allows, and a player's mean seconds of a game;
+- the league's rate of everything a player does by role, a position at a tier of court time
+  (each cell pulled toward its position's rate by `ROLE_PRIOR` tries), the league's rate of
+  what a team's defense allows, and a player's mean seconds of a game;
 - the half-lives of a player's skill, a team's tendencies and a player's usage, the prior
   behind each multiplier and behind a player's usual court time, and the games a new season
   and a new team each age a player's usage by: each the one under which two years of games
@@ -613,8 +616,11 @@ either way. `update` fetches nothing: the nightly fetch the store shares with
 **A game's inputs.** Each listed player, and one `other` slot a team for a minute of
 everyone else. A player's usual court time is his decayed mean seconds of a regulation
 game, pulled toward the league's; his tier is its band (under 5 minutes, then from 5, 12,
-20, 28 and 34). His rates are the league's for his position times his own multiple, pulled
-toward 1 in proportion to how little was seen: the share of his team's plays he ends while
+20, 28 and 34). His rates are the league's for his role, his position at the tier of the
+court time his own summed games show, times his own multiple, pulled toward 1 in proportion
+to how little was seen. A rate goes with court time as much as with position: a player
+under twelve minutes a game ends 0.80 of the plays a league-average one would and assists
+0.68 as often, a 34-minute one 1.18 and 1.26. The rates: the share of his team's plays he ends while
 on the court, and of those the turnovers and the trips to the line; his threes among his
 shots, his odds of making each kind and his free throws; and, of what happens while he is
 on the court, the share of teammates' makes he assists, of rebounds at each end he takes,
@@ -632,20 +638,37 @@ do, is lifted until they do not, each player by his tier's stretch, so a sitting
 minutes go mostly to the bench. A team's form is a normal draw around its strength, on the
 log odds of every shot it takes, and it is all of the game that the strength reaches: the
 draw's distance from the strength, in spreads, is the game's `tilt` (§4). The spreads of
-form (0.08), pace (0.03) and usage are set by hand and never refitted; the health check's
-game and posted coverage watch them (§6.1).
+form (0.08), pace (0.02) and usage are set by hand and never refitted; the health check's
+game and posted coverage watch them (§6.1). Pace's is set where simulated game totals
+spread around the book's as three seasons of real ones did.
 
 The loop then plays one play at a time in every simulated game. Every 150 seconds of play,
 and whenever a player fouls out, each team sends out the five its shares are owed most; in
 the last period a game out of reach eases the shares toward the bench by the bench table.
-One of the five ends the play, by usage: a turnover, a trip to the line, or a shot, a three
-or a two, made at his odds times the team's form and what the defense allows. A made shot
-may draw a foul and one free throw. One helper a play: a teammate's assist on a make, a
+A play's seconds are drawn by how it began: about 16 after a make, 12 after a miss, 7 after
+a steal or off an offensive rebound. One of the five ends the play, by his play weight
+(`pregame.play_weights`): a usage is the share of plays a player ended beside whoever shared
+the court with him, so dealt by the usages themselves a star beside four usual teammates
+would end fewer plays than his share and five reserves each more; a weight is his usage's
+odds times the mean weight of the four he meets, a team's solved together. The play is a
+turnover, a trip to the line, or a shot, a three or a two, made at his odds times the team's
+form, what the defense allows, the scale of how the play began (a shot off a steal falls
+more often, one after a made basket less) and the lead's pull. A made shot may draw a foul
+and one free throw. One helper a play: a teammate's assist on a make, a
 defender's block of a miss or his steal of a turnover, each by the rates of those on the
-court. A miss, or a missed last free throw, is rebounded by one of the ten or by nobody; a
-rebound the offense keeps starts a shorter play. A play the period's end would cut short is
+court. A miss, or a missed last free throw, is rebounded by one of the ten or by nobody.
+A play the period's end would cut short is
 made as often as its seconds fit what is left. Fouls are counted, and a player leaves the
 game on his sixth. A game tied after four periods plays overtimes until it is not.
+
+**The lead's pull.** A real second half answers the first: over three seasons a team a
+point ahead of the book's spread at the half gave 0.20 of it back, where a team's form,
+held all game, says it would add to it. So every shot's log odds fall by `lead_pull` times
+the points its team leads by, and rise as much for the team behind. The pull is solved, not
+searched: `fit.lead_pull` reads the slope of the lined games' second-half margin on the
+first's (each less half the book's spread), takes off what form's carry would add, and turns
+the rate a half wears a lead away at into log odds a play. Without it simulated margins
+spread 17.8 points against the real 14.0, and blowouts ran a third too common.
 
 **The play-by-play store.** Four files under `data/leagues/nba/`, every team under the gamelog's code:
 
