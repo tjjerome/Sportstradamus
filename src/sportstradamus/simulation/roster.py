@@ -114,10 +114,11 @@ def listed(
     chance = {}
     for state, share in shares.items():
         unlisted, last_game = np.asarray(share["unlisted"]), np.asarray(share["last_game"])
-        gone = unlisted[players["since"] - 1]
         # A table fitted before the absent went by tier holds their share by games alone.
         if share.get("away"):
             gone = np.asarray(share["away"])[np.maximum(players["since"] - 2, 0), players["tier"]]
+        else:
+            gone = unlisted[players["since"] - 1]
         chance[state] = np.where(players["since"] == 1, last_game[players["tier"]], gone)
     by_status = players["status"].map(play_share["listed"]).fillna(0.0)
     waits = named_ahead(players, ["side"])
