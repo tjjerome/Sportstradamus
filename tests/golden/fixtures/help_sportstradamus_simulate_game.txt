@@ -1,4 +1,4 @@
-Usage: sportstradamus simulate game [OPTIONS] {NFL} MATCHUP
+Usage: sportstradamus simulate game [OPTIONS] {NBA|NFL} MATCHUP
 
   One game's simulation. MATCHUP is AWAY@HOME in the gamelog's team codes.
 

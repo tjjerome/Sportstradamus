@@ -1,4 +1,4 @@
-Usage: sportstradamus simulate validate [OPTIONS] {NFL}
+Usage: sportstradamus simulate validate [OPTIONS] {NBA|NFL}
 
   Replay past games, each on tables fitted before it, and score the simulation.
 
