@@ -248,6 +248,28 @@ def best_prior(error: Callable[[float], float]) -> tuple[float, float]:
     return float(np.exp(found.x)), float(found.fun)
 
 
+Fits = dict[str, tuple]
+
+
+def best_setting(
+    options: tuple[float, ...], fits_at: Callable[[float], Fits]
+) -> tuple[float, Fits]:
+    """The option whose fits err least, each fit's error beside its own best.
+
+    Args:
+        options: The settings tried: half-lives, or the games a change is worth.
+        fits_at: By name, a setting's fits, each ending in its error (``best_prior``'s).
+    """
+    by_option = {option: fits_at(option) for option in options}
+    names = by_option[options[0]].keys()
+    least = {name: min(fits[name][-1] for fits in by_option.values()) for name in names}
+    best = min(
+        options,
+        key=lambda option: sum(by_option[option][name][-1] / least[name] for name in names),
+    )
+    return best, by_option[best]
+
+
 def spread_absent(
     share: np.ndarray, active: np.ndarray, team: np.ndarray, group: np.ndarray, same_group: float
 ) -> np.ndarray:

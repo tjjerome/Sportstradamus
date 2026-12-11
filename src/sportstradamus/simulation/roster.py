@@ -1,11 +1,12 @@
 """Who is listed for a game, and how likely each is to play."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 import numpy as np
 import pandas as pd
 
 from sportstradamus.simulation.inputs import Game
+from sportstradamus.simulation.rates import shrunk
 
 
 def games_since(appearances: pd.DataFrame, team: str, date: pd.Timestamp, games: int) -> pd.Series:
@@ -129,6 +130,98 @@ def listed(
     )
 
 
+def play_shares(
+    players: pd.DataFrame,
+    teams: pd.DataFrame,
+    reports: pd.DataFrame,
+    reported: Collection[str],
+    game_time: Collection[str],
+    promoted_prior: float,
+    recent_games: int,
+    tiers: int,
+) -> dict:
+    """How often a player a roster lists went on to play, by what the report said of him.
+
+    A player counts toward each of his team's next ``recent_games`` games after one he was
+    part of, until he is part of one for another team: the games ``listed`` lists him for.
+
+    Args:
+        players: One row per player and game, oldest first: ``game_id``, ``team``,
+            ``player id``, ``position`` and ``tier`` (``listed``'s ``appearances``).
+        teams: One row per team and game, oldest first: ``game_id``, ``team``, ``game_date``.
+        reports: Each game's injury report as a run before it read one: ``game_id``,
+            ``team``, ``player id`` and ``status``, None for a player named without one.
+        reported: The games a report was read for. Only they count: in any other, a player
+            a report ruled out would pass for one it never named.
+        game_time: The statuses that leave a player's game open.
+        promoted_prior: Players a promoted share is pulled toward the share of those nobody
+            sat ahead of: a cell nobody was promoted in promotes nobody.
+        recent_games: How many of his team's games on from his last a roster lists a player.
+        tiers: How many tiers a player's part in a game falls in.
+
+    Returns:
+        ``listed``'s ``play_share``. ``listed``: by game-time status, the share who played.
+        ``unlisted``: the same for the players no report gave a status, by ``games_since``,
+        1 first; 0 where nobody has been that long gone. ``last_game``: the same for those
+        of them in their team's last game, by tier; a tier nobody was in reads the share of
+        them all. Those three leave out an unlisted player a named teammate ahead of whom
+        sat (``named_ahead``); ``promoted`` holds ``unlisted`` and ``last_game`` for them,
+        each pulled toward the share above it.
+    """
+    game = ["game_id", "team"]
+    numbered = teams[[*game, "game_date"]].assign(number=teams.groupby("team").cumcount())
+    fielded = players[[*game, "player id", "tier", "position"]].merge(numbered, on=game)
+    following = fielded.groupby("player id")[["team", "game_date"]].shift(-1)
+    fielded = fielded.assign(next_team=following["team"], next_date=following["game_date"])
+    ahead = pd.concat(
+        [
+            fielded.assign(number=fielded["number"] + since, since=since)
+            for since in range(1, recent_games + 1)
+        ]
+    ).drop(columns=["game_id", "game_date"])
+    # His latest game for the team is the one fewest games back.
+    ahead = ahead.sort_values("since").drop_duplicates(["player id", "team", "number"])
+    listed = ahead.merge(numbered, on=["team", "number"])
+    moved = (listed["next_team"] != listed["team"]) & (listed["next_date"] < listed["game_date"])
+    listed = listed[~moved & listed["game_id"].isin(reported)].merge(
+        reports.drop_duplicates([*game, "player id"]), on=[*game, "player id"], how="left"
+    )
+    again = fielded.set_index(["player id", "team", "number"]).index
+    listed["played"] = listed.set_index(["player id", "team", "number"]).index.isin(again)
+    listed["named"] = listed["status"].notna()
+    waits = named_ahead(listed, ["team", "number"])
+    sat = ~listed["played"].to_numpy()[waits["ahead"]]
+    promoted = listed.index.isin(waits.loc[sat, "behind"])
+    (by_since, by_tier), (promoted_since, promoted_tier) = (
+        (
+            rows.groupby("since")["played"]
+            .agg(["sum", "count"])
+            .reindex(range(1, recent_games + 1), fill_value=0),
+            rows[rows["since"] == 1]
+            .groupby("tier")["played"]
+            .agg(["sum", "count"])
+            .reindex(range(tiers), fill_value=0),
+        )
+        for rows in (listed[~listed["named"] & ~promoted], listed[~listed["named"] & promoted])
+    )
+    unlisted = (by_since["sum"] / by_since["count"]).fillna(0.0)
+    last_game = (by_tier["sum"] / by_tier["count"]).fillna(unlisted[1])
+    named = listed[listed["status"].isin(game_time)]
+    return {
+        "listed": named.groupby("status")["played"].mean().to_dict(),
+        "unlisted": unlisted.tolist(),
+        "last_game": last_game.tolist(),
+        "promoted": {
+            "unlisted": shrunk(
+                promoted_since["sum"], promoted_since["count"], unlisted, promoted_prior
+            ).tolist(),
+            "last_game": shrunk(
+                promoted_tier["sum"], promoted_tier["count"], last_game, promoted_prior
+            ).tolist(),
+        },
+    }
+
+
 def named_ahead(listed: pd.DataFrame, team: list[str]) -> pd.DataFrame:
     """Each listed player beside each teammate the report names who stands ahead of him.
 
@@ -155,6 +248,23 @@ def named_ahead(listed: pd.DataFrame, team: list[str]) -> pd.DataFrame:
     larger = pairs["tier_ahead"] > pairs["tier"]
     as_large_and_later = (pairs["tier_ahead"] == pairs["tier"]) & (pairs["since"] > 1)
     return pairs.loc[larger | as_large_and_later, ["behind", "ahead"]]
+
+
+def waits(players: pd.DataFrame) -> np.ndarray:
+    """``active``'s ``ahead`` of a game's players.
+
+    Args:
+        players: One row per player in the simulation's order, under a 0-to-n index:
+            ``player id`` and ``ahead`` (``listed``'s).
+
+    Returns:
+        (players, players) whether the row's player waits on the column's.
+    """
+    slot = pd.Series(players.index, players["player id"])
+    ahead = np.zeros((len(players), len(players)), dtype=bool)
+    for behind, waited_on in players["ahead"].items():
+        ahead[behind, slot[list(waited_on)]] = True
+    return ahead
 
 
 def active(

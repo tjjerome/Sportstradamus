@@ -35,7 +35,9 @@ from sportstradamus.simulation.football.inputs import (
 )
 from sportstradamus.simulation.rates import (
     PRIOR_RANGE,
+    Fits,
     best_prior,
+    best_setting,
     chance_error,
     decayed_before,
     game_clock,
@@ -44,6 +46,7 @@ from sportstradamus.simulation.rates import (
     shrunk,
     spread_absent,
 )
+from sportstradamus.simulation.weekly import at_end, book_weight_at_end, settings
 
 # Half-lives tried, in games: from a role that turns over in a fortnight to one that holds
 # for seasons.
@@ -59,10 +62,6 @@ _FIRST_PRIOR = 10.0
 # a sitting player's share passing mostly to other groups to nearly all of it staying in his.
 _SAME_GROUP_RANGE = (0.2, 200.0)
 _FIRST_SAME_GROUP = 3.0
-# A fitted prior or weight within this ratio of an end of its search has run out of it.
-_AT_END = 1.01
-# A book weight this near 0 or 1 sits at that end.
-_BOOK_WEIGHT_END = 0.001
 # The position groups a sitting player's share of each stat passes among, as the engine
 # passes it (``pregame.draw_pregame``).
 _GROUPS = {
@@ -72,8 +71,6 @@ _GROUPS = {
     "red zone carries": sit.RUSHER_GROUP,
 }
 _LISTING = ["player id", "game_id", "game_date", "season", "team", "position"]
-
-Fits = dict[str, tuple]
 
 
 def fit_pulls(history: History, league: dict, since: pd.Timestamp) -> dict:
@@ -130,13 +127,15 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp) -> dict:
         }
 
     half_life = {}
-    half_life["skill"], skills = _best(HALF_LIVES, skills_at)
-    half_life["team"], of_teams = _best(HALF_LIVES, teams_at)
+    half_life["skill"], skills = best_setting(HALF_LIVES, skills_at)
+    half_life["team"], of_teams = best_setting(HALF_LIVES, teams_at)
     # The usage clock one setting at a time: the half-life on a plain count of games, then
     # what a new season adds to it, then a new team.
-    half_life["usage"], _ = _best(HALF_LIVES, lambda games: shares_at(games, 0.0, 0.0))
-    new_season, _ = _best(STALE_GAMES, lambda games: shares_at(half_life["usage"], games, 0.0))
-    new_team, shares = _best(
+    half_life["usage"], _ = best_setting(HALF_LIVES, lambda games: shares_at(games, 0.0, 0.0))
+    new_season, _ = best_setting(
+        STALE_GAMES, lambda games: shares_at(half_life["usage"], games, 0.0)
+    )
+    new_team, shares = best_setting(
         STALE_GAMES, lambda games: shares_at(half_life["usage"], new_season, games)
     )
     return {
@@ -174,34 +173,13 @@ def fitted_settings(rates: dict) -> pd.DataFrame:
     }
     ran_out = {
         "half_life": lambda games: games in (min(HALF_LIVES), max(HALF_LIVES)),
-        "prior": lambda prior: _at_end(prior, PRIOR_RANGE),
+        "prior": lambda prior: at_end(prior, PRIOR_RANGE),
         # A change worth no game at all is a real answer.
         "stale": lambda games: games == max(STALE_GAMES),
-        "same_position": lambda weight: _at_end(weight, _SAME_GROUP_RANGE),
-        "book_weight": lambda weight: not _BOOK_WEIGHT_END < weight < 1 - _BOOK_WEIGHT_END,
+        "same_position": lambda weight: at_end(weight, _SAME_GROUP_RANGE),
+        "book_weight": book_weight_at_end,
     }
-    rows = [
-        (setting, group, float(value), setting in ran_out and ran_out[setting](value))
-        for setting, values in chosen.items()
-        for group, value in values.items()
-    ]
-    return pd.DataFrame(rows, columns=["setting", "group", "value", "at_bound"])
-
-
-def _at_end(value: float, span: tuple[float, float]) -> bool:
-    return value <= span[0] * _AT_END or value >= span[1] / _AT_END
-
-
-def _best(options: tuple[float, ...], fits_at: Callable[[float], Fits]) -> tuple[float, Fits]:
-    """The option whose fits err least, each fit's error beside its own best."""
-    by_option = {option: fits_at(option) for option in options}
-    names = by_option[options[0]].keys()
-    least = {name: min(fits[name][-1] for fits in by_option.values()) for name in names}
-    best = min(
-        options,
-        key=lambda option: sum(by_option[option][name][-1] / least[name] for name in names),
-    )
-    return best, by_option[best]
+    return settings(chosen, ran_out)
 
 
 def listings(history: History, since: pd.Timestamp) -> pd.DataFrame:

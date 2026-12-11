@@ -14,7 +14,7 @@ import pytest
 import requests
 
 from sportstradamus.helpers import key_rng
-from sportstradamus.simulation import anchor, gates, validate
+from sportstradamus.simulation import anchor, gates, validate, walks, weekly
 from sportstradamus.simulation.football import fit, league, plays, priors, usage, walk, weather
 from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.history import (
@@ -111,7 +111,7 @@ def nflverse(tmp_path, monkeypatch):
     monkeypatch.setattr(usage, "PERIOD_SCORES_PATH", tmp_path / "period_scores.parquet")
     monkeypatch.setattr(usage, "FIELDED_PATH", tmp_path / "fielded.parquet")
     monkeypatch.setattr(league, "TABLE_PATH", tmp_path / "sim_tables.json")
-    monkeypatch.setattr(league, "SIM_FITS_PATH", tmp_path / "sim_fits.parquet")
+    monkeypatch.setattr(weekly, "SIM_FITS_PATH", tmp_path / "sim_fits.parquet")
     monkeypatch.setattr(league, "history_weather", lambda code: FORECASTS)
     monkeypatch.setattr(walk, "history_weather", lambda code: FORECASTS)
     monkeypatch.setattr(
@@ -188,7 +188,7 @@ def test_refit_writes_the_table_a_run_loads(quick_refit, nflverse, monkeypatch):
     edge_fit, weight_fit = [], []
     monkeypatch.setattr(anchor, "fit_edge", lambda *args: edge_fit.append(args) or 0.03)
     monkeypatch.setattr(anchor, "fit_book_weight", lambda *args: weight_fit.append(args) or 0.75)
-    monkeypatch.setattr(league, "git_sha", lambda: "abc1234")
+    monkeypatch.setattr(weekly, "git_sha", lambda: "abc1234")
     before = pd.Timestamp.now(tz="UTC").tz_localize(None).floor("s")
 
     league.refit(quick_refit)
@@ -257,11 +257,11 @@ def test_a_refit_adds_the_settings_it_chose_to_the_record(quick_refit):
             "at_bound": False,
         }
     )
-    earlier.to_parquet(league.SIM_FITS_PATH, index=False)
+    earlier.to_parquet(weekly.SIM_FITS_PATH, index=False)
 
     league.refit(quick_refit)
 
-    record = pd.read_parquet(league.SIM_FITS_PATH)
+    record = pd.read_parquet(weekly.SIM_FITS_PATH)
     assert list(record.columns) == list(earlier.columns)
     pd.testing.assert_frame_equal(record.iloc[:1], earlier, check_dtype=False)
     added = record.iloc[1:].reset_index(drop=True)
@@ -340,7 +340,7 @@ def test_refit_refuses_games_that_end_before_the_held_tables(quick_refit):
         league.refit(quick_refit)
 
     assert league.TABLE_PATH.read_text() == held
-    assert not league.SIM_FITS_PATH.exists()
+    assert not weekly.SIM_FITS_PATH.exists()
     # Through the same games, as nflverse corrects them, a new table is taken.
     hold(through=f"{LAST.date:%Y-%m-%d}")
     league.refit(quick_refit)
@@ -462,6 +462,7 @@ def test_play_shares_count_who_played_by_status_and_unlisted_by_games_since_his_
     played.append(("SEA", "moved", 3))
     players = pd.DataFrame(played, columns=["team", "player id", "week"]).assign(season=2026)
     players["game_date"] = [game_date(week) for week in players["week"]]
+    players["game_id"] = players["team"] + players["week"].astype(str)
     players = players.sort_values("game_date", kind="stable", ignore_index=True)
     teams = players.drop(columns="player id").drop_duplicates(ignore_index=True)
     # One regular has the larger part every week, another in the third week alone, and the
@@ -698,7 +699,7 @@ def test_crediting_the_other_slots_moves_no_row_of_a_walk_but_its_team_totals(
     short_walk, monkeypatch
 ):
     frames = walk.walk(game_date(GAMES - 2), LAST.date, gamelog())
-    credited = walk._past
+    credited = walks.laid_out
 
     def uncredited(game, players, *args):
         past = credited(game, players, *args)
@@ -706,7 +707,7 @@ def test_crediting_the_other_slots_moves_no_row_of_a_walk_but_its_team_totals(
         past.box[others] = past.first_box[others] = 0.0
         return past
 
-    monkeypatch.setattr(walk, "_past", uncredited)
+    monkeypatch.setattr(walks, "laid_out", uncredited)
     without = walk.walk(game_date(GAMES - 2), LAST.date, gamelog())
 
     for name in ("lines", "players", "posted"):
@@ -722,19 +723,24 @@ def test_a_played_game_is_laid_out_in_the_simulations_player_order():
     touches = pd.DataFrame(0.0, index=range(4), columns=list(plays.STATS)).assign(
         name=["AWY RB", "AWY RB", "HOM WR", None],
         team=["AWY", "AWY", "HOM", "AWY"],
-        qtr=[1, 3, 2, 1],
+        first=[True, False, True, True],
     )
     touches["carries"] = [5.0, 7.0, 0.0, 2.0]
     touches["targets"] = [1.0, 0.0, 9.0, 0.0]
     points = pd.DataFrame(
-        {"team": ["AWY", "HOM", "AWY", "HOM"], "qtr": [1, 2, 3, 4], "points": [7, 3, 10, 14]}
+        {
+            "team": ["AWY", "HOM", "AWY", "HOM"],
+            "first": [True, True, False, False],
+            "points": [7, 3, 10, 14],
+        }
     )
     line = pd.Series({"away": 20.5, "home": 24.0, "home_win": 0.6})
     players = ("HOM WR", "AWY RB", "AWY QB", "AWY other", "HOM other")
     offers = pd.DataFrame({"Player": ["HOM WR"]})
 
-    past = walk._past(LAST, players, pd.Series(["AWY RB", "HOM WR"]), touches, points, line, offers)
-    unlined = walk._past(LAST, players, pd.Series([]), touches, points, line * np.nan, offers)
+    stats = plays.STATS
+    past = walks.laid_out(LAST, players, ["AWY RB", "HOM WR"], touches, points, stats, line, offers)
+    unlined = walks.laid_out(LAST, players, [], touches, points, stats, line * np.nan, offers)
 
     carries, targets = plays.STATS.index("carries"), plays.STATS.index("targets")
     # The two carries of a player the simulation did not list are his team's other slot's.

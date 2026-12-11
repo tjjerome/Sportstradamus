@@ -21,6 +21,7 @@ from sportstradamus.simulation.rates import (
     multiplier,
     shrunk,
 )
+from sportstradamus.simulation.roster import waits
 
 # Each share the engine reads, and the period store's stat it is a share of.
 SHARES = {
@@ -196,10 +197,6 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
         ignore_index=True,
     )
     passers = players[players["position"] == "QB"].sort_values("depth", ascending=False)
-    slot = pd.Series(players.index, players["player id"])
-    ahead = np.zeros((len(players), len(players)), dtype=bool)
-    for behind, waited_on in players["ahead"].items():
-        ahead[behind, slot[list(waited_on)]] = True
     before = history.teams[history.teams["game_date"] < game.date]
     sums = decayed_sums(before[before["team"].isin(sides)], "team", half_life["team"])
     sums = expected_of_teams(sums.reindex(sides).fillna(0.0), rates)
@@ -212,7 +209,7 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
         rusher_group=players["position"].map(sit.RUSHER_GROUP).fillna(0).to_numpy(int),
         play_chance=players["play_chance"].to_numpy(float),
         promoted_chance=players["promoted_chance"].to_numpy(float),
-        ahead=ahead,
+        ahead=waits(players),
         quarterbacks=tuple(tuple(passers.index[passers["side"] == side]) for side in (0, 1)),
         **{name: players[name].to_numpy(float) for name in (*SHARES, *PLAYER_PULLS)},
         **{

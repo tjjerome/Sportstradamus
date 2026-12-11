@@ -1,10 +1,11 @@
 """One game, from its inputs to simulated games that meet the book's line."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
+from tqdm import tqdm
 
 from sportstradamus.helpers import key_rng
 from sportstradamus.simulation import anchor, store
@@ -268,3 +269,48 @@ def _chances(read: MarketRead) -> np.ndarray:
     )
     mean = (read.share * read.values).sum(axis=0)[read.column]
     return np.column_stack([np.where(rows["Bet"] == "Over", over, 1 - over), mean])
+
+
+def strength_fits(
+    simulate: Callable,
+    inputs: Iterable,
+    games: Sequence[Game],
+    lines: pd.DataFrame,
+    played: pd.DataFrame,
+    gap: float,
+) -> tuple[dict[str, float], float]:
+    """The home edge and the weight on the book's team totals, off pilots of lined games.
+
+    Each game is run as a pilot at no home edge. Read at an edge, the pilots say how far it
+    parts home and away points, which gives the edge that parts them as the league's games
+    did (``anchor.fit_edge``). Read at that edge they are the engine's own expectation, set
+    beside each closing line and the score played (``anchor.fit_book_weight``).
+
+    Args:
+        simulate: The league's engine.
+        inputs: Each game's inputs at a home edge of 0, in ``games``' order.
+        games: The games, each with a closing line.
+        lines: By ``game_id``, the book's closing ``away`` and ``home`` team totals.
+        played: By ``game_id``, the points scored, the away team's column first.
+        gap: Half the log of home points over away points in the league's games.
+
+    Returns:
+        ``home_edge`` and ``book_weight``, and the engine's own expected total of a pilot
+        game at that edge less the book's closing total, in points, on average.
+    """
+    paired = zip(inputs, games, strict=True)
+    pilots = [
+        simulate(each, anchor.PILOT_SIMS, key_rng(SEED, game.game_id))
+        for each, game in tqdm(
+            paired, total=len(games), desc=f"{games[0].league} strength fits", unit="game"
+        )
+    ]
+    edge = anchor.fit_edge(pilots, gap)
+    weights = [anchor.weigh(pilot.tilt, edge * anchor.EDGE_BY_TEAM) for pilot in pilots]
+    ids = [game.game_id for game in games]
+    scores = [pilot.score for pilot in pilots]
+    quoted = lines.loc[ids, ["away", "home"]].to_numpy()
+    book_weight = anchor.fit_book_weight(scores, weights, quoted, played.loc[ids].to_numpy())
+    own = np.array([weight @ score for weight, score in zip(weights, scores, strict=True)])
+    own_miss = float((own - quoted).sum(axis=1).mean())
+    return {"home_edge": edge, "book_weight": book_weight}, own_miss

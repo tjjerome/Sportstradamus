@@ -3,8 +3,6 @@
 The names in ``__all__`` are what ``sportstradamus.simulation`` asks of a league.
 """
 
-from dataclasses import replace
-
 import pandas as pd
 
 from sportstradamus.collectors.weather import nfl_kickoffs
@@ -23,10 +21,12 @@ from sportstradamus.simulation.football.league import (
     update,
 )
 from sportstradamus.simulation.football.weather import in_weather
-from sportstradamus.simulation.inputs import Game, listed_statuses
+from sportstradamus.simulation.inputs import Game, as_of, listed_statuses
 from sportstradamus.stats import StatsNFL
 from sportstradamus.stats.weather_features import forecast_weather
 
+# The names ``simulation.LEAGUES`` asks of every league's module, so each lists the same.
+# pylint: disable=duplicate-code
 __all__ = [
     "KNOWN_STATUSES",
     "TEAM_TOTAL_BAND",
@@ -42,6 +42,7 @@ __all__ = [
     "stored_games",
     "update",
 ]
+# pylint: enable=duplicate-code
 
 # The lowest and the highest team total a book quotes before a game. Two seasons of archived
 # quotes ran from 9 to 40 before kickoff; those taken while a game is played run far outside.
@@ -79,17 +80,6 @@ def games(stat_data: StatsNFL) -> list[Game]:
         )
         for row, kickoff in zip(schedule.itertuples(), nfl_kickoffs(schedule), strict=True)
     ]
-
-
-def as_of(league: League, day: pd.Timestamp) -> League:
-    """The league with the games before ``day`` alone: what a run of that day had stored."""
-    history = league.history
-    known = replace(
-        history,
-        players=history.players[history.players["game_date"] < day],
-        teams=history.teams[history.teams["game_date"] < day],
-    )
-    return replace(league, history=known)
 
 
 def inputs(league: League, game: Game, at: pd.Timestamp) -> FootballInputs:

@@ -1,7 +1,8 @@
 """One game as every engine is handed it, and what a run reads of it as of its own moment."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import TypeVar
 
 import numpy as np
 import pandas as pd
@@ -10,6 +11,9 @@ from sportstradamus.helpers import remove_accents
 from sportstradamus.helpers.io import INJURY_CAPTURE_DIR, newest_capture
 
 REPORT_COLUMNS = ["team", "name", "status"]
+# The archive's market of a book's implied team total.
+TEAM_TOTALS = "Totals"
+League = TypeVar("League")
 
 
 @dataclass(frozen=True)
@@ -63,6 +67,23 @@ def book_totals(
     sound = newest[newest["ev"].between(*band)]
     totals = sound.groupby("entity")["ev"].median().reindex([game.away, game.home])
     return None if totals.isna().any() else totals.to_numpy()
+
+
+def as_of(league: League, day: pd.Timestamp) -> League:
+    """The league with the games before ``day`` alone: what a run of that day had stored.
+
+    Args:
+        league: A league module's ``League``: its ``history`` holds ``players`` and
+            ``teams``, each row with its ``game_date``.
+        day: The run's day.
+    """
+    history = league.history
+    known = replace(
+        history,
+        players=history.players[history.players["game_date"] < day],
+        teams=history.teams[history.teams["game_date"] < day],
+    )
+    return replace(league, history=known)
 
 
 def named_games(games: Iterable[Game], offers: pd.DataFrame) -> pd.Series:
