@@ -68,26 +68,12 @@ shift
 # Module form (python -m) never consults console-script stubs, so a job that
 # fires mid-`poetry install` can't hit a half-written entry point.
 UMBRELLA=(poetry run python -m sportstradamus)
-# The old cron names' limit: generous, since each ran unbounded before.
-LIMIT_S=7200
 case "$JOB" in
     prophecize)   CMD=("${UMBRELLA[@]}" prophecize); LIMIT_S=1200 ;;
     confer)       CMD=("${UMBRELLA[@]}" confer); LIMIT_S=600 ;;
     reflect)      CMD=("${UMBRELLA[@]}" reflect); LIMIT_S=10800 ;;
     meditate)     CMD=("${UMBRELLA[@]}" meditate); LIMIT_S=28800 ;;
-    vigil | close-lines) CMD=("${UMBRELLA[@]}" vigil); LIMIT_S=300 ;;
-    gate-status)  CMD=(bash "$SCRIPT_DIR/gate_status_update.sh") ;;
-    fp-fetch)     CMD=("${UMBRELLA[@]}" fetch fp run) ;;
-    ctg-fetch)    CMD=("${UMBRELLA[@]}" fetch ctg run) ;;
-    headshots)    CMD=("${UMBRELLA[@]}" fetch headshots) ;;
-    ledger-commit) CMD=("${UMBRELLA[@]}" bet ledger-commit) ;;
-    # The paying key and the leftover-only flags live here, not on the cron line: the
-    # same pull without --surplus-only buys its whole range at once on the key live
-    # polling spends.
-    odds-backfill)
-        CMD=(poetry run python -m sportstradamus.scripts.backfill_historical_odds
-            --key-name odds_api_plus --props-only --newest-first --surplus-only)
-        ;;
+    vigil)        CMD=("${UMBRELLA[@]}" vigil); LIMIT_S=300 ;;
     *)
         echo "unknown job: $JOB" >&2
         exit 64
@@ -263,7 +249,7 @@ fi
 # itself, around its archive write only: a 2-second job queued behind a 20-minute
 # prophecize misses the games it exists to capture.
 case "$JOB" in
-    vigil | close-lines) ;;
+    vigil) ;;
     *)
         exec 8>"$ARCHIVE_LOCK_FILE"
         wait_start=$(date +%s)

@@ -4,7 +4,7 @@ The data suite at ``https://fantasypointsdata.com`` is a single-page app
 backed by JSON XHR endpoints. Once a user has logged in via a browser, the
 captured ``ds_session`` cookie is enough to call those endpoints directly.
 Each endpoint is registered once — from a DevTools "Copy as cURL" via
-``fp-fetch import-curl`` — and the weekly ``fp-fetch run`` cron then walks
+``fp-fetch import-curl`` — and ``reflect``'s weekly ``fp fetch`` stage walks
 the catalog and writes each response to ``data/player_data/NFL/{season}/``
 or ``data/team_data/NFL/{season}/`` depending on context prefix.
 
