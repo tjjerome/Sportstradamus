@@ -598,10 +598,14 @@ their length, overtime's, the foul limit) ride in a game's inputs.
   the tier of its player's other games of the season, not its own: a night's court time
   follows how it went (a cold shooter sits early), and a rate by it reads every short
   night's player a poor shooter;
-- the half-lives of a player's skill, a team's tendencies and a player's usage, the prior
-  behind each multiplier and behind a player's usual court time, and the games a new season
-  and a new team each age a player's usage by: each the one under which two years of games
-  were best foretold by the games before them;
+- the half-lives of a player's skill, a team's tendencies, a player's usage and his court
+  time, the prior behind each multiplier and behind a player's usual court time, and the
+  games a new season and a new team each age a player's usage and court time by: each the
+  one under which two years of games were best foretold by the games before them. Usage
+  and court time keep separate half-lives on one clock, and every clock is tried with every
+  half-life: a role's minutes turn over in days and its share of the plays over weeks, and
+  on one half-life for both a long-run high-usage player's share came out 4 % under what
+  he then took;
 - by tier of court time, how widely a night's share spreads around the usual one and how
   far a short-handed team's lift carries it (`priors.court_time`);
 - the home edge and the weight on the book's team totals, off pilots of the latest 400
@@ -630,8 +634,8 @@ on the court, and of those the turnovers and the trips to the line; his threes a
 shots, his odds of making each kind and his free throws; and, of what happens while he is
 on the court, the share of teammates' makes he assists, of rebounds at each end he takes,
 of the other team's turnovers he steals and misses he blocks, and his weight among the five
-when one of them fouls. Usage and court time decay on a clock a new season and a new team
-age; skill decays by games alone. A team brings its pace and what its defense allows:
+when one of them fouls. Usage and court time decay, each at its own half-life, on a clock a new
+season and a new team age; skill decays by games alone. A team brings its pace and what its defense allows:
 turnovers forced, trips, threes among shots, and makes of each kind.
 
 **A simulated game.** Before the tip each simulated game draws who is active
