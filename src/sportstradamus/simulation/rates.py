@@ -11,6 +11,7 @@ A count that the field or the clock cut short is put back to what it would have 
 """
 
 from collections.abc import Callable
+from typing import TypeVar
 
 import numpy as np
 import pandas as pd
@@ -249,15 +250,17 @@ def best_prior(error: Callable[[float], float]) -> tuple[float, float]:
 
 
 Fits = dict[str, tuple]
+Setting = TypeVar("Setting")
 
 
 def best_setting(
-    options: tuple[float, ...], fits_at: Callable[[float], Fits]
-) -> tuple[float, Fits]:
+    options: tuple[Setting, ...], fits_at: Callable[[Setting], Fits]
+) -> tuple[Setting, Fits]:
     """The option whose fits err least, each fit's error beside its own best.
 
     Args:
-        options: The settings tried: half-lives, or the games a change is worth.
+        options: The settings tried: half-lives, the games a change is worth, or pairs of
+            those.
         fits_at: By name, a setting's fits, each ending in its error (``best_prior``'s).
     """
     by_option = {option: fits_at(option) for option in options}

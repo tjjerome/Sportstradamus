@@ -6,7 +6,7 @@ moves around a player's usual share: how widely, and how far a short-handed team
 carries each tier.
 """
 
-from functools import cache
+from itertools import product
 
 import numpy as np
 import pandas as pd
@@ -80,29 +80,16 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, regulation: i
             expected_of_players(rows[scored], role, league),
         )
 
-    def usual(before: pd.DataFrame, prior: float) -> pd.Series:
-        return shrunk(before["regulation seconds"], before["games"], league["seconds"], prior)
-
-    @cache
-    def before_at(
-        half_life: float, new_season: float, new_team: float
-    ) -> tuple[pd.DataFrame, pd.DataFrame]:
-        clock = game_clock(rows, "player id", played, new_season, new_team)
-        return beside_league(decayed_before(rows, "player id", half_life, clock)[scored])
-
-    def usage_at(half_life: float, new_season: float, new_team: float) -> Fits:
-        before, game = before_at(half_life, new_season, new_team)
-        usage = pull(PLAYER_RATES, "usage")
-        return {"usage": best_prior(lambda prior: pull_error(before, game, usage, prior))}
-
-    def seconds_at(half_life: float, new_season: float, new_team: float) -> Fits:
-        before, game = before_at(half_life, new_season, new_team)
-        # Court time is no count: a starter's nights spread no wider than a reserve's, and
-        # weighed by their size the reserves' would pull every starter toward them.
-        played = game["regulation seconds"]
-        return {
-            "seconds": best_prior(lambda prior: float(((played - usual(before, prior)) ** 2).sum()))
-        }
+    def on_clock(stale: tuple[float, float]) -> Fits:
+        """Usage and court time on one clock: each one's best half-life, its prior and error."""
+        clock = game_clock(rows, "player id", played, *stale)
+        found = {}
+        for half_life in HALF_LIVES:
+            sums = decayed_before(rows, "player id", half_life, clock)[scored]
+            for name, fit in _clocked_fits(*beside_league(sums), league["seconds"]).items():
+                if name not in found or fit[-1] < found[name][-1]:
+                    found[name] = (half_life, *fit)
+        return found
 
     def skills_at(half_life: float) -> Fits:
         before, game = beside_league(decayed_before(rows, "player id", half_life)[scored])
@@ -133,25 +120,40 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, regulation: i
     half_life["team"], of_teams = best_setting(HALF_LIVES, teams_at)
     # Usage and court time each keep their own half-life: a role's minutes turn over in
     # days, its share of the plays over weeks, and one half-life for both leaves a star's
-    # usage read off too few games. Each is searched on a plain count of games; then what a
-    # new season adds to the one clock both are read on, then a new team.
-    half_life["usage"], _ = best_setting(HALF_LIVES, lambda games: usage_at(games, 0.0, 0.0))
-    half_life["seconds"], _ = best_setting(HALF_LIVES, lambda games: seconds_at(games, 0.0, 0.0))
-
-    def clocked(new_season: float, new_team: float) -> Fits:
-        return usage_at(half_life["usage"], new_season, new_team) | seconds_at(
-            half_life["seconds"], new_season, new_team
-        )
-
-    new_season, _ = best_setting(STALE_GAMES, lambda games: clocked(games, 0.0))
-    new_team, usage = best_setting(STALE_GAMES, lambda games: clocked(new_season, games))
-    before, _ = before_at(half_life["seconds"], new_season, new_team)
-    foretold = usual(before, usage["seconds"][0])
+    # usage read off too few games. Both are read on one clock, and every clock is tried
+    # with every half-life: searched a setting at a time, a short half-life stands in for
+    # a season's turn and the clock found after it is no longer the best.
+    stale, clocked = best_setting(tuple(product(STALE_GAMES, STALE_GAMES)), on_clock)
+    half_life |= {name: fit[0] for name, fit in clocked.items()}
+    clock = game_clock(rows, "player id", played, *stale)
+    before = decayed_before(rows, "player id", half_life["seconds"], clock)[scored]
+    foretold = _usual(before, league["seconds"], clocked["seconds"][1])
     return {
         "half_life": half_life,
-        "prior": {name: fit[0] for fits in (usage, skills, of_teams) for name, fit in fits.items()},
-        "stale": {"new_season": new_season, "new_team": new_team},
+        # A fit ends in its prior and its error.
+        "prior": {
+            name: fit[-2] for fits in (clocked, skills, of_teams) for name, fit in fits.items()
+        },
+        "stale": dict(zip(("new_season", "new_team"), stale, strict=True)),
         **court_time(foretold, players[scored], regulation),
+    }
+
+
+def _usual(before: pd.DataFrame, toward: float, prior: float) -> pd.Series:
+    """A player's usual seconds of a regulation game, off the sums before a game."""
+    return shrunk(before["regulation seconds"], before["games"], toward, prior)
+
+
+def _clocked_fits(before: pd.DataFrame, game: pd.DataFrame, toward: float) -> Fits:
+    """Usage's and court time's best priors off one half-life's sums on one clock."""
+    usage, night = pull(PLAYER_RATES, "usage"), game["regulation seconds"]
+    return {
+        "usage": best_prior(lambda prior: pull_error(before, game, usage, prior)),
+        # Court time is no count: a starter's nights spread no wider than a reserve's, and
+        # weighed by their size the reserves' would pull every starter toward them.
+        "seconds": best_prior(
+            lambda prior: float(((night - _usual(before, toward, prior)) ** 2).sum())
+        ),
     }
 
 
