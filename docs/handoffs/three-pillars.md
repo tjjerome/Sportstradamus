@@ -262,9 +262,11 @@ Each item names where it plugs in. The scars of item 9 flip by themselves when r
 8. **Stories** that tell a game line's side of the night (they read player legs only today).
 9. **Scars** flip when their rows exist: the Board's "◈ Game lines — coming" (Markets on
    Teams with no line on the board), the Games page's game-lines panel (the book's total,
-   spread and favourite until the game's lines arrive, `dashboard/components/game_lines.py`),
-   "◈ Team stars — coming" under the constellation (`slip_builder`), and the deep dive's
-   "◈ Game simulation — coming" where a line's projected distribution goes.
+   spread and favourite until the game has a simulation row or lines of its own,
+   `dashboard/components/game_lines.py`), "◈ Team stars — coming" under the constellation
+   (`slip_builder`), and the deep dive's "◈ Game simulation — coming" where a line's
+   distribution goes until `current_sim_games` holds its game
+   ([game-simulation.md](game-simulation.md), stage 2).
 
 ## 7. Acceptance
 

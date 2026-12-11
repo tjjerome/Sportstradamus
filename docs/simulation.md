@@ -6,7 +6,8 @@ game's box score. An offer's `Sim Prob` is the share of those games in which its
 wins at the offer's own line, a push counted as half; its `Sim Mean` is the market's mean over
 them. The EV fit (`blend/live_fit.py`) weighs `Sim Prob` beside the books and the model; the
 fit's distribution (`blend/fit_curve.py`) pools the simulated values themselves (`legs`), which
-the board snapshot carries to the dashboard in `current_sim_legs.parquet`; and the nightly
+the board snapshot carries to the dashboard in `current_sim_legs.parquet`, beside each game's
+simulated scores and game lines (`games`) in `current_sim_games.parquet`; and the nightly
 pillar scorecard (`blend/pillar_scores.py`) grades both
 ([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1, §4.2). The NFL is simulated;
 every other league reads NaN until its engine is built (NBA, NHL, MLB and WNBA, in that
@@ -21,10 +22,11 @@ Everything outside `football/` is league-free, and the next engines reuse it.
 
 | Module | Holds |
 |---|---|
-| `__init__.py` | The serving face: `stamp` (a scoring run's `Sim Prob` and `Sim Mean`), `legs` (the simulated values each player-market of the run was priced off), the recurring jobs `update`, `fill_history`, `refit_due` and `prewarm` (§6), and `LEAGUES`, each simulated league's module (§10) |
+| `__init__.py` | The serving face: `stamp` (a scoring run's `Sim Prob` and `Sim Mean`), `legs` (the simulated values each player-market of the run was priced off), `games` (each game the run read, as `snapshot.py` rows), the recurring jobs `update`, `fill_history`, `refit_due` and `prewarm` (§6), and `LEAGUES`, each simulated league's module (§10) |
 | `run.py` | One game from its inputs to priced offers: `simulate_game`, `anchored`, `read_game`, `offer_chances`, `chances_and_legs`; `N_SIMS`, `SEED`, `EFFECTIVE_FLOOR`, `LEG_DECIMALS` |
 | `anchor.py` | Meeting the book's game line (§4): `solve_strength`, `weigh`, `shift_to`, `meet_book`, `even_line`, `effective_number`, and the weekly fits `fit_edge` and `fit_book_weight` |
 | `draws.py` | `GameDraws`, a game's simulated box scores, and how a market is read off them |
+| `snapshot.py` | A run's games as the board's snapshot holds them (`game_rows`, `COLUMNS`): one row a game with its mean scores, win and tie chances, even-money total and each game line's values and their weights, full game and first segment |
 | `store.py` | A game's simulated games on disk, the `fingerprint` of the inputs behind them, `prune` |
 | `inputs.py` | `Game`; the books' team totals (`book_totals`) and the injury report (`listed_statuses`) as a run saw them |
 | `roster.py` | Who is listed for a game and how likely each is to play: `listed` (what a run can know) and `past` (who appeared) |
