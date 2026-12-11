@@ -277,17 +277,19 @@ memory until the pass ends (about 0.7 MB a game), until it has caught up.
   season's nflverse play-by-play anew, a few seconds. `--skip-update` skips it.
 - `simulation.fill_history` prices the settled history rows no scoring run priced, newest
   runs first, for at most 15 minutes a night. A box's first nights work through the rows
-  since 2026-11-13 (about half an hour of simulation for three weeks of NFL rows); after
-  that it has nothing to do.
+  since 2026-11-13 (about half an hour of simulation for three weeks of NFL rows, and
+  about three quarters of an hour, 850 simulations, for four weeks of NBA rows); after that
+  it has nothing to do.
 - `monitor.replay_finished` replays each finished game once its posted lines are graded, for
   at most 10 minutes a night (about 2.6 seconds a game on the dev box), into
   `data/runtime/sim_replay/`. A box's first nights work through the games since 2026-11-13.
 - `simulation.refit_due` refits a table where one is due: weekly, once the week's games are
   stored, or after a push that wants a new layout. It adds the settings it chose to
   `data/runtime/sim_fits.parquet`. `--skip-update` skips it.
-- `simulation.prewarm` simulates the games of the next seven days whose stored simulation
-  fell behind, about 1.8 seconds a game: 44 seconds for the 24 games of an eight-day NFL
-  window from an empty store, 5 seconds when nothing changed.
+- `simulation.prewarm` simulates the games whose stored simulation fell behind, as far
+  ahead as each league's boards post its players (the NFL's next seven days, the NBA's
+  next day), about 1.8 seconds an NFL game and 3 an NBA one: 44 seconds for the 24 games of
+  an eight-day NFL window from an empty store, 5 seconds when nothing changed.
 - `health.check`, the run's last step, judges drift and plumbing into
   `data/runtime/sim_health.parquet`, which Lab Diagnostics draws
   ([simulation.md](simulation.md) §6.1).
@@ -302,8 +304,9 @@ Before the health check it grades every pillar on the EV fit's settled window
 draws ([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.2). Written on prod where it
 is read; `sync_from_prod.sh` brings both to the dev box with the rest of `data/runtime/`.
 
-The stored simulations live in `data/runtime/sim_draws/`, about 22 MB a game (520 MB for
-those 24 games), and a game's file is deleted once its date passes. Each box keeps its own:
+The stored simulations live in `data/runtime/sim_draws/`, about 3 MB an NFL game and 5 MB
+an NBA one (36 MB for a 13-game NFL slate), and a game's file is deleted once its date
+passes. Each box keeps its own:
 `sync_from_prod.sh` leaves the directory out.
 
 The dev box's own crontab holds one line: the weekly pull of production's archive,

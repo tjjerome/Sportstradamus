@@ -148,8 +148,9 @@ and tables are its only difference.
   Games page keeps its scar.
 - **Open, each with its numbers in simulation.md §8.7**: the stars' court time and share of
   the plays read low on the posted lines; rates dealt among the five on the court compress
-  toward the middle; the overtime share; the league's level by season on the engine's own
-  rating; the spreads of form, pace and usage, set by hand.
+  toward the middle; the bench's minutes on the listed roster; the overtime share; the
+  league's level by season on the engine's own rating; the spreads of form, pace and usage,
+  set by hand.
 - **Not built**: who starts tonight. The lineup capture's starting five is read for nobody's
   court time, and the store's stints could say who started a past game.
 
@@ -228,7 +229,11 @@ Apply each from the start, and back-port where a later league improves on it.
    for every league; the NBA's shares are fitted on them, by how long before a tip a run
    reads the report (simulation.md §11), and the NFL's wait for a season of them. A player's
    share is conditioned on who sits ahead of him in both leagues (`roster.active`,
-   simulation.md §3).
+   simulation.md §3), and an unnamed player who missed the last game plays at the share of
+   his tier: one share for all of them sat a returning NBA regular in over half the
+   simulated games and handed his minutes to the bench. A count of who plays hid it, and
+   the listed replay's minutes beside the played one's found it, so read a new league's
+   listed roster by expected minutes against minutes taken (simulation.md §8.7, Roster).
 8. **Rows no book prices.** Over every player-game the NFL's means run 5 to 9 % high: a backup,
    or a player who leaves a game early, is played at his usual share whenever he takes the
    field. On the posted lines the same markets miss by under 1 %. Expect the basketball

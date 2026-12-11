@@ -315,7 +315,7 @@ silently. Each league's read is kept below, in the form the NFL's takes.
 
 ### 8.2 The NFL's read
 
-The walk of record: the 750 games of the 2024 and 2025 seasons and of 2026 through week 11,
+The walk of record: the 750 games of the 2024 and 2025 seasons and of 2026 through 2026-12-03,
 on the roster as listed, each season on tables fitted before it.
 
 **Game lines.** At the book's line the simulation is a fair price of the game: every shape
@@ -348,23 +348,23 @@ or a player who leaves a game early, whom the engine plays at his usual share wh
 takes the field. On the posted lines the same markets miss by under 1 %.
 
 **Posted lines.** 46,684 of 46,691 rows priced. The simulation alone scores a Brier 0.0055
-above the book's (2024 +0.0055 [+0.0031, +0.0078], 2025 +0.0054 [+0.0034, +0.0075], 2026
-+0.0060 [+0.0029, +0.0099]). By market, Brier less the book's:
+above the book's (2024 +0.0054 [+0.0030, +0.0077], 2025 +0.0053 [+0.0033, +0.0074], 2026
++0.0059 [+0.0029, +0.0097]). By market, Brier less the book's:
 
 | Market | Rows | Brier less book's |
 |---|---|---|
 | TDs | 12,299 | +0.001 [−0.000, +0.002] |
 | Receiving yards | 8,383 | +0.005 [+0.003, +0.008] |
 | Receptions | 8,168 | +0.010 [+0.007, +0.013] |
-| Rushing yards | 3,746 | +0.010 [+0.005, +0.016] |
+| Rushing yards | 3,746 | +0.010 [+0.004, +0.015] |
 | Carries | 3,377 | +0.016 [+0.010, +0.022] |
 | Passing TDs | 1,368 | −0.007 [−0.011, −0.004] |
-| Passing yards | 1,350 | −0.000 [−0.006, +0.005] |
+| Passing yards | 1,350 | +0.000 [−0.005, +0.006] |
 | Attempts | 1,347 | +0.006 [+0.000, +0.012] |
 | Completions | 1,346 | +0.006 [−0.001, +0.012] |
 | Interceptions | 941 | −0.004 [−0.009, +0.000] |
-| Yards | 528 | +0.019 [−0.001, +0.041] |
-| QB yards | 263 | −0.001 [−0.015, +0.014] |
+| Yards | 528 | +0.018 [−0.003, +0.040] |
+| QB yards | 263 | −0.002 [−0.016, +0.013] |
 
 **Beside the model.** On the 14,767 posted rows the served models' test sets share with the
 walk (106 game dates): Brier 0.2236 for the simulation, 0.2200 for the
@@ -422,20 +422,29 @@ the evenness bound (§8.2) and every first-half player market passes Gate 2.
 
 On the dev box, alone:
 
-| Measure | Target | NFL |
-|---|---|---|
-| One game's full simulation, 10,000 games with its pilots | 2 s | 1.69 s (1.65 to 1.77), two pilots |
-| Reading one stored game at a moved line | 0.1 s | 0.074 s |
-| A run with no news, both platforms | 15 s on the heaviest slate | 3.9 s for 11 games and 7,200 offers |
-| A run that simulates everything, both platforms | 2 min, overnight | 24 s for 10 games |
-| The overnight pre-warm | | 44 s for the 24 games of an eight-day window; 5 s when nothing changed |
-| The weekly table | | 149 s, 95 s of it the strength fits' 256 pilots |
+| Measure | Target | NFL | NBA |
+|---|---|---|---|
+| One game's full simulation, 10,000 games with its pilots | 2 s | 1.69 s (1.65 to 1.77), two pilots | 3.00 s (2.42 to 3.56), two pilots; 1.99 s without them |
+| Reading one stored game at a moved line | 0.1 s | 0.074 s | 0.077 s |
+| A run with no news, both platforms | 15 s on the heaviest slate | 4.9 s for 13 games and 8,357 offers | 5.9 s for 12 games and 8,320 offers |
+| A run that simulates everything, both platforms | 2 min, overnight | 30 s for 13 games | 46 s for 12 games |
+| The overnight pre-warm | | 44 s for the 24 games of an eight-day window; 5 s when nothing changed | the next day's games, as the run above |
+| The weekly table | | 160 s, 102 s of it the strength fits' 256 pilots | 285 s, 254 s of it the 400 pilots |
+
+The NBA's full simulation misses its target. A game is some 330 plays, each one pass of
+array arithmetic over the 10,000 games: 1.1 s in the plays and 0.4 s choosing who is on
+the court, with nothing left in Python loops to vectorize. Every target of a whole run
+holds, and a run's budget of full simulations (§5) covers 40 such games, so the next lever,
+worker processes, is not built.
 
 A run with no news reads each game once, whichever platform names it first: per game,
-0.12 s on its inputs and 0.04 s on its stored games, then 0.3 ms an offer on its players'
-chances and legs (a market's players are read once, however many lines each has). A 16-game
-NFL Sunday therefore runs in about 6 s, and a 45-game day at the NFL's 650 offers a game in
-about 16 s. The run holds every game it read until it ends, about 21 MB each. A stored game is about 22 MB (519 MB for the 24 games above).
+0.12 s on its inputs and 0.04 s on its stored games in the NFL (0.16 s and 0.08 s in the
+NBA), then 0.3 ms an offer on its players' chances and legs (a market's players are read
+once, however many lines each has). A 16-game NFL Sunday therefore runs in about 6 s, and
+a 45-game day at the NFL's 650 offers a game in about 16 s. A run holds every game it read
+until it ends: its memory peaked at 1.8 GB on the 13 NFL games and 1.7 GB on the 12 NBA
+games. A stored game is one deflated file, about 2.8 MB in the NFL (36 MB for the 13
+games) and 5.3 MB in the NBA (64 MB for the 12).
 
 ### 8.6 Limits
 
@@ -456,6 +465,133 @@ about 16 s. The run holds every game it read until it ends, about 21 MB each. A 
 - Simulated carry counts are too narrow: on the walk of record the posted carries fell inside
   the simulation's middle 80 % in 75 %, 77 % and 74 % of cases in 2024, 2025 and 2026, with
   more than a tenth of them past each end. The health check's posted coverage flags it (§6.1).
+
+### 8.7 The NBA's read
+
+The walk of record: the 2,941 games of 2024-25, 2025-26 and 2026-27 through 2026-12-08,
+each season on a table fitted on the games before it, on the players who appeared: the
+injury captures a listed roster needs start 2026-11-13 (**Roster**, below). The table
+behind 2024-25 knows the spring of 2024 alone.
+
+**Game lines.** At the book's line, over the three seasons, every shape test passes. The
+book's weight on the team totals fits at 0.98 and 1.00 for the last two seasons, and at
+0.68 on the spring of 2024.
+
+| Line | Error | Mean abs. error | Book's | Evenness (KS) | 50 % / 80 % ranges hold |
+|---|---|---|---|---|---|
+| Total | −0.47 | 14.46 | 14.28 | 0.018 | 49.8 % / 79.4 % |
+| Spread (home less away) | +0.74 | 11.08 | 10.83 | 0.040 | 55.6 % / 82.5 % |
+| Away points | −0.61 | 9.16 | 8.98 | 0.025 | 53.4 % / 81.5 % |
+| Home points | +0.14 | 9.23 | 9.13 | 0.014 | 52.0 % / 80.6 % |
+| First-half total | −0.76 | 9.46 | | 0.034 | 52.5 % / 81.4 % |
+| First-half spread | +0.52 | 8.85 | | 0.025 | 53.7 % / 82.0 % |
+
+By season: 2025-26 is clean (1,315 games; total +0.02, KS 0.023; spread KS 0.018), and so
+is 2026-27 so far (331 games; total +1.46 where the book itself ran as far over, KS 0.058
+under its bound of 0.075). 2024-25 misses the bound at the book (total −1.46, KS 0.053;
+spread KS 0.063): its table had one spring to learn from, and its archived quotes are
+undated legacy rows. Games within three points are over-produced by 1.2 points of share
+(15.5 % against 14.3 % played) and games won by 15 or more by 2.1. The archive holds no
+NBA moneyline to score the home win chance against.
+
+On the engine's own rating, with no book, the level drifts by season: the total ran 2.7
+points low in 2024-25, 2.1 high in 2025-26 and 5.1 high in 2026-27, where it fails the
+evenness bound (KS 0.135). The spread holds over the three seasons (KS 0.049; 0.029 and
+0.048 in the last two, 0.091 in 2024-25). A served NBA game almost always has a book.
+
+**Players.** Over every player-game (63,000 a market) the means sit on the results: points
+−0.02 on 10.65, minutes −0.01 on 22.4, rebounds +0.13 on 4.09, assists −0.10 on 2.48.
+Stars pass Gate 2 on every market it scores (largest |z| 0.15 on a full-game market, 0.23
+on a first-half one, 0.38 on the posted lines, turnovers), and still read low: the top
+tenth's points run 1.34 under 23.8 (5.7 % [4.8 %, 6.5 %]) and their minutes 0.64 under
+34.6, with free throws made 12 % and steals 14 % under. A player's rates are pulled toward
+his role's, and the pull costs the best players most.
+
+**Posted lines.** 125,938 of 126,080 rows priced (2025-12-07 to 2026-11-20; the cached
+matrices hold no posted row of 2024-25). The simulation alone scores a Brier 0.0055 above
+the book's (2025-26 +0.0057 [+0.0043, +0.0070], 2026-27 +0.0050 [+0.0021, +0.0081]). By
+market, Brier less the book's, and the mean error at the posted players:
+
+| Market | Rows | Brier less book's | Error |
+|---|---|---|---|
+| PTS | 14,659 | +0.005 [+0.003, +0.007] | −0.39 on 13.8 |
+| PRA | 14,489 | +0.009 [+0.007, +0.011] | −0.39 on 21.7 |
+| FG3M | 13,970 | +0.004 [+0.002, +0.005] | −0.05 on 1.7 |
+| REB | 13,789 | +0.008 [+0.005, +0.010] | +0.09 on 5.0 |
+| AST | 12,793 | +0.009 [+0.007, +0.011] | −0.20 on 3.4 |
+| PR | 12,284 | +0.006 [+0.004, +0.009] | −0.38 on 19.6 |
+| PA | 10,825 | +0.008 [+0.006, +0.010] | −0.73 on 18.7 |
+| RA | 10,796 | +0.007 [+0.005, +0.009] | −0.20 on 8.9 |
+| BLK | 8,507 | +0.002 [+0.000, +0.003] | +0.00 on 0.7 |
+| STL | 6,978 | −0.000 [−0.002, +0.002] | −0.01 on 1.1 |
+| BLST | 2,389 | +0.001 [−0.003, +0.005] | −0.06 on 2.0 |
+
+Fantasy points, shots, free throws and turnovers (4,457 rows) carry no book price. The
+posted players' points read 0.4 low where the book's line reads 0.1 low: a posted line
+is itself news of a larger role (a posted player under 26 simulated minutes plays 0.7 to
+5 minutes over them), and the stars' pull above.
+
+**Beside the model.** On the 12,498 posted rows the served models' test sets share with the
+walk (87 game dates, 2026-04-03 to 2026-11-20): Brier 0.2454 for the simulation, 0.2445
+for the model, 0.2414 for the book. The simulation ties the model (+0.0009
+[−0.0016, +0.0034]); its mean with the model beats the model by 0.0026 [0.0014, 0.0038];
+its mean with the book against the book spans zero (−0.0019 [−0.0045, +0.0002]). Its
+correlation with the model is 0.53. It beats the model on blocks (−0.0156
+[−0.0227, −0.0086]) and trails it on PRA and RA.
+
+**The EV fit's replay.** History filled on 95 % of the NBA rows since `FIRST_CAPTURE`
+(108,591 of 114,118) gave the fit 25 settled dates of `Sim Prob` (56,144 offers), priced
+as a run prices them: on the listed roster. There the simulation alone scores a Brier
+0.0052 [0.0029, 0.0074] above the book's, as on the walk, and its mean chance sits on the
+outcomes (+0.0005). `w_sim` is above zero in ten of eleven strata, by up to three and a
+half standard errors (0.180 ± 0.051). Walked forward, the filled copy's price moved 0.0046
+a leg on average (0.092 at most) and its log loss is a hair better than the blank copy's
+(+0.00007 [−0.00009, +0.00023] nats a leg, 78,679 legs, 34 dates). Return a leg did not
+fall: `ev_rank` −0.010 [−0.031, +0.009], `ev_pick` +0.008 [−0.040, +0.051], the model's
+and the flat plays unchanged. Neutral: a keep.
+
+**Roster.** The 60 games of 2026-11-28 to 2026-12-08 were replayed on the roster as listed
+at the tip, their play shares fitted on the captured games before them. No cached posted
+row is that late, so the two rosters are set side by side on the 26,187 player rows both
+hold. As listed, minutes read 0.46 high on 22.9 (as played −0.02) and points 0.25 high on
+10.6 (+0.01); the points' CRPS is 0.023 [0.002, 0.052] worse. The miss is the bench's: a
+player of 5 to 20 minutes reads 1.1 over, one of 28 or more 0.2. Before an absent player's
+share went by tier (§3) the same replay read minutes 0.76 high.
+
+**Stored games at a moved line.** The 12 games of 2026-11-18, 6,099 posted offers a move,
+against a noise of 0.0067 rms between two seeds:
+
+| Move of the team totals | Worth (least) | Read off the store | Stored less fresh: rms / largest / mean |
+|---|---|---|---|
+| Away +0.5 | 9,399 (8,708) | all | 0.0024 / 0.014 / 0.0000 |
+| Home −1.0 | 8,694 (7,588) | 10 of 12 | 0.0035 / 0.016 / −0.0001 |
+| Both +0.25 | 9,617 (8,949) | all | 0.0020 / 0.016 / 0.0000 |
+| Both +0.5 | 9,234 (8,303) | all | 0.0029 / 0.013 / 0.0000 |
+| Spread by 1 | 9,341 (8,521) | all | 0.0031 / 0.016 / +0.0001 |
+| Both to the floor (+0.6 to +1.2) | 8,000 | all | 0.0041 / 0.020 / −0.0001 |
+| Both +1.5 | 6,209 (4,708) | none | 0.0057 / 0.026 / 0.0000 |
+| Spread by 5 | 2,317 (1,348) | none | 0.0098 / 0.041 / +0.0001 |
+
+**Limits.**
+
+- Posted stars read low and reserves high (**Players**, **Posted lines**): the shrinkage
+  of a player's rates and court time toward his role's.
+- Nothing tells a run who starts tonight: the lineup capture's starting five is unread,
+  and a promoted reserve plays at his usual share until his own games show the new one.
+- On the listed roster the bench's minutes read about a minute over (**Roster**), and the
+  listed read covers eleven days.
+- A player the lineup sheet lists inactive sits in a live run only; no fit or walk reads
+  the sheet.
+- On its own rating the league's level drifts by season, and this season's total fails the
+  evenness bound (**Game lines**). `own_miss` records it at each refit and corrects nothing.
+- Overtime is under-produced: 2.7 % of simulated games against 4.6 % played.
+- Rebounds lean to the defensive end: over every player-game defensive rebounds read 0.14
+  over 3.04 and offensive ones sit level, and the role baselines cost the posted rebounds
+  0.0008 of Brier where they gained 0.0012 over every market.
+- The spreads of a team's form, the game's pace and a night's usage are set by hand
+  (§11); technical free throws and a shooter fouled on a make beyond the league's rate
+  are not modelled.
+- 2024-25 is replayed on a table one spring deep and on legacy quotes.
 
 ## 9. The NFL engine (`football/`)
 
