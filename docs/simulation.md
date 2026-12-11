@@ -594,7 +594,10 @@ their length, overtime's, the foul limit) ride in a game's inputs.
   time leans to each tier of player as the margin grows (bands at 10, 15, 20 and 25 points);
 - the league's rate of everything a player does by role, a position at a tier of court time
   (each cell pulled toward its position's rate by `ROLE_PRIOR` tries), the league's rate of
-  what a team's defense allows, and a player's mean seconds of a game;
+  what a team's defense allows, and a player's mean seconds of a game. A night counts at
+  the tier of its player's other games of the season, not its own: a night's court time
+  follows how it went (a cold shooter sits early), and a rate by it reads every short
+  night's player a poor shooter;
 - the half-lives of a player's skill, a team's tendencies and a player's usage, the prior
   behind each multiplier and behind a player's usual court time, and the games a new season
   and a new team each age a player's usage by: each the one under which two years of games
@@ -622,7 +625,7 @@ game, pulled toward the league's; his tier is its band (under 5 minutes, then fr
 court time his own summed games show, times his own multiple, pulled toward 1 in proportion
 to how little was seen. A rate goes with court time as much as with position: a player
 under twelve minutes a game ends 0.80 of the plays a league-average one would and assists
-0.68 as often, a 34-minute one 1.18 and 1.26. The rates: the share of his team's plays he ends while
+0.70 as often, a 34-minute one 1.33 and 1.55. The rates: the share of his team's plays he ends while
 on the court, and of those the turnovers and the trips to the line; his threes among his
 shots, his odds of making each kind and his free throws; and, of what happens while he is
 on the court, the share of teammates' makes he assists, of rebounds at each end he takes,
