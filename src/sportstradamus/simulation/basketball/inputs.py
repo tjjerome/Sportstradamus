@@ -13,6 +13,7 @@ from sportstradamus.simulation.basketball.history import (
     expected_of_players,
     expected_of_teams,
     pull,
+    roles,
     tiers,
 )
 from sportstradamus.simulation.basketball.plays import RULES, Rules
@@ -221,9 +222,10 @@ def _rated_players(history: History, rates: dict, game: Game, listed: pd.DataFra
     rows = pd.concat([theirs, ahead], ignore_index=True)
     played = pd.Series(rows.index < len(theirs))
     clock = game_clock(rows, "player id", played, **rates["stale"])
-    position = listed["position"]
+    # A rate is read beside the league's for the role its own sums show: usage's by his
+    # latest court time, a skill's by the longer run it is remembered over.
     usage, skill = (
-        expected_of_players(sums[~played].set_axis(listed.index), position, rates)
+        sums[~played].set_axis(listed.index)
         for sums in (
             decayed_before(rows, "player id", half_life["usage"], clock),
             decayed_before(rows, "player id", half_life["skill"]),
@@ -232,8 +234,11 @@ def _rated_players(history: History, rates: dict, game: Game, listed: pd.DataFra
     rated = {}
     for name, (_, _, odds) in PLAYER_RATES.items():
         sums = usage if name == "usage" else skill
-        beside = multiplier(sums, pull(PLAYER_RATES, name), prior[name])
-        base = position.map(rates["rate"][name])
+        role = roles(listed["position"], sums, rates)
+        beside = multiplier(
+            expected_of_players(sums, role, rates), pull(PLAYER_RATES, name), prior[name]
+        )
+        base = role.map(rates["rate"][name])
         rated[name] = scale_odds(base, beside) if odds else base * beside
     return listed.assign(
         **rated,

@@ -11,6 +11,7 @@ from sportstradamus.simulation import rates as shared
 from sportstradamus.simulation.basketball import priors
 from sportstradamus.simulation.basketball.history import (
     PLAYER_RATES,
+    ROLE_PRIOR,
     TEAM_RATES,
     TIERS,
     baselines,
@@ -236,20 +237,31 @@ def test_the_games_are_listed_once_each_away_team_first():
     assert games[0].season == 2025 and games[0].date == game_date(0)
 
 
-def test_the_leagues_rates_are_by_position_and_overall_for_a_player_of_none():
+def test_the_leagues_rates_are_by_role_each_pulled_toward_its_positions():
     rate = baselines(HISTORY)["rate"]
     players, teams = HISTORY.players, HISTORY.teams
     centers = players[players["position"] == "C"]
+    # The starting center plays 30 minutes, the fourth tier; no center plays under five.
+    starting = centers[centers["tier"] == 4]
+    whole = centers["plays"].sum() / centers["court plays"].sum()
 
     assert set(rate) == {*PLAYER_RATES, *TEAM_RATES}
-    assert set(rate["usage"]) == {*POSITIONS, "other"}
-    assert rate["usage"]["C"] == pytest.approx(
-        centers["plays"].sum() / centers["court plays"].sum()
+    assert set(rate["usage"]) == {
+        f"{position} {tier}" for position in (*POSITIONS, "other") for tier in range(TIERS)
+    }
+    assert 0 < len(starting) < len(centers)
+    assert rate["usage"]["C 4"] == pytest.approx(
+        (starting["plays"].sum() + ROLE_PRIOR * whole)
+        / (starting["court plays"].sum() + ROLE_PRIOR)
     )
-    assert rate["usage"]["other"] == pytest.approx(
-        players["plays"].sum() / players["court plays"].sum()
+    assert rate["usage"]["C 4"] != pytest.approx(whole, rel=1e-3)
+    assert rate["usage"]["C 0"] == pytest.approx(whole)
+    # A player of no known position is read beside everyone of his tier.
+    top, everyone = players[players["tier"] == TIERS - 1], players
+    assert rate["make_three"][f"other {TIERS - 1}"] == pytest.approx(
+        (top["FG3M"].sum() + ROLE_PRIOR * everyone["FG3M"].sum() / everyone["FG3A"].sum())
+        / (top["FG3A"].sum() + ROLE_PRIOR)
     )
-    assert rate["make_three"]["C"] == pytest.approx(centers["FG3M"].sum() / centers["FG3A"].sum())
     assert rate["pace"] == pytest.approx(teams["game plays"].sum() / teams["paced seconds"].sum())
     assert rate["threes_made_allowed"] == pytest.approx(
         teams["FG3M allowed"].sum() / teams["FG3A allowed"].sum()
@@ -295,11 +307,13 @@ def test_inputs_list_the_away_team_first_and_each_teams_other_slot_last():
     assert inputs.promoted_chance[inputs.other].tolist() == [1.0, 1.0]
     assert not inputs.ahead.any()
     assert inputs.strength.tolist() == [-0.02, 0.02]
-    # A slot nobody has seen plays at the league's rates for a player of no position.
-    rate = league().rates["rate"]
-    assert inputs.usage[-1] == pytest.approx(rate["usage"]["other"])
+    # A slot nobody has seen plays at the league's rates for a player of no position and
+    # the league's usual court time.
+    rates = league().rates
+    unseen = f"other {tiers(np.array([rates['seconds']]))[0]}"
+    assert inputs.usage[-1] == pytest.approx(rates["rate"]["usage"][unseen])
     assert inputs.make[-1].tolist() == pytest.approx(
-        [rate["make_two"]["other"], rate["make_three"]["other"]]
+        [rates["rate"]["make_two"][unseen], rates["rate"]["make_three"][unseen]]
     )
 
 
@@ -334,7 +348,7 @@ def test_a_players_rates_are_his_own_before_the_game_where_no_prior_pulls_them()
     assert inputs.usage[star] > 1.25 * inputs.usage[0]
 
 
-def test_a_prior_pulls_a_rate_toward_the_leagues_for_his_position():
+def test_a_prior_pulls_a_rate_toward_the_leagues_for_his_role():
     held = league()
     pulled = league(prior=OWN["prior"] | {"usage": 1e9, "make_two": 1e9, "seconds": 1e9})
 
@@ -342,8 +356,11 @@ def test_a_prior_pulls_a_rate_toward_the_leagues_for_his_position():
 
     star = inputs.players.index(player_name("HOM", 0))
     rate = held.rates["rate"]
-    assert inputs.usage[star] == pytest.approx(rate["usage"][POSITIONS[0]], rel=1e-4)
-    assert inputs.make[star, 0] == pytest.approx(rate["make_two"][POSITIONS[0]], rel=1e-4)
+    # His role is his position at the court time his own games show, whatever his usual
+    # seconds are pulled to.
+    role = f"{POSITIONS[0]} {TIERS - 1}"
+    assert inputs.usage[star] == pytest.approx(rate["usage"][role], rel=1e-4)
+    assert inputs.make[star, 0] == pytest.approx(rate["make_two"][role], rel=1e-4)
     assert inputs.seconds[star] == pytest.approx(held.rates["seconds"], rel=1e-4)
     own = build_inputs(held, LAST, past_roster(HISTORY, LAST))
     assert inputs.turnover[star] == own.turnover[star]
@@ -434,7 +451,7 @@ def test_a_game_reads_nothing_of_its_own_day_or_later():
     assert not np.array_equal(whole.usage, later.usage)
 
 
-def test_a_player_new_to_the_league_plays_at_its_rates_for_his_position():
+def test_a_player_new_to_the_league_plays_at_its_rates_for_his_position_and_its_usual_time():
     rookie = pd.DataFrame(
         {
             "player id": [999],
@@ -454,9 +471,10 @@ def test_a_player_new_to_the_league_plays_at_its_rates_for_his_position():
     new = inputs.players.index("AWY rookie")
     rate = held.rates["rate"]
     assert inputs.team[new] == 0 and new < inputs.other[0]
-    assert inputs.usage[new] == pytest.approx(rate["usage"]["C"])
+    role = f"C {tiers(np.array([held.rates['seconds']]))[0]}"
+    assert inputs.usage[new] == pytest.approx(rate["usage"][role])
     assert inputs.make[new].tolist() == pytest.approx(
-        [rate["make_two"]["C"], rate["make_three"]["C"]]
+        [rate["make_two"][role], rate["make_three"][role]]
     )
     assert inputs.seconds[new] == pytest.approx(held.rates["seconds"])
     assert inputs.tier[new] == tiers(np.array([held.rates["seconds"]]))[0]

@@ -9,6 +9,7 @@ import pandas as pd
 from sportstradamus.simulation import roster
 from sportstradamus.simulation.basketball.plays import ON_COURT, RULES
 from sportstradamus.simulation.inputs import Game
+from sportstradamus.simulation.rates import shrunk
 
 GAME = ["game_id", "game_date", "season"]
 # A roster lists a player while he was part of one of his team's last few games. Of those
@@ -20,6 +21,9 @@ RECENT_GAMES = 8
 # of those past twenty.
 MINUTE_TIERS = (5, 12, 20, 28, 34)
 TIERS = len(MINUTE_TIERS) + 1
+# Tries a role's rate is pulled toward its position's by: a role seen for thousands keeps
+# its own, and one nobody was seen in reads its position's.
+ROLE_PRIOR = 50.0
 # The box counts a team's rows are summed to, its own and (``<stat> allowed``) the other team's.
 TEAM_COUNTS = ["PTS", "plays", "TOV", "trips", "FGA", "FG3A", "FG3M", "twos", "twos made"]
 # Each rate of a player the engine reads: the box count it is of, the tries it is out of, and
@@ -214,30 +218,52 @@ def _dated(frame: pd.DataFrame) -> pd.DataFrame:
 def baselines(history: History) -> dict[str, dict]:
     """The league rates a player's or a team's own are measured against.
 
+    A player's rates go with his court time as much as with his position: a reserve ends
+    fewer of the plays run while he is on than a starter, and assists a half as often. So a
+    player's rate is by role, his position and the tier of his court time.
+
     Returns:
-        ``rate``: by ``PLAYER_RATES`` name, the league's rate by position, and ``other`` for
-        a player of no known position; by ``TEAM_RATES`` name, the league's. ``seconds``: a
-        player's mean seconds of a regulation game when he plays.
+        ``rate``: by ``PLAYER_RATES`` name, the league's rate by role (``roles``), each
+        position's tiers and those of ``other``, a player of no known position; by
+        ``TEAM_RATES`` name, the league's. ``seconds``: a player's mean seconds of a
+        regulation game when he plays.
     """
     players, teams = history.players, history.teams
-    by_position = players.groupby("position")
+    known = players.assign(tier=players["tier"].astype(int))
+    of_any = pd.concat([known, known.assign(position="other")])
+    by_position, by_role = of_any.groupby("position"), of_any.groupby(["position", "tier"])
+    every = pd.MultiIndex.from_product([by_position.size().index, range(TIERS)])
     rate = {}
     for name, (events, tries, _) in PLAYER_RATES.items():
-        rate[name] = {
-            **(by_position[events].sum() / by_position[tries].sum()).to_dict(),
-            "other": players[events].sum() / players[tries].sum(),
-        }
+        whole = by_position[events].sum() / by_position[tries].sum()
+        counted = by_role[[events, tries]].sum().reindex(every, fill_value=0.0)
+        toward = whole.reindex(every.get_level_values(0)).to_numpy()
+        role = shrunk(counted[events], counted[tries], toward, ROLE_PRIOR)
+        rate[name] = {f"{position} {tier}": value for (position, tier), value in role.items()}
     for name, (events, tries, _) in TEAM_RATES.items():
         rate[name] = teams[events].sum() / teams[tries].sum()
     return {"rate": rate, "seconds": players["regulation seconds"].mean()}
 
 
-def expected_of_players(sums: pd.DataFrame, position: pd.Series, league: dict) -> pd.DataFrame:
-    """``sums`` with what league-average players of the position would have had from the same tries."""
+def roles(position: pd.Series, sums: pd.DataFrame, league: dict) -> pd.Series:
+    """Each row's role: its position and the tier of the court time its sums hold.
+
+    Args:
+        position: Each row's position, ``other`` for none known.
+        sums: The rows' summed ``regulation seconds`` and ``games``, row for row; a player
+            with no game behind him counts at the league's usual court time.
+        league: ``baselines``.
+    """
+    usual = (sums["regulation seconds"] / sums["games"]).fillna(league["seconds"])
+    return position.to_numpy() + pd.Series(tiers(usual), position.index).map(" {}".format)
+
+
+def expected_of_players(sums: pd.DataFrame, role: pd.Series, league: dict) -> pd.DataFrame:
+    """``sums`` with what league-average players of each row's role would have had from the same tries."""
     rate = league["rate"]
     return sums.assign(
         **{
-            f"expected {events}": sums[tries] * position.map(rate[name]).to_numpy()
+            f"expected {events}": sums[tries] * role.map(rate[name]).to_numpy()
             for name, (events, tries, _) in PLAYER_RATES.items()
         }
     )

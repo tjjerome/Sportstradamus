@@ -20,6 +20,7 @@ from sportstradamus.simulation.basketball.history import (
     expected_of_players,
     expected_of_teams,
     pull,
+    roles,
     tiers,
 )
 from sportstradamus.simulation.basketball.inputs import COUNTS
@@ -69,20 +70,28 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, regulation: i
     scored = players["game_date"] >= since
     position = players.loc[scored, "position"]
     rows = players[["player id", "season", "team", *COUNTS]]
-    game = expected_of_players(rows[scored], position, league)
     played = pd.Series(True, rows.index)
+
+    def beside_league(sums: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """The sums before each game and the game's own counts, at the role the sums show."""
+        role = roles(position, sums, league)
+        return (
+            expected_of_players(sums, role, league),
+            expected_of_players(rows[scored], role, league),
+        )
 
     def usual(before: pd.DataFrame, prior: float) -> pd.Series:
         return shrunk(before["regulation seconds"], before["games"], league["seconds"], prior)
 
     @cache
-    def before_at(half_life: float, new_season: float, new_team: float) -> pd.DataFrame:
+    def before_at(
+        half_life: float, new_season: float, new_team: float
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
         clock = game_clock(rows, "player id", played, new_season, new_team)
-        sums = decayed_before(rows, "player id", half_life, clock)[scored]
-        return expected_of_players(sums, position, league)
+        return beside_league(decayed_before(rows, "player id", half_life, clock)[scored])
 
     def usage_at(half_life: float, new_season: float, new_team: float) -> Fits:
-        before = before_at(half_life, new_season, new_team)
+        before, game = before_at(half_life, new_season, new_team)
         usage = pull(PLAYER_RATES, "usage")
         return {
             "usage": best_prior(lambda prior: pull_error(before, game, usage, prior)),
@@ -96,9 +105,7 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, regulation: i
         }
 
     def skills_at(half_life: float) -> Fits:
-        before = expected_of_players(
-            decayed_before(rows, "player id", half_life)[scored], position, league
-        )
+        before, game = beside_league(decayed_before(rows, "player id", half_life)[scored])
         return {
             name: best_prior(
                 lambda prior, name=name: pull_error(before, game, pull(PLAYER_RATES, name), prior)
@@ -133,7 +140,8 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, regulation: i
     new_team, usage = best_setting(
         STALE_GAMES, lambda games: usage_at(half_life["usage"], new_season, games)
     )
-    foretold = usual(before_at(half_life["usage"], new_season, new_team), usage["seconds"][0])
+    before, _ = before_at(half_life["usage"], new_season, new_team)
+    foretold = usual(before, usage["seconds"][0])
     return {
         "half_life": half_life,
         "prior": {name: fit[0] for fits in (usage, skills, of_teams) for name, fit in fits.items()},
