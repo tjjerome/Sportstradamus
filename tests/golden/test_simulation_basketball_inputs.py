@@ -19,6 +19,7 @@ from sportstradamus.simulation.basketball.history import (
     listed_roster,
     load_history,
     past_roster,
+    roles,
     tiers,
 )
 from sportstradamus.simulation.basketball.inputs import (
@@ -364,6 +365,37 @@ def test_a_prior_pulls_a_rate_toward_the_leagues_for_his_role():
     assert inputs.seconds[star] == pytest.approx(held.rates["seconds"], rel=1e-4)
     own = build_inputs(held, LAST, past_roster(HISTORY, LAST))
     assert inputs.turnover[star] == own.turnover[star]
+
+
+def test_a_role_is_a_position_at_the_court_time_the_sums_hold():
+    position = pd.Series(["C", "other", "W"], index=[7, 8, 9])
+    sums = pd.DataFrame(
+        {"regulation seconds": [3 * 30 * 60.0, 2 * 4 * 60.0, 0.0], "games": [3.0, 2.0, 0.0]},
+        index=[7, 8, 9],
+    )
+
+    role = roles(position, sums, {"seconds": 22 * 60.0})
+
+    # Thirty minutes a game, four, and nobody's yet: the league's usual twenty-two.
+    assert role.to_dict() == {7: "C 4", 8: "other 0", 9: "W 3"}
+
+
+def test_usage_is_read_at_the_role_of_late_and_a_skill_at_the_role_of_the_long_run():
+    # The star's last three games before this one were nine minutes each.
+    cut = BOX["game_id"].isin([game_id(number) for number in range(GAMES - 4, GAMES - 1)])
+    box = BOX.assign(seconds=BOX["seconds"].where(~(cut & (BOX["player"] == STAR)), 135.0))
+    history = load_history(box, LOG)
+    lives = {"usage": 1.5, "skill": 1e9, "team": 1e9}
+    pulled = league(history, half_life=lives, prior=OWN["prior"] | {"usage": 1e9, "make_two": 1e9})
+
+    inputs = build_inputs(pulled, LAST, past_roster(history, LAST))
+
+    # Remembered a game and a half, his court time reads some fifteen minutes; over every
+    # game, some thirty.
+    star, rate = inputs.players.index(player_name("HOM", 0)), pulled.rates["rate"]
+    assert inputs.usage[star] == pytest.approx(rate["usage"][f"{POSITIONS[0]} 2"], rel=1e-4)
+    assert inputs.make[star, 0] == pytest.approx(rate["make_two"][f"{POSITIONS[0]} 4"], rel=1e-4)
+    assert rate["usage"][f"{POSITIONS[0]} 2"] != rate["usage"][f"{POSITIONS[0]} 4"]
 
 
 def test_a_new_season_ages_a_players_usage_and_court_time_and_none_of_his_skill():
