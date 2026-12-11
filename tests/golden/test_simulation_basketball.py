@@ -742,6 +742,27 @@ def test_a_play_weight_is_a_usages_odds_times_the_mean_weight_of_the_four_he_mee
         assert not np.allclose(own, share, rtol=0.02)
 
 
+def test_the_five_sent_out_are_those_owed_most_by_the_end_of_the_stretch_ahead(inputs):
+    # A first half shorter than a stretch between picks: its five are the tip's. The roster
+    # runs from its last man to its star, so the largest shares are not the first listed.
+    short = replace(RULES, periods=2, first_periods=1, period_seconds=120, overtime_seconds=120)
+    seconds = np.concatenate([inputs.seconds[AWAY][::-1], inputs.seconds[HOME][::-1]])
+    given = replace(
+        inputs, rules=short, seconds=seconds * short.regulation_seconds / RULES.regulation_seconds
+    )
+
+    games = simulate(given, N_SIMS, np.random.default_rng(7))
+
+    # Nobody is owed anything at the tip, so the five are those of the largest shares: the
+    # time each will be owed once the stretch is played.
+    share = pregame.draw_pregame(given, N_SIMS, np.random.default_rng(7)).share
+    on = games.first_box[:, :, pl.SEC] > 0
+    for side in (AWAY, HOME):
+        fifth = np.sort(share[:, side], axis=1)[:, -pl.ON_COURT, None]
+        assert np.array_equal(on[:, side], share[:, side] >= fifth)
+    assert set(np.unique(games.first_box[:, :, pl.SEC])) == {0, short.period_seconds}
+
+
 def test_a_nights_plays_lean_among_the_players_around_their_play_weights(inputs):
     drawn = pregame.draw_pregame(inputs, 20_000, np.random.default_rng(11))
 
