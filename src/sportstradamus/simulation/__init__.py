@@ -43,9 +43,10 @@ import pandas as pd
 from sportstradamus.helpers.archive import archive_market
 from sportstradamus.helpers.io import SIM_LEG_KEYS
 from sportstradamus.simulation import snapshot, store
+from sportstradamus.simulation.basketball import live as basketball
 from sportstradamus.simulation.failures import guarded
 from sportstradamus.simulation.football import live as football
-from sportstradamus.simulation.inputs import named_games
+from sportstradamus.simulation.inputs import TEAM_TOTALS, named_games
 from sportstradamus.simulation.run import Simulated, chances_and_legs, offer_chances, read_game
 from sportstradamus.simulation.store import Stored
 from sportstradamus.spiderLogger import logger
@@ -59,16 +60,14 @@ COLS: list[str] = ["Sim Prob", "Sim Mean"]
 # alone), ``simulate`` (the engine), ``TEAM_TOTAL_BAND`` (the team totals a book may quote
 # before a game), ``update`` (the nightly store of the games played), ``due`` (why the weekly
 # table wants a refit, or None), ``refit`` (the weekly table), ``held_fit`` (what the table
-# held says of its fit, or None), ``stored_games`` (those the store holds, and whether the
-# weather history holds each) and ``KNOWN_STATUSES`` (the injury report statuses it has been
+# held says of its fit, or None), ``stored_games`` (those the store holds, and for a league
+# played outdoors whether the weather history holds each) and ``KNOWN_STATUSES`` (the injury report statuses it has been
 # seen to read); a loaded league holds its ``rates["book_weight"]``.
-LEAGUES = {"NFL": football}
+LEAGUES = {"NFL": football, "NBA": basketball}
 # Seconds of full simulation one scoring run may spend, both platforms' calls together. The
 # overnight pre-warm leaves a run only what the day's news changed; this caps a day when
 # everything changed at once.
 RUN_BUDGET_S = 120.0
-# The archive's market of a book's implied team total.
-TEAM_TOTALS = "Totals"
 # A game's date is its day in this zone.
 GAME_DAY_ZONE = "US/Eastern"
 # How far ahead of a game the boards post its players, at the longest.

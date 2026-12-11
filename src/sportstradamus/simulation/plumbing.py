@@ -89,7 +89,8 @@ def plumbing(facts: Facts) -> pd.DataFrame:
         *_status_rows(facts),
         _replayed_row(facts, today, replays),
         _priced_row(today, replays),
-        _weather_row(facts),
+        # Only a league played outdoors stores whether the weather history holds a game.
+        *([_weather_row(facts)] if "weather" in facts.stored else []),
         *_setting_rows(facts),
     ]
     return pd.DataFrame(rows, columns=ROW)

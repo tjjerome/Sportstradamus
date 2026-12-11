@@ -27,8 +27,16 @@ FIELD_GOAL = (
     r"||=============||",
     r"       ||        ",
 )
+# A ball over a rim and its net: the NBA's.
+HOOP = (
+    r"      .-'-.      ",
+    r"     (  +  )     ",
+    r"   ___'-.-'___   ",
+    r"   \_\_\|/_/_/   ",
+    r"     \_\|/_/     ",
+)
 # Each simulated league's art: rows of one width, so the text beside them lines up.
-ART = {"NFL": FIELD_GOAL}
+ART = {"NFL": FIELD_GOAL, "NBA": HOOP}
 # A histogram's bars, lowest first.
 BLOCKS = " ▁▂▃▄▅▆▇█"
 # The most bars a histogram is drawn with.

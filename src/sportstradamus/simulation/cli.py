@@ -38,6 +38,7 @@ HEADLINES = {
         "receptions": 4,
         "tds": 4,
     },
+    "NBA": {"MIN": 5, "PTS": 5, "REB": 4, "AST": 4, "FG3M": 3},
 }
 # A slate lists this many leaders of each headline market.
 SLATE_LEADERS = 5

@@ -20,13 +20,14 @@ from tabulate import tabulate
 from sportstradamus import simulation
 from sportstradamus.helpers.io import market_file_slug
 from sportstradamus.simulation import gates, render
+from sportstradamus.simulation.basketball import walk as basketball_walk
 from sportstradamus.simulation.football import walk as football_walk
 
 # Each league's validation module: ``walk`` (its past games replayed), ``played`` (what
 # happened in a stored game), ``MARKS`` (its yes-or-no readings of a score),
 # ``SCORED_SINCE`` (the first day a validation scores unless told otherwise) and
 # ``TEAM_RATES`` (the team metrics ``drift`` reads off a replay's boxes).
-WALKS = {"NFL": football_walk}
+WALKS = {"NFL": football_walk, "NBA": basketball_walk}
 DAY = click.DateTime(["%Y-%m-%d"])
 # The columns of ``gates.summarize`` a table shows, under the headers it shows them by.
 COLUMNS = {
