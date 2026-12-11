@@ -16,8 +16,9 @@ from sportstradamus.simulation.basketball.plays import ON_COURT
 
 # Spread of a team's form across games, in the log odds of a made shot its strength shifts.
 FORM_SD = 0.08
-# Spread of a game's pace across games, on the log scale: both teams share it.
-PACE_SD = 0.03
+# Spread of a game's pace across games, on the log scale: both teams share it. Set where
+# simulated totals spread as three seasons' did around the book's.
+PACE_SD = 0.02
 # Gamma shape of a player's share of the night's plays around his usual share: its spread
 # across games is 1 / sqrt(shape).
 USAGE_SHAPE = 30.0
