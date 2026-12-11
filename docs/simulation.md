@@ -17,7 +17,7 @@ This page is the pillar's one home; the package's contract is the docstring of
 
 ## 1. The shared core
 
-Everything outside `football/` is league-free, and the next engines reuse it.
+Everything outside `football/` and `basketball/` is league-free, and the next engines reuse it.
 
 | Module | Holds |
 |---|---|
@@ -35,6 +35,7 @@ Everything outside `football/` is league-free, and the next engines reuse it.
 | `monitor.py`, `health.py`, `drift.py`, `plumbing.py` | The nightly health check (§6.1): each finished game replayed, then drift and plumbing judged |
 | `render.py`, `cli.py` | The terminal report and the `simulate` commands (§7) |
 | `football/` | The NFL engine (§9) |
+| `basketball/` | The NBA's play-by-play store (§11), which its engine will read |
 
 The serving path imports no other pillar, nor `blend` or `prediction`.
 
@@ -176,6 +177,7 @@ Nothing the simulation fits or stores is a manual step. Timings and disk use:
 | Job | Step | What it does |
 |---|---|---|
 | `reflect`, nightly | `simulation.update` | Stores the games each league played since its store was last brought up to date (§9) |
+| `reflect`, and `meditate` after a gamelog update | `stats/pair_links.update` | Stores the play-by-play of the NBA games its one fetch a game brings in (§11) |
 | `reflect` | `simulation.fill_history` | Prices the settled history rows no scoring run priced, each as its run could have: the roster, report and book totals as of its `Scored At`, and the games stored by then. Newest runs first, under `FILL_BUDGET_S`; a backlog spreads over a few nights. No row dated before `FIRST_CAPTURE` (2026-11-13, the first injury capture) is filled, so the EV fit never reads a price its run could not have had |
 | `reflect` | `monitor.replay_finished` | Replays each finished game once its posted lines are graded, ahead of any refit, so a game is judged on the table that served it (§6.1) |
 | `reflect` | `simulation.refit_due` | Refits a league's table where one is due: there is none, its layout is not the code's, or it was fitted before the latest Wednesday, 00:00 UTC, and the store holds a game past those it read. Not under `--skip-update` |
@@ -541,3 +543,44 @@ NFL's is a field goal). `reflect` and `meditate` refit every league in `LEAGUES`
 An engine's test weighs games simulated at one strength to another and sets them beside a
 simulation there (`tests/golden/test_simulation_football.py`); a `tilt` that leaves a route
 out fails it.
+
+## 11. The NBA's play-by-play store (`basketball/`)
+
+The ground the NBA engine is built on. No engine reads it yet, so the NBA prices no
+`Sim Prob`.
+
+| Module | Holds |
+|---|---|
+| `pbp.py` | A game's `PlayByPlayV3` payload as events and stints (`parse`), their sum by player and period (`box`), and that sum checked against the gamelog (`reconcile`) |
+| `usage.py` | The store: `update`, `read_store`, `read_box`, and `lacking`, the games it still asks for |
+
+**The store.** Four files under `data/leagues/nba/`, every team under the gamelog's code:
+
+- `pbp_events.parquet`: one row an action (shot, heave, free throw, rebound, turnover, foul,
+  steal, block, substitution, jump ball, violation, timeout, a period's start and end) with
+  its period and clock, its team and player, a second player (a made shot's passer, the
+  player a substitution brings on) and the score after it.
+- `pbp_stints.parquet`: one row a spell a player spent on court.
+- `pbp_box.parquet`: both summed by player and period under the gamelog's stat names, with
+  his seconds on court and `trips`, the free throws that open a trip of two or three. A
+  scoring run reads this file alone.
+- `pbp_refused.parquet`: one row each time a game was refused, with the reason.
+
+A game is stored only when every name the feed gives in text alone (a passer, a player
+brought on) fits one player and no stat of any of its gamelog rows misses the events' sum by
+more than one. A refused game is logged and asked for again on later runs, `MAX_TRIES` (3)
+times in all, because the league corrects a box score for days after its game; deleting
+`pbp_refused.parquet` makes the store ask for every one again. On the 1,519 games from
+October 2025 to mid-November 2026, 1,507 were stored; 99.76 % of their player-games match the
+gamelog on every stat and the rest miss by one, and a player's seconds on court are within a
+second of the league's own rotation data for 99.5 % of them.
+
+**Filling it.** `stats/pair_links.update` fetches each finished game since its `FIRST_DATE`
+that either its own store or this one lacks, once, and hands the payload to both. This
+store's side runs behind `failures.guarded` (§5): a failure in it costs the links nothing
+and is recorded in `sim_failures.parquet`, which the health check reads for a league once it
+is in `LEAGUES`. The past comes from `sportstradamus admin backfill-play-by-play`: every game
+of the gamelog the store still asks for, newest first, through the same fetch (0.75 s a
+game), or with `--from-files DIR` from saved payloads (`<GAME_ID>.json.gz`) and no request;
+`--limit N` reads the newest N. It writes every 100 games, and nothing but this store. Each
+box keeps its own; no sync carries it.

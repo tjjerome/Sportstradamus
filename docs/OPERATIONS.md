@@ -206,7 +206,7 @@ that needs it one of five ways:
 |---|---|---|
 | The odds archive; `data/runtime/` (captures, history); under `player_data/` and `team_data/` the Fantasy Points (NFL) and Cleaning the Glass (NBA) snapshots and the NBA roster seed, which prod's `reflect` fetches, and the NBA absence lists `prophecize` refreshes | prod | `scripts/sync_from_prod.sh` (the archive merged, the rest added or refreshed, never deleted) |
 | `data/models/`; `book_weights.json`, `stat_calibration.json`; `training/model_stats.{parquet,csv}`; `training/feature_importances.csv`, which the board's detail reads; each league's `corr_market_summary.parquet`, `corr_metadata.json` and `corr_pairs.json`; MLB's two Savant comp tables and the Savant snapshots (`savant fetch`) | dev's `meditate` | `scripts/sync_to_prod.sh`, header for the detail: a full sync sends all of it, `--league` one league's share, leaving `feature_importances.csv` to the next full sync |
-| Gamelogs, `game_starts.parquet`, `pair_links.parquet`, the NBA and WNBA season tables, the NFL period store, `sim_tables.json`, `weather_history.parquet` | each box | the box's own update, refit or history pull, from the same league APIs and forecast archive |
+| Gamelogs, `game_starts.parquet`, `pair_links.parquet`, the NBA and WNBA season tables, the NFL period store, the NBA play-by-play store, `sim_tables.json`, `weather_history.parquet` | each box | the box's own update, refit or history pull, from the same league APIs and forecast archive |
 | Test sets, `data/models/prior/`, the training matrices (`data/training_data/`), `feature_correlations.csv`, the injury history | dev | nothing: prod reads none of them |
 | `data/config/` (`stat_meta.json`, `feature_filter.json`, `book_decode.json`, …), bar the gitignored files above | the owner | git: prod pulls `devel` before each job |
 
@@ -265,7 +265,10 @@ since 2025-10-01, about 35 minutes, so a run starts no new game after five minut
 backfill spreads over its first week of nights, newest games first. `--skip-update` skips it.
 Each box that runs it keeps its own store; no sync carries it. `meditate` makes the same pull
 after each league's gamelog update, since its pair refit reads the NHL's store and the dev box
-runs no `reflect`.
+runs no `reflect`. The NBA's request also fills the simulation's play-by-play store
+([simulation.md](simulation.md) §11), so a game either store lacks is fetched: a box whose
+simulation store is empty spends the five minutes on about 400 NBA games a night, held in
+memory until the pass ends (about 0.7 MB a game), until it has caught up.
 
 `reflect` also runs the game simulation's nightly steps
 ([simulation.md](simulation.md) §5, §6):
