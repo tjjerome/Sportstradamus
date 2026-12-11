@@ -39,7 +39,7 @@ _CATCHUP_THRESHOLD_DAYS: int = 150
 _ABSENCE_REFRESH_BUDGET_S: float = 120.0
 
 # Other feeds' codes for the gamelog's teams (ESPN's GS, UTAH, WSH, ...; the league's NOP).
-_TEAM_ABBR_FIXUPS = {
+TEAM_ABBR_FIXUPS = {
     "UTAH": "UTA",
     "NOP": "NO",
     "GS": "GSW",
@@ -600,7 +600,7 @@ class StatsNBA(Stats):
             zip(latest["PLAYER_NAME"].map(remove_accents), latest["PLAYER_ID"], strict=True)
         )
         return (
-            availability.official_absences("NBA", _TEAM_ABBR_FIXUPS),
+            availability.official_absences("NBA", TEAM_ABBR_FIXUPS),
             availability.player_weights(self.gamelog, availability.listed_games("NBA")),
             team_games,
             player_ids,
@@ -618,7 +618,7 @@ class StatsNBA(Stats):
             absences = official
         else:
             # The report covers the game itself: a list already stored for it would count twice.
-            reported = availability.espn_absences("NBA", _TEAM_ABBR_FIXUPS, player_ids)
+            reported = availability.espn_absences("NBA", TEAM_ABBR_FIXUPS, player_ids)
             absences = pd.concat(
                 [official.loc[official["date"] < game_day], reported.assign(date=game_day)],
                 ignore_index=True,
@@ -1261,8 +1261,8 @@ class StatsNBA(Stats):
 
     def _canonicalize_team_abbrevs(self, df):
         team, opp = self.log_strings["team"], self.log_strings["opponent"]
-        df[team] = df[team].replace(_TEAM_ABBR_FIXUPS)
-        df[opp] = df[opp].replace(_TEAM_ABBR_FIXUPS)
+        df[team] = df[team].replace(TEAM_ABBR_FIXUPS)
+        df[opp] = df[opp].replace(TEAM_ABBR_FIXUPS)
 
     def get_volume_stats(self, offers, date=datetime.today().date()):
         """Predict minutes and normalize projections against the team-game minute budget.
