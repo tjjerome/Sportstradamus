@@ -493,6 +493,8 @@ def test_play_shares_count_who_played_by_status_and_unlisted_by_games_since_his_
     # Every other week's report names one player, with no status.
     named = [(5, player, status) for player, status in statuses.items()]
     named += [(week, "unseen", None) for week in (2, 3, 4, 6)]
+    # A report that names a player twice counts him once.
+    named.append((5, "sits", "Questionable"))
     reports = pd.DataFrame(named, columns=["week", "player id", "status"]).assign(
         season=2026, team="LAR"
     )

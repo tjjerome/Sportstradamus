@@ -221,6 +221,19 @@ def test_the_best_prior_is_the_spread_of_the_players_own_rates():
     assert error < rates.pull_error(before, history, pull, 2.0)
 
 
+def test_the_best_setting_weighs_each_fits_error_beside_its_own_best():
+    # The second setting costs the large fit a hundredth and halves the small one's error;
+    # summed raw, the large fit's hundredth would outweigh it.
+    fits = {
+        3.0: {"large": (0.2, 100.0), "small": (5.0, 1.0)},
+        6.0: {"large": (0.3, 101.0), "small": (7.0, 0.5)},
+    }
+
+    best, chosen = rates.best_setting((3.0, 6.0), fits.__getitem__)
+
+    assert best == 6.0 and chosen is fits[6.0]
+
+
 def test_count_error_weighs_a_miss_by_what_was_expected():
     events, expected = pd.Series([4.0, 0.0, 9.0]), pd.Series([2.0, 0.0, 9.0])
 
