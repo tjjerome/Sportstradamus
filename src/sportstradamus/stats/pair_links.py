@@ -17,14 +17,17 @@ game is fetched twice; a game whose fetch fails is not stored, so the next run t
 Sources: the NBA's ``PlayByPlayV3`` through :func:`nba_client.fetch`, which spaces and retries
 its requests, and api-web's ``gamecenter/{game}/play-by-play`` for the NHL, one attempt a game.
 :func:`trailing` reads a pair of teammates' link out of the store.
+
+The NBA's payload also feeds the game simulation's play-by-play store
+(``simulation.basketball.usage``): :func:`update` fetches a game either store lacks, once, and
+hands it to each that does.
 """
 
-import re
-import unicodedata
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from functools import partial
 from itertools import combinations
+from math import inf
 from time import monotonic, sleep
 
 import pandas as pd
@@ -32,6 +35,8 @@ from nba_api.stats.endpoints import playbyplayv3
 from tqdm import tqdm
 
 from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_parquet
+from sportstradamus.simulation.basketball import pbp, usage
+from sportstradamus.simulation.failures import guarded
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import nba_client
 from sportstradamus.stats.base import Stats, scraper
@@ -49,11 +54,6 @@ _MAX_FAILURES_IN_A_ROW = 3
 NHL_PLAY_BY_PLAY_URL = "https://api-web.nhle.com/v1/gamecenter/{game}/play-by-play"
 # api-web publishes no rate limit; the research read its 1,805 games at this spacing.
 _NHL_REQUEST_GAP_S = 0.2
-# A made shot's description ends with its assist: "(Brunson 1 AST)", the passer by last name,
-# with the start of his first name where two teammates share it: "(Jal. Williams 2 AST)".
-_ASSIST = re.compile(r"\(([^()]+?) \d+ AST\)")
-# The gamelog drops the generational suffix the feed writes: "Porter Jr.".
-_SUFFIX = re.compile(r" (jr\.?|sr\.?|ii|iii|iv|v)$")
 # The store's columns and types: a game with no link stores NA in ``one`` and ``two``, and the
 # string type keeps both text columns even then.
 _STORE_DTYPES = {
@@ -75,16 +75,19 @@ def update(stats: dict[str, Stats], budget_s: float = BUDGET_S) -> int:
     """Fetch and store the links of each game since ``FIRST_DATE`` the store lacks, newest first.
 
     One request a game, in each league of ``LEAGUES`` that ``stats`` holds; the others are
-    passed over. No new game starts once ``budget_s`` seconds have passed since the call began,
-    nor in a league after ``_MAX_FAILURES_IN_A_ROW`` of its fetches in a row fail; a failed game
-    is logged and left for the next run. A league's fetched games are written once, at its end.
+    passed over. The NBA's games the simulation's play-by-play store lacks are fetched too, and
+    each payload goes to whichever store lacks its game. No new game starts once ``budget_s``
+    seconds have passed since the call began, nor in a league after ``_MAX_FAILURES_IN_A_ROW``
+    of its fetches in a row fail; a failed game is logged and left for the next run. A league's
+    fetched games are written once, at its end, the links first: a failure in the simulation's
+    store costs them nothing.
 
     Args:
         stats: Each league's ``Stats`` with its gamelog loaded, by league, as reflect holds them.
         budget_s: Seconds into the call after which no new game is started.
 
     Returns:
-        How many games were stored.
+        How many games' links were stored.
     """
     deadline = monotonic() + budget_s
     stored_games = 0
@@ -96,38 +99,58 @@ def update(stats: dict[str, Stats], budget_s: float = BUDGET_S) -> int:
         except FileNotFoundError:
             stored = pd.DataFrame(columns=list(_STORE_DTYPES)).astype(_STORE_DTYPES)
         games = _played(league, gamelog, keys)[["game_id", "date"]].drop_duplicates("game_id")
-        missing = games[(games["date"] >= FIRST_DATE) & ~games["game_id"].isin(stored["game_id"])]
+        games = games[games["date"] >= FIRST_DATE].sort_values(["date", "game_id"], ascending=False)
+        days = dict(zip(games["game_id"], games["date"], strict=True))
+        unlinked = set(days) - set(stored["game_id"])
         if league == "NBA":
             players = gamelog.drop_duplicates("PLAYER_ID")
             names = dict(zip(players["PLAYER_ID"], players[keys["player"]], strict=True))
-            fetch, parse = _nba_play_by_play, partial(_nba_links, names=names)
+            parse, unsimulated = partial(_nba_links, names=names), usage.lacking(league, days)
         else:
-            fetch, parse = _nhl_play_by_play, _nhl_links
-        fetched, failures = [], 0
-        for game_id, day in tqdm(
-            missing.sort_values(["date", "game_id"], ascending=False).itertuples(index=False),
-            total=len(missing),
-            desc=f"{league} pair links",
-            unit="game",
+            parse, unsimulated = _nhl_links, set()
+        missing = [game_id for game_id in days if game_id in unlinked | unsimulated]
+        fetched, payloads = [], {}
+        for game_id, payload in play_by_plays(
+            league, tqdm(missing, desc=f"{league} pair links", unit="game"), deadline
         ):
-            if monotonic() >= deadline:
-                break
-            payload = fetch(game_id)
-            if not payload:
-                failures += 1
-                logger.warning(
-                    f"{league} play-by-play of game {game_id} unavailable ({failures} in a row); "
-                    "the next run tries it again"
-                )
-                if failures == _MAX_FAILURES_IN_A_ROW:
-                    break
-                continue
-            failures = 0
-            fetched.append(parse(payload, day))
+            if game_id in unlinked:
+                fetched.append(parse(payload, days[game_id]))
+            if game_id in unsimulated:
+                payloads[game_id] = payload
         if fetched:
             _atomic_write_parquet(pd.concat([stored, *fetched], ignore_index=True), path)
         stored_games += len(fetched)
+        if payloads:
+            guarded(usage.update, league, payloads.items(), gamelog)
     return stored_games
+
+
+def play_by_plays(
+    league: str, games: Iterable[str], deadline: float = inf
+) -> Iterator[tuple[str, dict]]:
+    """Each of ``games`` with its play-by-play payload, one request a game, in their order.
+
+    A game whose fetch fails is logged and passed over. No game is asked for once
+    ``deadline`` (a ``monotonic`` time) has passed, nor after ``_MAX_FAILURES_IN_A_ROW``
+    fetches in a row fail: a block or an outage is not hammered.
+    """
+    fetch = _nba_play_by_play if league == "NBA" else _nhl_play_by_play
+    failures = 0
+    for game_id in games:
+        if monotonic() >= deadline:
+            return
+        payload = fetch(game_id)
+        if payload:
+            failures = 0
+            yield game_id, payload
+            continue
+        failures += 1
+        logger.warning(
+            f"{league} play-by-play of game {game_id} unavailable ({failures} in a row); "
+            "the next run tries it again"
+        )
+        if failures == _MAX_FAILURES_IN_A_ROW:
+            return
 
 
 def trailing(league: str, log: pd.DataFrame, keys: Mapping[str, str]) -> pd.DataFrame:
@@ -216,18 +239,13 @@ def _nba_links(payload: dict, day: str, names: dict[int, str]) -> pd.DataFrame:
     for action in game["actions"]:
         person = action["personId"]
         if person in names:
-            teams.setdefault(action["teamId"], {})[person] = _plain(names[person])
+            teams.setdefault(action["teamId"], {})[person] = pbp.plain(names[person])
     pairs, left_out = [], []
     for action in game["actions"]:
-        found = _ASSIST.search(action["description"])
+        found = pbp.ASSIST.search(action["description"])
         if action["actionType"] != "Made Shot" or found is None:
             continue
-        first, _, last = _plain(found.group(1)).rpartition(". ")
-        passers = [
-            player
-            for player, name in teams.get(action["teamId"], {}).items()
-            if name.endswith(" " + last) and name.startswith(first)
-        ]
+        passers = pbp.fitting(found.group(1), teams.get(action["teamId"], {}))
         if len(passers) == 1:
             pairs.append((str(passers[0]), str(action["personId"])))
         else:
@@ -266,12 +284,6 @@ def _nhl_links(payload: dict, day: str) -> pd.DataFrame:
         ]
         pairs.extend(combinations(sorted(str(player) for player in earners if player), 2))
     return _store_rows(str(payload["id"]), day, pairs)
-
-
-def _plain(name: str) -> str:
-    """``name`` without its accents, case, apostrophes or generational suffix."""
-    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
-    return _SUFFIX.sub("", ascii_name.lower().replace("'", ""))
 
 
 def _store_rows(game_id: str, day: str, pairs: list[tuple[str, str]]) -> pd.DataFrame:

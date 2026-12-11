@@ -590,7 +590,8 @@ production data.
 - `data/training_data/` — Cached training matrices
 - `data/leagues/{league}/` — game logs (`gamelog.parquet`, `teamlog.parquet`, `players.json`),
   correlation parquets, and a simulated league's period store (the NFL's
-  `periodlog.parquet`, `period_scores.parquet`, `fielded.parquet`)
+  `periodlog.parquet`, `period_scores.parquet`, `fielded.parquet`; the NBA's play-by-play
+  store, `pbp_events.parquet`, `pbp_stints.parquet`, `pbp_box.parquet`, `pbp_refused.parquet`)
 - `data/runtime/sim_draws/` — each upcoming game's stored simulation, deleted once its date
   passes; each box keeps its own
 - `data/runtime/sim_replay/`, `sim_health.parquet`, `sim_fits.parquet`,
