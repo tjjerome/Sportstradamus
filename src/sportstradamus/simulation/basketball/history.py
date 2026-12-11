@@ -220,7 +220,10 @@ def baselines(history: History) -> dict[str, dict]:
 
     A player's rates go with his court time as much as with his position: a reserve ends
     fewer of the plays run while he is on than a starter, and assists a half as often. So a
-    player's rate is by role, his position and the tier of his court time.
+    player's rate is by role, his position and the tier of his court time. A night counts
+    at the tier of its player's other games of the season, not its own: a night's court time
+    follows how it went, a cold shooter sitting early, and a rate by it would read every
+    short night's player a poor shooter.
 
     Returns:
         ``rate``: by ``PLAYER_RATES`` name, the league's rate by role (``roles``), each
@@ -229,7 +232,12 @@ def baselines(history: History) -> dict[str, dict]:
         regulation game when he plays.
     """
     players, teams = history.players, history.teams
-    known = players.assign(tier=players["tier"].astype(int))
+    seconds = players["regulation seconds"]
+    season = seconds.groupby([players["player id"], players["season"]])
+    others = (season.transform("sum") - seconds) / (season.transform("size") - 1)
+    # A player's only game of a season counts at the league's usual court time, as ``roles``
+    # counts a player with no game behind him.
+    known = players.assign(tier=tiers(others.fillna(seconds.mean())))
     of_any = pd.concat([known, known.assign(position="other")])
     by_position, by_role = of_any.groupby("position"), of_any.groupby(["position", "tier"])
     every = pd.MultiIndex.from_product([by_position.size().index, range(TIERS)])
@@ -242,7 +250,7 @@ def baselines(history: History) -> dict[str, dict]:
         rate[name] = {f"{position} {tier}": value for (position, tier), value in role.items()}
     for name, (events, tries, _) in TEAM_RATES.items():
         rate[name] = teams[events].sum() / teams[tries].sum()
-    return {"rate": rate, "seconds": players["regulation seconds"].mean()}
+    return {"rate": rate, "seconds": seconds.mean()}
 
 
 def roles(position: pd.Series, sums: pd.DataFrame, league: dict) -> pd.Series:

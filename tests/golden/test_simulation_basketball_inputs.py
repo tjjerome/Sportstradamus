@@ -270,6 +270,43 @@ def test_the_leagues_rates_are_by_role_each_pulled_toward_its_positions():
     assert baselines(HISTORY)["seconds"] == pytest.approx(players["regulation seconds"].mean())
 
 
+def test_a_night_counts_at_the_role_of_its_players_other_games_of_the_season():
+    players = HISTORY.players
+    centers = players["position"] == "C"
+    whole = players.loc[centers, "plays"].sum() / players.loc[centers, "court plays"].sum()
+
+    def cell(nights: pd.Series) -> float:
+        rows = players[nights]
+        return (rows["plays"].sum() + ROLE_PRIOR * whole) / (rows["court plays"].sum() + ROLE_PRIOR)
+
+    # One night of a starting center's cut to fifteen minutes, as a cold one is: it stays a
+    # starter's night, and his other nights a starter's.
+    starter = (
+        players["player id"] == players.loc[centers & (players["tier"] == 4), "player id"].iloc[0]
+    )
+    cut = players.copy()
+    cut.loc[starter.idxmax(), "regulation seconds"] = 900.0
+    assert baselines(replace(HISTORY, players=cut))["rate"] == baselines(HISTORY)["rate"]
+
+    # A season of ten-minute nights is a reserve's, whatever his next season holds.
+    early = starter & (players["season"] == 2025)
+    moved = players.copy()
+    moved.loc[early, "regulation seconds"] = 600.0
+    rate = baselines(replace(HISTORY, players=moved))["rate"]["usage"]
+    assert rate["C 1"] == pytest.approx(cell(early | (centers & (players["tier"] == 1))))
+    assert rate["C 4"] == pytest.approx(cell(centers & (players["tier"] == 4) & ~early))
+
+    # His only game of a season says nothing of a player's role: it counts at the league's
+    # usual court time.
+    lone = players[starter].iloc[[0]].assign(**{"player id": 999, "regulation seconds": 60.0})
+    held = pd.concat([players, lone], ignore_index=True)
+    usual = tiers(pd.Series([held["regulation seconds"].mean()]))[0]
+    rate = baselines(replace(HISTORY, players=held))["rate"]["usage"]
+    centers = held[held["position"] == "C"]
+    assert rate["C 0"] == pytest.approx(centers["plays"].sum() / centers["court plays"].sum())
+    assert rate[f"C {usual}"] != pytest.approx(baselines(HISTORY)["rate"]["usage"][f"C {usual}"])
+
+
 def test_a_past_roster_names_who_appeared():
     listed = past_roster(HISTORY, LAST)
 
@@ -387,15 +424,17 @@ def test_usage_is_read_at_the_role_of_late_and_a_skill_at_the_role_of_the_long_r
     history = load_history(box, LOG)
     lives = {"usage": 1.5, "skill": 1e9, "team": 1e9}
     pulled = league(history, half_life=lives, prior=OWN["prior"] | {"usage": 1e9, "make_two": 1e9})
+    # No night of the store is a fifteen-minute player's, so that role's rate is set apart.
+    rate = pulled.rates["rate"]
+    rate["usage"][f"{POSITIONS[0]} 2"] = 0.5 * rate["usage"][f"{POSITIONS[0]} 4"]
 
     inputs = build_inputs(pulled, LAST, past_roster(history, LAST))
 
     # Remembered a game and a half, his court time reads some fifteen minutes; over every
     # game, some thirty.
-    star, rate = inputs.players.index(player_name("HOM", 0)), pulled.rates["rate"]
+    star = inputs.players.index(player_name("HOM", 0))
     assert inputs.usage[star] == pytest.approx(rate["usage"][f"{POSITIONS[0]} 2"], rel=1e-4)
     assert inputs.make[star, 0] == pytest.approx(rate["make_two"][f"{POSITIONS[0]} 4"], rel=1e-4)
-    assert rate["usage"][f"{POSITIONS[0]} 2"] != rate["usage"][f"{POSITIONS[0]} 4"]
 
 
 def test_a_new_season_ages_a_players_usage_and_court_time_and_none_of_his_skill():
