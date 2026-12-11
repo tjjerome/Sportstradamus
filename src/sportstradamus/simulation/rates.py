@@ -25,6 +25,7 @@ PRIOR_RANGE = (0.05, 5_000.0)
 _UNSEEN_RATE = 0.5
 # Keeps a foretold chance off 0 and 1, where one surprise would cost without bound.
 _CHANCE_FLOOR = 1e-6
+Fits = dict[str, tuple]
 
 
 def tally(cells: np.ndarray, values: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:
@@ -246,9 +247,6 @@ def best_prior(error: Callable[[float], float]) -> tuple[float, float]:
         lambda log_prior: error(np.exp(log_prior)), bounds=(low, high), method="bounded"
     )
     return float(np.exp(found.x)), float(found.fun)
-
-
-Fits = dict[str, tuple]
 
 
 def best_setting(

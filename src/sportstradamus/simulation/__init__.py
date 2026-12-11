@@ -58,11 +58,13 @@ COLS: list[str] = ["Sim Prob", "Sim Mean"]
 # writes nothing), ``load`` (the league from its ``Stats``), ``games`` (the season's),
 # ``inputs`` (a game's, as of a moment), ``as_of`` (the league with the games before a day
 # alone), ``simulate`` (the engine), ``TEAM_TOTAL_BAND`` (the team totals a book may quote
-# before a game), ``update`` (the nightly store of the games played), ``due`` (why the weekly
+# before a game), ``PREWARM_AHEAD`` (how far ahead of a game the boards post its players, at
+# the longest), ``update`` (the nightly store of the games played), ``due`` (why the weekly
 # table wants a refit, or None), ``refit`` (the weekly table), ``held_fit`` (what the table
 # held says of its fit, or None), ``stored_games`` (those the store holds, and for a league
-# played outdoors whether the weather history holds each) and ``KNOWN_STATUSES`` (the injury report statuses it has been
-# seen to read); a loaded league holds its ``rates["book_weight"]``.
+# played outdoors whether the weather history holds each) and ``KNOWN_STATUSES`` (the injury
+# report statuses it has been seen to read); a loaded league holds its
+# ``rates["book_weight"]``.
 LEAGUES = {"NFL": football, "NBA": basketball}
 # Seconds of full simulation one scoring run may spend, both platforms' calls together. The
 # overnight pre-warm leaves a run only what the day's news changed; this caps a day when
@@ -279,9 +281,9 @@ def _stamp_league(
     if code not in run.leagues:
         run.leagues[code] = module.load(stat_data)
     league = run.leagues[code]
-    games = {game.game_id: game for game in module.games(stat_data)}
-    ids = named_games(games.values(), offers)
-    named = [(games[game_id], rows) for game_id, rows in offers.groupby(ids)]
+    by_id = {game.game_id: game for game in module.games(stat_data)}
+    ids = named_games(by_id.values(), offers)
+    named = [(by_id[game_id], rows) for game_id, rows in offers.groupby(ids)]
     # Where the budget runs out, the games never simulated have had it first, then the
     # earliest: only a game never simulated is left with no price at all.
     named.sort(key=lambda pair: (store.path_of(pair[0]).exists(), pair[0].date))
@@ -304,8 +306,8 @@ def _stamp_league(
             if simulated is None:
                 continue
             run.games[key] = (offer_date, simulated)
-        chances.loc[rows.index], legs = chances_and_legs(run.games[key][1], rows)
-        for leg in legs.itertuples(index=False):
+        chances.loc[rows.index], game_legs = chances_and_legs(run.games[key][1], rows)
+        for leg in game_legs.itertuples(index=False):
             league_legs[code, offer_date, leg.Player, leg.Market] = (leg.Values, leg.Mass)
     run.legs.update(league_legs)
     logger.info(
@@ -347,8 +349,8 @@ def _fill_league(
     module, start = LEAGUES[code], perf_counter()
     league = module.load(stat_data)
     offers = rows.assign(Market=[archive_market(code, market) for market in rows["Market"]])
-    games = {game.game_id: game for game in module.games(stat_data)}
-    ids = named_games(games.values(), offers)
+    by_id = {game.game_id: game for game in module.games(stat_data)}
+    ids = named_games(by_id.values(), offers)
     runs = pd.MultiIndex.from_arrays([offers["Scored At"], ids])
     simulated_then = runs.isin(runs[offers["Sim Prob"].notna().to_numpy()])
     pending = offers[ids.notna().to_numpy() & ~simulated_then]
@@ -365,7 +367,7 @@ def _fill_league(
         # Only the games this run names stay in memory for the next, older run.
         kept = {game_id: kept[game_id] for game_id in named.groups if game_id in kept}
         for game_id, game_rows in named:
-            game = games[game_id]
+            game = by_id[game_id]
             inputs = module.inputs(then, game, scored_at)
             simulated, fresh = read_game(
                 module, then, game, inputs, scored_at, quotes, kept.get(game_id), True
