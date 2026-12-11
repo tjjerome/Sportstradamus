@@ -1,0 +1,48 @@
+"""Basketball's fitted tables in the form the engine draws from."""
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from sportstradamus.simulation.sampling import quantile_rows
+
+
+@dataclass(frozen=True)
+class BasketballTables:
+    """League tables compiled for drawing; ``fit.fit`` names what each one counts.
+
+    A pair is a two-point shot's value, then a three's.
+    """
+
+    seconds: np.ndarray  # (2, columns): a play's seconds off a change of hands, off a rebound
+    and_one: np.ndarray  # pair: a made shot is fouled
+    three_shots: float  # a trip without a shot is for three throws
+    assisted: np.ndarray  # pair: scale on the chance a made shot is assisted
+    blocked: np.ndarray  # pair: scale on the chance a missed shot was blocked
+    charge: float  # a turnover nobody stole is an offensive foul
+    loose_foul: float  # a play without free throws carries a foul on the defense
+    free_throw_board: float  # scale on the offense's part of a missed free throw's rebound
+    team_board: np.ndarray  # (2,): weight of the rebound no player is credited, by end
+    bench_margins: np.ndarray  # (bands - 1,): the margins the last period's bands part at
+    bench: np.ndarray  # (bands, tiers): scale on a player's court share in the last period
+    minutes_spread: np.ndarray  # (tiers,): spread of a game's court share, in log odds
+    minutes_stretch: np.ndarray  # (tiers,): how far a short-handed team's lift moves it
+
+
+def compile_tables(fitted: dict[str, np.ndarray]) -> BasketballTables:
+    """``fit.fit``'s arrays as a ``BasketballTables``."""
+    plain = {name: fitted[name].astype(np.float32) for name in _ARRAYS}
+    return BasketballTables(
+        seconds=quantile_rows(fitted["seconds"]),
+        three_shots=float(fitted["three_shots"]),
+        charge=float(fitted["charge"]),
+        loose_foul=float(fitted["loose_foul"]),
+        free_throw_board=float(fitted["free_throw_board"]),
+        **plain,
+    )
+
+
+_ARRAYS = (
+    "and_one", "assisted", "blocked", "team_board", "bench_margins", "bench", "minutes_spread",
+    "minutes_stretch",
+)  # fmt: skip

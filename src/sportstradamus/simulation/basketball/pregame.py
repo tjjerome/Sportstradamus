@@ -1,0 +1,102 @@
+"""What a simulated basketball game draws before the tip.
+
+Who plays, how the night's court time and plays lean among them, how fast the game runs and
+each team's form. They are drawn once per simulated game and held for all of it, which is
+what makes one team's players rise and fall together.
+"""
+
+from dataclasses import dataclass
+
+import numpy as np
+from scipy.special import expit, logit
+
+from sportstradamus.simulation import roster
+from sportstradamus.simulation.basketball.inputs import BasketballInputs
+from sportstradamus.simulation.basketball.plays import ON_COURT
+
+# Spread of a team's form across games, in the log odds of a made shot its strength shifts.
+FORM_SD = 0.08
+# Spread of a game's pace across games, on the log scale: both teams share it.
+PACE_SD = 0.03
+# Gamma shape of a player's share of the night's plays around his usual share: its spread
+# across games is 1 / sqrt(shape).
+USAGE_SHAPE = 30.0
+# Newton steps of a team's lift, each held to ``LIFT_STEP``: a team short four starters
+# lands within a hundredth of a player of five on the court in six.
+LIFT_STEPS = 8
+LIFT_STEP = 2.0
+# The furthest a lift may run: past it a team has fewer than five who play.
+LIFT_LIMIT = 12.0
+
+
+@dataclass(frozen=True)
+class Pregame:
+    """One row per simulated game.
+
+    Attributes:
+        active: (games, players) whether each player plays.
+        share: (games, players) the share of the game each is on the court for; a team's sum
+            to five.
+        usage: (games, players) each player's weight among the five on the court when one of
+            them ends a play.
+        form: (games, 2) odds on each team's shots.
+        pace: (games, 2) scale on the seconds each team's plays take.
+        tilt: (games, 2) each team's form above its strength, as a strength shift weighs it
+            (``GameDraws.tilt``).
+    """
+
+    active: np.ndarray
+    share: np.ndarray
+    usage: np.ndarray
+    form: np.ndarray
+    pace: np.ndarray
+    tilt: np.ndarray
+
+
+def draw_pregame(inputs: BasketballInputs, n_sims: int, rng: np.random.Generator) -> Pregame:
+    """Draw every simulated game's lineup, court time, usage lean, pace and team form."""
+    n_players = len(inputs.players)
+    active = roster.active(
+        rng.random((n_sims, n_players)), inputs.play_chance, inputs.promoted_chance, inputs.ahead
+    )
+    lean = rng.gamma(USAGE_SHAPE, 1 / USAGE_SHAPE, (n_sims, n_players))
+    luck = rng.standard_normal((n_sims, 2))
+    tempo = np.exp(PACE_SD * rng.standard_normal((n_sims, 1)))
+    night = rng.standard_normal((n_sims, n_players))
+    return Pregame(
+        active=active,
+        share=court_shares(inputs, active, night).astype(np.float32),
+        usage=(inputs.usage * lean).astype(np.float32),
+        form=np.exp(inputs.strength + FORM_SD * luck).astype(np.float32),
+        pace=(tempo * inputs.pace * inputs.pace_allowed[::-1]).astype(np.float32),
+        # Strength reaches a game through its form alone, and a normal draw ``luck`` spreads
+        # above its mean is exp(shift * luck / spread) times as likely at a mean ``shift`` higher.
+        tilt=(luck / FORM_SD).astype(np.float32),
+    )
+
+
+def court_shares(inputs: BasketballInputs, active: np.ndarray, night: np.ndarray) -> np.ndarray:
+    """Each player's share of a simulated game on the court, a team's summing to five.
+
+    A player's usual share moves with the night, by his tier's spread, in log odds. A team
+    whose players' shares then come short of five on the court, as one missing a starter's
+    do, is lifted until they do not, each player by his tier's stretch: the minutes a sitting
+    player leaves go mostly to the bench, and a share never passes the whole game.
+
+    Args:
+        inputs: The game.
+        active: (games, players) whether each player plays.
+        night: (games, players) standard normal draws.
+    """
+    tables = inputs.tables
+    usual = logit(inputs.seconds / inputs.rules.regulation_seconds)
+    level = usual + tables.minutes_spread[inputs.tier] * night
+    stretch = tables.minutes_stretch[inputs.tier]
+    sides = (inputs.team[:, None] == np.arange(2)).astype(float)
+    lift = np.zeros((len(active), 2))
+    for _ in range(LIFT_STEPS):
+        share = active * expit(level + stretch * lift[:, inputs.team])
+        slope = (share * (1 - share) * stretch) @ sides
+        step = (ON_COURT - share @ sides) / np.maximum(slope, 1e-9)
+        lift = np.clip(lift + np.clip(step, -LIFT_STEP, LIFT_STEP), -LIFT_LIMIT, LIFT_LIMIT)
+    return active * expit(level + stretch * lift[:, inputs.team])
