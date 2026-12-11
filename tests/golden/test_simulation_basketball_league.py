@@ -101,6 +101,8 @@ def store(tmp_path, monkeypatch):
     monkeypatch.setattr(league, "BOOK_FIT_GAMES", 2)
     monkeypatch.setattr(league, "CAPTURED_GAMES", 4)
     monkeypatch.setattr(anchor, "PILOT_SIMS", 100)
+    # The made-up book stands some points off what the made-up league scores.
+    monkeypatch.setattr(league, "MAX_OWN_MISS", 30.0)
     # A dozen random games part home from away by more than two pilots can be read at.
     monkeypatch.setattr(anchor, "fit_edge", lambda pilots, gap: 0.02)
     return SimpleNamespace(
