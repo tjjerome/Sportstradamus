@@ -9,8 +9,10 @@ recomputes them live; the Model tab draws the fit's distribution of the offer's 
 from every ``current_offers`` row of it, any app, line and side, and its leg in the
 ``current_sim_legs`` sidecar; the Movement tab reads the ``current_line_movement``
 snapshot, matched on Platform too, because each app moves its own line. A team, matchup or game
-line has no model behind the first five tabs, so it opens on its Movement alone, under the
-game simulation's "coming" scar.
+line has no model behind the first five tabs, so it opens on its Movement alone, under its
+simulated distribution from its game's row of the ``current_sim_games`` snapshot, or the game
+simulation's "coming" scar where the snapshot cannot give it
+(``deep_dive_model.render_line_simulation``).
 """
 
 import html
@@ -20,7 +22,10 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard.columns import number_text
-from sportstradamus.dashboard.components.deep_dive_model import render_model_tab
+from sportstradamus.dashboard.components.deep_dive_model import (
+    render_line_simulation,
+    render_model_tab,
+)
 from sportstradamus.dashboard.components.deep_dive_movement import render_movement_tab
 from sportstradamus.dashboard.components.deep_dive_tabs import (
     render_comps_tab,
@@ -29,12 +34,12 @@ from sportstradamus.dashboard.components.deep_dive_tabs import (
     render_other_stats_tab,
 )
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
-from sportstradamus.dashboard.components.scars import coming_scar
 from sportstradamus.dashboard.data import (
     load_current_game_context,
     load_current_line_movement,
     load_current_offer_details,
     load_current_offers,
+    load_current_sim_games,
     load_current_sim_legs,
     load_play_record,
 )
@@ -42,7 +47,7 @@ from sportstradamus.dashboard.legs import offer_subject, record_line
 from sportstradamus.dashboard.narrative import SHAPE_HELP, bet_arrow, context_strip
 from sportstradamus.dashboard.theme import GOLD, GRAY
 from sportstradamus.helpers import leg_kind
-from sportstradamus.helpers.io import LINE_MOVEMENT_KEYS, SIM_LEG_KEYS
+from sportstradamus.helpers.io import LINE_MOVEMENT_KEYS, SIM_GAME_KEYS, SIM_LEG_KEYS
 from sportstradamus.prediction.team_legs import is_line
 
 _DETAIL_KEY = ("League", "Date", "Player", "Market", "Opponent")
@@ -222,10 +227,7 @@ def show_detail(row: pd.Series, filtered: pd.DataFrame) -> None:
 
     movement = _detail_row(row, load_current_line_movement(), LINE_MOVEMENT_KEYS)
     if is_line(row):
-        coming_scar(
-            "Game simulation",
-            "The simulation's distribution for this line lands with the three-pillars lane.",
-        )
+        render_line_simulation(row, _detail_row(row, load_current_sim_games(), SIM_GAME_KEYS))
         (movement_tab,) = st.tabs([":material/timeline: Movement"])
         with movement_tab:
             render_movement_tab(movement, row)

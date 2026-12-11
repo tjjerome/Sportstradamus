@@ -1,4 +1,4 @@
-"""The Model tab of the offer-detail dialog: the fit's distribution behind the board's numbers.
+"""The distributions the offer-detail dialog draws: a player-market's fit, a line's simulation.
 
 A player-market (a player's stat on a game date) has one fit distribution (``blend.fit_curve``),
 which every line either app posts of it reads off: the served model's, the books' and the game
@@ -9,6 +9,10 @@ of its side at its line, and the board's Projection is the curve's median (``Fit
 player-market and the player-market's leg in the ``current_sim_legs`` sidecar; the tab draws
 the curve again from them, its chance in each bin as bars split at the offer's line, and prints
 the board's own Win % and Projection under it.
+
+A team, matchup or game line has no fit distribution. Its dialog draws, the same way, the line
+over its game's simulated scores from the ``current_sim_games`` snapshot
+(``render_line_simulation``), or the "coming" scar where the snapshot cannot give it.
 """
 
 import altair as alt
@@ -18,7 +22,10 @@ import streamlit as st
 
 from sportstradamus.blend import fit_curve
 from sportstradamus.dashboard.components.deep_dive_charts import SIDE_COLOR, app_line_rule, side
+from sportstradamus.dashboard.components.scars import coming_scar
 from sportstradamus.dashboard.theme import GRAY
+from sportstradamus.helpers import market_display_name
+from sportstradamus.leg_schema import line_teams
 
 # The chart leaves out the fit's tails past this chance at either end: the curve's bins span
 # fit_curve.GRID_SPAN_SD of every leg's spreads, which drawn whole is mostly empty tail.
@@ -43,6 +50,30 @@ _KEY = (
     ":green[over] / :red[under] mass at this line · app line (dashed white) · "
     ":gray[consensus line (solid)] · projection, the median (white point) · one curve for the "
     "player and market, the same on every line and app"
+)
+
+# The line of a game's simulated scores each app label reads, by Underdog's appearance type and
+# stat slug (docs/underdog_api.md §7.6), which a line keeps as its ``Market``. A label outside
+# them has no distribution in the snapshot: a moneyline, a quarter, a team's yards.
+_FULL_GAME_LINES = {
+    "match points": "Total",
+    "match spread": "Spread",
+    "team team_total_points": "Team",
+}
+# The same of a league's first segment, which goes by the league's own slugs: the NFL's first
+# half is its periods 1 and 2, which are no league's first period.
+_FIRST_SEGMENT_LINES = {
+    "NFL": {
+        "match period_1_2_points": "Total",
+        "match period_1_2_spread": "Spread",
+        "team nfl_team_total_1h": "Team",
+    }
+}
+_SIM_LANE = "The simulation's distribution for this line lands with the three-pillars lane."
+_SIM_KEY = (
+    ":green[over] / :red[under] mass at this line · app line (dashed white) · projection, the "
+    "simulation's mean (white point) · the game's simulated scores, weighed to the books' team "
+    "totals"
 )
 
 
@@ -76,18 +107,70 @@ def render_model_tab(row: pd.Series, rows: pd.DataFrame, leg: pd.Series | None) 
     line, consensus = row["Line"], row["Consensus Line"]
     # The Games page's offers carry no Market Display; the dialog's header falls back alike.
     market = row.get("Market Display", row["Market"])
-    st.altair_chart(_chart(curve, line, consensus, market, row["Fit Median"]), width="stretch")
     # A ladder's tilt is fit only to the optimizer's tolerance, so a redraw from the board's rows
     # can land a hair off the run's stamp: print the stamp, formatted as the Board's grid does.
     numbers = [
         ("Win %", f"{row['Fit Prob']:.1%}"),
         ("Projection", f"{row['Fit Median']:.2f}"),
     ]
+    _draw(_chart(curve, line, consensus, market, row["Fit Median"]), curve, line, numbers, _KEY)
+
+
+def render_line_simulation(row: pd.Series, game: pd.Series | None) -> None:
+    """A team, matchup or game line over its game's simulated scores, or the "coming" scar.
+
+    The scar stands where the snapshot holds no row of the line's game, as in a league with no
+    engine yet, and where the simulated scores hold no such line (``_FULL_GAME_LINES``). A
+    total or a team total is drawn at the app's line. A spread is drawn as the margin of the
+    team the row's bet backs, with the app's line at the margin that team must beat.
+
+    Args:
+        row: The line's board row: ``League``, ``Market``, ``Market Level``, ``Team``,
+            ``Game``, ``Bet`` and ``Line``.
+        game: The game's row of the ``current_sim_games`` snapshot; None where it holds none.
+    """
+    market = row["Market"]
+    kind, segment = _FULL_GAME_LINES.get(market), ""
+    if kind is None:
+        kind, segment = _FIRST_SEGMENT_LINES.get(row["League"], {}).get(market), "First "
+    if game is None or kind is None:
+        coming_scar("Game simulation", _SIM_LANE)
+        return
+    line, bet, sign = row["Line"], row["Bet"], 1
+    title = market_display_name(row["League"], market)
+    if kind == "Spread":
+        # The snapshot's spread is the home score less the away score, and the row's line the
+        # home team's handicap: a team covers when its own margin beats its handicap, negated.
+        backed = line_teams(row)[2]
+        sign = 1 if backed == game["Home"] else -1
+        line, bet, title = -sign * line, "Over", f"{backed} margin"
+    elif kind == "Team":
+        kind = "Home" if row["Team"] == game["Home"] else "Away"
+    values = sign * game[f"{segment}{kind} Values"]
+    centers = np.arange(values.min(), values.max() + 1.0)
+    chance = np.zeros(len(centers))
+    chance[(values - values.min()).astype(int)] = game[f"{segment}{kind} Mass"]
+    # A Curve for its bins, chances and mean: its median takes a stat that stops at 0, which a
+    # margin does not.
+    curve = fit_curve.Curve(centers, chance)
+    numbers = [("Sim win %", f"{curve.win(line, bet):.1%}"), ("Sim mean", f"{curve.mean:.2f}")]
+    _draw(_chart(curve, line, np.nan, title, curve.mean), curve, line, numbers, _SIM_KEY)
+
+
+def _draw(
+    chart: alt.LayerChart,
+    curve: fit_curve.Curve,
+    line: float,
+    numbers: list[tuple[str, str]],
+    key: str,
+) -> None:
+    """A distribution's chart over its ``numbers``, a whole line's push chance and the key."""
+    st.altair_chart(chart, width="stretch")
     if line.is_integer():
-        numbers.append(("Push", f"{curve.push(line):.1%}"))
+        numbers = [*numbers, ("Push", f"{curve.push(line):.1%}")]
     for column, (label, value) in zip(st.columns(len(numbers)), numbers, strict=True):
         column.metric(label, value)
-    st.caption(_KEY)
+    st.caption(key)
 
 
 def _bars(curve: fit_curve.Curve, line: float, consensus: float) -> pd.DataFrame:
@@ -105,8 +188,9 @@ def _bars(curve: fit_curve.Curve, line: float, consensus: float) -> pd.DataFrame
     centers = curve.centers[shown]
     return pd.DataFrame(
         {
-            # The bin holding 0 can centre below it, where no value of the stat falls.
-            "Value": np.fmax(centers, 0.0),
+            # A player's bin holding 0 can centre below it, where no value of the stat falls.
+            # A margin's bins below 0 are whole numbers of its own.
+            "Value": np.where((centers > -0.5) & (centers < 0), 0.0, centers),
             "Low": centers - 0.5,
             "High": centers + 0.5,
             "Chance": curve.fit[shown],
