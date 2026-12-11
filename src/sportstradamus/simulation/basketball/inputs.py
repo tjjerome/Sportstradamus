@@ -34,6 +34,8 @@ COUNTS = sorted(
     {column for events, tries, _ in PLAYER_RATES.values() for column in (events, tries)}
     | {"regulation seconds", "games"}
 )
+# The sums a player's usual court time is read off: his seconds, and the games they span.
+_COURT = ("regulation seconds", "games")
 # Seconds a team's ``other`` slot is on the court for when everyone listed plays: the gamelog
 # lists all but the last man of a blowout, so the slot stands for a minute of garbage time.
 OTHER_SECONDS = 60.0
@@ -224,11 +226,12 @@ def _rated_players(history: History, rates: dict, game: Game, listed: pd.DataFra
     clock = game_clock(rows, "player id", played, **rates["stale"])
     # A rate is read beside the league's for the role its own sums show: usage's by his
     # latest court time, a skill's by the longer run it is remembered over.
-    usage, skill = (
+    usage, skill, court = (
         sums[~played].set_axis(listed.index)
         for sums in (
             decayed_before(rows, "player id", half_life["usage"], clock),
             decayed_before(rows, "player id", half_life["skill"]),
+            decayed_before(rows[["player id", *_COURT]], "player id", half_life["seconds"], clock),
         )
     )
     rated = {}
@@ -242,7 +245,5 @@ def _rated_players(history: History, rates: dict, game: Game, listed: pd.DataFra
         rated[name] = scale_odds(base, beside) if odds else base * beside
     return listed.assign(
         **rated,
-        seconds=shrunk(
-            usage["regulation seconds"], usage["games"], rates["seconds"], prior["seconds"]
-        ),
+        seconds=shrunk(*(court[column] for column in _COURT), rates["seconds"], prior["seconds"]),
     )

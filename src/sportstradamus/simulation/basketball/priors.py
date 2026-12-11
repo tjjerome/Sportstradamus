@@ -61,10 +61,10 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, regulation: i
         regulation: Seconds of a regulation game.
 
     Returns:
-        ``half_life`` by family (``usage``, ``skill``, ``team``); ``prior`` by rate, and for
-        a player's usual ``seconds``; ``stale``: the games a new season and a new team each
-        age a player's usage by (``rates.game_clock``); and ``minutes_spread`` and
-        ``minutes_stretch`` by tier (``court_time``).
+        ``half_life`` by family (``usage``, ``seconds``, ``skill``, ``team``); ``prior`` by
+        rate, and for a player's usual ``seconds``; ``stale``: the games a new season and a
+        new team each age a player's usage and court time by (``rates.game_clock``); and
+        ``minutes_spread`` and ``minutes_stretch`` by tier (``court_time``).
     """
     players, teams = history.players, history.teams
     scored = players["game_date"] >= since
@@ -93,15 +93,15 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, regulation: i
     def usage_at(half_life: float, new_season: float, new_team: float) -> Fits:
         before, game = before_at(half_life, new_season, new_team)
         usage = pull(PLAYER_RATES, "usage")
+        return {"usage": best_prior(lambda prior: pull_error(before, game, usage, prior))}
+
+    def seconds_at(half_life: float, new_season: float, new_team: float) -> Fits:
+        before, game = before_at(half_life, new_season, new_team)
+        # Court time is no count: a starter's nights spread no wider than a reserve's, and
+        # weighed by their size the reserves' would pull every starter toward them.
+        played = game["regulation seconds"]
         return {
-            "usage": best_prior(lambda prior: pull_error(before, game, usage, prior)),
-            # Court time is no count: a starter's nights spread no wider than a reserve's,
-            # and weighed by their size the reserves' would pull every starter toward them.
-            "seconds": best_prior(
-                lambda prior: float(
-                    ((game["regulation seconds"] - usual(before, prior)) ** 2).sum()
-                )
-            ),
+            "seconds": best_prior(lambda prior: float(((played - usual(before, prior)) ** 2).sum()))
         }
 
     def skills_at(half_life: float) -> Fits:
@@ -131,16 +131,21 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, regulation: i
     half_life = {}
     half_life["skill"], skills = best_setting(HALF_LIVES, skills_at)
     half_life["team"], of_teams = best_setting(HALF_LIVES, teams_at)
-    # The usage clock one setting at a time: the half-life on a plain count of games, then
-    # what a new season adds to it, then a new team.
+    # Usage and court time each keep their own half-life: a role's minutes turn over in
+    # days, its share of the plays over weeks, and one half-life for both leaves a star's
+    # usage read off too few games. Each is searched on a plain count of games; then what a
+    # new season adds to the one clock both are read on, then a new team.
     half_life["usage"], _ = best_setting(HALF_LIVES, lambda games: usage_at(games, 0.0, 0.0))
-    new_season, _ = best_setting(
-        STALE_GAMES, lambda games: usage_at(half_life["usage"], games, 0.0)
-    )
-    new_team, usage = best_setting(
-        STALE_GAMES, lambda games: usage_at(half_life["usage"], new_season, games)
-    )
-    before, _ = before_at(half_life["usage"], new_season, new_team)
+    half_life["seconds"], _ = best_setting(HALF_LIVES, lambda games: seconds_at(games, 0.0, 0.0))
+
+    def clocked(new_season: float, new_team: float) -> Fits:
+        return usage_at(half_life["usage"], new_season, new_team) | seconds_at(
+            half_life["seconds"], new_season, new_team
+        )
+
+    new_season, _ = best_setting(STALE_GAMES, lambda games: clocked(games, 0.0))
+    new_team, usage = best_setting(STALE_GAMES, lambda games: clocked(new_season, games))
+    before, _ = before_at(half_life["seconds"], new_season, new_team)
     foretold = usual(before, usage["seconds"][0])
     return {
         "half_life": half_life,

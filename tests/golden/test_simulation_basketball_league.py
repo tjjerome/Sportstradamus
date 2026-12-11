@@ -131,7 +131,7 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
     rates, table = loaded.rates, held_table()
     assert rates["play_share"]["lead_hours"] == [0.0, 3.0, 8.0]
     assert [shares["last_game"] for shares in rates["play_share"]["by_lead"]] == [[1.0] * TIERS] * 3
-    assert set(rates["half_life"]) == {"usage", "skill", "team"}
+    assert set(rates["half_life"]) == {"usage", "seconds", "skill", "team"}
     assert rates["rate"]["pace"] == pytest.approx(
         HISTORY.teams["game plays"].sum() / HISTORY.teams["paced seconds"].sum()
     )

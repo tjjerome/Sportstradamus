@@ -55,7 +55,7 @@ LAST = Game("NBA", game_id(GAMES - 1), game_date(GAMES - 1), 2026, "AWY", "HOM")
 STAR = player_id("HOM", 0)
 # Sums that forget nothing and lean on no prior: a rate read off them is the player's own.
 OWN = {
-    "half_life": dict.fromkeys(("usage", "skill", "team"), 1e9),
+    "half_life": dict.fromkeys(("usage", "seconds", "skill", "team"), 1e9),
     "prior": dict.fromkeys((*PLAYER_RATES, *TEAM_RATES, "seconds"), 1e-9),
     "stale": {"new_season": 0.0, "new_team": 0.0},
     "home_edge": 0.02,
@@ -424,7 +424,7 @@ def test_usage_is_read_at_the_role_of_late_and_a_skill_at_the_role_of_the_long_r
     cut = BOX["game_id"].isin([game_id(number) for number in range(GAMES - 4, GAMES - 1)])
     box = BOX.assign(seconds=BOX["seconds"].where(~(cut & (BOX["player"] == STAR)), 135.0))
     history = load_history(box, LOG)
-    lives = {"usage": 1.5, "skill": 1e9, "team": 1e9}
+    lives = OWN["half_life"] | {"usage": 1.5}
     pulled = league(history, half_life=lives, prior=OWN["prior"] | {"usage": 1e9, "make_two": 1e9})
     # No night of the store is a fifteen-minute player's, so that role's rate is set apart.
     rate = pulled.rates["rate"]
@@ -433,8 +433,9 @@ def test_usage_is_read_at_the_role_of_late_and_a_skill_at_the_role_of_the_long_r
     inputs = build_inputs(pulled, LAST, past_roster(history, LAST))
 
     # Remembered a game and a half, his court time reads some fifteen minutes; over every
-    # game, some thirty.
+    # game, some thirty. Usage's role is by its own sums, whatever court time's clock reads.
     star = inputs.players.index(player_name("HOM", 0))
+    assert inputs.tier[star] == 4
     assert inputs.usage[star] == pytest.approx(rate["usage"][f"{POSITIONS[0]} 2"], rel=1e-4)
     assert inputs.make[star, 0] == pytest.approx(rate["make_two"][f"{POSITIONS[0]} 4"], rel=1e-4)
 
@@ -445,7 +446,7 @@ def test_a_new_season_ages_a_players_usage_and_court_time_and_none_of_his_skill(
     last_season = box["game_id"].isin([game_id(number) for number in range(SEASON_GAMES[0])])
     box.loc[last_season & (box["player"] == STAR), "seconds"] /= 2
     history = load_history(box, LOG)
-    lives = OWN["half_life"] | {"usage": 3.0}
+    lives = OWN["half_life"] | {"usage": 3.0, "seconds": 3.0}
     roster = past_roster(history, LAST)
 
     fresh, stale = (
@@ -467,7 +468,7 @@ def test_a_new_season_ages_a_players_usage_and_court_time_and_none_of_his_skill(
 
 def test_a_skill_is_remembered_by_its_own_half_life_and_not_by_usages():
     roster = past_roster(HISTORY, LAST)
-    lives = {"usage": 1e9, "skill": 1.5, "team": 1e9}
+    lives = OWN["half_life"] | {"skill": 1.5}
 
     own = build_inputs(league(), LAST, roster)
     recent = build_inputs(league(half_life=lives), LAST, roster)
@@ -475,6 +476,27 @@ def test_a_skill_is_remembered_by_its_own_half_life_and_not_by_usages():
     assert np.allclose(recent.usage, own.usage) and np.allclose(recent.seconds, own.seconds)
     assert not np.allclose(recent.make, own.make)
     assert not np.allclose(recent.free_throw, own.free_throw)
+
+
+def test_court_time_is_remembered_by_its_own_half_life_and_not_by_usages():
+    # The star's last three games before this one were nine minutes each.
+    cut = BOX["game_id"].isin([game_id(number) for number in range(GAMES - 4, GAMES - 1)])
+    box = BOX.assign(seconds=BOX["seconds"].where(~(cut & (BOX["player"] == STAR)), 135.0))
+    history = load_history(box, LOG)
+    roster = past_roster(history, LAST)
+
+    own = build_inputs(league(history), LAST, roster)
+    recent, by_usage = (
+        build_inputs(league(history, half_life=OWN["half_life"] | {family: 1.5}), LAST, roster)
+        for family in ("seconds", "usage")
+    )
+
+    star = own.players.index(player_name("HOM", 0))
+    assert recent.seconds[star] < own.seconds[star] - 600
+    assert np.allclose(recent.usage, own.usage) and np.array_equal(recent.make, own.make)
+    # Usage's half-life moves his usage and none of his court time.
+    assert np.allclose(by_usage.seconds, own.seconds)
+    assert by_usage.usage[star] != pytest.approx(own.usage[star], rel=1e-3)
 
 
 def test_a_player_who_stayed_with_his_team_is_aged_by_no_change_of_one():
@@ -669,7 +691,7 @@ def test_the_usage_clock_is_searched_a_setting_at_a_time_and_court_time_foretold
     league_rates = baselines(HISTORY)
     since = game_date(SEASON_GAMES[0])
     searches, clocks, sums_asked, errors, court = [], [], [], [], []
-    found = iter([6.0, 6.0, 6.0, 10.0, 5.0])
+    found = iter([6.0, 6.0, 6.0, 3.0, 10.0, 5.0])
 
     def choosing(options, fits_at):
         by_option = {option: fits_at(option) for option in options}
@@ -698,12 +720,18 @@ def test_the_usage_clock_is_searched_a_setting_at_a_time_and_court_time_foretold
 
     pulls = priors.fit_pulls(HISTORY, league_rates, since, REGULATION)
 
-    # Skill, team and the usage half-life over the half-lives; then what a new season is
-    # worth at that half-life, then a new team at both.
-    assert [options for options, _ in searches] == [priors.HALF_LIVES] * 3 + [
+    # Skill, team, usage and court time each over the half-lives; then what a new season is
+    # worth to the clock the last two are read on, then a new team.
+    assert [options for options, _ in searches] == [priors.HALF_LIVES] * 4 + [
         priors.STALE_GAMES
     ] * 2
-    assert pulls["half_life"] == {"skill": 6.0, "team": 6.0, "usage": 6.0}
+    assert pulls["half_life"] == {"skill": 6.0, "team": 6.0, "usage": 6.0, "seconds": 3.0}
+    assert [set(fits) for _, fits in searches[2:]] == [
+        {"usage"},
+        {"seconds"},
+        {"usage", "seconds"},
+        {"usage", "seconds"},
+    ]
     assert pulls["stale"] == {"new_season": 10.0, "new_team": 5.0}
     stale = [games for games in priors.STALE_GAMES if games]
     assert set(clocks) == {
@@ -724,7 +752,7 @@ def test_the_usage_clock_is_searched_a_setting_at_a_time_and_court_time_foretold
     (usual, played, _), everyone = court[0], pd.Series(True, rows.index)
     assert played["game_date"].min() == since
 
-    def foretold(new_season: float, new_team: float, half_life: float = 6.0) -> pd.DataFrame:
+    def foretold(new_season: float, new_team: float, half_life: float = 3.0) -> pd.DataFrame:
         clock = shared.game_clock(rows, "player id", everyone, new_season, new_team)
         return shared.decayed_before(rows, "player id", half_life, clock)[scored]
 
@@ -735,6 +763,26 @@ def test_the_usage_clock_is_searched_a_setting_at_a_time_and_court_time_foretold
 
     assert np.allclose(usual, usual_at(foretold(10.0, 5.0), usage["seconds"][0]))
     assert not np.allclose(usual, usual_at(foretold(0.0, 0.0), usage["seconds"][0]))
+    assert not np.allclose(usual, usual_at(foretold(10.0, 5.0, 6.0), usage["seconds"][0]))
+
+    # On the clock each is searched at its own half-life, and never at the other's.
+    def seconds_missed(before: pd.DataFrame) -> float:
+        return ((players.loc[scored, "regulation seconds"] - usual_at(before, 3.0)) ** 2).sum()
+
+    def usage_missed(before: pd.DataFrame) -> float:
+        role = roles(players.loc[scored, "position"], before, league_rates)
+        return shared.pull_error(
+            expected_of_players(before, role, league_rates),
+            expected_of_players(rows[scored], role, league_rates),
+            pull(PLAYER_RATES, "usage"),
+            3.0,
+        )
+
+    for missed, own, others in ((seconds_missed, 3.0, 6.0), (usage_missed, 6.0, 3.0)):
+        assert any(error == pytest.approx(missed(foretold(10.0, 5.0, own))) for error in errors)
+        assert not any(
+            error == pytest.approx(missed(foretold(10.0, 5.0, others))) for error in errors
+        )
     # Its prior is the one whose squared misses of a night's court time sum to the least.
     first = foretold(0.0, 0.0, priors.HALF_LIVES[0])
     missed = players.loc[scored, "regulation seconds"] - usual_at(first, 3.0)
@@ -780,7 +828,7 @@ def test_the_pulls_name_every_rate_and_foretell_only_the_games_from_the_date_giv
     pulls = priors.fit_pulls(HISTORY, rates, since, REGULATION)
 
     assert set(pulls) == {"half_life", "prior", "stale", "minutes_spread", "minutes_stretch"}
-    assert set(pulls["half_life"]) == {"usage", "skill", "team"}
+    assert set(pulls["half_life"]) == {"usage", "seconds", "skill", "team"}
     assert set(pulls["half_life"].values()) <= set(priors.HALF_LIVES)
     assert set(pulls["prior"]) == {*PLAYER_RATES, *TEAM_RATES, "seconds"}
     assert all(PRIOR_RANGE[0] <= prior <= PRIOR_RANGE[1] for prior in pulls["prior"].values())
