@@ -220,6 +220,36 @@ def test_a_teams_court_shares_sum_to_five_whoever_sits(inputs):
     assert not share[~active].any() and (share < 1).all()
 
 
+def test_the_widest_nights_still_leave_each_team_five_on_the_court(inputs):
+    wide = _with_table(inputs, minutes_spread=np.full(TIERS, 1.5, dtype=np.float32))
+    rng = np.random.default_rng(0)
+    active = rng.random((50_000, 2 * TEAM_SIZE)) < 0.6
+    active[:, [OTHER, TEAM_SIZE + OTHER]] = True
+    active[:, :5] = active[:, TEAM_SIZE : TEAM_SIZE + 5] = True
+
+    share = court_shares(wide, active, rng.standard_normal(active.shape))
+
+    # A lift that took its whole step at once would throw some of these past the game and
+    # back, and leave them there.
+    assert share[:, AWAY].sum(axis=1) == pytest.approx(pl.ON_COURT, abs=0.01)
+    assert share[:, HOME].sum(axis=1) == pytest.approx(pl.ON_COURT, abs=0.01)
+
+
+def test_a_short_team_lifts_each_player_by_his_tiers_stretch(inputs):
+    flat = _with_table(inputs, minutes_spread=np.zeros(TIERS, dtype=np.float32))
+    active = np.ones((1, 2 * TEAM_SIZE), dtype=bool)
+    active[0, STAR] = False
+
+    share = court_shares(flat, active, np.zeros(active.shape))[0]
+
+    usual = inputs.seconds / RULES.regulation_seconds
+    moved = np.log(share / (1 - share)) - np.log(usual / (1 - usual))
+    stretch = inputs.tables.minutes_stretch[inputs.tier]
+    assert inputs.tier[SIXTH] != inputs.tier[DEEP]
+    assert moved[SIXTH] / moved[DEEP] == pytest.approx(stretch[SIXTH] / stretch[DEEP], rel=1e-4)
+    assert moved[SIXTH] > 0.1
+
+
 def test_a_players_nights_average_his_usual_share_however_wide_they_spread(inputs):
     wide = _with_table(inputs, minutes_spread=np.array([1.5, 1.5, 0.9, 0.5, 0.4, 0.4]))
     rng = np.random.default_rng(5)

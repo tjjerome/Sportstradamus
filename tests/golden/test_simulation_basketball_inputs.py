@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 from scipy.special import expit, logit
 
+from sportstradamus.simulation import rates as shared
 from sportstradamus.simulation.basketball import priors
 from sportstradamus.simulation.basketball.history import (
     PLAYER_RATES,
@@ -19,7 +20,12 @@ from sportstradamus.simulation.basketball.history import (
     past_roster,
     tiers,
 )
-from sportstradamus.simulation.basketball.inputs import OTHER_SECONDS, League, build_inputs
+from sportstradamus.simulation.basketball.inputs import (
+    COUNTS,
+    OTHER_SECONDS,
+    League,
+    build_inputs,
+)
 from sportstradamus.simulation.basketball.plays import ON_COURT, RULES
 from sportstradamus.simulation.basketball.tables import compile_tables
 from sportstradamus.simulation.inputs import Game
@@ -138,6 +144,42 @@ def test_an_overtime_game_is_scaled_to_regulation_and_its_early_seconds_left_alo
     assert star["early seconds"] == pytest.approx(LISTED_MINUTES[0] * 60)
     team = history.teams.set_index(["game_id", "team"]).loc[(game_id(0), "HOM")]
     assert team["paced seconds"] == pytest.approx(53 * 60)
+    # The league's usual court time is of a regulation game too.
+    assert baselines(history)["seconds"] == pytest.approx(
+        history.players["regulation seconds"].mean()
+    )
+    assert history.players["seconds"].mean() > history.players["regulation seconds"].mean() + 1
+
+
+def test_a_player_on_only_in_the_last_period_has_no_early_seconds():
+    sixth = player_id("HOM", 5)
+    early = (BOX["game_id"] == game_id(0)) & (BOX["player"] == sixth) & (BOX["period"] < 4)
+
+    players = load_history(BOX[~early], LOG).players.set_index(["game_id", "player id"])
+
+    assert players.loc[(game_id(0), sixth), "early seconds"] == 0.0
+
+
+def test_a_players_name_and_position_are_his_latest_in_the_gamelog():
+    latest = LOG.index[LOG["PLAYER_ID"] == STAR][-1]
+    moved = LOG.copy()
+    moved.loc[latest, ["POS", "PLAYER_NAME"]] = [POSITIONS[1], "Renamed Star"]
+
+    history = load_history(BOX, moved)
+
+    assert POSITIONS[1] != POSITIONS[0]
+    assert history.positions[STAR] == POSITIONS[1] and history.names[STAR] == "Renamed Star"
+
+
+def test_the_history_is_in_the_order_its_games_were_played_whatever_their_ids():
+    renamed = {game_id(0): "zzz"}
+    box = BOX.assign(game_id=BOX["game_id"].replace(renamed))
+    log = LOG.assign(GAME_ID=LOG["GAME_ID"].replace(renamed))
+
+    history = load_history(box, log)
+
+    for frame in (history.players, history.teams):
+        assert frame["game_id"].iloc[0] == "zzz" and frame["game_date"].is_monotonic_increasing
 
 
 def test_a_night_cut_short_in_the_last_period_still_reads_whole_before_it():
@@ -333,6 +375,45 @@ def test_a_new_season_ages_a_players_usage_and_court_time_and_none_of_his_skill(
     assert np.array_equal(stale.make, fresh.make)
 
 
+def test_a_skill_is_remembered_by_its_own_half_life_and_not_by_usages():
+    roster = past_roster(HISTORY, LAST)
+    lives = {"usage": 1e9, "skill": 1.5, "team": 1e9}
+
+    own = build_inputs(league(), LAST, roster)
+    recent = build_inputs(league(half_life=lives), LAST, roster)
+
+    assert np.allclose(recent.usage, own.usage) and np.allclose(recent.seconds, own.seconds)
+    assert not np.allclose(recent.make, own.make)
+    assert not np.allclose(recent.free_throw, own.free_throw)
+
+
+def test_a_player_who_stayed_with_his_team_is_aged_by_no_change_of_one():
+    roster = past_roster(HISTORY, LAST)
+    pulled = {
+        "half_life": OWN["half_life"] | {"usage": 6.0},
+        "prior": OWN["prior"] | {"usage": 20.0},
+    }
+
+    stayed, moved = (
+        build_inputs(league(**pulled, stale={"new_season": 0.0, "new_team": games}), LAST, roster)
+        for games in (0.0, 20.0)
+    )
+
+    # Nobody of either team changed it, so what a change is worth moves nobody's usage.
+    assert np.allclose(stayed.usage, moved.usage, rtol=1e-9)
+    assert not np.allclose(stayed.usage, build_inputs(league(), LAST, roster).usage)
+
+
+def test_a_team_with_no_game_before_this_one_plays_as_the_league_does():
+    first = Game("NBA", game_id(0), game_date(0), 2025, "AWY", "HOM")
+
+    inputs = build_inputs(league(), first, past_roster(HISTORY, first))
+
+    assert inputs.pace.tolist() == [1.0, 1.0]
+    assert inputs.turnovers_forced.tolist() == inputs.trips_allowed.tolist() == [1.0, 1.0]
+    assert inputs.makes_allowed.tolist() == [[1.0, 1.0], [1.0, 1.0]]
+
+
 def test_a_game_reads_nothing_of_its_own_day_or_later():
     game = Game("NBA", game_id(12), game_date(12), 2026, "AWY", "HOM")
     roster = past_roster(HISTORY, game)
@@ -477,6 +558,96 @@ def test_court_time_floors_a_stretch_at_none_and_reads_an_empty_tier_as_the_whol
         <= max(fitted["minutes_spread"])
     )
     assert fitted["minutes_spread"][2] > 0
+
+
+def test_a_night_nobody_played_before_the_last_period_is_read_as_the_least_of_a_game():
+    planted = {0: 2.0, 1: 1.6, 2: 1.2, 3: 1.0, 4: 0.6, 5: 0.3}
+    usual, played = court_nights(planted, noise=0.2)
+    sat = played.index[tiers(usual) == 0][0]
+    played.loc[sat, "early seconds"] = 0.0
+
+    fitted = priors.court_time(usual, played, REGULATION)
+
+    assert fitted["minutes_stretch"] == pytest.approx(list(planted.values()), abs=0.3)
+    assert np.isfinite(fitted["minutes_spread"]).all()
+
+
+def test_the_usage_clock_is_searched_a_setting_at_a_time_and_court_time_foretold_at_those_found(
+    monkeypatch,
+):
+    league_rates = baselines(HISTORY)
+    since = game_date(SEASON_GAMES[0])
+    searches, clocks, sums_asked, errors, court = [], [], [], [], []
+    found = iter([6.0, 6.0, 6.0, 10.0, 5.0])
+
+    def choosing(options, fits_at):
+        by_option = {option: fits_at(option) for option in options}
+        searches.append((options, by_option[(pick := next(found))]))
+        return pick, searches[-1][1]
+
+    def clock_at(rows, entity, played, new_season, new_team):
+        clocks.append((new_season, new_team))
+        return shared.game_clock(rows, entity, played, new_season, new_team)
+
+    def sums_at(rows, entity, half_life, age=None):
+        sums_asked.append((entity, age is not None))
+        return shared.decayed_before(rows, entity, half_life, age)
+
+    def prior_of(error):
+        errors.append(error(3.0))
+        return shared.best_prior(error)
+
+    monkeypatch.setattr(priors, "best_setting", choosing)
+    monkeypatch.setattr(priors, "game_clock", clock_at)
+    monkeypatch.setattr(priors, "decayed_before", sums_at)
+    monkeypatch.setattr(priors, "best_prior", prior_of)
+    monkeypatch.setattr(
+        priors, "court_time", lambda *args: court.append(args) or {"minutes_spread": []}
+    )
+
+    pulls = priors.fit_pulls(HISTORY, league_rates, since, REGULATION)
+
+    # Skill, team and the usage half-life over the half-lives; then what a new season is
+    # worth at that half-life, then a new team at both.
+    assert [options for options, _ in searches] == [priors.HALF_LIVES] * 3 + [
+        priors.STALE_GAMES
+    ] * 2
+    assert pulls["half_life"] == {"skill": 6.0, "team": 6.0, "usage": 6.0}
+    assert pulls["stale"] == {"new_season": 10.0, "new_team": 5.0}
+    stale = [games for games in priors.STALE_GAMES if games]
+    assert set(clocks) == {
+        (0.0, 0.0),
+        *((games, 0.0) for games in stale),
+        *((10.0, games) for games in stale),
+    }
+    # A usage sum is aged by its clock, a skill's by the games alone.
+    by_clock = [aged for entity, aged in sums_asked if entity == "player id"]
+    assert sum(by_clock) == len(clocks) and by_clock.count(False) == len(priors.HALF_LIVES)
+    # Usage's prior is the one found on its own clock, and no skill's search names it.
+    skills, usage = searches[0][1], searches[-1][1]
+    assert "usage" not in skills and pulls["prior"]["usage"] == usage["usage"][0]
+    assert pulls["prior"]["seconds"] == usage["seconds"][0] != usage["usage"][0]
+    # Court time is foretold from the date on, on the clock and at the prior found.
+    players = HISTORY.players
+    rows, scored = players[["player id", "season", "team", *COUNTS]], players["game_date"] >= since
+    (usual, played, _), everyone = court[0], pd.Series(True, rows.index)
+    assert played["game_date"].min() == since
+
+    def foretold(new_season: float, new_team: float, half_life: float = 6.0) -> pd.DataFrame:
+        clock = shared.game_clock(rows, "player id", everyone, new_season, new_team)
+        return shared.decayed_before(rows, "player id", half_life, clock)[scored]
+
+    def usual_at(before: pd.DataFrame, prior: float) -> pd.Series:
+        return shared.shrunk(
+            before["regulation seconds"], before["games"], league_rates["seconds"], prior
+        )
+
+    assert np.allclose(usual, usual_at(foretold(10.0, 5.0), usage["seconds"][0]))
+    assert not np.allclose(usual, usual_at(foretold(0.0, 0.0), usage["seconds"][0]))
+    # Its prior is the one whose squared misses of a night's court time sum to the least.
+    first = foretold(0.0, 0.0, priors.HALF_LIVES[0])
+    missed = players.loc[scored, "regulation seconds"] - usual_at(first, 3.0)
+    assert any(error == pytest.approx((missed**2).sum()) for error in errors)
 
 
 def test_the_pulls_name_every_rate_and_foretell_only_the_games_from_the_date_given():

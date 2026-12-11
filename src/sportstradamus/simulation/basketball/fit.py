@@ -121,12 +121,9 @@ def fit(
     scoring = events[shot | throw]
     following = scoring.groupby("game_id")[["player"]].shift(-1)
     fouled = lone.reindex(scoring.index).groupby(scoring["game_id"]).shift(-1, fill_value=False)
-    and_one = scoring[
-        (scoring["kind"] == pbp.SHOT) & fouled & (following["player"] == scoring["player"])
-    ]
+    and_one = scoring[fouled & (following["player"] == scoring["player"])]
     swatted = events[shot | (kind == pbp.BLOCK)]
-    blocked = swatted.groupby("game_id")[["kind", "points"]].shift()[swatted["kind"] == pbp.BLOCK]
-    blocked = blocked.loc[blocked["kind"] == pbp.SHOT, "points"]
+    blocked = swatted.groupby("game_id")["points"].shift()[swatted["kind"] == pbp.BLOCK]
 
     def by_value(counted: pd.Series) -> np.ndarray:
         return np.array([(counted == 2).sum(), (counted == 3).sum()], dtype=float)
@@ -221,7 +218,8 @@ def bench_table(
     rules = RULES[league]
     last = rules.periods
     starts = np.arange(0, rules.period_seconds, BENCH_CHUNK)
-    scored = events.loc[events["period"] <= last, ["game_id", "period", "seconds_left"]].assign(
+    # An overtime's events fall past every chunk's clock, so none reads its margin off one.
+    scored = events[["game_id", "period", "seconds_left"]].assign(
         margin=(events["home_score"] - events["away_score"]).abs(),
     )
     scored["clock"] = (scored["period"] * rules.period_seconds - scored["seconds_left"]).astype(

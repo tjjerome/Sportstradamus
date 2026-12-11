@@ -238,6 +238,37 @@ def test_a_rebound_follows_a_missed_shot_or_a_missed_last_free_throw():
     assert tables["team_board"] == pytest.approx([2 / 5, 0.0])
 
 
+def third_period(*rows: dict) -> list[dict]:
+    """``GAME`` with ``rows`` played in its third period."""
+    return [*GAME[:-2], *(row | {"period": 3} for row in rows), *GAME[-2:]]
+
+
+def test_a_made_shots_free_throw_is_one_of_one():
+    # The shooter is sent for two straight after his make, as a foul away from the ball does.
+    rows = third_period(
+        shot(3, 700, 1, 2, True),
+        throw(690, 1, "1 of 2", True),
+        throw(690, 1, "2 of 2", True),
+    )
+
+    # One of four made twos was fouled for one more, where it was one of three.
+    assert fitted(rows)["and_one"].tolist() == [1 / 4, 0.0]
+    assert fitted()["and_one"].tolist() == [1 / 3, 0.0]
+
+
+def test_a_rebound_after_a_heave_follows_no_shot():
+    rows = third_period(
+        shot(3, 2, 2, 2, True),
+        event(3, 1, NOBODY, pbp.HEAVE, team="AWY"),
+        board(3, 0, NOBODY, False, team="HOM"),
+    )
+
+    tables = fitted(rows)
+
+    for name in ("team_board", "free_throw_board"):
+        assert np.array_equal(tables[name], fitted()[name]), name
+
+
 def test_a_throw_by_another_player_is_no_and_one():
     rows = [dict(row) for row in GAME]
     rows[6] = throw(690, 13, "1 of 1", True)
@@ -298,6 +329,8 @@ def test_the_bench_table_reads_the_last_periods_court_share_by_margin_and_tier()
             stint("close", DEEP, 4, 720, 690),
             stint("rout", STAR, 4, 720, 540),
             stint("rout", DEEP, 4, 540, 0),
+            # An overtime's court time is no part of the last period's.
+            stint("rout", STAR, 5, 300, 0),
         ]
     ).astype(pbp.STINT_DTYPES)
 
