@@ -40,7 +40,7 @@ class Pregame:
         usage: (games, players) each player's weight among the five on the court when one of
             them ends a play.
         form: (games, 2) odds on each team's shots.
-        pace: (games, 2) scale on the seconds each team's plays take.
+        pace: (games,) scale on the seconds a play takes.
         tilt: (games, 2) each team's form above its strength, as a strength shift weighs it
             (``GameDraws.tilt``).
     """
@@ -61,14 +61,14 @@ def draw_pregame(inputs: BasketballInputs, n_sims: int, rng: np.random.Generator
     )
     lean = rng.gamma(USAGE_SHAPE, 1 / USAGE_SHAPE, (n_sims, n_players))
     luck = rng.standard_normal((n_sims, 2))
-    tempo = np.exp(PACE_SD * rng.standard_normal((n_sims, 1)))
+    tempo = np.exp(PACE_SD * rng.standard_normal(n_sims))
     night = rng.standard_normal((n_sims, n_players))
     return Pregame(
         active=active,
         share=court_shares(inputs, active, night).astype(np.float32),
         usage=(inputs.usage * lean).astype(np.float32),
         form=np.exp(inputs.strength + FORM_SD * luck).astype(np.float32),
-        pace=(tempo * inputs.pace * inputs.pace_allowed[::-1]).astype(np.float32),
+        pace=(tempo * inputs.pace.prod()).astype(np.float32),
         # Strength reaches a game through its form alone, and a normal draw ``luck`` spreads
         # above its mean is exp(shift * luck / spread) times as likely at a mean ``shift`` higher.
         tilt=(luck / FORM_SD).astype(np.float32),

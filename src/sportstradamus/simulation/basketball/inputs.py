@@ -1,11 +1,41 @@
-"""One basketball game as the engine reads it."""
+"""One basketball game as the engine reads it, built from what its players and teams have done."""
 
 from dataclasses import dataclass
 
 import numpy as np
+import pandas as pd
 
-from sportstradamus.simulation.basketball.plays import Rules
+from sportstradamus.simulation import anchor
+from sportstradamus.simulation.basketball.history import (
+    PLAYER_RATES,
+    TEAM_RATES,
+    History,
+    expected_of_players,
+    expected_of_teams,
+    pull,
+    tiers,
+)
+from sportstradamus.simulation.basketball.plays import RULES, Rules
 from sportstradamus.simulation.basketball.tables import BasketballTables
+from sportstradamus.simulation.inputs import Game
+from sportstradamus.simulation.rates import (
+    decayed_before,
+    decayed_sums,
+    game_clock,
+    multiplier,
+    shrunk,
+)
+from sportstradamus.simulation.roster import waits
+from sportstradamus.simulation.sampling import scale_odds
+
+# The counts a player's rates are read off, and his court time.
+COUNTS = sorted(
+    {column for events, tries, _ in PLAYER_RATES.values() for column in (events, tries)}
+    | {"regulation seconds", "games"}
+)
+# Seconds a team's ``other`` slot is on the court for when everyone listed plays: the gamelog
+# lists all but the last man of a blowout, so the slot stands for a minute of garbage time.
+OTHER_SECONDS = 60.0
 
 
 @dataclass(frozen=True)
@@ -43,8 +73,8 @@ class BasketballInputs:
         steal: Share of the other team's turnovers he steals while on the court.
         block: Share of its missed shots he blocks.
         foul: His weight among the five on defense when one of them fouls.
-        pace: Per team, scale on the seconds its plays take.
-        pace_allowed: Per team, the same on the plays it defends.
+        pace: Per team, scale on the seconds a play of its games takes; a game runs at the
+            two teams' together.
         turnovers_forced: Per team, its defense's scale on turnovers.
         trips_allowed: Per team, on trips to the line.
         threes_allowed: Per team, odds a shot against it is a three.
@@ -78,9 +108,136 @@ class BasketballInputs:
     block: np.ndarray
     foul: np.ndarray
     pace: np.ndarray
-    pace_allowed: np.ndarray
     turnovers_forced: np.ndarray
     trips_allowed: np.ndarray
     threes_allowed: np.ndarray
     makes_allowed: np.ndarray
     strength: np.ndarray
+
+
+@dataclass(frozen=True)
+class League:
+    """What every game's inputs are built from.
+
+    Attributes:
+        history: The games stored.
+        tables: The league tables.
+        rates: The league's rates (``history.baselines``), what ``priors.fit_pulls`` read off
+            its games (the ``half_life`` and ``prior`` of every rate, and ``stale``),
+            ``play_share`` (``roster.listed``'s), and ``home_edge``: the strength shift a
+            home team plays at, the away team at its negative (``anchor.fit_edge``).
+    """
+
+    history: History
+    tables: BasketballTables
+    rates: dict
+
+
+def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> BasketballInputs:
+    """A game's inputs from what its players and teams did before its date.
+
+    Args:
+        league: The league.
+        game: The game.
+        roster: One row per listed player (``history.past_roster``): ``player id``,
+            ``name``, ``position`` (one the baselines hold), ``side`` (0 away, 1 home),
+            ``play_chance``, ``promoted_chance`` and ``ahead`` (``roster.listed``).
+
+    Returns:
+        The inputs at the home edge alone.
+    """
+    history, rates = league.history, league.rates
+    half_life, prior = rates["half_life"], rates["prior"]
+    sides = (game.away, game.home)
+    # Each team's ``other`` slot is one more listed player nobody has seen, who always plays.
+    others = pd.DataFrame(
+        {
+            "player id": [-1, -2],
+            "name": [f"{team} other" for team in sides],
+            "position": "other",
+            "side": [0, 1],
+            "play_chance": 1.0,
+            "promoted_chance": 1.0,
+            "ahead": [(), ()],
+        }
+    )
+    listed = pd.concat([roster, others]).sort_values("side", kind="stable", ignore_index=True)
+    players = _rated_players(history, rates, game, listed)
+    other = players["player id"] < 0
+    players.loc[other, "seconds"] = max(rates["other_seconds"], OTHER_SECONDS)
+    before = history.teams[history.teams["game_date"] < game.date]
+    sums = decayed_sums(before[before["team"].isin(sides)], "team", half_life["team"])
+    sums = expected_of_teams(sums.reindex(sides).fillna(0.0), rates)
+    team = {
+        name: multiplier(sums, pull(TEAM_RATES, name), prior[name]).to_numpy(float)
+        for name in TEAM_RATES
+    }
+    of_player = {
+        name: players[name].to_numpy(float)
+        for name in PLAYER_RATES
+        if name not in ("make_two", "make_three")
+    }
+    return BasketballInputs(
+        league=game.league,
+        tables=league.tables,
+        rules=RULES[game.league],
+        teams=sides,
+        players=tuple(players["name"]),
+        team=players["side"].to_numpy(),
+        other=np.flatnonzero(other),
+        play_chance=players["play_chance"].to_numpy(float),
+        promoted_chance=players["promoted_chance"].to_numpy(float),
+        ahead=waits(players),
+        seconds=players["seconds"].to_numpy(float),
+        tier=tiers(players["seconds"]),
+        make=players[["make_two", "make_three"]].to_numpy(float),
+        **of_player,
+        pace=1 / team["pace"],
+        turnovers_forced=team["turnovers_forced"],
+        trips_allowed=team["trips_allowed"],
+        threes_allowed=team["threes_allowed"],
+        makes_allowed=np.column_stack([team["twos_made_allowed"], team["threes_made_allowed"]]),
+        strength=rates["home_edge"] * anchor.EDGE_BY_TEAM,
+    )
+
+
+def _rated_players(history: History, rates: dict, game: Game, listed: pd.DataFrame) -> pd.DataFrame:
+    """``listed`` with each player's rates and usual court seconds as of ``game``'s date."""
+    half_life, prior = rates["half_life"], rates["prior"]
+    players = history.players
+    theirs = players.loc[
+        (players["game_date"] < game.date) & players["player id"].isin(listed["player id"]),
+        ["player id", "season", "team", *COUNTS],
+    ]
+    # The game itself as one more row per listed player, all zeros: the sums it finds before
+    # it are what he brings to the game.
+    ahead = pd.DataFrame(0.0, listed.index, COUNTS).assign(
+        **{
+            "player id": listed["player id"],
+            "team": np.take((game.away, game.home), listed["side"]),
+        },
+        season=game.season,
+    )
+    rows = pd.concat([theirs, ahead], ignore_index=True)
+    played = pd.Series(rows.index < len(theirs))
+    clock = game_clock(rows, "player id", played, **rates["stale"])
+    position = listed["position"]
+    usage, skill = (
+        expected_of_players(sums[~played].set_axis(listed.index), position, rates)
+        for sums in (
+            decayed_before(rows, "player id", half_life["usage"], clock),
+            decayed_before(rows, "player id", half_life["skill"]),
+        )
+    )
+    rated = {}
+    for name, (_, _, odds) in PLAYER_RATES.items():
+        sums = usage if name == "usage" else skill
+        beside = multiplier(sums, pull(PLAYER_RATES, name), prior[name])
+        base = position.map(rates["rate"][name])
+        rated[name] = scale_odds(base, beside) if odds else base * beside
+    return listed.assign(
+        **rated,
+        seconds=shrunk(
+            usage["regulation seconds"], usage["games"], rates["seconds"], prior["seconds"]
+        ),
+    )

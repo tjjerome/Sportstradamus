@@ -183,9 +183,7 @@ def _play(
     guard = np.ascontiguousarray(live.court[row, defense].T)
 
     seconds = draw_values(tables.seconds, live.second.astype(np.intp), uniform[:, pl.U_CLOCK])
-    seconds = np.maximum(
-        round_randomly(seconds * pregame.pace[game, offense], uniform[:, pl.U_ROUND]), 1
-    )
+    seconds = np.maximum(round_randomly(seconds * pregame.pace[game], uniform[:, pl.U_ROUND]), 1)
     # A play the period's end would cut short is made as often as its seconds fit what is
     # left: teams hurry a last shot, and without it each period would come up half a play short.
     played = uniform[:, pl.U_BUZZER] * seconds < live.left

@@ -69,7 +69,6 @@ def game_inputs() -> BasketballInputs:
         block=0.02 * each,
         foul=each,
         pace=np.ones(2),
-        pace_allowed=np.ones(2),
         turnovers_forced=np.ones(2),
         trips_allowed=np.ones(2),
         threes_allowed=np.ones(2),
