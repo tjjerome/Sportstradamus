@@ -5,9 +5,9 @@
 > seasons ([simulation.md](../simulation.md) §8.2); on `devel` since 2026-12-04 with Stage 2's
 > player half: the board's Projection and the detail dialog's Model tab pool the simulated
 > values ([three-pillars.md](three-pillars.md) §4.1), and Lab Diagnostics grades the pillars
-> (§4.2).
-> Next: the Games page's simulated lines (the rest of Stage 2) beside the NBA engine, then the
-> NHL, MLB and WNBA engines.
+> (§4.2). Stage 2's game half is built too: the Games page and a line's detail dialog read a
+> game's simulated lines.
+> Next: the NBA engine, then the NHL, MLB and WNBA engines.
 
 ## 1. Mission
 
@@ -98,28 +98,33 @@ numbers improve or hold. Each league adds its read to simulation.md §8 in the N
 
 ### Stage 2: dashboard panels
 
-Its own module; it can run beside stage 3 as one subagent. Read
-[DESIGN.md](../../DESIGN.md) first.
+Built. Read [DESIGN.md](../../DESIGN.md) before changing a panel.
 
-The player half is built: `prophecize` writes the simulated values of the board's
-player-markets to `data/runtime/current_sim_legs.parquet`, and the detail dialog's Model tab
-pools them into the fit's distribution beside the model's and the books'
-([three-pillars.md](three-pillars.md) §4.1). It supersedes the Simulation tab and the `sim`
-payload in `current_offer_details.parquet` this stage first planned. Open:
-
-- `prophecize` writes `data/runtime/current_sim_games.parquet` through `prediction/persist.py`:
-  one row a simulated game, with projected scores, win chance, quantiles and a small
-  histogram of spread and total, full game and first segment, and the book totals used.
-- Games page (`dashboard/components/game_lines.py`): a game with a simulation row shows its
-  simulated lines (scores, win chance, spread and total beside the book's, first segment) in
-  place of the "Game lines — coming" scar. A game without one keeps the scar, so each league
-  flips the night its engine serves.
-- Deep dive (`dashboard/components/deep_dive.py`): a line's "Game simulation — coming" scar
-  gives way to the game's simulated distribution where the snapshot holds the game.
-- The dashboard reads parquet only and never imports `simulation`
-  (`tests/golden/test_dashboard_no_archive_lock.py`, `test_design_tokens.py`). The rows come
-  from the run's simulated games: keep each game's `Simulated` in the run's cache
-  (`simulation._Run`), which §6 item 5 needs anyway, and hand the snapshot rows to `persist`.
+- The player half: `prophecize` writes the simulated values of the board's player-markets to
+  `data/runtime/current_sim_legs.parquet`, and the detail dialog's Model tab pools them into
+  the fit's distribution beside the model's and the books'
+  ([three-pillars.md](three-pillars.md) §4.1). It supersedes the Simulation tab and the `sim`
+  payload in `current_offer_details.parquet` this stage first planned.
+- The game half's file: `prophecize` writes `simulation.games`, the run's simulated games, to
+  `data/runtime/current_sim_games.parquet` (`persist.write_current_sim_games`): one row a
+  game, as `simulation/snapshot.py` lays it out.
+- Games page (`dashboard/components/game_lines.py`): a game with a row shows its simulated
+  lines, full game and first segment: mean scores beside the books' team totals, the home
+  team's win chance, the tie chance where one can happen, the even total and the home team's
+  spread at the mean margin. They stand above the app's own line cards once those are priced.
+  A game with neither keeps the "Game lines — coming" scar, so each league flips the night
+  its engine serves.
+- Deep dive (`dashboard/components/deep_dive_model.render_line_simulation`): a line whose
+  game has a row draws its distribution over the simulated scores with the app's line marked:
+  a game total, a team total, a spread as the margin of the team the bet backs, and the
+  NFL's first-half forms of each. The labels it knows are Underdog's (`_FULL_GAME_LINES`,
+  `_FIRST_SEGMENT_LINES`), and a league's first segment goes by its own slugs: add them with
+  its engine. A moneyline, a quarter or a team's yards keeps the "Game simulation — coming"
+  scar, as does a line whose game has no row.
+- The dashboard reads parquet only, and none of its modules imports `simulation`
+  (`tests/golden/test_dashboard_no_archive_lock.py`). Its process still loads the package
+  once: Lab Training imports `training.graduation`, and the `training` package imports
+  `meditate`, which refits the simulation.
 
 ### Stage 3: NBA
 

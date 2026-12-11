@@ -30,6 +30,7 @@ from sportstradamus.helpers.io import (
     CURRENT_OFFERS_PATH,
     CURRENT_PAIR_MODIFIERS_PATH,
     CURRENT_PARLAYS_PATH,
+    CURRENT_SIM_GAMES_PATH,
     CURRENT_SIM_LEGS_PATH,
     HISTORY_PATH,
     LINE_MOVEMENT_COLS,
@@ -43,6 +44,7 @@ from sportstradamus.helpers.io import (
     PLAY_RECORD_PATH,
     PROFIT_SIM_SUMMARY_PATH,
     SIM_FITS_PATH,
+    SIM_GAME_KEYS,
     SIM_HEALTH_PATH,
     USER_SLIPS_PATH,
     parlay_hist_mtime,
@@ -545,6 +547,26 @@ def load_current_sim_legs() -> pd.DataFrame:
     the fit's distribution. Empty when the sidecar is absent.
     """
     return _load_current_sim_legs_cached(CURRENT_SIM_LEGS_PATH, _mtime(CURRENT_SIM_LEGS_PATH))
+
+
+@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading simulated games...")
+def _load_current_sim_games_cached(path: Path, mtime: float) -> pd.DataFrame:
+    games = read_parquet_safe(path)
+    # An absent sidecar has no columns, and a page finds its game on the keys.
+    return games if games.columns.size else games.reindex(columns=SIM_GAME_KEYS)
+
+
+def load_current_sim_games() -> pd.DataFrame:
+    """Each simulated game's scores and game lines from the latest ``prophecize`` snapshot.
+
+    One row per ``SIM_GAME_KEYS`` (``League, Date, Game``): the teams, the books' team totals
+    the games were weighed to, and for the full game and the first segment (``First ...``) the
+    mean scores, the home side's win chance, the tie chance, the even-money ``Total`` and each
+    line's simulated ``Values`` with their ``Mass`` (``Total``, ``Spread``, the home score less
+    the away score, ``Away`` and ``Home``). No rows, on the keys alone, when the sidecar is
+    absent.
+    """
+    return _load_current_sim_games_cached(CURRENT_SIM_GAMES_PATH, _mtime(CURRENT_SIM_GAMES_PATH))
 
 
 @st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner=False)

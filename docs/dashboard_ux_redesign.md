@@ -66,7 +66,7 @@ into **Games** and the Pick'em tab retired, both owner-approved during the build
 |---|---|---|
 | **Tonight** (home) | "What's on tonight?" | Nebula game cards: matchup, tip-off urgency, the story engine's `game_headline` (the lead story's, quoted, with no side mark), the game's top EV, the game's pick count. Cards sort urgent first, then by the star prominence of the game's picks (per-league normalized), then pick count, then tip-off. Click → Games. |
 | **Board** | Cross-game shopping | Every offer in the Obsidian AG Grid (phone: card list), ranked by EV: `Move` line-movement spark, `Projection` (the median of the player-market's one fit distribution, in the line's units: [handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1), Win % and EV (the fit), Consensus Edge; prophecy lenses (Picks, the default / All / Tonight / Sharp edges / Longshots / Contrarian / Consensus) and a Markets control beside them (All / Players / Teams); the picks' record per league and kind; "+ slip" per row; detail dialog. |
-| **Games** | One matchup, fully told — and the slip editor | Platform + game picker → Total / Spread / Shape hero, the game's lines (or their scar), the story menu (≤ 5 stories × Bankroll Builder / Shoot the Moon; opens on the slate's lead story, each labelled "Over-led · " / "Under-led · "), the constellation (click or tap stars to build; deeper / wider lenses; hover card with last five + movement), satellite and disliked-leg pickers, legs panel, Lock it in. |
+| **Games** | One matchup, fully told — and the slip editor | Platform + game picker → Total / Spread / Shape hero, the game's simulated lines and the app's own lines (or their scar), the story menu (≤ 5 stories × Bankroll Builder / Shoot the Moon; opens on the slate's lead story, each labelled "Over-led · " / "Under-led · "), the constellation (click or tap stars to build; deeper / wider lenses; hover card with last five + movement), satellite and disliked-leg pickers, legs panel, Lock it in. |
 | **Receipts** | Prove it | Every number prices posted sides at the platform payout (`realized.settled_offers`), a prop whose line moved counted once for games from 2026-10-09. Hero: the model's recommended legs (edge ≥ 5% at the payout, payout ≤ 2.5×) — ROI / hit / model read / breakeven / avg payout / record — over an all-posted context row. Skeptic checks: CLV beat rate, Brier vs book, worst month (losers shown, never hidden). Realized-by-side panel (league / platform / cell / quote splits, edge captured), reliability panel by cohort, rolling accuracy against breakeven, precomputed strategy-sim grid + live Customize, **your slips** graded nightly. |
 | **Model Lab** (Diagnostics · EV Fit · Correlations · Training · Modifiers) | How the sausage is made | Per-cell health (model_stats + live metrics + lifecycle), calibration/diagnostics with each pillar graded against the app's price (`pillar_scores`), the fit behind EV and every play's record (EV Fit), correlation heatmap from `corr_market_summary`, gate matrix, the modifier reconciler; deep-link target from every "market trust" line. |
 
@@ -164,8 +164,11 @@ brief's current phase.
   reservation, compounded payout); correlation-aware combo EV appears only once the pair
   table carries line cells (three-pillars §6.7); cash-out is not valued (dfs-products §4).
 - Evidence chain for a game line: the header, the case, the context strip and the Movement
-  tab; the simulation's distribution takes the projected distribution's place when it lands
-  (scar, §8); the player-model tabs never open on a line.
+  tab, under the line's distribution over its game's simulated scores (a total, a spread as
+  the backed team's margin, a team total, and their first-segment forms), with the app's line
+  marked. A line whose game is not in `current_sim_games`, or which the simulated scores do
+  not hold (a moneyline, a quarter), wears the scar (§8); the player-model tabs never open on
+  a line.
 
 **Alt-line markers** (Board + rail + Receipts):
 - Alt-line flag chip on any offer row whose `Alt Line` is true (flag already stamped
@@ -247,6 +250,7 @@ Owned by the pipeline (canonical detail in code; this table is the UI's reading 
 | `data/runtime/live_metrics_per_market.parquet` | existing, newly wired | market-trust lines, Model Lab |
 | `data/runtime/current_line_movement.parquet` (per-offer posted + fair line history) | new file (written by `prophecize`) | Board `Move` column, deep-dive Movement tab, Games hover card |
 | `Market Level` (player / team / matchup / game), `Sim Prob`, `Sim Mean`, the pillars' shares, `Offer Fit Prob`, `Fit Mean` and `Fit Median` in `current_offers`; `data/runtime/current_sim_legs.parquet` | columns and a new file (three-pillars; line rows arrive with its §6) | Board Markets control and Projection, Games lines, deep dive Model tab, constellation, rail |
+| `data/runtime/current_sim_games.parquet` (League, Date, Game; the teams, the books' team totals, and per segment the mean scores, win and tie chances, even total and each game line's values and weights) | new file (game-simulation; a league's rows arrive with its engine) | Games simulated lines, a line's deep dive |
 | `Alt Line` flag column in `current_offers` | later stage (dfs-products stage 2c; `persist.py` `_OFFER_KEEP_COLS`) | §5b alt markers, Receipts split |
 | ladder entry/rung columns (new snapshot artifact) | later stage (dfs-products stage 3) | §5b Ladders views, Receipts per-rung grading |
 
@@ -260,9 +264,10 @@ the ambient-image slots (owner-sourced files, [art_assets.md](art_assets.md)), t
 card's player headshots (§6), and the rail's pairing rules (§4).
 
 1. Game lines ([handoffs/three-pillars.md](handoffs/three-pillars.md) §6.9): the Board's
-   "◈ Game lines — coming" (Markets on Teams), the Games page's game-lines panel, "◈ Team stars —
-   coming" under the constellation and the deep dive's "◈ Game simulation — coming"; each flips
-   when line rows (or `Sim Prob`) exist.
+   "◈ Game lines — coming" (Markets on Teams) and "◈ Team stars — coming" under the
+   constellation flip when line rows exist. The Games page's game-lines panel and the deep
+   dive's "◈ Game simulation — coming" are filled for a simulated league's games from
+   `current_sim_games` (the NFL's); another league's wear the scar until its engine serves.
 2. Team marks — skipped by the owner, colours only ([art_assets.md](art_assets.md)).
 3. Optional free-LLM prose rewriter seam — documented only; templates are the contract.
 4. Ladders views (§5b) — flip on the ladder snapshot artifact (dfs-products stage 3).

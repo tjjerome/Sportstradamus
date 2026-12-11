@@ -9,11 +9,16 @@ from __future__ import annotations
 
 import importlib
 
+import numpy as np
 import pandas as pd
+import pytest
 import streamlit as st
 
 from sportstradamus.dashboard.legs import record_line
-from sportstradamus.helpers.io import SIM_LEG_KEYS
+from sportstradamus.helpers.io import SIM_GAME_KEYS, SIM_LEG_KEYS
+from sportstradamus.prediction import persist
+from sportstradamus.simulation import snapshot
+from tests.golden.sim_game_rows import sim_games
 
 # The fit distribution's columns the scoring job stamps: its mean and median, each offer's own
 # fitted chance it is tilted to, the pillars' shares, the simulation's mean and the columns that
@@ -136,6 +141,46 @@ def test_sim_legs_loader_reads_no_legs_before_a_run_writes_them(monkeypatch, tmp
     monkeypatch.setattr(data_module, "CURRENT_SIM_LEGS_PATH", tmp_path / "current_sim_legs.parquet")
     st.cache_data.clear()
     assert data_module.load_current_sim_legs().empty
+
+
+@pytest.fixture
+def sim_games_file(monkeypatch, tmp_path):
+    """The dashboard's loaders, reading the sidecar where the scoring run's writer puts it."""
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    path = tmp_path / "current_sim_games.parquet"
+    monkeypatch.setattr(persist, "CURRENT_SIM_GAMES_PATH", path)
+    monkeypatch.setattr(data_module, "CURRENT_SIM_GAMES_PATH", path)
+    st.cache_data.clear()
+    return data_module
+
+
+def test_a_runs_simulated_games_reach_the_dashboard_with_each_lines_values_and_mass(
+    sim_games_file,
+):
+    written = sim_games("NFL", book=(np.nan, np.nan))
+
+    persist.write_current_sim_games(written)
+
+    (game,) = written.to_dict("records")
+    (read,) = sim_games_file.load_current_sim_games().to_dict("records")
+    assert list(read) == snapshot.COLUMNS
+    for column in snapshot.COLUMNS:
+        np.testing.assert_array_equal(read[column], game[column])
+    assert read["First Spread Values"].tolist() == [-3, 0, 6]
+
+
+def test_a_run_that_simulated_no_game_writes_the_sidecars_columns_alone(sim_games_file, tmp_path):
+    persist.write_current_sim_games(snapshot.game_rows({}))
+
+    written = pd.read_parquet(tmp_path / "current_sim_games.parquet")
+    assert written.empty and written.columns.tolist() == snapshot.COLUMNS
+    assert sim_games_file.load_current_sim_games().empty
+
+
+def test_sim_games_loader_reads_no_game_on_its_keys_before_a_run_writes_them(sim_games_file):
+    games = sim_games_file.load_current_sim_games()
+
+    assert games.empty and games.columns.tolist() == SIM_GAME_KEYS
 
 
 def test_pillar_loaders_read_the_nightly_scores_and_calibration(monkeypatch, tmp_path):

@@ -11,14 +11,22 @@ This regression has bitten production twice already (first when
 the ``prediction/*`` modules did the same). The defensive proxy lives in
 ``helpers/archive.py`` as ``LazyArchive``; this test pins the rule so a
 future refactor cannot silently regress.
+
+A second test pins the dashboard's other boundary: none of its modules imports
+``sportstradamus.simulation``. The engines belong to the scoring and nightly
+jobs, and the dashboard reads what they leave in the ``current_sim_legs`` and
+``current_sim_games`` snapshots.
 """
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import importlib
+import importlib.util
 import pkgutil
 import sys
+from pathlib import Path
 from types import ModuleType
 
 import pandas as pd
@@ -169,3 +177,32 @@ def test_dashboard_imports_do_not_construct_archive(tmp_path, monkeypatch) -> No
         _restore_modules(removed_modules)
         _reset_archive_singleton()
         monkeypatch.delenv("SPORTSTRADAMUS_ARCHIVE_DB", raising=False)
+
+
+def test_no_dashboard_module_imports_the_simulation() -> None:
+    """No module under ``dashboard/`` names ``sportstradamus.simulation`` in an import.
+
+    Read off each module's source, so an import inside a function counts. The
+    walk above cannot pin this: the Training page loads the ``training``
+    package, whose ``meditate`` command imports the simulation it refits.
+    """
+    simulation = "sportstradamus.simulation"
+    importers = set()
+    for name in _discover_dashboard_modules():
+        source = Path(importlib.util.find_spec(name).origin).read_text()
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.Import):
+                imported = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                imported = [f"{node.module}.{alias.name}" for alias in node.names]
+            else:
+                continue
+            if any(f"{module}.".startswith(f"{simulation}.") for module in imported):
+                importers.add(name)
+
+    assert not importers, (
+        f"{sorted(importers)} import {simulation}. The dashboard reads the "
+        "simulation's output from the parquet snapshots prophecize writes "
+        "(current_sim_legs, current_sim_games): add what the page needs to a "
+        "snapshot instead."
+    )

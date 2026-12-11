@@ -24,6 +24,7 @@ from sportstradamus.helpers.io import (
     CURRENT_OFFERS_PATH,
     CURRENT_PAIR_MODIFIERS_PATH,
     CURRENT_PARLAYS_PATH,
+    CURRENT_SIM_GAMES_PATH,
     CURRENT_SIM_LEGS_PATH,
     PAIR_MODIFIER_COLS,
     SIM_LEG_KEYS,
@@ -172,6 +173,15 @@ def write_current_sim_legs(legs: pd.DataFrame, offers: pd.DataFrame) -> None:
     posted = pd.MultiIndex.from_frame(offers.reindex(columns=SIM_LEG_KEYS))
     kept = legs[pd.MultiIndex.from_frame(legs[SIM_LEG_KEYS]).isin(posted)]
     _atomic_write_parquet(kept[[*SIM_LEG_KEYS, "Values", "Mass"]], CURRENT_SIM_LEGS_PATH)
+
+
+def write_current_sim_games(games: pd.DataFrame) -> None:
+    """Write the run's simulated games atomically, one row a game.
+
+    ``games`` is the run's ``simulation.games``, column-stable when the run simulated none, so
+    a header-only sidecar still writes. The dashboard reads a game's simulated lines off it.
+    """
+    _atomic_write_parquet(games, CURRENT_SIM_GAMES_PATH)
 
 
 def write_current_game_corr(corr_rows: list[dict] | pd.DataFrame) -> None:
