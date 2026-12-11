@@ -59,12 +59,12 @@ COLS: list[str] = ["Sim Prob", "Sim Mean"]
 # ``inputs`` (a game's, as of a moment), ``as_of`` (the league with the games before a day
 # alone), ``simulate`` (the engine), ``TEAM_TOTAL_BAND`` (the team totals a book may quote
 # before a game), ``PREWARM_AHEAD`` (how far ahead of a game the boards post its players, at
-# the longest), ``BOARD_TEAMS`` (the schedule's code for a team by a board's own), ``update`` (the nightly store of the games played), ``due`` (why the weekly
-# table wants a refit, or None), ``refit`` (the weekly table), ``held_fit`` (what the table
-# held says of its fit, or None), ``stored_games`` (those the store holds, and for a league
-# played outdoors whether the weather history holds each) and ``KNOWN_STATUSES`` (the injury
-# report statuses it has been seen to read); a loaded league holds its
-# ``rates["book_weight"]``.
+# the longest), ``BOARD_TEAMS`` (the schedule's code for a team by a board's own),
+# ``update`` (the nightly store of the games played), ``due`` (why the weekly table wants a
+# refit, or None), ``refit`` (the weekly table), ``held_fit`` (what the table held says of
+# its fit, or None), ``stored_games`` (those the store holds, and for a league played
+# outdoors whether the weather history holds each) and ``KNOWN_STATUSES`` (the injury report
+# statuses it has been seen to read); a loaded league holds its ``rates["book_weight"]``.
 LEAGUES = {"NFL": football, "NBA": basketball}
 # Seconds of full simulation one scoring run may spend, both platforms' calls together. The
 # overnight pre-warm leaves a run only what the day's news changed; this caps a day when

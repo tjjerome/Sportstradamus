@@ -154,9 +154,9 @@ def _replay_game(
 def _main_lines(history: pd.DataFrame, code: str) -> pd.DataFrame:
     """The league's player main lines, in the columns a replay's posted lines carry.
 
-    ``market`` is named as the box names it, ``Team`` as the schedule names it, ``Result`` is ``Actual`` (NaN until the line is
-    graded), and ``Odds`` is the books' chance of the under (``Book Prob`` is their chance of
-    the side ``Bet`` names).
+    ``market`` is named as the box names it, ``Team`` as the schedule names it, ``Result`` is
+    ``Actual`` (NaN until the line is graded), and ``Odds`` is the books' chance of the under
+    (``Book Prob`` is their chance of the side ``Bet`` names).
     """
     mine = history[
         (history["League"] == code)
