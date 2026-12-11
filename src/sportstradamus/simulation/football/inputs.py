@@ -85,6 +85,8 @@ class FootballInputs:
         receiver_group: ``situation.RECEIVER_GROUP`` of each player.
         rusher_group: ``situation.RUSHER_GROUP`` of each player.
         play_chance: Chance each player is active.
+        promoted_chance: The same where a teammate he waits on is not (``roster.active``).
+        ahead: (players, players) whether the row's player waits on the column's.
         quarterbacks: Per team, its quarterbacks' player indices in depth order.
         target_share: Share of the team's aimed throws.
         red_zone_target_share: The same inside the 20.
@@ -119,6 +121,8 @@ class FootballInputs:
     receiver_group: np.ndarray
     rusher_group: np.ndarray
     play_chance: np.ndarray
+    promoted_chance: np.ndarray
+    ahead: np.ndarray
     quarterbacks: tuple[tuple[int, ...], tuple[int, ...]]
     target_share: np.ndarray
     red_zone_target_share: np.ndarray
@@ -171,7 +175,8 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
         game: The game.
         roster: One row per listed player (``history.past_roster``): ``player id``,
             ``name``, ``position`` (one the baselines hold), ``side`` (0 away, 1 home),
-            ``play_chance`` and ``starter`` (the quarterback expected under center).
+            ``play_chance``, ``promoted_chance``, ``ahead`` (``roster.listed``) and
+            ``starter`` (the quarterback expected under center).
 
     Returns:
         The inputs at the home edge alone, before the weather (``weather.in_weather``).
@@ -191,6 +196,10 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
         ignore_index=True,
     )
     passers = players[players["position"] == "QB"].sort_values("depth", ascending=False)
+    slot = pd.Series(players.index, players["player id"])
+    ahead = np.zeros((len(players), len(players)), dtype=bool)
+    for behind, waited_on in players["ahead"].items():
+        ahead[behind, slot[list(waited_on)]] = True
     before = history.teams[history.teams["game_date"] < game.date]
     sums = decayed_sums(before[before["team"].isin(sides)], "team", half_life["team"])
     sums = expected_of_teams(sums.reindex(sides).fillna(0.0), rates)
@@ -202,6 +211,8 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
         receiver_group=players["position"].map(sit.RECEIVER_GROUP).fillna(0).to_numpy(int),
         rusher_group=players["position"].map(sit.RUSHER_GROUP).fillna(0).to_numpy(int),
         play_chance=players["play_chance"].to_numpy(float),
+        promoted_chance=players["promoted_chance"].to_numpy(float),
+        ahead=ahead,
         quarterbacks=tuple(tuple(passers.index[passers["side"] == side]) for side in (0, 1)),
         **{name: players[name].to_numpy(float) for name in (*SHARES, *PLAYER_PULLS)},
         **{
@@ -277,5 +288,6 @@ def _rated_players(history: History, rates: dict, game: Game, roster: pd.DataFra
 
 def _blank(side: int, name: str, shares: dict[str, float]) -> pd.DataFrame:
     """One league-average row that always plays: a team's ``other`` slot, or the sink."""
-    row = {"player id": name, "name": name, "side": side, "play_chance": 1.0, "depth": 0.0}
-    return pd.DataFrame([row | dict.fromkeys(PLAYER_PULLS, 1.0) | shares])
+    row = {"player id": name, "name": name, "side": side, "depth": 0.0, "ahead": ()}
+    always = {"play_chance": 1.0, "promoted_chance": 1.0}
+    return pd.DataFrame([row | always | dict.fromkeys(PLAYER_PULLS, 1.0) | shares])

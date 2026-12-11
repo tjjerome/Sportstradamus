@@ -464,11 +464,19 @@ def test_play_shares_count_who_played_by_status_and_unlisted_by_games_since_his_
     players["game_date"] = [game_date(week) for week in players["week"]]
     players = players.sort_values("game_date", kind="stable", ignore_index=True)
     teams = players.drop(columns="player id").drop_duplicates(ignore_index=True)
-    # One regular has the larger part every week, another in the third week alone.
-    large = (players["player id"] == "plays") | (
-        (players["player id"] == "sits") & (players["week"] == 3)
+    # One regular has the larger part every week, another in the third week alone, and the
+    # doubtful one in the fourth.
+    large = (
+        (players["player id"] == "plays")
+        | ((players["player id"] == "sits") & (players["week"] == 3))
+        | ((players["player id"] == "doubtful") & (players["week"] == 4))
     )
     players["tier"] = large.astype(int)
+    # The doubtful regular's position holds two more: one in the fourth week's game beside
+    # him, and one not seen since the first. The questionable regular who plays the fifth
+    # week has the larger part at his own position, where nobody else is listed.
+    position = {"doubtful": "WR", "returns": "WR", "gone": "WR", "plays": "RB"}
+    players["position"] = players["player id"].map(position).fillna("TE")
     listed = ["plays", "sits", "reserve", "unseen", "doubtful"]
     statuses = dict.fromkeys(listed, "Questionable") | {"doubtful": "Doubtful"}
     # Every other week's report names one player, with no status.
@@ -482,18 +490,32 @@ def test_play_shares_count_who_played_by_status_and_unlisted_by_games_since_his_
 
     # The regulars and the reserve were on the field of late; nobody has seen the fourth.
     assert shares["listed"] == pytest.approx({"Questionable": 1 / 3, "Doubtful": 0.0})
-    # One game on: 4 of 6 played the second week, 3 of 5 the third (the player who moved
-    # still counts there), 3 of 4 the fourth, neither of 2 the fifth, nor the 1 the sixth.
-    # Two games on: none of 2, then the 1 who is back (the player who moved is no longer his
-    # old team's), then none of 4. Only the player five games gone plays the sixth week.
-    # Nobody on the field in the sixth week plays the seventh, and it counts against nobody:
-    # with no report held, a player it ruled out would pass for one it never named.
-    assert shares["unlisted"] == pytest.approx([10 / 18, 1 / 7, 1 / 3, 0.0, 1.0])
-    # Of the 18 one game on, 5 had the larger part in their last: the first regular before
+    # The fifth week the doubtful regular sits, named, after the larger part in the fourth:
+    # the two of his position wait on him, and count apart. Of the rest, one game on: 4 of 6
+    # played the second week, 3 of 5 the third (the player who moved still counts there), 3
+    # of 4 the fourth, not the 1 of the fifth, nor the 1 of the sixth. Two games on: none of
+    # 2, then the 1 who is back (the player who moved is no longer his old team's), then
+    # none of 4. Only the player five games gone plays the sixth week. Nobody on the field
+    # in the sixth week plays the seventh, and it counts against nobody: with no report
+    # held, a player it ruled out would pass for one it never named.
+    assert shares["unlisted"] == pytest.approx([10 / 17, 1 / 7, 1 / 3, 0.0, 1.0])
+    # Of the 17 one game on, 5 had the larger part in their last: the first regular before
     # the second, third, fourth and sixth weeks and the other before the fourth, and all
     # played but the first regular in the sixth. A tier nobody was in reads the share of
-    # all 18.
-    assert shares["last_game"] == pytest.approx([6 / 13, 4 / 5] + [10 / 18] * (TIERS - 2))
+    # all 17.
+    assert shares["last_game"] == pytest.approx([6 / 12, 4 / 5] + [10 / 17] * (TIERS - 2))
+    # Neither who waited on the doubtful regular played: one from the fourth week's game,
+    # with the smaller part in it, and one four games gone. Each counts beside
+    # ``PROMOTED_PRIOR`` players at the share of those who waited on nobody, which a cell
+    # nobody waited in reads whole.
+    prior = league.PROMOTED_PRIOR
+    promoted = shares["promoted"]
+    assert promoted["unlisted"] == pytest.approx(
+        [prior * 10 / 17 / (prior + 1), 1 / 7, 1 / 3, 0.0, 1.0]
+    )
+    assert promoted["last_game"] == pytest.approx(
+        [prior * 6 / 12 / (prior + 1), 4 / 5] + [10 / 17] * (TIERS - 2)
+    )
 
 
 def test_a_home_favorites_implied_total_is_the_higher(nflverse, monkeypatch):

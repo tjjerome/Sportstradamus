@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from sportstradamus.simulation import roster
 from sportstradamus.simulation.football.inputs import FootballInputs
 from sportstradamus.simulation.rates import spread_absent
 from sportstradamus.simulation.sampling import cumulative_rows
@@ -74,7 +75,12 @@ class Pregame:
 def draw_pregame(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) -> Pregame:
     """Draw every simulated game's lineup, usage lean and team form."""
     n_players = len(inputs.players)
-    active = rng.random((n_sims, n_players)) < inputs.play_chance[:n_players]
+    active = roster.active(
+        rng.random((n_sims, n_players)),
+        inputs.play_chance[:n_players],
+        inputs.promoted_chance[:n_players],
+        inputs.ahead[:n_players, :n_players],
+    )
     usage = rng.gamma(USAGE_SHAPE, 1 / USAGE_SHAPE, (2, n_sims, n_players))
     luck = rng.standard_normal((n_sims, 2))
     form = inputs.strength + FORM_SD * luck

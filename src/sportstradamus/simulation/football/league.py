@@ -27,7 +27,7 @@ from sportstradamus.helpers.io import (
     read_parquet_safe,
 )
 from sportstradamus.helpers.provenance import git_sha
-from sportstradamus.simulation import anchor
+from sportstradamus.simulation import anchor, roster
 from sportstradamus.simulation.failures import RefitRefused
 from sportstradamus.simulation.football import fit, usage, weather
 from sportstradamus.simulation.football.engine import simulate
@@ -43,6 +43,7 @@ from sportstradamus.simulation.football.history import (
 from sportstradamus.simulation.football.inputs import League, build_inputs
 from sportstradamus.simulation.football.priors import fit_pulls, fitted_settings
 from sportstradamus.simulation.football.tables import compile_tables
+from sportstradamus.simulation.rates import shrunk
 from sportstradamus.simulation.run import SEED
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
@@ -50,7 +51,7 @@ from sportstradamus.stats.weather_features import history_weather
 
 TABLE_PATH = LEAGUES_DIR / "nfl" / "sim_tables.json"
 # The table's shape; bumped when new code needs a refit before it reads one as meant.
-TABLE_LAYOUT = 1
+TABLE_LAYOUT = 2
 # Seasons of play-by-play behind the play tables: enough plays for their sparse cells, few
 # enough that the game they describe is today's.
 PLAY_SEASONS = 6
@@ -67,6 +68,9 @@ REFIT_WEATHER_COST = 200
 # Points a game the pilots' own expected totals may miss the book's closing totals by on
 # average: they ran within 0.8 of them in each 2024-2026 replayed season.
 MAX_OWN_MISS = 3.0
+# Players a promoted share is pulled toward the share of those nobody sat ahead of: a cell
+# nobody was promoted in promotes nobody.
+PROMOTED_PRIOR = 5.0
 # Report statuses that leave a player's game open; any other listed status sits him.
 GAME_TIME_STATUSES = ("Questionable", "Doubtful")
 # The statuses the injury report captures have held. One new to them sits its player too,
@@ -323,12 +327,15 @@ def _play_shares(history: History, reports: pd.DataFrame) -> dict:
         the players no report gave a status, by ``roster.games_since``, 1 first; 0 where
         nobody has been that long gone. ``last_game``: the same for those of them in their
         team's last game, by the tier of their part in it (``history.tiers``); a tier nobody
-        was in reads the share of them all.
+        was in reads the share of them all. Those three leave out an unlisted player a named
+        teammate ahead of whom sat (``roster.named_ahead``); ``promoted`` holds ``unlisted``
+        and ``last_game`` for them, each pulled toward the share above it by
+        ``PROMOTED_PRIOR`` players.
     """
     slot = ["season", "week", "team"]
     teams = history.teams
     numbered = teams[[*slot, "game_date"]].assign(number=teams.groupby("team").cumcount())
-    fielded = history.players[[*slot, "player id", "tier"]].merge(numbered, on=slot)
+    fielded = history.players[[*slot, "player id", "tier", "position"]].merge(numbered, on=slot)
     following = fielded.groupby("player id")[["team", "game_date"]].shift(-1)
     fielded = fielded.assign(next_team=following["team"], next_date=following["game_date"])
     ahead = pd.concat(
@@ -348,15 +355,37 @@ def _play_shares(history: History, reports: pd.DataFrame) -> dict:
     )
     again = fielded.set_index(["player id", "team", "number"]).index
     listed["played"] = listed.set_index(["player id", "team", "number"]).index.isin(again)
+    listed["named"] = listed["status"].notna()
+    waits = roster.named_ahead(listed, ["team", "number"])
+    sat = ~listed["played"].to_numpy()[waits["ahead"]]
+    promoted = listed.index.isin(waits.loc[sat, "behind"])
+    (by_since, by_tier), (promoted_since, promoted_tier) = (
+        (
+            rows.groupby("since")["played"]
+            .agg(["sum", "count"])
+            .reindex(range(1, RECENT_GAMES + 1), fill_value=0),
+            rows[rows["since"] == 1]
+            .groupby("tier")["played"]
+            .agg(["sum", "count"])
+            .reindex(range(TIERS), fill_value=0),
+        )
+        for rows in (listed[~listed["named"] & ~promoted], listed[~listed["named"] & promoted])
+    )
+    unlisted = (by_since["sum"] / by_since["count"]).fillna(0.0)
+    last_game = (by_tier["sum"] / by_tier["count"]).fillna(unlisted[1])
     named = listed[listed["status"].isin(GAME_TIME_STATUSES)]
-    unnamed = listed[listed["status"].isna()]
-    by_since = unnamed.groupby("since")["played"].mean()
-    by_since = by_since.reindex(range(1, RECENT_GAMES + 1), fill_value=0.0)
-    by_tier = unnamed[unnamed["since"] == 1].groupby("tier")["played"].mean()
     return {
         "listed": named.groupby("status")["played"].mean().to_dict(),
-        "unlisted": by_since.tolist(),
-        "last_game": by_tier.reindex(range(TIERS), fill_value=by_since[1]).tolist(),
+        "unlisted": unlisted.tolist(),
+        "last_game": last_game.tolist(),
+        "promoted": {
+            "unlisted": shrunk(
+                promoted_since["sum"], promoted_since["count"], unlisted, PROMOTED_PRIOR
+            ).tolist(),
+            "last_game": shrunk(
+                promoted_tier["sum"], promoted_tier["count"], last_game, PROMOTED_PRIOR
+            ).tolist(),
+        },
     }
 
 

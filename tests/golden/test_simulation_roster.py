@@ -17,6 +17,8 @@ PLAY_SHARE = {
     "listed": {"Questionable": 0.7, "Doubtful": 0.02},
     "unlisted": [0.9, 0.3, 0.1],
     "last_game": [0.8, 0.97],
+    # The same for an unlisted player a named teammate ahead of whom sits.
+    "promoted": {"unlisted": [0.95, 0.6, 0.4], "last_game": [0.85, 0.99]},
 }
 # The games a player had the larger part in: every other is of the lower tier.
 LARGE_PART = {("traded", "HOM2"), ("visitor", "AWY3"), ("missed two", "HOM1")}
@@ -42,7 +44,7 @@ def appearances(played: dict[str, tuple[str, list[int]]]) -> pd.DataFrame:
             )
     frame = pd.DataFrame(rows).sort_values("game_date", kind="stable", ignore_index=True)
     large = [key in LARGE_PART for key in zip(frame["player id"], frame["game_id"], strict=True)]
-    return frame.assign(tier=np.array(large, dtype=int))
+    return frame.assign(tier=np.array(large, dtype=int), position="WR")
 
 
 PLAYED = appearances(
@@ -127,3 +129,86 @@ def test_a_past_roster_plays_who_appeared_and_sits_who_of_late_did_not():
         "traded": 0.0,
         "visitor": 0.0,
     }
+
+
+def test_an_unlisted_player_waits_on_the_named_teammates_ahead_of_him_at_his_position():
+    played = appearances(
+        {
+            "starter": ("HOM", [0, 1, 2, 3]),
+            "backup": ("HOM", [0, 1, 2, 3]),
+            "third": ("HOM", [1]),
+            "catcher": ("HOM", [0, 1, 2, 3]),
+            "regular": ("HOM", [0, 1, 2, 3]),
+            "shelved": ("HOM", [0, 1, 2]),
+            "away passer": ("AWY", [1, 2, 3]),
+            "visitor": ("AWY", [1, 2, 3]),
+        }
+    )
+    passers = ["starter", "backup", "third", "away passer"]
+    larger_part = ["starter", "third", "regular", "shelved", "visitor"]
+    played = played.assign(
+        position=np.where(played["player id"].isin(passers), "QB", "WR"),
+        tier=played["player id"].isin(larger_part).astype(int),
+    )
+    report = pd.DataFrame(
+        [
+            ("HOM", "starter", "Out"),
+            ("HOM", "shelved", "Injured Reserve"),
+            ("AWY", "visitor", "Questionable"),
+        ],
+        columns=["team", "player id", "status"],
+    )
+
+    listed = roster.listed(played, GAME, report, PLAY_SHARE).set_index("player id")
+
+    assert listed["ahead"].to_dict() == {
+        # The report rules the starter out, and he had the larger part in the last game.
+        "backup": ("starter",),
+        # As large a part as the starter's, but three games ago.
+        "third": ("starter",),
+        "starter": (),
+        # A teammate the report does not name lifts nobody, nor does one it names who was
+        # not in the last game, nor one of another position or the other team.
+        "catcher": (),
+        "regular": (),
+        "shelved": (),
+        "away passer": (),
+        "visitor": (),
+    }
+    chances = listed[["play_chance", "promoted_chance"]].T.to_dict("list")
+    assert chances == pytest.approx(
+        {
+            "backup": [0.8, 0.85],
+            "third": [0.1, 0.4],
+            # A named player's chance is his status's, whoever sits.
+            "starter": [0.0, 0.0],
+            "shelved": [0.0, 0.0],
+            "visitor": [0.7, 0.7],
+            "catcher": [0.8, 0.85],
+            "regular": [0.97, 0.99],
+            "away passer": [0.8, 0.85],
+        }
+    )
+    # A table fitted before the promoted shares were promotes nobody.
+    own_alone = {key: share for key, share in PLAY_SHARE.items() if key != "promoted"}
+    before = roster.listed(played, GAME, report, own_alone)
+    assert before["promoted_chance"].tolist() == before["play_chance"].tolist()
+    assert before["play_chance"].tolist() == listed["play_chance"].tolist()
+
+
+def test_a_player_is_active_at_his_promoted_chance_where_one_he_waits_on_sits():
+    # The starter, the backup who waits on him, and a teammate who waits on nobody.
+    play_chance, promoted_chance = np.array([0.7, 0.3, 0.6]), np.array([0.7, 0.9, 1.0])
+    ahead = np.zeros((3, 3), dtype=bool)
+    ahead[1, 0] = True
+    uniform = np.array([[0.5, 0.5, 0.5], [0.8, 0.5, 0.65], [0.8, 0.95, 0.5], [0.5, 0.2, 0.5]])
+
+    active = roster.active(uniform, play_chance, promoted_chance, ahead)
+
+    assert active.tolist() == [
+        [True, False, True],
+        # The starter sits: the backup's draw falls under his promoted chance.
+        [False, True, False],
+        [False, False, True],
+        [True, True, True],
+    ]

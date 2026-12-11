@@ -21,7 +21,7 @@ N_SIMS = 400
 READ_SIMS = 8_000
 # Each team: two quarterbacks, a back, a receiver, a tight end and its ``other`` slot.
 POSITIONS = ("QB", "QB", "RB", "WR", "TE", "RB")
-STARTER, BACKUP, BACK = 0, 1, 2
+STARTER, BACKUP, BACK, CATCHER = 0, 1, 2, 3
 HOME_STARTER = len(POSITIONS)
 COUNTS = [plays.STATS.index(stat) for stat in plays.STATS if "yards" not in stat]
 GAME = Game("NFL", "g", pd.Timestamp("2026-12-06"), 2026, "AWY", "HOM")
@@ -45,6 +45,8 @@ def inputs(fitted):
         receiver_group=np.append(np.tile([sit.RECEIVER_GROUP.get(p, 0) for p in POSITIONS], 2), 0),
         rusher_group=np.append(np.tile([sit.RUSHER_GROUP.get(p, 0) for p in POSITIONS], 2), 0),
         play_chance=ones,
+        promoted_chance=ones,
+        ahead=np.zeros((n + 1, n + 1), dtype=bool),
         quarterbacks=((0, 1), (6, 7)),
         target_share=np.concatenate([np.tile([0, 0, 0.15, 0.5, 0.25, 0.1], 2), sink]),
         red_zone_target_share=np.concatenate([np.tile([0, 0, 0.15, 0.4, 0.35, 0.1], 2), sink]),
@@ -214,6 +216,28 @@ def test_a_backup_quarterback_only_plays_where_the_starter_sits(inputs):
     assert np.array_equal(split.played[:, BACKUP], ~split.played[:, STARTER])
     assert not split.box[~split.played[:, BACKUP], BACKUP].any()
     assert 0.4 < split.played[:, STARTER].mean() < 0.6
+
+
+def test_a_player_plays_at_his_promoted_chance_in_the_games_one_he_waits_on_sits(inputs):
+    chance, promoted, ahead = (
+        inputs.play_chance.copy(),
+        inputs.play_chance.copy(),
+        inputs.ahead.copy(),
+    )
+    chance[[STARTER, BACKUP, BACK]] = 0.5, 0.2, 0.5
+    # The backup waits on the starter, and the catcher on the running back.
+    chance[CATCHER], promoted[CATCHER] = 0.2, 0.9
+    ahead[BACKUP, STARTER] = ahead[CATCHER, BACK] = True
+    waiting = replace(inputs, play_chance=chance, promoted_chance=promoted, ahead=ahead)
+
+    split = simulate(waiting, N_SIMS, np.random.default_rng(7))
+
+    # Sure to be active once promoted, the backup is under center wherever the starter sits.
+    assert np.array_equal(split.played[:, BACKUP], ~split.played[:, STARTER])
+    back_sits = ~split.played[:, BACK]
+    assert 0.4 < back_sits.mean() < 0.6
+    assert split.played[back_sits, CATCHER].mean() == pytest.approx(0.9, abs=0.05)
+    assert split.played[~back_sits, CATCHER].mean() == pytest.approx(0.2, abs=0.05)
 
 
 def test_only_the_regular_season_ends_level(inputs, draws):

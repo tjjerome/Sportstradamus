@@ -54,6 +54,7 @@ PLAY_SHARE = {
     "listed": {"Questionable": 0.7, "Doubtful": 0.02},
     "unlisted": [0.9, 0.3, 0.1, 0.05, 0.02],
     "last_game": [0.9] * TIERS,
+    "promoted": {"unlisted": [0.95, 0.6, 0.5, 0.3, 0.2], "last_game": [0.95] * TIERS},
 }
 REPORT = pd.DataFrame(columns=["team", "player id", "status"])
 WEATHER_PULLS = {"level": 0.01, "gale": -0.02, "wet": -0.1, "frost": -0.3}
@@ -249,6 +250,7 @@ def test_the_starter_is_the_quarterback_who_started_last_not_first():
             "player id": ["opener", "reliever"] * 4,
             "starts": [1, 0, 0, 1, 0, 1, 1, 0],
             "tier": 0,
+            "position": "QB",
         }
     )
     names = pd.Series({"opener": "Opener", "reliever": "Reliever"})
@@ -318,6 +320,19 @@ def test_live_inputs_seat_each_player_by_the_report_of_his_own_team_as_of_the_ru
     assert chance["AWY TE"] == 0.9
     assert chance["HOM TE"] == PLAY_SHARE["listed"]["Doubtful"]
     assert built.players[built.quarterbacks[0][0]] == "AWY QB2"
+
+
+def test_inputs_carry_who_waits_on_whom_and_the_chance_he_plays_at_once_promoted(league):
+    # The second quarterback started the last two games; the first has been two games gone.
+    report = pd.DataFrame([("AWY", "AWY-QB2", "Out")], columns=["team", "player id", "status"])
+
+    built = build_inputs(league, LAST, listed_roster(league.history, LAST, report, PLAY_SHARE))
+
+    first, second = built.players.index("AWY QB"), built.players.index("AWY QB2")
+    assert built.ahead.shape == (len(built.play_chance),) * 2
+    assert np.argwhere(built.ahead).tolist() == [[first, second]]
+    assert (built.play_chance[first], built.promoted_chance[first]) == (0.1, 0.5)
+    assert (built.play_chance[second], built.promoted_chance[second]) == (0.0, 0.0)
 
 
 def test_live_inputs_play_in_the_weather_the_run_could_read(captures):
@@ -430,9 +445,8 @@ def test_shares_follow_what_each_player_did_and_the_other_slot_reads_the_leagues
 def test_a_player_with_no_game_behind_him_reads_the_league_rates_of_his_position_and_rank(league):
     listed = past_roster(league.history, LAST)
     rookie = {"player id": "new", "name": "New Back", "position": "RB", "side": 0}
-    listed = pd.concat(
-        [listed, pd.DataFrame([rookie | {"play_chance": 1.0, "starter": False}])], ignore_index=True
-    )
+    sure = {"play_chance": 1.0, "promoted_chance": 1.0, "ahead": (), "starter": False}
+    listed = pd.concat([listed, pd.DataFrame([rookie | sure])], ignore_index=True)
 
     built = build_inputs(league, LAST, listed)
 
