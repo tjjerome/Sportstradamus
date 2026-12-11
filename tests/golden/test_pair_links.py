@@ -72,6 +72,13 @@ def clock(monkeypatch) -> SimpleNamespace:
     return clock
 
 
+@pytest.fixture(autouse=True)
+def no_simulation_store(monkeypatch) -> None:
+    """The simulation's play-by-play store asks for no game here; its share of the NBA's fetch
+    is pinned in test_simulation_basketball_store."""
+    monkeypatch.setattr(pair_links.usage, "lacking", lambda league, games: set())
+
+
 @pytest.fixture
 def writes(tmp_path, monkeypatch) -> list:
     """The store lands under ``tmp_path``; each ``_atomic_write_parquet`` call lists its path."""
