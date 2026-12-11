@@ -64,6 +64,7 @@ class Rules:
 
     @property
     def regulation_seconds(self) -> int:
+        """Seconds of a game's regulation periods, overtimes aside."""
         return self.periods * self.period_seconds
 
 
