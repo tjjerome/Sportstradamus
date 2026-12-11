@@ -24,7 +24,6 @@ SECONDS_CAP = 48
 BENCH_MARGINS = (10, 15, 20, 25)
 # Seconds of the last period a margin is read for.
 BENCH_CHUNK = 60
-_TRIP = r"1 of [23]"
 _LAST_THROW = r"1 of 1|2 of 2|3 of 3"
 # Free throws the ball is not live after: the fouled team keeps it. A technical's is no
 # numbered throw at all.
@@ -64,27 +63,10 @@ def fit(
     kind, text, game = events["kind"], events["sub_type"], events["game_id"]
     shot, throw = kind == pbp.SHOT, kind == pbp.FREE_THROW
     made = events["made"]
-    trip = throw & text.str.contains(_TRIP)
+    trip = throw & text.str.contains(pbp.TRIP_START)
     lone = throw & text.str.endswith("1 of 1")
     turnover = (kind == pbp.TURNOVER) & (events["player"] > 0)
     play = shot | turnover | trip
-
-    # What a rebound follows says whether the ball was live: the feed also writes a team
-    # rebound after a free throw with another to come, and after a heave. It writes none
-    # after a make.
-    ball = events[shot | throw | (kind == pbp.REBOUND) | (kind == pbp.HEAVE)]
-    before = ball.groupby("game_id")[["kind", "sub_type", "made", "player"]].shift()
-    after_throw = (
-        (before["kind"] == pbp.FREE_THROW)
-        & before["sub_type"].str.contains(_LAST_THROW, na=False)
-        & ~before["sub_type"].str.contains(_KEPT_AFTER, na=False)
-    )
-    board = ball[
-        (ball["kind"] == pbp.REBOUND) & ((before["kind"] == pbp.SHOT) | after_throw)
-    ].assign(after_throw=after_throw)
-    ours = board.groupby("after_throw")["offensive"].mean()
-    by_player = (board["player"] > 0).sum()
-    nobodys = board[board["player"] == 0]
 
     plays = events[play]
     rules = RULES[league]
@@ -125,15 +107,12 @@ def fit(
     swatted = events[shot | (kind == pbp.BLOCK)]
     blocked = swatted.groupby("game_id")["points"].shift()[swatted["kind"] == pbp.BLOCK]
 
-    def by_value(counted: pd.Series) -> np.ndarray:
-        return np.array([(counted == 2).sum(), (counted == 3).sum()], dtype=float)
-
     makes, misses = (
-        by_value(events.loc[shot & made, "points"]),
-        by_value(events.loc[shot & ~made, "points"]),
+        _by_value(events.loc[shot & made, "points"]),
+        _by_value(events.loc[shot & ~made, "points"]),
     )
-    assists = by_value(events.loc[shot & made & (events["second"] > 0), "points"])
-    blocks = by_value(blocked)
+    assists = _by_value(events.loc[shot & made & (events["second"] > 0), "points"])
+    blocks = _by_value(blocked)
     charges = (turnover & (text == "Offensive Foul Turnover")).sum()
     whistles = (events["personal"] & ~text.str.startswith("Offensive")).sum()
     at_line = trip.sum() + len(and_one)
@@ -143,25 +122,56 @@ def fit(
         2 * plays["game_id"].nunique() * rules.periods / rules.first_periods
     )
     shot_weight = (np.array([2, 3]) * every.prod(axis=1) / every.sum(axis=1)).sum() / len(plays)
+    free_throw_board, team_board = _board_tables(events)
     return {
         "seconds": pooled(seconds, 0, SPARSE_PLAYS),
         "began_make": _odds(pooled(fell, 0, SPARSE_PLAYS)[..., 1])
         / _odds(every[:, 1] / every.sum(axis=1)),
         "lead_pull": np.array(lead_pull(halves, pairs, shot_weight)),
-        "and_one": by_value(and_one["points"]) / makes,
+        "and_one": _by_value(and_one["points"]) / makes,
         "three_shots": np.array((trip & text.str.contains("1 of 3")).mean() / trip.mean()),
         "assisted": (assists / makes) / (assists.sum() / makes.sum()),
         "blocked": (blocks / misses) / (blocks.sum() / misses.sum()),
         "charge": np.array(charges / (turnover.sum() - (kind == pbp.STEAL).sum())),
         "loose_foul": np.array((whistles - at_line) / (play.sum() - at_line)),
-        "free_throw_board": np.array(_odds(ours[True]) / _odds(ours[False])),
-        "team_board": np.array(
-            [nobodys["offensive"].sum(), (~nobodys["offensive"]).sum()], dtype=float
-        )
-        / by_player,
+        "free_throw_board": free_throw_board,
+        "team_board": team_board,
         "bench_margins": np.array(BENCH_MARGINS, dtype=float),
         "bench": bench_table(events, stints, usual, league),
     }
+
+
+def _by_value(counted: pd.Series) -> np.ndarray:
+    """How many of the shot values ``counted`` are twos, then threes."""
+    return np.array([(counted == 2).sum(), (counted == 3).sum()], dtype=float)
+
+
+def _board_tables(events: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """``free_throw_board`` and ``team_board``, off the rebounds of a live ball.
+
+    What a rebound follows says whether the ball was live: the feed also writes a team
+    rebound after a free throw with another to come, and after a heave. It writes none
+    after a make.
+    """
+    kind = events["kind"]
+    shot, throw = kind == pbp.SHOT, kind == pbp.FREE_THROW
+    ball = events[shot | throw | (kind == pbp.REBOUND) | (kind == pbp.HEAVE)]
+    before = ball.groupby("game_id")[["kind", "sub_type", "made", "player"]].shift()
+    after_throw = (
+        (before["kind"] == pbp.FREE_THROW)
+        & before["sub_type"].str.contains(_LAST_THROW, na=False)
+        & ~before["sub_type"].str.contains(_KEPT_AFTER, na=False)
+    )
+    board = ball[
+        (ball["kind"] == pbp.REBOUND) & ((before["kind"] == pbp.SHOT) | after_throw)
+    ].assign(after_throw=after_throw)
+    ours = board.groupby("after_throw")["offensive"].mean()
+    nobodys = board[board["player"] == 0]
+    team_board = (
+        np.array([nobodys["offensive"].sum(), (~nobodys["offensive"]).sum()], dtype=float)
+        / (board["player"] > 0).sum()
+    )
+    return np.array(_odds(ours[True]) / _odds(ours[False])), team_board
 
 
 def _odds(chance: float | np.ndarray) -> float | np.ndarray:

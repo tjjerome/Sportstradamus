@@ -7,12 +7,13 @@ actions into two frames:
 - **events** (``EVENT_DTYPES``), one row an action kept, in the feed's order: ``game_id``;
   ``order`` (the feed's ``actionId``: its ``actionNumber`` repeats and runs out of order);
   ``period`` and ``seconds_left`` in it; ``team`` (the acting team's code as the gamelog
-  writes it, ``""`` where none); ``player`` (his id, 0 for a team's action or none); ``kind`` (a value of ``KINDS``, a
-  steal, a block, or a period's start or end); ``sub_type`` as the feed gives it; ``made`` (a
-  shot or a free throw); ``points`` (a shot's 2 or 3 made or missed, a free throw's 1);
-  ``second`` (a made shot's assister, the player a substitution brings in, else 0);
-  ``offensive`` (a rebound after the rebounder's own team missed); ``personal`` (a foul that counts toward the box score's);
-  ``home_score`` and ``away_score`` after the action. Replays and ejections are dropped.
+  writes it, ``""`` where none); ``player`` (his id, 0 for a team's action or none); ``kind``
+  (a value of ``KINDS``, a steal, a block, or a period's start or end); ``sub_type`` as the
+  feed gives it; ``made`` (a shot or a free throw); ``points`` (a shot's 2 or 3 made or
+  missed, a free throw's 1); ``second`` (a made shot's assister, the player a substitution
+  brings in, else 0); ``offensive`` (a rebound after the rebounder's own team missed);
+  ``personal`` (a foul that counts toward the box score's); ``home_score`` and
+  ``away_score`` after the action. Replays and ejections are dropped.
 - **stints** (``STINT_DTYPES``), one row a player's spell on court: ``game_id``, ``team``,
   ``player``, ``period``, and ``start_left`` and ``end_left``, the seconds left in the period
   when he came on and went off.
@@ -117,7 +118,7 @@ _CLOCK = re.compile(r"PT(\d+)M([\d.]+)S")
 _TECHNICAL = "Technical|Defense 3 Second|Flopping|Bench"
 # The free throw that opens a trip of two or three, flagrant and clear-path ones too; a lone
 # throw and a technical's are no trip.
-_TRIP_START = "1 of [23]"
+TRIP_START = "1 of [23]"
 
 
 def parse(
@@ -290,7 +291,7 @@ def box(events: pd.DataFrame, stints: pd.DataFrame) -> pd.DataFrame:
             "BLK": kind == BLOCK,
             "TOV": kind == TURNOVER,
             "PF": events["personal"],
-            "trips": free_throw & events["sub_type"].str.contains(_TRIP_START),
+            "trips": free_throw & events["sub_type"].str.contains(TRIP_START),
         }
     ).astype("int64")
     credits = pd.concat([events[BOX_KEYS], counted], axis=1)[events["player"] > 0]
@@ -355,5 +356,5 @@ def plain(name: str) -> str:
 
 
 def _folded(name: str) -> str:
-    """``name`` without its accents: the feed's text drops them and its ``playerName`` keeps them."""
+    """``name`` without its accents: the feed's text drops them, its ``playerName`` keeps them."""
     return unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()

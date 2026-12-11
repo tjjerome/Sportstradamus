@@ -31,6 +31,12 @@ class BasketballTables:
     minutes_stretch: np.ndarray  # (tiers,): how far a short-handed team's lift moves it
 
 
+_ARRAYS = (
+    "began_make", "and_one", "assisted", "blocked", "team_board", "bench_margins", "bench",
+    "minutes_spread", "minutes_stretch",
+)  # fmt: skip
+
+
 def compile_tables(fitted: dict[str, np.ndarray]) -> BasketballTables:
     """``fit.fit``'s arrays as a ``BasketballTables``."""
     plain = {name: fitted[name].astype(np.float32) for name in _ARRAYS}
@@ -43,9 +49,3 @@ def compile_tables(fitted: dict[str, np.ndarray]) -> BasketballTables:
         free_throw_board=float(fitted["free_throw_board"]),
         **plain,
     )
-
-
-_ARRAYS = (
-    "began_make", "and_one", "assisted", "blocked", "team_board", "bench_margins", "bench",
-    "minutes_spread", "minutes_stretch",
-)  # fmt: skip

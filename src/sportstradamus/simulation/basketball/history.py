@@ -267,7 +267,7 @@ def roles(position: pd.Series, sums: pd.DataFrame, league: dict) -> pd.Series:
 
 
 def expected_of_players(sums: pd.DataFrame, role: pd.Series, league: dict) -> pd.DataFrame:
-    """``sums`` with what league-average players of each row's role would have had from the same tries."""
+    """``sums`` with what league-average players of each row's role would have had off its tries."""
     rate = league["rate"]
     return sums.assign(
         **{
