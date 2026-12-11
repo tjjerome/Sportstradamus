@@ -8,9 +8,9 @@ them. The EV fit (`blend/live_fit.py`) weighs `Sim Prob` beside the books and th
 fit's distribution (`blend/fit_curve.py`) pools the simulated values themselves (`legs`), which
 the board snapshot carries to the dashboard in `current_sim_legs.parquet`; and the nightly
 pillar scorecard (`blend/pillar_scores.py`) grades both
-([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1, §4.2). The NFL is simulated;
-every other league reads NaN until its engine is built (NBA, NHL, MLB and WNBA, in that
-order).
+([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1, §4.2). The NFL and the NBA
+are simulated; every other league reads NaN until its engine is built (NHL, MLB and WNBA, in
+that order).
 
 This page is the pillar's one home; the package's contract is the docstring of
 `simulation/__init__.py`.
@@ -27,15 +27,16 @@ Everything outside `football/` and `basketball/` is league-free, and the next en
 | `draws.py` | `GameDraws`, a game's simulated box scores, and how a market is read off them |
 | `store.py` | A game's simulated games on disk, the `fingerprint` of the inputs behind them, `prune` |
 | `inputs.py` | `Game`; the books' team totals (`book_totals`) and the injury report (`listed_statuses`) as a run saw them |
-| `roster.py` | Who is listed for a game and how likely each is to play: `listed` (what a run can know) and `past` (who appeared) |
+| `roster.py` | Who is listed for a game and how likely each is to play: `listed` (what a run can know) and `past` (who appeared); `play_shares`, the weekly fit of those chances; `active`, the draw of who plays in each simulated game |
 | `rates.py` | Rates from counts: sums that decay by game, the pull toward a wider rate, priors read off the games themselves, a sitting player's share handed to those who play |
 | `sampling.py` | The vectorized draws the engines share |
-| `validate.py`, `gates.py`, `report.py` | The validation (§8): a game replayed against what happened, in the scorecard's test-set columns |
+| `validate.py`, `gates.py`, `report.py`, `walks.py` | The validation (§8): a game replayed against what happened, in the scorecard's test-set columns; what every league's walk shares |
+| `weekly.py` | What every league's weekly table shares: when one is due, the stamp a fit leaves, the refusals, and the record of the settings each refit chose |
 | `failures.py` | The bulkhead every league's step runs behind (`guarded`), and its record of what failed |
 | `monitor.py`, `health.py`, `drift.py`, `plumbing.py` | The nightly health check (§6.1): each finished game replayed, then drift and plumbing judged |
 | `render.py`, `cli.py` | The terminal report and the `simulate` commands (§7) |
 | `football/` | The NFL engine (§9) |
-| `basketball/` | The NBA's play-by-play store (§11), which its engine will read |
+| `basketball/` | The NBA engine and its play-by-play store (§11) |
 
 The serving path imports no other pillar, nor `blend` or `prediction`.
 
@@ -45,7 +46,7 @@ The serving path imports no other pillar, nor `blend` or `prediction`.
   simulated game is one entry in a set of numpy arrays, and each pass of the loop resolves
   one event in all the games still being played.
 - The engine copies its running box score at the end of the league's first segment (the
-  first half in the NFL), so a first-segment number comes off the same simulated games as
+  first half in the NFL and the NBA), so a first-segment number comes off the same simulated games as
   the full-game number and can never disagree with it.
 - `run.N_SIMS` is 10,000: a chance read off them is good to about half a point. The count is
   never the lever for speed (§5).
@@ -61,7 +62,8 @@ The serving path imports no other pillar, nor `blend` or `prediction`.
   league's fantasy scoring. A player is read over the simulated games he takes the field
   in, since a prop on a player who sits is void.
 - `Sim Prob` is NaN for a player the game does not list, one who sits in every simulated
-  game, and a market the box cannot form. The NFL's box forms all 20 of its markets.
+  game, and a market the box cannot form. The NFL's box forms all 20 of its markets and the
+  NBA's all 21.
 
 ## 3. Inputs as of a moment
 
@@ -70,8 +72,8 @@ A live run, the nightly fill of history (§6) and a report of a past date all go
 
 | Input | Read |
 |---|---|
-| Player and team rates | The league's own store of games before the game's date (§9 for the NFL) |
-| Roster | `roster.listed`: the players in the team's last few games. One the injury report names plays at the share players of his status went on to play, and not at all under a status that leaves no game open. One it does not name plays at the share of unlisted players as long gone, and at the share of his tier where he was in the team's last game. The report is the newest ESPN capture at or before the run (`data/runtime/injuries/<league>/`) |
+| Player and team rates | The league's own store of games before the game's date (§9 for the NFL, §11 for the NBA) |
+| Roster | `roster.listed`: the players in the team's last few games. One the injury report names plays at the share players of his status went on to play, and not at all under a status that leaves no game open. One it does not name plays at the share of unlisted players as long gone, and at the share of his tier where he was in the team's last game. In the simulated games where a teammate the report names, who stands ahead of him, sits, he plays at the share of players so promoted (`roster.active`). The report is the newest ESPN capture at or before the run (`data/runtime/injuries/<league>/`); the NBA also sits whoever the league's lineup sheet lists inactive (§11) |
 | Weather | The newest forecast capture at or before the run (`stats/weather_features.forecast_weather`) |
 | The book's game line | `inputs.book_totals`: each sportsbook's newest implied team total at or before the run and the game's start, then the median over the books, inside the league's band |
 
@@ -79,6 +81,11 @@ A live run, the nightly fill of history (§6) and a report of a past date all go
 - A player who may sit plays in that share of the simulated games. His own props are read
   from the games he plays, his teammates' from all of them, so a doubtful starter widens his
   backup's distribution without a rule saying so.
+- A teammate stands ahead of a player where the report names him, he was in the team's last
+  game, and his part in it was the larger (`roster.named_ahead`): within a position group in
+  the NFL, anywhere on the team in the NBA. One draw a player decides both cases, so a
+  backup is active at the promoted share in exactly the simulated games his starter sits.
+  A teammate who sits unnamed has mostly left the roster, and promotes nobody.
 - The books go on quoting a game while it is played and those quotes follow its score, so a
   game's line is read no later than its start. The median and the band keep out the quotes
   no game could reach (the archive's 2026 rows hold team totals from −74 to 582).
@@ -140,7 +147,7 @@ which, read there, they part home and away points as the league's games did
 Speed never comes from simulating fewer games. It comes from not repeating work whose inputs
 have not changed, and from doing the heavy work overnight.
 
-- **Stored simulated games.** A game's simulated games are kept on disk, one file a game
+- **Stored simulated games.** A game's simulated games are kept on disk, one deflated file a game
   under `data/runtime/sim_draws/<league>/<date>/`, with the strength they were simulated at,
   the engine's own mean scores and the `store.fingerprint` of the inputs behind them. The
   fingerprint digests the inputs (who is listed and at what chance to play, shares, rates,
@@ -157,9 +164,11 @@ have not changed, and from doing the heavy work overnight.
 - **A floor under quality.** The further the line has moved, the fewer games the stored
   ones are worth there. Under `run.EFFECTIVE_FLOOR` (8,000) the game is simulated afresh at
   the new line. §8.3 gives how far that lets a line move and how often it happens.
-- **Overnight pre-warm.** `reflect` ends by simulating every game of the next seven days
-  whose stored games fell behind (`prewarm`), so the morning's first run simulates only what
-  the night's news changed. A stored game whose day has passed is deleted.
+- **Overnight pre-warm.** `reflect` ends by simulating every game whose stored games fell
+  behind (`prewarm`), as far ahead as the league's boards post its players (the module's
+  `PREWARM_AHEAD`: seven days for the NFL, one for the NBA), so the morning's first run
+  simulates only what the night's news changed. A stored game whose day has passed is
+  deleted.
 - **A budget inside the run.** Full simulations in one run stop after `RUN_BUDGET_S`
   (120 seconds, both platforms' calls together). Games never simulated go first, then the
   earliest. A game left over is read off its stored games at the newest line, logged, and
@@ -176,11 +185,11 @@ Nothing the simulation fits or stores is a manual step. Timings and disk use:
 
 | Job | Step | What it does |
 |---|---|---|
-| `reflect`, nightly | `simulation.update` | Stores the games each league played since its store was last brought up to date (§9) |
+| `reflect`, nightly | `simulation.update` | Stores the games each league played since its store was last brought up to date (§9); the NBA's store is filled by the next row's fetch |
 | `reflect`, and `meditate` after a gamelog update | `stats/pair_links.update` | Stores the play-by-play of the NBA games its one fetch a game brings in (§11) |
 | `reflect` | `simulation.fill_history` | Prices the settled history rows no scoring run priced, each as its run could have: the roster, report and book totals as of its `Scored At`, and the games stored by then. Newest runs first, under `FILL_BUDGET_S`; a backlog spreads over a few nights. No row dated before `FIRST_CAPTURE` (2026-11-13, the first injury capture) is filled, so the EV fit never reads a price its run could not have had |
 | `reflect` | `monitor.replay_finished` | Replays each finished game once its posted lines are graded, ahead of any refit, so a game is judged on the table that served it (§6.1) |
-| `reflect` | `simulation.refit_due` | Refits a league's table where one is due: there is none, its layout is not the code's, or it was fitted before the latest Wednesday, 00:00 UTC, and the store holds a game past those it read. Not under `--skip-update` |
+| `reflect` | `simulation.refit_due` | Refits a league's table where one is due: there is none, its layout is not the code's, or it was fitted before the league's latest refit day, 00:00 UTC (Wednesday for the NFL, Monday for the NBA), and the store holds a game past those it read. Not under `--skip-update` |
 | `reflect` | `simulation.prewarm` | §5, after the night's games are stored and any refit |
 | `reflect`, last | `health.check` | Judges drift and plumbing and logs one line (§6.1) |
 | `meditate`, weekly | `simulation.LEAGUES[league].refit` | Refits the dev box's table once every league has trained. Each box fits its own: no sync carries `sim_tables.json` |
@@ -529,9 +538,10 @@ An engine joins through its module in `simulation.LEAGUES`. The module gives:
 | `load(stat_data)` | The league as its store and weekly table hold it, with `rates["book_weight"]` |
 | `games(stat_data)` | The season's `Game`s, played or not |
 | `inputs(league, game, at)` | A game's inputs as a run at `at` can know them: a dataclass with a (2,) `strength` |
-| `as_of(league, day)` | The league with the games before `day` alone |
+| `as_of(league, day)` | The league with the games before `day` alone (`inputs.as_of`) |
 | `simulate(inputs, n_sims, rng)` | The engine. Its `GameDraws.tilt` must be the exact weight of §4: every way `strength` reaches a simulated game is counted in it |
 | `TEAM_TOTAL_BAND` | The lowest and the highest team total a book quotes before a game |
+| `PREWARM_AHEAD` | How far ahead of a game the boards post its players: the pre-warm's reach (§5) |
 | `update(stat_data)`, `due(stat_data, now)`, `refit(stat_data)` | The nightly store, why the weekly table wants a refit (or None), and the refit (§6) |
 | `held_fit()`, `stored_games()`, `KNOWN_STATUSES` | What the health check reads (§6.1): the held table's `fitted`, the games the store holds and whether the weather history holds each, and the injury report statuses the roster reads |
 | `stats()` | The league's `Stats` as a scoring run holds it, nothing written: the commands' reader |
@@ -541,20 +551,103 @@ headline markets in `cli.HEADLINES` and the art its reports open on in `render.A
 NFL's is a field goal). `reflect` and `meditate` refit every league in `LEAGUES`.
 
 An engine's test weighs games simulated at one strength to another and sets them beside a
-simulation there (`tests/golden/test_simulation_football.py`); a `tilt` that leaves a route
-out fails it.
+simulation there (`tests/golden/test_simulation_football.py`,
+`test_simulation_basketball.py`); a `tilt` that leaves a route out fails it.
 
-## 11. The NBA's play-by-play store (`basketball/`)
+What a second league needs of the first is shared, not copied: the weekly table's upkeep
+(`weekly.py`), the walk's layout of a played game (`walks.py`), the strength fits
+(`run.strength_fits`), the play shares (`roster.play_shares`) and the search of a setting
+over several fits (`rates.best_setting`).
 
-The ground the NBA engine is built on. No engine reads it yet, so the NBA prices no
-`Sim Prob`.
+## 11. The NBA engine (`basketball/`)
 
 | Module | Holds |
 |---|---|
 | `pbp.py` | A game's `PlayByPlayV3` payload as events and stints (`parse`), their sum by player and period (`box`), and that sum checked against the gamelog (`reconcile`) |
-| `usage.py` | The store: `update`, `read_store`, `read_box`, and `lacking`, the games it still asks for |
+| `usage.py` | The play-by-play store (below): `update`, `read_store`, `read_box`, and `lacking`, the games it still asks for |
+| `history.py` | The store's box as games (`History`), the league rates a player's or a team's own are measured against, and the rosters (`past_roster`, `listed_roster`) |
+| `fit.py` | The league tables, counted off the stored events and stints |
+| `priors.py` | The half-lives and priors under which each game was best foretold by the ones before it, and how a night's court time moves around a player's usual share |
+| `league.py` | `load`, `update`, `due`, `refit` and its refusals, the weekly table's fits (`fit_tables`), the closing lines and the play shares by report lead |
+| `tables.py` | The fitted tables in the form the engine draws from |
+| `inputs.py` | `BasketballInputs` and `build_inputs`: a game's rosters, court time and rates |
+| `pregame.py` | What a simulated game draws before the tip |
+| `engine.py`, `plays.py` | The play loop; the box score, a league's rules and the draws one play takes |
+| `live.py` | The module `simulation.LEAGUES` holds (§10) |
+| `walk.py` | The walk-forward validation (§8), `played` and the team rates the health check holds the engine to |
 
-**The store.** Four files under `data/leagues/nba/`, every team under the gamelog's code:
+One engine serves the NBA and, later, the WNBA: a league's rules (`plays.RULES`: periods,
+their length, overtime's, the foul limit) ride in a game's inputs.
+
+**The weekly table** (`sim_tables.json`). Every entry is fitted off the store:
+
+- the league tables (`fit.py`): how long a play takes, off a change of hands and off an
+  offensive rebound; how often a made two or three is fouled, and a trip is for three
+  throws; how much more a three is assisted, and a two blocked, than shots at large; the
+  share of unstolen turnovers that are charges, and of plays that carry a foul and no free
+  throw; the offense's part of a missed free throw's rebound beside a missed shot's; the
+  rebounds no player is credited, by end; and the bench table, how the last period's court
+  time leans to each tier of player as the margin grows (bands at 10, 15, 20 and 25 points);
+- the league's rate by position of everything a player does, and of what a team's defense
+  allows, and a player's mean seconds of a game;
+- the half-lives of a player's skill, a team's tendencies and a player's usage, the prior
+  behind each multiplier and behind a player's usual court time, and the games a new season
+  and a new team each age a player's usage by: each the one under which two years of games
+  were best foretold by the games before them;
+- by tier of court time, how widely a night's share spreads around the usual one and how
+  far a short-handed team's lift carries it (`priors.court_time`);
+- the home edge and the weight on the book's team totals, off pilots of the latest 400
+  lined games (§4);
+- the share of listed players who went on to play, fitted on ESPN's captured reports as a
+  run 0, 3 and 8 hours before a tip read them: by status (Day-To-Day), by how many of the
+  team's games it is since a player's last, by the tier of his part in its last game, and
+  the same where a named teammate ahead of him sat. A run reads the shares of the lead
+  nearest its own.
+
+A refit writes no table, raising `RefitRefused`, where the store holds under 90 % of the
+gamelog's games of the two years fitted on, a report lead has captures for fewer than 100
+stored games, its games end before the held table's, or `own_miss` is more than 8 points
+either way. `update` fetches nothing: the nightly fetch the store shares with
+`stats/pair_links` fills it (below).
+
+**A game's inputs.** Each listed player, and one `other` slot a team for a minute of
+everyone else. A player's usual court time is his decayed mean seconds of a regulation
+game, pulled toward the league's; his tier is its band (under 5 minutes, then from 5, 12,
+20, 28 and 34). His rates are the league's for his position times his own multiple, pulled
+toward 1 in proportion to how little was seen: the share of his team's plays he ends while
+on the court, and of those the turnovers and the trips to the line; his threes among his
+shots, his odds of making each kind and his free throws; and, of what happens while he is
+on the court, the share of teammates' makes he assists, of rebounds at each end he takes,
+of the other team's turnovers he steals and misses he blocks, and his weight among the five
+when one of them fouls. Usage and court time decay on a clock a new season and a new team
+age; skill decays by games alone. A team brings its pace and what its defense allows:
+turnovers forced, trips, threes among shots, and makes of each kind.
+
+**A simulated game.** Before the tip each simulated game draws who is active
+(`roster.active`), each player's share of the game on the court, how the night's plays lean
+among the players, the game's pace and each team's form. A share is drawn in log odds
+around the level that leaves a player's nights averaging his usual share, by his tier's
+spread; a team whose shares then come short of five on the court, as one missing a starter's
+do, is lifted until they do not, each player by his tier's stretch, so a sitting starter's
+minutes go mostly to the bench. A team's form is a normal draw around its strength, on the
+log odds of every shot it takes, and it is all of the game that the strength reaches: the
+draw's distance from the strength, in spreads, is the game's `tilt` (§4). The spreads of
+form (0.08), pace (0.03) and usage are set by hand and never refitted; the health check's
+game and posted coverage watch them (§6.1).
+
+The loop then plays one play at a time in every simulated game. Every 150 seconds of play,
+and whenever a player fouls out, each team sends out the five its shares are owed most; in
+the last period a game out of reach eases the shares toward the bench by the bench table.
+One of the five ends the play, by usage: a turnover, a trip to the line, or a shot, a three
+or a two, made at his odds times the team's form and what the defense allows. A made shot
+may draw a foul and one free throw. One helper a play: a teammate's assist on a make, a
+defender's block of a miss or his steal of a turnover, each by the rates of those on the
+court. A miss, or a missed last free throw, is rebounded by one of the ten or by nobody; a
+rebound the offense keeps starts a shorter play. A play the period's end would cut short is
+made as often as its seconds fit what is left. Fouls are counted, and a player leaves the
+game on his sixth. A game tied after four periods plays overtimes until it is not.
+
+**The play-by-play store.** Four files under `data/leagues/nba/`, every team under the gamelog's code:
 
 - `pbp_events.parquet`: one row an action (shot, heave, free throw, rebound, turnover, foul,
   steal, block, substitution, jump ball, violation, timeout, a period's start and end) with
@@ -570,16 +663,17 @@ A game is stored only when every name the feed gives in text alone (a passer, a 
 brought on) fits one player and no stat of any of its gamelog rows misses the events' sum by
 more than one. A refused game is logged and asked for again on later runs, `MAX_TRIES` (3)
 times in all, because the league corrects a box score for days after its game; deleting
-`pbp_refused.parquet` makes the store ask for every one again. On the 1,519 games from
-October 2025 to mid-November 2026, 1,507 were stored; 99.76 % of their player-games match the
-gamelog on every stat and the rest miss by one, and a player's seconds on court are within a
-second of the league's own rotation data for 99.5 % of them.
+`pbp_refused.parquet` makes the store ask for every one again. Of the gamelog's 3,073 games
+from April 2024 to December 2026 the dev box's store holds 3,028 (98.5 %); most of the
+other 45 give a name that fits no single player. On the 1,507 of them from October 2025 to
+mid-November 2026 that were checked against the league's own rotation data, 99.76 % of
+player-games match the gamelog on every stat and the rest miss by one, and a player's
+seconds on court are within a second of the rotation data for 99.5 %.
 
 **Filling it.** `stats/pair_links.update` fetches each finished game since its `FIRST_DATE`
 that either its own store or this one lacks, once, and hands the payload to both. This
 store's side runs behind `failures.guarded` (§5): a failure in it costs the links nothing
-and is recorded in `sim_failures.parquet`, which the health check reads for a league once it
-is in `LEAGUES`. The past comes from `sportstradamus admin backfill-play-by-play`: every game
+and is recorded in `sim_failures.parquet`, which the health check reads. The past comes from `sportstradamus admin backfill-play-by-play`: every game
 of the gamelog the store still asks for, newest first, through the same fetch (0.75 s a
 game), or with `--from-files DIR` from saved payloads (`<GAME_ID>.json.gz`) and no request;
 `--limit N` reads the newest N. It writes every 100 games, and nothing but this store. Each
