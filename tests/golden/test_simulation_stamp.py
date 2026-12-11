@@ -451,6 +451,21 @@ def test_the_pre_warm_simulates_the_days_ahead_and_drops_the_days_gone(world):
     assert len(world.full) == 3
 
 
+def test_a_league_is_warmed_as_far_ahead_as_its_own_boards_post(world, monkeypatch):
+    monkeypatch.setattr(world, "PREWARM_AHEAD", pd.Timedelta(0), raising=False)
+    # The night before the early game: the late one is a day past the league's horizon.
+    now = pd.Timestamp("2026-12-06 03:30")
+    tonight = Game("NFL", "tonight", DAY - pd.Timedelta(days=1), 2026, "AWY", "HOM")
+
+    simulation.prewarm({"NFL": SimpleNamespace(more_games=[tonight])}, world, now)
+
+    assert store.read(tonight) is not None
+    assert store.read(EARLY) is None and store.read(LATE) is None
+    monkeypatch.setattr(world, "PREWARM_AHEAD", pd.Timedelta(days=1), raising=False)
+    simulation.prewarm({"NFL": SimpleNamespace(more_games=[tonight])}, world, now)
+    assert store.read(EARLY) is not None and store.read(LATE) is None
+
+
 # The oldest game date the EV fit reads, here before the first captured injury report.
 SINCE = pd.Timestamp("2026-11-01")
 

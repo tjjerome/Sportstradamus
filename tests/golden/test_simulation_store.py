@@ -1,5 +1,6 @@
 """A game's stored simulation: what comes back, what its fingerprint tells apart, what is pruned."""
 
+import zipfile
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -82,6 +83,23 @@ def test_a_game_never_simulated_has_nothing_stored_and_a_new_simulation_replaces
 
     assert store.read(GAME).fingerprint == "after the news"
     assert [path.name for path in store.path_of(GAME).parent.iterdir()] == ["AWY@HOM.npz"]
+
+
+def test_a_stored_game_is_deflated_and_one_stored_plain_still_reads():
+    written = stored()
+    store.write(GAME, written)
+
+    with np.load(store.path_of(GAME)) as file:
+        plain = {name: file[name] for name in file.files}
+    held = sum(array.nbytes for array in plain.values())
+    with zipfile.ZipFile(store.path_of(GAME)) as archive:
+        packed = sum(member.compress_size for member in archive.infolist())
+        assert {member.compress_type for member in archive.infolist()} == {zipfile.ZIP_DEFLATED}
+    assert packed < held
+    # A game a box stored before its games were deflated.
+    np.savez(store.path_of(GAME), **plain)
+    back = store.read(GAME)
+    assert back.fingerprint == "inputs" and (back.draws.box == written.draws.box).all()
 
 
 def test_a_file_an_older_engine_wrote_reads_as_nothing_stored():

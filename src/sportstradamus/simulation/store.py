@@ -9,6 +9,7 @@ leaves them be.
 import hashlib
 import json
 import shutil
+import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, is_dataclass
 from functools import cache
@@ -22,6 +23,9 @@ from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.inputs import Game
 
 _ARRAYS = ("side", "box", "first_box", "score", "first_score", "played", "tilt")
+# Deflate's quickest level: a box score is mostly zeros, so it leaves a game a quarter of its
+# 20 MB for a fifth of a second. The default level takes a second for a twentieth less.
+_DEFLATE_LEVEL = 1
 _NAMES = ("teams", "players", "stats")
 
 
@@ -99,14 +103,20 @@ def write(game: Game, stored: Stored) -> None:
         "fingerprint": stored.fingerprint,
         "simulated_at": stored.simulated_at.isoformat(),
     }
-    with _atomic_tmp(path_of(game)) as tmp, tmp.open("wb") as file:
-        np.savez(
-            file,
-            strength=stored.strength,
-            own=stored.own,
-            about=json.dumps(about),
-            **{name: getattr(draws, name) for name in (*_ARRAYS, *_NAMES)},
-        )
+    arrays = {
+        "strength": stored.strength,
+        "own": stored.own,
+        "about": json.dumps(about),
+        **{name: getattr(draws, name) for name in (*_ARRAYS, *_NAMES)},
+    }
+    # ``np.savez_compressed``'s file at a level of its own choosing: ``np.load`` reads it.
+    with (
+        _atomic_tmp(path_of(game)) as tmp,
+        zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=_DEFLATE_LEVEL) as archive,
+    ):
+        for name, array in arrays.items():
+            with archive.open(f"{name}.npy", "w", force_zip64=True) as member:
+                np.lib.format.write_array(member, np.asanyarray(array), allow_pickle=False)
 
 
 def read(game: Game) -> Stored | None:

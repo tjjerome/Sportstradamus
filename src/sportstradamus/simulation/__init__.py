@@ -70,8 +70,6 @@ LEAGUES = {"NFL": football, "NBA": basketball}
 RUN_BUDGET_S = 120.0
 # A game's date is its day in this zone.
 GAME_DAY_ZONE = "US/Eastern"
-# How far ahead of a game the boards post its players, at the longest.
-PREWARM_AHEAD = pd.Timedelta(days=7)
 # The first day a run's injury report was captured. No earlier row can be priced as its
 # run saw the game.
 FIRST_CAPTURE = pd.Timestamp("2026-11-13")
@@ -324,7 +322,9 @@ def _prewarm_league(
     module = LEAGUES[code]
     league = module.load(stat_data)
     ahead = [
-        game for game in module.games(stat_data) if today <= game.date <= today + PREWARM_AHEAD
+        game
+        for game in module.games(stat_data)
+        if today <= game.date <= today + module.PREWARM_AHEAD
     ]
     quotes = archive.get_team_quotes(code, TEAM_TOTALS, {game.date for game in ahead})
     start, afresh = perf_counter(), 0

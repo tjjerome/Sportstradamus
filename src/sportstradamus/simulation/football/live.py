@@ -29,6 +29,7 @@ from sportstradamus.stats.weather_features import forecast_weather
 # pylint: disable=duplicate-code
 __all__ = [
     "KNOWN_STATUSES",
+    "PREWARM_AHEAD",
     "TEAM_TOTAL_BAND",
     "as_of",
     "due",
@@ -44,6 +45,8 @@ __all__ = [
 ]
 # pylint: enable=duplicate-code
 
+# How far ahead of a game the boards post its players, at the longest: a week's whole slate.
+PREWARM_AHEAD = pd.Timedelta(days=7)
 # The lowest and the highest team total a book quotes before a game. Two seasons of archived
 # quotes ran from 9 to 40 before kickoff; those taken while a game is played run far outside.
 TEAM_TOTAL_BAND = (6.0, 45.0)
