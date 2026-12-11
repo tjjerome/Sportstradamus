@@ -154,6 +154,9 @@ def test_a_beginnings_few_plays_are_pulled_toward_all_plays():
     )
     # Two of three twos a period opened on fell, and half of all twos.
     assert tables["began_make"][pl.PERIOD_START, 0] == pytest.approx(2.5 / 1.5)
+    # The one three off an offensive rebound fell, where a third of all threes do: beside
+    # one more three shaped as all are, two in three, at four times the odds of one in three.
+    assert tables["began_make"][pl.KEPT, 1] == pytest.approx(4.0)
 
 
 def test_a_shot_falls_by_how_its_play_began_against_all_shots_of_its_value(unpooled):
@@ -196,6 +199,24 @@ def test_a_second_half_that_gives_the_first_back_pulls_on_a_leaders_shots():
 def test_halves_that_answer_no_more_than_form_explains_pull_on_nothing():
     assert fit.lead_pull(halves_of(0.3), pairs=50.0, shot_weight=0.5) == 0.0
     assert fitted()["lead_pull"] == 0.0
+
+
+def test_the_pull_is_solved_from_a_halfs_plays_and_what_a_shots_odds_are_worth(monkeypatch):
+    seen = {}
+
+    def solved(halves: pd.DataFrame, pairs: float, shot_weight: float) -> float:
+        seen.update(halves=halves, pairs=pairs, shot_weight=shot_weight)
+        return 0.25
+
+    monkeypatch.setattr(fit, "lead_pull", solved)
+
+    assert fitted()["lead_pull"] == 0.25
+    assert seen["halves"] is NO_ANSWER
+    # Thirteen of the fourteen plays fall in regulation: its two teams', over two halves.
+    assert seen["pairs"] == pytest.approx(13 / 4)
+    # A unit of log odds on every shot adds each value's points times its makes' spread:
+    # six twos, half made, and three threes, a third. A play in fourteen is no shot at all.
+    assert seen["shot_weight"] == pytest.approx((2 * 6 * 0.25 + 3 * 3 * 2 / 9) / 14)
 
 
 def test_the_events_are_read_in_the_feeds_order_whatever_the_stores():
