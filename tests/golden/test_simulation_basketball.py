@@ -565,6 +565,17 @@ def test_a_shot_falls_by_how_its_play_began(traded_twos):
     assert points == {pl.AFTER_MAKE: {2 * 2 * 30}, pl.PERIOD_START: {2 * 2 * 59}}
 
 
+def test_a_threes_scale_by_its_plays_start_is_its_own(inputs):
+    scale = np.ones((len(pl.BEGAN), 2), dtype=np.float32)
+    scale[:, 1] = 1e9
+
+    box = simulate(_with_table(inputs, began_make=scale), N_SIMS, np.random.default_rng(7)).box
+
+    threes, makes = box[..., pl.FG3A].sum(), box[..., pl.FG3M].sum()
+    assert threes > 0 and makes == threes
+    assert box[..., pl.FGM].sum() - makes < 0.8 * (box[..., pl.FGA].sum() - threes)
+
+
 def test_a_lead_costs_the_leaders_shots_and_helps_the_trailers(inputs):
     free = simulate(inputs, N_SIMS, np.random.default_rng(7))
     pulled = simulate(_with_table(inputs, lead_pull=0.05), N_SIMS, np.random.default_rng(7))
@@ -708,6 +719,27 @@ def test_a_player_ends_his_usage_share_of_the_plays_run_while_he_is_on_whoever_h
     # each end the same multiple of his own.
     assert beside[STAR] == pytest.approx(beside[SIXTH], rel=0.03)
     assert beside[STAR] == pytest.approx(beside[DEEP], rel=0.04)
+
+
+def test_a_play_weight_is_a_usages_odds_times_the_mean_weight_of_the_four_he_meets(inputs):
+    usage = np.linspace(0.1, 0.3, 2 * TEAM_SIZE)
+    chance = inputs.play_chance.copy()
+    chance[[SIXTH, HOME_STAR]] = 0.5
+    given = replace(inputs, usage=usage, play_chance=chance)
+
+    weight = pregame.play_weights(given)
+
+    # A teammate is met as often as he is on the court: his court time, where he plays.
+    time = given.seconds * chance
+    for side in range(2):
+        mine = given.team == side
+        own, met, share = weight[mine], time[mine], usage[mine]
+        others = (met @ own - met * own) / (met.sum() - met)
+        solved = share / (1 - share) * (pl.ON_COURT - 1) * others
+        assert own == pytest.approx(solved * (met @ share) / (met @ solved), rel=1e-4)
+        # The team's weights stand at the level of its usages, and are not them.
+        assert met @ own == pytest.approx(met @ share)
+        assert not np.allclose(own, share, rtol=0.02)
 
 
 def test_a_faster_team_gets_more_plays_into_a_game(inputs, draws):

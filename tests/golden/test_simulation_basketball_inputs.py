@@ -15,10 +15,12 @@ from sportstradamus.simulation.basketball.history import (
     TEAM_RATES,
     TIERS,
     baselines,
+    expected_of_players,
     games_of,
     listed_roster,
     load_history,
     past_roster,
+    pull,
     roles,
     tiers,
 )
@@ -737,6 +739,38 @@ def test_the_usage_clock_is_searched_a_setting_at_a_time_and_court_time_foretold
     first = foretold(0.0, 0.0, priors.HALF_LIVES[0])
     missed = players.loc[scored, "regulation seconds"] - usual_at(first, 3.0)
     assert any(error == pytest.approx((missed**2).sum()) for error in errors)
+
+
+def test_a_game_is_expected_at_the_role_the_games_before_it_show(monkeypatch):
+    # The star's last three games before the last were nine minutes each: a reserve's
+    # nights by their own court time, a starter's by the games behind them.
+    cut = BOX["game_id"].isin([game_id(number) for number in range(GAMES - 4, GAMES - 1)])
+    box = BOX.assign(seconds=BOX["seconds"].where(~(cut & (BOX["player"] == STAR)), 135.0))
+    history = load_history(box, LOG)
+    rates, since = baselines(history), game_date(SEASON_GAMES[0])
+    rates["rate"]["turnover"][f"{POSITIONS[0]} 1"] *= 2
+    errors = []
+    monkeypatch.setattr(
+        priors, "best_prior", lambda error: errors.append(error(3.0)) or shared.best_prior(error)
+    )
+
+    priors.fit_pulls(history, rates, since, REGULATION)
+
+    players = history.players
+    rows, scored = players[["player id", "season", "team", *COUNTS]], players["game_date"] >= since
+    before = shared.decayed_before(rows, "player id", priors.HALF_LIVES[0])[scored]
+    role = roles(players.loc[scored, "position"], before, rates)
+    # No game's sums show the role his three short nights would each be by their own time.
+    short = tiers(players.loc[scored, "regulation seconds"]) == 1
+    assert (short & (players.loc[scored, "player id"] == STAR)).sum() == 3
+    assert not (role == f"{POSITIONS[0]} 1").any()
+    missed = shared.pull_error(
+        expected_of_players(before, role, rates),
+        expected_of_players(rows[scored], role, rates),
+        pull(PLAYER_RATES, "turnover"),
+        3.0,
+    )
+    assert any(error == pytest.approx(missed) for error in errors)
 
 
 def test_the_pulls_name_every_rate_and_foretell_only_the_games_from_the_date_given():

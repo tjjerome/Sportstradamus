@@ -263,6 +263,21 @@ def test_refit_refuses_pilots_that_miss_the_books_totals_by_too_much(store, monk
         league.refit(store.stat_data)
 
 
+def test_a_games_halves_leave_out_its_overtime_and_a_game_no_book_lined():
+    # The last game goes to an overtime the home team wins by ten.
+    extra = HISTORY.periods[
+        (HISTORY.periods["game_id"] == LAST.game_id) & (HISTORY.periods["period"] == 4)
+    ].assign(period=5)
+    extra["PTS"] += np.where(extra["team"] == "HOM", 10, 0)
+    longer = replace(HISTORY, periods=pd.concat([HISTORY.periods, extra], ignore_index=True))
+    lined = pd.DataFrame({"away": 110.0, "home": 114.0}, index=[game_id(0), LAST.game_id])
+
+    halves = league._halves(longer, lined)
+
+    assert halves.index.tolist() == [game_id(0), LAST.game_id]
+    pd.testing.assert_frame_equal(halves, league._halves(HISTORY, lined))
+
+
 def test_a_refit_is_due_without_a_table_and_each_week_that_brought_games(store):
     monday = pd.Timestamp("2026-11-16")
     assert monday.weekday() == league.REFIT_WEEKDAY
