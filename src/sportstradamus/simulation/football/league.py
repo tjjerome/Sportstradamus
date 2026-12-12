@@ -89,12 +89,12 @@ def as_league(history: History, table: dict) -> League:
     """A league from its usage history and a table ``fit_tables`` built."""
     plays = {name: np.asarray(values) for name, values in table["plays"].items()}
     # An older table is read at the spreads its pilots were drawn at until its refit.
-    drawn_at = {
+    unfitted = {
         "form_sd": FORM_START,
         "usage_focus": UNFITTED_FOCUS,
         "pass_lean_sd": PASS_LEAN_START,
     }
-    rates = drawn_at | table["league"]
+    rates = unfitted | table["league"]
     return League(history=history, tables=compile_tables(plays), rates=rates)
 
 
