@@ -30,7 +30,7 @@ from sportstradamus.simulation.basketball.history import (
 )
 from sportstradamus.simulation.basketball.inputs import League, build_inputs
 from sportstradamus.simulation.basketball.plays import PTS, RULES
-from sportstradamus.simulation.basketball.pregame import FORM_START
+from sportstradamus.simulation.basketball.pregame import FORM_START, USAGE_START
 from sportstradamus.simulation.basketball.priors import fit_pulls, fitted_settings
 from sportstradamus.simulation.basketball.tables import compile_tables
 from sportstradamus.simulation.draws import GameDraws
@@ -47,7 +47,7 @@ TABLE_PATH = LEAGUES_DIR / "nba" / "sim_tables.json"
 TABLE_LAYOUT = 5
 # What ``fit_pulls`` reads for the pregame draws: kept among the play tables the engine
 # compiles, not among the league's rates.
-DRAWN_TABLES = ("minutes_spread", "minutes_stretch", "minutes_cover", "usage_sd", "pace_sd")
+DRAWN_TABLES = ("minutes_spread", "minutes_stretch", "minutes_cover", "pace_sd")
 # Years of games the half-lives, priors, spreads and home edge are read off.
 FIT_YEARS = 2
 # Latest games with a closing line the home edge and the book weight are fitted on; each
@@ -212,7 +212,7 @@ def fit_tables(
         pull = fit.lead_pull(halves, plays["half_pairs"], plays["shot_weight"], form_sd)
         return {"form_sd": np.array(form_sd), "lead_pull": np.array(pull)}
 
-    plays |= at_form(FORM_START)
+    plays |= at_form(FORM_START) | {"usage_sd": np.array(USAGE_START)}
     # The pilots the edge is read off are run at none.
     rates["home_edge"] = 0.0
     league = League(history=history, tables=compile_tables(plays), rates=rates)
@@ -227,7 +227,7 @@ def fit_tables(
         simulate, pilots, games, lines.loc[scores.index], scores, gap, FORM_START
     )
     plays |= at_form(pilot_fits.pop("form_sd"))
-    plays["usage_sd"] = np.array(_usage_spread(simulated, games, history, plays["usage_sd"]))
+    plays["usage_sd"] = np.array(_usage_spread(simulated, games, history))
     rates |= pilot_fits
     return {
         "fitted": weekly.fitted(last, TABLE_LAYOUT, own_miss, events=len(events)),
@@ -236,17 +236,15 @@ def fit_tables(
     }
 
 
-def _usage_spread(
-    pilots: list[GameDraws], games: list[Game], history: History, drawn_at: float
-) -> float:
-    """Usage's spread read off the pilots' points beside the points played
-    (``anchor.fit_lean``).
+def _usage_spread(pilots: list[GameDraws], games: list[Game], history: History) -> float:
+    """Usage's spread read off the pilots, drawn at ``USAGE_START``, beside the points
+    played (``anchor.fit_lean``).
 
-    The box's read of it (``priors.usage_spread``) matches how a night's plays spread, but
-    a player's points miss by more than those plays carry, and points are what the lines
-    price. Each player's points count over the simulated games he played, beside every
-    lean drawn for his team; one who sat the game played, or who played too few simulated
-    games to part his team's leans, tells nothing.
+    Read off the box, how far a night's share of the plays spreads, it ran half as wide:
+    a player's points miss by more than his plays do, and points are what the lines price.
+    Each player's points count over the simulated games he played, beside every lean drawn
+    for his team; one who sat the game played, or who played too few simulated games to
+    part his team's leans, tells nothing.
     """
     played = history.players[history.players["seconds"] > 0]
     named = zip(played["game_id"], played["player id"].map(history.names), strict=True)
@@ -258,7 +256,7 @@ def _usage_spread(
             seen = scored.get((game.game_id, name))
             if seen is not None and on.sum() > mates.sum() + 1:
                 units.append((pilot.box[on, at, PTS], pilot.lean[on][:, mates], seen))
-    return anchor.fit_lean(units, drawn_at)
+    return anchor.fit_lean(units, USAGE_START)
 
 
 def _halves(history: History, lines: pd.DataFrame) -> pd.DataFrame:

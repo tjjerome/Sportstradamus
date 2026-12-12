@@ -241,25 +241,6 @@ def test_count_error_weighs_a_miss_by_what_the_league_expected_of_the_row():
     assert rates.count_error(events, foretold, league) == pytest.approx(4 / 4 + 4 / 8)
 
 
-def test_the_excess_spread_is_what_a_chance_moves_by_from_game_to_game_beyond_its_tries_noise():
-    rng = np.random.default_rng(0)
-    # Few tries a game, where a count's own noise is most of what it moves by.
-    tries = pd.Series(rng.integers(1, 12, 400_000))
-    usual = pd.Series(rng.uniform(0.1, 0.6, len(tries)))
-    night = sampling.scale_odds(usual, np.exp(0.3 * rng.standard_normal(len(tries))))
-
-    assert rates.excess_spread(rng.binomial(tries, night), tries, usual) == pytest.approx(
-        0.3, rel=0.04
-    )
-    # Counts no wider than their tries make them spread by nothing more.
-    assert rates.excess_spread(rng.binomial(tries, usual), tries, usual) < 0.06
-    assert rates.excess_spread(tries * 0, tries, usual * 0 + 1e-9) == 0.0
-    # A single try says nothing of a spread, however far it lands from its chance.
-    lone = pd.Series([4] + [1] * 10)
-    made, chance = pd.Series([2] + [1] * 10), pd.Series([0.5] + [0.1] * 10)
-    assert rates.excess_spread(made, lone, chance) == 0.0
-
-
 def test_the_shared_variance_is_the_part_of_a_trys_that_a_whole_games_tries_share():
     rng = np.random.default_rng(0)
     # A team's count dealt among six players whose shares of a game are a Dirichlet draw

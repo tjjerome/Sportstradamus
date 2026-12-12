@@ -26,6 +26,9 @@ LIFT_STEPS = 8
 LIFT_STEP = 2.0
 # The furthest a lift may run: past it a team has fewer than five who play.
 LIFT_LIMIT = 12.0
+# The usage spread a refit's pilots are drawn at: near where its read off them lands (0.19
+# to 0.21 over 2025-26), so the slopes it reads through hold at the spread it reads.
+USAGE_START = 0.18
 # A share whose log odds are spread normally by s around m averages close to the share at
 # m / sqrt(1 + _MEAN_OF_SPREAD * s^2): the probit reading of a logistic-normal mean.
 _MEAN_OF_SPREAD = np.pi / 8

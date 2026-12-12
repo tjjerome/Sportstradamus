@@ -28,14 +28,13 @@ from sportstradamus.simulation.basketball.history import (
 )
 from sportstradamus.simulation.basketball.inputs import COUNTS
 from sportstradamus.simulation.basketball.plays import ON_COURT, Rules
-from sportstradamus.simulation.basketball.pregame import FORM_START, LIFT_STEPS
+from sportstradamus.simulation.basketball.pregame import FORM_START, LIFT_STEPS, USAGE_START
 from sportstradamus.simulation.rates import (
     PRIOR_RANGE,
     Fits,
     best_prior,
     best_setting,
     decayed_before,
-    excess_spread,
     game_clock,
     multiplier,
     pull_error,
@@ -70,8 +69,8 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, rules: Rules)
         rate, and for a player's usual ``seconds``; ``stale``: the games a new season and a
         new team each age a player's usage and court time by (``rates.game_clock``);
         ``minutes_spread``, ``minutes_stretch`` and ``minutes_cover`` by tier
-        (``court_time``); and ``usage_sd`` and ``pace_sd`` (``usage_spread``,
-        ``pace_spread``), each around what the best settings foretold.
+        (``court_time``); and ``pace_sd`` (``pace_spread``), around what the best settings
+        foretold. Usage's spread is read off pilots instead (``league.fit_tables``).
     """
     players, teams = history.players, history.teams
     scored = players["game_date"] >= since
@@ -136,10 +135,6 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, rules: Rules)
     before = decayed_before(rows, "player id", half_life["seconds"], clock)
     foretold = _usual(before, league["seconds"], clocked["seconds"][1])
     nights = players[scored].assign(covers=covering(players, foretold)[scored])
-    usage_before, usage_game = beside_league(
-        decayed_before(rows, "player id", half_life["usage"], clock)[scored]
-    )
-    lean = multiplier(usage_before, pull(PLAYER_RATES, "usage"), clocked["usage"][1])
     paces = multiplier(
         expected_of_teams(decayed_before(teams, "team", half_life["team"])[team_scored], league),
         pull(TEAM_RATES, "pace"),
@@ -160,26 +155,8 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, rules: Rules)
         },
         "stale": dict(zip(("new_season", "new_team"), stale, strict=True)),
         **court_time(foretold[scored], nights, rules.regulation_seconds),
-        "usage_sd": usage_spread(usage_game, lean * usage_game["expected plays"]),
         "pace_sd": pace_spread(plays, half_plays(history.periods, rules)),
     }
-
-
-def usage_spread(game: pd.DataFrame, foretold: pd.Series) -> float:
-    """How far a night's lean on a player's share of the plays spreads, on the log scale.
-
-    The plays he ended are set beside those foretold of his court plays, the count's own
-    noise taken out (``rates.excess_spread``). A night's share moves with the leans of the
-    four on the court with him as with his own, each a quarter of the rest of the plays, so
-    one player's lean spreads by that share's spread over sqrt(1 + 1 / 4).
-
-    Args:
-        game: Each player's ``plays`` and ``court plays`` of a game.
-        foretold: Row for row, the plays foretold of him.
-    """
-    tries = game["court plays"]
-    spread = excess_spread(game["plays"], tries, foretold / tries)
-    return spread / np.sqrt(1 + 1 / (ON_COURT - 1))
 
 
 def half_plays(periods: pd.DataFrame, rules: Rules) -> pd.DataFrame:
@@ -316,9 +293,8 @@ def fitted_settings(rates: dict, plays: dict) -> pd.DataFrame:
 
     A game-time status's play share is grouped by the hours before a tip its report was
     read. The home edge, the play shares and pace's spread are searched in no range; form's
-    is held inside ``anchor.FORM_RANGE`` of ``pregame.FORM_START``. Usage's is held inside
-    it of the box's read (``usage_spread``), which the table does not keep, so neither of
-    its ends is flagged.
+    and usage's are held inside ``anchor.FORM_RANGE`` of the ``pregame`` start each is
+    drawn at in the pilots.
 
     Args:
         rates: The table's ``league`` rates.
@@ -331,8 +307,9 @@ def fitted_settings(rates: dict, plays: dict) -> pd.DataFrame:
         "stale": rates["stale"],
         "home_edge": {"": rates["home_edge"]},
         "book_weight": {"": rates["book_weight"]},
-        "spread": {name: float(plays[f"{name}_sd"]) for name in ("usage", "pace")},
+        "spread": {"pace": float(plays["pace_sd"])},
         "form_spread": {"": float(plays["form_sd"])},
+        "usage_spread": {"": float(plays["usage_sd"])},
         "play_share": {
             f"{status}, {hours:g} h": share
             for hours, at_lead in zip(shares["lead_hours"], shares["by_lead"], strict=True)
@@ -347,6 +324,9 @@ def fitted_settings(rates: dict, plays: dict) -> pd.DataFrame:
         "book_weight": book_weight_at_end,
         "form_spread": lambda spread: at_end(
             spread, (FORM_START * FORM_RANGE[0], FORM_START * FORM_RANGE[1])
+        ),
+        "usage_spread": lambda spread: at_end(
+            spread, (USAGE_START * FORM_RANGE[0], USAGE_START * FORM_RANGE[1])
         ),
     }
     return settings(chosen, ran_out)

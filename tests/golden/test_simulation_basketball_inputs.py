@@ -37,7 +37,6 @@ from sportstradamus.simulation.basketball.plays import ON_COURT, RULES
 from sportstradamus.simulation.basketball.tables import compile_tables
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.rates import PRIOR_RANGE
-from sportstradamus.simulation.sampling import scale_odds
 from tests.golden.basketball_world import (
     LISTED_MINUTES,
     POSITIONS,
@@ -778,19 +777,6 @@ def test_a_night_nobody_played_before_the_last_period_is_read_as_the_least_of_a_
     assert np.isfinite(fitted["minutes_spread"]).all()
 
 
-def test_the_usage_spread_is_one_players_lean_behind_a_nights_share_of_the_plays():
-    rng = np.random.default_rng(3)
-    court = pd.Series(rng.integers(20, 90, 100_000).astype(float))
-    usual = pd.Series(rng.uniform(0.1, 0.3, len(court)))
-    # A night's share moves by 0.2 in log odds: one player's lean and his four teammates'.
-    night = scale_odds(usual, np.exp(0.2 * rng.standard_normal(len(court))))
-    game = pd.DataFrame({"plays": rng.binomial(court.astype(int), night), "court plays": court})
-
-    spread = priors.usage_spread(game, usual * court)
-
-    assert spread == pytest.approx(0.2 / np.sqrt(1.25), rel=0.04)
-
-
 def test_a_games_halves_are_its_plays_of_regulation_two_periods_each():
     box = pd.DataFrame(
         {
@@ -869,8 +855,6 @@ def test_usage_and_court_time_each_take_their_best_half_life_on_the_one_clock_fo
     monkeypatch.setattr(
         priors, "court_time", lambda *args: court.append(args) or {"minutes_spread": []}
     )
-    spreads = []
-    monkeypatch.setattr(priors, "usage_spread", lambda *args: spreads.append(args) or 0.1)
 
     pulls = priors.fit_pulls(history, league_rates, since, RULES["NBA"])
 
@@ -881,8 +865,8 @@ def test_usage_and_court_time_each_take_their_best_half_life_on_the_one_clock_fo
     # A usage sum is aged by its clock, a skill's by the games alone.
     by_clock = [aged for entity, aged in sums_asked if entity == "player id"]
     assert by_clock.count(False) == len(priors.HALF_LIVES)
-    # Then once each on the clock found: court time's sums, and usage's for its spread.
-    assert sum(by_clock) == len(every_clock) * len(priors.HALF_LIVES) + 2
+    # Then once on the clock found: court time's sums.
+    assert sum(by_clock) == len(every_clock) * len(priors.HALF_LIVES) + 1
     skills, on_clock = searches[0][1][6.0], searches[-1][1]
     assert "usage" not in skills and all(
         set(fits) == {"usage", "seconds"} for fits in on_clock.values()
@@ -944,21 +928,11 @@ def test_usage_and_court_time_each_take_their_best_half_life_on_the_one_clock_fo
     assert np.allclose(usual, usual_at(foretold((10.0, 5.0), seconds[0]), seconds[1]))
     assert not np.allclose(usual, usual_at(foretold((0.0, 0.0), seconds[0]), seconds[1]))
     assert not np.allclose(usual, usual_at(foretold((10.0, 5.0), usage[0]), seconds[1]))
-    # Usage's spread is read around its own half-life's forecast, on the same clock.
-    ((_, told),) = spreads
-    before = foretold((10.0, 5.0), usage[0])
-    role = roles(players.loc[scored, "position"], before, league_rates)
-    lean = shared.multiplier(
-        expected_of_players(before, role, league_rates), pull(PLAYER_RATES, "usage"), usage[1]
-    )
-    night = expected_of_players(rows[scored], role, league_rates)
-    pd.testing.assert_series_equal(told, lean * night["expected plays"])
 
 
 def test_the_spreads_are_read_around_what_the_best_settings_foretold(monkeypatch):
     rates, since = baselines(HISTORY), game_date(SEASON_GAMES[0])
-    usage_read, pace_read = [], []
-    monkeypatch.setattr(priors, "usage_spread", lambda *args: usage_read.append(args) or 0.11)
+    pace_read = []
     monkeypatch.setattr(priors, "pace_spread", lambda *args: pace_read.append(args) or 0.03)
     # A skill's half-life and a team's found apart, so each sum shows whose it was read at.
     apart = iter([priors.HALF_LIVES[:1], priors.HALF_LIVES[-1:]])
@@ -972,23 +946,9 @@ def test_the_spreads_are_read_around_what_the_best_settings_foretold(monkeypatch
 
     assert pulls["half_life"]["skill"] != pulls["half_life"]["team"]
 
-    assert pulls["usage_sd"] == 0.11 and pulls["pace_sd"] == 0.03
-    players, teams = HISTORY.players, HISTORY.teams
-    rows, scored = players[["player id", "season", "team", *COUNTS]], players["game_date"] >= since
-    # A player's plays as his usage's half-life, clock and prior foretold them.
-    clock = shared.game_clock(
-        rows, "player id", pd.Series(True, rows.index), *pulls["stale"].values()
-    )
-    sums = shared.decayed_before(rows, "player id", pulls["half_life"]["usage"], clock)[scored]
-    role = roles(players.loc[scored, "position"], sums, rates)
-    lean = shared.multiplier(
-        expected_of_players(sums, role, rates), pull(PLAYER_RATES, "usage"), pulls["prior"]["usage"]
-    )
-    (game, foretold), expected = usage_read[0], expected_of_players(rows[scored], role, rates)
-    pd.testing.assert_series_equal(foretold, lean * expected["expected plays"])
-    pd.testing.assert_frame_equal(
-        game[["plays", "court plays"]], expected[["plays", "court plays"]]
-    )
+    # Usage's spread is read off pilots instead.
+    assert pulls["pace_sd"] == 0.03 and "usage_sd" not in pulls
+    teams = HISTORY.teams
     # A game's plays as its two teams' pace foretold them, beside its halves'.
     of_since = teams["game_date"] >= since
     before = expected_of_teams(
@@ -1045,9 +1005,9 @@ def test_the_pulls_name_every_rate_and_foretell_only_the_games_from_the_date_giv
 
     assert set(pulls) == {
         "half_life", "prior", "stale", "minutes_spread", "minutes_stretch", "minutes_cover",
-        "usage_sd", "pace_sd",
+        "pace_sd",
     }  # fmt: skip
-    assert pulls["usage_sd"] >= 0 and pulls["pace_sd"] >= 0
+    assert pulls["pace_sd"] >= 0
     assert set(pulls["half_life"]) == {"usage", "seconds", "skill", "team"}
     assert set(pulls["half_life"].values()) <= set(priors.HALF_LIVES)
     assert set(pulls["prior"]) == {*PLAYER_RATES, *TEAM_RATES, "seconds"}
@@ -1089,14 +1049,19 @@ def test_the_settings_record_names_each_play_share_by_its_status_and_lead():
 
     settings = priors.fitted_settings(rates, plays).set_index(["setting", "group"])
 
-    assert settings.loc["spread", "value"].to_dict() == {"usage": 0.1, "pace": 0.02}
+    assert settings.loc["spread", "value"].to_dict() == {"pace": 0.02}
     assert not settings.loc["spread", "at_bound"].any()
     assert settings.loc["form_spread"].to_dict("records") == [
         {"value": 0.9 * start, "at_bound": False}
     ]
+    assert settings.loc["usage_spread"].to_dict("records") == [{"value": 0.1, "at_bound": False}]
+    # Form and usage each read off pilots drawn at their start, at either end of its range.
+    usage_start = priors.USAGE_START
     for end in (low, high):
-        ended = priors.fitted_settings(rates, plays | {"form_sd": end * start})
-        assert ended.set_index("setting").at["form_spread", "at_bound"]
+        ended = priors.fitted_settings(
+            rates, plays | {"form_sd": end * start, "usage_sd": end * usage_start}
+        ).set_index("setting")
+        assert ended.at["form_spread", "at_bound"] and ended.at["usage_spread", "at_bound"]
 
     assert settings.at[("play_share", "Day-To-Day, 0 h"), "value"] == 0.4
     assert settings.at[("play_share", "Day-To-Day, 3 h"), "value"] == 0.6
