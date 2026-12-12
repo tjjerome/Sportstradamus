@@ -262,8 +262,7 @@ def fit_form(pilots: Sequence[GameDraws], drawn_at: float, seen: float) -> float
 
 
 def fit_lean(units: Iterable[tuple[np.ndarray, np.ndarray, float]], drawn_at: float) -> float:
-    """The spread of a drawn lean at which simulated values spread around their mean as
-    played ones do.
+    """The lean spread at which simulated values spread around their mean as played ones do.
 
     A pilot's values part into what the leans drawn beside them told, their fit on the
     leans, and the rest. The engine answers a game as it goes, so a value carries only part
