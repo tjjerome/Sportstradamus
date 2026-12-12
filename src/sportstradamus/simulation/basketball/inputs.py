@@ -245,14 +245,14 @@ def _rated_players(history: History, rates: dict, game: Game, listed: pd.DataFra
         )
     )
     rated = {}
-    for name, (_, _, odds) in PLAYER_RATES.items():
-        sums = usage if name == "usage" else skill
+    skills = [name for name in PLAYER_RATES if name != "usage"]
+    for sums, names in ((usage, ["usage"]), (skill, skills)):
         role = roles(listed["position"], sums, rates)
-        beside = multiplier(
-            expected_of_players(sums, role, rates), pull(PLAYER_RATES, name), prior[name]
-        )
-        base = role.map(rates["rate"][name])
-        rated[name] = scale_odds(base, beside) if odds else base * beside
+        beside_league = expected_of_players(sums, role, rates)
+        for name in names:
+            beside = multiplier(beside_league, pull(PLAYER_RATES, name), prior[name])
+            base = role.map(rates["rate"][name])
+            rated[name] = scale_odds(base, beside) if PLAYER_RATES[name][2] else base * beside
     return listed.assign(
         **rated,
         seconds=shrunk(*(court[column] for column in _COURT), rates["seconds"], prior["seconds"]),
