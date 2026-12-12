@@ -372,24 +372,24 @@ largest |z| is 0.28 (first-half sacks taken), 0.20 on a full-game market (rushin
 or a player who leaves a game early, whom the engine plays at his usual share whenever he
 takes the field. On the posted lines the same markets miss by under 1 %.
 
-**Posted lines.** 46,684 of 46,691 rows priced. The simulation alone scores a Brier 0.0055
-above the book's (2024 +0.0054 [+0.0030, +0.0077], 2025 +0.0053 [+0.0033, +0.0074], 2026
-+0.0059 [+0.0029, +0.0097]). By market, Brier less the book's:
+**Posted lines.** 46,684 of 46,691 rows priced. The simulation alone scores a Brier 0.0041
+above the book's (2024 +0.0036 [+0.0016, +0.0056], 2025 +0.0037 [+0.0019, +0.0056], 2026
++0.0050 [+0.0022, +0.0087]). By market, Brier less the book's:
 
 | Market | Rows | Brier less book's |
 |---|---|---|
 | TDs | 12,299 | +0.001 [−0.000, +0.002] |
-| Receiving yards | 8,383 | +0.005 [+0.003, +0.008] |
-| Receptions | 8,168 | +0.010 [+0.007, +0.013] |
-| Rushing yards | 3,746 | +0.010 [+0.004, +0.015] |
-| Carries | 3,377 | +0.016 [+0.010, +0.022] |
+| Receiving yards | 8,383 | +0.004 [+0.002, +0.007] |
+| Receptions | 8,168 | +0.008 [+0.005, +0.011] |
+| Rushing yards | 3,746 | +0.006 [+0.001, +0.010] |
+| Carries | 3,377 | +0.009 [+0.004, +0.014] |
 | Passing TDs | 1,368 | −0.007 [−0.011, −0.004] |
-| Passing yards | 1,350 | +0.000 [−0.005, +0.006] |
-| Attempts | 1,347 | +0.006 [+0.000, +0.012] |
-| Completions | 1,346 | +0.006 [−0.001, +0.012] |
+| Passing yards | 1,350 | +0.001 [−0.005, +0.006] |
+| Attempts | 1,347 | +0.005 [−0.001, +0.011] |
+| Completions | 1,346 | +0.006 [−0.001, +0.011] |
 | Interceptions | 941 | −0.004 [−0.009, +0.000] |
-| Yards | 528 | +0.018 [−0.003, +0.040] |
-| QB yards | 263 | −0.002 [−0.016, +0.013] |
+| Yards | 528 | +0.016 [−0.005, +0.036] |
+| QB yards | 263 | −0.001 [−0.015, +0.013] |
 
 **Beside the model.** On the 14,767 posted rows the served models' test sets share with the
 walk (106 game dates): Brier 0.2236 for the simulation, 0.2200 for the
@@ -449,18 +449,17 @@ On the dev box, alone:
 
 | Measure | Target | NFL | NBA |
 |---|---|---|---|
-| One game's full simulation, 10,000 games with its pilots | 2 s | 1.69 s (1.65 to 1.77), two pilots | 3.00 s (2.42 to 3.56), two pilots; 1.99 s without them |
-| Reading one stored game at a moved line | 0.1 s | 0.074 s | 0.077 s |
+| One game's full simulation, 10,000 games with its pilots | 2 s | 1.94 s (1.43 to 2.64), two pilots | 0.32 s (0.23 to 0.46), two pilots; 0.18 s without them |
+| Reading one stored game at a moved line | 0.1 s | 0.11 s | 0.10 s |
 | A run with no news, both platforms | 15 s on the heaviest slate | 4.9 s for 13 games and 8,357 offers | 5.9 s for 12 games and 8,320 offers |
 | A run that simulates everything, both platforms | 2 min, overnight | 30 s for 13 games | 46 s for 12 games |
 | The overnight pre-warm | | 44 s for the 24 games of an eight-day window; 5 s when nothing changed | the next day's games, as the run above |
-| The weekly table | | 160 s, 102 s of it the strength fits' 256 pilots | 285 s, 254 s of it the 400 pilots |
+| The weekly table | | 168 s, 107 s of it the strength fits' 256 pilots; 3.1 GB | 101 s, 54 s of it the 400 pilots; 5.1 GB |
 
-The NBA's full simulation misses its target. A game is some 330 plays, each one pass of
-array arithmetic over the 10,000 games: 1.1 s in the plays and 0.4 s choosing who is on
-the court, with nothing left in Python loops to vectorize. Every target of a whole run
-holds, and a run's budget of full simulations (§5) covers 40 such games, so the next lever,
-worker processes, is not built.
+The NBA's play loop is compiled (§11): a game's 330 plays ran as passes of array
+arithmetic over the 10,000 games in 1.5 s, and run a game at a time across the box's
+threads in a tenth of that. The NFL's are still array passes. Every target holds, and
+worker processes are not built.
 
 A run with no news reads each game once, whichever platform names it first: per game,
 0.12 s on its inputs and 0.04 s on its stored games in the NFL (0.16 s and 0.08 s in the
@@ -487,9 +486,14 @@ games) and 5.3 MB in the NBA (64 MB for the 12).
   [−0.00008, +0.00010] against the walk without them): few posted players are backups.
 - Margins of exactly 3 are under-produced (§8.2).
 - On its own rating, with no book, the NFL's spread fails the evenness bound (§8.2).
-- Simulated carry counts are too narrow: on the walk of record the posted carries fell inside
-  the simulation's middle 80 % in 75 %, 77 % and 74 % of cases in 2024, 2025 and 2026, with
-  more than a tenth of them past each end. The health check's posted coverage flags it (§6.1).
+- Simulated usage counts run a little wide: on the walk of record, read by each result's
+  exact PIT interval as the health check reads it (§6.1), posted carries fell inside the
+  simulation's middle 80 % in 84 % of cases, rushing yards 84 %, receptions, targets and
+  receiving yards 82 %; pass attempts and completions still read narrow, at 78 %. Before
+  the usage focus was fitted (§9) the same counts fell inside in 76 % to 78 %. Read off the
+  pilots instead, which counts once the spread the engine gives a count on its own, the
+  focus rose (carries 11 to 13) and cost posted Brier +0.0004 [+0.0003, +0.0005] on the
+  walk, carries +0.0012: the box's read is the one the lines price best.
 
 ### 8.7 The NBA's read
 
@@ -504,19 +508,19 @@ book's weight on the team totals fits at 0.98 and 1.00 for the last two seasons,
 
 | Line | Error | Mean abs. error | Book's | Evenness (KS) | 50 % / 80 % ranges hold |
 |---|---|---|---|---|---|
-| Total | −0.47 | 14.46 | 14.28 | 0.018 | 49.8 % / 79.4 % |
-| Spread (home less away) | +0.74 | 11.08 | 10.83 | 0.040 | 55.6 % / 82.5 % |
-| Away points | −0.61 | 9.16 | 8.98 | 0.025 | 53.4 % / 81.5 % |
-| Home points | +0.14 | 9.23 | 9.13 | 0.014 | 52.0 % / 80.6 % |
-| First-half total | −0.76 | 9.46 | | 0.034 | 52.5 % / 81.4 % |
-| First-half spread | +0.52 | 8.85 | | 0.025 | 53.7 % / 82.0 % |
+| Total | −0.33 | 14.49 | 14.28 | 0.019 | 49.3 % / 78.8 % |
+| Spread (home less away) | +0.77 | 11.07 | 10.83 | 0.045 | 56.5 % / 83.4 % |
+| Away points | −0.55 | 9.17 | 8.98 | 0.025 | 53.5 % / 81.4 % |
+| Home points | +0.22 | 9.24 | 9.13 | 0.016 | 52.1 % / 80.6 % |
+| First-half total | −1.26 | 9.50 | | 0.053 | 51.6 % / 80.7 % |
+| First-half spread | +0.49 | 8.85 | | 0.025 | 53.9 % / 82.1 % |
 
 By season: 2025-26 is clean (1,315 games; total +0.02, KS 0.023; spread KS 0.018), and so
 is 2026-27 so far (331 games; total +1.46 where the book itself ran as far over, KS 0.058
 under its bound of 0.075). 2024-25 misses the bound at the book (total −1.46, KS 0.053;
 spread KS 0.063): its table had one spring to learn from, and its archived quotes are
-undated legacy rows. Games within three points are over-produced by 1.2 points of share
-(15.5 % against 14.3 % played) and games won by 15 or more by 2.1. The archive holds no
+undated legacy rows. Games within three points come out 0.4 points of share under the
+14.3 % played, and games won by 15 or more 2.7 over. The archive holds no
 NBA moneyline to score the home win chance against.
 
 On the engine's own rating, with no book, the level drifts by season: the total ran 2.7
@@ -525,7 +529,7 @@ evenness bound (KS 0.135). The spread holds over the three seasons (KS 0.049; 0.
 0.048 in the last two, 0.091 in 2024-25). A served NBA game almost always has a book.
 
 **Players.** Over every player-game (63,000 a market) the means sit on the results: points
-−0.02 on 10.65, minutes −0.01 on 22.4, rebounds +0.13 on 4.09, assists −0.10 on 2.48.
+−0.01 on 10.65, minutes +0.01 on 22.4, rebounds +0.14 on 4.09, assists −0.10 on 2.48.
 Stars pass Gate 2 on every market it scores (largest |z| 0.15 on a full-game market, 0.23
 on a first-half one, 0.38 on the posted lines, turnovers), and still read low: the top
 tenth's points run 1.34 under 23.8 (5.7 % [4.8 %, 6.5 %]) and their minutes 0.64 under
@@ -533,23 +537,23 @@ tenth's points run 1.34 under 23.8 (5.7 % [4.8 %, 6.5 %]) and their minutes 0.64
 his role's, and the pull costs the best players most.
 
 **Posted lines.** 125,938 of 126,080 rows priced (2025-12-07 to 2026-11-20; the cached
-matrices hold no posted row of 2024-25). The simulation alone scores a Brier 0.0055 above
-the book's (2025-26 +0.0057 [+0.0043, +0.0070], 2026-27 +0.0050 [+0.0021, +0.0081]). By
+matrices hold no posted row of 2024-25). The simulation alone scores a Brier 0.0049 above
+the book's (2025-26 +0.0050 [+0.0036, +0.0063], 2026-27 +0.0046 [+0.0019, +0.0075]). By
 market, Brier less the book's, and the mean error at the posted players:
 
 | Market | Rows | Brier less book's | Error |
 |---|---|---|---|
-| PTS | 14,659 | +0.005 [+0.003, +0.007] | −0.39 on 13.8 |
-| PRA | 14,489 | +0.009 [+0.007, +0.011] | −0.39 on 21.7 |
-| FG3M | 13,970 | +0.004 [+0.002, +0.005] | −0.05 on 1.7 |
-| REB | 13,789 | +0.008 [+0.005, +0.010] | +0.09 on 5.0 |
-| AST | 12,793 | +0.009 [+0.007, +0.011] | −0.20 on 3.4 |
-| PR | 12,284 | +0.006 [+0.004, +0.009] | −0.38 on 19.6 |
-| PA | 10,825 | +0.008 [+0.006, +0.010] | −0.73 on 18.7 |
-| RA | 10,796 | +0.007 [+0.005, +0.009] | −0.20 on 8.9 |
-| BLK | 8,507 | +0.002 [+0.000, +0.003] | +0.00 on 0.7 |
-| STL | 6,978 | −0.000 [−0.002, +0.002] | −0.01 on 1.1 |
-| BLST | 2,389 | +0.001 [−0.003, +0.005] | −0.06 on 2.0 |
+| PTS | 14,659 | +0.004 [+0.003, +0.006] | −0.37 on 13.8 |
+| PRA | 14,489 | +0.008 [+0.006, +0.011] | −0.34 on 21.7 |
+| FG3M | 13,970 | +0.004 [+0.003, +0.005] | −0.06 on 1.7 |
+| REB | 13,789 | +0.007 [+0.005, +0.009] | +0.12 on 5.0 |
+| AST | 12,793 | +0.009 [+0.007, +0.011] | −0.21 on 3.4 |
+| PR | 12,284 | +0.006 [+0.004, +0.008] | −0.31 on 19.6 |
+| PA | 10,825 | +0.007 [+0.005, +0.009] | −0.70 on 18.7 |
+| RA | 10,796 | +0.006 [+0.004, +0.008] | −0.17 on 8.9 |
+| BLK | 8,507 | +0.001 [−0.000, +0.003] | +0.02 on 0.7 |
+| STL | 6,978 | −0.001 [−0.002, +0.001] | +0.00 on 1.1 |
+| BLST | 2,389 | +0.001 [−0.003, +0.005] | −0.00 on 2.0 |
 
 Fantasy points, shots, free throws and turnovers (4,457 rows) carry no book price. The
 posted players' points read 0.4 low where the book's line reads 0.1 low: a posted line
@@ -656,9 +660,9 @@ season as its games are played and corrected. Each box keeps its own; no sync ca
   (§11; 0.11);
 - the spread of a team's lean on its pass calls, off the same pilots: how far played teams'
   odds of passing missed the pilots' mean beyond the pilots' own noise, read back through
-  the part of a drawn lean a game's pass odds carry. Its calls answer the game as it goes,
-  so they carry about half the lean's variance; the spread is 0.31, and the same read held
-  0.26 to 0.37 season by season;
+  the part of a drawn lean a game's pass odds carry (`anchor.fit_lean`). Its calls answer
+  the game as it goes, so they carry about half the lean's variance; the spread is 0.31,
+  and the same read held 0.26 to 0.37 season by season;
 - how tightly a game's targets and carries hold to the shares dealt: the focus of the
   Dirichlet a game's shares are drawn as around them, read off how far each player's count
   spread around his dealt share beyond its own noise (`rates.shared_variance`; targets 57,
@@ -792,12 +796,15 @@ their length, overtime's, the foul limit) ride in a game's inputs.
   (`priors.court_time`, `priors.covering`);
 - the home edge and the weight on the book's team totals, off pilots of the latest 400
   lined games (§4);
-- the spreads a simulated game draws by before the tip, each read over the two years
-  fitted on. Usage's is how far a player's share of the plays his team ends while he is on
-  the court spreads around the share the fitted settings foretold, beyond what a count of
-  that many plays spreads by itself (`rates.excess_spread`); a share moves with its own
-  lean and against the four teammates', so the lean's spread is the share's over √(1 + ¼)
-  (`priors.usage_spread`: 0.10). Pace's is how far a game's plays spread around what its
+- the spreads a simulated game draws by before the tip. Usage's is read off the same
+  pilots, drawn at `pregame.USAGE_START` (0.18): the spread at which each player's
+  simulated points, over the games he played, spread around their mean as his played
+  points did, read back through the slopes of his points on every lean his team drew
+  (`anchor.fit_lean`, which the NFL's pass lean shares: 0.21). Read off the box instead,
+  how far a night's share of the plays spreads beyond a count's own noise, it ran 0.10:
+  plays spread as played ones do at that, but points miss by more, and walked at it the
+  posted points, PRA and PR lines priced worse. Pace's and form's are read over the two
+  years fitted on. Pace's is how far a game's plays spread around what its
   two teams' paces foretold, less the count's own noise, which is read off how far a game's
   two halves differ: they share the game's pace and nothing else (`priors.pace_spread`:
   0.023). Form's is the spread at which pilots of the lined games spread each team's score

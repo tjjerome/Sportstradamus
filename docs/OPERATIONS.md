@@ -244,9 +244,10 @@ Three fitted tables refit inside the recurring jobs, with no step of their own:
   (`simulation.refit_due`), and inside `meditate` after the pair model's. Each simulated
   league's `refit` (`simulation.LEAGUES`) brings its store of played games, and the NFL's
   weather history, up to date and writes `data/leagues/{league}/sim_tables.json`. The NFL's
-  takes about two and a half minutes on the dev box, 95 seconds of it the 256 pilot games its
-  home edge and book weight are read off. Each box fits its own: no sync carries the file
-  ([simulation.md](simulation.md) §6, §9).
+  takes about three minutes on the dev box and the NBA's under two, most of each the pilot
+  games its home edge, book weight and spreads are read off ([simulation.md](simulation.md)
+  §8.5). Each box fits its own: no sync carries the file ([simulation.md](simulation.md) §6,
+  §9).
 
 The first two have a committed file under `data/config/` of the same name as their first
 table (`book_consensus.json`, `pair_correlation.json`): a box reads it until its own

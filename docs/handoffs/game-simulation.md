@@ -242,6 +242,13 @@ Apply each from the start, and back-port where a later league improves on it.
 9. **Margins of exactly 3** are under-produced in the NFL (11.9 % against 15.5 % played), and
    on its own rating the NFL's spread fails the evenness bound. Both are open; neither moves a
    priced player market.
+10. **Fit a spread on what the lines price, and let the walk choose the read.** Every spread a
+   game draws is refitted weekly (simulation.md §6.2). Where a drawn lean reaches the count
+   only in part, read it off pilots through its slopes (`anchor.fit_lean`) and draw the pilots
+   at a set start near where it lands, so the read is not pinned to `anchor.FORM_RANGE`'s
+   end. The NBA's usage read off the box matched how a night's plays spread and priced
+   points worse; read off pilots' points it priced them better. The NFL's usage focus went the
+   other way: read off pilots it priced worse than the box's read, which stands.
 
 ## 7. Method
 

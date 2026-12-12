@@ -44,7 +44,8 @@ class Limit(NamedTuple):
 LIMITS = {
     "posted bias": Limit(0.04, 3.0, 150),
     "posted 80% coverage": Limit(0.05, 3.0, 150),
-    # The one watch on the spread constants ``football.pregame`` sets by hand.
+    # A game's spread is set by its fitted spreads and by the form loads ``football.pregame``
+    # sets by hand; this is their one watch.
     "game 80% coverage": Limit(0.08, 2.5, 60),
     # The same games' spread is judged at 80 %, so their middle half only asks for a look.
     "game 50% coverage": Limit(0.08, 2.5, 60, "watch"),
