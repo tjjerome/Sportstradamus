@@ -224,17 +224,22 @@ def pull_error(
     events, expected, tries = pull
     foretold = multiplier(before, pull, prior, lift)
     if tries is None:
-        return count_error(game[events], foretold * game[expected])
+        return count_error(game[events], foretold * game[expected], game[expected])
     played = game[tries] > 0
     fair = game.loc[played, expected] / game.loc[played, tries]
     chance = scale_odds(fair, (foretold * lift)[played])
     return chance_error(game.loc[played, events], game.loc[played, tries], chance)
 
 
-def count_error(events: pd.Series, expected: pd.Series) -> float:
-    """How far counts fell from what was foretold of them, each weighed by its own noise."""
-    seen = expected > 0
-    return float(((events[seen] - expected[seen]) ** 2 / expected[seen]).sum())
+def count_error(events: pd.Series, foretold: pd.Series, league: pd.Series) -> float:
+    """How far counts fell from what was foretold of them, each weighed by its own noise.
+
+    A row's noise is read off what the league expected of its tries, never off the forecast
+    scored: weighed by the forecast, a miss costs a high forecast less, so the prior that
+    scored best pulled every player too far toward his role.
+    """
+    seen = league > 0
+    return float(((events[seen] - foretold[seen]) ** 2 / league[seen]).sum())
 
 
 def chance_error(made: pd.Series, tries: pd.Series, chance: pd.Series) -> float:

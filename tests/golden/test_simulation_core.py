@@ -234,10 +234,31 @@ def test_the_best_setting_weighs_each_fits_error_beside_its_own_best():
     assert best == 6.0 and chosen is fits[6.0]
 
 
-def test_count_error_weighs_a_miss_by_what_was_expected():
-    events, expected = pd.Series([4.0, 0.0, 9.0]), pd.Series([2.0, 0.0, 9.0])
+def test_count_error_weighs_a_miss_by_what_the_league_expected_of_the_row():
+    events, foretold = pd.Series([4.0, 0.0, 9.0, 1.0]), pd.Series([2.0, 0.0, 9.0, 3.0])
+    league = pd.Series([4.0, 0.0, 9.0, 8.0])
 
-    assert rates.count_error(events, expected) == pytest.approx(2.0)
+    assert rates.count_error(events, foretold, league) == pytest.approx(4 / 4 + 4 / 8)
+
+
+def test_the_forecast_that_scores_best_on_noisy_counts_is_their_mean():
+    """Weighed by the forecast itself, a miss is forgiven a forecast that runs high."""
+    events, league = pd.Series([0.0, 4.0]), pd.Series([2.0, 2.0])
+
+    def scored(forecast: float) -> float:
+        return rates.count_error(events, pd.Series([forecast, forecast]), league)
+
+    assert scored(2.0) < min(scored(1.8), scored(2.2), scored(8**0.5))
+
+
+def test_a_pull_is_scored_by_the_count_it_foretold_beside_the_leagues_own():
+    before = pd.DataFrame({"AST": [6.0, 1.0], "expected AST": [3.0, 2.0]})
+    game = pd.DataFrame({"AST": [5.0, 0.0], "expected AST": [2.0, 1.0]})
+
+    error = rates.pull_error(before, game, ("AST", "expected AST", None), 1.0)
+
+    # Multipliers 7/4 and 2/3: 3.5 and 2/3 foretold of the 5 and the 0 played.
+    assert error == pytest.approx((5 - 3.5) ** 2 / 2 + (2 / 3) ** 2 / 1)
 
 
 def test_an_absent_players_share_goes_mostly_to_those_like_him_and_stays_on_his_team():
