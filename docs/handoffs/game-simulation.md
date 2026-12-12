@@ -219,9 +219,9 @@ Apply each from the start, and back-port where a later league improves on it.
    than its start, inside the league's `TEAM_TOTAL_BAND` (pre-game quotes only).
 5. **Run time on a 45-game day** (simulation.md §8.5). A run reads each game once (its
    `Simulated` is kept in `_Run`, shared by both platforms' calls) and a market's players
-   once (`run.chances_and_legs`). For full simulations the plan's levers stay in order:
-   profile and vectorize, worker processes, then numba (a new declared dependency: the
-   owner's call).
+   once (`run.chances_and_legs`). For full simulations the NBA's play loop is compiled
+   with numba (simulation.md §11), a game in a tenth of the time; the NFL's is still numpy
+   array passes, with the same port open to it, and worker processes are not built.
 6. **Disk.** A stored game is one deflated file of integer counts, and each league pre-warms
    as far ahead as its boards post its players (the module's `PREWARM_AHEAD`): simulation.md
    §5 and §8.5.

@@ -592,8 +592,7 @@ against a noise of 0.0067 rms between two seeds:
   over 3.04 and offensive ones sit level, and the role baselines cost the posted rebounds
   0.0008 of Brier where they gained 0.0012 over every market.
 - The spreads of a team's form, the game's pace and a night's usage are set by hand
-  (§11); technical free throws and a shooter fouled on a make beyond the league's rate
-  are not modelled.
+  (§11).
 - 2024-25 is replayed on a table one spring deep and on legacy quotes.
 
 ## 9. The NFL engine (`football/`)
@@ -715,7 +714,7 @@ over several fits (`rates.best_setting`).
 | `tables.py` | The fitted tables in the form the engine draws from |
 | `inputs.py` | `BasketballInputs` and `build_inputs`: a game's rosters, court time and rates |
 | `pregame.py` | What a simulated game draws before the tip |
-| `engine.py`, `plays.py` | The play loop; the box score, a league's rules and the draws one play takes |
+| `engine.py`, `plays.py` | `simulate`: a game's pregame draws, then its games played out; the box score, a league's rules and the compiled play loop |
 | `live.py` | The module `simulation.LEAGUES` holds (§10) |
 | `walk.py` | The walk-forward validation (§8), `played` and the team rates the health check holds the engine to |
 
@@ -728,7 +727,8 @@ their length, overtime's, the foul limit) ride in a game's inputs.
   a make, a miss, a steal, a dead-ball turnover or free throws, off an offensive rebound, at
   a period's start), and how much more or less often a two or a three falls from each start
   than at large; the log odds a shot loses per point its team leads by (`fit.lead_pull`,
-  below); how often a made two or three is fouled, and a trip is for three throws; how much more a three is assisted, and a two blocked, than shots at large; the
+  below); how often a made two or three is fouled, a trip is for three throws and a play
+  brings a technical free throw; how much more a three is assisted, and a two blocked, than shots at large; the
   share of unstolen turnovers that are charges, and of plays that carry a foul and no free
   throw; the offense's part of a missed free throw's rebound beside a missed shot's; the
   rebounds no player is credited, by end; and the bench table, how the last period's court
@@ -774,10 +774,11 @@ to how little was seen. A rate goes with court time as much as with position: a 
 under twelve minutes a game ends 0.80 of the plays a league-average one would and assists
 0.70 as often, a 34-minute one 1.33 and 1.55. The rates: the share of his team's plays he ends while
 on the court, and of those the turnovers and the trips to the line; his threes among his
-shots, his odds of making each kind and his free throws; and, of what happens while he is
-on the court, the share of teammates' makes he assists, of rebounds at each end he takes,
-of the other team's turnovers he steals and misses he blocks, and his weight among the five
-when one of them fouls. Usage and court time decay, each at its own half-life, on a clock a new
+shots, his odds of making each kind, how often his made twos are fouled and his free
+throws; and, of what happens while he is on the court, the share of teammates' makes he
+assists, of rebounds at each end he takes, of the other team's turnovers he steals and
+misses he blocks, of his team's technical free throws he takes, and his weight among the
+five when one of them fouls. Usage and court time decay, each at its own half-life, on a clock a new
 season and a new team age; skill decays by games alone. A team brings its pace and what its defense allows:
 turnovers forced, trips, threes among shots, and makes of each kind.
 
@@ -806,12 +807,21 @@ odds times the mean weight of the four he meets, a team's solved together. The p
 turnover, a trip to the line, or a shot, a three or a two, made at his odds times the team's
 form, what the defense allows, the scale of how the play began (a shot off a steal falls
 more often, one after a made basket less) and the lead's pull. A made shot may draw a foul
-and one free throw. One helper a play: a teammate's assist on a make, a
+and one free throw, at the league's rate for its value times the shooter's own odds of
+being fouled. A play may open with a technical free throw, taken by one of the offense's
+five by his share of them, and goes on. One helper a play: a teammate's assist on a make, a
 defender's block of a miss or his steal of a turnover, each by the rates of those on the
 court. A miss, or a missed last free throw, is rebounded by one of the ten or by nobody.
 A play the period's end would cut short is
 made as often as its seconds fit what is left. Fouls are counted, and a player leaves the
 game on his sixth. A game tied after four periods plays overtimes until it is not.
+
+The loop is compiled (`plays.play_games`, numba). Each simulated game is played from its
+tip to its end on a generator of its own, seeded off the game's seed, and the games run
+side by side on the machine's cores: one seed gives the same games on any number of them.
+numba keeps the compiled loop on disk beside `plays.py` and reads it for as long as that
+file is unchanged, which is why the loop sits in the file with every constant it reads; the
+first run after a change compiles it again, about 15 s once.
 
 **The lead's pull.** A real second half answers the first: over three seasons a team a
 point ahead of the book's spread at the half gave 0.20 of it back, where a team's form,
@@ -830,8 +840,9 @@ spread 17.8 points against the real 14.0, and blowouts ran a third too common.
   player a substitution brings on) and the score after it.
 - `pbp_stints.parquet`: one row a spell a player spent on court.
 - `pbp_box.parquet`: both summed by player and period under the gamelog's stat names, with
-  his seconds on court and `trips`, the free throws that open a trip of two or three. A
-  scoring run reads this file alone.
+  his seconds on court, `trips` (the free throws that open a trip of two or three), `fouled
+  twos` (his made twos he was fouled on) and `technical throws`. A scoring run reads this
+  file alone.
 - `pbp_refused.parquet`: one row each time a game was refused, with the reason.
 
 A game is stored only when every name the feed gives in text alone (a passer, a player
