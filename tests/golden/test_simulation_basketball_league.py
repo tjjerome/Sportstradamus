@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus.helpers import remove_accents
+from sportstradamus.helpers import BOARD_TEAMS, remove_accents
 from sportstradamus.simulation import anchor, gates, validate, weekly
 from sportstradamus.simulation.basketball import fit, league, live, usage, walk
 from sportstradamus.simulation.basketball.engine import simulate
@@ -735,7 +735,7 @@ def test_a_stored_game_reads_back_as_what_happened_and_one_not_stored_as_nothing
     assert walk.played(loaded, unplayed, inputs.players) is None
 
 
-def test_underdogs_own_codes_for_the_clippers_knicks_and_spurs_name_the_schedules_teams():
+def test_a_history_row_under_underdogs_own_code_for_a_team_names_the_schedules_game():
     night = pd.Timestamp("2026-12-10")
     games = [
         Game("NBA", "clippers", night, 2026, "LAC", "LAL"),
@@ -744,6 +744,6 @@ def test_underdogs_own_codes_for_the_clippers_knicks_and_spurs_name_the_schedule
     teams = ["LA", "LAL", "LAC", "NY", "SA", "NYK"]
     offers = pd.DataFrame({"Date": "2026-12-10", "Team": teams})
 
-    named = named_games(games, offers, live.BOARD_TEAMS)
+    named = named_games(games, offers, BOARD_TEAMS["NBA"])
 
     assert named.tolist() == ["clippers"] * 3 + ["cup"] * 3

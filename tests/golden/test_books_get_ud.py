@@ -440,6 +440,38 @@ def test_each_line_is_stamped_with_what_it_is_about(offline) -> None:
     assert feed == {"f1": "player", "f2": "player", "f6": "player", "f7": "player"}
 
 
+def test_a_team_is_named_by_its_leagues_code_whatever_underdog_calls_it(offline) -> None:
+    """Underdog's NBA Clippers are LA and its Knicks NY; the NFL's LA is the Rams' own code."""
+    lines = _NBA_LOBBY["over_under_lines"]
+    lobby = {
+        **_NBA_LOBBY,
+        "teams": {"t1": {"id": "t1", "abbr": "LA"}, "t2": {"id": "t2", "abbr": "NY"}},
+        "players": {
+            "p1": {"id": "p1", "first_name": "Jalen", "last_name": "Brunson", "sport_id": "NBA"}
+        },
+        "appearances": {
+            **_NBA_LOBBY["appearances"],
+            "a1": {"id": "a1", "type": "Player", "player_id": "p1", "team_id": "t2", "match_id": 1},
+        },
+        "over_under_lines": {
+            "c1": lines["c1"],
+            "c3": lines["c3"],
+            "p1": _line("p1", "a1", "points", "Points", "24.5", _EVEN),
+        },
+    }
+    football = json.loads(json.dumps(lobby).replace('"NBA"', '"NFL"'))
+
+    named = [
+        (offer["Player"], offer["Team"], offer["Opponent"])
+        for offer, _ in underdog._ud_offers(lobby)
+    ]
+    rams = {(offer["Team"], offer["Opponent"]) for offer, _ in underdog._ud_offers(football)}
+
+    # The home team's total, the moneyline (keyed on the home team) and a visitor's points.
+    assert named == [("LAC", "LAC", "NYK"), ("LAC", "LAC", "NYK"), ("Jalen Brunson", "NYK", "LAC")]
+    assert rams == {("LA", "NY"), ("NY", "LA")}
+
+
 def test_a_line_of_an_unknown_appearance_type_is_dropped_alone(offline) -> None:
     lobby = {
         **_NBA_LOBBY,

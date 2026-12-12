@@ -27,6 +27,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "SIM_DRAWS_DIR", tmp_path)
     monkeypatch.setattr(failures, "SIM_FAILURES_PATH", tmp_path / "sim_failures.parquet")
     monkeypatch.setattr(simulation, "LEAGUES", {"NFL": made_up})
+    monkeypatch.setitem(simulation.BOARD_TEAMS, "NFL", {"HM": "HOM"})
     simulation._run.cache_clear()
     return made_up
 

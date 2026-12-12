@@ -94,8 +94,8 @@ def named_games(
     Args:
         games: The season's games.
         offers: Offers under history's column names.
-        board_teams: The schedule's code for a team by the code a board gives it, where the
-            two differ.
+        board_teams: The league's ``helpers.BOARD_TEAMS``: a history row scored before the
+            scrape named teams by the league's codes carries the board's own.
 
     Returns:
         By offer; None where the season holds no such game.

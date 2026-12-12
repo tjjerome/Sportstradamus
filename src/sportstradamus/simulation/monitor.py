@@ -16,6 +16,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from sportstradamus import simulation
+from sportstradamus.helpers import BOARD_TEAMS
 from sportstradamus.helpers.archive import Archive, archive_market
 from sportstradamus.helpers.io import SIM_REPLAY_DIR, _atomic_write_parquet, read_parquet_safe
 from sportstradamus.simulation import report, validate
@@ -166,7 +167,7 @@ def _main_lines(history: pd.DataFrame, code: str) -> pd.DataFrame:
     ]
     return mine.assign(
         market=[archive_market(code, market) for market in mine["Market"]],
-        Team=mine["Team"].replace(simulation.LEAGUES[code].BOARD_TEAMS),
+        Team=mine["Team"].replace(BOARD_TEAMS.get(code, {})),
         Result=mine["Actual"],
         Odds=mine["Book Prob"].where(mine["Bet"] == "Under", 1 - mine["Book Prob"]),
     )

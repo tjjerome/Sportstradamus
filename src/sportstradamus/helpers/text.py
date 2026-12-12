@@ -39,6 +39,16 @@ MLB_FINISHED_STATES = MLB_FINAL_BOX_SCORE_STATES | {
 # airport code PDX). abbreviations.json now emits POR, so nothing writes PDX into the
 # archive; it used to, and every archived Portland total read back as the league default.
 ABBR_MAP = {"WSH": "WAS", "GS": "GSW", "PHO": "PHX", "NOP": "NO", "AZ": "ARI", "PDX": "POR"}
+# A board's code for a team where it is not the league's own, by league: a code that is
+# another league's team (the NFL's LA) cannot go in ``ABBR_MAP``. Underdog names the NBA's
+# Clippers LA (its Lakers are LAL), the Knicks NY and the Spurs SA.
+BOARD_TEAMS: dict[str, dict[str, str]] = {"NBA": {"LA": "LAC", "NY": "NYK", "SA": "SAS"}}
+
+
+def team_code(league: str, code: str) -> str:
+    """The code our data names a team by, from the one a board or a schedule gives it."""
+    code = ABBR_MAP.get(code, code)
+    return BOARD_TEAMS.get(league, {}).get(code, code)
 
 
 # Pure in its string, and called on every gamelog row each time features are built.

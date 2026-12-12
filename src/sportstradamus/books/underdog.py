@@ -20,7 +20,6 @@ from sportstradamus.collectors.underdog_capture import (
     write_poll_capture,
 )
 from sportstradamus.helpers import (
-    ABBR_MAP,
     UNDERDOG_EVEN_PICK_MULTIPLIER,
     Scrape,
     get_mlb_pitchers,
@@ -28,6 +27,7 @@ from sportstradamus.helpers import (
     remove_accents,
     requests,
     stat_map,
+    team_code,
 )
 from sportstradamus.helpers.scraping import CAPTURE_TIMEOUT_S
 from sportstradamus.spiderLogger import logger
@@ -143,10 +143,11 @@ def _ud_matches(games: dict, solo_games: dict, team_abbr: dict) -> dict:
     """Map ``str(match_id)`` → home / away / league / date / commence for team and solo games."""
     matches = {}
     for match_id, game in games.items():
+        league = _ud_league(game["sport_id"])
         matches[match_id] = {
-            "Home": team_abbr.get(game["home_team_id"], ""),
-            "Away": team_abbr.get(game["away_team_id"], ""),
-            "League": _ud_league(game["sport_id"]),
+            "Home": team_code(league, team_abbr.get(game["home_team_id"], "")),
+            "Away": team_code(league, team_abbr.get(game["away_team_id"], "")),
+            "League": league,
             "Date": _ud_date(game["scheduled_at"]),
             "Commence": game["scheduled_at"],
         }
@@ -231,11 +232,12 @@ def _ud_subject(
         if "+" in name:
             return None
         league = player["sport_id"].replace("COMBOS", "").replace("COMBO", "")
-        return remove_accents(name), league, team_abbr.get(appearance["team_id"], "")
-    team = (
-        game["Home"] if appearance["type"] == "Match" else team_abbr.get(appearance["team_id"], "")
-    )
-    return ABBR_MAP.get(team, team), game["League"], team
+        team = team_code(league, team_abbr.get(appearance["team_id"], ""))
+        return remove_accents(name), league, team
+    if appearance["type"] == "Match":
+        return game["Home"], game["League"], game["Home"]
+    team = team_code(game["League"], team_abbr.get(appearance["team_id"], ""))
+    return team, game["League"], team
 
 
 def _ud_offer(
@@ -278,8 +280,8 @@ def _ud_offer(
     return {
         "Player": entity,
         "League": league,
-        "Team": ABBR_MAP.get(team, team),
-        "Opponent": ABBR_MAP.get(opponent, opponent),
+        "Team": team,
+        "Opponent": opponent,
         "Date": game["Date"],
         "Commence": game["Commence"],
         "Market": market,

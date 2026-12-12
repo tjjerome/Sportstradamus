@@ -55,7 +55,6 @@ class World:
 
     TEAM_TOTAL_BAND = (5.0, 60.0)
     PREWARM_AHEAD = pd.Timedelta(days=7)
-    BOARD_TEAMS = {"HM": "HOM"}
 
     def __init__(self):
         self.out: dict[str, pd.Timestamp] = {}

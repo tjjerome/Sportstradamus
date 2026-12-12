@@ -685,7 +685,6 @@ An engine joins through its module in `simulation.LEAGUES`. The module gives:
 | `simulate(inputs, n_sims, rng)` | The engine. Its `GameDraws.tilt` must be the exact weight of §4: every way `strength` reaches a simulated game is counted in it |
 | `TEAM_TOTAL_BAND` | The lowest and the highest team total a book quotes before a game |
 | `PREWARM_AHEAD` | How far ahead of a game the boards post its players: the pre-warm's reach (§5) |
-| `BOARD_TEAMS` | The schedule's code for a team by the code a board gives it, where they differ (Underdog's LA, NY and SA are the NBA's LAC, NYK and SAS): an offer's game is the one its `Team` plays on its `Date` |
 | `update(stat_data)`, `due(stat_data, now)`, `refit(stat_data)` | The nightly store, why the weekly table wants a refit (or None), and the refit (§6) |
 | `held_fit()`, `stored_games()`, `KNOWN_STATUSES` | What the health check reads (§6.1): the held table's `fitted`, the games the store holds and whether the weather history holds each, and the injury report statuses the roster reads |
 | `stats()` | The league's `Stats` as a scoring run holds it, nothing written: the commands' reader |

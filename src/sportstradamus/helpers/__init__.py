@@ -88,10 +88,17 @@ from sportstradamus.helpers.logging import JsonFormatter, get_logger
 from sportstradamus.helpers.market_display import market_display_name
 from sportstradamus.helpers.rng import key_rng
 from sportstradamus.helpers.scraping import Scrape
-from sportstradamus.helpers.text import ABBR_MAP, get_mlb_pitchers, remove_accents
+from sportstradamus.helpers.text import (
+    ABBR_MAP,
+    BOARD_TEAMS,
+    get_mlb_pitchers,
+    remove_accents,
+    team_code,
+)
 
 __all__ = [
     "ABBR_MAP",
+    "BOARD_TEAMS",
     "GATE_PUBLISH_THRESHOLD",
     "MAX_FAVORED_PAYOUT",
     "NONZERO_DENOM_GATE",
@@ -151,5 +158,6 @@ __all__ = [
     "stat_meta",
     "stat_std",
     "stat_zi",
+    "team_code",
     "underdog_payouts",
 ]

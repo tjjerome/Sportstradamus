@@ -124,6 +124,7 @@ def night(tmp_path, monkeypatch):
         )
 
     monkeypatch.setattr(simulation, "LEAGUES", {"NFL": world})
+    monkeypatch.setitem(simulation.BOARD_TEAMS, "NFL", {"HM": "HOM"})
     monkeypatch.setattr(report, "WALKS", {"NFL": SimpleNamespace(played=played)})
     monkeypatch.setattr(monitor, "SIM_REPLAY_DIR", tmp_path / "sim_replay")
     monkeypatch.setattr(monitor, "perf_counter", lambda: world.clock)
