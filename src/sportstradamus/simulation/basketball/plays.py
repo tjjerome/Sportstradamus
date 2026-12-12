@@ -54,6 +54,17 @@ ON_COURT = 5
 SEGMENT = 150
 # The most a made shot may be assisted, a miss blocked or a turnover stolen, whoever is on.
 HELP_CAP = 0.98
+# The seconds of a last period, and of an overtime, played by the late table: a play that
+# begins inside them is fouled, hurried or shot from three by what its team leads by.
+LATE_SECONDS = 24
+# The offense's leads the late table's bands part at: down seven or more, four to six, three,
+# two, one, level, up one to three, four to six, seven or more.
+LATE_LEADS = np.array([-6, -3, -2, -1, 0, 1, 4, 7])
+# The table's rows: every play that begins outside those seconds, then a band a row.
+LATE_STAGES = len(LATE_LEADS) + 2
+# Its columns: the scale on a play's seconds, on the odds it is a trip to the line, on the
+# odds a shot is a three, and on the odds a shot falls (a two's, then a three's).
+LATE_PACE, LATE_TRIP, LATE_THREE, LATE_MAKE = range(4)
 
 
 @dataclass(frozen=True)
@@ -169,7 +180,7 @@ def play_games(
             ``offensive_board``, ``defensive_board``, ``and_one``, ``technical``.
         defenses: Per team: ``turnovers_forced``, ``trips_allowed``, ``threes_allowed``,
             ``makes_allowed``.
-        tables: ``BasketballTables``' fields, in its order, down to ``bench``.
+        tables: ``BasketballTables``' fields, in its order, down to ``late``.
         rules: ``Rules``' fields, in its order.
         box: (games, players + 1, ``STATS``) zeros, filled in place; the last row is the
             rebound no player is credited.
@@ -183,7 +194,7 @@ def play_games(
      their_board, fouled, taker) = rates  # fmt: skip
     turnovers_forced, trips_allowed, threes_allowed, makes_allowed = defenses
     (seconds_by, began_make, lead_pull, and_one, three_shots, assisted, blocked, charge,
-     loose_foul, technical, throw_board, team_board, bench_margins, bench) = tables  # fmt: skip
+     loose_foul, technical, throw_board, team_board, bench_margins, bench, late) = tables  # fmt: skip
     periods, first_periods, period_seconds, overtime_seconds, foul_limit = rules
     n_players = active.shape[1]
     for game in prange(len(seeds)):
@@ -220,8 +231,12 @@ def play_games(
 
             defense = 1 - offense
             five, guard = court[offense], court[defense]
+            stage = 0
+            if period >= periods and left <= LATE_SECONDS:
+                stage = 1 + np.searchsorted(LATE_LEADS, points[offense] - points[defense], "right")
             seconds = seconds_by[began, int(uniform[U_CLOCK] * seconds_by.shape[1])]
-            seconds = max(int(np.floor(seconds * pace[game] + uniform[U_ROUND])), 1)
+            hurry = pace[game] * late[stage, LATE_PACE]
+            seconds = max(int(np.floor(seconds * hurry + uniform[U_ROUND])), 1)
             # A play the period's end would cut short is made as often as its seconds fit
             # what is left: teams hurry a last shot, and without it each period would come
             # up half a play short.
@@ -244,18 +259,19 @@ def play_games(
                 weight[place] = usage[game, five[place]]
             who = five[_dealt(weight, ON_COURT, uniform[U_WHO])[0]]
             lost = turnover[who] * turnovers_forced[defense]
-            sent = trip[who] * trips_allowed[defense]
+            sent = _odds(trip[who] * trips_allowed[defense], late[stage, LATE_TRIP])
             turned_over = played and uniform[U_CALL] < lost
             at_line = played and not turned_over and uniform[U_CALL] < lost + sent
             shot = played and not turned_over and not at_line
-            kind = int(uniform[U_KIND] < _odds(three[who], threes_allowed[defense]))
+            from_three = _odds(three[who], threes_allowed[defense] * late[stage, LATE_THREE])
+            kind = int(uniform[U_KIND] < from_three)
             # A team ahead makes less of its shots and one behind more, by the lead
             # (``fit.lead_pull``).
             lead = float(points[offense] - points[defense])
             chance = _odds(
                 make[who, kind],
                 form[game, offense] * makes_allowed[defense, kind] * began_make[began, kind]
-                * np.exp(-lead_pull * lead),
+                * np.exp(-lead_pull * lead) * late[stage, LATE_MAKE + kind],
             )  # fmt: skip
             made = shot and uniform[U_MAKE] < chance
             missed = shot and not made

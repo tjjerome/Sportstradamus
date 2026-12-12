@@ -28,6 +28,7 @@ class BasketballTables:
     team_board: np.ndarray  # (2,): weight of the rebound no player is credited, by end
     bench_margins: np.ndarray  # (bands - 1,): the margins the last period's bands part at
     bench: np.ndarray  # (bands, tiers): scale on a player's court share in the last period
+    late: np.ndarray  # (``plays.LATE_STAGES``, 5): how a game's last seconds are played
     minutes_spread: np.ndarray  # (tiers,): spread of a game's court share, in log odds
     minutes_stretch: np.ndarray  # (tiers,): how far a short-handed team's lift moves it
     minutes_cover: np.ndarray  # (tiers,): its lift where a top-five teammate of his position sits
@@ -35,6 +36,7 @@ class BasketballTables:
 
 _ARRAYS = (
     "began_make", "and_one", "assisted", "blocked", "team_board", "bench_margins", "bench",
+    "late",
     "minutes_spread", "minutes_stretch", "minutes_cover",
 )  # fmt: skip
 

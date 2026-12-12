@@ -587,7 +587,8 @@ against a noise of 0.0067 rms between two seeds:
   of the 4,969 NBA offers on the board of 2026-12-09.
 - On its own rating the league's level drifts by season, and this season's total fails the
   evenness bound (**Game lines**). `own_miss` records it at each refit and corrects nothing.
-- Overtime is under-produced: 2.7 % of simulated games against 4.6 % played.
+- Overtime is under-produced: 3.6 % of simulated games against 4.6 % played (§11, the last
+  seconds).
 - Rebounds lean to the defensive end: over every player-game defensive rebounds read 0.14
   over 3.04 and offensive ones sit level, and the role baselines cost the posted rebounds
   0.0008 of Brier where they gained 0.0012 over every market.
@@ -731,7 +732,8 @@ their length, overtime's, the foul limit) ride in a game's inputs.
   brings a technical free throw; how much more a three is assisted, and a two blocked, than shots at large; the
   share of unstolen turnovers that are charges, and of plays that carry a foul and no free
   throw; the offense's part of a missed free throw's rebound beside a missed shot's; the
-  rebounds no player is credited, by end; and the bench table, how the last period's court
+  rebounds no player is credited, by end; the late table, how a game's last seconds are
+  played by what the offense leads by (below); and the bench table, how the last period's court
   time leans to each tier of player as the margin grows (bands at 10, 15, 20 and 25 points);
 - the league's rate of everything a player does by role, a position at a tier of court time
   (each cell pulled toward its position's rate by `ROLE_PRIOR` tries), the league's rate of
@@ -835,6 +837,20 @@ searched: `fit.lead_pull` reads the slope of the lined games' second-half margin
 first's (each less half the book's spread), takes off what form's carry would add, and turns
 the rate a half wears a lead away at into log odds a play. Without it simulated margins
 spread 17.8 points against the real 14.0, and blowouts ran a third too common.
+
+**The last seconds.** A play that begins inside the last 24 seconds of the fourth period, or
+of an overtime, is played by its row of the late table (`fit.late_table`): the offense's lead
+in ten bands (down seven or more, four to six, three, two, one, level, up one to three, four
+to six, seven or more), each read beside all plays as a scale on the play's seconds and on
+the odds of a trip to the line, of a three among shots and of a make by value. Two fit years
+read a team ahead by one to six sent to the line at about forty times the usual odds on a
+play of five seconds, a team down three shooting threes at six times them and fouled at
+four, and a level game's last shot falling at under half its usual odds. A band's seconds
+are those of the plays that began in the window's earlier half, which the buzzer cut short
+the least; a band's counts are pulled toward all plays' by `LATE_PRIOR` plays. With it
+3.6 % of simulated games of November 2026 ended regulation level, against 2.7 % without and
+4.6 % played, and margins of one to three fell from 5.3 % each to 3.8 %, 4.3 % and 5.0 %
+(played 3.7 %, 4.5 %, 4.5 %).
 
 **The play-by-play store.** Four files under `data/leagues/nba/`, every team under the gamelog's code:
 

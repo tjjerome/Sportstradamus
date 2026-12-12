@@ -98,6 +98,38 @@ GAME = [
 ]
 
 
+def late_play(
+    left: float, player: int, lead: int, kind: str, sub: str = "", period: int = 4, **fields
+) -> list:
+    """A play of the fourth period, after a whistle that shows the score it finds."""
+    ours, theirs = ("home_score", "away_score") if player in HOME else ("away_score", "home_score")
+    score = {ours: 10 + lead, theirs: 10}
+    return [
+        event(period, left, NOBODY, pbp.FOUL, "Personal", team="HOM", **score),
+        event(period, left, player, kind, sub, **score, **fields),
+    ]
+
+
+# A third period that ends on a three by a team down three, which is no closing play; then
+# the fourth's: two that began before its last 24 seconds, one that began on them and five
+# inside. A play begins as the one before it ended.
+LATE_GAME = [
+    *GAME,
+    *late_play(20, 11, 0, pbp.SHOT, period=3, points=2),
+    *late_play(14, 1, -3, pbp.SHOT, period=3, points=3),
+    shot(4, 700, 1, 2, True, home_score=2),
+    *late_play(24, 11, 2, pbp.SHOT, points=2),
+    *late_play(22, 2, -1, pbp.SHOT, points=2),
+    # Down three: a missed three after six seconds, a made one, a made two.
+    *late_play(16, 1, -3, pbp.SHOT, points=3),
+    # Up three, and sent to the line after four seconds.
+    *late_play(12, 11, 3, pbp.FREE_THROW, "Free Throw 1 of 2", points=1, made=True),
+    *late_play(10, 2, -3, pbp.SHOT, points=3, made=True),
+    *late_play(6, 3, -3, pbp.SHOT, points=2, made=True),
+    *late_play(1, 12, 0, pbp.SHOT, points=2),
+]
+
+
 def events(rows: list[dict] = GAME) -> pd.DataFrame:
     frame = pd.DataFrame(rows).assign(order=range(len(rows)))
     return frame.astype(pbp.EVENT_DTYPES)[list(pbp.EVENT_DTYPES)]
@@ -126,6 +158,39 @@ def fitted(rows: list[dict] = GAME) -> dict[str, np.ndarray]:
 @pytest.fixture
 def unpooled(monkeypatch):
     monkeypatch.setattr(fit, "SPARSE_PLAYS", 0.0)
+
+
+def test_the_late_table_reads_each_band_of_the_offenses_lead_beside_all_plays(monkeypatch):
+    monkeypatch.setattr(fit, "LATE_PRIOR", 0.0)
+
+    late = fitted(LATE_GAME)["late"]
+
+    def odds(share: float) -> float:
+        return share / (1 - share)
+
+    down_three, down_one, level, up_three = 3, 5, 6, 7
+    assert late.shape == (pl.LATE_STAGES, 5)
+    # The game's 24 plays: 18 shots, 6 of them threes, and 3 trips; 2 of its 6 threes fell.
+    assert late[down_three, pl.LATE_THREE] == pytest.approx(odds(2 / 3) / odds(6 / 18))
+    assert late[down_three, pl.LATE_TRIP] == 0.0
+    assert late[down_three, pl.LATE_MAKE + 1] == pytest.approx(odds(1 / 2) / odds(2 / 6))
+    assert late[level, pl.LATE_THREE] == 0.0 and late[level, pl.LATE_MAKE] == 0.0
+    # The play that began with 24 seconds left is the window's first: a missed two.
+    assert late[down_one, pl.LATE_THREE] == 0.0 and late[down_one, pl.LATE_MAKE] == 0.0
+    # The 18 plays that began outside the last seconds hold 2 of the trips.
+    assert late[0, pl.LATE_TRIP] == pytest.approx(odds(2 / 18) / odds(3 / 24))
+    assert late[0, pl.LATE_THREE] == pytest.approx(odds(4 / 13) / odds(6 / 18))
+    # A band's seconds are read off the plays that began in the window's earlier half.
+    assert late[down_three, pl.LATE_PACE] / late[up_three, pl.LATE_PACE] == pytest.approx(6 / 4)
+
+
+def test_a_band_of_the_late_table_nobody_played_in_reads_as_any_play():
+    late = fitted(LATE_GAME)["late"]
+
+    down_seven, down_three = 1, 3
+    assert late[down_seven] == pytest.approx(1.0)
+    # A band a few plays were seen in is pulled most of the way to any play.
+    assert 1 < late[down_three, pl.LATE_THREE] < 2
 
 
 def test_a_plays_seconds_run_from_the_play_before_it_by_how_it_began(unpooled):

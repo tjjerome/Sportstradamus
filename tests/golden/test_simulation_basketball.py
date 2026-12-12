@@ -98,7 +98,99 @@ def traded_twos(inputs, steady):
     nobody = np.zeros(2 * TEAM_SIZE)
     quiet = {"and_one": np.zeros(2, np.float32), "loose_foul": 0.0, "technical": 0.0}
     sure = _with_table(_timed(inputs, {12: 1.0}), **quiet)
-    return replace(sure, make=np.ones_like(inputs.make), three=nobody, turnover=nobody, trip=nobody)
+    # A three nobody takes, at odds a row of the late table can still scale to a sure one.
+    return replace(
+        sure, make=np.ones_like(inputs.make), three=nobody + RARE, turnover=nobody, trip=nobody
+    )
+
+
+# Odds no simulated play meets, and the scale that makes them a sure thing.
+RARE, SURE = 1e-12, 1e24
+# The late table's rows the made-up game of traded twos reaches, and its neighbours.
+DOWN_THREE, DOWN_TWO, DOWN_ONE, LEVEL = 3, 4, 5, 6
+# Plays of that game: sixty a period, and an overtime's twenty-five.
+TRADED_PLAYS = 4 * 60 + 25
+
+
+def _late(inputs, column: int, rows: dict[int, float]):
+    """``inputs`` whose late table is all ones but ``column`` of ``rows``."""
+    late = np.ones((pl.LATE_STAGES, 5), dtype=np.float32)
+    late[list(rows), column] = list(rows.values())
+    return _with_table(inputs, late=late)
+
+
+def _shots(inputs) -> set[tuple[int, int]]:
+    """Each simulated game's shots and threes among them, as the games' set."""
+    box = simulate(inputs, N_SIMS, np.random.default_rng(7)).box.astype(int)
+    return set(zip(box[..., pl.FGA].sum(axis=1), box[..., pl.FG3A].sum(axis=1), strict=True))
+
+
+def test_a_table_of_ones_leaves_the_last_seconds_as_any_others(traded_twos):
+    assert _shots(traded_twos) == {(TRADED_PLAYS, 0)}
+
+
+def test_inside_the_last_seconds_a_shot_is_a_three_by_the_row_of_its_teams_lead(traded_twos):
+    # Regulation's last two plays begin inside the window: one of a level game, with 24
+    # seconds left, then the answer of the team down two, with 12.
+    threes = {
+        row: _shots(_late(traded_twos, pl.LATE_THREE, {row: SURE}))
+        for row in (DOWN_THREE, DOWN_TWO, DOWN_ONE, LEVEL)
+    }
+
+    # A three for the team down two wins the game there, and one in a level game leaves
+    # the answering two a point short: either way no overtime, and no other three.
+    assert threes[DOWN_TWO] == threes[LEVEL] == {(4 * 60, 1)}
+    assert threes[DOWN_THREE] == threes[DOWN_ONE] == {(TRADED_PLAYS, 0)}
+
+
+def test_every_play_outside_the_last_seconds_reads_the_tables_first_row(traded_twos):
+    # All threes but the last two shots of regulation and of the overtime it still ends in.
+    assert _shots(_late(traded_twos, pl.LATE_THREE, {0: SURE})) == {
+        (TRADED_PLAYS, TRADED_PLAYS - 4)
+    }
+
+
+def test_inside_the_last_seconds_a_team_is_sent_to_the_line_by_the_row_of_its_lead(traded_twos):
+    everyone = np.ones(2 * TEAM_SIZE)
+    # A trip nobody takes outside the row: two made throws stand for the level game's two.
+    line = replace(traded_twos, trip=RARE * everyone, free_throw=everyone)
+    line = _late(_with_table(line, three_shots=0.0), pl.LATE_TRIP, {LEVEL: SURE})
+
+    games = simulate(line, N_SIMS, np.random.default_rng(7))
+
+    box = games.box.astype(int)
+    # The level game's play with 24 seconds left, and the overtime's with 12.
+    assert set(box[..., pl.FTA].sum(axis=1)) == {4}
+    assert set(box[..., pl.FGA].sum(axis=1)) == {TRADED_PLAYS - 2}
+    assert not games.first_box[..., pl.FTA].any()
+
+
+def test_inside_the_last_seconds_a_play_takes_its_rows_share_of_its_seconds(traded_twos):
+    hurried = _late(traded_twos, pl.LATE_PACE, {LEVEL: 0.5})
+
+    # Six seconds for the level game's play leave room for the answer and one play more,
+    # which wins it.
+    assert _shots(hurried) == {(4 * 60 + 1, 0)}
+
+
+def test_inside_the_last_seconds_a_shot_falls_by_its_row_and_its_value(traded_twos):
+    # A shot that all but always falls, so its odds can be scaled away. The team down two
+    # with 12 seconds left shoots a two, or a three where its row makes one sure.
+    near = replace(traded_twos, make=np.full_like(traded_twos.make, 1 - 1e-9))
+    shots = {2: near, 3: _late(near, pl.LATE_THREE, {DOWN_TWO: SURE})}
+    made = {}
+    for value, shot in shots.items():
+        for scaled in (0, 1):
+            late = shot.tables.late.copy()
+            late[DOWN_TWO, pl.LATE_MAKE + scaled] = 1e-18
+            box = simulate(_with_table(shot, late=late), N_SIMS, np.random.default_rng(7)).box
+            made[value, 2 + scaled] = set(box[..., pl.FGM].astype(int).sum(axis=1))
+
+    # A shot misses by the scale of its own value alone, and regulation ends on it. Made,
+    # the two plays on into overtime and the three wins the game there.
+    assert made[2, 2] == made[3, 3] == {4 * 60 - 1}
+    assert made[2, 3] == {TRADED_PLAYS}
+    assert made[3, 2] == {4 * 60}
 
 
 def test_the_books_balance_in_every_simulated_game(draws):

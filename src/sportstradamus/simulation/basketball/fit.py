@@ -31,6 +31,9 @@ _KEPT_AFTER = "Flagrant|Clear Path"
 # Plays a beginning's own counts are pulled toward all plays' by: one seen thousands of times
 # keeps its own, and one a thin store never saw reads as any play.
 SPARSE_PLAYS = 1.0
+# Plays a band of the late table's own counts are pulled toward all plays' by: a band holds
+# a few hundred, and one a thin store never saw reads as any play.
+LATE_PRIOR = 20.0
 # The rates a half may wear a lead away at, between which ``lead_pull`` solves: from next to
 # none to all of it many times over.
 _SLOWEST_WEAR, _FASTEST_WEAR = 1e-9, 50.0
@@ -57,7 +60,7 @@ def fit(
     Returns:
         By ``BasketballTables`` field: ``seconds`` as (``plays.BEGAN``, ``SECONDS_CAP`` + 1)
         probabilities of a play's seconds by how it began; the rest as the field describes
-        it.
+        it. ``late`` is ``late_table``'s.
     """
     events = events.sort_values(["game_id", "order"], ignore_index=True)
     kind, text, game = events["kind"], events["sub_type"], events["game_id"]
@@ -97,6 +100,24 @@ def fit(
         (len(pl.BEGAN), 2, 2),
     )
     every = fell.sum(axis=0)
+    # A play finds the score the event before it left; the home team is the one a rise of
+    # the home score is first written for.
+    found = events.groupby(game)[["home_score", "away_score"]].shift().fillna(0)
+    home = events[events["home_score"] > found["home_score"]].groupby("game_id")["team"].first()
+    ours = np.where(plays["team"] == plays["game_id"].map(home), 1, -1)
+    lead = ours * (found["home_score"] - found["away_score"])[play]
+    closing = (plays["period"] >= rules.periods) & (elapsed <= pl.LATE_SECONDS)
+    ended = pd.DataFrame(
+        {
+            "stage": np.where(closing, 1 + np.searchsorted(pl.LATE_LEADS, lead, "right"), 0),
+            "unhurried": ~closing | (elapsed > pl.LATE_SECONDS / 2),
+            "spent": spent,
+            "trip": trip[play],
+            "shot": shooting,
+            "three": plays["points"] == 3,
+            "made": plays["made"],
+        }
+    )
 
     and_one = events[pbp.fouled_makes(events)]
     swatted = events[shot | (kind == pbp.BLOCK)]
@@ -134,7 +155,54 @@ def fit(
         "team_board": team_board,
         "bench_margins": np.array(BENCH_MARGINS, dtype=float),
         "bench": bench_table(events, stints, usual, league),
+        "late": late_table(ended),
     }
+
+
+def late_table(plays: pd.DataFrame) -> np.ndarray:
+    """How a game's last seconds are played, by what the offense leads by.
+
+    A team ahead inside the last seconds is fouled on most of its plays, one down three
+    shoots threes, and both hurry. Each row is read beside all plays: the scale on a play's
+    seconds, then on the odds of a trip, of a three among shots and of a make by value. A
+    band's seconds are those of the plays that began in the window's earlier half, which
+    the buzzer cut short the least; the engine's own buzzer does the rest.
+
+    Args:
+        plays: One row a play: its ``stage`` (0 outside the window, else 1 + its band of
+            ``plays.LATE_LEADS``), whether it is ``unhurried`` by the buzzer, the seconds
+            it ``spent``, and whether it was a ``trip``, a ``shot``, a ``three``, ``made``.
+
+    Returns:
+        (``plays.LATE_STAGES``, 5), the columns in ``plays.LATE_PACE``'s order.
+    """
+    cells = (pl.LATE_STAGES, 2)
+    shots = plays[plays["shot"]]
+    trips = tally(plays["stage"].to_numpy(), plays["trip"].to_numpy().astype(int), cells)
+    threes = tally(shots["stage"].to_numpy(), shots["three"].to_numpy().astype(int), cells)
+    fell = tally(
+        (shots["stage"] * 2 + shots["three"]).to_numpy(),
+        shots["made"].to_numpy().astype(int),
+        (*cells, 2),
+    )
+    timed = plays[plays["unhurried"]]
+    usual = plays["spent"].mean()
+    seconds = np.bincount(timed["stage"], timed["spent"], minlength=pl.LATE_STAGES)
+    count = np.bincount(timed["stage"], minlength=pl.LATE_STAGES)
+
+    def beside(counts: np.ndarray) -> np.ndarray:
+        """A row's odds of its counts' second outcome, over all rows' together."""
+        every = counts.sum(axis=0)
+        return _odds(pooled(counts, 0, LATE_PRIOR)[..., 1]) / _odds(every[..., 1] / every.sum(-1))
+
+    return np.column_stack(
+        [
+            (seconds + LATE_PRIOR * usual) / (count + LATE_PRIOR) / usual,
+            beside(trips),
+            beside(threes),
+            beside(fell),
+        ]
+    )
 
 
 def _by_value(counted: pd.Series) -> np.ndarray:

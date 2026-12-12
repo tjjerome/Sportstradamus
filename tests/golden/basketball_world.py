@@ -46,6 +46,7 @@ def fitted_tables() -> dict[str, np.ndarray]:
         "team_board": np.array([0.03, 0.03]),
         "bench_margins": np.array([15.0, 25.0]),
         "bench": np.ones((3, TIERS)),
+        "late": np.ones((pl.LATE_STAGES, 5)),
         "minutes_spread": np.full(TIERS, 0.25),
         "minutes_stretch": np.array([2.0, 1.6, 1.2, 1.0, 0.8, 0.6]),
         "minutes_cover": np.array([0.5, 0.4, 0.3, 0.2, 0.1, 0.05]),

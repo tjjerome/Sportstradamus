@@ -42,7 +42,7 @@ from sportstradamus.stats.nba import TEAM_ABBR_FIXUPS
 LEAGUE = "NBA"
 TABLE_PATH = LEAGUES_DIR / "nba" / "sim_tables.json"
 # The table's shape; bumped when new code needs a refit before it reads one as meant.
-TABLE_LAYOUT = 3
+TABLE_LAYOUT = 4
 # Years of games the half-lives, priors and home edge are read off.
 FIT_YEARS = 2
 # Latest games with a closing line the home edge and the book weight are fitted on; each

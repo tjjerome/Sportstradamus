@@ -40,6 +40,7 @@ def simulate(inputs: BasketballInputs, n_sims: int, rng: np.random.Generator) ->
         tables.seconds, tables.began_make, tables.lead_pull, tables.and_one, tables.three_shots,
         tables.assisted, tables.blocked, tables.charge, tables.loose_foul, tables.technical,
         tables.free_throw_board, tables.team_board, tables.bench_margins, tables.bench,
+        tables.late,
     )  # fmt: skip
     pl.play_games(
         rng.integers(0, 2**63, n_sims, dtype=np.uint64),
