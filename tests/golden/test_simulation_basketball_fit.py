@@ -300,7 +300,14 @@ def test_a_throw_by_another_player_is_no_and_one():
 
 
 def test_the_tables_compile_for_the_engine():
-    court = {"minutes_spread": np.full(TIERS, 0.3), "minutes_stretch": np.ones(TIERS)}
+    court = {
+        name: np.full(TIERS, level)
+        for name, level in (
+            ("minutes_spread", 0.3),
+            ("minutes_stretch", 1.0),
+            ("minutes_cover", 0.1),
+        )
+    }
 
     tables = compile_tables(fitted() | court)
 

@@ -110,7 +110,9 @@ def court_shares(inputs: BasketballInputs, active: np.ndarray, night: np.ndarray
 
     A player's share moves with the night, by his tier's spread, in log odds, around the
     level that leaves his nights averaging his usual share: a spread about the usual share's
-    own log odds would lift every share under half the game. A team whose players' shares
+    own log odds would lift every share under half the game. One of the team's top five by
+    usual court time who sits moves the teammates of his position up by their tier's cover:
+    his minutes go first to those who play his part. A team whose players' shares
     then come short of five on the court, as one missing a starter's do, is lifted until
     they do not, each player by his tier's stretch: the minutes a sitting player leaves go
     mostly to the bench, and a share never passes the whole game.
@@ -126,6 +128,13 @@ def court_shares(inputs: BasketballInputs, active: np.ndarray, night: np.ndarray
     level = usual * np.sqrt(1 + _MEAN_OF_SPREAD * spread**2) + spread * night
     stretch = tables.minutes_stretch[inputs.tier]
     sides = (inputs.team[:, None] == np.arange(2)).astype(float)
+    fifth = [np.sort(inputs.seconds[inputs.team == side])[-ON_COURT] for side in range(2)]
+    top = inputs.seconds >= np.take(fifth, inputs.team)
+    # A team's players of one position share a cell.
+    cell = inputs.team * (inputs.spot.max() + 1) + inputs.spot
+    cells = (cell[:, None] == np.arange(cell.max() + 1)).astype(np.float32)
+    sitting = (~active & top).astype(np.float32) @ cells
+    level = level + tables.minutes_cover[inputs.tier] * (sitting[:, cell] > 0)
     lift = np.zeros((len(active), 2))
     for _ in range(LIFT_STEPS):
         share = active * expit(level + stretch * lift[:, inputs.team])

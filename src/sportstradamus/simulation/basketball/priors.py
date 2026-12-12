@@ -14,6 +14,7 @@ from scipy.special import expit, logit
 
 from sportstradamus.simulation.basketball.history import (
     PLAYER_RATES,
+    RECENT_GAMES,
     TEAM_RATES,
     TIERS,
     History,
@@ -64,7 +65,7 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, regulation: i
         ``half_life`` by family (``usage``, ``seconds``, ``skill``, ``team``); ``prior`` by
         rate, and for a player's usual ``seconds``; ``stale``: the games a new season and a
         new team each age a player's usage and court time by (``rates.game_clock``); and
-        ``minutes_spread`` and ``minutes_stretch`` by tier (``court_time``).
+        ``minutes_spread``, ``minutes_stretch`` and ``minutes_cover`` by tier (``court_time``).
     """
     players, teams = history.players, history.teams
     scored = players["game_date"] >= since
@@ -126,8 +127,9 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, regulation: i
     stale, clocked = best_setting(tuple(product(STALE_GAMES, STALE_GAMES)), on_clock)
     half_life |= {name: fit[0] for name, fit in clocked.items()}
     clock = game_clock(rows, "player id", played, *stale)
-    before = decayed_before(rows, "player id", half_life["seconds"], clock)[scored]
+    before = decayed_before(rows, "player id", half_life["seconds"], clock)
     foretold = _usual(before, league["seconds"], clocked["seconds"][1])
+    nights = players[scored].assign(covers=covering(players, foretold)[scored])
     return {
         "half_life": half_life,
         # A fit ends in its prior and its error.
@@ -135,7 +137,7 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, regulation: i
             name: fit[-2] for fits in (clocked, skills, of_teams) for name, fit in fits.items()
         },
         "stale": dict(zip(("new_season", "new_team"), stale, strict=True)),
-        **court_time(foretold, players[scored], regulation),
+        **court_time(foretold[scored], nights, regulation),
     }
 
 
@@ -157,23 +159,50 @@ def _clocked_fits(before: pd.DataFrame, game: pd.DataFrame, toward: float) -> Fi
     }
 
 
+def covering(players: pd.DataFrame, usual: pd.Series) -> pd.Series:
+    """Whether one of the team's top five by usual court time, of the row's position, sat its game.
+
+    A team's listed players of a game are those who played it and those of its last
+    ``RECENT_GAMES`` games who did not, as ``roster.past`` lists them; one who sat is ranked
+    by the usual seconds his last game found.
+
+    Args:
+        players: One row per player and game, oldest first: ``team``, ``game_id``,
+            ``player id`` and ``position``.
+        usual: Each row's usual seconds of a regulation game, as foretold before it.
+    """
+    turn = players[["team", "game_id"]].drop_duplicates()
+    turn["turn"] = turn.groupby("team").cumcount()
+    on = players[["team", "game_id", "player id", "position"]].merge(turn, how="left")
+    on = on.assign(usual=usual.to_numpy(), plays=True)
+    sat = [on.assign(turn=on["turn"] + later, plays=False) for later in range(1, RECENT_GAMES + 1)]
+    # A player's row of a game he played comes first, then that of his latest game before it.
+    listed = pd.concat([on, *sat]).drop_duplicates(["team", "turn", "player id"])
+    place = listed.groupby(["team", "turn"])["usual"].rank(ascending=False, method="first")
+    sitting = listed.loc[(place <= ON_COURT) & ~listed["plays"], ["team", "turn", "position"]]
+    covered = on.merge(sitting.drop_duplicates(), how="left", indicator=True)["_merge"] == "both"
+    return covered.set_axis(players.index)
+
+
 def court_time(usual: pd.Series, played: pd.DataFrame, regulation: int) -> dict[str, list[float]]:
     """How a night's court shares moved around the usual ones, by tier.
 
     Each team's lift is the one that brings its players' usual shares to five on the court,
     every player moved alike. A tier's stretch is how far its players in fact moved per
-    unit of that lift, and its spread what was left of their nights around it, both in the
-    log odds of a share (``pregame.court_shares`` deals a game's shares by them). A night
-    is read before its last period, which a game out of reach moves again.
+    unit of that lift, its cover how much further those moved whose position a sitting
+    top-five teammate plays, and its spread what was left of their nights around both, all
+    in the log odds of a share (``pregame.court_shares`` deals a game's shares by them). A
+    night is read before its last period, which a game out of reach moves again.
 
     Args:
         usual: Each row's usual seconds of a regulation game, as foretold before it.
-        played: The rows' ``game_id``, ``team`` and ``early seconds``.
+        played: The rows' ``game_id``, ``team``, ``early seconds`` and ``covers``
+            (``covering``).
         regulation: Seconds of a regulation game.
 
     Returns:
-        ``minutes_spread`` and ``minutes_stretch``, each by tier of ``usual``; a tier nobody
-        was in reads a stretch of 1 and the spread of all.
+        ``minutes_spread``, ``minutes_stretch`` and ``minutes_cover``, each by tier of
+        ``usual``; a tier nobody was in reads a stretch of 1, no cover and the spread of all.
     """
     level = logit((usual / regulation).clip(*_SHARE_ENDS).to_numpy())
     slot = played.groupby(["game_id", "team"]).ngroup().to_numpy()
@@ -187,18 +216,27 @@ def court_time(usual: pd.Series, played: pd.DataFrame, regulation: int) -> dict[
     # A tier's nights sit a little off its usual share whatever the lift (the minutes
     # before the last period are not a quarter under the game's), so the slope is read
     # around the tier's own means.
-    off = pd.DataFrame({"moved": moved, "lifted": lifted})
+    off = pd.DataFrame({"moved": moved, "lifted": lifted, "covers": played["covers"].astype(float)})
     off -= off.groupby(by_tier).transform("mean")
-    stretch = (
-        ((off["moved"] * off["lifted"]).groupby(by_tier).sum())
-        / (off["lifted"] ** 2).groupby(by_tier).sum()
-    ).reindex(range(TIERS))
-    stretch = stretch.fillna(1.0).clip(lower=0.0)
-    left = off["moved"] - stretch[by_tier].to_numpy() * off["lifted"]
+    # The stretch and the cover are fitted together: a team short a starter is both lifted
+    # and covered for, and either read alone would take the other's part.
+    slopes = off.groupby(by_tier)[["lifted", "covers", "moved"]].apply(
+        lambda tier: pd.Series(
+            np.linalg.lstsq(tier[["lifted", "covers"]], tier["moved"], rcond=None)[0],
+            ["stretch", "cover"],
+        )
+    )
+    slopes = slopes.reindex(range(TIERS)).fillna({"stretch": 1.0, "cover": 0.0}).clip(lower=0.0)
+    stretch, cover = slopes["stretch"], slopes["cover"]
+    left = off["moved"] - (off[["lifted", "covers"]] * slopes.loc[by_tier].to_numpy()).sum(axis=1)
     quartiles = left.groupby(by_tier).quantile([0.25, 0.75]).unstack()
     spread = (quartiles[0.75] - quartiles[0.25]).reindex(range(TIERS))
     spread = spread.fillna(left.quantile(0.75) - left.quantile(0.25)) * _SPREAD_OF_QUARTILES
-    return {"minutes_spread": spread.tolist(), "minutes_stretch": stretch.tolist()}
+    return {
+        "minutes_spread": spread.tolist(),
+        "minutes_stretch": stretch.tolist(),
+        "minutes_cover": cover.tolist(),
+    }
 
 
 def fitted_settings(rates: dict) -> pd.DataFrame:

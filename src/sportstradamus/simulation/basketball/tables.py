@@ -30,11 +30,12 @@ class BasketballTables:
     bench: np.ndarray  # (bands, tiers): scale on a player's court share in the last period
     minutes_spread: np.ndarray  # (tiers,): spread of a game's court share, in log odds
     minutes_stretch: np.ndarray  # (tiers,): how far a short-handed team's lift moves it
+    minutes_cover: np.ndarray  # (tiers,): its lift where a top-five teammate of his position sits
 
 
 _ARRAYS = (
     "began_make", "and_one", "assisted", "blocked", "team_board", "bench_margins", "bench",
-    "minutes_spread", "minutes_stretch",
+    "minutes_spread", "minutes_stretch", "minutes_cover",
 )  # fmt: skip
 
 

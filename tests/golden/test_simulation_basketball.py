@@ -16,6 +16,8 @@ from sportstradamus.simulation.basketball.tables import compile_tables
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import simulate_game
 from tests.golden.basketball_world import (
+    APART,
+    COVER,
     DEEP,
     HOME_STAR,
     OTHER,
@@ -250,7 +252,8 @@ def test_the_widest_nights_still_leave_each_team_five_on_the_court(inputs):
 
 
 def test_a_short_team_lifts_each_player_by_his_tiers_stretch(inputs):
-    flat = _with_table(inputs, minutes_spread=np.zeros(TIERS, dtype=np.float32))
+    none = np.zeros(TIERS, dtype=np.float32)
+    flat = _with_table(inputs, minutes_spread=none, minutes_cover=none)
     active = np.ones((1, 2 * TEAM_SIZE), dtype=bool)
     active[0, STAR] = False
 
@@ -262,6 +265,26 @@ def test_a_short_team_lifts_each_player_by_his_tiers_stretch(inputs):
     assert inputs.tier[SIXTH] != inputs.tier[DEEP]
     assert moved[SIXTH] / moved[DEEP] == pytest.approx(stretch[SIXTH] / stretch[DEEP], rel=1e-4)
     assert moved[SIXTH] > 0.1
+
+
+def test_a_reserve_at_a_sitting_starters_position_is_lifted_by_his_tiers_cover_as_well(inputs):
+    flat = _with_table(inputs, minutes_spread=np.zeros(TIERS, dtype=np.float32))
+    active = np.ones((2, 2 * TEAM_SIZE), dtype=bool)
+    # The star sits the first game; the second, a reserve who plays a starter's position.
+    active[0, STAR] = active[1, DEEP] = False
+
+    share = court_shares(flat, active, np.zeros(active.shape))
+
+    usual = inputs.seconds / RULES.regulation_seconds
+    moved = np.log(share / (1 - share)) - np.log(usual / (1 - usual))
+    cover = inputs.tables.minutes_cover[inputs.tier]
+    assert inputs.tier[COVER] == inputs.tier[APART] and cover[COVER] > 0
+    assert inputs.spot[COVER] == inputs.spot[STAR] != inputs.spot[APART]
+    assert moved[0, COVER] - moved[0, APART] == pytest.approx(cover[COVER], abs=1e-4)
+    # Nobody covers for a reserve, nor on the team at full strength.
+    assert inputs.spot[DEEP] == inputs.spot[4]
+    assert moved[1, 4] == pytest.approx(moved[1, 3], abs=1e-5)
+    assert moved[0, TEAM_SIZE + COVER] == pytest.approx(moved[0, TEAM_SIZE + APART], abs=1e-5)
 
 
 def test_a_players_nights_average_his_usual_share_however_wide_they_spread(inputs):

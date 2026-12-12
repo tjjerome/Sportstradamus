@@ -12,6 +12,10 @@ from sportstradamus.simulation.basketball.tables import compile_tables
 MINUTES = np.array([34.0, 34, 34, 34, 34, 22, 18, 14, 10, 4])
 TEAM_SIZE = len(MINUTES)
 STAR, SIXTH, DEEP, OTHER = 0, 5, 8, TEAM_SIZE - 1
+# Each slot's position: the two reserves of one tier, ``COVER`` at the star's and ``APART``
+# at another starter's.
+SPOT = np.array([0, 1, 2, 3, 4, 0, 1, 0, 4, 5])
+APART, COVER = 6, 7
 HOME_STAR = TEAM_SIZE
 TIERS = 6
 TIER = np.searchsorted([5, 12, 20, 28, 34], MINUTES, side="right")
@@ -44,6 +48,7 @@ def fitted_tables() -> dict[str, np.ndarray]:
         "bench": np.ones((3, TIERS)),
         "minutes_spread": np.full(TIERS, 0.25),
         "minutes_stretch": np.array([2.0, 1.6, 1.2, 1.0, 0.8, 0.6]),
+        "minutes_cover": np.array([0.5, 0.4, 0.3, 0.2, 0.1, 0.05]),
     }
 
 
@@ -63,6 +68,7 @@ def game_inputs() -> BasketballInputs:
         ahead=np.zeros((n_players, n_players), dtype=bool),
         seconds=np.tile(MINUTES * 60, 2),
         tier=np.tile(TIER, 2),
+        spot=np.tile(SPOT, 2),
         usage=0.2 * each,
         turnover=0.124 * each,
         trip=0.09 * each,

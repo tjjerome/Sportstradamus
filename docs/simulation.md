@@ -747,8 +747,10 @@ their length, overtime's, the foul limit) ride in a game's inputs.
   half-life: a role's minutes turn over in days and its share of the plays over weeks, and
   on one half-life for both a long-run high-usage player's share came out 4 % under what
   he then took;
-- by tier of court time, how widely a night's share spreads around the usual one and how
-  far a short-handed team's lift carries it (`priors.court_time`);
+- by tier of court time, how widely a night's share spreads around the usual one, how far
+  a short-handed team's lift carries it, and how much further it carries a player whose
+  position one of the team's top five by usual court time, now sitting, plays
+  (`priors.court_time`, `priors.covering`);
 - the home edge and the weight on the book's team totals, off pilots of the latest 400
   lined games (§4);
 - the share of listed players who went on to play, fitted on ESPN's captured reports as a
@@ -788,7 +790,9 @@ among the players, the game's pace and each team's form. A share is drawn in log
 around the level that leaves a player's nights averaging his usual share, by his tier's
 spread; a team whose shares then come short of five on the court, as one missing a starter's
 do, is lifted until they do not, each player by his tier's stretch, so a sitting starter's
-minutes go mostly to the bench. A team's form is a normal draw around its strength, on the
+minutes go mostly to the bench, and first to the reserves of his position, who are moved up
+by their tier's cover before the lift (about a minute for a reserve of 9 to 17 minutes). A
+team's form is a normal draw around its strength, on the
 log odds of every shot it takes, and it is all of the game that the strength reaches: the
 draw's distance from the strength, in spreads, is the game's `tilt` (§4). The spreads of
 form (0.08), pace (0.02) and usage are set by hand and never refitted; the health check's

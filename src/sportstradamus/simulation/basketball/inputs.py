@@ -64,6 +64,7 @@ class BasketballInputs:
         ahead: (players, players) whether the row's player waits on the column's.
         seconds: Seconds of a regulation game he is on the court for when he plays.
         tier: The band of those seconds (``history.MINUTE_TIERS``).
+        spot: A number per position, the same for both teams; each ``other`` slot's is its own.
         usage: Share of his team's plays he ends while on the court.
         turnover: Of the plays he ends, the share he turns the ball over on.
         trip: The share he is sent to the line on without a shot counted.
@@ -101,6 +102,7 @@ class BasketballInputs:
     ahead: np.ndarray
     seconds: np.ndarray
     tier: np.ndarray
+    spot: np.ndarray
     usage: np.ndarray
     turnover: np.ndarray
     trip: np.ndarray
@@ -202,6 +204,7 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> Basketball
         ahead=waits(players),
         seconds=players["seconds"].to_numpy(float),
         tier=tiers(players["seconds"]),
+        spot=pd.factorize(players["position"].where(~other, players["name"]))[0],
         make=players[["make_two", "make_three"]].to_numpy(float),
         and_one=fouled / (1 - fouled) / (league_fouled / (1 - league_fouled)),
         **of_player,

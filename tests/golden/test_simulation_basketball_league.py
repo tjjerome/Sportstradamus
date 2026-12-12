@@ -39,11 +39,8 @@ GAMES = sum(SEASON_GAMES)
 LAST = Game("NBA", game_id(GAMES - 1), game_date(GAMES - 1), 2026, "AWY", "HOM")
 STAR = player_id("HOM", 0)
 CENTER = player_id("HOM", 4)
-PLAY_TABLES = {
-    name: table
-    for name, table in fitted_tables().items()
-    if name not in ("minutes_spread", "minutes_stretch")
-}
+COURT_TABLES = ("minutes_spread", "minutes_stretch", "minutes_cover")
+PLAY_TABLES = {name: table for name, table in fitted_tables().items() if name not in COURT_TABLES}
 # A report that names nobody of either team: its game still counts as one a capture reached.
 ELSEWHERE = [("BOS", "Somebody Else", "Out")]
 BOOKS = {"AWY": 110.0, "HOM": 114.0}
@@ -136,7 +133,7 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
         HISTORY.teams["game plays"].sum() / HISTORY.teams["paced seconds"].sum()
     )
     # The league tables are the store's, with the court-time ones the games' own.
-    assert set(table["plays"]) == {*PLAY_TABLES, "minutes_spread", "minutes_stretch"}
+    assert set(table["plays"]) == {*PLAY_TABLES, *COURT_TABLES}
     assert table["plays"]["charge"] == PLAY_TABLES["charge"]
     assert len(table["plays"]["minutes_stretch"]) == TIERS
     assert loaded.tables.minutes_spread.shape == (TIERS,)

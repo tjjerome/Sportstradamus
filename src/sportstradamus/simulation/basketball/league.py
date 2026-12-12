@@ -42,7 +42,7 @@ from sportstradamus.stats.nba import TEAM_ABBR_FIXUPS
 LEAGUE = "NBA"
 TABLE_PATH = LEAGUES_DIR / "nba" / "sim_tables.json"
 # The table's shape; bumped when new code needs a refit before it reads one as meant.
-TABLE_LAYOUT = 2
+TABLE_LAYOUT = 3
 # Years of games the half-lives, priors and home edge are read off.
 FIT_YEARS = 2
 # Latest games with a closing line the home edge and the book weight are fitted on; each
@@ -191,7 +191,10 @@ def fit_tables(
     events, stints = (frame[frame["game_id"].isin(held)] for frame in (events, stints))
     rates = baselines(history)
     pulls = fit_pulls(history, rates, since, RULES[LEAGUE].regulation_seconds)
-    court = {name: np.asarray(pulls.pop(name)) for name in ("minutes_spread", "minutes_stretch")}
+    court = {
+        name: np.asarray(pulls.pop(name))
+        for name in ("minutes_spread", "minutes_stretch", "minutes_cover")
+    }
     rates |= pulls
     rates["play_share"] = shares
     usual = history.players.groupby("player id")["regulation seconds"].mean()

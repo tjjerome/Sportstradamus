@@ -12,6 +12,7 @@ from sportstradamus.simulation import rates as shared
 from sportstradamus.simulation.basketball import priors
 from sportstradamus.simulation.basketball.history import (
     PLAYER_RATES,
+    RECENT_GAMES,
     ROLE_PRIOR,
     TEAM_RATES,
     TIERS,
@@ -333,6 +334,18 @@ def test_a_listed_roster_has_anyone_named_on_the_team_stand_ahead_whatever_his_p
     assert away["ahead"] == () and center["name"] == player_name("HOM", 4)
 
 
+def test_a_players_spot_numbers_his_position_and_each_other_slot_stands_alone():
+    inputs = build_inputs(league(), LAST, past_roster(HISTORY, LAST))
+
+    spot = dict(zip(inputs.players, inputs.spot, strict=True))
+    guard = spot[player_name("HOM", 0)]
+    assert POSITIONS[0] == POSITIONS[5] != POSITIONS[1]
+    assert guard == spot[player_name("HOM", 5)] == spot[player_name("AWY", 0)]
+    assert guard != spot[player_name("HOM", 1)]
+    listed = {spot[name] for name in inputs.players if not name.endswith(" other")}
+    assert spot["HOM other"] not in listed and spot["AWY other"] not in listed
+
+
 def test_inputs_list_the_away_team_first_and_each_teams_other_slot_last():
     inputs = build_inputs(league(), LAST, past_roster(HISTORY, LAST))
 
@@ -625,13 +638,18 @@ def test_a_team_is_read_beside_the_league_its_pace_as_the_seconds_a_play_takes()
 NIGHT_OFFSET = -0.3
 
 
-def court_nights(stretch: dict[int, float], noise: float, seed: int = 0) -> tuple:
+def court_nights(
+    stretch: dict[int, float], noise: float, seed: int = 0, cover: dict[int, float] | None = None
+) -> tuple:
     """Nights of teams one man short, each player moved by his tier's stretch of the lift.
+
+    Three players in ten cover for a teammate who sits, and move by their tier's ``cover``
+    as well where one is given.
 
     Returns:
         ``priors.court_time``'s ``usual`` and ``played``.
     """
-    rng = np.random.default_rng(seed)
+    rng, covering = np.random.default_rng(seed), np.random.default_rng(seed + 1)
     usual_minutes = np.array([36.0, 34, 32, 30, 26, 24, 20, 16, 10, 8, 4])
     usual, played = [], []
     for night in range(400):
@@ -644,10 +662,18 @@ def court_nights(stretch: dict[int, float], noise: float, seed: int = 0) -> tupl
             lift += (ON_COURT - share.sum()) / (share * (1 - share)).sum()
         by_tier = np.array([stretch[tier] for tier in tiers(here)])
         moved = level + NIGHT_OFFSET + by_tier * lift + rng.normal(0, noise, len(here))
+        covers = covering.random(len(here)) < 0.3
+        if cover is not None:
+            moved += covers * np.array([cover[tier] for tier in tiers(here)])
         usual.append(here)
         played.append(
             pd.DataFrame(
-                {"game_id": f"g{night}", "team": "HOM", "early seconds": expit(moved) * REGULATION}
+                {
+                    "game_id": f"g{night}",
+                    "team": "HOM",
+                    "early seconds": expit(moved) * REGULATION,
+                    "covers": covers,
+                }
             )
         )
     played = pd.concat(played, ignore_index=True)
@@ -680,6 +706,62 @@ def test_court_time_floors_a_stretch_at_none_and_reads_an_empty_tier_as_the_whol
         <= max(fitted["minutes_spread"])
     )
     assert fitted["minutes_spread"][2] > 0
+
+
+def test_court_time_reads_each_tiers_cover_beside_its_stretch():
+    stretch = {0: 2.0, 1: 1.6, 2: 1.2, 3: 1.0, 4: 0.6, 5: 0.3}
+    cover = {0: 0.5, 1: 0.4, 2: 0.3, 3: 0.2, 4: 0.1, 5: 0.0}
+
+    quiet = priors.court_time(*court_nights(stretch, noise=0.0, cover=cover), REGULATION)
+
+    assert quiet["minutes_cover"] == pytest.approx(list(cover.values()), abs=1e-6)
+    assert quiet["minutes_stretch"] == pytest.approx(list(stretch.values()), abs=1e-6)
+    assert quiet["minutes_spread"] == pytest.approx([0.0] * TIERS, abs=1e-6)
+    noisy = priors.court_time(*court_nights(stretch, noise=0.2, cover=cover), REGULATION)
+    assert noisy["minutes_cover"] == pytest.approx(list(cover.values()), abs=0.1)
+
+
+def test_court_time_floors_a_cover_at_none_and_reads_none_where_nobody_covered():
+    stretch = {0: 2.0, 1: 1.6, 2: 1.2, 3: 1.0, 4: 0.6, 5: 0.3}
+    cover = {0: 0.5, 1: 0.4, 2: 0.3, 3: 0.2, 4: -0.4, 5: 0.0}
+    usual, played = court_nights(stretch, noise=0.1, cover=cover)
+    played.loc[tiers(usual) == 1, "covers"] = False
+    kept = tiers(usual) != 2
+
+    fitted = priors.court_time(usual[kept], played[kept], REGULATION)
+
+    assert fitted["minutes_cover"][4] == 0.0
+    assert fitted["minutes_cover"][2] == 0.0
+    assert fitted["minutes_cover"][1] == 0.0
+    assert fitted["minutes_cover"][3] == pytest.approx(cover[3], abs=0.1)
+
+
+def test_a_player_covers_where_a_top_five_teammate_of_his_position_sat_the_game():
+    # Five starters, then a reserve guard, a reserve wing and a reserve center.
+    spots = dict(enumerate("BWFPCBWC", start=1))
+    seconds = dict(enumerate([2000, 1900, 1800, 1700, 1600, 900, 800, 700], start=1))
+    rows = []
+    for game in range(11):
+        # The guard sits the second game and the reserve wing the third; the starting
+        # center plays the first game alone.
+        out = {1: {1}, 2: {7}}.get(game, set()) | ({5} if game else set())
+        rows += [("HOM", game, player) for player in spots if player not in out]
+        rows += [("AWY", game, 10 + player) for player in spots]
+    players = pd.DataFrame(rows, columns=["team", "game", "player id"])
+    players["game_id"] = "g" + players["game"].astype(str).str.zfill(2)
+    players["game_date"] = pd.Timestamp("2026-01-01") + pd.to_timedelta(players["game"], "D")
+    slot = players["player id"] % 10
+    players["position"] = slot.map(spots)
+
+    covers = priors.covering(players, slot.map(seconds).astype(float))
+
+    home = players["team"] == "HOM"
+    for_guard = home & (players["game"] == 1) & (players["player id"] == 6)
+    # The center is of the team's listed players for its next eight games, and no longer.
+    for_center = home & players["game"].between(1, RECENT_GAMES) & (players["player id"] == 8)
+    assert covers.index.equals(players.index)
+    assert covers[for_guard].all() and covers[for_center].all() and for_center.sum() == 8
+    assert not covers[~(for_guard | for_center)].any()
 
 
 def test_a_night_nobody_played_before_the_last_period_is_read_as_the_least_of_a_game():
@@ -841,7 +923,9 @@ def test_the_pulls_name_every_rate_and_foretell_only_the_games_from_the_date_giv
 
     pulls = priors.fit_pulls(HISTORY, rates, since, REGULATION)
 
-    assert set(pulls) == {"half_life", "prior", "stale", "minutes_spread", "minutes_stretch"}
+    assert set(pulls) == {
+        "half_life", "prior", "stale", "minutes_spread", "minutes_stretch", "minutes_cover"
+    }  # fmt: skip
     assert set(pulls["half_life"]) == {"usage", "seconds", "skill", "team"}
     assert set(pulls["half_life"].values()) <= set(priors.HALF_LIVES)
     assert set(pulls["prior"]) == {*PLAYER_RATES, *TEAM_RATES, "seconds"}
@@ -849,6 +933,7 @@ def test_the_pulls_name_every_rate_and_foretell_only_the_games_from_the_date_giv
     assert set(pulls["stale"]) == {"new_season", "new_team"}
     assert set(pulls["stale"].values()) <= set(priors.STALE_GAMES)
     assert len(pulls["minutes_spread"]) == len(pulls["minutes_stretch"]) == TIERS
+    assert len(pulls["minutes_cover"]) == TIERS
     # Everyone's minutes are his own every night, so a night says all of the next one's.
     assert pulls["prior"]["seconds"] == pytest.approx(PRIOR_RANGE[0], rel=1e-3)
     # The games before the date only warm the sums: a first season of other results moves
