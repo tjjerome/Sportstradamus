@@ -83,7 +83,8 @@ def history(stored, took_field):
 @pytest.fixture(scope="module")
 def rates(history):
     found = baselines(history)
-    return found | fit_pulls(history, found, since=game_date(10)) | {"home_edge": HOME_EDGE}
+    pulls = fit_pulls(history, found, since=game_date(10))
+    return found | pulls | {"home_edge": HOME_EDGE, "form_sd": pregame.FORM_START}
 
 
 @pytest.fixture(scope="module")
@@ -551,6 +552,49 @@ def test_the_fit_reads_a_half_life_and_a_prior_for_every_share_and_multiplier(ra
     assert set(rates["stale"]) == {"new_season", "new_team"}
     assert set(rates["stale"].values()) <= set(STALE_GAMES)
     assert set(rates["same_position"]) == set(SHARES.values())
+    assert set(rates["usage_focus"]) == set(SHARES.values())
+
+
+def test_a_shares_focus_is_read_off_its_counts_around_the_shares_dealt(history, monkeypatch):
+    found, read = baselines(history), []
+
+    def reading(events, trials, chance):
+        read.append((events, trials, chance))
+        return 0.02
+
+    monkeypatch.setattr(priors, "shared_variance", reading)
+    since = game_date(10)
+    pulls = fit_pulls(history, found, since)
+
+    assert pulls["usage_focus"] == dict.fromkeys(SHARES.values(), pytest.approx(49.0))
+    # Read on the settings found: the counts of those who played, around the shares their
+    # team's listing dealt them at the fitted prior, rates and same-group weight.
+    listed = priors.listings(history, since)
+    clock = game_clock(listed, "player id", ~listed["sat"], *pulls["stale"].values())
+    before = decayed_before(listed, "player id", pulls["half_life"]["usage"], clock)
+    late = listed["game_date"] >= since
+    rows, before = listed[late], before[late]
+    # Designed carries: their same-group weight runs far from where its search starts.
+    stat = "designed carries"
+    share = pulls["share"][stat]
+    cell = [rows["game_id"], rows["team"], rows["position"]]
+    rank = position_rank(before[stat], before[f"team {stat}"], cell)
+    toward = np.array(
+        [share[spot][place] for spot, place in zip(rows["position"], rank, strict=True)]
+    )
+    usual = shrunk(
+        before[stat].to_numpy(), before[f"team {stat}"].to_numpy(), toward, pulls["prior"][stat]
+    )
+    dealt = priors.dealer(rows, stat, share["other"])(usual, pulls["same_position"][stat])
+    playing = ~rows["sat"].to_numpy()
+    # The settings are searched one at a time, so the reading of those found is among the
+    # last search's.
+    assert any(
+        np.array_equal(events, rows[stat].to_numpy()[playing])
+        and np.array_equal(trials, rows[f"team {stat}"].to_numpy()[playing])
+        and np.allclose(chance, dealt)
+        for events, trials, chance in read
+    )
 
 
 def test_a_tables_settings_mark_each_fitted_value_that_ran_to_an_end_of_its_search():
@@ -563,7 +607,9 @@ def test_a_tables_settings_mark_each_fitted_value_that_ran_to_an_end_of_its_sear
         # No game at all is a real answer for a change; the longest tried may not be.
         "stale": {"new_season": STALE_GAMES[0], "new_team": STALE_GAMES[-1]},
         "same_position": {"targets": 0.2, "red zone targets": 199.0, "designed carries": 3.0},
+        "usage_focus": {"targets": 60.0, "designed carries": np.inf},
         "home_edge": 0.0,
+        "form_sd": pregame.FORM_START * 2,
         "book_weight": 0.5,
         "play_share": {"listed": {"Doubtful": 0.0}, "unlisted": [0.9], "last_game": [0.9]},
         "weather": {"level": 0.0, "gale": -0.02},
@@ -588,7 +634,10 @@ def test_a_tables_settings_mark_each_fitted_value_that_ran_to_an_end_of_its_sear
         ("same_position", "targets"): (0.2, True),
         ("same_position", "red zone targets"): (199.0, True),
         ("same_position", "designed carries"): (3.0, False),
+        ("usage_focus", "targets"): (60.0, False),
+        ("usage_focus", "designed carries"): (np.inf, False),
         ("home_edge", ""): (0.0, False),
+        ("form_spread", ""): (pregame.FORM_START * 2, True),
         ("book_weight", ""): (0.5, False),
         ("play_share", "Doubtful"): (0.0, False),
         ("weather", "level"): (0.0, False),

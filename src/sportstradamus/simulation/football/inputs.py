@@ -108,6 +108,9 @@ class FootballInputs:
         rush_scale_allowed: Per team, its defense's scale on run yards.
         sack_rate_forced: Per team, its defense's rate of sacks.
         interception_rate_forced: Per team, its defense's rate of interceptions.
+        usage_focus: By share, how tightly a game's shares hold to those dealt: the focus of
+            the Dirichlet they are drawn as around them (``priors._fit_share``).
+        form_sd: The spread of a team's form across games, on its strength's log scale.
         same_position: By share, how many times more readily a sitting player's passes to
             a teammate of his position group than to another.
         strength: Per team, the shift on its offense's form (log scale) that the book's
@@ -144,6 +147,8 @@ class FootballInputs:
     rush_scale_allowed: np.ndarray
     sack_rate_forced: np.ndarray
     interception_rate_forced: np.ndarray
+    usage_focus: dict[str, float]
+    form_sd: float
     same_position: dict[str, float]
     strength: np.ndarray
     playoff: bool
@@ -216,6 +221,8 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
             name: multiplier(sums, pull, prior[name]).to_numpy(float)
             for name, pull in TEAM_PULLS.items()
         },
+        usage_focus={name: rates["usage_focus"][stat] for name, stat in SHARES.items()},
+        form_sd=rates["form_sd"],
         same_position={name: rates["same_position"][stat] for name, stat in SHARES.items()},
         strength=rates["home_edge"] * anchor.EDGE_BY_TEAM,
         playoff=game.playoff,

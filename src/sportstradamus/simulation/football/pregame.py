@@ -14,13 +14,19 @@ from sportstradamus.simulation.football.inputs import FootballInputs
 from sportstradamus.simulation.rates import spread_absent
 from sportstradamus.simulation.sampling import cumulative_rows
 
-# Spread of a team's form across games, on the log scale its strength shift is on.
-FORM_SD = 0.12
+# The spread of a team's form the weekly fit's pilots are drawn at, on the log scale its
+# strength shift is on; the fit reads the league's own off them (``anchor.fit_form``).
+FORM_START = 0.12
+# What a table fitted before the usage focus was (layout 2) is read at until its refit: the
+# focus at which the old hand-set lean spread a 0.2 target share and a 0.6 carry share.
+UNFITTED_FOCUS = {
+    "targets": 100.0,
+    "red zone targets": 100.0,
+    "designed carries": 33.0,
+    "red zone carries": 33.0,
+}
 # Spread of a team's pass-or-run lean across games, in log odds.
 PASS_LEAN_SD = 0.2
-# Gamma shape of a player's share of the day's targets or carries around his usual share:
-# its spread across games is 1 / sqrt(shape).
-USAGE_SHAPE = 20.0
 # How a team's form loads on each part of its offense: full weight on completion odds, half
 # on yards gained, and against the sacks and interceptions a struggling offense gives up.
 COMPLETION_LOAD = 1.0
@@ -81,9 +87,12 @@ def draw_pregame(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) 
         inputs.promoted_chance[:n_players],
         inputs.ahead[:n_players, :n_players],
     )
-    usage = rng.gamma(USAGE_SHAPE, 1 / USAGE_SHAPE, (2, n_sims, n_players))
+    usage = [
+        _lean(inputs.usage_focus[name], getattr(inputs, name)[:n_players], n_sims, rng)
+        for name in ("target_share", "carry_share")
+    ]
     luck = rng.standard_normal((n_sims, 2))
-    form = inputs.strength + FORM_SD * luck
+    form = inputs.strength + inputs.form_sd * luck
     lean = np.exp(PASS_LEAN_SD * rng.standard_normal((n_sims, 2)))
 
     quarterback, relief, idle = _quarterbacks(inputs, active)
@@ -135,8 +144,22 @@ def draw_pregame(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) 
         pass_odds=_per_key(inputs.pass_odds * lean),
         # Strength reaches a game through its form alone, and a normal draw ``luck`` spreads
         # above its mean is exp(shift * luck / spread) times as likely at a mean ``shift`` higher.
-        tilt=(luck / FORM_SD).astype(np.float32),
+        tilt=(luck / inputs.form_sd).astype(np.float32),
     )
+
+
+def _lean(focus: float, share: np.ndarray, n_sims: int, rng: np.random.Generator) -> np.ndarray:
+    """(games, players) each player's lean on his share: a gamma of mean 1 that, dealt, draws a
+    game's shares as a Dirichlet of ``focus`` around the usual ones.
+
+    An infinite focus leans nobody, nor is a player with no open-field share leaned: his
+    red-zone share, read under the same lean, is kept.
+    """
+    if np.isinf(focus):
+        return np.ones((n_sims, share.size))
+    shape = focus * share
+    at = np.where(shape > 0, shape, 1.0)
+    return np.where(shape > 0, rng.standard_gamma(at, (n_sims, share.size)) / at, 1.0)
 
 
 def _per_key(by_game_and_team: np.ndarray) -> np.ndarray:

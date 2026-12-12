@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.simulation import anchor
-from sportstradamus.simulation.football import fit, fit_plays, plays
+from sportstradamus.simulation.football import fit, fit_plays, plays, pregame
 from sportstradamus.simulation.football import situation as sit
 from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.inputs import SHARES, FootballInputs
@@ -67,6 +67,8 @@ def inputs(fitted):
         rush_scale_allowed=np.ones(2),
         sack_rate_forced=np.ones(2),
         interception_rate_forced=np.ones(2),
+        usage_focus=dict.fromkeys(SHARES, 20.0),
+        form_sd=0.12,
         same_position=dict.fromkeys(SHARES, 3.0),
         strength=np.zeros(2),
         playoff=False,
@@ -319,3 +321,36 @@ def test_a_game_simulated_to_a_book_line_meets_it_and_comes_out_the_same_twice(i
     assert anchor.effective_number(anchored.weights) > 0.8 * N_SIMS
     assert np.array_equal(again.draws.box, anchored.draws.box)
     assert again.weights == pytest.approx(anchored.weights)
+
+
+def _open_target_shares(drawn: pregame.Pregame, team: int) -> np.ndarray:
+    """(games, slots) each slot's share of the team's open-field targets, throw-away last."""
+    rows = drawn.target_cumulative[team * 2 :: 4]
+    return np.diff(rows, axis=1, prepend=0.0)
+
+
+def test_a_games_targets_lean_as_a_dirichlet_of_the_focus_around_the_usual_shares(inputs):
+    focus, sims = 30.0, 20_000
+    drawn = pregame.draw_pregame(
+        replace(inputs, usage_focus=dict.fromkeys(SHARES, focus)), sims, np.random.default_rng(5)
+    )
+    shares = _open_target_shares(drawn, 0)
+    usual = np.array([0.15, 0.5, 0.25, 0.1])
+    taken = shares[:, [BACK, CATCHER, CATCHER + 1, CATCHER + 2]] / (1 - inputs.tables.throwaway)
+
+    assert taken.mean(axis=0) == pytest.approx(usual, abs=0.003)
+    assert taken.var(axis=0) == pytest.approx(usual * (1 - usual) / (focus + 1), rel=0.05)
+    # An infinite focus deals every game the usual shares.
+    level = pregame.draw_pregame(
+        replace(inputs, usage_focus=dict.fromkeys(SHARES, np.inf)), 50, np.random.default_rng(5)
+    )
+    assert np.ptp(_open_target_shares(level, 0), axis=0) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_a_teams_form_spreads_by_the_inputs_own_and_tilt_counts_it(inputs):
+    drawn = pregame.draw_pregame(replace(inputs, form_sd=0.2), 20_000, np.random.default_rng(5))
+    luck = np.log(drawn.completion_odds).reshape(-1, 2)
+
+    assert luck.std(axis=0) == pytest.approx([0.2, 0.2], rel=0.03)
+    # A game's tilt is its form's luck in spreads, over the spread once more.
+    assert drawn.tilt * 0.2**2 == pytest.approx(luck, abs=1e-5)

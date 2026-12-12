@@ -17,6 +17,7 @@ from scipy.optimize import minimize
 from scipy.special import expit, logit
 
 from sportstradamus.simulation import roster
+from sportstradamus.simulation.anchor import FORM_RANGE
 from sportstradamus.simulation.football import situation as sit
 from sportstradamus.simulation.football.history import (
     RECENT_GAMES,
@@ -33,6 +34,7 @@ from sportstradamus.simulation.football.inputs import (
     TEAM_PULLS,
     position_rank,
 )
+from sportstradamus.simulation.football.pregame import FORM_START
 from sportstradamus.simulation.rates import (
     PRIOR_RANGE,
     Fits,
@@ -43,6 +45,7 @@ from sportstradamus.simulation.rates import (
     game_clock,
     multiplier,
     pull_error,
+    shared_variance,
     shrunk,
     spread_absent,
 )
@@ -84,8 +87,9 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp) -> dict:
         ``half_life`` by family (``usage``, ``skill``, ``team``); ``prior`` by share stat and
         by multiplier; ``share``: ``league["share"]`` with each position's rate replaced by
         the fitted ones, by rank; ``stale``: the games a new season and a new team each age
-        a player's usage by (``rates.game_clock``); and ``same_position`` by share stat
-        (``rates.spread_absent``).
+        a player's usage by (``rates.game_clock``); ``same_position`` by share stat
+        (``rates.spread_absent``); and ``usage_focus`` by share stat, how tightly a game's
+        shares hold to those dealt (``_fit_share``).
     """
     players, teams = history.players, history.teams
     scored = players["game_date"] >= since
@@ -146,6 +150,7 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp) -> dict:
         "share": {stat: league["share"][stat] | shares[stat][1] for stat in SHARED},
         "stale": {"new_season": new_season, "new_team": new_team},
         "same_position": {stat: shares[stat][2] for stat in SHARED},
+        "usage_focus": {stat: shares[stat][3] for stat in SHARED},
     }
 
 
@@ -158,15 +163,17 @@ def fitted_settings(rates: dict) -> pd.DataFrame:
     Returns:
         ``setting``; ``group``, the family, prior, change, stat, report status or weather
         term it was fitted for, "" where the league has one; ``value``; and ``at_bound``,
-        whether it ran to an end of the range it was searched in. The home edge, the play
-        shares and the weather's pulls are searched in none.
+        whether it ran to an end of the range it was searched in. The home edge, the usage
+        focus, the play shares and the weather's pulls are searched in none.
     """
     chosen = {
         "half_life": rates["half_life"],
         "prior": rates["prior"],
         "stale": rates["stale"],
         "same_position": rates["same_position"],
+        "usage_focus": rates["usage_focus"],
         "home_edge": {"": rates["home_edge"]},
+        "form_spread": {"": rates["form_sd"]},
         "book_weight": {"": rates["book_weight"]},
         "play_share": rates["play_share"]["listed"],
         "weather": rates["weather"],
@@ -178,6 +185,9 @@ def fitted_settings(rates: dict) -> pd.DataFrame:
         "stale": lambda games: games == max(STALE_GAMES),
         "same_position": lambda weight: at_end(weight, _SAME_GROUP_RANGE),
         "book_weight": book_weight_at_end,
+        "form_spread": lambda spread: at_end(
+            spread, (FORM_START * FORM_RANGE[0], FORM_START * FORM_RANGE[1])
+        ),
     }
     return settings(chosen, ran_out)
 
@@ -249,13 +259,15 @@ def dealer(
 
 def _fit_share(
     listed: pd.DataFrame, before: pd.DataFrame, stat: str, other: float
-) -> tuple[float, dict[str, list[float]], float, float]:
-    """A share's prior, its league rate by position and rank, its same-group weight, their error.
+) -> tuple[float, dict[str, list[float]], float, float, float]:
+    """A share's prior, rates by position and rank, same-group weight, focus, and their error.
 
     Every listed player's decayed share before a game is pulled toward the rate of his
     position and rank by the prior, and his team's shares are dealt as the engine deals them
     (``dealer``). The prior, the rates and the weight under which each player's count out of
-    his team's was best foretold are found together.
+    his team's was best foretold are found together. The focus is then read off how far the
+    counts spread around the shares dealt: a game's shares drawn as a Dirichlet of that
+    focus around them spread the counts as widely (``rates.shared_variance``).
 
     Args:
         listed: ``listings`` rows of the games foretold.
@@ -295,9 +307,12 @@ def _fit_share(
         ],
     )
     rates = expit(found.x[2:]).reshape(len(positions), RANKS).tolist()
+    usual = shrunk(seen, team_seen, expit(found.x[2:])[cell], np.exp(found.x[0]))
+    shared = shared_variance(events, trials, deal(usual, np.exp(found.x[1])))
     return (
         float(np.exp(found.x[0])),
         dict(zip(positions, rates, strict=True)),
         float(np.exp(found.x[1])),
+        1 / shared - 1 if shared else np.inf,
         float(found.fun),
     )

@@ -31,7 +31,7 @@ from sportstradamus.simulation.football.history import (
     past_roster,
 )
 from sportstradamus.simulation.football.inputs import League, build_inputs
-from sportstradamus.simulation.football.pregame import FORM_SD
+from sportstradamus.simulation.football.pregame import FORM_START, UNFITTED_FOCUS
 from sportstradamus.simulation.football.priors import fit_pulls, fitted_settings
 from sportstradamus.simulation.football.tables import compile_tables
 from sportstradamus.simulation.run import strength_fits
@@ -41,7 +41,7 @@ from sportstradamus.stats.weather_features import history_weather
 
 TABLE_PATH = LEAGUES_DIR / "nfl" / "sim_tables.json"
 # The table's shape; bumped when new code needs a refit before it reads one as meant.
-TABLE_LAYOUT = 2
+TABLE_LAYOUT = 3
 # Seasons of play-by-play behind the play tables: enough plays for their sparse cells, few
 # enough that the game they describe is today's.
 PLAY_SEASONS = 6
@@ -79,7 +79,9 @@ def load(stat_data: Stats) -> League:
 def as_league(history: History, table: dict) -> League:
     """A league from its usage history and a table ``fit_tables`` built."""
     plays = {name: np.asarray(values) for name, values in table["plays"].items()}
-    return League(history=history, tables=compile_tables(plays), rates=table["league"])
+    # A table of layout 2 is read at the spreads its pilots were drawn at until its refit.
+    rates = {"form_sd": FORM_START, "usage_focus": UNFITTED_FOCUS} | table["league"]
+    return League(history=history, tables=compile_tables(plays), rates=rates)
 
 
 def update(stat_data: Stats) -> int:
@@ -197,8 +199,9 @@ def fit_tables(
     rates["play_share"] = _play_shares(history, reports)
     rates["weather"] = weather.fit(history.teams, forecasts)
     plays = fit.fit(pbp, history.positions)
-    # The pilots the edge is read off are run at none.
+    # The pilots the edge is read off are run at none, and at form's starting spread.
     rates["home_edge"] = 0.0
+    rates["form_sd"] = FORM_START
     league = League(history=history, tables=compile_tables(plays), rates=rates)
     gap = float(np.log(by_side[True] / by_side[False]) / 2)
     lined = history.teams[history.teams["game_id"].isin(lines.index)]
@@ -206,10 +209,8 @@ def fit_tables(
     pilots = (build_inputs(league, game, past_roster(history, game)) for game in games)
     scores = lined.pivot(index="game_id", columns="home", values="points")
     pilot_fits, own_miss = strength_fits(
-        simulate, pilots, games, lines.loc[scores.index], scores, gap, FORM_SD
+        simulate, pilots, games, lines.loc[scores.index], scores, gap, FORM_START
     )
-    # The NFL's form is still drawn at ``FORM_SD``.
-    del pilot_fits["form_sd"]
     rates |= pilot_fits
     return {
         "fitted": weekly.fitted(last, TABLE_LAYOUT, own_miss, plays=len(pbp)),

@@ -15,9 +15,19 @@ import requests
 
 from sportstradamus.helpers import key_rng
 from sportstradamus.simulation import anchor, gates, validate, walks, weekly
-from sportstradamus.simulation.football import fit, league, plays, priors, usage, walk, weather
+from sportstradamus.simulation.football import (
+    fit,
+    league,
+    plays,
+    pregame,
+    priors,
+    usage,
+    walk,
+    weather,
+)
 from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.history import (
+    SHARED,
     TIERS,
     History,
     load_history,
@@ -185,9 +195,10 @@ def test_refit_writes_the_table_a_run_loads(quick_refit, nflverse, monkeypatch):
             (2026, GAMES, "HOM", "HOM-QB2", "Doubtful"),
         ],
     )
-    edge_fit, weight_fit = [], []
+    edge_fit, weight_fit, form_fit = [], [], []
     monkeypatch.setattr(anchor, "fit_edge", lambda *args: edge_fit.append(args) or 0.03)
     monkeypatch.setattr(anchor, "fit_book_weight", lambda *args: weight_fit.append(args) or 0.75)
+    monkeypatch.setattr(anchor, "fit_form", lambda *args: form_fit.append(args) or 0.07)
     monkeypatch.setattr(weekly, "git_sha", lambda: "abc1234")
     before = pd.Timestamp.now(tz="UTC").tz_localize(None).floor("s")
 
@@ -206,7 +217,9 @@ def test_refit_writes_the_table_a_run_loads(quick_refit, nflverse, monkeypatch):
     assert rates["home_edge"] == 0.03
     assert gap == pytest.approx(np.log(by_side[True] / by_side[False]) / 2)
     at_rest = replace(
-        build_inputs(loaded, LAST, past_roster(loaded.history, LAST)), strength=np.zeros(2)
+        build_inputs(loaded, LAST, past_roster(loaded.history, LAST)),
+        strength=np.zeros(2),
+        form_sd=pregame.FORM_START,
     )
     again = simulate(at_rest, anchor.PILOT_SIMS, key_rng(SEED, LAST.game_id))
     assert len(pilots) == 2 and np.array_equal(pilots[1].score, again.score)
@@ -227,6 +240,11 @@ def test_refit_writes_the_table_a_run_loads(quick_refit, nflverse, monkeypatch):
         for game in ("g10", "g11")
     ]
     assert (played[:, 0] != played[:, 1]).any()
+    # Form's spread is read off the same pilots, drawn at the start, and a run draws at it.
+    ((form_pilots, drawn_at, _),) = form_fit
+    assert form_pilots is pilots and drawn_at == pregame.FORM_START
+    assert rates["form_sd"] == 0.07
+    assert set(rates["usage_focus"]) == set(SHARED)
     assert rates["weather"] == pytest.approx(weather.fit(loaded.history.teams, FORECASTS))
     assert rates["weather"]["gale"] != 0
     inputs = build_inputs(loaded, LAST, past_roster(loaded.history, LAST))
@@ -241,6 +259,18 @@ def test_refit_writes_the_table_a_run_loads(quick_refit, nflverse, monkeypatch):
     assert before <= fitted_at <= pd.Timestamp.now(tz="UTC").tz_localize(None)
     own = [anchor.weigh(pilot.tilt, np.array([-0.03, 0.03])) @ pilot.score for pilot in pilots]
     assert fitted["own_miss"] == pytest.approx(np.mean([total.sum() - 45.0 for total in own]))
+
+
+def test_a_table_fitted_before_the_spreads_reads_at_those_its_pilots_were_drawn_at(quick_refit):
+    league.refit(quick_refit)
+    table = held_table()
+    for name in ("form_sd", "usage_focus"):
+        del table["league"][name]
+
+    rates = league.as_league(league.load(quick_refit).history, table).rates
+
+    assert rates["form_sd"] == pregame.FORM_START
+    assert rates["usage_focus"] == pregame.UNFITTED_FOCUS
 
 
 def test_a_refit_adds_the_settings_it_chose_to_the_record(quick_refit):

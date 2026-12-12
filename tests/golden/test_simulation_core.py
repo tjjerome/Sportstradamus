@@ -260,6 +260,29 @@ def test_the_excess_spread_is_what_a_chance_moves_by_from_game_to_game_beyond_it
     assert rates.excess_spread(made, lone, chance) == 0.0
 
 
+def test_the_shared_variance_is_the_part_of_a_trys_that_a_whole_games_tries_share():
+    rng = np.random.default_rng(0)
+    # A team's count dealt among six players whose shares of a game are a Dirichlet draw
+    # around their usual ones, at a focus of 15: 1 / 16 of a try's variance is the game's.
+    usual, games, focus = np.array([0.4, 0.25, 0.15, 0.1, 0.06, 0.04]), 60_000, 15.0
+    tries = rng.integers(2, 40, games)
+    dealt = rng.multinomial(tries, rng.dirichlet(focus * usual, games))
+    counts, of = pd.Series(dealt.ravel()), pd.Series(np.repeat(tries, usual.size))
+    chance = pd.Series(np.tile(usual, games))
+
+    assert rates.shared_variance(counts, of, chance) == pytest.approx(1 / (1 + focus), rel=0.04)
+    # Shares that never move from the usual share nothing beyond their counts' noise.
+    level = pd.Series(rng.multinomial(tries, usual).ravel())
+    assert rates.shared_variance(level, of, chance) < 0.002
+    # A single try says nothing of it, and with no rows that tell there is none.
+    lone, made = pd.Series([4] + [1] * 10), pd.Series([2] + [1] * 10)
+    assert rates.shared_variance(made, lone, pd.Series([0.5] + [0.1] * 10)) == 0.0
+    assert (
+        rates.shared_variance(made[1:], lone[1:], pd.Series([0.1] * 10, index=lone.index[1:]))
+        == 0.0
+    )
+
+
 def test_the_forecast_that_scores_best_on_noisy_counts_is_their_mean():
     """Weighed by the forecast itself, a miss is forgiven a forecast that runs high."""
     events, league = pd.Series([0.0, 4.0]), pd.Series([2.0, 2.0])

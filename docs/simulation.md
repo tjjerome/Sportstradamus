@@ -275,8 +275,10 @@ fixed for the same reason: fitted weekly, they are what would chase. Refitted on
 as it stood a week, a month and a quarter earlier, the NBA's settings moved by a median
 0.6 %, 3.1 % and 3.6 %, and no half-life moved at all.
 
-Still set by hand: the NFL's spreads of form, pass lean and usage and the loads of form on
-its offense (§9).
+Still set by hand: the NFL's spread of a team's pass lean and the loads of form on its
+offense (§9). Neither is read cleanly off the box alone: a game's halves share its lean
+but a trailing team passes more in the second, and the loads' ratios swung from 0.01 to
+1.2 and from 0.06 to 15 season by season.
 
 ## 7. The `simulate` commands
 
@@ -652,7 +654,13 @@ season as its games are played and corrected. Each box keeps its own; no sync ca
   prior behind each share and multiplier, each the one under which three years of games
   were best foretold by the games before them;
 - the home edge, and the weight on the book's team totals, both off pilots of the latest
-  256 lined games (§4);
+  256 lined games (§4), and the spread of a team's form off the same pilots, as the NBA's is
+  (§11; 0.11);
+- how tightly a game's targets and carries hold to the shares dealt: the focus of the
+  Dirichlet a game's shares are drawn as around them, read off how far each player's count
+  spread around his dealt share beyond its own noise (`rates.shared_variance`; targets 57,
+  designed carries 11, the red zone's 28 and 8). It held from 52 to 63 and from 10 to 12
+  season by season;
 - the share of listed players who went on to play: by report status (from the NFL's
   official weekly reports), and by how many of the team's games it is since a player's last
   and the tier of his part in it;
@@ -685,9 +693,12 @@ under center, how the day's targets and carries lean, and each team's form. Held
 whole game, they are what makes one team's players rise and fall together. A team's form is
 a normal draw around its strength, and it is all of the game that the strength reaches: it
 lifts completions and yards gained and cuts sacks and interceptions. The draw's distance
-from the strength, in spreads, is therefore the game's `tilt` (§4). The spreads of form,
-pass lean and usage and the loads of form on the offense (`pregame.py`) are set by hand and
-never refitted; the health check's game and posted coverage watch them (§6.1). Each snap
+from the strength, in spreads, is therefore the game's `tilt` (§4). A player's lean on his
+share is a gamma of mean 1 whose shape is his share times the focus, so a game's shares
+are a Dirichlet around the usual ones: a back of a tenth of the carries moves far more,
+for his size, than the lead back. Form's spread and the focus are the weekly table's;
+the pass lean's spread and the loads of form on the offense (`pregame.py`) are set by hand
+(§6.2). Each snap
 then draws a flag or the play call (pass, run, punt, field goal, kneel) from its situation,
 shifted by the team's pass rate and the weather. A dropback is a sack, a scramble or a
 throw: the target, its depth, the catch, the run after it, or the interception. Touchdowns
