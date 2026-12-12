@@ -582,6 +582,9 @@ against a noise of 0.0067 rms between two seeds:
   listed read covers eleven days.
 - A player the lineup sheet lists inactive sits in a live run only; no fit or walk reads
   the sheet.
+- A player back after more than eight of his team's games away, or posted for a team he
+  has not yet played for, is not listed, so his lines get no price: three players and 82
+  of the 4,969 NBA offers on the board of 2026-12-09.
 - On its own rating the league's level drifts by season, and this season's total fails the
   evenness bound (**Game lines**). `own_miss` records it at each refit and corrects nothing.
 - Overtime is under-produced: 2.7 % of simulated games against 4.6 % played.

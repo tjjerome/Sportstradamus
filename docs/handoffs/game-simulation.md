@@ -152,7 +152,9 @@ and tables are its only difference.
   league's level by season on the engine's own rating; the spreads of form, pace and usage,
   set by hand.
 - **Not built**: who starts tonight. The lineup capture's starting five is read for nobody's
-  court time, and the store's stints could say who started a past game.
+  court time, and the store's stints could say who started a past game. Nor a place on the
+  roster for a player back from a long absence or newly traded (simulation.md §8.7,
+  **Limits**): the NFL leaves the same players unpriced.
 
 ### Stage 4: NHL
 
