@@ -1,5 +1,6 @@
 """Football's usage summary, history and game inputs, on made-up play-by-play."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -84,7 +85,15 @@ def history(stored, took_field):
 def rates(history):
     found = baselines(history)
     pulls = fit_pulls(history, found, since=game_date(10))
-    return found | pulls | {"home_edge": HOME_EDGE, "form_sd": pregame.FORM_START}
+    return (
+        found
+        | pulls
+        | {
+            "home_edge": HOME_EDGE,
+            "form_sd": pregame.FORM_START,
+            "pass_lean_sd": pregame.PASS_LEAN_START,
+        }
+    )
 
 
 @pytest.fixture(scope="module")
@@ -535,6 +544,16 @@ def test_the_home_team_plays_at_the_home_edge_and_the_away_team_at_its_negative(
     assert inputs.strength.tolist() == [-HOME_EDGE, HOME_EDGE]
 
 
+def test_a_game_is_drawn_at_the_spreads_the_table_holds(league):
+    spreads = {"form_sd": 0.09, "pass_lean_sd": 0.33}
+    held = replace(league, rates=league.rates | spreads)
+
+    built = build_inputs(held, LAST, past_roster(league.history, LAST))
+
+    assert (built.form_sd, built.pass_lean_sd) == (0.09, 0.33)
+    assert built.usage_focus["target_share"] == league.rates["usage_focus"]["targets"]
+
+
 def test_the_engine_plays_a_game_built_from_history(inputs):
     draws = simulate(inputs, 200, np.random.default_rng(3))
     sitting = inputs.players.index("AWY QB")
@@ -610,6 +629,7 @@ def test_a_tables_settings_mark_each_fitted_value_that_ran_to_an_end_of_its_sear
         "usage_focus": {"targets": 60.0, "designed carries": np.inf},
         "home_edge": 0.0,
         "form_sd": pregame.FORM_START * 2,
+        "pass_lean_sd": pregame.PASS_LEAN_START * 1.5,
         "book_weight": 0.5,
         "play_share": {"listed": {"Doubtful": 0.0}, "unlisted": [0.9], "last_game": [0.9]},
         "weather": {"level": 0.0, "gale": -0.02},
@@ -638,6 +658,7 @@ def test_a_tables_settings_mark_each_fitted_value_that_ran_to_an_end_of_its_sear
         ("usage_focus", "designed carries"): (np.inf, False),
         ("home_edge", ""): (0.0, False),
         ("form_spread", ""): (pregame.FORM_START * 2, True),
+        ("pass_lean", ""): (pregame.PASS_LEAN_START * 1.5, False),
         ("book_weight", ""): (0.5, False),
         ("play_share", "Doubtful"): (0.0, False),
         ("weather", "level"): (0.0, False),

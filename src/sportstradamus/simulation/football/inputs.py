@@ -111,6 +111,8 @@ class FootballInputs:
         usage_focus: By share, how tightly a game's shares hold to those dealt: the focus of
             the Dirichlet they are drawn as around them (``priors._fit_share``).
         form_sd: The spread of a team's form across games, on its strength's log scale.
+        pass_lean_sd: The spread of a team's lean on its odds of a pass across games, in log
+            odds.
         same_position: By share, how many times more readily a sitting player's passes to
             a teammate of his position group than to another.
         strength: Per team, the shift on its offense's form (log scale) that the book's
@@ -149,6 +151,7 @@ class FootballInputs:
     interception_rate_forced: np.ndarray
     usage_focus: dict[str, float]
     form_sd: float
+    pass_lean_sd: float
     same_position: dict[str, float]
     strength: np.ndarray
     playoff: bool
@@ -223,6 +226,7 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> FootballIn
         },
         usage_focus={name: rates["usage_focus"][stat] for name, stat in SHARES.items()},
         form_sd=rates["form_sd"],
+        pass_lean_sd=rates["pass_lean_sd"],
         same_position={name: rates["same_position"][stat] for name, stat in SHARES.items()},
         strength=rates["home_edge"] * anchor.EDGE_BY_TEAM,
         playoff=game.playoff,

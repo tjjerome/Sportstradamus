@@ -5,6 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.special import expit, logit
 
 from sportstradamus.simulation import anchor
 from sportstradamus.simulation.football import fit, fit_plays, plays, pregame
@@ -69,6 +70,7 @@ def inputs(fitted):
         interception_rate_forced=np.ones(2),
         usage_focus=dict.fromkeys(SHARES, 20.0),
         form_sd=0.12,
+        pass_lean_sd=pregame.PASS_LEAN_START,
         same_position=dict.fromkeys(SHARES, 3.0),
         strength=np.zeros(2),
         playoff=False,
@@ -354,3 +356,39 @@ def test_a_teams_form_spreads_by_the_inputs_own_and_tilt_counts_it(inputs):
     assert luck.std(axis=0) == pytest.approx([0.2, 0.2], rel=0.03)
     # A game's tilt is its form's luck in spreads, over the spread once more.
     assert drawn.tilt * 0.2**2 == pytest.approx(luck, abs=1e-5)
+
+
+def test_a_teams_pass_lean_spreads_by_the_inputs_own_and_the_games_carry_it(inputs):
+    leaning = replace(inputs, pass_lean_sd=0.3)
+    drawn = pregame.draw_pregame(leaning, 20_000, np.random.default_rng(5))
+
+    assert drawn.pass_lean.std(axis=0) == pytest.approx([0.3, 0.3], rel=0.03)
+    assert drawn.pass_odds.reshape(-1, 2) == pytest.approx(
+        inputs.pass_odds * np.exp(drawn.pass_lean), rel=1e-5
+    )
+    # The simulated games hand the lean they drew to the refit that reads it.
+    games = simulate(leaning, 50, np.random.default_rng(5))
+    assert games.pass_lean == pytest.approx(
+        pregame.draw_pregame(leaning, 50, np.random.default_rng(5)).pass_lean
+    )
+
+
+def test_the_pass_lean_is_the_spread_played_games_show_past_the_engines_own_read_of_it():
+    """Played pass shares around the pilots' mean, less the noise the pilots show beyond their
+    drawn lean, read at the share of the lean a game's pass share carries."""
+    rng, games, sims, drawn_at, true, carried = np.random.default_rng(0), 500, 400, 0.2, 0.3, 0.7
+
+    def logits(lean):
+        chance = expit(logit(0.55) + carried * lean)
+        passed = rng.binomial(64, chance)
+        return pregame.pass_logit(passed, 64 - passed)
+
+    leans = [drawn_at * rng.standard_normal((sims, 2)) for _ in range(games)]
+    drawn = [logits(lean) for lean in leans]
+    played = np.vstack([logits(true * rng.standard_normal((1, 2))) for _ in range(games)])
+
+    assert pregame.fit_pass_lean(drawn, leans, played, drawn_at) == pytest.approx(true, rel=0.1)
+    level = np.vstack([logits(np.zeros((1, 2))) for _ in range(games)])
+    assert pregame.fit_pass_lean(drawn, leans, level, drawn_at) == pytest.approx(
+        drawn_at * anchor.FORM_RANGE[0]
+    )

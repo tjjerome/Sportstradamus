@@ -222,7 +222,7 @@ def fit_tables(
     games = games_of(lined)[-BOOK_FIT_GAMES:]
     pilots = (build_inputs(league, game, past_roster(history, game)) for game in games)
     scores = lined.pivot(index="game_id", columns="home", values="PTS")
-    pilot_fits, own_miss = strength_fits(
+    pilot_fits, own_miss, _ = strength_fits(
         simulate, pilots, games, lines.loc[scores.index], scores, gap, FORM_START
     )
     plays |= at_form(pilot_fits.pop("form_sd"))

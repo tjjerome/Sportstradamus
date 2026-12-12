@@ -5,11 +5,13 @@ form. They are drawn once per simulated game and held for all of it, which is wh
 team's players rise and fall together.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 
 from sportstradamus.simulation import roster
+from sportstradamus.simulation.anchor import FORM_RANGE
 from sportstradamus.simulation.football.inputs import FootballInputs
 from sportstradamus.simulation.rates import spread_absent
 from sportstradamus.simulation.sampling import cumulative_rows
@@ -25,8 +27,9 @@ UNFITTED_FOCUS = {
     "designed carries": 33.0,
     "red zone carries": 33.0,
 }
-# Spread of a team's pass-or-run lean across games, in log odds.
-PASS_LEAN_SD = 0.2
+# The spread of a team's pass-or-run lean across games, in log odds, that the weekly fit's
+# pilots are drawn at and a table fitted before the lean was (layout 3) is read at.
+PASS_LEAN_START = 0.2
 # How a team's form loads on each part of its offense: full weight on completion odds, half
 # on yards gained, and against the sacks and interceptions a struggling offense gives up.
 COMPLETION_LOAD = 1.0
@@ -57,6 +60,7 @@ class Pregame:
         pass_scale: (keys,) scale on its yards after the catch.
         rush_scale: (keys,) scale on its run yards.
         pass_odds: (keys,) odds it calls a pass.
+        pass_lean: (games, 2) the log of each team's lean on those odds.
         tilt: (games, 2) each team's form above its strength, as a strength shift weighs it
             (``GameDraws.tilt``).
     """
@@ -75,6 +79,7 @@ class Pregame:
     pass_scale: np.ndarray
     rush_scale: np.ndarray
     pass_odds: np.ndarray
+    pass_lean: np.ndarray
     tilt: np.ndarray
 
 
@@ -93,7 +98,7 @@ def draw_pregame(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) 
     ]
     luck = rng.standard_normal((n_sims, 2))
     form = inputs.strength + inputs.form_sd * luck
-    lean = np.exp(PASS_LEAN_SD * rng.standard_normal((n_sims, 2)))
+    pass_lean = inputs.pass_lean_sd * rng.standard_normal((n_sims, 2))
 
     quarterback, relief, idle = _quarterbacks(inputs, active)
     played = active & ~idle
@@ -141,7 +146,8 @@ def draw_pregame(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) 
         ),
         pass_scale=_per_key(np.exp(YARDS_LOAD * form) * inputs.pass_scale_allowed[defense]),
         rush_scale=_per_key(np.exp(YARDS_LOAD * form) * inputs.rush_scale_allowed[defense]),
-        pass_odds=_per_key(inputs.pass_odds * lean),
+        pass_odds=_per_key(inputs.pass_odds * np.exp(pass_lean)),
+        pass_lean=pass_lean,
         # Strength reaches a game through its form alone, and a normal draw ``luck`` spreads
         # above its mean is exp(shift * luck / spread) times as likely at a mean ``shift`` higher.
         tilt=(luck / inputs.form_sd).astype(np.float32),
@@ -252,3 +258,47 @@ def _slot_shares(
     weights[..., :slots] *= (1 - spare) / weights[..., :slots].sum(axis=-1, keepdims=True)
     weights[..., slots] = spare
     return cumulative_rows(weights).reshape(n_games * 4, slots + 1), slot_player
+
+
+def pass_logit(passed: np.ndarray, ran: np.ndarray) -> np.ndarray:
+    """A team's log odds of passing, from its dropbacks that did not end in a scramble and
+    its other snaps; half a snap each way keeps a game of only one kind finite.
+    """
+    return np.log((passed + 0.5) / (ran + 0.5))
+
+
+def fit_pass_lean(
+    drawn: Sequence[np.ndarray],
+    leans: Sequence[np.ndarray],
+    played: np.ndarray,
+    drawn_at: float,
+) -> float:
+    """The spread of a team's pass lean at which simulated games' pass odds spread around
+    their mean as played ones do.
+
+    A pilot's log odds of passing part into what its drawn lean told, their fit on the lean,
+    and the rest. Its play calls answer the game as it goes, so a game's pass odds carry only
+    part of its lean: the fit's slope. A played game misses the pilots' mean by the rest and
+    by its own lean, carried as far, so the lean is what the misses show over the rest, read
+    back through the slope.
+
+    Args:
+        drawn: Per pilot game, (simulations, 2) each team's log odds of passing
+            (``pass_logit``).
+        leans: Per pilot game, (simulations, 2) the lean each team drew (``Pregame.pass_lean``).
+        played: (games, 2) each team's log odds of passing in the game played.
+        drawn_at: The lean's spread the pilots were drawn at.
+
+    Returns:
+        The spread, held inside ``anchor.FORM_RANGE`` of ``drawn_at``.
+    """
+    carried = rest = missed = 0.0
+    for odds, lean, seen in zip(drawn, leans, played, strict=True):
+        for team in range(2):
+            design = np.column_stack([np.ones(len(lean)), lean[:, team]])
+            fitted, *_ = np.linalg.lstsq(design, odds[:, team], rcond=None)
+            carried += fitted[1] ** 2
+            rest += (odds[:, team] - design @ fitted).var()
+            missed += (seen[team] - odds[:, team].mean()) ** 2
+    wider = np.sqrt(max(missed - rest, 0.0) / carried) / drawn_at
+    return float(drawn_at * np.clip(wider, *FORM_RANGE))

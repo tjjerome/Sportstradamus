@@ -33,6 +33,9 @@ class GameDraws:
         scoring: The league's markets that are weighted sums of others, beyond the plain
             sums every league shares (``helpers.combo_props``): fantasy points, by market,
             as points per unit of each market they count.
+        pass_lean: (simulations, 2) by team, the log of the lean drawn on its odds of a
+            pass, where the league draws one; the refit reads it (``football.pregame``) and
+            the store keeps none.
     """
 
     league: str
@@ -47,6 +50,7 @@ class GameDraws:
     played: np.ndarray
     tilt: np.ndarray
     scoring: Mapping[str, Mapping[str, float]]
+    pass_lean: np.ndarray | None = None
 
 
 def stat_weights(

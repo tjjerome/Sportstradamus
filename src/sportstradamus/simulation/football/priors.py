@@ -34,7 +34,7 @@ from sportstradamus.simulation.football.inputs import (
     TEAM_PULLS,
     position_rank,
 )
-from sportstradamus.simulation.football.pregame import FORM_START
+from sportstradamus.simulation.football.pregame import FORM_START, PASS_LEAN_START
 from sportstradamus.simulation.rates import (
     PRIOR_RANGE,
     Fits,
@@ -174,6 +174,7 @@ def fitted_settings(rates: dict) -> pd.DataFrame:
         "usage_focus": rates["usage_focus"],
         "home_edge": {"": rates["home_edge"]},
         "form_spread": {"": rates["form_sd"]},
+        "pass_lean": {"": rates["pass_lean_sd"]},
         "book_weight": {"": rates["book_weight"]},
         "play_share": rates["play_share"]["listed"],
         "weather": rates["weather"],
@@ -187,6 +188,9 @@ def fitted_settings(rates: dict) -> pd.DataFrame:
         "book_weight": book_weight_at_end,
         "form_spread": lambda spread: at_end(
             spread, (FORM_START * FORM_RANGE[0], FORM_START * FORM_RANGE[1])
+        ),
+        "pass_lean": lambda spread: at_end(
+            spread, (PASS_LEAN_START * FORM_RANGE[0], PASS_LEAN_START * FORM_RANGE[1])
         ),
     }
     return settings(chosen, ran_out)

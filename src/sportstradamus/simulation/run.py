@@ -279,7 +279,7 @@ def strength_fits(
     played: pd.DataFrame,
     gap: float,
     form_sd: float,
-) -> tuple[dict[str, float], float]:
+) -> tuple[dict[str, float], float, list[GameDraws]]:
     """The home edge, the weight on the book's team totals and form's spread, off pilots.
 
     Each game is run as a pilot at no home edge. Read at an edge, the pilots say how far it
@@ -302,7 +302,8 @@ def strength_fits(
 
     Returns:
         ``home_edge``, ``book_weight`` and ``form_sd``, and the engine's own expected total
-        of a pilot game at that edge less the book's closing total, in points, on average.
+        of a pilot game at that edge less the book's closing total, in points, on average;
+        and the pilots, for a league's own reads.
     """
     paired = zip(inputs, games, strict=True)
     pilots = [
@@ -321,4 +322,4 @@ def strength_fits(
     own_miss = float((own - quoted).sum(axis=1).mean())
     missed = played.loc[lines.index].to_numpy() - lines[["away", "home"]].to_numpy()
     form = anchor.fit_form(pilots, form_sd, float(missed.var(axis=0).mean()))
-    return {"home_edge": edge, "book_weight": book_weight, "form_sd": form}, own_miss
+    return {"home_edge": edge, "book_weight": book_weight, "form_sd": form}, own_miss, pilots

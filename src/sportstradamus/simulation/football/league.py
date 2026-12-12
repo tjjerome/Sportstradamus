@@ -18,6 +18,7 @@ import requests
 from sportstradamus.collectors import weather_history
 from sportstradamus.helpers.io import LEAGUES_DIR, read_parquet_safe
 from sportstradamus.simulation import roster, weekly
+from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.failures import RefitRefused
 from sportstradamus.simulation.football import fit, usage, weather
 from sportstradamus.simulation.football.engine import simulate
@@ -31,9 +32,17 @@ from sportstradamus.simulation.football.history import (
     past_roster,
 )
 from sportstradamus.simulation.football.inputs import League, build_inputs
-from sportstradamus.simulation.football.pregame import FORM_START, UNFITTED_FOCUS
+from sportstradamus.simulation.football.plays import ATTEMPTS, CARRIES, SACKS_TAKEN
+from sportstradamus.simulation.football.pregame import (
+    FORM_START,
+    PASS_LEAN_START,
+    UNFITTED_FOCUS,
+    fit_pass_lean,
+    pass_logit,
+)
 from sportstradamus.simulation.football.priors import fit_pulls, fitted_settings
 from sportstradamus.simulation.football.tables import compile_tables
+from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import strength_fits
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
@@ -41,7 +50,7 @@ from sportstradamus.stats.weather_features import history_weather
 
 TABLE_PATH = LEAGUES_DIR / "nfl" / "sim_tables.json"
 # The table's shape; bumped when new code needs a refit before it reads one as meant.
-TABLE_LAYOUT = 3
+TABLE_LAYOUT = 4
 # Seasons of play-by-play behind the play tables: enough plays for their sparse cells, few
 # enough that the game they describe is today's.
 PLAY_SEASONS = 6
@@ -79,8 +88,13 @@ def load(stat_data: Stats) -> League:
 def as_league(history: History, table: dict) -> League:
     """A league from its usage history and a table ``fit_tables`` built."""
     plays = {name: np.asarray(values) for name, values in table["plays"].items()}
-    # A table of layout 2 is read at the spreads its pilots were drawn at until its refit.
-    rates = {"form_sd": FORM_START, "usage_focus": UNFITTED_FOCUS} | table["league"]
+    # An older table is read at the spreads its pilots were drawn at until its refit.
+    drawn_at = {
+        "form_sd": FORM_START,
+        "usage_focus": UNFITTED_FOCUS,
+        "pass_lean_sd": PASS_LEAN_START,
+    }
+    rates = drawn_at | table["league"]
     return League(history=history, tables=compile_tables(plays), rates=rates)
 
 
@@ -199,24 +213,44 @@ def fit_tables(
     rates["play_share"] = _play_shares(history, reports)
     rates["weather"] = weather.fit(history.teams, forecasts)
     plays = fit.fit(pbp, history.positions)
-    # The pilots the edge is read off are run at none, and at form's starting spread.
+    # The pilots the edge is read off are run at none, and at form's and the pass lean's
+    # starting spreads.
     rates["home_edge"] = 0.0
     rates["form_sd"] = FORM_START
+    rates["pass_lean_sd"] = PASS_LEAN_START
     league = League(history=history, tables=compile_tables(plays), rates=rates)
     gap = float(np.log(by_side[True] / by_side[False]) / 2)
     lined = history.teams[history.teams["game_id"].isin(lines.index)]
     games = games_of(lined)[-BOOK_FIT_GAMES:]
     pilots = (build_inputs(league, game, past_roster(history, game)) for game in games)
     scores = lined.pivot(index="game_id", columns="home", values="points")
-    pilot_fits, own_miss = strength_fits(
+    pilot_fits, own_miss, drawn = strength_fits(
         simulate, pilots, games, lines.loc[scores.index], scores, gap, FORM_START
     )
     rates |= pilot_fits
+    rates["pass_lean_sd"] = _pass_lean(drawn, games, lined)
     return {
         "fitted": weekly.fitted(last, TABLE_LAYOUT, own_miss, plays=len(pbp)),
         "league": rates,
         "plays": {name: table.tolist() for name, table in plays.items()},
     }
+
+
+def _pass_lean(pilots: list[GameDraws], games: list[Game], teams: pd.DataFrame) -> float:
+    """The pass lean read off the pilots beside the played ``games`` they stand for, whose
+    rows ``teams`` holds (``pregame.fit_pass_lean``).
+    """
+    passed = teams["attempts"] + teams["sacks taken"]
+    odds = teams.assign(odds=pass_logit(passed, teams["scrimmage plays"] - passed))
+    played = odds.pivot(index="game_id", columns="home", values="odds")
+    drawn = []
+    for pilot in pilots:
+        count = np.stack([pilot.box[:, pilot.side == team].sum(axis=1) for team in (0, 1)], 1)
+        passed = count[..., ATTEMPTS] + count[..., SACKS_TAKEN]
+        drawn.append(pass_logit(passed, count[..., CARRIES]))
+    leans = [pilot.pass_lean for pilot in pilots]
+    seen = played.loc[[game.game_id for game in games]].to_numpy()
+    return fit_pass_lean(drawn, leans, seen, PASS_LEAN_START)
 
 
 def closing_lines(seasons: list[int]) -> pd.DataFrame:
