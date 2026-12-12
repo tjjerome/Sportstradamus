@@ -38,8 +38,7 @@ class BasketballTables:
 
 
 _ARRAYS = (
-    "began_make", "and_one", "assisted", "blocked", "team_board", "bench_margins", "bench",
-    "late",
+    "began_make", "and_one", "assisted", "blocked", "team_board", "bench_margins", "bench", "late",
     "minutes_spread", "minutes_stretch", "minutes_cover",
 )  # fmt: skip
 
