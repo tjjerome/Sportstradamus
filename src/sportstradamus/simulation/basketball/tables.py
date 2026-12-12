@@ -32,6 +32,9 @@ class BasketballTables:
     minutes_spread: np.ndarray  # (tiers,): spread of a game's court share, in log odds
     minutes_stretch: np.ndarray  # (tiers,): how far a short-handed team's lift moves it
     minutes_cover: np.ndarray  # (tiers,): its lift where a top-five teammate of his position sits
+    usage_sd: float  # spread of a night's lean on a player's share of the plays, log scale
+    pace_sd: float  # spread of a game's pace, log scale: both teams share it
+    form_sd: float  # spread of a team's form, in the log odds of a made shot
 
 
 _ARRAYS = (
@@ -52,5 +55,8 @@ def compile_tables(fitted: dict[str, np.ndarray]) -> BasketballTables:
         loose_foul=float(fitted["loose_foul"]),
         technical=float(fitted["technical"]),
         free_throw_board=float(fitted["free_throw_board"]),
+        usage_sd=float(fitted["usage_sd"]),
+        pace_sd=float(fitted["pace_sd"]),
+        form_sd=float(fitted["form_sd"]),
         **plain,
     )

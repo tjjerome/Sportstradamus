@@ -39,8 +39,11 @@ GAMES = sum(SEASON_GAMES)
 LAST = Game("NBA", game_id(GAMES - 1), game_date(GAMES - 1), 2026, "AWY", "HOM")
 STAR = player_id("HOM", 0)
 CENTER = player_id("HOM", 4)
-COURT_TABLES = ("minutes_spread", "minutes_stretch", "minutes_cover")
-PLAY_TABLES = {name: table for name, table in fitted_tables().items() if name not in COURT_TABLES}
+# What the games' boxes and the lined games add to the tables the store's plays give.
+ADDED_TABLES = (*league.DRAWN_TABLES, "form_sd", "lead_pull")
+PLAY_TABLES = {
+    name: table for name, table in fitted_tables().items() if name not in ADDED_TABLES
+} | {"half_pairs": np.array(50.0), "shot_weight": np.array(0.5)}
 # A report that names nobody of either team: its game still counts as one a capture reached.
 ELSEWHERE = [("BOS", "Somebody Else", "Out")]
 BOOKS = {"AWY": 110.0, "HOM": 114.0}
@@ -86,7 +89,7 @@ def store(tmp_path, monkeypatch):
     LOG.to_parquet(tmp_path / "nba" / "gamelog.parquet")
     monkeypatch.setattr(usage, "read_box", lambda code: BOX)
     monkeypatch.setattr(usage, "read_store", lambda code: (events, events.iloc[:1]))
-    monkeypatch.setattr(fit, "fit", lambda events, stints, usual, halves, code: dict(PLAY_TABLES))
+    monkeypatch.setattr(fit, "fit", lambda events, stints, usual, code: dict(PLAY_TABLES))
     monkeypatch.setattr(league, "LEAGUES_DIR", tmp_path)
     monkeypatch.setattr(league, "TABLE_PATH", tmp_path / "nba" / "sim_tables.json")
     monkeypatch.setattr(weekly, "SIM_FITS_PATH", tmp_path / "sim_fits.parquet")
@@ -116,10 +119,13 @@ def hold(**fitted) -> None:
 
 
 def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
-    edge_fit, weight_fit, plays_fit = [], [], []
+    edge_fit, weight_fit, plays_fit, form_fit, pull_fit = [], [], [], [], []
     monkeypatch.setattr(fit, "fit", lambda *args: plays_fit.append(args) or dict(PLAY_TABLES))
     monkeypatch.setattr(anchor, "fit_edge", lambda *args: edge_fit.append(args) or 0.02)
     monkeypatch.setattr(anchor, "fit_book_weight", lambda *args: weight_fit.append(args) or 0.75)
+    monkeypatch.setattr(anchor, "fit_form", lambda *args: form_fit.append(args) or 0.07)
+    # A pull that tells which form it was solved at.
+    monkeypatch.setattr(fit, "lead_pull", lambda *args: pull_fit.append(args) or args[-1] / 10)
     monkeypatch.setattr(weekly, "git_sha", lambda: "abc1234")
 
     league.refit(store.stat_data)
@@ -133,14 +139,28 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
         HISTORY.teams["game plays"].sum() / HISTORY.teams["paced seconds"].sum()
     )
     # The league tables are the store's, with the court-time ones the games' own.
-    assert set(table["plays"]) == {*PLAY_TABLES, *COURT_TABLES}
+    assert set(table["plays"]) == {*PLAY_TABLES, *ADDED_TABLES}
     assert table["plays"]["charge"] == PLAY_TABLES["charge"]
     assert len(table["plays"]["minutes_stretch"]) == TIERS
     assert loaded.tables.minutes_spread.shape == (TIERS,)
-    # The plays' fit is handed each lined game's halves: the home team's margin over the
-    # first two periods and over the last two, each less half the book's spread.
+    assert loaded.tables.usage_sd == pytest.approx(table["plays"]["usage_sd"])
+    assert loaded.tables.pace_sd == pytest.approx(table["plays"]["pace_sd"])
     assert plays_fit[0][2][STAR] == pytest.approx(LISTED_MINUTES[0] * 60)
-    halves, early = plays_fit[0][3], BOX[BOX["period"] <= 2]
+    # Form's spread is read off the pilots, drawn at the start, beside how wide the lined
+    # games' points spread around the book's; the lead's pull is then solved at it.
+    start = league.FORM_START
+    (form_pilots, drawn_at, seen), points = form_fit[0], HISTORY.teams.set_index("team")["PTS"]
+    assert drawn_at == start and loaded.tables.form_sd == pytest.approx(0.07)
+    assert "form_sd" not in rates
+    assert seen == pytest.approx(
+        np.mean([np.var(points[team] - BOOKS[team]) for team in ("AWY", "HOM")])
+    )
+    assert [args[1:] for args in pull_fit] == [(50.0, 0.5, start), (50.0, 0.5, 0.07)]
+    assert loaded.tables.lead_pull == pytest.approx(0.007)
+    # The pull is handed each lined game's halves: the home team's margin over the first
+    # two periods and over the last two, each less half the book's spread.
+    assert pull_fit[0][0] is pull_fit[1][0]
+    halves, early = pull_fit[0][0], BOX[BOX["period"] <= 2]
     by_half = [frame.groupby(["game_id", "team"])["PTS"].sum() for frame in (early, BOX)]
     first, both = (
         points[(LAST.game_id, "HOM")] - points[(LAST.game_id, "AWY")] for points in by_half
@@ -154,9 +174,12 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
     # The home edge is read off pilots of the last lined games at no edge, beside how far
     # the league's home teams outscored its away teams.
     (pilots, gap), by_side = edge_fit[0], HISTORY.teams.groupby("home")["PTS"].mean()
-    assert rates["home_edge"] == 0.02 and len(pilots) == 2
+    assert rates["home_edge"] == 0.02 and len(pilots) == 2 and form_pilots is pilots
+    drawn = replace(loaded.tables, form_sd=start, lead_pull=start / 10)
     at_rest = replace(
-        build_inputs(loaded, LAST, past_roster(loaded.history, LAST)), strength=np.zeros(2)
+        build_inputs(loaded, LAST, past_roster(loaded.history, LAST)),
+        strength=np.zeros(2),
+        tables=drawn,
     )
     again = simulate(at_rest, anchor.PILOT_SIMS, key_rng(SEED, LAST.game_id))
     assert np.array_equal(pilots[1].score, again.score)
@@ -179,7 +202,9 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
     assert fitted["git_sha"] == "abc1234" and fitted["layout"] == league.TABLE_LAYOUT
     record = pd.read_parquet(weekly.SIM_FITS_PATH)
     assert set(record["league"]) == {"NBA"}
-    assert {"half_life", "prior", "stale", "home_edge", "book_weight"} <= set(record["setting"])
+    assert {
+        "half_life", "prior", "stale", "home_edge", "book_weight", "spread", "form_spread"
+    } <= set(record["setting"])  # fmt: skip
 
 
 def test_refit_refuses_a_store_that_lacks_too_many_of_the_gamelogs_games(store, monkeypatch):
@@ -220,11 +245,12 @@ def test_refit_refuses_where_the_injury_captures_reach_too_few_games(store, monk
 
 
 def test_the_pulls_and_the_home_gap_are_read_off_the_last_years_alone(store, monkeypatch):
-    foretold, gaps, fit_pulls = [], [], league.fit_pulls
+    foretold, gaps, forms, fit_pulls = [], [], [], league.fit_pulls
     monkeypatch.setattr(
         league, "fit_pulls", lambda *args: foretold.append(args[2]) or fit_pulls(*args)
     )
     monkeypatch.setattr(anchor, "fit_edge", lambda pilots, gap: gaps.append(gap) or 0.02)
+    monkeypatch.setattr(anchor, "fit_form", lambda *args: forms.append(args) or 0.07)
     # No year at all: the last day's games alone.
     monkeypatch.setattr(league, "FIT_YEARS", 0)
 
@@ -232,6 +258,10 @@ def test_the_pulls_and_the_home_gap_are_read_off_the_last_years_alone(store, mon
 
     points = HISTORY.teams.set_index(["game_id", "team"])["PTS"]
     assert foretold == [LAST.date]
+    # The pilots are of those years' lined games, whose points alone say how wide a team's
+    # spread around the book's: one game's spread by nothing.
+    ((pilots, _, seen),) = forms
+    assert len(pilots) == 1 and seen == 0.0
     assert gaps == [
         pytest.approx(np.log(points[LAST.game_id, "HOM"] / points[LAST.game_id, "AWY"]) / 2)
     ]

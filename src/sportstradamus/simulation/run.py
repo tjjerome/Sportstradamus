@@ -278,25 +278,31 @@ def strength_fits(
     lines: pd.DataFrame,
     played: pd.DataFrame,
     gap: float,
+    form_sd: float,
 ) -> tuple[dict[str, float], float]:
-    """The home edge and the weight on the book's team totals, off pilots of lined games.
+    """The home edge, the weight on the book's team totals and form's spread, off pilots.
 
     Each game is run as a pilot at no home edge. Read at an edge, the pilots say how far it
     parts home and away points, which gives the edge that parts them as the league's games
     did (``anchor.fit_edge``). Read at that edge they are the engine's own expectation, set
-    beside each closing line and the score played (``anchor.fit_book_weight``).
+    beside each closing line and the score played (``anchor.fit_book_weight``). Their
+    points, split by the form drawn, say what spread of a team's form has simulated points
+    spread around their mean as played ones did around the book's (``anchor.fit_form``).
 
     Args:
         simulate: The league's engine.
         inputs: Each game's inputs at a home edge of 0, in ``games``' order.
         games: The games, each with a closing line.
-        lines: By ``game_id``, the book's closing ``away`` and ``home`` team totals.
+        lines: By ``game_id``, the book's closing ``away`` and ``home`` team totals: of
+            ``games``, and of every other game whose played points are read for how wide
+            they spread around the book's.
         played: By ``game_id``, the points scored, the away team's column first.
         gap: Half the log of home points over away points in the league's games.
+        form_sd: The spread of a team's form that ``inputs`` are simulated at.
 
     Returns:
-        ``home_edge`` and ``book_weight``, and the engine's own expected total of a pilot
-        game at that edge less the book's closing total, in points, on average.
+        ``home_edge``, ``book_weight`` and ``form_sd``, and the engine's own expected total
+        of a pilot game at that edge less the book's closing total, in points, on average.
     """
     paired = zip(inputs, games, strict=True)
     pilots = [
@@ -313,4 +319,6 @@ def strength_fits(
     book_weight = anchor.fit_book_weight(scores, weights, quoted, played.loc[ids].to_numpy())
     own = np.array([weight @ score for weight, score in zip(weights, scores, strict=True)])
     own_miss = float((own - quoted).sum(axis=1).mean())
-    return {"home_edge": edge, "book_weight": book_weight}, own_miss
+    missed = played.loc[lines.index].to_numpy() - lines[["away", "home"]].to_numpy()
+    form = anchor.fit_form(pilots, form_sd, float(missed.var(axis=0).mean()))
+    return {"home_edge": edge, "book_weight": book_weight, "form_sd": form}, own_miss

@@ -84,23 +84,23 @@ def _short(inputs, period_seconds: int, **rules):
 
 
 @pytest.fixture
-def steady(monkeypatch):
-    """No game runs faster or slower than its plays' own seconds."""
-    monkeypatch.setattr(pregame, "PACE_SD", 0.0)
+def steady(inputs):
+    """The game with none running faster or slower than its plays' own seconds."""
+    return _with_table(inputs, pace_sd=0.0)
 
 
 @pytest.fixture
-def traded_twos(inputs, steady):
+def traded_twos(steady):
     """A game of made twos, twelve seconds each: the teams trade them, level every other play.
 
     Sixty to a period leave regulation level; an overtime's twenty-five do not.
     """
     nobody = np.zeros(2 * TEAM_SIZE)
     quiet = {"and_one": np.zeros(2, np.float32), "loose_foul": 0.0, "technical": 0.0}
-    sure = _with_table(_timed(inputs, {12: 1.0}), **quiet)
+    sure = _with_table(_timed(steady, {12: 1.0}), **quiet)
     # A three nobody takes, at odds a row of the late table can still scale to a sure one.
     return replace(
-        sure, make=np.ones_like(inputs.make), three=nobody + RARE, turnover=nobody, trip=nobody
+        sure, make=np.ones_like(steady.make), three=nobody + RARE, turnover=nobody, trip=nobody
     )
 
 
@@ -489,13 +489,13 @@ def test_overtime_is_played_as_a_close_last_period(traded_twos):
     assert extra[STAR] < 0.2 * RULES.overtime_seconds < extra[SIXTH]
 
 
-def test_a_game_opens_with_the_five_owed_the_most_court_time(inputs, steady):
+def test_a_game_opens_with_the_five_owed_the_most_court_time(steady):
     # Each team listed from its deepest reserve up, in periods too short for a second five.
     listed = np.r_[np.arange(TEAM_SIZE)[::-1], np.arange(TEAM_SIZE)[::-1] + TEAM_SIZE]
     upturned = replace(
-        _short(inputs, 100, overtime_seconds=50),
-        seconds=_short(inputs, 100).seconds[listed],
-        tier=inputs.tier[listed],
+        _short(steady, 100, overtime_seconds=50),
+        seconds=_short(steady, 100).seconds[listed],
+        tier=steady.tier[listed],
     )
 
     games = simulate(upturned, N_SIMS, np.random.default_rng(7))
@@ -504,9 +504,9 @@ def test_a_game_opens_with_the_five_owed_the_most_court_time(inputs, steady):
     assert ((starters >= 100).all(axis=1)).mean() > 0.9
 
 
-def test_a_play_takes_a_second_at_the_least(inputs, steady):
+def test_a_play_takes_a_second_at_the_least(steady):
     nobody = np.zeros(2 * TEAM_SIZE)
-    quick = replace(_short(_timed(inputs, {0: 0.5, 2: 0.5}), 60), trip=nobody)
+    quick = replace(_short(_timed(steady, {0: 0.5, 2: 0.5}), 60), trip=nobody)
 
     games = simulate(quick, N_SIMS, np.random.default_rng(7))
 
@@ -515,9 +515,9 @@ def test_a_play_takes_a_second_at_the_least(inputs, steady):
     assert plays.sum(axis=1).mean() == pytest.approx(80, rel=0.05)
 
 
-def test_a_play_the_buzzer_would_cut_short_is_made_as_often_as_it_fits(inputs, steady):
+def test_a_play_the_buzzer_would_cut_short_is_made_as_often_as_it_fits(steady):
     nobody = np.zeros(2 * TEAM_SIZE)
-    slow = replace(_short(_timed(inputs, {40: 1.0}), 60), trip=nobody, turnover=nobody)
+    slow = replace(_short(_timed(steady, {40: 1.0}), 60), trip=nobody, turnover=nobody)
 
     games = simulate(slow, N_SIMS, np.random.default_rng(7))
 
@@ -610,11 +610,11 @@ def test_a_charge_at_the_foul_limit_takes_its_player_off_at_once(inputs):
     assert np.array_equal(box[:, STAR, pl.TOV], box[:, STAR, pl.PF])
 
 
-def test_a_foul_goes_with_a_play_that_was_made(inputs, steady):
+def test_a_foul_goes_with_a_play_that_was_made(steady):
     nobody = np.zeros(2 * TEAM_SIZE)
     table = {"and_one": np.zeros(2, dtype=np.float32), "loose_foul": 1.0, "charge": 0.0}
     # A play of 40 seconds is cut short by the buzzer in half the periods of 60.
-    slow = replace(_short(_with_table(_timed(inputs, {40: 1.0}), **table), 60), trip=nobody)
+    slow = replace(_short(_with_table(_timed(steady, {40: 1.0}), **table), 60), trip=nobody)
 
     box = simulate(slow, N_SIMS, np.random.default_rng(7)).box.astype(int)
 
@@ -667,10 +667,10 @@ def test_a_periods_first_play_and_one_after_a_make_take_their_own_seconds(traded
         assert (games.score.sum(axis=1) == 2 * (4 * 58 + 23)).all()
 
 
-def test_a_play_after_free_throws_takes_its_own_seconds(inputs, steady):
+def test_a_play_after_free_throws_takes_its_own_seconds(steady):
     everyone, nobody = np.ones(2 * TEAM_SIZE), np.zeros(2 * TEAM_SIZE)
     line = replace(
-        _timed(inputs, {12: 1.0}, {pl.AFTER_THROWS: 6}),
+        _timed(steady, {12: 1.0}, {pl.AFTER_THROWS: 6}),
         trip=everyone,
         turnover=nobody,
         free_throw=everyone,
@@ -683,10 +683,10 @@ def test_a_play_after_free_throws_takes_its_own_seconds(inputs, steady):
     assert (_teams(games.first_box, pl.FTA).sum(axis=1) == 2 * 119 * 2).all()
 
 
-def test_a_turnover_leaves_a_dead_ball_unless_it_was_stolen(inputs, steady):
+def test_a_turnover_leaves_a_dead_ball_unless_it_was_stolen(steady):
     everyone, nobody = np.ones(2 * TEAM_SIZE), np.zeros(2 * TEAM_SIZE)
     loose = replace(
-        _timed(inputs, {12: 1.0}, {pl.DEAD_BALL: 6}), turnover=0.5 * everyone, trip=nobody
+        _timed(steady, {12: 1.0}, {pl.DEAD_BALL: 6}), turnover=0.5 * everyone, trip=nobody
     )
 
     def plays(games):
@@ -704,9 +704,9 @@ def test_a_turnover_leaves_a_dead_ball_unless_it_was_stolen(inputs, steady):
     )
 
 
-def test_a_miss_begins_the_rebounders_play_whichever_team_he_is_on(inputs, steady):
+def test_a_miss_begins_the_rebounders_play_whichever_team_he_is_on(steady):
     nobody = np.zeros(2 * TEAM_SIZE)
-    shooting = replace(_timed(inputs, {12: 1.0}, {pl.KEPT: 6}), turnover=nobody, trip=nobody)
+    shooting = replace(_timed(steady, {12: 1.0}, {pl.KEPT: 6}), turnover=nobody, trip=nobody)
     theirs = _with_table(shooting, team_board=np.array([0.0, 1e6], dtype=np.float32))
     ours = _with_table(shooting, team_board=np.array([1e6, 0.0], dtype=np.float32))
 
@@ -879,7 +879,8 @@ def test_a_defense_that_forces_turnovers_and_sends_shooters_to_the_line_shows_in
 
 def test_a_player_ends_his_usage_share_of_the_plays_run_while_he_is_on_whoever_he_is(inputs):
     usage = np.where(np.isin(np.arange(2 * TEAM_SIZE), [STAR, HOME_STAR]), 0.34, 0.17)
-    starred = replace(inputs, usage=usage, trip=np.zeros(2 * TEAM_SIZE))
+    # No night's lean: the weights alone deal the plays.
+    starred = replace(_with_table(inputs, usage_sd=0.0), usage=usage, trip=np.zeros(2 * TEAM_SIZE))
 
     box = simulate(starred, 4000, np.random.default_rng(7)).box.astype(float).sum(axis=0)
 
@@ -938,13 +939,33 @@ def test_the_five_sent_out_are_those_owed_most_by_the_end_of_the_stretch_ahead(i
 def test_a_nights_plays_lean_among_the_players_around_their_play_weights(inputs):
     drawn = pregame.draw_pregame(inputs, 20_000, np.random.default_rng(11))
 
-    # A player's weight moves from game to game around his own, by the gamma's spread, and
-    # one player's night says nothing of another's.
-    weight = pregame.play_weights(inputs)
-    assert drawn.usage.mean(axis=0) == pytest.approx(weight, rel=0.01)
-    spread = drawn.usage.std(axis=0) / weight
-    assert spread == pytest.approx(1 / np.sqrt(pregame.USAGE_SHAPE), rel=0.03)
+    # A player's weight moves from game to game around his own, by the table's spread on
+    # the log scale, and one player's night says nothing of another's.
+    lean = np.log(drawn.usage / pregame.play_weights(inputs))
+    assert lean.mean(axis=0) == pytest.approx(0.0, abs=0.005)
+    assert lean.std(axis=0) == pytest.approx(inputs.tables.usage_sd, rel=0.03)
     assert abs(np.corrcoef(drawn.usage[:, STAR], drawn.usage[:, SIXTH])[0, 1]) < 0.03
+    # No spread at all leaves every night at the weights themselves.
+    flat = pregame.draw_pregame(_with_table(inputs, usage_sd=0.0), 3, np.random.default_rng(11))
+    assert flat.usage == pytest.approx(np.tile(pregame.play_weights(inputs), (3, 1)))
+
+
+def test_a_games_pace_and_each_teams_form_spread_by_the_tables_own(inputs):
+    wide = _with_table(inputs, pace_sd=0.05, form_sd=0.2)
+    usual, drawn = (
+        pregame.draw_pregame(given, 20_000, np.random.default_rng(11)) for given in (inputs, wide)
+    )
+
+    for given, games in ((inputs, usual), (wide, drawn)):
+        tables = given.tables
+        assert np.log(games.pace).std() == pytest.approx(tables.pace_sd, rel=0.03)
+        luck = np.log(games.form) - given.strength
+        assert luck.std(axis=0) == pytest.approx(tables.form_sd, rel=0.03)
+        # A game's tilt is its form's luck in spreads, over the spread once more.
+        assert games.tilt * tables.form_sd**2 == pytest.approx(luck, abs=1e-5)
+    # One game's pace is both teams'; their forms are each their own.
+    assert abs(np.corrcoef(np.log(drawn.form).T)[0, 1]) < 0.03
+    assert abs(np.corrcoef(np.log(drawn.pace), np.log(drawn.form[:, 0]))[0, 1]) < 0.03
 
 
 def test_a_faster_team_gets_more_plays_into_a_game(inputs, draws):

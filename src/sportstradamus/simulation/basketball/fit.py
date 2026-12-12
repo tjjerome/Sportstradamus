@@ -14,7 +14,6 @@ from sportstradamus.simulation.basketball import pbp
 from sportstradamus.simulation.basketball import plays as pl
 from sportstradamus.simulation.basketball.history import TIERS, tiers
 from sportstradamus.simulation.basketball.plays import RULES
-from sportstradamus.simulation.basketball.pregame import FORM_SD
 from sportstradamus.simulation.rates import pooled, tally
 
 # The longest a play's seconds are counted apart; a longer one (a shot clock reset twice)
@@ -43,24 +42,26 @@ def fit(
     events: pd.DataFrame,
     stints: pd.DataFrame,
     usual: pd.Series,
-    halves: pd.DataFrame,
     league: str = "NBA",
 ) -> dict[str, np.ndarray]:
-    """The league tables ``tables.compile_tables`` reads, but the two court-share ones.
+    """The league tables ``tables.compile_tables`` reads off the store's plays alone.
+
+    The court-share tables and the spreads of the pregame draws come of the games' boxes
+    (``priors.fit_pulls``), and the lead's pull of the lined games' halves once form's
+    spread is known (``lead_pull``).
 
     Args:
         events: The store's events (``pbp.EVENT_DTYPES``) of the games fitted on.
         stints: Their stints.
         usual: By player id, his mean seconds of a regulation game.
-        halves: By lined game among them, the home team's margin over the first half and
-            over the second of regulation, each less half the book's spread (``first``,
-            ``second``).
         league: Its ``plays.RULES`` give the periods' lengths.
 
     Returns:
         By ``BasketballTables`` field: ``seconds`` as (``plays.BEGAN``, ``SECONDS_CAP`` + 1)
         probabilities of a play's seconds by how it began; the rest as the field describes
-        it. ``late`` is ``late_table``'s.
+        it. ``late`` is ``late_table``'s. Beside them, what ``lead_pull`` turns a half's
+        answer into a pull on a shot by: ``half_pairs``, the plays a team ends in a half,
+        and ``shot_weight``, the points a play gains per unit of log odds on its shot.
     """
     events = events.sort_values(["game_id", "order"], ignore_index=True)
     kind, text, game = events["kind"], events["sub_type"], events["game_id"]
@@ -143,7 +144,8 @@ def fit(
         "seconds": pooled(seconds, 0, SPARSE_PLAYS),
         "began_make": _odds(pooled(fell, 0, SPARSE_PLAYS)[..., 1])
         / _odds(every[:, 1] / every.sum(axis=1)),
-        "lead_pull": np.array(lead_pull(halves, pairs, shot_weight)),
+        "half_pairs": np.array(pairs),
+        "shot_weight": np.array(shot_weight),
         "and_one": _by_value(and_one["points"]) / makes,
         "three_shots": np.array((trip & text.str.contains("1 of 3")).mean() / trip.mean()),
         "assisted": (assists / makes) / (assists.sum() / makes.sum()),
@@ -242,7 +244,7 @@ def _odds(chance: float | np.ndarray) -> float | np.ndarray:
     return chance / (1 - chance)
 
 
-def lead_pull(halves: pd.DataFrame, pairs: float, shot_weight: float) -> float:
+def lead_pull(halves: pd.DataFrame, pairs: float, shot_weight: float, form_sd: float) -> float:
     """The log odds a shot loses per point its team leads by.
 
     Real second halves answer the first: a team ahead of the book's spread at the half
@@ -257,13 +259,15 @@ def lead_pull(halves: pd.DataFrame, pairs: float, shot_weight: float) -> float:
     explains, as a thin store's may, read no pull.
 
     Args:
-        halves: ``fit``'s ``halves``.
+        halves: By lined game, the home team's margin over the first half and over the
+            second of regulation, each less half the book's spread (``first``, ``second``).
         pairs: Plays a team ends in a half.
         shot_weight: Points a play gains per unit of log odds on its shot.
+        form_sd: The spread of a team's form, in those log odds.
     """
     spread = halves["first"].var()
     answer = halves["first"].cov(halves["second"]) / spread
-    form = 2 * (FORM_SD * shot_weight * pairs) ** 2 / spread
+    form = 2 * (form_sd * shot_weight * pairs) ** 2 / spread
 
     def unexplained(rate: float) -> float:
         held = np.exp(-rate)

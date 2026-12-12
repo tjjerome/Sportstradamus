@@ -31,6 +31,10 @@ PILOT_TRUST = 0.5
 # How far one reading may shift a set of games, in spreads of their tilt. With both teams
 # at it under a seventh of the games carry the weight: too few to read a mean score off.
 TILT_LIMIT = 1.0
+# How far ``fit_form`` may move a form spread from the one its pilots were drawn at, as
+# multiples of it. A pilot's points answer its form in a straight line only near where it
+# was drawn, and a spread at either end is one the health check asks someone to read.
+FORM_RANGE = (0.5, 2.0)
 # Newton steps of the shift's solve, and the gap in points at which it stops; it converges
 # in a handful.
 TILT_STEPS = 25
@@ -229,6 +233,32 @@ def fit_edge(pilots: Sequence[GameDraws], gap: float) -> float:
     limit = TILT_LIMIT / max(games.tilt.std(axis=0).max() for games in pilots)
     level = parted(0.0)
     return float(brentq(lambda edge: parted(edge) - level - gap, -limit, limit))
+
+
+def fit_form(pilots: Sequence[GameDraws], drawn_at: float, seen: float) -> float:
+    """The spread of a team's form at which simulated points spread as wide as played ones.
+
+    A pilot's points part into what its teams' form drew, their fit on the ``tilt``, and the
+    rest. Form's part grows with the square of its spread and the rest stands, so the spread
+    that makes up what played points show over the rest is read off the pilots as they are.
+
+    Args:
+        pilots: Pilot games of past matchups.
+        drawn_at: The form spread they were simulated at.
+        seen: Variance of a team's played points around the book's total for it.
+
+    Returns:
+        The spread, held inside ``FORM_RANGE`` of ``drawn_at``.
+    """
+    form = rest = 0.0
+    for games in pilots:
+        design = np.column_stack([np.ones(len(games.tilt)), games.tilt])
+        score = games.score.astype(float)
+        told = design @ np.linalg.lstsq(design, score, rcond=None)[0]
+        form += told.var(axis=0).mean()
+        rest += (score - told).var(axis=0).mean()
+    wider = np.sqrt(max(seen * len(pilots) - rest, 0.0) / form)
+    return float(drawn_at * np.clip(wider, *FORM_RANGE))
 
 
 def fit_book_weight(

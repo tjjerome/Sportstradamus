@@ -253,6 +253,31 @@ counts as a failed step.
 | Weather history behind the period store | 21 days | |
 | A fitted setting come to rest at an end of its range (`sim_fits.parquet`), unless there since its first refit | one or two refits running | three or more |
 
+### 6.2 What is refitted, and what stands
+
+A number that moves a simulated price is read off the league's own games by the weekly
+refit, so the game cannot drift ahead of the simulation. What stays in the code is one of
+four kinds, and none is a reading of how the sport is played this year:
+
+| Kind | Such as | Why it stands |
+|---|---|---|
+| A rule of the sport | Period lengths, the shot clock, fouls to the bonus, overtime | It moves when the league moves it |
+| A table's shape | Tiers of court time, bands of margin, the leads and seconds of the late table, the cells of down and distance | It says where a rate is counted, not what the rate is; every cell is refitted |
+| How a fit reads | The seasons a fit reads, the half-lives it tries, the range a prior is searched in, the tries a thin cell is pulled toward its wider one by | Below |
+| Arithmetic | Simulations a game, pilots, seeds, tolerances | It moves precision, not level |
+
+A weekly fit must not chase a week either. Each fit reads seasons (§9, §11); a half-life
+or prior is the one under which that whole window's games were best foretold by the games
+before them; a thin cell is pulled toward its wider one; a table whose own check misses is
+refused; and each setting is written to `sim_fits.parquet`, where the health check names
+one come to rest at an end of its range (§6.1). The windows and pooling strengths are
+fixed for the same reason: fitted weekly, they are what would chase. Refitted on the store
+as it stood a week, a month and a quarter earlier, the NBA's settings moved by a median
+0.6 %, 3.1 % and 3.6 %, and no half-life moved at all.
+
+Still set by hand: the NFL's spreads of form, pass lean and usage and the loads of form on
+its offense (§9).
+
 ## 7. The `simulate` commands
 
 `sportstradamus simulate` only reads: no command writes a gamelog, the archive (opened
@@ -592,8 +617,6 @@ against a noise of 0.0067 rms between two seeds:
 - Rebounds lean to the defensive end: over every player-game defensive rebounds read 0.14
   over 3.04 and offensive ones sit level, and the role baselines cost the posted rebounds
   0.0008 of Brier where they gained 0.0012 over every market.
-- The spreads of a team's form, the game's pace and a night's usage are set by hand
-  (§11).
 - 2024-25 is replayed on a table one spring deep and on legacy quotes.
 
 ## 9. The NFL engine (`football/`)
@@ -755,6 +778,18 @@ their length, overtime's, the foul limit) ride in a game's inputs.
   (`priors.court_time`, `priors.covering`);
 - the home edge and the weight on the book's team totals, off pilots of the latest 400
   lined games (§4);
+- the spreads a simulated game draws by before the tip, each read over the two years
+  fitted on. Usage's is how far a player's share of the plays his team ends while he is on
+  the court spreads around the share the fitted settings foretold, beyond what a count of
+  that many plays spreads by itself (`rates.excess_spread`); a share moves with its own
+  lean and against the four teammates', so the lean's spread is the share's over √(1 + ¼)
+  (`priors.usage_spread`: 0.10). Pace's is how far a game's plays spread around what its
+  two teams' paces foretold, less the count's own noise, which is read off how far a game's
+  two halves differ: they share the game's pace and nothing else (`priors.pace_spread`:
+  0.023). Form's is the spread at which pilots of the lined games spread each team's score
+  around the book's total as the played games did, the pilots' own spread split into the
+  part form brings and the rest (`anchor.fit_form`: 0.053); it is kept between half and
+  twice the spread the pilots are drawn at, and the lead's pull is counted again at it;
 - the share of listed players who went on to play, fitted on ESPN's captured reports as a
   run 0, 3 and 8 hours before a tip read them: by status (Day-To-Day), by how many of the
   team's games it is since a player's last and the tier of his part in it, and the same
@@ -797,9 +832,7 @@ by their tier's cover before the lift (about a minute for a reserve of 9 to 17 m
 team's form is a normal draw around its strength, on the
 log odds of every shot it takes, and it is all of the game that the strength reaches: the
 draw's distance from the strength, in spreads, is the game's `tilt` (§4). The spreads of
-form (0.08), pace (0.02) and usage are set by hand and never refitted; the health check's
-game and posted coverage watch them (§6.1). Pace's is set where simulated game totals
-spread around the book's as three seasons of real ones did.
+form, pace and usage are the weekly table's (above).
 
 The loop then plays one play at a time in every simulated game. Every 150 seconds of play,
 and whenever a player fouls out, each team sends out the five its shares are owed most; in

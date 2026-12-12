@@ -30,6 +30,7 @@ from sportstradamus.simulation.basketball.history import (
 )
 from sportstradamus.simulation.basketball.inputs import League, build_inputs
 from sportstradamus.simulation.basketball.plays import RULES
+from sportstradamus.simulation.basketball.pregame import FORM_START
 from sportstradamus.simulation.basketball.priors import fit_pulls, fitted_settings
 from sportstradamus.simulation.basketball.tables import compile_tables
 from sportstradamus.simulation.failures import RefitRefused
@@ -42,8 +43,11 @@ from sportstradamus.stats.nba import TEAM_ABBR_FIXUPS
 LEAGUE = "NBA"
 TABLE_PATH = LEAGUES_DIR / "nba" / "sim_tables.json"
 # The table's shape; bumped when new code needs a refit before it reads one as meant.
-TABLE_LAYOUT = 4
-# Years of games the half-lives, priors and home edge are read off.
+TABLE_LAYOUT = 5
+# What ``fit_pulls`` reads for the pregame draws: kept among the play tables the engine
+# compiles, not among the league's rates.
+DRAWN_TABLES = ("minutes_spread", "minutes_stretch", "minutes_cover", "usage_sd", "pace_sd")
+# Years of games the half-lives, priors, spreads and home edge are read off.
 FIT_YEARS = 2
 # Latest games with a closing line the home edge and the book weight are fitted on; each
 # costs a pilot run.
@@ -156,7 +160,8 @@ def refit(stat_data: Stats) -> None:
     table = fit_tables(
         *usage.read_store(LEAGUE), history, closing_lines(games_of(history.teams), starts), shares
     )
-    weekly.keep(LEAGUE, table, TABLE_PATH, fitted_settings(table["league"]), MAX_OWN_MISS)
+    chosen = fitted_settings(table["league"], table["plays"])
+    weekly.keep(LEAGUE, table, TABLE_PATH, chosen, MAX_OWN_MISS)
     rates, fitted = table["league"], table["fitted"]
     click.echo(
         f"[NBA] simulation tables: {fitted['events']:,} events, through {fitted['through']}; "
@@ -190,26 +195,34 @@ def fit_tables(
     held = history.teams["game_id"].unique()
     events, stints = (frame[frame["game_id"].isin(held)] for frame in (events, stints))
     rates = baselines(history)
-    pulls = fit_pulls(history, rates, since, RULES[LEAGUE].regulation_seconds)
-    court = {
-        name: np.asarray(pulls.pop(name))
-        for name in ("minutes_spread", "minutes_stretch", "minutes_cover")
-    }
+    pulls = fit_pulls(history, rates, since, RULES[LEAGUE])
+    drawn = {name: np.asarray(pulls.pop(name)) for name in DRAWN_TABLES}
     rates |= pulls
     rates["play_share"] = shares
     usual = history.players.groupby("player id")["regulation seconds"].mean()
-    plays = fit.fit(events, stints, usual, _halves(history, lines), LEAGUE) | court
+    plays = fit.fit(events, stints, usual, LEAGUE) | drawn
+    halves = _halves(history, lines)
+
+    def at_form(form_sd: float) -> dict[str, np.ndarray]:
+        """Form's spread and the lead's pull that goes with it."""
+        pull = fit.lead_pull(halves, plays["half_pairs"], plays["shot_weight"], form_sd)
+        return {"form_sd": np.array(form_sd), "lead_pull": np.array(pull)}
+
+    plays |= at_form(FORM_START)
     # The pilots the edge is read off are run at none.
     rates["home_edge"] = 0.0
     league = League(history=history, tables=compile_tables(plays), rates=rates)
     recent = history.teams[history.teams["game_date"] >= since]
     by_side = recent.groupby("home")["PTS"].mean()
     gap = float(np.log(by_side[True] / by_side[False]) / 2)
-    lined = history.teams[history.teams["game_id"].isin(lines.index)]
+    lined = recent[recent["game_id"].isin(lines.index)]
     games = games_of(lined)[-BOOK_FIT_GAMES:]
     pilots = (build_inputs(league, game, past_roster(history, game)) for game in games)
     scores = lined.pivot(index="game_id", columns="home", values="PTS")
-    pilot_fits, own_miss = strength_fits(simulate, pilots, games, lines, scores, gap)
+    pilot_fits, own_miss = strength_fits(
+        simulate, pilots, games, lines.loc[scores.index], scores, gap, FORM_START
+    )
+    plays |= at_form(pilot_fits.pop("form_sd"))
     rates |= pilot_fits
     return {
         "fitted": weekly.fitted(last, TABLE_LAYOUT, own_miss, events=len(events)),

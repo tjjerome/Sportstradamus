@@ -248,6 +248,28 @@ def chance_error(made: pd.Series, tries: pd.Series, chance: pd.Series) -> float:
     return float(-(made * np.log(chance) + (tries - made) * np.log1p(-chance)).sum())
 
 
+def excess_spread(events: pd.Series, tries: pd.Series, chance: pd.Series) -> float:
+    """How far a chance moves from game to game beyond its tries' own noise, in log odds.
+
+    A count of ``tries`` at a chance c varies by tries * c * (1 - c) on its own. Where the
+    chance's log odds spread by s across games it varies by tries * (tries - 1) *
+    (c * (1 - c) * s) ** 2 more, so the counts' excess over their own noise gives s. It
+    reads 0 where they spread no wider than that noise, or no row tells.
+
+    Args:
+        events: Each game's count.
+        tries: Its trials. Under two they say nothing of a spread and are left out, as a
+            share of a team's count below one is.
+        chance: The chance foretold of each.
+    """
+    told = tries > 1
+    events, tries, chance = events[told], tries[told], chance[told]
+    noise = chance * (1 - chance)
+    excess = ((events - tries * chance) ** 2 - tries * noise).sum()
+    weight = (tries * (tries - 1) * noise**2).sum()
+    return float(np.sqrt(max(excess, 0.0) / weight)) if weight else 0.0
+
+
 def best_prior(error: Callable[[float], float]) -> tuple[float, float]:
     """The prior inside ``PRIOR_RANGE`` with the least ``error``, and that error."""
     low, high = np.log(PRIOR_RANGE)

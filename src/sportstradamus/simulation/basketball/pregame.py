@@ -14,14 +14,10 @@ from sportstradamus.simulation import roster
 from sportstradamus.simulation.basketball.inputs import BasketballInputs
 from sportstradamus.simulation.basketball.plays import ON_COURT
 
-# Spread of a team's form across games, in the log odds of a made shot its strength shifts.
-FORM_SD = 0.08
-# Spread of a game's pace across games, on the log scale: both teams share it. Set where
-# simulated totals spread as three seasons' did around the book's.
-PACE_SD = 0.02
-# Gamma shape of a player's share of the night's plays around his usual share: its spread
-# across games is 1 / sqrt(shape).
-USAGE_SHAPE = 30.0
+# The spread of a team's form the weekly fit's pilots are drawn at, in the log odds of a made
+# shot: the fit reads its own off them (``anchor.fit_form``), and every game is drawn at
+# that one (``BasketballTables.form_sd``).
+FORM_START = 0.08
 # Rounds ``play_weights`` runs: a team's weights settle to a thousandth of themselves in ten.
 WEIGHT_ROUNDS = 20
 # Newton steps of a team's lift, each held to ``LIFT_STEP``: a team short four starters
@@ -65,19 +61,20 @@ def draw_pregame(inputs: BasketballInputs, n_sims: int, rng: np.random.Generator
     active = roster.active(
         rng.random((n_sims, n_players)), inputs.play_chance, inputs.promoted_chance, inputs.ahead
     )
-    lean = rng.gamma(USAGE_SHAPE, 1 / USAGE_SHAPE, (n_sims, n_players))
+    tables = inputs.tables
+    lean = np.exp(tables.usage_sd * rng.standard_normal((n_sims, n_players)))
     luck = rng.standard_normal((n_sims, 2))
-    tempo = np.exp(PACE_SD * rng.standard_normal(n_sims))
+    tempo = np.exp(tables.pace_sd * rng.standard_normal(n_sims))
     night = rng.standard_normal((n_sims, n_players))
     return Pregame(
         active=active,
         share=court_shares(inputs, active, night).astype(np.float32),
         usage=(play_weights(inputs) * lean).astype(np.float32),
-        form=np.exp(inputs.strength + FORM_SD * luck).astype(np.float32),
+        form=np.exp(inputs.strength + tables.form_sd * luck).astype(np.float32),
         pace=(tempo * inputs.pace.prod()).astype(np.float32),
         # Strength reaches a game through its form alone, and a normal draw ``luck`` spreads
         # above its mean is exp(shift * luck / spread) times as likely at a mean ``shift`` higher.
-        tilt=(luck / FORM_SD).astype(np.float32),
+        tilt=(luck / tables.form_sd).astype(np.float32),
     )
 
 

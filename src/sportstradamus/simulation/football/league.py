@@ -31,6 +31,7 @@ from sportstradamus.simulation.football.history import (
     past_roster,
 )
 from sportstradamus.simulation.football.inputs import League, build_inputs
+from sportstradamus.simulation.football.pregame import FORM_SD
 from sportstradamus.simulation.football.priors import fit_pulls, fitted_settings
 from sportstradamus.simulation.football.tables import compile_tables
 from sportstradamus.simulation.run import strength_fits
@@ -204,7 +205,11 @@ def fit_tables(
     games = games_of(lined)[-BOOK_FIT_GAMES:]
     pilots = (build_inputs(league, game, past_roster(history, game)) for game in games)
     scores = lined.pivot(index="game_id", columns="home", values="points")
-    pilot_fits, own_miss = strength_fits(simulate, pilots, games, lines, scores, gap)
+    pilot_fits, own_miss = strength_fits(
+        simulate, pilots, games, lines.loc[scores.index], scores, gap, FORM_SD
+    )
+    # The NFL's form is still drawn at ``FORM_SD``.
+    del pilot_fits["form_sd"]
     rates |= pilot_fits
     return {
         "fitted": weekly.fitted(last, TABLE_LAYOUT, own_miss, plays=len(pbp)),

@@ -241,6 +241,25 @@ def test_count_error_weighs_a_miss_by_what_the_league_expected_of_the_row():
     assert rates.count_error(events, foretold, league) == pytest.approx(4 / 4 + 4 / 8)
 
 
+def test_the_excess_spread_is_what_a_chance_moves_by_from_game_to_game_beyond_its_tries_noise():
+    rng = np.random.default_rng(0)
+    # Few tries a game, where a count's own noise is most of what it moves by.
+    tries = pd.Series(rng.integers(1, 12, 400_000))
+    usual = pd.Series(rng.uniform(0.1, 0.6, len(tries)))
+    night = sampling.scale_odds(usual, np.exp(0.3 * rng.standard_normal(len(tries))))
+
+    assert rates.excess_spread(rng.binomial(tries, night), tries, usual) == pytest.approx(
+        0.3, rel=0.04
+    )
+    # Counts no wider than their tries make them spread by nothing more.
+    assert rates.excess_spread(rng.binomial(tries, usual), tries, usual) < 0.06
+    assert rates.excess_spread(tries * 0, tries, usual * 0 + 1e-9) == 0.0
+    # A single try says nothing of a spread, however far it lands from its chance.
+    lone = pd.Series([4] + [1] * 10)
+    made, chance = pd.Series([2] + [1] * 10), pd.Series([0.5] + [0.1] * 10)
+    assert rates.excess_spread(made, lone, chance) == 0.0
+
+
 def test_the_forecast_that_scores_best_on_noisy_counts_is_their_mean():
     """Weighed by the forecast itself, a miss is forgiven a forecast that runs high."""
     events, league = pd.Series([0.0, 4.0]), pd.Series([2.0, 2.0])
@@ -522,6 +541,30 @@ def test_a_book_that_agrees_with_games_even_about_their_mean_moves_no_weight():
     targets, shift = anchor.meet_book(scores, own, own, 1.0, scores - own)
 
     assert targets == pytest.approx(own) and not shift.any()
+
+
+def test_the_form_spread_is_the_one_at_which_pilots_points_spread_as_wide_as_played_ones():
+    bases = [(18.0, 26.0), (24.0, 20.0), (21.0, 21.0), (27.0, 17.0)]
+
+    def games(spread: float, sims: int) -> list:
+        return [
+            made_up_games([0.0, 0.0], sims=sims, seed=seed, base=base, spread=spread)
+            for seed, base in enumerate(bases)
+        ]
+
+    def seen(spread: float) -> float:
+        """How wide a team's points spread over many games played at a form spread."""
+        return float(np.mean([played.score.var(axis=0) for played in games(spread, 200_000)]))
+
+    pilots = games(0.12, 10 * anchor.PILOT_SIMS)
+
+    assert anchor.fit_form(pilots, 0.12, seen(0.12)) == pytest.approx(0.12, rel=0.05)
+    assert anchor.fit_form(pilots, 0.12, seen(0.18)) == pytest.approx(0.18, rel=0.05)
+    assert anchor.fit_form(pilots, 0.12, seen(0.08)) == pytest.approx(0.08, rel=0.05)
+    # Past where pilots drawn at one spread can be read, the nearest end of the range.
+    low, high = anchor.FORM_RANGE
+    assert anchor.fit_form(pilots, 0.12, seen(0.5)) == pytest.approx(0.12 * high)
+    assert anchor.fit_form(pilots, 0.12, 0.0) == pytest.approx(0.12 * low)
 
 
 def test_the_home_edge_is_the_strength_that_parts_the_pilots_scores_as_the_played_ones():

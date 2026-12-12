@@ -147,12 +147,8 @@ NO_STINTS = pd.DataFrame(
 ).astype(pbp.STINT_DTYPES)
 
 
-# Games whose second half answers the first by nothing a team's form would not explain.
-NO_ANSWER = pd.DataFrame({"first": [-4.0, 0.0, 4.0], "second": [-4.0, 0.0, 4.0]})
-
-
 def fitted(rows: list[dict] = GAME) -> dict[str, np.ndarray]:
-    return fit.fit(events(rows), NO_STINTS, pd.Series({1: 2000.0}), NO_ANSWER)
+    return fit.fit(events(rows), NO_STINTS, pd.Series({1: 2000.0}))
 
 
 @pytest.fixture
@@ -247,47 +243,43 @@ def test_a_second_half_that_gives_the_first_back_pulls_on_a_leaders_shots():
     halves = halves_of(-0.2)
     slope = halves["first"].cov(halves["second"]) / halves["first"].var()
 
-    pull = fit.lead_pull(halves, pairs=50.0, shot_weight=0.5)
+    pull = fit.lead_pull(halves, pairs=50.0, shot_weight=0.5, form_sd=0.08)
 
     # With form the engine holds all game, a lead worn at ``rate`` a half keeps exp(-rate)
     # of it and adds what form carries: the pull found plays the measured slope back.
     rate = -50.0 * np.log1p(-pull * 2 * 0.5)
-    form = 2 * (fit.FORM_SD * 0.5 * 50.0) ** 2 / halves["first"].var()
+    form = 2 * (0.08 * 0.5 * 50.0) ** 2 / halves["first"].var()
     carried = (1 - np.exp(-rate)) / rate
     assert np.exp(-rate) - 1 + carried**2 * form == pytest.approx(slope, abs=1e-9)
     assert rate > -np.log1p(slope)
-    assert fit.lead_pull(halves_of(-0.4), pairs=50.0, shot_weight=0.5) > pull
+    assert fit.lead_pull(halves_of(-0.4), pairs=50.0, shot_weight=0.5, form_sd=0.08) > pull
     # Twice the plays, each worth half as much, wear a lead as fast at the same pull.
-    assert fit.lead_pull(halves, pairs=100.0, shot_weight=0.25) == pytest.approx(pull, rel=0.02)
+    assert fit.lead_pull(halves, 100.0, 0.25, form_sd=0.08) == pytest.approx(pull, rel=0.02)
+    # A wider form would add more to a lead, so the same answer takes a harder pull.
+    assert fit.lead_pull(halves, pairs=50.0, shot_weight=0.5, form_sd=0.16) > pull
 
 
 def test_halves_that_answer_no_more_than_form_explains_pull_on_nothing():
-    assert fit.lead_pull(halves_of(0.3), pairs=50.0, shot_weight=0.5) == 0.0
-    assert fitted()["lead_pull"] == 0.0
+    assert fit.lead_pull(halves_of(0.3), pairs=50.0, shot_weight=0.5, form_sd=0.08) == 0.0
+    # No form at all explains no answer, so the same halves then pull.
+    assert fit.lead_pull(halves_of(-0.1), pairs=50.0, shot_weight=0.5, form_sd=0.0) > 0.0
 
 
-def test_the_pull_is_solved_from_a_halfs_plays_and_what_a_shots_odds_are_worth(monkeypatch):
-    seen = {}
+def test_the_fit_reads_a_halfs_plays_and_what_a_shots_odds_are_worth_for_the_pull():
+    tables = fitted()
 
-    def solved(halves: pd.DataFrame, pairs: float, shot_weight: float) -> float:
-        seen.update(halves=halves, pairs=pairs, shot_weight=shot_weight)
-        return 0.25
-
-    monkeypatch.setattr(fit, "lead_pull", solved)
-
-    assert fitted()["lead_pull"] == 0.25
-    assert seen["halves"] is NO_ANSWER
+    assert "lead_pull" not in tables
     # Thirteen of the fourteen plays fall in regulation: its two teams', over two halves.
-    assert seen["pairs"] == pytest.approx(13 / 4)
+    assert tables["half_pairs"] == pytest.approx(13 / 4)
     # A unit of log odds on every shot adds each value's points times its makes' spread:
     # six twos, half made, and three threes, a third. A play in fourteen is no shot at all.
-    assert seen["shot_weight"] == pytest.approx((2 * 6 * 0.25 + 3 * 3 * 2 / 9) / 14)
+    assert tables["shot_weight"] == pytest.approx((2 * 6 * 0.25 + 3 * 3 * 2 / 9) / 14)
 
 
 def test_the_events_are_read_in_the_feeds_order_whatever_the_stores():
     shuffled = events().sample(frac=1.0, random_state=0)
 
-    again = fit.fit(shuffled, NO_STINTS, pd.Series({1: 2000.0}), NO_ANSWER)
+    again = fit.fit(shuffled, NO_STINTS, pd.Series({1: 2000.0}))
 
     for name, table in fitted().items():
         assert np.array_equal(again[name], table), name
@@ -374,8 +366,12 @@ def test_the_tables_compile_for_the_engine():
         )
     }
 
-    tables = compile_tables(fitted() | court)
+    # What the games' boxes and the lined games add to the store's own tables.
+    drawn = {"usage_sd": 0.1, "pace_sd": 0.02, "form_sd": 0.07, "lead_pull": 0.004}
 
+    tables = compile_tables(fitted() | court | {name: np.array(of) for name, of in drawn.items()})
+
+    assert {name: getattr(tables, name) for name in drawn} == pytest.approx(drawn)
     assert tables.bench_margins.tolist() == list(fit.BENCH_MARGINS)
     assert tables.bench.shape == (len(fit.BENCH_MARGINS) + 1, TIERS)
     assert tables.charge == pytest.approx(0.5)
