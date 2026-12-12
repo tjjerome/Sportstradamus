@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+import numba
 import numpy as np
 import pandas as pd
 import pytest
@@ -161,6 +162,18 @@ def test_one_seed_gives_one_set_of_simulated_games(inputs, draws):
     assert np.array_equal(again.box, draws.box) and np.array_equal(again.score, draws.score)
     assert np.array_equal(again.first_box, draws.first_box)
     assert not np.array_equal(other.score, draws.score)
+
+
+def test_a_seeds_games_are_the_same_on_one_core_as_on_all_of_them(inputs, draws):
+    cores = numba.get_num_threads()
+    numba.set_num_threads(1)
+    try:
+        alone = simulate(inputs, N_SIMS, np.random.default_rng(7))
+    finally:
+        numba.set_num_threads(cores)
+
+    assert np.array_equal(alone.box, draws.box) and np.array_equal(alone.score, draws.score)
+    assert np.array_equal(alone.first_box, draws.first_box)
 
 
 def test_a_stronger_offense_scores_more_on_the_same_seed(inputs, draws):
