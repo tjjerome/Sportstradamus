@@ -80,6 +80,9 @@ CAPTURED_GAMES = 100
 # The least of the gamelog's games of the years fitted on the play-by-play store may hold: a
 # box still being backfilled fits no table on the newest few weeks alone.
 STORED_SHARE = 0.9
+# How far past its date a game with no stored start is read to: every quote of the date, and
+# none of the next day's, is as the run saw it.
+UNSTARTED_READ_PAST = pd.Timedelta(days=2)
 
 
 def load(stat_data: Stats) -> League:
@@ -232,7 +235,7 @@ def fit_tables(
 
 
 def _halves(history: History, lines: pd.DataFrame) -> pd.DataFrame:
-    """``fit.fit``'s ``halves``: each lined game's two halves around the book's spread."""
+    """Each lined game's two halves of regulation, the home margin less half the book's spread."""
     rules = RULES[LEAGUE]
     home = history.teams.loc[history.teams["home"]].set_index("game_id")["team"]
     periods = history.periods
@@ -268,8 +271,7 @@ def closing_lines(games: list, starts: pd.Series) -> pd.DataFrame:
     for game in games:
         tip = starts.get(game.game_id)
         timed = replace(game, start=None if pd.isna(tip) else tip)
-        # A game with no stored start reads every quote of its date.
-        last = game.date + pd.Timedelta(days=2)
+        last = game.date + UNSTARTED_READ_PAST
         totals = book_totals(by_day.get(game.date, quotes.iloc[:0]), timed, last, TEAM_TOTAL_BAND)
         if totals is not None:
             rows[game.game_id] = totals

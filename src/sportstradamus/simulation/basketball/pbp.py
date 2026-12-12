@@ -268,8 +268,10 @@ def _stints(events: pd.DataFrame, regulation: float, overtime: float) -> pd.Data
 
 
 def fouled_makes(events: pd.DataFrame) -> pd.Series:
-    """Whether each of ``events`` is a made shot its shooter was fouled on: his next shot or
-    free throw of the game is a lone throw. The events are read in their own order, a game's.
+    """Whether each of ``events`` is a made shot its shooter was fouled on.
+
+    His next shot or free throw of the game is a lone throw. The events are read in their
+    own order, a game's.
     """
     kind = events["kind"]
     scoring = events[(kind == SHOT) | (kind == FREE_THROW)]
