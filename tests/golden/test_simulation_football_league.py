@@ -196,7 +196,7 @@ def test_refit_writes_the_table_a_run_loads(quick_refit, nflverse, monkeypatch):
         ],
     )
     edge_fit, weight_fit, form_fit, lean_fit = [], [], [], []
-    monkeypatch.setattr(league, "fit_pass_lean", lambda *args: lean_fit.append(args) or 0.31)
+    monkeypatch.setattr(anchor, "fit_lean", lambda *args: lean_fit.append(args) or 0.31)
     monkeypatch.setattr(anchor, "fit_edge", lambda *args: edge_fit.append(args) or 0.03)
     monkeypatch.setattr(anchor, "fit_book_weight", lambda *args: weight_fit.append(args) or 0.75)
     monkeypatch.setattr(anchor, "fit_form", lambda *args: form_fit.append(args) or 0.07)
@@ -248,19 +248,22 @@ def test_refit_writes_the_table_a_run_loads(quick_refit, nflverse, monkeypatch):
     assert rates["form_sd"] == 0.07
     # The pass lean too: each pilot's pass odds and the lean it drew beside each team's in the
     # game played, away then home.
-    ((drawn, leans, seen, lean_at),) = lean_fit
+    ((units, lean_at),) = lean_fit
     assert lean_at == pregame.PASS_LEAN_START and rates["pass_lean_sd"] == 0.31
-    assert all(lean is pilot.pass_lean for lean, pilot in zip(leans, pilots, strict=True))
+    assert len(units) == 4
+    (away_drawn, away_lean, _), (_, home_lean, home_seen) = units[2:]
+    assert away_lean.tolist() == pilots[1].lean[:, [0]].tolist()
+    assert home_lean.tolist() == pilots[1].lean[:, [1]].tolist()
     passed = pilots[1].box[..., [plays.ATTEMPTS, plays.SACKS_TAKEN]].sum(axis=2)
     away = pilots[1].side == 0
-    assert drawn[1][:, 0] == pytest.approx(
+    assert away_drawn == pytest.approx(
         pregame.pass_logit(
             passed[:, away].sum(axis=1), pilots[1].box[:, away, plays.CARRIES].sum(axis=1)
         )
     )
     team = points.loc[("g11", True)]
     home_passed = team["attempts"] + team["sacks taken"]
-    assert seen[1, 1] == pytest.approx(
+    assert home_seen == pytest.approx(
         pregame.pass_logit(home_passed, team["scrimmage plays"] - home_passed)
     )
     assert set(rates["usage_focus"]) == set(SHARED)

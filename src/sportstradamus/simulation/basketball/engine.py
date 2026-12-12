@@ -75,4 +75,5 @@ def simulate(inputs: BasketballInputs, n_sims: int, rng: np.random.Generator) ->
         played=box[:, :n_players, pl.SEC] > 0,
         tilt=pregame.tilt,
         scoring=pl.SCORING,
+        lean=pregame.lean,
     )

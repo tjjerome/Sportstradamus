@@ -41,6 +41,8 @@ class Pregame:
             to five.
         usage: (games, players) each player's weight among the five on the court when one of
             them ends a play.
+        lean: (games, players) the log of each player's lean on his weight, drawn at the
+            table's ``usage_sd``.
         form: (games, 2) odds on each team's shots.
         pace: (games,) scale on the seconds a play takes.
         tilt: (games, 2) each team's form above its strength, as a strength shift weighs it
@@ -50,6 +52,7 @@ class Pregame:
     active: np.ndarray
     share: np.ndarray
     usage: np.ndarray
+    lean: np.ndarray
     form: np.ndarray
     pace: np.ndarray
     tilt: np.ndarray
@@ -62,14 +65,15 @@ def draw_pregame(inputs: BasketballInputs, n_sims: int, rng: np.random.Generator
         rng.random((n_sims, n_players)), inputs.play_chance, inputs.promoted_chance, inputs.ahead
     )
     tables = inputs.tables
-    lean = np.exp(tables.usage_sd * rng.standard_normal((n_sims, n_players)))
+    lean = tables.usage_sd * rng.standard_normal((n_sims, n_players))
     luck = rng.standard_normal((n_sims, 2))
     tempo = np.exp(tables.pace_sd * rng.standard_normal(n_sims))
     night = rng.standard_normal((n_sims, n_players))
     return Pregame(
         active=active,
         share=court_shares(inputs, active, night).astype(np.float32),
-        usage=(play_weights(inputs) * lean).astype(np.float32),
+        usage=(play_weights(inputs) * np.exp(lean)).astype(np.float32),
+        lean=lean,
         form=np.exp(inputs.strength + tables.form_sd * luck).astype(np.float32),
         pace=(tempo * inputs.pace.prod()).astype(np.float32),
         # Strength reaches a game through its form alone, and a normal draw ``luck`` spreads

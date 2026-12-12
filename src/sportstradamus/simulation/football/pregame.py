@@ -5,13 +5,11 @@ form. They are drawn once per simulated game and held for all of it, which is wh
 team's players rise and fall together.
 """
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 
 from sportstradamus.simulation import roster
-from sportstradamus.simulation.anchor import FORM_RANGE
 from sportstradamus.simulation.football.inputs import FootballInputs
 from sportstradamus.simulation.rates import spread_absent
 from sportstradamus.simulation.sampling import cumulative_rows
@@ -265,40 +263,3 @@ def pass_logit(passed: np.ndarray, ran: np.ndarray) -> np.ndarray:
     its other snaps; half a snap each way keeps a game of only one kind finite.
     """
     return np.log((passed + 0.5) / (ran + 0.5))
-
-
-def fit_pass_lean(
-    drawn: Sequence[np.ndarray],
-    leans: Sequence[np.ndarray],
-    played: np.ndarray,
-    drawn_at: float,
-) -> float:
-    """The spread of a team's pass lean at which simulated games' pass odds spread around
-    their mean as played ones do.
-
-    A pilot's log odds of passing part into what its drawn lean told, their fit on the lean,
-    and the rest. Its play calls answer the game as it goes, so a game's pass odds carry only
-    part of its lean: the fit's slope. A played game misses the pilots' mean by the rest and
-    by its own lean, carried as far, so the lean is what the misses show over the rest, read
-    back through the slope.
-
-    Args:
-        drawn: Per pilot game, (simulations, 2) each team's log odds of passing
-            (``pass_logit``).
-        leans: Per pilot game, (simulations, 2) the lean each team drew (``Pregame.pass_lean``).
-        played: (games, 2) each team's log odds of passing in the game played.
-        drawn_at: The lean's spread the pilots were drawn at.
-
-    Returns:
-        The spread, held inside ``anchor.FORM_RANGE`` of ``drawn_at``.
-    """
-    carried = rest = missed = 0.0
-    for odds, lean, seen in zip(drawn, leans, played, strict=True):
-        for team in range(2):
-            design = np.column_stack([np.ones(len(lean)), lean[:, team]])
-            fitted, *_ = np.linalg.lstsq(design, odds[:, team], rcond=None)
-            carried += fitted[1] ** 2
-            rest += (odds[:, team] - design @ fitted).var()
-            missed += (seen[team] - odds[:, team].mean()) ** 2
-    wider = np.sqrt(max(missed - rest, 0.0) / carried) / drawn_at
-    return float(drawn_at * np.clip(wider, *FORM_RANGE))

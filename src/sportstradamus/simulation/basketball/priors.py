@@ -315,8 +315,10 @@ def fitted_settings(rates: dict, plays: dict) -> pd.DataFrame:
     """The settings a weekly table's fits chose (``weekly.settings``).
 
     A game-time status's play share is grouped by the hours before a tip its report was
-    read. The home edge, the play shares and the spreads of usage and pace are searched in
-    no range; form's is held inside ``anchor.FORM_RANGE`` of ``pregame.FORM_START``.
+    read. The home edge, the play shares and pace's spread are searched in no range; form's
+    is held inside ``anchor.FORM_RANGE`` of ``pregame.FORM_START``. Usage's is held inside
+    it of the box's read (``usage_spread``), which the table does not keep, so neither of
+    its ends is flagged.
 
     Args:
         rates: The table's ``league`` rates.

@@ -590,6 +590,27 @@ def test_the_form_spread_is_the_one_at_which_pilots_points_spread_as_wide_as_pla
     assert anchor.fit_form(pilots, 0.12, 0.0) == pytest.approx(0.12 * low)
 
 
+def test_a_lean_is_the_spread_played_values_show_past_the_pilots_own_read_of_every_lean():
+    """A value moves with its own lean and a teammate's against it, and a dozen more leans
+    move it not at all: what played values miss the pilots' mean by, past the noise the
+    pilots show beside their leans, read back through every lean's slope."""
+    rng = np.random.default_rng(0)
+    units, sims, drawn_at, true, slopes = 5000, 200, 0.1, 0.18, np.array([3.0, -1.0])
+
+    def made_up(spread: float) -> list:
+        made = []
+        for base in rng.uniform(5.0, 20.0, units):
+            leans = drawn_at * rng.standard_normal((sims, 14))
+            value = base + leans[:, :2] @ slopes + rng.standard_normal(sims)
+            seen = base + spread * rng.standard_normal(2) @ slopes + rng.standard_normal()
+            made.append((value, leans, seen))
+        return made
+
+    assert anchor.fit_lean(made_up(true), drawn_at) == pytest.approx(true, rel=0.08)
+    # Played values that only their noise spreads ask for less than the range allows.
+    assert anchor.fit_lean(made_up(0.0), drawn_at) == pytest.approx(drawn_at * anchor.FORM_RANGE[0])
+
+
 def test_the_home_edge_is_the_strength_that_parts_the_pilots_scores_as_the_played_ones():
     bases = [(18.0, 26.0), (24.0, 20.0), (21.0, 21.0), (27.0, 17.0)]
     # A team's score answers its own strength in full and the other team's a fifth against,

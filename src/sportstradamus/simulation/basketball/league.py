@@ -16,7 +16,7 @@ import pandas as pd
 
 from sportstradamus.helpers import Archive, remove_accents
 from sportstradamus.helpers.io import LEAGUES_DIR, read_parquet_safe
-from sportstradamus.simulation import roster, weekly
+from sportstradamus.simulation import anchor, roster, weekly
 from sportstradamus.simulation.basketball import fit, usage
 from sportstradamus.simulation.basketball.engine import simulate
 from sportstradamus.simulation.basketball.history import (
@@ -29,12 +29,13 @@ from sportstradamus.simulation.basketball.history import (
     past_roster,
 )
 from sportstradamus.simulation.basketball.inputs import League, build_inputs
-from sportstradamus.simulation.basketball.plays import RULES
+from sportstradamus.simulation.basketball.plays import PTS, RULES
 from sportstradamus.simulation.basketball.pregame import FORM_START
 from sportstradamus.simulation.basketball.priors import fit_pulls, fitted_settings
 from sportstradamus.simulation.basketball.tables import compile_tables
+from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.failures import RefitRefused
-from sportstradamus.simulation.inputs import TEAM_TOTALS, book_totals, listed_statuses
+from sportstradamus.simulation.inputs import TEAM_TOTALS, Game, book_totals, listed_statuses
 from sportstradamus.simulation.run import strength_fits
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.game_starts import game_starts
@@ -222,16 +223,42 @@ def fit_tables(
     games = games_of(lined)[-BOOK_FIT_GAMES:]
     pilots = (build_inputs(league, game, past_roster(history, game)) for game in games)
     scores = lined.pivot(index="game_id", columns="home", values="PTS")
-    pilot_fits, own_miss, _ = strength_fits(
+    pilot_fits, own_miss, simulated = strength_fits(
         simulate, pilots, games, lines.loc[scores.index], scores, gap, FORM_START
     )
     plays |= at_form(pilot_fits.pop("form_sd"))
+    plays["usage_sd"] = np.array(_usage_spread(simulated, games, history, plays["usage_sd"]))
     rates |= pilot_fits
     return {
         "fitted": weekly.fitted(last, TABLE_LAYOUT, own_miss, events=len(events)),
         "league": rates,
         "plays": {name: np.asarray(table).tolist() for name, table in plays.items()},
     }
+
+
+def _usage_spread(
+    pilots: list[GameDraws], games: list[Game], history: History, drawn_at: float
+) -> float:
+    """Usage's spread read off the pilots' points beside the points played
+    (``anchor.fit_lean``).
+
+    The box's read of it (``priors.usage_spread``) matches how a night's plays spread, but
+    a player's points miss by more than those plays carry, and points are what the lines
+    price. Each player's points count over the simulated games he played, beside every
+    lean drawn for his team; one who sat the game played, or who played too few simulated
+    games to part his team's leans, tells nothing.
+    """
+    played = history.players[history.players["seconds"] > 0]
+    named = zip(played["game_id"], played["player id"].map(history.names), strict=True)
+    scored = dict(zip(named, played["PTS"], strict=True))
+    units = []
+    for pilot, game in zip(pilots, games, strict=True):
+        for at, name in enumerate(pilot.players):
+            on, mates = pilot.played[:, at], pilot.side == pilot.side[at]
+            seen = scored.get((game.game_id, name))
+            if seen is not None and on.sum() > mates.sum() + 1:
+                units.append((pilot.box[on, at, PTS], pilot.lean[on][:, mates], seen))
+    return anchor.fit_lean(units, drawn_at)
 
 
 def _halves(history: History, lines: pd.DataFrame) -> pd.DataFrame:

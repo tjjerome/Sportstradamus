@@ -14,7 +14,7 @@ would move it. The further the shift, the fewer games the weights are worth
 simulated afresh.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 
 import numpy as np
 from scipy.optimize import brentq, minimize_scalar
@@ -258,6 +258,41 @@ def fit_form(pilots: Sequence[GameDraws], drawn_at: float, seen: float) -> float
         form += told.var(axis=0).mean()
         rest += (score - told).var(axis=0).mean()
     wider = np.sqrt(max(seen * len(pilots) - rest, 0.0) / form)
+    return float(drawn_at * np.clip(wider, *FORM_RANGE))
+
+
+def fit_lean(units: Iterable[tuple[np.ndarray, np.ndarray, float]], drawn_at: float) -> float:
+    """The spread of a drawn lean at which simulated values spread around their mean as
+    played ones do.
+
+    A pilot's values part into what the leans drawn beside them told, their fit on the
+    leans, and the rest. The engine answers a game as it goes, so a value carries only part
+    of a lean, and teammates' leans move it too: the fit's slopes. A played game misses the
+    pilots' mean by the rest and by its own leans, carried as far, so the spread is what the
+    misses show over the rest, read back through the slopes.
+
+    Args:
+        units: Per value of a pilot game: its (simulations,) values, the (simulations,
+            leans) leans drawn beside them on the log scale, and its value in the game
+            played.
+        drawn_at: The spread the pilots' leans were drawn at.
+
+    Returns:
+        The spread, held inside ``FORM_RANGE`` of ``drawn_at``.
+    """
+    carried = rest = missed = 0.0
+    for value, leans, seen in units:
+        design = np.column_stack([np.ones(len(value)), leans])
+        fitted, *_ = np.linalg.lstsq(design, value, rcond=None)
+        left = value - design @ fitted
+        noise = left @ left / (len(value) - design.shape[1])
+        # A slope fitted on noise alone squares to more than nothing; its own variance
+        # comes off, or a dozen leans that move nothing would read as carried.
+        own = noise * np.diag(np.linalg.pinv(design.T @ design))[1:]
+        carried += (fitted[1:] ** 2 - own).sum()
+        rest += noise
+        missed += (seen - value.mean()) ** 2
+    wider = np.sqrt(max(missed - rest, 0.0) / carried) / drawn_at
     return float(drawn_at * np.clip(wider, *FORM_RANGE))
 
 

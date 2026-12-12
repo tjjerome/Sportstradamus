@@ -368,7 +368,7 @@ def test_a_teams_pass_lean_spreads_by_the_inputs_own_and_the_games_carry_it(inpu
     )
     # The simulated games hand the lean they drew to the refit that reads it.
     games = simulate(leaning, 50, np.random.default_rng(5))
-    assert games.pass_lean == pytest.approx(
+    assert games.lean == pytest.approx(
         pregame.draw_pregame(leaning, 50, np.random.default_rng(5)).pass_lean
     )
 
@@ -376,19 +376,19 @@ def test_a_teams_pass_lean_spreads_by_the_inputs_own_and_the_games_carry_it(inpu
 def test_the_pass_lean_is_the_spread_played_games_show_past_the_engines_own_read_of_it():
     """Played pass shares around the pilots' mean, less the noise the pilots show beyond their
     drawn lean, read at the share of the lean a game's pass share carries."""
-    rng, games, sims, drawn_at, true, carried = np.random.default_rng(0), 500, 400, 0.2, 0.3, 0.7
+    rng, games, sims, drawn_at, true, carried = np.random.default_rng(0), 1000, 400, 0.2, 0.3, 0.7
 
     def logits(lean):
         chance = expit(logit(0.55) + carried * lean)
         passed = rng.binomial(64, chance)
         return pregame.pass_logit(passed, 64 - passed)
 
-    leans = [drawn_at * rng.standard_normal((sims, 2)) for _ in range(games)]
-    drawn = [logits(lean) for lean in leans]
-    played = np.vstack([logits(true * rng.standard_normal((1, 2))) for _ in range(games)])
+    def units(spread: float) -> list:
+        made = []
+        for _ in range(games):
+            lean = drawn_at * rng.standard_normal((sims, 1))
+            made.append((logits(lean[:, 0]), lean, logits(spread * rng.standard_normal())))
+        return made
 
-    assert pregame.fit_pass_lean(drawn, leans, played, drawn_at) == pytest.approx(true, rel=0.1)
-    level = np.vstack([logits(np.zeros((1, 2))) for _ in range(games)])
-    assert pregame.fit_pass_lean(drawn, leans, level, drawn_at) == pytest.approx(
-        drawn_at * anchor.FORM_RANGE[0]
-    )
+    assert anchor.fit_lean(units(true), drawn_at) == pytest.approx(true, rel=0.1)
+    assert anchor.fit_lean(units(0.0), drawn_at) == pytest.approx(drawn_at * anchor.FORM_RANGE[0])

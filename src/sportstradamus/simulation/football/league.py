@@ -17,7 +17,7 @@ import requests
 
 from sportstradamus.collectors import weather_history
 from sportstradamus.helpers.io import LEAGUES_DIR, read_parquet_safe
-from sportstradamus.simulation import roster, weekly
+from sportstradamus.simulation import anchor, roster, weekly
 from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.failures import RefitRefused
 from sportstradamus.simulation.football import fit, usage, weather
@@ -37,7 +37,6 @@ from sportstradamus.simulation.football.pregame import (
     FORM_START,
     PASS_LEAN_START,
     UNFITTED_FOCUS,
-    fit_pass_lean,
     pass_logit,
 )
 from sportstradamus.simulation.football.priors import fit_pulls, fitted_settings
@@ -238,19 +237,18 @@ def fit_tables(
 
 def _pass_lean(pilots: list[GameDraws], games: list[Game], teams: pd.DataFrame) -> float:
     """The pass lean read off the pilots beside the played ``games`` they stand for, whose
-    rows ``teams`` holds (``pregame.fit_pass_lean``).
+    rows ``teams`` holds: each team's log odds of a pass (``anchor.fit_lean``).
     """
     passed = teams["attempts"] + teams["sacks taken"]
     odds = teams.assign(odds=pass_logit(passed, teams["scrimmage plays"] - passed))
     played = odds.pivot(index="game_id", columns="home", values="odds")
-    drawn = []
-    for pilot in pilots:
-        count = np.stack([pilot.box[:, pilot.side == team].sum(axis=1) for team in (0, 1)], 1)
-        passed = count[..., ATTEMPTS] + count[..., SACKS_TAKEN]
-        drawn.append(pass_logit(passed, count[..., CARRIES]))
-    leans = [pilot.pass_lean for pilot in pilots]
-    seen = played.loc[[game.game_id for game in games]].to_numpy()
-    return fit_pass_lean(drawn, leans, seen, PASS_LEAN_START)
+    units = []
+    for pilot, game in zip(pilots, games, strict=True):
+        for team in range(2):
+            count = pilot.box[:, pilot.side == team].sum(axis=1)
+            drawn = pass_logit(count[:, ATTEMPTS] + count[:, SACKS_TAKEN], count[:, CARRIES])
+            units.append((drawn, pilot.lean[:, [team]], played.at[game.game_id, team == 1]))
+    return anchor.fit_lean(units, PASS_LEAN_START)
 
 
 def closing_lines(seasons: list[int]) -> pd.DataFrame:

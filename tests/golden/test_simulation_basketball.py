@@ -942,12 +942,18 @@ def test_a_nights_plays_lean_among_the_players_around_their_play_weights(inputs)
     # A player's weight moves from game to game around his own, by the table's spread on
     # the log scale, and one player's night says nothing of another's.
     lean = np.log(drawn.usage / pregame.play_weights(inputs))
+    assert lean == pytest.approx(drawn.lean, abs=1e-5)
     assert lean.mean(axis=0) == pytest.approx(0.0, abs=0.005)
     assert lean.std(axis=0) == pytest.approx(inputs.tables.usage_sd, rel=0.03)
     assert abs(np.corrcoef(drawn.usage[:, STAR], drawn.usage[:, SIXTH])[0, 1]) < 0.03
     # No spread at all leaves every night at the weights themselves.
     flat = pregame.draw_pregame(_with_table(inputs, usage_sd=0.0), 3, np.random.default_rng(11))
     assert flat.usage == pytest.approx(np.tile(pregame.play_weights(inputs), (3, 1)))
+    # The simulated games hand the lean they drew to the refit that reads it.
+    games = simulate(inputs, 50, np.random.default_rng(11))
+    assert games.lean == pytest.approx(
+        pregame.draw_pregame(inputs, 50, np.random.default_rng(11)).lean
+    )
 
 
 def test_a_games_pace_and_each_teams_form_spread_by_the_tables_own(inputs):

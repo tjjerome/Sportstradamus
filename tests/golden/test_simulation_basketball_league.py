@@ -10,7 +10,8 @@ import pytest
 
 from sportstradamus.helpers import BOARD_TEAMS, remove_accents
 from sportstradamus.simulation import anchor, gates, validate, weekly
-from sportstradamus.simulation.basketball import fit, league, live, usage, walk
+from sportstradamus.simulation.basketball import fit, league, live, priors, usage, walk
+from sportstradamus.simulation.basketball import plays as pl
 from sportstradamus.simulation.basketball.engine import simulate
 from sportstradamus.simulation.basketball.history import (
     TIERS,
@@ -119,8 +120,10 @@ def hold(**fitted) -> None:
 
 
 def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
-    edge_fit, weight_fit, plays_fit, form_fit, pull_fit = [], [], [], [], []
+    edge_fit, weight_fit, plays_fit, form_fit, pull_fit, lean_fit = [], [], [], [], [], []
     monkeypatch.setattr(fit, "fit", lambda *args: plays_fit.append(args) or dict(PLAY_TABLES))
+    monkeypatch.setattr(priors, "usage_spread", lambda *args: 0.13)
+    monkeypatch.setattr(anchor, "fit_lean", lambda *args: lean_fit.append(args) or 0.19)
     monkeypatch.setattr(anchor, "fit_edge", lambda *args: edge_fit.append(args) or 0.02)
     monkeypatch.setattr(anchor, "fit_book_weight", lambda *args: weight_fit.append(args) or 0.75)
     monkeypatch.setattr(anchor, "fit_form", lambda *args: form_fit.append(args) or 0.07)
@@ -143,7 +146,6 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
     assert table["plays"]["charge"] == PLAY_TABLES["charge"]
     assert len(table["plays"]["minutes_stretch"]) == TIERS
     assert loaded.tables.minutes_spread.shape == (TIERS,)
-    assert loaded.tables.usage_sd == pytest.approx(table["plays"]["usage_sd"])
     assert loaded.tables.pace_sd == pytest.approx(table["plays"]["pace_sd"])
     assert plays_fit[0][2][STAR] == pytest.approx(LISTED_MINUTES[0] * 60)
     # Form's spread is read off the pilots, drawn at the start, beside how wide the lined
@@ -175,7 +177,7 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
     # the league's home teams outscored its away teams.
     (pilots, gap), by_side = edge_fit[0], HISTORY.teams.groupby("home")["PTS"].mean()
     assert rates["home_edge"] == 0.02 and len(pilots) == 2 and form_pilots is pilots
-    drawn = replace(loaded.tables, form_sd=start, lead_pull=start / 10)
+    drawn = replace(loaded.tables, form_sd=start, lead_pull=start / 10, usage_sd=0.13)
     at_rest = replace(
         build_inputs(loaded, LAST, past_roster(loaded.history, LAST)),
         strength=np.zeros(2),
@@ -184,6 +186,24 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
     again = simulate(at_rest, anchor.PILOT_SIMS, key_rng(SEED, LAST.game_id))
     assert np.array_equal(pilots[1].score, again.score)
     assert gap == pytest.approx(np.log(by_side[True] / by_side[False]) / 2)
+    # Usage's spread is read off the same pilots, drawn at the box's read of it: each
+    # player's points over the simulated games he played, beside every lean drawn for his
+    # team there and his points in the game played.
+    ((units, usage_at),) = lean_fit
+    assert usage_at == 0.13 and loaded.tables.usage_sd == pytest.approx(0.19)
+    assert table["plays"]["usage_sd"] == pytest.approx(0.19)
+    last, star = pilots[1], pilots[1].players.index(player_name("HOM", 0))
+    on, mates = last.played[:, star], last.side == last.side[star]
+    scored = HISTORY.players.set_index(["game_id", "player id"]).at[(LAST.game_id, STAR), "PTS"]
+    assert any(
+        np.array_equal(value, last.box[on, star, pl.PTS])
+        and np.array_equal(leans, last.lean[on][:, mates])
+        and seen == scored
+        for value, leans, seen in units
+    )
+    # Every player of both games played and is read; each team's ``other`` slot stands for
+    # no one player, so tells nothing.
+    assert len(units) == sum(len(pilot.players) - 2 for pilot in pilots)
     # The book weight on those pilots, each beside its closing totals and the points
     # played, away then home.
     (_, _, book, played), points = weight_fit[0], HISTORY.teams.set_index(["game_id", "team"])
@@ -288,6 +308,43 @@ def test_refit_refuses_pilots_that_miss_the_books_totals_by_too_much(store, monk
 
     with pytest.raises(RefitRefused, match="miss the book's"):
         league.refit(store.stat_data)
+
+
+def test_usage_is_read_off_each_player_who_played_over_the_simulated_games_he_played(
+    monkeypatch,
+):
+    """Away: a starter who sat a third of his simulated games, and a reserve who played in
+    too few of them to part his team's three leans; home: one who sat the game played."""
+    rng, sims = np.random.default_rng(0), 60
+    played = np.ones((sims, 6), dtype=bool)
+    played[::3, 0] = False
+    played[4:, 2] = False
+    pilot = SimpleNamespace(
+        players=("A0", "A1", "A2", "H0", "H1", "H2"),
+        side=np.array([0, 0, 0, 1, 1, 1]),
+        played=played,
+        box=rng.integers(0, 30, (sims, 6, len(pl.STATS))),
+        lean=rng.standard_normal((sims, 6)),
+    )
+    names = pd.Series({1: "A0", 2: "A1", 3: "A2", 4: "H0", 5: "H1", 6: "H2"})
+    seconds = [1500, 900, 60, 0, 1800, 1200]
+    history = SimpleNamespace(
+        names=names,
+        players=pd.DataFrame(
+            {"game_id": "g1", "player id": names.index, "seconds": seconds, "PTS": range(6)}
+        ),
+    )
+    fits = []
+    monkeypatch.setattr(anchor, "fit_lean", lambda *args: fits.append(args) or 0.2)
+
+    assert league._usage_spread([pilot], [SimpleNamespace(game_id="g1")], history, 0.1) == 0.2
+
+    ((units, drawn_at),) = fits
+    assert drawn_at == 0.1 and [seen for *_, seen in units] == [0, 1, 4, 5]
+    starter, on = units[0], played[:, 0]
+    assert np.array_equal(starter[0], pilot.box[on, 0, pl.PTS])
+    assert np.array_equal(starter[1], pilot.lean[on][:, :3])
+    assert np.array_equal(units[2][1], pilot.lean[:, 3:])
 
 
 def test_a_games_halves_leave_out_its_overtime_and_a_game_no_book_lined():
