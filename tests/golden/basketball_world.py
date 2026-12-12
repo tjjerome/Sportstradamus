@@ -37,6 +37,7 @@ def fitted_tables() -> dict[str, np.ndarray]:
         "blocked": np.array([1.4, 0.3]),
         "charge": np.array(0.12),
         "loose_foul": np.array(0.06),
+        "technical": np.array(0.004),
         "free_throw_board": np.array(0.45),
         "team_board": np.array([0.03, 0.03]),
         "bench_margins": np.array([15.0, 25.0]),
@@ -68,6 +69,8 @@ def game_inputs() -> BasketballInputs:
         three=0.42 * each,
         make=np.tile([0.545, 0.36], (n_players, 1)),
         free_throw=0.78 * each,
+        and_one=each,
+        technical=each,
         assist=0.155 * each,
         offensive_board=0.045 * each,
         defensive_board=0.142 * each,
@@ -130,6 +133,8 @@ def season(seed: int = 0) -> tuple[pd.DataFrame, pd.DataFrame]:
         the gamelog of the same games.
     """
     rng = np.random.default_rng(seed)
+    # The counts added since the first tests were pinned draw off a generator of their own.
+    later = np.random.default_rng(seed + 1000)
     slots = [*range(len(LISTED_MINUTES)), UNLISTED_SLOT]
     minutes = np.array([*LISTED_MINUTES, UNLISTED_MINUTES])
     periods = pl.RULES["NBA"].periods
@@ -164,6 +169,8 @@ def season(seed: int = 0) -> tuple[pd.DataFrame, pd.DataFrame]:
                             "FG3M": made_three,
                             "FTM": made_throws,
                             "FTA": throws,
+                            "fouled twos": later.binomial(made_two, 0.05),
+                            "technical throws": later.poisson(0.02 * minutes / periods),
                             "seconds": minutes * 60 / periods,
                         }
                     )

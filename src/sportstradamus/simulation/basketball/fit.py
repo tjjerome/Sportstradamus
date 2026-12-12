@@ -64,7 +64,6 @@ def fit(
     shot, throw = kind == pbp.SHOT, kind == pbp.FREE_THROW
     made = events["made"]
     trip = throw & text.str.contains(pbp.TRIP_START)
-    lone = throw & text.str.endswith("1 of 1")
     turnover = (kind == pbp.TURNOVER) & (events["player"] > 0)
     play = shot | turnover | trip
 
@@ -99,11 +98,7 @@ def fit(
     )
     every = fell.sum(axis=0)
 
-    # A made shot's free throw is the next thing its shooter does at the line.
-    scoring = events[shot | throw]
-    following = scoring.groupby("game_id")[["player"]].shift(-1)
-    fouled = lone.reindex(scoring.index).groupby(scoring["game_id"]).shift(-1, fill_value=False)
-    and_one = scoring[fouled & (following["player"] == scoring["player"])]
+    and_one = events[pbp.fouled_makes(events)]
     swatted = events[shot | (kind == pbp.BLOCK)]
     blocked = swatted.groupby("game_id")["points"].shift()[swatted["kind"] == pbp.BLOCK]
 
@@ -134,6 +129,7 @@ def fit(
         "blocked": (blocks / misses) / (blocks.sum() / misses.sum()),
         "charge": np.array(charges / (turnover.sum() - (kind == pbp.STEAL).sum())),
         "loose_foul": np.array((whistles - at_line) / (play.sum() - at_line)),
+        "technical": np.array((throw & text.str.contains("Technical")).sum() / play.sum()),
         "free_throw_board": free_throw_board,
         "team_board": team_board,
         "bench_margins": np.array(BENCH_MARGINS, dtype=float),

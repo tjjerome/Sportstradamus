@@ -248,6 +248,8 @@ def test_a_trip_is_two_or_three_throws_with_no_shot_counted():
     assert tables["loose_foul"] == pytest.approx(1 / 11)
     # Of the two turnovers nobody stole, one was an offensive foul; a team's own is no play.
     assert tables["charge"] == pytest.approx(1 / 2)
+    # One technical free throw over the fourteen plays.
+    assert tables["technical"] == pytest.approx(1 / 14)
 
 
 def test_a_rebound_follows_a_missed_shot_or_a_missed_last_free_throw():

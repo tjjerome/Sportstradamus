@@ -43,6 +43,8 @@ PLAYER_RATES = {
     "steal": ("STL", "court turnovers", False),
     "block": ("BLK", "court misses", False),
     "foul": ("PF", "court their plays", False),
+    "and_one": ("fouled twos", "twos made", True),
+    "technical": ("technical throws", "court technical throws", False),
 }
 # The same of a team: the plays its games fit into a second, and what its defense allows.
 TEAM_RATES = {
@@ -124,11 +126,11 @@ def load_history(box: pd.DataFrame, gamelog: pd.DataFrame, league: str = "NBA") 
         **{"twos made": players["FGM"] - players["FG3M"]},
     )
     teams = players.groupby([*GAME, "team", "opponent", "home"], as_index=False)[
-        [*TEAM_COUNTS, "FGM", "OREB", "DREB", "seconds"]
+        [*TEAM_COUNTS, "FGM", "OREB", "DREB", "technical throws", "seconds"]
     ].sum()
-    faced = teams.drop(columns=["game_date", "season", "opponent", "home", "seconds"]).rename(
-        columns={"team": "opponent"}
-    )
+    faced = teams.drop(
+        columns=["game_date", "season", "opponent", "home", "technical throws", "seconds"]
+    ).rename(columns={"team": "opponent"})
     teams = teams.merge(faced, on=["game_id", "opponent"], suffixes=("", " allowed"))
     teams = teams.assign(
         **{
@@ -151,13 +153,14 @@ def load_history(box: pd.DataFrame, gamelog: pd.DataFrame, league: str = "NBA") 
             "court turnovers": own["TOV allowed"] * share,
             "court misses": (own["FGA allowed"] - own["FGM allowed"]) * share,
             "court their plays": own["plays allowed"] * share,
+            "court technical throws": own["technical throws"] * share,
             "position": players["player id"].map(listed["POS"]),
         }
     ).dropna(subset="position")
     players = players.assign(tier=tiers(players["regulation seconds"]))
     return History(
         players=_dated(players),
-        teams=_dated(teams.drop(columns=["FGM", "OREB", "DREB", "seconds"])),
+        teams=_dated(teams.drop(columns=["FGM", "OREB", "DREB", "technical throws", "seconds"])),
         periods=box,
         names=listed["PLAYER_NAME"],
         positions=listed["POS"],

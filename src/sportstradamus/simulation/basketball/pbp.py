@@ -103,6 +103,8 @@ BOX_DTYPES = {
     "period": "int8",
     **dict.fromkeys(STATS, "int16"),
     "trips": "int16",
+    "fouled twos": "int16",
+    "technical throws": "int16",
     "seconds": "float32",
 }
 
@@ -265,13 +267,26 @@ def _stints(events: pd.DataFrame, regulation: float, overtime: float) -> pd.Data
     return frame.astype(STINT_DTYPES)
 
 
+def fouled_makes(events: pd.DataFrame) -> pd.Series:
+    """Whether each of ``events`` is a made shot its shooter was fouled on: his next shot or
+    free throw of the game is a lone throw. The events are read in their own order, a game's.
+    """
+    kind = events["kind"]
+    scoring = events[(kind == SHOT) | (kind == FREE_THROW)]
+    after = scoring.groupby("game_id")[["player", "kind", "sub_type"]].shift(-1)
+    lone = (after["kind"] == FREE_THROW) & after["sub_type"].str.endswith("1 of 1", na=False)
+    fouled = (scoring["kind"] == SHOT) & scoring["made"] & lone
+    return (fouled & (after["player"] == scoring["player"])).reindex(events.index, fill_value=False)
+
+
 def box(events: pd.DataFrame, stints: pd.DataFrame) -> pd.DataFrame:
     """Each player's box score by game and period, from events and stints of any games.
 
     Returns:
         ``BOX_DTYPES``: ``BOX_KEYS``, ``STATS`` under the gamelog's names, ``trips`` (his
-        trips to the line for two or three free throws) and ``seconds`` on court; a row for
-        each player with an event or a stint in the period.
+        trips to the line for two or three free throws), ``fouled twos`` (his made twos he
+        was fouled on), ``technical throws`` (the technical free throws he took) and
+        ``seconds`` on court; a row for each player with an event or a stint in the period.
     """
     kind, made = events["kind"], events["made"]
     shot, three = kind == SHOT, events["points"] == 3
@@ -292,6 +307,8 @@ def box(events: pd.DataFrame, stints: pd.DataFrame) -> pd.DataFrame:
             "TOV": kind == TURNOVER,
             "PF": events["personal"],
             "trips": free_throw & events["sub_type"].str.contains(TRIP_START),
+            "fouled twos": fouled_makes(events) & ~three,
+            "technical throws": free_throw & events["sub_type"].str.contains("Technical"),
         }
     ).astype("int64")
     credits = pd.concat([events[BOX_KEYS], counted], axis=1)[events["player"] > 0]

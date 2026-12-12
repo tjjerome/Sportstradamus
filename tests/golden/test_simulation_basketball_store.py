@@ -548,7 +548,8 @@ def test_the_box_sums_events_and_stints_under_the_gamelogs_names():
     box = pbp.box(events, stints)
 
     assert box.dtypes.astype(str).to_dict() == pbp.BOX_DTYPES
-    assert list(box.columns) == [*pbp.BOX_KEYS, *pbp.STATS, "trips", "seconds"]
+    counts = ["trips", "fouled twos", "technical throws"]
+    assert list(box.columns) == [*pbp.BOX_KEYS, *pbp.STATS, *counts, "seconds"]
     totals = box.groupby("player")[[*pbp.STATS, "trips", "seconds"]].sum()
     assert totals["trips"][totals["trips"] > 0].to_dict() == {_WHITE: 1, _PORTER: 1}
     assert sorted(totals.index) == sorted(_SECONDS)
@@ -569,7 +570,7 @@ def test_every_frame_holds_the_gamelogs_team_code_and_a_trip_is_two_or_three_fre
     """The feed writes New Orleans as NOP and the gamelog as NO. Hawkins comes on and does
     nothing, so only the gamelog's rows of NO know him. Alvarado's three trips are the three
     throws, the flagrant's two and the clear path's two; the lone throw and the technical's
-    are none."""
+    are none, and the technical's is the one technical throw he took."""
     log = pd.concat([_gamelog(), _log_rows(_PELICANS_GAME, _DAY, _PELICANS_BOX)])
     played = log[log["GAME_ID"] == _PELICANS_GAME]
 
@@ -589,6 +590,9 @@ def test_every_frame_holds_the_gamelogs_team_code_and_a_trip_is_two_or_three_fre
         _ALVARADO: {"FTM": 7, "FTA": 9, "trips": 3, "seconds": 480.0},
         _HAWKINS: {"FTM": 0, "FTA": 0, "trips": 0, "seconds": 60.0},
     }
+    assert box["technical throws"].to_dict() == {_MURPHY: 0, _ALVARADO: 1, _HAWKINS: 0}
+    # His lone throw followed no made shot of his.
+    assert box["fouled twos"].sum() == 0
 
 
 def test_five_of_each_team_are_on_court_at_every_moment():

@@ -131,6 +131,7 @@ def test_what_happened_while_a_player_was_on_the_court_is_his_share_of_his_teams
     assert star["court their plays"] == pytest.approx(
         share * (away["FGA"] + away["TOV"] + away["trips"]).sum()
     )
+    assert star["court technical throws"] == pytest.approx(share * home["technical throws"].sum())
 
 
 def test_an_overtime_game_is_scaled_to_regulation_and_its_early_seconds_left_alone():
@@ -377,11 +378,18 @@ def test_a_players_rates_are_his_own_before_the_game_where_no_prior_pulls_them()
         "steal": before["STL"] / before["court turnovers"],
         "block": before["BLK"] / before["court misses"],
         "foul": before["PF"] / before["court their plays"],
+        "technical": before["technical throws"] / before["court technical throws"],
     }
+    assert own["technical"] > 0
     for name, rate in own.items():
         assert getattr(inputs, name)[star] == pytest.approx(rate, rel=1e-4), name
     assert inputs.make[star].tolist() == pytest.approx(
         [before["twos made"] / before["twos"], before["FG3M"] / before["FG3A"]], rel=1e-4
+    )
+    # His made twos are fouled at his own rate, held as odds beside the league's.
+    fouled, of_league = before["fouled twos"] / before["twos made"], inputs.tables.and_one[0]
+    assert inputs.and_one[star] == pytest.approx(
+        fouled / (1 - fouled) / (of_league / (1 - of_league)), rel=1e-4
     )
     assert inputs.seconds[star] == pytest.approx(LISTED_MINUTES[0] * 60, rel=1e-4)
     assert inputs.tier[star] == TIERS - 1

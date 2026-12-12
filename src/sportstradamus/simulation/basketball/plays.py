@@ -43,8 +43,8 @@ BEGAN = (
 # and the one a turnover was.
 (
     U_CLOCK, U_ROUND, U_BUZZER, U_WHO, U_CALL, U_KIND, U_MAKE, U_FOUL, U_HELP, U_HELPER,
-    U_LOOSE, U_FOULER, U_BOARD, U_REBOUNDER, U_TIP, U_THROWS,
-) = range(16)  # fmt: skip
+    U_LOOSE, U_FOULER, U_BOARD, U_REBOUNDER, U_TIP, U_TECHNICAL, U_TAKER, U_TAKEN, U_THROWS,
+) = range(19)  # fmt: skip
 # A trip's free throws are read off ``U_THROWS`` and the places after it.
 MOST_THROWS = 3
 N_UNIFORMS = U_THROWS + MOST_THROWS
@@ -166,7 +166,7 @@ def play_games(
         lineup: Per player: his team, his tier, and whether no foul count sends him off.
         rates: Per player, in ``BasketballInputs``' words: ``turnover``, ``trip``, ``three``,
             ``make``, ``free_throw``, ``assist``, ``block``, ``steal``, ``foul``,
-            ``offensive_board``, ``defensive_board``.
+            ``offensive_board``, ``defensive_board``, ``and_one``, ``technical``.
         defenses: Per team: ``turnovers_forced``, ``trips_allowed``, ``threes_allowed``,
             ``makes_allowed``.
         tables: ``BasketballTables``' fields, in its order, down to ``bench``.
@@ -180,10 +180,10 @@ def play_games(
     active, shares, usage, form, pace = pregame
     team, tier, never_out = lineup
     (turnover, trip, three, make, free_throw, assist, block, steal, foul, own_board,
-     their_board) = rates  # fmt: skip
+     their_board, fouled, taker) = rates  # fmt: skip
     turnovers_forced, trips_allowed, threes_allowed, makes_allowed = defenses
     (seconds_by, began_make, lead_pull, and_one, three_shots, assisted, blocked, charge,
-     loose_foul, throw_board, team_board, bench_margins, bench) = tables  # fmt: skip
+     loose_foul, technical, throw_board, team_board, bench_margins, bench) = tables  # fmt: skip
     periods, first_periods, period_seconds, overtime_seconds, foul_limit = rules
     n_players = active.shape[1]
     for game in prange(len(seeds)):
@@ -229,6 +229,16 @@ def play_games(
             spent = min(seconds, left)
             left -= spent
             since += spent
+            # A technical free throw is one of the offense's five's, and the play goes on.
+            if played and uniform[U_TECHNICAL] < technical:
+                for place in range(ON_COURT):
+                    weight[place] = taker[five[place]]
+                shooter = five[_dealt(weight, ON_COURT, uniform[U_TAKER])[0]]
+                good = uniform[U_TAKEN] < free_throw[shooter]
+                tally[shooter, FTA] += 1
+                tally[shooter, FTM] += good
+                tally[shooter, PTS] += good
+                points[offense] += good
 
             for place in range(ON_COURT):
                 weight[place] = usage[game, five[place]]
@@ -249,7 +259,7 @@ def play_games(
             )  # fmt: skip
             made = shot and uniform[U_MAKE] < chance
             missed = shot and not made
-            fouled_on_make = made and uniform[U_FOUL] < and_one[kind]
+            fouled_on_make = made and uniform[U_FOUL] < _odds(and_one[kind], fouled[who])
             throws = int(fouled_on_make)
             if at_line:
                 throws = 2 + int(uniform[U_KIND] < three_shots)

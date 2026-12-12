@@ -30,7 +30,7 @@ def simulate(inputs: BasketballInputs, n_sims: int, rng: np.random.Generator) ->
     rates = (
         inputs.turnover, inputs.trip, inputs.three, inputs.make, inputs.free_throw,
         inputs.assist, inputs.block, inputs.steal, inputs.foul, inputs.offensive_board,
-        inputs.defensive_board,
+        inputs.defensive_board, inputs.and_one, inputs.technical,
     )  # fmt: skip
     defenses = (
         inputs.turnovers_forced, inputs.trips_allowed, inputs.threes_allowed,
@@ -38,7 +38,7 @@ def simulate(inputs: BasketballInputs, n_sims: int, rng: np.random.Generator) ->
     )  # fmt: skip
     table = (
         tables.seconds, tables.began_make, tables.lead_pull, tables.and_one, tables.three_shots,
-        tables.assisted, tables.blocked, tables.charge, tables.loose_foul,
+        tables.assisted, tables.blocked, tables.charge, tables.loose_foul, tables.technical,
         tables.free_throw_board, tables.team_board, tables.bench_margins, tables.bench,
     )  # fmt: skip
     pl.play_games(

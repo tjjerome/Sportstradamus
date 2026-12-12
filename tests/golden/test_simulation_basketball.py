@@ -94,7 +94,8 @@ def traded_twos(inputs, steady):
     Sixty to a period leave regulation level; an overtime's twenty-five do not.
     """
     nobody = np.zeros(2 * TEAM_SIZE)
-    sure = _with_table(_timed(inputs, {12: 1.0}), and_one=np.zeros(2, np.float32), loose_foul=0.0)
+    quiet = {"and_one": np.zeros(2, np.float32), "loose_foul": 0.0, "technical": 0.0}
+    sure = _with_table(_timed(inputs, {12: 1.0}), **quiet)
     return replace(sure, make=np.ones_like(inputs.make), three=nobody, turnover=nobody, trip=nobody)
 
 
@@ -414,12 +415,54 @@ def test_a_play_the_buzzer_would_cut_short_is_made_as_often_as_it_fits(inputs, s
 def test_only_a_made_shot_is_fouled_for_one_more_and_a_defender_takes_the_foul(inputs):
     nobody = np.zeros(2 * TEAM_SIZE)
     table = {"and_one": np.ones(2, dtype=np.float32), "loose_foul": 0.0, "charge": 0.0}
-    fouled = replace(_with_table(inputs, **table), trip=nobody)
+    fouled = replace(_with_table(inputs, technical=0.0, **table), trip=nobody)
 
     games = simulate(fouled, N_SIMS, np.random.default_rng(7))
 
     assert np.array_equal(games.box[..., pl.FTA], games.box[..., pl.FGM])
     assert np.array_equal(_teams(games.box, pl.PF)[:, ::-1], _teams(games.box, pl.FGM))
+
+
+def test_a_shooter_fouled_more_than_the_league_goes_to_the_line_more_after_his_makes(inputs):
+    nobody = np.zeros(2 * TEAM_SIZE)
+    star = np.arange(2 * TEAM_SIZE) == STAR
+    table = {"and_one": np.full(2, 0.2), "technical": 0.0}
+    drawn = replace(_with_table(inputs, **table), trip=nobody, and_one=np.where(star, 4.0, 1.0))
+
+    box = simulate(drawn, N_SIMS, np.random.default_rng(7)).box.astype(float).sum(axis=0)
+
+    # Odds of one in four, four times over, are even.
+    assert box[STAR, pl.FTA] / box[STAR, pl.FGM] == pytest.approx(0.5, abs=0.03)
+    assert box[~star, pl.FTA].sum() / box[~star, pl.FGM].sum() == pytest.approx(0.2, abs=0.01)
+
+
+def test_a_technical_free_throw_is_one_of_the_offenses_five_and_the_play_goes_on(inputs):
+    nobody = np.zeros(2 * TEAM_SIZE)
+    takers = np.ones(2 * TEAM_SIZE)
+    takers[DEEP] = 0.0
+    quiet = replace(
+        _with_table(inputs, and_one=np.zeros(2), technical=0.0),
+        trip=nobody,
+        technical=takers,
+        free_throw=np.ones(2 * TEAM_SIZE),
+    )
+
+    games = simulate(_with_table(quiet, technical=1.0), N_SIMS, np.random.default_rng(7))
+    without = simulate(quiet, N_SIMS, np.random.default_rng(7))
+
+    box = games.box.astype(int)
+    # Every play that was made opens with one throw, which nobody here misses.
+    assert np.array_equal(_teams(box, pl.FTA), _teams(box, pl.FGA) + _teams(box, pl.TOV))
+    assert np.array_equal(box[..., pl.FTM], box[..., pl.FTA])
+    assert np.array_equal(
+        box[..., pl.PTS], 2 * box[..., pl.FGM] + box[..., pl.FG3M] + box[..., pl.FTM]
+    )
+    assert np.array_equal(_teams(box, pl.PTS), games.score)
+    assert box[:, DEEP, pl.FTA].sum() == 0 and box[:, STAR, pl.FTA].sum() > 0
+    assert without.box[..., pl.FTA].sum() == 0
+    # The throw moves the score alone: the half's plays are the ones played without it.
+    ended = [pl.FGA, pl.FGM, pl.TOV]
+    assert np.array_equal(games.first_box[..., ended], without.first_box[..., ended])
 
 
 def test_a_turnover_nobody_stole_may_be_a_charge_and_a_stolen_one_never(inputs):
@@ -518,7 +561,8 @@ def test_a_play_after_free_throws_takes_its_own_seconds(inputs, steady):
         free_throw=everyone,
     )
 
-    games = simulate(_with_table(line, three_shots=0.0), N_SIMS, np.random.default_rng(7))
+    table = {"three_shots": 0.0, "technical": 0.0}
+    games = simulate(_with_table(line, **table), N_SIMS, np.random.default_rng(7))
 
     # A period's first trip takes 12 seconds and its other 118 take 6, for two throws each.
     assert (_teams(games.first_box, pl.FTA).sum(axis=1) == 2 * 119 * 2).all()
@@ -612,7 +656,7 @@ def test_either_team_may_open_a_game(traded_twos):
 
 def test_a_trip_is_for_two_throws_or_for_three(inputs):
     everyone, nobody = np.ones(2 * TEAM_SIZE), np.zeros(2 * TEAM_SIZE)
-    line = replace(inputs, trip=everyone, turnover=nobody)
+    line = replace(_with_table(inputs, technical=0.0), trip=everyone, turnover=nobody)
 
     twos = simulate(_with_table(line, three_shots=0.0), N_SIMS, np.random.default_rng(7))
     threes = simulate(_with_table(line, three_shots=1.0), N_SIMS, np.random.default_rng(7))

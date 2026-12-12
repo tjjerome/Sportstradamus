@@ -70,6 +70,9 @@ class BasketballInputs:
         three: Of his shots, the share from three.
         make: (players, 2) chance he makes a shot, as a pair.
         free_throw: Chance he makes a free throw.
+        and_one: Odds a made shot of his is fouled, beside the league's.
+        technical: His weight among the five on offense when one of them shoots a technical
+            free throw.
         assist: Share of his teammates' made shots he assists while on the court.
         offensive_board: Share of the rebounds at his team's basket he takes while on it.
         defensive_board: The same at the other basket.
@@ -104,6 +107,8 @@ class BasketballInputs:
     three: np.ndarray
     make: np.ndarray
     free_throw: np.ndarray
+    and_one: np.ndarray
+    technical: np.ndarray
     assist: np.ndarray
     offensive_board: np.ndarray
     defensive_board: np.ndarray
@@ -178,8 +183,12 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> Basketball
     of_player = {
         name: players[name].to_numpy(float)
         for name in PLAYER_RATES
-        if name not in ("make_two", "make_three")
+        if name not in ("make_two", "make_three", "and_one")
     }
+    # The tables hold how often the league's made shots are fouled, by their value; a player's
+    # own rate on his twos rides beside it.
+    fouled, league_fouled = players["and_one"].to_numpy(float), league.tables.and_one[0]
+
     return BasketballInputs(
         league=game.league,
         tables=league.tables,
@@ -194,6 +203,7 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> Basketball
         seconds=players["seconds"].to_numpy(float),
         tier=tiers(players["seconds"]),
         make=players[["make_two", "make_three"]].to_numpy(float),
+        and_one=fouled / (1 - fouled) / (league_fouled / (1 - league_fouled)),
         **of_player,
         pace=1 / team["pace"],
         turnovers_forced=team["turnovers_forced"],
