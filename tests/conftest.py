@@ -1,5 +1,11 @@
 """Repo-wide pytest collection config."""
 
+import os
+
+# Before lightgbm or torch loads: xdist already runs one worker per core, so each worker's
+# OpenMP pool oversubscribes the CPU (one small LightGBM fit went from 0.08 s to 93 s).
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+
 import collections
 
 import pytest
