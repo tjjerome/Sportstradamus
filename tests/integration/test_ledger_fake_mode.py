@@ -16,7 +16,7 @@ fixture for a small synthetic slate. Faking at this seam still exercises the rea
 real per-platform loop, ``construct_entries``'s real ranking, ``_ledger_cross_game``'s real
 beam search + pooled-curve pricing, ``run_commit``'s real draw/budget/dedup
 logic, and ``_ledger_store``'s real JSONL write -- everything except the
-pool read, the league load and the correlation search. ``test_ledger_cross_platform.py``
+pool read, the league load and the correlation search. ``test_ledger.py``
 (golden suite) already patches this same seam for platform-merge coverage;
 this file's addition is driving it through the CLI and asserting on the
 JSONL that actually lands on disk.

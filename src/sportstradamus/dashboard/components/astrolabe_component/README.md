@@ -93,7 +93,7 @@ readouts tick with them.
 - `main.js` writes numbers only (`--angle`, `--scale`, `data-sign`); `index.html` turns them
   into `rotate()`, `scale()`, the gradients and the sign colours. That keeps CSS function
   notation out of `main.js`'s strings, where the golden call scan in
-  `tests/golden/test_constellation_component.py` would read `rotate(` as an undefined call.
+  `tests/golden/test_constellation.py` would read `rotate(` as an undefined call.
 - Two discrete flips keep CSS transitions: a crown glow's opacity and the EV bead's fill.
   `main.js` sets `.no-anim` for the first frame so the first pose paints without easing them
   in.

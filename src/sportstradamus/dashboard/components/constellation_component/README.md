@@ -18,7 +18,7 @@ in this repo or on the production box:
   `streamlit:setFrameHeight`), draws the layers, and handles hover, clicks and lens motion.
 
 To change behavior, edit those files and reload the dashboard — there is nothing to compile,
-and no JS test runner either: `tests/golden/test_constellation_component.py` only catches calls
+and no JS test runner either: `tests/golden/test_constellation.py` only catches calls
 to functions that don't exist, so check everything else live in a browser. `__init__.py`
 declares the component against `build/` and exposes
 `render_constellation(fig, *, key, ack, sparks, moves, shots, bans, on_change, mobile=False)`.

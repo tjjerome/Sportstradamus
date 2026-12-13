@@ -179,6 +179,22 @@ def test_component_sum_serves_an_unquoted_combo(archive, monkeypatch):
     assert 0.0 < rec["Market Prob"] < 1.0
 
 
+def test_fantasy_market_never_serves_combo_fallback(archive, monkeypatch):
+    """A market outside combo_props (fantasy scores) gets no combo second pass.
+
+    Fantasy specs carry up to 8 weighted components and remain no-served pending
+    their own graded verdict, so the kernel is not offered to them here.
+    """
+    _patch_cell(monkeypatch, "NegBin", 0.5)
+    assert _MARKET not in book_quotes.combo_props
+    _insert_components(archive, "Bench Guy")
+
+    records = mp.book_fallback_prob(
+        [_offer("Bench Guy", 5.5)], _LEAGUE, _MARKET, "Underdog", _StubStats(), _PASS_DATE
+    )
+
+    assert records == []
+
 def test_component_sum_beside_a_fitted_double_poisson_quote_serves_both(archive, monkeypatch):
     """A component sum has no fitted dispersion; batched with a quote that has one, both serve.
 

@@ -221,11 +221,11 @@ check_untyped_defs = true
 # -----------------------------------------------------------------------------
 # Duplication detector. Ruff has no clone detection; pylint's similarity
 # checker fills that gap (GitClear's data makes duplication the dominant
-# AI-debt signal). BLOCKING: tests/golden/test_no_duplicate_code.py runs the
-# checker over src/sportstradamus/ and fails on any R0801 group, so this command
-# reproduces the gate locally:
+# AI-debt signal). BLOCKING: `scripts/check.sh --full` (pre-push and CI) runs
 #
 #     poetry run pylint --disable=all --enable=duplicate-code src/sportstradamus/
+#
+# and fails on any R0801 group.
 #
 # Policy: any parallelism must be justified (STYLE_GUIDE §2.9; rule of three
 # §2.6). Hoist genuine clones into the base class or a shared helper. A block

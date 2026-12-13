@@ -1,8 +1,8 @@
 """Shared fixtures for the integration suite.
 
 The integration suite exercises the full ``confer -> meditate -> prophecize``
-pipeline on cached fixtures. It is opt-in via ``pytest -m integration``;
-``pytest tests/golden/`` does not collect these tests.
+pipeline on cached fixtures. It is opt-in via ``pytest -m integration``; the default
+``pytest`` run deselects it.
 """
 
 from __future__ import annotations

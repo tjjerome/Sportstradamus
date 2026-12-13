@@ -1897,7 +1897,7 @@ class StatsNFL(Stats):
         across the aggregation path.
 
         **Postseason-clean contract** (pinned by
-        ``tests/golden/test_nfl_lookback_windows.py``):
+        ``tests/golden/test_nfl_stats.py``):
 
         * Regular-season targets (``target_week`` in 1..18) MUST NOT pull
           any window past ``NFL_REGULAR_SEASON_WEEKS = 18``. The

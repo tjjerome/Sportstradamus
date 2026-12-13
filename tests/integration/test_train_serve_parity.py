@@ -12,7 +12,7 @@ This gate locks the invariant that broke: the live blend
 stay within the offline-decoded model's support even when the archived book EV is
 corrupt. It is the end-to-end backstop behind the two unit gates
 (``tests/golden/test_get_ev_robustness.py`` — generation;
-``tests/golden/test_book_ev_blend_guard.py`` — the guard in isolation).
+``tests/golden/test_book_decode.py`` — the guard in isolation).
 
 Marked @pytest.mark.integration; skips cleanly when the cached FG3M parquet or
 the trained pickle is absent.

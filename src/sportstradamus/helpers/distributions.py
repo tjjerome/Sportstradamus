@@ -1253,7 +1253,7 @@ def _softplus_inv(x):
 
 # Mirrors skew_normal_centered._GAMMA1_MAX (the tanh response bound on the
 # centered gamma1 head); duplicated so this module's import graph stays
-# torch-free, cross-pinned by tests/golden/test_centered_sn_seed.py.
+# torch-free, cross-pinned by tests/golden/test_distributions.py.
 _SN_CENTERED_GAMMA1_BOUND = 0.99
 # Exactly-0 gamma1 has an infinite cube-root gradient in the CP→DP inversion
 # (R2 brief risk iii), so the centered seed starts slightly off-zero; positive

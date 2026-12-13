@@ -141,7 +141,7 @@ class _NoopArchive:
 def _redirect(monkeypatch, tmp_path) -> None:
     """Point every path the full ``_resolve_ledger`` chain touches at ``tmp_path``.
 
-    Distinct from ``test_ledger_settlement.py``'s ``_redirect``: this one does
+    Distinct from ``test_ledger.py``'s ``_redirect``: this one does
     NOT stub ``_ledger_bankroll.read_settled_entries`` -- the whole point of
     these tests is exercising the real dedup call, not a mock of it. Also
     redirects ``nightly._LEDGER_ENTRIES_DIR`` (a separate module-level constant
