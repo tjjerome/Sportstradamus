@@ -1,37 +1,85 @@
-"""The basketball engine on a made-up matchup: what every simulated game keeps."""
+"""The basketball simulation: its engine on a made-up matchup, its history and inputs, its
+weekly table and its play-by-play store."""
 
+import gzip
+import json
+import logging
 from dataclasses import replace
+from itertools import pairwise
+from types import SimpleNamespace
 
 import numba
 import numpy as np
 import pandas as pd
 import pytest
+from click.testing import CliRunner
+from nba_api.stats.endpoints import playbyplayv3
 
-from sportstradamus.simulation import anchor
+from sportstradamus.helpers import BOARD_TEAMS, remove_accents
+from sportstradamus.scripts import backfill_play_by_play
+from sportstradamus.simulation import anchor, failures, weekly
+from sportstradamus.simulation.basketball import fit, league, pbp, usage, walk
 from sportstradamus.simulation.basketball import plays as pl
-from sportstradamus.simulation.basketball import pregame
 from sportstradamus.simulation.basketball.engine import simulate
-from sportstradamus.simulation.basketball.pregame import court_shares
+from sportstradamus.simulation.basketball.history import (
+    PLAYER_RATES,
+    TEAM_RATES,
+    TIERS,
+    baselines,
+    games_of,
+    load_history,
+    past_roster,
+)
+from sportstradamus.simulation.basketball.inputs import (
+    League,
+    build_inputs,
+)
+from sportstradamus.simulation.basketball.pregame import USAGE_START
 from sportstradamus.simulation.basketball.tables import compile_tables
-from sportstradamus.simulation.inputs import Game
-from sportstradamus.simulation.run import simulate_game
+from sportstradamus.simulation.inputs import REPORT_COLUMNS, Game, named_games
+from sportstradamus.simulation.run import SEED, key_rng, simulate_game
+from sportstradamus.stats import StatsNBA, nba_client, pair_links
 from tests.golden.basketball_world import (
-    APART,
-    COVER,
+    BRAUN,
     DEEP,
-    HOME_STAR,
+    FEED_DAY,
+    FEED_GAME,
+    GORDON,
+    HAWKINS,
+    JABARI,
+    JAYLEN,
+    JOKIC,
+    KORNET,
+    LISTED_MINUTES,
+    MURRAY,
     OTHER,
+    PORTER,
+    PORZINGIS,
+    POSITIONS,
+    PRITCHARD,
+    SEASON_GAMES,
     SIXTH,
     STAR,
+    TATUM,
     TEAM_SIZE,
-    TIERS,
+    UNLISTED_SLOT,
+    WATSON,
+    WHITE,
+    feed_gamelog,
+    feed_log_rows,
+    feed_payload,
     fitted_tables,
+    game_date,
+    game_id,
     game_inputs,
+    hand_fitted,
+    player_id,
+    player_name,
+    quiet_payload,
+    season,
 )
 
 N_SIMS = 400
-# Simulated games enough to tell a strength shift's reading from the games as they were drawn.
-READ_SIMS = 8_000
 RULES = pl.RULES["NBA"]
 GAME = Game("NBA", "g", pd.Timestamp("2026-12-06"), 2026, "AWY", "HOM")
 AWAY, HOME = slice(0, TEAM_SIZE), slice(TEAM_SIZE, None)
@@ -47,11 +95,6 @@ def draws(inputs):
     return simulate(inputs, N_SIMS, np.random.default_rng(7))
 
 
-@pytest.fixture(scope="module")
-def many(inputs):
-    return simulate(inputs, READ_SIMS, np.random.default_rng(7))
-
-
 def _teams(box: np.ndarray, stat: int) -> np.ndarray:
     """(games, 2) each team's total of one stat."""
     column = box[:, :, stat].astype(int)
@@ -60,137 +103,6 @@ def _teams(box: np.ndarray, stat: int) -> np.ndarray:
 
 def _with_table(inputs, **tables):
     return replace(inputs, tables=replace(inputs.tables, **tables))
-
-
-def _timed(inputs, seconds: dict[int, float], own: dict[int, int] | None = None):
-    """``inputs`` whose every play takes one of ``seconds``, each with its chance.
-
-    A play that began as one of ``own``'s keys (``pl.BEGAN``) takes that many instead.
-    """
-    own = own or {}
-    pmf = np.zeros((len(pl.BEGAN), max([*seconds, *own.values()]) + 1))
-    pmf[:, list(seconds)] = list(seconds.values())
-    for began, taken in own.items():
-        pmf[began] = np.arange(pmf.shape[1]) == taken
-    tables = compile_tables(fitted_tables() | {"seconds": pmf})
-    return replace(inputs, tables=replace(inputs.tables, seconds=tables.seconds))
-
-
-def _short(inputs, period_seconds: int, **rules):
-    """``inputs`` under shorter periods, each player's usual share of a game kept."""
-    shorter = replace(RULES, period_seconds=period_seconds, **rules)
-    scale = shorter.regulation_seconds / RULES.regulation_seconds
-    return replace(inputs, rules=shorter, seconds=inputs.seconds * scale)
-
-
-@pytest.fixture
-def steady(inputs):
-    """The game with none running faster or slower than its plays' own seconds."""
-    return _with_table(inputs, pace_sd=0.0)
-
-
-@pytest.fixture
-def traded_twos(steady):
-    """A game of made twos, twelve seconds each: the teams trade them, level every other play.
-
-    Sixty to a period leave regulation level; an overtime's twenty-five do not.
-    """
-    nobody = np.zeros(2 * TEAM_SIZE)
-    quiet = {"and_one": np.zeros(2, np.float32), "loose_foul": 0.0, "technical": 0.0}
-    sure = _with_table(_timed(steady, {12: 1.0}), **quiet)
-    # A three nobody takes, at odds a row of the late table can still scale to a sure one.
-    return replace(
-        sure, make=np.ones_like(steady.make), three=nobody + RARE, turnover=nobody, trip=nobody
-    )
-
-
-# Odds no simulated play meets, and the scale that makes them a sure thing.
-RARE, SURE = 1e-12, 1e24
-# The late table's rows the made-up game of traded twos reaches, and its neighbours.
-DOWN_THREE, DOWN_TWO, DOWN_ONE, LEVEL = 3, 4, 5, 6
-# Plays of that game: sixty a period, and an overtime's twenty-five.
-TRADED_PLAYS = 4 * 60 + 25
-
-
-def _late(inputs, column: int, rows: dict[int, float]):
-    """``inputs`` whose late table is all ones but ``column`` of ``rows``."""
-    late = np.ones((pl.LATE_STAGES, 5), dtype=np.float32)
-    late[list(rows), column] = list(rows.values())
-    return _with_table(inputs, late=late)
-
-
-def _shots(inputs) -> set[tuple[int, int]]:
-    """Each simulated game's shots and threes among them, as the games' set."""
-    box = simulate(inputs, N_SIMS, np.random.default_rng(7)).box.astype(int)
-    return set(zip(box[..., pl.FGA].sum(axis=1), box[..., pl.FG3A].sum(axis=1), strict=True))
-
-
-def test_a_table_of_ones_leaves_the_last_seconds_as_any_others(traded_twos):
-    assert _shots(traded_twos) == {(TRADED_PLAYS, 0)}
-
-
-def test_inside_the_last_seconds_a_shot_is_a_three_by_the_row_of_its_teams_lead(traded_twos):
-    # Regulation's last two plays begin inside the window: one of a level game, with 24
-    # seconds left, then the answer of the team down two, with 12.
-    threes = {
-        row: _shots(_late(traded_twos, pl.LATE_THREE, {row: SURE}))
-        for row in (DOWN_THREE, DOWN_TWO, DOWN_ONE, LEVEL)
-    }
-
-    # A three for the team down two wins the game there, and one in a level game leaves
-    # the answering two a point short: either way no overtime, and no other three.
-    assert threes[DOWN_TWO] == threes[LEVEL] == {(4 * 60, 1)}
-    assert threes[DOWN_THREE] == threes[DOWN_ONE] == {(TRADED_PLAYS, 0)}
-
-
-def test_every_play_outside_the_last_seconds_reads_the_tables_first_row(traded_twos):
-    # All threes but the last two shots of regulation and of the overtime it still ends in.
-    assert _shots(_late(traded_twos, pl.LATE_THREE, {0: SURE})) == {
-        (TRADED_PLAYS, TRADED_PLAYS - 4)
-    }
-
-
-def test_inside_the_last_seconds_a_team_is_sent_to_the_line_by_the_row_of_its_lead(traded_twos):
-    everyone = np.ones(2 * TEAM_SIZE)
-    # A trip nobody takes outside the row: two made throws stand for the level game's two.
-    line = replace(traded_twos, trip=RARE * everyone, free_throw=everyone)
-    line = _late(_with_table(line, three_shots=0.0), pl.LATE_TRIP, {LEVEL: SURE})
-
-    games = simulate(line, N_SIMS, np.random.default_rng(7))
-
-    box = games.box.astype(int)
-    # The level game's play with 24 seconds left, and the overtime's with 12.
-    assert set(box[..., pl.FTA].sum(axis=1)) == {4}
-    assert set(box[..., pl.FGA].sum(axis=1)) == {TRADED_PLAYS - 2}
-    assert not games.first_box[..., pl.FTA].any()
-
-
-def test_inside_the_last_seconds_a_play_takes_its_rows_share_of_its_seconds(traded_twos):
-    hurried = _late(traded_twos, pl.LATE_PACE, {LEVEL: 0.5})
-
-    # Six seconds for the level game's play leave room for the answer and one play more,
-    # which wins it.
-    assert _shots(hurried) == {(4 * 60 + 1, 0)}
-
-
-def test_inside_the_last_seconds_a_shot_falls_by_its_row_and_its_value(traded_twos):
-    # A shot that all but always falls, so its odds can be scaled away. The team down two
-    # with 12 seconds left shoots a two, or a three where its row makes one sure.
-    near = replace(traded_twos, make=np.full_like(traded_twos.make, 1 - 1e-9))
-    shots = {2: near, 3: _late(near, pl.LATE_THREE, {DOWN_TWO: SURE})}
-    made = {}
-    for value, shot in shots.items():
-        for scaled in (0, 1):
-            late = shot.tables.late.copy()
-            late[DOWN_TWO, pl.LATE_MAKE + scaled] = 1e-18
-            box = simulate(_with_table(shot, late=late), N_SIMS, np.random.default_rng(7)).box
-            made[value, 2 + scaled] = set(box[..., pl.FGM].astype(int).sum(axis=1))
-
-    # A shot misses by the scale of its own value alone, and regulation ends on it. Made,
-    # the two plays on into overtime and the three wins the game there.
-    assert made[2, 2] == made[3, 3] == {4 * 60 - 1}
-    assert made[2, 3] == {TRADED_PLAYS}
-    assert made[3, 2] == {4 * 60}
 
 
 def test_the_books_balance_in_every_simulated_game(draws):
@@ -223,20 +135,6 @@ def test_five_of_each_team_are_on_the_court_for_every_second_of_a_game(draws):
     assert np.array_equal(draws.played, draws.box[..., pl.SEC] > 0)
 
 
-def test_the_box_lists_each_player_on_his_side_of_the_game(inputs, draws):
-    assert draws.side.tolist() == inputs.team.tolist()
-    assert len(draws.side) == len(draws.players) == draws.box.shape[1]
-    assert draws.league == "NBA" and draws.stats == pl.STATS
-
-
-def test_the_first_half_never_exceeds_the_full_game(draws):
-    assert (draws.first_box <= draws.box).all()
-    assert (draws.first_score <= draws.score).all()
-    assert np.array_equal(_teams(draws.first_box, pl.PTS), draws.first_score)
-    half = RULES.first_periods * RULES.period_seconds * pl.ON_COURT
-    assert (_teams(draws.first_box, pl.SEC) == half).all()
-
-
 def test_no_game_ends_level_and_only_a_level_one_plays_on(inputs, draws):
     assert (draws.score[:, 0] != draws.score[:, 1]).all()
     # A team that cannot score leaves the other ahead at the end of regulation, every time.
@@ -248,15 +146,6 @@ def test_no_game_ends_level_and_only_a_level_one_plays_on(inputs, draws):
 
     assert not one_sided.score[:, 1].any()
     assert (_teams(one_sided.box, pl.SEC) == RULES.regulation_seconds * pl.ON_COURT).all()
-
-
-def test_one_seed_gives_one_set_of_simulated_games(inputs, draws):
-    again = simulate(inputs, N_SIMS, np.random.default_rng(7))
-    other = simulate(inputs, N_SIMS, np.random.default_rng(8))
-
-    assert np.array_equal(again.box, draws.box) and np.array_equal(again.score, draws.score)
-    assert np.array_equal(again.first_box, draws.first_box)
-    assert not np.array_equal(other.score, draws.score)
 
 
 def test_a_seeds_games_are_the_same_on_one_core_as_on_all_of_them(inputs, draws):
@@ -295,113 +184,6 @@ def test_a_player_who_sits_has_no_stats_and_his_minutes_go_mostly_to_the_bench(i
     assert np.abs(gained[HOME]).max() < 1.0
 
 
-def test_a_player_plays_at_his_promoted_chance_in_the_games_one_he_waits_on_sits(inputs):
-    chance, promoted, ahead = (
-        inputs.play_chance.copy(),
-        inputs.play_chance.copy(),
-        inputs.ahead.copy(),
-    )
-    chance[STAR] = 0.5
-    chance[DEEP], promoted[DEEP] = 0.2, 0.9
-    ahead[DEEP, STAR] = True
-    waiting = replace(inputs, play_chance=chance, promoted_chance=promoted, ahead=ahead)
-
-    split = simulate(waiting, N_SIMS, np.random.default_rng(7))
-
-    star_sits = ~split.played[:, STAR]
-    assert 0.4 < star_sits.mean() < 0.6
-    assert split.played[star_sits, DEEP].mean() == pytest.approx(0.9, abs=0.07)
-    assert split.played[~star_sits, DEEP].mean() == pytest.approx(0.2, abs=0.07)
-
-
-def test_a_teams_court_shares_sum_to_five_whoever_sits(inputs):
-    rng = np.random.default_rng(3)
-    active = rng.random((N_SIMS, 2 * TEAM_SIZE)) < 0.7
-    active[:, [OTHER, TEAM_SIZE + OTHER]] = True
-    # Enough of each team plays to fill a five.
-    active[:, :6] = active[:, TEAM_SIZE : TEAM_SIZE + 6] = True
-
-    share = court_shares(inputs, active, rng.standard_normal(active.shape))
-
-    assert share[:, AWAY].sum(axis=1) == pytest.approx(pl.ON_COURT, abs=0.01)
-    assert share[:, HOME].sum(axis=1) == pytest.approx(pl.ON_COURT, abs=0.01)
-    assert not share[~active].any() and (share < 1).all()
-
-
-def test_the_widest_nights_still_leave_each_team_five_on_the_court(inputs):
-    wide = _with_table(inputs, minutes_spread=np.full(TIERS, 1.5, dtype=np.float32))
-    rng = np.random.default_rng(0)
-    active = rng.random((50_000, 2 * TEAM_SIZE)) < 0.6
-    active[:, [OTHER, TEAM_SIZE + OTHER]] = True
-    active[:, :5] = active[:, TEAM_SIZE : TEAM_SIZE + 5] = True
-
-    share = court_shares(wide, active, rng.standard_normal(active.shape))
-
-    # A lift that took its whole step at once would throw some of these past the game and
-    # back, and leave them there.
-    assert share[:, AWAY].sum(axis=1) == pytest.approx(pl.ON_COURT, abs=0.01)
-    assert share[:, HOME].sum(axis=1) == pytest.approx(pl.ON_COURT, abs=0.01)
-
-
-def test_a_short_team_lifts_each_player_by_his_tiers_stretch(inputs):
-    none = np.zeros(TIERS, dtype=np.float32)
-    flat = _with_table(inputs, minutes_spread=none, minutes_cover=none)
-    active = np.ones((1, 2 * TEAM_SIZE), dtype=bool)
-    active[0, STAR] = False
-
-    share = court_shares(flat, active, np.zeros(active.shape))[0]
-
-    usual = inputs.seconds / RULES.regulation_seconds
-    moved = np.log(share / (1 - share)) - np.log(usual / (1 - usual))
-    stretch = inputs.tables.minutes_stretch[inputs.tier]
-    assert inputs.tier[SIXTH] != inputs.tier[DEEP]
-    assert moved[SIXTH] / moved[DEEP] == pytest.approx(stretch[SIXTH] / stretch[DEEP], rel=1e-4)
-    assert moved[SIXTH] > 0.1
-
-
-def test_a_reserve_at_a_sitting_starters_position_is_lifted_by_his_tiers_cover_as_well(inputs):
-    flat = _with_table(inputs, minutes_spread=np.zeros(TIERS, dtype=np.float32))
-    active = np.ones((2, 2 * TEAM_SIZE), dtype=bool)
-    # The star sits the first game; the second, a reserve who plays a starter's position.
-    active[0, STAR] = active[1, DEEP] = False
-
-    share = court_shares(flat, active, np.zeros(active.shape))
-
-    usual = inputs.seconds / RULES.regulation_seconds
-    moved = np.log(share / (1 - share)) - np.log(usual / (1 - usual))
-    cover = inputs.tables.minutes_cover[inputs.tier]
-    assert inputs.tier[COVER] == inputs.tier[APART] and cover[COVER] > 0
-    assert inputs.spot[COVER] == inputs.spot[STAR] != inputs.spot[APART]
-    assert moved[0, COVER] - moved[0, APART] == pytest.approx(cover[COVER], abs=1e-4)
-    # Nobody covers for a reserve, nor on the team at full strength.
-    assert inputs.spot[DEEP] == inputs.spot[4]
-    assert moved[1, 4] == pytest.approx(moved[1, 3], abs=1e-5)
-    assert moved[0, TEAM_SIZE + COVER] == pytest.approx(moved[0, TEAM_SIZE + APART], abs=1e-5)
-
-
-def test_a_players_nights_average_his_usual_share_however_wide_they_spread(inputs):
-    wide = _with_table(inputs, minutes_spread=np.array([1.5, 1.5, 0.9, 0.5, 0.4, 0.4]))
-    rng = np.random.default_rng(5)
-    active = np.ones((20_000, 2 * TEAM_SIZE), dtype=bool)
-
-    share = court_shares(wide, active, rng.standard_normal(active.shape))
-
-    # A spread about the usual share's own log odds would have the ten-minute man average
-    # fourteen, and take the difference from the starters.
-    usual = inputs.seconds / 60
-    assert share.mean(axis=0) * RULES.regulation_seconds / 60 == pytest.approx(usual, abs=0.8)
-    assert np.median(share[:, DEEP]) * RULES.regulation_seconds / 60 < usual[DEEP] - 2
-
-
-def test_court_time_follows_each_players_share_of_the_game(inputs, many):
-    usual = inputs.seconds[AWAY] / 60
-    played = many.box[:, AWAY, pl.SEC].mean(axis=0) / 60
-
-    # The team's usual minutes come to a little over a game's, so each gives up a little.
-    assert played == pytest.approx(usual, abs=1.5)
-    assert (np.diff(played[STAR:OTHER]) <= 0.5).all()
-
-
 def test_a_player_at_the_foul_limit_leaves_the_game(inputs):
     # The away star draws nearly every away foul while he is on the court.
     foul = np.where(np.arange(2 * TEAM_SIZE) == STAR, 1000.0, 1.0)
@@ -420,585 +202,16 @@ def test_a_player_at_the_foul_limit_leaves_the_game(inputs):
     swapped = np.arange(2 * TEAM_SIZE)
     swapped[[STAR, OTHER]] = OTHER, STAR
     crowd = simulate(
-        replace(lone, foul=foul[swapped], seconds=lone.seconds[swapped], tier=lone.tier[swapped]),
+        replace(
+            lone,
+            foul=foul[swapped],
+            seconds=lone.seconds[swapped],
+            tier=lone.tier[swapped],
+        ),
         N_SIMS,
         np.random.default_rng(7),
     )
     assert crowd.box[:, OTHER, pl.PF].max() > RULES.foul_limit
-
-
-def test_a_game_out_of_reach_in_the_last_period_goes_to_the_bench(inputs):
-    make = inputs.make.copy()
-    make[HOME] *= 0.6
-    bench = np.ones((3, TIERS))
-    bench[1:, :2], bench[1:, -1] = 4.0, 0.25
-    mismatch = replace(inputs, make=make)
-
-    held = simulate(mismatch, N_SIMS, np.random.default_rng(7))
-    eased = simulate(_with_table(mismatch, bench=bench), N_SIMS, np.random.default_rng(7))
-
-    star, deep = (
-        [games.box[:, slot, pl.SEC].mean() / 60 for games in (held, eased)] for slot in (STAR, DEEP)
-    )
-    assert star[1] < star[0] - 2 and deep[1] > deep[0] + 2
-    # Three periods are played before the margin can ease anybody's share.
-    assert star[1] > 0.75 * star[0] - 1
-
-
-def test_a_bench_table_that_scales_every_tier_alike_moves_nobody(inputs):
-    make = inputs.make.copy()
-    make[HOME] *= 0.6
-    mismatch = replace(inputs, make=make)
-    halved = np.ones((3, TIERS), dtype=np.float32)
-    halved[1:] = 0.5
-
-    held = simulate(mismatch, N_SIMS, np.random.default_rng(7))
-    scaled = simulate(_with_table(mismatch, bench=halved), N_SIMS, np.random.default_rng(7))
-
-    # A team's eased shares are brought back to five on the court.
-    assert np.array_equal(scaled.box, held.box)
-
-
-def test_a_margin_band_begins_at_its_margin(traded_twos):
-    # The last period's fives are picked at a margin of nothing, then of two, by turns.
-    bench = np.ones((3, TIERS), dtype=np.float32)
-    bench[1, :2], bench[1, -1] = 4.0, 0.25
-    at_two = _with_table(traded_twos, bench_margins=np.array([2.0, 1e9], dtype=np.float32))
-
-    held = simulate(at_two, N_SIMS, np.random.default_rng(7))
-    eased = simulate(_with_table(at_two, bench=bench), N_SIMS, np.random.default_rng(7))
-
-    assert (held.score.sum(axis=1) == 2 * (4 * 60 + 25)).all()
-    assert eased.box[:, DEEP, pl.SEC].mean() > held.box[:, DEEP, pl.SEC].mean() + 60
-
-
-def test_overtime_is_played_as_a_close_last_period(traded_twos):
-    # A close game keeps its starters on: here the table sits them, so it shows.
-    bench = np.ones((3, TIERS), dtype=np.float32)
-    bench[0, -1] = 0.01
-    whole = replace(RULES, first_periods=RULES.periods)
-
-    games = simulate(
-        replace(_with_table(traded_twos, bench=bench), rules=whole),
-        N_SIMS,
-        np.random.default_rng(7),
-    )
-
-    extra = (games.box - games.first_box)[:, AWAY, pl.SEC].mean(axis=0)
-    assert extra.sum() == pytest.approx(pl.ON_COURT * RULES.overtime_seconds)
-    assert extra[STAR] < 0.2 * RULES.overtime_seconds < extra[SIXTH]
-
-
-def test_a_game_opens_with_the_five_owed_the_most_court_time(steady):
-    # Each team listed from its deepest reserve up, in periods too short for a second five.
-    listed = np.r_[np.arange(TEAM_SIZE)[::-1], np.arange(TEAM_SIZE)[::-1] + TEAM_SIZE]
-    upturned = replace(
-        _short(steady, 100, overtime_seconds=50),
-        seconds=_short(steady, 100).seconds[listed],
-        tier=steady.tier[listed],
-    )
-
-    games = simulate(upturned, N_SIMS, np.random.default_rng(7))
-
-    starters = games.first_box[:, TEAM_SIZE - 5 : TEAM_SIZE, pl.SEC]
-    assert ((starters >= 100).all(axis=1)).mean() > 0.9
-
-
-def test_a_play_takes_a_second_at_the_least(steady):
-    nobody = np.zeros(2 * TEAM_SIZE)
-    quick = replace(_short(_timed(steady, {0: 0.5, 2: 0.5}), 60), trip=nobody)
-
-    games = simulate(quick, N_SIMS, np.random.default_rng(7))
-
-    # A second or two a play, by turns: 80 plays fit a first half of 120 seconds.
-    plays = _teams(games.first_box, pl.FGA) + _teams(games.first_box, pl.TOV)
-    assert plays.sum(axis=1).mean() == pytest.approx(80, rel=0.05)
-
-
-def test_a_play_the_buzzer_would_cut_short_is_made_as_often_as_it_fits(steady):
-    nobody = np.zeros(2 * TEAM_SIZE)
-    slow = replace(_short(_timed(steady, {40: 1.0}), 60), trip=nobody, turnover=nobody)
-
-    games = simulate(slow, N_SIMS, np.random.default_rng(7))
-
-    # One play of 40 seconds fits a period of 60, and half of the next.
-    shots = _teams(games.first_box, pl.FGA).sum(axis=1)
-    assert set(shots) == {2, 3, 4}
-    assert shots.mean() == pytest.approx(3.0, abs=0.12)
-
-
-def test_only_a_made_shot_is_fouled_for_one_more_and_a_defender_takes_the_foul(inputs):
-    nobody = np.zeros(2 * TEAM_SIZE)
-    table = {"and_one": np.ones(2, dtype=np.float32), "loose_foul": 0.0, "charge": 0.0}
-    fouled = replace(_with_table(inputs, technical=0.0, **table), trip=nobody)
-
-    games = simulate(fouled, N_SIMS, np.random.default_rng(7))
-
-    assert np.array_equal(games.box[..., pl.FTA], games.box[..., pl.FGM])
-    assert np.array_equal(_teams(games.box, pl.PF)[:, ::-1], _teams(games.box, pl.FGM))
-
-
-def test_a_shooter_fouled_more_than_the_league_goes_to_the_line_more_after_his_makes(inputs):
-    nobody = np.zeros(2 * TEAM_SIZE)
-    star = np.arange(2 * TEAM_SIZE) == STAR
-    table = {"and_one": np.full(2, 0.2), "technical": 0.0}
-    drawn = replace(_with_table(inputs, **table), trip=nobody, and_one=np.where(star, 4.0, 1.0))
-
-    box = simulate(drawn, N_SIMS, np.random.default_rng(7)).box.astype(float).sum(axis=0)
-
-    # Odds of one in four, four times over, are even.
-    assert box[STAR, pl.FTA] / box[STAR, pl.FGM] == pytest.approx(0.5, abs=0.03)
-    assert box[~star, pl.FTA].sum() / box[~star, pl.FGM].sum() == pytest.approx(0.2, abs=0.01)
-
-
-def test_a_technical_free_throw_is_one_of_the_offenses_five_and_the_play_goes_on(inputs):
-    nobody = np.zeros(2 * TEAM_SIZE)
-    takers = np.ones(2 * TEAM_SIZE)
-    takers[DEEP] = 0.0
-    quiet = replace(
-        _with_table(inputs, and_one=np.zeros(2), technical=0.0),
-        trip=nobody,
-        technical=takers,
-        free_throw=np.ones(2 * TEAM_SIZE),
-    )
-
-    games = simulate(_with_table(quiet, technical=1.0), N_SIMS, np.random.default_rng(7))
-    without = simulate(quiet, N_SIMS, np.random.default_rng(7))
-
-    box = games.box.astype(int)
-    # Every play that was made opens with one throw, which nobody here misses.
-    assert np.array_equal(_teams(box, pl.FTA), _teams(box, pl.FGA) + _teams(box, pl.TOV))
-    assert np.array_equal(box[..., pl.FTM], box[..., pl.FTA])
-    assert np.array_equal(
-        box[..., pl.PTS], 2 * box[..., pl.FGM] + box[..., pl.FG3M] + box[..., pl.FTM]
-    )
-    assert np.array_equal(_teams(box, pl.PTS), games.score)
-    assert box[:, DEEP, pl.FTA].sum() == 0 and box[:, STAR, pl.FTA].sum() > 0
-    assert without.box[..., pl.FTA].sum() == 0
-    # The throw moves the score alone: the half's plays are the ones played without it.
-    ended = [pl.FGA, pl.FGM, pl.TOV]
-    assert np.array_equal(games.first_box[..., ended], without.first_box[..., ended])
-
-
-def test_a_turnover_nobody_stole_may_be_a_charge_and_a_stolen_one_never(inputs):
-    nobody = np.zeros(2 * TEAM_SIZE)
-    table = {"and_one": np.zeros(2, dtype=np.float32), "loose_foul": 0.0, "charge": 1.0}
-    careless = replace(_with_table(inputs, **table), trip=nobody)
-
-    box = simulate(careless, N_SIMS, np.random.default_rng(7)).box.astype(int)
-
-    stolen = _teams(box, pl.STL)[:, ::-1]
-    assert stolen.sum() > 0.3 * _teams(box, pl.TOV).sum()
-    assert np.array_equal(_teams(box, pl.PF), _teams(box, pl.TOV) - stolen)
-
-
-def test_a_charge_at_the_foul_limit_takes_its_player_off_at_once(inputs):
-    # The away star turns over every play he ends, each a charge, under a limit of one.
-    star = np.arange(2 * TEAM_SIZE) == STAR
-    table = {"and_one": np.zeros(2, dtype=np.float32), "loose_foul": 0.0, "charge": 1.0}
-    reckless = replace(
-        _with_table(inputs, **table),
-        turnover=star.astype(float),
-        trip=np.zeros(2 * TEAM_SIZE),
-        steal=np.zeros(2 * TEAM_SIZE),
-        rules=replace(RULES, foul_limit=1),
-    )
-
-    box = simulate(reckless, N_SIMS, np.random.default_rng(7)).box
-
-    assert box[:, STAR, pl.PF].max() == 1 and box[:, STAR, pl.PF].mean() > 0.9
-    assert np.array_equal(box[:, STAR, pl.TOV], box[:, STAR, pl.PF])
-
-
-def test_a_foul_goes_with_a_play_that_was_made(steady):
-    nobody = np.zeros(2 * TEAM_SIZE)
-    table = {"and_one": np.zeros(2, dtype=np.float32), "loose_foul": 1.0, "charge": 0.0}
-    # A play of 40 seconds is cut short by the buzzer in half the periods of 60.
-    slow = replace(_short(_with_table(_timed(steady, {40: 1.0}), **table), 60), trip=nobody)
-
-    box = simulate(slow, N_SIMS, np.random.default_rng(7)).box.astype(int)
-
-    plays = _teams(box, pl.FGA) + _teams(box, pl.TOV)
-    assert np.array_equal(_teams(box, pl.PF)[:, ::-1], plays)
-
-
-def test_a_missed_last_free_throw_is_rebounded_as_the_table_says(inputs):
-    everyone, nobody = np.ones(2 * TEAM_SIZE), np.zeros(2 * TEAM_SIZE)
-    line = replace(inputs, trip=everyone, turnover=nobody, free_throw=0.5 * everyone)
-    table = {"three_shots": 0.0, "team_board": np.zeros(2, dtype=np.float32)}
-
-    box = simulate(_with_table(line, **table), N_SIMS, np.random.default_rng(7)).box.astype(int)
-    lost = simulate(
-        _with_table(line, free_throw_board=0.0, **table), N_SIMS, np.random.default_rng(7)
-    ).box
-
-    # Half of the trips end on a miss, and somebody rebounds every one.
-    boards = box[..., pl.OREB].sum() + box[..., pl.DREB].sum()
-    assert boards == pytest.approx(0.5 * box[..., pl.FTA].sum() / 2, rel=0.05)
-    assert box[..., pl.OREB].sum() > 0.1 * boards
-    assert not lost[..., pl.OREB].any() and lost[..., pl.DREB].any()
-
-
-def test_a_rebound_nobody_is_credited_falls_at_the_end_its_weight_sits(inputs):
-    theirs = _with_table(inputs, team_board=np.array([0.0, 1e6], dtype=np.float32))
-    ours = _with_table(inputs, team_board=np.array([1e6, 0.0], dtype=np.float32))
-
-    lost = simulate(theirs, N_SIMS, np.random.default_rng(7))
-    kept = simulate(ours, N_SIMS, np.random.default_rng(7))
-
-    assert not lost.box[..., [pl.OREB, pl.DREB]].any()
-    assert not kept.box[..., [pl.OREB, pl.DREB]].any()
-    # A team that keeps every miss shoots until it scores or loses the ball.
-    made = [
-        _teams(games.box, pl.FGM).sum() / _teams(games.box, pl.FGA).sum() for games in (lost, kept)
-    ]
-    assert made[0] == pytest.approx(made[1], abs=0.02)
-    assert kept.score.sum(axis=1).mean() > lost.score.sum(axis=1).mean() + 30
-
-
-def test_a_periods_first_play_and_one_after_a_make_take_their_own_seconds(traded_twos):
-    opening = _timed(traded_twos, {12: 1.0}, {pl.PERIOD_START: 36})
-    answering = _timed(traded_twos, {36: 1.0}, {pl.AFTER_MAKE: 12})
-
-    for timed in (opening, answering):
-        games = simulate(timed, N_SIMS, np.random.default_rng(7))
-
-        # One play of 36 seconds, then 57 of 12 to a period and 22 to the overtime.
-        assert (games.score.sum(axis=1) == 2 * (4 * 58 + 23)).all()
-
-
-def test_a_play_after_free_throws_takes_its_own_seconds(steady):
-    everyone, nobody = np.ones(2 * TEAM_SIZE), np.zeros(2 * TEAM_SIZE)
-    line = replace(
-        _timed(steady, {12: 1.0}, {pl.AFTER_THROWS: 6}),
-        trip=everyone,
-        turnover=nobody,
-        free_throw=everyone,
-    )
-
-    table = {"three_shots": 0.0, "technical": 0.0}
-    games = simulate(_with_table(line, **table), N_SIMS, np.random.default_rng(7))
-
-    # A period's first trip takes 12 seconds and its other 118 take 6, for two throws each.
-    assert (_teams(games.first_box, pl.FTA).sum(axis=1) == 2 * 119 * 2).all()
-
-
-def test_a_turnover_leaves_a_dead_ball_unless_it_was_stolen(steady):
-    everyone, nobody = np.ones(2 * TEAM_SIZE), np.zeros(2 * TEAM_SIZE)
-    loose = replace(
-        _timed(steady, {12: 1.0}, {pl.DEAD_BALL: 6}), turnover=0.5 * everyone, trip=nobody
-    )
-
-    def plays(games):
-        ended = _teams(games.first_box, pl.FGA) + _teams(games.first_box, pl.TOV)
-        return ended.sum(axis=1).mean()
-
-    dead = simulate(replace(loose, steal=nobody), N_SIMS, np.random.default_rng(7))
-    stolen = simulate(replace(loose, steal=everyone), N_SIMS, np.random.default_rng(7))
-
-    # Half the plays follow a turnover: 6 seconds each where nobody stole it, a mean of 9.
-    assert plays(dead) == pytest.approx(2 * RULES.period_seconds / 9, rel=0.03)
-    # Five stealers at a weight of 1 each reach the cap, and a play after a steal takes 12.
-    assert plays(stolen) == pytest.approx(
-        2 * RULES.period_seconds / (12 - 0.5 * 0.02 * 6), rel=0.03
-    )
-
-
-def test_a_miss_begins_the_rebounders_play_whichever_team_he_is_on(steady):
-    nobody = np.zeros(2 * TEAM_SIZE)
-    shooting = replace(_timed(steady, {12: 1.0}, {pl.KEPT: 6}), turnover=nobody, trip=nobody)
-    theirs = _with_table(shooting, team_board=np.array([0.0, 1e6], dtype=np.float32))
-    ours = _with_table(shooting, team_board=np.array([1e6, 0.0], dtype=np.float32))
-
-    lost = simulate(theirs, N_SIMS, np.random.default_rng(7)).first_box
-    kept = simulate(ours, N_SIMS, np.random.default_rng(7)).first_box
-
-    half = 2 * RULES.period_seconds
-    shots, made = (_teams(kept, stat).sum(axis=1).mean() for stat in (pl.FGA, pl.FGM))
-    assert 12 * _teams(lost, pl.FGA).sum(axis=1).mean() == pytest.approx(half, rel=0.02)
-    # A shot after a kept miss takes 6 seconds; a period's last miss is followed by none.
-    assert 12 * shots - 6 * (shots - made) == pytest.approx(half, rel=0.02)
-
-
-def test_a_shot_falls_by_how_its_play_began(traded_twos):
-    # An overtime of 26 plays: one that opens on a miss and makes the rest cannot end level.
-    longer = replace(RULES, overtime_seconds=26 * 12)
-    even = replace(traded_twos, make=np.full_like(traded_twos.make, 0.5), rules=longer)
-    sure = np.full((len(pl.BEGAN), 2), 1e9, dtype=np.float32)
-    points = {}
-    for began in (pl.AFTER_MAKE, pl.PERIOD_START):
-        never = sure.copy()
-        never[began] = 0.0
-        games = simulate(_with_table(even, began_make=never), N_SIMS, np.random.default_rng(7))
-        points[began] = set(games.first_score.sum(axis=1))
-
-    # Sixty plays a period. A miss after every make leaves every other play a made two;
-    # a miss to open a period leaves the other fifty-nine.
-    assert points == {pl.AFTER_MAKE: {2 * 2 * 30}, pl.PERIOD_START: {2 * 2 * 59}}
-
-
-def test_a_threes_scale_by_its_plays_start_is_its_own(inputs):
-    scale = np.ones((len(pl.BEGAN), 2), dtype=np.float32)
-    scale[:, 1] = 1e9
-
-    box = simulate(_with_table(inputs, began_make=scale), N_SIMS, np.random.default_rng(7)).box
-
-    threes, makes = box[..., pl.FG3A].sum(), box[..., pl.FG3M].sum()
-    assert threes > 0 and makes == threes
-    assert box[..., pl.FGM].sum() - makes < 0.8 * (box[..., pl.FGA].sum() - threes)
-
-
-def test_a_lead_costs_the_leaders_shots_and_helps_the_trailers(inputs):
-    free = simulate(inputs, N_SIMS, np.random.default_rng(7))
-    pulled = simulate(_with_table(inputs, lead_pull=0.05), N_SIMS, np.random.default_rng(7))
-
-    def margin(games):
-        return np.abs(games.score[:, 0].astype(int) - games.score[:, 1]).mean()
-
-    assert margin(pulled) < 0.6 * margin(free)
-    assert pulled.score.sum(axis=1).mean() == pytest.approx(free.score.sum(axis=1).mean(), rel=0.02)
-
-
-def test_either_team_may_open_a_game(traded_twos):
-    # One play a period: the first half's two points are the opener's.
-    single = _short(traded_twos, 12, first_periods=1, overtime_seconds=12)
-
-    games = simulate(single, N_SIMS, np.random.default_rng(7))
-
-    assert (games.first_score.sum(axis=1) == 2).all()
-    assert (games.first_score[:, 0] == 2).mean() == pytest.approx(0.5, abs=0.08)
-
-
-def test_a_trip_is_for_two_throws_or_for_three(inputs):
-    everyone, nobody = np.ones(2 * TEAM_SIZE), np.zeros(2 * TEAM_SIZE)
-    line = replace(_with_table(inputs, technical=0.0), trip=everyone, turnover=nobody)
-
-    twos = simulate(_with_table(line, three_shots=0.0), N_SIMS, np.random.default_rng(7))
-    threes = simulate(_with_table(line, three_shots=1.0), N_SIMS, np.random.default_rng(7))
-
-    assert not twos.box[..., pl.FGA].any()
-    assert (twos.box[..., pl.FTA] % 2 == 0).all() and (twos.box[..., pl.FTA] % 3 != 0).any()
-    assert (threes.box[..., pl.FTA] % 3 == 0).all() and (threes.box[..., pl.FTA] % 2 != 0).any()
-
-
-def test_how_often_a_shot_is_helped_goes_with_what_it_is_worth(inputs):
-    everyone = np.ones(2 * TEAM_SIZE)
-    # Twos are never assisted and threes never blocked; the rest reach the cap.
-    picky = replace(
-        _with_table(
-            inputs,
-            assisted=np.array([0.0, 1.0], dtype=np.float32),
-            blocked=np.array([1.0, 0.0], dtype=np.float32),
-        ),
-        assist=everyone,
-        block=everyone,
-    )
-
-    box = simulate(picky, N_SIMS, np.random.default_rng(7)).box.astype(int)
-
-    threes = _teams(box, pl.FG3M)
-    missed_twos = _teams(box, pl.FGA) - _teams(box, pl.FGM) - _teams(box, pl.FG3A) + threes
-    assert (_teams(box, pl.AST) <= threes).all()
-    assert _teams(box, pl.AST).sum() == pytest.approx(0.98 * threes.sum(), rel=0.02)
-    assert (_teams(box, pl.BLK) <= missed_twos[:, ::-1]).all()
-    assert _teams(box, pl.BLK).sum() == pytest.approx(0.98 * missed_twos.sum(), rel=0.02)
-
-
-def test_a_defense_that_gives_up_threes_and_makes_shows_in_the_shots_against_it(inputs):
-    soft = replace(
-        inputs,
-        threes_allowed=np.array([1.0, 3.0]),
-        makes_allowed=np.array([[1.0, 1.0], [1.0, 2.0]]),
-    )
-
-    box = simulate(soft, N_SIMS, np.random.default_rng(7)).box.astype(int)
-
-    # The away team shoots at the home defense: three times the odds of a three, and twice
-    # those of making one. Its twos fall as the home team's do.
-    tried, threes, made_threes, made = (
-        _teams(box, stat).sum(axis=0) for stat in (pl.FGA, pl.FG3A, pl.FG3M, pl.FGM)
-    )
-    assert threes / tried == pytest.approx([0.685, 0.42], abs=0.02)
-    assert made_threes / threes == pytest.approx([0.53, 0.36], abs=0.02)
-    twos = (made - made_threes) / (tried - threes)
-    assert twos[0] == pytest.approx(twos[1], abs=0.02)
-
-
-def test_a_shooter_never_assists_himself_and_nobody_is_credited_a_team_rebound(inputs):
-    alone = np.arange(2 * TEAM_SIZE) == STAR
-    # The away star ends every away play he is on for, near enough, and is the only away
-    # player who passes or rebounds.
-    solo = replace(
-        inputs,
-        usage=np.where(inputs.team == 0, np.where(alone, 0.9, 1e-12), inputs.usage),
-        assist=np.where(inputs.team == 0, alone.astype(float), inputs.assist),
-        offensive_board=np.zeros(2 * TEAM_SIZE),
-        defensive_board=np.zeros(2 * TEAM_SIZE),
-    )
-
-    games = simulate(solo, N_SIMS, np.random.default_rng(7))
-
-    assert not games.box[:, AWAY, pl.AST].any()
-    assert games.box[:, HOME, pl.AST].sum() > 0
-    assert not games.box[..., [pl.OREB, pl.DREB]].any()
-    # He ends every away play he is on the court for.
-    assert games.box[:, STAR, pl.FGA].sum() > 0.6 * games.box[:, AWAY, pl.FGA].sum()
-
-
-def test_a_miss_is_blocked_a_turnover_stolen_and_a_make_assisted_by_those_who_can(inputs):
-    nobody = np.zeros(2 * TEAM_SIZE)
-    away_only = np.where(inputs.team == 0, 1.0, 0.0)
-    games = simulate(
-        replace(inputs, block=away_only, steal=nobody, assist=nobody),
-        N_SIMS,
-        np.random.default_rng(7),
-    )
-
-    box = games.box.astype(int)
-    missed = _teams(box, pl.FGA) - _teams(box, pl.FGM)
-    # Five away blockers at a weight of 1 each reach the cap on every home miss.
-    assert _teams(box, pl.BLK)[:, 0].sum() == pytest.approx(0.98 * missed[:, 1].sum(), rel=0.02)
-    assert not _teams(box, pl.BLK)[:, 1].any()
-    assert not box[..., pl.STL].any() and not box[..., pl.AST].any()
-
-
-def test_a_defense_that_forces_turnovers_and_sends_shooters_to_the_line_shows_in_the_box(
-    inputs, draws
-):
-    pressed = replace(
-        inputs, turnovers_forced=np.array([1.0, 2.0]), trips_allowed=np.array([1.0, 2.0])
-    )
-
-    games = simulate(pressed, N_SIMS, np.random.default_rng(7))
-
-    before, after = (_teams(each.box, pl.TOV).mean(axis=0) for each in (draws, games))
-    assert after[0] > 1.7 * before[0] and after[1] == pytest.approx(before[1], rel=0.1)
-    throws = _teams(games.box, pl.FTA).mean(axis=0)
-    assert throws[0] > 1.5 * throws[1]
-
-
-def test_a_player_ends_his_usage_share_of_the_plays_run_while_he_is_on_whoever_he_is(inputs):
-    usage = np.where(np.isin(np.arange(2 * TEAM_SIZE), [STAR, HOME_STAR]), 0.34, 0.17)
-    # No night's lean: the weights alone deal the plays.
-    starred = replace(_with_table(inputs, usage_sd=0.0), usage=usage, trip=np.zeros(2 * TEAM_SIZE))
-
-    box = simulate(starred, 4000, np.random.default_rng(7)).box.astype(float).sum(axis=0)
-
-    ended = box[:, pl.FGA] + box[:, pl.TOV]
-    # The plays his team ran while he was on: its plays by his share of its court time.
-    on_for = ended[AWAY].sum() * box[AWAY, pl.SEC] / (box[AWAY, pl.SEC].sum() / pl.ON_COURT)
-    beside = (ended[AWAY] / on_for) / usage[AWAY]
-    # Whatever level the team's usages sum to, its star, its sixth man and its last man
-    # each end the same multiple of his own.
-    assert beside[STAR] == pytest.approx(beside[SIXTH], rel=0.03)
-    assert beside[STAR] == pytest.approx(beside[DEEP], rel=0.04)
-
-
-def test_a_play_weight_is_a_usages_odds_times_the_mean_weight_of_the_four_he_meets(inputs):
-    usage = np.linspace(0.1, 0.3, 2 * TEAM_SIZE)
-    chance = inputs.play_chance.copy()
-    chance[[SIXTH, HOME_STAR]] = 0.5
-    given = replace(inputs, usage=usage, play_chance=chance)
-
-    weight = pregame.play_weights(given)
-
-    # A teammate is met as often as he is on the court: his court time, where he plays.
-    time = given.seconds * chance
-    for side in range(2):
-        mine = given.team == side
-        own, met, share = weight[mine], time[mine], usage[mine]
-        others = (met @ own - met * own) / (met.sum() - met)
-        solved = share / (1 - share) * (pl.ON_COURT - 1) * others
-        assert own == pytest.approx(solved * (met @ share) / (met @ solved), rel=1e-4)
-        # The team's weights stand at the level of its usages, and are not them.
-        assert met @ own == pytest.approx(met @ share)
-        assert not np.allclose(own, share, rtol=0.02)
-
-
-def test_the_five_sent_out_are_those_owed_most_by_the_end_of_the_stretch_ahead(inputs):
-    # A first half shorter than a stretch between picks: its five are the tip's. The roster
-    # runs from its last man to its star, so the largest shares are not the first listed.
-    short = replace(RULES, periods=2, first_periods=1, period_seconds=120, overtime_seconds=120)
-    seconds = np.concatenate([inputs.seconds[AWAY][::-1], inputs.seconds[HOME][::-1]])
-    given = replace(
-        inputs, rules=short, seconds=seconds * short.regulation_seconds / RULES.regulation_seconds
-    )
-
-    games = simulate(given, N_SIMS, np.random.default_rng(7))
-
-    # Nobody is owed anything at the tip, so the five are those of the largest shares: the
-    # time each will be owed once the stretch is played.
-    share = pregame.draw_pregame(given, N_SIMS, np.random.default_rng(7)).share
-    on = games.first_box[:, :, pl.SEC] > 0
-    for side in (AWAY, HOME):
-        fifth = np.sort(share[:, side], axis=1)[:, -pl.ON_COURT, None]
-        assert np.array_equal(on[:, side], share[:, side] >= fifth)
-    assert set(np.unique(games.first_box[:, :, pl.SEC])) == {0, short.period_seconds}
-
-
-def test_a_nights_plays_lean_among_the_players_around_their_play_weights(inputs):
-    drawn = pregame.draw_pregame(inputs, 20_000, np.random.default_rng(11))
-
-    # A player's weight moves from game to game around his own, by the table's spread on
-    # the log scale, and one player's night says nothing of another's.
-    lean = np.log(drawn.usage / pregame.play_weights(inputs))
-    assert lean == pytest.approx(drawn.lean, abs=1e-5)
-    assert lean.mean(axis=0) == pytest.approx(0.0, abs=0.005)
-    assert lean.std(axis=0) == pytest.approx(inputs.tables.usage_sd, rel=0.03)
-    assert abs(np.corrcoef(drawn.usage[:, STAR], drawn.usage[:, SIXTH])[0, 1]) < 0.03
-    # No spread at all leaves every night at the weights themselves.
-    flat = pregame.draw_pregame(_with_table(inputs, usage_sd=0.0), 3, np.random.default_rng(11))
-    assert flat.usage == pytest.approx(np.tile(pregame.play_weights(inputs), (3, 1)))
-    # The simulated games hand the lean they drew to the refit that reads it.
-    games = simulate(inputs, 50, np.random.default_rng(11))
-    assert games.lean == pytest.approx(
-        pregame.draw_pregame(inputs, 50, np.random.default_rng(11)).lean
-    )
-
-
-def test_a_games_pace_and_each_teams_form_spread_by_the_tables_own(inputs):
-    wide = _with_table(inputs, pace_sd=0.05, form_sd=0.2)
-    usual, drawn = (
-        pregame.draw_pregame(given, 20_000, np.random.default_rng(11)) for given in (inputs, wide)
-    )
-
-    for given, games in ((inputs, usual), (wide, drawn)):
-        tables = given.tables
-        assert np.log(games.pace).std() == pytest.approx(tables.pace_sd, rel=0.03)
-        luck = np.log(games.form) - given.strength
-        assert luck.std(axis=0) == pytest.approx(tables.form_sd, rel=0.03)
-        # A game's tilt is its form's luck in spreads, over the spread once more.
-        assert games.tilt * tables.form_sd**2 == pytest.approx(luck, abs=1e-5)
-    # One game's pace is both teams'; their forms are each their own.
-    assert abs(np.corrcoef(np.log(drawn.form).T)[0, 1]) < 0.03
-    assert abs(np.corrcoef(np.log(drawn.pace), np.log(drawn.form[:, 0]))[0, 1]) < 0.03
-
-
-def test_a_faster_team_gets_more_plays_into_a_game(inputs, draws):
-    quick = simulate(replace(inputs, pace=np.array([0.8, 1.0])), N_SIMS, np.random.default_rng(7))
-
-    def plays(games):
-        box = games.box.astype(int)
-        return _teams(box, pl.FGA) + _teams(box, pl.TOV)
-
-    assert plays(quick).mean() > 1.08 * plays(draws).mean()
-
-
-def test_weighing_by_tilt_reads_games_as_a_simulation_at_the_shifted_strength(inputs, many):
-    shift = np.array([0.08, -0.08])
-    fresh = simulate(replace(inputs, strength=shift), READ_SIMS, np.random.default_rng(8))
-
-    weights = anchor.weigh(many.tilt, shift)
-
-    assert many.tilt.shape == (READ_SIMS, 2) and many.tilt.dtype == np.float32
-    assert weights @ many.score == pytest.approx(fresh.score.mean(axis=0), rel=0.01)
-    # As they were drawn the games lie further from the shifted strength than a reading's noise.
-    assert np.abs(many.score.mean(axis=0) / fresh.score.mean(axis=0) - 1).min() > 0.02
-    # A scorer's points follow his team's strength as its score does.
-    points = many.box[:, HOME_STAR, pl.PTS]
-    fresh_points = fresh.box[:, HOME_STAR, pl.PTS]
-    assert weights @ points == pytest.approx(fresh_points.mean(), rel=0.02)
-    assert fresh_points.mean() < 0.98 * points.mean()
 
 
 def test_a_game_simulated_to_a_book_line_meets_it_and_comes_out_the_same_twice(inputs):
@@ -1016,3 +229,693 @@ def test_a_game_simulated_to_a_book_line_meets_it_and_comes_out_the_same_twice(i
     assert anchor.effective_number(anchored.weights) > 0.5 * N_SIMS
     assert np.array_equal(again.draws.box, anchored.draws.box)
     assert again.weights == pytest.approx(anchored.weights)
+
+
+def test_the_tables_compile_for_the_engine():
+    court = {
+        name: np.full(TIERS, level)
+        for name, level in (
+            ("minutes_spread", 0.3),
+            ("minutes_stretch", 1.0),
+            ("minutes_cover", 0.1),
+        )
+    }
+
+    # What the games' boxes and the lined games add to the store's own tables.
+    drawn = {"usage_sd": 0.1, "pace_sd": 0.02, "form_sd": 0.07, "lead_pull": 0.004}
+
+    tables = compile_tables(
+        hand_fitted() | court | {name: np.array(of) for name, of in drawn.items()}
+    )
+
+    assert {name: getattr(tables, name) for name in drawn} == pytest.approx(drawn)
+    assert tables.bench_margins.tolist() == list(fit.BENCH_MARGINS)
+    assert tables.bench.shape == (len(fit.BENCH_MARGINS) + 1, TIERS)
+    assert tables.charge == pytest.approx(0.5)
+
+
+BOX, LOG = season()
+HISTORY = load_history(BOX, LOG)
+GAMES = sum(SEASON_GAMES)
+REGULATION = pl.RULES["NBA"].regulation_seconds
+LAST = Game("NBA", game_id(GAMES - 1), game_date(GAMES - 1), 2026, "AWY", "HOM")
+STAR_ID = player_id("HOM", 0)
+# Sums that forget nothing and lean on no prior: a rate read off them is the player's own.
+OWN = {
+    "half_life": dict.fromkeys(("usage", "seconds", "skill", "team"), 1e9),
+    "prior": dict.fromkeys((*PLAYER_RATES, *TEAM_RATES, "seconds"), 1e-9),
+    "stale": {"new_season": 0.0, "new_team": 0.0},
+    "home_edge": 0.02,
+}
+
+
+def own_league(history=HISTORY, **rates) -> League:
+    return League(
+        history=history,
+        tables=compile_tables(fitted_tables()),
+        rates=baselines(history) | OWN | rates,
+    )
+
+
+def test_a_teams_row_sums_everyone_in_the_box_and_a_player_has_one_only_in_the_gamelog():
+    first = BOX[BOX["game_id"] == game_id(0)]
+    home, away = first[first["team"] == "HOM"], first[first["team"] == "AWY"]
+    team = HISTORY.teams.set_index(["game_id", "team"]).loc[(game_id(0), "HOM")]
+
+    assert team["PTS"] == home["PTS"].sum()
+    assert team["plays"] == (home["FGA"] + home["TOV"] + home["trips"]).sum()
+    assert team["twos made"] == (home["FGM"] - home["FG3M"]).sum()
+    assert team["PTS allowed"] == away["PTS"].sum()
+    assert team["plays allowed"] == (away["FGA"] + away["TOV"] + away["trips"]).sum()
+    assert team["game plays"] == team["plays"] + team["plays allowed"]
+    assert team["paced seconds"] == pytest.approx(REGULATION)
+    assert team["opponent"] == "AWY" and team["home"]
+    # The man the gamelog never lists counts in his team's row and has none of his own.
+    assert home.loc[home["player"] == player_id("HOM", UNLISTED_SLOT), "seconds"].sum() > 0
+    assert len(HISTORY.players) == GAMES * 2 * len(LISTED_MINUTES)
+    assert player_id("HOM", UNLISTED_SLOT) not in set(HISTORY.players["player id"])
+    assert HISTORY.names[STAR_ID] == player_name("HOM", 0)
+    assert HISTORY.positions[STAR_ID] == POSITIONS[0]
+    assert HISTORY.players["game_date"].is_monotonic_increasing
+    assert (
+        HISTORY.teams["season"].tolist()
+        == [2025] * 2 * SEASON_GAMES[0] + [2026] * 2 * SEASON_GAMES[1]
+    )
+
+
+def test_a_game_reads_nothing_of_its_own_day_or_later():
+    game = Game("NBA", game_id(12), game_date(12), 2026, "AWY", "HOM")
+    roster = past_roster(HISTORY, game)
+    earlier = replace(
+        HISTORY,
+        players=HISTORY.players[HISTORY.players["game_date"] < game.date],
+        teams=HISTORY.teams[HISTORY.teams["game_date"] < game.date],
+    )
+
+    whole, cut = (
+        build_inputs(own_league(history, **baselines(HISTORY)), game, roster)
+        for history in (HISTORY, earlier)
+    )
+
+    for name in (
+        "usage",
+        "make",
+        "seconds",
+        "foul",
+        "pace",
+        "turnovers_forced",
+        "makes_allowed",
+    ):
+        assert np.array_equal(getattr(whole, name), getattr(cut, name)), name
+    later = build_inputs(own_league(), LAST, past_roster(HISTORY, LAST))
+    assert not np.array_equal(whole.usage, later.usage)
+
+
+# What the games' boxes and the lined games add to the tables the store's plays give.
+ADDED_TABLES = (*league.DRAWN_TABLES, "form_sd", "lead_pull", "usage_sd")
+PLAY_TABLES = {
+    name: table for name, table in fitted_tables().items() if name not in ADDED_TABLES
+} | {"half_pairs": np.array(50.0), "shot_weight": np.array(0.5)}
+# A report that names nobody of either team: its game still counts as one a capture reached.
+ELSEWHERE = [("BOS", "Somebody Else", "Out")]
+BOOKS = {"AWY": 110.0, "HOM": 114.0}
+
+
+def tip(number: int) -> pd.Timestamp:
+    """An evening tip in the east, naive UTC."""
+    return game_date(number) + pd.Timedelta(hours=24)
+
+
+def quotes(code: str, market: str, dates: set) -> pd.DataFrame:
+    """Two books an hour before each tip, and one that went on quoting into the game."""
+    rows = []
+    for number in range(GAMES):
+        if game_date(number) not in dates:
+            continue
+        for team, total in BOOKS.items():
+            rows += [
+                (
+                    game_date(number),
+                    team,
+                    "early",
+                    total - 1,
+                    tip(number) - pd.Timedelta(hours=1),
+                ),
+                (
+                    game_date(number),
+                    team,
+                    "late",
+                    total + 1,
+                    tip(number) - pd.Timedelta(minutes=5),
+                ),
+                (
+                    game_date(number),
+                    team,
+                    "late",
+                    130.0,
+                    tip(number) + pd.Timedelta(hours=1),
+                ),
+            ]
+    return pd.DataFrame(rows, columns=["game_date", "entity", "book", "ev", "observed_at"])
+
+
+def report(rows: list[tuple]) -> pd.DataFrame:
+    """An injury report as ``inputs.listed_statuses`` hands one back."""
+    listed = pd.DataFrame(rows, columns=REPORT_COLUMNS)
+    return listed.assign(name=listed["name"].map(remove_accents))
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    """The made-up league as the box's store, archive and captures hold it.
+
+    Returns:
+        ``stat_data`` (the ``Stats`` a refit reads), ``reports`` (the injury report by the
+        moment it is read at; ``ELSEWHERE`` at any other) and ``starts`` (each game's tip).
+    """
+    events = pd.DataFrame({"game_id": [*(game_id(n) for n in range(GAMES)), "elsewhere"]})
+    reports, starts = (
+        {},
+        pd.Series({game_id(number): tip(number) for number in range(GAMES)}),
+    )
+    (tmp_path / "nba").mkdir()
+    LOG.to_parquet(tmp_path / "nba" / "gamelog.parquet")
+    monkeypatch.setattr(usage, "read_box", lambda code: BOX)
+    monkeypatch.setattr(usage, "read_store", lambda code: (events, events.iloc[:1]))
+    monkeypatch.setattr(fit, "fit", lambda events, stints, usual, code: dict(PLAY_TABLES))
+    monkeypatch.setattr(league, "LEAGUES_DIR", tmp_path)
+    monkeypatch.setattr(league, "TABLE_PATH", tmp_path / "nba" / "sim_tables.json")
+    monkeypatch.setattr(weekly, "SIM_FITS_PATH", tmp_path / "sim_fits.parquet")
+    monkeypatch.setattr(league, "game_starts", lambda code, asked: starts)
+    monkeypatch.setattr(league, "Archive", lambda: SimpleNamespace(get_team_quotes=quotes))
+    monkeypatch.setattr(
+        league, "listed_statuses", lambda code, at: report(reports.get(at, ELSEWHERE))
+    )
+    monkeypatch.setattr(league, "BOOK_FIT_GAMES", 2)
+    monkeypatch.setattr(league, "CAPTURED_GAMES", 4)
+    monkeypatch.setattr(anchor, "PILOT_SIMS", 100)
+    # The made-up book stands some points off what the made-up league scores.
+    monkeypatch.setattr(league, "MAX_OWN_MISS", 30.0)
+    # A dozen random games part home from away by more than two pilots can be read at.
+    monkeypatch.setattr(anchor, "fit_edge", lambda pilots, gap: 0.02)
+    return SimpleNamespace(
+        stat_data=SimpleNamespace(gamelog=LOG, season="2025-26"),
+        reports=reports,
+        starts=starts,
+    )
+
+
+def held_table() -> dict:
+    return json.loads(league.TABLE_PATH.read_text())
+
+
+def hold(**fitted) -> None:
+    league.TABLE_PATH.write_text(json.dumps({"fitted": fitted}))
+
+
+@pytest.mark.slow
+def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
+    edge_fit, weight_fit, plays_fit, form_fit, pull_fit, lean_fit = (
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+    )
+    monkeypatch.setattr(fit, "fit", lambda *args: plays_fit.append(args) or dict(PLAY_TABLES))
+    monkeypatch.setattr(anchor, "fit_lean", lambda *args: lean_fit.append(args) or 0.19)
+    monkeypatch.setattr(anchor, "fit_edge", lambda *args: edge_fit.append(args) or 0.02)
+    monkeypatch.setattr(anchor, "fit_book_weight", lambda *args: weight_fit.append(args) or 0.75)
+    monkeypatch.setattr(anchor, "fit_form", lambda *args: form_fit.append(args) or 0.07)
+    # A pull that tells which form it was solved at.
+    monkeypatch.setattr(fit, "lead_pull", lambda *args: pull_fit.append(args) or args[-1] / 10)
+    monkeypatch.setattr(weekly, "git_sha", lambda: "abc1234")
+
+    league.refit(store.stat_data)
+    loaded = league.load(store.stat_data)
+
+    rates, table = loaded.rates, held_table()
+    assert rates["play_share"]["lead_hours"] == [0.0, 3.0, 8.0]
+    assert [shares["last_game"] for shares in rates["play_share"]["by_lead"]] == [[1.0] * TIERS] * 3
+    assert set(rates["half_life"]) == {"usage", "seconds", "skill", "team"}
+    assert rates["rate"]["pace"] == pytest.approx(
+        HISTORY.teams["game plays"].sum() / HISTORY.teams["paced seconds"].sum()
+    )
+    # The league tables are the store's, with the court-time ones the games' own.
+    assert set(table["plays"]) == {*PLAY_TABLES, *ADDED_TABLES}
+    assert table["plays"]["charge"] == PLAY_TABLES["charge"]
+    assert len(table["plays"]["minutes_stretch"]) == TIERS
+    assert loaded.tables.minutes_spread.shape == (TIERS,)
+    assert loaded.tables.pace_sd == pytest.approx(table["plays"]["pace_sd"])
+    assert plays_fit[0][2][STAR_ID] == pytest.approx(LISTED_MINUTES[0] * 60)
+    # Form's spread is read off the pilots, drawn at the start, beside how wide the lined
+    # games' points spread around the book's; the lead's pull is then solved at it.
+    start = league.FORM_START
+    (form_pilots, drawn_at, seen), points = (
+        form_fit[0],
+        HISTORY.teams.set_index("team")["PTS"],
+    )
+    assert drawn_at == start and loaded.tables.form_sd == pytest.approx(0.07)
+    assert "form_sd" not in rates
+    assert seen == pytest.approx(
+        np.mean([np.var(points[team] - BOOKS[team]) for team in ("AWY", "HOM")])
+    )
+    assert [args[1:] for args in pull_fit] == [(50.0, 0.5, start), (50.0, 0.5, 0.07)]
+    assert loaded.tables.lead_pull == pytest.approx(0.007)
+    # The pull is handed each lined game's halves: the home team's margin over the first
+    # two periods and over the last two, each less half the book's spread.
+    assert pull_fit[0][0] is pull_fit[1][0]
+    halves, early = pull_fit[0][0], BOX[BOX["period"] <= 2]
+    by_half = [frame.groupby(["game_id", "team"])["PTS"].sum() for frame in (early, BOX)]
+    first, both = (
+        points[(LAST.game_id, "HOM")] - points[(LAST.game_id, "AWY")] for points in by_half
+    )
+    spread = BOOKS["HOM"] - BOOKS["AWY"]
+    assert halves.index.tolist() == [game_id(number) for number in range(GAMES)]
+    assert halves.loc[LAST.game_id].to_dict() == {
+        "first": first - spread / 2,
+        "second": both - first - spread / 2,
+    }
+    # The home edge is read off pilots of the last lined games at no edge, beside how far
+    # the league's home teams outscored its away teams.
+    (pilots, gap), by_side = edge_fit[0], HISTORY.teams.groupby("home")["PTS"].mean()
+    assert rates["home_edge"] == 0.02 and len(pilots) == 2 and form_pilots is pilots
+    drawn = replace(loaded.tables, form_sd=start, lead_pull=start / 10, usage_sd=USAGE_START)
+    at_rest = replace(
+        build_inputs(loaded, LAST, past_roster(loaded.history, LAST)),
+        strength=np.zeros(2),
+        tables=drawn,
+    )
+    again = simulate(at_rest, anchor.PILOT_SIMS, key_rng(SEED, LAST.game_id))
+    assert np.array_equal(pilots[1].score, again.score)
+    assert gap == pytest.approx(np.log(by_side[True] / by_side[False]) / 2)
+    # Usage's spread is read off the same pilots, drawn at its start: each player's points
+    # over the simulated games he played, beside every lean drawn for his team there and
+    # his points in the game played.
+    ((units, usage_at),) = lean_fit
+    assert usage_at == USAGE_START and loaded.tables.usage_sd == pytest.approx(0.19)
+    assert table["plays"]["usage_sd"] == pytest.approx(0.19)
+    last, star = pilots[1], pilots[1].players.index(player_name("HOM", 0))
+    on, mates = last.played[:, star], last.side == last.side[star]
+    scored = HISTORY.players.set_index(["game_id", "player id"]).at[(LAST.game_id, STAR_ID), "PTS"]
+    assert any(
+        np.array_equal(value, last.box[on, star, pl.PTS])
+        and np.array_equal(leans, last.lean[on][:, mates])
+        and seen == scored
+        for value, leans, seen in units
+    )
+    # Every player of both games played and is read; each team's ``other`` slot stands for
+    # no one player, so tells nothing.
+    assert len(units) == sum(len(pilot.players) - 2 for pilot in pilots)
+    # The book weight on those pilots, each beside its closing totals and the points
+    # played, away then home.
+    (_, _, book, played), points = (
+        weight_fit[0],
+        HISTORY.teams.set_index(["game_id", "team"]),
+    )
+    assert rates["book_weight"] == 0.75
+    assert book.tolist() == [[BOOKS["AWY"], BOOKS["HOM"]]] * 2
+    assert played.tolist() == [
+        [
+            points.at[(game_id(number), "AWY"), "PTS"],
+            points.at[(game_id(number), "HOM"), "PTS"],
+        ]
+        for number in (GAMES - 2, GAMES - 1)
+    ]
+    inputs = build_inputs(loaded, LAST, past_roster(loaded.history, LAST))
+    assert inputs.strength.tolist() == [-0.02, 0.02]
+    assert (simulate(inputs, 50, np.random.default_rng(0)).score.sum(axis=1) > 0).all()
+    # Only the events of the games the history holds are read.
+    fitted = table["fitted"]
+    assert fitted["events"] == GAMES and fitted["through"] == f"{LAST.date:%Y-%m-%d}"
+    assert fitted["git_sha"] == "abc1234" and fitted["layout"] == league.TABLE_LAYOUT
+    record = pd.read_parquet(weekly.SIM_FITS_PATH)
+    assert set(record["league"]) == {"NBA"}
+    assert {
+        "half_life", "prior", "stale", "home_edge", "book_weight", "spread", "form_spread"
+    } <= set(record["setting"])  # fmt: skip
+
+
+def test_a_refit_is_due_without_a_table_and_each_week_that_brought_games(store):
+    monday = pd.Timestamp("2026-11-16")
+    assert monday.weekday() == league.REFIT_WEEKDAY
+    assert league.held_fit() is None
+    assert league.due(store.stat_data, monday) == "no table yet"
+
+    hold(
+        layout=league.TABLE_LAYOUT,
+        fitted_at="2026-11-15T23:00:00",
+        through="2026-11-09",
+    )
+    assert league.held_fit()["through"] == "2026-11-09"
+    assert league.due(store.stat_data, monday) == (
+        f"games through {LAST.date:%Y-%m-%d} have come in, its fit read to 2026-11-09"
+    )
+    hold(
+        layout=league.TABLE_LAYOUT,
+        fitted_at="2026-11-16T00:00:00",
+        through="2026-11-09",
+    )
+    assert league.due(store.stat_data, monday) is None
+    hold(
+        layout=league.TABLE_LAYOUT,
+        fitted_at="2026-11-15T23:00:00",
+        through=f"{LAST.date:%Y-%m-%d}",
+    )
+    assert league.due(store.stat_data, monday) is None
+    hold(
+        layout=league.TABLE_LAYOUT - 1,
+        fitted_at="2026-11-16T00:00:00",
+        through="2026-11-09",
+    )
+    assert "layout" in league.due(store.stat_data, monday)
+
+
+def test_a_games_closing_totals_are_each_books_last_quote_before_its_tip(store):
+    games = games_of(HISTORY.teams)
+
+    lines = league.closing_lines(games, store.starts)
+
+    assert lines.index.tolist() == [game.game_id for game in games]
+    assert lines.loc[LAST.game_id, ["away", "home"]].tolist() == [
+        BOOKS["AWY"],
+        BOOKS["HOM"],
+    ]
+    assert lines["home_win"].isna().all()
+    # With no stored start, every quote of its date counts: the one made in the game too.
+    unknown = store.starts.drop(LAST.game_id)
+    untimed = league.closing_lines(games, unknown)
+    assert untimed.at[LAST.game_id, "home"] == pytest.approx((BOOKS["HOM"] - 1 + 130) / 2)
+    assert untimed.at[game_id(0), "home"] == BOOKS["HOM"]
+
+
+def test_a_report_takes_the_gamelogs_team_codes_and_player_ids():
+    names = pd.Series({7: "Nikola Jokić", 8: "Jalen Brunson"})
+    history = SimpleNamespace(names=names)
+    report = pd.DataFrame(
+        [
+            ("NY", "Jalen Brunson", "Out"),
+            ("DEN", "Nikola Jokic", "Day-To-Day"),
+            ("GS", "A Rookie", "Out"),
+        ],
+        columns=REPORT_COLUMNS,
+    )
+
+    named = league.resolved(history, report)
+
+    assert named["team"].tolist() == ["NYK", "DEN", "GSW"]
+    assert named["player id"].tolist()[:2] == [8, 7] and np.isnan(named["player id"].iloc[2])
+    assert named["status"].tolist() == report["status"].tolist()
+
+
+def test_each_games_report_is_the_one_a_run_that_long_before_its_tip_read(store):
+    lead = pd.Timedelta(hours=3)
+    store.reports[tip(GAMES - 1) - lead] = [("HOM", player_name("HOM", 0), "Day-To-Day")]
+    store.reports[tip(GAMES - 1)] = [("HOM", player_name("HOM", 0), "Out")]
+    # The feed was down before one game, and another has no stored start.
+    store.reports[tip(2) - lead] = []
+    starts = store.starts.drop(game_id(3))
+    earlier = walk._before(
+        HISTORY,
+        HISTORY.players["game_date"] < game_date(GAMES - 1) + pd.Timedelta(days=1),
+    )
+
+    reports, reported = league.captured_reports(earlier, starts, lead)
+
+    assert reported == [game_id(n) for n in range(GAMES) if n not in (2, 3)]
+    assert reports.columns.tolist() == ["game_id", "team", "player id", "status"]
+    named = reports.dropna(subset="player id").to_dict("records")
+    assert named == [
+        {
+            "game_id": LAST.game_id,
+            "team": "HOM",
+            "player id": STAR_ID,
+            "status": "Day-To-Day",
+        }
+    ]
+    # A history cut at a date reads no report of a later game.
+    cut = walk._before(HISTORY, HISTORY.players["game_date"] < game_date(4))
+    _, before = league.captured_reports(cut, starts, lead)
+    assert before == [game_id(0), game_id(1)]
+    none, nothing = league.captured_reports(cut, starts.iloc[:0], lead)
+    assert none.empty and none.columns.tolist() == [
+        "game_id",
+        "team",
+        "player id",
+        "status",
+    ]
+    assert nothing == []
+
+
+def test_a_history_row_under_underdogs_own_code_for_a_team_names_the_schedules_game():
+    night = pd.Timestamp("2026-12-10")
+    games = [
+        Game("NBA", "clippers", night, 2026, "LAC", "LAL"),
+        Game("NBA", "cup", night, 2026, "NYK", "SAS"),
+    ]
+    teams = ["LA", "LAL", "LAC", "NY", "SA", "NYK"]
+    offers = pd.DataFrame({"Date": "2026-12-10", "Team": teams})
+
+    named = named_games(games, offers, BOARD_TEAMS["NBA"])
+
+    assert named.tolist() == ["clippers"] * 3 + ["cup"] * 3
+
+
+def _parsed(payload: dict | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    log = feed_gamelog()
+    return pbp.parse(
+        payload or feed_payload(), log[log["GAME_ID"] == FEED_GAME], pbp.team_names(log)
+    )
+
+
+def _refusal(payload: dict | None = None, log: pd.DataFrame | None = None) -> str | None:
+    """Why the hand-built game, parsed against ``log``, is refused; None where it is kept."""
+    log = feed_gamelog() if log is None else log
+    played = log[log["GAME_ID"] == FEED_GAME]
+    events, stints = pbp.parse(payload or feed_payload(), played, pbp.team_names(log))
+    return pbp.reconcile(events, stints, played)
+
+
+@pytest.fixture
+def leagues(tmp_path, monkeypatch):
+    """Both stores land under ``tmp_path``, and a failed step is recorded there too."""
+    monkeypatch.setattr(usage, "LEAGUES_DIR", tmp_path)
+    monkeypatch.setattr(pair_links, "LEAGUES_DIR", tmp_path)
+    monkeypatch.setattr(failures, "SIM_FAILURES_PATH", tmp_path / "sim_failures.parquet")
+    return tmp_path
+
+
+@pytest.fixture
+def site(monkeypatch) -> SimpleNamespace:
+    """stats.nba.com stood in: ``answers`` by game, ``asked`` in order. Each request takes a
+    second of the clock ``pair_links`` reads its budget off.
+    """
+    site = SimpleNamespace(answers={}, asked=[], now=0.0)
+
+    def fetch(endpoint_cls, **params):
+        assert endpoint_cls is playbyplayv3.PlayByPlayV3
+        site.asked.append(params["game_id"])
+        site.now += 1.0
+        return SimpleNamespace(get_dict=lambda: site.answers[params["game_id"]])
+
+    monkeypatch.setattr(nba_client, "fetch", fetch)
+    monkeypatch.setattr(pair_links, "monotonic", lambda: site.now)
+    return site
+
+
+def _loaded(gamelog: pd.DataFrame) -> dict[str, StatsNBA]:
+    """Reflect's stats for the NBA: its ``Stats`` with ``gamelog`` loaded."""
+    stats = StatsNBA()
+    stats.gamelog = gamelog
+    return {"NBA": stats}
+
+
+def test_five_of_each_team_are_on_court_at_every_moment():
+    """A regulation period is twelve minutes and an overtime five. Gordon starts the second
+    period and is known only by leaving it; Jabari Brown's technical from the bench in it puts
+    him on no court; and Porter, who starts the overtime and is known only by leaving it, is
+    not put back on by the foul the feed lists after he has gone.
+    """
+    _, stints = _parsed()
+
+    assert stints.dtypes.astype(str).to_dict() == pbp.STINT_DTYPES
+    for (period, team), spells in stints.groupby(["period", "team"]):
+        clocks = sorted({*spells["start_left"], *spells["end_left"]}, reverse=True)
+        assert (clocks[0], clocks[-1]) == (300.0 if period == 5 else 720.0, 0.0)
+        for start, end in pairwise(clocks):
+            on = spells[(spells["start_left"] >= start) & (spells["end_left"] <= end)]
+            assert len(on) == 5, (period, team, start, end)
+    spell = stints.set_index(["player", "period"])[["start_left", "end_left"]]
+    assert spell.loc[(GORDON, 2)].tolist() == [720.0, 360.0]
+    assert spell.loc[(WATSON, 2)].tolist() == [360.0, 0.0]
+    assert spell.loc[(PRITCHARD, 1)].tolist() == [240.0, 0.0]
+    assert spell.loc[(KORNET, 1)].tolist() == [30.0, 0.0]
+    assert spell.loc[(PORTER, 5)].tolist() == [300.0, 60.0]
+    assert (JABARI, 2) not in spell.index
+
+
+def test_a_game_is_kept_when_it_sums_to_the_gamelog_or_misses_a_stat_by_one():
+    """The league corrects a box score after the feed is final: Gordon's rebound may have
+    become nobody's, and an assist of Tatum's been added.
+    """
+    corrected = feed_gamelog()
+    corrected.loc[corrected["PLAYER_ID"] == GORDON, "DREB"] = 0
+    corrected.loc[corrected["PLAYER_ID"] == TATUM, "AST"] = 2
+
+    assert _refusal() is None
+    assert _refusal(log=corrected) is None
+
+
+def test_a_game_that_misses_a_stat_by_two_is_refused():
+    """Two of a player's assists gone is no correction: the parse lost them. A gamelog row of
+    someone the feed never shows is held to its stats all the same.
+    """
+    two_off = feed_gamelog()
+    two_off.loc[two_off["PLAYER_ID"] == TATUM, "AST"] = 3
+    unseen = pd.concat([feed_gamelog(), feed_log_rows(FEED_GAME, FEED_DAY, {HAWKINS: {"PTS": 2}})])
+
+    assert _refusal(log=two_off) == (
+        f"AST of player {TATUM} is 1 in the play-by-play and 3 in the gamelog"
+    )
+    assert _refusal(log=unseen) == (
+        f"PTS of player {HAWKINS} is 0 in the play-by-play and 2 in the gamelog"
+    )
+
+
+def test_update_appends_a_game_and_passes_over_one_the_store_holds(leagues):
+    log = feed_gamelog(("0022500590", "2026-01-13"))
+    quiet = ("0022500590", quiet_payload("0022500590"))
+
+    assert usage.update("NBA", [quiet], log) == 1
+    assert usage.update("NBA", [(FEED_GAME, feed_payload()), quiet], log) == 1
+    files = [leagues / "nba" / f"pbp_{name}.parquet" for name in ("events", "stints", "box")]
+    written = [path.stat().st_mtime_ns for path in files]
+    assert usage.update("NBA", [(FEED_GAME, feed_payload()), quiet], log) == 0
+
+    events, stints = usage.read_store("NBA")
+    box = usage.read_box("NBA")
+    parsed_events, parsed_stints = _parsed()
+    assert events["game_id"].value_counts().to_dict() == {
+        FEED_GAME: 61,
+        "0022500590": 3,
+    }
+    pd.testing.assert_frame_equal(
+        events[events["game_id"] == FEED_GAME].reset_index(drop=True), parsed_events
+    )
+    pd.testing.assert_frame_equal(
+        stints[stints["game_id"] == FEED_GAME].reset_index(drop=True), parsed_stints
+    )
+    assert stints.loc[stints["game_id"] == "0022500590", "player"].tolist() == [KORNET]
+    pd.testing.assert_frame_equal(
+        box[box["game_id"] == FEED_GAME].reset_index(drop=True),
+        pbp.box(parsed_events, parsed_stints),
+    )
+    assert box.loc[box["game_id"] == "0022500590", ["player", "seconds"]].to_numpy().tolist() == [
+        [KORNET, 720.0]
+    ]
+    assert [path.stat().st_mtime_ns for path in files] == written
+    assert usage.lacking("NBA", [FEED_GAME, "0022500590", "0022500777"]) == {"0022500777"}
+    assert not (leagues / "nba" / "pbp_refused.parquet").exists()
+
+
+def test_a_refused_game_is_logged_and_tried_again_until_it_has_failed_three_times(leagues, caplog):
+    """The gamelog credits Tatum two assists the feed never shows. The store keeps the game it
+    could reconcile, asks for the other on two more nights, and then no longer.
+    """
+    log = feed_gamelog(("0022500590", "2026-01-13"))
+    log.loc[log["PLAYER_ID"] == TATUM, "AST"] = 3
+    payloads = [
+        (FEED_GAME, feed_payload()),
+        ("0022500590", quiet_payload("0022500590")),
+    ]
+
+    with caplog.at_level(logging.WARNING, logger="log"):
+        assert usage.update("NBA", payloads, log) == 1
+    assert f"NBA play-by-play of game {FEED_GAME} not stored: AST of player {TATUM}" in caplog.text
+    assert set(usage.read_store("NBA")[0]["game_id"]) == {"0022500590"}
+    assert usage.lacking("NBA", [FEED_GAME, "0022500590"]) == {FEED_GAME}
+
+    assert usage.update("NBA", payloads, log) == 0
+    assert usage.lacking("NBA", [FEED_GAME]) == {FEED_GAME}
+    assert usage.update("NBA", payloads, log) == 0
+    assert usage.lacking("NBA", [FEED_GAME]) == set()
+    refused = pd.read_parquet(leagues / "nba" / "pbp_refused.parquet")
+    assert refused["game_id"].tolist() == [FEED_GAME] * usage.MAX_TRIES
+    assert refused["reason"].str.startswith("AST of player").all()
+
+
+def test_one_fetch_feeds_the_links_and_the_simulations_store(leagues, site):
+    """The link store already holds the older game and the simulation's holds neither: each
+    game is asked for once, the older one's payload goes to the simulation's store alone, and
+    a second run asks for nothing.
+    """
+    older = "0022500590"
+    site.answers = {FEED_GAME: feed_payload(), older: quiet_payload(older)}
+    stats = _loaded(feed_gamelog((older, "2026-01-13")))
+    path = leagues / "nba" / "pair_links.parquet"
+    path.parent.mkdir()
+    pair_links._store_rows(older, "2026-01-13", []).to_parquet(path)
+
+    assert pair_links.update(stats) == 1
+    assert pair_links.update(stats) == 0
+
+    assert site.asked == [FEED_GAME, older]
+    links = pd.read_parquet(path)
+    assert links["game_id"].value_counts().to_dict() == {FEED_GAME: 6, older: 1}
+    passes = links[links["game_id"] == FEED_GAME]
+    assert set(zip(passes["one"], passes["two"], passes["links"], strict=True)) == {
+        (str(JAYLEN), str(TATUM), 1.0),
+        (str(JOKIC), str(BRAUN), 1.0),
+        (str(PORZINGIS), str(JABARI), 1.0),
+        (str(MURRAY), str(JOKIC), 1.0),
+        (str(TATUM), str(PORZINGIS), 1.0),
+        (str(WHITE), str(JABARI), 1.0),
+    }
+    events, _ = usage.read_store("NBA")
+    assert events["game_id"].value_counts().to_dict() == {FEED_GAME: 61, older: 3}
+    assert set(usage.read_box("NBA")["game_id"]) == {FEED_GAME, older}
+
+
+def test_a_failure_in_the_simulations_store_costs_the_links_nothing(leagues, site, monkeypatch):
+    """The links are written first, and the store's step runs behind the simulation's
+    bulkhead: its failure is recorded for the health check and the night goes on.
+    """
+
+    def update(league, payloads, gamelog):
+        raise KeyError("clock")
+
+    monkeypatch.setattr(usage, "update", update)
+    site.answers = {FEED_GAME: feed_payload()}
+    log = feed_gamelog()
+
+    assert pair_links.update(_loaded(log[log["GAME_ID"] == FEED_GAME])) == 1
+
+    assert len(pd.read_parquet(leagues / "nba" / "pair_links.parquet")) == 6
+    failed = failures.recorded()
+    assert failed[["league", "step", "kind"]].to_numpy().tolist() == [["NBA", "update", "KeyError"]]
+
+
+@pytest.fixture
+def saved(tmp_path, leagues, monkeypatch):
+    """A directory holding the hand-built game's payload as the raw fixture stores one, and a
+    gamelog that lists an older game with no file there.
+    """
+    directory = tmp_path / "pbp_v3"
+    directory.mkdir()
+    (directory / f"{FEED_GAME}.json.gz").write_bytes(
+        gzip.compress(json.dumps(feed_payload()).encode())
+    )
+    log = feed_gamelog(("0022500590", "2026-01-13"))
+    monkeypatch.setattr(backfill_play_by_play, "read_gamelog", lambda league: {"gamelog": log})
+    return directory
+
+
+def test_the_backfill_reads_saved_payloads_and_asks_the_network_for_nothing(saved, site):
+    result = CliRunner().invoke(backfill_play_by_play.main, ["--from-files", str(saved)])
+
+    assert result.exit_code == 0, result.output
+    assert "games stored: 1 of 1 read" in result.output
+    assert site.asked == []
+    assert set(usage.read_store("NBA")[0]["game_id"]) == {FEED_GAME}
+    assert not (saved.parent / "nba" / "pair_links.parquet").exists()

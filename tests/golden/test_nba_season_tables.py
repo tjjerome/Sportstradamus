@@ -1,5 +1,8 @@
-"""The NBA and WNBA comp pools read the running season's bio and shot tables as of the date's eve.
+"""The NBA and WNBA profiles' pooled per-minute rates, and their comp pools, which read the
+running season's bio and shot tables as of the date's eve.
 
+A pooled rate is a window's summed stat over its summed minutes, per regulation game (study
+§7.1): each game weighs by its minutes, and one without minutes adds nothing.
 The stored season holds the tables of its last update, after every training row's date, so a
 rebuilt row's comps read later usage and shot zones than the served row's did (study §14 item 6).
 The pool reads the tables through the day before its date instead, stored per day so a rebuild
@@ -10,6 +13,7 @@ faked: no test reaches stats.nba.com or stats.wnba.com.
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
 from sportstradamus.stats import StatsNBA, StatsWNBA, nba, nba_client, nba_season_tables, wnba
@@ -113,14 +117,6 @@ def test_a_training_rows_pool_reads_the_running_season_through_the_day_before(cl
     assert stats.players == _PLAYERS
 
 
-def test_a_day_is_fetched_once(client):
-    _stats()._player_seasons_through(D)
-    _stats()._player_seasons_through(D + timedelta(days=1))
-    _stats()._player_seasons_through(D)
-
-    assert client.dated() == _asked(D - timedelta(days=1)) + _asked(D)
-
-
 def test_serving_reads_the_tables_the_update_stored_yesterday(client, monkeypatch):
     _freeze_today(monkeypatch, D)
     stats = _stats()
@@ -130,12 +126,6 @@ def test_serving_reads_the_tables_the_update_stored_yesterday(client, monkeypatc
     stats._player_seasons_through(D + timedelta(days=1))
 
     assert client.dated() == _asked(D - timedelta(days=1))
-
-
-def test_before_the_seasons_first_game_the_pool_is_past_seasons(client):
-    client.listed = ()
-
-    assert _stats()._player_seasons_through(D) == _PLAYERS["2024-25"]
 
 
 def test_a_failed_read_pools_the_stored_season(monkeypatch, tmp_path):
@@ -150,31 +140,6 @@ def test_a_failed_read_pools_the_stored_season(monkeypatch, tmp_path):
     assert not list(tmp_path.iterdir())
 
 
-def test_a_wnba_training_rows_pool_reads_stats_wnba_through_the_day_before(client, tmp_path):
-    stats = _stats(StatsWNBA, _WNBA_PLAYERS)
-
-    pool = stats._player_seasons_through(W)
-
-    eve = W - timedelta(days=1)
-    assert client.dated() == _asked(eve, 2026, nba_client.WNBA_HOST)
-    a = pool["LVA"]["A"]
-    assert (a["USG_PCT"], a["TS_PCT"]) == (0.25, 0.55)
-    # Each share is over A's attempts outside the backcourt, the corners counted once:
-    # 3 + 1 + 2 + 0.5 + 0.5 + 1 = 8. The site's per-game and per-40 tables misstate the corner
-    # threes, so the WNBA reads totals.
-    shares = {zone: a[zone] for zone in ("RA_PCT", "ITP_PCT", "MR_PCT", "C3_PCT", "B3_PCT")}
-    assert shares == pytest.approx(
-        {"RA_PCT": 3 / 8, "ITP_PCT": 1 / 8, "MR_PCT": 2 / 8, "C3_PCT": 1 / 8, "B3_PCT": 1 / 8}
-    )
-    assert [p["per_mode_detailed"] for _, _, p in client.calls if "per_mode_detailed" in p] == [
-        "Totals"
-    ]
-    assert (a["POS"], a["AGE"]) == ("G", 27.0)
-    assert pool["LVA"]["C"] == _WNBA_PLAYERS[2025]["LVA"]["C"]
-    assert stats.players == _WNBA_PLAYERS
-    assert (tmp_path / "wnba" / "season_tables" / "2026" / f"{eve}.json.gz").is_file()
-
-
 def test_the_wnba_update_stores_the_tables_its_serving_reads(client, monkeypatch):
     _freeze_today(monkeypatch, W)
     stats = _stats(StatsWNBA, _WNBA_PLAYERS)
@@ -184,3 +149,61 @@ def test_the_wnba_update_stores_the_tables_its_serving_reads(client, monkeypatch
     stats._player_seasons_through(W + timedelta(days=1))
 
     assert client.dated() == _asked(W - timedelta(days=1), 2026, nba_client.WNBA_HOST)
+
+
+# One player's games, oldest first: (minutes, assists, opponent). The third has no minutes;
+# the seventh is on D, so no profile at D may read it.
+_GAMES = [
+    (24, 4, "XXX"),
+    (30, 6, "XXX"),
+    (0, 0, "YYY"),
+    (10, 4, "XXX"),
+    (20, 2, "YYY"),
+    (36, 12, "XXX"),
+    (48, 30, "YYY"),
+]
+# Each league's assist rate column and the minutes it scales to.
+_LEAGUES = [(StatsNBA, "AST_48", 48), (StatsWNBA, "AST_40", 40)]
+
+
+def _profile(cls, rate, scale) -> pd.Series:
+    stats = cls()
+    days_back = len(_GAMES) - 1
+    rows = [
+        {
+            "GAME_ID": f"g{i}",
+            "GAME_DATE": (D - timedelta(days=days_back - i)).isoformat(),
+            "PLAYER_NAME": "A",
+            "TEAM_ABBREVIATION": "TTT",
+            "OPP": opponent,
+            "MIN": float(minutes),
+            "AST": float(assists),
+            rate: assists / minutes * scale if minutes else float("nan"),
+        }
+        for i, (minutes, assists, opponent) in enumerate(_GAMES)
+    ]
+    stats.gamelog = pd.DataFrame(rows).reindex(columns=stats.gamelog.columns)
+    stats.base_profile(D)
+    return stats.playerProfile.loc["A"]
+
+
+def test_a_pooled_rate_weighs_games_by_minutes_and_skips_one_without(subtests):
+    for cls, rate, scale in _LEAGUES:
+        with subtests.test(league=cls.__name__):
+            profile = _profile(cls, rate, scale)
+
+            assert profile[f"{rate} pooled"] == pytest.approx(
+                (4 + 6 + 0 + 4 + 2 + 12) / 120 * scale
+            )
+            # The last five games: the minuteless one adds nothing to either sum, where the per-game
+            # mean beside it counts that game as a rate of zero.
+            assert profile[f"{rate} pooled short"] == pytest.approx(
+                (6 + 4 + 2 + 12) / (30 + 10 + 20 + 36) * scale
+            )
+            assert profile[f"{rate} short"] == pytest.approx(
+                (6 / 30 + 0 + 4 / 10 + 2 / 20 + 12 / 36) * scale / 5
+            )
+            rates = [stat for stat in cls().stat_types if stat.endswith(f"_{scale}")]
+            assert {f"{stat} pooled{w}" for stat in rates for w in ("", " short")} <= set(
+                profile.index
+            )

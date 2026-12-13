@@ -1,9 +1,10 @@
-"""A made-up basketball matchup at about the league's rates, and a made-up league's games."""
+"""A made-up basketball matchup at about the league's rates, a made-up league's games, and two
+hand-built games of play-by-play: one in the feed's shape, one as the store holds its events."""
 
 import numpy as np
 import pandas as pd
 
-from sportstradamus.simulation.basketball import pbp
+from sportstradamus.simulation.basketball import fit, pbp
 from sportstradamus.simulation.basketball import plays as pl
 from sportstradamus.simulation.basketball.inputs import BasketballInputs
 from sportstradamus.simulation.basketball.tables import compile_tables
@@ -12,11 +13,9 @@ from sportstradamus.simulation.basketball.tables import compile_tables
 MINUTES = np.array([34.0, 34, 34, 34, 34, 22, 18, 14, 10, 4])
 TEAM_SIZE = len(MINUTES)
 STAR, SIXTH, DEEP, OTHER = 0, 5, 8, TEAM_SIZE - 1
-# Each slot's position: the two reserves of one tier, ``COVER`` at the star's and ``APART``
-# at another starter's.
+# Each slot's position: the two reserves of one tier, one at the star's and one at another
+# starter's.
 SPOT = np.array([0, 1, 2, 3, 4, 0, 1, 0, 4, 5])
-APART, COVER = 6, 7
-HOME_STAR = TEAM_SIZE
 TIERS = 6
 TIER = np.searchsorted([5, 12, 20, 28, 34], MINUTES, side="right")
 
@@ -202,3 +201,361 @@ def season(seed: int = 0) -> tuple[pd.DataFrame, pd.DataFrame]:
             )
     box = pd.concat(box, ignore_index=True).astype(pbp.BOX_DTYPES)
     return box[list(pbp.BOX_DTYPES)], pd.concat(log, ignore_index=True)
+
+
+# One hand-built game in the play-by-play feed's shape, carrying every rule of the parse:
+# Boston at home to Denver over two periods and an overtime, 14-8.
+FEED_GAME, FEED_DAY = "0022500601", "2026-01-15"
+_TEAMS = {"BOS": (1610612738, "h"), "DEN": (1610612743, "v"), "NOP": (1610612740, "v")}
+# The feed's code for New Orleans is not the gamelog's.
+_GAMELOG_CODES = {"NOP": "NO"}
+TATUM, JAYLEN, WHITE, HOLIDAY, PORZINGIS, JABARI, PRITCHARD, KORNET = range(11, 19)
+JOKIC, MURRAY, GORDON, BRAUN, PORTER, WATSON, STRAWTHER = range(21, 28)
+MURPHY, ALVARADO, HAWKINS = range(31, 34)
+# A Strawther who left Denver before the game: the gamelog knows him from another night.
+_NAMESAKE = 28
+_COACH = 999
+# Each player's team, the feed's ``playerName`` and the gamelog's ``PLAYER_NAME``: the feed
+# keeps an accent and a suffix the gamelog drops, and calls both of Boston's Browns "Brown".
+_PLAYERS = {
+    TATUM: ("BOS", "Tatum", "Jayson Tatum"),
+    JAYLEN: ("BOS", "Brown", "Jaylen Brown"),
+    WHITE: ("BOS", "White", "Derrick White"),
+    HOLIDAY: ("BOS", "Holiday", "Jrue Holiday"),
+    PORZINGIS: ("BOS", "Porziņģis", "Kristaps Porzingis"),
+    JABARI: ("BOS", "Brown", "Jabari Brown"),
+    PRITCHARD: ("BOS", "Pritchard", "Payton Pritchard"),
+    KORNET: ("BOS", "Kornet", "Luke Kornet"),
+    JOKIC: ("DEN", "Jokić", "Nikola Jokic"),
+    MURRAY: ("DEN", "Murray", "Jamal Murray"),
+    GORDON: ("DEN", "Gordon", "Aaron Gordon"),
+    BRAUN: ("DEN", "Braun", "Christian Braun"),
+    PORTER: ("DEN", "Porter Jr.", "Michael Porter"),
+    WATSON: ("DEN", "Watson", "Peyton Watson"),
+    STRAWTHER: ("DEN", "Strawther", "Julian Strawther"),
+    _NAMESAKE: ("DEN", "Strawther", "Jordan Strawther"),
+    MURPHY: ("NOP", "Murphy III", "Trey Murphy"),
+    ALVARADO: ("NOP", "Alvarado", "Jose Alvarado"),
+    HAWKINS: ("NOP", "Hawkins", "Jordan Hawkins"),
+}
+# What the game's actions sum to, by player; a stat not listed is 0. Kornet plays its last
+# thirty seconds of the first period and nothing else, so the gamelog has no row of his.
+_BOX = {
+    TATUM: {"PTS": 5, "FGM": 2, "FGA": 3, "FG3M": 1, "FG3A": 1, "AST": 1, "TOV": 1},
+    JAYLEN: {"FGA": 1, "FG3A": 1, "OREB": 1, "DREB": 1, "AST": 1, "STL": 1, "TOV": 1, "PF": 1},
+    WHITE: {"PTS": 2, "FGA": 1, "FTM": 2, "FTA": 2, "AST": 1, "PF": 1},
+    HOLIDAY: {"FGA": 1, "FG3A": 1, "DREB": 1, "PF": 1},
+    PORZINGIS: {"PTS": 2, "FGM": 1, "FGA": 1, "AST": 1, "BLK": 1},
+    JABARI: {"PTS": 5, "FGM": 2, "FGA": 2, "FG3M": 1, "FG3A": 1},
+    PRITCHARD: {},
+    JOKIC: {"PTS": 4, "FGM": 2, "FGA": 3, "AST": 1},
+    MURRAY: {"PTS": 1, "FGA": 2, "FG3A": 2, "FTM": 1, "FTA": 1, "AST": 1, "STL": 1, "TOV": 1},
+    GORDON: {"FGA": 1, "DREB": 1},
+    BRAUN: {"PTS": 2, "FGM": 1, "FGA": 1, "TOV": 1, "PF": 1},
+    PORTER: {"PTS": 1, "FTM": 1, "FTA": 2, "DREB": 1, "PF": 1},
+    WATSON: {"DREB": 1, "BLK": 1},
+    STRAWTHER: {},
+}
+
+
+def _action(period, clock, who, kind, text, sub="", value=0, score=("", ""), **overrides) -> dict:
+    """A ``PlayByPlayV3`` action, trimmed to the keys the parse reads.
+
+    ``who`` is a player's id, a tricode for a team's own action (the feed writes the team's
+    id as the person, and no team), or None for an action of nobody's.
+    """
+    minutes, seconds = clock.split(":")
+    team = _PLAYERS[who][0] if who in _PLAYERS else who
+    team_id, side = _TEAMS.get(team, (0, ""))
+    return {
+        "period": period,
+        "clock": f"PT{int(minutes):02d}M{float(seconds):05.2f}S",
+        "teamId": team_id if who in _PLAYERS else 0,
+        "teamTricode": team if who in _PLAYERS else "",
+        "personId": who if who in _PLAYERS else team_id,
+        "playerName": _PLAYERS[who][1] if who in _PLAYERS else "",
+        "location": side,
+        "actionType": kind,
+        "subType": sub,
+        "description": text,
+        "shotValue": value,
+        "scoreHome": str(score[0]),
+        "scoreAway": str(score[1]),
+    } | overrides
+
+
+def _first_period() -> list[dict]:
+    return [
+        _action(1, "12:00", None, "period", "Start of 1st Period", "start", score=(0, 0)),
+        _action(1, "12:00", PORZINGIS, "Jump Ball", "Jump Ball Porzingis vs. Jokic"),
+        _action(
+            1, "11:40", TATUM, "Made Shot", "Tatum 26' 3PT Jump Shot (3 PTS) (Jay. Brown 1 AST)",
+            "Jump Shot", 3, (3, 0),
+        ),
+        _action(1, "11:20", JOKIC, "Missed Shot", "MISS Jokic 5' Hook Shot", "Hook Shot", 2),
+        _action(1, "11:20", PORZINGIS, "", "Porzingis BLOCK (1 BLK)"),
+        _action(1, "11:18", "DEN", "Rebound", "Nuggets Rebound", "Unknown"),
+        _action(1, "11:05", MURRAY, "Turnover", "Murray Bad Pass Turnover (P1.T1)", "Bad Pass"),
+        _action(1, "11:05", JAYLEN, "", "Brown STEAL (1 STL)"),
+        _action(1, "10:50", HOLIDAY, "Missed Shot", "MISS Holiday 25' 3PT Jump Shot", value=3),
+        _action(1, "10:48", GORDON, "Rebound", "Gordon REBOUND (Off:0 Def:1)", "Unknown"),
+        _action(
+            1, "10:30", BRAUN, "Made Shot", "Braun 2' Cutting Layup Shot (2 PTS) (Jokic 1 AST)",
+            "Cutting Layup Shot", 2, (3, 2),
+        ),
+        _action(1, "10:10", WHITE, "Foul", "White S.FOUL (P1.T1)", "Shooting"),
+        _action(
+            1, "10:10", PORTER, "Free Throw", "MISS Porter Jr. Free Throw 1 of 2",
+            "Free Throw 1 of 2",
+        ),
+        _action(1, "10:10", "DEN", "Rebound", "Nuggets Rebound", "Normal Rebound"),
+        _action(
+            1, "10:10", PORTER, "Free Throw", "Porter Jr. Free Throw 2 of 2 (1 PTS)",
+            "Free Throw 2 of 2", score=(3, 3),
+        ),
+        _action(1, "9:00", TATUM, "Substitution", "SUB: Jab. Brown FOR Tatum"),
+        _action(
+            1, "8:30", JABARI, "Made Shot", "Brown 2' Layup Shot (2 PTS) (Porzingis 1 AST)",
+            "Layup Shot", 2, (5, 3),
+        ),
+        _action(1, "8:00", None, "Foul", "Joe Mazzulla Foul:T.FOUL", "Technical", personId=_COACH),
+        _action(1, "8:00", None, "Instant Replay", "Instant Replay", "Support Ruling"),
+        _action(
+            1, "8:00", MURRAY, "Free Throw", "Murray Free Throw Technical (1 PTS)",
+            "Free Throw Technical", score=(5, 4),
+        ),
+        _action(1, "6:00", GORDON, "Substitution", "SUB: Watson FOR Gordon"),
+        _action(1, "4:00", HOLIDAY, "Substitution", "SUB: Pritchard FOR Holiday"),
+        _action(1, "0:30", PORZINGIS, "Substitution", "SUB: Kornet FOR Porzingis"),
+        _action(1, "0:00.7", None, "Heave", "CELTICS Heave", "Team Field Goal Attempt", location="h"),
+        _action(1, "0:00.7", None, "", "Watson BLOCK (1 BLK)", location="v"),
+        _action(1, "0:00", "BOS", "Rebound", "CELTICS Rebound", "Unknown"),
+        _action(1, "0:00", None, "period", "End of 1st Period", "end"),
+    ]  # fmt: skip
+
+
+def _second_period() -> list[dict]:
+    return [
+        _action(2, "12:00", None, "period", "Start of 2nd Period", "start"),
+        _action(
+            2, "11:30", TATUM, "Made Shot", "Tatum 8' Driving Layup Shot (5 PTS)", value=2,
+            score=(7, 4),
+        ),
+        _action(
+            2, "11:00", JOKIC, "Made Shot", "Jokic 3' Hook Shot (2 PTS) (Murray 1 AST)", value=2,
+            score=(7, 6),
+        ),
+        _action(2, "10:40", WHITE, "Missed Shot", "MISS White 12' Pullup Jump Shot", value=2),
+        _action(2, "10:38", JAYLEN, "Rebound", "Brown REBOUND (Off:1 Def:1)", "Unknown"),
+        _action(2, "10:30", JAYLEN, "Missed Shot", "MISS Brown 24' 3PT Jump Shot", value=3),
+        _action(2, "10:28", PORTER, "Rebound", "Porter Jr. REBOUND (Off:0 Def:1)", "Unknown"),
+        _action(2, "10:00", BRAUN, "Turnover", "Braun Traveling Turnover (P1.T2)", "Traveling"),
+        _action(2, "9:30", HOLIDAY, "Foul", "Holiday P.FOUL (P1.T1)", "Personal"),
+        _action(
+            2, "9:00", PORZINGIS, "Made Shot", "Porzingis 1' Dunk Shot (2 PTS) (Tatum 1 AST)",
+            value=2, score=(9, 6),
+        ),
+        _action(2, "8:00", JABARI, "Foul", "Brown T.FOUL (P1.T3)", "Technical", location=""),
+        _action(2, "7:00", BRAUN, "Foul", "Braun Defense 3 Second (P1.T2)", "Defense 3 Second"),
+        _action(2, "6:00", GORDON, "Substitution", "SUB: Watson FOR Gordon"),
+        _action(2, "5:40", TATUM, "Missed Shot", "MISS Tatum 15' Fadeaway Jump Shot", value=2),
+        _action(2, "5:38", WATSON, "Rebound", "Watson REBOUND (Off:0 Def:1)", "Unknown"),
+        _action(2, "5:10", MURRAY, "Missed Shot", "MISS Murray 27' 3PT Jump Shot", value=3),
+        _action(2, "5:08", JAYLEN, "Rebound", "Brown REBOUND (Off:1 Def:1)", "Unknown"),
+        _action(2, "0:00", None, "period", "End of 2nd Period", "end"),
+    ]  # fmt: skip
+
+
+def _overtime() -> list[dict]:
+    return [
+        _action(5, "5:00", None, "period", "Start of 1st OT", "start"),
+        _action(
+            5, "4:40", JABARI, "Made Shot", "Brown 25' 3PT Jump Shot (5 PTS) (White 1 AST)",
+            value=3, score=(12, 6),
+        ),
+        _action(5, "4:20", GORDON, "Missed Shot", "MISS Gordon 4' Layup", value=2),
+        _action(5, "4:18", HOLIDAY, "Rebound", "Holiday REBOUND (Off:0 Def:1)", "Unknown"),
+        _action(5, "4:00", TATUM, "Turnover", "Tatum Lost Ball Turnover (P1.T1)", "Lost Ball"),
+        _action(5, "4:00", MURRAY, "", "Murray STEAL (1 STL)"),
+        _action(5, "3:40", JOKIC, "Made Shot", "Jokic 2' Layup (4 PTS)", value=2, score=(12, 8)),
+        _action(5, "3:00", JAYLEN, "Foul", "Brown OFF.Foul (P2.T1)", "Offensive"),
+        _action(
+            5, "3:00", JAYLEN, "Turnover", "Brown Offensive Foul Turnover (P1.T2)",
+            "Offensive Foul Turnover",
+        ),
+        _action(5, "2:30", BRAUN, "Foul", "Braun S.FOUL (P1.T1)", "Shooting"),
+        _action(
+            5, "2:30", WHITE, "Free Throw", "White Free Throw 1 of 2 (1 PTS)", "Free Throw 1 of 2",
+            score=(13, 8),
+        ),
+        _action(
+            5, "2:30", WHITE, "Free Throw", "White Free Throw 2 of 2 (2 PTS)", "Free Throw 2 of 2",
+            score=(14, 8),
+        ),
+        _action(5, "2:00", MURRAY, "Missed Shot", "MISS Murray 26' 3PT Jump Shot", value=3),
+        _action(5, "1:58", "BOS", "Rebound", "Celtics Rebound", "Unknown"),
+        _action(5, "1:00", PORTER, "Substitution", "SUB: Strawther FOR Porter Jr."),
+        _action(5, "1:00", PORTER, "Foul", "Porter Jr. P.FOUL (P1.T2)", "Personal"),
+        _action(5, "0:00", None, "period", "End of 1st OT", "end"),
+    ]  # fmt: skip
+
+
+def _numbered(game: str, actions: list[dict]) -> dict:
+    """``PlayByPlayV3(...).get_dict()`` for a game of ``actions``."""
+    numbered = [action | {"actionId": number} for number, action in enumerate(actions, start=1)]
+    return {"meta": {"version": 1}, "game": {"gameId": game, "actions": numbered}}
+
+
+def feed_payload() -> dict:
+    """The hand-built game's payload."""
+    return _numbered(FEED_GAME, [*_first_period(), *_second_period(), *_overtime()])
+
+
+def quiet_payload(game: str) -> dict:
+    """A payload in which Kornet wins the tip and nothing else happens: no action gives a
+    score, so it reads 0-0 throughout."""
+    return _numbered(
+        game,
+        [
+            _action(1, "12:00", None, "period", "Start of 1st Period", "start"),
+            _action(1, "12:00", KORNET, "Jump Ball", "Jump Ball Kornet vs. Jokic"),
+            _action(1, "0:00", None, "period", "End of 1st Period", "end"),
+        ],
+    )
+
+
+def feed_log_rows(game: str, day: str, box: dict[int, dict[str, int]]) -> pd.DataFrame:
+    """The gamelog's rows of a game: each player of ``box`` with his stats."""
+    return pd.DataFrame(
+        [
+            {
+                "GAME_ID": game,
+                "GAME_DATE": f"{day}T00:00:00",
+                "PLAYER_ID": player,
+                "PLAYER_NAME": _PLAYERS[player][2],
+                "TEAM_ABBREVIATION": _GAMELOG_CODES.get(_PLAYERS[player][0], _PLAYERS[player][0]),
+                **dict.fromkeys(pbp.STATS, 0),
+                **stats,
+            }
+            for player, stats in box.items()
+        ]
+    )
+
+
+def feed_gamelog(*quiet: tuple[str, str]) -> pd.DataFrame:
+    """The hand-built game's rows, then a row of Kornet's and of the other Strawther's for each
+    ``(game, day)`` of ``quiet``: the gamelog knows both from another night."""
+    quiet = quiet or (("0022500590", "2026-01-13"),)
+    others = [feed_log_rows(game, day, {KORNET: {}, _NAMESAKE: {}}) for game, day in quiet]
+    return pd.concat([feed_log_rows(FEED_GAME, FEED_DAY, _BOX), *others], ignore_index=True)
+
+
+# A hand-written game's events, as the store holds them, for the league tables' fit.
+_HAND_AWAY = (11, 12, 13)
+_NOBODY = 0
+
+
+def _event(period: int, left: float, player: int, kind: str, sub: str = "", **fields) -> dict:
+    return {
+        "game_id": "g",
+        "period": period,
+        "seconds_left": left,
+        "team": "AWY" if player in _HAND_AWAY else "HOM",
+        "player": player,
+        "kind": kind,
+        "sub_type": sub,
+        "made": False,
+        "points": 0,
+        "second": 0,
+        "offensive": False,
+        "personal": False,
+        "home_score": 0,
+        "away_score": 0,
+    } | fields
+
+
+def _shot(period: int, left: float, player: int, points: int, made: bool, **fields) -> dict:
+    return _event(period, left, player, pbp.SHOT, made=made, points=points, **fields)
+
+
+def _throw(left: float, player: int, sub: str, made: bool) -> dict:
+    return _event(1, left, player, pbp.FREE_THROW, f"Free Throw {sub}", made=made, points=1)
+
+
+def _board(period: int, left: float, player: int, offensive: bool, **fields) -> dict:
+    return _event(period, left, player, pbp.REBOUND, "Unknown", offensive=offensive, **fields)
+
+
+def _foul(left: float, player: int, sub: str) -> dict:
+    return _event(1, left, player, pbp.FOUL, sub, personal=True)
+
+
+# Fourteen plays: nine shots, three turnovers by a player and two trips to the line.
+_HAND_GAME = [
+    _shot(1, 710, 1, 2, True, second=2),
+    _shot(1, 700, 11, 3, False),
+    _event(1, 700, 3, pbp.BLOCK),
+    _board(1, 698, 12, True),
+    # A made two with the foul, off the offensive rebound.
+    _shot(1, 690, 12, 2, True),
+    _foul(690, 3, "Shooting"),
+    _throw(690, 12, "1 of 1", True),
+    _event(1, 680, 1, pbp.TURNOVER, "Bad Pass"),
+    _event(1, 680, 11, pbp.STEAL),
+    _event(1, 670, 11, pbp.TURNOVER, "Offensive Foul Turnover"),
+    _foul(670, 11, "Offensive Charge"),
+    _foul(661, 13, "Shooting"),
+    _throw(660, 2, "1 of 2", False),
+    # The feed's own filler between two throws: no rebound at all.
+    _board(1, 660, _NOBODY, True, team="HOM"),
+    _throw(660, 2, "2 of 2", False),
+    _board(1, 658, 12, False),
+    _shot(1, 650, 12, 2, False),
+    _board(1, 648, _NOBODY, True, team="AWY"),
+    _shot(1, 640, 11, 3, True, second=12),
+    _foul(631, 13, "Shooting"),
+    _throw(630, 1, "1 of 3", True),
+    _throw(630, 1, "2 of 3", True),
+    _throw(630, 1, "3 of 3", False),
+    _board(1, 628, 3, True),
+    _shot(1, 620, 3, 2, False),
+    _board(1, 619, 12, False),
+    # A foul that sends nobody to the line, and a technical's throw, which is no trip.
+    _foul(610, 2, "Personal"),
+    _throw(600, 1, "Technical", True),
+    _shot(1, 590, 13, 3, False),
+    _board(1, 588, 2, False),
+    # A flagrant's last throw leaves the ball with the fouled team: its miss is no rebound.
+    _throw(580, 1, "Flagrant 2 of 2", False),
+    _board(1, 580, _NOBODY, True, team="HOM"),
+    _event(1, 1, _NOBODY, pbp.HEAVE, team="AWY"),
+    _board(1, 0, _NOBODY, False, team="HOM"),
+    # A play a minute into a period counts as the longest a play is told apart at.
+    _shot(2, 660, 1, 2, True),
+    _event(2, 655, _NOBODY, pbp.TURNOVER, "Shot Clock Turnover", team="AWY"),
+    _event(2, 650, 11, pbp.TURNOVER, "Traveling"),
+    # An overtime begins at its own length.
+    _shot(5, 290, 2, 2, False),
+    _board(5, 288, _NOBODY, True, team="HOM"),
+]
+
+
+def _hand_events(rows: list[dict] = _HAND_GAME) -> pd.DataFrame:
+    frame = pd.DataFrame(rows).assign(order=range(len(rows)))
+    return frame.astype(pbp.EVENT_DTYPES)[list(pbp.EVENT_DTYPES)]
+
+
+_NO_STINTS = pd.DataFrame(
+    {
+        "game_id": ["g"],
+        "team": ["HOM"],
+        "player": [1],
+        "period": [1],
+        "start_left": [720.0],
+        "end_left": [0.0],
+    }
+).astype(pbp.STINT_DTYPES)
+
+
+def hand_fitted(rows: list[dict] = _HAND_GAME) -> dict[str, np.ndarray]:
+    return fit.fit(_hand_events(rows), _NO_STINTS, pd.Series({1: 2000.0}))

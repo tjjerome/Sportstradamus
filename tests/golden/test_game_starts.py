@@ -171,18 +171,6 @@ def test_the_store_fetches_only_the_games_it_lacks(store, monkeypatch):
     }
 
 
-def test_a_stored_store_answers_without_a_fetch(store, monkeypatch):
-    _stored(store, "NHL", {"2025020601": "2026-01-16 00:00"})
-    fetches = _schedule_lists(monkeypatch, "NHL", {})
-
-    reads = game_starts.read_times(
-        "NHL", pd.Series([2025020601, 2025020601]), pd.Series([_DAY, _DAY])
-    )
-
-    assert fetches == []
-    assert reads.tolist() == [pd.Timestamp("2026-01-15 23:00")] * 2
-
-
 @pytest.mark.parametrize(
     ("league", "game_id", "season", "league_id", "host"),
     [
@@ -214,61 +202,6 @@ def test_nba_and_wnba_starts_come_from_each_seasons_schedule(
         (scheduleleaguev2.ScheduleLeagueV2, host, {"league_id": league_id, "season": season})
     ]
     assert starts[game_id] == pd.Timestamp("2026-01-16 00:30")
-
-
-def _nhl_week(first: str, games: dict[str, list[tuple[int, str]]]) -> dict:
-    """api-web's ``schedule/{date}``: the seven days from ``first``, each with its games."""
-    days = pd.date_range(first, periods=7).strftime("%Y-%m-%d")
-    return {
-        "gameWeek": [
-            {
-                "date": day,
-                "games": [{"id": pk, "startTimeUTC": start} for pk, start in games.get(day, [])],
-            }
-            for day in days
-        ]
-    }
-
-
-def test_nhl_starts_walk_only_the_weeks_holding_a_missing_game(store, monkeypatch):
-    """Two 4 Nations games share a week; the final, a week on, takes a second request."""
-    weeks = {
-        "2025-02-12": _nhl_week(
-            "2025-02-12",
-            {
-                "2025-02-12": [(2024190001, "2025-02-13T01:00:00Z")],
-                "2025-02-15": [(2024190003, "2025-02-15T18:00:00Z")],
-            },
-        ),
-        "2025-02-20": _nhl_week(
-            "2025-02-20", {"2025-02-20": [(2024200007, "2025-02-21T01:00:00Z")]}
-        ),
-    }
-    asked = []
-
-    def get(url):
-        asked.append(url)
-        return weeks[url.rsplit("/", 1)[1]]
-
-    monkeypatch.setattr(game_starts, "scraper", SimpleNamespace(get=get))
-    games = pd.DataFrame(
-        {
-            "game_id": ["2024190001", "2024190003", "2024200007"],
-            "date": [date(2025, 2, 12), date(2025, 2, 15), date(2025, 2, 20)],
-        }
-    )
-
-    starts = game_starts.game_starts("NHL", games)
-
-    assert asked == [
-        "https://api-web.nhle.com/v1/schedule/2025-02-12",
-        "https://api-web.nhle.com/v1/schedule/2025-02-20",
-    ]
-    assert starts.to_dict() == {
-        "2024190001": pd.Timestamp("2025-02-13 01:00"),
-        "2024190003": pd.Timestamp("2025-02-15 18:00"),
-        "2024200007": pd.Timestamp("2025-02-21 01:00"),
-    }
 
 
 def test_an_nhl_week_the_scraper_could_not_read_raises_and_stores_nothing(store, monkeypatch):

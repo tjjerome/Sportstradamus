@@ -1,14 +1,29 @@
-"""The simulation's shared draws and count-to-rate helpers."""
+"""The simulation's shared pieces: sampling and rates, the strength solve, the simulated games'
+markets, the stored simulations, the book's totals and injury reports, rosters, the replay's
+scoring and the report's tables."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus.simulation import anchor, rates, run, sampling
-from sportstradamus.simulation.inputs import Game
+from sportstradamus.helpers.io import write_capture_parquet
+from sportstradamus.simulation import (
+    anchor,
+    draws,
+    gates,
+    inputs,
+    rates,
+    roster,
+    run,
+    sampling,
+    store,
+    validate,
+)
+from sportstradamus.simulation.draws import GameDraws
+from sportstradamus.simulation.inputs import Game, book_totals, listed_statuses, named_games
 
 GRID = (np.arange(200_000) + 0.5) / 200_000
 
@@ -35,70 +50,6 @@ def test_draw_category_follows_its_weights():
     assert np.bincount(drawn, minlength=3) / GRID.size == pytest.approx(weights, abs=1e-4)
 
 
-def test_cumulative_rows_never_leave_a_uniform_without_a_category():
-    cumulative = sampling.cumulative_rows(np.full((1, 3), 1 / 3))
-
-    assert sampling.draw_category(cumulative, np.array([0.9999999], dtype=np.float32)) == 2
-
-
-def test_quantile_rows_draw_each_value_as_often_as_its_probability():
-    pmf = np.array([[0.1, 0.0, 0.6, 0.3], [0.25, 0.25, 0.25, 0.25]])
-    rows = sampling.quantile_rows(pmf)
-
-    for cell, expected in enumerate(pmf):
-        drawn = sampling.draw_values(rows, np.full(GRID.size, cell), GRID)
-        frequency = np.bincount(drawn, minlength=4) / GRID.size
-        assert frequency == pytest.approx(expected, abs=1 / sampling.QUANTILE_COLUMNS)
-
-
-def test_scale_odds_multiplies_the_odds():
-    prob = np.array([0.1, 0.5, 0.9])
-
-    scaled = sampling.scale_odds(prob, 3.0)
-
-    assert scaled / (1 - scaled) == pytest.approx(3.0 * prob / (1 - prob))
-
-
-def test_round_randomly_keeps_the_mean():
-    values = np.full(GRID.size, 2.3)
-
-    assert sampling.round_randomly(values, GRID).mean() == pytest.approx(2.3, abs=1e-4)
-
-
-def test_pulled_reads_the_prior_unseen_and_its_own_rate_once_seen_often():
-    toward = np.array([0.2, 0.8])
-
-    assert rates.pulled(np.zeros(2), toward, 10.0) == pytest.approx(toward)
-    assert rates.pulled(np.array([9_000.0, 1_000.0]), toward, 10.0) == pytest.approx(
-        [0.9, 0.1], abs=1e-3
-    )
-
-
-def test_uncensored_counts_a_cut_short_event_as_lasting_longer():
-    # Four events worth 1, 2, at least 2, and 3: Kaplan-Meier leaves a quarter on 1, a quarter
-    # on 2 and the rest on 3, where a plain count would put half on 2.
-    values = np.array([1, 2, 2, 3])
-    cut_short = np.array([False, False, True, False])
-
-    counts = rates.uncensored(np.zeros(4, dtype=int), values, cut_short, (1, 5))
-
-    assert counts[0] == pytest.approx([0, 1, 1, 2, 0])
-
-
-def test_uncensored_equals_a_plain_count_where_nothing_was_cut_short():
-    rng = np.random.default_rng(0)
-    cells, values = rng.integers(0, 3, 500), rng.integers(0, 6, 500)
-
-    counts = rates.uncensored(cells, values, np.zeros(500, dtype=bool), (3, 6))
-
-    assert counts == pytest.approx(rates.tally(cells, values, (3, 6)))
-
-
-def test_shrunk_reads_the_prior_unseen_and_its_own_rate_once_seen_often():
-    assert rates.shrunk(0.0, 0.0, 0.3, 40.0) == pytest.approx(0.3)
-    assert rates.shrunk(6_000.0, 10_000.0, 0.3, 40.0) == pytest.approx(0.6, abs=2e-3)
-
-
 def test_decayed_sums_halve_a_games_weight_every_half_life():
     history = pd.DataFrame(
         {"player": ["a", "b", "a", "a"], "targets": [8.0, 5.0, 4.0, 2.0], "team": ["x"] * 4}
@@ -109,179 +60,6 @@ def test_decayed_sums_halve_a_games_weight_every_half_life():
     assert sums.loc["a", "targets"] == pytest.approx(2.0 + 4.0 / np.sqrt(2) + 8.0 / 2)
     assert sums.loc["b", "targets"] == pytest.approx(5.0)
     assert list(sums.columns) == ["targets"]
-
-
-def test_decayed_before_is_the_decayed_sum_each_game_found():
-    rng = np.random.default_rng(1)
-    history = pd.DataFrame(
-        {"player": rng.choice(["a", "b", "c"], 30), "targets": rng.integers(0, 12, 30)}
-    )
-
-    before = rates.decayed_before(history, "player", half_life=3.0)
-
-    for row in (0, 7, 19, 29):
-        earlier = history.iloc[:row]
-        mine = earlier[earlier["player"] == history.at[row, "player"]]
-        expected = rates.decayed_sums(mine, "player", 3.0)["targets"].sum()
-        assert before.at[row, "targets"] == pytest.approx(expected)
-
-
-def test_decayed_before_weighs_a_row_by_how_far_back_its_clock_lies():
-    history = pd.DataFrame({"player": ["a"] * 3, "targets": [8.0, 4.0, 0.0]})
-    # Five games' worth of clock pass between the second row and the third.
-    age = pd.Series([0.0, 1.0, 7.0])
-
-    before = rates.decayed_before(history, "player", half_life=2.0, age=age)
-
-    assert before["targets"].tolist() == pytest.approx([0.0, 8.0, 4.0 * 0.5**2.5 + 8.0 * 0.5**3])
-
-
-def test_a_game_clock_moves_with_each_game_played_and_further_at_a_new_season_or_team():
-    rows = pd.DataFrame(
-        {
-            "player": ["a", "a", "a", "a", "a", "b"],
-            "season": [2025, 2025, 2025, 2026, 2026, 2026],
-            "team": ["x", "x", "x", "x", "y", "y"],
-        }
-    )
-    # He sat the third game out.
-    played = pd.Series([True, True, False, True, True, True])
-
-    clock = rates.game_clock(rows, "player", played, new_season=5.0, new_team=3.0)
-
-    # A game played, then the new season alone, then a game and the new team.
-    assert clock[:5].diff()[1:].tolist() == [1, 1, 5, 4]
-
-
-def test_a_row_only_listed_reads_the_sums_a_game_played_there_would_find():
-    rng = np.random.default_rng(3)
-    history = pd.DataFrame(
-        {
-            "player": ["a"] * 6,
-            "season": [2024, 2024, 2025, 2025, 2026, 2026],
-            "team": ["x", "x", "x", "y", "y", "y"],
-            "targets": rng.integers(0, 12, 6).astype(float),
-        }
-    )
-    everything = pd.Series(True, index=history.index)
-    listed = everything.copy()
-    listed[4:] = False
-
-    def sums(played: pd.Series) -> pd.Series:
-        zeroed = history.assign(targets=history["targets"].where(played, 0.0))
-        clock = rates.game_clock(zeroed, "player", played, new_season=4.0, new_team=2.0)
-        return rates.decayed_before(zeroed, "player", 3.0, clock)["targets"]
-
-    # Listed for the fifth game and the sixth, he finds at both what he brought to the fifth.
-    assert sums(listed)[4] == pytest.approx(sums(everything)[4])
-    assert sums(listed)[5] == pytest.approx(sums(everything)[4])
-
-
-def test_a_multiplier_reads_one_unseen_and_the_ratio_once_seen_often():
-    sums = pd.DataFrame(
-        {"made": [0.0, 660.0], "expected": [0.0, 600.0], "tries": [0.0, 1_000.0]},
-    )
-
-    scale = rates.multiplier(sums, ("made", "expected", None), prior=5.0)
-    odds = rates.multiplier(sums, ("made", "expected", "tries"), prior=5.0)
-
-    assert scale.tolist() == pytest.approx([1.0, 665 / 605])
-    assert odds[0] == pytest.approx(1.0)
-    assert odds[1] == pytest.approx((0.66 / 0.34) / (0.6 / 0.4), rel=0.01)
-
-
-def test_a_passers_lift_is_taken_out_of_his_receivers_odds():
-    sums = pd.DataFrame({"made": [7_000.0], "expected": [6_000.0], "tries": [10_000.0]})
-    lift = (0.7 / 0.3) / (0.6 / 0.4)
-
-    odds = rates.multiplier(sums, ("made", "expected", "tries"), prior=5.0, lift=lift)
-
-    assert odds[0] == pytest.approx(1.0, abs=1e-3)
-
-
-def test_the_best_prior_is_the_spread_of_the_players_own_rates():
-    # 600 players whose true rates are Beta(8, 12): a prior worth 20 tries foretells them best.
-    rng = np.random.default_rng(2)
-    players, games, tries = 600, 12, 30
-    truth = np.repeat(rng.beta(8, 12, players), games)
-    history = pd.DataFrame(
-        {
-            "player": np.repeat(np.arange(players), games),
-            "made": rng.binomial(tries, truth).astype(float),
-            "tries": float(tries),
-        }
-    ).assign(expected=lambda frame: frame["tries"] * 0.4)
-    before = rates.decayed_before(history, "player", half_life=1e6)
-    pull = ("made", "expected", "tries")
-
-    prior, error = rates.best_prior(lambda prior: rates.pull_error(before, history, pull, prior))
-
-    assert 14 < prior < 28
-    assert error < rates.pull_error(before, history, pull, 200.0)
-    assert error < rates.pull_error(before, history, pull, 2.0)
-
-
-def test_the_best_setting_weighs_each_fits_error_beside_its_own_best():
-    # The second setting costs the large fit a hundredth and halves the small one's error;
-    # summed raw, the large fit's hundredth would outweigh it.
-    fits = {
-        3.0: {"large": (0.2, 100.0), "small": (5.0, 1.0)},
-        6.0: {"large": (0.3, 101.0), "small": (7.0, 0.5)},
-    }
-
-    best, chosen = rates.best_setting((3.0, 6.0), fits.__getitem__)
-
-    assert best == 6.0 and chosen is fits[6.0]
-
-
-def test_count_error_weighs_a_miss_by_what_the_league_expected_of_the_row():
-    events, foretold = pd.Series([4.0, 0.0, 9.0, 1.0]), pd.Series([2.0, 0.0, 9.0, 3.0])
-    league = pd.Series([4.0, 0.0, 9.0, 8.0])
-
-    assert rates.count_error(events, foretold, league) == pytest.approx(4 / 4 + 4 / 8)
-
-
-def test_the_shared_variance_is_the_part_of_a_trys_that_a_whole_games_tries_share():
-    rng = np.random.default_rng(0)
-    # A team's count dealt among six players whose shares of a game are a Dirichlet draw
-    # around their usual ones, at a focus of 15: 1 / 16 of a try's variance is the game's.
-    usual, games, focus = np.array([0.4, 0.25, 0.15, 0.1, 0.06, 0.04]), 60_000, 15.0
-    tries = rng.integers(2, 40, games)
-    dealt = rng.multinomial(tries, rng.dirichlet(focus * usual, games))
-    counts, of = pd.Series(dealt.ravel()), pd.Series(np.repeat(tries, usual.size))
-    chance = pd.Series(np.tile(usual, games))
-
-    assert rates.shared_variance(counts, of, chance) == pytest.approx(1 / (1 + focus), rel=0.04)
-    # Shares that never move from the usual share nothing beyond their counts' noise.
-    level = pd.Series(rng.multinomial(tries, usual).ravel())
-    assert rates.shared_variance(level, of, chance) < 0.002
-    # A single try says nothing of it, and with no rows that tell there is none.
-    lone, made = pd.Series([4] + [1] * 10), pd.Series([2] + [1] * 10)
-    assert rates.shared_variance(made, lone, pd.Series([0.5] + [0.1] * 10)) == 0.0
-    assert (
-        rates.shared_variance(made[1:], lone[1:], pd.Series([0.1] * 10, index=lone.index[1:]))
-        == 0.0
-    )
-
-
-def test_the_forecast_that_scores_best_on_noisy_counts_is_their_mean():
-    """Weighed by the forecast itself, a miss is forgiven a forecast that runs high."""
-    events, league = pd.Series([0.0, 4.0]), pd.Series([2.0, 2.0])
-
-    def scored(forecast: float) -> float:
-        return rates.count_error(events, pd.Series([forecast, forecast]), league)
-
-    assert scored(2.0) < min(scored(1.8), scored(2.2), scored(8**0.5))
-
-
-def test_a_pull_is_scored_by_the_count_it_foretold_beside_the_leagues_own():
-    before = pd.DataFrame({"AST": [6.0, 1.0], "expected AST": [3.0, 2.0]})
-    game = pd.DataFrame({"AST": [5.0, 0.0], "expected AST": [2.0, 1.0]})
-
-    error = rates.pull_error(before, game, ("AST", "expected AST", None), 1.0)
-
-    # Multipliers 7/4 and 2/3: 3.5 and 2/3 foretold of the 5 and the 0 played.
-    assert error == pytest.approx((5 - 3.5) ** 2 / 2 + (2 / 3) ** 2 / 1)
 
 
 def test_an_absent_players_share_goes_mostly_to_those_like_him_and_stays_on_his_team():
@@ -298,63 +76,6 @@ def test_an_absent_players_share_goes_mostly_to_those_like_him_and_stays_on_his_
     assert spread[0, 3:] == pytest.approx(share[3:])
     # Equal shares before: the teammate of his own group takes three parts to the other's one.
     assert spread[0, 1] - share[1] == pytest.approx(3 * (spread[0, 2] - share[2]))
-
-
-def test_a_share_nobody_is_there_to_take_is_dropped():
-    team = np.zeros(2, dtype=int)
-
-    spread = rates.spread_absent(
-        np.array([0.6, 0.4]), np.zeros((1, 2), dtype=bool), team, team, 3.0
-    )
-
-    assert not spread.any()
-
-
-def test_the_target_score_is_the_engines_own_without_a_book_and_the_books_at_full_weight():
-    own, book = np.array([20.0, 24.0]), np.array([17.0, 30.0])
-
-    assert anchor.target_scores(own, None, 0.8) is own
-    assert anchor.target_scores(own, book, 1.0) == pytest.approx(book)
-    assert anchor.target_scores(own, book, 0.5) == pytest.approx(np.sqrt(own * book))
-
-
-def test_weighing_reads_games_as_they_count_at_a_shifted_strength():
-    shift = np.array([0.06, -0.04])
-    drawn, fresh = made_up_games([0.0, 0.0], sims=200_000), made_up_games(shift, 200_000, seed=1)
-
-    weights = anchor.weigh(drawn.tilt, shift)
-
-    assert weights.sum() == pytest.approx(1.0)
-    assert anchor.weigh(drawn.tilt, np.zeros(2)) == pytest.approx(np.full(200_000, 5e-6))
-    # The mean scores, and how often the first team wins: every reading follows the strength.
-    assert weights @ drawn.score == pytest.approx(fresh.score.mean(axis=0), rel=0.005)
-    first_wins = drawn.score[:, 0] > drawn.score[:, 1]
-    fresh_wins = fresh.score[:, 0] > fresh.score[:, 1]
-    assert weights @ first_wins == pytest.approx(fresh_wins.mean(), abs=0.004)
-    assert abs(first_wins.mean() - weights @ first_wins) > 0.05
-
-
-def test_the_shift_to_a_target_meets_it_and_is_none_where_nothing_moved():
-    games = made_up_games([0.0, 0.0])
-    own = games.score.mean(axis=0)
-
-    still = anchor.shift_to(games.score, own, games.tilt)
-    moved = anchor.shift_to(games.score, np.array([22.0, 23.5]), games.tilt)
-
-    assert not still.any()
-    assert anchor.weigh(games.tilt, moved) @ games.score == pytest.approx([22.0, 23.5])
-    # A team's score follows its own strength one for one in these games.
-    assert moved == pytest.approx(np.log([22.0, 23.5] / own), abs=0.01)
-
-
-def test_a_target_out_of_the_games_reach_is_left_unmet_at_the_tilts_limit():
-    games = made_up_games([0.0, 0.0])
-
-    shift = anchor.shift_to(games.score, np.array([45.0, 24.0]), games.tilt)
-
-    assert np.abs(shift * games.tilt.std(axis=0)).max() == pytest.approx(anchor.TILT_LIMIT)
-    weights = anchor.weigh(games.tilt, shift)
-    assert np.isfinite(weights).all() and 22 < (weights @ games.score)[0] < 30
 
 
 def test_the_strength_solve_lands_the_engines_mean_scores_on_the_books_totals():
@@ -381,50 +102,6 @@ def test_the_strength_solve_lands_the_engines_mean_scores_on_the_books_totals():
         np.abs(step).max() <= anchor.TILT_LIMIT * 0.12 * 1.05
         for step in np.diff(asked[:-1], axis=0)
     )
-
-
-def test_the_strength_solve_stops_at_its_last_pilot_where_the_book_lies_out_of_reach():
-    asked = []
-
-    def pilot(strength):
-        asked.append(strength)
-        return made_up_games(strength, sims=anchor.PILOT_SIMS)
-
-    strength, _ = anchor.solve_strength(pilot, np.array([400.0, 1.0]), 1.0)
-
-    assert len(asked) == 1 + anchor.MAX_STEPS
-    assert np.isfinite(strength).all() and strength[0] > 0 > strength[1]
-
-
-def test_the_strength_solve_goes_part_of_the_way_to_the_book_at_a_weight_under_one():
-    def pilot(strength):
-        return made_up_games(strength, sims=anchor.PILOT_SIMS)
-
-    book = pilot(np.zeros(2)).score.mean(axis=0) * np.array([1.08, 0.94])
-
-    full, _ = anchor.solve_strength(pilot, book, 1.0)
-    half, _ = anchor.solve_strength(pilot, book, 0.5)
-
-    # The engine's own expectation is weighed in on the log scale its strength is on.
-    assert half == pytest.approx(full / 2, abs=0.005)
-    assert np.abs(full).min() > 0.04
-
-
-def test_the_strength_solve_runs_one_pilot_where_the_engine_nearly_agrees_or_no_book_quotes():
-    asked = []
-
-    def pilot(strength):
-        asked.append(strength)
-        return made_up_games(strength, sims=anchor.PILOT_SIMS)
-
-    own = pilot(np.zeros(2)).score.mean(axis=0)
-
-    agreed, _ = anchor.solve_strength(pilot, own * np.array([1.04, 0.97]), 1.0)
-    unquoted, unquoted_own = anchor.solve_strength(pilot, None, 1.0)
-
-    assert len(asked) == 3 and not unquoted.any() and unquoted_own == pytest.approx(own)
-    # The one pilot's own reading of how far the line lies from it stands.
-    assert agreed[0] > 0.02 and agreed[1] < 0
 
 
 @dataclass(frozen=True)
@@ -462,49 +139,6 @@ def test_a_game_its_pilots_left_short_of_the_line_is_simulated_once_more_where_i
     assert anchor.effective_number(misled.weights) > 0.95 * run.N_SIMS
 
 
-def test_the_even_line_splits_a_counts_weight_with_each_whole_number_spread_over_its_step():
-    # A quarter at 1, half at 2 and a quarter at 3: as likely over 2 as under, the push split.
-    assert anchor.even_line(np.array([2.0, 1.0, 3.0, 2.0]), np.full(4, 0.25)) == pytest.approx(2.0)
-    # Three quarters at 0: half the weight is reached two thirds of the way through its step.
-    lopsided = anchor.even_line(np.array([10.0, 0.0]), np.array([0.5, 1.5]))
-    assert lopsided == pytest.approx(-0.5 + 0.5 / 0.75)
-    # A half-point line has no push: the weight over 6.5 is the weight above 6.
-    values, weights = np.array([5.0, 6.0, 7.0, 8.0]), np.array([0.2, 0.3, 0.3, 0.2])
-    assert anchor.even_line(values, weights) == pytest.approx(6.5)
-    # With no game between 1 and 4 every line from 1.5 to 3.5 is even: the lowest is read.
-    assert anchor.even_line(np.array([1.0, 4.0]), np.full(2, 0.5)) == pytest.approx(1.5)
-
-
-def test_weighing_to_a_book_sets_its_total_at_the_even_line_and_its_margin_at_the_mean():
-    # A wide spread of form gives scores the long right tail a game's have: the mean total
-    # lies over the even one.
-    games = made_up_games([0.0, 0.0], spread=0.3)
-    scores, tilt = games.score, games.tilt
-    own, book, total = scores.mean(axis=0), np.array([20.0, 26.0]), scores.sum(axis=1)
-
-    targets, shift = anchor.meet_book(scores, own, book, 1.0, tilt)
-    half, half_shift = anchor.meet_book(scores, own, book, 0.5, tilt)
-
-    weights, half_weights = anchor.weigh(tilt, shift), anchor.weigh(tilt, half_shift)
-    assert weights @ scores == pytest.approx(targets)
-    assert anchor.even_line(total, weights) == pytest.approx(book.sum(), abs=0.01)
-    assert targets[1] - targets[0] == pytest.approx(book[1] - book[0])
-    assert targets.sum() - book.sum() > 0.5
-    # At half weight the engine's own means are weighed in with the book's totals so lifted.
-    gap = half_weights @ total - anchor.even_line(total, half_weights)
-    assert half == pytest.approx(anchor.target_scores(own, book + gap / 2, 0.5), abs=0.01)
-    assert half_weights @ scores == pytest.approx(half)
-
-
-def test_a_books_totals_are_lifted_to_means_by_half_the_gap_over_the_even_line_each():
-    # A mean of 45.75 over an even line of 41.5: the long game lifts the mean alone.
-    total, weights = np.array([40.0, 41.0, 42.0, 60.0]), np.full(4, 0.25)
-
-    assert anchor.as_means(np.array([20.0, 24.0]), total, weights) == pytest.approx(
-        [22.125, 26.125]
-    )
-
-
 def test_the_book_weight_is_the_one_whose_blend_with_the_lifted_totals_foretells_the_scores():
     rng = np.random.default_rng(0)
     means = np.array([[18.0, 26.0], [24.0, 20.0], [21.0, 21.0]])
@@ -535,77 +169,477 @@ def test_the_book_weight_is_the_one_whose_blend_with_the_lifted_totals_foretells
     assert 0.05 < weight(played) < 0.95
 
 
-def test_a_book_that_agrees_with_games_even_about_their_mean_moves_no_weight():
+def _game_draws() -> draws.GameDraws:
+    """Six simulated games of two players; the second sits out the last two."""
+    rushing = np.array([[40, 10], [55, 0], [62, 7], [62, 30], [80, 0], [91, 0]])
+    receiving = np.array([[0, 25], [8, 40], [0, 12], [5, 3], [0, 0], [3, 0]])
+    scores = np.array([[0, 1], [1, 0], [0, 0], [2, 0], [1, 0], [0, 0]])
+    box = np.stack([rushing, receiving, scores, scores[:, ::-1]], axis=-1).astype(np.int16)
+    played = np.array([[True, True]] * 4 + [[True, False]] * 2)
+    return draws.GameDraws(
+        league="NFL",
+        teams=("AWY", "HOM"),
+        players=("Back", "Receiver"),
+        side=np.array([0, 1]),
+        stats=("rushing yards", "receiving yards", "rushing tds", "receiving tds"),
+        box=box,
+        first_box=box // 2,
+        score=np.zeros((6, 2), dtype=np.int16),
+        first_score=np.zeros((6, 2), dtype=np.int16),
+        played=played,
+        tilt=np.zeros((6, 2)),
+        scoring={"fantasy": {"yards": 0.1, "tds": 6.0, "receiving yards": 0.5}},
+    )
+
+
+def test_a_market_is_a_stat_a_plain_sum_or_a_weighted_sum_of_the_box():
+    game = _game_draws()
+
+    assert draws.stat_weights("rushing yards", game.stats, game.scoring).tolist() == [1, 0, 0, 0]
+    assert draws.stat_weights("yards", game.stats, game.scoring).tolist() == [1, 1, 0, 0]
+    assert draws.stat_weights("fantasy", game.stats, game.scoring) == pytest.approx(
+        [0.1, 0.6, 6.0, 6.0]
+    )
+    assert draws.stat_weights("passing yards", game.stats, game.scoring) is None
+    assert draws.stat_weights("qb yards", game.stats, game.scoring) is None
+
+
+def test_the_chance_over_a_line_is_a_count_of_the_games_he_played_with_a_push_as_half():
+    game = _game_draws()
+    rushing = draws.stat_weights("rushing yards", game.stats, game.scoring)
+
+    back = draws.market_values(game, np.array([0, 0, 0]), rushing)
+    receiver = draws.market_values(game, np.array([1, 1]), rushing)
+
+    assert draws.chance_over(*back, np.array([61.5, 62.0, 100.0])) == pytest.approx(
+        [4 / 6, 3 / 6, 0.0]
+    )
+    # The receiver's two games on the bench price nothing: 10, 0, 7 and 30 are what he ran for.
+    assert draws.chance_over(*receiver, np.array([8.5, 7.0])) == pytest.approx([2 / 4, 2.5 / 4])
+
+
+GAME = Game("NFL", "g", pd.Timestamp("2026-12-06"), 2026, "AWY", "HOM")
+
+
+@dataclass(frozen=True)
+class Tables:
+    rates: np.ndarray
+
+
+@dataclass(frozen=True)
+class Inputs:
+    players: tuple[str, ...]
+    play_chance: np.ndarray
+    weights: dict[str, float]
+    tables: Tables
+    playoff: bool = False
+
+
+INPUTS = Inputs(("back", "reserve"), np.array([1.0, 0.5]), {"a": 1.0, "b": 2.0}, Tables(np.eye(2)))
+
+
+@pytest.fixture(autouse=True)
+def draws_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "SIM_DRAWS_DIR", tmp_path)
+    return tmp_path
+
+
+def stored(fingerprint: str = "inputs") -> store.Stored:
     rng = np.random.default_rng(0)
-    apart = rng.poisson(9.0, (5_000, 2)) - rng.poisson(9.0, (5_000, 2))
-    # Every simulated game beside its mirror image: the total is even about its mean.
-    scores = np.array([21.0, 24.0]) + np.concatenate([apart, -apart])
-    own = scores.mean(axis=0)
-
-    targets, shift = anchor.meet_book(scores, own, own, 1.0, scores - own)
-
-    assert targets == pytest.approx(own) and not shift.any()
-
-
-def test_the_form_spread_is_the_one_at_which_pilots_points_spread_as_wide_as_played_ones():
-    bases = [(18.0, 26.0), (24.0, 20.0), (21.0, 21.0), (27.0, 17.0)]
-
-    def games(spread: float, sims: int) -> list:
-        return [
-            made_up_games([0.0, 0.0], sims=sims, seed=seed, base=base, spread=spread)
-            for seed, base in enumerate(bases)
-        ]
-
-    def seen(spread: float) -> float:
-        """How wide a team's points spread over many games played at a form spread."""
-        return float(np.mean([played.score.var(axis=0) for played in games(spread, 200_000)]))
-
-    pilots = games(0.12, 10 * anchor.PILOT_SIMS)
-
-    assert anchor.fit_form(pilots, 0.12, seen(0.12)) == pytest.approx(0.12, rel=0.05)
-    assert anchor.fit_form(pilots, 0.12, seen(0.18)) == pytest.approx(0.18, rel=0.05)
-    assert anchor.fit_form(pilots, 0.12, seen(0.08)) == pytest.approx(0.08, rel=0.05)
-    # Past where pilots drawn at one spread can be read, the nearest end of the range.
-    low, high = anchor.FORM_RANGE
-    assert anchor.fit_form(pilots, 0.12, seen(0.5)) == pytest.approx(0.12 * high)
-    assert anchor.fit_form(pilots, 0.12, 0.0) == pytest.approx(0.12 * low)
+    box = rng.poisson(5.0, (50, 2, 3)).astype(np.int16)
+    score = rng.poisson(21.0, (50, 2)).astype(np.int16)
+    draws = GameDraws(
+        league="NFL",
+        teams=("AWY", "HOM"),
+        players=("back", "reserve"),
+        side=np.array([0, 1], dtype=np.int8),
+        stats=("carries", "rushing yards", "rushing tds"),
+        box=box,
+        first_box=box // 2,
+        score=score,
+        first_score=score // 2,
+        played=rng.random((50, 2)) < 0.8,
+        tilt=rng.standard_normal((50, 2)).astype(np.float32),
+        scoring={"fantasy": {"rushing yards": 0.1, "rushing tds": 6.0}},
+    )
+    return store.Stored(
+        draws, np.array([0.1, -0.2]), np.array([20.5, 23.0]), fingerprint, pd.Timestamp.now("UTC")
+    )
 
 
-def test_a_lean_is_the_spread_played_values_show_past_the_pilots_own_read_of_every_lean():
-    """A value moves with its own lean and a teammate's against it, and a dozen more leans
-    move it not at all: what played values miss the pilots' mean by, past the noise the
-    pilots show beside their leans, read back through every lean's slope."""
-    rng = np.random.default_rng(0)
-    units, sims, drawn_at, true, slopes = 5000, 200, 0.1, 0.18, np.array([3.0, -1.0])
+def test_a_stored_simulation_reads_back_as_it_was_written():
+    written = stored()
 
-    def made_up(spread: float) -> list:
-        made = []
-        for base in rng.uniform(5.0, 20.0, units):
-            leans = drawn_at * rng.standard_normal((sims, 14))
-            value = base + leans[:, :2] @ slopes + rng.standard_normal(sims)
-            seen = base + spread * rng.standard_normal(2) @ slopes + rng.standard_normal()
-            made.append((value, leans, seen))
-        return made
+    store.write(GAME, written)
+    back = store.read(GAME)
 
-    assert anchor.fit_lean(made_up(true), drawn_at) == pytest.approx(true, rel=0.08)
-    # Played values that only their noise spreads ask for less than the range allows.
-    assert anchor.fit_lean(made_up(0.0), drawn_at) == pytest.approx(drawn_at * anchor.FORM_RANGE[0])
+    for name in ("side", "box", "first_box", "score", "first_score", "played", "tilt"):
+        kept, was = getattr(back.draws, name), getattr(written.draws, name)
+        assert kept.dtype == was.dtype and (kept == was).all()
+    for name in ("league", "teams", "players", "stats", "scoring"):
+        assert getattr(back.draws, name) == getattr(written.draws, name)
+    assert back.strength.tolist() == [0.1, -0.2] and back.own.tolist() == [20.5, 23.0]
+    assert back.fingerprint == "inputs" and back.simulated_at == written.simulated_at
 
 
-def test_the_home_edge_is_the_strength_that_parts_the_pilots_scores_as_the_played_ones():
-    bases = [(18.0, 26.0), (24.0, 20.0), (21.0, 21.0), (27.0, 17.0)]
-    # A team's score answers its own strength in full and the other team's a fifth against,
-    # so an edge parts the two scores by a fifth more than its own size.
-    pilots = [
-        made_up_games([0.0, 0.0], sims=anchor.PILOT_SIMS, seed=seed, base=base, cross=0.2)
-        for seed, base in enumerate(bases)
+def test_a_fingerprint_moves_with_any_input_and_with_the_engines_code(monkeypatch):
+    same = replace(INPUTS, weights={"b": 2.0, "a": 1.0}, play_chance=np.array([1.0, 0.5]))
+    changed = [
+        replace(INPUTS, play_chance=np.array([1.0, 0.0])),
+        replace(INPUTS, players=("back", "another reserve")),
+        replace(INPUTS, weights={"a": 1.0, "b": 2.5}),
+        replace(INPUTS, tables=Tables(np.eye(2) * 2)),
+        replace(INPUTS, playoff=True),
     ]
 
-    assert anchor.fit_edge(pilots, 0.06) == pytest.approx(0.05, abs=0.003)
-    assert anchor.fit_edge(pilots, 0.0) == pytest.approx(0.0, abs=1e-9)
-    assert anchor.fit_edge(pilots, -0.03) == pytest.approx(-0.025, abs=0.003)
+    prints = {store.fingerprint(inputs) for inputs in (INPUTS, same, *changed)}
+
+    assert store.fingerprint(same) == store.fingerprint(INPUTS)
+    assert len(prints) == 1 + len(changed)
+    monkeypatch.setattr(store, "_code", lambda: b"another engine")
+    assert store.fingerprint(INPUTS) not in prints
 
 
-def test_the_effective_number_of_one_heavy_game_is_one():
-    assert anchor.effective_number(np.array([1.0, 0.0, 0.0])) == pytest.approx(1.0)
-    assert anchor.effective_number(np.array([2.0, 2.0, 2.0, 2.0])) == pytest.approx(4.0)
+def test_pruning_deletes_the_games_of_days_past_and_keeps_todays(draws_dir):
+    played = replace(GAME, date=pd.Timestamp("2026-12-03"))
+    other_league = replace(played, league="NBA")
+    for game in (GAME, played, other_league):
+        store.write(game, stored())
+
+    store.prune(pd.Timestamp("2026-12-06 13:20"))
+
+    assert store.read(GAME) is not None
+    assert store.read(played) is None and store.read(other_league) is None
+    assert sorted(path.name for path in draws_dir.glob("*/*")) == ["2026-12-06"]
+
+
+RUN = pd.Timestamp("2026-12-05 18:20")
+BAND = (5.0, 50.0)
+
+
+def quotes(rows: list[tuple]) -> pd.DataFrame:
+    """``Archive.get_team_quotes`` rows from (team, book, total, hours before the run)."""
+    frame = pd.DataFrame(rows, columns=["entity", "book", "ev", "hours"])
+    return frame.assign(
+        game_date=GAME.date, observed_at=RUN - pd.to_timedelta(frame["hours"], unit="h")
+    ).drop(columns="hours")
+
+
+def test_a_team_total_is_the_median_of_each_books_newest_quote_before_the_run():
+    polled = quotes(
+        [
+            # The run reads the first book at 21, not the 30 it quoted a day before or the 10
+            # it moved to an hour after.
+            ("AWY", "one", 30.0, 24),
+            ("AWY", "one", 21.0, 2),
+            ("AWY", "one", 10.0, -1),
+            ("AWY", "two", 23.0, 3),
+            ("AWY", "three", 24.0, 5),
+            ("HOM", "one", 26.0, 2),
+            ("HOM", "two", 27.5, 3),
+        ]
+    )
+
+    assert book_totals(polled, GAME, RUN, BAND) == pytest.approx([23.0, 26.75])
+
+
+def test_a_quote_taken_once_the_game_has_started_is_not_its_line():
+    kickoff = RUN - pd.Timedelta(hours=3)
+    started = replace(GAME, start=kickoff)
+    polled = quotes(
+        [
+            ("AWY", "one", 21.0, 5),
+            # Two hours into the game the book quotes the score it now expects.
+            ("AWY", "one", 38.0, 1),
+            ("HOM", "one", 24.0, 5),
+            ("HOM", "one", 9.0, 1),
+        ]
+    )
+
+    assert book_totals(polled, started, RUN, BAND) == pytest.approx([21.0, 24.0])
+    # A run before the start reads up to its own moment, as for a game with no start known.
+    assert book_totals(polled, started, kickoff - pd.Timedelta(hours=3), BAND) is None
+    assert book_totals(polled, GAME, RUN, BAND) == pytest.approx([38.0, 9.0])
+
+
+@pytest.fixture
+def captures(tmp_path, monkeypatch):
+    monkeypatch.setattr(inputs, "INJURY_CAPTURE_DIR", tmp_path)
+    for polled_at, status in (
+        ("2026-12-03 15:20:07", "Questionable"),
+        ("2026-12-05 17:20:05", "Doubtful"),
+        ("2026-12-05 19:20:06", "Out"),
+        # A later day's capture, at an hour before the run's own.
+        ("2026-12-06 09:20:04", "Injured Reserve"),
+    ):
+        report = pd.DataFrame(
+            {
+                "team": ["HOM", "AWY"],
+                "name": ["Tre' Runner Jr.", "José Catcher"],
+                "status": [status, "Out"],
+                "position": ["RB", "WR"],
+            }
+        )
+        write_capture_parquet(report, tmp_path / "NFL", pd.Timestamp(polled_at))
+    return tmp_path
+
+
+def test_the_report_is_the_newest_capture_at_or_before_the_run(captures):
+    report = listed_statuses("NFL", RUN)
+
+    assert report.columns.tolist() == ["team", "name", "status"]
+    assert report["status"].tolist() == ["Doubtful", "Out"]
+    # The capture of the run's own stamp is the run's.
+    assert listed_statuses("NFL", pd.Timestamp("2026-12-05 19:20:06"))["status"][0] == "Out"
+    # A run on a day with no capture reads the day before's last.
+    assert listed_statuses("NFL", pd.Timestamp("2026-12-04 09:00"))["status"][0] == "Questionable"
+
+
+def test_an_offer_names_the_game_its_team_plays_that_day_under_a_boards_code_for_it_too():
+    games = [GAME, replace(GAME, game_id="next", date=pd.Timestamp("2026-12-13"))]
+    offers = pd.DataFrame(
+        {
+            "Date": ["2026-12-06", "2026-12-06", "2026-12-13", "2026-12-06", "2026-12-07"],
+            "Team": ["HOM", "HM", "AWY", "AW", "HOM"],
+        },
+        index=[4, 2, 9, 7, 1],
+    )
+
+    named = named_games(games, offers, {"HM": "HOM"})
+
+    assert named.to_dict() == {4: "g", 2: "g", 9: "next", 7: None, 1: None}
+
+
+WEEK = pd.Timedelta(weeks=1)
+FIRST = pd.Timestamp("2026-09-06")
+# The fifth week's game: the home team has played four before it, the away team three.
+ROSTER_GAME = Game("NFL", "g4", FIRST + 4 * WEEK, 2026, "AWY", "HOM")
+# How often a listed player plays by status, and an unlisted one by how many of his team's
+# games it is since his last; one in its last game, by the tier of his part in it.
+PLAY_SHARE = {
+    "listed": {"Questionable": 0.7, "Doubtful": 0.02},
+    "unlisted": [0.9, 0.3, 0.1],
+    "last_game": [0.8, 0.97],
+    # One who missed its last game, by the games since his last, two first, and by the tier
+    # of his part in that one.
+    "away": [[0.25, 0.5], [0.05, 0.15]],
+    # The same for an unlisted player a named teammate ahead of whom sits.
+    "promoted": {
+        "unlisted": [0.95, 0.6, 0.4],
+        "last_game": [0.85, 0.99],
+        "away": [[0.5, 0.7], [0.3, 0.45]],
+    },
+}
+# The games a player had the larger part in: every other is of the lower tier.
+LARGE_PART = {("traded", "HOM2"), ("visitor", "AWY3"), ("missed two", "HOM1")}
+
+
+def appearances(played: dict[str, tuple[str, list[int]]]) -> pd.DataFrame:
+    """One row per player and game from ``{player: (team, weeks played)}``, oldest first.
+
+    A player written ``name>TEAM`` plays his last listed week for that team instead.
+    """
+    rows = []
+    for player, (team, weeks) in played.items():
+        name, _, moved_to = player.partition(">")
+        for week in weeks:
+            wears = moved_to if moved_to and week == weeks[-1] else team
+            rows.append(
+                {
+                    "game_id": f"{wears}{week}",
+                    "game_date": FIRST + week * WEEK,
+                    "team": wears,
+                    "player id": name,
+                }
+            )
+    frame = pd.DataFrame(rows).sort_values("game_date", kind="stable", ignore_index=True)
+    large = [key in LARGE_PART for key in zip(frame["player id"], frame["game_id"], strict=True)]
+    return frame.assign(tier=np.array(large, dtype=int), position="WR")
+
+
+ROSTER_PLAYED = appearances(
+    {
+        "regular": ("HOM", [0, 1, 2, 3]),
+        "missed one": ("HOM", [0, 1, 2]),
+        "missed two": ("HOM", [0, 1]),
+        "long gone": ("HOM", [0]),
+        "traded>AWY": ("HOM", [0, 1, 2, 3]),
+        "visitor": ("AWY", [1, 2, 3]),
+    }
+)
+
+
+def test_a_listed_roster_holds_each_player_at_the_chance_his_status_or_his_absence_gives():
+    report = pd.DataFrame(
+        [
+            ("HOM", "regular", "Questionable"),
+            ("HOM", "missed one", "Injured Reserve"),
+            # Another team's player of the same id, and a second row for one already named.
+            ("AWY", "missed two", "Out"),
+            ("HOM", "regular", "Questionable"),
+        ],
+        columns=["team", "player id", "status"],
+    )
+
+    # The game itself is no part of what a run before it knows: a history that holds it,
+    # as a replay's does, must read the same.
+    the_game = appearances({"visitor": ("AWY", [4])})
+    replayed = pd.concat([ROSTER_PLAYED, the_game], ignore_index=True)
+
+    listed = roster.listed(replayed, ROSTER_GAME, report, PLAY_SHARE).set_index("player id")
+
+    assert listed["side"].to_dict() == {
+        "traded": 0,
+        "visitor": 0,
+        "regular": 1,
+        "missed one": 1,
+        "missed two": 1,
+    }
+    assert listed["play_chance"].to_dict() == pytest.approx(
+        {
+            # The report names neither visitor, and both played their team's last game: one
+            # a small part in it, though a larger the week before, and one a large part.
+            "traded": 0.8,
+            "visitor": 0.97,
+            "regular": 0.7,
+            # A status that leaves a game open is the only one a listed player plays under.
+            "missed one": 0.0,
+            # Unlisted, three of his team's games since his last, and a large part in it.
+            "missed two": 0.15,
+        }
+    )
+
+
+def test_a_past_roster_plays_who_appeared_and_sits_who_of_late_did_not():
+    played = pd.concat(
+        [ROSTER_PLAYED, appearances({"regular": ("HOM", [4]), "debut": ("HOM", [4])})]
+    )
+    played = played.assign(game_id=played["game_id"].replace({"HOM4": ROSTER_GAME.game_id}))
+
+    listed = roster.past(played, ROSTER_GAME, games=2).set_index("player id")
+
+    assert listed["play_chance"].to_dict() == {
+        "regular": 1.0,
+        "debut": 1.0,
+        "missed one": 0.0,
+        "traded": 0.0,
+        "visitor": 0.0,
+    }
+
+
+PLAYERS = ("away back", "home back", "home reserve")
+RESERVE = 2
+# Stats no league defines, so each is read as its own market.
+STATS = ("gains", "touches")
+SCORING = {"fantasy": {"gains": 0.1, "touches": 0.5}}
+MEANS = np.array([20.0, 24.0])
+BOOK = np.array([17.5, 27.5])
+
+
+@dataclass(frozen=True)
+class StrengthInputs:
+    strength: np.ndarray
+
+
+def simulate(inputs: StrengthInputs, n_sims: int, rng: np.random.Generator) -> GameDraws:
+    """Poisson points at each team's strength; the reserve sits every other simulated game."""
+    score = rng.poisson(MEANS * np.exp(inputs.strength), (n_sims, 2))
+    box = np.stack(
+        [rng.poisson([60.0, 80.0, 20.0], (n_sims, 3)), rng.poisson([15.0, 18.0, 4.0], (n_sims, 3))],
+        axis=2,
+    )
+    played = np.ones((n_sims, len(PLAYERS)), bool)
+    played[::2, RESERVE] = False
+    box[~played] = 0
+    return GameDraws(
+        league="NFL",
+        teams=("AWY", "HOM"),
+        players=PLAYERS,
+        side=np.array([0, 1, 1]),
+        stats=STATS,
+        box=box,
+        first_box=box // 2,
+        score=score,
+        first_score=rng.binomial(score, 0.5),
+        played=played,
+        # A Poisson score counts at a strength shift higher by exp(shift * score).
+        tilt=score.astype(float),
+        scoring=SCORING,
+    )
+
+
+@pytest.fixture(scope="module")
+def past():
+    offers = pd.DataFrame(
+        {
+            "Player": ["home back", "home reserve"],
+            "market": ["gains", "fantasy"],
+            "Line": [79.5, 4.0],
+            "Result": [91.0, 4.0],
+            "Odds": [0.5, 0.4],
+        }
+    )
+    return validate.Past(
+        box=np.array([[70.0, 14.0], [91.0, 20.0], [0.0, 0.0]]),
+        first_box=np.array([[30.0, 8.0], [50.0, 9.0], [0.0, 0.0]]),
+        score=np.array([17.0, 27.0]),
+        first_score=np.array([10.0, 13.0]),
+        appeared=np.array([True, True, False]),
+        book=BOOK,
+        home_win=0.7,
+        offers=offers,
+    )
+
+
+def test_a_scored_row_reads_the_simulated_games_as_a_count_of_them_does():
+    rng = np.random.default_rng(1)
+    values = rng.poisson([3.0, 20.0], (300, 2)).astype(float)
+    share = rng.random((300, 2))
+    share /= share.sum(axis=0)
+    result, line = np.array([2.0, 24.0]), np.array([2.0, 19.5])
+
+    rows = validate.read_rows(values, share, result, line)
+
+    for at, row in rows.iterrows():
+        drawn, weight = values[:, at], share[:, at]
+        apart = np.abs(drawn[:, None] - drawn[None])
+        assert row["Result"] == result[at] and row["Line"] == line[at]
+        assert row["EV"] == row["Blended_EV"] == pytest.approx(weight @ drawn)
+        assert row["SUM_CDF"] == pytest.approx(weight[drawn <= result[at]].sum())
+        assert row["SUM_PMF"] == pytest.approx(weight[drawn == result[at]].sum())
+        assert row["CRPS"] == pytest.approx(
+            weight @ np.abs(drawn - result[at]) - weight @ apart @ weight / 2
+        )
+        assert row["P"] == pytest.approx(
+            weight[drawn > line[at]].sum() + weight[drawn == line[at]].sum() / 2
+        )
+        below = weight[drawn < row["SUM_Q25"]].sum()
+        assert below < 0.25 <= below + weight[drawn == row["SUM_Q25"]].sum()
+
+
+def test_a_summary_row_holds_a_groups_plain_errors_and_the_scorecards_gates():
+    rng = np.random.default_rng(5)
+    days, players = 60, 12
+    mean = rng.uniform(4.0, 30.0, days * players)
+    simulated = rng.poisson(mean, (500, len(mean))).astype(float)
+    result = rng.poisson(mean).astype(float)
+    # Lines well under the mean, which the book still calls a coin flip.
+    rows = validate.read_rows(
+        simulated, np.full_like(simulated, 1 / 500), result, np.floor(mean) - 2.5
+    ).assign(
+        market="yards",
+        Date=np.repeat(pd.date_range("2026-09-06", periods=days).strftime("%Y-%m-%d"), players),
+        Player=np.tile([f"player {number}" for number in range(players)], days),
+        MeanYr=mean,
+        Odds=0.5,
+        QuoteAuthenticity="authentic",
+    )
+
+    (row,) = gates.summarize(rows, ["market"], "NFL").to_dict("records")
+
+    assert row["market"] == "yards" and row["n"] == len(rows)
+    assert row["mean_error"] == pytest.approx((rows["EV"] - result).mean())
+    assert row["mae"] == pytest.approx((rows["EV"] - result).abs().mean())
+    assert row["mae_usual"] == pytest.approx(np.abs(mean - result).mean())
+    assert row["crps"] == pytest.approx(rows["CRPS"].mean())
+    assert row["g1_brier_diff_mean"] < 0

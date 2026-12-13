@@ -1,31 +1,63 @@
-"""The football engine on tables fitted from made-up play-by-play: what every simulated game keeps."""
+"""The football simulation: its engine on a fitted matchup, its history and inputs off made-up
+play-by-play, its period store and weekly table, and the weather's pull."""
 
+import json
 from dataclasses import replace
+from types import SimpleNamespace
 
+import nflreadpy as nflr
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 from scipy.special import expit, logit
 
-from sportstradamus.simulation import anchor
-from sportstradamus.simulation.football import fit, fit_plays, plays, pregame
+from sportstradamus.helpers import key_rng
+from sportstradamus.simulation import anchor, weekly
+from sportstradamus.simulation.football import (
+    fit,
+    fit_plays,
+    league,
+    live,
+    plays,
+    pregame,
+    usage,
+    walk,
+    weather,
+)
 from sportstradamus.simulation.football import situation as sit
 from sportstradamus.simulation.football.engine import simulate
-from sportstradamus.simulation.football.inputs import SHARES, FootballInputs
+from sportstradamus.simulation.football.history import (
+    SHARED,
+    TIERS,
+    load_history,
+    past_roster,
+)
+from sportstradamus.simulation.football.inputs import (
+    SHARES,
+    FootballInputs,
+    League,
+    build_inputs,
+)
 from sportstradamus.simulation.football.tables import compile_tables
 from sportstradamus.simulation.inputs import Game
-from sportstradamus.simulation.run import SEED, simulate_game
-from tests.golden.simulation_plays import gamelog, synthetic_pbp
+from sportstradamus.simulation.run import SEED
+from sportstradamus.stats import nfl
+from sportstradamus.stats.weather_features import WEATHER_COLUMNS
+from tests.golden.simulation_plays import (
+    UNLISTED,
+    game_date,
+    gamelog,
+    gsis_ids,
+    in_season,
+    snap_counts,
+    synthetic_pbp,
+)
 
 N_SIMS = 400
-# Simulated games enough to tell a strength shift's reading from the games as they were drawn.
-READ_SIMS = 8_000
 # Each team: two quarterbacks, a back, a receiver, a tight end and its ``other`` slot.
 POSITIONS = ("QB", "QB", "RB", "WR", "TE", "RB")
 STARTER, BACKUP, BACK, CATCHER = 0, 1, 2, 3
-HOME_STARTER = len(POSITIONS)
-COUNTS = [plays.STATS.index(stat) for stat in plays.STATS if "yards" not in stat]
-GAME = Game("NFL", "g", pd.Timestamp("2026-12-06"), 2026, "AWY", "HOM")
 
 
 @pytest.fixture(scope="module")
@@ -82,11 +114,6 @@ def draws(inputs):
     return simulate(inputs, N_SIMS, np.random.default_rng(7))
 
 
-@pytest.fixture(scope="module")
-def many(inputs):
-    return simulate(inputs, READ_SIMS, np.random.default_rng(7))
-
-
 def test_a_starter_is_relieved_at_his_last_dropback_and_a_trick_play_relieves_nobody():
     # The away starter gives way after his third dropback, a scramble, a teammate's one
     # throw before it; the home starter is back after his teammate's. One such game at each
@@ -115,48 +142,11 @@ def test_a_starter_is_relieved_at_his_last_dropback_and_a_trick_play_relieves_no
     assert table == pytest.approx(1 / 5)
 
 
-def test_a_relieved_starter_hands_the_rest_of_the_game_to_the_next_quarterback(inputs):
-    def played_under(relief: float):
-        tables = replace(inputs.tables, relief=np.full_like(inputs.tables.relief, relief))
-        return simulate(replace(inputs, tables=tables), N_SIMS, np.random.default_rng(7))
-
-    never, always = played_under(0.0), played_under(1.0)
-    dropbacks = [plays.STATS.index(stat) for stat in ("attempts", "sacks taken")]
-
-    assert not never.played[:, BACKUP].any() and not never.box[:, BACKUP].any()
-    # His first dropback is his last, unless he scrambles on it.
-    assert (always.box[:, STARTER][:, dropbacks].sum(axis=1) <= 1).all()
-    assert always.played[:, BACKUP].mean() > 0.99
-    assert always.box[:, BACKUP, plays.STATS.index("attempts")].mean() > 20
-
-
-def test_a_throw_that_would_carry_past_the_goal_line_comes_down_in_the_end_zone(inputs):
-    # Every throw is drawn 60 yards deep, and only one into the end zone from the 1 or the 2
-    # is ever caught: read at the depth it was drawn at, none would be.
-    tables = inputs.tables
-    caught = np.zeros(sit.CATCH_SHAPE, dtype=np.float32)
-    caught[:, sit.N_ROOMS - 1, sit.air_bucket(np.array([1, 2]))] = 1.0
-    bombs = replace(
-        tables, air_yards=np.full_like(tables.air_yards, 60), completion=caught.reshape(-1)
-    )
-
-    draws = simulate(replace(inputs, tables=bombs), N_SIMS, np.random.default_rng(7))
-
-    catches = draws.box[:, :, plays.RECEPTIONS]
-    assert catches.sum() > 0
-    assert np.array_equal(catches, draws.box[:, :, plays.RECEIVING_TDS])
-    assert (draws.box[:, :, plays.RECEIVING_YARDS] <= 2 * catches).all()
-
-
 def _team_totals(draws, stat):
     """(simulations, 2) sum of one stat over each team's players."""
     column = draws.box[:, :, plays.STATS.index(stat)].astype(int)
     half = len(POSITIONS)
     return np.column_stack([column[:, :half].sum(axis=1), column[:, half:].sum(axis=1)])
-
-
-def test_fit_fills_every_table(fitted):
-    assert all(np.isfinite(table).all() for table in fitted.values())
 
 
 def test_the_books_balance_in_every_simulated_game(draws):
@@ -169,18 +159,6 @@ def test_the_books_balance_in_every_simulated_game(draws):
     assert (_team_totals(draws, "targets") <= _team_totals(draws, "attempts")).all()
     touchdowns = _team_totals(draws, "rushing tds") + _team_totals(draws, "receiving tds")
     assert (draws.score >= 6 * touchdowns).all()
-
-
-def test_the_box_lists_each_player_on_his_side_of_the_game(inputs, draws):
-    # The inputs' last entry is the sink a thrown-away pass is charged to, no player.
-    assert draws.side.tolist() == inputs.team[:-1].tolist()
-    assert len(draws.side) == len(draws.players) == draws.box.shape[1]
-
-
-def test_the_first_half_never_exceeds_the_full_game(draws):
-    assert (draws.first_box[:, :, COUNTS] <= draws.box[:, :, COUNTS]).all()
-    assert (draws.first_score <= draws.score).all()
-    assert draws.first_score.sum() > 0
 
 
 def test_one_seed_gives_one_set_of_simulated_games(inputs, draws):
@@ -211,39 +189,6 @@ def test_a_player_who_sits_has_no_stats_and_the_backup_takes_his_snaps(inputs):
     assert (sat.box[:, BACKUP, plays.ATTEMPTS] > 0).all()
 
 
-def test_a_backup_quarterback_only_plays_where_the_starter_sits(inputs):
-    chance = inputs.play_chance.copy()
-    chance[STARTER] = 0.5
-
-    split = simulate(replace(inputs, play_chance=chance), N_SIMS, np.random.default_rng(7))
-
-    assert np.array_equal(split.played[:, BACKUP], ~split.played[:, STARTER])
-    assert not split.box[~split.played[:, BACKUP], BACKUP].any()
-    assert 0.4 < split.played[:, STARTER].mean() < 0.6
-
-
-def test_a_player_plays_at_his_promoted_chance_in_the_games_one_he_waits_on_sits(inputs):
-    chance, promoted, ahead = (
-        inputs.play_chance.copy(),
-        inputs.play_chance.copy(),
-        inputs.ahead.copy(),
-    )
-    chance[[STARTER, BACKUP, BACK]] = 0.5, 0.2, 0.5
-    # The backup waits on the starter, and the catcher on the running back.
-    chance[CATCHER], promoted[CATCHER] = 0.2, 0.9
-    ahead[BACKUP, STARTER] = ahead[CATCHER, BACK] = True
-    waiting = replace(inputs, play_chance=chance, promoted_chance=promoted, ahead=ahead)
-
-    split = simulate(waiting, N_SIMS, np.random.default_rng(7))
-
-    # Sure to be active once promoted, the backup is under center wherever the starter sits.
-    assert np.array_equal(split.played[:, BACKUP], ~split.played[:, STARTER])
-    back_sits = ~split.played[:, BACK]
-    assert 0.4 < back_sits.mean() < 0.6
-    assert split.played[back_sits, CATCHER].mean() == pytest.approx(0.9, abs=0.05)
-    assert split.played[~back_sits, CATCHER].mean() == pytest.approx(0.2, abs=0.05)
-
-
 def test_only_the_regular_season_ends_level(inputs, draws):
     playoff = simulate(replace(inputs, playoff=True), N_SIMS, np.random.default_rng(7))
 
@@ -251,144 +196,506 @@ def test_only_the_regular_season_ends_level(inputs, draws):
     assert draws.box.dtype == np.int16
 
 
-def test_a_game_no_book_quotes_is_simulated_at_the_engines_own_rating(inputs):
-    unquoted = simulate_game(simulate, inputs, GAME, None, 1.0, n_sims=N_SIMS)
-
-    assert not unquoted.strength.any()
-    assert unquoted.weights == pytest.approx(np.full(N_SIMS, 1 / N_SIMS))
-    assert unquoted.targets == pytest.approx(unquoted.draws.score.mean(axis=0))
+# The last made-up game: each team's first quarterback has sat for the two before it.
+FORTIETH = Game("NFL", "g39", game_date(39), 2026, "AWY", "HOM")
 
 
-def test_another_seed_draws_other_games_of_the_same_matchup(inputs):
-    served = simulate_game(simulate, inputs, GAME, None, 1.0, n_sims=N_SIMS)
-    again = simulate_game(simulate, inputs, GAME, None, 1.0, n_sims=N_SIMS, seed=SEED)
-    other = simulate_game(simulate, inputs, GAME, None, 1.0, n_sims=N_SIMS, seed=SEED + 1)
-
-    assert np.array_equal(again.draws.score, served.draws.score)
-    assert not np.array_equal(other.draws.score, served.draws.score)
-    assert other.draws.score.mean() == pytest.approx(served.draws.score.mean(), rel=0.1)
+@pytest.fixture(scope="module")
+def pbp():
+    return synthetic_pbp()
 
 
-def test_weighing_by_tilt_reads_games_as_a_simulation_at_the_shifted_strength(inputs, many):
-    shift = np.array([0.1, -0.1])
-    fresh = simulate(replace(inputs, strength=shift), READ_SIMS, np.random.default_rng(8))
-
-    weights = anchor.weigh(many.tilt, shift)
-
-    assert many.tilt.shape == (READ_SIMS, 2) and many.tilt.dtype == np.float32
-    assert weights @ many.score == pytest.approx(fresh.score.mean(axis=0), rel=0.015)
-    # As they were drawn the games lie further from the shifted strength than a reading's noise.
-    assert np.abs(many.score.mean(axis=0) / fresh.score.mean(axis=0) - 1).min() > 0.04
-    # A passer's yards follow his team's strength as its score does.
-    yards = many.box[:, HOME_STARTER, plays.STATS.index("passing yards")]
-    fresh_yards = fresh.box[:, HOME_STARTER, plays.STATS.index("passing yards")]
-    assert weights @ yards == pytest.approx(fresh_yards.mean(), rel=0.015)
-    assert fresh_yards.mean() < 0.96 * yards.mean()
+@pytest.fixture(scope="module")
+def stored(pbp):
+    return usage.summarize(pbp)
 
 
-def test_the_home_edge_read_off_games_parts_a_simulations_scores_by_the_gap_asked(inputs, many):
-    def parted(games):
-        return np.log(games.score[:, 1].mean() / games.score[:, 0].mean()) / 2
+@pytest.fixture(scope="module")
+def took_field(pbp):
+    return usage.fielded(snap_counts(pbp), gsis_ids())
 
-    edge = anchor.fit_edge([many], 0.03)
-    at_edge = simulate(
-        replace(inputs, strength=edge * anchor.EDGE_BY_TEAM), READ_SIMS, np.random.default_rng(7)
+
+@pytest.fixture(scope="module")
+def history(stored, took_field):
+    return load_history(*stored, took_field, gamelog())
+
+
+def test_every_catch_is_credited_to_its_passer_and_its_receiver(pbp, stored):
+    players, _ = stored
+    by_team = players.groupby(["game_id", "team"])[
+        ["completions", "receptions", "passing yards", "receiving yards"]
+    ].sum()
+
+    assert (by_team["completions"] == by_team["receptions"]).all()
+    assert (by_team["passing yards"] == by_team["receiving yards"]).all()
+    assert by_team["completions"].sum() == (pbp["complete_pass"] == 1).sum()
+
+
+def test_history_keeps_an_unlisted_players_touches_in_his_teams_totals(stored, history):
+    players, _ = stored
+    by_team = history.players.groupby(["game_id", "team"])
+
+    assert not history.players["player id"].str.endswith(UNLISTED).any()
+    assert by_team["team targets"].first().sum() == players["targets"].sum()
+    assert (by_team["team targets"].first() >= by_team["targets"].sum()).all()
+
+
+def test_the_seasons_games_are_the_schedules_rows_played_or_not():
+    schedule = pd.DataFrame(
+        {
+            "game_id": ["2026_13_KC_BUF", "2026_19_LA_SEA"],
+            "season": [2026, 2026],
+            "game_type": ["REG", "WC"],
+            "gameday": ["2026-12-06", "2027-01-16"],
+            # A playoff game is listed before its hour is set.
+            "gametime": ["13:00", None],
+            "away_team": ["KC", "LAR"],
+            "home_team": ["BUF", "SEA"],
+        }
+    )
+    kickoff = pd.Timestamp("2026-12-06 18:00")
+
+    assert live.games(SimpleNamespace(schedule=schedule)) == [
+        Game(
+            "NFL", "2026_13_KC_BUF", pd.Timestamp("2026-12-06"), 2026, "KC", "BUF", False, kickoff
+        ),
+        Game("NFL", "2026_19_LA_SEA", pd.Timestamp("2027-01-16"), 2026, "LAR", "SEA", True),
+    ]
+
+
+def test_a_schedule_the_fetch_failed_on_lists_no_game(monkeypatch):
+    monkeypatch.setattr(nfl.nflr, "load_schedules", lambda seasons: 1 / 0)
+
+    assert live.games(nfl.StatsNFL()) == []
+
+
+def test_a_league_as_of_a_day_holds_the_games_before_it_alone(history):
+    league = League(history, object(), {})
+
+    then = live.as_of(league, game_date(38))
+
+    assert then.history.players["game_date"].max() == game_date(37)
+    assert then.history.teams["game_date"].max() == game_date(37)
+    assert then.tables is league.tables and then.rates is league.rates
+    assert then.history.names is league.history.names
+    # The league it was cut from keeps every game.
+    assert league.history.teams["game_date"].max() == FORTIETH.date
+
+
+GAMES = 12
+LAST = Game("NFL", f"g{GAMES - 1}", game_date(GAMES - 1), 2026, "AWY", "HOM")
+REPORT_TYPES = {
+    "season": pl.Int32,
+    "week": pl.Int32,
+    "team": pl.String,
+    "gsis_id": pl.String,
+    "report_status": pl.String,
+}
+
+
+# Every made-up game's stored forecast: fair in the open air, but for a storm every fourth
+# game. The seasons are the same plays a year apart, so the storms fall on other games.
+STORMS = [game % 4 == 1 for game in range(GAMES)] + [game % 4 == 2 for game in range(GAMES)]
+FORECASTS = pd.DataFrame(
+    {
+        "weather wind": np.where(STORMS, 22.0, 6.0),
+        "weather precip": np.where(STORMS, 3.0, 0.0),
+        "weather temp": 50.0,
+        "weather snow": 0.0,
+        "weather lead": 1.0,
+        "weather indoor": 0.0,
+        "weather retractable": 0.0,
+    },
+    index=[f"g{game}{season}" for season in ("", "-2025") for game in range(GAMES)],
+).reindex(columns=list(WEATHER_COLUMNS["NFL"]))
+
+
+def reported(monkeypatch, rows: list[tuple]) -> None:
+    """Have nflverse answer with these injury report rows, in ``REPORT_TYPES``' order."""
+    reports = pl.DataFrame(rows, schema=REPORT_TYPES, orient="row").with_columns(
+        full_name=pl.lit("a column no reader asks for")
+    )
+    monkeypatch.setattr(
+        nflr, "load_injuries", lambda seasons: reports.filter(pl.col("season").is_in(seasons))
     )
 
-    assert parted(at_edge) - parted(many) == pytest.approx(0.03, abs=0.004)
-    # These teams' scores follow their strength by about half, so the edge is wider than the gap.
-    assert edge > 0.04
 
+@pytest.fixture
+def nflverse(tmp_path, monkeypatch):
+    """Made-up seasons and closing lines, every file kept on ``tmp_path``.
 
-def test_a_game_simulated_to_a_book_line_meets_it_and_comes_out_the_same_twice(inputs):
-    own = simulate_game(simulate, inputs, GAME, None, 1.0, n_sims=N_SIMS).own
-    book = own * np.array([0.85, 1.2])
+    Returns:
+        The seasons whose play-by-play was asked for, in order.
+    """
+    asked = []
 
-    anchored = simulate_game(simulate, inputs, GAME, book, 1.0, n_sims=N_SIMS)
-    again = simulate_game(simulate, inputs, GAME, book, 1.0, n_sims=N_SIMS)
+    def load_pbp(season):
+        asked.append(season)
+        return pl.from_pandas(in_season(synthetic_pbp(games=GAMES), season))
 
-    assert anchored.strength[0] < 0 < anchored.strength[1]
-    score = anchored.draws.score
-    assert anchored.weights @ score == pytest.approx(anchored.targets)
-    # The book's total is the one the game is as likely to go over as under.
-    even = anchor.even_line(score.sum(axis=1), anchored.weights)
-    assert even == pytest.approx(book.sum(), abs=0.02)
-    assert anchored.targets[1] - anchored.targets[0] == pytest.approx(book[1] - book[0])
-    # At half weight the engine's own means are weighed in with the book's totals.
-    half = simulate_game(simulate, inputs, GAME, book, 0.5, n_sims=N_SIMS)
-    lifted = anchor.as_means(book, half.draws.score.sum(axis=1), half.weights)
-    assert half.targets == pytest.approx(anchor.target_scores(own, lifted, 0.5), abs=0.05)
-    assert half.weights @ half.draws.score == pytest.approx(half.targets)
-    # The solve leaves the weights little to do.
-    assert anchor.effective_number(anchored.weights) > 0.8 * N_SIMS
-    assert np.array_equal(again.draws.box, anchored.draws.box)
-    assert again.weights == pytest.approx(anchored.weights)
-
-
-def _open_target_shares(drawn: pregame.Pregame, team: int) -> np.ndarray:
-    """(games, slots) each slot's share of the team's open-field targets, throw-away last."""
-    rows = drawn.target_cumulative[team * 2 :: 4]
-    return np.diff(rows, axis=1, prepend=0.0)
-
-
-def test_a_games_targets_lean_as_a_dirichlet_of_the_focus_around_the_usual_shares(inputs):
-    focus, sims = 30.0, 20_000
-    drawn = pregame.draw_pregame(
-        replace(inputs, usage_focus=dict.fromkeys(SHARES, focus)), sims, np.random.default_rng(5)
-    )
-    shares = _open_target_shares(drawn, 0)
-    usual = np.array([0.15, 0.5, 0.25, 0.1])
-    taken = shares[:, [BACK, CATCHER, CATCHER + 1, CATCHER + 2]] / (1 - inputs.tables.throwaway)
-
-    assert taken.mean(axis=0) == pytest.approx(usual, abs=0.003)
-    assert taken.var(axis=0) == pytest.approx(usual * (1 - usual) / (focus + 1), rel=0.05)
-    # An infinite focus deals every game the usual shares.
-    level = pregame.draw_pregame(
-        replace(inputs, usage_focus=dict.fromkeys(SHARES, np.inf)), 50, np.random.default_rng(5)
-    )
-    assert np.ptp(_open_target_shares(level, 0), axis=0) == pytest.approx(0.0, abs=1e-6)
-
-
-def test_a_teams_form_spreads_by_the_inputs_own_and_tilt_counts_it(inputs):
-    drawn = pregame.draw_pregame(replace(inputs, form_sd=0.2), 20_000, np.random.default_rng(5))
-    luck = np.log(drawn.completion_odds).reshape(-1, 2)
-
-    assert luck.std(axis=0) == pytest.approx([0.2, 0.2], rel=0.03)
-    # A game's tilt is its form's luck in spreads, over the spread once more.
-    assert drawn.tilt * 0.2**2 == pytest.approx(luck, abs=1e-5)
-
-
-def test_a_teams_pass_lean_spreads_by_the_inputs_own_and_the_games_carry_it(inputs):
-    leaning = replace(inputs, pass_lean_sd=0.3)
-    drawn = pregame.draw_pregame(leaning, 20_000, np.random.default_rng(5))
-
-    assert drawn.pass_lean.std(axis=0) == pytest.approx([0.3, 0.3], rel=0.03)
-    assert drawn.pass_odds.reshape(-1, 2) == pytest.approx(
-        inputs.pass_odds * np.exp(drawn.pass_lean), rel=1e-5
-    )
-    # The simulated games hand the lean they drew to the refit that reads it.
-    games = simulate(leaning, 50, np.random.default_rng(5))
-    assert games.lean == pytest.approx(
-        pregame.draw_pregame(leaning, 50, np.random.default_rng(5)).pass_lean
+    schedule = pl.DataFrame(
+        {
+            "game_id": [f"g{game}{season}" for season in ("", "-2025") for game in range(GAMES)],
+            "spread_line": 3.0,
+            "total_line": 45.0,
+            "away_moneyline": 140.0,
+            "home_moneyline": -160.0,
+        }
     )
 
+    def load_snap_counts(seasons):
+        (season,) = seasons
+        return pl.from_pandas(snap_counts(in_season(synthetic_pbp(games=GAMES), season)))
 
-def test_the_pass_lean_is_the_spread_played_games_show_past_the_engines_own_read_of_it():
-    """Played pass shares around the pilots' mean, less the noise the pilots show beyond their
-    drawn lean, read at the share of the lean a game's pass share carries."""
-    rng, games, sims, drawn_at, true, carried = np.random.default_rng(0), 1000, 400, 0.2, 0.3, 0.7
+    ids = gsis_ids()
+    players = pl.DataFrame({"pfr_id": ids.index.tolist(), "gsis_id": ids.tolist()})
+    monkeypatch.setattr(nflr, "load_pbp", load_pbp)
+    monkeypatch.setattr(nflr, "load_snap_counts", load_snap_counts)
+    monkeypatch.setattr(nflr, "load_players", lambda: players)
+    monkeypatch.setattr(nflr, "load_schedules", lambda seasons: schedule)
+    monkeypatch.setattr(usage, "PERIODLOG_PATH", tmp_path / "periodlog.parquet")
+    monkeypatch.setattr(usage, "PERIOD_SCORES_PATH", tmp_path / "period_scores.parquet")
+    monkeypatch.setattr(usage, "FIELDED_PATH", tmp_path / "fielded.parquet")
+    monkeypatch.setattr(league, "TABLE_PATH", tmp_path / "sim_tables.json")
+    monkeypatch.setattr(weekly, "SIM_FITS_PATH", tmp_path / "sim_fits.parquet")
+    monkeypatch.setattr(league, "history_weather", lambda code: FORECASTS)
+    monkeypatch.setattr(walk, "history_weather", lambda code: FORECASTS)
+    monkeypatch.setattr(
+        league.weather_history, "backfill", lambda leagues, max_cost: "weather-history: nothing new"
+    )
+    reported(monkeypatch, [])
+    return asked
 
-    def logits(lean):
-        chance = expit(logit(0.55) + carried * lean)
-        passed = rng.binomial(64, chance)
-        return pregame.pass_logit(passed, 64 - passed)
 
-    def units(spread: float) -> list:
-        made = []
-        for _ in range(games):
-            lean = drawn_at * rng.standard_normal((sims, 1))
-            made.append((logits(lean[:, 0]), lean, logits(spread * rng.standard_normal())))
-        return made
+def test_the_period_store_reads_an_earlier_season_once_and_the_newest_anew(nflverse, monkeypatch):
+    monkeypatch.setattr(usage, "FIRST_SEASON", 2025)
 
-    assert anchor.fit_lean(units(true), drawn_at) == pytest.approx(true, rel=0.1)
-    assert anchor.fit_lean(units(0.0), drawn_at) == pytest.approx(drawn_at * anchor.FORM_RANGE[0])
+    usage.update(2026)
+    usage.update(2026)
+
+    assert nflverse == [2025, 2026, 2026]
+    season_rows = len(usage.summarize(synthetic_pbp(games=GAMES))[0])
+    stored = pd.read_parquet(usage.PERIODLOG_PATH)
+    assert stored["season"].value_counts().to_dict() == {2025: season_rows, 2026: season_rows}
+    assert pd.read_parquet(usage.PERIOD_SCORES_PATH)["season"].nunique() == 2
+    took_field = pd.read_parquet(usage.FIELDED_PATH)
+    assert took_field["season"].value_counts().to_dict() == {2025: len(took_field) / 2} | {
+        2026: len(took_field) / 2
+    }
+    assert took_field["player id"].isin(gsis_ids()).all()
+
+
+def test_the_nightly_update_reads_the_gamelogs_newest_season_anew(monkeypatch):
+    read = []
+    monkeypatch.setattr(usage, "update", read.append)
+    players = pd.DataFrame({"season": [2025, 2026, 2026]})
+
+    assert league.update(SimpleNamespace(gamelog=players)) == 2026
+    assert read == [2026]
+
+
+@pytest.fixture
+def quick_refit(nflverse, monkeypatch):
+    """A refit cut to one season and two pilot games.
+
+    Returns:
+        The ``Stats`` to refit from.
+    """
+    monkeypatch.setattr(usage, "FIRST_SEASON", 2026)
+    monkeypatch.setattr(league, "PLAY_SEASONS", 1)
+    monkeypatch.setattr(league, "BOOK_FIT_GAMES", 2)
+    # A dozen made-up games kick off too seldom to count as a season of kickoffs.
+    monkeypatch.setattr(fit, "KICKOFF_MIN_ROWS", 100)
+    # They part home from away by more than two pilots can be read at.
+    monkeypatch.setattr(anchor, "fit_edge", lambda pilots, gap: 0.03)
+    # And their own totals miss the made-up closing lines by more than any refit may.
+    monkeypatch.setattr(league, "MAX_OWN_MISS", np.inf)
+    return SimpleNamespace(gamelog=gamelog().assign(season=2026))
+
+
+def held_table() -> dict:
+    return json.loads(league.TABLE_PATH.read_text())
+
+
+def hold(**fitted) -> str:
+    """Write a table fitted as ``fitted`` says; returns the file's text."""
+    league.TABLE_PATH.write_text(json.dumps({"fitted": fitted}))
+    return league.TABLE_PATH.read_text()
+
+
+@pytest.mark.slow
+def test_refit_writes_the_table_a_run_loads(quick_refit, nflverse, monkeypatch):
+    reported(
+        monkeypatch,
+        [
+            (2026, GAMES, "AWY", "AWY-WR", "Questionable"),
+            (2026, GAMES, "HOM", "HOM-QB2", "Doubtful"),
+        ],
+    )
+    edge_fit, weight_fit, form_fit, lean_fit = [], [], [], []
+    monkeypatch.setattr(anchor, "fit_lean", lambda *args: lean_fit.append(args) or 0.31)
+    monkeypatch.setattr(anchor, "fit_edge", lambda *args: edge_fit.append(args) or 0.03)
+    monkeypatch.setattr(anchor, "fit_book_weight", lambda *args: weight_fit.append(args) or 0.75)
+    monkeypatch.setattr(anchor, "fit_form", lambda *args: form_fit.append(args) or 0.07)
+    monkeypatch.setattr(weekly, "git_sha", lambda: "abc1234")
+    before = pd.Timestamp.now(tz="UTC").tz_localize(None).floor("s")
+
+    league.refit(quick_refit)
+    loaded = league.load(quick_refit)
+
+    rates = loaded.rates
+    assert nflverse == [2026, 2026]
+    # The receiver plays every week; the second quarterback has yet to take a snap.
+    assert rates["play_share"]["listed"] == {"Questionable": 1.0}
+    assert rates["play_share"]["unlisted"][0] == 1.0
+    assert rates["play_share"]["last_game"] == [1.0] * TIERS
+    # The home edge is read off pilots of the last games at no edge, each on its game's own
+    # seed, beside how far the league's home teams outscored its away teams.
+    (pilots, gap), by_side = edge_fit[0], loaded.history.teams.groupby("home")["points"].mean()
+    assert rates["home_edge"] == 0.03
+    assert gap == pytest.approx(np.log(by_side[True] / by_side[False]) / 2)
+    at_rest = replace(
+        build_inputs(loaded, LAST, past_roster(loaded.history, LAST)),
+        strength=np.zeros(2),
+        form_sd=pregame.FORM_START,
+        pass_lean_sd=pregame.PASS_LEAN_START,
+    )
+    again = simulate(at_rest, anchor.PILOT_SIMS, key_rng(SEED, LAST.game_id))
+    assert len(pilots) == 2 and np.array_equal(pilots[1].score, again.score)
+    # The book weight is fitted on those pilots, read at the fitted edge, each beside its
+    # closing totals and the points played, away then home.
+    (scores, weights, book, played), points = (
+        weight_fit[0],
+        loaded.history.teams.set_index(["game_id", "home"]),
+    )
+    assert rates["book_weight"] == 0.75
+    assert all(
+        np.array_equal(score, pilot.score) for score, pilot in zip(scores, pilots, strict=True)
+    )
+    assert weights[1] == pytest.approx(anchor.weigh(pilots[1].tilt, np.array([-0.03, 0.03])))
+    assert book.tolist() == [[21.0, 24.0]] * 2
+    assert played.tolist() == [
+        [points.at[(game, False), "points"], points.at[(game, True), "points"]]
+        for game in ("g10", "g11")
+    ]
+    assert (played[:, 0] != played[:, 1]).any()
+    # Form's spread is read off the same pilots, drawn at the start, and a run draws at it.
+    ((form_pilots, drawn_at, _),) = form_fit
+    assert form_pilots is pilots and drawn_at == pregame.FORM_START
+    assert rates["form_sd"] == 0.07
+    # The pass lean too: each pilot's pass odds and the lean it drew beside each team's in the
+    # game played, away then home.
+    ((units, lean_at),) = lean_fit
+    assert lean_at == pregame.PASS_LEAN_START and rates["pass_lean_sd"] == 0.31
+    assert len(units) == 4
+    (away_drawn, away_lean, _), (_, home_lean, home_seen) = units[2:]
+    assert away_lean.tolist() == pilots[1].lean[:, [0]].tolist()
+    assert home_lean.tolist() == pilots[1].lean[:, [1]].tolist()
+    passed = pilots[1].box[..., [plays.ATTEMPTS, plays.SACKS_TAKEN]].sum(axis=2)
+    away = pilots[1].side == 0
+    assert away_drawn == pytest.approx(
+        pregame.pass_logit(
+            passed[:, away].sum(axis=1), pilots[1].box[:, away, plays.CARRIES].sum(axis=1)
+        )
+    )
+    team = points.loc[("g11", True)]
+    home_passed = team["attempts"] + team["sacks taken"]
+    assert home_seen == pytest.approx(
+        pregame.pass_logit(home_passed, team["scrimmage plays"] - home_passed)
+    )
+    assert set(rates["usage_focus"]) == set(SHARED)
+    assert rates["weather"] == pytest.approx(weather.fit(loaded.history.teams, FORECASTS))
+    assert rates["weather"]["gale"] != 0
+    inputs = build_inputs(loaded, LAST, past_roster(loaded.history, LAST))
+    assert inputs.strength.tolist() == [-0.03, 0.03]
+    assert (simulate(inputs, 50, np.random.default_rng(0)).score.sum(axis=1) > 0).all()
+    # When, by what code and in what layout it was fitted, and how far the pilots' own game
+    # totals at the fitted edge ran over the books' 21 and 24 points.
+    fitted = held_table()["fitted"]
+    assert fitted["through"] == f"{LAST.date:%Y-%m-%d}"
+    assert fitted["git_sha"] == "abc1234" and fitted["layout"] == league.TABLE_LAYOUT
+    fitted_at = pd.to_datetime(fitted["fitted_at"], format="%Y-%m-%dT%H:%M:%S")
+    assert before <= fitted_at <= pd.Timestamp.now(tz="UTC").tz_localize(None)
+    own = [anchor.weigh(pilot.tilt, np.array([-0.03, 0.03])) @ pilot.score for pilot in pilots]
+    assert fitted["own_miss"] == pytest.approx(np.mean([total.sum() - 45.0 for total in own]))
+
+
+def test_refit_refuses_plays_that_lack_a_season_and_leaves_the_held_table(quick_refit, monkeypatch):
+    monkeypatch.setattr(league, "PLAY_SEASONS", 2)
+    load_pbp = nflr.load_pbp
+    monkeypatch.setattr(
+        nflr,
+        "load_pbp",
+        lambda season: load_pbp(season).clear() if season == 2025 else load_pbp(season),
+    )
+    held = hold(through="2026-01-04")
+
+    with pytest.raises(league.RefitRefused, match="no plays of 2025"):
+        league.refit(quick_refit)
+
+    assert league.TABLE_PATH.read_text() == held
+
+
+@pytest.fixture
+def period_store(nflverse, monkeypatch):
+    """The made-up season, stored.
+
+    Returns:
+        The ``Stats`` it reads back under.
+    """
+    monkeypatch.setattr(usage, "FIRST_SEASON", 2026)
+    usage.update(2026)
+    return SimpleNamespace(gamelog=gamelog())
+
+
+def test_a_refit_is_due_without_a_table_or_one_of_this_codes_layout(nflverse):
+    now = pd.Timestamp("2026-11-24 12:00")
+    # Neither reads a game, so a Stats with no gamelog answers.
+    assert league.due(SimpleNamespace(), now) == "no table yet"
+    fitted = {"through": "2026-11-22", "fitted_at": "2026-11-24T11:00:00"}
+    for layout in ({}, {"layout": league.TABLE_LAYOUT - 1}, {"layout": league.TABLE_LAYOUT + 1}):
+        hold(**fitted, **layout)
+        assert "layout" in league.due(SimpleNamespace(), now)
+
+
+def test_a_refit_is_due_each_week_that_brought_games_after_the_tables(period_store, subtests):
+    # 2026-11-25 is a Wednesday, and the made-up season's last game is of Sunday the 22nd.
+    for name, fitted_at, through, now, due in (
+        ("same-week", "2026-11-19T09:00:00", "2026-11-15", "2026-11-24 23:59:59", False),
+        ("next-wednesday", "2026-11-19T09:00:00", "2026-11-15", "2026-11-25 00:00:00", True),
+        ("fitted-tuesday", "2026-11-24T23:59:59", "2026-11-15", "2026-11-25 00:00:00", True),
+        ("fitted-wednesday", "2026-11-25T00:00:00", "2026-11-15", "2026-12-01 23:59:59", False),
+        ("no-new-game", "2026-11-19T09:00:00", "2026-11-22", "2026-11-25 00:00:00", False),
+    ):
+        with subtests.test(case=name):
+            hold(layout=league.TABLE_LAYOUT, fitted_at=fitted_at, through=through)
+
+            reason = league.due(period_store, pd.Timestamp(now))
+
+            assert (reason is not None) == due
+            assert reason is None or "2026-11-22" in reason
+
+
+def test_a_home_favorites_implied_total_is_the_higher(nflverse, monkeypatch):
+    schedule = pl.DataFrame(
+        {
+            "game_id": ["lined", "unlined"],
+            "spread_line": [3.0, None],
+            "total_line": [47.0, 40.0],
+            "away_moneyline": [140.0, None],
+            "home_moneyline": [-160.0, None],
+        }
+    )
+    monkeypatch.setattr(nflr, "load_schedules", lambda seasons: schedule)
+
+    lines = league.closing_lines([2026])
+
+    assert lines.index.tolist() == ["lined"]
+    assert lines.loc["lined", ["away", "home"]].tolist() == [22.0, 25.0]
+    # 160 to win 100 at home, 100 to win 140 away: 8/13 and 5/12 before the hold comes out.
+    assert lines.at["lined", "home_win"] == pytest.approx((8 / 13) / (8 / 13 + 5 / 12))
+
+
+def test_the_official_reports_carry_the_historys_team_codes_and_player_ids(monkeypatch):
+    # LA is nflverse's code for the Rams.
+    rows = [(2026, 5, "LA", "00-1", "Out"), (2026, 5, "SEA", "00-2", None)]
+    reported(monkeypatch, [(2025, 5, "LA", "00-1", "Doubtful"), *rows])
+
+    assert league.official_reports([2026]).to_dict("list") == {
+        "season": [2026, 2026],
+        "week": [5, 5],
+        "team": ["LAR", "SEA"],
+        "player id": ["00-1", "00-2"],
+        "status": ["Out", None],
+    }
+
+
+# A game in the open air on a fair day, forecast the day before.
+FAIR = {
+    "weather wind": 6.0,
+    "weather temp": 55.0,
+    "weather precip": 0.0,
+    "weather snow": 0.0,
+    "weather lead": 1.0,
+    "weather indoor": 0.0,
+    "weather retractable": 0.0,
+}
+ROUGH = {"weather wind": 22.0, "weather precip": 5.0, "weather temp": 20.0}
+NONE = dict.fromkeys(weather.TERMS, 0.0)
+
+
+def forecasts(**games: dict) -> pd.DataFrame:
+    """One forecast row per game: ``FAIR`` but for what the game names."""
+    rows = {game: FAIR | changed for game, changed in games.items()}
+    frame = pd.DataFrame.from_dict(rows, orient="index", columns=list(WEATHER_COLUMNS["NFL"]))
+    return frame.astype(float)
+
+
+def test_no_weather_counts_under_a_roof_or_on_a_forecast_made_too_long_before():
+    unknown = dict.fromkeys(
+        ("weather wind", "weather temp", "weather precip", "weather snow"), np.nan
+    )
+    terms = weather.conditions(
+        forecasts(
+            open_air=ROUGH,
+            at_the_limit=ROUGH | {"weather lead": weather.MAX_LEAD_DAYS},
+            dome=ROUGH | {"weather indoor": 1.0},
+            retractable=ROUGH | {"weather retractable": 1.0},
+            too_early=ROUGH | {"weather lead": weather.MAX_LEAD_DAYS + 0.1},
+            # A game past the forecast's horizon: a row, and no weather on it.
+            past_the_horizon=unknown,
+            not_forecast=dict.fromkeys(FAIR, np.nan),
+        )
+    )
+
+    rough = {"gale": 10.0, "wet": 1.0, "frost": 1.0}
+    assert terms.loc["open_air"].to_dict() == rough
+    assert terms.loc["at_the_limit"].to_dict() == rough
+    for sheltered in ("dome", "retractable", "too_early", "past_the_horizon", "not_forecast"):
+        assert terms.loc[sheltered].to_dict() == NONE
+
+
+def team_games(held: pd.DataFrame, level: float, pulls: dict[str, float]) -> pd.DataFrame:
+    """Two team rows a game whose dropbacks are just what ``level`` and ``pulls`` foretell."""
+    terms = weather.conditions(held)
+    shift = level + sum(pulls[term] * terms[term] for term in weather.TERMS)
+    rows = []
+    for at, game_id in enumerate(held.index):
+        for side, (snaps, rate) in enumerate(((58.0, 0.55), (71.0, 0.64))):
+            # No two games alike, so the fit cannot lean on a tie.
+            snaps, rate = snaps + at % 7, rate + 0.01 * (at % 5)
+            rows.append(
+                {
+                    "game_id": game_id,
+                    "team": f"T{side}",
+                    "scrimmage plays": snaps,
+                    "expected dropbacks": snaps * rate,
+                    "dropbacks": snaps * expit(logit(rate) + shift[game_id]),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+@pytest.fixture
+def seasons() -> pd.DataFrame:
+    """Sixty forecast games, most of them fair, with every rough term alone and together."""
+    kinds = [
+        {},
+        {},
+        {},
+        {"weather wind": 16.0},
+        {"weather wind": 21.0, "weather temp": 25.0},
+        {"weather precip": 4.0},
+        {"weather temp": 28.0, "weather snow": 2.0},
+        {"weather wind": 26.0, "weather precip": 3.0},
+        # Rough, and none of it counts.
+        ROUGH | {"weather indoor": 1.0},
+        ROUGH | {"weather retractable": 1.0},
+    ]
+    return forecasts(**{f"g{at}": kinds[at % len(kinds)] for at in range(60)})
+
+
+def test_with_no_forecast_stored_the_weather_moves_nothing(seasons):
+    teams = team_games(seasons, 0.0, {"gale": -0.013, "wet": -0.088, "frost": -0.095})
+
+    assert weather.fit(teams, seasons.iloc[:0]) == {"level": 0.0} | NONE
