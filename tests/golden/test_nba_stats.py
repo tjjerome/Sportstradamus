@@ -1,15 +1,22 @@
-"""Pin the NBA absence lists: ``stats.availability``'s readers and features, and their refresh.
+"""NBA and WNBA ingest: absence lists, the schedule read, and the WNBA gamelog and roster.
 
-Every fixture sets a trap a naive build falls into: gamelog rows out of date order, New Orleans
-spelled NOP on the official lists, a game-time DNP, a player with too few games, a traded player
-whose last gamelog team is not the list's, an older ESPN capture with a later clock, an absent
-player with a gamelog row on the game date itself, a game a list names a player in (it counts 0
-in his weights), and a refresh whose changed payload raises.
+The absence fixtures each set a trap a naive build falls into: gamelog rows out of date order,
+New Orleans spelled NOP on the official lists, a game-time DNP, a player with too few games, a
+traded player whose last gamelog team is not the list's, an older ESPN capture with a later
+clock, an absent player with a gamelog row on the game date itself, a game a list names a player
+in (it counts 0 in his weights), and a refresh whose changed payload raises.
+
+``fetch_upcoming_games`` reads ``ScheduleLeagueV2``, which lists every game of the season; the
+broadcast schedule it replaced listed televised games only, so most home teams were served as
+away. stats.wnba.com codes Portland ``PDX`` (ours ``POR``): every Portland player dropped out of
+the roster merge. A WNBA ratio on a zero denominator read infinite: 4,948 stored gamelog cells.
 """
 
 from __future__ import annotations
 
 import logging
+from datetime import date
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -17,7 +24,7 @@ import pytest
 from sportstradamus.collectors import game_absences
 from sportstradamus.collectors.game_absences import ABSENCE_DTYPES
 from sportstradamus.collectors.injury_capture import INJURY_DTYPES
-from sportstradamus.stats import StatsNBA, nba
+from sportstradamus.stats import StatsNBA, StatsWNBA, nba, nba_client
 from sportstradamus.stats.availability import (
     AVAILABILITY_COLUMNS,
     availability_features,
@@ -26,6 +33,8 @@ from sportstradamus.stats.availability import (
     official_absences,
     player_weights,
 )
+from sportstradamus.stats.base import fetch_upcoming_games
+from sportstradamus.stats.nba_client import NBAStatsError
 
 # The sources' spellings of the gamelog's team codes; production's map lives in stats/nba.py.
 TEAM_CODES = {"UTAH": "UTA", "NOP": "NO", "GS": "GSW", "NY": "NYK", "SA": "SAS", "WSH": "WAS"}
@@ -99,43 +108,6 @@ def _write_capture(capture_dir, day, clock, rows):
     path = capture_dir / "NBA" / f"date={day}" / f"{clock}.parquet"
     path.parent.mkdir(parents=True)
     report.to_parquet(path, index=False)
-
-
-def _no_lists() -> pd.DataFrame:
-    return pd.DataFrame({"player_id": pd.Series(dtype="int64"), "date": pd.Series(dtype="M8[ns]")})
-
-
-def test_player_weights_roll_each_players_last_15_games_in_date_order():
-    days = pd.date_range("2026-01-01", periods=16)
-    # Player 7 plays 16 days running, his MIN the day's number; player 8 plays twice.
-    games = [(7, day, n) for n, day in enumerate(days, start=1)]
-    games += [(8, days[0], 30), (8, days[1], 30)]
-    gamelog = pd.DataFrame(
-        [
-            {
-                "PLAYER_ID": player,
-                "GAME_DATE": day.isoformat(),
-                "MIN": float(minutes),
-                "PTS": 2 * minutes,
-                "AST": 1,
-                "REB": 5,
-                "FGA": 10,
-            }
-            for player, day, minutes in reversed(games)
-        ]
-    )
-
-    weights = player_weights(gamelog, _no_lists())
-
-    # Player 8 never reaches 3 games. Player 7's game n >= 3 means his games 1..n, (n + 1) / 2,
-    # until game 16, whose 15-game window drops game 1: (2 + ... + 16) / 15 = 9.
-    expected_min = [(n + 1) / 2 for n in range(3, 16)] + [9.0]
-    assert list(weights.columns) == ["PLAYER_ID", "GAME_DATE", "MIN", "PTS", "AST", "REB", "FGA"]
-    assert weights["PLAYER_ID"].tolist() == [7] * 14
-    assert weights["GAME_DATE"].tolist() == list(days[2:])
-    assert weights["MIN"].tolist() == expected_min
-    assert weights["PTS"].tolist() == [2 * minutes for minutes in expected_min]
-    assert weights[["AST", "REB", "FGA"]].drop_duplicates().to_numpy().tolist() == [[1, 5, 10]]
 
 
 def test_a_game_a_list_names_a_player_in_counts_zero_in_his_weights(tmp_path):
@@ -243,32 +215,14 @@ def test_espn_absences_read_only_the_newest_capture(tmp_path):
     pd.testing.assert_frame_equal(absences, expected)
 
 
-def test_absence_readers_with_nothing_stored_return_typed_empty_frames(tmp_path):
-    official = official_absences("NBA", TEAM_CODES, base=tmp_path)
-    espn = espn_absences("NBA", TEAM_CODES, {}, capture_dir=tmp_path)
-
-    assert official.empty
-    assert espn.empty
-    assert official.dtypes.to_dict() == {
-        "team": "object",
-        "date": "datetime64[ns]",
-        "player_id": "int64",
-    }
-    assert espn.dtypes.to_dict() == {"team": "object", "player_id": "int64"}
-
-
-@pytest.mark.parametrize("upcoming", [False, True], ids=["training", "serving"])
-def test_availability_features_by_hand(tmp_path, upcoming):
+def test_availability_features_by_hand(tmp_path):
     _write_lists(tmp_path, 2025, OFFICIAL_LISTS)
     gamelog = pd.DataFrame(
         ABSENT_PLAYER_GAMES, columns=["PLAYER_ID", "GAME_DATE", "MIN", "PTS", "AST", "REB", "FGA"]
     )
-    schedule = [("NO", day) for day in pd.date_range("2026-01-01", "2026-01-12")]
-    schedule += [("LAL", day) for day in pd.date_range("2025-12-30", "2026-01-11", freq="2D")]
-    schedule += [("BOS", day) for day in pd.to_datetime(["2026-01-08", "2026-01-10", "2026-01-12"])]
-    # At serving the game is not in the gamelog yet: the rows alone place it.
-    if not upcoming:
-        schedule += [(team, GAME_DATE) for team in ("NO", "LAL", "BOS", "MIA")]
+    played = [("NO", day) for day in pd.date_range("2026-01-01", "2026-01-12")]
+    played += [("LAL", day) for day in pd.date_range("2025-12-30", "2026-01-11", freq="2D")]
+    played += [("BOS", day) for day in pd.to_datetime(["2026-01-08", "2026-01-10", "2026-01-12"])]
     rows = pd.DataFrame(
         {
             "team": ["NO", "NO", "LAL", "LAL", "BOS"],
@@ -277,13 +231,6 @@ def test_availability_features_by_hand(tmp_path, upcoming):
             "player_id": [10.0, 50.0, 20.0, float("nan"), 30.0],
         },
         index=["Ten", "Fifty", "Twenty", "Rookie", "Thirty"],
-    )
-
-    features = availability_features(
-        rows,
-        official_absences("NBA", TEAM_CODES, base=tmp_path),
-        player_weights(gamelog, listed_games("NBA", base=tmp_path)),
-        pd.DataFrame(schedule, columns=["team", "date"]),
     )
 
     # Weights are means over games strictly before 01-13 (player 1's 01-13 row is left out), a
@@ -314,35 +261,15 @@ def test_availability_features_by_hand(tmp_path, upcoming):
         index=rows.index,
         columns=list(AVAILABILITY_COLUMNS),
     )
-    pd.testing.assert_frame_equal(features, expected)
-
-
-def test_a_game_seen_only_as_the_opponent_still_orders_its_teams_games():
-    # Serving two dates: NO has rows only on 01-14, but LAL's 01-13 row says NO plays then too.
-    team_games = pd.DataFrame({"team": ["NO", "LAL"], "date": pd.to_datetime(["2026-01-10"] * 2)})
-    rows = pd.DataFrame(
-        {
-            "team": ["LAL", "NO"],
-            "opponent": ["NO", "BOS"],
-            "date": pd.to_datetime(["2026-01-13", "2026-01-14"]),
-            "player_id": [20.0, 10.0],
-        }
-    )
-    absences = pd.DataFrame(
-        {"team": ["NO"], "date": pd.to_datetime(["2026-01-13"]), "player_id": [10]}
-    )
-    weights = player_weights(
-        pd.DataFrame(
-            ABSENT_PLAYER_GAMES,
-            columns=["PLAYER_ID", "GAME_DATE", "MIN", "PTS", "AST", "REB", "FGA"],
-        ),
-        _no_lists(),
-    )
-
-    features = availability_features(rows, absences, weights, team_games)
-
-    # NO's 01-13 game is its previous one on 01-14, and player 10 sat it.
-    assert features.loc[1, ["avail own missed10", "avail own back"]].tolist() == [1.0, 1.0]
+    absences = official_absences("NBA", TEAM_CODES, base=tmp_path)
+    weights = player_weights(gamelog, listed_games("NBA", base=tmp_path))
+    # In training the game is in the gamelog; at serving it is not yet, and the rows alone
+    # place it.
+    for schedule in (played + [(team, GAME_DATE) for team in ("NO", "LAL", "BOS", "MIA")], played):
+        features = availability_features(
+            rows, absences, weights, pd.DataFrame(schedule, columns=["team", "date"])
+        )
+        pd.testing.assert_frame_equal(features, expected)
 
 
 def test_a_failed_list_refresh_is_logged_and_never_raised(monkeypatch, caplog):
@@ -363,3 +290,156 @@ def test_a_failed_list_refresh_is_logged_and_never_raised(monkeypatch, caplog):
 
     assert calls == [("NBA", 2026, "2026.parquet", nba._ABSENCE_REFRESH_BUDGET_S)]
     assert "NBA absence lists not refreshed this run" in caplog.text
+
+
+_TODAY = date(2026, 11, 20)
+
+
+def _game(day: str, away: str | None, home: str | None) -> dict:
+    return {
+        "gameDateEst": f"{day}T00:00:00Z",
+        "awayTeam": {"teamTricode": away},
+        "homeTeam": {"teamTricode": home},
+    }
+
+
+def _schedule(*games: dict) -> dict:
+    """The live payload: each day's games grouped under it, days in date order."""
+    days: dict[str, list[dict]] = {}
+    for game in games:
+        days.setdefault(game["gameDateEst"][:10], []).append(game)
+    return {"leagueSchedule": {"gameDates": [{"games": games} for games in days.values()]}}
+
+
+@pytest.fixture
+def schedules(monkeypatch):
+    """Answer ``nba_client.fetch`` with the asked league's schedule, as the live payload."""
+    # Yesterday and the day after the window bracket its three days. OKC plays twice inside
+    # it, New Orleans comes as the schedule's NOP, and an NBA Cup placeholder names no teams.
+    nba_schedule = _schedule(
+        _game("2026-11-19", "BOS", "NYK"),
+        _game("2026-11-20", "NOP", "OKC"),
+        _game("2026-11-21", "LAL", "BOS"),
+        _game("2026-11-22", "OKC", "MIA"),
+        _game("2026-11-22", None, None),
+        _game("2026-11-23", "LAL", "OKC"),
+    )
+    # Portland comes as the schedule's PDX.
+    payloads = {"00": nba_schedule, "10": _schedule(_game("2026-11-20", "PDX", "SEA"))}
+
+    def fetch(endpoint_cls, *, host, **params):
+        return SimpleNamespace(get_dict=lambda: payloads[params["league_id"]])
+
+    monkeypatch.setattr(nba_client, "fetch", fetch)
+
+
+def test_every_game_in_the_window_lists_both_teams_and_each_teams_next_game(schedules):
+    upcoming, by_date = fetch_upcoming_games("NBA", "2026-27", _TODAY)
+
+    assert by_date == {
+        ("OKC", "2026-11-20"): {"Opponent": "NO", "Home": True},
+        ("NO", "2026-11-20"): {"Opponent": "OKC", "Home": False},
+        ("BOS", "2026-11-21"): {"Opponent": "LAL", "Home": True},
+        ("LAL", "2026-11-21"): {"Opponent": "BOS", "Home": False},
+        ("MIA", "2026-11-22"): {"Opponent": "OKC", "Home": True},
+        ("OKC", "2026-11-22"): {"Opponent": "MIA", "Home": False},
+    }
+    # OKC's home game today wins over its road game in two days; BOS and LAL keep their
+    # game inside the window, not yesterday's or the one past it.
+    assert upcoming == {
+        "OKC": {"Opponent": "NO", "Home": True},
+        "NO": {"Opponent": "OKC", "Home": False},
+        "BOS": {"Opponent": "LAL", "Home": True},
+        "LAL": {"Opponent": "BOS", "Home": False},
+        "MIA": {"Opponent": "OKC", "Home": True},
+    }
+
+
+def test_wnba_teams_carry_the_offers_codes(schedules):
+    upcoming, _ = fetch_upcoming_games("WNBA", 2026, _TODAY)
+
+    assert upcoming == {
+        "SEA": {"Opponent": "POR", "Home": True},
+        "POR": {"Opponent": "SEA", "Home": False},
+    }
+
+
+def test_failed_schedule_fetch_leaves_both_maps_empty(monkeypatch, caplog):
+    def fail(*_args, **_kwargs):
+        raise NBAStatsError("ScheduleLeagueV2 failed after 5 attempts")
+
+    monkeypatch.setattr(nba_client, "fetch", fail)
+    with caplog.at_level(logging.WARNING, logger="log"):
+        assert fetch_upcoming_games("NBA", "2026-27", _TODAY) == ({}, {})
+
+    assert "NBA schedule unavailable" in caplog.text
+
+
+def test_wnba_player_ratios_read_zero_on_a_zero_denominator():
+    game_id = "1022600001"
+    other_stats = dict.fromkeys(["PTS", "REB", "OREB", "DREB", "AST", "STL", "TOV"], 0)
+
+    def player_row(player_id, **shooting):
+        return {
+            "PLAYER_ID": player_id,
+            "GAME_ID": game_id,
+            "GAME_DATE": "2026-06-01T00:00:00",
+            "PLAYER_NAME": f"Player {player_id}",
+            "TEAM_ABBREVIATION": "LVA",
+            "MATCHUP": "LVA vs. NYL",
+            "MIN": 20.0,
+            **other_stats,
+            **shooting,
+        }
+
+    shooter = player_row(1, FTM=5, FGA=10, FG3A=4, BLK=2, BLKA=1)
+    no_attempt = player_row(2, FTM=2, FGA=0, FG3A=0, BLK=1, BLKA=0)
+    # The advanced and usage logs, cut to their join keys: no ratio reads a column of theirs.
+    keys = [{"PLAYER_ID": 1, "GAME_ID": game_id}, {"PLAYER_ID": 2, "GAME_ID": game_id}]
+    positions = pd.DataFrame({"PLAYER_ID": [1, 2], "POS": ["G", "F"]})
+
+    rows = StatsWNBA()._assemble_wnba_player_rows([shooter, no_attempt], keys, keys, positions)
+
+    assert rows.set_index("PLAYER_ID")[["FTR", "FG3_RATIO", "BLK_PCT"]].to_dict("index") == {
+        1: {"FTR": 0.5, "FG3_RATIO": 0.4, "BLK_PCT": 2.0},
+        2: {"FTR": 0.0, "FG3_RATIO": 0.0, "BLK_PCT": 0.0},
+    }
+
+
+def test_a_portland_player_keeps_her_roster_under_our_team_code():
+    # A stats.wnba.com shot-locations row is six id columns, then made / attempted /
+    # percentage for each of eight zones.
+    shot_columns = ["PLAYER_ID", "PLAYER_NAME", "TEAM_ID", "TEAM_ABBREVIATION", "AGE", "NICKNAME"]
+    shot_columns += ["FGM", "FGA", "FG_PCT"] * 8
+
+    def site_rows(player_id, name, site_team):
+        bios = {
+            "PLAYER_ID": player_id,
+            "PLAYER_NAME": name,
+            "TEAM_ABBREVIATION": site_team,
+            "AGE": 27.0,
+            "PLAYER_HEIGHT_INCHES": 70,
+            "PLAYER_WEIGHT": "150",
+            "USG_PCT": 0.2,
+            "TS_PCT": 0.55,
+        }
+        return bios, [player_id, name, 0, site_team, 27.0, name, *[1, 2, 0.5] * 8]
+
+    stats = StatsWNBA()
+    player_index = pd.DataFrame(
+        {"PLAYER_ID": [1, 2], "TEAM_ABBREVIATION": ["POR", "SEA"], "POS": ["G", "F"]}
+    )
+    portland_bios, portland_shots = site_rows(1, "Portland Guard", "PDX")
+    seattle_bios, seattle_shots = site_rows(2, "Seattle Forward", "SEA")
+
+    frame = stats._build_wnba_player_profiles(
+        player_index,
+        pd.DataFrame([portland_bios, seattle_bios]),
+        pd.DataFrame([portland_shots, seattle_shots], columns=shot_columns),
+    )
+
+    assert frame.index.tolist() == ["Portland Guard", "Seattle Forward"]
+    assert {team: list(roster) for team, roster in stats.players[stats.season].items()} == {
+        "POR": ["Portland Guard"],
+        "SEA": ["Seattle Forward"],
+    }

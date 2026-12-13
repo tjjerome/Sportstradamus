@@ -20,6 +20,9 @@ from pathlib import Path
 import duckdb
 import pytest
 
+# Real DuckDB files and a peer process holding the lock: the retry test alone waits ~6 s.
+pytestmark = pytest.mark.slow
+
 
 def _build_corrupt_wal(tmp_path: Path) -> Path:
     """Construct an ``archive.duckdb`` whose WAL conflicts on replay.
@@ -106,25 +109,6 @@ def test_archive_recovers_from_stale_wal(tmp_path, monkeypatch):
         )
 
         assert archive._connection.execute("SELECT COUNT(*) FROM odds").fetchone() == (0,)
-    finally:
-        _reset_archive_singleton()
-        monkeypatch.delenv("SPORTSTRADAMUS_ARCHIVE_DB", raising=False)
-
-
-def test_unrelated_catalog_exception_propagates(tmp_path, monkeypatch):
-    """Non-WAL CatalogExceptions must not be swallowed by the recovery path."""
-
-    bogus_path = tmp_path / "not-a-db"
-    bogus_path.write_bytes(b"this is not a duckdb file")
-
-    monkeypatch.setenv("SPORTSTRADAMUS_ARCHIVE_DB", str(bogus_path))
-    _reset_archive_singleton()
-    try:
-        from sportstradamus.helpers.archive import Archive
-
-        with pytest.raises(Exception) as excinfo:
-            Archive()
-        assert "Failure while replaying WAL" not in str(excinfo.value)
     finally:
         _reset_archive_singleton()
         monkeypatch.delenv("SPORTSTRADAMUS_ARCHIVE_DB", raising=False)

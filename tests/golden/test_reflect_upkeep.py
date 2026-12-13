@@ -98,18 +98,20 @@ def reflect(monkeypatch):
     return steps
 
 
-@pytest.mark.parametrize("flags", [[], ["--skip-update"]], ids=["nightly", "skip-update"])
-def test_reflect_runs_its_stages_in_order_then_its_upkeep_unless_it_skips_requests(reflect, flags):
-    result = CliRunner().invoke(nightly.run, flags)
+def test_reflect_runs_its_stages_in_order_then_its_upkeep_unless_it_skips_requests(reflect):
+    for flags in ([], ["--skip-update"]):
+        reflect.upkeep.reset_mock()
+        result = CliRunner().invoke(nightly.run, flags)
 
-    assert result.exit_code == 0, result.output
-    dropped = REQUEST_STAGES if flags else set()
-    assert _stage_names(result.output, "ok") == [s for s in NIGHTLY_STAGES if s not in dropped]
-    if flags:
-        reflect.upkeep.assert_not_called()
-    else:
-        stages, today = reflect.upkeep.call_args.args
-        assert isinstance(stages, Stages) and today == date.today()
+        assert result.exit_code == 0, result.output
+        dropped = REQUEST_STAGES if flags else set()
+        expected = [s for s in NIGHTLY_STAGES if s not in dropped]
+        assert _stage_names(result.output, "ok") == expected
+        if flags:
+            reflect.upkeep.assert_not_called()
+        else:
+            stages, today = reflect.upkeep.call_args.args
+            assert isinstance(stages, Stages) and today == date.today()
 
 
 def test_a_failed_stage_skips_what_needs_it_the_rest_run_and_reflect_exits_1(reflect):
@@ -140,18 +142,16 @@ def test_a_failed_stage_skips_what_needs_it_the_rest_run_and_reflect_exits_1(ref
     )
 
 
-@pytest.mark.parametrize(
-    ("today", "weekday", "latest"),
-    [
+def test_latest_weekday_is_on_or_before_today():
+    cases = [
         (THURSDAY, upkeep.FP_WEEKDAY, THURSDAY),
         (date(2026, 12, 9), upkeep.FP_WEEKDAY, date(2026, 12, 3)),
         (date(2027, 1, 2), upkeep.FP_WEEKDAY, date(2026, 12, 31)),
         (date(2026, 12, 7), upkeep.CTG_WEEKDAY, date(2026, 12, 7)),
         (date(2026, 12, 13), upkeep.CTG_WEEKDAY, date(2026, 12, 7)),
-    ],
-)
-def test_latest_weekday_is_on_or_before_today(today, weekday, latest):
-    assert upkeep.latest_weekday(today, weekday) == latest
+    ]
+    for today, weekday, latest in cases:
+        assert upkeep.latest_weekday(today, weekday) == latest, today
 
 
 @pytest.fixture
@@ -223,21 +223,19 @@ def test_a_stage_that_succeeded_on_or_since_its_day_waits_for_the_next(jobs, tmp
     assert (written["fp fetch"], written["gate status"]) == ("2026-12-10", "2026-12-01")
 
 
-@pytest.mark.parametrize(
-    ("monday", "fetches"),
-    [
+def test_ctg_fetch_runs_only_november_through_april(jobs, tmp_path):
+    for monday, fetches in (
         (date(2026, 10, 26), False),
         (date(2026, 11, 2), True),
         (date(2027, 4, 26), True),
         (date(2027, 5, 3), False),
-    ],
-)
-def test_ctg_fetch_runs_only_november_through_april(jobs, tmp_path, monday, fetches):
-    _stamp(tmp_path, "2026-01-01", names=("ctg fetch",))
+    ):
+        _stamp(tmp_path, "2026-01-01", names=("ctg fetch",))
+        jobs.ctg.reset_mock()
 
-    upkeep.run_upkeep(Stages("reflect"), monday)
+        upkeep.run_upkeep(Stages("reflect"), monday)
 
-    assert jobs.ctg.called == fetches
+        assert jobs.ctg.called == fetches, monday
 
 
 def test_gate_status_waits_on_the_live_metrics_it_reads(jobs, tmp_path):

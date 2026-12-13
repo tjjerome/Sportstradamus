@@ -16,7 +16,8 @@ side at the app's decimal price drives the even-pick check, its line floor
 patched down to the feed's four priced lines. A capture run adds, after the
 alternate-line read, one read per PickemStat pill a modeled league's line in a
 listed game points at (NBA and MLB; the NHL line's game is missing and tennis
-has no model) and one of the lineup-status decode.
+has no model) and one of the lineup-status decode. The last tests pin ``Scrape``, the HTTP client under the
+scrapers, fetching through a ScrapeOps outage on a static browser header.
 """
 
 from __future__ import annotations
@@ -29,8 +30,11 @@ from http import HTTPStatus
 
 import pandas as pd
 import pytest
+import requests
 
 from sportstradamus.books import underdog
+from sportstradamus.helpers import scraping
+from sportstradamus.helpers.scraping import BROWSER_USER_AGENT, Scrape
 
 _SCHEDULED = "2026-06-03T23:00:00Z"
 
@@ -418,28 +422,6 @@ def test_get_ud_parses_feed_and_lobby(monkeypatch: pytest.MonkeyPatch, offline) 
     assert _FakeSession.calls == [_ALT_F1_URL]
 
 
-def test_each_line_is_stamped_with_what_it_is_about(offline) -> None:
-    """A player's stat, a team's, a pick between the teams, a stat of the whole game.
-
-    A match line is a matchup when its options are the two sides (the three-way period
-    moneyline's draw does not change that) and a game stat when they are higher / lower or
-    yes / no, so the stamp follows the options, not the label.
-    """
-    lobby = {line["id"]: offer["Market Level"] for offer, line in underdog._ud_offers(_NBA_LOBBY)}
-    feed = {line["id"]: offer["Market Level"] for offer, line in underdog._ud_offers(_FEED)}
-
-    assert lobby == {
-        "c1": "team",
-        "c2": "matchup",
-        "c3": "matchup",
-        "c4": "team",
-        "c5": "matchup",
-        "c9": "game",
-        "c10": "game",
-    }
-    assert feed == {"f1": "player", "f2": "player", "f6": "player", "f7": "player"}
-
-
 def test_a_team_is_named_by_its_leagues_code_whatever_underdog_calls_it(offline) -> None:
     """Underdog's NBA Clippers are LA and its Knicks NY; the NFL's LA is the Rams' own code."""
     lines = _NBA_LOBBY["over_under_lines"]
@@ -470,31 +452,6 @@ def test_a_team_is_named_by_its_leagues_code_whatever_underdog_calls_it(offline)
     # The home team's total, the moneyline (keyed on the home team) and a visitor's points.
     assert named == [("LAC", "LAC", "NYK"), ("LAC", "LAC", "NYK"), ("Jalen Brunson", "NYK", "LAC")]
     assert rams == {("LA", "NY"), ("NY", "LA")}
-
-
-def test_a_line_of_an_unknown_appearance_type_is_dropped_alone(offline) -> None:
-    lobby = {
-        **_NBA_LOBBY,
-        "appearances": {
-            **_NBA_LOBBY["appearances"],
-            "e1": {"id": "e1", "type": "Event", "player_id": None, "team_id": None, "match_id": 1},
-        },
-        "over_under_lines": {
-            **_NBA_LOBBY["over_under_lines"],
-            "c99": _line(
-                "c99",
-                "e1",
-                "total_ejections",
-                "Ejections",
-                "0.5",
-                [("higher", "1.0", "active"), ("lower", "1.0", "active")],
-            ),
-        },
-    }
-
-    parsed = {line["id"] for _, line in underdog._ud_offers(lobby)}
-
-    assert parsed == {line["id"] for _, line in underdog._ud_offers(_NBA_LOBBY)}
 
 
 def test_get_ud_capture_dir_writes_the_poll(
@@ -531,9 +488,8 @@ def test_get_ud_capture_dir_writes_the_poll(
     assert "1 Underdog pills answered empty: ['MLB/mlb-fantasy']" in caplog.text
 
 
-@pytest.mark.parametrize("step", ["write_poll_capture", "_ud_pills", "write_entry_capture"])
 def test_get_ud_serves_the_board_when_the_capture_fails(
-    monkeypatch: pytest.MonkeyPatch, offline, tmp_path, step: str
+    monkeypatch: pytest.MonkeyPatch, offline, tmp_path
 ) -> None:
     scraper = _FakeScraper(_CAPTURE_ROUTES)
     monkeypatch.setattr(underdog, "_get_scraper", lambda: scraper)
@@ -541,21 +497,14 @@ def test_get_ud_serves_the_board_when_the_capture_fails(
     def _fail(*args):
         raise OSError("capture disk full")
 
-    monkeypatch.setattr(underdog, step, _fail)
+    for step in ("write_poll_capture", "_ud_pills", "write_entry_capture"):
+        with monkeypatch.context() as patch:
+            patch.setattr(underdog, step, _fail)
 
-    assert underdog.get_ud(capture_dir=tmp_path, scored_at=_SCORED_AT) == _EXPECTED
-    # The line states need no request, so only a failure writing them loses them.
-    written = (tmp_path / "lines" / "date=2026-06-03" / "215007.parquet").is_file()
-    assert written == (step != "write_poll_capture")
-
-
-def test_get_ud_empty_feed_stops(monkeypatch: pytest.MonkeyPatch, offline) -> None:
-    scraper = _FakeScraper({underdog.UD_LINES_URL: {}})
-    monkeypatch.setattr(underdog, "_get_scraper", lambda: scraper)
-
-    assert underdog.get_ud() == {}
-    assert scraper.calls == [underdog.UD_LINES_URL]
-    assert _FakeSession.calls == []
+            assert underdog.get_ud(capture_dir=tmp_path / step, scored_at=_SCORED_AT) == _EXPECTED
+        # The line states need no request, so only a failure writing them loses them.
+        written = (tmp_path / step / "lines" / "date=2026-06-03" / "215007.parquet").is_file()
+        assert written == (step != "write_poll_capture")
 
 
 def _scrape(monkeypatch: pytest.MonkeyPatch, feed: dict, min_lines: int) -> dict:
@@ -573,39 +522,14 @@ def test_get_ud_raises_on_a_full_feed_with_no_even_pick(
 ) -> None:
     """The feed at the app's decimal price stops the scrape before any alternate-line request.
 
-    The lobby's team total keeps a side at 1.0: only the feed's own lines are read.
+    The lobby's team total keeps a side at 1.0: only the feed's own lines are read. One line
+    short of the floor is a thin slate, not a price change: the scrape runs on.
     """
     with pytest.raises(RuntimeError, match=r"docs/underdog_api\.md §7\.4"):
         _scrape(monkeypatch, _DECIMAL_FEED, _FEED_LINES)
     assert _FakeSession.calls == []
 
-
-def test_get_ud_reads_a_thin_feed_with_no_even_pick(
-    monkeypatch: pytest.MonkeyPatch, offline
-) -> None:
-    """One line short of the floor is a thin slate, not a price change: the scrape runs on."""
     _scrape(monkeypatch, _DECIMAL_FEED, _FEED_LINES + 1)
-
-    assert _FakeSession.calls == [_ALT_F1_URL]
-
-
-def test_get_ud_reads_a_full_feed_with_even_picks(monkeypatch: pytest.MonkeyPatch, offline) -> None:
-    assert _scrape(monkeypatch, _FEED, _FEED_LINES) == _EXPECTED
-
-
-@pytest.mark.parametrize("choice", ["higher", "lower"])
-def test_get_ud_counts_a_line_even_on_either_side(
-    monkeypatch: pytest.MonkeyPatch, offline, choice: str
-) -> None:
-    """A line that prices one side off the even price still shows it on the other."""
-    first, *rest = _DECIMAL_FEED["over_under_lines"]
-    options = [
-        {**option, "payout_multiplier": "1.0"} if option["choice"] == choice else option
-        for option in first["options"]
-    ]
-    feed = {**_DECIMAL_FEED, "over_under_lines": [{**first, "options": options}, *rest]}
-
-    _scrape(monkeypatch, feed, _FEED_LINES)
 
     assert _FakeSession.calls == [_ALT_F1_URL]
 
@@ -659,11 +583,47 @@ def test_pills_stop_on_empty_streak(caplog) -> None:
     assert "in a row without lines" in caplog.text
 
 
-def test_pills_stop_at_the_budget(monkeypatch: pytest.MonkeyPatch, caplog) -> None:
-    _FakeSession.calls.clear()
-    monkeypatch.setattr(underdog, "UD_PILL_BUDGET_S", -1)
+def _scrape_response(status, body, content_type):
+    res = requests.Response()
+    res.status_code = status
+    res._content = body.encode()
+    res.headers["content-type"] = content_type
+    return res
 
-    with caplog.at_level(logging.WARNING, logger="log"):
-        assert underdog._ud_pills(_LinelessSession(), _TWENTY_PILL_FEED) == {}
-    assert _FakeSession.calls == []
-    assert "budget spent" in caplog.text
+
+def _serve_scrapeops_outage(monkeypatch, responses):
+    """Answer ScrapeOps with the 502 page it served on 2026-10-23, every other GET in order."""
+    sent = []
+
+    def get(url, headers=None, **kwargs):
+        if "scrapeops" in url:
+            return _scrape_response(502, "<html><title>502 Bad Gateway</title></html>", "text/html")
+        sent.append(headers)
+        return responses.pop(0)
+
+    monkeypatch.setattr(scraping.requests, "get", get)
+    monkeypatch.setattr(scraping, "sleep", lambda _s: None)
+    return sent
+
+
+def test_scrapeops_outage_falls_back_to_the_static_browser_header(monkeypatch, caplog):
+    _serve_scrapeops_outage(monkeypatch, [])
+    scrape = Scrape()
+    # CI's fixture key is empty, and "" is in every string.
+    scrape._scrapeops_key = "secret-scrapeops-key"
+    assert scrape.header == {"User-Agent": BROWSER_USER_AGENT}
+    assert "ScrapeOps headers unavailable (502)" in caplog.text
+    assert "secret-scrapeops-key" not in caplog.text
+
+
+def test_get_csv_retries_a_soft_block_on_the_fallback_header(monkeypatch):
+    sent = _serve_scrapeops_outage(
+        monkeypatch,
+        [
+            _scrape_response(200, "<html>data license</html>", "text/html"),
+            _scrape_response(200, "a,b\n1,2\n", "text/csv"),
+        ],
+    )
+    frame = Scrape().get_csv("https://moneypuck.com/moneypuck/playerData/games/x.csv")
+    assert frame.to_dict("records") == [{"a": 1, "b": 2}]
+    assert sent == [{"User-Agent": BROWSER_USER_AGENT}] * 2

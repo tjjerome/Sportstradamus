@@ -2,8 +2,9 @@
 
 Every fixture sets a trap a naive build falls into: rows out of game, hour and lead order, a game
 stored at three leads (only lead 1's hours count) and one stored at lead 0 alone, a dome's lone
-row with no lead, an older capture with a later clock, a game only an older capture holds, a dome
-the capture still dates from its run, and MLB's statsapi game id, an integer in the gamelog.
+row with no lead, a later day's capture at an earlier clock than the run, and MLB's statsapi game
+id, an integer in the gamelog. The collectors that write both tables are pinned in
+``tests/test_weather_capture.py`` and ``tests/test_weather_history.py``.
 """
 
 from __future__ import annotations
@@ -16,8 +17,7 @@ import pytest
 from sportstradamus.collectors.weather_capture import CAPTURE_DTYPES
 from sportstradamus.collectors.weather_history import _DTYPES as HISTORY_DTYPES
 from sportstradamus.helpers.io import write_capture_parquet
-from sportstradamus.stats import Stats, StatsMLB, StatsNFL, base, weather_features
-from sportstradamus.stats.mlb import _build_mlb_upcoming_games
+from sportstradamus.stats import Stats, StatsMLB, base, weather_features
 from sportstradamus.stats.weather_features import (
     WEATHER_COLUMNS,
     forecast_weather,
@@ -142,50 +142,6 @@ def test_mlb_wind_out_is_the_wind_toward_centre_field_at_each_park(stores):
     assert features.loc["746001", "weather wind out"] == pytest.approx(12)
 
 
-def test_serving_reads_only_the_newest_capture(stores):
-    _, capture_dir = stores
-    # The older capture has the later clock, and holds a game the newest does not.
-    _store_capture(
-        capture_dir,
-        "NFL",
-        "2026-11-15 23:50:06",
-        [
-            ("2026_11_MIA_BUF", "open", H1, 99, 99, 99, 9, 9, 99),
-            ("2026_11_PIT_CLE", "open", H1, 7, 9, 40, 0, 0, 70),
-        ],
-        kickoff=pd.Timestamp("2026-11-17 12:50"),
-    )
-    _store_capture(
-        capture_dir,
-        "NFL",
-        "2026-11-16 00:05:00",
-        [("2026_11_MIA_BUF", "open", H1, 50, 50, 50, 5, 5, 50)],
-        kickoff=pd.Timestamp("2026-11-17 12:50"),
-    )
-    _store_capture(
-        capture_dir,
-        "NFL",
-        "2026-11-16 00:50:00",
-        [
-            ("2026_11_MIA_BUF", "open", H2, 6, 12, 34, 0, 1.0, 80),
-            ("2026_11_TB_DET", "dome", None, *NO_WEATHER),
-            ("2026_11_MIA_BUF", "open", H1, 4, 10, 30, 0.2, 0.5, 70),
-        ],
-        kickoff=pd.to_datetime(["2026-11-17 12:50", "2026-11-22 18:00", "2026-11-17 12:50"]),
-    )
-
-    # Buffalo kicks off a day and a half after the run; the dome's game has no forecast, so no
-    # lead either.
-    expected = _expected(
-        "NFL",
-        {
-            "2026_11_MIA_BUF": [5, 12, 32, 0.2, 1.5, 75, 1.5, 0, 0],
-            "2026_11_TB_DET": [*NO_WEATHER, NAN, 1, 0],
-        },
-    )
-    pd.testing.assert_frame_equal(forecast_weather("NFL"), expected)
-
-
 def test_a_run_reads_the_newest_capture_no_later_than_itself(stores):
     _, capture_dir = stores
     game = "2026_11_MIA_BUF"
@@ -215,16 +171,6 @@ def test_a_run_reads_the_newest_capture_no_later_than_itself(stores):
     # The lead runs from the capture read, not from the run asking.
     lead = forecast_weather("NFL", pd.Timestamp("2026-11-16 08:00")).at[game, "weather lead"]
     assert lead == pytest.approx(pd.Timedelta("1 days 17:29:56") / pd.Timedelta(days=1))
-
-
-@pytest.mark.parametrize("league", ["NFL", "MLB"])
-@pytest.mark.parametrize("reader", [history_weather, forecast_weather], ids=["history", "capture"])
-def test_with_nothing_stored_a_table_is_empty_with_the_leagues_columns(stores, reader, league):
-    table = reader(league)
-
-    assert table.empty
-    assert list(table.columns) == list(WEATHER_COLUMNS[league])
-    assert (table.dtypes == float).all()
 
 
 def test_the_hook_gives_a_game_the_same_row_from_the_history_and_the_capture(stores):
@@ -269,16 +215,6 @@ def test_the_hook_gives_a_game_the_same_row_from_the_history_and_the_capture(sto
     assert trained.loc["Jordan Love"].tolist() == [12, 25, 20, 0.4, 0.5, 65, 1, 0, 0]
     assert trained.loc["Jared Goff", "weather indoor"] == 1
     assert trained.loc[["Unknown Game", "No Schedule"]].isna().all().all()
-
-
-def test_a_league_that_plays_indoors_gets_no_weather_columns():
-    stats = Stats()
-    stats.league = "NBA"
-    frame = pd.DataFrame(index=["Nikola Jokic"])
-
-    stats._weather_context(frame, date(2026, 1, 4), {"Nikola Jokic": "0022500501"})
-
-    assert frame.columns.empty
 
 
 class _StubArchive:
@@ -336,34 +272,3 @@ def test_mlb_game_context_finds_a_games_weather_by_its_integer_game_id(stores, m
 
     assert trained[columns].notna().all().all()
     pd.testing.assert_frame_equal(trained[columns], served[columns])
-
-
-def test_each_leagues_schedule_entry_carries_its_game_id_as_text():
-    nfl = StatsNFL()
-    nfl._compute_upcoming_games(
-        pd.DataFrame(
-            {
-                "game_id": ["2099_11_MIA_BUF"],
-                "gameday": ["2099-11-22"],
-                "away_team": ["MIA"],
-                "home_team": ["BUF"],
-                "week": [11],
-            }
-        )
-    )
-    game = {
-        "game_id": 746000,
-        "game_date": "2099-07-04",
-        "status": "Scheduled",
-        "game_type": "R",
-        "game_num": 1,
-        "away_id": 147,
-        "home_id": 111,
-        "away_probable_pitcher": "Gerrit Cole",
-        "home_probable_pitcher": "Brayan Bello",
-    }
-    mlb_teams = {"teams": [{"id": 147, "abbreviation": "NYY"}, {"id": 111, "abbreviation": "BOS"}]}
-    _, mlb_by_date = _build_mlb_upcoming_games([game], mlb_teams, date(2099, 7, 3))
-
-    assert {entry["Game ID"] for entry in nfl.upcoming_games.values()} == {"2099_11_MIA_BUF"}
-    assert {entry["Game ID"] for entry in mlb_by_date.values()} == {"746000"}

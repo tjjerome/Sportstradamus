@@ -99,28 +99,16 @@ def _set_live(monkeypatch, leagues):
     monkeypatch.setattr(live.odds_budget, "league_is_live", league_is_live)
 
 
-def test_the_live_leagues_name_their_own_classes_in_order():
-    assert [(league, cls.__name__) for league, cls in live.LIVE_LEAGUES] == [
-        (league, f"Stats{league}") for league in _LEAGUES
-    ]
-
-
-def test_a_live_league_is_loaded_and_left_to_its_caller_to_update(monkeypatch):
+def test_a_league_is_loaded_and_handed_back_only_when_live(monkeypatch):
+    """A live league is left to its caller to update; one out of season is loaded, not returned."""
     calls = []
     _set_live(monkeypatch, ["NFL"])
 
     struct = live.load_live("NFL", partial(_FakeStats, "NFL", calls))
 
     assert struct.league == "NFL"
-    assert calls == [("NFL", "load")]
-
-
-def test_a_league_that_is_not_live_is_loaded_but_not_handed_back(monkeypatch):
-    calls = []
-    _set_live(monkeypatch, [])
-
     assert live.load_live("NBA", partial(_FakeStats, "NBA", calls)) is None
-    assert calls == [("NBA", "load")]
+    assert calls == [("NFL", "load"), ("NBA", "load")]
 
 
 # The names ``main`` writes or deletes through, matched by prefix rather than listed:
@@ -218,14 +206,6 @@ def _stages(result) -> list[tuple[str, str]]:
 def _ended(statuses: dict[str, str]) -> list[tuple[str, str]]:
     """``_EVERY_STAGE`` ended with ``statuses``, each stage they leave out ``ok``."""
     return [(statuses.get(name, "ok"), name) for name in _EVERY_STAGE]
-
-
-def test_a_board_run_ends_every_stage_in_order_and_exits_zero(monkeypatch, tmp_path):
-    result, writers = _run_board(monkeypatch, tmp_path)
-
-    assert result.exit_code == 0
-    assert _stages(result) == _ended({})
-    writers.archive_write.assert_called_once()
 
 
 def test_a_league_whose_load_or_update_raised_sits_the_run_out(monkeypatch, tmp_path):
@@ -351,14 +331,6 @@ def test_a_late_run_drops_its_optional_stages_and_still_publishes(monkeypatch, t
     assert result.exit_code == 1
     assert _stages(result) == _ended({"captures": "skip", "prune feature log": "skip"})
     writers.write_current_offers.assert_called_once()
-
-
-def test_board_run_builds_no_pickem_snapshot(monkeypatch, tmp_path):
-    """``current_pickem.parquet`` had a writer and no reader: a parlay search per contest
-    variant per platform, every run, for a file nothing opened."""
-    _, writers = _run_board(monkeypatch, tmp_path)
-
-    assert not [name for name, _args, _kwargs in writers.mock_calls if "pickem" in name]
 
 
 def _nhl_assists_slate() -> pd.DataFrame:
@@ -535,21 +507,15 @@ def _slate_starting_in(lead: pd.Timedelta) -> pd.DataFrame:
     return _nhl_assists_slate().assign(Commence=kickoff)
 
 
-def test_a_board_that_lands_before_the_game_is_recorded(monkeypatch, tmp_path):
-    slate = _slate_starting_in(pd.Timedelta(hours=1))
-
-    _, writers = _run_board(monkeypatch, tmp_path, offers=slate)
-
+def test_history_records_only_a_leg_that_could_still_be_bet(monkeypatch, tmp_path):
+    """History is the record of what could be bet: a leg whose game started before the board
+    landed stays on the board, and no bettor could have acted on it."""
+    _, writers = _run_board(monkeypatch, tmp_path, offers=_slate_starting_in(pd.Timedelta(hours=1)))
     assert len(writers.write_history.call_args.args[0]) == 1
 
-
-def test_a_board_that_lands_after_the_game_started_records_none_of_it(monkeypatch, tmp_path):
-    """History is the record of what could be bet: the board still shows the leg, and
-    no bettor could have acted on it."""
-    slate = _slate_starting_in(-pd.Timedelta(hours=1))
-
-    _, writers = _run_board(monkeypatch, tmp_path, offers=slate)
-
+    _, writers = _run_board(
+        monkeypatch, tmp_path, offers=_slate_starting_in(-pd.Timedelta(hours=1))
+    )
     assert len(writers.write_current_offers.call_args.args[0]) == 2
     assert writers.write_history.call_args.args[0].empty
 

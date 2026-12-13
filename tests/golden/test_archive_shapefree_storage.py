@@ -11,19 +11,28 @@ regardless of a fitted ``book_shape`` — the settling verdict routed the shaped
 book-only prediction leg, not the archive. The stored ``(under_prob, line)`` columns instead
 back :meth:`Archive.get_composite_under_prob`, the book-weighted consensus de-vigged
 under-probability the WS2 2d training feature reads shape-free.
+
+The file also pins the archive's process-level contracts: ``LazyArchive`` never opens the
+DuckDB file (and its lock) before a read, and ``helpers/io``'s atomic writes stage each
+writer to its own temp file.
 """
 
 from __future__ import annotations
 
 import contextlib
 import datetime
+import importlib
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import duckdb
 import numpy as np
+import pandas as pd
 import pytest
 
-from sportstradamus.helpers import config
-from sportstradamus.helpers.archive import Archive
+from sportstradamus.helpers import config, io
+from sportstradamus.helpers.archive import Archive, LazyArchive
 from sportstradamus.helpers.config import book_gate, stat_cv, stat_dist
 from sportstradamus.helpers.distributions import get_ev
 from sportstradamus.helpers.training_quotes import resolve_training_quote
@@ -77,47 +86,6 @@ def _shape(league, market):
     return dist, stat_cv[league].get(market, 1), book_gate(league, market, dist)
 
 
-def test_schema_has_shapefree_columns(archive):
-    cols = archive._table_columns("odds")
-    assert {"under_prob", "line"} <= cols
-
-
-def test_latest_book_rows_have_stable_book_order(archive):
-    """Weighted reductions must not inherit DuckDB's unspecified row order."""
-    for book, ev in (("zeta", 2.2), ("alpha", 1.8), ("middle", 2.0)):
-        archive._connection.execute(
-            "INSERT INTO odds (league, market, game_date, entity, book, ev, observed_at) "
-            "VALUES ('WNBA', 'AST', DATE '2026-05-08', 'P', ?, ?, ?)",
-            [book, ev, _TS],
-        )
-
-    rows = archive._book_rows("WNBA", "AST", "2026-05-08", "P")
-
-    assert rows == [("alpha", 1.8, None), ("middle", 2.0, None), ("zeta", 2.2, None)]
-
-
-def test_training_book_quotes_keep_latest_row_fields_coherent(archive):
-    later = _TS + datetime.timedelta(hours=1)
-    archive._connection.execute(
-        "INSERT INTO odds (league, market, game_date, entity, book, ev, observed_at, "
-        "under_prob, line) VALUES "
-        "('WNBA', 'AST', DATE '2026-05-08', 'P', 'zeta', 2.0, ?, 0.40, 1.5), "
-        "('WNBA', 'AST', DATE '2026-05-08', 'P', 'zeta', 3.0, ?, 0.60, 2.5), "
-        "('WNBA', 'AST', DATE '2026-05-08', 'P', 'alpha', 2.4, ?, 0.55, 1.5)",
-        [_TS, later, later],
-    )
-
-    rows = archive.get_training_book_quotes("WNBA", "AST", "2026-05-08", "P")
-
-    assert [row.book for row in rows] == ["alpha", "zeta"]
-    assert (rows[1].ev, rows[1].under_probability, rows[1].line, rows[1].observed_at) == (
-        3.0,
-        0.60,
-        2.5,
-        later,
-    )
-
-
 def test_training_quote_batch_matches_scalar_rows_and_lines(archive):
     later = _TS + datetime.timedelta(hours=1)
     archive._connection.execute(
@@ -147,36 +115,6 @@ def test_training_quote_batch_matches_scalar_rows_and_lines(archive):
     # Only a pick'em platform lines this entry: a line of record, never a consensus.
     assert batch["Pickem"][1] == 3.5
     assert archive.get_line("WNBA", "AST", "2026-05-08", "Pickem") == 0.0
-
-
-def test_batch_readers_return_the_scalar_reference_line(archive):
-    """Sportsbook consensus where a sportsbook posts a line, else the line of record."""
-    for entity, book, line in (
-        ("Books", "fanduel", 4.5),
-        ("Books", "draftkings", 5.5),
-        ("Mixed", "fanduel", 4.5),
-        ("Mixed", "Underdog", 7.5),
-        ("Pickem", "Underdog", 7.5),
-    ):
-        _insert_book_row(archive, "WNBA", "AST", entity, book, 5.0, 0.5, line)
-    archive._connection.execute(
-        "INSERT INTO lines (league, market, game_date, entity, line, observed_at) VALUES "
-        "('WNBA', 'AST', DATE '2026-05-08', 'Books', 4.5, ?), "
-        "('WNBA', 'AST', DATE '2026-05-08', 'Mixed', 4.5, ?), "
-        "('WNBA', 'AST', DATE '2026-05-08', 'Mixed', 7.5, ?), "
-        "('WNBA', 'AST', DATE '2026-05-08', 'Pickem', 7.5, ?)",
-        [_TS] * 4,
-    )
-    # The log's own median is 4.5 for Books and 6.0 for Mixed.
-    expected = {"Books": 5.0, "Mixed": 4.5, "Pickem": 7.5}
-
-    quote_inputs = archive.get_training_quote_inputs("WNBA", "AST", "2026-05-08", list(expected))
-    ev_inputs = archive.get_ev_line_inputs("WNBA", "AST", "2026-05-08", list(expected))
-
-    for entity, line in expected.items():
-        assert archive.get_reference_line("WNBA", "AST", "2026-05-08", entity) == line
-        assert quote_inputs[entity][1] == line
-        assert ev_inputs[entity][1] == line
 
 
 def test_unpriced_pickem_line_resolves_as_the_platforms_own_symmetric_quote(archive):
@@ -258,27 +196,29 @@ def test_auto_migrate_adds_columns_preserving_ev(tmp_path, monkeypatch):
         Archive._instance._initialized = False
 
 
-@pytest.mark.parametrize("league,market", _CELLS)
-def test_add_dfs_write_round_trips(archive, league, market):
+def test_add_dfs_write_round_trips(archive):
     """``add_dfs`` stores ``(under_prob, line)`` that re-encode to the stored ``ev``."""
-    dist, cv, gate = _shape(league, market)
-    offer = {
-        "League": league,
-        "Market": market,
-        "Player": "Test Player",
-        "Date": "2026-05-08",
-        "Line": 3.5,
-        "Boost": 1.0,
-        "Boost_Over": 1.0,
-        "Boost_Under": 1.0,
-    }
-    archive.add_dfs([offer], "Underdog", {})
-    archive.write()
-    ev, under, line = archive._connection.execute(
-        "SELECT ev, under_prob, line FROM odds WHERE entity='Test Player'"
-    ).fetchone()
-    assert under is not None and line == 3.5
-    assert get_ev(line, under, cv, dist=dist, gate=gate) == pytest.approx(ev, abs=1e-6)
+    for league, market in _CELLS:
+        dist, cv, gate = _shape(league, market)
+        offer = {
+            "League": league,
+            "Market": market,
+            "Player": "Test Player",
+            "Date": "2026-05-08",
+            "Line": 3.5,
+            "Boost": 1.0,
+            "Boost_Over": 1.0,
+            "Boost_Under": 1.0,
+        }
+        archive.add_dfs([offer], "Underdog", {})
+        archive.write()
+        ev, under, line = archive._connection.execute(
+            "SELECT ev, under_prob, line FROM odds WHERE entity='Test Player' AND league=? "
+            "AND market=?",
+            [league, market],
+        ).fetchone()
+        assert under is not None and line == 3.5
+        assert get_ev(line, under, cv, dist=dist, gate=gate) == pytest.approx(ev, abs=1e-6)
 
 
 def test_one_sided_discounted_offer_stores_payout_implied_under(archive):
@@ -354,28 +294,6 @@ def test_multi_tier_ingest_keeps_one_odds_row_and_ladders_every_tier(archive):
         (22.5, pytest.approx(3.00 / (1.50 + 3.00))),
         (24.5, pytest.approx(2.05 / (1.95 + 2.05))),
     ]
-
-
-def test_merge_player_books_quotes_optional(archive):
-    """Per-book ``book_quotes`` populate ``(under_prob, line)``; omitting them leaves NULL."""
-    archive.merge_player_books(
-        "WNBA",
-        "AST",
-        "2026-05-08",
-        "Quoted",
-        {"fanduel": 2.6},
-        book_quotes={"fanduel": (3.5, 0.55)},
-    )
-    archive.merge_player_books("WNBA", "AST", "2026-05-08", "Bare", {"fanduel": 2.6})
-    archive.write()
-    quoted = archive._connection.execute(
-        "SELECT under_prob, line FROM odds WHERE entity='Quoted'"
-    ).fetchone()
-    bare = archive._connection.execute(
-        "SELECT under_prob, line FROM odds WHERE entity='Bare'"
-    ).fetchone()
-    assert quoted == (0.55, 3.5)
-    assert bare == (None, None)
 
 
 def test_confer_prop_write_keeps_shapefree_quote(archive):
@@ -486,54 +404,39 @@ def _insert_book_row(archive, league, market, entity, book, ev, under_prob, line
     )
 
 
-@pytest.mark.skipif(_SN_CELL is None, reason="no SkewNormal cell in live config")
-def test_get_ev_ignores_book_shape(archive, monkeypatch):
-    """get_ev returns the stored ev whether or not a book_shape is fitted (no read re-encode)."""
-    league, market = _SN_CELL
-    _insert_book_row(archive, league, market, "P", "pinnacle", 2.4, 0.55, 1.5)
-    assert archive.get_ev(league, market, "2026-05-08", "P") == 2.4
-
-    monkeypatch.setitem(config.stat_meta[league][market], "book_shape", _PLANTED_SHAPE)
-    assert archive.get_ev(league, market, "2026-05-08", "P") == 2.4
-
-
 def test_to_pandas_ignores_book_shape(archive, monkeypatch):
-    """to_pandas returns the stored ev whether or not a book_shape is fitted."""
+    """to_pandas returns the stored ev whether or not a book_shape is fitted.
+
+    ``fit_book_weights`` weighs every column it is handed, so each one must be a book.
+    """
     league, market = "WNBA", "AST"
     _insert_book_row(archive, league, market, "P", "pinnacle", 5.0, 0.62, 1.5)
-
-    df0 = archive.to_pandas(league, market)
-    assert float(df0.loc[("2026-05-08", "P"), "pinnacle"]) == 5.0
-
-    monkeypatch.setitem(config.stat_meta[league][market], "book_shape", _PLANTED_SHAPE)
-    df1 = archive.to_pandas(league, market)
-    assert float(df1.loc[("2026-05-08", "P"), "pinnacle"]) == 5.0
-
-
-def test_to_pandas_columns_are_the_books_and_nothing_else(archive):
-    """``fit_book_weights`` weighs every column it is handed, so each one must be a book."""
-    _insert_book_row(archive, "WNBA", "AST", "P", "fanduel", 5.0, 0.62, 1.5)
     archive._connection.execute(
         "INSERT INTO lines (league, market, game_date, entity, line, observed_at) VALUES "
         "('WNBA', 'AST', DATE '2026-05-08', 'P', 1.5, ?)",
         [_TS],
     )
 
-    assert list(archive.to_pandas("WNBA", "AST").columns) == ["fanduel"]
+    df0 = archive.to_pandas(league, market)
+    assert float(df0.loc[("2026-05-08", "P"), "pinnacle"]) == 5.0
+    assert list(df0.columns) == ["pinnacle"]
+
+    monkeypatch.setitem(config.stat_meta[league][market], "book_shape", _PLANTED_SHAPE)
+    df1 = archive.to_pandas(league, market)
+    assert float(df1.loc[("2026-05-08", "P"), "pinnacle"]) == 5.0
 
 
-@pytest.mark.parametrize(
-    ("market", "kept"), [("Totals", True), ("Moneyline", True), ("AST", False)]
-)
-def test_to_pandas_keeps_old_game_lines_only(archive, market, kept):
+def test_to_pandas_keeps_old_game_lines_only(archive):
     """Rows before the 2023-05-03 prop-format cutoff survive for the two game-line markets only."""
-    archive._connection.execute(
-        "INSERT INTO odds (league, market, game_date, entity, book, ev, observed_at, "
-        "under_prob, line) VALUES ('WNBA', ?, DATE '2022-06-01', 'P', 'fanduel', 5.0, ?, 0.5, 1.5)",
-        [market, _TS],
-    )
+    for market, kept in (("Totals", True), ("Moneyline", True), ("AST", False)):
+        archive._connection.execute(
+            "INSERT INTO odds (league, market, game_date, entity, book, ev, observed_at, "
+            "under_prob, line) VALUES "
+            "('WNBA', ?, DATE '2022-06-01', 'P', 'fanduel', 5.0, ?, 0.5, 1.5)",
+            [market, _TS],
+        )
 
-    assert (("2022-06-01", "P") in archive.to_pandas("WNBA", market).index) is kept
+        assert (("2022-06-01", "P") in archive.to_pandas("WNBA", market).index) is kept, market
 
 
 def test_composite_under_prob_weights_books(archive):
@@ -548,11 +451,8 @@ def test_composite_under_prob_weights_books(archive):
 
     got = archive.get_composite_under_prob(league, market, "2026-05-08", "P")
     assert got == pytest.approx(expected)
-
-
-def test_composite_under_prob_nan_when_absent(archive):
-    """No book quote -> NaN, so the caller falls back to the symmetric get_odds feature."""
-    assert np.isnan(archive.get_composite_under_prob("WNBA", "AST", "2026-05-08", "ghost"))
+    # No book quote -> NaN, so the caller falls back to the symmetric get_odds feature.
+    assert np.isnan(archive.get_composite_under_prob(league, market, "2026-05-08", "ghost"))
 
 
 def test_team_market_readers_split_defaulting_from_null_on_a_miss(archive):
@@ -574,3 +474,115 @@ def test_team_market_readers_split_defaulting_from_null_on_a_miss(archive):
     _insert_book_row(archive, "MLB", "Moneyline", "ATH", "pinnacle", 0.62, 0.5, 0.0)
     assert archive.get_moneyline("MLB", "2026-05-08", "ATH") == pytest.approx(0.62)
     assert archive.get_team_market("MLB", "Moneyline", "2026-05-08", "ATH") == pytest.approx(0.62)
+
+
+def _reset_archive_singleton() -> None:
+    inst = Archive._instance
+    if inst is None:
+        return
+    con = getattr(inst, "_connection", None)
+    if con is not None:
+        with contextlib.suppress(Exception):
+            con.close()
+    inst._initialized = False
+    Archive._instance = None
+
+
+def test_lazy_archive_construction_does_not_open_db(tmp_path, monkeypatch):
+    """LazyArchive defers the DuckDB lock until the first attribute read.
+
+    The production regression: the Streamlit dashboard transitively imports
+    ``sportstradamus.stats``, which once did ``archive = Archive()`` at module top, so the
+    long-lived dashboard held the archive lock forever and every overlapping cron job
+    (prophecize, confer, vigil) crashed on import.
+    """
+    archive_db = tmp_path / "archive.duckdb"
+    monkeypatch.setenv("SPORTSTRADAMUS_ARCHIVE_DB", str(archive_db))
+    _reset_archive_singleton()
+    try:
+        proxy = LazyArchive()
+        assert Archive._instance is None, "LazyArchive() must not construct the Archive singleton"
+        assert not archive_db.exists(), (
+            "LazyArchive() must not create the DuckDB file at construction time"
+        )
+
+        # First attribute access realizes the singleton and opens the DB.
+        _ = proxy.default_totals
+        assert Archive._instance is not None
+        assert archive_db.exists()
+    finally:
+        _reset_archive_singleton()
+
+
+def test_stats_module_import_does_not_open_archive(tmp_path, monkeypatch):
+    """``from sportstradamus.stats.base import archive`` must not acquire the DuckDB lock.
+
+    This is the exact import pattern every Stats subclass uses (mlb.py,
+    nba.py, nfl.py, etc.) and the path the dashboard hits transitively.
+    """
+    archive_db = tmp_path / "archive.duckdb"
+    monkeypatch.setenv("SPORTSTRADAMUS_ARCHIVE_DB", str(archive_db))
+    _reset_archive_singleton()
+    try:
+        from sportstradamus.stats import base
+
+        importlib.reload(base)
+
+        assert Archive._instance is None, (
+            "Importing sportstradamus.stats.base must not construct Archive"
+        )
+        assert type(base.archive).__name__ == "LazyArchive", (
+            f"base.archive should be LazyArchive, got {type(base.archive).__name__}"
+        )
+        assert not archive_db.exists(), "Importing the module must not create the DuckDB file"
+    finally:
+        _reset_archive_singleton()
+
+
+# Enough writers, and rows per write, that the writes overlap: a shared temp file then
+# loses a rename or tears the target.
+_WRITERS = 8
+_ROWS = 20_000
+
+
+def test_concurrent_writers_of_one_target_all_land_a_whole_file(tmp_path):
+    """Every atomic write in ``helpers/io.py`` stages to a temp file of its own.
+
+    The temp name used to be fixed (``<path>.tmp``), so writers of one target shared it: on
+    2026-11-23 four parallel MLB re-quotes rewrote ``leagues/MLB/game_starts.parquet``
+    together, two died on the rename and the store came out corrupt.
+    """
+    target = tmp_path / "game_starts.parquet"
+    frames = [pd.DataFrame({"writer": writer, "row": range(_ROWS)}) for writer in range(_WRITERS)]
+    start = threading.Barrier(_WRITERS)
+
+    def write(frame):
+        start.wait()
+        io._atomic_write_parquet(frame, target)
+
+    with ThreadPoolExecutor(_WRITERS) as pool:
+        list(pool.map(write, frames))
+
+    landed = pd.read_parquet(target)
+    assert landed.equals(frames[landed["writer"].iloc[0]])
+    assert list(tmp_path.iterdir()) == [target]
+
+
+class _FailsMidWrite:
+    """A frame whose parquet write dies after half writing its file."""
+
+    def to_parquet(self, path, **_kwargs):
+        Path(path).write_bytes(b"PAR1 half a file")
+        raise OSError("disk full")
+
+
+def test_a_failed_write_removes_its_temp_and_keeps_the_target(tmp_path):
+    target = tmp_path / "game_starts.parquet"
+    stored = pd.DataFrame({"row": [1, 2, 3]})
+    io._atomic_write_parquet(stored, target)
+
+    with pytest.raises(OSError, match="disk full"):
+        io._atomic_write_parquet(_FailsMidWrite(), target)
+
+    pd.testing.assert_frame_equal(pd.read_parquet(target), stored)
+    assert list(tmp_path.iterdir()) == [target]

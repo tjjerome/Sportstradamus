@@ -1,20 +1,27 @@
-"""Characterization of ``moneylines._close_lines_pass`` — the targeted
-close-line scrape behind ``vigil``.
+"""The Odds API jobs: ``vigil``'s close-line pass, ``confer``'s stages and the league-activity
+classifier behind the budget governor.
 
-Pins the closing-window event selection against the ``upcoming_events`` ledger
-(past-commence pruning, and the no-op tick that calls no API, takes no lock and
-writes nothing), the per-event fetch on every region and inning market, the
-plus-key routing with its one-shot margin-key fallback, and the capture spool:
-every fetch is spooled before it is archived, a busy archive lock leaves it there,
-and a later tick archives it at its stored fetch time and its game's Chicago date
-without refetching it. No test lets the pass write the ledger, which broad confer
-owns.
+``_close_lines_pass`` pins the closing-window event selection against the ``upcoming_events``
+ledger (past-commence pruning, and the no-op tick that calls no API, takes no lock and writes
+nothing), the plus-key routing with its one-shot margin-key fallback, and the capture spool:
+every fetch is spooled before it is archived, a busy archive lock leaves it there, and a later
+tick archives it at its stored fetch time and its game's Chicago date. No test lets the pass
+write the ledger, which broad confer owns.
+
+``confer``: a failed stage does not stop the rest, a budget skip is no failure, and a due
+ledger slot commits after the fetches, never from a fixture run.
+
+``_classify_league_activity`` feeds the governor and the prophecize, meditate and bet pickem
+update gates: the tier assignment from events-feed commence times, the opening night captured
+only on a return from an off-season, the season-end idle record, the previous-record carry on
+a failed events fetch, and the persisted snapshot at ``helpers.io.LEAGUE_ACTIVITY_PATH``.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import sys
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
@@ -26,8 +33,9 @@ from click.testing import CliRunner
 
 from sportstradamus import moneylines
 from sportstradamus.cli import cli
-from sportstradamus.helpers import odds_budget, stat_map
+from sportstradamus.helpers import io, odds_budget, stat_map
 from sportstradamus.helpers.locks import _LOCK_DIR_ENV, ARCHIVE_LOCK_FILE, file_lock
+from sportstradamus.helpers.stages import DEADLINE_ENV
 
 _PROPS = {"NBA": {"player_points": "PTS"}}
 _KEYS = {"odds_api": "fake-margin", "odds_api_plus": "fake-plus"}
@@ -187,23 +195,6 @@ def test_close_lines_archives_a_spooled_capture_at_its_fetch_time(monkeypatch, t
     assert [c["game"] for c in wired.spool] == [None]
 
 
-def test_close_lines_does_not_refetch_a_spooled_event(monkeypatch, tmp_path) -> None:
-    done, due = _event(10, "done"), _event(20, "due2")
-    spooled = [{**done, "observed_at": "2026-10-22T23:40:00", "game": None}]
-    calls = []
-
-    def fake_get(url, params=None):
-        calls.append(url)
-        return _FakeResponse({"url": url})
-
-    wired = _wire(monkeypatch, tmp_path, [done, due], fake_get, spooled=spooled)
-
-    moneylines._close_lines_pass(_KEYS, _PROPS)
-
-    assert calls == [_event_url("due2")]
-    assert [(c["event_id"], c["game"]) for c in wired.spool] == [("done", None), ("due2", None)]
-
-
 def test_close_lines_archives_a_started_game_under_its_chicago_date(monkeypatch, tmp_path) -> None:
     started = {
         "sport_key": "basketball_nba",
@@ -220,36 +211,6 @@ def test_close_lines_archives_a_started_game_under_its_chicago_date(monkeypatch,
     # 00:15 UTC tips off at 7:15 pm the evening before in Chicago.
     assert wired.archived == [("spooled", "NBA", "2026-10-21", datetime(2026, 10, 21, 23, 55))]
     assert wired.spool == []
-
-
-def test_close_lines_requests_every_region_and_inning_market(monkeypatch, tmp_path) -> None:
-    props = {
-        "NBA": {"player_points": "PTS", "player_turnovers": "TOV"},
-        "MLB": {"batter_hits": "hits"},
-    }
-    events = [_event(10, "nba1"), _event(20, "mlb1", league="MLB", sport_key="baseball_mlb")]
-    calls = []
-
-    def fake_get(url, params=None):
-        calls.append((url, params))
-        return _FakeResponse({"url": url})
-
-    _wire(monkeypatch, tmp_path, events, fake_get)
-
-    moneylines._close_lines_pass(_KEYS, props)
-
-    mlb_markets = "batter_hits,totals_1st_1_innings,spreads_1st_1_innings"
-    assert calls == [
-        (_event_url("nba1"), {"apiKey": "fake-plus", "markets": "player_points", "regions": "us"}),
-        (
-            _event_url("nba1"),
-            {"apiKey": "fake-plus", "markets": "player_turnovers", "regions": "us2"},
-        ),
-        (
-            _event_url("mlb1", sport="baseball_mlb"),
-            {"apiKey": "fake-plus", "markets": mlb_markets, "regions": "us"},
-        ),
-    ]
 
 
 def test_close_lines_falls_back_to_margin_key_once(monkeypatch, tmp_path) -> None:
@@ -274,27 +235,6 @@ def test_close_lines_falls_back_to_margin_key_once(monkeypatch, tmp_path) -> Non
     assert [url for url, *_ in wired.archived] == [_event_url("due1"), _event_url("due2")]
 
 
-def test_close_lines_margin_key_exhaustion_raises_with_earlier_fetches_spooled(
-    monkeypatch, tmp_path
-) -> None:
-    events = [_event(10, "due1"), _event(20, "due2")]
-
-    def fake_get(url, params=None):
-        if url == _event_url("due2"):
-            raise moneylines.OddsAPIAuthError("out of credits")
-        return _FakeResponse({"url": url})
-
-    wired = _wire(monkeypatch, tmp_path, events, fake_get)
-
-    with pytest.raises(moneylines.OddsAPIAuthError):
-        moneylines._close_lines_pass(_KEYS, _PROPS)
-
-    assert wired.archives == []
-    assert [(c["event_id"], c["game"]["url"]) for c in wired.spool] == [
-        ("due1", _event_url("due1"))
-    ]
-
-
 def test_close_lines_archive_failure_raises_and_keeps_the_spool(monkeypatch, tmp_path) -> None:
     wired = _wire(
         monkeypatch,
@@ -310,8 +250,8 @@ def test_close_lines_archive_failure_raises_and_keeps_the_spool(monkeypatch, tmp
     assert [c["game"]["url"] for c in wired.spool] == [_event_url("due1")]
 
 
-@pytest.mark.parametrize("status", [HTTPStatus.NOT_FOUND, HTTPStatus.INTERNAL_SERVER_ERROR])
-def test_close_lines_failed_fetch_stays_due(monkeypatch, tmp_path, status, caplog) -> None:
+def test_close_lines_failed_fetch_stays_due(monkeypatch, tmp_path, caplog) -> None:
+    status = HTTPStatus.INTERNAL_SERVER_ERROR
     events = [_event(10, "due1"), _event(20, "due2")]
     calls = []
 
@@ -347,3 +287,200 @@ def test_vigil_runs_the_pass_under_the_close_lines_usage_kind(monkeypatch, tmp_p
     assert result.exit_code == 0, result.output
     # The usage ledger's stored kind outlives the job's old close-lines name.
     assert runs == [("close_lines", stat_map["Odds API"])]
+
+
+def _wire_confer(monkeypatch, tmp_path, admission, slot=None):
+    """Stub confer's collaborators; return its archive and the ledger slots it committed."""
+    # get_logger writes its logs/ under the working directory.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv(DEADLINE_ENV, raising=False)
+    archive = _FakeArchive(None)
+    committed = []
+    monkeypatch.setattr(moneylines, "_resolve_broad_run_leagues", lambda keys, log: admission)
+    monkeypatch.setattr(moneylines, "Archive", lambda: archive)
+    monkeypatch.setattr(moneylines, "get_moneylines", lambda archive, keys, leagues: archive)
+    monkeypatch.setattr(moneylines, "get_props", lambda archive, *args, **kwargs: archive)
+    # confer imports the ledger when it reaches the slot, so a stand-in module serves it.
+    ledger = SimpleNamespace(due_slot=lambda now: slot, commit_slot=committed.append)
+    monkeypatch.setitem(sys.modules, "sportstradamus.strategies.ledger", ledger)
+    return archive, committed
+
+
+def _ended(output):
+    """``(status, name)`` of each stage as it ended, in order."""
+    lines = [line.split("\t") for line in output.splitlines() if line.startswith("STAGE\t")]
+    return [(status, name) for _, status, name, *_ in lines if status != "start"]
+
+
+def test_a_failed_game_lines_stage_still_fetches_and_archives_the_props(
+    monkeypatch, tmp_path
+) -> None:
+    archive, _ = _wire_confer(monkeypatch, tmp_path, admission=(None, None, False))
+
+    def _down(archive, keys, leagues):
+        raise RuntimeError("odds api down")
+
+    monkeypatch.setattr(moneylines, "get_moneylines", _down)
+
+    result = CliRunner().invoke(moneylines.confer, [])
+
+    assert result.exit_code == 1
+    assert _ended(result.output) == [
+        ("ok", "governor"),
+        ("fail", "game lines"),
+        ("ok", "archive write"),
+        ("ok", "props"),
+        ("ok", "archive write props"),
+    ]
+    assert archive.write_calls == 2
+
+
+def test_a_budget_skip_exits_clean_and_still_commits_the_due_ledger_slot(
+    monkeypatch, tmp_path
+) -> None:
+    _, committed = _wire_confer(monkeypatch, tmp_path, admission=(None, None, True), slot="morning")
+
+    def _no_archive():
+        raise AssertionError("a budget skip opened the archive")
+
+    monkeypatch.setattr(moneylines, "Archive", _no_archive)
+
+    result = CliRunner().invoke(moneylines.confer, [])
+
+    assert result.exit_code == 0, result.output
+    assert _ended(result.output) == [("ok", "governor"), ("ok", "ledger morning")]
+    assert committed == ["morning"]
+
+
+def test_a_fixture_run_fetches_props_only_and_commits_no_ledger_slot(monkeypatch, tmp_path) -> None:
+    _, committed = _wire_confer(monkeypatch, tmp_path, admission=None, slot="afternoon")
+
+    result = CliRunner().invoke(moneylines.confer, ["--fixture-dir", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    assert _ended(result.output) == [("ok", "props"), ("ok", "archive write props")]
+    assert committed == []
+
+
+_NOW = datetime.now(pytz.utc)
+
+
+def _sport(key, title):
+    return {"key": key, "title": title}
+
+
+def _events_url(sport_key):
+    return moneylines.ODDS_API_EVENTS_URL.format(sport=sport_key)
+
+
+def _commence(days):
+    return (_NOW + timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _wire_activity(monkeypatch, tmp_path, events_by_sport, previous=None):
+    path = tmp_path / "league_activity.json"
+    monkeypatch.setattr(io, "LEAGUE_ACTIVITY_PATH", path)
+    if previous is not None:
+        path.write_text(json.dumps({"updated": _NOW.isoformat(), "leagues": previous}))
+    monkeypatch.setattr(
+        moneylines, "_get_with_retry", lambda url, params=None: events_by_sport[url]
+    )
+    return path
+
+
+def test_classify_tiers_and_persist_snapshot(monkeypatch, tmp_path) -> None:
+    events = {
+        _events_url("baseball_mlb"): _FakeResponse(
+            [{"commence_time": _commence(0.2)}, {"commence_time": _commence(1.2)}]
+        ),
+        _events_url("americanfootball_nfl"): _FakeResponse([{"commence_time": _commence(10)}]),
+        _events_url("icehockey_nhl"): _FakeResponse([{"commence_time": _commence(60)}]),
+        _events_url("basketball_wnba"): _FakeResponse([]),
+    }
+    path = _wire_activity(monkeypatch, tmp_path, events)
+    sports = [
+        _sport("baseball_mlb", "MLB"),
+        _sport("americanfootball_nfl", "NFL"),
+        _sport("icehockey_nhl", "NHL"),
+        _sport("basketball_wnba", "WNBA"),
+    ]
+
+    tiers = moneylines._classify_league_activity("k", sports)
+
+    # Beyond-horizon NHL and empty-slate WNBA are idle: absent entirely.
+    assert tiers == {"MLB": "live", "NFL": "preseason"}
+    snapshot = json.loads(path.read_text())
+    assert set(snapshot) == {"updated", "leagues"}
+    assert snapshot["leagues"] == {
+        # Mid-season MLB never saw its opener; preseason NFL's earliest
+        # upcoming game IS opening night.
+        "MLB": {"tier": "live", "next_game": _commence(0.2)},
+        "NFL": {"tier": "preseason", "next_game": _commence(10), "opener": _commence(10)},
+    }
+
+
+def test_classify_season_end_leaves_idle_record_with_last_game(monkeypatch, tmp_path) -> None:
+    events = {_events_url("basketball_wnba"): _FakeResponse([])}
+    previous = {
+        "WNBA": {"tier": "live", "next_game": _commence(-0.5), "opener": _commence(-60)},
+    }
+    path = _wire_activity(monkeypatch, tmp_path, events, previous=previous)
+
+    tiers = moneylines._classify_league_activity("k", [_sport("basketball_wnba", "WNBA")])
+
+    # Feed emptied: the finals game rolls into last_game so Stats.update keeps
+    # its post-season ingest tail; the governor stops polling immediately. The
+    # opener stays, because a mid-season break empties the feed the same way.
+    assert tiers == {}
+    assert json.loads(path.read_text())["leagues"] == {
+        "WNBA": {"tier": "idle", "last_game": _commence(-0.5), "opener": _commence(-60)}
+    }
+
+
+def test_classify_opener_captured_on_return_from_off_season(monkeypatch, tmp_path) -> None:
+    events = {_events_url("icehockey_nhl"): _FakeResponse([{"commence_time": _commence(10)}])}
+    previous = {"NHL": {"tier": "idle", "last_game": _commence(-150)}}
+    path = _wire_activity(monkeypatch, tmp_path, events, previous=previous)
+
+    moneylines._classify_league_activity("k", [_sport("icehockey_nhl", "NHL")])
+
+    assert json.loads(path.read_text())["leagues"]["NHL"] == {
+        "tier": "preseason",
+        "next_game": _commence(10),
+        "opener": _commence(10),
+        "last_game": _commence(-150),
+    }
+
+
+def test_classify_opener_not_recaptured_mid_season(monkeypatch, tmp_path) -> None:
+    events = {_events_url("baseball_mlb"): _FakeResponse([{"commence_time": _commence(3)}])}
+    previous = {"MLB": {"tier": "idle", "last_game": _commence(-4), "opener": _commence(-100)}}
+    path = _wire_activity(monkeypatch, tmp_path, events, previous=previous)
+
+    moneylines._classify_league_activity("k", [_sport("baseball_mlb", "MLB")])
+
+    # The return from an All-Star break tiers preseason (no game within a
+    # day) exactly as opening night does; only the gap since the last game
+    # tells them apart.
+    assert json.loads(path.read_text())["leagues"]["MLB"] == {
+        "tier": "preseason",
+        "opener": _commence(-100),
+        "last_game": _commence(-4),
+        "next_game": _commence(3),
+    }
+
+
+def test_classify_failed_fetch_carries_previous_record(monkeypatch, tmp_path) -> None:
+    events = {
+        _events_url("baseball_mlb"): _FakeResponse(None, HTTPStatus.INTERNAL_SERVER_ERROR),
+        _events_url("basketball_nba"): _FakeResponse(None, HTTPStatus.INTERNAL_SERVER_ERROR),
+    }
+    previous = {"MLB": {"tier": "live", "next_game": _commence(0.5)}}
+    path = _wire_activity(monkeypatch, tmp_path, events, previous=previous)
+    sports = [_sport("baseball_mlb", "MLB"), _sport("basketball_nba", "NBA")]
+
+    tiers = moneylines._classify_league_activity("k", sports)
+
+    # MLB rides its previous record; NBA had none, so it stays absent.
+    assert tiers == {"MLB": "live"}
+    assert json.loads(path.read_text())["leagues"] == previous

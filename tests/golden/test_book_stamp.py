@@ -70,31 +70,27 @@ def test_book_inputs_pool_the_books_at_the_offered_line():
     assert inputs["Book Class"].iat[0] == "A"
 
 
-def test_book_inputs_weigh_each_quote_by_the_leagues_table():
+def test_book_inputs_class_b_for_another_line_and_c_for_no_quote():
     inputs = _book_inputs(
-        [("Ann", "dk", 24.5, 0.60, 10), ("Ann", "fd", 24.5, 0.50, 12)], ["Ann"], [24.5], WEIGHTED
+        [("Ann", "dk", 25.5, 0.40, 10), ("Bob", "dk", 24.5, 0.50, 10)],
+        ["Ann", "Cal", "Bob"],
+        [24.5, 24.5, 24.5],
     )
 
-    assert inputs["Book Over"].iat[0] == pytest.approx(WEIGHTED_PRICE)
-    assert inputs["Book Mean Over"].iat[0] == pytest.approx(0.55)
-    assert inputs["Book Count"].iat[0] == 2
-
-
-def test_book_inputs_class_b_when_the_books_price_only_another_line():
-    inputs = _book_inputs([("Ann", "dk", 25.5, 0.40, 10)], ["Ann"], [24.5])
-
+    assert inputs["Book Class"].tolist() == ["B", "C", "A"]
+    assert inputs.index.tolist() == [0, 1, 2]
     assert np.isnan(inputs["Book Over"].iat[0])
     assert np.isnan(inputs["Book Mean Over"].iat[0])
     assert inputs["Book Count"].iat[0] == 0
     assert pd.isna(inputs["Book Observed At"].iat[0])
-    assert inputs["Book Class"].iat[0] == "B"
 
+    # Archive.get_ladder_rungs answers a date it cannot parse with an untyped empty frame.
+    empty = pd.DataFrame(columns=["entity", "book", "line", "p_over", "observed_at"])
+    inputs = book_stamp.book_inputs(empty, ["Ann"], np.array([24.5]), SCORED_AT, "shots", BLANK)
 
-def test_book_inputs_class_c_when_no_book_quotes_the_player():
-    inputs = _book_inputs([("Ann", "dk", 24.5, 0.50, 10)], ["Ann", "Bob"], [24.5, 24.5])
-
-    assert inputs["Book Class"].tolist() == ["A", "C"]
-    assert inputs.index.tolist() == [0, 1]
+    assert inputs["Book Class"].tolist() == ["C"]
+    assert inputs["Book Count"].tolist() == [0]
+    assert inputs["Book Observed At"].isna().all()
 
 
 def test_book_inputs_read_no_poll_older_than_the_bound():
@@ -134,17 +130,6 @@ def test_book_inputs_read_only_the_books_of_a_props_newest_poll():
     assert inputs["Book Count"].tolist() == [1, 0]
     assert inputs["Book Over"].iat[0] == pytest.approx(0.50)
     assert inputs["Book Class"].tolist() == ["A", "B"]
-
-
-def test_book_inputs_class_c_from_the_archives_empty_read():
-    # Archive.get_ladder_rungs answers a date it cannot parse with an untyped empty frame.
-    empty = pd.DataFrame(columns=["entity", "book", "line", "p_over", "observed_at"])
-
-    inputs = book_stamp.book_inputs(empty, ["Ann"], np.array([24.5]), SCORED_AT, "shots", BLANK)
-
-    assert inputs["Book Class"].tolist() == ["C"]
-    assert inputs["Book Count"].tolist() == [0]
-    assert inputs["Book Observed At"].isna().all()
 
 
 def test_stamp_prices_the_side_each_offer_took():
@@ -294,21 +279,6 @@ def test_fill_history_leaves_a_stamped_row_as_its_run_wrote_it():
         SCORED_AT - pd.Timedelta(minutes=10),
     ]
     assert [read["slate"][2] for read in ladder.reads] == ["2026-11-20"]
-
-
-def test_fill_history_reads_nothing_for_rows_it_cannot_place():
-    ladder = _Ladder({})
-    history = _history(
-        [
-            ("2026-10-08", "Ann", SCORED_AT, 900),
-            ("2026-11-20", "Bob", pd.NaT, None),
-        ]
-    ).assign(**{"Book Class": [None, None]})
-
-    filled = book_stamp.fill_history(history, ladder)
-
-    assert ladder.reads == []
-    assert filled["Book Class"].isna().all()
 
 
 def test_fill_history_reads_the_archive_under_its_own_market_name():

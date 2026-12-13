@@ -1,0 +1,653 @@
+"""NFL ingest regressions: nflverse/FP source breaks, gamelog assembly, lookback windows.
+
+Each test pins a production incident or a leakage rule:
+
+* Opening-week backfill survives nflverse season files that don't exist yet. Prophecize
+  crashed on 2026-09-10 (``ftn_charting_2026.parquet``). Inside the publish grace window a
+  404 backfills without the missing source; any other HTTP error, or a 404 past the
+  window, still raises. A team-week parsed before its game reached FTN or PFR goes back
+  through the backfill once that source holds the game.
+* ``nfl_data_py.import_pbp_data``'s 404 handler for the unpublished participation file
+  names an undefined ``Error``, so a ``NameError`` escaped after a whole season downloaded.
+* ``_update`` dates a new row by its own gameday (90 of 96 2026 W1-3 team-games had been
+  stored at the no-quote default), and a run whose schedule fetch fails (2026-09-07,
+  10-27) leaves new rows for the next run instead of crashing the update.
+* PFR snap counts label the Bengals' running backs ``HB``; the ``RB``-only filter dropped
+  Chase Brown and Samaje Perine from every game after 2024.
+* nfl-data-py advanced stats arrive as numeric strings and crashed ``tail(5).mean()``.
+* The FP team aggregate pools the legacy numeric and 2026 abbreviation id spaces; an empty
+  current season took NFL out of prophecize for four days on 2026-09-15.
+* FP ``line_matchups`` holds the target week's realized totals: same-game leakage that
+  shipped in six NFL models as ``lm_*`` and was removed in 2026-09.
+* ``_lookback_windows`` keeps postseason rows out of a regular-season target's prior
+  (2026-05-25 research diagnostic: PROE +8.4 pp on W19-22 vs W11-18).
+"""
+
+from datetime import date, timedelta
+from types import SimpleNamespace
+from urllib.error import HTTPError, URLError
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from sportstradamus.stats import (
+    StatsNFL,
+    base,
+    nfl_fp_team_weekly,
+    nfl_fp_team_weekly_aggregate,
+    nfl_fp_weekly,
+    nfl_pbp_agg,
+)
+from sportstradamus.stats import nfl as nfl_module
+from sportstradamus.stats.nfl import NFL_REGULAR_SEASON_WEEKS
+
+TEAM = "SEA"
+RECEIVER = "Test Receiver"
+NGS_TEXT_COLUMNS = ["player_display_name", "player_position", "team_abbr"]
+NGS_NUMERIC_COLUMNS = [
+    "week",
+    "expected_rush_yards",
+    "rush_attempts",
+    "completion_percentage_above_expectation",
+    "completion_percentage",
+    "passer_rating",
+    "avg_intended_air_yards",
+    "avg_air_yards_differential",
+    "avg_time_to_throw",
+    "aggressiveness",
+    "rush_yards_over_expected",
+    "rush_pct_over_expected",
+    "avg_yac_above_expectation",
+    "avg_separation",
+    "avg_cushion",
+]
+
+
+def _pbp() -> pd.DataFrame:
+    """One pass and one run per side, so every per-team denominator is non-zero."""
+    return pd.DataFrame(
+        {
+            "game_id": "2026_01_NE_SEA",
+            "play_id": [1, 2, 3, 4],
+            "week": 1,
+            "home_team": "SEA",
+            "away_team": "NE",
+            "posteam": ["SEA", "SEA", "NE", "NE"],
+            "play_type": ["pass", "run", "pass", "run"],
+            "desc": "",
+            "game_seconds_remaining": [3600, 3500, 3400, 3300],
+            "pass": [1, 0, 1, 0],
+            "rush": [0, 1, 0, 1],
+            "pass_attempt": [1, 0, 1, 0],
+            "qb_dropback": [1, 0, 1, 0],
+            "complete_pass": [1, 0, 0, 0],
+            "qb_hit": 0,
+            "sack": 0,
+            "down": 1,
+            "ydstogo": 10,
+            "yardline_100": [60, 15, 55, 8],
+            "yards_gained": [12, 4, 0, 3],
+            "air_yards": [9, np.nan, 7, np.nan],
+            "passing_yards": [12, np.nan, np.nan, np.nan],
+            "rushing_yards": [np.nan, 4, np.nan, 3],
+            "receiving_yards": [12, np.nan, np.nan, np.nan],
+            "epa": [0.8, -0.1, -0.5, 0.2],
+            "xpass": 0.6,
+            "cpoe": [20.0, np.nan, -30.0, np.nan],
+            "pass_location": ["middle", None, "left", None],
+            "passer_player_id": ["QB1", None, "QB2", None],
+            "rusher_player_id": [None, "RB1", None, "RB2"],
+            "receiver_player_id": ["WR1", None, "WR2", None],
+            "home_score": [0, 0, 7, 7],
+            "away_score": 0,
+        }
+    )
+
+
+def _ftn(years) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "nflverse_game_id": "2026_01_NE_SEA",
+            "nflverse_play_id": [1, 3],
+            "week": 1,
+            "season": 2026,
+            "is_qb_out_of_pocket": False,
+            "is_throw_away": False,
+            "read_thrown": ["1", "2"],
+            "n_blitzers": [2, 0],
+        }
+    )
+
+
+def _http_error(code: int):
+    def fetch(*args, **kwargs):
+        raise HTTPError("https://github.com/nflverse/nflverse-data", code, "stub", None, None)
+
+    return fetch
+
+
+def _stats(monkeypatch, ftn_fetch, season_age_days: int = 1) -> StatsNFL:
+    """StatsNFL mid-backfill whose season opened ``season_age_days`` ago; PFR unpublished."""
+    ngs = pd.DataFrame(
+        {c: pd.Series(dtype=object) for c in NGS_TEXT_COLUMNS}
+        | {c: pd.Series(dtype=float) for c in NGS_NUMERIC_COLUMNS}
+    )
+    monkeypatch.setattr(nfl_module.nflr, "load_pbp", lambda year: SimpleNamespace(to_pandas=_pbp))
+    monkeypatch.setattr(nfl_module.nfl, "import_ftn_data", ftn_fetch)
+    monkeypatch.setattr(nfl_module.nfl, "import_ngs_data", lambda stat_type, years: ngs.copy())
+    monkeypatch.setattr(nfl_module.nfl, "import_weekly_pfr", _http_error(404))
+    s = StatsNFL()
+    s.season_start = date.today() - timedelta(days=season_age_days)
+    s.need_pbp = True
+    s.ids = {RECEIVER: "WR1"}
+    s.gamelog = pd.DataFrame(
+        {
+            "season": [s.season_start.year],
+            "week": [1],
+            "player display name": [RECEIVER],
+            "snap pct": [1.0],
+        }
+    )
+    return s
+
+
+def test_backfill_through_unpublished_season_files(monkeypatch):
+    for ftn_published in (False, True):
+        s = _stats(monkeypatch, _ftn if ftn_published else _http_error(404))
+        season = s.season_start.year
+
+        team = s.parse_pbp(1, TEAM, season)
+        player = s.parse_pbp(1, TEAM, season, RECEIVER)
+
+        assert isinstance(team, dict)
+        assert isinstance(player, dict)
+        assert s.need_pbp is False
+        assert s.pfr.empty
+        assert team["pressure_per_pass"] == 0
+        assert np.isnan(player["drop_rate"])
+        assert np.isnan(player["broken_tackles"])
+        # The receiver's one target was the first read in the FTN stub; the unpublished
+        # defaults mark no read at all.
+        assert player["first_read_targets_per_route_run"] == (1.0 if ftn_published else 0.0)
+
+
+def test_other_http_failures_still_raise(monkeypatch):
+    for code, past_grace in ((503, False), (404, True)):
+        age = nfl_module._NFLVERSE_PUBLISH_GRACE_DAYS + 1 if past_grace else 1
+        s = _stats(monkeypatch, _http_error(code), age)
+
+        with pytest.raises(HTTPError):
+            s.parse_pbp(1, TEAM, s.season_start.year)
+
+
+def test_pfr_spells_the_rams_like_the_logs(monkeypatch):
+    s = _stats(monkeypatch, _ftn)
+    pfr = pd.DataFrame(
+        {c: [0.0, 0.0] for c in nfl_module._PFR_WEEKLY_COLUMNS}
+        | {"pfr_player_name": ["Rams QB", "Seahawks QB"], "week": [1, 1]}
+        | {"team": ["LA", TEAM], "opponent": [TEAM, "LA"]}
+    )
+    monkeypatch.setattr(nfl_module.nfl, "import_weekly_pfr", lambda kind, years: pfr.copy())
+
+    s.parse_pbp(1, TEAM, s.season_start.year)
+
+    assert set(s.pfr["team"]) == set(s.pfr["opponent"]) == {"LAR", TEAM}
+
+
+# (week, game id, FTN columns zero, PFR columns zero) per SEA team-week of 2026; the
+# stubbed sources hold weeks 1, 3, 5, 6 and FTN also week 4.
+_WEEKS = [
+    (1, "2026_01_NE_SEA", True, True),
+    (2, "2026_02_SEA_ARI", True, True),
+    (3, "2026_03_SEA_LAR", False, True),
+    (4, "2026_04_KC_SEA", False, True),
+    (5, "2026_05_SEA_TB", False, False),
+    (6, "2026_06_MIA_SEA", True, False),
+]
+_FTN_HELD = [
+    "2026_01_NE_SEA",
+    "2026_03_SEA_LAR",
+    "2026_04_KC_SEA",
+    "2026_05_SEA_TB",
+    "2026_06_MIA_SEA",
+]
+_PFR_HELD = ["2026_01_NE_SEA", "2026_03_SEA_LAR", "2026_05_SEA_TB", "2026_06_MIA_SEA"]
+
+
+def test_reopen_sends_back_team_weeks_a_source_published_late(monkeypatch):
+    held_last_season = "2025_01_SEA_DEN"
+    monkeypatch.setattr(
+        nfl_module.nfl,
+        "import_ftn_data",
+        lambda years: pd.DataFrame({"nflverse_game_id": [*_FTN_HELD, held_last_season]}),
+    )
+    monkeypatch.setattr(
+        nfl_module.nfl,
+        "import_weekly_pfr",
+        lambda kind, years: pd.DataFrame({"game_id": [*_PFR_HELD, held_last_season]}),
+    )
+    weeks = [(2026, *w) for w in _WEEKS] + [(2025, 1, held_last_season, True, True)]
+    s = StatsNFL()
+    s.season_start = date(2026, 9, 10)
+    s.teamlog = pd.DataFrame(
+        [
+            {"season": season, "week": week, "team": TEAM}
+            | dict.fromkeys(nfl_module._FTN_TEAM_COLUMNS, 0.0 if ftn_zero else 0.4)
+            | dict.fromkeys(nfl_module._PFR_TEAM_COLUMNS, 0.0 if pfr_zero else 0.3)
+            # Published columns can hold a genuine zero: a defense that never blitzed or pressured.
+            | {"blitz_rate": 0.0, "pressure_per_pass": 0.0}
+            for season, week, _, ftn_zero, pfr_zero in weeks
+        ]
+    )
+    s.gamelog = pd.DataFrame(
+        [
+            {"season": season, "week": week, "team": TEAM, "game id": game}
+            | dict.fromkeys(nfl_module._LATE_SOURCE_PLAYER_COLUMNS, 0.0)
+            for season, week, game, _, _ in weeks
+        ]
+    )
+
+    s._reopen_late_source_weeks()
+
+    # Week 1 (both sources), week 3 (PFR) and week 6 (FTN) now hold their game; week 2 is
+    # still unpublished, week 4's zero PFR columns still lack their game though FTN holds
+    # it, week 5 parsed fine, and 2025 is not this season.
+    reopened = {(2026, 1), (2026, 3), (2026, 6)}
+    flagged = s.gamelog[nfl_module._LATE_SOURCE_PLAYER_COLUMNS].isna().all(axis=1)
+    assert set(zip(s.gamelog.season[flagged], s.gamelog.week[flagged], strict=True)) == reopened
+    assert not s.gamelog.loc[~flagged].isna().any().any()
+    kept = set(zip(s.teamlog.season, s.teamlog.week, strict=True))
+    assert kept == {(2026, 2), (2026, 4), (2026, 5), (2025, 1)}
+
+
+def test_backfill_rebuilds_one_team_row_per_season_of_a_shared_week(monkeypatch):
+    # A heal over several seasons reopens the same (week, team) in each; keyed on week and
+    # team alone, the first season's rebuilt row stood in for every later one.
+    s = StatsNFL()
+    s.gamelog = pd.DataFrame(
+        {"season": [2024, 2025], "week": 5, "team": TEAM, "gameday": ["2024-10-06", "2025-10-05"]}
+        | dict.fromkeys(nfl_module._LATE_SOURCE_PLAYER_COLUMNS, np.nan)
+    )
+    s.teamlog = pd.DataFrame(columns=["season", "week", "team"])
+    monkeypatch.setattr(s, "_backfill_schedule_fields", lambda i, row, sched: None)
+    monkeypatch.setattr(s, "_backfill_player_pbp", lambda i, row: None)
+    monkeypatch.setattr(s, "parse_pbp", lambda week, team, year: {"blitz_rate": 0.3})
+
+    rebuilt = s._backfill_missing_rows(sched=None)
+
+    assert [(t["season"], t["week"], t["team"]) for t in rebuilt] == [
+        (2024, 5, TEAM),
+        (2025, 5, TEAM),
+    ]
+
+
+def test_current_season_pbp_skips_the_unpublished_participation_file(monkeypatch):
+    roster_season = 2026
+    calls: list[dict] = []
+    frame = pd.DataFrame({"play_id": [1]})
+
+    def import_pbp_data(years, **kwargs):
+        calls.append(kwargs)
+        if kwargs.get("include_participation", True):
+            raise NameError("name 'Error' is not defined")
+        return frame
+
+    def get_current_season(roster=False):
+        assert roster
+        return roster_season
+
+    monkeypatch.setattr(nfl_pbp_agg.nflr, "get_current_season", get_current_season)
+    monkeypatch.setattr(nfl_pbp_agg.nfl, "import_pbp_data", import_pbp_data)
+
+    assert nfl_pbp_agg._safe_import_pbp(roster_season) is frame
+    assert calls == [{"include_participation": False}]
+
+
+# The last finished Sunday and the Thursday before it, dated off today: _update keeps only
+# games already played, and re-reads every stored line once the season is 300 days old.
+SUNDAY = date.today() - timedelta(days=date.today().isoweekday())
+THURSDAY = SUNDAY - timedelta(days=3)
+WEEK = 2
+MONEYLINE = {THURSDAY: 0.25, SUNDAY: 0.75}
+TOTALS = {THURSDAY: 17.5, SUNDAY: 27.5}
+# nflverse spells the Rams "LA" in the schedule and the player stats alike; the gamelog
+# and the archive know them as "LAR".
+PLAYER_TEAM = {"Thu Home": "BUF", "Thu Away": "DET", "Sun Home": "LA", "Sun Away": "KC"}
+GAMEDAY = {"BUF": THURSDAY, "DET": THURSDAY, "LAR": SUNDAY, "KC": SUNDAY}
+_RAW_COUNTING = [
+    "completions",
+    "attempts",
+    "passing_yards",
+    "passing_tds",
+    "{interceptions}",
+    "{sacks}",
+    "sack_fumbles",
+    "sack_fumbles_lost",
+    "passing_2pt_conversions",
+    "carries",
+    "rushing_yards",
+    "rushing_tds",
+    "rushing_fumbles",
+    "rushing_fumbles_lost",
+    "rushing_2pt_conversions",
+    "receptions",
+    "targets",
+    "receiving_yards",
+    "receiving_tds",
+    "receiving_fumbles",
+    "receiving_fumbles_lost",
+    "receiving_2pt_conversions",
+    "target_share",
+    "air_yards_share",
+    "wopr",
+]
+# nflreadr's own column names, and the ones _fetch_player_stats renames them to.
+LOADED_STAT_COLUMNS = [
+    c.format(interceptions="passing_interceptions", sacks="sacks_suffered") for c in _RAW_COUNTING
+]
+FETCHED_STAT_COLUMNS = [
+    c.format(interceptions="interceptions", sacks="sacks") for c in _RAW_COUNTING
+]
+
+
+def _player_stats() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "player_id": [f"00-000000{i}" for i in range(len(PLAYER_TEAM))],
+            "player_display_name": list(PLAYER_TEAM),
+            "position_group": "WR",
+            "team": list(PLAYER_TEAM.values()),
+            "season": THURSDAY.year,
+            "week": WEEK,
+            "season_type": "REG",
+        }
+        | dict.fromkeys(LOADED_STAT_COLUMNS, 0.0)
+    )
+
+
+def _snap_counts() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "player": list(PLAYER_TEAM),
+            "position": "WR",
+            "season": THURSDAY.year,
+            "week": WEEK,
+            "offense_pct": 1.0,
+        }
+    )
+
+
+def _schedule(years) -> SimpleNamespace:
+    schedule = pd.DataFrame(
+        {
+            "game_id": ["thursday", "sunday"],
+            "week": WEEK,
+            "gameday": [str(THURSDAY), str(SUNDAY)],
+            "home_team": ["BUF", "LA"],
+            "away_team": ["DET", "KC"],
+        }
+    )
+    return SimpleNamespace(to_pandas=lambda: schedule)
+
+
+def _schedule_unreachable(years):
+    raise URLError("[Errno -3] Temporary failure in name resolution")
+
+
+class _LinePerDate:
+    """Archive quoting every team on both days, so a stored line names the day it was read under."""
+
+    default_totals = {}
+
+    def get_team_market_map(self, league, market, *, cutoff, dates):
+        line = MONEYLINE if market == "Moneyline" else TOTALS
+        return {(str(day), team): line[day] for day in line for team in GAMEDAY}
+
+
+def _stored_games(gamelog: pd.DataFrame) -> dict:
+    return {row.team: (row.gameday, row.moneyline, row.totals) for row in gamelog.itertuples()}
+
+
+def test_new_rows_wait_out_a_run_without_the_schedule_then_take_their_own_gameday(monkeypatch):
+    written = {}
+    monkeypatch.setattr(base, "archive", _LinePerDate())
+    monkeypatch.setattr(
+        nfl_module.nflr,
+        "load_player_stats",
+        lambda: SimpleNamespace(to_pandas=lambda: _player_stats().iloc[:2]),
+    )
+    monkeypatch.setattr(
+        nfl_module.nflr, "load_snap_counts", lambda: SimpleNamespace(to_pandas=_snap_counts)
+    )
+    monkeypatch.setattr(nfl_module.nflr, "load_schedules", _schedule)
+    monkeypatch.setattr(
+        nfl_module,
+        "write_gamelog",
+        lambda league, gamelog, teamlog, players: written.update(gamelog=gamelog),
+    )
+    stats = StatsNFL()
+    stats.season_start = THURSDAY
+    monkeypatch.setattr(stats, "_load_player_ids", lambda: None)
+    # The week's play-by-play is not out yet.
+    monkeypatch.setattr(stats, "parse_pbp", lambda *args: 0)
+    stats._update()
+    # The stored Thursday team rows read zero, so the reopen asks FTN and PFR: neither
+    # holds a game yet.
+    monkeypatch.setattr(stats, "_late_source_games", lambda season: (set(), set()))
+    # The Sunday game's players arrive on a run whose schedule fetch fails.
+    monkeypatch.setattr(
+        nfl_module.nflr, "load_player_stats", lambda: SimpleNamespace(to_pandas=_player_stats)
+    )
+    monkeypatch.setattr(nfl_module.nflr, "load_schedules", _schedule_unreachable)
+
+    stats._update()
+
+    assert set(written["gamelog"]["team"]) == {"BUF", "DET"}
+
+    monkeypatch.setattr(nfl_module.nflr, "load_schedules", _schedule)
+
+    stats._update()
+
+    assert _stored_games(written["gamelog"]) == {
+        team: (str(day), MONEYLINE[day], TOTALS[day]) for team, day in GAMEDAY.items()
+    }
+
+
+def test_snap_counts_keep_the_hb_label_and_not_fullbacks():
+    season, week = 2026, 1
+    # Both are RB to nflverse's position_group; only the snap counts tell them apart.
+    snap_position = {"Chase Brown": "HB", "Lead Blocker": "FB"}
+    nfl_data = pd.DataFrame(
+        {
+            "player_id": [f"00-000000{i}" for i in range(len(snap_position))],
+            "player_display_name": list(snap_position),
+            "position_group": "RB",
+            "team": "CIN",
+            "season": season,
+            "week": week,
+            "season_type": "REG",
+        }
+        | dict.fromkeys(FETCHED_STAT_COLUMNS, 1.0)
+    )
+    sched = pd.DataFrame(
+        {
+            "game_id": [f"{season}_0{week}_CLE_CIN"],
+            "week": week,
+            "gameday": f"{season}-09-13",
+            "home_team": "CIN",
+            "away_team": "CLE",
+        }
+    )
+    snaps = pd.DataFrame(
+        {
+            "player": list(snap_position),
+            "season": season,
+            "week": week,
+            "position": list(snap_position.values()),
+            "offense_pct": 1.0,
+        }
+    )
+
+    frame = StatsNFL()._assemble_gamelog_frame(nfl_data, sched, snaps)
+
+    assert frame["player display name"].tolist() == ["Chase Brown"]
+
+
+def test_coerce_numeric_gamelog_converts_numeric_strings_and_keeps_identifiers():
+    nfl = StatsNFL()
+    nfl.gamelog = pd.DataFrame(
+        {
+            "player id": ["00-0000001", "00-0000002"],
+            "player display name": ["Alpha Back", "Bravo Catch"],
+            "position": ["QB", "RB"],
+            "team": ["KC", "BUF"],
+            "season type": ["REG", "REG"],
+            "opponent": ["BUF", "KC"],
+            "gameday": ["2024-09-10", "2024-09-11"],
+            "game id": ["2024_01_KC_BUF", "2024_01_BUF_KC"],
+            "home": [True, False],
+            # The numeric-as-string offenders (object dtype on load):
+            "snap pct": ["0.8", "0.5"],
+            "completion percentage": ["62.5", "70.0"],
+            "yards per carry": ["5.6", "0.0"],
+            "completion percentage over expected": ["-2.61", "1.40"],
+        }
+    )
+
+    nfl._coerce_numeric_gamelog()
+
+    for col in (
+        "snap pct",
+        "completion percentage",
+        "yards per carry",
+        "completion percentage over expected",
+    ):
+        assert pd.api.types.is_numeric_dtype(nfl.gamelog[col]), col
+    assert nfl.gamelog["completion percentage"].tolist() == [62.5, 70.0]
+    assert nfl.gamelog["completion percentage over expected"].tolist() == [-2.61, 1.40]
+    for col in (
+        "player id",
+        "player display name",
+        "position",
+        "team",
+        "season type",
+        "opponent",
+        "gameday",
+        "game id",
+    ):
+        assert nfl.gamelog[col].dtype == object, col
+    assert pd.api.types.is_bool_dtype(nfl.gamelog["home"])
+
+
+LEGACY_SEASON, CURRENT_SEASON = 2025, 2026
+TEAM_IDS = {27: "PIT", 25: "NYJ"}
+LEGACY_MAN, DROPBACKS = 10, 100
+
+
+def _line_matchups(**columns) -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {"teamTeamId": team_id, "teamAbbreviation": abbr}
+            | {name: values[team_id] for name, values in columns.items()}
+            for team_id, abbr in TEAM_IDS.items()
+        ]
+    )
+
+
+def _serve_fp_snapshots(monkeypatch, windows: dict, line_matchups: pd.DataFrame) -> None:
+    """Serve ``windows`` per season as coverage windows; ``line_matchups`` for the legacy one."""
+
+    def load_window_or_empty(season, _start, _end, file_kind):
+        if file_kind != "coverage_matrix":
+            return pd.DataFrame()
+        return windows.get(season, pd.DataFrame()).copy()
+
+    def load_snapshot(season, _week, file_kind):
+        if season == LEGACY_SEASON and file_kind == "line_matchups":
+            return line_matchups.copy()
+        return None
+
+    monkeypatch.setattr(nfl_fp_team_weekly, "load_window_or_empty", load_window_or_empty)
+    monkeypatch.setattr(nfl_fp_team_weekly, "load_snapshot", load_snapshot)
+    monkeypatch.setattr(nfl_fp_team_weekly, "available_snapshots", lambda _season: [1])
+    monkeypatch.setattr(nfl_fp_weekly, "available_snapshots", lambda _season: [])
+    monkeypatch.setattr(nfl_fp_team_weekly_aggregate, "_ABBR_MAP_CACHE", {})
+
+
+def test_an_empty_current_season_does_not_blank_the_legacy_window(monkeypatch):
+    """The 2026-09-15 outage: the current season had only empty snapshots."""
+    # The legacy stat parquets carry no abbreviation, so that season's map comes from
+    # line_matchups.
+    legacy = pd.DataFrame(
+        [
+            {
+                "teamTeamId": team_id,
+                "teamStatsCoverageSchemeManPassingDropbacksTotal": LEGACY_MAN,
+                "teamStatsPassingDropbacksTotal": DROPBACKS,
+            }
+            for team_id in TEAM_IDS
+        ]
+    )
+    _serve_fp_snapshots(
+        monkeypatch, {LEGACY_SEASON: legacy, CURRENT_SEASON: pd.DataFrame()}, _line_matchups()
+    )
+
+    team, _defense = nfl_fp_team_weekly_aggregate.load_team_and_defense_features(
+        [(LEGACY_SEASON, 11, 18), (CURRENT_SEASON, 1, 1)]
+    )
+
+    assert sorted(team.index) == sorted(TEAM_IDS.values())
+    for abbr in TEAM_IDS.values():
+        assert team.loc[abbr, "off_faced_man_pct"] == pytest.approx(LEGACY_MAN / DROPBACKS)
+
+
+def test_feature_frames_carry_no_line_matchup_columns(monkeypatch):
+    # 2025 week 1's realized rushing attempts: the leak no aggregation could invent.
+    line_matchups = _line_matchups(
+        teamStatsRushingAttemptsTotal={27: 20, 25: 39}, teamStatsGamesPlayed={27: 1, 25: 1}
+    )
+    _serve_fp_snapshots(monkeypatch, {}, line_matchups)
+
+    team, defense = nfl_fp_team_weekly_aggregate.load_team_and_defense_features(
+        [(LEGACY_SEASON, 1, 2)]
+    )
+
+    for frame in (team, defense):
+        assert [c for c in frame.columns if c.startswith("lm_")] == []
+        assert "teamStatsRushingAttemptsTotal" not in frame.columns
+
+
+def test_lookback_windows_is_postseason_clean_for_reg_targets():
+    cases = {
+        # Post-cutoff regular-season target: current season only, ends at W-1.
+        (2025, 7): [(2025, 1, 6)],
+        # Pre-cutoff target: the prior window clips at 18, so 2024 postseason rows
+        # (weeks 19-22) cannot leak into the 2025-W3 prior pool.
+        (2025, 3): [(2024, 11, 18), (2025, 1, 2)],
+        (2025, 1): [(2024, 11, 18)],
+        (2025, 18): [(2025, 1, 17)],
+        # Postseason targets see their own season's earlier weeks, postseason included.
+        (2025, 19): [(2025, 1, 18)],
+        (2025, 22): [(2025, 1, 21)],
+    }
+    wrong = {
+        target: StatsNFL._lookback_windows(*target)
+        for target, expected in cases.items()
+        if StatsNFL._lookback_windows(*target) != expected
+    }
+    assert wrong == {}
+
+
+def test_lookback_windows_legacy_fallback_caps_at_regular_season() -> None:
+    """``target_week is None`` -> legacy per-season full-season aggregates.
+
+    The path ``optimize_comp_weights`` still uses; weeks 19-22 here would shift the comp
+    weights toward the playoff-team subset.
+    """
+    windows = StatsNFL._lookback_windows(2025, None)
+    assert len(windows) == 4  # prior 3 + current
+    assert {season for season, _, _ in windows} == {2022, 2023, 2024, 2025}
+    for _, start_week, end_week in windows:
+        assert start_week == 1
+        assert end_week == NFL_REGULAR_SEASON_WEEKS

@@ -164,39 +164,32 @@ _EXPECTED = {
 def test_get_sleeper_parses_payload(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sleeper, "requests", _FakeRequests)
 
-    assert sleeper.get_sleeper() == _EXPECTED
-
-
-def test_get_sleeper_skips_prop_whose_game_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sleeper, "requests", _FakeRequests)
-
     offers = sleeper.get_sleeper()
 
+    # The Blocks prop's game is missing from the games feed: it is skipped.
     assert "Blocks" not in offers["NBA"]
     assert offers == _EXPECTED
 
 
-@pytest.mark.parametrize("error", [requests.Timeout, requests.ConnectionError])
-def test_get_sleeper_retries_a_timed_out_or_dropped_feed(
-    monkeypatch: pytest.MonkeyPatch, error: type[Exception]
-) -> None:
+def test_get_sleeper_retries_a_timed_out_or_dropped_feed(monkeypatch: pytest.MonkeyPatch) -> None:
     """The games feed fails in transit, then answers on the last try: the board still builds.
 
     Every GET reads for ``SLEEPER_TIMEOUT_S``, not the shared 60 s the slow origin outran.
     """
-    calls: list[str] = []
+    for error in (requests.Timeout, requests.ConnectionError):
+        calls: list[str] = []
 
-    def get(url, timeout=None):
-        assert timeout == sleeper.SLEEPER_TIMEOUT_S
-        calls.append(url)
-        if url == sleeper.SLEEPER_GAMES_URL and calls.count(url) < sleeper.SLEEPER_ATTEMPTS:
-            raise error
-        return _FakeResponse(_ROUTES[url])
+        def get(url, timeout=None, error=error, calls=calls):
+            assert timeout == sleeper.SLEEPER_TIMEOUT_S
+            calls.append(url)
+            if url == sleeper.SLEEPER_GAMES_URL and calls.count(url) < sleeper.SLEEPER_ATTEMPTS:
+                raise error
+            return _FakeResponse(_ROUTES[url])
 
-    monkeypatch.setattr(sleeper.requests, "get", get)
+        monkeypatch.setattr(sleeper.requests, "get", get)
 
-    assert sleeper.get_sleeper() == _EXPECTED
-    assert calls.count(sleeper.SLEEPER_GAMES_URL) == sleeper.SLEEPER_ATTEMPTS
+        assert sleeper.get_sleeper() == _EXPECTED
+        assert calls.count(sleeper.SLEEPER_GAMES_URL) == sleeper.SLEEPER_ATTEMPTS
 
 
 def test_get_sleeper_raises_once_every_try_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -214,30 +207,9 @@ def test_get_sleeper_raises_once_every_try_times_out(monkeypatch: pytest.MonkeyP
     assert len(calls) == sleeper.SLEEPER_ATTEMPTS
 
 
-@pytest.mark.parametrize(
-    ("player_code", "home", "away", "team", "opponent"),
-    [
-        ("WSH", "WSH", "NYR", "WAS", "NYR"),
-        ("WSH", "NYR", "WSH", "WAS", "NYR"),
-        ("NYR", "WSH", "NYR", "NYR", "WAS"),
-        ("NYR", "NYR", "WSH", "NYR", "WAS"),
-    ],
-)
-def test_sleeper_opponent_of_a_remapped_team_code(
-    player_code: str, home: str, away: str, team: str, opponent: str
-) -> None:
+def test_sleeper_opponent_of_a_remapped_team_code() -> None:
     """A team whose code is remapped (WSH to WAS) is never its own opponent, home or away."""
-    games = sleeper._sleeper_games_map(
-        [
-            {
-                "sport": "NHL",
-                "game_id": "g1",
-                "metadata": {"home_team": home, "away_team": away},
-                "date": "2026-10-11",
-            }
-        ]
-    )
-    players = {"p1": {"first_name": "Tom", "last_name": "Wilson", "team": player_code}}
+    players = {"p1": {"first_name": "Tom", "last_name": "Wilson"}}
     prop = {
         "subject_id": "p1",
         "game_id": "g1",
@@ -247,7 +219,24 @@ def test_sleeper_opponent_of_a_remapped_team_code(
             {"outcome": "under", "outcome_value": 0.5, "payout_multiplier": 1.0},
         ],
     }
+    for player_code, home, away, team, opponent in (
+        ("WSH", "WSH", "NYR", "WAS", "NYR"),
+        ("WSH", "NYR", "WSH", "WAS", "NYR"),
+        ("NYR", "WSH", "NYR", "NYR", "WAS"),
+        ("NYR", "NYR", "WSH", "NYR", "WAS"),
+    ):
+        games = sleeper._sleeper_games_map(
+            [
+                {
+                    "sport": "NHL",
+                    "game_id": "g1",
+                    "metadata": {"home_team": home, "away_team": away},
+                    "date": "2026-10-11",
+                }
+            ]
+        )
+        players["p1"]["team"] = player_code
 
-    (offer,) = sleeper._sleeper_prop_offers(prop, players, "NHL", games)
+        (offer,) = sleeper._sleeper_prop_offers(prop, players, "NHL", games)
 
-    assert (offer["Team"], offer["Opponent"]) == (team, opponent)
+        assert (offer["Team"], offer["Opponent"]) == (team, opponent)

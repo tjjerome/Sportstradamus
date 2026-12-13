@@ -51,19 +51,14 @@ def test_dedup_matches_groupby_last_projection():
         .reset_index(drop=True)
     )
     assert len(out) == 2
+    assert not out.duplicated(subset=PREDICTION_KEY).any()
     pd.testing.assert_frame_equal(
         out.reset_index(drop=True).sort_values("Player").reset_index(drop=True),
         expected.sort_values("Player").reset_index(drop=True),
     )
 
 
-def test_one_row_per_prediction_key_no_duplicates():
-    history = _multi_offer_history()
-    out = get_prediction_history(history)
-    assert not out.duplicated(subset=PREDICTION_KEY).any()
-
-
-def test_league_filter_applies_before_dedup():
+def test_league_and_date_filters_apply_before_dedup():
     history = _multi_offer_history()
     wnba_row = _offer_row("Player C", "WNBA", "2026-05-04", "points", 15.5, "Underdog", 16.0)
     history = pd.concat([history, pd.DataFrame([wnba_row])], ignore_index=True)
@@ -72,9 +67,6 @@ def test_league_filter_applies_before_dedup():
     assert set(out["League"]) == {"NBA"}
     assert len(out) == 2
 
-
-def test_date_range_filter_applies_before_dedup():
-    history = _multi_offer_history()
     out = get_prediction_history(
         history, date_range=(pd.Timestamp("2026-05-05").date(), pd.Timestamp("2026-05-05").date())
     )

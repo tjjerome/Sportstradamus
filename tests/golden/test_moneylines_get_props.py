@@ -1,21 +1,34 @@
-"""Characterization of ``moneylines.get_props`` — the player-prop ingest's live
-(non-fixture) path.
+"""The Odds API ingest: ``get_props``, ``get_moneylines`` and the per-event prop parser.
 
-The integration suite always passes ``fixture_dir``, so it exercises
-``_get_props_from_fixtures`` and never the live ``get_props`` body (sports-index
-resolution, request building, the per-sport/per-event fetch loop, the ledger
-build, and the ``write_upcoming_events`` call). This pins that path on a
-synthetic Odds API payload so the CC-20 decomposition can be proven behavior
-preserving. The per-event parse itself is pinned separately by
-``test_moneylines_archive_event_props``; here the focus is the orchestration and
-the upcoming-events ledger. The last tests pin ``_get_with_retry``, the HTTP
-chokepoint under every fetch: a 429 or a network blip gets one retry, and a
-second network error raises.
+The integration suite runs ``confer --fixture-dir``, so it exercises
+``_get_props_from_fixtures`` and the parser's common path, never the live ``get_props``
+body (sports-index resolution, request building, the per-event fetch loop and the
+``upcoming_events`` ledger) nor ``get_moneylines``, which ``confer`` calls only without a
+fixture dir. These pin both on synthetic Odds API payloads: the governor's ``leagues``
+narrowing, the credit-neutral region split, ``_get_with_retry``'s one retry, the game-odds
+writes and their historical stamp, the team-name fold, and the parser's ladder and
+one-sided de-vig rules.
+
+The props parser must invert each book price under the market's own
+distribution and zero-inflation gate, not the ``get_ev`` SkewNormal default.
+
+``stat_dist`` routes a count market (blocks/steals/tds) to ZINB/NegBin and
+``book_gate`` supplies its zero-inflation gate; the parser threads both into
+``get_ev`` so the archived book mean is the exact inverse of the gated
+``get_odds`` call the book-fallback decode (``_book_cell_params``) reads it back
+with. Whenever ``get_ev`` returns its ``SN_MAX_MEAN_FACTOR × line`` ceiling, no mean
+reproduced the price, so the parser stores a NULL ev beside the shape-free quote
+(the 2026-06 NFL tds poisoning fix) rather than persisting the bound. A gate
+refuted by a sharp under-prob is one way to land there; an ungated family too
+tight for a long price is another. A quote the family *can* reproduce still
+inverts under it, landing on a different mean than the SkewNormal default would —
+the routing this guards. Regression guard for the moneylines.py parser dist+gate
+wiring.
 """
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from http import HTTPStatus
 
 import pytest
@@ -23,49 +36,52 @@ import pytz
 import requests
 
 from sportstradamus import moneylines
-from sportstradamus.helpers import odds_budget
+from sportstradamus.helpers import (
+    abbreviations,
+    book_gate,
+    odds_budget,
+    remove_accents,
+    stat_cv,
+    stat_dist,
+)
+from sportstradamus.helpers.distributions import (
+    ONE_SIDED_JUICE,
+    SN_MAX_MEAN_FACTOR,
+    get_ev,
+    no_vig_odds,
+)
 
 _CHICAGO = pytz.timezone("America/Chicago")
+# Today's Chicago noon, so ``get_moneylines``' historical check reads False on any host.
 _TODAY = datetime.today()
 _DATE = _CHICAGO.localize(datetime(_TODAY.year, _TODAY.month, _TODAY.day, 12, 0))
 _COMMENCE = (_DATE + timedelta(days=1)).astimezone(pytz.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 _GAME_DATE = (_DATE + timedelta(days=1)).astimezone(_CHICAGO).strftime("%Y-%m-%d")
 
+_KEYS = {"odds_api": "k", "odds_api_plus": "kp"}
 _PROPS = {"NBA": {"player_points": "PTS"}}
 _SPORTS = [{"key": "basketball_nba", "title": "NBA", "active": True}]
-_SPORTS_TWO_LEAGUES = [
-    {"key": "basketball_nba", "title": "NBA", "active": True},
-    {"key": "basketball_wnba", "title": "WNBA", "active": True},
-]
+_SPORTS_TWO_LEAGUES = [*_SPORTS, {"key": "basketball_wnba", "title": "WNBA", "active": True}]
 _EVENTS = [{"id": "ev1", "commence_time": _COMMENCE}]
-_GAME = {
-    "home_team": "Los Angeles Lakers",
-    "away_team": "Boston Celtics",
-    "bookmakers": [
-        {
-            "key": "draftkings",
-            "markets": [
-                {
-                    "key": "player_points",
-                    "outcomes": [
-                        {
-                            "description": "LeBron James",
-                            "name": "Over",
-                            "point": 25.5,
-                            "price": 1.9,
-                        },
-                        {
-                            "description": "LeBron James",
-                            "name": "Under",
-                            "point": 25.5,
-                            "price": 1.9,
-                        },
-                    ],
-                },
-            ],
-        }
-    ],
-}
+
+
+def _outcome(player, side, point, price):
+    return {"description": player, "name": side, "point": point, "price": price}
+
+
+def _event(outcomes, market="player_points"):
+    return {
+        "home_team": "Los Angeles Lakers",
+        "away_team": "Boston Celtics",
+        "bookmakers": [
+            {"key": "draftkings", "markets": [{"key": market, "outcomes": outcomes}]},
+        ],
+    }
+
+
+_GAME = _event(
+    [_outcome("LeBron James", "Over", 25.5, 1.9), _outcome("LeBron James", "Under", 25.5, 1.9)]
+)
 
 
 class _FakeResponse:
@@ -77,18 +93,10 @@ class _FakeResponse:
         return self._payload
 
 
-def _fake_get_with_retry(url, params=None):
-    routes = {
-        moneylines.ODDS_API_SPORTS_URL: _SPORTS,
-        moneylines.ODDS_API_EVENTS_URL.format(sport="basketball_nba"): _EVENTS,
-        moneylines.ODDS_API_EVENT_ODDS_URL.format(sport="basketball_nba", eventId="ev1"): _GAME,
-    }
-    return _FakeResponse(routes[url])
-
-
 class _FakeArchive:
     def __init__(self):
         self.player_books = []
+        self.team_books = []
         self.ladder_calls = []
 
     def merge_player_books(
@@ -96,48 +104,19 @@ class _FakeArchive:
     ):
         self.player_books.append((league, market, gameDate, player, ev, lines, observed_at))
 
+    def set_team_books(self, league, market, gameDate, team, books, observed_at=None):
+        self.team_books.append((league, market, gameDate, team, books, observed_at))
+
     def add_ladder(self, league, market, gameDate, player, book, rungs, observed_at=None):
         self.ladder_calls.append((league, market, gameDate, player, book, rungs, observed_at))
 
-    def set_team_books(self, *args, **kwargs):  # pragma: no cover
-        raise AssertionError("synthetic payload has no totals market")
 
-
-_EXPECTED_PLAYER = [
-    ("NBA", "PTS", _GAME_DATE, "Lebron James", {"draftkings": 25.50000000098013}, [25.5], None),
-]
-
-_EXPECTED_LEDGER = [
-    {
-        "sport_key": "basketball_nba",
-        "event_id": "ev1",
-        "league": "NBA",
-        "commence_time": _COMMENCE,
-    },
-]
-
-
-def test_get_props_live_path(monkeypatch, assert_player_books_close) -> None:
-    written = []
-    monkeypatch.setattr(moneylines, "_get_with_retry", _fake_get_with_retry)
-    monkeypatch.setattr(moneylines, "read_upcoming_events", list)
-    monkeypatch.setattr(moneylines, "write_upcoming_events", written.append)
-    archive = _FakeArchive()
-
-    returned = moneylines.get_props(archive, "kp", _PROPS, date=_DATE)
-
-    assert returned is archive
-    assert_player_books_close(archive.player_books, _EXPECTED_PLAYER)
-    assert written == [_EXPECTED_LEDGER]
-
-
-def test_get_props_leagues_filter(monkeypatch) -> None:
+def _wire_props(monkeypatch, sports, calls):
     routes = {
-        moneylines.ODDS_API_SPORTS_URL: _SPORTS_TWO_LEAGUES,
+        moneylines.ODDS_API_SPORTS_URL: sports,
         moneylines.ODDS_API_EVENTS_URL.format(sport="basketball_nba"): _EVENTS,
         moneylines.ODDS_API_EVENT_ODDS_URL.format(sport="basketball_nba", eventId="ev1"): _GAME,
     }
-    calls = []
 
     def fake_get(url, params=None):
         calls.append(url)
@@ -145,10 +124,50 @@ def test_get_props_leagues_filter(monkeypatch) -> None:
 
     monkeypatch.setattr(moneylines, "_get_with_retry", fake_get)
     monkeypatch.setattr(moneylines, "read_upcoming_events", list)
-    monkeypatch.setattr(moneylines, "write_upcoming_events", lambda events: None)
+
+
+def test_get_props_live_path(monkeypatch, assert_player_books_close) -> None:
+    written = []
+    _wire_props(monkeypatch, _SPORTS, [])
+    monkeypatch.setattr(moneylines, "write_upcoming_events", written.append)
     archive = _FakeArchive()
 
-    moneylines.get_props(archive, "kp", _PROPS, date=_DATE, leagues=("NBA",))
+    returned = moneylines.get_props(archive, "kp", _PROPS, date=_DATE)
+
+    assert returned is archive
+    assert_player_books_close(
+        archive.player_books,
+        [
+            (
+                "NBA",
+                "PTS",
+                _GAME_DATE,
+                "Lebron James",
+                {"draftkings": 25.50000000098013},
+                [25.5],
+                None,
+            )
+        ],
+    )
+    assert archive.team_books == []
+    assert written == [
+        [
+            {
+                "sport_key": "basketball_nba",
+                "event_id": "ev1",
+                "league": "NBA",
+                "commence_time": _COMMENCE,
+            }
+        ]
+    ]
+
+
+def test_get_props_leagues_filter(monkeypatch) -> None:
+    calls = []
+    _wire_props(monkeypatch, _SPORTS_TWO_LEAGUES, calls)
+    monkeypatch.setattr(moneylines, "write_upcoming_events", lambda events: None)
+
+    moneylines.get_props(_FakeArchive(), "kp", _PROPS, date=_DATE, leagues=("NBA",))
 
     # WNBA is active in the index but excluded by the governor's allowance:
     # its events endpoint is never hit.
@@ -165,6 +184,7 @@ def test_region_split_is_credit_neutral() -> None:
     The Odds API charges markets x regions, so the guard against cron spend rising is
     that every market appears in exactly one region's request. NBA TOV went dark for
     months because its last book (fliff) sits in us2 and we only ever asked us.
+    MLB's inning markets ride the us request.
     """
     props = {"NBA": {"player_points": "PTS", "player_turnovers": "TOV"}}
 
@@ -174,12 +194,7 @@ def test_region_split_is_credit_neutral() -> None:
     billed = sum(len(markets) * len(regions.split(",")) for regions, markets in calls)
     assert billed == len(props["NBA"])
 
-
-def test_mlb_inning_markets_ride_the_us_request() -> None:
-    props = {"MLB": {"batter_hits": "hits"}}
-
-    us, us2 = moneylines._region_markets("MLB", props)
-
+    us, us2 = moneylines._region_markets("MLB", {"MLB": {"batter_hits": "hits"}})
     assert us == ("us", ["batter_hits", "totals_1st_1_innings", "spreads_1st_1_innings"])
     assert us2 == ("us2", [])
 
@@ -203,29 +218,324 @@ def _wire_http(monkeypatch, outcomes):
     return gets, sleeps, recorded
 
 
-@pytest.mark.parametrize("blip", [requests.ReadTimeout, requests.ConnectionError])
-def test_get_with_retry_retries_a_network_blip_once(monkeypatch, blip) -> None:
-    ok = _FakeResponse({})
-    gets, sleeps, recorded = _wire_http(monkeypatch, [blip("blip"), ok])
+def test_get_with_retry_retries_a_blip_or_a_429_once(monkeypatch) -> None:
+    throttled = _FakeResponse({}, status_code=HTTPStatus.TOO_MANY_REQUESTS)
+    for first in (requests.ReadTimeout("blip"), requests.ConnectionError("blip"), throttled):
+        ok = _FakeResponse({})
+        gets, sleeps, recorded = _wire_http(monkeypatch, [first, ok])
 
-    assert moneylines._get_with_retry(moneylines.ODDS_API_SPORTS_URL) is ok
-    assert (len(gets), sleeps, recorded) == (2, [1], [ok])
+        assert moneylines._get_with_retry(moneylines.ODDS_API_SPORTS_URL) is ok
+        assert (len(gets), sleeps, recorded) == (2, [1], [ok])
 
-
-def test_get_with_retry_raises_a_second_network_error(monkeypatch) -> None:
     gets, _, recorded = _wire_http(
         monkeypatch, [requests.ReadTimeout("first"), requests.ReadTimeout("second")]
     )
-
     with pytest.raises(requests.ReadTimeout, match="second"):
         moneylines._get_with_retry(moneylines.ODDS_API_SPORTS_URL)
     assert (len(gets), recorded) == (2, [])
 
 
-def test_get_with_retry_retries_a_429_once(monkeypatch) -> None:
-    ok = _FakeResponse({})
-    throttled = _FakeResponse({}, status_code=HTTPStatus.TOO_MANY_REQUESTS)
-    gets, sleeps, recorded = _wire_http(monkeypatch, [throttled, ok])
+def _game(home, away, commence=_COMMENCE):
+    return {
+        "commence_time": commence,
+        "home_team": home,
+        "away_team": away,
+        "bookmakers": [
+            {
+                "key": "draftkings",
+                "markets": [
+                    {
+                        "key": "h2h",
+                        "outcomes": [{"name": home, "price": 1.6}, {"name": away, "price": 2.3}],
+                    },
+                    {
+                        "key": "totals",
+                        "outcomes": [
+                            {"name": "Over", "point": 220.5, "price": 1.91},
+                            {"name": "Under", "point": 220.5, "price": 1.91},
+                        ],
+                    },
+                    {
+                        "key": "spreads",
+                        "outcomes": [
+                            {"name": home, "point": -3.5, "price": 1.91},
+                            {"name": away, "point": 3.5, "price": 1.91},
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
 
-    assert moneylines._get_with_retry(moneylines.ODDS_API_SPORTS_URL) is ok
-    assert (len(gets), sleeps, recorded) == (2, [1], [ok])
+
+class _TeamArchive:
+    def __init__(self):
+        self.calls = []
+        self.stamps = []
+
+    def set_team_books(self, league, market, date, team, books, observed_at=None):
+        self.calls.append((league, market, date, team, books))
+        self.stamps.append(observed_at)
+
+
+def test_get_moneylines_writes_team_books(monkeypatch) -> None:
+    sports = [
+        {"key": "basketball_nba", "title": "NBA", "active": True},
+        {"key": "americanfootball_nfl", "title": "NFL", "active": False},
+        {"key": "icehockey_nhl", "title": "NHL", "active": True},
+        {"key": "basketball_wnba", "title": "WNBA", "active": True},
+    ]
+    routes = {
+        moneylines.ODDS_API_SPORTS_URL: sports,
+        moneylines.ODDS_API_ODDS_URL.format(sport="basketball_nba"): [
+            _game("Los Angeles Lakers", "Boston Celtics")
+        ],
+        moneylines.ODDS_API_ODDS_URL.format(sport="icehockey_nhl"): [],
+        moneylines.ODDS_API_ODDS_URL.format(sport="basketball_wnba"): [],
+    }
+    calls = []
+
+    def fake_get(url, params=None):
+        calls.append((url, dict(params)))
+        return _FakeResponse(routes[url])
+
+    monkeypatch.setattr(moneylines, "_get_with_retry", fake_get)
+    archive = _TeamArchive()
+
+    returned = moneylines.get_moneylines(archive, _KEYS, date=_DATE)
+
+    assert returned is archive
+    # Decimal prices, as the feed sends them. The totals and the spread are priced even, so
+    # the 220.5 points split by the 3.5 spread: 108.5 and 112.
+    assert archive.calls == [
+        ("NBA", "Moneyline", _GAME_DATE, "BOS", {"draftkings": 0.41025641025641024}),
+        ("NBA", "Moneyline", _GAME_DATE, "LAL", {"draftkings": 0.5897435897435896}),
+        ("NBA", "Totals", _GAME_DATE, "BOS", {"draftkings": 108.49999999999997}),
+        ("NBA", "Totals", _GAME_DATE, "LAL", {"draftkings": 111.99999999999997}),
+    ]
+    # A live run passes no stamp, so the archive stamps each row with now.
+    assert archive.stamps == [None] * 4
+    # The sports-index probe and every odds request spend from the plus key.
+    # NHL rides the 5-league LEAGUES_OF_INTEREST even with an empty slate.
+    assert [(url, params["apiKey"]) for url, params in calls] == [
+        (moneylines.ODDS_API_SPORTS_URL, "kp"),
+        (moneylines.ODDS_API_ODDS_URL.format(sport="basketball_nba"), "kp"),
+        (moneylines.ODDS_API_ODDS_URL.format(sport="icehockey_nhl"), "kp"),
+        (moneylines.ODDS_API_ODDS_URL.format(sport="basketball_wnba"), "kp"),
+    ]
+
+
+def test_get_moneylines_stamps_a_historical_snapshot_with_its_as_of_time(monkeypatch) -> None:
+    """A backfill run days after the game still stamps the time its quotes were taken.
+
+    backfill_historical_odds builds its as-of in UTC, a confer run's default date is
+    Chicago wall time: both shapes stamp the one instant.
+    """
+    games = [_game("Los Angeles Lakers", "Boston Celtics", commence="2025-06-02T00:00:00Z")]
+    monkeypatch.setattr(
+        moneylines, "_get_with_retry", lambda url, params=None: _FakeResponse({"data": games})
+    )
+    for as_of in (
+        pytz.utc.localize(datetime(2025, 6, 1, 6, 0)),
+        _CHICAGO.localize(datetime(2025, 6, 1, 1, 0)),
+    ):
+        archive = _TeamArchive()
+
+        moneylines.get_moneylines(
+            archive, {"odds_api_max": "km"}, date=as_of, sport="NBA", key="basketball_nba"
+        )
+
+        assert archive.stamps == [datetime(2025, 6, 1, 6, 0)] * 4
+
+
+def test_every_config_team_name_folds_to_its_own_abbreviation() -> None:
+    """A fold clash would file one team's games under another team's abbreviation."""
+    clashes = [
+        (league, name)
+        for league in moneylines.LEAGUES_OF_INTEREST
+        for name, abbr in abbreviations[league].items()
+        if moneylines._TEAM_ABBR[league][remove_accents(name)] != abbr
+    ]
+    assert clashes == []
+
+
+def test_get_moneylines_writes_both_sides_when_a_team_name_has_a_digit(monkeypatch) -> None:
+    """``remove_accents`` respells "49ers" as "49Ers"; one team the lookup misses drops both."""
+    for sport_key, league, home, away, home_abbr, away_abbr in (
+        ("americanfootball_nfl", "NFL", "San Francisco 49ers", "Seattle Seahawks", "SF", "SEA"),
+        ("basketball_nba", "NBA", "Boston Celtics", "Philadelphia 76ers", "BOS", "PHI"),
+    ):
+        game = _game(home, away)
+        monkeypatch.setattr(
+            moneylines, "_get_with_retry", lambda url, params=None, g=game: _FakeResponse([g])
+        )
+        archive = _TeamArchive()
+
+        moneylines.get_moneylines(archive, _KEYS, date=_DATE, sport=league, key=sport_key)
+
+        assert [(market, team) for _, market, _, team, _ in archive.calls] == [
+            ("Moneyline", away_abbr),
+            ("Moneyline", home_abbr),
+            ("Totals", away_abbr),
+            ("Totals", home_abbr),
+        ]
+
+
+def test_archive_event_props_captures_full_ladder() -> None:
+    """Every offered alt-line rung is persisted, not just the even-money one the
+    consensus collapses to (Anthony Davis offers 20.5 and 22.5)."""
+    archive = _FakeArchive()
+    game = _event(
+        [
+            _outcome("Anthony Davis", "Over", 20.5, 1.5),
+            _outcome("Anthony Davis", "Under", 20.5, 2.5),
+            _outcome("Anthony Davis", "Over", 22.5, 2.0),
+            _outcome("Anthony Davis", "Under", 22.5, 2.0),
+        ]
+    )
+
+    moneylines._archive_event_props(archive, game, "NBA", _PROPS, "2026-06-04")
+
+    ladder = {(player, book): rungs for _, _, _, player, book, rungs, _ in archive.ladder_calls}
+    davis = ladder[("Anthony Davis", "draftkings")]
+    assert [r[0] for r in davis] == [20.5, 22.5]
+    assert davis[0][1] == pytest.approx(0.625, abs=1e-6)
+    assert davis[1][1] == pytest.approx(0.5, abs=1e-6)
+
+
+def test_a_side_listed_twice_prices_one_sided_not_as_a_pair(monkeypatch) -> None:
+    """Two Over rows at one point are one Over: ``no_vig_odds(p, p)`` would read 0.5.
+
+    williamhill_us MLB home runs and betrivers NHL goals arrive this way; the stored quote
+    must match the one-sided de-vig the same fetch's ladder rung already takes. The rows
+    differ in price, so the quote matches the rung only if it comes from the row the
+    ladder keeps (the last).
+    """
+    monkeypatch.setitem(moneylines.stat_cv.setdefault("MLB", {}), "home runs", 1.0)
+    monkeypatch.setattr(moneylines, "book_gate", lambda *args: None)
+    monkeypatch.setattr(moneylines, "get_ev", lambda *args, **kwargs: 0.2)
+    over = _outcome("Slugger", "Over", 0.5, 5.5)
+    odds = {}
+
+    moneylines._event_player_props(
+        {"key": "williamhill_us"},
+        {"key": "batter_home_runs", "outcomes": [over, {**over, "price": 5.6}]},
+        "MLB",
+        {"MLB": {"batter_home_runs": "home runs"}},
+        odds,
+    )
+
+    entry = odds["home runs"]["Slugger"]
+    [(rung_line, rung_over)] = entry["Ladder"]["williamhill_us"]
+    line, under = entry["Quotes"]["williamhill_us"]
+    assert line == rung_line == 0.5
+    assert under == pytest.approx(1 - rung_over)
+    assert under > 0.8
+
+
+def test_a_lone_under_at_a_near_certain_price_flips_to_a_long_shot_over() -> None:
+    """A lone Under at 1.004 is an Over at 251.0, priced .0037 after the juice.
+
+    The flipped price is 100 or more whenever the Under is 1.0101 or shorter, so this rung
+    is priced by the same rule as a posted long shot.
+    """
+    rows = [
+        {"name": "Over", "price": 4.0, "point": 0.5},
+        {"name": "Under", "price": 1.004, "point": 2.5},
+    ]
+
+    rungs = dict(moneylines._devig_ladder(rows))
+
+    assert rungs[0.5] == pytest.approx(1 / 4.0 / ONE_SIDED_JUICE)
+    assert rungs[2.5] == pytest.approx(1 / 251.0 / ONE_SIDED_JUICE)
+
+
+class _CaptureArchive:
+    def __init__(self):
+        self.book_evs = {}
+
+    def merge_player_books(
+        self, league, market, date, player, book_evs, lines, observed_at=None, book_quotes=None
+    ):
+        self.book_evs[(market, player)] = dict(book_evs)
+
+    def set_team_books(self, *args, **kwargs):
+        pass
+
+    def add_ladder(self, *args, **kwargs):
+        pass
+
+
+def _jokic_blocks(over_price, under_price):
+    """One DraftKings 0.5-blocks line on Nikola Jokic at the given decimal prices."""
+    outcomes = [
+        {"description": "Nikola Jokic", "name": side, "price": price, "point": 0.5}
+        for side, price in (("Over", over_price), ("Under", under_price))
+    ]
+    return {
+        "commence_time": "2025-12-23T23:00:00Z",
+        "home_team": "Denver Nuggets",
+        "away_team": "Phoenix Suns",
+        "bookmakers": [
+            {"key": "draftkings", "markets": [{"key": "player_blocks", "outcomes": outcomes}]}
+        ],
+    }
+
+
+def test_low_count_prop_ev_inverts_under_market_dist_and_gate():
+    # A center priced ~89% to clear 0.5 blocks: over short (1.05), under long
+    # (9.0) → de-vigged under ~0.10, below NBA BLK's ~0.63 zero-inflation gate.
+    # The parser must invert under the market's ZINB *and* book_gate; that exact
+    # call is the inverse of the gated get_odds the fallback decode reads it with,
+    # and it lands on the cap (2.5) here, distinct from the SkewNormal default's
+    # ~2.02. A sub-band quote clamps to the cap rather than running away.
+    game = _jokic_blocks(1.05, 9.0)
+    archive = _CaptureArchive()
+    moneylines._archive_event_props(
+        archive, game, "NBA", {"NBA": {"player_blocks": "BLK"}}, date(2025, 12, 23)
+    )
+
+    ev = archive.book_evs[("BLK", "Nikola Jokic")]["draftkings"]
+    dist = stat_dist["NBA"]["BLK"]
+    under = no_vig_odds(1.05, 9.0)[1]
+    gate = book_gate("NBA", "BLK", dist)
+    # The de-vigged under (~0.10) sits below BLK's zero-inflation gate: the quote
+    # refutes the population zero rate, so the parser must store a NULL ev (the
+    # shape-free quote carries the price) — proof the gate was consulted. The
+    # ungated SkewNormal default would have inverted to a real mean here.
+    if not gate:
+        pytest.skip("NBA BLK carries no zero-inflation gate in this calibration (CI stub)")
+    assert under <= gate, "fixture must sit below the live gate"
+    assert ev is None, f"gate-refuted quote must store NULL ev, got {ev}"
+
+
+def test_count_prop_above_gate_inverts_under_market_dist():
+    # Same market, priced the other way: over long (4.5), under short (1.2) →
+    # de-vigged under ~0.79, clear of BLK's gate (its zero rate, ~0.66, moves with
+    # every meditate). The parser must invert under the
+    # market's ZINB + gate — the exact inverse of the gated get_odds decode —
+    # and land on a different mean than the SkewNormal default would.
+    game = _jokic_blocks(4.5, 1.2)
+    archive = _CaptureArchive()
+    moneylines._archive_event_props(
+        archive, game, "NBA", {"NBA": {"player_blocks": "BLK"}}, date(2025, 12, 23)
+    )
+
+    ev = archive.book_evs[("BLK", "Nikola Jokic")]["draftkings"]
+    cv = stat_cv["NBA"]["BLK"]
+    dist = stat_dist["NBA"]["BLK"]
+    under = no_vig_odds(4.5, 1.2)[1]
+    gate = book_gate("NBA", "BLK", dist)
+    assert gate is None or under > gate, "fixture must sit above the live gate"
+    # Expectation is derived from live calibration rather than pinned, because stat_cv/
+    # stat_zi are recomputed by every meditate: what must hold is that the parser routes
+    # through the market's own family and drops the ceiling, whichever side of the cap
+    # this cell's current calibration puts the quote on.
+    expected_ev = get_ev(0.5, under, cv, dist=dist, gate=gate)
+    if expected_ev >= SN_MAX_MEAN_FACTOR * 0.5:
+        assert ev is None, f"a clamped inversion is a bound, not a mean: {ev}"
+    else:
+        assert ev == pytest.approx(expected_ev), (
+            f"parser must invert under {dist}+book_gate, got ev={ev:.4f} vs {expected_ev:.4f} "
+            "(the SkewNormal default diverges here)"
+        )

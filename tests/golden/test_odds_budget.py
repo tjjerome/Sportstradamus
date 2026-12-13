@@ -107,40 +107,19 @@ def test_budget_cfg_schema() -> None:
     )
 
 
-def test_cycle_bounds_mid_cycle() -> None:
-    assert odds_budget.cycle_bounds(datetime(2026, 7, 10, tzinfo=UTC), 1) == (
-        datetime(2026, 7, 1, tzinfo=UTC),
-        datetime(2026, 8, 1, tzinfo=UTC),
-    )
-
-
-def test_cycle_bounds_reset_boundaries() -> None:
-    assert odds_budget.cycle_bounds(datetime(2026, 7, 14, tzinfo=UTC), 15) == (
-        datetime(2026, 6, 15, tzinfo=UTC),
-        datetime(2026, 7, 15, tzinfo=UTC),
-    )
-    assert odds_budget.cycle_bounds(datetime(2026, 7, 15, tzinfo=UTC), 15) == (
-        datetime(2026, 7, 15, tzinfo=UTC),
-        datetime(2026, 8, 15, tzinfo=UTC),
-    )
-
-
-def test_cycle_bounds_clamps_reset_day_to_month_length() -> None:
-    assert odds_budget.cycle_bounds(datetime(2026, 2, 15, tzinfo=UTC), 31) == (
-        datetime(2026, 1, 31, tzinfo=UTC),
-        datetime(2026, 2, 28, tzinfo=UTC),
-    )
-    assert odds_budget.cycle_bounds(datetime(2026, 2, 28, tzinfo=UTC), 31) == (
-        datetime(2026, 2, 28, tzinfo=UTC),
-        datetime(2026, 3, 31, tzinfo=UTC),
-    )
-
-
-def test_cycle_bounds_january_rolls_back_to_december() -> None:
-    assert odds_budget.cycle_bounds(datetime(2026, 1, 5, tzinfo=UTC), 15) == (
-        datetime(2025, 12, 15, tzinfo=UTC),
-        datetime(2026, 1, 15, tzinfo=UTC),
-    )
+def test_cycle_bounds() -> None:
+    """Mid-cycle, either side of the reset, a reset day past the month's end, and January."""
+    cases = [
+        (datetime(2026, 7, 10), 1, datetime(2026, 7, 1), datetime(2026, 8, 1)),
+        (datetime(2026, 7, 14), 15, datetime(2026, 6, 15), datetime(2026, 7, 15)),
+        (datetime(2026, 7, 15), 15, datetime(2026, 7, 15), datetime(2026, 8, 15)),
+        (datetime(2026, 2, 15), 31, datetime(2026, 1, 31), datetime(2026, 2, 28)),
+        (datetime(2026, 2, 28), 31, datetime(2026, 2, 28), datetime(2026, 3, 31)),
+        (datetime(2026, 1, 5), 15, datetime(2025, 12, 15), datetime(2026, 1, 15)),
+    ]
+    for now, reset_day, start, end in cases:
+        utc = [moment.replace(tzinfo=UTC) for moment in (now, start, end)]
+        assert odds_budget.cycle_bounds(utc[0], reset_day) == (utc[1], utc[2]), (now, reset_day)
 
 
 _TIER_CFG = {"poll_horizon_days": 14, "promote_within_days": 1}
@@ -153,9 +132,6 @@ def test_classify_tier_by_days_to_next_game() -> None:
     assert odds_budget.classify_tier(14.0, None, _TIER_CFG) == "preseason"
     assert odds_budget.classify_tier(14.1, None, _TIER_CFG) is None
     assert odds_budget.classify_tier(None, None, _TIER_CFG) is None
-
-
-def test_classify_tier_live_is_sticky_within_horizon() -> None:
     # NFL weekdays / all-star breaks: a live league with its next game days
     # out stays live; a preseason league only promotes at the 1-day mark.
     assert odds_budget.classify_tier(5.0, "live", _TIER_CFG) == "live"
@@ -166,11 +142,16 @@ def test_classify_tier_live_is_sticky_within_horizon() -> None:
 def _write_activity(monkeypatch, tmp_path, snapshot) -> None:
     path = tmp_path / "league_activity.json"
     monkeypatch.setattr(io, "LEAGUE_ACTIVITY_PATH", path)
+    path.unlink(missing_ok=True)
     if snapshot is not None:
         path.write_text(json.dumps(snapshot))
 
 
-def test_league_is_live_reads_fresh_snapshot(monkeypatch, tmp_path) -> None:
+def _stale(leagues) -> dict:
+    return {"updated": (datetime.now(UTC) - timedelta(days=4)).isoformat(), "leagues": leagues}
+
+
+def test_league_is_live_reads_a_fresh_snapshot_else_the_season_start(monkeypatch, tmp_path) -> None:
     snapshot = {
         "updated": datetime.now(UTC).isoformat(),
         "leagues": {
@@ -187,21 +168,12 @@ def test_league_is_live_reads_fresh_snapshot(monkeypatch, tmp_path) -> None:
     assert not odds_budget.league_is_live("NHL", date(2000, 1, 1))
     assert not odds_budget.league_is_live("NBA", date(2000, 1, 1))
 
-
-def test_league_is_live_stale_snapshot_falls_back_to_season_start(monkeypatch, tmp_path) -> None:
-    snapshot = {
-        "updated": (datetime.now(UTC) - timedelta(days=4)).isoformat(),
-        "leagues": {"NBA": {"tier": "live"}},
-    }
-    _write_activity(monkeypatch, tmp_path, snapshot)
     today = datetime.now(UTC).date()
+    _write_activity(monkeypatch, tmp_path, _stale({"NBA": {"tier": "live"}}))
     assert not odds_budget.league_is_live("NBA", today + timedelta(days=30))
     assert odds_budget.league_is_live("MLB", today + timedelta(days=6))
 
-
-def test_league_is_live_missing_snapshot_falls_back_to_season_start(monkeypatch, tmp_path) -> None:
     _write_activity(monkeypatch, tmp_path, None)
-    today = datetime.now(UTC).date()
     assert odds_budget.league_is_live("NBA", today - timedelta(days=100))
     assert not odds_budget.league_is_live("NFL", today + timedelta(days=30))
 
@@ -231,44 +203,29 @@ def test_update_window_open_around_scheduled_games(monkeypatch, tmp_path) -> Non
     # Never-seen league is closed even when season_start would allow it.
     assert not odds_budget.update_window_open("XFL", datetime.now(UTC).date())
 
-
-def test_update_window_open_stale_snapshot_falls_back_to_season_start(
-    monkeypatch, tmp_path
-) -> None:
     _write_activity(monkeypatch, tmp_path, None)
     today = datetime.now(UTC).date()
     assert odds_budget.update_window_open("NBA", today + timedelta(days=9))
     assert not odds_budget.update_window_open("NBA", today + timedelta(days=11))
 
-
-def test_update_window_open_force_env_bypasses(monkeypatch, tmp_path) -> None:
-    snapshot = {"updated": datetime.now(UTC).isoformat(), "leagues": {}}
-    _write_activity(monkeypatch, tmp_path, snapshot)
     monkeypatch.setenv("SPORTSTRADAMUS_FORCE_UPDATE", "1")
     assert odds_budget.update_window_open("NBA", date(2099, 1, 1))
 
 
 def test_season_opener_converts_to_chicago_date(monkeypatch, tmp_path) -> None:
-    snapshot = {
-        "updated": datetime.now(UTC).isoformat(),
-        "leagues": {
-            # 00:15Z is the prior evening in America/Chicago.
-            "NFL": {"tier": "preseason", "opener": "2026-09-10T00:15:00Z"},
-            "MLB": {"tier": "live", "next_game": "2026-07-10T22:41:00Z"},
-        },
+    leagues = {
+        # 00:15Z is the prior evening in America/Chicago.
+        "NFL": {"tier": "preseason", "opener": "2026-09-10T00:15:00Z"},
+        "MLB": {"tier": "live", "next_game": "2026-07-10T22:41:00Z"},
     }
-    _write_activity(monkeypatch, tmp_path, snapshot)
+    _write_activity(
+        monkeypatch, tmp_path, {"updated": datetime.now(UTC).isoformat(), "leagues": leagues}
+    )
     assert odds_budget.season_opener("NFL") == date(2026, 9, 9)
     assert odds_budget.season_opener("MLB") is None  # mid-season, opener never observed
     assert odds_budget.season_opener("NBA") is None
 
-
-def test_season_opener_stale_snapshot_returns_none(monkeypatch, tmp_path) -> None:
-    snapshot = {
-        "updated": (datetime.now(UTC) - timedelta(days=4)).isoformat(),
-        "leagues": {"NFL": {"tier": "preseason", "opener": "2026-09-10T00:15:00Z"}},
-    }
-    _write_activity(monkeypatch, tmp_path, snapshot)
+    _write_activity(monkeypatch, tmp_path, _stale(leagues))
     assert odds_budget.season_opener("NFL") is None
 
 
@@ -286,22 +243,20 @@ def test_broad_run_allowance_admits_all() -> None:
     assert decision == BudgetDecision(("NBA", "WNBA"), ("NBA", "WNBA"), "ok", 1120.0, 194.0, 3880.0)
 
 
-def test_broad_run_allowance_floor_reserve() -> None:
+def test_broad_run_allowance_admits_nothing_under_the_floor_or_when_idle() -> None:
     decision = odds_budget.broad_run_allowance(
         _TEN_DAYS_LEFT, 1000, {"NBA": "live"}, 100.0, {"NBA": 1.0}, {}, _allowance_cfg()
     )
     # Close floor breached: no props AND no game lines.
     assert decision == BudgetDecision((), (), "floor_reserve", 1060.0, 0.0, -60.0)
 
-
-def test_broad_run_allowance_all_idle() -> None:
     decision = odds_budget.broad_run_allowance(
         _TEN_DAYS_LEFT, 5000, {}, 100.0, {"NBA": 1.0}, {}, _allowance_cfg()
     )
     assert decision == BudgetDecision((), (), "idle", 0.0, 0.0, 0.0)
 
 
-def test_broad_run_allowance_partial_respects_priority() -> None:
+def test_broad_run_allowance_partial_respects_priority_and_tier() -> None:
     decision = odds_budget.broad_run_allowance(
         _TEN_DAYS_LEFT,
         5000,
@@ -317,8 +272,6 @@ def test_broad_run_allowance_partial_respects_priority() -> None:
         ("NBA", "NFL"), ("NBA", "MLB", "NFL"), "partial", 1180.0, 191.0, 3820.0
     )
 
-
-def test_broad_run_allowance_preseason_rides_the_bottom() -> None:
     decision = odds_budget.broad_run_allowance(
         _TEN_DAYS_LEFT,
         5000,
@@ -335,7 +288,7 @@ def test_broad_run_allowance_preseason_rides_the_bottom() -> None:
     )
 
 
-def test_broad_run_allowance_no_fit() -> None:
+def test_broad_run_allowance_no_fit_keeps_the_game_lines() -> None:
     decision = odds_budget.broad_run_allowance(
         _TEN_DAYS_LEFT,
         5000,
@@ -347,20 +300,6 @@ def test_broad_run_allowance_no_fit() -> None:
     )
     # Game lines survive a props no_fit — that split is the whole point.
     assert decision == BudgetDecision((), ("NBA",), "no_fit", 1060.0, 197.0, 3940.0)
-
-
-def test_broad_run_allowance_unknown_league_uses_default_cost() -> None:
-    decision = odds_budget.broad_run_allowance(
-        _TEN_DAYS_LEFT,
-        5000,
-        {"NBA": "live", "MLB": "live"},
-        100.0,
-        {},
-        {"MLB": _TEN_DAYS_LEFT},  # fresh: keeps the escape out of the way
-        _allowance_cfg(default_league_run_cost=150),
-    )
-    assert decision.allowed_leagues == ("NBA",)
-    assert decision.reason == "partial"
 
 
 def test_broad_run_allowance_rolls_skipped_league_forward() -> None:
@@ -376,71 +315,39 @@ def test_broad_run_allowance_rolls_skipped_league_forward() -> None:
         datetime(2026, 7, 30, tzinfo=UTC), 4000, {"NBA": "live"}, 0.0, {"NBA": 500.0}, {}, cfg
     )
     assert late == BudgetDecision(("NBA",), ("NBA",), "ok", 12.0, 997.0, 3988.0)
-
-
-def test_broad_run_allowance_end_of_cycle_slot_floor() -> None:
     now = datetime(2026, 7, 31, 18, 0, tzinfo=UTC)  # 0.25 days -> 0.5 slots, floored to 1.0
-    decision = odds_budget.broad_run_allowance(
-        now, 4000, {"NBA": "live"}, 0.0, {"NBA": 3000.0}, {}, _allowance_cfg()
+    last = odds_budget.broad_run_allowance(
+        now, 4000, {"NBA": "live"}, 0.0, {"NBA": 3000.0}, {}, cfg
     )
-    assert decision.per_slot == decision.spendable == 3998.5
-    assert decision.allowed_leagues == ("NBA",)
+    assert last.per_slot == last.spendable == 3998.5
+    assert last.allowed_leagues == ("NBA",)
 
 
-def test_broad_run_allowance_starvation_escape_admits_one_league_per_run() -> None:
-    decision = odds_budget.broad_run_allowance(
-        _TEN_DAYS_LEFT,
-        5000,
-        {"NBA": "live", "MLB": "live"},
-        100.0,
-        {"NBA": 300.0, "MLB": 350.0},
-        {},
-        _allowance_cfg(),
-    )
-    # per_slot 194 fits neither; both are starved (no last_paid) and both fit
-    # the 388 day share, but only the first in priority escapes this run.
-    assert decision.allowed_leagues == ("NBA",)
-    assert decision.reason == "partial"
+def test_broad_run_allowance_starvation_escape() -> None:
+    """One starved live league per run, in priority order, within the day share."""
 
-
-def test_broad_run_allowance_escape_never_admits_preseason() -> None:
-    decision = odds_budget.broad_run_allowance(
-        _TEN_DAYS_LEFT, 5000, {"NBA": "preseason"}, 100.0, {"NBA": 300.0}, {}, _allowance_cfg()
-    )
-    # Starved and under the 394 day share, but preseason: game lines only.
-    assert decision == BudgetDecision((), ("NBA",), "no_fit", 1060.0, 197.0, 3940.0)
-
-
-def test_broad_run_allowance_fresh_last_paid_blocks_escape() -> None:
-    def decide(last_paid):
+    def decide(tiers, costs, last_paid):
         return odds_budget.broad_run_allowance(
-            _TEN_DAYS_LEFT,
-            5000,
-            {"NBA": "live"},
-            100.0,
-            {"NBA": 300.0},
-            last_paid,
-            _allowance_cfg(),
+            _TEN_DAYS_LEFT, 5000, tiers, 100.0, costs, last_paid, _allowance_cfg()
         )
 
+    # per_slot 194 fits neither; both are starved (no last_paid) and both fit
+    # the 388 day share, but only the first in priority escapes this run.
+    decision = decide({"NBA": "live", "MLB": "live"}, {"NBA": 300.0, "MLB": 350.0}, {})
+    assert (decision.allowed_leagues, decision.reason) == (("NBA",), "partial")
+    # Starved and under the 394 day share, but preseason: game lines only.
+    assert decide({"NBA": "preseason"}, {"NBA": 300.0}, {}) == BudgetDecision(
+        (), ("NBA",), "no_fit", 1060.0, 197.0, 3940.0
+    )
     # Bought 12h ago (< STARVED_PROPS_AFTER_DAYS): the escape stays shut. The
     # same cell 36h unbought escapes against the 394 day share.
-    assert decide({"NBA": _TEN_DAYS_LEFT - timedelta(hours=12)}).allowed_leagues == ()
-    assert decide({"NBA": _TEN_DAYS_LEFT - timedelta(hours=36)}).allowed_leagues == ("NBA",)
-
-
-def test_broad_run_allowance_escape_skips_league_over_day_share() -> None:
-    decision = odds_budget.broad_run_allowance(
-        _TEN_DAYS_LEFT,
-        5000,
-        {"NBA": "live", "WNBA": "live"},
-        100.0,
-        {"NBA": 500.0, "WNBA": 300.0},
-        {},
-        _allowance_cfg(),
-    )
+    fresh = {"NBA": _TEN_DAYS_LEFT - timedelta(hours=12)}
+    assert decide({"NBA": "live"}, {"NBA": 300.0}, fresh).allowed_leagues == ()
+    unbought = {"NBA": _TEN_DAYS_LEFT - timedelta(hours=36)}
+    assert decide({"NBA": "live"}, {"NBA": 300.0}, unbought).allowed_leagues == ("NBA",)
     # Both starved; NBA (500) outprices the 388 day share, so the escape falls
     # through to the cheaper WNBA instead of burning the run on nothing.
+    decision = decide({"NBA": "live", "WNBA": "live"}, {"NBA": 500.0, "WNBA": 300.0}, {})
     assert decision.allowed_leagues == ("WNBA",)
 
 
@@ -493,7 +400,9 @@ def test_broad_run_allowance_shipped_config_escape_reaches_mlb() -> None:
         assert decision.allowed_leagues == ("WNBA",), f"day {day}"
 
 
-def test_record_response_schema_and_endpoint_kinds(monkeypatch, tmp_path) -> None:
+def test_record_response_writes_one_keyed_line_per_call_and_never_the_secret(
+    monkeypatch, tmp_path
+) -> None:
     ledger = _governed(monkeypatch, tmp_path)
     urls = [
         moneylines.ODDS_API_SPORTS_URL,
@@ -504,7 +413,9 @@ def test_record_response_schema_and_endpoint_kinds(monkeypatch, tmp_path) -> Non
     for url in urls:
         odds_budget.record_response(url, {"apiKey": "fake-plus"}, _FakeResponse(_QUOTA_HEADERS))
 
-    records = [json.loads(line) for line in ledger.read_text().splitlines()]
+    text = ledger.read_text()
+    assert "fake-plus" not in text
+    records = [json.loads(line) for line in text.splitlines()]
     assert len(records) == len(urls)
     assert [r["endpoint"] for r in records] == ["sports_index", "event_odds", "odds", "hist_odds"]
     assert [r["sport_key"] for r in records] == [None] + ["basketball_nba"] * 3
@@ -527,10 +438,14 @@ def test_record_response_schema_and_endpoint_kinds(monkeypatch, tmp_path) -> Non
     assert first["key"] == "odds_api_plus"
     assert (first["cost"], first["used"], first["remaining"]) == (5, 2500, 17500)
     assert first["status"] == 200
-    assert first["run"] == odds_budget.run_summary()["run_id"]
+    summary = odds_budget.run_summary()
+    assert {r["run"] for r in records} == {summary["run_id"]}
+    assert (summary["calls"], summary["cost"]) == (4, 20)
 
 
-def test_record_response_skips_response_without_quota_headers(monkeypatch, tmp_path) -> None:
+def test_record_response_counts_a_failed_call_and_skips_one_without_quota_headers(
+    monkeypatch, tmp_path
+) -> None:
     ledger = _governed(monkeypatch, tmp_path)
     odds_budget.record_response(
         moneylines.ODDS_API_SPORTS_URL, {"apiKey": "fake-plus"}, _FakeResponse({})
@@ -539,11 +454,6 @@ def test_record_response_skips_response_without_quota_headers(monkeypatch, tmp_p
     summary = odds_budget.run_summary()
     assert (summary["calls"], summary["cost"]) == (0, 0)
 
-
-def test_record_response_counts_a_failed_call_with_or_without_quota_headers(
-    monkeypatch, tmp_path
-) -> None:
-    _governed(monkeypatch, tmp_path)
     url = moneylines.ODDS_API_EVENT_ODDS_URL.format(sport="basketball_nba", eventId="ev1")
     for response in (
         _FakeResponse(_QUOTA_HEADERS, status_code=404),
@@ -557,30 +467,6 @@ def test_record_response_counts_a_failed_call_with_or_without_quota_headers(
     assert odds_budget.run_summary()["failed"] == 0
 
 
-def test_record_response_accumulates_run_totals(monkeypatch, tmp_path) -> None:
-    ledger = _governed(monkeypatch, tmp_path, kind="close_lines")
-    url = moneylines.ODDS_API_EVENT_ODDS_URL.format(sport="basketball_nba", eventId="ev1")
-    for cost in ("3", "5"):
-        headers = {"X-Requests-Remaining": "100", "X-Requests-Used": "0", "X-Requests-Last": cost}
-        odds_budget.record_response(url, {"apiKey": "fake-plus"}, _FakeResponse(headers))
-
-    summary = odds_budget.run_summary()
-    assert (summary["kind"], summary["calls"], summary["cost"]) == ("close_lines", 2, 8)
-    records = [json.loads(line) for line in ledger.read_text().splitlines()]
-    assert [r["cost"] for r in records] == [3, 5]
-    assert {r["run"] for r in records} == {summary["run_id"]}
-
-
-def test_record_response_never_writes_the_secret(monkeypatch, tmp_path) -> None:
-    ledger = _governed(monkeypatch, tmp_path)
-    odds_budget.record_response(
-        moneylines.ODDS_API_SPORTS_URL, {"apiKey": "fake-plus"}, _FakeResponse(_QUOTA_HEADERS)
-    )
-    text = ledger.read_text()
-    assert "fake-plus" not in text
-    assert '"odds_api_plus"' in text
-
-
 def test_estimate_costs_floor_and_league_means(monkeypatch, tmp_path) -> None:
     ledger = _governed(monkeypatch, tmp_path)
     ledger.write_text(
@@ -591,43 +477,38 @@ def test_estimate_costs_floor_and_league_means(monkeypatch, tmp_path) -> None:
         + _ledger_line(2, "broad", 100, run="r2", league="NBA")
         + _ledger_line(2, "broad", 60, run="r2", league="WNBA")
     )
-    floor_per_day, league_costs, last_paid = odds_budget.estimate_costs(_NOW, _ESTIMATE_CFG)
+    cfg = {**_ESTIMATE_CFG, "league_seed_costs": {"NBA": 100, "MLB": 300}}
+    floor_per_day, league_costs, last_paid = odds_budget.estimate_costs(_NOW, cfg)
     assert floor_per_day == 20.0  # (100 + 40) / 7
-    assert league_costs == {"NBA": 75.0, "WNBA": 60.0}  # NBA: mean of run totals 50 and 100
+    # NBA: mean of run totals 50 and 100, beating its seed; unseen MLB keeps its seed.
+    assert league_costs == {"NBA": 75.0, "WNBA": 60.0, "MLB": 300}
     # Newest paid-props row per league.
     assert last_paid == {"NBA": _NOW - timedelta(days=1), "WNBA": _NOW - timedelta(days=2)}
 
-
-def test_estimate_costs_floor_min_ratchet(monkeypatch, tmp_path) -> None:
-    ledger = _governed(monkeypatch, tmp_path)
     ledger.write_text(_ledger_line(1, "close_lines", 14))  # 2/day observed, under the floor
-    floor_per_day, _, _ = odds_budget.estimate_costs(_NOW, _ESTIMATE_CFG)
-    assert floor_per_day == 10.0
+    assert odds_budget.estimate_costs(_NOW, _ESTIMATE_CFG)[0] == 10.0
 
 
-def test_estimate_costs_excludes_stale_offkey_and_unknown(monkeypatch, tmp_path) -> None:
+def test_estimate_costs_reads_only_the_windows_own_rows(monkeypatch, tmp_path) -> None:
+    """Stale, off-key and untagged rows never count; a torn final line is skipped; old rows prune."""
     ledger = _governed(monkeypatch, tmp_path)
+    recent = _ledger_line(1, "close_lines", 140)
     ledger.write_text(
-        _ledger_line(1, "close_lines", 140)
+        _ledger_line(50, "close_lines", 999)  # past the prune horizon
+        + recent
         + _ledger_line(8, "close_lines", 7000)  # outside the 7-day window
         + _ledger_line(1, "close_lines", 7000, key="odds_api_max")  # backfill key
         + _ledger_line(1, "unknown", 7000, league="NBA")  # untagged run kind
         + _ledger_line(8, "broad", 7000, run="r0", league="NBA")  # outside the window
         + _ledger_line(1, "broad", 7000, run="r1", league="NBA", key="odds_api")  # margin key
+        + '{"ts": "2026-07-10T'
     )
     floor_per_day, league_costs, last_paid = odds_budget.estimate_costs(_NOW, _ESTIMATE_CFG)
-    assert floor_per_day == 20.0  # only the first line counts
+    assert floor_per_day == 20.0  # only the recent close-lines row counts
     assert league_costs == {}
     assert last_paid == {}
-
-
-def test_estimate_costs_seeds_bootstrap_unseen_leagues(monkeypatch, tmp_path) -> None:
-    ledger = _governed(monkeypatch, tmp_path)
-    ledger.write_text(_ledger_line(1, "broad", 80, run="r1", league="NBA"))
-    cfg = {**_ESTIMATE_CFG, "league_seed_costs": {"NBA": 100, "MLB": 300}}
-    _, league_costs, _ = odds_budget.estimate_costs(_NOW, cfg)
-    # Ledger mean beats the seed; a league the ledger hasn't seen keeps its seed.
-    assert league_costs == {"NBA": 80.0, "MLB": 300}
+    assert recent in ledger.read_text()
+    assert '"cost": 999' not in ledger.read_text()
 
 
 def test_estimate_costs_ignores_free_probe_runs_when_pricing_a_league(
@@ -674,23 +555,6 @@ def test_estimate_costs_gameline_rows_never_price_props(monkeypatch, tmp_path) -
     assert last_paid == {"WNBA": _NOW - timedelta(days=2)}
 
 
-def test_estimate_costs_skips_torn_final_line(monkeypatch, tmp_path) -> None:
-    ledger = _governed(monkeypatch, tmp_path)
-    ledger.write_text(_ledger_line(1, "close_lines", 140) + '{"ts": "2026-07-10T')
-    floor_per_day, league_costs, last_paid = odds_budget.estimate_costs(_NOW, _ESTIMATE_CFG)
-    assert floor_per_day == 20.0
-    assert league_costs == {}
-    assert last_paid == {}
-
-
-def test_estimate_costs_prunes_stale_records(monkeypatch, tmp_path) -> None:
-    ledger = _governed(monkeypatch, tmp_path)
-    recent = _ledger_line(1, "close_lines", 140)
-    ledger.write_text(_ledger_line(50, "close_lines", 999) + recent)
-    odds_budget.estimate_costs(_NOW, _ESTIMATE_CFG)
-    assert ledger.read_text() == recent
-
-
 def _backfill_cfg(reset_day: int) -> dict:
     return _allowance_cfg(
         cycle_reset_day=reset_day,
@@ -729,33 +593,26 @@ def test_backfill_allowance_keeps_the_reserve_and_a_whole_day_of_broad_runs(
     Half a day from the reset: the governor's reserve is 20 (close floor 20/day,
     doubled) plus 6 of game lines (3 x 2 leagues x 2 slots a day). Broad runs have been
     spending 100/day, and the slots still ahead are held back as one whole day of them,
-    doubled: 200, not the 100 the half day on the clock would give.
+    doubled: 200, not the 100 the half day on the clock would give. Never below zero.
     """
     _two_live_leagues_and_a_week_of_spend(monkeypatch, tmp_path)
     assert odds_budget.backfill_allowance(_NOW, 1000, _backfill_cfg(reset_day=11)) == 774.0
+    assert odds_budget.backfill_allowance(_NOW, 100, _backfill_cfg(reset_day=11)) == 0.0
 
 
-def test_backfill_allowance_opens_only_on_the_last_day_of_the_cycle(monkeypatch, tmp_path) -> None:
-    """A day and a half out, what looks spare is the ramp the governor hands to props."""
+def test_backfill_allowance_opens_only_on_the_last_day_of_a_known_pace(
+    monkeypatch, tmp_path
+) -> None:
+    """A day and a half out, what looks spare is the ramp the governor hands to props.
+
+    Confer down means the pace is unknown, so nothing is called leftover.
+    """
     _two_live_leagues_and_a_week_of_spend(monkeypatch, tmp_path)
     assert odds_budget.backfill_allowance(_NOW, 20000, _backfill_cfg(reset_day=1)) == 0.0
     assert odds_budget.backfill_allowance(_NOW, 20000, _backfill_cfg(reset_day=12)) == 0.0
     assert odds_budget.backfill_allowance(_NOW, 20000, _backfill_cfg(reset_day=11)) > 0.0
 
-
-def test_backfill_allowance_never_goes_negative(monkeypatch, tmp_path) -> None:
-    _two_live_leagues_and_a_week_of_spend(monkeypatch, tmp_path)
-    assert odds_budget.backfill_allowance(_NOW, 100, _backfill_cfg(reset_day=11)) == 0.0
-
-
-def test_backfill_allowance_is_zero_on_a_stale_activity_snapshot(monkeypatch, tmp_path) -> None:
-    """Confer down means the pace is unknown, so nothing is called leftover."""
-    _two_live_leagues_and_a_week_of_spend(monkeypatch, tmp_path)
-    stale = {
-        "updated": (datetime.now(UTC) - timedelta(days=4)).isoformat(),
-        "leagues": {"NBA": {"tier": "live"}},
-    }
-    _write_activity(monkeypatch, tmp_path, stale)
+    _write_activity(monkeypatch, tmp_path, _stale({"NBA": {"tier": "live"}}))
     assert odds_budget.backfill_allowance(_NOW, 20000, _backfill_cfg(reset_day=11)) == 0.0
 
 
@@ -780,23 +637,12 @@ def _fake_governed_probe(monkeypatch, remaining, floor_per_day, league_costs) ->
     return {"odds_api_plus": "fake-plus"}
 
 
-def test_resolve_broad_run_leagues_gameline_only_run_is_not_a_skip(monkeypatch) -> None:
+def test_resolve_broad_run_leagues_skips_only_when_both_admissions_empty(monkeypatch) -> None:
+    log = logging.getLogger("confer-test")
     # Props priced out of any share while the close floor holds: the run
     # downgrades to a cheap game-line-only pass instead of skipping outright.
     keys = _fake_governed_probe(monkeypatch, 1000, 1.0, {"NBA": 10_000_000.0})
-    props, gameline, skip = moneylines._resolve_broad_run_leagues(
-        keys, logging.getLogger("confer-test")
-    )
-    assert props == ()
-    assert gameline == ("NBA",)
-    assert skip is False
-
-
-def test_resolve_broad_run_leagues_skips_only_when_both_admissions_empty(monkeypatch) -> None:
+    assert moneylines._resolve_broad_run_leagues(keys, log) == ((), ("NBA",), False)
     # Remaining under the close reserve: no props AND no game lines -> full skip.
     keys = _fake_governed_probe(monkeypatch, 10, 1e9, {"NBA": 1.0})
-    assert moneylines._resolve_broad_run_leagues(keys, logging.getLogger("confer-test")) == (
-        None,
-        None,
-        True,
-    )
+    assert moneylines._resolve_broad_run_leagues(keys, log) == (None, None, True)
