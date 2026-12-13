@@ -96,8 +96,9 @@ def test_low_count_prop_ev_inverts_under_market_dist_and_gate():
 
 
 def test_count_prop_above_gate_inverts_under_market_dist():
-    # Same market, priced the other way: over long (2.8), under short (1.45) →
-    # de-vigged under ~0.66, above BLK's gate. The parser must invert under the
+    # Same market, priced the other way: over long (4.5), under short (1.2) →
+    # de-vigged under ~0.79, clear of BLK's gate (its zero rate, ~0.66, moves with
+    # every meditate). The parser must invert under the
     # market's ZINB + gate — the exact inverse of the gated get_odds decode —
     # and land on a different mean than the SkewNormal default would.
     game = {
@@ -114,13 +115,13 @@ def test_count_prop_above_gate_inverts_under_market_dist():
                             {
                                 "description": "Nikola Jokic",
                                 "name": "Over",
-                                "price": 2.8,
+                                "price": 4.5,
                                 "point": 0.5,
                             },
                             {
                                 "description": "Nikola Jokic",
                                 "name": "Under",
-                                "price": 1.45,
+                                "price": 1.2,
                                 "point": 0.5,
                             },
                         ],
@@ -137,7 +138,7 @@ def test_count_prop_above_gate_inverts_under_market_dist():
     ev = archive.book_evs[("BLK", "Nikola Jokic")]["draftkings"]
     cv = stat_cv["NBA"]["BLK"]
     dist = stat_dist["NBA"]["BLK"]
-    under = no_vig_odds(2.8, 1.45)[1]
+    under = no_vig_odds(4.5, 1.2)[1]
     gate = book_gate("NBA", "BLK", dist)
     assert gate is None or under > gate, "fixture must sit above the live gate"
     # Expectation is derived from live calibration rather than pinned, because stat_cv/
