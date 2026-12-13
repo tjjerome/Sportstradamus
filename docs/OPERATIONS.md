@@ -32,6 +32,19 @@ A new NBA season reads the newest earlier `player_data/NBA/nba_players_<season>.
 seed, with a warning in the log, until `reflect`'s `ctg fetch` writes that season's own file
 (or the export is dropped in by hand).
 
+## Deployment
+
+The production box tracks `devel`, not `main`; `main` may lag, so reason about production
+from `devel`'s HEAD. Every job runs through `scripts/run_job.sh`, which first pulls
+`git pull --ff-only origin devel` under its own lock: a failed pull runs the existing
+checkout, the two modifier configs are reset and re-folded from `modifier_overrides.json`
+with `--prune` so corrections captured on the dashboard never block the pull, and
+`GIT_PULL=0` skips the pull. The wrapper exports the job's limit as
+`SPORTSTRADAMUS_JOB_DEADLINE` and waits up to 900 s for the shared archive lock. Ship
+promotions on `devel` are one-line `stat_meta.json` edits (`shipped: "withheld"` →
+`"devel"`); `sportstradamus ship config --branch devel` only validates and summarizes. A new
+step joins the job of its cadence as a stage (`helpers/stages.py`), never a new cron line.
+
 ## Recommended Cron
 
 Four jobs, one per cadence and each with a time limit, plus `vigil`, which watches for

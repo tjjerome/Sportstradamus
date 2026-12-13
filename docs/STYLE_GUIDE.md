@@ -20,12 +20,12 @@ from now.** When a rule here and a textbook habit disagree, the rule here wins.
 
 When rules collide, higher-priority sources win:
 
-1. `CLAUDE.md` — project-specific rules and domain notes.
+1. `AGENTS.md` — project rules for every contributor, human or agent.
 2. This style guide — code conventions.
 3. `ruff` / `mypy` configuration in `pyproject.toml` — mechanical enforcement.
 4. The Python defaults (PEP 8, PEP 257, PEP 484, PEP 20).
 
-If this guide disagrees with `CLAUDE.md`, `CLAUDE.md` wins. If it disagrees
+If this guide disagrees with `AGENTS.md`, `AGENTS.md` wins. If it disagrees
 with `ruff`, fix whichever is wrong and make them agree — don't paper over the
 gap with a blanket `# noqa`.
 
@@ -78,8 +78,8 @@ mechanics; this section is the spirit.
    *and* consolidating would force a banned pure-forwarder (§2.10), in which case
    it carries an explicit `# pylint: disable=duplicate-code` pragma plus a
    one-line rationale. The blocking duplicate-code gate
-   (`tests/golden/test_no_duplicate_code.py`, pylint R0801 at
-   `min-similarity-lines = 6`) tolerates only pragma-justified clones.
+   (pylint R0801 at `min-similarity-lines = 6`, in `scripts/check.sh --full`)
+   tolerates only pragma-justified clones.
 10. **Prefer deep functions and modules over shallow ones.** A function earns
     its existence by hiding real complexity behind a simple interface, not by
     forwarding a call under a new name. A coherent forty-line function that
@@ -388,27 +388,34 @@ error that fails quietly.
   add code to maintain. Use what's already imported (§2.9).
 - **Pin via Poetry** (`pyproject.toml` + `poetry.lock`). Heavyweight deps are
   core deps imported at module top — no optional groups or optional imports (§5).
-- PyTorch is CPU-only from a custom Poetry source (see CLAUDE.md). Don't swap
+- PyTorch is CPU-only from a custom Poetry source (`[[tool.poetry.source]]` in `pyproject.toml`). Don't swap
   that source without weighing the install-time impact on the production box.
 
 ---
 
 ## 14. Testing Expectations
 
-- **Run the full quality-gate suite from the repo root before claiming any task
-  is done:**
-  - `poetry run ruff check src/sportstradamus/`
-  - `poetry run pytest tests/golden/`
-  - `poetry run pytest -m integration -n0` (fake-mode, no network)
-- Add characterization tests for current behavior before deep structural edits,
-  especially around the training pipeline, the Archive schema, and the
-  dashboard snapshot schemas.
-- Keep every existing test passing. A flaky test is a real test until proven
-  otherwise.
-- Add a test for any new helper that affects an output, contract, or schema.
+- **Run the gate before claiming done:** `scripts/check.sh` as you work,
+  `scripts/check.sh --full` before a push (AGENTS.md "Gates").
+- **Test the output at its seam.** A test exercises behaviour a production job
+  depends on — a CLI command, a pipeline stage, a persisted file's writer or
+  reader, a dashboard render, a public function — with one representative per
+  behaviour family. An internal helper gets no test of its own when a seam
+  above it already pins the behaviour.
+- **Extend before you add.** Put a new test in the module's existing file;
+  loop over config tables (or use pytest's `subtests`) rather than
+  parametrizing a cross-product of them.
+- **Keep the default run fast.** A test over about a second carries
+  `@pytest.mark.slow`; research and diagnostic-script tests live in
+  `tests/diagnostics/`.
+- **Characterization tests are scaffolding.** Pin current behaviour before a
+  deep structural edit (§15), then delete the pins in the change that lands
+  it. Closing a lane prunes its tests to representatives.
+- **Keep regression tests for real incidents** — a docstring naming the bug,
+  date or commit is what earns a test its place.
+- A flaky test is a real test until proven otherwise.
 - **No vacuous tests.** A test that asserts a trivial truth to lift a coverage
-  number tests nothing and hides the gap it pretends to fill. Test behavior, or
-  don't add the test.
+  number tests nothing and hides the gap it pretends to fill.
 - Regenerate CLI help snapshots only when a flag change is intentional:
   `REGENERATE_SNAPSHOTS=1 poetry run pytest tests/golden/test_cli_help.py`.
 
@@ -420,11 +427,11 @@ The order matters. Skipping a step is how you ship a "behavior-preserving"
 refactor that quietly changes a metric.
 
 1. **Capture baseline behavior.** Run the full suite and record the outputs you
-   intend to keep stable (training-report numbers, golden snapshots, dashboard
+   intend to keep stable (training-report numbers, CLI snapshots, dashboard
    snapshot columns, archive rows).
 2. **Add or extend tests** around the weakly covered behavior at the seam.
 3. **Refactor one seam at a time.** One module per session; multi-module work
-   goes to one subagent per module per CLAUDE.md.
+   goes to one worker per module (AGENTS.md "Boundaries").
 4. **Re-run tests after each seam.** If something drifted, fix it before the
    next seam — don't chain uncertain edits.
 5. **Update all call sites in the same change. No half-migrations.** Renaming
@@ -443,9 +450,10 @@ describe. At minimum, consider:
 - `README.md` — contributor pointers and quickstart commands.
 - `CONTRIBUTING.md` — contributor workflow and quality gates.
 - `docs/ARCHITECTURE.md` — package map, where to add a league or market.
-- `CLAUDE.md` — diagnostic schemas, deployment notes, the per-cell training
-  stats columns. The training-stats schema in particular must stay in sync
-  with `training/report.py`.
+- `AGENTS.md` — rules every contributor follows; keep it short.
+- `docs/OPERATIONS.md` — cron jobs, stages, deployment.
+- `docs/ship_gate.md` — gates and the per-cell training-stats columns, which
+  must stay in sync with `training/report.py`.
 - This guide — when conventions change.
 - Tests — when a contract is clarified, freeze it in a test.
 
@@ -532,7 +540,7 @@ grepping the codebase for meaning.
   `data/training/model_stats.parquet` (with a `.csv` mirror), written by
   `training/report.py:report()` as one wide row per `(league, market)` cell.
   This is the behavioral regression check for training and the single source of
-  truth for diagnostics; the per-column schema is documented in CLAUDE.md.
+  truth for diagnostics; the per-column schema is documented in `docs/ship_gate.md`.
 - **Meditate / Prophecize / Confer / Reflect / Dashboard.** Five subcommands of
   the `sportstradamus` console script, mapped in `cli.py`:
   - `meditate` trains models — the `training/` package, entry `training/cli.py`,
@@ -550,70 +558,22 @@ grepping the codebase for meaning.
 
 ## 18. Automated contributors
 
-These rules exist because automated edits arrive fast and in bulk, and a silent
-behavior change from automated tooling is harder to catch than the same change
-from a human. The job is not to produce more code; it is to produce the least
-code that correctly does what was asked, in the style of the code already here.
+Agents follow `AGENTS.md`, which carries the posture (scope, no defensive code,
+less code) and the workflow. The rules this guide cites by number:
 
-**Posture and scope:**
-
-1. **Assume no behavior changes by default.** If your patch alters an output, a
-   key name, a snapshot column, or a metric value, that is a feature change —
-   either it was requested or you stop and ask.
-2. **Preserve output keys, file schemas, and external contracts — not old
-   import paths.** Renaming or moving a symbol means updating every call site
-   in the same change (no half-migrations — §15), then deleting the old path.
-   Do **not** keep a deleted module or old name alive as a back-compat
-   re-export "until callers are migrated" — that is the shim bloat §18.8
-   forbids. A package `__init__.py` that re-exports its own submodules is fine:
-   that *defines* the package's public API, it is not a bridge to a path that no
-   longer exists. What stays stable is behavior the outside world depends on —
-   training-report numbers, archive rows, snapshot column order, CLI flags —
-   never the internal layout.
-3. **Prefer small, reviewable patches, one module at a time.** Split
-   multi-module work into independent per-module changes rather than one
-   sprawling diff (CLAUDE.md is authoritative on the workflow).
-4. **Do not add features, refactors, or "improvements" beyond what was asked.**
-   A bug fix does not need the surrounding code cleaned up. Speculative cleanup
-   is how scope grows quietly. If you spot unrelated work worth doing, say so;
-   don't just do it.
-5. **Do not add error handling for scenarios that cannot happen (§11).** Trust
-   internal invariants; boundary code validates, interior code does not.
-6. **Avoid speculative performance optimizations** unless requested and
-   validated against a baseline. A faster version that changes a number is a
-   behavior change.
-7. **Remove or avoid dead helper layers** that don't improve clarity or
-   correctness. A one-line pass-through is not a helper (§10, §12).
-8. **Avoid backwards-compatibility bloat.** Trace a change through the codebase
-   and fix signatures where needed. If a change forces regeneration of a large
-   artifact (model pickle, training matrix, archive snapshot), call it out in
-   the patch description.
-9. **If uncertain about numerical or behavioral impact, stop at structural
-   cleanup and flag the risk explicitly.** Don't guess at the training
-   pipeline; name what the reviewer should validate before merge.
-
-**Workflow:**
-
-10. **Read this guide once, up front.** After that, cite sections by number
-    instead of re-reading.
-11. **Prefer targeted edits over whole-file rewrites.** A minimal diff is
-    cheaper to review and safer to apply; rewrite a file wholesale only when
-    it is genuinely new or a full rewrite was the task.
-12. **Let the tools fix mechanical style.** `ruff format` and
-    `ruff check --fix` run in the enforcement layers (§19); don't spend
-    effort hand-formatting what they already handle.
-13. **Add docstrings and only meaningful comments — do not pad (§7, §9).**
-14. **Run or explicitly request validation before claiming completion.** The
-    three gates in §14 must pass; if you can't run them, say so and ask.
-15. **Consult the glossary (§17) before grepping** — the term is probably there.
-16. **Parallelize only independent work** — per-league stats subclasses,
-    per-book scrapers — and keep each parallel workstream scoped to one file.
-17. **Delegate by reference, not paraphrase.** Hand-offs name this guide by
-    path (`docs/STYLE_GUIDE.md`) so the delegate reads the source itself
-    rather than a summary of it.
-18. **Do not speculatively abstract.** Two similar lines stay two lines. Three
-    similar lines earn a helper, named for what it does, not for the
-    duplication it removed (§2.6).
+- **§18.2 Preserve external contracts, not old import paths.** Output keys, file
+  schemas, snapshot column order, training-report numbers, archive rows and
+  CLI flags stay stable; internal layout does not. Moving a symbol means fixing
+  every caller in the same change and deleting the old path (§15).
+- **§18.6 No speculative performance changes** without a baseline: a faster version
+  that changes a number is a behaviour change.
+- **§18.7 No dead helper layers**: a one-line pass-through is not a helper (§10, §12).
+- **§18.8 No backwards-compatibility bloat**; call out any change that forces
+  regenerating a large artifact (model pickle, training matrix, archive).
+- **§18.9 Unsure of the numerical impact? Stop at structural cleanup** and name what
+  a reviewer should validate.
+- **§18.18 No speculative abstraction.** Two similar lines stay two lines; three earn
+  a helper named for what it does (§2.6).
 
 **Quick reference — machine-code smells and the rule that bans each.** If a
 review finds any of these, it fails before substance review:
@@ -623,7 +583,7 @@ review finds any of these, it fails before substance review:
 | Wrapper that only forwards a call | §10, §12, §18.7 |
 | Build-and-invoke thunk (`f()()` as a function body) | §18.7 |
 | Back-compat shim / dual old+new path | §18.2, §18.8 |
-| `try`/fallback/validation for impossible cases | §11, §18.5 |
+| `try`/fallback/validation for impossible cases | §11 |
 | Comment that narrates the code | §9 |
 | Signature-echo or padded docstring | §7, §9 |
 | Generic name (`data`, `result`, `helper`, `manager`) | §6 |
@@ -641,32 +601,24 @@ review finds any of these, it fails before substance review:
 
 ## 19. Enforcement
 
-Style is enforced in layers so review attention can go to substance, not nits.
+Style is enforced in layers so review attention goes to substance, not nits.
+Every layer below binds every contributor; `scripts/check.sh` is the one home
+of the commands.
 
-The first layer is repo automation configured under `.claude/` and inventoried
-in [`.claude/README.md`](../.claude/README.md): `ruff` lint and format on
-every edit, a complexity ratchet on the §10 limits (with documented override
-tags), documentation-drift nudges, and a structural style pass by the
-`refactoring-specialist` review agent before any push, PR, or review
-(mandated for agentic sessions by CLAUDE.md). That tooling runs automatically
-in agentic sessions; no contributor is required to use it, because the same
-rules bind everyone through the second layer — CI and local `pre-commit`:
-
-| Tool | Scope | Blocking? |
+| Tool | Where | Blocking? |
 |---|---|---|
-| `ruff check` | `src/`, `tests/` (CI) + staged files (pre-commit) | yes |
-| `ruff format --check` | same | yes |
-| `pytest` | every test outside the `integration` and `diagnostics` markers, golden included | yes (CI) |
-| `pytest -m integration` | fake-mode end-to-end smoke (`-n0` in CI) | yes (CI + pre-commit) |
-| `mypy` | `src/sportstradamus/` | advisory — warnings only |
+| `ruff check`, `ruff format --check` | pre-commit (staged), `check.sh`, CI | yes |
+| complexity ratchet (`.claude/hooks/complexity-gate.py`, §10 limits) | pre-commit (staged), Claude edit hook | yes |
+| no bare/optional-import `except` (`scripts/check_defensive_except.py`) | pre-commit | yes |
+| `pytest` (default run: everything but `slow`, `integration`, `diagnostics`) | `check.sh`, CI | yes |
+| `pytest -m slow`, `pytest -m integration -n0`, pylint duplicate-code | `check.sh --full`: pre-push, CI | yes |
+| `pytest -m diagnostics` | CI | yes |
+| `mypy` | CI | advisory |
 
-Configuration lives in `pyproject.toml` (`[tool.ruff]`, `[tool.mypy]`) and
-`.pre-commit-config.yaml`. Set up locally:
-
-```bash
-poetry install
-poetry run pre-commit install
-```
+Claude Code sessions add edit-time hooks and the `/tidy` skill
+(`.claude/README.md`); nothing depends on them that the table above does not
+also enforce. Configuration lives in `pyproject.toml` (`[tool.ruff]`,
+`[tool.mypy]`, `[tool.pylint]`) and `.pre-commit-config.yaml`.
 
 The Ruff `ignore` list is a deliberate refactor ratchet — rules are lifted as
 each phase fixes the underlying issue, not silenced permanently. When `ruff`

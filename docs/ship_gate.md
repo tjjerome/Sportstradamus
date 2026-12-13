@@ -537,6 +537,82 @@ green for every league with cached parquets
 
 ---
 
+## The training stats table (`data/training/model_stats.parquet` + `.csv` mirror)
+
+Single source of truth for per-cell training diagnostics. Written by
+`training/report.py:report()` at the end of each league pass of a `meditate`
+run as **one wide row per `(league, market)` cell**; consumed by:
+
+* The Streamlit dashboard (`dashboard/surfaces/lab_training.py`) — tab views
+  by metric family with `lifecycle_state` joined in from
+  `training/graduation.py:lifecycle_table()`.
+* The dashboard's slip rail (`dashboard/components/slip_builder.py:slip_shrinkage`)
+  — the lowest `kelly_shrinkage` among a slip's cells is its stake's trust weight.
+* `training.graduation.read_gate1` → `ship graduation` /
+  `ship config` for Gate 1 ↔ Gate 2 promotion logic.
+
+`model_stats.csv` is a literal mirror written next to the parquet so the
+same numbers are browseable from VSCode without a parquet viewer; the
+parquet is authoritative on disagreement and is the only file readers
+consult.
+
+### Column groups
+
+One row per cell, ~127 columns.
+
+| Group | Columns | Owner |
+|---|---|---|
+| Identity | `league`, `market`, `distribution`, `shipped` | `meditate` + `stat_meta.json` |
+| Sample | `n_validation`, `historical_zero_rate` | `meditate` + scorecard |
+| Scoring | `brier_book`, `brier_model`, `brier_skill_score` (↑), `log_loss_book`, `log_loss_model`, `nll` | `meditate` |
+| ECE | `ece_equal_mass`, `ece_null_bias`, `ece_debiased` (↓) | `training.scorecard.compute_gates` |
+| Discrimination | `roc_auc` (↑), `accuracy` (↑), `precision_over` (↑), `precision_under` (↑), `prediction_std` | `meditate` |
+| Over rates | `predicted_over_rate`, `empirical_over_rate`, `over_pct_ev_gt` (↑), `over_pct_ev_lt` (↓) | `meditate` |
+| EV / line | `model_ev`, `mean_line`, `result_mean`, `mean_ev_diff` (↑), `median_ev_diff` (↑), `frac_ev_gt_line` | `meditate` |
+| Plain baseline (report-only) | `plain_mse_ratio` (a plain LightGBM squared-error fit's test MSE over the model's own mean's; below 1 the plain fit wins), `plain_mse_ratio_priced` (the same on `pickem` / `authentic` rows), `plain_rounds`; the dump's `Plain` column holds its mean (`training/plain_baseline.py`) | `meditate` |
+| Refit (report-only) | `refit_through`, `refit_rows`, `refit_rounds`: blank unless the cell's `refit: "all"` served booster(s) refit on every matrix row (`training/refit.py`); every other column describes the 70 % fit either way | `meditate` |
+| Kelly | `kelly_shrinkage` (↑), `model_weight`, `n_authentic_validation` (sportsbook-priced validation rows; `pickem` DFS-only rows excluded), `n_blend_fit_clusters` (rows and distinct clusters behind the weight fit; below the cluster floor `model_weight` is 1.0 and the skill / Kelly columns are NaN) | `meditate` |
+| Book level (report-only) | `book_citl_offline` (mean book P(over) − outcome on the test half's sportsbook rows), `book_citl_native` / `_redecoded` / `_ladder` and `book_share_*` (the same, split by the quote's I6d levelling class) | `meditate` |
+| Shape | `model_shape`, `empirical_shape`, `shape_ratio`, `marginal_shape`, `dispersion_cal` | `meditate` |
+| Ship gates | `g1_brier_diff_mean` (↓), `g1_brier_diff_ci_lo/hi`, `g1_brier_diff_mean_oracle` (+ oracle CI), `g2_star_z` (↓), `g3_bench_z` (↓), `g4_pit_ks`/`g4_pit_ks_max` (↓; `g4_iqr_ratio` reported), `g5_ece_debiased` (↓), `g6_star_ci_hi`/`g6_star_ref`, `g6_citl_ci_hi`, `g6_over_ci_lo` (all cells), `g1_book_thin`, `g1_pass`…`g6_pass`, `ship` | `training.scorecard.compute_gates` |
+| HP | `hp_rounds`, `hp_leaves`, `hp_lr`, `hp_min_child`, `hp_l1`, `hp_l2` | `meditate` |
+| Calibration | `cv`, `std` (from `stat_calibration.json`); `temperature` (the over-probability temperature; at its cap meditate's ship-gate warnings list the cell even when every gate passes) | `meditate` |
+
+### Reading the parquet
+
+- `brier_skill_score > 0` ⇔ model beats book on Brier;
+  `kelly_shrinkage = clip(brier_skill_score, 0, 1)` — the value the slip
+  rail's stake reads (`slip_shrinkage`).
+- `over_pct_ev_gt` high & `over_pct_ev_lt` low ⇒ EV-positive picks
+  actually win more.
+- `shape_ratio` ≈ 1.0 ⇒ well-calibrated dispersion;
+  `dispersion_cal = 1.0` ⇒ no fix needed; `< 1.0` ⇒ model over-dispersed.
+- `model_weight` near 0 ⇒ bookmaker dominates; near 1 ⇒ model dominates.
+- `ship == True` ⇔ all six offline gates pass on the most recent
+  test-set CSV; see `docs/ship_gate.md` for the threshold rationale.
+- `g1_book_thin == True` ⇒ the cell's sportsbook rows span fewer than 10 players
+  (dates for team markets), so Gate 1 fails instead of passing as book-less.
+- A push is half an Over in training's label (`training/labels.over_label`):
+  the Brier, ECE, `empirical_over_rate` and Gate 1 / Gate 5 columns score it as
+  ½, while `log_loss_*`, `roc_auc`, `accuracy` and `precision_*` use settled
+  rows only. The ECE and gate columns follow the rule for every cell at once;
+  the columns copied from a model file follow it as that cell retrains.
+
+### Standalone A/B-test harness
+
+Tests a model update without touching production:
+
+```bash
+sportstradamus ship scorecard \
+    --baseline data/test_sets/NBA_PTS.csv \
+    --candidate /tmp/NBA_PTS_centered.csv
+```
+
+The CLI never writes `model_stats.parquet` — that file is owned by
+`training.report.report()`. In `--scorecard-out` mode the CLI writes a
+sandbox CSV (defaults to `/tmp/scorecard.csv`) so A/B runs can't clobber
+production data.
+
 ## How to tighten / loosen later
 
 - **Too many cells fail Gate 4** → raise `_GATE4_PIT_KS_DELTA` toward the next

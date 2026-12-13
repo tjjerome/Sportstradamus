@@ -9,13 +9,14 @@ PR workflow, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 ## Table of Contents
 
 1. [Repository Layout](#repository-layout)
-2. [Package Map](#package-map)
-3. [Data Flow](#data-flow)
-4. [Where to Find Things](#where-to-find-things)
-5. [Stable Seams](#stable-seams)
-6. [Adding a New League](#adding-a-new-league)
-7. [Adding a New Market](#adding-a-new-market)
-8. [Modifying the Training Pipeline](#modifying-the-training-pipeline)
+2. [Configuration and Data](#configuration-and-data)
+3. [Package Map](#package-map)
+4. [Data Flow](#data-flow)
+5. [Where to Find Things](#where-to-find-things)
+6. [Stable Seams](#stable-seams)
+7. [Adding a New League](#adding-a-new-league)
+8. [Adding a New Market](#adding-a-new-market)
+9. [Modifying the Training Pipeline](#modifying-the-training-pipeline)
 
 ---
 
@@ -59,6 +60,45 @@ Sportstradamus/
 ├── pyproject.toml
 └── README.md
 ```
+
+---
+
+## Configuration and Data
+
+### Configuration files (`src/sportstradamus/data/`)
+
+| File | Purpose |
+|------|---------|
+| `config/stat_meta.json` | **Committed.** Per-cell `{dist, shipped, target_normalization, posthoc}` (distribution family, release surface — `"withheld"` / `"devel"` / `"main"`, target normalization and post-hoc slugs) plus optional knobs (`blending`, `dist_training_loss`, `sn_param`, `hpo_selection`, `zinb_mode`, `count_dispersion_objective`, `book_leg`, `mean_anchor`, `book_pull`, `refit`) |
+| `config/stat_calibration.json` | **Gitignored.** Per-cell `{cv, std, zi, book_shape}` — runtime-recomputed by `meditate` each run |
+| `config/stat_map.json` | Stat name mappings across APIs/sportsbooks |
+| `config/odds_api_budget.json` | **Committed.** Odds API credit governor knobs: cycle quota/reset day, `enforce` kill switch, slots/day (must match the confer crontab), floor safety factor, per-league seed costs + priority. Consumed by `helpers/odds_budget.py`; ledger at `data/runtime/odds_api_usage.jsonl` |
+| `config/book_decode.json` | **Committed.** The I6d decode table: per migrated archive block (league, market, layer, block) whether the training read re-decodes, keeps or drops its book rows. Written by `scripts/fit_book_decode.py` under `docs/handoffs/i6d-decode-preregistration.md`; applied by `helpers/book_levelling.py` |
+| `config/model_changes.json` | **Committed.** The register of model changes the EV fit lets earn their own model weight: a list of `{league, date, note}`, `date` the first game date the changed models scored. A line goes in when a send changes what a served model knows, never for the routine retrain ([docs/handoffs/profit-engine.md](docs/handoffs/profit-engine.md) §5.1) |
+| `config/feature_filter.json` | League-shared (`Common`) + per-market locked-in (`Always`) feature lists, and per-cell `Selected` training lists (see [Modifying the Training Pipeline](#modifying-the-training-pipeline)). The historical `Filtered` SHAP-ranked buckets were removed in the 2026-05-27 no-filter rewire |
+| `config/playerCompStats.json` | Learned player comp weights per league/position |
+| `config/book_weights.json` | **Gitignored.** Sportsbook reliability weights for consensus lines |
+| `runtime/book_consensus.json` | **Gitignored.** The weights behind the EV stamp's `Book Prob`: per league, each book's log-weight on a two-sided quote and on a one-sided one, and each market's tilt per book. Refit nightly by `reflect` (`book_consensus.refit`); read by `book_consensus.tables`. The committed `config/book_consensus.json` is the table a box reads until its first `reflect` |
+| `leagues/{league}/corr_pairs.json` | **Gitignored.** The league's pair model table: the correlation of two legs of one game by scope, role and market (market pairs and the role cells around them, the NFL's slopes on a catcher's trailing target share beside his own quarterback, and the NHL's and NBA's on two teammates' play-by-play link). Refit by `meditate` at the end of a whole-league pass (`training/pair_fit.py`) and sent to prod by `scripts/sync_to_prod.sh`; read by `prediction.pair_correlation.tables`. Every league's same-game entries are priced from its table. The committed `config/pair_correlation.json` carries a league's first table: it is read until that league's weekly file reaches the box |
+| `leagues/{league}/sim_tables.json` | **Gitignored.** A simulated league's weekly table: its play tables and league rates, the half-lives and priors behind a player's shares and efficiencies, the home edge, how often a listed player plays by report status, weather's pull and the weight on the book's team totals. Refit by `reflect` where one is due (`simulation.refit_due`) and by `meditate` at the end of a whole pass (`simulation.LEAGUES[league].refit`); each box fits its own, so no sync carries it; read by the league's `load`. No first table is committed: a box without one prices no `Sim Prob` for the league until its first refit ([docs/simulation.md](docs/simulation.md) §6, §9) |
+| `leagues/{league}/corr_market_summary.parquet` + `corr_metadata.json` | Market-pair correlations by scope (`same_team`, `opposing`, `same_player`) from residualized game logs, written by `training/correlate.py`: the Lab's heat map and the combined markets' same-player ρ |
+
+### Data storage
+
+- `data/models/` — Trained LightGBMLSS model pickles
+- `data/training_data/` — Cached training matrices
+- `data/leagues/{league}/` — game logs (`gamelog.parquet`, `teamlog.parquet`, `players.json`),
+  correlation parquets, and a simulated league's period store (the NFL's
+  `periodlog.parquet`, `period_scores.parquet`, `fielded.parquet`; the NBA's play-by-play
+  store, `pbp_events.parquet`, `pbp_stints.parquet`, `pbp_box.parquet`, `pbp_refused.parquet`)
+- `data/runtime/sim_draws/` — each upcoming game's stored simulation, deleted once its date
+  passes; each box keeps its own
+- `data/runtime/sim_replay/`, `sim_health.parquet`, `sim_fits.parquet`,
+  `sim_failures.parquet` — the simulation's finished games replayed, nightly health checks,
+  refit settings and failed steps ([docs/simulation.md](docs/simulation.md) §6)
+- `data/player_data/` — roster seeds, MLB affinity CSVs, collector snapshots
+- `data/test_sets/` — Holdout test data
+- `creds/` — API keys (`keys.json`)
 
 ---
 

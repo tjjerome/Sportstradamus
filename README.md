@@ -44,7 +44,7 @@ Requires **Python 3.11** (exact — PyTorch is pinned to a CPU wheel), **Poetry 
 git clone https://github.com/tjjerome/Sportstradamus.git
 cd Sportstradamus
 poetry install                  # first install downloads ~1-2 GB (CPU torch)
-poetry run pre-commit install   # wires ruff lint/format into the commit hook
+poetry run pre-commit install --hook-type pre-commit --hook-type pre-push   # lint on commit, scripts/check.sh --full on push
 
 # Puts `sportstradamus` on PATH so the commands below work as written. The stub's
 # shebang is absolute, so it needs no venv activation and runs from any directory.
