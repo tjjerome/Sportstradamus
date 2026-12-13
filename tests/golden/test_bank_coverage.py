@@ -21,8 +21,6 @@ import re
 from itertools import product
 from pathlib import Path
 
-import pytest
-
 from sportstradamus.helpers.config import stat_map, stat_meta
 from sportstradamus.prediction.stories import bank as bank_module
 from sportstradamus.prediction.stories import engine, legs
@@ -309,22 +307,23 @@ def test_every_variant_renders():
                 variant.format_map(_AnySlot())
 
 
-@pytest.mark.parametrize("voice", _SPORT_VOICES)
-@pytest.mark.parametrize(
-    ("archetype", "direction"),
-    [pair for pair in _ARCH_DIRS if pair[0] in ("player", "stack", "game-script")],
-)
-def test_sport_voice_parity_on_even_production(voice, archetype, direction):
-    """Every sport voice authors its own prose for each reachable headline pair."""
-    cell = _bank()[voice][archetype]["even"][direction]["production"]
-    assert len(cell) >= _MIN_VARIANTS_PER_CELL
-
-
-@pytest.mark.parametrize("direction", ("Over", "Under"))
-@pytest.mark.parametrize("voice", _SPORT_VOICES)
-def test_sport_voice_authors_mistakes(voice, direction):
-    cell = _bank()[voice]["player"]["even"][direction]["mistakes"]
-    assert len(cell) >= _MIN_VARIANTS_PER_CELL
+def test_sport_voices_author_their_own_headline_cells():
+    """Every sport voice authors its own prose for each reachable headline pair, and its
+    own player mistakes copy on both sides."""
+    headline_pairs = [pair for pair in _ARCH_DIRS if pair[0] in ("player", "stack", "game-script")]
+    cells = [
+        (voice, archetype, direction, "production")
+        for voice, (archetype, direction) in product(_SPORT_VOICES, headline_pairs)
+    ] + [
+        (voice, "player", direction, "mistakes")
+        for voice, direction in product(_SPORT_VOICES, ("Over", "Under"))
+    ]
+    shallow = [
+        key
+        for key in cells
+        if len(_bank()[key[0]][key[1]]["even"][key[2]][key[3]]) < _MIN_VARIANTS_PER_CELL
+    ]
+    assert not shallow
 
 
 def test_no_variant_treats_g_as_opponent():
@@ -387,20 +386,15 @@ def _share(voice, pattern):
     return sum(bool(pattern.search(v)) for v in variants) / len(variants)
 
 
-@pytest.mark.parametrize("voice", sorted(_VOICES))
-def test_live_verb_share_per_voice(voice):
-    """Pre-rewrite (calm register) shares: shared 0.354, basketball 0.302, football 0.383,
-    hockey 0.288, baseball 0.342."""
-    share = _share(voice, _LIVE_VERB_RE)
-    assert share >= _MIN_LIVE_VERB_SHARE, (voice, round(share, 3))
-
-
-@pytest.mark.parametrize("voice", sorted(_VOICES))
-def test_still_word_share_per_voice(voice):
-    """Pre-rewrite (calm register) shares: shared 0.177, basketball 0.134, football 0.071,
-    hockey 0.115, baseball 0.124."""
-    share = _share(voice, _STILL_WORD_RE)
-    assert share <= _MAX_STILL_SHARE, (voice, round(share, 3))
+def test_register_shares_per_voice():
+    """Each voice on its own clears the live-verb floor and stays under the still-word
+    ceiling. Pre-rewrite (calm register) live-verb shares: shared 0.354, basketball 0.302,
+    football 0.383, hockey 0.288, baseball 0.342; still-word shares: shared 0.177,
+    basketball 0.134, football 0.071, hockey 0.115, baseball 0.124."""
+    live = {voice: _share(voice, _LIVE_VERB_RE) for voice in sorted(_VOICES)}
+    still = {voice: _share(voice, _STILL_WORD_RE) for voice in sorted(_VOICES)}
+    assert not {v: round(s, 3) for v, s in live.items() if s < _MIN_LIVE_VERB_SHARE}
+    assert not {v: round(s, 3) for v, s in still.items() if s > _MAX_STILL_SHARE}
 
 
 def _player_over_cells(voice):
@@ -412,26 +406,19 @@ def _player_over_cells(voice):
     }
 
 
-@pytest.mark.parametrize("voice", sorted(_VOICES))
-def test_player_over_cells_are_star_led(voice):
-    """The star is the sentence's agent, not the object the board happens to favor."""
-    led = {
-        key: sum("{p}" in " ".join(v.split()[:_STAR_LEAD_TOKENS]) for v in variants)
-        for key, variants in _player_over_cells(voice).items()
-    }
-    short = {key: n for key, n in led.items() if n < _MIN_STAR_LED_VARIANTS}
-    assert not short, short
-
-
-@pytest.mark.parametrize("voice", sorted(_VOICES))
-def test_daily_over_cells_carry_extra_depth(voice):
-    depth = {
-        key: len(variants)
-        for key, variants in _player_over_cells(voice).items()
-        if key[1] in _DAILY_CATEGORIES
-    }
-    short = {key: n for key, n in depth.items() if n < _MIN_VARIANTS_DAILY_CELL}
-    assert not short, short
+def test_player_over_cells_are_star_led_and_daily_ones_deep():
+    """The star is the sentence's agent, not the object the board happens to favor; the
+    daily Over cells carry extra depth for slate-wide dedup."""
+    unled, shallow = {}, {}
+    for voice in sorted(_VOICES):
+        for key, variants in _player_over_cells(voice).items():
+            led = sum("{p}" in " ".join(v.split()[:_STAR_LEAD_TOKENS]) for v in variants)
+            if led < _MIN_STAR_LED_VARIANTS:
+                unled[voice, *key] = led
+            if key[1] in _DAILY_CATEGORIES and len(variants) < _MIN_VARIANTS_DAILY_CELL:
+                shallow[voice, *key] = len(variants)
+    assert not unled, unled
+    assert not shallow, shallow
 
 
 def test_terminal_period_only_after_a_second_sentence():
@@ -555,14 +542,16 @@ def _chain_candidates(bank, voice, shape, archetype, direction, category):
     ]
 
 
-@pytest.mark.parametrize("direction", ("Over", "Under"))
-@pytest.mark.parametrize("archetype", ("player", "stack", "game-script"))
-def test_shared_authors_even_mistakes_for_every_headline_archetype(archetype, direction):
+def test_shared_authors_even_mistakes_for_every_headline_archetype():
     """The mistakes probe ends on shared's ``even`` cell, so a TOV stack or a mistakes-led
     game script in a voice that authors neither still reads mistakes copy instead of
     inheriting production copy."""
-    cell = _bank()["shared"][archetype]["even"][direction]["mistakes"]
-    assert len(cell) >= _MIN_VARIANTS_PER_CELL
+    shallow = [
+        (archetype, direction)
+        for archetype, direction in product(("player", "stack", "game-script"), ("Over", "Under"))
+        if len(_bank()["shared"][archetype]["even"][direction]["mistakes"]) < _MIN_VARIANTS_PER_CELL
+    ]
+    assert not shallow
 
 
 def test_mistakes_never_degrades_to_production():
@@ -637,30 +626,51 @@ def test_lead_case_matches_direction():
             assert variant[0] == "{" or variant[0].isupper(), (key, variant)
 
 
-def _cell_text(voice, archetype, shape, direction, category):
-    return " ".join(bank_cell(voice, archetype, shape, direction, category)).lower()
+# Each sport voice speaks its sport: (voice, archetype, shape, direction, category) -> words,
+# one of which (|-separated) the cell's variants must use.
+_SPORT_WORDS = (
+    ("basketball", "player", "even", "Mixed", "production", "floor|glass|bucket|rim|possession"),
+    ("basketball", "stack", "even", "ContrastOver", "production", "gym|floor|bucket|shot|rim"),
+    ("basketball", "player", "even", "Under", "mistakes", "turnover|handle|giveaway|pocket"),
+    ("football", "player", "even", "Over", "scoring", "yard|chain|end zone|drive|snap"),
+    (
+        "football",
+        "game-script",
+        "grind",
+        "Under",
+        "production",
+        "punt|three-and-out|slugfest|trench",
+    ),
+    ("football", "player", "even", "Mixed", "production", "snap|drive|yard|down|huddle"),
+    (
+        "football",
+        "stack",
+        "even",
+        "ContrastUnder",
+        "production",
+        "field|drive|chain|boundary|clock",
+    ),
+    ("football", "player", "even", "Under", "mistakes", "sack|pick|fumble|pocket"),
+    ("hockey", "player", "even", "Over", "scoring", "net|lamp|puck|twine|ice"),
+    ("hockey", "player", "even", "Over", "k's", "crease|door|puck|save"),
+    ("hockey", "player", "even", "Mixed", "production", "shift|ice|puck|period|bench"),
+    ("hockey", "stack", "even", "ContrastOver", "production", "lamp|ice|skate|line|net"),
+    ("hockey", "player", "even", "Under", "mistakes", "crease|net|lamp|goal|rubber"),
+    ("baseball", "player", "even", "Over", "k's", "strikeout|punchout|whiff|swing|carve"),
+    ("baseball", "player", "even", "Over", "scoring", "bases|line drive|bat|plate|square"),
+    ("baseball", "player", "even", "Mixed", "production", "plate|inning|bat|swing|zone"),
+    ("baseball", "stack", "even", "ContrastOver", "production", "lineup|order|bat|barrel|plate"),
+    ("baseball", "player", "even", "Under", "mistakes", "walk|free pass|zone|wild"),
+)
 
 
-def test_basketball_voice_speaks_basketball():
-    mixed = _cell_text("basketball", "player", "even", "Mixed", "production")
-    assert any(w in mixed for w in ("floor", "glass", "bucket", "rim", "possession"))
-    contrast = _cell_text("basketball", "stack", "even", "ContrastOver", "production")
-    assert any(w in contrast for w in ("gym", "floor", "bucket", "shot", "rim"))
-    mistakes = _cell_text("basketball", "player", "even", "Under", "mistakes")
-    assert any(w in mistakes for w in ("turnover", "handle", "giveaway", "pocket"))
-
-
-def test_football_voice_speaks_football():
-    scoring = _cell_text("football", "player", "even", "Over", "scoring")
-    assert any(w in scoring for w in ("yard", "chain", "end zone", "drive", "snap"))
-    script = _cell_text("football", "game-script", "grind", "Under", "production")
-    assert any(w in script for w in ("punt", "three-and-out", "slugfest", "trench"))
-    mixed = _cell_text("football", "player", "even", "Mixed", "production")
-    assert any(w in mixed for w in ("snap", "drive", "yard", "down", "huddle"))
-    contrast = _cell_text("football", "stack", "even", "ContrastUnder", "production")
-    assert any(w in contrast for w in ("field", "drive", "chain", "boundary", "clock"))
-    mistakes = _cell_text("football", "player", "even", "Under", "mistakes")
-    assert any(w in mistakes for w in ("sack", "pick", "fumble", "pocket"))
+def test_sport_voices_speak_their_sport():
+    off_sport = []
+    for *cell, words in _SPORT_WORDS:
+        text = " ".join(bank_cell(*cell)).lower()
+        if not any(w in text for w in words.split("|")):
+            off_sport.append(tuple(cell))
+    assert not off_sport
 
 
 def test_football_voice_authors_no_stops_cell():
@@ -704,32 +714,6 @@ def test_basketball_voice_authors_no_ks_cell():
         category for voice, *_node, category, _ in _walk_variants() if voice == "basketball"
     }
     assert "k's" not in authored
-
-
-def test_hockey_voice_speaks_hockey():
-    scoring = _cell_text("hockey", "player", "even", "Over", "scoring")
-    assert any(w in scoring for w in ("net", "lamp", "puck", "twine", "ice"))
-    saves = _cell_text("hockey", "player", "even", "Over", "k's")
-    assert any(w in saves for w in ("crease", "door", "puck", "save"))
-    mixed = _cell_text("hockey", "player", "even", "Mixed", "production")
-    assert any(w in mixed for w in ("shift", "ice", "puck", "period", "bench"))
-    contrast = _cell_text("hockey", "stack", "even", "ContrastOver", "production")
-    assert any(w in contrast for w in ("lamp", "ice", "skate", "line", "net"))
-    mistakes = _cell_text("hockey", "player", "even", "Under", "mistakes")
-    assert any(w in mistakes for w in ("crease", "net", "lamp", "goal", "rubber"))
-
-
-def test_baseball_voice_speaks_baseball():
-    ks = _cell_text("baseball", "player", "even", "Over", "k's")
-    assert any(w in ks for w in ("strikeout", "punchout", "whiff", "swing", "carve"))
-    scoring = _cell_text("baseball", "player", "even", "Over", "scoring")
-    assert any(w in scoring for w in ("bases", "line drive", "bat", "plate", "square"))
-    mixed = _cell_text("baseball", "player", "even", "Mixed", "production")
-    assert any(w in mixed for w in ("plate", "inning", "bat", "swing", "zone"))
-    contrast = _cell_text("baseball", "stack", "even", "ContrastOver", "production")
-    assert any(w in contrast for w in ("lineup", "order", "bat", "barrel", "plate"))
-    mistakes = _cell_text("baseball", "player", "even", "Under", "mistakes")
-    assert any(w in mistakes for w in ("walk", "free pass", "zone", "wild"))
 
 
 # Exact slot vocabulary per why_bank branch, keyed (section, clause, branch);
@@ -811,14 +795,11 @@ def test_why_bank_depth_and_mid_sentence_style():
             assert variant[0] == "{" or variant[0].islower(), (key, variant)
 
 
-def test_why_bank_pronouns():
+def test_why_bank_pronouns_and_hands():
+    """Both throwing hands decode to a word — a missing key renders "a -hander"."""
     pronouns = why_bank()["pronouns"]
     assert {"WNBA", "default"} <= set(pronouns)
     assert all(isinstance(v, str) and v for v in pronouns.values())
-
-
-def test_why_bank_hands():
-    """Both throwing hands decode to a word — a missing key renders "a -hander"."""
     hands = why_bank()["hands"]
     assert set(hands) == {"L", "R"}
     assert all(isinstance(v, str) and v.islower() for v in hands.values())

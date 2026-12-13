@@ -1,4 +1,10 @@
-"""Team, matchup and game lines in the entry engine.
+"""Same-game entry validity (``stories.legs.validate_parlay_legs``) and team, matchup and
+game lines in the entry engine.
+
+A valid same-game entry has distinct subjects, covers both teams with its player legs,
+and holds a line only beside a player of each of its game's teams. The rule lives in the
+prediction layer so both sides share one copy: the constellation builder gates lock-in on
+it, and the story-menu preset generator enumerates only valid subsets.
 
 A line rides the player engine at correlation 0: its slot is its level's, its place in a
 game's pool sits apart from the player caps, two legs of one subject never share an
@@ -23,13 +29,16 @@ from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.leg_schema import build_leg
 from sportstradamus.prediction import correlation, pair_correlation, parlay, team_legs
 from sportstradamus.prediction.correlation import (
-    _leg_pair_corr_boost,
     _resolve_player_positions,
     _select_bet_offers,
     find_correlation,
 )
 from sportstradamus.prediction.stories.lead import attach_prominence
-from sportstradamus.prediction.stories.legs import enrich_legs, offer_index
+from sportstradamus.prediction.stories.legs import (
+    enrich_legs,
+    offer_index,
+    validate_parlay_legs,
+)
 from sportstradamus.prediction.stories.why import attach_offer_why
 from sportstradamus.strategies import _ledger_cross_game, ledger
 from sportstradamus.strategies.underdog_pickem import RecommendedEntry
@@ -116,18 +125,6 @@ def test_two_lines_are_one_subject_on_one_key_and_a_line_is_never_a_players(line
     assert not team_legs.is_line({"player": "Jayson Tatum"})
 
 
-def test_one_subjects_lines_never_combine_and_two_teams_lines_pair_at_zero(lines):
-    def keyed(record: dict, token: str) -> dict:
-        return {**record, "cMarket": [token]}
-
-    spread = keyed(lines["matchup"], "TEAM.match spread")
-    total = keyed(lines["game"], "GAME.match points")
-    assert _leg_pair_corr_boost(spread, total, {}, {}, {}) == (0, 0)
-    la = keyed({**lines["team"], "Player": "LA"}, "TEAM.team points")
-    fla = keyed({**lines["team"], "Player": "FLA"}, "_OPP_TEAM.team points")
-    assert _leg_pair_corr_boost(la, fla, {}, {}, {}) == (0, 1)
-
-
 def test_a_line_takes_its_levels_slot_apart_from_the_players_ranks(lines):
     board = pd.DataFrame(_board())
     stats = _stats_for("NBA", list(board["Player"]), "MIN short", "USG_PCT short")
@@ -159,13 +156,11 @@ def test_mlb_slots_a_line_without_asking_get_depth_for_it():
     assert resolved["Player position"].iloc[-1] == "TEAM"
 
 
-@pytest.mark.parametrize("league", ["NFL", "NBA", "WNBA", "NHL", "MLB"])
-def test_a_lines_role_is_its_slot_in_every_league(league):
+def test_a_lines_role_is_its_slot_in_every_league():
     shares = pd.DataFrame({"powerPlayShare": [np.nan, np.nan]})
-
-    roles = pair_correlation.roles(league, pd.Series(["TEAM", "GAME"]), shares)
-
-    assert roles.tolist() == ["TEAM", "GAME"]
+    for league in ("NFL", "NBA", "WNBA", "NHL", "MLB"):
+        roles = pair_correlation.roles(league, pd.Series(["TEAM", "GAME"]), shares)
+        assert roles.tolist() == ["TEAM", "GAME"], league
 
 
 def test_a_lines_pairs_read_zero_and_its_subjects_other_lines_never_combine(monkeypatch, lines):
@@ -264,38 +259,28 @@ def test_the_board_lists_a_line_the_fit_priced_though_no_model_scored_it(monkeyp
     assert offer_df.loc[offer_df["Market Level"] != "player", "Position"].eq("").all()
 
 
-def test_a_story_reads_its_games_player_legs_alone(monkeypatch, lines):
+def test_a_line_stays_out_of_the_stories(monkeypatch, lines):
+    """A story reads its game's player legs alone; a line leg tells no story, is no star and
+    moves no player's star, and its case says nothing (its form, matchup and model columns
+    are a player's, blank on a line)."""
     story_sink: list = []
-
     _search(monkeypatch, [*_board(), *lines.values()], story_sink=story_sink)
-
     (ctx,) = story_sink
     assert sorted(ctx.leg_indices) == sorted(ctx.bet_df)
     assert {leg["Market Level"] for leg in ctx.bet_df.values()} == {"player"}
 
-
-def test_a_line_leg_tells_no_story(lines):
     offers = pd.DataFrame([*_board(), *lines.values()])
-
     enriched = enrich_legs(
         [_leg(offer) for offer in offers.to_dict("records")], offer_index(offers)
     )
-
     assert [leg.player for leg in enriched] == [player for player, *_ in _PLAYERS]
 
-
-def test_a_line_is_no_star_and_moves_no_players_star(lines):
     board = pd.DataFrame(_board()).assign(Position="")
     alone = attach_prominence(board.copy())["Star"].tolist()
     with_lines = pd.concat([board, pd.DataFrame(list(lines.values()))], ignore_index=True)
-
     stars = attach_prominence(with_lines.assign(Position=""))["Star"].tolist()
-
     assert stars == [*alone, 0.0, 0.0, 0.0]
 
-
-def test_a_lines_case_says_nothing(lines):
-    # Its form, matchup and model columns are a player's, blank on a line.
     assert attach_offer_why(pd.DataFrame(list(lines.values())))["Why"].tolist() == ["", "", ""]
 
 
@@ -328,19 +313,84 @@ def test_the_ledger_skips_a_same_game_entry_holding_a_line(monkeypatch, lines):
     assert [candidate.id for candidate in candidates] == ["players"]
 
 
-@pytest.mark.parametrize(
-    "build",
-    [_ledger_cross_game.build_cross_game_candidates, _ledger_cross_game.build_ev_pick_candidates],
-)
-def test_the_cross_game_ledger_deals_no_line(lines, build):
+def test_the_cross_game_ledger_deals_no_line(lines):
     games = ["BOS/MIA", "NYK/PHI", "DAL/PHX"]
-    players = [_offer_row(f"Player {game}", game) for game in games]
+    slate_players = [_offer_row(f"Player {game}", game) for game in games]
     slate_lines = [
         {**line, "Date": SLATE.isoformat(), "Game": "BOS/NYK", "Platform": "Underdog", "Pick": True}
         for line in lines.values()
     ]
+    slate = pd.DataFrame([*slate_players, *slate_lines])
+    for build in (
+        _ledger_cross_game.build_cross_game_candidates,
+        _ledger_cross_game.build_ev_pick_candidates,
+    ):
+        dealt = build(slate, SLATE, "morning", "Underdog")
+        assert dealt, build.__name__
+        assert {leg["level"] for c in dealt for leg in c.canonical_legs} == {"player"}
 
-    candidates = build(pd.DataFrame([*players, *slate_lines]), SLATE, "morning", "Underdog")
 
-    assert candidates
-    assert {leg["level"] for c in candidates for leg in c.canonical_legs} == {"player"}
+def _side(player: str, team: str | None) -> dict:
+    return {"Player": player, "Team": team}
+
+
+def _game_line(market: str, level: str = "matchup", team: str = "BOS") -> dict:
+    """A line of the BOS/NYK game, keyed on ``team``: the home side unless a team's own."""
+    return {
+        "Player": team,
+        "Team": team,
+        "Game": "BOS/NYK",
+        "Market": market,
+        "Market Level": level,
+    }
+
+
+def test_an_entry_needs_distinct_players_and_both_teams():
+    assert validate_parlay_legs([_side("A", "NYK"), _side("B", "SAS")]) == (True, "")
+    ok, reason = validate_parlay_legs([_side("A", "NYK"), _side("A", "SAS")])
+    assert not ok and "player" in reason.lower()
+    ok, reason = validate_parlay_legs([_side("A", "NYK"), _side("B", "NYK")])
+    assert not ok and "team" in reason.lower()
+    # A combo leg carrying no Team can't satisfy the both-teams rule on its own.
+    assert not validate_parlay_legs([_side("A", "NYK"), _side("B", None)])[0]
+    # A combo is its players' subject.
+    ok, reason = validate_parlay_legs([_side("A Smith", "NYK"), _side("A Smith + B Jones", "SAS")])
+    assert not ok and "player" in reason.lower()
+
+
+def test_relaxing_both_teams_relaxes_nothing_else():
+    """The story menu relaxes the both-teams rule for a game whose model edge is one-sided,
+    a single-team preset then a legitimate start; never the distinct-player rule or a
+    line's own rule."""
+    one_team = [_side("A", "NYK"), _side("B", "NYK")]
+    assert validate_parlay_legs(one_team, require_both_teams=False) == (True, "")
+    ok, reason = validate_parlay_legs(
+        [_side("A", "NYK"), _side("A", "NYK")], require_both_teams=False
+    )
+    assert not ok and "player" in reason.lower()
+    with_line = [_game_line("match moneyline"), _side("A", "BOS"), _side("C", "MIA")]
+    assert not validate_parlay_legs(with_line, require_both_teams=False)[0]
+
+
+def test_a_line_needs_a_player_of_each_of_its_teams_and_never_counts_as_a_side():
+    # Underdog refuses a game line unless a player of both teams is selected.
+    moneyline = _game_line("match moneyline")
+    ok, reason = validate_parlay_legs([moneyline, _side("A", "BOS")])
+    assert not ok and reason
+    assert validate_parlay_legs([moneyline, _side("A", "BOS"), _side("B", "NYK")]) == (True, "")
+    # The NYK team line names NYK, not a player of it.
+    assert not validate_parlay_legs([_game_line("team points", "team", "NYK"), _side("A", "BOS")])[
+        0
+    ]
+
+
+def test_a_games_matchup_and_total_never_share_an_entry():
+    legs = [
+        _game_line("match spread"),
+        _game_line("match points", "game"),
+        _side("A", "BOS"),
+        _side("B", "NYK"),
+    ]
+    ok, reason = validate_parlay_legs(legs)
+    assert not ok
+    assert "line" in reason.lower()

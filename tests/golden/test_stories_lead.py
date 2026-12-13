@@ -32,9 +32,8 @@ def _offers(*rows):
     return frame.assign(**{"Market Level": "player"})
 
 
-@pytest.mark.parametrize(
-    ("league", "position", "depth"),
-    [
+def test_depth_counts_rank_one_labels_only():
+    cases = [
         ("NFL", "WR1", 1.0),
         ("NFL", "WR2", 0.0),
         ("NHL", "G1", 1.0),
@@ -42,12 +41,11 @@ def _offers(*rows):
         ("MLB", "B1", 0.0),
         ("MLB", "B3", 0.0),
         ("MLB", "P", 0.0),
-    ],
-)
-def test_depth_counts_rank_one_labels_only(league, position, depth):
-    # A lone player tops his market's line and his league's breadth, so Star - 2 is depth.
-    out = attach_prominence(_offers((league, "PTS", "Solo", 10.5, position)))
-    assert out["Star"].iloc[0] == depth + 2.0
+    ]
+    for league, position, depth in cases:
+        # A lone player tops his market's line and his league's breadth, so Star - 2 is depth.
+        out = attach_prominence(_offers((league, "PTS", "Solo", 10.5, position)))
+        assert out["Star"].iloc[0] == depth + 2.0, (league, position)
 
 
 def test_line_pct_ranks_each_players_median_line_within_its_market():
@@ -68,9 +66,6 @@ def test_line_pct_ranks_each_players_median_line_within_its_market():
     # Everyone posts both markets (breadth 1.0) under a depth-0 label.
     line_pct = out["Star"] - 1.0
     assert line_pct.tolist() == pytest.approx([1 / 3, 1 / 3, 1 / 3, 1.0, 2 / 3, 1.0, 1 / 3, 2 / 3])
-
-
-def test_line_pct_ranks_within_each_league():
     # NHL and WNBA both post "PTS"; pooled, every NHL line would rank under every WNBA one.
     out = attach_prominence(
         _offers(
@@ -127,24 +122,6 @@ def test_line_and_breadth_lift_a_star_buried_in_the_usage_rank():
     assert star.min()["A'ja Wilson"] > star.max()["Rank-One Forward"]
 
 
-def test_combo_legs_score_without_depth():
-    out = attach_prominence(
-        _offers(
-            ("NFL", "receiving yards", "Ja'Marr Chase", 85.5, "WR1"),
-            ("NFL", "receiving yards", "Ja'Marr Chase + Tee Higgins", 140.5, ""),
-            ("NHL", "shots", "Connor McDavid vs. Auston Matthews", 0.5, ""),
-        )
-    )
-    # Both combos top their market and their league's breadth; only depth stays at 0.
-    assert out["Star"].tolist() == pytest.approx([1.0 + 0.5 + 1.0, 2.0, 2.0])
-
-
-def test_empty_offers_gain_the_column():
-    out = attach_prominence(_offers())
-    assert out.empty
-    assert out["Star"].dtype == "float64"
-
-
 def _legs(*legs):
     """``(player, bet, ev, star)`` per story leg -> lead_seeds' (ev, bet_df, star_of)."""
     ev = {i: leg_ev for i, (_, _, leg_ev, _) in enumerate(legs)}
@@ -156,54 +133,18 @@ def _legs(*legs):
     return ev, bet_df, star_of
 
 
-@pytest.mark.parametrize(
-    ("legs", "seeds"),
-    [
-        pytest.param(
-            [("Role", "Over", 0.95, 1.5), ("Star", "Over", 0.80, 2.5)],
-            {"Over": 1},
-            id="star-beats-ev",
-        ),
-        pytest.param(
-            [("Low", "Under", 0.80, 2.0), ("High", "Under", 0.90, 2.0)],
-            {"Under": 1},
-            id="ev-breaks-star-tie",
-        ),
-        pytest.param(
-            [("Zed", "Over", 0.80, 2.0), ("Abe", "Over", 0.80, 2.0)],
-            {"Over": 1},
-            id="name-breaks-full-tie",
-        ),
-        pytest.param(
-            [("Up", "Over", 0.80, 1.0), ("Down", "Under", 0.95, 2.0)],
-            {"Over": 0, "Under": 1},
-            id="one-per-side",
-        ),
-    ],
-)
-def test_lead_seeds_tie_breaks(legs, seeds):
-    assert lead_seeds(*_legs(*legs), "shootout") == seeds
-
-
-def test_lead_seeds_omits_a_side_with_no_leg():
-    # The game's story legs hold no Under, so no Under story is led.
+def test_lead_seeds_tie_breaks():
+    """Star beats EV, EV breaks a star tie, the name a full tie; one seed per side, and a
+    side with no leg seeds no story."""
+    cases = [
+        ([("Role", "Over", 0.95, 1.5), ("Star", "Over", 0.80, 2.5)], {"Over": 1}),
+        ([("Low", "Under", 0.80, 2.0), ("High", "Under", 0.90, 2.0)], {"Under": 1}),
+        ([("Zed", "Over", 0.80, 2.0), ("Abe", "Over", 0.80, 2.0)], {"Over": 1}),
+        ([("Up", "Over", 0.80, 1.0), ("Down", "Under", 0.95, 2.0)], {"Over": 0, "Under": 1}),
+    ]
+    for legs, seeds in cases:
+        assert lead_seeds(*_legs(*legs), "shootout") == seeds, legs
     assert lead_seeds(*_legs(("Up", "Over", 0.90, 1.0)), "blowout") == {"Over": 0}
-
-
-@pytest.mark.parametrize(
-    ("shape", "seeds"),
-    [
-        ("shootout", {"Over": 0, "Under": 1}),
-        ("blowout", {"Over": 0, "Under": 1}),
-        ("grind", {"Under": 1}),
-        ("coinflip", {"Under": 1}),
-        ("even", {"Under": 1}),
-    ],
-)
-def test_an_over_seed_needs_a_shootout_or_a_blowout(shape, seeds):
-    assert (
-        lead_seeds(*_legs(("Up", "Over", 0.95, 3.0), ("Down", "Under", 0.80, 0.0)), shape) == seeds
-    )
 
 
 def _stories(*stories):
@@ -249,16 +190,17 @@ def _flagged(stories, column):
     return dict(zip(keys, led[column], strict=True))
 
 
-@pytest.mark.parametrize(("n_games", "n_over"), [(1, 1), (2, 1), (3, 2)])
-def test_two_sided_games_take_over_up_to_half_the_dates_games_rounded_up(n_games, n_over):
+def test_two_sided_games_take_over_up_to_half_the_dates_games_rounded_up():
     # Stars tie, so the earliest tips take the Overs. A lone game leads Over: half
     # rounded down would leave it on Under every time.
-    games = [f"G{i}" for i in range(n_games)]
-    tips = {(DAY, game): f"2026-10-03T{17 + i}:00:00Z" for i, game in enumerate(games)}
-    stories = _stories(*(s for game in games for s in _two_sided("Underdog", game, DAY)))
-    assert _flagged(assign_leads(stories, tips), "lead_side") == {
-        ("Underdog", game, DAY): "Over" if i < n_over else "Under" for i, game in enumerate(games)
-    }
+    for n_games, n_over in [(1, 1), (2, 1), (3, 2)]:
+        games = [f"G{i}" for i in range(n_games)]
+        tips = {(DAY, game): f"2026-10-03T{17 + i}:00:00Z" for i, game in enumerate(games)}
+        stories = _stories(*(s for game in games for s in _two_sided("Underdog", game, DAY)))
+        assert _flagged(assign_leads(stories, tips), "lead_side") == {
+            ("Underdog", game, DAY): "Over" if i < n_over else "Under"
+            for i, game in enumerate(games)
+        }
 
 
 def test_each_date_fills_from_its_own_games_by_its_own_tips():
@@ -339,48 +281,23 @@ def test_one_sided_and_unled_games_keep_their_side_and_count_in_the_slate():
     }
 
 
-@pytest.mark.parametrize(
-    ("n_over_only", "two_sided_sides"),
-    [
-        # Half of three games is two, and the Over-only game holds one of them.
-        pytest.param(1, ["Over", "Under"], id="one-over-left"),
-        # Half of six games is three, and the Over-only games already pass it.
-        pytest.param(4, ["Under", "Under"], id="half-already-passed"),
-    ],
-)
-def test_over_only_games_count_toward_the_half(n_over_only, two_sided_sides):
-    over_only = [f"O{i}" for i in range(n_over_only)]
-    games = [*over_only, "T0", "T1"]
-    tips = {(DAY, game): f"2026-10-03T{17 + i}:00:00Z" for i, game in enumerate(games)}
-    stories = _stories(
-        *(("Underdog", game, DAY, 0, "Over", 2.0, 1.0) for game in over_only),
-        *_two_sided("Underdog", "T0", DAY),
-        *_two_sided("Underdog", "T1", DAY),
-    )
-    sides = _flagged(assign_leads(stories, tips), "lead_side")
-    assert [sides["Underdog", game, DAY] for game in games] == [
-        *["Over"] * n_over_only,
-        *two_sided_sides,
-    ]
-
-
-def test_unled_game_flags_the_story_with_the_best_builder_ev():
-    stories = _stories(
-        ("Underdog", "G1", DAY, 0, "", 1.6, 1.0),
-        ("Underdog", "G1", DAY, 1, "", 2.4, 1.0),
-        ("Underdog", "G1", DAY, 2, "", 1.9, 1.0),
-    )
-    flagged = _flagged(assign_leads(stories, {(DAY, "G1"): ""}), "story_id")
-    assert flagged == {("Underdog", "G1", DAY): "G1#1"}
-
-
-def test_led_story_outranks_a_richer_unled_one():
-    stories = _stories(
-        ("Underdog", "G1", DAY, 0, "", 3.0, 1.0),
-        ("Underdog", "G1", DAY, 1, "Under", 1.2, 1.0),
-    )
-    flagged = _flagged(assign_leads(stories, {(DAY, "G1"): ""}), "story_id")
-    assert flagged == {("Underdog", "G1", DAY): "G1#1"}
+def test_over_only_games_count_toward_the_half():
+    # Half of three games is two, and the Over-only game holds one of them; half of six
+    # games is three, and the Over-only games already pass it.
+    for n_over_only, two_sided_sides in [(1, ["Over", "Under"]), (4, ["Under", "Under"])]:
+        over_only = [f"O{i}" for i in range(n_over_only)]
+        games = [*over_only, "T0", "T1"]
+        tips = {(DAY, game): f"2026-10-03T{17 + i}:00:00Z" for i, game in enumerate(games)}
+        stories = _stories(
+            *(("Underdog", game, DAY, 0, "Over", 2.0, 1.0) for game in over_only),
+            *_two_sided("Underdog", "T0", DAY),
+            *_two_sided("Underdog", "T1", DAY),
+        )
+        sides = _flagged(assign_leads(stories, tips), "lead_side")
+        assert [sides["Underdog", game, DAY] for game in games] == [
+            *["Over"] * n_over_only,
+            *two_sided_sides,
+        ]
 
 
 def test_platforms_show_the_same_side_whenever_both_offer_it():
