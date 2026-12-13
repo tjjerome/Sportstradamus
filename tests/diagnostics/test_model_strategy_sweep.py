@@ -68,6 +68,13 @@ from sportstradamus.training.model_strategy.specs import (
     MANDATORY_SWEEP_CORNERS,
 )
 from sportstradamus.training.posthoc import CDF_STAGE, POSTHOC_SLUGS, PROB_STAGE, STRUCTURAL_STAGE
+
+_TRAINING_DATA = pathlib.Path(sweep.__file__).parents[2] / "data" / "training_data"
+# The cached matrices are gitignored, so CI and fresh worktrees have none.
+needs_matrices = pytest.mark.skipif(
+    not (_TRAINING_DATA / "NFL_passing-tds.parquet").is_file(),
+    reason="cached training matrices are gitignored; absent in CI",
+)
 from sportstradamus.training.role_specs import role_spec_for
 from sportstradamus.training.structural_strategies import (
     AFFINE_STRATEGY as RUSHING,
@@ -883,6 +890,7 @@ def test_cell_trial_count_is_the_reachable_grid_capped_by_the_budget():
     assert sweep._cell_trial_count("MLB", "pitcher strikeouts", families, 200) == 144
 
 
+@needs_matrices
 def test_ratio_projvol_is_pruned_per_cell_by_its_denominator_mapping(monkeypatch):
     """``ratio_projvol`` needs a projected-volume denominator, so it is a per-cell axis value.
 
@@ -898,6 +906,7 @@ def test_ratio_projvol_is_pruned_per_cell_by_its_denominator_mapping(monkeypatch
     assert "ratio_projvol" in kept["normalization"]
 
 
+@needs_matrices
 def test_reachable_corners_on_the_live_nfl_matrices(monkeypatch):
     """The budget is spent against the corners a cell can actually reach, not the declared grid."""
     monkeypatch.undo()  # real matrices: target lattice + mean decide count-family admission
