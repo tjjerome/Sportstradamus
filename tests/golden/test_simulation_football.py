@@ -12,8 +12,11 @@ import polars as pl
 import pytest
 from scipy.special import expit, logit
 
+from sportstradamus.collectors.weather_capture import CAPTURE_DTYPES
 from sportstradamus.helpers import key_rng
-from sportstradamus.simulation import anchor, weekly
+from sportstradamus.helpers.io import write_capture_parquet
+from sportstradamus.simulation import anchor, gates, validate, weekly
+from sportstradamus.simulation import inputs as run_inputs
 from sportstradamus.simulation.football import (
     fit,
     fit_plays,
@@ -30,6 +33,7 @@ from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.history import (
     SHARED,
     TIERS,
+    baselines,
     load_history,
     past_roster,
 )
@@ -39,10 +43,11 @@ from sportstradamus.simulation.football.inputs import (
     League,
     build_inputs,
 )
+from sportstradamus.simulation.football.priors import fit_pulls
 from sportstradamus.simulation.football.tables import compile_tables
 from sportstradamus.simulation.inputs import Game
-from sportstradamus.simulation.run import SEED
-from sportstradamus.stats import nfl
+from sportstradamus.simulation.run import SEED, simulate_game
+from sportstradamus.stats import nfl, weather_features
 from sportstradamus.stats.weather_features import WEATHER_COLUMNS
 from tests.golden.simulation_plays import (
     UNLISTED,
@@ -280,6 +285,90 @@ def test_a_league_as_of_a_day_holds_the_games_before_it_alone(history):
     assert then.history.names is league.history.names
     # The league it was cut from keeps every game.
     assert league.history.teams["game_date"].max() == FORTIETH.date
+
+
+# A run the day before the fortieth game, and how often a listed player then plays.
+RUN = FORTIETH.date - pd.Timedelta(hours=6)
+PLAY_SHARE = {
+    "listed": {"Questionable": 0.7, "Doubtful": 0.02},
+    "unlisted": [0.9, 0.3, 0.1, 0.05, 0.02],
+    "last_game": [0.9] * TIERS,
+    "promoted": {"unlisted": [0.95, 0.6, 0.5, 0.3, 0.2], "last_game": [0.95] * TIERS},
+}
+WEATHER_PULLS = {"level": 0.01, "gale": -0.02, "wet": -0.1, "frost": -0.3}
+
+
+@pytest.fixture(scope="module")
+def fitted_league(fitted, history):
+    found = baselines(history)
+    pulls = fit_pulls(history, found, since=game_date(10))
+    rates = (
+        found
+        | pulls
+        | {
+            "home_edge": 0.05,
+            "form_sd": pregame.FORM_START,
+            "pass_lean_sd": pregame.PASS_LEAN_START,
+        }
+    )
+    return League(history, compile_tables(fitted), rates)
+
+
+@pytest.fixture
+def captures(tmp_path, monkeypatch, fitted_league):
+    """Three captured reports, the middle one the newest a run at ``RUN`` reads."""
+    monkeypatch.setattr(run_inputs, "INJURY_CAPTURE_DIR", tmp_path)
+    # The report's own code for the away team.
+    monkeypatch.setitem(usage.TEAM_CODES, "AWAY", "AWY")
+    for hours, rows in (
+        (-30, [("AWAY", "AWY TE", "Out")]),
+        (
+            -2,
+            [
+                ("AWAY", "Awy Wr Jr.", "Out"),
+                ("HOM", "AWY RB", "Out"),
+                ("HOM", "HOM TE", "Doubtful"),
+            ],
+        ),
+        (3, [("AWAY", "AWY RB", "Out")]),
+    ):
+        report = pd.DataFrame(rows, columns=["team", "name", "status"])
+        write_capture_parquet(report, tmp_path / "NFL", RUN + pd.Timedelta(hours=hours))
+    monkeypatch.setattr(weather_features, "WEATHER_CAPTURE_DIR", tmp_path / "weather")
+    # A storm the run could read, then a fair day forecast only after it.
+    for hours, wind, rain in ((-30, 4.0, 0.0), (-2, 21.0, 2.5), (3, 4.0, 0.0)):
+        polled_at = RUN + pd.Timedelta(hours=hours)
+        hour = pd.DataFrame(
+            {
+                "polled_at": polled_at,
+                "game_id": FORTIETH.game_id,
+                "roof": "open",
+                "kickoff": FORTIETH.date + pd.Timedelta(hours=18),
+                "wind_speed_10m": wind,
+                "temperature_2m": 50.0,
+                "precipitation": rain,
+                "snowfall": 0.0,
+            },
+            index=[0],
+        )
+        typed = hour.reindex(columns=list(CAPTURE_DTYPES)).astype(CAPTURE_DTYPES)
+        write_capture_parquet(typed, tmp_path / "weather" / "NFL", polled_at)
+    table = fitted_league.rates | {"play_share": PLAY_SHARE, "weather": WEATHER_PULLS}
+    return League(fitted_league.history, fitted_league.tables, table)
+
+
+@pytest.mark.slow
+def test_live_inputs_seat_each_player_by_the_report_of_his_own_team_as_of_the_run(captures):
+    built = live.inputs(captures, FORTIETH, RUN)
+    chance = dict(zip(built.players, built.play_chance, strict=False))
+
+    # The receiver is out under the report's code for his team and its spelling of his name.
+    assert chance["AWY WR"] == 0
+    # The back is named by the other team's report alone, and by his own only after the run.
+    assert chance["AWY RB"] == 0.9
+    assert chance["AWY TE"] == 0.9
+    assert chance["HOM TE"] == PLAY_SHARE["listed"]["Doubtful"]
+    assert built.players[built.quarterbacks[0][0]] == "AWY QB2"
 
 
 GAMES = 12
@@ -608,6 +697,97 @@ def test_the_official_reports_carry_the_historys_team_codes_and_player_ids(monke
         "player id": ["00-1", "00-2"],
         "status": ["Out", None],
     }
+
+
+@pytest.fixture
+def short_walk(nflverse, monkeypatch):
+    """The walk cut to its wiring: a season's last two games at a few simulated games each.
+
+    Returns:
+        The seasons whose play-by-play was asked for, in order.
+    """
+    monkeypatch.setattr(usage, "FIRST_SEASON", 2025)
+    monkeypatch.setattr(walk, "PLAY_SEASONS", 1)
+    monkeypatch.setattr(league, "BOOK_FIT_GAMES", 2)
+    monkeypatch.setattr(fit, "KICKOFF_MIN_ROWS", 100)
+    monkeypatch.setattr(anchor, "PILOT_SIMS", 100)
+    # A dozen random games part home from away by more than any pilot can be read at.
+    monkeypatch.setattr(anchor, "fit_edge", lambda pilots, gap: 0.0)
+    monkeypatch.setattr(
+        validate, "simulate_game", lambda *args, **_: simulate_game(*args, n_sims=200)
+    )
+    posted = pd.DataFrame(
+        {
+            "Date": f"{LAST.date:%Y-%m-%d}",
+            "Player": ["HOM WR", "nobody listed"],
+            "market": "receiving yards",
+            "Line": 40.5,
+            "Result": 55.0,
+            "Odds": 0.5,
+        }
+    )
+    monkeypatch.setattr(gates, "posted_lines", lambda league, markets, since: posted)
+    usage.update(2026)
+    return nflverse
+
+
+@pytest.mark.slow
+def test_the_walk_replays_a_season_on_a_table_fitted_on_the_seasons_before_it(
+    short_walk, monkeypatch
+):
+    played = []
+
+    def in_weather(inputs, forecasts, game_id, pulls):
+        played.append((forecasts, game_id, pulls))
+        return weather.in_weather(inputs, forecasts, game_id, pulls)
+
+    monkeypatch.setattr(walk, "in_weather", in_weather)
+
+    frames = walk.walk(game_date(GAMES - 2), LAST.date, gamelog())
+
+    # Each game is played in its own forecast, under pulls fitted on the season before alone.
+    assert [(held is FORECASTS, game_id) for held, game_id, _ in played] == [
+        (True, "g10"),
+        (True, "g11"),
+    ]
+    teams = load_history(*usage.read_store(), gamelog()).teams
+    earlier = weather.fit(teams[teams["season"] < 2026], FORECASTS)
+    assert earlier != pytest.approx(weather.fit(teams, FORECASTS))
+    assert all(pulls == pytest.approx(earlier) for _, _, pulls in played)
+
+    # The store read both seasons; the play tables then read 2025 alone.
+    assert short_walk == [2025, 2026, 2025]
+    assert set(frames) == {"lines", "players", "posted", "games", "teams"}
+    assert frames["games"]["game_id"].tolist() == ["g10", "g10", "g11", "g11"]
+    assert frames["games"]["book"].tolist() == [21.0, 24.0] * 2
+    (line,) = frames["posted"].to_dict("records")
+    assert line["Player"] == "HOM WR" and line["game_id"] == "g11" and 0 < line["P"] < 1
+    receiver = frames["players"][frames["players"]["Player"] == "HOM WR"]
+    assert set(receiver["market"]) == set(walk.ALL_MARKETS["NFL"])
+    assert receiver["MeanYr"].notna().all()
+
+
+def test_a_stored_game_reads_back_as_what_happened_and_one_not_yet_stored_as_nothing(
+    nflverse, monkeypatch
+):
+    monkeypatch.setattr(usage, "FIRST_SEASON", 2026)
+    usage.update(2026)
+    periodlog, period_scores, _ = usage.read_store()
+    loaded = SimpleNamespace(history=load_history(*usage.read_store(), gamelog()))
+
+    past = walk.played(
+        loaded, LAST, ("HOM WR", "AWY RB", "nobody stored", "AWY other", "HOM other")
+    )
+
+    last = period_scores[period_scores["game_id"] == LAST.game_id]
+    points = last.groupby("team")["points"].sum()
+    assert past.score.tolist() == [points["AWY"], points["HOM"]] and past.score.sum() > 0
+    assert (past.first_score <= past.score).all()
+    targets = periodlog[periodlog["game_id"] == LAST.game_id].groupby("player id")["targets"].sum()
+    assert past.box[0, plays.STATS.index("targets")] == targets["HOM-WR"] > 0
+    assert past.appeared.tolist() == [True, True, False, False, False]
+    assert past.book is None and past.offers.empty
+    assert walk.played(loaded, replace(LAST, game_id="not played yet"), ("HOM WR",)) is None
 
 
 # A game in the open air on a fair day, forecast the day before.

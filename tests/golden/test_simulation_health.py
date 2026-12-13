@@ -222,6 +222,43 @@ def test_current_offers_without_a_sim_prob_are_a_watch(subtests):
             assert row["status"] == status and row["n"] == offers
 
 
+@pytest.mark.parametrize(
+    ("games", "weather", "status"),
+    [
+        (["2026-11-15 0", "2026-12-06 0"], [True, False], "ok"),
+        (["2026-11-14 0", "2026-12-06 0"], [True, False], "watch"),
+        (["2026-12-06 0"], [False], "watch"),
+        ([], [], "waiting"),
+    ],
+    ids=["three-weeks", "over", "none-held", "nothing-stored"],
+)
+def test_a_weather_history_far_behind_the_period_store_is_a_watch(games, weather, status):
+    row = judged(found(stored=stored(games, weather)), "weather history")
+
+    assert row["status"] == status
+
+
+def test_a_setting_that_came_to_rest_at_an_end_of_its_range_is_flagged_as_it_stays():
+    held = refits(
+        ("home_edge", "", [False, True]),
+        ("book_weight", "", [False, True, True, True]),
+        ("prior", "WR", [True, True, True]),
+        ("prior", "RB", [True, False]),
+        ("half_life", "team", [False, True, True]),
+    )
+
+    rows = found(fits=held).query("check == 'settings at a range end'")
+
+    assert dict(zip(rows["scope"], rows["status"], strict=True)) == {
+        "book_weight": "developer",
+        "half_life team": "watch",
+        "home_edge": "watch",
+    }
+    assert judged(rows, "settings at a range end", "book_weight")["value"] == 3
+    unrecorded = found(fits=held.iloc[:0])
+    assert judged(unrecorded, "settings at a range end")["status"] == "waiting"
+
+
 @pytest.fixture
 def season(tmp_path, monkeypatch):
     """The made-up league with a table, a store, current offers and a report, files on

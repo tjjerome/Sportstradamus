@@ -617,6 +617,33 @@ def test_a_scored_row_reads_the_simulated_games_as_a_count_of_them_does():
         assert below < 0.25 <= below + weight[drawn == row["SUM_Q25"]].sum()
 
 
+def test_posted_lines_are_the_priced_rows_since_a_date_with_the_books_chance_of_the_under(
+    tmp_path, monkeypatch
+):
+    matrix = pd.DataFrame(
+        {
+            "Date": ["2026-09-06T00:00:00"] + ["2026-09-13T00:00:00"] * 3,
+            "Player": ["early", "posted", "app", "stand-in"],
+            "Line": [50.5, 60.5, 70.5, 80.5],
+            "Odds": [0.5, 0.6, 0.45, 0.5],
+            "Result": [40.0, 70.0, 80.0, 90.0],
+            "QuoteAuthenticity": ["authentic", "authentic", "pickem", "synthetic"],
+            "QuoteSource": "book",
+            "MeanYr": 55.0,
+            "a feature": 1.0,
+        }
+    )
+    matrix.to_parquet(tmp_path / "NFL_rushing-yards.parquet")
+    monkeypatch.setattr(gates, "MATRIX_DIR", tmp_path)
+
+    lines = gates.posted_lines("NFL", ["rushing yards"], pd.Timestamp("2026-09-10"))
+
+    assert lines["Player"].tolist() == ["posted", "app"]
+    assert lines["Odds"].tolist() == pytest.approx([0.4, 0.55])
+    assert lines["Date"].tolist() == ["2026-09-13"] * 2
+    assert (lines["market"] == "rushing yards").all() and "a feature" not in lines
+
+
 def test_a_summary_row_holds_a_groups_plain_errors_and_the_scorecards_gates():
     rng = np.random.default_rng(5)
     days, players = 60, 12
