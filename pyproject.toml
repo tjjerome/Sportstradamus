@@ -249,7 +249,8 @@ markers = [
     "slow: a test over ~1 s. Skipped by the default run; `scripts/check.sh --full` and CI run it with `pytest -m slow`.",
 ]
 # The default run is the fast gate (scripts/check.sh): every test outside these three
-# markers, across all cores. tests/conftest.py marks integration/ and diagnostics/ by
-# directory. The integration suite rewrites shared config files, so it runs serially:
+# markers, on up to 8 workers: each worker pays ~6 s of imports and collection, so 16
+# ran slower than 8 on the dev box. tests/conftest.py marks integration/ and diagnostics/
+# by directory. The integration suite rewrites shared config files, so it runs serially:
 # `pytest -m integration -n0`.
-addopts = "-m 'not integration and not diagnostics and not slow' -n auto --durations=5"
+addopts = "-m 'not integration and not diagnostics and not slow' -n auto --maxprocesses=8 --durations=5"

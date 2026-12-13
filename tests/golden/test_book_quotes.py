@@ -195,6 +195,7 @@ def test_fantasy_market_never_serves_combo_fallback(archive, monkeypatch):
 
     assert records == []
 
+
 def test_component_sum_beside_a_fitted_double_poisson_quote_serves_both(archive, monkeypatch):
     """A component sum has no fitted dispersion; batched with a quote that has one, both serve.
 
