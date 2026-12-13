@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pandas as pd
+import pytest
 from click.testing import CliRunner
 
 from sportstradamus.nightly import LIVE_METRICS_COLUMNS
@@ -53,6 +54,7 @@ def _build_history(span_days: int = 100, n_per_cell: int = 8) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+@pytest.mark.slow
 def test_backfill_walks_window_endpoints(monkeypatch, tmp_path):
     history = _build_history(span_days=60, n_per_cell=10)
     monkeypatch.setattr(
@@ -73,6 +75,7 @@ def test_backfill_walks_window_endpoints(monkeypatch, tmp_path):
         assert set(ep_rows["window_days"].unique()) == {7, 30}
 
 
+@pytest.mark.slow
 def test_backfill_idempotent_rerun_dedupes_on_key(monkeypatch, tmp_path):
     history = _build_history(span_days=40, n_per_cell=8)
     monkeypatch.setattr(

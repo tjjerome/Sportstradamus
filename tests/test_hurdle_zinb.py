@@ -8,6 +8,7 @@ import pickle
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from sportstradamus.training.pipeline import DETERMINISTIC_SEED
 
@@ -33,6 +34,7 @@ def _data(n: int = 4000, seed: int = 0) -> tuple[pd.DataFrame, np.ndarray]:
     return X, y
 
 
+@pytest.mark.slow
 def test_hurdle_predict_returns_zinb_param_columns() -> None:
     """predict() must return exactly ['total_count', 'probs', 'gate'] with correct length."""
     from sportstradamus.hurdle import HurdleZINB
@@ -46,6 +48,7 @@ def test_hurdle_predict_returns_zinb_param_columns() -> None:
     assert len(pp) == len(X)
 
 
+@pytest.mark.slow
 def test_hurdle_gate_recovers_true_zero_rate() -> None:
     """Derived-π gate must reconstruct P(Y=0) ≈ 0.35.
 
@@ -77,6 +80,7 @@ def test_hurdle_gate_recovers_true_zero_rate() -> None:
     assert gate.mean() > 0.20, f"gate.mean()={gate.mean():.3f} unexpectedly low"
 
 
+@pytest.mark.slow
 def test_hurdle_pickle_roundtrip() -> None:
     """Pickle → unpickle must produce identical predict() output."""
     from sportstradamus.hurdle import HurdleZINB
@@ -93,6 +97,7 @@ def test_hurdle_pickle_roundtrip() -> None:
     pd.testing.assert_frame_equal(before, after)
 
 
+@pytest.mark.slow
 def test_hurdle_deterministic_under_seed() -> None:
     """Two independent HurdleZINB().fit(..., seed=DETERMINISTIC_SEED) must produce identical predictions."""
     from sportstradamus.hurdle import HurdleZINB

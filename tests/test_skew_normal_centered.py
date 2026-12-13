@@ -97,6 +97,7 @@ def test_autograd_through_inversion():
             assert torch.isfinite(p.grad).all()
 
 
+@pytest.mark.slow
 def test_wrapper_contract_and_predict_reemits_direct_params():
     lgb = pytest.importorskip("lightgbm")
     from lightgbmlss.model import LightGBMLSS

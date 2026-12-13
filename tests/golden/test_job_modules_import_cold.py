@@ -9,6 +9,9 @@ import sys
 
 import pytest
 
+# A fresh interpreter per module costs 2-8 s each.
+pytestmark = pytest.mark.slow
+
 
 @pytest.mark.parametrize(
     "module",

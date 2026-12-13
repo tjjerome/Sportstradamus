@@ -124,6 +124,7 @@ def test_l2_rows_drop_pickem_rows_of_lopsided_cells():
     assert len(rr.l2_rows(_offline(2, "pickem", 0.55))) == 40
 
 
+@pytest.mark.slow
 def test_l2_flag_needs_the_floors_and_reads_the_gap_form():
     legs = rr.LIVE_MIN_LEGS
     live = pd.DataFrame(

@@ -69,6 +69,7 @@ def _replay(tmp_path, history: pd.DataFrame, *flags: str):
     return result, tmp_path / "out"
 
 
+@pytest.mark.slow
 def test_play_replay_scores_the_window_and_writes_both_tables(tmp_path):
     history = tmp_path / "history.parquet"
     pd.DataFrame(
@@ -109,6 +110,7 @@ def test_play_replay_scores_the_window_and_writes_both_tables(tmp_path):
     assert "NFL" in result.output
 
 
+@pytest.mark.slow
 def test_a_history_copy_older_than_the_level_is_read_with_its_rows_as_players(
     tmp_path, monkeypatch
 ):
@@ -130,6 +132,7 @@ def test_a_history_copy_older_than_the_level_is_read_with_its_rows_as_players(
     assert settled[0]["Market Level"].tolist() == ["player"]
 
 
+@pytest.mark.slow
 def test_walk_forward_scores_the_walked_dates_and_prints_the_fit_check(tmp_path):
     train = [_OFFER | {"Date": f"2026-10-{day}"} for day in range(10, 24)]
     # Both picks hit on the 24th and miss on the 25th.
@@ -181,6 +184,7 @@ def test_walk_forward_scores_the_walked_dates_and_prints_the_fit_check(tmp_path)
     assert "ev_pick minus model_edge, return a leg: -0.050 [-0.100, +0.000]" in result.output
 
 
+@pytest.mark.slow
 def test_the_fit_check_marks_by_the_lower_bound_and_prints_the_gain_scaled(tmp_path, monkeypatch):
     # Three Sleeper picks at 2.0 a side, which the app prices at one half; the model took each
     # Over and it hit. The walk is stood in for, to set what the fit said of each.
@@ -200,6 +204,7 @@ def test_the_fit_check_marks_by_the_lower_bound_and_prints_the_gain_scaled(tmp_p
     assert "+1823.2" in result.output
 
 
+@pytest.mark.slow
 def test_a_play_added_to_the_registry_moves_no_other_tables_bounds(tmp_path, monkeypatch):
     # Entries on eight dates, each at its own payout and missed on the odd ones, so a bound
     # depends on the dates drawn.

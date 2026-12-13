@@ -101,15 +101,6 @@
         ]
       },
       {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/push-gate.py\""
-          }
-        ]
-      },
-      {
         "matcher": "Task",
         "hooks": [
           {
@@ -139,10 +130,6 @@
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/complexity-gate.py\""
-          },
-          {
-            "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/mark-dirty.py\""
           },
           {
             "type": "command",

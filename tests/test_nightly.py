@@ -406,6 +406,7 @@ def test_precompute_realized_by_side_writes_parquet(tmp_path, monkeypatch):
     assert not ledger.empty
 
 
+@pytest.mark.slow
 def test_precompute_play_record_writes_the_money_table(tmp_path, monkeypatch):
     path = tmp_path / "play_record.parquet"
     monkeypatch.setattr(nightly, "PLAY_RECORD_PATH", path)
@@ -448,6 +449,7 @@ def _even_pick_history(now: datetime) -> pd.DataFrame:
     )
 
 
+@pytest.mark.slow
 @pytest.mark.usefixtures("blank_consensus")
 def test_precompute_live_fit_stamps_history_then_writes_the_fit_table(tmp_path, monkeypatch):
     path = tmp_path / "live_fit.parquet"
@@ -470,6 +472,7 @@ def test_precompute_live_fit_stamps_history_then_writes_the_fit_table(tmp_path, 
     assert table["w_model_change"].isna().all()
 
 
+@pytest.mark.slow
 @pytest.mark.usefixtures("blank_consensus")
 def test_precompute_live_fit_fills_the_simulations_price_over_the_fits_window(
     tmp_path, monkeypatch
@@ -497,6 +500,7 @@ def test_precompute_live_fit_fills_the_simulations_price_over_the_fits_window(
     assert stamped["Sim Prob"].eq(0.6).all()
 
 
+@pytest.mark.slow
 @pytest.mark.usefixtures("blank_consensus")
 def test_precompute_live_fit_fits_the_registered_model_changes(tmp_path, monkeypatch):
     path = tmp_path / "live_fit.parquet"
@@ -514,6 +518,7 @@ def test_precompute_live_fit_fits_the_registered_model_changes(tmp_path, monkeyp
     assert earned[["NFL", "WNBA"]].isna().all()
 
 
+@pytest.mark.slow
 @pytest.mark.usefixtures("blank_consensus")
 def test_precompute_live_fit_hands_back_the_settled_window_it_fitted_on(tmp_path, monkeypatch):
     path = tmp_path / "live_fit.parquet"
@@ -560,6 +565,7 @@ def _priced_window(n_dates: int = 8) -> pd.DataFrame:
     )
 
 
+@pytest.mark.slow
 def test_precompute_pillar_scores_writes_the_scorecard_and_its_calibration(tmp_path, monkeypatch):
     scores_path = tmp_path / "pillar_scores.parquet"
     bins_path = tmp_path / "pillar_calibration.parquet"

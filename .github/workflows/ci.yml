@@ -32,23 +32,14 @@ jobs:
           cp tests/ci_fixtures/data/*.json src/sportstradamus/data/config/
           cp tests/ci_fixtures/creds/keys.json src/sportstradamus/creds/keys.json
 
-      - name: Lint (ruff check)
-        run: poetry run ruff check src/ tests/
+      - name: Quality gate (scripts/check.sh --full)
+        # Lint, format, the fast and slow tests, integration in fake mode (stubbed
+        # APIs; live calls need SPORTSTRADAMUS_INTEGRATION_REAL_APIS=1, which CI never
+        # sets) and the duplicate-code check.
+        run: scripts/check.sh --full
 
-      - name: Format check (ruff format)
-        run: poetry run ruff format --check src/ tests/
-
-      - name: Tests (behavioral + golden)
-        # Default addopts exclude the integration and diagnostics markers and
-        # parallelize via pytest-xdist.
-        run: poetry run pytest
-
-      - name: Integration smoke test
-        # Fake mode (default): odds API, nba_api and scrapers are all
-        # stubbed/canned. Live network calls only fire when
-        # SPORTSTRADAMUS_INTEGRATION_REAL_APIS=1, which CI never sets.
-        # -n0: the integration suite is not xdist-safe (shared stat_meta.json fixture).
-        run: poetry run pytest tests/integration/ -m integration -n0 -v
+      - name: Diagnostics (dev-only research and sweep tooling)
+        run: poetry run pytest -m diagnostics
 
       - name: Type check (mypy, advisory)
         # Does not gate merges; surfaces warnings only.
