@@ -43,8 +43,8 @@ from sportstradamus.prediction.stories.why import attach_offer_why
 from sportstradamus.strategies import _ledger_cross_game, ledger
 from sportstradamus.strategies.underdog_pickem import RecommendedEntry
 from tests.golden.test_correlation_helpers import _mlb_legs, _mlb_stats, _stats_for
-from tests.golden.test_ledger_cross_game import DATE as SLATE
-from tests.golden.test_ledger_cross_game import _offer_row
+from tests.golden.test_ledger import DATE as SLATE
+from tests.golden.test_ledger import _offer_row
 
 # The game's player legs: (player, team, market, line, listed position, fitted chance).
 _PLAYERS = [
