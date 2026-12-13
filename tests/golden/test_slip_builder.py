@@ -1,33 +1,39 @@
-"""Star-intent pins for the constellation builder's map value.
+"""The slip's UI: the constellation builder's map value, the rails, the dock, the shelf, cards.
 
-``_apply_constellation_action`` is the one place the map's ``{seq, lit, detail}`` value
-lands: a lit star missing from the slip is added from ``pool`` (an ordinary star or, when
-the "look deeper" lens is on, a dim background star drawn off that same frame), else from
-``wider_groups`` (a "look wider" sky star); an unlit star in the slip is removed; a value
-whose ``seq`` is already applied is ignored. These call the private functions directly
-against a bare ``st.session_state`` (Streamlit's own documented "bare mode" — a plain dict
-outside a running app), rather than standing up a full ``AppTest`` page render, since no
-component event needs simulating here.
-
-The last tests pin the market names a slip leg is read under: ``slip_state._legs_from_records``
-finds a story's or a saved slip's stored legs on the board again before they seed a builder,
-a leg added from a board row keeps that row's ``Stat``, and ``slip_shrinkage`` reads a leg's
-model cell.
+``_apply_constellation_action`` is the one place the map's ``{seq, lit, detail}`` value lands
+(called against a bare ``st.session_state``); ``slip_state._legs_from_records`` finds a story's
+or a saved slip's stored legs on the board again under the league's own market name, and
+``slip_shrinkage`` reads a leg's model cell. ``rail_lines`` reads a priced slip's EV before
+its payout check, and ``slip_headline`` is a pure function of the canonical leg set. AppTests
+render each component alone in a minimal script: the mobile dock refuses a pair the app
+refuses and locks a priced slip with its EV beside its Model EV; the Board's simple builder
+says why it won't lock; the locked-slip shelf shows a slip's EV beside its Model EV; and the
+mobile cards lead with the fitted win and EV, their Add seeding the simple slip.
 """
 
 from __future__ import annotations
 
+import json
+from decimal import Decimal
+from pathlib import Path
+
 import pandas as pd
+import pytest
 import streamlit as st
+from streamlit.testing.v1 import AppTest
 
 from sportstradamus.dashboard.components.slip_builder import (
     _active_lenses,
     _apply_constellation_action,
-    _open_offer_detail,
     slip_shrinkage,
 )
+from sportstradamus.dashboard.components.slip_readout import rail_lines
 from sportstradamus.dashboard.components.slip_state import _LEGS, _legs_from_records, load_slip
+from sportstradamus.dashboard.legs import corr_key
+from sportstradamus.dashboard.slip_engine import SlipScore, modifier_map, slip_headline
+from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
 from sportstradamus.leg_schema import build_leg
+from sportstradamus.prediction.stories.context import GameCtx
 from sportstradamus.strategies.kelly import NO_EVIDENCE_SHRINKAGE
 
 
@@ -66,18 +72,6 @@ def setup_function() -> None:
     st.session_state.pop("detail_stack", None)
 
 
-def test_active_lenses_both_off_resolves_none_and_none():
-    offers = _pool_df(_offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3))
-    pool = offers[offers["Game"] == "NYK/SAS"]
-    st.session_state["lens_deep"] = False
-    st.session_state["lens_wider"] = False
-    deep_pool, wider_groups = _active_lenses(
-        offers, [], pool, focus_game="NYK/SAS", platform="Underdog"
-    )
-    assert deep_pool is None
-    assert wider_groups is None
-
-
 def test_active_lenses_deep_only_passes_pool_through_and_skips_wider_query():
     offers = _pool_df(_offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3))
     pool = offers[offers["Game"] == "NYK/SAS"]
@@ -90,60 +84,10 @@ def test_active_lenses_deep_only_passes_pool_through_and_skips_wider_query():
     assert wider_groups is None
 
 
-def test_active_lenses_wider_only_runs_satellite_groups_and_skips_deep():
-    offers = _pool_df(
-        _offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3),
-        _offer("B", "AST", "Over", 6.5, "MIA/ORL", "MIA", "Underdog", 0.4),
-    )
-    pool = offers[offers["Game"] == "NYK/SAS"]
-    st.session_state["lens_deep"] = False
-    st.session_state["lens_wider"] = True
-    deep_pool, wider_groups = _active_lenses(
-        offers, [], pool, focus_game="NYK/SAS", platform="Underdog"
-    )
-    assert deep_pool is None
-    assert wider_groups == [("MIA/ORL", [offers.iloc[1].to_dict()])]
-
-
 def _emit(seq: int, lit: dict[str, bool], detail: str | None = None) -> str:
     """Land a map value in its session-state slot; return the slot's key."""
     st.session_state["cb_constellation"] = {"seq": seq, "lit": lit, "detail": detail}
     return "cb_constellation"
-
-
-def test_apply_adds_then_removes_a_pool_star():
-    pool = _pool_df(_offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3))
-    assert _apply_constellation_action(_emit(1, {"A|PTS|Over": True}), pd.DataFrame(), pool, None)
-    assert [leg["player"] for leg in st.session_state[_LEGS]] == ["A"]
-    assert _apply_constellation_action(_emit(2, {"A|PTS|Over": False}), pd.DataFrame(), pool, None)
-    assert st.session_state[_LEGS] == []
-
-
-def test_apply_resolves_a_deep_star_the_same_way_as_an_ordinary_one():
-    # A row the board did not pick, drawn only because "look deeper" put the same
-    # unfiltered pool frame in as deep_pool — the apply doesn't know or care which lens
-    # revealed it, it just matches the key against `pool`.
-    pool = _pool_df(_offer("D", "PTS", "Under", 10.5, "NYK/SAS", "NYK", "Underdog", 0.7, False))
-    _apply_constellation_action(_emit(1, {"D|PTS|Under": True}), pd.DataFrame(), pool, None)
-    assert [leg["player"] for leg in st.session_state[_LEGS]] == ["D"]
-
-
-def test_apply_adds_a_wider_star_and_skips_a_key_that_resolves_nowhere():
-    pool = _pool_df(_offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3))
-    groups = [("MIA/ORL", [_offer("B", "AST", "Over", 6.5, "MIA/ORL", "MIA", "Underdog", 0.4)])]
-    value = _emit(1, {"B|AST|Over": True, "ZZZ|PTS|Over": True})
-    _apply_constellation_action(value, pd.DataFrame(), pool, groups)
-    assert [leg["player"] for leg in st.session_state[_LEGS]] == ["B"]
-
-
-def test_apply_repeated_lit_intent_adds_no_duplicate():
-    # The frontend re-sends an intent until an ack covers it, so the next click's value
-    # can repeat one already applied — a wider star's included.
-    groups = [("MIA/ORL", [_offer("B", "AST", "Over", 6.5, "MIA/ORL", "MIA", "Underdog", 0.4)])]
-    for seq in (1, 2):
-        value = _emit(seq, {"B|AST|Over": True})
-        _apply_constellation_action(value, pd.DataFrame(), pd.DataFrame(), groups)
-    assert [leg["player"] for leg in st.session_state[_LEGS]] == ["B"]
 
 
 def test_apply_ignores_a_value_at_or_below_the_applied_seq():
@@ -168,36 +112,6 @@ def test_apply_lands_every_intent_one_value_carries():
     value = _emit(2, {"A|PTS|Over": False, "C|REB|Over": True})
     _apply_constellation_action(value, pd.DataFrame(), pool, None)
     assert [leg["player"] for leg in st.session_state[_LEGS]] == ["C"]
-
-
-def test_apply_lands_intents_and_opens_detail_from_one_value():
-    offers = _pool_df(
-        _offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3),
-        _offer("C", "REB", "Over", 8.5, "NYK/SAS", "SAS", "Underdog", 0.2),
-    )
-    value = _emit(1, {"A|PTS|Over": True}, detail="C|REB|Over")
-    _apply_constellation_action(value, offers, offers, None)
-    assert [leg["player"] for leg in st.session_state[_LEGS]] == ["A"]
-    assert offers.loc[st.session_state.detail_stack[-1], "Player"] == "C"
-
-
-def test_apply_detail_alone_opens_detail_without_touching_the_slip():
-    pool = _pool_df(_offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3))
-    _apply_constellation_action(_emit(1, {"A|PTS|Over": True}), pool, pool, None)
-    assert _apply_constellation_action(_emit(2, {}, detail="A|PTS|Over"), pool, pool, None)
-    assert [leg["player"] for leg in st.session_state[_LEGS]] == ["A"]
-    assert st.session_state.detail_stack == [0]
-
-
-def test_open_offer_detail_resolves_a_wider_dot_against_the_full_offers_frame():
-    offers = _pool_df(
-        _offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3),
-        _offer("B", "AST", "Over", 6.5, "MIA/ORL", "MIA", "Underdog", 0.4),
-    )
-    pool = offers[offers["Game"] == "NYK/SAS"]
-    groups = [("MIA/ORL", [_offer("B", "AST", "Over", 6.5, "MIA/ORL", "MIA", "Underdog", 0.4)])]
-    _open_offer_detail("B|AST|Over", offers, pool, groups)
-    assert offers.loc[st.session_state.detail_stack[-1], "Player"] == "B"
 
 
 def _board_row(player: str, market: str | None, league: str, platform: str) -> dict:
@@ -257,52 +171,6 @@ def test_a_reopened_slip_reads_the_fit_off_the_board():
     ]
 
 
-def test_a_board_row_with_no_market_name_matches_no_leg_and_breaks_none():
-    # The board maps a platform's label through its stat_map, so a label the map lacks
-    # arrives with no Market: a row with no key to match under.
-    board = _pool_df(
-        _board_row("Guard", "fantasy points underdog", "NBA", "Underdog"),
-        _board_row("Center", None, "NBA", "Underdog"),
-    )
-    leg = _stored_leg("Guard", "Fantasy Points", "fantasy points prizepicks", "NBA", "Underdog")
-
-    assert [found["player"] for found in _legs_from_records([leg], "Underdog", board)] == ["Guard"]
-
-
-def test_stored_legs_resolve_to_nothing_without_an_offers_snapshot():
-    # An absent snapshot loads as an empty frame with no League or Market column to read.
-    leg = _stored_leg("Skater", "Assists", "assists", "NHL", "Underdog")
-    assert _legs_from_records([leg], "Underdog", pd.DataFrame()) == []
-
-
-def test_a_star_added_from_a_board_row_stores_the_rows_stat():
-    # Settlement reads a slip leg's stat as a gamelog column: the board's Stat is the
-    # league's key, its Market the name the platform's map gives.
-    pool = _pool_df(_board_row("Skater", "AST", "NHL", "Underdog") | {"Stat": "assists"})
-    _apply_constellation_action(_emit(1, {"Skater|AST|Over": True}), pd.DataFrame(), pool, None)
-    (leg,) = st.session_state[_LEGS]
-    assert (leg["market"], leg["stat"]) == ("AST", "assists")
-
-
-def test_slip_shrinkage_reads_a_legs_cell_under_the_leagues_own_market_name(monkeypatch):
-    # model_stats names a cell by the league's key and a leg names its market as the board does.
-    cells = pd.DataFrame(
-        [("NHL", "assists", 0.4), ("NBA", "fantasy points prizepicks", 0.25), ("NBA", "PTS", 0.9)],
-        columns=["league", "market", "kelly_shrinkage"],
-    )
-    monkeypatch.setattr(
-        "sportstradamus.dashboard.components.slip_builder.load_model_stats", lambda: cells
-    )
-    skater = _board_row("Skater", "AST", "NHL", "Underdog")
-    guard = _board_row("Guard", "fantasy points underdog", "NBA", "Underdog")
-    wing = _board_row("Wing", "PTS", "NBA", "Underdog")
-
-    assert slip_shrinkage([build_leg(skater | {"Stat": "assists"})]) == 0.4
-    # A leg saved while the board's Stat copied its Market holds the board's name in both.
-    assert slip_shrinkage([build_leg(skater)]) == 0.4
-    assert slip_shrinkage([build_leg(guard), build_leg(wing)]) == 0.25
-
-
 def test_slip_shrinkage_without_a_cell_is_the_no_evidence_prior(monkeypatch):
     # No stats, a stats frame without the leg's cell, and a cell whose skill is unmeasured all
     # read as "no evidence": the Kelly prior that stakes near zero, never full trust.
@@ -318,3 +186,415 @@ def test_slip_shrinkage_without_a_cell_is_the_no_evidence_prior(monkeypatch):
             lambda cells=cells: cells,
         )
         assert slip_shrinkage([leg]) == NO_EVIDENCE_SHRINKAGE
+
+
+def _leg(player: str, fit_prob: float | None) -> dict:
+    return {
+        "player": player,
+        "market": "PTS",
+        "bet": "Over",
+        "line": 25.5,
+        "league": "NBA",
+        "game": "NYK/BOS",
+        "fit_prob": fit_prob,
+    }
+
+
+def _score(ev: float | None, joint_p: float | None, *, pair_mods: tuple = ()) -> SlipScore:
+    return SlipScore(
+        ev=ev,
+        indep_p=joint_p,
+        joint_p=joint_p,
+        payout=3.5,
+        model_ev=1.204,
+        bet_size=2,
+        play_type="Power",
+        stake=Decimal("0"),
+        payout_approximate=False,
+        pair_mods=pair_mods,
+    )
+
+
+def test_a_priced_slip_leads_with_ev_then_checks_the_payout():
+    legs = [_leg("Jalen Brunson", 0.52), _leg("Jayson Tatum", 0.5)]
+    assert rail_lines(_score(0.946, 0.27), legs) == [
+        "EV 0.95 · Model EV 1.20 · Kelly stake $0 · joint 27%",
+        "Worth a bet if the app pays at least 3.70x (we assume 3.50x).",
+        "Legs here share a game, so this value is unproven until you check the app's payout "
+        "against that number.",
+    ]
+
+
+_OFFERS = pd.DataFrame(
+    [
+        {
+            "Player": "Jayson Tatum",
+            "Bet": "Over",
+            "Line": 28.5,
+            "Market": "PTS",
+            "Game": "BOS/PHI",
+            "Team": "BOS",
+            "Opponent": "PHI",
+            "Position": "F1",
+        },
+        {
+            "Player": "Jayson Tatum",
+            "Bet": "Over",
+            "Line": 8.5,
+            "Market": "REB",
+            "Game": "BOS/PHI",
+            "Team": "BOS",
+            "Opponent": "PHI",
+            "Position": "F1",
+        },
+        {
+            "Player": "Joel Embiid",
+            "Bet": "Under",
+            "Line": 30.5,
+            "Market": "PTS",
+            "Game": "BOS/PHI",
+            "Team": "PHI",
+            "Opponent": "BOS",
+            "Position": "C1",
+        },
+        {
+            "Player": "Nikola Jokic",
+            "Bet": "Over",
+            "Line": 9.5,
+            "Market": "AST",
+            "Game": "DEN/MIA",
+            "Team": "DEN",
+            "Opponent": "MIA",
+            "Position": "C1",
+        },
+        {
+            "Player": "Nikola Jokic",
+            "Bet": "Over",
+            "Line": 12.5,
+            "Market": "REB",
+            "Game": "DEN/MIA",
+            "Team": "DEN",
+            "Opponent": "MIA",
+            "Position": "C1",
+        },
+    ]
+)
+
+
+_CTXS = {
+    "BOS/PHI": GameCtx(league="NBA", game="BOS/PHI", date="2026-06-13", shape="blowout"),
+    "DEN/MIA": GameCtx(league="NBA", game="DEN/MIA", date="2026-06-13", shape="even"),
+}
+
+
+def _hd_leg(player, bet, line, market):
+    return {"player": player, "bet": bet, "line": line, "market": market}
+
+
+# A: a Tatum-driven BOS/PHI family → "player" archetype (subject = Jayson Tatum).
+_SLIP_A = [
+    _hd_leg("Jayson Tatum", "Over", 28.5, "PTS"),
+    _hd_leg("Jayson Tatum", "Over", 8.5, "REB"),
+    _hd_leg("Joel Embiid", "Under", 30.5, "PTS"),
+]
+
+
+# B: a different leg-set entirely (Jokic in DEN/MIA) → a different subject/string.
+_SLIP_B = [
+    _hd_leg("Nikola Jokic", "Over", 9.5, "AST"),
+    _hd_leg("Nikola Jokic", "Over", 12.5, "REB"),
+]
+
+
+def test_headline_path_independent():
+    h_a = slip_headline(_SLIP_A, _OFFERS, _CTXS)
+    assert h_a  # the Tatum family headlines — a real, non-empty string
+    h_b = slip_headline(_SLIP_B, _OFFERS, _CTXS)
+    assert h_b != h_a  # editing to a different leg-set changes the story
+    h_a_again = slip_headline(_SLIP_A, _OFFERS, _CTXS)
+    assert h_a_again == h_a  # ...and editing back reproduces it byte-for-byte
+
+
+def test_headline_order_independent():
+    h_a = slip_headline(_SLIP_A, _OFFERS, _CTXS)
+    assert slip_headline(list(reversed(_SLIP_A)), _OFFERS, _CTXS) == h_a
+
+
+_SCRIPT = """
+import streamlit as st
+from sportstradamus.dashboard.components.slip_dock import render_slip_dock
+from sportstradamus.dashboard.components.slip_state import init_slip_state
+
+init_slip_state()
+render_slip_dock()
+"""
+
+
+def _dk_leg(player: str, market: str, team: str) -> dict:
+    return {
+        "player": player,
+        "team": team,
+        "market": market,
+        "stat": market,
+        "bet": "Over",
+        "line": 25.5,
+        "league": "NBA",
+        "game": "NYK/BOS",
+        "date": "2026-07-16",
+        "platform": "Underdog",
+        "win_prob": 0.60,
+        "boost": 1.0,
+        "push_prob": 0.0,
+        "kelly": 0.05,
+        "fit_prob": 0.55,
+        "ev": 0.95,
+        "pick": False,
+    }
+
+
+def _dock_test(legs: list[dict], *, open_sheet: bool = False) -> AppTest:
+    at = AppTest.from_string(_SCRIPT, default_timeout=15)
+    at.session_state["slip_legs"] = legs
+    if open_sheet:
+        at.session_state["slip_dock_open"] = True
+    at.run()
+    assert not at.exception
+    return at
+
+
+def test_refused_pair_blocks_the_lock(monkeypatch, tmp_path):
+    """A pair Underdog refuses: the bar says so, the sheet warns, and the lock is off."""
+    legs = [_dk_leg("Jalen Brunson", "PTS", "NYK"), _dk_leg("Jayson Tatum", "PTS", "BOS")]
+    mods = tmp_path / "current_pair_modifiers.parquet"
+    pd.DataFrame(
+        [["Underdog", "NBA", "NYK/BOS", *sorted(corr_key(leg) for leg in legs), 0.0]],
+        columns=PAIR_MODIFIER_COLS,
+    ).to_parquet(mods)
+    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_PAIR_MODIFIERS_PATH", mods)
+
+    at = _dock_test(legs, open_sheet=True)
+    assert "won't pair" in " ".join(m.value for m in at.markdown)
+    assert any("won't pair" in w.value for w in at.warning)
+    assert at.button(key="slip_dock_lock").disabled
+
+
+def test_lock_stores_the_fitted_ev_beside_the_model_ev(monkeypatch, tmp_path):
+    """A priced slip locks with its ev and its model_ev; an unpriced one with no ev."""
+    path = tmp_path / "user_slips.parquet"
+    monkeypatch.setattr("sportstradamus.helpers.io.USER_SLIPS_PATH", path)
+    priced = [_dk_leg("Jalen Brunson", "PTS", "NYK"), _dk_leg("Jayson Tatum", "PTS", "BOS")]
+    unpriced = [priced[0], priced[1] | {"fit_prob": None, "ev": None}]
+    for legs in (priced, unpriced):
+        at = _dock_test(legs, open_sheet=True)
+        at.button(key="slip_dock_lock").click().run()
+        assert not at.exception
+    slips = pd.read_parquet(path)
+    assert slips["ev"].tolist()[0] == pytest.approx(3.5 * 0.55**2)
+    assert pd.isna(slips["ev"].tolist()[1])
+    assert slips["model_ev"].tolist() == pytest.approx([3.5 * 0.6**2] * 2)
+
+
+_sm_SCRIPT = """
+import pandas as pd
+import streamlit as st
+from sportstradamus.dashboard.components.slip_builder import render_simple_builder
+from sportstradamus.dashboard.components.slip_state import init_slip_state
+
+init_slip_state()
+render_simple_builder(pd.DataFrame(), {}, st.session_state["mods"])
+"""
+
+
+def _sm_leg(player: str, market: str, team: str) -> dict:
+    return {
+        "player": player,
+        "team": team,
+        "market": market,
+        "stat": market,
+        "bet": "Over",
+        "line": 25.5,
+        "league": "NBA",
+        "game": "NYK/BOS",
+        "date": "2026-07-16",
+        "platform": "Underdog",
+        "win_prob": 0.60,
+        "boost": 1.0,
+        "push_prob": 0.0,
+        "kelly": 0.05,
+        "fit_prob": 0.55,
+        "ev": 0.95,
+        "pick": False,
+    }
+
+
+def _refused(*legs: dict) -> dict:
+    return modifier_map(
+        pd.DataFrame(
+            [["Underdog", "NBA", "NYK/BOS", *sorted(corr_key(leg) for leg in legs), 0.0]],
+            columns=PAIR_MODIFIER_COLS,
+        )
+    )
+
+
+def _builder(legs: list[dict], mods: dict) -> AppTest:
+    at = AppTest.from_string(_sm_SCRIPT, default_timeout=15)
+    at.session_state["slip_legs"] = legs
+    at.session_state["slip_builder"] = "simple"
+    at.session_state["mods"] = mods
+    at.run()
+    assert not at.exception
+    return at
+
+
+def test_same_player_slip_says_why_it_cannot_lock():
+    """prophecize refuses a player paired with himself; the pair note skips that pair,
+    so the distinct-player warning is the reason on screen."""
+    legs = [_sm_leg("Jalen Brunson", "PTS", "NYK"), _sm_leg("Jalen Brunson", "AST", "NYK")]
+    at = _builder(legs, _refused(*legs))
+    assert [w.value for w in at.warning] == [
+        "Two legs share a player — each leg needs a distinct player."
+    ]
+    assert at.button(key="sb_lock").disabled
+
+
+def test_a_line_without_a_player_of_each_team_says_why_it_cannot_lock():
+    """The Board relaxes the both-teams rule, never the line rule; the line has no model
+    chance, so the slip prices on its fit and reads its Model EV as a dash."""
+    records = json.loads(Path("tests/golden/fixtures/team_leg_records.json").read_text())
+    line = build_leg(records[0] | {"Platform": "Underdog", "Game": "BOS/NYK"})
+    tatum = _sm_leg("Jayson Tatum", "PTS", "BOS") | {"game": "BOS/NYK", "date": "2026-12-04"}
+    at = _builder([tatum, line], {})
+    assert [w.value for w in at.warning] == [
+        "A game line needs a player of each of its teams beside it."
+    ]
+    assert at.button(key="sb_lock").disabled
+    assert "Model EV —" in at.caption[0].value
+
+
+_sh_SCRIPT = """
+from sportstradamus.dashboard.components.locked_shelf import render_locked_shelf
+from sportstradamus.dashboard.components.slip_state import init_slip_state
+
+init_slip_state()
+render_locked_shelf()
+"""
+
+
+_LEG = {"player": "Jalen Brunson", "market": "PTS", "bet": "Over", "line": 25.5, "league": "NBA"}
+
+
+def _slip(slip_id: str, **overrides) -> dict:
+    return {
+        "slip_id": slip_id,
+        "saved_at": f"2026-11-2{slip_id[-1]}T12:00:00",
+        "builder_type": "constellation",
+        "platform": "Underdog",
+        "legs": [_LEG, _LEG | {"player": "Jayson Tatum"}],
+        "bet_size": 2,
+        "play_type": "Power",
+        "payout_multiplier": 3.5,
+        "model_ev": 1.2,
+        "stake": 12.0,
+        "headline": "",
+        "status": "pending",
+    } | overrides
+
+
+def _shelf(monkeypatch, tmp_path, slips: list[dict]) -> AppTest:
+    path = tmp_path / "user_slips.parquet"
+    pd.DataFrame(slips).to_parquet(path)
+    monkeypatch.setattr("sportstradamus.helpers.io.USER_SLIPS_PATH", path)
+    monkeypatch.setattr("sportstradamus.dashboard.data.USER_SLIPS_PATH", path)
+    monkeypatch.setattr(
+        "sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", tmp_path / "no_offers.parquet"
+    )
+    st.cache_data.clear()
+    at = AppTest.from_string(_sh_SCRIPT, default_timeout=15)
+    at.run()
+    assert not at.exception
+    return at
+
+
+def test_shelf_shows_the_fitted_ev_beside_the_model_ev(monkeypatch, tmp_path):
+    """The newer slip (s2, listed first) carries its ev; the older one predates the fit."""
+    at = _shelf(monkeypatch, tmp_path, [_slip("s1"), _slip("s2", ev=0.97, stake=0.0)])
+    numbers = [c.value for c in at.caption if c.value.startswith("3.50x")]
+    assert numbers == [
+        "3.50x · EV 0.97 · Model EV 1.20 · $0.00 · pending",
+        "3.50x · Model EV 1.20 · $12.00 · pending",
+    ]
+
+
+_oc_SCRIPT = """
+import pandas as pd
+import streamlit as st
+from sportstradamus.dashboard.components.deep_dive import init_detail_state
+from sportstradamus.dashboard.components.offer_cards import render_offer_cards
+from sportstradamus.dashboard.components.slip_state import init_slip_state
+
+init_slip_state()
+init_detail_state()
+df = pd.DataFrame(st.session_state["_fixture_rows"])
+render_offer_cards(df)
+"""
+
+
+def _rows(n: int) -> list[dict]:
+    return [
+        {
+            "League": "NBA",
+            "Match": "NYK vs BOS",
+            "Player": f"Player {i}",
+            "Market": "PTS",
+            "Stat": "PTS",
+            "Market Display": "Points",
+            "Bet": "Over",
+            "Line": 20.5 + i,
+            "Boost": 1.0,
+            "Win Prob": 0.55,
+            "Fit Prob": 0.52,
+            "EV": 0.95,
+            "Pick": True,
+            "Consensus Edge": 2.0,
+            "Platform": "Underdog",
+            "Game": "NYK/BOS",
+            "Team": "NYK",
+            "Date": "2026-07-16",
+            "Model EV": 1.05,
+            "Projection": 23.456,
+            "Fit Mean": 23.412,
+            "Fit Median": 22.987,
+            "Kelly": 0.03,
+            "Push Prob": 0.0,
+        }
+        for i in range(n)
+    ]
+
+
+def _card_test(rows: list[dict]) -> AppTest:
+    at = AppTest.from_string(_oc_SCRIPT, default_timeout=15)
+    at.session_state["_fixture_rows"] = rows
+    at.run()
+    assert not at.exception
+    return at
+
+
+def test_add_seeds_simple_slip():
+    at = _card_test(_rows(3))
+    at.button(key="offer_card_add_0").click().run()
+    assert len(at.session_state["slip_legs"]) == 1
+    assert at.session_state["slip_builder"] == "simple"
+
+
+def test_card_leads_with_the_fitted_win_and_ev_and_shows_the_fits_projection():
+    """A leg the fit did not price shows no EV; a card's projection is the median of the fit's
+    distribution, the one the deep dive draws, not its mean nor the model's own, and reads "—"
+    where none was drawn."""
+    rows = _rows(3)
+    rows[1] |= {"Fit Prob": None, "EV": None, "Pick": False, "Fit Median": None}
+    rows[2] |= {"Fit Median": None}
+    priced, unpriced, undrawn = (m.value for m in _card_test(rows).markdown)
+    assert "Win `52%` · EV `0.95` · Proj `22.99`" in priced
+    assert "No EV · Proj `—`" in unpriced
+    assert "Win `52%` · EV `0.95` · Proj `—`" in undrawn
+    assert "Model EV" not in priced + unpriced

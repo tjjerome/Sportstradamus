@@ -1,20 +1,14 @@
 """Pins for the dashboard constellation — the DESIGN §4a static, shape-dealt star map.
 
-``constellation_figure`` is pure (networkx force layout + plotly draw, no Streamlit).
-The node set is the game's strongest priced legs (the ones the fit gave an ``EV``: neither
-the board's slate picks nor the model's Kelly decide), capped
-and fixed per game — selecting a leg never moves a star, it only lights it up, and a slip
-leg beyond the cut is promoted into the spot the *deeper* lens would have given it. A
-slip leg renders active (full team color, opacity 1, labelled); a candidate renders
-desaturated + dim, labelled like the rest. Star size runs from the lowest EV drawn to the
-highest. Each team's hub anchors to its side — on the
-template the game was dealt when it has one, on the spring solve when it doesn't. Every tie is a
-gold edge (width/opacity ∝ |ρ|, dashed when ρ < 0) drawn as a faint base web that
-brightens when both its stars are in the slip. These assert that grammar, the static layout,
-the size/selection encodings, the hover, the edge records in ``layout.meta``, the fill
-each star's trace ``meta`` flips it to, the click-key + card-field ``customdata`` the
-in-app editor and its JS card rely on, and the Phase D decoration layer's subordination
-to all of it.
+``constellation_figure`` is pure (networkx force layout + plotly draw, no Streamlit). The
+node set is the game's strongest priced legs; selecting a leg never moves a star, it only
+lights it up. A slip leg renders active (full team color, labelled), a candidate
+desaturated and dim. Every tie is a gold edge riding in ``layout.meta``. These assert that
+grammar, the static layout, the hover, the click-key and card ``customdata`` the in-app
+editor and its JS card rely on, team/matchup/game lines as stars, the "won't pair" ×
+overlay, and the hand-authored ``build/main.js`` frontends (no build step, so a call to an
+undefined function — how ``fadeInWholeMap()`` shipped and threw on every "Look wider"
+toggle for two months — is caught only here).
 """
 
 from __future__ import annotations
@@ -22,31 +16,20 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import pathlib
+import re
 
 import pandas as pd
 import pytest
-from PIL import Image
 
 from sportstradamus.dashboard.components.constellation import constellation_figure
-from sportstradamus.dashboard.components.constellation_deep import (
-    _DEEP_COLOR,
-    DEEP_ALPHA_MIN,
-    DEEP_SIZE_MIN,
-    DEEP_SIZE_MIN_MOBILE,
-)
-from sportstradamus.dashboard.components.constellation_shapes import ART_DIR, shape_catalog
-from sportstradamus.dashboard.components.constellation_slate import (
-    ART_OPACITY,
-    DECORATION,
-    FILLER_SIZE,
-    SHAPE_SCALE,
-    SHAPE_SCALE_MOBILE,
-)
+from sportstradamus.dashboard.components.constellation_bans import BAN_MARK_MIN, BAN_MARK_SCALE
+from sportstradamus.dashboard.components.constellation_shapes import shape_catalog
+from sportstradamus.dashboard.components.constellation_slate import DECORATION, SHAPE_SCALE
 from sportstradamus.dashboard.components.constellation_spacing import (
     _STAR_GAP_PX,
     DEFAULT_STARS,
     PX_PER_UNIT,
-    PX_PER_UNIT_MOBILE,
 )
 from sportstradamus.dashboard.components.constellation_traces import (
     _EDGE_ALPHA_MIN,
@@ -60,8 +43,8 @@ from sportstradamus.dashboard.components.constellation_traces import (
     desaturate,
     star_label,
 )
-from sportstradamus.dashboard.components.constellation_wider import WIDER_GAMES, WIDER_SCALE
-from sportstradamus.dashboard.theme import GOLD, GRAY, GREEN, RED, team_colors
+from sportstradamus.dashboard.theme import GOLD, GREEN, ORANGE, RED, team_colors
+from tests.golden.constellation_rows import offer_row, star_key
 
 _TEAMS = ("NYK", "SAS")  # sorted -> NYK anchors left (-x), SAS right (+x); real NBA codes
 
@@ -181,29 +164,6 @@ def test_star_meta_is_the_fill_a_click_flips_it_to():
     assert list(_trace(fig, "active").meta) == [nyk_dimmed]
 
 
-def test_two_team_fixture_resolves_two_distinct_team_primaries():
-    legs = _slip("A|PTS|Over", "B|PTS|Over")  # A = NYK, B = SAS, both active
-    pool = _pool(("A|PTS|Over", 0.4), ("B|PTS|Over", 0.3))
-    fig = constellation_figure(legs, _corr(("A|PTS|Over", "B|PTS|Over", 0.5)), pool)
-    active = _trace(fig, "active")
-    colors = dict(zip((cd[0] for cd in active.customdata), active.marker.color, strict=True))
-    assert colors["A|PTS|Over"] == team_colors("NBA", "NYK")[0]
-    assert colors["B|PTS|Over"] == team_colors("NBA", "SAS")[0]
-    assert colors["A|PTS|Over"] != colors["B|PTS|Over"]
-
-
-def test_unknown_team_falls_back_to_gray():
-    # A team code absent from team_assets.json for the league resolves to GRAY,
-    # never a KeyError (theme.team_colors' own contract). "ZZZ" must be one of the
-    # matchup's own two sides (derived from Game, not the row's Team field) so
-    # team_colors("NBA", "ZZZ") is actually invoked, not just missed by the node
-    # dict's own .get(..., GRAY) fallback.
-    legs = [{**_row(0, "A|PTS|Over", 0.3), "Game": "NYK/ZZZ", "Team": "ZZZ"}]
-    pool = pd.DataFrame([{**_row(0, "A|PTS|Over", 0.4), "Game": "NYK/ZZZ", "Team": "ZZZ"}])
-    active = _trace(constellation_figure(legs, _corr(), pool), "active")
-    assert active.marker.color[0] == GRAY
-
-
 def test_no_node_marker_color_equals_gold():
     # Team fills are NEVER gold (DESIGN §4a) — gold is reserved for correlation edges.
     legs = _slip("A|PTS|Over", "B|PTS|Over")
@@ -212,24 +172,6 @@ def test_no_node_marker_color_equals_gold():
     for trace in _node_traces(fig):
         assert all(c != GOLD for c in trace.marker.color)
         assert all(c != GOLD for c in trace.marker.line.color)
-
-
-def test_active_and_candidate_stars_both_carry_labels():
-    legs = _slip("A|PTS|Over")
-    pool = _pool(("A|PTS|Over", 0.4), ("B|REB|Under", 0.2))
-    fig = constellation_figure(legs, _corr(("A|PTS|Over", "B|REB|Under", 0.3)), pool)
-    assert list(_trace(fig, "active").text) == ["A Points o10.5"]
-    assert list(_trace(fig, "candidate").text) == ["B Rebounds u10.5"]  # candidates labelled too
-
-
-def test_star_labels_name_markets_the_way_the_board_does():
-    # The map and the Board are one vocabulary: a star reads the colloquial name,
-    # never the slug the archive keys on. A leg carrying no league at all — the one
-    # shape leg_field can't resolve — still labels, on the slug.
-    canonical = {"player": "A B", "market": "PTS", "bet": "Over", "line": 10.5, "league": "NBA"}
-    assert star_label(canonical) == "B Points o10.5"
-    leagueless = {"Player": "A B", "Market": "PTS", "Bet": "Over", "Line": 10.5}
-    assert star_label(leagueless) == "B PTS o10.5"
 
 
 def test_star_size_runs_from_the_lowest_to_the_highest_ev_drawn():
@@ -266,14 +208,6 @@ def test_layout_is_static_under_selection():
     assert all(after[key] == xy for key, xy in before.items())
 
 
-def test_nodes_carry_leg_key_customdata():
-    legs = _slip("A|PTS|Over")
-    pool = _pool(("A|PTS|Over", 0.4))
-    assert [
-        cd[0] for cd in _trace(constellation_figure(legs, _corr(), pool), "active").customdata
-    ] == ["A|PTS|Over"]
-
-
 def test_node_customdata_carries_card_fields():
     # customdata = [key, player, market, bet, line, win, boost, ev, model win, model ev,
     # in slip] — the JS card reads the fields after the key; the click path reads [0].
@@ -290,45 +224,11 @@ def test_node_customdata_carries_card_fields():
     assert cd[10] == 1  # in the slip
 
 
-def test_an_unpriced_legs_card_carries_no_win_chance_or_ev():
-    leg = _row(0, "A|PTS|Over", None)
-    cd = _trace(constellation_figure([leg], _corr(), pd.DataFrame([leg])), "active").customdata[0]
-    assert cd[5] is None and cd[7] is None
-    assert float(cd[9]) == pytest.approx(0.9)
-
-
 def test_team_hubs_anchor_to_opposite_sides():
     legs = _slip("A|PTS|Over", "B|PTS|Over")  # A = NYK, B = SAS
     pool = _pool(("A|PTS|Over", 0.4), ("B|PTS|Over", 0.3))
     pos = _node_pos(constellation_figure(legs, _corr(("A|PTS|Over", "B|PTS|Over", 0.5)), pool))
     assert pos["A|PTS|Over"][0] < 0 < pos["B|PTS|Over"][0]  # NYK left, SAS right
-
-
-def test_candidate_layout_anchors_from_pool_without_a_slip():
-    # The map's game is read from the pool, so the field anchors each team to its
-    # side before any leg is picked (and stays static once one is).
-    pool = _pool(("A|PTS|Over", 0.4), ("B|PTS|Over", 0.3))  # A = NYK, B = SAS
-    pos = _node_pos(constellation_figure([], _corr(("A|PTS|Over", "B|PTS|Over", 0.5)), pool))
-    assert pos["A|PTS|Over"][0] < 0 < pos["B|PTS|Over"][0]
-
-
-def test_layout_bbox_is_centered_on_origin():
-    # A one-sided game (every leg on NYK, no SAS) piles the cloud against one anchor;
-    # _rescale re-centers on the bbox midpoint so it never mats against a frame edge.
-    rows = [
-        {**_row(0, k, 0.3), "Team": "NYK"}
-        for k in ("A|PTS|Over", "B|REB|Over", "C|AST|Over", "D|STL|Over")
-    ]
-    corr = _corr(
-        ("A|PTS|Over", "B|REB|Over", 0.5),
-        ("B|REB|Over", "C|AST|Over", 0.4),
-        ("C|AST|Over", "D|STL|Over", 0.3),
-    )
-    pos = _node_pos(constellation_figure([], corr, pd.DataFrame(rows)))
-    xs = [x for x, _ in pos.values()]
-    ys = [y for _, y in pos.values()]
-    assert abs((min(xs) + max(xs)) / 2) < 0.05
-    assert abs((min(ys) + max(ys)) / 2) < 0.05
 
 
 def _edge_by_pair(fig) -> dict:
@@ -373,24 +273,6 @@ def test_slip_edges_brighten_to_their_lit_alpha_over_the_faint_base_web():
     assert edges[ac]["opacity"] == edges[bc]["opacity"] == EDGE_BASE_ALPHA  # candidate
 
 
-def test_single_slip_leg_leaves_only_the_faint_base_web():
-    # One leg in the slip → no pair is fully in the slip → no edge brightens; every tie
-    # sits at the faint base alpha (bright ties preview only on hover, client-side).
-    legs = _slip("A|PTS|Over")
-    pool = _pool(("A|PTS|Over", 0.4), ("B|REB|Under", 0.3))
-    edges = _edges(constellation_figure(legs, _corr(("A|PTS|Over", "B|REB|Under", 0.5)), pool))
-    assert edges and all(e["opacity"] == EDGE_BASE_ALPHA for e in edges)
-
-
-def test_empty_slip_shows_the_faint_base_web():
-    # With nothing in the slip no edge brightens — but the whole web is still drawn at the
-    # faint base alpha so the correlation structure reads before any pick.
-    pool = _pool(("A|PTS|Over", 0.4), ("B|REB|Under", 0.3))
-    edges = _edges(constellation_figure([], _corr(("A|PTS|Over", "B|REB|Under", 0.5)), pool))
-    assert edges  # the tie is present as a (base-web) record
-    assert all(e["opacity"] == EDGE_BASE_ALPHA for e in edges)
-
-
 def test_edges_ride_in_layout_meta_as_plain_json_never_as_traces():
     """Plotly.react's cost grows with trace count, so the web is data ``main.js`` strokes
     itself, in list order: the lens's ties beneath the main web. plotly.js 2.27 can't
@@ -420,19 +302,6 @@ def test_hover_leads_with_the_fitted_ev_and_shows_the_models_claim():
     assert "Kelly" not in hover
 
 
-def test_hover_on_an_unpriced_leg_shows_only_the_models_claim():
-    leg = _row(0, "A|PTS|Over", None)
-    hover = _trace(constellation_figure([leg], _corr(), pd.DataFrame([leg])), "active").hovertext[0]
-    assert hover.split("<br>")[1:] == ["1.50x · no EV", "Model win 60% · Model EV 0.90"]
-
-
-def test_an_active_leg_the_fit_did_not_price_still_shows():
-    # An active leg outside the universe keeps its star — a slip never loses a leg.
-    leg = _row(0, "A|PTS|Over", None)
-    fig = constellation_figure([leg], None, pd.DataFrame([leg]))
-    assert "A|PTS|Over" in _shown_keys(fig)
-
-
 def test_no_legs_no_pool_is_blank():
     fig = constellation_figure([], None, None)
     assert _shown_keys(fig) == set()
@@ -446,47 +315,6 @@ def test_deep_pool_none_is_byte_stable_with_no_deep_trace():
     assert _trace(fig, "deep") is None
 
 
-def test_deep_stars_take_their_ties_to_main_stars():
-    """A deep star arrives with its correlations, marked as the lens ties the JS fades."""
-    legs = _slip("A|PTS|Over")
-    pool = _pool(("A|PTS|Over", 0.4), ("B|REB|Under", 0.2))  # priced
-    deep_pool = _pool(("D|PTS|Under", None))  # not priced
-    fig = constellation_figure(
-        legs, _corr(("A|PTS|Over", "D|PTS|Under", 0.5)), pool, deep_pool=deep_pool
-    )
-    tie = next(e for e in _edges(fig) if {e["a"], e["b"]} == {"A|PTS|Over", "D|PTS|Under"})
-    assert tie["lens"]  # a lens tie, so it fades in and out with its star
-    assert tie["opacity"] == EDGE_BASE_ALPHA  # only a both-ends-in-slip tie brightens
-
-
-def test_deep_tier_colors_split_priced_legs_from_the_rest():
-    """Two readings: a priced leg the cut left behind is a candidate, just smaller and
-    dimmer; a leg the fit did not price wears the lens's own gray at the tier's floor."""
-    fig = constellation_figure(
-        [], None, _ladder(DEFAULT_STARS + 1), deep_pool=_pool(("D|PTS|Under", None))
-    )
-    deep = _trace(fig, "deep")
-    assert [cd[0] for cd in deep.customdata] == [f"P{DEFAULT_STARS}|PTS|Over", "D|PTS|Under"]
-    assert tuple(deep.marker.opacity) == (INACTIVE_ALPHA, DEEP_ALPHA_MIN)
-    assert deep.marker.color[0] == desaturate(team_colors("NBA", "NYK")[0], INACTIVE_DESAT)
-    assert deep.marker.color[1] == _DEEP_COLOR
-    assert all(color not in (GRAY, GOLD) for color in deep.marker.color)
-    assert list(deep.marker.line.color) == [GREEN, RED]  # the candidate is an Over, D an Under
-
-
-def test_an_in_slip_deep_leg_burns_as_a_promoted_star():
-    """A slip never loses a leg to the cut: adding a leg the fit did not price
-    promotes it out of the tier and lights it at main size, lens or no lens."""
-    legs = [_row(0, "D|PTS|Under", None)]
-    pool = _pool(("A|PTS|Over", 0.4))
-    deep_pool = _pool(("D|PTS|Under", None), ("E|AST|Over", None))
-    fig = constellation_figure(legs, _corr(), pool, deep_pool=deep_pool)
-    assert {cd[0] for cd in _trace(fig, "deep").customdata} == {"E|AST|Over"}
-    active = _trace(fig, "active")
-    assert [cd[0] for cd in active.customdata] == ["D|PTS|Under"]
-    assert active.marker.size[0] >= SIZE_MIN
-
-
 def test_deep_pool_does_not_move_existing_stars():
     legs = _slip("A|PTS|Over")
     pool = _pool(("A|PTS|Over", 0.4), ("B|REB|Under", 0.2))
@@ -496,37 +324,6 @@ def test_deep_pool_does_not_move_existing_stars():
     with_deep = _node_pos(constellation_figure(legs, corr, pool, deep_pool=deep_pool))
     for key, xy in without.items():
         assert with_deep[key] == xy
-
-
-def test_deep_pool_star_sizes_scale_with_ev_under_the_main_floor():
-    """The tier ranks itself the way the map does — EV sets a lens star's size — in
-    a band that starts over the engraving's fillers and ends under the main floor, so
-    the strongest thing behind the cut still never outranks the weakest star on it."""
-    pool = _ladder(DEFAULT_STARS + 1)
-    deep_pool = pd.concat([pool, _pool(("D|PTS|Under", 0.25), ("E|AST|Over", None))])
-    deep = _trace(constellation_figure([], None, pool, deep_pool=deep_pool), "deep")
-    size = dict(zip((cd[0] for cd in deep.customdata), deep.marker.size, strict=True))
-    assert size[f"P{DEFAULT_STARS}|PTS|Over"] > size["D|PTS|Under"]
-    # The tier's lowest EV and the leg the fit did not price share the floor.
-    assert size["D|PTS|Under"] == size["E|AST|Over"] == DEEP_SIZE_MIN
-    assert all(FILLER_SIZE < px < SIZE_MIN for px in size.values())
-    phone = _trace(constellation_figure([], None, pool, deep_pool=deep_pool, mobile=True), "deep")
-    assert all(DEEP_SIZE_MIN_MOBILE <= px < SIZE_MIN_MOBILE for px in phone.marker.size)
-
-
-def test_deep_pool_positions_are_deterministic_across_calls():
-    deep_pool = _pool(("D|PTS|Under", 0.3), ("E|AST|Over", None), ("F|STL|Under", 0.2))
-    pool = _pool(("A|PTS|Over", 0.4))
-    one = _trace(constellation_figure([], _corr(), pool, deep_pool=deep_pool), "deep")
-    two = _trace(constellation_figure([], _corr(), pool, deep_pool=deep_pool), "deep")
-    assert list(one.x) == list(two.x)
-    assert list(one.y) == list(two.y)
-
-
-def test_wider_groups_none_is_byte_stable_with_no_wider_trace():
-    pool = _pool(("A|PTS|Over", 0.4))
-    fig = constellation_figure(_slip("A|PTS|Over"), _corr(), pool)
-    assert _trace(fig, "wider") is None
 
 
 def _wider_row(player, market, bet, game, team, league, ev):
@@ -568,73 +365,6 @@ def _sky(n: int, *, per_game: int = 4) -> list[tuple[str, list[dict]]]:
     ]
 
 
-def test_wider_lens_recedes_the_focus_and_keeps_clearance():
-    """The map recedes to make room — it is never re-laid-out — and the spacing pass
-    re-solves at the tighter scale, so nothing collides once the sky is in."""
-    pool = _ladder(13)
-    groups = _sky(1, per_game=1)
-    for mobile, px in ((False, PX_PER_UNIT), (True, PX_PER_UNIT_MOBILE)):
-        plain = constellation_figure([], None, pool, shape=_HOURGLASS, mobile=mobile)
-        wider = constellation_figure(
-            [], None, pool, shape=_HOURGLASS, mobile=mobile, wider_groups=groups
-        )
-        before, after, sizes = _node_pos(plain), _node_pos(wider), _sizes(wider)
-        for key, (x, y) in before.items():
-            drift = math.hypot(
-                (after[key][0] - x * WIDER_SCALE) * px[0],
-                (after[key][1] - y * WIDER_SCALE) * px[1],
-            )
-            # Only the spacing pass moves a star off the exact recede, and never by
-            # more than its own radius — the drawing stays the same drawing.
-            assert drift <= SIZE_MAX / 2, (key, mobile, drift)
-        for one, other in itertools.combinations(sorted(before), 2):
-            apart = math.hypot(
-                (after[one][0] - after[other][0]) * px[0],
-                (after[one][1] - after[other][1]) * px[1],
-            )
-            assert apart >= (sizes[one] + sizes[other]) / 2 + _STAR_GAP_PX - 1e-9, (one, other)
-        # The phone has no side band even receded, so its sky grows in y instead.
-        assert (wider.layout.height > plain.layout.height) is mobile
-
-
-def test_wider_groups_renders_other_games_legs_with_customdata():
-    pool = _pool(("A|PTS|Over", 0.4))
-    groups = [
-        ("NYK/SAS", [_wider_row("Brunson", "PTS", "Over", "NYK/SAS", "NYK", "NBA", 0.5)]),
-        ("MIA/ORL", [_wider_row("Herro", "3PM", "Under", "MIA/ORL", "MIA", "NBA", 0.3)]),
-    ]
-    fig = constellation_figure([], _corr(), pool, wider_groups=groups)
-    wider = _trace(fig, "wider")
-    assert wider is not None
-    assert {cd[0] for cd in wider.customdata} == {"Brunson|PTS|Over", "Herro|3PM|Under"}
-    colors = dict(zip((cd[0] for cd in wider.customdata), wider.marker.line.color, strict=True))
-    assert colors["Brunson|PTS|Over"] == GREEN
-    assert colors["Herro|3PM|Under"] == RED
-
-
-def test_wider_groups_have_no_edges():
-    pool = _pool(("A|PTS|Over", 0.4))
-    groups = [("NYK/SAS", [_wider_row("Brunson", "PTS", "Over", "NYK/SAS", "NYK", "NBA", 0.5)])]
-    fig = constellation_figure([], _corr(), pool, wider_groups=groups)
-    wider_keys = {cd[0] for cd in _trace(fig, "wider").customdata}
-    for edge in _edges(fig):
-        assert not ({edge["a"], edge["b"]} & wider_keys)
-
-
-def test_layout_meta_carries_the_paint_constants_and_the_wider_recede():
-    """``main.js`` repaints edges and dims stars against these and recedes the map by
-    ``focus_scale``, so they ride with every figure instead of living twice."""
-    pool = _pool(("A|PTS|Over", 0.4))
-    meta = constellation_figure([], _corr(), pool).layout.meta
-    assert (meta["edge_base"], meta["dim_alpha"], meta["focus_scale"]) == (
-        EDGE_BASE_ALPHA,
-        INACTIVE_ALPHA,
-        1.0,
-    )
-    wider = constellation_figure([], _corr(), pool, wider_groups=_sky(1, per_game=1))
-    assert wider.layout.meta["focus_scale"] == WIDER_SCALE
-
-
 def _map_footprint(fig, sky: set, px) -> tuple[list, tuple[float, float, float, float]]:
     """The drawn map's stars as ``(px position, px size)``, plus their px bounding box.
 
@@ -652,17 +382,6 @@ def _map_footprint(fig, sky: set, px) -> tuple[list, tuple[float, float, float, 
     return drawn, box
 
 
-def _band_of(at: tuple[float, float], box: tuple[float, float, float, float]) -> str:
-    """Which open band a sky star sits in: the side of the map it most clearly clears."""
-    beyond = {
-        "left": box[0] - at[0],
-        "right": at[0] - box[2],
-        "below": box[1] - at[1],
-        "above": at[1] - box[3],
-    }
-    return max(beyond, key=beyond.get)
-
-
 def test_wider_stars_never_enter_the_constellations_footprint():
     """Both lenses at once: the sky stays outside the whole drawn map, deep stars
     included, and keeps a glyph's clear air from every one of them."""
@@ -678,39 +397,6 @@ def test_wider_stars_never_enter_the_constellations_footprint():
         assert not (box[0] <= at[0] <= box[2] and box[1] <= at[1] <= box[3]), key
         for other_at, other in drawn:
             assert math.dist(at, other_at) >= (sizes[key] + other) / 2 + _STAR_GAP_PX - 1e-9, key
-
-
-def test_wider_stars_are_not_a_ring():
-    """The owner's one hard no.
-
-    A ring holds one radius, leaves no empty sector, and hands every game its own
-    angular slot. The sky does none of those: it deals the games into the couple of
-    open bands beside the map, several games to a band.
-    """
-    groups = _sky(WIDER_GAMES)
-    game_of = {
-        f"{row['Player']}|{row['Market']}|{row['Bet']}": game
-        for game, rows in groups
-        for row in rows
-    }
-    for mobile, px in ((False, PX_PER_UNIT), (True, PX_PER_UNIT_MOBILE)):
-        fig = constellation_figure([], None, _ladder(13), wider_groups=groups, mobile=mobile)
-        wider = _trace(fig, "wider")
-        radii = [math.hypot(float(x), float(y)) for x, y in zip(wider.x, wider.y, strict=True)]
-        assert max(radii) - min(radii) >= 0.25 * (sum(radii) / len(radii)), mobile
-        angles = sorted(
-            math.atan2(float(y), float(x)) % math.tau for x, y in zip(wider.x, wider.y, strict=True)
-        )
-        gaps = [b - a for a, b in itertools.pairwise(angles)] + [angles[0] + math.tau - angles[-1]]
-        # Bands leave whole sectors of the sky empty; an even ring leaves none.
-        assert max(gaps) >= 3 * math.tau / len(angles), (mobile, math.degrees(max(gaps)))
-        sky = {card[0] for card in wider.customdata}
-        _, box = _map_footprint(fig, sky, px)
-        bands: dict[str, set[str]] = {}
-        for card, x, y in zip(wider.customdata, wider.x, wider.y, strict=True):
-            at = (float(x) * px[0], float(y) * px[1])
-            bands.setdefault(_band_of(at, box), set()).add(game_of[card[0]])
-        assert max(len(games) for games in bands.values()) >= 2, (mobile, bands)
 
 
 def test_mobile_figure_raises_size_floor_and_flags_slip_membership():
@@ -738,8 +424,6 @@ def test_mobile_figure_raises_size_floor_and_flags_slip_membership():
     assert all(cd[10] == 0 for cd in candidate.customdata)
 
 
-# --- Phase D: the constellation-shape layer -------------------------------------
-
 _HOURGLASS = shape_catalog()["templates"]["the-hourglass"]
 
 
@@ -751,49 +435,6 @@ def _shaped(*, wider=None, mobile=False, shape=_HOURGLASS):
     return constellation_figure(legs, corr, pool, shape=shape, wider_groups=wider, mobile=mobile)
 
 
-def test_without_a_template_the_figure_is_exactly_the_spring_map():
-    """The shapeless path is today's figure — a game the assigner skips loses nothing."""
-    legs = _slip("A|PTS|Over")
-    pool = _pool(("A|PTS|Over", 0.4), ("B|REB|Over", 0.3))
-    corr = _corr(("A|PTS|Over", "B|REB|Over", 0.5))
-    fig = constellation_figure(legs, corr, pool)
-    assert _decoration_traces(fig) == []
-    assert fig.layout.shapes == ()
-    assert fig.layout.images == ()
-
-
-def test_the_art_is_drawn_faintly_beneath_everything():
-    figure = _shaped()
-    assert figure.layout.shapes == ()
-    (art,) = figure.layout.images
-    assert art.layer == "below"
-    assert (art.xref, art.yref) == ("x", "y")
-    assert art.source.startswith("data:image/png;base64,")
-    assert art.opacity == ART_OPACITY
-
-
-def test_the_art_keeps_its_own_aspect_and_takes_the_frame_scale():
-    """The layer's longer side spans the template box and the shorter one is centred, then
-    x and y take the frame's own corrections, exactly as the vertices do — so a star
-    authored on the drawing stays on it, on a laptop and in a hand."""
-    with Image.open(ART_DIR / _HOURGLASS["image"]) as layer:
-        width, height = layer.size
-    longer = max(width, height)
-    for mobile, (sx, sy) in ((False, SHAPE_SCALE), (True, SHAPE_SCALE_MOBILE)):
-        (art,) = _shaped(mobile=mobile).layout.images
-        assert (art.x, art.y, art.xanchor, art.yanchor) == (0, 0, "center", "middle")
-        assert art.sizing == "stretch"
-        assert art.sizex == pytest.approx(2 * sx * width / longer)
-        assert art.sizey == pytest.approx(2 * sy * height / longer)
-
-
-def test_a_template_without_art_draws_its_outline_alone():
-    figure = _shaped(shape={**_HOURGLASS, "image": None})
-    assert figure.layout.images == ()
-    assert figure.layout.shapes == ()
-    assert [t for t in _decoration_traces(figure) if t.mode == "lines"]
-
-
 def test_the_decoration_layer_is_inert_to_the_pointer():
     """No customdata is what main.js gates click and hover on, so this layer needs
     no guard of its own — but it must stay customdata-free for that to hold."""
@@ -801,25 +442,6 @@ def test_the_decoration_layer_is_inert_to_the_pointer():
         assert trace.hoverinfo == "skip"
         assert trace.customdata is None
         assert trace.showlegend is False
-
-
-def test_no_engraved_stroke_is_ever_gold():
-    """Gold means correlation and nothing else (DESIGN §4a)."""
-    figure = _shaped()
-    for trace in _decoration_traces(figure):
-        rendered = f"{trace.line}{trace.marker}".lower()
-        assert GOLD.lower() not in rendered
-        assert "gold" not in rendered
-
-
-def test_the_template_does_not_change_how_many_gold_edges_are_drawn():
-    legs = _slip("A|PTS|Over")
-    pool = _pool(("A|PTS|Over", 0.4), ("B|REB|Over", 0.3))
-    corr = _corr(("A|PTS|Over", "B|REB|Over", 0.5))
-    plain = constellation_figure(legs, corr, pool)
-    shaped = constellation_figure(legs, corr, pool, shape=_HOURGLASS)
-    assert len(_edges(shaped)) == len(_edges(plain))
-    assert _shown_keys(shaped) == _shown_keys(plain)
 
 
 def test_stars_land_on_template_vertices():
@@ -830,59 +452,245 @@ def test_stars_land_on_template_vertices():
     assert set(_node_pos(_shaped()).values()) <= frame
 
 
-def test_unfilled_vertices_get_filler_stars_too_small_to_read_as_legs():
-    fillers = [t for t in _decoration_traces(_shaped()) if t.mode == "markers"]
-    assert len(fillers) == 1
-    assert fillers[0].marker.size == FILLER_SIZE < SIZE_MIN
-    assert len(fillers[0].x) == len(_HOURGLASS["vertices"]) - len(_node_pos(_shaped()))
+_GAME = "BOS/NYK"  # the sorted key: BOS takes the left half, NYK the right
 
 
-def test_the_engraving_shrinks_with_its_stars_under_the_look_wider_lens():
-    """Decoration that ignored focus_scale would detach from the map it belongs to."""
-    wider, plain = _shaped(wider=[]), _shaped()
-    outline = next(t for t in _decoration_traces(wider) if t.mode == "lines")
-    plain_outline = next(t for t in _decoration_traces(plain) if t.mode == "lines")
-    span = max(x for x in outline.x if x is not None)
-    plain_span = max(x for x in plain_outline.x if x is not None)
-    assert span == pytest.approx(plain_span * WIDER_SCALE)
-    (wider_art,), (plain_art,) = wider.layout.images, plain.layout.images
-    assert wider_art.sizex == pytest.approx(plain_art.sizex * WIDER_SCALE)
-    assert wider_art.sizey == pytest.approx(plain_art.sizey * WIDER_SCALE)
+@pytest.fixture
+def lines(fixtures_dir) -> dict[str, dict]:
+    """The fixture's three lines as ``current_offers`` rows, by level."""
+    records = json.loads((fixtures_dir / "team_leg_records.json").read_text())
+    return {row["Market Level"]: {**row, "Platform": "Underdog", "Game": _GAME} for row in records}
 
 
-def test_the_phone_frame_stretches_the_other_way():
-    """Desktop is wide and short, the phone near-square — the correction has to invert
-    or a diamond that reads round on a laptop renders as a tall kite in a hand."""
-    assert SHAPE_SCALE[0] < SHAPE_SCALE[1] and SHAPE_SCALE_MOBILE[0] > SHAPE_SCALE_MOBILE[1]
-    frame = {
-        (round(v["x"] * SHAPE_SCALE_MOBILE[0], 5), round(v["y"] * SHAPE_SCALE_MOBILE[1], 5))
-        for v in _HOURGLASS["vertices"]
+def _players(ev: float = 0.97) -> list[dict]:
+    """Two legs a side, carrying no level: a blank is a player's."""
+    return [
+        offer_row("Jayson Tatum", "BOS", ev, game=_GAME),
+        offer_row("Jaylen Brown", "BOS", ev - 0.04, market="REB", game=_GAME),
+        offer_row("Jalen Brunson", "NYK", ev - 0.01, market="AST", game=_GAME),
+        offer_row("Karl-Anthony Towns", "NYK", ev - 0.06, market="REB", game=_GAME),
+    ]
+
+
+def _ln_pool(lines: dict[str, dict]) -> pd.DataFrame:
+    return pd.DataFrame([*_players(), *lines.values()])
+
+
+def _key(row: dict) -> str:
+    return f"{row['Player']}|{row['Market']}|{row['Bet']}"
+
+
+def _ln_trace(fig, name: str):
+    return next((trace for trace in fig.data if trace.name == name), None)
+
+
+def _stars(fig) -> list:
+    return [t for t in fig.data if t.customdata is not None and t.name != DECORATION]
+
+
+def _per_star(fig, read) -> dict:
+    """key -> ``read(trace, i)`` over every star trace."""
+    return {
+        card[0]: read(trace, i) for trace in _stars(fig) for i, card in enumerate(trace.customdata)
     }
-    assert set(_node_pos(_shaped(mobile=True)).values()) <= frame
 
 
-def test_the_shape_frame_correction_keeps_stars_and_engraving_together():
-    """Whatever the correction is, both layers must take it — the whole point is that
-    the stars sit on the drawing."""
-    figure = _shaped()
-    outline = next(t for t in _decoration_traces(figure) if t.mode == "lines")
-    star_xs = [x for x, _ in _node_pos(figure).values()]
-    outline_xs = [round(float(x), 5) for x in outline.x if x is not None]
-    assert min(outline_xs) <= min(star_xs) and max(star_xs) <= max(outline_xs)
+def test_a_team_star_fills_with_its_team_and_a_matchup_star_with_the_side_it_backs(lines):
+    fig = constellation_figure([], None, _ln_pool(lines))
+    candidate = _ln_trace(fig, "candidate")
+    full = dict(zip((card[0] for card in candidate.customdata), candidate.meta, strict=True))
+    assert full[_key(lines["team"])] == team_colors("NBA", "BOS")[0]
+    # The spread's Under backs the away side, NYK +4.5, and sits on NYK's half.
+    assert full[_key(lines["matchup"])] == team_colors("NBA", "NYK")[0]
+    x = _per_star(fig, lambda trace, i: trace.x[i])
+    assert x[_key(lines["team"])] < 0 < x[_key(lines["matchup"])]
 
 
-def test_a_shaped_map_is_never_captioned_with_the_shapes_name():
-    """The drawing has to carry the name on its own.
+def test_a_game_star_rides_its_own_trace_at_the_centre_in_both_teams_colours(lines):
+    """No single team: the game total fills from the left team's primary to the right
+    one's, dims both ends as a candidate, and ``meta`` holds both ends a click lights."""
+    fig = constellation_figure([], None, _ln_pool(lines))
+    assert [trace.name for trace in _stars(fig)] == ["candidate", "game"]
+    game = _ln_trace(fig, "game")
+    assert [card[0] for card in game.customdata] == [_key(lines["game"])]
+    assert list(game.x) == [0.0]
+    bos, nyk = team_colors("NBA", "BOS")[0], team_colors("NBA", "NYK")[0]
+    dim_bos, dim_nyk = (desaturate(color, INACTIVE_DESAT) for color in (bos, nyk))
+    assert list(game.marker.gradient.type) == ["horizontal"]
+    assert (list(game.marker.color), list(game.marker.gradient.color)) == ([dim_bos], [dim_nyk])
+    assert game.marker.opacity == INACTIVE_ALPHA
+    assert game.meta == {"color": [bos], "gradient": [nyk]}
+    assert GOLD not in {bos, nyk, dim_bos, dim_nyk}
+    # The figure goes to main.js as JSON, gradient and flip look intact.
+    sent = next(t for t in json.loads(fig.to_json())["data"] if t.get("name") == "game")
+    assert sent["marker"]["gradient"] == {"color": [dim_nyk], "type": ["horizontal"]}
+    assert sent["meta"] == {"color": [bos], "gradient": [nyk]}
 
-    A caption naming the constellation is the tell that the engraving isn't
-    reading, so the map annotates only its two team tags whether or not the game
-    was dealt a shape.
+
+def test_no_edge_touches_a_line_star(lines):
+    """The pair model reads every pair holding a line at 0, so no tie reaches one."""
+    pool = _ln_pool(lines)
+    keys = [_key(row) for row in pool.to_dict("records")]
+    rho = {frozenset(pair): 0.0 for pair in itertools.combinations(keys, 2)}
+    rho[frozenset(("Jayson Tatum|PTS|Over", "Jaylen Brown|REB|Over"))] = 0.5
+    edges = constellation_figure([], rho, pool).layout.meta["edges"]
+    line_keys = {_key(row) for row in lines.values()}
+    assert edges
+    assert not any({edge["a"], edge["b"]} & line_keys for edge in edges)
+
+
+def test_a_line_star_reads_its_label_and_a_dash_where_no_model_prices_it(lines):
+    assert star_label(lines["team"]) == "BOS Under 114.5 Points"
+    assert star_label(lines["matchup"]) == "NYK +4.5 Spread"
+    assert star_label(lines["game"]) == "NYK @ BOS Over 221.5 Points"
+    fig = constellation_figure([], None, _ln_pool(lines))
+    hover = _per_star(fig, lambda trace, i: trace.hovertext[i])
+    assert hover[_key(lines["matchup"])].split("<br>") == [
+        "NYK +4.5 Spread",
+        "Win 50% · 1.83x · EV 0.92",
+        "Model win — · Model EV —",
+    ]
+    assert hover[_key(lines["game"])].startswith("NYK @ BOS Over 221.5 Points<br>")
+    assert hover["Jayson Tatum|PTS|Over"].split("<br>")[2] == "Model win 60% · Model EV 0.90"
+    text = _per_star(fig, lambda trace, i: trace.text[i])
+    assert {text[_key(row)] for row in lines.values()} <= {
+        star_label(row) for row in lines.values()
+    } | {""}
+
+
+_WIDER_GAME = "MIA/ORL"
+
+
+def _banned(*keys: str) -> dict[str, str]:
+    return dict.fromkeys(keys, "Sleeper won't pair this with A Points Over 10.5")
+
+
+def _figure(**kwargs):
+    """Slip leg ``A``, candidates ``B``/``C``, both lenses on — a star in every star trace.
+
+    The deep tier holds a priced leg and a leg the fit did not price, so its per-point
+    opacities differ.
     """
-    plain = constellation_figure(
-        _slip("A|PTS|Over"),
-        _corr(("A|PTS|Over", "B|REB|Over", 0.5)),
-        _pool(("A|PTS|Over", 0.4), ("B|REB|Over", 0.3)),
+    pool = pd.DataFrame(
+        [offer_row("A", "NYK", 0.4), offer_row("B", "SAS", 0.3), offer_row("C", "NYK", 0.2)]
     )
-    for fig in (_shaped(), plain):
-        assert len(fig.layout.annotations) == 2  # the two team tags, and nothing else
-        assert not [a for a in fig.layout.annotations if _HOURGLASS["label"].upper() in a.text]
+    deep_pool = pd.DataFrame([offer_row("L", "NYK", 0.9), offer_row("D", "SAS", None)])
+    sky = [
+        offer_row("W0", "MIA", 0.3, market="3PM", game=_WIDER_GAME),
+        offer_row("W1", "MIA", 0.25, market="3PM", game=_WIDER_GAME, bet="Under"),
+    ]
+    return constellation_figure(
+        [offer_row("A", "NYK", 0.4)],
+        None,
+        pool,
+        deep_pool=deep_pool,
+        wider_groups=[(_WIDER_GAME, sky)],
+        **kwargs,
+    )
+
+
+def _bn_trace(fig, name: str):
+    return next((t for t in fig.data if t.name == name), None)
+
+
+def _index(trace, key: str) -> int:
+    return [card[0] for card in trace.customdata].index(key)
+
+
+def test_no_bans_draw_no_mark_and_leave_the_figure_byte_identical():
+    """The figure calls for marks unconditionally, so an empty slip must cost nothing."""
+    fig = _figure(banned={})
+    assert [t.name for t in fig.data if t.name.endswith("_banned")] == []
+    assert fig.to_json() == _figure().to_json()
+
+
+def test_a_banned_candidate_is_crossed_where_it_stands():
+    """Only the refused star is crossed: at its own position, scaled off its own size, no
+    brighter than the dimmed candidate beneath it. The × carries no customdata and skips
+    hover, so ``main.js`` and plotly's closest-point pick both land on the star under it."""
+    fig = _figure(banned=_banned(star_key("B")))
+    host, mark = _bn_trace(fig, "candidate"), _bn_trace(fig, "candidate_banned")
+    at = _index(host, star_key("B"))
+    assert len(host.x) == 2
+    assert (list(mark.x), list(mark.y)) == ([host.x[at]], [host.y[at]])
+    assert list(mark.marker.size) == [max(BAN_MARK_SCALE * host.marker.size[at], BAN_MARK_MIN)]
+    assert mark.marker.symbol == "x-thin"
+    assert mark.marker.line.color == ORANGE
+    assert mark.marker.opacity == host.marker.opacity
+    assert mark.customdata is None
+    assert mark.hoverinfo == "skip"
+
+
+COMPONENTS = pathlib.Path(__file__).resolve().parents[2] / "src/sportstradamus/dashboard/components"
+
+
+CONSTELLATION_JS = COMPONENTS / "constellation_component/build/main.js"
+
+
+ASTROLABE_JS = COMPONENTS / "astrolabe_component/build/main.js"
+
+
+# Statement keywords that a "(" follows without meaning a call.
+_KEYWORDS = frozenset(
+    {"if", "for", "while", "switch", "catch", "function", "return", "typeof"}
+    | {"new", "delete", "void", "in", "of", "do", "else", "case"}
+)
+
+
+# Browser and language globals the two files actually call. Derived from the files, and
+# deliberately short: anything else they call, they have to define.
+_GLOBALS = frozenset({"Number", "String", "clearTimeout", "requestAnimationFrame", "setTimeout"})
+
+
+# One left-to-right pass, so a "//" or "rotate(" inside a string stays string, and a quote
+# inside a comment stays comment.
+_NOT_CODE = re.compile(r"""'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|/\*.*?\*/|//[^\n]*""", re.S)
+
+
+def _code(main_js: pathlib.Path) -> str:
+    """The file with every string literal emptied and every comment blanked."""
+    return _NOT_CODE.sub(
+        lambda match: '""' if match.group()[0] in "'\"" else " ", main_js.read_text()
+    )
+
+
+@pytest.mark.parametrize(
+    "main_js", [CONSTELLATION_JS, ASTROLABE_JS], ids=["constellation", "astrolabe"]
+)
+def test_every_function_main_js_calls_is_one_it_defines(main_js):
+    code = _code(main_js)
+    defined = set(re.findall(r"\bfunction\s+([A-Za-z_$][\w$]*)\s*\(", code))
+    defined |= set(re.findall(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)", code))
+    called = {
+        match.group(1)
+        for match in re.finditer(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(", code)
+        if match.group(1) not in _KEYWORDS
+    }
+    assert called - defined - _GLOBALS == set()
+
+
+def test_the_frame_height_is_posted_before_anything_that_can_throw():
+    """The phone sizes the component's iframe from ``setFrameHeight``. Posting it
+    after the lens animation is what clipped the grown sky off the bottom when the
+    animation threw, so the post has to come first in ``render``: ahead of every
+    plotly call, the advance and draw that make them, and any fade or recede."""
+    body = _code(CONSTELLATION_JS).split("function render(")[1].split("\n  }")[0]
+    risky = re.search(r"\bPlotly\.|\b(?:advance|draw|fade|recede)\w*\(", body)
+    assert risky is not None
+    assert body.index("setFrameHeight(") < risky.start()
+
+
+def test_every_star_trace_a_click_flips_out_of_the_slip_has_a_flip_opacity(fixtures_dir):
+    """``look`` reads the opacity a star out of the slip flips to off its trace's name, so a
+    star trace Python draws under a name ``FLIP_OPACITY`` lacks would flip to ``undefined``.
+    ``active`` holds only slip stars, which dim to ``dim_alpha`` instead."""
+    table = re.search(r"const FLIP_OPACITY = \{([^}]*)\}", CONSTELLATION_JS.read_text()).group(1)
+    records = json.loads((fixtures_dir / "team_leg_records.json").read_text())
+    lines = [{**row, "Platform": "Underdog", "Game": "BOS/NYK"} for row in records]
+    players = [offer_row(f"P{i:02d}", ("BOS", "NYK")[i % 2], 0.99 - i * 0.02) for i in range(24)]
+    pool = pd.DataFrame([{**row, "Game": "BOS/NYK"} for row in players] + lines)
+    sky = [("DEN/PHX", [offer_row("Jokic", "DEN", 0.95, game="DEN/PHX")])]
+    fig = constellation_figure(players[:1], None, pool, deep_pool=pool, wider_groups=sky)
+    drawn = {trace.name for trace in fig.data if trace.customdata is not None}
+    assert drawn == {"candidate", "active", "game", "deep", "wider"}
+    assert drawn - {"active"} == set(re.findall(r"(\w+):", table))

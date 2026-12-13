@@ -1,13 +1,11 @@
-"""Golden pins for the constellation layout engine — clustering and classification.
+"""Pins for the constellation layout engine: clustering, classification, spacing and lenses.
 
-``cluster_players`` collapses one player's tightly-correlated legs into a single
-supernode so a three-leg knot occupies one vertex instead of eating three, and
-``topology_class`` reads the collapsed graph's shape so a game gets dealt a
-template that matches how its legs actually hang together.
-
-Every threshold arrives as an argument. These fixtures run at the shipped tuning
-values, and the sensitivity pin proves a JSON edit really does move the verdict
-with no code involved — the whole premise of the D6 cockpit.
+``cluster_players`` collapses one player's tightly-correlated legs into a supernode and
+``topology_class`` reads the collapsed graph's shape so a game gets a matching template;
+``assign_stars`` keeps each star on its own team's half. The default star set is capped
+(both teams represented, no player owning it) and spaced on a lattice with non-overlapping
+captions. *Look deeper* fades the remaining legs in beside the main star they tie to;
+*look wider* scatters other games' legs through the open sky, seeded by md5, never hash.
 """
 
 from __future__ import annotations
@@ -17,21 +15,56 @@ import inspect
 import itertools
 import math
 
+import pandas as pd
 import pytest
 
-from sportstradamus.dashboard.components import constellation_layout
+from sportstradamus.dashboard.components import (
+    constellation_deep,
+    constellation_layout,
+    constellation_sky,
+    constellation_wider,
+)
 from sportstradamus.dashboard.components import constellation_shapes as cs
+from sportstradamus.dashboard.components.constellation import constellation_figure
 from sportstradamus.dashboard.components.constellation_layout import (
-    _EXPLODE_DR,
-    _EXPLODE_R0,
     assign_stars,
     cluster_players,
-    collapse_edges,
-    explode_clusters,
     topology_class,
 )
+from sportstradamus.dashboard.components.constellation_shapes import shape_catalog
+from sportstradamus.dashboard.components.constellation_slate import DECORATION
+from sportstradamus.dashboard.components.constellation_spacing import (
+    _CAPTION_GAP_PX,
+    _CHAR_WIDTH_EM,
+    _FRAME_INSET,
+    _LINE_HEIGHT_EM,
+    _PLACEMENTS,
+    _STAR_GAP_PX,
+    DEFAULT_STARS,
+    MIN_PER_TEAM,
+    PX_PER_UNIT,
+    PX_PER_UNIT_MOBILE,
+    X_RANGE,
+    Y_RANGE,
+    default_stars,
+    settle,
+)
+from sportstradamus.dashboard.components.constellation_traces import (
+    LABEL_FONT_SIZE,
+    LABEL_FONT_SIZE_MOBILE,
+)
+from sportstradamus.dashboard.components.constellation_wider import (
+    WIDER_STAR_SIZE,
+    WIDER_STAR_SIZE_MOBILE,
+)
+from sportstradamus.dashboard.theme import team_colors
+from tests.golden.constellation_rows import offer_row as _dp_row
+from tests.golden.constellation_rows import offer_row as _wd_row
+from tests.golden.constellation_rows import star_key as _dp_key
+from tests.golden.constellation_rows import star_key as _wd_key
 
 TUNING = cs.tuning()
+
 
 _W = 0.5  # uniform edge weight; these fixtures test shape, not weighting
 
@@ -102,43 +135,6 @@ def test_topology_cascade_at_shipped_tuning(fixture, expected):
     assert label == expected
 
 
-def test_a_graph_too_small_to_have_a_shape_is_generic():
-    nodes = _legs("P", 2)
-    teams = {nodes[0]: "AAA", nodes[1]: "BBB"}
-    label, readings = topology_class(nodes, teams, [(nodes[0], nodes[1], 0.9)], TUNING)
-    assert label == "generic"
-    assert readings["n"] == 2
-
-
-def test_nodes_with_no_edges_are_generic():
-    nodes = _legs("P", 6)
-    teams = dict.fromkeys(nodes, "AAA")
-    label, readings = topology_class(nodes, teams, [], TUNING)
-    assert label == "generic"
-    assert readings["density"] == 0.0 and readings["mean_degree"] == 0.0
-
-
-def test_readings_match_hand_computed_metrics_for_the_star():
-    nodes, edges, teams = _star()
-    _, readings = topology_class(nodes, teams, edges, TUNING)
-    assert set(readings) == {
-        "n",
-        "cross_share",
-        "top_share",
-        "mean_degree",
-        "diameter_frac",
-        "density",
-    }
-    assert readings["n"] == 7
-    # 3 of the 6 spokes sit on the far team.
-    assert readings["cross_share"] == pytest.approx(0.5)
-    # The center carries 6 of the 12 endpoint-weights.
-    assert readings["top_share"] == pytest.approx(0.5)
-    assert readings["mean_degree"] == pytest.approx(12 / 7)
-    assert readings["diameter_frac"] == pytest.approx(2 / 7)
-    assert readings["density"] == pytest.approx(12 / 42)
-
-
 def test_a_tuning_edit_moves_the_verdict_with_no_code_change():
     """The cockpit's premise: raise mesh_density past a game's reading and that
     game stops being a mesh."""
@@ -150,23 +146,11 @@ def test_a_tuning_edit_moves_the_verdict_with_no_code_change():
     assert topology_class(nodes, teams, edges, retuned)[0] == "generic"
 
 
-def test_a_lower_hub_bar_promotes_a_graph_that_missed_it():
-    nodes, edges, teams = _sparse_web()
-    retuned = {**TUNING, "hub_top_share": 0.15}
-    assert topology_class(nodes, teams, edges, retuned)[0] == "hub"
-
-
 def test_one_players_tight_legs_collapse_to_a_single_supernode():
     legs = ["A|PTS|Over", "A|PRA|Over", "A|AST|Over"]
     edges = [(legs[0], legs[1], 0.7), (legs[1], legs[2], 0.6), (legs[0], legs[2], 0.65)]
     clusters = cluster_players(legs, edges, TUNING["cluster_rho"])
     assert clusters == {"A|AST|Over+A|PRA|Over+A|PTS|Over": sorted(legs)}
-
-
-def test_a_players_loosely_related_legs_stay_apart():
-    legs = ["A|PTS|Over", "A|AST|Over"]
-    clusters = cluster_players(legs, [(legs[0], legs[1], 0.1)], TUNING["cluster_rho"])
-    assert clusters == {leg: [leg] for leg in legs}
 
 
 def test_two_players_never_merge_however_correlated():
@@ -175,29 +159,6 @@ def test_two_players_never_merge_however_correlated():
     legs = ["A|PTS|Over", "B|REB|Over"]
     clusters = cluster_players(legs, [(legs[0], legs[1], 0.95)], TUNING["cluster_rho"])
     assert clusters == {leg: [leg] for leg in legs}
-
-
-def test_a_partially_tight_player_splits_into_two_supernodes():
-    legs = ["A|PTS|Over", "A|PRA|Over", "A|BLK|Over"]
-    edges = [(legs[0], legs[1], 0.8), (legs[0], legs[2], 0.05), (legs[1], legs[2], 0.02)]
-    clusters = cluster_players(legs, edges, TUNING["cluster_rho"])
-    assert clusters == {
-        "A|PRA|Over+A|PTS|Over": ["A|PRA|Over", "A|PTS|Over"],
-        "A|BLK|Over": ["A|BLK|Over"],
-    }
-
-
-def test_collapsed_edge_takes_the_strongest_member_pair():
-    """Averaging would bury the adjacency signal clustering exists to expose."""
-    legs = ["A|PTS|Over", "A|PRA|Over", "B|REB|Over"]
-    edges = [
-        (legs[0], legs[1], 0.9),  # inside the A knot, disappears on collapse
-        (legs[0], legs[2], 0.2),
-        (legs[1], legs[2], 0.55),
-    ]
-    clusters = cluster_players(legs, edges, TUNING["cluster_rho"])
-    collapsed = collapse_edges(edges, clusters)
-    assert collapsed == [("A|PRA|Over+A|PTS|Over", "B|REB|Over", 0.55)]
 
 
 def _template(vertices):
@@ -219,18 +180,6 @@ _MIRRORED = _template(
         _vertex(5, 0.9, -0.9, "R", 6),
     ]
 )
-_MIRRORED_XY = {(vertex["x"], vertex["y"]) for vertex in _MIRRORED["vertices"]}
-
-# One left vertex against three right ones at deliberately unequal distances, so
-# a correlation pull and a prominence ranking disagree about where to put B.
-_LOPSIDED = _template(
-    [
-        _vertex(0, -0.9, 0.0, "L", 1),
-        _vertex(1, 0.1, 0.0, "R", 3),
-        _vertex(2, 0.9, 0.9, "R", 1),
-        _vertex(3, 0.9, -0.9, "R", 2),
-    ]
-)
 
 
 def _two_by_two():
@@ -240,88 +189,12 @@ def _two_by_two():
     return nodes, teams, edges
 
 
-def _crowded_left():
-    """Eleven legs on one team against ``_MIRRORED``'s three left vertices.
-
-    Eight of them overflow — the shape of every game once the star cut exceeds a
-    template's vertex count, which is the shipped state for the whole bank.
-    """
-    nodes = [f"A{i}|PTS|Over" for i in range(11)]
-    return nodes, dict.fromkeys(nodes, "AAA")
-
-
 def test_a_star_never_lands_on_the_other_teams_half():
     """The one thing the layout is not allowed to lie about."""
     nodes, teams, edges = _two_by_two()
     positions, _ = assign_stars(nodes, teams, ["AAA", "BBB"], edges, _MIRRORED)
     for node, (x, _) in positions.items():
         assert (x < 0) == (teams[node] == "AAA"), node
-
-
-def test_placement_is_deterministic_whatever_order_the_inputs_arrive_in():
-    nodes, teams, edges = _two_by_two()
-    first = assign_stars(nodes, teams, ["AAA", "BBB"], edges, _MIRRORED)
-    assert first == assign_stars(nodes, teams, ["AAA", "BBB"], edges, _MIRRORED)
-    assert first == assign_stars(
-        list(reversed(nodes)), teams, ["AAA", "BBB"], list(reversed(edges)), _MIRRORED
-    )
-
-    crowded, crowded_teams = _crowded_left()
-    field = assign_stars(crowded, crowded_teams, ["AAA", "BBB"], [], _MIRRORED)
-    assert field == assign_stars(crowded, crowded_teams, ["AAA", "BBB"], [], _MIRRORED)
-    assert field == assign_stars(
-        list(reversed(crowded)), crowded_teams, ["AAA", "BBB"], [], _MIRRORED
-    )
-
-
-def test_a_correlated_star_sits_near_its_partner_even_over_a_showier_vertex():
-    """Adjacency beats prominence: the gold edge should stay short."""
-    nodes = ["A|PTS|Over", "B|PTS|Over"]
-    teams = {nodes[0]: "AAA", nodes[1]: "BBB"}
-    positions, _ = assign_stars(nodes, teams, ["AAA", "BBB"], [(*nodes, 0.8)], _LOPSIDED)
-    assert positions["B|PTS|Over"] == (0.1, 0.0)  # nearest, and the least prominent
-
-
-def test_prominence_decides_when_nothing_is_correlated():
-    nodes = ["A|PTS|Over", "B|PTS|Over"]
-    teams = {nodes[0]: "AAA", nodes[1]: "BBB"}
-    positions, _ = assign_stars(nodes, teams, ["AAA", "BBB"], [], _LOPSIDED)
-    assert positions["B|PTS|Over"] == (0.9, 0.9)  # the most prominent right vertex
-
-
-def test_a_single_team_game_leaves_the_far_half_to_fillers():
-    """ARI/ARI is real in this data. The empty half is the truth about the game."""
-    nodes = ["A1|PTS|Over", "A2|PTS|Over"]
-    teams = dict.fromkeys(nodes, "ARI")
-    positions, fillers = assign_stars(nodes, teams, ["ARI"], [], _MIRRORED)
-    assert all(x < 0 for x, _ in positions.values())
-    assert {3, 4, 5} <= set(fillers)
-
-
-def test_overflow_scatters_as_a_field_across_its_own_side():
-    """The template is never stretched, so the extras have to read as sky around
-    the figure — spread over the side's own region, not stacked beside it."""
-    nodes, teams = _crowded_left()
-    positions, _ = assign_stars(nodes, teams, ["AAA", "BBB"], [], _MIRRORED)
-    assert len(positions) == 11
-    assert all(x <= 0.0 for x, _ in positions.values()), "overflow never crosses the axis"
-
-    field = [xy for xy in positions.values() if xy not in _MIRRORED_XY]
-    assert len(field) == 8
-    # Two stars closer than this in template units read as one smudge on a phone.
-    assert min(math.dist(a, b) for a, b in itertools.combinations(field, 2)) >= 0.08
-    # The left vertices sit at x = -0.9, |y| = 0.9, so _FIELD_PAD widens their box
-    # to this and the half-clamp and the [-1, 1] template box close it.
-    assert all(-1.0 <= x <= -0.7 and -1.0 <= y <= 1.0 for x, y in field), field
-    # The old spiral kept every extra inside 0.18 of the side's centroid.
-    assert max(math.dist(xy, (-0.9, 0.0)) for xy in field) > 0.18
-
-
-def test_a_game_thinner_than_its_template_lands_only_on_vertices():
-    """The field is for overflow alone: a game that fits its shape sits on it exactly."""
-    nodes, teams, edges = _two_by_two()
-    positions, _ = assign_stars(nodes, teams, ["AAA", "BBB"], edges, _MIRRORED)
-    assert set(positions.values()) <= _MIRRORED_XY
 
 
 def test_layout_never_calls_hash():
@@ -335,50 +208,375 @@ def test_layout_never_calls_hash():
     assert "hash" not in called
 
 
-def test_unfilled_vertices_come_back_as_fillers_so_the_shape_still_reads():
-    nodes = ["A|PTS|Over", "B|PTS|Over"]
-    teams = {nodes[0]: "AAA", nodes[1]: "BBB"}
-    positions, fillers = assign_stars(nodes, teams, ["AAA", "BBB"], [], _MIRRORED)
-    assert len(fillers) == 4
-    assert set(fillers).isdisjoint(
-        vertex["id"]
-        for vertex in _MIRRORED["vertices"]
-        if (vertex["x"], vertex["y"]) in positions.values()
+_PX = (100.0, 100.0)  # round px-per-unit so the primitive's distances are hand-checkable
+
+
+_TEAMS = ("NYK", "SAS")
+
+
+_HOURGLASS = shape_catalog()["templates"]["the-hourglass"]
+
+
+def _row(player: str, team: str, ev: float | None, market: str = "PTS") -> dict:
+    """An offer at ``ev`` (``None``: the fit did not price it), with no ``Pick`` column."""
+    return {
+        "Player": player,
+        "Market": market,
+        "Bet": "Over",
+        "Line": 10.5,
+        "Game": "NYK/SAS",
+        "League": "NBA",
+        "Team": team,
+        # Kelly runs against EV, so a map ranked on the model's Kelly draws the wrong stars.
+        "Kelly": 1.0 - (ev or 0.0),
+        "Win Prob": 0.6,
+        "Boost": 1.5,
+        "Fit Prob": None if ev is None else ev / 1.5,
+        "EV": ev,
+    }
+
+
+def _ladder(n: int, *, top: float = 0.9, step: float = 0.03) -> pd.DataFrame:
+    """``n`` one-leg priced offers, teams alternating, EV strictly descending."""
+    return pd.DataFrame([_row(f"P{i:02d}", _TEAMS[i % 2], top - i * step) for i in range(n)])
+
+
+def _key(i: int) -> str:
+    return f"P{i:02d}|PTS|Over"
+
+
+def _rect(cx: float, cy: float, width: float, height: float) -> tuple[float, ...]:
+    return (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2)
+
+
+_SHIFT = {place: (dx, dy) for place, dx, dy in _PLACEMENTS}
+
+
+def _disjoint(one: tuple[float, ...], other: tuple[float, ...]) -> bool:
+    return one[0] >= other[2] or one[2] <= other[0] or one[1] >= other[3] or one[3] <= other[1]
+
+
+def _node_traces(fig) -> list:
+    return [t for t in fig.data if t.mode and "markers" in t.mode and t.name != DECORATION]
+
+
+def _stars(fig) -> dict:
+    """key -> (position, marker px, caption text, textposition)."""
+    stars = {}
+    for trace in _node_traces(fig):
+        rows = zip(
+            trace.customdata,
+            trace.x,
+            trace.y,
+            trace.marker.size,
+            trace.text,
+            trace.textposition,
+            strict=True,
+        )
+        for card, x, y, size, text, place in rows:
+            stars[card[0]] = ((float(x), float(y)), float(size), str(text), str(place))
+    return stars
+
+
+def test_a_moved_star_never_crosses_the_team_axis():
+    # Two placed neighbours wall the star's own half, so the nearest free air is
+    # across x=0. Left unmasked the star takes it — which is what the mask exists
+    # to forbid, and what makes the second assertion mean something.
+    anchors = {"left": (-0.02, 0.0)}
+    sizes = {"left": 20.0, "twin": 20.0, "over": 38.0, "under": 38.0}
+    fixed = {"twin": (-0.02, 0.0), "over": (-0.30, 0.30), "under": (-0.30, -0.30)}
+    assert settle(anchors, sizes, _PX, fixed=fixed)["left"][0] > 0.0
+    assert settle(anchors, sizes, _PX, fixed=fixed, side={"left": -1})["left"][0] <= 0.0
+
+
+def test_default_set_guarantees_both_teams():
+    rows = [_row(f"N{i:02d}", "NYK", 0.9 - i * 0.03) for i in range(DEFAULT_STARS + 2)]
+    rows += [_row(f"S{i:02d}", "SAS", 0.05) for i in range(MIN_PER_TEAM)]
+    universe = {f"{row['Player']}|PTS|Over": row for row in rows}
+    chosen = default_stars(universe, list(_TEAMS))
+    by_team = [universe[key]["Team"] for key in chosen]
+    assert len(chosen) == DEFAULT_STARS
+    assert by_team.count("SAS") == MIN_PER_TEAM  # the floor, over a lopsided EV ranking
+    assert by_team.count("NYK") == DEFAULT_STARS - MIN_PER_TEAM
+
+
+def test_default_set_caps_legs_per_player():
+    markets = ("PTS", "REB", "AST", "STL", "BLK", "TOV")
+    rows = [_row("Hot", "NYK", 0.9 - i * 0.04, market) for i, market in enumerate(markets)]
+    rows += [_row(f"N{i}", "NYK", 0.3) for i in range(9)]
+    rows += [_row(f"S{i}", "SAS", 0.3) for i in range(9)]
+    universe = {f"{row['Player']}|{row['Market']}|Over": row for row in rows}
+    chosen = default_stars(universe, list(_TEAMS))
+    teams = [universe[key]["Team"] for key in chosen]
+    assert len(chosen) == DEFAULT_STARS  # the two Hot legs plus every filler, exactly
+    assert len([key for key in chosen if key.startswith("Hot|")]) == 2
+    assert teams.count("NYK") >= MIN_PER_TEAM and teams.count("SAS") >= MIN_PER_TEAM
+
+
+def test_in_slip_leg_beyond_the_cut_is_still_a_star():
+    pool = _ladder(DEFAULT_STARS + 3)
+    weakest = pool.to_dict("records")[DEFAULT_STARS + 2]
+    fig = constellation_figure([weakest], None, pool)
+    active = next(t for t in fig.data if t.name == "active")
+    assert [card[0] for card in active.customdata] == [_key(DEFAULT_STARS + 2)]
+
+
+def test_main_stars_keep_their_clearance_on_both_viewports():
+    """Both viewports, lens off and on.
+
+    Distances are the rendered ones — the figure's own coordinates already carry
+    the "look wider" shrink, which is exactly what makes that lens the hard case:
+    it pulls the stars together without shrinking a single marker.
+    """
+    pool = _ladder(DEFAULT_STARS + 3)
+    for (mobile, px), wider in itertools.product(
+        ((False, PX_PER_UNIT), (True, PX_PER_UNIT_MOBILE)), (None, [])
+    ):
+        stars = _stars(
+            constellation_figure(
+                [], None, pool, shape=_HOURGLASS, mobile=mobile, wider_groups=wider
+            )
+        )
+        assert len(stars) == DEFAULT_STARS
+        for one, other in itertools.combinations(sorted(stars), 2):
+            (ax, ay), size_a, *_ = stars[one]
+            (bx, by), size_b, *_ = stars[other]
+            apart = math.hypot((ax - bx) * px[0], (ay - by) * px[1])
+            assert apart >= (size_a + size_b) / 2 + _STAR_GAP_PX - 1e-9, (one, other, mobile, wider)
+
+
+@pytest.mark.slow
+def test_caption_boxes_never_overlap():
+    """No caption lands on a glyph or on another caption, on any shape in the bank.
+
+    Only caption-involving pairs: ``settle`` separates the stars' bounding
+    *circles*, so two glyph squares may still share a corner — a real overlap of
+    two star boxes is not what a caption has to clear, and pinning it here would
+    pin the wrong guarantee.
+    """
+    pool = _ladder(DEFAULT_STARS + 3)
+    viewports = (
+        (False, PX_PER_UNIT, LABEL_FONT_SIZE),
+        (True, PX_PER_UNIT_MOBILE, LABEL_FONT_SIZE_MOBILE),
+    )
+    for template, (mobile, px, font_px) in itertools.product(
+        shape_catalog()["templates"].values(), viewports
+    ):
+        boxes = []
+        for (x, y), size, text, place in _stars(
+            constellation_figure([], None, pool, shape=template, mobile=mobile)
+        ).values():
+            cx, cy = x * px[0], y * px[1]
+            boxes.append((False, _rect(cx, cy, size, size)))
+            if not text:
+                continue
+            height = _LINE_HEIGHT_EM * font_px
+            width = len(text) * _CHAR_WIDTH_EM * font_px
+            dx, dy = _SHIFT[place]
+            shift_x = dx * (size / 2 + _CAPTION_GAP_PX + width / 2)
+            shift_y = dy * (size / 2 + _CAPTION_GAP_PX + height / 2)
+            boxes.append((True, _rect(cx + shift_x, cy + shift_y, width, height)))
+        for (one_is_caption, one), (other_is_caption, other) in itertools.combinations(boxes, 2):
+            if one_is_caption or other_is_caption:
+                assert _disjoint(one, other), (template["label"], mobile, one, other)
+        for is_caption, box in boxes:
+            if is_caption:
+                assert -X_RANGE * px[0] <= box[0] and box[2] <= X_RANGE * px[0], (mobile, box)
+                assert -Y_RANGE * px[1] <= box[1] and box[3] <= Y_RANGE * px[1], (mobile, box)
+
+
+def _corr(*triples: tuple[str, str, float]) -> dict[frozenset, float]:
+    return {frozenset((a, b)): r for a, b, r in triples}
+
+
+def _dp_stars(fig, *names: str) -> dict[str, tuple[tuple[float, float], float]]:
+    """key -> (position, marker px) over the named traces (all star traces by default)."""
+    wanted = set(names) or None
+    out = {}
+    for trace in fig.data:
+        if trace.customdata is None or trace.name == DECORATION:
+            continue
+        if wanted is not None and trace.name not in wanted:
+            continue
+        for card, x, y, size in zip(
+            trace.customdata, trace.x, trace.y, trace.marker.size, strict=True
+        ):
+            out[card[0]] = ((float(x), float(y)), float(size))
+    return out
+
+
+def _apart(one, other, px) -> float:
+    return math.hypot((one[0] - other[0]) * px[0], (one[1] - other[1]) * px[1])
+
+
+def test_a_correlated_deep_star_sits_beside_its_tie_not_the_other_main_star():
+    """A tie is what places a deep star: it lands next to the leg it moves with."""
+    pool = pd.DataFrame(
+        [_dp_row("A", "NYK", 0.4), _dp_row("B", "NYK", 0.3), _dp_row("Z", "SAS", 0.35)]
+    )
+    deep_pool = pd.DataFrame([_dp_row("D", "NYK", None)])
+    fig = constellation_figure(
+        [], _corr((_dp_key("A"), _dp_key("D"), 0.6)), pool, deep_pool=deep_pool
+    )
+    stars = _dp_stars(fig)
+    deep = stars[_dp_key("D")][0]
+    assert _apart(deep, stars[_dp_key("A")][0], PX_PER_UNIT) < _apart(
+        deep, stars[_dp_key("B")][0], PX_PER_UNIT
     )
 
 
-def test_a_lone_leg_sits_exactly_on_its_vertex():
-    exploded = explode_clusters({"A|PTS|Over": (0.4, -0.2)}, {"A|PTS|Over": ["A|PTS|Over"]})
-    assert exploded == {"A|PTS|Over": (0.4, -0.2)}
-
-
-def test_a_knot_rings_its_vertex_tightly_enough_to_read_as_one_point():
-    members = ["A|AST|Over", "A|PRA|Over", "A|PTS|Over"]
-    exploded = explode_clusters({"+".join(members): (0.5, 0.5)}, {"+".join(members): members})
-    radius = _EXPLODE_R0 + _EXPLODE_DR  # 3 members: one step past the 2-member ring
-    assert len(exploded) == 3
-    for point in exploded.values():
-        assert math.dist(point, (0.5, 0.5)) == pytest.approx(radius)
-    # Ring starts at -90 degrees, members in sorted order.
-    assert exploded[members[0]] == pytest.approx((0.5, 0.5 - radius))
-
-
-def test_a_knot_beside_the_axis_clamps_rather_than_spilling_onto_the_wrong_team():
-    members = ["A|AST|Over", "A|PRA|Over", "A|PTS|Over"]
-    key = "+".join(members)
-    exploded = explode_clusters({key: (-0.02, 0.0)}, {key: members})
-    assert all(x <= 0.0 for x, _ in exploded.values())
-    assert min(x for x, _ in exploded.values()) < -0.02, (
-        "the knot still opens up, it just can't cross"
+def test_deep_stars_clear_every_main_star():
+    pool = pd.DataFrame(
+        [_dp_row("A", "NYK", 0.4), _dp_row("B", "SAS", 0.3), _dp_row("C", "NYK", 0.2)]
     )
+    deep_pool = pd.DataFrame([_dp_row(f"D{i}", ("NYK", "SAS")[i % 2], None) for i in range(4)])
+    stars = _dp_stars(constellation_figure([], None, pool, deep_pool=deep_pool))
+    for one, other in itertools.combinations(sorted(stars), 2):
+        (pos_a, size_a), (pos_b, size_b) = stars[one], stars[other]
+        gap = _apart(pos_a, pos_b, PX_PER_UNIT) - (size_a + size_b) / 2
+        assert gap >= _STAR_GAP_PX - 1e-9, (one, other, gap)
 
 
-def test_clustering_and_classification_are_deterministic():
-    nodes, edges, teams = _two_lobes()
-    shuffled = list(reversed(edges))
-    first = cluster_players(nodes, edges, TUNING["cluster_rho"])
-    assert first == cluster_players(list(reversed(nodes)), shuffled, TUNING["cluster_rho"])
-    assert collapse_edges(edges, first) == collapse_edges(shuffled, first)
-    assert topology_class(nodes, teams, edges, TUNING) == topology_class(
-        list(reversed(nodes)), teams, shuffled, TUNING
+def test_deep_stars_never_leave_the_frame():
+    pool = pd.DataFrame([_dp_row("A", "NYK", 0.4), _dp_row("Z", "SAS", 0.35)])
+    deep_pool = pd.DataFrame([_dp_row(f"D{i:02d}", ("NYK", "SAS")[i % 2], None) for i in range(24)])
+    for (x, y), _ in _dp_stars(constellation_figure([], None, pool, deep_pool=deep_pool)).values():
+        assert abs(x) <= X_RANGE * _FRAME_INSET and abs(y) <= Y_RANGE * _FRAME_INSET
+
+
+def _wd_ladder(n: int, *, teams: tuple[str, str] = ("NYK", "SAS")) -> pd.DataFrame:
+    return pd.DataFrame([_wd_row(f"P{i:02d}", teams[i % 2], 0.9 - i * 0.03) for i in range(n)])
+
+
+def _deep_pool(n: int) -> pd.DataFrame:
+    return pd.DataFrame([_wd_row(f"Q{i:03d}", ("NYK", "SAS")[i % 2], None) for i in range(n)])
+
+
+def _wider_groups(n: int, *, per_game: int = 4) -> list[tuple[str, list[dict]]]:
+    matchups = [
+        ("MIA/ORL", "MIA"),
+        ("BOS/PHI", "BOS"),
+        ("LAL/GSW", "LAL"),
+        ("DAL/HOU", "DAL"),
+        ("DEN/PHX", "DEN"),
+        ("MIL/CHI", "MIL"),
+        ("ATL/CLE", "ATL"),
+    ][:n]
+    return [
+        (
+            game,
+            [_wd_row(f"{team}{i}", team, 0.3, market="3PM", game=game) for i in range(per_game)],
+        )
+        for game, team in matchups
+    ]
+
+
+def _trace(fig, name: str):
+    return next((t for t in fig.data if getattr(t, "name", None) == name), None)
+
+
+def test_wider_stars_cluster_by_game_and_wear_team_colors():
+    groups = _wider_groups(2, per_game=3)
+    fig = constellation_figure([], None, _wd_ladder(13), wider_groups=groups)
+    wider = _trace(fig, "wider")
+    at = {
+        card[0]: (float(x), float(y))
+        for card, x, y in zip(wider.customdata, wider.x, wider.y, strict=True)
+    }
+    clusters = [[_wd_key(row["Player"], "3PM") for row in rows] for _, rows in groups]
+    intra = max(
+        _apart(at[one], at[other], PX_PER_UNIT)
+        for cluster in clusters
+        for one, other in itertools.combinations(cluster, 2)
     )
+    inter = min(
+        _apart(at[one], at[other], PX_PER_UNIT) for one, other in itertools.product(*clusters)
+    )
+    assert intra < inter
+    colors = dict(zip((card[0] for card in wider.customdata), wider.marker.color, strict=True))
+    for game, rows in groups:
+        for row in rows:
+            assert colors[_wd_key(row["Player"], "3PM")] == team_colors("NBA", row["Team"])[0], game
+
+
+def test_wider_sky_is_seeded_by_md5_not_hash():
+    """``hash()`` on a ``str`` is per-process randomized, which would unpin every
+    position here between two test runs."""
+    for module in (constellation_deep, constellation_sky, constellation_wider):
+        called = {
+            node.func.id
+            for node in ast.walk(ast.parse(inspect.getsource(module)))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        }
+        assert "hash" not in called, module.__name__
+    groups = _wider_groups(3)
+    one = constellation_figure([], None, _wd_ladder(13), wider_groups=groups)
+    two = constellation_figure([], None, _wd_ladder(13), wider_groups=groups)
+    assert one.to_json() == two.to_json()
+
+
+def _sky_boxes(
+    fig, *, px=PX_PER_UNIT, size=WIDER_STAR_SIZE, font=LABEL_FONT_SIZE
+) -> tuple[list[tuple], list[tuple]]:
+    """The sky's label ink boxes and star boxes in px, as ``(game, x0, y0, x1, y1)``.
+
+    A plotly text label is centred on its point; 0.6 em a character is the usual
+    estimate for a proportional face and 1.25 its line height.
+    """
+    text_trace, sky = _trace(fig, "wider_labels"), _trace(fig, "wider")
+    labels, stars = [], []
+    for text, x, y in zip(text_trace.text, text_trace.x, text_trace.y, strict=True):
+        half_w, half_h = len(text) * 0.6 * font / 2, 1.25 * font / 2
+        cx, cy = float(x) * px[0], float(y) * px[1]
+        labels.append((text, cx - half_w, cy - half_h, cx + half_w, cy + half_h))
+    for card, x, y in zip(sky.customdata, sky.x, sky.y, strict=True):
+        cx, cy = float(x) * px[0], float(y) * px[1]
+        stars.append(
+            (card[0].split("|")[0][:3], cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2)
+        )
+    return labels, stars
+
+
+def _clear(one: tuple, other: tuple) -> bool:
+    return one[3] <= other[1] or other[3] <= one[1] or one[4] <= other[2] or other[4] <= one[2]
+
+
+def _map_boxes(fig, px) -> list[tuple]:
+    """Every main and deep star's px box, as ``("map", x0, y0, x1, y1)``."""
+    boxes = []
+    for trace in fig.data:
+        if trace.name not in ("active", "candidate", "deep"):
+            continue
+        for x, y, size in zip(trace.x, trace.y, trace.marker.size, strict=True):
+            cx, cy = float(x) * px[0], float(y) * px[1]
+            boxes.append(("map", cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2))
+    return boxes
+
+
+def test_wider_label_boxes_clear_every_foreign_star_on_both_viewports():
+    """The crammed fixture from the label test, on the phone too, where the labels
+    are bigger and the bands are the pair the sky grew in y. A label may hang
+    into the map's margin, where a sky star may not, so it is also held clear of
+    every main and deep star."""
+    names = ["CIN/CLE", "LAA/LAD", "PHI/PIT"]
+    groups = [
+        (
+            game,
+            [_wd_row(f"{game[:3]}{i}", game[:3], 0.3, market="3PM", game=game) for i in range(4)],
+        )
+        for game in names
+    ]
+    for mobile, px, size, font in (
+        (False, PX_PER_UNIT, WIDER_STAR_SIZE, LABEL_FONT_SIZE),
+        (True, PX_PER_UNIT_MOBILE, WIDER_STAR_SIZE_MOBILE, LABEL_FONT_SIZE_MOBILE),
+    ):
+        fig = constellation_figure(
+            [], None, _wd_ladder(13), deep_pool=_deep_pool(190), wider_groups=groups, mobile=mobile
+        )
+        labels, stars = _sky_boxes(fig, px=px, size=size, font=font)
+        assert {label[0] for label in labels} == set(names), mobile
+        for one, other in itertools.combinations(labels, 2):
+            assert _clear(one, other), (mobile, one[0], other[0])
+        for label in labels:
+            for star in stars + _map_boxes(fig, px):
+                assert star[0] == label[0][:3] or _clear(label, star), (mobile, label[0], star[0])

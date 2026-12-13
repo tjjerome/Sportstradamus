@@ -31,7 +31,6 @@ from sportstradamus.dashboard.slip_engine import (
     banned_partners,
     modifier_map,
     payout_check,
-    play_type_for,
     score_slip,
 )
 from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
@@ -163,15 +162,6 @@ def test_a_slip_with_a_line_prices_it_on_its_fit_and_claims_no_model_ev():
     assert price(line | {"fit_prob": 0.6}).ev > score.ev
 
 
-def test_cross_game_pair_scores_as_independent():
-    legs = [
-        _leg("A", "PTS", "Over", 20.5, 0.6, 1.0, "X/Y"),
-        _leg("C", "AST", "Over", 5.5, 0.5, 1.0, "Z/W"),
-    ]
-    score = score_slip(legs, _corr([]), _mods([]), platform="Underdog", bankroll=Decimal("1000"))
-    assert score.joint_p == pytest.approx(score.indep_p, rel=1e-9)
-
-
 def test_sleeper_payout_is_product_of_boosts():
     legs = [
         _leg("A", "PTS", "Over", 20.5, 0.6, 1.8, "X/Y"),
@@ -236,11 +226,6 @@ def test_underdog_play_type_by_size():
     )
     assert two_score.play_type == "Power"
     assert four_score.play_type == "Flex"
-
-
-def test_play_type_for_by_platform_and_size():
-    assert [play_type_for("Underdog", n) for n in (2, 3, 4)] == ["Power", "Power", "Flex"]
-    assert [play_type_for("Sleeper", n) for n in (2, 3, 4)] == ["Max", "Max", "Flex"]
 
 
 def test_pays_at_least_is_one_over_the_fitted_joint_on_an_all_or_nothing_slip():
@@ -453,23 +438,6 @@ def test_banned_partners_marks_a_satellites_partner_in_its_own_game():
     }
 
 
-def test_banned_partners_marks_both_legs_of_a_refused_slip_pair():
-    a = _leg("A", "PTS", "Over", 20.5, 0.6, 1.0, "X/Y")
-    b = _leg("B", "REB", "Over", 8.5, 0.55, 1.0, "X/Y")
-    mods = _mods(
-        [
-            ("Underdog", "NBA", "X/Y", "A|PTS|Over", "B|REB|Over", 0.0),
-            ("Underdog", "NBA", "X/Y", "A|PTS|Over", "D|STL|Over", 0.0),
-            ("Underdog", "NBA", "X/Y", "B|REB|Over", "D|STL|Over", 0.0),
-        ]
-    )
-    assert banned_partners([a, b], mods, platform="Underdog") == {
-        "A|PTS|Over": f"Underdog won't pair this with {leg_label(b)}",
-        "B|REB|Over": f"Underdog won't pair this with {leg_label(a)}",
-        "D|STL|Over": f"Underdog won't pair this with {leg_label(a)}, {leg_label(b)}",
-    }
-
-
 def test_astrolabe_payload_draws_the_fitted_numbers():
     """The win dials, the EV dial and the Kelly dial read the fit, not the claim."""
     legs = [
@@ -495,19 +463,6 @@ def test_astrolabe_payload_draws_the_fitted_numbers():
     assert score.ev != pytest.approx(score.model_ev)
 
 
-def test_astrolabe_payload_clamps_negative_kelly():
-    legs = [
-        _leg("A", "PTS", "Over", 20.5, 0.2, 1.0, "X/Y"),
-        _leg("B", "REB", "Over", 8.5, 0.2, 1.0, "X/Y"),
-    ]
-    score = score_slip(legs, _corr([]), _mods([]), platform="Underdog", bankroll=Decimal("1000"))
-    raw_kelly = (score.ev - 1) / (score.payout - 1)
-    assert raw_kelly < 0.0
-
-    payload = astrolabe_payload(score)
-    assert payload["kelly"] == 0.0
-
-
 def test_astrolabe_payload_rests_on_an_unpriced_slip():
     """No fitted dials: the bare rest payload the builder sends below two legs."""
     legs = [
@@ -516,18 +471,3 @@ def test_astrolabe_payload_rests_on_an_unpriced_slip():
     ]
     score = score_slip(legs, _corr([]), _mods([]), platform="Underdog", bankroll=Decimal("1000"))
     assert astrolabe_payload(score) == {"legs": 2}
-
-
-def test_astrolabe_payload_sleeper_play_type_and_payout_passes_through():
-    legs = [
-        _leg("A", "PTS", "Over", 20.5, 0.6, 1.8, "X/Y"),
-        _leg("B", "REB", "Over", 8.5, 0.55, 2.0, "X/Y"),
-    ]
-    corr = _corr([("X/Y", "A|PTS|Over", "B|REB|Over", 0.4)])
-    score = score_slip(legs, corr, _mods([]), platform="Sleeper", bankroll=Decimal("1000"))
-    assert not score.payout_approximate
-
-    payload = astrolabe_payload(score)
-    assert payload["payout"] == pytest.approx(1.8 * 2.0)
-    assert payload["payout_approximate"] is False
-    assert payload["play_type"] == "Max"

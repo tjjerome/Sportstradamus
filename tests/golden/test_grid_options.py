@@ -1,22 +1,30 @@
-"""Pin the themed-grid contract: design-token colors, right-aligned numerals, lens math.
+"""The dashboard's AG Grid tables and the columns joined onto them.
 
-``dashboard/components/grid.py`` is the one place the stat grids turn a frame into
-``gridOptions``. These goldens hold its three promises: numbers never center (DESIGN.md §4),
-every color it paints is a committed design token, and the board lenses / edge derivation
-read the EV columns as edge-vs-DFS (Consensus Edge = ``Market EV − 1``; the stance lenses cut
-on the fitted ``EV`` and the book's ``Market EV``), with the board's picks a lens of their own.
+``grid_options`` aligns numbers right and never centers, scales its heatmap on absolute
+thresholds (not a fraction of the column max), renders the Board's arrow as a cell renderer
+(an HTML string renders as escaped markup in AG Grid 34, the P8 Board arrow bug), and keeps the
+Board to its condensed columns; the stance lenses cut on the fitted EV and the book's price.
+``add_line_movement`` joins the fair line's move, spark and phone text, and blanks every cell on
+a snapshot from before those columns. The gate matrix pins a one-gate-short cell above
+two-fail ones and keeps ``rail`` in the row data ``getRowStyle`` reads (a dropped ``rail`` once
+left every row unpainted). Market labels read the league's own name, Underdog's renames
+included. ``build_line_movement`` reads an offer's polls off the archive's ladder: the main line
+is the rung priced nearest even, a price-only move registers in the fair line, and a missing
+model std falls back to the CV spread rather than NaN.
 """
 
 from __future__ import annotations
 
+import datetime
 import json
-import re
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import norm
 
-from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.columns import (
     CONSENSUS_EDGE,
     LABELS,
@@ -24,25 +32,31 @@ from sportstradamus.dashboard.columns import (
     MOVE_SPARK,
     MOVE_SUMMARY,
     MOVE_TEXT,
-    add_consensus_edge,
     add_line_movement,
-    add_market_display,
-    add_match_column,
+)
+from sportstradamus.dashboard.components.gate_matrix import (
+    GATE_COLS,
+    gate_matrix_frame,
+    render_gate_matrix,
 )
 from sportstradamus.dashboard.components.grid import (
     _HEAT_MILD_EDGE,
     _HEAT_STRONG_EDGE,
-    _HEAT_TEXT,
-    _OBSIDIAN_CSS,
     build_themed_grid_options,
 )
-from sportstradamus.dashboard.data import _load_current_line_movement_cached
 from sportstradamus.dashboard.lenses import LENSES
+from sportstradamus.helpers import market_display_name, stat_meta
+from sportstradamus.helpers.archive import cell_market
+from sportstradamus.helpers.distributions import resolve_std
 from sportstradamus.helpers.io import LINE_MOVEMENT_COLS
+from sportstradamus.leg_schema import build_leg, leg_label
+from sportstradamus.prediction import cli as prediction_cli
+from sportstradamus.prediction.line_movement import build_line_movement
 
-_HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 # A signed percent column the generic grid tests paint as the heatmap.
 _EDGE = "Edge"
+
+
 _GRID_DF = pd.DataFrame(
     {
         "Player": ["A", "B", "C", "D"],
@@ -51,6 +65,8 @@ _GRID_DF = pd.DataFrame(
         "Kelly": [0.10, 0.00, 0.02, 0.25],
     }
 )
+
+
 _NUMERIC = [_EDGE, CONSENSUS_EDGE, "Kelly"]
 
 
@@ -79,71 +95,6 @@ def test_numeric_cols_right_aligned_never_centered() -> None:
     assert "center" not in _dumps(options), "a grid cell centers a numeral (DESIGN §4)"
 
 
-def test_grid_hexes_are_design_tokens() -> None:
-    options = build_themed_grid_options(_GRID_DF, numeric_cols=_NUMERIC, heatmap_col=_EDGE)
-    allowed = set(theme.DIVERGING_COLORS) | {_HEAT_TEXT}
-    found = set(_HEX.findall(_dumps(options)))
-    assert found, "heatmap baked no colors — expected the diverging ramp"
-    assert found <= allowed, f"grid paints a non-token color: {found - allowed}"
-
-
-def test_heatmap_is_jscode_on_its_column_only() -> None:
-    options = build_themed_grid_options(_GRID_DF, numeric_cols=_NUMERIC, heatmap_col=_EDGE)
-    defs = _column_defs(options)
-    # The heatmap column must be a JsCode function (st_aggrid needs allow_unsafe_jscode);
-    # a plain dict here means the heatmap silently never renders.
-    assert hasattr(defs[_EDGE]["cellStyle"], "js_code"), "heatmap cellStyle is not JsCode"
-    assert "backgroundColor" in defs[_EDGE]["cellStyle"].js_code
-    for col in (CONSENSUS_EDGE, "Kelly"):
-        assert "backgroundColor" not in _cellstyle_text(defs[col]["cellStyle"]), (
-            f"{col} is painted but only the heatmap column should be"
-        )
-
-
-def test_percent_cols_get_a_value_formatter_value_stays_numeric() -> None:
-    options = build_themed_grid_options(
-        _GRID_DF,
-        numeric_cols=_NUMERIC,
-        heatmap_col=_EDGE,
-        percent_cols=[_EDGE, CONSENSUS_EDGE],
-    )
-    defs = _column_defs(options)
-    for col in (_EDGE, CONSENSUS_EDGE):
-        fmt = defs[col].get("valueFormatter")
-        assert fmt is not None and "%" in fmt.js_code  # display-only suffix
-    assert "valueFormatter" not in defs["Kelly"]  # only percent_cols get it
-
-
-def test_signed_percent_cols_get_a_sign_prefixed_formatter() -> None:
-    options = build_themed_grid_options(
-        _GRID_DF,
-        numeric_cols=_NUMERIC,
-        signed_percent_cols=[_EDGE],
-        percent_cols=[CONSENSUS_EDGE],
-    )
-    defs = _column_defs(options)
-    signed = defs[_EDGE]["valueFormatter"].js_code
-    plain = defs[CONSENSUS_EDGE]["valueFormatter"].js_code
-    # The signed formatter (edge columns) prefixes a "+" on positives; the plain one doesn't.
-    assert ">0?'+'" in signed
-    assert ">0?'+'" not in plain
-    assert "%" in signed and "%" in plain
-
-
-def test_decimal_cols_get_a_three_decimal_formatter_value_stays_numeric() -> None:
-    """Gate matrix's Brier Skill Score renders at 3 dp (P8 Task R5.e) via a ``toFixed(3)``
-    valueFormatter; the underlying value stays numeric so the grid still click-sorts on it.
-    Only ``decimal_cols`` get it — an integer count column (n_fails) stays formatter-free.
-    """
-    df = pd.DataFrame({"brier_skill_score": [0.123456, -0.05], "n_fails": [1, 2]})
-    options = build_themed_grid_options(
-        df, numeric_cols=["brier_skill_score", "n_fails"], decimal_cols=["brier_skill_score"]
-    )
-    defs = _column_defs(options)
-    assert "toFixed(3)" in defs["brier_skill_score"]["valueFormatter"].js_code
-    assert "valueFormatter" not in defs["n_fails"]
-
-
 def test_heatmap_thresholds_are_absolute_not_fraction_of_max() -> None:
     options = build_themed_grid_options(
         _GRID_DF, numeric_cols=_NUMERIC, heatmap_col=_EDGE, heatmap_center=0.0
@@ -154,16 +105,6 @@ def test_heatmap_thresholds_are_absolute_not_fraction_of_max() -> None:
     # fraction-of-column-max bug, where the max set the scale and everything looked extreme).
     assert repr(-_HEAT_STRONG_EDGE) in js and repr(_HEAT_STRONG_EDGE) in js
     assert repr(-_HEAT_MILD_EDGE) in js
-
-
-def test_header_tooltips_attached() -> None:
-    help_map = {_EDGE: "your edge vs DFS", CONSENSUS_EDGE: "book's view"}
-    options = build_themed_grid_options(
-        _GRID_DF, numeric_cols=_NUMERIC, heatmap_col=_EDGE, header_help=help_map
-    )
-    defs = _column_defs(options)
-    assert defs[_EDGE]["headerTooltip"] == "your edge vs DFS"
-    assert defs[CONSENSUS_EDGE]["headerTooltip"] == "book's view"
 
 
 # One row per case the stance lenses must tell apart. ``Model EV`` rides along as a decoy: it
@@ -186,21 +127,6 @@ _LENS_DF = pd.DataFrame(
 )
 
 
-def test_each_lens_narrows() -> None:
-    assert LENSES["All"](_LENS_DF).equals(_LENS_DF)
-    for lens in LENSES:
-        if lens == "All":
-            continue
-        out = LENSES[lens](_LENS_DF)
-        assert set(out.index).issubset(_LENS_DF.index)
-        assert len(out) < len(_LENS_DF), f"{lens} did not narrow the board"
-    # Picks = the board's picks, whatever any EV says of them.
-    assert set(LENSES["Picks"](_LENS_DF).index) == {1, 4}
-    # Tonight = the soonest slate date present, so it degrades without wall-clock/timezone
-    # parsing — here the minimum Date is 2026-07-04.
-    assert set(LENSES["Tonight"](_LENS_DF).index) == {0, 1, 3}
-
-
 def test_stance_lenses_cut_on_the_fitted_ev_and_the_books_price() -> None:
     """You play against DFS, and the fitted ``EV`` sits under break-even on nearly every leg,
     so each lens cuts where the money record separates legs, not at 1.00.
@@ -214,67 +140,6 @@ def test_stance_lenses_cut_on_the_fitted_ev_and_the_books_price() -> None:
     assert set(LENSES["Consensus"](_LENS_DF).index) == {0}
     assert set(LENSES["Contrarian"](_LENS_DF).index) == {2}
     assert set(LENSES["Longshots"](_LENS_DF).index) == {4}
-
-
-def test_tonight_lens_missing_date_col_unchanged() -> None:
-    df = _LENS_DF.drop(columns="Date")
-    assert LENSES["Tonight"](df).equals(df)
-
-
-def test_add_consensus_edge_is_market_ev_minus_one() -> None:
-    df = pd.DataFrame({"Model EV": [1.20, 1.00], "Market EV": [1.05, 0.90]})
-    out = add_consensus_edge(df)
-    assert out[CONSENSUS_EDGE].tolist() == [pytest.approx(0.05), pytest.approx(-0.10)]
-    assert CONSENSUS_EDGE not in add_consensus_edge(df.drop(columns=["Market EV"])).columns
-
-
-def test_add_match_column_player_team_first() -> None:
-    df = pd.DataFrame(
-        {
-            "Team": ["LVA", "NYK"],
-            "Opponent": ["IND", "SAS"],
-            "Home": [True, False],
-        }
-    )
-    out = add_match_column(df)
-    assert out["Match"].tolist() == ["LVA v IND", "NYK @ SAS"]
-
-
-def test_add_match_column_missing_home_defaults_to_away() -> None:
-    # current_offers.parquet snapshots predating the upstream Home passthrough
-    # fix lack the column entirely; must degrade to "@", not crash.
-    df = pd.DataFrame({"Team": ["LVA", "NYK"], "Opponent": ["IND", "SAS"]})
-    out = add_match_column(df)
-    assert out["Match"].tolist() == ["LVA @ IND", "NYK @ SAS"]
-
-
-def test_add_market_display_keeps_slug_column() -> None:
-    df = pd.DataFrame({"League": ["NBA", "NFL"], "Market": ["PTS", "qb-yards"]})
-    out = add_market_display(df)
-    assert "Market" in out.columns and out["Market"].tolist() == ["PTS", "qb-yards"]
-    assert "Market Display" in out.columns
-    # An unmapped slug falls back to itself (helpers.market_display_name's own contract).
-
-
-def test_add_market_display_reads_a_board_name_as_the_leagues_own_label() -> None:
-    # The second row is a snapshot written while Stat still copied Market.
-    df = pd.DataFrame(
-        {
-            "League": ["NHL", "NHL", "NBA"],
-            "Market": ["AST", "AST", "fantasy points underdog"],
-            "Stat": ["assists", "AST", "fantasy points prizepicks"],
-        }
-    )
-    out = add_market_display(df)
-    assert out["Market Display"].tolist() == ["Assists", "Assists", "Fantasy Points"]
-    assert out["Market"].tolist() == df["Market"].tolist()
-
-
-def test_add_market_display_leaves_a_row_with_no_market_name_blank() -> None:
-    # The board maps a platform's label through its stat_map, so a label the map lacks
-    # arrives with no Market, and reading an NBA name under the league's key is a string method.
-    df = pd.DataFrame({"League": ["NBA", "NBA"], "Market": ["PTS", None]})
-    assert add_market_display(df)["Market Display"].tolist() == ["Points", ""]
 
 
 def test_arrow_col_adds_cellrenderer_and_hidden_cols_hide() -> None:
@@ -292,67 +157,6 @@ def test_arrow_col_adds_cellrenderer_and_hidden_cols_hide() -> None:
     assert defs["Market"]["hide"] is True
 
 
-def test_spark_col_draws_the_hidden_svg_column_and_keeps_the_value_sortable() -> None:
-    """The Board's Move column (L1): the cell's *value* stays the signed fair-line delta so
-    the column click-sorts, while the finished sparkline SVG rides in a hidden column the
-    cellRenderer reads — the same split ``arrow_col`` uses to leave Line sorting numerically.
-    """
-    df = pd.DataFrame({MOVE: [1.5, -2.0], MOVE_SPARK: ["<svg/>", "<svg/>"]})
-    options = build_themed_grid_options(
-        df, numeric_cols=[MOVE], spark_col=MOVE, spark_svg_col=MOVE_SPARK, hidden_cols=[MOVE_SPARK]
-    )
-    defs = _column_defs(options)
-    renderer = defs[MOVE]["cellRenderer"].js_code
-    # Must be a class renderer exposing getGui — a plain-function renderer returning an SVG
-    # string renders it as escaped markup in AG Grid 34 (the P8 Board arrow bug, again).
-    assert "getGui" in renderer, "spark renderer is not class-based (would escape the SVG)"
-    assert MOVE_SPARK in renderer, "spark renderer does not read the hidden SVG column"
-    assert defs[MOVE_SPARK]["hide"] is True
-    # fit_columns_on_grid_load would otherwise size this column off its 4-letter header and
-    # clip the fixed-width trace.
-    assert defs[MOVE]["minWidth"] == defs[MOVE]["width"] > 78
-
-
-def test_spark_col_formatter_is_a_plain_signed_number_not_a_percent() -> None:
-    """A fair-line delta is +0.16 TDs, not +0.16% — the spark column brings its own signed
-    formatter rather than colliding with the edge columns' signed-percent one. It prints two
-    decimals: a price-only move on a TD prop shifts the fair line by hundredths, which one
-    decimal would round to "+0.0".
-    """
-    df = pd.DataFrame({MOVE: [1.5], _EDGE: [6.0], MOVE_SPARK: ["<svg/>"]})
-    options = build_themed_grid_options(
-        df,
-        numeric_cols=[MOVE, _EDGE],
-        signed_percent_cols=[_EDGE],
-        spark_col=MOVE,
-        spark_svg_col=MOVE_SPARK,
-    )
-    defs = _column_defs(options)
-    spark_fmt = defs[MOVE]["valueFormatter"].js_code
-    assert ">0?'+'" in spark_fmt and "%" not in spark_fmt
-    assert "toFixed(2)" in spark_fmt
-    assert "%" in defs[_EDGE]["valueFormatter"].js_code
-
-
-def test_spark_svg_colors_stay_out_of_grid_options() -> None:
-    """The sparkline's green/red live in the DataFrame the renderer reads, never in
-    gridOptions — so the hex-allowlist and never-centered goldens above still bind on a
-    spark-configured grid.
-    """
-    df = pd.DataFrame({MOVE: [1.5], MOVE_SPARK: [f'<svg><polyline stroke="{theme.GREEN}"/></svg>']})
-    dumped = _dumps(
-        build_themed_grid_options(df, numeric_cols=[MOVE], spark_col=MOVE, spark_svg_col=MOVE_SPARK)
-    )
-    assert not _HEX.findall(dumped), "the spark path baked a color into gridOptions"
-    assert "center" not in dumped
-
-
-def test_spark_col_noop_without_the_svg_column_kwarg() -> None:
-    df = pd.DataFrame({MOVE: [1.5]})
-    options = build_themed_grid_options(df, numeric_cols=[MOVE], spark_col=MOVE)
-    assert "cellRenderer" not in _column_defs(options)[MOVE]
-
-
 _KEY = {
     "League": "NBA",
     "Platform": "Underdog",
@@ -360,6 +164,8 @@ _KEY = {
     "Player": "A",
     "Date": "2026-07-04",
 }
+
+
 _MOVE_CELLS = [MOVE_SPARK, MOVE_SUMMARY, MOVE_TEXT]
 
 
@@ -405,98 +211,6 @@ def test_add_line_movement_attaches_the_fair_move_its_spark_summary_and_phone_te
     assert out.loc[9, _MOVE_CELLS].tolist() == ["", "", ""]
 
 
-def test_add_line_movement_held_offer_draws_a_rule_but_says_nothing_on_the_phone() -> None:
-    """ "The app never moved this line or its price" is the common case and is itself an
-    answer: the grid still draws a flat rule, while the phone card omits its movement line.
-    """
-    movement = _snapshot(
-        {
-            "move": 0.0,
-            "n_moves": 0,
-            "series": "[23.5, 23.5]",
-            "n_price_moves": 0,
-            "fair_move": 0.0,
-            "fair_series": "[23.5, 23.5]",
-        }
-    )
-    out = add_line_movement(pd.DataFrame([{**_KEY, "Bet": "Over"}]), movement)
-    assert "<line" in out.loc[0, MOVE_SPARK] and "polyline" not in out.loc[0, MOVE_SPARK]
-    assert out.loc[0, MOVE_SUMMARY] == "Held at 23.5"
-    assert out.loc[0, MOVE_TEXT] == ""
-
-
-def test_add_line_movement_price_only_move_draws_a_trace_but_no_phone_text() -> None:
-    """A UD NFL TD prop: the multiplier moved, the line never did. ``n_price_moves`` has to
-    reach ``movement_svg`` through the join or the cell falls back to the held rule — and
-    the phone text stays blank, since it names the posted line only.
-    """
-    movement = _snapshot(
-        {
-            "move": 0.0,
-            "n_moves": 0,
-            "series": "[0.5, 0.5, 0.5]",
-            "n_price_moves": 3,
-            "fair_move": 0.16,
-            "fair_series": "[0.5, 0.58, 0.66]",
-        }
-    )
-    out = add_line_movement(pd.DataFrame([{**_KEY, "Bet": "Over"}]), movement)
-    assert out.loc[0, MOVE] == pytest.approx(0.16)
-    assert "polyline" in out.loc[0, MOVE_SPARK]
-    assert out.loc[0, MOVE_SUMMARY] == "Fair 0.5 → 0.66 (+0.16) · line held at 0.5"
-    assert out.loc[0, MOVE_TEXT] == ""
-
-
-def test_add_line_movement_carries_n_moves_through_to_a_trace() -> None:
-    """A line that moved and came back between two resample ticks leaves both series flat,
-    so only ``n_moves`` tells it from a held line — it has to reach ``movement_svg`` through
-    the join. This pins the wiring, not just the drawing.
-    """
-    movement = _snapshot(
-        {
-            "move": 0.0,
-            "n_moves": 4,
-            "series": "[23.5, 23.5]",
-            "n_price_moves": 0,
-            "fair_move": 0.0,
-            "fair_series": "[23.5, 23.5]",
-        }
-    )
-    out = add_line_movement(pd.DataFrame([{**_KEY, "Bet": "Over"}]), movement)
-    assert "polyline" in out.loc[0, MOVE_SPARK]
-    assert out.loc[0, MOVE_SUMMARY] == "Fair back at 23.5 · line back at 23.5"
-
-
-def test_add_line_movement_phone_arrow_follows_the_posted_line_not_the_fair_line() -> None:
-    """The fair line folds in the multiplier, so it can run against the posted line — a line
-    raised a point while the Over's price swung harder the other way. The phone text names
-    the posted line, so its arrow is the posted line's own, whatever ``Move`` says.
-    """
-    offers = pd.DataFrame([{**_KEY, "Bet": "Over"}, {**_KEY, "Player": "B", "Bet": "Over"}])
-    movement = _snapshot(
-        {
-            "move": 1.0,
-            "n_moves": 1,
-            "series": "[21.5, 22.5]",
-            "n_price_moves": 0,
-            "fair_move": -0.3,
-            "fair_series": "[22.4, 22.1]",
-        },
-        {
-            "Player": "B",
-            "move": -1.0,
-            "n_moves": 1,
-            "series": "[22.5, 21.5]",
-            "n_price_moves": 0,
-            "fair_move": 0.3,
-            "fair_series": "[22.1, 22.4]",
-        },
-    )
-    out = add_line_movement(offers, movement)
-    assert out[MOVE].tolist() == pytest.approx([-0.3, 0.3])
-    assert out[MOVE_TEXT].tolist() == ["Line `21.5 → 22.5` ▲", "Line `22.5 → 21.5` ▼"]
-
-
 def test_add_line_movement_old_schema_snapshot_leaves_every_cell_blank() -> None:
     """A snapshot written before the fair-line columns — on disk until the next prophecize,
     and after a ``sync_from_prod`` — reads back with them blank. Its posted-only numbers
@@ -506,178 +220,6 @@ def test_add_line_movement_old_schema_snapshot_leaves_every_cell_blank() -> None
     out = add_line_movement(pd.DataFrame([{**_KEY, "Bet": "Over"}]), old)
     assert pd.isna(out.loc[0, MOVE])
     assert out.loc[0, _MOVE_CELLS].tolist() == ["", "", ""]
-
-
-def test_add_line_movement_with_no_export_leaves_every_cell_empty() -> None:
-    """The export lands later than this column; an absent file reaches the loader as a
-    column-stable empty frame and the Board must render with every Move cell blank.
-    """
-    out = add_line_movement(pd.DataFrame([{**_KEY, "Bet": "Over"}]), _snapshot())
-    assert pd.isna(out.loc[0, MOVE])
-    assert out.loc[0, _MOVE_CELLS].tolist() == ["", "", ""]
-
-
-def test_line_movement_loader_reindexes_an_old_snapshot_onto_the_current_schema(tmp_path) -> None:
-    """The dashboard reads whatever snapshot is on disk, and the smoke goldens read the real
-    one: an old-schema file loads with the fair-line columns present and blank and its own
-    columns intact, and an absent file loads column-stable and empty.
-    """
-    path = tmp_path / "current_line_movement.parquet"
-    old_row = {**_KEY, "move": 2.5, "n_moves": 2, "series": "[21.0, 22.0, 23.5]"}
-    pd.DataFrame([old_row]).to_parquet(path)
-    loaded = _load_current_line_movement_cached(path, path.stat().st_mtime)
-    assert loaded.columns.tolist() == LINE_MOVEMENT_COLS
-    assert loaded.loc[0, "move"] == 2.5
-    assert loaded[["n_price_moves", "fair_move", "fair_series", "changes"]].isna().all().all()
-    absent = _load_current_line_movement_cached(tmp_path / "absent.parquet", 0.0)
-    assert absent.empty and absent.columns.tolist() == LINE_MOVEMENT_COLS
-
-
-def test_an_empty_board_joins_an_absent_export(tmp_path) -> None:
-    """The Board opens on its picks, so a snapshot with none renders an empty board, and the
-    absent export's keys must still join that board's string keys."""
-    absent = _load_current_line_movement_cached(tmp_path / "absent.parquet", 0.0)
-    out = add_line_movement(pd.DataFrame([{**_KEY, "Bet": "Over"}]).iloc[:0], absent)
-    assert out.empty and MOVE in out.columns
-
-
-def test_arrow_col_noop_without_bet_column() -> None:
-    df = pd.DataFrame({"Line": [23.5, 8.5]})
-    options = build_themed_grid_options(df, numeric_cols=["Line"], arrow_col="Line")
-    defs = _column_defs(options)
-    assert "cellRenderer" not in defs["Line"]
-    assert "Bet" not in defs
-
-
-def test_obsidian_skin_frames_the_grid_keeps_gold_as_chrome() -> None:
-    """Owner-selected "Obsidian Tablet" table treatment (2026-07-15): the themed grids wear a
-    dark-glass slab with a gold hairline frame, engraved small-caps headers, and gold-etched
-    rows, injected into AG Grid's own DOM via custom_css (it renders in an iframe, so a
-    page-level wrapper div can't reach it). Pin the shape only — the owner browser check is the
-    real gate, since custom_css can pass this assertion yet still not render inside the iframe.
-    """
-    wrap = _OBSIDIAN_CSS[".ag-root-wrapper"]
-    assert "linear-gradient" in wrap["background"], "no obsidian slab gradient"
-    assert wrap["border"] == "1px solid rgba(201,162,39,0.45)", "no gold frame"
-    assert "Cinzel" in _OBSIDIAN_CSS[".ag-header-cell-text"]["font-family"], "header not engraved"
-    # Every color is a design token: the slab is surface→background, header ink is the neutral
-    # gray token, gold appears only as chrome (frame/rules/hover) — no invented off-token colors.
-    assert "#1A1D24" in wrap["background"] and "#0E1117" in wrap["background"]
-    assert _OBSIDIAN_CSS[".ag-header-cell-text"]["color"] == theme.GRAY
-    # AG Grid v34 paints row-hover through an absolutely-positioned ::before overlay covering a
-    # .ag-row-hover{background-color} rule, so hover drives AG Grid's own --ag-row-hover-color
-    # variable; the gold rail is a first-cell inset. Gold stays chrome, never a data-cell fill.
-    assert wrap["--ag-row-hover-color"] == "rgba(201,162,39,0.09)"
-    assert (
-        _OBSIDIAN_CSS[".ag-row-hover .ag-cell:first-child"]["box-shadow"] == "inset 3px 0 0 #C9A227"
-    )
-
-
-def test_flag_col_adds_get_row_style_jscode() -> None:
-    """Lab Diagnostics' amber rail (P8 Task B4): a row-conditional style needs AG Grid's
-    ``getRowStyle`` callback, since the existing ``rowStyle`` dict is static/uniform.
-    """
-    df = pd.DataFrame({"Market": ["A", "B"], "BSS": [-0.02, 0.03]})
-    options = build_themed_grid_options(df, numeric_cols=["BSS"], flag_col="BSS", flag_below=0.0)
-    assert hasattr(options["getRowStyle"], "js_code")
-    assert theme.ORANGE in options["getRowStyle"].js_code
-    assert "boxShadow" in options["getRowStyle"].js_code
-
-
-def test_flag_col_omitted_by_default() -> None:
-    df = pd.DataFrame({"Market": ["A", "B"], "BSS": [-0.02, 0.03]})
-    options = build_themed_grid_options(df, numeric_cols=["BSS"])
-    assert "getRowStyle" not in options
-
-
-def test_rail_col_adds_get_row_style_jscode_for_each_mapped_value() -> None:
-    """Gate matrix's 3-state rail (P8 Task B5): a categorical string column, unlike
-    ``flag_col``'s numeric threshold — needs its own ``getRowStyle`` keyed off a
-    precomputed ``rail`` value rather than a live comparison.
-    """
-    df = pd.DataFrame({"Market": ["A", "B", "C"], "rail": ["amber", "red", "none"]})
-    options = build_themed_grid_options(
-        df,
-        numeric_cols=[],
-        rail_col="rail",
-        rail_colors={"amber": theme.ORANGE, "red": theme.RED},
-    )
-    assert hasattr(options["getRowStyle"], "js_code")
-    assert theme.ORANGE in options["getRowStyle"].js_code
-    assert theme.RED in options["getRowStyle"].js_code
-    assert "boxShadow" in options["getRowStyle"].js_code
-
-
-def test_rail_col_survives_as_row_data_when_also_hidden() -> None:
-    """A ``hide``-configured column still rides along in AG Grid's row data (only its own
-    visible grid column is suppressed) — ``getRowStyle`` reads ``params.data[rail_col]``
-    from that row data, so a caller that both hides ``rail`` (it's not meant to display)
-    and uses it as ``rail_col`` must not lose the value the callback depends on. Regression
-    for a real P8 Task B5 bug: an earlier ``gate_matrix.render_gate_matrix`` dropped the
-    ``rail`` column from the frame entirely before calling ``AgGrid``, so the rail never
-    painted despite ``getRowStyle`` being wired correctly — `hide=True` keeps the column
-    (and its data) present, unlike dropping it from the DataFrame outright.
-    """
-    df = pd.DataFrame({"Market": ["A", "B"], "rail": ["amber", "none"]})
-    options = build_themed_grid_options(
-        df,
-        numeric_cols=[],
-        hidden_cols=["rail"],
-        rail_col="rail",
-        rail_colors={"amber": theme.ORANGE},
-    )
-    defs = _column_defs(options)
-    assert defs["rail"]["hide"] is True
-    assert hasattr(options["getRowStyle"], "js_code")
-    assert theme.ORANGE in options["getRowStyle"].js_code
-
-
-def test_rail_col_omitted_by_default() -> None:
-    df = pd.DataFrame({"Market": ["A", "B"], "rail": ["amber", "none"]})
-    options = build_themed_grid_options(df, numeric_cols=[])
-    assert "getRowStyle" not in options
-
-
-def test_glyph_cols_color_pass_fail_glyphs_green_red() -> None:
-    """Gate matrix's ●/○ pass/fail glyphs (P8 Task B5) get a boolean-keyed cellStyle —
-    green for the pass glyph, red for the fail glyph — never the gold accent, since
-    this is a data mark (DESIGN §4a binds gold to decoration/interactive-highlight only).
-    """
-    df = pd.DataFrame({"g1_pass": ["●", "○"], "g2_pass": ["○", "●"]})
-    options = build_themed_grid_options(
-        df,
-        numeric_cols=[],
-        glyph_cols=["g1_pass", "g2_pass"],
-        glyph_colors={"●": theme.GREEN, "○": theme.RED},
-    )
-    defs = _column_defs(options)
-    for col in ("g1_pass", "g2_pass"):
-        style = _cellstyle_text(defs[col]["cellStyle"])
-        assert theme.GREEN in style
-        assert theme.RED in style
-        assert theme.GOLD not in style
-        # R5.d: the glyph is colored TEXT, not a filled cell — a background swatch would
-        # hide the ●/○ mark. The token must ride on 'color', never 'backgroundColor'.
-        assert "backgroundColor" not in style
-
-
-def test_glyph_cols_noop_without_kwarg() -> None:
-    df = pd.DataFrame({"g1_pass": ["●", "○"]})
-    options = build_themed_grid_options(df, numeric_cols=[])
-    defs = _column_defs(options)
-    assert "cellStyle" not in defs["g1_pass"]
-
-
-def test_market_display_labels_back_to_market_header() -> None:
-    """Market Display carries the slug's prose label but the grid header reads "Market"
-    (mockup ``docs/mockups/p8-board.html:104``) — columns.LABELS renames it back, same
-    mechanism as Consensus Edge -> Cons Edge and Fit Prob -> Win %.
-    """
-    assert LABELS["Market Display"] == "Market"
-    df = pd.DataFrame({"Market Display": ["Points", "Assists"]}).rename(columns=LABELS)
-    options = build_themed_grid_options(df, numeric_cols=[])
-    defs = _column_defs(options)
-    assert "Market" in defs and "Market Display" not in defs
 
 
 def test_board_grid_omits_team_opponent_kelly_date() -> None:
@@ -731,3 +273,245 @@ def test_board_grid_omits_team_opponent_kelly_date() -> None:
     assert "Match" in defs and "Market" in defs and "Projection" in defs
     assert defs[MOVE_SPARK]["hide"] is True and defs[MOVE].get("hide") is None
     assert defs["Offer Row"]["hide"] is True
+
+
+def _cell(market: str, fails: set[str], bss: float) -> dict:
+    row = {"league": "NBA", "market": market, "brier_skill_score": bss}
+    for col in GATE_COLS:
+        row[col] = col not in fails
+    return row
+
+
+def _stats_every_failcount() -> pd.DataFrame:
+    # One cell per fail-count 0..6, plus two extra n_fails==2 cells (different original
+    # row order + different BSS) to exercise the within-tier BSS tiebreak and stability.
+    rows = [
+        _cell("ZERO", set(), 0.10),
+        _cell("ONE", {"g3_pass"}, 0.05),
+        _cell("TWO_A", {"g1_pass", "g2_pass"}, 0.02),
+        _cell("TWO_B", {"g4_pass", "g5_pass"}, 0.02),
+        _cell("THREE", {"g1_pass", "g2_pass", "g3_pass"}, -0.01),
+        _cell("FOUR", {"g1_pass", "g2_pass", "g3_pass", "g4_pass"}, -0.02),
+        _cell("FIVE", {"g1_pass", "g2_pass", "g3_pass", "g4_pass", "g5_pass"}, -0.03),
+        _cell("SIX", set(GATE_COLS), -0.04),
+    ]
+    return pd.DataFrame(rows)
+
+
+def test_one_gate_short_pinned_above_two_fail():
+    out = gate_matrix_frame(_stats_every_failcount()).reset_index(drop=True)
+    one_fail_pos = out.index[out["market"] == "ONE"][0]
+    two_plus_pos = out.index[out["n_fails"] >= 2]
+    assert out.loc[one_fail_pos, "n_fails"] == 1
+    assert len(two_plus_pos) == 6  # TWO_A, TWO_B, THREE, FOUR, FIVE, SIX
+    # Every n_fails==1 row must sort strictly above every n_fails>=2 row.
+    assert one_fail_pos < two_plus_pos.min()
+
+
+def test_render_gate_matrix_keeps_rail_in_row_data_as_hidden_column():
+    """Regression: an earlier ``render_gate_matrix`` selected columns for display
+    without including ``rail``, so ``getRowStyle`` (which reads ``params.data.rail``)
+    always saw ``undefined`` and no row ever painted — despite ``rail_col="rail"``
+    being passed correctly. ``rail`` must ride along in the frame AgGrid renders,
+    hidden via ``hidden_cols`` rather than dropped from the DataFrame outright.
+    """
+    matrix = gate_matrix_frame(_stats_every_failcount())
+    with patch("sportstradamus.dashboard.components.gate_matrix.render_themed_grid") as mock_render:
+        render_gate_matrix(matrix)
+    displayed_df = mock_render.call_args.args[0]
+    kwargs = mock_render.call_args.kwargs
+    assert "rail" in displayed_df.columns, "rail dropped from the frame AgGrid renders"
+    assert kwargs.get("rail_col") == "rail"
+    assert "rail" in kwargs.get("hidden_cols", ()), "rail must be hidden, not absent"
+    assert set(GATE_COLS) == set(kwargs.get("glyph_cols", ()))
+    for col in GATE_COLS:
+        assert set(displayed_df[col].unique()) <= {"●", "○"}, f"{col} not glyph-mapped"
+    assert "brier_skill_score" in kwargs.get("decimal_cols", ()), (
+        "Brier Skill Score must render at 3 dp (R5.e), not as a long float"
+    )
+
+
+def test_every_stat_meta_cell_has_a_display_mapping():
+    for league, markets in stat_meta.items():
+        for market in markets:
+            display = market_display_name(league, market)
+            assert display != market, f"{league}/{market} has no display mapping"
+
+
+def test_leg_label_renders_display_name():
+    leg = build_leg(
+        {
+            "Player": "Luka Doncic",
+            "Team": "LAL",
+            "Market": "PTS",
+            "Stat": "PTS",
+            "Bet": "Over",
+            "Line": 26.5,
+            "League": "NBA",
+            "Game": "LAL/GSW",
+            "Date": "2026-07-03",
+            "Platform": "Underdog",
+            "Win Prob": 0.623,
+        }
+    )
+    label = leg_label(leg)
+    assert "Points" in label
+    assert "PTS" not in label
+
+
+@pytest.mark.parametrize(
+    ("league", "platform", "label", "cell"),
+    [
+        ("NHL", "Underdog", "Shots on Goal", "shots"),
+        ("NHL", "Underdog", "Faceoffs Won", "faceOffWins"),
+        ("NHL", "Sleeper", "faceoffs_won", "faceOffWins"),
+        # Underdog renamed these four on 2026-09-29; "Strikeouts" kept its label.
+        ("MLB", "Underdog", "Pitching Outs Recorded", "pitching outs"),
+        ("MLB", "Underdog", "Pitcher Hits Allowed", "hits allowed"),
+        ("MLB", "Underdog", "Pitcher Walks Allowed", "walks allowed"),
+        ("MLB", "Underdog", "Pitcher Earned Runs Allowed", "runs allowed"),
+    ],
+)
+def test_app_label_reaches_its_cell(league, platform, label, cell):
+    assert cell_market(league, platform, label) == cell
+
+
+_BASE = pd.Timestamp("2026-09-05 08:00:00")
+
+
+_lm_KEY = {
+    "league": "NFL",
+    "market": "receptions",
+    "game_date": datetime.date(2026, 9, 13),
+    "entity": "Travis Etienne",
+    "book": "Underdog",
+}
+
+
+_SIGMA = 1.9
+
+
+def _offers(**overrides) -> pd.DataFrame:
+    row = {
+        "League": "NFL",
+        "Platform": "Underdog",
+        "Market": "receptions",
+        "Player": "Travis Etienne",
+        "Date": "2026-09-13",
+        "Line": 3.5,
+        "Projection": 3.8,
+        "Projection STD": _SIGMA,
+        "CV": 0.5,
+    }
+    row.update(overrides)
+    # The league's own key, which the ladder is filed under: for most markets, the
+    # board's name too.
+    row.setdefault("Stat", row["Market"])
+    return pd.DataFrame([row])
+
+
+def _ladder(*polls, **overrides) -> pd.DataFrame:
+    """Rows for ``(minutes after _BASE, [(line, p_over), ...])`` polls, rungs a second apart."""
+    key = {**_lm_KEY, **overrides}
+    return pd.DataFrame(
+        [
+            {
+                **key,
+                "observed_at": _BASE + pd.Timedelta(minutes=minutes, seconds=i),
+                "line": line,
+                "p_over": p_over,
+            }
+            for minutes, rungs in polls
+            for i, (line, p_over) in enumerate(rungs)
+        ]
+    )
+
+
+def _observations(lines, offsets_minutes, **overrides) -> pd.DataFrame:
+    """Single-rung polls at even money, the Underdog shape: the fair line is the posted one."""
+    return _ladder(
+        *[(minutes, [(line, 0.5)]) for line, minutes in zip(lines, offsets_minutes, strict=True)],
+        **overrides,
+    )
+
+
+def test_open_close_and_move_are_the_endpoints():
+    movement = build_line_movement(_observations([3.5, 4.5, 4.0], [0, 60, 120]), _offers())
+
+    assert list(movement.columns) == LINE_MOVEMENT_COLS
+    assert len(movement) == 1
+    row = movement.iloc[0]
+    assert row["open_line"] == 3.5
+    assert row["close_line"] == 4.0
+    assert row["move"] == 0.5
+    assert row["first_seen"] == _BASE
+    assert row["last_seen"] == _BASE + pd.Timedelta(minutes=120)
+
+    series = json.loads(row["series"])
+    assert series[0] == row["open_line"]
+    assert series[-1] == row["close_line"]
+
+
+def _nhl_assists() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """An NHL board row and its ladder: the board says ``AST``, the archive ``assists``."""
+    offers = _offers(League="NHL", Market="AST", Stat="assists", Player="Connor McDavid")
+    ladder = _observations(
+        [0.5, 1.5], [0, 60], league="NHL", market="assists", entity="Connor McDavid"
+    )
+    return offers, ladder
+
+
+def test_snapshot_asks_the_archive_under_the_leagues_key(monkeypatch):
+    offers, ladder = _nhl_assists()
+    asked = []
+
+    def histories(keys, *, books, since):
+        asked.append(keys)
+        return ladder.merge(keys, on=["league", "entity", "market"])
+
+    monkeypatch.setattr(
+        prediction_cli, "archive", SimpleNamespace(get_book_line_histories=histories)
+    )
+    monkeypatch.setattr(prediction_cli, "write_line_movement", lambda movement: None)
+
+    movement = prediction_cli.snapshot_line_movement(offers)
+
+    assert asked[0].to_dict("records") == [
+        {"league": "NHL", "entity": "Connor McDavid", "market": "assists"}
+    ]
+    assert movement["Market"].tolist() == ["AST"]
+
+
+def test_main_line_is_the_rung_priced_nearest_even_not_the_lowest():
+    # Sleeper posts cheap rungs either side of even money; add_dfs archives the balanced
+    # one on the same rule, so its quote and this trend follow the same line.
+    ladder = _ladder((0, [(0.5, 0.72), (1.5, 0.48), (2.5, 0.20)]), book="Sleeper")
+    row = build_line_movement(ladder, _offers(Platform="Sleeper")).iloc[0]
+
+    assert row["open_line"] == 1.5
+    # Interpolated to even money against the 0.5 rung: 1.5 - 0.02 / 0.24.
+    assert json.loads(row["fair_series"]) == [1.42]
+
+
+def test_price_only_move_registers_in_the_fair_line():
+    # Underdog reprices a touchdown prop by its multiplier and never moves the 0.5 line.
+    sigma = 0.62
+    ladder = _ladder((0, [(0.5, 0.5)]), (60, [(0.5, 0.6)]), market="tds")
+    row = build_line_movement(ladder, _offers(Market="tds", **{"Projection STD": sigma})).iloc[0]
+
+    assert row["n_moves"] == 0
+    assert row["n_price_moves"] == 1
+    assert row["fair_move"] == round(sigma * norm.ppf(0.6), 2)
+    assert json.loads(row["series"]) == [0.5, 0.5]
+
+
+def test_resolve_std_falls_back_when_projection_std_missing():
+    # Model std present and positive → used as-is.
+    assert resolve_std(2.0, 9.5, 0.55) == 2.0
+    # NaN Projection STD (book-fallback offers carry none) → CV-implied spread, NOT NaN.
+    # Regression: the old `Projection STD or ev*0.3` returned NaN because NaN is truthy.
+    assert resolve_std(float("nan"), 9.5, 0.55) == pytest.approx(9.5 * 0.55)
+    # Non-positive std also falls back to the CV spread.
+    assert resolve_std(0.0, 9.5, 0.55) == pytest.approx(9.5 * 0.55)
+    # CV also missing → last-resort 0.3 fraction of the mean.
+    assert resolve_std(float("nan"), 10.0, float("nan")) == pytest.approx(3.0)

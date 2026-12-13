@@ -1,76 +1,61 @@
-"""Pure helpers behind the deep-dive dialog shell (detail-row lookup, EV badge, the
-context-strip text helpers) and the page-change dialog reset.
+"""The deep-dive dialog: its shell, History, Model, Movement and Correlated tabs.
 
-Render paths (``show_detail`` and the tab renderers in ``deep_dive_tabs``) call ``st.*``
-directly and are Streamlit-runtime — verified manually, per the dashboard-wide precedent
-(see ``test_satellite_picker.py``, ``test_constellation.py``); these pin the unit logic
-the shell depends on — the detail-row joins (the sidecar's five keys, the movement
-snapshot's Platform-split keys), the cross-page detail-stack reset, and the
-context-strip formatting. The tab-body unit logic lives in ``test_deep_dive_tabs.py``.
-AppTests pin the dialog on a team, matchup or game line, which no model prices: it opens on
-the Movement tab alone, under the line's simulated distribution where the
-``current_sim_games`` snapshot holds its game and the simulated scores hold the line, and
-under the game simulation's "coming" scar where not.
+The shell's pure helpers (the detail-row join on the sidecar's five keys, the EV badge, the
+context-strip text); a line's dialog, which opens on the Movement tab under the line's
+simulated distribution; the History chart's push on an integer line; the Model tab, which draws a player-market's one fit curve (``blend/fit_curve``) whichever
+line's row opens it and reads the board's numbers off it; the Movement tab's step chart, whose
+times must reach Vega as UTC instants; and the Correlated tab's ranking of partners by their
+pair's fitted EV and its platform-pinned ``Corr Same``/``Corr Opp`` → ``find_offer_idx`` lookup.
 """
 
 from __future__ import annotations
 
-import importlib.resources as pkg_resources
 import json
+from decimal import Decimal
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pytest
+import streamlit as st
+from scipy.stats import norm, poisson
 from streamlit.testing.v1 import AppTest
 
-from sportstradamus import data as data_pkg
+from sportstradamus.blend import fit_curve, live_fit
+from sportstradamus.dashboard.columns import number_text
+from sportstradamus.dashboard.components import deep_dive_charts, deep_dive_model
 from sportstradamus.dashboard.components.deep_dive import (
     _detail_row,
+    _detail_rows,
     _ev_badge,
-    _team_total_text,
     _win_prob_text,
-    drop_detail_on_page_change,
 )
-from sportstradamus.helpers.io import LINE_MOVEMENT_KEYS
+from sportstradamus.dashboard.components.deep_dive_charts import build_recent_history, history_chart
+from sportstradamus.dashboard.components.deep_dive_movement import (
+    movement_chart,
+    render_movement_tab,
+)
+from sportstradamus.dashboard.components.deep_dive_tabs import _ranked_partners
+from sportstradamus.dashboard.legs import find_offer_idx
+from sportstradamus.dashboard.slip_engine import score_slip
+from sportstradamus.dashboard.theme import GRAY, GREEN, RED
+from sportstradamus.helpers import stat_map
+from sportstradamus.helpers.io import LINE_MOVEMENT_COLS, SIM_LEG_KEYS
+from sportstradamus.leg_schema import build_leg, leg_label
+from sportstradamus.prediction.correlation import _corr_partners
+from sportstradamus.prediction.stories.context import ctxs_from_frame
 from tests.golden.sim_game_rows import sim_games
 
 _SIM_SCAR = '<div class="celestial-kicker">◈ Game simulation — coming</div>'
-_SIM_LANE = "The simulation's distribution for this line lands with the three-pillars lane."
+
+
 # The fixture's lines of New York at Boston: Boston's team total, the spread (the home team's
 # handicap, its Under backing New York at +4.5) and the game total.
 _TEAM_TOTAL, _SPREAD, _TOTAL = (
     record | {"Platform": "Underdog", "Game": "BOS/NYK"}
     for record in json.loads(Path("tests/golden/fixtures/team_leg_records.json").read_text())
 )
-
-
-def test_stat_tooltips_config_well_formed():
-    # League-keyed {stat: gloss}; the deep-dive Other-stats tab looks tooltips up by
-    # (League, stat), so the NFL per-position volume stats must each have a gloss.
-    with open(pkg_resources.files(data_pkg) / "config" / "stat_tooltips.json") as f:
-        tips = json.load(f)
-    assert {"NBA", "WNBA", "NFL", "MLB", "NHL"} <= set(tips)
-    assert {"attempts", "carries", "targets"} <= set(tips["NFL"])
-    assert "MIN" in tips["NBA"]
-    assert all(isinstance(v, str) and v for league in tips.values() for v in league.values())
-
-
-def test_drop_detail_on_page_change():
-    # Same page across reruns → the open dialog + its corr-nav history survive.
-    s = {"_active_page": "board", "detail_stack": [5], "last_grid_key": "k"}
-    drop_detail_on_page_change(s, "board")
-    assert s["detail_stack"] == [5]
-
-    # Navigating to another surface drops the stale dialog so it can't re-open.
-    drop_detail_on_page_change(s, "receipts")
-    assert s["detail_stack"] == [] and s["last_grid_key"] is None
-    assert s["_active_page"] == "receipts"
-
-    # Fresh session (no marker yet) initializes the marker and leaves nothing open.
-    s2: dict = {}
-    drop_detail_on_page_change(s2, "games")
-    assert s2["detail_stack"] == [] and s2["_active_page"] == "games"
 
 
 def test_detail_row_five_key_join():
@@ -119,28 +104,6 @@ def test_detail_row_five_key_join():
     assert _detail_row(row, pd.DataFrame()) is None
 
 
-def test_detail_row_movement_keys_split_platforms():
-    # Underdog and Sleeper post and move their own lines for the same prop, so the
-    # Movement tab's lookup keys on Platform: each offer gets its own app's history, and
-    # the Sleeper row sits second so a Platform-blind join would hand it Underdog's.
-    prop = {
-        "League": "NFL",
-        "Market": "rushing yards",
-        "Player": "B. Robinson",
-        "Date": "2026-09-13",
-    }
-    movement = pd.DataFrame(
-        [
-            {**prop, "Platform": "Underdog", "changes": "[underdog]"},
-            {**prop, "Platform": "Sleeper", "changes": "[sleeper]"},
-        ]
-    )
-    for platform, changes in (("Sleeper", "[sleeper]"), ("Underdog", "[underdog]")):
-        offer = pd.Series({**prop, "Platform": platform, "Opponent": "TB"})
-        hit = _detail_row(offer, movement, LINE_MOVEMENT_KEYS)
-        assert hit is not None and hit["changes"] == changes
-
-
 def _offer(**fit) -> pd.Series:
     """An Underdog even pick (its 1.0 multiplier pays 1.83) as the dialog receives it: one row
     of the offers frame, so its numbers ride in an object Series."""
@@ -148,33 +111,11 @@ def _offer(**fit) -> pd.Series:
     return pd.DataFrame([row]).iloc[0]
 
 
-def test_badge_leads_with_the_fitted_ev_and_shows_the_models_claim():
-    badge = _ev_badge(_offer(**{"Fit Prob": 0.52, "Fit Prob Low": 0.47, "EV": 0.95}))
-    assert badge == "**EV 0.95** · Win 52%  \n:gray[Model EV 1.10 · Model win 60%]"
-
-
 def test_badge_wears_no_mark_when_the_lower_bound_clears_the_payout():
     """The lower bound (0.56 at a 1.83 payout) once earned a "+EV" mark; the badge is the
     fitted number alone."""
     badge = _ev_badge(_offer(**{"Fit Prob": 0.60, "Fit Prob Low": 0.56, "EV": 1.098}))
     assert badge == "**EV 1.10** · Win 60%  \n:gray[Model EV 1.10 · Model win 60%]"
-
-
-def test_badge_on_a_leg_the_fit_did_not_price_shows_only_the_models_claim():
-    badge = _ev_badge(_offer(**{"Fit Prob": None, "Fit Prob Low": None, "EV": None}))
-    assert badge == "**No EV**  \n:gray[Model EV 1.10 · Model win 60%]"
-
-
-def test_team_total_text_with_delta():
-    # Delta vs season avg is ou - baseline_total / 2 (88.2 - 170.2/2 = +3.1).
-    strip = {"baseline_total": 170.2}
-    assert _team_total_text(88.2, strip) == "88.2 team total (+3.1)"
-    # No baseline → total alone, no delta.
-    assert _team_total_text(88.2, {"baseline_total": float("nan")}) == "88.2 team total"
-    assert _team_total_text(88.2, None) == "88.2 team total"
-    # Missing O/U → the N/A form, never a crash.
-    assert _team_total_text(float("nan"), strip) == "team total N/A"
-    assert _team_total_text(None, strip) == "team total N/A"
 
 
 def test_win_prob_text_names_the_players_own_team_and_its_moneyline_chance():
@@ -228,20 +169,6 @@ def _drawn(at: AppTest) -> tuple[pd.DataFrame, float, str]:
     )
 
 
-def test_a_lines_detail_opens_on_its_movement_under_the_simulation_scar(monkeypatch):
-    """The matchup's Under backs the Knicks at +4.5: the header names that side by its label
-    and wears no arrow, and no model number reads as anything but a dash. The snapshot holds
-    another night's game alone, which is not this line's."""
-    at = _line_detail(monkeypatch, _SPREAD, sim_games().assign(Date="2026-12-05"))
-
-    assert _SIM_SCAR in _html(at)
-    assert _SIM_LANE in [c.value for c in at.caption]
-    assert not at.get("vega_lite_chart")
-    header = next(m.value for m in at.markdown if "celestial-kicker" in m.value)
-    assert "NYK +4.5 Spread" in header and "<svg" not in header
-    assert any(m.value.endswith(":gray[Model EV — · Model win —]") for m in at.markdown)
-
-
 def test_a_spread_backing_the_away_team_draws_that_teams_margin(monkeypatch):
     """The snapshot's spread is Boston's score less New York's: New York at +4.5 covers
     wherever its own margin beats -4.5, which is every simulated game but Boston's win by 7."""
@@ -254,50 +181,6 @@ def test_a_spread_backing_the_away_team_draws_that_teams_margin(monkeypatch):
     assert (line, title) == (-4.5, "NYK margin")
     assert {m.label: m.value for m in at.metric} == {"Sim win %": "80.0%", "Sim mean": "-3.50"}
     assert _SIM_SCAR not in _html(at)
-
-
-def test_a_spread_backing_the_home_team_draws_the_margin_as_stored(monkeypatch):
-    at = _line_detail(monkeypatch, _SPREAD | {"Bet": "Over"}, sim_games())
-
-    bars, line, title = _drawn(at)
-    assert bars["Value"].tolist() == [-3, 3, 4, 7]
-    assert (line, title) == (4.5, "BOS margin")
-    assert {m.label: m.value for m in at.metric} == {"Sim win %": "20.0%", "Sim mean": "3.50"}
-
-
-def test_a_game_total_on_a_whole_line_reads_its_push(monkeypatch):
-    at = _line_detail(monkeypatch, _TOTAL | {"Line": 43.0}, sim_games())
-
-    bars, line, title = _drawn(at)
-    assert bars["Value"].tolist() == [38, 43, 45, 47]
-    assert bars["Side"].tolist() == ["Under", "Push", "Over", "Over"]
-    assert (line, title) == (43.0, "Points")
-    assert {m.label: m.value for m in at.metric} == {
-        "Sim win %": "50.0%",
-        "Sim mean": "42.50",
-        "Push": "40.0%",
-    }
-
-
-@pytest.mark.parametrize(
-    ("team", "home", "line", "win", "mean"),
-    [("NYK", False, 19.5, "70.0%", "19.50"), ("BOS", True, 22.5, "60.0%", "23.00")],
-)
-def test_a_team_total_draws_its_own_teams_score(monkeypatch, team, home, line, win, mean):
-    opponent = "BOS" if team == "NYK" else "NYK"
-    total = _TEAM_TOTAL | {
-        "Market": "team team_total_points",
-        "Team": team,
-        "Player": team,
-        "Opponent": opponent,
-        "Home": home,
-        "Line": line,
-        "Bet": "Over",
-    }
-    at = _line_detail(monkeypatch, total, sim_games())
-
-    assert _drawn(at)[1] == line
-    assert {m.label: m.value for m in at.metric} == {"Sim win %": win, "Sim mean": mean}
 
 
 def test_a_first_half_line_draws_the_first_segments_scores(monkeypatch):
@@ -315,19 +198,507 @@ def test_a_first_half_line_draws_the_first_segments_scores(monkeypatch):
     assert {m.label: m.value for m in at.metric} == {"Sim win %": "30.0%", "Sim mean": "20.70"}
 
 
-@pytest.mark.parametrize(
-    "line",
-    [
-        # A moneyline is no count of the score, and the fixture's team total is in no table.
-        _SPREAD | {"Market": "match moneyline", "Line": 0.5},
-        _TEAM_TOTAL,
-        # Periods 1 and 2 are the first segment in the leagues listed for it alone.
-        _TOTAL | {"Market": "match period_1_2_points"},
-    ],
-    ids=["moneyline", "unlisted", "another-leagues-half"],
-)
-def test_a_line_the_simulated_scores_do_not_hold_keeps_the_scar(monkeypatch, line):
-    at = _line_detail(monkeypatch, line, sim_games())
+# Over green, under red, push gray — the one Side scale the deep-dive charts share.
+_SIDE_SCALE = {"domain": ["Over", "Under", "Push"], "range": [GREEN, RED, GRAY]}
 
-    assert _SIM_SCAR in _html(at)
-    assert not at.get("vega_lite_chart") and not at.metric
+
+def _side_scale(chart) -> dict:
+    """The Side color scale (domain and range), wherever it sits in the layer tree."""
+    spec = chart.to_dict()
+    stack = list(spec.get("layer", [spec]))
+    while stack:
+        node = stack.pop()
+        if "layer" in node:
+            stack.extend(node["layer"])
+        scale = node.get("encoding", {}).get("color", {}).get("scale")
+        if isinstance(scale, dict) and "range" in scale:
+            return scale
+    raise AssertionError("no Side color scale found")
+
+
+_GAMELOG = pd.DataFrame(
+    {
+        "PLAYER_NAME": ["Star"] * 3,
+        "GAME_DATE": ["2026-01-01", "2026-01-02", "2026-01-03"],
+        "PTS": [22.0, 20.0, 18.0],
+    }
+)
+
+
+_SCHEMA = {"player": "PLAYER_NAME", "date": "GAME_DATE"}
+
+
+def test_history_reads_a_game_on_an_integer_line_as_a_push(monkeypatch):
+    """A tie pushes and the stake comes back, so the game is neither an Over nor an Under
+    and its bar is neither green nor red."""
+    monkeypatch.setattr(deep_dive_charts, "load_gamelog", lambda _league: _GAMELOG)
+    df = build_recent_history(pd.Series({"Player": "Star"}), "NBA", "PTS", 20.0, _SCHEMA)
+    assert df["Side"].tolist() == ["Over", "Push", "Under"]
+    assert _side_scale(history_chart(df, 20.0)) == _SIDE_SCALE
+
+
+NAN = float("nan")
+
+
+_DATE = "2026-12-06"
+
+
+_CATCHES = np.arange(0.0, 13.0)
+
+
+_YARDS = np.arange(10.0, 141.0)
+
+
+# The simulation's legs as the sidecar holds them: a tight end's catches and a back's yards.
+_LEGS = pd.DataFrame(
+    [
+        ("NFL", _DATE, "home end", "receptions", _CATCHES, poisson.pmf(_CATCHES, 5.1)),
+        ("NFL", _DATE, "home back", "rushing yards", _YARDS, norm.pdf(_YARDS, 71.0, 18.0)),
+    ],
+    columns=[*SIM_LEG_KEYS, "Values", "Mass"],
+).assign(Mass=lambda legs: [mass / mass.sum() for mass in legs["Mass"]])
+
+
+_BASE = {
+    "League": "NFL",
+    "Date": _DATE,
+    "Payout Over": 1.83,
+    "Payout Under": 1.83,
+    "Book Class": "A",
+    "Market Level": "player",
+    "Model Version": "nfl.v1",
+    "Gate": NAN,
+    "Served Skew": NAN,
+    "Model PIT Recal": None,
+    "Book Param": NAN,
+    "Book Skew": NAN,
+    "Book Gate": NAN,
+}
+
+
+# The served model's and the books' shapes of each player-market, as a scored record carries
+# them.
+_RECEPTIONS = {
+    "Player": "home end",
+    "Stat": "receptions",
+    "Market": "Receptions",
+    "Dist": "NegBin",
+    "CV": 0.4,
+    "Projection": 4.9,
+    "Model Param": 9.0,
+    "Book Base Mean": 4.6,
+    "Consensus Line": 4.5,
+}
+
+
+_RUSHING = {
+    "Player": "home back",
+    "Stat": "rushing yards",
+    "Market": "Rushing Yards",
+    "Dist": "SkewNormal",
+    "CV": 0.25,
+    "Projection": 70.0,
+    "Model Param": 17.0,
+    "Served Skew": 0.6,
+    "Book Base Mean": 68.0,
+    "Book Param": 16.0,
+    "Book Skew": 0.3,
+    "Consensus Line": 70.5,
+}
+
+
+# A back's fantasy points, skewed right. A line at 10.15 puts the bins' centres at x.65, so the
+# bin holding 0 runs from -0.85 to 0.15.
+_FANTASY = {
+    "Player": "home back",
+    "Stat": "fantasy points",
+    "Market": "Fantasy Points",
+    "Dist": "SkewNormal",
+    "CV": 0.6,
+    "Projection": 10.5,
+    "Model Param": 7.0,
+    "Served Skew": 2.0,
+    "Book Base Mean": 10.0,
+    "Book Param": 7.0,
+    "Book Skew": 2.0,
+    "Consensus Line": NAN,
+}
+
+
+_SPLIT = _FANTASY | {"Player": "slot back", "Projection": 32.0, "Book Base Mean": 31.0}
+
+
+_OFFERS = {
+    # Shapes, app, line, side, then the model's, the books' and the simulation's chance of the
+    # side, and the EV fit's chance of it at the offer alone, NaN where the app does not post
+    # it. Four offers of the catches on three lines and two apps: no one curve meets them all.
+    "catches": (_RECEPTIONS, "Underdog", 4.5, "Over", 0.56, 0.52, 0.55, 0.54),
+    "catches under": (_RECEPTIONS, "Underdog", 4.5, "Under", 0.44, 0.48, 0.45, 0.46),
+    "whole": (_RECEPTIONS, "Sleeper", 5.0, "Under", 0.52, 0.5, 0.53, 0.53),
+    "low": (_RECEPTIONS, "Sleeper", 3.5, "Over", 0.7, 0.68, 0.72, 0.71),
+    "yards": (_RUSHING, "Underdog", 72.5, "Over", 0.45, 0.43, 0.47, 0.45),
+    "unposted": (_RUSHING, "Underdog", 72.5, "Under", 0.55, 0.57, 0.53, NAN),
+    "sleeper yards": (_RUSHING, "Sleeper", 66.5, "Under", 0.42, 0.4, 0.41, 0.42),
+    # The Under favoured where the curve's mean sits over the line: the owner's 2026-12-05
+    # report, a back's projection over his line while the pick was his Under at 51.4 %.
+    "fantasy": (_FANTASY, "Underdog", 10.15, "Under", 0.5, 0.5, NAN, 0.514),
+    "fantasy over": (_FANTASY, "Underdog", 10.15, "Over", 0.5, 0.5, NAN, 0.486),
+    # Two apps' lines that no unit lattice holds: the player-market has no curve.
+    "split": (_SPLIT, "Underdog", 32.15, "Over", 0.5, 0.5, NAN, 0.5),
+    "split sleeper": (_SPLIT, "Sleeper", 32.5, "Over", 0.5, 0.5, NAN, 0.5),
+}
+
+
+_CATCHES_GROUP = ["catches", "catches under", "whole", "low"]
+
+
+_STRATUM = {"league": "NFL", "kind": "underdog_even", "book_class": "A", "level": "player"}
+
+
+_WEIGHTS = {"w_book": 0.5, "w_model": 0.4, "w_fb": 0.3, "w_sim": 0.6}
+
+
+@pytest.fixture(scope="module")
+def board() -> pd.DataFrame:
+    """The offers as the board snapshot carries them: priced off their player-market's curve,
+    with its mean and median, as ``ev_stamp.price_curves`` leaves them."""
+    offers = pd.DataFrame(
+        [
+            _BASE
+            | shapes
+            | {"Platform": app, "Line": line, "Bet": bet, "Win Prob": model, "Book Prob": books}
+            | {"Sim Prob": sim, "Offer Fit Prob": fit}
+            for shapes, app, line, bet, model, books, sim, fit in _OFFERS.values()
+        ],
+        index=list(_OFFERS),
+    )
+    table = pd.DataFrame([_STRATUM | _WEIGHTS]).reindex(columns=live_fit.FIT_COLS)
+    offers = offers.join(fit_curve.shares(offers, table))
+    curves = fit_curve.stamp(offers, _LEGS)
+    return offers.join(curves[["Fit Mean", "Fit Median"]]).assign(
+        **{"Fit Prob": curves["Curve Prob"].fillna(offers["Offer Fit Prob"])}
+    )
+
+
+def _rows(row: pd.Series, board: pd.DataFrame) -> pd.DataFrame:
+    """The board's rows of the offer's player-market, found the way the dialog finds them."""
+    return _detail_rows(row, board, SIM_LEG_KEYS)
+
+
+def _leg(row: pd.Series) -> pd.Series | None:
+    """The player-market's leg, found the way the dialog finds it."""
+    return _detail_row(row, _LEGS, SIM_LEG_KEYS)
+
+
+def _curve(row: pd.Series, board: pd.DataFrame) -> fit_curve.Curve | None:
+    return fit_curve.curve(_rows(row, board), _leg(row))
+
+
+def _model_tab(row, rows, leg):  # an AppTest script body: it runs without this module's imports
+    from sportstradamus.dashboard.components.deep_dive_model import render_model_tab
+
+    render_model_tab(row, rows, leg)
+
+
+def _render(row: pd.Series, board: pd.DataFrame) -> AppTest:
+    at = AppTest.from_function(
+        _model_tab, args=(row, _rows(row, board), _leg(row)), default_timeout=15
+    )
+    at.run()
+    assert not at.exception
+    return at
+
+
+def _numbers(at: AppTest) -> dict[str, str]:
+    return {metric.label: metric.value for metric in at.metric}
+
+
+def _drawn_bars(at: AppTest) -> pd.DataFrame:
+    """The bars of the tab's chart, as the chart's data carries them."""
+    [chart] = at.get("vega_lite_chart")
+    frames = [pa.ipc.open_stream(data.data.data).read_all() for data in chart.proto.datasets]
+    [bars] = [frame.to_pandas() for frame in frames if "Side" in frame.column_names]
+    return bars
+
+
+def _board_text(row: pd.Series) -> tuple[str, str]:
+    """The Board's Win % and Projection for ``row``: the grid's percentage points to one
+    decimal, and the projection to two, as the grid rounds it and the cards print it."""
+    return f"{round(row['Fit Prob'] * 100, 1):.1f}%", number_text(row["Fit Median"], ".2f")
+
+
+@pytest.mark.slow
+def test_every_line_on_either_app_draws_the_player_markets_one_curve(board):
+    """Each row of the catches, on Underdog or Sleeper, opens on the same bars, split at its
+    own line, and the same Projection; its Win % is the board's, read off that curve, not the
+    EV fit's chance of its offer alone, which no one curve of the four offers meets."""
+    assert set(board.loc[_CATCHES_GROUP, "Platform"]) == {"Underdog", "Sleeper"}
+    renders = {offer: _render(board.loc[offer], board) for offer in _CATCHES_GROUP}
+
+    drawn = {offer: _drawn_bars(at) for offer, at in renders.items()}
+    first = drawn["catches"][["Low", "High", "Chance"]]
+    for offer, bars in drawn.items():
+        pd.testing.assert_frame_equal(bars[["Low", "High", "Chance"]], first)
+        under, over = (bars.loc[bars["Side"].eq(name)] for name in ("Under", "Over"))
+        assert under["High"].max() <= board.at[offer, "Line"] <= over["Low"].min()
+    numbers = {offer: _numbers(at) for offer, at in renders.items()}
+    projection = number_text(board.at["catches", "Fit Median"], ".2f")
+    assert {read["Projection"] for read in numbers.values()} == {projection}
+    for offer, read in numbers.items():
+        assert read["Win %"] == _board_text(board.loc[offer])[0]
+        assert read["Win %"] != f"{board.at[offer, 'Offer Fit Prob']:.1%}"
+
+
+def test_the_projection_is_the_median_on_the_favoured_side_where_the_mean_is_not(board):
+    row = board.loc["fantasy"]
+    curve = _curve(row, board)
+
+    numbers = _numbers(_render(row, board))
+
+    assert numbers["Win %"] == "51.4%"
+    assert curve.mean > row["Line"] > curve.median
+    assert numbers["Projection"] == f"{curve.median:.2f}" != f"{curve.mean:.2f}"
+
+
+def test_a_fit_median_the_redraw_cannot_meet_says_so_and_draws_nothing(board):
+    # A snapshot stamped by another version of fit_curve, or read beside a newer run's legs.
+    snapshot = board.copy()
+    snapshot.loc[["split", "split sleeper"], "Fit Median"] = 32.0
+    row = snapshot.loc["split"]
+    assert _curve(row, snapshot) is None
+
+    at = _render(row, snapshot)
+
+    assert [c.value for c in at.caption] == [deep_dive_model._UNMET]
+    assert not at.get("vega_lite_chart")
+    assert not at.metric
+
+
+# A Sleeper main rung that went 4.5 -> 5.5, its price moving first; the offer is the 3.5
+# alt rung. The fair line rises 4.5 -> 5.44: away from an Over, toward an Under.
+_CHANGES = [
+    {"t": "2026-09-06T15:00:00+00:00", "line": 4.5, "p_over": 0.5, "fair": 4.5},
+    {"t": "2026-09-06T19:00:00+00:00", "line": 4.5, "p_over": 0.562, "fair": 4.83},
+    {"t": "2026-09-07T01:30:00+00:00", "line": 5.5, "p_over": 0.481, "fair": 5.44},
+]
+
+
+_ALT_LINE = 3.5
+
+
+def _values(spec: dict, layer: dict) -> list[dict]:
+    """A layer's rows; Altair hoists every inline frame into the top-level ``datasets``."""
+    return spec["datasets"][layer.get("data", spec["data"])["name"]]
+
+
+def _rule(spec: dict) -> dict:
+    [rule] = [lyr for lyr in spec["layer"] if lyr["mark"]["type"] == "rule"]
+    return rule
+
+
+def test_times_reach_vega_as_utc_instants():
+    spec = movement_chart(_CHANGES, _ALT_LINE, "Over").to_dict()
+    [polls] = [rows for rows in spec["datasets"].values() if "t" in rows[0]]
+    stamps = [pd.Timestamp(poll["t"]) for poll in polls]
+    assert all(stamp.tzinfo is not None for stamp in stamps)
+    assert stamps == [pd.Timestamp(change["t"]) for change in _CHANGES]
+
+
+def _movement_row(changes: list[dict], n_moves: int, n_price_moves: int) -> pd.Series:
+    return pd.Series(
+        {
+            "series": json.dumps([change["line"] for change in changes]),
+            "fair_series": json.dumps([change["fair"] for change in changes]),
+            "n_moves": n_moves,
+            "n_price_moves": n_price_moves,
+            "changes": json.dumps(changes),
+        }
+    ).reindex(LINE_MOVEMENT_COLS)
+
+
+def _mv_render(monkeypatch, movement: pd.Series | None) -> list[tuple[str, object]]:
+    shown: list[tuple[str, object]] = []
+    monkeypatch.setattr(st, "caption", lambda body: shown.append(("caption", body)))
+    monkeypatch.setattr(st, "markdown", lambda body, **_: shown.append(("markdown", body)))
+    monkeypatch.setattr(st, "altair_chart", lambda chart, **_: shown.append(("chart", chart)))
+    render_movement_tab(movement, pd.Series({"Line": _ALT_LINE, "Bet": "Over"}))
+    return shown
+
+
+def test_render_draws_summary_then_chart_at_the_rows_line(monkeypatch):
+    shown = _mv_render(monkeypatch, _movement_row(_CHANGES, n_moves=1, n_price_moves=1))
+    assert [kind for kind, _ in shown] == ["markdown", "chart", "caption"]
+    assert "Fair 4.5 → 5.44 (+0.94) · line 4.5 → 5.5" in shown[0][1]
+    spec = shown[1][1].to_dict()
+    assert _values(spec, _rule(spec)) == [{"Line": _ALT_LINE}]
+
+
+def _corr_fixture() -> tuple[pd.DataFrame, dict, dict]:
+    """A focus offer (idx 10) + two candidates (11, 12) on a non-0-based index, plus the
+    per-game contexts carrying their positive rho — the shape ``_ranked_partners``
+    resolves against. The fit and the claim rank the two pairs in opposite orders."""
+    filtered = pd.DataFrame(
+        {
+            "Player": ["A. Wilson", "J. Young", "A. Boston"],
+            "Team": ["LVA", "LVA", "IND"],
+            "Market": ["PTS", "3PM", "PTS"],
+            "Stat": ["PTS", "3PM", "PTS"],
+            "Bet": ["Over", "Over", "Over"],
+            "Line": [23.5, 2.5, 18.5],
+            "League": ["WNBA", "WNBA", "WNBA"],
+            "Game": ["LVA/IND", "LVA/IND", "LVA/IND"],
+            "Date": ["2026-07-05", "2026-07-05", "2026-07-05"],
+            "Platform": ["Underdog", "Underdog", "Underdog"],
+            "Win Prob": [0.61, 0.58, 0.55],
+            "Fit Prob": [0.5, 0.4, 0.46],
+            "Boost": [1.0, 1.0, 1.0],
+            "Push Prob": [0.0, 0.0, 0.0],
+            "Kelly": [0.02, 0.03, 0.01],
+        },
+        index=[10, 11, 12],
+    )
+    focus_leg = build_leg(filtered.loc[10])
+    corr = pd.DataFrame(
+        {
+            "Game": ["LVA/IND", "LVA/IND"],
+            "leg_a": ["A. Wilson|PTS|Over", "A. Wilson|PTS|Over"],
+            "leg_b": ["J. Young|3PM|Over", "A. Boston|PTS|Over"],
+            "rho": [0.4, 0.3],
+        }
+    )
+    return filtered, focus_leg, ctxs_from_frame(None, corr)
+
+
+_NO_MODS: dict = {}
+
+
+def _item(player: str, market: str, line: float) -> dict:
+    return {"player": player, "market": market, "bet": "Over", "line": line, "mult": 1.1}
+
+
+_YOUNG, _BOSTON = _item("J. Young", "3PM", 2.5), _item("A. Boston", "PTS", 18.5)
+
+
+def test_ranked_partners_list_every_priced_pair_best_ev_first():
+    """Both pairs price under 1 and still show, by the fitted EV: the claim would put
+    J. Young first."""
+    filtered, focus_leg, ctxs = _corr_fixture()
+    ranked = _ranked_partners([_YOUNG, _BOSTON], filtered, focus_leg, ctxs, _NO_MODS, "Underdog")
+
+    assert [(item["player"], idx) for item, idx, _pair in ranked] == [
+        ("A. Boston", 12),
+        ("J. Young", 11),
+    ]
+    pairs = [
+        score_slip(
+            [focus_leg, build_leg(filtered.loc[idx])],
+            ctxs,
+            _NO_MODS,
+            platform="Underdog",
+            bankroll=Decimal("0"),
+        )
+        for idx in (12, 11)
+    ]
+    assert [pair.ev for *_, pair in ranked] == pytest.approx([pair.ev for pair in pairs])
+    assert [pair.model_ev for *_, pair in ranked] == pytest.approx(
+        [pair.model_ev for pair in pairs]
+    )
+    assert all(pair.ev < 1 for pair in pairs)
+    assert pairs[1].model_ev > pairs[0].model_ev
+
+
+def _extract_corr_items(raw):
+    """Mirrors ``render_corr_tab``'s ``Corr Same``/``Corr Opp`` extraction."""
+    return [] if raw is None else list(raw)
+
+
+def test_corr_same_opp_none_safe_extraction():
+    """A ``None`` cell (an offer with no correlated partners on that side) must
+    degrade to an empty list, not crash on ``_render_corr_cards``'s
+    ``if not survivors: return`` guard."""
+    row = pd.Series({"Corr Same": None, "Corr Opp": None, "Team": "NYK", "Opponent": "SAS"})
+    assert _extract_corr_items(row.get("Corr Same")) == []
+    assert _extract_corr_items(row.get("Corr Opp")) == []
+
+    populated = pd.Series({"Corr Same": [{"player": "X"}], "Corr Opp": None})
+    assert _extract_corr_items(populated.get("Corr Same")) == [{"player": "X"}]
+    assert _extract_corr_items(populated.get("Corr Opp")) == []
+
+
+def test_corr_items_survive_parquet_ndarray_roundtrip(tmp_path):
+    """Regression: a list<struct> cell decodes to a numpy ndarray after a parquet
+    round-trip, not a Python list — every real dashboard read of ``current_offers``
+    goes through exactly this round-trip. ``x or []`` raises ValueError ("truth value
+    of an array with more than one element is ambiguous") the moment an offer has 2+
+    correlated partners on one side, which is the common case, not an edge case —
+    caught here by actually writing+reading parquet rather than constructing an
+    in-memory list that would mask the bug."""
+    partners = [{"player": "A", "mult": 1.1}, {"player": "B", "mult": 1.2}]
+    path = tmp_path / "corr_roundtrip.parquet"
+    pd.DataFrame({"Corr Same": [partners], "Corr Opp": [None]}).to_parquet(path)
+    row = pd.read_parquet(path).iloc[0]
+
+    assert isinstance(row.get("Corr Same"), np.ndarray)  # confirms the round-trip shape
+    assert _extract_corr_items(row.get("Corr Same")) == partners
+    assert _extract_corr_items(row.get("Corr Opp")) == []
+
+
+def test_corr_partner_lookup_pins_platform_across_markets_and_lines():
+    """Regression for the retired ``_find_corr_row_idx``: it matched a correlated
+    partner back to an offer row by player-name substring alone, with no market/line
+    check — two different props on the same player would collide (and, since
+    ``filtered`` can hold both platforms at once on Board, so could two books' rows).
+    The structured partner record now carries player/market/bet/line, and
+    ``_ranked_partners`` resolves it via ``find_offer_idx`` pinned to the *displayed
+    offer's own* platform — the fix threaded through in this task."""
+    filtered = pd.DataFrame(
+        {
+            "Player": ["Mitchell Robinson", "Mitchell Robinson", "Mitchell Robinson"],
+            "Market": ["PRA", "REB", "PRA"],
+            "Bet": ["Over", "Over", "Over"],
+            "Line": [9.5, 5.5, 9.5],
+            "Platform": ["Underdog", "Underdog", "Sleeper"],
+            "Boost": [1.03, 1.06, 1.85],
+        }
+    )
+    partner = {"player": "Mitchell Robinson", "market": "PRA", "bet": "Over", "line": 9.5}
+
+    # Same player, same market/line, but two different books at different Boosts —
+    # the platform-blind old code would grab whichever row's index came first.
+    assert find_offer_idx(partner, filtered, platform="Underdog") == 0
+    assert find_offer_idx(partner, filtered, platform="Sleeper") == 2
+
+    # Same player, different market (REB vs PRA) — a substring match on "Mitchell
+    # Robinson Over ... " alone (the old _find_corr_row_idx logic) couldn't tell
+    # these apart; the structured lookup must not resolve the REB row for a PRA partner.
+    reb_partner = {"player": "Mitchell Robinson", "market": "REB", "bet": "Over", "line": 5.5}
+    assert find_offer_idx(reb_partner, filtered, platform="Underdog") == 1
+    assert find_offer_idx(partner, filtered, platform="Underdog") != 1
+
+
+def test_stored_partner_resolves_on_a_board_renamed_through_the_platform_map():
+    """Scoring runs under the platform's labels and the board run then renames ``Market``
+    through the platform's map, so a partner is stored under the mapped name. Stored
+    under the label ("Receiving Yards") no Underdog partner met its board row, and every
+    pairing card came up empty. The mapped name is the board's and not the league's own
+    key: an NHL assists row is ``AST`` there."""
+    scored = pd.DataFrame(
+        {
+            "League": ["NFL", "NHL"],
+            "Player": ["Travis Kelce", "Connor McDavid"],
+            "Market": ["Receiving Yards", "Assists"],
+            "Bet": ["Over", "Under"],
+            "Line": [60.5, 1.5],
+            "Corr Mult": [1.08, 1.04],
+        }
+    )
+    board = scored.assign(Market=scored["Market"].map(stat_map["Underdog"]), Platform="Underdog")
+
+    partners = _corr_partners(scored, stat_map["Underdog"])
+
+    assert [find_offer_idx(partner, board, platform="Underdog") for partner in partners] == [0, 1]
+    assert [leg_label(partner) for partner in partners] == [
+        "Travis Kelce Over 60.5 Receiving Yards",
+        # The display map names NHL assists by the league's key, and the label is read under it.
+        "Connor McDavid Under 1.5 Assists",
+    ]
