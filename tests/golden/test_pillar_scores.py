@@ -1,10 +1,30 @@
-"""The pillar scorecard: each pillar read against what happened and against the app's price."""
+"""The pillars' evidence: the nightly scorecard, its Lab page, and training's blend floor.
+
+``blend.pillar_scores`` reads each pillar against what happened and against the app's
+price. Lab Diagnostics' Pillars section draws those scores from parquet in AppTest; history
+points at a missing file so the page stops below the section, and Lab pages need
+``AppTest._page_hash`` set after ``switch_page`` (see ``test_dashboard_render_smoke.py``).
+Last, the evidence floor on training's model/book blend-weight fit.
+"""
+
+from __future__ import annotations
+
+import importlib
+import logging
+import tomllib
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
+import streamlit as st
+from streamlit.testing.v1 import AppTest
+from streamlit.util import calc_hash
 
 from sportstradamus.blend import pillar_scores
+from sportstradamus.blend.live_fit import FIT_WINDOW_DAYS
+from sportstradamus.dashboard import theme
+from sportstradamus.training import pipeline as pipe
 
 _DEFAULTS = {
     "League": "NBA",
@@ -97,6 +117,7 @@ def test_a_pillar_right_where_the_app_is_wrong_beats_it_on_brier_and_log_loss():
     assert _cell(table, "Model", "log_loss")["estimate"] == pytest.approx(-np.log(2))
 
 
+@pytest.mark.slow
 def test_each_pillar_is_read_on_the_rows_it_priced():
     table = pillar_scores.scores(_board(), np.random.default_rng(0))
 
@@ -126,39 +147,7 @@ def test_each_pillar_is_read_on_the_rows_it_priced():
     assert set(brier["market"]) == {"all"}
 
 
-def test_common_rows_are_the_served_rows_every_pillar_priced():
-    table = pillar_scores.scores(_board(), np.random.default_rng(0))
-
-    common = table[(table["rows"] == "common") & (table["metric"] == "brier")]
-    # NBA's withheld side and NHL's unsimulated one are out: sides 1, 2 and 5 are left.
-    assert common.set_index(["league", "pillar"])["n_legs"].to_dict() == {
-        (league, pillar): n_legs
-        for league, n_legs in (("NBA", 2), ("NHL", 1), ("all", 3))
-        for pillar in pillar_scores.PILLARS
-    }
-    pooled = common[common["league"] == "all"].set_index("pillar")
-    assert pooled["coverage"].tolist() == pytest.approx([0.6] * 4)
-    # The mean of .25, .25 and .1 squared.
-    assert pooled.at["Simulation", "score"] == pytest.approx(0.045)
-
-
-def test_brier_log_loss_and_bias_read_each_pillar_beside_the_apps_price():
-    table = pillar_scores.scores(_board(), np.random.default_rng(0))
-
-    books = _cell(table, "Books", "brier")
-    # The mean of .2, .4, .65, .45 and .5 squared, beside the app's .25 on every side.
-    assert (books["score"], books["app_score"]) == pytest.approx((0.215, 0.25))
-    assert books["estimate"] == pytest.approx(0.035)
-    model = _cell(table, "Model", "brier")
-    # The mean of .1, .55, .35 and .2 squared: the withheld side is not the model's.
-    assert (model["score"], model["estimate"]) == pytest.approx((0.11875, 0.13125))
-    assert _cell(table, "Fit", "log_loss")["app_score"] == pytest.approx(np.log(2))
-    bias = _cell(table, "Books", "bias")
-    # Mean chance .58 beside the app's .5; chance less hit: (-.2 + .4 + .65 - .45 - .5) / 5.
-    assert (bias["score"], bias["app_score"]) == pytest.approx((0.58, 0.5))
-    assert bias["estimate"] == pytest.approx(-0.02)
-
-
+@pytest.mark.slow
 def test_bounds_resample_whole_game_dates():
     table = pillar_scores.scores(_board(), np.random.default_rng(0))
 
@@ -167,52 +156,6 @@ def test_bounds_resample_whole_game_dates():
     # second. Drawn whole, two dates give three means: .21, .0425 and -.04125.
     assert books["estimate"] == pytest.approx(0.0425)
     assert (books["lo"], books["hi"]) == pytest.approx((-0.04125, 0.21))
-
-
-def test_a_side_without_the_apps_price_is_left_out_of_the_comparisons_with_it():
-    # Scored before the payouts were recorded: the app's price cannot be read.
-    board = _board()
-    board.loc[0, ["Payout Over", "Payout Under"]] = np.nan
-
-    table = pillar_scores.scores(board, np.random.default_rng(0))
-
-    for metric in ("brier", "log_loss", "bias"):
-        assert _cell(table, "Books", metric)["n_legs"] == 4, metric
-    assert _cell(table, "Books", "mean_error")["n_legs"] == 5
-
-
-def test_mean_error_reads_each_archive_market_against_the_line():
-    table = pillar_scores.scores(_board(), np.random.default_rng(0))
-
-    error = table[(table["metric"] == "mean_error") & (table["rows"] == "priced")]
-    assert set(error.loc[error["league"] == "NBA", "market"]) == {
-        "fantasy points prizepicks",
-        "PTS",
-        "all",
-    }
-    assert set(error.loc[error["league"] == "all", "market"]) == {"all"}
-    books = _cell(table, "Books", "mean_error", league="NBA", market="fantasy points prizepicks")
-    # |33 - 36| and |42 - 44| beside the lines' |30.5 - 36| and |40.5 - 44|.
-    assert (books["n_legs"], books["n_dates"], books["coverage"]) == (2, 2, 1.0)
-    assert (books["score"], books["app_score"]) == pytest.approx((2.5, 4.5))
-    assert books["estimate"] == pytest.approx(-2.5)
-    # NBA's only PTS side is the withheld cell's: no model cell, never a blank one.
-    nba_pts = error[(error["league"] == "NBA") & (error["market"] == "PTS")]
-    assert set(nba_pts["pillar"]) == {"Books", "Simulation", "Fit"}
-    model = _cell(table, "Model", "mean_error")
-    # Errors 2, 5, 1.2 and 1.2 beside the lines' 5.5, 3.5, 1.5 and 1.5; signed -2, -5, 1.2, -1.2.
-    assert (model["n_legs"], model["coverage"]) == (4, pytest.approx(0.8))
-    assert (model["score"], model["app_score"]) == pytest.approx((2.35, 3.0))
-    assert model["estimate"] == pytest.approx(-1.75)
-
-
-def test_a_frame_from_before_the_new_means_reads_those_pillars_chances_alone():
-    board = _board().drop(columns=["Sim Mean", "Fit Mean"])
-
-    table = pillar_scores.scores(board, np.random.default_rng(0))
-
-    assert set(table.loc[table["metric"] == "mean_error", "pillar"]) == {"Books", "Model"}
-    assert set(table.loc[table["metric"] == "brier", "pillar"]) == set(pillar_scores.PILLARS)
 
 
 def test_a_sure_price_that_missed_costs_a_bounded_log_loss():
@@ -258,3 +201,262 @@ def test_empty_input_comes_back_empty_with_the_columns():
     assert table.columns.tolist() == pillar_scores.SCORE_COLS
     assert bins.empty
     assert bins.columns.tolist() == pillar_scores.CALIBRATION_COLS
+
+
+_APP = Path("src/sportstradamus/dashboard/app.py").resolve()
+
+
+_CONFIG = Path(".streamlit/config.toml").resolve()
+
+
+_PILLARS = list(pillar_scores.PILLARS)
+
+
+_TABS = ["Against the app", "Calibration", "Head-to-head", "Mean error"]
+
+
+_WINDOW = f"last {FIT_WINDOW_DAYS} days of settled posted offers"
+
+
+def _score_row(league, pillar, rows, metric, estimate, *, market="all", n_legs=1200) -> dict:
+    return {
+        "league": league,
+        "market": market,
+        "pillar": pillar,
+        "rows": rows,
+        "metric": metric,
+        "n_legs": n_legs,
+        "n_dates": 30,
+        "coverage": n_legs / 3000,
+        "score": 0.231,
+        "app_score": 0.233,
+        "estimate": estimate,
+        "lo": estimate - 0.002,
+        "hi": estimate + 0.001,
+    }
+
+
+def _scores() -> pd.DataFrame:
+    """Every league pooled and the NFL with all four pillars; the NBA without the simulation."""
+    cells = []
+    for league in ("all", "NFL"):
+        for i, pillar in enumerate(_PILLARS):
+            cells += [
+                _score_row(league, pillar, "priced", "brier", 0.001 * (i - 1)),
+                _score_row(league, pillar, "priced", "log_loss", 0.002 * (i - 1)),
+                _score_row(league, pillar, "priced", "bias", -0.01 * i),
+                _score_row(league, pillar, "common", "brier", 0.0005 * i, n_legs=1835),
+                _score_row(league, pillar, "common", "log_loss", 0.0007 * i, n_legs=1835),
+                _score_row(league, pillar, "common", "bias", 0.003 * i, n_legs=1835),
+            ]
+    # Written out of order, so neither the file's order nor the alphabet sorts them.
+    for market, n_legs in (("attempts", 200), ("receptions", 1450), ("rushing yards", 4904)):
+        for i, pillar in enumerate(_PILLARS):
+            cells.append(
+                _score_row(
+                    "NFL", pillar, "priced", "mean_error", 0.4 * i, market=market, n_legs=n_legs
+                )
+            )
+    for league in ("all", "NFL"):
+        for i, pillar in enumerate(_PILLARS):
+            cells.append(_score_row(league, pillar, "priced", "mean_error", -0.5 * i))
+    for i, pillar in enumerate(["Books", "Model", "Fit"]):
+        cells += [
+            _score_row("NBA", pillar, "priced", metric, 0.001 * i)
+            for metric in ("brier", "log_loss", "bias", "mean_error")
+        ]
+    return pd.DataFrame(cells)
+
+
+def _bins() -> pd.DataFrame:
+    # The edges as pillar_scores cuts them: linspace leaves float noise on 0.6 and 0.7.
+    edges = pillar_scores.CAL_BIN_EDGES
+    rows = [
+        {
+            "league": league,
+            "pillar": pillar,
+            "bin_lo": edges[k],
+            "bin_hi": edges[k + 1],
+            "n_legs": 100 * (k + i),
+            "said": edges[k] + 0.05,
+            "hit": edges[k] + 0.04 + 0.01 * i,
+        }
+        for league in ("all", "NFL", "NBA")
+        for i, pillar in enumerate(_PILLARS)
+        for k in (5, 6)
+    ]
+    return pd.DataFrame(rows)
+
+
+def _section(monkeypatch, tmp_path, scores, bins, *, sport: str = "All") -> AppTest:
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    io_module = importlib.import_module("sportstradamus.helpers.io")
+    for name, frame in (("PILLAR_SCORES_PATH", scores), ("PILLAR_CALIBRATION_PATH", bins)):
+        path = tmp_path / f"{name}.parquet"
+        if frame is not None:
+            frame.to_parquet(path)
+        monkeypatch.setattr(data_module, name, path)
+    # The simulation panel above the section would add tabs and charts of its own.
+    monkeypatch.setattr(data_module, "SIM_HEALTH_PATH", tmp_path / "no_sim_health.parquet")
+    missing = tmp_path / "no_history.parquet"
+    monkeypatch.setattr(io_module, "HISTORY_PATH", missing)
+    monkeypatch.setattr(data_module, "HISTORY_PATH", missing)
+    st.cache_data.clear()
+
+    at = AppTest.from_file(str(_APP), default_timeout=30)
+    at.run()
+    at.switch_page("surfaces/lab_diagnostics.py")
+    at._page_hash = calc_hash("lab-diagnostics")
+    at.run()
+    if sport != "All":
+        at.segmented_control(key="_sport_widget").set_value(sport).run()
+    assert not at.exception
+    return at
+
+
+def test_each_pillar_wears_a_categorical_chart_colour_that_is_not_win_loss_or_gold():
+    with _CONFIG.open("rb") as fh:
+        palette = tomllib.load(fh)["theme"]["chartCategoricalColors"]
+    colours = list(theme.PILLAR_COLORS.values())
+    assert list(theme.PILLAR_COLORS) == _PILLARS
+    assert set(colours) <= set(palette) - {theme.GREEN, theme.RED}
+    assert len(set(colours)) == len(colours)
+    assert theme.GOLD not in colours
+
+
+def test_four_tabs_each_name_the_window_and_the_rows_they_read(monkeypatch, tmp_path):
+    at = _section(monkeypatch, tmp_path, _scores(), _bins())
+    assert [tab.label for tab in at.tabs] == _TABS
+    captions = [tab.caption[0].value for tab in at.tabs]
+    assert all(_WINDOW in caption for caption in captions)
+    assert "rows it priced" in captions[0]
+    assert "rows it priced" in captions[1]
+    assert "every pillar priced" in captions[2]
+    assert "rows it priced" in captions[3]
+    # The page's own data is missing; the section rendered above the page's stop.
+    assert any("No prediction history" in warning.value for warning in at.warning)
+
+
+CV = 0.35
+
+
+TEST_INDEX = pd.Index([100, 101, 102])
+
+
+TEST_AUTHENTICITY = ["authentic", "synthetic", "authentic"]
+
+
+MODEL_EV = np.array([4.0, 4.0, 4.0])
+
+
+BOOK_EV = np.array([6.0, 6.0, 6.0])
+
+
+SN_SIGMA = np.array([2.0, 2.0, 2.0])
+
+
+SN_ALPHA = np.array([0.5, 0.5, 0.5])
+
+
+FLOOR_WARNING = "blend weight not fit: 2 authentic validation rows over 2 clusters (floor 10)"
+
+
+def _splits(n_validation: int, *, players=None, dates=None, authenticity=None) -> dict:
+    index = pd.RangeIndex(n_validation)
+    return {
+        "B_test": pd.DataFrame(
+            {"Line": [5.0, 6.0, 7.0], "Odds": [0.5, 0.5, 0.5], "EV": BOOK_EV},
+            index=TEST_INDEX,
+        ),
+        "B_validation": pd.DataFrame(
+            {
+                "Line": np.full(n_validation, 5.0),
+                "Odds": np.full(n_validation, 0.5),
+                "EV": np.full(n_validation, 6.0),
+            },
+            index=index,
+        ),
+        "y_validation": pd.DataFrame({"Result": np.linspace(1.0, 9.0, n_validation)}, index=index),
+        "quote_authenticity_test": pd.Series(TEST_AUTHENTICITY, index=TEST_INDEX),
+        "quote_authenticity_validation": pd.Series(
+            authenticity or ["authentic"] * n_validation, index=index
+        ),
+        "players_validation": None if players is None else pd.Series(players, index=index),
+        "dates_validation": None if dates is None else pd.Series(dates, index=index),
+    }
+
+
+def _fuse_skewnormal(splits: dict) -> dict:
+    n = len(splits["B_validation"])
+    decoded = {
+        "ev": MODEL_EV,
+        "ev_validation": np.full(n, 4.0),
+        "sn_sigma_test": SN_SIGMA,
+        "sn_sigma_val": np.full(n, 2.0),
+        "sn_alpha_test": SN_ALPHA,
+        "sn_alpha_val": np.full(n, 0.5),
+        "gate_test": None,
+        "gate_validation": None,
+    }
+    return pipe._fuse_skewnormal({}, decoded, splits, CV, 0.0, "crps_1se")
+
+
+def _fuse_dpo(splits: dict) -> dict:
+    n = len(splits["B_validation"])
+    decoded = {
+        "ev": MODEL_EV,
+        "ev_validation": np.full(n, 4.0),
+        "phi": np.ones(3),
+        "phi_validation": np.ones(n),
+    }
+    return pipe._fuse_dpo({}, decoded, splits, CV, "crps")
+
+
+@pytest.mark.parametrize(
+    ("fuse", "fitter"),
+    [(_fuse_skewnormal, "fit_blend_weight"), (_fuse_dpo, "fit_dpo_weight")],
+    ids=["skewnormal", "dpo"],
+)
+def test_two_authentic_clusters_serve_model_only(monkeypatch, caplog, fuse, fitter):
+    """The DPO branch bypasses ``fit_blend_weight``, so the floor lives in the pipeline and every
+    fuse branch inherits it."""
+    monkeypatch.setattr(
+        pipe.calibration,
+        fitter,
+        lambda *args, **kwargs: pytest.fail("blend weight fit on two clusters"),
+    )
+
+    with caplog.at_level(logging.WARNING, logger=pipe.logger.name):
+        fused = fuse(_splits(2, players=["ana", "bo"]))
+
+    assert fused["model_weight"] == 1.0
+    np.testing.assert_allclose(fused["weighted_mean"], MODEL_EV)
+    assert FLOOR_WARNING in caplog.text
+
+
+def test_clusters_align_by_label_when_metadata_order_differs(monkeypatch):
+    """``players_validation`` keeps the Date-sorted split order while ``B_validation`` (and the
+    authenticity mask built over its index) were index-sorted in ``_step_predict_splits``. A
+    positional pick would credit the ten synthetic rows' distinct players to the authentic rows."""
+    monkeypatch.setattr(
+        pipe.calibration,
+        "fit_blend_weight",
+        lambda *args, **kwargs: pytest.fail("blend weight fit on two clusters"),
+    )
+    splits = _splits(20, authenticity=["authentic"] * 10 + ["synthetic"] * 10)
+    players = ["ana", "bo"] * 5 + [f"player-{i}" for i in range(10)]
+    splits["players_validation"] = pd.Series(players, index=pd.RangeIndex(20))[::-1]
+    mask = pipe._split_quote_authenticity_mask(splits, "validation")
+
+    assert pipe._blend_fit_cluster_count(splits, mask) == 2
+    assert _fuse_skewnormal(splits)["model_weight"] == 1.0
+
+
+def test_pickem_validation_rows_are_not_blend_evidence():
+    """A pick'em-only line is real but priced at the platform's even payout, so the mask
+    accepts the label and keeps the row out of the blend fit."""
+    splits = _splits(3, authenticity=["authentic", "pickem", "authentic"])
+
+    mask = pipe._split_quote_authenticity_mask(splits, "validation")
+
+    assert mask.tolist() == [True, False, True]

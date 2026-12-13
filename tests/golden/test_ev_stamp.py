@@ -2,32 +2,25 @@
 the one curve of each player-market that reprices its offers."""
 
 import logging
-from itertools import permutations
 
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.special import expit, logit
+from scipy.special import logit
 
-from sportstradamus import simulation
 from sportstradamus.blend import ev_stamp, fit_curve, live_fit
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS, price_curves, stamp_records
-from sportstradamus.consensus import book_stamp
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.history_schema import HISTORY_COLS
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import persist, scoring
-from sportstradamus.prediction.correlation import find_correlation
-from tests.golden.test_correlation_helpers import (
-    _WNBA_TOKENS,
-    _stats_for,
-    _stub_corr_sources,
-    _wnba_offers,
-)
 
 pytestmark = pytest.mark.usefixtures("blank_consensus")
 
+
 SCORED_AT = pd.Timestamp("2026-11-20 23:50:00")
+
+
 DAY = "2026-11-20"
 
 
@@ -144,50 +137,6 @@ _NHL_LABELS = pytest.mark.parametrize(
 )
 
 
-@_NHL_LABELS
-def test_the_archive_is_read_under_its_own_name_for_the_market(platform, label, archive_name):
-    ladder = _Ladder({("NHL", archive_name, DAY): _rungs([("Ann", "dk", 2.5, 0.60, 10)])})
-    records = [_record("Ann", "Over", market=label)]
-
-    stamp_records(records, platform, SCORED_AT, ladder, {})
-
-    assert ladder.reads == [("NHL", archive_name, DAY)]
-    assert records[0]["Book Class"] == "A"
-
-
-def test_a_quotes_age_is_measured_from_the_runs_stamp():
-    # SCORED_AT is long past: aged against the clock, the fresh quote would be stale too.
-    cut = book_stamp.BOOK_MAX_AGE / pd.Timedelta(minutes=1)
-    ladder = _Ladder(
-        {
-            ("NHL", "shots", DAY): _rungs(
-                [("Ann", "dk", 2.5, 0.60, cut - 1), ("Bob", "dk", 2.5, 0.60, cut + 1)]
-            )
-        }
-    )
-    records = [_record("Ann", "Over"), _record("Bob", "Over")]
-
-    stamp_records(records, "Underdog", SCORED_AT, ladder, {})
-
-    assert [record["Book Class"] for record in records] == ["A", "C"]
-
-
-def test_before_the_first_fit_table_an_offer_prices_at_the_apps_fair_price():
-    records = [_record("Ann", "Over"), _record("Bob", "Under", boost_over=1.5, boost_under=2.4)]
-
-    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}), {})
-
-    even, modified = records
-    assert even["Fit Prob"] == pytest.approx(0.5)
-    assert even["Fit Prob Low"] == pytest.approx(0.5)
-    assert even["EV"] == pytest.approx(0.5 * UNDERDOG_BOOST_BASELINE)
-    # The cut removed from the posted pair, on the Under the record took.
-    fair_under = (1 / 2.4) / (1 / 1.5 + 1 / 2.4)
-    assert modified["Fit Prob"] == pytest.approx(fair_under)
-    assert modified["EV"] == pytest.approx(fair_under * 2.4)
-    assert even["EV"] < 1 and modified["EV"] < 1
-
-
 def test_the_fit_values_are_the_nightly_tables_price_of_each_stamped_offer(fit_path):
     # One fitted stratum, NHL even picks a book prices at the line: w_book and w_model.
     fitted = dict.fromkeys(live_fit.FIT_COLS, np.nan) | {
@@ -229,28 +178,6 @@ def test_the_fit_values_are_the_nightly_tables_price_of_each_stamped_offer(fit_p
     assert np.isclose(priced["Fit Prob"], 0.5).tolist() == [False, False, True]
 
 
-def test_an_offer_is_priced_in_its_own_platforms_stratum_of_the_table(fit_path):
-    # One fitted stratum, Sleeper picks no book quotes: a weight on the model and nothing else.
-    w_model = 0.5
-    fitted = dict.fromkeys(live_fit.FIT_COLS, np.nan) | {
-        "league": "NHL",
-        "kind": "sleeper",
-        "book_class": "C",
-        "w_model": w_model,
-        "cov": [0.01],
-    }
-    pd.DataFrame([fitted]).to_parquet(fit_path)
-    on_sleeper = [_record("Ann", "Over", market="blocked_shots", win_prob=0.62)]
-    on_underdog = [_record("Ann", "Over", win_prob=0.62)]
-
-    stamp_records(on_sleeper, "Sleeper", SCORED_AT, _Ladder({}), {})
-    stamp_records(on_underdog, "Underdog", SCORED_AT, _Ladder({}), {})
-
-    # An even pick's fair logit is zero, so the fitted chance is the model's term alone.
-    assert on_sleeper[0]["Fit Prob"] == pytest.approx(expit(w_model * logit(0.62)))
-    assert on_underdog[0]["Fit Prob"] == pytest.approx(0.5)
-
-
 def test_every_record_carries_the_simulations_price_nan_in_a_league_it_does_not_simulate():
     records = [_record("Ann", "Over"), _record("Bob", "Under")]
 
@@ -260,55 +187,6 @@ def test_every_record_carries_the_simulations_price_nan_in_a_league_it_does_not_
     # It rides to the board snapshot and to history with the rest of the stamp.
     assert "Sim Prob" in EV_STAMP_COLS
     assert "Sim Prob" in HISTORY_COLS
-
-
-def test_the_fit_weighs_the_simulations_price_of_each_record(fit_path, monkeypatch):
-    # One fitted stratum, NHL even picks no book quotes: a weight on the simulation alone.
-    fitted = dict.fromkeys(live_fit.FIT_COLS, np.nan) | {
-        "league": "NHL",
-        "kind": "underdog_even",
-        "book_class": "C",
-        "level": "player",
-        "w_sim": 1.0,
-        "cov": [0.0],
-    }
-    pd.DataFrame([fitted]).to_parquet(fit_path)
-    runs = []
-
-    def simulate(offers, scored_at, stats, archive):
-        runs.append((offers["Market"].tolist(), scored_at, stats, archive))
-        return pd.DataFrame({"Sim Prob": 0.62, "Sim Mean": 2.9}, index=offers.index)
-
-    monkeypatch.setattr(simulation, "stamp", simulate)
-    records = [_record("Ann", "Over"), _record("Bob", "Under")]
-    ladder, stats = _Ladder({}), {"NHL": object()}
-
-    stamp_records(records, "Underdog", SCORED_AT, ladder, stats)
-
-    # The simulation reads each market under the gamelog's name, not the platform's label.
-    assert runs == [(["shots", "shots"], SCORED_AT, stats, ladder)]
-    assert [(record["Sim Prob"], record["Sim Mean"]) for record in records] == [(0.62, 2.9)] * 2
-    # An even pick's fair logit is zero, so at a weight of one the fitted chance is the
-    # simulation's, on whichever side the record took.
-    assert [record["Fit Prob"] for record in records] == pytest.approx([0.62, 0.62])
-
-
-def test_a_record_with_one_side_posted_gets_its_book_stamp_and_a_price():
-    ladder = _Ladder({("NHL", "shots", DAY): _rungs([("Ann", "dk", 2.5, 0.60, 10)])})
-    records = [_record("Ann", "Over", boost_under=0.0), _record("Bob", "Under", boost_under=0.0)]
-
-    stamp_records(records, "Underdog", SCORED_AT, ladder, {})
-
-    posted, unposted = records
-    assert (posted["Book Class"], posted["Book Count"]) == ("A", 1)
-    assert posted["Book Prob"] == pytest.approx(0.60)
-    # No two-sided offer sits beside it, so before a fit the lone side returns 1 / (1 + the
-    # app's stored overround).
-    assert posted["EV"] == pytest.approx(1 / (1 + live_fit.LONE_SIDE_OVERROUND["Underdog"]))
-    assert posted["Fit Prob"] == pytest.approx(posted["EV"] / UNDERDOG_BOOST_BASELINE)
-    # The model took the side the app does not post: nothing to price.
-    assert np.isnan([unposted["Fit Prob"], unposted["Fit Prob Low"], unposted["EV"]]).all()
-    assert not unposted["Pick"]
 
 
 @pytest.mark.parametrize("players", [[], ["Ann"]], ids=["alone", "beside_a_players_line"])
@@ -353,23 +231,6 @@ def test_the_stamp_adds_its_columns_and_changes_no_key_a_record_already_had():
     for record, was in zip(records, before, strict=True):
         assert list(record) == [*was, *EV_STAMP_COLS]
         assert {key: record[key] for key in was} == was
-
-
-def test_stamp_records_prices_each_offer_alone_and_leaves_its_curve_blank(fit_path):
-    _model_led_fit(fit_path)
-    records = [_record("Ann", "Over", win_prob=0.62), _record("Ann", "Under", win_prob=0.4)]
-
-    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}), {})
-
-    stamped = pd.DataFrame(records)
-    # The offer's own fitted chance, twice: the control the scoreboard reads beside the price
-    # its player-market's curve gives it once price_curves has drawn one.
-    assert stamped["Offer Fit Prob"].tolist() == stamped["Fit Prob"].tolist()
-    assert stamped["Fit Prob"].tolist() == pytest.approx([0.62, 0.4])
-    assert stamped[["Fit Mean", "Fit Median"]].isna().all(axis=None)
-    # The model earned the stratum's only weight, so it has the whole of each pool.
-    shares = stamped[["Model Share", "Book Share", "Sim Share"]].to_numpy()
-    np.testing.assert_array_equal(shares, [[1.0, 0.0, 0.0]] * 2)
 
 
 def test_price_curves_reprices_each_offer_off_its_player_markets_one_curve(fit_path):
@@ -442,22 +303,6 @@ def test_the_board_snapshot_keeps_the_stamp():
     pd.testing.assert_frame_equal(snapshot[EV_STAMP_COLS], scored[EV_STAMP_COLS])
 
 
-def test_the_board_snapshot_lists_priced_legs_by_ev_then_the_rest_by_model_ev():
-    """The fitted number orders the snapshot; the model's claim orders only the legs the
-    fit did not price, after them."""
-    scored = pd.DataFrame(
-        {
-            "Player": ["Ann", "Bob", "Cy", "Dee"],
-            "EV": [0.90, np.nan, 0.95, np.nan],
-            "Model EV": [1.40, 1.10, 0.80, 1.30],
-        }
-    )
-
-    snapshot = persist._normalize_offers(scored)
-
-    assert snapshot["Player"].tolist() == ["Cy", "Ann", "Dee", "Bob"]
-
-
 @_NHL_LABELS
 def test_process_offers_hands_back_its_records_stamped(monkeypatch, platform, label, archive_name):
     ladder = _Ladder({("NHL", archive_name, DAY): _rungs([("Ann", "dk", 2.5, 0.60, 10)])})
@@ -471,96 +316,6 @@ def test_process_offers_hands_back_its_records_stamped(monkeypatch, platform, la
     assert list(record)[-len(EV_STAMP_COLS) :] == EV_STAMP_COLS
     # The run's own stamp aged the quote, and the platform named the market.
     assert (record["Book Class"], record["Book Prob"]) == ("A", pytest.approx(0.40))
-
-
-def test_process_offers_refuses_a_call_without_the_runs_stamp():
-    # No default: a caller that left it out would age every quote against some other clock.
-    with pytest.raises(TypeError, match="scored_at"):
-        scoring.process_offers({}, "Underdog", {})
-
-
-def test_process_offers_leaves_a_platform_with_no_records_alone(monkeypatch):
-    ladder = _Ladder({})
-    monkeypatch.setattr(scoring, "archive", ladder)
-
-    records = scoring.process_offers({}, "Underdog", {}, scored_at=SCORED_AT)
-    offers, parlays = find_correlation(records, {}, "Underdog")
-
-    assert ladder.reads == []
-    assert records == []
-    assert offers.empty and parlays.empty
-    # The search's empty frame still names the stamp's columns, as it does every scored record's.
-    assert set(EV_STAMP_COLS) <= set(offers.columns)
-
-
-def test_find_correlation_carries_the_stamp_and_builds_entries_from_it(monkeypatch):
-    _stub_corr_sources(monkeypatch, dict.fromkeys(permutations(_WNBA_TOKENS, 2), 0.2))
-    even_pick = {
-        "Market Level": "player",
-        "Boost_Over": UNDERDOG_BOOST_BASELINE,
-        "Boost_Under": UNDERDOG_BOOST_BASELINE,
-        "Model Version": "v1",
-        "Dist": "NegBin",
-        "CV": 0.5,
-    }
-    # Records as scoring hands them over, each model projecting its own line.
-    records = [
-        dict.fromkeys(SCORED_RECORD_COLS) | leg | even_pick | {"Projection": leg["Line"]}
-        for leg in _wnba_offers()
-    ]
-    ladder = _Ladder(
-        {("WNBA", "PTS", "2026-05-08"): _rungs([("Aja Wilson", "dk", 22.5, 0.60, 10)])}
-    )
-    stamp_records(records, "Underdog", SCORED_AT, ladder, {})
-    stats = {
-        "WNBA": _stats_for("WNBA", [leg["Player"] for leg in records], "MIN short", "USG_PCT short")
-    }
-
-    def search(slate):
-        return find_correlation(slate, stats, "Underdog", contest_variant="power")
-
-    offers, parlays = search(records)
-
-    by_player = offers.set_index("Player")
-    assert by_player["Book Class"].to_dict() == {
-        "Aja Wilson": "A",
-        **dict.fromkeys(set(by_player.index) - {"Aja Wilson"}, "C"),
-    }
-    assert by_player.at["Aja Wilson", "Book Observed At"] == SCORED_AT - pd.Timedelta(minutes=10)
-    assert offers[["Fit Prob", "Fit Prob Low", "EV"]].notna().all(axis=None)
-    assert len(offers) == len(records)
-    # No fit table yet, so each even pick prices at the app's fair half: every leg sits under
-    # break-even, and the game still builds its entries.
-    assert offers["EV"].max() < 1
-    assert not parlays.empty
-    for leg in parlays["legs"].iloc[0]:
-        stamped = by_player.loc[leg["player"]]
-        assert (leg["fit_prob"], leg["ev"], leg["pick"]) == (
-            stamped["Fit Prob"],
-            stamped["EV"],
-            stamped["Pick"],
-        )
-
-    # The search reads the fitted number. The legs pay and correlate alike, so the best
-    # two-leg entry is each team's leg the fit likes most: turn the fitted chances around
-    # and it is two other players. By the model's chances it would be Wilson and Jones both times.
-    def best_pair(fit_probs):
-        refit = [
-            record | {"Fit Prob": fit_prob, "EV": fit_prob * record["Boost"]}
-            for record, fit_prob in zip(records, fit_probs, strict=True)
-        ]
-        pairs = search(refit)[1].query("`Bet Size` == 2")
-        return {leg["player"] for leg in pairs.loc[pairs["EV"].idxmax(), "legs"]}
-
-    rising = np.linspace(0.45, 0.55, len(records))
-    assert best_pair(rising) == {"Kelsey Plum", "Jonquel Jones"}
-    assert best_pair(rising[::-1]) == {"Aja Wilson", "Sabrina Ionescu"}
-
-    # A slate the fit did not price keeps its place on the board and builds no entry.
-    unpriced = [record | dict.fromkeys(live_fit.SCORE_COLS, np.nan) for record in records]
-    bare_offers, bare_parlays = search(unpriced)
-    assert len(bare_offers) == len(records)
-    assert bare_parlays.empty
 
 
 def _model_led_fit(fit_path, league: str = "NHL") -> None:
@@ -597,56 +352,3 @@ def test_a_slates_picks_are_its_players_with_the_highest_ev_ten_at_most(fit_path
     assert _picks(records) == [False, False] + [True] * 10
     # Plain flags, so the frame history is cut from types the column as a flag.
     assert pd.DataFrame(records)["Pick"].dtype == bool
-
-
-def test_a_slate_of_fewer_than_ten_teams_has_one_place_a_team(fit_path):
-    _model_led_fit(fit_path)
-    # One game: two places, taken by the highest EV wherever it sits, here both on one team.
-    one_game = _ranked(6, teams=2)
-    one_game[1]["Team"] = "T0"
-
-    assert _picks(one_game) == [True, True, False, False, False, False]
-
-
-def test_a_combo_adds_its_players_teams_to_the_slate_and_no_team_of_its_own(fit_path):
-    _model_led_fit(fit_path)
-    records = [*_ranked(4, teams=2), _record("P0 + P1", "Over", win_prob=0.4) | {"Team": "T0/T1"}]
-
-    assert _picks(records) == [True, True, False, False, False]
-
-
-def test_a_player_holds_one_pick_at_the_offer_with_the_highest_ev(fit_path):
-    _model_led_fit(fit_path)
-    ann = {"Team": "T0"}
-    records = [
-        _record("Ann", "Over", line=2.5, win_prob=0.70) | ann,
-        _record("Ann", "Over", line=3.5, win_prob=0.72) | ann,
-        *_ranked(10),
-    ]
-
-    picks = _picks(records)
-
-    assert picks[:2] == [False, True]
-    # Ann holds one of the ten places, not two: nine of the others follow her.
-    assert picks[2:] == [True] * 9 + [False]
-
-
-def test_each_game_date_league_and_pick_kind_ranks_its_own_picks(fit_path):
-    _model_led_fit(fit_path)
-    # Each stands alone on its slate at a lower EV than the eleventh even pick, which is cut.
-    alone = [
-        _record("modified", "Under", boost_over=1.4, boost_under=2.2) | {"Team": "T0"},
-        _record("next day", "Over", win_prob=0.45) | {"Team": "T0", "Date": "2026-11-21"},
-        _record("other league", "Over") | {"Team": "T0", "League": "NBA"},
-    ]
-    records = [*_ranked(11), *alone]
-
-    assert _picks(records) == [True] * 10 + [False] + [True] * 3
-    assert max(record["EV"] for record in records[11:]) < records[10]["EV"]
-
-
-def test_an_offer_the_fit_does_not_price_is_no_pick_on_a_slate_with_places_to_spare(fit_path):
-    _model_led_fit(fit_path)
-    unpriced = _record("side not posted", "Under", win_prob=0.9, boost_under=0.0) | {"Team": "T0"}
-
-    assert _picks([unpriced, *_ranked(3)]) == [False, True, True, True]

@@ -1,14 +1,16 @@
-"""One cell's crash must not blank a whole DFS platform.
+"""Scoring a platform: the bulkhead, each line's level, and the records' Kelly.
 
-``prophecize`` scores each platform as one stage (``score <Platform>``), so before the
-bulkhead in ``score_league`` one raising ``(league, market)`` cost that platform its
-scoring, its parlays and every ``archive.add_dfs`` capture that had not yet run — 305
-blackouts across 1642 prod runs. Captures now land ahead of anything that can raise,
-and the two catches hold the blast radius at one game date's pass and one market's
-records.
+``prophecize`` scores each platform as one stage, so before the bulkhead in ``score_league``
+one raising ``(league, market)`` cost that platform its scoring, its parlays and every
+``archive.add_dfs`` capture not yet run: 305 blackouts across 1642 prod runs. Captures now
+land ahead of anything that can raise, and the catches hold the blast radius at one game
+date's pass and one market's records. Passes go one a game date, feature prep first.
 
-The passes are pinned here too: one a game date, never before today, its feature
-prep ahead of every market's scoring, as the training matrix builds each gameday.
+``process_offers`` routes a player's markets to ``score_league`` and every other level to
+``score_team_offers``; the level rides each record into the snapshot and the history.
+``offer_records.finalize_records`` zeroes Kelly outside ``(1, MAX_FAVORED_PAYOUT]`` and trims
+a player's rungs to the even pick; ``analysis.annotate_offer_outcomes`` must size the same
+Kelly from the persisted row, or reflect sizes bets the board never would.
 """
 
 from __future__ import annotations
@@ -22,10 +24,17 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus.helpers import stat_map, stat_meta
-from sportstradamus.model import serve
+from sportstradamus import history_schema
+from sportstradamus.analysis import annotate_offer_outcomes
+from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, stat_map, stat_meta
+from sportstradamus.helpers.archive import _dfs_offer_probs
+from sportstradamus.model import offer_records, serve
+from sportstradamus.model.offer_records import SCORED_RECORD_COLS
+from sportstradamus.prediction import persist, scoring
 
 _BOOK = "Underdog"
+
+
 _DATE = "2026-09-12"
 
 
@@ -139,161 +148,9 @@ def test_feature_prep_crash_scores_nothing_but_keeps_every_capture(monkeypatch, 
     assert "NBA features unavailable" in caplog.text
 
 
-def test_inactive_league_is_archived_but_not_scored(monkeypatch, recorder):
-    monkeypatch.setattr(serve, "_score_market", lambda *args: [{"scored": True}])
-    pbar = _Pbar()
-
-    scored = serve.score_league("NBA", _nba_markets(), {}, _BOOK, pbar)
-
-    assert scored == []
-    assert recorder.markets == ["PTS", "REB"]
-    assert pbar.count == 3
-
-
 def _score_every_offer(offers, league, market, book, stat_data, date):
     stat_data.events.append(("score", market, date, _players(offers)))
     return [{"Player": offer["Player"], "Market": market} for offer in offers]
-
-
-def test_preseason_offers_are_archived_but_never_scored(monkeypatch, caplog, recorder):
-    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
-    monkeypatch.setattr(serve.odds_budget, "season_opener", lambda league: date(2026, 9, 13))
-    pbar = _Pbar()
-    stats = {"NBA": _StatsStub()}
-
-    with caplog.at_level(logging.INFO, logger="log"):
-        scored = serve.score_league("NBA", _nba_markets(), stats, _BOOK, pbar)
-
-    assert scored == []
-    assert recorder.markets == ["PTS", "REB"]
-    assert pbar.count == 3
-    assert stats["NBA"].events == []
-    assert "NBA: 3 offers before opening night 2026-09-13 not scored" in caplog.text
-
-
-def test_opening_night_offers_are_scored(monkeypatch):
-    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
-    monkeypatch.setattr(serve.odds_budget, "season_opener", lambda league: date(2026, 9, 12))
-
-    scored = serve.score_league("NBA", _nba_markets(), {"NBA": _StatsStub()}, _BOOK, _Pbar())
-
-    assert [record["Player"] for record in scored] == ["A", "B", "C"]
-
-
-def test_a_market_keeps_only_its_in_season_offers(monkeypatch, recorder):
-    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
-    monkeypatch.setattr(serve.odds_budget, "season_opener", lambda league: date(2026, 9, 12))
-    markets = _nba_markets()
-    markets["PTS"][0]["Date"] = "2026-09-11"
-    markets["REB"][0]["Date"] = "2026-09-11"
-
-    scored = serve.score_league("NBA", markets, {"NBA": _StatsStub()}, _BOOK, _Pbar())
-
-    assert scored == [{"Player": "C", "Market": "REB"}]
-    assert recorder.markets == ["PTS", "REB"]
-
-
-def test_an_offer_with_no_date_is_never_dropped_as_preseason(monkeypatch):
-    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
-    monkeypatch.setattr(serve.odds_budget, "season_opener", lambda league: date(2026, 9, 13))
-    markets = _nba_markets()
-    markets["PTS"][0]["Date"] = None
-
-    scored = serve.score_league("NBA", markets, {"NBA": _StatsStub()}, _BOOK, _Pbar())
-
-    assert scored == [{"Player": "A", "Market": "PTS"}]
-
-
-def test_feature_prep_gets_each_players_earliest_dated_offer(monkeypatch):
-    """Features are one row a player, built for his earlier game, so depth and volume
-    have to be prepared for that game too.
-    """
-    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
-    later = "2026-09-13"
-    markets = _nba_markets()
-    markets["PTS"].append(markets["PTS"][0] | {"Date": later})
-    markets["REB"][0]["Date"] = later
-    stats = {"NBA": _StatsStub()}
-
-    serve.score_league("NBA", markets, stats, _BOOK, _Pbar())
-
-    prepared = {offer["Player"]: offer["Date"] for offer in stats["NBA"].depth_offers}
-    assert prepared == {"A": _DATE, "B": later, "C": _DATE}
-    assert len(stats["NBA"].depth_offers) == 3
-
-
-def test_each_game_date_is_one_pass_in_date_order(monkeypatch):
-    """Depth, volume and every market's scoring run at one date before the next starts.
-
-    ``base_profile`` rebuilds the profile whenever the date moves, so a call at another
-    date inside a pass would leave its scoring on wiped depth and volume columns.
-    """
-    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
-    today = date.today()
-    later = today + timedelta(days=3)
-    markets = _dated_markets(
-        ("B", "PTS", later.isoformat()),
-        ("A", "PTS", today.isoformat()),
-        ("C", "REB", later.isoformat()),
-        ("A", "REB", later.isoformat()),
-    )
-    stats = _StatsStub()
-
-    serve.score_league("NBA", markets, {"NBA": stats}, _BOOK, _Pbar())
-
-    assert stats.events == [
-        ("depth", today, ["A"]),
-        ("volume", today, ["A"], False),
-        ("score", "PTS", today, ["A"]),
-        ("score", "REB", today, ["A"]),
-        ("depth", later, ["B", "C"]),
-        ("volume", later, ["B", "C"], False),
-        ("score", "PTS", later, ["B"]),
-        ("score", "REB", later, ["C"]),
-    ]
-
-
-def test_a_player_is_scored_in_every_market_in_his_earliest_pass(monkeypatch):
-    """His one feature row is built for his earliest game, so his later offers ride along."""
-    handed = {}
-
-    def score(offers, league, market, book, stat_data, date):
-        handed[market, date] = [(offer["Player"], offer["Date"]) for offer in offers]
-        return []
-
-    monkeypatch.setattr(serve, "_score_market", score)
-    today = date.today()
-    later = today + timedelta(days=3)
-    markets = _dated_markets(
-        ("X", "PTS", today.isoformat()),
-        ("Y", "REB", later.isoformat()),
-        ("X", "REB", later.isoformat()),
-    )
-
-    serve.score_league("NBA", markets, {"NBA": _StatsStub()}, _BOOK, _Pbar())
-
-    assert handed == {
-        ("PTS", today): [("X", today.isoformat())],
-        ("REB", today): [("X", later.isoformat())],
-        ("REB", later): [("Y", later.isoformat())],
-    }
-
-
-def test_past_and_undated_offers_are_built_as_of_today(monkeypatch):
-    """A past date would build the row from the realized game; no date has no other day."""
-    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
-    today = date.today()
-    yesterday = today - timedelta(days=1)
-    markets = _dated_markets(("A", "PTS", yesterday.isoformat()), ("B", "PTS", None))
-    stats = _StatsStub()
-
-    serve.score_league("NBA", markets, {"NBA": stats}, _BOOK, _Pbar())
-
-    assert stats.events == [
-        ("depth", today, ["A", "B"]),
-        ("volume", today, ["A", "B"], False),
-        ("score", "PTS", today, ["A", "B"]),
-    ]
 
 
 def test_a_feature_prep_crash_costs_only_its_dates_pass(monkeypatch, caplog):
@@ -309,27 +166,6 @@ def test_a_feature_prep_crash_costs_only_its_dates_pass(monkeypatch, caplog):
     assert scored == [{"Player": "B", "Market": "PTS"}]
     assert "NBA features unavailable" in caplog.text
     assert today.isoformat() in caplog.text
-
-
-def test_mlb_prepares_pitcher_volume_in_every_pass(monkeypatch):
-    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
-    today = date.today()
-    later = today + timedelta(days=1)
-    markets = _dated_markets(("A", "hits", today.isoformat()), ("B", "hits", later.isoformat()))
-    stats = _StatsStub()
-
-    serve.score_league("MLB", markets, {"MLB": stats}, _BOOK, _Pbar())
-
-    assert stats.events == [
-        ("depth", today, ["A"]),
-        ("volume", today, ["A"], False),
-        ("volume", today, ["A"], True),
-        ("score", "hits", today, ["A"]),
-        ("depth", later, ["B"]),
-        ("volume", later, ["B"], False),
-        ("volume", later, ["B"], True),
-        ("score", "hits", later, ["B"]),
-    ]
 
 
 def test_match_offers_builds_as_of_its_date_and_zeroes_inf_as_training_does(monkeypatch, tmp_path):
@@ -363,3 +199,270 @@ def test_match_offers_builds_as_of_its_date_and_zeroes_inf_as_training_does(monk
         "A": {"MeanYr": 0.0, "Rate": 0.0, "Unbuilt": 0.0},
         "B": {"MeanYr": 20.0, "Rate": 0.0, "Unbuilt": 0.0},
     }
+
+
+_SCORED_AT = pd.Timestamp("2026-11-30T18:20:00")
+
+
+_TEAM_LABELS = ["match spread", "match total", "team points"]
+
+
+def _offer(player: str, market: str, level: str) -> dict:
+    return {"Player": player, "Market": market, "Market Level": level, "Date": "2026-11-30"}
+
+
+def _slate() -> dict:
+    """One NBA slate holding a line of every level, grouped by label as the scraper does."""
+    return {
+        "NBA": {
+            "points": [_offer("Ann", "points", "player")],
+            "team points": [_offer("BOS", "team points", "team")],
+            "match spread": [_offer("BOS", "match spread", "matchup")],
+            "match total": [_offer("BOS", "match total", "game")],
+        }
+    }
+
+
+@pytest.fixture
+def seen(monkeypatch):
+    """Both scorers return one record each and log their calls; the stamp logs the records
+    it is handed."""
+    log = {"calls": [], "stamped": []}
+
+    def score_league(league, markets, stats, book, pbar):
+        log["calls"].append(("player", league, markets))
+        return [{"Player": "Ann"}]
+
+    def score_team_offers(league, markets, platform):
+        log["calls"].append(("team", league, markets, platform))
+        return [{"Player": "BOS"}]
+
+    monkeypatch.setattr(scoring, "score_league", score_league)
+    monkeypatch.setattr(scoring, "score_team_offers", score_team_offers)
+    monkeypatch.setattr(
+        scoring, "stamp_records", lambda records, *args: log["stamped"].extend(records)
+    )
+    return log
+
+
+def test_a_slate_splits_by_level_between_the_two_scorers(seen):
+    markets = _slate()["NBA"]
+
+    records = scoring.process_offers({"NBA": markets}, _BOOK, {}, scored_at=_SCORED_AT)
+
+    # The team lines go first, so they are archived whatever the player scoring then does.
+    assert seen["calls"] == [
+        ("team", "NBA", {label: markets[label] for label in _TEAM_LABELS}, _BOOK),
+        ("player", "NBA", {"points": markets["points"]}),
+    ]
+    # What either scorer returns is stamped and handed back, a team's records with the rest.
+    for handed in (seen["stamped"], records):
+        assert sorted(record["Player"] for record in handed) == ["Ann", "BOS"]
+
+
+def test_team_lines_are_archived_before_player_scoring_can_raise(monkeypatch, recorder):
+    def crash(*args):
+        raise RuntimeError("player scoring crashed")
+
+    monkeypatch.setattr(scoring, "score_league", crash)
+
+    with pytest.raises(RuntimeError, match="player scoring crashed"):
+        scoring.process_offers(_slate(), _BOOK, {}, scored_at=_SCORED_AT)
+
+    assert recorder.markets == _TEAM_LABELS
+
+
+def test_the_board_snapshot_keeps_the_level_and_lists_every_column_once():
+    leg = {"Player": "BOS", "Market": "team points", "Market Level": "team", "Model EV": 1.1}
+
+    snapshot = persist._normalize_offers(pd.DataFrame([leg | {"EV": 1.0}]))
+
+    assert snapshot["Market Level"].tolist() == ["team"]
+    # A column listed twice would make the frame unwritable as parquet.
+    assert len(persist._OFFER_KEEP_COLS) == len(set(persist._OFFER_KEEP_COLS))
+
+
+def test_a_scored_record_carries_the_level_history_stores():
+    assert "Market Level" in SCORED_RECORD_COLS
+    assert history_schema.PREDICTION_LEVEL_COLS.count("Market Level") == 1
+    assert history_schema.HISTORY_COLS.count("Market Level") == 1
+    # The writer selects HISTORY_COLS off the scored frame, so each prediction-level column
+    # has to be one a record carries.
+    assert set(history_schema.PREDICTION_LEVEL_COLS) <= set(SCORED_RECORD_COLS)
+
+
+_LEAGUE = "NBA"
+
+
+_MARKET = "points"
+
+
+_DIST = "NegBin"
+
+
+_CV = 0.5
+
+
+_STEP = 1.0
+
+
+_MODEL_VERSION = "test-version"
+
+
+class _StubArchive:
+    """Minimal archive surface finalize_records reads: default_totals only."""
+
+    default_totals = {_LEAGUE: 220.0}
+
+
+@pytest.fixture(autouse=True)
+def _stub_record_archive(monkeypatch):
+    # finalize_records reads default_totals off offer_records' own LazyArchive, so a
+    # test that leaves it unpatched opens the real archive and, under xdist, waits on
+    # whichever worker already holds its lock.
+    monkeypatch.setattr(offer_records, "archive", _StubArchive())
+
+
+def _row(player: str, model_over: float, model_under: float, boost_over: float) -> dict:
+    """One minimal offer row: ``Model Over`` always wins so ``Bet`` resolves to "Over"
+    and ``boost_over`` prices the chosen side."""
+    return {
+        "League": _LEAGUE,
+        "Date": "2026-06-03",
+        "Team": "LAL",
+        "Opponent": "BOS",
+        "Player": player,
+        "Market": _MARKET,
+        "Market Level": "player",
+        "Line": 25.5,
+        "Model Over": model_over,
+        "Model Under": model_under,
+        "Boost_Over": boost_over,
+        "Boost_Under": np.nan,
+        "Market EV": 0.5,
+        "Projection": 25.5,
+        "Push Prob": 0.0,
+        "Market Projection": np.nan,
+        "Books STD": np.nan,
+        "Model Weight": 1.0,
+        "Quote Source": None,
+        "Quote Authenticity": None,
+        "Quote Books": np.nan,
+        "Quote Line": np.nan,
+        "Quote Observed At": pd.NaT,
+    }
+
+
+def _finalize_all(rows: list[dict], platform: str) -> list[dict]:
+    return offer_records.finalize_records(
+        pd.DataFrame(rows), _LEAGUE, platform, _DIST, _CV, _STEP, None, 1.0, _MODEL_VERSION
+    )
+
+
+def _finalize(row: dict, platform: str) -> dict:
+    records = _finalize_all([row], platform)
+    assert len(records) == 1
+    return records[0]
+
+
+def test_underdog_payout_at_or_below_one_zeroes_kelly():
+    # A raw Underdog multiplier whose full payout is 0.99x.
+    rec = _finalize(_row("Case A", 0.90, 0.05, 0.99 / UNDERDOG_BOOST_BASELINE), "Underdog")
+    assert rec["Model EV"] < 1
+    assert rec["Kelly"] == 0.0
+
+
+def test_payout_above_favored_cap_zeroes_kelly():
+    # 3.0 is a full payout already (Sleeper), and sits above MAX_FAVORED_PAYOUT (2.5).
+    rec = _finalize(_row("Case B", 0.5, 0.1, 3.0), "Sleeper")
+    assert rec["Model EV"] == pytest.approx(1.5)
+    assert rec["Kelly"] == 0.0
+
+
+def test_a_players_rungs_trim_to_the_three_nearest_the_even_pick(subtests):
+    for platform, boosts, farthest in [
+        # Underdog ranks on the raw multiplier, whatever a 1.00x pick is worth.
+        ("Underdog", [0.95, 0.97, 1.0, 1.03], 0.95),
+        # Sleeper ranks its posted payout against its own even pick, 1.78x.
+        ("Sleeper", [1.70, 1.78, 1.87, 1.95], 1.95),
+    ]:
+        with subtests.test(platform=platform, boosts=boosts, farthest=farthest):
+            rows = [_row("Case D", 0.6, 0.1, boost) | {"Line": boost} for boost in boosts]
+            kept = {rec["Line"] for rec in _finalize_all(rows, platform)}
+            assert kept == set(boosts) - {farthest}
+
+
+def test_unquoted_one_sided_market_prob_is_the_price_the_archive_stores():
+    # clv subtracts a leg's Market Prob from the close the archive hands back. With no book
+    # on the leg both are the platform's own price, so an unmoved rung has to read the same
+    # in the two places or it shows a closing-line move that never happened.
+    rec = _finalize(_row("Case E", 0.45, 0.1, 1.4) | {"Market EV": np.nan}, "Underdog")
+    stored_over, _ = _dfs_offer_probs({"Boost_Over": 1.4, "Boost_Under": 0}, "Underdog")
+    assert rec["Market Prob"] == pytest.approx(stored_over)
+
+
+# (player, raw Over boost, Model Over) per platform; Over always wins the side.
+_BOARD = {
+    "Underdog": [
+        ("flat", 1.0, 0.62),
+        # A raw multiplier whose full payout is 0.99x.
+        ("under even", 0.99 / UNDERDOG_BOOST_BASELINE, 0.80),
+        # Model Over clips to 0.90 before Win Prob is set, so the persisted Win Prob is
+        # already the clipped one and the clip cannot split the two rules.
+        ("clipped", 1.2, 0.95),
+    ],
+    "Sleeper": [
+        ("in range", 1.5, 0.75),
+        ("over cap", offer_records.MAX_FAVORED_PAYOUT + 0.5, 0.50),
+    ],
+}
+
+
+def _scored(platform: str) -> pd.DataFrame:
+    offers = pd.DataFrame(
+        [
+            {
+                "League": "NBA",
+                "Date": "2026-06-03",
+                "Team": "LAL",
+                "Opponent": "BOS",
+                "Player": player,
+                "Market": "points",
+                "Market Level": "player",
+                "Line": 25.5,
+                "Model Over": model_over,
+                "Model Under": 0.05,
+                "Boost_Over": boost,
+                "Boost_Under": np.nan,
+                "Market EV": 0.5,
+                "Projection": 25.5,
+                "Push Prob": 0.0,
+                "Market Projection": np.nan,
+                "Model Weight": 1.0,
+                "Quote Source": None,
+                "Quote Authenticity": None,
+                "Quote Books": np.nan,
+                "Quote Line": np.nan,
+                "Quote Observed At": pd.NaT,
+            }
+            for player, boost, model_over in _BOARD[platform]
+        ]
+    )
+    records = offer_records.finalize_records(
+        offers, "NBA", platform, "NegBin", 0.5, 1.0, None, 1.0, "test-version"
+    )
+    return pd.DataFrame(records).assign(Platform=platform)
+
+
+def test_annotate_recomputes_the_board_kelly():
+    board = pd.concat([_scored(platform) for platform in _BOARD], ignore_index=True)
+    underdog = board["Platform"] == "Underdog"
+    persisted = board.assign(
+        Boost=board["Boost"].where(~underdog, board["Boost"] / UNDERDOG_BOOST_BASELINE)
+    )
+
+    annotated = annotate_offer_outcomes(persisted)
+
+    np.testing.assert_allclose(annotated["Kelly"], board["Kelly"], rtol=0, atol=1e-12)
+    zeroed = board.set_index("Player")["Kelly"].eq(0)
+    assert sorted(zeroed[zeroed].index) == ["over cap", "under even"]

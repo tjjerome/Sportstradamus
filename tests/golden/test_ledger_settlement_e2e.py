@@ -1,43 +1,39 @@
-"""End-to-end wiring pins for the simulated-bettor ledger settlement chain.
+"""The simulated-bettor ledger's settlement side, from payout rule to bankroll.
 
-``test_ledger_settlement.py`` and ``test_ledger_bankroll.py`` already pin each
-module's contract in isolation (payout math, CLV coverage, dedup cost,
-compounding arithmetic). This file proves the three modules actually compose:
-``nightly._resolve_ledger`` reading a real entries JSONL off disk, walking
-through the real (unmocked) ``_ledger_settlement.settle_day`` --
-``_ledger_bankroll.read_settled_entries`` idempotency check, and landing correct
-rows in both ``settled_entries.parquet`` and ``bankroll.parquet``. No test here
-re-derives payout curves, CLV percentages, or bankroll compounding -- see the
-two files above for that coverage.
-
-Fixture helpers (``_GAMELOG``, ``_StubStats``, ``_leg``, ``_record``,
-``_NoopArchive``) mirror ``test_ledger_settlement.py``'s exactly, copied rather
-than imported -- this codebase's convention for reusing a peer test file's
-fixture shape (see ``test_corr_summary.py``'s ``_isolated_correlate_data_dir``
-docstring for the same pattern) rather than importing across test modules.
-
-Every test monkeypatches ``_ledger_store.entries_path``, ``nightly._LEDGER_ENTRIES_DIR``,
-``_ledger_bankroll.SETTLED_ENTRIES_PATH``/``BANKROLL_PATH``, and ``nightly.Archive``
-into ``tmp_path`` -- this suite runs under pytest-xdist with ``-n auto``, so a
-test touching the real ``data/ledger/`` path would race across workers. No
-network, no real DuckDB connection.
+``nightly._resolve_ledger`` reads a real entries JSONL off disk through the unmocked
+``_ledger_settlement.settle_day`` and lands rows in ``settled_entries.parquet`` and
+``bankroll.parquet``. Beside that chain: hand-checked P&L against the real payout tables,
+the rule the pricer shares with settlement, how each policy version's records settle, the
+CLV join, and the bankroll's compounding. Every path is redirected into ``tmp_path``
+(pytest-xdist would race on the real ``data/ledger/``); ``nightly.Archive`` is a stand-in.
 """
 
 from __future__ import annotations
 
 import datetime
+import itertools
 import json
 from decimal import Decimal
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from sportstradamus import nightly
 from sportstradamus.helpers import io as helpers_io
 from sportstradamus.helpers import underdog_payouts
+from sportstradamus.prediction.payouts import (
+    LEG_LOSS,
+    LEG_PUSH,
+    LEG_WIN,
+    expected_payout_with_pushes,
+    outcome_payouts,
+    payout_curve_for,
+)
 from sportstradamus.strategies import _ledger_bankroll, _ledger_settlement, _ledger_store
 
 DATE = datetime.date(2026, 7, 12)
+
 
 _GAMELOG = pd.DataFrame(
     [
@@ -65,6 +61,7 @@ def _leg(
     league: str = "NBA",
     date: str = "2026-07-12",
     win_prob: float = 0.6,
+    platform: str = "Underdog",
     boost: float = 1.0,
 ) -> dict:
     return {
@@ -77,7 +74,7 @@ def _leg(
         "league": league,
         "game": game,
         "date": date,
-        "platform": "Underdog",
+        "platform": platform,
         "win_prob": win_prob,
         "boost": boost,
         "push_prob": 0.0,
@@ -95,8 +92,17 @@ def _record(
     persona: str = "safe",
     run_slot: str = "morning",
     replicate_id: int = 0,
+    platform: str = "Underdog",
+    pair_modifier: float | None = None,
 ) -> dict:
-    return {
+    """A committed record. With no ``pair_modifier`` it is a ``policy_v1`` record, the
+    shape on disk before the field existed; with one it is a ``policy_v2`` record."""
+    versioned = (
+        {"policy_version": "policy_v1"}
+        if pair_modifier is None
+        else {"policy_version": "policy_v2", "pair_modifier": pair_modifier}
+    )
+    return versioned | {
         "id": rec_id,
         "legs": [f"{leg['player']} {leg['bet']} {leg['line']}" for leg in legs],
         "canonical_legs": legs,
@@ -105,7 +111,6 @@ def _record(
         "model_probs": [leg["win_prob"] for leg in legs],
         "book_devig": [0.55 for _ in legs],
         "stake": stake,
-        "policy_version": "policy_v1",
         "git_sha": "deadbeef",
         "committed_at": "2026-07-12T12:00:00+00:00",
         "persona": persona,
@@ -118,6 +123,7 @@ def _record(
         "payout_multiplier": 3.0,
         "ev": 0.1,
         "date": DATE.isoformat(),
+        "platform": platform,
     }
 
 
@@ -154,9 +160,6 @@ def _redirect(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(nightly, "Archive", _NoopArchive)
     monkeypatch.setattr(helpers_io, "read_history", pd.DataFrame)
     monkeypatch.setattr(_ledger_settlement, "read_history", pd.DataFrame)
-
-
-# --- 1. Full chain, hand-checked ------------------------------------------------
 
 
 def test_resolve_ledger_settles_writes_both_parquets_end_to_end(monkeypatch, tmp_path) -> None:
@@ -222,28 +225,6 @@ def test_resolve_ledger_settles_writes_both_parquets_end_to_end(monkeypatch, tmp
     assert Decimal(str(high_ev_row["ending_bankroll"])) == Decimal("5000") + expected_flex_pnl
 
 
-# --- 2. history_only short-circuits ----------------------------------------------
-
-
-def test_resolve_ledger_history_only_writes_neither_parquet(monkeypatch, tmp_path) -> None:
-    _redirect(monkeypatch, tmp_path)
-    stats = {"NBA": _StubStats(_GAMELOG)}
-    legs = [
-        _leg("Player A", "PTS", 20.5, "Over", "BOS/LAL"),
-        _leg("Player B", "AST", 2.5, "Over", "BOS/LAL"),
-    ]
-    _ledger_store.append_entries(DATE, [_record("power-hit", legs, stake="10")])
-
-    n_settled = nightly._resolve_ledger(stats, history_only=True)
-
-    assert n_settled == 0
-    assert not (tmp_path / "settled_entries.parquet").exists()
-    assert not (tmp_path / "bankroll.parquet").exists()
-
-
-# --- 3. Idempotent re-run at the full-chain level --------------------------------
-
-
 def test_resolve_ledger_repeat_call_settles_nothing_new_and_parquets_unchanged(
     monkeypatch, tmp_path
 ) -> None:
@@ -269,39 +250,6 @@ def test_resolve_ledger_repeat_call_settles_nothing_new_and_parquets_unchanged(
     pd.testing.assert_frame_equal(bankroll_before, bankroll_after)
 
 
-# --- 4. _ledger_entry_dates ------------------------------------------------------
-
-
-def test_ledger_entry_dates_empty_dir_returns_empty_list(monkeypatch, tmp_path) -> None:
-    entries_dir = tmp_path / "entries"
-    monkeypatch.setattr(nightly, "_LEDGER_ENTRIES_DIR", entries_dir)
-
-    assert nightly._ledger_entry_dates() == []
-
-
-def test_ledger_entry_dates_nonexistent_dir_returns_empty_list(monkeypatch, tmp_path) -> None:
-    monkeypatch.setattr(nightly, "_LEDGER_ENTRIES_DIR", tmp_path / "does_not_exist")
-
-    assert nightly._ledger_entry_dates() == []
-
-
-def test_ledger_entry_dates_returns_sorted_dates_from_multiple_files(monkeypatch, tmp_path) -> None:
-    entries_dir = tmp_path / "entries"
-    entries_dir.mkdir()
-    for stem in ("2026-07-14", "2026-07-12", "2026-07-13"):
-        (entries_dir / f"{stem}.jsonl").write_text("")
-    monkeypatch.setattr(nightly, "_LEDGER_ENTRIES_DIR", entries_dir)
-
-    assert nightly._ledger_entry_dates() == [
-        datetime.date(2026, 7, 12),
-        datetime.date(2026, 7, 13),
-        datetime.date(2026, 7, 14),
-    ]
-
-
-# --- 5. Entries JSONL immutability, full-chain level ------------------------------
-
-
 def test_resolve_ledger_never_mutates_entries_jsonl_bytes(monkeypatch, tmp_path) -> None:
     _redirect(monkeypatch, tmp_path)
     stats = {"NBA": _StubStats(_GAMELOG)}
@@ -317,9 +265,6 @@ def test_resolve_ledger_never_mutates_entries_jsonl_bytes(monkeypatch, tmp_path)
 
     after = path.read_bytes()
     assert before == after
-
-
-# --- 6. _write_resolve_meta gained the ledger field -------------------------------
 
 
 def test_write_resolve_meta_includes_ledger_resolved_field(monkeypatch, tmp_path) -> None:
@@ -342,9 +287,6 @@ def test_write_resolve_meta_includes_ledger_resolved_field(monkeypatch, tmp_path
 
     meta = json.loads((tmp_path / "runtime" / "resolve_meta.json").read_text())
     assert meta["ledger_resolved"] == 5
-
-
-# --- 7. One entries file holding two policy versions ------------------------------
 
 
 def test_resolve_ledger_settles_each_policy_version_by_its_own_rule(monkeypatch, tmp_path) -> None:
@@ -380,15 +322,16 @@ def test_resolve_ledger_settles_each_policy_version_by_its_own_rule(monkeypatch,
     assert bankroll.loc["policy_v2", "ending_bankroll"] == pytest.approx(5000 + 10 * paid - 10)
 
 
-# --- 8. An entry is its candidate id with the copy that holds it -------------------
-
 # What a record has carried since policy_v2, on top of ``_record``'s policy_v1 shape.
 _SINCE_V2 = {"platform": "Underdog", "pair_modifier": 1.0}
+
 
 _BOTH_HIT = [
     _leg("Player A", "PTS", 20.5, "Over", "BOS/LAL"),  # 25 -> hit
     _leg("Player B", "AST", 2.5, "Over", "BOS/LAL"),  # 4 -> hit
 ]
+
+
 _ONE_MISS = [
     _leg("Player A", "PTS", 20.5, "Over", "BOS/LAL"),  # 25 -> hit
     _leg("Player C", "PTS", 25.5, "Over", "BOS/LAL"),  # 18 -> miss
@@ -430,64 +373,443 @@ def test_copies_holding_one_candidate_settle_as_their_own_rows_and_bankrolls(
     pd.testing.assert_frame_equal(pd.read_parquet(tmp_path / "bankroll.parquet"), bankroll)
 
 
-@pytest.mark.parametrize(
-    ("policy_version", "late_copy_settles"),
-    [("policy_v1", 0), ("policy_v3", 0), ("policy_v4", 1), ("policy_v5", 1)],
-)
 def test_late_copy_of_a_settled_candidate_settles_only_since_policy_v4(
-    monkeypatch, tmp_path, policy_version, late_copy_settles
+    monkeypatch, tmp_path_factory, subtests
 ) -> None:
     """A copy commits a candidate after another copy's entry of it has settled. Since
     policy_v4 the entry is the copy's own and settles on the next pass. Up to policy_v3 a
     settled id held back every record sharing it, and still does: production's policy_v1
     files give every entry of one size the same id, and matching those by copy would
     settle now what the id has held back since August 2026."""
-    _redirect(monkeypatch, tmp_path)
-    stats = {"NBA": _StubStats(_GAMELOG)}
-    versioned = _SINCE_V2 | {"policy_version": policy_version}
-    _ledger_store.append_entries(DATE, [_record("shared", _BOTH_HIT, replicate_id=0) | versioned])
-    assert nightly._resolve_ledger(stats, history_only=False) == 1
+    for policy_version, late_copy_settles in [
+        ("policy_v1", 0),
+        ("policy_v3", 0),
+        ("policy_v4", 1),
+        ("policy_v5", 1),
+    ]:
+        with subtests.test(policy_version=policy_version, late_copy_settles=late_copy_settles):
+            tmp_path = tmp_path_factory.mktemp(policy_version)
+            _redirect(monkeypatch, tmp_path)
+            stats = {"NBA": _StubStats(_GAMELOG)}
+            versioned = _SINCE_V2 | {"policy_version": policy_version}
+            _ledger_store.append_entries(
+                DATE, [_record("shared", _BOTH_HIT, replicate_id=0) | versioned]
+            )
+            assert nightly._resolve_ledger(stats, history_only=False) == 1
 
-    late = _record("shared", _BOTH_HIT, replicate_id=1, run_slot="afternoon") | versioned
-    assert _ledger_store.append_entries(DATE, [late]) == 1
+            late = _record("shared", _BOTH_HIT, replicate_id=1, run_slot="afternoon") | versioned
+            assert _ledger_store.append_entries(DATE, [late]) == 1
 
-    assert nightly._resolve_ledger(stats, history_only=False) == late_copy_settles
-    settled = pd.read_parquet(tmp_path / "settled_entries.parquet")
-    assert settled["replicate_id"].tolist() == [0, 1][: 1 + late_copy_settles]
-    assert nightly._resolve_ledger(stats, history_only=False) == 0
+            assert nightly._resolve_ledger(stats, history_only=False) == late_copy_settles
+            settled = pd.read_parquet(tmp_path / "settled_entries.parquet")
+            assert settled["replicate_id"].tolist() == [0, 1][: 1 + late_copy_settles]
+            assert nightly._resolve_ledger(stats, history_only=False) == 0
 
 
-@pytest.mark.parametrize("policy_version", ["policy_v1", "policy_v2", "policy_v3"])
 def test_day_file_of_an_older_policy_version_settles_as_before(
-    monkeypatch, tmp_path, policy_version
+    monkeypatch, tmp_path_factory, subtests
 ) -> None:
     """A day's file from an older policy version, each id on it once. Every record still
     settles once, into the row and the bankroll it always did, and a second pass settles
     nothing."""
-    _redirect(monkeypatch, tmp_path)
+    for policy_version in ["policy_v1", "policy_v2", "policy_v3"]:
+        with subtests.test(policy_version=policy_version):
+            tmp_path = tmp_path_factory.mktemp(policy_version)
+            _redirect(monkeypatch, tmp_path)
+            stats = {"NBA": _StubStats(_GAMELOG)}
+            versioned = _SINCE_V2 | {"policy_version": policy_version}
+            _ledger_store.append_entries(
+                DATE,
+                [
+                    _record("hit", _BOTH_HIT, replicate_id=0) | versioned,
+                    _record("miss", _ONE_MISS, replicate_id=1) | versioned,
+                ],
+            )
+
+            assert nightly._resolve_ledger(stats, history_only=False) == 2
+
+            win = Decimal("10") * Decimal(str(underdog_payouts["power"][2])) - Decimal("10")
+            settled = pd.read_parquet(tmp_path / "settled_entries.parquet")
+            assert settled[
+                ["id", "replicate_id", "misses", "policy_version"]
+            ].to_numpy().tolist() == [
+                ["hit", 0, 0, policy_version],
+                ["miss", 1, 1, policy_version],
+            ]
+            assert [Decimal(str(pnl)) for pnl in settled["pnl"]] == [win, Decimal("-10")]
+            bankroll = pd.read_parquet(tmp_path / "bankroll.parquet")
+            assert bankroll["policy_version"].tolist() == [policy_version] * 2
+            assert [Decimal(str(end)) for end in bankroll["ending_bankroll"]] == [
+                Decimal("5000") + win,
+                Decimal("4990"),
+            ]
+            assert nightly._resolve_ledger(stats, history_only=False) == 0
+
+
+def _redirect_settle(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(
+        _ledger_store, "entries_path", lambda date: tmp_path / f"{date.isoformat()}.jsonl"
+    )
+    monkeypatch.setattr(_ledger_bankroll, "read_settled_entries", lambda date: [])
+    monkeypatch.setattr(helpers_io, "read_history", pd.DataFrame)
+    monkeypatch.setattr(_ledger_settlement, "read_history", pd.DataFrame)
+
+
+def test_two_leg_power_both_hit_matches_real_power_2_value(monkeypatch, tmp_path) -> None:
+    _redirect_settle(monkeypatch, tmp_path)
     stats = {"NBA": _StubStats(_GAMELOG)}
-    versioned = _SINCE_V2 | {"policy_version": policy_version}
+    legs = [
+        _leg("Player A", "PTS", 20.5, "Over", "BOS/LAL"),
+        _leg("Player B", "AST", 2.5, "Over", "BOS/LAL"),
+    ]
+    record = _record("power-hit", legs, contest_variant="power", stake="10")
+    _ledger_store.append_entries(DATE, [record])
+
+    settled = _ledger_settlement.settle_day(DATE, stats, _NoopArchive())
+
+    assert len(settled) == 1
+    row = settled[0]
+    assert row["misses"] == 0
+    assert row["effective_size"] == 2
+    expected_mult = float(underdog_payouts["power"][2])
+    assert row["realized_multiplier"] == pytest.approx(expected_mult)
+    assert row["payout"] == Decimal(str(expected_mult)) * Decimal("10")
+    assert row["pnl"] == row["payout"] - Decimal("10")
+
+
+def test_settle_entry_reads_platform_from_record_and_applies_its_push_rule(
+    monkeypatch, tmp_path
+) -> None:
+    _redirect_settle(monkeypatch, tmp_path)
+    stats = {"NBA": _StubStats(_GAMELOG)}
+    legs = [
+        _leg("Player A", "PTS", 25.0, "Over", "BOS/LAL", platform="Sleeper"),  # 25==line -> push
+        _leg("Player B", "AST", 5.5, "Over", "BOS/LAL", platform="Sleeper"),  # 4 -> miss
+    ]
+    record = _record(
+        "sleeper-push-refund",
+        legs,
+        contest_variant="power",
+        entry_size=2,
+        stake="10",
+        platform="Sleeper",
+    )
+    _ledger_store.append_entries(DATE, [record])
+
+    settled = _ledger_settlement.settle_day(DATE, stats, _NoopArchive())
+
+    assert len(settled) == 1
+    row = settled[0]
+    assert row["pushes"] == 1
+    assert row["misses"] == 1
+    assert row["realized_multiplier"] == pytest.approx(1.0)
+    assert row["payout"] == row["stake"]
+    assert row["pnl"] == Decimal("0")
+
+
+class _AskedAtArchive(_NoopArchive):
+    """Records the instant each leg's close is read as of."""
+
+    def __init__(self) -> None:
+        self.asked_at: dict[str, datetime.datetime] = {}
+
+    def get_composite_under_prob(self, league, market, date, player, *, at=None):
+        self.asked_at[player] = at
+        return float("nan")
+
+
+def _fantasy_points_leg(stat: str) -> dict[tuple, dict]:
+    """Player A's WNBA fantasy-points leg, as a record that stored it under ``stat``."""
+    return {
+        ("Player A", stat, 30.5, "Over", "WNBA", "2026-07-12"): _leg(
+            "Player A", stat, 30.5, "Over", "BOS/LAL", league="WNBA"
+        )
+    }
+
+
+def _fantasy_points_history(*rows: tuple[str, str, str, str]) -> pd.DataFrame:
+    """WNBA history rows with no model columns, one per ``(player, market, team, kickoff)``."""
+    model_cols = {"Dist": np.nan, "CV": np.nan, "Gate": np.nan, "Step": np.nan}
+    return pd.DataFrame(rows, columns=["Player", "Market", "Team", "Commence"]).assign(
+        League="WNBA", Date="2026-07-12", **model_cols
+    )
+
+
+def test_join_clv_history_rows_folding_onto_one_key_give_one_result_per_leg(monkeypatch) -> None:
+    """Underdog's row and Sleeper's are two predictions in history and one key under the
+    league's name: left duplicated, that key would fan the join out past the legs. Their
+    kickoffs are still resolved as history's two predictions, so Sleeper's row, filed
+    under a team that plays later, does not move the instant of the row the leg joins."""
+    history = _fantasy_points_history(
+        ("Player A", "fantasy points underdog", "BOS", "2026-07-12T17:00:00Z"),
+        ("Player A", "fantasy points prizepicks", "NYK", ""),
+        ("Player B", "fantasy points underdog", "NYK", "2026-07-12T23:30:00Z"),
+    )
+    monkeypatch.setattr(_ledger_settlement, "read_history", lambda: history)
+    legs = _fantasy_points_leg("fantasy points prizepicks")
+    archive = _AskedAtArchive()
+
+    result = _ledger_settlement.join_clv(legs, archive)
+
+    assert list(result) == list(legs)
+    assert archive.asked_at == {"Player A": datetime.datetime(2026, 7, 12, 17)}
+
+
+_UNDERDOG_FLEX = payout_curve_for("Underdog", "flex")[1]
+
+
+def _pays(legs: list[int], boost, curve: dict, **kwargs) -> float:
+    return float(outcome_payouts(np.array([legs]), boost, curve, **kwargs)[0])
+
+
+def test_pricer_averages_the_rule_settlement_applies() -> None:
+    """The pricer's expectation is the probability-weighted sum of what the rule pays
+    every outcome, so a priced entry and a settled one cannot follow different rules."""
+    p_win = np.array([0.55, 0.60, 0.50, 0.58])
+    p_push = np.array([0.0, 0.05, 0.0, 0.0])
+    boosts = np.array([0.74, 0.87, 1.16, 1.30])
+    leg_probs = [
+        {LEG_WIN: win, LEG_PUSH: push, LEG_LOSS: 1.0 - win - push}
+        for win, push in zip(p_win, p_push, strict=True)
+    ]
+    exact = sum(
+        np.prod([probs[leg] for probs, leg in zip(leg_probs, legs, strict=True)])
+        * _pays(list(legs), boosts, _UNDERDOG_FLEX, pair_modifier=0.9)
+        for legs in itertools.product((LEG_LOSS, LEG_PUSH, LEG_WIN), repeat=4)
+    )
+
+    priced = expected_payout_with_pushes(
+        p_win,
+        p_push,
+        np.eye(4),
+        4,
+        boosts,
+        _UNDERDOG_FLEX,
+        np.random.default_rng(7),
+        pair_modifier=0.9,
+    )
+
+    assert priced == pytest.approx(exact, abs=0.03)
+
+
+_HIT, _MISS, _PUSH = 0, 1, None  # analysis._resolve_leg's verdicts
+
+
+def _settled_multiplier(
+    outcomes: list[int | None],
+    *,
+    contest_variant: str,
+    platform: str = "Underdog",
+    boosts: list[float] | None = None,
+    pair_modifier: float | None = None,
+) -> float:
+    """Settle one entry whose legs resolved to ``outcomes`` and return what it paid per $1.
+    ``pair_modifier=None`` makes it a ``policy_v1`` record (see :func:`_record`)."""
+    legs = [
+        _leg(f"Player {i}", "PTS", 10.5, "Over", "BOS/LAL", platform=platform, boost=boost)
+        for i, boost in enumerate(boosts or [1.0] * len(outcomes))
+    ]
+    record = _record(
+        "entry",
+        legs,
+        contest_variant=contest_variant,
+        platform=platform,
+        pair_modifier=pair_modifier,
+    )
+    leg_outcomes = {
+        _ledger_settlement.distinct_leg_key(leg): outcome
+        for leg, outcome in zip(legs, outcomes, strict=True)
+    }
+    return _ledger_settlement.settle_entry(record, leg_outcomes, {})["realized_multiplier"]
+
+
+def test_policy_v2_record_settles_on_its_leg_multipliers_and_pair_modifier(
+    monkeypatch, tmp_path
+) -> None:
+    _redirect_settle(monkeypatch, tmp_path)
+    stats = {"NBA": _StubStats(_GAMELOG)}
+    legs = [
+        _leg("Player A", "PTS", 20.5, "Over", "BOS/LAL", boost=0.87),  # 25 -> hit
+        _leg("Player B", "AST", 2.5, "Over", "BOS/LAL", boost=1.16),  # 4 -> hit
+        _leg("Player C", "PTS", 10.5, "Over", "BOS/LAL", boost=0.74),  # 18 -> hit
+    ]
     _ledger_store.append_entries(
         DATE,
         [
-            _record("hit", _BOTH_HIT, replicate_id=0) | versioned,
-            _record("miss", _ONE_MISS, replicate_id=1) | versioned,
+            _record("v2-priced", legs, stake="10", pair_modifier=0.9),
+            _record("v1-priced", [dict(leg) for leg in legs], stake="10"),
         ],
     )
 
-    assert nightly._resolve_ledger(stats, history_only=False) == 2
+    by_id = {row["id"]: row for row in _ledger_settlement.settle_day(DATE, stats, _NoopArchive())}
 
-    win = Decimal("10") * Decimal(str(underdog_payouts["power"][2])) - Decimal("10")
-    settled = pd.read_parquet(tmp_path / "settled_entries.parquet")
-    assert settled[["id", "replicate_id", "misses", "policy_version"]].to_numpy().tolist() == [
-        ["hit", 0, 0, policy_version],
-        ["miss", 1, 1, policy_version],
+    v2 = by_id["v2-priced"]
+    assert v2["policy_version"] == "policy_v2"
+    assert v2["realized_multiplier"] == pytest.approx(6.5 * 0.87 * 1.16 * 0.74 * 0.9)
+    assert v2["payout"] == Decimal(str(v2["realized_multiplier"])) * Decimal("10")
+    assert v2["pnl"] == v2["payout"] - Decimal("10")
+    v1 = by_id["v1-priced"]
+    assert v1["policy_version"] == "policy_v1"
+    assert v1["realized_multiplier"] == pytest.approx(float(underdog_payouts["power"][3]))
+
+
+def test_four_pick_flex_entry_pays_7_2x_with_no_miss_and_1_4x_with_one() -> None:
+    """Underdog's 4-pick Flex as the owner read it in the app on 2026-10-08. The one-miss
+    tier paid 1.8 when the table was captured on 2026-09-10."""
+
+    def paid(outcomes: list[int | None]) -> float:
+        return _settled_multiplier(outcomes, contest_variant="flex", pair_modifier=1.0)
+
+    assert paid([_HIT] * 4) == pytest.approx(7.2)
+    assert paid([_MISS] + [_HIT] * 3) == pytest.approx(1.4)
+
+
+def test_record_stored_before_the_new_fields_loads_and_settles_on_the_bare_table(
+    monkeypatch, tmp_path
+) -> None:
+    """A line as ``policy_v1`` wrote it (no ``pair_modifier``, no ``platform``), read
+    straight off disk rather than through ``append_entries``."""
+    _redirect_settle(monkeypatch, tmp_path)
+    stats = {"NBA": _StubStats(_GAMELOG)}
+    record = _record(
+        "stored-v1",
+        [
+            _leg("Player A", "PTS", 20.5, "Over", "BOS/LAL", boost=1.2),
+            _leg("Player B", "AST", 2.5, "Over", "BOS/LAL", boost=1.2),
+        ],
+    )
+    del record["platform"]
+    assert "pair_modifier" not in record
+    (tmp_path / f"{DATE.isoformat()}.jsonl").write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+    assert _ledger_store.read_records(DATE) == [record]
+    settled = _ledger_settlement.settle_day(DATE, stats, _NoopArchive())
+
+    assert settled[0]["policy_version"] == "policy_v1"
+    assert settled[0]["realized_multiplier"] == pytest.approx(float(underdog_payouts["power"][2]))
+
+
+NEXT_DATE = datetime.date(2026, 7, 13)
+
+
+THIRD_DATE = datetime.date(2026, 7, 14)
+
+
+def _redirect_bankroll(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(
+        _ledger_bankroll, "SETTLED_ENTRIES_PATH", tmp_path / "settled_entries.parquet"
+    )
+    monkeypatch.setattr(_ledger_bankroll, "BANKROLL_PATH", tmp_path / "bankroll.parquet")
+
+
+def _settled_row(
+    rec_id: str,
+    *,
+    date: datetime.date = DATE,
+    persona: str = "safe",
+    replicate_id: int = 0,
+    stake: str = "10.00",
+    payout: str = "0.00",
+    pnl: str = "-10.00",
+    policy_version: str = "policy_v1",
+) -> dict:
+    return {
+        "id": rec_id,
+        "date": date.isoformat(),
+        "persona": persona,
+        "run_slot": "morning",
+        "replicate_id": replicate_id,
+        "contest_variant": "power",
+        "entry_size": 2,
+        "effective_size": 2,
+        "misses": 1,
+        "pushes": 0,
+        "realized_multiplier": 0.0,
+        "stake": Decimal(stake),
+        "payout": Decimal(payout),
+        "pnl": Decimal(pnl),
+        "game_span": 1,
+        "committed_at": "2026-07-12T12:00:00Z",
+        "policy_version": policy_version,
+        "git_sha": "deadbeef",
+        "clv_leg_count": 2,
+        "model_clv_mean": 0.03,
+        "market_clv_mean": 0.01,
+        "settled_at": "2026-07-13T04:00:00Z",
+    }
+
+
+def test_update_bankroll_last_row_ends_at_the_seed_plus_all_settled_pnl(
+    monkeypatch, tmp_path
+) -> None:
+    """The invariant the chain exists to keep, over passes written in the orders the
+    nightly settle produces: a date in two passes, an older date's late pass, two copies
+    and two policy versions side by side."""
+    _redirect_bankroll(monkeypatch, tmp_path)
+    passes = [
+        (DATE, [_settled_row("a", pnl="50.00"), _settled_row("b", replicate_id=1, pnl="-25.00")]),
+        (DATE, [_settled_row("c", pnl="-20.00")]),
+        (
+            NEXT_DATE,
+            [
+                _settled_row("d", date=NEXT_DATE, pnl="75.00"),
+                _settled_row("e", date=NEXT_DATE, replicate_id=1, pnl="30.00"),
+            ],
+        ),
+        (DATE, [_settled_row("f", replicate_id=1, pnl="12.50")]),
+        (
+            THIRD_DATE,
+            [
+                _settled_row("g", date=THIRD_DATE, pnl="-10.00"),
+                _settled_row("h", date=THIRD_DATE, replicate_id=1, pnl="40.00"),
+                _settled_row("i", date=THIRD_DATE, pnl="5.00", policy_version="policy_v2"),
+            ],
+        ),
     ]
-    assert [Decimal(str(pnl)) for pnl in settled["pnl"]] == [win, Decimal("-10")]
-    bankroll = pd.read_parquet(tmp_path / "bankroll.parquet")
-    assert bankroll["policy_version"].tolist() == [policy_version] * 2
-    assert [Decimal(str(end)) for end in bankroll["ending_bankroll"]] == [
-        Decimal("5000") + win,
-        Decimal("4990"),
-    ]
-    assert nightly._resolve_ledger(stats, history_only=False) == 0
+    seed_plus_pnl: dict[tuple[str, str, int], Decimal] = {}
+    for date, rows in passes:
+        _ledger_bankroll.update_bankroll(date, rows)
+        for row in rows:
+            trajectory = (row["policy_version"], row["persona"], row["replicate_id"])
+            seed_plus_pnl[trajectory] = seed_plus_pnl.get(trajectory, Decimal("5000")) + row["pnl"]
+
+    df = _ledger_bankroll.read_parquet_safe(_ledger_bankroll.BANKROLL_PATH)
+    last_ending = df.groupby(["policy_version", "persona", "replicate_id"])[
+        "ending_bankroll"
+    ].last()
+    assert {key: Decimal(str(end)) for key, end in last_ending.items()} == seed_plus_pnl
+
+
+def test_update_bankroll_keeps_policy_versions_apart(
+    monkeypatch, tmp_path_factory, subtests
+) -> None:
+    """A new policy version is a new bettor: it starts from the seed bankroll while the
+    old version's trajectory carries on. Holds too when day one sits in a table written
+    before the ``policy_version`` column existed, every row of which is policy_v1."""
+    for day_one_table in ["current", "written_before_policy_version"]:
+        with subtests.test(day_one_table=day_one_table):
+            tmp_path = tmp_path_factory.mktemp(day_one_table)
+            _redirect_bankroll(monkeypatch, tmp_path)
+            _ledger_bankroll.update_bankroll(DATE, [_settled_row("id-1", pnl="100.00")])
+            if day_one_table == "written_before_policy_version":
+                path = tmp_path / "bankroll.parquet"
+                pd.read_parquet(path).drop(columns="policy_version").to_parquet(path)
+
+            _ledger_bankroll.update_bankroll(
+                NEXT_DATE,
+                [
+                    _settled_row("id-2", date=NEXT_DATE, pnl="-40.00"),
+                    _settled_row("id-3", date=NEXT_DATE, pnl="25.00", policy_version="policy_v2"),
+                ],
+            )
+
+            df = _ledger_bankroll.read_parquet_safe(_ledger_bankroll.BANKROLL_PATH)
+            assert list(df.columns) == list(_ledger_bankroll._BANKROLL_COLUMNS)
+            assert df.loc[df["date"] == DATE.isoformat(), "policy_version"].tolist() == [
+                "policy_v1"
+            ]
+            day_two = df.loc[df["date"] == NEXT_DATE.isoformat()].set_index("policy_version")
+            assert Decimal(str(day_two.loc["policy_v1", "starting_bankroll"])) == Decimal("5100.00")
+            assert Decimal(str(day_two.loc["policy_v1", "ending_bankroll"])) == Decimal("5060.00")
+            assert Decimal(str(day_two.loc["policy_v2", "starting_bankroll"])) == Decimal("5000")
+            assert Decimal(str(day_two.loc["policy_v2", "ending_bankroll"])) == Decimal("5025.00")

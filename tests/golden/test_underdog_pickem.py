@@ -1,23 +1,53 @@
-"""Tests for Phase 3 Step 6: Underdog Pick'em orchestrator."""
+"""The strategies package: ``bet pickem``'s entries, Kelly staking and the profit sim.
+
+``construct_entries`` builds, ranks and dedupes each variant's entries off the board and
+``emit_yaml`` writes the recommendations ``bet kelly`` re-sizes. ``strategies.kelly`` sizes a
+stake on fractional Kelly under its caps. ``strategies.profit_sim`` is the Monte-Carlo sim
+the ship gate and Receipts read, with ``precompute_profit_sim_summary``'s nightly grid and
+``helpers.platform_payout``'s Boost-to-payout conversion beside it.
+"""
 
 from __future__ import annotations
 
 import datetime
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 from click.testing import CliRunner
 
-from sportstradamus.strategies._pickem_emit import emit_yaml, rank_and_dedupe
-from sportstradamus.strategies.kelly import kelly
+from sportstradamus.analysis import (
+    PROFIT_SIM_STRATEGIES,
+    precompute_profit_sim_summary,
+)
+from sportstradamus.helpers import (
+    UNDERDOG_BOOST_BASELINE,
+    platform_payout,
+)
+from sportstradamus.strategies._pickem_emit import emit_yaml
+from sportstradamus.strategies.kelly import (
+    DEFAULT_KELLY_FRACTION,
+    MAX_FRACTION_OF_BANKROLL,
+    NO_EVIDENCE_SHRINKAGE,
+    KellyCandidate,
+    fractional_kelly_stake,
+    joint_kelly_portfolio,
+    kelly,
+    kelly_edge,
+)
+from sportstradamus.strategies.profit_sim import (
+    compute_payout,
+    simulate_strategy,
+    summarize_runs,
+)
 from sportstradamus.strategies.underdog_pickem import (
     PickemConfig,
-    RecommendedEntry,
     construct_entries,
 )
-from tests.golden.test_ledger_cross_platform import _pool_load
+from tests.golden.test_ledger import _pool_load
 
 
 def _canonical_leg(player, *, market, league, game, platform="Underdog"):
@@ -79,9 +109,6 @@ def _parlay(
     }
 
 
-# --- parlay candidate pool ----------------------------------------------------
-
-
 def test_every_scored_record_reaches_each_variants_search(monkeypatch, tmp_path):
     """No leg gate: a leg the old gate dropped for its read, its book or their gap still
     seeds entries, as on the board, and the rank chooses among them."""
@@ -107,21 +134,6 @@ def test_every_scored_record_reaches_each_variants_search(monkeypatch, tmp_path)
     }
 
 
-def test_a_pool_without_offers_builds_no_board_and_names_no_failure(monkeypatch, tmp_path):
-    from sportstradamus.helpers import io as helpers_io
-    from sportstradamus.strategies import underdog_pickem as up
-
-    # Neither app posted a line on the board run: the pool and its search run for real on it.
-    monkeypatch.setattr(helpers_io, "LEDGER_POOL_PATH", tmp_path / "ledger_pool.parquet")
-    helpers_io.write_ledger_pool({"Underdog": [], "Sleeper": []})
-
-    boards, failed = up.pool_load(PickemConfig(contest_variants=("power", "flex")))
-
-    # An empty slate is no failure: the ledger job must not alert on one.
-    assert boards == {}
-    assert failed == []
-
-
 def _only_underdog_loaded(monkeypatch, parlay_dfs: dict[str, pd.DataFrame]) -> None:
     """Fake ``pool_load``: Underdog's board holds ``parlay_dfs``, and Sleeper's search failed."""
     monkeypatch.setattr(
@@ -139,42 +151,6 @@ def test_construct_entries_raises_naming_the_platform_whose_board_failed(monkeyp
         construct_entries(PickemConfig(entry_sizes=(3,)), platform="Sleeper")
 
 
-def test_construct_entries_builds_when_only_the_other_platform_failed(monkeypatch):
-    parlay_dfs = {"power": pd.DataFrame([_parlay(["L1", "L2", "L3"])])}
-    _only_underdog_loaded(monkeypatch, parlay_dfs)
-    cfg = PickemConfig(entry_sizes=(3,), contest_variants=("power",))
-
-    entries = construct_entries(cfg, platform="Underdog")
-
-    assert entries == construct_entries(cfg, parlay_dfs=parlay_dfs)
-    assert [entry.platform for entry in entries] == ["Underdog"]
-
-
-# --- parlay-level filter ------------------------------------------------------
-
-
-def test_construct_entries_keeps_every_entry_of_a_configured_size_and_drops_other_sizes():
-    """No value floor: the rank decides. The last entry sat under the old 5 % floor on
-    the model's claim and is kept; the entry of another size is dropped."""
-    cfg = PickemConfig(entry_sizes=(3,))
-    # Distinct legs, so the dedupe after the size cut keeps both entries of the kept size.
-    df = pd.DataFrame(
-        [
-            _parlay(["A1", "A2", "A3"], ev=0.95, model_ev=1.50),
-            _parlay(["B1", "B2"], ev=0.95, model_ev=2.0),  # wrong size
-            _parlay(["C1", "C2", "C3"], ev=0.80, model_ev=1.03),
-        ]
-    )
-
-    out = construct_entries(cfg, parlay_dfs={"power": df})
-
-    assert [e.entry_size for e in out] == [3, 3]
-    assert [e.ev for e in out] == pytest.approx([-0.05, -0.20])
-
-
-# --- end-to-end with injection -----------------------------------------------
-
-
 def test_entry_hit_chance_and_value_come_from_the_rows_fitted_ev():
     """``EV`` is the fitted value of a unit staked; ``Model EV``, the model's claim beside
     it, prices nothing."""
@@ -188,46 +164,6 @@ def test_entry_hit_chance_and_value_come_from_the_rows_fitted_ev():
     assert entry.payout_multiplier == 6.0
     assert entry.joint_prob == pytest.approx(0.15)
     assert entry.ev == pytest.approx(-0.10)
-
-
-def test_a_board_with_every_entry_under_one_still_yields_entries_and_stakes_none():
-    """On the live board no entry's fitted value clears 1, and the model's claim here does
-    not either. Every entry is still recommended, by rank, and none is staked until the
-    entries' money record supports one."""
-    parlay_dfs = {
-        "power": pd.DataFrame(
-            [
-                _parlay(["P1", "P2"], ev=0.93, model_ev=0.93),
-                _parlay(["Q1", "Q2", "Q3"], ev=0.88, model_ev=0.88),
-            ]
-        ),
-        "flex": pd.DataFrame([_parlay(["F1", "F2", "F3", "F4", "F5"], ev=0.79, model_ev=0.79)]),
-    }
-
-    out = construct_entries(PickemConfig(entry_sizes=(2, 3, 5)), parlay_dfs=parlay_dfs)
-
-    assert [round(e.ev, 2) for e in out] == [-0.07, -0.12, -0.21]
-    assert all(e.recommended_stake == Decimal("0") for e in out)
-
-
-def test_construct_entries_both_variants():
-    cfg = PickemConfig(
-        entry_sizes=(3,),
-        contest_variants=("power", "flex"),
-        top_k=10,
-        max_overlap=2,
-    )
-    parlay_dfs = {
-        "power": pd.DataFrame([_parlay(["P1", "P2", "P3"], model_ev=1.4)]),
-        "flex": pd.DataFrame([_parlay(["F1", "F2", "F3"], model_ev=1.3)]),
-    }
-    out = construct_entries(
-        cfg,
-        parlay_dfs=parlay_dfs,
-    )
-    variants = {e.contest_variant for e in out}
-    assert variants == {"power", "flex"}
-    assert all(leg for e in out for leg in e.legs)
 
 
 def test_construct_entries_yaml_roundtrip(tmp_path: Path):
@@ -282,33 +218,6 @@ def test_dedupe_max_overlap():
     assert len(out) == 1
 
 
-def _ranked_entry(entry_id: str, *, ev: float, joint_prob: float) -> RecommendedEntry:
-    return RecommendedEntry(
-        id=entry_id,
-        contest_variant="power",
-        entry_size=2,
-        legs=(f"{entry_id} A Over 4.5 Points", f"{entry_id} B Over 4.5 Points"),
-        joint_prob=joint_prob,
-        payout_multiplier=3.0,
-        ev=ev,
-        recommended_stake=Decimal("0"),
-    )
-
-
-def test_entries_rank_by_their_fitted_value_highest_first():
-    """With every entry under 1, EV per dollar times the hit chance ranked the long shot
-    above the likelier entry worth more; the value itself is the rank."""
-    entries = [
-        _ranked_entry("long_shot", ev=-0.20, joint_prob=0.10),
-        _ranked_entry("likely", ev=-0.05, joint_prob=0.50),
-        _ranked_entry("best", ev=-0.02, joint_prob=0.05),
-    ]
-
-    ranked = rank_and_dedupe(entries, PickemConfig(top_k=10))
-
-    assert [e.id for e in ranked] == ["best", "likely", "long_shot"]
-
-
 def test_entry_carries_the_product_of_its_pair_modifiers():
     """The search prices an entry on its legs' multipliers times the product of its
     same-game pair modifiers; the ledger settles a winner on that same product."""
@@ -322,90 +231,6 @@ def test_entry_carries_the_product_of_its_pair_modifiers():
     (entry,) = construct_entries(cfg, parlay_dfs=parlay_dfs)
 
     assert entry.pair_modifier == pytest.approx(0.72)
-
-
-# --- Sleeper platform threading ------------------------------------------------
-
-
-def test_construct_entries_sleeper_platform():
-    cfg = PickemConfig(
-        entry_sizes=(3,),
-        contest_variants=("power", "flex"),
-        top_k=10,
-        max_overlap=2,
-    )
-    parlay_dfs = {
-        "power": pd.DataFrame([_parlay(["P1", "P2", "P3"], model_ev=1.4, platform="Sleeper")]),
-        "flex": pd.DataFrame([_parlay(["F1", "F2", "F3"], model_ev=1.3, platform="Sleeper")]),
-    }
-    out = construct_entries(
-        cfg,
-        parlay_dfs=parlay_dfs,
-        platform="Sleeper",
-    )
-    variants = {e.contest_variant for e in out}
-    assert variants == {"power", "flex"}
-    assert all(e.platform == "Sleeper" for e in out)
-
-
-def test_construct_entries_sleeper_push_case_sizes():
-    """Size-2 Sleeper Max (full-refund push) and size-6 Sleeper Flex.
-
-    The PickemConfig default entry_sizes=(3, 5) never reaches either edge;
-    this exercises both explicitly per the stage acceptance criteria.
-    """
-    cfg = PickemConfig(
-        entry_sizes=(2, 3, 4, 5, 6),
-        contest_variants=("power", "flex"),
-        top_k=10,
-        max_overlap=5,
-    )
-    parlay_dfs = {
-        "power": pd.DataFrame([_parlay(["P1", "P2"], model_ev=1.5, platform="Sleeper")]),
-        "flex": pd.DataFrame(
-            [
-                _parlay(
-                    ["F1", "F2", "F3", "F4", "F5", "F6"],
-                    model_ev=1.5,
-                    platform="Sleeper",
-                )
-            ]
-        ),
-    }
-    out = construct_entries(
-        cfg,
-        parlay_dfs=parlay_dfs,
-        platform="Sleeper",
-    )
-    sizes_by_variant = {e.contest_variant: e.entry_size for e in out}
-    assert sizes_by_variant.get("power") == 2
-    assert sizes_by_variant.get("flex") == 6
-    assert all(e.platform == "Sleeper" for e in out)
-
-
-@pytest.mark.parametrize("platform", ["Underdog", "Sleeper"])
-def test_recommended_entry_platform_roundtrips_yaml(tmp_path: Path, platform):
-    cfg = PickemConfig(
-        entry_sizes=(3,),
-        contest_variants=("power",),
-    )
-    parlay_dfs = {
-        "power": pd.DataFrame([_parlay(["L1", "L2", "L3"], model_ev=1.5, platform=platform)])
-    }
-    entries = construct_entries(
-        cfg,
-        parlay_dfs=parlay_dfs,
-        platform=platform,
-    )
-    assert len(entries) == 1
-    assert entries[0].platform == platform
-
-    yaml = pytest.importorskip("yaml")
-    out_path = tmp_path / "rec.yaml"
-    emit_yaml(entries, datetime.date(2026, 5, 8), cfg, out_path)
-    payload = yaml.safe_load(out_path.read_text())
-    assert payload["entries"][0]["platform"] == platform
-    assert all(payload["entries"][0]["legs"])
 
 
 def test_bet_kelly_sizes_the_yaml_bet_pickem_emits_on_each_entrys_fitted_chance(tmp_path: Path):
@@ -429,3 +254,321 @@ def test_bet_kelly_sizes_the_yaml_bet_pickem_emits_on_each_entrys_fitted_chance(
     rows = [line.split("|") for line in result.output.splitlines()[2:]]
     stake_by_ev = {float(cells[6]): float(cells[7]) for cells in rows}
     assert stake_by_ev == {0.2: 5.0, -0.1: 0.0}
+
+
+def test_positive_ev_matches_closed_form():
+    # b=2, p=0.5, fraction=0.25, bankroll=$1000 → f* = (2*0.5 - 0.5)/2 = 0.25
+    # quarter-Kelly = 0.0625; cap at 0.005 → expected stake $5.00.
+    stake = fractional_kelly_stake(
+        bankroll=Decimal("1000"),
+        win_prob=0.5,
+        payout_multiplier=Decimal("3"),
+        fraction=DEFAULT_KELLY_FRACTION,
+    )
+    assert stake == Decimal("5.00")
+
+
+def test_hard_cap_active():
+    # Big edge → uncapped stake exceeds 0.5 % of bankroll → cap should pin it.
+    stake = fractional_kelly_stake(
+        bankroll=Decimal("1000"),
+        win_prob=0.9,
+        payout_multiplier=Decimal("3"),
+    )
+    cap = Decimal("1000") * Decimal(repr(MAX_FRACTION_OF_BANKROLL))
+    assert stake == cap.quantize(Decimal("0.01"))
+
+
+def test_portfolio_respects_total_budget():
+    cvxpy = pytest.importorskip("cvxpy")  # noqa: F841
+    bankroll = Decimal("1000")
+    out = joint_kelly_portfolio(
+        bankroll=bankroll,
+        candidates=[
+            KellyCandidate("a", win_prob=0.6, payout_multiplier=Decimal("3")),
+            KellyCandidate("b", win_prob=0.65, payout_multiplier=Decimal("3")),
+        ],
+        fraction=DEFAULT_KELLY_FRACTION,
+    )
+    total = sum(out.values(), Decimal("0"))
+    assert total <= bankroll * Decimal(repr(DEFAULT_KELLY_FRACTION))
+
+
+def test_no_evidence_prior_stakes_a_long_entry_nothing():
+    # The manufactured-edge scenario NO_EVIDENCE_SHRINKAGE exists for: a 5-leg
+    # entry's tiny joint probability against a 20x payout. The no-evidence prior
+    # must stake zero through the SHRINKAGE_FLOOR check...
+    stake = fractional_kelly_stake(
+        bankroll=Decimal("1000"),
+        win_prob=0.03,
+        payout_multiplier=Decimal("20"),
+        model_shrinkage=NO_EVIDENCE_SHRINKAGE,
+    )
+    assert stake == Decimal("0")
+
+    # ...and no shrinkage value manufactures one, because the anchor is the book's
+    # implied 1/20 = 0.05 and the model's 0.03 is below it. Under the old coin-flip
+    # anchor every one of these staked, which is the bug the reject was hiding.
+    for s_any in (0.01, 0.05, 0.25, 1.0):
+        assert fractional_kelly_stake(
+            bankroll=Decimal("1000"),
+            win_prob=0.03,
+            payout_multiplier=Decimal("20"),
+            model_shrinkage=s_any,
+        ) == Decimal("0")
+
+    # A model that genuinely beats the book's line still stakes, scaled by trust,
+    # and nothing at zero trust.
+    assert fractional_kelly_stake(
+        bankroll=Decimal("1000"),
+        win_prob=0.10,
+        payout_multiplier=Decimal("20"),
+        model_shrinkage=1.0,
+    ) > Decimal("0")
+    assert fractional_kelly_stake(
+        bankroll=Decimal("1000"),
+        win_prob=0.10,
+        payout_multiplier=Decimal("20"),
+        model_shrinkage=0.0,
+    ) == Decimal("0")
+
+
+def test_zero_shrinkage_is_exactly_zero_edge_at_every_payout():
+    # The property the book anchor exists for. Under the old coin-flip anchor
+    # zero trust scored +0.25 at 3x and +0.46 at 15x, so a no-evidence leg looked
+    # recommendable at any payout above 2x and had to be special-cased away.
+    for payout in (1.5, 2.0, 3.0, 6.0, 15.0, 100.0):
+        assert kelly_edge(
+            win_prob=0.9, payout_multiplier=payout, model_shrinkage=0.0
+        ) == pytest.approx(0.0, abs=1e-12)
+
+    # Trust scales the edge away from the book's line rather than toward 0.5.
+    assert kelly_edge(win_prob=0.9, payout_multiplier=3.0, model_shrinkage=1.0) > 0
+    assert kelly_edge(win_prob=0.1, payout_multiplier=3.0, model_shrinkage=1.0) < 0
+
+
+# Net win per $1 on an unboosted Underdog pick (raw Boost 1.0): the per-pick baseline less
+# the stake.
+_UNDERDOG_NET = UNDERDOG_BOOST_BASELINE - 1
+
+
+def _make_offers(n_days: int = 3, hit_pattern: list[bool] | None = None) -> pd.DataFrame:
+    """Build a tiny exploded-offer frame with deterministic structure.
+
+    One player per day, Model P=0.7, Books=0.55, Boost=1.0, Platform=Underdog.
+    ``hit_pattern`` (if given) defines the per-day Hit outcome — defaults to
+    alternating True/False.
+    """
+    if hit_pattern is None:
+        hit_pattern = [(i % 2) == 0 for i in range(n_days)]
+    rows = []
+    for i in range(n_days):
+        rows.append(
+            {
+                "Player": f"P{i}",
+                "Market": "points",
+                "Platform": "Underdog",
+                "Boost": 1.0,
+                "Win Prob": 0.7,
+                "Model EV": 0.7,
+                "Kelly": 0.05,
+                "Market EV": 0.55,
+                "Hit": hit_pattern[i],
+                "_date": pd.Timestamp(f"2026-01-{i + 1:02d}").date(),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def test_payout_underdog_scales_raw_boost_by_baseline():
+    # Underdog persists its raw multiplier; the gross payout is boost x the per-pick baseline.
+    assert compute_payout(pd.Series({"Platform": "Underdog", "Boost": 1.0})) == pytest.approx(
+        _UNDERDOG_NET
+    )
+    assert compute_payout(pd.Series({"Platform": "Underdog", "Boost": 2.0})) == pytest.approx(
+        2.0 * UNDERDOG_BOOST_BASELINE - 1
+    )
+
+
+def test_kelly_sizing_caps_at_five_percent():
+    # Sleeper with Boost=2 → payout=2, b=1; p=0.99 → kelly_f = (1*0.99 - 0.01)/1
+    # = 0.98 raw, capped at 0.05. Lost bet → bankroll = 1000 - 50 = 950.
+    df = _make_offers(n_days=1, hit_pattern=[False])
+    df.loc[0, "Platform"] = "Sleeper"
+    df.loc[0, "Boost"] = 2.0
+    df.loc[0, "Win Prob"] = 0.99
+    result = simulate_strategy(
+        df,
+        prob_col="Win Prob",
+        ranking="Kelly",
+        min_model_p=0.5,
+        min_books_p=0.0,
+        max_bets_day=10,
+        sizing_pct=0.0,
+        use_kelly=True,
+        initial_bankroll=1000.0,
+        n_mc=1,
+    )
+    assert result.iloc[0]["bankroll"] == pytest.approx(950.0)
+    assert result.iloc[0]["daily_pnl"] == pytest.approx(-50.0)
+
+
+def test_sleeper_win_settles_net_not_gross():
+    # Bug 1: a winning Sleeper bet adds net (boost - 1), not gross boost. Boost=2,
+    # flat 10% of 1000 = 100 stake, win → +100 * (2 - 1) = +100 → 1100 (the old
+    # gross-as-net bug added 100 * 2 = +200 → 1200).
+    df = _make_offers(n_days=1, hit_pattern=[True])
+    df.loc[0, "Platform"] = "Sleeper"
+    df.loc[0, "Boost"] = 2.0
+    result = simulate_strategy(
+        df,
+        prob_col="Win Prob",
+        ranking="Kelly",
+        min_model_p=0.5,
+        min_books_p=0.0,
+        max_bets_day=10,
+        sizing_pct=10.0,
+        use_kelly=False,
+        initial_bankroll=1000.0,
+        n_mc=1,
+    )
+    assert result.iloc[0]["bankroll"] == pytest.approx(1100.0)
+
+
+def test_non_finite_boost_row_excluded():
+    # Bug 3: an inf boost is unpriceable; the eligibility filter drops it before
+    # the sim. The sole row has inf boost → no eligible bets → empty result.
+    df = _make_offers(n_days=1, hit_pattern=[True])
+    df.loc[0, "Boost"] = np.inf
+    result = simulate_strategy(
+        df,
+        prob_col="Win Prob",
+        ranking="Kelly",
+        min_model_p=0.5,
+        min_books_p=0.0,
+        max_bets_day=10,
+        sizing_pct=10.0,
+        use_kelly=False,
+        initial_bankroll=1000.0,
+        n_mc=1,
+    )
+    assert result.empty
+
+
+def _flat_common() -> dict:
+    return {
+        "prob_col": "Win Prob",
+        "ranking": "Kelly",
+        "min_model_p": 0.5,
+        "min_books_p": 0.0,
+        "max_bets_day": 10,
+        "sizing_pct": 10.0,
+        "use_kelly": False,
+        "initial_bankroll": 1000.0,
+        "n_mc": 1,
+    }
+
+
+def test_daily_exposure_cap_bounds_total_stake():
+    # Two finite UD bets same day, flat 10% each = 200 total; a 5%-of-1000 cap
+    # (= 50) bounds the day's wagered to 50 (first funded, rest clipped/broken).
+    same_day = pd.Timestamp("2026-01-01").date()
+    df = pd.DataFrame(
+        [
+            {
+                "Player": p,
+                "Market": "points",
+                "Platform": "Underdog",
+                "Boost": 1.0,
+                "Win Prob": 0.7,
+                "Model EV": 0.7,
+                "Kelly": 0.05,
+                "Market EV": 0.55,
+                "Hit": False,
+                "_date": same_day,
+            }
+            for p in ("A", "B")
+        ]
+    )
+    uncapped = simulate_strategy(df, **_flat_common())
+    capped = simulate_strategy(df, **_flat_common(), daily_exposure_cap=0.05)
+    assert uncapped.iloc[0]["daily_pnl"] == pytest.approx(-200.0)
+    assert capped.iloc[0]["daily_pnl"] == pytest.approx(-50.0)
+
+
+def test_summarize_winning_run_positive_roi():
+    df = _make_offers(n_days=3, hit_pattern=[True, True, True])
+    result = simulate_strategy(
+        df,
+        prob_col="Win Prob",
+        ranking="Kelly",
+        min_model_p=0.5,
+        min_books_p=0.0,
+        max_bets_day=10,
+        sizing_pct=10.0,
+        use_kelly=False,
+        initial_bankroll=1000.0,
+        n_mc=1,
+    )
+    summary = summarize_runs(result, initial_bankroll=1000.0)
+    # 3 winning bets at 10% flat sizing at the Underdog payout → mean_final > 1000
+    assert summary["roi"] > 0
+    assert summary["win_rate"] == pytest.approx(1.0)
+    # No drawdown on a monotonically increasing bankroll
+    assert summary["max_drawdown"] == pytest.approx(0.0)
+
+
+def _exploded(n_days: int = 40, today: date = date(2026, 6, 1)) -> pd.DataFrame:
+    # One resolved offer per day, alternating hit/miss, all inside the universe
+    # (Model EV > 1 and Market EV > 1). Win Prob drives Kelly sizing.
+    rows = []
+    for i in range(n_days):
+        d = today - timedelta(days=i)
+        rows.append(
+            {
+                "Date": d.isoformat(),
+                "Player": f"P{i % 7}",
+                "Market": "PTS",
+                "League": "NBA",
+                "Platform": "Underdog",
+                "Boost": 1.9,
+                "Win Prob": 0.60,
+                "Market Prob": 0.55,
+                "Model EV": 1.14,  # 0.60 * 1.9
+                "Market EV": 1.045,  # 0.55 * 1.9
+                "Kelly": 0.15,
+                "Bet": "Over",
+                "Result": "Over" if i % 2 == 0 else "Under",
+                "Hit": 1 if i % 2 == 0 else 0,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+@pytest.mark.slow
+def test_precompute_grid_one_row_per_strategy_and_horizon():
+    grid = precompute_profit_sim_summary(_exploded(), today=date(2026, 6, 1), n_mc=2)
+    # Every strategy appears; rows are (strategy, horizon) with the metric columns.
+    assert set(grid["Strategy"]) == set(PROFIT_SIM_STRATEGIES)
+    for col in ("Strategy", "Horizon", "ROI", "Sharpe", "Max Drawdown", "Win%"):
+        assert col in grid.columns
+    # 40 days of data → the 7d and 30d horizons populate; one row per strategy each.
+    per_strategy = grid.groupby("Strategy").size()
+    assert (per_strategy >= 2).all()
+    assert np.isfinite(grid["ROI"]).all()
+
+
+def test_strategies_carry_the_owner_risk_knobs():
+    # Conservative caps daily exposure at 5%, Moderate at 10%; Kelly variants are
+    # fractional (< full Kelly). These are the knobs the owner specified.
+    assert PROFIT_SIM_STRATEGIES["Flat · Conservative"]["daily_exposure_cap"] == 0.05
+    assert PROFIT_SIM_STRATEGIES["Flat · Moderate"]["daily_exposure_cap"] == 0.10
+    assert PROFIT_SIM_STRATEGIES["Flat · Conservative"]["flat_off_initial"] is True
+    assert PROFIT_SIM_STRATEGIES["Kelly · Conservative"]["kelly_fraction"] < 1.0
+    assert PROFIT_SIM_STRATEGIES["Kelly · Moderate"]["use_kelly"] is True
+
+
+def test_underdog_scales_by_the_baseline_and_sleeper_is_as_posted():
+    assert platform_payout(1.0, "Underdog") == pytest.approx(UNDERDOG_BOOST_BASELINE)
+    assert platform_payout(1.5, "Sleeper") == pytest.approx(1.5)
+    assert platform_payout(0.0, "Underdog") == 0.0

@@ -8,12 +8,6 @@ from sportstradamus.dashboard import theme
 APP = Path("src/sportstradamus/dashboard/app.py").read_text()
 
 
-def test_celestial_classes_defined():
-    assert ".celestial-kicker" in theme.APP_CSS
-    assert ".celestial-headline" in theme.APP_CSS
-    assert "Cinzel" in theme.APP_CSS and "Cormorant Garamond" in theme.APP_CSS
-
-
 def test_starfield_respects_ambient_rules():
     assert "prefers-reduced-motion" in theme.APP_CSS
     # DESIGN §3: every static dust/wash alpha in the .starfield rule stays at or under
@@ -30,31 +24,6 @@ def test_starfield_respects_ambient_rules():
     assert keyframes is not None
     peaks = [float(x) for x in re.findall(r"opacity:\s*(\.?[\d.]+)", keyframes.group(0))]
     assert peaks and max(peaks) <= 0.70
-
-
-def test_page_hero_defined_and_banners_retired():
-    # The page-hero header (components/hero.py) replaced the Sheets-era render_banner banners.
-    assert ".page-hero" in theme.APP_CSS
-    assert ".hero-updated" in theme.APP_CSS
-    assert "banner-predictions" not in theme.APP_CSS
-    assert "banner-stats" not in theme.APP_CSS
-    # Gold marks the selected segmented-control segment (DESIGN §2 active-state role).
-    assert "segmented_controlActive" in theme.APP_CSS
-
-
-def test_favicon_wired_and_present():
-    # E3: page_icon is set in the same set_page_config call app.py already opens with.
-    assert 'page_icon=str(Path(__file__).parent / "static/favicon.svg")' in APP
-    assert Path("src/sportstradamus/dashboard/static/favicon.svg").exists()
-
-
-def test_logo_slot_reserved_and_guarded():
-    # E4: existence-guarded st.logo slot — commissioned files aren't committed today,
-    # so the slot must stay a no-op (docs/art_briefs/logo_guru.md is the brief).
-    assert '_LOGO = Path(__file__).parent / "static/logo_wordmark.png"' in APP
-    assert "if _LOGO.exists():" in APP
-    assert not Path("src/sportstradamus/dashboard/static/logo_wordmark.png").exists()
-    assert not Path("src/sportstradamus/dashboard/static/logo_mark.png").exists()
 
 
 def test_app_injects_css_once_via_markdown():

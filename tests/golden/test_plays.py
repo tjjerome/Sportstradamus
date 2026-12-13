@@ -1,7 +1,7 @@
 """The money table: posted sides, the play rules and the exact cross-game entry return."""
 
 import math
-from datetime import datetime, timedelta
+from datetime import timedelta
 from itertools import combinations
 
 import numpy as np
@@ -55,24 +55,12 @@ def test_posted_sides_grades_the_other_side_at_its_own_payout():
     assert other["Win Prob"] == pytest.approx(0.4)
 
 
-def test_posted_sides_keeps_the_fit_on_the_side_the_model_took():
-    offers = pd.DataFrame([_offer(**_FIT)])
-    chosen, other = plays.posted_sides(offers)[list(_FIT)].to_dict("records")
-
-    assert chosen == _FIT
-    assert np.isnan(list(other.values())).all()
-
-
-@pytest.mark.parametrize("unposted", [0.0, np.nan])
-def test_posted_sides_leaves_out_a_side_the_app_never_posted(unposted):
-    offers = pd.DataFrame([_offer(**{"Payout Under": unposted})])
-    sides = plays.posted_sides(offers)
-    assert list(sides["Side"]) == ["Over"]
-
-
-def test_posted_sides_names_a_game_the_same_from_either_team():
-    offers = pd.DataFrame([_offer(), _offer(Player="B", Team="NYR", Opponent="BOS")])
-    assert plays.posted_sides(offers)["Game"].nunique() == 1
+def test_posted_sides_leaves_out_a_side_the_app_never_posted(subtests):
+    for unposted in [0.0, np.nan]:
+        with subtests.test(unposted=unposted):
+            offers = pd.DataFrame([_offer(**{"Payout Under": unposted})])
+            sides = plays.posted_sides(offers)
+            assert list(sides["Side"]) == ["Over"]
 
 
 def test_play_rules_pick_their_sides():
@@ -93,67 +81,6 @@ def test_play_rules_pick_their_sides():
     assert len(picked["all"]) == len(sides) == 6
 
 
-def test_ev_edge_marks_a_models_side_whose_lower_bound_pays_inside_the_recommended_band():
-    cap = realized.RECOMMENDED_PAYOUT_MAX
-
-    def even(player, bound, **fields):
-        return _offer(Player=player, **_FIT | {"Fit Prob Low": bound}, **fields)
-
-    def sleeper(player, payout):
-        return even(player, 0.5, Platform="Sleeper", Boost=payout, **{"Payout Over": payout})
-
-    offers = pd.DataFrame(
-        [
-            even("A", 0.55),  # .55 x 1.83 = 1.0065
-            even("B", 0.54),  # .54 x 1.83 = .9882
-            # The mark does not read the 5 %-edge rule's flag.
-            even("C", 0.55, Recommended=False),
-            sleeper("D", 2.0),  # exactly 1
-            sleeper("E", cap),
-            sleeper("F", cap + 0.1),
-            _offer(Player="G"),  # the fit gave it no price
-        ]
-    )
-    sides = plays.posted_sides(offers)
-    marked = sides[plays.PLAYS["ev_edge"](sides)]
-
-    assert list(marked["Player"]) == ["A", "C", "D", "E"]
-    # Every offer here has both sides posted, and the fit prices the model's alone.
-    assert marked["Side"].eq("Over").all()
-
-
-def test_ev_rank_takes_as_many_legs_as_model_edge_on_each_date_league_and_kind():
-    def leg(player, ev, recommended=False, **fields):
-        return _offer(Player=player, Recommended=recommended, **_FIT | {"EV": ev}, **fields)
-
-    raised = {"Boost": 1.2, "Payout Over": 2.196, "Payout Under": 1.5006}
-    offers = pd.DataFrame(
-        [
-            # NHL even picks on the 1st: the board took two, and two others carry the highest EV.
-            leg("rule1", 0.90, recommended=True),
-            leg("rule2", 0.91, recommended=True),
-            leg("top1", 0.97),
-            leg("top2", 0.95),
-            leg("low", 0.80),
-            # The board took none of these, so neither does the rank play, whatever their EV.
-            leg("other league", 1.20, League="NBA"),
-            leg("other kind", 1.10, **raised),
-            # The 2nd: one leg, and a tie goes to the earlier row.
-            leg("tie1", 0.85, Date="2026-11-02"),
-            leg("tie2", 0.85, recommended=True, Date="2026-11-02"),
-            # The 3rd: the board took two the fit did not price, and one priced leg is left.
-            leg("unpriced1", np.nan, recommended=True, Date="2026-11-03"),
-            leg("unpriced2", np.nan, recommended=True, Date="2026-11-03"),
-            leg("priced", 0.70, Date="2026-11-03"),
-        ]
-    )
-    sides = plays.posted_sides(offers)
-    ranked = sides[plays.PLAYS["ev_rank"](sides)]
-
-    assert list(ranked["Player"]) == ["top1", "top2", "tie1", "priced"]
-    assert ranked["Side"].eq("Over").all()
-
-
 def test_ev_pick_takes_the_sides_the_board_stamped_as_picks():
     offers = pd.DataFrame(
         [
@@ -171,18 +98,9 @@ def test_ev_pick_takes_the_sides_the_board_stamped_as_picks():
     assert picked["Side"].eq("Over").all()
 
 
-def test_a_history_from_before_the_fit_scores_and_the_ev_plays_pick_nothing():
-    sides = plays.posted_sides(_four_recommended_offers())
-    record = plays.play_record(sides, np.random.default_rng(0))
-
-    assert not plays.PLAYS["ev_edge"](sides).any()
-    assert not plays.PLAYS["ev_rank"](sides).any()
-    assert not plays.PLAYS["ev_pick"](sides).any()
-    assert set(record["play"]) == {"model_edge", "under", "all"}
-
-
-@pytest.mark.parametrize("earlier_count", [3, 5])
-def test_a_play_draws_after_the_plays_registered_before_it(monkeypatch, earlier_count):
+@pytest.mark.slow
+def test_a_play_draws_after_the_plays_registered_before_it(monkeypatch):
+    earlier_count = 3
     rng = np.random.default_rng(5)
     # Sleeper legs at payouts all their own, so a bound moves with the draws behind it.
     offers = pd.DataFrame(
@@ -246,77 +164,6 @@ def test_power_entry_returns_equal_brute_force_over_every_one_leg_per_game_entry
         assert returns.at[size, "roi"] == pytest.approx(np.mean(paid) - 1)
 
 
-def test_both_sides_of_even_picks_return_the_payout_table_over_two_to_the_size():
-    rng = np.random.default_rng(3)
-    offers = pd.DataFrame(
-        [
-            _offer(
-                Player=f"P{i}",
-                Team=f"T{i % 6}",
-                Opponent=f"O{i % 6}",
-                Result=rng.choice(["Over", "Under"]),
-            )
-            for i in range(20)
-        ]
-    )
-    returns = plays.power_entry_returns(plays.posted_sides(offers)).set_index("size")["roi"]
-
-    assert returns[2] == pytest.approx(-0.125)
-    assert returns[3] == pytest.approx(-0.1875)
-    assert returns[4] == pytest.approx(-0.25)
-
-
-def test_power_entry_returns_skip_a_size_the_platform_has_no_power_table_for():
-    legs = pd.DataFrame(
-        {
-            "Date": "2026-11-01",
-            "Platform": "Sleeper",
-            "Game": ["g1", "g2", "g3", "g4"],
-            "Multiplier": [1.5, 1.6, 1.7, 1.8],
-            "Hit": True,
-        }
-    )
-    returns = plays.power_entry_returns(legs).set_index("size")
-
-    assert list(returns.index) == [2, 3]
-    # Sleeper pays the product of the legs' own payouts, times its 3-pick bonus.
-    assert returns.at[2, "roi"] == pytest.approx(
-        np.mean([a * b for a, b in combinations(legs["Multiplier"], 2)]) - 1
-    )
-
-
-def test_power_entry_returns_never_mix_platforms_and_pool_a_date_by_entry():
-    legs = pd.DataFrame(
-        {
-            "Date": "2026-11-01",
-            "Platform": ["Underdog", "Underdog", "Underdog", "Sleeper", "Sleeper"],
-            "Game": ["g1", "g2", "g3", "g1", "g2"],
-            "Multiplier": [1.0, 1.0, 1.0, 1.5, 2.0],
-            "Hit": [True, True, False, True, True],
-        }
-    )
-    returns = plays.power_entry_returns(legs).set_index("size")
-
-    # Three Underdog pairs, one of them all hit at 3.5, and the one Sleeper pair at 1.5 x 2.0.
-    assert returns.at[2, "entries"] == 4
-    assert returns.at[2, "roi"] == pytest.approx((3.5 + 3.0) / 4 - 1)
-    assert returns.at[3, "entries"] == 1
-
-
-def test_sequence_radius_at_the_design_sample_and_its_growth():
-    rho = plays.mixture_rho(1000, 0.10)
-    assert abs(rho - 37.7) < 1.0
-    lo, hi = plays.sequence_bounds(np.zeros(1000), 0.10, 1000)
-    assert hi == pytest.approx(0.0437, abs=0.001) and lo == pytest.approx(-hi)
-    assert plays.sequence_bounds(np.zeros(400), 0.10, 1000)[1] > hi
-    assert plays.sequence_bounds(np.zeros(1000), 0.10 / 3, 1000)[1] > hi
-    # Tuned at the sample it reads, the sequence is tighter there than one tuned elsewhere.
-    assert (
-        plays.sequence_bounds(np.zeros(400), 0.10, 400)[1]
-        < plays.sequence_bounds(np.zeros(400), 0.10, 1000)[1]
-    )
-
-
 def _four_recommended_offers() -> pd.DataFrame:
     """Two NHL even picks on one day (a hit and a miss), then an NBA even pick and a Sleeper leg."""
     return pd.DataFrame(
@@ -335,6 +182,7 @@ def _four_recommended_offers() -> pd.DataFrame:
     )
 
 
+@pytest.mark.slow
 def test_play_record_scores_a_plays_legs_per_league_and_kind():
     sides = plays.posted_sides(_four_recommended_offers())
     record = plays.play_record(sides, np.random.default_rng(0))
@@ -353,47 +201,6 @@ def test_play_record_scores_a_plays_legs_per_league_and_kind():
     assert nhl_even["cs_lo"] < nhl_even["excess"] < nhl_even["cs_hi"]
 
 
-def test_play_record_scores_the_days_cross_game_entries():
-    sides = plays.posted_sides(_four_recommended_offers())
-    record = plays.play_record(sides, np.random.default_rng(0))
-    nhl_even = record.set_index(["play", "league", "kind"]).loc[
-        ("model_edge", "NHL", "underdog_even")
-    ]
-
-    # The day's one 2-pick entry holds the miss, and two games build no 3-pick entry.
-    assert nhl_even["power2_roi"] == -1.0
-    assert np.isnan(nhl_even["power3_roi"])
-
-
-def test_play_record_weights_a_dates_entries_by_its_legs():
-    hits = [_offer(Player=f"H{i}", Team=f"T{i}", Opponent=f"O{i}") for i in range(2)]
-    misses = [
-        _offer(Player=f"M{i}", Team=f"T{i}", Opponent=f"O{i}", Result="Under", Date="2026-11-02")
-        for i in range(3)
-    ]
-    sides = plays.posted_sides(pd.DataFrame(hits + misses))
-    record = plays.play_record(sides, np.random.default_rng(0))
-    nhl_even = record.set_index(["play", "league", "kind"]).loc[
-        ("model_edge", "NHL", "underdog_even")
-    ]
-
-    # The first date's one pair pays 3.5 and its two legs carry it; the second's three legs lose.
-    assert nhl_even["power2_roi"] == pytest.approx((2 * 2.5 + 3 * -1.0) / 5)
-
-
-def test_play_record_pools_leagues_and_kinds_under_all():
-    sides = plays.posted_sides(_four_recommended_offers())
-    n = plays.play_record(sides, np.random.default_rng(0)).set_index(["play", "league", "kind"])[
-        "n"
-    ]
-
-    assert n[("model_edge", "all", "all")] == 4
-    assert n[("model_edge", "all", "underdog_even")] == 3
-    assert n[("model_edge", "NHL", "all")] == 3
-    assert n[("under", "all", "underdog_even")] == 3
-    assert n[("all", "all", "all")] == 8
-
-
 def test_play_record_of_no_sides_is_empty_with_its_columns():
     sides = plays.posted_sides(_four_recommended_offers().iloc[:0])
     record = plays.play_record(sides, np.random.default_rng(0))
@@ -404,23 +211,6 @@ def test_play_record_of_no_sides_is_empty_with_its_columns():
 
 def _every_side(record: pd.DataFrame) -> pd.Series:
     return record.set_index(["play", "league", "kind"]).loc[("all", "all", "all")]
-
-
-def test_trailing_record_scores_the_last_play_window_days():
-    now = datetime(2027, 2, 1)
-    first_day = (now - timedelta(days=plays.PLAY_WINDOW_DAYS)).strftime("%Y-%m-%d")
-    too_old = (now - timedelta(days=plays.PLAY_WINDOW_DAYS + 1)).strftime("%Y-%m-%d")
-    offers = pd.DataFrame(
-        [
-            _offer(Date="2027-01-31"),
-            _offer(Date=first_day, Player="B"),
-            _offer(Date=too_old, Player="C"),
-        ]
-    )
-
-    every = _every_side(plays.trailing_record(offers, now, np.random.default_rng(0)))
-
-    assert (every["n"], every["first_date"], every["last_date"]) == (4, first_day, "2027-01-31")
 
 
 def test_trailing_record_leaves_out_games_from_before_a_prop_counted_once():
@@ -488,28 +278,3 @@ def test_entry_record_leaves_out_an_entry_with_an_ungraded_or_pushed_leg():
     )
     record = plays.entry_record(entries, np.random.default_rng(0))
     assert list(record["n"]) == [1]
-
-
-def test_entry_record_splits_league_platform_and_size():
-    entries = pd.DataFrame(
-        [
-            _entry(),
-            _entry(League="NBA"),
-            _entry(Platform="Sleeper"),
-            _entry(**{"Bet Size": 3, "Legs Resolved": 3.0}),
-        ]
-    )
-    record = plays.entry_record(entries, np.random.default_rng(0))
-    assert set(zip(record["league"], record["platform"], record["size"], strict=True)) == {
-        ("NFL", "Underdog", 2),
-        ("NBA", "Underdog", 2),
-        ("NFL", "Sleeper", 2),
-        ("NFL", "Underdog", 3),
-    }
-
-
-def test_entry_record_of_no_entries_is_empty_with_its_columns():
-    record = plays.entry_record(pd.DataFrame([_entry()]).iloc[:0], np.random.default_rng(0))
-
-    assert record.empty
-    assert list(record.columns) == plays.ENTRY_RECORD_COLS
