@@ -23,8 +23,8 @@ whenever the queue changes; git holds the history.
    smoke test the endorsement waited on showed no merit (NFL end-game step 4). ZAGamma stays
    retired (dominated — fixes the wrong defect).
 6. The six offline ship gates are inviolable; deterministic boards rank, full-HPO confirms ship.
-7. Never push devel directly — devel-ship-curator PR, human approves. Review stat_meta diffs
-   after any `--yes` confirm.
+7. Work on a branch in a worktree; fast-forward devel after the gates pass (AGENTS.md
+   "Boundaries"). Review stat_meta diffs after any `--yes` confirm.
 
 ## Scoreboard
 

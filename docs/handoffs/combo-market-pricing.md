@@ -9,7 +9,7 @@ quote of its own, and as the shape around the book's line where it has one
 (`3389372f`, `9b025fde`; both 2026-08-31). Lane B closed in `65ecfe87`
 (2026-09-01). Open: the dispersion-prior experiment (Lane B, "What would change
 the answer"). Opened 2026-08-30 alongside the stop-serve gate described below.
-Context spine: CLAUDE.md, [docs/ARCHITECTURE.md](../ARCHITECTURE.md),
+Context spine: AGENTS.md, [docs/ARCHITECTURE.md](../ARCHITECTURE.md),
 predecessor incident: the Sleeper discount-line poisoning repair (2026-08-29,
 devel `e1246576..55587e66`) whose fallback rewrite exposed this lane.
 
@@ -47,7 +47,7 @@ served 100% fallback → combo inversion. Since this lane's opening commit,
 pass — now the component sum — **only for `combo_props` markets**; fantasy
 markets get none, so the fallback path never prices them from their
 components. Pinned by
-`tests/golden/test_book_fallback_quotes.py::test_fantasy_market_never_serves_combo_fallback`.
+`tests/golden/test_book_quotes.py::test_fantasy_market_never_serves_combo_fallback`.
 
 ## Legacy mechanics (replaced 2026-08-31; the scalar mean is the training rung below the kernel)
 
@@ -302,6 +302,5 @@ test it on.
 3. ~~Lane B behind the scorecard A/B~~ **done, NO-GO** — graded on all 16
    reachable cells, none supersedes; see the Lane B section above.
 
-Usual gates apply throughout (`ruff`, golden, `-m integration -n0`,
-refactoring-specialist before push). No serving behavior changes without the
+Usual gates apply throughout (`scripts/check.sh --full`, `/tidy` before push). No serving behavior changes without the
 backtest/scorecard evidence attached.

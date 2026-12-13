@@ -38,7 +38,7 @@ replacement: `profit_sim.py` is load-bearing for the S3 supersede gate
    (`_resolve_ledger`).
 4. [`strategies/profit_sim.py`](../../src/sportstradamus/strategies/profit_sim.py)
    — read-only; the retrospective sibling whose presets inform the policy.
-5. CLAUDE.md §Production deployment — `run_job.sh` semantics (flock,
+5. [`docs/OPERATIONS.md`](../OPERATIONS.md) — `run_job.sh` semantics (flock,
    healthchecks) before any cron wiring.
 6. `data/config/underdog_payouts.json` — payout/push rules settlement applies.
 
@@ -85,7 +85,7 @@ Cron edits are owner-approved.
 - 2026-06-10 — Policy is versioned (`policy_v1`, `policy_v2`, …); any change
   to its parameters is a new version logged alongside, never an in-place edit
   — mid-stream changes break comparability.
-- 2026-06-10 — Money is `Decimal`, never float (CLAUDE.md §General Rules).
+- 2026-06-10 — Money is `Decimal`, never float (AGENTS.md "Hard rules").
 - 2026-06-10 — `strategies/profit_sim.py` untouched by this lane (§1).
 
 ## 5. Module footprint & canonical paths
@@ -94,8 +94,8 @@ New `sportstradamus.strategies` module (e.g. `strategies/ledger.py`) +
 `sportstradamus.nightly` (settlement extension) + one new dashboard surface
 (`dashboard/surfaces/`) + `scripts/run_job.sh` job entry (owner-approved) +
 `tests/golden/`. Reads `sportstradamus.strategies.kelly` and `clv`; the
-dashboard surface reads parquet snapshots only — never DuckDB (CLAUDE.md
-§Hard rules; `tests/golden/test_dashboard_no_archive_lock.py`).
+dashboard surface reads parquet snapshots only — never DuckDB (AGENTS.md
+"Hard rules"; `tests/golden/test_dashboard_no_archive_lock.py`).
 
 ## 6. Stage plan
 
@@ -146,7 +146,7 @@ loosen only via `policy_v2` with owner sign-off, never silently.
 
 ## 7. Working rules
 
-- Conflict order: command output > CLAUDE.md/CONTRIBUTING.md > this brief >
+- Conflict order: command output > AGENTS.md/CONTRIBUTING.md > this brief >
   roadmap v3.
 - Owner is open to improvements on the Monte Carlo methodology — propose in a
   ledger note or dispatch `research-analyst` (Opus) for breaker-threshold /
@@ -165,19 +165,15 @@ thresholds (owner parameters); gates red at session start; grind detector
 **Park and pivot:** blocked externally ⇒ ledger line + `BLOCKED (on: …)` +
 flip roadmap v3 §4 row, pick another lane.
 
-**Dispatch:** `research-analyst` (Opus) optional for policy/breaker design;
-`devel-ship-curator` for every devel-bound PR; `refactoring-specialist` per
-the five CLAUDE.md triggers.
+**Dispatch:** `research-analyst` (Opus) optional for policy/breaker design.
 
 ## 9. Session definition of done
 
-- refactoring-specialist ran on every `.py` touched this session.
-- `poetry run ruff check src/sportstradamus/` clean.
-- `poetry run pytest tests/golden/` clean.
-- `poetry run pytest -m integration -n0` clean, then
-  `touch .claude/.state/integration_green`.
+- `scripts/check.sh --full` clean.
+- `/tidy` run on the session's Python diff.
 - One ledger line appended below; status line updated on stage boundaries.
-- Never push `devel` directly — the curator carves ship PRs.
+- Work on a branch in a worktree; fast-forward `devel` after the gates pass (AGENTS.md
+  "Boundaries").
 - Durable non-obvious lesson? Offer a memory capture.
 
 ## 10. Policy

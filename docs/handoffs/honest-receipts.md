@@ -1,6 +1,6 @@
 # Lane brief — honest receipts: one pricing truth, three research verdicts, model-side repairs
 
-**Read first:** CLAUDE.md, [docs/ARCHITECTURE.md](../ARCHITECTURE.md), [docs/ship_gate.md](../ship_gate.md)
+**Read first:** AGENTS.md, [docs/ARCHITECTURE.md](../ARCHITECTURE.md), [docs/ship_gate.md](../ship_gate.md)
 (Gate 2 and the devel → main row), the killed selection-shrink lever this lane continues
 ([researcher_selection_shrink.md](../archive/researcher_selection_shrink.md); the story-balance lane
 closed 2026-10-18, its records in §7), and the three research briefs in
@@ -86,7 +86,7 @@ of the close-out report.
    the app with "Underdog payouts are confirmed correct"; it is read here as confirming the capture,
    which makes `underdog_payouts.json` (3 / 6 / 10 / 20 / 25) the stale one.
 7. **The session pushes `devel` for this lane's approved work** ("Go ahead and push yourself"), each
-   push after the refactoring-specialist and the three gates. A push deploys: production pulls `devel`
+   push after `/tidy` and `scripts/check.sh --full`. A push deploys: production pulls `devel`
    before every cron job.
 8. **A 1.00× Underdog pick is valued for the entries the owner plays**: 3-, 5- or 6-leg on Underdog
    and 2-leg on Sleeper, "but not exclusively those". `UNDERDOG_BOOST_BASELINE` becomes 1.83, the
@@ -282,15 +282,14 @@ of the close-out report.
     MODEL_LIFECYCLE; story-balance §7 and §8 and model_improvement_track's two dated blocks follow
     STYLE_GUIDE §16.
 
-Standing rules from CLAUDE.md apply: one module per subagent, refactoring-specialist before any push,
-the three gates once per wave, `stat_meta.json` never committed from a session.
+Standing rules from AGENTS.md apply: one module per subagent, `/tidy` before any push,
+`scripts/check.sh --full` once per wave, `stat_meta.json` never committed from a session.
 
 ## 3. Verify before you trust
 
 ```bash
 git log --oneline 3685161b^..devel                # the wave commits (§4) among the others since
-poetry run pytest tests/golden/test_realized_offers.py tests/golden/test_realized_by_side.py \
-    tests/golden/test_receipts_reconciles_ledger.py tests/golden/test_receipts_page_render.py -n0 -q
+poetry run pytest tests/golden/test_receipts.py -n0 -q
 poetry run python - <<'PY'
 from sportstradamus.helpers.io import read_history
 from sportstradamus.realized import settled_offers, cohort_summary
@@ -305,7 +304,7 @@ sportstradamus admin tail-scorecard                      # E (§6): ~90 s, read-
 
 The Receipts hero must reconcile to the ledger to the leg: `cohort_summary` of the recommended cohort
 of the windowed posted frame equals the sum over sides of `compute_realized_by_side` rows for that
-window and cohort (`tests/golden/test_receipts_reconciles_ledger.py`). The string "-110" appears
+window and cohort (`tests/golden/test_receipts.py`). The string "-110" appears
 nowhere on the page.
 
 ### Volatile product assumptions

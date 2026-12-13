@@ -54,7 +54,7 @@ Those weights, not the error at the line, are what the model lane must move.
 
 ## 2. Read first (in order)
 
-1. `CLAUDE.md`, "Judging model changes": the priced-population rule, the floor under this lane's
+1. `AGENTS.md`, "Judging model changes": the priced-population rule, the floor under this lane's
    keep rule (§5.2).
 2. [`ship_gate.md`](../ship_gate.md), "The realized replay" and the devel → main table.
 3. [`underdog_api.md`](../underdog_api.md) §6.8: how an entry is priced (table × multipliers × m).
@@ -989,7 +989,7 @@ engine's `Market Prob` as a line-shopping signal.
 Kept: no scripted quotes on the owner's account; the priced-population rule as the floor; the six
 offline gates as the test for serving a price; the dashboard never opens the archive.
 
-Each rule's own doc is revised in the phase that changes it: `CLAUDE.md` "Judging model
+Each rule's own doc is revised in the phase that changes it: `AGENTS.md` "Judging model
 changes", `ship_gate.md` and `model_improvement_track.md` with phase 1, `sim-bettor-ledger.md`
 with phase 2, `parlay-dependence.md` and the roadmap's D3 row with phase 3, the devel → main
 table of `ship_gate.md` with phase 4. Until then this table is the record of the owner's
@@ -998,5 +998,5 @@ decision, and it wins where an older doc disagrees.
 Working rules. Build on a side branch off `devel` and push by commit. The lane directory
 `~/backups/sportstradamus/2026-11-25-profit-engine/` holds `STATE.md`, the research briefs and
 the frozen `history.parquet` and `parlay_hist/` behind §3. One module per subagent;
-`refactoring-specialist` on every touched Python file before review or push; the three quality
-gates before "done". The table's returns are ratios; ledger money stays `Decimal`.
+`/tidy` on the session's Python diff before review or push; `scripts/check.sh --full` before
+"done". The table's returns are ratios; ledger money stays `Decimal`.

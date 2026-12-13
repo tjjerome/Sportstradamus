@@ -31,7 +31,7 @@ what a later league teaches goes back into the earlier ones.
    `anchor.py`, and `football/live.py`, the interface `simulation.LEAGUES` asks of a league.
 3. [three-pillars.md](three-pillars.md) §3, §4 and §7: the pillars, the blend, how a pillar
    is accepted.
-4. CLAUDE.md "Judging model changes", and [profit-engine.md](profit-engine.md) §5.1 for the
+4. AGENTS.md "Judging model changes", and [profit-engine.md](profit-engine.md) §5.1 for the
    EV fit.
 5. The plan the owner approved, for its reasoning:
    `~/.claude/plans/i-have-an-idea-curried-rabin-of-d785e14e-0025-4ef9-9025-2b6a8c6089cc.md`.
@@ -70,7 +70,7 @@ what a later league teaches goes back into the earlier ones.
     with the other leagues until prompted"). End each league with its report in the form of
     simulation.md §8.2, and pause where the kickoff says to.
 
-The owner's standing rules hold as CLAUDE.md and the saved feedback state them; four bite
+The owner's standing rules hold as AGENTS.md and the saved feedback state them; four bite
 here. No level or slope is fitted on a probability, to pass a check or otherwise. A recurring
 fit runs in `reflect` (nightly) or `meditate` (weekly), is timed, and a `meditate` output prod
 reads goes into `scripts/sync_to_prod.sh`. Every posted side keeps an honest EV, so a league
@@ -276,8 +276,7 @@ Apply each from the start, and back-port where a later league improves on it.
 - One heavy job at a time: at least 40 GB free on `/mnt/c` and 8 GB of memory before a walk
   or a backfill.
 - A tqdm log is `\r`-joined: read it through `tr '\r' '\n'`.
-- Before any review or push: the refactoring-specialist on every touched file, one agent per
-  file group in its own throwaway worktree; then price parity; then the three gates once.
+- Before any review or push: `/tidy` on the Python diff; then price parity; then `scripts/check.sh --full` once.
 - Before an engine push: rehearse prod's board (memory note
   `prod_board_rehearsal_scratch_tree`; the lane folder's `rehearse_sim_board.py` wraps the
   profit-engine lane's `rehearse_board.py` with the real simulation stamp). Outside

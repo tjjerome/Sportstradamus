@@ -119,7 +119,7 @@ owner-only.
 - `sportstradamus.helpers` — `Scrape` for ADP HTTP, config loaders. Reuse,
   don't fork.
 - `src/sportstradamus/dashboard/surfaces/` — companion/exposure surfaces
-  (stages 5–6). Parquet snapshots only, never DuckDB (CLAUDE.md §Hard rules).
+  (stages 5–6). Parquet snapshots only, never DuckDB (AGENTS.md "Hard rules").
 - `src/sportstradamus/cli.py` — command-map entries (`drafts-adp-update`,
   `battle-royale-build`, `draft-recommend`, `drafts-exposure`).
 - `tests/golden/` — fixture-only tests (captured HTML, no live HTTP).
@@ -193,18 +193,18 @@ stage before any code.
 
 ## 7. Working rules
 
-Conflict order: command output > CLAUDE.md/CONTRIBUTING.md > home-of-record doc
+Conflict order: command output > AGENTS.md/CONTRIBUTING.md > home-of-record doc
 > this brief > roadmap v3.
 
 - Archived v2 §5.1–§5.6 is the spec of record; edge-suite §3.3–§4.4 is
   orientation only — never treat its numbers as acceptance criteria.
 - Every simulation is deterministic with an explicit seed; tests run on
   fixtures, never live HTTP (archived §5.1–§5.4).
-- Dashboard surfaces read parquet snapshots only, never DuckDB (CLAUDE.md
-  §Hard rules); no module-level `Archive()` imports in `dashboard/surfaces/`.
+- Dashboard surfaces read parquet snapshots only, never DuckDB (AGENTS.md
+  "Hard rules"); no module-level `Archive()` imports in `dashboard/surfaces/`.
 - New modules stay under ~300 lines; one module per subagent for multi-module
-  work (CLAUDE.md).
-- `click` for CLIs, `tqdm` on long loops (CLAUDE.md §General Rules).
+  work (AGENTS.md "Boundaries").
+- `click` for CLIs, `tqdm` on long loops (AGENTS.md "Hard rules").
 - Perf budgets come from the archived acceptance criteria — meet them, don't
   optimize past them.
 
@@ -226,23 +226,16 @@ at the roadmap v3 swimlane index for the next lane.
 
 - `research-analyst` (Opus-backed) — optional, for advance-equity simulation
   design questions (pod-sim structure, AR(1) validity, variance reduction).
-- `devel-ship-curator` — every devel-bound PR.
-- `prompt-engineer` — major re-briefs of this document.
-- `refactoring-specialist` — per the five CLAUDE.md triggers.
 
 ## 9. Session definition of done
 
-- refactoring-specialist ran on every `.py` touched this session
-  (CLAUDE.md five-trigger rule).
-- `poetry run ruff check src/sportstradamus/` clean.
-- `poetry run pytest tests/golden/` clean.
-- `poetry run pytest -m integration -n0` clean, then
-  `touch .claude/.state/integration_green`.
+- `scripts/check.sh --full` clean.
+- `/tidy` run on the session's Python diff.
 - One ledger line appended to §10; status line updated if a stage boundary
   was crossed.
-- Never push `devel` directly — devel-ship-curator carves ship PRs.
-- Durable non-obvious lesson? Offer a memory capture (CLAUDE.md §Agentic
-  workflow conventions).
+- Work on a branch in a worktree; fast-forward `devel` after the gates pass (AGENTS.md
+  "Boundaries").
+- Durable non-obvious lesson? Offer a memory capture.
 
 ## 10. Ledger (append-only, newest first, cap ~15 — older lines live in git)
 

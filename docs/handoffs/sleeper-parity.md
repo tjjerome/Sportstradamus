@@ -35,8 +35,8 @@ priced per candidate at run time (`sleeper_flex_payout_curve`), both from
 
 ## 2. Read first (in order)
 
-1. [`CLAUDE.md`](../../CLAUDE.md) §Hard rules + §MANDATORY refactoring-specialist — assumed-read law; this lane leans on the dashboard-parquet rule and the duplicate-code gate.
-2. [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md#package-map) §Package Map + [`.claude/agents/devel-ship-curator.md`](../../.claude/agents/devel-ship-curator.md) — canonical import paths and the devel-ship-curator PR mechanics.
+1. [`AGENTS.md`](../../AGENTS.md) "Hard rules" + "Gates" — assumed-read law; this lane leans on the dashboard-parquet rule and the duplicate-code gate.
+2. [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md#package-map) §Package Map + AGENTS.md "Boundaries" — canonical import paths and the devel rule.
 3. [`sportstradamus_roadmap_v3.md`](../sportstradamus_roadmap_v3.md) §5 — cross-lane constraints: this lane lands **before** `parlay-dependence`; the `sim-bettor-ledger` schema preferably lands before this lane finishes.
 4. [`books/sleeper.py`](../../src/sportstradamus/books/sleeper.py) — the Sleeper scrape (`get_sleeper`, `_sleeper_prop_offers`, the four `SLEEPER_*_URL` endpoints at :11-14). Read-only in this lane (§4).
 5. [`prediction/payouts.py`](../../src/sportstradamus/prediction/payouts.py) — the payout engine: `payout_curve_for` (Sleeper branch: `_sleeper_curve`), `sleeper_flex_payout_curve`, `expected_payout_with_pushes` (post parlay.py seam-split; `beam_search_parlays` stays in [`parlay.py`](../../src/sportstradamus/prediction/parlay.py), joint pricing in [`joint.py`](../../src/sportstradamus/prediction/joint.py)).
@@ -130,7 +130,7 @@ Cross-lane gates live in [roadmap v3 §6](../sportstradamus_roadmap_v3.md).
   practice in [`strategies/kelly.py`](../../src/sportstradamus/strategies/kelly.py)
   and [`underdog_pickem.py`](../../src/sportstradamus/strategies/underdog_pickem.py);
   probability internals stay numpy. The rule lives in
-  [`CLAUDE.md`](../../CLAUDE.md) §General Rules.
+  [`AGENTS.md`](../../AGENTS.md) "Hard rules".
 - Observation stays within the existing
   [`books/sleeper.py`](../../src/sportstradamus/books/sleeper.py) endpoints (owner,
   2026-06-10): no new scrape surface (ToS exposure); adding one is owner-only.
@@ -203,8 +203,7 @@ inference-path compatibility checklist in
   tests.
 - **Acceptance:** new golden unit tests pass against hand-computed 2- and
   3-leg Max entries and 4-6-leg Flex entries (push cases included);
-  `poetry run pytest tests/golden/ -q` and
-  `poetry run ruff check src/sportstradamus/` clean.
+  `scripts/check.sh` clean.
 - **Est. sessions:** 3-4 (grew from 2-3 with the Max/Flex dual-regime split —
   see ledger).
 - **Kill criteria / branch:** multiplier data unreliable or stale at decision
@@ -215,16 +214,15 @@ inference-path compatibility checklist in
 
 - **Goal:** lift the Underdog hardcodes — a platform parameter, not a
   copy-paste sibling
-  ([`tests/golden/test_no_duplicate_code.py`](../../tests/golden/test_no_duplicate_code.py),
-  [`CLAUDE.md`](../../CLAUDE.md) §Reuse) — so entry construction, Kelly
+  (the duplicate-code gate in `scripts/check.sh --full`,
+  [`AGENTS.md`](../../AGENTS.md) "Writing code") — so entry construction, Kelly
   sizing, and recommendations YAML run for Sleeper.
 - **Entry:** stage 1 merged.
 - **Scope:** `sportstradamus.strategies` + `sportstradamus.prediction`
   (`correlation.py`, `cli.py`); one module per subagent. Flag the naming
   decision (generalize `underdog_pickem.py` vs sibling) to the owner first.
 - **Acceptance:** `sportstradamus bet pickem --platform sleeper` emits YAML
-  with platform-tagged Sleeper entries; `poetry run pytest tests/golden/ -q`
-  and `poetry run pytest -m integration -n0` clean.
+  with platform-tagged Sleeper entries; `scripts/check.sh --full` clean.
 - **Est. sessions:** 2-3.
 - **Kill criteria / branch:** generalization forces banned pure-forwarders or
   unjustified parallel blocks → stop before the second copy and put the
@@ -245,7 +243,7 @@ inference-path compatibility checklist in
   Stage 3 wires its Sleeper pricing (`_platform_pricing`, previously a
   pre-Stage-1 stub flagged `payout_approximate=True`) to the real Stage-1
   engine (`payout_curve_for("Sleeper", ...)`) — **never DuckDB from a page**
-  ([`CLAUDE.md`](../../CLAUDE.md) §Hard rules; pinned by
+  ([`AGENTS.md`](../../AGENTS.md) "Hard rules"; pinned by
   [`tests/golden/test_dashboard_no_archive_lock.py`](../../tests/golden/test_dashboard_no_archive_lock.py)).
 - **Entry:** stage 2 merged.
 - **Scope:** `dashboard/slip_engine.py`, `dashboard/components/slip_builder.py`,
@@ -255,12 +253,11 @@ inference-path compatibility checklist in
   multipliers (no more flat-boost-product stub); the dead "payout
   approximate" caption is gone; the 2-leg Sleeper full-refund-on-push rule
   (§3 item 3) — found missing from the live rail's EV call during this stage
-  — is threaded through; `poetry run pytest tests/golden/ -q` and
-  `poetry run ruff check src/sportstradamus/` clean.
+  — is threaded through; `scripts/check.sh` clean.
 - **Est. sessions:** 1 (smaller than planned — the rail already existed; the
   only gap was the pricing stub plus a related push-handling bug).
 - **Kill criteria / branch:** a needed field exists only in the archive →
-  export parquet from a cron job per CLAUDE.md; schema change breaks existing
+  export parquet from a cron job per AGENTS.md; schema change breaks existing
   pages → revert and re-land additive-only. (Neither triggered.)
 
 ### Stage 4 — tests + ledger integration
@@ -291,18 +288,18 @@ inference-path compatibility checklist in
 
 ## 7. Working rules
 
-- Conflict order: command output > CLAUDE.md/CONTRIBUTING.md > home-of-record
+- Conflict order: command output > AGENTS.md/CONTRIBUTING.md > home-of-record
   doc > this brief > roadmap v3.
 - The dashboard reads parquet snapshots only, never DuckDB —
-  [`CLAUDE.md`](../../CLAUDE.md) §Hard rules.
+  [`AGENTS.md`](../../AGENTS.md) "Hard rules".
 - `books/sleeper.py` is read-only here (§4); platform quirks live downstream, the way
   [`offer_records.finalize_records`](../../src/sportstradamus/model/offer_records.py)
   applies `UNDERDOG_BOOST_BASELINE` to Underdog only, leaving Sleeper boosts raw.
 - Parameterize, don't duplicate: parallel code only where the *knowledge*
   differs (payout mechanics); everything else takes a platform argument —
-  [`CLAUDE.md`](../../CLAUDE.md) §Reuse.
-- One subagent per module on multi-module stages ([`CLAUDE.md`](../../CLAUDE.md)
-  §General Rules). This lane never edits `stat_meta.json` or the model
+  [`AGENTS.md`](../../AGENTS.md) "Writing code".
+- One subagent per module on multi-module stages ([`AGENTS.md`](../../AGENTS.md)
+  "Boundaries"). This lane never edits `stat_meta.json` or the model
   lifecycle — out of footprint.
 
 ## 8. Escalation & stop conditions
@@ -319,23 +316,17 @@ blocking reason, set status to `BLOCKED (on: …)`, and point the owner at the
 
 **DISPATCH a subagent when:** research-analyst (Opus-backed) — *optional*
 here, with no named research-gated triggers: the open questions are product
-mechanics (owner questions), not literature questions; devel-ship-curator for
-**every** devel-bound PR; prompt-engineer for new briefs / major re-briefs;
-refactoring-specialist per the five [`CLAUDE.md`](../../CLAUDE.md) triggers.
+mechanics (owner questions), not literature questions.
 
 ## 9. Session definition of done
 
-- refactoring-specialist ran on every `.py` touched this session
-  (CLAUDE.md five-trigger rule).
-- `poetry run ruff check src/sportstradamus/` clean.
-- `poetry run pytest tests/golden/` clean.
-- `poetry run pytest -m integration -n0` clean, then
-  `touch .claude/.state/integration_green`.
+- `scripts/check.sh --full` clean.
+- `/tidy` run on the session's Python diff.
 - One ledger line appended to §10; status line updated if a stage boundary
   was crossed.
-- Never push `devel` directly — devel-ship-curator carves ship PRs.
-- Durable non-obvious lesson? Offer a memory capture (CLAUDE.md §Agentic
-  workflow conventions).
+- Work on a branch in a worktree; fast-forward `devel` after the gates pass (AGENTS.md
+  "Boundaries").
+- Durable non-obvious lesson? Offer a memory capture.
 
 ## 10. Ledger (append-only, newest first, cap ~15 — older lines live in git)
 

@@ -1,6 +1,6 @@
 # Lane brief — shape-bound SN triage: stop losing confirms to family-misspecified cells
 
-**Read first:** CLAUDE.md, [docs/ARCHITECTURE.md](../ARCHITECTURE.md),
+**Read first:** AGENTS.md, [docs/ARCHITECTURE.md](../ARCHITECTURE.md),
 [model_improvement_track.md](model_improvement_track.md) §6.1 (scale-bound vs shape-bound
 block) + §6.6 + open-Q #9. This brief kicks off a fresh session; it is self-contained but those
 docs are the context spine.
@@ -78,8 +78,7 @@ Genuinely new families (skew-t, SHASH revisit, comp-PMF ladder) are research-gat
 
 ## Gates and conventions
 
-- Any `.py` touched: `refactoring-specialist` before push/review, then the single authoritative
-  gate run — `poetry run ruff check src/sportstradamus/`, `poetry run pytest tests/golden/`,
-  `poetry run pytest -m integration -n0`.
+- Any `.py` touched: `/tidy` before push/review, then the single authoritative gate run —
+  `scripts/check.sh --full`.
 - No pushes to devel from the lane; a human merges. Ledger + §6.6 in
   `model_improvement_track.md` get one-line verdicts per cell, caveman style.

@@ -91,7 +91,7 @@ the others.
 
 ## 7. Working rules
 
-- Conflict order: command output > CLAUDE.md/CONTRIBUTING.md > home-of-record
+- Conflict order: command output > AGENTS.md/CONTRIBUTING.md > home-of-record
   doc > this brief > roadmap v3.
 - Doc edits follow STYLE_GUIDE §16: revise stale statements in place, one
   canonical home per fact, changelogs short and caveman.
@@ -106,18 +106,15 @@ product-change protocol for affected lanes).
 
 **Park and pivot:** per stage, freely — items are independent.
 
-**Dispatch:** `refactoring-specialist` if any `.py` is touched (unlikely);
-`devel-ship-curator` for devel-bound PRs.
+**Dispatch:** `/tidy` if any `.py` is touched (unlikely).
 
 ## 9. Session definition of done
 
-- refactoring-specialist ran on every `.py` touched this session (if any).
-- `poetry run ruff check src/sportstradamus/` clean.
-- `poetry run pytest tests/golden/` clean.
-- `poetry run pytest -m integration -n0` clean, then
-  `touch .claude/.state/integration_green`.
+- `scripts/check.sh --full` clean.
+- `/tidy` run on the session's Python diff (if any).
 - One ledger line appended below; status line updated on stage boundaries.
-- Never push `devel` directly — the curator carves ship PRs.
+- Work on a branch in a worktree; fast-forward `devel` after the gates pass (AGENTS.md
+  "Boundaries").
 - Durable non-obvious lesson? Offer a memory capture.
 
 ## 10. Ledger (append-only, newest first, cap ~15)

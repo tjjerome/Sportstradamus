@@ -163,7 +163,7 @@ its offers, not piecewise, with no negative values on a curve.
   `Offer Fit Prob`, `Fit Mean` and `Fit Median`. The board snapshot keeps every column
   `fit_curve.curve` reads, and `current_sim_legs.parquet` the simulation's legs of the board's
   offers, so the dashboard redraws the same curve from a player-market's rows
-  (`tests/golden/test_fit_curve_roundtrip.py`): exactly at one line, and over a ladder to the
+  (`tests/golden/test_fit_curve.py`): exactly at one line, and over a ladder to the
   optimizer's tolerance (on prod's first curve board, 0.007 in a quarterback's median yards),
   so the Model tab prints the board's own Win % and Projection. An app whose entry search
   fails after the curves are drawn leaves its offers in the other app's curves for that run.
@@ -270,7 +270,7 @@ Each item names where it plugs in. The scars of item 9 flip by themselves when r
 
 ## 7. Acceptance
 
-A pillar or a pricer is judged as CLAUDE.md's "Judging model changes" says: by its error on
+A pillar or a pricer is judged as AGENTS.md's "Judging model changes" says: by its error on
 the priced population (posted lines at their posted price), with intervals that resample whole
 game dates, then by the scoreboard ([profit-engine.md](profit-engine.md) §5.2, §7). The blend
 needs no separate gate: a pillar's weight is what its settled picks earned. Before a

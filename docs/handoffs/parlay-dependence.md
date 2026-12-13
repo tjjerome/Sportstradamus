@@ -220,7 +220,8 @@ assembly. Editing outside this footprint is a stop condition (§8).
 - Acceptance: diagnostic table committed; populated reliability artifacts
   with the new path's decile gap ≤ incumbent's.
 - Est. 1 session + owner time.
-- Then ship via `devel-ship-curator`; flag default flips only in that PR.
+- Then fast-forward `devel` from a worktree branch (AGENTS.md "Boundaries"); flag default flips
+  only in that change.
 
 **Lane-level if-it-fails:** if the dependence diagnostic shows the incumbent
 already captures same-game dependence (no exploitable gap), or the A/B shows
@@ -230,10 +231,10 @@ valuable verdict.
 
 ## 7. Working rules
 
-- Conflict order: command output > CLAUDE.md/CONTRIBUTING.md >
+- Conflict order: command output > AGENTS.md/CONTRIBUTING.md >
   [`model_improvement_track.md`](model_improvement_track.md) > this brief >
   roadmap v3.
-- Reuse before you write (CLAUDE.md): residualization, stratification, and
+- Reuse before you write (AGENTS.md "Writing code"): residualization, stratification, and
   shrinkage exist in `training/correlate.py`; the lane parameterizes or
   extends them, never re-implements them beside themselves.
 - Marginals are read-only here. This lane never edits distribution families,
@@ -259,26 +260,19 @@ blocking reason, set the status line to BLOCKED (on: …), flip the roadmap v3
 - `research-analyst` (Opus-backed) — named triggers: the stage-0 brief
   (hard-required, §4) and any later copula-family or dependence-mechanism
   change. The research-gate hook's path list (`.claude/research_gated.txt`)
-  doesn't see `prediction/` files, so this rides the CLAUDE.md research-first
+  doesn't see `prediction/` files, so this rides AGENTS.md "Research first"
   convention — the judgment call a path matcher cannot see; the Opus brief
   satisfies it.
-- `devel-ship-curator` — every devel-bound PR.
-- `prompt-engineer` — new briefs / major re-briefs.
-- `refactoring-specialist` — per the five CLAUDE.md triggers.
 
 ## 9. Session definition of done
 
-- refactoring-specialist ran on every `.py` touched this session
-  (CLAUDE.md five-trigger rule).
-- `poetry run ruff check src/sportstradamus/` clean.
-- `poetry run pytest tests/golden/` clean.
-- `poetry run pytest -m integration -n0` clean, then
-  `touch .claude/.state/integration_green`.
+- `scripts/check.sh --full` clean.
+- `/tidy` run on the session's Python diff.
 - One ledger line appended to §10; status line updated if a stage boundary
   was crossed.
-- Never push `devel` directly — devel-ship-curator carves ship PRs.
-- Durable non-obvious lesson? Offer a memory capture (CLAUDE.md §Agentic
-  workflow conventions).
+- Work on a branch in a worktree; fast-forward `devel` after the gates pass (AGENTS.md
+  "Boundaries").
+- Durable non-obvious lesson? Offer a memory capture.
 
 ## 10. Ledger (append-only, newest first, cap ~15 — older lines live in git)
 

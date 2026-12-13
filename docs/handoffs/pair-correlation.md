@@ -313,7 +313,7 @@ pair-game and reads +1.4 [−0.3, +3.3] against the kind-group table, opponents
 | `src/sportstradamus/data/config/pair_correlation.json` | Committed: each league's first table |
 | `src/sportstradamus/data/leagues/{league}/corr_pairs.json` | The weekly refit, gitignored, sent by `scripts/sync_to_prod.sh` |
 | `src/sportstradamus/stats/pair_links.py` | The play-by-play links: `update`, run in `reflect`, and the store `data/leagues/{nba,nhl}/pair_links.parquet` |
-| `tests/golden/test_pair_correlation.py`, `test_pair_fit.py`, `test_pair_links.py`, `test_correlation_helpers.py`, `test_parlay_search.py`, `test_job_modules_import_cold.py` | The contracts to extend |
+| `tests/golden/test_pair_correlation.py`, `test_correlation_helpers.py`, `test_parlay_search.py`, `test_job_modules_import_cold.py` | The contracts to extend |
 
 **Research**, in the profit-engine lane's folder
 `~/backups/sportstradamus/2026-11-25-profit-engine/research/pairs/`. Treat it as read-only
@@ -341,8 +341,8 @@ stamped with `scripts/state.sh "text"`, and whatever the lane writes.
 
 - Build in a fresh worktree cut from `origin/devel`; gates with
   `~/wt-sportstradamus/gates_partc.sh <worktree>`, then the root tests and the clean-tree check
-  (`~/wt-sportstradamus/ci_worktree_check_ref.sh <sha>`). `refactoring-specialist` on every
-  touched Python file before a review or a push. The fit, the refit and serving share one
+  (`~/wt-sportstradamus/ci_worktree_check_ref.sh <sha>`). `/tidy` on the
+  Python diff before a review or a push. The fit, the refit and serving share one
   contract (the table's format, the role labels, the pair columns); the play-by-play pull is a
   separate module.
 - A push to `devel` deploys to production at the next job's start. Ask the owner whether this

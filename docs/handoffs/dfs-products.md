@@ -197,7 +197,7 @@ relevant stage-0 capture, revise this brief in place, resume.
 - 2026-07-10 — **CFTC contract surface (UD Predict, Sleeper Markets) is pricing/display
   only** until the owner clears anything transactional — a ToS/escalation item (§8).
 - 2026-07-10 — **Research gates.** The two archived stage-0 briefs discharge research-first
-  for Stages 3–4 (CLAUDE.md "research-first" convention). Any later dependence-mechanism
+  for Stages 3–4 (AGENTS.md "Research first"). Any later dependence-mechanism
   change (e.g. adopting the ladders brief's t-copula branch, or a new copula family)
   needs a fresh `research-analyst` dispatch — no waiver.
 - 2026-09-12 — **Product names stay the DFS apps' own** (owner). Ladder, Combo Entry
@@ -305,7 +305,7 @@ and their repricing of event × pick pairs) stand as its inputs.
 
 ## 7. Working rules
 
-- Conflict order: command output > CLAUDE.md/CONTRIBUTING.md >
+- Conflict order: command output > AGENTS.md/CONTRIBUTING.md >
   [`model_improvement_track.md`](model_improvement_track.md) > this brief > roadmap v3.
 - **Reuse before you write.** `_residualize_gamelog`, the matmul Spearman+overlap trick, and
   the Fisher-z EB machinery live in `training/correlate.py` / the copula brief — every new
@@ -334,22 +334,15 @@ at the swimlane index for the next lane.
 - `research-analyst` (Opus-backed) — named triggers: any dependence-mechanism change beyond
   what the two archived stage-0 briefs already answered (e.g. adopting the ladders brief's
   t-copula branch, a new copula family, or a materially different pricing formulation).
-- `devel-ship-curator` — every devel-bound PR.
-- `refactoring-specialist` — per the five CLAUDE.md triggers.
-- `prompt-engineer` — new briefs / major re-briefs.
 
 ## 9. Session definition of done
 
-- refactoring-specialist ran on every `.py` touched this session (CLAUDE.md five-trigger
-  rule).
-- `poetry run ruff check src/sportstradamus/` clean.
-- `poetry run pytest tests/golden/` clean.
-- `poetry run pytest -m integration -n0` clean, then
-  `touch .claude/.state/integration_green`.
+- `scripts/check.sh --full` clean.
+- `/tidy` run on the session's Python diff.
 - One ledger line appended to §10; status line updated if a stage boundary was crossed.
-- Never push `devel` directly — devel-ship-curator carves ship PRs.
-- Durable non-obvious lesson? Offer a memory capture (CLAUDE.md §Agentic workflow
-  conventions).
+- Work on a branch in a worktree; fast-forward `devel` after the gates pass (AGENTS.md
+  "Boundaries").
+- Durable non-obvious lesson? Offer a memory capture.
 
 ## 10. Ledger (append-only, newest first, cap ~15 — older lines live in git)
 

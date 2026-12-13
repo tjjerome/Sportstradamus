@@ -4,8 +4,8 @@
 "Recipe choice on priced rows") replaced this lane's criterion: a priced cell's recipe is chosen
 on the rows we price, the gates decide eligibility only, and there is no weight floor, so
 `ship sweep --min-model-weight` is gone. A book-riding weight stands wherever the book prices those
-rows better (CLAUDE.md, "Judging model changes"). What follows is the lane's record; its owner
-packets were not re-checked at the close. Context spine: CLAUDE.md,
+rows better (AGENTS.md, "Judging model changes"). What follows is the lane's record; its owner
+packets were not re-checked at the close. Context spine: AGENTS.md,
 [docs/ARCHITECTURE.md](../ARCHITECTURE.md), [model_improvement_track.md](model_improvement_track.md)
 §6.5 / §8.2.
 
@@ -23,7 +23,7 @@ at **≥ 0.3**.
    on existing sweep axes (`sn_param`, `blending_loss_fn`, `posthoc`, `normalization`, `dist`);
    a new method enters as a slug in the matching pool, wired through the three control sites
    (`_CONTROL_FLAGS`, `runtime_controls`, the CLI resolve), and a method piloted on one cell is
-   graduated by the `experiment-graduation-specialist`. A bug fix that changes how an artifact is
+   graduated by hand into the pool. A bug fix that changes how an artifact is
    produced is an `implementation_version` bump so the board re-scores the whole family.
 2. **Everything keeps working as training data accumulates.** Thresholds are minima or ratios,
    never tuned to today's row counts; guards relax on their own as evidence arrives; verdicts are

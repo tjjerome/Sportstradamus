@@ -1,6 +1,6 @@
 # Lane brief — live-gap-2: why the models pass the offline gates and lose live
 
-**Read first:** CLAUDE.md, [CONTRIBUTING.md](../../CONTRIBUTING.md),
+**Read first:** AGENTS.md, [CONTRIBUTING.md](../../CONTRIBUTING.md),
 [docs/ARCHITECTURE.md](../ARCHITECTURE.md), [docs/ship_gate.md](../ship_gate.md),
 [honest-receipts.md](honest-receipts.md) §5–§6 (the three research briefs and the I6 instruments),
 [docs/archive/researcher_train_serve_skew.md](../archive/researcher_train_serve_skew.md) (R3, the
@@ -11,8 +11,8 @@ This brief is self-contained but those documents are the contract it works under
 Status: OPEN (opened 2026-10-21 on the owner's ask; week 1 runs 10-22 → 10-28). The owner's
 standing rules apply unchanged: a live Gate-2 verdict never removes a cell from `devel`
 ([ship_gate.md](../ship_gate.md)); no model is pulled on realized money; `stat_meta.json` is the owner's
-file; every send lands between board runs; work on side branches; the refactoring-specialist runs on every
-touched `.py`; the three gates and CI's `ruff format --check` before any push.
+file; every send lands between board runs; work on side branches; `/tidy` runs on the
+session's Python diff; `scripts/check.sh --full` before any push.
 
 ## 1. Mandate
 

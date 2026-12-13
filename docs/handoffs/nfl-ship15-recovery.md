@@ -1,6 +1,6 @@
 # Lane brief — NFL back to 15+ shipped cells, yards family and targets mandatory
 
-**Read first:** CLAUDE.md, [CONTRIBUTING.md](../../CONTRIBUTING.md),
+**Read first:** AGENTS.md, [CONTRIBUTING.md](../../CONTRIBUTING.md),
 [docs/ARCHITECTURE.md](../ARCHITECTURE.md), [model_improvement_track.md](model_improvement_track.md)
 §6–§8 and the §10 ledger, [docs/ship_gate.md](../ship_gate.md), and
 [docs/fantasypoints_expansion.md](../fantasypoints_expansion.md). This brief is self-contained but
@@ -389,7 +389,7 @@ on every board and need nothing. Interceptions is the owner's lowest-priority ce
    rows only; re-trimming the current caches with nothing new returns them unchanged (fantasy
    prizepicks was −859 a pass, receptions −273, NBA PTS −17; tds still gives back 60 rows to the
    floor-bounded balancing above 20,000, by design). Golden pin
-   `tests/golden/test_trim_matrix.py`. The rows already lost return only with a rebuild;
+   `tests/golden/test_training_matrix.py`. The rows already lost return only with a rebuild;
    none was run.
 3. **Combo quote history — a monthly job buys it from each credit cycle's leftover.** Owner's call
    of 2026-10-09. The hole is the same on dev and on prod: sportsbook quotes for the two combos
@@ -501,9 +501,8 @@ on every board and need nothing. Interceptions is the owner's lowest-priority ce
   (`fetch fp run --season YYYY --week N --only team_proe_report`), then
   `fetch fp run --season YYYY --week N --refetch` (memory `fp_column_map_applies_at_fetch_time`).
   Never sync a partial week.
-- Any `.py` touched: `refactoring-specialist` on every touched file, then the single gate run
-  `poetry run ruff check src/sportstradamus/`, `poetry run pytest tests/golden/`,
-  `poetry run pytest -m integration -n0`.
+- Any `.py` touched: `/tidy` on the Python diff, then the single gate run
+  `scripts/check.sh --full`.
 - Distribution-family or dispersion-mechanism changes and §8.2 levers: `research-analyst`
   brief first. Genuinely new families (skew-t, SHASH revisit, comp-PMF ladder) are dead prior
   art until a brief says otherwise (memory `research_verdicts_ledger`).
@@ -651,7 +650,7 @@ star under-read and the WNBA lean fit the same mechanism (inferred, untested).
 `_balance_over_under` (every line of it read the outcome: the `MeanYr`-weighted over/under rate
 and the push drop; with the trimmed rows back, targets and yards pass the 20,000-row floor and
 their unquoted over-rates, targets 0.528 against 0.437, would have made it delete star Over
-games); the line clip and the line balancing stay. Pinned by `tests/golden/test_trim_matrix.py`.
+games); the line clip and the line balancing stay. Pinned by `tests/golden/test_training_matrix.py`.
 The code change alone changes nothing: the trimmed rows were gone from the cached matrices, so each
 in-season league was cold-rebuilt from its game logs and the odds archive and retrained once, on
 2026-10-18 (NFL, NBA, NHL; recipes, timings and row counts in

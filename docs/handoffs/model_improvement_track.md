@@ -120,7 +120,7 @@ than the line alone. A tie passes — that is the entire point. It follows that:
 | Research verdicts, citations, commit refs | [`../operation_ship_references.md`](../operation_ship_references.md) |
 | Program index, other lanes, decision gates D1–D7, deferred register | [`../sportstradamus_roadmap_v3.md`](../sportstradamus_roadmap_v3.md) |
 | Ship mechanics how-to, package map | [`../MODEL_LIFECYCLE.md`](../MODEL_LIFECYCLE.md) §1–§5; [`../ARCHITECTURE.md`](../ARCHITECTURE.md) §Package Map |
-| Session law (gates, subagents, hard rules) | `CLAUDE.md` |
+| Session law (gates, hard rules, boundaries) | `AGENTS.md` |
 
 ## 3. Verify before you trust
 
@@ -187,7 +187,7 @@ con = duckdb.connect('archive/archive.duckdb', read_only=True)
 print(con.execute('select league, min(game_date), max(game_date), count(*) from odds group by league').fetchall())"
 ```
 
-Column dictionary for `model_stats.csv` / `.parquet`: CLAUDE.md §Training stats.
+Column dictionary for `model_stats.csv` / `.parquet`: `docs/ship_gate.md`.
 
 ### Volatile product assumptions
 
@@ -371,7 +371,7 @@ width fix is fit to a calibration target and guard-railed on g1/g5 (§6.1 go/no-
 - 2026-07-07 — research for this rework was done by Fable and folded in before the doc edits;
   standing research-first still binds every distribution-family / dispersion build (§7, §8.2).
 
-**Conflict order:** command output > `CLAUDE.md` / `CONTRIBUTING.md` > this doc > roadmap v3.
+**Conflict order:** command output > `AGENTS.md` / `CONTRIBUTING.md` > this doc > roadmap v3.
 If command output contradicts prose here, the output wins — fix the doc in place (minor) or stop
 and ask (material).
 
@@ -614,7 +614,7 @@ free-passer sweep below; NFL candidates first (the binding league, §6.9). **Sco
 running sweep OWNS `stat_meta.json` — never `meditate` or hand-edit it while one runs (the §3
 concurrency probe). **Counts:** always re-derive from the §3 board-rollup and shipped-counts
 blocks; this section never restates them. Ships flow through the deterministic-ranks / real-HPO-
-ships law and the devel-ship-curator PR.
+ships law and the devel rule (AGENTS.md "Boundaries").
 
 Entry: none — this recurs.
 
@@ -1249,7 +1249,7 @@ six-gate heldout, not a favorable validation screen.
 
 **Structured integer follow-on — research-only, owner-blocked.** An exact pure kernel now exists
 in `src/sportstradamus/helpers/integer_distribution.py`, with goldens in
-`tests/golden/test_integer_distribution.py`: it owns integer endpoints `F(y−1), F(y)`, seeded
+`tests/golden/test_distributions.py`: it owns integer endpoints `F(y−1), F(y)`, seeded
 randomized PIT, and mutually exclusive whole-/half-line `(under, push, over)` settlement. It is
 deliberately **not production-wired** into training, scorecard, or serving. The owner must first
 select one book/score contract: the recommended push-void conditional binary comparison with a
@@ -1368,8 +1368,8 @@ input gap is the parity build:
 2. **QW-3 / C-1 — MLB batting order reaches the matrix (S).** Today it cannot: the gamelog
    stores `battingOrder` and `starting batter` per row, but `_join_defense_and_parks` overwrites
    `Player depth` with `Player position` for MLB before `get_stats` returns, so no MLB model
-   carries batting order — `tests/golden/test_mlb_batting_order_not_a_feature.py` pins that. The
-   lever adds batting order as its own column (keeping the position flag) and replaces that pin.
+   carries batting order. The lever adds batting order as its own column (keeping the position
+   flag).
    Document the skew: training sees the realized same-day lineup, live sees announced-or-mode.
 3. **A-3 / L-2 — time-gated MLB comps (depends on L-1).** The one documented open comp leakage
    (`TODO(comp-leakage-mlb)` in `_ensure_comps`): MLB reuses today-state Savant affinity CSVs
@@ -1412,7 +1412,7 @@ most axes. The session's job at this stage is the **D5 decision packet** for the
 3. **Live-drift readiness.** By D5 the Gate-2 soak archive should hold months of live per-cell
    metrics (`data/runtime/live_metrics_per_market.parquet`, 7d/30d windows) — report whether
    drift/regime detection (e.g., league-wide 3PA trends) is signal-worthy yet.
-4. **Branch-ladder question.** Ship-75 ships per-cell from research → devel via the curator. If
+4. **Branch-ladder question.** Ship-75 ships per-cell from research → devel via a worktree branch. If
    Ship-90's tightened gates need a more disciplined staging pipeline, the `devel-foundation`
    buffer branch is the named option — owner decides.
 5. **Inference-cost check.** Per-cell calibration objects accrete (pickle keys: `temperature`,
@@ -1557,7 +1557,7 @@ decision packet, never a session edit.
 3. **Selection/sizing fixes, replay-validated first.** Validate every change in
    `strategies/profit_sim.py` (replay over resolved history) **before** touching code: an EV
    threshold by decile, selection-aware shrinkage in `strategies/kelly.py`, a CLV / time-decay
-   discount. Ship the config change through refactoring-specialist + the devel-ship-curator PR.
+   discount. Ship the config change through `/tidy` + a worktree branch fast-forwarded to `devel`.
 
 **Where this stands (honest-receipts lane).** Step 1's era-aware read is `realized.py`: posted
 sides at the platform payout, split by Model Version. Of step 3's candidates, shrink-to-book and the
@@ -1825,12 +1825,10 @@ the code before relying on the list.
   commits; `sportstradamus ship config --branch devel` validates + summarizes. Promotion to
   `main` is the monthly `gate status` stage's PR. Never train or ship on `main`; production tracks
   `devel`.
-- **Never push `devel` directly** — the `devel-ship-curator` agent carves every devel-bound ship
-  PR and enforces the dev-only denylist (`zinb-routing-diagnostics`, `icc-diagnostics`,
-  statsmodels, /tmp harnesses never ship). Confirm its denylist covers any new research
-  scaffolding.
-- **`refactoring-specialist`** runs on every touched Python file before any push / PR / review
-  (CLAUDE.md hard rule, five triggers).
+- **Devel rule** (AGENTS.md "Boundaries"): work on a branch in a worktree, fast-forward `devel`
+  after the gates pass; a push deploys. Dev-only scaffolding (`zinb-routing-diagnostics`,
+  `icc-diagnostics`, statsmodels, /tmp harnesses) never ships.
+- **`/tidy`** runs on the session's Python diff before any push / PR / review.
 - **A running sweep OWNS `stat_meta.json`.** `sportstradamus ship sweep --confirm` persists and
   reverts per-cell strategy fields live; never `meditate`, hand-edit `stat_meta.json`, or start a
   second sweep while one runs. Check the §3 concurrency probe (`pgrep`) before any training or
@@ -1866,7 +1864,7 @@ the code before relying on the list.
 
 ### §8.2 Research holes & research-first triggers
 
-**Dispatch `research-analyst` before** (CLAUDE.md research-first; the research-gate hook
+**Dispatch `research-analyst` before** (AGENTS.md "Research first"; the research-gate hook
 enforces the file-level cases): any §6.6 family/distribution change; any §6.5 blend-structure
 change or training-time dispersion regularizer; §6.6 hierarchical/TabPFN escalation; **any §6.10
 (WS-1) change to a live serving distribution or its dispersion — not the sizing/selection config,
@@ -2165,26 +2163,22 @@ route to §6.2 normalization + §6.6 family (`[[nfl_volume_cells_feature_mature]
 **DISPATCH a subagent when:**
 
 - `research-analyst` (Opus-backed) — for the §8.2 triggers above;
-- `devel-ship-curator` — every devel-bound ship PR;
-- `refactoring-specialist` — per the five CLAUDE.md triggers.
 
 ## 9. Session definition of done
 
-- refactoring-specialist ran on every `.py` touched this session (CLAUDE.md five-trigger rule).
-- `poetry run ruff check src/sportstradamus/` clean.
-- `poetry run pytest tests/golden/` clean (incl. scorecard / gate tests).
-- `poetry run pytest -m integration -n0` clean, then `touch .claude/.state/integration_green`.
+- `scripts/check.sh --full` clean (incl. scorecard / gate tests and the integration suite).
   The determinism gate
   ([`test_determinism_gate.py`](../../tests/integration/test_determinism_gate.py)) must stay
   green; extend it to WNBA + NFL before any cross-league lever ship (§7.4.5). Cross-league
   testing policy: smoke (1–2 markets/league) before full verification; a smoke regression is a
   hard stop.
+- `/tidy` run on the session's Python diff.
 - Counts re-derived from the §3 blocks (shipped-counts + board rollup +
   `sportstradamus ship graduation`), never carried forward as prose — a ledger line that cites a
   count cites the command that produced it.
 - One ledger line appended to §10; status line updated if a stage boundary was crossed.
-- Never push `devel` directly — devel-ship-curator carves ship PRs.
-- Durable non-obvious lesson? Offer a memory capture (CLAUDE.md §Agentic workflow conventions).
+- Work on a branch in a worktree; fast-forward `devel` after the gates pass (AGENTS.md "Boundaries").
+- Durable non-obvious lesson? Offer a memory capture.
 
 ## 10. Ledger (append-only, newest first, cap ~15 — older lines live in git)
 
