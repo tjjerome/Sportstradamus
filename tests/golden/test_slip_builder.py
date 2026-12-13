@@ -25,6 +25,7 @@ from streamlit.testing.v1 import AppTest
 from sportstradamus.dashboard.components.slip_builder import (
     _active_lenses,
     _apply_constellation_action,
+    _open_offer_detail,
     slip_shrinkage,
 )
 from sportstradamus.dashboard.components.slip_readout import rail_lines
@@ -84,6 +85,21 @@ def test_active_lenses_deep_only_passes_pool_through_and_skips_wider_query():
     assert wider_groups is None
 
 
+def test_active_lenses_wider_only_runs_satellite_groups_and_skips_deep():
+    offers = _pool_df(
+        _offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3),
+        _offer("B", "AST", "Over", 6.5, "MIA/ORL", "MIA", "Underdog", 0.4),
+    )
+    pool = offers[offers["Game"] == "NYK/SAS"]
+    st.session_state["lens_deep"] = False
+    st.session_state["lens_wider"] = True
+    deep_pool, wider_groups = _active_lenses(
+        offers, [], pool, focus_game="NYK/SAS", platform="Underdog"
+    )
+    assert deep_pool is None
+    assert wider_groups == [("MIA/ORL", [offers.iloc[1].to_dict()])]
+
+
 def _emit(seq: int, lit: dict[str, bool], detail: str | None = None) -> str:
     """Land a map value in its session-state slot; return the slot's key."""
     st.session_state["cb_constellation"] = {"seq": seq, "lit": lit, "detail": detail}
@@ -114,8 +130,49 @@ def test_apply_lands_every_intent_one_value_carries():
     assert [leg["player"] for leg in st.session_state[_LEGS]] == ["C"]
 
 
+def test_apply_lands_intents_and_opens_detail_from_one_value():
+    offers = _pool_df(
+        _offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3),
+        _offer("C", "REB", "Over", 8.5, "NYK/SAS", "SAS", "Underdog", 0.2),
+    )
+    value = _emit(1, {"A|PTS|Over": True}, detail="C|REB|Over")
+    _apply_constellation_action(value, offers, offers, None)
+    assert [leg["player"] for leg in st.session_state[_LEGS]] == ["A"]
+    assert offers.loc[st.session_state.detail_stack[-1], "Player"] == "C"
+
+
+def test_open_offer_detail_resolves_a_wider_dot_against_the_full_offers_frame():
+    offers = _pool_df(
+        _offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3),
+        _offer("B", "AST", "Over", 6.5, "MIA/ORL", "MIA", "Underdog", 0.4),
+    )
+    pool = offers[offers["Game"] == "NYK/SAS"]
+    groups = [("MIA/ORL", [_offer("B", "AST", "Over", 6.5, "MIA/ORL", "MIA", "Underdog", 0.4)])]
+    _open_offer_detail("B|AST|Over", offers, pool, groups)
+    assert offers.loc[st.session_state.detail_stack[-1], "Player"] == "B"
+
+
 def _board_row(player: str, market: str | None, league: str, platform: str) -> dict:
     return _offer(player, market, "Over", 0.5, "AAA/BBB", "AAA", platform, 0.1) | {"League": league}
+
+
+def test_slip_shrinkage_reads_a_legs_cell_under_the_leagues_own_market_name(monkeypatch):
+    # model_stats names a cell by the league's key and a leg names its market as the board does.
+    cells = pd.DataFrame(
+        [("NHL", "assists", 0.4), ("NBA", "fantasy points prizepicks", 0.25), ("NBA", "PTS", 0.9)],
+        columns=["league", "market", "kelly_shrinkage"],
+    )
+    monkeypatch.setattr(
+        "sportstradamus.dashboard.components.slip_builder.load_model_stats", lambda: cells
+    )
+    skater = _board_row("Skater", "AST", "NHL", "Underdog")
+    guard = _board_row("Guard", "fantasy points underdog", "NBA", "Underdog")
+    wing = _board_row("Wing", "PTS", "NBA", "Underdog")
+
+    assert slip_shrinkage([build_leg(skater | {"Stat": "assists"})]) == 0.4
+    # A leg saved while the board's Stat copied its Market holds the board's name in both.
+    assert slip_shrinkage([build_leg(skater)]) == 0.4
+    assert slip_shrinkage([build_leg(guard), build_leg(wing)]) == 0.25
 
 
 def _stored_leg(player: str, label: str, stat: str, league: str, platform: str) -> dict:
@@ -522,6 +579,18 @@ def test_shelf_shows_the_fitted_ev_beside_the_model_ev(monkeypatch, tmp_path):
     assert numbers == [
         "3.50x · EV 0.97 · Model EV 1.20 · $0.00 · pending",
         "3.50x · Model EV 1.20 · $12.00 · pending",
+    ]
+
+
+def test_slip_detail_labels_the_fit_ev_and_the_claim_model_ev(monkeypatch, tmp_path):
+    at = _shelf(monkeypatch, tmp_path, [_slip("s1"), _slip("s2", ev=0.97)])
+    at.button(key="shelf_view_s2").click().run()
+    assert not at.exception
+    assert [(m.label, m.value) for m in at.metric] == [
+        ("Payout", "3.50x"),
+        ("EV", "0.97"),
+        ("Model EV", "1.20"),
+        ("Stake", "$12.00"),
     ]
 
 

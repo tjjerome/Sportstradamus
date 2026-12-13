@@ -518,6 +518,56 @@ def test_summarize_winning_run_positive_roi():
     assert summary["max_drawdown"] == pytest.approx(0.0)
 
 
+def test_caller_rng_overrides_default_seed():
+    # Supplying an rng explicitly is honored — the same rng over two calls
+    # yields identical results, and the path that consumes rng (
+    # ``len(day_bets) > max_bets_day``) does in fact get invoked.
+    rows = []
+    for i in range(20):
+        rows.append(
+            {
+                "Player": f"P{i}",
+                "Market": "points",
+                "Platform": "Underdog",
+                "Boost": 1.0,
+                "Win Prob": 0.6 + 0.01 * i,
+                "Model EV": 0.6 + 0.01 * i,
+                "Kelly": 0.05 + 0.01 * i,
+                "Market EV": 0.55,
+                "Hit": (i % 3) == 0,
+                "_date": pd.Timestamp("2026-01-01").date(),
+            }
+        )
+    df = pd.DataFrame(rows)
+    r1 = simulate_strategy(
+        df,
+        prob_col="Win Prob",
+        ranking="Kelly",
+        min_model_p=0.0,
+        min_books_p=0.0,
+        max_bets_day=3,
+        sizing_pct=1.0,
+        use_kelly=False,
+        initial_bankroll=1000.0,
+        n_mc=1,
+        rng=np.random.default_rng(123),
+    )
+    r2 = simulate_strategy(
+        df,
+        prob_col="Win Prob",
+        ranking="Kelly",
+        min_model_p=0.0,
+        min_books_p=0.0,
+        max_bets_day=3,
+        sizing_pct=1.0,
+        use_kelly=False,
+        initial_bankroll=1000.0,
+        n_mc=1,
+        rng=np.random.default_rng(123),
+    )
+    pd.testing.assert_frame_equal(r1, r2)
+
+
 def _exploded(n_days: int = 40, today: date = date(2026, 6, 1)) -> pd.DataFrame:
     # One resolved offer per day, alternating hit/miss, all inside the universe
     # (Model EV > 1 and Market EV > 1). Win Prob drives Kelly sizing.

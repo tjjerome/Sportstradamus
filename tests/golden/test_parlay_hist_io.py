@@ -102,6 +102,36 @@ def test_upsert_merges_day_and_new_row_wins_dedup_collision(tmp_path, monkeypatc
     assert back.loc[back["Date"] == "2026-08-02", "Game"].tolist() == ["MIN/DET"]
 
 
+def test_full_write_drops_days_absent_from_frame(tmp_path, monkeypatch):
+    _patch_paths(tmp_path, monkeypatch)
+    io.write_parlay_hist(_parlays([("BOS/NYY", "2026-08-01", 1.10, 1.00, None)]))
+    io.write_parlay_hist(_parlays([("LAD/SD", "2026-08-02", 1.20, 1.05, None)]))
+    assert not (tmp_path / "parlay_hist" / "2026-08-01.parquet").exists()
+    assert io.read_parlay_hist()["Date"].tolist() == ["2026-08-02"]
+
+
+def test_upsert_retention_prunes_old_day_files(tmp_path, monkeypatch):
+    _patch_paths(tmp_path, monkeypatch)
+    today = pd.Timestamp.today().date()
+    old_day = str(today - pd.Timedelta(days=400))
+    recent_day = str(today)
+    io.write_parlay_hist(
+        _parlays(
+            [
+                ("BOS/NYY", old_day, 1.10, 1.00, 3.0),
+                ("LAD/SD", recent_day, 1.20, 1.05, None),
+            ]
+        )
+    )
+    io.upsert_parlay_hist(
+        _parlays([("CHC/STL", recent_day, 1.30, 1.15, None)]),
+        dedup_subset=["Model EV", "Market EV"],
+    )
+    assert io.trim_parlay_hist(365) == 1
+    assert not (tmp_path / "parlay_hist" / f"{old_day}.parquet").exists()
+    assert set(io.read_parlay_hist()["Date"]) == {recent_day}
+
+
 def test_days_read_skips_the_legacy_single_file(tmp_path, monkeypatch):
     """A ``days`` read is the sole source for the write-back, so the un-partitioned
     legacy file must not leak other dates into it."""
@@ -182,6 +212,17 @@ def test_both_builder_types_round_trip(tmp_path, monkeypatch):
     assert set(df["builder_type"]) == {"constellation", "simple"}
     legs = df.loc[df["slip_id"] == "c1", "legs"].iloc[0]
     assert legs[0]["league"] == "WNBA"
+
+
+def test_delete_removes_one_slip_and_no_ops_when_absent(tmp_path, monkeypatch):
+    _patch_path(tmp_path, monkeypatch)
+    io.upsert_user_slip(_row("s1"))
+    io.upsert_user_slip(_row("s2"))
+    io.delete_user_slip("s1")
+    remaining = io.read_user_slips()
+    assert list(remaining["slip_id"]) == ["s2"]
+    io.delete_user_slip("ghost")  # absent id is a no-op, not an error
+    assert list(io.read_user_slips()["slip_id"]) == ["s2"]
 
 
 _GAMELOG = pd.DataFrame(

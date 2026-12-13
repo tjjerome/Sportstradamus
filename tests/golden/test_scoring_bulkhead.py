@@ -168,6 +168,22 @@ def test_a_feature_prep_crash_costs_only_its_dates_pass(monkeypatch, caplog):
     assert today.isoformat() in caplog.text
 
 
+def test_preseason_offers_are_archived_but_never_scored(monkeypatch, caplog, recorder):
+    monkeypatch.setattr(serve, "_score_market", _score_every_offer)
+    monkeypatch.setattr(serve.odds_budget, "season_opener", lambda league: date(2026, 9, 13))
+    pbar = _Pbar()
+    stats = {"NBA": _StatsStub()}
+
+    with caplog.at_level(logging.INFO, logger="log"):
+        scored = serve.score_league("NBA", _nba_markets(), stats, _BOOK, pbar)
+
+    assert scored == []
+    assert recorder.markets == ["PTS", "REB"]
+    assert pbar.count == 3
+    assert stats["NBA"].events == []
+    assert "NBA: 3 offers before opening night 2026-09-13 not scored" in caplog.text
+
+
 def test_match_offers_builds_as_of_its_date_and_zeroes_inf_as_training_does(monkeypatch, tmp_path):
     """The model reads its features as the training matrix ends them: NaN and ±inf as 0."""
     (tmp_path / "models").mkdir()

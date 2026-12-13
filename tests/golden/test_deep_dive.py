@@ -36,7 +36,11 @@ from sportstradamus.dashboard.components.deep_dive_movement import (
     movement_chart,
     render_movement_tab,
 )
-from sportstradamus.dashboard.components.deep_dive_tabs import _ranked_partners
+from sportstradamus.dashboard.components.deep_dive_tabs import (
+    _comps_table_html,
+    _gauge_svg,
+    _ranked_partners,
+)
 from sportstradamus.dashboard.legs import find_offer_idx
 from sportstradamus.dashboard.slip_engine import score_slip
 from sportstradamus.dashboard.theme import GRAY, GREEN, RED
@@ -610,6 +614,40 @@ def test_ranked_partners_list_every_priced_pair_best_ev_first():
 def _extract_corr_items(raw):
     """Mirrors ``render_corr_tab``'s ``Corr Same``/``Corr Opp`` extraction."""
     return [] if raw is None else list(raw)
+
+
+_MOCKUP_COMPS = [
+    {"comp": "N. Ogwumike", "n_games": 4, "avg_vs_opp": 21.8, "pct_diff": 0.14},
+    {"comp": "B. Griner", "n_games": 6, "avg_vs_opp": 19.2, "pct_diff": 0.06},
+    {"comp": "A. Thomas", "n_games": 3, "avg_vs_opp": 17.5, "pct_diff": 0.01},
+    {"comp": "J. Jones", "n_games": 5, "avg_vs_opp": 14.9, "pct_diff": -0.09},
+]
+
+
+def test_comps_table_html_zebra_mono_right_align_and_heatmap():
+    # DESIGN §4: zebra or 1px separators, right-aligned Plex Mono numerals; the last
+    # column heatmapped on the diverging ramp. st.dataframe can't reach any of these on
+    # a canvas-rendered grid, hence the plain <table> — this pins the rendered markup.
+    span = float(max(abs(c["pct_diff"]) for c in _MOCKUP_COMPS))
+    html = _comps_table_html(_MOCKUP_COMPS, "Avg vs IND", span)
+    assert "<table" in html
+    assert "background:rgba(255,255,255,.015)" in html  # zebra on alternating rows
+    assert "font-family:'IBM Plex Mono',monospace;text-align:right" in html
+    assert "Avg vs IND" in html and "vs their avg" in html  # header labels
+    assert "+14%" in html and "-9%" in html
+    assert "background-color: #2351B4" in html  # strong-positive heat on +14%
+    assert "background-color: #9A2B2B" in html  # strong-negative heat on -9%
+
+
+def test_gauge_svg_fill_fraction_is_percentile():
+    # Bottom-anchored fill: height = 26 * pct, y = 2 + 26 - height. Mockup pins:
+    # pct 0.81 -> h 21.06, y 6.94; pct 0.29 -> h 7.54, y 20.46.
+    g81 = _gauge_svg(0.81)
+    assert 'height="21.06"' in g81 and 'y="6.94"' in g81
+    g29 = _gauge_svg(0.29)
+    assert 'height="7.54"' in g29 and 'y="20.46"' in g29
+    # A full-height track sits behind the fill in the border token.
+    assert 'height="26.0"' in g81 and 'fill="#2A2E37"' in g81
 
 
 def test_corr_same_opp_none_safe_extraction():

@@ -406,6 +406,36 @@ def test_wnba_player_ratios_read_zero_on_a_zero_denominator():
     }
 
 
+def test_wnba_team_ratios_read_zero_on_a_zero_denominator():
+    game_id = "1022600001"
+
+    def team_row(team_id, matchup, **shooting):
+        return {
+            "TEAM_ID": team_id,
+            "GAME_ID": game_id,
+            "GAME_DATE": "2026-06-01T00:00:00",
+            "TEAM_ABBREVIATION": matchup[:3],
+            "MATCHUP": matchup,
+            **shooting,
+        }
+
+    stats = StatsWNBA()
+    # A team's row carries its opponent's figure for each OPP_ column the stored teamlog names.
+    stats.teamlog = pd.DataFrame(columns=["OPP_FTR", "OPP_BLK_RATIO"])
+    home = team_row(1, "LVA vs. NYL", FTM=10, FGA=50, BLK=4, BLKA=2)
+    away = team_row(2, "NYL @ LVA", FTM=8, FGA=0, BLK=3, BLKA=0)
+    # The scoring and advanced logs, cut to their join keys.
+    keys = [{"TEAM_ID": 1, "GAME_ID": game_id}, {"TEAM_ID": 2, "GAME_ID": game_id}]
+
+    rows = stats._assemble_wnba_team_rows([home, away], keys, keys)
+
+    ratios = ["FTR", "BLK_RATIO", "OPP_FTR", "OPP_BLK_RATIO"]
+    assert rows.set_index("TEAM_ID")[ratios].to_dict("index") == {
+        1: {"FTR": 0.2, "BLK_RATIO": 2.0, "OPP_FTR": 0.0, "OPP_BLK_RATIO": 0.0},
+        2: {"FTR": 0.0, "BLK_RATIO": 0.0, "OPP_FTR": 0.2, "OPP_BLK_RATIO": 2.0},
+    }
+
+
 def test_a_portland_player_keeps_her_roster_under_our_team_code():
     # A stats.wnba.com shot-locations row is six id columns, then made / attempted /
     # percentage for each of eight zones.

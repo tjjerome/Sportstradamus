@@ -30,7 +30,7 @@ from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction import pair_correlation
 from sportstradamus.prediction.joint import pair_joint
 from sportstradamus.prediction.pair_correlation import Leg
-from sportstradamus.stats import StatsNBA, StatsNFL, StatsNHL, nba_client, pair_links
+from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, nba_client, pair_links
 from sportstradamus.training import cli as training_cli
 from sportstradamus.training import pair_fit, pair_table
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
@@ -336,6 +336,52 @@ def test_a_gamelog_that_dates_its_games_with_a_time_still_finds_their_props(monk
     assert props["game"].tolist() == ["g1", "g2"]
 
 
+def test_an_mlb_props_role_is_its_players_place_in_that_games_lineup(monkeypatch):
+    keys = StatsMLB().log_strings
+    players = ["Ace Arm", "Lead Off", "Clean Up", "Bench Bat", "Two Games", "Two Games"]
+    log = pd.DataFrame(
+        {
+            keys["player"]: players,
+            keys["date"]: DATES[0],
+            # One game but the doubleheader's second.
+            keys["game"]: ["g1"] * 5 + ["g2"],
+            keys["team"]: "SEA",
+            "battingOrder": [0, 1, 4, 9, 2, 2],
+            "starting batter": [False, True, True, False, True, True],
+            "starting pitcher": [True, False, False, False, False, False],
+        }
+    )
+
+    def matrix(names: list[str]) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                "Date": pd.Timestamp(DATES[0]),
+                "Player": names,
+                "Line": 0.5,
+                "Odds": 0.5,
+                "Result": 1.0,
+                "QuoteAuthenticity": "authentic",
+                # MLB's matrices number no position.
+                "Player position": 0.0,
+            }
+        )
+
+    matrices = {
+        "hits": matrix(["Lead Off", "Clean Up", "Bench Bat", "Two Games"]),
+        "pitcher strikeouts": matrix(["Ace Arm", "Lead Off"]),
+    }
+    _league_files(monkeypatch, log, matrices, league="MLB")
+
+    props = pair_fit.settled_props(StatsMLB()).set_index(["player", "market"])
+
+    # A bench bat, a batter's pitcher prop and a doubleheader's props leave.
+    assert props["role"].to_dict() == {
+        ("Lead Off", "hits"): "B1",
+        ("Clean Up", "hits"): "B4",
+        ("Ace Arm", "pitcher strikeouts"): "P",
+    }
+
+
 def _receiver_matrix(results: list[float], authenticity: list[str]) -> pd.DataFrame:
     """The receiver's props over his first games, one a game, at one line and one price."""
     return pd.DataFrame(
@@ -584,6 +630,43 @@ def writes(tmp_path, monkeypatch) -> list:
 
     monkeypatch.setattr(pair_links, "_atomic_write_parquet", recorded)
     return paths
+
+
+def test_the_nbas_linked_pairs_are_a_passers_assists_beside_a_teammates_scoring():
+    """Read from the passer to the scorer. Two scorers, two passers and a rebounder are no
+    linked pair, whatever their link; a passer and a scorer with none on record is dropped."""
+    props = _game(
+        [
+            ("IND", "Tyrese Haliburton", "AST", 0.5, True),
+            ("IND", "Pascal Siakam", "PTS", 0.45, True),
+            ("IND", "Aaron Nesmith", "FG3M", 0.4, False),
+            ("IND", "Andrew Nembhard", "AST", 0.55, False),
+            ("IND", "Bennedict Mathurin", "PTS", 0.35, False),
+            ("IND", "Myles Turner", "REB", 0.6, True),
+        ],
+        "",
+    )
+    feeds = pd.DataFrame(
+        [
+            ("Tyrese Haliburton", "Pascal Siakam", DATES[0], 1.2),
+            ("Pascal Siakam", "Tyrese Haliburton", DATES[0], 0.3),
+            ("Tyrese Haliburton", "Aaron Nesmith", DATES[0], 0.8),
+            ("Tyrese Haliburton", "Andrew Nembhard", DATES[0], 0.6),
+            ("Tyrese Haliburton", "Myles Turner", DATES[0], 0.9),
+            ("Pascal Siakam", "Bennedict Mathurin", DATES[0], 0.5),
+        ],
+        columns=["one", "two", "date", "link"],
+    )
+
+    linked = pair_fit.linked_pairs(props, "NBA", feeds)
+
+    landed = sorted(
+        zip(linked["player_a"], linked["market_a"], linked["player_b"], linked["link"], strict=True)
+    )
+    assert landed == [
+        ("Tyrese Haliburton", "AST", "Aaron Nesmith", 0.8),
+        ("Tyrese Haliburton", "AST", "Pascal Siakam", 1.2),
+    ]
 
 
 def _action(team: int, person: int, action_type: str, description: str) -> dict:

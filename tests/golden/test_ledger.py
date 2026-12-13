@@ -236,6 +236,145 @@ def test_commit_slot_draws_nothing_off_a_pool_two_board_runs_old(monkeypatch, tm
     assert _ledger_store.read_records(datetime.date.today()) == []
 
 
+def test_no_morning_is_due_before_a_board_run_has_written_a_pool(monkeypatch, tmp_path) -> None:
+    _drawn(monkeypatch, tmp_path)
+    _pool_written(monkeypatch, tmp_path, None)
+
+    assert ledger.due_slot(_at(11)) is None
+
+
+def test_run_commit_raises_value_error_for_invalid_run_slot(monkeypatch, tmp_path) -> None:
+    _redirect_store(monkeypatch, tmp_path)
+    _patch_universe(monkeypatch, _small_universe())
+
+    try:
+        ledger.run_commit(DATE, "midday")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError for invalid run_slot")
+
+
+def test_run_commit_empty_universe_returns_zero_without_raising(monkeypatch, tmp_path) -> None:
+    _redirect_store(monkeypatch, tmp_path)
+    _patch_universe(monkeypatch, [])
+
+    assert ledger.run_commit(DATE, "morning") == (0, [])
+
+
+def test_draw_entries_never_exceeds_budget() -> None:
+    candidates = [_candidate(f"c{i}", frozenset({f"Player{i}"})) for i in range(20)]
+    rng = np.random.default_rng(0)
+
+    chosen = sel.draw_entries(candidates, sel.PERSONA_SCORERS["safe"], [], budget=5, rng=rng)
+
+    assert len(chosen) <= 5
+
+
+def _recommended_entry(cand_id: str, player: str, platform: str) -> RecommendedEntry:
+    return RecommendedEntry(
+        id=cand_id,
+        contest_variant="power",
+        entry_size=2,
+        legs=(f"{player} Over 4.5 rebounds - 60.0%, 1.6x",),
+        joint_prob=0.5,
+        payout_multiplier=3.0,
+        ev=0.1,
+        recommended_stake=Decimal("10"),
+        canonical_legs=(_canonical_leg(player, platform=platform),),
+        platform=platform,
+    )
+
+
+def _no_offers() -> pd.DataFrame:
+    """A board with no offers, carrying the columns the ledger's builders read."""
+    return pd.DataFrame(columns=["Boost", "Win Prob", "Fit Prob", "Pick", "Date", "Market Level"])
+
+
+def test_build_candidate_universe_combines_both_platforms(monkeypatch) -> None:
+    def _fake_pool_load(config):
+        return dict.fromkeys(PLATFORMS, ({}, _no_offers())), []
+
+    def _fake_construct_entries(config, *, parlay_dfs, platform):
+        prefix = "ud" if platform == "Underdog" else "sl"
+        return [_recommended_entry(f"{prefix}-same-1", f"{prefix.upper()} Same Player", platform)]
+
+    def _fake_cross_game(offers_df, date, run_slot, *, platform):
+        prefix = "ud" if platform == "Underdog" else "sl"
+        return [
+            _candidate(
+                f"{prefix}-cross-1",
+                frozenset({f"{prefix.upper()} Cross Player"}),
+                platform=platform,
+                joint_prob=0.5,
+            )
+        ]
+
+    monkeypatch.setattr(ledger, "pool_load", _fake_pool_load)
+    monkeypatch.setattr(ledger, "construct_entries", _fake_construct_entries)
+    monkeypatch.setattr(ledger._ledger_cross_game, "build_cross_game_candidates", _fake_cross_game)
+
+    pools, _ = ledger.build_candidate_universe(DATE, "morning")
+
+    universe = pools["safe"]
+    assert pools["high_ev"] is universe
+    assert pools["kelly_growth"] is universe
+    assert len(universe) == 4
+    by_id = {c.id: c for c in universe}
+    assert set(by_id) == {"ud-same-1", "ud-cross-1", "sl-same-1", "sl-cross-1"}
+    for cand_id, candidate in by_id.items():
+        expected_platform = "Underdog" if cand_id.startswith("ud-") else "Sleeper"
+        assert candidate.platform == expected_platform
+
+
+def _same_game_parlay(players: tuple[str, str], boosts: tuple[float, float], platform: str) -> dict:
+    return {
+        "League": "NBA",
+        "Game": "BOS/LAL",
+        "Bet Size": 2,
+        "Boost": 3.5 * boosts[0] * boosts[1],
+        "Boost Pairs": (1.0,),
+        "EV": 0.95,
+        "Model EV": 1.3,
+        "legs": [
+            _canonical_leg(player, platform=platform) | {"boost": boost}
+            for player, boost in zip(players, boosts, strict=True)
+        ],
+    }
+
+
+def _one_entry_a_platform(monkeypatch, evs: dict[str, float]) -> None:
+    """Fake ``pool_load``: each platform's board is one same-game entry valued at its ``evs``
+    figure, and no offer."""
+
+    def _pool_load(config):
+        boards = {}
+        for platform in PLATFORMS:
+            parlay = _same_game_parlay((f"{platform} A", f"{platform} B"), (1.0, 1.0), platform)
+            parlays = pd.DataFrame([parlay | {"EV": evs[platform]}])
+            boards[platform] = {"power": parlays, "flex": pd.DataFrame()}, _no_offers()
+        return boards, []
+
+    monkeypatch.setattr(ledger, "pool_load", _pool_load)
+
+
+def test_personas_commit_the_flat_stake_while_kelly_growth_waits_for_a_value_above_one(
+    monkeypatch, tmp_path
+) -> None:
+    """Every entry on the board is worth less than its stake. Kelly stakes nothing on such
+    an entry, so kelly_growth commits nothing; the other personas commit each entry at the
+    flat stake, and a silent persona or an empty pool is no error."""
+    _redirect_store(monkeypatch, tmp_path)
+    _one_entry_a_platform(monkeypatch, {"Underdog": 0.95, "Sleeper": 0.90})
+
+    appended, _ = ledger.run_commit(DATE, "morning")
+
+    assert appended > 0
+    records = ledger._ledger_store.read_records(DATE)
+    assert {rec["persona"] for rec in records} == {"safe", "high_ev"}
+    assert {rec["stake"] for rec in records} == {str(_ledger_selection.FLAT_STAKE)}
+
+
 def test_replicate_rngs_reproducible_across_separate_calls() -> None:
     first = sel.replicate_rngs(DATE, "morning")
     second = sel.replicate_rngs(DATE, "morning")

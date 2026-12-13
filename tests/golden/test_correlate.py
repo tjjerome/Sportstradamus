@@ -23,6 +23,7 @@ from sportstradamus.dashboard.data import load_corr_market_summary
 from sportstradamus.training.cli import meditate
 from sportstradamus.training.correlate import (
     ROLLING_WINDOW_GAMES,
+    _correlate_teams,
     _league_pair_summary,
     _residualize_gamelog,
     _write_corr_outputs,
@@ -281,6 +282,30 @@ def test_league_pair_summary_pools_slot_pairs_weighted_by_shared_games() -> None
         ("opposing", "PTS", "PTS"): 1,
         ("opposing", "AST", "PTS"): 3,
     }
+
+
+def test_correlate_teams_captures_same_slot_pairs_unshrunk_with_overlap() -> None:
+    """Capture is pre-shrink, pre-floor: equal slot prefix, different market,
+    own side only — no cross-slot (B1 x B2), no _OPP_, no self-pairs."""
+    matrix = pd.DataFrame(
+        {
+            "TEAM": ["ATL"] * 4,
+            "B1.hits": [1.0, 2.0, 3.0, 4.0],
+            "B1.walks": [2.0, 1.0, 3.0, 4.0],
+            "B2.hits": [4.0, 3.0, 2.0, 1.0],
+            "_OPP_B1.hits": [1.0, 2.0, 3.0, 4.0],
+            "_OPP_B1.walks": [1.5, 2.5, 3.5, 4.5],
+        }
+    )
+    pairs, _ = _correlate_teams(matrix)
+
+    keyed = pairs.set_index(["market_a", "market_b"])
+    assert set(keyed.index) == {("hits", "walks"), ("walks", "hits")}
+    # Ranks 1,2,3,4 vs 2,1,3,4 -> Spearman 0.8; the captured rho is the plain
+    # 2*sin(pi*rho_s/6) remap with no min(1, n/30) shrink factor applied.
+    assert keyed.loc[("hits", "walks"), "rho"] == pytest.approx(2 * np.sin(np.pi * 0.8 / 6))
+    assert keyed.loc[("hits", "walks"), "n"] == 4
+    assert (pairs["team"] == "ATL").all()
 
 
 @pytest.fixture
