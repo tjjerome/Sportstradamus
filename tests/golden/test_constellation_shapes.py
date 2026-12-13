@@ -126,40 +126,46 @@ def test_tuning_block_is_exactly_the_shipped_knobs_in_range(raw):
         assert cs.in_bounds(value, low, high), f"{key}={value} outside ({low}, {high})"
 
 
-@pytest.mark.parametrize("slug", json.loads(_CATALOG_PATH.read_text(encoding="utf-8"))["templates"])
-def test_template_obeys_authoring_rules(raw, slug):
-    tpl = raw["templates"][slug]
-    assert slug == slug.lower() and " " not in slug
-    assert set(tpl) == _TEMPLATE_KEYS, "every key a template carries has its S-rule"
-    assert tpl["label"].strip(), "S7: the cockpit's name for the shape is non-empty"
+def test_template_obeys_authoring_rules(raw, subtests):
+    for slug, tpl in raw["templates"].items():
+        with subtests.test(slug=slug):
+            assert slug == slug.lower() and " " not in slug
+            assert set(tpl) == _TEMPLATE_KEYS, "every key a template carries has its S-rule"
+            assert tpl["label"].strip(), "S7: the cockpit's name for the shape is non-empty"
 
-    leagues = tpl["leagues"]
-    assert leagues == "all" or (leagues and set(leagues) <= set(_LEAGUES))
+            leagues = tpl["leagues"]
+            assert leagues == "all" or (leagues and set(leagues) <= set(_LEAGUES))
 
-    topo = tpl["topology"]
-    assert topo["primary"] in _CLASSES, "S7: primary is the class the vertex graph is"
-    assert len(topo["secondary"]) <= 2
-    assert set(topo["secondary"]) <= set(_CLASSES)
-    assert topo["primary"] not in topo["secondary"]
+            topo = tpl["topology"]
+            assert topo["primary"] in _CLASSES, "S7: primary is the class the vertex graph is"
+            assert len(topo["secondary"]) <= 2
+            assert set(topo["secondary"]) <= set(_CLASSES)
+            assert topo["primary"] not in topo["secondary"]
 
-    verts = tpl["vertices"]
-    assert _MIN_VERTS <= len(verts) <= _MAX_VERTS, "S2"
-    assert [v["id"] for v in verts] == list(range(len(verts))), "ids contiguous from 0"
-    # Mirror pairs deliberately tie, so prominence is a ranking, not a permutation.
-    ranks = {v["prominence"] for v in verts}
-    assert ranks == set(range(1, len(ranks) + 1)), "S2: prominence ranks run 1..k with no gaps"
-    for v in verts:
-        assert -1.0 <= v["x"] <= 1.0 and -1.0 <= v["y"] <= 1.0, "S1"
-        assert v["side"] in ("L", "R", "C")
-    assert {"L", "R"} <= {v["side"] for v in verts}, "S3: a two-team split needs both halves"
+            verts = tpl["vertices"]
+            assert _MIN_VERTS <= len(verts) <= _MAX_VERTS, "S2"
+            assert [v["id"] for v in verts] == list(range(len(verts))), "ids contiguous from 0"
+            # Mirror pairs deliberately tie, so prominence is a ranking, not a permutation.
+            ranks = {v["prominence"] for v in verts}
+            assert ranks == set(range(1, len(ranks) + 1)), (
+                "S2: prominence ranks run 1..k with no gaps"
+            )
+            for v in verts:
+                assert -1.0 <= v["x"] <= 1.0 and -1.0 <= v["y"] <= 1.0, "S1"
+                assert v["side"] in ("L", "R", "C")
+            assert {"L", "R"} <= {v["side"] for v in verts}, (
+                "S3: a two-team split needs both halves"
+            )
 
-    assert 2 <= tpl["min_nodes"] <= min(5, len(verts)), "S6"
+            assert 2 <= tpl["min_nodes"] <= min(5, len(verts)), "S6"
 
-    ids = {v["id"] for v in verts}
-    for a, b in tpl["outline"]:
-        assert a in ids and b in ids and a != b, "S4: outline refs real, distinct ids"
+            ids = {v["id"] for v in verts}
+            for a, b in tpl["outline"]:
+                assert a in ids and b in ids and a != b, "S4: outline refs real, distinct ids"
 
-    assert tpl["image"] is None or (cs.ART_DIR / tpl["image"]).is_file(), "S5: a shipped layer"
+            assert tpl["image"] is None or (cs.ART_DIR / tpl["image"]).is_file(), (
+                "S5: a shipped layer"
+            )
 
 
 def _drawing(tpl: dict) -> tuple[np.ndarray, float] | None:

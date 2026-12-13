@@ -1,5 +1,7 @@
 """predictive_cdf is the distribution get_odds prices from: the identities that tie the two."""
 
+from itertools import product
+
 import numpy as np
 import pytest
 from scipy.stats import nbinom
@@ -66,29 +68,26 @@ def _odds(line, dist, mean, cv, param, skew, gate, step=1.0):
     )
 
 
-@pytest.mark.parametrize(("dist", "mean", "cv", "param", "gate"), COUNT_CELLS)
-@pytest.mark.parametrize("line", [0.5, 1.5, 2.5, 4.5])
-def test_count_half_line_is_the_cdf_at_the_line(dist, mean, cv, param, gate, line):
-    under = _odds(line, dist, mean, cv, param, NAN, gate)
-    assert predictive_cdf(line, dist, mean, cv, param, NAN, gate) == pytest.approx(under, abs=1e-12)
+def test_count_half_line_is_the_cdf_at_the_line():
+    for (dist, mean, cv, param, gate), line in product(COUNT_CELLS, [0.5, 1.5, 2.5, 4.5]):
+        under = _odds(line, dist, mean, cv, param, NAN, gate)
+        cdf = predictive_cdf(line, dist, mean, cv, param, NAN, gate)
+        assert cdf == pytest.approx(under, abs=1e-12), (dist, mean, cv, param, gate, line)
 
 
-@pytest.mark.parametrize(("dist", "mean", "cv", "param", "gate"), COUNT_CELLS)
-@pytest.mark.parametrize("line", [1.0, 2.0, 3.0])
-def test_count_whole_line_counts_half_the_push(dist, mean, cv, param, gate, line):
-    under = _odds(line, dist, mean, cv, param, NAN, gate)
-    cdf = predictive_cdf(np.array([line, line - 1]), dist, mean, cv, param, NAN, gate)
-    assert cdf.mean() == pytest.approx(under, abs=1e-12)
+def test_count_whole_line_counts_half_the_push():
+    for (dist, mean, cv, param, gate), line in product(COUNT_CELLS, [1.0, 2.0, 3.0]):
+        under = _odds(line, dist, mean, cv, param, NAN, gate)
+        cdf = predictive_cdf(np.array([line, line - 1]), dist, mean, cv, param, NAN, gate)
+        assert cdf.mean() == pytest.approx(under, abs=1e-12), (dist, mean, cv, param, gate, line)
 
 
-@pytest.mark.parametrize(("dist", "mean", "cv", "param", "skew", "gate"), CONTINUOUS_CELLS)
-@pytest.mark.parametrize(("line", "step", "high", "low"), STEP_POINTS)
-def test_a_continuous_family_is_the_mean_of_its_step_points(
-    dist, mean, cv, param, skew, gate, line, step, high, low
-):
-    under = _odds(line, dist, mean, cv, param, skew, gate, step)
-    cdf = predictive_cdf(np.array([high, low]), dist, mean, cv, param, skew, gate)
-    assert cdf.mean() == pytest.approx(under, abs=1e-12)
+def test_a_continuous_family_is_the_mean_of_its_step_points():
+    for cell, (line, step, high, low) in product(CONTINUOUS_CELLS, STEP_POINTS):
+        dist, mean, cv, param, skew, gate = cell
+        under = _odds(line, dist, mean, cv, param, skew, gate, step)
+        cdf = predictive_cdf(np.array([high, low]), dist, mean, cv, param, skew, gate)
+        assert cdf.mean() == pytest.approx(under, abs=1e-12), (cell, line, step)
 
 
 def test_the_gate_is_an_atom_at_zero():

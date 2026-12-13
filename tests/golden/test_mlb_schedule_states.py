@@ -105,25 +105,25 @@ def _builder_before_later_days(mlb_games, mlb_teams):
     return mlb_upcoming_games
 
 
-@pytest.mark.parametrize("status", _NOT_OVER)
-def test_game_not_over_keeps_its_schedule_entry(
-    monkeypatch: pytest.MonkeyPatch, status: str
-) -> None:
+def test_game_not_over_keeps_its_schedule_entry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(stats_mlb.mlb, "boxscore_data", lambda game_id: _BOXSCORE)
 
-    upcoming, _ = stats_mlb._build_mlb_upcoming_games([_game(status)], _TEAMS, _TODAY)
+    for status in _NOT_OVER:
+        upcoming, _ = stats_mlb._build_mlb_upcoming_games([_game(status)], _TEAMS, _TODAY)
 
-    assert upcoming["BOS"]["Home"]
-    assert not upcoming["NYY"]["Home"]
-    assert upcoming["NYY"]["Opponent Pitcher"] == "Home Arm"
-    assert upcoming["NYY"]["Batting Order"] == ["Lead Off"]
+        assert upcoming["BOS"]["Home"], status
+        assert not upcoming["NYY"]["Home"], status
+        assert upcoming["NYY"]["Opponent Pitcher"] == "Home Arm", status
+        assert upcoming["NYY"]["Batting Order"] == ["Lead Off"], status
 
 
-@pytest.mark.parametrize("status", _OVER)
-def test_game_over_leaves_the_schedule_map(monkeypatch: pytest.MonkeyPatch, status: str) -> None:
+def test_game_over_leaves_the_schedule_map(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(stats_mlb.mlb, "boxscore_data", lambda game_id: _BOXSCORE)
 
-    assert stats_mlb._build_mlb_upcoming_games([_game(status)], _TEAMS, _TODAY) == ({}, {})
+    for status in _OVER:
+        assert stats_mlb._build_mlb_upcoming_games([_game(status)], _TEAMS, _TODAY) == ({}, {}), (
+            status
+        )
 
 
 def test_a_later_dated_game_is_listed_by_day_only_with_no_box_score_request(
@@ -308,16 +308,16 @@ def test_the_schedule_request_reaches_two_days_past_today(
     assert stats.teamlog["game type"].tolist() == ["D"]
 
 
-@pytest.mark.parametrize("status", _BOX_SCORE_FINAL)
-def test_a_game_whose_box_score_is_final_is_parsed(status: str) -> None:
+def test_a_game_whose_box_score_is_final_is_parsed() -> None:
     """A game called early ends as ``Completed Early`` for good, so nothing later parses it."""
-    assert stats_mlb._mlb_final_game_ids([_game(status)], prev_game_ids=[]) == [7]
+    for status in _BOX_SCORE_FINAL:
+        assert stats_mlb._mlb_final_game_ids([_game(status)], prev_game_ids=[]) == [7], status
 
 
-@pytest.mark.parametrize("status", [*_NOT_OVER, *_OVER_WITH_NO_BOX_SCORE])
-def test_a_game_with_no_final_box_score_is_not_parsed(status: str) -> None:
+def test_a_game_with_no_final_box_score_is_not_parsed() -> None:
     """``Game Over`` waits: the feed lists that game again as ``Final``."""
-    assert stats_mlb._mlb_final_game_ids([_game(status)], prev_game_ids=[]) == []
+    for status in [*_NOT_OVER, *_OVER_WITH_NO_BOX_SCORE]:
+        assert stats_mlb._mlb_final_game_ids([_game(status)], prev_game_ids=[]) == [], status
 
 
 def test_probable_pitchers_keep_todays_starter_through_warmup(

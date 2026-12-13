@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ast
 import re
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -202,22 +203,26 @@ def _walk_why_branches():
                     yield (section, clause, branch), variants
 
 
-@pytest.mark.parametrize("category", _CATEGORIES)
-@pytest.mark.parametrize("shape", _SHAPES)
-@pytest.mark.parametrize(("archetype", "direction"), _ARCH_DIRS)
-@pytest.mark.parametrize("league", sorted(_LEAGUE_VOICE))
-def test_every_cell_resolves(league, archetype, direction, shape, category):
-    cell = bank_cell(_LEAGUE_VOICE[league], archetype, shape, direction, category)
-    assert isinstance(cell, list)
-    assert cell
-    assert all(isinstance(v, str) and v for v in cell)
+def test_every_cell_resolves():
+    broken = []
+    for league, (archetype, direction), shape, category in product(
+        sorted(_LEAGUE_VOICE), _ARCH_DIRS, _SHAPES, _CATEGORIES
+    ):
+        cell = bank_cell(_LEAGUE_VOICE[league], archetype, shape, direction, category)
+        if not (isinstance(cell, list) and cell and all(isinstance(v, str) and v for v in cell)):
+            broken.append((league, archetype, direction, shape, category))
+    assert not broken
 
 
-@pytest.mark.parametrize(("archetype", "direction"), _ARCH_DIRS)
-def test_shared_terminates_every_reachable_pair(archetype, direction):
+def test_shared_terminates_every_reachable_pair():
     """The fallback chain's endpoint exists for every pair the engine can emit."""
-    cell = _bank()["shared"][archetype]["even"][direction]["production"]
-    assert len(cell) >= _MIN_VARIANTS_PER_CELL
+    shallow = [
+        (archetype, direction)
+        for archetype, direction in _ARCH_DIRS
+        if len(_bank()["shared"][archetype]["even"][direction]["production"])
+        < _MIN_VARIANTS_PER_CELL
+    ]
+    assert not shallow
 
 
 def test_bank_keys_use_known_vocabulary():
@@ -502,10 +507,7 @@ def test_endpoint_answers_a_bank_that_authors_nothing_else(monkeypatch):
     assert bank_cell("basketball", "player", "shootout", "Over", "boards") is endpoint
 
 
-@pytest.mark.parametrize("shape", [s for s in _SHAPES if s != "even"])
-@pytest.mark.parametrize(("archetype", "direction"), _ARCH_DIRS)
-@pytest.mark.parametrize("voice", _SPORT_VOICES)
-def test_shape_never_falls_through_to_even(voice, archetype, direction, shape):
+def test_shape_never_falls_through_to_even():
     """Shape outranks both voice and category, for every reachable lookup.
 
     Every (voice, archetype, non-even shape, direction) node must be authored
@@ -514,21 +516,26 @@ def test_shape_never_falls_through_to_even(voice, archetype, direction, shape):
     game had a low ceiling. Excludes ``mistakes``: a mistakes read prefers
     valence over shape by design.
     """
-    shaped = [
-        cell
-        for bank_voice in (voice, "shared")
-        for cell in _bank()[bank_voice]
-        .get(archetype, {})
-        .get(shape, {})
-        .get(direction, {})
-        .values()
-    ]
-    assert shaped, "no cell authored for this shape and direction"
-    for category in _CATEGORIES:
-        if category == "mistakes":
-            continue
-        returned = bank_cell(voice, archetype, shape, direction, category)
-        assert any(returned is cell for cell in shaped), category
+    fell_through = []
+    for voice, (archetype, direction), shape in product(
+        _SPORT_VOICES, _ARCH_DIRS, [s for s in _SHAPES if s != "even"]
+    ):
+        shaped = [
+            cell
+            for bank_voice in (voice, "shared")
+            for cell in _bank()[bank_voice]
+            .get(archetype, {})
+            .get(shape, {})
+            .get(direction, {})
+            .values()
+        ]
+        for category in _CATEGORIES:
+            if category == "mistakes":
+                continue
+            returned = bank_cell(voice, archetype, shape, direction, category)
+            if not any(returned is cell for cell in shaped):
+                fell_through.append((voice, archetype, shape, direction, category))
+    assert not fell_through
 
 
 def _chain_candidates(bank, voice, shape, archetype, direction, category):
@@ -558,11 +565,7 @@ def test_shared_authors_even_mistakes_for_every_headline_archetype(archetype, di
     assert len(cell) >= _MIN_VARIANTS_PER_CELL
 
 
-@pytest.mark.parametrize("direction", ("Over", "Under"))
-@pytest.mark.parametrize("archetype", ("player", "stack", "game-script"))
-@pytest.mark.parametrize("shape", _SHAPES)
-@pytest.mark.parametrize("voice", _SPORT_VOICES)
-def test_mistakes_never_degrades_to_production(voice, shape, archetype, direction):
+def test_mistakes_never_degrades_to_production():
     """A mistakes lookup resolves to a mistakes cell, never a production cell.
 
     Mistakes cells are authored only under ``even`` (docs/story_voice.md), so this
@@ -570,14 +573,16 @@ def test_mistakes_never_degrades_to_production(voice, shape, archetype, directio
     shared's ``even`` mistakes cells make every archetype reachable, so nothing skips.
     """
     bank = _bank()
-    mistakes = _chain_candidates(bank, voice, shape, archetype, direction, "mistakes")
-    assert mistakes, (voice, archetype, shape, direction)
-
-    returned = bank_cell(voice, archetype, shape, direction, "mistakes")
-    assert returned in mistakes
-
-    production = _chain_candidates(bank, voice, shape, archetype, direction, "production")
-    assert returned not in production
+    degraded = []
+    for voice, shape, archetype, direction in product(
+        _SPORT_VOICES, _SHAPES, ("player", "stack", "game-script"), ("Over", "Under")
+    ):
+        mistakes = _chain_candidates(bank, voice, shape, archetype, direction, "mistakes")
+        production = _chain_candidates(bank, voice, shape, archetype, direction, "production")
+        returned = bank_cell(voice, archetype, shape, direction, "mistakes")
+        if returned not in mistakes or returned in production:
+            degraded.append((voice, shape, archetype, direction))
+    assert not degraded
 
 
 # Where the board's shape and the model's direction disagree, every voice owes
@@ -590,11 +595,13 @@ _CONTRARIAN_CELLS = (
 )
 
 
-@pytest.mark.parametrize(("archetype", "shape", "direction"), _CONTRARIAN_CELLS)
-@pytest.mark.parametrize("voice", sorted(_VOICES))
-def test_contrarian_cells_exist(voice, archetype, shape, direction):
-    cell = _bank()[voice][archetype][shape][direction]["production"]
-    assert len(cell) >= _MIN_VARIANTS_PER_CELL
+def test_contrarian_cells_exist():
+    shallow = [
+        (voice, archetype, shape, direction)
+        for voice, (archetype, shape, direction) in product(sorted(_VOICES), _CONTRARIAN_CELLS)
+        if len(_bank()[voice][archetype][shape][direction]["production"]) < _MIN_VARIANTS_PER_CELL
+    ]
+    assert not shallow
 
 
 def test_every_shaped_node_carries_production():
