@@ -314,86 +314,93 @@ def _assert_paths_agree(dist: str, decoded: dict[str, DecodedParams]) -> None:
     np.testing.assert_array_equal(decoded["volume"].sigma, predictive_std(dist, trained))
 
 
-@pytest.mark.parametrize("dist", list(CASES))
-def test_every_path_serves_the_anchor_mean_with_the_unanchored_shape(dist, anchor, monkeypatch):
-    anchored = _decode_four_ways(dist, anchor, monkeypatch)
-    unanchored = _decode_four_ways(dist, None, monkeypatch)
+def test_every_path_serves_the_anchor_mean_with_the_unanchored_shape(anchor, monkeypatch, subtests):
+    for dist in list(CASES):
+        with subtests.test(dist=dist):
+            anchored = _decode_four_ways(dist, anchor, monkeypatch)
+            unanchored = _decode_four_ways(dist, None, monkeypatch)
 
-    _assert_paths_agree(dist, anchored)
-    # By position, in training's column order: independent of the decode's lookup by name.
-    raw = anchor.predict(_served_frame()[COLUMNS])
-    served = anchored["training"]
-    if dist == "SkewNormal":
-        np.testing.assert_array_equal(served.ev, raw / (1 - served.gate))
-        np.testing.assert_allclose((1 - served.gate) * served.ev, raw, rtol=1e-12)
-    else:
-        assert served.gate is None
-        np.testing.assert_array_equal(served.ev, np.maximum(raw, baselines._ANCHOR_MEAN_FLOOR))
-    assert not np.allclose(served.ev, unanchored["training"].ev)
-    _assert_same(replace(served, ev=unanchored["training"].ev), unanchored["training"])
-
-
-@pytest.mark.parametrize("dist", list(CASES))
-def test_scorecard_decode_of_the_dump_recovers_the_anchored_mean(dist, anchor, monkeypatch):
-    served = _decode_four_ways(dist, anchor, monkeypatch)["training"]
-    case = CASES[dist]
-    dump = _served_frame()
-
-    pipe._stage_family_shape_columns(
-        dump,
-        dist=dist,
-        prob_params=pd.DataFrame(case["params"], index=PLAYERS),
-        weighted_mean=served.ev,
-        sn_scale_test=served.sigma,
-        sn_skew_test=served.skew,
-        mix_test=None,
-        r_test=served.r,
-        gate_blend_test=served.gate,
-        phi_test=served.phi,
-        target_normalization=case["slug"],
-        global_mean=SN_GLOBAL_MEAN,
-        denom_col=case["denom_col"],
-        hist_gate=case["hist_gate"],
-    )
-
-    if dist == "SkewNormal":
-        loc, scale = _decode_sn_loc_scale(dump, case["slug"])
-        np.testing.assert_allclose(skewnorm.mean(dump["SN_Alpha"], loc, scale), served.ev)
-    elif dist == "NegBin":
-        np.testing.assert_allclose(nbinom.mean(dump["R"], 1.0 - dump["NB_P"]), served.ev)
-    else:
-        recovered = _dp_mean(dump["DP_MU"].to_numpy(), dump["DP_PHI"].to_numpy())
-        np.testing.assert_allclose(recovered, served.ev, rtol=1e-5)
+            _assert_paths_agree(dist, anchored)
+            # By position, in training's column order: independent of the decode's lookup by name.
+            raw = anchor.predict(_served_frame()[COLUMNS])
+            served = anchored["training"]
+            if dist == "SkewNormal":
+                np.testing.assert_array_equal(served.ev, raw / (1 - served.gate))
+                np.testing.assert_allclose((1 - served.gate) * served.ev, raw, rtol=1e-12)
+            else:
+                assert served.gate is None
+                np.testing.assert_array_equal(
+                    served.ev, np.maximum(raw, baselines._ANCHOR_MEAN_FLOOR)
+                )
+            assert not np.allclose(served.ev, unanchored["training"].ev)
+            _assert_same(replace(served, ev=unanchored["training"].ev), unanchored["training"])
 
 
-@pytest.mark.parametrize("dist", list(CASES))
-def test_a_pickle_without_the_key_still_serves_and_decodes_byte_identical(dist, monkeypatch):
+def test_scorecard_decode_of_the_dump_recovers_the_anchored_mean(anchor, monkeypatch, subtests):
+    for dist in list(CASES):
+        with subtests.test(dist=dist):
+            served = _decode_four_ways(dist, anchor, monkeypatch)["training"]
+            case = CASES[dist]
+            dump = _served_frame()
+
+            pipe._stage_family_shape_columns(
+                dump,
+                dist=dist,
+                prob_params=pd.DataFrame(case["params"], index=PLAYERS),
+                weighted_mean=served.ev,
+                sn_scale_test=served.sigma,
+                sn_skew_test=served.skew,
+                mix_test=None,
+                r_test=served.r,
+                gate_blend_test=served.gate,
+                phi_test=served.phi,
+                target_normalization=case["slug"],
+                global_mean=SN_GLOBAL_MEAN,
+                denom_col=case["denom_col"],
+                hist_gate=case["hist_gate"],
+            )
+
+            if dist == "SkewNormal":
+                loc, scale = _decode_sn_loc_scale(dump, case["slug"])
+                np.testing.assert_allclose(skewnorm.mean(dump["SN_Alpha"], loc, scale), served.ev)
+            elif dist == "NegBin":
+                np.testing.assert_allclose(nbinom.mean(dump["R"], 1.0 - dump["NB_P"]), served.ev)
+            else:
+                recovered = _dp_mean(dump["DP_MU"].to_numpy(), dump["DP_PHI"].to_numpy())
+                np.testing.assert_allclose(recovered, served.ev, rtol=1e-5)
+
+
+def test_a_pickle_without_the_key_still_serves_and_decodes_byte_identical(monkeypatch, subtests):
     """Pins that the knob never unserves an existing pickle or moves what it decodes."""
-    case = CASES[dist]
-    filedict = _pickle(dist, None)
-    assert "mean_anchor" not in filedict
-    identity = mp._resolve_serving_strategy(filedict, LEAGUE, MARKET)
-    assert identity.implementation_version == case["version"]
+    for dist in list(CASES):
+        with subtests.test(dist=dist):
+            case = CASES[dist]
+            filedict = _pickle(dist, None)
+            assert "mean_anchor" not in filedict
+            identity = mp._resolve_serving_strategy(filedict, LEAGUE, MARKET)
+            assert identity.implementation_version == case["version"]
 
-    params = pd.DataFrame(case["params"], index=PLAYERS)
-    if dist == "SkewNormal":
-        strategy, served = _strategy(dist), _served_frame()
-        kernel = decode_predictive_mean(
-            params,
-            dist,
-            sn_loc=strategy.decode_loc(
-                params["loc"].to_numpy(), served, SN_GLOBAL_MEAN, case["denom_col"]
-            ),
-            sn_scale=strategy.decode_scale(params["scale"].to_numpy(), served, case["denom_col"]),
-            hist_gate=case["hist_gate"],
-        )
-    else:
-        kernel = decode_predictive_mean(params, dist)
+            params = pd.DataFrame(case["params"], index=PLAYERS)
+            if dist == "SkewNormal":
+                strategy, served = _strategy(dist), _served_frame()
+                kernel = decode_predictive_mean(
+                    params,
+                    dist,
+                    sn_loc=strategy.decode_loc(
+                        params["loc"].to_numpy(), served, SN_GLOBAL_MEAN, case["denom_col"]
+                    ),
+                    sn_scale=strategy.decode_scale(
+                        params["scale"].to_numpy(), served, case["denom_col"]
+                    ),
+                    hist_gate=case["hist_gate"],
+                )
+            else:
+                kernel = decode_predictive_mean(params, dist)
 
-    decoded = _decode_four_ways(dist, None, monkeypatch)
+            decoded = _decode_four_ways(dist, None, monkeypatch)
 
-    _assert_same(decoded["training"], kernel)
-    _assert_paths_agree(dist, decoded)
+            _assert_same(decoded["training"], kernel)
+            _assert_paths_agree(dist, decoded)
 
 
 class _BelowZeroAnchor:
@@ -406,16 +413,17 @@ class _BelowZeroAnchor:
         return -1.0 - rows["Defense avg"].abs().to_numpy()
 
 
-@pytest.mark.parametrize("dist", ["NegBin", "DPO"])
-def test_count_family_floors_the_anchor_above_zero(dist):
-    decoded = baselines.decode_model_params(
-        pd.DataFrame(CASES[dist]["params"], index=PLAYERS),
-        dist,
-        FRAME,
-        hist_gate=0.0,
-        offset_meta=None,
-        target_normalization="none",
-        mean_anchor=_BelowZeroAnchor(),
-    )
+def test_count_family_floors_the_anchor_above_zero(subtests):
+    for dist in ["NegBin", "DPO"]:
+        with subtests.test(dist=dist):
+            decoded = baselines.decode_model_params(
+                pd.DataFrame(CASES[dist]["params"], index=PLAYERS),
+                dist,
+                FRAME,
+                hist_gate=0.0,
+                offset_meta=None,
+                target_normalization="none",
+                mean_anchor=_BelowZeroAnchor(),
+            )
 
-    np.testing.assert_array_equal(decoded.ev, baselines._ANCHOR_MEAN_FLOOR)
+            np.testing.assert_array_equal(decoded.ev, baselines._ANCHOR_MEAN_FLOOR)

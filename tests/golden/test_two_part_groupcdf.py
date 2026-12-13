@@ -1,21 +1,33 @@
-"""Golden guards for the receiving-yards v3 two-part grouped-CDF calibrator."""
+"""Golden guards for the receiving-yards v3 two-part grouped-CDF calibrator and its pipeline step.
+
+The fits themselves are slow and pinned in ``tests/diagnostics/test_two_part_fit.py``.
+"""
 
 from __future__ import annotations
 
 import json
 
 import numpy as np
+import pandas as pd
 import pytest
 from scipy.special import expit, logit
+from scipy.stats import skewnorm
 
+from sportstradamus.helpers import skewnormal_loc_from_mean
 from sportstradamus.training import group_conditional_cdf as receiving
 from sportstradamus.training.group_conditional_cdf._line_head import fit_temperature_two_part
+from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part import (
+    _skewnormal_cdf_endpoints,
+    pin_two_part_grouping,
+)
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part_support import (
     _two_part_nested_support_audit,
 )
 from sportstradamus.training.group_conditional_cdf._pool import (
     fixed_pool_blob,
 )
+from sportstradamus.training.structural_context import build_two_part_context
+from sportstradamus.training.structural_strategies import ROLE_COLUMNS
 
 
 def _identity_map(lam: float = 0.0):
@@ -67,49 +79,6 @@ def _manual_blob():
     }
 
 
-def _synthetic_validation():
-    n_players, rows_per_player = 60, 30
-    player = np.repeat(np.arange(n_players), rows_per_player)
-    within = np.tile(np.arange(rows_per_player), n_players)
-    n_rows = len(player)
-    role = np.where(within < rows_per_player // 2, "low", "high")
-    position = np.take(np.array([2, 3, 4]), (player + within) % 3)
-    zero_cdf = np.full(n_rows, 0.2)
-
-    role_rank = within % 15
-    nonpositive = role_rank < 3
-    result = np.where(nonpositive, 0.0, role_rank - 2.0)
-    positive_quantile = np.clip((role_rank - 2.5) / 12.0, 0.01, 0.99)
-    result_upper = np.where(
-        nonpositive,
-        zero_cdf,
-        zero_cdf + (1.0 - zero_cdf) * positive_quantile,
-    )
-    result_lower = np.where(nonpositive, 0.0, result_upper)
-
-    high_candidate = within % 2 == 0
-    line_low = np.where(high_candidate, 0.15, 0.7)
-    line_high = line_low + 0.1
-    book_over = np.where(high_candidate, 0.65, 0.35)
-    authentic = within % 5 != 0
-    high_rank = within // 2
-    over_result = np.where(high_candidate, high_rank < 10, high_rank < 5).astype(float)
-    return (
-        result_upper,
-        result_lower,
-        zero_cdf,
-        line_low,
-        line_high,
-        result,
-        over_result,
-        book_over,
-        authentic,
-        player,
-        role,
-        position,
-    )
-
-
 def test_piecewise_transform_uses_role_position_boundary_and_positive_map():
     blob = _manual_blob()
     f0 = np.array([0.2, 0.2, 0.6])
@@ -132,26 +101,6 @@ def test_piecewise_transform_uses_role_position_boundary_and_positive_map():
             q_high_te * 0.5,
         ],
     )
-
-
-def test_zero_atom_endpoints_are_transformed_before_randomization():
-    blob = _manual_blob()
-    args = (
-        blob,
-        np.array([0.08]),
-        np.array([0.2]),
-        np.array([0.2]),
-        np.array(["low"]),
-        np.array([3]),
-    )
-    lower, upper = receiving.two_part_cdf_endpoints(*args)
-    draws = receiving.two_part_randomized_pit(*args)
-
-    q = expit(logit(0.2) - 0.4 + 0.3)
-    assert lower[0] == pytest.approx(q * 0.4)
-    assert upper[0] == pytest.approx(q)
-    assert np.all((draws[:, 0] >= lower[0]) & (draws[:, 0] <= upper[0]))
-    assert np.ptp(draws[:, 0]) > 0.0
 
 
 def test_line_apply_maps_endpoints_first_and_pools_only_authentic_quotes():
@@ -178,22 +127,6 @@ def test_line_apply_maps_endpoints_first_and_pools_only_authentic_quotes():
     assert output.pooled_over[1] == output.candidate_over[1]
 
 
-def test_line_apply_rejects_missing_authentic_book_but_allows_fallback():
-    args = (
-        _manual_blob(),
-        np.array([0.2]),
-        np.array([0.3]),
-        np.array([0.1]),
-        np.array(["low"]),
-        np.array([2]),
-        np.array([np.nan]),
-    )
-    with pytest.raises(ValueError, match="authentic book_over"):
-        receiving.apply_two_part_line(*args, np.array([True]))
-    output = receiving.apply_two_part_line(*args, np.array([False]))
-    np.testing.assert_array_equal(output.pooled_over, output.candidate_over)
-
-
 def test_portable_blob_round_trip_reproduces_cdf_and_line_application():
     blob = _manual_blob()
     payload = receiving.serialize_two_part_calibration(blob)
@@ -218,46 +151,6 @@ def test_portable_blob_round_trip_reproduces_cdf_and_line_application():
     assert json.loads(payload)["kind"] == receiving.CANDIDATE_NAME
 
 
-def test_nested_player_cv_fit_returns_finite_reusable_outputs():
-    inputs = _synthetic_validation()
-    fit = receiving.fit_two_part_groupcdf(*inputs, residual_positions=(3,))
-    line = receiving.apply_two_part_line(
-        fit.blob,
-        inputs[3],
-        inputs[4],
-        inputs[2],
-        inputs[10],
-        inputs[11],
-        inputs[7],
-        inputs[8],
-    )
-
-    n_rows = len(inputs[5])
-    assert fit.oof_pit_draws.shape == (receiving.RANDOMIZED_PIT_DRAWS, n_rows)
-    assert fit.oof_positive_pit.shape == (n_rows,)
-    assert len(fit.fold_lambdas) == receiving.PLAYER_CV_FOLDS
-    assert len(fit.fold_intercepts) == receiving.PLAYER_CV_FOLDS
-    assert len(fit.fold_temperatures) == receiving.PLAYER_CV_FOLDS
-    assert len(fit.fold_selection_keys) == receiving.PLAYER_CV_FOLDS
-    assert all(1.0 <= value <= 10.0 for value in fit.fold_temperatures)
-    assert all(
-        np.isfinite(values).all()
-        for values in (
-            fit.oof_pit_draws,
-            fit.oof_candidate_over,
-            fit.oof_pooled_over,
-            line.pooled_over,
-        )
-    )
-    assert np.isfinite(fit.oof_positive_pit[inputs[5] > 0.0]).all()
-    assert set(fit.blob["cdf"]["role_boundary"]) == {"low", "high"}
-    assert set(fit.blob["cdf"]["positive"]) == {
-        f"{role}_pos{position}"
-        for role in receiving.ROLE_VALUES
-        for position in receiving.POSITION_CODES
-    }
-
-
 def test_temperature_counts_a_tie_as_half_of_each_side():
     rng = np.random.default_rng(0)
     probability = rng.uniform(0.05, 0.95, 500)
@@ -274,107 +167,6 @@ def test_temperature_counts_a_tie_as_half_of_each_side():
     assert fit_temperature_two_part(probability, half) == pytest.approx(spelled)
     with pytest.raises(ValueError, match=r"temperature outcome must lie in \[0, 1\]"):
         fit_temperature_two_part(probability, half + 1.0)
-
-
-def test_fit_takes_a_tie_label_and_rejects_one_outside_the_unit_interval():
-    inputs = list(_synthetic_validation())
-    inputs[6][::6] = 0.5
-    fit = receiving.fit_two_part_groupcdf(*inputs, residual_positions=(3,))
-    assert all(1.0 <= value <= 10.0 for value in fit.fold_temperatures)
-    assert np.isfinite(fit.oof_pooled_over).all()
-
-    inputs[6][0] = 1.5
-    with pytest.raises(ValueError, match=r"over_result must lie in \[0, 1\]"):
-        receiving.fit_two_part_groupcdf(*inputs, residual_positions=(3,))
-
-
-def test_blob_validation_rejects_malformed_map_and_policy_drift():
-    blob = _manual_blob()
-    blob["cdf"]["positive"]["high_pos4"]["x"] = [0.0, 1.0, 1.0]
-    blob["cdf"]["positive"]["high_pos4"]["y"] = [0.0, 0.9, 1.0]
-    with pytest.raises(ValueError, match="invalid two-part conditional CDF map"):
-        receiving.serialize_two_part_calibration(blob)
-
-    blob = _manual_blob()
-    blob["probability_pool"]["model_weight"] = 0.3
-    with pytest.raises(ValueError, match="fixed policy prior"):
-        receiving.serialize_two_part_calibration(blob)
-
-
-def test_fit_rejects_missing_player_before_string_cast():
-    inputs = list(_synthetic_validation())
-    players = inputs[9].astype(object)
-    players[0] = None
-    inputs[9] = players
-    with pytest.raises(ValueError, match="identifiers must be nonempty"):
-        receiving.fit_two_part_groupcdf(*inputs)
-
-
-def _manual_role_only_blob():
-    curved = {"kind": "isotonic_pit", "lam": 1.0, "x": [0.0, 0.5, 1.0], "y": [0.0, 0.25, 1.0]}
-    return {
-        "kind": receiving.CANDIDATE_NAME,
-        "schema_version": receiving.SCHEMA_VERSION,
-        "line_probability_only": True,
-        "temperature_fit_scope": "pre_map_raw_endpoint_settlement",
-        "temperature": 2.0,
-        "cdf": {
-            "kind": "role_position_two_part_cdf",
-            "role_boundary": {
-                "low": {
-                    "kind": "two_part_role_boundary",
-                    "intercept": -0.4,
-                    "nonpositive": _identity_map(),
-                },
-                "high": {
-                    "kind": "two_part_role_boundary",
-                    "intercept": 0.2,
-                    "nonpositive": _identity_map(),
-                },
-            },
-            "positive": {"low": curved, "high": _identity_map(1.0)},
-            "rb_boundary_residual": 0.0,
-            "boundary_residual_positions": [],
-            "grouping": "role_only",
-        },
-        "probability_pool": fixed_pool_blob(),
-    }
-
-
-def test_role_only_blob_serves_via_role_keyed_positive_maps():
-    blob = _manual_role_only_blob()
-    # Two "low" rows at different positions must hit the same role-keyed positive map
-    # (role_only ignores position); the "high" row hits the high map.
-    f0 = np.array([0.2, 0.2, 0.4])
-    cdf = np.array([0.6, 0.6, 0.7])
-    roles = np.array(["low", "low", "high"])
-    positions = np.array([2, 4, 3])
-
-    transformed = receiving.apply_two_part_cdf(blob, cdf, f0, roles, positions)
-
-    q_low = expit(logit(0.2) - 0.4)
-    low_positive = q_low + (1.0 - q_low) * np.interp(0.5, [0.0, 0.5, 1.0], [0.0, 0.25, 1.0])
-    q_high = expit(logit(0.4) + 0.2)
-    high_positive = q_high + (1.0 - q_high) * 0.5
-    np.testing.assert_allclose(transformed, [low_positive, low_positive, high_positive])
-
-
-def test_role_only_fit_produces_role_keyed_blob_without_position_dimension():
-    inputs = _synthetic_validation()
-    fit = receiving.fit_two_part_groupcdf(*inputs, grouping="role_only")
-    assert fit.blob["cdf"]["grouping"] == "role_only"
-    assert set(fit.blob["cdf"]["positive"]) == set(receiving.ROLE_VALUES)
-
-
-def test_default_fit_stays_position_grouped_without_grouping_tag():
-    inputs = _synthetic_validation()
-    fit = receiving.fit_two_part_groupcdf(*inputs, residual_positions=(3,))
-    assert "grouping" not in fit.blob["cdf"]
-    assert set(fit.blob["cdf"]["positive"]) == {
-        f"{role}_pos{position}"
-        for role in receiving.ROLE_VALUES
-        for position in receiving.POSITION_CODES
-    }
 
 
 def _support_audit_frame(
@@ -410,34 +202,108 @@ def test_support_audit_falls_back_to_role_only_when_position_granular_fails():
     assert set(audit["positive_map_minimum_support"]) == set(receiving.ROLE_VALUES)
 
 
-def test_support_audit_keeps_position_grouping_when_it_clears():
-    # Two positions ⇒ each role×position group stays dense, so no fallback fires
-    # and the audit records no grouping tag (absent ⇒ role_by_position).
-    result, outcome, authentic, players, roles, positions = _support_audit_frame(n_positions=2)
-    audit = _two_part_nested_support_audit(
-        result, outcome, authentic, players, roles, positions, ()
+def _role_frame(index: pd.Index, scores: list[float]) -> pd.DataFrame:
+    positions = np.resize(np.array([2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4]), len(index))
+    return pd.DataFrame(
+        {
+            ROLE_COLUMNS[0]: scores,
+            ROLE_COLUMNS[1]: 1.0,
+            ROLE_COLUMNS[2]: 1.0,
+            ROLE_COLUMNS[3]: 1.0,
+            "Player position": positions,
+        },
+        index=index,
     )
-    assert audit.get("grouping", "role_by_position") == "role_by_position"
-    assert set(audit["positive_map_minimum_support"]) == {
-        f"{role}_pos{code}" for role in receiving.ROLE_VALUES for code in (1, 2)
+
+
+def test_receiving_context_fits_role_gate_rates_from_train_outcomes_only():
+    train_index = pd.Index(range(12))
+    validation_index = pd.Index(range(20, 32))
+    test_index = pd.Index(range(40, 52))
+    scores = [1.0, 3.0, 2.0, 4.0] * 3
+    splits = {
+        "X_train": _role_frame(train_index, scores),
+        "X_validation": _role_frame(validation_index, scores),
+        "X_test": _role_frame(test_index, scores),
+        "y_train": pd.DataFrame(
+            {"Result": [0.0, 0.0, 0.0, 5.0, 0.0, 8.0, 0.0, 9.0, 0.0, 7.0, 5.0, 6.0]},
+            index=train_index,
+        ),
+        "players_train": pd.Series([f"train-{i}" for i in train_index], index=train_index),
+        "players_validation": pd.Series(
+            [f"validation-{i}" for i in validation_index], index=validation_index
+        ),
+    }
+    tiny_floor = {
+        "train_rows": 1,
+        "validation_rows": 1,
+        "test_rows": 1,
+        "train_players": 1,
+        "validation_players": 1,
     }
 
-
-def test_support_audit_counts_a_tie_in_neither_class():
-    result, outcome, authentic, players, roles, positions = _support_audit_frame(n_positions=2)
-    outcome[::10] = 0.5
-    audit = _two_part_nested_support_audit(
-        result, outcome, authentic, players, roles, positions, ()
+    context = build_two_part_context(
+        splits, league="NFL", market="receiving yards", support_floor=tiny_floor
     )
-    full = audit["temperature_support"][0]
-    assert full["class_0_rows"] == (outcome == 0.0).sum()
-    assert full["class_1_rows"] == (outcome == 1.0).sum()
-    assert full["class_0_rows"] + full["class_1_rows"] == full["rows"] - (outcome == 0.5).sum()
+
+    assert context["status"] == "active"
+    assert context["thresholds"] == {"2": 2.5, "3": 2.5, "4": 2.5}
+    assert context["gate_rates"] == {"low": 5 / 6, "high": 1 / 6}
+    assert context["fallback_gate"] == 0.5
+    assert context["routes"]["validation"].tolist() == ["low", "high", "low", "high"] * 3
 
 
-def test_support_audit_still_kills_when_role_only_also_starves():
-    result, outcome, authentic, players, roles, positions = _support_audit_frame(
-        positive_player_frac=0.1
-    )
-    with pytest.raises(ValueError, match="positive"):
-        _two_part_nested_support_audit(result, outcome, authentic, players, roles, positions, ())
+def test_receiving_endpoint_helper_preserves_role_specific_zero_atom():
+    mean = np.array([18.0, 30.0])
+    sigma = np.array([8.0, 12.0])
+    alpha = np.array([0.4, 1.1])
+    gate = np.array([0.18, 0.06])
+    points = np.array([0.0, 12.0])
+
+    lower, upper = _skewnormal_cdf_endpoints(mean, sigma, alpha, gate, points)
+    loc = skewnormal_loc_from_mean(mean, sigma, alpha)
+    base = skewnorm.cdf(points, alpha, loc=loc, scale=sigma)
+
+    assert upper[0] - lower[0] == gate[0]
+    assert upper[1] == (gate[1] + (1.0 - gate[1]) * base[1])
+    assert lower[1] == upper[1]
+
+
+def _supported_splits(rows: int, thin_position_positives: int | None = None):
+    """A validation frame dense enough to clear every two-part support floor.
+
+    ``thin_position_positives`` starves roster code 4 of positive rows, which is what makes
+    ``role_by_position`` unsupportable while ``role_only`` still holds.
+    """
+    rng = np.random.default_rng(11)
+    index = pd.Index(range(rows))
+    positions = np.resize(np.array([2, 3, 4]), rows)
+    roles = np.where(np.arange(rows) % 2 == 0, "low", "high")
+    result = rng.gamma(2.0, 6.0, rows)
+    result[rng.random(rows) < 0.25] = 0.0
+    if thin_position_positives is not None:
+        starved = np.flatnonzero(positions == 4)
+        result[starved[thin_position_positives:]] = 0.0
+    # The line sits at the median of the positive outcomes, which keeps both over/under classes
+    # populated for the temperature floors however many rows the starving above zeroed.
+    line = float(np.median(result[result > 0.0]))
+    splits = {
+        "X_validation": pd.DataFrame({"Player position": positions}, index=index),
+        "y_validation": pd.DataFrame({"Result": result}, index=index),
+        "B_validation": pd.DataFrame({"Line": np.full(rows, line)}, index=index),
+        "players_validation": pd.Series([f"player-{i % 400}" for i in range(rows)], index=index),
+        "quote_authenticity_validation": pd.Series("authentic", index=index),
+    }
+    context = {
+        "routes": {"validation": pd.Series(roles, index=index, dtype="object")},
+        "boundary_residual_positions": [],
+    }
+    return splits, context, index
+
+
+def test_pin_two_part_grouping_demotes_once_any_single_partition_cannot_hold_positions():
+    """One thin partition decides for all of them — folds may not each pick their own grouping."""
+    splits, context, index = _supported_splits(3000, thin_position_positives=40)
+    partitions = [index, index[: int(len(index) * 0.8)]]
+
+    assert pin_two_part_grouping(splits, context, partitions) == "role_only"

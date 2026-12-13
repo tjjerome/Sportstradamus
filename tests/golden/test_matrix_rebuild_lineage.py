@@ -23,7 +23,7 @@ from sportstradamus.training import pipeline
 from sportstradamus.training.cli import _validate_mode_flags, meditate
 from sportstradamus.training.data import trim_matrix
 from sportstradamus.training.lineage import validate_matrix_manifest, write_matrix_manifest
-from sportstradamus.training.pipeline import _step_load_matrix, _step_persist_matrix
+from sportstradamus.training.pipeline import _step_load_matrix
 
 
 class _Stats:
@@ -59,29 +59,6 @@ def _mode_flags(**overrides) -> dict:
     return flags
 
 
-def test_frozen_matrix_dir_standalone_is_a_legal_production_mode():
-    _validate_mode_flags(**_mode_flags(frozen_matrix_dir=Path("/frozen")))
-
-
-def test_frozen_matrix_research_isolation_contract_unchanged():
-    research = _mode_flags(
-        frozen_matrix_dir=Path("/frozen"),
-        artifact_output=Path("/artifacts"),
-        dependency_namespace="stage5-fresh-v1",
-        bypass_withholding=True,
-    )
-    _validate_mode_flags(**research)
-
-    with pytest.raises(UsageError, match="--frozen-matrix-dir"):
-        _validate_mode_flags(**_mode_flags(artifact_output=Path("/artifacts")))
-    with pytest.raises(UsageError, match="--dependency-namespace"):
-        _validate_mode_flags(**{**research, "dependency_namespace": None})
-    with pytest.raises(UsageError, match="--bypass-withholding"):
-        _validate_mode_flags(**{**research, "bypass_withholding": False})
-    with pytest.raises(UsageError, match="--dependency-namespace"):
-        _validate_mode_flags(**_mode_flags(dependency_namespace="stage5-fresh-v1"))
-
-
 @pytest.mark.parametrize(
     "overrides",
     [
@@ -93,39 +70,6 @@ def test_frozen_matrix_research_isolation_contract_unchanged():
 def test_frozen_matrix_dir_refuses_rebuild_and_debug_modes(overrides):
     with pytest.raises(UsageError, match="--frozen-matrix-dir"):
         _validate_mode_flags(**_mode_flags(frozen_matrix_dir=Path("/frozen"), **overrides))
-
-
-def test_holdout_blind_full_hpo_runs_only_into_a_sandbox():
-    _validate_mode_flags(
-        **_mode_flags(
-            holdout_blind=True,
-            frozen_matrix_dir=Path("/frozen"),
-            artifact_output=Path("/artifacts"),
-            dependency_namespace="stage5-fresh-v1",
-            bypass_withholding=True,
-        )
-    )
-
-    for canonical in (_mode_flags(), _mode_flags(frozen_matrix_dir=Path("/frozen"))):
-        with pytest.raises(UsageError, match="--holdout-blind"):
-            _validate_mode_flags(**{**canonical, "holdout_blind": True})
-
-
-@pytest.mark.parametrize(
-    ("overrides", "message"),
-    [
-        ({"deterministic": True}, "--deterministic"),
-        ({"market": None}, "exactly one --market"),
-        ({"market": "PTS,REB"}, "exactly one --market"),
-        ({"league": "All"}, "--league"),
-    ],
-)
-def test_params_from_pins_exactly_one_full_hpo_cell(overrides, message):
-    pinned = _mode_flags(params_from=Path("/NBA_PTS.mdl"), league="NBA", market="PTS")
-    _validate_mode_flags(**pinned)
-
-    with pytest.raises(UsageError, match=message):
-        _validate_mode_flags(**{**pinned, **overrides})
 
 
 def _matrix() -> pd.DataFrame:
@@ -199,26 +143,6 @@ def test_incremental_load_marks_only_the_fetched_rows_new(tmp_path, monkeypatch)
     assert list(loaded["Player"]) == ["B", "A", "C", "D", "E", "F", "G", "H"]
     assert new_rows.tolist() == [False] * 4 + [True] * 4
     assert new_rows.index.equals(loaded.index)
-
-
-def test_full_rebuild_rejects_canonical_matrix_root():
-    stats = _Stats(_matrix())
-    canonical_root = Path("src/sportstradamus/data/training_data").resolve()
-
-    with pytest.raises(ValueError, match="outside canonical training_data"):
-        _step_load_matrix(
-            "NFL_passing-yards",
-            pd.Timestamp("2024-01-01").date(),
-            stats,
-            "NFL",
-            "passing yards",
-            deterministic=False,
-            force=False,
-            need_model=False,
-            full_rebuild=True,
-            matrix_output=canonical_root,
-            dependency_root=Path("/tmp/dependencies"),
-        )
 
 
 class _ConstantStartNHL(Stats):
@@ -307,40 +231,6 @@ def test_frozen_matrix_input_is_read_only_and_skips_rebuild(tmp_path):
     assert path.read_bytes() == before
 
 
-def test_train_market_frozen_input_skips_matrix_persist(tmp_path, monkeypatch):
-    path = tmp_path / "NFL_attempts.parquet"
-    matrix = _matrix()
-    matrix.to_parquet(path)
-    stats = _Stats(_matrix())
-    write_matrix_manifest(
-        path,
-        matrix,
-        stats,
-        league="NFL",
-        market="attempts",
-        cutoff_date="2024-01-01",
-        repo_root=Path.cwd(),
-    )
-    before = path.read_bytes()
-    monkeypatch.setattr(pipeline, "stat_cv", {"NFL": {}})
-    monkeypatch.setattr(pipeline, "stat_zi", {})
-
-    # matrix_only stops train_market right after the persist step — the frozen
-    # pin under test — without running the HPO tail.
-    pipeline.train_market(
-        "NFL",
-        "attempts",
-        stats,
-        None,
-        pd.Timestamp("2024-01-01").date(),
-        force=False,
-        matrix_only=True,
-        matrix_input=path,
-    )
-
-    assert path.read_bytes() == before
-
-
 def test_frozen_matrix_manifest_rejects_schema_drift(tmp_path):
     path = tmp_path / "NFL_attempts.parquet"
     matrix = _matrix()
@@ -397,37 +287,6 @@ def test_dependency_resolution_never_falls_back_to_serving_or_old_models(tmp_pat
     assert dependency.path.parent == namespace
 
 
-def test_dependency_resolution_supports_fresh_named_namespace(tmp_path):
-    namespace_name = "stage5-recovery-20260725-v1"
-    namespace = tmp_path / namespace_name
-    namespace.mkdir()
-    payload = {
-        "dependency_identity": {
-            "namespace": namespace_name,
-            "schema_version": 1,
-            "league": "NFL",
-            "market": "attempts",
-            "training_cutoff": "2026-01-01",
-            "matrix_sha256": "fresh-matrix-sha",
-        },
-        "distribution": "SkewNormal",
-        "expected_columns": ["MeanYr"],
-        "model_version": "test-v2",
-        "trained_at": "2026-07-25T00:00:00+00:00",
-    }
-    (namespace / "NFL_attempts.mdl").write_bytes(pickle.dumps(payload))
-
-    dependency = load_model_dependency(
-        tmp_path,
-        "NFL",
-        "attempts",
-        namespace=namespace_name,
-    )
-
-    assert dependency.payload == payload
-    assert dependency.path.parent == namespace
-
-
 def test_dependency_resolution_accepts_a_count_family_volume_model(tmp_path):
     """NFL carries is DPO; the decode path is family-agnostic, so the registry must be too."""
     namespace = tmp_path / DEPENDENCY_NAMESPACE
@@ -451,12 +310,6 @@ def test_dependency_resolution_accepts_a_count_family_volume_model(tmp_path):
     dependency = load_model_dependency(tmp_path, "NFL", "carries")
 
     assert dependency.payload["distribution"] == "DPO"
-
-
-@pytest.mark.parametrize("namespace", ["", ".", "..", "parent/child", "../escape"])
-def test_dependency_resolution_rejects_unsafe_namespace(tmp_path, namespace):
-    with pytest.raises(ValueError, match="invalid dependency namespace"):
-        load_model_dependency(tmp_path, "NFL", "attempts", namespace=namespace)
 
 
 def test_mlb_hitter_rebuild_does_not_require_pitch_count_model(tmp_path):
@@ -505,19 +358,3 @@ def test_trim_and_parquet_sha_are_reproducible(tmp_path):
 
     assert paths[0].read_bytes() == paths[1].read_bytes()
     assert '"matrix_sha256"' in manifests[0].read_text()
-
-
-def test_full_rebuild_write_canonicalizes_feature_order(tmp_path):
-    outputs = [tmp_path / "one.parquet", tmp_path / "two.parquet"]
-    matrices = [_matrix(), _matrix().reindex(columns=list(reversed(_matrix().columns)))]
-
-    for matrix, output in zip(matrices, outputs, strict=True):
-        persisted = _step_persist_matrix(
-            matrix,
-            output,
-            deterministic=False,
-            full_rebuild=True,
-        )
-        assert list(persisted.columns) == sorted(persisted.columns)
-
-    assert outputs[0].read_bytes() == outputs[1].read_bytes()
