@@ -57,6 +57,8 @@ from sportstradamus.stats import StatsMLB, StatsNBA, StatsWNBA, availability, ba
 from sportstradamus.stats.mlb_pitch import PITCH_COLUMNS
 from sportstradamus.stats.weather_features import WEATHER_COLUMNS
 
+pytestmark = pytest.mark.slow
+
 MARKET = "PTS"
 GAMEDAY = date(2025, 12, 1)  # after the NBA season_start; far in the past vs real today
 TEAMS = ("AAA", "BBB")

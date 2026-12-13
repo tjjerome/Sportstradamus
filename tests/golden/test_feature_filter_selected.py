@@ -15,29 +15,24 @@ from sportstradamus.stats import StatsNFL
 from sportstradamus.training.baselines import TARGET_NORMALIZATION_SLUGS, get_target_normalization
 from sportstradamus.training.pipeline import _SEEDING_REQUIRED_COLUMNS
 
-SELECTED = [
-    (league, market, columns)
-    for league, buckets in feature_filter.items()
-    if isinstance(buckets, dict)
-    for market, columns in buckets.get("Selected", {}).items()
-]
+
+def test_a_selected_list_holds_every_column_training_reads_by_name():
+    for league, buckets in feature_filter.items():
+        if not isinstance(buckets, dict):
+            continue
+        for market, columns in buckets.get("Selected", {}).items():
+            slug = stat_meta[league][market]["target_normalization"]
+            read_by_name = {*_SEEDING_REQUIRED_COLUMNS, "Home"}
+            # ratio_projvol's denominator is carried in from the matrix whatever the list holds.
+            if slug in TARGET_NORMALIZATION_SLUGS and slug != "ratio_projvol":
+                meta = get_target_normalization(slug).offset_meta(0.0)
+                read_by_name |= {value for key, value in meta.items() if key.endswith("_col")}
+
+            assert read_by_name <= set(columns), (league, market)
+            assert len(columns) == len(set(columns)), (league, market)
 
 
-@pytest.mark.parametrize(
-    ("league", "market", "columns"), SELECTED, ids=[f"{lg} {mk}" for lg, mk, _ in SELECTED]
-)
-def test_a_selected_list_holds_every_column_training_reads_by_name(league, market, columns):
-    slug = stat_meta[league][market]["target_normalization"]
-    read_by_name = {*_SEEDING_REQUIRED_COLUMNS, "Home"}
-    # ratio_projvol's denominator is carried in from the matrix whatever the list holds.
-    if slug in TARGET_NORMALIZATION_SLUGS and slug != "ratio_projvol":
-        meta = get_target_normalization(slug).offset_meta(0.0)
-        read_by_name |= {value for key, value in meta.items() if key.endswith("_col")}
-
-    assert read_by_name <= set(columns)
-    assert len(columns) == len(set(columns))
-
-
+@pytest.mark.slow
 def test_a_cell_with_a_selected_list_trains_on_it_and_the_others_on_the_full_set(monkeypatch):
     stats = StatsNFL()
     full = stats.get_stat_columns("targets")

@@ -308,60 +308,60 @@ def test_validation_assignment_is_stable_when_held_out_rows_are_added():
     assert all(original_roles[index] == extended_roles[index] for index in shared)
 
 
-@pytest.mark.parametrize("dist", ["NegBin", "ZINB", "DPO"])
-def test_staged_count_shape_uses_served_parameters_not_raw_heads(dist):
-    gate = SERVED_GATE if dist == "ZINB" else None
-    frame = _stage_count_shape(
-        dist,
-        r_test=SERVED_R if dist in ("NegBin", "ZINB") else None,
-        gate_blend_test=gate,
-        phi_test=SERVED_PHI if dist == "DPO" else None,
-    )
-
-    if dist in ("NegBin", "ZINB"):
-        np.testing.assert_array_equal(frame["R"], SERVED_R)
-        np.testing.assert_allclose(frame["NB_P"], SERVED_MEAN / (SERVED_R + SERVED_MEAN))
-        assert not np.array_equal(frame["R"], _raw_params()["total_count"])
-        assert not np.array_equal(frame["NB_P"], _raw_params()["probs"])
-        if dist == "ZINB":
-            np.testing.assert_array_equal(frame["Gate"], SERVED_GATE)
-            assert not np.array_equal(frame["Gate"], _raw_params()["gate"])
-        return
-
-    np.testing.assert_array_equal(frame["DP_PHI"], SERVED_PHI)
-    np.testing.assert_allclose(frame["DP_MU"], _dp_mu_from_mean(SERVED_MEAN, SERVED_PHI))
-    assert not np.array_equal(frame["DP_PHI"], _raw_params()["phi"])
-    assert not np.array_equal(frame["DP_MU"], _raw_params()["mu"])
-
-
-@pytest.mark.parametrize("dist", ["NegBin", "ZINB", "DPO"])
-def test_scorecard_mid_cdf_matches_priced_served_distribution(dist):
-    gate = SERVED_GATE if dist == "ZINB" else None
-    frame = _stage_count_shape(
-        dist,
-        r_test=SERVED_R if dist in ("NegBin", "ZINB") else None,
-        gate_blend_test=gate,
-        phi_test=SERVED_PHI if dist == "DPO" else None,
-    )
-    cdf, pmf = _pred_cdf_pmf(frame, dist, INTEGER_LINES, strategy="ratio_meanyr")
-    scorecard_under = cdf - 0.5 * pmf
-
-    if dist in ("NegBin", "ZINB"):
-        priced_under = get_odds(
-            INTEGER_LINES,
-            SERVED_MEAN,
+def test_staged_count_shape_uses_served_parameters_not_raw_heads():
+    for dist in ("NegBin", "ZINB", "DPO"):
+        gate = SERVED_GATE if dist == "ZINB" else None
+        frame = _stage_count_shape(
             dist,
-            r=SERVED_R,
-            gate=gate,
+            r_test=SERVED_R if dist in ("NegBin", "ZINB") else None,
+            gate_blend_test=gate,
+            phi_test=SERVED_PHI if dist == "DPO" else None,
         )
-    else:
-        priced_under = get_odds(
-            INTEGER_LINES,
-            SERVED_MEAN,
+
+        if dist in ("NegBin", "ZINB"):
+            np.testing.assert_array_equal(frame["R"], SERVED_R)
+            np.testing.assert_allclose(frame["NB_P"], SERVED_MEAN / (SERVED_R + SERVED_MEAN))
+            assert not np.array_equal(frame["R"], _raw_params()["total_count"])
+            assert not np.array_equal(frame["NB_P"], _raw_params()["probs"])
+            if dist == "ZINB":
+                np.testing.assert_array_equal(frame["Gate"], SERVED_GATE)
+                assert not np.array_equal(frame["Gate"], _raw_params()["gate"])
+            continue
+
+        np.testing.assert_array_equal(frame["DP_PHI"], SERVED_PHI)
+        np.testing.assert_allclose(frame["DP_MU"], _dp_mu_from_mean(SERVED_MEAN, SERVED_PHI))
+        assert not np.array_equal(frame["DP_PHI"], _raw_params()["phi"])
+        assert not np.array_equal(frame["DP_MU"], _raw_params()["mu"])
+
+
+def test_scorecard_mid_cdf_matches_priced_served_distribution():
+    for dist in ("NegBin", "ZINB", "DPO"):
+        gate = SERVED_GATE if dist == "ZINB" else None
+        frame = _stage_count_shape(
             dist,
-            phi=SERVED_PHI,
+            r_test=SERVED_R if dist in ("NegBin", "ZINB") else None,
+            gate_blend_test=gate,
+            phi_test=SERVED_PHI if dist == "DPO" else None,
         )
-    np.testing.assert_allclose(scorecard_under, priced_under, rtol=1e-12, atol=1e-12)
+        cdf, pmf = _pred_cdf_pmf(frame, dist, INTEGER_LINES, strategy="ratio_meanyr")
+        scorecard_under = cdf - 0.5 * pmf
+
+        if dist in ("NegBin", "ZINB"):
+            priced_under = get_odds(
+                INTEGER_LINES,
+                SERVED_MEAN,
+                dist,
+                r=SERVED_R,
+                gate=gate,
+            )
+        else:
+            priced_under = get_odds(
+                INTEGER_LINES,
+                SERVED_MEAN,
+                dist,
+                phi=SERVED_PHI,
+            )
+        np.testing.assert_allclose(scorecard_under, priced_under, rtol=1e-12, atol=1e-12)
 
 
 def test_dpo_count_path_target_normalization_is_probability_inert():
@@ -442,29 +442,17 @@ def test_dpo_distribution_selection_accepts_canonical_none_without_transform(mon
     assert selected["none"]["shape_ceiling"] == selected["ratio_meanyr"]["shape_ceiling"]
 
 
-@pytest.mark.parametrize(
-    ("dist", "r_test", "gate_blend_test", "phi_test", "message"),
-    [
+def test_missing_served_count_shape_fails_loudly():
+    for dist, r_test, gate_blend_test, phi_test, message in [
         ("NegBin", None, None, None, "served r_test"),
         ("ZINB", None, SERVED_GATE, None, "served r_test"),
         ("ZINB", SERVED_R, None, None, "served gate_blend_test"),
         ("DPO", None, None, None, "served phi_test"),
-    ],
-)
-def test_missing_served_count_shape_fails_loudly(
-    dist,
-    r_test,
-    gate_blend_test,
-    phi_test,
-    message,
-):
-    with pytest.raises(ValueError, match=message):
-        _stage_count_shape(
-            dist,
-            r_test=r_test,
-            gate_blend_test=gate_blend_test,
-            phi_test=phi_test,
-        )
+    ]:
+        with pytest.raises(ValueError, match=message):
+            _stage_count_shape(
+                dist, r_test=r_test, gate_blend_test=gate_blend_test, phi_test=phi_test
+            )
 
 
 def test_metrics_count_a_tie_as_half_in_the_means_and_no_row_in_the_hit_or_miss_stats():

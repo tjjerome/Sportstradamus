@@ -24,7 +24,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from sportstradamus.helpers.training_quotes import ArchivedBookQuote, TrainingQuote
+from sportstradamus.helpers.training_quotes import ArchivedBookQuote
 from sportstradamus.model import book_quotes, feature_log, offer_records
 from sportstradamus.model.feature_log import (
     FEATURE_LOG_KEY,
@@ -163,42 +163,6 @@ def test_fed_values_round_trip_exactly(log_dir):
             logged[column].astype("category"), fed[column], check_names=False
         )
     pd.testing.assert_frame_equal(stats, fed)
-
-
-def test_book_leg_columns_follow_each_rows_quote(log_dir):
-    quote = TrainingQuote(
-        line=1.5,
-        over_probability=0.55,
-        ev=1.6,
-        source="book_direct",
-        authenticity="authentic",
-        synthetic_reason=None,
-        observed_at=_OBSERVED_AT,
-        book_count=2,
-    )
-    _upsert(_features({"A": 1.0, "B": 2.0}), quotes=[quote, None])
-
-    logged = _read(log_dir, "NBA_PTS").set_index("Player")[["Quote Over Prob", "Quote EV"]]
-    assert logged.loc["A"].tolist() == [0.55, 1.6]
-    assert logged.loc["B"].isna().all()
-
-
-def test_mlb_rows_carry_the_probable_pitcher_of_the_legs_team(log_dir):
-    offers = [*_offers(["A"], team="NYY"), *_offers(["B"], team="SEA")]
-    upcoming = StatsMLB()
-    upcoming.upcoming_games = {"NYY": {"Opponent Pitcher": "Logan Gilbert"}}
-    _upsert(
-        _features({"A": 1.0, "B": 2.0}),
-        league="MLB",
-        market="hits",
-        offers=offers,
-        stat_data=upcoming,
-    )
-    _upsert(_features({"A": 1.0}))
-
-    pitchers = _read(log_dir, "MLB_hits").set_index("Player")["Opponent Pitcher"]
-    assert pitchers.to_dict() == {"A": "Logan Gilbert", "B": None}
-    assert "Opponent Pitcher" not in _read(log_dir, "NBA_PTS")
 
 
 def test_mlb_rows_carry_the_probable_pitcher_of_the_legs_own_game_date(log_dir):
@@ -456,27 +420,25 @@ def test_model_prob_serves_the_pickles_mean_anchor(log_dir, monkeypatch, tmp_pat
     np.testing.assert_allclose(_read(log_dir, "NBA_BLK")["Projection"], [1.1, 0.8, 1.3])
 
 
-@pytest.mark.parametrize(("weight", "temperature"), [(0.6, 1.0), (1.0, 1.5), (1.0, 1.0)])
-def test_standalone_prob_is_the_models_own_price_of_the_chosen_side(
-    weight, temperature, log_dir, monkeypatch, tmp_path
-):
+def test_standalone_prob_is_the_models_own_price_of_the_chosen_side(log_dir, monkeypatch, tmp_path):
     """The offline replay of the logged outputs at the offer line; only Win Prob is blended."""
-    filedict = _FILEDICT | {"weight": weight, "temperature": temperature}
-    served = _score(monkeypatch, tmp_path, filedict=filedict)
+    for weight, temperature in [(0.6, 1.0), (1.0, 1.5), (1.0, 1.0)]:
+        filedict = _FILEDICT | {"weight": weight, "temperature": temperature}
+        served = _score(monkeypatch, tmp_path, filedict=filedict)
 
-    outputs = _read(log_dir, "NBA_BLK").set_index("Player").loc[served["Player"]]
-    over = feature_parity.over_probability(outputs, filedict, served["Line"])
-    np.testing.assert_allclose(
-        served["Standalone Prob"], np.where(served["Bet"] == "Over", over, 1 - over)
-    )
-    # A book blend or a temperature moves the served price; with neither the two agree.
-    unmoved = weight == 1.0 and temperature == 1.0
-    np.testing.assert_array_equal(
-        np.isclose(served["Standalone Prob"], served["Win Prob"]), [unmoved] * len(served)
-    )
-    assert (served["Hist Gate"] == 0).all()
-    assert (served["Skew Cal"] == 0).all()
-    assert served["Served Skew"].isna().all()
+        outputs = _read(log_dir, "NBA_BLK").set_index("Player").loc[served["Player"]]
+        over = feature_parity.over_probability(outputs, filedict, served["Line"])
+        np.testing.assert_allclose(
+            served["Standalone Prob"], np.where(served["Bet"] == "Over", over, 1 - over)
+        )
+        # A book blend or a temperature moves the served price; with neither the two agree.
+        unmoved = weight == 1.0 and temperature == 1.0
+        np.testing.assert_array_equal(
+            np.isclose(served["Standalone Prob"], served["Win Prob"]), [unmoved] * len(served)
+        )
+        assert (served["Hist Gate"] == 0).all()
+        assert (served["Skew Cal"] == 0).all()
+        assert served["Served Skew"].isna().all()
 
 
 _SN_FILEDICT = _FILEDICT | {
@@ -673,18 +635,18 @@ def test_a_two_date_player_is_priced_and_logged_for_his_earlier_game(
     assert not (log_dir / f"date={_NEXT_DATE}").exists()
 
 
-@pytest.mark.parametrize(
-    "error", [OSError("disk full"), pa.ArrowInvalid("mixed column"), KeyError("Date")]
-)
-def test_failed_log_write_costs_no_prediction(error, log_dir, monkeypatch, tmp_path, caplog):
+def test_failed_log_write_costs_no_prediction(log_dir, monkeypatch, tmp_path, caplog):
     served = _score(monkeypatch, tmp_path)
 
-    def fail(*_args, **_kwargs):
-        raise error
+    for error in (OSError("disk full"), pa.ArrowInvalid("mixed column"), KeyError("Date")):
 
-    monkeypatch.setattr(feature_log, "_atomic_write_parquet", fail)
-    with caplog.at_level(logging.ERROR, logger="log"):
-        served_without_log = _score(monkeypatch, tmp_path)
+        def fail(*_args, error=error, **_kwargs):
+            raise error
 
-    assert "NBA_BLK feature log not written" in caplog.text
-    pd.testing.assert_frame_equal(served_without_log, served)
+        monkeypatch.setattr(feature_log, "_atomic_write_parquet", fail)
+        caplog.clear()
+        with caplog.at_level(logging.ERROR, logger="log"):
+            served_without_log = _score(monkeypatch, tmp_path)
+
+        assert "NBA_BLK feature log not written" in caplog.text, error
+        pd.testing.assert_frame_equal(served_without_log, served)

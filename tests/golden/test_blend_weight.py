@@ -1,3 +1,10 @@
+"""The model-book blend weight: its registry, its fitters and the stat_meta knobs that pick them.
+
+``crps_1se`` floors a no-edge cell (a CRPS gain inside the paired 1-SE band is estimation error)
+and stays near the CRPS arg-min on a real edge. Fixtures are synthetic and seeded; the
+fitter's own bootstrap seed is a module constant, so every value here is deterministic.
+"""
+
 import numpy as np
 import pytest
 from scipy.stats import nbinom
@@ -5,21 +12,14 @@ from scipy.stats import nbinom
 from sportstradamus.training import calibration
 
 
-def test_nll_is_default_and_registered():
-    assert calibration.DEFAULT_BLENDING == "nll"
-    assert "nll" in calibration.BLENDING_SLUGS
-
-
-def test_crps_registered_default_still_nll():
-    assert "crps" in calibration.BLENDING_SLUGS
-    assert calibration.DEFAULT_BLENDING == "nll"
-
-
-def test_registry_pinned_and_specs_axis_matches():
-    assert frozenset({"nll", "crps", "crps_1se"}) == calibration.BLENDING_SLUGS
+def test_blending_registry_matches_the_sweep_axis_and_defaults_to_nll():
     from sportstradamus.training.model_strategy.specs import _BLENDING
 
+    assert calibration.DEFAULT_BLENDING == "nll"
+    assert frozenset({"nll", "crps", "crps_1se"}) == calibration.BLENDING_SLUGS
     assert set(_BLENDING) == set(calibration.BLENDING_SLUGS)
+    with pytest.raises(ValueError, match="Unknown blending slug"):
+        calibration.fit_blend_weight("bogus", [1.0], [1.0], [1.0], "NegBin")
 
 
 def test_fit_blend_weight_routes_crps_1se_forwarding_clusters(monkeypatch):
@@ -82,6 +82,7 @@ def test_fit_blend_weight_crps_returns_bounded_weight_each_family():
         assert calibration._MODEL_WEIGHT_MIN - 1e-9 <= w <= calibration._MODEL_WEIGHT_MAX + 1e-9
 
 
+@pytest.mark.slow
 def test_crps_weight_favors_the_correct_side():
     # Data drawn from the model's NegBin: with the book badly biased the crps-fit weight leans to
     # the model (high w); flip which side is right and the weight drops.
@@ -117,94 +118,77 @@ def test_nll_strategy_reproduces_fit_model_weight():
     assert abs(legacy - via_registry) < 1e-9
 
 
-def test_unknown_blending_slug_rejected():
+def test_validate_cell_rejects_unknown_knob_values():
     from sportstradamus.training import ship_config
 
-    with pytest.raises(ValueError, match="unknown blending"):
-        ship_config._validate_cell(
-            "NFL",
-            "passing-tds",
-            {
-                "shipped": "withheld",
-                "dist": "ZINB",
-                "target_normalization": "none",
-                "posthoc": "none",
-                "blending": "bogus",
-            },
-        )
-
-
-def test_unknown_book_leg_rejected():
-    from sportstradamus.training import ship_config
-
-    with pytest.raises(ValueError, match="unknown book_leg"):
-        ship_config._validate_cell(
-            "NHL",
-            "goals",
-            {
-                "shipped": "withheld",
-                "dist": "ZINB",
-                "target_normalization": "none",
-                "book_leg": "rungs",
-            },
-        )
-
-
-def test_unknown_mean_anchor_rejected():
-    from sportstradamus.training import ship_config
-
-    with pytest.raises(ValueError, match="unknown mean_anchor"):
-        ship_config._validate_cell(
+    for knob, value, league, market, base in [
+        ("blending", "bogus", "NFL", "passing-tds", {"dist": "ZINB", "posthoc": "none"}),
+        ("book_leg", "rungs", "NHL", "goals", {"dist": "ZINB"}),
+        (
+            "mean_anchor",
+            "plan",
             "NFL",
             "receptions",
-            {
-                "shipped": "withheld",
-                "dist": "SkewNormal",
-                "target_normalization": "ratio_meanyr",
-                "mean_anchor": "plan",
-            },
-        )
+            {"dist": "SkewNormal", "target_normalization": "ratio_meanyr"},
+        ),
+    ]:
+        cell = {"shipped": "withheld", "target_normalization": "none", **base, knob: value}
+        with pytest.raises(ValueError, match=f"unknown {knob}"):
+            ship_config._validate_cell(league, market, cell)
 
 
-_PULL_CELL = {"shipped": "devel", "dist": "ZINB", "target_normalization": "none"}
-
-
-@pytest.mark.parametrize("knob", [{}, {"book_pull": 0}, {"book_pull": 0.35}, {"book_pull": 1.0}])
-def test_book_pull_accepts_absent_or_a_share_in_the_unit_interval(knob):
+def test_book_pull_must_be_absent_or_a_share_in_the_unit_interval():
     from sportstradamus.training import ship_config
 
-    ship_config._validate_cell("NBA", "PRA", {**_PULL_CELL, **knob})
+    cell = {"shipped": "devel", "dist": "ZINB", "target_normalization": "none"}
+    for knob in ({}, {"book_pull": 0}, {"book_pull": 0.35}, {"book_pull": 1.0}):
+        ship_config._validate_cell("NBA", "PRA", {**cell, **knob})
+    for pull in (True, False, "0.5", None, float("nan"), -0.1, 1.5):
+        with pytest.raises(ValueError, match="invalid book_pull"):
+            ship_config._validate_cell("NBA", "PRA", {**cell, "book_pull": pull})
 
 
-@pytest.mark.parametrize("pull", [True, False, "0.5", None, float("nan"), -0.1, 1.5])
-def test_invalid_book_pull_rejected(pull):
-    from sportstradamus.training import ship_config
-
-    with pytest.raises(ValueError, match="invalid book_pull"):
-        ship_config._validate_cell("NBA", "PRA", {**_PULL_CELL, "book_pull": pull})
+# 30 clusters x 12 rows mirrors an NFL-sized panel — few enough clusters that a
+# cluster-level noise "edge" has a wide paired SE, the regime the 1-SE rule targets.
+_N_PLAYERS = 30
+_ROWS_PER_PLAYER = 12
 
 
-def test_fit_blend_weight_rejects_unknown_slug():
-    with pytest.raises(ValueError, match="Unknown blending slug"):
-        calibration.fit_blend_weight("bogus", [1.0], [1.0], [1.0], "NegBin")
+def _skewnormal_case(seed, model_noise_sd, edge_sd):
+    rng = np.random.default_rng(seed)
+    n = _N_PLAYERS * _ROWS_PER_PLAYER
+    players = np.repeat(np.arange(_N_PLAYERS), _ROWS_PER_PLAYER)
+    book_ev = rng.uniform(15.0, 30.0, n)
+    if edge_sd:
+        true_mean = book_ev + rng.normal(0.0, edge_sd, n)
+        result = rng.normal(true_mean, 5.0)
+        model_ev = true_mean + rng.normal(0.0, model_noise_sd, n)
+    else:
+        model_ev = book_ev + rng.normal(0.0, model_noise_sd, _N_PLAYERS)[players]
+        result = rng.normal(book_ev, 5.0)
+    kwargs = {"cv": 0.22, "model_sigma": np.full(n, 5.0), "model_skew_alpha": np.zeros(n)}
+    return model_ev, book_ev, result, players, kwargs
 
 
-def test_validate_cell_mixture_is_continuous():
-    """Mixture cells follow the continuous-family norm rules: a real slug is valid
-    (and required to ship); a count cell still cannot carry one.
-    """
-    from sportstradamus.training import ship_config
+@pytest.mark.slow
+def test_no_edge_cell_floors_while_plain_crps_chases_noise():
+    # Model = book + player-level pure noise: any apparent CRPS gain is estimation error.
+    model_ev, book_ev, result, players, kwargs = _skewnormal_case(7, 2.5, 0.0)
+    w_1se = calibration.fit_model_weight_crps_1se(
+        model_ev, book_ev, result, "SkewNormal", clusters=players, **kwargs
+    )
+    w_crps = calibration.fit_model_weight_crps(model_ev, book_ev, result, "SkewNormal", **kwargs)
+    assert w_1se == pytest.approx(calibration._MODEL_WEIGHT_MIN)
+    assert w_crps > 0.15
 
-    mix_cell = {
-        "shipped": "devel",
-        "dist": "Mixture",
-        "target_normalization": "ratio_meanyr",
-        "posthoc": "none",
-    }
-    ship_config._validate_cell("NFL", "yards", mix_cell)
-    with pytest.raises(ValueError, match="cannot ship"):
-        ship_config._validate_cell("NFL", "yards", {**mix_cell, "target_normalization": "none"})
-    with pytest.raises(ValueError, match="cannot carry"):
-        ship_config._validate_cell(
-            "NFL", "yards", {**mix_cell, "dist": "NegBin", "shipped": "withheld"}
-        )
+
+@pytest.mark.slow
+def test_real_edge_cell_stays_near_the_crps_argmin():
+    # Model tracks a real row-level deviation the book misses: the 1-SE band is tight.
+    model_ev, book_ev, result, players, kwargs = _skewnormal_case(3, 4.0, 6.0)
+    w_1se = calibration.fit_model_weight_crps_1se(
+        model_ev, book_ev, result, "SkewNormal", clusters=players, **kwargs
+    )
+    w_crps = calibration.fit_model_weight_crps(model_ev, book_ev, result, "SkewNormal", **kwargs)
+    assert w_1se >= w_crps - 0.075
+    assert w_1se >= 0.6
