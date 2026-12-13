@@ -4,6 +4,8 @@
 # Setup: `poetry install && poetry run pre-commit install --hook-type pre-commit --hook-type pre-push`
 # Run on the whole tree: `poetry run pre-commit run --all-files`
 
+# The pre-commit-hooks manifest lists its own stages, so default_stages misses
+# them; the three that also claim pre-push are pinned below.
 default_stages: [pre-commit]
 
 repos:
@@ -11,12 +13,15 @@ repos:
     rev: v4.6.0
     hooks:
       - id: end-of-file-fixer
+        stages: [pre-commit]
       - id: trailing-whitespace
+        stages: [pre-commit]
       - id: check-yaml
       - id: check-toml
       - id: check-merge-conflict
       - id: check-added-large-files
         args: ["--maxkb=1024"]
+        stages: [pre-commit]
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.15.8    # keep == pyproject ruff pin
