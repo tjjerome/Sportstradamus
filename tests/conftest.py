@@ -21,3 +21,15 @@ def blank_consensus(monkeypatch) -> None:
     monkeypatch.setattr(
         book_consensus, "tables", lambda: collections.defaultdict(lambda: BLANK_CONSENSUS)
     )
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Mark ``tests/integration/`` and ``tests/diagnostics/`` by directory.
+
+    A file there that forgot its ``pytestmark`` would otherwise run in no gate: the default
+    run skips the marker and the marker run never selects it.
+    """
+    for item in items:
+        for suite in ("integration", "diagnostics"):
+            if suite in item.path.parts:
+                item.add_marker(suite)

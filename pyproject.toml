@@ -93,6 +93,7 @@ pylint = "^3.2"          # duplicate-code detector only; see [tool.pylint.*]
 # the venv onto a release wanting a revision ~/.cache/ms-playwright does not hold ->
 # a silent 280 MB re-download. Bumping this line means running `playwright install`.
 playwright = "1.62.0"
+pytest-cov = "^7.1.0"
 
 
 [[tool.poetry.source]]
@@ -245,10 +246,10 @@ testpaths = ["tests"]
 markers = [
     "integration: end-to-end pipeline test (confer -> meditate -> prophecize) on cached fixtures. Skipped by default; opt in with `pytest -m integration`.",
     "diagnostics: dev-only tooling tests (research scripts + model-strategy sweep/confirm orchestration) that never ship to production. Slow. Skipped by default; opt in with `pytest -m diagnostics`.",
+    "slow: a test over ~1 s. Skipped by the default run; `scripts/check.sh --full` and CI run it with `pytest -m slow`.",
 ]
-# Default runs skip the integration + diagnostics suites and parallelize via
-# pytest-xdist (`-n auto`). CI's `pytest tests/golden/` is unaffected by the marker
-# filter (golden tests are unmarked) and now runs across all cores.
-# The integration suite is NOT xdist-safe — its autouse preserve_data_files fixture
-# mutates a shared config/stat_meta.json — so run it serially: `pytest -m integration -n0`.
-addopts = "-m 'not integration and not diagnostics' -n auto"
+# The default run is the fast gate (scripts/check.sh): every test outside these three
+# markers, across all cores. tests/conftest.py marks integration/ and diagnostics/ by
+# directory. The integration suite rewrites shared config files, so it runs serially:
+# `pytest -m integration -n0`.
+addopts = "-m 'not integration and not diagnostics and not slow' -n auto --durations=5"

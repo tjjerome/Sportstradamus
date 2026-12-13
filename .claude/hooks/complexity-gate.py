@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude Code PostToolUse gate: block edits that introduce or worsen
+"""Claude Code PostToolUse hook and pre-commit gate: block edits that introduce or worsen
 over-threshold function complexity, length, or nesting.
 
 Design — a ratchet that only tightens:
@@ -281,8 +281,7 @@ CHECKS = (
 )
 
 
-def main():
-    path = read_stdin_path()
+def check(path):
     if not path or not path.endswith(".py"):
         return 0
 
@@ -395,6 +394,13 @@ def main():
         "`# style: allow-<check>` if irreducible.\n"
     )
     return 2
+
+
+def main():
+    # pre-commit passes staged paths on argv (it stashes unstaged edits, so the
+    # worktree-vs-HEAD diff is the staged diff); the Claude hook sends JSON on stdin.
+    paths = sys.argv[1:] or [read_stdin_path()]
+    return max(check(p) for p in paths)
 
 
 if __name__ == "__main__":

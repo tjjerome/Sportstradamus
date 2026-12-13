@@ -12,6 +12,7 @@ plain one-line changelog entry, or an edit without that smell exits 0 silently.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 
@@ -47,7 +48,8 @@ def main() -> int:
     payload = json.load(sys.stdin)
     tool_input = payload.get("tool_input", {})
     path = tool_input.get("file_path", "")
-    if not path.endswith(".md"):
+    # Plan files and memory notes live outside the repo and are not living docs.
+    if not path.endswith(".md") or not path.startswith(os.environ.get("CLAUDE_PROJECT_DIR", "")):
         return 0
     why = reasons(added_text(tool_input))
     if not why:
