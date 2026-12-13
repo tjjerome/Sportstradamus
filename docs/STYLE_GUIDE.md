@@ -1,582 +1,334 @@
 # Sportstradamus Style Guide
 
-This guide is the single source of truth for code style in this repository.
-Read it once and apply its rules without rederiving them. Cite sections by
-number (`§N`) in commits, comments, and review notes. Keep it short; update it
-when conventions change.
+Code conventions for this repository. Cite sections by number (`§N`) in commits, comments and
+review notes. `AGENTS.md` carries the short rules every contributor follows; this guide is the
+detail behind them, read when a task needs it.
 
-**The thesis.** This is a solo-maintained numeric Python project, and these
-conventions bind every contributor, human or automated. The dominant failure
-mode is not wrong code — the tests catch that — it is *too much* code:
-wrappers that forward a call, fallbacks for cases that can't happen, comments
-that narrate the obvious, abstractions built for a future that never comes.
-Every line is a line one person has to read and maintain later. So the default
-posture of this guide is **less code, written for a human to understand months
-from now.** When a rule here and a textbook habit disagree, the rule here wins.
+**The thesis.** In a solo-maintained numeric Python project the dominant failure is not wrong
+code (the tests catch that) but *too much* code: wrappers that forward a call, fallbacks for
+cases that can't happen, comments that narrate, abstractions for a future that never comes. The
+default is **less code, written for a human reading it months from now.** When this guide and a
+textbook habit disagree, this guide wins.
 
 ---
 
 ## 1. Precedence
 
-When rules collide, higher-priority sources win:
-
 1. `AGENTS.md` — project rules for every contributor, human or agent.
-2. This style guide — code conventions.
+2. This guide — code conventions.
 3. `ruff` / `mypy` configuration in `pyproject.toml` — mechanical enforcement.
-4. The Python defaults (PEP 8, PEP 257, PEP 484, PEP 20).
+4. Python defaults (PEP 8, 257, 484, 20).
 
-If this guide disagrees with `AGENTS.md`, `AGENTS.md` wins. If it disagrees
-with `ruff`, fix whichever is wrong and make them agree — don't paper over the
-gap with a blanket `# noqa`.
+If this guide disagrees with `ruff`, fix whichever is wrong; don't paper over the gap with a
+blanket `# noqa`.
 
 ---
 
 ## 2. Core Principles
 
-These set the default posture for every change. Later sections give the
-mechanics; this section is the spirit.
-
-1. **Preserve behavior unless the task explicitly requests a behavior change.**
-   A refactor that changes an output, a key, or a metric is not a refactor.
-2. **Prefer clarity over micro-optimization.** Readability is the long-running
-   cost driver in this codebase, not CPU cycles.
-3. **Make data flow and assumptions explicit.** For a multi-step
-   transformation, name the intermediate that represents a real step so the
-   next step is reviewable without re-deriving it. This is *not* license to
-   alias every single-use expression to a `result` / `data` temp (§10) — name
-   steps, not echoes.
-4. **Keep numerically or logically sensitive areas stable and well
-   documented.** Model training, calibration, EV blending, distribution
-   fusion, and the Archive schema are this category — they get the extra
-   docstring fields in §7 and the "stop and flag the risk" treatment in §18.9.
-5. **Add tests before or alongside structural refactors.** Characterization
-   tests first, then the seam, then the next seam (§15).
-6. **Prefer the simplest correct implementation over architectural
-   cleverness (YAGNI / KISS).** Build for the task in front of you, not a
-   hypothetical future one. Three similar lines beat a premature abstraction;
-   extract on the *third* concrete reuse, not the first (rule of three — see
-   also §18.18).
-7. **Do not add hidden control logic** — fallbacks, retries, line searches,
-   damping, secondary loops — unless explicitly requested. Silent fallbacks
-   are how training reports start lying.
-8. **Keep top-level orchestrators flat and readable.** The CLI entry points
-   (`meditate`, `prophecize`, `confer`, `reflect`) should read like a numbered
-   list of named workflow steps. The orchestrator *is* the workflow — don't
-   hide a core step behind indirection to shorten it, and don't dump the whole
-   workflow inline as one wall. Extract a step when it has its own internal
-   branching worth naming, not to change the call count (§10).
-9. **Reuse before you build.** Before writing a utility, grep `helpers/` and
-   the relevant package for one that already exists, and use it. Prefer the
-   standard library and our existing stack (`itertools`, `collections`,
-   `pathlib`, vectorized `pandas` / `numpy` / `polars`) over hand-rolled or
-   reinvented logic (§13). Duplicated logic is the largest measured source of
-   drift in AI-assisted code — find it twice, consolidate it; don't copy it a
-   third time. **Any parallelism must be justified:** per-league / per-grain
-   blocks that encode the *same* knowledge get consolidated (base method, shared
-   helper, or a store parameterized by the differing values); a block stays
-   parallel only when it is the same shape over genuinely different knowledge
-   *and* consolidating would force a banned pure-forwarder (§2.10), in which case
-   it carries an explicit `# pylint: disable=duplicate-code` pragma plus a
-   one-line rationale. The blocking duplicate-code gate
-   (pylint R0801 at `min-similarity-lines = 6`, in `scripts/check.sh --full`)
-   tolerates only pragma-justified clones.
-10. **Prefer deep functions and modules over shallow ones.** A function earns
-    its existence by hiding real complexity behind a simple interface, not by
-    forwarding a call under a new name. A coherent forty-line function that
-    does one thing beats six seven-line fragments you must read together to
-    follow one thought. Fewer, deeper units; shallower call stacks (§10, §12).
+1. **Preserve behavior unless the task asks to change it.** A refactor that changes an output,
+   a key or a metric is not a refactor.
+2. **Clarity over micro-optimization.** Readability is the long-running cost here, not CPU.
+3. **Make data flow explicit.** Name an intermediate that is a real step, so the next step is
+   reviewable; don't alias single-use expressions to `result` temps (§10).
+4. **Keep numerically sensitive areas stable and documented.** Training, calibration, EV
+   blending, distribution fusion and the Archive schema get the extra docstring fields (§7)
+   and the stop-and-flag treatment (§18.9).
+5. **Test before structural refactors.** Characterization pins first, then the seam (§15).
+6. **Simplest correct implementation (YAGNI / KISS).** Three similar lines beat a premature
+   abstraction; extract on the third concrete reuse (rule of three, §18.18).
+7. **No hidden control logic** — fallbacks, retries, line searches, damping, secondary loops —
+   unless asked. Silent fallbacks are how training reports start lying.
+8. **Flat orchestrators.** `meditate`, `prophecize`, `confer`, `reflect` read like a numbered
+   list of named steps. Don't hide a core step behind indirection or dump the workflow inline as
+   one wall; extract a step when it has branching worth naming (§10).
+9. **Reuse before you build.** Grep `helpers/` and the package first; prefer stdlib and the
+   existing stack (`itertools`, `collections`, `pathlib`, vectorized pandas / numpy / polars)
+   (§13). Same logic twice: consolidate. **Parallelism must be justified:** per-league blocks
+   encoding the *same* knowledge are consolidated (base method, shared helper, or a store keyed
+   by the differing values); one stays parallel only when it is the same shape over different
+   knowledge *and* merging would force a banned pure forwarder (§2.10), and then it carries
+   `# pylint: disable=duplicate-code` with a one-line reason. The duplicate-code gate (pylint
+   R0801, `min-similarity-lines = 6`, in `scripts/check.sh --full`) tolerates nothing else.
+10. **Deep functions and modules over shallow ones.** A function earns its existence by hiding
+    real complexity behind a simple interface. A coherent forty-line function beats six
+    seven-line fragments read together to follow one thought (§10, §12).
 
 ---
 
 ## 3. Standards We Adopt
 
-We pull deliberately from these, cited rather than copied:
-
-- **PEP 8** — layout, whitespace, naming. Enforced via `ruff`.
-- **PEP 257** — docstring conventions. Enforced via `ruff` (`D` rules).
-- **PEP 484 / 604** — type hints. Advisory `mypy`; annotations required on
-  public APIs (§8).
-- **PEP 20 (Zen of Python)** — readability counts; flat beats nested; explicit
-  beats implicit; errors should never pass silently; there should be one
-  obvious way to do it.
-- **A Philosophy of Software Design (Ousterhout)** — deep modules, complexity
-  is incremental, comments capture the intent the code cannot. This is the
-  primary design reference for the project. **Where APOSD and Clean Code
-  conflict — function size, how aggressively to decompose, the value of
-  comments — APOSD wins.**
-- **Google Python Style Guide** — docstring *format* only (Args/Returns/Raises
-  blocks). Renders well in both source and Sphinx.
-- **Refactoring (Fowler)** — named techniques: Extract Function, Extract
-  Module, Introduce Parameter Object, Replace Conditional with Polymorphism.
-- **Clean Code (Martin)** — selectively: intention-revealing names, named
-  constants over magic numbers, no flag arguments. *Not adopted:* its
-  class-proliferation bias and its tiny-function dogma, both poor fits for
-  numeric Python — prefer Ousterhout's deep modules (§2.10, §10).
-- **The Pragmatic Programmer** — DRY as "one authoritative representation of
-  each piece of knowledge," tempered by the rule of three (§2.6).
+- **PEP 8 / 257** via `ruff` (`D` rules for docstrings); **PEP 484 / 604** type hints, advisory
+  `mypy` (§8); **PEP 20** — flat beats nested, explicit beats implicit, errors never pass
+  silently.
+- **A Philosophy of Software Design (Ousterhout)** — the primary design reference: deep modules,
+  comments carry the intent code cannot. Where it and Clean Code conflict (function size,
+  decomposition, comments), Ousterhout wins.
+- **Google Python Style** — docstring *format* only.
+- **Refactoring (Fowler)** — named techniques (Extract Function, Introduce Parameter Object…).
+- **Clean Code (Martin)** — selectively: intention-revealing names, named constants, no flag
+  arguments. Not its class proliferation or tiny-function dogma (§2.10).
+- **The Pragmatic Programmer** — DRY as one authoritative representation of each piece of
+  knowledge, tempered by the rule of three (§2.6).
 
 ---
 
 ## 4. Formatting
 
-- **Formatter:** `ruff format`. Run before committing; the PostToolUse hook and
-  pre-commit both enforce it (§19).
-- **Line length:** 100 characters.
-- **Quotes:** double, except to avoid escaping.
-- **Indentation:** 4 spaces. No tabs.
-- **Trailing commas:** on multi-line collections and signatures.
-- **Blank lines:** 2 between top-level definitions, 1 between methods, 0 inside
-  functions except to separate genuine logical sections (and if you find
-  yourself separating four of them, that's four helpers — §10).
-- **Match the file you are in.** When local convention in a tight block
-  disagrees with the above, follow the local convention for that block.
-  Internal consistency within a file beats your global preference; mixed style
-  within one file is itself a machine tell.
+- `ruff format`, 100-character lines, double quotes, 4-space indents, trailing commas on
+  multi-line collections and signatures.
+- Blank lines: 2 between top-level definitions, 1 between methods, none inside a function except
+  between genuine logical sections (four of those means four helpers, §10).
+- **Match the file you are in.** Consistency within a file beats your global preference.
 
 ---
 
 ## 5. Imports
 
-- Three groups separated by a blank line, each alphabetized: stdlib /
-  third-party / first-party (`sportstradamus.*`). `ruff`'s `I` ruleset sorts
-  this.
-- No wildcard imports.
-- Prefer module-qualified access (`import numpy as np`, then `np.array(...)`)
-  over importing many names, unless a name is used many times or is a type or
-  constant.
-- Relative imports inside a package are fine (`from .base import Stats`).
-- Imports go at the top of the module; no optional imports (a dependency is
-  either a core dep imported at the top or it isn't used). The one exception is
-  a deferred, function-local import to keep a heavy transitive dependency out of
-  a specific import path — e.g. the scoring stack (`prediction.scoring`) pulls
-  `torch`, kept out of the dashboard startup path via a function-local import in
-  `strategies/underdog_pickem.py:pool_load`. Comment why at the import. Don't scatter late imports to dodge a cycle — fix the cycle.
-- Remove an unused import in the same commit that orphans it. `ruff`'s `F401`
-  catches the obvious cases.
+- Three alphabetized groups — stdlib, third-party, `sportstradamus.*` — sorted by `ruff`'s `I`.
+  No wildcards. Prefer module-qualified access (`np.array`) unless a name is used often or is a
+  type or constant. Relative imports inside a package are fine.
+- Imports go at the top; no optional imports. The one exception is a function-local import that
+  keeps a heavy dependency off a specific path (e.g. `torch` off dashboard startup in
+  `strategies/underdog_pickem.py:pool_load`), with a comment saying why. Fix cycles; don't
+  dodge them with late imports.
+- Remove an import in the commit that orphans it (`F401`).
 
 ---
 
 ## 6. Naming
 
-- Modules and packages: `snake_case`. Classes and type aliases: `PascalCase`.
-  Functions, methods, variables: `snake_case`. Module-level constants:
-  `UPPER_SNAKE_CASE`. Private (module- or class-internal): leading underscore.
-- **Names reveal intent.** A reader landing in the middle of a function should
-  understand what each name means without scrolling. The name of a function
-  should let a caller skip reading its body.
-- **Ban placeholder names that reveal nothing:** `data`, `result`, `info`,
-  `val`, `tmp`, `obj`, `item` (outside a tight comprehension), `helper`,
-  `process`, `handle`, `do_work`, `manager`, `util`. If the best name you can
-  think of is generic, the thing usually does too much or you haven't decided
-  what it is — that's the signal to split or rethink, not to ship the vague
-  name.
-- Single-letter names only inside a short block where they mirror a cited math
-  formula (`mu`, `sigma`, `x`, `y`), with the formula named in a comment.
-  Never `l`, `O`, or `I` (confusable with digits).
-- Method names describe what the method does from the caller's view
-  (`get_training_matrix`), not how it works internally.
-- Avoid numbering-based names (`step1`, `phase_2`, `eq4`) unless they cite a
-  published equation or the user asked for them.
+- `snake_case` modules, functions, variables; `PascalCase` classes and type aliases;
+  `UPPER_SNAKE_CASE` constants; leading underscore for private.
+- **Names reveal intent**: a caller should be able to skip the body. Banned placeholders:
+  `data`, `result`, `info`, `val`, `tmp`, `obj`, `item` (outside a tight comprehension),
+  `helper`, `process`, `handle`, `do_work`, `manager`, `util`. A name you can only make generic
+  means the thing does too much or isn't decided yet.
+- Single letters only where they mirror a cited formula (`mu`, `sigma`), never `l`, `O`, `I`.
+- Methods are named from the caller's view (`get_training_matrix`). No `step1` / `phase_2`
+  unless citing a published equation.
 
 ---
 
 ## 7. Docstrings
 
-- **Every module** in `src/sportstradamus/` has a module-level docstring: one
-  line of purpose, then a paragraph on any non-obvious behavior. Scripts in
-  `src/sportstradamus/scripts/` are exempt.
-- **Every public function and class** (no leading `_`) has a docstring.
-- **Private helpers** (`_foo`) get a docstring only when the *why* is
-  non-obvious. A single-line helper does not need one.
-- **Never write a signature-echo docstring** — a summary that just restates the
-  function name and parameter names and adds nothing the signature already
-  says (PEP 257). If that is all you can write, write nothing (on a private
-  helper) or write the *why* (on a public one). A redundant docstring is the
-  same noise as a redundant comment (§9).
-- **Format:** Google-style sections, in order — one-line summary, optional
-  elaboration, `Args:`, `Returns:`, `Raises:`. Skip any section that does not
-  apply.
-
-For numerical, statistical, or distribution-facing functions (model training,
-calibration, EV blending, distribution fusion), also document:
-
-- the state-vector or data convention (column order, key names, shapes);
-- units for inputs and outputs (probabilities, log-odds, dollars, EV cents);
-- any numerical assumption or sensitivity (zero-inflation regime, clip ranges,
-  shape ceilings).
-
-```python
-def blend_loc(model_loc, book_loc, model_weight, dist):
-    """Fuse a model-predicted location with a bookmaker-implied location.
-
-    Uses a logarithmic opinion pool for count distributions (NegBin) and a
-    precision-weighted blend for continuous distributions (Gamma, SkewNormal).
-    See `helpers/distributions.py` for the mathematical justification.
-
-    Args:
-        model_loc: Location parameter predicted by the LightGBMLSS model.
-        book_loc: Location parameter implied by the bookmaker line.
-        model_weight: Blend weight in [0.05, 0.9]. 0 = fully bookmaker,
-            1 = fully model.
-        dist: One of "NegBin", "Gamma", "SkewNormal". Raises ValueError
-            otherwise.
-
-    Returns:
-        The fused location parameter, same shape as `model_loc`.
-
-    Raises:
-        ValueError: If `dist` is not a supported distribution name.
-    """
-```
-
-- Reference domain terms in docstrings so readers can look them up in the
-  glossary (§17) instead of grepping.
-- Math in docstrings: plain ASCII or Unicode operators. LaTeX is overkill.
+- Every module in `src/sportstradamus/` (scripts exempt) opens with a docstring: one line of
+  purpose, then any non-obvious behavior. Every public function and class has one; a private
+  helper only when the *why* is non-obvious.
+- **No signature-echo docstrings** that restate the name and parameters (PEP 257). Write the why
+  or nothing.
+- Google sections in order — summary, elaboration, `Args:`, `Returns:`, `Raises:` — skipping any
+  that don't apply.
+- Numerical, statistical and distribution functions also state the data convention (column
+  order, keys, shapes), units (probabilities, log-odds, dollars) and numerical assumptions
+  (zero-inflation regime, clip ranges, shape ceilings).
+- Use glossary terms (§17); math in plain ASCII or Unicode, not LaTeX.
 
 ---
 
 ## 8. Type Hints
 
-- **Required** on every public function and method signature, including the
-  return type.
-- **Required** on any internal function whose argument or return shape isn't
-  obvious from a one-line read. When you hesitate, annotate.
-- **Not** on tiny private helpers (`_clamp(x)`) or trivially typed locals. An
-  annotation on `count: int = 0` is noise the checker already infers — leaving
-  it on every local is a machine tell. Annotate boundaries, not the obvious.
-- Prefer PEP 604 unions (`str | None`) over `Optional[str]` on 3.11+.
-- Where a `dict` or `list` has a stable shape, promote it to a `TypedDict`,
-  `dataclass`, or `NamedTuple`. **Avoid `Any`** — it's a hole in the type
-  system, not a type. Opaque `dict[str, Any]` is a last resort and must be
-  called out in a comment that says why the shape can't be modeled.
-- Don't build elaborate generic types where a concrete type reads fine.
-- `mypy` runs advisory in CI (`follow_imports = silent`); it checks the subset
-  we annotate without demanding wall-to-wall coverage.
+- Required on public signatures, return included, and on internal functions whose shapes aren't
+  obvious at a glance. Not on tiny private helpers or obvious locals (`count: int = 0` is noise).
+- PEP 604 unions (`str | None`). A `dict` or `list` with a stable shape becomes a `TypedDict`,
+  `dataclass` or `NamedTuple`. **Avoid `Any`**; an opaque `dict[str, Any]` needs a comment
+  saying why the shape can't be modeled. No elaborate generics where a concrete type reads fine.
+- `mypy` runs advisory in CI (`follow_imports = silent`).
 
 ---
 
 ## 9. Comments
 
-Over-commenting is the single most common tell of machine-written code and the
-fastest way to make a file tiring to read. The bar is high.
+Over-commenting is the most common tell of machine-written code.
 
-- **Explain *why*, never *what*.** Well-named code already says what it does.
-- **Good triggers for a comment:** a hidden constraint, an invariant, a
-  workaround for a specific bug, a non-obvious reason for a value, a numerical
-  heuristic, a domain or physical assumption, a sequencing dependency between
-  two lines that otherwise look independent.
-- **Delete narration.** No comment that restates the line under it
-  (`# increment counter` over `i += 1`, `# loop over offers` over the `for`).
-- **No decorative banners** or section-divider comments inside a function
-  body. A run of them means the function has multiple purposes — promote each
-  section to a named helper (§10), don't label it in place.
-- **No `# Note:` / `# Important:` spam** on lines that carry no real gotcha,
-  and **no emoji** in comments, code, or commit messages.
-- **No anonymous `# TODO`.** Every TODO carries a name, date, or issue
-  reference; an anonymous one decays into a permanent lie.
-- **No commented-out code.** Delete it; `git log` is the history (§12).
-- **No stray debug output.** Remove `print()`-debugging before committing; use
-  the project logger at the right level for anything that should persist, and
-  don't scatter log lines through hot numeric paths.
+- **Why, never what.** Comment a hidden constraint, invariant, bug workaround, non-obvious value,
+  numerical heuristic, domain assumption, or a sequencing dependency between lines that look
+  independent.
+- No narration (`# loop over offers`), no section banners inside a function (promote the section
+  to a helper, §10), no `# Note:` / `# Important:` without a real gotcha, no emoji anywhere.
+- Every `# TODO` carries a name, date or issue. No commented-out code (§12). No stray `print`
+  debugging; use the logger, and not in hot numeric paths.
 
-**Magic numbers.** A numeric literal is "magic" if it encodes a policy decision
-— a threshold, rate, cap, page size, or Kelly fraction. Promote those to a
-module-level constant with a one-line comment naming the decision:
+**Magic numbers.** A literal that encodes a policy — threshold, rate, cap, page size, Kelly
+fraction — becomes a module-level constant with a one-line comment naming the decision:
 
 ```python
 # Confidence cutoff — below this, filter picks as too uncertain to publish.
 MIN_CONFIDENCE: float = 0.54
 ```
 
-Bare math constants (`0.5`, `1`, `2 * math.pi`) do not need extraction.
+Bare math constants (`0.5`, `2 * math.pi`) stay inline.
 
 ---
 
 ## 10. Functions
 
-- **Target length:** ≤ 60 logical lines; hard suggestion ~120. An orchestrator
-  above ~200 logical lines is a mandatory refactor (§2.8).
-- **One clear purpose.** If the docstring summary needs an "and" ("loads data
-  *and* fits a model *and* writes the report"), that's three functions. Each
-  "and" is a missing helper.
-- **But don't over-fragment.** Splitting earns its keep only when it yields a
-  cleaner interface — a `_step_*` helper a reader can understand and test on
-  its own. Breaking a coherent block into tiny pieces that must be read
-  together to follow one thought makes the code *harder* to follow, not easier
-  (§2.10). Prefer fewer, deeper functions.
-- **A function must add value.** A body that forwards every argument unchanged
-  to one other call, or wraps a one-line expression already readable at the
-  call site, is a dead wrapper — inline it (§12, §18.7). No wrapper kept "for
-  compatibility" (§18.8). This includes the **build-and-invoke thunk** — a
-  function whose whole body builds a callable and immediately calls it
-  (`_build_cli()()`); a console-script entry point must name the command
-  object itself (`module:command`), never a `main()` that builds and runs it.
-- **Name intermediates that are steps, not echoes.** `total = sum(...)` then
-  using `total` twice is a step; `x = f(a)` then `return x` is an echo —
-  `return f(a)`.
-- **Use early returns and guard clauses** to validate parameters and shortcut
-  impossible states; they flatten nesting better than `else` ladders.
-- **Nesting > 4 levels of control flow is a refactor signal,** not a feature.
-  Keep cyclomatic complexity in single digits (~10 ceiling); flatten with
-  guards, early returns, or a lookup table.
-- **No boolean flag arguments** that switch behavior — prefer two functions, an
-  enum, or polymorphism.
-- **Default arguments are immutable.** Never `def f(x=[])`.
-- **Reach for the idiom.** Comprehensions over manual accumulation (but not
-  nested to the point of unreadability), `with` for every resource,
-  `enumerate` / `zip` over index arithmetic, `pathlib` over `os.path` string
-  munging, tuple unpacking over positional indexing. `for i in range(len(x))`
-  when you mean `for item in x` is a rewrite.
+- **Length:** aim ≤ 60 logical lines, ~120 at most; an orchestrator past ~200 is a mandatory
+  refactor (§2.8). The complexity gate enforces cyclomatic ≤ 10 (`# style: allow-complexity`
+  with a reason, up to 49), nesting ≤ 4, 200 lines.
+- **One purpose.** A summary that needs "and" is two functions. **But don't over-fragment:**
+  split only for a cleaner interface a reader can understand on its own (§2.10).
+- **A function must add value.** One that forwards its arguments to one call, or wraps an
+  expression already readable at the call site, is a dead wrapper: inline it (§12, §18.7). So is
+  a build-and-invoke thunk (`_build_cli()()`); a console-script entry point names the command
+  object itself (`module:command`).
+- **Name steps, not echoes.** `x = f(a); return x` is `return f(a)`.
+- Guard clauses and early returns over `else` ladders. No boolean flag arguments that switch
+  behavior. Defaults are immutable (never `def f(x=[])`).
+- **Reach for the idiom:** comprehensions (not nested past readability), `with` for resources,
+  `enumerate` / `zip` over index arithmetic, `pathlib` over `os.path`, unpacking over indexing.
 
 ---
 
 ## 11. Error Handling
 
-Python is **EAFP** — easier to ask forgiveness than permission. Try the
-operation and handle the exception; don't pre-check with LBYL conditions that
-are almost always true. A clean traceback that fails loud beats a swallowed
-error that fails quietly.
+Python is **EAFP**: try the operation and handle the exception rather than pre-check conditions
+that are almost always true. A loud traceback beats a quiet wrong answer.
 
-- **Validate at system boundaries** — HTTP responses, file I/O, user input,
-  external API payloads. Inside the package, trust your own types and
-  invariants; interior code does not re-validate what a boundary already
-  checked.
-- **Do not add error handling for scenarios that cannot happen.** No `try`
-  around code that won't raise, no `hasattr` / `getattr`-with-default to paper
-  over your own code, no redundant `None` checks on values your own call sites
-  guarantee. Defensive scaffolding for impossible states is pure machine bloat.
-- **Handle only real edge cases** — the inputs the task names and those that
-  demonstrably occur in our data. Don't pre-empt speculative inputs; ask first.
-- **Catch narrowly.** Catch the specific exception you can actually handle.
-  Never a bare `except:`. If you catch `Exception`, log it and either re-raise
-  or return a sentinel the caller is documented to check — never catch and
-  silently ignore.
-- **Raise specific built-in types** (`ValueError`, `KeyError`,
-  `FileNotFoundError`). Custom exceptions only when the caller needs to
-  distinguish them.
-- **Let loader failures at import raise.** A missing model or config should
-  stop the run, not degrade silently into a fallback that lies.
+- **Validate at system boundaries** (HTTP responses, file I/O, user input, external payloads).
+  Interior code trusts its own types and invariants.
+- **No handling for impossible cases**: no `try` around code that won't raise, no `hasattr` /
+  `getattr`-with-default over our own code, no `None` checks our call sites rule out. Handle the
+  edge cases the task names and our data shows; ask before handling speculative ones.
+- **Catch narrowly**, never a bare `except:`. Catching `Exception` means logging it and
+  re-raising or returning a documented sentinel — never swallowing it.
+- Raise specific built-ins (`ValueError`, `KeyError`); custom exceptions only when a caller must
+  tell them apart. A missing model or config at load raises; it never degrades into a fallback.
 
 ---
 
 ## 12. Dead Code
 
-- **Delete unused code in the commit that orphans it.** `git log` is the
-  history. This includes unused imports (`F401`) and unused locals or
-  parameters (`F841`).
-- **Don't comment code out** to "keep it around" — that's just dead code with
-  extra noise.
-- **Code that may return is still deleted.** Git is the archive:
-  `git log --diff-filter=D -- <path>` finds the commit that removed it. Don't
-  leave it commented in place.
-- **A dead wrapper layer is dead code.** A function that only forwards to one
-  other function with no added clarity, validation, or naming improvement gets
-  inlined (§10, §18.7).
-- **Orphan methods.** After removing a caller, grep for all call sites.
-  Delete a zero-caller method with the tests that only cover it, rather than
-  leaving it to the next refactor's surprise pile.
+- Delete unused code, imports (`F401`) and locals (`F841`) in the commit that orphans them. Code
+  that may return is still deleted: `git log --diff-filter=D -- <path>` finds it.
+- No commented-out code. A layer that only forwards is dead code (§10, §18.7).
+- **Orphans:** after removing a caller, grep every call site; delete a zero-caller method along
+  with the tests that cover only it.
 
 ---
 
 ## 13. Dependencies
 
-- **Don't add a dependency unless it pulls real weight.** A thirty-line helper
-  is cheaper to own than a new transitive tree.
-- **Don't reinvent it either.** Reimplementing what the stdlib or an installed
-  library already does well (`itertools`, `collections`, `pathlib`, pandas /
-  numpy / polars vectorization) is the mirror image of dependency bloat — both
-  add code to maintain. Use what's already imported (§2.9).
-- **Pin via Poetry** (`pyproject.toml` + `poetry.lock`). Heavyweight deps are
-  core deps imported at module top — no optional groups or optional imports (§5).
-- PyTorch is CPU-only from a custom Poetry source (`[[tool.poetry.source]]` in `pyproject.toml`). Don't swap
-  that source without weighing the install-time impact on the production box.
+- Add a dependency only when it pulls real weight; a thirty-line helper is cheaper than a new
+  transitive tree. Equally, don't reimplement what the stdlib or an installed library does
+  (§2.9).
+- Pin via Poetry. Heavy dependencies are core dependencies imported at module top (§5).
+- PyTorch is CPU-only from a custom Poetry source; weigh the production install before changing
+  it.
 
 ---
 
 ## 14. Testing Expectations
 
-- **Run the gate before claiming done:** `scripts/check.sh` as you work,
-  `scripts/check.sh --full` before a push (AGENTS.md "Gates").
-- **Test the output at its seam.** A test exercises behaviour a production job
-  depends on — a CLI command, a pipeline stage, a persisted file's writer or
-  reader, a dashboard render, a public function — with one representative per
-  behaviour family. An internal helper gets no test of its own when a seam
-  above it already pins the behaviour.
-- **Extend before you add.** Put a new test in the module's existing file;
-  loop over config tables (or use pytest's `subtests`) rather than
-  parametrizing a cross-product of them.
-- **Keep the default run fast.** A test over about a second carries
-  `@pytest.mark.slow`; research and diagnostic-script tests live in
-  `tests/diagnostics/`.
-- **Characterization tests are scaffolding.** Pin current behaviour before a
-  deep structural edit (§15), then delete the pins in the change that lands
-  it. Closing a lane prunes its tests to representatives.
-- **Keep regression tests for real incidents** — a docstring naming the bug,
-  date or commit is what earns a test its place.
-- A flaky test is a real test until proven otherwise.
-- **No vacuous tests.** A test that asserts a trivial truth to lift a coverage
-  number tests nothing and hides the gap it pretends to fill.
-- Regenerate CLI help snapshots only when a flag change is intentional:
+The test policy is `AGENTS.md` "Tests" (seam tests, one representative per behaviour family,
+extend the module's file, loops over parametrize cross-products, `slow` past ~1 s, diagnostics
+in `tests/diagnostics/`); the gate is `scripts/check.sh`. Beyond it:
+
+- **Characterization tests are scaffolding**: pin behaviour before a deep structural edit (§15),
+  delete the pins in the change that lands it. Closing a lane prunes its tests.
+- **Keep regression tests for real incidents**; a docstring naming the bug, date or commit earns
+  the place.
+- A flaky test is a real test until proven otherwise. No vacuous coverage-padding tests.
+- Regenerate CLI help snapshots only for an intentional flag change:
   `REGENERATE_SNAPSHOTS=1 poetry run pytest tests/golden/test_cli_help.py`.
 
 ---
 
 ## 15. Refactor Workflow
 
-The order matters. Skipping a step is how you ship a "behavior-preserving"
-refactor that quietly changes a metric.
-
-1. **Capture baseline behavior.** Run the full suite and record the outputs you
-   intend to keep stable (training-report numbers, CLI snapshots, dashboard
-   snapshot columns, archive rows).
-2. **Add or extend tests** around the weakly covered behavior at the seam.
-3. **Refactor one seam at a time.** One module per session; multi-module work
-   goes to one worker per module (AGENTS.md "Boundaries").
-4. **Re-run tests after each seam.** If something drifted, fix it before the
-   next seam — don't chain uncertain edits.
-5. **Update all call sites in the same change. No half-migrations.** Renaming
-   or moving a symbol means fixing every caller now and deleting the old path
-   now (§18.2) — not leaving a re-export bridge behind.
-6. **Review for contract drift before committing:** signatures, key names,
-   schemas, output formats, file paths, snapshot column order.
+1. **Capture the baseline** you mean to keep: training-report numbers, CLI snapshots, dashboard
+   snapshot columns, archive rows.
+2. **Add tests** around weakly covered behaviour at the seam.
+3. **One seam at a time**; multi-module work goes one worker per module (AGENTS.md "Boundaries").
+4. **Re-run tests after each seam**; fix drift before the next.
+5. **Update every call site in the same change** and delete the old path (§18.2). No
+   half-migrations, no re-export bridges.
+6. **Check contract drift before committing:** signatures, keys, schemas, output formats, paths,
+   snapshot column order.
 
 ---
 
 ## 16. Documentation Updates
 
-Update docs in the same commit that changes the contract or workflow they
-describe. At minimum, consider:
-
-- `README.md` — contributor pointers and quickstart commands.
-- `CONTRIBUTING.md` — contributor workflow and quality gates.
-- `docs/ARCHITECTURE.md` — package map, where to add a league or market.
-- `AGENTS.md` — rules every contributor follows; keep it short.
-- `docs/OPERATIONS.md` — cron jobs, stages, deployment.
-- `docs/ship_gate.md` — gates and the per-cell training-stats columns, which
-  must stay in sync with `training/report.py`.
-- This guide — when conventions change.
-- Tests — when a contract is clarified, freeze it in a test.
+Update a doc in the commit that changes the contract or workflow it describes. The doc that owns
+each topic is listed in `AGENTS.md` "Where to look"; `docs/ship_gate.md`'s training-stats columns
+must stay in step with `training/report.py`. When a contract is clarified, freeze it in a test.
 
 ### 16.1 Write docs that don't drift
 
-Documentation rots by accretion: each edit appends instead of revising, until a
-clean doc is a contradictory pile (operation_ship_75.md went from a clean rewrite
-to 1,000 drifting lines in days). The rules that prevent it:
+Docs rot by accretion: each edit appends instead of revising, until a clean doc is a
+contradictory pile.
 
-- **One canonical home per fact.** State a fact once; everywhere else,
-  cross-reference it (`see §X`). Duplicated prose is where contradictions breed —
-  the two copies drift apart, and a later edit fixes only one.
-- **Revise in place; never layer.** When a fact changes, find the old statement
-  and fix or delete it — do not write the new truth beside the stale one. Before
-  you finish, grep the doc for the thing you changed and reconcile every hit.
-- **Describe the current state, not the history.** A living doc says what is true
-  now; how it got there belongs in git, not the body.
-- **Changelogs stay short and caveman.** If a doc keeps a changelog, give it one
-  short section: one-line entries, caveman-compressed, newest-first, and cap the
-  recent few (~5) — older entries fall off to git history. A dated *narrative
-  build-log block* in the body (`#### … — BUILT <date>`, then a SHIPPED block, then
-  a verdict block) is the anti-pattern; it only ever grows. Keep the verdict, drop
-  the play-by-play.
-- **Resolve contradictions; don't collect them.** A new finding that overturns an
-  earlier claim means you *change the earlier claim*. If you genuinely can't
-  resolve it yet, mark it as one explicit, labelled open tension — not two
-  confident statements that disagree.
-- **Sprawl is the signal to consolidate.** When a section gets tiring to read or
-  hard to edit, that is the cue to compress it now, not to append one more
-  paragraph.
+- **One canonical home per fact**; cross-reference it everywhere else.
+- **Revise in place, never layer.** When a fact changes, fix or delete the old statement, then
+  grep the doc for the thing you changed and reconcile every hit.
+- **Describe the current state**; history lives in git.
+- **Changelogs stay short**: one-line caveman entries, newest first, the recent ~5. A dated
+  narrative build-log block in the body is the anti-pattern; keep the verdict, drop the
+  play-by-play.
+- **Resolve contradictions.** A finding that overturns a claim changes the claim; if it can't be
+  resolved yet, mark one labelled open tension.
+- **Sprawl is the cue to consolidate**, not to append another paragraph.
 
-Body and explanatory prose stay clear and normal (Strunk, §2) — caveman applies to
-*changelog entries*, not to the reasoning a human reviews. The
-`.claude/hooks/docs-style.py` hook nudges when a `.md` edit adds a dated build-log
-block; it is a reminder, not a blocker — heed it by consolidating.
+Explanatory prose stays clear and normal; caveman is for changelog entries only. The
+`.claude/hooks/docs-style.py` hook nudges when an edit adds a dated build-log block.
 
 ---
 
 ## 17. Domain Glossary
 
-A paragraph each for the terms that appear everywhere. Skim this before
-grepping the codebase for meaning.
-
-- **Offer.** A single row from a sportsbook: player, market, line, odds.
-  Produced by the `books/` scrapers and `moneylines.get_props`.
-- **Market.** A betting category for a player's performance in one game
-  (e.g. "NBA: points", "NFL: receiving yards"). Each trained model corresponds
-  to one market.
-- **Line.** The numeric threshold the bookmaker sets for a market. Bettors bet
-  over or under it.
-- **Book (sportsbook).** A source of market odds: DraftKings, FanDuel, Pinnacle,
-  Caesars. Per-book reliability weights live in `book_weights.json`. Only
-  sportsbooks set the consensus line and the book leg of the blend.
-- **DFS platform.** A pick'em app whose entries we grade: PrizePicks, Underdog,
-  Sleeper, ParlayPlay (the full list is `DFS_PLATFORM_BOOKS` in
-  `helpers/training_quotes.py`). A model is evaluated at the platform's line,
-  but that line is never part of the consensus line and never a book leg.
-- **Archive.** The `Archive` singleton in `helpers/archive.py` — a DuckDB store
-  at `archive/archive.duckdb` with `odds`, `lines` and `ladder` tables.
-  Writes buffer in memory and flush on `Archive().write()`. The `archive.py`
-  row of [ARCHITECTURE.md](ARCHITECTURE.md) lists the `odds` columns, the
-  read and write methods, and what the two line reads return.
-- **Stats.** The `Stats` abstract base class in `stats/base.py` and its league
-  subclasses — `StatsNBA` (`stats/nba.py`), `StatsWNBA` (`stats/wnba.py`,
-  inherits `StatsNBA`), `StatsMLB` (`stats/mlb.py`), `StatsNFL`
-  (`stats/nfl.py`), `StatsNHL` (`stats/nhl.py`). Responsible for loading league
-  game logs, computing player features, and producing training matrices.
-- **Gamelog.** A per-league DataFrame of every game a player has played, keyed
-  by the league's game id and player name (`log_strings["game"]`,
-  `log_strings["player"]`). Feature engineering rolls over windows of the
-  gamelog.
-- **LightGBMLSS.** The distributional-regression wrapper around LightGBM.
-  Predicts a full probability distribution over the outcome, not a point
-  estimate. The distribution family per cell is set in
-  `data/config/stat_meta.json`.
-- **Comp features.** "Player comparables": a feature set built by finding the
-  k nearest neighbors in a z-scored profile space and aggregating their
-  historical outcomes. Weights are optimized in
-  `src/sportstradamus/scripts/optimize_comp_weights.py`.
-- **fused_loc.** The helper in `helpers/distributions.py` that blends the
-  model's predicted location with the bookmaker-implied location using a
-  distribution-specific rule. Its docstring carries the math.
-- **Model stats.** The per-cell training diagnostics in
-  `data/training/model_stats.parquet` (with a `.csv` mirror), written by
-  `training/report.py:report()` as one wide row per `(league, market)` cell.
-  This is the behavioral regression check for training and the single source of
-  truth for diagnostics; the per-column schema is documented in `docs/ship_gate.md`.
-- **Meditate / Prophecize / Confer / Reflect / Dashboard.** Five subcommands of
-  the `sportstradamus` console script, mapped in `cli.py`:
-  - `meditate` trains models — the `training/` package, entry `training/cli.py`,
-    per-market work in `training/pipeline.py:train_market`.
-  - `prophecize` scores offers and writes dashboard snapshots — the `prediction/`
-    package, entry `prediction/cli.py`, each offer priced by the pillars
-    (`consensus/`, `model/`, `simulation/`) and their blend (`blend/`).
-  - `confer` fetches current odds — `moneylines.py`.
-  - `reflect` runs the nightly resolution (grades history, parlays and the
-    ledger; writes the live metrics) — `nightly.py`.
-  - `dashboard` serves the Streamlit UI — `dashboard/__init__.py:run` launches
-    `dashboard/app.py`.
+- **Offer** — one posted prop: player, market, line, odds; from `books/` and
+  `moneylines.get_props`.
+- **Market** — one player stat in one game ("NBA: points"); each trained model is one
+  `(league, market)` cell.
+- **Line** — the threshold a book or app posts; bets go over or under it.
+- **Book** — a sportsbook (DraftKings, FanDuel, Pinnacle…). Only books set the consensus line
+  and the blend's book leg.
+- **DFS platform** — a pick'em app (Underdog, Sleeper, PrizePicks, ParlayPlay;
+  `DFS_PLATFORM_BOOKS` in `helpers/training_quotes.py`). Models are judged at its line, but it
+  never enters the consensus or the book leg.
+- **Archive** — the DuckDB store behind `helpers/archive.py` (`odds`, `lines`, `ladder`);
+  details in `docs/ARCHITECTURE.md`.
+- **Stats** — `stats/base.py:Stats` and its league subclasses: load game logs, build features
+  and training matrices.
+- **Gamelog** — a league's per-player game history, keyed by `log_strings["game"]` and
+  `log_strings["player"]`; features roll over it.
+- **LightGBMLSS** — distributional regression on LightGBM: a full outcome distribution per
+  offer, family per cell in `data/config/stat_meta.json`.
+- **Comp features** — aggregated outcomes of a player's k nearest neighbours in z-scored profile
+  space; weights from `scripts/optimize_comp_weights.py`.
+- **fused_loc** — `helpers/distributions.py`'s blend of the model's and the book's location;
+  its docstring carries the math.
+- **Model stats** — `data/training/model_stats.parquet`, one row per cell from
+  `training/report.py:report()`; columns in `docs/ship_gate.md`.
+- **Pillars** — the consensus (`consensus/`), model (`model/`) and simulation (`simulation/`)
+  prices of an offer, blended by `blend/`.
+- **Jobs** — `meditate` trains (`training/`), `prophecize` scores offers and writes the
+  dashboard snapshots (`prediction/`), `confer` fetches odds (`moneylines.py`), `reflect` runs
+  the nightly resolution (`nightly.py`), `dashboard` serves the Streamlit UI (`dashboard/`).
 
 ---
 
 ## 18. Automated contributors
 
-Agents follow `AGENTS.md`, which carries the posture (scope, no defensive code,
-less code) and the workflow. The rules this guide cites by number:
+Agents follow `AGENTS.md`. The rules this guide cites by number:
 
-- **§18.2 Preserve external contracts, not old import paths.** Output keys, file
-  schemas, snapshot column order, training-report numbers, archive rows and
-  CLI flags stay stable; internal layout does not. Moving a symbol means fixing
-  every caller in the same change and deleting the old path (§15).
-- **§18.6 No speculative performance changes** without a baseline: a faster version
-  that changes a number is a behaviour change.
+- **§18.2 Preserve external contracts, not old import paths.** Output keys, file schemas,
+  snapshot column order, training-report numbers, archive rows and CLI flags stay stable;
+  internal layout does not. Moving a symbol means fixing every caller and deleting the old path
+  in the same change (§15).
+- **§18.6 No speculative performance changes** without a baseline: a faster version that changes
+  a number is a behaviour change.
 - **§18.7 No dead helper layers**: a one-line pass-through is not a helper (§10, §12).
-- **§18.8 No backwards-compatibility bloat**; call out any change that forces
-  regenerating a large artifact (model pickle, training matrix, archive).
-- **§18.9 Unsure of the numerical impact? Stop at structural cleanup** and name what
-  a reviewer should validate.
-- **§18.18 No speculative abstraction.** Two similar lines stay two lines; three earn
-  a helper named for what it does (§2.6).
+- **§18.8 No backwards-compatibility bloat**; call out any change that forces regenerating a
+  large artifact (model pickle, training matrix, archive).
+- **§18.9 Unsure of the numerical impact? Stop at structural cleanup** and name what a reviewer
+  should validate.
+- **§18.18 No speculative abstraction.** Two similar lines stay two; three earn a helper named
+  for what it does (§2.6).
 
-**Quick reference — machine-code smells and the rule that bans each.** If a
-review finds any of these, it fails before substance review:
+**Machine-code smells and the rule that bans each** — any of these fails review before
+substance:
 
 | Smell | Banned by |
 |---|---|
@@ -601,9 +353,7 @@ review finds any of these, it fails before substance review:
 
 ## 19. Enforcement
 
-Style is enforced in layers so review attention goes to substance, not nits.
-Every layer below binds every contributor; `scripts/check.sh` is the one home
-of the commands.
+Every layer binds every contributor; `scripts/check.sh` is the one home of the commands.
 
 | Tool | Where | Blocking? |
 |---|---|---|
@@ -615,12 +365,10 @@ of the commands.
 | `pytest -m diagnostics` | CI | yes |
 | `mypy` | CI | advisory |
 
-Claude Code sessions add edit-time hooks and the `/tidy` skill
-(`.claude/README.md`); nothing depends on them that the table above does not
-also enforce. Configuration lives in `pyproject.toml` (`[tool.ruff]`,
-`[tool.mypy]`, `[tool.pylint]`) and `.pre-commit-config.yaml`.
+Claude Code sessions add edit-time hooks and the `/tidy` skill (`.claude/README.md`); nothing
+depends on them that this table does not also enforce. Configuration lives in `pyproject.toml`
+(`[tool.ruff]`, `[tool.mypy]`, `[tool.pylint]`) and `.pre-commit-config.yaml`.
 
-The Ruff `ignore` list is a deliberate refactor ratchet — rules are lifted as
-each phase fixes the underlying issue, not silenced permanently. When `ruff`
-flags something that feels wrong, fix this guide or the rule set; don't bury it
-under an inline `# noqa` without a comment citing the reason.
+The Ruff `ignore` list is a refactor ratchet: rules are lifted as each phase fixes the underlying
+issue. When `ruff` flags something that feels wrong, fix this guide or the rule set; an inline
+`# noqa` needs a comment citing the reason.
