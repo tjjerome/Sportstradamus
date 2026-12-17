@@ -106,7 +106,7 @@ _REGULAR_SEASON_GAME_TYPE: int = 2
 # Props are posted on regular-season (02) and playoff (03) games. The schedule also lists
 # preseason games (01) and international events (19, 20: the 4 Nations Face-Off), whose rows
 # carry national teams and tryout rosters.
-_LOGGED_GAME_TYPES = (2, 3)
+LOGGED_GAME_TYPES = (2, 3)
 # Same-name players the feeds tell apart only by id. Offers, the archive and every feature are
 # keyed by name, so the lesser-quoted player of a pair is logged under his name and id, and the
 # other's history stays his own. "Lesser" counts archive quotes on the dates only one of the
@@ -132,7 +132,7 @@ PLAYER_BIO_FIELDS = (
 )
 
 
-def _game_type(game_id):
+def game_type(game_id):
     """Characters 5-6 of an NHL game id, of one id or a Series of them: 2025020001 -> 2."""
     return game_id // 10_000 % 100
 
@@ -239,17 +239,17 @@ class StatsNHL(Stats):
         names are respelled here and the next update writes them back. A stored name that is not
         a string (a feed that sent none) stays as stored, so one bad row cannot stop the league
         loading. A player of ``_DISTINCT_PLAYER_NAMES`` takes his distinct name, and rows of games
-        outside ``_LOGGED_GAME_TYPES``, stored before the schedule walk skipped them, leave both
+        outside ``LOGGED_GAME_TYPES``, stored before the schedule walk skipped them, leave both
         logs, the same way.
         """
         super().load()
         if not self.teamlog.empty:
             self.teamlog = self.teamlog.loc[
-                _game_type(self.teamlog["gameId"]).isin(_LOGGED_GAME_TYPES)
+                game_type(self.teamlog["gameId"]).isin(LOGGED_GAME_TYPES)
             ]
         if not self.gamelog.empty:
             self.gamelog = self.gamelog.loc[
-                _game_type(self.gamelog["gameId"]).isin(_LOGGED_GAME_TYPES)
+                game_type(self.gamelog["gameId"]).isin(LOGGED_GAME_TYPES)
             ].copy()
             names = self.gamelog["playerName"]
             spellings = {
@@ -334,7 +334,7 @@ class StatsNHL(Stats):
         game_id = self.gamelog["gameId"]
         rows = self.gamelog.loc[
             (game_id // 1_000_000 == season)
-            & (_game_type(game_id) == _REGULAR_SEASON_GAME_TYPE)
+            & (game_type(game_id) == _REGULAR_SEASON_GAME_TYPE)
             & (self._gamelog_dates() < pd.Timestamp(target_game_date))
         ]
         if rows.reindex(columns=list(SEASON_SUM_COLUMNS)).isna().to_numpy().any():
@@ -748,7 +748,7 @@ class StatsNHL(Stats):
             )
 
     def _collect_game_ids(self, latest_date, today):
-        """Walk the NHL schedule day-by-day collecting (gameId, date) of ``_LOGGED_GAME_TYPES``."""
+        """Walk the NHL schedule day-by-day collecting (gameId, date) of ``LOGGED_GAME_TYPES``."""
         ids = []
         self.upcoming_games_by_date = {}
         while latest_date <= today:
@@ -762,9 +762,7 @@ class StatsNHL(Stats):
             if len(res.get("gameWeek", [])) > 0:
                 for day in res.get("gameWeek"):
                     games = [
-                        game
-                        for game in day["games"]
-                        if _game_type(game["id"]) in _LOGGED_GAME_TYPES
+                        game for game in day["games"] if game_type(game["id"]) in LOGGED_GAME_TYPES
                     ]
                     ids.extend((game["id"], day["date"]) for game in games)
                     if day["date"] >= today.isoformat():

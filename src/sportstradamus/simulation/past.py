@@ -173,7 +173,7 @@ def play_shares(
     }
 
 
-def at_lead(shares: dict, lead: pd.Timedelta | None) -> dict:
+def at_lead(shares: dict, lead: pd.Timedelta | None):
     """What ``shares`` holds ``by_lead`` nearest ``lead`` before a start; without one, the longest's."""
     if lead is None:
         return shares["by_lead"][-1]
