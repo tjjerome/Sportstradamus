@@ -267,7 +267,7 @@ def test_earliest_last_puts_later_dates_first_and_undated_offers_before_them():
 
 
 def test_a_league_with_no_dated_schedule_reads_the_next_game():
-    """The NFL and the NHL fill only the next-game map."""
+    """The NFL fills only the next-game map."""
     stats = Stats()
     stats.upcoming_games = {"KC": {"Opponent": "DEN", "Home": True}}
 

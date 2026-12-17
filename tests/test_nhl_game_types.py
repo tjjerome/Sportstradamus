@@ -10,6 +10,7 @@ from datetime import date
 import pandas as pd
 
 from sportstradamus.stats import StatsNHL, base, nhl
+from sportstradamus.stats.game_scores import lineup_games
 
 PRESEASON = 2023010001
 REGULAR = 2024020001
@@ -51,3 +52,27 @@ def test_schedule_walk_collects_regular_season_and_playoff_games(monkeypatch):
     ids = StatsNHL()._collect_game_ids(date(2025, 2, 12), date(2025, 2, 12))
 
     assert ids == [(REGULAR, "2025-02-12"), (PLAYOFF, "2025-02-12")]
+
+
+def test_schedule_prices_both_teams_at_game_date_without_replacing_next_goalie(monkeypatch):
+    day = "2025-02-12"
+    start = "2025-02-13T00:00:00Z"
+    game = {
+        "id": REGULAR,
+        "homeTeam": {"abbrev": "LAK"},
+        "awayTeam": {"abbrev": "TBL"},
+        "startTimeUTC": start,
+    }
+    monkeypatch.setattr(
+        nhl.scraper, "get", lambda url: {"gameWeek": [{"date": day, "games": [game]}]}
+    )
+    stats = StatsNHL()
+    stats.upcoming_games = {"TB": {"Home": True, "Opponent": "WAS", "Goalie": "Next starter"}}
+
+    stats._collect_game_ids(date.fromisoformat(day), date.fromisoformat(day))
+
+    identity = {"Game ID": str(REGULAR), "Commence": start}
+    assert stats.upcoming_game("LA", day) == {"Home": True, "Opponent": "TB", **identity}
+    assert stats.upcoming_game("TBL", day) == {"Home": False, "Opponent": "LA", **identity}
+    assert stats.upcoming_game("TB", None)["Goalie"] == "Next starter"
+    assert lineup_games(stats) == {(day, "LA", "TB"): [(str(REGULAR), start)]}

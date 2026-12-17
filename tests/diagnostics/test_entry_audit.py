@@ -3,8 +3,9 @@
 import json
 
 import pandas as pd
+import pytest
 
-from sportstradamus.scripts.entry_audit import legacy_flex, top_five
+from sportstradamus.scripts.entry_audit import legacy_flex, top_five, user_days
 
 
 def test_a_pending_player_and_two_game_lines_consume_two_slots():
@@ -23,6 +24,13 @@ def test_a_pending_player_and_two_game_lines_consume_two_slots():
         "Bet": "Over",
         "Platform": "Underdog",
         "Fit Prob": 0.6,
+        "Win Prob": 0.6,
+        "Model Version": "test",
+        "Book Prob": 0.55,
+        "Book Class": "A",
+        "Sim Prob": 0.61,
+        "Payout Over": 1.83,
+        "Payout Under": 1.83,
         "Scored At": pd.Timestamp(day),
     }
     game = record | {
@@ -37,6 +45,7 @@ def test_a_pending_player_and_two_game_lines_consume_two_slots():
         "Game Quote At": "2026-12-10T18:02:00Z",
         "Game Published At": "2026-12-10T18:01:00Z",
         "Commence": "2026-12-10T19:00:00Z",
+        "Game Fair Prob": 0.52,
         "Game Cost": ".40",
         "Game Return": "1",
         "Game Result": "win",
@@ -54,6 +63,31 @@ def test_a_pending_player_and_two_game_lines_consume_two_slots():
     assert picks.subject.tolist() == ["game/123", "player/A"]
     assert picks.unit.iloc[0] == 1.5
     assert pd.isna(picks.unit.iloc[1])
+    by_gap = top_five(offers, 2, by_gap=True)
+    assert by_gap.subject.tolist() == ["player/A", "game/123"]
+    assert by_gap.gap.tolist() == pytest.approx([0.1, 0.08])
+
+
+def test_user_day_score_includes_idle_dates_and_excludes_the_optimizer():
+    results = pd.DataFrame(
+        [
+            (day, strategy, entries, settled, profit)
+            for day, paths in [
+                ("2026-12-01", [(3, 2, 1), (2, 2, -1), (1, 1, 1.5), (3, 3, 9)]),
+                ("2026-12-02", [(0, 0, 0)] * 4),
+            ]
+            for strategy, (entries, settled, profit) in zip(
+                ("exploratory", "probability", "value", "strongest"), paths, strict=True
+            )
+        ],
+        columns=["day", "strategy", "entries", "graded", "profit"],
+    )
+    score = user_days(results.assign(estimated=0, expected=0))
+    assert score["settled net/day"] == pytest.approx(0.25)
+    assert score["2+"] == pytest.approx(1 / 3)
+    assert score["3"] == pytest.approx(1 / 6)
+    assert score.pending == pytest.approx(1 / 3)
+    assert (score.low, score.high) == pytest.approx((0, 0.5))
 
 
 def test_legacy_flex_requires_both_sides_before_commitment(tmp_path):

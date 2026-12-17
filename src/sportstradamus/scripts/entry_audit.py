@@ -19,6 +19,7 @@ from sportstradamus.leg_schema import leg_level
 from sportstradamus.prediction.entry_pricing import contextual_ev, entry_tiers
 from sportstradamus.prediction.joint import pair_excess
 from sportstradamus.prediction.payouts import UNDERDOG_FLEX_CAP
+from sportstradamus.scripts.dashboard_pillars import app_prices
 from sportstradamus.strategies import entry_replay
 from sportstradamus.strategies._ledger_selection import candidates
 from sportstradamus.strategies.entry_boards import retained_players
@@ -59,7 +60,7 @@ def _quoted_games(history):
     )
 
 
-def top_five(history: pd.DataFrame, size: int | None) -> pd.DataFrame:
+def top_five(history: pd.DataFrame, size: int | None, *, by_gap: bool = False) -> pd.DataFrame:
     """Grade the selected side against its reference payout. Pending legs consume a slot."""
     players = retained_players(history)
     players = players[players.Boost.gt(0)].copy()
@@ -76,11 +77,21 @@ def top_five(history: pd.DataFrame, size: int | None) -> pd.DataFrame:
         players["value"] = contextual_ev(players, size)
         players["unit"] = contextual_ev(players, size, "hit") - 1
     players.loc[players.Actual.eq(players.Line), "unit"] = 0.0
-    ranked = pd.concat([players, _quoted_games(history)])
+    games = _quoted_games(history)
+    if by_gap:
+        if not players.empty:
+            players["gap"] = players["Fit Prob"] - app_prices(players)
+        if not games.empty:
+            games["gap"] = games["Fit Prob"] - games["Game Fair Prob"]
+    ranked = pd.concat([players, games])
+    ranked = ranked[ranked.value.gt(1)]
+    if ranked.empty:
+        return ranked
+    if by_gap:
+        ranked = ranked[ranked.gap.gt(0)]
     return (
-        ranked[ranked.value.gt(1)]
-        .sort_values(
-            ["value", "Platform", "Player", "Market", "Line"],
+        ranked.sort_values(
+            ["gap" if by_gap else "value", "Platform", "Player", "Market", "Line"],
             ascending=[False, True, True, True, True],
         )
         .drop_duplicates(["Date", "League", "subject"])
@@ -124,6 +135,35 @@ def _stats(name, selected):
         "low": low,
         "high": high,
     }
+
+
+def user_days(results: pd.DataFrame) -> pd.Series:
+    """Measure an equal mix of the three sampled builders within one source, including idle days."""
+    users = results[results.strategy.ne("strongest")]
+    daily = (
+        users.assign(two=users.entries.ge(2), three=users.entries.ge(3))
+        .groupby("day")[["profit", "expected", "entries", "graded", "estimated", "two", "three"]]
+        .mean()
+    )
+    mean, low, high = _bootstrap_mean_ci_clustered(
+        daily.profit.to_numpy(), daily.index.to_numpy(), np.random.default_rng(_SEED)
+    )
+    if len(daily) < 2:
+        low = high = np.nan
+    return pd.Series(
+        {
+            "days": len(daily),
+            "entries/day": daily.entries.mean(),
+            "2+": daily.two.mean(),
+            "3": daily.three.mean(),
+            "predicted/day": daily.expected.mean(),
+            "settled net/day": mean,
+            "low": low,
+            "high": high,
+            "pending": (daily.entries - daily.graded).sum(),
+            "estimated": daily.estimated.sum(),
+        }
+    )
 
 
 def _legacy_tiers(record, prices):
@@ -271,6 +311,7 @@ def main(
         report.append(_stats(size or "original", picks))
         if size == 2:
             report.append(_stats("same-time pairs", _pairs(picks)))
+            report.append(_stats("2 by fair app gap", top_five(data, size, by_gap=True)))
     click.echo(
         "Daily top five at last retained prices. Size rows measure reference contribution, not cash returns."
     )
@@ -280,6 +321,10 @@ def main(
         raise click.ClickException("No fitted offers in range")
     for source, group in results.groupby("source"):
         click.echo(source)
+        click.echo(
+            "Sampled builders, equal weight. Pending entries retain their slots. Estimated payouts are provisional."
+        )
+        click.echo(user_days(group).to_frame().T.to_string(index=False))
         click.echo(entry_replay.summary(group).to_string(index=False))
 
 

@@ -143,14 +143,19 @@ def _candidates(train: pd.DataFrame, board: pd.DataFrame, features: pd.DataFrame
     return pd.DataFrame(results)
 
 
-def replay(rows: pd.DataFrame, since: datetime) -> pd.DataFrame:
-    """Fit exclusively on earlier settled game dates, evaluating the original posted side."""
-    prices = pd.concat(
+def app_prices(rows: pd.DataFrame) -> pd.Series:
+    """Remove each app's margin with only the quotes observed in the same scoring run."""
+    return pd.concat(
         [
             live_fit.score(group, pd.DataFrame())["Fit Prob"]
             for _, group in rows.groupby("Scored At")
         ]
     )
+
+
+def replay(rows: pd.DataFrame, since: datetime) -> pd.DataFrame:
+    """Fit exclusively on earlier settled game dates, evaluating the original posted side."""
+    prices = app_prices(rows)
     deep = rows["Book Count"].ge(_DEEP) & _quality(rows).gt(0)
     dated = pd.to_datetime(rows["Date"])
     runs = pd.to_datetime(rows["Scored At"], utc=True).dt.tz_convert(GAME_DAY_ZONE)

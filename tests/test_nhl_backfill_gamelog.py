@@ -13,7 +13,6 @@ import pandas as pd
 from sportstradamus.stats import StatsNHL, nhl
 from sportstradamus.stats.nhl import SEASON_SUM_COLUMNS
 
-_TEAM_MAP = {"SJS": "SJ", "LAK": "LA", "NJD": "NJ", "TBL": "TB", "WSH": "WAS"}
 _SUMS = list(SEASON_SUM_COLUMNS)
 _GAME_A, _GAME_B = 2025020001, 2025020002
 
@@ -64,7 +63,6 @@ def test_skater_row_logs_every_season_sum_source_as_a_float():
         True,
         game_df,
         pd.DataFrame({"playerId": [], "I_F_points": []}),
-        _TEAM_MAP,
     )
 
     for name, src in SEASON_SUM_COLUMNS.items():

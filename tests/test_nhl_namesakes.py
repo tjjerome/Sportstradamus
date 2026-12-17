@@ -92,7 +92,6 @@ def test_skater_row_names_a_namesake_by_id_and_reads_his_own_power_play():
             True,
             game_df,
             pp_df,
-            {},
         )
         for player_id in (CENTER, DEFENSEMAN)
     ]

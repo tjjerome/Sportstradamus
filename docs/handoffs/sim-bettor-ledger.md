@@ -711,6 +711,24 @@ actually committed v6 paper entries. It never displays the selected slips.
   dates. A pending entry still consumes a slot. Days without a bet count toward
   coverage. Missing outcomes and unpriceable reductions stay ungraded.
 
+#### Daily user benchmark
+
+In the entry audit, each of the three sampled approaches contributes 40 equally
+weighted paths per active date. Average net settled units over those 120 paths
+first, then average the dates, including zero-entry days. Resample whole dates
+for the 95% interval. Report pending and estimated counts separately. The
+strongest strategy is a separate comparator. A partial history, a material
+capture gap, an unresolved stake or an unverified payout leaves the result
+provisional.
+
+The targets are at least +0.06 net units per active date, two or more qualifying
+entries on 80% of user-days and three on 60%. Fix the eligible sports and apps
+before measuring activity. Every date with an actionable board counts, even
+if all displayed EVs fall short. Freeze each candidate before its untouched
+validation period, compare it with the incumbent on the same dates and require
+separate forward evidence before claiming profitability. The model gates in
+[the model lane](profit-engine.md#7-the-model-lane) still apply.
+
 #### Reproduce the partial-history audit
 
 ```bash
@@ -718,7 +736,11 @@ poetry run python -m sportstradamus.scripts.entry_audit src/sportstradamus/data/
 ```
 
 History retains last scores and misses earlier boards. The top five pool counts one
-slot per player or quoted game. The size rows measure individual contributions with
+slot per player or quoted game. The extra two-pick row ranks positive EVs by
+the positive difference between fitted probability and the app’s fair price.
+It removes the player app margin per scoring run and uses the recorded fair
+probability for a game contract. Other rows keep the original EV ordering.
+The size rows measure individual contributions with
 reference partners. The two-pick pair diagnostic counts all matching same-time,
 same-app, distinct-game pairs among those five, including overlaps. The strategies
 below it independently select without reuse from the wider board. Old boards lack

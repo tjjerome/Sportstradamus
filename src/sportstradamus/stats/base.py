@@ -1518,8 +1518,8 @@ class Stats:
         """The schedule entry of ``team``'s game on ``date``, else of its next game.
 
         ``upcoming_games`` holds one game a team, so read alone it hands a later-dated
-        offer the wrong game, or none when the team is off today. The NFL and the NHL
-        fill no dated map, and an offer can lack a date: both read the next game.
+        offer the wrong game, or none when the team is off today. The NFL fills no dated map, and an
+        offer can lack a date. Both read the next game.
         """
         return self.upcoming_games_by_date.get((team, date), self.upcoming_games.get(team, {}))
 

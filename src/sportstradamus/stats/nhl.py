@@ -18,6 +18,7 @@ from sportstradamus.helpers import (
     remove_accents,
     stat_cv,
     stat_dist,
+    team_code,
 )
 from sportstradamus.helpers.io import VOLUME_STATS, write_gamelog
 from sportstradamus.stats.base import (
@@ -481,19 +482,14 @@ class StatsNHL(Stats):
         pp_df = game_df.loc[game_df.situation == "5on4"]
         game_df = game_df.loc[game_df.situation == "all"]
         if game and not game_df.empty:
-            team_map = {"SJS": "SJ", "LAK": "LA", "NJD": "NJ", "TBL": "TB", "WSH": "WAS"}
-            awayTeam = game["awayTeam"]["abbrev"]
-            homeTeam = game["homeTeam"]["abbrev"]
-
-            awayTeam = team_map.get(awayTeam, awayTeam)
-            homeTeam = team_map.get(homeTeam, homeTeam)
-            game_df.team = game_df.team.apply(lambda x: team_map.get(x, x))
+            awayTeam = team_code("NHL", game["awayTeam"]["abbrev"])
+            homeTeam = team_code("NHL", game["homeTeam"]["abbrev"])
+            game_df["team"] = game_df.team.map(lambda code: team_code("NHL", code))
             game_df["position"] = game_df["position"].replace("L", "W")
             game_df["position"] = game_df["position"].replace("R", "W")
 
             for _i, player in game_df.iterrows():
                 team = player["team"]
-                team = team_map.get(team, team)
                 home = team == homeTeam
                 opponent = awayTeam if home else homeTeam
                 win = (game["homeTeam"]["score"] > game["awayTeam"]["score"]) == home
@@ -515,7 +511,6 @@ class StatsNHL(Stats):
                             win,
                             game_df,
                             pp_df,
-                            team_map,
                         )
                     )
 
@@ -591,9 +586,7 @@ class StatsNHL(Stats):
         )
         return n | stats
 
-    def _skater_row(
-        self, player, gameId, gameDate, team, opponent, home, win, game_df, pp_df, team_map
-    ):
+    def _skater_row(self, player, gameId, gameDate, team, opponent, home, win, game_df, pp_df):
         """Build one skater/goalie gamelog row (box score + on-ice rates + fantasy points)."""
         n = {
             "gameId": gameId,
@@ -646,7 +639,7 @@ class StatsNHL(Stats):
                 + stats.get("blocked", 0),
             }
         )
-        team = {v: k for k, v in team_map.items()}.get(team, team)
+        totals = game_df.loc[(game_df.position == "Team Level") & (game_df.team == team)].iloc[0]
         shots = float(player["I_F_shotAttempts"])
         shotsAgainst = float(player["OnIce_A_shotsOnGoal"])
         stats.update(
@@ -657,13 +650,8 @@ class StatsNHL(Stats):
                 if shots
                 else 0,
                 "Fenwick": float(player["OnIce_unblockedShotAttempts_For_Percentage"]),
-                "TimeShare": stats["timeOnIce"]
-                / (
-                    float(game_df.loc[game_df["playerName"] == team, "OffIce_F_iceTime"].iat[0])
-                    / 60
-                ),
-                "ShotShare": stats["shots"]
-                / float(game_df.loc[game_df["playerName"] == team, "OffIce_F_shotsOnGoal"].iat[0]),
+                "TimeShare": stats["timeOnIce"] / (float(totals["OffIce_F_iceTime"]) / 60),
+                "ShotShare": stats["shots"] / float(totals["OffIce_F_shotsOnGoal"]),
                 "Shot60": stats["shots"] * 60 / stats["timeOnIce"],
                 "Blk60": stats["blocked"] * 60 / stats["timeOnIce"],
                 "Hit60": stats["hits"] * 60 / stats["timeOnIce"],
@@ -790,12 +778,21 @@ class StatsNHL(Stats):
         for game in games:
             home, away = (game.get(side, {}).get("abbrev") for side in ("homeTeam", "awayTeam"))
             if home and away:
+                home, away = team_code("NHL", home), team_code("NHL", away)
+                identity = {"Game ID": str(game["id"]), "Commence": game["startTimeUTC"]}
                 self.upcoming_games_by_date[home, day] = {
                     "Home": True,
                     "Opponent": away,
-                    "Game ID": str(game["id"]),
-                    "Commence": game["startTimeUTC"],
+                    **identity,
                 }
+                self.upcoming_games_by_date[away, day] = {
+                    "Home": False,
+                    "Opponent": home,
+                    **identity,
+                }
+
+    def upcoming_game(self, team: str, date: str | None) -> dict:
+        return super().upcoming_game(team_code("NHL", team), date)
 
     def _parse_new_games(self, ids, today):
         """Parse each completed game id into (gamelog, teamlog) row lists."""
@@ -878,6 +875,7 @@ class StatsNHL(Stats):
                 abbr = abbreviations["NHL"].get(
                     remove_accents(team["teamName"]), remove_accents(team["teamName"])
                 )
+                abbr = team_code("NHL", abbr)
                 if abbr in self.upcoming_games:
                     continue
                 idx = game["gameId"]
@@ -901,7 +899,11 @@ class StatsNHL(Stats):
                 else:
                     goalie = details.get("data", {}).get("predictedGoalies", {}).get("AWAY", [])
                 goalie = remove_accents(goalie[0]["goalie"]["fullName"]) if goalie else ""
-                self.upcoming_games[abbr] = {"Opponent": opp, "Home": home, "Goalie": goalie}
+                self.upcoming_games[abbr] = {
+                    "Opponent": team_code("NHL", opp),
+                    "Home": home,
+                    "Goalie": goalie,
+                }
 
     def _fetch_player_bios_nhl(self):
         """All-players bio lookup (height/weight/bmi/age/position) from moneypuck."""
@@ -1173,14 +1175,12 @@ class StatsNHL(Stats):
 
             team = player_game[self.log_strings["team"]].iloc[0]
             opponent = player_game[self.log_strings["opponent"]].iloc[0]
-
+            self._prepare_combo_archive_cache(market, date.isoformat(), todays_games)
         else:
             team = player_games[self.log_strings["team"]].iloc[-1]
-            opponent = self.upcoming_games[team]["Opponent"]
+            opponent = self.upcoming_game(team, date.isoformat())["Opponent"]
 
-        date = date.strftime("%Y-%m-%d")
-        if self.snapshot_only_rebuild:
-            self._prepare_combo_archive_cache(market, date, todays_games)
+        date = date.isoformat()
         ev = 0
         if market in combo_props:
             ev = self._combo_market_ev(market, date, player, dist, cv)
