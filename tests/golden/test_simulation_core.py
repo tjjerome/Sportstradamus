@@ -38,7 +38,28 @@ def made_up_games(strength, sims=10_000, seed=0, base=(21.0, 24.0), spread=0.12,
     luck = rng.standard_normal((sims, 2))
     form = np.asarray(strength) + spread * luck
     rate = np.asarray(base) * np.exp(form - cross * form[:, ::-1])
-    return SimpleNamespace(score=rng.poisson(rate).astype(float), tilt=luck / spread)
+    score = rng.poisson(rate).astype(float)
+    return SimpleNamespace(score=score, tilt=luck / spread, exposure=None)
+
+
+def streamed_games(strength, sims=40_000, seed=0):
+    """Simulated games of three periods whose goals and saved shots come at rates strength speeds.
+
+    A team behind shoots more in its next period, so what a game's rates led to expect goes by
+    how it went (``GameDraws.exposure``), and a saved shot answers strength by half as much.
+    """
+    rng = np.random.default_rng(seed)
+    loads = np.array([1.0, 0.5])
+    count, exposure = (np.zeros((sims, 2, 2)) for _ in range(2))
+    for _ in range(3):
+        goals = count[..., 0]
+        chase = np.where(goals < goals[:, ::-1], 2.0, 1.0)
+        rate = chase[..., None] * np.array([1.0, 9.0]) * np.exp(np.outer(strength, loads))
+        exposure += rate
+        count += rng.poisson(rate)
+    return SimpleNamespace(
+        score=count[..., 0], saves=count[..., 1], tilt=count @ loads, exposure=exposure, loads=loads
+    )
 
 
 def test_draw_category_follows_its_weights():
@@ -104,6 +125,41 @@ def test_the_strength_solve_lands_the_engines_mean_scores_on_the_books_totals():
     )
 
 
+def test_games_whose_events_strength_speeds_read_at_another_strength_as_games_drawn_there():
+    """Weights off the events and what their rates led to expect: the mean of every count and
+    how often the home team wins land where fresh games do."""
+    shift = np.array([-0.3, 0.3])
+    games, fresh = streamed_games(np.zeros(2), 200_000), streamed_games(shift, 200_000, 1)
+
+    weights = anchor.weigh(games, shift)
+
+    def read(each, weigh):
+        home_wins = each.score[:, 1] > each.score[:, 0]
+        return [*weigh @ each.score, *weigh @ each.saves, weigh @ home_wins]
+
+    alike = np.full(len(fresh.score), 1 / len(fresh.score))
+    assert read(games, weights) == pytest.approx(read(fresh, alike), rel=0.006)
+    assert anchor.effective_number(weights) < 0.5 * len(games.score)
+    small = shift / 3
+    met = anchor.shift_to(games.score, anchor.weigh(games, small) @ games.score, games)
+    assert met == pytest.approx(small, abs=1e-6)
+
+
+def test_a_league_that_meets_the_moneyline_wins_as_often_as_the_book_says_at_its_total():
+    """The book's two team totals give the game's total alone; its spread is passed over."""
+    games = streamed_games(np.zeros(2))
+    own, book = games.score.mean(axis=0), np.array([4.0, 3.0])
+
+    targets, shift = anchor.meet_book(games, own, book, 1.0, home_win=0.6)
+
+    weights, total = anchor.weigh(games, shift), games.score.sum(axis=1)
+    assert weights @ (games.score[:, 1] > games.score[:, 0]) == pytest.approx(0.6, abs=1e-6)
+    assert anchor.even_line(total, weights) == pytest.approx(7.0, abs=0.01)
+    assert weights @ games.score == pytest.approx(targets)
+    half, _ = anchor.meet_book(games, own, book, 0.5, home_win=0.6)
+    assert np.log(half) == pytest.approx((np.log(own) + np.log(targets)) / 2, abs=0.01)
+
+
 @dataclass(frozen=True)
 class Rated:
     strength: np.ndarray
@@ -144,7 +200,10 @@ def test_the_book_weight_is_the_one_whose_blend_with_the_lifted_totals_foretells
     means = np.array([[18.0, 26.0], [24.0, 20.0], [21.0, 21.0]])
     pilots = [rng.negative_binomial(4, 4 / (4 + mean), (2_000, 2)).astype(float) for mean in means]
     # Each pilot read at a strength its games were not drawn at, as one read at a home edge is.
-    weights = [anchor.weigh(scores, np.array([-0.03, 0.03])) for scores in pilots]
+    weights = [
+        anchor.weigh(SimpleNamespace(tilt=scores, exposure=None), np.array([-0.03, 0.03]))
+        for scores in pilots
+    ]
     own = np.array([weight @ scores for weight, scores in zip(weights, pilots, strict=True)])
     book = np.array([[24.0, 23.0], [17.0, 27.0], [28.0, 16.0]])
     lifted = np.array(
@@ -280,6 +339,20 @@ def test_a_stored_simulation_reads_back_as_it_was_written():
         assert getattr(back.draws, name) == getattr(written.draws, name)
     assert back.strength.tolist() == [0.1, -0.2] and back.own.tolist() == [20.5, 23.0]
     assert back.fingerprint == "inputs" and back.simulated_at == written.simulated_at
+    assert back.draws.exposure is None
+
+
+def test_a_stored_simulation_keeps_what_its_events_rates_led_to_expect():
+    written = stored()
+    sims = len(written.draws.score)
+    streams = {"exposure": np.full((sims, 2, 2), 1.5), "loads": np.array([1.0, 0.4])}
+
+    store.write(GAME, replace(written, draws=replace(written.draws, **streams)))
+    back = store.read(GAME).draws
+
+    shift = np.array([0.1, -0.1])
+    assert (back.exposure == 1.5).all() and back.loads.tolist() == [1.0, 0.4]
+    assert anchor.weigh(back, shift).sum() == pytest.approx(1.0)
 
 
 def test_a_fingerprint_moves_with_any_input_and_with_the_engines_code(monkeypatch):

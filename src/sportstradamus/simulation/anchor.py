@@ -63,7 +63,10 @@ def target_scores(own: np.ndarray, book: np.ndarray | None, book_weight: float) 
 
 
 def solve_strength(
-    pilot: Callable[[np.ndarray], GameDraws], book: np.ndarray | None, book_weight: float
+    pilot: Callable[[np.ndarray], GameDraws],
+    book: np.ndarray | None,
+    book_weight: float,
+    home_win: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """The strength shift per team at which the engine's games meet the book's line.
 
@@ -76,6 +79,7 @@ def solve_strength(
         pilot: A pilot's simulated games at a given (2,) strength shift.
         book: (2,) the book's implied team totals, None when no book quotes the game.
         book_weight: Weight on the book in the target.
+        home_win: ``meet_book``'s.
 
     Returns:
         The (2,) strength shift, and the (2,) mean scores at no shift: the engine's own
@@ -87,54 +91,75 @@ def solve_strength(
     if book is None:
         return strength, own
     for pilots_left in reversed(range(1 + MAX_STEPS)):
-        _, shift = meet_book(games.score.astype(float), own, book, book_weight, games.tilt)
+        _, shift = meet_book(games, own, book, book_weight, home_win)
         strength = strength + shift
-        worth = effective_number(weigh(games.tilt, shift))
+        worth = effective_number(weigh(games, shift))
         if worth >= PILOT_TRUST * len(games.tilt) or not pilots_left:
             break
         games = pilot(strength)
     return strength, own
 
 
-def weigh(tilt: np.ndarray, shift: np.ndarray) -> np.ndarray:
+def weigh(games: GameDraws, shift: np.ndarray) -> np.ndarray:
     """Simulated games' weights at a strength ``shift`` from the one they were drawn at.
 
+    A strength that moves a pregame draw makes a game ``exp(shift @ tilt)`` times as likely.
+    One that speeds a stream of events through the game multiplies its likelihood by the
+    stream's speed-up once per event, and takes off what the faster stream was to add over
+    the game's own course: ``exposure`` times the speed-up less one.
+
     Args:
-        tilt: (simulations, 2) the games' ``GameDraws.tilt``.
+        games: The simulated games.
         shift: (2,) the strength shift.
 
     Returns:
         (simulations,) weights summing to 1.
     """
-    weights = np.exp(tilt @ shift)
+    likelihood = games.tilt @ shift
+    if games.exposure is not None:
+        likelihood = likelihood - np.einsum(
+            "gts,ts->g", games.exposure, np.expm1(np.multiply.outer(shift, games.loads))
+        )
+    weights = np.exp(likelihood)
     return weights / weights.sum()
 
 
-def shift_to(scores: np.ndarray, targets: np.ndarray, tilt: np.ndarray) -> np.ndarray:
-    """The strength shift at which simulated games' mean scores meet their targets.
+def _answer(games: GameDraws, shift: np.ndarray) -> np.ndarray:
+    """(simulations, 2) how each game's log weight answers each team's strength at ``shift``."""
+    if games.exposure is None:
+        return games.tilt
+    speed = games.loads * np.exp(np.multiply.outer(shift, games.loads))
+    return games.tilt - np.einsum("gts,ts->gt", games.exposure, speed)
+
+
+def shift_to(values: np.ndarray, targets: np.ndarray, games: GameDraws) -> np.ndarray:
+    """The strength shift at which two means read off simulated games meet their targets.
 
     Newton steps on the two means. The shift is held within ``TILT_LIMIT`` spreads of the
     games' tilt, so a target further off than the games can be read is left unmet; how few
     games the weights are then worth says so (``effective_number``).
 
     Args:
-        scores: (simulations, 2) simulated scores.
-        targets: (2,) target mean scores.
-        tilt: (simulations, 2) the games' ``GameDraws.tilt``.
+        values: (simulations, 2) what each simulated game gave: its scores, or another pair
+            the two teams' strengths move.
+        targets: (2,) target means.
+        games: The simulated games.
 
     Returns:
         The (2,) shift; ``weigh`` gives its weights.
     """
-    limit = TILT_LIMIT / tilt.std(axis=0)
     shift = np.zeros(2)
+    limit = TILT_LIMIT / _answer(games, shift).std(axis=0)
     for _ in range(TILT_STEPS):
-        weights = weigh(tilt, shift)
-        mean = weights @ scores
+        weights = weigh(games, shift)
+        mean = weights @ values
         gap = targets - mean
         if np.abs(gap).max() < TILT_TOLERANCE:
             break
-        # How each mean score answers each team's shift: its covariance with the tilt.
-        response = (scores * weights[:, None]).T @ tilt - np.outer(mean, weights @ tilt)
+        # How each mean answers each team's shift: its covariance with the answer of the log
+        # weight to it.
+        answer = _answer(games, shift)
+        response = (values * weights[:, None]).T @ answer - np.outer(mean, weights @ answer)
         shift = np.clip(shift + np.linalg.solve(response, gap), -limit, limit)
     return shift
 
@@ -184,32 +209,50 @@ def as_means(book: np.ndarray, total: np.ndarray, weights: np.ndarray) -> np.nda
 
 
 def meet_book(
-    scores: np.ndarray, own: np.ndarray, book: np.ndarray, book_weight: float, tilt: np.ndarray
+    games: GameDraws,
+    own: np.ndarray,
+    book: np.ndarray,
+    book_weight: float,
+    home_win: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Target mean scores for a book's team totals, and the strength shift that meets them.
+    """Target mean scores for a book's line, and the strength shift that meets them.
 
     The book's totals are read ``as_means`` of the weighted games before ``target_scores``
     weighs the engine's own expectation in. At full weight on the book the weighted games
     go over its total as often as under, and their mean margin is the book's.
 
     Args:
-        scores: (simulations, 2) simulated scores.
+        games: The simulated games.
         own: (2,) the engine's mean scores at no strength shift.
         book: (2,) the book's implied team totals.
         book_weight: Weight on the book, 0 to 1.
-        tilt: (simulations, 2) the games' ``GameDraws.tilt``.
+        home_win: The book's chance the home team wins, for a league whose margins it prices
+            better by it than by a spread: ``book`` then gives the game's total alone, and
+            the margin is the one at which the home team wins that often, in a league whose
+            games never end level. None reads the margin off ``book``.
 
     Returns:
         The (2,) target mean scores, and the (2,) strength shift whose weights (``weigh``)
         meet them.
     """
+    scores = games.score.astype(float)
     total = scores.sum(axis=1)
+
+    def means(shift: np.ndarray) -> np.ndarray:
+        """The book's line as mean scores, its total lifted as the games weigh at ``shift``."""
+        lifted = as_means(book, total, weigh(games, shift))
+        if home_win is None:
+            return lifted
+        read = np.column_stack([total, scores[:, 1] > scores[:, 0]])
+        met = shift_to(read, np.array([lifted.sum(), home_win]), games)
+        return weigh(games, met) @ scores
+
     shift = np.zeros(2)
-    lifted = previous = as_means(book, total, weigh(tilt, shift))
+    lifted = previous = means(shift)
     for round_number in range(1, LIFT_ROUNDS + 1):
         targets = target_scores(own, lifted, book_weight)
-        shift = shift_to(scores, targets, tilt)
-        revised = as_means(book, total, weigh(tilt, shift))
+        shift = shift_to(scores, targets, games)
+        revised = means(shift)
         step = revised[0] - lifted[0]
         if round_number >= LIFT_INITIAL_ROUNDS:
             if abs(step) < LIFT_TOLERANCE:
@@ -237,10 +280,11 @@ def fit_edge(pilots: Sequence[GameDraws], gap: float) -> float:
     """
 
     def parted(edge: float) -> float:
-        points = sum(weigh(games.tilt, edge * EDGE_BY_TEAM) @ games.score for games in pilots)
+        points = sum(weigh(games, edge * EDGE_BY_TEAM) @ games.score for games in pilots)
         return np.log(points[1] / points[0]) / 2
 
-    limit = TILT_LIMIT / max(games.tilt.std(axis=0).max() for games in pilots)
+    still = np.zeros(2)
+    limit = TILT_LIMIT / max(_answer(games, still).std(axis=0).max() for games in pilots)
     level = parted(0.0)
     return float(brentq(lambda edge: parted(edge) - level - gap, -limit, limit))
 

@@ -31,13 +31,18 @@ class GameDraws:
             game.
         tilt: (simulations, 2) by team, what a strength shift weighs each simulated game by:
             a game drawn at one strength is ``exp(shift @ tilt)`` times as likely at a
-            strength ``shift`` higher (``anchor.weigh``).
+            strength ``shift`` higher (``anchor.weigh``), but for what ``exposure`` takes off.
         scoring: The league's markets that are weighted sums of others, beyond the plain
             sums every league shares (``helpers.combo_props``): fantasy points, by market,
             as points per unit of each market they count.
         lean: (simulations, leans) the log of the leans the league's refit reads off its
             pilots (``anchor.fit_lean``), where it draws any: the NFL's on a team's odds of
             a pass, by team; the NBA's on a player's usage, by player. The store keeps none.
+        exposure: (simulations, 2, streams) by team, for an engine whose strength speeds
+            streams of events through the game: how many of each the rates it was drawn at
+            led to expect, summed over the game as it went. ``tilt`` is then each stream's
+            count times its load, summed. None where strength moves a pregame draw alone.
+        loads: (streams,) the log rate a unit of strength adds to each stream.
     """
 
     league: str
@@ -54,6 +59,8 @@ class GameDraws:
     scoring: Mapping[str, Mapping[str, float]]
     lean: np.ndarray | None = None
     extra_scores: Mapping[str, np.ndarray] = field(default_factory=dict)
+    exposure: np.ndarray | None = None
+    loads: np.ndarray | None = None
 
     def scores(self, window: str) -> np.ndarray | None:
         """Away and home scores for one window across the same simulated paths."""

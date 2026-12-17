@@ -621,7 +621,7 @@ def test_refit_writes_the_table_a_run_loads(quick_refit, nflverse, monkeypatch):
     assert all(
         np.array_equal(score, pilot.score) for score, pilot in zip(scores, pilots, strict=True)
     )
-    assert weights[1] == pytest.approx(anchor.weigh(pilots[1].tilt, np.array([-0.03, 0.03])))
+    assert weights[1] == pytest.approx(anchor.weigh(pilots[1], np.array([-0.03, 0.03])))
     assert book.tolist() == [[21.0, 24.0]] * 2
     assert played.tolist() == [
         [points.at[(game, False), "points"], points.at[(game, True), "points"]]
@@ -665,7 +665,7 @@ def test_refit_writes_the_table_a_run_loads(quick_refit, nflverse, monkeypatch):
     assert fitted["git_sha"] == "abc1234" and fitted["layout"] == league.TABLE_LAYOUT
     fitted_at = pd.to_datetime(fitted["fitted_at"], format="%Y-%m-%dT%H:%M:%S")
     assert before <= fitted_at <= pd.Timestamp.now(tz="UTC").tz_localize(None)
-    own = [anchor.weigh(pilot.tilt, np.array([-0.03, 0.03])) @ pilot.score for pilot in pilots]
+    own = [anchor.weigh(pilot, np.array([-0.03, 0.03])) @ pilot.score for pilot in pilots]
     assert fitted["own_miss"] == pytest.approx(np.mean([total.sum() - 45.0 for total in own]))
 
 

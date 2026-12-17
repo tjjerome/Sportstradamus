@@ -23,6 +23,8 @@ from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.inputs import Game
 
 _ARRAYS = ("side", "box", "first_box", "score", "first_score", "played", "tilt")
+# What an engine whose strength speeds events through the game adds to its tilt.
+_STREAMS = ("exposure", "loads")
 # Deflate's quickest level: a box score is mostly zeros, so it leaves a game a quarter of its
 # 20 MB for a fifth of a second. The default level takes a second for a twentieth less.
 _DEFLATE_LEVEL = 1
@@ -110,6 +112,7 @@ def write(game: Game, stored: Stored) -> None:
         "about": json.dumps(about),
         **{name: getattr(draws, name) for name in (*_ARRAYS, *_NAMES)},
         **{f"score_{window}": scores for window, scores in draws.extra_scores.items()},
+        **{name: getattr(draws, name) for name in _STREAMS if draws.exposure is not None},
     }
     # ``np.savez_compressed``'s file at a level of its own choosing: ``np.load`` reads it.
     with (
@@ -141,6 +144,7 @@ def read(game: Game) -> Stored | None:
                 window: file[f"score_{window}"] for window in about.get("score_windows", [])
             },
             **arrays,
+            **{name: file[name] for name in _STREAMS if name in file},
             **{name: tuple(file[name].tolist()) for name in _NAMES},
         )
         return Stored(
