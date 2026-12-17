@@ -20,7 +20,7 @@ from sportstradamus.helpers.io import (
     _atomic_write_parquet,
     read_parquet_safe,
 )
-from sportstradamus.simulation import failures, monitor
+from sportstradamus.simulation import failures, monitor, play_store
 from sportstradamus.simulation.drift import ROW, drift
 from sportstradamus.simulation.failures import guarded
 from sportstradamus.simulation.inputs import Game, listed_statuses
@@ -102,6 +102,7 @@ def _facts(
         table=module.held_fit(),
         games=games,
         stored=module.stored_games(),
+        given_up=play_store.given_up(code),
         offers=offers[current],
         statuses=listed_statuses(code, now)["status"],
         known=module.KNOWN_STATUSES,

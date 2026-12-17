@@ -34,9 +34,14 @@ def read(league: str, name: str, dtypes: Mapping[str, str]) -> pd.DataFrame:
 
 
 def lacking(league: str, games: Iterable[str]) -> set[str]:
-    """Those of ``games`` the store still asks for: not held, nor refused ``MAX_TRIES`` times."""
+    """Those of ``games`` the store still asks for: neither held nor given up on."""
+    return set(games) - _held(league) - given_up(league)
+
+
+def given_up(league: str) -> set[str]:
+    """The games refused ``MAX_TRIES`` times; none for a league that keeps no such store."""
     tries = read(league, "refused", _REFUSED_DTYPES)["game_id"].value_counts()
-    return set(games) - _held(league) - set(tries.index[tries >= MAX_TRIES])
+    return set(tries.index[tries >= MAX_TRIES])
 
 
 def add(

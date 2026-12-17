@@ -127,6 +127,7 @@ SOUND = Facts(
     table={"layout": 1, "fitted_at": "2026-12-02T08:00:00", "through": "2026-11-30"},
     games=GAMES,
     stored=stored(PLAYED, [True, True]),
+    given_up=set(),
     offers=pd.DataFrame({"Sim Prob": [0.5] * 32 + [np.nan] * 8}),
     statuses=pd.Series(["Questionable", "Out"]),
     known=KNOWN,
@@ -236,6 +237,30 @@ def test_a_weather_history_far_behind_the_period_store_is_a_watch(games, weather
     row = judged(found(stored=stored(games, weather)), "weather history")
 
     assert row["status"] == status
+
+
+def test_games_the_store_gave_up_on_matter_only_once_they_are_many(subtests):
+    # Two games a day over the twelve days before the check.
+    season = [
+        scheduled(f"{NOW - day * DAY:%Y-%m-%d}", number)
+        for day in range(1, 13)
+        for number in (0, 1)
+    ]
+    ids = [game.game_id for game in season]
+    for case, held, given_up, status, n in (
+        # Four of 24, the oldest twelve days over: each would read as missing for good.
+        ("a-few", ids[:20], ids[20:], "ok", 0),
+        ("one-still-asked-for", ids[:20], ids[20:23], "developer", 1),
+        ("stored-in-the-end", ids, ids[:12], "ok", 0),
+        ("the-parse-broke", ids[6:], ids[:6], "developer", 6),
+    ):
+        with subtests.test(case=case):
+            rows = found(
+                games=season, stored=stored(held, [True] * len(held)), given_up={*given_up}
+            )
+
+            row = judged(rows, "period store")
+            assert (row["status"], row["n"]) == (status, n)
 
 
 def test_a_setting_that_came_to_rest_at_an_end_of_its_range_is_flagged_as_it_stays():

@@ -30,6 +30,10 @@ TABLE_NEEDED = pd.Timedelta(days=7)
 # Days after its date a finished game may still be missing from the period store: nflverse
 # posts a game's plays within a day or two.
 MISSING_WATCH_DAYS, MISSING_DEVELOPER_DAYS = 3, 7
+# The share of the games of so many days, of at least so many games, that the store may give up
+# on. Neither the NBA's nor the NHL's has refused 10 % of any two weeks since 2022, so past
+# twice that the feed or its parse has broken.
+GIVEN_UP_SHARE, GIVEN_UP_DAYS, GIVEN_UP_GAMES = 0.2, 14, 20
 # The share of current player offers carrying a Sim Prob under which something is off, and
 # under which the pillar has all but stopped, over at least this many offers.
 SIM_PROB_WATCH, SIM_PROB_DEVELOPER, SIM_PROB_OFFERS = 0.5, 0.1, 20
@@ -54,6 +58,7 @@ class Facts:
         table: What its weekly table says of its fit (``held_fit``), or None.
         games: Its season's games; none where no schedule was read.
         stored: ``stored_games``.
+        given_up: The games its store no longer asks for (``play_store.given_up``).
         offers: Its current player offers of games from today on, with their ``Sim Prob``.
         statuses: Each listed player's status on its newest injury report capture.
         known: ``KNOWN_STATUSES``.
@@ -66,6 +71,7 @@ class Facts:
     table: dict | None
     games: list[Game]
     stored: pd.DataFrame
+    given_up: set[str]
     offers: pd.DataFrame
     statuses: pd.Series
     known: tuple[str, ...]
@@ -167,14 +173,27 @@ def _table_row(facts: Facts, today: pd.Timestamp) -> dict:
 
 
 def _store_row(facts: Facts, today: pd.Timestamp) -> dict:
-    """How long the oldest finished game missing from the period store has been over."""
+    """How long the oldest finished game the period store still lacks has been over.
+
+    A game the store gave up on is not missing: it would be for good. Many at once are a fault.
+    """
     if not facts.games:
         detail = "No schedule was read to check the period store against."
         return _row("period store", "waiting", detail, limit=MISSING_WATCH_DAYS)
     held = set(facts.stored["game_id"])
-    missing = [game for game in facts.games if game.date < today and game.game_id not in held]
+    lacked = [game for game in facts.games if game.date < today and game.game_id not in held]
+    recent = [game for game in facts.games if 0 < (today - game.date).days <= GIVEN_UP_DAYS]
+    lost = sum(game.game_id in facts.given_up - held for game in recent)
+    if len(recent) >= GIVEN_UP_GAMES and lost > GIVEN_UP_SHARE * len(recent):
+        detail = (
+            f"The period store gave up on {lost} of the {len(recent)} games of the last "
+            f"{GIVEN_UP_DAYS} days: their play-by-play does not match their box scores."
+        )
+        share = lost / len(recent)
+        return _row("period store", "developer", detail, value=share, limit=GIVEN_UP_SHARE, n=lost)
+    missing = [game for game in lacked if game.game_id not in facts.given_up]
     if not missing:
-        detail = "The period store holds every finished game."
+        detail = f"The period store holds every finished game; games it gave up on: {len(lacked)}."
         return _row("period store", "ok", detail, limit=MISSING_WATCH_DAYS)
     oldest = min(missing, key=lambda game: game.date)
     age = (today - oldest.date).days

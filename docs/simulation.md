@@ -265,7 +265,8 @@ counts as a failed step.
 |---|---|---|
 | Failures on record | any in 36 hours | a step failed in each of the last two nights, or a refit refused its table |
 | Table age while stored games are unread | 9 days | 16 days, or no table with a game within a week |
-| A finished game missing from the period store | 3 days | 7 days |
+| A finished game missing from the period store, unless the store gave up on it (refused three times) | 3 days | 7 days |
+| Games of the last two weeks, at least 20, that the store gave up on | | over a fifth |
 | Current player offers carrying `Sim Prob`, over at least 20 | under half | under a tenth |
 | An injury report status the roster has not been seen to read | named | |
 | A game a week old not replayed, or over a fifth of the window's posted lines unpriced | yes | |
