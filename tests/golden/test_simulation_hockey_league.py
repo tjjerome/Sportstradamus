@@ -268,13 +268,42 @@ def test_a_walk_sets_each_game_against_its_box_and_its_final_score(short_walk):
 
 
 @pytest.mark.slow
-def test_a_listed_walk_replays_each_game_on_the_roster_its_captures_implied(short_walk):
+def test_a_listed_walk_replays_each_game_on_what_a_run_before_it_could_know(
+    short_walk, monkeypatch
+):
     short_walk.report[:] = [("HOM", cleaned("HOM", 0), "Out")]
+    read, leads = {}, []
+
+    def spied(name: str, held_by: int):
+        fit = getattr(walk, name)
+
+        def spy(*args):
+            read[name] = args[held_by].teams["game_date"].max()
+            return fit(*args)
+
+        monkeypatch.setattr(walk, name, spy)
+
+    spied("fit_tables", 1)
+    spied("play_shares", 0)
+    spied("start_shares", 0)
+    roster_at = walk.roster_at
+
+    def rostered(league, game, report, at):
+        leads.append(game.start - at)
+        return roster_at(league, game, report, at)
+
+    monkeypatch.setattr(walk, "roster_at", rostered)
 
     frames = walk.walk(LAST.date, LAST.date, LOG, listed=True)
 
-    # Ruled out, the star is simulated sitting the game he went on to play, and the starter
-    # named for it is simulated in net in most games though the backup played it.
+    # The table is fitted on the seasons before, the shares on the games before the first scored.
+    assert read == {
+        "fit_tables": game_date(SEASON_GAMES[0] - 1),
+        "play_shares": game_date(COUNT - 2),
+        "start_shares": game_date(COUNT - 2),
+    }
+    assert leads == [walk.LISTED_LEAD]
+    # Ruled out, the star is simulated sitting the game he went on to play.
     (line,) = frames["posted"].to_dict("records")
     assert np.isnan(line["P"])
     minutes = frames["players"].query("market == 'timeOnIce'").set_index("Player")
