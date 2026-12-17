@@ -1,6 +1,6 @@
 """Who is listed for a game, and how likely each is to play."""
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
@@ -314,3 +314,36 @@ def active(
     alone = uniform < play_chance
     promoted = (~alone).astype(np.float32) @ ahead.T.astype(np.float32) > 0
     return np.where(promoted, uniform < promoted_chance, alone)
+
+
+def games_to(
+    game: Game, players: pd.DataFrame, listed: pd.DataFrame, counts: Sequence[str]
+) -> tuple[pd.DataFrame, pd.Series]:
+    """Each listed player's games before ``game``, and the game itself as one row more.
+
+    Its row is all zeros, so the decayed sums found before it (``rates.decayed_before``) are
+    what he brings to the game.
+
+    Args:
+        game: The game.
+        players: The history's games by player: ``player id``, ``season``, ``team``,
+            ``game_date`` and the ``counts``.
+        listed: The game's players: ``player id`` and ``side``, 0 away and 1 home.
+        counts: The columns to sum.
+
+    Returns:
+        The rows, the game's own last in the order of ``listed``, and which were played.
+    """
+    theirs = players.loc[
+        (players["game_date"] < game.date) & players["player id"].isin(listed["player id"]),
+        ["player id", "season", "team", *counts],
+    ]
+    ahead = pd.DataFrame(0.0, listed.index, counts).assign(
+        **{
+            "player id": listed["player id"],
+            "team": np.take((game.away, game.home), listed["side"]),
+        },
+        season=game.season,
+    )
+    rows = pd.concat([theirs, ahead], ignore_index=True)
+    return rows, pd.Series(rows.index < len(theirs))

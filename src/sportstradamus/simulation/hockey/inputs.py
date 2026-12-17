@@ -28,7 +28,7 @@ from sportstradamus.simulation.rates import (
     multiplier,
     shrunk,
 )
-from sportstradamus.simulation.roster import waits
+from sportstradamus.simulation.roster import games_to, waits
 from sportstradamus.simulation.sampling import scale_odds
 
 # The counts a skater's rates are read off, his ice time, and the games they span.
@@ -262,22 +262,7 @@ def _goalies_rates(
 def _rated_skaters(history: History, rates: dict, game: Game, listed: pd.DataFrame) -> pd.DataFrame:
     """Each listed player's rates, usual ``ice`` and usual ``minutes`` as of ``game``'s date."""
     half_life, prior = rates["half_life"], rates["prior"]
-    players = history.players
-    theirs = players.loc[
-        (players["game_date"] < game.date) & players["player id"].isin(listed["player id"]),
-        ["player id", "season", "team", *COUNTS],
-    ]
-    # The game itself as one more row per listed player, all zeros: the sums it finds before
-    # it are what he brings to the game.
-    ahead = pd.DataFrame(0.0, listed.index, COUNTS).assign(
-        **{
-            "player id": listed["player id"],
-            "team": np.take((game.away, game.home), listed["side"]),
-        },
-        season=game.season,
-    )
-    rows = pd.concat([theirs, ahead], ignore_index=True)
-    played = pd.Series(rows.index < len(theirs))
+    rows, played = games_to(game, history.players, listed, COUNTS)
 
     def on_clock(stale: dict[str, float], names: list[str]) -> dict[str, pd.DataFrame]:
         clock = game_clock(rows, "player id", played, **stale)
