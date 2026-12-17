@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
+from sportstradamus.books import PLATFORMS
 from sportstradamus.helpers import archive_market
 from sportstradamus.helpers.io import (
     ENTRY_RESULTS_PATH,
@@ -87,18 +88,25 @@ def replay_day(
             ["League", "Player", "Market", "Actual"]
         ].itertuples(index=False, name=None)
     }
-    batches = (
-        (
-            frame["Published At"].iloc[0].strftime(entry_boards.BOARD_STAMP)
-            if "Published At" in frame
-            else str(frame["Scored At"].iloc[0]),
-            candidates(frame, pairs),
-        )
-        for frame, pairs in entry_boards.historical_boards(day, history)
-        if not frame.empty
-    )
+    paths = {path.parent.name: path for path in entry_boards.boards(day)}
+    observed = []
+
+    def batches():
+        for frame, pairs in entry_boards.historical_boards(day, history):
+            players = frame[frame.Platform.isin(PLATFORMS) & frame["Market Level"].eq("player")]
+            if players.empty:
+                continue
+            if paths:
+                stamp = players["Published At"].iloc[0].strftime(entry_boards.BOARD_STAMP)
+                observed.append(paths[stamp].with_name("committed").exists())
+            else:
+                stamp = str(players["Scored At"].iloc[0])
+            yield stamp, candidates(players, pairs)
+
     rows = {}
-    for _, persona, copy, entry in select_entries(date.fromisoformat(day), batches, [], replicates):
+    for _, persona, copy, entry in select_entries(
+        date.fromisoformat(day), batches(), [], replicates
+    ):
         rows.setdefault((persona, copy), []).append(
             (
                 entry.value - 1,
@@ -108,8 +116,12 @@ def replay_day(
                 entry.platform,
             )
         )
-    source = "Captured boards" if entry_boards.boards(day) else "Partial history"
-    return _daily(day, source, rows, replicates)
+    if paths and not observed:
+        return pd.DataFrame()
+    source = "Captured boards" if paths else "Partial history"
+    return _daily(day, source, rows, replicates).assign(
+        boards=len(observed), evaluated=sum(observed)
+    )
 
 
 def _forward(day, settled):
@@ -125,16 +137,27 @@ def _forward(day, settled):
     return _daily(day, "Forward paper", rows, LEDGER_REPLICATES)
 
 
-def replay(history: pd.DataFrame, today: date, prior: pd.DataFrame | None = None) -> pd.DataFrame:
+def replay(
+    history: pd.DataFrame,
+    today: date,
+    prior: pd.DataFrame | None = None,
+    *,
+    since: date | None = None,
+) -> pd.DataFrame:
     """Include active dates without decisions. Regrade pending results on later passes."""
-    if history.empty or "Fit Prob" not in history or not history["Fit Prob"].notna().any():
+    start = (pd.Timestamp(today) - pd.Timedelta(days=HISTORY_RETENTION_DAYS)).date()
+    if since is not None:
+        start = max(start, since)
+    if start >= today:
         return pd.DataFrame()
-    start = (pd.Timestamp(today) - pd.Timedelta(days=HISTORY_RETENTION_DAYS)).date().isoformat()
-    history = history[history.Date.ge(start) & history.Date.lt(today.isoformat())]
-    return _days(history, prior)
+    days = pd.date_range(start, periods=(today - start).days).strftime("%Y-%m-%d")
+    if history.empty:
+        history = pd.DataFrame(columns=["Date", "League", "Player", "Market", "Actual"])
+    return _days(history[history.Date.isin(days)], days, prior)
 
 
-def _days(history, prior):
+def _days(history, days, prior):
+    groups = history.groupby("Date")
     settled = read_parquet_safe(_ledger_bankroll.SETTLED_ENTRIES_PATH)
     payouts = {
         (r.date, r.id, r.persona, r.replicate_id): r.realized_multiplier
@@ -142,18 +165,21 @@ def _days(history, prior):
         if r.policy_version == POLICY_VERSION
     }
     cache = {}
-    if prior is not None and not prior.empty:
+    if prior is not None and "evaluated" in prior:
         cache = dict(tuple(prior[prior.source.ne("Forward paper")].groupby("day")))
     output = []
-    for day, rows in tqdm(history.groupby("Date"), desc="Entry replay"):
-        if not rows["Fit Prob"].notna().any():
+    for day in tqdm(days, desc="Entry replay"):
+        rows = groups.get_group(day) if day in groups.indices else history.iloc[:0]
+        captured = bool(entry_boards.boards(day))
+        if not captured and ("Fit Prob" not in rows or not rows["Fit Prob"].notna().any()):
             continue
         cached = cache.get(day)
-        captured = bool(entry_boards.boards(day))
         if _refresh(cached, captured):
             cached = replay_day(day, rows)
+        if cached.empty:
+            continue
         output.append(cached)
-        if any(path.with_name("committed").exists() for path in entry_boards.boards(day)):
+        if cached.evaluated.iloc[0]:
             output.append(_forward(day, payouts))
     return pd.concat(output, ignore_index=True) if output else pd.DataFrame()
 

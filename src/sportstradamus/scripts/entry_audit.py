@@ -274,6 +274,20 @@ def pair_sensitivity(directory: Path, since: str, until: str) -> pd.DataFrame:
     return pd.DataFrame(result, columns=["scale", "pairs", "brier", "delta", "low", "high"])
 
 
+def _reference_report(data):
+    report = []
+    for size in [None, *range(2, UNDERDOG_FLEX_CAP + 1)]:
+        picks = top_five(data, size)
+        report.append(_stats(size or "original", picks))
+        if size == 2:
+            report.append(_stats("same-time pairs", _pairs(picks)))
+            report.append(_stats("2 by fair app gap", top_five(data, size, by_gap=True)))
+    click.echo(
+        "Daily top five at last retained prices. Size rows measure reference contribution, not cash returns."
+    )
+    click.echo(pd.DataFrame(report).to_string(index=False))
+
+
 @click.command()
 @click.argument("history", type=click.Path(exists=True, path_type=Path))
 @click.option("--since", type=click.DateTime(), required=True)
@@ -315,22 +329,18 @@ def main(
             )
             .to_string()
         )
-    report = []
-    for size in [None, *range(2, UNDERDOG_FLEX_CAP + 1)]:
-        picks = top_five(data, size)
-        report.append(_stats(size or "original", picks))
-        if size == 2:
-            report.append(_stats("same-time pairs", _pairs(picks)))
-            report.append(_stats("2 by fair app gap", top_five(data, size, by_gap=True)))
-    click.echo(
-        "Daily top five at last retained prices. Size rows measure reference contribution, not cash returns."
-    )
-    click.echo(pd.DataFrame(report).to_string(index=False))
-    results = entry_replay.replay(data, until.date() + timedelta(days=1))
+    if not data.empty:
+        _reference_report(data)
+    results = entry_replay.replay(data, until.date() + timedelta(days=1), since=since.date())
     if results.empty:
-        raise click.ClickException("No fitted offers in range")
+        raise click.ClickException("No eligible captured Boards or fitted history in range")
     for source, group in results.groupby("source"):
         click.echo(source)
+        if source == "Captured boards":
+            daily = group.drop_duplicates("day")
+            click.echo(
+                f"Paper passes on {int(daily.evaluated.sum())} of {int(daily.boards.sum())} eligible Boards"
+            )
         click.echo(
             "Sampled builders, equal weight. Pending entries retain their slots. Estimated payouts are provisional."
         )

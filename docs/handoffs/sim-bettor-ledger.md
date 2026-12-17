@@ -699,6 +699,13 @@ at least five minutes away qualify. A successful paper pass marks the snapshot e
 it found no bets. Receipts separates replay of captured boards, partial history and
 actually committed v6 paper entries. It never displays the selected slips.
 
+Receipts counts a captured date when either app posted a same-day pregame player
+offer, including days without fitted probabilities or retained history. A missing
+grade leaves the stake pending. The audit reports paper passes against those
+eligible publications. A date enters the forward sample only with a pass on an
+eligible publication. A pass on a future-only or game-only Board cannot stand
+in for one. Partial history still requires at least one fitted record.
+
 - All strategies use one unit per entry and stop at three per day. Within a path, a
   league, player and normalized stat cannot recur at a new line, side or app. Other
   stats are available on later entries. Each slip still has to satisfy app rules.

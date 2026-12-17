@@ -4,8 +4,11 @@ import json
 
 import pandas as pd
 import pytest
+from click.testing import CliRunner
 
-from sportstradamus.scripts.entry_audit import legacy_flex, top_five, user_days
+from sportstradamus.scripts.entry_audit import legacy_flex, main, top_five, user_days
+from sportstradamus.strategies import _ledger_bankroll, entry_boards
+from tests.golden.test_ledger import DATE, _offer_row
 
 
 def test_a_pending_player_and_two_game_lines_consume_two_slots():
@@ -137,3 +140,17 @@ def test_legacy_flex_requires_both_sides_before_commitment(tmp_path):
     assert legacy_flex(rows, tmp_path).estimate.iloc[0] > 0
     rows.loc[0, "Scored At"] = day + "T19:00Z"
     assert pd.isna(legacy_flex(rows, tmp_path).estimate.iloc[0])
+
+
+def test_audit_reports_unevaluated_board_without_retained_rows(tmp_path, monkeypatch):
+    monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path)
+    monkeypatch.setattr(_ledger_bankroll, "SETTLED_ENTRIES_PATH", tmp_path / "empty.parquet")
+    history = tmp_path / "history.parquet"
+    frame = pd.DataFrame([_offer_row("A", "BOS/MIA")]).assign(Commence="2026-07-12T21:00:00Z")
+    stamp = pd.Timestamp(DATE) + pd.Timedelta(hours=14)
+    entry_boards.capture_board(frame, [], stamp, stamp)
+    frame.iloc[:0].to_parquet(history)
+    result = CliRunner().invoke(main, [str(history), "--since", str(DATE), "--until", str(DATE)])
+    assert result.exit_code == 0, result.exception
+    assert "Paper passes on 0 of 1 eligible Boards" in result.output
+    assert "Forward paper" not in result.output

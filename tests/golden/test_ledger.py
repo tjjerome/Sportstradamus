@@ -396,6 +396,44 @@ def test_replay_requires_pair_prices_for_same_game_and_keeps_zero_days(monkeypat
     assert entry_replay.summary(day).roi.eq(day.profit.iloc[0]).all()
 
 
+def test_replay_counts_captured_player_days_before_fitting_and_without_grades(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path)
+    monkeypatch.setattr(
+        entry_replay._ledger_bankroll, "SETTLED_ENTRIES_PATH", tmp_path / "settled.parquet"
+    )
+    _redirect_store(monkeypatch, tmp_path)
+    offers = pd.DataFrame([_offer_row("A", "BOS/MIA"), _offer_row("B", "NYK/LAL")])
+    tomorrow = DATE + datetime.timedelta(days=1)
+    end = tomorrow + datetime.timedelta(days=1)
+    scored = pd.Timestamp(DATE) + pd.Timedelta(hours=15)
+    offers["Commence"] = "2026-07-12T21:00:00Z"
+    entry_boards.capture_board(offers, [], scored, scored)
+    later = scored + pd.Timedelta(days=1)
+    future = offers.assign(Date=str(end), Commence="2026-07-14T21:00:00Z")
+    entry_boards.capture_board(future, [], later, later)
+    entry_boards.boards(str(tomorrow))[0].with_name("committed").touch()
+    assert entry_replay.replay(pd.DataFrame(), end, since=tomorrow).empty
+
+    missing = offers.assign(Date=str(tomorrow), Commence="2026-07-13T21:00:00Z")
+    missing["Fit Prob"] = np.nan
+    entry_boards.capture_board(missing, [], later, later + pd.Timedelta(minutes=1))
+    result = entry_replay.replay(pd.DataFrame(), end, since=DATE)
+    assert set(result.source) == {"Captured boards"}
+    assert result.groupby("day").entries.max().to_dict() == {str(DATE): 1, str(tomorrow): 0}
+    assert result.graded.eq(0).all()
+    assert result.boards.eq(1).all() and result.evaluated.eq(0).all()
+
+    entry_boards.boards(str(tomorrow))[-1].with_name("committed").touch()
+    history = offers.assign(Actual=10).drop(columns="Fit Prob")
+    graded = entry_replay.replay(history, end, since=DATE)
+    assert graded[graded.day.eq(str(DATE))].profit.gt(0).all()
+    paper = graded[graded.source.eq("Forward paper")]
+    assert set(paper.day) == {str(tomorrow)} and paper.entries.eq(0).all()
+    pd.testing.assert_frame_equal(graded, entry_replay.replay(history, end, graded, since=DATE))
+
+
 def test_replay_cannot_see_later_or_unsettled_results(monkeypatch, tmp_path):
     monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path)
     offers = pd.DataFrame([_offer_row("A", "BOS/MIA"), _offer_row("B", "NYK/LAL")])
