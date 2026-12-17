@@ -243,13 +243,14 @@ def _pass_lean(pilots: list[GameDraws], games: list[Game], teams: pd.DataFrame) 
     passed = teams["attempts"] + teams["sacks taken"]
     odds = teams.assign(odds=pass_logit(passed, teams["scrimmage plays"] - passed))
     played = odds.pivot(index="game_id", columns="home", values="odds")
-    units = []
+    told = []
     for pilot, game in zip(pilots, games, strict=True):
         for team in range(2):
             count = pilot.box[:, pilot.side == team].sum(axis=1)
             drawn = pass_logit(count[:, ATTEMPTS] + count[:, SACKS_TAKEN], count[:, CARRIES])
-            units.append((drawn, pilot.lean[:, [team]], played.at[game.game_id, team == 1]))
-    return anchor.fit_lean(units, PASS_LEAN_START)
+            seen = played.at[game.game_id, team == 1]
+            told.append(anchor.lean_told(drawn, pilot.lean[:, [team]], seen))
+    return anchor.fit_lean(told, PASS_LEAN_START)
 
 
 def closing_lines(seasons: list[int]) -> pd.DataFrame:

@@ -235,14 +235,16 @@ def _usage_spread(pilots: list[GameDraws], games: list[Game], history: History) 
     played = history.players[history.players["seconds"] > 0]
     named = zip(played["game_id"], played["player id"].map(history.names), strict=True)
     scored = dict(zip(named, played["PTS"], strict=True))
-    units = []
+    told = []
     for pilot, game in zip(pilots, games, strict=True):
         for at, name in enumerate(pilot.players):
             on, mates = pilot.played[:, at], pilot.side == pilot.side[at]
             seen = scored.get((game.game_id, name))
             if seen is not None and on.sum() > mates.sum() + 1:
-                units.append((pilot.box[on, at, PTS], pilot.lean[on][:, mates], seen))
-    return anchor.fit_lean(units, USAGE_START)
+                told.append(
+                    anchor.lean_told(pilot.box[on, at, PTS], pilot.lean[on][:, mates], seen)
+                )
+    return anchor.fit_lean(told, USAGE_START)
 
 
 def _halves(history: History, lines: pd.DataFrame) -> pd.DataFrame:

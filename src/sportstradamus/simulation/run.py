@@ -278,7 +278,8 @@ def strength_fits(
     lines: pd.DataFrame,
     played: pd.DataFrame,
     gap: float,
-    form_sd: float,
+    form_sd: float | None,
+    keep: Callable[[Game, GameDraws], GameDraws] = lambda game, pilot: pilot,
 ) -> tuple[dict[str, float], float, list[GameDraws]]:
     """The home edge, the weight on the book's team totals and form's spread, off pilots.
 
@@ -298,16 +299,19 @@ def strength_fits(
             they spread around the book's.
         played: By ``game_id``, the points scored, the away team's column first.
         gap: Half the log of home points over away points in the league's games.
-        form_sd: The spread of a team's form that ``inputs`` are simulated at.
+        form_sd: The spread of a team's form that ``inputs`` are simulated at; None for a
+            league that draws none, whose scores spread no wider than its events make them.
+        keep: What to hold on to of a game's pilot, read as it is run: its scores, its tilt
+            and any exposure at the least.
 
     Returns:
-        ``home_edge``, ``book_weight`` and ``form_sd``, and the engine's own expected total
+        ``home_edge``, ``book_weight`` and any ``form_sd``, and the engine's own expected total
         of a pilot game at that edge less the book's closing total, in points, on average;
         and the pilots, for a league's own reads.
     """
     paired = zip(inputs, games, strict=True)
     pilots = [
-        simulate(each, anchor.PILOT_SIMS, key_rng(SEED, game.game_id))
+        keep(game, simulate(each, anchor.PILOT_SIMS, key_rng(SEED, game.game_id)))
         for each, game in tqdm(
             paired, total=len(games), desc=f"{games[0].league} strength fits", unit="game"
         )
@@ -320,6 +324,8 @@ def strength_fits(
     book_weight = anchor.fit_book_weight(scores, weights, quoted, played.loc[ids].to_numpy())
     own = np.array([weight @ score for weight, score in zip(weights, scores, strict=True)])
     own_miss = float((own - quoted).sum(axis=1).mean())
-    missed = played.loc[lines.index].to_numpy() - lines[["away", "home"]].to_numpy()
-    form = anchor.fit_form(pilots, form_sd, float(missed.var(axis=0).mean()))
-    return {"home_edge": edge, "book_weight": book_weight, "form_sd": form}, own_miss, pilots
+    fits = {"home_edge": edge, "book_weight": book_weight}
+    if form_sd is not None:
+        missed = played.loc[lines.index].to_numpy() - lines[["away", "home"]].to_numpy()
+        fits["form_sd"] = anchor.fit_form(pilots, form_sd, float(missed.var(axis=0).mean()))
+    return fits, own_miss, pilots

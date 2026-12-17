@@ -292,7 +292,29 @@ def fit_form(pilots: Sequence[GameDraws], drawn_at: float, seen: float) -> float
     return float(drawn_at * np.clip(wider, *FORM_RANGE))
 
 
-def fit_lean(units: Iterable[tuple[np.ndarray, np.ndarray, float]], drawn_at: float) -> float:
+def lean_told(value: np.ndarray, leans: np.ndarray, seen: float) -> np.ndarray:
+    """What one value of a pilot game and of the game played tell ``fit_lean`` of a lean.
+
+    Args:
+        value: (simulations,) the value in each simulated game.
+        leans: (simulations, leans) the leans drawn beside it, on the log scale.
+        seen: The value in the game played.
+
+    Returns:
+        (3,) the squares the leans ``carried`` into the value, its ``rest``, and how far the
+        game played ``missed`` the pilot's mean, squared.
+    """
+    design = np.column_stack([np.ones(len(value)), leans])
+    fitted, *_ = np.linalg.lstsq(design, value, rcond=None)
+    left = value - design @ fitted
+    noise = left @ left / (len(value) - design.shape[1])
+    # A slope fitted on noise alone squares to more than nothing; its own variance comes off,
+    # or a dozen leans that move nothing would read as carried.
+    own = noise * np.diag(np.linalg.pinv(design.T @ design))[1:]
+    return np.array([(fitted[1:] ** 2 - own).sum(), noise, (seen - value.mean()) ** 2])
+
+
+def fit_lean(told: Iterable[np.ndarray], drawn_at: float) -> float:
     """The lean spread at which simulated values spread around their mean as played ones do.
 
     A pilot's values part into what the leans drawn beside them told, their fit on the
@@ -302,26 +324,13 @@ def fit_lean(units: Iterable[tuple[np.ndarray, np.ndarray, float]], drawn_at: fl
     misses show over the rest, read back through the slopes.
 
     Args:
-        units: Per value of a pilot game: its (simulations,) values, the (simulations,
-            leans) leans drawn beside them on the log scale, and its value in the game
-            played.
+        told: ``lean_told`` of each value.
         drawn_at: The spread the pilots' leans were drawn at.
 
     Returns:
         The spread, held inside ``FORM_RANGE`` of ``drawn_at``.
     """
-    carried = rest = missed = 0.0
-    for value, leans, seen in units:
-        design = np.column_stack([np.ones(len(value)), leans])
-        fitted, *_ = np.linalg.lstsq(design, value, rcond=None)
-        left = value - design @ fitted
-        noise = left @ left / (len(value) - design.shape[1])
-        # A slope fitted on noise alone squares to more than nothing; its own variance
-        # comes off, or a dozen leans that move nothing would read as carried.
-        own = noise * np.diag(np.linalg.pinv(design.T @ design))[1:]
-        carried += (fitted[1:] ** 2 - own).sum()
-        rest += noise
-        missed += (seen - value.mean()) ** 2
+    carried, rest, missed = sum(told)
     wider = np.sqrt(max(missed - rest, 0.0) / carried) / drawn_at
     return float(drawn_at * np.clip(wider, *FORM_RANGE))
 

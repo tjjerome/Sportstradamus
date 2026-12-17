@@ -582,6 +582,7 @@ def test_refit_writes_the_table_a_run_loads(quick_refit, nflverse, monkeypatch):
         ],
     )
     edge_fit, weight_fit, form_fit, lean_fit = [], [], [], []
+    monkeypatch.setattr(anchor, "lean_told", lambda *told: told)
     monkeypatch.setattr(anchor, "fit_lean", lambda *args: lean_fit.append(args) or 0.31)
     monkeypatch.setattr(anchor, "fit_edge", lambda *args: edge_fit.append(args) or 0.03)
     monkeypatch.setattr(anchor, "fit_book_weight", lambda *args: weight_fit.append(args) or 0.75)

@@ -156,6 +156,7 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
         [],
     )
     monkeypatch.setattr(fit, "fit", lambda *args: plays_fit.append(args) or dict(PLAY_TABLES))
+    monkeypatch.setattr(anchor, "lean_told", lambda *told: told)
     monkeypatch.setattr(anchor, "fit_lean", lambda *args: lean_fit.append(args) or 0.19)
     monkeypatch.setattr(anchor, "fit_edge", lambda *args: edge_fit.append(args) or 0.02)
     monkeypatch.setattr(anchor, "fit_book_weight", lambda *args: weight_fit.append(args) or 0.75)
