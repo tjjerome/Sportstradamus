@@ -59,6 +59,7 @@ _PEOPLE = {
     HIT: ("hittingPlayerId", "hitteePlayerId"),
     PENALTY: ("committedByPlayerId", "drawnByPlayerId"),
 }
+_PEOPLE_COLUMNS = ("player", "second", "third")
 # The feed's ``gameType`` of a playoff game and ``periodType`` of a shootout.
 _PLAYOFF = 3
 _SHOOTOUT = "SO"
@@ -97,13 +98,18 @@ GAME_DTYPES = {
 # The gamelog's box score columns the events sum to: a skater's, then a goalie's.
 SKATER_STATS = ["goals", "assists", "shots", "blocked", "hits", "faceOffWins"]
 GOALIE_STATS = ["saves", "goalsAgainst"]
+# What the engine's rates are read off beside them: a skater's counts with more men on the ice
+# than the other side and his goals into an empty net, and the shots a goalie faced a man short.
+SPLIT_STATS = ["pp goals", "pp assists", "pp shots", "empty goals", "pp faced"]
 BOX_KEYS = ["game_id", "team", "player", "period"]
 BOX_DTYPES = {
     "game_id": "object",
     "team": "object",
     "player": "int32",
     "period": "int8",
-    **dict.fromkeys([*SKATER_STATS, "faceOffsTaken", *GOALIE_STATS], "int16"),
+    **dict.fromkeys(
+        [*SKATER_STATS, "faceOffsTaken", "powerPlayPoints", *GOALIE_STATS, *SPLIT_STATS], "int16"
+    ),
 }
 # The widest miss against the gamelog a parsed game is kept with. The gamelog is MoneyPuck's,
 # which leaves out a shot or two the league counts in three games of ten, and a goalie's saves
@@ -176,6 +182,15 @@ def box(events: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
     ours = events["game_id"].map(sides["home"]) == events["team"]
     other = events["game_id"].map(sides["away"]).where(ours, events["game_id"].map(sides["home"]))
     goal, faceoff = kind == GOAL, kind == FACEOFF
+    on_goal = goal | (kind == SHOT)
+    strength = strengths(events, ours)
+    power_play = strength["own"] > strength["other"]
+    # The gamelog's power-play point is one scored five on four, both goalies in: the league's
+    # own also counts five on three, four on three and six on four.
+    five_on_four = (
+        goal & (strength["skaters"] == 5) & (strength["other skaters"] == 4)
+        & ~events["away_empty"] & ~events["home_empty"]
+    )  # fmt: skip
     blocked = (kind == BLOCK) & (events["sub_type"] != TEAMMATE_BLOCKED)
     # Each stat's events, the column of the player credited and whether his team is the
     # acting one.
@@ -183,7 +198,7 @@ def box(events: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
         ("goals", goal, "player", True),
         ("assists", goal, "second", True),
         ("assists", goal, "third", True),
-        ("shots", goal | (kind == SHOT), "player", True),
+        ("shots", on_goal, "player", True),
         ("blocked", blocked, "second", False),
         ("hits", kind == HIT, "player", True),
         ("faceOffWins", faceoff, "player", True),
@@ -191,6 +206,13 @@ def box(events: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
         ("faceOffsTaken", faceoff, "second", False),
         ("saves", kind == SHOT, "goalie", False),
         ("goalsAgainst", goal, "goalie", False),
+        ("pp goals", goal & power_play, "player", True),
+        ("pp assists", goal & power_play, "second", True),
+        ("pp assists", goal & power_play, "third", True),
+        ("pp shots", on_goal & power_play, "player", True),
+        ("empty goals", goal & (events["goalie"] == 0), "player", True),
+        ("pp faced", on_goal & power_play, "goalie", False),
+        *(("powerPlayPoints", five_on_four, earner, True) for earner in _PEOPLE_COLUMNS),
     ]
     parts = []
     for stat, of_stat, credited, own in credits:
@@ -200,6 +222,34 @@ def box(events: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
         )
         parts.append(part.reindex(columns=list(BOX_DTYPES), fill_value=0))
     return pd.concat(parts).groupby(BOX_KEYS, as_index=False).sum().astype(BOX_DTYPES)
+
+
+def strengths(events: pd.DataFrame, ours: pd.Series) -> pd.DataFrame:
+    """How many each event's acting team and the other had on the ice.
+
+    Args:
+        events: The events (``EVENT_DTYPES``).
+        ours: Whether the acting team is the home team.
+
+    Returns:
+        ``skaters`` and ``other skaters``; and ``own`` and ``other``, the same with a goalie
+        counted: the side with more has a power play, an extra attacker for a goalie none.
+    """
+    columns = {}
+    for side in ("away", "home"):
+        columns[side] = events[f"{side}_skaters"]
+        columns[f"{side} men"] = columns[side] + ~events[f"{side}_empty"]
+    return pd.DataFrame(
+        {
+            name: columns[f"home{men}"].where(acting, columns[f"away{men}"])
+            for name, men, acting in (
+                ("skaters", "", ours),
+                ("other skaters", "", ~ours),
+                ("own", " men", ours),
+                ("other", " men", ~ours),
+            )
+        }
+    )
 
 
 def reconcile(

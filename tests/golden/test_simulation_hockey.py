@@ -86,6 +86,11 @@ def test_a_stored_game_holds_its_events_its_box_and_how_it_ended(leagues):
     ]  # fmt: skip
     assert box.loc[("BOS", MCAVOY), ["assists", "blocked"]].tolist() == [1, 0]
     assert box["blocked"].sum() == 1
+    up_a_man = ["powerPlayPoints", "pp goals", "pp assists", "pp shots"]
+    assert box.loc[("TOR", MATTHEWS), up_a_man].tolist() == [1, 1, 0, 1]
+    assert box.loc[("TOR", RIELLY), up_a_man].tolist() == [1, 0, 1, 0]
+    assert box.loc[("BOS", SWAYMAN), "pp faced"] == 2
+    assert box["empty goals"].loc[lambda goals: goals > 0].to_dict() == {("BOS", PASTRNAK): 1}
     first = usage.read("NHL", "box").query("period == 1").set_index("player")
     assert first.loc[SWAYMAN, ["saves", "goalsAgainst"]].tolist() == [1, 1]
 
