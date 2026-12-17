@@ -82,8 +82,12 @@ def test_user_day_score_includes_idle_dates_and_excludes_the_optimizer():
         ],
         columns=["day", "strategy", "entries", "graded", "profit"],
     )
-    score = user_days(results.assign(estimated=0, expected=0))
+    score = user_days(results.assign(estimated=0, expected=results.graded * 0.15))
     assert score["settled net/day"] == pytest.approx(0.25)
+    assert score["predicted/day"] == pytest.approx(0.125)
+    assert score["net minus forecast/day"] == pytest.approx(0.125)
+    assert (score["gap low"], score["gap high"]) == pytest.approx((0, 0.25))
+    assert score["net/day if pending lose"] == pytest.approx(1 / 12)
     assert score["2+"] == pytest.approx(1 / 3)
     assert score["3"] == pytest.approx(1 / 6)
     assert score.pending == pytest.approx(1 / 3)

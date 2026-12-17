@@ -722,7 +722,10 @@ actually committed v6 paper entries. It never displays the selected slips.
 In the entry audit, each of the three sampled approaches contributes 40 equally
 weighted paths per active date. Average net settled units over those 120 paths
 first, then average the dates, including zero-entry days. Resample whole dates
-for the 95% interval. Report pending and estimated counts separately. The
+for the 95% intervals on net and on net minus forecast. The latter compares
+the same graded entries on each date. An interval spanning zero gives no
+clear direction for recalibration. The pending-loss stress test subtracts one
+unit per unresolved stake. Report pending and estimated counts separately. The
 strongest strategy is a separate comparator. A partial history, a material
 capture gap, an unresolved stake or an unverified payout leaves the result
 provisional.

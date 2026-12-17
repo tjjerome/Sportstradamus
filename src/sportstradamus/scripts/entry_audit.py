@@ -145,11 +145,17 @@ def user_days(results: pd.DataFrame) -> pd.Series:
         .groupby("day")[["profit", "expected", "entries", "graded", "estimated", "two", "three"]]
         .mean()
     )
-    mean, low, high = _bootstrap_mean_ci_clustered(
-        daily.profit.to_numpy(), daily.index.to_numpy(), np.random.default_rng(_SEED)
-    )
-    if len(daily) < 2:
-        low = high = np.nan
+
+    def interval(values):
+        mean, low, high = _bootstrap_mean_ci_clustered(
+            values.to_numpy(), daily.index.to_numpy(), np.random.default_rng(_SEED)
+        )
+        return (mean, low, high) if len(daily) > 1 else (mean, np.nan, np.nan)
+
+    # Both totals cover the same graded entries. Keep shared date shocks paired.
+    mean, low, high = interval(daily.profit)
+    gap, gap_low, gap_high = interval(daily.profit - daily.expected)
+    pending = daily.entries - daily.graded
     return pd.Series(
         {
             "days": len(daily),
@@ -160,7 +166,11 @@ def user_days(results: pd.DataFrame) -> pd.Series:
             "settled net/day": mean,
             "low": low,
             "high": high,
-            "pending": (daily.entries - daily.graded).sum(),
+            "net minus forecast/day": gap,
+            "gap low": gap_low,
+            "gap high": gap_high,
+            "net/day if pending lose": mean - pending.mean(),
+            "pending": pending.sum(),
             "estimated": daily.estimated.sum(),
         }
     )
