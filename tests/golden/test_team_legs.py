@@ -175,6 +175,25 @@ def test_a_lines_pairs_read_zero_and_its_subjects_other_lines_never_combine(monk
     assert teammates["rho"] == pytest.approx(pair_correlation.RHO_MAX * np.tanh(0.4))
 
 
+def test_a_line_record_with_no_listed_position_prices_as_one_listed_at_minus_one(
+    monkeypatch, lines
+):
+    """``score_team_offers`` leaves a line's ``Player position`` NaN, which turns the whole
+    column to float; the players' slots and every pair holding a line must read the same."""
+    liked = [{**line, "Fit Prob": 0.70, "EV": 0.70 * line["Boost"]} for line in lines.values()]
+    unlisted = [{**line, "Player position": np.nan} for line in liked]
+
+    listed_sink, unlisted_sink = [], []
+    listed_offers, listed_parlays = _search(monkeypatch, [*_board(), *liked], corr_sink=listed_sink)
+    offers, parlays = _search(monkeypatch, [*_board(), *unlisted], corr_sink=unlisted_sink)
+
+    assert unlisted_sink == listed_sink
+    assert any(row["rho"] == 0.0 and row["modifier"] == 1.0 for row in unlisted_sink)
+    assert offers["Position"].tolist() == listed_offers["Position"].tolist()
+    assert parlays["legs"].tolist() == listed_parlays["legs"].tolist()
+    assert parlays["Corr Pairs"].tolist() == listed_parlays["Corr Pairs"].tolist()
+
+
 def _admissible(entry: list[dict]) -> float | None:
     """``_parlay_admissible`` on one BOS/NYK entry, every pair modifier and boost 1.
 

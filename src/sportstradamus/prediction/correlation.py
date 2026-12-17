@@ -280,9 +280,10 @@ def _resolve_player_positions(league_df, league, stat_data):
     league_df = league_df[~is_line]
     if league != "MLB":
         league_df["Player position"] = league_df["Player position"].apply(
+            # A float code: a line record's NaN position turns the whole column float.
             lambda x: (
-                stat_data.positions[x - 1]
-                if isinstance(x, int)
+                stat_data.positions[int(x) - 1]
+                if isinstance(x, int | float)
                 else [stat_data.positions[i - 1] for i in x]
             )
         )
