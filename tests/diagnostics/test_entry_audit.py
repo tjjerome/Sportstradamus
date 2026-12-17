@@ -77,7 +77,7 @@ def test_user_day_score_includes_idle_dates_and_excludes_the_optimizer():
         [
             (day, strategy, entries, settled, profit)
             for day, paths in [
-                ("2026-12-01", [(3, 2, 1), (2, 2, -1), (1, 1, 1.5), (3, 3, 9)]),
+                ("2026-12-01", [(3, 2, 1), (2, 1, -1), (1, 1, 1.5), (3, 3, 9)]),
                 ("2026-12-02", [(0, 0, 0)] * 4),
             ]
             for strategy, (entries, settled, profit) in zip(
@@ -88,13 +88,18 @@ def test_user_day_score_includes_idle_dates_and_excludes_the_optimizer():
     )
     score = user_days(results.assign(estimated=0, expected=results.graded * 0.15))
     assert score["settled net/day"] == pytest.approx(0.25)
-    assert score["predicted/day"] == pytest.approx(0.125)
-    assert score["net minus forecast/day"] == pytest.approx(0.125)
-    assert (score["gap low"], score["gap high"]) == pytest.approx((0, 0.25))
-    assert score["net/day if pending lose"] == pytest.approx(1 / 12)
+    assert score["predicted/day"] == pytest.approx(0.1)
+    assert score["net minus forecast/day"] == pytest.approx(0.15)
+    assert (score["gap low"], score["gap high"]) == pytest.approx((0, 0.3))
+    assert score["net/day if pending lose"] == pytest.approx(-1 / 12)
+    assert (score["stress low"], score["stress high"]) == pytest.approx((-1 / 6, 0))
     assert score["2+"] == pytest.approx(1 / 3)
     assert score["3"] == pytest.approx(1 / 6)
-    assert score.pending == pytest.approx(1 / 3)
+    assert (score["2+ low"], score["2+ high"]) == pytest.approx((0, 2 / 3))
+    assert (score["3 low"], score["3 high"]) == pytest.approx((0, 1 / 3))
+    assert score["2+ graded"] == pytest.approx(1 / 6)
+    assert score["3 graded"] == 0
+    assert score.pending == pytest.approx(2 / 3)
     assert (score.low, score.high) == pytest.approx((0, 0.5))
 
 

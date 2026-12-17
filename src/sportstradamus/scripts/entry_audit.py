@@ -64,9 +64,16 @@ def _stats(name, selected):
 def user_days(results: pd.DataFrame) -> pd.Series:
     """Measure an equal mix of the three sampled builders within one source, including idle days."""
     users = results[results.strategy.ne("strongest")]
+    # Apply the hurdles before averaging. One path with three slips cannot fill another's slots.
     daily = (
-        users.assign(two=users.entries.ge(2), three=users.entries.ge(3))
-        .groupby("day")[["profit", "expected", "entries", "graded", "estimated", "two", "three"]]
+        users[["day", "profit", "expected", "entries", "graded", "estimated"]]
+        .assign(
+            two=users.entries.ge(2),
+            three=users.entries.ge(3),
+            graded_two=users.graded.ge(2),
+            graded_three=users.graded.ge(3),
+        )
+        .groupby("day")
         .mean()
     )
 
@@ -80,12 +87,21 @@ def user_days(results: pd.DataFrame) -> pd.Series:
     mean, low, high = interval(daily.profit)
     gap, gap_low, gap_high = interval(daily.profit - daily.expected)
     pending = daily.entries - daily.graded
+    stress, stress_low, stress_high = interval(daily.profit - pending)
+    two, two_low, two_high = interval(daily.two)
+    three, three_low, three_high = interval(daily.three)
     return pd.Series(
         {
             "days": len(daily),
             "entries/day": daily.entries.mean(),
-            "2+": daily.two.mean(),
-            "3": daily.three.mean(),
+            "2+": two,
+            "2+ low": two_low,
+            "2+ high": two_high,
+            "3": three,
+            "3 low": three_low,
+            "3 high": three_high,
+            "2+ graded": daily.graded_two.mean(),
+            "3 graded": daily.graded_three.mean(),
             "predicted/day": daily.expected.mean(),
             "settled net/day": mean,
             "low": low,
@@ -93,7 +109,9 @@ def user_days(results: pd.DataFrame) -> pd.Series:
             "net minus forecast/day": gap,
             "gap low": gap_low,
             "gap high": gap_high,
-            "net/day if pending lose": mean - pending.mean(),
+            "net/day if pending lose": stress,
+            "stress low": stress_low,
+            "stress high": stress_high,
             "pending": pending.sum(),
             "estimated": daily.estimated.sum(),
         }
@@ -296,7 +314,7 @@ def main(
         click.echo(
             "Sampled builders, equal weight. Pending entries retain their slots. Estimated payouts are provisional."
         )
-        click.echo(user_days(group).to_frame().T.to_string(index=False))
+        click.echo(user_days(group).to_string())
         click.echo(entry_replay.summary(group).to_string(index=False))
 
 

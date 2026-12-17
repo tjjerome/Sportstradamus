@@ -728,14 +728,17 @@ in for one. Partial history still requires at least one fitted record.
 
 In the entry audit, each of the three sampled approaches contributes 40 equally
 weighted paths per active date. Average net settled units over those 120 paths
-first, then average the dates, including zero-entry days. Resample whole dates
-for the 95% intervals on net and on net minus forecast. The latter compares
-the same graded entries on each date. An interval spanning zero gives no
-clear direction for recalibration. The pending-loss stress test subtracts one
-unit per unresolved stake. Report pending and estimated counts separately. The
-strongest strategy is a separate comparator. A partial history, a material
-capture gap, an unresolved stake or an unverified payout leaves the result
-provisional.
+first, then average the dates, including zero-entry days. Count paths reaching
+two or three entries before averaging. The graded counts show how often the
+same paths reached each threshold with resolved payouts alone. Pending slots
+stay locked in both measures. Resample whole dates for 95% intervals on
+selection rates, settled net, net minus forecast and the stress test. Compare
+net and forecast on the same graded entries. A difference interval spanning
+zero gives no clear direction for recalibration. The stress test subtracts one
+unit per unresolved stake on its original date. Report pending and estimated
+counts separately. The strongest strategy is a separate comparator. A partial
+history, a material capture gap, an unresolved stake or an unverified payout
+leaves the result provisional.
 
 The targets are at least +0.06 net units per active date, two or more qualifying
 entries on 80% of user-days and three on 60%. Fix the eligible sports and apps
