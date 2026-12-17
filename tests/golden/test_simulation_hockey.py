@@ -117,6 +117,24 @@ def test_a_game_the_feed_cuts_short_is_refused(leagues, caplog):
     assert play_store.lacking("NHL", [GAME_ID]) == set()
 
 
+def test_the_time_a_strength_changed_in_goes_half_to_each():
+    """A minor from 5:00 runs out after the shot at 6:40 and before the hit at 7:20."""
+    plays = [
+        (0, pbp.PERIOD_START, 5),
+        (300, pbp.PENALTY, 5),
+        (300, pbp.FACEOFF, 4),
+        (400, pbp.SHOT, 4),
+        (440, pbp.HIT, 5),
+        (500, pbp.PERIOD_END, 5),
+    ]
+    events = pd.DataFrame(plays, columns=["seconds", "kind", "away_skaters"]).assign(
+        game_id="g", period=1, order=range(len(plays)), home_skaters=5,
+        away_empty=False, home_empty=False,
+    )  # fmt: skip
+
+    assert pbp.spans(events).tolist() == [0, 300, 0, 120, 20, 60]
+
+
 def test_one_fetch_feeds_the_links_and_the_simulations_store(leagues, site):
     """The link store already holds the older game: its payload goes to the simulation's store
     alone, and a second run asks for nothing."""

@@ -171,8 +171,8 @@ def parse(payload: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
         payload["gameOutcome"]["lastPeriodType"],
         payload["gameType"] == _PLAYOFF,
         pd.Timestamp(payload["startTimeUTC"]).tz_localize(None),
-        lasted[men["other"] > men["own"]].sum(),
-        lasted[men["own"] > men["other"]].sum(),
+        round(lasted[men["other"] > men["own"]].sum()),
+        round(lasted[men["own"] > men["other"]].sum()),
     )
     return events, pd.DataFrame([game], columns=list(GAME_DTYPES)).astype(GAME_DTYPES)
 
@@ -232,14 +232,19 @@ def box(events: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
 
 
 def spans(events: pd.DataFrame) -> pd.Series:
-    """Seconds since the play before each event in its period, 0 for the period's first.
+    """Seconds of its period each event's strength lasted before it, as far as the plays tell.
 
-    The feed gives the strength each play found, so the seconds before a play are read at its
-    own: a penalty that ran out between two plays is read as over since the first.
+    The feed gives the strength each play found. Where that is not what the play before found,
+    and that play neither scored nor sent anybody off, a penalty ran out or a goalie left
+    somewhere between the two: half the time goes to each. Read wholly at the later play's
+    strength, power plays would come out a twentieth short and their shots as much too fast.
     """
     in_order = events.sort_values(["game_id", "period", "seconds", "order"])
     since = in_order.groupby(["game_id", "period"])["seconds"].diff().fillna(0)
-    return since.reindex(events.index).astype(int)
+    strength = in_order[["away_skaters", "home_skaters", "away_empty", "home_empty"]].astype(int)
+    turned = strength.diff().ne(0).any(axis=1) & ~in_order["kind"].shift().isin((GOAL, PENALTY))
+    earlier = (since / 2).where(turned, 0.0)
+    return (since - earlier + earlier.shift(-1, fill_value=0.0)).reindex(events.index)
 
 
 def strengths(events: pd.DataFrame, ours: pd.Series) -> pd.DataFrame:
