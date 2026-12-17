@@ -20,8 +20,10 @@ def entries_path(date: datetime.date) -> Path:
     return ENTRIES_DIR / f"{date.isoformat()}.jsonl"
 
 
-def read_records(date: datetime.date) -> list[dict]:
+def read_records(date: datetime.date, *, directory: Path | None = None) -> list[dict]:
     path = entries_path(date)
+    if directory is not None:
+        path = directory / path.name
     if not path.exists():
         return []
     with path.open("r", encoding="utf-8") as fh:

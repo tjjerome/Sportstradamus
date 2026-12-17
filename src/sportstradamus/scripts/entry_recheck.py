@@ -10,53 +10,24 @@ import pandas as pd
 from tqdm import tqdm
 
 from sportstradamus.helpers import archive_market
+from sportstradamus.scripts import forward_recheck
 from sportstradamus.scripts.entry_audit import user_days
-from sportstradamus.strategies import entry_boards, entry_replay
+from sportstradamus.strategies import entry_boards, entry_replay, recheck
 from sportstradamus.strategies._ledger_selection import (
     LEDGER_REPLICATES,
-    candidates,
     select_entries,
 )
 
 # Match the development replay's Central-time visit windows and eligible population.
 _WINDOWS = (9, 13, 17)
-_LEAGUES = ("NBA", "NFL", "NHL")
-_APPS = ("Underdog", "Sleeper")
-# Opp Boost is blank for Underdog. The two original price columns exist on both apps.
-_LEG = ["Platform", "League", "Game", "Player", "Stat", "Line", "Bet", "Boost"]
-_PRICES = ["Boost_Over", "Boost_Under"]
 _ORDERS = ("choose first", "check first")
-
-
-def _players(frame):
-    return frame[
-        frame.League.isin(_LEAGUES)
-        & frame.Platform.isin(_APPS)
-        & frame["Market Level"].eq("player")
-    ]
 
 
 def _observations(paths, day):
     for path in paths:
         frame, _ = entry_boards.read_board(path, day)
         stamp = datetime.strptime(path.parent.name, entry_boards.BOARD_STAMP)
-        yield pd.Timestamp(stamp), _players(frame)
-
-
-def _repeat(board, later, stamp, now):
-    # Each chosen leg must identify an unambiguous two-sided quote on both boards.
-    def quotes(frame):
-        return frame[frame[_PRICES].gt(0).all(axis=1) & ~frame.duplicated(_LEG, keep=False)]
-
-    previous = quotes(board[board.Kickoff.ge(now + entry_boards.BET_MARGIN)])
-    fresh = quotes(later[later["Scored At"].gt(stamp)])
-    keys = _LEG + _PRICES
-    return previous.merge(fresh[keys], on=keys, how="inner", validate="1:1")
-
-
-def _pool(frame):
-    # Pair modifiers and estimated tiers cannot be confirmed by a repeated leg price.
-    return [e for e in candidates(frame, pd.DataFrame()) if not e.approximate]
+        yield pd.Timestamp(stamp), recheck.players(frame)
 
 
 def _select(day, stamp, pool, locked, repeated):
@@ -66,7 +37,7 @@ def _select(day, stamp, pool, locked, repeated):
         date.fromisoformat(day), iter([(slot, pool)]), locked
     ):
         if repeated is not None and any(
-            tuple(leg[k.lower()] for k in _LEG) not in repeated for leg in entry.legs
+            tuple(leg[k.lower()] for k in recheck.LEG) not in repeated for leg in entry.legs
         ):
             continue
         accepted.append((persona, copy, entry))
@@ -111,7 +82,7 @@ def replay(
     history: pd.DataFrame, root: Path, since: date, until: date, *, every: bool = False
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Include active dates with no repeatable entries and identify missing captures."""
-    players = _players(history)
+    players = recheck.players(history)
     days = []
     counts = []
     for day in tqdm(pd.date_range(since, until).strftime("%Y-%m-%d"), desc="Board recheck"):
@@ -124,18 +95,18 @@ def replay(
         locked = defaultdict(list)
         attempts = quotes = repeats = 0
         for stamp, board, now, later in _visits(observed, every):
-            stable = _repeat(board, later, stamp, now)
+            stable = recheck.repeated(board, later, stamp, now)
             attempts += 1
             quotes += len(board)
             repeats += len(stable)
             if stable.empty:
                 continue
-            repeated = set(stable.set_index(_LEG).index)
+            repeated = set(stable.set_index(recheck.LEG).index)
             for order, frame, check in (
                 ("choose first", board, repeated),
                 ("check first", stable, None),
             ):
-                chosen[order].extend(_select(day, stamp, _pool(frame), locked[order], check))
+                chosen[order].extend(_select(day, stamp, recheck.pool(frame), locked[order], check))
         counts.append((day, len(paths), attempts, quotes, repeats))
         days.append(_settle(day, chosen, labels))
     if not days:
@@ -154,20 +125,46 @@ def replay(
 @click.option(
     "--every", is_flag=True, help="Use every publication instead of three visits per day."
 )
-def main(history: Path, boards_dir: Path, since: datetime, until: datetime, every: bool) -> None:
+@click.option(
+    "--ledger-dir",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help="Audit recorded paper rechecks on every refresh instead of simulating decisions.",
+)
+def main(
+    history: Path,
+    boards_dir: Path,
+    since: datetime,
+    until: datetime,
+    every: bool,
+    ledger_dir: Path | None,
+) -> None:
     """Audit successive Boards. Repeated prices do not establish accepted bets."""
     frame = pd.read_parquet(
         history,
         filters=[("Date", ">=", str(since.date())), ("Date", "<=", str(until.date()))],
         columns=["League", "Platform", "Date", "Player", "Market", "Market Level", "Actual"],
     )
-    results, stats = replay(frame, boards_dir, since.date(), until.date(), every=every)
-    click.echo("Provisional, cross-game only. Counts by active date")
+    if ledger_dir is None:
+        results, stats = replay(frame, boards_dir, since.date(), until.date(), every=every)
+        click.echo("Provisional, cross-game only. Counts by active date")
+    else:
+        results, stats = forward_recheck.audit(
+            frame, boards_dir, ledger_dir, since.date(), until.date()
+        )
+        if stats.empty:
+            raise click.ClickException("No supported dates in this period")
+        click.echo(
+            "Recorded paper rechecks across all refreshes. Only verified entries contribute."
+        )
+        if not stats.complete.all() or stats.versions.nunique() != 1:
+            click.echo("Provisional. Incomplete records, pending settlements or mixed versions.")
+        else:
+            click.echo("All recorded days reconciled under one version. Paper results only.")
     click.echo(stats.to_string(index=False))
     for order, data in results.groupby("source", sort=False):
         click.echo(order)
         click.echo(user_days(data).to_string())
-        click.echo(entry_replay.summary(data[data.strategy.eq("strongest")]).to_string(index=False))
+        click.echo(entry_replay.summary(data).to_string(index=False))
 
 
 if __name__ == "__main__":

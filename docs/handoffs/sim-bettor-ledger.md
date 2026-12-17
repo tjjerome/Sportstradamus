@@ -767,6 +767,45 @@ offers before selecting. Only surviving entries use a slot and lock their stats.
 Restrict both arms to cross-game entries without estimated payouts. A repeated
 price establishes neither app acceptance nor a forward result.
 
+#### Forward paper recheck
+
+The same publication and retry stages run a second paper policy, `recheck_v1`.
+It uses the check-first rule above on every refresh. The ordinary v6 paper
+policy and Receipts keep their existing population. Both policies share the
+append-only entries and nightly settlement jobs. Each has its own entry IDs,
+daily limits, player-stat locks and bankroll. A recheck entry records the
+earlier forecast Board, the later confirmation Board, both decision and
+publication times, the locked payout tiers and the code revision. Selection
+uses the earlier Board timestamp for the same random draws as the replay.
+The five-minute rule applies to both fixtures' start-time observations
+at the actual time of the check.
+
+Each processed publication's `committed` file records the policy, UTC check
+time, recheck count and revision, even on the first Board or a zero-entry pass.
+An older empty marker only establishes a v6 pass. A missing marker or a count
+mismatch leaves the publication unverified.
+
+Run the read-only forward audit on a matching Board and ledger snapshot.
+
+```bash
+poetry run python -m sportstradamus.scripts.entry_recheck HISTORY --since START --until END --boards-dir BOARDS --ledger-dir data/ledger
+```
+
+The audit replays each decision from the earlier Board with its original
+cutoff and previously committed locks. It checks both prices, player-stat
+identity, policy, probabilities, payout, budget and commitment time. It
+reports any missing or invalid decision and never fills one from replay.
+Recorded locks still consume slots. Only matching settled paper entries
+supply returns. The history file identifies supported dates and cannot supply
+a missing forward settlement. A date with history but no capture stays in
+the denominator. Counts in the audit table include all paths and the
+optimizer. The daily user statistics exclude the optimizer.
+
+Treat a period with any incomplete day or multiple code revisions as
+provisional. Reconciliation alone establishes neither a frozen model nor a
+profitable strategy. Check the model artifacts, data coverage and separate
+validation requirements in the [daily benchmark](#daily-user-benchmark).
+
 #### Daily top five on captured Boards
 
 The entry audit reports two rankings over eligible captured dates. Both require

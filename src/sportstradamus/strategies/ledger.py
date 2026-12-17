@@ -9,10 +9,11 @@ from zoneinfo import ZoneInfo
 import click
 import pandas as pd
 
+from sportstradamus.helpers.io import _atomic_write_json
 from sportstradamus.helpers.provenance import git_sha
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction.payouts import POWER_MAX_SIZE
-from sportstradamus.strategies import _ledger_store, entry_boards
+from sportstradamus.strategies import _ledger_store, entry_boards, recheck
 from sportstradamus.strategies._ledger_selection import (
     FLAT_STAKE,
     RUN_SLOTS,
@@ -23,15 +24,16 @@ from sportstradamus.strategies._ledger_selection import (
 
 # A new policy starts a fresh bankroll. IDs include the policy and platform.
 POLICY_VERSION = "policy_v6"
+RECHECK_POLICY = "recheck_v1"
 # Preserve the CLI's two session labels while tracking individual board timestamps.
 LEDGER_AFTERNOON_HOUR = 17
 # One missed board run is still fresh, two is not.
 LEDGER_POOL_MAX_AGE = datetime.timedelta(hours=2)
 
 
-def _committed_record(candidate: Entry, date, run_slot, persona, copy, stamp, sha):
+def _committed_record(candidate: Entry, date, run_slot, persona, copy, stamp, sha, policy):
     labels = list(map(leg_label, candidate.legs))
-    identity = "|".join([POLICY_VERSION, candidate.platform, *sorted(labels)])
+    identity = "|".join([policy, candidate.platform, *sorted(labels)])
     size = len(labels)
     return {
         "id": hashlib.sha256(identity.encode()).hexdigest()[:16],
@@ -41,7 +43,7 @@ def _committed_record(candidate: Entry, date, run_slot, persona, copy, stamp, sh
         "lines": [leg["line"] for leg in candidate.legs],
         "model_probs": [leg["fit_prob"] for leg in candidate.legs],
         "stake": str(FLAT_STAKE),
-        "policy_version": POLICY_VERSION,
+        "policy_version": policy,
         "git_sha": sha,
         "committed_at": datetime.datetime.now(datetime.UTC).isoformat(),
         "board": stamp,
@@ -63,6 +65,28 @@ def _committed_record(candidate: Entry, date, run_slot, persona, copy, stamp, sh
     }
 
 
+def batch(
+    date: datetime.date,
+    run_slot: str,
+    previous: list[dict],
+    stamp: str,
+    sha: str,
+    pool: list[Entry],
+    forecast_board: str | None = None,
+) -> list[dict]:
+    # Each policy has independent locks and draws at its own forecast timestamp.
+    policy = RECHECK_POLICY if forecast_board else POLICY_VERSION
+    held = [r for r in previous if r["policy_version"] == policy]
+    batches = iter([(forecast_board or stamp, pool)])
+    records = []
+    for _, persona, copy, entry in select_entries(date, batches, held):
+        record = _committed_record(entry, date, run_slot, persona, copy, stamp, sha, policy)
+        if forecast_board:
+            record["forecast_board"] = forecast_board
+        records.append(record)
+    return records
+
+
 def run_commit(date: datetime.date, run_slot: str) -> int:
     if run_slot not in RUN_SLOTS:
         raise ValueError(f"unknown run slot {run_slot}")
@@ -71,7 +95,9 @@ def run_commit(date: datetime.date, run_slot: str) -> int:
         return 0
     stamp = paths[-1].parent.name
     previous = [
-        r for r in _ledger_store.read_records(date) if r["policy_version"] == POLICY_VERSION
+        r
+        for r in _ledger_store.read_records(date)
+        if r["policy_version"] in (POLICY_VERSION, RECHECK_POLICY)
     ]
     marker = paths[-1].with_name("committed")
     if marker.exists() or any(r["board"] == stamp for r in previous):
@@ -80,15 +106,27 @@ def run_commit(date: datetime.date, run_slot: str) -> int:
     if now - pd.Timestamp(stamp) > LEDGER_POOL_MAX_AGE:
         raise RuntimeError(f"Board {stamp} is too old for a paper commitment")
     offers, pairs = entry_boards.read_board(paths[-1], date.isoformat(), now)
-    pool = candidates(offers, pairs)
     sha = git_sha()
-    records = [
-        _committed_record(entry, date, run_slot, persona, copy, stamp, sha)
-        for _, persona, copy, entry in select_entries(date, iter([(stamp, pool)]), previous)
-    ]
-    count = _ledger_store.append_entries(date, records)
-    # Distinguish an evaluated board with no plays from a missed run.
-    marker.touch()
+    records = batch(date, run_slot, previous, stamp, sha, candidates(offers, pairs))
+    checked = []
+    if len(paths) > 1:
+        forecast = paths[-2].parent.name
+        earlier, _ = entry_boards.read_board(paths[-2], date.isoformat())
+        stable = recheck.repeated(
+            recheck.players(earlier), recheck.players(offers), pd.Timestamp(forecast), now
+        )
+        checked = batch(date, run_slot, previous, stamp, sha, recheck.pool(stable), forecast)
+    count = _ledger_store.append_entries(date, records + checked)
+    # Distinguish a checked board with zero qualifying entries from a missed run.
+    _atomic_write_json(
+        {
+            "policy": RECHECK_POLICY,
+            "checked_at": now.isoformat(),
+            "count": len(checked),
+            "git_sha": sha,
+        },
+        marker,
+    )
     return count
 
 
