@@ -306,10 +306,12 @@ since 2025-10-01, about 35 minutes, so a run starts no new game after five minut
 backfill spreads over its first week of nights, newest games first. `--skip-update` skips it.
 The league history sync includes this store. `meditate` also fills missing games
 after each league's gamelog update, since its pair refit reads the NHL's store and the dev box
-runs no `reflect`. The NBA's request also fills the simulation's play-by-play store
-([simulation.md](simulation.md) §11), so a game either store lacks is fetched: a box whose
-simulation store is empty spends the five minutes on about 400 NBA games a night, held in
-memory until the pass ends (about 0.7 MB a game), until it has caught up.
+runs no `reflect`. The same request fills the simulation's play-by-play stores
+([simulation.md](simulation.md) §11, §12), so a game either store lacks is fetched: a box whose
+simulation store is empty spends the five minutes on about 400 games a night, held in memory
+until the pass ends (about 0.7 MB an NBA game), until it has caught up. To fill one at once:
+`sportstradamus admin backfill-play-by-play --league NHL`, newest games first; with
+`--from-files DIR` it reads payloads already saved and asks the league for nothing.
 
 `reflect` also runs the game simulation's nightly steps
 ([simulation.md](simulation.md) §5, §6):

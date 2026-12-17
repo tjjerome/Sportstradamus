@@ -9,8 +9,8 @@ fit's distribution (`blend/fit_curve.py`) pools the simulated values themselves 
 the board snapshot carries to the dashboard in `current_sim_legs.parquet`, beside each game's
 simulated scores and game lines (`games`) in `current_sim_games.parquet`; and the nightly
 pillar scorecard (`blend/pillar_scores.py`) grades both
-([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1, §4.2). The NFL and the NBA
-are simulated; every other league reads NaN until its engine is built (NHL, MLB and WNBA, in
+([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1, §4.2). The NFL, the NBA and the
+NHL are simulated; every other league reads NaN until its engine is built (MLB and WNBA, in
 that order).
 
 This page is the pillar's one home; the package's contract is the docstring of
@@ -18,7 +18,8 @@ This page is the pillar's one home; the package's contract is the docstring of
 
 ## 1. The shared core
 
-Everything outside `football/` and `basketball/` is league-free, and the next engines reuse it.
+Everything outside `football/`, `basketball/` and `hockey/` is league-free, and the next engines
+reuse it.
 
 | Module | Holds |
 |---|---|
@@ -31,6 +32,9 @@ Everything outside `football/` and `basketball/` is league-free, and the next en
 | `inputs.py` | `Game`; the books' team totals (`book_totals`) and the injury report (`listed_statuses`) as a run saw them |
 | `roster.py` | Who is listed for a game and how likely each is to play: `listed` (what a run can know) and `past` (who appeared); `play_shares`, the weekly fit of those chances; `active`, the draw of who plays in each simulated game |
 | `rates.py` | Rates from counts: sums that decay by game, the pull toward a wider rate, priors read off the games themselves, a sitting player's share handed to those who play |
+| `roles.py` | A player's role (his position at a tier of playing time) and his rates beside his role's, for the leagues whose store holds a box per player |
+| `past.py` | What a run before each stored game could have read: the books' closing totals, the captured injury reports, and the play shares by report lead fitted off them |
+| `play_store.py` | The files of a league's play-by-play store: what it holds, what it still asks for, what it refused |
 | `sampling.py` | The vectorized draws the engines share |
 | `validate.py`, `gates.py`, `report.py`, `walks.py` | The validation (§8): a game replayed against what happened, in the scorecard's test-set columns; what every league's walk shares |
 | `weekly.py` | What every league's weekly table shares: when one is due, the stamp a fit leaves, the refusals, and the record of the settings each refit chose |
@@ -39,6 +43,7 @@ Everything outside `football/` and `basketball/` is league-free, and the next en
 | `render.py`, `cli.py` | The terminal report and the `simulate` commands (§7) |
 | `football/` | The NFL engine (§9) |
 | `basketball/` | The NBA engine and its play-by-play store (§11) |
+| `hockey/` | The NHL engine and its play-by-play store (§12) |
 
 The serving path imports no other pillar, nor `blend` or `prediction`.
 
@@ -111,6 +116,10 @@ the first-segment split, and how a team's scoring divides among its players.
    weighed so (`anchor.weigh`) are the games a simulation at the shifted strength draws,
    each as often as it would draw it. Every count read off them moves as a fresh
    simulation's would, the players' with the score.
+   An engine whose events come at a rate the strength speeds hands back that rate too
+   (`GameDraws.exposure`, §12): its weight at a shift is
+   `exp(shift · tilt − Σ exposure · (exp(load · shift) − 1))`, the likelihood of the same
+   events at the faster rate, where the exposure is how many of them the rate led to expect.
 3. **The solve.** `anchor.solve_strength` runs a pilot of 2,000 simulated games on the
    game's own seed and reads off it the shift at which its games meet the line. Where that
    shift leaves the pilot worth under half its games (`PILOT_TRUST`) the reading is a rough
@@ -138,6 +147,15 @@ Games that met the total at their mean would go over it 48.1 % of
 the time. The margin stays at its mean: played margins lie as far to one side of the spread
 as to the other (skewness +0.005 ± 0.089). The book weight is fitted on totals lifted the
 same way.
+
+**A hockey margin is read off the moneyline.** The archive's NHL team totals split a game's
+total by the 1.5-goal puck line, and that margin is a poor one: over four seasons it ran at
+0.56 of a goal played for each goal quoted, where the moneyline tracks margins better
+(correlation 0.29 against 0.23). So for a league in `inputs.WIN_PRICED`, `book_totals` keeps
+the sum of the two totals and parts it by the margin at which the home team wins as often as
+the moneyline says, `sqrt(total) · Φ⁻¹(chance)`: goals come one by one at steady rates, so a
+margin spreads by the square root of the goals expected, and the engine's own games hold to
+that within 0.02 of a goal. Everything past the quote reader still meets two team totals.
 
 **The home edge is a strength.** A home team plays `rates["home_edge"]` above its own
 strength and the away team as far below. A team's score answers the other team's strength
@@ -189,10 +207,10 @@ Nothing the simulation fits or stores is a manual step. Timings and disk use:
 
 | Job | Step | What it does |
 |---|---|---|
-| `reflect`, nightly | `simulation.update` | Stores the games each league played since its store was last brought up to date (§9); the NBA's store is filled by the next row's fetch |
-| `reflect`, and `meditate` after a gamelog update | `stats/pair_links.update` | Stores the play-by-play of the NBA games its one fetch a game brings in (§11) |
+| `reflect`, nightly | `simulation.update` | Stores the games each league played since its store was last brought up to date (§9); the NBA's and the NHL's stores are filled by the next row's fetch |
+| `reflect`, and `meditate` after a gamelog update | `stats/pair_links.update` | Stores the play-by-play of the NBA and NHL games its one fetch a game brings in (§11, §12) |
 | `reflect` | `monitor.replay_finished` | Replays each finished game once its posted lines are graded, ahead of any refit, so a game is judged on the table that served it (§6.1) |
-| `reflect` | `simulation.refit_due` | Refits a league's table where one is due: there is none, its layout is not the code's, or it was fitted before the league's latest refit day, 00:00 UTC (Wednesday for the NFL, Monday for the NBA), and the store holds a game past those it read. Not under `--skip-update` |
+| `reflect` | `simulation.refit_due` | Refits a league's table where one is due: there is none, its layout is not the code's, or it was fitted before the league's latest refit day, 00:00 UTC (Wednesday for the NFL, Monday for the NBA and the NHL), and the store holds a game past those it read. Not under `--skip-update` |
 | `reflect` | `simulation.prewarm` | §5, after the night's games are stored and any refit |
 | `reflect`, last | `health.check` | Judges drift and plumbing and logs one line (§6.1) |
 | `meditate`, weekly | `simulation.LEAGUES[league].refit` | Refits the dev box's table once every league has trained. Both modes of `sync_to_prod.sh` send `sim_tables.json` |
@@ -267,7 +285,7 @@ four kinds, and none is a reading of how the sport is played this year:
 | How a fit reads | The seasons a fit reads, the half-lives it tries, the range a prior is searched in, the tries a thin cell is pulled toward its wider one by | Below |
 | Arithmetic | Simulations a game, pilots, seeds, tolerances | It moves precision, not level |
 
-A weekly fit must not chase a week either. Each fit reads seasons (§9, §11); a half-life
+A weekly fit must not chase a week either. Each fit reads seasons (§9, §11, §12); a half-life
 or prior is the one under which that whole window's games were best foretold by the games
 before them; a thin cell is pulled toward its wider one; a table whose own check misses is
 refused; and each setting is written to `sim_fits.parquet`, where the health check names
@@ -741,12 +759,17 @@ NFL's is a field goal). `reflect` and `meditate` refit every league in `LEAGUES`
 
 An engine's test weighs games simulated at one strength to another and sets them beside a
 simulation there (`tests/golden/test_simulation_football.py`,
-`test_simulation_basketball.py`); a `tilt` that leaves a route out fails it.
+`test_simulation_basketball.py`, `test_simulation_hockey_engine.py`); a `tilt` that leaves a route out fails it.
 
 What a second league needs of the first is shared, not copied: the weekly table's upkeep
 (`weekly.py`), the walk's layout of a played game (`walks.py`), the strength fits
 (`run.strength_fits`), the play shares (`roster.play_shares`) and the search of a setting
-over several fits (`rates.best_setting`).
+over several fits (`rates.best_setting`), and for a league whose store holds a box per player
+its roles (`roles.py`) and what a run before each game could read (`past.py`).
+
+`training/simulation_lines.py` fits corrections to the simulated scores of the leagues its
+`PRIOR` names, the NFL and the NBA. It was never tried on hockey, so the NHL's scores serve as
+the engine and the book's line leave them.
 
 ## 11. The NBA engine (`basketball/`)
 
@@ -944,3 +967,70 @@ of the gamelog the store still asks for, newest first, through the same fetch (0
 game), or with `--from-files DIR` from saved payloads (`<GAME_ID>.json.gz`) and no request;
 `--limit N` reads the newest N. It writes every 100 games, and nothing but this store. The
 weekly pull includes this store ([Operations](OPERATIONS.md)).
+
+## 12. The NHL engine (`hockey/`)
+
+| Module | Holds |
+|---|---|
+| `pbp.py` | A game's api-web play-by-play as events, its final score and each side's power-play seconds (`parse`), their sum by player and period (`box`), and that sum checked against the gamelog (`reconcile`) |
+| `usage.py` | The play-by-play store: `update` and `read` |
+| `history.py` | The store's box as games (`History`), the league rates a player's, a team's or a goalie's own are measured against, and the rosters (`past_roster`, `listed_roster`, `listed_goalies`) |
+| `levels.py` | How far the league's shot, finish, block, hit and penalty rates stand from their mean on a day |
+| `fit.py` | The league tables, counted off the stored events |
+| `priors.py` | The half-lives and priors under which each game was best foretold by the ones before it |
+| `pilots.py` | What is read off pilots of the lined games: the spreads of a night's leans, and how far saved shots follow a team's strength |
+| `league.py` | `load`, `update`, `due`, `refit` and its refusals, `fit_tables`, the goalies a lineup capture names and how often they start |
+| `tables.py`, `inputs.py`, `pregame.py`, `engine.py`, `plays.py`, `live.py`, `walk.py` | As the NBA's (§11) |
+
+**A simulated game** runs in continuous time. At any moment each side plays a situation (five
+on five, a man up or down, four on four, three on three, its goalie pulled or the other's), and
+its goals, saved shots, blocked shots, hits, penalties and faceoffs each come at a steady rate,
+so the time to the next event of any is one exponential draw. A rate is the league's for the
+situation, scaled by the five-minute stretch of regulation and by the side's lead, then by the
+two rosters. Whoever is on the ice shares the events out: an even-strength shot goes to a
+skater by his ice time and his shots a minute, a power play's by his share of his team's; a
+goal also by his finishing, against the goalie in net; up to two assists by his mates' rates of
+assisting; a block to one of the other side.
+
+Penalties run on the clock: a goal against ends a minor and half a double one, a major is
+served whole, and matched ones leave four on four. A trailing side pulls its goalie in the last
+ten minutes at the rate sides down by as much did. A goalie is changed after a goal as often as
+one that had let in as many by then was. A level regular-season game goes to five minutes of
+three on three, then to a shootout, which adds a goal to the final score and to nobody's box; a
+playoff one is played on until somebody scores.
+
+**Strength** speeds a side's goals by itself (a load of 1) and its saved shots by `save_load`,
+and reaches the game no other way, so the weight of §4 is exact. There is no draw of form:
+NHL team goals spread no wider than a Poisson count (variance over mean 0.96).
+
+**Before the first faceoff** each simulated game draws who is active, who starts in net, each
+skater's ice time around his usual (forwards and defense each summing to their part of the
+five), and a lean on each skater's shots, blocks and hits and on each side's saved shots. A
+side short of twelve forwards and six defensemen dresses newcomers (its `other` slots).
+
+**The league's level moves.** Over four seasons the shots a side took fell by an eighth and the
+share of them that scored rose by as much. So every count is set against what the league gave
+on its day: a fitted half-life in league games for each kind gives its level by day
+(`levels.py`), a playoff game's scale is folded in, a player's and a team's tries count at
+their day's level, and the level of the game simulated is put back in `build_inputs`.
+
+**The goalie.** The lineup capture names each side's expected starter. He starts at the share
+goalies so named did, by how long before the game the run is (0.94 at the start, 0.89 three
+hours before and 0.73 at eight). The rest of the chance, all of it where nobody is named, goes
+to the team's other goalies by their starts of its last 20 games, none of it to one the injury
+report lists.
+
+**The weekly table** (`data/leagues/nhl/sim_tables.json`) reads two years of games: the league
+tables, the levels' half-lives, the half-life and prior of each rate of a skater, a team and a
+goalie, the spread of a night's ice by tier, the play and start shares by report lead, and, off
+pilots of the latest 800 lined games, the home edge, the book weight, `save_load` and the
+spreads of the four leans. A skater's role is read off his ice time alone, whatever half-life a
+rate is tried at: read at each rate's own, the errors compared were not of one thing, and
+finishing chose three games where it wants a hundred or more. The refusals are the NBA's, with
+`own_miss` bound at 0.6 of a goal.
+
+**The store** takes a game whose box is within three of the gamelog's everywhere. The gamelog is
+MoneyPuck's, which leaves out a shot or two the league counts in three games of ten; the feed
+matched the league's own shot totals in 440 of 450 games. Each play carries the strength it was
+found at, so the gap in which a penalty ran out is given half to each strength. The gamelog's
+power-play points are those scored five on four, and the box counts the same.
