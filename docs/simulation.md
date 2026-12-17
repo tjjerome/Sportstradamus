@@ -466,14 +466,14 @@ the evenness bound (§8.2) and every first-half player market passes Gate 2.
 
 On the dev box, alone:
 
-| Measure | Target | NFL | NBA |
-|---|---|---|---|
-| One game's full simulation, 10,000 games with its pilots | 2 s | 1.94 s (1.43 to 2.64), two pilots | 0.32 s (0.23 to 0.46), two pilots; 0.18 s without them |
-| Reading one stored game at a moved line | 0.1 s | 0.11 s | 0.10 s |
-| A run with no news, both platforms | 15 s on the heaviest slate | 4.9 s for 13 games and 8,357 offers | 5.9 s for 12 games and 8,320 offers |
-| A run that simulates everything, both platforms | 2 min, overnight | 30 s for 13 games | 46 s for 12 games |
-| The overnight pre-warm | | 44 s for the 24 games of an eight-day window; 5 s when nothing changed | the next day's games, as the run above |
-| The weekly table | | 168 s, 107 s of it the strength fits' 256 pilots; 3.1 GB | 101 s, 54 s of it the 400 pilots; 5.1 GB |
+| Measure | Target | NFL | NBA | NHL |
+|---|---|---|---|---|
+| One game's full simulation, 10,000 games with its pilots | 2 s | 1.94 s (1.43 to 2.64), two pilots | 0.32 s (0.23 to 0.46), two pilots; 0.18 s without them | 0.23 s (0.20 to 0.28), one pilot |
+| Reading one stored game at a moved line | 0.1 s | 0.11 s | 0.10 s | 0.12 s |
+| A run with no news, both platforms | 15 s on the heaviest slate | 4.9 s for 13 games and 8,357 offers | 5.9 s for 12 games and 8,320 offers | 6.8 s for 13 games and 3,699 offers |
+| A run that simulates everything, both platforms | 2 min, overnight | 30 s for 13 games | 46 s for 12 games | 12 s for 13 games |
+| The overnight pre-warm | | 44 s for the 24 games of an eight-day window; 5 s when nothing changed | the next day's games, as the run above | the next day's games, as the run above |
+| The weekly table | | 168 s, 107 s of it the strength fits' 256 pilots; 3.1 GB | 101 s, 54 s of it the 400 pilots; 5.1 GB | 300 s on four cores, 186 s of it the 800 pilots; 3.4 GB |
 
 The NBA's play loop is compiled (§11): a game's 330 plays ran as passes of array
 arithmetic over the 10,000 games in 1.5 s, and run a game at a time across the box's
@@ -641,6 +641,112 @@ against a noise of 0.0067 rms between two seeds:
   over 3.04 and offensive ones sit level, and the role baselines cost the posted rebounds
   0.0008 of Brier where they gained 0.0012 over every market.
 - 2024-25 is replayed on a table one spring deep and on legacy quotes.
+
+### 8.8 The NHL's read
+
+The walk of record: the 3,327 games of 2024-25, 2025-26 and 2026-27 through 2026-12-15, each
+season on a table fitted on the games before it, on the players who appeared and the goalies
+who started. The store starts on 2022-12-16, so the table behind 2024-25 knows two seasons less
+the first ten weeks.
+
+**Game lines.** At the book's line the full game's total and spread pass the evenness bound in
+each season, and every line below passes it over the three. The book's weight fits at 0.51, 0.43 and 0.39 for the three seasons
+and 0.59 today, far under the other leagues': a game of six goals says little about either
+team, and the archive's totals carry the juice (**Limits**).
+
+| Line | Error | Mean abs. error | Book's | Evenness (KS) | 50 % / 80 % ranges hold |
+|---|---|---|---|---|---|
+| Total | −0.10 | 1.85 | 1.86 | 0.026 | 58.8 % / 89.9 % |
+| Spread (home less away) | +0.04 | 2.12 | 2.11 | 0.016 | 60.7 % / 86.3 % |
+| Away goals | −0.07 | 1.35 | 1.35 | 0.028 | 66.6 % / 87.9 % |
+| Home goals | −0.03 | 1.41 | 1.41 | 0.014 | 64.6 % / 88.6 % |
+| First-period total | −0.04 | 1.05 | | 0.025 | 65.5 % / 93.4 % |
+| First-period spread | −0.01 | 0.99 | | 0.010 | 75.6 % / 90.0 % |
+
+A range over counts this small always holds more than its name; the KS test allows for it. The
+home win chance scores a Brier of 0.2377 against the no-vig moneyline's 0.2369 (the gap's
+interval spans zero). One-goal games come out 2.2 points of share over the 40.8 % played and
+shutouts 1.1 over the 9.9 %. On the engine's own rating, with no book, the total runs 0.24 goals
+low and still passes (KS 0.048), and the home win Brier is 0.2402.
+
+**Players.** Over every player-game (126,000 a skater market) the means sit on the results:
+ice time −0.02 minutes on 18.8, points −0.007 on 0.45, hits −0.005 on 1.22, blocks −0.002 on
+0.82, shots +0.04 on 1.54. Goalies' saves read 0.77 high on 23.6, most of it in 2024-25. The
+largest star |z| is 0.13 on a full-game market, and 0.19 on the posted lines (goals against).
+
+**Posted lines.** 294,518 of 294,657 rows priced. Brier less the book's, by season: 2024-25
+−0.0001 [−0.0004, +0.0002], 2025-26 −0.0013 [−0.0020, −0.0007], 2026-27 +0.0001
+[−0.0005, +0.0008]. By market, and the mean error at the posted players:
+
+| Market | Rows | Brier less book's | Error |
+|---|---|---|---|
+| Goals | 116,682 | −0.000 [−0.000, −0.000] | −0.003 on 0.17 |
+| Shots | 49,997 | +0.001 [+0.000, +0.001] | +0.056 on 2.19 |
+| Points | 38,291 | +0.001 [+0.001, +0.002] | −0.006 on 0.67 |
+| Assists | 37,808 | +0.000 [−0.000, +0.001] | −0.001 on 0.42 |
+| Power-play points | 28,650 | −0.000 [−0.001, +0.001] | −0.003 on 0.21 |
+| Blocks | 8,400 | −0.001 [−0.002, +0.001] | −0.02 on 1.77 |
+| Hits | 5,224 | | +0.01 on 2.36 |
+| Skater fantasy points | 4,256 | | +0.08 on 8.35 |
+| Saves | 2,821 | −0.003 [−0.006, +0.001] | −0.07 on 24.4 |
+| Goals against | 1,369 | | −0.00 on 2.80 |
+| Goalie fantasy points | 1,020 | | −0.53 on 9.49 |
+
+The goalie fantasy error is the test set's: the training matrices floor a result at zero, and
+a goalie who lets in five goals scores below it. Against the scores as they were, the same
+goalies read 9.02 on 9.01. `faceOffWins`, `shotsAgainst`, `sogBS` and `timeOnIce` have no posted
+row and are judged on every player-game alone; first-period ice time is judged on nothing, as
+the feed times a player's games whole.
+
+**Beside the model.** On the 50,610 posted rows the served models' test sets share with the
+walk (190 game dates): Brier 0.1936 for the simulation, 0.1937 for the model, 0.1950 for the
+book. The simulation beats the book by 0.0014 [0.0006, 0.0022]; its mean with the model beats
+the model by 0.0006 [0.0004, 0.0009], and its mean with the book the book by 0.0016
+[0.0012, 0.0022]. Its correlation with the model is 0.96 over every market and 0.26 to 0.93
+within one. It beats the model on goals and goalie fantasy points and trails it on none past
+its interval.
+
+**The EV fit's replay.** A copy of history priced on 97 % of the NHL rows since
+`FIRST_CAPTURE` (66,580 of 68,377), each as its own run could have priced it, on rates fitted
+through 2026-11-12, gave the fit 31 settled dates of `Sim Prob` (44,222 offers). `w_sim` is
+above zero in all ten strata, by up to three and a half standard errors (0.274 ± 0.074). Walked
+forward, the filled copy's price moved 0.0037 a leg on average (0.063 at most) and its log loss
+is better than the blank copy's (+0.00015 [+0.00001, +0.00029] nats a leg, 67,774 legs, 52
+dates). Return a leg rose: `ev_rank` +0.031 [+0.012, +0.050], `ev_pick` +0.025
+[−0.000, +0.051], the model's and the flat plays unchanged. A keep.
+
+**Roster.** The 83 games of 2026-12-05 to 2026-12-15 replayed on the roster as listed, with the
+goalie the lineup sheet named: 1.7 % of those who played had no listed price, ice time read 0.11
+minutes low on 18.9 (as played +0.01), and the 10,250 posted rows both hold score the same
+Brier, 0.1985, against the book's 0.1984.
+
+**Stored games at a moved line.** The 11 games of 2026-12-15, 2,134 posted offers a move,
+against a noise of 0.0062 rms between two seeds:
+
+| Move of the team totals | Worth (least) | Read off the store | Stored less fresh: rms / largest / mean |
+|---|---|---|---|
+| Away +0.25 | 9,643 (8,910) | all | 0.0045 / 0.023 / −0.0002 |
+| Home −0.5 | 9,133 (8,324) | all | 0.0049 / 0.024 / −0.0002 |
+| Both +0.125 | 9,796 (9,221) | all | 0.0033 / 0.013 / −0.0001 |
+| Both +0.25 | 9,431 (8,333) | all | 0.0044 / 0.022 / −0.0001 |
+| Spread by 0.5 | 9,470 (9,118) | all | 0.0048 / 0.020 / −0.0001 |
+| Both to the floor (+0.3 to +0.7) | 8,000 | all | 0.0056 / 0.026 / −0.0002 |
+| Both +0.75 | 5,751 (3,805) | none | 0.0064 / 0.034 / 0.0000 |
+| Spread by 2 | 4,182 (3,285) | none | 0.0072 / 0.039 / −0.0003 |
+
+**Limits.**
+
+- Posted players' shots read 2.6 % high (2024-25 4.2 %, the last two seasons 1.4 %), and
+  one-goal games are over-produced (**Game lines**).
+- The first-period total of 2026-27 reads 0.09 low and misses the evenness bound on its 536
+  games (KS 0.070 against 0.059); the two seasons before it pass.
+- The gamelog counts a power-play point at five on four alone, and misses one to three shots
+  in three games of ten that the league's feed holds. A market is settled, and scored here, on
+  the gamelog; the apps settle on the league's count.
+- The archive reads a book's NHL total off its price with a spread that is too wide, so juice
+  moves the stored total too far, and the raw line is not kept. The fitted book weight answers
+  for it on average, not game by game.
+- The goalie's start shares rest on captures since 2026-11-12.
 
 ## 9. The NFL engine (`football/`)
 

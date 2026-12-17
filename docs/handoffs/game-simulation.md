@@ -1,13 +1,13 @@
 # Lane brief — game simulation: the NBA, NHL, MLB and WNBA engines, and their panels
 
-> Status: OPEN (opened 2026-12-04). Built: the simulation's shared core and its NFL and NBA
-> engines, wired into the EV stamp, `reflect` and `meditate`, each validated on three
-> seasons ([simulation.md](../simulation.md) §8.2, §8.7). The NFL has served on `devel` since
+> Status: OPEN (opened 2026-12-04). Built: the simulation's shared core and its NFL, NBA
+> and NHL engines, wired into the EV stamp, `reflect` and `meditate`, each validated on three
+> seasons ([simulation.md](../simulation.md) §8.2, §8.7, §8.8). The NFL has served on `devel` since
 > 2026-12-04 with Stage 2's player half: the board's Projection and the detail dialog's Model
 > tab pool the simulated values ([three-pillars.md](three-pillars.md) §4.1), and Lab
 > Diagnostics grades the pillars (§4.2). Stage 2's game half is built too: the Games page and
 > a line's detail dialog read a game's simulated lines.
-> Next: the NHL engine, then the MLB and WNBA engines.
+> Next: the MLB engine, then the WNBA's.
 
 ## 1. Mission
 
@@ -25,8 +25,8 @@ what a later league teaches goes back into the earlier ones.
 1. [simulation.md](../simulation.md), all of it: the shared core (§1, §2), a game's inputs
    (§3), how a game meets the book's line (§4), when a game is simulated (§5), the recurring
    jobs (§6), the `simulate` commands (§7), what a league must show before it serves and the
-   NFL's and the NBA's reads (§8), the NFL engine as the worked example (§9), what a league's
-   module gives (§10) and the NBA engine (§11). Nothing there is restated here.
+   leagues' reads (§8), the NFL engine as the worked example (§9), what a league's module gives
+   (§10), the NBA engine (§11) and the NHL engine (§12). Nothing there is restated here.
 2. `src/sportstradamus/simulation/__init__.py` (the contract, in its docstring), `run.py`,
    `anchor.py`, and `football/live.py`, the interface `simulation.LEAGUES` asks of a league.
 3. [three-pillars.md](three-pillars.md) §3, §4 and §7: the pillars, the blend, how a pillar
@@ -41,7 +41,9 @@ what a later league teaches goes back into the earlier ones.
    `~/backups/sportstradamus/2026-12-10-sim-nba/`, the same for the NBA, with the scripts made
    to take a league (`combine.py`, `head2head.py`, `fill_run.py`, `wsim.py`,
    `reanchor_check.py`, `lg_timing.py`, `lg_quiet_run.py`) and the mutation runner
-   (`mutate_run.py`).
+   (`mutate_run.py`). `~/backups/sportstradamus/2026-12-17-sim-nhl/` holds the NHL's, with
+   `backport.sh` (both earlier leagues walked at the base and on the branch) and `fill_nhl.py`
+   (a copy of history priced as each run could have priced it, which the repo no longer does).
 
 ## 3. Locked decisions (owner)
 
@@ -56,7 +58,7 @@ what a later league teaches goes back into the earlier ones.
    in accuracy on the game lines and stats for the stars of the game".
 5. **Sharing**: "Share code between leagues whenever possible. Use potential improvements you
    learn in later league builds to improve the first ones you made."
-6. **Order**: NFL (built), then NBA, then NHL, and finally MLB and WNBA.
+6. **Order**: NFL, then NBA, then NHL (all built), and finally MLB and WNBA.
 7. **Extras**: the dashboard panels (stage 2). Pricing and settling team, matchup and game-line
    offers stays on [three-pillars.md](three-pillars.md) §6.2 and §6.6.
 8. **Period store**: results by period, from the play-by-play requests already made, with a
@@ -79,14 +81,16 @@ misses is fixed or put to the owner with its numbers, never switched off silentl
 
 ## 4. Where the build stands
 
-- The shared core, the NFL engine, the NBA engine and the CLI: simulation.md §1, §7, §9 and
-  §11. What two leagues need alike lives in the core: a walk's frames (`walks.py`), the
+- The shared core, the three engines and the CLI: simulation.md §1, §7, §9, §11 and §12.
+  What two leagues need alike lives in the core: a walk's frames (`walks.py`), the
   weekly table's keeping and refusals (`weekly.py`), the share of listed players who play
   (`roster.play_shares`), the strength fits (`run.strength_fits`), the clock a new season
-  ages a rate by (`rates.game_clock`) and the search of a fit's settings
-  (`rates.best_setting`).
+  ages a rate by (`rates.game_clock`), the search of a fit's settings
+  (`rates.best_setting`), a play-by-play store's files (`play_store.py`), a player's role and
+  the league's rates by it (`roles.py`), and what a run before a past game could read
+  (`past.py`).
 - Wiring: `blend/ev_stamp.stamp_records` calls `simulation.stamp`; `nightly.py` runs
-  `simulation.update`, `fill_history`, `monitor.replay_finished`, `refit_due`, `prewarm` and,
+  `simulation.update`, `monitor.replay_finished`, `refit_due`, `prewarm` and,
   last, `health.check`; `training/cli.py` refits every league in `simulation.LEAGUES` once all
   have trained; `sync_from_prod.sh` leaves `data/runtime/sim_draws/` on prod.
 - Each box fits its own weekly table, and the nightly health check watches it
@@ -157,18 +161,17 @@ and tables are its only difference.
 
 ### Stage 4: NHL
 
-- **Engine**: each period in five-minute slices. A slice draws penalties (power-play time),
-  each side's shots at even strength and on the power play (more for the trailing side), the
-  shooter by ice-time-weighted shot share, the goal by his finishing against the starting
-  goalie, up to two assists, and blocks, hits and faceoffs. A side trailing by one or two late
-  pulls its goalie, with six-on-five and empty-net rates. Overtime is three on three; a
-  shootout gives the winner one goal in the final score and no player a stat. The starting
-  goalie comes from `upcoming_games` and the lineup capture live, and from the gamelog's
-  goalie of record for a past date.
-- **Period store**: from the NHL play-by-play `pair_links` already fetches
-  (`api-web.nhle.com`, from 2025-10-01), backfilled to 2024-25.
-- **Validation**: 2024-25, 2025-26 and 2026-27 to date (15 markets), warmed on 2022-23 and
-  2023-24 (the gamelog starts 2022-11-28). Marks: the overtime and empty-net shares.
+Built: the engine, its weekly table and its play-by-play store are simulation.md §12; its
+read, timing and limits are §8.8.
+
+- **What its push starts on a box.** The nightly `pair links` fetch fills the store only since
+  its `FIRST_DATE`; `sportstradamus admin backfill-play-by-play --league NHL` fills the rest.
+  `refit` writes no table until the store holds 90 % of the gamelog's last two years.
+- **Open, each with its numbers in §8.8**: posted players' shots read 2.6 % high; one-goal
+  games are over-produced; the archive's NHL totals move too far on juice; the book's weight
+  fits between 0.39 and 0.59 from one cut of the table to another.
+- **Not built**: a book weight of its own for the margin and for the total (the diagnostics put
+  the margin's near 0.77 and the total's between 0.2 and 0.55).
 
 ### Stage 5: MLB
 
@@ -249,6 +252,19 @@ Apply each from the start, and back-port where a later league improves on it.
    end. The NBA's usage read off the box matched how a night's plays spread and priced
    points worse; read off pilots' points it priced them better. The NFL's usage focus went the
    other way: read off pilots it priced worse than the box's read, which stands.
+11. **Read a player's role once.** The NHL's half-life search first read each player's role at
+    the half-life it was trying, so the errors it compared were measured against different
+    baselines, and it chose a finishing half-life of 3 games where one fixed role gives 100. The
+    NFL's and the NBA's `fit_pulls` still read the role at each rate's own half-life: a
+    back-port to try.
+12. **A league's rates drift.** Four seasons moved the NHL's shots and its scoring share by an
+    eighth each way. Count every try against its day's level (`hockey/levels.py`) before asking
+    how long a player's own rate lasts.
+13. **Strength can speed events.** Where a league's scores spread no wider than their events
+    make them, there is no draw of form to weigh by: the engine returns each game's `exposure`
+    and `loads`, and the weight stays exact (simulation.md §4).
+14. **Check what a posted result holds** before chasing a miss: the training matrices floor a
+    result at zero, which read as half a point of error on goalies' fantasy scores.
 
 ## 7. Method
 
