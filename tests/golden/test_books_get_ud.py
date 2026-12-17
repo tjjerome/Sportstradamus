@@ -680,6 +680,17 @@ def _scrape(monkeypatch: pytest.MonkeyPatch, feed: dict, min_lines: int) -> dict
     return underdog.get_ud()
 
 
+def test_get_ud_uses_the_game_log_name_on_the_primary_and_alternates(monkeypatch, offline):
+    first, *others = _FEED["players"]
+    player = {**first, "first_name": "Deuce", "last_name": "McBride"}
+    feed = {**_FEED, "players": [player, *others]}
+
+    points = _scrape(monkeypatch, feed, _FEED_LINES)["NBA"]["Points"]
+
+    assert {row["Player"] for row in points} == {"Miles Mcbride"}
+    assert {row["Line"] for row in points} == {20.5, 25.5, 30.5}
+
+
 def test_get_ud_raises_on_a_full_feed_with_no_even_pick(
     monkeypatch: pytest.MonkeyPatch, offline
 ) -> None:
