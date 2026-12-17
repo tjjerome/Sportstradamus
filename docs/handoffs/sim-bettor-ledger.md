@@ -687,7 +687,13 @@ draws, and a pool of one entry draws nothing.
 ### Policy v6
 
 Each published board freezes the offered player prices, fitted probabilities, opposing
-multipliers, pair correlations, modifiers, kickoff, timestamps and code revision. A board
+multipliers, pair correlations, modifiers, kickoff, timestamps and code revision.
+New captures retain the run's weighted player and game distributions in
+`sim_legs.parquet` and `sim_games.parquet`, plus the fitted team and game lines in
+`game_forecasts.parquet`. These are marginal distributions from one simulation.
+They cannot recover joint paths. For player curves use all posted rungs of the
+player and stat with their matching simulation row. Older captures without these
+files support replay at their recorded prices only. A board
 belongs to its Central publication date. Only that day's fixtures with known kickoffs
 at least five minutes away qualify. A successful paper pass marks the snapshot even if
 it found no bets. Receipts separates replay of captured boards, partial history and

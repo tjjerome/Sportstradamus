@@ -32,6 +32,7 @@ from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import cli, persist
 from sportstradamus.simulation import store
+from sportstradamus.strategies import entry_boards
 from tests.golden.simulation_world import RUN, World
 from tests.golden.test_ev_stamp import _Ladder
 
@@ -647,6 +648,26 @@ def _board(
     persist.write_current_offers(offers, pd.DataFrame(), ["NFL"], list(records))
     st.cache_data.clear()
     return dashboard_data.load_current_offers(), dashboard_data.load_current_sim_legs()
+
+
+def test_captured_board_reproduces_shared_curves_after_the_next_run(world, tmp_path, monkeypatch):
+    monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path)
+    records = _stamped(world)
+    price_curves(records, RUN)
+    board, _ = _board(tmp_path, monkeypatch, records)
+    games = simulation.games(RUN)
+    assert not games.empty
+    entry_boards.capture_board(board, [], RUN, RUN)
+    assert simulation.legs(RUN + pd.Timedelta(hours=1)).empty
+
+    day = RUN.tz_localize("UTC").tz_convert(entry_boards.BOARD_ZONE).date().isoformat()
+    (path,) = entry_boards.boards(day)
+    pd.testing.assert_frame_equal(pd.read_parquet(path.with_name("sim_games.parquet")), games)
+    legs = pd.read_parquet(path.with_name("sim_legs.parquet")).set_index(SIM_LEG_KEYS)
+    for key, rows in pd.read_parquet(path).groupby(SIM_LEG_KEYS):
+        curve = fit_curve.curve(rows, legs.loc[key] if key in legs.index else None)
+        prices = [curve.win(line, bet) for line, bet in zip(rows.Line, rows.Bet, strict=True)]
+        np.testing.assert_allclose(prices, rows["Fit Prob"], atol=1e-9)
 
 
 def test_the_dashboard_draws_each_player_markets_curve_again_from_the_snapshot_and_its_legs(

@@ -22,9 +22,13 @@ BOARD_STAMP = "%Y%m%dT%H%M%S.%f"
 def capture_board(
     offers: pd.DataFrame, pairs: list[dict], scored: pd.Timestamp, published: pd.Timestamp
 ) -> bool:
-    """Freeze the observable board. Write offers last so an incomplete pair file is never used."""
+    """Freeze the observable board. The offers file marks a complete capture."""
     if offers.empty:
         return False
+    # Only the scoring process holds these distributions. Receipts reads parquet only.
+    from sportstradamus import simulation
+    from sportstradamus.blend.game_lines import forecasts
+
     frame = offers.drop(columns=["Corr Same", "Corr Opp", "Why"], errors="ignore").reset_index(
         drop=True
     )
@@ -39,6 +43,9 @@ def capture_board(
     )
     corr = corr.drop_duplicates(["Platform", "League", "Game", "leg_a", "leg_b"])
     _atomic_write_parquet(corr, path / "pairs.parquet", compression="zstd")
+    _atomic_write_parquet(simulation.legs(scored), path / "sim_legs.parquet", compression="zstd")
+    _atomic_write_parquet(simulation.games(scored), path / "sim_games.parquet", compression="zstd")
+    _atomic_write_parquet(forecasts(scored), path / "game_forecasts.parquet", compression="zstd")
     _atomic_write_parquet(frame, path / "offers.parquet", compression="zstd")
     return True
 
