@@ -76,6 +76,8 @@ def test_a_stored_game_holds_its_events_its_box_and_how_it_ended(leagues):
         "BOS", "TOR", 2, 3, "SO",
     ]  # fmt: skip
     assert not game["playoff"] and game["start"] == pd.Timestamp("2026-01-11")
+    # From the penalty at 5:00 to the goal at 6:15; an empty net is no power play.
+    assert game[["away_power_play", "home_power_play"]].tolist() == [0, 75]
 
     box = usage.read("NHL", "box").groupby(["team", "player"]).sum(numeric_only=True)
     assert box.loc[("TOR", MATTHEWS), ["goals", "shots", "faceOffWins"]].tolist() == [2, 3, 1]

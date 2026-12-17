@@ -16,8 +16,9 @@ into two frames:
   ``away_empty`` or ``home_empty``; ``away_score`` and ``home_score`` after it.
 - **games** (``GAME_DTYPES``), the game's one row: ``away`` and ``home`` as the gamelog writes
   them, ``away_score`` and ``home_score`` as it ended, the goal a shootout adds counted;
-  ``ended`` (``REG``, ``OT`` or ``SO``, the last period's type); ``playoff``; and ``start``, naive
-  UTC.
+  ``ended`` (``REG``, ``OT`` or ``SO``, the last period's type); ``playoff``; ``start``, naive
+  UTC; and ``away_power_play`` and ``home_power_play``, the seconds each side had more men on
+  the ice, a goalie counted among them.
 
 A shootout's attempts are dropped: they count in no player's box. :func:`box` sums the events
 under the gamelog's stat names.
@@ -94,6 +95,8 @@ GAME_DTYPES = {
     "ended": "object",
     "playoff": "bool",
     "start": "datetime64[ns]",
+    "away_power_play": "int16",
+    "home_power_play": "int16",
 }
 # The gamelog's box score columns the events sum to: a skater's, then a goalie's.
 SKATER_STATS = ["goals", "assists", "shots", "blocked", "hits", "faceOffWins"]
@@ -158,6 +161,8 @@ def parse(payload: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
             )
         )
     events = pd.DataFrame(rows, columns=list(EVENT_DTYPES)).astype(EVENT_DTYPES)
+    men = strengths(events, pd.Series(True, events.index))
+    lasted = spans(events)
     game = (
         game_id,
         *codes.values(),
@@ -166,6 +171,8 @@ def parse(payload: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
         payload["gameOutcome"]["lastPeriodType"],
         payload["gameType"] == _PLAYOFF,
         pd.Timestamp(payload["startTimeUTC"]).tz_localize(None),
+        lasted[men["other"] > men["own"]].sum(),
+        lasted[men["own"] > men["other"]].sum(),
     )
     return events, pd.DataFrame([game], columns=list(GAME_DTYPES)).astype(GAME_DTYPES)
 
@@ -222,6 +229,17 @@ def box(events: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
         )
         parts.append(part.reindex(columns=list(BOX_DTYPES), fill_value=0))
     return pd.concat(parts).groupby(BOX_KEYS, as_index=False).sum().astype(BOX_DTYPES)
+
+
+def spans(events: pd.DataFrame) -> pd.Series:
+    """Seconds since the play before each event in its period, 0 for the period's first.
+
+    The feed gives the strength each play found, so the seconds before a play are read at its
+    own: a penalty that ran out between two plays is read as over since the first.
+    """
+    in_order = events.sort_values(["game_id", "period", "seconds", "order"])
+    since = in_order.groupby(["game_id", "period"])["seconds"].diff().fillna(0)
+    return since.reindex(events.index).astype(int)
 
 
 def strengths(events: pd.DataFrame, ours: pd.Series) -> pd.DataFrame:
