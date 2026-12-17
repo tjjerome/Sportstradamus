@@ -18,6 +18,7 @@ from sportstradamus.simulation.hockey.history import (
 from sportstradamus.simulation.hockey.inputs import League, build_inputs
 from sportstradamus.simulation.hockey.league import (
     LEAGUE,
+    TEAM_CODES,
     as_league,
     closing_lines,
     fit_tables,
@@ -28,7 +29,6 @@ from sportstradamus.simulation.hockey.league import (
 )
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.past import REPORT_LEADS, captured_reports
-from sportstradamus.stats.nhl import TEAM_ABBR_FIXUPS
 from sportstradamus.training.markets import ALL_MARKETS
 
 # The first day of the seasons a validation scores unless told otherwise: 2024-25, 2025-26
@@ -90,7 +90,7 @@ def walk(
     if listed:
         earlier = _before(history, "game_date", since)
         shares, started = play_shares(earlier), start_shares(earlier)
-        reports, _ = captured_reports(LEAGUE, history, starts, LISTED_LEAD, TEAM_ABBR_FIXUPS)
+        reports, _ = captured_reports(LEAGUE, history, starts, LISTED_LEAD, TEAM_CODES)
         named = dict(tuple(reports.groupby("game_id")))
     posted_lines = gates.posted_lines(LEAGUE, markets, since)
     offers = dict(tuple(posted_lines.groupby("Date")))

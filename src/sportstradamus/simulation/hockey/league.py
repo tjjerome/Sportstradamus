@@ -14,7 +14,7 @@ import click
 import numpy as np
 import pandas as pd
 
-from sportstradamus.helpers import Archive, remove_accents
+from sportstradamus.helpers import ABBR_MAP, BOARD_TEAMS, Archive, remove_accents
 from sportstradamus.helpers.io import (
     LEAGUES_DIR,
     LINEUP_CAPTURE_DIR,
@@ -46,9 +46,10 @@ from sportstradamus.simulation.hockey.tables import compile_tables
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import strength_fits
 from sportstradamus.stats.base import Stats
-from sportstradamus.stats.nhl import TEAM_ABBR_FIXUPS
 
 LEAGUE = "NHL"
+# The injury report's team codes to the gamelog's, where they differ (``helpers.team_code``).
+TEAM_CODES = ABBR_MAP | BOARD_TEAMS[LEAGUE]
 TABLE_PATH = LEAGUES_DIR / "nhl" / "sim_tables.json"
 # The table's shape; bumped when new code needs a refit before it reads one as meant.
 TABLE_LAYOUT = 1
@@ -250,7 +251,7 @@ def play_shares(history: History) -> dict:
         LEAGUE,
         skaters,
         history.games["start"],
-        TEAM_ABBR_FIXUPS,
+        TEAM_CODES,
         GAME_TIME_STATUSES,
         RECENT_GAMES,
         TIERS,

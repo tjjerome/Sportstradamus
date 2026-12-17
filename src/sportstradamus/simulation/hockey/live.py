@@ -8,6 +8,7 @@ from functools import cache
 
 import pandas as pd
 
+from sportstradamus.helpers import team_code
 from sportstradamus.simulation import inputs as shared
 from sportstradamus.simulation.hockey import usage
 from sportstradamus.simulation.hockey.engine import simulate
@@ -15,6 +16,7 @@ from sportstradamus.simulation.hockey.inputs import HockeyInputs, League, build_
 from sportstradamus.simulation.hockey.league import (
     KNOWN_STATUSES,
     LEAGUE,
+    TEAM_CODES,
     TEAM_TOTAL_BAND,
     due,
     held_fit,
@@ -28,7 +30,7 @@ from sportstradamus.simulation.inputs import Game, listed_statuses
 from sportstradamus.simulation.past import resolved
 from sportstradamus.stats import StatsNHL
 from sportstradamus.stats.game_starts import NHL_SCHEDULE_URL, scraper
-from sportstradamus.stats.nhl import LOGGED_GAME_TYPES, TEAM_ABBR_FIXUPS, game_type
+from sportstradamus.stats.nhl import LOGGED_GAME_TYPES, game_type
 
 # The names ``simulation.LEAGUES`` asks of every league's module, so each lists the same.
 # pylint: disable=duplicate-code
@@ -93,10 +95,7 @@ def _scheduled(day: str) -> list[Game]:
         _game(
             game["id"],
             listed["date"],
-            *(
-                TEAM_ABBR_FIXUPS.get(game[side]["abbrev"], game[side]["abbrev"])
-                for side in ("awayTeam", "homeTeam")
-            ),
+            *(team_code(LEAGUE, game[side]["abbrev"]) for side in ("awayTeam", "homeTeam")),
             pd.Timestamp(game["startTimeUTC"]).tz_localize(None),
         )
         for listed in scraper.get(NHL_SCHEDULE_URL.format(day=day))["gameWeek"]
@@ -129,5 +128,5 @@ def as_of(league: League, day: pd.Timestamp) -> League:
 
 def inputs(league: League, game: Game, at: pd.Timestamp) -> HockeyInputs:
     """A game's inputs as a run at ``at`` can know them: its roster is ``league.roster_at``'s."""
-    report = resolved(league.history.names, listed_statuses(LEAGUE, at), TEAM_ABBR_FIXUPS)
+    report = resolved(league.history.names, listed_statuses(LEAGUE, at), TEAM_CODES)
     return build_inputs(league, game, roster_at(league, game, report, at))
