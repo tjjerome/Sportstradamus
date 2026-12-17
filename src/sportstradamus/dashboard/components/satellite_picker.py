@@ -22,8 +22,8 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard.components.constellation_wider import WIDER_GAMES
-from sportstradamus.dashboard.legs import corr_key
 from sportstradamus.leg_schema import leg_label
+from sportstradamus.prediction.team_legs import corr_key
 
 # Top legs offered per other game — enough to grab a small second cluster, few enough
 # that one game's sky cluster still reads as a group.

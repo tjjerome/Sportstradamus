@@ -174,6 +174,8 @@ def correlation(
     one: Leg,
     other: Leg,
     links: Mapping[tuple[str, str], float],
+    *,
+    unseen: float = 0.0,
 ) -> float:
     """The latent correlation of two legs' outcomes, whichever order they come in.
 
@@ -195,7 +197,7 @@ def correlation(
     cell = f"{scope}|{a.role}|{a.market}|{b.role}|{b.market}"
     low, high = sorted((a.market, b.market))
     pair = f"{scope}|{low}|{high}"
-    eta = table["cells"].get(cell, table["pairs"].get(pair, 0.0))
+    eta = table["cells"].get(cell, table["pairs"].get(pair, unseen))
     slopes = table.get("slopes", {})
     slope = slopes.get(cell, slopes.get(pair))
     if slope is None:

@@ -2,16 +2,19 @@
 the one curve of each player-market that reprices its offers."""
 
 import logging
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
 from scipy.special import logit
 
-from sportstradamus.blend import ev_stamp, fit_curve, live_fit
+from sportstradamus import simulation
+from sportstradamus.blend import ev_stamp, fit_curve, game_lines, live_fit
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS, price_curves, stamp_records
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.history_schema import HISTORY_COLS
+from sportstradamus.model.game_line_model import ScoreDistribution
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import persist, scoring
 
@@ -352,3 +355,79 @@ def test_a_slates_picks_are_its_players_with_the_highest_ev_ten_at_most(fit_path
     assert _picks(records) == [False, False] + [True] * 10
     # Plain flags, so the frame history is cut from types the column as a flag.
     assert pd.DataFrame(records)["Pick"].dtype == bool
+
+
+def test_game_lines_use_a_single_full_game_and_first_half_distribution(fit_path, monkeypatch):
+    class GameArchive:
+        def get_game_rungs(self, *_args, at):
+            assert at == SCORED_AT
+            return _rungs([("BUF", "dk", 10.0, 0.57, 10), ("BUF", "dk", 4.5, 0.58, 10)])
+
+    game_id = "2026_11_NE_BUF"
+    model = ScoreDistribution(np.array([[4, 4], [4, 6], [7, 8]]), np.array([0.1, 0.5, 0.4]))
+    monkeypatch.setattr(game_lines, "model_distributions", lambda *_: ("v1", {game_id: model}))
+    full = np.array([[4, 4], [4, 6], [7, 8], [8, 9]])
+    half = np.array([[0, 0], [3, 3], [4, 4], [7, 7]])
+    weights = np.full(len(full), 1 / len(full))
+    draws = SimpleNamespace(teams=("NE", "BUF"), scores={"full": full, "1h": half}.get)
+    simulated = SimpleNamespace(draws=draws, weights=weights, book=None)
+    monkeypatch.setattr(simulation, "game_draws", lambda *_: simulated)
+    monkeypatch.setattr(
+        simulation,
+        "stamp",
+        lambda offers, *_: pd.DataFrame({"Sim Prob": 0.67, "Sim Mean": 10.4}, index=offers.index),
+    )
+    row = dict.fromkeys(live_fit.FIT_COLS, np.nan) | {
+        "league": "NFL",
+        "kind": "underdog_game",
+        "book_class": "A",
+        "w_model": 0.5,
+        "level": "game_full",
+        "cov": [0.04],
+        "game_validated": True,
+    }
+    pd.DataFrame([row, row | {"level": "game_1h"}]).to_parquet(fit_path)
+    total = _record(
+        "BUF", "Over", market="full total over push", line=10.0, boost_over=2.1, boost_under=0
+    ) | {
+        "League": "NFL",
+        "Team": "BUF",
+        "Opponent": "NE",
+        "Market Level": "game",
+        "Commence": "2026-11-21T00:15:00Z",
+        "Game ID": game_id,
+        "Game Market": "total",
+        "Game Window": "full",
+        "Game Outcome": "over",
+        "Game Tie": "push",
+        "Game Fair Prob": 0.5,
+        "Game Cost": "0.5",
+        "Game Return": "1.05",
+    }
+    unquoted = total | {"Boost_Over": 0.0, "Game Cost": None, "Game Return": None}
+    underdog = [
+        total,
+        unquoted
+        | {"Market": "1h total over loss", "Game Window": "1h", "Line": 4.5, "Game Tie": "loss"},
+    ]
+    sleeper = [unquoted.copy()]
+    stats = {"NFL": SimpleNamespace(league="NFL")}
+    stamp_records(underdog, "Underdog", SCORED_AT, GameArchive(), stats)
+    stamp_records(sleeper, "Sleeper", SCORED_AT, GameArchive(), stats)
+
+    price_curves({"Underdog": underdog, "Sleeper": sleeper}, SCORED_AT)
+    full_row, half_row = underdog
+    forecast = game_lines.forecasts(SCORED_AT).iloc[0]
+
+    assert full_row["Book Prob"] == pytest.approx(0.57)
+    assert full_row["Win Prob"] == pytest.approx(0.8)
+    assert full_row["Game Model Push Prob"] == pytest.approx(0.5)
+    assert full_row["Game Sim Push Prob"] == pytest.approx(0.25)
+    assert full_row["Game Validated"]
+    assert full_row["Fit Prob"] == sleeper[0]["Fit Prob"]
+    assert np.isnan(sleeper[0]["EV"]) and np.isnan(half_row["EV"])
+    expected = full_row["Fit Prob"] * (1 - full_row["Push Prob"]) * 2.1 + full_row["Push Prob"]
+    assert full_row["EV"] == pytest.approx(expected)
+    values, mass = forecast["First Total Values"], forecast["First Total Mass"]
+    assert half_row["Fit Prob"] == pytest.approx(mass[values > 4.5].sum())
+    assert forecast["First Home Score"] <= forecast["Home Score"]

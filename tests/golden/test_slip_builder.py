@@ -30,11 +30,11 @@ from sportstradamus.dashboard.components.slip_builder import (
 )
 from sportstradamus.dashboard.components.slip_readout import rail_lines
 from sportstradamus.dashboard.components.slip_state import _LEGS, _legs_from_records, load_slip
-from sportstradamus.dashboard.legs import corr_key
 from sportstradamus.dashboard.slip_engine import SlipScore, modifier_map, slip_headline
 from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
 from sportstradamus.leg_schema import build_leg
 from sportstradamus.prediction.stories.context import GameCtx
+from sportstradamus.prediction.team_legs import corr_key
 from sportstradamus.strategies.kelly import NO_EVIDENCE_SHRINKAGE
 
 

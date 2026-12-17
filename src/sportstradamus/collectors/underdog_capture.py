@@ -14,6 +14,9 @@ requests stay there.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -21,11 +24,20 @@ import pandas as pd
 from sportstradamus.helpers.io import _atomic_write_json, write_capture_parquet
 from sportstradamus.spiderLogger import logger
 
+_CONTRACT_FIELDS = {
+    "id": "option_id",
+    "lookup_id": "lookup_id",
+    "raw_probability": "raw_probability",
+    "decimal_price": "decimal_price",
+}
+_CONTRACT_SIDES = ("over", "under", "draw")
+
 # Column order and dtype of each capture table, pinned so every poll's parquet carries one
 # schema: an all-null column left to pyarrow is typed ``null`` and a date's files stop reading
 # together.
 CAPTURE_DTYPES = {
     "polled_at": "datetime64[ns]",
+    "observed_at": "datetime64[ns]",
     "source": "string",
     "line_id": "string",
     "over_under_id": "string",
@@ -53,6 +65,15 @@ CAPTURE_DTYPES = {
     "over_status": "string",
     "under_multiplier": "string",
     "under_status": "string",
+    "home_team": "string",
+    "away_team": "string",
+    "draw_multiplier": "string",
+    "draw_status": "string",
+    **{
+        f"{side}_{field}": "string"
+        for side in _CONTRACT_SIDES
+        for field in _CONTRACT_FIELDS.values()
+    },
 }
 MATCH_DTYPES = {
     "polled_at": "datetime64[ns]",
@@ -74,6 +95,15 @@ _OVER_CHOICES = ("higher", "yes", "home")
 _UNDER_CHOICES = ("lower", "no", "away")
 
 
+@dataclass(frozen=True)
+class GameAlternateSnapshot:
+    """A game market's non-main projections and its response time in naive UTC."""
+
+    over_under_id: str
+    observed_at: datetime
+    projections: list[dict]
+
+
 def by_id(container: list[dict] | dict[str, dict]) -> dict[str, dict]:
     """Index a feed list or a lobby dict by ``str(id)``: JSON keys are strings, match ids ints."""
     items = container.values() if isinstance(container, dict) else container
@@ -84,11 +114,36 @@ def _option(options: list[dict], choices: tuple[str, ...]) -> dict:
     return next((option for option in options if option["choice"] in choices), {})
 
 
-def poll_rows(payload: dict, source: str, polled_at: pd.Timestamp) -> pd.DataFrame:
+def _contract_fields(options: list[dict], over: dict, under: dict) -> dict:
+    # The display price can inform replay. The order preview supplies the all-in cost.
+    draw = _option(options, ("draw",))
+    return {
+        f"{side}_{label}": option.get(raw)
+        for side, option in zip(_CONTRACT_SIDES, (over, under, draw), strict=True)
+        for raw, label in _CONTRACT_FIELDS.items()
+    } | {
+        "draw_multiplier": draw.get("payout_multiplier"),
+        "draw_status": draw.get("status"),
+    }
+
+
+def _side_fields(over: dict, under: dict) -> dict:
+    return {
+        "over_multiplier": over.get("payout_multiplier"),
+        "over_status": over.get("status"),
+        "under_multiplier": under.get("payout_multiplier"),
+        "under_status": under.get("status"),
+    }
+
+
+def poll_rows(
+    payload: dict, source: str, polled_at: pd.Timestamp, *, observed_at: datetime | None = None
+) -> pd.DataFrame:
     """One row per over/under line in a feed or lobby payload, suspended and live lines included."""
     players = by_id(payload.get("players", []))
     appearances = by_id(payload.get("appearances", []))
     games = {**by_id(payload.get("games", [])), **by_id(payload.get("solo_games", []))}
+    teams = by_id(payload.get("teams", []))
     lines = payload.get("over_under_lines", [])
     rows = []
     for line in lines.values() if isinstance(lines, dict) else lines:
@@ -102,6 +157,7 @@ def poll_rows(payload: dict, source: str, polled_at: pd.Timestamp) -> pd.DataFra
         rows.append(
             {
                 "polled_at": polled_at,
+                "observed_at": observed_at,
                 "source": source,
                 "line_id": line["id"],
                 "over_under_id": line["over_under_id"],
@@ -125,12 +181,55 @@ def poll_rows(payload: dict, source: str, polled_at: pd.Timestamp) -> pd.DataFra
                 "match_id": appearance.get("match_id"),
                 "sport_id": player.get("sport_id") or game.get("sport_id"),
                 "scheduled_at": game.get("scheduled_at"),
-                "over_multiplier": over.get("payout_multiplier"),
-                "over_status": over.get("status"),
-                "under_multiplier": under.get("payout_multiplier"),
-                "under_status": under.get("status"),
+                **_side_fields(over, under),
+                **(
+                    _contract_fields(line["options"], over, under)
+                    | {
+                        "home_team": teams.get(str(game.get("home_team_id")), {}).get("abbr"),
+                        "away_team": teams.get(str(game.get("away_team_id")), {}).get("abbr"),
+                    }
+                    if appearance.get("type") == "Match"
+                    else {}
+                ),
             }
         )
+    return pd.DataFrame(rows, columns=list(CAPTURE_DTYPES)).astype(CAPTURE_DTYPES)
+
+
+def _game_alternate_rows(
+    main_lines: pd.DataFrame, snapshots: Sequence[GameAlternateSnapshot]
+) -> pd.DataFrame:
+    parents = (
+        main_lines.loc[
+            main_lines["appearance_type"].eq("Match")
+            & main_lines["status"].eq("active")
+            & ~main_lines["live_event"]
+        ]
+        .drop_duplicates("over_under_id", keep="last")
+        .set_index("over_under_id", drop=False)
+        .to_dict("index")
+    )
+    rows = []
+    for snapshot in snapshots:
+        parent = parents[snapshot.over_under_id]
+        for projection in snapshot.projections:
+            options = projection["options"]
+            over = _option(options, _OVER_CHOICES)
+            under = _option(options, _UNDER_CHOICES)
+            rows.append(
+                {
+                    **parent,
+                    "source": "alternates",
+                    "line_id": projection["id"],
+                    "stat_value": projection["stat_value"],
+                    "status": projection.get("status"),
+                    "updated_at": projection.get("updated_at"),
+                    "expires_at": projection.get("expires_at"),
+                    "observed_at": snapshot.observed_at,
+                    **_side_fields(over, under),
+                    **_contract_fields(options, over, under),
+                }
+            )
     return pd.DataFrame(rows, columns=list(CAPTURE_DTYPES)).astype(CAPTURE_DTYPES)
 
 
@@ -168,12 +267,27 @@ def entry_rows(pills: dict[tuple[str, str], dict], polled_at: pd.Timestamp) -> p
 
 
 def write_poll_capture(
-    feed: dict, lobbies: dict[str, dict], capture_dir: Path, polled_at: pd.Timestamp
+    feed: dict,
+    lobbies: dict[str, dict],
+    capture_dir: Path,
+    polled_at: pd.Timestamp,
+    *,
+    observed_at: Mapping[str, datetime] | None = None,
+    game_alternates: Sequence[GameAlternateSnapshot] = (),
 ) -> None:
     """Write this poll's line rows and match rows, one parquet each, under ``capture_dir``."""
-    lines = [poll_rows(feed, "feed", polled_at)]
-    lines += [poll_rows(payload, f"lobby:{sport}", polled_at) for sport, payload in lobbies.items()]
-    write_capture_parquet(pd.concat(lines, ignore_index=True), capture_dir / "lines", polled_at)
+    observed_at = observed_at or {}
+    payloads = {"feed": feed, **{f"lobby:{sport}": payload for sport, payload in lobbies.items()}}
+    lines = pd.concat(
+        [
+            poll_rows(payload, source, polled_at, observed_at=observed_at.get(source))
+            for source, payload in payloads.items()
+        ],
+        ignore_index=True,
+    )
+    if game_alternates:
+        lines = pd.concat([lines, _game_alternate_rows(lines, game_alternates)], ignore_index=True)
+    write_capture_parquet(lines, capture_dir / "lines", polled_at)
     write_capture_parquet(match_rows(lobbies, polled_at), capture_dir / "matches", polled_at)
 
 

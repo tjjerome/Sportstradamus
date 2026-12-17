@@ -15,6 +15,7 @@ import streamlit as st
 
 from sportstradamus import data
 from sportstradamus.analysis import annotate_offer_outcomes
+from sportstradamus.books.game_quotes import GAME_QUOTE_MAX_AGE
 from sportstradamus.dashboard.components import constellation_shapes
 from sportstradamus.dashboard.components.constellation_slate import GameShape, slate_shapes
 from sportstradamus.dashboard.components.lab_filters import FILTER_AXES
@@ -23,6 +24,7 @@ from sportstradamus.helpers.io import (
     CALIBRATION_SUMMARY_PATH,
     CURRENT_GAME_CONTEXT_PATH,
     CURRENT_GAME_CORR_PATH,
+    CURRENT_GAME_FORECASTS_PATH,
     CURRENT_GAME_STORIES_PATH,
     CURRENT_LINE_MOVEMENT_PATH,
     CURRENT_META_PATH,
@@ -32,6 +34,7 @@ from sportstradamus.helpers.io import (
     CURRENT_PARLAYS_PATH,
     CURRENT_SIM_GAMES_PATH,
     CURRENT_SIM_LEGS_PATH,
+    GAME_APP_REPLAY_SCORECARD_PATH,
     HISTORY_PATH,
     LINE_MOVEMENT_COLS,
     LINE_MOVEMENT_KEYS,
@@ -218,6 +221,7 @@ def load_parlays(columns: Sequence[str] | None = None) -> pd.DataFrame:
 # no pillar shares and nothing to rebuild one from.
 _OFFER_DEFAULTS = {
     "Star": 0.0,
+    "Game Market": None,
     "Fit Prob": np.nan,
     "EV": np.nan,
     "Pick": False,
@@ -269,7 +273,17 @@ def load_current_offers() -> pd.DataFrame:
     the fit distribution's ``Fit Mean``, ``Fit Median``, ``Offer Fit Prob``, pillar shares,
     ``Sim Mean`` and rebuild columns blank.
     """
-    return _load_current_offers_cached(CURRENT_OFFERS_PATH, _mtime(CURRENT_OFFERS_PATH))
+    offers = _load_current_offers_cached(CURRENT_OFFERS_PATH, _mtime(CURRENT_OFFERS_PATH))
+    if offers.empty:
+        return offers.reindex(columns=offers.columns.union(["Game", "Date", "Platform", "League"]))
+    if "Game Quote At" in offers:
+        now = pd.Timestamp.now("UTC")
+        quoted_at = pd.to_datetime(offers["Game Quote At"], utc=True, errors="coerce")
+        stale = offers["Game Market"].notna() & ~quoted_at.between(now - GAME_QUOTE_MAX_AGE, now)
+        if stale.any():
+            offers.loc[stale, ["EV", "Fit Prob Low"]] = np.nan
+            offers.loc[stale, "Pick"] = False
+    return offers
 
 
 @st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading current parlays...")
@@ -385,6 +399,13 @@ def load_live_fit() -> pd.DataFrame:
     Columns are ``live_fit.FIT_COLS``; empty before the nightly job's first run.
     """
     return _load_nightly_cached(LIVE_FIT_PATH, _mtime(LIVE_FIT_PATH))
+
+
+def load_game_replay() -> pd.DataFrame:
+    """Shared forecasts and pooled game-line returns from the last reflect run."""
+    return _load_nightly_cached(
+        GAME_APP_REPLAY_SCORECARD_PATH, _mtime(GAME_APP_REPLAY_SCORECARD_PATH)
+    )
 
 
 def load_pillar_scores() -> pd.DataFrame:
@@ -567,6 +588,12 @@ def load_current_sim_games() -> pd.DataFrame:
     absent.
     """
     return _load_current_sim_games_cached(CURRENT_SIM_GAMES_PATH, _mtime(CURRENT_SIM_GAMES_PATH))
+
+
+def load_game_forecasts() -> pd.DataFrame:
+    """The board's blended game projections and any available segment forecasts."""
+    path = CURRENT_GAME_FORECASTS_PATH
+    return _load_current_sim_games_cached(path, _mtime(path))
 
 
 @st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner=False)

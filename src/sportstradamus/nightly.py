@@ -40,16 +40,27 @@ from sportstradamus.analysis import (
     annotate_offer_outcomes,
     check_bet,
     compute_book_brier_skill_score,
+    game_leg_result,
     precompute_profit_sim_summary,
     resolve_history,
 )
 from sportstradamus.blend import live_fit, pillar_scores
+from sportstradamus.blend.game_app_replay import app_price_scorecard, captured_slate_starts
+from sportstradamus.blend.game_validation import (
+    game_replay_starts,
+    game_replay_windows,
+    pregame_game_forecasts,
+)
+from sportstradamus.books.game_quotes import attach_history_quotes
 from sportstradamus.consensus import book_consensus, book_stamp
 from sportstradamus.helpers import Archive, get_logger, model_changes
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.io import (
     BOOK_CONSENSUS_PATH,
     CALIBRATION_SUMMARY_PATH,
+    GAME_APP_REPLAY_DIR,
+    GAME_APP_REPLAY_SCORECARD_PATH,
+    GAME_QUOTES_PATH,
     LIVE_FIT_PATH,
     LIVE_GAP_PATH,
     LIVE_METRICS_PATH,
@@ -70,9 +81,11 @@ from sportstradamus.helpers.io import (
 )
 from sportstradamus.helpers.parlay_modifiers import fold_overlay
 from sportstradamus.helpers.stages import Stages
+from sportstradamus.prediction.mixed_entries import settled_quote_payout
 from sportstradamus.realized import calibration_summary, compute_realized_by_side, settled_offers
 from sportstradamus.simulation import health, monitor
 from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, pair_links
+from sportstradamus.stats.game_scores import SettledGames
 from sportstradamus.strategies import _ledger_bankroll, _ledger_settlement, _ledger_store
 from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
 from sportstradamus.upkeep import run_upkeep
@@ -510,17 +523,46 @@ def _precompute_live_fit(history, stats):
     # the fit's window is full from its first nights.
     archive = Archive()
     history = book_stamp.fill_history(history, archive)
-    today = pd.Timestamp.now(tz="UTC").tz_localize(None).normalize()
-    oldest_fitted = today - pd.Timedelta(days=live_fit.FIT_WINDOW_DAYS)
+    now = datetime.now(UTC)
+    today = simulation.game_day(pd.Timestamp(now).tz_localize(None))
+    start, end = game_replay_windows(today)["3mo"]
+    oldest_fitted = pd.Timestamp(now).tz_localize(None).normalize() - pd.Timedelta(
+        days=live_fit.FIT_WINDOW_DAYS
+    )
     history = simulation.fill_history(history, stats, archive, oldest_fitted)
     write_history(history)
-    recent = realized.window(settled_offers(history), live_fit.FIT_WINDOW_DAYS, datetime.now(UTC))
-    table = live_fit.fit(recent, changes=model_changes)
+    offers = settled_offers(history, for_game_validation=True)
+    games = offers.reindex(columns=["Game Market"])["Game Market"].notna()
+    players = realized.window(offers.loc[~games], live_fit.FIT_WINDOW_DAYS, now)
+    recent = players
+    game_offers = offers.loc[games]
+    dates = pd.to_datetime(game_offers["Date"])
+    game_offers = game_offers.loc[dates.between(start, end, inclusive="left")]
+    slate_starts = None
+    if not game_offers.empty:
+        recent = pd.concat([players, game_offers])
+        slate_starts = captured_slate_starts(
+            GAME_APP_REPLAY_DIR, game_offers["League"].unique(), today
+        )
+    table = live_fit.fit(
+        recent, changes=model_changes, game_as_of=today, game_slate_starts=slate_starts
+    )
     _atomic_write_parquet(table, LIVE_FIT_PATH)
     logger.info(
         f"EV fit: wrote {len(table)} fits on {table['n_legs'].sum()} legs to {LIVE_FIT_PATH.name}"
     )
-    return recent
+    if game_offers.empty:
+        return players
+    settled_games = game_offers.loc[game_offers["Result"].isin(("Over", "Under"))]
+    starts = game_replay_starts(game_offers, slate_starts)
+    return pd.concat([players, pregame_game_forecasts(settled_games, starts)])
+
+
+def _precompute_game_app_replay(stats, history: pd.DataFrame | None) -> None:
+    today = simulation.game_day(pd.Timestamp.now("UTC").tz_localize(None))
+    report = app_price_scorecard(GAME_APP_REPLAY_DIR, stats, today, history=history)
+    _atomic_write_parquet(report, GAME_APP_REPLAY_SCORECARD_PATH)
+    logger.info(f"Game app replay: wrote {len(report)} score rows")
 
 
 def _precompute_pillar_scores(recent):
@@ -604,6 +646,7 @@ def run(league, skip_update, history_only, log_level):
         # Ahead of the fit: its fill of history reads the games stored here.
         stages.run("sim update", simulation.update, stats)
     recent = stages.run("ev fit", _precompute_live_fit, history, stats, needs=graded)
+    stages.run("game app replay", _precompute_game_app_replay, stats, history)
     stages.run("book weights", _refit_book_consensus, stats)
     if not skip_update:
         stages.run("pair links", pair_links.update, stats)
@@ -654,6 +697,17 @@ def _grade_history(stats):
     if history.empty:
         raise ValueError("history.parquet is empty or missing")
 
+    game_rows = history.reindex(columns=["Game Market"])["Game Market"].notna()
+    if game_rows.any():
+        games = history.loc[game_rows, ["League", "Date", "Commence"]]
+        today = simulation.game_day(pd.Timestamp.now("UTC").tz_localize(None))
+        # The live slate matters here, though the settled scorecard ends before today.
+        captured = captured_slate_starts(
+            GAME_APP_REPLAY_DIR, games["League"].unique(), today + pd.Timedelta(days=1)
+        )
+        starts = game_replay_starts(games, captured)
+        history = attach_history_quotes(history, GAME_QUOTES_PATH, slate_starts=starts)
+
     if "Actual" not in history.columns:
         history["Actual"] = np.nan
 
@@ -700,7 +754,8 @@ def _resolve_parlays(stats, history_only):
     parlays = read_parlay_hist(days=unresolved_days)
     unresolved = parlays.loc[parlays["Legs Resolved"].isna()]
     tqdm.pandas(desc="Resolving parlays")
-    results = unresolved.progress_apply(lambda bet: check_bet(bet, stats), axis=1).tolist()
+    settled = SettledGames(stats)
+    results = unresolved.progress_apply(lambda bet: check_bet(bet, stats, settled), axis=1).tolist()
     parlays.loc[parlays["Legs Resolved"].isna(), ["Legs Resolved", "Misses"]] = results
     # Whole partitions were loaded, so this rewrites their resolved rows too.
     write_parlay_hist(parlays, days=unresolved_days)
@@ -731,8 +786,9 @@ def _resolve_user_slips(stats, history_only):
     if pending.empty:
         return 0
     graded = 0
+    settled = SettledGames(stats)
     for idx, row in pending.iterrows():
-        outcome = _grade_slip(row, stats)
+        outcome = _grade_slip(row, stats, settled)
         if outcome is None:
             continue
         for col, value in outcome.items():
@@ -744,16 +800,26 @@ def _resolve_user_slips(stats, history_only):
     return graded
 
 
-def _grade_slip(row, stats):
+def _grade_slip(row, stats, settled=None):
     """Resolve one slip; return the writeback dict, or ``None`` while a game is unplayed."""
     per_leg = []
+    game_result, game_index = None, None
     for leg in row["legs"]:
         league = leg["league"]
         if league not in stats:
             return None
+        if leg.get("game_market"):
+            game_result = game_leg_result(leg, settled or SettledGames(stats))
+            if game_result is None:
+                return None
+            game_index = len(per_leg)
+            per_leg.append({"win": 0, "loss": 1}.get(game_result))
+            continue
         stat_obj = stats[league]
         ls = stat_obj.log_strings
-        game_rows = _gameday_rows_for(stat_obj.gamelog, ls, leg["date"], leg["game"])
+        game_rows = _gameday_rows_for(
+            stat_obj.gamelog, ls, leg["date"], leg["game"], leg.get("game_id")
+        )
         if game_rows.empty:
             return None
         per_leg.append(_resolve_leg(game_rows, ls, leg))
@@ -763,6 +829,10 @@ def _grade_slip(row, stats):
     realized = {"won": float(row["payout_multiplier"]), "push": 1.0, "lost": 0.0}.get(
         status, np.nan
     )
+    if game_index is not None:
+        quotes = row["mixed_payouts"]
+        players = per_leg[:game_index] + per_leg[game_index + 1 :]
+        status, realized = _mixed_settlement(quotes, game_result, players)
     return {
         "status": status,
         "legs_hit": hits,
@@ -770,6 +840,17 @@ def _grade_slip(row, stats):
         "payout_realized": realized,
         "graded_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
+
+
+def _mixed_settlement(quotes, game_result, players):
+    losses, pushes = players.count(1), players.count(None)
+    realized = settled_quote_payout(quotes, game_result, losses, pushes)
+    if realized == 1:
+        return "push", float(realized)
+    if realized == 0:
+        return "lost", 0.0
+    status = "won" if game_result == "win" and losses == pushes == 0 else "partial"
+    return status, float(realized)
 
 
 def _slip_status(play_type, hits, effective):

@@ -166,6 +166,7 @@ cython_debug/
 .vscode
 *.dat
 *.mdl
+src/sportstradamus/data/models/*_game*.pkl
 docs/build
 *.csv*
 # Track the Tier-0 status snapshot so the per-cell "current metric vs goal vs pass"

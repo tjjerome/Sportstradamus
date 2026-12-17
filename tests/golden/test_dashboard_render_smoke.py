@@ -496,6 +496,23 @@ def test_lab_training_renders_gate_matrix_and_glance_strip(monkeypatch, tmp_path
     assert tile_labels.get("One gate short") == "1"
 
 
+@pytest.mark.slow
+def test_games_shows_the_forecast_before_either_app_posts_a_prop(monkeypatch, tmp_path):
+    from tests.golden.sim_game_rows import sim_games
+
+    forecast = tmp_path / "current_game_forecasts.parquet"
+    sim_games().assign(**{"Game ID": "g1", "Sim Available": True}).to_parquet(forecast)
+    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", tmp_path / "absent")
+    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_GAME_FORECASTS_PATH", forecast)
+    st.cache_data.clear()
+    at = AppTest.from_file(str(_APP), default_timeout=30).run()
+    at.switch_page("surfaces/games.py").run()
+    assert not at.exception
+    assert at.selectbox(key="game_select").options == ["BOS vs NYK · 2026-12-04"]
+    assert any("First half" in m.value and "19.9" in m.value for m in at.markdown)
+    assert any(s.label == "Game window" and "First half" in s.options for s in at.selectbox)
+
+
 def test_games_lists_the_games_with_a_priced_leg(monkeypatch, tmp_path):
     """A game is a candidate when the fit priced one of its legs on the platform. NYK/SAS's
     leg is no slate pick and claims no Kelly, and it is listed; BOS/LAL's Kelly buys it no

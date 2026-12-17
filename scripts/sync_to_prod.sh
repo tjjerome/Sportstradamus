@@ -35,8 +35,7 @@
 #     run by hand on the test sets a retrain writes, which graduation shows beside the
 #     gates), each league's corr_market_summary.parquet (combo-market
 #     pricing, the dashboard's heatmap) with its corr_metadata.json sidecar and,
-#     where a league has a pair model, its weekly table corr_pairs.json (the game
-#     simulation's sim_tables.json is not sent: prod's reflect fits its own),
+#     the weekly corr_pairs.json and sim_tables.json for leagues with those fits,
 #     and MLB's two Savant comp tables (player_data/MLB/affinity_*.csv, which only
 #     `meditate` refreshes: a model learns its comp features from the copy on the
 #     box that trained it). With prod's `meditate` cron disabled, this script is
@@ -128,8 +127,8 @@ MLB_COMP_RELS=(
     "src/sportstradamus/data/player_data/MLB/affinity_pitchersBySHV_matchScores.csv"
 )
 CORR_FILES=(corr_metadata.json corr_market_summary.parquet)
-# The pair model's table, written by meditate for the leagues that have one.
-WEEKLY_TABLE_FILES=(corr_pairs.json)
+# The score models, calibration histories and game simulation fits already ride in models/.
+WEEKLY_TABLE_FILES=(corr_pairs.json sim_tables.json drive_efficiency.parquet)
 # The files that hold every league at once, relative to the data dir: --league
 # merges them where the full sync sends them whole (see header).
 SHARED_RELS=(config/book_weights.json config/stat_calibration.json training/model_stats.parquet)
@@ -287,7 +286,7 @@ sync_league() {
     echo ">> shared files, $LEAGUE's entries replaced"
     send_keeping_replaced config "$merged/book_weights.json" "$merged/stat_calibration.json"
     send_keeping_replaced training "$merged/model_stats.parquet" "$merged/model_stats.csv"
-    echo ">> $LEAGUE correlation files"
+    echo ">> $LEAGUE correlation and weekly simulation files"
     local corr=("${CORR_FILES[@]}") name
     for name in "${WEEKLY_TABLE_FILES[@]}"; do
         [[ -f "$LOCAL_DIR/$DATA_REL/leagues/$lg/$name" ]] && corr+=("$name")

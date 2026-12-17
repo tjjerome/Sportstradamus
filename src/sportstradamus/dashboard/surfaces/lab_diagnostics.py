@@ -18,6 +18,7 @@ from sportstradamus.analysis import (
     compute_coverage,
     murphy_decomposition,
 )
+from sportstradamus.dashboard.components.game_replay import render_game_replay
 from sportstradamus.dashboard.components.grid import render_themed_grid
 from sportstradamus.dashboard.components.hero import desk_only_notice, page_hero
 from sportstradamus.dashboard.components.lab_filters import apply_lab_filters, render_lab_filters
@@ -57,6 +58,7 @@ desk_only_notice()
 # jobs' own files, not the history.
 render_sim_health()
 render_pillar_diagnostics()
+render_game_replay()
 
 
 stat_meta = load_stat_meta()

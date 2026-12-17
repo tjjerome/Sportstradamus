@@ -490,6 +490,7 @@ def _meditate_one_cell_league(monkeypatch, tmp_path) -> MagicMock:
 def test_meditate_refits_pair_tables_once_every_league_has_trained(monkeypatch, tmp_path):
     """A refit that fails then costs no later league its models."""
     refit = _meditate_one_cell_league(monkeypatch, tmp_path)
+    monkeypatch.setattr(training_cli.game_line_model, "refit", MagicMock())
     cells = {"NFL": "passing tds", "NBA": "PTS"}
     monkeypatch.setattr(training_cli, "ALL_MARKETS", {lg: [name] for lg, name in cells.items()})
     monkeypatch.setattr(training_cli, "StatsNBA", training_cli.StatsNFL)

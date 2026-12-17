@@ -1,11 +1,13 @@
 """A game's simulated box scores, and how a market is read off them."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
 from sportstradamus.helpers import combo_props
+
+_FIRST_WINDOWS = {"NFL": "1h", "NBA": "1h", "WNBA": "1h", "NHL": "1p", "MLB": "1i"}
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,15 @@ class GameDraws:
     tilt: np.ndarray
     scoring: Mapping[str, Mapping[str, float]]
     lean: np.ndarray | None = None
+    extra_scores: Mapping[str, np.ndarray] = field(default_factory=dict)
+
+    def scores(self, window: str) -> np.ndarray | None:
+        """Away and home scores for one window across the same simulated paths."""
+        if window == "full":
+            return self.score
+        if window == _FIRST_WINDOWS[self.league]:
+            return self.first_score
+        return self.extra_scores.get(window)
 
 
 def stat_weights(

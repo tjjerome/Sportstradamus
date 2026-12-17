@@ -37,6 +37,10 @@ def test_meditate_refits_a_leagues_simulation_table_once_its_whole_pass_is_done(
     )
     monkeypatch.setattr(training_cli, "ALL_MARKETS", {"NFL": ["passing tds"]})
     monkeypatch.setattr(pair_correlation, "tables", dict)
+    score_refit = MagicMock()
+    simulation_refit = MagicMock()
+    monkeypatch.setattr(training_cli.simulation_lines, "refit", simulation_refit)
+    monkeypatch.setattr(training_cli.game_line_model, "refit", score_refit)
     refit = MagicMock()
     # The NHL has a simulation too, and this pass does not train it.
     simulated = {code: SimpleNamespace(refit=refit) for code in ("NFL", "NHL")}
@@ -45,7 +49,8 @@ def test_meditate_refits_a_leagues_simulation_table_once_its_whole_pass_is_done(
     result = CliRunner().invoke(training_cli.meditate, ["--league", "NFL", *flags])
 
     assert result.exit_code == 0, result.output
-    assert [call.args for call in refit.call_args_list] == [(training_cli.StatsNFL(),)] * refits
+    for fit in (refit, score_refit, simulation_refit):
+        assert [call.args for call in fit.call_args_list] == [(training_cli.StatsNFL(),)] * refits
 
 
 @pytest.fixture

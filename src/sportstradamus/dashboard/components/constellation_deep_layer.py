@@ -31,7 +31,7 @@ from sportstradamus.dashboard.components.constellation_traces import (
     node_info,
     star_fills,
 )
-from sportstradamus.dashboard.legs import corr_key
+from sportstradamus.prediction.team_legs import corr_key
 
 
 def add_deep_layer(

@@ -44,8 +44,8 @@ from sportstradamus.dashboard.components.constellation_traces import (
     card_row,
     fill_marker,
 )
-from sportstradamus.dashboard.legs import corr_key
 from sportstradamus.dashboard.theme import GRAY, team_colors
+from sportstradamus.prediction.team_legs import corr_key
 
 # The sky draws at one flat size: under the main floor (14 desktop / 22 phone)
 # so a sky star can never outrank a real one, over the engraving's FILLER_SIZE 6

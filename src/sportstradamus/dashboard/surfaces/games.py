@@ -34,6 +34,7 @@ from sportstradamus.dashboard.data import (
     load_current_parlays,
     load_current_sim_games,
     load_game_ctxs,
+    load_game_forecasts,
     load_pair_modifiers,
     load_slate_shapes,
     sport_filtered,
@@ -63,19 +64,27 @@ _HERO_BG_FALLBACK = (
 _HERO_BG = ambient_css("ambient_games_hero", _HERO_BG_FALLBACK)
 
 
-def _candidate_games(offers: pd.DataFrame, platform: str) -> dict[str, dict]:
+def _candidate_games(
+    offers: pd.DataFrame, platform: str, forecasts: pd.DataFrame
+) -> dict[str, dict]:
     """Deduped ``{label: {game, date}}`` for games with a priced leg on ``platform``.
 
     One entry per ``(Game, Date)`` — the canonical key collapses a matchup's two
     per-team orderings — labelled ``"{home} vs {away} · {date}"`` (home first via
     :func:`home_away`), matching tonight.py's View-game handoff format.
     """
-    pool = offers[(offers["Platform"] == platform) & offers["EV"].notna()]
+    pool = offers.loc[
+        offers["Platform"].eq(platform) & (offers["EV"].notna() | offers["Game Market"].notna())
+    ]
     out: dict[str, dict] = {}
     for _, group in pool.groupby(["Game", "Date"], sort=True):
         home, away = home_away(group)
         date = str(group["Date"].iloc[0])
         out[f"{home} vs {away} · {date}"] = {"game": str(group["Game"].iloc[0]), "date": date}
+    for row in forecasts.itertuples(index=False):
+        date = str(row.Date)[:10]
+        label = f"{row.Home} vs {row.Away} · {date}"
+        out.setdefault(label, {"game": row.Game, "date": date})
     return out
 
 
@@ -240,8 +249,11 @@ def _render_story_preloader(
         st.rerun()
 
 
-def _platform_selector(offers: pd.DataFrame) -> str:
-    platforms = sorted(offers["Platform"].dropna().unique())
+def _platform_selector(offers: pd.DataFrame, forecasts: pd.DataFrame) -> str:
+    # A Sleeper Team Pick can be entered even before either app lists a player.
+    platforms = sorted(
+        set(offers["Platform"].dropna()) | ({"Sleeper"} if not forecasts.empty else set())
+    )
     if not platforms:
         return st.session_state[_PLATFORM]
     index = platforms.index("Underdog") if "Underdog" in platforms else 0
@@ -340,6 +352,7 @@ meta = load_current_meta()
 page_hero("THE CONSTELLATION", "Games", format_ts(meta.get("generated_at", "no run on record")))
 
 offers = sport_filtered(load_current_offers()).reset_index(drop=True)
+forecasts = sport_filtered(load_game_forecasts())
 mods = load_pair_modifiers()
 game_context = load_current_game_context()
 ctxs = load_game_ctxs()
@@ -351,22 +364,28 @@ parlays = load_current_parlays()
 # game (see _game_select).
 legs = st.session_state[_LEGS]
 shapes: dict[str, GameShape] = {}
-if offers.empty:
+if offers.empty and forecasts.empty:
     st.info("No current predictions. Run `sportstradamus prophecize` to generate offers.")
     focus_game = ""
 else:
     st.session_state[_BUILDER] = "constellation"
     pcol, gcol = st.columns([1, 2])
     with pcol:
-        platform = _platform_selector(offers)
+        platform = _platform_selector(offers, forecasts)
     st.session_state[_PLATFORM] = platform
-    games = _candidate_games(offers, platform)
+    games = _candidate_games(offers, platform, forecasts)
     with gcol:
         focus_game, focus_date = _game_select(games, legs)
     if focus_game:
         group = offers.loc[game_date_mask(offers, focus_game, focus_date)]
-        league = str(group["League"].iloc[0]) if not group.empty else ""
-        home, away = home_away(group) if not group.empty else ("", "")
+        if not group.empty:
+            league = str(group["League"].iloc[0])
+            home, away = home_away(group)
+        else:
+            matching = forecasts.loc[game_date_mask(forecasts, focus_game, focus_date)]
+            league, home, away = (
+                matching[["League", "Home", "Away"]].iloc[0] if not matching.empty else ("", "", "")
+            )
         # Dealt from the whole night — every league, every platform — so a game's shape
         # can't change under the user when they switch Underdog <-> Sleeper or narrow
         # the sport filter, and two games showing at once can't wear the same shape.
@@ -381,10 +400,14 @@ else:
             league=league,
             game=focus_game,
             date=focus_date,
+            forecasts=forecasts,
         )
         _render_story_preloader(stories, platform, focus_game, focus_date, offers)
 
 st.divider()
+if focus_game and group.empty:
+    st.caption("No offers for this game yet.")
+    st.stop()
 if focus_game:
     _render_lens_toggles()
 render_constellation_builder(

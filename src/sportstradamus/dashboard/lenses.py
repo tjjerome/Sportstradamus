@@ -75,6 +75,7 @@ def _tonight(df: pd.DataFrame) -> pd.DataFrame:
 LENSES: dict[str, Callable[[pd.DataFrame], pd.DataFrame]] = {
     "Picks": lambda df: df[df["Pick"]],
     "All": lambda df: df,
+    "Game lines": lambda df: df[df["Game Market"].notna()],
     "Tonight": _tonight,
     "Sharp edges": _sharp,
     "Longshots": _longshots,

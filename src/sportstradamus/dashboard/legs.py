@@ -10,9 +10,9 @@ import pandas as pd
 
 from sportstradamus.helpers import archive_market
 from sportstradamus.leg_schema import build_leg, leg_field, leg_label
-from sportstradamus.prediction.team_legs import is_line
+from sportstradamus.prediction.team_legs import corr_key, is_line
 
-__all__ = ["corr_key", "find_offer_idx", "leg_cell_market", "offer_subject", "record_line"]
+__all__ = ["find_offer_idx", "leg_cell_market", "offer_subject", "record_line"]
 
 # How the record line names each kind of the play record (``helpers.leg_kind``) to a bettor.
 _KIND_WORDS = {
@@ -55,15 +55,16 @@ def offer_subject(row: Mapping) -> str:
     return leg_label(build_leg(row)) if is_line(row) else row["Player"]
 
 
-def corr_key(leg: Mapping) -> str:
-    """Canonical correlation-slice key for a leg: ``player|market|bet``.
-
-    Matches ``current_game_corr``'s ``leg_a``/``leg_b`` keys so the slip engine
-    and the constellation share one key format (no duplicate clone of it).
-    ``leg`` may be a canonical lowercase leg or a raw uppercase
-    ``current_offers`` row — ``leg_field`` bridges the two shapes.
-    """
-    return f"{leg_field(leg, 'player')}|{leg_field(leg, 'market')}|{leg_field(leg, 'bet')}"
+def display_correlations(
+    stars: Mapping[str, Mapping], rho: Mapping[frozenset[str], float]
+) -> dict[frozenset[str], float]:
+    """Project rung-specific mixed correlations onto the actual rungs drawn in the map."""
+    line_keys = {corr_key(leg, explicit_line=True): key for key, leg in stars.items()}
+    return dict(rho) | {
+        frozenset(line_keys[k] for k in pair): value
+        for pair, value in rho.items()
+        if pair <= line_keys.keys()
+    }
 
 
 def leg_cell_market(leg: Mapping) -> str:
@@ -97,6 +98,14 @@ def find_offer_idx(leg: Mapping, offers: pd.DataFrame, platform: str | None = No
         & (offers["Market"] == leg_field(leg, "market"))
         & (pd.to_numeric(offers["Line"], errors="coerce") == leg_field(leg, "line"))
     )
+    id_filters = [
+        (column, leg_field(leg, field))
+        for field, column in (("game_id", "Game ID"), ("game_option_id", "Game Option ID"))
+        if column in offers.columns
+    ]
+    for column, value in id_filters:
+        if isinstance(value, str) and value:
+            mask &= offers[column].eq(value)
     if platform is not None:
         mask &= offers["Platform"] == platform
     matches = offers.index[mask]

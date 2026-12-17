@@ -8,13 +8,16 @@ the ten-minute auth token.
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
 
 from tqdm import tqdm
 
+from sportstradamus.books.game_quotes import merge_game_quotes
+from sportstradamus.books.underdog_game import alternate_game_contracts, game_contracts
 from sportstradamus.collectors.underdog_capture import (
+    GameAlternateSnapshot,
     by_id,
     write_entry_capture,
     write_poll_capture,
@@ -29,6 +32,7 @@ from sportstradamus.helpers import (
     stat_map,
     team_code,
 )
+from sportstradamus.helpers.io import GAME_QUOTES_PATH
 from sportstradamus.helpers.scraping import CAPTURE_TIMEOUT_S
 from sportstradamus.spiderLogger import logger
 
@@ -242,7 +246,7 @@ def _ud_subject(
 
 def _ud_offer(
     line: dict, players: dict, appearances: dict, matches: dict, team_abbr: dict
-) -> dict | None:
+) -> list[dict]:
     """Parse one over/under line into an offer, or ``None`` for lines the pipeline cannot use.
 
     Player lines keep the legacy shape. Team-appearance lines (team totals, team
@@ -264,20 +268,23 @@ def _ud_offer(
     level = _APPEARANCE_LEVEL.get(appearance["type"])
     game = matches.get(str(appearance["match_id"]))
     if level is None or game is None:
-        return None
+        return []
+    contracts = game_contracts(line, game, appearance, stat["stat"])
+    if contracts is not None:
+        return contracts
     subject = _ud_subject(appearance, game, players, team_abbr)
     if subject is None:
-        return None
+        return []
     entity, league, team = subject
     if appearance["type"] == "Player":
         market = _ud_fantasy_market(entity, league, stat["display_stat"])
     else:
         market = f"{appearance['type'].lower()} {stat['stat']}"
-    if level == "game" and _SIDE_CHOICES & {option["choice"] for option in line["options"]}:
-        level = "matchup"
+    if _SIDE_CHOICES.intersection(option["choice"] for option in line["options"]):
+        level = {"game": "matchup"}.get(level, level)
     opponent = game["Away"] if game["Home"] == team else game["Home"]
     boosts = _ud_boosts(line["options"])
-    return {
+    offer = {
         "Player": entity,
         "League": league,
         "Team": team,
@@ -290,6 +297,9 @@ def _ud_offer(
         "Boost_Over": boosts[0],
         "Boost_Under": boosts[1],
     }
+    if level == "player":
+        offer["Platform Game ID"] = str(appearance["match_id"])
+    return [offer]
 
 
 def _ud_offers(payload: dict, team_abbr: dict | None = None) -> list[tuple[dict, dict]]:
@@ -306,14 +316,14 @@ def _ud_offers(payload: dict, team_abbr: dict | None = None) -> list[tuple[dict,
             or not set(choices) <= _LINE_CHOICES
         ):
             continue
-        offer = _ud_offer(line, players, appearances, matches, team_abbr)
-        if offer is not None:
-            priced.append((offer, line))
+        priced.extend(
+            (offer, line) for offer in _ud_offer(line, players, appearances, matches, team_abbr)
+        )
     return priced
 
 
 def _ud_team_offers(
-    scraper: Scrape, sports: set[str]
+    scraper: Scrape, sports: set[str], observed_at: dict[str, datetime] | None = None
 ) -> tuple[list[tuple[dict, dict]], dict, dict[str, dict]]:
     """Team and game markets per modeled sport, their lobbies' team abbreviations, and the lobbies.
 
@@ -330,6 +340,8 @@ def _ud_team_offers(
     for sport, url in tqdm(urls.items(), desc="Getting Underdog team markets", unit="request"):
         payload = scraper.get(url)
         if payload:
+            if observed_at is not None:
+                observed_at[f"lobby:{sport}"] = datetime.now(UTC).replace(tzinfo=None)
             lobbies[sport] = payload
             team_abbr.update(_team_abbrs(payload))
             priced.extend(_ud_offers(payload))
@@ -342,7 +354,8 @@ def _ud_rungs(
     deadline: float,
     stop: threading.Event,
     session: requests.Session,
-) -> list[dict] | None:
+    capture_games: bool,
+) -> tuple[list[dict], GameAlternateSnapshot | None] | None:
     """One market's alternate lines as offers; ``None`` once the pass has been stopped.
 
     A request error or a non-200 answer costs that market its rungs, not the run:
@@ -356,13 +369,22 @@ def _ud_rungs(
         )
     except requests.RequestException as exc:
         logger.debug(f"Alternate lines {over_under_id}: {exc}")
-        return []
+        return [], None
     if response.status_code != HTTPStatus.OK:
         logger.debug(f"Alternate lines {over_under_id}: {response.status_code}")
-        return []
+        return [], None
+    projections = [
+        projection for projection in response.json()["projections"] if not projection["is_main"]
+    ]
+    snapshot = None
+    if capture_games and projections:
+        snapshot = GameAlternateSnapshot(
+            over_under_id, datetime.now(UTC).replace(tzinfo=None), projections
+        )
     rungs = []
-    for projection in response.json()["projections"]:
-        if projection["is_main"]:
+    for projection in projections:
+        if "Game Market" in offer:
+            rungs.extend(alternate_game_contracts(offer, projection))
             continue
         over, under = _ud_boosts(projection["options"])
         rungs.append(
@@ -373,10 +395,12 @@ def _ud_rungs(
                 "Boost_Under": under,
             }
         )
-    return rungs
+    return rungs, snapshot
 
 
-def _ud_alt_lines(candidates: list[tuple[dict, str]]) -> list[dict]:
+def _ud_alt_lines(
+    candidates: list[tuple[dict, str]], game_alternates: list[GameAlternateSnapshot] | None = None
+) -> list[dict]:
     """Alternate-line offers for ``(offer, over_under_id)`` pairs, games about to lock and deep ladders first.
 
     One session shared by the workers keeps their connections alive: a fresh
@@ -388,16 +412,28 @@ def _ud_alt_lines(candidates: list[tuple[dict, str]]) -> list[dict]:
     order = sorted(candidates, key=lambda item: (item[0]["Commence"], -item[0]["Line"]))
     rungs, fetched, empty, streak = [], 0, 0, 0
     with requests.Session() as session, ThreadPoolExecutor(UD_ALT_LINES_WORKERS) as pool:
-        results = pool.map(lambda item: _ud_rungs(*item, deadline, stop, session), order)
+        results = pool.map(
+            lambda item: _ud_rungs(
+                *item,
+                deadline,
+                stop,
+                session,
+                game_alternates is not None and item[0].get("Game Market") in {"spread", "total"},
+            ),
+            order,
+        )
         for result in tqdm(
             results, total=len(order), desc="Getting Underdog alternate lines", unit="market"
         ):
             if result is None:
                 continue
+            offers, snapshot = result
             fetched += 1
-            rungs.extend(result)
-            streak = 0 if result else streak + 1
-            empty += not result
+            rungs.extend(offers)
+            if game_alternates is not None and snapshot is not None:
+                game_alternates.append(snapshot)
+            streak = 0 if offers else streak + 1
+            empty += not offers
             if streak == UD_ALT_LINES_EMPTY_STREAK:
                 stop.set()
                 logger.warning(
@@ -470,7 +506,8 @@ def get_ud(
             line states, then each pill's per-line entry counts and the lineup-status decode,
             read once the board is built. ``None`` captures nothing and makes none of those reads.
         scored_at: The run's ``Scored At``, naive UTC: every capture row carries it and its
-            files are named by it. Set with ``capture_dir``.
+            files are named by it. Line rows also retain the time their response was read.
+            Set with ``capture_dir``.
 
     Returns:
         dict: ``{league: {market: [offer, ...]}}`` where each offer carries
@@ -494,6 +531,7 @@ def get_ud(
     reads each pill the feed's modeled-league lines point at, under its own
     budget, and the decode.
     """
+    # style: allow-complexity — one pass budgets fetches and publishes the board and captures.
     scraper = _get_scraper()
     logger.info("Getting Underdog Lines")
     feed = scraper.get(UD_LINES_URL)
@@ -502,8 +540,11 @@ def get_ud(
             "Underdog feed returned nothing; check for a retired endpoint (docs/underdog_api.md §2)"
         )
         return {}
+    observed_at = (
+        {"feed": datetime.now(UTC).replace(tzinfo=None)} if capture_dir is not None else None
+    )
     sports = {_ud_league(game["sport_id"]) for game in feed["games"]}
-    team_offers, team_abbr, lobbies = _ud_team_offers(scraper, sports)
+    team_offers, team_abbr, lobbies = _ud_team_offers(scraper, sports, observed_at)
     feed_offers = _ud_offers(feed, team_abbr)
     if len(feed_offers) >= UD_EVEN_PICK_MIN_LINES and not any(
         UNDERDOG_EVEN_PICK_MULTIPLIER in (offer["Boost_Over"], offer["Boost_Under"])
@@ -516,16 +557,30 @@ def get_ud(
             "too high. See docs/underdog_api.md §7.4."
         )
     priced = feed_offers + team_offers
-    candidates = [
-        (offer, line["over_under_id"])
+    candidates = {
+        line["over_under_id"]: offer
         for offer, line in priced
         if line["over_under"]["has_alternates"]
         and offer["League"] in UD_MODELED_LEAGUES
-        and offer["Market"] in stat_map["Underdog"]
-    ]
+        and (
+            offer["Market"] in stat_map["Underdog"]
+            or offer.get("Game Market") in {"spread", "total"}
+        )
+    }
     offers: dict = {}
-    for offer in [offer for offer, _ in priced] + _ud_alt_lines(candidates):
+    game_alternates: list[GameAlternateSnapshot] = []
+    rungs = _ud_alt_lines(
+        [(offer, key) for key, offer in candidates.items()],
+        game_alternates if capture_dir is not None else None,
+    )
+    seen = set()
+    for offer in [offer for offer, _ in priced] + rungs:
+        selection = offer.get("Game Option ID")
+        if selection and selection in seen:
+            continue
         offers.setdefault(offer["League"], {}).setdefault(offer["Market"], []).append(offer)
+        if selection:
+            seen.add(selection)
     logger.info(
         f"{sum(len(rows) for markets in offers.values() for rows in markets.values())} Underdog offers found"
     )
@@ -534,11 +589,18 @@ def get_ud(
         # Last, so its pill reads can neither delay the board's requests nor get them blocked;
         # the line states need no request and land before those reads can fail.
         try:
-            write_poll_capture(feed, lobbies, capture_dir, scored_at)
+            write_poll_capture(
+                feed,
+                lobbies,
+                capture_dir,
+                scored_at,
+                observed_at=observed_at,
+                game_alternates=game_alternates,
+            )
             with requests.Session() as session:
                 pills = _ud_pills(session, feed)
                 statuses = _ud_capture_read(session, UD_LINEUP_STATUSES_URL)
             write_entry_capture(pills, statuses, capture_dir, scored_at)
         except Exception:
             logger.exception("Underdog poll capture failed")
-    return offers
+    return merge_game_quotes(offers, "Underdog", GAME_QUOTES_PATH, scored_at)

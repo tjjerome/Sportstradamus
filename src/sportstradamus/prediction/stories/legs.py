@@ -227,7 +227,7 @@ def offer_index(offers: pd.DataFrame) -> dict[tuple, dict]:
 
 
 def validate_parlay_legs(
-    legs: Sequence[Mapping], *, require_both_teams: bool = True
+    legs: Sequence[Mapping], *, require_both_teams: bool = True, platform: str = "Underdog"
 ) -> tuple[bool, str]:
     """Whether a same-game leg-set is a valid DFS entry; ``(ok, reason_if_not)``.
 
@@ -251,8 +251,11 @@ def validate_parlay_legs(
             if team_legs.is_line(one):
                 return False, "Two legs are lines of one team or game — keep one."
             return False, "Two legs share a player — each leg needs a distinct player."
-    if require_both_teams and len(team_legs.player_teams(legs)) < 2:
+    has_line = any(map(team_legs.is_line, legs))
+    if require_both_teams and not has_line and len(team_legs.player_teams(legs)) < 2:
         return False, "Add a leg from the other team — a parlay needs both sides."
-    if not team_legs.lines_allowed(legs):
+    if not team_legs.lines_allowed(legs, platform):
+        if platform == "Sleeper":
+            return False, "A Sleeper Combo needs one Team Pick and at least two Player Picks."
         return False, "A game line needs a player of each of its teams beside it."
     return True, ""

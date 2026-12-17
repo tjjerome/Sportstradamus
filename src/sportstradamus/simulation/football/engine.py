@@ -29,6 +29,9 @@ PLAYOFF_OVERTIME_SECONDS = 900
 FREE_KICK_YARDS = 15
 # In overtime each team is owed one possession before the next score ends the game.
 OVERTIME_POSSESSIONS = 2
+# The postseason gives the other team the kickoff after two extra periods and tosses again after four.
+OVERTIME_HALF_PERIODS = 2
+OVERTIME_GAME_PERIODS = 4
 
 RESOLVERS = (
     (sit.PASS, plays.resolve_dropbacks),
@@ -58,6 +61,7 @@ class _Live:
     score: np.ndarray
     possessions: np.ndarray
     second_half_offense: np.ndarray
+    overtime_period: np.ndarray
 
     def keep(self, staying: np.ndarray) -> None:
         for field in fields(self):
@@ -111,6 +115,7 @@ def simulate(inputs: FootballInputs, n_sims: int, rng: np.random.Generator) -> G
         score=np.zeros((n_sims, 2), dtype=np.int16),
         possessions=np.zeros(n_sims, dtype=np.intp),
         second_half_offense=1 - receiver,
+        overtime_period=np.zeros(n_sims, dtype=np.intp),
     )
     while live.game.size:
         uniform = rng.random((n_sims, plays.N_UNIFORMS), dtype=np.float32)[live.game]
@@ -179,8 +184,9 @@ def _play_snap(
     leaves = uniform[:, plays.U_RELIEF] < inputs.tables.relief[sit.relief_cell(clock, margin)]
     leaves &= (call == sit.PASS) & ~relieved
     record.relieved[live.game[leaves], live.offense[leaves]] = True
-    ended = _advance(inputs, live, snap, margin)
+    ended = _advance(inputs, live, snap)
     _run_clock(inputs, live, snap, ended, margin, clock)
+    _score_tries_and_returns(inputs, live, snap, ended)
     finished = _turn_periods(inputs, live, record, snap, ended)
     if finished.any():
         record.score[live.game[finished]] = live.score[finished]
@@ -205,9 +211,11 @@ class _Ended:
 
     stopped_clock: np.ndarray
     defense_scored: np.ndarray
+    touchdown: np.ndarray
+    kickoff_return: np.ndarray
 
 
-def _advance(inputs: FootballInputs, live: _Live, snap: plays.Snap, margin: np.ndarray) -> _Ended:
+def _advance(inputs: FootballInputs, live: _Live, snap: plays.Snap) -> _Ended:
     """Move the ball, the downs, the score and the possession on from a resolved snap."""
     tables, uniform = inputs.tables, snap.uniform
     rows = np.arange(live.game.size)
@@ -224,11 +232,8 @@ def _advance(inputs: FootballInputs, live: _Live, snap: plays.Snap, margin: np.n
     takeover = np.where(scooped, 0, np.where(stopped, 100 - spot, snap.takeover))
     runback = takeover == 0
 
-    lead = np.where(runback, -margin, margin) + 6
-    walked_off = (live.half == 3) & (lead > 0) & (runback | (live.possessions >= 1))
-    extra = np.where(walked_off, 0, _try_points(tables, lead, uniform))
-    live.score[rows, offense] += touchdown * (6 + extra) + snap.kick_good * 3
-    live.score[rows, defense] += runback * (6 + extra) + safety * 2
+    live.score[rows, offense] += touchdown * 6 + snap.kick_good * 3
+    live.score[rows, defense] += runback * 6 + safety * 2
 
     kicked_off = touchdown | snap.kick_good | safety | runback
     changes = (takeover > 0) | touchdown | snap.kick_good | safety
@@ -236,9 +241,6 @@ def _advance(inputs: FootballInputs, live: _Live, snap: plays.Snap, margin: np.n
     start = _kickoff(inputs, uniform[:, plays.U_KICKOFF])
     start = np.where(safety, np.maximum(start - FREE_KICK_YARDS, 1), start)
     returned = kicked_off & (start == 0)
-    live.score[rows, receiver] += returned * (
-        6 + (uniform[:, plays.U_TRY_GOOD] < tables.extra_point)
-    )
     receiver = np.where(returned, 1 - receiver, receiver)
     start = np.where(returned, _kickoff(inputs, uniform[:, plays.U_REKICK]), start)
 
@@ -256,6 +258,8 @@ def _advance(inputs: FootballInputs, live: _Live, snap: plays.Snap, margin: np.n
     return _Ended(
         stopped_clock=touchdown | stopped | safety | (handed_over & throw_or_run),
         defense_scored=runback | safety,
+        touchdown=touchdown | runback,
+        kickoff_return=returned,
     )
 
 
@@ -301,6 +305,34 @@ def _run_clock(
     live.seconds = np.where(closing, np.minimum(managed, live.seconds - 1), left)
 
 
+def _score_tries_and_returns(
+    inputs: FootballInputs, live: _Live, snap: plays.Snap, ended: _Ended
+) -> None:
+    rows = np.arange(live.game.size)
+    overtime = live.half == 3
+    expired = live.seconds <= 0
+    owed = (live.possessions < OVERTIME_POSSESSIONS) & ~ended.defense_scored
+    scorer = np.where(ended.defense_scored, 1 - snap.offense, snap.offense)
+    lead = live.score[rows, scorer] - live.score[rows, 1 - scorer]
+    sudden_death = overtime & ~owed & (lead > 0)
+    terminal_clock = expired & ((live.half == 2) | (overtime & (not inputs.playoff)))
+    unneeded_try = terminal_clock & ((lead > 0) | (lead < -2))
+    tries = ended.touchdown & ~sudden_death & ~unneeded_try
+    live.score[rows, scorer] += tries * _try_points(inputs.tables, lead, snap.uniform)
+
+    level = live.score[:, 0] == live.score[:, 1]
+    deciding_score = overtime & ~level & ~owed
+    continues = overtime & inputs.playoff & (level | owed)
+    returned = ended.kickoff_return & ~deciding_score & (~expired | continues)
+    receiver = 1 - live.offense
+    live.possessions += overtime & returned
+    return_lead = live.score[rows, receiver] + 6 - live.score[rows, live.offense]
+    won_on_return = overtime & (live.possessions >= OVERTIME_POSSESSIONS) & (return_lead > 0)
+    live.score[rows, receiver] += returned * (
+        6 + (~won_on_return & (snap.uniform[:, plays.U_TRY_GOOD] < inputs.tables.extra_point))
+    )
+
+
 def _turn_periods(
     inputs: FootballInputs, live: _Live, record: _Record, snap: plays.Snap, ended: _Ended
 ) -> np.ndarray:
@@ -310,8 +342,8 @@ def _turn_periods(
     overtime = live.half == 3
     halftime = expired & (live.half == 1)
     to_overtime = expired & (live.half == 2) & level
-    replayed_overtime = expired & overtime & level & inputs.playoff
     owed = (live.possessions < OVERTIME_POSSESSIONS) & ~ended.defense_scored
+    replayed_overtime = expired & overtime & (level | owed) & inputs.playoff
     decided = overtime & ~level & ~owed
     finished = decided | (expired & ~halftime & ~to_overtime & ~replayed_overtime)
 
@@ -319,17 +351,31 @@ def _turn_periods(
     record.first_box[at_half] = record.box.totals[at_half]
     record.first_score[at_half] = live.score[halftime]
 
-    restart = halftime | to_overtime | replayed_overtime
+    overtime_halftime = replayed_overtime & (
+        live.overtime_period % OVERTIME_GAME_PERIODS == OVERTIME_HALF_PERIODS
+    )
+    new_toss = to_overtime | (
+        replayed_overtime & (live.overtime_period % OVERTIME_GAME_PERIODS == 0)
+    )
+    restart = halftime | overtime_halftime | new_toss
     toss = (snap.uniform[:, plays.U_TRY] < 0.5).astype(np.intp)
     live.offense = np.where(
-        halftime, live.second_half_offense, np.where(restart, toss, live.offense)
+        halftime | overtime_halftime,
+        live.second_half_offense,
+        np.where(new_toss, toss, live.offense),
     )
+    live.second_half_offense = np.where(new_toss, 1 - toss, live.second_half_offense)
     kickoff = np.maximum(_kickoff(inputs, snap.uniform[:, plays.U_REKICK]), 1)
     live.to_goal = np.where(restart, kickoff, live.to_goal)
     live.down = np.where(restart, 1, live.down)
     live.togo = np.where(restart, 10, live.togo)
     extra_time = PLAYOFF_OVERTIME_SECONDS if inputs.playoff else OVERTIME_SECONDS
-    live.seconds = np.where(halftime, sit.HALF_SECONDS, np.where(restart, extra_time, live.seconds))
+    live.seconds = np.where(
+        halftime,
+        sit.HALF_SECONDS,
+        np.where(to_overtime | replayed_overtime, extra_time, live.seconds),
+    )
     live.possessions = np.where(to_overtime, 0, live.possessions)
+    live.overtime_period += to_overtime | replayed_overtime
     live.half = live.half + (halftime | to_overtime)
     return finished

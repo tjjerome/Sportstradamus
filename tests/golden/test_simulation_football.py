@@ -15,9 +15,11 @@ from scipy.special import expit, logit
 from sportstradamus.collectors.weather_capture import CAPTURE_DTYPES
 from sportstradamus.helpers import key_rng
 from sportstradamus.helpers.io import write_capture_parquet
+from sportstradamus.helpers.text import BOARD_TEAMS
 from sportstradamus.simulation import anchor, gates, validate, weekly
 from sportstradamus.simulation import inputs as run_inputs
 from sportstradamus.simulation.football import (
+    engine,
     fit,
     fit_plays,
     league,
@@ -117,6 +119,64 @@ def inputs(fitted):
 @pytest.fixture(scope="module")
 def draws(inputs):
     return simulate(inputs, N_SIMS, np.random.default_rng(7))
+
+
+def _simulate_scripted_scoring(monkeypatch, inputs, script):
+    step = 0
+
+    def resolve(snap, rows):
+        nonlocal step
+        scoring_play, _, _ = script[step]
+        if scoring_play == "touchdown":
+            snap.gain[rows] = snap.to_goal[rows]
+        if scoring_play == "field goal":
+            snap.kick_good[rows] = True
+        step += 1
+
+    def place_kickoff(_inputs, uniform):
+        yards = script[step - 1][2] if step else 65
+        return np.full(len(uniform), yards)
+
+    def expire(_inputs, live, _snap, _ended, _margin, _clock):
+        live.seconds[:] = script[step - 1][1]
+
+    monkeypatch.setattr(engine, "_calls", lambda snap, *_: np.full(len(snap.game), sit.RUN))
+    monkeypatch.setattr(engine, "RESOLVERS", ((sit.RUN, resolve),))
+    monkeypatch.setattr(engine, "_kickoff", place_kickoff)
+    monkeypatch.setattr(engine, "_run_clock", expire)
+    tables = replace(
+        inputs.tables,
+        penalty_rate=0.0,
+        extra_point=1.0,
+        two_point_rate=np.zeros_like(inputs.tables.two_point_rate),
+    )
+    return simulate(replace(inputs, tables=tables), 1, np.random.default_rng(7))
+
+
+def test_a_touchdown_at_the_horn_allows_a_halftime_try_and_skips_the_unneeded_final_try(
+    monkeypatch, inputs
+):
+    halftime = _simulate_scripted_scoring(monkeypatch, inputs, [("touchdown", 0, 0), (None, 0, 65)])
+    final = _simulate_scripted_scoring(monkeypatch, inputs, [(None, 0, 65), ("touchdown", 0, 0)])
+    assert sorted(halftime.first_score[0]) == sorted(halftime.score[0]) == [0, 7]
+    assert final.first_score[0].tolist() == [0, 0]
+    assert sorted(final.score[0]) == [0, 6]
+
+
+def test_playoff_overtime_continues_the_reply_and_a_winning_score_prevents_a_kickoff(
+    monkeypatch, inputs
+):
+    script = [
+        (None, 0, 65),
+        (None, 0, 65),
+        ("field goal", 1, 65),
+        (None, 0, 65),
+        ("touchdown", 1, 0),
+    ]
+    regular = _simulate_scripted_scoring(monkeypatch, inputs, script)
+    playoff = _simulate_scripted_scoring(monkeypatch, replace(inputs, playoff=True), script)
+    assert sorted(regular.score[0]) == [0, 3]
+    assert sorted(playoff.score[0]) == [3, 6]
 
 
 def test_a_starter_is_relieved_at_his_last_dropback_and_a_trick_play_relieves_nobody():
@@ -319,7 +379,7 @@ def captures(tmp_path, monkeypatch, fitted_league):
     """Three captured reports, the middle one the newest a run at ``RUN`` reads."""
     monkeypatch.setattr(run_inputs, "INJURY_CAPTURE_DIR", tmp_path)
     # The report's own code for the away team.
-    monkeypatch.setitem(usage.TEAM_CODES, "AWAY", "AWY")
+    monkeypatch.setitem(BOARD_TEAMS["NFL"], "AWAY", "AWY")
     for hours, rows in (
         (-30, [("AWAY", "AWY TE", "Out")]),
         (

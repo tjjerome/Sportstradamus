@@ -61,6 +61,7 @@ SIM_LEG_KEYS = ["League", "Date", "Player", "Stat"]
 # names one: its two teams' codes, sorted, with a slash between): its scores, win chance and
 # the distribution of each game line (``simulation.snapshot``). Written by prophecize.
 CURRENT_SIM_GAMES_PATH = _RUNTIME_DIR / "current_sim_games.parquet"
+CURRENT_GAME_FORECASTS_PATH = _RUNTIME_DIR / "current_game_forecasts.parquet"
 SIM_GAME_KEYS = ["League", "Date", "Game"]
 # Per-offer trajectory of the DFS book's main line, and of the fair line its price
 # implies, since the offer went up. Written by prophecize; the dashboard left-joins it
@@ -126,6 +127,9 @@ USER_SLIPS_PATH = _RUNTIME_DIR / "user_slips.parquet"
 # Dashboard-captured correlation modifiers/rakes awaiting fold-in to the
 # committed configs (helpers.config merges it at load; the CLI folds it).
 MODIFIER_OVERRIDES_PATH = _RUNTIME_DIR / "modifier_overrides.json"
+GAME_QUOTES_PATH = _RUNTIME_DIR / "game_line_quotes.json"
+GAME_APP_REPLAY_DIR = _RUNTIME_DIR / "game_app_replay"
+GAME_APP_REPLAY_SCORECARD_PATH = _RUNTIME_DIR / "game_app_replay_scorecard.parquet"
 # Serve-time feature log: "date=YYYY-MM-DD/{LEAGUE}_{market}.parquet", partitioned by
 # game date. Train/serve parity diagnostics model_prob writes as it scores; the dashboard
 # never reads it.
@@ -145,6 +149,7 @@ SIM_DRAWS_DIR = _RUNTIME_DIR / "sim_draws"
 # days), the settings each weekly refit chose, the finished games replayed on the table then
 # serving, and every night's health checks, for Lab Diagnostics to draw.
 SIM_FAILURES_PATH = _RUNTIME_DIR / "sim_failures.parquet"
+SIM_SCORES_PATH = _RUNTIME_DIR / "sim_scores.parquet"
 SIM_FITS_PATH = _RUNTIME_DIR / "sim_fits.parquet"
 SIM_REPLAY_DIR = _RUNTIME_DIR / "sim_replay"
 SIM_HEALTH_PATH = _RUNTIME_DIR / "sim_health.parquet"

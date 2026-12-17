@@ -42,12 +42,17 @@ import pandas as pd
 
 from sportstradamus.helpers import BOARD_TEAMS
 from sportstradamus.helpers.archive import archive_market
-from sportstradamus.helpers.io import SIM_LEG_KEYS
-from sportstradamus.simulation import snapshot, store
+from sportstradamus.helpers.io import (
+    SIM_LEG_KEYS,
+    SIM_SCORES_PATH,
+    _atomic_write_parquet,
+    read_parquet_safe,
+)
+from sportstradamus.simulation import game_lines, snapshot, store
 from sportstradamus.simulation.basketball import live as basketball
 from sportstradamus.simulation.failures import guarded
 from sportstradamus.simulation.football import live as football
-from sportstradamus.simulation.inputs import TEAM_TOTALS, named_games
+from sportstradamus.simulation.inputs import TEAM_TOTALS, Game, named_games
 from sportstradamus.simulation.run import Simulated, chances_and_legs, offer_chances, read_game
 from sportstradamus.simulation.store import Stored
 from sportstradamus.spiderLogger import logger
@@ -89,7 +94,7 @@ class _Run:
     """What the calls of one scoring run, one a platform, share.
 
     Attributes:
-        leagues: Each league as loaded, by code.
+        leagues: Each league and schedule as loaded, by code.
         games: Each game the run has read, by league code and game id: the date its offers
             carry, and its simulated games as the run reads them.
         legs: Each priced player-market's ``(values, mass)`` (``chances_and_legs``), by league
@@ -100,7 +105,38 @@ class _Run:
     leagues: dict = field(default_factory=dict)
     games: dict[tuple[str, str], tuple[str, Simulated]] = field(default_factory=dict)
     legs: dict = field(default_factory=dict)
+    scores: list[dict] = field(default_factory=list)
+    forecasts: dict[str, dict[str, game_lines.Forecast]] = field(default_factory=dict)
     spent: float = 0.0
+    game_aliases: dict[tuple[str, str], str] = field(default_factory=dict)
+
+    def remember(
+        self, game: Game, offer_date: str, simulated: Simulated, scored_at: pd.Timestamp
+    ) -> None:
+        code = game.league
+        forecast = self.forecasts[code].get(game.game_id)
+        if game.start is not None and scored_at < game.start:
+            full = simulated.weights @ simulated.draws.score
+            half = simulated.weights @ simulated.draws.first_score
+            self.scores.append(
+                {
+                    "league": code,
+                    "game_id": game.game_id,
+                    "scored_at": scored_at,
+                    "book_total": np.nan if forecast is None else forecast.total,
+                    "book_margin": np.nan if forecast is None else forecast.margin,
+                    "book_home": np.nan if forecast is None else forecast.book_home,
+                    "sim_home_win": simulated.weights
+                    @ (simulated.draws.score[:, 1] > simulated.draws.score[:, 0]),
+                    "sim_away_score": full[0],
+                    "sim_home_score": full[1],
+                    "sim_away_first": half[0],
+                    "sim_home_first": half[1],
+                }
+            )
+        if forecast is not None:
+            simulated = game_lines.calibrated(simulated, forecast)
+        self.games[code, game.game_id] = (offer_date, simulated)
 
 
 @lru_cache(maxsize=1)
@@ -168,6 +204,25 @@ def games(scored_at: pd.Timestamp) -> pd.DataFrame:
         the run has read no game.
     """
     return snapshot.game_rows(_run(scored_at).games)
+
+
+def record_scores(scored_at: pd.Timestamp) -> None:
+    """Retain the last pregame means before calibration for the weekly bias estimate."""
+    records = _run(scored_at).scores
+    if not records:
+        return
+    existing = read_parquet_safe(SIM_SCORES_PATH)
+    combined = pd.concat([existing, pd.DataFrame(records)], ignore_index=True)
+    latest = combined.sort_values("scored_at").drop_duplicates(["league", "game_id"], keep="last")
+    _atomic_write_parquet(latest, SIM_SCORES_PATH)
+
+
+def game_draws(scored_at: pd.Timestamp, league: str, game_id: str) -> Simulated | None:
+    """The in-memory simulated game shared by pricing and same-game correlation."""
+    run = _run(scored_at)
+    official = run.game_aliases.get((league, game_id), game_id)
+    game = run.games.get((league, official))
+    return None if game is None else game[1]
 
 
 def update(stats: Mapping[str, Stats]) -> None:
@@ -280,11 +335,19 @@ def _stamp_league(
     """
     module, run = LEAGUES[code], _run(scored_at)
     if code not in run.leagues:
-        run.leagues[code] = module.load(stat_data)
-    league = run.leagues[code]
-    by_id = {game.game_id: game for game in module.games(stat_data)}
+        league = module.load(stat_data)
+        by_id = {game.game_id: game for game in module.games(stat_data)}
+        today = game_day(scored_at)
+        upcoming = [game for game in by_id.values() if game.date >= today]
+        run.forecasts[code] = game_lines.forecasts(stat_data, upcoming, scored_at)
+        run.leagues[code] = league, by_id
+    league, by_id = run.leagues[code]
     ids = named_games(by_id.values(), offers, BOARD_TEAMS.get(code, {}))
     named = [(by_id[game_id], rows) for game_id, rows in offers.groupby(ids)]
+    if "Game Window" in offers:
+        for game, rows in named:
+            aliases = rows.loc[rows["Game Window"].notna(), "Game ID"].unique()
+            run.game_aliases.update({(code, alias): game.game_id for alias in aliases})
     # Where the budget runs out, the games never simulated have had it first, then the
     # earliest: only a game never simulated is left with no price at all.
     named.sort(key=lambda pair: (store.path_of(pair[0]).exists(), pair[0].date))
@@ -306,7 +369,7 @@ def _stamp_league(
                 afresh += 1
             if simulated is None:
                 continue
-            run.games[key] = (offer_date, simulated)
+            run.remember(game, offer_date, simulated, scored_at)
         chances.loc[rows.index], game_legs = chances_and_legs(run.games[key][1], rows)
         for leg in game_legs.itertuples(index=False):
             league_legs[code, offer_date, leg.Player, leg.Market] = (leg.Values, leg.Mass)
@@ -354,7 +417,9 @@ def _fill_league(
     ids = named_games(by_id.values(), offers, BOARD_TEAMS.get(code, {}))
     runs = pd.MultiIndex.from_arrays([offers["Scored At"], ids])
     simulated_then = runs.isin(runs[offers["Sim Prob"].notna().to_numpy()])
-    pending = offers[ids.notna().to_numpy() & ~simulated_then]
+    # Today's weekly table cannot stand in for a missing published game probability.
+    games = offers.reindex(columns=["Game Market"])["Game Market"].notna()
+    pending = offers[ids.notna().to_numpy() & ~simulated_then & ~games.to_numpy()]
     quotes = archive.get_team_quotes(code, TEAM_TOTALS, set(pd.to_datetime(pending["Date"])))
     kept: dict[str, Stored] = {}
     chances = [pd.DataFrame(columns=COLS, dtype=float)]

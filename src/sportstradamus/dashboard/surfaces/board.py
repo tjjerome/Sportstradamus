@@ -53,6 +53,7 @@ MAIN_COLS = [
     "Boost",
     "Fit Prob",
     "EV",
+    "App gap",
     columns.CONSENSUS_EDGE,
     "Platform",
 ]
@@ -64,11 +65,6 @@ RANGE_SLIDER_STEPS = 100
 
 # A team or game line's chip names its level, or a team's "Points" would share a player's chip.
 LEVEL_PREFIX = {"team": "Team ", "game": "Game "}
-
-signal_cols = [c for c in ["Boost", "Model EV", "Market EV"] if c in offers.columns]
-if signal_cols:
-    signal = offers[signal_cols].fillna(0)
-    offers = offers.loc[(signal != 0).any(axis=1)]
 
 # wrap=True on the widgets placed straight in a column below: Streamlit otherwise keeps
 # them on one scrolling row, which hides lenses on a phone and filter chips on a desktop.
@@ -108,14 +104,16 @@ with filter_host:
         # points, an NHL goalie's and a skater's): a chip per slug selected as one and hid the
         # others' offers, so one chip per name stands for every slug under it.
         market_chips: dict[str, set[str]] = {}
-        for league, slug, market_level in (
-            offers[["League", "Market", "Market Level"]]
+        for league, slug, market_level, game_market in (
+            offers[["League", "Market", "Market Level", "Game Market"]]
             .dropna(subset=["Market"])
             .drop_duplicates()
             .sort_values("Market")
             .itertuples(index=False)
         ):
-            name = LEVEL_PREFIX.get(market_level, "") + market_display_name(league, slug)
+            name = market_display_name(league, slug)
+            if pd.isna(game_market):
+                name = LEVEL_PREFIX.get(market_level, "") + name
             market_chips.setdefault(name, set()).add(slug)
         chips = st.multiselect("Market", list(market_chips), default=list(market_chips), wrap=True)
         selected_markets = set().union(*(market_chips[chip] for chip in chips))
@@ -135,7 +133,13 @@ if selected_markets:
 if player_query:
     filtered = filtered.loc[filtered["Player"].str.contains(player_query, case=False, na=False)]
 if side and side != "All" and "Bet" in filtered.columns:
-    filtered = filtered.loc[filtered["Bet"] == side]
+    # Scoring stores every game selection as Over, including away teams and unders.
+    direction = filtered["Bet"]
+    if filtered["Game Market"].notna().any():
+        direction = direction.where(
+            filtered["Game Market"].isna(), filtered["Game Outcome"].str.title()
+        )
+    filtered = filtered.loc[direction == side]
 
 # Derive Consensus Edge before the sliders so its slider filters on the edge, not Market EV.
 filtered = columns.add_consensus_edge(filtered)
@@ -193,10 +197,14 @@ display_cols = [
 grid_df = filtered[display_cols].copy()
 grid_df["Subject"] = [offer_subject(row) for row in filtered.to_dict("records")]
 grid_df["Offer Row"] = filtered.index
+games = filtered["Game Market"].notna()
+if games.any():
+    grid_df.loc[games & grid_df["Boost"].eq(0), "Boost"] = None
+    grid_df.loc[games & filtered["Game Market"].ne("total"), "Fit Median"] = None
 
 # The win chance and Consensus Edge (Market EV − 1) are kept numeric (0–100) so the
 # columns click-sort; the "%" is a display-only valueFormatter (percent_cols below).
-for col in ("Fit Prob", columns.CONSENSUS_EDGE):
+for col in ("Fit Prob", columns.CONSENSUS_EDGE, "App gap"):
     if col in grid_df.columns:
         grid_df[col] = (pd.to_numeric(grid_df[col], errors="coerce") * 100).round(1)
 for col in ("Fit Median", "Boost", "EV"):
@@ -209,7 +217,7 @@ grid_df = grid_df.rename(columns=columns.LABELS)
 # Consensus Edge -> Cons Edge).
 numeric_cols = [
     c
-    for c in ("Line", columns.MOVE, "Projection", "Boost", "Win %", "EV", "Cons Edge")
+    for c in ("Line", columns.MOVE, "Projection", "Boost", "Win %", "EV", "Cons Edge", "App gap")
     if c in grid_df.columns
 ]
 if level == "Teams" and (snapshot["Market Level"] == "player").all():
@@ -225,7 +233,7 @@ else:
         numeric_cols=numeric_cols,
         header_help=columns.HELP,
         percent_cols=["Win %"],
-        signed_percent_cols=["Cons Edge"],
+        signed_percent_cols=["Cons Edge", "App gap"],
         dash_cols=["Projection"],
         arrow_col="Line",
         spark_col=columns.MOVE,

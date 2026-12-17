@@ -100,9 +100,31 @@ def named_games(
     Returns:
         By offer; None where the season holds no such game.
     """
+    games = tuple(games)
     id_of = {(game.date, team): game.game_id for game in games for team in (game.away, game.home)}
     keys = zip(pd.to_datetime(offers["Date"]), offers["Team"].replace(board_teams), strict=True)
-    return pd.Series([id_of.get(key) for key in keys], offers.index, dtype=object)
+    ids = pd.Series([id_of.get(key) for key in keys], offers.index, dtype=object)
+    if "Game Window" in offers:
+        game_rows = offers.loc[offers["Game Window"].notna()]
+        known = {game.game_id for game in games}
+        fixtures = pd.DataFrame(
+            [(game.date, frozenset((game.away, game.home)), game.game_id) for game in games],
+            columns=["date", "teams", "id"],
+        )
+        unique = fixtures.drop_duplicates(["date", "teams"], keep=False).set_index(
+            ["date", "teams"]
+        )
+        for index, row in game_rows.iterrows():
+            if row["Game ID"] in known:
+                ids.loc[index] = row["Game ID"]
+                continue
+            teams = frozenset(
+                board_teams.get(row[side], row[side]) for side in ("Team", "Opponent")
+            )
+            key = (pd.Timestamp(row["Date"]), teams)
+            ids.loc[index] = unique["id"].get(key)
+
+    return ids
 
 
 def listed_statuses(league: str, at: pd.Timestamp) -> pd.DataFrame:

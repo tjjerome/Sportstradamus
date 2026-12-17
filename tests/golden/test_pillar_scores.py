@@ -288,10 +288,14 @@ def _bins() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _section(monkeypatch, tmp_path, scores, bins, *, sport: str = "All") -> AppTest:
+def _section(monkeypatch, tmp_path, scores, bins, *, sport: str = "All", replay=None) -> AppTest:
     data_module = importlib.import_module("sportstradamus.dashboard.data")
     io_module = importlib.import_module("sportstradamus.helpers.io")
-    for name, frame in (("PILLAR_SCORES_PATH", scores), ("PILLAR_CALIBRATION_PATH", bins)):
+    for name, frame in (
+        ("PILLAR_SCORES_PATH", scores),
+        ("PILLAR_CALIBRATION_PATH", bins),
+        ("GAME_APP_REPLAY_SCORECARD_PATH", replay),
+    ):
         path = tmp_path / f"{name}.parquet"
         if frame is not None:
             frame.to_parquet(path)
@@ -335,6 +339,52 @@ def test_four_tabs_each_name_the_window_and_the_rows_they_read(monkeypatch, tmp_
     assert "rows it priced" in captions[3]
     # The page's own data is missing; the section rendered above the page's stop.
     assert any("No prediction history" in warning.value for warning in at.warning)
+
+
+@pytest.mark.slow
+def test_game_replay_pairs_shared_scores_with_pooled_prices_before_history_loads(
+    monkeypatch, tmp_path
+):
+    row = {
+        "League": "NFL",
+        "Game Window": "full",
+        "Game Market": "spread",
+        "Pillar": "Model",
+        "Horizon": "14d",
+        "Price Source": "Published forecast",
+        "Brier": 0.18,
+        "Lines": 58,
+    }
+    prices = row | {
+        "Price Source": "Pooled prices",
+        "Brier": None,
+        "Lines": None,
+        "ROI": -0.15,
+        "Wagers": 4,
+        "Pending": 1,
+    }
+    replay = pd.DataFrame(
+        [
+            row,
+            prices,
+            row | {"Pillar": "Fit"},
+            row | {"League": "NBA"},
+            row | {"Pillar": "Simulation", "Game Window": "1h", "Horizon": "3mo"},
+        ]
+    )
+    at = _section(monkeypatch, tmp_path, None, None, sport="NFL", replay=replay)
+    recent = at.dataframe[0].value
+    assert recent["Pillar"].tolist() == ["Model"]
+    assert recent.loc[0, ["Brier", "ROI", "Wagers", "Pending"]].tolist() == [0.18, -0.15, 4, 1]
+    at.segmented_control(key="game_replay_horizon").set_value("3mo").run()
+    assert not at.exception
+    long = at.dataframe[0].value
+    assert long.loc[0, ["Game Window", "Pillar", "Brier"]].tolist() == [
+        "First half",
+        "Simulation",
+        0.18,
+    ]
+    assert pd.isna(long.loc[0, "ROI"]) and long.loc[0, "Wagers"] == 0
 
 
 CV = 0.35

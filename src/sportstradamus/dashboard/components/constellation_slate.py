@@ -42,9 +42,8 @@ from sportstradamus.dashboard.components.constellation_shapes import (
     tuning,
 )
 from sportstradamus.dashboard.components.constellation_spacing import default_stars
-from sportstradamus.dashboard.legs import corr_key
 from sportstradamus.leg_schema import is_priced, leg_field
-from sportstradamus.prediction.team_legs import is_line
+from sportstradamus.prediction.team_legs import corr_key, is_line
 
 # |ρ| floor to draw an edge or weight the layout — the story-menu edge floor.
 _MIN_EDGE_RHO = 0.05

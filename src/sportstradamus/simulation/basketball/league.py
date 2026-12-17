@@ -44,7 +44,7 @@ from sportstradamus.stats.nba import TEAM_ABBR_FIXUPS
 LEAGUE = "NBA"
 TABLE_PATH = LEAGUES_DIR / "nba" / "sim_tables.json"
 # The table's shape; bumped when new code needs a refit before it reads one as meant.
-TABLE_LAYOUT = 5
+TABLE_LAYOUT = 6
 # What ``fit_pulls`` reads for the pregame draws: kept among the play tables the engine
 # compiles, not among the league's rates.
 DRAWN_TABLES = ("minutes_spread", "minutes_stretch", "minutes_cover", "pace_sd")

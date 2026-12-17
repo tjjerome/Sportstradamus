@@ -1,13 +1,9 @@
 # Lane brief — three pillars: consensus, model and simulation, blended; game lines
 
-> Status: ACTIVE (opened 2026-12-01). Built: each pillar in its own package, the blend's
-> simulation term, the team-market seams through the scrape, scoring, entry search, ledger
-> and dashboard (dormant until rows arrive and scarred in the UI), the simulation's shared
-> core with its NFL engine ([simulation.md](../simulation.md)), the fit's distribution behind
-> the board's Projection and the detail's Model tab (§4.1), and the pillars' nightly scorecard
-> on Lab Diagnostics (§4.2).
-> Next (owner): the simulation's Games-page lines and its NBA, NHL, MLB and WNBA engines (their
-> own lane, [game-simulation.md](game-simulation.md)), the team-market pricer, then §6 in order.
+> Status: ACTIVE. Game totals, spreads, and moneylines have a pregame pricing, settlement,
+> and mixed-entry path. The full-game model can price all five leagues. NFL and NBA have the
+> simulation for full games and first halves. Standalone edges graduate after the posted
+> validation in §7 and require a fresh all-in app quote.
 
 ## 1. Mission
 
@@ -49,9 +45,9 @@ the player props on the board, in the entry search and on the slip.
 
 | Pillar | Package | Stamps (the chance of the `Bet` side at the offer's line) | Today |
 |---|---|---|---|
-| Consensus | `consensus/` (`book_consensus`, `book_stamp`) | `Book Prob`, with `Book Mean`, `Book Count`, `Book Class`, `Book Observed At` | live; no game line yet (§6.4) |
-| Model | `model/` (`serve`, `model_prob`, `book_quotes`, `offer_records`, `feature_log`) | `Win Prob`, with the model's fields (`Projection`, `Model EV`, …) and the books' distribution its book leg read (`Book Base Mean`, `Book Param`, `Book Skew`, `Book Gate`) | live on player markets; NaN on a line no model prices |
-| Simulation | `simulation/` | `Sim Prob`, with `Sim Mean` | live on NFL player markets; NaN for a league with no engine, a player the game does not list and a market its box cannot form |
+| Consensus | `consensus/` (`book_consensus`, `book_stamp`) | `Book Prob`, with `Book Mean`, `Book Count`, `Book Class`, `Book Observed At` | player props and exact game selections |
+| Model | `model/` (`serve`, `model_prob`, `book_quotes`, `offer_records`, `feature_log`) | `Win Prob`, with the model's fields (`Projection`, `Model EV`, …) and the books' distribution its book leg read (`Book Base Mean`, `Book Param`, `Book Skew`, `Book Gate`) | player props and full-game total and margin |
+| Simulation | `simulation/` | `Sim Prob`, with `Sim Mean` | player props and game scores in NFL and NBA |
 
 `blend/ev_stamp.stamp_records` stamps one app's records with the pillars in turn (books,
 then `simulation.stamp`), then `blend/live_fit.score` prices each record (`Fit Prob`,
@@ -167,9 +163,11 @@ its offers, not piecewise, with no negative values on a curve.
   optimizer's tolerance (on prod's first curve board, 0.007 in a quarterback's median yards),
   so the Model tab prints the board's own Win % and Projection. An app whose entry search
   fails after the curves are drawn leaves its offers in the other app's curves for that run.
-- **Not yet.** A team, matchup or game line draws no curve: no model or simulation leg prices
-  one yet. The books' leg is the model pillar's read of their price while its share is the
-  weight the consensus (`Book Prob`) earned, and the two reads can disagree.
+- **Game distributions.** Full-game prices across both apps read one distribution of final scores.
+  The EV fit supplies targets for the full-game draws. An early window reads the corresponding
+  scores from those same weighted game paths. A league still waiting for its simulation reads
+  its full-game distribution from the total and home-margin models. Standalone EV integrates
+  push or half-payment mass and the actual all-in app quote.
 
 ### 4.2 The pillars' scorecard
 
@@ -188,95 +186,60 @@ fallback row's number is the books'. Lab Diagnostics' Pillars section draws the 
 
 ## 5. Game lines through the pipeline
 
-`Market Level` says what a line is about. Underdog's scraper stamps it from the appearance
-type and the line's options (`books/underdog.py:_ud_offer`); Sleeper posts player lines only.
+An explicit game selection carries its official game identity when available, platform option ID,
+market, score window, selected outcome, threshold, and equality rule. Totals compare the two
+scores' sum with the threshold. Spreads store the home handicap. Three-way moneylines store the
+draw as its own selection. Legacy team offers still have their `Market Level`.
 
-| `Market Level` | What the line is about | `Player` | Over / Under slot |
-|---|---|---|---|
-| `player` | a player's stat | the player | higher / lower, yes / no |
-| `team` | one team's stat (team total, team TDs) | the team | higher / lower, yes / no |
-| `matchup` | a pick between the teams (moneyline, spread, 1H / F5 / period versions) | home team | home / away |
-| `game` | a game-wide stat (game total, period total) | home team | higher / lower, yes / no |
+- `confer` and `vigil` retain pregame sportsbook quotes on the exact game and line. Underdog's
+  lobby supplies posted selections. The Games page accepts actual order previews for both
+  platforms. [Capture and expiration](../OPERATIONS.md)
+- `meditate` fits the full-game models. NBA uses validated threshold trees with a
+  separate team model for spreads and calibrated moneyline odds. NFL uses historical
+  point frequencies for totals, calibrated percentiles for spreads and team strength
+  for moneylines. The other leagues use LightGBMLSS on pregame team form and rest.
+  `prophecize` writes the same fit's projected game lines and platform offers to the dashboard
+  snapshots. The score window code enables the first half for NFL and NBA, with league
+  windows registered for WNBA first half, NHL first period, and MLB first and first-five innings.
+- `reflect` grades from the official game ID and final score, NFL period totals, or NBA
+  play-by-play. Future engines can publish `data/leagues/<league>/segment_scores.parquet` with
+  `game_id`, `window`, `away_score`, and `home_score`. A missing outcome stays pending.
+- The blend fits each app selection once at its latest eligible pre-slate forecast. The general
+  pillar diagnostics use the same pre-slate selection rule. The release gate grades the
+  [verified all-in order prices](../data_collectors.md#forward-capture-collectors).
+- Mixed entries use the fitted game/player pair correlations and in-app eligibility and payout
+  rules. Before the quote, Games shows the joint all-hit probability and all-hit break-even
+  payout. The locked slip carries the quoted payout schedule for grading.
 
-A history file or snapshot written before the column existed reads its rows as `player`
-(`helpers/io.read_history`, the dashboard's `_OFFER_DEFAULTS`): exact, since no team line was
-ever recorded.
+## 6. Remaining rollout
 
-The path of a non-player line:
-
-1. `prediction/scoring.py:process_offers` archives every line, then hands the non-player
-   offers to `score_team_offers(league, markets, platform)`. It returns no record today.
-2. Its records are stamped and blended with the players' (§4).
-3. The entry search (`prediction/correlation.py` with `prediction/team_legs.py`) gives each
-   non-player leg a slot (`TEAM` for team and matchup lines, `GAME` for game lines; no
-   position), keeps a game's lines out of one entry, caps a game's lines in the pool, and
-   admits a line only beside a player of each team in its game. Every pair with a team leg
-   prices at ρ = 0 until a pair table names the `TEAM` / `GAME` roles. No model scores a
-   line, so an entry's model chance (`parlay.GameArrays.p_model`) takes the line's
-   `Fit Prob`: the `Model EV` of an entry holding a line is part model, part blend.
-4. Stories read player legs only; the paper ledger skips an entry with a non-player leg until
-   `reflect` grades team lines (§6.6).
-5. The dashboard shows it through `leg_schema.leg_label`, the Board's Markets control
-   (All / Players / Teams) and the scars of §6.9; a field no pillar wrote reads "—". The
-   label carries the side and its line, so a line's card shows the label alone and a
-   matchup's Line cell stays blank: its stored line is the home team's handicap.
-
-**The record a pricer returns** has `offer_records.SCORED_RECORD_COLS`, as a player's: `Player`,
-`Team`, `Opponent`, `Market` (the raw label, e.g. `match spread`), `Market Level` and `Line` as
-the scraper keyed them; boosts scaled as `finalize_records` leaves them; `Bet` chosen by the
-pricer; `Win Prob` the model's chance of that side or NaN (then `Model Version` NaN); the
-model-only fields (`Projection`, `Model EV`, `Standalone Prob`, `Kelly`, distribution
-parameters) NaN; `Push Prob` for an integer line.
-
-## 6. Friday plug-in list (owner)
-
-Each item names where it plugs in. The scars of item 9 flip by themselves when rows arrive.
-
-1. **The simulation's next leagues and its panels**: the NFL is simulated
-   ([simulation.md](../simulation.md)); the NBA, NHL, MLB and WNBA engines and the dashboard's
-   panels are the [game-simulation](game-simulation.md) lane's.
-2. **The team-market pricer**: the body of `prediction/scoring.py:score_team_offers`,
-   returning records as §5 says.
-3. **Names**: team markets in `stat_map.json` and `market_display.json`. Until then a label
-   reads as its slug (`match spread` → "Spread"), so a game total reads "Points".
-4. **Book game lines**: the archive keeps no game-line ladder (`set_team_books` stores `ev`
-   only), so `book_stamp` cannot price a game line; no spread market is stored and no `_h1`
-   market is requested from the Odds API.
-5. **Team codes**: Underdog's lobby codes for some teams (NBA `NY`, `SA`, `LA`) differ from
-   the stats' and the books' (`NYK`, `SAS`, `LAC`); `helpers/text.py:ABBR_MAP` holds none of
-   these, and the archive title-cases Underdog's team entities. Normalize before joining a team
-   line to book quotes or `teamlog` results.
-6. **Grading**: `analysis._resolved_actual` reads the player gamelog, so a team line stays
-   pending. `teamlog` holds final scores; period scores are stored for the NFL alone
-   (`data/leagues/nfl/period_scores.parquet`, simulation.md §9), so another league's
-   first-half lines need a source. With grading in place: let a non-player row with no `Win Prob` through
-   `realized.settled_offers`, make `live_fit.fit` skip a stratum whose design has no column
-   (an even-payout line with no book, model or simulation price; the complexity gate counts
-   that branch), and lift the ledger's two skips (`strategies/ledger.py:_platform_candidates`
-   for same-game entries, `strategies/_ledger_cross_game._fitted_legs` for the cross-game pools).
-7. **Correlation**: pair-table cells for the `TEAM` / `GAME` roles; a side-free `game` scope
-   in `correlation._model_corr_map` and `training/pair_fit.settled_pairs`; a team branch in
-   `pair_fit` reading archive lines and `teamlog` results; the role-free pair fallback
-   (`pair_correlation.correlation`) limited to player legs; team keys in `banned_combos.json`
-   where Underdog reprices a team × player pair.
-8. **Stories** that tell a game line's side of the night (they read player legs only today).
-9. **Scars** flip when their rows exist: the Board's "◈ Game lines — coming" (Markets on
-   Teams with no line on the board), the Games page's game-lines panel (the book's total,
-   spread and favourite until the game has a simulation row or lines of its own,
-   `dashboard/components/game_lines.py`), "◈ Team stars — coming" under the constellation
-   (`slip_builder`), and the deep dive's "◈ Game simulation — coming" where a line's
-   distribution goes until `current_sim_games` holds its game
-   ([game-simulation.md](game-simulation.md), stage 2).
+- The [simulation lane](game-simulation.md) owns NHL, MLB, and WNBA engines and their
+  segment-score stores. The Games page shows those leagues' full-game forecasts while the
+  simulation is unavailable.
+- Automated Sleeper coverage requires a verified source of the mobile product's selections
+  and all-in prices. Standalone recommendations are gated on settled, actually posted quotes.
+- Historical NHL shootouts need an official final score where old team logs omitted the
+  deciding goal. The NHL update now retains the official final scoreboard for new games.
 
 ## 7. Acceptance
 
 A pillar or a pricer is judged as AGENTS.md's "Judging model changes" says: by its error on
 the priced population (posted lines at their posted price), with intervals that resample whole
-game dates, then by the scoreboard ([profit-engine.md](profit-engine.md) §5.2, §7). The blend
-needs no separate gate: a pillar's weight is what its settled picks earned. Before a
-simulated league's first push, replay it on settled game dates (`live_fit.walk_forward` over
-history rows that carry its `Sim Prob`) and read `w_sim` and the replay's return against the
-control; [simulation.md](../simulation.md) §8 holds the checks and each league's read.
+game dates, then by the scoreboard ([profit-engine.md](profit-engine.md) §5.2, §7). The [model and simulation replay](../data_collectors.md) grades pooled weekly edges.
+The separate blend release check requires Brier below 0.25 and a positive return for the model, simulation, and blend
+wherever the pillar serves. Measure both in the last 14 calendar days of completed games
+and in the last three calendar months, using the verifiable history in each window. On each
+slate, select up to three positive edges in descending order of distance from the app price,
+using verified all-in prices available together before the first game starts. Selections compete
+across market types and sportsbook coverage classes within each app, league, and score window.
+Each pillar ranks the priced selections it forecast using its own probabilities of refunds and
+half-payments. Grade returns only after the selected bets on a slate settle. The full-game
+blend compares its error and return with both the app and sportsbook controls. An early
+simulation uses the app control and requires the sportsbook comparison when enough paired
+observations exist. Before a simulated league's first push, replay it on settled game dates
+(`live_fit.walk_forward` over history rows that carry its `Sim Prob`). Compare `w_sim` and
+the replay's return against the control. [simulation.md](../simulation.md) §8 holds the
+checks and each league's read.
 
 ## 8. Where things live
 

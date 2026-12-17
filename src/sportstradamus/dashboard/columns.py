@@ -43,6 +43,7 @@ LABELS = {
 }
 
 HELP = {
+    "App gap": "Win probability minus the app’s implied probability at the snapshot. Fees and settlement rules can change the return.",
     "Win %": "The chance this side wins, fitted to how past posted picks settled.",
     "EV": "What $1 on this leg returns on average at its payout and the fitted Win %; 1.00 "
     "breaks even.",
@@ -178,6 +179,8 @@ def add_market_display(df: pd.DataFrame) -> pd.DataFrame:
     """
     df = df.copy()
     # A label its platform's map lacks reaches the board with no ``Market``: it reads blank.
+    if "Game Fair Prob" in df and df["Game Fair Prob"].notna().any():
+        df["App gap"] = df["Fit Prob"] - df["Game Fair Prob"]
     df["Market Display"] = [
         market_display_name(lg, m)
         for lg, m in zip(df["League"], df["Market"].fillna(""), strict=True)

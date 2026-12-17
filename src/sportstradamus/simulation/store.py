@@ -102,12 +102,14 @@ def write(game: Game, stored: Stored) -> None:
         "scoring": draws.scoring,
         "fingerprint": stored.fingerprint,
         "simulated_at": stored.simulated_at.isoformat(),
+        "score_windows": list(draws.extra_scores),
     }
     arrays = {
         "strength": stored.strength,
         "own": stored.own,
         "about": json.dumps(about),
         **{name: getattr(draws, name) for name in (*_ARRAYS, *_NAMES)},
+        **{f"score_{window}": scores for window, scores in draws.extra_scores.items()},
     }
     # ``np.savez_compressed``'s file at a level of its own choosing: ``np.load`` reads it.
     with (
@@ -135,6 +137,9 @@ def read(game: Game) -> Stored | None:
         draws = GameDraws(
             league=about["league"],
             scoring=about["scoring"],
+            extra_scores={
+                window: file[f"score_{window}"] for window in about.get("score_windows", [])
+            },
             **arrays,
             **{name: tuple(file[name].tolist()) for name in _NAMES},
         )

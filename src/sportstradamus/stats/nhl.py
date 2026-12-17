@@ -501,6 +501,7 @@ class StatsNHL(Stats):
                 if player["position"] == "Team Level":
                     teamlog.append(
                         self._team_level_row(player, gameId, gameDate, team, opponent, home)
+                        | {"finalScore": game["homeTeam" if home else "awayTeam"]["score"]}
                     )
                 else:
                     gamelog.append(
@@ -761,6 +762,7 @@ class StatsNHL(Stats):
     def _collect_game_ids(self, latest_date, today):
         """Walk the NHL schedule day-by-day collecting (gameId, date) of ``_LOGGED_GAME_TYPES``."""
         ids = []
+        self.upcoming_games_by_date = {}
         while latest_date <= today:
             start_date = latest_date.strftime("%Y-%m-%d")
             res = scraper.get(f"https://api-web.nhle.com/v1/schedule/{start_date}")
@@ -771,15 +773,29 @@ class StatsNHL(Stats):
 
             if len(res.get("gameWeek", [])) > 0:
                 for day in res.get("gameWeek"):
-                    ids.extend(
-                        (game["id"], day["date"])
+                    games = [
+                        game
                         for game in day["games"]
                         if _game_type(game["id"]) in _LOGGED_GAME_TYPES
-                    )
+                    ]
+                    ids.extend((game["id"], day["date"]) for game in games)
+                    if day["date"] >= today.isoformat():
+                        self._record_schedule(day["date"], games)
 
             else:
                 break
         return ids
+
+    def _record_schedule(self, day, games):
+        for game in games:
+            home, away = (game.get(side, {}).get("abbrev") for side in ("homeTeam", "awayTeam"))
+            if home and away:
+                self.upcoming_games_by_date[home, day] = {
+                    "Home": True,
+                    "Opponent": away,
+                    "Game ID": str(game["id"]),
+                    "Commence": game["startTimeUTC"],
+                }
 
     def _parse_new_games(self, ids, today):
         """Parse each completed game id into (gamelog, teamlog) row lists."""

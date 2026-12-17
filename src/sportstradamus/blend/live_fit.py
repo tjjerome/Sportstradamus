@@ -27,7 +27,14 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit, logit
 
+from sportstradamus.blend.game_validation import (
+    game_replay_starts,
+    game_replay_windows,
+    pregame_game_forecasts,
+    validated_game_prices,
+)
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
+from sportstradamus.simulation import LEAGUES as SIMULATED_LEAGUES
 
 # The fit's coefficients, each zero at the no-evidence point, where the fitted chance is the
 # app's own fair price: the excess slope on the app's fair logit, and the weights on the
@@ -85,6 +92,7 @@ FIT_COLS: list[str] = [
     "w_model_change",
     "se_w_model_change",
     "cov",
+    "game_validated",
 ]
 # What ``score`` prices an offer with, each for the side ``Bet`` names.
 SCORE_COLS: list[str] = ["Fit Prob", "Fit Prob Low", "EV"]
@@ -114,9 +122,14 @@ def pick_kind(offers: pd.DataFrame) -> np.ndarray:
     """
     platform = offers["Platform"].to_numpy(str)
     # Even when both sides pay the same: the fair price is one half on every such offer.
+    window = offers.reindex(columns=["Game Window"])["Game Window"]
     return np.select(
-        [platform != "Underdog", np.isclose(offers["Payout Over"], offers["Payout Under"])],
-        [np.char.lower(platform), "underdog_even"],
+        [
+            window.notna(),
+            platform != "Underdog",
+            np.isclose(offers["Payout Over"], offers["Payout Under"]),
+        ],
+        [np.char.add(np.char.lower(platform), "_game"), np.char.lower(platform), "underdog_even"],
         "underdog_modified",
     )
 
@@ -137,7 +150,9 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
     """
     implied_over = 1 / offers["Payout Over"].where(offers["Payout Over"] > 0).to_numpy(float)
     implied_under = 1 / offers["Payout Under"].where(offers["Payout Under"] > 0).to_numpy(float)
-    lone = np.isnan(implied_over) != np.isnan(implied_under)
+    window = offers.reindex(columns=["Game Window"])["Game Window"]
+    is_game = window.notna().to_numpy()
+    lone = (np.isnan(implied_over) != np.isnan(implied_under)) & ~is_game
     kind = pick_kind(offers)
     # NaN unless both sides are posted, so the mean reads two-sided offers alone. An Underdog
     # even pick is left out too: its lone sides are modified payouts.
@@ -154,6 +169,11 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
             implied_over / (implied_over + implied_under),
         )
     )
+    level = offers["Market Level"].copy()
+    if is_game.any():
+        fair = offers["Game Fair Prob"].to_numpy(float, na_value=np.nan)
+        x0[is_game] = _logit(fair[is_game])
+        level.loc[is_game] += "_" + window.loc[is_game].astype(str)
     platform = offers["Platform"].to_numpy(str)
     over = offers["Bet"].eq("Over").to_numpy()
     # Each pillar's logit of the Over less the app's, by the column holding its price.
@@ -169,7 +189,7 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
             "Lone": lone,
             "Kind": np.where(lone, np.char.add(np.char.lower(platform), "_lone"), kind),
             "Book Class": offers["Book Class"].to_numpy(),
-            "Market Level": offers["Market Level"].to_numpy(),
+            "Market Level": level.to_numpy(),
             "x0": x0,
             "a1": x0,
             "w_model": np.where(served, gap["Win Prob"], 0.0),
@@ -220,13 +240,20 @@ def fit(
     offers: pd.DataFrame,
     prior_legs: float = PRIOR_LEGS,
     changes: Sequence[Mapping[str, str]] = (),
+    *,
+    game_as_of: pd.Timestamp | None = None,
+    game_slate_starts: pd.Series | None = None,
 ) -> pd.DataFrame:
     """The fit table: one row per league, pick kind, book class and market level.
 
-    ``offers`` is settled (``Result`` Over or Under, ``Date`` its game date); the caller cuts
-    the window. Offers with neither side posted are left out. An offer no model priced (no
-    ``Win Prob``) is fitted with its model terms at zero, as one no book priced is with its
-    book term.
+    The caller cuts ``offers`` to the fit window. Only Over and Under results fit coefficients.
+    A game selection fits once at its last eligible pre-slate forecast with an app fair price.
+    The game release gate ranks verified quotes and counts pending offers and settled refunds.
+    An offer no model priced (no ``Win Prob``) is fitted with its model terms at zero, as one no
+    book priced is with its book term. ``game_as_of`` is the first game date outside the
+    validation window.
+    ``game_slate_starts`` supplies scheduled UTC starts by ``(League, Date)`` even when
+    the apps had no lines on the first game.
 
     One fit runs per league, app, book class and market level holding ``MIN_FIT_LEGS``, an
     app's lone sides fitted apart from its two-sided offers. Every pick kind of the app has its
@@ -249,8 +276,35 @@ def fit(
         own legs; and ``cov``, the fit's own covariance over the row's fitted terms in
         ``TERMS`` order, row by row, which ``score`` turns into each offer's lower bound.
     """
+    # style: allow-complexity — one fit assembles the design and qualifies each game stratum.
     terms = _terms(offers)
-    usable = terms["x0"].notna()
+    is_game = terms["Kind"].str.endswith("_game").to_numpy()
+    game_terms = terms.loc[is_game].reset_index(drop=True)
+    game_offers = offers.loc[is_game].reset_index(drop=True)
+    if game_as_of is None and not game_offers.empty:
+        game_as_of = pd.to_datetime(game_offers["Date"]).max() + pd.Timedelta(days=1)
+    first_start = game_replay_starts(game_offers, game_slate_starts)
+    game_dates = game_terms.groupby(
+        ["League", "Kind", game_offers.reindex(columns=["Game Window"])["Game Window"]]
+    ).groups
+    game_gates = {
+        (league, kind, window): validated_game_prices(
+            game_offers.iloc[indices],
+            MIN_FIT_LEGS,
+            MIN_TRAIN_DATES,
+            as_of=game_as_of,
+            first_start=first_start.loc[league],
+            simulate=league in SIMULATED_LEAGUES,
+            full_game=window == "full",
+        )
+        for (league, kind, window), indices in game_dates.items()
+    }
+    usable = terms["x0"].notna() & offers["Result"].isin(("Over", "Under"))
+    if not game_offers.empty:
+        fitted_games = pregame_game_forecasts(
+            game_offers.loc[usable.to_numpy()[is_game]], first_start
+        )
+        usable.iloc[is_game] = game_offers.index.isin(fitted_games.index)
     terms = terms[usable].assign(
         hit=offers.loc[usable, "Result"].eq("Over").to_numpy(float),
         Date=offers.loc[usable, "Date"].to_numpy(),
@@ -266,6 +320,8 @@ def fit(
             for term in _KIND_TERMS
         } | {(None, term): legs[term].to_numpy(float) for term in TERMS[len(_KIND_TERMS) :]}
         columns = {key: column for key, column in columns.items() if column.any()}
+        if not columns:
+            continue
         keys, design, priors = list(columns), list(columns.values()), [prior_legs] * len(columns)
         day = pd.to_datetime(legs["Date"]).to_numpy()
         served = legs["w_model"].to_numpy() != 0
@@ -318,6 +374,9 @@ def fit(
                     ),
                     **earned,
                     "cov": (total @ cov[np.ix_(at, at)] @ total.T).ravel().tolist(),
+                    "game_validated": game_gates.get(
+                        (league, kind, level.rsplit("_", 1)[-1]), False
+                    ),
                 }
             )
     return pd.DataFrame(rows, columns=FIT_COLS)
@@ -410,7 +469,7 @@ def picks(offers: pd.DataFrame) -> np.ndarray:
 
 
 def walk_forward(offers: pd.DataFrame, changes: Sequence[Mapping[str, str]] = ()) -> pd.DataFrame:
-    """``score`` each game date with fits that read only the ``FIT_WINDOW_DAYS`` before it.
+    """``score`` each date with the trailing player and game fit windows before it.
 
     ``offers`` is settled and ``changes`` the registered model changes, both as ``fit`` reads
     them. The first ``MIN_TRAIN_DATES`` game dates only train; every later date's offers come
@@ -418,11 +477,14 @@ def walk_forward(offers: pd.DataFrame, changes: Sequence[Mapping[str, str]] = ()
     """
     dates = pd.to_datetime(offers["Date"])
     window = pd.Timedelta(days=FIT_WINDOW_DAYS)
+    games = offers.reindex(columns=["Game Market"])["Game Market"].notna()
     scored = []
     for day in np.sort(dates.unique())[MIN_TRAIN_DATES:]:
-        earlier = offers[(dates < day) & (dates >= day - window)]
+        game_start, _ = game_replay_windows(day)["3mo"]
+        after_start = dates.ge(day - window).where(~games, dates.ge(game_start))
+        earlier = offers[(dates < day) & after_start]
         today = offers[dates == day]
-        scored.append(today.join(score(today, fit(earlier, changes=changes))))
+        scored.append(today.join(score(today, fit(earlier, changes=changes, game_as_of=day))))
     return pd.concat(scored)
 
 

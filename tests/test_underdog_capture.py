@@ -106,6 +106,41 @@ def test_write_poll_capture_lands_lines_and_matches(tmp_path):
     assert matches.to_dict("records")[0]["entry_count"] == "75.2K"
 
 
+def test_written_game_capture_preserves_contract_prices_and_the_draw(tmp_path):
+    line = _FEED["over_under_lines"][0] | {"provider_id": "udx", "stat_value": None}
+    line["options"] = [
+        {
+            "choice": choice,
+            "id": choice,
+            "lookup_id": f"contract-{choice}",
+            "raw_probability": price,
+            "decimal_price": decimal,
+            "status": "active",
+        }
+        for choice, price, decimal in (
+            ("home", "0.47", "2.04"),
+            ("away", "0.49", "1.96"),
+            ("draw", "0.04", "16.67"),
+        )
+    ]
+    game = _FEED["games"][0] | {"home_team_id": "h", "away_team_id": "a"}
+    lobby = _FEED | {
+        "games": [game],
+        "teams": [{"id": "h", "abbr": "LAR"}, {"id": "a", "abbr": "SF"}],
+        "appearances": [_FEED["appearances"][0] | {"type": "Match", "player_id": None}],
+        "over_under_lines": [line],
+        "match_groups": [],
+    }
+    cap.write_poll_capture({"over_under_lines": []}, {"NFL": lobby}, tmp_path, _POLLED)
+    row = pd.read_parquet(next((tmp_path / "lines").rglob("*.parquet"))).iloc[0]
+    assert (row["home_team"], row["away_team"]) == ("LAR", "SF")
+    assert row[
+        ["over_raw_probability", "under_raw_probability", "draw_raw_probability"]
+    ].tolist() == ["0.47", "0.49", "0.04"]
+    assert row["draw_option_id"] == "draw" and row["under_lookup_id"] == "contract-away"
+    assert row["over_decimal_price"] == "2.04" and row["draw_status"] == "active"
+
+
 def test_polls_share_one_schema_across_a_date(tmp_path):
     """A full poll, one whose lines lack their appearance, and an empty one read back as one table."""
     cap.write_poll_capture(_FEED, {"NFL": _LOBBY}, tmp_path, _POLLED)

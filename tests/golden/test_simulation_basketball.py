@@ -145,6 +145,48 @@ def test_no_game_ends_level_and_only_a_level_one_plays_on(inputs, draws):
     assert (_teams(one_sided.box, pl.SEC) == RULES.regulation_seconds * pl.ON_COURT).all()
 
 
+def test_each_team_opens_one_quarter_per_half(inputs):
+    one_play = replace(
+        _with_table(
+            inputs, seconds=np.ones_like(inputs.tables.seconds), and_one=np.zeros(2), technical=0.0
+        ),
+        rules=replace(RULES, period_seconds=1, overtime_seconds=1),
+        turnover=np.zeros_like(inputs.turnover),
+        trip=np.zeros_like(inputs.trip),
+        three=np.zeros_like(inputs.three),
+        make=np.ones_like(inputs.make),
+    )
+
+    games = simulate(one_play, 20, np.random.default_rng(7))
+
+    assert (games.first_score == 2).all()
+    assert (games.score.sum(axis=1) == 10).all()
+
+
+def test_a_free_throw_trip_can_only_be_rebounded_after_the_last_attempt(inputs):
+    one_trip = replace(
+        _with_table(
+            inputs,
+            seconds=np.ones_like(inputs.tables.seconds),
+            three_shots=0.0,
+            technical=0.0,
+            team_board=np.zeros(2),
+        ),
+        rules=replace(RULES, period_seconds=1, first_periods=1, overtime_seconds=1),
+        turnover=np.zeros_like(inputs.turnover),
+        trip=np.ones_like(inputs.trip),
+        free_throw=np.full_like(inputs.free_throw, 0.5),
+    )
+
+    games = simulate(one_trip, 2, np.random.default_rng(6))
+
+    # These first trips go miss–make and make–miss, respectively.
+    first = games.first_box
+    assert (first[..., pl.FTA].sum(axis=1) == 2).all()
+    assert (first[..., pl.FTM].sum(axis=1) == 1).all()
+    assert (first[..., [pl.OREB, pl.DREB]].sum(axis=(1, 2)) == [0, 1]).all()
+
+
 def test_a_seeds_games_are_the_same_on_one_core_as_on_all_of_them(inputs, draws):
     cores = numba.get_num_threads()
     numba.set_num_threads(1)

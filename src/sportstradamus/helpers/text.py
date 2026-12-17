@@ -40,9 +40,13 @@ MLB_FINISHED_STATES = MLB_FINAL_BOX_SCORE_STATES | {
 # archive; it used to, and every archived Portland total read back as the league default.
 ABBR_MAP = {"WSH": "WAS", "GS": "GSW", "PHO": "PHX", "NOP": "NO", "AZ": "ARI", "PDX": "POR"}
 # A board's code for a team where it is not the league's own, by league: a code that is
-# another league's team (the NFL's LA) cannot go in ``ABBR_MAP``. Underdog names the NBA's
-# Clippers LA (its Lakers are LAL), the Knicks NY and the Spurs SA.
-BOARD_TEAMS: dict[str, dict[str, str]] = {"NBA": {"LA": "LAC", "NY": "NYK", "SA": "SAS"}}
+# another league's team (the NFL's LA) cannot go in ``ABBR_MAP``. The NHL's official
+# schedule uses three-letter codes where the stored NHL game logs use two.
+BOARD_TEAMS: dict[str, dict[str, str]] = {
+    "NFL": {"LA": "LAR", "WSH": "WAS", "OAK": "LV"},
+    "NBA": {"LA": "LAC", "NY": "NYK", "SA": "SAS"},
+    "NHL": {"LAK": "LA", "NJD": "NJ", "SJS": "SJ", "TBL": "TB"},
+}
 
 
 def team_code(league: str, code: str) -> str:

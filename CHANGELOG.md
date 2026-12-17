@@ -5,6 +5,11 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ## [Unreleased]
 
+### Added
+- Full-game forecasts, simulated early lines, and quote-based game-line and Combo pricing for Underdog and Sleeper.
+- Underdog game-price captures include alternate spreads and totals with their observation times.
+- Nightly game replay grades each pillar with shared Brier and pooled weekly top-decile returns by market.
+
 ### Security
 - Dependabot fixes: Pillow 13.0, certifi 2026.10.23, Brotli 1.2.1, urllib3 2.8, setuptools 84.2;
   dev virtualenv 21.14, filelock 4.2, tornado 6.6, Mako 1.4.3. streamlit 1.62 → 1.66.1, its
@@ -64,6 +69,9 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
   refused pair prices $0, blocks Lock it in! and crosses its stars.
 
 ### Fixed
+- Simulation total alignment damps oscillations around the sportsbook line.
+- NBA simulation follows the opening tip for regulation quarter starts and rebounds only the last free throw of a trip.
+- NFL simulation resolves terminal tries, kickoffs and postseason overtime possessions under the game clock.
 - Sleeper GETs read for 120 s and try 3 times (`books/sleeper.py`): the games feed's origin took
   4-113 s on a CDN miss, so the one 60 s read failed `prophecize` and `ledger-commit`.
 - `HurdleZINB` caps its count stage's mean at the largest positive training count: fit on the

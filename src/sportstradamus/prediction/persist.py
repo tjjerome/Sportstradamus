@@ -14,9 +14,11 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
+from sportstradamus.game_lines import GAME_FIELDS, GAME_QUOTE_COLS
 from sportstradamus.helpers.io import (
     CURRENT_GAME_CONTEXT_PATH,
     CURRENT_GAME_CORR_PATH,
+    CURRENT_GAME_FORECASTS_PATH,
     CURRENT_GAME_STORIES_PATH,
     CURRENT_LINE_MOVEMENT_PATH,
     CURRENT_META_PATH,
@@ -109,6 +111,10 @@ _OFFER_KEEP_COLS = [
     "Book Param",
     "Book Skew",
     "Book Gate",
+    *(col for col in GAME_FIELDS.values() if col != "Commence"),
+    *GAME_QUOTE_COLS,
+    "Game Combinable",
+    "Game Validated",
     *EV_STAMP_COLS,
 ]
 
@@ -182,6 +188,11 @@ def write_current_sim_games(games: pd.DataFrame) -> None:
     a header-only sidecar still writes. The dashboard reads a game's simulated lines off it.
     """
     _atomic_write_parquet(games, CURRENT_SIM_GAMES_PATH)
+
+
+def write_game_forecasts(games: pd.DataFrame) -> None:
+    """Publish the shared full and segment game distributions for the Games page."""
+    _atomic_write_parquet(games, CURRENT_GAME_FORECASTS_PATH)
 
 
 def write_current_game_corr(corr_rows: list[dict] | pd.DataFrame) -> None:
@@ -286,7 +297,8 @@ def _normalize_offers(offers: pd.DataFrame) -> pd.DataFrame:
     signal_cols = [c for c in _OFFER_SIGNAL_COLS if c in df.columns]
     if signal_cols:
         signal = df[signal_cols].fillna(0)
-        df = df.loc[(signal != 0).any(axis=1)]
+        forecasts = df["Game Market"].notna() if "Game Market" in df else False
+        df = df.loc[(signal != 0).any(axis=1) | forecasts]
 
     # Ensure Gate is present (zero-inflation probability for ZINB, ZAGamma).
     if "Gate" not in df.columns:

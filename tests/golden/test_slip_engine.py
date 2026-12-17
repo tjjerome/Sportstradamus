@@ -36,6 +36,7 @@ from sportstradamus.dashboard.slip_engine import (
 from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
 from sportstradamus.leg_schema import build_leg, leg_label
 from sportstradamus.prediction.joint import parlay_payout_prob, psd_or_none
+from sportstradamus.prediction.mixed_entries import MixedQuote, settled_quote_payout
 from sportstradamus.prediction.payouts import (
     PAYOUT_CLIP_HI,
     PAYOUT_CLIP_LO,
@@ -471,3 +472,42 @@ def test_astrolabe_payload_rests_on_an_unpriced_slip():
     ]
     score = score_slip(legs, _corr([]), _mods([]), platform="Underdog", bankroll=Decimal("1000"))
     assert astrolabe_payload(score) == {"legs": 2}
+
+
+def test_mixed_entry_prices_outright_win_and_only_uses_the_entered_quote():
+    picks = [
+        _leg("X", "match points", "Over", 44.5, 0.5, 1.85, "X/Y")
+        | {
+            "level": "game",
+            "game_market": "total",
+            "game_window": "full",
+            "game_outcome": "over",
+            "game_tie": "loss",
+            "game_id": "123",
+            "game_option_id": "game-over",
+            "league": "NFL",
+            "team": "X",
+        },
+        _leg("A", "receptions", "Over", 2.5, 0.6, 1.0, "X/Y")
+        | {"team": "X", "league": "NFL", "game_id": "123"},
+        _leg("B", "rushing yards", "Under", 24.5, 0.7, 1.0, "X/Y")
+        | {"team": "Y", "league": "NFL", "game_id": "123"},
+    ]
+    corr = _corr([("X/Y", "X|match points|Over|game-over", "A|receptions|Over|2.5", 0.25)])
+    args = {"platform": "Underdog", "bankroll": Decimal("1000")}
+    unquoted = score_slip(picks, corr, _mods([]), **args)
+    assert unquoted.joint_p > 0.5 * 0.6 * 0.7
+    assert unquoted.payout == 0
+    assert unquoted.ev is None
+    assert "break-even" in payout_check(picks, "Combo", unquoted.joint_p, 0)[0]
+
+    quote = MixedQuote({("win", 0, 0): Decimal("6.1")})
+    quoted = score_slip(picks, corr, _mods([]), mixed_quote=quote, **args)
+    assert quoted.ev == pytest.approx(unquoted.joint_p * 6.1)
+    assert quoted.quote.records()[0]["payout"] == "6.1"
+    assert settled_quote_payout(quote.records(), "loss", 0, 0) == Decimal(0)
+
+    other_game = [*picks[:2], picks[-1] | {"game_id": "124"}]
+    assert score_slip(other_game, corr, _mods([]), **args).joint_p is None
+    sleeper = score_slip(other_game, corr, _mods([]), **(args | {"platform": "Sleeper"}))
+    assert sleeper.joint_p is not None

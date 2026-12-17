@@ -315,7 +315,7 @@ def _ended(output):
 def test_a_failed_game_lines_stage_still_fetches_and_archives_the_props(
     monkeypatch, tmp_path
 ) -> None:
-    archive, _ = _wire_confer(monkeypatch, tmp_path, admission=(None, None, False))
+    archive, _ = _wire_confer(monkeypatch, tmp_path, admission=(None, None, False, 0))
 
     def _down(archive, keys, leagues):
         raise RuntimeError("odds api down")
@@ -338,7 +338,9 @@ def test_a_failed_game_lines_stage_still_fetches_and_archives_the_props(
 def test_a_budget_skip_exits_clean_and_still_commits_the_due_ledger_slot(
     monkeypatch, tmp_path
 ) -> None:
-    _, committed = _wire_confer(monkeypatch, tmp_path, admission=(None, None, True), slot="morning")
+    _, committed = _wire_confer(
+        monkeypatch, tmp_path, admission=(None, None, True, 0), slot="morning"
+    )
 
     def _no_archive():
         raise AssertionError("a budget skip opened the archive")

@@ -19,6 +19,7 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 
+from sportstradamus.dashboard.components.mixed_quote import MIXED_QUOTE_KEY
 from sportstradamus.dashboard.legs import find_offer_idx, leg_cell_market
 from sportstradamus.dashboard.slip_engine import SlipScore
 from sportstradamus.helpers import archive_market
@@ -93,6 +94,7 @@ def seed_from_story(story_legs: Sequence[Mapping], platform: str, offers: pd.Dat
     ``story_legs`` is ``current_game_stories.parquet``'s ``legs`` cell — a list of canonical
     structured legs (``leg_schema.build_leg`` output), not a JSON string.
     """
+    st.session_state.pop(MIXED_QUOTE_KEY, None)
     st.session_state[_LEGS] = _legs_from_records(story_legs, platform, offers)
     st.session_state[_PLATFORM] = platform
     st.session_state[_BUILDER] = "constellation"
@@ -102,6 +104,7 @@ def seed_from_story(story_legs: Sequence[Mapping], platform: str, offers: pd.Dat
 def load_slip(slip_row: Mapping, offers: pd.DataFrame) -> None:
     """Reopen a locked slip in its builder for editing (re-lock updates in place)."""
     platform = slip_row["platform"]
+    st.session_state.pop(MIXED_QUOTE_KEY, None)
     st.session_state[_LEGS] = _legs_from_records(slip_row["legs"], platform, offers)
     st.session_state[_PLATFORM] = platform
     st.session_state[_BUILDER] = slip_row["builder_type"]
@@ -127,16 +130,19 @@ def add_to_simple_slip(row: Mapping) -> None:
 
 def add_leg(row: Mapping) -> None:
     """Append an offer row to the active slip as it stands, whichever builder holds it."""
+    st.session_state.pop(MIXED_QUOTE_KEY, None)
     st.session_state[_LEGS].append(build_leg(row))
 
 
 def remove_leg(i: int) -> None:
     legs = st.session_state[_LEGS]
     if 0 <= i < len(legs):
+        st.session_state.pop(MIXED_QUOTE_KEY, None)
         legs.pop(i)
 
 
 def clear_slip() -> None:
+    st.session_state.pop(MIXED_QUOTE_KEY, None)
     st.session_state[_LEGS] = []
     st.session_state[_EDIT_ID] = None
 
@@ -174,6 +180,8 @@ def lock_in(score: SlipScore, headline: str, shrinkage: float) -> None:
         "headline": headline,
         "status": "pending",
     }
+    if score.quote is not None:
+        row["mixed_payouts"] = score.quote.records()
     upsert_user_slip(row)
     clear_slip()
     st.rerun()

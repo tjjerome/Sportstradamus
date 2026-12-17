@@ -178,6 +178,33 @@ def test_get_props_leagues_filter(monkeypatch) -> None:
     ]
 
 
+def test_broad_calls_reserve_every_prop_before_buying_earliest_game_ladders(monkeypatch):
+    calls = {}
+    later = (_DATE + timedelta(days=2)).isoformat()
+
+    def fake_get(url, params):
+        if url == moneylines.ODDS_API_SPORTS_URL:
+            return _FakeResponse(_SPORTS)
+        if url.endswith("/events"):
+            return _FakeResponse([{"id": "later", "commence_time": later}, *_EVENTS])
+        calls[url.split("/")[-2]] = params["markets"].split(",")
+        return _FakeResponse(_GAME)
+
+    monkeypatch.setattr(moneylines, "_get_with_retry", fake_get)
+    monkeypatch.setattr(moneylines, "read_upcoming_events", list)
+    monkeypatch.setattr(moneylines, "write_upcoming_events", lambda events: None)
+    early = {"totals_h1", "spreads_h1", "h2h_h1", "h2h_3_way_h1"}
+    for credits in (5, 6, 14):
+        calls.clear()
+        moneylines.get_props(_FakeArchive(), "kp", _PROPS, date=_DATE, slot_credits=credits)
+        assert set(calls) == {"ev1", "later"}
+        assert sum(map(len, calls.values())) <= credits
+        assert all("player_points" in markets for markets in calls.values())
+        assert early.issubset(calls["ev1"]) == (credits >= 6)
+        assert early.issubset(calls["later"]) == (credits == 14)
+        assert ("alternate_spreads_h1" in calls["ev1"]) == (credits == 14)
+
+
 def test_region_split_is_credit_neutral() -> None:
     """A us2-only market moves regions without adding to the bill.
 
@@ -272,10 +299,16 @@ class _TeamArchive:
     def __init__(self):
         self.calls = []
         self.stamps = []
+        self.game_quotes = []
 
     def set_team_books(self, league, market, date, team, books, observed_at=None):
         self.calls.append((league, market, date, team, books))
         self.stamps.append(observed_at)
+
+    def add_game_ladder(
+        self, league, market, window, side, tie, date, home, away, start, book, rungs, stamp
+    ):
+        self.game_quotes.append((market, window, side, tie, rungs))
 
 
 def test_get_moneylines_writes_team_books(monkeypatch) -> None:
@@ -315,6 +348,8 @@ def test_get_moneylines_writes_team_books(monkeypatch) -> None:
     ]
     # A live run passes no stamp, so the archive stamps each row with now.
     assert archive.stamps == [None] * 4
+    assert ("spread", "full", "away", "push", [(-3.5, 0.5)]) in archive.game_quotes
+    assert ("total", "full", "over", "push", [(220.5, 0.5)]) in archive.game_quotes
     # The sports-index probe and every odds request spend from the plus key.
     # NHL rides the 5-league LEAGUES_OF_INTEREST even with an empty slate.
     assert [(url, params["apiKey"]) for url, params in calls] == [
@@ -346,6 +381,30 @@ def test_get_moneylines_stamps_a_historical_snapshot_with_its_as_of_time(monkeyp
         )
 
         assert archive.stamps == [datetime(2025, 6, 1, 6, 0)] * 4
+
+
+def test_close_ingest_stores_the_distinct_first_half_moneyline_outcomes() -> None:
+    home, away = "Los Angeles Lakers", "Boston Celtics"
+    game = _game(home, away)
+    game["bookmakers"][0]["markets"] = [
+        {
+            "key": "h2h_3_way_h1",
+            "outcomes": [
+                {"name": home, "price": 2},
+                {"name": away, "price": 3},
+                {"name": "Draw", "price": 6},
+            ],
+        }
+    ]
+    archive = _TeamArchive()
+    moneylines._archive_event_props(archive, game, "NBA", _PROPS, _GAME_DATE)
+
+    actual = {side: (tie, rungs[0][1]) for _, _, side, tie, rungs in archive.game_quotes}
+    assert set(actual) == {"home", "away", "draw", "not_home", "not_away", "not_draw"}
+    assert actual["home"][0] == actual["draw"][0] == "loss"
+    assert actual["not_home"][0] == "win"
+    assert actual["draw"][1] == pytest.approx(1 / 6)
+    assert actual["not_draw"][1] == pytest.approx(5 / 6)
 
 
 def test_every_config_team_name_folds_to_its_own_abbreviation() -> None:

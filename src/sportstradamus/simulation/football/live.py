@@ -7,7 +7,7 @@ import pandas as pd
 
 from sportstradamus.collectors.weather import nfl_kickoffs
 from sportstradamus.helpers import remove_accents
-from sportstradamus.simulation.football import usage
+from sportstradamus.helpers.text import BOARD_TEAMS
 from sportstradamus.simulation.football.engine import simulate
 from sportstradamus.simulation.football.history import listed_roster
 from sportstradamus.simulation.football.inputs import FootballInputs, League, build_inputs
@@ -97,7 +97,7 @@ def inputs(league: League, game: Game, at: pd.Timestamp) -> FootballInputs:
     report = listed_statuses("NFL", at)
     ids = dict(zip(history.names.map(remove_accents), history.names.index, strict=True))
     report = report.assign(
-        team=report["team"].replace(usage.TEAM_CODES), **{"player id": report["name"].map(ids)}
+        team=report["team"].replace(BOARD_TEAMS["NFL"]), **{"player id": report["name"].map(ids)}
     )
     listed = listed_roster(history, game, report, league.rates["play_share"])
     return in_weather(

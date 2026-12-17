@@ -123,8 +123,9 @@ from sportstradamus.dashboard.components.constellation_wider import (
     WIDER_STAR_SIZE_MOBILE,
     add_wider_layer,
 )
-from sportstradamus.dashboard.legs import corr_key
+from sportstradamus.dashboard.legs import display_correlations
 from sportstradamus.dashboard.theme import team_colors
+from sportstradamus.prediction.team_legs import corr_key
 
 
 def _side_sign(x: float) -> float:
@@ -202,7 +203,7 @@ def constellation_figure(
     keys = default_stars(universe, teams)
     add_team_tags(fig, league, teams)
     team_color = {team: team_colors(league, team)[0] for team in teams}
-    rho = rho or {}
+    rho = display_correlations(universe, rho or {})
     edges = game_edges(keys, rho)
     floor, label_size, shape_scale, px, lens_size, deep_span, sky_y = (
         (

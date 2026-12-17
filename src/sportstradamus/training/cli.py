@@ -27,7 +27,13 @@ from sportstradamus.helpers.locks import (
 from sportstradamus.helpers.stages import Stages
 from sportstradamus.prediction import pair_correlation
 from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, pair_links
-from sportstradamus.training import baselines, calibration, pair_fit
+from sportstradamus.training import (
+    baselines,
+    calibration,
+    game_line_model,
+    pair_fit,
+    simulation_lines,
+)
 from sportstradamus.training.calibration import fit_book_weights
 from sportstradamus.training.correlate import correlate
 from sportstradamus.training.markets import ALL_MARKETS, select_markets
@@ -973,6 +979,20 @@ def meditate(
                 stages.run(
                     f"sim refit {lg}",
                     simulation.LEAGUES[lg].refit,
+                    stat_structs[lg],
+                    needs=[f"update {lg}"],
+                )
+                stages.run(
+                    f"game simulation fit {lg}",
+                    simulation_lines.refit,
+                    stat_structs[lg],
+                    needs=[f"sim refit {lg}"],
+                )
+            # NFL's engine refreshes drive efficiencies before the score model reads them.
+            for lg in sorted(trained):
+                stages.run(
+                    f"game score fit {lg}",
+                    game_line_model.refit,
                     stat_structs[lg],
                     needs=[f"update {lg}"],
                 )

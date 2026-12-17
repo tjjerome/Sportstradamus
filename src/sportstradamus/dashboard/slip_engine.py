@@ -43,9 +43,10 @@ import numpy as np
 import pandas as pd
 from scipy.stats import multivariate_normal, norm
 
-from sportstradamus.dashboard.legs import corr_key
 from sportstradamus.leg_schema import leg_label
+from sportstradamus.prediction import team_legs
 from sportstradamus.prediction.joint import parlay_payout_prob, psd_or_none
+from sportstradamus.prediction.mixed_entries import MixedQuote, all_hit_probability, quoted_value
 from sportstradamus.prediction.payouts import (
     PAYOUT_CLIP_HI,
     PAYOUT_CLIP_LO,
@@ -57,6 +58,7 @@ from sportstradamus.prediction.payouts import (
 from sportstradamus.prediction.stories.context import GameCtx
 from sportstradamus.prediction.stories.engine import thesis_variants
 from sportstradamus.prediction.stories.legs import enrich_legs, offer_index
+from sportstradamus.prediction.team_legs import corr_key
 from sportstradamus.strategies.kelly import fractional_kelly_stake
 
 # norm.ppf blows up at the open-interval ends; clip win probs just inside.
@@ -95,10 +97,17 @@ class SlipScore:
     payout_approximate: bool  # always False; kept for the astrolabe JSON contract
     pair_mods: tuple[tuple[int, int, float], ...] = ()  # (i, j, modifier) per pair on record
 
+    quote: MixedQuote | None = None
+
     @property
     def banned(self) -> bool:
         """Whether the platform refuses a pair on the slip (a 0.0 modifier)."""
         return any(modifier == REFUSED_MODIFIER for _, _, modifier in self.pair_mods)
+
+    @property
+    def lockable(self) -> bool:
+        """A mixed entry needs a confirmed quote while player slips use their payout schedule."""
+        return not self.banned and (self.play_type != "Combo" or self.quote is not None)
 
 
 def _chances(legs: Sequence[Mapping], field: str) -> np.ndarray | None:
@@ -116,6 +125,7 @@ def score_slip(
     platform: str,
     bankroll: Decimal,
     shrinkage: float = 1.0,
+    mixed_quote: MixedQuote | None = None,
 ) -> SlipScore:
     """Price a user slip by reusing the parlay copula scorer.
 
@@ -125,6 +135,8 @@ def score_slip(
     ``platform`` refuses returns the zero score before the payout clip, which would
     lift its 0.0 back to 1x.
     """
+    if any(map(team_legs.pair_market, legs)):
+        return _score_mixed(legs, ctxs, mods.get(platform, {}), platform, mixed_quote)
     n = len(legs)
     claim, fit = _chances(legs, "win_prob"), _chances(legs, "fit_prob")
     indep_p = None if fit is None else float(np.prod(fit))
@@ -141,7 +153,7 @@ def score_slip(
         payout_approximate=False,
         pair_mods=tuple(_same_game_pairs(legs, mods.get(platform, {}))),
     )
-    if n < 2 or base <= 0.0 or zero.banned:
+    if base <= 0.0 or zero.banned:
         return zero
 
     sig = psd_or_none(_block_diagonal_sig(legs, ctxs))
@@ -189,6 +201,42 @@ def score_slip(
         model_ev=model_ev,
         stake=stake,
     )
+
+
+def _score_mixed(
+    legs: Sequence[Mapping],
+    ctxs: Mapping[str, GameCtx],
+    mods: PairValues,
+    platform: str,
+    quote: MixedQuote | None,
+) -> SlipScore:
+    """Use the copula for the probability and the entered quote for the payout."""
+    score = SlipScore(
+        ev=None,
+        indep_p=None,
+        joint_p=None,
+        payout=0,
+        model_ev=None,
+        bet_size=len(legs),
+        play_type="Combo",
+        stake=Decimal(0),
+        payout_approximate=False,
+        pair_mods=tuple(_same_game_pairs(legs, mods)),
+    )
+    fit = _chances(legs, "fit_prob")
+    if fit is None or score.banned or not team_legs.lines_allowed(legs, platform):
+        return score
+    game_leg = next(i for i, leg in enumerate(legs) if team_legs.is_line(leg))
+    push = np.asarray([leg.get("push_prob") or 0.0 for leg in legs], dtype=float)
+    win = fit * (1 - push)
+    sig = psd_or_none(_block_diagonal_sig(legs, ctxs))
+    joint = all_hit_probability(win, sig)
+    score = replace(score, joint_p=joint, indep_p=float(win.prod()))
+    if quote is None:
+        return score
+    tie = "half" if legs[game_leg].get("game_tie") == "half" else "push"
+    value = quoted_value(win, push, sig, game_leg, quote, joint, tie_result=tie)
+    return replace(score, ev=value, payout=float(quote.all_hit), quote=quote)
 
 
 def banned_partners(
@@ -241,7 +289,7 @@ def astrolabe_payload(score: SlipScore) -> dict:
     EV +12% / Kelly 3%. A slip the fit did not price draws no dials: it gets the bare
     ``{"legs": n}`` rest payload the builder sends below two legs.
     """
-    if score.ev is None:
+    if score.ev is None or score.play_type == "Combo":
         return {"legs": score.bet_size}
     kelly = (score.ev - 1) / (score.payout - 1) if score.payout > 1 else 0.0
     return {
@@ -276,8 +324,10 @@ def payout_check(
     together, known only for the pairs on record, so legs sharing a game add that the value
     is unproven until that check.
     """
-    if play_type == "Flex" or joint_p is None:
+    if play_type == "Flex" or joint_p is None or joint_p <= 0:
         return []
+    if play_type == "Combo":
+        return [f"All-hit break-even payout {1 / joint_p:.2f}x."]
     lines = [f"Worth a bet if the app pays at least {1 / joint_p:.2f}x (we assume {payout:.2f}x)."]
     if max(Counter(leg["game"] for leg in legs).values()) > 1:
         lines.append(
@@ -327,7 +377,14 @@ def _same_game_pairs(legs: Sequence[Mapping], values: PairValues) -> list[tuple[
     for i, j in combinations(range(len(legs)), 2):
         if legs[i]["game"] != legs[j]["game"]:
             continue
-        value = values.get(legs[i]["game"], {}).get(frozenset((keys[i], keys[j])))
+        first, second = (team_legs.game_identity(legs[i]), team_legs.game_identity(legs[j]))
+        if first and second and first != second:
+            continue
+        pair_values = values.get(legs[i]["game"], {})
+        value = pair_values.get(frozenset((keys[i], keys[j])))
+        if team_legs.is_line(legs[i]) != team_legs.is_line(legs[j]):
+            pair = frozenset(team_legs.corr_key(legs[k], explicit_line=True) for k in (i, j))
+            value = pair_values.get(pair, value)
         if value is not None:
             pairs.append((i, j, value))
     return pairs

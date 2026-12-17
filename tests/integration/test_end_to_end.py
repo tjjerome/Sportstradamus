@@ -395,7 +395,9 @@ def _stub_platform_flow(
     curves: list[dict[str, list[dict]]] = []
     monkeypatch.setattr(scoring, "process_offers", stub_process_offers)
     monkeypatch.setattr(
-        prediction_cli, "price_curves", lambda records, scored_at: curves.append(dict(records))
+        prediction_cli,
+        "price_curves",
+        lambda records, scored_at, *, stats: curves.append(dict(records)),
     )
     return curves
 

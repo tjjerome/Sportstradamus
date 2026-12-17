@@ -9,6 +9,7 @@ from collections.abc import Mapping
 
 import pandas as pd
 
+from sportstradamus.game_lines import GAME_FIELDS, WINDOW_LABELS
 from sportstradamus.helpers import market_display_name
 
 LEG_FIELDS = (
@@ -34,6 +35,8 @@ LEG_FIELDS = (
     "pick",
     # The record's Market Level: player, team, matchup or game (``leg_level``).
     "level",
+    *GAME_FIELDS,
+    "game_combinable",
 )
 
 # Only the fields the dual-shape helpers below actually read off a raw offer
@@ -59,6 +62,8 @@ _FIELD_TO_OFFER_COL = {
     "fit_prob": "Fit Prob",
     "ev": "EV",
     "level": "Market Level",
+    **GAME_FIELDS,
+    "game_combinable": "Game Combinable",
 }
 
 # The fields ``build_leg`` snapshots as text.
@@ -110,8 +115,13 @@ def line_teams(leg: Mapping) -> tuple[str, str, str | None]:
     team = str(leg_field(leg, "team"))
     other = next(code for code in str(leg_field(leg, "game")).split("/") if code != team)
     level = leg_level(leg)
-    if level == "game":
+    side = leg_field(leg, "game_outcome")
+    if level == "game" or side in {"draw", "not_draw"}:
         backed = None
+    elif side in {"home", "not_away"}:
+        backed = team
+    elif side in {"away", "not_home"}:
+        backed = other
     elif level == "matchup":
         backed = team if leg_field(leg, "bet") == "Over" else other
     else:
@@ -152,6 +162,11 @@ def build_leg(row: Mapping) -> dict:
     pick = row.get("Pick")
     leg["pick"] = bool(pd.notna(pick) and pick)
     leg["level"] = leg_level(row)
+    for field, column in GAME_FIELDS.items():
+        value = row.get(column)
+        leg[field] = str(value) if pd.notna(value) else ""
+    allowed = row.get("Game Combinable")
+    leg["game_combinable"] = bool(allowed) if pd.notna(allowed) else None
     return leg
 
 
@@ -164,6 +179,8 @@ def leg_label(leg: Mapping) -> str:
     """
     market = market_display_name(leg.get("league", ""), leg["market"])
     level = leg_level(leg)
+    if leg.get("game_market"):
+        return _game_leg_label(leg)
     if level in ("player", "team"):
         return f"{leg['player']} {leg['bet']} {leg['line']:.10g} {market}"
     home, away, backed = line_teams(leg)
@@ -175,3 +192,25 @@ def leg_label(leg: Mapping) -> str:
     if "moneyline" in leg["market"] or leg["market"].endswith("_ml"):
         return f"{backed} {market}"
     return f"{backed} {line:+.10g} {market}"
+
+
+def _game_leg_label(leg: Mapping) -> str:
+    home, away, _ = line_teams(leg)
+    kind, side = leg["game_market"], leg["game_outcome"]
+    window = WINDOW_LABELS[leg["game_window"]]
+    matchup = f"{away} @ {home}"
+    if kind == "total":
+        label = f"{matchup} {side.title()} {leg['line']:.10g} total"
+    elif kind == "spread":
+        team, line = (home, leg["line"]) if side == "home" else (away, -leg["line"])
+        label = f"{team} {line:+.10g} spread"
+    else:
+        label = {
+            "home": f"{home} to win",
+            "away": f"{away} to win",
+            "draw": f"{matchup} draw",
+            "not_home": f"{home} not to win",
+            "not_away": f"{away} not to win",
+            "not_draw": f"{matchup} no draw",
+        }[side]
+    return f"{label} · {window}"

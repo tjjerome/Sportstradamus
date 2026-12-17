@@ -394,3 +394,29 @@ def test_a_games_matchup_and_total_never_share_an_entry():
     ok, reason = validate_parlay_legs(legs)
     assert not ok
     assert "line" in reason.lower()
+
+
+def test_captured_game_option_uses_its_pair_cell_and_emits_an_unquoted_combo(monkeypatch, lines):
+    game = {
+        **lines["game"],
+        "Game ID": "400",
+        "Game Market": "total",
+        "Game Window": "1h",
+        "Game Outcome": "over",
+        "Game Tie": "loss",
+        "Game Option ID": "first-half-over",
+        "Fit Prob": 0.55,
+        "EV": 1.04,
+    }
+    board = [{**r, "Game ID": "400"} for r in _board()]
+    sink = []
+    _, entries = _search(monkeypatch, [*board, game], corr_sink=sink)
+    mixed = entries.loc[entries["Entry Type"].eq("Combo")]
+    assert not mixed.empty
+    assert mixed["EV"].isna().all()
+    assert np.allclose(mixed["Joint Prob"] * mixed["Break-even Payout"], 1)
+    assert all(
+        mixed["legs"].map(lambda legs: sum(l["game_option_id"] == "first-half-over" for l in legs))
+        == 1
+    )
+    assert any("first-half-over" in row["leg_a"] + row["leg_b"] for row in sink)

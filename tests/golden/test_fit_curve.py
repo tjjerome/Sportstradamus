@@ -558,6 +558,7 @@ def world(tmp_path, monkeypatch):
     made_up = World()
     monkeypatch.setattr(store, "SIM_DRAWS_DIR", tmp_path / "sim_draws")
     monkeypatch.setattr(simulation, "LEAGUES", {"NFL": made_up})
+    monkeypatch.setattr(simulation.game_lines, "artifact_path", lambda league: tmp_path / league)
     simulation._run.cache_clear()
     return made_up
 

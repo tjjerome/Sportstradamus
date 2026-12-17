@@ -8,11 +8,9 @@ Other stats, Correlated, Movement). The Comps / Other-stats tabs read the
 recomputes them live; the Model tab draws the fit's distribution of the offer's player-market
 from every ``current_offers`` row of it, any app, line and side, and its leg in the
 ``current_sim_legs`` sidecar; the Movement tab reads the ``current_line_movement``
-snapshot, matched on Platform too, because each app moves its own line. A team, matchup or game
-line has no model behind the first five tabs, so it opens on its Movement alone, under its
-simulated distribution from its game's row of the ``current_sim_games`` snapshot, or the game
-simulation's "coming" scar where the snapshot cannot give it
-(``deep_dive_model.render_line_simulation``).
+snapshot, matched on Platform too, because each app moves its own line.
+Game selections read their window's distribution from the fitted game snapshot.
+Other lines draw their distribution from the raw simulation snapshot.
 """
 
 import html
@@ -23,6 +21,7 @@ import streamlit as st
 
 from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.deep_dive_model import (
+    render_game_forecast,
     render_line_simulation,
     render_model_tab,
 )
@@ -41,6 +40,7 @@ from sportstradamus.dashboard.data import (
     load_current_offers,
     load_current_sim_games,
     load_current_sim_legs,
+    load_game_forecasts,
     load_play_record,
 )
 from sportstradamus.dashboard.legs import offer_subject, record_line
@@ -85,6 +85,9 @@ def _ev_badge(row: pd.Series) -> str:
     """The fitted EV and win chance over the model's own claim; a leg the fit did not
     price shows no EV of its own.
     """
+    if pd.notna(row.get("Game Market")):
+        ev = f"EV {row['EV']:.2f}" if pd.notna(row["EV"]) else "No EV"
+        return f"**{ev}** · Win {number_text(row['Fit Prob'], '.1%')}"
     model = (
         f":gray[Model EV {number_text(row['Model EV'], '.2f')} · "
         f"Model win {number_text(row['Win Prob'], '.0%')}]"
@@ -218,6 +221,10 @@ def show_detail(row: pd.Series, filtered: pd.DataFrame) -> None:
     """The offer-detail dialog for ``row``; ``filtered`` is the pool its Correlated tab draws on."""
     _render_nav()
     _render_header(row)
+    if pd.notna(row.get("Game Market")):
+        game = _detail_row(row, load_game_forecasts(), [*SIM_GAME_KEYS, "Game ID"])
+        render_game_forecast(row, game)
+        return
     if row["Pick"]:
         kind = leg_kind([row["Boost"]], [row["Platform"]])[0]
         line, hover = record_line(load_play_record(), row["League"], kind)

@@ -19,8 +19,10 @@ from scipy.stats import nbinom
 from sklearn.metrics import brier_score_loss
 from tqdm import tqdm
 
+from sportstradamus.game_lines import GAME_FIELDS
 from sportstradamus.helpers import MAX_FAVORED_PAYOUT, platform_payout
 from sportstradamus.helpers.distributions import _dp_mu_from_mean, _dp_ppf
+from sportstradamus.stats.game_scores import SettledGames
 from sportstradamus.strategies.profit_sim import (
     N_MONTE_CARLO_DEFAULT,
     simulate_strategy,
@@ -36,7 +38,7 @@ TIMEFRAMES = [
 ]
 
 
-def _gameday_rows_for(gamelog, ls, date, game):
+def _gameday_rows_for(gamelog, ls, date, game, game_id=None):
     """Gamelog rows for a game's teams (``game`` is ``"AWAY/HOME"``) on ``date``.
 
     Narrowed to the teams before their dates are parsed: reflect calls this once per
@@ -44,7 +46,12 @@ def _gameday_rows_for(gamelog, ls, date, game):
     MLB's log.
     """
     rows = gamelog.loc[gamelog[ls["team"]].isin(str(game).split("/"))]
-    return rows.loc[pd.to_datetime(rows[ls["date"]]).dt.date == pd.to_datetime(date).date()]
+    rows = rows.loc[pd.to_datetime(rows[ls["date"]]).dt.date == pd.to_datetime(date).date()]
+    if game_id and ls.get("game") in rows.columns:
+        exact = rows[ls["game"]].astype(str).eq(game_id)
+        if exact.any() or rows[ls["game"]].nunique() > 1:
+            return rows.loc[exact]
+    return rows
 
 
 def _leg_result_value(game, ls, player, market):
@@ -78,7 +85,17 @@ def _resolve_leg(game, ls, leg: Mapping):
     return 1 if missed else 0
 
 
-def check_bet(bet, stats):
+def game_leg_result(leg: Mapping, settled: SettledGames) -> str | None:
+    """Resolve a persisted game selection using the same rules as the offer grade."""
+    home = leg["team"]
+    away = next(team for team in leg["game"].split("/") if team != home)
+    offer = {column: leg[field] for field, column in GAME_FIELDS.items()}
+    offer.update(League=leg["league"], Team=home, Opponent=away, Date=leg["date"], Line=leg["line"])
+    resolved = settled.resolve(offer)
+    return resolved[1] if resolved else None
+
+
+def check_bet(bet, stats, settled: SettledGames | None = None):
     """Resolve a single parlay bet against actual game logs.
 
     Returns (legs, misses) where legs is valid legs count
@@ -91,14 +108,21 @@ def check_bet(bet, stats):
     stat_obj = stats[bet.League]
     ls = stat_obj.log_strings
 
-    game = _gameday_rows_for(stat_obj.gamelog, ls, bet.Date, bet.Game)
+    game_id = next((leg["game_id"] for leg in bet.legs if leg.get("game_id")), None)
+    game = _gameday_rows_for(stat_obj.gamelog, ls, bet.Date, bet.Game, game_id)
     if game.empty:
         return np.nan, np.nan
 
     legs = 0
     misses = 0
     for leg in bet.legs:
-        outcome = _resolve_leg(game, ls, leg)
+        if leg.get("game_market"):
+            result = game_leg_result(leg, settled or SettledGames(stats))
+            if result is None:
+                return np.nan, np.nan
+            outcome = {"win": 0, "loss": 1}.get(result)
+        else:
+            outcome = _resolve_leg(game, ls, leg)
         if outcome is None:
             continue
         legs += 1
@@ -129,6 +153,8 @@ def _add_kelly_columns(exploded):
             )
     if "Win Prob" in exploded.columns and "Boost" in exploded.columns:
         payout = platform_payout(exploded["Boost"], exploded["Platform"])
+        if "Game Market" in exploded:
+            payout = np.where(exploded["Game Market"].notna(), exploded["Boost"], payout)
         exploded["Model EV"] = exploded["Win Prob"] * payout
         exploded["Market EV"] = exploded["Market Prob"].fillna(0.5) * payout
         exploded["Kelly"] = np.where(
@@ -150,6 +176,11 @@ def annotate_offer_outcomes(history):
         return history
     out = history.copy()
     out["Result"] = out.apply(lambda r: _offer_result(r.get("Actual"), r.get("Line")), axis=1)
+    if "Game Result" in out:
+        games = out["Game Market"].notna()
+        out.loc[games, "Result"] = out.loc[games, "Game Result"].map(
+            {"win": "Over", "loss": "Under", "push": "Push", "half": "Push"}
+        )
     return _add_kelly_columns(out)
 
 
@@ -196,6 +227,13 @@ def resolve_history(history, stats):
 
     dates = pd.to_datetime(history["Date"], errors="coerce").dt.date
     pending = history["Actual"].isna() & (dates < datetime.today().date())
+    if "Game Market" in history:
+        game_pending = pending & history["Game Market"].notna()
+        settled = SettledGames(stats)
+        for i, row in history.loc[game_pending].iterrows():
+            if row["League"] in stats and (result := settled.resolve(row)) is not None:
+                history.loc[i, ["Actual", "Game Result"]] = result
+        pending &= ~game_pending
     rows = history.loc[pending, ["League", "Player", "Market"]].assign(Date=dates[pending])
 
     for league, league_rows in tqdm(rows.groupby("League"), desc="Checking history"):

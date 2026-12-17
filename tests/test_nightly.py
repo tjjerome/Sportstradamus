@@ -539,6 +539,66 @@ def test_precompute_live_fit_hands_back_the_settled_window_it_fitted_on(tmp_path
     assert len(recent) == pd.read_parquet(path)["n_legs"].sum()
 
 
+def test_precompute_live_fit_gives_pillar_diagnostics_one_pregame_row_per_selection(monkeypatch):
+    today = pd.Timestamp("2026-12-16")
+    active = today - pd.Timedelta(days=70)
+    rows = []
+    for option, game, day, hour, result, game_result in (
+        ("older", "home-total", active, 14, "Over", "win"),
+        ("win", "home-total", active, 15, "Over", "win"),
+        ("in-game", "home-total", active, 18, "Over", "win"),
+        ("push", "push", active, 15, "Push", "push"),
+        ("pending", "pending", active, 15, None, None),
+        ("stale", "stale", today - pd.Timedelta(days=100), 15, "Over", "win"),
+        ("today", "today", today, 15, None, None),
+    ):
+        rows.append(
+            _build_offer(44.0, "Over", 0.7, 0.55)
+            | {
+                "Date": day.date().isoformat(),
+                "League": "NFL",
+                "Market": "game_total",
+                "Player": "BUF",
+                "Market Level": "game",
+                "Model Version": "game-model",
+                "Market Projection": 44.0,
+                "Game ID": game,
+                "Game Option ID": option,
+                "Game Market": "total",
+                "Game Window": "full",
+                "Game Outcome": "over",
+                "Game Tie": "push",
+                "Game Quote At": day + pd.Timedelta(hours=hour),
+                "Game Published At": day + pd.Timedelta(hours=hour),
+                "Commence": day + pd.Timedelta(hours=17),
+                "Game Result": game_result,
+                "Result": result,
+            }
+        )
+    fitted = []
+
+    def fit(offers, **kwargs):
+        fitted.append(offers.set_index("Game Option ID"))
+        assert kwargs["game_as_of"] == today
+        return pd.DataFrame({"n_legs": [1]})
+
+    monkeypatch.setattr(nightly, "Archive", _EmptyLadder)
+    monkeypatch.setattr(nightly.book_stamp, "fill_history", lambda history, *_: history)
+    monkeypatch.setattr(nightly.simulation, "fill_history", lambda history, *_: history)
+    monkeypatch.setattr(nightly.simulation, "game_day", lambda _: today)
+    monkeypatch.setattr(nightly, "write_history", lambda _: None)
+    monkeypatch.setattr(nightly, "_atomic_write_parquet", lambda *_: None)
+    monkeypatch.setattr(live_fit, "fit", fit)
+
+    diagnostics = _precompute_live_fit(pd.DataFrame(rows), {})
+
+    [fit_input] = fitted
+    assert set(fit_input.index) == {"older", "win", "in-game", "push", "pending"}
+    assert pd.isna(fit_input.loc["pending", "Unit"])
+    assert fit_input.loc["push", "Unit"] == 0.0
+    assert diagnostics["Game Option ID"].tolist() == ["win"]
+
+
 def _priced_window(n_dates: int = 8) -> pd.DataFrame:
     """Settled even picks of two leagues over ``n_dates`` game dates, every pillar pricing each."""
     rng = np.random.default_rng(2026)

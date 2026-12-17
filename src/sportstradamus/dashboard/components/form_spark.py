@@ -14,7 +14,7 @@ import pandas as pd
 from sportstradamus.dashboard import columns
 from sportstradamus.dashboard.components.spark_svg import form_svg
 from sportstradamus.dashboard.data import GAMELOG_SCHEMA, load_current_line_movement, load_gamelog
-from sportstradamus.dashboard.legs import corr_key
+from sportstradamus.prediction.team_legs import corr_key
 
 # Five games is the recent-form window the offer row already carries as ``Avg 5``, so the
 # card's trace and its headline number describe the same stretch of games.

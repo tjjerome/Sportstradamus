@@ -96,6 +96,10 @@ _BOOK_LINE_HISTORY_COLS = [
 # A poll stamps its rungs seconds apart; rungs within this of a book's last stamp are one poll.
 LADDER_POLL_TOLERANCE_S = 300
 _LADDER_RUNG_COLS = ["entity", "book", "line", "p_over", "observed_at"]
+# Scheduled starts vary slightly across feeds. Keep the nearest event inside one hour so
+# separate games between the same clubs cannot silently share a ladder.
+_GAME_START_TOLERANCE_S = 60 * 60
+_GAME_ENTITY_TIME = "%Y%m%d%H%M%S"
 # get_pregame_rungs joins the caller's games through this DuckDB view.
 _STARTS_JOIN_VIEW = "pregame_rung_starts"
 _PREGAME_RUNG_COLS = ["market", "game_date", "entity", "book", "line", "p_over", "observed_at"]
@@ -1030,6 +1034,70 @@ class Archive:
         ).fetchall()
         return [row[0] for row in rows]
 
+    def get_game_rungs(
+        self,
+        league: str,
+        market: str,
+        window: str,
+        outcome: str,
+        tie: str,
+        day: str | datetime.date,
+        home: str,
+        away: str,
+        commence: str,
+        *,
+        at: datetime.datetime | None = None,
+    ) -> pd.DataFrame:
+        """Pregame sportsbook quotes for the same game and conditional win event."""
+        start = pd.to_datetime(commence, utc=True).tz_convert(None)
+        cutoff = min(start, pd.to_datetime(at, utc=True).tz_convert(None)) if at else start
+        # A half-dollar settlement and a sportsbook push both exclude ties from the
+        # conditional win chance. Cash settlement is applied separately in the EV stamp.
+        conditional = market != "moneyline" or tie == "half"
+        sportsbook_rule = "push" if conditional else tie
+        alternate_rule = market == "moneyline" and window == "full" and league != "NFL"
+        outcomes = [f"@game/{window}/{market}/{outcome}/{sportsbook_rule}"]
+        if alternate_rule and sportsbook_rule == "loss":
+            outcomes += [f"@game/{window}/{market}/{outcome}/push"]
+        return self._connection.execute(
+            """
+            WITH scope AS (
+                SELECT entity, book, line, p_over, observed_at,
+                       abs(epoch(strptime(split_part(entity, '|', 3), $format) - $start)) AS gap
+                FROM ladder
+                WHERE league = $league AND game_date = $day
+                  AND list_contains($markets, market) AND starts_with(entity, $prefix)
+                  AND observed_at <= $cutoff AND ($whole OR line != floor(line))
+            ), closest AS (
+                SELECT DISTINCT entity FROM scope
+                WHERE gap = (SELECT min(gap) FROM scope) AND gap <= $tolerance
+            ), matched AS (
+                SELECT * FROM scope
+                WHERE entity = (SELECT min(entity) FROM closest HAVING count(*) = 1)
+            ), polls AS (
+                SELECT book, max(observed_at) AS last_poll FROM matched GROUP BY book
+            )
+            SELECT $home AS entity, book, line, arg_max(p_over, observed_at) AS p_over,
+                   max(observed_at) AS observed_at
+            FROM matched JOIN polls USING (book)
+            WHERE observed_at >= last_poll - to_seconds($poll_window)
+            GROUP BY book, line ORDER BY book, line
+            """,
+            {
+                "format": _GAME_ENTITY_TIME,
+                "start": start.to_pydatetime(),
+                "cutoff": cutoff.to_pydatetime(),
+                "league": league,
+                "day": _safe_date(day),
+                "markets": outcomes,
+                "prefix": f"{home}|{away}|",
+                "whole": market == "moneyline" or tie == "push",
+                "tolerance": _GAME_START_TOLERANCE_S,
+                "home": home,
+                "poll_window": LADDER_POLL_TOLERANCE_S,
+            },
+        ).fetchdf()
+
     def get_pregame_rungs(
         self, league: str, starts: pd.DataFrame, *, exclude_books: Sequence[str] = ()
     ) -> pd.DataFrame:
@@ -1170,6 +1238,31 @@ class Archive:
             if line is None or p_over is None:
                 continue
             self._stage_ladder(league, market, d, entity, book, line, p_over, observed_at)
+
+    def add_game_ladder(
+        self,
+        league: str,
+        market: str,
+        window: str,
+        outcome: str,
+        tie: str,
+        day: str | datetime.date,
+        home: str,
+        away: str,
+        commence: str,
+        book: str,
+        rungs: list[tuple[float, float]],
+        observed_at: datetime.datetime | None = None,
+    ) -> None:
+        """Archive sportsbook rungs under their own fixture and settlement, apart from props."""
+        start = pd.to_datetime(commence, utc=True).tz_convert(None)
+        stamp = observed_at or datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
+        if stamp >= start:
+            return
+        key = f"@game/{window}/{market}/{outcome}/{tie}"
+        entity = f"{home}|{away}|{start.strftime(_GAME_ENTITY_TIME)}"
+        for line, probability in rungs:
+            self._stage_ladder(league, key, _safe_date(day), entity, book, line, probability, stamp)
 
     def add_dfs(self, offers, platform, key):
         """Add a batch of scraped DFS offers to the archive for one ``platform``.

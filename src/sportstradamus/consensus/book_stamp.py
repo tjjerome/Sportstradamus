@@ -21,6 +21,18 @@ from sportstradamus.realized import COUNT_ONCE_FROM
 # What a run stamps on each offer: the books' chance of the side the offer took (their
 # weighted consensus, then the plain mean of the same quotes, kept to read it against), how
 # many price its line, its class of coverage and the newest of those quotes.
+_BOOK_KEYS = [
+    "League",
+    "Game Market",
+    "Game Window",
+    "Game Outcome",
+    "Game Tie",
+    "Date",
+    "Team",
+    "Opponent",
+    "Commence",
+]
+
 COLS: list[str] = ["Book Prob", "Book Mean", "Book Count", "Book Class", "Book Observed At"]
 
 # A run stamps ``Scored At`` as it starts and reads the archive as it stood when it took the
@@ -104,6 +116,12 @@ def stamp(
     Returns:
         ``COLS`` on ``offers``' index, ``Book Prob`` and ``Book Mean`` on the side ``Bet`` names.
     """
+    game = offers.reindex(columns=["Game Window"])["Game Window"].notna()
+    if game.any():
+        pieces = [_game_prices(offers[game], archive, scored_at, at)]
+        if (~game).any():
+            pieces.append(stamp(offers[~game], archive, scored_at, at=at))
+        return pd.concat(pieces).reindex(offers.index)
     tables = book_consensus.tables()
     slates = []
     for (league, market, day), slate in offers.groupby(["League", "Market", "Date"]):
@@ -131,6 +149,29 @@ def stamp(
     return books[COLS]
 
 
+def _game_prices(
+    offers: pd.DataFrame, archive, scored_at: pd.Timestamp, at: pd.Timestamp | None
+) -> pd.DataFrame:
+    """Sportsbook consensus at the exact event, line, and pregame time."""
+    tables = book_consensus.tables()
+    stamps = []
+    for key, rows in offers.groupby(_BOOK_KEYS):
+        rungs = archive.get_game_rungs(*key, at=scored_at if at is None else at)
+        league, market = key[:2]
+        stamps.append(
+            book_inputs(
+                rungs, rows["Team"], rows["Line"].to_numpy(float), scored_at, market, tables[league]
+            ).set_axis(rows.index)
+        )
+    if not stamps:
+        return pd.DataFrame(index=offers.index, columns=COLS)
+    return (
+        pd.concat(stamps)
+        .rename(columns={"Book Over": "Book Prob", "Book Mean Over": "Book Mean"})
+        .reindex(index=offers.index, columns=COLS)
+    )
+
+
 def fill_history(history: pd.DataFrame, archive) -> pd.DataFrame:
     """History with ``COLS`` filled on the rows no run stamped.
 
@@ -142,8 +183,10 @@ def fill_history(history: pd.DataFrame, archive) -> pd.DataFrame:
     today's weights were fitted on that row's own outcome.
     """
     stamped = history.reindex(columns=COLS)
+    # The game release gate requires the probabilities available on the published board.
+    games = history.reindex(columns=["Game Market"])["Game Market"].notna()
     pending = history[
-        stamped["Book Class"].isna() & (pd.to_datetime(history["Date"]) >= COUNT_ONCE_FROM)
+        ~games & stamped["Book Class"].isna() & (pd.to_datetime(history["Date"]) >= COUNT_ONCE_FROM)
     ]
     newest_quote = history.groupby("Scored At")["Quote Observed At"].max()
     fills = []
@@ -156,5 +199,5 @@ def fill_history(history: pd.DataFrame, archive) -> pd.DataFrame:
     if not fills:
         return history
     filled = pd.concat(fills).reindex(history.index)
-    run_stamped = stamped["Book Class"].notna()
+    run_stamped = games | stamped["Book Class"].notna()
     return history.assign(**{col: filled[col].mask(run_stamped, stamped[col]) for col in COLS})

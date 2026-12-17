@@ -14,7 +14,18 @@ A single ``(Player, League, Date, Market)`` never spans more than one
 ``Team`` is a prediction-level column, not part of the identity key.
 """
 
+from sportstradamus.game_lines import GAME_FIELDS, GAME_QUOTE_COLS
+
 PREDICTION_KEY = ["Player", "League", "Date", "Market"]
+HISTORY_RETENTION_DAYS = 365
+GAME_HISTORY_COLS = [
+    *(column for column in GAME_FIELDS.values() if column != "Commence"),
+    *GAME_QUOTE_COLS,
+    "Game Model Push Prob",
+    "Game Sim Push Prob",
+    "Game Published At",
+    "Game Result",
+]
 
 # The ``Model Version`` of a leg scored off devigged book odds: a withheld cell, or one with
 # no trained model.
@@ -64,8 +75,9 @@ OFFER_LEVEL_COLS = [
 # back from history; reporting reads only the columns whose comment names the reader.
 # Offer-level, NaN on rows written before the column existed, and never backfilled except
 # the EV stamp's Book and Sim columns, which book_stamp.fill_history and simulation.fill_history
-# fill on rows no run stamped.
+# fill on player rows no run stamped.
 DECISION_COLS = [
+    *GAME_HISTORY_COLS,
     # One UTC stamp per prophecize run, so a row joins the archive state that run saw. A
     # row is the last scoring whose board went out before its game
     # (prediction.cli._recordable); realized.settled_offers counts a prop at the lines

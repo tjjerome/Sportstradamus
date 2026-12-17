@@ -241,18 +241,72 @@ after the leagues update.
 | Game-window weather | every `prophecize` run with NFL or MLB live, `capture_weather`; one Open-Meteo request per league, MLB adds one statsapi schedule request | `weather/<league>/date=<UTC date>/HHMMSS.parquet` | `collectors/weather_capture.py` |
 | Injury lists | every `prophecize` run, all five leagues in season or not, `capture_injuries`; one ESPN request per league | `injuries/<league>/date=<UTC date>/HHMMSS.parquet` | `collectors/injury_capture.py` |
 
-**Underdog per poll** (`collectors/underdog_capture.py`). Every line of the feed
-and of each modeled league's lobby read, the suspended and live ones the parser
-drops included: the line's `status`, the appearance's `lineup_status_id`
-(Underdog's own Q / D / O flag; decode it with `lineup_statuses.json`), both
-options' status and multiplier, and `over_under_id`, which survives a line move
-so two polls diff on it. `matches/` holds each lobby's per-match `entry_count`, a
-display string (`"75.2K"`). `source` names the payload (`feed`, `lobby:NBA`).
+**Underdog per poll** (`collectors/underdog_capture.py`). The feed and modeled
+league lobby rows include the suspended and live lines the parser drops. They
+carry the line's `status`, the appearance's `lineup_status_id` (Underdog's Q / D / O
+flag), option status and multiplier, and the `over_under_id` that survives line
+moves. Match rows also retain the teams and each side's option ID, lookup ID, raw
+probability and displayed decimal payout, including a draw when offered.
+`matches/` holds each lobby's per-match `entry_count` as a display string such as
+`"75.2K"`. `source` names the payload (`feed`, `lobby:NBA`, `alternates`).
+
+Game spread and total alternates are captured from the in-run reads used to build
+the board. Each alternate uses its own `line_id` and threshold with the parent
+market's `over_under_id`. `polled_at` links the rows to their scoring run, and
+`observed_at` identifies when the source response arrived. Use `observed_at` when
+applying a replay cutoff. Older files can lack this field or the game price
+columns. The stored decimal payout is the public display value. The [verified
+quote workflow](OPERATIONS.md#recommended-cron) uses app order previews for the all-in
+purchase price.
+
 The ledger's `get_ud()` passes no `capture_dir`: it writes nothing and reads no
-pill. Every poll's file carries the one schema the module's dtype table pins, so a
-read over a date partition concatenates the files as they are. A feed that trips
+pill. New files use the schema pinned by the module's dtype table. A feed that trips
 the even-pick check ([underdog_api.md](underdog_api.md) §7.4) raises before the
 capture, so that run stores nothing.
+
+**Game replay** (`prediction/game_replay_capture.py`). The board run saves each app's
+last whole league board published ahead of its first scheduled game. Underdog's
+board at `game_app_replay/<league>/<game date>.parquet` joins public prices by
+option ID from the same run's capture. Sleeper collects public Team Picks in kickoff order under a one-minute budget and stores its published asks in the
+`Sleeper/` subdirectory of the league and uses the standard two-cent fee per dollar
+of winning settlement. [Sleeper fee disclosure](https://support.sleeper.com/en/articles/11802148-fee-disclosure-sleeper-markets-llc)
+
+`reflect` writes two-week and three-month results to `game_app_replay_scorecard.parquet`.
+The `All apps` forecast rows report Brier for the model and simulation separately.
+They count each posted win event once across captures and offer history. The 90% Brier intervals resample whole game dates 5,000 times. The model uses
+the earliest eligible forecast per contract. For both Brier and ROI, the simulation uses
+one pregame run per game across all windows and markets, identified by the earliest
+`Scored At` time or the publication time on older rows. Later prices and settlements
+can grade that run. A line first simulated in a later run is excluded. A push or half
+payout has a value of zero in the binary win event.
+The `Pooled prices` rows rank both apps together. Each app contributes its latest eligible
+price per selection, retaining its fees, payout and settlement rules. A verified order preview
+wins a tie with a public price at the same decision time. The first scheduled start saved
+with the board sets the pregame deadline, falling back to the earliest game in history.
+Public `All leagues` rows use the last complete poll for each app before the earliest
+scheduled start that date, kept in `game_app_replay/Shared/<app>/`. Older league boards
+can contribute when their prices were still fresh at the shared pregame decision.
+
+Keep the largest probability edge over the all-in price for each game, score window and
+market. Both apps, both sides and all priced alternate lines compete for this one slot.
+`Priced Lines` counts offers and `Priced Markets` counts the distinct slots. Rank the latter
+within each horizon, league, pillar, window and market from Monday through Sunday. Take
+the top 10%, rounding up and skipping nonpositive edges. Partial weeks use only dates
+inside the horizon. The `all` rows rerank the combined pool under the same one-bet rule. This is a retrospective comparison because
+later prices can displace earlier picks. A week's wagers enter ROI together when every
+selection has settled. Give each wager one unit of stake. Wager dates and weeks show how
+much evidence supports the estimate. `ROI Confidence` is one minus the one-sided Student t
+p-value for zero mean return, clustering standard errors by game date. `ROI Target` is 60%
+for the last 14 days and 90% for the available three months. `ROI Low` and `ROI High` are
+separate one-sided bounds at the horizon's target. Fewer than two wager dates or zero
+estimated variation leave confidence and bounds undefined. Both horizons require Brier
+below 0.25, positive ROI and confidence at or above target.
+For a new league or model, use `blend.replay.replay_scorecard(forecasts, prices, as_of)`.
+The NFL moneyline fixture in `tests/golden/fixtures/` covers both pillars and both apps.
+For posted player sides, use `blend.replay.prop_price_scorecard(realized.settled_offers(history), as_of)`.
+The player replay uses the recorded decimal payouts. Both entry points take the first
+excluded game date as `as_of`.
+See the [production release gate and quote workflow](OPERATIONS.md#recommended-cron).
 
 **Underdog pill entry counts** (`collectors/underdog_capture.py`, the reads in
 `books/underdog.py`). The feed carries no per-line popularity; the lobby's

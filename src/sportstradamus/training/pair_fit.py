@@ -26,9 +26,10 @@ from sportstradamus.helpers.io import (
     _atomic_write_json,
     market_file_slug,
     read_gamelog,
+    read_history,
 )
 from sportstradamus.helpers.training_quotes import PRICED_AUTHENTICITY
-from sportstradamus.prediction import pair_correlation
+from sportstradamus.prediction import pair_correlation, team_legs
 from sportstradamus.stats import Stats, pair_links
 from sportstradamus.stats.base import is_mlb_pitcher_market
 from sportstradamus.training import pair_table
@@ -49,6 +50,8 @@ _CHANCE_CLIP = 0.02
 # A market with fewer posted, settled props than this is left out: its bands' over rates
 # would be noise, which the fit reads as correlation. The research reads used the same floor.
 _MIN_MARKET_PROPS = 200
+# Game predicates need results from this many independent games before fitting a table entry.
+_MIN_GAME_RESULTS = 30
 # All a pair's outcome chance depends on, and so all ``pair_counts`` keeps of a pair.
 _SUPPORT = ["scope", "role_a", "market_a", "role_b", "market_b", "p_a", "p_b", "over_a", "over_b"]
 # MLB's gamelog columns a prop's place in its game's lineup is read from: its matrices number no
@@ -140,6 +143,42 @@ def settled_props(stat_data: Stats) -> pd.DataFrame:
     return props
 
 
+def settled_game_props(league: str) -> pd.DataFrame:
+    """One posted pregame line with an exact sportsbook probability per game and predicate."""
+    history = read_history()
+    if "Game Result" not in history or "Game ID" not in history:
+        return pd.DataFrame()
+    games = history.loc[
+        history["League"].eq(league)
+        & history["Game ID"].notna()
+        & history["Game Result"].isin(["win", "loss"])
+        & history["Book Prob"].between(0, 1, inclusive="neither")
+        & history["Boost"].gt(0)
+    ].copy()
+    if games.empty:
+        return games
+    games["market"] = [team_legs.pair_market(row) for row in games.to_dict("records")]
+    games["distance"] = games["Book Prob"].sub(0.5).abs()
+    games = (
+        games.loc[games["market"].ne("")]
+        .sort_values(["distance", "Scored At"], ascending=[True, False])
+        .drop_duplicates(["Game ID", "market"])
+    )
+    games = games.loc[games.groupby("market")["Game ID"].transform("size") >= _MIN_GAME_RESULTS]
+    return pd.DataFrame(
+        {
+            "game": games["Game ID"].astype(str),
+            "team": games["Team"],
+            "player": "|" + games["Game ID"].astype(str),
+            "role": games["Market Level"].map(team_legs.SLOTS),
+            "market": games["market"],
+            "date": games["Date"].astype(str).str[:10],
+            "over": games["Game Result"].eq("win"),
+            "p": games["Book Prob"].clip(_CHANCE_CLIP, 1 - _CHANCE_CLIP),
+        }
+    )
+
+
 def _lineup_slots(props: pd.DataFrame) -> pd.Series:
     """Each MLB prop's place in its game's lineup: ``B1`` to ``B9``, ``P``, or blank.
 
@@ -187,9 +226,15 @@ def settled_pairs(props: pd.DataFrame, league: str) -> pd.DataFrame:
     pairs = pairs[
         (key_a < key_b) | ((key_a == key_b) & (pairs["player_a"] < pairs["player_b"]))
     ].copy()
+    game_slot = pairs[["role_a", "role_b"]].isin(team_legs.SLOTS.values())
+    pairs = pairs.loc[~game_slot.all(axis=1)]
     pairs["scope"] = np.select(
-        [pairs["player_a"] == pairs["player_b"], pairs["team_a"] == pairs["team_b"]],
-        ["player", "team"],
+        [
+            pairs["role_a"].eq("GAME") | pairs["role_b"].eq("GAME"),
+            pairs["player_a"] == pairs["player_b"],
+            pairs["team_a"] == pairs["team_b"],
+        ],
+        ["game", "player", "team"],
         "opp",
     )
     pairs["share_b"] = np.nan
@@ -270,7 +315,9 @@ def refit(stat_data: Stats) -> None:
     """
     league = stat_data.league
     props = settled_props(stat_data)
-    counts = pair_counts(props, league)
+    game_props = settled_game_props(league)
+    combined = props if game_props.empty else pd.concat([props, game_props], ignore_index=True)
+    counts = pair_counts(combined, league)
     table = pair_table.fit(counts)
     if league in pair_correlation.ROLE_SHARES:
         pairs = settled_pairs(props, league)

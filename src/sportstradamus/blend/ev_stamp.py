@@ -20,7 +20,7 @@ import pandas as pd
 from scipy.special import expit, logit
 
 from sportstradamus import simulation
-from sportstradamus.blend import fit_curve, live_fit
+from sportstradamus.blend import fit_curve, game_lines, live_fit
 from sportstradamus.consensus import book_stamp
 from sportstradamus.helpers.io import LIVE_FIT_PATH, read_parquet_safe
 from sportstradamus.model.model_prob import normalize_market
@@ -91,24 +91,36 @@ def stamp_records(
             from.
     """
     offers = _offers(records, platform)
+    games = offers.reindex(columns=["Game Window"])["Game Window"].notna()
+    model_columns = []
+    if games.any():
+        model = game_lines.model_prices(offers.loc[games], stats, scored_at)
+        model_columns = list(model)
+        offers["Model Version"] = offers["Model Version"].astype(object)
+        for column in model:
+            offers.loc[games, column] = model[column]
     named = offers.assign(Market=offers["Stat"])
     simulated = offers.join(book_stamp.stamp(named, archive, scored_at)).join(
         simulation.stamp(named, scored_at, stats, archive)
     )
     table = read_parquet_safe(LIVE_FIT_PATH)
     priced = simulated.join(live_fit.score(simulated, table))
-    # Only a player's line has distributions to pool: no model prices a team, matchup or game
-    # line yet, and the simulation keeps legs of a player's markets alone.
     players = priced.loc[priced["Market Level"].eq("player")]
     stamped = priced.join(fit_curve.shares(players, table)).assign(
         **{"Offer Fit Prob": priced["Fit Prob"], "Fit Mean": np.nan, "Fit Median": np.nan},
         Pick=live_fit.picks(priced),
     )
-    for record, stamp in zip(records, stamped[EV_STAMP_COLS].to_dict("records"), strict=True):
+    fields = [*EV_STAMP_COLS, *model_columns]
+    for record, stamp in zip(records, stamped[fields].to_dict("records"), strict=True):
         record.update(stamp)
 
 
-def price_curves(records_by_platform: Mapping[str, list[dict]], scored_at: pd.Timestamp) -> None:
+def price_curves(
+    records_by_platform: Mapping[str, list[dict]],
+    scored_at: pd.Timestamp,
+    *,
+    stats: Mapping[str, Stats] | None = None,
+) -> None:
     """Reprice every platform's player offers off their player-market's one curve, in place.
 
     Run once every platform's records are stamped (``stamp_records``), so a player-market's
@@ -126,6 +138,7 @@ def price_curves(records_by_platform: Mapping[str, list[dict]], scored_at: pd.Ti
         scored_at: The run's stamp, under which the simulation kept its legs.
     """
     if not any(records_by_platform.values()):
+        game_lines.reprice(pd.DataFrame(), pd.DataFrame(), scored_at, stats=stats)
         return
     offers = pd.concat(
         [
@@ -146,8 +159,26 @@ def price_curves(records_by_platform: Mapping[str, list[dict]], scored_at: pd.Ti
     offers.loc[read.index, "EV"] = read * alone["EV"] / alone["Fit Prob"]
     offers.loc[read.index, "Fit Prob"] = read
     offers.loc[curves.index, ["Fit Mean", "Fit Median"]] = curves[["Fit Mean", "Fit Median"]]
+    games = offers.reindex(columns=["Game Window"])["Game Window"].notna()
+    fields = [*live_fit.SCORE_COLS, "Fit Mean", "Fit Median", "Pick"]
+    game_prices = game_lines.reprice(
+        offers[games], read_parquet_safe(LIVE_FIT_PATH), scored_at, stats=stats
+    )
+    if games.any():
+        offers["Game Validated"] = False
+        offers.loc[games, game_prices.columns] = game_prices
     offers["Pick"] = live_fit.picks(offers)
-    repriced = offers[[*live_fit.SCORE_COLS, "Fit Mean", "Fit Median", "Pick"]].to_dict("records")
+    offers.loc[games & ~offers["EV"].gt(1), "Pick"] = False
     records = chain.from_iterable(records_by_platform.values())
-    for record, stamp in zip(records, repriced, strict=True):
+    for index, (record, stamp) in enumerate(
+        zip(records, offers[fields].to_dict("records"), strict=True)
+    ):
         record.update(stamp)
+        if games.iat[index]:
+            record.update(
+                {
+                    "Push Prob": game_prices.at[index, "Push Prob"],
+                    game_lines.SIM_PUSH_COL: game_prices.at[index, game_lines.SIM_PUSH_COL],
+                    "Game Validated": bool(game_prices.at[index, "Game Validated"]),
+                }
+            )

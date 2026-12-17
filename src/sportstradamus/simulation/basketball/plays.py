@@ -60,11 +60,11 @@ LATE_SECONDS = 24
 # The offense's leads the late table's bands part at: down seven or more, four to six, three,
 # two, one, level, up one to three, four to six, seven or more.
 LATE_LEADS = np.array([-6, -3, -2, -1, 0, 1, 4, 7])
-# The table's rows: every play that begins outside those seconds, then a band a row.
-LATE_STAGES = len(LATE_LEADS) + 2
-# Its columns: the scale on a play's seconds, on the odds it is a trip to the line, on the
-# odds a shot is a three, and on the odds a shot falls (a two's, then a three's).
-LATE_PACE, LATE_TRIP, LATE_THREE, LATE_MAKE = range(4)
+# The last shot clock is split in half. Both phases use the pace of the less truncated half.
+LATE_BANDS = len(LATE_LEADS) + 1
+LATE_STAGES = 1 + 2 * LATE_BANDS
+# Play duration, relative trip rate, conditional shot odds, turnover and shot rates.
+LATE_PACE, LATE_TRIP, LATE_THREE, LATE_MAKE, _, LATE_LOST, LATE_SHOT = range(7)
 
 
 @dataclass(frozen=True)
@@ -160,6 +160,67 @@ def _send_fives(box, court, owed, share, active, since, band, team, tier, never_
             court[side, place] = best
 
 
+@njit
+def _play_call(lost, sent, late, stage, played, draw):
+    if stage:
+        # Reflect replaces the previous one-phase table on the night of deployment.
+        if late.shape[0] == LATE_STAGES:
+            attempt = max(1.0 - lost - sent, 0.0) * late[stage, LATE_SHOT]
+            lost *= late[stage, LATE_LOST]
+            sent *= late[stage, LATE_TRIP]
+            total = lost + sent + attempt
+            lost /= total
+            sent /= total
+        else:
+            sent = _odds(sent, late[stage, LATE_TRIP])
+    turned_over = played and draw < lost
+    at_line = played and not turned_over and draw < lost + sent
+    shot = played and not turned_over and not at_line
+    return turned_over, at_line, shot
+
+
+@njit
+def _credit_helper(tally, five, guard, who, uniform, weight, rates, made, missed, kind):
+    # Only one player can assist a make, block a miss or steal a turnover.
+    assist, block, steal, assisted, blocked = rates
+    if made:
+        rates_by_player, team, scale, stat = assist, five, assisted[kind], AST
+    elif missed:
+        rates_by_player, team, scale, stat = block, guard, blocked[kind], BLK
+    else:
+        rates_by_player, team, scale, stat = steal, guard, 1.0, STL
+    for place in range(ON_COURT):
+        player = team[place]
+        weight[place] = rates_by_player[player] * (player != who)
+    place, reach = _dealt(weight, ON_COURT, uniform[U_HELPER])
+    helped = uniform[U_HELP] < min(reach * scale, HELP_CAP)
+    if helped:
+        tally[team[place], stat] += 1
+    return helped
+
+
+@njit
+def _rebound(tally, five, guard, uniform, weight, rates, last_missed):
+    own_board, their_board, team_board, throw_board = rates
+    keeping, losing = team_board[0], team_board[1]
+    for place in range(ON_COURT):
+        keeping += own_board[five[place]]
+        losing += their_board[guard[place]]
+    if last_missed:
+        keeping *= throw_board
+    kept = uniform[U_BOARD] * (keeping + losing) < keeping
+    for place in range(ON_COURT):
+        weight[place] = own_board[five[place]] if kept else their_board[guard[place]]
+    weight[ON_COURT] = team_board[1 - kept]
+    place = _dealt(weight, ON_COURT + 1, uniform[U_REBOUNDER])[0]
+    rebounder = tally.shape[0] - 1
+    if place < ON_COURT:
+        rebounder = five[place] if kept else guard[place]
+    tally[rebounder, OREB if kept else DREB] += 1
+
+    return kept
+
+
 @njit(cache=True, parallel=True)
 def play_games(
     seeds, pregame, lineup, rates, defenses, tables, rules, box, first_box, score, first_score
@@ -188,6 +249,7 @@ def play_games(
         score: (games, 2) zeros, filled in place.
         first_score: The same as the first half ended.
     """
+    # style: allow-complexity - the compiled game loop advances one possession at a time.
     active, shares, usage, form, pace = pregame
     team, tier, never_out = lineup
     (turnover, trip, three, make, free_throw, assist, block, steal, foul, own_board,
@@ -196,6 +258,8 @@ def play_games(
     (seconds_by, began_make, lead_pull, and_one, three_shots, assisted, blocked, charge,
      loose_foul, technical, throw_board, team_board, bench_margins, bench, late) = tables  # fmt: skip
     periods, first_periods, period_seconds, overtime_seconds, foul_limit = rules
+    helpers = assist, block, steal, assisted, blocked
+    rebounds = own_board, their_board, team_board, throw_board
     n_players = active.shape[1]
     for game in prange(len(seeds)):
         state = seeds[game]
@@ -206,7 +270,8 @@ def play_games(
         tally, points = box[game], score[game]
         period, left, since, pick = 1, period_seconds, 0, True
         state, tip = _uniform(state)
-        offense, began = int(tip < 0.5), PERIOD_START
+        tip_winner = int(tip < 0.5)
+        offense, began = tip_winner, PERIOD_START
         while True:
             for place in range(N_UNIFORMS):
                 state, uniform[place] = _uniform(state)
@@ -225,8 +290,12 @@ def play_games(
                 period += 1
                 if period > periods and points[0] != points[1]:
                     break
-                left = overtime_seconds if period > periods else period_seconds
-                offense, began = int(uniform[U_TIP] < 0.5), PERIOD_START
+                if period > periods:
+                    left, offense = overtime_seconds, int(uniform[U_TIP] < 0.5)
+                else:
+                    left = period_seconds
+                    offense = tip_winner if period == periods else 1 - tip_winner
+                began = PERIOD_START
                 continue
 
             defense = 1 - offense
@@ -234,6 +303,8 @@ def play_games(
             stage = 0
             if period >= periods and left <= LATE_SECONDS:
                 stage = 1 + np.searchsorted(LATE_LEADS, points[offense] - points[defense], "right")
+                if late.shape[0] == LATE_STAGES and left > LATE_SECONDS / 2:
+                    stage += LATE_BANDS
             seconds = seconds_by[began, int(uniform[U_CLOCK] * seconds_by.shape[1])]
             hurry = pace[game] * late[stage, LATE_PACE]
             seconds = max(int(np.floor(seconds * hurry + uniform[U_ROUND])), 1)
@@ -259,10 +330,10 @@ def play_games(
                 weight[place] = usage[game, five[place]]
             who = five[_dealt(weight, ON_COURT, uniform[U_WHO])[0]]
             lost = turnover[who] * turnovers_forced[defense]
-            sent = _odds(trip[who] * trips_allowed[defense], late[stage, LATE_TRIP])
-            turned_over = played and uniform[U_CALL] < lost
-            at_line = played and not turned_over and uniform[U_CALL] < lost + sent
-            shot = played and not turned_over and not at_line
+            sent = trip[who] * trips_allowed[defense]
+            turned_over, at_line, shot = _play_call(
+                lost, sent, late, stage, played, uniform[U_CALL]
+            )
             from_three = _odds(three[who], threes_allowed[defense] * late[stage, LATE_THREE])
             kind = int(uniform[U_KIND] < from_three)
             # A team ahead makes less of its shots and one behind more, by the lead
@@ -282,8 +353,7 @@ def play_games(
             sunk = 0
             for throw in range(throws):
                 sunk += uniform[U_THROWS + throw] < free_throw[who]
-            # A trip's throws fall alike, so its first stands for the one a rebound follows.
-            last_missed = throws > 0 and uniform[U_THROWS] >= free_throw[who]
+            last_missed = throws > 0 and uniform[U_THROWS + throws - 1] >= free_throw[who]
             scored = made * (2 + kind) + sunk
             tally[who, PTS] += scored
             tally[who, FGA] += shot
@@ -295,23 +365,11 @@ def play_games(
             tally[who, TOV] += turned_over
             points[offense] += scored
 
-            # One helper a play: a teammate's assist on a make, a defender's block of a miss
-            # or his steal of a turnover.
             helped = False
             if shot or turned_over:
-                for place in range(ON_COURT):
-                    if made:
-                        weight[place] = assist[five[place]] * (five[place] != who)
-                    else:
-                        weight[place] = block[guard[place]] if missed else steal[guard[place]]
-                place, reach = _dealt(weight, ON_COURT, uniform[U_HELPER])
-                scale = assisted[kind] if made else (blocked[kind] if missed else 1.0)
-                helped = uniform[U_HELP] < min(reach * scale, HELP_CAP)
-                if helped and made:
-                    tally[five[place], AST] += 1
-                elif helped:
-                    tally[guard[place], BLK if missed else STL] += 1
-
+                helped = _credit_helper(
+                    tally, five, guard, who, uniform, weight, helpers, made, missed, kind
+                )
             if turned_over and not helped and uniform[U_FOUL] < charge:
                 tally[who, PF] += 1
                 pick = pick or tally[who, PF] == foul_limit
@@ -324,22 +382,7 @@ def play_games(
 
             kept = False
             if missed or last_missed:
-                keeping, losing = team_board[0], team_board[1]
-                for place in range(ON_COURT):
-                    keeping += own_board[five[place]]
-                    losing += their_board[guard[place]]
-                if last_missed:
-                    keeping *= throw_board
-                kept = uniform[U_BOARD] * (keeping + losing) < keeping
-                for place in range(ON_COURT):
-                    weight[place] = own_board[five[place]] if kept else their_board[guard[place]]
-                weight[ON_COURT] = team_board[1 - kept]
-                place = _dealt(weight, ON_COURT + 1, uniform[U_REBOUNDER])[0]
-                rebounder = n_players
-                if place < ON_COURT:
-                    rebounder = five[place] if kept else guard[place]
-                tally[rebounder, OREB if kept else DREB] += 1
-
+                kept = _rebound(tally, five, guard, uniform, weight, rebounds, last_missed)
             if kept:
                 began = KEPT
             elif made:

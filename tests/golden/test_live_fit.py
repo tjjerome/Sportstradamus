@@ -6,6 +6,207 @@ import pytest
 from scipy.special import expit, logit
 
 from sportstradamus.blend import live_fit
+from sportstradamus.blend.game_validation import pregame_game_forecasts, validated_game_prices
+
+
+def test_game_release_measures_returns_on_the_three_largest_quoted_edges_each_date():
+    days = pd.date_range("2026-09-01", periods=91)
+    rows = pd.DataFrame(
+        {
+            "Date": day,
+            "Result": "Under" if losing else "Over",
+            "Game Result": "loss" if losing else "win",
+            "Win Prob": 0.35 if losing else 0.97,
+            "Sim Prob": 0.35 if losing else 0.97,
+            "Fit Prob": 0.35 if losing else 0.97,
+            "Game Fair Prob": 0.57,
+            "Book Prob": 0.60,
+            "Game ID": str(option),
+            "Game Window": "full",
+            "Game Market": "moneyline",
+            "Game Outcome": "home",
+            "Game Tie": "loss",
+            "Line": 0,
+            "Game Quote At": day,
+            "Game Published At": day,
+            "Commence": day + pd.Timedelta(hours=1),
+            "Game Option ID": str(option),
+            "Push Prob": 0.0,
+            "Game Cost": "0.5" if losing else "0.8",
+            "Game Return": "1",
+        }
+        for day in days
+        for option in range(10)
+        for losing in [option == 0]
+    )
+    kwargs = {
+        "min_legs": 100,
+        "min_dates": 14,
+        "as_of": days[-1] + pd.Timedelta(days=1),
+        "first_start": rows.groupby("Date")["Commence"].min().dt.tz_localize("UTC"),
+        "simulate": True,
+        "full_game": True,
+    }
+    assert validated_game_prices(rows, **kwargs)
+    assert not validated_game_prices(rows.drop(columns="Game Quote At"), **kwargs)
+
+    single_winner = (
+        rows.loc[rows["Game Option ID"].eq("1")].tail(1).assign(League="NBA", Platform="Underdog")
+    )
+    official = pd.Series(
+        [days[-1].tz_localize("UTC") - pd.Timedelta(minutes=1)],
+        index=pd.MultiIndex.from_product([["NBA"], [days[-1]]], names=["League", "Date"]),
+    )
+    assert pregame_game_forecasts(single_winner, official).empty
+    assert not validated_game_prices(
+        single_winner,
+        **(kwargs | {"min_legs": 1, "min_dates": 1, "first_start": official.loc["NBA"]}),
+    )
+
+    # The base errors stay the same. The larger payout moves each loser to the head of its date.
+    high_price = rows.copy()
+    high_price.loc[high_price["Result"].eq("Under"), "Game Cost"] = "0.1"
+    assert not validated_game_prices(high_price, **kwargs)
+    revised = rows.loc[rows["Result"].eq("Under")].assign(**{"Game Option ID": "revised"})
+    for timestamp in ("Game Quote At", "Game Published At"):
+        newer = revised.assign(**{timestamp: revised[timestamp] + pd.Timedelta(minutes=5)})
+        assert validated_game_prices(pd.concat([newer, high_price], ignore_index=True), **kwargs)
+    missing_book = high_price.copy()
+    missing_book.loc[missing_book["Result"].eq("Under"), ["Book Prob", "Fit Prob"]] = np.nan
+    assert not validated_game_prices(missing_book, **kwargs)
+
+    early = rows.drop(columns=["Win Prob", "Book Prob"]).assign(**{"Game Window": "1h"})
+    early_args = kwargs | {"full_game": False}
+    assert validated_game_prices(early, **early_args)
+    assert not validated_game_prices(early, **kwargs)
+    assert not validated_game_prices(early.assign(**{"Sim Prob": 0.5}), **early_args)
+    assert not validated_game_prices(early.drop(columns="Game Fair Prob"), **early_args)
+    early_book = early.assign(**{"Book Prob": np.where(early["Result"].eq("Over"), 0.99, 0.05)})
+    assert not validated_game_prices(early_book, **early_args)
+    sparse_book = early_book.assign(
+        **{"Book Prob": early_book["Book Prob"].where(early["Date"].eq(days[-1]))}
+    )
+    assert validated_game_prices(sparse_book, **(early_args | {"min_legs": 5}))
+    early_recent_losses = early.copy()
+    early_recent_losses.loc[
+        early["Date"].ge(days[-14]) & early["Result"].eq("Under"), "Game Cost"
+    ] = "0.1"
+    assert not validated_game_prices(early_recent_losses, **early_args)
+
+    loss = rows["Result"].eq("Under")
+    ranking = rows.copy()
+    probabilities = ["Win Prob", "Sim Prob", "Fit Prob"]
+    ranking.loc[loss, "Game Cost"] = "0.2"
+    ranking.loc[~loss & ~rows["Game Option ID"].isin(("1", "2")), probabilities] = 0.90
+    assert not validated_game_prices(ranking, **kwargs)
+    ranking.loc[rows["Game Option ID"].eq("3"), probabilities] = 0.97
+    assert validated_game_prices(ranking, **kwargs)
+
+    even_edge = rows.copy()
+    even_edge.loc[~loss & ~rows["Game Option ID"].isin(("1", "2")), probabilities] = 0.75
+    even_edge.loc[loss, probabilities] = 0.44
+    even_edge.loc[loss, "Game Cost"] = "0.44"
+    even_edge["Payout"] = 1 / even_edge["Game Cost"].astype(float)
+    even_edge["Unit"] = np.where(loss, -1, even_edge["Payout"] - 1)
+    assert validated_game_prices(even_edge, **kwargs)
+    for field in ("Game Cost", "Game Return"):
+        assert not validated_game_prices(even_edge.drop(columns=field), **kwargs)
+    even_edge.loc[loss, "Game Cost"] = "0.4399"
+    assert not validated_game_prices(even_edge, **kwargs)
+
+    earlier_schedule = pd.Series(
+        days[-14:].tz_localize("UTC") - pd.Timedelta(minutes=1),
+        index=pd.MultiIndex.from_product([["NFL"], days[-14:]], names=["League", "Date"]),
+    )
+    for game_rows, slate_starts, qualifies in [
+        (rows, None, True),
+        (missing_book, None, False),
+        (rows, earlier_schedule, False),
+    ]:
+        losing = game_rows["Result"].eq("Under")
+        offers = game_rows.assign(
+            League="NFL",
+            Platform="Underdog",
+            Bet="Over",
+            **{
+                "Model Version": "v1",
+                "Market Level": np.where(losing, "matchup", "game"),
+                "Game Window": "full",
+                "Book Class": np.where(losing, "C", "A"),
+                "Payout Over": game_rows["Game Return"].astype(float)
+                / game_rows["Game Cost"].astype(float),
+                "Payout Under": 0,
+            },
+        )
+        fit = live_fit.fit(offers, game_as_of=kwargs["as_of"], game_slate_starts=slate_starts)
+        assert fit.loc[fit["level"].eq("game_full"), "game_validated"].tolist() == [qualifies]
+
+    recent = rows["Date"].ge(days[-14])
+    recent_losses = rows.copy()
+    recent_losses.loc[recent & loss, "Game Cost"] = "0.1"
+    assert not validated_game_prices(recent_losses, **kwargs)
+
+    pending_top = rows.loc[recent & rows["Game Option ID"].eq("1")].assign(
+        Result=None,
+        **{
+            "Game ID": "pending",
+            "Game Option ID": "pending",
+            "Game Result": None,
+            "Game Cost": "0.82",
+        },
+    )
+    assert validated_game_prices(pd.concat([rows, pending_top], ignore_index=True), **kwargs)
+    shuffled = rows.copy()
+    shuffled.loc[~loss & ~rows["Game Option ID"].isin(("1", "2")), probabilities] = 0.90
+    assert not validated_game_prices(
+        pd.concat([shuffled, pending_top], ignore_index=True), **kwargs
+    )
+
+    earlier_losses = rows.copy()
+    earlier_losses.loc[~recent & loss, "Game Cost"] = "0.1"
+    assert not validated_game_prices(earlier_losses, **kwargs)
+
+    recent_even = rows.copy()
+    recent_even.loc[recent, "Sim Prob"] = 0.5
+    assert not validated_game_prices(recent_even, **kwargs)
+    assert not validated_game_prices(rows.loc[~recent], **kwargs)
+
+    expired = high_price.assign(Date=days[0] - pd.Timedelta(days=1))
+    assert validated_game_prices(pd.concat([expired, rows], ignore_index=True), **kwargs)
+
+    evening = high_price.copy()
+    loser = evening["Result"].eq("Under")
+    evening.loc[loser, "Game Quote At"] += pd.Timedelta(hours=2)
+    evening.loc[loser, "Commence"] += pd.Timedelta(hours=3)
+    assert validated_game_prices(evening, **kwargs)
+
+    early_errors = rows.copy()
+    early_misses = recent & rows["Result"].eq("Over") & rows["Game Option ID"].ne("1")
+    early_errors.loc[early_misses, "Sim Prob"] = 0.25
+    assert not validated_game_prices(early_errors, **kwargs)
+    late_accurate = rows.loc[recent].copy()
+    late_accurate["Game Quote At"] += pd.Timedelta(hours=2)
+    late_accurate["Game Published At"] += pd.Timedelta(hours=2)
+    late_accurate["Commence"] += pd.Timedelta(hours=3)
+    late_accurate["Game Option ID"] = "later-" + late_accurate["Game Option ID"]
+    assert not validated_game_prices(
+        pd.concat([early_errors, late_accurate], ignore_index=True), **kwargs
+    )
+
+    stale = high_price.copy()
+    stale.loc[loser, "Game Quote At"] -= pd.Timedelta(hours=1)
+    assert validated_game_prices(stale, **kwargs)
+    assert not validated_game_prices(rows.assign(**{"Sim Prob": 0.5}), **kwargs)
+    weak_model = rows.copy()
+    weak_model.loc[weak_model["Result"].eq("Under"), "Win Prob"] = 0.70
+    assert not validated_game_prices(weak_model, **kwargs)
+
+    # The standalone model sees no chance of a half payout on a loss the blend almost voids.
+    half_ties = weak_model.assign(
+        **{"Game Tie": "half", "Game Model Push Prob": 0.0, "Game Sim Push Prob": 0.0}
+    )
+    half_ties.loc[half_ties["Result"].eq("Under"), "Push Prob"] = 0.99
+    assert not validated_game_prices(half_ties, **kwargs)
 
 
 def _settled(
@@ -81,6 +282,70 @@ def _stratum(table, league="NHL", kind="underdog_even", book_class="A", level="p
     ]
     assert len(row) == 1
     return row.iloc[0]
+
+
+def test_game_fit_uses_one_pregame_forecast_per_app_and_window():
+    rng = np.random.default_rng(62)
+    games = _settled(rng, 440, league="NBA", level="game", w_sim=0.5)
+    days = pd.to_datetime(games["Date"])
+    games = games.assign(
+        **{
+            "Game Window": "full",
+            "Game ID": games.index.astype(str),
+            "Game Market": "total",
+            "Game Outcome": "over",
+            "Game Tie": "push",
+            "Game Option ID": "unquoted-" + games.index.astype(str),
+            "Game Fair Prob": rng.uniform(0.35, 0.65, len(games)),
+            "Game Published At": days + pd.Timedelta(hours=2),
+            "Game Quote At": pd.NaT,
+            "Commence": days + pd.Timedelta(hours=4),
+            "Line": 207.5,
+            "Payout Over": 0.0,
+            "Payout Under": 0.0,
+        }
+    )
+    date_keys = games["Date"].unique()
+    scheduled = pd.Series(
+        pd.to_datetime(date_keys, utc=True) + pd.Timedelta(hours=3),
+        index=pd.MultiIndex.from_product([["NBA"], date_keys], names=["League", "Date"]),
+    )
+    baseline = pd.concat(
+        [
+            games,
+            games.assign(**{"Game Window": "1h"}),
+            games.assign(Platform="Sleeper"),
+            _settled(rng, len(games), league="NBA", w_sim=0.5),
+        ],
+        ignore_index=True,
+    )
+    revisions = []
+    for option, publication, quote in [
+        ("older", 1, 2.5),
+        ("late-board", 3, 3.5),
+        ("late-quote", 2.5, 3.5),
+    ]:
+        revisions.append(
+            games.assign(
+                **{
+                    "Game Option ID": option + "-" + games["Game ID"],
+                    "Game Fair Prob": 0.77,
+                    "Game Published At": days + pd.Timedelta(hours=publication),
+                    "Game Quote At": days + pd.Timedelta(hours=quote),
+                    "Payout Over": 1.3,
+                }
+            )
+        )
+    revisions[1]["Game ID"] = "late-only-" + revisions[1]["Game ID"]
+
+    expected = live_fit.fit(baseline, game_slate_starts=scheduled)
+    assert expected["n_legs"].tolist() == [len(games)] * 4
+    assert set(expected["kind"]) == {"underdog_even", "underdog_game", "sleeper_game"}
+    assert set(expected["level"]) == {"player", "game_full", "game_1h"}
+    with_revisions = pd.concat([*revisions, baseline], ignore_index=True)
+    pd.testing.assert_frame_equal(
+        live_fit.fit(with_revisions, game_slate_starts=scheduled), expected
+    )
 
 
 def test_fit_recovers_the_weights_that_made_the_outcomes():

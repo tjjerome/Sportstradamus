@@ -17,6 +17,7 @@ import requests
 
 from sportstradamus.collectors import weather_history
 from sportstradamus.helpers.io import LEAGUES_DIR, read_parquet_safe
+from sportstradamus.helpers.text import BOARD_TEAMS
 from sportstradamus.simulation import anchor, roster, weekly
 from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.failures import RefitRefused
@@ -280,7 +281,7 @@ def official_reports(seasons: list[int]) -> pd.DataFrame:
         report names without one, as it does one limited in practice and cleared to play.
     """
     reports = nflr.load_injuries(seasons).select(REPORT_COLUMNS).to_pandas()
-    return reports.assign(team=reports["team"].replace(usage.TEAM_CODES)).rename(
+    return reports.assign(team=reports["team"].replace(BOARD_TEAMS["NFL"])).rename(
         columns={"gsis_id": "player id", "report_status": "status"}
     )
 

@@ -381,6 +381,7 @@ def _snap_counts() -> pd.DataFrame:
 def _schedule(years) -> SimpleNamespace:
     schedule = pd.DataFrame(
         {
+            "season": THURSDAY.year,
             "game_id": ["thursday", "sunday"],
             "week": WEEK,
             "gameday": [str(THURSDAY), str(SUNDAY)],
@@ -409,7 +410,10 @@ def _stored_games(gamelog: pd.DataFrame) -> dict:
     return {row.team: (row.gameday, row.moneyline, row.totals) for row in gamelog.itertuples()}
 
 
-def test_new_rows_wait_out_a_run_without_the_schedule_then_take_their_own_gameday(monkeypatch):
+def test_new_rows_wait_out_a_run_without_the_schedule_then_take_their_own_gameday(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(nfl_module, "LEAGUES_DIR", tmp_path)
     written = {}
     monkeypatch.setattr(base, "archive", _LinePerDate())
     monkeypatch.setattr(

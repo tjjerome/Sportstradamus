@@ -32,10 +32,16 @@ from tqdm import tqdm
 
 from sportstradamus import clv, data, simulation
 from sportstradamus.blend.ev_stamp import price_curves
+from sportstradamus.blend.game_app_replay import captured_slate_starts
+from sportstradamus.blend.game_lines import forecasts
+from sportstradamus.blend.game_validation import game_replay_starts
 from sportstradamus.books import PLATFORMS, get_sleeper, get_ud
+from sportstradamus.books.game_quotes import attach_history_quotes
 from sportstradamus.collectors.injury_capture import capture_injuries
 from sportstradamus.collectors.lineup_capture import capture_lineups
+from sportstradamus.collectors.weather import nfl_kickoffs
 from sportstradamus.collectors.weather_capture import capture_weather
+from sportstradamus.game_lines import first_game_start
 from sportstradamus.helpers import (
     UNDERDOG_BOOST_BASELINE,
     LazyArchive,
@@ -47,6 +53,8 @@ from sportstradamus.helpers import (
 )
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.io import (
+    GAME_APP_REPLAY_DIR,
+    GAME_QUOTES_PATH,
     UNDERDOG_CAPTURE_DIR,
     read_history,
     trim_parlay_hist,
@@ -55,9 +63,10 @@ from sportstradamus.helpers.io import (
     write_ledger_pool,
 )
 from sportstradamus.helpers.stages import Stages
-from sportstradamus.history_schema import HISTORY_COLS, PREDICTION_KEY
+from sportstradamus.history_schema import HISTORY_COLS, HISTORY_RETENTION_DAYS, PREDICTION_KEY
 from sportstradamus.model.feature_log import prune_feature_log
 from sportstradamus.prediction.correlation import find_correlation
+from sportstradamus.prediction.game_replay_capture import capture_app_board
 from sportstradamus.prediction.line_movement import build_line_movement
 from sportstradamus.prediction.persist import (
     write_current_game_context,
@@ -67,6 +76,7 @@ from sportstradamus.prediction.persist import (
     write_current_offers,
     write_current_sim_games,
     write_current_sim_legs,
+    write_game_forecasts,
     write_line_movement,
 )
 from sportstradamus.prediction.scoring import score_platform
@@ -80,6 +90,7 @@ from sportstradamus.prediction.stories.details import build_offer_details
 from sportstradamus.prediction.stories.lead import attach_prominence
 from sportstradamus.prediction.stories.lineup import attach_lineup_columns
 from sportstradamus.spiderLogger import logger
+from sportstradamus.stats.game_scores import lineup_games
 from sportstradamus.stats.live import LIVE_LEAGUES, load_live
 
 pd.set_option("mode.chained_assignment", None)
@@ -90,7 +101,6 @@ os.environ["LINE_PROFILE"] = "0"
 # access. See LazyArchive docstring in helpers/archive.py.
 archive = LazyArchive()
 
-_HISTORY_RETENTION_DAYS = 365
 # What a bettor needs to read the board and place an entry before the game locks.
 _BET_MARGIN = pd.Timedelta(minutes=5)
 
@@ -295,7 +305,7 @@ def main(progress, contest_variant, log_level):
         # Before either search: each app's entries are priced off curves drawn over both apps'
         # lines. The searches do not need this stage: price_curves raises before it changes a
         # record, so a failure leaves each offer the price its own stamp gave it.
-        stages.run("fit curves", price_curves, records, scored_at)
+        stages.run("fit curves", price_curves, records, scored_at, stats=stats)
 
     all_offers: list[pd.DataFrame] = []
     parlay_df = pd.DataFrame()
@@ -310,6 +320,7 @@ def main(progress, contest_variant, log_level):
             stats,
             platform,
             contest_variant,
+            scored_at,
             needs=[f"score {platform}"],
         )
         # Merged only from a search that finished, so a raise mid-search cannot leave this
@@ -349,6 +360,15 @@ def main(progress, contest_variant, log_level):
             snapshot_offers,
             needs=["archive write", "publish"],
         )
+        slate_starts = stages.run(
+            "game replay board",
+            _record_game_replay,
+            snapshot_offers,
+            stats,
+            scored_at,
+            published_at,
+            needs=["publish"],
+        )
         stages.run(
             "history",
             _record_history,
@@ -356,6 +376,7 @@ def main(progress, contest_variant, log_level):
             snapshot_offers,
             scored_at,
             published_at,
+            slate_starts=slate_starts,
             needs=["publish"],
         )
         stages.run("ledger pool", write_ledger_pool, records)
@@ -370,8 +391,44 @@ def _capture(stats: dict, scored_at: pd.Timestamp) -> None:
     capture_injuries(scored_at)
 
 
+def _record_game_replay(
+    offers: pd.DataFrame, stats: dict, scored_at: pd.Timestamp, published_at: pd.Timestamp
+) -> pd.Series | None:
+    if "Game Market" not in offers or not offers["Game Market"].notna().any():
+        return None
+    dates = []
+    for league, league_stats in stats.items():
+        if league == "NFL":
+            slate = league_stats.schedule
+            dates.extend(
+                (league, str(day)[:10], start)
+                for day, start in zip(slate["gameday"], nfl_kickoffs(slate), strict=True)
+            )
+        else:
+            dates.extend(
+                (league, day, start)
+                for (day, _, _), fixtures in lineup_games(league_stats).items()
+                for _, start in fixtures
+            )
+    if not dates:
+        return None
+    official = first_game_start(pd.DataFrame(dates, columns=["League", "Date", "Commence"]))
+    starts = game_replay_starts(offers, official).reindex(official.index)
+    eligible = official.notna() & starts.ge(pd.to_datetime(published_at + _BET_MARGIN, utc=True))
+    capture_app_board(
+        offers,
+        scored_at,
+        published_at,
+        starts[eligible],
+        UNDERDOG_CAPTURE_DIR,
+        GAME_APP_REPLAY_DIR,
+        shared_starts=starts.groupby(level="Date").min(),
+    )
+    return starts
+
+
 def _build_entries(
-    priced: list[dict], stats: dict, platform: str, contest_variant: str
+    priced: list[dict], stats: dict, platform: str, contest_variant: str, scored_at: pd.Timestamp
 ) -> tuple[pd.DataFrame, pd.DataFrame, list[dict], list]:
     """One platform's entries off its priced records: its offers, parlays, corr slices, stories."""
     corr, stories = [], []
@@ -382,6 +439,7 @@ def _build_entries(
         contest_variant=contest_variant,
         corr_sink=corr,
         story_sink=stories,
+        scored_at=scored_at,
     )
     offers = _name_markets(offers, platform)
     if platform == "Underdog":
@@ -392,7 +450,8 @@ def _build_entries(
         # multiplier, so divide the baseline back out here. Matches what the
         # user sees on Underdog (1.00 = no promo, 1.05 = 5% promo). Sleeper's
         # Boost is already its raw multiplier.
-        offers["Boost"] = offers["Boost"] / UNDERDOG_BOOST_BASELINE
+        players = offers["Market Level"].eq("player")
+        offers.loc[players, "Boost"] = offers.loc[players, "Boost"] / UNDERDOG_BOOST_BASELINE
     offers["Platform"] = platform
     return offers, parlays, corr, stories
 
@@ -439,6 +498,8 @@ def _publish(
     # The legs go first, so the board never points at a leg file older than its curves.
     write_current_sim_legs(simulation.legs(scored_at), snapshot_offers)
     write_current_sim_games(simulation.games(scored_at))
+    simulation.record_scores(scored_at)
+    write_game_forecasts(forecasts(scored_at))
     write_current_offers(
         snapshot_offers,
         parlay_df,
@@ -454,10 +515,16 @@ def _publish(
     published_at = pd.Timestamp.now("UTC").tz_localize(None)
 
     if not parlay_df.empty:
-        upsert_parlay_hist(parlay_df, dedup_subset=["Model EV", "Market EV"])
+        tracked = (
+            parlay_df.loc[~parlay_df["Entry Type"].eq("Combo")]
+            if "Entry Type" in parlay_df
+            else parlay_df
+        )
+        if not tracked.empty:
+            upsert_parlay_hist(tracked, dedup_subset=["Model EV", "Market EV"])
     # Outside the empty check: a stretch of slates that build no parlays must not
     # stop retention, or the history grows past the window unnoticed.
-    trim_parlay_hist(_HISTORY_RETENTION_DAYS)
+    trim_parlay_hist(HISTORY_RETENTION_DAYS)
     return snapshot_offers, published_at
 
 
@@ -503,6 +570,8 @@ def _record_history(
     snapshot_offers: pd.DataFrame,
     scored_at: pd.Timestamp,
     published_at: pd.Timestamp,
+    *,
+    slate_starts: pd.Series | None = None,
 ) -> None:
     logger.info("Checking historical predictions")
 
@@ -538,18 +607,32 @@ def _record_history(
         all_df["Payout Under"] = all_df["Boost_Under"]
         all_df["Scored At"] = scored_at
         all_df["First Scored At"] = scored_at
-        new_df = all_df[HISTORY_COLS].copy() if not all_df.empty else pd.DataFrame()
+        if "Game Market" in all_df:
+            all_df["Game Published At"] = pd.Series(published_at, index=all_df.index).where(
+                all_df["Game Market"].notna()
+            )
+        new_df = all_df.reindex(columns=HISTORY_COLS)
     else:
         new_df = pd.DataFrame()
 
-    history = _upsert_history(history, _recordable(history, new_df, published_at))
+    games = history.loc[history.reindex(columns=["Game Market"])["Game Market"].notna()]
+    if not games.empty:
+        today = simulation.game_day(pd.to_datetime(published_at, utc=True).tz_localize(None))
+        captured = captured_slate_starts(
+            GAME_APP_REPLAY_DIR, games["League"].unique(), today + pd.Timedelta(days=1)
+        )
+        slate_starts = game_replay_starts(games, pd.concat([slate_starts, captured]))
+    history = attach_history_quotes(history, GAME_QUOTES_PATH, slate_starts=slate_starts)
+    history = _upsert_history(
+        history, _recordable(history, new_df, published_at), slate_starts=slate_starts
+    )
 
     if "Actual" not in history.columns:
         history["Actual"] = np.nan
 
     gameDates = pd.to_datetime(history.Date).dt.date
     history = history.loc[
-        (datetime.datetime.today().date() - datetime.timedelta(days=_HISTORY_RETENTION_DAYS))
+        (datetime.datetime.today().date() - datetime.timedelta(days=HISTORY_RETENTION_DAYS))
         <= gameDates
     ]
     write_history(history)
@@ -573,11 +656,19 @@ def _recordable(
     cols = ["Commence", "Team", *PREDICTION_KEY]
     stored = history.loc[history["Date"].isin(new_df["Date"]), cols]
     kickoff = clv.known_commence_times(pd.concat([stored, new_df[cols]], ignore_index=True))
-    too_late = kickoff.iloc[len(stored) :] < published_at + _BET_MARGIN
+    kickoff = kickoff.iloc[len(stored) :].set_axis(new_df.index)
+    if "Game Market" in new_df:
+        game = new_df["Game Market"].notna()
+        kickoff.loc[game] = pd.to_datetime(new_df.loc[game, "Commence"], utc=True).dt.tz_localize(
+            None
+        )
+    too_late = kickoff < published_at + _BET_MARGIN
     return new_df[~too_late.to_numpy()]
 
 
-def _upsert_history(history: pd.DataFrame, new_df: pd.DataFrame) -> pd.DataFrame:
+def _upsert_history(
+    history: pd.DataFrame, new_df: pd.DataFrame, *, slate_starts: pd.Series | None = None
+) -> pd.DataFrame:
     """Upsert freshly scored offer rows into ``history``, deduped by (key, Line, Platform).
 
     A naive ``drop_duplicates(keep="last")`` on the concat would let a fresh
@@ -600,6 +691,26 @@ def _upsert_history(history: pd.DataFrame, new_df: pd.DataFrame) -> pd.DataFrame
 
     key = [*PREDICTION_KEY, "Line", "Platform"]
     combined = pd.concat([history, new_df], ignore_index=True)
+    combined["_pre_slate"] = False
+    if "Game Market" in combined:
+        games = combined["Game Market"].notna()
+        combined["_game_key"] = combined["Game ID"].where(games)
+        combined["_game_option"] = combined["Game Option ID"].where(games)
+        key += ["_game_key", "_game_option"]
+        board = combined.loc[games]
+        starts = game_replay_starts(board, slate_starts).reindex(
+            pd.MultiIndex.from_frame(board[["League", "Date"]])
+        )
+        quote_at = pd.to_datetime(board["Game Quote At"], utc=True)
+        publish_at = pd.to_datetime(board["Game Published At"], utc=True)
+        # Preserve pre-slate forecasts for the fit. A later preview could have replaced the
+        # row's fair probability, so both the forecast and any attached quote must qualify.
+        quoted_before_start = quote_at.lt(starts.array)
+        combined.loc[games, "_pre_slate"] = publish_at.lt(starts.array) & (
+            quote_at.isna() | quoted_before_start
+        )
+    quote = combined["Game Quote At"].notna() if "Game Quote At" in combined else False
+    combined["_game_quote"] = quote
     # Stored rows precede this run's, so a key's first row is its stored one: a re-score keeps
     # the stored stamp (NaN where that row predates the column); only a new key takes this run's.
     combined["First Scored At"] = combined.groupby(key, dropna=False)["First Scored At"].transform(
@@ -607,9 +718,12 @@ def _upsert_history(history: pd.DataFrame, new_df: pd.DataFrame) -> pd.DataFrame
     )
     combined["_closed"] = combined["Close Market Prob"].notna()
     return (
-        combined.sort_values("_closed", kind="stable")
+        combined.sort_values(["_closed", "_pre_slate", "_game_quote"], kind="stable")
         .drop_duplicates(subset=key, keep="last")
-        .drop(columns="_closed")
+        .drop(
+            columns=["_closed", "_pre_slate", "_game_quote", "_game_key", "_game_option"],
+            errors="ignore",
+        )
     )
 
 

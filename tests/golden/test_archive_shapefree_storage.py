@@ -86,6 +86,31 @@ def _shape(league, market):
     return dist, stat_cv[league].get(market, 1), book_gate(league, market, dist)
 
 
+def test_game_ladders_match_kickoff_and_exact_settlement(archive) -> None:
+    day = "2026-07-01"
+    early = f"{day}T17:00:00Z"
+    late = f"{day}T21:00:00Z"
+    before = datetime.datetime(2026, 7, 1, 16)
+    after = datetime.datetime(2026, 7, 1, 18)
+    market = ("MLB", "spread", "full", "home", "push", day, "NYY", "BOS")
+    for start, rungs, stamp in (
+        (early, [(-1.5, 0.48), (-1.0, 0.53)], before),
+        (early, [(-1.5, 0.90)], after),
+        (late, [(-1.5, 0.61)], after),
+    ):
+        archive.add_game_ladder(*market, start, "book", rungs, stamp)
+    archive.write()
+
+    matched = archive.get_game_rungs(*market, f"{day}T17:05:00Z", at=after)
+    assert matched["p_over"].tolist() == [0.48, 0.53]
+    matched = archive.get_game_rungs(*market, late, at=after)
+    assert matched["p_over"].tolist() == [0.61]
+    binary = archive.get_game_rungs(
+        "MLB", "spread", "full", "home", "loss", day, "NYY", "BOS", early
+    )
+    assert binary["line"].tolist() == [-1.5]
+
+
 def test_training_quote_batch_matches_scalar_rows_and_lines(archive):
     later = _TS + datetime.timedelta(hours=1)
     archive._connection.execute(

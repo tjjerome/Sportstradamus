@@ -11,7 +11,8 @@ from tqdm import tqdm
 from sportstradamus.helpers import cell_market, no_vig_odds, sleeper_payouts, stat_map
 from sportstradamus.leg_schema import build_leg
 from sportstradamus.prediction import team_legs
-from sportstradamus.prediction.joint import parlay_payout_prob, psd_or_none
+from sportstradamus.prediction.joint import pair_joint, parlay_payout_prob, psd_or_none
+from sportstradamus.prediction.mixed_entries import all_hit_probability
 from sportstradamus.prediction.payouts import (
     PAYOUT_CLIP_HI,
     PAYOUT_CLIP_LO,
@@ -87,7 +88,7 @@ _KEPT_PER_SIZE: int = 3
 def _expand_candidates(candidates, leg_indices, clashes, EV, target_size, k):
     next_candidates = []
     for parlay in candidates:
-        last_idx = parlay[-1]
+        last_idx = parlay[-1] if parlay[-1] in leg_indices else -1
         for new_leg in leg_indices:
             if new_leg <= last_idx or not clashes[new_leg].isdisjoint(parlay):
                 continue
@@ -249,6 +250,74 @@ def _parlay_row(
     }
 
 
+def mixed_entry_candidates(g: GameArrays, bet_df: dict, info: dict, max_size: int) -> list[dict]:
+    """Enumerate structurally eligible mixed entries without assuming a payout."""
+    lines = [i for i, leg in bet_df.items() if team_legs.pair_market(leg)]
+    if not lines:
+        return []
+    players = sorted(i for i, leg in bet_df.items() if not team_legs.is_line(leg))
+    if len(players) < 2:
+        return []
+    win = g.p_fit * (1 - g.p_push)
+    pair_strength = pair_joint(np.clip(win, 1e-6, 1 - 1e-6), g.C)
+    clashes = {
+        i: {
+            j
+            for j in bet_df
+            if i != j and (g.M[i, j] == 0 or team_legs.same_subject(bet_df[i], bet_df[j]))
+        }
+        for i in players
+    }
+    mapped = leg_market_map(info["League"], info["Platform"])
+    candidates = [(i,) for i in lines]
+    output = []
+    for size in range(2, max_size + 1):
+        candidates = _expand_candidates(
+            candidates, players, clashes, pair_strength, size, _BEAM_WIDTH
+        )
+        if size >= 3:
+            output.extend(_mixed_rows(candidates, g, bet_df, info, mapped, win))
+    return output
+
+
+def _mixed_rows(candidates, g, bet_df, info, mapped, win):
+    priced = []
+    for indexes in candidates:
+        legs = [bet_df[i] for i in indexes]
+        if not team_legs.lines_allowed(legs, info["Platform"]):
+            continue
+        sig = psd_or_none(g.C[np.ix_(indexes, indexes)])
+        joint = all_hit_probability(win[np.asarray(indexes)], sig)
+        if joint <= 0:
+            continue
+        priced.append((joint, legs))
+        if len(priced) == _EXACT_PRICED_PER_SIZE:
+            break
+
+    rows = []
+    for joint, legs in sorted(priced, key=itemgetter(0), reverse=True)[:_KEPT_PER_SIZE]:
+        rows.append(
+            info
+            | {
+                "Entry Type": "Combo",
+                "Joint Prob": joint,
+                "Break-even Payout": 1 / joint,
+                "Bet Size": len(legs),
+                "legs": [
+                    build_leg(
+                        {
+                            **leg,
+                            "Platform": info["Platform"],
+                            "Stat": resolve_leg_stat(leg["Market"], mapped),
+                        }
+                    )
+                    for leg in legs
+                ],
+            }
+        )
+    return rows
+
+
 def beam_search_parlays(
     idx,
     g,
@@ -297,7 +366,7 @@ def beam_search_parlays(
         model's own chances, a line's its fitted one.
     """
     max_bet_size = len(payouts) + 1
-    leg_indices = sorted(idx.index.to_numpy())
+    leg_indices = sorted(i for i in idx.index.to_numpy() if not team_legs.pair_market(bet_df[i]))
     clashes = {
         i: {j for j in leg_indices if j != i and team_legs.same_subject(bet_df[i], bet_df[j])}
         for i in leg_indices

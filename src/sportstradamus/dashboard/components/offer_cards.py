@@ -47,6 +47,16 @@ def render_offer_cards(
         st.rerun()
 
 
+def _price_text(row: pd.Series) -> str:
+    chance = f"Win `{row['Fit Prob']:.0%}`" if pd.notna(row["Fit Prob"]) else ""
+    edge = f"EV `{row['EV']:.2f}`" if pd.notna(row["EV"]) else "No EV"
+    projection = f"Proj `{columns.number_text(row['Fit Median'], '.2f')}`"
+    if pd.notna(row.get("Game Market")):
+        gap = row.get("App gap")
+        projection = f"App gap `{gap:+.1%}`" if pd.notna(gap) else ""
+    return " · ".join(part for part in (chance, edge, projection) if part)
+
+
 def _render_card(idx, row: pd.Series, add_leg: Callable[[Mapping], None]) -> None:
     heading = f"**{offer_subject(row)}**"
     # A line's label already names its side, its line and its market; its stored line beside
@@ -55,9 +65,6 @@ def _render_card(idx, row: pd.Series, add_leg: Callable[[Mapping], None]) -> Non
         arrow = "▲ " if str(row.get("Bet", "")).lower().startswith("o") else "▼ "
         market = row.get("Market Display") or row.get("Market", "")
         heading += f" · {market} {arrow}`{row['Line']:.10g}`"
-    fitted = (
-        "No EV" if pd.isna(row["EV"]) else f"Win `{row['Fit Prob']:.0%}` · EV `{row['EV']:.2f}`"
-    )
     # A 78px sparkline is unreadable at 390px, so the phone reads the posted line's move as
     # text instead — and reads nothing when that line held, which on a same-day board is
     # most of it.
@@ -65,10 +72,7 @@ def _render_card(idx, row: pd.Series, add_leg: Callable[[Mapping], None]) -> Non
     moved = f"  \n{move_text}" if move_text else ""
     with st.container(border=True):
         st.markdown(
-            f"{heading}  \n"
-            f"{fitted} · Proj `{columns.number_text(row['Fit Median'], '.2f')}` · "
-            f"{row.get('Platform', '')} · "
-            f"{row.get('League', '')}{moved}"
+            f"{heading}  \n{_price_text(row)} · {row.get('Platform', '')} · {row.get('League', '')}{moved}"
         )
         detail_col, add_col = st.columns(2)
         if detail_col.button("Detail", key=f"offer_card_detail_{idx}"):

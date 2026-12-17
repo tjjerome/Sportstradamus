@@ -480,8 +480,13 @@ def fetch_upcoming_games(
         if day not in window or not (home and away):
             continue
         home, away = ABBR_MAP.get(home, home), ABBR_MAP.get(away, away)
-        games_by_date[home, day] = {"Opponent": away, "Home": True}
-        games_by_date[away, day] = {"Opponent": home, "Home": False}
+        identity = (
+            {"Game ID": game["gameId"], "Commence": game["gameDateTimeUTC"]}
+            if "gameId" in game
+            else {}
+        )
+        games_by_date[home, day] = {"Opponent": away, "Home": True, **identity}
+        games_by_date[away, day] = {"Opponent": home, "Home": False, **identity}
         upcoming_games.setdefault(home, games_by_date[home, day])
         upcoming_games.setdefault(away, games_by_date[away, day])
     return upcoming_games, games_by_date

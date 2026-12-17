@@ -263,11 +263,12 @@ Every scar renders a real panel with "coming" microcopy, feature-detects its dat
 the ambient-image slots (owner-sourced files, [art_assets.md](art_assets.md)), the ticket
 card's player headshots (§6), and the rail's pairing rules (§4).
 
-1. Game lines ([handoffs/three-pillars.md](handoffs/three-pillars.md) §6.9): the Board's
-   "◈ Game lines — coming" (Markets on Teams) and "◈ Team stars — coming" under the
-   constellation flip when line rows exist. The Games page's game-lines panel and the deep
-   dive's "◈ Game simulation — coming" are filled for a simulated league's games from
-   `current_sim_games` (the NFL's); another league's wear the scar until its engine serves.
+1. Game lines ([handoffs/three-pillars.md](handoffs/three-pillars.md) §6.9) have a Board
+   lens including unquoted selections. Games and offer details read fitted scores from
+   `current_game_forecasts`. NFL and NBA include the first half. Other leagues show the
+   full game with a simulation placeholder until their engine serves. Games accepts app
+   previews and the slip shows the joint chance and break-even payout before a quote.
+   Model Lab Diagnostics reads the nightly model and simulation replay.
 2. Team marks — skipped by the owner, colours only ([art_assets.md](art_assets.md)).
 3. Optional free-LLM prose rewriter seam — documented only; templates are the contract.
 4. Ladders views (§5b) — flip on the ladder snapshot artifact (dfs-products stage 3).

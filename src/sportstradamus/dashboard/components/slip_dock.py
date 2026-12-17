@@ -18,22 +18,22 @@ from decimal import Decimal
 
 import streamlit as st
 
+from sportstradamus.dashboard.components.mixed_quote import active_mixed_quote, render_mixed_quote
 from sportstradamus.dashboard.components.pair_note import render_pair_note
-from sportstradamus.dashboard.components.slip_builder import slip_shrinkage
+from sportstradamus.dashboard.components.slip_builder import render_lock_in, slip_shrinkage
 from sportstradamus.dashboard.components.slip_readout import ev_text, rail_lines
 from sportstradamus.dashboard.components.slip_state import (
     _BANKROLL,
     _LEGS,
     _PLATFORM,
     bankroll_input,
-    clear_slip,
-    lock_in,
     remove_leg,
 )
 from sportstradamus.dashboard.data import load_game_ctxs, load_pair_modifiers
 from sportstradamus.dashboard.slip_engine import SlipScore, score_slip
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction.stories.legs import validate_parlay_legs
+from sportstradamus.prediction.team_legs import is_line
 
 _OPEN = "slip_dock_open"
 
@@ -97,6 +97,7 @@ def _price(legs: Sequence[dict]) -> SlipScore | None:
         platform=st.session_state[_PLATFORM],
         bankroll=Decimal(str(st.session_state[_BANKROLL])),
         shrinkage=slip_shrinkage(legs),
+        mixed_quote=active_mixed_quote(legs, st.session_state[_PLATFORM]),
     )
 
 
@@ -105,6 +106,8 @@ def _summary(legs: Sequence[dict], score: SlipScore | None) -> str:
         return f"{len(legs)} leg · add another to price"
     if score.banned:
         return f"{len(legs)} legs · won't pair · $0"
+    if score.play_type == "Combo" and score.ev is None and score.joint_p is not None:
+        return f"{len(legs)} legs · joint {score.joint_p:.1%}"
     prefix = "" if score.ev is not None else "not priced · "
     return f"{len(legs)} legs · {prefix}{ev_text(score.ev, score.model_ev)} · ${score.stake}"
 
@@ -124,17 +127,14 @@ def _render_sheet(legs: Sequence[dict], score: SlipScore | None) -> None:
     if score is None:
         st.caption("Select at least two legs to price the slip.")
         return
-    valid, reason = validate_parlay_legs(legs)
+    platform = st.session_state[_PLATFORM]
+    valid, reason = validate_parlay_legs(legs, platform=platform)
     if not valid:
         st.warning(reason)
+    elif any(map(is_line, legs)):
+        render_mixed_quote(legs, platform, key="slip_dock")
+        score = _price(legs)
     render_pair_note(score, legs, st.session_state[_PLATFORM])
     for line in rail_lines(score, legs):
         st.caption(line)
-    lock_col, clear_col = st.columns(2)
-    if lock_col.button(
-        "Lock it in!", key="slip_dock_lock", type="primary", disabled=not valid or score.banned
-    ):
-        lock_in(score, "", slip_shrinkage(legs))
-    if clear_col.button("Clear", key="slip_dock_clear"):
-        clear_slip()
-        st.rerun()
+    render_lock_in(score, "", slip_shrinkage(legs), "slip_dock", can_lock=valid and score.lockable)

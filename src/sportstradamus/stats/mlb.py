@@ -299,6 +299,8 @@ def _build_mlb_upcoming_games(mlb_games, mlb_teams, today):
                 "game type": game["game_type"],
                 "Game ID": str(game["game_id"]),
             }
+            if start := game.get("game_datetime"):
+                away_entry["Commence"] = home_entry["Commence"] = start
             suffix = "" if game["game_num"] == 1 else str(game["game_num"])
             for team, entry in ((awayTeam + suffix, away_entry), (homeTeam + suffix, home_entry)):
                 mlb_upcoming_games_by_date[team, game["game_date"]] = entry

@@ -147,6 +147,29 @@ and how a failure surfaces.
 `scripts/sync_from_prod.sh` carries the directories down with the rest of
 `data/runtime` (update mode, nothing to add).
 
+Game-line quotes in the board come from order previews captured from the apps.
+A fresh preview can sit beside the fair price from the public Underdog lobby.
+The archive keeps sportsbook game ladders from `confer` and `vigil`. After reserving
+credits for props, `confer` adds early markets and then alternate ladders to
+existing requests as the slot budget allows. `vigil`
+also reads the alternate full-game ladders and the first-window markets of
+leagues with a simulation engine on its existing closing pass.
+
+The dashboard's verified-price entry writes `data/runtime/game_line_quotes.json`
+through `books.game_quotes.write_game_quote`. The writer takes the exact app
+selection and fixture IDs, teams, window, market, side, equality rule, start,
+and threshold. Enter the all-in purchase cost, including fees, and the gross
+winning payout for the same number of contracts. A preview expires after
+15 minutes or at game start, whichever comes first. For replay, the history jobs
+keep previews from before the league slate's first game with the exact selection
+and forecast available at that time. A new preview after the slate starts cannot
+replace an earlier replay price. Sleeper's public schedule links to active Team
+Picks for full-game moneylines and half-point spreads and totals. The public
+bid and ask provide a midpoint. The mobile order preview supplies the verified
+price. Confirm mixed-entry eligibility and payout in the app.
+[Underdog Prediction Picks](https://help.underdogsports.com/en/articles/14127507-what-are-prediction-picks)
+[Sleeper Team Picks](https://support.sleeper.com/en/articles/13557313-entering-sleeper-team-picks)
+
 Couplings to keep in sync:
 
 - The number of `confer` slots must match `broad_slots_per_day` in
@@ -218,8 +241,8 @@ that needs it one of five ways:
 | Files | Made by | Kept in step by |
 |---|---|---|
 | The odds archive; `data/runtime/` (captures, history); under `player_data/` and `team_data/` the Fantasy Points (NFL) and Cleaning the Glass (NBA) snapshots and the NBA roster seed, which prod's `reflect` fetches, and the NBA absence lists `prophecize` refreshes | prod | `scripts/sync_from_prod.sh` (the archive merged, the rest added or refreshed, never deleted) |
-| `data/models/`; `book_weights.json`, `stat_calibration.json`; `training/model_stats.{parquet,csv}`; `training/feature_importances.csv`, which the board's detail reads; each league's `corr_market_summary.parquet`, `corr_metadata.json` and `corr_pairs.json`; MLB's two Savant comp tables and the Savant snapshots (`savant fetch`) | dev's `meditate` | `scripts/sync_to_prod.sh`, header for the detail: a full sync sends all of it, `--league` one league's share, leaving `feature_importances.csv` to the next full sync |
-| Gamelogs, `game_starts.parquet`, `pair_links.parquet`, the NBA and WNBA season tables, the NFL period store, the NBA play-by-play store, `sim_tables.json`, `weather_history.parquet` | each box | the box's own update, refit or history pull, from the same league APIs and forecast archive |
+| `data/models/`; `book_weights.json`, `stat_calibration.json`; `training/model_stats.{parquet,csv}`; `training/feature_importances.csv`, which the board's detail reads; each league's `corr_market_summary.parquet`, `corr_metadata.json`, `corr_pairs.json` and `sim_tables.json`; MLB's two Savant comp tables and the Savant snapshots (`savant fetch`) | dev's `meditate` | `scripts/sync_to_prod.sh`, header for the detail: a full sync sends all of it, `--league` one league's share, leaving `feature_importances.csv` to the next full sync |
+| League histories including gamelogs, rosters, starts, pairs, season tables, period and play-by-play stores, NFL schedule, drive efficiency and weather | both boxes | `scripts/sync_from_prod.sh` pulls histories in update mode so newer dev backfills survive |
 | Test sets, `data/models/prior/`, the training matrices (`data/training_data/`), `feature_correlations.csv`, the injury history | dev | nothing: prod reads none of them |
 | `data/config/` (`stat_meta.json`, `feature_filter.json`, `book_decode.json`, …), bar the gitignored files above | the owner | git: prod pulls `devel` before each job |
 
@@ -259,10 +282,16 @@ Three fitted tables refit inside the recurring jobs, with no step of their own:
   weather history, up to date and writes `data/leagues/{league}/sim_tables.json`. The NFL's
   takes about three minutes on the dev box and the NBA's under two, most of each the pilot
   games its home edge, book weight and spreads are read off ([simulation.md](simulation.md)
-  §8.5). Each box fits its own: no sync carries the file ([simulation.md](simulation.md) §6,
-  §9).
+  §8.5). Both sync modes send the weekly table. A due refit in `reflect` can still
+  rebuild a missing or outdated table.
+- **Game lines** use the same whole-league pass. The game score fit writes under
+  `data/models/` for each league. The NFL engine refreshes drive summaries before the score fit, and both sync modes send those summaries. After the engine refit, the simulation fit reads
+  halftime and final scores, paired sportsbook quotes and the pre-calibration means
+  that `prophecize` records in `data/runtime/sim_scores.parquet`. The runtime pull
+  includes the public pregame boards and their forecast timestamps. Both full and
+  league-scoped sends include the `<LEAGUE>_game*` models and calibration history.
 
-The first two have a committed file under `data/config/` of the same name as their first
+The consensus and pair fits have a committed file under `data/config/` of the same name as their first
 table (`book_consensus.json`, `pair_correlation.json`): a box reads it until its own
 job-written file exists, so a league's first pair table ships by commit and every refit
 after it by the sync. The simulation has none: a box without a table logs a warning on each
@@ -277,7 +306,7 @@ request a game the store lacks, about 20 seconds a night for both leagues (0.75 
 game, stats.nba.com's spacing; 0.5 s an NHL game). A box's first run would fetch every game
 since 2025-10-01, about 35 minutes, so a run starts no new game after five minutes and the
 backfill spreads over its first week of nights, newest games first. `--skip-update` skips it.
-Each box that runs it keeps its own store; no sync carries it. `meditate` makes the same pull
+The league history sync includes this store. `meditate` also fills missing games
 after each league's gamelog update, since its pair refit reads the NHL's store and the dev box
 runs no `reflect`. The NBA's request also fills the simulation's play-by-play store
 ([simulation.md](simulation.md) §11), so a game either store lacks is fetched: a box whose

@@ -120,7 +120,10 @@ def last_scored_lines(history: pd.DataFrame) -> pd.Series:
     # tail_scorecard's replayed test rows were never scored live and carry no stamp column.
     if "Scored At" not in history.columns:
         return pd.Series(True, index=history.index)
-    last_scored = history.groupby(_PROP_KEY)["Scored At"].transform("max")
+    keys = [history[key] for key in _PROP_KEY]
+    if "Game Market" in history:
+        keys.append(history["Game ID"].where(history["Game Market"].notna(), "").fillna(""))
+    last_scored = history.groupby(keys)["Scored At"].transform("max")
     return (
         (pd.to_datetime(history["Date"]) < COUNT_ONCE_FROM)
         | history["Scored At"].eq(last_scored)
@@ -128,7 +131,7 @@ def last_scored_lines(history: pd.DataFrame) -> pd.Series:
     )
 
 
-def settled_offers(history: pd.DataFrame) -> pd.DataFrame:
+def settled_offers(history: pd.DataFrame, *, for_game_validation: bool = False) -> pd.DataFrame:
     """One row per settled offer the platform posted, priced at its platform payout.
 
     Keeps rows settled Over/Under with a chosen side and ``Win Prob`` on a posted side
@@ -148,28 +151,52 @@ def settled_offers(history: pd.DataFrame) -> pd.DataFrame:
         history: Flat prediction history (``history_schema.HISTORY_COLS``), ``Actual``
             filled by reflect. A frame already carrying ``Result`` (the dashboard's
             ``get_filtered_history``) is used as it stands: annotating is a row-wise apply.
+        for_game_validation: Keep pending game options so slate timing and edge selection
+            use the pregame board. Grade settled refunds and half-payments at their payouts.
     """
     if history.empty:
         return history.assign(
             **{col: pd.Series(dtype=dtype) for col, dtype in _PRICED_DTYPES.items()}
         )
     settled = history if "Result" in history.columns else annotate_offer_outcomes(history)
+    games = settled["Game Market"].notna() if "Game Market" in settled else False
+    keep_result = settled["Result"].isin(("Over", "Under"))
+    posted = last_scored_lines(settled)
+    if for_game_validation:
+        keep_result |= games
+        if "Game Quote At" in settled:
+            posted |= games & settled["Game Quote At"].notna()
     keep = (
-        settled["Result"].isin(("Over", "Under"))
+        keep_result
         & settled["Bet"].notna()
-        & settled["Win Prob"].notna()
-        & (settled["Boost"] > 0)
-        & last_scored_lines(settled)
+        & (((settled["Boost"] > 0) & settled["Win Prob"].notna()) | games)
+        & posted
     )
-    offers = settled[keep].drop_duplicates(subset=_OFFER_KEY)
+    if "Game Market" in settled:
+        player_rows = settled[keep & ~games].drop_duplicates(subset=_OFFER_KEY)
+        game_rows = settled[keep & games].drop_duplicates(
+            subset=[*_OFFER_KEY, "Game ID", "Game Option ID"]
+        )
+        offers = pd.concat([player_rows, game_rows])
+    else:
+        offers = settled[keep].drop_duplicates(subset=_OFFER_KEY)
     payout = platform_payout(offers["Boost"], offers["Platform"])
+    if "Game Market" in offers:
+        market_payout = offers["Boost"].where(offers["Boost"] > 0)
+        payout = payout.where(offers["Game Market"].isna(), market_payout)
     # Derived, not annotate's Hit: that column is absent when no row resolved.
     hit = offers["Bet"] == offers["Result"]
+    gross = hit * payout
+    if for_game_validation:
+        gross = gross.where(offers["Result"].isin(("Over", "Under", "Push")))
+        if "Game Result" in offers:
+            gross = gross.mask(offers["Game Result"].eq("push"), 1.0)
+            gross = gross.mask(offers["Game Result"].eq("half"), payout / 2)
     return offers.assign(
         Payout=payout,
         Breakeven=1 / payout,
         Hit=hit,
-        Unit=hit * payout - 1,
+        Unit=gross - 1,
         Recommended=recommended(offers["Win Prob"], payout),
         Quote=np.select(
             [

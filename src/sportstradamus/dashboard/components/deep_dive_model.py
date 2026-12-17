@@ -10,7 +10,7 @@ player-market and the player-market's leg in the ``current_sim_legs`` sidecar; t
 the curve again from them, its chance in each bin as bars split at the offer's line, and prints
 the board's own Win % and Projection under it.
 
-A team, matchup or game line has no fit distribution. Its dialog draws, the same way, the line
+A game selection draws its fitted score distribution. Other lines draw their distribution
 over its game's simulated scores from the ``current_sim_games`` snapshot
 (``render_line_simulation``), or the "coming" scar where the snapshot cannot give it.
 """
@@ -24,6 +24,7 @@ from sportstradamus.blend import fit_curve
 from sportstradamus.dashboard.components.deep_dive_charts import SIDE_COLOR, app_line_rule, side
 from sportstradamus.dashboard.components.scars import coming_scar
 from sportstradamus.dashboard.theme import GRAY
+from sportstradamus.game_lines import WINDOW_PREFIX
 from sportstradamus.helpers import market_display_name
 from sportstradamus.leg_schema import line_teams
 
@@ -146,15 +147,48 @@ def render_line_simulation(row: pd.Series, game: pd.Series | None) -> None:
         line, bet, title = -sign * line, "Over", f"{backed} margin"
     elif kind == "Team":
         kind = "Home" if row["Team"] == game["Home"] else "Away"
-    values = sign * game[f"{segment}{kind} Values"]
-    centers = np.arange(values.min(), values.max() + 1.0)
-    chance = np.zeros(len(centers))
-    chance[(values - values.min()).astype(int)] = game[f"{segment}{kind} Mass"]
-    # A Curve for its bins, chances and mean: its median takes a stat that stops at 0, which a
-    # margin does not.
-    curve = fit_curve.Curve(centers, chance)
+    curve = _score_curve(game, f"{segment}{kind}", sign)
     numbers = [("Sim win %", f"{curve.win(line, bet):.1%}"), ("Sim mean", f"{curve.mean:.2f}")]
     _draw(_chart(curve, line, np.nan, title, curve.mean), curve, line, numbers, _SIM_KEY)
+
+
+def _score_curve(game: pd.Series, field: str, sign: int = 1) -> fit_curve.Curve:
+    values = sign * np.asarray(game[f"{field} Values"])
+    centers = np.arange(values.min(), values.max() + 1.0)
+    chance = np.zeros(len(centers))
+    chance[(values - values.min()).astype(int)] = game[f"{field} Mass"]
+    return fit_curve.Curve(centers, chance)
+
+
+def render_game_forecast(row: pd.Series, game: pd.Series | None) -> None:
+    """Draw the same window and home-oriented threshold as the scoring run."""
+    sources = {
+        "Model": "Win Prob",
+        "Books": "Book Prob",
+        "Simulation": "Sim Prob",
+        "App": "Game Fair Prob",
+    }
+    prices = [f"{label} {row[key]:.1%}" for label, key in sources.items() if pd.notna(row.get(key))]
+    if prices:
+        st.caption(" · ".join(prices))
+    if game is None or pd.isna(row["Fit Median"]):
+        return
+    total = row["Game Market"] == "total"
+    field = WINDOW_PREFIX[row["Game Window"]] + ("Total" if total else "Spread")
+    curve = _score_curve(game, field)
+    line = row["Line"] if total else -row["Line"]
+    title = "Total" if total else f"{game['Home']} margin"
+    median = row["Fit Median"]
+    numbers = [(title, f"{median:.2f}")]
+    key = ":green[above] / :red[below] the dashed threshold · median (white point)"
+    _draw(
+        _chart(curve, line, np.nan, title, median),
+        curve,
+        line,
+        numbers,
+        key,
+        "At line" if total else "At margin",
+    )
 
 
 def _draw(
@@ -163,11 +197,12 @@ def _draw(
     line: float,
     numbers: list[tuple[str, str]],
     key: str,
+    equal_label: str = "Push",
 ) -> None:
     """A distribution's chart over its ``numbers``, a whole line's push chance and the key."""
     st.altair_chart(chart, width="stretch")
-    if line.is_integer():
-        numbers = [*numbers, ("Push", f"{curve.push(line):.1%}")]
+    if float(line).is_integer():
+        numbers = [*numbers, (equal_label, f"{curve.push(line):.1%}")]
     for column, (label, value) in zip(st.columns(len(numbers)), numbers, strict=True):
         column.metric(label, value)
     st.caption(key)

@@ -231,16 +231,21 @@ def _history(rows):
 def test_fill_history_stamps_the_rows_that_lack_a_class():
     ladder = _Ladder({("NHL", "shots", "2026-11-20"): _rungs([("Ann", "dk", 2.5, 0.60, 10)])})
     history = _history(
-        [("2026-11-20", "Ann", SCORED_AT, 900), ("2026-11-20", "Bob", SCORED_AT, 900)]
-    )
+        [
+            ("2026-11-20", "Ann", SCORED_AT, 900),
+            ("2026-11-20", "Bob", SCORED_AT, 900),
+            ("2026-11-20", "BOS", SCORED_AT, 900),
+        ]
+    ).assign(**{"Game Market": [None, None, "total"], "Game Window": [None, None, "full"]})
 
     filled = book_stamp.fill_history(history, ladder)
 
-    assert filled["Book Class"].tolist() == ["A", "C"]
-    assert filled["Book Prob"].tolist() == pytest.approx([0.60, np.nan], nan_ok=True)
-    assert filled["Book Count"].tolist() == [1, 0]
+    assert filled["Book Class"].iloc[:2].tolist() == ["A", "C"]
+    assert filled["Book Prob"].tolist() == pytest.approx([0.60, np.nan, np.nan], nan_ok=True)
+    assert filled["Book Count"].tolist() == pytest.approx([1, 0, np.nan], nan_ok=True)
+    assert filled[book_stamp.COLS].iloc[-1].isna().all()
     assert filled["Book Observed At"].iat[0] == SCORED_AT - pd.Timedelta(minutes=10)
-    assert filled["Player"].tolist() == ["Ann", "Bob"]
+    assert filled["Player"].tolist() == ["Ann", "Bob", "BOS"]
 
 
 def test_fill_history_leaves_a_stamped_row_as_its_run_wrote_it():

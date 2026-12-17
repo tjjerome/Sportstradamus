@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
+from sportstradamus.game_lines import game_results
 from sportstradamus.helpers import key_rng
 from sportstradamus.simulation import anchor, store
 from sportstradamus.simulation.draws import GameDraws, chance_over, market_values, stat_weights
@@ -217,20 +218,24 @@ def offer_chances(simulated: Simulated, offers: pd.DataFrame) -> pd.DataFrame:
 def chances_and_legs(
     simulated: Simulated, offers: pd.DataFrame
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """``offer_chances``, and each player-market's distribution, in one pass over the markets.
+    """Offer probabilities and each player-market's distribution from the published game draws.
 
     Args:
         simulated: The game's simulated games.
         offers: Its offers: ``Player``, ``Market`` (the gamelog's name), ``Line`` and ``Bet``.
 
     Returns:
-        ``offer_chances``; and a row to each distinct player and market the game prices (its
+        ``Sim Prob`` and ``Sim Mean``; and a row for each player-market the game prices (its
         chance is not NaN, whatever the side or the line): ``Values``, the market's simulated
         values to ``LEG_DECIMALS``, unique and rising, and ``Mass``, the share of the player's
         weight at each, which sums to 1. A value only games he sat out held is left out.
     """
     chances = pd.DataFrame(np.nan, offers.index, ["Sim Prob", "Sim Mean"])
     legs = []
+    if "Game Window" in offers:
+        game = offers["Game Window"].notna()
+        chances.loc[game] = _game_chances(simulated, offers[game])
+        offers = offers[~game]
     for read in _market_reads(simulated, offers):
         chances.loc[read.offers.index] = _chances(read)
         # A player who sits in every simulated game has a share of NaN: no distribution.
@@ -240,6 +245,23 @@ def chances_and_legs(
             mass = mass[mass > 0]
             legs.append((read.players[at], read.market, mass.index.to_numpy(), mass.to_numpy()))
     return chances, pd.DataFrame(legs, columns=["Player", "Market", "Values", "Mass"])
+
+
+def _game_chances(simulated: Simulated, offers: pd.DataFrame) -> pd.DataFrame:
+    chances = pd.DataFrame(np.nan, index=offers.index, columns=["Sim Prob", "Sim Mean"])
+    draws, weights = simulated.draws, simulated.weights
+    for index, offer in offers.iterrows():
+        score = draws.scores(offer["Game Window"])
+        if score is None:
+            continue
+        away, home = score.T if draws.teams[1] == offer["Team"] else score[:, ::-1].T
+        outcome = game_results(offer, away, home)
+        live = weights @ (outcome != 0)
+        if live > 0:
+            chances.loc[index, "Sim Prob"] = (weights @ (outcome == 1)) / live
+        values = home + away if offer["Game Market"] == "total" else home - away
+        chances.loc[index, "Sim Mean"] = weights @ values
+    return chances
 
 
 def _market_reads(simulated: Simulated, offers: pd.DataFrame) -> Iterator[MarketRead]:

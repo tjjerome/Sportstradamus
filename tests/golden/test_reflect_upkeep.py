@@ -36,6 +36,7 @@ NIGHTLY_STAGES = [
     "play record",
     "sim update",
     "ev fit",
+    "game app replay",
     "book weights",
     "pair links",
     "sim replay",
@@ -80,6 +81,7 @@ def reflect(monkeypatch):
         "_fold_overrides",
         "_precompute_play_record",
         "_precompute_live_fit",
+        "_precompute_game_app_replay",
         "_refit_book_consensus",
         "_precompute_pillar_scores",
     ):

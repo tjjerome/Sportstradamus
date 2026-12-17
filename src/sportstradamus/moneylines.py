@@ -49,6 +49,12 @@ import requests
 from tqdm import tqdm
 
 from sportstradamus import creds
+from sportstradamus.books.odds_game import (
+    FULL_GAME_MARKETS,
+    archive_game_quotes,
+    event_game_markets,
+    game_market_key,
+)
 from sportstradamus.helpers import (
     Archive,
     abbreviations,
@@ -284,7 +290,7 @@ def _classify_league_activity(key, sports):
 def _resolve_broad_run_leagues(keys, cli_log):
     """Probe the sports index and decide which leagues a broad run may fetch.
 
-    Returns ``(props_leagues, gameline_leagues, skip_run)``. The two tuples
+    Returns ``(props_leagues, gameline_leagues, skip_run, slot_credits)``. The two tuples
     are independent admissions: props are paced per slot, while game lines
     (3 credits/league) cover the whole live slate whenever the close-lines
     floor holds — a props ``no_fit`` run becomes a cheap gameline-only run
@@ -299,7 +305,7 @@ def _resolve_broad_run_leagues(keys, cli_log):
         cli_log.warning(
             "budget probe failed, proceeding ungoverned", extra={"status": res.status_code}
         )
-        return None, None, False
+        return None, None, False, 0
 
     active = [s for s in res.json() if _active_in_scope(s)]
     remaining = int(res.headers["X-Requests-Remaining"])
@@ -328,10 +334,11 @@ def _resolve_broad_run_leagues(keys, cli_log):
     if cfg["enforce"] and not decision.allowed_leagues and not decision.gameline_leagues:
         # Exit 0: a governor skip is success, not a healthchecks FAIL.
         cli_log.info("budget skip: nothing admitted", extra={"reason": decision.reason})
-        return None, None, True
+        return None, None, True, 0
     if cfg["enforce"]:
-        return decision.allowed_leagues, decision.gameline_leagues, False
-    return None, None, False
+        credits = int(decision.per_slot) if decision.allowed_leagues else 0
+        return decision.allowed_leagues, decision.gameline_leagues, False, credits
+    return None, None, False, 0
 
 
 @click.command()
@@ -360,11 +367,12 @@ def confer(fixture_dir: Path | None, log_level: str):
 
     props_leagues = gameline_leagues = None
     skip_run = False
+    slot_credits = 0
     if fixture_dir is None:
         odds_budget.set_run_context("broad")
         admission = stages.run("governor", _resolve_broad_run_leagues, keys, cli_log)
         if admission is not None:
-            props_leagues, gameline_leagues, skip_run = admission
+            props_leagues, gameline_leagues, skip_run, slot_credits = admission
 
     # A budget skip leaves the fetch stages out on purpose and exits 0; a failed governor
     # skips them through `needs`, which fails the job.
@@ -391,6 +399,7 @@ def confer(fixture_dir: Path | None, log_level: str):
                 stat_map["Odds API"],
                 fixture_dir=fixture_dir,
                 leagues=props_leagues,
+                slot_credits=slot_credits,
                 needs=("governor",),
             )
             stages.run("archive write props", archive.write)
@@ -431,7 +440,7 @@ def _moneyline_sports(apikey, sport, key, historical, leagues=None):
 
 
 def _moneyline_request(apikey, date, historical):
-    markets = ["h2h", "totals", "spreads"]
+    markets = ",".join(FULL_GAME_MARKETS)
     if historical:
         # Historical fetches are the backfill path — funded by the dedicated
         # high-limit key, never the live confer/vigil keys.
@@ -442,7 +451,7 @@ def _moneyline_request(apikey, date, historical):
                 "apiKey": apikey["odds_api_max"],
                 "regions": "us",
                 "date": date.astimezone(pytz.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "markets": ",".join(markets),
+                "markets": markets,
             },
         )
     return (
@@ -451,7 +460,7 @@ def _moneyline_request(apikey, date, historical):
         {
             "apiKey": apikey["odds_api_plus"],
             "regions": "us",
-            "markets": ",".join(markets),
+            "markets": markets,
         },
     )
 
@@ -507,6 +516,7 @@ def _store_game_moneylines(archive, game, league, date, day_delta, observed_at):
     if home_team is None or away_team is None:
         return
 
+    archive_game_quotes(archive, game, league, game_date, home_team, away_team, observed_at)
     moneyline_home, moneyline_away, totals, spread_home, spread_away = _parse_market_books(game)
     archive.set_team_books(league, "Moneyline", game_date, away_team, moneyline_away, observed_at)
     archive.set_team_books(league, "Moneyline", game_date, home_team, moneyline_home, observed_at)
@@ -616,7 +626,7 @@ def _props_request(apikey, date, historical):
     )
 
 
-def _region_markets(league, props):
+def _region_markets(league, props, *, extra=()):
     """Split one league's market list into the ``(region, markets)`` calls to make.
 
     Every market lands in exactly one region, so the ``markets x regions`` bill matches
@@ -625,6 +635,7 @@ def _region_markets(league, props):
     markets = list(props[league])
     if league == "MLB":
         markets += ["totals_1st_1_innings", "spreads_1st_1_innings"]
+    markets = list(dict.fromkeys([*markets, *extra]))
     us2 = US2_ONLY_MARKETS.get(league, ())
     return (
         ("us", [m for m in markets if m not in us2]),
@@ -662,43 +673,40 @@ def _fetch_event_odds(req, sport, event_id, region_markets):
     return merged
 
 
-def _store_sport_props(archive, ledger, sport, league, props, date, req, observed_at_hour=None):
-    """Fetch and archive one sport's events.
-
-    Returns ``False`` when a per-event odds endpoint 404s (the caller aborts the
-    whole run, matching the original early ``return``); ``True`` otherwise.
-    """
-    region_markets = _region_markets(league, props)
-    fetch_params = {**req.params, "markets": ",".join(props[league])}
-    events = _get_with_retry(req.event_url_template.format(sport=sport), params=fetch_params)
-    if events.status_code != HTTPStatus.OK:
-        logger.warning(f"props: {league} events feed returned status {events.status_code}")
-        return True
-
-    for event in events.json()["data"] if req.historical else events.json():
-        game_date = datetime.fromisoformat(event["commence_time"]).astimezone(
-            pytz.timezone("America/Chicago")
-        )
-        if game_date > date + timedelta(days=req.day_delta):
+def _event_slate(sports, props, date, req, slot_credits):
+    """Reserve every prop in the admitted slate before using spare credits on game lines."""
+    slate = []
+    for sport, league in sports:
+        params = {**req.params, "markets": ",".join(props[league])}
+        events = _get_with_retry(req.event_url_template.format(sport=sport), params=params)
+        if events.status_code != HTTPStatus.OK:
+            logger.warning(f"props: {league} events feed returned status {events.status_code}")
             continue
-        payload = _fetch_event_odds(req, sport, event["id"], region_markets)
-        if payload is False:
-            return False
-        if payload is None:
-            continue
+        for event in events.json()["data"] if req.historical else events.json():
+            game_date = datetime.fromisoformat(event["commence_time"]).astimezone(
+                pytz.timezone("America/Chicago")
+            )
+            if game_date <= date + timedelta(days=req.day_delta):
+                regions = _region_markets(league, props)
+                slot_credits -= sum(len(markets) for _, markets in regions)
+                slate.append((sport, league, event, game_date, regions))
 
-        observed_at = _historical_observed_at(req.historical, game_date, observed_at_hour)
-        _archive_event_props(
-            archive,
-            payload,
-            league,
-            props,
-            game_date.strftime("%Y-%m-%d"),
-            observed_at,
-        )
-        if not req.historical:
-            _record_upcoming_event(ledger, sport, event, league)
-    return True
+    if not req.historical and slot_credits > 0:
+        _add_game_markets(slate, date, slot_credits)
+    return slate
+
+
+def _add_game_markets(slate, date, credits):
+    # Keep every prop call and use only its US region. Cover early lines across the
+    # slate before alternates, charging even markets that books haven't posted yet.
+    upcoming = sorted((row for row in slate if row[3] > date), key=itemgetter(3))
+    bundles = [event_game_markets(league) for _, league, *_ in upcoming]
+    for choices in zip(*bundles, strict=True):
+        for (_, _, _, _, regions), extras in zip(upcoming, choices, strict=True):
+            us = dict(regions)["us"]
+            if us and len(extras) <= credits:
+                us.extend(extras)
+                credits -= len(extras)
 
 
 def _record_upcoming_event(ledger, sport, event, league):
@@ -721,6 +729,7 @@ def get_props(
     fixture_dir: Path | None = None,
     observed_at_hour=None,
     leagues=None,
+    slot_credits=0,
 ):
     """Fetch per-event player-prop markets and store book-level EVs.
 
@@ -742,11 +751,26 @@ def get_props(
 
     req = _props_request(apikey, date, historical)
     ledger = {(e["sport_key"], e["event_id"]): e for e in read_upcoming_events()}
-    for sport, league in sports:
-        if not _store_sport_props(
-            archive, ledger, sport, league, props, date, req, observed_at_hour
-        ):
+    for sport, league, event, game_date, region_markets in _event_slate(
+        sports, props, date, req, slot_credits
+    ):
+        payload = _fetch_event_odds(req, sport, event["id"], region_markets)
+        if payload is False:
             return archive
+        if payload is None:
+            continue
+
+        observed_at = _historical_observed_at(req.historical, game_date, observed_at_hour)
+        _archive_event_props(
+            archive,
+            payload,
+            league,
+            props,
+            game_date.strftime("%Y-%m-%d"),
+            observed_at,
+        )
+        if not req.historical:
+            _record_upcoming_event(ledger, sport, event, league)
 
     if not historical:
         write_upcoming_events(_prune_upcoming_events(list(ledger.values())))
@@ -897,14 +921,15 @@ def _event_spread_book(market, book, game, spread_home, spread_away):
         spread_away[spread_name][book["key"]] = spread
 
 
-def _write_event_totals(
+def _write_event_game_markets(
     archive, game, league, game_date, totals, spread_home, spread_away, observed_at=None
 ):
-    """Write the totals team buckets, blending in the parsed spreads."""
+    """Write game ladders and the legacy implied team-total buckets."""
     home_team = _TEAM_ABBR[league].get(remove_accents(game["home_team"]))
     away_team = _TEAM_ABBR[league].get(remove_accents(game["away_team"]))
     if home_team is None or away_team is None:
         return
+    archive_game_quotes(archive, game, league, game_date, home_team, away_team, observed_at)
     for market in totals:
         # spread_home/away are keyed by spread-name; totals is keyed by book.
         # The .get(k, 0) always falls through to 0, so the written value is
@@ -942,11 +967,12 @@ def _archive_event_props(archive, game, league, props, game_date, observed_at=No
 
     for book in game["bookmakers"]:
         for market in book["markets"]:
-            if "totals" in market["key"]:
+            key = market["key"]
+            if key == "totals_1st_1_innings":
                 _event_totals_book(market, book, totals)
-            elif "spread" in market["key"]:
+            elif key == "spreads_1st_1_innings":
                 _event_spread_book(market, book, game, spread_home, spread_away)
-            else:
+            elif game_market_key(key) is None:
                 _event_player_props(book, market, league, props, odds)
 
     for market in odds:
@@ -968,7 +994,7 @@ def _archive_event_props(archive, game, league, props, game_date, observed_at=No
                     league, market, game_date, player, book, rungs, observed_at=observed_at
                 )
 
-    _write_event_totals(
+    _write_event_game_markets(
         archive, game, league, game_date, totals, spread_home, spread_away, observed_at
     )
 
@@ -1089,7 +1115,10 @@ def _close_lines_pass(keys, props):
         logger.info(f"vigil: {len(due)} event(s) due")
     req = _props_request(keys["odds_api_plus"], now, historical=False)
     for e in due:
-        region_markets = _region_markets(e["league"], props)
+        early, alternate = event_game_markets(e["league"])
+        region_markets = _region_markets(
+            e["league"], props, extra=(*FULL_GAME_MARKETS, *early, *alternate)
+        )
         try:
             game = _fetch_event_odds(req, e["sport_key"], e["event_id"], region_markets)
         except OddsAPIAuthError:

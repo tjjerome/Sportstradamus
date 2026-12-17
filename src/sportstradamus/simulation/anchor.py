@@ -42,10 +42,11 @@ TILT_TOLERANCE = 1e-9
 # What a home edge adds to each team's strength, away then home: the home team plays that far
 # above its own strength and the away team as far below.
 EDGE_BY_TEAM = np.array([-1.0, 1.0])
-# Rounds of ``meet_book``. The gap between a game's mean total and its even line moves
-# little with the weights: a round leaves a quarter of the miss it found at most, and four
-# land the even line within about a hundredth of a point of the book's total.
-LIFT_ROUNDS = 4
+# Four rounds usually align the total. Allow more when the median is thinly sampled.
+LIFT_INITIAL_ROUNDS = 4
+LIFT_ROUNDS = 10
+# Each team receives half of the lift, so this resolves the total to a hundredth of a point.
+LIFT_TOLERANCE = 0.005
 
 
 def target_scores(own: np.ndarray, book: np.ndarray | None, book_weight: float) -> np.ndarray:
@@ -204,10 +205,19 @@ def meet_book(
     """
     total = scores.sum(axis=1)
     shift = np.zeros(2)
-    for _ in range(LIFT_ROUNDS):
-        lifted = as_means(book, total, weigh(tilt, shift))
+    lifted = previous = as_means(book, total, weigh(tilt, shift))
+    for round_number in range(1, LIFT_ROUNDS + 1):
         targets = target_scores(own, lifted, book_weight)
         shift = shift_to(scores, targets, tilt)
+        revised = as_means(book, total, weigh(tilt, shift))
+        step = revised[0] - lifted[0]
+        if round_number >= LIFT_INITIAL_ROUNDS:
+            if abs(step) < LIFT_TOLERANCE:
+                break
+            # A discrete total can put successive weighted medians on opposite sides of the line.
+            if step * (lifted[0] - previous[0]) < 0:
+                revised = (lifted + revised) / 2
+        previous, lifted = lifted, revised
     return targets, shift
 
 

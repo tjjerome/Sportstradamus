@@ -31,6 +31,8 @@ from sportstradamus.dashboard.components.constellation import constellation_figu
 from sportstradamus.dashboard.components.constellation_component import render_constellation
 from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
 from sportstradamus.dashboard.components.form_spark import form_sparks, move_sparks
+from sportstradamus.dashboard.components.mixed_candidates import render_mixed_candidates
+from sportstradamus.dashboard.components.mixed_quote import active_mixed_quote, render_mixed_quote
 from sportstradamus.dashboard.components.pair_note import render_pair_note
 from sportstradamus.dashboard.components.satellite_picker import (
     render_added_legs,
@@ -49,7 +51,7 @@ from sportstradamus.dashboard.components.slip_state import (
     remove_leg,
 )
 from sportstradamus.dashboard.data import load_model_stats
-from sportstradamus.dashboard.legs import corr_key, find_offer_idx, leg_cell_market
+from sportstradamus.dashboard.legs import find_offer_idx, leg_cell_market
 from sportstradamus.dashboard.slip_engine import (
     SlipScore,
     astrolabe_payload,
@@ -60,6 +62,7 @@ from sportstradamus.dashboard.slip_engine import (
 from sportstradamus.dashboard.viewport import is_mobile
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction.stories.legs import validate_parlay_legs
+from sportstradamus.prediction.team_legs import corr_key, is_line
 from sportstradamus.strategies.kelly import NO_EVIDENCE_SHRINKAGE
 
 # The selected-legs list rides in a fixed-height scroll region so adding or removing a leg never
@@ -163,7 +166,8 @@ def render_constellation_builder(
         bans=banned_partners(legs, mods, platform=platform),
     )
     _render_leg_panel(legs, pool, focus_game=focus_game, key_prefix=key_prefix)
-    valid, reason = validate_parlay_legs(legs)
+    render_mixed_candidates(offers, game=focus_game, platform=platform, key_prefix=key_prefix)
+    valid, reason = validate_parlay_legs(legs, platform=platform)
     notes = st.container()
     if len(legs) < 2:
         notes.caption(
@@ -224,7 +228,7 @@ def render_simple_builder(
     platform = st.session_state[_PLATFORM]
     # A Board slip spans games, so the both-teams rule doesn't apply; a repeated player
     # still blocks the lock, and the pair note leaves saying so to this warning.
-    valid, reason = validate_parlay_legs(legs, require_both_teams=False)
+    valid, reason = validate_parlay_legs(legs, require_both_teams=False, platform=platform)
     if not valid:
         st.warning(reason)
     _render_price(legs, ctxs, mods, platform=platform, valid=valid, key_prefix=key_prefix)
@@ -247,6 +251,8 @@ def _render_price(
     no pair on the slip.
     """
     shrink = slip_shrinkage(legs)
+    if valid and any(map(is_line, legs)):
+        render_mixed_quote(legs, platform, key=key_prefix)
     score = score_slip(
         legs,
         ctxs,
@@ -254,10 +260,11 @@ def _render_price(
         platform=platform,
         bankroll=Decimal(str(st.session_state[_BANKROLL])),
         shrinkage=shrink,
+        mixed_quote=active_mixed_quote(legs, platform),
     )
     _render_metrics(score, legs, key_prefix=key_prefix)
     render_pair_note(score, legs, platform)
-    _render_lock_in(score, headline, shrink, key_prefix, can_lock=valid and not score.banned)
+    render_lock_in(score, headline, shrink, key_prefix, can_lock=valid and score.lockable)
 
 
 def _render_leg_list(
@@ -470,9 +477,10 @@ def _render_metrics(score: SlipScore, legs: Sequence[Mapping], *, key_prefix: st
         st.caption(line)
 
 
-def _render_lock_in(
+def render_lock_in(
     score: SlipScore, headline: str, shrink: float, key_prefix: str, *, can_lock: bool
 ) -> None:
+    """Render the same lock and clear controls on both desktop and mobile."""
     lock_col, clear_col = st.columns(2)
     if lock_col.button(
         "Lock it in!", key=f"{key_prefix}_lock", type="primary", disabled=not can_lock

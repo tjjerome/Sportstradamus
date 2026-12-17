@@ -131,8 +131,10 @@ total as the point both sides are priced alike at, and a game's total is right-s
 results less the book's total, 750 games of 2024 to 2026: skewness +0.29 ± 0.09), so its
 mean lies above its even line, by 0.4 to 0.7 points in the NFL. `meet_book` therefore lifts
 each team's book total by half the gap between the weighed games' mean total and their even
-line (`anchor.even_line`), over four rounds, and the weighed games end as likely over the
-book's total as under it. Games that met the total at their mean would go over it 48.1 % of
+line (`anchor.even_line`). If four rounds leave the lift moving by a hundredth of a point
+or more, the solve continues and halves steps that reverse direction.
+At full book weight, the weighed games end as likely over the book's total as under it.
+Games that met the total at their mean would go over it 48.1 % of
 the time. The margin stays at its mean: played margins lie as far to one side of the spread
 as to the other (skewness +0.005 ± 0.089). The book weight is fitted on totals lifted the
 same way.
@@ -194,7 +196,7 @@ Nothing the simulation fits or stores is a manual step. Timings and disk use:
 | `reflect` | `simulation.refit_due` | Refits a league's table where one is due: there is none, its layout is not the code's, or it was fitted before the league's latest refit day, 00:00 UTC (Wednesday for the NFL, Monday for the NBA), and the store holds a game past those it read. Not under `--skip-update` |
 | `reflect` | `simulation.prewarm` | §5, after the night's games are stored and any refit |
 | `reflect`, last | `health.check` | Judges drift and plumbing and logs one line (§6.1) |
-| `meditate`, weekly | `simulation.LEAGUES[league].refit` | Refits the dev box's table once every league has trained. Each box fits its own: no sync carries `sim_tables.json` |
+| `meditate`, weekly | `simulation.LEAGUES[league].refit` | Refits the dev box's table once every league has trained. Both modes of `sync_to_prod.sh` send `sim_tables.json` |
 
 A table's layout belongs to the code that reads it. A push that changes what `refit` writes
 bumps the league's `TABLE_LAYOUT`, which makes the table due that night; until then the new
@@ -641,12 +643,16 @@ against a noise of 0.0067 rms between two seeds:
 | `live.py` | The module `simulation.LEAGUES` holds (§10) |
 | `walk.py` | The walk-forward validation (§8), `played` (what happened in a stored game) and the team rates the health check holds the engine to |
 
+The clock is resolved before the engine awards tries and kickoff returns. A postseason
+overtime possession continues across the period break, with a kickoff at the start of the
+next overtime half.
+
 **The period store.** `data/leagues/nfl/periodlog.parquet` holds one row a player, game and
 quarter under the gamelog's stat names, with how he was used (where his targets came and
 how deep, his scrambles apart from his designed runs); `period_scores.parquet` one row a
 team, game and quarter; `fielded.parquet` who took the field, from nflverse snap counts. It
 starts at 2020. Each update reads the newest season anew, because nflverse republishes a
-season as its games are played and corrected. Each box keeps its own; no sync carries it.
+season as its games are played and corrected. The weekly pull includes the period store and its drive summaries.
 
 **The weekly table** (`sim_tables.json`). Every entry is fitted, none hand-set:
 
@@ -855,7 +861,8 @@ log odds of every shot it takes, and it is all of the game that the strength rea
 draw's distance from the strength, in spreads, is the game's `tilt` (§4). The spreads of
 form, pace and usage are the weekly table's (above).
 
-The loop then plays one play at a time in every simulated game. Every 150 seconds of play,
+The opening tip winner starts the first and fourth quarters. Its opponent starts the second
+and third, and each overtime has a fresh tip. Every 150 seconds of play,
 and whenever a player fouls out, each team sends out the five its shares are owed most; in
 the last period a game out of reach eases the shares toward the bench by the bench table.
 A play's seconds are drawn by how it began: about 16 after a make, 12 after a miss, 7 after
@@ -936,5 +943,5 @@ store's side runs behind `failures.guarded` (§5): a failure in it costs the lin
 and is recorded in `sim_failures.parquet`, which the health check reads. The past comes from `sportstradamus admin backfill-play-by-play`: every game
 of the gamelog the store still asks for, newest first, through the same fetch (0.75 s a
 game), or with `--from-files DIR` from saved payloads (`<GAME_ID>.json.gz`) and no request;
-`--limit N` reads the newest N. It writes every 100 games, and nothing but this store. Each
-box keeps its own; no sync carries it.
+`--limit N` reads the newest N. It writes every 100 games, and nothing but this store. The
+weekly pull includes this store ([Operations](OPERATIONS.md)).

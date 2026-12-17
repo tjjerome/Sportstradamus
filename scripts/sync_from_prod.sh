@@ -113,6 +113,15 @@ for rel in "${PULL_RELS[@]}"; do
         "$PROD_SSH:$PROD_DIR/$rel/" "$LOCAL_DIR/$rel/"
 done
 
+# Meditate also reads the histories that reflect and prophecize extend. Leave fitted
+# tables and tracked configs alone. A newer local backfill wins under -u.
+league_dir=src/sportstradamus/data/leagues
+run mkdir -p "$LOCAL_DIR/$league_dir"
+run rsync -au --prune-empty-dirs --timeout="$RSYNC_TIMEOUT" -e "$RSYNC_SSH" \
+    --include='*/' --include='season_tables/***' --include='players.json' \
+    --exclude='corr_*' --include='*.parquet' --exclude='*' \
+    "$PROD_SSH:$PROD_DIR/$league_dir/" "$LOCAL_DIR/$league_dir/"
+
 # 5. Fold prod's rows into dev's archive losslessly. Run from the repo root so
 #    merge-archives' default relative target resolves to dev's archive. Module
 #    form avoids needing a fresh `poetry install` to register the entry point.

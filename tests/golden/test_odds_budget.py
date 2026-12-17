@@ -642,7 +642,7 @@ def test_resolve_broad_run_leagues_skips_only_when_both_admissions_empty(monkeyp
     # Props priced out of any share while the close floor holds: the run
     # downgrades to a cheap game-line-only pass instead of skipping outright.
     keys = _fake_governed_probe(monkeypatch, 1000, 1.0, {"NBA": 10_000_000.0})
-    assert moneylines._resolve_broad_run_leagues(keys, log) == ((), ("NBA",), False)
+    assert moneylines._resolve_broad_run_leagues(keys, log) == ((), ("NBA",), False, 0)
     # Remaining under the close reserve: no props AND no game lines -> full skip.
     keys = _fake_governed_probe(monkeypatch, 10, 1e9, {"NBA": 1.0})
-    assert moneylines._resolve_broad_run_leagues(keys, log) == (None, None, True)
+    assert moneylines._resolve_broad_run_leagues(keys, log) == (None, None, True, 0)

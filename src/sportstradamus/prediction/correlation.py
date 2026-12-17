@@ -21,16 +21,20 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
+from sportstradamus import simulation
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
+from sportstradamus.game_lines import GAME_FIELDS
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, banned, stat_map
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import pair_correlation, team_legs
+from sportstradamus.prediction.game_correlation import simulated_pair_rhos
 from sportstradamus.prediction.joint import pair_joint
 from sportstradamus.prediction.parlay import (
     GameArrays,
     GameScoringContext,
     beam_search_parlays,
     leg_market_map,
+    mixed_entry_candidates,
     resolve_leg_stat,
 )
 from sportstradamus.prediction.payouts import SLEEPER_FULL_REFUND_MAX_SIZE, payout_curve_for
@@ -136,12 +140,20 @@ def _model_corr_map(
     }
     c_map = {}
     for (x, (slot_x, leg_x)), (y, (slot_y, leg_y)) in combinations(legs.items(), 2):
-        if ("_OPP_" in slot_x) != ("_OPP_" in slot_y):
-            scope = "opp"
-        else:
-            scope = "player" if slot_x == slot_y else "team"
-        c_map[x, y] = pair_correlation.correlation(table, scope, leg_x, leg_y, link_of)
+        scope = _pair_scope(slot_x, slot_y)
+        is_mixed = leg_x.market.startswith("game/") != leg_y.market.startswith("game/")
+        c_map[x, y] = pair_correlation.correlation(
+            table, scope, leg_x, leg_y, link_of, unseen=np.nan if is_mixed else 0.0
+        )
     return c_map
+
+
+def _pair_scope(one: str, other: str) -> str:
+    if "GAME" in {one.removeprefix("_OPP_"), other.removeprefix("_OPP_")}:
+        return "game"
+    if one.startswith("_OPP_") != other.startswith("_OPP_"):
+        return "opp"
+    return "player" if one == other else "team"
 
 
 def _leg_pair_corr_boost(leg1, leg2, c_map, team_mod_map, opp_mod_map):
@@ -199,7 +211,9 @@ def _leg_opp_boost(game_df, platform):
     )
 
 
-def _build_correlation_matrices(game_df, game_dict, c_map, team_mod_map, opp_mod_map, platform):
+def _build_correlation_matrices(
+    game_df, game_dict, c_map, team_mod_map, opp_mod_map, platform, simulated=None
+):
     """Per-game leg×leg correlation (C) / boost (M) matrices and the pair-value grid.
 
     Returns a :class:`GameArrays` bundling the symmetric leg matrices ``C``/``M``,
@@ -214,7 +228,8 @@ def _build_correlation_matrices(game_df, game_dict, c_map, team_mod_map, opp_mod
     C = np.eye(len(game_dict))
     M = np.zeros([len(game_dict), len(game_dict)])
     p_fit = game_df["Fit Prob"].to_numpy()
-    p_model = np.where(game_df["Market Level"] == "player", game_df["Win Prob"], p_fit)
+    model = game_df["Win Prob"].to_numpy()
+    p_model = np.where((game_df["Market Level"] != "player") & np.isnan(model), p_fit, model)
     p_lead = np.where(np.isnan(p_fit), p_model, p_fit)
     p_books = game_df["Market Prob"].to_numpy()
     # ``Push Prob`` is added by :func:`model_prob` for integer-line discrete markets;
@@ -232,6 +247,12 @@ def _build_correlation_matrices(game_df, game_dict, c_map, team_mod_map, opp_mod
         C[i, j] = C[j, i] = rho
         M[i, j] = M[j, i] = boost
 
+    if simulated is not None and np.isnan(C).any():
+        fitted = simulated_pair_rhos(simulated, game_df, np.isnan(C))
+        if fitted is not None:
+            a, b, rho = fitted
+            C[a, b] = C[b, a] = rho
+    C = np.nan_to_num(C)
     both = pair_joint(p_lead, C)
     # No payout scales EV: it only ranks leg sets, and a Flex-only list pays 0 at 2 picks.
     EV = both * (boosts.reshape(len(boosts), 1) * M * boosts)
@@ -328,17 +349,18 @@ def _build_cmarket(league_df, league, platform):
     is keyed by.
     """
     stat_by_label = leg_market_map(league, platform)
-    league_df["cMarket"] = league_df.apply(
-        lambda x: (
-            [x["Player position"] + "." + resolve_leg_stat(x["Market"], stat_by_label)]
-            if isinstance(x["Player position"], str)
-            else [
-                p + "." + resolve_leg_stat(x["Market"], stat_by_label) for p in x["Player position"]
-            ]
-        ),
-        axis=1,
-    )
-    return league_df
+    rows = league_df.to_dict("records")
+    tokens = []
+    canonical = []
+    for row in rows:
+        market = resolve_leg_stat(row["Market"], stat_by_label)
+        pair_market = team_legs.pair_market(row) or market
+        positions = row["Player position"]
+        if isinstance(positions, str):
+            positions = [positions]
+        tokens.append([position + "." + pair_market for position in positions])
+        canonical.append(market)
+    return league_df.assign(cMarket=tokens, Stat=canonical)
 
 
 def _assemble_game_frame(date_df, team):
@@ -366,7 +388,9 @@ def _assemble_game_frame(date_df, team):
             axis=1,
         )
     game_df = pd.concat([team_df, opp_df, split_df])
-    game_df.drop_duplicates(subset=["Player", "Market", "Bet", "Line"], inplace=True)
+    keys = ["Player", "Market", "Bet", "Line"]
+    keys.extend(key for key in ("Game ID", "Game Option ID") if key in game_df.columns)
+    game_df.drop_duplicates(subset=keys, inplace=True)
     return game_df, opp
 
 
@@ -381,12 +405,22 @@ def _game_frames(league_df):
     """
     # groupby sorts its keys, and an ISO date string sorts by date.
     for date, date_df in league_df.groupby("Date"):
-        checked_teams = set()
-        for team in date_df.Team.unique():
-            if "/" in team or team in checked_teams:
-                continue
-            game_df, opp = _assemble_game_frame(date_df, team)
-            checked_teams.update((team, opp))
+        yield from _date_game_frames(date_df, date)
+
+
+def _date_game_frames(date_df, date):
+    checked_teams = set()
+    for team in date_df.Team.unique():
+        if "/" in team or team in checked_teams:
+            continue
+        game_df, opp = _assemble_game_frame(date_df, team)
+        checked_teams.update((team, opp))
+        ids = game_df.get("Game ID", pd.Series(dtype=str)).dropna()
+        known = ids[ids.ne("")]
+        if known.nunique() > 1:
+            for _, match in game_df.loc[known.index].groupby("Game ID"):
+                yield match, team, opp, date
+        else:
             yield game_df, team, opp, date
 
 
@@ -398,10 +432,13 @@ def _select_bet_offers(game_df):
     best ``team_legs.MAX_GAME_LINES`` team, matchup and game legs. No floor applies, so a
     game whose every leg sits under break-even still fills its pool.
     """
+    keys = ["Player", "Team", "Market", "Line"]
+    if "Game Option ID" in game_df.columns:
+        keys.append("Game Option ID")
     ranked = (
         game_df.dropna(subset="EV")
         .sort_values("EV", ascending=False, kind="stable")
-        .drop_duplicates(subset=["Player", "Team", "Market", "Line"])
+        .drop_duplicates(subset=keys)
     )
     is_line = ranked["Market Level"] != "player"
     pool = ranked[~is_line].groupby("Player").head(_MAX_OFFERS_PER_PLAYER)
@@ -425,6 +462,11 @@ def _corr_partners(legs: pd.DataFrame, market_map: dict[str, str]) -> list[dict]
             "line": float(r["Line"]),
             "league": r["League"],
             "mult": round(float(r["Corr Mult"]), 2),
+            **{
+                field: str(r[column])
+                for field, column in GAME_FIELDS.items()
+                if pd.notna(r.get("Game Market")) and pd.notna(r.get(column))
+            },
         }
         for _, r in legs.iterrows()
     ]
@@ -458,6 +500,9 @@ def _annotate_correlation_columns(df, game_df, pool, g, market_map):
             & (df["Market"] == offer["Market"])
             & (df["Date"] == offer["Date"])
         )
+        for key in ("Game ID", "Game Option ID"):
+            if pd.notna(offer.get(key)) and offer[key]:
+                mask &= df[key].eq(offer[key])
         same_partners = _corr_partners(same, market_map)
         other_partners = _corr_partners(other, market_map)
         df.loc[mask, "Corr Same"] = pd.Series([same_partners] * mask.sum(), index=df.index[mask])
@@ -477,13 +522,17 @@ def _collect_game_corr(game_df, C, M, platform, league, game_label, market_map):
     mark a slip player's other markets as mutually exclusive, the same way the DFS
     apps refuse them.
     """
-    players = game_df["Player"].to_numpy()
-    markets = game_df["Market"].to_numpy()
-    bets = game_df["Bet"].to_numpy()
+    offers = game_df.to_dict("records")
+    keys = [team_legs.corr_key(leg, market_map.get(leg["Market"], leg["Market"])) for leg in offers]
+    mixed_keys = [
+        team_legs.corr_key(leg, market_map.get(leg["Market"], leg["Market"]), explicit_line=True)
+        for leg in offers
+    ]
+    lines = [bool(team_legs.pair_market(leg)) for leg in offers]
     rows = []
     for i, j in combinations(range(len(game_df)), 2):
-        leg_i = f"{players[i]}|{market_map.get(markets[i], markets[i])}|{bets[i]}"
-        leg_j = f"{players[j]}|{market_map.get(markets[j], markets[j])}|{bets[j]}"
+        pair_keys = mixed_keys if lines[i] != lines[j] else keys
+        leg_i, leg_j = pair_keys[i], pair_keys[j]
         if leg_i == leg_j:
             continue
         leg_a, leg_b = sorted((leg_i, leg_j))
@@ -534,6 +583,15 @@ def _append_story_context(
     )
 
 
+def _game_simulation(game_df, league, scored_at):
+    if scored_at is None or "Game Market" not in game_df:
+        return None
+    ids = game_df.loc[game_df["Game Market"].notna(), "Game ID"].dropna().unique()
+    if len(ids) == 1:
+        return simulation.game_draws(scored_at, league, ids[0])
+    return None
+
+
 @line_profiler.profile
 def _process_league_games(
     df,
@@ -549,6 +607,7 @@ def _process_league_games(
     corr_sink,
     story_sink,
     market_map,
+    scored_at,
 ):
     """Annotate correlations and beam-search parlays for every game in a league.
 
@@ -572,8 +631,9 @@ def _process_league_games(
         pool = _select_bet_offers(game_df)
         bet_df = pool.to_dict("index")
 
+        simulated = _game_simulation(game_df, league, scored_at)
         g = _build_correlation_matrices(
-            game_df, game_dict, c_map, team_mod_map, opp_mod_map, platform
+            game_df, game_dict, c_map, team_mod_map, opp_mod_map, platform, simulated
         )
         _annotate_correlation_columns(df, game_df, pool, g, market_map)
 
@@ -601,9 +661,12 @@ def _process_league_games(
             opp,
             full_refund_below_size=full_refund_below_size,
         )
+        if corr_sink is not None:
+            best_bets += mixed_entry_candidates(g, bet_df, info, len(search_payouts) + 1)
         if best_bets:
             parlay_df = pd.concat(
-                [parlay_df, pd.DataFrame(best_bets).drop(columns="Bet ID")], ignore_index=True
+                [parlay_df, pd.DataFrame(best_bets).drop(columns="Bet ID", errors="ignore")],
+                ignore_index=True,
             )
     return parlay_df
 
@@ -617,6 +680,7 @@ def find_correlation(
     contest_variant: Literal["pooled", "power", "flex"] = "pooled",
     corr_sink: list | None = None,
     story_sink: list | None = None,
+    scored_at: pd.Timestamp | None = None,
 ):
     """Annotate offers with correlation info and build parlay candidates.
 
@@ -717,7 +781,15 @@ def find_correlation(
         team_mod_map = banned[platform][league]["team"]
         opp_mod_map = banned[platform][league]["opponent"]
         if platform == "Underdog":
-            league_df["Boost"] = league_df["Boost"] / UNDERDOG_BOOST_BASELINE
+            player = (
+                league_df["Market Level"].eq("player")
+                | ~league_df.get(
+                    "Game Market", pd.Series(index=league_df.index, dtype=object)
+                ).notna()
+            )
+            league_df.loc[player, "Boost"] = (
+                league_df.loc[player, "Boost"] / UNDERDOG_BOOST_BASELINE
+            )
 
         league_df = _resolve_player_positions(league_df, league, stat_data)
         # _resolve_player_positions returns a slice the function otherwise drops;
@@ -747,6 +819,7 @@ def find_correlation(
             corr_sink,
             story_sink,
             stat_map[platform],
+            scored_at,
         )
 
     # No model scores a line, so the board lists one the fit priced.

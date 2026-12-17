@@ -5,6 +5,7 @@ follow the team's score, so a higher book total lifts a back's chance over his l
 """
 
 import logging
+from dataclasses import replace
 from itertools import count
 from types import SimpleNamespace
 
@@ -13,16 +14,21 @@ import pandas as pd
 import pytest
 
 from sportstradamus import simulation
-from sportstradamus.simulation import failures, store
+from sportstradamus.helpers import io
+from sportstradamus.simulation import failures, game_lines, store
 from sportstradamus.simulation.draws import chance_over
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import anchored
+from sportstradamus.training import simulation_lines
 from tests.golden.simulation_world import DAY, EARLY, EARLY_GAME, HOUR, LATE, LATE_GAME, RUN, World
 
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     made_up = World()
+    monkeypatch.setattr(io, "MODELS_DIR", tmp_path)
+    for module in (simulation, simulation_lines):
+        monkeypatch.setattr(module, "SIM_SCORES_PATH", tmp_path / "sim_scores.parquet")
     monkeypatch.setattr(store, "SIM_DRAWS_DIR", tmp_path)
     monkeypatch.setattr(failures, "SIM_FAILURES_PATH", tmp_path / "sim_failures.parquet")
     monkeypatch.setattr(simulation, "LEAGUES", {"NFL": made_up})
@@ -120,6 +126,62 @@ def test_both_platforms_of_a_run_read_one_simulation_and_load_the_league_once(wo
     assert price(world, posted, RUN + HOUR) == first
     assert len(world.full) == 2 and world.loads == 2
     assert world.built[2:] == [("early", RUN + HOUR), ("late", RUN + HOUR)]
+
+
+def test_weekly_fit_prices_both_windows_and_players_from_one_weighted_game(world, monkeypatch):
+    rng = np.random.default_rng(42)
+    days = pd.date_range(end=DAY - pd.Timedelta(days=2), periods=300)
+    past = pd.DataFrame(
+        {
+            "date": days,
+            "game_id": days.astype(str),
+            "home": "HOM",
+            "away": "AWY",
+            "home_score": rng.poisson(24, len(days)),
+            "away_score": rng.poisson(20, len(days)),
+        }
+    )
+    for team in ("home", "away"):
+        past[f"{team}_first"] = rng.binomial(past[f"{team}_score"], 0.53)
+
+    def references(league, games, scored_at=None):
+        return pd.DataFrame({"total": 44.0, "margin": 4.0}, index=games.index)
+
+    for module in (simulation_lines, game_lines):
+        monkeypatch.setattr(module, "game_references", references)
+    monkeypatch.setattr(simulation_lines, "settlement_cutoff", lambda now: days[-1])
+    monkeypatch.setattr(simulation_lines, "half_history", lambda stats: past)
+    monkeypatch.setattr(simulation_lines, "nfl_schedule", pd.DataFrame)
+    monkeypatch.setattr(game_lines, "completed_games", lambda stats: past)
+    monkeypatch.setattr(world, "games", lambda stats: [replace(EARLY, start=DAY + HOUR)])
+    simulate = world.simulate
+
+    def split_games(inputs, n_sims, generator):
+        draws = simulate(inputs, n_sims, generator)
+        return replace(draws, first_score=generator.binomial(draws.score, 0.5))
+
+    monkeypatch.setattr(world, "simulate", split_games)
+    simulation_lines.refit(SimpleNamespace(league="NFL"))
+    posted = offers(HOME_BACK, HOME_BACK, HOME_BACK)
+    posted["Game ID"] = "early"
+    posted["Game Window"] = ["full", "1h", None]
+    posted["Game Outcome"] = "over"
+    posted["Game Market"] = "total"
+    posted["Game Tie"] = "push"
+    posted["Line"] = [43.5, 21.5, 72.5]
+    first = price(world, posted)
+    assert first == price(world, posted)
+    assert world.full == [EARLY_GAME]
+    game = simulation.game_draws(RUN, "NFL", "early")
+    draws = game.draws
+    values = [draws.score.sum(1), draws.first_score.sum(1), draws.box[:, 1, 0]]
+    assert first == pytest.approx(
+        [game.weights @ (v > line) for v, line in zip(values, posted.Line, strict=True)]
+    )
+    simulation.record_scores(RUN)
+    raw = pd.read_parquet(simulation.SIM_SCORES_PATH).iloc[0]
+    assert (raw.book_total, raw.book_margin) == (44.0, 4.0)
+    assert raw.sim_home_first + raw.sim_away_first < game.weights @ values[1]
 
 
 def test_a_leg_hands_back_the_mean_and_the_chance_its_offers_were_stamped(world):
@@ -317,6 +379,7 @@ def settled(*rows: tuple) -> pd.DataFrame:
 def test_history_is_filled_on_the_games_no_run_simulated_as_each_run_saw_them(world):
     catcher = ("NFL", "2026-12-06", "HOM", "home catcher", "rushing yards", 72.5, "Over")
     old = ("NFL", "2026-11-08", "HOM", "home back", "rushing yards", 72.5, "Over")
+    total = ("NFL", "2026-12-06", "HOM", "HOM", "full total over push", 45.5, "Over")
     world.out["home catcher"] = RUN + HOUR
     world.quote(EARLY, "HOM", 14.0, RUN + HOUR / 2)
     # Past midnight, hours before the nightly update stores the day's games.
@@ -332,9 +395,18 @@ def test_history_is_filled_on_the_games_no_run_simulated_as_each_run_saw_them(wo
         (old, RUN, np.nan),
         (("NBA", *HOME_BACK[1:]), RUN, np.nan),
         (HOME_BACK, pd.NaT, np.nan),
-    ).set_axis(list("abcdefgh"))
+        (total, RUN, np.nan),
+    ).set_axis(list("abcdefghi"))
     # The run that priced the game stamped its mean beside the chance.
     history = history.assign(**{"Sim Mean": pd.Series({"c": 66.6})})
+    for field, value in {
+        "Game Market": "total",
+        "Game Window": "full",
+        "Game Outcome": "over",
+        "Game Tie": "push",
+        "Game ID": EARLY.game_id,
+    }.items():
+        history[field] = pd.Series({"i": value})
 
     # The schedule holds the old row's game too: only its date keeps it blank.
     played = Game("NFL", "old", pd.Timestamp("2026-11-08"), 2026, "AWY", "HOM")
@@ -351,7 +423,7 @@ def test_history_is_filled_on_the_games_no_run_simulated_as_each_run_saw_them(wo
     # By night the book had cut the home team's total by ten points.
     assert filled.at["e", "Sim Prob"] < expected["Sim Prob"].iloc[0] - 0.3
     assert filled.at["e", "Sim Mean"] < expected["Sim Mean"].iloc[0] - 20
-    assert filled["Sim Prob"].isna().tolist() == [False] * 3 + [True, False] + [True] * 3
+    assert filled["Sim Prob"].isna().tolist() == [False] * 3 + [True, False] + [True] * 4
     assert filled["Sim Mean"].isna().tolist() == filled["Sim Prob"].isna().tolist()
     # Nothing dated before the first day the fit reads is filled.
     late = simulation.fill_history(history, season, world, DAY + pd.Timedelta(days=1))

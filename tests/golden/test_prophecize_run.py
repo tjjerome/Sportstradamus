@@ -51,6 +51,7 @@ _EVERY_STAGE = [
     "publish",
     "archive write",
     "line movement",
+    "game replay board",
     "history",
     "ledger pool",
     "prune feature log",
@@ -69,6 +70,7 @@ class _FakeStats:
     def __init__(self, league, calls, update_error=None):
         self.league = league
         self.season_start = _SEASON_STARTS[league]
+        self.upcoming_games = {}
         self._calls = calls
         self._update_error = update_error
 
@@ -274,7 +276,7 @@ def test_failed_curves_cost_the_board_no_platform(monkeypatch, tmp_path):
     changes a record), so both platforms' entries are built and published, and the run
     alerts."""
 
-    def broken_curves(records_by_platform, scored_at):
+    def broken_curves(records_by_platform, scored_at, *, stats):
         raise RuntimeError("no curve")
 
     result, writers = _run_board(monkeypatch, tmp_path, curves=broken_curves)
@@ -292,10 +294,43 @@ def test_a_board_that_failed_to_publish_still_archives_the_runs_lines(monkeypatc
 
     assert result.exit_code == 1
     assert _stages(result) == _ended(
-        {"publish": "fail", "line movement": "skip", "history": "skip"}
+        {
+            "publish": "fail",
+            "line movement": "skip",
+            "history": "skip",
+            "game replay board": "skip",
+        }
     )
     writers.archive_write.assert_called_once()
     writers.write_history.assert_not_called()
+
+
+def test_game_replay_uses_the_official_first_kickoff_even_if_that_game_has_no_offer(monkeypatch):
+    day = "2026-12-06"
+    board = pd.DataFrame(
+        [
+            {
+                "League": "NFL",
+                "Date": day,
+                "Commence": f"{day}T21:25:00Z",
+                "Platform": "Underdog",
+                "Game Market": "spread",
+            }
+        ]
+    )
+    nfl = SimpleNamespace(
+        schedule=pd.DataFrame({"gameday": [day, day], "gametime": ["13:00", "16:25"]})
+    )
+    save = Mock()
+    monkeypatch.setattr(prediction_cli, "capture_app_board", save)
+    poll = pd.Timestamp(f"{day} 17:46")
+    prediction_cli._record_game_replay(board, {"NFL": nfl}, poll, poll + pd.Timedelta(minutes=7))
+    assert save.call_args.args[3].loc[("NFL", day)] == pd.Timestamp(f"{day}T18:00:00Z")
+
+    poll = pd.Timestamp(f"{day} 18:07")
+    prediction_cli._record_game_replay(board, {"NFL": nfl}, poll, poll + pd.Timedelta(minutes=7))
+    assert save.call_args.args[3].empty
+    assert save.call_args.kwargs["shared_starts"].loc[day] == pd.Timestamp(f"{day}T18:00:00Z")
 
 
 def test_a_run_where_no_platform_scored_leaves_the_last_board_up(monkeypatch, tmp_path):
@@ -518,6 +553,51 @@ def test_history_records_only_a_leg_that_could_still_be_bet(monkeypatch, tmp_pat
     )
     assert len(writers.write_current_offers.call_args.args[0]) == 2
     assert writers.write_history.call_args.args[0].empty
+
+
+def test_history_keeps_the_game_forecast_available_before_the_slate_started(monkeypatch, tmp_path):
+    now = _utc_now()
+    game = _nhl_assists_slate().assign(
+        Date=now.date().isoformat(),
+        Platform="Underdog",
+        Player="EDM",
+        Market="full total over push",
+        **{"Market Level": "game", "Game Market": "total", "Win Prob": 0.55},
+    )
+    early, late = (
+        game.assign(
+            Commence=(now + pd.Timedelta(hours=lead)).tz_localize("UTC").isoformat(),
+            **{"Game ID": option, "Game Option ID": option},
+        )
+        for option, lead in (("early", -1), ("late", 1))
+    )
+    writer = Mock()
+    monkeypatch.setattr(prediction_cli, "write_history", writer)
+    monkeypatch.setattr(prediction_cli, "read_history", pd.DataFrame)
+    monkeypatch.setattr(prediction_cli, "GAME_QUOTES_PATH", tmp_path / "quotes.json")
+    before_start = now - pd.Timedelta(hours=2)
+    prediction_cli._record_history([early, late], pd.DataFrame(), before_start, before_start)
+    recorded = writer.call_args.args[0]
+    late_quote = recorded.loc[recorded["Game Option ID"].eq("late")].assign(
+        **{"Game Quote At": now.tz_localize("UTC").isoformat(), "Game Fair Prob": 0.59}
+    )
+    official = pd.Series(
+        [pd.Timestamp(early["Commence"].iat[0])],
+        index=pd.MultiIndex.from_frame(early[["League", "Date"]]),
+    )
+    for history, slate_starts in (
+        (recorded, None),
+        (pd.concat([recorded, late_quote], ignore_index=True), None),
+        (recorded.loc[recorded["Game Option ID"].eq("late")], official),
+    ):
+        monkeypatch.setattr(prediction_cli, "read_history", lambda history=history: history)
+        prediction_cli._record_history(
+            [late.assign(**{"Win Prob": 0.64})], pd.DataFrame(), now, now, slate_starts=slate_starts
+        )
+        saved = writer.call_args.args[0].set_index("Game Option ID").loc["late"]
+        assert saved["Game Published At"] == before_start
+        assert saved["Win Prob"] == 0.55
+        assert pd.isna(saved["Game Quote At"])
 
 
 def test_what_could_be_bet_is_judged_from_when_the_board_went_out(monkeypatch, tmp_path):

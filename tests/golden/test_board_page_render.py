@@ -270,3 +270,43 @@ def test_a_selected_line_adds_to_the_slip_under_its_label(monkeypatch, tmp_path)
     assert [(leg["player"], leg["level"]) for leg in at.session_state["slip_legs"]] == [
         ("BOS", "matchup")
     ]
+
+
+@pytest.mark.slow
+def test_unquoted_game_lens_opens_the_fitted_first_half(monkeypatch, tmp_path):
+    from tests.golden.sim_game_rows import sim_games
+
+    snapshot = tmp_path / "current_game_forecasts.parquet"
+    sim_games().assign(**{"Game ID": "g1"}).to_parquet(snapshot)
+    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_GAME_FORECASTS_PATH", snapshot)
+    selection = _offer("BOS", 0.3, np.nan, np.nan) | {
+        "Game": "BOS/NYK",
+        "Date": "2026-12-04",
+        "Team": "BOS",
+        "Home": True,
+        "Opponent": "NYK",
+        "Game ID": "g1",
+        "Market Level": "matchup",
+        "Market": "1h moneyline draw win",
+        "Game Market": "moneyline",
+        "Game Window": "1h",
+        "Game Outcome": "draw",
+        "Game Tie": "win",
+        "Game Fair Prob": 0.2,
+        "Fit Median": 0.0,
+        "Win Prob": np.nan,
+        "Sim Prob": 0.3,
+        "Line": 0.0,
+        "Boost": 0.0,
+        "Market EV": np.nan,
+    }
+    at = _board(monkeypatch, tmp_path, [*_OFFERS, selection], mobile=True)
+    at.segmented_control(key="board_lens").set_value("Game lines").run()
+    assert not at.exception
+    assert any(
+        "NYK @ BOS draw · First half" in m.value and "+10.0%" in m.value for m in at.markdown
+    )
+    at.button(key="offer_card_detail_0").click().run()
+    assert not at.exception
+    assert {m.label: m.value for m in at.metric}["At margin"] == "30.0%"
+    assert any("Simulation 30.0%" in c.value for c in at.caption)

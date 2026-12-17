@@ -13,12 +13,16 @@ whose code ``ABBR_MAP`` remaps; two more pin the fetch's retry of a timed-out fe
 from __future__ import annotations
 
 import copy
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from http import HTTPStatus
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 import requests
 
 from sportstradamus.books import sleeper
+from sportstradamus.books.game_quotes import write_game_quote
 
 _PLAYERS_NBA = {
     "p1": {"first_name": "LeBron", "last_name": "James", "team": "LAL"},
@@ -169,6 +173,131 @@ def test_get_sleeper_parses_payload(monkeypatch: pytest.MonkeyPatch) -> None:
     # The Blocks prop's game is missing from the games feed: it is skipped.
     assert "Blocks" not in offers["NBA"]
     assert offers == _EXPECTED
+
+
+def test_sleeper_manual_team_pick_requires_a_current_all_in_quote(monkeypatch, tmp_path) -> None:
+    now = datetime.now(UTC)
+    commence = now + timedelta(hours=1)
+    quotes = tmp_path / "game_line_quotes.json"
+    monkeypatch.setattr(sleeper, "GAME_QUOTES_PATH", quotes)
+    monkeypatch.setattr(sleeper, "requests", _FakeRequests)
+    selection = {
+        "League": "NBA",
+        "Team": "LAL",
+        "Opponent": "BOS",
+        "Date": commence.date().isoformat(),
+        "Commence": commence.isoformat(),
+        "Game Market": "moneyline",
+        "Game Window": "full",
+        "Game Outcome": "not_home",
+        "Game Tie": "win",
+        "Line": 0,
+        "Platform Game ID": "game1",
+        "Game Option ID": "home-wins-no",
+    }
+    for quoted_at, expected in ((now - timedelta(hours=1), 0), (now, 2.0)):
+        write_game_quote(
+            quotes,
+            "Sleeper",
+            selection,
+            cost=Decimal("0.50"),
+            payout=Decimal("1"),
+            quoted_at=quoted_at,
+        )
+        offers = sleeper.get_sleeper()
+        assert offers["NBA"]["Points"] == _EXPECTED["NBA"]["Points"]
+        (pick,) = offers["NBA"]["full moneyline not_home win"]
+        assert pick["Boost_Over"] == expected
+        if expected:
+            assert pick["Game Cost"] == Decimal("0.50")
+
+
+def test_get_sleeper_prices_public_team_contracts_only_after_a_matching_preview(
+    monkeypatch, tmp_path
+) -> None:
+    now = datetime.now(UTC).replace(microsecond=0)
+    start = now + timedelta(hours=1)
+    start_ms = int(start.timestamp() * 1000)
+    quotes = tmp_path / "game_line_quotes.json"
+    monkeypatch.setattr(sleeper, "GAME_QUOTES_PATH", quotes)
+    game = {
+        "sport": "nba",
+        "game_id": "game1",
+        "status": "pre_game",
+        "date": start.date().isoformat(),
+        "start_time": start_ms,
+        "metadata": {
+            "home_team": "LAL",
+            "away_team": "BOS",
+            "contract_event_ids": "event1,event2,event3,event4",
+        },
+    }
+    market = {
+        "market_id": "m1",
+        "status": "active",
+        "subject_id": "LAL",
+        "yes_ask_dec": "59",
+        "yes_bid_dec": "57",
+        "no_ask_dec": "43",
+        "no_bid_dec": "41",
+        "updated_at": int(now.timestamp() * 1000),
+    }
+    event = {
+        "sport": "nba",
+        "game_id": "game1",
+        "event_id": "event1",
+        "status": "active",
+        "provider_id": "KXNBAGAME-26DEC16BOSLAL",
+        "market_type": "moneyline",
+        "expected_start_time": start_ms,
+        "display_data": {"home_id": "LAL", "away_id": "BOS"},
+        "markets": [market, market | {"market_id": "m2", "status": "closed"}],
+    }
+    spread = event | {
+        "event_id": "event3",
+        "provider_id": "KXNBASPREAD-26DEC16BOSLAL",
+        "market_type": "spread",
+        "markets": [market | {"market_id": "m3", "subject_id": "BOS", "line": -4.5}],
+    }
+    total = event | {
+        "event_id": "event4",
+        "provider_id": "KXNBATOTAL-26DEC16BOSLAL",
+        "market_type": "total",
+        "markets": [market | {"market_id": "m4", "subject_id": None, "line": 224.5}],
+    }
+
+    def get(url, timeout=None):
+        if url.startswith(sleeper.SLEEPER_EVENTS_URL):
+            assert 0 < timeout <= sleeper._EVENT_BUDGET_S
+            assert parse_qs(urlparse(url).query) == {
+                "ids[]": ["event1", "event2", "event3", "event4"]
+            }
+            wrong_game = event | {"event_id": "event2", "game_id": "somewhere-else"}
+            return _FakeResponse([event, wrong_game, spread, total])
+        if url == sleeper.SLEEPER_GAMES_URL:
+            return _FakeResponse([*_GAMES, game])
+        return _FakeResponse(_ROUTES[url])
+
+    monkeypatch.setattr(sleeper.requests, "get", get)
+    offers = sleeper.get_sleeper()["NBA"]
+    (yes,) = offers["full moneyline home loss"]
+    (no,) = offers["full moneyline not_home win"]
+    assert yes["Game Option ID"] == "m1:yes" and no["Game Option ID"] == "m1:no"
+    assert (yes["Game Fair Prob"], no["Game Fair Prob"]) == (0.58, 0.42)
+    assert (yes["Game Raw Price"], no["Game Raw Price"]) == ("0.59", "0.43")
+    assert (yes["Game Public Cost"], no["Game Public Cost"]) == ("0.61", "0.45")
+    assert yes["Game Price Observed At"] == now.isoformat()
+    assert yes["Game Combinable"] is None and yes["Boost_Over"] == 0.0
+    (away,) = offers["full spread away loss"]
+    (over,) = offers["full total over loss"]
+    assert (away["Line"], away["Game Option ID"]) == (4.5, "m3:yes")
+    assert (over["Line"], over["Game Option ID"]) == (224.5, "m4:yes")
+    write_game_quote(quotes, "Sleeper", yes, cost=Decimal("0.62"), payout=Decimal(1), quoted_at=now)
+    (fresh,) = sleeper.get_sleeper()["NBA"]["full moneyline home loss"]
+    assert fresh["Game Cost"] == Decimal("0.62") and fresh["Game Public Cost"] == "0.61"
+
+    monkeypatch.setattr(sleeper, "_EVENT_BUDGET_S", 0)
+    assert sleeper.get_sleeper()["NBA"]["Points"] == _EXPECTED["NBA"]["Points"]
 
 
 def test_get_sleeper_retries_a_timed_out_or_dropped_feed(monkeypatch: pytest.MonkeyPatch) -> None:

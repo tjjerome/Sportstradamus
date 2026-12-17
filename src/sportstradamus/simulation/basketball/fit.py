@@ -14,7 +14,7 @@ from sportstradamus.simulation.basketball import pbp
 from sportstradamus.simulation.basketball import plays as pl
 from sportstradamus.simulation.basketball.history import TIERS, tiers
 from sportstradamus.simulation.basketball.plays import RULES
-from sportstradamus.simulation.rates import pooled, tally
+from sportstradamus.simulation.rates import pooled, pulled, tally
 
 # The longest a play's seconds are counted apart; a longer one (a shot clock reset twice)
 # counts as this.
@@ -33,6 +33,10 @@ SPARSE_PLAYS = 1.0
 # Plays a band of the late table's own counts are pulled toward all plays' by: a band holds
 # a few hundred, and one a thin store never saw reads as any play.
 LATE_PRIOR = 20.0
+# Splitting the last shot clock and resolving three competing plays leaves smaller cells.
+OUTCOME_PRIOR = 60.0
+# Exclude the last minute when measuring ordinary play frequencies.
+BASELINE_SECONDS = 60
 # The rates a half may wear a lead away at, between which ``lead_pull`` solves: from next to
 # none to all of it many times over.
 _SLOWEST_WEAR, _FASTEST_WEAR = 1e-9, 50.0
@@ -107,11 +111,14 @@ def fit(
     home = events[events["home_score"] > found["home_score"]].groupby("game_id")["team"].first()
     ours = np.where(plays["team"] == plays["game_id"].map(home), 1, -1)
     lead = ours * (found["home_score"] - found["away_score"])[play]
-    closing = (plays["period"] >= rules.periods) & (elapsed <= pl.LATE_SECONDS)
+    closing = (plays["period"] >= rules.periods) & elapsed.between(
+        0, pl.LATE_SECONDS, inclusive="right"
+    )
+    band = 1 + np.searchsorted(pl.LATE_LEADS, lead, "right")
     ended = pd.DataFrame(
         {
-            "stage": np.where(closing, 1 + np.searchsorted(pl.LATE_LEADS, lead, "right"), 0),
-            "unhurried": ~closing | (elapsed > pl.LATE_SECONDS / 2),
+            "stage": np.where(closing, band + (elapsed > pl.LATE_SECONDS / 2) * pl.LATE_BANDS, 0),
+            "ordinary": (plays["period"] < rules.periods) | (elapsed > BASELINE_SECONDS),
             "spent": spent,
             "trip": trip[play],
             "shot": shooting,
@@ -162,48 +169,35 @@ def fit(
 
 
 def late_table(plays: pd.DataFrame) -> np.ndarray:
-    """How a game's last seconds are played, by what the offense leads by.
+    """Relative play rates and shot odds by the offense's lead and time on the clock."""
+    # Non-closing plays in the final minute enter the pace baseline only.
+    regular = plays["ordinary"]
+    choices = plays[regular | plays["stage"].gt(0)]
+    shots = choices[choices["shot"]]
+    stage = choices["stage"].to_numpy()
+    outcome = choices["trip"].to_numpy(int) + 2 * choices["shot"].to_numpy(int)
+    calls = tally(stage, outcome, (pl.LATE_STAGES, 3))
+    normal = calls[0] / calls[0].sum()
+    scales = pulled(calls, normal, OUTCOME_PRIOR) / normal
 
-    A team ahead inside the last seconds is fouled on most of its plays, one down three
-    shoots threes, and both hurry. Each row is read beside all plays: the scale on a play's
-    seconds, then on the odds of a trip, of a three among shots and of a make by value. A
-    band's seconds are those of the plays that began in the window's earlier half, which
-    the buzzer cut short the least; the engine's own buzzer does the rest.
+    def beside(cells: np.ndarray, values: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:
+        counts = tally(cells, values, shape)
+        rate = counts[0] / counts[0].sum(axis=-1, keepdims=True)
+        return _odds(pulled(counts, rate, OUTCOME_PRIOR)[..., 1]) / _odds(rate[..., 1])
 
-    Args:
-        plays: One row a play: its ``stage`` (0 outside the window, else 1 + its band of
-            ``plays.LATE_LEADS``), whether it is ``unhurried`` by the buzzer, the seconds
-            it ``spent``, and whether it was a ``trip``, a ``shot``, a ``three``, ``made``.
+    cells = shots["stage"].to_numpy()
+    three = shots["three"].to_numpy(int)
+    selection = beside(cells, three, (pl.LATE_STAGES, 2))
+    makes = beside(cells * 2 + three, shots["made"].to_numpy(int), (pl.LATE_STAGES, 2, 2))
 
-    Returns:
-        (``plays.LATE_STAGES``, 5), the columns in ``plays.LATE_PACE``'s order.
-    """
-    cells = (pl.LATE_STAGES, 2)
-    shots = plays[plays["shot"]]
-    trips = tally(plays["stage"].to_numpy(), plays["trip"].to_numpy().astype(int), cells)
-    threes = tally(shots["stage"].to_numpy(), shots["three"].to_numpy().astype(int), cells)
-    fell = tally(
-        (shots["stage"] * 2 + shots["three"]).to_numpy(),
-        shots["made"].to_numpy().astype(int),
-        (*cells, 2),
-    )
-    timed = plays[plays["unhurried"]]
-    usual = plays["spent"].mean()
-    seconds = np.bincount(timed["stage"], timed["spent"], minlength=pl.LATE_STAGES)
-    count = np.bincount(timed["stage"], minlength=pl.LATE_STAGES)
-
-    def beside(counts: np.ndarray) -> np.ndarray:
-        """A row's odds of its counts' second outcome, over all rows' together."""
-        every = counts.sum(axis=0)
-        return _odds(pooled(counts, 0, LATE_PRIOR)[..., 1]) / _odds(every[..., 1] / every.sum(-1))
-
+    # Only the earlier 12 seconds give a pace estimate uncensored by the horn.
+    timed = plays[plays["stage"] > pl.LATE_BANDS]
+    bands = timed["stage"].to_numpy() - pl.LATE_BANDS - 1
+    seconds = np.bincount(bands, timed["spent"], minlength=pl.LATE_BANDS)
+    count = np.bincount(bands, minlength=pl.LATE_BANDS)
+    pace = (seconds / plays["spent"].mean() + LATE_PRIOR) / (count + LATE_PRIOR)
     return np.column_stack(
-        [
-            (seconds + LATE_PRIOR * usual) / (count + LATE_PRIOR) / usual,
-            beside(trips),
-            beside(threes),
-            beside(fell),
-        ]
+        [np.r_[1.0, pace, pace], scales[:, 1], selection, makes, scales[:, 0], scales[:, 2]]
     )
 
 

@@ -10,6 +10,7 @@ import json
 from functools import cache
 
 from sportstradamus import data
+from sportstradamus.game_lines import WINDOW_LABELS
 from sportstradamus.helpers.archive import archive_market
 
 # What Underdog's team and match lines put before their stat slug (``match spread``), which the
@@ -35,6 +36,10 @@ def market_display_name(league: str, slug: str) -> str:
     names = _market_display().get(league, {})
     if key in names:
         return names[key]
+    window, _, selection = key.partition(" ")
+    market = selection.partition(" ")[0]
+    if window in WINDOW_LABELS and market in {"moneyline", "spread", "total"}:
+        return f"{WINDOW_LABELS[window]} {market}"
     if key.startswith(_APPEARANCE_PREFIXES):
         stat = key.partition(" ")[2].removeprefix(f"{league.lower()}_")
         return stat.replace("_", " ").title()

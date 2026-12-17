@@ -9,6 +9,8 @@ player of each of its game's teams beside it (``lines_allowed``).
 
 from collections.abc import Mapping, Sequence
 
+import numpy as np
+
 from sportstradamus.leg_schema import leg_field, leg_level
 
 # A line's slot, by its level. A matchup line's Over backs the home side, the team its
@@ -46,10 +48,54 @@ def player_teams(legs: Sequence[Mapping]) -> set[str]:
     return {team for leg in legs if not is_line(leg) and (team := leg_field(leg, "team"))}
 
 
-def lines_allowed(legs: Sequence[Mapping]) -> bool:
-    """Whether each line of an entry has a player leg of each of its game's teams beside it.
+def game_identity(leg: Mapping) -> str:
+    """Use the official game for verified legs and the matchup label for older records."""
+    game_id = leg_field(leg, "game_id")
+    return game_id if isinstance(game_id, str) and game_id else leg_field(leg, "game") or ""
 
-    Underdog refuses a game line unless a player of both teams is selected.
-    """
-    teams = player_teams(legs)
-    return all(set(leg_field(leg, "game").split("/")) <= teams for leg in legs if is_line(leg))
+
+def lines_allowed(legs: Sequence[Mapping], platform: str = "Underdog") -> bool:
+    """Apply the known structural rules for mixing a game line and player picks."""
+    lines = [leg for leg in legs if is_line(leg)]
+    if not lines:
+        return True
+    if len(lines) != 1 or len(legs) < 3:
+        return False
+    line = lines[0]
+    combinable = line.get("game_combinable", line.get("Game Combinable"))
+    if isinstance(combinable, (bool, np.bool_)) and not combinable:
+        return False
+    if platform == "Sleeper":
+        return True
+    return _covers_game_sides(legs, line)
+
+
+def _covers_game_sides(legs: Sequence[Mapping], line: Mapping) -> bool:
+    same_game = legs
+    if pair_market(line):
+        same_game = [
+            leg
+            for leg in legs
+            if game_identity(leg) == game_identity(line)
+            and leg_field(leg, "league") == leg_field(line, "league")
+        ]
+    return set((leg_field(line, "game") or "").split("/")) <= player_teams(same_game)
+
+
+def pair_market(leg: Mapping) -> str:
+    """Name an event predicate consistently in historical and live pair tables."""
+    parts = [leg_field(leg, f"game_{field}") for field in ("window", "market", "outcome", "tie")]
+    return "game/" + "/".join(parts) if all(isinstance(p, str) and p for p in parts) else ""
+
+
+def corr_key(leg: Mapping, market: str | None = None, *, explicit_line: bool = False) -> str:
+    """Identify a leg in the correlation snapshot by its canonical market and displayed side."""
+    market = market or leg_field(leg, "market")
+    key = f"{leg_field(leg, 'player')}|{market}|{leg_field(leg, 'bet')}"
+    option = leg_field(leg, "game_option_id")
+    if isinstance(option, str) and option:
+        return f"{key}|{option}"
+    if explicit_line:
+        line = leg.get("line", leg.get("Line"))
+        return f"{key}|{float(line):.15g}"
+    return key

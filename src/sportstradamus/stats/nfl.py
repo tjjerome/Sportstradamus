@@ -15,7 +15,14 @@ from tqdm import tqdm
 
 from sportstradamus import data
 from sportstradamus.helpers import remove_accents
-from sportstradamus.helpers.io import VOLUME_STATS, read_gamelog, write_gamelog
+from sportstradamus.helpers.io import (
+    LEAGUES_DIR,
+    VOLUME_STATS,
+    _atomic_write_parquet,
+    read_gamelog,
+    write_gamelog,
+)
+from sportstradamus.helpers.text import BOARD_TEAMS
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import (
     nfl_fp_loader,
@@ -678,13 +685,8 @@ class StatsNFL(Stats):
     def fetch_schedule(self) -> pd.DataFrame:
         """The season's nflverse schedule under the gamelog's team codes."""
         try:
-            sched = nflr.load_schedules([self.season_start.year]).to_pandas()
-            sched.loc[sched["away_team"] == "LA", "away_team"] = "LAR"
-            sched.loc[sched["home_team"] == "LA", "home_team"] = "LAR"
-            sched.loc[sched["away_team"] == "OAK", "away_team"] = "LV"
-            sched.loc[sched["home_team"] == "OAK", "home_team"] = "LV"
-            sched.loc[sched["away_team"] == "WSH", "away_team"] = "WAS"
-            sched.loc[sched["home_team"] == "WSH", "home_team"] = "WAS"
+            # nflreadpy downloads all seasons before filtering. Keep the history for weekly fits.
+            sched = nflr.load_schedules(True).to_pandas()
         except Exception as exc:
             logger.warning(
                 "Failed to fetch NFL schedule data (%s); upcoming games and new game rows "
@@ -695,7 +697,12 @@ class StatsNFL(Stats):
             sched = pd.DataFrame(
                 columns=["away_team", "home_team", "gameday", "gametime", "week", "game_id"]
             )
-        return sched
+        if sched.empty:
+            return sched
+        teams = ["away_team", "home_team"]
+        sched[teams] = sched[teams].replace(BOARD_TEAMS["NFL"])
+        _atomic_write_parquet(sched, LEAGUES_DIR / "nfl" / "schedule.parquet")
+        return sched.loc[sched["season"].eq(self.season_start.year)].copy()
 
     def _compute_upcoming_games(self, sched):
         upcoming_games = sched.loc[
@@ -767,9 +774,7 @@ class StatsNFL(Stats):
 
     def _assemble_gamelog_frame(self, nfl_data, sched, snaps):
         # Spelled as fetch_schedule spells them, ahead of the join on team below.
-        nfl_data.loc[nfl_data["team"] == "LA", "team"] = "LAR"
-        nfl_data.loc[nfl_data["team"] == "WSH", "team"] = "WAS"
-        nfl_data.loc[nfl_data["team"] == "OAK", "team"] = "LV"
+        nfl_data["team"] = nfl_data["team"].replace(BOARD_TEAMS["NFL"])
         # Attach each row's gameday from the schedule -- home and away side both map
         # their team to `team` so the merge reaches every player row. Keys are named: a bare
         # merge once fell back to week alone, so game lines were read under the week's first day.
