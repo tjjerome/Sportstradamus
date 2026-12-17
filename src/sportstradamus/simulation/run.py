@@ -81,7 +81,6 @@ def simulate_game(
     book_weight: float,
     n_sims: int = N_SIMS,
     seed: int = SEED,
-    home_win: float | None = None,
 ) -> Simulated:
     """Simulate a game at the strength that meets the book's line.
 
@@ -95,8 +94,6 @@ def simulate_game(
         n_sims: Simulated games.
         seed: Another seed draws other games of the same matchup: how far two runs' prices
             lie apart is the simulation's own noise.
-        home_win: The book's chance the home team wins, where the league meets it
-            (``anchor.meet_book``).
     """
     key = f"{game.league}/{game.date:%Y-%m-%d}/{game.away}@{game.home}"
 
@@ -105,17 +102,16 @@ def simulate_game(
         return simulate(shifted, sims, key_rng(seed, key))
 
     strength, own = anchor.solve_strength(
-        lambda shift: at(shift, anchor.PILOT_SIMS), book, book_weight, home_win
+        lambda shift: at(shift, anchor.PILOT_SIMS), book, book_weight
     )
-    simulated = anchored(at(strength, n_sims), strength, own, book, book_weight, home_win)
+    simulated = anchored(at(strength, n_sims), strength, own, book, book_weight)
     if anchor.effective_number(simulated.weights) >= EFFECTIVE_FLOOR / N_SIMS * n_sims:
         return simulated
     # The pilots' noise left these games further from the line than they can be read across
     # in full. They are a better pilot than any, so the game is simulated once more where
     # they point.
-    _, shift = anchor.meet_book(simulated.draws, own, book, book_weight, home_win)
-    moved = strength + shift
-    return anchored(at(moved, n_sims), moved, own, book, book_weight, home_win)
+    _, shift = anchor.meet_book(simulated.draws, own, book, book_weight)
+    return anchored(at(strength + shift, n_sims), strength + shift, own, book, book_weight)
 
 
 def anchored(
@@ -124,7 +120,6 @@ def anchored(
     own: np.ndarray,
     book: np.ndarray | None,
     book_weight: float,
-    home_win: float | None = None,
 ) -> Simulated:
     """Simulated games weighed to meet the book's line as it now stands.
 
@@ -134,13 +129,12 @@ def anchored(
         own: (2,) the engine's mean scores at no shift.
         book: (2,) the book's implied team totals; None when no book quotes the game.
         book_weight: Weight on the book in the target.
-        home_win: The book's chance the home team wins, where the league meets it.
     """
     if book is None:
         # With no book the simulated games are their own target, and weigh alike.
         targets, shift = draws.score.astype(float).mean(axis=0), np.zeros(2)
     else:
-        targets, shift = anchor.meet_book(draws, own, book, book_weight, home_win)
+        targets, shift = anchor.meet_book(draws, own, book, book_weight)
     weights = anchor.weigh(draws, shift)
     return Simulated(
         draws=draws, strength=strength, own=own, targets=targets, weights=weights, book=book

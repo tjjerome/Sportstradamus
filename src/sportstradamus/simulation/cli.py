@@ -16,7 +16,7 @@ from sportstradamus import simulation
 from sportstradamus.helpers import Archive
 from sportstradamus.simulation import anchor, render, report, store
 from sportstradamus.simulation.draws import GameDraws, stat_weights
-from sportstradamus.simulation.inputs import Game, book_totals
+from sportstradamus.simulation.inputs import Game, book_totals, line_quotes
 from sportstradamus.simulation.run import (
     N_SIMS,
     SEED,
@@ -121,7 +121,7 @@ def game_report(
     game = _find(module.games(stats), matchup, day)
     moment, loaded = _as_of(module, stats, game.date, at)
     inputs = module.inputs(loaded, game, moment)
-    quotes = Archive().get_team_quotes(league, simulation.TEAM_TOTALS, {game.date})
+    quotes = line_quotes(Archive(), league, {game.date})
     book = None if no_book else book_totals(quotes, game, moment, module.TEAM_TOTAL_BAND)
     weight = loaded.rates["book_weight"]
     if read_stored:
@@ -227,7 +227,7 @@ def slate_report(league: str, day: datetime | None, at: datetime | None) -> None
     if not slated:
         raise click.ClickException(f"the schedule holds no {league} game on {date:%Y-%m-%d}")
     moment, loaded = _as_of(module, stats, date, at)
-    quotes = Archive().get_team_quotes(league, simulation.TEAM_TOTALS, {date})
+    quotes = line_quotes(Archive(), league, {date})
     rows, leaders = [], []
     for game in tqdm(slated, desc=f"{league} {date:%m-%d}", unit="game"):
         kept = store.read(game)

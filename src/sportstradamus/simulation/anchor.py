@@ -63,10 +63,7 @@ def target_scores(own: np.ndarray, book: np.ndarray | None, book_weight: float) 
 
 
 def solve_strength(
-    pilot: Callable[[np.ndarray], GameDraws],
-    book: np.ndarray | None,
-    book_weight: float,
-    home_win: float | None = None,
+    pilot: Callable[[np.ndarray], GameDraws], book: np.ndarray | None, book_weight: float
 ) -> tuple[np.ndarray, np.ndarray]:
     """The strength shift per team at which the engine's games meet the book's line.
 
@@ -79,7 +76,6 @@ def solve_strength(
         pilot: A pilot's simulated games at a given (2,) strength shift.
         book: (2,) the book's implied team totals, None when no book quotes the game.
         book_weight: Weight on the book in the target.
-        home_win: ``meet_book``'s.
 
     Returns:
         The (2,) strength shift, and the (2,) mean scores at no shift: the engine's own
@@ -91,7 +87,7 @@ def solve_strength(
     if book is None:
         return strength, own
     for pilots_left in reversed(range(1 + MAX_STEPS)):
-        _, shift = meet_book(games, own, book, book_weight, home_win)
+        _, shift = meet_book(games, own, book, book_weight)
         strength = strength + shift
         worth = effective_number(weigh(games, shift))
         if worth >= PILOT_TRUST * len(games.tilt) or not pilots_left:
@@ -132,17 +128,16 @@ def _answer(games: GameDraws, shift: np.ndarray) -> np.ndarray:
     return games.tilt - np.einsum("gts,ts->gt", games.exposure, speed)
 
 
-def shift_to(values: np.ndarray, targets: np.ndarray, games: GameDraws) -> np.ndarray:
-    """The strength shift at which two means read off simulated games meet their targets.
+def shift_to(scores: np.ndarray, targets: np.ndarray, games: GameDraws) -> np.ndarray:
+    """The strength shift at which simulated games' mean scores meet their targets.
 
     Newton steps on the two means. The shift is held within ``TILT_LIMIT`` spreads of the
     games' tilt, so a target further off than the games can be read is left unmet; how few
     games the weights are then worth says so (``effective_number``).
 
     Args:
-        values: (simulations, 2) what each simulated game gave: its scores, or another pair
-            the two teams' strengths move.
-        targets: (2,) target means.
+        scores: (simulations, 2) simulated scores.
+        targets: (2,) target mean scores.
         games: The simulated games.
 
     Returns:
@@ -152,14 +147,14 @@ def shift_to(values: np.ndarray, targets: np.ndarray, games: GameDraws) -> np.nd
     limit = TILT_LIMIT / _answer(games, shift).std(axis=0)
     for _ in range(TILT_STEPS):
         weights = weigh(games, shift)
-        mean = weights @ values
+        mean = weights @ scores
         gap = targets - mean
         if np.abs(gap).max() < TILT_TOLERANCE:
             break
-        # How each mean answers each team's shift: its covariance with the answer of the log
-        # weight to it.
+        # How each mean score answers each team's shift: its covariance with the log weight's
+        # own answer to it.
         answer = _answer(games, shift)
-        response = (values * weights[:, None]).T @ answer - np.outer(mean, weights @ answer)
+        response = (scores * weights[:, None]).T @ answer - np.outer(mean, weights @ answer)
         shift = np.clip(shift + np.linalg.solve(response, gap), -limit, limit)
     return shift
 
@@ -209,13 +204,9 @@ def as_means(book: np.ndarray, total: np.ndarray, weights: np.ndarray) -> np.nda
 
 
 def meet_book(
-    games: GameDraws,
-    own: np.ndarray,
-    book: np.ndarray,
-    book_weight: float,
-    home_win: float | None = None,
+    games: GameDraws, own: np.ndarray, book: np.ndarray, book_weight: float
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Target mean scores for a book's line, and the strength shift that meets them.
+    """Target mean scores for a book's team totals, and the strength shift that meets them.
 
     The book's totals are read ``as_means`` of the weighted games before ``target_scores``
     weighs the engine's own expectation in. At full weight on the book the weighted games
@@ -226,10 +217,6 @@ def meet_book(
         own: (2,) the engine's mean scores at no strength shift.
         book: (2,) the book's implied team totals.
         book_weight: Weight on the book, 0 to 1.
-        home_win: The book's chance the home team wins, for a league whose margins it prices
-            better by it than by a spread: ``book`` then gives the game's total alone, and
-            the margin is the one at which the home team wins that often, in a league whose
-            games never end level. None reads the margin off ``book``.
 
     Returns:
         The (2,) target mean scores, and the (2,) strength shift whose weights (``weigh``)
@@ -237,22 +224,12 @@ def meet_book(
     """
     scores = games.score.astype(float)
     total = scores.sum(axis=1)
-
-    def means(shift: np.ndarray) -> np.ndarray:
-        """The book's line as mean scores, its total lifted as the games weigh at ``shift``."""
-        lifted = as_means(book, total, weigh(games, shift))
-        if home_win is None:
-            return lifted
-        read = np.column_stack([total, scores[:, 1] > scores[:, 0]])
-        met = shift_to(read, np.array([lifted.sum(), home_win]), games)
-        return weigh(games, met) @ scores
-
     shift = np.zeros(2)
-    lifted = previous = means(shift)
+    lifted = previous = as_means(book, total, weigh(games, shift))
     for round_number in range(1, LIFT_ROUNDS + 1):
         targets = target_scores(own, lifted, book_weight)
         shift = shift_to(scores, targets, games)
-        revised = means(shift)
+        revised = as_means(book, total, weigh(games, shift))
         step = revised[0] - lifted[0]
         if round_number >= LIFT_INITIAL_ROUNDS:
             if abs(step) < LIFT_TOLERANCE:

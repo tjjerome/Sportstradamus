@@ -51,7 +51,7 @@ from sportstradamus.simulation import game_lines, snapshot, store
 from sportstradamus.simulation.basketball import live as basketball
 from sportstradamus.simulation.failures import guarded
 from sportstradamus.simulation.football import live as football
-from sportstradamus.simulation.inputs import TEAM_TOTALS, Game, named_games
+from sportstradamus.simulation.inputs import Game, line_quotes, named_games
 from sportstradamus.simulation.run import Simulated, chances_and_legs, read_game
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
@@ -312,7 +312,7 @@ def _stamp_league(
     # Where the budget runs out, the games never simulated have had it first, then the
     # earliest: only a game never simulated is left with no price at all.
     named.sort(key=lambda pair: (store.path_of(pair[0]).exists(), pair[0].date))
-    quotes = archive.get_team_quotes(code, TEAM_TOTALS, {game.date for game, _ in named})
+    quotes = line_quotes(archive, code, {game.date for game, _ in named})
     chances = pd.DataFrame(np.nan, offers.index, COLS)
     league_legs = {}
     afresh = 0
@@ -353,7 +353,7 @@ def _prewarm_league(
         for game in module.games(stat_data)
         if today <= game.date <= today + module.PREWARM_AHEAD
     ]
-    quotes = archive.get_team_quotes(code, TEAM_TOTALS, {game.date for game in ahead})
+    quotes = line_quotes(archive, code, {game.date for game in ahead})
     start, afresh = perf_counter(), 0
     for game in ahead:
         inputs = module.inputs(league, game, now)

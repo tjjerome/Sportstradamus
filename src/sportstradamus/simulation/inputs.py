@@ -6,6 +6,7 @@ from typing import TypeVar
 
 import numpy as np
 import pandas as pd
+from scipy.stats import norm
 
 from sportstradamus.helpers import remove_accents
 from sportstradamus.helpers.io import INJURY_CAPTURE_DIR, newest_capture
@@ -13,6 +14,14 @@ from sportstradamus.helpers.io import INJURY_CAPTURE_DIR, newest_capture
 REPORT_COLUMNS = ["team", "name", "status"]
 # The archive's market of a book's implied team total.
 TEAM_TOTALS = "Totals"
+# Its market of a team's chance to win, the hold removed.
+MONEYLINE = "Moneyline"
+# The leagues whose margin is read off the moneyline. The archive's hockey team totals split a
+# game's by the 1.5-goal puck line, whose margin runs two thirds too wide (2022-23 to 2026-27).
+WIN_PRICED = ("NHL",)
+# The lowest and the highest chance to win a book quotes a hockey team at before a game; one
+# taken while a game is played runs past them.
+_WIN_BAND = (0.05, 0.95)
 League = TypeVar("League")
 
 
@@ -41,6 +50,21 @@ class Game:
     start: pd.Timestamp | None = None
 
 
+def line_quotes(archive, league: str, dates: Iterable) -> pd.DataFrame:
+    """The books' quotes a league's game lines are read off (``book_totals``), by ``market``.
+
+    Args:
+        archive: The ``Archive``.
+        league: League code.
+        dates: The games' dates.
+    """
+    markets = (TEAM_TOTALS, MONEYLINE) if league in WIN_PRICED else (TEAM_TOTALS,)
+    quoted = [
+        archive.get_team_quotes(league, market, dates).assign(market=market) for market in markets
+    ]
+    return pd.concat(quoted, ignore_index=True)
+
+
 def book_totals(
     quotes: pd.DataFrame, game: Game, at: pd.Timestamp, band: tuple[float, float]
 ) -> np.ndarray | None:
@@ -52,21 +76,40 @@ def book_totals(
     quotes no game could reach (a total of 582, or of -74), and one such quote moves a mean,
     never this median.
 
+    A league of ``WIN_PRICED`` keeps the two totals' sum and parts it by the margin at which
+    the home team wins as often as the moneyline says. Goals come one by one at steady rates,
+    so a margin spreads by the square root of the goals expected; the hockey engine's own
+    games hold to that within 0.02 of a goal.
+
     Args:
-        quotes: ``Archive.get_team_quotes`` of the league's ``Totals`` market.
+        quotes: ``line_quotes`` of the league.
         game: The game.
         at: The run's stamp.
         band: The lowest and the highest team total a game of the league can be quoted at.
 
     Returns:
-        (2,) away then home; None where either team has no quote left.
+        (2,) away then home; None where either team has no quote left in a market read.
     """
+    totals = _consensus(quotes[quotes["market"] == TEAM_TOTALS], game, at, band)
+    if totals is None or game.league not in WIN_PRICED:
+        return totals
+    chances = _consensus(quotes[quotes["market"] == MONEYLINE], game, at, _WIN_BAND)
+    if chances is None:
+        return None
+    margin = np.sqrt(totals.sum()) * norm.ppf(chances[1] / chances.sum())
+    return totals.mean() + np.array([-margin, margin]) / 2
+
+
+def _consensus(
+    quotes: pd.DataFrame, game: Game, at: pd.Timestamp, band: tuple[float, float]
+) -> np.ndarray | None:
+    """One market's two medians, as ``book_totals`` reads each."""
     last = at if game.start is None else min(at, game.start)
     known = quotes[(quotes["game_date"] == game.date) & (quotes["observed_at"] <= last)]
     newest = known.sort_values("observed_at").drop_duplicates(["entity", "book"], keep="last")
     sound = newest[newest["ev"].between(*band)]
-    totals = sound.groupby("entity")["ev"].median().reindex([game.away, game.home])
-    return None if totals.isna().any() else totals.to_numpy()
+    medians = sound.groupby("entity")["ev"].median().reindex([game.away, game.home])
+    return None if medians.isna().any() else medians.to_numpy()
 
 
 def as_of(league: League, day: pd.Timestamp) -> League:

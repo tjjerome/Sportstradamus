@@ -35,7 +35,7 @@ from sportstradamus.simulation.basketball.priors import fit_pulls, fitted_settin
 from sportstradamus.simulation.basketball.tables import compile_tables
 from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.failures import RefitRefused
-from sportstradamus.simulation.inputs import TEAM_TOTALS, Game, book_totals, listed_statuses
+from sportstradamus.simulation.inputs import Game, book_totals, line_quotes, listed_statuses
 from sportstradamus.simulation.run import strength_fits
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.game_starts import game_starts
@@ -290,7 +290,7 @@ def closing_lines(games: list, starts: pd.Series) -> pd.DataFrame:
         By ``game_id``, for the games a book quoted: the implied ``away`` and ``home`` team
         totals (``inputs.book_totals``), and ``home_win``, NaN: no moneyline is read.
     """
-    quotes = Archive().get_team_quotes(LEAGUE, TEAM_TOTALS, {game.date for game in games})
+    quotes = line_quotes(Archive(), LEAGUE, {game.date for game in games})
     by_day = dict(tuple(quotes.groupby("game_date")))
     rows = {}
     for game in games:

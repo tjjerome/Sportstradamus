@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import norm
 
 from sportstradamus.helpers.io import write_capture_parquet
 from sportstradamus.simulation import (
@@ -143,21 +144,6 @@ def test_games_whose_events_strength_speeds_read_at_another_strength_as_games_dr
     small = shift / 3
     met = anchor.shift_to(games.score, anchor.weigh(games, small) @ games.score, games)
     assert met == pytest.approx(small, abs=1e-6)
-
-
-def test_a_league_that_meets_the_moneyline_wins_as_often_as_the_book_says_at_its_total():
-    """The book's two team totals give the game's total alone; its spread is passed over."""
-    games = streamed_games(np.zeros(2))
-    own, book = games.score.mean(axis=0), np.array([4.0, 3.0])
-
-    targets, shift = anchor.meet_book(games, own, book, 1.0, home_win=0.6)
-
-    weights, total = anchor.weigh(games, shift), games.score.sum(axis=1)
-    assert weights @ (games.score[:, 1] > games.score[:, 0]) == pytest.approx(0.6, abs=1e-6)
-    assert anchor.even_line(total, weights) == pytest.approx(7.0, abs=0.01)
-    assert weights @ games.score == pytest.approx(targets)
-    half, _ = anchor.meet_book(games, own, book, 0.5, home_win=0.6)
-    assert np.log(half) == pytest.approx((np.log(own) + np.log(targets)) / 2, abs=0.01)
 
 
 @dataclass(frozen=True)
@@ -390,11 +376,13 @@ RUN = pd.Timestamp("2026-12-05 18:20")
 BAND = (5.0, 50.0)
 
 
-def quotes(rows: list[tuple]) -> pd.DataFrame:
-    """``Archive.get_team_quotes`` rows from (team, book, total, hours before the run)."""
+def quotes(rows: list[tuple], market: str = "Totals") -> pd.DataFrame:
+    """``inputs.line_quotes`` rows from (team, book, quote, hours before the run)."""
     frame = pd.DataFrame(rows, columns=["entity", "book", "ev", "hours"])
     return frame.assign(
-        game_date=GAME.date, observed_at=RUN - pd.to_timedelta(frame["hours"], unit="h")
+        market=market,
+        game_date=GAME.date,
+        observed_at=RUN - pd.to_timedelta(frame["hours"], unit="h"),
     ).drop(columns="hours")
 
 
@@ -433,6 +421,21 @@ def test_a_quote_taken_once_the_game_has_started_is_not_its_line():
     # A run before the start reads up to its own moment, as for a game with no start known.
     assert book_totals(polled, started, kickoff - pd.Timedelta(hours=3), BAND) is None
     assert book_totals(polled, GAME, RUN, BAND) == pytest.approx([38.0, 9.0])
+
+
+def test_a_hockey_margin_is_the_one_the_moneyline_wins_at():
+    """The puck line's split of the game's total is passed over; a game quoted no moneyline
+    has no line."""
+    game = replace(GAME, league="NHL")
+    totals = quotes([("AWY", "one", 3.6, 2), ("HOM", "one", 2.4, 2)])
+    chances = quotes([("AWY", "one", 0.42, 2), ("HOM", "one", 0.63, 2)], market="Moneyline")
+
+    line = book_totals(pd.concat([totals, chances]), game, RUN, (0.5, 8.0))
+
+    assert line.sum() == pytest.approx(6.0)
+    spread = np.sqrt(6.0)
+    assert norm.cdf((line[1] - line[0]) / spread) == pytest.approx(0.6)
+    assert book_totals(totals, game, RUN, (0.5, 8.0)) is None
 
 
 @pytest.fixture

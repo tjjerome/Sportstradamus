@@ -21,7 +21,7 @@ from sportstradamus.helpers.archive import Archive, archive_market
 from sportstradamus.helpers.io import SIM_REPLAY_DIR, _atomic_write_parquet, read_parquet_safe
 from sportstradamus.simulation import report, validate
 from sportstradamus.simulation.failures import guarded
-from sportstradamus.simulation.inputs import Game, book_totals
+from sportstradamus.simulation.inputs import Game, book_totals, line_quotes
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 
@@ -98,7 +98,7 @@ def _replay_league(
     done = set(held.loc[held["posted_lines"] > 0, "game_id"])
     over = finished(module.games(stat_data), simulation.game_day(now))
     pending = [game for game in over if game.game_id not in done]
-    quotes = archive.get_team_quotes(code, simulation.TEAM_TOTALS, {game.date for game in pending})
+    quotes = line_quotes(archive, code, {game.date for game in pending})
     lines = _main_lines(history, code)
     replayed = 0
     for game in tqdm(pending, desc=f"{code} replays", unit="game"):
