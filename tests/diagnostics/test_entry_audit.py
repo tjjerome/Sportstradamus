@@ -6,7 +6,8 @@ import pandas as pd
 import pytest
 from click.testing import CliRunner
 
-from sportstradamus.scripts.entry_audit import legacy_flex, main, top_five, user_days
+from sportstradamus.scripts.entry_audit import legacy_flex, main, user_days
+from sportstradamus.scripts.entry_ranking import captured_top_five, top_five
 from sportstradamus.strategies import _ledger_bankroll, entry_boards
 from tests.golden.test_ledger import DATE, _offer_row
 
@@ -146,11 +147,86 @@ def test_audit_reports_unevaluated_board_without_retained_rows(tmp_path, monkeyp
     monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path)
     monkeypatch.setattr(_ledger_bankroll, "SETTLED_ENTRIES_PATH", tmp_path / "empty.parquet")
     history = tmp_path / "history.parquet"
-    frame = pd.DataFrame([_offer_row("A", "BOS/MIA")]).assign(Commence="2026-07-12T21:00:00Z")
+    frame = pd.DataFrame([_published_player("A", 0.5)])
     stamp = pd.Timestamp(DATE) + pd.Timedelta(hours=14)
     entry_boards.capture_board(frame, [], stamp, stamp)
     frame.iloc[:0].to_parquet(history)
     result = CliRunner().invoke(main, [str(history), "--since", str(DATE), "--until", str(DATE)])
     assert result.exit_code == 0, result.exception
     assert "Paper passes on 0 of 1 eligible Boards" in result.output
+    assert "Captured Board gaps to fair app prices over 1 active" in result.output
+    assert "First five in time order" in result.output
+    assert "forecast/active day" in result.output
     assert "Forward paper" not in result.output
+
+
+def _published_player(name, prob):
+    return _offer_row(name, "BOS/MIA", fit_prob=prob) | {
+        "Stat": "Rebounds",
+        "Commence": "2026-07-12T21:00:00Z",
+        "Boost_Over": 1.82,
+        "Boost_Under": 1.82,
+        "Book Prob": 0.55,
+        "Model Version": "test",
+        "Book Class": "A",
+        "Sim Prob": 0.61,
+    }
+
+
+def test_captured_gap_order_locks_pending_slots_and_uses_only_published_prices(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path)
+    stamp = pd.Timestamp(DATE) + pd.Timedelta(hours=14)
+    first = [_published_player(c, 0.60 + i / 100) for i, c in enumerate("ABCDE")]
+    game = _published_player("BOS", 0.70) | {
+        "Market Level": "matchup",
+        "Game Market": "total",
+        "Game Outcome": "over",
+        "Game Window": "full",
+        "Game ID": "123",
+        "Game Tie": "push",
+        "Game Quote At": "2026-07-12T13:59:00Z",
+        "Game Fair Prob": 0.53,
+        "Game Cost": "0.40",
+        "Game Return": "1",
+        "Market": "total",
+        "Line": 211.5,
+    }
+    offers = [
+        *first,
+        game,
+        game | {"Line": 212.5, "Fit Prob": 0.69},
+        game | {"Game ID": "stale", "Game Quote At": "2026-07-12T13:00:00Z", "Fit Prob": 0.99},
+        game | {"Game ID": "future", "Game Quote At": "2026-07-12T14:01:00Z", "Fit Prob": 0.98},
+        _published_player("No gap", 0.65) | {"Boost_Over": 1.3, "Boost_Under": 3.0},
+    ]
+    entry_boards.capture_board(pd.DataFrame(offers), [], stamp, stamp)
+    later = stamp + pd.Timedelta(hours=1)
+    entry_boards.capture_board(
+        pd.DataFrame(
+            [
+                _published_player("C", 0.83) | {"Platform": "Sleeper", "Boost": 1.9, "Line": 6.5},
+                _published_player("F", 0.78),
+                _published_player("G", 0.76),
+            ]
+        ),
+        [],
+        later,
+        later,
+    )
+    history = pd.DataFrame(
+        [
+            first[2] | {"Actual": 6, "Fit Prob": 0.1},
+            game | {"Game Result": "win", "Game Cost": "0.75"},
+            game | {"Line": 212.5, "Game Result": "loss"},
+        ]
+    )
+    peak, locked = captured_top_five(history, [str(DATE)])
+    assert locked.subject.tolist() == ["game/123", "player/E", "player/D", "player/C", "player/B"]
+    assert peak.subject.tolist() == ["player/C", "player/F", "player/G", "game/123", "player/E"]
+    assert locked.unit.isna().sum() == 3
+    assert locked.unit.iloc[0] == 1.5
+    assert locked.unit.iloc[3] > 0
+    assert peak.unit.iloc[0] == -1
+    assert peak.gap.iloc[0] == pytest.approx(0.33)

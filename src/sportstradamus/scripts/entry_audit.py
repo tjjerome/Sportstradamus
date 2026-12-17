@@ -2,7 +2,6 @@
 
 import json
 from datetime import datetime, timedelta
-from decimal import Decimal
 from itertools import combinations
 from pathlib import Path
 
@@ -12,92 +11,17 @@ import pandas as pd
 from scipy.special import ndtri
 from tqdm import tqdm
 
-from sportstradamus.blend.game_validation import game_replay_starts, pregame_game_board
-from sportstradamus.game_lines import contract_ev, contract_profit
-from sportstradamus.helpers import platform_payout
 from sportstradamus.leg_schema import leg_level
-from sportstradamus.prediction.entry_pricing import contextual_ev, entry_tiers
+from sportstradamus.prediction.entry_pricing import entry_tiers
 from sportstradamus.prediction.joint import pair_excess
 from sportstradamus.prediction.payouts import UNDERDOG_FLEX_CAP
-from sportstradamus.scripts.dashboard_pillars import app_prices
+from sportstradamus.scripts import entry_ranking
 from sportstradamus.strategies import entry_replay
 from sportstradamus.strategies._ledger_selection import candidates
-from sportstradamus.strategies.entry_boards import retained_players
 from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
 
-# The original dashboard audit has one slot per player or game and five slots per date.
-_TOP = 5
+# Keep date resampling reproducible on reruns.
 _SEED = 1216
-
-
-def _quoted_games(history):
-    if "Game Market" not in history or not history["Game Market"].notna().any():
-        return pd.DataFrame()
-    games = history[history["Game Market"].notna()]
-    starts = game_replay_starts(games)
-    start = starts.reindex(pd.MultiIndex.from_frame(games[["League", "Date"]])).set_axis(
-        games.index
-    )
-    games = (
-        pregame_game_board(games, start, ["League", "Date"])
-        .dropna(subset=["Fit Prob", "Game Cost", "Game Return", "Game ID"])
-        .copy()
-    )
-    forecasts = []
-    results = []
-    for row in games.to_dict("records"):
-        cost = Decimal(str(row["Game Cost"]))
-        proceeds = Decimal(str(row["Game Return"]))
-        forecasts.append(
-            float(contract_ev(row["Fit Prob"], row["Push Prob"], cost, proceeds, row["Game Tie"]))
-        )
-        result = row["Game Result"]
-        results.append(
-            float(contract_profit(cost, proceeds, result)) if pd.notna(result) else np.nan
-        )
-    return games.assign(
-        subject="game/" + games["Game ID"].astype(str), value=forecasts, unit=results
-    )
-
-
-def top_five(history: pd.DataFrame, size: int | None, *, by_gap: bool = False) -> pd.DataFrame:
-    """Grade the selected side against its reference payout. Pending legs consume a slot."""
-    players = retained_players(history)
-    players = players[players.Boost.gt(0)].copy()
-    players["Game"] = [
-        "/".join(sorted((t, o))) for t, o in zip(players.Team, players.Opponent, strict=True)
-    ]
-    players["subject"] = "player/" + players.Player
-    players["hit"] = players.Actual.gt(players.Line).eq(players.Bet.eq("Over")).astype(float)
-    players.loc[players.Actual.isna(), "hit"] = np.nan
-    if size is None:
-        players["value"] = players.EV
-        players["unit"] = players.hit * platform_payout(players.Boost, players.Platform) - 1
-    else:
-        players["value"] = contextual_ev(players, size)
-        players["unit"] = contextual_ev(players, size, "hit") - 1
-    players.loc[players.Actual.eq(players.Line), "unit"] = 0.0
-    games = _quoted_games(history)
-    if by_gap:
-        if not players.empty:
-            players["gap"] = players["Fit Prob"] - app_prices(players)
-        if not games.empty:
-            games["gap"] = games["Fit Prob"] - games["Game Fair Prob"]
-    ranked = pd.concat([players, games])
-    ranked = ranked[ranked.value.gt(1)]
-    if ranked.empty:
-        return ranked
-    if by_gap:
-        ranked = ranked[ranked.gap.gt(0)]
-    return (
-        ranked.sort_values(
-            ["gap" if by_gap else "value", "Platform", "Player", "Market", "Line"],
-            ascending=[False, True, True, True, True],
-        )
-        .drop_duplicates(["Date", "League", "subject"])
-        .groupby("Date")
-        .head(_TOP)
-    )
 
 
 def _pairs(top):
@@ -277,13 +201,40 @@ def pair_sensitivity(directory: Path, since: str, until: str) -> pd.DataFrame:
 def _reference_report(data):
     report = []
     for size in [None, *range(2, UNDERDOG_FLEX_CAP + 1)]:
-        picks = top_five(data, size)
+        picks = entry_ranking.top_five(data, size)
         report.append(_stats(size or "original", picks))
         if size == 2:
             report.append(_stats("same-time pairs", _pairs(picks)))
-            report.append(_stats("2 by fair app gap", top_five(data, size, by_gap=True)))
+            report.append(
+                _stats("2 by fair app gap", entry_ranking.top_five(data, size, by_gap=True))
+            )
     click.echo(
         "Daily top five at last retained prices. Size rows measure reference contribution, not cash returns."
+    )
+    click.echo(pd.DataFrame(report).to_string(index=False))
+
+
+def _captured_report(data, days):
+    peak, locked = entry_ranking.captured_top_five(data, days)
+    report = []
+    for label, picks in (("First five in time order", locked), ("Retrospective top five", peak)):
+        row = _stats(label, picks)
+        players = picks["Market Level"].eq("player").sum()
+        report.append(
+            row
+            | {
+                "pending": row["selected"] - row["graded"],
+                "players": players,
+                "games": len(picks) - players,
+                "forecast/active day": (picks.value[picks.unit.notna()] - 1).sum() / len(days),
+                "net/active day": picks.unit.sum() / len(days),
+            }
+        )
+    click.echo(
+        f"Captured Board gaps to fair app prices over {len(days)} active dates. "
+        "Two-pick Power reference contributions and quoted game contracts share five daily slots. "
+        "Days count dates with selections. Expected and observed returns are per graded slot. "
+        "Daily totals also use graded slots and include idle dates."
     )
     click.echo(pd.DataFrame(report).to_string(index=False))
 
@@ -338,6 +289,7 @@ def main(
         click.echo(source)
         if source == "Captured boards":
             daily = group.drop_duplicates("day")
+            _captured_report(data, daily.day)
             click.echo(
                 f"Paper passes on {int(daily.evaluated.sum())} of {int(daily.boards.sum())} eligible Boards"
             )

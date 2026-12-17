@@ -764,6 +764,23 @@ offers before selecting. Only surviving entries use a slot and lock their stats.
 Restrict both arms to cross-game entries without estimated payouts. A repeated
 price establishes neither app acceptance nor a forward result.
 
+#### Daily top five on captured Boards
+
+The entry audit reports two rankings over eligible captured dates. Both require
+a positive gap to the fair app price and positive reference EV. Players use
+the two-pick Power hurdle. Game contracts require a quote still fresh at
+publication and use the recorded cost, proceeds and tie rule. A later preview
+in history cannot supply a missing price. Each league's player or game takes
+at most one slot per date across apps. Game contracts stay out of player entries.
+
+The chronological ranking locks the best available gaps at each publication
+until the five slots fill. The retrospective ranking takes the five largest
+gaps over the whole day. Both keep unresolved slots. The per-slot forecast
+and return use identical graded selections. Daily forecasts and net returns divide
+graded contributions by all eligible captured dates, including idle dates.
+These contributions have no shared entry payout. Keep them separate from the
+paper ledger and from the last-retained-price report.
+
 #### Reproduce the partial-history audit
 
 ```bash
