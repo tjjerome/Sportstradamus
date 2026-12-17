@@ -738,6 +738,25 @@ validation period, compare it with the incumbent on the same dates and require
 separate forward evidence before claiming profitability. The model gates in
 [the model lane](profit-engine.md#7-the-model-lane) still apply.
 
+#### Repeated Board prices
+
+Run `poetry run python -m sportstradamus.scripts.entry_recheck HISTORY --since START --until END`
+on captured Boards. Dates are inclusive. Use `--boards-dir` for a local copy of
+`entry_boards`. This read-only diagnostic covers NBA, NFL and NHL players on both
+apps. It keeps every supported date seen in history or on a pregame Board. Review
+the daily counts for missing captures and zero rechecks. Dates missing from both
+sources cannot be counted. Partial history alone cannot reconstruct a recheck.
+
+Start with the first eligible Board in each Central window beginning at 9 a.m.,
+1 p.m. and 5 p.m., or use `--every` for all publications. Check the next Board
+that day. Its scoring must have started after the previous publication. Both
+observations must leave five minutes until kickoff at the later publication.
+Require the same displayed side, line and both prices. Freeze the earlier
+forecasts. Either reject changed entries after selection or remove changed
+offers before selecting. Only surviving entries use a slot and lock their stats.
+Restrict both arms to cross-game entries without estimated payouts. A repeated
+price establishes neither app acceptance nor a forward result.
+
 #### Reproduce the partial-history audit
 
 ```bash
