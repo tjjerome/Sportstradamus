@@ -433,6 +433,8 @@ def test_the_refit_writes_the_leagues_table_where_the_model_reads_it(
     monkeypatch.setattr(pair_correlation, "LEAGUES_DIR", tmp_path)
     # Uncached, so the scratch table does not outlive the test.
     monkeypatch.setattr(pair_correlation, "tables", pair_correlation.tables.__wrapped__)
+    # The game-line fit reads the host's history file, which a dev box has and CI does not.
+    monkeypatch.setattr(pair_fit, "read_history", pd.DataFrame)
 
     pair_fit.refit(StatsNFL())
 
