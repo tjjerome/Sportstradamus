@@ -43,7 +43,9 @@ def _git(*args: str, cwd: Path, env: dict[str, str]) -> str:
 def test_gate_status_failed_pr_leaves_no_local_branch(tmp_path):
     # Prod's runs of 09-01 and 10-01 each died after creating their branch and left
     # it behind; the remote copy is what a PR needs, so only that one may survive.
-    env = dict(os.environ)
+    # A worktree's pre-push hook exports GIT_DIR. Inheriting it lets init --bare
+    # reconfigure the caller's repository and add -A replace the caller's index.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     global_config = tmp_path / "gitconfig"
     global_config.write_text("[user]\n\tname = t\n\temail = t@example.com\n")
     env.update(GIT_CONFIG_GLOBAL=str(global_config), GIT_CONFIG_NOSYSTEM="1")
