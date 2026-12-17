@@ -615,9 +615,9 @@ def clock(monkeypatch) -> SimpleNamespace:
 
 @pytest.fixture(autouse=True)
 def no_simulation_store(monkeypatch) -> None:
-    """The simulation's play-by-play store asks for no game here; its share of the NBA's fetch
-    is pinned in test_simulation_basketball."""
-    monkeypatch.setattr(pair_links.usage, "lacking", lambda league, games: set())
+    """The simulation's play-by-play store asks for no game here; its share of the fetch is
+    pinned in test_simulation_basketball and test_simulation_hockey."""
+    monkeypatch.setattr(pair_links.play_store, "lacking", lambda league, games: set())
 
 
 @pytest.fixture

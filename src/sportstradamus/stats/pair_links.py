@@ -18,9 +18,8 @@ Sources: the NBA's ``PlayByPlayV3`` through :func:`nba_client.fetch`, which spac
 its requests, and api-web's ``gamecenter/{game}/play-by-play`` for the NHL, one attempt a game.
 :func:`trailing` reads a pair of teammates' link out of the store.
 
-The NBA's payload also feeds the game simulation's play-by-play store
-(``simulation.basketball.usage``): :func:`update` fetches a game either store lacks, once, and
-hands it to each that does.
+The same payload feeds the game simulation's play-by-play store (``PLAY_STORES``):
+:func:`update` fetches a game either store lacks, once, and hands it to each that does.
 """
 
 from collections import Counter
@@ -35,14 +34,19 @@ from nba_api.stats.endpoints import playbyplayv3
 from tqdm import tqdm
 
 from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_parquet
-from sportstradamus.simulation.basketball import pbp, usage
+from sportstradamus.simulation import play_store
+from sportstradamus.simulation.basketball import pbp
+from sportstradamus.simulation.basketball import usage as basketball
 from sportstradamus.simulation.failures import guarded
+from sportstradamus.simulation.hockey import usage as hockey
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import nba_client
 from sportstradamus.stats.base import Stats, scraper
 
 # The leagues whose play-by-play holds a link: the NBA's pass and the NHL's shared goal.
 LEAGUES = ("NBA", "NHL")
+# Each league's play-by-play store of the simulation, which adds a game from its payload.
+PLAY_STORES = {"NBA": basketball, "NHL": hockey}
 # The research read the links on every game since the 2025-26 seasons opened.
 FIRST_DATE = "2025-10-01"
 # A run starts no new game after this many seconds: a night's games take well under it, and a
@@ -75,8 +79,8 @@ def update(stats: dict[str, Stats], budget_s: float = BUDGET_S) -> int:
     """Fetch and store the links of each game since ``FIRST_DATE`` the store lacks, newest first.
 
     One request a game, in each league of ``LEAGUES`` that ``stats`` holds; the others are
-    passed over. The NBA's games the simulation's play-by-play store lacks are fetched too, and
-    each payload goes to whichever store lacks its game. No new game starts once ``budget_s``
+    passed over. The games the simulation's play-by-play store lacks are fetched too, and each
+    payload goes to whichever store lacks its game. No new game starts once ``budget_s``
     seconds have passed since the call began, nor in a league after ``_MAX_FAILURES_IN_A_ROW``
     of its fetches in a row fail; a failed game is logged and left for the next run. A league's
     fetched games are written once, at its end, the links first: a failure in the simulation's
@@ -105,9 +109,10 @@ def update(stats: dict[str, Stats], budget_s: float = BUDGET_S) -> int:
         if league == "NBA":
             players = gamelog.drop_duplicates("PLAYER_ID")
             names = dict(zip(players["PLAYER_ID"], players[keys["player"]], strict=True))
-            parse, unsimulated = partial(_nba_links, names=names), usage.lacking(league, days)
+            parse = partial(_nba_links, names=names)
         else:
-            parse, unsimulated = _nhl_links, set()
+            parse = _nhl_links
+        unsimulated = play_store.lacking(league, days)
         missing = [game_id for game_id in days if game_id in unlinked | unsimulated]
         fetched, payloads = [], {}
         for game_id, payload in play_by_plays(
@@ -121,7 +126,7 @@ def update(stats: dict[str, Stats], budget_s: float = BUDGET_S) -> int:
             _atomic_write_parquet(pd.concat([stored, *fetched], ignore_index=True), path)
         stored_games += len(fetched)
         if payloads:
-            guarded(usage.update, league, payloads.items(), gamelog)
+            guarded(PLAY_STORES[league].update, league, payloads.items(), gamelog)
     return stored_games
 
 

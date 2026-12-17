@@ -16,7 +16,7 @@ from click.testing import CliRunner
 from nba_api.stats.endpoints import playbyplayv3
 
 from sportstradamus.scripts import backfill_play_by_play
-from sportstradamus.simulation import anchor, failures
+from sportstradamus.simulation import anchor, failures, play_store
 from sportstradamus.simulation.basketball import fit, pbp, usage
 from sportstradamus.simulation.basketball import plays as pl
 from sportstradamus.simulation.basketball.engine import simulate
@@ -388,7 +388,7 @@ def _refusal(payload: dict | None = None, log: pd.DataFrame | None = None) -> st
 @pytest.fixture
 def leagues(tmp_path, monkeypatch):
     """Both stores land under ``tmp_path``, and a failed step is recorded there too."""
-    monkeypatch.setattr(usage, "LEAGUES_DIR", tmp_path)
+    monkeypatch.setattr(play_store, "LEAGUES_DIR", tmp_path)
     monkeypatch.setattr(pair_links, "LEAGUES_DIR", tmp_path)
     monkeypatch.setattr(failures, "SIM_FAILURES_PATH", tmp_path / "sim_failures.parquet")
     return tmp_path
@@ -503,7 +503,7 @@ def test_update_appends_a_game_and_passes_over_one_the_store_holds(leagues):
         [KORNET, 720.0]
     ]
     assert [path.stat().st_mtime_ns for path in files] == written
-    assert usage.lacking("NBA", [FEED_GAME, "0022500590", "0022500777"]) == {"0022500777"}
+    assert play_store.lacking("NBA", [FEED_GAME, "0022500590", "0022500777"]) == {"0022500777"}
     assert not (leagues / "nba" / "pbp_refused.parquet").exists()
 
 
@@ -522,14 +522,14 @@ def test_a_refused_game_is_logged_and_tried_again_until_it_has_failed_three_time
         assert usage.update("NBA", payloads, log) == 1
     assert f"NBA play-by-play of game {FEED_GAME} not stored: AST of player {TATUM}" in caplog.text
     assert set(usage.read_store("NBA")[0]["game_id"]) == {"0022500590"}
-    assert usage.lacking("NBA", [FEED_GAME, "0022500590"]) == {FEED_GAME}
+    assert play_store.lacking("NBA", [FEED_GAME, "0022500590"]) == {FEED_GAME}
 
     assert usage.update("NBA", payloads, log) == 0
-    assert usage.lacking("NBA", [FEED_GAME]) == {FEED_GAME}
+    assert play_store.lacking("NBA", [FEED_GAME]) == {FEED_GAME}
     assert usage.update("NBA", payloads, log) == 0
-    assert usage.lacking("NBA", [FEED_GAME]) == set()
+    assert play_store.lacking("NBA", [FEED_GAME]) == set()
     refused = pd.read_parquet(leagues / "nba" / "pbp_refused.parquet")
-    assert refused["game_id"].tolist() == [FEED_GAME] * usage.MAX_TRIES
+    assert refused["game_id"].tolist() == [FEED_GAME] * play_store.MAX_TRIES
     assert refused["reason"].str.startswith("AST of player").all()
 
 
