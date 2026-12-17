@@ -169,7 +169,10 @@ The simulation pillar adds a term of its own, and the fit also runs per market l
   class B when the model lane earns it weight (§7, M2).
 - **Model's P**: the served `Win Prob`. A withheld cell serves the book consensus under that
   name, so its rows carry their own weight `w_fb` and `w_model` reads served models only.
-- One fit per league, app and class, refit nightly on the trailing 90 days. Each pick kind
+- One fit per league, app and class, refit nightly over up to 365 completed days of settled
+  posted offers. The last two Monday–Sunday weeks with settled offers in that league get double
+  weight. Normalize within the fit so the prior still counts actual observations. Game release
+  checks retain their separate 14-day and three-month windows. Each pick kind
   (Underdog even, Underdog modified payout, Sleeper) keeps its own slope `a`; an app's kinds
   share the three weights, so Underdog's two kinds are fitted together and Sleeper alone. A
   prior worth 4,000 legs pulls every coefficient toward the no-evidence point (a = 1, every
@@ -211,10 +214,31 @@ its player-market's one curve ([three-pillars.md](three-pillars.md) §4.1): `Fit
 keeps its log-odds gap below it, `EV` its payout, and `Offer Fit Prob` stays the offer's own
 chance, the control the curve is judged against (§7). Then `Pick`, the slate's picks by that
 `EV` (`live_fit.picks`, §5.3). They ride to the board snapshot and to history.
-`reflect` refits the table every night (`data/runtime/live_fit.parquet`), and for history rows
-scored before the stamp existed it fills the five Book columns from the archive as their run
-could read it (`book_stamp.fill_history`), so the fit's window is full from its first night.
-A stamped row keeps what its run wrote. A row from before the weighted consensus holds the
+`reflect` refits the table every night (`data/runtime/live_fit.parquet`) from the predictions
+on record. It leaves missing book and simulation prices missing. The old archive and simulation
+backfills remain part of the historical evidence and cannot be distinguished from all live
+forecasts. A model change earns weight only on predictions published after it takes effect.
+The research comparison runs with
+`python -m sportstradamus.scripts.dashboard_pillars HISTORY --since YYYY-MM-DD --until YYYY-MM-DD`.
+It uses saved posted rungs, groups by original scoring run, freezes each fit at the earlier of
+the scoring day and game date and never writes fitted weights. Its monotone curves are a
+threshold-only diagnostic. Promotion still requires a complete path replay and §7 gates.
+
+On 57,244 graded offers from November 30 through December 15, 2026, recorded Brier was
+0.215058. The recency blend with weighted thresholds scored 0.215065 (difference −0.000145 to
++0.000146 at 95%). The raw blend scored 0.215095. Simulation inputs improved the residual
+trees from 0.215195 to 0.215153. A three-book anchor with app fallback scored 0.215624.
+On matched three-book coverage, consensus beat Underdog (0.241077 vs 0.241743) and trailed
+Sleeper (0.238984 vs 0.238833). Over the 17,292 matched offers combined, consensus
+scored 0.239935 against the app's 0.240156. The 95% interval for the paired difference
+was −0.000477 to +0.000023 resampling game dates. Keep the served inputs.
+
+The weighted threshold experiment's
+top five positive player edges per day produced 46 picks and 43 grades. At individual leg
+prices, expected return was +2.02% and realized return was +9.18% (whole-date 95% interval
+−19.58% to +35.97%). This check uses each saved line's final score and omits entry rules.
+
+A row from before the weighted consensus holds the
 plain mean in `Book Prob` and no `Book Mean`: the weights in force today were fitted on that
 row's own outcome, so re-pricing it would let the fit see ahead.
 A table the nightly job wrote before the fit lost its level still carries one; `live_fit.score`
@@ -919,7 +943,8 @@ defect fixes never stop.
   leaves the stored row alone and an offer first seen that late is never stored, so the money
   record, the closing-line value and the fit read boards a bettor could act on. Rows of games
   through 2026-11-25 hold each offer's last scoring instead, which landed too late for about
-  three quarters of offers, and the fit's 90-day window carries them until they age out. The run
+  three quarters of offers. The fit excludes scores after known kickoffs, though the original
+  publication time for these older rows remains unknown. The run
   fires at :20 and the broad poll at :05: over the 46 days measured, 77 % of last passes then
   land in time, on a board 16 to 21 minutes old at the start, scored on sportsbook quotes at
   most 30 minutes old for 59 % of offers (24 %, 46 to 51 minutes and 37 % with the run at :50

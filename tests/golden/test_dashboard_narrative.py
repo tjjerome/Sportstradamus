@@ -2,7 +2,7 @@
 
 ``dashboard.narrative``: the per-game thesis headline and context strip, pure lookups
 keyed on the canonical ``Game`` slash key plus ``Date`` (so a doubleheader's two games stay
-distinct); ``dashboard.legs.record_line``: the picks' record line; and
+distinct) and
 ``prediction.stories.details``: the offer-detail panels ``prophecize`` prerenders so the
 dashboard reads precomputed rows instead of recomputing comps / volume / SHAP context live.
 
@@ -16,7 +16,6 @@ import json
 import pandas as pd
 
 from sportstradamus.dashboard import theme
-from sportstradamus.dashboard.legs import record_line
 from sportstradamus.dashboard.narrative import (
     SHAPE_CAPTION,
     SHAPE_DISPLAY,
@@ -253,54 +252,6 @@ def test_storyless_prophecy_reads_the_pick_count():
     assert storyless_prophecy(2).startswith("No prophecy yet — 2 picks")
     assert storyless_prophecy(1) == "No prophecy tonight — too few picks"
     assert storyless_prophecy(0) == "No prophecy tonight — too few picks"
-
-
-def _record(play: str, league: str, kind: str, n: int, roi: float) -> dict:
-    return {
-        "play": play,
-        "league": league,
-        "kind": kind,
-        "n": n,
-        "dates": 30,
-        "first_date": "2026-09-01",
-        "last_date": "2026-11-25",
-        "hit_rate": 0.561,
-        "breakeven_rate": 0.546,
-        "roi": roi,
-        "roi_lo": roi - 0.068,
-        "roi_hi": roi + 0.069,
-    }
-
-
-# Every other play's row for the leg's league and kind sits before the ev_pick row, and the
-# ev_pick rows of other leagues and kinds around it, so a lookup that skips any of the three
-# keys reads a wrong row.
-_RECORD = pd.DataFrame(
-    [
-        _record("model_edge", "NHL", "underdog_even", 900, -0.081),
-        _record("ev_rank", "NHL", "underdog_even", 310, 0.012),
-        _record("ev_pick", "NBA", "underdog_even", 40, 0.05),
-        _record("ev_pick", "NHL", "all", 324, 0.017),
-        _record("ev_pick", "NHL", "sleeper", 55, -0.03),
-        _record("ev_pick", "NHL", "underdog_even", 269, 0.027),
-        _record("model_edge", "NFL", "underdog_even", 120, -0.04),
-    ]
-)
-
-
-def test_the_record_line_reads_the_picks_row_of_the_legs_league_and_kind():
-    line, hover = record_line(_RECORD, "NHL", "underdog_even")
-    assert line == "NHL even picks: 269 legs, +2.7%"
-    assert "-4.1% to +9.6%" in hover
-    assert record_line(_RECORD, "NHL", "sleeper")[0] == "NHL Sleeper picks: 55 legs, -3.0%"
-
-
-def test_a_kind_with_no_picks_settled_shows_no_other_plays_record():
-    assert record_line(_RECORD, "NFL", "underdog_even") == ("NFL even picks: 0 legs yet", None)
-    assert record_line(_RECORD, "NHL", "underdog_cut") == (
-        "NHL reduced-payout picks: 0 legs yet",
-        None,
-    )
 
 
 _COLS = {"player": "PLAYER", "opponent": "OPP", "date": "DATE"}

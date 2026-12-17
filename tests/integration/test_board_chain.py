@@ -26,6 +26,7 @@ from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import cli as prediction_cli
 from sportstradamus.prediction import persist, scoring
 from sportstradamus.stats.wnba import StatsWNBA
+from sportstradamus.strategies import _ledger_store, entry_boards
 from tests.golden.test_correlation_helpers import _stats_for, _stub_corr_sources
 from tests.golden.test_dashboard_render_smoke import _APP, _hero_title
 from tests.golden.test_ev_stamp import _model_led_fit
@@ -72,6 +73,8 @@ def test_a_scored_board_reaches_the_dashboard_through_prophecizes_own_writers(
 
     runtime = tmp_path / "runtime"
     runtime.mkdir()
+    monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", runtime / "entry_boards")
+    monkeypatch.setattr(_ledger_store, "ENTRIES_DIR", tmp_path / "entries")
     # The run writes each snapshot where the dashboard reads it, under its real file name.
     for module in (persist, dashboard_data):
         for name in [n for n in vars(module) if n.startswith("CURRENT_") and n.endswith("_PATH")]:
@@ -103,6 +106,7 @@ def test_a_scored_board_reaches_the_dashboard_through_prophecizes_own_writers(
     result = CliRunner().invoke(prediction_cli.main, [], catch_exceptions=False)
     assert result.exit_code == 0, result.output
 
+    assert list((runtime / "entry_boards").glob("*/*/committed"))
     games = {"LVA/NYL", "PHX/SEA"}
     offers = pd.read_parquet(runtime / "current_offers.parquet")
     assert len(offers) == len(records)

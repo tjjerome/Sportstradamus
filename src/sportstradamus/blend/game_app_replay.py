@@ -13,6 +13,7 @@ from sportstradamus.blend.game_validation import (
 )
 from sportstradamus.blend.replay import SCORE_COLS, replay_scorecard
 from sportstradamus.books.game_quotes import GAME_QUOTE_MAX_AGE
+from sportstradamus.history_schema import HISTORY_RETENTION_DAYS
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.game_scores import SettledGames
 
@@ -114,7 +115,10 @@ def captured_slate_starts(
 ) -> pd.Series:
     """Read the official start for each saved league slate without loading its offers."""
     boards = _read_captured_boards(
-        replay_dir, leagues, game_replay_windows(as_of)["3mo"], columns=[*_SLATE, _START]
+        replay_dir,
+        leagues,
+        (as_of - pd.Timedelta(days=HISTORY_RETENTION_DAYS), as_of),
+        columns=[*_SLATE, _START],
     )
     return _official_starts(boards)
 

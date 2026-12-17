@@ -195,26 +195,6 @@ def read_game(
     return held, None
 
 
-def offer_chances(simulated: Simulated, offers: pd.DataFrame) -> pd.DataFrame:
-    """``Sim Prob`` and ``Sim Mean`` of one game's offers, off its simulated games.
-
-    The mean is the market's over the simulated games the player took the field in, weighed as
-    the chance is, and the same on both sides of a line. Both are NaN for a player the game
-    does not list, one who sits in every simulated game, and a market its box cannot form.
-
-    Args:
-        simulated: The game's simulated games.
-        offers: Its offers: ``Player``, ``Market`` (the gamelog's name), ``Line`` and ``Bet``.
-
-    Returns:
-        ``Sim Prob`` and ``Sim Mean`` on ``offers``' index.
-    """
-    chances = pd.DataFrame(np.nan, offers.index, ["Sim Prob", "Sim Mean"])
-    for read in _market_reads(simulated, offers):
-        chances.loc[read.offers.index] = _chances(read)
-    return chances
-
-
 def chances_and_legs(
     simulated: Simulated, offers: pd.DataFrame
 ) -> tuple[pd.DataFrame, pd.DataFrame]:

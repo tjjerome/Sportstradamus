@@ -16,9 +16,7 @@ NYK away) as ``find_correlation`` receives them.
 
 from __future__ import annotations
 
-import datetime
 import json
-from decimal import Decimal
 from itertools import combinations
 
 import numpy as np
@@ -40,8 +38,7 @@ from sportstradamus.prediction.stories.legs import (
     validate_parlay_legs,
 )
 from sportstradamus.prediction.stories.why import attach_offer_why
-from sportstradamus.strategies import _ledger_cross_game, ledger
-from sportstradamus.strategies.underdog_pickem import RecommendedEntry
+from sportstradamus.strategies._ledger_selection import candidates
 from tests.golden.test_correlation_helpers import _mlb_legs, _mlb_stats, _stats_for
 from tests.golden.test_ledger import DATE as SLATE
 from tests.golden.test_ledger import _offer_row
@@ -284,35 +281,6 @@ def test_a_line_stays_out_of_the_stories(monkeypatch, lines):
     assert attach_offer_why(pd.DataFrame(list(lines.values())))["Why"].tolist() == ["", "", ""]
 
 
-def test_the_ledger_skips_a_same_game_entry_holding_a_line(monkeypatch, lines):
-    players = [_leg(_player(*row)) for row in _PLAYERS[1:3]]
-
-    def entry(name: str, legs: list[dict]) -> RecommendedEntry:
-        return RecommendedEntry(
-            id=name,
-            contest_variant="power",
-            entry_size=len(legs),
-            legs=tuple(f"{name} {i}" for i in range(len(legs))),
-            joint_prob=0.3,
-            payout_multiplier=3.0,
-            ev=0.1,
-            recommended_stake=Decimal("0"),
-            canonical_legs=tuple(legs),
-        )
-
-    entries = [entry("players", players), entry("with a line", [_leg(lines["matchup"]), *players])]
-    monkeypatch.setattr(
-        ledger, "construct_entries", lambda config, *, parlay_dfs, platform: entries
-    )
-    monkeypatch.setattr(_ledger_cross_game, "build_cross_game_candidates", lambda *a, **k: [])
-
-    candidates = ledger._platform_candidates(
-        {}, pd.DataFrame(), datetime.date(2026, 12, 4), "morning", "Underdog"
-    )
-
-    assert [candidate.id for candidate in candidates] == ["players"]
-
-
 def test_the_cross_game_ledger_deals_no_line(lines):
     games = ["BOS/MIA", "NYK/PHI", "DAL/PHX"]
     slate_players = [_offer_row(f"Player {game}", game) for game in games]
@@ -321,13 +289,9 @@ def test_the_cross_game_ledger_deals_no_line(lines):
         for line in lines.values()
     ]
     slate = pd.DataFrame([*slate_players, *slate_lines])
-    for build in (
-        _ledger_cross_game.build_cross_game_candidates,
-        _ledger_cross_game.build_ev_pick_candidates,
-    ):
-        dealt = build(slate, SLATE, "morning", "Underdog")
-        assert dealt, build.__name__
-        assert {leg["level"] for c in dealt for leg in c.canonical_legs} == {"player"}
+    dealt = candidates(slate, pd.DataFrame())
+    assert dealt
+    assert {leg["level"] for c in dealt for leg in c.legs} == {"player"}
 
 
 def _side(player: str, team: str | None) -> dict:

@@ -41,7 +41,6 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.helpers import BOARD_TEAMS
-from sportstradamus.helpers.archive import archive_market
 from sportstradamus.helpers.io import (
     SIM_LEG_KEYS,
     SIM_SCORES_PATH,
@@ -53,8 +52,7 @@ from sportstradamus.simulation.basketball import live as basketball
 from sportstradamus.simulation.failures import guarded
 from sportstradamus.simulation.football import live as football
 from sportstradamus.simulation.inputs import TEAM_TOTALS, Game, named_games
-from sportstradamus.simulation.run import Simulated, chances_and_legs, offer_chances, read_game
-from sportstradamus.simulation.store import Stored
+from sportstradamus.simulation.run import Simulated, chances_and_legs, read_game
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 
@@ -81,9 +79,6 @@ GAME_DAY_ZONE = "US/Eastern"
 # The first day a run's injury report was captured. No earlier row can be priced as its
 # run saw the game.
 FIRST_CAPTURE = pd.Timestamp("2026-11-13")
-# Seconds one night's fill of history may take. A backlog fills newest first over a few
-# nights; after that the fill finds nothing to do.
-FILL_BUDGET_S = 900.0
 # The nightly update (reflect, 2am Central, done within two hours) has stored a day's games
 # by this long after the midnight UTC that follows them.
 NIGHTLY_STORE_LAG = pd.Timedelta(hours=10)
@@ -228,7 +223,7 @@ def game_draws(scored_at: pd.Timestamp, league: str, game_id: str) -> Simulated 
 def update(stats: Mapping[str, Stats]) -> None:
     """Store the games each simulated league has played since its store was last updated.
 
-    ``reflect`` runs it nightly, ahead of ``fill_history`` and ``prewarm``, which read the
+    ``reflect`` runs it nightly, ahead of ``prewarm``, which reads the
     store. A league's failure is logged and costs no other league its update.
 
     Args:
@@ -273,40 +268,6 @@ def prewarm(stats: Mapping[str, Stats], archive, now: pd.Timestamp) -> None:
     for code in LEAGUES.keys() & stats.keys():
         guarded(_prewarm_league, code, now, today, stats[code], archive)
     store.prune(today)
-
-
-def fill_history(
-    history: pd.DataFrame, stats: Mapping[str, Stats], archive, since: pd.Timestamp
-) -> pd.DataFrame:
-    """History with ``COLS`` filled on the games no scoring run simulated.
-
-    A game scored before the simulation served, or by a run whose simulation failed, is
-    priced as that run could have priced it: on the roster, the injury report and the
-    books' team totals as of its ``Scored At``, and the games stored by then. Only the weekly
-    table is today's. A game some row of the run has a ``Sim Prob`` for was simulated then,
-    and its blank rows are players it could not price. A value a row holds is never replaced.
-
-    Runs are taken newest first until ``FILL_BUDGET_S`` is spent. Nothing is stored.
-
-    Args:
-        history: The history frame.
-        stats: The loaded ``Stats`` by league.
-        archive: A loaded ``Archive``.
-        since: The first game date to fill, the oldest the EV fit reads. No row dated
-            before ``FIRST_CAPTURE`` is filled either way.
-    """
-    # A history written before a column was stamped does not hold it.
-    history = history.assign(**history.reindex(columns=COLS))
-    recent = history[pd.to_datetime(history["Date"]) >= max(since, FIRST_CAPTURE)]
-    deadline = perf_counter() + FILL_BUDGET_S
-    fills = [
-        guarded(_fill_league, code, rows, stats[code], archive, deadline)
-        for code, rows in recent.groupby("League")
-        if code in LEAGUES and code in stats
-    ]
-    empty = pd.DataFrame(columns=COLS, dtype=float)
-    filled = pd.concat([empty, *(fill for fill in fills if fill is not None)])
-    return history.assign(**history[COLS].fillna(filled.reindex(history.index)))
 
 
 def _update_league(code: str, stat_data: Stats) -> None:
@@ -404,45 +365,3 @@ def _prewarm_league(
         f"[{code}] simulation pre-warm: {afresh} of {len(ahead)} games simulated afresh "
         f"in {perf_counter() - start:.0f} s"
     )
-
-
-def _fill_league(
-    code: str, rows: pd.DataFrame, stat_data: Stats, archive, deadline: float
-) -> pd.DataFrame:
-    """``COLS`` of one league's history rows whose run simulated no game of theirs."""
-    module, start = LEAGUES[code], perf_counter()
-    league = module.load(stat_data)
-    offers = rows.assign(Market=[archive_market(code, market) for market in rows["Market"]])
-    by_id = {game.game_id: game for game in module.games(stat_data)}
-    ids = named_games(by_id.values(), offers, BOARD_TEAMS.get(code, {}))
-    runs = pd.MultiIndex.from_arrays([offers["Scored At"], ids])
-    simulated_then = runs.isin(runs[offers["Sim Prob"].notna().to_numpy()])
-    # Today's weekly table cannot stand in for a missing published game probability.
-    games = offers.reindex(columns=["Game Market"])["Game Market"].notna()
-    pending = offers[ids.notna().to_numpy() & ~simulated_then & ~games.to_numpy()]
-    quotes = archive.get_team_quotes(code, TEAM_TOTALS, set(pd.to_datetime(pending["Date"])))
-    kept: dict[str, Stored] = {}
-    chances = [pd.DataFrame(columns=COLS, dtype=float)]
-    # A row with no ``Scored At`` falls out here: groupby drops the missing key.
-    by_run = sorted(pending.groupby("Scored At"), key=lambda pair: pair[0], reverse=True)
-    for scored_at, run in by_run:
-        if perf_counter() >= deadline:
-            break
-        then = module.as_of(league, (scored_at - NIGHTLY_STORE_LAG).normalize())
-        named = run.groupby(ids[run.index])
-        # Only the games this run names stay in memory for the next, older run.
-        kept = {game_id: kept[game_id] for game_id in named.groups if game_id in kept}
-        for game_id, game_rows in named:
-            game = by_id[game_id]
-            inputs = module.inputs(then, game, scored_at)
-            simulated, fresh = read_game(
-                module, then, game, inputs, scored_at, quotes, kept.get(game_id), True
-            )
-            if fresh is not None:
-                kept[game_id] = fresh
-            chances.append(offer_chances(simulated, game_rows))
-    logger.info(
-        f"[{code}] simulation fill: {sum(map(len, chances))} history rows read "
-        f"in {perf_counter() - start:.0f} s"
-    )
-    return pd.concat(chances)

@@ -79,6 +79,7 @@ _OFFER_KEEP_COLS = [
     "Line",
     "Consensus Line",
     "Boost",
+    "Opp Boost",
     "Win Prob",
     "Model EV",
     "Market EV",
@@ -263,8 +264,7 @@ def write_current_game_stories(stories: pd.DataFrame) -> None:
     per ``(platform, game)``, each with a Bankroll Builder and a Shoot-the-Moon
     parlay (one row per ``objective``). ``legs`` is a list of canonical
     structured legs (``sportstradamus.leg_schema.build_leg`` output, stored as a
-    ``list<struct>`` parquet column) that the dashboard's ``seed_from_story``
-    re-resolves against current offers; ``ev`` is the parlay's fitted value of
+    ``list<struct>`` parquet column). ``ev`` is the parlay's fitted value of
     a unit staked, ``joint_p`` that value over the payout, ``model_ev`` the
     model's claim for the same parlay, and ``kelly_stake`` 0.0 (no entry is
     staked, ``stories.menu._row``). ``lead_side`` / ``lead_player``

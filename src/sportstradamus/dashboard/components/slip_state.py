@@ -2,7 +2,7 @@
 
 Plain (non-widget) ``st.session_state`` keys hold the active slip: its legs,
 platform, builder type, bankroll, and the id of the locked slip being edited.
-This module owns seeding (from a story or a locked slip), the
+This module owns reopening a locked slip, the
 add/remove/clear primitives, and the **Lock it in!** persistence to
 ``user_slips.parquet``. The render layer lives in ``slip_builder``; the rail and
 surfaces drive these functions. Money is ``Decimal`` at the scoring boundary;
@@ -12,6 +12,7 @@ re-reads the frame.
 
 from __future__ import annotations
 
+import math
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import datetime
@@ -19,8 +20,8 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 
-from sportstradamus.dashboard.components.mixed_quote import MIXED_QUOTE_KEY
-from sportstradamus.dashboard.legs import find_offer_idx, leg_cell_market
+from sportstradamus.dashboard.components.mixed_quote import active_payout_tiers, clear_quotes
+from sportstradamus.dashboard.legs import find_offer_idx, fixture_offers, leg_cell_market
 from sportstradamus.dashboard.slip_engine import SlipScore
 from sportstradamus.helpers import archive_market
 from sportstradamus.helpers.io import upsert_user_slip
@@ -82,67 +83,51 @@ def _legs_from_records(
     out: list[dict] = []
     for record in records:
         market = leg_cell_market(record)
-        idx = find_offer_idx({**record, "market": market}, league_keyed, platform)
+        game = fixture_offers(record, league_keyed)
+        idx = find_offer_idx({**record, "market": market}, game, platform)
         if idx is not None:
             out.append(build_leg(offers.loc[idx]))
     return out
 
 
-def seed_from_story(story_legs: Sequence[Mapping], platform: str, offers: pd.DataFrame) -> None:
-    """Populate the constellation builder from a story objective's leg list.
-
-    ``story_legs`` is ``current_game_stories.parquet``'s ``legs`` cell — a list of canonical
-    structured legs (``leg_schema.build_leg`` output), not a JSON string.
-    """
-    st.session_state.pop(MIXED_QUOTE_KEY, None)
-    st.session_state[_LEGS] = _legs_from_records(story_legs, platform, offers)
-    st.session_state[_PLATFORM] = platform
-    st.session_state[_BUILDER] = "constellation"
-    st.session_state[_EDIT_ID] = None
-
-
 def load_slip(slip_row: Mapping, offers: pd.DataFrame) -> None:
     """Reopen a locked slip in its builder for editing (re-lock updates in place)."""
     platform = slip_row["platform"]
-    st.session_state.pop(MIXED_QUOTE_KEY, None)
+    clear_quotes()
     st.session_state[_LEGS] = _legs_from_records(slip_row["legs"], platform, offers)
     st.session_state[_PLATFORM] = platform
+    st.session_state.entry_platform = platform
     st.session_state[_BUILDER] = slip_row["builder_type"]
     st.session_state[_EDIT_ID] = slip_row["slip_id"]
 
 
 def add_to_simple_slip(row: Mapping) -> None:
-    """Board entry point: append an offer row to the cross-game simple slip.
-
-    Starts a fresh simple slip when one isn't active; ignores a row off the
-    slip's platform (a slip is single-platform).
-    """
+    """Carry an active slip between the two builders without replacing selected legs."""
     ss = st.session_state
-    if ss[_BUILDER] != "simple" or not ss[_LEGS]:
-        ss[_LEGS] = []
-        ss[_BUILDER] = "simple"
+    if not ss[_LEGS]:
         ss[_EDIT_ID] = None
         ss[_PLATFORM] = row["Platform"]
     if row["Platform"] != ss[_PLATFORM]:
         return
+    ss[_BUILDER] = "simple"
     add_leg(row)
 
 
 def add_leg(row: Mapping) -> None:
     """Append an offer row to the active slip as it stands, whichever builder holds it."""
-    st.session_state.pop(MIXED_QUOTE_KEY, None)
+    clear_quotes()
     st.session_state[_LEGS].append(build_leg(row))
 
 
 def remove_leg(i: int) -> None:
     legs = st.session_state[_LEGS]
     if 0 <= i < len(legs):
-        st.session_state.pop(MIXED_QUOTE_KEY, None)
+        clear_quotes()
         legs.pop(i)
 
 
 def clear_slip() -> None:
-    st.session_state.pop(MIXED_QUOTE_KEY, None)
+    clear_quotes()
     st.session_state[_LEGS] = []
     st.session_state[_EDIT_ID] = None
 
@@ -171,6 +156,10 @@ def lock_in(score: SlipScore, headline: str, shrinkage: float) -> None:
         "indep_p": score.indep_p,
         "joint_p": score.joint_p,
         "payout_multiplier": score.payout,
+        "pricing_version": "entry_v1",
+        "pair_modifier": math.prod(modifier for _, _, modifier in score.pair_mods),
+        "payout_tiers": list(score.tiers),
+        "payout_quoted": active_payout_tiers(legs, st.session_state[_PLATFORM]) is not None,
         "payout_approximate": score.payout_approximate,
         "ev": score.ev,
         "model_ev": score.model_ev,

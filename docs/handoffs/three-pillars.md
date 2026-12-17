@@ -81,8 +81,10 @@ its offers, not piecewise, with no negative values on a curve.
 
 - **Legs.** Each pillar's own distribution of the stat, binned in whole units on one lattice
   for the player-market: every whole line at the centre of its push bin, every other line on a
-  bin edge. Lines no unit lattice holds draw no curve (6 of 2,182 player-markets on 2026-12-05:
-  NBA fantasy points posted at 32.15 on one app and 32.5 on the other). The bins start at the
+  bin edge. For fractional cuts that cannot share a unit lattice, such as NBA fantasy points
+  at 32.15 and 32.5, the same distribution acquires extra edges at the exact thresholds.
+  A cut inside a whole line's bin has a matching cut across its centre so the whole score
+  remains the push atom. The bins start at the
   one holding 0, which takes every leg's chance below it: the served SkewNormal's smear below 0
   and the simulation's real negative yards. No line is negative, so no line's split moves.
   - the served model's predictive distribution (`helpers/distributions.predictive_cdf`, through
@@ -118,7 +120,8 @@ its offers, not piecewise, with no negative values on a curve.
   a player-market the tilt cannot fit there, or a pool on one value (a served mean of 0), draws
   no curve, and its offers keep their own prices.
 - **Prices.** Every offer's `Fit Prob` is the curve's chance of its side at its line, a push
-  voided; `Fit Prob Low` keeps its distance below it in log odds and `EV` its payout, and the
+  voided. The same curve supplies `Push Prob` for the entry pricer.
+  `Fit Prob Low` keeps its distance below it in log odds and `EV` its payout, and the
   picks are drawn again. `Offer Fit Prob` keeps the offer's own price: the control the
   scoreboard reads ([profit-engine.md](profit-engine.md) §7).
 - **Why the spread term narrows and the stretch widens.** On settled history priced by

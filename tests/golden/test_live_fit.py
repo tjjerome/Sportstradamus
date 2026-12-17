@@ -468,8 +468,10 @@ def test_a_registered_change_earns_the_model_weight_from_its_date():
     plain = _stratum(live_fit.fit(offers), book_class="C")
     earned = _stratum(live_fit.fit(offers, changes=[change]), book_class="C")
 
-    # Unregistered, the two better weeks are averaged into the window.
-    assert plain["w_model"] < 0.35
+    # Collapsing the dates into one week removes the extra weight on recent performance.
+    flat = _stratum(live_fit.fit(offers.assign(Date=change["date"])), book_class="C")
+    assert flat["w_model"] < 0.35
+    assert flat["w_model"] < plain["w_model"] < earned["w_model"]
     assert np.isnan(plain["w_model_change"])
     assert np.isnan(plain["se_w_model_change"])
     # Registered, the legs before the date keep the old weight near where it was and the legs
@@ -743,3 +745,27 @@ def test_picks_give_each_platforms_slate_its_own_places():
     )
 
     assert live_fit.picks(offers).tolist() == [True, True, True, True, False]
+
+
+def test_two_active_weeks_are_weighted_per_league_across_a_season_break():
+    offers = pd.DataFrame(
+        {
+            "League": ["NFL", "NFL", "NFL", "NFL", "NBA", "NBA"],
+            "Date": [
+                "2026-01-04",
+                "2026-01-12",
+                "2026-01-18",
+                "2026-09-09",
+                "2026-10-21",
+                "2026-11-18",
+            ],
+        }
+    )
+    np.testing.assert_equal(live_fit.activity_weights(offers), [1, 2, 2, 2, 2, 2])
+
+
+def test_an_early_prediction_cannot_earn_credit_for_a_later_model_change():
+    offers, change = _improved_two_weeks_in(np.random.default_rng(42), per_day=20)
+    offers["Scored At"] = pd.Timestamp(change["date"]) - pd.Timedelta(days=1)
+    table = live_fit.fit(offers, changes=[change])
+    assert np.isnan(_stratum(table, book_class="C")["w_model_change"])

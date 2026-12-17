@@ -28,7 +28,10 @@ _SHOWN = "offer_cards_shown"
 
 
 def render_offer_cards(
-    offers: pd.DataFrame, *, add_leg: Callable[[Mapping], None] = add_to_simple_slip
+    offers: pd.DataFrame,
+    *,
+    add_leg: Callable[[Mapping], None] = add_to_simple_slip,
+    can_add: bool = True,
 ) -> None:
     """Render the paged card list over a filtered, scored offers frame.
 
@@ -39,7 +42,7 @@ def render_offer_cards(
     """
     shown = st.session_state.setdefault(_SHOWN, _PAGE_SIZE)
     for idx, row in offers.head(shown).iterrows():
-        _render_card(idx, row, add_leg)
+        _render_card(idx, row, add_leg, can_add)
     if len(offers) > shown and st.button(
         f"Show more ({len(offers) - shown} left)", key="offer_cards_more"
     ):
@@ -49,7 +52,7 @@ def render_offer_cards(
 
 def _price_text(row: pd.Series) -> str:
     chance = f"Win `{row['Fit Prob']:.0%}`" if pd.notna(row["Fit Prob"]) else ""
-    edge = f"EV `{row['EV']:.2f}`" if pd.notna(row["EV"]) else "No EV"
+    edge = f"EV `{row['EV']:.3f}`" if pd.notna(row["EV"]) else "No EV"
     projection = f"Proj `{columns.number_text(row['Fit Median'], '.2f')}`"
     if pd.notna(row.get("Game Market")):
         gap = row.get("App gap")
@@ -57,7 +60,7 @@ def _price_text(row: pd.Series) -> str:
     return " · ".join(part for part in (chance, edge, projection) if part)
 
 
-def _render_card(idx, row: pd.Series, add_leg: Callable[[Mapping], None]) -> None:
+def _render_card(idx, row: pd.Series, add_leg: Callable[[Mapping], None], can_add: bool) -> None:
     heading = f"**{offer_subject(row)}**"
     # A line's label already names its side, its line and its market; its stored line beside
     # it would read a matchup's home handicap on the away side its Under backs.
@@ -77,6 +80,6 @@ def _render_card(idx, row: pd.Series, add_leg: Callable[[Mapping], None]) -> Non
         detail_col, add_col = st.columns(2)
         if detail_col.button("Detail", key=f"offer_card_detail_{idx}"):
             st.session_state.detail_stack = [idx]
-        if add_col.button("Add to slip", key=f"offer_card_add_{idx}"):
+        if add_col.button("Add to slip", key=f"offer_card_add_{idx}", disabled=not can_add):
             add_leg(row.to_dict())
             st.rerun()

@@ -1,4 +1,4 @@
-"""AppTest for the Board: it opens on the board's picks, ranked by EV.
+"""AppTest for the Board: it opens on all offers ranked by contextual EV.
 
 The offers mix two picks with legs the board did not pick. The pick the model likes more
 (Model EV 1.10, the only positive Kelly among the picks) has the lower EV, and the leg with
@@ -115,30 +115,11 @@ _LINES = [
 _MIXED = [row | {"Market Level": "player"} for row in _OFFERS] + _LINES
 
 
-_RECORD_ROW = {
-    "dates": 30,
-    "first_date": "2026-09-01",
-    "last_date": "2026-11-25",
-    "hit_rate": 0.561,
-    "breakeven_rate": 0.546,
-}
-
-
-_RECORD = [
-    {**_RECORD_ROW, "play": "model_edge", "league": "NBA", "kind": "underdog_even", "n": 900}
-    | {"roi": -0.081, "roi_lo": -0.12, "roi_hi": -0.04},
-    {**_RECORD_ROW, "play": "ev_pick", "league": "NBA", "kind": "underdog_even", "n": 269}
-    | {"roi": 0.027, "roi_lo": -0.041, "roi_hi": 0.096},
-]
-
-
 def _board(monkeypatch, tmp_path, snapshot=_OFFERS, *, mobile: bool = False) -> AppTest:
-    offers, record = tmp_path / "current_offers.parquet", tmp_path / "play_record.parquet"
+    offers = tmp_path / "current_offers.parquet"
     pd.DataFrame(snapshot).to_parquet(offers)
-    pd.DataFrame(_RECORD).to_parquet(record)
     data_module = importlib.import_module("sportstradamus.dashboard.data")
     monkeypatch.setattr(data_module, "CURRENT_OFFERS_PATH", offers)
-    monkeypatch.setattr(data_module, "PLAY_RECORD_PATH", record)
     st.cache_data.clear()
 
     at = AppTest.from_file(str(_APP), default_timeout=30)
@@ -168,15 +149,17 @@ def _grid_defs(at: AppTest) -> dict[str, dict]:
 
 def _markets(at: AppTest, level: str) -> AppTest:
     """The board over every lens's rows (the lines are no picks) at ``level``."""
-    at.segmented_control(key="board_lens").set_value("All")
+    at.selectbox(key="board_lens").set_value("All")
     at.segmented_control(key="board_level").set_value(level).run()
     assert not at.exception
     return at
 
 
-def test_board_opens_on_the_picks_in_ev_order(monkeypatch, tmp_path):
+def test_board_opens_on_all_in_ev_order_and_can_filter_to_picks(monkeypatch, tmp_path):
     at = _board(monkeypatch, tmp_path)
-    assert at.segmented_control(key="board_lens").value == "Picks"
+    assert at.selectbox(key="board_lens").value == "All"
+    assert _grid_rows(at)["Player"].tolist()[:3] == ["E. Passed", "A. Pick", "B. Pick"]
+    at.selectbox(key="board_lens").set_value("Picks").run()
     assert _grid_rows(at)["Player"].tolist() == ["A. Pick", "B. Pick"]
 
 
@@ -185,10 +168,10 @@ def test_board_projection_is_the_fits_median_between_the_line_and_the_payout(mon
     second EV, not the distribution's mean and not the model's own served mean; a row with no
     fit distribution reads "—"."""
     at = _board(monkeypatch, tmp_path)
-    rows = _grid_rows(at)
+    rows = _grid_rows(at).set_index("Player", drop=False)
     assert list(rows.columns).count("Projection") == 1
-    assert rows["Projection"].iloc[0] == 21.99
-    assert np.isnan(rows["Projection"].iloc[1])
+    assert rows.loc["A. Pick", "Projection"] == 21.99
+    assert np.isnan(rows.loc["B. Pick", "Projection"])
     assert not {"Fit Mean", "Fit Median"} & set(rows.columns)
     order = list(rows.columns)
     assert order.index("Line") < order.index("Projection") < order.index("Boost")
@@ -210,7 +193,7 @@ def _priced(rows: list[dict]) -> pd.DataFrame:
 
 
 def test_a_picks_model_tab_draws_its_player_markets_curve_over_both_apps(monkeypatch, tmp_path):
-    """The Picks lens shows the Underdog pick alone, yet its dialog draws the one curve of its
+    """The platform filter shows Underdog alone, yet the dialog draws the one curve of its
     player-market from every line in the snapshot, Sleeper's too: the tab's Win % is the
     board's 52 %, read off that curve, not the 54 % the fit gave the Underdog offer alone."""
     snapshot = _priced(
@@ -250,7 +233,7 @@ def test_a_click_opens_the_offer_clicked_not_another_line_of_its_market(
     assert at.session_state["detail_stack"] == [1]
     assert at.session_state["last_grid_key"] == 1
     badges = [m.value for m in at.markdown if m.value.startswith("**EV ")]
-    assert len(badges) == 1 and badges[0].startswith("**EV 0.95** · Win 52%")
+    assert len(badges) == 1 and badges[0].startswith("**EV 0.973** · Win 52%")
     assert at.button(key="board_add_slip").label == "Add A. Pick Over 20.5 to slip"
 
 
@@ -301,7 +284,7 @@ def test_unquoted_game_lens_opens_the_fitted_first_half(monkeypatch, tmp_path):
         "Market EV": np.nan,
     }
     at = _board(monkeypatch, tmp_path, [*_OFFERS, selection], mobile=True)
-    at.segmented_control(key="board_lens").set_value("Game lines").run()
+    at.selectbox(key="board_lens").set_value("Game lines").run()
     assert not at.exception
     assert any(
         "NYK @ BOS draw · First half" in m.value and "+10.0%" in m.value for m in at.markdown
@@ -310,3 +293,71 @@ def test_unquoted_game_lens_opens_the_fitted_first_half(monkeypatch, tmp_path):
     assert not at.exception
     assert {m.label: m.value for m in at.metric}["At margin"] == "30.0%"
     assert any("Simulation 30.0%" in c.value for c in at.caption)
+
+
+@pytest.mark.slow
+def test_contextual_ev_uses_the_selected_payout_and_all_posted_players(monkeypatch, tmp_path):
+    other = _OFFERS[-1] | {"Platform": "Sleeper", "Boost": 1.9}
+    at = _board(monkeypatch, tmp_path, [*_OFFERS, other])
+    assert at.selectbox(key="board_platform").value == "Underdog"
+    assert not any(e.label == "Pick record" for e in at.expander)
+    assert at.selectbox(key="board_size").options == [
+        "2 · Power",
+        "3 · Power",
+        "4 · Power",
+        "5 · Flex",
+        "6 · Flex",
+    ]
+    at.selectbox(key="board_lens").set_value("Positive EV").run()
+    assert _grid_rows(at)["Player"].tolist() == ["E. Passed"]
+    assert _grid_rows(at).iloc[0]["EV"] == pytest.approx(0.54 * 3.5**0.5)
+    at.selectbox(key="board_lens").set_value("All")
+    at.selectbox(key="board_size").set_value(4).run()
+    row = _grid_rows(at).iloc[0]
+    assert row["Win %"] == 54 and row["EV"] == pytest.approx(0.54 * 12**0.25)
+    at.selectbox(key="board_platform").set_value("Sleeper").run()
+    assert not at.exception
+    assert _grid_rows(at)["EV"].isna().all()
+    assert any("Four-pick Max" in c.value for c in at.caption)
+
+
+def test_locked_stat_filters_both_apps_without_hiding_other_stats(monkeypatch, tmp_path):
+    locked = {
+        "date": _BASE["Date"],
+        "league": "NBA",
+        "player": "A. Pick",
+        "market": "PTS",
+        "stat": "points",
+        "platform": "Sleeper",
+        "line": 21.5,
+        "bet": "Under",
+    }
+    slips = tmp_path / "locked.parquet"
+    pd.DataFrame(
+        [
+            {
+                "slip_id": "s1",
+                "legs": [locked],
+                "saved_at": "2026-07-04",
+                "builder_type": "simple",
+                "platform": "Sleeper",
+                "bet_size": 2,
+                "model_ev": 1.01,
+            }
+        ]
+    ).to_parquet(slips)
+    monkeypatch.setattr(
+        importlib.import_module("sportstradamus.dashboard.data"), "USER_SLIPS_PATH", slips
+    )
+    monkeypatch.setattr("sportstradamus.helpers.io.USER_SLIPS_PATH", slips)
+    rebound = _TWO_LINES[0] | {"Market": "REB", "Stat": "rebounds"}
+    at = _board(monkeypatch, tmp_path, [*_TWO_LINES, rebound], mobile=True)
+    assert [b.key for b in at.button if b.key and b.key.startswith("offer_card_add_")] == [
+        "offer_card_add_0"
+    ]
+    at.session_state["edit_slip_id"] = "s1"
+    at.run()
+    assert len([b for b in at.button if b.key and b.key.startswith("offer_card_add_")]) == 3
+    at.session_state["edit_slip_id"] = None
+    at.toggle(key="board_hide_locked").set_value(False).run()
+    assert len([b for b in at.button if b.key and b.key.startswith("offer_card_add_")]) == 3

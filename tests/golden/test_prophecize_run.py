@@ -54,6 +54,7 @@ _EVERY_STAGE = [
     "game replay board",
     "history",
     "ledger pool",
+    "entry replay board",
     "prune feature log",
 ]
 
@@ -151,6 +152,7 @@ def _run_board(
     monkeypatch.chdir(tmp_path)  # get_logger opens its JSONL under the cwd
     # main rebinds tqdm.__init__ for the whole process; this hands it back afterwards.
     monkeypatch.setattr(prediction_cli.tqdm, "__init__", prediction_cli.tqdm.__init__)
+    monkeypatch.setattr(prediction_cli, "due_slot", lambda now: None)
     if writers is None:
         writers = Mock()
     for name in list(vars(prediction_cli)):
@@ -299,6 +301,7 @@ def test_a_board_that_failed_to_publish_still_archives_the_runs_lines(monkeypatc
             "line movement": "skip",
             "history": "skip",
             "game replay board": "skip",
+            "entry replay board": "skip",
         }
     )
     writers.archive_write.assert_called_once()

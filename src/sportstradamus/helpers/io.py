@@ -101,6 +101,8 @@ LIVE_GAP_PATH = _RUNTIME_DIR / "live_gap_per_cell.parquet"
 REALIZED_REPLAY_PATH = _TRAINING_DIR / "realized_replay.parquet"
 # Precomputed strategy x horizon profit-sim grid (Receipts reads it instead of
 # running the Monte-Carlo backtest at page load). Written nightly by reflect.
+ENTRY_BOARDS_DIR = _RUNTIME_DIR / "entry_boards"
+ENTRY_RESULTS_PATH = _RUNTIME_DIR / "entry_results.parquet"
 PROFIT_SIM_SUMMARY_PATH = _RUNTIME_DIR / "profit_sim_summary.parquet"
 # Realized hit rate / ROI by bet side at the platform payouts (Receipts reads it to
 # answer whether each side makes money). Written nightly by reflect.

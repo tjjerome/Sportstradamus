@@ -62,7 +62,12 @@ _MEET_TOL = 1e-9
 
 
 def fit(
-    log_pool: np.ndarray, centers: np.ndarray, lines: np.ndarray, targets: np.ndarray
+    log_pool: np.ndarray,
+    centers: np.ndarray,
+    lines: np.ndarray,
+    targets: np.ndarray,
+    *,
+    edges: np.ndarray | None = None,
 ) -> np.ndarray | None:
     """The pool tilted to the offers' chances of the Over; None where no tilt is the pillars'.
 
@@ -74,7 +79,8 @@ def fit(
     Args:
         log_pool: (bins,) the pool's log mass in each bin, up to a constant; -inf where it
             holds none.
-        centers: (bins,) the bin centres, a unit apart.
+        centers: (bins,) the bin centres.
+        edges: Bin boundaries where the ladder needs finer than unit bins.
         lines: Each offer's line.
         targets: Each offer's fitted chance its Over hits, a push voided.
 
@@ -86,7 +92,8 @@ def fit(
     pool = np.exp(log_pool - np.logaddexp.reduce(log_pool))
     mean = centers @ pool
     z = (centers - mean) / np.sqrt(pool @ (centers - mean) ** 2)
-    edges = np.append(centers[0] - 0.5, centers + 0.5)
+    if edges is None:
+        edges = np.append(centers[0] - 0.5, centers + 0.5)
     below_edges = np.append(0.0, np.cumsum(pool))
     median = max(np.interp(0.5, below_edges, edges), STRETCH_FLOOR)
     # The pool's CDF through its bins' edges, a monotone cubic: read straight across each bin,

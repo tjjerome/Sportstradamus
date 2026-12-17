@@ -37,16 +37,10 @@ from sportstradamus.prediction.parlay import (
     mixed_entry_candidates,
     resolve_leg_stat,
 )
-from sportstradamus.prediction.payouts import SLEEPER_FULL_REFUND_MAX_SIZE, payout_curve_for
+from sportstradamus.prediction.payouts import MAX_PRODUCT_BOOST, payout_curve_for
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import pair_links
 from sportstradamus.stats.base import earliest_last
-
-# Boost-product caps for the parlay search (consumed by ``beam_search_parlays``
-# via the ``max_boost`` arg). Underdog promo stacking is tighter than the rest.
-_MAX_BOOST_UNDERDOG: float = 2.5
-_MAX_BOOST_OTHER: float = 60.0
-
 
 # Caps on a game's pool, the legs its beam search and story menu draw from. A ranked pool
 # always fills to its cap, and the search's cost grows with it: 24 legs cost about 1.4 s a game.
@@ -644,8 +638,7 @@ def _process_league_games(
             )
 
         info = {"Game": game, "Date": date, "League": league, "Platform": platform}
-        max_boost = _MAX_BOOST_UNDERDOG if platform == "Underdog" else _MAX_BOOST_OTHER
-        full_refund_below_size = SLEEPER_FULL_REFUND_MAX_SIZE if platform == "Sleeper" else None
+        max_boost = MAX_PRODUCT_BOOST[platform]
         _append_story_context(
             story_sink, platform, league, game, date, g, pool, search_payouts, full_payouts
         )
@@ -659,7 +652,6 @@ def _process_league_games(
             info,
             team,
             opp,
-            full_refund_below_size=full_refund_below_size,
         )
         if corr_sink is not None:
             best_bets += mixed_entry_candidates(g, bet_df, info, len(search_payouts) + 1)
@@ -693,7 +685,7 @@ def find_correlation(
         stats: ``{league: Stats}`` dict for active leagues.
         platform: DFS platform name (e.g. ``"Underdog"``).
         contest_variant: Underdog or Sleeper payout pool. Default ``"pooled"``
-            combines ``power`` (sizes 2-3) and ``flex`` (sizes 4-6) into one
+            combines ``power`` (sizes 2-4) and ``flex`` (sizes 5-6) into one
             pool; the single-variant names are accepted for the
             ``bet pickem`` path.
         corr_sink: When provided, each game appends its upper-triangle
@@ -737,6 +729,7 @@ def find_correlation(
     df.loc[combo_mask, "Team"] = df.loc[combo_mask, "Team"].apply(lambda x: x.split("/")[0])
     df.loc[combo_mask, "Opponent"] = df.loc[combo_mask, "Opponent"].apply(lambda x: x.split("/")[0])
 
+    df["Opp Boost"] = _leg_opp_boost(df, platform)
     df["Corr Same"] = None
     df["Corr Opp"] = None
     # Depth-chart labels resolved per league below; combo legs keep "".

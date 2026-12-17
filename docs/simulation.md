@@ -22,8 +22,8 @@ Everything outside `football/` and `basketball/` is league-free, and the next en
 
 | Module | Holds |
 |---|---|
-| `__init__.py` | The serving face: `stamp` (a scoring run's `Sim Prob` and `Sim Mean`), `legs` (the simulated values each player-market of the run was priced off), `games` (each game the run read, as `snapshot.py` rows), the recurring jobs `update`, `fill_history`, `refit_due` and `prewarm` (§6), and `LEAGUES`, each simulated league's module (§10) |
-| `run.py` | One game from its inputs to priced offers: `simulate_game`, `anchored`, `read_game`, `offer_chances`, `chances_and_legs`; `N_SIMS`, `SEED`, `EFFECTIVE_FLOOR`, `LEG_DECIMALS` |
+| `__init__.py` | The serving face: `stamp` (a scoring run's `Sim Prob` and `Sim Mean`), `legs` (the simulated values each player-market of the run was priced off), `games` (each game the run read, as `snapshot.py` rows), the recurring jobs `update`, `refit_due` and `prewarm` (§6), and `LEAGUES`, each simulated league's module (§10) |
+| `run.py` | One game from its inputs to priced offers: `simulate_game`, `anchored`, `read_game`, `chances_and_legs`; `N_SIMS`, `SEED`, `EFFECTIVE_FLOOR`, `LEG_DECIMALS` |
 | `anchor.py` | Meeting the book's game line (§4): `solve_strength`, `weigh`, `shift_to`, `meet_book`, `even_line`, `effective_number`, and the weekly fits `fit_edge` and `fit_book_weight` |
 | `draws.py` | `GameDraws`, a game's simulated box scores, and how a market is read off them |
 | `snapshot.py` | A run's games as the board's snapshot holds them (`game_rows`, `COLUMNS`): one row a game with its mean scores, win and tie chances, even-money total and each game line's values and their weights, full game and first segment |
@@ -70,7 +70,7 @@ The serving path imports no other pillar, nor `blend` or `prediction`.
 ## 3. Inputs as of a moment
 
 A league module's `inputs(league, game, at)` builds a game as a run at `at` could know it.
-A live run, the nightly fill of history (§6) and a report of a past date all go through it.
+Live runs and reports of past dates go through it.
 
 | Input | Read |
 |---|---|
@@ -191,7 +191,6 @@ Nothing the simulation fits or stores is a manual step. Timings and disk use:
 |---|---|---|
 | `reflect`, nightly | `simulation.update` | Stores the games each league played since its store was last brought up to date (§9); the NBA's store is filled by the next row's fetch |
 | `reflect`, and `meditate` after a gamelog update | `stats/pair_links.update` | Stores the play-by-play of the NBA games its one fetch a game brings in (§11) |
-| `reflect` | `simulation.fill_history` | Prices the settled history rows no scoring run priced, each as its run could have: the roster, report and book totals as of its `Scored At`, and the games stored by then. Newest runs first, under `FILL_BUDGET_S`; a backlog spreads over a few nights. No row dated before `FIRST_CAPTURE` (2026-11-13, the first injury capture) is filled, so the EV fit never reads a price its run could not have had |
 | `reflect` | `monitor.replay_finished` | Replays each finished game once its posted lines are graded, ahead of any refit, so a game is judged on the table that served it (§6.1) |
 | `reflect` | `simulation.refit_due` | Refits a league's table where one is due: there is none, its layout is not the code's, or it was fitted before the league's latest refit day, 00:00 UTC (Wednesday for the NFL, Monday for the NBA), and the store holds a game past those it read. Not under `--skip-update` |
 | `reflect` | `simulation.prewarm` | §5, after the night's games are stored and any refit |

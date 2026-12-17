@@ -27,13 +27,13 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit, logit
 
+from sportstradamus import clv
 from sportstradamus.blend.game_validation import (
     game_replay_starts,
-    game_replay_windows,
     pregame_game_forecasts,
     validated_game_prices,
 )
-from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
+from sportstradamus.history_schema import BOOK_FALLBACK_VERSION, HISTORY_RETENTION_DAYS
 from sportstradamus.simulation import LEAGUES as SIMULATED_LEAGUES
 
 # The fit's coefficients, each zero at the no-evidence point, where the fitted chance is the
@@ -55,7 +55,10 @@ PRIOR_LEGS = 4000
 # its fit is used.
 MIN_FIT_LEGS = 400
 # The trailing game dates a fit reads.
-FIT_WINDOW_DAYS = 90
+FIT_WINDOW_DAYS = HISTORY_RETENTION_DAYS
+# Count only league weeks with settled offers so an offseason never consumes recent form.
+RECENT_ACTIVE_WEEKS = 2
+RECENT_WEIGHT = 2.0
 # The prior on a registered change's model weight is worth this share of the fit's served legs
 # over their last CHANGE_RATE_DAYS: an eighth of four weeks, 3.5 days of legs. A true step in the
 # model's weight then shows k / (k + 3.5) of itself k days in: two thirds at one week, four
@@ -200,12 +203,29 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def published_players(offers: pd.DataFrame) -> pd.DataFrame:
+    """Keep only stamped decisions, excluding any historical read known to be in-game."""
+    if offers.empty:
+        return offers
+    players = offers.dropna(subset=["Scored At", "Book Class", "Model Version"])
+    kickoff = clv.known_commence_times(players)
+    return players.loc[kickoff.isna() | players["Scored At"].lt(kickoff)]
+
+
+def activity_weights(offers: pd.DataFrame) -> np.ndarray:
+    """Relative recency of each settled offer within its league's active calendar."""
+    week = pd.to_datetime(offers["Date"]).dt.to_period("W-SUN").dt.start_time
+    rank = week.groupby(offers["League"]).rank(method="dense", ascending=False)
+    return np.where(rank <= RECENT_ACTIVE_WEEKS, RECENT_WEIGHT, 1.0)
+
+
 def _penalized_fit(
     design: np.ndarray,
     hit: np.ndarray,
     offset: np.ndarray,
     dates: np.ndarray,
     prior_legs: np.ndarray,
+    weights: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Penalized logistic fit: the coefficients and two covariances of them.
 
@@ -215,7 +235,9 @@ def _penalized_fit(
     """
     # Each term's mean square over the legs that carry it. Over every leg, a term few legs
     # carry (a league with few withheld cells) is held too loosely and overfits them.
-    mean_square = (design**2).sum(axis=0) / (design != 0).sum(axis=0)
+    # Keep the prior in actual legs, regardless of how much of this stratum is recent.
+    weights = weights / weights.mean()
+    mean_square = (weights @ (design**2)) / (weights @ (design != 0))
     # A leg at chance one half adds a quarter of its regressor's square to the Hessian: this
     # precision is what ``prior_legs`` such legs, each at the mean square, would add.
     precision = prior_legs * 0.25 * np.maximum(mean_square, _MIN_MEAN_SQUARE)
@@ -223,14 +245,16 @@ def _penalized_fit(
     penalty = np.diag(precision)
     for _ in range(_NEWTON_MAX_ITER):
         chance = expit(offset + design @ beta)
-        hessian = design.T @ (design * (chance * (1 - chance))[:, None]) + penalty
-        step = np.linalg.solve(hessian, design.T @ (hit - chance) - precision * beta)
+        hessian = design.T @ (design * (weights * chance * (1 - chance))[:, None]) + penalty
+        step = np.linalg.solve(hessian, design.T @ (weights * (hit - chance)) - precision * beta)
         beta += step
         if np.abs(step).max() < _NEWTON_TOL:
             break
     chance = expit(offset + design @ beta)
-    cov = np.linalg.inv(design.T @ (design * (chance * (1 - chance))[:, None]) + penalty)
-    date_scores = pd.DataFrame(design * (hit - chance)[:, None]).groupby(dates).sum().to_numpy()
+    cov = np.linalg.inv(design.T @ (design * (weights * chance * (1 - chance))[:, None]) + penalty)
+    date_scores = (
+        pd.DataFrame(design * (weights * (hit - chance))[:, None]).groupby(dates).sum().to_numpy()
+    )
     n_dates = len(date_scores)
     clustered = cov @ (date_scores.T @ date_scores) @ cov * n_dates / max(n_dates - 1, 1)
     return beta, cov, clustered
@@ -309,6 +333,13 @@ def fit(
         hit=offers.loc[usable, "Result"].eq("Over").to_numpy(float),
         Date=offers.loc[usable, "Date"].to_numpy(),
     )
+    terms["weight"] = activity_weights(terms)
+    if changes:
+        # A long-dated ticket may have been scored by the previous model before the change.
+        scored = pd.to_datetime(offers.reindex(columns=["Scored At"])["Scored At"], utc=True)
+        scoring_day = scored.loc[usable].dt.tz_convert(None)
+        terms["earned_at"] = scoring_day.fillna(pd.to_datetime(terms["Date"]))
+
     rows = []
     for (league, _, _, book_class, level), legs in terms.groupby(_GROUP):
         if len(legs) < MIN_FIT_LEGS:
@@ -326,7 +357,8 @@ def fit(
         day = pd.to_datetime(legs["Date"]).to_numpy()
         served = legs["w_model"].to_numpy() != 0
         for change in changes:
-            since = served & (day >= np.datetime64(change["date"]))
+            start = np.datetime64(change["date"])
+            since = served & (day >= start) & (legs["earned_at"].to_numpy() >= start)
             if change["league"] == league and 0 < since.sum() < served.sum():
                 # From the last served date, not the fit's: withheld legs may run on past it.
                 rate_from = day[served].max() - np.timedelta64(CHANGE_RATE_DAYS, "D")
@@ -340,6 +372,7 @@ def fit(
             legs["x0"].to_numpy(),
             legs["Date"].to_numpy(),
             np.array(priors),
+            legs["weight"].to_numpy(),
         )
         changed = np.arange(len(columns), len(keys))
         earned = {}
@@ -477,12 +510,9 @@ def walk_forward(offers: pd.DataFrame, changes: Sequence[Mapping[str, str]] = ()
     """
     dates = pd.to_datetime(offers["Date"])
     window = pd.Timedelta(days=FIT_WINDOW_DAYS)
-    games = offers.reindex(columns=["Game Market"])["Game Market"].notna()
     scored = []
     for day in np.sort(dates.unique())[MIN_TRAIN_DATES:]:
-        game_start, _ = game_replay_windows(day)["3mo"]
-        after_start = dates.ge(day - window).where(~games, dates.ge(game_start))
-        earlier = offers[(dates < day) & after_start]
+        earlier = offers[(dates < day) & dates.ge(day - window)]
         today = offers[dates == day]
         scored.append(today.join(score(today, fit(earlier, changes=changes, game_as_of=day))))
     return pd.concat(scored)

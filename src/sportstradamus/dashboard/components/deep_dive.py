@@ -1,7 +1,7 @@
 """Offer-detail dialog and navigation for the dashboard.
 
 The evidence-chain view a user opens on any offer: a themed header (Cinzel kicker,
-player + market, side line, EV badge, gold rule), a pick's record line, the model's "case"
+player + market, side line, EV badge, gold rule), the model's "case"
 (the per-offer ``Why``), a one-line game-context strip, and six tabs (History, Model, Comps,
 Other stats, Correlated, Movement). The Comps / Other-stats tabs read the
 ``current_offer_details`` sidecar prerendered at ``prophecize`` time so the server never
@@ -41,12 +41,10 @@ from sportstradamus.dashboard.data import (
     load_current_sim_games,
     load_current_sim_legs,
     load_game_forecasts,
-    load_play_record,
 )
-from sportstradamus.dashboard.legs import offer_subject, record_line
+from sportstradamus.dashboard.legs import offer_subject
 from sportstradamus.dashboard.narrative import SHAPE_HELP, bet_arrow, context_strip
 from sportstradamus.dashboard.theme import GOLD, GRAY
-from sportstradamus.helpers import leg_kind
 from sportstradamus.helpers.io import LINE_MOVEMENT_KEYS, SIM_GAME_KEYS, SIM_LEG_KEYS
 from sportstradamus.prediction.team_legs import is_line
 
@@ -86,7 +84,7 @@ def _ev_badge(row: pd.Series) -> str:
     price shows no EV of its own.
     """
     if pd.notna(row.get("Game Market")):
-        ev = f"EV {row['EV']:.2f}" if pd.notna(row["EV"]) else "No EV"
+        ev = f"EV {row['EV']:.3f}" if pd.notna(row["EV"]) else "No EV"
         return f"**{ev}** · Win {number_text(row['Fit Prob'], '.1%')}"
     model = (
         f":gray[Model EV {number_text(row['Model EV'], '.2f')} · "
@@ -94,7 +92,7 @@ def _ev_badge(row: pd.Series) -> str:
     )
     if pd.isna(row["EV"]):
         return f"**No EV**  \n{model}"
-    return f"**EV {row['EV']:.2f}** · Win {row['Fit Prob']:.0%}  \n{model}"
+    return f"**EV {row['EV']:.3f}** · Win {row['Fit Prob']:.0%}  \n{model}"
 
 
 def _esc_field(row: pd.Series, key: str) -> str:
@@ -225,10 +223,6 @@ def show_detail(row: pd.Series, filtered: pd.DataFrame) -> None:
         game = _detail_row(row, load_game_forecasts(), [*SIM_GAME_KEYS, "Game ID"])
         render_game_forecast(row, game)
         return
-    if row["Pick"]:
-        kind = leg_kind([row["Boost"]], [row["Platform"]])[0]
-        line, hover = record_line(load_play_record(), row["League"], kind)
-        st.caption(line, help=hover)
     _render_case(row)
     _render_context_strip(row, load_current_game_context())
 

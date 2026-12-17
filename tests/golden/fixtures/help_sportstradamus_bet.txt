@@ -7,5 +7,5 @@ Options:
 
 Commands:
   kelly          Re-size stakes from a recommendations YAML and print a table.
-  ledger-commit  Twice-daily ledger commit: build each persona's pool, draw...
+  ledger-commit  Commit the latest board to the forward paper ledger.
   pickem         Build the slate's Pick'em entries, ranked by fitted EV and...

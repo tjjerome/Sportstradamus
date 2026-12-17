@@ -21,17 +21,17 @@ per-leg multiplier (`payout_multiplier` → `Boost_Over`/`Boost_Under` in
 `_sleeper_prop_offers`; alternates included via `SLEEPER_ALT_URL`) — pricing variance
 Underdog's fixed tables do not have, hence more mispricings to harvest.
 
-The load-bearing design fact: **the two apps have different engine shapes.**
-Underdog pays from fixed tables keyed by (entry size, miss count)
-([`underdog_payouts.json`](../../src/sportstradamus/data/config/underdog_payouts.json));
-[`payouts.py`](../../src/sportstradamus/prediction/payouts.py)
-`expected_payout_with_pushes` prices off that count-based curve. Sleeper's
-payout depends on *which* legs hit (product of per-leg multipliers), so the
-count-based curve does not generalize: Sleeper has its own EV path, built in
-stage 1 in place of the flat `"Sleeper": [1.0, 1.0]` stub. Max pays the legs'
-multiplier product times a per-size bonus (`_sleeper_curve`), and Flex is
-priced per candidate at run time (`sleeper_flex_payout_curve`), both from
-[`sleeper_payouts.json`](../../src/sportstradamus/data/config/sleeper_payouts.json).
+[Shared entry pricing](../../src/sportstradamus/prediction/entry_pricing.py)
+uses gross payouts by miss count. Confirmed app tiers take precedence.
+Sleeper Max uses the selected multipliers times the verified size bonus.
+Sleeper Flex needs both sides of every line to estimate a separate payout
+ladder for each composition from
+[the fitted constants](../../src/sportstradamus/data/config/sleeper_payouts.json).
+The coarse search weights cannot settle a slip. The contest minimum does
+not guarantee a particular payout on each tier. Modeled Flex payouts remain
+estimates and the simulator must identify them as such. A void triggers
+repricing of the remaining legs, with a refund for a single remaining team.
+When an adjusted ladder is unavailable, leave that outcome unpriced.
 
 ## 2. Read first (in order)
 
@@ -69,14 +69,10 @@ stage 0, revise this brief in place, then resume.
    [Sleeper Support Center](https://support.sleeper.com/en/articles/9047931-sleeper-player-picks-rules):
    "2–8 players"): real app max is **8 legs**, as the `SLEEPER_MAX_SIZE`
    comment in [`payouts.py`](../../src/sportstradamus/prediction/payouts.py)
-   records. **New product decision** (owner, 2026-07-12): our construction
-   caps recommended Sleeper entries at **6 legs** (`SLEEPER_FLEX_CAP`), split
-   2-3 = Max/power (all-or-nothing) and 4-6 = Flex (partial-hit-tolerant) —
-   mirroring the existing
-   [`_pooled_underdog_curve`/`POWER_MAX_SIZE`](../../src/sportstradamus/prediction/payouts.py)
-   pattern. This split is *our own* recommendation-construction
-   convention on both platforms, not a platform rule — Sleeper and Underdog
-   both let a user freely toggle Max/Flex-equivalent mode at any size in-app.
+   records. The dashboard defaults (owner, 2026-12-16) are Power or Max
+   at two through four picks and Flex at five or six. Four-pick Max needs
+   an explicit app quote until its bonus is verified. Keep four-pick Flex
+   available for historical entries and reductions after a void.
    Sleeper publishes no Flex payout table — checked
    [Sleeper's Flex-contest article](https://support.sleeper.com/en/articles/9261402-sleeper-player-picks-flex-contests)
    2026-07-12: the mechanic is confirmed (1-miss tolerance at 3+ picks,
@@ -137,13 +133,7 @@ Cross-lane gates live in [roadmap v3 §6](../sportstradamus_roadmap_v3.md).
 - Platform-aware from day one (owner, 2026-06-10): every entry artifact
   carries its platform so the `sim-bettor-ledger` lane can log Sleeper entries
   from its first slate (roadmap v3 §5.3).
-- Sleeper recommendation construction caps entries at 6 legs (owner,
-  2026-07-12), even though the real app allows up to 8 — split 2-3 legs =
-  Max/power (all-or-nothing), 4-6 legs = Flex (partial-hit-tolerant),
-  mirroring the existing Underdog `_pooled_underdog_curve`/`POWER_MAX_SIZE`
-  convention ([`payouts.py`](../../src/sportstradamus/prediction/payouts.py)).
-  This is a recommendation-construction choice, not a platform restriction —
-  see §3 item 1.
+- The owner updated the size split on 2026-12-16. See §3 item 1.
 
 ## 5. Module footprint & canonical paths
 

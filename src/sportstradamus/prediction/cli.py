@@ -92,6 +92,8 @@ from sportstradamus.prediction.stories.lineup import attach_lineup_columns
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.game_scores import lineup_games
 from sportstradamus.stats.live import LIVE_LEAGUES, load_live
+from sportstradamus.strategies.entry_boards import BET_MARGIN, capture_board
+from sportstradamus.strategies.ledger import commit_slot, due_slot
 
 pd.set_option("mode.chained_assignment", None)
 pd.set_option("future.no_silent_downcasting", True)
@@ -100,9 +102,6 @@ os.environ["LINE_PROFILE"] = "0"
 # LazyArchive defers DuckDB lock acquisition until the first attribute
 # access. See LazyArchive docstring in helpers/archive.py.
 archive = LazyArchive()
-
-# What a bettor needs to read the board and place an entry before the game locks.
-_BET_MARGIN = pd.Timedelta(minutes=5)
 
 # Alt-Line flag ladder/alt rungs vs the standard line: count stats move in 0.5
 # steps, continuous (yardage) lines drift +/-1-2 without being a different rung.
@@ -380,6 +379,17 @@ def main(progress, contest_variant, log_level):
             needs=["publish"],
         )
         stages.run("ledger pool", write_ledger_pool, records)
+        captured = stages.run(
+            "entry replay board",
+            capture_board,
+            snapshot_offers,
+            corr_sink,
+            scored_at,
+            published_at,
+            needs=["publish"],
+        )
+        if captured and (slot := due_slot(pd.Timestamp.now("UTC"))):
+            stages.run(f"ledger {slot}", commit_slot, slot)
     stages.run("prune feature log", prune_feature_log, optional=True)
     stages.finish()
     logger.info("Success!")
@@ -414,7 +424,7 @@ def _record_game_replay(
         return None
     official = first_game_start(pd.DataFrame(dates, columns=["League", "Date", "Commence"]))
     starts = game_replay_starts(offers, official).reindex(official.index)
-    eligible = official.notna() & starts.ge(pd.to_datetime(published_at + _BET_MARGIN, utc=True))
+    eligible = official.notna() & starts.ge(pd.to_datetime(published_at + BET_MARGIN, utc=True))
     capture_app_board(
         offers,
         scored_at,
@@ -644,7 +654,7 @@ def _recordable(
     """This run's rows a bettor could still act on when its board was published.
 
     History is the record of what could be bet. A row whose game starts within
-    ``_BET_MARGIN`` of ``published_at``, or has started, is left out: its key keeps the
+    ``BET_MARGIN`` of ``published_at``, or has started, is left out: its key keeps the
     row of the last run that landed in time, and a key first seen this late is never
     stored. Kickoffs are read over the stored rows of the same game dates beside this
     run's: Sleeper posts no start time and Underdog drops a game's offers once it locks,
@@ -662,7 +672,7 @@ def _recordable(
         kickoff.loc[game] = pd.to_datetime(new_df.loc[game, "Commence"], utc=True).dt.tz_localize(
             None
         )
-    too_late = kickoff < published_at + _BET_MARGIN
+    too_late = kickoff < published_at + BET_MARGIN
     return new_df[~too_late.to_numpy()]
 
 

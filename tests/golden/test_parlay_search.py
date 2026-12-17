@@ -280,7 +280,8 @@ def test_sleeper_payout_curve_variant_zeroes_out_of_scope_sizes() -> None:
     assert set(full_pooled.keys()) == set(range(2, SLEEPER_FLEX_CAP + 1))
     assert len(search_pooled) == SLEEPER_FLEX_CAP - 1
     assert full_pooled[SLEEPER_MAX_SIZE][0] == pytest.approx(1.0797)  # real, not zeroed
-    assert full_pooled[SLEEPER_FLEX_MIN_SIZE][0] != 0.0  # real, not zeroed
+    assert full_pooled[4] == [0.0]  # four-pick Max needs an app quote
+    assert full_pooled[5][0] > 0.0
 
 
 def test_flex_loss_tier_multiplies_the_largest_remaining_multipliers() -> None:

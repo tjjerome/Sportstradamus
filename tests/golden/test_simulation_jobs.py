@@ -127,6 +127,7 @@ def test_reflect_stores_the_nights_games_then_replays_refits_pre_warms_and_says_
         "_warn_calibration_divergence",
         "_precompute_realized_by_side",
         "_precompute_live_gap",
+        "write_entry_results",
         "_precompute_profit_sim",
         "_precompute_calibration",
         "_precompute_play_record",
@@ -155,7 +156,7 @@ def test_reflect_stores_the_nights_games_then_replays_refits_pre_warms_and_says_
 
     assert result.exit_code == 0, result.output
     assert [step[0] for step in steps.mock_calls] == ran
-    steps.fit.assert_called_once_with(history, stats)
+    steps.fit.assert_called_once_with(history)
     warmed, archive, now = steps.prewarm.call_args.args
     assert warmed is stats and archive == "the archive"
     # The pre-warm reads the games as of now, on the scoring runs' clock: naive UTC.

@@ -1,34 +1,7 @@
-"""Live slip scoring for the dashboard builders — the one sanctioned live calc.
+"""Price a user slip using one game-correlation block per matchup.
 
-``score_slip`` prices an arbitrary ≤6-leg user slip by reusing the prediction
-layer's Gaussian-copula scorer (``joint.parlay_payout_prob``) over a
-**block-diagonal** correlation matrix: within-game leg pairs take their ρ from
-the game's :class:`GameCtx` (its ``current_game_corr`` slice, indexed by pair),
-cross-game pairs are independent (ρ=0). This is
-exactly the "pure numpy/scipy on ≤6 legs" exception the redesign spec carves out
-of the precompute-first rule — both the same-game constellation builder and the
-cross-game simple builder call it (a cross-game slip just makes the off-blocks
-zero, so the joint collapses to the independent product).
-
-Per-leg win chances (the fit's and the model's), push probabilities and boosts are
-snapshotted from ``current_offers`` into the leg dicts, so scoring never re-reads the
-offers frame. The slip's lead number ``ev`` prices the legs' fitted chances
-(``fit_prob``); ``model_ev`` prices the model's claim (``win_prob``) the same way, and a
-slip holding a leg the fit did not price has only the claim. A team, matchup or game line
-has no model claim, so a slip holding one has only the fitted pricing. Platform pricing:
-both platforms read a real pooled payout schedule (Underdog Power/Flex, Sleeper
-Max/Flex) that the boost product multiplies on top of. That product also carries
-the platform's same-game pair modifiers from ``current_pair_modifiers`` — the same
-leg-boosts × pair-modifiers product prophecize's story menu prices with — so the
-live slip prices the way the app quotes it. A 0.0 modifier means the app refuses
-the pair, and a slip holding one scores zero. Both pair lookups are dicts built once
-per snapshot, so a price costs the copula, not a scan of the slate. Money is
-``Decimal``.
-
-``payout_check`` is the "pays at least" rule: the payout an all-or-nothing entry needs to
-break even on its fitted joint, which the rail and the story preloader print beside the
-payout we assume. ``slip_headline`` reuses the P2 thesis engine so the constellation
-builder's live headline is a deterministic, path-independent function of the leg-set.
+The Board retains the offers' fitted and claimed probabilities separately. Both
+are priced against the same entry tiers, with model value omitted on game lines.
 """
 
 from __future__ import annotations
@@ -41,20 +14,13 @@ from itertools import combinations
 
 import numpy as np
 import pandas as pd
-from scipy.stats import multivariate_normal, norm
 
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction import team_legs
-from sportstradamus.prediction.joint import parlay_payout_prob, psd_or_none
+from sportstradamus.prediction.entry_pricing import entry_tiers, expected_entry
+from sportstradamus.prediction.joint import psd_or_none
 from sportstradamus.prediction.mixed_entries import MixedQuote, all_hit_probability, quoted_value
-from sportstradamus.prediction.payouts import (
-    PAYOUT_CLIP_HI,
-    PAYOUT_CLIP_LO,
-    POWER_MAX_SIZE,
-    SLEEPER_FULL_REFUND_MAX_SIZE,
-    SLEEPER_MAX_SIZE,
-    payout_curve_for,
-)
+from sportstradamus.prediction.payouts import POWER_MAX_SIZE, UNDERDOG_FLEX_CAP
 from sportstradamus.prediction.stories.context import GameCtx
 from sportstradamus.prediction.stories.engine import thesis_variants
 from sportstradamus.prediction.stories.legs import enrich_legs, offer_index
@@ -65,8 +31,9 @@ from sportstradamus.strategies.kelly import fractional_kelly_stake
 _PROB_EPS: float = 1e-6
 
 # Astrolabe crown reference maxima — fixed shared axis scale, spec §4.4c.
-_CROWN_WIN: float = 0.30
-_CROWN_EV: float = 0.12
+_CROWN_WIN: float = 0.50
+_CROWN_EV: float = 0.10
+_CROWN_EV_MIN: float = -0.15
 _CROWN_KELLY: float = 0.03
 
 # Game -> frozenset of a leg pair's two ``corr_key`` keys -> that pair's ρ or payout modifier.
@@ -94,10 +61,11 @@ class SlipScore:
     bet_size: int
     play_type: str  # Power | Max | Flex
     stake: Decimal  # fractional-Kelly stake on ev, in dollars; 0 on an unpriced slip
-    payout_approximate: bool  # always False; kept for the astrolabe JSON contract
+    payout_approximate: bool
     pair_mods: tuple[tuple[int, int, float], ...] = ()  # (i, j, modifier) per pair on record
 
     quote: MixedQuote | None = None
+    tiers: tuple[float, ...] = ()
 
     @property
     def banned(self) -> bool:
@@ -107,7 +75,11 @@ class SlipScore:
     @property
     def lockable(self) -> bool:
         """A mixed entry needs a confirmed quote while player slips use their payout schedule."""
-        return not self.banned and (self.play_type != "Combo" or self.quote is not None)
+        return (
+            not self.banned
+            and self.payout > 0
+            and (self.play_type != "Combo" or self.quote is not None)
+        )
 
 
 def _chances(legs: Sequence[Mapping], field: str) -> np.ndarray | None:
@@ -115,6 +87,25 @@ def _chances(legs: Sequence[Mapping], field: str) -> np.ndarray | None:
     if any(leg[field] is None for leg in legs):
         return None
     return np.clip([float(leg[field]) for leg in legs], _PROB_EPS, 1 - _PROB_EPS)
+
+
+def _unpriced(legs, platform, push, fit, claim, mods):
+    n = len(legs)
+    indep_p = None if fit is None else float(np.prod(fit * (1 - push)))
+    play_type = play_type_for(platform, n)
+    return SlipScore(
+        ev=None if fit is None else 0.0,
+        indep_p=indep_p,
+        joint_p=indep_p,
+        payout=0.0,
+        model_ev=None if claim is None else 0.0,
+        bet_size=n,
+        play_type=play_type,
+        stake=Decimal("0"),
+        payout_approximate=play_type == "Flex"
+        and (platform == "Sleeper" or any(leg["boost"] != 1 for leg in legs)),
+        pair_mods=tuple(_same_game_pairs(legs, mods.get(platform, {}))),
+    )
 
 
 def score_slip(
@@ -126,81 +117,53 @@ def score_slip(
     bankroll: Decimal,
     shrinkage: float = 1.0,
     mixed_quote: MixedQuote | None = None,
+    payout_tiers: tuple[float, ...] | None = None,
 ) -> SlipScore:
     """Price a user slip by reusing the parlay copula scorer.
 
     ``legs`` are canonical structured legs (``sportstradamus.leg_schema.LEG_FIELDS``);
     ``ctxs`` is the per-game context map, whose ``rho`` the copula reads, and ``mods``
     the per-platform pair modifiers ``modifier_map`` indexes. A slip holding a pair
-    ``platform`` refuses returns the zero score before the payout clip, which would
-    lift its 0.0 back to 1x.
+    ``platform`` refuses scores zero. Explicit payout tiers include every modifier.
     """
     if any(map(team_legs.pair_market, legs)):
         return _score_mixed(legs, ctxs, mods.get(platform, {}), platform, mixed_quote)
     n = len(legs)
     claim, fit = _chances(legs, "win_prob"), _chances(legs, "fit_prob")
-    indep_p = None if fit is None else float(np.prod(fit))
-    play_type, full_payouts, base, full_refund_below_size = _platform_pricing(platform, n)
-    zero = SlipScore(
-        ev=None if fit is None else 0.0,
-        indep_p=indep_p,
-        joint_p=indep_p,
-        payout=0.0,
-        model_ev=None if claim is None else 0.0,
-        bet_size=n,
-        play_type=play_type,
-        stake=Decimal("0"),
-        payout_approximate=False,
-        pair_mods=tuple(_same_game_pairs(legs, mods.get(platform, {}))),
-    )
-    if base <= 0.0 or zero.banned:
+    push = np.array([float(leg.get("push_prob") or 0.0) for leg in legs])
+    zero = _unpriced(legs, platform, push, fit, claim, mods)
+    if zero.banned or not 2 <= n <= UNDERDOG_FLEX_CAP:
         return zero
-
     sig = psd_or_none(_block_diagonal_sig(legs, ctxs))
-    leg_boosts = np.array([float(leg["boost"]) for leg in legs])
-    pair_modifier = float(np.prod([m for _, _, m in zero.pair_mods]))
-    payout = float(
-        np.clip(leg_boosts.prod() * pair_modifier * base, PAYOUT_CLIP_LO, PAYOUT_CLIP_HI)
+    modifier = float(np.prod([m for _, _, m in zero.pair_mods]))
+    flex = zero.play_type == "Flex"
+    tiers = (
+        entry_tiers(legs, platform, modifier, flex=flex) if payout_tiers is None else payout_tiers
     )
-    push = np.array([float(leg.get("push_prob", 0.0) or 0.0) for leg in legs])
+    joint = None if fit is None else all_hit_probability(fit * (1 - push), sig)
+    if not tiers:
+        return replace(zero, ev=None, model_ev=None, joint_p=joint)
+    payout = tiers[0]
 
-    def expected_payout(p: np.ndarray | None) -> float | None:
-        """Expected payout per $1 staked on the legs' chances ``p``; ``None`` without them."""
-        if p is None:
-            return None
-        return float(
-            parlay_payout_prob(
-                p,
-                push,
-                sig,
-                n,
-                leg_boosts,
-                payout,
-                full_payouts,
-                base,
-                full_refund_below_size=full_refund_below_size,
-                pair_modifier=pair_modifier,
-            )
-        )
-
-    model_ev = expected_payout(claim)
-    if fit is None:
-        return replace(zero, payout=payout, model_ev=model_ev)
-    ev = expected_payout(fit)
+    ev = expected_entry(legs, platform, tiers, modifier, fit, push, sig, joint=joint)
+    result = replace(
+        zero,
+        payout=payout,
+        model_ev=expected_entry(legs, platform, tiers, modifier, claim, push, sig),
+        ev=ev,
+        joint_p=joint,
+        tiers=tiers,
+        payout_approximate=payout_tiers is None and zero.payout_approximate,
+    )
+    if ev is None:
+        return result
     stake = fractional_kelly_stake(
         bankroll=bankroll,
         win_prob=ev / payout,
         payout_multiplier=Decimal(repr(payout)),
         model_shrinkage=shrinkage,
     )
-    return replace(
-        zero,
-        ev=ev,
-        joint_p=float(multivariate_normal.cdf(norm.ppf(fit), np.zeros(n), sig)),
-        payout=payout,
-        model_ev=model_ev,
-        stake=stake,
-    )
+    return replace(result, stake=stake)
 
 
 def _score_mixed(
@@ -285,8 +248,7 @@ def modifier_map(mods: pd.DataFrame) -> dict[str, dict[str, dict[frozenset, floa
 def astrolabe_payload(score: SlipScore) -> dict:
     """JSON contract for the astrolabe component: the dials draw the fitted numbers.
 
-    Crowns are the fixed shared reference maxima (spec §4.4c): Win 30% /
-    EV +12% / Kelly 3%. A slip the fit did not price draws no dials: it gets the bare
+    A slip the fit did not price draws no dials: it gets the bare
     ``{"legs": n}`` rest payload the builder sends below two legs.
     """
     if score.ev is None or score.play_type == "Combo":
@@ -301,15 +263,20 @@ def astrolabe_payload(score: SlipScore) -> dict:
         "win_indep": score.indep_p,
         "ev": score.ev - 1,
         "kelly": max(kelly, 0.0),
-        "crowns": {"win": _CROWN_WIN, "ev": _CROWN_EV, "kelly": _CROWN_KELLY},
+        "crowns": {
+            "win": _CROWN_WIN,
+            "ev": _CROWN_EV,
+            "ev_min": _CROWN_EV_MIN,
+            "kelly": _CROWN_KELLY,
+        },
     }
 
 
 def play_type_for(platform: str, n: int) -> str:
     """Power (Underdog) or Max (Sleeper) up to the platform's all-or-nothing cap, else Flex."""
-    if platform == "Sleeper":
-        return "Max" if n <= SLEEPER_MAX_SIZE else "Flex"
-    return "Power" if n <= POWER_MAX_SIZE else "Flex"
+    if n > POWER_MAX_SIZE:
+        return "Flex"
+    return "Max" if platform == "Sleeper" else "Power"
 
 
 def payout_check(
@@ -328,6 +295,8 @@ def payout_check(
         return []
     if play_type == "Combo":
         return [f"All-hit break-even payout {1 / joint_p:.2f}x."]
+    if not payout:
+        return [f"All-hit break-even payout {1 / joint_p:.2f}x. Confirm the app quote."]
     lines = [f"Worth a bet if the app pays at least {1 / joint_p:.2f}x (we assume {payout:.2f}x)."]
     if max(Counter(leg["game"] for leg in legs).values()) > 1:
         lines.append(
@@ -335,26 +304,6 @@ def payout_check(
             "payout against that number."
         )
     return lines
-
-
-def _platform_pricing(platform: str, n: int) -> tuple[str, dict, float, int | None]:
-    """(play_type, full payout curve, base multiplier, full-refund size) for a platform/size.
-
-    Both platforms read a real pooled schedule (Underdog Power/Flex, Sleeper
-    Max/Flex, sportstradamus.prediction.payouts) — ``base`` is the per-size
-    multiplier ``score_slip`` scales by the legs' boosts and pair modifiers.
-    Sizes above a platform's configured max (``SLEEPER_FLEX_CAP`` /
-    ``UNDERDOG_FLEX_CAP``, both 6 today) silently return ``base=0.0``, which
-    ``score_slip``'s early-return guard turns into a zero-payout/zero-EV score
-    rather than an error — pre-existing, symmetric across both platforms. The
-    full-refund size is Sleeper's ``SLEEPER_FULL_REFUND_MAX_SIZE``, the largest
-    slip a push refunds in full; Underdog has none.
-    """
-    sleeper = platform == "Sleeper"
-    search, full_curve = payout_curve_for("Sleeper" if sleeper else "Underdog", "pooled")
-    base = search[n - 2] if 0 <= n - 2 < len(search) else 0.0
-    full_refund_below_size = SLEEPER_FULL_REFUND_MAX_SIZE if sleeper else None
-    return play_type_for(platform, n), full_curve, float(base), full_refund_below_size
 
 
 def _block_diagonal_sig(legs: Sequence[Mapping], ctxs: Mapping[str, GameCtx]) -> np.ndarray:

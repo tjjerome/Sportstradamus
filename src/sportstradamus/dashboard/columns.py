@@ -1,7 +1,7 @@
 """Scoring-column semantics — the one home for what the snapshot's score columns mean.
 
 You play against DFS (Underdog payout table / Sleeper boost), not against the book, so each
-EV here is the average return per $1 staked on the app at the leg's payout, break-even at
+Board EV is the estimated contribution at the selected contest size, break-even at
 1.00. ``EV`` prices the win chance fitted to how past posted picks settled (``Fit Prob``,
 shown as **Win %**); ``Model EV`` prices the model's own chance (``Win Prob``). The Board's
 grid and phone cards show neither: their projection is ``Fit Median`` (shown as
@@ -45,14 +45,13 @@ LABELS = {
 HELP = {
     "App gap": "Win probability minus the app’s implied probability at the snapshot. Fees and settlement rules can change the return.",
     "Win %": "The chance this side wins, fitted to how past posted picks settled.",
-    "EV": "What $1 on this leg returns on average at its payout and the fitted Win %; 1.00 "
-    "breaks even.",
+    "EV": "Estimated contribution to the selected entry at the fitted Win %. Above 1.000 clears break-even. Game contracts use their quoted price.",
     "Projection": "The median of the fit's distribution, in the line's units: the model's, the "
     "books' and the simulation's distributions pooled by the weights they earned in the EV "
     "fit and tilted to every line either app posts of this player's market, the one curve the "
     "deep dive's Model tab draws. Half its chance lies either side, so it sits on the side the "
     "Win % favours.",
-    "Cons Edge": "The consensus book's edge at the same DFS payout: Market EV − 1. Above 0% "
+    "Cons Edge": "The sportsbook consensus edge at the same contest size. Above 0% "
     "the book agrees the line is soft; below 0% the book disagrees (you're contrarian).",
     MOVE: "How far the fair line has moved since the offer opened, in the stat's own units, on "
     "this row's Platform — the DFS app you'd bet, not the consensus. The fair line is where "

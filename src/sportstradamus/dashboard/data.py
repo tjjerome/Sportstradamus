@@ -34,6 +34,7 @@ from sportstradamus.helpers.io import (
     CURRENT_PARLAYS_PATH,
     CURRENT_SIM_GAMES_PATH,
     CURRENT_SIM_LEGS_PATH,
+    ENTRY_RESULTS_PATH,
     GAME_APP_REPLAY_SCORECARD_PATH,
     HISTORY_PATH,
     LINE_MOVEMENT_COLS,
@@ -348,8 +349,7 @@ def load_current_game_stories() -> pd.DataFrame:
     ``joint_p`` (the fitted joint chance, ``ev`` over the payout), ``model_ev`` (the
     model's claim), ``kelly_stake`` (0.0), ``bet_size``, ``lead`` and ``lead_side``. A
     snapshot written before a column existed reads ``ev`` blank (not priced) and
-    ``lead``/``lead_side`` as ``False``/``""``. Seeds the Games page's constellation
-    builder (Bankroll Builder / Shoot the Moon).
+    ``lead``/``lead_side`` as ``False``/``""``. Games uses the script context only.
     """
     return _load_current_game_stories_cached(
         CURRENT_GAME_STORIES_PATH, _mtime(CURRENT_GAME_STORIES_PATH)
@@ -360,6 +360,10 @@ def load_current_game_stories() -> pd.DataFrame:
 @st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner=False)
 def _load_nightly_cached(path: Path, mtime: float) -> pd.DataFrame:
     return read_parquet_safe(path)
+
+
+def load_entry_results() -> pd.DataFrame:
+    return _load_nightly_cached(ENTRY_RESULTS_PATH, _mtime(ENTRY_RESULTS_PATH))
 
 
 def load_profit_sim_summary() -> pd.DataFrame:
@@ -387,7 +391,7 @@ def load_play_record() -> pd.DataFrame:
     """Each play's record by league and pick kind, as the nightly job wrote it.
 
     Columns are ``plays.PLAY_RECORD_COLS``. An empty record (before the job's first run) still
-    carries the key columns ``play``, ``league`` and ``kind`` that ``legs.record_line`` looks up by.
+    carries the key columns ``play``, ``league`` and ``kind`` used by the Lab.
     """
     record = _load_nightly_cached(PLAY_RECORD_PATH, _mtime(PLAY_RECORD_PATH))
     return record if not record.empty else pd.DataFrame(columns=["play", "league", "kind"])

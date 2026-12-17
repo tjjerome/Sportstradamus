@@ -13,8 +13,8 @@ is the board's Projection: it sits on the side the curve favours at every line, 
 mean, ``Fit Mean`` (which ``pillar_scores`` grades), need not.
 
 A player-market is binned in whole units, on one lattice that puts every whole line at the
-centre of its push bin and every other line on a bin edge; lines no such lattice holds get no
-curve (NBA fantasy points posted at 32.15 on one app and 32.5 on the other). The bins start no
+centre of its push bin and every other line on a bin edge; incompatible ladders split bins at their extra
+fractional cuts (e.g. NBA fantasy points at 32.15 and 32.5). The bins start no
 lower than the one holding 0, which takes every leg's chance below it: the board shows no
 negative yards or fantasy points. The dashboard draws a curve again from the persisted columns
 with ``curve``, so ``stamp`` reads its columns off the same call. The dashboard imports this
@@ -64,12 +64,21 @@ class Curve:
     """A player-market's fit distribution on its bins, which every line of it reads off.
 
     Attributes:
-        centers: (bins,) the bin centres, a unit apart, none below the bin holding 0.
+        centers: (bins,) the bin centres, none below the bin holding 0.
         fit: (bins,) the tilted pool, summing to 1.
+        cuts: Exact boundaries where extra thresholds split a unit bin.
     """
 
     centers: np.ndarray
     fit: np.ndarray
+    cuts: np.ndarray | None = None
+
+    @property
+    def edges(self) -> np.ndarray:
+        """Exact boundaries including off-grid fantasy score thresholds."""
+        if self.cuts is not None:
+            return self.cuts
+        return np.append(self.centers[0] - 0.5, self.centers + 0.5)
 
     @property
     def mean(self) -> float:
@@ -86,8 +95,9 @@ class Curve:
         """
         cdf = np.cumsum(self.fit)
         at = int(np.searchsorted(cdf, 0.5))
-        high = self.centers[at] + 0.5
-        width = high - max(self.centers[at] - 0.5, 0.0)
+        edges = self.edges
+        high = edges[at + 1]
+        width = high - max(edges[at], 0.0)
         return float(high - (cdf[at] - 0.5) / self.fit[at] * width)
 
     def push(self, line: float) -> float:
@@ -175,6 +185,23 @@ def _origin(lines: np.ndarray) -> float | None:
     return float(origin) if np.allclose(steps, np.round(steps), rtol=0) else None
 
 
+def _bins(
+    lines: np.ndarray, low: float, high: float, origin: float | None
+) -> tuple[np.ndarray, np.ndarray]:
+    # Keep every established lattice unchanged. When two apps split a bin differently,
+    # insert both cuts and mirror cuts in a push bin to keep its whole score at the centre.
+    start = 0.0 if origin is None else origin
+    first, last = np.floor(np.array([max(low, 0.0), high]) - start + 0.5)
+    centers = start + np.arange(first, last + 1)
+    edges = np.append(centers - 0.5, centers[-1] + 0.5)
+    if origin is None:
+        cuts = lines[(lines != np.round(lines)) & (lines > edges[0]) & (lines < edges[-1])]
+        mirror = cuts[np.isin(np.round(cuts), lines)]
+        edges = np.unique(np.concatenate([edges, cuts, 2 * np.round(mirror) - mirror]))
+        centers = (edges[1:] + edges[:-1]) / 2
+    return centers, edges
+
+
 def _log_pool(
     offer: Record,
     model: Shape | None,
@@ -241,7 +268,7 @@ def curve(rows: pd.DataFrame, leg: Record | None) -> Curve | None:
             ``Mass``; None where it priced none.
 
     Returns:
-        None with no offer, with lines no unit lattice holds, with no leg to pool, or where no
+        None with no offer, with no leg to pool, or where no
         tilt of the pool is the pillars' (``tilt.fit``).
     """
     posted = rows[rows["Offer Fit Prob"].notna()].sort_values(["Platform", "Line", "Bet"])
@@ -253,23 +280,25 @@ def curve(rows: pd.DataFrame, leg: Record | None) -> Curve | None:
     lines = targets.index.get_level_values("Line").to_numpy(dtype=float)
     line_of = by_line.ngroup().to_numpy()
     offers = posted.to_dict("records")
-    origin = _origin(lines)
     shapes = [_shapes(offer) for offer in offers]
     reaches = [_reach(shape) for pair in shapes for shape in pair if shape is not None]
     if leg is not None:
         reaches.append((np.min(leg["Values"]), np.max(leg["Values"])))
-    if origin is None or not reaches:
+    if not reaches:
         return None
     lows, highs = zip(*reaches, strict=True)
-    first, last = np.floor(np.array([max(min(lows), 0.0), max(highs)]) - origin + 0.5)
-    centers = origin + np.arange(first, last + 1)
-    edges = np.append(centers - 0.5, centers[-1] + 0.5)
+    origin = _origin(lines)
+    centers, edges = _bins(lines, min(lows), max(highs), origin)
     drawn = None
     if leg is not None:
-        slot = np.floor(np.asarray(leg["Values"], dtype=float) - origin + 0.5) - first
-        drawn = np.bincount(
-            np.fmax(slot, 0).astype(int), np.asarray(leg["Mass"], dtype=float), len(centers)
-        )
+        values = np.asarray(leg["Values"], dtype=float)
+        if origin is None:
+            slot = np.searchsorted(edges[1:-1], values, side="right")
+        else:
+            # Keep exact boundary ties on the scoring run's original unit lattice.
+            first = np.round(centers[0] - origin)
+            slot = np.fmax(np.floor(values - origin + 0.5) - first, 0).astype(int)
+        drawn = np.bincount(slot, np.asarray(leg["Mass"], dtype=float), len(centers))
         drawn = drawn / drawn.sum()
     pools = [
         _log_pool(offer, *pair, edges, drawn) for offer, pair in zip(offers, shapes, strict=True)
@@ -282,8 +311,9 @@ def curve(rows: pd.DataFrame, leg: Record | None) -> Curve | None:
     # dashboard redraws from them.
     listings = pd.DataFrame(np.vstack(list(compress(pools, kept))))
     pool = listings.groupby(line_of[kept]).mean().mean().to_numpy()
-    fit = tilt.fit(pool, centers, lines, targets.to_numpy())
-    return None if fit is None else Curve(centers, fit)
+    cuts = edges if origin is None else None
+    fit = tilt.fit(pool, centers, lines, targets.to_numpy(), edges=cuts)
+    return None if fit is None else Curve(centers, fit, cuts)
 
 
 def shares(offers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
@@ -333,11 +363,11 @@ def stamp(offers: pd.DataFrame, legs: pd.DataFrame) -> pd.DataFrame:
     Returns:
         On ``offers``' index: ``Fit Mean`` and ``Fit Median``, NaN where the player-market has
         no curve, and ``Curve Prob``, the curve's chance of the row's side at its line with a
-        push voided, NaN too on a side the app does not post.
+        push voided, and the same curve’s ``Push Prob``, both NaN on an unposted side.
     """
     leg_of = {tuple(leg[key] for key in SIM_LEG_KEYS): leg for leg in legs.to_dict("records")}
     stamped = pd.DataFrame(
-        np.nan, index=offers.index, columns=["Fit Mean", "Fit Median", "Curve Prob"]
+        np.nan, index=offers.index, columns=["Fit Mean", "Fit Median", "Curve Prob", "Push Prob"]
     )
     for key, rows in offers.groupby(SIM_LEG_KEYS, sort=False):
         fit = curve(rows, leg_of.get(key))
@@ -346,6 +376,7 @@ def stamp(offers: pd.DataFrame, legs: pd.DataFrame) -> pd.DataFrame:
         stamped.loc[rows.index, "Fit Mean"] = fit.mean
         stamped.loc[rows.index, "Fit Median"] = fit.median
         posted = rows[rows["Offer Fit Prob"].notna()]
+        stamped.loc[posted.index, "Push Prob"] = [fit.push(line) for line in posted["Line"]]
         stamped.loc[posted.index, "Curve Prob"] = [
             fit.win(line, bet) for line, bet in zip(posted["Line"], posted["Bet"], strict=True)
         ]

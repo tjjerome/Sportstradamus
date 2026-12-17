@@ -3,20 +3,16 @@
 ``book_inputs`` pools one slate's ladder into that price with the league's book weights
 (``book_consensus``) and names the offer's class of sportsbook coverage, the stratum the EV
 fit prices it in (``live_fit``; docs/handoffs/profit-engine.md 5.1). ``stamp`` does that for
-one scoring run's offers, and ``fill_history`` for the history rows a run did not stamp.
-Each takes a loaded ``Archive``; none opens one.
+one scoring run's offers using its loaded ``Archive``.
 """
 
 from collections.abc import Sequence
 
 import numpy as np
 import pandas as pd
-from tqdm import tqdm
 
 from sportstradamus.consensus import book_consensus
-from sportstradamus.helpers.archive import archive_market
 from sportstradamus.helpers.training_quotes import DFS_PLATFORM_BOOKS
-from sportstradamus.realized import COUNT_ONCE_FROM
 
 # What a run stamps on each offer: the books' chance of the side the offer took (their
 # weighted consensus, then the plain mean of the same quotes, kept to read it against), how
@@ -35,10 +31,6 @@ _BOOK_KEYS = [
 
 COLS: list[str] = ["Book Prob", "Book Mean", "Book Count", "Book Class", "Book Observed At"]
 
-# A run stamps ``Scored At`` as it starts and reads the archive as it stood when it took the
-# lock. Quotes stamped inside that last minute were committed after the lock, unless the run's
-# own served quotes show it read them (docs/archive/researcher_ev_fit.md, on visibility).
-_SAME_BATCH = pd.Timedelta(seconds=60)
 # A poll older than this at the run is no quote. Walk-forward, the picks a quote past eight
 # hours drove lost, and its fitted weight was indistinguishable from nil
 # (docs/handoffs/profit-engine.md 5.1).
@@ -111,11 +103,12 @@ def stamp(
         archive: A loaded ``Archive``.
         scored_at: The run's stamp, which a quote's age is measured from.
         at: The newest quote stamp the run could read, for a run replayed later; None reads
-            the archive as it stands.
+            up to the scoring time.
 
     Returns:
         ``COLS`` on ``offers``' index, ``Book Prob`` and ``Book Mean`` on the side ``Bet`` names.
     """
+    at = scored_at if at is None else min(scored_at, at)
     game = offers.reindex(columns=["Game Window"])["Game Window"].notna()
     if game.any():
         pieces = [_game_prices(offers[game], archive, scored_at, at)]
@@ -150,13 +143,13 @@ def stamp(
 
 
 def _game_prices(
-    offers: pd.DataFrame, archive, scored_at: pd.Timestamp, at: pd.Timestamp | None
+    offers: pd.DataFrame, archive, scored_at: pd.Timestamp, at: pd.Timestamp
 ) -> pd.DataFrame:
     """Sportsbook consensus at the exact event, line, and pregame time."""
     tables = book_consensus.tables()
     stamps = []
     for key, rows in offers.groupby(_BOOK_KEYS):
-        rungs = archive.get_game_rungs(*key, at=scored_at if at is None else at)
+        rungs = archive.get_game_rungs(*key, at=at)
         league, market = key[:2]
         stamps.append(
             book_inputs(
@@ -170,34 +163,3 @@ def _game_prices(
         .rename(columns={"Book Over": "Book Prob", "Book Mean Over": "Book Mean"})
         .reindex(index=offers.index, columns=COLS)
     )
-
-
-def fill_history(history: pd.DataFrame, archive) -> pd.DataFrame:
-    """History with ``COLS`` filled on the rows no run stamped.
-
-    A row scored before the stamp existed is priced from the archive as its run could read
-    it: quotes stamped up to ``Scored At`` when the newest quote the run served is under
-    ``_SAME_BATCH`` old, else up to ``_SAME_BATCH`` before it. A row dated before
-    ``COUNT_ONCE_FROM`` or with no ``Scored At`` stays unstamped: no fit reads it. A stamped
-    row keeps what its run wrote, the plain mean alone before the weighted consensus existed:
-    today's weights were fitted on that row's own outcome.
-    """
-    stamped = history.reindex(columns=COLS)
-    # The game release gate requires the probabilities available on the published board.
-    games = history.reindex(columns=["Game Market"])["Game Market"].notna()
-    pending = history[
-        ~games & stamped["Book Class"].isna() & (pd.to_datetime(history["Date"]) >= COUNT_ONCE_FROM)
-    ]
-    newest_quote = history.groupby("Scored At")["Quote Observed At"].max()
-    fills = []
-    # A row with no ``Scored At`` falls out here: groupby drops the missing key.
-    for scored_at, run in tqdm(pending.groupby("Scored At"), desc="Book stamps", unit="run"):
-        saw_batch = scored_at - newest_quote[scored_at] < _SAME_BATCH
-        offers = run.assign(Market=list(map(archive_market, run["League"], run["Market"])))
-        cut = scored_at if saw_batch else scored_at - _SAME_BATCH
-        fills.append(stamp(offers, archive, scored_at, at=cut))
-    if not fills:
-        return history
-    filled = pd.concat(fills).reindex(history.index)
-    run_stamped = games | stamped["Book Class"].notna()
-    return history.assign(**{col: filled[col].mask(run_stamped, stamped[col]) for col in COLS})

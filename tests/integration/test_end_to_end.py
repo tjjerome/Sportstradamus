@@ -438,6 +438,7 @@ def _stub_prophecize_writers(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]
     monkeypatch.setattr(prediction_cli, "upsert_parlay_hist", _noop_write)
     # Like the sim legs, a fresh file the protected-files restore would not take back out.
     monkeypatch.setattr(prediction_cli, "write_ledger_pool", lambda records: None)
+    monkeypatch.setattr(prediction_cli, "capture_board", lambda *args: None)
     # Retention runs on every slate now, parlays or not -- unstubbed it would
     # delete real day partitions out of the developer's data/runtime.
     monkeypatch.setattr(prediction_cli, "trim_parlay_hist", _noop_write)

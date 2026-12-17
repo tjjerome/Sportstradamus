@@ -19,6 +19,7 @@ import streamlit as st
 from sportstradamus.analysis import PROFIT_SIM_STRATEGIES, filter_bet_universe
 from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.data import get_filtered_history, sport_filtered
+from sportstradamus.strategies.entry_replay import summary as entry_summary
 from sportstradamus.strategies.profit_sim import (
     N_MONTE_CARLO_DEFAULT,
     simulate_strategy,
@@ -278,3 +279,94 @@ def render_profit_sim(history: pd.DataFrame) -> None:
         "profit_simulation.csv",
         "text/csv",
     )
+
+
+_STRATEGIES = {
+    "exploratory": "Exploratory",
+    "probability": "Probability focused",
+    "value": "EV focused",
+    "strongest": "Strongest available",
+}
+
+
+def render_entry_results(results: pd.DataFrame) -> None:
+    """Separate historical reconstruction from decisions actually recorded before play."""
+    if results.empty:
+        st.caption("Entry replay will appear after the first nightly run with fitted chances.")
+        return
+    sources = [
+        s
+        for s in ("Captured boards", "Partial history", "Forward paper")
+        if s in set(results.source)
+    ]
+    left, right = st.columns(2)
+    source = left.selectbox("Entry evidence", sources, key="entry_evidence")
+    horizon = right.selectbox("Replay window", list(_HORIZONS), index=1, key="entry_window")
+    cutoff = pd.Timestamp.now("America/Chicago").date() - timedelta(days=_HORIZONS[horizon])
+    selected = results[results.source.eq(source) & results.day.ge(cutoff.isoformat())]
+    if selected.empty:
+        st.caption("No active dates for this source and window.")
+        return
+    if source == "Partial history":
+        st.caption(
+            "Reconstruction from retained offers. Entries require identical score times and separate games. Earlier boards are incomplete."
+        )
+    elif source == "Forward paper":
+        st.caption(
+            "Committed paper entries only. Earlier policies used different selection and incomplete Flex pricing and are excluded."
+        )
+    else:
+        st.caption(
+            "Historical replay of saved boards with recorded pair prices. Forward commitments are shown separately."
+        )
+    st.caption(
+        f"{selected.day.min()} through {selected.day.max()} · {selected.day.nunique()} active days · "
+        "all sports and both apps · one unit per entry · up to three entries per day without repeating a player stat"
+    )
+    table = entry_summary(selected).set_index("strategy").rename(index=_STRATEGIES)
+    table.index.name = "Strategy"
+    table["interval"] = [
+        f"{r.low:+.1%} to {r.high:+.1%}" if pd.notna(r.low) else "—" for r in table.itertuples()
+    ]
+    names = {
+        "entries": "Entries",
+        "settled": "Graded",
+        "expected": "Expected ROI",
+        "roi": "Graded ROI",
+        "interval": "95% interval",
+        "units": "Profit (u)",
+        "two": "2+ per day",
+        "three": "3 per day",
+        "profitable": "Profitable days",
+        "drawdown": "Drawdown (u)",
+        "flex": "Flex",
+        "sleeper": "Sleeper",
+        "estimated": "Estimated payouts",
+    }
+    formats = {key: "{:.1f}" for key in names if key != "interval"}
+    formats.update(dict.fromkeys(["expected", "roi"], "{:+.1%}"))
+    formats.update(dict.fromkeys(["two", "three", "profitable"], "{:.0%}"))
+    st.dataframe(
+        table[list(names)]
+        .rename(columns=names)
+        .style.format({names[k]: v for k, v in formats.items()}, na_rep="—"),
+        width="stretch",
+    )
+    st.caption(
+        "ROI uses graded stakes. Intervals resample whole dates. Counts and profit average the simulated paths. The strongest strategy maximizes expected profit in the searched pool at each refresh."
+    )
+    with st.expander("Compare cumulative returns and download daily results"):
+        daily = (
+            selected.groupby(["day", "strategy"])
+            .profit.mean()
+            .unstack()
+            .cumsum()
+            .rename(columns=_STRATEGIES)
+        )
+        st.line_chart(daily, y_label="Cumulative profit (units)")
+        st.caption(
+            "Each simulated user samples an available app and size, then chooses uniformly or weights slips by all-hit probability or expected profit. Estimated payouts include modeled Flex tiers where actual quotes were unavailable."
+        )
+        st.download_button(
+            "Download entry results", selected.to_csv(index=False), "entry_results.csv", "text/csv"
+        )

@@ -3,14 +3,19 @@
 import pandas as pd
 import streamlit as st
 
-from sportstradamus.dashboard import columns
+from sportstradamus.dashboard import columns, theme
 from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
 from sportstradamus.dashboard.components.grid import render_themed_grid
 from sportstradamus.dashboard.components.hero import page_hero
 from sportstradamus.dashboard.components.offer_cards import render_offer_cards
 from sportstradamus.dashboard.components.scars import LINES_LANE, coming_scar
 from sportstradamus.dashboard.components.slip_builder import render_simple_builder
-from sportstradamus.dashboard.components.slip_state import add_to_simple_slip
+from sportstradamus.dashboard.components.slip_state import (
+    _EDIT_ID,
+    _LEGS,
+    _PLATFORM,
+    add_to_simple_slip,
+)
 from sportstradamus.dashboard.data import (
     format_ts,
     load_current_line_movement,
@@ -18,13 +23,15 @@ from sportstradamus.dashboard.data import (
     load_current_offers,
     load_game_ctxs,
     load_pair_modifiers,
-    load_play_record,
+    load_user_slips,
     sport_filtered,
 )
-from sportstradamus.dashboard.legs import offer_subject, record_line
-from sportstradamus.dashboard.lenses import LENSES
+from sportstradamus.dashboard.legs import offer_subject
+from sportstradamus.dashboard.lenses import LENSES, price_board, unlocked
+from sportstradamus.dashboard.slip_engine import play_type_for
 from sportstradamus.dashboard.viewport import is_mobile
-from sportstradamus.helpers import leg_kind, market_display_name
+from sportstradamus.helpers import market_display_name
+from sportstradamus.prediction.payouts import POWER_MAX_SIZE, UNDERDOG_FLEX_CAP
 from sportstradamus.prediction.team_legs import is_line
 
 meta = load_current_meta()
@@ -66,40 +73,61 @@ RANGE_SLIDER_STEPS = 100
 # A team or game line's chip names its level, or a team's "Points" would share a player's chip.
 LEVEL_PREFIX = {"team": "Team ", "game": "Game "}
 
-# wrap=True on the widgets placed straight in a column below: Streamlit otherwise keeps
-# them on one scrolling row, which hides lenses on a phone and filter chips on a desktop.
-# Markets is no lens: a lens is single-select, and the level must compose with any of them.
-lens_col, level_col, side_col = st.columns([3, 1, 1])
-with lens_col:
-    lens = (
-        st.segmented_control(
-            "Prophecy lens", list(LENSES), default="Picks", key="board_lens", wrap=True
-        )
-        or "Picks"
+platform_col, size_col, lens_col, player_col = st.columns([1, 1, 1, 2])
+platforms = sorted(offers["Platform"].dropna().unique())
+preferred = st.session_state.get("entry_platform", st.session_state[_PLATFORM])
+platform = platform_col.selectbox(
+    "Platform",
+    platforms,
+    index=platforms.index(preferred) if preferred in platforms else 0,
+    key="board_platform",
+)
+st.session_state.entry_platform = platform
+other_platform = bool(st.session_state[_LEGS]) and platform != st.session_state[_PLATFORM]
+size = size_col.selectbox(
+    "Entry size",
+    list(range(2, UNDERDOG_FLEX_CAP + 1)),
+    format_func=lambda n: f"{n} · {play_type_for(platform, n)}",
+    index=st.session_state.get("entry_size", 2) - 2,
+    key="board_size",
+)
+st.session_state.entry_size = size
+lens = lens_col.selectbox("Lens", list(LENSES), index=list(LENSES).index("All"), key="board_lens")
+player_query = player_col.text_input("Player search", placeholder="e.g. Jokic")
+offers = price_board(offers.loc[offers["Platform"].eq(platform)], size)
+if platform == "Sleeper" and size == POWER_MAX_SIZE:
+    st.caption("Four-pick Max requires an in-app payout. Enter it on the slip to calculate EV.")
+elif size > POWER_MAX_SIZE:
+    st.caption(
+        "Flex EV estimates one leg’s contribution alongside independent break-even picks. Check the complete slip and the app’s payout tiers."
     )
-with level_col:
+else:
+    st.caption(
+        "Player EV above 1.000 clears this pick’s share of the payout. Pairing rules can change the slip’s return."
+    )
+
+if other_platform:
+    st.info(
+        f"Your slip uses {st.session_state[_PLATFORM]}. Clear it before adding {platform} legs."
+    )
+filter_host = st.expander("Filters")
+with filter_host:
+    level_col, side_col, lock_col = st.columns(3)
     level = (
-        st.segmented_control(
+        level_col.segmented_control(
             "Markets", ["All", "Players", "Teams"], default="All", key="board_level", wrap=True
         )
         or "All"
     )
-with side_col:
-    side = st.segmented_control(
+    side = side_col.segmented_control(
         "Side", ["All", "Over", "Under"], default="All", key="board_side", wrap=True
     )
-
-# Phone: the widget-heavy filters collapse into one expander; lens/side stay above.
-filter_host = st.expander("Filters") if mobile else st.container()
-with filter_host:
-    col1, col2, col3 = st.columns(3)
-    with col1:
+    hide_locked = lock_col.toggle("Hide locked player stats", value=True, key="board_hide_locked")
+    league_col, market_col = st.columns(2)
+    with league_col:
         leagues = sorted(offers["League"].dropna().unique())
-        selected_leagues = st.multiselect("League", leagues, default=leagues, wrap=True)
-    with col2:
-        platforms = sorted(offers["Platform"].dropna().unique()) if "Platform" in offers else []
-        selected_platforms = st.multiselect("Platform", platforms, default=platforms, wrap=True)
-    with col3:
+        selected_leagues = st.multiselect("League", leagues, placeholder="All leagues", wrap=True)
+    with market_col:
         # Streamlit keys a chip by its text, and several markets share a name (each app's fantasy
         # points, an NHL goalie's and a skater's): a chip per slug selected as one and hid the
         # others' offers, so one chip per name stands for every slug under it.
@@ -115,23 +143,24 @@ with filter_host:
             if pd.isna(game_market):
                 name = LEVEL_PREFIX.get(market_level, "") + name
             market_chips.setdefault(name, set()).add(slug)
-        chips = st.multiselect("Market", list(market_chips), default=list(market_chips), wrap=True)
+        chips = st.multiselect("Market", list(market_chips), placeholder="All markets", wrap=True)
         selected_markets = set().union(*(market_chips[chip] for chip in chips))
 
-    player_query = st.text_input("Player search", placeholder="e.g. Jokic")
 
 filtered = LENSES[lens](offers)
+if hide_locked:
+    filtered = unlocked(filtered, load_user_slips(), st.session_state[_EDIT_ID])
 if level != "All":
     lines = filtered["Market Level"] != "player"
     filtered = filtered.loc[lines if level == "Teams" else ~lines]
 if selected_leagues:
     filtered = filtered.loc[filtered["League"].isin(selected_leagues)]
-if selected_platforms and "Platform" in filtered:
-    filtered = filtered.loc[filtered["Platform"].isin(selected_platforms)]
 if selected_markets:
     filtered = filtered.loc[filtered["Market"].isin(selected_markets)]
 if player_query:
-    filtered = filtered.loc[filtered["Player"].str.contains(player_query, case=False, na=False)]
+    filtered = filtered.loc[
+        filtered["Player"].str.contains(player_query, case=False, na=False, regex=False)
+    ]
 if side and side != "All" and "Bet" in filtered.columns:
     # Scoring stores every game selection as Over, including away teams and unders.
     direction = filtered["Bet"]
@@ -170,15 +199,6 @@ filtered = filtered.sort_values(["EV", "Model EV"], ascending=False, na_position
 filtered = filtered.reset_index(drop=True)
 st.caption(f"Showing **{len(filtered):,}** of {len(offers):,} offers")
 
-picks = filtered.loc[filtered["Pick"]]
-if not picks.empty:
-    record = load_play_record()
-    kinds = leg_kind(picks["Boost"], picks["Platform"])
-    with st.expander("Pick record", expanded=True):
-        for league, kind in sorted(set(zip(picks["League"], kinds, strict=True))):
-            line, hover = record_line(record, league, kind)
-            st.caption(line, help=hover)
-
 init_detail_state()
 
 filtered = columns.add_match_column(filtered)
@@ -207,9 +227,10 @@ if games.any():
 for col in ("Fit Prob", columns.CONSENSUS_EDGE, "App gap"):
     if col in grid_df.columns:
         grid_df[col] = (pd.to_numeric(grid_df[col], errors="coerce") * 100).round(1)
-for col in ("Fit Median", "Boost", "EV"):
+for col in ("Fit Median", "Boost"):
     if col in grid_df.columns:
         grid_df[col] = pd.to_numeric(grid_df[col], errors="coerce").round(2)
+grid_df["Above break-even"] = grid_df["EV"].gt(1.0).map({True: "yes", False: "no"})
 grid_df = grid_df.rename(columns=columns.LABELS)
 
 # columns.LABELS renames the columns before the grid ever sees the frame, so every lookup
@@ -226,7 +247,7 @@ if level == "Teams" and (snapshot["Market Level"] == "player").all():
 elif mobile:
     # Cards read the pre-rename filtered frame: the raw 0–1 win chance and EV.
     selected_rows = []
-    render_offer_cards(filtered)
+    render_offer_cards(filtered, can_add=not other_platform)
 else:
     selected_rows = render_themed_grid(
         grid_df,
@@ -235,10 +256,21 @@ else:
         percent_cols=["Win %"],
         signed_percent_cols=["Cons Edge", "App gap"],
         dash_cols=["Projection"],
+        decimal_cols=["EV"],
+        rail_col="Above break-even",
+        rail_colors={"yes": theme.GREEN},
         arrow_col="Line",
         spark_col=columns.MOVE,
         spark_svg_col=columns.MOVE_SPARK,
-        hidden_cols=["Bet", "Market Level", "Subject", columns.MOVE_SPARK, "Offer Row"],
+        hidden_cols=[
+            "Bet",
+            "Market Level",
+            "Subject",
+            columns.MOVE_SPARK,
+            "Offer Row",
+            "Above break-even",
+            "Platform",
+        ],
         label_cols={"Player": "Subject"},
     )
 
@@ -258,7 +290,7 @@ elif not mobile:
     st.session_state.detail_stack = []
     st.session_state.last_grid_key = None
 
-if st.session_state.detail_stack:
+if st.session_state.detail_stack and st.session_state.detail_stack[-1] in filtered.index:
     row_idx = st.session_state.detail_stack[-1]
     show_detail(filtered.loc[row_idx], filtered)
 else:
@@ -267,7 +299,7 @@ else:
 if not mobile:
     # Mobile adds legs straight from each card; this selected-row path is grid-only.
     st.subheader("Build a cross-game slip")
-    if clicked is not None:
+    if clicked in filtered.index:
         full = filtered.loc[clicked]
         if full["Platform"] in ("Underdog", "Sleeper"):
             leg_text = (
@@ -275,7 +307,7 @@ if not mobile:
                 if is_line(full)
                 else f"{full['Player']} {full['Bet']} {full['Line']:.10g}"
             )
-            if st.button(f"Add {leg_text} to slip", key="board_add_slip"):
+            if st.button(f"Add {leg_text} to slip", key="board_add_slip", disabled=other_platform):
                 add_to_simple_slip(full.to_dict())
                 st.rerun()
         else:

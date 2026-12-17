@@ -119,7 +119,7 @@ def test_badge_wears_no_mark_when_the_lower_bound_clears_the_payout():
     """The lower bound (0.56 at a 1.83 payout) once earned a "+EV" mark; the badge is the
     fitted number alone."""
     badge = _ev_badge(_offer(**{"Fit Prob": 0.60, "Fit Prob Low": 0.56, "EV": 1.098}))
-    assert badge == "**EV 1.10** · Win 60%  \n:gray[Model EV 1.10 · Model win 60%]"
+    assert badge == "**EV 1.098** · Win 60%  \n:gray[Model EV 1.10 · Model win 60%]"
 
 
 def test_win_prob_text_names_the_players_own_team_and_its_moneyline_chance():
@@ -347,7 +347,7 @@ _OFFERS = {
     # report, a back's projection over his line while the pick was his Under at 51.4 %.
     "fantasy": (_FANTASY, "Underdog", 10.15, "Under", 0.5, 0.5, NAN, 0.514),
     "fantasy over": (_FANTASY, "Underdog", 10.15, "Over", 0.5, 0.5, NAN, 0.486),
-    # Two apps' lines that no unit lattice holds: the player-market has no curve.
+    # Two apps split a fantasy score bin at different points.
     "split": (_SPLIT, "Underdog", 32.15, "Over", 0.5, 0.5, NAN, 0.5),
     "split sleeper": (_SPLIT, "Sleeper", 32.5, "Over", 0.5, 0.5, NAN, 0.5),
 }
@@ -468,6 +468,7 @@ def test_a_fit_median_the_redraw_cannot_meet_says_so_and_draws_nothing(board):
     # A snapshot stamped by another version of fit_curve, or read beside a newer run's legs.
     snapshot = board.copy()
     snapshot.loc[["split", "split sleeper"], "Fit Median"] = 32.0
+    snapshot.loc[["split", "split sleeper"], "Offer Fit Prob"] = 1 - 1e-12
     row = snapshot.loc["split"]
     assert _curve(row, snapshot) is None
 

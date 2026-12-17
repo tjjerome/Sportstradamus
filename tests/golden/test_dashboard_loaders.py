@@ -14,7 +14,6 @@ import pandas as pd
 import pytest
 import streamlit as st
 
-from sportstradamus.dashboard.legs import record_line
 from sportstradamus.helpers.io import SIM_LEG_KEYS
 from sportstradamus.prediction import persist
 from sportstradamus.simulation import snapshot
@@ -192,7 +191,4 @@ def test_before_the_nightly_job_runs_every_league_and_kind_reads_no_picks_settle
     data_module = importlib.import_module("sportstradamus.dashboard.data")
     monkeypatch.setattr(data_module, "PLAY_RECORD_PATH", tmp_path / "play_record.parquet")
     st.cache_data.clear()
-    assert record_line(data_module.load_play_record(), "NHL", "underdog_even") == (
-        "NHL even picks: 0 legs yet",
-        None,
-    )
+    assert data_module.load_play_record().empty

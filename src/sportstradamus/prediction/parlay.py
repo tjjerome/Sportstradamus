@@ -8,17 +8,13 @@ from operator import itemgetter
 import numpy as np
 from tqdm import tqdm
 
-from sportstradamus.helpers import cell_market, no_vig_odds, sleeper_payouts, stat_map
+from sportstradamus.helpers import cell_market, stat_map
 from sportstradamus.leg_schema import build_leg
 from sportstradamus.prediction import team_legs
+from sportstradamus.prediction.entry_pricing import entry_tiers, expected_entry
 from sportstradamus.prediction.joint import pair_joint, parlay_payout_prob, psd_or_none
 from sportstradamus.prediction.mixed_entries import all_hit_probability
-from sportstradamus.prediction.payouts import (
-    PAYOUT_CLIP_HI,
-    PAYOUT_CLIP_LO,
-    SLEEPER_FLEX_MIN_SIZE,
-    sleeper_flex_payout_curve,
-)
+from sportstradamus.prediction.payouts import MIN_PRODUCT_BOOST, SLEEPER_FLEX_MIN_SIZE
 
 
 @dataclass(frozen=True)
@@ -73,9 +69,6 @@ class GameScoringContext:
 # synthetic pool of boosted legs); at this width a game at the pool cap costs about 1.4 s.
 _BEAM_WIDTH: int = 1000
 
-# Boost-product gates: drop entries whose modifier product implies hard-banned
-# pairs (low) or runaway promo stacking (high).
-_MIN_PRODUCT_BOOST: float = 0.7
 
 # Admissible sets exact-priced per entry size, from the head of the beam. Each costs a copula
 # call of up to 20 ms, so with no value floor left this is what bounds a game's run time.
@@ -110,7 +103,7 @@ def _parlay_admissible(bet_id, bet_df, team, opp, M, boosts, bet_size, max_boost
     boost = np.prod(M[np.ix_(bet_id, bet_id)][np.triu_indices(bet_size, 1)]) * np.prod(
         boosts[np.ix_(bet_id)]
     )
-    if boost <= _MIN_PRODUCT_BOOST or boost > max_boost:
+    if boost <= MIN_PRODUCT_BOOST or boost > max_boost:
         return None
     return boost
 
@@ -126,86 +119,36 @@ def resolve_leg_stat(market: str, stat_by_label: dict) -> str:
     return stat_by_label.get(stripped, stripped)
 
 
-def _sleeper_flex_payout(g, bet_id, bet_size, payout_base, p, sig):
-    """Price a Sleeper Flex candidate: devig each leg, then K(n,k)/P_devigged.
-
-    boost/M's running-product mechanism does not apply here -- devig already
-    consumes the same per-leg multipliers as pricing input, so folding boost
-    in on top would double-count that information (sleeper-parity §4b-iv).
-    boost=1.0 passed to parlay_payout_prob is an inert signature placeholder.
-    """
-    boosts_leg = g.boosts[np.ix_(bet_id)]
-    devigged_p = np.array(
-        [
-            no_vig_odds(float(over), float(under))[0]
-            for over, under in zip(boosts_leg, g.opp_boost[np.ix_(bet_id)], strict=True)
-        ]
-    )
-    flex_curve = sleeper_flex_payout_curve(devigged_p, sleeper_payouts["flex_k"])
-    payout = flex_curve[bet_size][0]
-    value = parlay_payout_prob(
-        p, np.zeros(bet_size), sig, bet_size, 1.0, payout, flex_curve, payout_base
-    )
-    return payout, value
-
-
-def _leg_boost_payout(
-    g,
-    bet_id,
-    bet_size,
-    boost,
-    payout,
-    p,
-    sig,
-    full_payouts,
-    payout_base,
-    full_refund_below_size,
-):
-    """Price a Max/Underdog candidate on its legs' own multipliers and the pair-modifier product."""
-    boosts_leg = g.boosts[np.ix_(bet_id)]
-    return parlay_payout_prob(
-        p,
-        g.p_push[np.ix_(bet_id)],
-        sig,
-        bet_size,
-        boosts_leg,
-        payout,
-        full_payouts,
-        payout_base,
-        full_refund_below_size=full_refund_below_size,
-        # M's pairwise product, passed apart from the per-leg multipliers so a
-        # Flex loss tier can rank them. Division is safe: _parlay_admissible
-        # already gated boost > _MIN_PRODUCT_BOOST (0.7), so no boosts_leg
-        # entry can be zero here without the candidate already rejected.
-        pair_modifier=boost / np.prod(boosts_leg),
-    )
-
-
-def _price_parlay(
-    g, p, bet_id, boost, sig, payout_base, info, full_payouts, full_refund_below_size
-):
-    """``(payout, value of a unit staked)`` for one admissible candidate.
-
-    ``p`` is a game-wide chance array (``g.p_fit`` or ``g.p_model``), read at ``bet_id``.
-    """
-    bet_size = len(bet_id)
-    p_legs = p[np.ix_(bet_id)]
-    if info["Platform"] == "Sleeper" and bet_size >= SLEEPER_FLEX_MIN_SIZE:
-        return _sleeper_flex_payout(g, bet_id, bet_size, payout_base, p_legs, sig)
-    payout = np.clip(payout_base * boost, PAYOUT_CLIP_LO, PAYOUT_CLIP_HI)
-    value = _leg_boost_payout(
-        g,
-        bet_id,
-        bet_size,
-        boost,
-        payout,
-        p_legs,
-        sig,
-        full_payouts,
-        payout_base,
-        full_refund_below_size,
-    )
-    return payout, value
+def price_subset(
+    g: GameArrays,
+    p: np.ndarray,
+    bet_id: tuple[int, ...],
+    boost: float,
+    sig: np.ndarray,
+    platform: str,
+    full_payouts: dict,
+    bet_df: dict,
+) -> tuple[float, float | None]:
+    """Gross all-hit payout and expected return of one search or story subset."""
+    size = len(bet_id)
+    arr = np.asarray(bet_id)
+    base = full_payouts[size]
+    flex = size >= SLEEPER_FLEX_MIN_SIZE if platform == "Sleeper" else any(base[1:])
+    push = g.p_push[arr]
+    if not flex and not push.any():
+        payout = base[0] * boost
+        ev = parlay_payout_prob(p[arr], push, sig, size, boost, payout, full_payouts, base[0])
+        return payout, float(ev)
+    legs = [
+        {"boost": g.boosts[i], "opp_boost": g.opp_boost[i], "team": bet_df[i]["Team"]}
+        for i in bet_id
+    ]
+    modifier = float(boost / np.prod(g.boosts[arr]))
+    tiers = entry_tiers(legs, platform, modifier, flex=flex)
+    if not tiers:
+        return 0.0, None
+    value = expected_entry(legs, platform, tiers, modifier, p[arr], push, sig)
+    return tiers[0], value
 
 
 def _parlay_row(
@@ -318,6 +261,15 @@ def _mixed_rows(candidates, g, bet_df, info, mapped, win):
     return rows
 
 
+def _eligible_legs(idx, bet_df):
+    leg_indices = sorted(i for i in idx.index.to_numpy() if not team_legs.pair_market(bet_df[i]))
+    clashes = {
+        i: {j for j in leg_indices if j != i and team_legs.same_subject(bet_df[i], bet_df[j])}
+        for i in leg_indices
+    }
+    return leg_indices, clashes
+
+
 def beam_search_parlays(
     idx,
     g,
@@ -328,8 +280,6 @@ def beam_search_parlays(
     info,
     team,
     opp,
-    *,
-    full_refund_below_size: int | None = None,
 ):
     """Build a game's entries: a beam ranks leg sets, the fitted chances price the best.
 
@@ -355,10 +305,6 @@ def beam_search_parlays(
         info: ``{Game, Date, League, Platform}`` metadata dict.
         team: One of the game's two team abbreviations.
         opp: The other; a parlay must hold a player leg of each.
-        full_refund_below_size: Threaded to :func:`payouts.expected_payout_with_pushes`
-            — entries at or below this size refund in full on any push
-            (Sleeper's 2-pick divergence). ``None`` keeps the generic
-            drop-and-reprice rule at every size.
 
     Returns:
         list[dict]: One row per kept entry, highest ``EV`` first. ``EV`` is the value of
@@ -366,11 +312,7 @@ def beam_search_parlays(
         model's own chances, a line's its fitted one.
     """
     max_bet_size = len(payouts) + 1
-    leg_indices = sorted(i for i in idx.index.to_numpy() if not team_legs.pair_market(bet_df[i]))
-    clashes = {
-        i: {j for j in leg_indices if j != i and team_legs.same_subject(bet_df[i], bet_df[j])}
-        for i in leg_indices
-    }
+    leg_indices, clashes = _eligible_legs(idx, bet_df)
     stat_by_label = leg_market_map(info["League"], info["Platform"])
 
     candidates = [(i,) for i in leg_indices]
@@ -386,7 +328,7 @@ def beam_search_parlays(
         if payout_base == 0:
             # A variant's list is zero-padded at the sizes it does not offer.
             continue
-        pricing = (payout_base, info, full_payouts, full_refund_below_size)
+        pricing = (info["Platform"], full_payouts, bet_df)
         priced = []
         for bet_id in candidates:
             boost = _parlay_admissible(
@@ -395,13 +337,15 @@ def beam_search_parlays(
             if boost is None:
                 continue
             sig = psd_or_none(g.C[np.ix_(bet_id, bet_id)])
-            payout, ev = _price_parlay(g, g.p_fit, bet_id, boost, sig, *pricing)
+            payout, ev = price_subset(g, g.p_fit, bet_id, boost, sig, *pricing)
+            if ev is None:
+                continue
             priced.append((ev, payout, bet_id, boost, sig))
             if len(priced) == _EXACT_PRICED_PER_SIZE:
                 break
         priced.sort(key=itemgetter(0), reverse=True)
         for ev, payout, bet_id, boost, sig in priced[:_KEPT_PER_SIZE]:
-            _, model_ev = _price_parlay(g, g.p_model, bet_id, boost, sig, *pricing)
+            _, model_ev = price_subset(g, g.p_model, bet_id, boost, sig, *pricing)
             parlay_rows.append(
                 _parlay_row(
                     g,

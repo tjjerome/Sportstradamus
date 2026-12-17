@@ -9,7 +9,7 @@ prediction pipeline — no league-specific math lives here.
 |---|---|
 | `kelly` | Fractional-Kelly stake sizing, with a trust weight its caller supplies. CLI `sportstradamus bet kelly`. |
 | `underdog_pickem` | Pick'em (Power/Flex) entry construction for Underdog and Sleeper. CLI `sportstradamus bet pickem --platform {Underdog,Sleeper}` emits a recommendations YAML. |
-| `ledger` | Simulated-bettor ledger commit: draws and sizes each persona's entries off the scored offers the board run left in `data/runtime/ledger_pool.parquet` and appends them to the JSONL ledger (`_ledger_*` hold selection, cross-game pricing, settlement, bankroll and storage). `confer` commits each slot when it is due (`due_slot`, `commit_slot`); CLI `sportstradamus bet ledger-commit` commits one by hand. Policy: `docs/handoffs/sim-bettor-ledger.md` §10. |
+| `ledger`, `entry_boards`, `entry_replay` | Board snapshots, forward paper commitments and historical replay. See [policy v6](../../../docs/handoffs/sim-bettor-ledger.md#policy-v6). |
 | `profit_sim` | Kelly-sized profit / ROI / Sharpe / drawdown Monte-Carlo backtest. |
 
 ## Pick'em entries (`underdog_pickem`)

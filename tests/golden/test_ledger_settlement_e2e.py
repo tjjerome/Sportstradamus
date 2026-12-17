@@ -813,3 +813,17 @@ def test_update_bankroll_keeps_policy_versions_apart(
             assert Decimal(str(day_two.loc["policy_v1", "ending_bankroll"])) == Decimal("5060.00")
             assert Decimal(str(day_two.loc["policy_v2", "starting_bankroll"])) == Decimal("5000")
             assert Decimal(str(day_two.loc["policy_v2", "ending_bankroll"])) == Decimal("5025.00")
+
+
+def test_committed_sleeper_flex_settles_the_locked_tier_on_one_miss():
+    legs = [
+        _leg(f"Player {i}", "PTS", 10.5, "Over", "BOS/LAL", platform="Sleeper", boost=1.8)
+        for i in range(5)
+    ]
+    record = _record("quoted", legs, contest_variant="flex", platform="Sleeper", pair_modifier=0.95)
+    record.update(policy_version="policy_v6", payout_tiers=[8.5, 2.1, 1.25])
+    outcomes = {_ledger_settlement.distinct_leg_key(leg): int(i == 0) for i, leg in enumerate(legs)}
+    result = _ledger_settlement.settle_entry(record, outcomes, {})
+    assert result["misses"] == 1
+    assert result["payout"] == Decimal("21")
+    assert result["pnl"] == Decimal("11")

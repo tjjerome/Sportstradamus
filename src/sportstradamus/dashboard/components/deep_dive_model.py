@@ -226,8 +226,8 @@ def _bars(curve: fit_curve.Curve, line: float, consensus: float) -> pd.DataFrame
             # A player's bin holding 0 can centre below it, where no value of the stat falls.
             # A margin's bins below 0 are whole numbers of its own.
             "Value": np.where((centers > -0.5) & (centers < 0), 0.0, centers),
-            "Low": centers - 0.5,
-            "High": centers + 0.5,
+            "Low": curve.edges[:-1][shown],
+            "High": curve.edges[1:][shown],
             "Chance": curve.fit[shown],
             "Side": side(centers, line),
         }

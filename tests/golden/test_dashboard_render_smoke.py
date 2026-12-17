@@ -587,11 +587,7 @@ def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):
     assert list(solved.values()) == [[0.9, 1.0]]
 
 
-def _games_story_captions(monkeypatch, tmp_path, story: dict) -> list[str]:
-    """The Games page's captions with NYK/SAS's two picks and one stored story preset.
-
-    The preset's legs are the two picks themselves, so its game is the slip's.
-    """
+def test_games_shows_the_game_script_without_offering_a_preset(monkeypatch, tmp_path):
     picks = [
         {**_OFFER_ROWS[0], "Fit Prob": 0.52, "EV": 0.96, "Pick": True},
         {
@@ -618,7 +614,8 @@ def _games_story_captions(monkeypatch, tmp_path, story: dict) -> list[str]:
         "kelly_stake": 0.0,
         "lead": True,
         "lead_side": "Over",
-        **story,
+        "ev": 0.91,
+        "dek": "A close game keeps the starters on the floor.",
     }
     offers_fixture = tmp_path / "current_offers.parquet"
     stories_fixture = tmp_path / "current_game_stories.parquet"
@@ -635,19 +632,10 @@ def _games_story_captions(monkeypatch, tmp_path, story: dict) -> list[str]:
     at.switch_page("surfaces/games.py")
     at.run()
     assert not at.exception
-    return [c.value for c in at.caption]
-
-
-def test_games_story_preloader_leads_with_ev_and_the_payout_to_check(monkeypatch, tmp_path):
-    """The preset's fitted ev reads as EV beside its claim, and its fitted joint (ev over a
-    3.50x payout) gives the payout it needs."""
-    captions = _games_story_captions(monkeypatch, tmp_path, {"ev": 0.91})
-    start = captions.index("2 legs · EV 0.91 · Model EV 1.30")
-    assert captions[start + 1 : start + 3] == [
-        "Worth a bet if the app pays at least 3.85x (we assume 3.50x).",
-        "Legs here share a game, so this value is unproven until you check the app's payout "
-        "against that number.",
-    ]
+    assert row["dek"] in [c.value for c in at.caption]
+    assert not any("2 legs · EV" in c.value for c in at.caption)
+    assert not any(b.label == "Seed constellation" for b in at.button)
+    assert not at.session_state["slip_legs"]
 
 
 @pytest.mark.slow

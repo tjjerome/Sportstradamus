@@ -37,9 +37,9 @@ Display copy leans mystic; internal field names do not change.
 Platform taxonomy (binding for all display copy and slip logic):
 
 - Platforms are **Underdog** and **Sleeper**. Nothing else is a "platform".
-- **Power / Flex are play types, not platforms or user choices**: 2–3 legs ⇒ Power, 4+ legs ⇒
-  Flex. The slip rail shows an informational chip ("Power play" / "Flex play"); there is never a
-  Power/Flex selector.
+- **Entry size** sets the intended player contest on Board. Two through four legs default
+  to Power (Max on Sleeper) and five or six to Flex. Games and the Board slip use the actual
+  number of selected legs. Adding the fifth leg switches to Flex and removing it restores Power.
 - Rivals legs are retired since 2026-09-10 (Underdog dropped the product); the H2H chip is gone.
 - Internal pipeline names (`contest_variant` in pickem emit/parquet) are unchanged; the taxonomy
   governs UI language and slip-engine rules only.
@@ -65,8 +65,8 @@ into **Games** and the Pick'em tab retired, both owner-approved during the build
 | Surface | Job | Key content |
 |---|---|---|
 | **Tonight** (home) | "What's on tonight?" | Nebula game cards: matchup, tip-off urgency, the story engine's `game_headline` (the lead story's, quoted, with no side mark), the game's top EV, the game's pick count. Cards sort urgent first, then by the star prominence of the game's picks (per-league normalized), then pick count, then tip-off. Click → Games. |
-| **Board** | Cross-game shopping | Every offer in the Obsidian AG Grid (phone: card list), ranked by EV: `Move` line-movement spark, `Projection` (the median of the player-market's one fit distribution, in the line's units: [handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1), Win % and EV (the fit), Consensus Edge; prophecy lenses (Picks, the default / All / Tonight / Sharp edges / Longshots / Contrarian / Consensus) and a Markets control beside them (All / Players / Teams); the picks' record per league and kind; "+ slip" per row; detail dialog. |
-| **Games** | One matchup, fully told — and the slip editor | Platform + game picker → Total / Spread / Shape hero, the game's simulated lines and the app's own lines (or their scar), the story menu (≤ 5 stories × Bankroll Builder / Shoot the Moon; opens on the slate's lead story, each labelled "Over-led · " / "Under-led · "), the constellation (click or tap stars to build; deeper / wider lenses; hover card with last five + movement), satellite and disliked-leg pickers, legs panel, Lock it in. |
+| **Board** | Cross-game shopping | Select a platform, entry size, lens and player search. Filters include league, market, level, side, ranges and locked player stats. The grid and phone cards rank by contextual EV with fitted Win % and Projection (the shared distribution’s median), movement and offer details. All opens by default. Positive EV searches the full eligible board. Picks limits the view to the saved picks. |
+| **Games** | One matchup, fully told — and the slip editor | Platform + game picker → Total / Spread / Shape hero, the game's simulated lines and the app's own lines (or their scar), the game script menu (opens on the lead story), the constellation (click or tap stars to build; deeper / wider lenses; hover card with last five + movement), satellite and disliked-leg pickers, legs panel, Lock it in. |
 | **Receipts** | Prove it | Every number prices posted sides at the platform payout (`realized.settled_offers`), a prop whose line moved counted once for games from 2026-10-09. Hero: the model's recommended legs (edge ≥ 5% at the payout, payout ≤ 2.5×) — ROI / hit / model read / breakeven / avg payout / record — over an all-posted context row. Skeptic checks: CLV beat rate, Brier vs book, worst month (losers shown, never hidden). Realized-by-side panel (league / platform / cell / quote splits, edge captured), reliability panel by cohort, rolling accuracy against breakeven, precomputed strategy-sim grid + live Customize, **your slips** graded nightly. |
 | **Model Lab** (Diagnostics · EV Fit · Correlations · Training · Modifiers) | How the sausage is made | Per-cell health (model_stats + live metrics + lifecycle), calibration/diagnostics with each pillar graded against the app's price (`pillar_scores`), the fit behind EV and every play's record (EV Fit), correlation heatmap from `corr_market_summary`, gate matrix, the modifier reconciler; deep-link target from every "market trust" line. |
 
@@ -75,11 +75,20 @@ rail is mounted on every page.
 
 ## 4. The slip rail (persistent builder)
 
-Lives on every surface (session state, plain non-widget keys). Entry points: "Add to slip" on any
-offer row, any prophecy ("add story"), any pre-built entry ("load into rail").
+Board EV and Consensus Edge use the chosen size. Power values a leg at its share of the all-hit
+payout. Flex estimates its contribution alongside independent, break-even picks. Only a complete
+entry accounts for the selected tiers, voids, correlations and pairing adjustments. A game
+contract keeps its own quote. Four-leg Sleeper Max needs a confirmed entry quote, so its Board
+EV stays blank and Games shows a labeled two-pick reference for star sizes. A player quote
+expires when the selection changes or leaves the board, or at kickoff. If neither app has a
+kickoff for that team in the selected game, the board must be less than an hour old and the
+game date must be today or later in Central time.
+
+The slip lives in session state across surfaces. Users add individual offers on the Board
+or click stars in Games. Changing the game script leaves the slip untouched.
 
 Shows, live, per edit: platform toggle (Underdog | Sleeper) · legs with remove buttons ·
-auto play-type chip (2–3 → Power, 4+ → Flex) · independent joint
+automatic play type (§2) · independent joint
 probability (∏p) **and** correlation-adjusted joint probability (Gaussian copula over the
 per-game correlation slices; cross-game pairs ρ=0) · payout multiplier (platform + play type +
 leg count) · EV, with Model EV beside it · fractional-Kelly stake from a bankroll input. Money
@@ -93,10 +102,14 @@ not price (one saved while a lone side had no price) names that leg and shows it
 alone: no joint, no dials, stake 0; it can still be locked.
 
 Save slip → `data/runtime/user_slips.parquet`; `reflect` grades pending slips nightly; graded
-slips appear on Receipts ("your record vs the model's"). Both platforms price off a real pooled
-schedule in `prediction/payouts.py` (`payout_curve_for`: Underdog Power/Flex, Sleeper Max/Flex
-with the ≤ 2-leg full-refund rule) with the per-leg boost product on top — `slip_engine.py` is
-the one sanctioned live calc.
+slips appear on Receipts ("your record vs the model's"). A locked slip keeps the pricing version, selected tiers,
+pair adjustment, and an estimate flag. Confirm the in-app schedule to override estimated tiers.
+The Board and Games hide locked player stats across platforms, sides and alternate lines by
+default. Another stat for the same player is available on another entry.
+
+The [astrolabe](../src/sportstradamus/dashboard/components/astrolabe_component/README.md)
+shows the all-hit chance, percentage-point lift over independence, net expected return around
+break-even and Kelly fraction. Hover and lens changes preserve the selection.
 
 The apps' leg-pairing rules price in too, from the pair modifiers prophecize priced with
 (`current_pair_modifiers`, §7): each same-game pair's platform modifier multiplies into the boost

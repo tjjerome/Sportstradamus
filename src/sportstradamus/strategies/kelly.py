@@ -3,8 +3,7 @@
 - :func:`fractional_kelly_stake` -- one bet, fractional Kelly with shrinkage. The dashboard's
   slip engine sizes a slip with it, and ``bet kelly`` re-sizes a ``bet pickem`` recommendations
   YAML.
-- :func:`joint_kelly_portfolio` -- several bets at once via cvxpy SCS. The ledger's
-  ``kelly_growth`` persona sizes its draw with it.
+- :func:`joint_kelly_portfolio` -- several bets at once via cvxpy SCS.
 
 ``effective_p = p_book + (win_prob - p_book) * shrinkage``, where ``p_book`` is the book's
 implied ``1 / payout`` (see :func:`anchored_win_prob`) -- shrinkage at ``1.0`` is a no-op and

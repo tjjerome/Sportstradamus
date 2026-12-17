@@ -1,49 +1,18 @@
 """Leg helpers every surface shares.
 
-The offer row, the subject an offer reads under, the correlation key, the model cell and the
-picks' record line.
+The offer row, the subject an offer reads under, the correlation key and the model cell.
 """
 
 from collections.abc import Mapping
 
 import pandas as pd
 
+from sportstradamus.dashboard.narrative import game_date_mask
 from sportstradamus.helpers import archive_market
 from sportstradamus.leg_schema import build_leg, leg_field, leg_label
 from sportstradamus.prediction.team_legs import corr_key, is_line
 
-__all__ = ["find_offer_idx", "leg_cell_market", "offer_subject", "record_line"]
-
-# How the record line names each kind of the play record (``helpers.leg_kind``) to a bettor.
-_KIND_WORDS = {
-    "sleeper": "Sleeper",
-    "underdog_even": "even",
-    "underdog_raised": "raised-payout",
-    "underdog_cut": "reduced-payout",
-}
-
-
-def record_line(record: pd.DataFrame, league: str, kind: str) -> tuple[str, str | None]:
-    """The board's picks' record in ``league`` and ``kind`` as one line, and its hover text.
-
-    ``record`` is ``play_record.parquet``; only its ``ev_pick`` row counts, so a league and
-    kind with no pick settled yet reads "0 legs yet" with no hover, never another play's
-    record.
-    """
-    title = f"{league} {_KIND_WORDS[kind]} picks"
-    picks = record[
-        record["play"].eq("ev_pick") & record["league"].eq(league) & record["kind"].eq(kind)
-    ]
-    if picks.empty:
-        return f"{title}: 0 legs yet", None
-    row = picks.iloc[0]
-    hover = (
-        f"Settled {row['first_date']} to {row['last_date']}: won {row['hit_rate']:.1%} against "
-        f"the {row['breakeven_rate']:.1%} their payouts needed. Return per $1 on each leg "
-        f"{row['roi']:+.1%}, 95% range {row['roi_lo']:+.1%} to {row['roi_hi']:+.1%}."
-    )
-    plural = "s" if row["n"] != 1 else ""
-    return f"{title}: {row['n']:,} leg{plural}, {row['roi']:+.1%}", hover
+__all__ = ["find_offer_idx", "fixture_offers", "leg_cell_market", "offer_subject"]
 
 
 def offer_subject(row: Mapping) -> str:
@@ -77,6 +46,13 @@ def leg_cell_market(leg: Mapping) -> str:
     ``market`` stands in for a leg with no ``stat``.
     """
     return archive_market(leg["league"], leg.get("stat") or leg["market"])
+
+
+def fixture_offers(leg: Mapping, offers: pd.DataFrame) -> pd.DataFrame:
+    """Keep a stored selection tied to its game across app and board refreshes."""
+    return offers[
+        offers.League.eq(leg["league"]) & game_date_mask(offers, leg["game"], leg["date"])
+    ]
 
 
 def find_offer_idx(leg: Mapping, offers: pd.DataFrame, platform: str | None = None) -> int | None:

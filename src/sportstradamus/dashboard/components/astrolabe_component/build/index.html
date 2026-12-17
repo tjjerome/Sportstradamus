@@ -29,7 +29,7 @@
         margin: 0;
         padding: 0;
         background: transparent;
-        font-family: "IBM Plex Sans", system-ui, sans-serif;
+        font-family: "IBM Plex Mono", monospace;
         color: var(--text);
         overflow: visible;
       }
@@ -157,6 +157,14 @@
       .halo {
         opacity: 0.5;
       }
+      @media (max-width: 640px) {
+        .slrow { justify-content: center; gap: 12px; }
+        .fixed { width: 100%; flex-direction: row; justify-content: space-around; }
+        .fixed .v { font-size: 16px; }
+        .readouts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+        .ro { gap: 4px; }
+        .ro .rv { font-size: 13px; }
+      }
       /* First-mount override: main.js adds this for one frame so the first bead
          colour and crown glow paint without easing in. */
       #astro.no-anim,
@@ -194,7 +202,7 @@
     <div class="slrow">
       <div class="fixed">
         <div><div class="k">Legs</div><div class="v" id="ro-legs">—</div></div>
-        <div><div class="k">Payout</div><div class="v" id="ro-pay">—</div></div>
+        <div><div class="k">All-hit payout</div><div class="v" id="ro-pay">—</div></div>
       </div>
 
       <div id="astro">
@@ -312,6 +320,10 @@
             <circle cx="150" cy="38" r="5.2" fill="url(#orbdim)" />
           </g>
 
+          <g fill="var(--text)" font-family="IBM Plex Mono, monospace" font-size="10">
+            <text x="52" y="153">0%</text>
+            <path d="M66 150h20" stroke="var(--text)" opacity=".55" />
+          </g>
           <!-- EV -->
           <g class="grp ev">
             <path class="thread" d="M150 76 Q140 113 150 150" fill="none" stroke="var(--gold)" stroke-width="1.6" filter="url(#glowsm)" />
@@ -332,7 +344,7 @@
 
       <div class="readouts">
         <div class="ro">
-          <span class="dot" style="background: #8fb4ff"></span><span class="rk">Win</span>
+          <span class="dot" style="background: #8fb4ff"></span><span class="rk">All hit</span>
           <span class="rstack"
             ><span class="rv" id="ro-win">—</span><span class="rindep">indep <span id="ro-indep">—</span></span></span
           >
@@ -342,7 +354,7 @@
           ><span class="rv" id="ro-lift">—</span>
         </div>
         <div class="ro">
-          <span class="dot" style="background: var(--green)"></span><span class="rk">EV</span
+          <span class="dot" style="background: var(--green)"></span><span class="rk">Edge</span
           ><span class="rv" id="ro-ev">—</span>
         </div>
         <div class="ro">

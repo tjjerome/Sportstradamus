@@ -273,7 +273,7 @@ def test_unled_stories_rank_by_the_builders_ev():
     sctx, offers = _ctx(
         [0.90] * 6 + [0.50] * 3,
         _block_diag_corr([6, 3], 0.3),
-        fits=[0.80] * 6 + [0.85] * 3,
+        fits=[0.72] * 6 + [0.90] * 3,
         teams=["AAA", "BBB"] * 4 + ["AAA"],
     )
     out = build_game_stories([sctx], offers, pd.DataFrame(), None)
@@ -382,9 +382,7 @@ def test_builder_and_moon_are_the_best_fitted_value_at_their_sizes():
     """Builder is the best ``ev`` among the Power sizes, Moon the best among the larger.
 
     The claimed chances run against the fitted ones, so presets picked on the claim
-    would hold Player0 and Player1. The 4-pick Moon is a 50k-sample Monte-Carlo whose
-    value jitters by about 0.01 between scorings; the fixture's best larger subset
-    leads the next by 0.15, so the oracle's own scoring lands on the same legs.
+    would hold Player0 and Player1. The only five-pick Flex includes the entire cluster.
     """
     sctx, offers = _ctx(
         [0.80, 0.75, 0.70, 0.45, 0.40],
@@ -405,7 +403,7 @@ def test_builder_and_moon_are_the_best_fitted_value_at_their_sizes():
     assert _leg_keys(out.loc["builder", "legs"]) == _leg_keys(best_power["legs"])
     assert _leg_keys(out.loc["moon", "legs"]) == _leg_keys(best_larger["legs"])
     assert set(_bet_id(out.loc["builder", "legs"])) == {2, 3, 4}
-    assert set(_bet_id(out.loc["moon", "legs"])) == {1, 2, 3, 4}
+    assert set(_bet_id(out.loc["moon", "legs"])) == {0, 1, 2, 3, 4}
 
 
 def test_shortlist_prices_every_power_subset_and_the_top_larger_ones():
@@ -474,16 +472,17 @@ def test_rows_price_the_fit_beside_the_claim_and_stake_nothing():
 
 
 def test_flex_loss_tier_prices_the_largest_multipliers_times_the_pair_modifier():
-    # One sure loss on a 4-pick Flex: the 1-loss tier pays on the three largest pick
+    # One sure loss on a 5-pick Flex: the 1-loss tier pays on the four largest pick
     # multipliers, whichever pick lost, times the pair-modifier product.
-    sctx, _ = _ctx([1.0, 1.0, 0.0, 1.0], np.eye(4))
-    sctx.g.boosts[:] = [0.9, 1.1, 1.2, 0.8]  # the loser holds the largest multiplier
+    sctx, _ = _ctx([1.0, 1.0, 0.0, 1.0, 1.0], np.eye(5))
+    sctx.g.boosts[:] = [0.9, 1.1, 1.2, 0.8, 1.0]  # the loser holds the largest multiplier
     sctx.g.M[0, 1] = sctx.g.M[1, 0] = 0.85
     stat_by_label = leg_market_map(sctx.league, sctx.platform)
 
-    scored = score_subset((0, 1, 2, 3), sctx, stat_by_label)
+    scored = score_subset((0, 1, 2, 3, 4), sctx, stat_by_label)
 
-    one_loss_tier = sctx.full_payouts[4][1]
+    one_loss_tier = sctx.full_payouts[5][1]
+    assert scored["win_prob"] == 0
     assert scored["ev"] == pytest.approx(one_loss_tier * 1.2 * 1.1 * 0.9 * 0.85, rel=1e-3)
 
 
@@ -558,9 +557,9 @@ def test_unled_single_team_cluster_in_two_team_game_emits_no_story():
 
 
 def _divergent_presets():
-    """One story whose Builder is three Power picks and whose Moon adds a fourth."""
-    corr = _block_diag_corr([4], 0.1)
-    sctx, offers = _ctx([0.90, 0.75, 0.70, 0.65], corr, teams=["AAA", "BBB"] * 2)
+    """One story whose Builder is four Power picks and whose Moon adds a fifth."""
+    corr = _block_diag_corr([5], 0.1)
+    sctx, offers = _ctx([0.90, 0.75, 0.70, 0.65, 0.60], corr, teams=["AAA", "BBB"] * 2 + ["AAA"])
     return build_game_stories([sctx], offers, pd.DataFrame(), None)
 
 

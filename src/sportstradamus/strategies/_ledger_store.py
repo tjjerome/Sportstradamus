@@ -38,29 +38,6 @@ def entry_key(record: dict) -> tuple[str, str, int]:
     return (record["id"], record["persona"], record["replicate_id"])
 
 
-def committed_replicates(date: datetime.date, run_slot: str) -> set[int]:
-    """Replicates that already hold a record from ``run_slot`` on ``date``.
-
-    The commit run's retry check. Such a replicate has drawn in this slot;
-    drawn again it would count its own entries against the day's budget and
-    draw others, so a retry leaves it alone.
-    """
-    return {rec["replicate_id"] for rec in read_records(date) if rec["run_slot"] == run_slot}
-
-
-def already_committed_entries(date: datetime.date, persona: str, replicate_id: int) -> list[dict]:
-    """Full records for (persona, replicate_id) across BOTH run_slots committed so far today.
-
-    NOT scoped to run_slot -- this is the function a later afternoon-run
-    budget check reads to see what a morning run already committed.
-    """
-    return [
-        rec
-        for rec in read_records(date)
-        if rec["persona"] == persona and rec["replicate_id"] == replicate_id
-    ]
-
-
 def append_entries(date: datetime.date, records: list[dict]) -> int:
     """Append-only write; never rewrites existing lines.
 

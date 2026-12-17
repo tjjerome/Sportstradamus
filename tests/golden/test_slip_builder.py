@@ -14,6 +14,7 @@ mobile cards lead with the fitted win and EV, their Add seeding the simple slip.
 from __future__ import annotations
 
 import json
+import os
 from decimal import Decimal
 from pathlib import Path
 
@@ -207,6 +208,7 @@ def test_stored_legs_find_their_board_row_under_the_leagues_own_market_name():
     # A saved slip's legs were snapshotted from the board, so they carry its names already.
     saved = [build_leg(row) for row in board.to_dict("records") if row["Platform"] == "Underdog"]
     assert _legs_from_records(saved, "Underdog", board) == saved
+    assert not _legs_from_records(saved, "Underdog", board.assign(Date="2026-06-15"))
 
 
 def test_a_reopened_slip_reads_the_fit_off_the_board():
@@ -446,6 +448,9 @@ def test_lock_stores_the_fitted_ev_beside_the_model_ev(monkeypatch, tmp_path):
         at.button(key="slip_dock_lock").click().run()
         assert not at.exception
     slips = pd.read_parquet(path)
+    assert slips["pricing_version"].eq("entry_v1").all()
+    assert slips.iloc[0]["payout_tiers"].tolist() == [3.5]
+    assert slips.iloc[0]["pair_modifier"] == 1
     assert slips["ev"].tolist()[0] == pytest.approx(3.5 * 0.55**2)
     assert pd.isna(slips["ev"].tolist()[1])
     assert slips["model_ev"].tolist() == pytest.approx([3.5 * 0.6**2] * 2)
@@ -663,7 +668,70 @@ def test_card_leads_with_the_fitted_win_and_ev_and_shows_the_fits_projection():
     rows[1] |= {"Fit Prob": None, "EV": None, "Pick": False, "Fit Median": None}
     rows[2] |= {"Fit Median": None}
     priced, unpriced, undrawn = (m.value for m in _card_test(rows).markdown)
-    assert "Win `52%` · EV `0.95` · Proj `22.99`" in priced
+    assert "Win `52%` · EV `0.950` · Proj `22.99`" in priced
     assert "No EV · Proj `—`" in unpriced
-    assert "Win `52%` · EV `0.95` · Proj `—`" in undrawn
+    assert "Win `52%` · EV `0.950` · Proj `—`" in undrawn
     assert "Model EV" not in priced + unpriced
+
+
+@pytest.mark.slow
+def test_max_quote_is_bound_to_selected_legs_and_five_uses_flex(monkeypatch, tmp_path):
+    legs = [
+        _sm_leg(f"Player {i}", "PTS", ("NYK", "BOS")[i % 2])
+        | {"platform": "Sleeper", "boost": 1.8, "opp_boost": 1.8}
+        for i in range(5)
+    ]
+    offers = tmp_path / "offers.parquet"
+    players = pd.DataFrame([{key.title(): value for key, value in leg.items()} for leg in legs])
+    clocks = players.iloc[:2].assign(Platform="Underdog", Commence="2099-07-16 20:00:00+00:00")
+    pd.concat([players, clocks], ignore_index=True).to_parquet(offers)
+    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", offers)
+    at = AppTest.from_string(_sm_SCRIPT, default_timeout=15)
+    at.session_state["slip_legs"] = legs
+    at.session_state["slip_platform"] = "Sleeper"
+    at.session_state["mods"] = {}
+    at.run()
+    assert not at.exception
+    assert any("5/5" in c.value and "3/5" in c.value for c in at.caption)
+    at.button(key="sb_rm_4").click().run()
+    assert at.button(key="sb_lock").disabled
+    assert any("Max" in c.value for c in at.caption)
+    at.text_input[0].set_value("11")
+    next(b for b in at.button if b.label == "Use payout").click().run()
+    assert not at.exception
+    assert not at.button(key="sb_lock").disabled
+    assert any("11.00x" in c.value for c in at.caption)
+    at.button(key="sb_rm_3").click().run()
+    assert not any("11.00x" in c.value for c in at.caption)
+
+
+@pytest.mark.slow
+def test_no_clock_requires_a_fresh_board_and_never_overrides_a_known_start(monkeypatch, tmp_path):
+    legs = [
+        _sm_leg(f"Player {i}", "PTS", ("NYK", "BOS")[i % 2])
+        | {"platform": "Sleeper", "date": "2099-07-16", "boost": 1.8}
+        for i in range(4)
+    ]
+    offers = tmp_path / "offers.parquet"
+    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", offers)
+    players = pd.DataFrame([{key.title(): value for key, value in leg.items()} for leg in legs])
+    players.to_parquet(offers)
+    at = AppTest.from_string(_sm_SCRIPT, default_timeout=15)
+    at.session_state["slip_legs"] = legs
+    at.session_state["slip_platform"] = "Sleeper"
+    at.session_state["mods"] = {}
+    at.run()
+    assert not at.exception
+    assert any(b.label == "Use payout" for b in at.button)
+    os.utime(offers, (0, 0))
+    at.run()
+    assert not any(b.label == "Use payout" for b in at.button)
+    started = players.iloc[:1].assign(Platform="Underdog", Commence="2000-01-01T01:00:00Z")
+    pd.concat([players, started], ignore_index=True).to_parquet(offers)
+    at.run()
+    assert not at.exception
+    assert not any(b.label == "Use payout" for b in at.button)
+    players.assign(Game="NYK/CHI").to_parquet(offers)
+    at.run()
+    assert not at.exception
+    assert not any(b.label == "Use payout" for b in at.button)

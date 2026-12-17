@@ -48,11 +48,10 @@ from sportstradamus.blend import live_fit, pillar_scores
 from sportstradamus.blend.game_app_replay import app_price_scorecard, captured_slate_starts
 from sportstradamus.blend.game_validation import (
     game_replay_starts,
-    game_replay_windows,
     pregame_game_forecasts,
 )
 from sportstradamus.books.game_quotes import attach_history_quotes
-from sportstradamus.consensus import book_consensus, book_stamp
+from sportstradamus.consensus import book_consensus
 from sportstradamus.helpers import Archive, get_logger, model_changes
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.io import (
@@ -81,12 +80,15 @@ from sportstradamus.helpers.io import (
 )
 from sportstradamus.helpers.parlay_modifiers import fold_overlay
 from sportstradamus.helpers.stages import Stages
+from sportstradamus.prediction.entry_pricing import settled_multiplier
 from sportstradamus.prediction.mixed_entries import settled_quote_payout
+from sportstradamus.prediction.payouts import LEG_LOSS, LEG_PUSH, LEG_WIN
 from sportstradamus.realized import calibration_summary, compute_realized_by_side, settled_offers
 from sportstradamus.simulation import health, monitor
 from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, pair_links
 from sportstradamus.stats.game_scores import SettledGames
 from sportstradamus.strategies import _ledger_bankroll, _ledger_settlement, _ledger_store
+from sportstradamus.strategies.entry_replay import write_entry_results
 from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
 from sportstradamus.upkeep import run_upkeep
 
@@ -518,26 +520,16 @@ def _precompute_play_record(history):
     logger.info(f"Play record: wrote {len(record)} play rows to {PLAY_RECORD_PATH.name}")
 
 
-def _precompute_live_fit(history, stats):
-    # Rows scored before a stamp existed get the books' price and the simulation's here, so
-    # the fit's window is full from its first nights.
-    archive = Archive()
-    history = book_stamp.fill_history(history, archive)
-    now = datetime.now(UTC)
-    today = simulation.game_day(pd.Timestamp(now).tz_localize(None))
-    start, end = game_replay_windows(today)["3mo"]
-    oldest_fitted = pd.Timestamp(now).tz_localize(None).normalize() - pd.Timedelta(
-        days=live_fit.FIT_WINDOW_DAYS
-    )
-    history = simulation.fill_history(history, stats, archive, oldest_fitted)
-    write_history(history)
-    offers = settled_offers(history, for_game_validation=True)
+def _precompute_live_fit(history):
+    # Only a scoring run can add evidence. A newer simulation or book table may know the result.
+    today = simulation.game_day(pd.Timestamp.now("UTC").tz_localize(None))
+    start = today - pd.Timedelta(days=live_fit.FIT_WINDOW_DAYS)
+    dated = pd.to_datetime(history["Date"]).between(start, today, inclusive="left")
+    offers = settled_offers(history.loc[dated], for_game_validation=True)
     games = offers.reindex(columns=["Game Market"])["Game Market"].notna()
-    players = realized.window(offers.loc[~games], live_fit.FIT_WINDOW_DAYS, now)
+    players = live_fit.published_players(offers.loc[~games])
     recent = players
     game_offers = offers.loc[games]
-    dates = pd.to_datetime(game_offers["Date"])
-    game_offers = game_offers.loc[dates.between(start, end, inclusive="left")]
     slate_starts = None
     if not game_offers.empty:
         recent = pd.concat([players, game_offers])
@@ -638,14 +630,14 @@ def run(league, skip_update, history_only, log_level):
     stages.run("live metrics", _precompute_live_metrics, history, needs=graded)
     stages.run("realized by side", _precompute_realized_by_side, history, needs=graded)
     stages.run("live gap", _precompute_live_gap, history, needs=graded)
+    stages.run("entry replay", write_entry_results, history, needs=graded)
     stages.run("profit sim", _precompute_profit_sim, history, needs=graded)
     stages.run("calibration", _precompute_calibration, history, needs=graded)
     stages.run("fold overrides", _fold_overrides)
     stages.run("play record", _precompute_play_record, history, needs=graded)
     if not skip_update:
-        # Ahead of the fit: its fill of history reads the games stored here.
         stages.run("sim update", simulation.update, stats)
-    recent = stages.run("ev fit", _precompute_live_fit, history, stats, needs=graded)
+    recent = stages.run("ev fit", _precompute_live_fit, history, needs=graded)
     stages.run("game app replay", _precompute_game_app_replay, stats, history)
     stages.run("book weights", _refit_book_consensus, stats)
     if not skip_update:
@@ -823,6 +815,10 @@ def _grade_slip(row, stats, settled=None):
         if game_rows.empty:
             return None
         per_leg.append(_resolve_leg(game_rows, ls, leg))
+    return _slip_outcome(row, per_leg, game_index, game_result)
+
+
+def _slip_outcome(row, per_leg, game_index, game_result):
     hits = sum(1 for o in per_leg if o == 0)
     effective = sum(1 for o in per_leg if o is not None)
     status = _slip_status(row["play_type"], hits, effective)
@@ -833,6 +829,20 @@ def _grade_slip(row, stats, settled=None):
         quotes = row["mixed_payouts"]
         players = per_leg[:game_index] + per_leg[game_index + 1 :]
         status, realized = _mixed_settlement(quotes, game_result, players)
+    elif row.get("pricing_version") == "entry_v1":
+        outcomes = [{0: LEG_WIN, 1: LEG_LOSS, None: LEG_PUSH}[v] for v in per_leg]
+        realized = settled_multiplier(
+            row["legs"],
+            outcomes,
+            row["platform"],
+            tiers=row["payout_tiers"],
+            pair_modifier=row["pair_modifier"],
+        )
+        if realized is None:
+            return None
+        status = "won" if hits == effective else "partial"
+        if realized in (0, 1):
+            status = "lost" if realized == 0 else "push"
     return {
         "status": status,
         "legs_hit": hits,

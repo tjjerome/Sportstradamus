@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -87,8 +88,16 @@ def _slip_dialog(row: Mapping) -> None:
     ]
     for col, (label, value) in zip(st.columns(len(metrics)), metrics, strict=True):
         col.metric(label, value)
+    tiers = row.get("payout_tiers")
+    if row.get("play_type") == "Flex" and isinstance(tiers, (list, tuple, np.ndarray)):
+        st.caption(
+            " · ".join(
+                f"{len(row['legs']) - m}/{len(row['legs'])} {amount:.2f}x"
+                for m, amount in enumerate(tiers)
+            )
+        )
     if row.get("payout_approximate"):
-        st.caption("Sleeper payout approximate — correlation factor pending.")
+        st.caption("Estimated payout. Verify the tiers in the app.")
 
 
 def _fnum(value) -> float:

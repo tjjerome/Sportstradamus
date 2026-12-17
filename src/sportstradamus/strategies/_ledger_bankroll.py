@@ -27,7 +27,7 @@ from sportstradamus.helpers.io import _atomic_write_parquet, read_parquet_safe
 SETTLED_ENTRIES_PATH = Path("data") / "ledger" / "settled_entries.parquet"
 BANKROLL_PATH = Path("data") / "ledger" / "bankroll.parquet"
 
-STARTING_BANKROLL = Decimal("5000")  # matches _ledger_selection.BANKROLL_PER_REPLICATE
+STARTING_BANKROLL = Decimal("5000")
 
 _SETTLED_ENTRIES_COLUMNS = (
     "id",

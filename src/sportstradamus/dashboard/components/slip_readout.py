@@ -8,6 +8,7 @@ leg no model prices (a team, matchup or game line) shows its Model EV as "—".
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 
 import pandas as pd
@@ -15,6 +16,7 @@ import pandas as pd
 from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.slip_engine import SlipScore, payout_check
 from sportstradamus.leg_schema import leg_label
+from sportstradamus.prediction.payouts import UNDERDOG_FLEX_CAP
 
 
 def ev_text(ev: float | None, model_ev: float | None) -> str:
@@ -53,11 +55,47 @@ def rail_lines(score: SlipScore, legs: Sequence[Mapping]) -> list[str]:
                 else []
             ),
         ]
+    if score.bet_size > UNDERDOG_FLEX_CAP:
+        return [f"Remove a pick to price a slip of up to {UNDERDOG_FLEX_CAP} legs."]
+    if score.payout == 0:
+        return [
+            f"{score.play_type} · Confirm the in-app payout to price this entry.",
+            *payout_check(legs, score.play_type, score.joint_p, score.payout),
+        ]
     numbers = f"{ev_text(score.ev, score.model_ev)} · Kelly stake ${score.stake}"
     if score.ev is None:
         unpriced = ", ".join(leg_label(leg) for leg in legs if leg["fit_prob"] is None)
-        return [numbers, f"Not priced: only one side is posted for {unpriced}."]
+        return [
+            numbers,
+            f"No fitted chance for {unpriced}."
+            if unpriced
+            else "No verified payout for a reduced entry after a void.",
+        ]
     return [
         f"{numbers} · joint {score.joint_p:.0%}",
+        *_tier_details(score),
         *payout_check(legs, score.play_type, score.joint_p, score.payout),
     ]
+
+
+# A sub-basis-point numerical difference is invisible in the two-decimal lift.
+_LIFT_EPS = 1e-6
+
+
+def _tier_details(score: SlipScore) -> list[str]:
+    details = []
+    if score.play_type == "Flex":
+        source = "Estimated" if score.payout_approximate else "Payout"
+        tiers = " · ".join(
+            f"{score.bet_size - misses}/{score.bet_size} {amount:.2f}x"
+            for misses, amount in enumerate(score.tiers)
+        )
+        details.append(f"{source} tiers · {tiers}")
+    if score.indep_p is not None and (
+        score.pair_mods or abs(score.joint_p - score.indep_p) > _LIFT_EPS
+    ):
+        effect = math.prod(m for _, _, m in score.pair_mods)
+        details.append(
+            f"All-hit lift {100 * (score.joint_p - score.indep_p):+.2f} pp · Platform adjustment {effect - 1:+.1%}"
+        )
+    return details

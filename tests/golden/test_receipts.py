@@ -192,6 +192,7 @@ def _receipts_page(monkeypatch, tmp_path) -> AppTest:
         monkeypatch.setattr(module, "HISTORY_PATH", history_path)
         monkeypatch.setattr(module, "USER_SLIPS_PATH", tmp_path / "user_slips.parquet")
     monkeypatch.setattr(data_module, "CALIBRATION_SUMMARY_PATH", calibration_path)
+    monkeypatch.setattr(data_module, "ENTRY_RESULTS_PATH", tmp_path / "entry_results.parquet")
     monkeypatch.setattr(data_module, "PROFIT_SIM_SUMMARY_PATH", tmp_path / "profit_sim.parquet")
     st.cache_data.clear()
 
@@ -696,3 +697,31 @@ def test_precompute_writes_the_graduation_window(tmp_path, monkeypatch):
     assert out.dtypes.astype(str).to_dict() == _EXPECTED_DTYPES
     assert out["window_days"].tolist() == [max(LIVE_METRICS_WINDOWS)]
     assert out["live_n"].tolist() == [7]
+
+
+def test_receipts_separates_paper_results_from_partial_replay(monkeypatch, tmp_path):
+    day = (pd.Timestamp.now("America/Chicago") - pd.Timedelta(days=1)).date().isoformat()
+    path = tmp_path / "entry_results.parquet"
+    rows = [
+        {
+            "day": day,
+            "source": source,
+            "strategy": "strongest",
+            "copy": 0,
+            "entries": 2,
+            "graded": 2,
+            "expected": 0.10,
+            "profit": pnl,
+            "estimated": 0,
+            "flex": 0,
+            "sleeper": 0,
+        }
+        for source, pnl in [("Forward paper", -2.0), ("Partial history", 1.0)]
+    ]
+    pd.DataFrame(rows).to_parquet(path)
+    at = _receipts_page(monkeypatch, tmp_path)
+    assert at.selectbox(key="entry_evidence").value == "Partial history"
+    assert at.dataframe[0].value["Graded ROI"].iloc[0] == 0.5
+    at.selectbox(key="entry_evidence").select("Forward paper").run()
+    assert not at.exception
+    assert at.dataframe[0].value["Graded ROI"].iloc[0] == -1

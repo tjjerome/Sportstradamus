@@ -37,7 +37,11 @@
   // --- DOM ----------------------------------------------------------------------
   const astro = document.getElementById("astro");
   const FRAME_PAD = 8; // headroom to match the constellation component's own convention
-  const FRAME_HEIGHT = 272 + FRAME_PAD; // the SVG's own fixed height (no dynamic layout here)
+  const row = document.querySelector(".slrow");
+  function fitHeight() {
+    setFrameHeight(row.offsetHeight + FRAME_PAD);
+  }
+  window.addEventListener("resize", fitHeight);
   const PLACEHOLDER = "—"; // index.html's own empty readout, held while the slip is unpriced
 
   const el = {
@@ -68,6 +72,7 @@
   const TWEENED = ["win_corr", "win_indep", "ev", "kelly", "payout"];
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
+  let approximate = false;
   let priced = false; // false at rest (0-1 legs or an unfitted leg): readouts hold PLACEHOLDER
   let crowns = {}; // the last priced payload's, so a sweep home to rest keeps its scale
   let cur = null; // the numbers on screen; null until the first render
@@ -77,10 +82,11 @@
   let frame = 0; // the running sweep's requestAnimationFrame id; 0 when none runs
 
   function render(args) {
-    setFrameHeight(FRAME_HEIGHT);
+    fitHeight();
     const p = args.payload;
     priced = "crowns" in p; // below two legs, or with a leg the fit did not price, a bare {legs}
     if (priced) crowns = p.crowns;
+    approximate = p.payout_approximate;
     const target = {};
     TWEENED.forEach(function (name) {
       target[name] = priced ? p[name] : 0;
@@ -110,7 +116,10 @@
     const moved = TWEENED.some(function (name) {
       return target[name] !== to[name];
     });
-    if (!moved) return;
+    if (!moved) {
+      draw();
+      return;
+    }
     from = cur;
     to = target;
     t0 = performance.now();
@@ -138,13 +147,10 @@
     return 180 * (1 - t);
   }
 
-  // EV runs the opposite angular direction per spec (negated sign, same shape).
-  // EV's domain is stated as [0 -> crown]; a negative EV clamps to the value=0 pose
-  // (bottom) rather than extending the domain below zero — the simplest reading of
-  // the spec's literal "[0 -> crown]" statement.
-  function evAngle(value, crown) {
-    const t = clamp01(value, crown);
-    return -180 * (1 - t);
+  // The left midpoint is break-even. Give losses and gains equal angular space.
+  function evAngle(value) {
+    const fraction = value < 0 ? -clamp01(-value, -crowns.ev_min) : clamp01(value, crowns.ev);
+    return 90 * (fraction - 1);
   }
 
   // Kelly is the fixed centre gem (scale/opacity), not an orbital dot -- different
@@ -186,8 +192,8 @@
       node.dataset.sign = sign(lift);
     });
 
-    const evT = clamp01(cur.ev, crowns.ev);
-    el.ev_g.style.setProperty("--angle", evAngle(cur.ev, crowns.ev) + "deg");
+    const overflow = cur.ev >= crowns.ev || cur.ev <= crowns.ev_min;
+    el.ev_g.style.setProperty("--angle", evAngle(cur.ev) + "deg");
     el.evbead.forEach(function (node) {
       node.dataset.sign = sign(cur.ev);
     });
@@ -198,18 +204,15 @@
     el.gem.style.setProperty("--scale", gemScale);
     el.gem.style.opacity = String(gemOpacity);
 
-    // Crown overflow: at-or-past-crown pins the bead at 12 o'clock (handled by
-    // winAngle/evAngle's own clamp already) and the orbital glows — each orbital
-    // glows off its own value's crown state independently, so a slip can have (say)
-    // its win dial pinned+glowing while EV is not.
+    // Pin the bead at a scale limit, keeping the uncapped numerical readout.
     el.ovfWin.style.opacity = winCorrT >= 1 || winIndepT >= 1 ? "0.55" : "0";
-    el.ovfEv.style.opacity = evT >= 1 ? "0.55" : "0";
+    el.ovfEv.style.opacity = overflow ? "0.55" : "0";
 
     if (!priced) return;
-    el.pay.textContent = cur.payout.toFixed(2) + "x";
+    el.pay.textContent = (approximate ? "≈" : "") + cur.payout.toFixed(2) + "x";
     el.win.textContent = pct(cur.win_corr);
     el.indep.textContent = pct(cur.win_indep);
-    el.lift.textContent = signedPct(lift);
+    el.lift.textContent = signedPct(lift).replace("%", " pp");
     el.lift.dataset.sign = sign(lift);
     el.ev.textContent = signedPct(cur.ev);
     el.ev.dataset.sign = sign(cur.ev);

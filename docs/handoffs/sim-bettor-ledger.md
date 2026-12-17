@@ -1,6 +1,6 @@
 # Simulated-Bettor Ledger
 
-> Status: ACTIVE (stages 1–2 live from cron on `devel` — stage 3 next)
+> Current policy is [v6](#policy-v6). Earlier designs and decisions below describe historical ledgers.
 
 ## 1. Mission & money logic
 
@@ -27,11 +27,11 @@ replacement: `profit_sim.py` is load-bearing for the S3 supersede gate
 
 ## 2. Read first (in order)
 
-1. [`strategies/underdog_pickem.py`](../../src/sportstradamus/strategies/underdog_pickem.py)
-   — `construct_entries` + the recommendations YAML this policy consumes.
-2. [`strategies/kelly.py`](../../src/sportstradamus/strategies/kelly.py) —
-   `joint_kelly_portfolio`, which sizes Kelly-growth, and the bankroll cap
-   every other persona's flat stake is set from (§10 Policy v5).
+1. [`strategies/entry_boards.py`](../../src/sportstradamus/strategies/entry_boards.py)
+   and [`strategies/ledger.py`](../../src/sportstradamus/strategies/ledger.py) capture and commit.
+2. [`strategies/_ledger_selection.py`](../../src/sportstradamus/strategies/_ledger_selection.py)
+   and [`strategies/entry_replay.py`](../../src/sportstradamus/strategies/entry_replay.py)
+   select and compare entries.
 3. [`clv.py`](../../src/sportstradamus/clv.py) +
    [`nightly.py`](../../src/sportstradamus/nightly.py) `run` (the `reflect`
    command) — the settlement + CLV machinery stage 2 extended
@@ -55,13 +55,7 @@ grep -n "due_slot" src/sportstradamus/moneylines.py  # confer's ledger stage
 sportstradamus bet pickem --help                    # CLI alive
 ```
 
-The decision runs are `confer`'s `ledger morning` and `ledger afternoon` stages: the
-morning slot at the first `confer` run after the day's first board, the afternoon slot at the
-first at or after 17:00 (`strategies/ledger.py:due_slot`; clock times in
-[OPERATIONS.md](../OPERATIONS.md)). Each searches the scored offers the last board left in
-`data/runtime/ledger_pool.parquet` instead of scoring the board again, and its stage fails
-when that pool is more than two hours old. `sportstradamus bet ledger-commit --run-slot
-{morning,afternoon}` commits a slot by hand; `sportstradamus bet pickem` is on no schedule.
+See [OPERATIONS.md](../OPERATIONS.md) for refresh timing and retry instructions.
 Cron edits are owner-approved.
 
 ### Volatile product assumptions
@@ -690,8 +684,80 @@ and `construct_entries` takes no bankroll.
 **Scar.** The draw weights a pool's lowest-ranked entry at 0, so it never
 draws, and a pool of one entry draws nothing.
 
+### Policy v6
+
+Each published board freezes the offered player prices, fitted probabilities, opposing
+multipliers, pair correlations, modifiers, kickoff, timestamps and code revision. A board
+belongs to its Central publication date. Only that day's fixtures with known kickoffs
+at least five minutes away qualify. A successful paper pass marks the snapshot even if
+it found no bets. Receipts separates replay of captured boards, partial history and
+actually committed v6 paper entries. It never displays the selected slips.
+
+- All strategies use one unit per entry and stop at three per day. Within a path, a
+  league, player and normalized stat cannot recur at a new line, side or app. Other
+  stats are available on later entries. Each slip still has to satisfy app rules.
+- Each leg must clear its contextual break-even price and the full entry must clear
+  one unit of expected return. Power covers two through four, Flex five and six.
+  Sleeper four-pick Max requires an app quote, so the paper search skips it. Only
+  player picks enter the pool. Same-game pairs require recorded correlations and
+  allowed, positive modifiers. The paper ledger locks each tier and records estimates.
+- Per platform and size the search keeps the best line for each of the first 16
+  distinct player stats by contribution and evaluates up to 80 correlated combinations.
+  Strongest maximizes total expected profit in that pool with the remaining budget at
+  each refresh. No strategy sees later boards. Each of the other three runs 40 copies,
+  drawing an available app and size uniformly, then choosing uniformly, by all-hit
+  probability or by expected profit. The draw seed includes the board timestamp.
+- Compare graded stakes, averaging copies within a day before bootstrapping whole
+  dates. A pending entry still consumes a slot. Days without a bet count toward
+  coverage. Missing outcomes and unpriceable reductions stay ungraded.
+
+#### Reproduce the partial-history audit
+
+```bash
+poetry run python -m sportstradamus.scripts.entry_audit src/sportstradamus/data/runtime/history.parquet --since 2026-11-30 --until 2026-12-15 --ledger-dir data/ledger --parlay-dir src/sportstradamus/data/runtime/parlay_hist
+```
+
+History retains last scores and misses earlier boards. The top five pool counts one
+slot per player or quoted game. The size rows measure individual contributions with
+reference partners. The two-pick pair diagnostic counts all matching same-time,
+same-app, distinct-game pairs among those five, including overlaps. The strategies
+below it independently select without reuse from the wider board. Old boards lack
+pair prices so only simultaneous cross-game entries qualify. Over those 16 dates
+the 21 diagnostic pairs returned −18.7% against +6.7% expected. Strongest entered
+33, graded 31 and returned +24.1% against +4.5% expected (95% interval −34.3%
+to +80.4%). It reached two entries on 12 dates and three on nine. No Flex entries
+qualified and only one strongest entry was on Sleeper. These data do not establish
+positive returns or consistent daily availability.
+
+Including the five earlier partial dates (use `--since 2026-11-25`) tests sensitivity to
+the start date. Of 92 top-five legs in the two-pick context, 88 graded at +2.85%
+expected and −3.87% observed reference return. Their 26 overlapping same-time pairs
+returned −34.31% against +6.72% expected. Across all 21 available dates the broader
+search gave the following flat-unit returns. Counts for the sampled strategies average
+40 paths. Two strongest entries remained ungraded.
+
+| Approach | Entries | Graded | Expected ROI | Graded ROI | 95% interval | Days with 2+ | Days with 3 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Exploratory | 34.73 | 32.75 | +3.86% | +15.63% | −37.08% to +61.23% | 55.8% | 42.9% |
+| Probability | 34.80 | 32.80 | +3.72% | +12.51% | −38.73% to +57.96% | 56.2% | 42.9% |
+| EV | 34.85 | 32.85 | +4.14% | +16.99% | −37.75% to +65.72% | 56.4% | 42.9% |
+| Strongest available | 36 | 34 | +4.55% | +13.13% | −48.16% to +66.26% | 61.9% | 42.9% |
+
+The saved search also contained 15,875 same-game player pairs with two resolved legs.
+Independence, current correlation and 1.5 times current correlation scored 0.216453,
+0.216235 and 0.216201 on conditional Brier. The stronger setting's change had a 95%
+interval from −0.000315 to +0.000218. This selected sample cannot verify live availability
+or a return from changing the correlation. Keep the existing strength.
+
+Policy v5 used incomplete Sleeper tiers. All 346 no-push, one-miss Sleeper Flex
+records in that period settled at zero. The optional ledger audit estimates replacement
+multipliers only where every leg has the same score time and matching two-sided prices
+and fitted probabilities before commitment. None of those 346 matched. Preserve the
+ledger and keep these estimates separate from v6 results.
+
 ## 11. Ledger (append-only, newest first, cap ~15)
 
+- 2026-12-16 · v6 shares entry selection with Receipts and commits each refreshed board.
 - 2026-12-10 · slots move into `confer` (morning: first run after the day's first board,
   14:05 weekdays / 11:05 weekends; afternoon: first at or after 17:00) · candidates read
   from the board's ledger pool, not rescored · policy unchanged · detail OPERATIONS.md

@@ -69,8 +69,8 @@ leftover `<repo-dir>` as an input redirect, and the line never runs.
 
 | Job | Cadence | Limit | Purpose |
 |---|---|---|---|
-| `prophecize` | hourly, 8am–8pm | 20 min | score offers; write dashboard snapshots, the forward captures (below) and the ledger pool |
-| `confer` | 5 slots a day | 10 min | broad odds/props fetch, the credit governor deciding which leagues each slot fetches; then the simulated-bettor ledger's slot when one is due (below) |
+| `prophecize` | hourly, 8am–8pm | 20 min | score offers; write dashboard snapshots, forward captures, pickem pool and paper decisions |
+| `confer` | 5 slots a day | 10 min | broad odds/props fetch, the credit governor deciding which leagues each slot fetches; then retry a pending paper decision |
 | `reflect` | nightly 2am | 3 h | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, the NBA's and NHL's play-by-play links and the game simulation's nightly steps; then the upkeep that has come due (below) |
 | `meditate` | weekly, by hand on the dev box | 8 h | retrain models; `scripts/sync_to_prod.sh` sends the results (below) |
 | `vigil` | every 10 min, game hours | 5 min | closing-line capture for games starting in 5–25 min; no-op tick when nothing is due or spooled |
@@ -178,13 +178,11 @@ Couplings to keep in sync:
 - `vigil` is the per-game data floor and is never throttled by the
   governor — don't widen its hours without re-checking the credit budget.
 - Every job but `vigil` holds the shared archive lock for its whole run.
-- The simulated-bettor ledger commits inside `confer`: its morning slot at the first run
-  after the day's first board (14:05 on weekdays, 11:05 on weekends), its afternoon slot at
-  the first run at or after 17:00 (`strategies/ledger.py:due_slot`). It searches the scored
-  offers the last board left in `data/runtime/ledger_pool.parquet` instead of scoring them
-  again, and its stage fails when that pool is more than two hours old (policy:
-  [handoffs/sim-bettor-ledger.md](handoffs/sim-bettor-ledger.md) §10). Moving a `confer`
-  slot or `prophecize`'s first hour moves the slots with it.
+- `prophecize` saves each published slate to `data/runtime/entry_boards/<day>/<stamp>/`
+  and commits the simulated bettor's decisions. `confer` retries the latest unprocessed
+  board. Morning and afternoon label runs before and after 17:00 Central. The budget
+  resets at midnight Central. Nightly `reflect` writes `data/runtime/entry_results.parquet`.
+  See [the v6 policy](handoffs/sim-bettor-ledger.md#policy-v6).
 - The minutes follow the games: starts fall on the hour or the half hour and a run
   publishes its board once, at its end. `prophecize` at :20 lands it about a quarter of
   an hour before the :00 starts, and `confer` at :05 puts a fresh sportsbook poll in
@@ -318,11 +316,6 @@ memory until the pass ends (about 0.7 MB a game), until it has caught up.
 
 - `simulation.update` stores the games each simulated league played: the NFL's reads the
   season's nflverse play-by-play anew, a few seconds. `--skip-update` skips it.
-- `simulation.fill_history` prices the settled history rows no scoring run priced, newest
-  runs first, for at most 15 minutes a night. A box's first nights work through the rows
-  since 2026-11-13 (about half an hour of simulation for three weeks of NFL rows, and
-  about three quarters of an hour, 850 simulations, for four weeks of NBA rows); after that
-  it has nothing to do.
 - `monitor.replay_finished` replays each finished game once its posted lines are graded, for
   at most 10 minutes a night (about 2.6 seconds a game on the dev box), into
   `data/runtime/sim_replay/`. A box's first nights work through the games since 2026-11-13.
@@ -512,16 +505,10 @@ Quick checks when collection or serving looks wrong:
   failed one still ran unless it needs that one's output (a failed `grade history` skips
   each stage that reads history). A league whose `update <league>` failed is graded on its
   stored gamelog. A due upkeep stage that failed or was skipped runs again the next night.
-- **`confer` pings FAIL on its `ledger <slot>` stage**: the ping names the error.
-  `the board run's pool is … old` means no `prophecize` run wrote
-  `data/runtime/ledger_pool.parquet` in the last two hours, and the slot drew nothing.
-  `failed this <slot> slot` means an app's entry search raised: that app sits the slot
-  out and the other app's entries commit. The pool holds what the last board run scored,
-  so an app whose scrape or scoring failed in that run has no entries in the slot, and
-  failed fit curves leave the entries on each offer's own price. Re-running a slot adds
-  nothing, since each replicate already drew in it; to commit a missed slot, run
-  `sportstradamus bet ledger-commit --run-slot <slot>` after a board run (a morning not
-  drawn before 17:00 is otherwise missed). `bet pickem` searches the same pool.
+- **A ledger stage fails** when the latest board is over two hours old or the paper
+  selection fails. Check the publish and entry replay board stages. After a fresh
+  publish, retry with `sportstradamus bet ledger-commit --run-slot morning` (use
+  `afternoon` from 17:00 Central). Replaying a committed board adds nothing.
 - **Whole league unfit to serve** (retrain in flight, schema break): prefix the
   cron line with `SPORTSTRADAMUS_HOLD_LEAGUES=NFL` (comma-separated for several).
   `league_is_live` then reports the league idle, so `prophecize` skips it while

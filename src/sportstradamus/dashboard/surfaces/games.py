@@ -3,7 +3,7 @@
 Folds the former Game + Slips surfaces together: a shared platform + game picker
 drives the nebula hero (matchup, shape glyph, prophecy subline, Total/Spread/Shape),
 the game's team, matchup and game lines, and the interactive constellation. A slip is
-then built by clicking candidate stars from scratch, or pre-seeded from a story.
+then built by clicking individual stars.
 """
 
 import html
@@ -18,12 +18,11 @@ from sportstradamus.dashboard.components.game_lines import render_game_lines
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
 from sportstradamus.dashboard.components.hero import page_hero
 from sportstradamus.dashboard.components.slip_builder import render_constellation_builder
-from sportstradamus.dashboard.components.slip_readout import ev_text
 from sportstradamus.dashboard.components.slip_state import (
     _BUILDER,
+    _EDIT_ID,
     _LEGS,
     _PLATFORM,
-    seed_from_story,
 )
 from sportstradamus.dashboard.data import (
     format_ts,
@@ -37,8 +36,10 @@ from sportstradamus.dashboard.data import (
     load_game_forecasts,
     load_pair_modifiers,
     load_slate_shapes,
+    load_user_slips,
     sport_filtered,
 )
+from sportstradamus.dashboard.lenses import price_board, unlocked
 from sportstradamus.dashboard.narrative import (
     SHAPE_DISPLAY,
     SHAPE_HELP,
@@ -47,8 +48,9 @@ from sportstradamus.dashboard.narrative import (
     game_headline,
     home_away,
 )
-from sportstradamus.dashboard.slip_engine import payout_check, play_type_for
+from sportstradamus.dashboard.slip_engine import play_type_for
 from sportstradamus.dashboard.theme import GOLD, GRAY, SEQUENTIAL_COLORS, team_name
+from sportstradamus.prediction.payouts import POWER_MAX_SIZE
 
 # Hero shape glyph — matches the mockup's 74px .glyphwrap.
 _HERO_GLYPH_SIZE = 74
@@ -198,10 +200,8 @@ def _story_menu(sub: pd.DataFrame, story_ids: list) -> tuple[dict, int]:
     return labels, opening
 
 
-def _render_story_preloader(
-    stories: pd.DataFrame, platform: str, game: str, date: str, offers: pd.DataFrame
-) -> None:
-    """Optional: pre-load a story's legs into the constellation for the chosen game."""
+def _render_story(stories: pd.DataFrame, platform: str, game: str, date: str) -> None:
+    """Explore game scripts independently of the selections on the slip."""
     # The stories snapshot lags offers (absent until the first prophecize writes it);
     # game_headline guards the hero the same way.
     if stories.empty:
@@ -215,7 +215,7 @@ def _render_story_preloader(
     labels, opening = _story_menu(sub, story_ids)
 
     story_id = st.selectbox(
-        "Preload a story (optional)",
+        "Game script",
         story_ids,
         index=opening,
         format_func=labels.get,
@@ -226,27 +226,6 @@ def _render_story_preloader(
     dek = str(rows.iloc[0]["dek"]) if "dek" in rows.columns and rows.iloc[0]["dek"] else ""
     if dek:
         st.caption(dek)
-    objective = st.radio(
-        "Start from",
-        ["builder", "moon"],
-        format_func=lambda o: "Bankroll Builder" if o == "builder" else "Shoot the Moon",
-        horizontal=True,
-        key="cascade_objective",
-    )
-    orow = rows.loc[rows["objective"] == objective]
-    if orow.empty:
-        return
-    o = orow.iloc[0]
-    st.caption(f"{int(o['bet_size'])} legs · {ev_text(o['ev'], o['model_ev'])}")
-    # A preset the fit did not price (or one from before it priced presets) has no fitted
-    # joint; a priced one's payout is its ev over that joint.
-    if pd.notna(o["ev"]):
-        play_type = play_type_for(platform, int(o["bet_size"]))
-        for line in payout_check(o["legs"], play_type, o["joint_p"], o["ev"] / o["joint_p"]):
-            st.caption(line)
-    if st.button("Seed constellation", key="cascade_seed", type="primary"):
-        seed_from_story(o["legs"], platform, offers)
-        st.rerun()
 
 
 def _platform_selector(offers: pd.DataFrame, forecasts: pd.DataFrame) -> str:
@@ -256,14 +235,19 @@ def _platform_selector(offers: pd.DataFrame, forecasts: pd.DataFrame) -> str:
     )
     if not platforms:
         return st.session_state[_PLATFORM]
-    index = platforms.index("Underdog") if "Underdog" in platforms else 0
+    if st.session_state[_LEGS]:
+        return st.selectbox(
+            "Platform", [st.session_state[_PLATFORM]], disabled=True, key="active_platform"
+        )
+    preferred = st.session_state.get("entry_platform", st.session_state[_PLATFORM])
+    index = platforms.index(preferred) if preferred in platforms else 0
     return st.selectbox("Platform", platforms, index=index, key="game_platform")
 
 
-def _select_slip_label(games: dict[str, dict], slip_game: str) -> None:
+def _select_slip_label(games: dict[str, dict], leg: dict) -> None:
     """Point the game selectbox at the active slip's game when it's a listed candidate."""
     for label, info in games.items():
-        if info["game"] == slip_game:
+        if info["game"] == leg["game"] and info["date"] == leg["date"]:
             st.session_state["game_select"] = label
             return
 
@@ -281,7 +265,7 @@ def _game_select(games: dict[str, dict], legs: list[dict]) -> tuple[str, str]:
             st.info("No priced games on this platform right now.")
         return slip_game, (str(legs[0]["date"]) if legs else "")
     if slip_game:
-        _select_slip_label(games, slip_game)
+        _select_slip_label(games, legs[0])
     else:
         _apply_game_preselect(list(games))
     choice = st.selectbox("Game", list(games), key="game_select")
@@ -359,7 +343,7 @@ ctxs = load_game_ctxs()
 stories = sport_filtered(load_current_game_stories())
 parlays = load_current_parlays()
 
-# The picker (platform + game selectboxes side by side, then hero + story preloader full
+# The picker (platform + game selectboxes side by side, then hero + game scripts full
 # width) stays visible whether or not a slip is seeded; a live slip pins it to that slip's
 # game (see _game_select).
 legs = st.session_state[_LEGS]
@@ -373,7 +357,14 @@ else:
     with pcol:
         platform = _platform_selector(offers, forecasts)
     st.session_state[_PLATFORM] = platform
+    st.session_state.entry_platform = platform
+    size = st.session_state.get("entry_size", 2)
+    # Max 4 has no single-leg payout proxy. Stars need a priced reference to be visible.
+    if platform == "Sleeper" and size == POWER_MAX_SIZE:
+        size = 2
     games = _candidate_games(offers, platform, forecasts)
+    if not offers.empty:
+        offers = price_board(offers, size)
     with gcol:
         focus_game, focus_date = _game_select(games, legs)
     if focus_game:
@@ -402,13 +393,20 @@ else:
             date=focus_date,
             forecasts=forecasts,
         )
-        _render_story_preloader(stories, platform, focus_game, focus_date, offers)
+        _render_story(stories, platform, focus_game, focus_date)
 
 st.divider()
 if focus_game and group.empty:
     st.caption("No offers for this game yet.")
     st.stop()
 if focus_game:
+    # The constellation and its wider lens must stay on the selected slate.
+    offers = offers[offers["Date"].astype(str).eq(focus_date)]
+    st.caption(
+        f"Star EV uses {size}-pick {play_type_for(platform, size)}. The slip prices its actual size."
+    )
+    if st.toggle("Hide locked player stats", value=True, key="games_hide_locked"):
+        offers = unlocked(offers, load_user_slips(), st.session_state[_EDIT_ID])
     _render_lens_toggles()
 render_constellation_builder(
     offers,

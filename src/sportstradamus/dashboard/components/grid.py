@@ -56,6 +56,20 @@ _DASH_FORMATTER = JsCode(
 # fit_columns_on_grid_load sizes every other column from its header text, which would clip
 # the trace, so this column states its own width and holds it as the flex floor.
 _SPARK_COL_WIDTH = 140
+# A fitted Board grid otherwise squeezes its first column into one letter per line.
+_BOARD_MIN_WIDTH = 56
+# Keep Board rows single-line. AG Grid measures wrapped cells before the spark renderer settles.
+_BOARD_WIDTHS = {
+    "Player": 128,
+    "Market": 118,
+    "Match": 90,
+    "League": 86,
+    "Projection": 124,
+    "Cons Edge": 78,
+    "Win %": 72,
+    "Line": 64,
+    "Boost": 80,
+}
 
 # Light text (textColor token) reads on every painted bucket because only the saturated
 # ramp ends are painted — the near-neutral band stays unpainted.
@@ -458,6 +472,15 @@ def build_themed_grid_options(
     present = set(df.columns)
     has_bet = "Bet" in present
     gb = GridOptionsBuilder.from_dataframe(df)
+    if arrow_col:
+        gb.configure_default_column(
+            minWidth=_BOARD_MIN_WIDTH,
+            wrapHeaderText=True,
+            autoHeaderHeight=True,
+            suppressHeaderFilterButton=True,
+        )
+        for col in present.intersection(_BOARD_WIDTHS):
+            gb.configure_column(col, minWidth=_BOARD_WIDTHS[col], tooltipField=col)
     gb.configure_selection(selection_mode=selection_mode, use_checkbox=False)
     # enableBrowserTooltips renders the header tooltips as native browser titles (reliable;
     # AG Grid's own tooltip component otherwise needs extra wiring and a long show delay).

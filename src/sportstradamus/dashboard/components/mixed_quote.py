@@ -1,4 +1,4 @@
-"""A manual, selection-bound payout quote for a mixed entry."""
+"""Selection-bound quotes for mixed entries and player slips."""
 
 from __future__ import annotations
 
@@ -9,18 +9,30 @@ from hashlib import sha256
 import pandas as pd
 import streamlit as st
 
-from sportstradamus.dashboard.data import load_current_offers
-from sportstradamus.dashboard.legs import find_offer_idx
+from sportstradamus.clv import known_commence_times
+from sportstradamus.dashboard import data
+from sportstradamus.dashboard.legs import find_offer_idx, fixture_offers
 from sportstradamus.prediction.mixed_entries import QUOTE_GAME_RESULTS, MixedQuote
-from sportstradamus.prediction.team_legs import lines_allowed
+from sportstradamus.prediction.payouts import POWER_MAX_SIZE, UNDERDOG_FLEX_CAP
+from sportstradamus.prediction.team_legs import is_line, lines_allowed
 
 MIXED_QUOTE_KEY = "mixed_entry_quote"
+_TIERS_KEY = "entry_payout_tiers"
+# Without a clock, trust only a player's current hourly prophecize snapshot.
+_BOARD_MAX_AGE = pd.Timedelta(hours=1)
+
+
+def clear_quotes() -> None:
+    """Any edit invalidates the app's quote, even when the same leg is re-added."""
+    st.session_state.pop(MIXED_QUOTE_KEY, None)
+    st.session_state.pop(_TIERS_KEY, None)
 
 
 def _signature(legs: Sequence[Mapping], platform: str) -> tuple:
     picks = sorted(
         (
             leg["league"],
+            leg["date"],
             leg.get("game_id") or leg["game"],
             leg.get("game_option_id") or "",
             leg["player"],
@@ -34,20 +46,30 @@ def _signature(legs: Sequence[Mapping], platform: str) -> tuple:
     return platform, tuple(picks)
 
 
+def _open_offer(leg: Mapping, game: pd.DataFrame, platform: str, now: pd.Timestamp) -> bool:
+    idx = find_offer_idx(leg, game, platform)
+    if idx is None:
+        return False
+    option_id = leg.get("game_option_id")
+    if option_id and option_id != game.loc[idx].get("Game Option ID"):
+        return False
+    commence = pd.to_datetime(game.loc[idx].get("Commence"), utc=True, errors="coerce")
+    if pd.notna(commence):
+        return commence > now
+    if is_line(leg):
+        return False
+    kickoff = known_commence_times(game).loc[idx]
+    if pd.notna(kickoff):
+        return kickoff > now.tz_localize(None)
+    updated = pd.Timestamp(data.CURRENT_OFFERS_PATH.stat().st_mtime, unit="s", tz="UTC")
+    today = now.tz_convert("America/Chicago").date().isoformat()
+    return leg["date"] >= today and now - _BOARD_MAX_AGE <= updated <= now
+
+
 def _current(legs: Sequence[Mapping], platform: str) -> bool:
-    offers = load_current_offers()
+    offers = data.load_current_offers()
     now = pd.Timestamp.now(tz="UTC")
-    for leg in legs:
-        idx = find_offer_idx(leg, offers, platform)
-        if idx is None:
-            return False
-        commence = pd.to_datetime(offers.loc[idx].get("Commence"), utc=True, errors="coerce")
-        if pd.isna(commence) or commence <= now:
-            return False
-        option_id = leg.get("game_option_id")
-        if option_id and option_id != offers.loc[idx].get("Game Option ID"):
-            return False
-    return True
+    return all(_open_offer(leg, fixture_offers(leg, offers), platform, now) for leg in legs)
 
 
 def active_mixed_quote(legs: Sequence[Mapping], platform: str) -> MixedQuote | None:
@@ -108,3 +130,67 @@ def render_mixed_quote(legs: Sequence[Mapping], platform: str, *, key: str) -> N
                 st.error(str(exc) or "Use the payout tier format shown.")
                 return
             st.session_state[MIXED_QUOTE_KEY] = signature, quote
+
+
+def active_payout_tiers(legs: Sequence[Mapping], platform: str) -> tuple[float, ...] | None:
+    saved = st.session_state.get(_TIERS_KEY)
+    if saved is None:
+        return None
+    signature, tiers = saved
+    if signature == _signature(legs, platform) and _current(legs, platform):
+        return tiers
+    st.session_state.pop(_TIERS_KEY, None)
+    return None
+
+
+def render_entry_quote(legs: Sequence[Mapping], platform: str, *, key: str) -> None:
+    """Quote the exact selected entry, including each supported partial payout."""
+    if any(map(is_line, legs)):
+        render_mixed_quote(legs, platform, key=key)
+        return
+    n = len(legs)
+    if (
+        n > UNDERDOG_FLEX_CAP
+        or n < POWER_MAX_SIZE
+        or (n == POWER_MAX_SIZE and platform == "Underdog")
+    ):
+        return
+    if not _current(legs, platform):
+        st.caption("Only current, unlocked selections can take an in-app quote.")
+        return
+    signature = _signature(legs, platform)
+    edit_key = f"{key}_tiers_{sha256(repr(signature).encode()).hexdigest()[:12]}"
+    tiers = _tier_form(n, platform, edit_key)
+    if tiers is not None:
+        st.session_state[_TIERS_KEY] = signature, tiers
+        st.rerun()
+    if active_payout_tiers(legs, platform) is not None:
+        if st.button("Remove payout quote", key=f"{key}_remove_quote"):
+            clear_quotes()
+            st.rerun()
+
+
+def _tier_form(n: int, platform: str, edit_key: str) -> tuple[float, ...] | None:
+    labels = ["All hit"]
+    if n > POWER_MAX_SIZE:
+        labels.append("One miss")
+        if n == UNDERDOG_FLEX_CAP or platform == "Sleeper":
+            labels.append("Two misses")
+    with st.expander("Enter in-app payout"):
+        st.caption("Enter the final payout multiples, including the stake and all adjustments.")
+        with st.form(edit_key):
+            fields = [st.text_input(label) for label in labels]
+            submitted = st.form_submit_button("Use payout")
+    if not submitted:
+        return None
+    try:
+        values = tuple(Decimal(field) for field in fields)
+    except InvalidOperation:
+        st.error("Enter a number for each tier.")
+        return None
+    if any(not x.is_finite() or x <= 0 for x in values) or list(values) != sorted(
+        values, reverse=True
+    ):
+        st.error("Enter positive payouts from largest to smallest.")
+        return None
+    return tuple(map(float, values))

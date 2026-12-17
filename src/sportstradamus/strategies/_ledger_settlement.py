@@ -25,6 +25,7 @@ from sportstradamus.analysis import _gameday_rows_for, _resolve_leg
 from sportstradamus.helpers.archive import archive_market
 from sportstradamus.helpers.io import read_history
 from sportstradamus.history_schema import PREDICTION_KEY
+from sportstradamus.prediction.entry_pricing import settled_multiplier
 from sportstradamus.prediction.payouts import (
     LEG_LOSS,
     LEG_PUSH,
@@ -249,7 +250,7 @@ def _entry_clv_stats(record: dict, clv_by_leg: dict[tuple, dict]) -> dict:
 
 def settle_entry(
     record: dict, leg_outcomes: dict[tuple, int | None], clv_by_leg: dict[tuple, dict]
-) -> dict:
+) -> dict | None:
     """One entry's settled P&L in ``Decimal``, at what the platform pays its outcome.
 
     The entry pays its table tier for the real outcome, times the multipliers
@@ -271,17 +272,30 @@ def settle_entry(
     # records committed before the platform field existed have no such key,
     # and the append-only ledger must settle those old records forever.
     platform = record.get("platform", "Underdog")
-    _, payout_curve = payout_curve_for(platform, record["contest_variant"])
-    bare_table = record["policy_version"] == _BARE_TABLE_POLICY
-    mult = float(
-        outcome_payouts(
-            outcomes,
-            1.0 if bare_table else np.array([leg["boost"] for leg in legs]),
-            payout_curve,
-            full_refund_below_size=SLEEPER_FULL_REFUND_MAX_SIZE if platform == "Sleeper" else None,
-            pair_modifier=1.0 if bare_table else record["pair_modifier"],
-        )[0]
-    )
+    if "payout_tiers" in record:
+        mult = settled_multiplier(
+            legs,
+            outcomes[0],
+            platform,
+            tiers=record["payout_tiers"],
+            pair_modifier=record["pair_modifier"],
+        )
+        if mult is None:
+            return None
+    else:
+        _, payout_curve = payout_curve_for(platform, record["contest_variant"])
+        bare_table = record["policy_version"] == _BARE_TABLE_POLICY
+        mult = float(
+            outcome_payouts(
+                outcomes,
+                1.0 if bare_table else np.array([leg["boost"] for leg in legs]),
+                payout_curve,
+                full_refund_below_size=SLEEPER_FULL_REFUND_MAX_SIZE
+                if platform == "Sleeper"
+                else None,
+                pair_modifier=1.0 if bare_table else record["pair_modifier"],
+            )[0]
+        )
     stake = Decimal(record["stake"])
     payout = Decimal(str(mult)) * stake
     pnl = payout - stake
@@ -325,4 +339,8 @@ def settle_day(date: datetime.date, stats: dict, archive) -> list[dict]:
         distinct_leg_key(leg): leg for entry in entries for leg in entry["canonical_legs"]
     }
     clv_by_leg = join_clv(distinct_legs, archive)
-    return [settle_entry(entry, leg_outcomes, clv_by_leg) for entry in entries]
+    return [
+        row
+        for entry in entries
+        if (row := settle_entry(entry, leg_outcomes, clv_by_leg)) is not None
+    ]

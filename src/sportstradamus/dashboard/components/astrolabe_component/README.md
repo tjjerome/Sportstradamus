@@ -32,7 +32,7 @@ component-argument marshalling handles the encoding.
 
 - **Priced** (2+ legs, each one the fit priced): `slip_engine.astrolabe_payload(score)`'s
   dict — legs, play type, payout, `win_corr`, `win_indep`, `ev`, `kelly` (all three dials on
-  the legs' fitted chances) and the `crowns` scale. `payout_approximate` rides along undrawn.
+  the legs' fitted chances) and the `crowns` scale. `payout_approximate` marks estimated all-hit payouts.
 - **Rest** (0–1 legs, or a slip holding a leg the fit did not price): `{"legs": n}`, from
   the builder below two legs and from `astrolabe_payload` above. Every dial number eases to
   0 — both win dots and the EV dot at their value-0 poses, a zero-length lift arc, the gem
@@ -52,13 +52,9 @@ component-argument marshalling handles the encoding.
   — the `-90` reconciles the circle path's own dash-start reference (3 o'clock) against the
   dot angle's convention (0° = 12 o'clock). Green (`bandGreen`) when `win_corr >= win_indep`,
   red (`bandRed`) below. Matches both mockup snapshots exactly.
-- **EV dot**, crown `crowns.ev`: `angle = -180 * (1 - clamp(value, 0, crown) / crown)` — same
-  shape as the win dots, negated per the spec's "opposite angular direction" wording. EV's
-  domain is stated as `[0, crown]`; a negative EV clamps to the value=0 pose (bottom) rather
-  than extending the domain below zero. The mockup's own demo EV number doesn't fit any
-  formula tried against it exactly (its weak-state pose is illustrative, not a literal plot —
-  it uses a negative value outside the stated domain); the crown-boundary behavior (0° at or
-  past crown) does match regardless of sign convention.
+- **EV dot** uses the left midpoint for break-even. Returns down to `crowns.ev_min` (-15%)
+  rotate 90 degrees toward the bottom, and gains up to `crowns.ev` (+10%) rotate 90 degrees
+  toward the top. The number stays uncapped and the orbital glows beyond either limit.
 - **Kelly gem** (not a dot — the fixed centre gem, scale + opacity): linear interpolation
   between the mockup's weak (`scale(.66)`/`opacity:.55`) and strong (`scale(1.08)`/`opacity:1`)
   poses over `t = clamp(value, 0, crown) / crown`. The mockup's own demo Kelly number

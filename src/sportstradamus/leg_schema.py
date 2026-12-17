@@ -25,6 +25,7 @@ LEG_FIELDS = (
     "platform",
     "win_prob",
     "boost",
+    "opp_boost",
     "push_prob",
     "kelly",
     # The EV stamp's read of the leg (blend/ev_stamp.py): the fitted win chance and
@@ -155,6 +156,7 @@ def build_leg(row: Mapping) -> dict:
     leg["line"] = float(row["Line"])
     leg["win_prob"] = _numeric_or_default(row, "Win Prob", None)
     leg["boost"] = _numeric_or_default(row, "Boost", 1.0)
+    leg["opp_boost"] = _numeric_or_default(row, "Opp Boost", None)
     leg["push_prob"] = _numeric_or_default(row, "Push Prob", 0.0)
     leg["kelly"] = _numeric_or_default(row, "Kelly", 0.0)
     leg["fit_prob"] = _numeric_or_default(row, "Fit Prob", None)

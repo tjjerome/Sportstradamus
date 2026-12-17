@@ -1,6 +1,6 @@
 """Receipts — the "prove it" surface.
 
-Every number prices ``realized.settled_offers``: sides the platform posted, one bet per
+The single-leg benchmark prices ``realized.settled_offers``: sides the platform posted, one bet per
 platform, each graded at the platform's real payout. The hero is the model's recommended
 legs (the 5 %-edge rule the board ran before EV led it) with every posted side as context;
 beneath it the recommended legs' cumulative units, skeptic checks (CLV beat rate, Brier,
@@ -21,6 +21,7 @@ from sportstradamus.analysis import compute_book_brier_skill_score
 from sportstradamus.dashboard.components.by_side import render_by_side
 from sportstradamus.dashboard.components.hero import desk_only_notice, page_hero
 from sportstradamus.dashboard.components.profit_sim import (
+    render_entry_results,
     render_profit_sim,
     render_profit_sim_summary,
 )
@@ -34,6 +35,7 @@ from sportstradamus.dashboard.components.tickets import build_tickets, render_ti
 from sportstradamus.dashboard.data import (
     format_ts,
     load_calibration_summary,
+    load_entry_results,
     load_history,
     load_profit_sim_summary,
     load_resolve_meta,
@@ -52,6 +54,9 @@ page_hero("THE RECEIPTS", "Receipts")
 desk_only_notice()
 
 
+st.subheader("Entry simulator")
+render_entry_results(load_entry_results())
+st.subheader("Single-leg record")
 history = load_history()
 
 if history.empty:
@@ -246,12 +251,11 @@ else:
             hide_index=True,
         )
 
-st.subheader("Strategy simulator — retrospective (hindsight)")
+st.subheader("Single-leg strategy benchmark")
 st.caption(
-    "If you'd staked the model's positive-edge bets under each strategy. Computed nightly — "
-    "ROI / Sharpe / drawdown / win-rate over each look-back window."
+    "Legacy model and market EV filters, sampled by Kelly score. ROI here measures change "
+    "in starting bankroll. This benchmark grades individual legs."
 )
-st.caption("Forward paper-trading ledger lands with the sim-bettor-ledger lane.")
 render_profit_sim_summary(load_profit_sim_summary())
-with st.expander("Customize & run a live backtest"):
+with st.expander("Customize the single-leg backtest"):
     render_profit_sim(history)

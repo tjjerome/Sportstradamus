@@ -4,9 +4,8 @@ Two render entry points share the ``slip_state`` API (session-state contract,
 seed/add/lock primitives) and one live scorer (``slip_engine.score_slip``):
 
 * :func:`render_constellation_builder` — same-game, correlation-aware, with a
-  live deterministic thesis headline. Hosted on the Games surface; seeded from a
-  story (Bankroll Builder / Shoot the Moon), a game-seed selection, or a sidebar
-  edit. Carries the focus game's Total / Spread / Shape context banner.
+  live deterministic thesis headline. Hosted on the Games surface, with the
+  focus game's Total / Spread / Shape context banner.
 * :func:`render_simple_builder` — any-game, grade-only (no thesis); hosted on the
   Board over a cross-game selection.
 
@@ -31,8 +30,11 @@ from sportstradamus.dashboard.components.constellation import constellation_figu
 from sportstradamus.dashboard.components.constellation_component import render_constellation
 from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
 from sportstradamus.dashboard.components.form_spark import form_sparks, move_sparks
-from sportstradamus.dashboard.components.mixed_candidates import render_mixed_candidates
-from sportstradamus.dashboard.components.mixed_quote import active_mixed_quote, render_mixed_quote
+from sportstradamus.dashboard.components.mixed_quote import (
+    active_mixed_quote,
+    active_payout_tiers,
+    render_entry_quote,
+)
 from sportstradamus.dashboard.components.pair_note import render_pair_note
 from sportstradamus.dashboard.components.satellite_picker import (
     render_added_legs,
@@ -42,7 +44,6 @@ from sportstradamus.dashboard.components.scars import coming_scar
 from sportstradamus.dashboard.components.slip_readout import rail_lines
 from sportstradamus.dashboard.components.slip_state import (
     _BANKROLL,
-    _BUILDER,
     _LEGS,
     _PLATFORM,
     add_leg,
@@ -62,7 +63,7 @@ from sportstradamus.dashboard.slip_engine import (
 from sportstradamus.dashboard.viewport import is_mobile
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction.stories.legs import validate_parlay_legs
-from sportstradamus.prediction.team_legs import corr_key, is_line
+from sportstradamus.prediction.team_legs import corr_key
 from sportstradamus.strategies.kelly import NO_EVIDENCE_SHRINKAGE
 
 # The selected-legs list rides in a fixed-height scroll region so adding or removing a leg never
@@ -124,8 +125,7 @@ def render_constellation_builder(
 
     Draws ``focus_game``'s star map whether or not a slip is seeded: the game's
     strongest candidates are clickable stars and the rest of its legs wait behind
-    the *deeper* lens, so a slip can be built from scratch by clicking or pre-seeded
-    from a story; a star's hover card opens the full offer detail without disturbing
+    the *deeper* lens. A star's hover card opens the full offer detail without disturbing
     the slip. Other-game slip legs show as satellites. Two lens toggles
     (``games.py``'s ``lens_deep`` / ``lens_wider`` session-state bools) turn on the
     map's "look deeper" / "look wider" overlays. ``mods`` is the pair-modifier map:
@@ -166,7 +166,6 @@ def render_constellation_builder(
         bans=banned_partners(legs, mods, platform=platform),
     )
     _render_leg_panel(legs, pool, focus_game=focus_game, key_prefix=key_prefix)
-    render_mixed_candidates(offers, game=focus_game, platform=platform, key_prefix=key_prefix)
     valid, reason = validate_parlay_legs(legs, platform=platform)
     notes = st.container()
     if len(legs) < 2:
@@ -219,16 +218,14 @@ def render_simple_builder(
 ) -> None:
     """Any-game grade-only editor (no thesis); legs come from a Board selection."""
     legs = st.session_state[_LEGS]
-    if not legs or st.session_state[_BUILDER] != "simple":
+    if not legs:
         return
     _render_leg_list(key_prefix)
     if len(legs) < 2:
         st.caption("Select at least two legs to price the slip.")
         return
     platform = st.session_state[_PLATFORM]
-    # A Board slip spans games, so the both-teams rule doesn't apply; a repeated player
-    # still blocks the lock, and the pair note leaves saying so to this warning.
-    valid, reason = validate_parlay_legs(legs, require_both_teams=False, platform=platform)
+    valid, reason = validate_parlay_legs(legs, platform=platform)
     if not valid:
         st.warning(reason)
     _render_price(legs, ctxs, mods, platform=platform, valid=valid, key_prefix=key_prefix)
@@ -251,8 +248,8 @@ def _render_price(
     no pair on the slip.
     """
     shrink = slip_shrinkage(legs)
-    if valid and any(map(is_line, legs)):
-        render_mixed_quote(legs, platform, key=key_prefix)
+    if valid:
+        render_entry_quote(legs, platform, key=key_prefix)
     score = score_slip(
         legs,
         ctxs,
@@ -261,6 +258,7 @@ def _render_price(
         bankroll=Decimal(str(st.session_state[_BANKROLL])),
         shrinkage=shrink,
         mixed_quote=active_mixed_quote(legs, platform),
+        payout_tiers=active_payout_tiers(legs, platform),
     )
     _render_metrics(score, legs, key_prefix=key_prefix)
     render_pair_note(score, legs, platform)

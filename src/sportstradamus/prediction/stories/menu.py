@@ -293,7 +293,13 @@ def _best_subsets(
     ]
     if not combos:
         return None, None
-    scored = [score_subset(bet_id, sctx, stat_by_label) for bet_id in shortlist(combos, sctx)]
+    scored = [
+        s
+        for bet_id in shortlist(combos, sctx)
+        if (s := score_subset(bet_id, sctx, stat_by_label)) is not None
+    ]
+    if not scored:
+        return None, None
     builder = min(
         (s for s in scored if s["bet_size"] <= POWER_MAX_SIZE),
         key=lambda s: (-s["ev"], s["bet_size"], s["bet_id"]),

@@ -1,4 +1,4 @@
-"""The simulation's price, mean and legs on a run's offers, its pre-warm and its fill of history.
+"""The simulation's price, mean and legs on a run's offers and its pre-warm.
 
 A made-up league stands in for an engine: two games, a back or two a team, and yards that
 follow the team's score, so a higher book total lifts a back's chance over his line.
@@ -6,7 +6,6 @@ follow the team's score, so a higher book total lifts a back's chance over his l
 
 import logging
 from dataclasses import replace
-from itertools import count
 from types import SimpleNamespace
 
 import numpy as np
@@ -365,81 +364,3 @@ def test_the_pre_warm_simulates_the_days_ahead_and_drops_the_days_gone(world):
 
 
 # The oldest game date the EV fit reads, here before the first captured injury report.
-SINCE = pd.Timestamp("2026-11-01")
-
-
-def settled(*rows: tuple) -> pd.DataFrame:
-    """History rows: an offer, when its run scored it, and the price that run stamped."""
-    frame = pd.DataFrame([row[0] for row in rows], columns=offers().columns)
-    return frame.assign(
-        **{"Scored At": [row[1] for row in rows], "Sim Prob": [row[2] for row in rows]}
-    )
-
-
-def test_history_is_filled_on_the_games_no_run_simulated_as_each_run_saw_them(world):
-    catcher = ("NFL", "2026-12-06", "HOM", "home catcher", "rushing yards", 72.5, "Over")
-    old = ("NFL", "2026-11-08", "HOM", "home back", "rushing yards", 72.5, "Over")
-    total = ("NFL", "2026-12-06", "HOM", "HOM", "full total over push", 45.5, "Over")
-    world.out["home catcher"] = RUN + HOUR
-    world.quote(EARLY, "HOM", 14.0, RUN + HOUR / 2)
-    # Past midnight, hours before the nightly update stores the day's games.
-    night = pd.Timestamp("2026-12-06 03:20")
-    history = settled(
-        (HOME_BACK, RUN, np.nan),
-        (catcher, RUN, np.nan),
-        # A later run simulated the game: the row it left blank is a player it could not price.
-        (HOME_BACK, RUN + HOUR, 0.61),
-        (catcher, RUN + HOUR, np.nan),
-        (HOME_BACK, night, np.nan),
-        # Before the first captured report, in a league not simulated, and with no run's stamp.
-        (old, RUN, np.nan),
-        (("NBA", *HOME_BACK[1:]), RUN, np.nan),
-        (HOME_BACK, pd.NaT, np.nan),
-        (total, RUN, np.nan),
-    ).set_axis(list("abcdefghi"))
-    # The run that priced the game stamped its mean beside the chance.
-    history = history.assign(**{"Sim Mean": pd.Series({"c": 66.6})})
-    for field, value in {
-        "Game Market": "total",
-        "Game Window": "full",
-        "Game Outcome": "over",
-        "Game Tie": "push",
-        "Game ID": EARLY.game_id,
-    }.items():
-        history[field] = pd.Series({"i": value})
-
-    # The schedule holds the old row's game too: only its date keeps it blank.
-    played = Game("NFL", "old", pd.Timestamp("2026-11-08"), 2026, "AWY", "HOM")
-    season = {"NFL": SimpleNamespace(more_games=[played])}
-
-    filled = simulation.fill_history(history, season, world, SINCE)
-
-    assert world.days == [pd.Timestamp("2026-12-05")] * 2
-    expected = simulation.stamp(offers(HOME_BACK, catcher), RUN, SEASON, world)
-    assert filled.drop(columns=simulation.COLS).equals(history.drop(columns=simulation.COLS))
-    # The row a run stamped keeps what it wrote.
-    assert filled["Sim Prob"].tolist()[:3] == pytest.approx([*expected["Sim Prob"], 0.61])
-    assert filled["Sim Mean"].tolist()[:3] == pytest.approx([*expected["Sim Mean"], 66.6])
-    # By night the book had cut the home team's total by ten points.
-    assert filled.at["e", "Sim Prob"] < expected["Sim Prob"].iloc[0] - 0.3
-    assert filled.at["e", "Sim Mean"] < expected["Sim Mean"].iloc[0] - 20
-    assert filled["Sim Prob"].isna().tolist() == [False] * 3 + [True, False] + [True] * 4
-    assert filled["Sim Mean"].isna().tolist() == filled["Sim Prob"].isna().tolist()
-    # Nothing dated before the first day the fit reads is filled.
-    late = simulation.fill_history(history, season, world, DAY + pd.Timedelta(days=1))
-    assert late[simulation.COLS].equals(history[simulation.COLS])
-
-
-def test_the_fill_takes_the_newest_runs_first_and_stops_at_its_budget(world, monkeypatch):
-    runs = [RUN - 2 * HOUR, RUN - HOUR, RUN]
-    history = settled(*[(HOME_BACK, at, np.nan) for at in runs])
-    # A clock that ticks once each time it is read: the fill reads it as it starts, the
-    # league as it starts, and then each run. The budget ends before the third run's read.
-    ticks = count()
-    monkeypatch.setattr(simulation, "perf_counter", lambda: float(next(ticks)))
-    monkeypatch.setattr(simulation, "FILL_BUDGET_S", 3.5)
-
-    filled = simulation.fill_history(history, SEASON, world, SINCE)
-
-    assert filled["Sim Prob"].notna().tolist() == [False, True, True]
-    assert filled["Sim Mean"].notna().tolist() == [False, True, True]

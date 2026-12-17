@@ -18,7 +18,11 @@ from decimal import Decimal
 
 import streamlit as st
 
-from sportstradamus.dashboard.components.mixed_quote import active_mixed_quote, render_mixed_quote
+from sportstradamus.dashboard.components.mixed_quote import (
+    active_mixed_quote,
+    active_payout_tiers,
+    render_entry_quote,
+)
 from sportstradamus.dashboard.components.pair_note import render_pair_note
 from sportstradamus.dashboard.components.slip_builder import render_lock_in, slip_shrinkage
 from sportstradamus.dashboard.components.slip_readout import ev_text, rail_lines
@@ -33,7 +37,6 @@ from sportstradamus.dashboard.data import load_game_ctxs, load_pair_modifiers
 from sportstradamus.dashboard.slip_engine import SlipScore, score_slip
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction.stories.legs import validate_parlay_legs
-from sportstradamus.prediction.team_legs import is_line
 
 _OPEN = "slip_dock_open"
 
@@ -98,6 +101,7 @@ def _price(legs: Sequence[dict]) -> SlipScore | None:
         bankroll=Decimal(str(st.session_state[_BANKROLL])),
         shrinkage=slip_shrinkage(legs),
         mixed_quote=active_mixed_quote(legs, st.session_state[_PLATFORM]),
+        payout_tiers=active_payout_tiers(legs, st.session_state[_PLATFORM]),
     )
 
 
@@ -131,8 +135,8 @@ def _render_sheet(legs: Sequence[dict], score: SlipScore | None) -> None:
     valid, reason = validate_parlay_legs(legs, platform=platform)
     if not valid:
         st.warning(reason)
-    elif any(map(is_line, legs)):
-        render_mixed_quote(legs, platform, key="slip_dock")
+    else:
+        render_entry_quote(legs, platform, key="slip_dock")
         score = _price(legs)
     render_pair_note(score, legs, st.session_state[_PLATFORM])
     for line in rail_lines(score, legs):

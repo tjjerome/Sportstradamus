@@ -850,6 +850,7 @@ def test_reflect_collects_the_links_last_unless_it_skips_updates(monkeypatch, sk
         "_warn_calibration_divergence",
         "_precompute_realized_by_side",
         "_precompute_live_gap",
+        "write_entry_results",
         "_precompute_profit_sim",
         "_precompute_calibration",
         "_precompute_play_record",

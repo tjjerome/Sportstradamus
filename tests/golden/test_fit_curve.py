@@ -332,7 +332,6 @@ def test_no_curve(subtests):
             "model-on-zero",
             "pool-on-zero",
             "pool-on-zero-two-lines",
-            "no-unit-lattice",
             "mean-term-past-its-span",
         ],
         [
@@ -344,8 +343,6 @@ def test_no_curve(subtests):
             ([MODEL_ON_ZERO | {"Book Share": 0.0}], None),
             ([POOL_ON_ZERO], None),
             ([POOL_ON_ZERO, MODEL_ON_ZERO | {"Platform": "Sleeper"}], None),
-            # Fantasy points posted at 32.15 on one app and 32.5 on the other.
-            ([FANTASY | {"Line": 32.15}, FANTASY | {"Platform": "Sleeper", "Line": 32.5}], None),
             # Chances off a Normal half the pool's spread, centred a spread above it: once its
             # spread is fitted the tilt's mean term runs past tilt.TILT_SPAN.
             (
@@ -450,7 +447,7 @@ def test_stamp_draws_one_curve_per_player_market_and_reads_each_row_off_it():
 
     stamped = fit_curve.stamp(offers, legs)
 
-    assert list(stamped.columns) == ["Fit Mean", "Fit Median", "Curve Prob"]
+    assert list(stamped.columns) == ["Fit Mean", "Fit Median", "Curve Prob", "Push Prob"]
     assert list(stamped.index) == list(offers.index)
     both_apps = fit_curve.curve(offers.loc[10:13], LEG)
     laporta = fit_curve.curve(offers.loc[14:15], None)
@@ -462,7 +459,7 @@ def test_stamp_draws_one_curve_per_player_market_and_reads_each_row_off_it():
         laporta.win(2.5, "Over"),
         NAN,
     ]
-    # Gibbs's two apps post lines no unit lattice holds: his player-market has no curve.
+    # Both lines fall beyond the support of Gibbs’s synthetic count model.
     np.testing.assert_array_equal(stamped["Curve Prob"], [*reads, NAN, NAN])
     for column, read in (("Fit Mean", "mean"), ("Fit Median", "median")):
         expected = [getattr(both_apps, read)] * 4 + [getattr(laporta, read)] * 2 + [NAN] * 2
@@ -666,6 +663,7 @@ def test_the_dashboard_draws_each_player_markets_curve_again_from_the_snapshot_a
         curve = fit_curve.curve(rows, legs.loc[key] if key in legs.index else None)
         reads = [curve.win(line, bet) for line, bet in zip(rows["Line"], rows["Bet"], strict=True)]
         np.testing.assert_allclose(reads, rows["Fit Prob"], atol=1e-9)
+        np.testing.assert_allclose([curve.push(line) for line in rows["Line"]], rows["Push Prob"])
         np.testing.assert_allclose(rows["Fit Mean"], curve.mean, atol=1e-9)
         np.testing.assert_allclose(rows["Fit Median"], curve.median, atol=1e-9)
     # Both apps' lines of the home back's yards and carries are read off one curve each, which
@@ -745,3 +743,25 @@ def test_the_legs_sidecar_keeps_the_legs_the_boards_offers_name_on_all_four_keys
 
     empty = pd.read_parquet(path)
     assert empty.empty and empty.columns.tolist() == [*SIM_LEG_KEYS, "Values", "Mass"]
+
+
+def test_off_grid_fantasy_lines_share_one_monotone_distribution_and_push_mass():
+    rows = [
+        _row(
+            **FANTASY,
+            Platform=platform,
+            Line=line,
+            **{"Offer Fit Prob": prob, "Book Base Mean": NAN},
+        )
+        for platform, line, prob in [
+            ("Sleeper", 32.0, 0.53),
+            ("Underdog", 32.15, 0.52),
+            ("Sleeper", 32.5, 0.49),
+        ]
+    ]
+    curve = _curve(*rows)
+    assert curve.fit.sum() == pytest.approx(1)
+    assert curve.push(32.0) > 0
+    assert curve.push(32.15) == curve.push(32.5) == 0
+    assert curve.win(32.0, "Over") >= curve.win(32.15, "Over") >= curve.win(32.5, "Over")
+    np.testing.assert_array_equal(curve.fit, _curve(*reversed(rows)).fit)

@@ -223,7 +223,7 @@ def test_a_team_line_is_stamped_with_no_curve_and_costs_a_players_curve_nothing(
     assert stamped.loc[:1, "Fit Prob"].tolist() == pytest.approx([0.5, 0.5])
 
 
-def test_the_stamp_adds_its_columns_and_changes_no_key_a_record_already_had():
+def test_the_stamp_preserves_raw_predictions_and_prices_pushes_from_the_shared_curve():
     ladder = _Ladder({("NHL", "shots", DAY): _rungs([("Ann", "dk", 2.5, 0.60, 10)])})
     records = [_record("Ann", "Over"), _record("Bob", "Under", boost_over=1.5, boost_under=2.4)]
     before = [dict(record) for record in records]
@@ -233,7 +233,7 @@ def test_the_stamp_adds_its_columns_and_changes_no_key_a_record_already_had():
 
     for record, was in zip(records, before, strict=True):
         assert list(record) == [*was, *EV_STAMP_COLS]
-        assert {key: record[key] for key in was} == was
+        assert {key: record[key] for key in was} == was | {"Push Prob": 0.0}
 
 
 def test_price_curves_reprices_each_offer_off_its_player_markets_one_curve(fit_path):

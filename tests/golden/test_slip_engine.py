@@ -12,7 +12,7 @@ structural).
 ``astrolabe_payload`` is a thin read on top of the same ``score_slip`` path
 (spec §4.4c); ``banned_partners`` reads the same
 pair-modifier slice for the star map; ``payout_check`` is the "pays at least" rule the
-rail and the story preloader print. All pinned below.
+rail prints. All pinned below.
 """
 
 from __future__ import annotations
@@ -35,11 +35,13 @@ from sportstradamus.dashboard.slip_engine import (
 )
 from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
 from sportstradamus.leg_schema import build_leg, leg_label
+from sportstradamus.prediction.entry_pricing import contextual_ev, settled_multiplier
 from sportstradamus.prediction.joint import parlay_payout_prob, psd_or_none
 from sportstradamus.prediction.mixed_entries import MixedQuote, settled_quote_payout
 from sportstradamus.prediction.payouts import (
-    PAYOUT_CLIP_HI,
-    PAYOUT_CLIP_LO,
+    LEG_LOSS,
+    LEG_PUSH,
+    LEG_WIN,
     SLEEPER_FULL_REFUND_MAX_SIZE,
     expected_payout_with_pushes,
     payout_curve_for,
@@ -190,25 +192,63 @@ def test_sleeper_max_size3_applies_real_bonus():
     assert not score.payout_approximate
 
 
-def test_sleeper_flex_size5_wiring():
-    """Pins play_type/payout_approximate wiring at Flex sizes. Flex's own
-    per-candidate pricing (sleeper_flex_payout_curve) is exercised in
-    test_parlay_search.py, not re-derived here — this cross-checks the same
-    coarse ``base`` payout_curve_for returns, matching the Max test above."""
-    legs = [
-        _leg("A", "PTS", "Over", 20.5, 0.6, 1.0, "X/Y"),
-        _leg("B", "REB", "Over", 8.5, 0.55, 1.0, "X/Y"),
-        _leg("C", "AST", "Over", 5.5, 0.5, 1.0, "X/Y"),
-        _leg("D", "STL", "Over", 1.5, 0.5, 1.0, "X/Y"),
-        _leg("E", "BLK", "Over", 0.5, 0.5, 1.0, "X/Y"),
-    ]
-    score = score_slip(legs, _corr([]), _mods([]), platform="Sleeper", bankroll=Decimal("1000"))
-    search, _ = payout_curve_for("Sleeper", "pooled")
-    # base (search[3], size-5 index) is 0.751 < PAYOUT_CLIP_LO, so boost(1.0) * base
-    # clips up to the floor -- score_slip's existing clip, not this test's math.
-    assert score.payout == pytest.approx(max(float(search[3]), PAYOUT_CLIP_LO))
-    assert score.play_type == "Flex"
-    assert not score.payout_approximate
+def test_sleeper_flex_uses_both_sides_and_pays_all_miss_tiers():
+    legs = [_leg(str(i), "PTS", "Over", 20.5, 0.5, 1.8, str(i)) for i in range(5)]
+    params = {"platform": "Sleeper", "bankroll": Decimal("1000")}
+    missing = score_slip(legs, {}, {}, **params)
+    assert missing.ev is None and not missing.lockable
+
+    both = [leg | {"opp_boost": 1.8} for leg in legs]
+    score = score_slip(both, {}, {}, **params)
+    assert score.play_type == "Flex" and score.payout_approximate
+    assert score.ev == pytest.approx(0.751)  # sum of the hold constants for fair independent picks
+    assert score.tiers == pytest.approx((9.6, 2.0032, 0.4416))
+    assert settled_multiplier(
+        both, [LEG_WIN] * 4 + [LEG_LOSS], "Sleeper", tiers=score.tiers
+    ) == pytest.approx(2.0032)
+
+    quote = (10.0, 2.5, 1.25)
+    priced = score_slip(legs, {}, {}, payout_tiers=quote, **params)
+    assert not priced.payout_approximate
+    assert priced.ev == pytest.approx((10 + 5 * 2.5 + 10 * 1.25) / 32)
+    assert settled_multiplier(legs, [LEG_WIN] * 3 + [LEG_LOSS] * 2, "Sleeper", tiers=quote) == 1.25
+
+
+def test_power_contribution_and_unconfirmed_four_pick_max():
+    rows = pd.DataFrame(
+        {
+            "Platform": ["Underdog", "Sleeper"],
+            "Boost": [1.0, 1.8],
+            "Fit Prob": [0.54, 0.54],
+            "Opp Boost": [1.0, 1.8],
+        }
+    )
+    assert contextual_ev(rows, 2).tolist() == pytest.approx([0.54 * np.sqrt(3.5), 0.54 * 1.8])
+    assert contextual_ev(rows, 4).iloc[0] == pytest.approx(0.54 * 12**0.25)
+    assert np.isnan(contextual_ev(rows, 4).iloc[1])
+    assert contextual_ev(rows, 5).lt(1).all()
+    legs = [_leg(str(i), "PTS", "Over", 20.5, 0.54, 1.8, str(i)) for i in range(4)]
+    params = {"platform": "Sleeper", "bankroll": Decimal("1000")}
+    unpriced = score_slip(legs, {}, {}, **params)
+    assert unpriced.play_type == "Max" and not unpriced.lockable and unpriced.ev is None
+    priced = score_slip(legs, {}, {}, payout_tiers=(12.0,), **params)
+    assert priced.lockable and priced.ev == pytest.approx(12 * 0.54**4)
+
+
+def test_void_reduces_flex_without_switching_to_four_pick_power():
+    legs = [_leg(str(i), "PTS", "Over", 20.5, 0.5, 1.0, str(i)) for i in range(5)]
+    legs[-1]["push_prob"] = 1.0
+    score = score_slip(legs, {}, {}, platform="Underdog", bankroll=Decimal(0))
+    assert score.ev == pytest.approx((6 + 4 * 1.4) / 16)
+    assert score.joint_p == 0
+    assert settled_multiplier(legs, [LEG_WIN] * 4 + [LEG_PUSH], "Underdog", tiers=score.tiers) == 6
+    same_team = [leg | {"team": "A"} for leg in legs]
+    assert (
+        settled_multiplier(
+            same_team, [LEG_WIN] * 2 + [LEG_LOSS] * 2 + [LEG_PUSH], "Underdog", tiers=score.tiers
+        )
+        == 1
+    )
 
 
 def test_underdog_play_type_by_size():
@@ -226,7 +266,13 @@ def test_underdog_play_type_by_size():
         four, _corr([]), _mods([]), platform="Underdog", bankroll=Decimal("1000")
     )
     assert two_score.play_type == "Power"
-    assert four_score.play_type == "Flex"
+    assert four_score.play_type == "Power"
+    assert four_score.payout == 12
+    for size in (5, 6):
+        legs = four + [_leg(str(i), "PTS", "Over", 1.5, 0.6, 1.0, "Z") for i in range(size - 4)]
+        assert (
+            score_slip(legs, {}, {}, platform="Underdog", bankroll=Decimal(0)).play_type == "Flex"
+        )
 
 
 def test_pays_at_least_is_one_over_the_fitted_joint_on_an_all_or_nothing_slip():
@@ -301,10 +347,7 @@ def test_push_leg_routes_finite_ev():
 
 
 def test_sleeper_two_leg_slip_push_refunds_in_full_via_score_slip():
-    """Regression pin: score_slip must thread full_refund_below_size for
-    Sleeper (matching the beam-search path's rule at correlation.py:664), or a
-    2-leg slip with a push-eligible leg silently busts instead of refunding
-    (docs/handoffs/sleeper-parity.md §3 item 3)."""
+    """A two-pick Sleeper refund holds even when the surviving leg loses."""
     legs = [
         _leg("A", "PTS", "Over", 20.5, 0.0, 1.0, "X/Y", push=1.0),  # guaranteed push
         _leg("B", "REB", "Over", 8.5, 0.0, 1.0, "X/Y"),  # guaranteed loss
@@ -373,7 +416,7 @@ def test_repriced_pair_matches_direct_parlay_call_with_modifier_in_boost():
     search, full = payout_curve_for("Underdog", "pooled")
     base = float(search[0])
     boost = 0.9 * 1.1 * 0.85
-    payout = float(np.clip(boost * base, PAYOUT_CLIP_LO, PAYOUT_CLIP_HI))
+    payout = boost * base
     sig = psd_or_none(np.array([[1.0, 0.4], [0.4, 1.0]]))
     p = np.array([0.55, 0.6])
     expected = float(parlay_payout_prob(p, np.zeros(2), sig, 2, boost, payout, full, base))
@@ -385,20 +428,19 @@ def test_repriced_pair_matches_direct_parlay_call_with_modifier_in_boost():
 
 
 def test_flex_loss_tier_prices_the_largest_multipliers_times_the_pair_modifier():
-    """One sure loss on a 4-pick Flex pays the 1-loss tier on the three largest pick
+    """One sure loss on a 5-pick Flex pays the 1-loss tier on the four largest pick
     multipliers, whichever pick lost, times the same-game pair modifier."""
     legs = [
         _leg("A", "PTS", "Over", 20.5, 1.0, 0.9, "X/Y"),
         _leg("B", "REB", "Over", 8.5, 1.0, 1.1, "X/Y"),
         _leg("C", "AST", "Over", 5.5, 0.0, 1.2, "X/Y"),  # the loser holds the largest multiplier
         _leg("D", "STL", "Over", 1.5, 1.0, 0.8, "X/Y"),
+        _leg("E", "PTS", "Over", 0.5, 1.0, 1.0, "Z/W"),
     ]
     mods = _mods([("Underdog", "NBA", "X/Y", "A|PTS|Over", "B|REB|Over", 0.85)])
     score = score_slip(legs, _corr([]), mods, platform="Underdog", bankroll=Decimal("1000"))
 
-    one_loss_tier = payout_curve_for("Underdog", "pooled")[1][4][1]
-    # score_slip clips each probability a hair inside (0, 1), so a stray sample can
-    # land in another tier: the tolerance covers that, not a pricing difference.
+    one_loss_tier = payout_curve_for("Underdog", "pooled")[1][5][1]
     assert score.ev == pytest.approx(one_loss_tier * 1.2 * 1.1 * 0.9 * 0.85, rel=1e-3)
 
 
@@ -459,7 +501,7 @@ def test_astrolabe_payload_draws_the_fitted_numbers():
         "win_indep": pytest.approx(0.6 * 0.55),
         "ev": pytest.approx(score.ev - 1),
         "kelly": pytest.approx((score.ev - 1) / (score.payout - 1)),
-        "crowns": {"win": 0.30, "ev": 0.12, "kelly": 0.03},
+        "crowns": {"win": 0.50, "ev": 0.10, "ev_min": -0.15, "kelly": 0.03},
     }
     assert score.ev != pytest.approx(score.model_ev)
 

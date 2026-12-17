@@ -158,9 +158,10 @@ def price_curves(
     )
     offers.loc[read.index, "EV"] = read * alone["EV"] / alone["Fit Prob"]
     offers.loc[read.index, "Fit Prob"] = read
+    offers.loc[read.index, "Push Prob"] = curves.loc[read.index, "Push Prob"]
     offers.loc[curves.index, ["Fit Mean", "Fit Median"]] = curves[["Fit Mean", "Fit Median"]]
     games = offers.reindex(columns=["Game Window"])["Game Window"].notna()
-    fields = [*live_fit.SCORE_COLS, "Fit Mean", "Fit Median", "Pick"]
+    fields = [*live_fit.SCORE_COLS, "Fit Mean", "Fit Median", "Push Prob", "Pick"]
     game_prices = game_lines.reprice(
         offers[games], read_parquet_safe(LIVE_FIT_PATH), scored_at, stats=stats
     )
@@ -177,7 +178,6 @@ def price_curves(
         if games.iat[index]:
             record.update(
                 {
-                    "Push Prob": game_prices.at[index, "Push Prob"],
                     game_lines.SIM_PUSH_COL: game_prices.at[index, game_lines.SIM_PUSH_COL],
                     "Game Validated": bool(game_prices.at[index, "Game Validated"]),
                 }

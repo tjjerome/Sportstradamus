@@ -425,23 +425,18 @@ def test_precompute_play_record_writes_the_money_table(tmp_path, monkeypatch):
     assert every_side["last_date"] == yesterday
 
 
-class _EmptyLadder:
-    """An archive whose ladder holds no quote: every offer reads class C."""
-
-    def get_ladder_rungs(self, league, market, date, entities, *, exclude_books=(), at=None):
-        return pd.DataFrame(columns=["entity", "book", "line", "p_over", "observed_at"])
-
-
 def _even_pick_history(now: datetime) -> pd.DataFrame:
     """The history fixture as even picks a scoring run posted, dated off the wall clock.
 
     The fit reads the trailing window of today.
     """
-    return _build_history_fixture(now=now, n_per_cell=300).assign(
+    return _build_history_fixture(now=now - timedelta(days=1), n_per_cell=300).assign(
         **{
             "Market Level": "player",
             "Payout Over": 1.83,
             "Payout Under": 1.83,
+            "Book Class": "C",
+            "Book Prob": np.nan,
             "Scored At": pd.Timestamp(now),
             "Quote Observed At": pd.NaT,
             "Sim Prob": np.nan,
@@ -450,68 +445,37 @@ def _even_pick_history(now: datetime) -> pd.DataFrame:
 
 
 @pytest.mark.slow
-@pytest.mark.usefixtures("blank_consensus")
-def test_precompute_live_fit_stamps_history_then_writes_the_fit_table(tmp_path, monkeypatch):
+def test_precompute_live_fit_leaves_unpublished_pillars_missing(tmp_path, monkeypatch):
     path = tmp_path / "live_fit.parquet"
-    written = []
     monkeypatch.setattr(nightly, "LIVE_FIT_PATH", path)
-    monkeypatch.setattr(nightly, "Archive", _EmptyLadder)
-    monkeypatch.setattr(nightly, "write_history", written.append)
     history = _even_pick_history(datetime.now())
+    history.loc[0, "Book Class"] = None
+    history.loc[1, "Commence"] = history.loc[1, "Scored At"].isoformat()
+    original = history.copy()
 
-    _precompute_live_fit(history, {})
+    recent = _precompute_live_fit(history)
 
-    [stamped] = written
-    assert stamped["Book Class"].eq("C").all()
+    pd.testing.assert_frame_equal(history, original)
+    assert recent.index.intersection([0, 1]).empty
     table = pd.read_parquet(path)
     assert list(table.columns) == live_fit.FIT_COLS
     assert table[["league", "kind", "book_class"]].to_numpy().tolist() == [
         [league, "underdog_even", "C"] for league in ("NBA", "NFL", "WNBA")
     ]
-    assert table["n_legs"].sum() == len(settled_offers(stamped))
-    assert table["w_model_change"].isna().all()
+    assert table["n_legs"].sum() == len(recent)
+    assert table[["w_model_change", "w_sim"]].isna().all().all()
 
 
 @pytest.mark.slow
-@pytest.mark.usefixtures("blank_consensus")
-def test_precompute_live_fit_fills_the_simulations_price_over_the_fits_window(
-    tmp_path, monkeypatch
-):
-    written, asked = [], []
-
-    def fill_history(history, stats, archive, since):
-        asked.append((history["Book Class"].eq("C").all(), stats, archive, since))
-        return history.assign(**{"Sim Prob": 0.6})
-
-    monkeypatch.setattr(nightly, "LIVE_FIT_PATH", tmp_path / "live_fit.parquet")
-    monkeypatch.setattr(nightly, "Archive", _EmptyLadder)
-    monkeypatch.setattr(nightly, "write_history", written.append)
-    monkeypatch.setattr(nightly.simulation, "fill_history", fill_history)
-    stats = {"NFL": "the league's stats"}
-
-    _precompute_live_fit(_even_pick_history(datetime.now()), stats)
-
-    # The simulation fills the history the books' price is already on.
-    [(book_filled, given, archive, since)] = asked
-    assert book_filled and given is stats and isinstance(archive, _EmptyLadder)
-    window = pd.Timedelta(days=live_fit.FIT_WINDOW_DAYS)
-    assert since == pd.Timestamp.now(tz="UTC").tz_localize(None).normalize() - window
-    [stamped] = written
-    assert stamped["Sim Prob"].eq(0.6).all()
-
-
-@pytest.mark.slow
-@pytest.mark.usefixtures("blank_consensus")
 def test_precompute_live_fit_fits_the_registered_model_changes(tmp_path, monkeypatch):
     path = tmp_path / "live_fit.parquet"
     now = datetime.now()
     change = {"league": "NBA", "date": (now - timedelta(days=10)).strftime("%Y-%m-%d"), "note": ""}
     monkeypatch.setattr(nightly, "LIVE_FIT_PATH", path)
-    monkeypatch.setattr(nightly, "Archive", _EmptyLadder)
     monkeypatch.setattr(nightly, "write_history", lambda history: None)
     monkeypatch.setattr(nightly, "model_changes", [change])
 
-    _precompute_live_fit(_even_pick_history(now), {})
+    _precompute_live_fit(_even_pick_history(now))
 
     earned = pd.read_parquet(path).set_index("league")["w_model_change"]
     assert np.isfinite(earned["NBA"])
@@ -519,7 +483,6 @@ def test_precompute_live_fit_fits_the_registered_model_changes(tmp_path, monkeyp
 
 
 @pytest.mark.slow
-@pytest.mark.usefixtures("blank_consensus")
 def test_precompute_live_fit_hands_back_the_settled_window_it_fitted_on(tmp_path, monkeypatch):
     path = tmp_path / "live_fit.parquet"
     now = datetime.now()
@@ -527,12 +490,10 @@ def test_precompute_live_fit_hands_back_the_settled_window_it_fitted_on(tmp_path
     stale = (now - timedelta(days=live_fit.FIT_WINDOW_DAYS + 1)).strftime("%Y-%m-%d")
     history.loc[history.index[:60], "Date"] = stale
     monkeypatch.setattr(nightly, "LIVE_FIT_PATH", path)
-    monkeypatch.setattr(nightly, "Archive", _EmptyLadder)
     monkeypatch.setattr(nightly, "write_history", lambda history: None)
 
-    recent = _precompute_live_fit(history, {})
+    recent = _precompute_live_fit(history)
 
-    # The window the fit read, cut from the history the books' price was filled into.
     assert recent["Book Class"].eq("C").all()
     assert recent["Date"].gt(stale).all()
     assert len(recent) < len(settled_offers(history))
@@ -549,7 +510,7 @@ def test_precompute_live_fit_gives_pillar_diagnostics_one_pregame_row_per_select
         ("in-game", "home-total", active, 18, "Over", "win"),
         ("push", "push", active, 15, "Push", "push"),
         ("pending", "pending", active, 15, None, None),
-        ("stale", "stale", today - pd.Timedelta(days=100), 15, "Over", "win"),
+        ("stale", "stale", today - pd.Timedelta(days=366), 15, "Over", "win"),
         ("today", "today", today, 15, None, None),
     ):
         rows.append(
@@ -562,6 +523,8 @@ def test_precompute_live_fit_gives_pillar_diagnostics_one_pregame_row_per_select
                 "Market Level": "game",
                 "Model Version": "game-model",
                 "Market Projection": 44.0,
+                "Scored At": day,
+                "Book Class": "C",
                 "Game ID": game,
                 "Game Option ID": option,
                 "Game Market": "total",
@@ -582,15 +545,12 @@ def test_precompute_live_fit_gives_pillar_diagnostics_one_pregame_row_per_select
         assert kwargs["game_as_of"] == today
         return pd.DataFrame({"n_legs": [1]})
 
-    monkeypatch.setattr(nightly, "Archive", _EmptyLadder)
-    monkeypatch.setattr(nightly.book_stamp, "fill_history", lambda history, *_: history)
-    monkeypatch.setattr(nightly.simulation, "fill_history", lambda history, *_: history)
     monkeypatch.setattr(nightly.simulation, "game_day", lambda _: today)
     monkeypatch.setattr(nightly, "write_history", lambda _: None)
     monkeypatch.setattr(nightly, "_atomic_write_parquet", lambda *_: None)
     monkeypatch.setattr(live_fit, "fit", fit)
 
-    diagnostics = _precompute_live_fit(pd.DataFrame(rows), {})
+    diagnostics = _precompute_live_fit(pd.DataFrame(rows))
 
     [fit_input] = fitted
     assert set(fit_input.index) == {"older", "win", "in-game", "push", "pending"}
@@ -674,6 +634,7 @@ def test_reflect_grades_the_pillars_after_the_simulations_steps_on_the_fits_wind
         "_warn_calibration_divergence",
         "_precompute_realized_by_side",
         "_precompute_live_gap",
+        "write_entry_results",
         "_precompute_profit_sim",
         "_precompute_calibration",
         "_precompute_play_record",
@@ -729,7 +690,6 @@ def test_refit_book_consensus_writes_the_tables_the_scoring_run_reads(tmp_path, 
         return refitted
 
     monkeypatch.setattr(nightly, "BOOK_CONSENSUS_PATH", path)
-    monkeypatch.setattr(nightly, "Archive", _EmptyLadder)
     monkeypatch.setattr(nightly.book_consensus, "refit", refit)
 
     nightly._refit_book_consensus({"NHL": "the league's stats"})
