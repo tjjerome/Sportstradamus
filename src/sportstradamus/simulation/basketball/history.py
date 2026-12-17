@@ -3,33 +3,28 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-import numpy as np
 import pandas as pd
 
-from sportstradamus.simulation import roster
+from sportstradamus.simulation import roles, roster
 from sportstradamus.simulation.basketball.plays import ON_COURT, RULES
 from sportstradamus.simulation.inputs import Game
-from sportstradamus.simulation.rates import shrunk
 
 GAME = ["game_id", "game_date", "season"]
 # A roster lists a player while he was part of one of his team's last few games. Of those
 # nobody names, half who have missed two still play the next and a quarter who have missed
 # seven; longer gone, a player has left the rotation or the team.
 RECENT_GAMES = 8
-# The fewest minutes of each tier of a player's part in a game above the lowest: who goes on
-# to play the next one rises with them, from half of those under five minutes to nearly all
-# of those past twenty.
-MINUTE_TIERS = (5, 12, 20, 28, 34)
-TIERS = len(MINUTE_TIERS) + 1
-# Tries a role's rate is pulled toward its position's by: a role seen for thousands keeps
-# its own, and one nobody was seen in reads its position's.
-ROLE_PRIOR = 50.0
+# The fewest seconds of a regulation game (5, 12, 20, 28 and 34 minutes) of each tier of a
+# player's part above the lowest: who goes on to play the next one rises with them, from half
+# of those under five minutes to nearly all of those past twenty.
+TIER_SECONDS = (300, 720, 1200, 1680, 2040)
+TIERS = len(TIER_SECONDS) + 1
 # The box counts a team's rows are summed to, its own and (``<stat> allowed``) the other team's.
 TEAM_COUNTS = ["PTS", "plays", "TOV", "trips", "FGA", "FG3A", "FG3M", "twos", "twos made"]
 # Each rate of a player the engine reads: the box count it is of, the tries it is out of, and
 # whether it is read beside the league's as an odds ratio (a share of his own tries) or as a
 # plain multiple (a share of what happened while he was on the court).
-PLAYER_RATES = {
+PLAYER_RATES: roles.Rates = {
     "usage": ("plays", "court plays", False),
     "turnover": ("TOV", "plays", True),
     "trip": ("trips", "plays", True),
@@ -47,7 +42,7 @@ PLAYER_RATES = {
     "technical": ("technical throws", "court technical throws", False),
 }
 # The same of a team: the plays its games fit into a second, and what its defense allows.
-TEAM_RATES = {
+TEAM_RATES: roles.Rates = {
     "pace": ("game plays", "paced seconds", False),
     "turnovers_forced": ("TOV allowed", "plays allowed", False),
     "trips_allowed": ("trips allowed", "plays allowed", False),
@@ -65,7 +60,7 @@ class History:
         players: One row per player and game: his box, ``trips`` to the line without a shot
             counted, the ``plays`` he ended, his ``seconds`` on the court and those scaled
             to a regulation game (``regulation seconds``), his ``position``, his ``tier``
-            (``tiers``) and what happened while he was on the court (the ``court`` columns:
+            (``roles.tiers``) and what happened while he was on the court (the ``court`` columns:
             his team's or the other's count over the game, times his share of it; ``court
             makes`` are his teammates' alone).
         teams: One row per team and game: its ``TEAM_COUNTS``, the other team's under
@@ -157,7 +152,7 @@ def load_history(box: pd.DataFrame, gamelog: pd.DataFrame, league: str = "NBA") 
             "position": players["player id"].map(listed["POS"]),
         }
     ).dropna(subset="position")
-    players = players.assign(tier=tiers(players["regulation seconds"]))
+    players = players.assign(tier=roles.tiers(players["regulation seconds"], TIER_SECONDS))
     return History(
         players=_dated(players),
         teams=_dated(teams.drop(columns=["FGM", "OREB", "DREB", "technical throws", "seconds"])),
@@ -165,11 +160,6 @@ def load_history(box: pd.DataFrame, gamelog: pd.DataFrame, league: str = "NBA") 
         names=listed["PLAYER_NAME"],
         positions=listed["POS"],
     )
-
-
-def tiers(seconds: pd.Series | np.ndarray) -> np.ndarray:
-    """The tier of court time ``seconds`` of a regulation game come to, 0 the smallest."""
-    return np.searchsorted(np.multiply(MINUTE_TIERS, 60), seconds, side="right")
 
 
 def past_roster(history: History, game: Game) -> pd.DataFrame:
@@ -221,76 +211,13 @@ def _dated(frame: pd.DataFrame) -> pd.DataFrame:
 def baselines(history: History) -> dict[str, dict]:
     """The league rates a player's or a team's own are measured against.
 
-    A player's rates go with his court time as much as with his position: a reserve ends
-    fewer of the plays run while he is on than a starter, and assists a half as often. So a
-    player's rate is by role, his position and the tier of his court time. A night counts
-    at the tier of its player's other games of the season, not its own: a night's court time
-    follows how it went, a cold shooter sitting early, and a rate by it would read every
-    short night's player a poor shooter.
-
     Returns:
-        ``rate``: by ``PLAYER_RATES`` name, the league's rate by role (``roles``), each
-        position's tiers and those of ``other``, a player of no known position; by
-        ``TEAM_RATES`` name, the league's. ``seconds``: a player's mean seconds of a
+        ``rate``: by ``PLAYER_RATES`` name, the league's rate by role (``roles.role_rates``);
+        by ``TEAM_RATES`` name, the league's. ``seconds``: a player's mean seconds of a
         regulation game when he plays.
     """
     players, teams = history.players, history.teams
-    seconds = players["regulation seconds"]
-    season = seconds.groupby([players["player id"], players["season"]])
-    others = (season.transform("sum") - seconds) / (season.transform("size") - 1)
-    # A player's only game of a season counts at the league's usual court time, as ``roles``
-    # counts a player with no game behind him.
-    known = players.assign(tier=tiers(others.fillna(seconds.mean())))
-    of_any = pd.concat([known, known.assign(position="other")])
-    by_position, by_role = of_any.groupby("position"), of_any.groupby(["position", "tier"])
-    every = pd.MultiIndex.from_product([by_position.size().index, range(TIERS)])
-    rate = {}
-    for name, (events, tries, _) in PLAYER_RATES.items():
-        whole = by_position[events].sum() / by_position[tries].sum()
-        counted = by_role[[events, tries]].sum().reindex(every, fill_value=0.0)
-        toward = whole.reindex(every.get_level_values(0)).to_numpy()
-        role = shrunk(counted[events], counted[tries], toward, ROLE_PRIOR)
-        rate[name] = {f"{position} {tier}": value for (position, tier), value in role.items()}
+    rate = roles.role_rates(players, PLAYER_RATES, "regulation seconds", TIER_SECONDS)
     for name, (events, tries, _) in TEAM_RATES.items():
         rate[name] = teams[events].sum() / teams[tries].sum()
-    return {"rate": rate, "seconds": seconds.mean()}
-
-
-def roles(position: pd.Series, sums: pd.DataFrame, league: dict) -> pd.Series:
-    """Each row's role: its position and the tier of the court time its sums hold.
-
-    Args:
-        position: Each row's position, ``other`` for none known.
-        sums: The rows' summed ``regulation seconds`` and ``games``, row for row; a player
-            with no game behind him counts at the league's usual court time.
-        league: ``baselines``.
-    """
-    usual = (sums["regulation seconds"] / sums["games"]).fillna(league["seconds"])
-    return position.to_numpy() + pd.Series(tiers(usual), position.index).map(" {}".format)
-
-
-def expected_of_players(sums: pd.DataFrame, role: pd.Series, league: dict) -> pd.DataFrame:
-    """``sums`` with what league-average players of each row's role would have had off its tries."""
-    rate = league["rate"]
-    return sums.assign(
-        **{
-            f"expected {events}": sums[tries] * role.map(rate[name]).to_numpy()
-            for name, (events, tries, _) in PLAYER_RATES.items()
-        }
-    )
-
-
-def expected_of_teams(sums: pd.DataFrame, league: dict) -> pd.DataFrame:
-    """``sums`` with what a league-average team would have had, or allowed, from the same tries."""
-    return sums.assign(
-        **{
-            f"expected {events}": sums[tries] * league["rate"][name]
-            for name, (events, tries, _) in TEAM_RATES.items()
-        }
-    )
-
-
-def pull(rates: Mapping[str, tuple[str, str, bool]], name: str) -> tuple[str, str, str | None]:
-    """``rates.multiplier``'s pull of one of ``PLAYER_RATES`` or ``TEAM_RATES``."""
-    events, tries, odds = rates[name]
-    return events, f"expected {events}", tries if odds else None
+    return {"rate": rate, "seconds": players["regulation seconds"].mean()}

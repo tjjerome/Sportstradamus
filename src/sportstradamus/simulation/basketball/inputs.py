@@ -5,16 +5,12 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from sportstradamus.simulation import anchor
+from sportstradamus.simulation import anchor, roles
 from sportstradamus.simulation.basketball.history import (
     PLAYER_RATES,
     TEAM_RATES,
+    TIER_SECONDS,
     History,
-    expected_of_players,
-    expected_of_teams,
-    pull,
-    roles,
-    tiers,
 )
 from sportstradamus.simulation.basketball.plays import RULES, Rules
 from sportstradamus.simulation.basketball.tables import BasketballTables
@@ -63,7 +59,7 @@ class BasketballInputs:
         promoted_chance: The same where a teammate he waits on does not (``roster.active``).
         ahead: (players, players) whether the row's player waits on the column's.
         seconds: Seconds of a regulation game he is on the court for when he plays.
-        tier: The band of those seconds (``history.MINUTE_TIERS``).
+        tier: The band of those seconds (``history.TIER_SECONDS``).
         spot: A number per position, the same for both teams; each ``other`` slot's is its own.
         usage: Share of his team's plays he ends while on the court.
         turnover: Of the plays he ends, the share he turns the ball over on.
@@ -177,9 +173,9 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> Basketball
     players.loc[other, "seconds"] = OTHER_SECONDS
     before = history.teams[history.teams["game_date"] < game.date]
     sums = decayed_sums(before[before["team"].isin(sides)], "team", half_life["team"])
-    sums = expected_of_teams(sums.reindex(sides).fillna(0.0), rates)
+    sums = roles.beside_league(sums.reindex(sides).fillna(0.0), TEAM_RATES, rates["rate"])
     team = {
-        name: multiplier(sums, pull(TEAM_RATES, name), prior[name]).to_numpy(float)
+        name: multiplier(sums, roles.pull(TEAM_RATES, name), prior[name]).to_numpy(float)
         for name in TEAM_RATES
     }
     of_player = {
@@ -203,7 +199,7 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> Basketball
         promoted_chance=players["promoted_chance"].to_numpy(float),
         ahead=waits(players),
         seconds=players["seconds"].to_numpy(float),
-        tier=tiers(players["seconds"]),
+        tier=roles.tiers(players["seconds"], TIER_SECONDS),
         spot=pd.factorize(players["position"].where(~other, players["name"]))[0],
         make=players[["make_two", "make_three"]].to_numpy(float),
         and_one=fouled / (1 - fouled) / (league_fouled / (1 - league_fouled)),
@@ -250,10 +246,12 @@ def _rated_players(history: History, rates: dict, game: Game, listed: pd.DataFra
     rated = {}
     skills = [name for name in PLAYER_RATES if name != "usage"]
     for sums, names in ((usage, ["usage"]), (skill, skills)):
-        role = roles(listed["position"], sums, rates)
-        beside_league = expected_of_players(sums, role, rates)
+        role = roles.roles(
+            listed["position"], sums, "regulation seconds", TIER_SECONDS, rates["seconds"]
+        )
+        beside_role = roles.beside_role(sums, role, PLAYER_RATES, rates["rate"])
         for name in names:
-            beside = multiplier(beside_league, pull(PLAYER_RATES, name), prior[name])
+            beside = multiplier(beside_role, roles.pull(PLAYER_RATES, name), prior[name])
             base = role.map(rates["rate"][name])
             rated[name] = scale_odds(base, beside) if PLAYER_RATES[name][2] else base * beside
     return listed.assign(

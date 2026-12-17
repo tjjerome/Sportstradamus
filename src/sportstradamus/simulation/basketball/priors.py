@@ -13,18 +13,15 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit, logit
 
+from sportstradamus.simulation import roles
 from sportstradamus.simulation.anchor import FORM_RANGE
 from sportstradamus.simulation.basketball.history import (
     PLAYER_RATES,
     RECENT_GAMES,
     TEAM_RATES,
+    TIER_SECONDS,
     TIERS,
     History,
-    expected_of_players,
-    expected_of_teams,
-    pull,
-    roles,
-    tiers,
 )
 from sportstradamus.simulation.basketball.inputs import COUNTS
 from sportstradamus.simulation.basketball.plays import ON_COURT, Rules
@@ -80,10 +77,10 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, rules: Rules)
 
     def beside_league(sums: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
         """The sums before each game and the game's own counts, at the role the sums show."""
-        role = roles(position, sums, league)
+        role = roles.roles(position, sums, "regulation seconds", TIER_SECONDS, league["seconds"])
         return (
-            expected_of_players(sums, role, league),
-            expected_of_players(rows[scored], role, league),
+            roles.beside_role(sums, role, PLAYER_RATES, league["rate"]),
+            roles.beside_role(rows[scored], role, PLAYER_RATES, league["rate"]),
         )
 
     def on_clock(stale: tuple[float, float]) -> Fits:
@@ -101,21 +98,24 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, rules: Rules)
         before, game = beside_league(decayed_before(rows, "player id", half_life)[scored])
         return {
             name: best_prior(
-                lambda prior, name=name: pull_error(before, game, pull(PLAYER_RATES, name), prior)
+                lambda prior, name=name: pull_error(
+                    before, game, roles.pull(PLAYER_RATES, name), prior
+                )
             )
             for name in PLAYER_RATES
             if name != "usage"
         }
 
     team_scored = teams["game_date"] >= since
-    team_game = expected_of_teams(teams[team_scored], league)
+    team_game = roles.beside_league(teams[team_scored], TEAM_RATES, league["rate"])
 
     def teams_at(half_life: float) -> Fits:
-        before = expected_of_teams(decayed_before(teams, "team", half_life)[team_scored], league)
+        sums = decayed_before(teams, "team", half_life)[team_scored]
+        before = roles.beside_league(sums, TEAM_RATES, league["rate"])
         return {
             name: best_prior(
                 lambda prior, name=name: pull_error(
-                    before, team_game, pull(TEAM_RATES, name), prior
+                    before, team_game, roles.pull(TEAM_RATES, name), prior
                 )
             )
             for name in TEAM_RATES
@@ -135,9 +135,10 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, rules: Rules)
     before = decayed_before(rows, "player id", half_life["seconds"], clock)
     foretold = _usual(before, league["seconds"], clocked["seconds"][1])
     nights = players[scored].assign(covers=covering(players, foretold)[scored])
+    of_team = decayed_before(teams, "team", half_life["team"])[team_scored]
     paces = multiplier(
-        expected_of_teams(decayed_before(teams, "team", half_life["team"])[team_scored], league),
-        pull(TEAM_RATES, "pace"),
+        roles.beside_league(of_team, TEAM_RATES, league["rate"]),
+        roles.pull(TEAM_RATES, "pace"),
         of_teams["pace"][0],
     )
     by_game = team_game.assign(pace=paces).groupby("game_id")
@@ -197,7 +198,7 @@ def _usual(before: pd.DataFrame, toward: float, prior: float) -> pd.Series:
 
 def _clocked_fits(before: pd.DataFrame, game: pd.DataFrame, toward: float) -> Fits:
     """Usage's and court time's best priors off one half-life's sums on one clock."""
-    usage, night = pull(PLAYER_RATES, "usage"), game["regulation seconds"]
+    usage, night = roles.pull(PLAYER_RATES, "usage"), game["regulation seconds"]
     return {
         "usage": best_prior(lambda prior: pull_error(before, game, usage, prior)),
         # Court time is no count: a starter's nights spread no wider than a reserve's, and
@@ -261,7 +262,7 @@ def court_time(usual: pd.Series, played: pd.DataFrame, regulation: int) -> dict[
         lift += (ON_COURT - np.bincount(slot, share)) / np.bincount(slot, share * (1 - share))
     moved = logit((played["early seconds"] / regulation).clip(*_SHARE_ENDS)) - level
     lifted = pd.Series(lift[slot], moved.index)
-    by_tier = pd.Series(tiers(usual), moved.index)
+    by_tier = pd.Series(roles.tiers(usual, TIER_SECONDS), moved.index)
     # A tier's nights sit a little off its usual share whatever the lift (the minutes
     # before the last period are not a quarter under the game's), so the slope is read
     # around the tier's own means.

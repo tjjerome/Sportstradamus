@@ -12,9 +12,10 @@ from scipy.optimize import brentq
 
 from sportstradamus.simulation.basketball import pbp
 from sportstradamus.simulation.basketball import plays as pl
-from sportstradamus.simulation.basketball.history import TIERS, tiers
+from sportstradamus.simulation.basketball.history import TIER_SECONDS, TIERS
 from sportstradamus.simulation.basketball.plays import RULES
 from sportstradamus.simulation.rates import pooled, pulled, tally
+from sportstradamus.simulation.roles import tiers
 
 # The longest a play's seconds are counted apart; a longer one (a shot clock reset twice)
 # counts as this.
@@ -332,7 +333,7 @@ def bench_table(
     rows = share.reset_index().merge(chunks, on=["game_id", "chunk"])
     rows = rows.assign(
         band=np.searchsorted(BENCH_MARGINS, rows["margin"], side="right"),
-        tier=tiers(rows["player"].map(usual).fillna(0.0)),
+        tier=tiers(rows["player"].map(usual).fillna(0.0), TIER_SECONDS),
     )
     mean = rows.groupby(["band", "tier"])["share"].mean().unstack()
     mean = mean.reindex(index=range(len(BENCH_MARGINS) + 1), columns=range(TIERS))
