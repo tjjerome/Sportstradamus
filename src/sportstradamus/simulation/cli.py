@@ -39,6 +39,7 @@ HEADLINES = {
         "tds": 4,
     },
     "NBA": {"MIN": 5, "PTS": 5, "REB": 4, "AST": 4, "FG3M": 3},
+    "NHL": {"goals": 4, "shots": 5, "points": 4, "hits": 3, "blocked": 3, "saves": 1},
 }
 # A slate lists this many leaders of each headline market.
 SLATE_LEADERS = 5

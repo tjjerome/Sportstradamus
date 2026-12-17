@@ -982,12 +982,13 @@ def meditate(
                     stat_structs[lg],
                     needs=[f"update {lg}"],
                 )
-                stages.run(
-                    f"game simulation fit {lg}",
-                    simulation_lines.refit,
-                    stat_structs[lg],
-                    needs=[f"sim refit {lg}"],
-                )
+                if lg in simulation_lines.PRIOR:
+                    stages.run(
+                        f"game simulation fit {lg}",
+                        simulation_lines.refit,
+                        stat_structs[lg],
+                        needs=[f"sim refit {lg}"],
+                    )
             # NFL's engine refreshes drive efficiencies before the score model reads them.
             for lg in sorted(trained):
                 stages.run(

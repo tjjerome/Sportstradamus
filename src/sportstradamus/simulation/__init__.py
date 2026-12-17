@@ -51,6 +51,7 @@ from sportstradamus.simulation import game_lines, snapshot, store
 from sportstradamus.simulation.basketball import live as basketball
 from sportstradamus.simulation.failures import guarded
 from sportstradamus.simulation.football import live as football
+from sportstradamus.simulation.hockey import live as hockey
 from sportstradamus.simulation.inputs import Game, line_quotes, named_games
 from sportstradamus.simulation.run import Simulated, chances_and_legs, read_game
 from sportstradamus.spiderLogger import logger
@@ -69,7 +70,7 @@ COLS: list[str] = ["Sim Prob", "Sim Mean"]
 # played outdoors whether the weather history holds each) and ``KNOWN_STATUSES`` (the injury
 # report statuses it has been seen to read); a loaded league holds its
 # ``rates["book_weight"]``.
-LEAGUES = {"NFL": football, "NBA": basketball}
+LEAGUES = {"NFL": football, "NBA": basketball, "NHL": hockey}
 # Seconds of full simulation one scoring run may spend, both platforms' calls together. The
 # overnight pre-warm leaves a run only what the day's news changed; this caps a day when
 # everything changed at once.

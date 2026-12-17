@@ -35,8 +35,16 @@ HOOP = (
     r"   \_\_\|/_/_/   ",
     r"     \_\|/_/     ",
 )
+# Crossed sticks over a puck: the NHL's.
+STICKS = (
+    r"  \\         //  ",
+    r"    \\     //    ",
+    r"      \\ //      ",
+    r"  ____// \\____  ",
+    r" (____) = (____) ",
+)
 # Each simulated league's art: rows of one width, so the text beside them lines up.
-ART = {"NFL": FIELD_GOAL, "NBA": HOOP}
+ART = {"NFL": FIELD_GOAL, "NBA": HOOP, "NHL": STICKS}
 # A histogram's bars, lowest first.
 BLOCKS = " ▁▂▃▄▅▆▇█"
 # The most bars a histogram is drawn with.
