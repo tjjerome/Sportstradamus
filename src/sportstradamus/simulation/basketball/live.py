@@ -19,12 +19,11 @@ from sportstradamus.simulation.basketball.league import (
     held_fit,
     load,
     refit,
-    resolved,
-    shares_at,
     stored_games,
     update,
 )
 from sportstradamus.simulation.inputs import Game, as_of, listed_statuses
+from sportstradamus.simulation.past import at_lead, resolved
 from sportstradamus.stats import StatsNBA, nba_client
 from sportstradamus.stats.nba import TEAM_ABBR_FIXUPS
 
@@ -110,16 +109,15 @@ def inputs(league: League, game: Game, at: pd.Timestamp) -> BasketballInputs:
     """A game's inputs as a run at ``at`` can know them.
 
     Its roster is ``history.listed_roster`` under the newest injury report the run could
-    read, at the play shares of the run's lead on the tip (``league.shares_at``). Whoever
+    read, at the play shares of the run's lead on the tip (``past.at_lead``). Whoever
     the league's own lineup sheet lists inactive sits, whatever the report says: the sheet
     is posted within the hour before a tip, after the report's last word.
     """
     history = league.history
-    report = pd.concat(
-        [_inactive(game, at), resolved(history, listed_statuses(LEAGUE, at))], ignore_index=True
-    )
+    listed = resolved(history.names, listed_statuses(LEAGUE, at), TEAM_ABBR_FIXUPS)
+    report = pd.concat([_inactive(game, at), listed], ignore_index=True)
     lead = None if game.start is None else game.start - at
-    shares = shares_at(league.rates["play_share"], lead)
+    shares = at_lead(league.rates["play_share"], lead)
     return build_inputs(league, game, listed_roster(history, game, report, shares))
 
 

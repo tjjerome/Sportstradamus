@@ -19,16 +19,15 @@ from sportstradamus.simulation.basketball.history import (
 from sportstradamus.simulation.basketball.inputs import League, build_inputs
 from sportstradamus.simulation.basketball.league import (
     LEAGUE,
-    REPORT_LEADS,
     as_league,
-    captured_reports,
     closing_lines,
     fit_tables,
     play_shares,
-    shares_at,
     tips,
 )
 from sportstradamus.simulation.inputs import Game
+from sportstradamus.simulation.past import REPORT_LEADS, at_lead, captured_reports
+from sportstradamus.stats.nba import TEAM_ABBR_FIXUPS
 from sportstradamus.training.markets import ALL_MARKETS
 
 # The first day of the seasons a validation scores unless told otherwise: 2024-25, 2025-26
@@ -85,12 +84,12 @@ def walk(
     scored = history.teams["game_date"].between(since, until)
     seasons = sorted(history.teams.loc[scored, "season"].unique())
     starts = tips(history)
-    lines = closing_lines(games_of(history.teams), starts)
+    lines = closing_lines(history, starts)
     shares, named = None, {}
     if listed:
         earlier = _before(history, history.players["game_date"] < since)
         shares = play_shares(earlier, starts)
-        reports, _ = captured_reports(history, starts, LISTED_LEAD)
+        reports, _ = captured_reports(LEAGUE, history, starts, LISTED_LEAD, TEAM_ABBR_FIXUPS)
         named = dict(tuple(reports.groupby("game_id")))
     posted_lines = gates.posted_lines(LEAGUE, markets, since)
     offers = dict(tuple(posted_lines.groupby("Date")))
@@ -106,7 +105,7 @@ def walk(
             roster = appeared
             if listed:
                 report = named.get(game.game_id, pd.DataFrame(columns=["team", "player id"]))
-                share = shares_at(league.rates["play_share"], LISTED_LEAD)
+                share = at_lead(league.rates["play_share"], LISTED_LEAD)
                 roster = listed_roster(history, game, report, share)
             inputs = build_inputs(league, game, roster)
             # A day nothing was posted for still hands on the lines' columns.

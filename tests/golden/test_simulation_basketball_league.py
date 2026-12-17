@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.helpers import BOARD_TEAMS, remove_accents
-from sportstradamus.simulation import anchor, gates, validate, weekly
+from sportstradamus.simulation import anchor, gates, past, validate, weekly
 from sportstradamus.simulation.basketball import fit, league, live, usage, walk
 from sportstradamus.simulation.basketball import plays as pl
 from sportstradamus.simulation.basketball.engine import simulate
@@ -23,6 +23,7 @@ from sportstradamus.simulation.basketball.inputs import build_inputs
 from sportstradamus.simulation.basketball.pregame import USAGE_START
 from sportstradamus.simulation.inputs import REPORT_COLUMNS, Game, named_games
 from sportstradamus.simulation.run import SEED, key_rng, simulate_game
+from sportstradamus.stats.nba import TEAM_ABBR_FIXUPS
 from tests.golden.basketball_world import (
     LISTED_MINUTES,
     SEASON_GAMES,
@@ -120,10 +121,10 @@ def store(tmp_path, monkeypatch):
     monkeypatch.setattr(league, "game_starts", lambda code, asked: starts)
     monkeypatch.setattr(league, "Archive", lambda: SimpleNamespace(get_team_quotes=quotes))
     monkeypatch.setattr(
-        league, "listed_statuses", lambda code, at: report(reports.get(at, ELSEWHERE))
+        past, "listed_statuses", lambda code, at: report(reports.get(at, ELSEWHERE))
     )
     monkeypatch.setattr(league, "BOOK_FIT_GAMES", 2)
-    monkeypatch.setattr(league, "CAPTURED_GAMES", 4)
+    monkeypatch.setattr(past, "CAPTURED_GAMES", 4)
     monkeypatch.setattr(anchor, "PILOT_SIMS", 100)
     # The made-up book stands some points off what the made-up league scores.
     monkeypatch.setattr(league, "MAX_OWN_MISS", 30.0)
@@ -306,7 +307,7 @@ def test_a_refit_is_due_without_a_table_and_each_week_that_brought_games(store):
 def test_a_games_closing_totals_are_each_books_last_quote_before_its_tip(store):
     games = games_of(HISTORY.teams)
 
-    lines = league.closing_lines(games, store.starts)
+    lines = league.closing_lines(HISTORY, store.starts)
 
     assert lines.index.tolist() == [game.game_id for game in games]
     assert lines.loc[LAST.game_id, ["away", "home"]].tolist() == [
@@ -316,14 +317,13 @@ def test_a_games_closing_totals_are_each_books_last_quote_before_its_tip(store):
     assert lines["home_win"].isna().all()
     # With no stored start, every quote of its date counts: the one made in the game too.
     unknown = store.starts.drop(LAST.game_id)
-    untimed = league.closing_lines(games, unknown)
+    untimed = league.closing_lines(HISTORY, unknown)
     assert untimed.at[LAST.game_id, "home"] == pytest.approx((BOOKS["HOM"] - 1 + 130) / 2)
     assert untimed.at[game_id(0), "home"] == BOOKS["HOM"]
 
 
 def test_a_report_takes_the_gamelogs_team_codes_and_player_ids():
     names = pd.Series({7: "Nikola Jokić", 8: "Jalen Brunson"})
-    history = SimpleNamespace(names=names)
     report = pd.DataFrame(
         [
             ("NY", "Jalen Brunson", "Out"),
@@ -333,7 +333,7 @@ def test_a_report_takes_the_gamelogs_team_codes_and_player_ids():
         columns=REPORT_COLUMNS,
     )
 
-    named = league.resolved(history, report)
+    named = past.resolved(names, report, TEAM_ABBR_FIXUPS)
 
     assert named["team"].tolist() == ["NYK", "DEN", "GSW"]
     assert named["player id"].tolist()[:2] == [8, 7] and np.isnan(named["player id"].iloc[2])
@@ -352,7 +352,10 @@ def test_each_games_report_is_the_one_a_run_that_long_before_its_tip_read(store)
         HISTORY.players["game_date"] < game_date(GAMES - 1) + pd.Timedelta(days=1),
     )
 
-    reports, reported = league.captured_reports(earlier, starts, lead)
+    def captured(history, starts, lead):
+        return past.captured_reports("NBA", history, starts, lead, TEAM_ABBR_FIXUPS)
+
+    reports, reported = captured(earlier, starts, lead)
 
     assert reported == [game_id(n) for n in range(GAMES) if n not in (2, 3)]
     assert reports.columns.tolist() == ["game_id", "team", "player id", "status"]
@@ -367,9 +370,9 @@ def test_each_games_report_is_the_one_a_run_that_long_before_its_tip_read(store)
     ]
     # A history cut at a date reads no report of a later game.
     cut = walk._before(HISTORY, HISTORY.players["game_date"] < game_date(4))
-    _, before = league.captured_reports(cut, starts, lead)
+    _, before = captured(cut, starts, lead)
     assert before == [game_id(0), game_id(1)]
-    none, nothing = league.captured_reports(cut, starts.iloc[:0], lead)
+    none, nothing = captured(cut, starts.iloc[:0], lead)
     assert none.empty and none.columns.tolist() == [
         "game_id",
         "team",
@@ -543,7 +546,7 @@ def test_a_listed_walk_replays_each_game_on_the_roster_its_report_implied(short_
     monkeypatch.setattr(walk, "play_shares", play_shares)
     leads = []
     monkeypatch.setattr(
-        walk, "shares_at", lambda shares, lead: leads.append(lead) or league.shares_at(shares, lead)
+        walk, "at_lead", lambda shares, lead: leads.append(lead) or past.at_lead(shares, lead)
     )
     short_walk.store.reports[tip(GAMES - 1)] = [("HOM", player_name("HOM", 0), "Out")]
     since = game_date(GAMES - 2)

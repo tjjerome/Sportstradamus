@@ -14,9 +14,9 @@ import click
 import numpy as np
 import pandas as pd
 
-from sportstradamus.helpers import Archive, remove_accents
+from sportstradamus.helpers import Archive
 from sportstradamus.helpers.io import LEAGUES_DIR, read_parquet_safe
-from sportstradamus.simulation import anchor, roster, weekly
+from sportstradamus.simulation import anchor, past, weekly
 from sportstradamus.simulation.basketball import fit, usage
 from sportstradamus.simulation.basketball.engine import simulate
 from sportstradamus.simulation.basketball.history import (
@@ -35,7 +35,7 @@ from sportstradamus.simulation.basketball.priors import fit_pulls, fitted_settin
 from sportstradamus.simulation.basketball.tables import compile_tables
 from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.failures import RefitRefused
-from sportstradamus.simulation.inputs import Game, book_totals, line_quotes, listed_statuses
+from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import strength_fits
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.game_starts import game_starts
@@ -59,8 +59,6 @@ REFIT_WEEKDAY = 0
 # The first fit's pilots ran 4.3 points over on games of 228; twice that says the store or
 # the tables have gone wrong.
 MAX_OWN_MISS = 8.0
-# ``roster.play_shares``' pull on a thin cell, in players.
-CELL_PRIOR = 5.0
 # The lowest and the highest team total a book quotes before a game. Three seasons of
 # archived quotes ran from 89 to 134 before a tip. Those taken while a game is played run
 # far outside, and the rows of March and April 2026 the archive holds scaled by 1.44 start
@@ -71,19 +69,9 @@ GAME_TIME_STATUSES = ("Day-To-Day",)
 # The statuses the injury report captures have held. One new to them sits its player too,
 # which the health check asks someone to confirm.
 KNOWN_STATUSES = (*GAME_TIME_STATUSES, "Out", "Suspension")
-# How long before a tip the reports the play shares are fitted on were read. A player nobody
-# names eight hours out sits one game in twenty; by the tip, one in five hundred. A run reads
-# the shares of the lead nearest its own.
-REPORT_LEADS = (pd.Timedelta(0), pd.Timedelta(hours=3), pd.Timedelta(hours=8))
-# The fewest games with an injury capture the play shares are fitted on: a share by tier and
-# by games gone has two dozen cells, and a hundred games list some three thousand players.
-CAPTURED_GAMES = 100
 # The least of the gamelog's games of the years fitted on the play-by-play store may hold: a
 # box still being backfilled fits no table on the newest few weeks alone.
 STORED_SHARE = 0.9
-# How far past its date a game with no stored start is read to: every quote of the date, and
-# none of the next day's, is as the run saw it.
-UNSTARTED_READ_PAST = pd.Timedelta(days=2)
 
 
 def load(stat_data: Stats) -> League:
@@ -161,9 +149,7 @@ def refit(stat_data: Stats) -> None:
         )
     starts = tips(history)
     shares = play_shares(history, starts)
-    table = fit_tables(
-        *usage.read_store(LEAGUE), history, closing_lines(games_of(history.teams), starts), shares
-    )
+    table = fit_tables(*usage.read_store(LEAGUE), history, closing_lines(history, starts), shares)
     chosen = fitted_settings(table["league"], table["plays"])
     weekly.keep(LEAGUE, table, TABLE_PATH, chosen, MAX_OWN_MISS)
     rates, fitted = table["league"], table["fitted"]
@@ -279,111 +265,14 @@ def tips(history: History) -> pd.Series:
     return game_starts(LEAGUE, asked).reindex(games["game_id"])
 
 
-def closing_lines(games: list, starts: pd.Series) -> pd.DataFrame:
-    """Each game's closing team totals: the archive's books at its start.
-
-    Args:
-        games: The games (``history.games_of``).
-        starts: ``tips`` of them.
-
-    Returns:
-        By ``game_id``, for the games a book quoted: the implied ``away`` and ``home`` team
-        totals (``inputs.book_totals``), and ``home_win``, NaN: no moneyline is read.
-    """
-    quotes = line_quotes(Archive(), LEAGUE, {game.date for game in games})
-    by_day = dict(tuple(quotes.groupby("game_date")))
-    rows = {}
-    for game in games:
-        tip = starts.get(game.game_id)
-        timed = replace(game, start=None if pd.isna(tip) else tip)
-        last = game.date + UNSTARTED_READ_PAST
-        totals = book_totals(by_day.get(game.date, quotes.iloc[:0]), timed, last, TEAM_TOTAL_BAND)
-        if totals is not None:
-            rows[game.game_id] = totals
-    lines = pd.DataFrame.from_dict(rows, orient="index", columns=["away", "home"])
-    return lines.assign(home_win=np.nan)
-
-
-def resolved(history: History, report: pd.DataFrame) -> pd.DataFrame:
-    """ESPN's injury report under the gamelog's team codes, with each named player's id.
-
-    The report names a player by team and name, so a row counts for the gamelog's player of
-    that name only on that team.
-    """
-    ids = dict(zip(history.names.map(remove_accents), history.names.index, strict=True))
-    return report.assign(
-        team=report["team"].replace(TEAM_ABBR_FIXUPS), **{"player id": report["name"].map(ids)}
-    )
-
-
-def captured_reports(
-    history: History, starts: pd.Series, lead: pd.Timedelta
-) -> tuple[pd.DataFrame, list[str]]:
-    """Each stored game's injury report as a run ``lead`` before its start read it.
-
-    Returns:
-        The reports (``game_id``, ``team``, ``player id`` and ``status``), and the id of
-        every game a capture was that old for.
-    """
-    reports, reported = [], []
-    for game_id, tip in starts.reindex(history.teams["game_id"].unique()).dropna().items():
-        report = listed_statuses(LEAGUE, tip - lead)
-        # No capture is that old, or the feed was down: it lists a hundred players any day.
-        if report.empty:
-            continue
-        reported.append(game_id)
-        reports.append(resolved(history, report).assign(game_id=game_id))
-    columns = ["game_id", "team", "player id", "status"]
-    if not reports:
-        return pd.DataFrame(columns=columns), reported
-    return pd.concat(reports, ignore_index=True)[columns], reported
+def closing_lines(history: History, starts: pd.Series) -> pd.DataFrame:
+    """``past.closing_lines`` of the stored games, at their ``tips``."""
+    return past.closing_lines(Archive(), games_of(history.teams), starts, TEAM_TOTAL_BAND)
 
 
 def play_shares(history: History, starts: pd.Series) -> dict:
-    """``roster.play_shares`` by how long before a tip the report was read.
-
-    Args:
-        history: The games.
-        starts: ``tips`` of them; a game with no start is left out.
-
-    Returns:
-        ``lead_hours`` (``REPORT_LEADS``) and ``by_lead``, each lead's ``play_share``.
-
-    Raises:
-        RefitRefused: A capture was old enough for fewer than ``CAPTURED_GAMES`` games.
-    """
-    one_group = history.players.assign(position="")
-    by_lead = []
-    for lead in REPORT_LEADS:
-        reports, reported = captured_reports(history, starts, lead)
-        if len(reported) < CAPTURED_GAMES:
-            raise RefitRefused(
-                f"the injury captures cover {len(reported)} stored games "
-                f"{lead / pd.Timedelta(hours=1):.0f} h before their tips, "
-                f"under {CAPTURED_GAMES}"
-            )
-        by_lead.append(
-            roster.play_shares(
-                one_group,
-                history.teams,
-                reports,
-                reported,
-                GAME_TIME_STATUSES,
-                CELL_PRIOR,
-                RECENT_GAMES,
-                TIERS,
-            )
-        )
-    return {
-        "lead_hours": [lead / pd.Timedelta(hours=1) for lead in REPORT_LEADS],
-        "by_lead": by_lead,
-    }
-
-
-def shares_at(play_share: dict, lead: pd.Timedelta | None) -> dict:
-    """The ``play_share`` fitted nearest ``lead`` before a tip; the longest lead's without one."""
-    hours = play_share["lead_hours"]
-    if lead is None:
-        return play_share["by_lead"][-1]
-    nearest = np.abs(np.subtract(hours, lead / pd.Timedelta(hours=1))).argmin()
-    return play_share["by_lead"][nearest]
+    """``past.play_shares`` of the stored games: a sitting teammate may promote any other."""
+    one_group = replace(history, players=history.players.assign(position=""))
+    return past.play_shares(
+        LEAGUE, one_group, starts, TEAM_ABBR_FIXUPS, GAME_TIME_STATUSES, RECENT_GAMES, TIERS
+    )
