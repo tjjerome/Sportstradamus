@@ -17,8 +17,11 @@ happened between pitches, so :func:`parse` reads a payload into three frames:
 - **games** (``GAME_DTYPES``), the game's one row: ``away`` and ``home`` as the gamelog writes
   them, the final ``away_score`` and ``home_score``, its ``innings``, ``start`` (naive UTC,
   the first pitch) and each side's starting pitcher.
-- **box** (``BOX_DTYPES``), each player's counts by inning and by the hand he faced, under the
-  gamelog's stat names where it has one.
+- **box** (``BOX_DTYPES``), each player's counts by inning and by the batter's and the
+  pitcher's sides (``stand``, ``throws``), under the gamelog's stat names where it has one.
+  ``second chances`` and ``third chances`` count the plays a runner stood where he could steal
+  that base: on first with second open, or on second with third open and nobody stealing
+  second ahead of him.
 
 A steal taken on the pitch that ends a plate appearance is a running play of its own, before
 the plate appearance's row: the engine draws the two apart.
@@ -106,15 +109,19 @@ FIRM_STATS = [
 # misses by more.
 MAX_MISS = 1
 # What the engine's rates are read off beside them: the times a runner was caught or picked
-# off, and a pitcher's hits by kind.
-SPLIT_STATS = ["caught", "singles allowed", "doubles allowed", "triples allowed"]
-BOX_KEYS = ["game_id", "team", "player", "inning", "versus"]
+# off and the chances he had to steal, and a pitcher's hits by kind.
+SPLIT_STATS = [
+    "caught", "second chances", "third chances", "singles allowed", "doubles allowed",
+    "triples allowed",
+]  # fmt: skip
+BOX_KEYS = ["game_id", "team", "player", "inning", "stand", "throws"]
 BOX_DTYPES = {
     "game_id": "object",
     "team": "object",
     "player": "int32",
     "inning": "int8",
-    "versus": "object",
+    "stand": "object",
+    "throws": "object",
     **dict.fromkeys([*BATTER_STATS, *PITCHER_STATS, *SPLIT_STATS], "int16"),
 }
 _BATTED = {
@@ -136,6 +143,9 @@ _PITCHED = {
 _TO = ("batter_to", "first_to", "second_to", "third_to")
 _OUTS_AN_INNING = 3
 _RUNNING = {_STEAL: "stolen bases", _CAUGHT: "caught"}
+# The base a runner may steal from, the one ahead of him open, and the chance it counts as:
+# the runner on first where second is open, else the one on second.
+_CHANCES = {1: "second chances", 2: "third chances"}
 # A play has a row for its plate appearance and one for each running play before it: far
 # fewer than this.
 _MOST_ROWS_A_PLAY = 20
@@ -234,19 +244,20 @@ class _Game:
             closing, cut_short = moves.pop(len(events) - 1, []), None
         else:
             closing, cut_short = [], max(moves, default=None)
+        hands = _hands(play)
         for index, event in enumerate(events):
-            self._between_pitches(event, fielding)
+            self._between_pitches(event, fielding, hands)
             if index in moves:
                 moved = moves[index]
                 self._row(play, _kind(moved[0]), pitches * (index == cut_short), moved, False)
         return pitches, closing
 
-    def _between_pitches(self, event: dict, fielding: int) -> None:
+    def _between_pitches(self, event: dict, fielding: int, hands: tuple[str, str]) -> None:
         """Take in what an event changes before any runner moves on it."""
         kind = event["details"].get("eventType")
         if event.get("isPitch"):
             pitcher = self.mound[fielding]
-            self.box[self.teams[fielding], pitcher, self.half[0], ""]["pitches thrown"] += 1
+            self.box[self.teams[fielding], pitcher, self.half[0], *hands]["pitches thrown"] += 1
         elif kind == "runner_placed":
             self.on[event["player"]["id"]] = event["base"]
         elif kind == "pitching_substitution":
@@ -260,28 +271,30 @@ class _Game:
         self, play: dict, kind: str, pitches: int, moved: list[dict], plate: bool = True
     ) -> None:
         """One play's row and its counts; the bases and the outs move on to after it."""
-        matchup = play["matchup"]
         inning, bottom = self.half
         batting, fielding = self.teams[int(bottom)], self.teams[int(not bottom)]
-        batter, pitcher = matchup["batter"]["id"], self.mound[int(not bottom)]
-        stand, throws = matchup["batSide"]["code"], matchup["pitchHand"]["code"]
+        batter, pitcher = play["matchup"]["batter"]["id"], self.mound[int(not bottom)]
+        hands = _hands(play)
         before = {base: runner for runner, base in self.on.items()}
+        may_steal = _may_steal(before)
+        if may_steal:
+            self.box[batting, may_steal[0], inning, *hands][may_steal[1]] += 1
         outs = self.outs
         went = dict.fromkeys(_TO, NOBODY)
         credited = {_STEAL: 0, _CAUGHT: 0}
-        pitched = self.box[fielding, pitcher, inning, stand]
+        pitched = self.box[fielding, pitcher, inning, *hands]
         for trip in _trips(moved):
             # A runner the plays never put on base is a pinch runner the feed names late.
             start = self.on.pop(trip.runner, trip.origin)
             before[start] = trip.runner
             went[_TO[start]] = trip.to
-            ran = self.box[batting, trip.runner, inning, throws]
+            ran = self.box[batting, trip.runner, inning, *hands]
             if trip.to == OUT:
                 self.outs += 1
                 pitched["pitching outs"] += 1
             elif trip.to == SCORED:
                 ran["runs"] += 1
-                self.box[fielding, trip.charged or pitcher, inning, stand]["runs allowed"] += 1
+                self.box[fielding, trip.charged or pitcher, inning, *hands]["runs allowed"] += 1
             else:
                 self.on[trip.runner] = trip.to
             if trip.credit:
@@ -289,20 +302,17 @@ class _Game:
                 ran[_RUNNING[trip.credit]] += 1
         rbi = play["result"].get("rbi", 0) if plate else 0
         if plate:
-            batted = self.box[batting, batter, inning, throws]
-            batted["plateAppearances"] += 1
-            batted["rbi"] += rbi
-            pitched["batters faced"] += 1
-            if kind in _BATTED:
-                batted[_BATTED[kind]] += 1
-                pitched[_PITCHED[kind]] += 1
-                pitched["hits allowed"] += kind in HITS
+            batted = self.box[batting, batter, inning, *hands]
+            batted.update({"plateAppearances": 1, "rbi": rbi, _BATTED.get(kind, ""): 1})
+            pitched.update(
+                {"batters faced": 1, _PITCHED.get(kind, ""): 1, "hits allowed": kind in HITS}
+            )
         order = play["atBatIndex"] * 100 + sum(
             row[1] // 100 == play["atBatIndex"] for row in self.rows[-_MOST_ROWS_A_PLAY:]
         )
         self.rows.append(
             (
-                self.game_id, order, inning, bottom, batter, pitcher, stand, throws, kind, plate,
+                self.game_id, order, inning, bottom, batter, pitcher, *hands, kind, plate,
                 pitches, outs, before.get(1, 0), before.get(2, 0), before.get(3, 0),
                 *went.values(), rbi, credited[_STEAL], credited[_CAUGHT],
             )
@@ -363,6 +373,19 @@ def _credit(move: dict, to: int) -> str | None:
     if _kind(move).startswith((_CAUGHT, _PICKOFF)) and to == OUT:
         return _CAUGHT
     return None
+
+
+def _may_steal(on: dict[int, int]) -> tuple[int, str] | None:
+    """The runner who may steal with these bases held, and the chance it counts as."""
+    for base, chance in _CHANCES.items():
+        if base in on and base + 1 not in on:
+            return on[base], chance
+    return None
+
+
+def _hands(play: dict) -> tuple[str, str]:
+    """The side a play's batter stood on and the hand its pitcher threw with."""
+    return play["matchup"]["batSide"]["code"], play["matchup"]["pitchHand"]["code"]
 
 
 def _kind(move: dict) -> str:

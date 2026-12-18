@@ -87,8 +87,12 @@ def test_a_stored_game_holds_its_plays_the_bases_at_each_and_its_box(leagues):
     assert pitched.loc[STARTER_H].tolist() == [4, 2, 12, 2]
     assert pitched.loc[RELIEVER_H].tolist() == [1, 1, 1, 0]
     assert box.at[STARTER_A, "runs allowed"] == 1
-    by_hand = usage.read("MLB", "box").groupby(["player", "versus"])["batters faced"].sum()
-    assert by_hand[STARTER_H, "L"] == 2 and by_hand[STARTER_H, "R"] == 2
+    by_side = usage.read("MLB", "box").groupby(["player", "stand"]).sum(numeric_only=True)
+    assert by_side.loc[(STARTER_H, "L"), "batters faced"] == 2
+    assert by_side.loc[(STARTER_H, "R"), "batters faced"] == 2
+    # On first with second open before the steal; on second, with third open, before the single.
+    assert box.loc[A1, ["second chances", "third chances"]].tolist() == [1, 1]
+    assert box.at[A2, "second chances"] == 1 and box.at[H4, "second chances"] == 1
 
     game = usage.read("MLB", "games").iloc[0]
     assert (game["away"], game["home"]) == ("AWY", "HOM")
