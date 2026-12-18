@@ -33,7 +33,7 @@ SAVE_LOADS = (-0.5, 1.5)
 class PilotReads:
     """What each pilot told as it was run; ``keep`` then lets its box go.
 
-    Eight hundred pilots' boxes would take three gigabytes.
+    A pilot's box and its leans are five megabytes, and the pilots number thousands.
 
     Attributes:
         box: By game id, the played counts of ``_LEANT`` by player name.
@@ -76,8 +76,8 @@ class PilotReads:
             [pilot.box[:, pilot.side == side, pl.GOALS].sum(axis=1) for side in range(2)]
         )
         self.saved.append((shots - goals).astype(float))
-        self.flow.append(lean_of(pilot, "flow_sd"))
-        # A view would hold the box it is of.
+        # A view would hold the array it is of: every skater's leans here, the box below.
+        self.flow.append(lean_of(pilot, "flow_sd").copy())
         none = pilot.box[:, :0].copy()
         return replace(pilot, box=none, first_box=none, lean=None)
 
