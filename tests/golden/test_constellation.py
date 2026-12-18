@@ -296,9 +296,12 @@ def test_layout_is_deterministic():
 
 
 def test_hover_leads_with_the_fitted_ev_and_shows_the_models_claim():
-    fig = constellation_figure(_slip("A|PTS|Over"), _corr(), _pool(("A|PTS|Over", 0.93)))
+    fig = constellation_figure(_slip("A|PTS|Over"), _corr(), _pool(("A|PTS|Over", 1.001)))
     hover = _trace(fig, "active").hovertext[0]
-    assert hover.split("<br>")[1:] == ["Win 62% · 1.50x · EV 0.93", "Model win 60% · Model EV 0.90"]
+    assert hover.split("<br>")[1:] == [
+        "Win 67% · 1.50x · EV 1.001",
+        "Model win 60% · Model EV 0.90",
+    ]
     assert "Kelly" not in hover
 
 
@@ -547,7 +550,7 @@ def test_a_line_star_reads_its_label_and_a_dash_where_no_model_prices_it(lines):
     hover = _per_star(fig, lambda trace, i: trace.hovertext[i])
     assert hover[_key(lines["matchup"])].split("<br>") == [
         "NYK +4.5 Spread",
-        "Win 50% · 1.83x · EV 0.92",
+        "Win 50% · 1.83x · EV 0.924",
         "Model win — · Model EV —",
     ]
     assert hover[_key(lines["game"])].startswith("NYK @ BOS Over 221.5 Points<br>")

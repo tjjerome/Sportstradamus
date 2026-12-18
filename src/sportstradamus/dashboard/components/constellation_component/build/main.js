@@ -845,7 +845,7 @@
       ev === null
         ? boost + " · no EV"
         : "Win " + pct(win) + " · " + boost + ' · <span class="cst-ev">EV ' +
-          Number(ev).toFixed(2) + "</span>";
+          Number(ev).toFixed(3) + "</span>";
     const modelEv = cd[9] === null ? "—" : Number(cd[9]).toFixed(2);
     const chances = isLine
       ? "Fit " + pct(win) + " · Book " + pct(cd[12]) + " · Sim " + pct(cd[13])

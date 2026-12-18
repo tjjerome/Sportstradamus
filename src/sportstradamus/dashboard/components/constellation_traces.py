@@ -166,7 +166,7 @@ def node_info(leg: Mapping) -> dict:
         fill, codes = _line_fill(leg)
         line_card = [level, _number(leg.get("Book Prob")), _number(leg.get("Sim Prob")), codes]
     fitted = (
-        f"{boost:.2f}x · no EV" if ev is None else f"Win {fit:.0%} · {boost:.2f}x · EV {ev:.2f}"
+        f"{boost:.2f}x · no EV" if ev is None else f"Win {fit:.0%} · {boost:.2f}x · EV {ev:.3f}"
     )
     model = f"Model win {number_text(win, '.0%')} · Model EV {number_text(model_ev, '.2f')}"
     return {
