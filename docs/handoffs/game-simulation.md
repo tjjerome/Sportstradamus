@@ -169,13 +169,11 @@ read, timing and limits are §8.8.
   `refit` writes no table until the store holds 90 % of the gamelog's last two years.
 - **Open, each with its numbers in §8.8**: posted players' shots read 2.6 % high; one-goal
   games are over-produced; the archive's NHL totals move too far on juice; the book's weight
-  fits between 0.39 and 0.59 from one cut of the table to another, and at 0.82 on prod, whose
-  archive gives no closing line to the games of 2025-04 to 2026-09.
-- **Live since 2026-12-18**: prod's first table took 387 s in that night's `reflect`, and the
-  next morning's run priced all 1,207 NHL offers.
+  fits between 0.39 and 0.51 from one cut of the table to another, off 2,600 pilots.
+- **Live since 2026-12-18**: prod's first table took 387 s in that night's `reflect`, on 800
+  pilots, and the next morning's run priced all 1,207 NHL offers.
 - **Not built**: a book weight of its own for the margin and for the total (the diagnostics put
-  the margin's near 0.77 and the total's between 0.2 and 0.55). Nor a longer window for the
-  weight than the 800 games the leans are read off.
+  the margin's near 0.77 and the total's between 0.2 and 0.55).
 
 ### Stage 5: MLB
 
@@ -190,10 +188,10 @@ read, timing and limits are §8.8.
   follows. Extra innings start with the automatic runner.
 - **Inputs**: the probable pitcher and posted batting order (`upcoming_games`), weather.
 - **Period store**: by inning, from the Savant game feed `stats/mlb_pitch.py` already reads.
-- **Before its first table on prod**: prod's archive holds the MLB game lines of 2025-03-28 to
-  2026-06-30 stamped 2026-07-10, after the games, so the engine reads no closing line for
-  them there; dev's archive holds a copy stamped on the game day (simulation.md §8.8,
-  **Limits**). Settle with the owner which stamp prod keeps.
+- **Closing lines on prod**: its archive's backfilled game lines were moved onto their game
+  dates on 2026-12-18 (`docs/archive/game_line_cutoff_design.md` §4, as dev's were in
+  October), MLB's 163,604 rows of 2025-03 to 2026-07 among them. Count a box's lined games
+  before trusting its first table (simulation.md §8.8, **The pilot window**).
 - **Validation**: 2025 and 2026 (19 markets), warmed on 2024. Marks: first-inning scoring.
   Out of season: validate and ship before opening day.
 

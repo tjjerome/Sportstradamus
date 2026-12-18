@@ -474,7 +474,7 @@ On the dev box, alone:
 | A run with no news, both platforms | 15 s on the heaviest slate | 4.9 s for 13 games and 8,357 offers | 5.9 s for 12 games and 8,320 offers | 6.8 s for 13 games and 3,699 offers |
 | A run that simulates everything, both platforms | 2 min, overnight | 30 s for 13 games | 46 s for 12 games | 12 s for 13 games |
 | The overnight pre-warm | | 44 s for the 24 games of an eight-day window; 5 s when nothing changed | the next day's games, as the run above | the next day's games, as the run above |
-| The weekly table | | 168 s, 107 s of it the strength fits' 256 pilots; 3.1 GB | 101 s, 54 s of it the 400 pilots; 5.1 GB | 300 s on four cores, 186 s of it the 800 pilots; 3.4 GB. On prod 387 s |
+| The weekly table | | 168 s, 107 s of it the strength fits' 256 pilots; 3.1 GB | 101 s, 54 s of it the 400 pilots; 5.1 GB | 625 s on four cores, most of it the 2,600 pilots; 2.1 GB |
 
 The NBA's play loop is compiled (§11): a game's 330 plays ran as passes of array
 arithmetic over the 10,000 games in 1.5 s, and run a game at a time across the box's
@@ -652,7 +652,7 @@ the first ten weeks.
 
 **Game lines.** At the book's line the full game's total and spread pass the evenness bound in
 each season, and every line below passes it over the three. The book's weight fits at 0.51, 0.43 and 0.39 for the three seasons
-and 0.59 today, far under the other leagues': a game of six goals says little about either
+(0.51 today, off the longer window of **The pilot window**), far under the other leagues': a game of six goals says little about either
 team, and the archive's totals carry the juice (**Limits**).
 
 | Line | Error | Mean abs. error | Book's | Evenness (KS) | 50 % / 80 % ranges hold |
@@ -735,6 +735,23 @@ against a noise of 0.0062 rms between two seeds:
 | Both +0.75 | 5,751 (3,805) | none | 0.0064 / 0.034 / 0.0000 |
 | Spread by 2 | 4,182 (3,285) | none | 0.0072 / 0.039 / −0.0003 |
 
+**The pilot window.** The walk above read its tables' book weight, save load and leans off the
+latest 800 lined games, and prod's first table (2026-12-18) off 800 of which its archive then
+gave a line to 556 of 2026-27 and 244 of early 2025: a book weight of 0.82 and a save load of
+0.21 where dev's had 0.59 and 0.56. The two score the 65,850 posted lines of 2026-27 alike
+(Brier gap 0.0000 [−0.0001, +0.0001], a price 0.005 apart on average and a saves price 0.024),
+so 800 games cannot tell such tables apart. The table now reads 2,600 (§12). On them the same
+walk prices the posted lines as before (Brier gap 0.0000 in each season, every interval inside
+±0.0001; goals against in 2026-27 −0.0004 [−0.0008, −0.0001]), with book weights of 0.64, 0.48
+and 0.40, and the full game's total at the book's line reads 0.07 low for 0.10 (KS 0.023 for
+0.026). What it buys is a table that holds still. Fitted on games through 2026-09-29, 11-14,
+12-07 and 12-15:
+
+| Read off | Book weight | Save load | Shot spread |
+|---|---|---|---|
+| 800 games | 0.34, 0.58, 0.46, 0.59 | 0.59, 0.62, 0.69, 0.56 | 0.170, 0.154, 0.162, 0.156 |
+| 2,600 games | 0.39, 0.47, 0.46, 0.51 | 0.55, 0.56, 0.59, 0.52 | 0.186, 0.181, 0.175, 0.170 |
+
 **Limits.**
 
 - Posted players' shots read 2.6 % high (2024-25 4.2 %, the last two seasons 1.4 %), and
@@ -748,18 +765,13 @@ against a noise of 0.0062 rms between two seeds:
   moves the stored total too far, and the raw line is not kept. The fitted book weight answers
   for it on average, not game by game.
 - The goalie's start shares rest on captures since 2026-11-12.
-- The 800 lined games behind the book weight, the save load and the leans (§12) are the ones
-  a box's archive gives a closing line, and a quote counts only when seen by the game's start
-  (§3). Prod's archive holds its NHL game lines of 2023-10 to 2026-06 stamped 2026-07-10, so
-  no game from 2025-04 to 2026-09 has a line there; dev's holds a second copy of each stamped
-  on its game day (as it does for MLB). Prod's first table, of 2026-12-18, so read 556 games
-  of 2026-27 and 244 of early 2025, and fitted a book weight of 0.82, a save load of 0.21 and
-  a shot spread of 0.12 where dev's had 0.59, 0.56 and 0.16. On the 65,850 posted lines of
-  2026-27 the two tables score alike: Brier gap 0.0000 [−0.0001, +0.0001], no market's past
-  0.0008, a price 0.005 apart on average and a saves price 0.024.
-- The book weight is loose on 800 games: resampled, it runs from 0.33 to 1, and on every
-  second lined game since 2023-10 it is 0.57 [0.44, 0.67]. A saves price moves by a point on
-  average with it.
+- The lined games are the ones a box's archive gives a closing line, and a quote counts only
+  when seen by the game's start (§3). The boxes' NHL lines agree from 2025-04 on. Before it
+  prod holds the one poll the old store kept where dev holds a later backfill, 0.48 of a goal
+  apart on the total (rms) in 2024-25; on prod's lines the book weight fits 0.57 for dev's
+  0.51 and the save load 0.43 for 0.52.
+- The book weight stays loose: over three seasons of back data it runs from 0.46 to 0.63 from
+  one stretch of 2,600 games to another.
 
 ## 9. The NFL engine (`football/`)
 
@@ -1142,7 +1154,7 @@ report lists.
 **The weekly table** (`data/leagues/nhl/sim_tables.json`) reads two years of games: the league
 tables, the levels' half-lives, the half-life and prior of each rate of a skater, a team and a
 goalie, the spread of a night's ice by tier, the play and start shares by report lead, and, off
-pilots of the latest 800 lined games, the home edge, the book weight, `save_load` and the
+pilots of the latest 2,600 lined games, the home edge, the book weight, `save_load` and the
 spreads of the four leans. A skater's role is read off his ice time alone, whatever half-life a
 rate is tried at: read at each rate's own, the errors compared were not of one thing, and
 finishing chose three games where it wants a hundred or more. The refusals are the NBA's, with
