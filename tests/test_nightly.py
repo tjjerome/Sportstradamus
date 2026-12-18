@@ -491,6 +491,9 @@ def test_precompute_live_fit_hands_back_the_settled_window_it_fitted_on(tmp_path
     history.loc[history.index[:60], "Date"] = stale
     monkeypatch.setattr(nightly, "LIVE_FIT_PATH", path)
     monkeypatch.setattr(nightly, "write_history", lambda history: None)
+    # The fit's window ends on the game day, a day behind a UTC runner's date until the
+    # morning: the day past the window is counted off the same day here.
+    monkeypatch.setattr(nightly.simulation, "game_day", lambda _: pd.Timestamp(now).normalize())
 
     recent = _precompute_live_fit(history)
 
