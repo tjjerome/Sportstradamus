@@ -30,7 +30,7 @@ from sportstradamus.simulation.basketball.history import (
 )
 from sportstradamus.simulation.basketball.inputs import build_inputs
 from sportstradamus.simulation.basketball.pregame import USAGE_START
-from sportstradamus.simulation.inputs import REPORT_COLUMNS, Game, named_games
+from sportstradamus.simulation.inputs import REPORT_COLUMNS, Game, line_quotes, named_games
 from sportstradamus.simulation.run import SEED, key_rng, simulate_game
 from sportstradamus.stats.nba import TEAM_ABBR_FIXUPS
 from tests.golden.basketball_world import (
@@ -409,6 +409,16 @@ def test_a_history_row_under_underdogs_own_code_for_a_team_names_the_schedules_g
     named = named_games(games, offers, BOARD_TEAMS["NBA"])
 
     assert named.tolist() == ["clippers"] * 3 + ["cup"] * 3
+
+
+def test_the_archives_older_wnba_lines_are_read_under_the_gamelogs_codes():
+    """The archive holds the WNBA's game lines of 2022 to 2024 under the books' own codes."""
+    stored = pd.DataFrame({"entity": ["CONN", "LV", "NY", "SEA"], "ev": 80.0})
+    archive = SimpleNamespace(get_team_quotes=lambda code, market, dates: stored)
+
+    read = {code: line_quotes(archive, code, set())["entity"].tolist() for code in ("WNBA", "NBA")}
+
+    assert read == {"WNBA": ["CON", "LVA", "NYL", "SEA"], "NBA": ["CONN", "LV", "NY", "SEA"]}
 
 
 def scheduled(game: str, away: str, home: str, start: str = "2026-12-12T00:30:00Z") -> dict:

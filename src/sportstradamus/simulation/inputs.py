@@ -10,6 +10,7 @@ from scipy.stats import norm
 
 from sportstradamus.helpers import remove_accents
 from sportstradamus.helpers.io import INJURY_CAPTURE_DIR, newest_capture
+from sportstradamus.stats.wnba import TEAM_ABBR_FIXUPS as WNBA_CODES
 
 REPORT_COLUMNS = ["team", "name", "status"]
 # The archive's market of a book's implied team total.
@@ -22,6 +23,9 @@ WIN_PRICED = ("NHL",)
 # The lowest and the highest chance to win a book quotes a hockey team at before a game; one
 # taken while a game is played runs past them.
 _WIN_BAND = (0.05, 0.95)
+# The codes the archive's older rows name a league's teams by, to its gamelog's: the WNBA's game
+# lines of 2022 to 2024, and Portland's of early 2026, were stored under the books' own.
+_QUOTED_AS = {"WNBA": WNBA_CODES}
 League = TypeVar("League")
 
 
@@ -53,6 +57,8 @@ class Game:
 def line_quotes(archive, league: str, dates: Iterable) -> pd.DataFrame:
     """The books' quotes a league's game lines are read off (``book_totals``), by ``market``.
 
+    Each ``entity`` is the team's code as the league's gamelog writes it.
+
     Args:
         archive: The ``Archive``.
         league: League code.
@@ -62,7 +68,8 @@ def line_quotes(archive, league: str, dates: Iterable) -> pd.DataFrame:
     quoted = [
         archive.get_team_quotes(league, market, dates).assign(market=market) for market in markets
     ]
-    return pd.concat(quoted, ignore_index=True)
+    quotes = pd.concat(quoted, ignore_index=True)
+    return quotes.assign(entity=quotes["entity"].replace(_QUOTED_AS.get(league, {})))
 
 
 def book_totals(
