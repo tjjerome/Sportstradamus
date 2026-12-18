@@ -379,9 +379,7 @@ def board() -> pd.DataFrame:
     table = pd.DataFrame([_STRATUM | _WEIGHTS]).reindex(columns=live_fit.FIT_COLS)
     offers = offers.join(fit_curve.shares(offers, table))
     curves = fit_curve.stamp(offers, _LEGS)
-    return offers.join(curves[["Fit Mean", "Fit Median"]]).assign(
-        **{"Fit Prob": curves["Curve Prob"].fillna(offers["Offer Fit Prob"])}
-    )
+    return offers.join(curves.rename(columns={"Curve Prob": "Fit Prob"}))
 
 
 def _rows(row: pd.Series, board: pd.DataFrame) -> pd.DataFrame:
@@ -462,6 +460,19 @@ def test_the_projection_is_the_median_on_the_favoured_side_where_the_mean_is_not
     assert numbers["Win %"] == "51.4%"
     assert curve.mean > row["Line"] > curve.median
     assert numbers["Projection"] == f"{curve.median:.2f}" != f"{curve.mean:.2f}"
+
+
+def test_a_posted_side_without_a_shared_price_is_distinct_from_an_unposted_side(board):
+    snapshot = board.copy()
+    snapshot.loc[["split", "split sleeper"], ["Fit Prob", "Fit Mean", "Fit Median"]] = NAN
+
+    for offer, reason in [
+        ("split", deep_dive_model._UNMET),
+        ("unposted", deep_dive_model._UNPOSTED),
+    ]:
+        at = _render(snapshot.loc[offer], snapshot)
+        assert [c.value for c in at.caption] == [reason]
+        assert not at.metric
 
 
 def test_a_fit_median_the_redraw_cannot_meet_says_so_and_draws_nothing(board):

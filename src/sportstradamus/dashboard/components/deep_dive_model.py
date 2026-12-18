@@ -43,10 +43,7 @@ _UNPOSTED = (
     "The app does not post this side, so the fit gave it no Win %. The Model tab of its posted "
     "side draws the curve."
 )
-_UNMET = (
-    "No tilt of the pillars fits this player and market's lines, so there is no curve to draw. "
-    "Two apps' lines that no whole-unit grid holds, such as 32.15 and 32.5, never fit."
-)
+_UNMET = "The model couldn't fit one shared curve across this player's lines for this stat."
 _KEY = (
     ":green[over] / :red[under] mass at this line · app line (dashed white) · "
     ":gray[consensus line (solid)] · projection, the median (white point) · one curve for the "
@@ -85,8 +82,8 @@ def render_model_tab(row: pd.Series, rows: pd.DataFrame, leg: pd.Series | None) 
     the app does not post, or a player-market no tilt of the pillars fits.
 
     Args:
-        row: The offer's board row: ``Line``, ``Bet``, ``Fit Prob``, ``Fit Median``,
-            ``Market`` and ``Consensus Line`` (NaN where no sportsbook posts one).
+        row: The offer's board row: ``Line``, ``Bet``, ``Offer Fit Prob``, ``Fit Prob``,
+            ``Fit Median``, ``Market`` and ``Consensus Line`` (NaN where no sportsbook posts one).
         rows: Every snapshot row of the offer's player-market, any app, line and side, the
             offer's own among them: every column ``fit_curve.curve`` reads.
         leg: The player-market's leg in the ``current_sim_legs`` sidecar; None where the
@@ -100,7 +97,7 @@ def render_model_tab(row: pd.Series, rows: pd.DataFrame, leg: pd.Series | None) 
     if curve is None:
         if rows["Offer Fit Prob"].isna().all():
             st.caption(_PREDATES)
-        elif pd.isna(row["Fit Prob"]):
+        elif pd.isna(row["Offer Fit Prob"]):
             st.caption(_UNPOSTED)
         else:
             st.caption(_UNMET)

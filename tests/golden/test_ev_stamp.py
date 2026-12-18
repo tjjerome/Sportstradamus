@@ -13,7 +13,7 @@ from sportstradamus import simulation
 from sportstradamus.blend import ev_stamp, fit_curve, game_lines, live_fit
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS, price_curves, stamp_records
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
-from sportstradamus.history_schema import HISTORY_COLS
+from sportstradamus.history_schema import BOOK_FALLBACK_VERSION, HISTORY_COLS
 from sportstradamus.model.game_line_model import ScoreDistribution
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import persist, scoring
@@ -234,6 +234,25 @@ def test_the_stamp_preserves_raw_predictions_and_prices_pushes_from_the_shared_c
     for record, was in zip(records, before, strict=True):
         assert list(record) == [*was, *EV_STAMP_COLS]
         assert {key: record[key] for key in was} == was | {"Push Prob": 0.0}
+
+
+def test_an_offer_without_a_curve_keeps_only_its_preliminary_price():
+    # A book fallback without a book distribution leaves the pool empty.
+    missing = _record("Ann", "Over") | {"Model Version": BOOK_FALLBACK_VERSION, "Team": "EDM"}
+    priced = _record("Bob", "Over") | {"Team": "CGY"}
+    records = [missing, priced]
+    stamp_records(records, "Underdog", SCORED_AT, _Ladder({}), {})
+    assert missing["Pick"] and missing["Fit Prob"] == 0.5
+
+    price_curves({"Underdog": records}, SCORED_AT)
+
+    assert missing["Offer Fit Prob"] == 0.5
+    assert missing["Win Prob"] == 0.6
+    assert not missing["Pick"]
+    assert priced["Pick"]
+    for field in [*live_fit.SCORE_COLS, "Fit Mean", "Fit Median", "Push Prob"]:
+        assert np.isnan(missing[field])
+        assert np.isfinite(priced[field])
 
 
 def test_price_curves_reprices_each_offer_off_its_player_markets_one_curve(fit_path):

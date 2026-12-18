@@ -301,9 +301,7 @@ def main(progress, contest_variant, log_level):
     # The later stages read the apps Underdog first, the order the curves pool their lines in.
     records = {platform: scored[platform] for platform in PLATFORMS if scored[platform] is not None}
     if records:
-        # Before either search: each app's entries are priced off curves drawn over both apps'
-        # lines. The searches do not need this stage: price_curves raises before it changes a
-        # record, so a failure leaves each offer the price its own stamp gave it.
+        # Until the apps share a curve, their individual stamps can disagree at the same line.
         stages.run("fit curves", price_curves, records, scored_at, stats=stats)
 
     all_offers: list[pd.DataFrame] = []
@@ -320,7 +318,7 @@ def main(progress, contest_variant, log_level):
             platform,
             contest_variant,
             scored_at,
-            needs=[f"score {platform}"],
+            needs=[f"score {platform}", "fit curves"],
         )
         # Merged only from a search that finished, so a raise mid-search cannot leave this
         # platform's parlays or corr slices in state the snapshot publishes without its offers.
@@ -347,6 +345,7 @@ def main(progress, contest_variant, log_level):
             stats,
             scored_at,
             contest_variant,
+            needs=["fit curves"],
         )
     # Needs nothing: the DFS lines this run staged are archived whatever became of its board.
     stages.run("archive write", archive.write)
@@ -378,7 +377,7 @@ def main(progress, contest_variant, log_level):
             slate_starts=slate_starts,
             needs=["publish"],
         )
-        stages.run("ledger pool", write_ledger_pool, records)
+        stages.run("ledger pool", write_ledger_pool, records, needs=["fit curves"])
         captured = stages.run(
             "entry replay board",
             capture_board,

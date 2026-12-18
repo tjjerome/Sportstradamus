@@ -127,10 +127,9 @@ def price_curves(
     curve is drawn over every line either app posts of it (``fit_curve.stamp``). Where it
     draws one, an offer's ``Fit Prob`` is the curve's chance of its side, a push voided; its
     ``Fit Prob Low`` keeps its distance below it in log odds, and its ``EV`` its payout. Every
-    row of the player-market takes the curve's ``Fit Mean`` and ``Fit Median``. An offer with
-    no curve keeps its own price. ``Pick`` is drawn again off the new ``EV``. A failure to draw
-    or reprice raises before any record changes, so the caller keeps the prices
-    ``stamp_records`` left.
+    row of the player-market takes the curve's ``Fit Mean`` and ``Fit Median``. Where no
+    curve fits, only ``Offer Fit Prob`` keeps the preliminary price. ``Pick`` is drawn again
+    off the new ``EV``. A scoring exception leaves the records unchanged.
 
     Args:
         records_by_platform: Each platform's stamped records, by the platform that posted
@@ -151,14 +150,14 @@ def price_curves(
     curves = fit_curve.stamp(
         offers.loc[offers["Market Level"].eq("player")], simulation.legs(scored_at)
     )
-    read = curves["Curve Prob"].dropna()
+    read = curves["Curve Prob"]
     alone = offers.loc[read.index]
     offers.loc[read.index, "Fit Prob Low"] = expit(
         logit(alone["Fit Prob Low"]) + logit(read) - logit(alone["Fit Prob"])
     )
     offers.loc[read.index, "EV"] = read * alone["EV"] / alone["Fit Prob"]
     offers.loc[read.index, "Fit Prob"] = read
-    offers.loc[read.index, "Push Prob"] = curves.loc[read.index, "Push Prob"]
+    offers.loc[read.index, "Push Prob"] = curves["Push Prob"]
     offers.loc[curves.index, ["Fit Mean", "Fit Median"]] = curves[["Fit Mean", "Fit Median"]]
     games = offers.reindex(columns=["Game Window"])["Game Window"].notna()
     fields = [*live_fit.SCORE_COLS, "Fit Mean", "Fit Median", "Push Prob", "Pick"]

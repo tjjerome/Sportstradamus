@@ -118,7 +118,8 @@ its offers, not piecewise, with no negative values on a curve.
   stays within `tilt.TILT_SPAN` of the pool's standard deviations and θ₂ within
   `tilt.SPREAD_SPAN`, at most 0;
   a player-market the tilt cannot fit there, or a pool on one value (a served mean of 0), draws
-  no curve, and its offers keep their own prices.
+  no curve. Its offers keep `Offer Fit Prob` for diagnostics. Their Win %, push chance, EV
+  and projection stay blank and they cannot qualify as picks or entry legs.
 - **Prices.** Every offer's `Fit Prob` is the curve's chance of its side at its line, a push
   voided. The same curve supplies `Push Prob` for the entry pricer.
   `Fit Prob Low` keeps its distance below it in log odds and `EV` its payout, and the

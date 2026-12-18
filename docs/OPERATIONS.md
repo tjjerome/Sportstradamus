@@ -490,13 +490,13 @@ Quick checks when collection or serving looks wrong:
   `shipped: "withheld"`, or `sportstradamus ship config --branch devel --prune`.
 - **Diverged dispersion fit**: serving logs "dispersion_cal … pinned at its fit
   bound" and serves the unscaled shape; retrain the cell to clear it.
-- **`prophecize` pings FAIL but a board was written**: the ping names the failed stages.
+- **`prophecize` pings FAIL**. The ping names the failed stages.
   A league whose `update <league>` failed sits that run out (`stats/live.py`): its lines
   are archived, the other leagues are scored, and the run exits 1 once its snapshots are
   written. It is not scored on the cached gamelog, because the day's schedule arrives
   only with an update. A failed `score <app>` or `entries <app>` sits that app out
-  beside the other app's board; a failed `fit curves` leaves every offer its own price
-  and no Projection. With no app scored nothing publishes and the last board stays up;
+  beside the other app's board. If `fit curves` fails or neither app scores, the last
+  board and ledger pool stay in place. Both entry searches and publication are skipped.
   `archive write` runs whatever failed before it, so the run's DFS lines are kept. An NFL
   schedule fetch that fails is the exception: the update does not raise, keeps the
   stored gamelog and leaves that run's new rows to the next run (log line

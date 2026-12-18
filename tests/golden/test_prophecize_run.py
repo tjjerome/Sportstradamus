@@ -4,8 +4,8 @@
 log. On 2026-10-10 an NBA update raised on a missing seed file and three production runs
 died in five seconds each, leaving no board for any league. A league whose load or update
 raises now sits the run out while the others are scored; a platform whose scrape or scoring
-raises is left out of the curves and its entries; curves that fail leave each offer its own
-price; and the lines a run staged are archived even when its board fails to publish. The
+raises is left out of the curves and its entries. A failed curve stage leaves the previous
+board up. The lines a run staged are archived even when its board fails to publish. The
 run exits non-zero once its snapshots are written, so the job's health check fires.
 """
 
@@ -273,19 +273,30 @@ def test_a_platform_whose_scrape_raised_is_left_out_of_the_curves_and_the_board(
     assert list(writers.write_ledger_pool.call_args.args[0]) == ["Sleeper"]
 
 
-def test_failed_curves_cost_the_board_no_platform(monkeypatch, tmp_path):
-    """Each offer keeps the price its own stamp gave it (``price_curves`` raises before it
-    changes a record), so both platforms' entries are built and published, and the run
-    alerts."""
-
+def test_failed_curves_keep_individual_prices_out_of_the_board_and_ledger(monkeypatch, tmp_path):
     def broken_curves(records_by_platform, scored_at, *, stats):
         raise RuntimeError("no curve")
 
     result, writers = _run_board(monkeypatch, tmp_path, curves=broken_curves)
 
     assert result.exit_code == 1
-    assert _stages(result) == _ended({"fit curves": "fail"})
-    assert writers.write_current_offers.call_args.args[3] == ["Underdog", "Sleeper"]
+    assert _stages(result) == _ended(
+        {
+            "fit curves": "fail",
+            "entries Underdog": "skip",
+            "entries Sleeper": "skip",
+            "publish": "skip",
+            "line movement": "skip",
+            "game replay board": "skip",
+            "history": "skip",
+            "ledger pool": "skip",
+            "entry replay board": "skip",
+        }
+    )
+    writers.searched.assert_not_called()
+    writers.write_current_offers.assert_not_called()
+    writers.write_ledger_pool.assert_not_called()
+    writers.archive_write.assert_called_once()
 
 
 def test_a_board_that_failed_to_publish_still_archives_the_runs_lines(monkeypatch, tmp_path):
