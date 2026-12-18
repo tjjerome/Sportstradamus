@@ -6,7 +6,8 @@
 both, so the T2a news guard would never see what a decision saw. Each run stores them, one row
 per (team, role, player), at ``LINEUP_CAPTURE_DIR/<league>/date=YYYY-MM-DD/HHMMSS.parquet``,
 named by the run's ``Scored At`` (UTC). ``team`` is the ``upcoming_games`` key, so an MLB
-doubleheader's second game carries a "2" suffix. No request: the update already made them.
+doubleheader's second game carries a "2" suffix; ``game_id`` says which game a row is of. No
+request: the update already made them.
 
 The NBA update names no starters, so with the NBA live a run reads stats.nba.com's daily lineups
 (starters, actives, inactives) into the same tree, one row per listed player, while a tip is
@@ -39,6 +40,7 @@ LINEUP_LEAGUES = ("MLB", "NHL", "NBA")
 # all-null column left to pyarrow is typed ``null``.
 LINEUP_DTYPES = {
     "polled_at": "datetime64[ns]",
+    "game_id": "string",
     "team": "string",
     "opponent": "string",
     "home": "boolean",
@@ -82,6 +84,8 @@ def lineup_rows(
     rows = [
         {
             "polled_at": polled_at,
+            # The NHL's next games come from a source that numbers none.
+            "game_id": game.get("Game ID"),
             "team": team,
             "opponent": game["Opponent"],
             "home": game["Home"],

@@ -20,6 +20,7 @@ _ORDER = ["Paul Goldschmidt", "Aaron Judge", "Cody Bellinger", "Ben Rice", "Jazz
 def _mlb(pitcher: str, home: bool, opponent: str, order: list[str]) -> dict:
     """An ``upcoming_games`` entry as ``StatsMLB.update`` builds it."""
     return {
+        "Game ID": "777002" if "HOU" in opponent else "777001",
         "Pitcher": pitcher,
         "Home": home,
         "Opponent": opponent,
@@ -97,6 +98,12 @@ def test_mlb_rows_hold_the_pitcher_and_the_order_posted_so_far():
         ["SEA", "HOU", "pitcher"],
     ]
     assert others["player"].tolist() == ["Brayan Bello", pd.NA]
+    # A doubleheader's two games share their teams: the game id says which a row is of.
+    assert rows.groupby("team")["game_id"].first().to_dict() == {
+        "BOS": "777001",
+        "NYY": "777001",
+        "SEA": "777002",
+    }
 
 
 def test_nhl_rows_keep_a_goalie_not_yet_named():
@@ -108,6 +115,7 @@ def test_nhl_rows_keep_a_goalie_not_yet_named():
     ]
     assert rows["player"].tolist() == ["Stuart Skinner", pd.NA]
     assert rows["slot"].isna().all()
+    assert rows["game_id"].isna().all()
 
 
 def test_capture_writes_each_live_league_named_by_the_run_stamp(monkeypatch, tmp_path, caplog):
