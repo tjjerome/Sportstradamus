@@ -44,7 +44,7 @@ STICKS = (
     r" (____) = (____) ",
 )
 # Each simulated league's art: rows of one width, so the text beside them lines up.
-ART = {"NFL": FIELD_GOAL, "NBA": HOOP, "NHL": STICKS}
+ART = {"NFL": FIELD_GOAL, "NBA": HOOP, "NHL": STICKS, "WNBA": HOOP}
 # A histogram's bars, lowest first.
 BLOCKS = " ▁▂▃▄▅▆▇█"
 # The most bars a histogram is drawn with.

@@ -1,4 +1,4 @@
-"""What a run reads to simulate NBA games, and the weekly fit that writes it.
+"""What a run reads to simulate a basketball league's games, and the weekly fit that writes it.
 
 ``load`` joins the play-by-play store's box (``usage``, brought up nightly by the fetch it
 shares with ``stats.pair_links``) with the table ``refit`` writes each week: the league
@@ -8,6 +8,7 @@ games a listed player goes on to play, and the weight on the book's team totals.
 
 import json
 from dataclasses import replace
+from pathlib import Path
 from time import perf_counter
 
 import click
@@ -21,7 +22,6 @@ from sportstradamus.simulation.basketball import fit, usage
 from sportstradamus.simulation.basketball.engine import simulate
 from sportstradamus.simulation.basketball.history import (
     RECENT_GAMES,
-    TIERS,
     History,
     baselines,
     games_of,
@@ -29,7 +29,8 @@ from sportstradamus.simulation.basketball.history import (
     past_roster,
 )
 from sportstradamus.simulation.basketball.inputs import League, build_inputs
-from sportstradamus.simulation.basketball.plays import PTS, RULES
+from sportstradamus.simulation.basketball.pbp import TEAM_CODES
+from sportstradamus.simulation.basketball.plays import PTS, RULES, TIERS
 from sportstradamus.simulation.basketball.pregame import FORM_START, USAGE_START
 from sportstradamus.simulation.basketball.priors import fit_pulls, fitted_settings
 from sportstradamus.simulation.basketball.tables import compile_tables
@@ -39,10 +40,7 @@ from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import strength_fits
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.game_starts import game_starts
-from sportstradamus.stats.nba import TEAM_ABBR_FIXUPS
 
-LEAGUE = "NBA"
-TABLE_PATH = LEAGUES_DIR / "nba" / "sim_tables.json"
 # The table's shape; bumped when new code needs a refit before it reads one as meant.
 TABLE_LAYOUT = 6
 # What ``fit_pulls`` reads for the pregame draws: kept among the play tables the engine
@@ -56,14 +54,14 @@ BOOK_FIT_GAMES = 400
 # The weekday, Monday 0, a week's refit falls due: Monday, once the weekend's games are in.
 REFIT_WEEKDAY = 0
 # ``weekly.keep``'s bound on the pilots' miss of the book's closing totals, in points a game.
-# The first fit's pilots ran 4.3 points over on games of 228; twice that says the store or
-# the tables have gone wrong.
-MAX_OWN_MISS = 8.0
+# The NBA's first fit's pilots ran 4.3 points over on games of 228; twice that says the store
+# or the tables have gone wrong. The WNBA's is as large a part of its games of 165.
+MAX_OWN_MISS = {"NBA": 8.0, "WNBA": 6.0}
 # The lowest and the highest team total a book quotes before a game. Three seasons of
-# archived quotes ran from 89 to 134 before a tip. Those taken while a game is played run
+# archived NBA quotes ran from 89 to 134 before a tip. Those taken while a game is played run
 # far outside, and the rows of March and April 2026 the archive holds scaled by 1.44 start
-# at 138.
-TEAM_TOTAL_BAND = (85.0, 137.0)
+# at 138. The WNBA's of 2026 ran from 66 to 108.
+TEAM_TOTAL_BAND = {"NBA": (85.0, 137.0), "WNBA": (58.0, 112.0)}
 # Report statuses that leave a player's game open; any other listed status sits him.
 GAME_TIME_STATUSES = ("Day-To-Day",)
 # The statuses the injury report captures have held. One new to them sits its player too,
@@ -74,11 +72,17 @@ KNOWN_STATUSES = (*GAME_TIME_STATUSES, "Out", "Suspension")
 STORED_SHARE = 0.9
 
 
+def table_path(code: str) -> Path:
+    """Where a league's weekly table is kept."""
+    return LEAGUES_DIR / code.lower() / "sim_tables.json"
+
+
 def load(stat_data: Stats) -> League:
     """The league as the play-by-play store and the newest weekly table hold it."""
-    with TABLE_PATH.open() as file:
+    code = stat_data.league
+    with table_path(code).open() as file:
         table = json.load(file)
-    return as_league(load_history(usage.read_box(LEAGUE), stat_data.gamelog), table)
+    return as_league(load_history(usage.read_box(code), stat_data.gamelog, code), table)
 
 
 def as_league(history: History, table: dict) -> League:
@@ -103,24 +107,26 @@ def due(stat_data: Stats, now: pd.Timestamp) -> str | None:
         stat_data: The league's ``Stats``; the store's own files say what it holds.
         now: Naive UTC.
     """
-    return weekly.due(held_fit(), TABLE_LAYOUT, REFIT_WEEKDAY, now, stored_games()["game_date"].max)
+    code = stat_data.league
+    newest = stored_games(code)["game_date"].max
+    return weekly.due(held_fit(code), TABLE_LAYOUT, REFIT_WEEKDAY, now, newest)
 
 
-def held_fit() -> dict | None:
-    """What the weekly table held says of its fit (``fit_tables``' ``fitted``); None without one."""
-    return weekly.held_fit(TABLE_PATH)
+def held_fit(code: str) -> dict | None:
+    """What a league's weekly table says of its fit (``fit_tables``' ``fitted``); None without one."""
+    return weekly.held_fit(table_path(code))
 
 
-def stored_games() -> pd.DataFrame:
-    """The games the play-by-play store holds.
+def stored_games(code: str) -> pd.DataFrame:
+    """The games a league's play-by-play store holds.
 
     Returns:
         ``game_id`` and ``game_date``; no rows before the first store. The store holds no
         dates, so they are the gamelog file's.
     """
-    held = usage.read_box(LEAGUE)["game_id"].unique()
+    held = usage.read_box(code)["game_id"].unique()
     columns = ["GAME_ID", "GAME_DATE"]
-    log = read_parquet_safe(LEAGUES_DIR / "nba" / "gamelog.parquet", columns=columns)
+    log = read_parquet_safe(LEAGUES_DIR / code.lower() / "gamelog.parquet", columns=columns)
     games = log.reindex(columns=columns).drop_duplicates("GAME_ID")
     games = games[games["GAME_ID"].isin(held)]
     return pd.DataFrame(
@@ -135,8 +141,8 @@ def refit(stat_data: Stats) -> None:
         RefitRefused: The store holds too few of the gamelog's games, the injury captures
             too few games, or ``weekly.keep`` refused the table.
     """
-    start = perf_counter()
-    history = load_history(usage.read_box(LEAGUE), stat_data.gamelog)
+    start, code = perf_counter(), stat_data.league
+    history = load_history(usage.read_box(code), stat_data.gamelog, code)
     log = stat_data.gamelog
     since = pd.to_datetime(log["GAME_DATE"]).max() - pd.DateOffset(years=FIT_YEARS)
     played = log.loc[pd.to_datetime(log["GAME_DATE"]) >= since, "GAME_ID"].unique()
@@ -145,16 +151,16 @@ def refit(stat_data: Stats) -> None:
         raise RefitRefused(
             f"the play-by-play store holds {stored:.0%} of the gamelog's {len(played)} games "
             f"since {since:%Y-%m-%d}, under {STORED_SHARE:.0%}: "
-            "run `sportstradamus admin backfill-play-by-play`"
+            f"run `sportstradamus admin backfill-play-by-play --league {code}`"
         )
     starts = tips(history)
     shares = play_shares(history, starts)
-    table = fit_tables(*usage.read_store(LEAGUE), history, closing_lines(history, starts), shares)
+    table = fit_tables(*usage.read_store(code), history, closing_lines(history, starts), shares)
     chosen = fitted_settings(table["league"], table["plays"])
-    weekly.keep(LEAGUE, table, TABLE_PATH, chosen, MAX_OWN_MISS)
+    weekly.keep(code, table, table_path(code), chosen, MAX_OWN_MISS[code])
     rates, fitted = table["league"], table["fitted"]
     click.echo(
-        f"[NBA] simulation tables: {fitted['events']:,} events, through {fitted['through']}; "
+        f"[{code}] simulation tables: {fitted['events']:,} events, through {fitted['through']}; "
         f"half-lives {rates['half_life']}; home edge {rates['home_edge']:.3f}; "
         f"book weight {rates['book_weight']:.2f}; fitted in {perf_counter() - start:.0f} s"
     )
@@ -180,17 +186,17 @@ def fit_tables(
         ``plays`` (the league tables), ``league`` (its rates) and ``fitted``
         (``weekly.fitted``, with the ``events`` read).
     """
-    last = history.players["game_date"].max()
+    code, last = history.league, history.players["game_date"].max()
     since = last - pd.DateOffset(years=FIT_YEARS)
     held = history.teams["game_id"].unique()
     events, stints = (frame[frame["game_id"].isin(held)] for frame in (events, stints))
     rates = baselines(history)
-    pulls = fit_pulls(history, rates, since, RULES[LEAGUE])
+    pulls = fit_pulls(history, rates, since, RULES[code])
     drawn = {name: np.asarray(pulls.pop(name)) for name in DRAWN_TABLES}
     rates |= pulls
     rates["play_share"] = shares
     usual = history.players.groupby("player id")["regulation seconds"].mean()
-    plays = fit.fit(events, stints, usual, LEAGUE) | drawn
+    plays = fit.fit(events, stints, usual, code) | drawn
     halves = _halves(history, lines)
 
     def at_form(form_sd: float) -> dict[str, np.ndarray]:
@@ -206,7 +212,7 @@ def fit_tables(
     by_side = recent.groupby("home")["PTS"].mean()
     gap = float(np.log(by_side[True] / by_side[False]) / 2)
     lined = recent[recent["game_id"].isin(lines.index)]
-    games = games_of(lined)[-BOOK_FIT_GAMES:]
+    games = games_of(lined, code)[-BOOK_FIT_GAMES:]
     pilots = (build_inputs(league, game, past_roster(history, game)) for game in games)
     scores = lined.pivot(index="game_id", columns="home", values="PTS")
     pilot_fits, own_miss, simulated = strength_fits(
@@ -249,7 +255,7 @@ def _usage_spread(pilots: list[GameDraws], games: list[Game], history: History) 
 
 def _halves(history: History, lines: pd.DataFrame) -> pd.DataFrame:
     """Each lined game's two halves of regulation, the home margin less half the book's spread."""
-    rules = RULES[LEAGUE]
+    rules = RULES[history.league]
     home = history.teams.loc[history.teams["home"]].set_index("game_id")["team"]
     periods = history.periods
     played = periods[periods["game_id"].isin(home.index) & (periods["period"] <= rules.periods)]
@@ -264,17 +270,20 @@ def tips(history: History) -> pd.Series:
     """Each stored game's start, naive UTC, by ``game_id`` (``stats.game_starts``)."""
     games = history.teams.drop_duplicates("game_id")
     asked = pd.DataFrame({"game_id": games["game_id"], "date": games["game_date"].dt.date})
-    return game_starts(LEAGUE, asked).reindex(games["game_id"])
+    return game_starts(history.league, asked).reindex(games["game_id"])
 
 
 def closing_lines(history: History, starts: pd.Series) -> pd.DataFrame:
     """``past.closing_lines`` of the stored games, at their ``tips``."""
-    return past.closing_lines(Archive(), games_of(history.teams), starts, TEAM_TOTAL_BAND)
+    code = history.league
+    games = games_of(history.teams, code)
+    return past.closing_lines(Archive(), games, starts, TEAM_TOTAL_BAND[code])
 
 
 def play_shares(history: History, starts: pd.Series) -> dict:
     """``past.play_shares`` of the stored games: a sitting teammate may promote any other."""
     one_group = replace(history, players=history.players.assign(position=""))
+    code = history.league
     return past.play_shares(
-        LEAGUE, one_group, starts, TEAM_ABBR_FIXUPS, GAME_TIME_STATUSES, RECENT_GAMES, TIERS
+        code, one_group, starts, TEAM_CODES[code], GAME_TIME_STATUSES, RECENT_GAMES, TIERS
     )

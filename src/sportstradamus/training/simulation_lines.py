@@ -25,7 +25,8 @@ from sportstradamus.stats.game_scores import half_history
 from sportstradamus.training.game_line_model import MIN_GAMES, settlement_cutoff
 
 # A season of pseudo-games dampens noisy team total adjustments. A league not named here serves
-# its simulated scores as they come: these corrections were never tried on hockey.
+# its simulated scores as they come: these corrections were never tried on hockey, nor on the
+# WNBA, whose first replayed games are those of its 2027 season.
 PRIOR = {"NBA": 1230, "NFL": 272}
 # Stabilize venue errors until about a month of basketball has been observed.
 VENUE_PRIOR = 32

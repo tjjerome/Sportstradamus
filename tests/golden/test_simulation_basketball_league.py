@@ -1,4 +1,4 @@
-"""The NBA's weekly table, live inputs and walk, on a made-up league's store."""
+"""Basketball's weekly table, live inputs and walk, on a made-up league's store."""
 
 import json
 from dataclasses import replace
@@ -9,12 +9,21 @@ import pandas as pd
 import pytest
 
 from sportstradamus.helpers import BOARD_TEAMS, remove_accents
-from sportstradamus.simulation import anchor, gates, past, validate, weekly
+from sportstradamus.simulation import (
+    anchor,
+    failures,
+    gates,
+    health,
+    inputs,
+    monitor,
+    past,
+    validate,
+    weekly,
+)
 from sportstradamus.simulation.basketball import fit, league, live, usage, walk
 from sportstradamus.simulation.basketball import plays as pl
 from sportstradamus.simulation.basketball.engine import simulate
 from sportstradamus.simulation.basketball.history import (
-    TIERS,
     games_of,
     load_history,
     past_roster,
@@ -36,7 +45,7 @@ from tests.golden.basketball_world import (
 )
 
 BOX, LOG = season()
-HISTORY = load_history(BOX, LOG)
+HISTORY = load_history(BOX, LOG, "NBA")
 GAMES = sum(SEASON_GAMES)
 LAST = Game("NBA", game_id(GAMES - 1), game_date(GAMES - 1), 2026, "AWY", "HOM")
 STAR_ID = player_id("HOM", 0)
@@ -116,7 +125,6 @@ def store(tmp_path, monkeypatch):
     monkeypatch.setattr(usage, "read_store", lambda code: (events, events.iloc[:1]))
     monkeypatch.setattr(fit, "fit", lambda events, stints, usual, code: dict(PLAY_TABLES))
     monkeypatch.setattr(league, "LEAGUES_DIR", tmp_path)
-    monkeypatch.setattr(league, "TABLE_PATH", tmp_path / "nba" / "sim_tables.json")
     monkeypatch.setattr(weekly, "SIM_FITS_PATH", tmp_path / "sim_fits.parquet")
     monkeypatch.setattr(league, "game_starts", lambda code, asked: starts)
     monkeypatch.setattr(league, "Archive", lambda: SimpleNamespace(get_team_quotes=quotes))
@@ -127,22 +135,22 @@ def store(tmp_path, monkeypatch):
     monkeypatch.setattr(past, "CAPTURED_GAMES", 4)
     monkeypatch.setattr(anchor, "PILOT_SIMS", 100)
     # The made-up book stands some points off what the made-up league scores.
-    monkeypatch.setattr(league, "MAX_OWN_MISS", 30.0)
+    monkeypatch.setattr(league, "MAX_OWN_MISS", dict.fromkeys(league.MAX_OWN_MISS, 30.0))
     # A dozen random games part home from away by more than two pilots can be read at.
     monkeypatch.setattr(anchor, "fit_edge", lambda pilots, gap: 0.02)
     return SimpleNamespace(
-        stat_data=SimpleNamespace(gamelog=LOG, season="2025-26"),
+        stat_data=SimpleNamespace(gamelog=LOG, season="2025-26", league="NBA"),
         reports=reports,
         starts=starts,
     )
 
 
-def held_table() -> dict:
-    return json.loads(league.TABLE_PATH.read_text())
+def held_table(code: str = "NBA") -> dict:
+    return json.loads(league.table_path(code).read_text())
 
 
 def hold(**fitted) -> None:
-    league.TABLE_PATH.write_text(json.dumps({"fitted": fitted}))
+    league.table_path("NBA").write_text(json.dumps({"fitted": fitted}))
 
 
 @pytest.mark.slow
@@ -170,7 +178,9 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
 
     rates, table = loaded.rates, held_table()
     assert rates["play_share"]["lead_hours"] == [0.0, 3.0, 8.0]
-    assert [shares["last_game"] for shares in rates["play_share"]["by_lead"]] == [[1.0] * TIERS] * 3
+    assert [shares["last_game"] for shares in rates["play_share"]["by_lead"]] == [
+        [1.0] * pl.TIERS
+    ] * 3
     assert set(rates["half_life"]) == {"usage", "seconds", "skill", "team"}
     assert rates["rate"]["pace"] == pytest.approx(
         HISTORY.teams["game plays"].sum() / HISTORY.teams["paced seconds"].sum()
@@ -178,8 +188,8 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
     # The league tables are the store's, with the court-time ones the games' own.
     assert set(table["plays"]) == {*PLAY_TABLES, *ADDED_TABLES}
     assert table["plays"]["charge"] == PLAY_TABLES["charge"]
-    assert len(table["plays"]["minutes_stretch"]) == TIERS
-    assert loaded.tables.minutes_spread.shape == (TIERS,)
+    assert len(table["plays"]["minutes_stretch"]) == pl.TIERS
+    assert loaded.tables.minutes_spread.shape == (pl.TIERS,)
     assert loaded.tables.pace_sd == pytest.approx(table["plays"]["pace_sd"])
     assert plays_fit[0][2][STAR_ID] == pytest.approx(LISTED_MINUTES[0] * 60)
     # Form's spread is read off the pilots, drawn at the start, beside how wide the lined
@@ -273,7 +283,7 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
 def test_a_refit_is_due_without_a_table_and_each_week_that_brought_games(store):
     monday = pd.Timestamp("2026-11-16")
     assert monday.weekday() == league.REFIT_WEEKDAY
-    assert league.held_fit() is None
+    assert league.held_fit("NBA") is None
     assert league.due(store.stat_data, monday) == "no table yet"
 
     hold(
@@ -281,7 +291,9 @@ def test_a_refit_is_due_without_a_table_and_each_week_that_brought_games(store):
         fitted_at="2026-11-15T23:00:00",
         through="2026-11-09",
     )
-    assert league.held_fit()["through"] == "2026-11-09"
+    assert league.held_fit("NBA")["through"] == "2026-11-09"
+    # Each league's table is its own.
+    assert league.held_fit("WNBA") is None
     assert league.due(store.stat_data, monday) == (
         f"games through {LAST.date:%Y-%m-%d} have come in, its fit read to 2026-11-09"
     )
@@ -306,7 +318,7 @@ def test_a_refit_is_due_without_a_table_and_each_week_that_brought_games(store):
 
 
 def test_a_games_closing_totals_are_each_books_last_quote_before_its_tip(store):
-    games = games_of(HISTORY.teams)
+    games = games_of(HISTORY.teams, "NBA")
 
     lines = league.closing_lines(HISTORY, store.starts)
 
@@ -321,6 +333,8 @@ def test_a_games_closing_totals_are_each_books_last_quote_before_its_tip(store):
     untimed = league.closing_lines(HISTORY, unknown)
     assert untimed.at[LAST.game_id, "home"] == pytest.approx((BOOKS["HOM"] - 1 + 130) / 2)
     assert untimed.at[game_id(0), "home"] == BOOKS["HOM"]
+    # No book quotes a WNBA team at the home team's 114 before a game.
+    assert league.closing_lines(replace(HISTORY, league="WNBA"), store.starts).empty
 
 
 def test_a_report_takes_the_gamelogs_team_codes_and_player_ids():
@@ -425,7 +439,7 @@ def test_the_seasons_games_are_the_schedules_counted_ones_under_the_gamelogs_cod
         lambda code, season: asked.append((code, season)) or listed,
     )
     live._scheduled.cache_clear()
-    stat_data = SimpleNamespace(season="2025-26", gamelog=LOG)
+    stat_data = SimpleNamespace(season="2025-26", gamelog=LOG, league="NBA")
 
     games = live.games(stat_data)
 
@@ -444,9 +458,53 @@ def test_the_seasons_games_are_the_schedules_counted_ones_under_the_gamelogs_cod
     # Every platform of a run asks, and the schedule is read once.
     assert live.games(stat_data) is games and len(asked) == 1
     # A season the code names past the gamelog's is the one asked for.
-    live.games(SimpleNamespace(season="2027-28", gamelog=LOG))
+    live.games(SimpleNamespace(season="2027-28", gamelog=LOG, league="NBA"))
     assert asked[-1] == ("NBA", "2027-28")
+    # The WNBA's season is a year, its ids lead otherwise, and its Cup final is no playoff.
+    listed[:] = [
+        scheduled("1012600001", "PHO", "SEA"),
+        scheduled("1022600001", "PHO", "SEA"),
+        scheduled("1032600001", "EST", "WST"),
+        scheduled("1042600101", "LVA", "PHO"),
+        scheduled("1052600001", "IND", "MIN"),
+    ]
+    yearly = LOG.assign(SEASON_YEAR="2026")
+    summer = live.games(SimpleNamespace(season=2026, gamelog=yearly, league="WNBA"))
+    assert asked[-1] == ("WNBA", "2026")
+    assert [(game.game_id, game.playoff) for game in summer] == [
+        ("1022600001", False), ("1042600101", True), ("1052600001", False),
+    ]  # fmt: skip
+    opener = summer[0]
+    assert (opener.league, opener.away, opener.home, opener.season) == ("WNBA", "PHX", "SEA", 2026)
     live._scheduled.cache_clear()
+
+
+def test_the_nights_health_check_names_a_wnba_game_its_store_still_lacks(
+    store, monkeypatch, tmp_path
+):
+    """The check reads the WNBA as it does any simulated league: a game of its schedule the
+    play-by-play store has not taken in nine days on is a developer's.
+    """
+    monkeypatch.setattr(
+        live.nba_client,
+        "schedule_games",
+        lambda code, season: [scheduled("1022600001", "PHO", "SEA")],
+    )
+    live._scheduled.cache_clear()
+    monkeypatch.setattr(monitor, "SIM_REPLAY_DIR", tmp_path / "sim_replay")
+    monkeypatch.setattr(failures, "SIM_FAILURES_PATH", tmp_path / "sim_failures.parquet")
+    monkeypatch.setattr(health, "SIM_HEALTH_PATH", tmp_path / "sim_health.parquet")
+    monkeypatch.setattr(health, "SIM_FITS_PATH", tmp_path / "sim_fits.parquet")
+    monkeypatch.setattr(health, "CURRENT_OFFERS_PATH", tmp_path / "current_offers.parquet")
+    monkeypatch.setattr(inputs, "INJURY_CAPTURE_DIR", tmp_path / "injuries")
+    wnba = SimpleNamespace(season=2026, gamelog=LOG.assign(SEASON_YEAR="2026"), league="WNBA")
+
+    said = health.check({"WNBA": wnba}, pd.Timestamp("2026-12-20 09:00"))
+
+    live._scheduled.cache_clear()
+    assert said == ("Simulation health: WNBA developer: period store; watch: games not replayed")
+    row = pd.read_parquet(health.SIM_HEALTH_PATH).query("check == 'period store'").iloc[0]
+    assert row["league"] == "WNBA" and row["detail"].startswith("PHX@SEA of 2026-12-11")
 
 
 @pytest.fixture
@@ -471,7 +529,7 @@ def loaded(store, monkeypatch, tmp_path):
         return tmp_path / "lineups.parquet" if at >= captures["at"] else None
 
     monkeypatch.setattr(live, "newest_capture", newest_capture)
-    monkeypatch.setattr(live, "TEAM_ABBR_FIXUPS", {"HME": "HOM"})
+    monkeypatch.setitem(live.TEAM_CODES, "NBA", {"HME": "HOM"})
     monkeypatch.setattr(
         live,
         "listed_statuses",
@@ -552,7 +610,7 @@ def test_a_listed_walk_replays_each_game_on_the_roster_its_report_implied(short_
     short_walk.store.reports[tip(GAMES - 1)] = [("HOM", player_name("HOM", 0), "Out")]
     since = game_date(GAMES - 2)
 
-    frames = walk.walk(since, LAST.date, LOG, listed=True)
+    frames = walk.walk("NBA", since, LAST.date, LOG, listed=True)
 
     # Each game's shares are those of the lead its report was read at.
     assert leads == [walk.LISTED_LEAD] * 2

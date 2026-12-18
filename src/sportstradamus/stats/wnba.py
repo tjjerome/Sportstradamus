@@ -27,9 +27,10 @@ _DATED_COMP_FIELDS = ("USG_PCT", "TS_PCT", "RA_PCT", "ITP_PCT", "MR_PCT", "C3_PC
 _ZONE_SHARE_COLUMNS = {"RA_PCT": 0, "ITP_PCT": 1, "MR_PCT": 2, "C3_PCT": 7, "B3_PCT": 5}
 _COUNTED_ZONES = 6
 
-# stats.wnba.com abbreviations differ from our canonical set; remapped wherever a
-# team code enters (player index, shot locations, player logs, team logs).
-_WNBA_TEAM_ABBR_MAP = {
+# Other feeds' codes for the gamelog's teams: stats.wnba.com's, remapped wherever a team code
+# enters (player index, shot locations, player logs, team logs), ESPN's (GS) and those the
+# archive's older game lines were stored under.
+TEAM_ABBR_FIXUPS = {
     "CONN": "CON",
     "NY": "NYL",
     "LA": "LAS",
@@ -37,11 +38,12 @@ _WNBA_TEAM_ABBR_MAP = {
     "PHO": "PHX",
     "WSH": "WAS",
     "PDX": "POR",  # Portland — canonical POR (parity with the NBA), not the airport code
+    "GS": "GSV",
 }
 
 
 def _remap_abbr(series: pd.Series) -> pd.Series:
-    return series.map(lambda x: _WNBA_TEAM_ABBR_MAP.get(x, x))
+    return series.map(lambda x: TEAM_ABBR_FIXUPS.get(x, x))
 
 
 def _shot_zone_shares(shots: pd.DataFrame) -> pd.DataFrame:

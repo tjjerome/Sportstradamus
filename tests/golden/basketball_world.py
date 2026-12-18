@@ -206,12 +206,19 @@ def season(seed: int = 0) -> tuple[pd.DataFrame, pd.DataFrame]:
 # One hand-built game in the play-by-play feed's shape, carrying every rule of the parse:
 # Boston at home to Denver over two periods and an overtime, 14-8.
 FEED_GAME, FEED_DAY = "0022500601", "2026-01-15"
-_TEAMS = {"BOS": (1610612738, "h"), "DEN": (1610612743, "v"), "NOP": (1610612740, "v")}
-# The feed's code for New Orleans is not the gamelog's.
-_GAMELOG_CODES = {"NOP": "NO"}
+_TEAMS = {
+    "BOS": (1610612738, "h"),
+    "DEN": (1610612743, "v"),
+    "NOP": (1610612740, "v"),
+    "PHO": (1611661317, "h"),
+}
+# The feed's codes for New Orleans and for the WNBA's Phoenix are not the gamelog's.
+_GAMELOG_CODES = {"NOP": "NO", "PHO": "PHX"}
 TATUM, JAYLEN, WHITE, HOLIDAY, PORZINGIS, JABARI, PRITCHARD, KORNET = range(11, 19)
 JOKIC, MURRAY, GORDON, BRAUN, PORTER, WATSON, STRAWTHER = range(21, 28)
 MURPHY, ALVARADO, HAWKINS = range(31, 34)
+# A WNBA player, for a game of that league's.
+COPPER = 41
 # A Strawther who left Denver before the game: the gamelog knows him from another night.
 _NAMESAKE = 28
 _COACH = 999
@@ -237,6 +244,7 @@ _PLAYERS = {
     MURPHY: ("NOP", "Murphy III", "Trey Murphy"),
     ALVARADO: ("NOP", "Alvarado", "Jose Alvarado"),
     HAWKINS: ("NOP", "Hawkins", "Jordan Hawkins"),
+    COPPER: ("PHO", "Copper", "Kahleah Copper"),
 }
 # What the game's actions sum to, by player; a stat not listed is 0. Kornet plays its last
 # thirty seconds of the first period and nothing else, so the gamelog has no row of his.
@@ -274,6 +282,7 @@ def _action(period, clock, who, kind, text, sub="", value=0, score=("", ""), **o
         "teamTricode": team if who in _PLAYERS else "",
         "personId": who if who in _PLAYERS else team_id,
         "playerName": _PLAYERS[who][1] if who in _PLAYERS else "",
+        "playerNameI": f"{_PLAYERS[who][2][0]}. {_PLAYERS[who][1]}" if who in _PLAYERS else "",
         "location": side,
         "actionType": kind,
         "subType": sub,
@@ -411,14 +420,14 @@ def feed_payload() -> dict:
     return _numbered(FEED_GAME, [*_first_period(), *_second_period(), *_overtime()])
 
 
-def quiet_payload(game: str) -> dict:
-    """A payload in which Kornet wins the tip and nothing else happens: no action gives a
+def quiet_payload(game: str, who: int = KORNET) -> dict:
+    """A payload in which ``who`` wins the tip and nothing else happens: no action gives a
     score, so it reads 0-0 throughout."""
     return _numbered(
         game,
         [
             _action(1, "12:00", None, "period", "Start of 1st Period", "start"),
-            _action(1, "12:00", KORNET, "Jump Ball", "Jump Ball Kornet vs. Jokic"),
+            _action(1, "12:00", who, "Jump Ball", "Jump Ball"),
             _action(1, "0:00", None, "period", "End of 1st Period", "end"),
         ],
     )
@@ -558,4 +567,4 @@ _NO_STINTS = pd.DataFrame(
 
 
 def hand_fitted(rows: list[dict] = _HAND_GAME) -> dict[str, np.ndarray]:
-    return fit.fit(_hand_events(rows), _NO_STINTS, pd.Series({1: 2000.0}))
+    return fit.fit(_hand_events(rows), _NO_STINTS, pd.Series({1: 2000.0}), "NBA")

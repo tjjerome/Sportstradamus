@@ -30,16 +30,16 @@ from collections.abc import Mapping
 
 import pandas as pd
 
-from sportstradamus.stats.nba import TEAM_ABBR_FIXUPS
+from sportstradamus.simulation.basketball.plays import RULES, Rules
+from sportstradamus.stats import nba, wnba
 
 # The gamelog's box score columns an event counts toward.
 STATS = [
     "PTS", "FGM", "FGA", "FG3M", "FG3A", "FTM", "FTA",
     "OREB", "DREB", "AST", "STL", "BLK", "TOV", "PF",
 ]  # fmt: skip
-# Seconds in a period of regulation and in an overtime, by league.
-PERIOD_SECONDS = {"NBA": (720.0, 300.0)}
-REGULATION_PERIODS = 4
+# Other feeds' codes for a league's teams, to its gamelog's.
+TEAM_CODES = {"NBA": nba.TEAM_ABBR_FIXUPS, "WNBA": wnba.TEAM_ABBR_FIXUPS}
 # The ``player`` or ``second`` of a name in the text that fits no single player.
 UNRESOLVED = -1
 # The widest miss against the gamelog a parsed game is kept with: the league corrects a box
@@ -127,7 +127,7 @@ def parse(
     payload: dict,
     played: pd.DataFrame,
     names: Mapping[str, Mapping[int, str]],
-    league: str = "NBA",
+    league: str,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """A game's events and stints (the module docstring's frames).
 
@@ -144,11 +144,11 @@ def parse(
         payload: ``PlayByPlayV3(...).get_dict()``.
         played: The game's gamelog rows, which list nobody under a minute.
         names: ``team_names`` of the whole gamelog: who else a team may send on.
-        league: Its ``PERIOD_SECONDS`` set the periods' lengths.
+        league: Its ``plays.RULES`` set the periods' lengths, its ``TEAM_CODES`` the teams'.
     """
     feed = pd.DataFrame(payload["game"]["actions"])
     # The gamelog's code from the first, so every lookup by team and every frame holds it.
-    feed["teamTricode"] = feed["teamTricode"].replace(TEAM_ABBR_FIXUPS)
+    feed["teamTricode"] = feed["teamTricode"].replace(TEAM_CODES[league])
     credit = feed["description"].str.extract(_CREDIT)
     feed["kind"] = (
         feed["actionType"]
@@ -232,10 +232,10 @@ def parse(
         }
     )
     events = events.astype(EVENT_DTYPES).reset_index(drop=True)
-    return events, _stints(events, *PERIOD_SECONDS[league])
+    return events, _stints(events, RULES[league])
 
 
-def _stints(events: pd.DataFrame, regulation: float, overtime: float) -> pd.DataFrame:
+def _stints(events: pd.DataFrame, rules: Rules) -> pd.DataFrame:
     """Each player's spells on court in a game, from its events.
 
     A player is on court from a period's start if in it he acts, or is taken off before any
@@ -246,7 +246,7 @@ def _stints(events: pd.DataFrame, regulation: float, overtime: float) -> pd.Data
     acts = events[(events["player"] != 0) & ((events["kind"] != FOUL) | events["personal"])]
     stints = []
     for period, of_period in acts.groupby("period"):
-        length = regulation if period <= REGULATION_PERIODS else overtime
+        length = rules.period_seconds if period <= rules.periods else rules.overtime_seconds
         # Each player on court with his team and the clock he came on at, and everyone the
         # period has placed, on court or off.
         on: dict[int, tuple[str, float]] = {}

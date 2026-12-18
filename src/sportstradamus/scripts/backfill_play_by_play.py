@@ -23,7 +23,11 @@ from sportstradamus.stats import pair_links
 # payload the parse cannot read keeps all but its last batch.
 _GAMES_A_WRITE = 100
 # Each league's game id and date, as its gamelog names them.
-_GAME_COLUMNS = {"NBA": ["GAME_ID", "GAME_DATE"], "NHL": ["gameId", "gameDate"]}
+_GAME_COLUMNS = {
+    "NBA": ["GAME_ID", "GAME_DATE"],
+    "NHL": ["gameId", "gameDate"],
+    "WNBA": ["GAME_ID", "GAME_DATE"],
+}
 
 
 @click.command()

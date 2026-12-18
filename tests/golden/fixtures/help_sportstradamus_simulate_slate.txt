@@ -1,4 +1,4 @@
-Usage: sportstradamus simulate slate [OPTIONS] {NBA|NFL|NHL}
+Usage: sportstradamus simulate slate [OPTIONS] {NBA|NFL|NHL|WNBA}
 
   One line a game of a day's slate, and the leaders of each headline market.
 

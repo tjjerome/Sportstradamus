@@ -28,6 +28,7 @@ from sportstradamus.simulation.run import (
 from sportstradamus.simulation.validate import SEGMENTS, Past
 from sportstradamus.training.markets import ALL_MARKETS
 
+_BASKETBALL_HEADLINES = {"MIN": 5, "PTS": 5, "REB": 4, "AST": 4, "FG3M": 3}
 # The markets a game's report lists by team, with how many of a team's players each.
 HEADLINES = {
     "NFL": {
@@ -38,8 +39,9 @@ HEADLINES = {
         "receptions": 4,
         "tds": 4,
     },
-    "NBA": {"MIN": 5, "PTS": 5, "REB": 4, "AST": 4, "FG3M": 3},
+    "NBA": _BASKETBALL_HEADLINES,
     "NHL": {"goals": 4, "shots": 5, "points": 4, "hits": 3, "blocked": 3, "saves": 1},
+    "WNBA": _BASKETBALL_HEADLINES,
 }
 # A slate lists this many leaders of each headline market.
 SLATE_LEADERS = 5

@@ -37,7 +37,7 @@ def update(league: str, payloads: Iterable[tuple[str, dict]], gamelog: pd.DataFr
     """Add each game of ``payloads`` whose events sum to its gamelog rows (``play_store.add``).
 
     Args:
-        league: The store's league; its ``pbp.PERIOD_SECONDS`` set the periods' lengths.
+        league: The store's league; its ``plays.RULES`` set the periods' lengths.
         payloads: Each game's id and ``PlayByPlayV3`` payload, read one at a time; every
             game is in ``gamelog``.
         gamelog: The league's gamelog, every game's rows: a name the feed writes in text is

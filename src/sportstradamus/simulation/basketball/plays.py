@@ -65,6 +65,12 @@ LATE_BANDS = len(LATE_LEADS) + 1
 LATE_STAGES = 1 + 2 * LATE_BANDS
 # Play duration, relative trip rate, conditional shot odds, turnover and shot rates.
 LATE_PACE, LATE_TRIP, LATE_THREE, LATE_MAKE, _, LATE_LOST, LATE_SHOT = range(7)
+# The fewest minutes of a 48-minute regulation game of each tier of a player's part above the
+# lowest: who goes on to play the next one rises with them, from half of those under five
+# minutes to nearly all of those past twenty. A shorter game's tiers are as large a part of it.
+TIER_MINUTES = (5, 12, 20, 28, 34)
+TIERS = len(TIER_MINUTES) + 1
+_TIERED_GAME_MINUTES = 48
 
 
 @dataclass(frozen=True)
@@ -90,8 +96,15 @@ class Rules:
         """Seconds of a game's regulation periods, overtimes aside."""
         return self.periods * self.period_seconds
 
+    @property
+    def tier_seconds(self) -> tuple[int, ...]:
+        """The fewest seconds of a regulation game of each tier above the lowest (``TIER_MINUTES``)."""
+        return tuple(
+            minutes * self.regulation_seconds // _TIERED_GAME_MINUTES for minutes in TIER_MINUTES
+        )
 
-RULES = {"NBA": Rules(4, 2, 720, 300, 6)}
+
+RULES = {"NBA": Rules(4, 2, 720, 300, 6), "WNBA": Rules(4, 2, 600, 300, 6)}
 
 
 _odds = njit(scale_odds)
