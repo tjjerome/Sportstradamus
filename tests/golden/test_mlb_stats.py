@@ -86,11 +86,11 @@ def _builder_before_later_days(mlb_games, mlb_teams):
     mlb_upcoming_games = {}
     for game in mlb_games:
         if not text.mlb_game_is_over(game["status"]) and game["game_type"] not in ["A"]:
-            awayTeam = stats_mlb._mlb_team_abbr(mlb_teams, game["away_id"])
-            homeTeam = stats_mlb._mlb_team_abbr(mlb_teams, game["home_id"])
+            awayTeam = stats_mlb.mlb_team_abbr(mlb_teams, game["away_id"])
+            homeTeam = stats_mlb.mlb_team_abbr(mlb_teams, game["home_id"])
             game_bs = stats_mlb.mlb.boxscore_data(game["game_id"])
             players = {p["id"]: p["fullName"] for k, p in game_bs["playerInfo"].items()}
-            playoff = game["game_type"] in stats_mlb._MLB_POSTSEASON_GAME_TYPES
+            playoff = game["game_type"] in stats_mlb.MLB_POSTSEASON_GAME_TYPES
             away_entry = {
                 "Pitcher": text.remove_accents(game["away_probable_pitcher"]),
                 "Home": False,

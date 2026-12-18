@@ -51,7 +51,7 @@ _MARKET_HIT_RATE_MIN: float = 0.1
 # League Championship, World Series, generic Playoff). "R" is regular season and
 # the spring/exhibition/All-Star codes (S/E/A) are filtered out before they reach
 # the gamelog, so anything in this set is a true bracket game.
-_MLB_POSTSEASON_GAME_TYPES: frozenset[str] = frozenset({"F", "D", "L", "W", "P"})
+MLB_POSTSEASON_GAME_TYPES: frozenset[str] = frozenset({"F", "D", "L", "W", "P"})
 # Wins to clinch each MLB postseason round, keyed by game_type: Wild Card best-of-3,
 # Division Series best-of-5, League Championship + World Series best-of-7. A generic
 # postseason code (P) and anything unmapped fall back to best-of-5.
@@ -59,7 +59,7 @@ _MLB_SERIES_GAMES_TO_WIN: dict[str, int] = {"F": 2, "D": 3, "L": 4, "W": 4, "P":
 _MLB_DEFAULT_SERIES_WINS: int = 3
 # statsapi's sport id for Major League Baseball; every other id is a minor or
 # foreign league whose players never reach our gamelog.
-_MLB_SPORT_ID: int = 1
+MLB_SPORT_ID: int = 1
 
 # Batting-order plate-appearance structure, measured from the backfilled ~2-season
 # MLB gamelog. The batting slot fixes a hitter's PA regardless of who fills it, so a
@@ -249,7 +249,7 @@ def _build_quality_start_post(stats_obj, player, date, *, weight):
     return post
 
 
-def _mlb_team_abbr(mlb_teams, team_id):
+def mlb_team_abbr(mlb_teams, team_id):
     abbreviation = next(
         team["abbreviation"] for team in mlb_teams["teams"] if team["id"] == team_id
     )
@@ -263,8 +263,8 @@ def _build_mlb_upcoming_games(mlb_games, mlb_teams, today):
         # Until it is over: the feed moves a game to "Warmup" minutes before first pitch,
         # and the board run that falls there is the last one before the game.
         if not mlb_game_is_over(game["status"]) and game["game_type"] not in ["A"]:
-            awayTeam = _mlb_team_abbr(mlb_teams, game["away_id"])
-            homeTeam = _mlb_team_abbr(mlb_teams, game["home_id"])
+            awayTeam = mlb_team_abbr(mlb_teams, game["away_id"])
+            homeTeam = mlb_team_abbr(mlb_teams, game["home_id"])
             # A later day's game is listed by date only, so the next-game map holds what
             # it did while the schedule request ended today. No lineup is posted a day
             # ahead, which saves that game's box score request.
@@ -278,7 +278,7 @@ def _build_mlb_upcoming_games(mlb_games, mlb_teams, today):
                 }
                 away_order = [players[i] for i in game_bs["away"]["battingOrder"]]
                 home_order = [players[i] for i in game_bs["home"]["battingOrder"]]
-            playoff = game["game_type"] in _MLB_POSTSEASON_GAME_TYPES
+            playoff = game["game_type"] in MLB_POSTSEASON_GAME_TYPES
             away_entry = {
                 "Pitcher": remove_accents(game["away_probable_pitcher"]),
                 "Home": False,
@@ -962,7 +962,7 @@ class StatsMLB(Stats):
         mlb_games = mlb.schedule(
             start_date=next_day.strftime("%Y-%m-%d"), end_date=end_date.strftime("%Y-%m-%d")
         )
-        mlb_teams = mlb.get("teams", {"sportId": _MLB_SPORT_ID})
+        mlb_teams = mlb.get("teams", {"sportId": MLB_SPORT_ID})
         self.upcoming_games, self.upcoming_games_by_date = _build_mlb_upcoming_games(
             mlb_games, mlb_teams, today
         )
@@ -1019,7 +1019,7 @@ class StatsMLB(Stats):
         feed = mlb.get(
             "sports_players",
             {
-                "sportId": _MLB_SPORT_ID,
+                "sportId": MLB_SPORT_ID,
                 "season": self.season_start.year,
                 "fields": "people,id,batSide,code,pitchHand",
             },
@@ -1062,7 +1062,7 @@ class StatsMLB(Stats):
                 .set_index("playerName")
             )
             if "game type" in todays:
-                playoff = todays["game type"].reindex(stats.index).isin(_MLB_POSTSEASON_GAME_TYPES)
+                playoff = todays["game type"].reindex(stats.index).isin(MLB_POSTSEASON_GAME_TYPES)
             else:
                 playoff = pd.Series(False, index=stats.index)
         else:
@@ -1078,7 +1078,7 @@ class StatsMLB(Stats):
         """
         if "game type" not in self.teamlog:
             return self.teamlog.iloc[0:0]
-        return self.teamlog.loc[self.teamlog["game type"].isin(_MLB_POSTSEASON_GAME_TYPES)]
+        return self.teamlog.loc[self.teamlog["game type"].isin(MLB_POSTSEASON_GAME_TYPES)]
 
     def _series_games_to_win(self, playoff_teamlog, team, opp, date):
         """Wins to clinch by MLB postseason round (Wild Card best-of-3 .. World Series
