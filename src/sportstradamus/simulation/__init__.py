@@ -71,7 +71,13 @@ COLS: list[str] = ["Sim Prob", "Sim Mean"]
 # played outdoors whether the weather history holds each) and ``KNOWN_STATUSES`` (the injury
 # report statuses it has been seen to read); a loaded league holds its
 # ``rates["book_weight"]``.
-LEAGUES = {"NFL": football, "NBA": basketball, "NHL": hockey, "MLB": baseball}
+LEAGUES = {
+    "NFL": football,
+    "NBA": basketball.LEAGUES["NBA"],
+    "NHL": hockey,
+    "MLB": baseball,
+    "WNBA": basketball.LEAGUES["WNBA"],
+}
 # Seconds of full simulation one scoring run may spend, both platforms' calls together. The
 # overnight pre-warm leaves a run only what the day's news changed; this caps a day when
 # everything changed at once.

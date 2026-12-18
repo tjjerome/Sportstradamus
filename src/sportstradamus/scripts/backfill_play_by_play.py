@@ -27,6 +27,7 @@ _GAME_COLUMNS = {
     "NBA": ["GAME_ID", "GAME_DATE"],
     "NHL": ["gameId", "gameDate"],
     "MLB": ["gameId", "gameDate"],
+    "WNBA": ["GAME_ID", "GAME_DATE"],
 }
 
 

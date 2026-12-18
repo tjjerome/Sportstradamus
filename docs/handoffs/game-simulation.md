@@ -1,13 +1,13 @@
 # Lane brief — game simulation: the NBA, NHL, MLB and WNBA engines, and their panels
 
-> Status: OPEN (opened 2026-12-04). Built: the simulation's shared core and its NFL, NBA
-> and NHL engines, wired into the EV stamp, `reflect` and `meditate`, each validated on three
-> seasons ([simulation.md](../simulation.md) §8.2, §8.7, §8.8). The NFL has served on `devel` since
+> Status: OPEN (opened 2026-12-04). Built: the simulation's shared core and its NFL, NBA,
+> NHL and WNBA engines, wired into the EV stamp, `reflect` and `meditate`, each validated on
+> its seasons ([simulation.md](../simulation.md) §8.2, §8.7, §8.8, §8.9). The NFL has served on `devel` since
 > 2026-12-04 with Stage 2's player half: the board's Projection and the detail dialog's Model
 > tab pool the simulated values ([three-pillars.md](three-pillars.md) §4.1), and Lab
 > Diagnostics grades the pillars (§4.2). Stage 2's game half is built too: the Games page and
 > a line's detail dialog read a game's simulated lines.
-> Next: the MLB engine, then the WNBA's.
+> Next: the MLB engine.
 
 ## 1. Mission
 
@@ -58,7 +58,7 @@ what a later league teaches goes back into the earlier ones.
    in accuracy on the game lines and stats for the stars of the game".
 5. **Sharing**: "Share code between leagues whenever possible. Use potential improvements you
    learn in later league builds to improve the first ones you made."
-6. **Order**: NFL, then NBA, then NHL (all built), and finally MLB and WNBA.
+6. **Order**: NFL, then NBA, then NHL (all built), and finally MLB and WNBA (the WNBA built).
 7. **Extras**: the dashboard panels (stage 2). Pricing and settling team, matchup and game-line
    offers stays on [three-pillars.md](three-pillars.md) §6.2 and §6.6.
 8. **Period store**: results by period, from the play-by-play requests already made, with a
@@ -81,7 +81,7 @@ misses is fixed or put to the owner with its numbers, never switched off silentl
 
 ## 4. Where the build stands
 
-- The shared core, the three engines and the CLI: simulation.md §1, §7, §9, §11 and §12.
+- The shared core, the engines and the CLI: simulation.md §1, §7, §9, §11 and §12.
   What two leagues need alike lives in the core: a walk's frames (`walks.py`), the
   weekly table's keeping and refusals (`weekly.py`), the share of listed players who play
   (`roster.play_shares`), the strength fits (`run.strength_fits`), the clock a new season
@@ -197,10 +197,34 @@ read, timing and limits are §8.8.
 
 ### Stage 6: WNBA
 
-The basketball engine under WNBA rules and tables; its priors come from its own shorter
-seasons, so a player is pulled harder toward the league. Period store from the NBA's
-play-by-play endpoint on the WNBA's host. Validation 2025 and 2026 (18 markets), warmed on
-2021 to 2024; ship before the May season.
+Built: the basketball engine under the WNBA's rules and its own store, table and walk
+(simulation.md §11, the table of what differs); its read is §8.9. Its season runs May to
+October, so nothing is priced before May 2027.
+
+- **What its push starts on a box.** The nightly `pair links` fetch stores each new final
+  WNBA game off stats.wnba.com. `refit` fits on four years of games, further back than that
+  fetch reaches, so it is refused, naming the command, until `sportstradamus admin
+  backfill-play-by-play --league WNBA` has filled the store: 1,615 games, which the host
+  serves about 600 at a time before it stops answering for some minutes, or two minutes
+  from a copy of the saved payloads with `--from-files`
+  ([OPERATIONS.md](../OPERATIONS.md)). The first table also needs the NBA's on the same box.
+- **Borrowed until May.** The share of listed players who go on to play is the NBA's
+  table's, because no injury capture precedes a stored WNBA game. Once the 2027 season has
+  100 captured games a lead, late in June (the hundredth game of 2026 fell on 06-21), the
+  WNBA's own are fitted and the borrowing stops by itself; the refit logs a warning each
+  week until then.
+- **Open, each with its numbers in §8.9**: the EV fit's replay and a listed-roster replay,
+  neither possible before the 2027 season; posted players' overs priced 2.5 points of
+  chance low; the total on the engine's own rating in 2025; form's spread still moving
+  between cuts of the store; a court-time half-life at the lowest the fit tries.
+- **The data's faults, worked around and not mended**: the WNBA gamelog lacks Phoenix's rows
+  of 110 games of 2021 to 2024, some players' rows for a team altogether, and the first 20
+  games of 2026 (8 to 14 May: the health check's store row names them nightly until the
+  gamelog has them), and holds two games as they stood mid-game; the archive's WNBA lines of 2022 put team totals on the
+  wrong side about half the time, and are left out of the fits.
+- **Not built**: a capture of the WNBA's lineup sheet, so nobody sits by one; the score
+  corrections of `training/simulation_lines`, which read nightly replays the WNBA has none
+  of yet.
 
 ### Stage 7: close
 

@@ -1,6 +1,8 @@
-"""The NBA's walk-forward: each season replayed on a table fitted on the games before it."""
+"""Basketball's walk-forward: each season replayed on a table fitted on the games before it."""
 
 from dataclasses import replace
+from functools import partial
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -18,21 +20,21 @@ from sportstradamus.simulation.basketball.history import (
 )
 from sportstradamus.simulation.basketball.inputs import League, build_inputs
 from sportstradamus.simulation.basketball.league import (
-    LEAGUE,
     as_league,
     closing_lines,
     fit_tables,
     play_shares,
     tips,
 )
+from sportstradamus.simulation.basketball.pbp import TEAM_CODES
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.past import REPORT_LEADS, at_lead, captured_reports
-from sportstradamus.stats.nba import TEAM_ABBR_FIXUPS
 from sportstradamus.training.markets import ALL_MARKETS
 
-# The first day of the seasons a validation scores unless told otherwise: 2024-25, 2025-26
-# and the season under way, the first on a table warmed by the spring of 2024 alone.
-SCORED_SINCE = pd.Timestamp("2024-10-01")
+# The first day of the seasons a validation scores unless told otherwise. The NBA's: 2024-25,
+# 2025-26 and the season under way, the first on a table warmed by the spring of 2024 alone.
+# The WNBA's: 2025 and 2026, on tables warmed since 2021.
+SCORED_SINCE = {"NBA": pd.Timestamp("2024-10-01"), "WNBA": pd.Timestamp("2025-05-01")}
 # How long before its tip a listed replay reads a game's injury report.
 LISTED_LEAD = REPORT_LEADS[0]
 # The margins of one possession and of two, and of a game out of reach.
@@ -59,7 +61,11 @@ _KEYS = ["game_id", "game_date", "player id"]
 
 
 def walk(
-    since: pd.Timestamp, until: pd.Timestamp, gamelog: pd.DataFrame, listed: bool = False
+    code: str,
+    since: pd.Timestamp,
+    until: pd.Timestamp,
+    gamelog: pd.DataFrame,
+    listed: bool = False,
 ) -> dict[str, pd.DataFrame]:
     """Replay every stored game of a stretch of days, each season on tables fitted before it.
 
@@ -67,9 +73,10 @@ def walk(
     archive's books at its tip; everything else is cut at its date.
 
     Args:
+        code: The league.
         since: The first game date to score.
         until: The last.
-        gamelog: The gamelog (``history.load_history``).
+        gamelog: Its gamelog (``history.load_history``).
         listed: Replay each game on the roster the injury report captured ``LISTED_LEAD``
             before its tip implied (``history.listed_roster``), which a run before the game
             could know, in place of who went on to appear. The play shares are then read
@@ -78,9 +85,9 @@ def walk(
     Returns:
         ``walks.gathered``'s frames over every game.
     """
-    events, stints = usage.read_store(LEAGUE)
-    history = load_history(usage.read_box(LEAGUE), gamelog)
-    markets = list(ALL_MARKETS[LEAGUE])
+    events, stints = usage.read_store(code)
+    history = load_history(usage.read_box(code), gamelog, code)
+    markets = list(ALL_MARKETS[code])
     scored = history.teams["game_date"].between(since, until)
     seasons = sorted(history.teams.loc[scored, "season"].unique())
     starts = tips(history)
@@ -89,18 +96,18 @@ def walk(
     if listed:
         earlier = _before(history, history.players["game_date"] < since)
         shares = play_shares(earlier, starts)
-        reports, _ = captured_reports(LEAGUE, history, starts, LISTED_LEAD, TEAM_ABBR_FIXUPS)
+        reports, _ = captured_reports(code, history, starts, LISTED_LEAD, TEAM_CODES[code])
         named = dict(tuple(reports.groupby("game_id")))
-    posted_lines = gates.posted_lines(LEAGUE, markets, since)
+    posted_lines = gates.posted_lines(code, markets, since)
     offers = dict(tuple(posted_lines.groupby("Date")))
-    touches = dict(tuple(_touches(history.periods, history.names).groupby("game_id")))
+    touches = dict(tuple(_touches(history).groupby("game_id")))
     replays = []
     for season in seasons:
         before = _before(history, history.players["season"] < season)
         table = fit_tables(events, stints, before, lines, shares)
         league = as_league(history, table)
-        games = games_of(history.teams[scored & (history.teams["season"] == season)])
-        for game in tqdm(games, desc=f"NBA {season}", unit="game"):
+        games = games_of(history.teams[scored & (history.teams["season"] == season)], code)
+        for game in tqdm(games, desc=f"{code} {season}", unit="game"):
             appeared = past_roster(history, game)
             roster = appeared
             if listed:
@@ -138,8 +145,9 @@ def played(league: League, game: Game, players: tuple[str, ...]) -> validate.Pas
     Returns:
         The game with no book line and no posted offers; None while the store lacks it.
     """
-    periods = league.history.periods
-    touches = _touches(periods[periods["game_id"] == game.game_id], league.history.names)
+    history = league.history
+    of_game = history.periods[history.periods["game_id"] == game.game_id]
+    touches = _touches(replace(history, periods=of_game))
     if touches.empty:
         return None
     unlined = pd.Series(np.nan, index=["away", "home", "home_win"])
@@ -153,11 +161,12 @@ def _before(history: History, earlier: pd.Series) -> History:
     return replace(history, players=players, teams=teams)
 
 
-def _touches(periods: pd.DataFrame, names: pd.Series) -> pd.DataFrame:
+def _touches(history: History) -> pd.DataFrame:
     """The store's box by player and period, as ``walks.laid_out`` reads a game's rows."""
+    periods = history.periods
     return periods.assign(
-        name=periods["player"].map(names),
-        first=periods["period"] <= plays.RULES[LEAGUE].first_periods,
+        name=periods["player"].map(history.names),
+        first=periods["period"] <= plays.RULES[history.league].first_periods,
         SEC=periods["seconds"],
     )
 
@@ -178,10 +187,23 @@ def _past(
 def _usual(history: History, markets: list[str], scored: pd.Series) -> pd.DataFrame:
     """``walks.usual`` of the full game and of its first half."""
     full = history.players.assign(SEC=history.players["seconds"])
-    early = _touches(history.periods, history.names)
+    early = _touches(history)
     early = early[early["first"]].rename(columns={"player": "player id"})
     halves = early.groupby(["game_id", "player id"], as_index=False)[_STATS].sum()
     halves = full[_KEYS].merge(halves, on=["game_id", "player id"], how="left").fillna(0.0)
     return walks.usual(
         {"full": full, "first": halves}, plays.STATS, plays.SCORING, markets, history.names, scored
     )
+
+
+# What ``report.WALKS`` asks of a league's walk, for each league the engine serves.
+WALKS = {
+    code: SimpleNamespace(
+        MARKS=MARKS,
+        SCORED_SINCE=since,
+        TEAM_RATES=TEAM_RATES,
+        played=played,
+        walk=partial(walk, code),
+    )
+    for code, since in SCORED_SINCE.items()
+}

@@ -19,12 +19,10 @@ from sportstradamus.simulation.basketball.history import (
     PLAYER_RATES,
     RECENT_GAMES,
     TEAM_RATES,
-    TIER_SECONDS,
-    TIERS,
     History,
 )
 from sportstradamus.simulation.basketball.inputs import COUNTS
-from sportstradamus.simulation.basketball.plays import ON_COURT, Rules
+from sportstradamus.simulation.basketball.plays import ON_COURT, TIERS, Rules
 from sportstradamus.simulation.basketball.pregame import FORM_START, LIFT_STEPS, USAGE_START
 from sportstradamus.simulation.rates import (
     PRIOR_RANGE,
@@ -77,7 +75,9 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, rules: Rules)
 
     def beside_league(sums: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
         """The sums before each game and the game's own counts, at the role the sums show."""
-        role = roles.roles(position, sums, "regulation seconds", TIER_SECONDS, league["seconds"])
+        role = roles.roles(
+            position, sums, "regulation seconds", rules.tier_seconds, league["seconds"]
+        )
         return (
             roles.beside_role(sums, role, PLAYER_RATES, league["rate"]),
             roles.beside_role(rows[scored], role, PLAYER_RATES, league["rate"]),
@@ -155,7 +155,7 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp, rules: Rules)
             name: fit[-2] for fits in (clocked, skills, of_teams) for name, fit in fits.items()
         },
         "stale": dict(zip(("new_season", "new_team"), stale, strict=True)),
-        **court_time(foretold[scored], nights, rules.regulation_seconds),
+        **court_time(foretold[scored], nights, rules),
         "pace_sd": pace_spread(plays, half_plays(history.periods, rules)),
     }
 
@@ -234,7 +234,7 @@ def covering(players: pd.DataFrame, usual: pd.Series) -> pd.Series:
     return covered.set_axis(players.index)
 
 
-def court_time(usual: pd.Series, played: pd.DataFrame, regulation: int) -> dict[str, list[float]]:
+def court_time(usual: pd.Series, played: pd.DataFrame, rules: Rules) -> dict[str, list[float]]:
     """How a night's court shares moved around the usual ones, by tier.
 
     Each team's lift is the one that brings its players' usual shares to five on the court,
@@ -248,12 +248,13 @@ def court_time(usual: pd.Series, played: pd.DataFrame, regulation: int) -> dict[
         usual: Each row's usual seconds of a regulation game, as foretold before it.
         played: The rows' ``game_id``, ``team``, ``early seconds`` and ``covers``
             (``covering``).
-        regulation: Seconds of a regulation game.
+        rules: What the league's games are played to.
 
     Returns:
         ``minutes_spread``, ``minutes_stretch`` and ``minutes_cover``, each by tier of
         ``usual``; a tier nobody was in reads a stretch of 1, no cover and the spread of all.
     """
+    regulation = rules.regulation_seconds
     level = logit((usual / regulation).clip(*_SHARE_ENDS).to_numpy())
     slot = played.groupby(["game_id", "team"]).ngroup().to_numpy()
     lift = np.zeros(slot.max() + 1)
@@ -262,7 +263,7 @@ def court_time(usual: pd.Series, played: pd.DataFrame, regulation: int) -> dict[
         lift += (ON_COURT - np.bincount(slot, share)) / np.bincount(slot, share * (1 - share))
     moved = logit((played["early seconds"] / regulation).clip(*_SHARE_ENDS)) - level
     lifted = pd.Series(lift[slot], moved.index)
-    by_tier = pd.Series(roles.tiers(usual, TIER_SECONDS), moved.index)
+    by_tier = pd.Series(roles.tiers(usual, rules.tier_seconds), moved.index)
     # A tier's nights sit a little off its usual share whatever the lift (the minutes
     # before the last period are not a quarter under the game's), so the slope is read
     # around the tier's own means.

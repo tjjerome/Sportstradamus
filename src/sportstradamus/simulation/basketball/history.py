@@ -14,11 +14,6 @@ GAME = ["game_id", "game_date", "season"]
 # nobody names, half who have missed two still play the next and a quarter who have missed
 # seven; longer gone, a player has left the rotation or the team.
 RECENT_GAMES = 8
-# The fewest seconds of a regulation game (5, 12, 20, 28 and 34 minutes) of each tier of a
-# player's part above the lowest: who goes on to play the next one rises with them, from half
-# of those under five minutes to nearly all of those past twenty.
-TIER_SECONDS = (300, 720, 1200, 1680, 2040)
-TIERS = len(TIER_SECONDS) + 1
 # The box counts a team's rows are summed to, its own and (``<stat> allowed``) the other team's.
 TEAM_COUNTS = ["PTS", "plays", "TOV", "trips", "FGA", "FG3A", "FG3M", "twos", "twos made"]
 # Each rate of a player the engine reads: the box count it is of, the tries it is out of, and
@@ -57,6 +52,7 @@ class History:
     """Every stored game, oldest first.
 
     Attributes:
+        league: League code: its ``plays.RULES`` are what the games were played to.
         players: One row per player and game: his box, ``trips`` to the line without a shot
             counted, the ``plays`` he ended, his ``seconds`` on the court and those scaled
             to a regulation game (``regulation seconds``), his ``position``, his ``tier``
@@ -70,6 +66,7 @@ class History:
         positions: Position by player id.
     """
 
+    league: str
     players: pd.DataFrame
     teams: pd.DataFrame
     periods: pd.DataFrame
@@ -77,7 +74,7 @@ class History:
     positions: pd.Series
 
 
-def load_history(box: pd.DataFrame, gamelog: pd.DataFrame, league: str = "NBA") -> History:
+def load_history(box: pd.DataFrame, gamelog: pd.DataFrame, league: str) -> History:
     """The play-by-play store's box summed to games, with each player's position from the gamelog.
 
     A player the gamelog does not hold (it lists nobody under a minute) has no row of his
@@ -102,6 +99,11 @@ def load_history(box: pd.DataFrame, gamelog: pd.DataFrame, league: str = "NBA") 
     # stands as one, so every game has an away and a home side.
     neutral = ~games.groupby("game_id")["home"].transform("any")
     games = games.assign(home=games["home"] | (neutral & (games["team"] > games["opponent"])))
+    # The WNBA's gamelog lacks one team's rows of some hundred games of 2021 to 2024, which
+    # the store holds whole: that team's side of the game is the other's, turned round.
+    turned = games.rename(columns={"team": "opponent", "opponent": "team"})
+    games = pd.concat([games, turned.assign(home=~turned["home"])])
+    games = games.drop_duplicates(["game_id", "team"])
     rules = RULES[league]
     keys = ["game_id", "team", "player"]
     # The store's single-precision seconds would carry into every rate read off them, and
@@ -152,8 +154,9 @@ def load_history(box: pd.DataFrame, gamelog: pd.DataFrame, league: str = "NBA") 
             "position": players["player id"].map(listed["POS"]),
         }
     ).dropna(subset="position")
-    players = players.assign(tier=roles.tiers(players["regulation seconds"], TIER_SECONDS))
+    players = players.assign(tier=roles.tiers(players["regulation seconds"], rules.tier_seconds))
     return History(
+        league=league,
         players=_dated(players),
         teams=_dated(teams.drop(columns=["FGM", "OREB", "DREB", "technical throws", "seconds"])),
         periods=box,
@@ -196,7 +199,7 @@ def _named(history: History, listed: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def games_of(teams: pd.DataFrame, league: str = "NBA") -> list[Game]:
+def games_of(teams: pd.DataFrame, league: str) -> list[Game]:
     """The games among ``history.teams`` rows, in their order."""
     return [
         Game(league, row.game_id, row.game_date, row.season, row.opponent, row.team)
@@ -217,7 +220,8 @@ def baselines(history: History) -> dict[str, dict]:
         regulation game when he plays.
     """
     players, teams = history.players, history.teams
-    rate = roles.role_rates(players, PLAYER_RATES, "regulation seconds", TIER_SECONDS)
+    cuts = RULES[history.league].tier_seconds
+    rate = roles.role_rates(players, PLAYER_RATES, "regulation seconds", cuts)
     for name, (events, tries, _) in TEAM_RATES.items():
         rate[name] = teams[events].sum() / teams[tries].sum()
     return {"rate": rate, "seconds": players["regulation seconds"].mean()}

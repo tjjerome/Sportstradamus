@@ -29,7 +29,13 @@ from sportstradamus.simulation.hockey import walk as hockey_walk
 # happened in a stored game), ``MARKS`` (its yes-or-no readings of a score),
 # ``SCORED_SINCE`` (the first day a validation scores unless told otherwise) and
 # ``TEAM_RATES`` (the team metrics ``drift`` reads off a replay's boxes).
-WALKS = {"NFL": football_walk, "NBA": basketball_walk, "NHL": hockey_walk, "MLB": baseball_walk}
+WALKS = {
+    "NFL": football_walk,
+    "NBA": basketball_walk.WALKS["NBA"],
+    "NHL": hockey_walk,
+    "MLB": baseball_walk,
+    "WNBA": basketball_walk.WALKS["WNBA"],
+}
 DAY = click.DateTime(["%Y-%m-%d"])
 # The columns of ``gates.summarize`` a table shows, under the headers it shows them by.
 COLUMNS = {

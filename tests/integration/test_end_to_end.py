@@ -121,6 +121,8 @@ def _assert_meditate_reaches_train_market(
     monkeypatch.setattr(training_cli, "fit_book_weights", lambda *a, **kw: {})
     monkeypatch.setattr(training_cli, "correlate", lambda *a, **kw: None)
     monkeypatch.setattr(training_cli.pair_fit, "refit", lambda *a, **kw: None)
+    # The simulation's weekly table reads a play-by-play store this smoke test has none of.
+    monkeypatch.setattr(training_cli.simulation.LEAGUES["WNBA"], "refit", lambda *a, **kw: None)
 
     train_market_calls: list[tuple[str, str]] = []
 

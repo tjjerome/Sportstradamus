@@ -23,7 +23,6 @@ from sportstradamus.simulation.basketball.engine import simulate
 from sportstradamus.simulation.basketball.history import (
     PLAYER_RATES,
     TEAM_RATES,
-    TIERS,
     baselines,
     load_history,
     past_roster,
@@ -35,9 +34,10 @@ from sportstradamus.simulation.basketball.inputs import (
 from sportstradamus.simulation.basketball.tables import compile_tables
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import simulate_game
-from sportstradamus.stats import StatsNBA, nba_client, pair_links
+from sportstradamus.stats import StatsNBA, StatsWNBA, nba_client, pair_links
 from tests.golden.basketball_world import (
     BRAUN,
+    COPPER,
     DEEP,
     FEED_DAY,
     FEED_GAME,
@@ -80,6 +80,7 @@ N_SIMS = 400
 RULES = pl.RULES["NBA"]
 GAME = Game("NBA", "g", pd.Timestamp("2026-12-06"), 2026, "AWY", "HOM")
 AWAY, HOME = slice(0, TEAM_SIZE), slice(TEAM_SIZE, None)
+WNBA_GAME = "1022600300"
 
 
 @pytest.fixture(scope="module")
@@ -120,16 +121,23 @@ def test_the_books_balance_in_every_simulated_game(draws):
     assert draws.box.dtype == np.int16 and box.min() >= 0
 
 
-def test_five_of_each_team_are_on_the_court_for_every_second_of_a_game(draws):
-    court = _teams(draws.box, pl.SEC)
-    extra = court[:, 0] // pl.ON_COURT - RULES.regulation_seconds
+def test_five_of_each_team_are_on_the_court_for_every_second_of_a_game(inputs, draws):
+    """The NBA plays four quarters of twelve minutes and the WNBA four of ten, and both an
+    overtime of five.
+    """
+    wnba = replace(inputs, league="WNBA", rules=pl.RULES["WNBA"])
+    played = {"NBA": draws, "WNBA": simulate(wnba, N_SIMS, np.random.default_rng(7))}
 
-    assert np.array_equal(court[:, 0], court[:, 1])
-    assert (court[:, 0] % pl.ON_COURT == 0).all()
-    # A game runs to the end of regulation, then by whole overtimes.
-    assert (extra >= 0).all() and (extra % RULES.overtime_seconds == 0).all()
-    assert (draws.box[..., pl.SEC] <= court[:, :1] // pl.ON_COURT).all()
-    assert np.array_equal(draws.played, draws.box[..., pl.SEC] > 0)
+    for (code, games), regulation in zip(played.items(), (48 * 60, 40 * 60), strict=True):
+        court = _teams(games.box, pl.SEC)
+        extra = court[:, 0] // pl.ON_COURT - regulation
+
+        assert np.array_equal(court[:, 0], court[:, 1]), code
+        assert (court[:, 0] % pl.ON_COURT == 0).all()
+        # A game runs to the end of regulation, then by whole overtimes.
+        assert extra.min() == 0 and (extra % (5 * 60) == 0).all(), code
+        assert (games.box[..., pl.SEC] <= court[:, :1] // pl.ON_COURT).all()
+        assert np.array_equal(games.played, games.box[..., pl.SEC] > 0)
 
 
 def test_no_game_ends_level_and_only_a_level_one_plays_on(inputs, draws):
@@ -285,7 +293,7 @@ def test_a_game_simulated_to_a_book_line_meets_it_and_comes_out_the_same_twice(i
 
 def test_the_tables_compile_for_the_engine():
     court = {
-        name: np.full(TIERS, level)
+        name: np.full(pl.TIERS, level)
         for name, level in (
             ("minutes_spread", 0.3),
             ("minutes_stretch", 1.0),
@@ -302,12 +310,12 @@ def test_the_tables_compile_for_the_engine():
 
     assert {name: getattr(tables, name) for name in drawn} == pytest.approx(drawn)
     assert tables.bench_margins.tolist() == list(fit.BENCH_MARGINS)
-    assert tables.bench.shape == (len(fit.BENCH_MARGINS) + 1, TIERS)
+    assert tables.bench.shape == (len(fit.BENCH_MARGINS) + 1, pl.TIERS)
     assert tables.charge == pytest.approx(0.5)
 
 
 BOX, LOG = season()
-HISTORY = load_history(BOX, LOG)
+HISTORY = load_history(BOX, LOG, "NBA")
 GAMES = sum(SEASON_GAMES)
 REGULATION = pl.RULES["NBA"].regulation_seconds
 LAST = Game("NBA", game_id(GAMES - 1), game_date(GAMES - 1), 2026, "AWY", "HOM")
@@ -355,6 +363,32 @@ def test_a_teams_row_sums_everyone_in_the_box_and_a_player_has_one_only_in_the_g
     )
 
 
+def test_a_players_tier_is_his_part_of_a_game_whatever_its_length():
+    """The tiers' cuts are minutes of an NBA game; a WNBA game's are as large a part of its
+    forty.
+    """
+    nba, wnba = HISTORY.players, load_history(BOX, LOG, "WNBA").players
+
+    assert pl.RULES["NBA"].tier_seconds == (300, 720, 1200, 1680, 2040)
+    assert wnba["regulation seconds"].to_numpy() == pytest.approx(
+        nba["regulation seconds"].to_numpy() * 40 / 48
+    )
+    assert wnba["tier"].tolist() == nba["tier"].tolist()
+    assert nba["tier"].nunique() > 3
+
+
+def test_a_game_the_gamelog_lists_one_team_of_is_held_with_both():
+    """The WNBA's gamelog lacks Phoenix's rows of a hundred games the store holds whole: the
+    missing team's side of the game is the other's, turned round.
+    """
+    missing = (LOG["GAME_ID"] == game_id(0)) & (LOG["TEAM_ABBREVIATION"] == "AWY")
+
+    holed = load_history(BOX, LOG[~missing], "NBA")
+
+    pd.testing.assert_frame_equal(holed.teams, HISTORY.teams)
+    pd.testing.assert_frame_equal(holed.players, HISTORY.players)
+
+
 def test_a_game_reads_nothing_of_its_own_day_or_later():
     game = Game("NBA", game_id(12), game_date(12), 2026, "AWY", "HOM")
     roster = past_roster(HISTORY, game)
@@ -386,7 +420,7 @@ def test_a_game_reads_nothing_of_its_own_day_or_later():
 def _parsed(payload: dict | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     log = feed_gamelog()
     return pbp.parse(
-        payload or feed_payload(), log[log["GAME_ID"] == FEED_GAME], pbp.team_names(log)
+        payload or feed_payload(), log[log["GAME_ID"] == FEED_GAME], pbp.team_names(log), "NBA"
     )
 
 
@@ -394,7 +428,7 @@ def _refusal(payload: dict | None = None, log: pd.DataFrame | None = None) -> st
     """Why the hand-built game, parsed against ``log``, is refused; None where it is kept."""
     log = feed_gamelog() if log is None else log
     played = log[log["GAME_ID"] == FEED_GAME]
-    events, stints = pbp.parse(payload or feed_payload(), played, pbp.team_names(log))
+    events, stints = pbp.parse(payload or feed_payload(), played, pbp.team_names(log), "NBA")
     return pbp.reconcile(events, stints, played)
 
 
@@ -409,14 +443,16 @@ def leagues(tmp_path, monkeypatch):
 
 @pytest.fixture
 def site(monkeypatch) -> SimpleNamespace:
-    """stats.nba.com stood in: ``answers`` by game, ``asked`` in order. Each request takes a
-    second of the clock ``pair_links`` reads its budget off.
+    """stats.nba.com and stats.wnba.com stood in: ``answers`` by game, ``asked`` and the
+    ``hosts`` asked in order. Each request takes a second of the clock ``pair_links`` reads its
+    budget off.
     """
-    site = SimpleNamespace(answers={}, asked=[], now=0.0)
+    site = SimpleNamespace(answers={}, asked=[], hosts=[], now=0.0)
 
-    def fetch(endpoint_cls, **params):
+    def fetch(endpoint_cls, host, **params):
         assert endpoint_cls is playbyplayv3.PlayByPlayV3
         site.asked.append(params["game_id"])
+        site.hosts.append(host)
         site.now += 1.0
         return SimpleNamespace(get_dict=lambda: site.answers[params["game_id"]])
 
@@ -425,11 +461,11 @@ def site(monkeypatch) -> SimpleNamespace:
     return site
 
 
-def _loaded(gamelog: pd.DataFrame) -> dict[str, StatsNBA]:
-    """Reflect's stats for the NBA: its ``Stats`` with ``gamelog`` loaded."""
-    stats = StatsNBA()
+def _loaded(gamelog: pd.DataFrame, stats_cls: type[StatsNBA] = StatsNBA) -> dict[str, StatsNBA]:
+    """Reflect's stats for one league: its ``Stats`` with ``gamelog`` loaded."""
+    stats = stats_cls()
     stats.gamelog = gamelog
-    return {"NBA": stats}
+    return {stats.league: stats}
 
 
 def test_five_of_each_team_are_on_court_at_every_moment():
@@ -482,6 +518,46 @@ def test_a_game_that_misses_a_stat_by_two_is_refused():
     assert _refusal(log=unseen) == (
         f"PTS of player {HAWKINS} is 0 in the play-by-play and 2 in the gamelog"
     )
+
+
+def test_a_player_the_feed_has_since_renamed_is_found_by_the_name_her_old_games_keep():
+    """The feed and the gamelog now spell Jokic "Jokic-Novak" everywhere but in this game's
+    text, which still credits "Jokic" with his assist.
+    """
+    payload, renamed = feed_payload(), feed_gamelog()
+    for action in payload["game"]["actions"]:
+        if action["personId"] == JOKIC:
+            action["playerName"] = "Jokić-Novak"
+    renamed.loc[renamed["PLAYER_ID"] == JOKIC, "PLAYER_NAME"] = "Nikola Jokic-Novak"
+
+    assert _refusal(payload, renamed) is None
+
+
+def test_a_teammate_the_gamelog_lacks_is_found_by_the_feeds_spelling_with_an_initial():
+    """The WNBA's gamelog lacks some players altogether. The text tells such a one from a
+    teammate of her last name by an initial, as the feed's own ``playerNameI`` spells her.
+    """
+    payload, unlisted = feed_payload(), feed_gamelog()
+    for action in payload["game"]["actions"]:
+        action["description"] = action["description"].replace("(Murray 1 AST)", "(J. Murray 1 AST)")
+    unlisted = unlisted[unlisted["PLAYER_ID"] != MURRAY]
+
+    assert _refusal(payload, unlisted) is None
+    events, _ = pbp.parse(
+        payload, unlisted[unlisted["GAME_ID"] == FEED_GAME], pbp.team_names(unlisted), "NBA"
+    )
+    assert (events["second"] == MURRAY).sum() == 1
+
+
+def test_a_wnba_game_is_stored_by_its_own_quarters_under_the_gamelogs_code(leagues):
+    """A WNBA quarter is ten minutes, and its feed's PHO is the gamelog's PHX."""
+    log = feed_log_rows(WNBA_GAME, "2026-09-01", {COPPER: {}})
+
+    assert usage.update("WNBA", [(WNBA_GAME, quiet_payload(WNBA_GAME, COPPER))], log) == 1
+
+    box = usage.read_box("WNBA")
+    assert box[["team", "player", "seconds"]].to_numpy().tolist() == [["PHX", COPPER, 600.0]]
+    assert usage.read_box("NBA").empty
 
 
 def test_update_appends_a_game_and_passes_over_one_the_store_holds(leagues):
@@ -562,6 +638,7 @@ def test_one_fetch_feeds_the_links_and_the_simulations_store(leagues, site):
     assert pair_links.update(stats) == 0
 
     assert site.asked == [FEED_GAME, older]
+    assert site.hosts == [nba_client.NBA_HOST] * 2
     links = pd.read_parquet(path)
     assert links["game_id"].value_counts().to_dict() == {FEED_GAME: 6, older: 1}
     passes = links[links["game_id"] == FEED_GAME]
@@ -576,6 +653,21 @@ def test_one_fetch_feeds_the_links_and_the_simulations_store(leagues, site):
     events, _ = usage.read_store("NBA")
     assert events["game_id"].value_counts().to_dict() == {FEED_GAME: 61, older: 3}
     assert set(usage.read_box("NBA")["game_id"]) == {FEED_GAME, older}
+
+
+def test_a_wnba_game_of_last_night_is_fetched_off_its_own_host_for_the_store_alone(leagues, site):
+    """No table reads a WNBA link, so the night's fetch is the simulation's store's alone: the
+    game lands there, no link file is written, and a second run asks for nothing.
+    """
+    site.answers = {WNBA_GAME: quiet_payload(WNBA_GAME, COPPER)}
+    stats = _loaded(feed_log_rows(WNBA_GAME, "2026-09-01", {COPPER: {}}), StatsWNBA)
+
+    assert pair_links.update(stats) == 0
+    assert pair_links.update(stats) == 0
+
+    assert site.asked == [WNBA_GAME] and site.hosts == [nba_client.WNBA_HOST]
+    assert set(usage.read_box("WNBA")["game_id"]) == {WNBA_GAME}
+    assert not (leagues / "wnba" / "pair_links.parquet").exists()
 
 
 def test_a_failure_in_the_simulations_store_costs_the_links_nothing(leagues, site, monkeypatch):
@@ -599,24 +691,33 @@ def test_a_failure_in_the_simulations_store_costs_the_links_nothing(leagues, sit
 
 @pytest.fixture
 def saved(tmp_path, leagues, monkeypatch):
-    """A directory holding the hand-built game's payload as the raw fixture stores one, and a
-    gamelog that lists an older game with no file there.
+    """A directory holding the hand-built game's payload and a WNBA game's as the raw fixture
+    stores one, and an NBA gamelog that lists an older game with no file there.
     """
     directory = tmp_path / "pbp_v3"
     directory.mkdir()
-    (directory / f"{FEED_GAME}.json.gz").write_bytes(
-        gzip.compress(json.dumps(feed_payload()).encode())
+    payloads = {FEED_GAME: feed_payload(), WNBA_GAME: quiet_payload(WNBA_GAME, COPPER)}
+    for game, payload in payloads.items():
+        (directory / f"{game}.json.gz").write_bytes(gzip.compress(json.dumps(payload).encode()))
+    logs = {
+        "nba": feed_gamelog(("0022500590", "2026-01-13")),
+        "wnba": feed_log_rows(WNBA_GAME, "2026-09-01", {COPPER: {}}),
+    }
+    monkeypatch.setattr(
+        backfill_play_by_play, "read_gamelog", lambda league: {"gamelog": logs[league]}
     )
-    log = feed_gamelog(("0022500590", "2026-01-13"))
-    monkeypatch.setattr(backfill_play_by_play, "read_gamelog", lambda league: {"gamelog": log})
     return directory
 
 
 def test_the_backfill_reads_saved_payloads_and_asks_the_network_for_nothing(saved, site):
-    result = CliRunner().invoke(backfill_play_by_play.main, ["--from-files", str(saved)])
+    """Each league's store is filled from its own gamelog's games, the NBA's unless told."""
+    for chosen, code, game in (([], "NBA", FEED_GAME), (["--league", "WNBA"], "WNBA", WNBA_GAME)):
+        result = CliRunner().invoke(
+            backfill_play_by_play.main, [*chosen, "--from-files", str(saved)]
+        )
 
-    assert result.exit_code == 0, result.output
-    assert "games stored: 1 of 1 read" in result.output
+        assert result.exit_code == 0, result.output
+        assert "games stored: 1 of 1 read" in result.output
+        assert set(usage.read_store(code)[0]["game_id"]) == {game}
     assert site.asked == []
-    assert set(usage.read_store("NBA")[0]["game_id"]) == {FEED_GAME}
     assert not (saved.parent / "nba" / "pair_links.parquet").exists()

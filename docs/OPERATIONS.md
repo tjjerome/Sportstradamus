@@ -71,7 +71,7 @@ leftover `<repo-dir>` as an input redirect, and the line never runs.
 |---|---|---|---|
 | `prophecize` | hourly, 8am–8pm | 20 min | score offers; write dashboard snapshots, forward captures, pickem pool and paper decisions |
 | `confer` | 5 slots a day | 10 min | broad odds/props fetch, the credit governor deciding which leagues each slot fetches; then retry a pending paper decision |
-| `reflect` | nightly 2am | 3 h | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, the NBA's and NHL's play-by-play links and the game simulation's nightly steps; then the upkeep that has come due (below) |
+| `reflect` | nightly 2am | 3 h | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, the NBA's and NHL's play-by-play links, the WNBA's play-by-play and the game simulation's nightly steps; then the upkeep that has come due (below) |
 | `meditate` | weekly, by hand on the dev box | 8 h | retrain models; `scripts/sync_to_prod.sh` sends the results (below) |
 | `vigil` | every 10 min, game hours | 5 min | closing-line capture for games starting in 5–25 min; no-op tick when nothing is due or spooled |
 
@@ -297,7 +297,13 @@ after it by the sync. The simulation has none: a box without a table logs a warn
 platform's stamp and prices no `Sim Prob` for that league until `reflect`, which finds the
 missing table due, fits it. A box new to the NFL also wants a copy of another box's
 `data/leagues/nfl/weather_history.parquet`: a refit tops up only 200 calls a night and fits
-the weather on whatever the file holds, none of it where there is no file.
+the weather on whatever the file holds, none of it where there is no file. A box new to the
+WNBA wants its store backfilled before its first table: the fit reads four years of games
+and the nightly fetch reaches back to 2025-10-01 only, so `refit` is refused, naming the
+backfill command, until `sportstradamus admin backfill-play-by-play --league WNBA` has run
+(1,615 games; from a copy of saved payloads with `--from-files`, two minutes and no
+request). Its table also reads the NBA's on the same box for the play shares
+([simulation.md](simulation.md) §11).
 
 `reflect` also collects what two players' play shares in each finished NBA and NHL
 game (`stats/pair_links.py`) into `data/leagues/{league}/pair_links.parquet`: one
@@ -310,11 +316,15 @@ after each league's gamelog update, since its pair refit reads the NHL's store a
 runs no `reflect`. The same request fills the simulation's play-by-play stores
 ([simulation.md](simulation.md) §11, §12), so a game either store lacks is fetched: a box whose
 simulation store is empty spends the five minutes on about 400 games a night, held in memory
-until the pass ends (about 0.7 MB an NBA game), until it has caught up. MLB has the
-simulation's store alone (§13): in season the same pass asks the stats API for each finished
-game's `playByPlay`, a second apart, about 15 games a night. To fill one at once:
-`sportstradamus admin backfill-play-by-play --league NHL`, newest games first; with
-`--from-files DIR` it reads payloads already saved and asks the league for nothing.
+until the pass ends (about 0.7 MB an NBA game), until it has caught up. MLB and the WNBA
+have the simulation's store alone. In season the same pass asks the stats API for each
+finished MLB game's `playByPlay` (§13), a second apart, about 15 games a night. The WNBA's
+come off stats.wnba.com, which stops answering for some minutes after about 600 requests in a
+row whatever their spacing: a pass that meets it gives the league up for the night after three
+failed games and takes it up again the next. To fill one at once:
+`sportstradamus admin backfill-play-by-play --league NHL` (or `NBA`, `MLB`, `WNBA`), newest
+games first; with `--from-files DIR` it reads payloads already saved and asks the league for
+nothing.
 
 `reflect` also runs the game simulation's nightly steps
 ([simulation.md](simulation.md) §5, §6):

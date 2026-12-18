@@ -6,12 +6,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.simulation import anchor, roles
-from sportstradamus.simulation.basketball.history import (
-    PLAYER_RATES,
-    TEAM_RATES,
-    TIER_SECONDS,
-    History,
-)
+from sportstradamus.simulation.basketball.history import PLAYER_RATES, TEAM_RATES, History
 from sportstradamus.simulation.basketball.plays import RULES, Rules
 from sportstradamus.simulation.basketball.tables import BasketballTables
 from sportstradamus.simulation.inputs import Game
@@ -59,7 +54,7 @@ class BasketballInputs:
         promoted_chance: The same where a teammate he waits on does not (``roster.active``).
         ahead: (players, players) whether the row's player waits on the column's.
         seconds: Seconds of a regulation game he is on the court for when he plays.
-        tier: The band of those seconds (``history.TIER_SECONDS``).
+        tier: The band of those seconds (``Rules.tier_seconds``).
         spot: A number per position, the same for both teams; each ``other`` slot's is its own.
         usage: Share of his team's plays he ends while on the court.
         turnover: Of the plays he ends, the share he turns the ball over on.
@@ -168,7 +163,8 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> Basketball
         }
     )
     listed = pd.concat([roster, others]).sort_values("side", kind="stable", ignore_index=True)
-    players = _rated_players(history, rates, game, listed)
+    rules = RULES[game.league]
+    players = _rated_players(history, rates, game, listed, rules.tier_seconds)
     other = players["player id"] < 0
     players.loc[other, "seconds"] = OTHER_SECONDS
     before = history.teams[history.teams["game_date"] < game.date]
@@ -190,7 +186,7 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> Basketball
     return BasketballInputs(
         league=game.league,
         tables=league.tables,
-        rules=RULES[game.league],
+        rules=rules,
         teams=sides,
         players=tuple(players["name"]),
         team=players["side"].to_numpy(),
@@ -199,7 +195,7 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> Basketball
         promoted_chance=players["promoted_chance"].to_numpy(float),
         ahead=waits(players),
         seconds=players["seconds"].to_numpy(float),
-        tier=roles.tiers(players["seconds"], TIER_SECONDS),
+        tier=roles.tiers(players["seconds"], rules.tier_seconds),
         spot=pd.factorize(players["position"].where(~other, players["name"]))[0],
         make=players[["make_two", "make_three"]].to_numpy(float),
         and_one=fouled / (1 - fouled) / (league_fouled / (1 - league_fouled)),
@@ -213,8 +209,13 @@ def build_inputs(league: League, game: Game, roster: pd.DataFrame) -> Basketball
     )
 
 
-def _rated_players(history: History, rates: dict, game: Game, listed: pd.DataFrame) -> pd.DataFrame:
-    """``listed`` with each player's rates and usual court seconds as of ``game``'s date."""
+def _rated_players(
+    history: History, rates: dict, game: Game, listed: pd.DataFrame, cuts: tuple[int, ...]
+) -> pd.DataFrame:
+    """``listed`` with each player's rates and usual court seconds as of ``game``'s date.
+
+    ``cuts`` are the league's ``Rules.tier_seconds``.
+    """
     half_life, prior = rates["half_life"], rates["prior"]
     rows, played = games_to(game, history.players, listed, COUNTS)
     clock = game_clock(rows, "player id", played, **rates["stale"])
@@ -231,9 +232,7 @@ def _rated_players(history: History, rates: dict, game: Game, listed: pd.DataFra
     rated = {}
     skills = [name for name in PLAYER_RATES if name != "usage"]
     for sums, names in ((usage, ["usage"]), (skill, skills)):
-        role = roles.roles(
-            listed["position"], sums, "regulation seconds", TIER_SECONDS, rates["seconds"]
-        )
+        role = roles.roles(listed["position"], sums, "regulation seconds", cuts, rates["seconds"])
         beside_role = roles.beside_role(sums, role, PLAYER_RATES, rates["rate"])
         for name in names:
             beside = multiplier(beside_role, roles.pull(PLAYER_RATES, name), prior[name])

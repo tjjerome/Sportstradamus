@@ -3,9 +3,9 @@ Usage: sportstradamus admin backfill-play-by-play [OPTIONS]
   Store the play-by-play of the games the simulation's store lacks.
 
 Options:
-  --league [NBA|NHL|MLB]  The league whose store to fill.  [default: NBA]
-  --from-files DIRECTORY  Read each game's saved payload, <game id>.json.gz in
-                          this directory, and make no request; a game with no
-                          file there is passed over.
-  --limit INTEGER         Read at most this many games, the newest.
-  --help                  Show this message and exit.
+  --league [NBA|NHL|MLB|WNBA]  The league whose store to fill.  [default: NBA]
+  --from-files DIRECTORY       Read each game's saved payload, <game id>.json.gz
+                               in this directory, and make no request; a game
+                               with no file there is passed over.
+  --limit INTEGER              Read at most this many games, the newest.
+  --help                       Show this message and exit.

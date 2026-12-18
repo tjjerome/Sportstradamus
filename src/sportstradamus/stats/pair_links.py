@@ -20,8 +20,9 @@ its requests, and api-web's ``gamecenter/{game}/play-by-play`` for the NHL, one 
 
 The same payload feeds the game simulation's play-by-play store (``PLAY_STORES``):
 :func:`update` fetches a game either store lacks, once, and hands it to each that does. MLB's
-play-by-play holds no link, so its games are fetched for the simulation's store alone, from the
-stats API's ``game/{game}/playByPlay``.
+and the WNBA's games are fetched for that store alone: no table reads a link of either. MLB's
+come from the stats API's ``game/{game}/playByPlay``, the WNBA's off the NBA's endpoint on the
+WNBA's host.
 """
 
 from collections import Counter
@@ -49,7 +50,7 @@ from sportstradamus.stats.base import Stats, scraper
 # The leagues whose play-by-play holds a link: the NBA's pass and the NHL's shared goal.
 LEAGUES = ("NBA", "NHL")
 # Each league's play-by-play store of the simulation, which adds a game from its payload.
-PLAY_STORES = {"NBA": basketball, "NHL": hockey, "MLB": baseball}
+PLAY_STORES = {"NBA": basketball, "NHL": hockey, "MLB": baseball, "WNBA": basketball}
 # The research read the links on every game since the 2025-26 seasons opened.
 FIRST_DATE = "2025-10-01"
 # A run starts no new game after this many seconds: a night's games take well under it, and a
@@ -74,7 +75,7 @@ _STORE_DTYPES = {
     "links": "float64",
 }
 # The gamelog's player id column, which the store's ``one`` and ``two`` spell.
-_PLAYER_ID = {"NBA": "PLAYER_ID", "NHL": "playerId", "MLB": "playerId"}
+_PLAYER_ID = {"NBA": "PLAYER_ID", "NHL": "playerId", "MLB": "playerId", "WNBA": "PLAYER_ID"}
 # A pair of teammates' link is read over their last this many games together that the store
 # holds, once ``LINK_MIN_GAMES`` of them are in (docs/handoffs/pair-correlation.md §5).
 LINK_WINDOW = 15
@@ -86,11 +87,11 @@ def update(stats: dict[str, Stats], budget_s: float = BUDGET_S) -> int:
 
     One request a game, in each league of ``PLAY_STORES`` that ``stats`` holds; the others are
     passed over. The games the simulation's play-by-play store lacks are fetched too, and each
-    payload goes to whichever store lacks its game; a league outside ``LEAGUES`` has no other. No new game starts once ``budget_s``
-    seconds have passed since the call began, nor in a league after ``_MAX_FAILURES_IN_A_ROW``
-    of its fetches in a row fail; a failed game is logged and left for the next run. A league's
-    fetched games are written once, at its end, the links first: a failure in the simulation's
-    store costs them nothing.
+    payload goes to whichever store lacks its game; a league outside ``LEAGUES`` keeps no
+    links. No new game starts once ``budget_s`` seconds have passed since the call began, nor
+    in a league after ``_MAX_FAILURES_IN_A_ROW`` of its fetches in a row fail; a failed game is
+    logged and left for the next run. A league's fetched games are written once, at its end,
+    the links first: a failure in the simulation's store costs them nothing.
 
     Args:
         stats: Each league's ``Stats`` with its gamelog loaded, by league, as reflect holds them.
@@ -111,6 +112,7 @@ def update(stats: dict[str, Stats], budget_s: float = BUDGET_S) -> int:
         games = _played(league, gamelog, keys)[["game_id", "date"]].drop_duplicates("game_id")
         games = games[games["date"] >= FIRST_DATE].sort_values(["date", "game_id"], ascending=False)
         days = dict(zip(games["game_id"], games["date"], strict=True))
+        # A league that keeps no links is fetched for the simulation's store alone.
         unlinked = set(days) - set(stored["game_id"]) if league in LEAGUES else set()
         if league == "NBA":
             players = gamelog.drop_duplicates("PLAYER_ID")
@@ -222,10 +224,10 @@ def _played(league: str, log: pd.DataFrame, keys: Mapping[str, str]) -> pd.DataF
     )
 
 
-def _nba_play_by_play(game_id: str) -> dict:
-    """The game's ``PlayByPlayV3`` payload, or ``{}`` once ``nba_client`` gives up on it."""
+def _stats_play_by_play(host: nba_client.StatsHost, game_id: str) -> dict:
+    """The game's ``PlayByPlayV3`` payload off ``host``, or ``{}`` once ``nba_client`` gives up on it."""
     try:
-        return nba_client.fetch(playbyplayv3.PlayByPlayV3, game_id=game_id).get_dict()
+        return nba_client.fetch(playbyplayv3.PlayByPlayV3, host=host, game_id=game_id).get_dict()
     except nba_client.NBAStatsError:
         return {}
 
@@ -242,7 +244,13 @@ def _mlb_play_by_play(game_id: str) -> dict:
     return scraper.get(MLB_PLAY_BY_PLAY_URL.format(game=game_id), max_attempts=1)
 
 
-_FETCHES = {"NBA": _nba_play_by_play, "NHL": _nhl_play_by_play, "MLB": _mlb_play_by_play}
+# Each league's fetch of one game's play-by-play: the WNBA's is the NBA's endpoint on its own host.
+_FETCHES = {
+    "NBA": partial(_stats_play_by_play, nba_client.NBA_HOST),
+    "NHL": _nhl_play_by_play,
+    "MLB": _mlb_play_by_play,
+    "WNBA": partial(_stats_play_by_play, nba_client.WNBA_HOST),
+}
 
 
 def _nba_links(payload: dict, day: str, names: dict[int, str]) -> pd.DataFrame:
