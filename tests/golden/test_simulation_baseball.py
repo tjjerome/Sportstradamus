@@ -93,6 +93,8 @@ def test_a_stored_game_holds_its_plays_the_bases_at_each_and_its_box(leagues):
     # On first with second open before the steal; on second, with third open, before the single.
     assert box.loc[A1, ["second chances", "third chances"]].tolist() == [1, 1]
     assert box.at[A2, "second chances"] == 1 and box.at[H4, "second chances"] == 1
+    assert box.loc[[A1, A2, H4], "steal tries"].tolist() == [1, 1, 1]
+    assert box["third tries"].sum() == 0
 
     game = usage.read("MLB", "games").iloc[0]
     assert (game["away"], game["home"]) == ("AWY", "HOM")

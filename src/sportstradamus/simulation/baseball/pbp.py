@@ -109,10 +109,11 @@ FIRM_STATS = [
 # misses by more.
 MAX_MISS = 1
 # What the engine's rates are read off beside them: the times a runner was caught or picked
-# off and the chances he had to steal, and a pitcher's hits by kind.
+# off, his tries to steal (a steal or a time caught; those from second are the tries for
+# third) and the chances he had, and a pitcher's hits by kind.
 SPLIT_STATS = [
-    "caught", "second chances", "third chances", "singles allowed", "doubles allowed",
-    "triples allowed",
+    "caught", "steal tries", "third tries", "second chances", "third chances",
+    "singles allowed", "doubles allowed", "triples allowed",
 ]  # fmt: skip
 BOX_KEYS = ["game_id", "team", "player", "inning", "stand", "throws"]
 BOX_DTYPES = {
@@ -299,7 +300,7 @@ class _Game:
                 self.on[trip.runner] = trip.to
             if trip.credit:
                 credited[trip.credit] |= BASE_BITS[start]
-                ran[_RUNNING[trip.credit]] += 1
+                ran.update({_RUNNING[trip.credit]: 1, "steal tries": 1, "third tries": start == 2})
         rbi = play["result"].get("rbi", 0) if plate else 0
         if plate:
             batted = self.box[batting, batter, inning, *hands]
