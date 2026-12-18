@@ -37,6 +37,11 @@ from sportstradamus.simulation.weekly import at_end, book_weight_at_end, setting
 
 # Half-lives tried, in games: from a hot week to a skill, or a park, that holds for seasons.
 HALF_LIVES = (3.0, 6.0, 12.0, 25.0, 50.0, 100.0, 200.0, 400.0, 800.0)
+# Those tried of a starter's pitches and of a side's batting orders, which turn over in days:
+# a role changes, and yesterday's lineup says most of today's.
+RECENT_HALF_LIVES = (1.0, 1.5, 2.0, 3.0, 4.5, 6.0, 12.0, 25.0)
+# The settings read at them.
+_RECENT = ("pitches", "order")
 
 
 def fit_parks(parks: pd.DataFrame, since: pd.Timestamp) -> dict:
@@ -111,9 +116,9 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp) -> dict:
             )
         }
 
-    pulls = _settings(fits | best_half_lives(HALF_LIVES, at))
+    pulls = _settings(fits | best_half_lives(RECENT_HALF_LIVES, at))
     pulls["half_life"]["order"] = min(
-        HALF_LIVES, key=lambda half_life: order_error(history, since, half_life)
+        RECENT_HALF_LIVES, key=lambda half_life: order_error(history, since, half_life)
     )
     return pulls
 
@@ -144,8 +149,10 @@ def fitted_settings(rates: dict, plays: dict) -> pd.DataFrame:
         rates: The table's ``league`` rates.
         plays: Its ``plays`` tables.
     """
+    half_lives = rates["half_life"]
     chosen = {
-        "half_life": rates["half_life"],
+        "half_life": {name: games for name, games in half_lives.items() if name not in _RECENT},
+        "recent_half_life": {name: half_lives[name] for name in _RECENT},
         "prior": rates["prior"],
         "home_edge": {"": rates["home_edge"]},
         "book_weight": {"": rates["book_weight"]},
@@ -154,6 +161,7 @@ def fitted_settings(rates: dict, plays: dict) -> pd.DataFrame:
     }
     ran_out = {
         "half_life": lambda games: games in (min(HALF_LIVES), max(HALF_LIVES)),
+        "recent_half_life": lambda games: games in (RECENT_HALF_LIVES[0], RECENT_HALF_LIVES[-1]),
         "prior": lambda prior: at_end(prior, PRIOR_RANGE),
         "book_weight": book_weight_at_end,
         "load": lambda load: at_end(load - LOADS[0], (0, LOADS[1] - LOADS[0])),

@@ -108,10 +108,11 @@ def test_refit_writes_the_table_a_run_loads(store):
     rates = loaded.rates
     assert rates["home_edge"] == 0.02 and np.isfinite(rates["margin_spread"])
     assert set(rates["park"]["home_run"]) == {"EAS", "WES"}
-    assert rates["half_life"]["order"] in priors.HALF_LIVES
+    assert rates["half_life"]["order"] in priors.RECENT_HALF_LIVES
     assert loaded.tables.loads.shape == (pl.STREAMS,)
     assert set(pd.read_parquet(weekly.SIM_FITS_PATH)["setting"]) == {
-        "half_life", "prior", "home_edge", "book_weight", "margin_spread", "load",
+        "half_life", "recent_half_life", "prior", "home_edge", "book_weight", "margin_spread",
+        "load",
     }  # fmt: skip
     game = Game("MLB", LAST.game_id, LAST.date, 2026, "EAS", "WES", start=START)
     # The report keeps a name as the captures do.
@@ -311,7 +312,7 @@ def test_a_listed_walk_replays_each_game_on_the_orders_a_run_before_it_could_pro
     frames = walk.walk(LAST.date, LAST.date, LOG, listed=True)
 
     ((game_id, half_life, orders),) = asked
-    assert game_id == LAST.game_id and half_life in priors.HALF_LIVES and orders > 1
+    assert game_id == LAST.game_id and half_life in priors.RECENT_HALF_LIVES and orders > 1
     (line,) = frames["posted"].to_dict("records")
     assert 0 < line["P"] < 1
 
