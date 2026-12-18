@@ -317,7 +317,7 @@ def test_a_refit_is_due_without_a_table_and_each_week_that_brought_games(store):
     assert "layout" in league.due(store.stat_data, monday)
 
 
-def test_a_games_closing_totals_are_each_books_last_quote_before_its_tip(store):
+def test_a_games_closing_totals_are_each_books_last_quote_before_its_tip(store, monkeypatch):
     games = games_of(HISTORY.teams, "NBA")
 
     lines = league.closing_lines(HISTORY, store.starts)
@@ -335,6 +335,10 @@ def test_a_games_closing_totals_are_each_books_last_quote_before_its_tip(store):
     assert untimed.at[game_id(0), "home"] == BOOKS["HOM"]
     # No book quotes a WNBA team at the home team's 114 before a game.
     assert league.closing_lines(replace(HISTORY, league="WNBA"), store.starts).empty
+    # Nor is a line read from before the day a league's archived ones are sound.
+    monkeypatch.setitem(league.LINED_SINCE, "NBA", game_date(2))
+    sound = league.closing_lines(HISTORY, store.starts)
+    assert sound.index.tolist() == [game.game_id for game in games[2:]]
 
 
 def test_a_report_takes_the_gamelogs_team_codes_and_player_ids():

@@ -62,6 +62,11 @@ MAX_OWN_MISS = {"NBA": 8.0, "WNBA": 6.0}
 # far outside, and the rows of March and April 2026 the archive holds scaled by 1.44 start
 # at 138. The WNBA's of 2026 ran from 66 to 108.
 TEAM_TOTAL_BAND = {"NBA": (85.0, 137.0), "WNBA": (58.0, 112.0)}
+# The first day a league's archived game lines are read from, where its older ones are not
+# sound. The WNBA's rows of 2022 put a team's total on the other side about as often as not:
+# their spreads miss a game's margin by 11.4 points on average, where calling every game level
+# misses by 11.3 and the spreads of 2023 by 8.7.
+LINED_SINCE = {"WNBA": pd.Timestamp("2023-01-01")}
 # Report statuses that leave a player's game open; any other listed status sits him.
 GAME_TIME_STATUSES = ("Day-To-Day",)
 # The statuses the injury report captures have held. One new to them sits its player too,
@@ -274,9 +279,10 @@ def tips(history: History) -> pd.Series:
 
 
 def closing_lines(history: History, starts: pd.Series) -> pd.DataFrame:
-    """``past.closing_lines`` of the stored games, at their ``tips``."""
+    """``past.closing_lines`` of the stored games since ``LINED_SINCE``, at their ``tips``."""
     code = history.league
-    games = games_of(history.teams, code)
+    sound = history.teams["game_date"] >= LINED_SINCE.get(code, pd.Timestamp.min)
+    games = games_of(history.teams[sound], code)
     return past.closing_lines(Archive(), games, starts, TEAM_TOTAL_BAND[code])
 
 
