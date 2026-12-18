@@ -47,11 +47,14 @@ TABLE_LAYOUT = 6
 # What ``fit_pulls`` reads for the pregame draws: kept among the play tables the engine
 # compiles, not among the league's rates.
 DRAWN_TABLES = ("minutes_spread", "minutes_stretch", "minutes_cover", "pace_sd")
-# Years of games the half-lives, priors, spreads and home edge are read off.
-FIT_YEARS = 2
+# Years of games the half-lives, priors, spreads and home edge are read off. The WNBA plays
+# under a quarter of the NBA's games a year: on two years its half-lives changed from one
+# quarter's cut of the store to the next, and on four none moved.
+FIT_YEARS = {"NBA": 2, "WNBA": 4}
 # Latest games with a closing line the home edge and the book weight are fitted on; each
-# costs a pilot run.
-BOOK_FIT_GAMES = 400
+# costs a pilot run. Over five cuts of the store the WNBA's book weight ran from 0.70 to 0.92
+# on 400 games and from 0.82 to 0.88 on 800.
+BOOK_FIT_GAMES = {"NBA": 400, "WNBA": 800}
 # The weekday, Monday 0, a week's refit falls due: Monday, once the weekend's games are in.
 REFIT_WEEKDAY = 0
 # ``weekly.keep``'s bound on the pilots' miss of the book's closing totals, in points a game.
@@ -154,7 +157,7 @@ def refit(stat_data: Stats) -> None:
     start, code = perf_counter(), stat_data.league
     history = load_history(usage.read_box(code), stat_data.gamelog, code)
     log = stat_data.gamelog
-    since = pd.to_datetime(log["GAME_DATE"]).max() - pd.DateOffset(years=FIT_YEARS)
+    since = pd.to_datetime(log["GAME_DATE"]).max() - pd.DateOffset(years=FIT_YEARS[code])
     played = log.loc[pd.to_datetime(log["GAME_DATE"]) >= since, "GAME_ID"].unique()
     stored = np.isin(played, history.teams["game_id"]).mean()
     if stored < STORED_SHARE:
@@ -197,7 +200,7 @@ def fit_tables(
         (``weekly.fitted``, with the ``events`` read).
     """
     code, last = history.league, history.players["game_date"].max()
-    since = last - pd.DateOffset(years=FIT_YEARS)
+    since = last - pd.DateOffset(years=FIT_YEARS[code])
     held = history.teams["game_id"].unique()
     events, stints = (frame[frame["game_id"].isin(held)] for frame in (events, stints))
     rates = baselines(history)
@@ -222,7 +225,7 @@ def fit_tables(
     by_side = recent.groupby("home")["PTS"].mean()
     gap = float(np.log(by_side[True] / by_side[False]) / 2)
     lined = recent[recent["game_id"].isin(lines.index)]
-    games = games_of(lined, code)[-BOOK_FIT_GAMES:]
+    games = games_of(lined, code)[-BOOK_FIT_GAMES[code] :]
     pilots = (build_inputs(league, game, past_roster(history, game)) for game in games)
     scores = lined.pivot(index="game_id", columns="home", values="PTS")
     pilot_fits, own_miss, simulated = strength_fits(

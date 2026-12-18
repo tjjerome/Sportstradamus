@@ -132,7 +132,7 @@ def store(tmp_path, monkeypatch):
     monkeypatch.setattr(
         past, "listed_statuses", lambda code, at: report(reports.get(at, ELSEWHERE))
     )
-    monkeypatch.setattr(league, "BOOK_FIT_GAMES", 2)
+    monkeypatch.setattr(league, "BOOK_FIT_GAMES", dict.fromkeys(league.BOOK_FIT_GAMES, 2))
     monkeypatch.setattr(past, "CAPTURED_GAMES", 4)
     monkeypatch.setattr(anchor, "PILOT_SIMS", 100)
     # The made-up book stands some points off what the made-up league scores.
@@ -294,6 +294,9 @@ def test_the_wnbas_table_is_its_own_and_borrows_the_nbas_play_shares(store, monk
     monkeypatch.setattr(past, "CAPTURED_GAMES", GAMES + 1)
     # The made-up league scores as the NBA does.
     monkeypatch.setitem(league.TEAM_TOTAL_BAND, "WNBA", league.TEAM_TOTAL_BAND["NBA"])
+    monkeypatch.setitem(league.BOOK_FIT_GAMES, "WNBA", 1)
+    piloted = []
+    monkeypatch.setattr(anchor, "fit_edge", lambda pilots, gap: piloted.append(len(pilots)) or 0.02)
     wnba = SimpleNamespace(gamelog=LOG, season=2026, league="WNBA")
 
     with caplog.at_level("WARNING", logger="log"):
@@ -306,6 +309,25 @@ def test_the_wnbas_table_is_its_own_and_borrows_the_nbas_play_shares(store, monk
     assert "fitted" not in held_table("NBA")
     with pytest.raises(RefitRefused, match="the injury captures cover"):
         league.refit(store.stat_data)
+    # Its windows are its own too: the lined games it pilots, and the years they are of.
+    monkeypatch.setitem(league.BOOK_FIT_GAMES, "WNBA", GAMES)
+    monkeypatch.setitem(league.FIT_YEARS, "WNBA", 0)
+    monkeypatch.setitem(league.MAX_OWN_MISS, "WNBA", 60.0)
+    league.refit(wnba)
+    assert piloted == [1, 1]
+
+
+def test_a_refit_is_refused_while_the_store_lacks_the_games_of_the_leagues_own_years(
+    store, monkeypatch
+):
+    monkeypatch.setattr(usage, "read_box", lambda code: BOX[BOX["game_id"] == LAST.game_id])
+
+    for code, years in league.FIT_YEARS.items():
+        since = LAST.date - pd.DateOffset(years=years)
+        short = SimpleNamespace(gamelog=LOG, league=code)
+        asked = f"games since {since:%Y-%m-%d}, under 90%: .* --league {code}`"
+        with pytest.raises(RefitRefused, match=asked):
+            league.refit(short)
 
 
 def test_a_refit_is_due_without_a_table_and_each_week_that_brought_games(store):
