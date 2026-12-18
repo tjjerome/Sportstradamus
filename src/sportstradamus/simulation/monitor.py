@@ -21,7 +21,7 @@ from sportstradamus.helpers.archive import Archive, archive_market
 from sportstradamus.helpers.io import SIM_REPLAY_DIR, _atomic_write_parquet, read_parquet_safe
 from sportstradamus.simulation import report, validate
 from sportstradamus.simulation.failures import guarded
-from sportstradamus.simulation.inputs import Game, book_totals, line_quotes, margin_spread
+from sportstradamus.simulation.inputs import Game, book_totals, line_quotes, margin_of
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 
@@ -137,7 +137,7 @@ def _replay_game(
     past = report.WALKS[code].played(then, game, inputs.players)
     if past is None:
         return False
-    book = book_totals(quotes, game, at, module.TEAM_TOTAL_BAND, margin_spread(then.rates))
+    book = book_totals(quotes, game, at, module.TEAM_TOTAL_BAND, margin_of(then.rates))
     past = replace(past, book=book, offers=offers)
     frames = validate.replay(
         module.simulate, inputs, game, past, then.rates["book_weight"], markets=(), marks={}

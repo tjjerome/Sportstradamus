@@ -24,7 +24,13 @@ from sportstradamus.simulation import (
     validate,
 )
 from sportstradamus.simulation.draws import GameDraws
-from sportstradamus.simulation.inputs import Game, book_totals, listed_statuses, named_games
+from sportstradamus.simulation.inputs import (
+    Game,
+    Margin,
+    book_totals,
+    listed_statuses,
+    named_games,
+)
 
 GRID = (np.arange(200_000) + 0.5) / 200_000
 
@@ -436,6 +442,10 @@ def test_a_hockey_margin_is_the_one_the_moneyline_wins_at():
     spread = np.sqrt(6.0)
     assert norm.cdf((line[1] - line[0]) / spread) == pytest.approx(0.6)
     assert book_totals(totals, game, RUN, (0.5, 8.0)) is None
+    # A league whose margins spread half as wide again, its home side a quarter run under.
+    wide = book_totals(pd.concat([totals, chances]), game, RUN, (0.5, 8.0), Margin(1.5, -0.25))
+    assert wide.sum() == pytest.approx(6.0)
+    assert wide[1] - wide[0] == pytest.approx(1.5 * (line[1] - line[0]) - 0.25)
 
 
 @pytest.fixture

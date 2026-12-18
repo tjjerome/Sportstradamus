@@ -143,7 +143,7 @@ def usual_before(history: History, rates: dict) -> pd.Series:
 def fitted_settings(rates: dict, plays: dict) -> pd.DataFrame:
     """The settings a weekly table's fits chose (``weekly.settings``).
 
-    The home edge and the margin's spread are searched in no range.
+    The home edge and the margin's two numbers are searched in no range.
 
     Args:
         rates: The table's ``league`` rates.
@@ -157,6 +157,7 @@ def fitted_settings(rates: dict, plays: dict) -> pd.DataFrame:
         "home_edge": {"": rates["home_edge"]},
         "book_weight": {"": rates["book_weight"]},
         "margin_spread": {"": rates["margin_spread"]},
+        "margin_home": {"": rates["margin_home"]},
         "load": dict(zip(KINDS, np.asarray(plays["loads"], dtype=float), strict=True)),
     }
     ran_out = {

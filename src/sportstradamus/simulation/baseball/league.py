@@ -3,7 +3,7 @@
 ``load`` joins the play-by-play store (``usage``, brought up nightly by the fetch
 ``stats.pair_links`` makes) with the table ``refit`` writes each week: the league tables, the
 league's rates, the fitted half-lives and priors, each park's multiples, the home edge, the
-weight on the book's game line, how wide a margin spreads and each kind's load.
+weight on the book's game line, how a margin is read off the moneyline and each kind's load.
 """
 
 import json
@@ -39,13 +39,14 @@ from sportstradamus.simulation.baseball.priors import (
 )
 from sportstradamus.simulation.baseball.tables import compile_tables
 from sportstradamus.simulation.failures import RefitRefused
+from sportstradamus.simulation.inputs import Margin
 from sportstradamus.simulation.run import pilot_fits, piloted
 from sportstradamus.stats.base import Stats
 
 TABLE_PATH = LEAGUES_DIR / "mlb" / "sim_tables.json"
 # The table's shape; bumped when new code needs a refit before it reads one as meant.
 TABLE_LAYOUT = 1
-# Years of games the half-lives, priors, parks, home edge and margin spread are read off.
+# Years of games the half-lives, priors, parks, home edge and margin are read off.
 FIT_YEARS = 2
 # Latest games with a closing line the pilots are run of, two regular seasons: the home edge,
 # the book weight and the loads are read off them. A game of nine runs says little of a side.
@@ -143,7 +144,8 @@ def refit(stat_data: Stats) -> None:
     click.echo(
         f"[MLB] simulation tables: {fitted['events']:,} events, through {fitted['through']}; "
         f"home edge {rates['home_edge']:.3f}; book weight {rates['book_weight']:.2f}; "
-        f"margin spread {rates['margin_spread']:.2f}; loads {np.round(table['plays']['loads'], 2)}; "
+        f"margin spread {rates['margin_spread']:.2f}, {rates['margin_home']:+.2f} at home; "
+        f"loads {np.round(table['plays']['loads'], 2)}; "
         f"fitted in {perf_counter() - start:.0f} s"
     )
 
@@ -185,8 +187,9 @@ def fit_tables(events: pd.DataFrame, history: History, lines: pd.DataFrame) -> d
     gap = float(np.log(by_side[True] / by_side[False]) / 2)
     lined = recent[recent["game_id"].isin(lines.index)]
     scores = lined.pivot(index="game_id", columns="home", values="score")
-    rates["margin_spread"] = margin_spread(lines, scores)
-    lines = spread_lines(lines, rates["margin_spread"])
+    margin = fit_margin(lines, scores)
+    rates |= {"margin_spread": margin.spread, "margin_home": margin.home}
+    lines = spread_lines(lines, margin)
     games = games_of(lined)[-BOOK_FIT_GAMES:]
     ids = [game.game_id for game in games]
     reads = PilotReads()
@@ -217,32 +220,33 @@ def fit_tables(events: pd.DataFrame, history: History, lines: pd.DataFrame) -> d
 
 
 def closing_lines(history: History) -> pd.DataFrame:
-    """``past.closing_lines`` of the stored games, a margin spread as a count's is (1).
+    """``past.closing_lines`` of the stored games, each margin read as a count's is.
 
-    ``spread_lines`` then spreads each as wide as the league's margins run.
+    ``spread_lines`` then reads each as the league's margins run.
     """
     return past.closing_lines(
         Archive(), games_of(history.teams), history.games["start"], TEAM_TOTAL_BAND
     )
 
 
-def margin_spread(lines: pd.DataFrame, scores: pd.DataFrame) -> float:
-    """How many square roots of a game's total its margin spreads by (``inputs.margin_spread``).
+def fit_margin(lines: pd.DataFrame, scores: pd.DataFrame) -> Margin:
+    """How the league's margins run beside those its moneylines imply (``inputs.Margin``).
 
-    The spread is the one at which the margins the moneyline implies run as wide as those
-    played: the slope of the played on the implied at a spread of 1.
+    The line of the margins played on those implied at a count's spread: its slope is how
+    much wider runs spread, coming in bunches, and its height the home side's margin in an
+    even game, under 0 because a home side ahead does not bat in the ninth.
 
     Args:
         lines: ``closing_lines``.
         scores: By ``game_id``, the runs scored, the away side's column first.
     """
     implied = (lines["home"] - lines["away"]).reindex(scores.index)
-    margin = scores[True] - scores[False]
-    return float((implied * margin).sum() / (implied**2).sum())
+    spread, home = np.polyfit(implied, scores[True] - scores[False], 1)
+    return Margin(float(spread), float(home))
 
 
-def spread_lines(lines: pd.DataFrame, spread: float) -> pd.DataFrame:
-    """``closing_lines`` with each game's margin ``spread`` times as wide."""
-    half = spread * (lines["home"] - lines["away"]) / 2
+def spread_lines(lines: pd.DataFrame, margin: Margin) -> pd.DataFrame:
+    """``closing_lines`` with each game's margin read as ``margin`` has the league's."""
+    half = (margin.home + margin.spread * (lines["home"] - lines["away"])) / 2
     middle = (lines["home"] + lines["away"]) / 2
     return lines.assign(away=middle - half, home=middle + half)

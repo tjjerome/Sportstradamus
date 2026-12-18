@@ -11,7 +11,7 @@ from sportstradamus.game_lines import game_results
 from sportstradamus.helpers import key_rng
 from sportstradamus.simulation import anchor, store
 from sportstradamus.simulation.draws import GameDraws, chance_over, market_values, stat_weights
-from sportstradamus.simulation.inputs import Game, book_totals, margin_spread
+from sportstradamus.simulation.inputs import Game, book_totals, margin_of
 from sportstradamus.simulation.store import Stored
 from sportstradamus.spiderLogger import logger
 
@@ -172,7 +172,7 @@ def read_game(
         The simulated games, None where none are stored and none may be simulated; and the
         simulation to keep where the game was simulated afresh.
     """
-    book = book_totals(quotes, game, at, module.TEAM_TOTAL_BAND, margin_spread(league.rates))
+    book = book_totals(quotes, game, at, module.TEAM_TOTAL_BAND, margin_of(league.rates))
     weight = league.rates["book_weight"]
     fingerprint = store.fingerprint(inputs)
     held = None

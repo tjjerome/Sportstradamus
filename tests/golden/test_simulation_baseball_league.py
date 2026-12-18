@@ -106,13 +106,16 @@ def test_refit_writes_the_table_a_run_loads(store):
     assert table["fitted"]["through"] == f"{LAST.date:%Y-%m-%d}"
     assert table["fitted"]["events"] == len(EVENTS)
     rates = loaded.rates
-    assert rates["home_edge"] == 0.02 and np.isfinite(rates["margin_spread"])
+    assert (
+        rates["home_edge"] == 0.02
+        and np.isfinite([rates["margin_spread"], rates["margin_home"]]).all()
+    )
     assert set(rates["park"]["home_run"]) == {"EAS", "WES"}
     assert rates["half_life"]["order"] in priors.RECENT_HALF_LIVES
     assert loaded.tables.loads.shape == (pl.STREAMS,)
     assert set(pd.read_parquet(weekly.SIM_FITS_PATH)["setting"]) == {
         "half_life", "recent_half_life", "prior", "home_edge", "book_weight", "margin_spread",
-        "load",
+        "margin_home", "load",
     }  # fmt: skip
     game = Game("MLB", LAST.game_id, LAST.date, 2026, "EAS", "WES", start=START)
     # The report keeps a name as the captures do.

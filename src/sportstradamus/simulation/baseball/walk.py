@@ -20,7 +20,7 @@ from sportstradamus.simulation.baseball.league import (
     stored_history,
 )
 from sportstradamus.simulation.baseball.lineups import past_cards, projected_cards
-from sportstradamus.simulation.inputs import Game
+from sportstradamus.simulation.inputs import Game, margin_of
 from sportstradamus.training.markets import ALL_MARKETS
 
 # The first day of the seasons a validation scores unless told otherwise: 2025 and 2026, the
@@ -87,7 +87,7 @@ def walk(
     for season in seasons:
         table = fit_tables(events, _before(history, season), quoted)
         league = as_league(history, table)
-        lines = spread_lines(quoted, league.rates["margin_spread"])
+        lines = spread_lines(quoted, margin_of(league.rates))
         games = games_of(history.teams[scored & (history.teams["season"] == season)])
         for game in tqdm(games, desc=f"MLB {season}", unit="game"):
             cards = past_cards(league.history, game)
