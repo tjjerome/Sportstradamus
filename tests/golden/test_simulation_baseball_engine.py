@@ -205,6 +205,14 @@ def test_a_batter_hits_and_a_pitcher_pitches_as_his_games_before_had_him(inputs,
         for each in struck_out
     ]
     assert 1.1 < rate[0] / rate[1] < 1.6
+    # His rates are his starts' alone: an outing in relief before the game moves nothing.
+    pitchers = LEAGUE.history.pitchers
+    relief = pitchers[pitchers["player id"] == player_id("WES", ACE)].iloc[[0]]
+    relief = relief.assign(started=False, **{"walks allowed": 400.0})
+    told = replace(LEAGUE, history=replace(LEAGUE.history, pitchers=pd.concat([relief, pitchers])))
+    assert np.array_equal(
+        build_inputs(told, ace, cards).matchup, build_inputs(LEAGUE, ace, cards).matchup
+    )
 
 
 def test_a_starter_with_a_longer_leash_goes_deeper(inputs, draws):

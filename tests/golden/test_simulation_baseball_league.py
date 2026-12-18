@@ -129,6 +129,14 @@ def test_refit_writes_the_table_a_run_loads(store):
     assert rates["postseason_leash"] == pytest.approx(
         starts.loc[october, "pitches thrown"].sum() / usual.to_numpy()[october].sum()
     )
+    # A starter is read beside the league's starters, whom its relievers do not pitch like
+    # (what was due of each is scaled by its park in the table, and not here).
+    struck_out, everyone = (
+        rows["pitcher strikeouts"].sum() / rows["strikeouts due"].sum()
+        for rows in (starts, HISTORY.pitchers)
+    )
+    assert rates["rate"]["strikeout_allowed"] == pytest.approx(struck_out, rel=0.005)
+    assert abs(struck_out - everyone) > 0.01
     assert set(rates["park"]["home_run"]) == {"EAS", "WES"}
     assert rates["half_life"]["order"] in priors.RECENT_HALF_LIVES
     assert loaded.tables.loads.shape == (pl.STREAMS,)

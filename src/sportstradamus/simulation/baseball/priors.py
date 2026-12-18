@@ -96,14 +96,14 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp) -> dict:
         ``half_life`` of a side's ``order`` (``lineups.projected``).
     """
     fits = {}
+    starts = history.pitchers[history.pitchers["started"]]
     for frame, entity, rates in (
         (history.players, "player id", BATTER_RATES),
-        (history.pitchers, "player id", PITCHER_RATES),
+        (starts, "player id", PITCHER_RATES),
         (history.pens, "team", PEN_RATES),
         (history.teams, "team", TEAM_RATES),
     ):
         fits |= roles.league_fits(frame, entity, rates, league["rate"], since, HALF_LIVES)
-    starts = history.pitchers[history.pitchers["started"]]
     later = starts["game_date"] >= since
     thrown = starts.loc[later, "pitches thrown"]
 

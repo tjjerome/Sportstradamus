@@ -115,7 +115,9 @@ def build_inputs(league: League, game: Game, cards: tuple[Card, Card]) -> Baseba
     batted = batters[list(KINDS)].to_numpy()
     batted[spare] = [rates["bench"][kind] for kind in KINDS]
     starters = [card.starter for card in cards]
-    pitched = _before(history.pitchers, game, "player id", starters)
+    # A starter's rates and his pitches are his starts': he pitches otherwise in relief.
+    started = history.pitchers[history.pitchers["started"]]
+    pitched = _before(started, game, "player id", starters)
     pens = _before(history.pens, game, "team", sides)
     staffs = (
         (_multipliers(pitched, starters, PITCHER_RATES, rates), _starters_left(history, rates, starters)),
@@ -242,8 +244,7 @@ def _pens_left(pens: pd.DataFrame, sides: tuple[str, str], rates: dict) -> np.nd
 
 def _usual_pitches(pitched: pd.DataFrame, starters: list[int], rates: dict) -> np.ndarray:
     """The pitches each starter throws of a start; a first start reads as the league's do."""
-    starts = pitched[pitched["started"]]
-    sums = decayed_sums(starts, "player id", rates["half_life"]["pitches"])
+    sums = decayed_sums(pitched, "player id", rates["half_life"]["pitches"])
     sums = sums.reindex(starters).fillna(0.0)
     usual = shrunk(
         sums["pitches thrown"], sums["games"], rates["new_pitches"], rates["prior"]["pitches"]

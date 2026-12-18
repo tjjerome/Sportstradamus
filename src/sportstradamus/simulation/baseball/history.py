@@ -38,7 +38,7 @@ BATTER_RATES: roles.Rates = {kind: (BATTED[kind], DUE[kind], False) for kind in 
     "steal_try": ("steal tries", "steal tries due", False),
     "steal": ("stolen bases", "steal tries", True),
 }
-# The same of a pitcher, and of a team's relievers taken as one.
+# The same of a starting pitcher, off his starts, and of a team's relievers taken as one.
 PITCHER_RATES: roles.Rates = {
     f"{kind}_allowed": (ALLOWED[kind], DUE[kind], False) for kind in KINDS
 }
@@ -325,22 +325,23 @@ def baselines(history: History) -> dict:
     Returns:
         ``rate``: by rate name, the league's count a try. A kind's is near 1, its tries being
         what the league gave the same hands over every stored game; it is the league's level
-        over the games of ``history``. ``bench``: by kind, a substitute's rate beside the
+        over the games of ``history``. A pitcher's is the league's starters': they walk fewer
+        than its relievers and are hit harder. ``bench``: by kind, a substitute's rate beside the
         league's. ``pitches``: a starter's mean pitches of a start, and ``new_pitches``
         those of a pitcher's first start a season or more into the store. ``earned``: the
         share of the runs charged to a starter that are earned.
     """
     rate = {}
+    starts = history.pitchers[history.pitchers["started"]]
     for frame, rates in (
         (history.players, BATTER_RATES),
-        (history.pitchers, PITCHER_RATES),
+        (starts, PITCHER_RATES),
         (history.pens, PEN_RATES),
         (history.teams, TEAM_RATES),
     ):
         for name, (events, tries, _) in rates.items():
             rate[name] = frame[events].sum() / frame[tries].sum()
     substitutes = history.players[~history.players["started"].astype(bool)]
-    starts = history.pitchers[history.pitchers["started"]]
     # The store's first season opens with every pitcher's first start in it; a store that
     # short reads a new starter as it reads any.
     first = ~starts.duplicated("player id") & (starts["season"] > starts["season"].min())
