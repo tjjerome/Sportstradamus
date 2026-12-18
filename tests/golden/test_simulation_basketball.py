@@ -508,6 +508,35 @@ def test_a_game_that_misses_a_stat_by_two_is_refused():
     )
 
 
+def test_a_player_the_feed_has_since_renamed_is_found_by_the_name_her_old_games_keep():
+    """The feed and the gamelog now spell Jokic "Jokic-Novak" everywhere but in this game's
+    text, which still credits "Jokic" with his assist.
+    """
+    payload, renamed = feed_payload(), feed_gamelog()
+    for action in payload["game"]["actions"]:
+        if action["personId"] == JOKIC:
+            action["playerName"] = "Jokić-Novak"
+    renamed.loc[renamed["PLAYER_ID"] == JOKIC, "PLAYER_NAME"] = "Nikola Jokic-Novak"
+
+    assert _refusal(payload, renamed) is None
+
+
+def test_a_teammate_the_gamelog_lacks_is_found_by_the_feeds_spelling_with_an_initial():
+    """The WNBA's gamelog lacks some players altogether. The text tells such a one from a
+    teammate of her last name by an initial, as the feed's own ``playerNameI`` spells her.
+    """
+    payload, unlisted = feed_payload(), feed_gamelog()
+    for action in payload["game"]["actions"]:
+        action["description"] = action["description"].replace("(Murray 1 AST)", "(J. Murray 1 AST)")
+    unlisted = unlisted[unlisted["PLAYER_ID"] != MURRAY]
+
+    assert _refusal(payload, unlisted) is None
+    events, _ = pbp.parse(
+        payload, unlisted[unlisted["GAME_ID"] == FEED_GAME], pbp.team_names(unlisted), "NBA"
+    )
+    assert (events["second"] == MURRAY).sum() == 1
+
+
 def test_a_wnba_game_is_stored_by_its_own_quarters_under_the_gamelogs_code(leagues):
     """A WNBA quarter is ten minutes, and its feed's PHO is the gamelog's PHX."""
     log = feed_log_rows(WNBA_GAME, "2026-09-01", {COPPER: {}})

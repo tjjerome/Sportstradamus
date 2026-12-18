@@ -134,7 +134,10 @@ def parse(
     A name in the text is looked for among the team's players, in turn: those with an action
     in the game, by the feed's own spelling of them, which alone tells "Jackson Jr." from a
     teammate "Jackson"; those of ``played``; those of ``names``. The first that holds exactly
-    one fit names him.
+    one fit names him. A name that fits nobody is looked for twice more: among those with an
+    action by the feed's spelling with an initial ("A. Smith"), which names a teammate of the
+    same last name the gamelog lacks; then among those of ``played`` with a hyphenated last
+    name, by its first part.
 
     A rebound is offensive where the last attempt (a shot, a free throw or a heave) was the
     rebounder's own team's. The running counts in a rebound's text are no guide: the feed
@@ -176,11 +179,21 @@ def parse(
     # a coach's technical his.
     player = feed["personId"].where(feed["teamTricode"] != "", 0)
 
-    spelled = of_team[of_team["playerName"] != ""]
-    spelled = spelled["personId"].groupby(
-        [spelled["teamTricode"], spelled["playerName"].map(_folded)]
+    acted = of_team[of_team["playerName"] != ""]
+    spelled, initialled = (
+        acted["personId"]
+        .groupby([acted["teamTricode"], acted[spelling].map(_folded)])
+        .agg(set)
+        .to_dict()
+        for spelling in ("playerName", "playerNameI")
     )
-    spelled, dressed = spelled.agg(set).to_dict(), team_names(played)
+    dressed = team_names(played)
+    # The feed rewrites a player's name everywhere but in the text of her old games, which
+    # keeps "Laney" of the player it now spells "Laney-Hamilton".
+    renamed = {
+        team: {player: name.partition("-")[0] for player, name in of.items() if "-" in name}
+        for team, of in dressed.items()
+    }
 
     def named(team: str, name: str) -> int:
         fits = spelled.get((team, name), ())
@@ -188,6 +201,9 @@ def parse(
             if len(fits) == 1:
                 break
             fits = fitting(name, known.get(team, {}))
+        # Only a name that fits nobody is looked for further, so no game these leave whole
+        # is read any differently for them.
+        fits = fits or initialled.get((team, name), ()) or fitting(name, renamed.get(team, {}))
         return next(iter(fits)) if len(fits) == 1 else UNRESOLVED
 
     shot, free_throw = kind == SHOT, kind == FREE_THROW
