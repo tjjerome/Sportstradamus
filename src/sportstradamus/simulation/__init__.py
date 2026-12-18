@@ -48,6 +48,7 @@ from sportstradamus.helpers.io import (
     read_parquet_safe,
 )
 from sportstradamus.simulation import game_lines, snapshot, store
+from sportstradamus.simulation.baseball import live as baseball
 from sportstradamus.simulation.basketball import live as basketball
 from sportstradamus.simulation.failures import guarded
 from sportstradamus.simulation.football import live as football
@@ -70,7 +71,7 @@ COLS: list[str] = ["Sim Prob", "Sim Mean"]
 # played outdoors whether the weather history holds each) and ``KNOWN_STATUSES`` (the injury
 # report statuses it has been seen to read); a loaded league holds its
 # ``rates["book_weight"]``.
-LEAGUES = {"NFL": football, "NBA": basketball, "NHL": hockey}
+LEAGUES = {"NFL": football, "NBA": basketball, "NHL": hockey, "MLB": baseball}
 # Seconds of full simulation one scoring run may spend, both platforms' calls together. The
 # overnight pre-warm leaves a run only what the day's news changed; this caps a day when
 # everything changed at once.

@@ -43,8 +43,16 @@ STICKS = (
     r"  ____// \\____  ",
     r" (____) = (____) ",
 )
+# A ball inside the diamond: MLB's.
+DIAMOND = (
+    r"       /\        ",
+    r"      /  \       ",
+    r"     < () >      ",
+    r"      \  /       ",
+    r"       \/        ",
+)
 # Each simulated league's art: rows of one width, so the text beside them lines up.
-ART = {"NFL": FIELD_GOAL, "NBA": HOOP, "NHL": STICKS}
+ART = {"NFL": FIELD_GOAL, "NBA": HOOP, "NHL": STICKS, "MLB": DIAMOND}
 # A histogram's bars, lowest first.
 BLOCKS = " ▁▂▃▄▅▆▇█"
 # The most bars a histogram is drawn with.

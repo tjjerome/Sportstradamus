@@ -16,7 +16,7 @@ from sportstradamus import simulation
 from sportstradamus.helpers import Archive
 from sportstradamus.simulation import anchor, render, report, store
 from sportstradamus.simulation.draws import GameDraws, stat_weights
-from sportstradamus.simulation.inputs import Game, book_totals, line_quotes
+from sportstradamus.simulation.inputs import Game, book_totals, line_quotes, margin_spread
 from sportstradamus.simulation.run import (
     N_SIMS,
     SEED,
@@ -40,6 +40,14 @@ HEADLINES = {
     },
     "NBA": {"MIN": 5, "PTS": 5, "REB": 4, "AST": 4, "FG3M": 3},
     "NHL": {"goals": 4, "shots": 5, "points": 4, "hits": 3, "blocked": 3, "saves": 1},
+    "MLB": {
+        "hits": 4,
+        "total bases": 4,
+        "home runs": 3,
+        "runs": 3,
+        "pitcher strikeouts": 1,
+        "pitching outs": 1,
+    },
 }
 # A slate lists this many leaders of each headline market.
 SLATE_LEADERS = 5
@@ -123,7 +131,8 @@ def game_report(
     moment, loaded = _as_of(module, stats, game.date, at)
     inputs = module.inputs(loaded, game, moment)
     quotes = line_quotes(Archive(), league, {game.date})
-    book = None if no_book else book_totals(quotes, game, moment, module.TEAM_TOTAL_BAND)
+    spread = margin_spread(loaded.rates)
+    book = None if no_book else book_totals(quotes, game, moment, module.TEAM_TOTAL_BAND, spread)
     weight = loaded.rates["book_weight"]
     if read_stored:
         simulated, source = _stored(game, inputs, book, weight)
@@ -234,7 +243,9 @@ def slate_report(league: str, day: datetime | None, at: datetime | None) -> None
         kept = store.read(game)
         inputs = module.inputs(loaded, game, moment)
         simulated, fresh = read_game(module, loaded, game, inputs, moment, quotes, kept, True)
-        book = book_totals(quotes, game, moment, module.TEAM_TOTAL_BAND)
+        book = book_totals(
+            quotes, game, moment, module.TEAM_TOTAL_BAND, margin_spread(loaded.rates)
+        )
         read = "afresh" if fresh is not None else f"stored {kept.simulated_at:%m-%d %H:%M}"
         rows.append(_slate_row(game, simulated, book, read))
         leaders += _leaders(simulated, HEADLINES[league])
