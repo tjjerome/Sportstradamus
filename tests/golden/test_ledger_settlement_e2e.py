@@ -827,3 +827,51 @@ def test_committed_sleeper_flex_settles_the_locked_tier_on_one_miss():
     assert result["misses"] == 1
     assert result["payout"] == Decimal("21")
     assert result["pnl"] == Decimal("11")
+
+
+def test_nightly_settles_board_team_codes_against_league_logs(monkeypatch, tmp_path):
+    _redirect(monkeypatch, tmp_path)
+    stats = {"NBA": _StubStats(_GAMELOG.replace({"BOS": "LAC", "LAL": "SAS"}))}
+    legs = [
+        _leg("Player A", "PTS", 20.5, "Over", "LA/SA"),
+        _leg("Player C", "AST", 7.5, "Over", "LA/SA"),
+    ]
+    _ledger_store.append_entries(DATE, [_record("aliases", legs)])
+    assert nightly._resolve_ledger(stats, history_only=False) == 1
+    row = _ledger_bankroll.read_settled_entries(DATE)[0]
+    assert row["pushes"] == row["misses"] == 0
+
+
+def test_nightly_waits_for_missing_stats_without_blocking_other_entries(monkeypatch, tmp_path):
+    _redirect(monkeypatch, tmp_path)
+    log = _GAMELOG.copy()
+    log.loc[0, "PTS"] = float("nan")
+    stats = {"NBA": _StubStats(log)}
+    other = _leg("Player C", "AST", 7.5, "Over", "BOS/LAL")
+    records = []
+    for name, player, stat, line, side in [
+        ("over", "Player A", "PTS", 20.5, "Over"),
+        ("under", "Player A", "PTS", 20.5, "Under"),
+        ("absent-stat", "Player A", "REB", 5.5, "Over"),
+        ("push", "Player B", "PTS", 10, "Over"),
+        ("void", "Inactive", "PTS", 10, "Over"),
+    ]:
+        legs = [_leg(player, stat, line, side, "BOS/LAL"), other]
+        rec = _record(name, legs, pair_modifier=1.0)
+        rec.update(policy_version="recheck_v1", payout_tiers=[3.0])
+        records.append(rec)
+    _ledger_store.append_entries(DATE, records)
+
+    assert nightly._resolve_ledger(stats, history_only=False) == 2
+    first = _ledger_bankroll.read_settled_entries(DATE)
+    assert {r["id"]: r["pushes"] for r in first} == {"push": 1, "void": 1}
+
+    stats["NBA"].gamelog = _GAMELOG.assign(REB=[5, 6, 7, 8])
+    assert nightly._resolve_ledger(stats, history_only=False) == 3
+    final = _ledger_bankroll.read_settled_entries(DATE)
+    assert {r["id"]: r["misses"] for r in final if not r["pushes"]} == {
+        "over": 0,
+        "under": 1,
+        "absent-stat": 1,
+    }
+    assert nightly._resolve_ledger(stats, history_only=False) == 0

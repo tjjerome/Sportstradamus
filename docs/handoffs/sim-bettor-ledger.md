@@ -780,6 +780,11 @@ uses the earlier Board timestamp for the same random draws as the replay.
 The five-minute rule applies to both fixtures' start-time observations
 at the actual time of the check.
 
+Nightly settlement matches Board team codes to league game logs. An absent
+player in a completed game voids the leg. If the stat column is missing or
+a participant's value is blank, the entry stays pending with its slots
+locked. Nightly retries it without regrading previously settled entries.
+
 Each processed publication's `committed` file records the policy, UTC check
 time, recheck count and revision, even on the first Board or a zero-entry pass.
 An older empty marker only establishes a v6 pass. A missing marker or a count

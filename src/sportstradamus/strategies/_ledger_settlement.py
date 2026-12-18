@@ -24,6 +24,7 @@ from sportstradamus import clv
 from sportstradamus.analysis import _gameday_rows_for, _resolve_leg
 from sportstradamus.helpers.archive import archive_market
 from sportstradamus.helpers.io import read_history
+from sportstradamus.helpers.text import team_code
 from sportstradamus.history_schema import PREDICTION_KEY
 from sportstradamus.prediction.entry_pricing import settled_multiplier
 from sportstradamus.prediction.payouts import (
@@ -96,6 +97,7 @@ def _build_game_rows_cache(entries: list[dict], stats: dict) -> dict[tuple, pd.D
             if stat_obj is None:
                 cache[key] = pd.DataFrame()
                 continue
+            game = "/".join(team_code(league, team) for team in game.split("/"))
             cache[key] = _gameday_rows_for(stat_obj.gamelog, stat_obj.log_strings, date, game)
     return cache
 
@@ -138,7 +140,8 @@ def resolve_distinct_legs(
     distinct-leg set is far smaller than the entry count, and this is the
     mechanism that keeps settlement cost flat as replicate/persona counts grow.
     Returns ``{distinct_leg_key(leg): outcome}`` where outcome is 0 (hit), 1
-    (miss), or None (push) per ``analysis._resolve_leg``.
+    (miss), or None (push) per ``analysis._resolve_leg``. A missing stat
+    for a participant leaves the key absent until a later nightly pass.
     """
     cache = (
         game_rows_cache if game_rows_cache is not None else _build_game_rows_cache(entries, stats)
@@ -150,6 +153,14 @@ def resolve_distinct_legs(
     for key, leg in distinct_legs.items():
         stat_obj = stats[leg["league"]]
         game_rows = cache[_game_rows_cache_key(leg)]
+        stat = leg["stat"]
+        if stat not in game_rows:
+            continue
+        # An absent player voids the leg. A blank box-score field can still arrive.
+        if game_rows[stat].hasnans:
+            players = game_rows[stat_obj.log_strings["player"]]
+            if game_rows.loc[players.isin(leg["player"].split(" + ")), stat].isna().any():
+                continue
         outcomes[key] = _resolve_leg(game_rows, stat_obj.log_strings, leg)
     return outcomes
 
@@ -258,12 +269,12 @@ def settle_entry(
     ``canonical_legs``), times its ``pair_modifier``. A ``policy_v1`` record
     pays the bare table tier.
 
-    Every leg here has already passed :func:`settleable_entries`'s
-    completeness gate (its game landed), so an outcome of ``None`` can only
-    mean a genuine push -- never "ungraded". A future reorder that calls this
-    on incomplete entries would silently misclassify ungraded legs as pushes.
+    A missing verdict defers settlement. A present verdict of ``None`` is
+    a push or void and changes the effective entry size.
     """
     legs = record["canonical_legs"]
+    if any(distinct_leg_key(leg) not in leg_outcomes for leg in legs):
+        return None
     outcomes = np.array([[_LEG_OUTCOME[leg_outcomes[distinct_leg_key(leg)]] for leg in legs]])
     misses = int((outcomes == LEG_LOSS).sum())
     pushes = int((outcomes == LEG_PUSH).sum())
