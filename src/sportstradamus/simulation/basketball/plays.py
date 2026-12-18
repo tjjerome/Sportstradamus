@@ -128,8 +128,7 @@ def _send_fives(box, court, owed, share, active, since, band, team, tier, never_
     five sent out are those their shares are owed most and each tracks his share of the
     game. From the last period on the margin's ``band`` eases the shares (-1 before it):
     toward the bench in a game out of reach, toward the starters in a close one, which an
-    overtime is. A player who has fouled out, or does not play, is never picked while five
-    others can be.
+    overtime is. The unlisted players fill any places left after absences and foul-outs.
     """
     n_players = len(share)
     for player in court.flat:
@@ -148,14 +147,22 @@ def _send_fives(box, court, owed, share, active, since, band, team, tier, never_
         owed[player] += due[player] * since
         out = not active[player] or (box[player, PF] >= limit and not never_out[player])
         ahead[player] = -np.inf if out else owed[player] + due[player] * SEGMENT
-    sent = np.zeros(n_players, dtype=np.bool_)
+    _fill_court(court, team, ahead, never_out)
+
+
+@njit
+def _fill_court(court, team, ahead, never_out):
+    sent = np.zeros(len(team), dtype=np.bool_)
     for side in range(2):
         for place in range(ON_COURT):
             best = -1
-            for player in range(n_players):
-                mine = team[player] == side and not sent[player]
-                if mine and (best < 0 or ahead[player] > ahead[best]):
-                    best = player
+            priority = -np.inf
+            for player in range(len(team)):
+                if team[player] == side and not sent[player] and ahead[player] > priority:
+                    best, priority = player, ahead[player]
+            # The unlisted slot represents several players and can fill more than one place.
+            if best < 0:
+                best = np.flatnonzero(never_out)[side]
             sent[best] = True
             court[side, place] = best
 

@@ -223,6 +223,19 @@ def test_a_player_who_sits_has_no_stats_and_his_minutes_go_mostly_to_the_bench(i
     assert np.abs(gained[HOME]).max() < 1.0
 
 
+def test_unlisted_players_fill_a_short_rotation_without_fielding_inactive_players(inputs):
+    chance = inputs.play_chance.copy()
+    chance[: TEAM_SIZE - pl.ON_COURT + 1] = 0.0
+    short = replace(inputs, play_chance=chance, promoted_chance=chance)
+
+    games = simulate(short, N_SIMS, np.random.default_rng(7))
+
+    assert not games.box[:, chance == 0].any()
+    assert not games.played[:, chance == 0].any()
+    assert np.array_equal(_teams(games.box, pl.SEC)[:, 0], _teams(games.box, pl.SEC)[:, 1])
+    assert np.array_equal(_teams(games.box, pl.PTS), games.score)
+
+
 def test_a_player_at_the_foul_limit_leaves_the_game(inputs):
     # The away star draws nearly every away foul while he is on the court.
     foul = np.where(np.arange(2 * TEAM_SIZE) == STAR, 1000.0, 1.0)
