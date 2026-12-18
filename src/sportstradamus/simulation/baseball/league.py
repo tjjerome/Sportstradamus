@@ -32,6 +32,7 @@ from sportstradamus.simulation.baseball.inputs import League, build_inputs
 from sportstradamus.simulation.baseball.lineups import past_cards
 from sportstradamus.simulation.baseball.pilots import PilotReads, fit_loads, loaded
 from sportstradamus.simulation.baseball.priors import (
+    fit_leash,
     fit_parks,
     fit_pulls,
     fitted_settings,
@@ -145,6 +146,7 @@ def refit(stat_data: Stats) -> None:
         f"[MLB] simulation tables: {fitted['events']:,} events, through {fitted['through']}; "
         f"home edge {rates['home_edge']:.3f}; book weight {rates['book_weight']:.2f}; "
         f"margin spread {rates['margin_spread']:.2f}, {rates['margin_home']:+.2f} at home; "
+        f"postseason leash {rates['postseason_leash']:.2f}; "
         f"loads {np.round(table['plays']['loads'], 2)}; "
         f"fitted in {perf_counter() - start:.0f} s"
     )
@@ -174,6 +176,7 @@ def fit_tables(events: pd.DataFrame, history: History, lines: pd.DataFrame) -> d
     }
     pulls = fit_pulls(history, rates, since)
     rates |= {name: parks[name] | pulls[name] for name in ("half_life", "prior")}
+    rates["postseason_leash"] = fit_leash(history, rates)
     # The pilots the edge and the loads are read off are run at none.
     rates["home_edge"] = 0.0
     plays = fit.fit(events) | {
@@ -208,8 +211,16 @@ def fit_tables(events: pd.DataFrame, history: History, lines: pd.DataFrame) -> d
     )
     books = lines.loc[ids, ["away", "home"]].to_numpy()
     plays["loads"] = fit_loads(reads, pilots, books, played)
+    # An even game already parts the sides, its home side batting in fewer ninths: the edge is
+    # what parts them as they scored from there.
+    even = sum(pilot.score.mean(axis=0) for pilot in pilots)
     pilot_rates, own_miss = pilot_fits(
-        loaded(reads, pilots, plays["loads"]), games, lines, scores, gap, None
+        loaded(reads, pilots, plays["loads"]),
+        games,
+        lines,
+        scores,
+        gap - float(np.log(even[1] / even[0]) / 2),
+        None,
     )
     rates |= pilot_rates
     return {

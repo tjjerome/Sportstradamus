@@ -133,17 +133,33 @@ def _usual(sums: pd.DataFrame, toward: float, prior: float) -> pd.Series:
 
 
 def usual_before(history: History, rates: dict) -> pd.Series:
-    """By game and starter's id, his usual pitches of a start going into it."""
+    """By game and starter's id, his usual pitches of a start going into it.
+
+    A postseason start's are the ``postseason_leash`` share of them.
+    """
     starts = history.pitchers[history.pitchers["started"]]
     sums = decayed_before(starts, "player id", rates["half_life"]["pitches"])
     usual = _usual(sums, rates["new_pitches"], rates["prior"]["pitches"])
+    usual = usual * np.where(starts["playoff"], rates["postseason_leash"], 1.0)
     return usual.set_axis(pd.MultiIndex.from_frame(starts[["game_id", "player id"]]))
+
+
+def fit_leash(history: History, rates: dict) -> float:
+    """The share of his usual pitches a starter throws of a postseason start.
+
+    A postseason's starts are few, so every one the store holds is read.
+    """
+    starts = history.pitchers[history.pitchers["started"]]
+    october = starts["playoff"].to_numpy()
+    usual = usual_before(history, rates | {"postseason_leash": 1.0}).to_numpy()
+    return float(starts.loc[october, "pitches thrown"].sum() / usual[october].sum())
 
 
 def fitted_settings(rates: dict, plays: dict) -> pd.DataFrame:
     """The settings a weekly table's fits chose (``weekly.settings``).
 
-    The home edge and the margin's two numbers are searched in no range.
+    The home edge, the margin's two numbers and the postseason's leash are searched in no
+    range.
 
     Args:
         rates: The table's ``league`` rates.
@@ -158,6 +174,7 @@ def fitted_settings(rates: dict, plays: dict) -> pd.DataFrame:
         "book_weight": {"": rates["book_weight"]},
         "margin_spread": {"": rates["margin_spread"]},
         "margin_home": {"": rates["margin_home"]},
+        "postseason_leash": {"": rates["postseason_leash"]},
         "load": dict(zip(KINDS, np.asarray(plays["loads"], dtype=float), strict=True)),
     }
     ran_out = {

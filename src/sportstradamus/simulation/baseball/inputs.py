@@ -81,9 +81,10 @@ class League:
         tables: The league tables.
         rates: The league's rates (``history.baselines``), what ``priors.fit_pulls`` read off
             its games (the ``half_life`` and ``prior`` of every rate, and each ``park``'s
-            multiples), ``left`` (the share of batters a left-hander pitches to) and
-            ``home_edge``: the strength shift a home team plays at, the away team at its
-            negative.
+            multiples), ``left`` (the share of batters a left-hander pitches to),
+            ``postseason_leash`` (the share of his usual pitches a starter throws of a
+            postseason start) and ``home_edge``: the strength shift a home team plays at, the
+            away team at its negative.
     """
 
     history: History
@@ -149,7 +150,8 @@ def build_inputs(league: League, game: Game, cards: tuple[Card, Card]) -> Baseba
         mound=np.array([row[starter] for starter in starters]),
         matchup=matchup,
         running=np.column_stack([batters["steal_try"].to_numpy() * allowed[1 - side], *safe]),
-        usual=_usual_pitches(pitched, starters, rates),
+        usual=_usual_pitches(pitched, starters, rates)
+        * (rates["postseason_leash"] if game.playoff else 1.0),
         strength=rates["home_edge"] * anchor.EDGE_BY_TEAM,
     )
 

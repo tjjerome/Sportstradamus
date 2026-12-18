@@ -67,7 +67,8 @@ def store(tmp_path, monkeypatch):
 
     Returns:
         ``stat_data`` (the ``Stats`` a refit reads), ``held`` (the store's frames), ``report``
-        (the injury report's rows) and ``lineups`` (the folder of the lineup captures).
+        (the injury report's rows), ``lineups`` (the folder of the lineup captures) and
+        ``edges`` (the pilots and the gap each home edge was fitted on).
     """
     (tmp_path / "mlb").mkdir()
     LOG.to_parquet(tmp_path / "mlb" / "gamelog.parquet")
@@ -87,10 +88,13 @@ def store(tmp_path, monkeypatch):
     # The made-up book stands some runs off what the made-up league scores, and four pilots
     # part home from away by no more than chance.
     monkeypatch.setattr(league, "MAX_OWN_MISS", 10.0)
-    monkeypatch.setattr(anchor, "fit_edge", lambda pilots, gap: 0.02)
+    edges = []
+    monkeypatch.setattr(anchor, "fit_edge", lambda pilots, gap: edges.append((pilots, gap)) or 0.02)
     monkeypatch.setattr(priors, "HALF_LIVES", (6.0, 50.0))
     stat_data = SimpleNamespace(gamelog=LOG)
-    return SimpleNamespace(stat_data=stat_data, held=held, report=report, lineups=tmp_path)
+    return SimpleNamespace(
+        stat_data=stat_data, held=held, report=report, lineups=tmp_path, edges=edges
+    )
 
 
 @pytest.mark.slow
@@ -110,12 +114,27 @@ def test_refit_writes_the_table_a_run_loads(store):
         rates["home_edge"] == 0.02
         and np.isfinite([rates["margin_spread"], rates["margin_home"]]).all()
     )
+    # The edge is asked to part the sides as they scored, from where the pilots of an even
+    # game leave them.
+    ((pilots, gap),) = store.edges
+    scored = HISTORY.teams.groupby("home")["score"].mean()
+    even = sum(pilot.score.mean(axis=0) for pilot in pilots)
+    assert even[0] != even[1]
+    assert gap == pytest.approx(np.log(scored[True] / scored[False] * even[0] / even[1]) / 2)
+    # Its one postseason game's starters, against the pitches usual to each going into it.
+    starts = HISTORY.pitchers[HISTORY.pitchers["started"]]
+    october = starts["playoff"].to_numpy()
+    usual = priors.usual_before(HISTORY, rates | {"postseason_leash": 1.0})
+    assert october.sum() == 2
+    assert rates["postseason_leash"] == pytest.approx(
+        starts.loc[october, "pitches thrown"].sum() / usual.to_numpy()[october].sum()
+    )
     assert set(rates["park"]["home_run"]) == {"EAS", "WES"}
     assert rates["half_life"]["order"] in priors.RECENT_HALF_LIVES
     assert loaded.tables.loads.shape == (pl.STREAMS,)
     assert set(pd.read_parquet(weekly.SIM_FITS_PATH)["setting"]) == {
         "half_life", "recent_half_life", "prior", "home_edge", "book_weight", "margin_spread",
-        "margin_home", "load",
+        "margin_home", "postseason_leash", "load",
     }  # fmt: skip
     game = Game("MLB", LAST.game_id, LAST.date, 2026, "EAS", "WES", start=START)
     # The report keeps a name as the captures do.

@@ -48,6 +48,7 @@ RATES = {
     "prior": dict.fromkeys(_NAMES, 2.0),
     "park": {kind: {} for kind in KINDS},
     "home_edge": 0.02,
+    "postseason_leash": 0.8,
 }
 # A strong side strikes out less and hits more, the long hits most.
 LOADS = np.array([-0.1, 0.2, 0.25, 0.6, 0.45, 0.7])
@@ -211,6 +212,9 @@ def test_a_starter_with_a_longer_leash_goes_deeper(inputs, draws):
     gained = (longer.box[:, inputs.mound] - draws.box[:, inputs.mound]).mean(axis=0)
     assert (gained[:, pl.PITCHES] > 8).all() and (gained[:, pl.PITCHES] < 17).all()
     assert (gained[:, pl.OUTS] > 1.5).all()
+    # A postseason start is on the shorter leash the postseason's starts were.
+    october = build_inputs(LEAGUE, replace(LAST, playoff=True), CARDS)
+    assert october.usual == pytest.approx(0.8 * inputs.usual)
 
 
 def test_a_side_sends_out_each_order_it_may_by_its_weight():
