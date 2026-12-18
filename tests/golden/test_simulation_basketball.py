@@ -377,6 +377,18 @@ def test_a_players_tier_is_his_part_of_a_game_whatever_its_length():
     assert nba["tier"].nunique() > 3
 
 
+def test_a_game_the_gamelog_lists_one_team_of_is_held_with_both():
+    """The WNBA's gamelog lacks Phoenix's rows of a hundred games the store holds whole: the
+    missing team's side of the game is the other's, turned round.
+    """
+    missing = (LOG["GAME_ID"] == game_id(0)) & (LOG["TEAM_ABBREVIATION"] == "AWY")
+
+    holed = load_history(BOX, LOG[~missing], "NBA")
+
+    pd.testing.assert_frame_equal(holed.teams, HISTORY.teams)
+    pd.testing.assert_frame_equal(holed.players, HISTORY.players)
+
+
 def test_a_game_reads_nothing_of_its_own_day_or_later():
     game = Game("NBA", game_id(12), game_date(12), 2026, "AWY", "HOM")
     roster = past_roster(HISTORY, game)

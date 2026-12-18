@@ -99,6 +99,11 @@ def load_history(box: pd.DataFrame, gamelog: pd.DataFrame, league: str) -> Histo
     # stands as one, so every game has an away and a home side.
     neutral = ~games.groupby("game_id")["home"].transform("any")
     games = games.assign(home=games["home"] | (neutral & (games["team"] > games["opponent"])))
+    # The WNBA's gamelog lacks one team's rows of some hundred games of 2021 to 2024, which
+    # the store holds whole: that team's side of the game is the other's, turned round.
+    turned = games.rename(columns={"team": "opponent", "opponent": "team"})
+    games = pd.concat([games, turned.assign(home=~turned["home"])])
+    games = games.drop_duplicates(["game_id", "team"])
     rules = RULES[league]
     keys = ["game_id", "team", "player"]
     # The store's single-precision seconds would carry into every rate read off them, and
