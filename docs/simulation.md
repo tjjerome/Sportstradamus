@@ -920,7 +920,7 @@ seasons since. With them among the pilots the book weight fitted 0.64 to 0.73.
 - The total's ranges ran narrow in 2026, and form's spread is still moving (**Windows**).
 - A player's court-time half-life sits at the lowest the fit tries, 1.5 games, at every cut.
 - The store lacks 55 of the gamelog's 1,615 games, and the gamelog itself lacks Phoenix's
-  rows of 110 games of 2021 to 2024 (§11).
+  rows of 110 games of 2021 to 2024 and the first 20 games of 2026 (§11).
 - A player facing her last team in her first game for a new one is listed on both sides:
   seven player-games of the walk's 12,329 (two of 8,120 in the NBA's walk of this season).
 - Rebounds lean to the defensive end, as the NBA's do: over every player-game defensive
@@ -1281,7 +1281,10 @@ stood mid-game. That gamelog has holes the store works around: 110 games of 2021
 carry one team's rows only (Phoenix's are missing every time), and some players have no row
 for a team they played for. The store keeps such a game whole off the feed where the listed
 team reconciles (98 of the 110), and `load_history` gives the missing team its row of the
-game from the other's.
+game from the other's. The gamelog also lacks the 20 games of 8 to 14 May 2026 (`StatsWNBA`
+starts that season on 15 May, a week late); the store holds only games the gamelog lists, so
+it lacks them too, and the health check's store row (§6.1) names them until the gamelog has
+them, after which the nightly fetch stores them.
 
 **Filling it.** `stats/pair_links.update` fetches each finished game since its `FIRST_DATE`
 that either its own store or this one lacks, once, and hands the payload to both; a WNBA

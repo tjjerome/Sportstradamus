@@ -218,8 +218,9 @@ October, so nothing is priced before May 2027.
   chance low; the total on the engine's own rating in 2025; form's spread still moving
   between cuts of the store; a court-time half-life at the lowest the fit tries.
 - **The data's faults, worked around and not mended**: the WNBA gamelog lacks Phoenix's rows
-  of 110 games of 2021 to 2024, some players' rows for a team altogether, and holds two
-  games as they stood mid-game; the archive's WNBA lines of 2022 put team totals on the
+  of 110 games of 2021 to 2024, some players' rows for a team altogether, and the first 20
+  games of 2026 (8 to 14 May: the health check's store row names them nightly until the
+  gamelog has them), and holds two games as they stood mid-game; the archive's WNBA lines of 2022 put team totals on the
   wrong side about half the time, and are left out of the fits.
 - **Not built**: a capture of the WNBA's lineup sheet, so nobody sits by one; the score
   corrections of `training/simulation_lines`, which read nightly replays the WNBA has none
