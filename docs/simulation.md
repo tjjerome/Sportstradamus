@@ -474,7 +474,7 @@ On the dev box, alone:
 | A run with no news, both platforms | 15 s on the heaviest slate | 4.9 s for 13 games and 8,357 offers | 5.9 s for 12 games and 8,320 offers | 6.8 s for 13 games and 3,699 offers |
 | A run that simulates everything, both platforms | 2 min, overnight | 30 s for 13 games | 46 s for 12 games | 12 s for 13 games |
 | The overnight pre-warm | | 44 s for the 24 games of an eight-day window; 5 s when nothing changed | the next day's games, as the run above | the next day's games, as the run above |
-| The weekly table | | 168 s, 107 s of it the strength fits' 256 pilots; 3.1 GB | 101 s, 54 s of it the 400 pilots; 5.1 GB | 300 s on four cores, 186 s of it the 800 pilots; 3.4 GB |
+| The weekly table | | 168 s, 107 s of it the strength fits' 256 pilots; 3.1 GB | 101 s, 54 s of it the 400 pilots; 5.1 GB | 300 s on four cores, 186 s of it the 800 pilots; 3.4 GB. On prod 387 s |
 
 The NBA's play loop is compiled (§11): a game's 330 plays ran as passes of array
 arithmetic over the 10,000 games in 1.5 s, and run a game at a time across the box's
@@ -748,6 +748,18 @@ against a noise of 0.0062 rms between two seeds:
   moves the stored total too far, and the raw line is not kept. The fitted book weight answers
   for it on average, not game by game.
 - The goalie's start shares rest on captures since 2026-11-12.
+- The 800 lined games behind the book weight, the save load and the leans (§12) are the ones
+  a box's archive gives a closing line, and a quote counts only when seen by the game's start
+  (§3). Prod's archive holds its NHL game lines of 2023-10 to 2026-06 stamped 2026-07-10, so
+  no game from 2025-04 to 2026-09 has a line there; dev's holds a second copy of each stamped
+  on its game day (as it does for MLB). Prod's first table, of 2026-12-18, so read 556 games
+  of 2026-27 and 244 of early 2025, and fitted a book weight of 0.82, a save load of 0.21 and
+  a shot spread of 0.12 where dev's had 0.59, 0.56 and 0.16. On the 65,850 posted lines of
+  2026-27 the two tables score alike: Brier gap 0.0000 [−0.0001, +0.0001], no market's past
+  0.0008, a price 0.005 apart on average and a saves price 0.024.
+- The book weight is loose on 800 games: resampled, it runs from 0.33 to 1, and on every
+  second lined game since 2023-10 it is 0.57 [0.44, 0.67]. A saves price moves by a point on
+  average with it.
 
 ## 9. The NFL engine (`football/`)
 
