@@ -231,6 +231,11 @@ def test_a_side_sends_out_each_order_it_may_by_its_weight():
     assert np.array_equal(draws.played[:, sub], ~draws.played[:, starter])
     assert not draws.box[~draws.played[:, sub], sub].any()
     assert draws.box[draws.played[:, sub], sub, pl.PA].min() >= 1
+    # Leading off one order of thirty he bats in too few games to be priced by them.
+    seldom = Card(away.starter, card.orders, np.array([29.0, 1.0]))
+    draws = simulate(build_inputs(LEAGUE, LAST, (seldom, home)), SIMS, np.random.default_rng(5))
+    assert draws.box[:, sub, pl.PA].any() and not draws.played[:, sub].any()
+    assert draws.played[:, starter].mean() > 0.9
 
 
 def test_a_side_nobody_has_posted_plays_its_bench_and_a_pitcher_nobody_has_seen(inputs, draws):

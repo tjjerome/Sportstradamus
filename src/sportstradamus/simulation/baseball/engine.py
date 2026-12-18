@@ -9,6 +9,10 @@ from sportstradamus.simulation.draws import GameDraws
 
 # ``game_lines.EARLY_WINDOWS``' name of the first five innings.
 FIVE_INNINGS = "f5"
+# The least share of a game's drawn orders a batter is priced on. Of 10,000 games, a price read
+# off fewer than 500 moves by 0.03 and more from one seed to the next, where a regular's moves
+# by 0.006.
+MIN_START_SHARE = 0.05
 
 
 def simulate(inputs: BaseballInputs, n_sims: int, rng: np.random.Generator) -> GameDraws:
@@ -57,6 +61,7 @@ def simulate(inputs: BaseballInputs, n_sims: int, rng: np.random.Generator) -> G
     np.put_along_axis(played, order.reshape(n_sims, -1), True, axis=1)
     played[:, inputs.mound] = True
     played[:, inputs.bench] = False
+    played[:, played.mean(axis=0) < MIN_START_SHARE] = False
     return GameDraws(
         league=inputs.league,
         teams=inputs.teams,
