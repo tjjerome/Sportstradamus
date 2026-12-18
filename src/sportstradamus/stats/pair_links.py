@@ -19,7 +19,9 @@ its requests, and api-web's ``gamecenter/{game}/play-by-play`` for the NHL, one 
 :func:`trailing` reads a pair of teammates' link out of the store.
 
 The same payload feeds the game simulation's play-by-play store (``PLAY_STORES``):
-:func:`update` fetches a game either store lacks, once, and hands it to each that does.
+:func:`update` fetches a game either store lacks, once, and hands it to each that does. MLB's
+play-by-play holds no link, so its games are fetched for the simulation's store alone, from the
+stats API's ``game/{game}/playByPlay``.
 """
 
 from collections import Counter
@@ -35,6 +37,7 @@ from tqdm import tqdm
 
 from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_parquet
 from sportstradamus.simulation import play_store
+from sportstradamus.simulation.baseball import usage as baseball
 from sportstradamus.simulation.basketball import pbp
 from sportstradamus.simulation.basketball import usage as basketball
 from sportstradamus.simulation.failures import guarded
@@ -46,7 +49,7 @@ from sportstradamus.stats.base import Stats, scraper
 # The leagues whose play-by-play holds a link: the NBA's pass and the NHL's shared goal.
 LEAGUES = ("NBA", "NHL")
 # Each league's play-by-play store of the simulation, which adds a game from its payload.
-PLAY_STORES = {"NBA": basketball, "NHL": hockey}
+PLAY_STORES = {"NBA": basketball, "NHL": hockey, "MLB": baseball}
 # The research read the links on every game since the 2025-26 seasons opened.
 FIRST_DATE = "2025-10-01"
 # A run starts no new game after this many seconds: a night's games take well under it, and a
@@ -58,6 +61,9 @@ _MAX_FAILURES_IN_A_ROW = 3
 NHL_PLAY_BY_PLAY_URL = "https://api-web.nhle.com/v1/gamecenter/{game}/play-by-play"
 # api-web publishes no rate limit; the research read its 1,805 games at this spacing.
 _NHL_REQUEST_GAP_S = 0.2
+MLB_PLAY_BY_PLAY_URL = "https://statsapi.mlb.com/api/v1/game/{game}/playByPlay"
+# The stats API publishes no rate limit either; three seasons were read at this spacing.
+_MLB_REQUEST_GAP_S = 1.0
 # The store's columns and types: a game with no link stores NA in ``one`` and ``two``, and the
 # string type keeps both text columns even then.
 _STORE_DTYPES = {
@@ -68,7 +74,7 @@ _STORE_DTYPES = {
     "links": "float64",
 }
 # The gamelog's player id column, which the store's ``one`` and ``two`` spell.
-_PLAYER_ID = {"NBA": "PLAYER_ID", "NHL": "playerId"}
+_PLAYER_ID = {"NBA": "PLAYER_ID", "NHL": "playerId", "MLB": "playerId"}
 # A pair of teammates' link is read over their last this many games together that the store
 # holds, once ``LINK_MIN_GAMES`` of them are in (docs/handoffs/pair-correlation.md §5).
 LINK_WINDOW = 15
@@ -78,9 +84,9 @@ LINK_MIN_GAMES = 5
 def update(stats: dict[str, Stats], budget_s: float = BUDGET_S) -> int:
     """Fetch and store the links of each game since ``FIRST_DATE`` the store lacks, newest first.
 
-    One request a game, in each league of ``LEAGUES`` that ``stats`` holds; the others are
+    One request a game, in each league of ``PLAY_STORES`` that ``stats`` holds; the others are
     passed over. The games the simulation's play-by-play store lacks are fetched too, and each
-    payload goes to whichever store lacks its game. No new game starts once ``budget_s``
+    payload goes to whichever store lacks its game; a league outside ``LEAGUES`` has no other. No new game starts once ``budget_s``
     seconds have passed since the call began, nor in a league after ``_MAX_FAILURES_IN_A_ROW``
     of its fetches in a row fail; a failed game is logged and left for the next run. A league's
     fetched games are written once, at its end, the links first: a failure in the simulation's
@@ -95,7 +101,7 @@ def update(stats: dict[str, Stats], budget_s: float = BUDGET_S) -> int:
     """
     deadline = monotonic() + budget_s
     stored_games = 0
-    for league in sorted(stats.keys() & set(LEAGUES)):
+    for league in sorted(stats.keys() & PLAY_STORES.keys()):
         keys, gamelog = stats[league].log_strings, stats[league].gamelog
         path = LEAGUES_DIR / league.lower() / "pair_links.parquet"
         try:
@@ -105,7 +111,7 @@ def update(stats: dict[str, Stats], budget_s: float = BUDGET_S) -> int:
         games = _played(league, gamelog, keys)[["game_id", "date"]].drop_duplicates("game_id")
         games = games[games["date"] >= FIRST_DATE].sort_values(["date", "game_id"], ascending=False)
         days = dict(zip(games["game_id"], games["date"], strict=True))
-        unlinked = set(days) - set(stored["game_id"])
+        unlinked = set(days) - set(stored["game_id"]) if league in LEAGUES else set()
         if league == "NBA":
             players = gamelog.drop_duplicates("PLAYER_ID")
             names = dict(zip(players["PLAYER_ID"], players[keys["player"]], strict=True))
@@ -139,7 +145,7 @@ def play_by_plays(
     ``deadline`` (a ``monotonic`` time) has passed, nor after ``_MAX_FAILURES_IN_A_ROW``
     fetches in a row fail: a block or an outage is not hammered.
     """
-    fetch = _nba_play_by_play if league == "NBA" else _nhl_play_by_play
+    fetch = _FETCHES[league]
     failures = 0
     for game_id in games:
         if monotonic() >= deadline:
@@ -228,6 +234,15 @@ def _nhl_play_by_play(game_id: str) -> dict:
     """api-web's play-by-play of the game, or ``{}`` when the one attempt fails."""
     sleep(_NHL_REQUEST_GAP_S)
     return scraper.get(NHL_PLAY_BY_PLAY_URL.format(game=game_id), max_attempts=1)
+
+
+def _mlb_play_by_play(game_id: str) -> dict:
+    """The stats API's play-by-play of the game, or ``{}`` when the one attempt fails."""
+    sleep(_MLB_REQUEST_GAP_S)
+    return scraper.get(MLB_PLAY_BY_PLAY_URL.format(game=game_id), max_attempts=1)
+
+
+_FETCHES = {"NBA": _nba_play_by_play, "NHL": _nhl_play_by_play, "MLB": _mlb_play_by_play}
 
 
 def _nba_links(payload: dict, day: str, names: dict[int, str]) -> pd.DataFrame:
