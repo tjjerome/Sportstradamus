@@ -10,17 +10,21 @@ from sportstradamus.stats import pair_links
 from tests.golden.baseball_world import (
     A1,
     A2,
+    A3,
     A4,
     FEED_GAME,
     H1,
     H4,
     H5,
+    PITCH,
     RELIEVER_H,
     STARTER_A,
     STARTER_H,
     feed_gamelog,
     feed_payload,
     loaded,
+    move,
+    play,
 )
 
 GAME_ID = str(FEED_GAME)
@@ -101,6 +105,28 @@ def test_a_stored_game_holds_its_plays_the_bases_at_each_and_its_box(leagues):
     assert (game["away_score"], game["home_score"], game["innings"]) == (2, 1, 1)
     assert (game["away_starter"], game["home_starter"]) == (STARTER_A, STARTER_H)
     assert str(game["start"]) == "2026-04-10 23:10:00"
+
+
+def test_a_walk_on_the_pitch_a_runner_is_caught_on_for_the_third_out_comes_before_it():
+    def out(index: int, batter: int) -> dict:
+        gone = [move(batter, None, None, 0, "field_out", out=True)]
+        return play(index, True, batter, STARTER_H, "field_out", [PITCH], gone, index + 1, (0, 0))
+
+    caught = move(A3, "2B", None, 3, "caught_stealing_3b", "r_caught_stealing_3b", out=True)
+    plays = [
+        out(0, A1),
+        out(1, A2),
+        play(2, True, A3, STARTER_H, "double", [PITCH], [move(A3, None, "2B", 0, "double")], 2, (0, 0), (None, A3)),
+        play(3, True, A4, STARTER_H, "walk", [PITCH] * 4, [move(A4, None, "1B", 3, "walk"), caught], 3, (0, 0)),
+    ]  # fmt: skip
+
+    events, _, box = pbp.parse(GAME_ID, {"allPlays": plays}, "AWY", "HOM")
+
+    assert events["kind"].tolist()[-2:] == ["walk", "caught_stealing_3b"]
+    assert events["outs"].tolist() == [0, 1, 2, 2, 2]
+    last = events.iloc[-1]
+    assert (last["first"], last["second"], last["second_to"]) == (A4, A3, pbp.OUT)
+    assert box.loc[box["player"] == A4, ["plateAppearances", "walks"]].sum().tolist() == [1, 1]
 
 
 def test_a_game_whose_plays_do_not_follow_or_do_not_sum_is_refused(leagues, caplog):

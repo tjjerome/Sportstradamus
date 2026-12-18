@@ -24,7 +24,8 @@ happened between pitches, so :func:`parse` reads a payload into three frames:
   second ahead of him.
 
 A steal taken on the pitch that ends a plate appearance is a running play of its own, before
-the plate appearance's row: the engine draws the two apart.
+the plate appearance's row: the engine draws the two apart. A runner caught on that pitch for
+the third out comes after it.
 """
 
 from collections import Counter, defaultdict
@@ -224,9 +225,15 @@ class _Game:
         self.mound[fielding] = final
         if kind in PLATE_KINDS:
             own = [move for move in closing if _kind(move).startswith(_OWN_RUNNING)]
+            batted = (kind, pitches, [move for move in closing if move not in own])
+            # A runner caught for the third out on ball four: the walk stands, and came first.
+            last = self.outs + sum(move["movement"]["isOut"] for move in own) >= _OUTS_AN_INNING
+            if last:
+                self._row(play, *batted)
             if own:
                 self._row(play, _kind(own[0]), 0, own, False)
-            self._row(play, kind, pitches, [move for move in closing if move not in own])
+            if not last:
+                self._row(play, *batted)
         return self._fault(play)
 
     def _running_plays(self, play: dict, fielding: int) -> tuple[int, list[dict]]:
