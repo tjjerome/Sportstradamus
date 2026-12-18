@@ -29,11 +29,10 @@ from sportstradamus.simulation.hockey.pilots import LEAN_START, SAVE_LOADS
 from sportstradamus.simulation.rates import (
     PRIOR_RANGE,
     Fits,
-    best_prior,
+    best_half_lives,
     best_setting,
     decayed_before,
     game_clock,
-    pull_error,
     shrunk,
 )
 from sportstradamus.simulation.weekly import at_end, book_weight_at_end, settings
@@ -90,19 +89,12 @@ def fit_pulls(history: History, league: dict, since: pd.Timestamp) -> dict:
     stale, skaters = best_setting(
         changes,
         lambda stale: _best_of(
-            lambda games: _errors(beside(before(games, stale)), game, PLAYER_RATES)
+            lambda games: roles.errors(beside(before(games, stale)), game, PLAYER_RATES)
         ),
     )
 
     def league_wide(frame: pd.DataFrame, entity: str, rates: roles.Rates) -> Fits:
-        later = frame["game_date"] >= since
-        game = roles.beside_league(frame[later], rates, league["rate"])
-
-        def at(half_life: float) -> dict[str, Callable[[float], float]]:
-            sums = decayed_before(frame, entity, half_life)[later]
-            return _errors(roles.beside_league(sums, rates, league["rate"]), game, rates)
-
-        return _best_of(at)
+        return roles.league_fits(frame, entity, rates, league["rate"], since, HALF_LIVES)
 
     fits = (
         skaters
@@ -127,26 +119,7 @@ def _usual_ice(sums: pd.DataFrame, toward: pd.Series, prior: float) -> pd.Series
 
 
 def _best_of(errors_at: Callable[[float], dict[str, Callable[[float], float]]]) -> Fits:
-    """Each rate's best half-life of its own, with its prior and its error there."""
-    found = {}
-    for half_life in HALF_LIVES:
-        for name, error in errors_at(half_life).items():
-            fit = half_life, *best_prior(error)
-            if name not in found or fit[-1] < found[name][-1]:
-                found[name] = fit
-    return found
-
-
-def _errors(
-    before: pd.DataFrame, game: pd.DataFrame, rates: roles.Rates
-) -> dict[str, Callable[[float], float]]:
-    return {name: _error_of(before, game, roles.pull(rates, name)) for name in rates}
-
-
-def _error_of(
-    before: pd.DataFrame, game: pd.DataFrame, pull: tuple[str, str, str | None]
-) -> Callable[[float], float]:
-    return lambda prior: pull_error(before, game, pull, prior)
+    return best_half_lives(HALF_LIVES, errors_at)
 
 
 def ice_spread(nights: pd.DataFrame, usual: pd.Series, sums: pd.DataFrame) -> list[float]:

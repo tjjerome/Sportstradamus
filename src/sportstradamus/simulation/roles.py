@@ -7,12 +7,18 @@ is of, the tries it is out of, and whether it is read beside the league's as an 
 share of his own tries) or as a plain multiple.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
 
-from sportstradamus.simulation.rates import shrunk
+from sportstradamus.simulation.rates import (
+    Fits,
+    best_half_lives,
+    decayed_before,
+    pull_error,
+    shrunk,
+)
 
 Rates = Mapping[str, tuple[str, str, bool]]
 # Tries a role's rate is pulled toward its position's by: a role seen for thousands keeps
@@ -105,3 +111,48 @@ def pull(rates: Rates, name: str) -> tuple[str, str, str | None]:
     """``rates.multiplier``'s pull of one of ``rates``."""
     events, tries, odds = rates[name]
     return events, f"expected {events}", tries if odds else None
+
+
+def errors(
+    before: pd.DataFrame, game: pd.DataFrame, rates: Rates
+) -> dict[str, Callable[[float], float]]:
+    """By rate of ``rates``, how badly a prior foretold each game's count (``rates.pull_error``).
+
+    Args:
+        before: The sums each game found, with the expected columns.
+        game: Each game's own counts, row for row, with the same.
+        rates: The rates.
+    """
+
+    def error_of(name: str) -> Callable[[float], float]:
+        return lambda prior: pull_error(before, game, pull(rates, name), prior)
+
+    return {name: error_of(name) for name in rates}
+
+
+def league_fits(
+    frame: pd.DataFrame,
+    entity: str,
+    rates: Rates,
+    rate: Mapping[str, float],
+    since: pd.Timestamp,
+    half_lives: tuple[float, ...],
+) -> Fits:
+    """The best half-life and prior of each rate read beside the league's (``beside_league``).
+
+    Args:
+        frame: One row per entity and game, oldest first, with its ``game_date``.
+        entity: Column naming the player or team.
+        rates: The rates.
+        rate: The league's rate of each.
+        since: The first game date foretold; earlier games only warm the sums.
+        half_lives: The half-lives tried.
+    """
+    later = frame["game_date"] >= since
+    game = beside_league(frame[later], rates, rate)
+
+    def at(half_life: float) -> dict[str, Callable[[float], float]]:
+        sums = decayed_before(frame, entity, half_life)[later]
+        return errors(beside_league(sums, rates, rate), game, rates)
+
+    return best_half_lives(half_lives, at)

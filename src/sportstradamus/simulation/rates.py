@@ -128,6 +128,14 @@ def decayed_before(
     return earlier.div(growth / np.power(2.0, 1 / half_life), axis=0)
 
 
+def sums_by_half_life(
+    sums_at: Callable[[float], pd.DataFrame], half_life: dict[str, float], names: list[str]
+) -> dict[str, pd.DataFrame]:
+    """Each of ``names``' decayed sums at its own half-life, each half-life summed once."""
+    held = {games: sums_at(games) for games in {half_life[name] for name in names}}
+    return {name: held[half_life[name]] for name in names}
+
+
 def game_clock(
     rows: pd.DataFrame, entity: str, played: pd.Series, new_season: float, new_team: float
 ) -> pd.Series:
@@ -276,6 +284,25 @@ def best_prior(error: Callable[[float], float]) -> tuple[float, float]:
         lambda log_prior: error(np.exp(log_prior)), bounds=(low, high), method="bounded"
     )
     return float(np.exp(found.x)), float(found.fun)
+
+
+def best_half_lives(
+    half_lives: tuple[float, ...],
+    errors_at: Callable[[float], dict[str, Callable[[float], float]]],
+) -> Fits:
+    """Each rate's best half-life of its own, with its prior and its error there.
+
+    Args:
+        half_lives: The half-lives tried, in games.
+        errors_at: By rate, how badly a prior foretold the games at a half-life.
+    """
+    found = {}
+    for half_life in half_lives:
+        for name, error in errors_at(half_life).items():
+            fit = half_life, *best_prior(error)
+            if name not in found or fit[-1] < found[name][-1]:
+                found[name] = fit
+    return found
 
 
 def best_setting(

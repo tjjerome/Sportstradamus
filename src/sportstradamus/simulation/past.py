@@ -37,7 +37,11 @@ UNSTARTED_READ_PAST = pd.Timedelta(days=2)
 
 
 def closing_lines(
-    archive, games: Sequence[Game], starts: pd.Series, band: tuple[float, float]
+    archive,
+    games: Sequence[Game],
+    starts: pd.Series,
+    band: tuple[float, float],
+    spread: float = 1.0,
 ) -> pd.DataFrame:
     """Each game's closing team totals: the archive's books at its start.
 
@@ -47,6 +51,7 @@ def closing_lines(
         starts: By ``game_id``, when each started, naive UTC; a game it lacks is read to
             ``UNSTARTED_READ_PAST``.
         band: The league's ``TEAM_TOTAL_BAND``.
+        spread: ``inputs.margin_spread`` of the league.
 
     Returns:
         By ``game_id``, for the games a book quoted: the implied ``away`` and ``home`` team
@@ -61,7 +66,7 @@ def closing_lines(
         start = starts.get(game.game_id)
         timed = replace(game, start=None if pd.isna(start) else start)
         last = game.date + UNSTARTED_READ_PAST
-        totals = book_totals(by_day.get(game.date, quotes.iloc[:0]), timed, last, band)
+        totals = book_totals(by_day.get(game.date, quotes.iloc[:0]), timed, last, band, spread)
         if totals is not None:
             rows[game.game_id] = totals
     lines = pd.DataFrame.from_dict(rows, orient="index", columns=["away", "home"])
@@ -69,7 +74,7 @@ def closing_lines(
         return lines.assign(home_win=np.nan)
     # The chance ``book_totals`` read the margin off, back again.
     margin, total = lines["home"] - lines["away"], lines["home"] + lines["away"]
-    return lines.assign(home_win=norm.cdf(margin / np.sqrt(total)))
+    return lines.assign(home_win=norm.cdf(margin / (spread * np.sqrt(total))))
 
 
 def resolved(names: pd.Series, report: pd.DataFrame, codes: Mapping[str, str]) -> pd.DataFrame:

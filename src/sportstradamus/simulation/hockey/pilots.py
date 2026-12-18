@@ -11,7 +11,6 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize_scalar
 
 from sportstradamus.simulation import anchor
 from sportstradamus.simulation.draws import GameDraws
@@ -107,7 +106,7 @@ def spreads(
         own = anchor.weigh(pilot, edge) @ pilot.score
         _, shifts[at] = anchor.meet_book(pilot, own, book, rates["book_weight"])
         expected[at] = anchor.weigh(pilot, shifts[at]) @ reads.saved[at]
-    load = fit_save_load(shifts, expected, saved)
+    load = anchor.fit_load(shifts, expected, saved, SAVE_LOADS)
     foretold = expected * np.exp(load * shifts)
     foretold *= saved.sum() / foretold.sum()
     flow = []
@@ -120,22 +119,3 @@ def spreads(
     return {"save_load": np.array(load)} | {
         name: np.array(anchor.fit_lean(told[name], start)) for name, start in LEAN_START.items()
     }
-
-
-def fit_save_load(shifts: np.ndarray, expected: np.ndarray, saved: np.ndarray) -> float:
-    """The log rate of saved shots a unit of strength adds.
-
-    The load is the one under which sides' saved shots were likeliest, as Poisson counts that
-    go with ``expected`` times ``exp(load * shift)`` at whatever level they were played.
-
-    Args:
-        shifts: Each side's strength shift at the book's line.
-        expected: Its saved shots there at a load of 0.
-        saved: Its saved shots as played.
-    """
-
-    def unlikely(load: float) -> float:
-        speed = load * shifts
-        return saved.sum() * np.log((expected * np.exp(speed)).sum()) - (saved * speed).sum()
-
-    return float(minimize_scalar(unlikely, bounds=SAVE_LOADS, method="bounded").x)

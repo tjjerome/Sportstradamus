@@ -11,7 +11,7 @@ from sportstradamus.game_lines import game_results
 from sportstradamus.helpers import key_rng
 from sportstradamus.simulation import anchor, store
 from sportstradamus.simulation.draws import GameDraws, chance_over, market_values, stat_weights
-from sportstradamus.simulation.inputs import Game, book_totals
+from sportstradamus.simulation.inputs import Game, book_totals, margin_spread
 from sportstradamus.simulation.store import Stored
 from sportstradamus.spiderLogger import logger
 
@@ -172,7 +172,7 @@ def read_game(
         The simulated games, None where none are stored and none may be simulated; and the
         simulation to keep where the game was simulated afresh.
     """
-    book = book_totals(quotes, game, at, module.TEAM_TOTAL_BAND)
+    book = book_totals(quotes, game, at, module.TEAM_TOTAL_BAND, margin_spread(league.rates))
     weight = league.rates["book_weight"]
     fingerprint = store.fingerprint(inputs)
     held = None
@@ -309,13 +309,35 @@ def strength_fits(
         of a pilot game at that edge less the book's closing total, in points, on average;
         and the pilots, for a league's own reads.
     """
+    pilots = piloted(simulate, inputs, games, keep)
+    return *pilot_fits(pilots, games, lines, played, gap, form_sd), pilots
+
+
+def piloted(
+    simulate: Callable,
+    inputs: Iterable,
+    games: Sequence[Game],
+    keep: Callable[[Game, GameDraws], GameDraws] = lambda game, pilot: pilot,
+) -> list[GameDraws]:
+    """``strength_fits``' pilots: each of ``games`` simulated at the strength of its ``inputs``."""
     paired = zip(inputs, games, strict=True)
-    pilots = [
+    return [
         keep(game, simulate(each, anchor.PILOT_SIMS, key_rng(SEED, game.game_id)))
         for each, game in tqdm(
             paired, total=len(games), desc=f"{games[0].league} strength fits", unit="game"
         )
     ]
+
+
+def pilot_fits(
+    pilots: Sequence[GameDraws],
+    games: Sequence[Game],
+    lines: pd.DataFrame,
+    played: pd.DataFrame,
+    gap: float,
+    form_sd: float | None,
+) -> tuple[dict[str, float], float]:
+    """``strength_fits``' fits and its own miss, off pilots already run (``piloted``)."""
     edge = anchor.fit_edge(pilots, gap)
     weights = [anchor.weigh(pilot, edge * anchor.EDGE_BY_TEAM) for pilot in pilots]
     ids = [game.game_id for game in games]
@@ -328,4 +350,4 @@ def strength_fits(
     if form_sd is not None:
         missed = played.loc[lines.index].to_numpy() - lines[["away", "home"]].to_numpy()
         fits["form_sd"] = anchor.fit_form(pilots, form_sd, float(missed.var(axis=0).mean()))
-    return fits, own_miss, pilots
+    return fits, own_miss

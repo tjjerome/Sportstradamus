@@ -1,6 +1,5 @@
 """One hockey game as the engine reads it, built from what its players and teams have done."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -27,6 +26,7 @@ from sportstradamus.simulation.rates import (
     game_clock,
     multiplier,
     shrunk,
+    sums_by_half_life,
 )
 from sportstradamus.simulation.roster import games_to, waits
 from sportstradamus.simulation.sampling import scale_odds
@@ -218,14 +218,6 @@ def _speeds(of_team: dict[str, np.ndarray], penalties: float) -> np.ndarray:
     speed[:, pl.PENALTY] = penalties * of_team["penalties_taken"]
     speed[:, pl.PENALTY] *= of_team["penalties_drawn"][::-1]
     return speed
-
-
-def sums_by_half_life(
-    sums_at: Callable[[float], pd.DataFrame], half_life: dict[str, float], names: list[str]
-) -> dict[str, pd.DataFrame]:
-    """Each of ``names``' decayed sums at its own half-life, each half-life summed once."""
-    held = {games: sums_at(games) for games in {half_life[name] for name in names}}
-    return {name: held[half_life[name]] for name in names}
 
 
 def _team_rates(before: pd.DataFrame, sides: tuple[str, str], rates: dict) -> dict[str, np.ndarray]:

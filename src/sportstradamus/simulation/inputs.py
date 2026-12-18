@@ -16,11 +16,12 @@ REPORT_COLUMNS = ["team", "name", "status"]
 TEAM_TOTALS = "Totals"
 # Its market of a team's chance to win, the hold removed.
 MONEYLINE = "Moneyline"
-# The leagues whose margin is read off the moneyline. The archive's hockey team totals split a
-# game's by the 1.5-goal puck line, whose margin runs two thirds too wide (2022-23 to 2026-27).
-WIN_PRICED = ("NHL",)
-# The lowest and the highest chance to win a book quotes a hockey team at before a game; one
-# taken while a game is played runs past them.
+# The leagues whose margin is read off the moneyline. The archive's hockey and baseball team
+# totals split a game's by the 1.5-goal puck line and the 1.5-run line, whose margin runs two
+# thirds too wide (the NHL's 2022-23 to 2026-27, MLB's 2024 to 2026).
+WIN_PRICED = ("NHL", "MLB")
+# The lowest and the highest chance to win a book quotes a team of theirs at before a game;
+# one taken while a game is played runs past them.
 _WIN_BAND = (0.05, 0.95)
 League = TypeVar("League")
 
@@ -65,8 +66,21 @@ def line_quotes(archive, league: str, dates: Iterable) -> pd.DataFrame:
     return pd.concat(quoted, ignore_index=True)
 
 
+def margin_spread(rates: Mapping) -> float:
+    """How many square roots of a game's total its margin spreads by, as ``book_totals`` reads it.
+
+    1 where scores come one by one at steady rates. A league whose scores come in bunches
+    fits its own each week (its table's ``margin_spread``).
+    """
+    return rates.get("margin_spread", 1.0)
+
+
 def book_totals(
-    quotes: pd.DataFrame, game: Game, at: pd.Timestamp, band: tuple[float, float]
+    quotes: pd.DataFrame,
+    game: Game,
+    at: pd.Timestamp,
+    band: tuple[float, float],
+    spread: float = 1.0,
 ) -> np.ndarray | None:
     """The books' implied team totals for a game as a run at ``at`` saw them.
 
@@ -79,13 +93,15 @@ def book_totals(
     A league of ``WIN_PRICED`` keeps the two totals' sum and parts it by the margin at which
     the home team wins as often as the moneyline says. Goals come one by one at steady rates,
     so a margin spreads by the square root of the goals expected; the hockey engine's own
-    games hold to that within 0.02 of a goal.
+    games hold to that within 0.02 of a goal. Runs come in bunches, and a margin of theirs
+    spreads ``spread`` times as wide.
 
     Args:
         quotes: ``line_quotes`` of the league.
         game: The game.
         at: The run's stamp.
         band: The lowest and the highest team total a game of the league can be quoted at.
+        spread: ``margin_spread`` of the league.
 
     Returns:
         (2,) away then home; None where either team has no quote left in a market read.
@@ -96,7 +112,7 @@ def book_totals(
     chances = _consensus(quotes[quotes["market"] == MONEYLINE], game, at, _WIN_BAND)
     if chances is None:
         return None
-    margin = np.sqrt(totals.sum()) * norm.ppf(chances[1] / chances.sum())
+    margin = spread * np.sqrt(totals.sum()) * norm.ppf(chances[1] / chances.sum())
     return totals.mean() + np.array([-margin, margin]) / 2
 
 

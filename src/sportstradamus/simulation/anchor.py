@@ -368,6 +368,28 @@ def fit_book_weight(
     return float(found.x)
 
 
+def fit_load(
+    shifts: np.ndarray, expected: np.ndarray, seen: np.ndarray, bounds: tuple[float, float]
+) -> float:
+    """The log rate of a stream of events a unit of strength adds.
+
+    The load is the one under which sides' counts were likeliest, as Poisson counts that go
+    with ``expected`` times ``exp(load * shift)`` at whatever level they were played.
+
+    Args:
+        shifts: Each side's strength shift at the book's line.
+        expected: Its count there at a load of 0.
+        seen: Its count as played.
+        bounds: The least and the greatest load searched.
+    """
+
+    def unlikely(load: float) -> float:
+        speed = load * shifts
+        return seen.sum() * np.log((expected * np.exp(speed)).sum()) - (seen * speed).sum()
+
+    return float(minimize_scalar(unlikely, bounds=bounds, method="bounded").x)
+
+
 def effective_number(weights: np.ndarray) -> float:
     """How many equally weighted simulated games the weighted ones are worth."""
     return float(weights.sum() ** 2 / (weights**2).sum())
