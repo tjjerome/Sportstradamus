@@ -218,7 +218,8 @@ def _usual(
     """``walks.usual`` of the full game and of its first inning."""
     boxes = _touches(history).rename(columns={"player": "player id"})
     rows = pd.concat([history.players[_KEYS], history.pitchers[_KEYS]], ignore_index=True)
-    rows = rows.drop_duplicates(["game_id", "player id"])
+    # One who bats and pitches in a game has one row of it.
+    rows = rows.drop_duplicates(["game_id", "player id"], ignore_index=True)
     segments = {
         name: rows.merge(
             part.groupby(["game_id", "player id"], as_index=False)[_STATS].sum(),

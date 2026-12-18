@@ -1,7 +1,8 @@
 """A made-up MLB league's two seasons, played out as the stats API's play-by-play gives a game.
 
 For the tests of the history, the fits, the engine and the walk: two teams of nine batters, a
-substitute, two starting pitchers and a reliever a side.
+substitute, two starting pitchers and a reliever a side. EAS's first starter bats ninth in
+the games he starts, as a two-way player does.
 """
 
 from functools import cache
@@ -22,6 +23,7 @@ SUB, STARTERS, RELIEVER = 9, (10, 11), 12
 # who strikes out as many more.
 STAR, STAR_HOMERS = 2, 3.0
 ACE, ACE_STRIKEOUTS = STARTERS[0], 1.4
+TWO_WAY = ("EAS", STARTERS[0])
 # The share of plate appearances that end each way; the rest are outs in play.
 _ENDS = {
     "strikeout": 0.22, "walk": 0.09, "single": 0.14, "double": 0.045, "triple": 0.005,
@@ -113,16 +115,20 @@ def _logged(number: int, game: "_Game", counted: pd.DataFrame) -> pd.DataFrame:
     slot, home = rows["player"] % 100, rows["team"] == game.teams[1]
     won = home == (game.score[1] > game.score[0])
     win = (slot >= STARTERS[0]) & won & (rows["pitching outs"] >= _WIN_OUTS)
+    starting = rows["player"].isin(game.began)
     return rows.rename(columns={"player": "playerId"}).assign(
         gameId=game_number(number),
         gameDate=f"{game_date(number):%Y-%m-%d}",
         playerName=[player_name(team, at) for team, at in zip(rows["team"], slot, strict=True)],
         opponent=np.where(home, *game.teams),
         home=home,
-        battingOrder=np.where(slot < LINEUP, slot + 1, np.where(slot == SUB, LINEUP, 0)),
+        battingOrder=[
+            LINEUP if at == SUB else game.began.index(player) % LINEUP + 1 if began else 0
+            for player, at, began in zip(rows["player"], slot, starting, strict=True)
+        ],
         **{
             "game type": "D" if game.playoff else "R",
-            "starting batter": slot < LINEUP,
+            "starting batter": starting,
             "pitcher win": win.astype(int),
             # Every run of the made-up league is earned.
             "pitcher fantasy points parlay": 6 * win
@@ -142,6 +148,10 @@ class _Game:
         self.first_pitch = game_date(number) + pd.Timedelta(hours=23)
         self.orders = [[player_id(team, slot) for slot in range(LINEUP)] for team in self.teams]
         self.mound = [player_id(team, starter(team, number)) for team in self.teams]
+        two_way = player_id(*TWO_WAY)
+        if two_way in self.mound:
+            self.orders[self.teams.index(TWO_WAY[0])][-1] = two_way
+        self.began = [*self.orders[0], *self.orders[1]]
         self.thrown, self.leash = [0, 0], rng.integers(*_LEASH, 2)
         self.up, self.score = [0, 0], [0, 0]
         self.plays: list[dict] = []

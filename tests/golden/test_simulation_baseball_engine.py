@@ -32,6 +32,7 @@ from tests.golden.baseball_season import (
     STAR,
     STARTERS,
     SUB,
+    TWO_WAY,
     player_id,
     player_name,
     season,
@@ -242,6 +243,20 @@ def test_a_side_nobody_has_posted_plays_its_bench_and_a_pitcher_nobody_has_seen(
     assert bench.min() >= 3 and bench.mean() > draws.box[:, inputs.bench[0], pl.PA].mean() + 3
     assert games.first_box[:, unknown.bench[0], pl.PA].sum() > 0
     assert draws.box[:, inputs.bench[0], pl.PA].mean() > 0.2
+
+
+def test_a_starter_who_bats_is_one_player_with_his_batting_and_his_pitching():
+    game = games_of(LEAGUE.history.teams)[-2]
+    cards = past_cards(LEAGUE.history, game)
+    side = (game.away, game.home).index(TWO_WAY[0])
+    assert cards[side].starter == player_id(*TWO_WAY) == cards[side].orders[0, -1]
+    inputs = build_inputs(LEAGUE, game, cards)
+    assert inputs.players.count(player_name(*TWO_WAY)) == 1
+    row = inputs.mound[side]
+    assert inputs.orders[side][0, -1] == row
+    draws = simulate(inputs, SIMS, np.random.default_rng(5))
+    assert draws.box[:, row, pl.FACED].min() > 0 and draws.box[:, row, pl.PA].mean() > 2
+    assert draws.played[:, row].all()
 
 
 def test_a_game_reads_nothing_of_its_own_day_or_later(inputs):

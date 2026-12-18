@@ -22,6 +22,7 @@ from tests.golden.baseball_season import (
     STAR,
     STARTERS,
     SUB,
+    TWO_WAY,
     game_date,
     game_number,
     player_id,
@@ -162,7 +163,8 @@ def test_a_capture_names_a_games_starters_and_a_side_unposted_sends_out_its_orde
     faced = HISTORY.orders.query("team == 'EAS' and game_date < @LAST.date")
     against = faced[faced["arm"] == HISTORY.arms[home.starter]]
     assert 0 < len(against) < len(faced) and len(away.orders) == len(against)
-    assert (away.orders == [BENCH, *EAS[1:]]).all()
+    assert (away.orders[:, :-1] == [BENCH, *EAS[1:-1]]).all()
+    assert set(away.orders[:, -1]) == {EAS[-1], player_id(*TWO_WAY)}
     assert away.weight[-1] == 1 and (np.diff(away.weight) > 0).all()
     assert away.weight[-2] == pytest.approx(0.5 ** (1 / 6))
     # A run before the capture, and one of another game, read no name of it.
@@ -174,7 +176,7 @@ def test_a_capture_names_a_games_starters_and_a_side_unposted_sends_out_its_orde
             lineups.UNKNOWN_STARTER - 1,
         )
         assert home.starter_name == "WES starter" and len(home.orders) > 1
-        assert (away.orders == EAS).all()
+        assert (away.orders[:, :-1] == EAS[:-1]).all()
 
 
 def scheduled(game: int, away: int, home: int, kind: str = "R", status: str = "Scheduled") -> dict:
