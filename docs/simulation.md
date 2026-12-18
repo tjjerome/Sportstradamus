@@ -9,27 +9,26 @@ fit's distribution (`blend/fit_curve.py`) pools the simulated values themselves 
 the board snapshot carries to the dashboard in `current_sim_legs.parquet`, beside each game's
 simulated scores and game lines (`games`) in `current_sim_games.parquet`; and the nightly
 pillar scorecard (`blend/pillar_scores.py`) grades both
-([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1, §4.2). The NFL, the NBA and the
-NHL are simulated; every other league reads NaN until its engine is built (MLB and WNBA, in
-that order).
+([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1, §4.2). The NFL, the NBA, the
+NHL and MLB are simulated; the WNBA reads NaN until its engine is built.
 
 This page is the pillar's one home; the package's contract is the docstring of
 `simulation/__init__.py`.
 
 ## 1. The shared core
 
-Everything outside `football/`, `basketball/` and `hockey/` is league-free, and the next engines
-reuse it.
+Everything outside `football/`, `basketball/`, `hockey/` and `baseball/` is league-free, and
+the next engine reuses it.
 
 | Module | Holds |
 |---|---|
 | `__init__.py` | The serving face: `stamp` (a scoring run's `Sim Prob` and `Sim Mean`), `legs` (the simulated values each player-market of the run was priced off), `games` (each game the run read, as `snapshot.py` rows), the recurring jobs `update`, `refit_due` and `prewarm` (§6), and `LEAGUES`, each simulated league's module (§10) |
 | `run.py` | One game from its inputs to priced offers: `simulate_game`, `anchored`, `read_game`, `chances_and_legs`; `N_SIMS`, `SEED`, `EFFECTIVE_FLOOR`, `LEG_DECIMALS` |
-| `anchor.py` | Meeting the book's game line (§4): `solve_strength`, `weigh`, `shift_to`, `meet_book`, `even_line`, `effective_number`, and the weekly fits `fit_edge` and `fit_book_weight` |
+| `anchor.py` | Meeting the book's game line (§4): `solve_strength`, `weigh`, `shift_to`, `meet_book`, `even_line`, `effective_number`, and the weekly fits `fit_edge`, `fit_book_weight` and `fit_load` |
 | `draws.py` | `GameDraws`, a game's simulated box scores, and how a market is read off them |
 | `snapshot.py` | A run's games as the board's snapshot holds them (`game_rows`, `COLUMNS`): one row a game with its mean scores, win and tie chances, even-money total and each game line's values and their weights, full game and first segment |
 | `store.py` | A game's simulated games on disk, the `fingerprint` of the inputs behind them, `prune` |
-| `inputs.py` | `Game`; the books' team totals (`book_totals`) and the injury report (`listed_statuses`) as a run saw them |
+| `inputs.py` | `Game`; the books' team totals (`book_totals`), how a league's margin is read off a moneyline (`Margin`) and the injury report (`listed_statuses`) as a run saw them |
 | `roster.py` | Who is listed for a game and how likely each is to play: `listed` (what a run can know) and `past` (who appeared); `play_shares`, the weekly fit of those chances; `active`, the draw of who plays in each simulated game |
 | `rates.py` | Rates from counts: sums that decay by game, the pull toward a wider rate, priors read off the games themselves, a sitting player's share handed to those who play |
 | `roles.py` | A player's role (his position at a tier of playing time) and his rates beside his role's, for the leagues whose store holds a box per player |
@@ -44,6 +43,7 @@ reuse it.
 | `football/` | The NFL engine (§9) |
 | `basketball/` | The NBA engine and its play-by-play store (§11) |
 | `hockey/` | The NHL engine and its play-by-play store (§12) |
+| `baseball/` | The MLB engine and its play-by-play store (§13) |
 
 The serving path imports no other pillar, nor `blend` or `prediction`.
 
@@ -156,6 +156,17 @@ the sum of the two totals and parts it by the margin at which the home team wins
 the moneyline says, `sqrt(total) · Φ⁻¹(chance)`: goals come one by one at steady rates, so a
 margin spreads by the square root of the goals expected, and the engine's own games hold to
 that within 0.02 of a goal. Everything past the quote reader still meets two team totals.
+
+**A baseball margin is read the same way, with two numbers of its own.** The archive's MLB
+team totals split a game's total by the 1.5-run line as the NHL's do. But runs come in bunches
+(a home run with men on scores several), so a margin spreads wider than the square root of
+the runs expected; and a home side ahead does not bat in the ninth, so it wins 53 % of its
+games and outscores the visitors by 0.03 of a run. A league's weekly table may therefore
+carry `margin_spread`, how many square roots of the total its margin spreads by, and
+`margin_home`, the home side's margin in a game either side is as likely to win
+(`inputs.Margin`; 1 and 0 where it carries none). MLB's are the slope and the height of the
+line of played margins on those its moneylines imply at a spread of 1: 1.34 and -0.24 of a
+run over three seasons (1.25 to 1.42 and -0.17 to -0.31 season by season).
 
 **The home edge is a strength.** A home team plays `rates["home_edge"]` above its own
 strength and the away team as far below. A team's score answers the other team's strength
@@ -286,7 +297,7 @@ four kinds, and none is a reading of how the sport is played this year:
 | How a fit reads | The seasons a fit reads, the half-lives it tries, the range a prior is searched in, the tries a thin cell is pulled toward its wider one by | Below |
 | Arithmetic | Simulations a game, pilots, seeds, tolerances | It moves precision, not level |
 
-A weekly fit must not chase a week either. Each fit reads seasons (§9, §11, §12); a half-life
+A weekly fit must not chase a week either. Each fit reads seasons (§9, §11, §12, §13); a half-life
 or prior is the one under which that whole window's games were best foretold by the games
 before them; a thin cell is pulled toward its wider one; a table whose own check misses is
 refused; and each setting is written to `sim_fits.parquet`, where the health check names
@@ -890,17 +901,20 @@ NFL's is a field goal). `reflect` and `meditate` refit every league in `LEAGUES`
 
 An engine's test weighs games simulated at one strength to another and sets them beside a
 simulation there (`tests/golden/test_simulation_football.py`,
-`test_simulation_basketball.py`, `test_simulation_hockey_engine.py`); a `tilt` that leaves a route out fails it.
+`test_simulation_basketball.py`, `test_simulation_hockey_engine.py`,
+`test_simulation_baseball_engine.py`); a `tilt` that leaves a route out fails it.
 
 What a second league needs of the first is shared, not copied: the weekly table's upkeep
 (`weekly.py`), the walk's layout of a played game (`walks.py`), the strength fits
-(`run.strength_fits`), the play shares (`roster.play_shares`) and the search of a setting
-over several fits (`rates.best_setting`), and for a league whose store holds a box per player
-its roles (`roles.py`) and what a run before each game could read (`past.py`).
+(`run.strength_fits`, or its two halves `run.piloted` and `run.pilot_fits` where a league
+reads its pilots between them, as MLB does for its loads), the play shares (`roster.play_shares`) and the search of a setting
+over several fits (`rates.best_setting`, `rates.best_half_lives`), and for a league whose
+store holds a box per player its roles and its rates beside the league's (`roles.py`) and what
+a run before each game could read (`past.py`).
 
 `training/simulation_lines.py` fits corrections to the simulated scores of the leagues its
-`PRIOR` names, the NFL and the NBA. It was never tried on hockey, so the NHL's scores serve as
-the engine and the book's line leave them.
+`PRIOR` names, the NFL and the NBA. It was never tried on hockey or baseball, so the NHL's and
+MLB's scores serve as the engine and the book's line leave them.
 
 ## 11. The NBA engine (`basketball/`)
 
@@ -1165,3 +1179,77 @@ MoneyPuck's, which leaves out a shot or two the league counts in three games of 
 matched the league's own shot totals in 440 of 450 games. Each play carries the strength it was
 found at, so the gap in which a penalty ran out is given half to each strength. The gamelog's
 power-play points are those scored five on four, and the box counts the same.
+
+## 13. The MLB engine (`baseball/`)
+
+| Module | Holds |
+|---|---|
+| `pbp.py` | A game's stats API `playByPlay` as plays with the bases before and after each (`parse`), their sum by player, inning and the two hands (`box`), and that sum checked against the gamelog (`reconcile`) |
+| `usage.py` | The play-by-play store: `update` and `read` |
+| `history.py` | The store's box as games (`History`: batters, pitchers, bullpens, teams, batting orders, parks), what the league gave the same plate appearances, and the league rates a player's own are measured against |
+| `fit.py` | The league tables, counted off the stored plays: where everybody goes on each way a plate appearance ends, its pitches, the running plays between pitches, a starter's exit and a lineup starter's replacement |
+| `priors.py` | The half-lives and priors under which each game was best foretold by the ones before it, and each park's multiples |
+| `pilots.py` | What is read off pilots of the lined games: each kind's load |
+| `lineups.py` | The batting orders a side may send out and who starts on its mound: the game's own (`past_cards`), a lineup capture's (`cards_at`), or its orders of late (`projected`) |
+| `league.py` | `load`, `update`, `due`, `refit` and its refusals, `fit_tables`, the margin's fit (`fit_margin`) |
+| `tables.py`, `inputs.py`, `engine.py`, `plays.py`, `live.py`, `walk.py` | As the NBA's (§11) |
+
+**A simulated game** is played a plate appearance at a time. One ends seven ways: a strikeout,
+a walk (a hit batter and an intentional walk with it), a single, a double, a triple, a home run
+or an out in play. The first six race, each at its own rate, against the out in play; the first
+to come is how the plate appearance ends. Where the batter and each runner go on it is drawn
+from what the store saw happen from the same bases and outs, the commonest two dozen ways of
+each cell, so a double play, a sacrifice fly, an error and a runner thrown out at the plate
+come as often as they do. Between plate appearances a runner with the next base open may try
+to steal it, and a pitch may get away (a wild pitch, a passed ball, a balk, a pickoff), each as
+the store saw from those bases and outs.
+
+**A batter's chances** against a pitcher come of four things by the odds-ratio rule for more
+than two outcomes: the league's rate of each kind between the side he stands on and the arm
+he faces, the park's multiple of it, his own multiple and the pitcher's. Each multiple is his
+count beside what the league gave the same plate appearances (same hands, same parks), pulled
+toward 1 by a fitted prior over a fitted half-life. A starter's rates also move with his time
+through the order, read slot by slot so the top of an order is not mistaken for tiring. The
+bullpen is one pitcher a team: its relievers' rates taken together, and the share of batters
+it throws left-handed to.
+
+**The starter** leaves before a batter by a table of how far his pitches stand from his own
+usual count, the runs off him so far and whether an inning is about to open. His usual count
+is his starts' of late, pulled toward a first start's. Only a starter's pitching is kept in the
+box: his earned runs are the fitted share of the runs charged to him, his win wants five
+innings and the lead when he left held to the end, and a quality start six innings with three
+earned runs or fewer.
+
+**The order.** Each simulated game draws each side's batting order from those it may send out.
+A posted lineup is one order. Before one posts, they are the side's last 30 orders against the
+arm it faces, the newest weighing most by a fitted half-life, with the bench in for a batter
+who has left the team or whom the injury report rules out. A lineup's starter is replaced
+before his turn at the rate starters were by inning and margin, and the side's bench bats from
+then on (its `other` row, at a substitute's rates). A starting pitcher no capture names is a
+pitcher nobody has seen.
+
+**Strength** speeds each of the six kinds by its own load, the log rate a unit of strength
+adds, and reaches the game no other way. The time a plate appearance took is drawn with it, so
+a simulated game's weight at another strength follows exactly from its counts of each kind and
+the time each rate was exposed (§4). The loads are read off pilots: the elasticity of each
+kind's played count on how far the book's line stood from the engine's own.
+
+**The line.** The engine meets the book's total and its no-vig moneyline as the NHL's does,
+through the margin of §4: `margin_spread` and `margin_home`, both fitted weekly.
+
+**Extra innings** open with a runner on second in the regular season and without one in the
+postseason. The first inning and the first five innings are kept beside the full game.
+
+**The weekly table** (`data/leagues/mlb/sim_tables.json`) reads two years of games: the league
+tables; each park's multiples; the half-life and prior of each rate of a batter, a pitcher, a
+bullpen and a team; the half-lives of a starter's pitches and of a side's orders; and, off
+pilots of the latest 4,860 lined games (two regular seasons), the loads, the home edge and
+the book weight; and off every lined game of the two years, the margin's two numbers. A
+starter's pitches and a side's orders are tried at half-lives from one game to 25, the rest
+from three to 800. The refusals are the NBA's, with `own_miss` bound at 0.9 of a run.
+
+**The store** takes a game whose plays follow one from the next (the bases and outs each play
+leaves are those the feed states before the next) and whose box is within one of the gamelog's
+on the counts no scorer's later ruling moves. The feed is the stats API's `playByPlay`:
+Savant's game feed misstates the bases. The gamelog holds no reliever, so the history is built
+from the store's own box.

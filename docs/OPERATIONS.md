@@ -137,7 +137,8 @@ every run (`get_ud(capture_dir=…)`, no extra request), then reads each pill th
 feed points at for its per-line entry counts (`entry_counts/`, ~70 requests after
 the board's own, under a 90 s budget) and refreshes the lineup-status decode. Each run
 also stores, under `data/runtime/lineups/<league>/`, the MLB and NHL starters its league
-updates read (no extra request) and, with the NBA live, stats.nba.com's daily lineups while a
+updates read (no extra request; an MLB row carries its game's id, which the simulation reads
+a posted order and a named pitcher by) and, with the NBA live, stats.nba.com's daily lineups while a
 tip is within 2 h; under `data/runtime/weather/<league>/`, Open-Meteo's forecast for each
 NFL and MLB game of the next seven days (one request per league; MLB adds a statsapi
 schedule read); and under `data/runtime/injuries/<league>/`, ESPN's injury list for all
@@ -309,7 +310,9 @@ after each league's gamelog update, since its pair refit reads the NHL's store a
 runs no `reflect`. The same request fills the simulation's play-by-play stores
 ([simulation.md](simulation.md) §11, §12), so a game either store lacks is fetched: a box whose
 simulation store is empty spends the five minutes on about 400 games a night, held in memory
-until the pass ends (about 0.7 MB an NBA game), until it has caught up. To fill one at once:
+until the pass ends (about 0.7 MB an NBA game), until it has caught up. MLB has the
+simulation's store alone (§13): in season the same pass asks the stats API for each finished
+game's `playByPlay`, a second apart, about 15 games a night. To fill one at once:
 `sportstradamus admin backfill-play-by-play --league NHL`, newest games first; with
 `--from-files DIR` it reads payloads already saved and asks the league for nothing.
 
