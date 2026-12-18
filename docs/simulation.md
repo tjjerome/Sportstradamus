@@ -9,9 +9,8 @@ fit's distribution (`blend/fit_curve.py`) pools the simulated values themselves 
 the board snapshot carries to the dashboard in `current_sim_legs.parquet`, beside each game's
 simulated scores and game lines (`games`) in `current_sim_games.parquet`; and the nightly
 pillar scorecard (`blend/pillar_scores.py`) grades both
-([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1, §4.2). The NFL, the NBA and the
-NHL are simulated; every other league reads NaN until its engine is built (MLB and WNBA, in
-that order).
+([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1, §4.2). The NFL, the NBA, the
+NHL and the WNBA are simulated; MLB reads NaN until its engine is built.
 
 This page is the pillar's one home; the package's contract is the docstring of
 `simulation/__init__.py`.
@@ -207,10 +206,10 @@ Nothing the simulation fits or stores is a manual step. Timings and disk use:
 
 | Job | Step | What it does |
 |---|---|---|
-| `reflect`, nightly | `simulation.update` | Stores the games each league played since its store was last brought up to date (§9); the NBA's and the NHL's stores are filled by the next row's fetch |
-| `reflect`, and `meditate` after a gamelog update | `stats/pair_links.update` | Stores the play-by-play of the NBA and NHL games its one fetch a game brings in (§11, §12) |
+| `reflect`, nightly | `simulation.update` | Stores the games each league played since its store was last brought up to date (§9); the NBA's, the WNBA's and the NHL's stores are filled by the next row's fetch |
+| `reflect`, and `meditate` after a gamelog update | `stats/pair_links.update` | Stores the play-by-play of the NBA, WNBA and NHL games its one fetch a game brings in (§11, §12) |
 | `reflect` | `monitor.replay_finished` | Replays each finished game once its posted lines are graded, ahead of any refit, so a game is judged on the table that served it (§6.1) |
-| `reflect` | `simulation.refit_due` | Refits a league's table where one is due: there is none, its layout is not the code's, or it was fitted before the league's latest refit day, 00:00 UTC (Wednesday for the NFL, Monday for the NBA and the NHL), and the store holds a game past those it read. Not under `--skip-update` |
+| `reflect` | `simulation.refit_due` | Refits a league's table where one is due: there is none, its layout is not the code's, or it was fitted before the league's latest refit day, 00:00 UTC (Wednesday for the NFL, Monday for the NBA, the WNBA and the NHL), and the store holds a game past those it read. Not under `--skip-update` |
 | `reflect` | `simulation.prewarm` | §5, after the night's games are stored and any refit |
 | `reflect`, last | `health.check` | Judges drift and plumbing and logs one line (§6.1) |
 | `meditate`, weekly | `simulation.LEAGUES[league].refit` | Refits the dev box's table once every league has trained. Both modes of `sync_to_prod.sh` send `sim_tables.json` |
@@ -293,7 +292,9 @@ refused; and each setting is written to `sim_fits.parquet`, where the health che
 one come to rest at an end of its range (§6.1). The windows and pooling strengths are
 fixed for the same reason: fitted weekly, they are what would chase. Refitted on the store
 as it stood a week, a month and a quarter earlier, the NBA's settings moved by a median
-0.6 %, 3.1 % and 3.6 %, and no half-life moved at all.
+0.6 %, 3.1 % and 3.6 %, and no half-life moved at all. The WNBA plays under a quarter of
+the NBA's games a year, and its windows are twice the NBA's: on the NBA's its settings
+swung from one cut to the next (§8.9).
 
 Still set by hand: the loads of form on the NFL's offense (§9). Their ratios, read off
 the box, swung from 0.01 to 1.2 and from 0.06 to 15 season by season.
@@ -467,14 +468,14 @@ the evenness bound (§8.2) and every first-half player market passes Gate 2.
 
 On the dev box, alone:
 
-| Measure | Target | NFL | NBA | NHL |
-|---|---|---|---|---|
-| One game's full simulation, 10,000 games with its pilots | 2 s | 1.94 s (1.43 to 2.64), two pilots | 0.32 s (0.23 to 0.46), two pilots; 0.18 s without them | 0.23 s (0.20 to 0.28), one pilot |
-| Reading one stored game at a moved line | 0.1 s | 0.11 s | 0.10 s | 0.12 s |
-| A run with no news, both platforms | 15 s on the heaviest slate | 4.9 s for 13 games and 8,357 offers | 5.9 s for 12 games and 8,320 offers | 6.8 s for 13 games and 3,699 offers |
-| A run that simulates everything, both platforms | 2 min, overnight | 30 s for 13 games | 46 s for 12 games | 12 s for 13 games |
-| The overnight pre-warm | | 44 s for the 24 games of an eight-day window; 5 s when nothing changed | the next day's games, as the run above | the next day's games, as the run above |
-| The weekly table | | 168 s, 107 s of it the strength fits' 256 pilots; 3.1 GB | 101 s, 54 s of it the 400 pilots; 5.1 GB | 625 s on four cores, most of it the 2,600 pilots; 2.1 GB |
+| Measure | Target | NFL | NBA | NHL | WNBA |
+|---|---|---|---|---|---|
+| One game's full simulation, 10,000 games with its pilots | 2 s | 1.94 s (1.43 to 2.64), two pilots | 0.32 s (0.23 to 0.46), two pilots; 0.18 s without them | 0.23 s (0.20 to 0.28), one pilot | 0.46 s (0.32 to 0.67), three pilots; 0.20 s without them |
+| Reading one stored game at a moved line | 0.1 s | 0.11 s | 0.10 s | 0.12 s | 0.09 s |
+| A run with no news, both platforms | 15 s on the heaviest slate | 4.9 s for 13 games and 8,357 offers | 5.9 s for 12 games and 8,320 offers | 6.8 s for 13 games and 3,699 offers | 1.6 s for 5 games and 1,229 offers; 1.3 s for 4 games and 1,708 offers |
+| A run that simulates everything, both platforms | 2 min, overnight | 30 s for 13 games | 46 s for 12 games | 12 s for 13 games | 5 s for 5 games |
+| The overnight pre-warm | | 44 s for the 24 games of an eight-day window; 5 s when nothing changed | the next day's games, as the run above | the next day's games, as the run above | the next day's games, as the run above |
+| The weekly table | | 168 s, 107 s of it the strength fits' 256 pilots; 3.1 GB | 101 s, 54 s of it the 400 pilots; 5.1 GB | 625 s on four cores, most of it the 2,600 pilots; 2.1 GB | 143 s, most of it the 800 pilots; 3.6 GB |
 
 The NBA's play loop is compiled (§11): a game's 330 plays ran as passes of array
 arithmetic over the 10,000 games in 1.5 s, and run a game at a time across the box's
@@ -486,9 +487,12 @@ A run with no news reads each game once, whichever platform names it first: per 
 NBA), then 0.3 ms an offer on its players' chances and legs (a market's players are read
 once, however many lines each has). A 16-game NFL Sunday therefore runs in about 6 s, and
 a 45-game day at the NFL's 650 offers a game in about 16 s. A run holds every game it read
-until it ends: its memory peaked at 1.8 GB on the 13 NFL games and 1.7 GB on the 12 NBA
-games. A stored game is one deflated file, about 2.8 MB in the NFL (36 MB for the 13
-games) and 5.3 MB in the NBA (64 MB for the 12).
+until it ends: its memory peaked at 1.8 GB on the 13 NFL games, 1.7 GB on the 12 NBA
+games and 0.7 GB on 5 WNBA games. A stored game is one deflated file, about 2.8 MB in the
+NFL (36 MB for the 13 games), 5.3 MB in the NBA (64 MB for the 12) and 4.8 MB in the WNBA.
+The WNBA's figures are of 2026-09-17 and 2026-09-27, its fullest slates in history; on four
+cores (`taskset -c 0,2,4,6`, four threads) a game's full simulation took 0.43 s, a stored
+game's reading 0.07 s, the quiet run 1.2 s and the weekly table 119 s.
 
 ### 8.6 Limits
 
@@ -773,6 +777,159 @@ and 0.40, and the full game's total at the book's line reads 0.07 low for 0.10 (
 - The book weight stays loose: over three seasons of back data it runs from 0.46 to 0.63 from
   one stretch of 2,600 games to another.
 
+### 8.9 The WNBA's read
+
+The walk of record: the 637 stored games of 2025 and 2026, each season on a table fitted on
+the games before it, on the players who appeared. The injury captures a listed roster needs
+start 2026-11-13, after the 2026 season's last game (**Roster**, below), and the cached
+matrices post 13 of the league's 18 markets.
+
+**Rules.** `plays.RULES["WNBA"]` against the 1,560 stored games: every game has four
+regulation periods whose clock starts at 600 s; every one of 74 overtimes, up to four in a
+game, starts at 300 s; nobody has more than six personal fouls (268 players at six); the team
+with the first play of the first quarter has the fourth's in 99.7 % of games and the other
+team the second's and third's, as in the NBA's store; a shot is worth two or three; the kinds
+of free throw, foul and clock turnover are the NBA's, the 24-second shot clock among them,
+which the late table's last 24 seconds and a play's 48-second cap rest on. A team's plays take
+13.6 s (the NBA's 13.0), 88.7 of them a regulation game for 82.8 points.
+
+**Game lines.** At the book's line every shape test passes over the two seasons (bound
+0.054) and in each alone. The book's weight on the team totals fits at 0.87 and 0.85.
+
+| Line | Error | Mean abs. error | Book's | Evenness (KS) | 50 % / 80 % ranges hold |
+|---|---|---|---|---|---|
+| Total | −0.10 | 13.64 | 13.31 | 0.035 | 46.6 % / 76.8 % |
+| Spread (home less away) | −0.78 | 10.08 | 9.88 | 0.038 | 52.6 % / 80.2 % |
+| Away points | +0.34 | 8.56 | 8.44 | 0.036 | 51.3 % / 78.5 % |
+| Home points | −0.44 | 8.42 | 8.18 | 0.033 | 52.1 % / 79.7 % |
+| First-half total | −0.70 | 8.59 | | 0.040 | 51.3 % / 78.2 % |
+| First-half spread | −0.75 | 7.83 | | 0.038 | 52.3 % / 79.9 % |
+
+By season: 2025 (305 games; total +0.76, KS 0.052; spread KS 0.051; bound 0.078) and 2026
+(332 games; total −0.90, KS 0.066; spread KS 0.062; bound 0.075). The total's ranges run
+narrow in 2026, the 80 % one holding 72.9 %: that season's totals spread wider (a standard
+deviation of 20.8 points against 17 the years before, the book's own miss 14.0 against
+12.6), and its table, cut before it, drew form at 0.056 where the table since fits 0.073
+(**Windows**). Games within
+three points come out 0.9 points of share over the 14.4 % played, and games won by 15 or
+more 0.6 under the 31.2 %. The archive holds no WNBA moneyline to score the home win chance
+against.
+
+On the engine's own rating, with no book, the total ran 3.8 points high in 2025, where it
+fails the evenness bound (KS 0.113), and 0.2 high in 2026 (KS 0.054); the spread holds (KS
+0.045 over both). A served WNBA game almost always has a book.
+
+**Players.** Over every player-game (12,190 a market) the means sit on the results: points
+−0.06 on 8.79, minutes −0.10 on 20.8, rebounds +0.16 on 3.52, assists −0.06 on 2.14. Stars
+pass Gate 2 on every market it scores (largest |z| 0.21 on a full-game market, 0.44 on a
+first-half one, both minutes; 0.34 on the posted lines, the 82 rows of steals), and read low
+as the NBA's do: the top tenth's points run 0.97 under 19.0 (5.1 % [2.9 %, 7.2 %]), their
+minutes 1.03 under 32.4 and their assists 6.8 % under.
+
+**Posted lines.** 29,420 of 29,458 rows priced (228 game dates, 2025-05-16 to 2026-10-09).
+On the 24,796 with a book's own quote the simulation alone scores a Brier 0.0040 above the
+book's ([+0.0020, +0.0058]; 2025 +0.0043 [+0.0007, +0.0078], 2026 +0.0039
+[+0.0017, +0.0062]); on the 4,624 pick'em rows, most of them priced at an even chance, it
+scores 0.0047 [0.0005, 0.0089] under that price. By market, over both kinds of row, Brier less the book's and the mean error
+at the posted players:
+
+| Market | Rows | Brier less book's | Error |
+|---|---|---|---|
+| PTS | 4,670 | +0.004 [+0.002, +0.007] | −0.40 on 13.1 |
+| REB | 3,662 | +0.003 [+0.000, +0.007] | +0.07 on 5.2 |
+| FG3M | 3,418 | −0.002 [−0.005, +0.001] | +0.02 on 1.6 |
+| PR | 3,370 | +0.005 [+0.001, +0.009] | −0.38 on 19.1 |
+| AST | 3,291 | +0.003 [−0.001, +0.007] | −0.26 on 3.9 |
+| PRA | 2,791 | +0.008 [+0.004, +0.012] | −0.73 on 23.4 |
+| PA | 2,622 | +0.009 [+0.005, +0.013] | −0.84 on 18.6 |
+| RA | 2,122 | +0.002 [−0.003, +0.006] | −0.18 on 9.4 |
+
+Fantasy points, shots, blocks and steals together, steals and turnovers (3,474 rows) are
+pick'em rows only. The simulated chance of an over sits 0.025 under the overs that came in,
+where the book's sits 0.014 over them: posted players read low (points 0.40 under 13.1), by
+the stars' pull above and because a posted line is itself news of a larger role.
+
+**Beside the model.** On the 3,993 posted rows the served models' test sets share with the
+walk (140 game dates, 2025-08-30 to 2026-10-09; PR, AST, FG3M and BLST): Brier 0.2466 for
+the simulation, 0.2440 for the model, 0.2470 for the book. The simulation trails the model by
+0.0026 [0.0000, 0.0052] and ties the book (−0.0004 [−0.0036, +0.0027]); its mean with the
+model ties the model (−0.0005 [−0.0018, +0.0007]); its mean with the book beats the book by
+0.0034 [0.0018, 0.0051]. Its correlation with the model is 0.69. It trails the model on PR
+(+0.0066 [+0.0024, +0.0109]) and sits ahead of it on threes inside the noise (−0.0034
+[−0.0080, +0.0013]).
+
+**The EV fit's replay.** Not run, and criterion 4 of §8.1 stands open: history holds no WNBA
+row since `FIRST_CAPTURE` (2026-11-13), so the fit has no `Sim Prob` to weigh. The first
+weeks of the 2027 season fill it nightly, and the replay is read then.
+
+**Roster.** No game can be replayed on a listed roster: no injury capture precedes any
+stored WNBA game. Two things follow for a live run until the 2027 season has been captured.
+The share of listed players who go on to play is the NBA's table's (§11), read by status,
+games since a player's last and tier of court time, a tier being the same part of a 40-minute
+game. And the league's own lineup sheet is not captured, so nobody sits by one.
+
+**Stored games at a moved line.** The five games of 2026-09-17, 894 posted offers a move,
+against a noise of 0.0063 rms between two seeds:
+
+| Move of the team totals | Worth (least) | Read off the store | Stored less fresh: rms / largest / mean |
+|---|---|---|---|
+| Away +0.5 | 9,044 (8,324) | all | 0.0022 / 0.009 / 0.0000 |
+| Home −1.0 | 7,805 (4,891) | 3 of 5 | 0.0034 / 0.018 / −0.0001 |
+| Both +0.25 | 9,404 (8,877) | all | 0.0017 / 0.007 / 0.0000 |
+| Both +0.5 | 9,030 (8,640) | all | 0.0025 / 0.009 / 0.0000 |
+| Spread by 1 | 8,853 (7,882) | 4 of 5 | 0.0025 / 0.009 / +0.0001 |
+| Both to the floor (+0.7 to +1.7) | 8,000 | all | 0.0037 / 0.016 / +0.0001 |
+| Both +1.5 | 5,731 (4,289) | 1 of 5 | 0.0054 / 0.020 / +0.0004 |
+| Spread by 5 | 1,560 (1,406) | none | 0.0119 / 0.038 / +0.0012 |
+
+**Windows.** The table was fitted on the store as it stood on five back dates, at three
+windows. On the NBA's two years and 400 pilots the WNBA's settings swing: two years of it are
+590 lined games, under a quarter of the NBA's.
+
+| Cut | 2025-05-01 | 2025-08-01 | 2026-05-01 | 2026-08-01 | 2026-11-01 |
+|---|---|---|---|---|---|
+| Book weight: 2 years, 400 pilots | 0.92 | 0.87 | 0.87 | 0.70 | 0.87 |
+| 4 years, 800 pilots | 0.87 | 0.85 | 0.85 | 0.82 | 0.88 |
+| 6 years, 1,200 pilots | 0.87 | 0.85 | 0.85 | 0.82 | 0.87 |
+| Home edge: 2 years | 0.033 | 0.040 | 0.039 | 0.039 | 0.047 |
+| 4 years | 0.027 | 0.032 | 0.035 | 0.038 | 0.040 |
+| Form's spread: 2 years | 0.040 | 0.040 | 0.040 | 0.108 | 0.107 |
+| 4 years | 0.040 | 0.047 | 0.056 | 0.079 | 0.073 |
+| Half-lives of skill, team, court time: 2 years | 25, 12, 1.5 | 12, 12, 1.5 | 25, 6, 1.5 | 12, 3, 3 | 12, 3, 3 |
+| 4 years | 12, 6, 1.5 | 12, 6, 1.5 | 12, 6, 1.5 | 12, 6, 1.5 | 12, 6, 1.5 |
+
+On four years and 800 pilots no half-life or staleness setting moves across the five cuts,
+the book weight keeps within 0.06 and usage's spread within 0.227 to 0.245; `own_miss` runs
++3.0 to +3.6 points against its bound of 6. Six years moves the court-time half-life and the
+new-team staleness at the last two cuts and nears 5 GB. Form's spread still climbs, from its
+floor of 0.040 to 0.073, as the wider totals of 2026 come into the window.
+
+The archive's WNBA lines of 2022 are left out of every fit (`league.LINED_SINCE`). Their
+team totals sit on the wrong side about as often as not: the spread they imply misses the
+margin played by 11.4 points on average where no spread at all misses by 11.3 (8.7 against
+11.6 in 2023), and its correlation with the margin is 0.13 against 0.47 to 0.57 in the four
+seasons since. With them among the pilots the book weight fitted 0.64 to 0.73.
+
+**Limits.**
+
+- Criterion 4 of §8.1 is open until the 2027 season fills history (**The EV fit's replay**).
+- No listed roster has been replayed, and the play shares are the NBA's (**Roster**).
+- Posted players read low, their overs priced 2.5 points of chance under what came in
+  (**Posted lines**); stars' points read 5 % low (**Players**).
+- On its own rating the total fails the evenness bound in 2025 (**Game lines**).
+- The total's ranges ran narrow in 2026, and form's spread is still moving (**Windows**).
+- A player's court-time half-life sits at the lowest the fit tries, 1.5 games, at every cut.
+- The store lacks 55 of the gamelog's 1,615 games, and the gamelog itself lacks Phoenix's
+  rows of 110 games of 2021 to 2024 (§11).
+- A player facing her last team in her first game for a new one is listed on both sides:
+  seven player-games of the walk's 12,329 (two of 8,120 in the NBA's walk of this season).
+- Rebounds lean to the defensive end, as the NBA's do: over every player-game defensive
+  rebounds read 0.15 over 2.65 and offensive ones 0.02 over 0.89.
+- Overtime is a little under-produced: 3.9 % of the simulated games of the store's last 300
+  against 4.3 % played.
+- The limits the NBA's read lists for the engine hold here too (§8.7): nothing tells a run
+  who starts, and a player back from a long absence or newly traded is not listed.
+
 ## 9. The NFL engine (`football/`)
 
 | Module | Holds |
@@ -899,10 +1056,10 @@ over several fits (`rates.best_setting`), and for a league whose store holds a b
 its roles (`roles.py`) and what a run before each game could read (`past.py`).
 
 `training/simulation_lines.py` fits corrections to the simulated scores of the leagues its
-`PRIOR` names, the NFL and the NBA. It was never tried on hockey, so the NHL's scores serve as
-the engine and the book's line leave them.
+`PRIOR` names, the NFL and the NBA. It was never tried on hockey or on the WNBA, so the NHL's
+and the WNBA's scores serve as the engine and the book's line leave them.
 
-## 11. The NBA engine (`basketball/`)
+## 11. The basketball engine (`basketball/`): the NBA and the WNBA
 
 | Module | Holds |
 |---|---|
@@ -916,11 +1073,32 @@ the engine and the book's line leave them.
 | `inputs.py` | `BasketballInputs` and `build_inputs`: a game's rosters, court time and rates |
 | `pregame.py` | What a simulated game draws before the tip |
 | `engine.py`, `plays.py` | `simulate`: a game's pregame draws, then its games played out; the box score, a league's rules and the compiled play loop |
-| `live.py` | The module `simulation.LEAGUES` holds (§10) |
-| `walk.py` | The walk-forward validation (§8), `played` and the team rates the health check holds the engine to |
+| `live.py` | What `simulation.LEAGUES` holds of each league (§10): `live.LEAGUES`, one namespace a league |
+| `walk.py` | The walk-forward validation (§8), `played` and the team rates the health check holds the engine to; `walk.WALKS`, one namespace a league |
 
-One engine serves the NBA and, later, the WNBA: a league's rules (`plays.RULES`: periods,
-their length, overtime's, the foul limit) ride in a game's inputs.
+One engine serves the NBA and the WNBA. A league is a code: whatever is handed a `Stats`, a
+`History` or a `Game` reads the league off it, and each thing that differs between the two is
+a mapping keyed by that code.
+
+| What differs | Where | NBA | WNBA |
+|---|---|---|---|
+| Rules, which ride in a game's inputs | `plays.RULES` | four periods of 720 s, overtimes of 300 s, out on the sixth foul | four of 600 s, overtimes of 300 s, the sixth foul |
+| Tiers of court time | `Rules.tier_seconds` | 5, 12, 20, 28 and 34 minutes | the same parts of a 40-minute game: 4:10, 10, 16:40, 23:20 and 28:20 |
+| The feed's host | `pair_links._FETCHES` | stats.nba.com | stats.wnba.com, the same `PlayByPlayV3` |
+| Other feeds' team codes | `pbp.TEAM_CODES` | `stats.nba.TEAM_ABBR_FIXUPS` | `stats.wnba.TEAM_ABBR_FIXUPS` |
+| Schedule ids counted | `live._COUNTED` | regular season, playoffs, play-in, Cup final | regular season, playoffs, Commissioner's Cup final |
+| Team-total band | `league.TEAM_TOTAL_BAND` | 85 to 137 | 58 to 112 |
+| The refit's own-miss bound | `league.MAX_OWN_MISS` | 8 points | 6 |
+| Years a fit reads | `league.FIT_YEARS` | 2 | 4 |
+| Lined games piloted | `league.BOOK_FIT_GAMES` | the latest 400 | the latest 800 |
+| Archived game lines read | `league.LINED_SINCE` | all | from 2023 |
+| Play shares of the listed | `league.BORROWED_SHARES` | its own captures | the NBA's table's, until its own captures reach 100 games a lead |
+| Store, table, gamelog | `data/leagues/<code>/` | `nba/` | `wnba/` |
+
+Everything else is one code path, and every fitted number but the borrowed play shares is
+each league's own: the WNBA's table is fitted off the WNBA's store. The rules were checked
+against the WNBA's stored play-by-play, and its windows chosen on back-dated cuts of its
+store (§8.9).
 
 **The weekly table** (`sim_tables.json`). Every entry is fitted off the store:
 
@@ -944,7 +1122,7 @@ their length, overtime's, the foul limit) ride in a game's inputs.
 - the half-lives of a player's skill, a team's tendencies, a player's usage and his court
   time, the prior behind each multiplier and behind a player's usual court time, and the
   games a new season and a new team each age a player's usage and court time by: each the
-  one under which two years of games were best foretold by the games before them. Usage
+  one under which the league's `FIT_YEARS` of games were best foretold by the games before them. Usage
   and court time keep separate half-lives on one clock, and every clock is tried with every
   half-life: a role's minutes turn over in days and its share of the plays over weeks, and
   on one half-life for both a long-run high-usage player's share came out 4 % under what
@@ -953,8 +1131,8 @@ their length, overtime's, the foul limit) ride in a game's inputs.
   a short-handed team's lift carries it, and how much further it carries a player whose
   position one of the team's top five by usual court time, now sitting, plays
   (`priors.court_time`, `priors.covering`);
-- the home edge and the weight on the book's team totals, off pilots of the latest 400
-  lined games (§4);
+- the home edge and the weight on the book's team totals, off pilots of the league's latest
+  `BOOK_FIT_GAMES` lined games (§4);
 - the spreads a simulated game draws by before the tip. Usage's is read off the same
   pilots, drawn at `pregame.USAGE_START` (0.18): the spread at which each player's
   simulated points, over the games he played, spread around their mean as his played
@@ -962,7 +1140,7 @@ their length, overtime's, the foul limit) ride in a game's inputs.
   (`anchor.fit_lean`, which the NFL's pass lean shares: 0.21). Read off the box instead,
   how far a night's share of the plays spreads beyond a count's own noise, it ran 0.10:
   plays spread as played ones do at that, but points miss by more, and walked at it the
-  posted points, PRA and PR lines priced worse. Pace's and form's are read over the two
+  posted points, PRA and PR lines priced worse. Pace's and form's are read over the
   years fitted on. Pace's is how far a game's plays spread around what its
   two teams' paces foretold, less the count's own noise, which is read off how far a game's
   two halves differ: they share the game's pace and nothing else (`priors.pace_spread`:
@@ -979,9 +1157,11 @@ their length, overtime's, the foul limit) ride in a game's inputs.
   nearest its own.
 
 A refit writes no table, raising `RefitRefused`, where the store holds under 90 % of the
-gamelog's games of the two years fitted on, a report lead has captures for fewer than 100
-stored games, its games end before the held table's, or `own_miss` is more than 8 points
-either way. `update` fetches nothing: the nightly fetch the store shares with
+gamelog's games of the years fitted on, a report lead has captures for fewer than 100
+stored games, its games end before the held table's, or `own_miss` is more than the league's
+bound either way. The WNBA's injury captures began on 2026-11-13, after its season: until
+they reach 100 of its games a lead, its refit reads the play shares of the NBA's table on the
+same box (`BORROWED_SHARES`) and logs a warning, and is refused where that table is missing. `update` fetches nothing: the nightly fetch the store shares with
 `stats/pair_links` fills it (below).
 
 **A game's inputs.** Each listed player, and one `other` slot a team for a minute of
@@ -1066,7 +1246,7 @@ the least; a band's counts are pulled toward all plays' by `LATE_PRIOR` plays. W
 4.6 % played, and margins of one to three fell from 5.3 % each to 3.8 %, 4.3 % and 5.0 %
 (played 3.7 %, 4.5 %, 4.5 %).
 
-**The play-by-play store.** Four files under `data/leagues/nba/`, every team under the gamelog's code:
+**The play-by-play store.** Four files under `data/leagues/<code>/`, every team under the gamelog's code:
 
 - `pbp_events.parquet`: one row an action (shot, heave, free throw, rebound, turnover, foul,
   steal, block, substitution, jump ball, violation, timeout, a period's start and end) with
@@ -1081,7 +1261,10 @@ the least; a band's counts are pulled toward all plays' by `LATE_PRIOR` plays. W
 
 A game is stored only when every name the feed gives in text alone (a passer, a player
 brought on) fits one player and no stat of any of its gamelog rows misses the events' sum by
-more than one. A refused game is logged and asked for again on later runs, `MAX_TRIES` (3)
+more than one. A name that fits nobody among the game's players is looked for twice more:
+under the feed's spelling with an initial ("A. Smith"), which names a teammate the gamelog
+lacks beside her namesake, and under the first part of a hyphenated last name, since the feed
+now spells a renamed player's old games "Laney-Hamilton" where their text still says "Laney". A refused game is logged and asked for again on later runs, `MAX_TRIES` (3)
 times in all, because the league corrects a box score for days after its game; deleting
 `pbp_refused.parquet` makes the store ask for every one again. Of the gamelog's 3,073 games
 from April 2024 to December 2026 the dev box's store holds 3,028 (98.5 %); most of the
@@ -1090,8 +1273,19 @@ mid-November 2026 that were checked against the league's own rotation data, 99.7
 player-games match the gamelog on every stat and the rest miss by one, and a player's
 seconds on court are within a second of the rotation data for 99.5 %.
 
+Of the WNBA gamelog's 1,615 games of 2021 to 2026 the dev box's store holds 1,560 (96.6 %;
+by season 200 of 209, 230 of 239, 242 of 260, 251 of 262, 305 of 311 and 332 of 334). Of the
+other 55, 49 name a substitute who never acts in her period, so the feed gives her no id, and
+whom the gamelog lacks; 6 miss the gamelog's box, two of them games the gamelog holds as they
+stood mid-game. That gamelog has holes the store works around: 110 games of 2021 to 2024
+carry one team's rows only (Phoenix's are missing every time), and some players have no row
+for a team they played for. The store keeps such a game whole off the feed where the listed
+team reconciles (98 of the 110), and `load_history` gives the missing team its row of the
+game from the other's.
+
 **Filling it.** `stats/pair_links.update` fetches each finished game since its `FIRST_DATE`
-that either its own store or this one lacks, once, and hands the payload to both. This
+that either its own store or this one lacks, once, and hands the payload to both; a WNBA
+game is fetched off stats.wnba.com for this store alone. This
 store's side runs behind `failures.guarded` (§5): a failure in it costs the links nothing
 and is recorded in `sim_failures.parquet`, which the health check reads. The past comes from `sportstradamus admin backfill-play-by-play`: every game
 of the gamelog the store still asks for, newest first, through the same fetch (0.75 s a
