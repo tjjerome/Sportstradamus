@@ -30,6 +30,7 @@ from sportstradamus.simulation.basketball.history import (
 )
 from sportstradamus.simulation.basketball.inputs import build_inputs
 from sportstradamus.simulation.basketball.pregame import USAGE_START
+from sportstradamus.simulation.failures import RefitRefused
 from sportstradamus.simulation.inputs import REPORT_COLUMNS, Game, line_quotes, named_games
 from sportstradamus.simulation.run import SEED, key_rng, simulate_game
 from sportstradamus.stats.nba import TEAM_ABBR_FIXUPS
@@ -278,6 +279,33 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
     assert {
         "half_life", "prior", "stale", "home_edge", "book_weight", "spread", "form_spread"
     } <= set(record["setting"])  # fmt: skip
+
+
+@pytest.mark.slow
+def test_the_wnbas_table_is_its_own_and_borrows_the_nbas_play_shares(store, monkeypatch, caplog):
+    """The WNBA's injury captures began after its last season. Until they reach enough of its
+    games a refit reads the play shares of the NBA's table; the NBA, which borrows from
+    nobody, is refused.
+    """
+    lent = league.play_shares(HISTORY, store.starts)
+    lent["by_lead"][0]["listed"]["Day-To-Day"] = 0.123
+    league.table_path("NBA").write_text(json.dumps({"league": {"play_share": lent}}))
+    (league.table_path("WNBA").parent).mkdir()
+    monkeypatch.setattr(past, "CAPTURED_GAMES", GAMES + 1)
+    # The made-up league scores as the NBA does.
+    monkeypatch.setitem(league.TEAM_TOTAL_BAND, "WNBA", league.TEAM_TOTAL_BAND["NBA"])
+    wnba = SimpleNamespace(gamelog=LOG, season=2026, league="WNBA")
+
+    with caplog.at_level("WARNING", logger="log"):
+        league.refit(wnba)
+
+    assert held_table("WNBA")["league"]["play_share"] == lent
+    assert league.load(wnba).history.league == "WNBA"
+    assert "[WNBA] play shares read off the NBA's table: the injury captures cover" in caplog.text
+    assert set(pd.read_parquet(weekly.SIM_FITS_PATH)["league"]) == {"WNBA"}
+    assert "fitted" not in held_table("NBA")
+    with pytest.raises(RefitRefused, match="the injury captures cover"):
+        league.refit(store.stat_data)
 
 
 def test_a_refit_is_due_without_a_table_and_each_week_that_brought_games(store):

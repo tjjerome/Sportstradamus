@@ -38,6 +38,7 @@ from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.failures import RefitRefused
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import strength_fits
+from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.game_starts import game_starts
 
@@ -72,6 +73,10 @@ GAME_TIME_STATUSES = ("Day-To-Day",)
 # The statuses the injury report captures have held. One new to them sits its player too,
 # which the health check asks someone to confirm.
 KNOWN_STATUSES = (*GAME_TIME_STATUSES, "Out", "Suspension")
+# The league whose play shares a league reads while its own injury captures reach fewer than
+# ``past.CAPTURED_GAMES`` games. The WNBA's captures began after its 2026 season ended; the
+# report words a status the same in both leagues, and a tier is the same part of a game.
+BORROWED_SHARES = {"WNBA": "NBA"}
 # The least of the gamelog's games of the years fitted on the play-by-play store may hold: a
 # box still being backfilled fits no table on the newest few weeks alone.
 STORED_SHARE = 0.9
@@ -287,9 +292,24 @@ def closing_lines(history: History, starts: pd.Series) -> pd.DataFrame:
 
 
 def play_shares(history: History, starts: pd.Series) -> dict:
-    """``past.play_shares`` of the stored games: a sitting teammate may promote any other."""
+    """``past.play_shares`` of the stored games: a sitting teammate may promote any other.
+
+    A league of ``BORROWED_SHARES`` whose captures reach too few games yet reads the other
+    league's table's.
+
+    Raises:
+        RefitRefused: The captures reach too few games, and the league borrows from none.
+    """
     one_group = replace(history, players=history.players.assign(position=""))
     code = history.league
-    return past.play_shares(
-        code, one_group, starts, TEAM_CODES[code], GAME_TIME_STATUSES, RECENT_GAMES, TIERS
-    )
+    try:
+        return past.play_shares(
+            code, one_group, starts, TEAM_CODES[code], GAME_TIME_STATUSES, RECENT_GAMES, TIERS
+        )
+    except RefitRefused as too_few:
+        if code not in BORROWED_SHARES:
+            raise
+        lender = BORROWED_SHARES[code]
+        logger.warning(f"[{code}] play shares read off the {lender}'s table: {too_few}")
+        with table_path(lender).open() as file:
+            return json.load(file)["league"]["play_share"]
