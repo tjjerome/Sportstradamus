@@ -52,12 +52,14 @@ LEAGUE = "NHL"
 TEAM_CODES = ABBR_MAP | BOARD_TEAMS[LEAGUE]
 TABLE_PATH = LEAGUES_DIR / "nhl" / "sim_tables.json"
 # The table's shape; bumped when new code needs a refit before it reads one as meant.
-TABLE_LAYOUT = 1
+TABLE_LAYOUT = 2
 # Years of games the half-lives, priors, spreads and home edge are read off.
 FIT_YEARS = 2
-# Latest games with a closing line the pilots are run of: the home edge, the book weight, the
-# saved shots' load and the leans are read off them.
-BOOK_FIT_GAMES = 800
+# Latest games with a closing line the pilots are run of, two regular seasons: the home edge,
+# the book weight, the saved shots' load and the leans are read off them. A game of six goals
+# says little of a side: read off 800, the book weight ran from 0.30 to 0.76 from one stretch
+# of games to the next.
+BOOK_FIT_GAMES = 2600
 # The weekday, Monday 0, a week's refit falls due: Monday, once the weekend's games are in.
 REFIT_WEEKDAY = 0
 # ``weekly.keep``'s bound on the pilots' miss of the book's closing totals, in goals a game of
