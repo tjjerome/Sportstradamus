@@ -27,6 +27,7 @@ under the gamelog's stat names.
 import pandas as pd
 
 from sportstradamus.helpers import team_code
+from sportstradamus.simulation import play_store
 
 GOAL = "goal"
 SHOT = "shot"
@@ -295,14 +296,8 @@ def reconcile(
     if scored != final["away_score"] + final["home_score"]:
         return f"its goals come to {scored}, not {final['away_score']}-{final['home_score']}"
     goalie = played["position"] == "G"
-    for rows, stats in ((played[~goalie], SKATER_STATS), (played[goalie], GOALIE_STATS)):
-        logged = rows.set_index(rows["playerId"].astype(int))[stats]
-        summed = counted.groupby("player")[stats].sum().reindex(logged.index, fill_value=0)
-        miss = (summed - logged).abs().stack()
-        if miss.max() > MAX_MISS:
-            player, stat = miss.idxmax()
-            return (
-                f"{stat} of player {player} is {summed.at[player, stat]} in the play-by-play "
-                f"and {logged.at[player, stat]:.0f} in the gamelog"
-            )
-    return None
+    misses = (
+        play_store.box_miss(counted, rows, stats, MAX_MISS)
+        for rows, stats in ((played[~goalie], SKATER_STATS), (played[goalie], GOALIE_STATS))
+    )
+    return next(filter(None, misses), None)

@@ -30,6 +30,33 @@ def held_fit(path: Path) -> dict | None:
     return None if table is None else {"layout": 0, "fitted_at": None} | table["fitted"]
 
 
+def require_stored(
+    league: str, ids: pd.Series, dates: pd.Series, held: pd.Series, years: int, share: float
+) -> None:
+    """Refuse a refit whose play-by-play store holds too few of the gamelog's games.
+
+    Args:
+        league: The league's code.
+        ids: The gamelog's game ids, a row a player.
+        dates: Their dates, row for row.
+        held: The ids of the games the store holds.
+        years: The years of games a table is fitted on.
+        share: The least share of them the store must hold.
+
+    Raises:
+        RefitRefused: Naming the backfill that fills the store.
+    """
+    since = dates.max() - pd.DateOffset(years=years)
+    played = ids[dates >= since].drop_duplicates()
+    stored = played.isin(held).mean()
+    if stored < share:
+        raise RefitRefused(
+            f"the play-by-play store holds {stored:.0%} of the gamelog's {len(played)} games "
+            f"since {since:%Y-%m-%d}, under {share:.0%}: "
+            f"run `sportstradamus admin backfill-play-by-play --league {league}`"
+        )
+
+
 def due(
     held: dict | None,
     layout: int,

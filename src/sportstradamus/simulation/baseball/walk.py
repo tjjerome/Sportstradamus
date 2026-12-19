@@ -98,6 +98,8 @@ def walk(
             inputs = build_inputs(league, game, cards)
             # A day nothing was posted for still hands on the lines' columns.
             posted = offers.get(f"{game.date:%Y-%m-%d}", posted_lines.iloc[:0])
+            # Each league's walk hands the core its replays alike, over a past of its own.
+            # pylint: disable=duplicate-code
             past = _past(
                 league.history,
                 game,

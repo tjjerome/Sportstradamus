@@ -19,9 +19,8 @@ from sportstradamus.helpers.io import (
     LEAGUES_DIR,
     LINEUP_CAPTURE_DIR,
     newest_capture,
-    read_parquet_safe,
 )
-from sportstradamus.simulation import past, weekly
+from sportstradamus.simulation import past, play_store, weekly
 from sportstradamus.simulation.failures import RefitRefused
 from sportstradamus.simulation.hockey import fit, usage
 from sportstradamus.simulation.hockey.engine import simulate
@@ -108,6 +107,9 @@ def update(stat_data: Stats) -> int:
     return int(stat_data.gamelog["gameId"].max() // 1_000_000)
 
 
+# What ``simulation.LEAGUES`` asks of a league over its table and its store: the same in each
+# league, on its own constants.
+# pylint: disable=duplicate-code
 def due(stat_data: Stats, now: pd.Timestamp) -> str | None:
     """Why the weekly table wants a refit (``weekly.due``); None while it stands.
 
@@ -129,11 +131,7 @@ def stored_games() -> pd.DataFrame:
     Returns:
         ``game_id`` and ``game_date``, the gamelog file's; no rows before the first store.
     """
-    log = read_parquet_safe(LEAGUES_DIR / "nhl" / "gamelog.parquet", columns=["gameId", "gameDate"])
-    games = log.reindex(columns=["gameId", "gameDate"]).drop_duplicates("gameId")
-    ids = games["gameId"].astype(str)
-    games = pd.DataFrame({"game_id": ids, "game_date": pd.to_datetime(games["gameDate"])})
-    return games[ids.isin(usage.read(LEAGUE, "games")["game_id"])]
+    return play_store.stored_games(LEAGUE, usage.read(LEAGUE, "games")["game_id"])
 
 
 def refit(stat_data: Stats) -> None:
@@ -146,16 +144,14 @@ def refit(stat_data: Stats) -> None:
     start = perf_counter()
     log = stat_data.gamelog
     history = stored_history(log)
-    dates = pd.to_datetime(log["gameDate"])
-    since = dates.max() - pd.DateOffset(years=FIT_YEARS)
-    played = log.loc[dates >= since, "gameId"].astype(str).unique()
-    stored = np.isin(played, history.teams["game_id"]).mean()
-    if stored < STORED_SHARE:
-        raise RefitRefused(
-            f"the play-by-play store holds {stored:.0%} of the gamelog's {len(played)} games "
-            f"since {since:%Y-%m-%d}, under {STORED_SHARE:.0%}: "
-            "run `sportstradamus admin backfill-play-by-play --league NHL`"
-        )
+    weekly.require_stored(
+        LEAGUE,
+        log["gameId"].astype(str),
+        pd.to_datetime(log["gameDate"]),
+        history.teams["game_id"],
+        FIT_YEARS,
+        STORED_SHARE,
+    )
     table = fit_tables(
         usage.read(LEAGUE, "events"),
         history,
@@ -171,6 +167,9 @@ def refit(stat_data: Stats) -> None:
         f"half-lives {rates['half_life']}; home edge {rates['home_edge']:.3f}; "
         f"book weight {rates['book_weight']:.2f}; fitted in {perf_counter() - start:.0f} s"
     )
+
+
+# pylint: enable=duplicate-code
 
 
 def fit_tables(
