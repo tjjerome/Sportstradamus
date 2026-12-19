@@ -483,14 +483,14 @@ the evenness bound (§8.2) and every first-half player market passes Gate 2.
 
 On the dev box, alone:
 
-| Measure | Target | NFL | NBA | NHL | WNBA |
-|---|---|---|---|---|---|
-| One game's full simulation, 10,000 games with its pilots | 2 s | 1.94 s (1.43 to 2.64), two pilots | 0.32 s (0.23 to 0.46), two pilots; 0.18 s without them | 0.23 s (0.20 to 0.28), one pilot | 0.46 s (0.32 to 0.67), three pilots; 0.20 s without them |
-| Reading one stored game at a moved line | 0.1 s | 0.11 s | 0.10 s | 0.12 s | 0.09 s |
-| A run with no news, both platforms | 15 s on the heaviest slate | 4.9 s for 13 games and 8,357 offers | 5.9 s for 12 games and 8,320 offers | 6.8 s for 13 games and 3,699 offers | 1.6 s for 5 games and 1,229 offers; 1.3 s for 4 games and 1,708 offers |
-| A run that simulates everything, both platforms | 2 min, overnight | 30 s for 13 games | 46 s for 12 games | 12 s for 13 games | 5 s for 5 games |
-| The overnight pre-warm | | 44 s for the 24 games of an eight-day window; 5 s when nothing changed | the next day's games, as the run above | the next day's games, as the run above | the next day's games, as the run above |
-| The weekly table | | 168 s, 107 s of it the strength fits' 256 pilots; 3.1 GB | 101 s, 54 s of it the 400 pilots; 5.1 GB | 625 s on four cores, most of it the 2,600 pilots; 2.1 GB | 143 s, most of it the 800 pilots; 3.6 GB |
+| Measure | Target | NFL | NBA | NHL | WNBA | MLB |
+|---|---|---|---|---|---|---|
+| One game's full simulation, 10,000 games with its pilots | 2 s | 1.94 s (1.43 to 2.64), two pilots | 0.32 s (0.23 to 0.46), two pilots; 0.18 s without them | 0.23 s (0.20 to 0.28), one pilot | 0.46 s (0.32 to 0.67), three pilots; 0.20 s without them | 0.13 s (0.12 to 0.16), one pilot |
+| Reading one stored game at a moved line | 0.1 s | 0.11 s | 0.10 s | 0.12 s | 0.09 s | 0.10 s |
+| A run with no news, both platforms | 15 s on the heaviest slate | 4.9 s for 13 games and 8,357 offers | 5.9 s for 12 games and 8,320 offers | 6.8 s for 13 games and 3,699 offers | 1.6 s for 5 games and 1,229 offers; 1.3 s for 4 games and 1,708 offers | 9.0 s for 13 games and 8,799 offers |
+| A run that simulates everything, both platforms | 2 min, overnight | 30 s for 13 games | 46 s for 12 games | 12 s for 13 games | 5 s for 5 games | 13 s for 13 games |
+| The overnight pre-warm | | 44 s for the 24 games of an eight-day window; 5 s when nothing changed | the next day's games, as the run above | the next day's games, as the run above | the next day's games, as the run above | the next day's games, as the run above |
+| The weekly table | | 168 s, 107 s of it the strength fits' 256 pilots; 3.1 GB | 101 s, 54 s of it the 400 pilots; 5.1 GB | 625 s on four cores, most of it the 2,600 pilots; 2.1 GB | 143 s, most of it the 800 pilots; 3.6 GB | 500 s, most of it the 4,860 pilots; 2.3 GB |
 
 The NBA's play loop is compiled (§11): a game's 330 plays ran as passes of array
 arithmetic over the 10,000 games in 1.5 s, and run a game at a time across the box's
@@ -508,6 +508,11 @@ NFL (36 MB for the 13 games), 5.3 MB in the NBA (64 MB for the 12) and 4.8 MB in
 The WNBA's figures are of 2026-09-17 and 2026-09-27, its fullest slates in history; on four
 cores (`taskset -c 0,2,4,6`, four threads) a game's full simulation took 0.43 s, a stored
 game's reading 0.07 s, the quiet run 1.2 s and the weekly table 119 s.
+MLB's are of 2026-09-26: a run's memory peaked at 2.8 GB on its 13 games, and a stored game
+is 3.2 MB (41 MB for the 13). On four cores a game's full simulation took 0.25 s, a stored
+game's reading 0.07 s, the quiet run 8.5 s and the weekly table 591 s. That quiet run priced
+no pitcher: a run reads a game's starters off a lineup capture, and none holds a game of
+2026.
 
 ### 8.6 Limits
 
@@ -944,6 +949,136 @@ seasons since. With them among the pilots the book weight fitted 0.64 to 0.73.
   against 4.3 % played.
 - The limits the NBA's read lists for the engine hold here too (§8.7): nothing tells a run
   who starts, and a player back from a long absence or newly traded is not listed.
+
+### 8.10 MLB's read
+
+The walk of record: the 4,944 games of 2025 and 2026, postseasons with them, each season on a
+table fitted on the games before it, on the batters who batted and the pitchers who started.
+The store starts with 2024, so the table behind 2025 knows one season.
+
+**Game lines.** At the book's line the full game's total and spread pass the evenness bound in
+2026 (KS 0.018 and 0.023 against 0.027) and miss it in 2025 (0.035 and 0.033), where the
+total reads 0.15 runs high: a third of what the engine's own rating was over by that season
+(**Limits**), at a book weight of 0.67 (0.75 for 2026, 0.80 today). The first inning's total
+passes in both.
+
+| Line | Error | Mean abs. error | Book's | Evenness (KS) | 50 % / 80 % ranges hold |
+|---|---|---|---|---|---|
+| Total | +0.08 | 3.54 | 3.51 | 0.024 | 55.4 % / 82.9 % |
+| Spread (home less away) | −0.06 | 3.48 | 3.47 | 0.024 | 54.3 % / 80.3 % |
+| Away runs | +0.07 | 2.55 | 2.51 | 0.036 | 57.2 % / 84.0 % |
+| Home runs | +0.01 | 2.41 | 2.40 | 0.026 | 58.8 % / 84.6 % |
+| First-inning total | −0.02 | 1.08 | | 0.015 | 83.1 % / 93.3 % |
+| First-inning spread | −0.08 | 0.87 | | 0.026 | 60.4 % / 87.1 % |
+
+Over the two seasons together the bound is 0.019. The home win chance scores a Brier of 0.2427
+against the no-vig moneyline's 0.2425 on the 4,800 games with one (the gap's interval spans
+zero). One-run games come out 1.3 points of share over the 28.4 % played, games won by five or
+more 3.5 under the 28.5 % and shutouts 1.7 under the 12.9 %. A first inning with a run comes
+1.2 points under the 50.4 % played. On the engine's own rating, with no book, the total runs
+0.29 high and fails (KS 0.044), and the home win Brier is 0.2450.
+
+**Players.** Over every player-game (88,000 a batter's market, 9,800 starts) the means sit on
+the results: hits +0.008 on 0.880, total bases +0.008 on 1.448, runs +0.011 on 0.471, walks
++0.008 on 0.392, home runs −0.001 on 0.127, a batter's strikeouts +0.014 on 0.885; a starter's
+pitches +0.16 on 82.9, outs +0.01 on 15.15, strikeouts +0.03 on 4.69, hits allowed +0.04 on
+4.76, walks allowed +0.03 on 1.93, runs allowed +0.05 on 2.54. The largest star |z| is 0.13 on
+a full-game market (pitcher fantasy points) and 0.06 on the posted lines (pitching outs).
+
+**Posted lines.** All 825,135 rows priced. Brier less the book's, by season: 2025 +0.0002
+[−0.0000, +0.0005], 2026 −0.0053 [−0.0064, −0.0041]. The lead of 2026 is no win: it is home
+runs' (−0.028), stolen bases' (−0.020) and doubles' (−0.006), whose archived prices that
+season lean 0.04 to 0.09 of chance to the over. By market, and the mean error at the posted
+players:
+
+| Market | Rows | Brier less book's | Error |
+|---|---|---|---|
+| Hits | 78,199 | +0.000 [+0.000, +0.001] | +0.006 on 0.89 |
+| Total bases | 77,913 | +0.000 [+0.000, +0.001] | +0.003 on 1.46 |
+| RBI | 77,570 | −0.000 [−0.000, +0.000] | +0.009 on 0.46 |
+| Singles | 77,460 | +0.000 [+0.000, +0.001] | +0.006 on 0.58 |
+| Hits + runs + RBI | 76,900 | +0.001 [+0.000, +0.001] | +0.026 on 1.82 |
+| Home runs | 76,327 | −0.002 [−0.002, −0.001] | −0.001 on 0.13 |
+| Runs | 76,241 | −0.000 [−0.000, +0.000] | +0.012 on 0.48 |
+| Walks | 69,964 | +0.000 [−0.000, +0.001] | +0.005 on 0.41 |
+| Doubles | 69,566 | −0.001 [−0.001, −0.000] | −0.001 on 0.17 |
+| Stolen bases | 65,180 | −0.001 [−0.002, −0.001] | +0.007 on 0.08 |
+| Hitter fantasy points | 22,757 | | −0.07 on 8.02 |
+| Batter strikeouts | 14,160 | +0.001 [−0.000, +0.002] | +0.022 on 0.91 |
+| Pitcher strikeouts | 8,730 | +0.007 [+0.005, +0.010] | +0.02 on 4.84 |
+| Hits allowed | 8,557 | +0.004 [+0.002, +0.005] | +0.02 on 4.94 |
+| Runs allowed | 8,550 | +0.002 [+0.000, +0.003] | +0.04 on 2.62 |
+| Pitching outs | 7,673 | +0.011 [+0.008, +0.013] | −0.07 on 15.85 |
+| Walks allowed | 7,293 | −0.004 [−0.007, −0.001] | +0.02 on 2.01 |
+| Pitcher fantasy points | 2,095 | | −0.40 on 29.0 |
+
+`pitches thrown` has no posted row and is judged on every start alone. A starter's markets
+trail the book where the book knows his leash for the day: a posted outs line less the
+simulation's mean has a spread of 1.14 outs, and the result follows it (slope 0.85).
+
+**Beside the model.** On the 107,127 posted rows the served models' test sets share with the
+walk (157 game dates of 2026): Brier 0.1920 for the simulation, 0.1921 for the model, 0.1996
+for the book, that last with 2026's leaning prices. The simulation's mean with the model beats
+the model by 0.0005 [0.0003, 0.0007]. Its correlation with the model is 0.97 over every market
+and 0.62 to 0.90 within one. It beats the model on home runs (0.0009 [0.0003, 0.0014]) and
+trails it past its interval on hits + runs + RBI alone (0.0010 [0.0001, 0.0019]).
+
+**The EV fit's replay** cannot be run before the 2027 season. The fit counts a leg from
+2026-10-09 on, which leaves MLB 14 postseason dates, too few to walk forward. On a copy of
+history priced on 98 % of its MLB rows (455,714 of 463,075), `w_sim` came out both sides of
+zero by stratum on those dates (−0.16 ± 0.11 to +0.16 ± 0.08): no read.
+
+**Batting orders.** No lineup capture holds an MLB game yet, the captures having begun after
+the season. With each side's order projected as a run before its lineup posts would project
+it, and no injury report, 98.9 % of the posted rows are priced (842,962 of 852,448) and the
+rows both walks price score 0.00017 [0.00012, 0.00021] worse than on the orders as batted;
+game lines read the same. The posted batters' means then run high (hits +0.03 on 0.86): a
+projected order bats a regular who sat.
+
+**Stored games at a moved line.** The 13 games of 2026-09-26, 5,635 posted offers a move,
+against a noise of 0.0071 rms between two seeds:
+
+| Move of the team totals | Worth (least) | Read off the store | Stored less fresh: rms / largest / mean |
+|---|---|---|---|
+| Away +0.25 | 9,917 (9,839) | all | 0.0028 / 0.021 / +0.0002 |
+| Home −0.5 | 9,537 (9,098) | all | 0.0040 / 0.044 / +0.0001 |
+| Both +0.125 | 9,954 (9,889) | all | 0.0027 / 0.024 / +0.0002 |
+| Both +0.25 | 9,848 (9,710) | all | 0.0038 / 0.030 / +0.0002 |
+| Spread by 0.5 | 9,790 (9,582) | all | 0.0037 / 0.039 / 0.0000 |
+| Both +0.75 | 8,660 (8,258) | all | 0.0059 / 0.056 / +0.0001 |
+| Both to the floor (+0.8 to +1.1) | 8,000 | all | 0.0066 / 0.046 / 0.0000 |
+| Spread by 2 | 7,420 (6,855) | 1 game of 13 | 0.0063 / 0.043 / +0.0001 |
+
+Before a batter in under 5 % of the drawn orders went unpriced (§13) the same check's noise
+was 0.011 and its largest gap 0.28.
+
+**Limits.**
+
+- The engine's own rating scores 0.29 runs a game high (0.36 in 2025, 0.22 in 2026), from
+  0.15 low to 0.58 high by the month of the regular season and 0.7 and 1.7 high in the two
+  Octobers. The cause is not found: batters' hits read 1 % high and their runs 2 %. The
+  engine reads no weather and no level of the league by month. A game weighed to the book
+  carries what its book weight leaves of it, the 0.15 of 2025.
+- The home side scores 23 % more than the away side in the first inning (0.586 runs against
+  0.476) and under 2 % more over the game. The engine gives it one edge all game, so the
+  first inning's home runs read 0.05 low and the away side's 0.03 high.
+- A starter's outs and strikeouts trail the book's price (**Posted lines**). His leash is his
+  starts' of late and the postseason's share: the starts of September 2026 read 1.1 outs
+  long (5.4 pitches; 0.4 outs in 2025) and March's 0.3 to 0.6.
+- Games won by five or more are under-produced, and shutouts (**Game lines**).
+- A batter has the league's platoon split and not his own; a bullpen is one pitcher, its
+  share of left-handed work the same whoever bats; a pinch hitter is the bench's average and
+  a pinch runner nobody. The pitches of a plate appearance are the league's by how it ends,
+  not the pitcher's: his own pace moves his outs by 0.10 for each 1 %.
+- A park's multiples go by the home team's name, so a club that changes parks carries the old
+  one's until its games there fade. A doubleheader's two games share the day's quotes.
+- A batter new to the majors is the bench's average, and a starter out of the bullpen is a
+  pitcher nobody has seen until he has starts.
+- A day-to-day player stays in the orders projected for his side. The in-season injured-list
+  statuses have not been seen: the first will raise the health check's new-status line.
+- The fits of four half-lives end at the longest tried, 800 games: a park's triples, a
+  runner's steals, a starter's doubles and home runs allowed.
+- The margin's home term moves from −0.17 to −0.31 by the season it is fitted on.
 
 ## 9. The NFL engine (`football/`)
 

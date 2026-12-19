@@ -81,7 +81,7 @@ an exception. A session works one lane and reads that lane's brief.
 | `profit-engine` | Recommendations that pay: every pick rule scored in money, one EV fitted on settled posted picks leading ranking and stakes, same-game stacks priced against the app's own payout, a money test for `main`, and model work aimed at what the app's price lacks | ACTIVE | — (step 0, phases 0 and 1 built; phase 2, the engine reads EV, built but for cross-game entries on the board and entries graded in money, which are next) | [handoffs/profit-engine.md](handoffs/profit-engine.md) |
 | `pair-correlation` | A pair table for every league: same-game entries priced from one table fitted at posted lines and keyed by each leg's role, with what is specific to two players read from play-by-play | DONE (closed 2026-11-30; every league's table built and served on one fit, the per-team tables and the NFL's first form retired) | — | [handoffs/pair-correlation.md](handoffs/pair-correlation.md) |
 | `three-pillars` | Every offer priced from three pillars (sportsbook consensus, LightGBMLSS models, a game simulation) blended by the EV fit, and game lines (first half included) on the board, in the entry search and on the slip | ACTIVE (opened 2026-12-01; the preparation is built: pillar packages, the simulation term, line seams dormant and scarred; the simulation's NFL engine built; the team-market pricer is next) | — | [handoffs/three-pillars.md](handoffs/three-pillars.md) |
-| `game-simulation` | Pillar 3 in every league: an event-level game simulation, 10,000 games a game, read at each offer's line as `Sim Prob`, full game and first segment, with its dashboard panels | OPEN (opened 2026-12-04; the shared core, the NFL, NBA and NHL engines and the panels are built; the MLB engine is next) | — | [handoffs/game-simulation.md](handoffs/game-simulation.md) |
+| `game-simulation` | Pillar 3 in every league: an event-level game simulation, 10,000 games a game, read at each offer's line as `Sim Prob`, full game and first segment, with its dashboard panels | OPEN (opened 2026-12-04; the shared core, the NFL, NBA, NHL, WNBA and MLB engines and the panels are built; the close is next) | — | [handoffs/game-simulation.md](handoffs/game-simulation.md) |
 | `nfl-ship15-recovery` | NFL back to ≥15/20 honest ships after the FantasyPoints bump re-rolled every verdict; passing / rushing / receiving yards, the two yards combos and targets mandatory | OPEN (count goal met: the seven `stat_meta` flips committed `8dfbe48c` 2026-10-10, the NFL rebuilt and retrained 2026-10-15, those models on production since 2026-10-16 (honest-receipts decision 70); passing yards withheld — next step is FantasyPoints feature design) | owner decisions in the brief §6 | [handoffs/nfl-ship15-recovery.md](handoffs/nfl-ship15-recovery.md) |
 | `sim-bettor-ledger` | Pre-registered paper-trading ledger + circuit breakers | ACTIVE | — (stages 1–2 live from cron; stage 3 analytics + circuit breaker next) | [handoffs/sim-bettor-ledger.md](handoffs/sim-bettor-ledger.md) |
 | `sleeper-parity` | Full Sleeper decision-layer parity | QUEUED (stages 0–4 merged to `devel` 2026-07-14, `b9f8a95e`; stage 5 live soak open, its acceptance `sportstradamus bet pickem --platform sleeper` output on live slates (owner, 2026-10-16); blocks nothing) | — | [handoffs/sleeper-parity.md](handoffs/sleeper-parity.md) |
@@ -160,7 +160,7 @@ flowchart LR
         GS1["Dashboard panels (built)"]:::sonnet
         GS2["NBA engine (built)"]:::fable
         GS3["NHL engine (built)"]:::fable
-        GS4["MLB + WNBA engines"]:::fable
+        GS4["MLB + WNBA engines (built)"]:::fable
         GS0 --> GS1
         GS0 --> GS2 --> GS3 --> GS4
     end
@@ -336,6 +336,7 @@ sketches live in the archived v2.
 
 ## Changelog
 
+- 2026-12-18 — game-simulation: NBA, NHL, WNBA and MLB engines built (§4 row, §4.1 nodes); Stage 7, the close, is next.
 - 2026-12-04 — game-simulation lane opened (§4 row, §4.1 nodes): NFL engine built on `sim-pillar`; other leagues + panels moved off three-pillars.
 - 2026-12-01 — three-pillars lane opened (§4 row, §4.1 nodes); dfs-products' game-line stages 4–5 moved to it and the stage-4 go/no-go gate retired by the owner's call; §5 constraint 1 re-cut; hygiene S1 node gone (`src/deprecated/` deleted).
 - 2026-10-16 — constellation-art DONE, brief archived; reachability sub-lane closed (code kept), brief archived; sleeper-parity stage 5 acceptance = `bet pickem --platform sleeper` on live slates; NFL row: retrained models on production.

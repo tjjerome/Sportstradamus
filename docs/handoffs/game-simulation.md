@@ -1,13 +1,13 @@
 # Lane brief — game simulation: the NBA, NHL, MLB and WNBA engines, and their panels
 
 > Status: OPEN (opened 2026-12-04). Built: the simulation's shared core and its NFL, NBA,
-> NHL and WNBA engines, wired into the EV stamp, `reflect` and `meditate`, each validated on
-> its seasons ([simulation.md](../simulation.md) §8.2, §8.7, §8.8, §8.9). The NFL has served on `devel` since
+> NHL, WNBA and MLB engines, wired into the EV stamp, `reflect` and `meditate`, each validated on
+> its seasons ([simulation.md](../simulation.md) §8.2, §8.7, §8.8, §8.9, §8.10). The NFL has served on `devel` since
 > 2026-12-04 with Stage 2's player half: the board's Projection and the detail dialog's Model
 > tab pool the simulated values ([three-pillars.md](three-pillars.md) §4.1), and Lab
 > Diagnostics grades the pillars (§4.2). Stage 2's game half is built too: the Games page and
 > a line's detail dialog read a game's simulated lines.
-> Next: the MLB engine.
+> Next: Stage 7, the close.
 
 ## 1. Mission
 
@@ -26,7 +26,7 @@ what a later league teaches goes back into the earlier ones.
    (§3), how a game meets the book's line (§4), when a game is simulated (§5), the recurring
    jobs (§6), the `simulate` commands (§7), what a league must show before it serves and the
    leagues' reads (§8), the NFL engine as the worked example (§9), what a league's module gives
-   (§10), the NBA engine (§11) and the NHL engine (§12). Nothing there is restated here.
+   (§10), the NBA engine (§11), the NHL engine (§12) and the MLB engine (§13). Nothing there is restated here.
 2. `src/sportstradamus/simulation/__init__.py` (the contract, in its docstring), `run.py`,
    `anchor.py`, and `football/live.py`, the interface `simulation.LEAGUES` asks of a league.
 3. [three-pillars.md](three-pillars.md) §3, §4 and §7: the pillars, the blend, how a pillar
@@ -81,7 +81,7 @@ misses is fixed or put to the owner with its numbers, never switched off silentl
 
 ## 4. Where the build stands
 
-- The shared core, the engines and the CLI: simulation.md §1, §7, §9, §11 and §12.
+- The shared core, the engines and the CLI: simulation.md §1, §7, §9 and §11 to §13.
   What two leagues need alike lives in the core: a walk's frames (`walks.py`), the
   weekly table's keeping and refusals (`weekly.py`), the share of listed players who play
   (`roster.play_shares`), the strength fits (`run.strength_fits`), the clock a new season
@@ -177,23 +177,28 @@ read, timing and limits are §8.8.
 
 ### Stage 5: MLB
 
-- **Engine**: state is the inning, outs, bases, score, each side's batting slot, the pitcher
-  and his pitch count. A plate appearance draws strikeout, walk or hit by pitch, single,
-  double, triple, home run or out in play by the generalized odds ratio of batter, pitcher and
-  league rates, with platoon split, times through the order, park (`config/park_factor.json`)
-  and weather. Runner advancement, double plays and sacrifice flies come from a league table
-  whose one scale is fitted so league-average inputs reproduce league runs a game and the
-  first-inning scoring rate. Steals use the runner's own rate. The starter leaves on a pitch
-  limit drawn around his recent counts, or after a blow-up, and a team bullpen composite
-  follows. Extra innings start with the automatic runner.
-- **Inputs**: the probable pitcher and posted batting order (`upcoming_games`), weather.
-- **Period store**: by inning, from the Savant game feed `stats/mlb_pitch.py` already reads.
+Built: the engine, its weekly table and its play-by-play store are simulation.md §13; its
+read, timing and limits are §8.10. Its season runs late March to October, so nothing is priced
+before spring 2027.
+
+- **What its push starts on a box.** The nightly `pair links` fetch stores each new final game
+  off the stats API's `playByPlay`. `refit` fits on two years of games, so it is refused,
+  naming the command, until `sportstradamus admin backfill-play-by-play --league MLB` has
+  filled the store: 7,416 games, two hours of requests a second apart, or minutes from a copy of the
+  saved payloads with `--from-files` ([OPERATIONS.md](../OPERATIONS.md)).
 - **Closing lines on prod**: its archive's backfilled game lines were moved onto their game
   dates on 2026-12-18 (`docs/archive/game_line_cutoff_design.md` §4, as dev's were in
   October), MLB's 163,604 rows of 2025-03 to 2026-07 among them. Count a box's lined games
   before trusting its first table (simulation.md §8.8, **The pilot window**).
-- **Validation**: 2025 and 2026 (19 markets), warmed on 2024. Marks: first-inning scoring.
-  Out of season: validate and ship before opening day.
+- **What joining `simulation.LEAGUES` costs in odds**: the first inning's and the first five
+  innings' game lines are asked of the odds API with the full game's, in season up to about
+  180 credits a day.
+- **Open, each with its numbers in §8.10**: the engine's own rating scores 0.29 runs a game
+  high; the home side's first inning reads 0.05 runs low, the engine giving one home edge all
+  game; starters' outs trail the book's price, and September's and March's starts run long;
+  the EV fit's replay and a read of posted lineups, neither possible before the 2027 season.
+- **Not built**: an edge by inning; a player's own platoon split and a bullpen's matching of
+  arms to batters; weather and the league's level by month; a starter's leash by month.
 
 ### Stage 6: WNBA
 
