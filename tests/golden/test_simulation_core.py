@@ -814,7 +814,10 @@ def test_a_legs_script_is_the_way_the_game_goes_that_lifts_it_most():
             {**back, "Market Level": "game"},
         ]
     ).assign(League="NFL", Date="2026-12-06", Game="AWY/HOM")
+    # A board of two platforms repeats its row labels: each row keeps its own read.
+    board.index = [0, 0, 1]
     reads = scripts.offer_reads({("NFL", "2026-12-06", "AWY/HOM"): read}, board)
+    assert reads.index.tolist() == [0, 0, 1]
     assert reads["Script"].tolist() == ["wins", "", ""]
     assert reads["Script Team"].tolist() == ["HOM", "", ""]
     assert reads["Script Prob"].iloc[0] == pytest.approx(led.script_chance)

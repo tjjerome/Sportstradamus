@@ -240,18 +240,13 @@ def offer_reads(
         A blank ``Script`` and NaN beside it for a game line, an offer of a game not
         simulated, and an offer no script lifts.
     """
-    reads = pd.DataFrame(
-        dict(zip(SCRIPT_COLS, ("", np.nan, np.nan, ""), strict=True)), offers.index
-    )
-    if offers.empty:
-        return reads
-    player = offers[offers["Market Level"] == "player"]
-    for (league, date, game), rows in player.groupby(["League", "Date", "Game"]):
-        scripts = games.get((league, str(date), game))
-        if scripts is None:
+    # By position: a board of several platforms repeats its row labels.
+    reads = [("", np.nan, np.nan, "")] * len(offers)
+    for at, leg in enumerate(offers.to_dict("records")):
+        scripts = games.get((leg["League"], str(leg["Date"]), leg["Game"]))
+        if scripts is None or leg["Market Level"] != "player":
             continue
-        for index, leg in zip(rows.index, rows.to_dict("records"), strict=True):
-            found = scripts.read([leg])
-            if found is not None and found.script:
-                reads.loc[index] = [found.script, found.script_chance, found.mark, found.team]
-    return reads
+        found = scripts.read([leg])
+        if found is not None and found.script:
+            reads[at] = (found.script, found.script_chance, found.mark, found.team)
+    return pd.DataFrame(reads, index=offers.index, columns=SCRIPT_COLS)
