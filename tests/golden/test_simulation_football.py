@@ -639,13 +639,16 @@ def test_refit_writes_the_table_a_run_loads(quick_refit, nflverse, monkeypatch):
     assert lean_at == pregame.PASS_LEAN_START and rates["pass_lean_sd"] == 0.31
     assert len(units) == 4
     (away_drawn, away_lean, _), (_, home_lean, home_seen) = units[2:]
-    assert away_lean.tolist() == pilots[1].lean[:, [0]].tolist()
-    assert home_lean.tolist() == pilots[1].lean[:, [1]].tolist()
-    passed = pilots[1].box[..., [plays.ATTEMPTS, plays.SACKS_TAKEN]].sum(axis=2)
-    away = pilots[1].side == 0
+    # A pilot is read as it is run and kept without its box, so the game simulated again
+    # shows what was read.
+    assert all(pilot.box.size == 0 and pilot.first_box.size == 0 for pilot in pilots)
+    assert away_lean.tolist() == again.lean[:, [0]].tolist()
+    assert home_lean.tolist() == again.lean[:, [1]].tolist()
+    passed = again.box[..., [plays.ATTEMPTS, plays.SACKS_TAKEN]].sum(axis=2)
+    away = again.side == 0
     assert away_drawn == pytest.approx(
         pregame.pass_logit(
-            passed[:, away].sum(axis=1), pilots[1].box[:, away, plays.CARRIES].sum(axis=1)
+            passed[:, away].sum(axis=1), again.box[:, away, plays.CARRIES].sum(axis=1)
         )
     )
     team = points.loc[("g11", True)]

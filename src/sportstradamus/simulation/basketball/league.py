@@ -8,6 +8,7 @@ games a listed player goes on to play, and the weight on the book's team totals.
 
 import json
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from time import perf_counter
 
@@ -227,11 +228,15 @@ def fit_tables(
     games = games_of(lined, code)[-BOOK_FIT_GAMES[code] :]
     pilots = (build_inputs(league, game, past_roster(history, game)) for game in games)
     scores = lined.pivot(index="game_id", columns="home", values="PTS")
-    pilot_fits, own_miss, simulated = strength_fits(
-        simulate, pilots, games, lines.loc[scores.index], scores, gap, FORM_START
+    played = history.players[history.players["seconds"] > 0]
+    named = zip(played["game_id"], played["player id"].map(history.names), strict=True)
+    told: list[np.ndarray] = []
+    read = partial(_read_usage, dict(zip(named, played["PTS"], strict=True)), told)
+    pilot_fits, own_miss, _ = strength_fits(
+        simulate, pilots, games, lines.loc[scores.index], scores, gap, FORM_START, read
     )
     plays |= at_form(pilot_fits.pop("form_sd"))
-    plays["usage_sd"] = np.array(_usage_spread(simulated, games, history))
+    plays["usage_sd"] = np.array(anchor.fit_lean(told, USAGE_START))
     rates |= pilot_fits
     return {
         "fitted": weekly.fitted(last, TABLE_LAYOUT, own_miss, events=len(events)),
@@ -240,9 +245,11 @@ def fit_tables(
     }
 
 
-def _usage_spread(pilots: list[GameDraws], games: list[Game], history: History) -> float:
-    """Usage's spread read off the pilots, drawn at ``USAGE_START``, beside the points
-    played (``anchor.fit_lean``).
+def _read_usage(
+    scored: dict[tuple[str, str], float], told: list[np.ndarray], game: Game, pilot: GameDraws
+) -> GameDraws:
+    """Add to ``told`` what a pilot, drawn at ``USAGE_START``, tells of usage's spread beside
+    the points ``scored`` in its game (``anchor.lean_told``), and hand it back without its box.
 
     Read off the box, how far a night's share of the plays spreads, it ran half as wide:
     a player's points miss by more than his plays do, and points are what the lines price.
@@ -250,19 +257,14 @@ def _usage_spread(pilots: list[GameDraws], games: list[Game], history: History) 
     for his team; one who sat the game played, or who played too few simulated games to
     part his team's leans, tells nothing.
     """
-    played = history.players[history.players["seconds"] > 0]
-    named = zip(played["game_id"], played["player id"].map(history.names), strict=True)
-    scored = dict(zip(named, played["PTS"], strict=True))
-    told = []
-    for pilot, game in zip(pilots, games, strict=True):
-        for at, name in enumerate(pilot.players):
-            on, mates = pilot.played[:, at], pilot.side == pilot.side[at]
-            seen = scored.get((game.game_id, name))
-            if seen is not None and on.sum() > mates.sum() + 1:
-                told.append(
-                    anchor.lean_told(pilot.box[on, at, PTS], pilot.lean[on][:, mates], seen)
-                )
-    return anchor.fit_lean(told, USAGE_START)
+    for at, name in enumerate(pilot.players):
+        on, mates = pilot.played[:, at], pilot.side == pilot.side[at]
+        seen = scored.get((game.game_id, name))
+        if seen is not None and on.sum() > mates.sum() + 1:
+            told.append(anchor.lean_told(pilot.box[on, at, PTS], pilot.lean[on][:, mates], seen))
+    # A fit's pilots number hundreds, and a box of every one would run to gigabytes.
+    none = pilot.box[:, :0].copy()
+    return replace(pilot, box=none, first_box=none, lean=None)
 
 
 def _halves(history: History, lines: pd.DataFrame) -> pd.DataFrame:

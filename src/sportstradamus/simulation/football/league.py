@@ -7,6 +7,8 @@ pass calls, and the weight on the book's team totals.
 """
 
 import json
+from dataclasses import replace
+from functools import partial
 from time import perf_counter
 
 import click
@@ -178,10 +180,14 @@ def refit(stat_data: Stats) -> None:
 
 def load_plays(seasons: list[int]) -> pd.DataFrame:
     """The nflverse play-by-play of ``seasons``: the columns the play tables are fitted on."""
-    return pd.concat(
+    plays = pd.concat(
         [nflr.load_pbp(year).select(fit.COLUMNS).to_pandas() for year in seasons],
         ignore_index=True,
     )
+    # nflreadpy holds each season it loads, every column of it, in memory for a day: six
+    # seasons are 0.9 GB that the night's other fits would run on top of.
+    nflr.clear_cache()
+    return plays
 
 
 def fit_tables(
@@ -224,11 +230,17 @@ def fit_tables(
     games = games_of(lined)[-BOOK_FIT_GAMES:]
     pilots = (build_inputs(league, game, past_roster(history, game)) for game in games)
     scores = lined.pivot(index="game_id", columns="home", values="points")
-    pilot_fits, own_miss, drawn = strength_fits(
-        simulate, pilots, games, lines.loc[scores.index], scores, gap, FORM_START
+    passed = lined["attempts"] + lined["sacks taken"]
+    odds = lined.assign(odds=pass_logit(passed, lined["scrimmage plays"] - passed))
+    told: list[np.ndarray] = []
+    read = partial(
+        _read_pass_lean, odds.pivot(index="game_id", columns="home", values="odds"), told
+    )
+    pilot_fits, own_miss, _ = strength_fits(
+        simulate, pilots, games, lines.loc[scores.index], scores, gap, FORM_START, read
     )
     rates |= pilot_fits
-    rates["pass_lean_sd"] = _pass_lean(drawn, games, lined)
+    rates["pass_lean_sd"] = anchor.fit_lean(told, PASS_LEAN_START)
     return {
         "fitted": weekly.fitted(last, TABLE_LAYOUT, own_miss, plays=len(pbp)),
         "league": rates,
@@ -236,21 +248,21 @@ def fit_tables(
     }
 
 
-def _pass_lean(pilots: list[GameDraws], games: list[Game], teams: pd.DataFrame) -> float:
-    """The pass lean read off the pilots beside the played ``games`` they stand for, whose
-    rows ``teams`` holds: each team's log odds of a pass (``anchor.fit_lean``).
+def _read_pass_lean(
+    played: pd.DataFrame, told: list[np.ndarray], game: Game, pilot: GameDraws
+) -> GameDraws:
+    """Add to ``told`` what a pilot tells of the pass lean beside its game as ``played``, each
+    team's log odds of a pass by ``game_id`` (``anchor.lean_told``), and hand it back without
+    its box.
     """
-    passed = teams["attempts"] + teams["sacks taken"]
-    odds = teams.assign(odds=pass_logit(passed, teams["scrimmage plays"] - passed))
-    played = odds.pivot(index="game_id", columns="home", values="odds")
-    told = []
-    for pilot, game in zip(pilots, games, strict=True):
-        for team in range(2):
-            count = pilot.box[:, pilot.side == team].sum(axis=1)
-            drawn = pass_logit(count[:, ATTEMPTS] + count[:, SACKS_TAKEN], count[:, CARRIES])
-            seen = played.at[game.game_id, team == 1]
-            told.append(anchor.lean_told(drawn, pilot.lean[:, [team]], seen))
-    return anchor.fit_lean(told, PASS_LEAN_START)
+    for team in range(2):
+        count = pilot.box[:, pilot.side == team].sum(axis=1)
+        drawn = pass_logit(count[:, ATTEMPTS] + count[:, SACKS_TAKEN], count[:, CARRIES])
+        seen = played.at[game.game_id, team == 1]
+        told.append(anchor.lean_told(drawn, pilot.lean[:, [team]], seen))
+    # A fit's pilots number hundreds, and a box of every one would run to gigabytes.
+    none = pilot.box[:, :0].copy()
+    return replace(pilot, box=none, first_box=none, lean=None)
 
 
 def closing_lines(seasons: list[int]) -> pd.DataFrame:

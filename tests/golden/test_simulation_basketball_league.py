@@ -236,11 +236,13 @@ def test_refit_writes_the_table_a_run_loads(store, monkeypatch):
     assert gap == pytest.approx(np.log(by_side[True] / by_side[False]) / 2)
     # Usage's spread is read off the same pilots, drawn at its start: each player's points
     # over the simulated games he played, beside every lean drawn for his team there and
-    # his points in the game played.
+    # his points in the game played. A pilot is read as it is run and kept without its box,
+    # so the game simulated again shows what was read.
     ((units, usage_at),) = lean_fit
     assert usage_at == USAGE_START and loaded.tables.usage_sd == pytest.approx(0.19)
     assert table["plays"]["usage_sd"] == pytest.approx(0.19)
-    last, star = pilots[1], pilots[1].players.index(player_name("HOM", 0))
+    assert all(pilot.box.size == 0 and pilot.first_box.size == 0 for pilot in pilots)
+    last, star = again, again.players.index(player_name("HOM", 0))
     on, mates = last.played[:, star], last.side == last.side[star]
     scored = HISTORY.players.set_index(["game_id", "player id"]).at[(LAST.game_id, STAR_ID), "PTS"]
     assert any(
