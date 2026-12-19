@@ -298,6 +298,30 @@ the same dates (both tables fitted through 15 November, so a diagnostic only), i
 pair-game and reads +1.4 [−0.3, +3.3] against the kind-group table, opponents
 +2.7 [+0.3, +5.0].
 
+**The simulation's pair read**, each league on its own, registered before any read. The game
+simulation says how often two posted legs win in the same simulated game; the candidate is one
+slope a scope (teammates, opponents) on that read, beside the link and share slopes. The brief
+(`2026-12-19-sim-pair-read/researcher_sim_pair_read.md` in the backups folder) found the read on
+the table's own scale and, alone, pricing pairs as well as the table, but as a slope on top of it
+too small for the replay window to confirm (NBA −0.32 [−1.08, +0.42] over 34 dates, NFL −0.63
+[−2.95, +1.22] over 17, both on re-simulated games the tables had already read, so diagnostic).
+
+- *The history.* From 2026-12-20 the nightly replay keeps each honest game's pair reads
+  (`simulation/monitor.pair_file`, `docs/simulation.md` §6.1). Nothing is fitted or served yet.
+- *The input.* The copula's correlation inverted from `sim_a`, `sim_b` and `sim_both`, as a
+  deviation from its mean within the pair's table key; no read where either chance is outside
+  .03 to .97 or `effective` is under 2,000.
+- *The fit.* One slope a scope, fitted with the league's link or share slopes in one penalised
+  likelihood on the table's constants, on the table's own marginals.
+- *Keep line.* On held-out dates of those reads, the table with the slope less the table
+  without it: point estimate under +1 and interval not wholly above zero, for all pairs and for
+  teammates, and line 3's bands agreeing in sign. A neutral read keeps it.
+- *Earliest read.* A league reads once it holds 20 dates: the NBA and the NHL about mid-January
+  2027, the NFL not before its 2027 season.
+- *Kill line.* A league's slope is zero if its registered read sits wholly above zero, or its
+  fitted slope is at or under zero on two weekly refits running. The idea closes for a league
+  only if the first recurs on a second window as long.
+
 ## 6. Where things live
 
 **Code.**

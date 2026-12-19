@@ -528,6 +528,39 @@ def test_a_finished_game_is_replayed_as_a_run_at_its_start_could_know_it(night):
     assert len(teams) == 2 * 2 * 2 and (teams["replayed_at"] == REPLAY_NOW).all()
     assert set(kept("lines")["run"]) == {"own", "book"}
     assert not (monitor.SIM_REPLAY_DIR / "players.parquet").exists()
+    # Pair reads are a fit's history: only a game the table had not read keeps any.
+    assert not monitor.pair_file(EARLY).exists() and monitor.pair_file(LATE).exists()
+
+
+def test_a_game_the_table_had_not_read_keeps_its_pair_reads_once(night):
+    """Each two posted lines on two players are read together off the simulated games, at
+    the game's first replay and never again: teammates who share a score land together more
+    often than their own chances say, opponents as often."""
+    night.table["through"] = "2026-12-05"
+    rows = history(
+        [
+            line("away back", "AWY", 66.5),
+            line("home back", "HOM", 6.5, Market="carries"),
+            line("home catcher", "HOM", 6.5, Market="carries"),
+        ]
+    )
+
+    replay(night, rows)
+
+    pairs = pd.read_parquet(monitor.pair_file(EARLY))
+    assert len(pairs) == 3 and not pairs["in_sample"].any()
+    assert (pairs["effective"] > 1000).all()
+    excess = pairs["sim_both"] - pairs["sim_a"] * pairs["sim_b"]
+    mates = pairs["teammates"]
+    assert set(pairs.loc[mates, ["player_a", "player_b"]].iloc[0]) == {"home back", "home catcher"}
+    assert excess[mates].item() > 0.05 and excess[~mates].abs().max() < 0.02
+
+    # A new layout replays the game on a table that has since read it.
+    night.table.update(layout=2, through="2026-12-08")
+    replay(night, rows, now=REPLAY_NOW + DAY)
+
+    assert set(kept("games")["layout"]) == {1, 2}
+    assert pd.read_parquet(monitor.pair_file(EARLY))["replayed_at"].eq(REPLAY_NOW).all()
 
 
 def test_a_game_waits_for_its_posted_lines_to_be_graded(night):

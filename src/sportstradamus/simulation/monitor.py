@@ -5,11 +5,14 @@ changes no price: it simulates the game as a run at its start could know it, set
 happened and the posted lines against it (``validate.replay``), and appends the frames under
 ``helpers.io.SIM_REPLAY_DIR``, each row stamped with the table's ``layout`` and fit. A game
 is replayed once under each table layout, when its posted lines are graded: the gamelog
-grades them a day or so after the period store holds its box.
+grades them a day or so after the period store holds its box. Beside the frames, a game the
+table had not read keeps, once, how its simulated games read each two posted lines on two
+players together (``pair_file``): the history a pair slope is fitted on.
 """
 
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
+from pathlib import Path
 from time import perf_counter
 
 import pandas as pd
@@ -68,6 +71,13 @@ def finished(games: Iterable[Game], today: pd.Timestamp) -> list[Game]:
         (game for game in games if first <= game.date < today),
         key=lambda game: game.date,
         reverse=True,
+    )
+
+
+def pair_file(game: Game) -> Path:
+    """Where a game's pair reads are kept: one file a game, written at its first replay."""
+    return (
+        SIM_REPLAY_DIR / "pairs" / game.league / f"{game.date:%Y-%m-%d}" / f"{game.game_id}.parquet"
     )
 
 
@@ -139,15 +149,28 @@ def _replay_game(
         return False
     book = book_totals(quotes, game, at, module.TEAM_TOTAL_BAND, margin_of(then.rates))
     past = replace(past, book=book, offers=offers)
+    in_sample = game.date <= pd.Timestamp(table["through"])
+    # The pair reads are a fit's history, so they are kept once, of a game the table had not
+    # read: a later replay, under a table that has, would flatter a slope fitted on them.
+    pairs = not in_sample and not pair_file(game).exists()
     frames = validate.replay(
-        module.simulate, inputs, game, past, then.rates["book_weight"], markets=(), marks={}
+        module.simulate,
+        inputs,
+        game,
+        past,
+        then.rates["book_weight"],
+        markets=(),
+        marks={},
+        pairs=pairs,
     )
     stamps = {
         "layout": table["layout"],
         "fitted_at": pd.Timestamp(table["fitted_at"]),
         "replayed_at": now,
-        "in_sample": game.date <= pd.Timestamp(table["through"]),
+        "in_sample": in_sample,
     }
+    if pairs:
+        _atomic_write_parquet(frames["pairs"].assign(**stamps), pair_file(game))
     for name in FRAMES:
         _keep(name, frames[name].assign(**stamps), game.game_id, table["layout"])
     return True

@@ -24,6 +24,7 @@ from sportstradamus.simulation.draws import (
 )
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import Simulated, simulate_game
+from sportstradamus.simulation.scripts import pair_reads
 from sportstradamus.training.scorecard import COMPONENT_SUM_QUANTILE_COLUMNS
 
 SEGMENTS = {"full": False, "first": True}
@@ -70,6 +71,8 @@ def replay(
     book_weight: float,
     markets: Iterable[str],
     marks: Mapping[str, Callable[[np.ndarray], np.ndarray]],
+    *,
+    pairs: bool = False,
 ) -> dict[str, pd.DataFrame]:
     """Simulate a game already played, at the engine's own rating and at the book's line.
 
@@ -85,6 +88,8 @@ def replay(
         markets: Player markets to score, each one the engine's box can form.
         marks: By name, a league's yes-or-no reading of (games, 2) scores (a margin of 3):
             its rows' ``EV`` is the chance and ``Result`` 1 where it happened.
+        pairs: Also read each two posted lines on two players together: the nightly replay
+            asks, a walk over seasons of games does not.
 
     Returns:
         By name, each frame with the game's ``game_id``, ``Date`` and ``league``: ``games``
@@ -95,7 +100,8 @@ def replay(
         ``unlisted_lines`` of them naming a player it did not list, and the seconds each
         step took), ``lines`` (``line_rows`` of both runs, ``run`` naming ``own`` and
         ``book``), ``players`` (``player_rows`` at the book's line), ``posted``
-        (``posted_rows``) and ``teams`` (``team_rows``).
+        (``posted_rows``), ``teams`` (``team_rows``) and, where asked, ``pairs``
+        (``scripts.pair_reads`` of the posted lines' overs).
     """
     clock = [perf_counter()]
     own = simulate_game(simulate, inputs, game, None, book_weight, n_sims=anchor.PILOT_SIMS)
@@ -116,6 +122,9 @@ def replay(
         "posted": posted,
         "teams": team_rows(served, past),
     }
+    if pairs:
+        overs = offers.rename(columns={"market": "Stat"}).assign(Bet="Over")
+        frames["pairs"] = pair_reads(served, overs)
     clock.append(perf_counter())
     seconds = dict(
         zip(("seconds own", "seconds book", "seconds read"), np.diff(clock), strict=True)

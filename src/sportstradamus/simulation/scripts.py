@@ -2,6 +2,7 @@
 
 A script is a way the game can go: who wins, how high it scores, how far apart it ends. Each
 is cut from the game's own simulated games, so no league needs a threshold of its own.
+``pair_reads`` is the plain read of two legs together, kept nightly for the pair table.
 """
 
 from collections.abc import Mapping, Sequence
@@ -15,6 +16,20 @@ from sportstradamus.simulation.anchor import even_line
 from sportstradamus.simulation.draws import market_values, quantiles, ranked, stat_weights
 from sportstradamus.simulation.run import Simulated
 
+# What ``pair_reads`` says of two legs.
+PAIR_COLUMNS = [
+    "player_a",
+    "market_a",
+    "line_a",
+    "player_b",
+    "market_b",
+    "line_b",
+    "teammates",
+    "sim_a",
+    "sim_b",
+    "sim_both",
+    "effective",
+]
 # The masks that read as one script, a win, and which of the game's teams each is.
 _WINNER = {"away_wins": 0, "home_wins": 1}
 # The shares of a game's simulated games that end closer than a tight one and further apart
@@ -151,6 +166,57 @@ def leg_outcomes(
     if leg["Bet"] == "Under":
         outcomes = -outcomes
     return np.where(share[:, 0] > 0, outcomes, 0)
+
+
+def pair_reads(simulated: Simulated, legs: pd.DataFrame) -> pd.DataFrame:
+    """Each two of a game's player legs on two players, as its simulated games read both.
+
+    Args:
+        simulated: The game's simulated games.
+        legs: The legs, each as ``leg_outcomes`` reads one. A leg it cannot read is left out.
+
+    Returns:
+        A row a pair: ``player``, ``market`` and ``line`` of each leg (``_a``, ``_b``),
+        ``teammates``, and over the simulated games neither leg pushes or sits in (a pair
+        with none is left out): ``sim_a`` and ``sim_b``, each leg's chance of a win,
+        ``sim_both``, the chance both win, and ``effective``, those games' effective number.
+    """
+    draws = simulated.draws
+    players = {name: at for at, name in enumerate(draws.players)}
+    read = [
+        (leg, outcome)
+        for leg in legs.to_dict("records")
+        if (outcome := leg_outcomes(simulated, leg, players)) is not None
+    ]
+    if not read:
+        return pd.DataFrame(columns=PAIR_COLUMNS)
+    kept = pd.DataFrame([leg for leg, _ in read])
+    outcomes = np.asarray([outcome for _, outcome in read])
+    live, won = (outcomes != 0).astype(float), (outcomes > 0).astype(float)
+    weights = simulated.weights
+    mass = (live * weights) @ live.T
+    names = kept["Player"].to_numpy()
+    side = draws.side[kept["Player"].map(players).to_numpy()]
+    first, second = np.triu_indices(len(kept), 1)
+    paired = (names[first] != names[second]) & (mass[first, second] > 0)
+    a, b = first[paired], second[paired]
+    return pd.DataFrame(
+        {
+            "player_a": names[a],
+            "market_a": kept["Stat"].to_numpy()[a],
+            "line_a": kept["Line"].to_numpy()[a],
+            "player_b": names[b],
+            "market_b": kept["Stat"].to_numpy()[b],
+            "line_b": kept["Line"].to_numpy()[b],
+            "teammates": side[a] == side[b],
+            "sim_a": ((won * weights) @ live.T)[a, b] / mass[a, b],
+            "sim_b": ((live * weights) @ won.T)[a, b] / mass[a, b],
+            "sim_both": ((won * weights) @ won.T)[a, b] / mass[a, b],
+            # The effective number of weighted games, (sum w)^2 / sum w^2, pair by pair.
+            "effective": mass[a, b] ** 2 / ((live * weights**2) @ live.T)[a, b],
+        },
+        columns=PAIR_COLUMNS,
+    )
 
 
 def _named(scripts: GameScripts, key: str, chance: float, script_chance: float) -> ScriptRead:
