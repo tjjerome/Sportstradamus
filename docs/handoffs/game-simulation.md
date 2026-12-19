@@ -171,7 +171,8 @@ read, timing and limits are §8.8.
   games are over-produced; the archive's NHL totals move too far on juice; the book's weight
   fits between 0.39 and 0.51 from one cut of the table to another, off 2,600 pilots.
 - **Live since 2026-12-18**: prod's first table took 387 s in that night's `reflect`, on 800
-  pilots, and the next morning's run priced all 1,207 NHL offers.
+  pilots, and the next morning's run priced all 1,207 NHL offers. The table on 2,600
+  pilots took 974 s the night after.
 - **Not built**: a book weight of its own for the margin and for the total (the diagnostics put
   the margin's near 0.77 and the total's between 0.2 and 0.55).
 
@@ -190,6 +191,9 @@ before spring 2027.
   dates on 2026-12-18 (`docs/archive/game_line_cutoff_design.md` §4, as dev's were in
   October), MLB's 163,604 rows of 2025-03 to 2026-07 among them. Count a box's lined games
   before trusting its first table (simulation.md §8.8, **The pilot window**).
+- **On prod since 2026-12-19**: its store was filled from the saved payloads (7,398 of its
+  gamelog's 7,402 games) and that night's `reflect` fitted the first table in 745 s. Prod's
+  MLB gamelog ends 2026-10-11, 14 postseason games short of dev's.
 - **What joining `simulation.LEAGUES` costs in odds**: the first inning's and the first five
   innings' game lines are asked of the odds API with the full game's, in season up to about
   180 credits a day.
@@ -213,6 +217,9 @@ October, so nothing is priced before May 2027.
   serves about 600 at a time before it stops answering for some minutes, or two minutes
   from a copy of the saved payloads with `--from-files`
   ([OPERATIONS.md](../OPERATIONS.md)). The first table also needs the NBA's on the same box.
+- **On prod since 2026-12-19**: its store was filled from the saved payloads (1,553 of its
+  gamelog's 1,608 games) and that night's `reflect` fitted the first table in 175 s, the
+  process at 6.3 GB of the box's 7.7 (simulation.md §8.5).
 - **Borrowed until May.** The share of listed players who go on to play is the NBA's
   table's, because no injury capture precedes a stored WNBA game. Once the 2027 season has
   100 captured games a lead, late in June (the hundredth game of 2026 fell on 06-21), the

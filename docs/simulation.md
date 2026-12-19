@@ -514,6 +514,11 @@ game's reading 0.07 s, the quiet run 8.5 s and the weekly table 591 s. That quie
 no pitcher: a run reads a game's starters off a lineup capture, and none holds a game of
 2026.
 
+On prod (four cores, 7.7 GB) the `reflect` of 2026-12-19 fitted three tables in one night: the
+NHL's in 974 s on its 2,600 pilots, the WNBA's first in 175 s and MLB's first in 745 s. That
+run took 79 minutes of its three hours, and its process peaked at 6.3 GB during the WNBA's
+fit, 82 MB of it in swap.
+
 ### 8.6 Limits
 
 - A walked game is replayed on the injury report its week implied, from the NFL's official
