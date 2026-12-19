@@ -144,7 +144,7 @@ def test_active_full_color_candidate_desaturated_and_dim():
     fig = constellation_figure(legs, _corr(("A|PTS|Over", "B|REB|Under", 0.3)), pool)
     active, cand = _trace(fig, "active"), _trace(fig, "candidate")
     nyk_primary = team_colors("NBA", "NYK")[0]
-    assert active.marker.symbol == "star"
+    assert list(active.marker.symbol) == ["star"]
     assert active.marker.opacity == 1.0
     assert list(active.marker.color) == [nyk_primary]  # full NYK fill
     assert list(active.marker.line.color) == [GREEN]  # A is an Over call
@@ -540,6 +540,13 @@ def test_no_edge_touches_a_line_star(lines):
     line_keys = {_key(row) for row in lines.values()}
     assert edges
     assert not any({edge["a"], edge["b"]} & line_keys for edge in edges)
+
+
+def test_a_line_is_a_diamond_star_where_a_player_is_a_five_point_star(lines):
+    fig = constellation_figure([], None, _ln_pool(lines))
+    symbols = _per_star(fig, lambda trace, i: trace.marker.symbol[i])
+    assert {symbols[_key(row)] for row in lines.values()} == {"star-diamond"}
+    assert symbols["Jayson Tatum|PTS|Over"] == "star"
 
 
 def test_a_line_star_reads_its_label_and_a_dash_where_no_model_prices_it(lines):

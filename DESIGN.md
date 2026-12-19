@@ -204,9 +204,9 @@ star keeps the grammar (owner-locked, [dfs-products §4](docs/handoffs/dfs-produ
 or matchup line fills with the team it backs; a game total, which backs no team, fills with a
 gradient of both teams' primary colors and sits centre-anchored between the two sides; line
 stars stay outside the per-player and per-team caps, draw no edge until a pair model prices
-them, and draw no border until a model calls their side. A line's star has ten points where a
-player's has five (owner, 12-19), so the two kinds read apart at a glance; `main.js` draws them
-(`drawLineStars`) because plotly has no ten-point symbol.
+them, and draw no border until a model calls their side. A line's star is plotly's four-point
+`star-diamond` where a player's is the five-point `star` (owner, 12-19), so the two kinds read
+apart at a glance.
 
 ## 4b. Table skin — the Obsidian Tablet, and the AG-Grid iframe
 

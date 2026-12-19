@@ -49,6 +49,7 @@ from sportstradamus.dashboard.components.constellation_traces import (
     card_row,
     fill_marker,
     fill_meta,
+    star_symbols,
 )
 
 # The legs the fit did not price: a flat cool gray, distinct from both a team color
@@ -251,7 +252,7 @@ def add_deep_trace(
             mode="markers",
             name="deep",
             marker={
-                "symbol": "star",
+                "symbol": star_symbols(node_info, keys),
                 "size": [sizes[key] for key in keys],
                 **fill_marker(colors),
                 "opacity": list(alphas),

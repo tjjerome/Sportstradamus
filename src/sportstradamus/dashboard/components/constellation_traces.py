@@ -62,6 +62,8 @@ LABEL_FONT_SIZE = 11  # active-star caption — small enough to fit in a dense g
 SIZE_MIN_MOBILE = 22
 LABEL_FONT_SIZE_MOBILE = 13
 _ACTIVE_LABEL_COLOR = "#C7CEDA"  # in-slip captions read brighter than gray candidate labels
+PLAYER_SYMBOL = "star"
+LINE_SYMBOL = "star-diamond"  # owner 12-19: a team, matchup or game line reads apart from a player
 
 # Cinzel team tags framing the two sides of the map (docs/mockups/p8-games.html .teamtag).
 _TAG_LEFT_COLOR = "#e2909b"  # team[0] tag — warm, left side
@@ -82,6 +84,11 @@ def _bet_word(bet) -> str:
 def bet_color(bet_word: str) -> str:
     """GREEN for an Over call, RED for Under — never gold (DESIGN.md §4a)."""
     return GREEN if bet_word == "Over" else RED
+
+
+def star_symbols(info: Mapping[str, dict], keys: Sequence[str]) -> list[str]:
+    """Each star's marker symbol: a team, matchup or game line is a four-point diamond star."""
+    return [LINE_SYMBOL if info[k]["level"] != "player" else PLAYER_SYMBOL for k in keys]
 
 
 def bet_marker_line(info: Mapping[str, dict], keys: Sequence[str]) -> dict:
@@ -409,7 +416,7 @@ def _star_trace(
         mode="markers+text",
         name=name,
         marker={
-            "symbol": "star",
+            "symbol": star_symbols(info, keys),
             "size": [sizes[k] for k in keys],
             **fill_marker([f if on else d for on, f, d in zip(lit, full, dim, strict=True)]),
             "opacity": opacity,

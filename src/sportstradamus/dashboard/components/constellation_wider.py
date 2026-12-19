@@ -43,6 +43,7 @@ from sportstradamus.dashboard.components.constellation_traces import (
     bet_marker_line,
     card_row,
     fill_marker,
+    star_symbols,
 )
 from sportstradamus.dashboard.theme import GRAY, team_colors
 from sportstradamus.prediction.team_legs import corr_key
@@ -197,7 +198,7 @@ def add_wider_layer(
             mode="markers",
             name="wider",
             marker={
-                "symbol": "star",
+                "symbol": star_symbols(node_info, keys),
                 "size": [size] * len(keys),
                 **fill_marker(fills),
                 "line": bet_marker_line(node_info, keys),
