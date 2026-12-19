@@ -120,8 +120,8 @@ def build_inputs(league: League, game: Game, cards: tuple[Card, Card]) -> Baseba
     pitched = _before(started, game, "player id", starters)
     pens = _before(history.pens, game, "team", sides)
     staffs = (
-        (_multipliers(pitched, starters, PITCHER_RATES, rates), _starters_left(history, rates, starters)),
-        (_multipliers(pens, sides, PEN_RATES, rates), _pens_left(pens, sides, rates)),
+        (_allowed(pitched, starters, PITCHER_RATES, rates), _starters_left(history, rates, starters)),
+        (_allowed(pens, sides, PEN_RATES, rates), _pens_left(pens, sides, rates)),
     )  # fmt: skip
     park = np.array([rates["park"][kind].get(game.home, 1.0) for kind in KINDS])
     stance = history.bats.reindex(ids).fillna(ANY)
@@ -195,6 +195,18 @@ def _multipliers(before: pd.DataFrame, kept, table: roles.Rates, rates: dict) ->
             for name in table
         }
     )
+
+
+def _allowed(before: pd.DataFrame, kept, table: roles.Rates, rates: dict) -> pd.DataFrame:
+    """Each of ``kept``'s rates allowed beside every pitcher's, in their order.
+
+    A staff is read beside its own kind, the league's starters or its pens, and that kind
+    beside every pitcher: a matchup's league rate is every plate appearance's, a batter's.
+    """
+    level = [
+        rates["rate"][name] / rates["rate"][kind] for name, kind in zip(table, KINDS, strict=True)
+    ]
+    return _multipliers(before, kept, table, rates) * level
 
 
 def _between(hands: pd.DataFrame, arm: str) -> pd.DataFrame:
