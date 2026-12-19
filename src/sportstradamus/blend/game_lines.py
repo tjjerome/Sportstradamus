@@ -324,7 +324,7 @@ def _fair_price(row, push: float) -> tuple[float, float, float]:
 
     A kind with no validated fit stratum has no evidence of an edge, so it is listed at the
     price the app itself implies. Listing it lets history record it, which is what the fit is
-    built from. The EV is NaN until the app quotes a cost.
+    built from. Its cost is the app's order preview, or else the price the app posts.
     """
     prob = row["Game Fair Prob"]
     ev = np.nan

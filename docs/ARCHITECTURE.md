@@ -500,7 +500,9 @@ spreads, Sleeper's game totals, an NHL first period. A player market has its own
 (`shipped: "withheld"` above); a kind earns its picks on the live replay:
 
 1. **Listed.** A posted line prices at once at its app's own fair price (`Game Fair Prob`),
-   with no interval, and its EV is that price's return at the app's quote. `Pick` stays off.
+   with no interval, and its EV is that price's return at the app's order-preview quote, or
+   with none at the price the app posts: Sleeper's ask plus its fee for $1 of settlement,
+   Underdog's displayed payout (`scoring._app_price`). `Pick` stays off.
    Evidence gates a line's *claims*, never its presence: a line with no EV never reaches the
    board or `history.parquet`, so no fit row is ever built for it.
 2. **Recorded.** `prophecize` writes each pre-slate row to history, stamped `Game Published At`.

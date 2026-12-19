@@ -84,6 +84,7 @@ def _selections(base: dict, options: list[dict]) -> list[dict]:
                 "Game Combinable": option.get("rfq_combinable", True),
             }
         )
+        | {"Game Display Payout": option.get("decimal_price")}
         for option in options
         if option.get("status", "active") == "active"
     ]

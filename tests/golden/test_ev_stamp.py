@@ -13,6 +13,7 @@ from scipy.special import logit
 from sportstradamus import simulation
 from sportstradamus.blend import ev_stamp, fit_curve, game_lines, live_fit
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS, price_curves, stamp_records
+from sportstradamus.books.game_quotes import game_offer
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION, HISTORY_COLS
 from sportstradamus.model.game_line_model import ScoreDistribution
@@ -341,6 +342,41 @@ def test_process_offers_hands_back_its_records_stamped(monkeypatch, platform, la
     assert (record["Book Class"], record["Book Prob"]) == ("A", pytest.approx(0.40))
 
 
+def test_a_line_no_app_previewed_is_priced_at_its_public_cost(monkeypatch):
+    monkeypatch.setattr(scoring, "archive_markets", lambda *_: None)
+    schedule = SimpleNamespace(league="NFL", upcoming_games={}, upcoming_games_by_date={})
+    posted = game_offer(
+        {
+            "League": "NFL",
+            "Team": "BUF",
+            "Opponent": "NE",
+            "Date": DAY,
+            "Commence": "2026-11-21T00:15:00Z",
+            "Game Market": "total",
+            "Game Window": "full",
+            "Game Outcome": "over",
+            "Game Tie": "push",
+            "Line": 44.5,
+            "Platform Game ID": "g1",
+            "Game Option ID": "g1-over",
+        }
+    )
+    sleeper = posted | {"Game Public Cost": "0.54"}
+    underdog = posted | {"Game Display Payout": "1.85"}
+    previewed = underdog | {"Game Cost": Decimal("0.5"), "Game Return": Decimal("1.05")}
+
+    records = scoring.score_team_offers(
+        "NFL", {posted["Market"]: [sleeper, underdog, previewed]}, "Underdog", stat_data=schedule
+    )
+
+    prices = [(record["Game Cost"], record["Game Return"], record["Boost"]) for record in records]
+    assert prices == [
+        ("0.54", "1", pytest.approx(1 / 0.54)),
+        ("1", "1.85", 1.85),
+        ("0.5", "1.05", 2.1),
+    ]
+
+
 def _model_led_fit(fit_path, league: str = "NHL") -> None:
     """A fit table whose one stratum prices a league's even pick no book quotes at the model's chance."""
     fitted = dict.fromkeys(live_fit.FIT_COLS, np.nan) | {
@@ -434,7 +470,8 @@ def _priced_game_lines(monkeypatch, fit_rows, selection=None):
         }
         | (selection or {})
     )
-    unquoted = total | {"Boost_Over": 0.0, "Game Cost": None, "Game Return": None}
+    # No app previewed these: they carry the public price, as ``score_team_offers`` reads it.
+    unquoted = total | {"Boost_Over": 1 / 0.52, "Game Cost": "0.52", "Game Return": "1"}
     underdog = [
         total,
         unquoted
@@ -461,7 +498,15 @@ def test_game_lines_use_a_single_full_game_and_first_half_distribution(monkeypat
     assert full_row["Game Validated"]
     # Sleeper has no validated stratum of its own: its selection stays at its own fair price.
     assert sleeper[0]["Fit Prob"] == pytest.approx(0.5)
-    assert np.isnan(sleeper[0]["EV"]) and np.isnan(half_row["EV"])
+    for unquoted in (sleeper[0], half_row):
+        public = game_lines.contract_ev(
+            unquoted["Fit Prob"],
+            unquoted["Push Prob"],
+            Decimal("0.52"),
+            Decimal(1),
+            unquoted["Game Tie"],
+        )
+        assert unquoted["EV"] == pytest.approx(float(public))
     expected = full_row["Fit Prob"] * (1 - full_row["Push Prob"]) * 2.1 + full_row["Push Prob"]
     assert full_row["EV"] == pytest.approx(expected)
     values, mass = forecast["First Total Values"], forecast["First Total Mass"]

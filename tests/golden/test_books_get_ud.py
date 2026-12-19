@@ -442,6 +442,7 @@ def test_get_ud_prices_each_posted_outcome_as_its_own_game_selection(monkeypatch
     line["provider_id"] = "udx"
     for option, raw_probability in zip(line["options"], ("0.40", "0.20", "0.45"), strict=True):
         option["raw_probability"] = raw_probability
+        option["decimal_price"] = str(round(1 / (float(raw_probability) + 0.02), 2))
         option["id"] = f"g1-{option['choice']}"
     lobby = {**_NBA_LOBBY, "over_under_lines": {"g1": line}}
     scraper = _FakeScraper(
@@ -456,6 +457,7 @@ def test_get_ud_prices_each_posted_outcome_as_its_own_game_selection(monkeypatch
     assert all(offer["Line"] == 0 and offer["Boost_Over"] == 0 for offer in contracts)
     assert sum(offer["Game Fair Prob"] for offer in contracts) == pytest.approx(1)
     assert nba["1h moneyline draw loss"][0]["Game Option ID"] == "g1-draw"
+    assert nba["1h moneyline draw loss"][0]["Game Display Payout"] == "4.55"
 
 
 def test_get_ud_recognizes_wnba_first_half_contract_names(monkeypatch, offline) -> None:

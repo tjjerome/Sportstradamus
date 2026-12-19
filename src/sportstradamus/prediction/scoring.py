@@ -66,7 +66,7 @@ def _game_record(offer, league, schedule):
         game_id += f"/{offer['Platform Game ID']}"
     if official and not commence:
         commence = official[1]
-    cost, proceeds = offer.get("Game Cost"), offer.get("Game Return")
+    cost, proceeds = _app_price(offer)
     priced = pd.notna(cost)
     payout = float(Decimal(str(proceeds)) / Decimal(str(cost))) if priced else 0.0
     return offer | {
@@ -84,6 +84,21 @@ def _game_record(offer, league, schedule):
         "Game Cost": str(cost) if priced else None,
         "Game Return": str(proceeds) if priced else None,
     }
+
+
+def _app_price(offer: dict) -> tuple:
+    """The order preview's cost and return, else the price the app posts on a dollar.
+
+    Sleeper posts its ask plus its fee for a dollar of settlement; Underdog displays a payout
+    with its fee inside.
+    """
+    if pd.notna(offer.get("Game Cost")):
+        return offer["Game Cost"], offer["Game Return"]
+    if pd.notna(offer.get("Game Public Cost")):
+        return offer["Game Public Cost"], "1"
+    if pd.notna(offer.get("Game Display Payout")):
+        return "1", offer["Game Display Payout"]
+    return None, None
 
 
 def _attach_player_games(players: list[dict], lines: list[dict]) -> None:
