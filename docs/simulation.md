@@ -1211,10 +1211,14 @@ the store saw from those bases and outs.
 than two outcomes: the league's rate of each kind between the side he stands on and the arm
 he faces, the park's multiple of it, his own multiple and the pitcher's. Each multiple is his
 count beside what the league gave the same plate appearances (same hands, same parks), pulled
-toward 1 by a fitted prior over a fitted half-life. A starter's rates also move with his time
-through the order, read slot by slot so the top of an order is not mistaken for tiring. The
-bullpen is one pitcher a team: its relievers' rates taken together, and the share of batters
-it throws left-handed to.
+toward 1 by a fitted prior over a fitted half-life. A starter is read off his starts alone,
+beside the league's starters, and a bullpen beside the league's bullpens; the level of each
+kind beside every pitcher then multiplies in. Starters walk 8 % fewer than the league's
+pitchers and are homered off 6 % more, bullpens walk 11 % more and are homered off 8 % less,
+so a pitcher pulled toward every pitcher's rates is pulled the wrong way. A starter's rates
+also move with his time through the order, read slot by slot so the top of an order is not
+mistaken for tiring. The bullpen is one pitcher a team: its relievers' rates taken together,
+and the share of batters it throws left-handed to.
 
 **The starter** leaves before a batter by a table of how far his pitches stand from his own
 usual count, the runs off him so far and whether an inning is about to open. His usual count
