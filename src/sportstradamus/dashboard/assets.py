@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import base64
 import functools
+import html
 import importlib.resources as pkg_resources
 import io
 import json
@@ -223,6 +224,18 @@ def headshot_uris(pool: pd.DataFrame) -> dict[str, str]:
         path = HEADSHOT_DIR / candidates.pop()
         uris[player] = _data_uri(path, path.stat().st_mtime_ns)
     return uris
+
+
+def headshot_disc(player: str, shots: dict[str, str]) -> str:
+    """Markup for ``player``'s face in a ``.shot`` disc, or their initials where ``shots`` has none.
+
+    Both are inline elements: a ``<div>`` opening a line of markdown would swallow the line
+    as an HTML block.
+    """
+    if player in shots:
+        return f'<img class="shot" alt="" src="{shots[player]}">'
+    initials = "".join(word[0] for word in player.split())[:2].upper()
+    return f'<span class="shot">{html.escape(initials)}</span>'
 
 
 def constellation_layer(file: str) -> tuple[str, float, float]:

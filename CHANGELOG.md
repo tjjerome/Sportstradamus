@@ -9,6 +9,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - Full-game forecasts, simulated early lines, and quote-based game-line and Combo pricing for Underdog and Sleeper.
 - Underdog game-price captures include alternate spreads and totals with their observation times.
 - Nightly game replay grades each pillar with shared Brier and pooled weekly top-decile returns by market.
+- Team, matchup and game lines are ten-pointed stars on the constellation; the Board's phone cards and the offer-detail header show the player's headshot.
 
 ### Security
 - Dependabot fixes: Pillow 13.0, certifi 2026.10.23, Brotli 1.2.1, urllib3 2.8, setuptools 84.2;

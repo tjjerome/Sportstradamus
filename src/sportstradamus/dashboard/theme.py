@@ -204,6 +204,9 @@ _APP_CSS_TEMPLATE = """
 @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&family=Cormorant+Garamond:ital,wght@1,600&family=Spectral:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap');
 .celestial-kicker{font-family:'Cinzel',serif;font-weight:600;font-size:10.5px;
   letter-spacing:.26em;text-transform:uppercase;color:#C9A227}
+.shot{flex:0 0 auto;width:44px;height:44px;border-radius:50%;object-fit:cover;background:#2A2E37;
+  color:#8A91A0;display:inline-flex;align-items:center;justify-content:center;font-weight:600;
+  font-size:14px;float:left;margin:2px 10px 2px 0}
 .celestial-headline{font-family:'Cormorant Garamond',serif;font-style:italic;
   font-weight:600;color:#C9A227}
 /* Manuscript type (DESIGN §2): Spectral is the config.toml base for body + headings; these two

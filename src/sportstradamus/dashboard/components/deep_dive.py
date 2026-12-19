@@ -19,6 +19,7 @@ from collections.abc import Sequence
 import pandas as pd
 import streamlit as st
 
+from sportstradamus.dashboard.assets import headshot_disc, headshot_uris
 from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.deep_dive_model import (
     render_game_forecast,
@@ -113,14 +114,16 @@ def _render_header(row: pd.Series) -> None:
     side = f"{arrow} {bet} {_esc_field(row, 'Line')} · "
     if is_line(row):
         title, side = html.escape(offer_subject(row)), ""
+    face = "" if is_line(row) else headshot_disc(row["Player"], headshot_uris(pd.DataFrame([row])))
     head, badge = st.columns([4, 1])
     head.markdown(
+        f'<div style="display:flex;align-items:center">{face}<div>'
         f'<div class="celestial-kicker">◈ {_esc_field(row, "League")} · '
         f"{_esc_field(row, 'Platform')}</div>"
         f'<div style="font-size:19px;font-weight:700;margin:2px 0 1px">{title}</div>'
         f'<div style="color:{GRAY};font-size:13px">{side}'
         f"{_esc_field(row, 'Team')} vs "
-        f"{_esc_field(row, 'Opponent')}</div>",
+        f"{_esc_field(row, 'Opponent')}</div></div></div>",
         unsafe_allow_html=True,
     )
     badge.markdown(_ev_badge(row))

@@ -173,6 +173,35 @@ def _drawn(at: AppTest) -> tuple[pd.DataFrame, float, str]:
     )
 
 
+def _header(row):  # an AppTest script body: it runs without this module's imports
+    from sportstradamus.dashboard.components.deep_dive import _render_header
+
+    _render_header(row)
+
+
+def test_the_header_of_a_player_wears_their_face_and_a_lines_wears_none(monkeypatch):
+    player = _offer(
+        **{"Fit Prob": 0.6, "EV": 1.1},
+        League="NBA",
+        Player="A. One",
+        Market="REB",
+        Bet="Over",
+        Line=7.5,
+        Team="NYK",
+    )
+    monkeypatch.setattr(
+        "sportstradamus.dashboard.components.deep_dive.headshot_uris",
+        lambda pool: {"A. One": "data:image/png;base64,AAAA"},
+    )
+    at = AppTest.from_function(_header, args=(player,), default_timeout=15)
+    at.run()
+    assert not at.exception
+    assert '<img class="shot" alt="" src="data:image/png;base64,AAAA">' in at.markdown[0].value
+
+    at = _line_detail(monkeypatch, _TOTAL, sim_games())
+    assert 'class="shot"' not in " ".join(m.value for m in at.markdown)
+
+
 def test_a_spread_backing_the_away_team_draws_that_teams_margin(monkeypatch):
     """The snapshot's spread is Boston's score less New York's: New York at +4.5 covers
     wherever its own margin beats -4.5, which is every simulated game but Boston's win by 7."""

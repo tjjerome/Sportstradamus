@@ -204,7 +204,9 @@ star keeps the grammar (owner-locked, [dfs-products §4](docs/handoffs/dfs-produ
 or matchup line fills with the team it backs; a game total, which backs no team, fills with a
 gradient of both teams' primary colors and sits centre-anchored between the two sides; line
 stars stay outside the per-player and per-team caps, draw no edge until a pair model prices
-them, and draw no border until a model calls their side.
+them, and draw no border until a model calls their side. A line's star has ten points where a
+player's has five (owner, 12-19), so the two kinds read apart at a glance; `main.js` draws them
+(`drawLineStars`) because plotly has no ten-point symbol.
 
 ## 4b. Table skin — the Obsidian Tablet, and the AG-Grid iframe
 
@@ -289,7 +291,9 @@ top nav (Streamlit natively collapses it into the sidebar drawer on phone-portra
 the slip dock (fixed bottom bar + sheet, gold hairline, surface tokens), Board offer cards
 in place of the AG-Grid, and the constellation touch flow (tap → docked card, second tap /
 card button toggles — selection stays alpha + saturation, §4a grammar unchanged; the touch
-size floor scales stars, never reorders them). Receipts/Lab keep desktop layouts. Desktop
+size floor scales stars, never reorders them). A Board card and the offer-detail header lead
+with the player's headshot disc (`assets.headshot_disc`: the cached face, else initials; a line
+has none). Receipts/Lab keep desktop layouts. Desktop
 rendering is pixel-unchanged; every mobile difference gates on `is_mobile()` or the media
 block.
 

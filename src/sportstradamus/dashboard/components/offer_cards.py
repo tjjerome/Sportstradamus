@@ -17,6 +17,7 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard import columns
+from sportstradamus.dashboard.assets import headshot_disc, headshot_uris
 from sportstradamus.dashboard.components.slip_state import add_to_simple_slip
 from sportstradamus.dashboard.legs import offer_subject
 from sportstradamus.prediction.team_legs import is_line
@@ -41,8 +42,10 @@ def render_offer_cards(
     cards.
     """
     shown = st.session_state.setdefault(_SHOWN, _PAGE_SIZE)
-    for idx, row in offers.head(shown).iterrows():
-        _render_card(idx, row, add_leg, can_add)
+    page = offers.head(shown)
+    shots = headshot_uris(page)
+    for idx, row in page.iterrows():
+        _render_card(idx, row, shots, add_leg, can_add)
     if len(offers) > shown and st.button(
         f"Show more ({len(offers) - shown} left)", key="offer_cards_more"
     ):
@@ -60,8 +63,11 @@ def _price_text(row: pd.Series) -> str:
     return " · ".join(part for part in (chance, edge, projection) if part)
 
 
-def _render_card(idx, row: pd.Series, add_leg: Callable[[Mapping], None], can_add: bool) -> None:
+def _render_card(
+    idx, row: pd.Series, shots: dict[str, str], add_leg: Callable[[Mapping], None], can_add: bool
+) -> None:
     heading = f"**{offer_subject(row)}**"
+    face = "" if is_line(row) else headshot_disc(row["Player"], shots)
     # A line's label already names its side, its line and its market; its stored line beside
     # it would read a matchup's home handicap on the away side its Under backs.
     if not is_line(row):
@@ -75,7 +81,7 @@ def _render_card(idx, row: pd.Series, add_leg: Callable[[Mapping], None], can_ad
     moved = f"  \n{move_text}" if move_text else ""
     with st.container(border=True):
         st.markdown(
-            f"{heading}  \n{_price_text(row)} · {row.get('Platform', '')} · {row.get('League', '')}{moved}"
+            f"{face}{heading}  \n{_price_text(row)} · {row.get('Platform', '')} · {row.get('League', '')}{moved}"
         )
         detail_col, add_col = st.columns(2)
         if detail_col.button("Detail", key=f"offer_card_detail_{idx}"):

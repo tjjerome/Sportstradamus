@@ -674,6 +674,28 @@ def test_card_leads_with_the_fitted_win_and_ev_and_shows_the_fits_projection():
     assert "Model EV" not in priced + unpriced
 
 
+def test_a_player_card_wears_the_cached_face_or_the_initials_and_a_line_card_neither(
+    monkeypatch,
+):
+    """The face rides as a data URI where this box cached one, the player's initials where it
+    did not, and a line, whose ``Player`` is a team code, wears no disc."""
+    rows = _rows(3)
+    rows[2] |= {
+        "Market Level": "game",
+        "Game Market": "total",
+        "Game Window": "full",
+        "Player": "NYK",
+    }
+    monkeypatch.setattr(
+        "sportstradamus.dashboard.components.offer_cards.headshot_uris",
+        lambda page: {"Player 0": "data:image/png;base64,AAAA"},
+    )
+    face, initials, line = (m.value for m in _card_test(rows).markdown)
+    assert face.startswith('<img class="shot" alt="" src="data:image/png;base64,AAAA">**Player 0**')
+    assert initials.startswith('<span class="shot">P1</span>**Player 1**')
+    assert 'class="shot"' not in line
+
+
 @pytest.mark.slow
 def test_max_quote_is_bound_to_selected_legs_and_five_uses_flex(monkeypatch, tmp_path):
     legs = [

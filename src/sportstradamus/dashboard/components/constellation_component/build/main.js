@@ -57,6 +57,11 @@
   // plotly's "star" symbol draws its points at 1.4x the marker radius, so a card seated off
   // the radius alone would still cover the star's tips.
   const STAR_REACH = 1.4;
+  // A team, matchup or game line wears ten points where a player's star wears plotly's five
+  // (plotly has no ten-point symbol, so drawLineStars swaps the path). The depth is the inner
+  // radius's share of the outer: shallower than the five-point star's, or ten tips blur into a disc.
+  const LINE_STAR_POINTS = 10;
+  const LINE_STAR_DEPTH = 0.55;
   const CARD_GAP_PX = 8; // clear air between a hovered star's tips and its card
   const CARD_EDGE_PX = 6; // the card keeps clear of the frame's edges
   // Extra frame height so the docked card clears the map. It tracks the card's height —
@@ -303,6 +308,31 @@
   function toPx(x, y) {
     const full = chartDiv._fullLayout;
     return [full.xaxis._offset + full.xaxis.l2p(x), full.yaxis._offset + full.yaxis.l2p(y)];
+  }
+
+  // The ten-point path for a star `size` px across, at the reach plotly's five-point star has, so
+  // a card seated off a star's tips (STAR_REACH) clears this one too.
+  function lineStarPath(size) {
+    const outer = (size / 2) * STAR_REACH;
+    let d = "";
+    for (let i = 0; i < 2 * LINE_STAR_POINTS; i++) {
+      const radius = i % 2 ? outer * LINE_STAR_DEPTH : outer;
+      const angle = (Math.PI * i) / LINE_STAR_POINTS - Math.PI / 2;
+      d += (i ? "L" : "M") + (radius * Math.cos(angle)).toFixed(2) + "," +
+        (radius * Math.sin(angle)).toFixed(2);
+    }
+    return d + "Z";
+  }
+
+  // Redraws every line star's marker as ten points. It runs on plotly_afterplot, since every
+  // react, restyle and resize hands the marker back its five-point path.
+  function drawLineStars() {
+    stars.forEach(function (star) {
+      const marks = chartDiv.querySelectorAll(".trace" + star.name + " .points path.point");
+      star.points.forEach(function (cd, i) {
+        if (cd.length > PLAYER_FIELDS) marks[i].setAttribute("d", lineStarPath(star.sizes[i]));
+      });
+    });
   }
 
   // Strokes layout.meta's edges between the two plotly graphs. It runs on the star graph's
@@ -604,6 +634,7 @@
   // --- Pointer -----------------------------------------------------------------
   function attachHandlers() {
     chartDiv.on("plotly_afterplot", drawEdges);
+    chartDiv.on("plotly_afterplot", drawLineStars);
     // Ban marks and labels skip hover, so a hover always lands on a star trace.
     chartDiv.on("plotly_hover", function (data) {
       if (MOBILE) return;
