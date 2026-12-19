@@ -157,15 +157,14 @@ def refit(stat_data: Stats) -> None:
     start, code = perf_counter(), stat_data.league
     history = load_history(usage.read_box(code), stat_data.gamelog, code)
     log = stat_data.gamelog
-    since = pd.to_datetime(log["GAME_DATE"]).max() - pd.DateOffset(years=FIT_YEARS[code])
-    played = log.loc[pd.to_datetime(log["GAME_DATE"]) >= since, "GAME_ID"].unique()
-    stored = np.isin(played, history.teams["game_id"]).mean()
-    if stored < STORED_SHARE:
-        raise RefitRefused(
-            f"the play-by-play store holds {stored:.0%} of the gamelog's {len(played)} games "
-            f"since {since:%Y-%m-%d}, under {STORED_SHARE:.0%}: "
-            f"run `sportstradamus admin backfill-play-by-play --league {code}`"
-        )
+    weekly.require_stored(
+        code,
+        log["GAME_ID"],
+        pd.to_datetime(log["GAME_DATE"]),
+        history.teams["game_id"],
+        FIT_YEARS[code],
+        STORED_SHARE,
+    )
     starts = tips(history)
     shares = play_shares(history, starts)
     table = fit_tables(*usage.read_store(code), history, closing_lines(history, starts), shares)
