@@ -11,6 +11,7 @@ offers and phone DOM is the constraint.
 
 from __future__ import annotations
 
+import html
 from collections.abc import Callable, Mapping
 
 import pandas as pd
@@ -66,7 +67,7 @@ def _price_text(row: pd.Series) -> str:
 def _render_card(
     idx, row: pd.Series, shots: dict[str, str], add_leg: Callable[[Mapping], None], can_add: bool
 ) -> None:
-    heading = f"**{offer_subject(row)}**"
+    heading = f"**{html.escape(offer_subject(row))}**"
     face = "" if is_line(row) else headshot_disc(row["Player"], shots)
     # A line's label already names its side, its line and its market; its stored line beside
     # it would read a matchup's home handicap on the away side its Under backs.
@@ -81,7 +82,8 @@ def _render_card(
     moved = f"  \n{move_text}" if move_text else ""
     with st.container(border=True):
         st.markdown(
-            f"{face}{heading}  \n{_price_text(row)} · {row.get('Platform', '')} · {row.get('League', '')}{moved}"
+            f"{face}{heading}  \n{_price_text(row)} · {row.get('Platform', '')} · {row.get('League', '')}{moved}",
+            unsafe_allow_html=True,
         )
         detail_col, add_col = st.columns(2)
         if detail_col.button("Detail", key=f"offer_card_detail_{idx}"):

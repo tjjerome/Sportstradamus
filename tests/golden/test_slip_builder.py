@@ -690,7 +690,9 @@ def test_a_player_card_wears_the_cached_face_or_the_initials_and_a_line_card_nei
         "sportstradamus.dashboard.components.offer_cards.headshot_uris",
         lambda page: {"Player 0": "data:image/png;base64,AAAA"},
     )
-    face, initials, line = (m.value for m in _card_test(rows).markdown)
+    cards = _card_test(rows).markdown
+    assert all(card.allow_html for card in cards)
+    face, initials, line = (card.value for card in cards)
     assert face.startswith('<img class="shot" alt="" src="data:image/png;base64,AAAA">**Player 0**')
     assert initials.startswith('<span class="shot">P1</span>**Player 1**')
     assert 'class="shot"' not in line
