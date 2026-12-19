@@ -490,7 +490,7 @@ On the dev box, alone:
 | A run with no news, both platforms | 15 s on the heaviest slate | 4.9 s for 13 games and 8,357 offers | 5.9 s for 12 games and 8,320 offers | 6.8 s for 13 games and 3,699 offers | 1.6 s for 5 games and 1,229 offers; 1.3 s for 4 games and 1,708 offers | 9.0 s for 13 games and 8,799 offers |
 | A run that simulates everything, both platforms | 2 min, overnight | 30 s for 13 games | 46 s for 12 games | 12 s for 13 games | 5 s for 5 games | 13 s for 13 games |
 | The overnight pre-warm | | 44 s for the 24 games of an eight-day window; 5 s when nothing changed | the next day's games, as the run above | the next day's games, as the run above | the next day's games, as the run above | the next day's games, as the run above |
-| The weekly table | | 168 s, 107 s of it the strength fits' 256 pilots; 3.1 GB | 101 s, 54 s of it the 400 pilots; 5.1 GB | 625 s on four cores, most of it the 2,600 pilots; 2.1 GB | 143 s, most of it the 800 pilots; 3.6 GB | 500 s, most of it the 4,860 pilots; 2.3 GB |
+| The weekly table | | 168 s, 107 s of it the strength fits' 256 pilots; 2.2 GB | 101 s, 54 s of it the 400 pilots; 1.6 GB | 625 s on four cores, most of it the 2,600 pilots; 2.1 GB | 143 s, most of it the 800 pilots; 1.0 GB | 500 s, most of it the 4,860 pilots; 2.3 GB |
 
 The NBA's play loop is compiled (§11): a game's 330 plays ran as passes of array
 arithmetic over the 10,000 games in 1.5 s, and run a game at a time across the box's
@@ -517,7 +517,12 @@ no pitcher: a run reads a game's starters off a lineup capture, and none holds a
 On prod (four cores, 7.7 GB) the `reflect` of 2026-12-19 fitted three tables in one night: the
 NHL's in 974 s on its 2,600 pilots, the WNBA's first in 175 s and MLB's first in 745 s. That
 run took 79 minutes of its three hours, and its process peaked at 6.3 GB during the WNBA's
-fit, 82 MB of it in swap.
+fit, 82 MB of it in swap. A basketball or football fit then kept every pilot's box until its
+last was run, and the NFL's left six seasons of plays in nflreadpy's cache for the fits after
+it. Since 2026-12-19 each league reads a pilot as it is run and keeps none of its box, and the
+NFL's fit clears that cache: on the dev box the WNBA's fit peaks at 1.0 GB where it took
+3.9, the NBA's at 1.6 GB for 3.1 and the NFL's at 2.2 GB for 3.7, on tables that came out the
+same to the last digit.
 
 ### 8.6 Limits
 
@@ -944,8 +949,8 @@ seasons since. With them among the pilots the book weight fitted 0.64 to 0.73.
 - On its own rating the total fails the evenness bound in 2025 (**Game lines**).
 - The total's ranges ran narrow in 2026, and form's spread is still moving (**Windows**).
 - A player's court-time half-life sits at the lowest the fit tries, 1.5 games, at every cut.
-- The store lacks 55 of the gamelog's 1,615 games, and the gamelog itself lacks Phoenix's
-  rows of 110 games of 2021 to 2024 and the first 20 games of 2026 (§11).
+- The store lacks 55 of the 1,615 games the gamelog held at the walk, and the gamelog itself
+  lacks Phoenix's rows of 110 games of 2021 to 2024 (§11).
 - A player facing her last team in her first game for a new one is listed on both sides:
   seven player-games of the walk's 12,329 (two of 8,120 in the NBA's walk of this season).
 - Rebounds lean to the defensive end, as the NBA's do: over every player-game defensive
@@ -1439,10 +1444,10 @@ stood mid-game. That gamelog has holes the store works around: 110 games of 2021
 carry one team's rows only (Phoenix's are missing every time), and some players have no row
 for a team they played for. The store keeps such a game whole off the feed where the listed
 team reconciles (98 of the 110), and `load_history` gives the missing team its row of the
-game from the other's. The gamelog also lacks the 20 games of 8 to 14 May 2026 (`StatsWNBA`
-starts that season on 15 May, a week late); the store holds only games the gamelog lists, so
-it lacks them too, and the health check's store row (§6.1) names them until the gamelog has
-them, after which the nightly fetch stores them.
+game from the other's. The gamelog also lacked the 20 games of 8 to 14 May 2026, because `StatsWNBA`
+started that season on 15 May, a week late. Both boxes' gamelogs were refetched on 2026-12-19
+to 1,635 games: those 20, 44 player rows that 25 other games of 2026 lacked, and the whole of
+the 2026 game held mid-game. The nightly fetch stores what the store then lacks of them.
 
 **Filling it.** `stats/pair_links.update` fetches each finished game since its `FIRST_DATE`
 that either its own store or this one lacks, once, and hands the payload to both; a WNBA

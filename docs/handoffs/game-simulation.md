@@ -193,7 +193,8 @@ before spring 2027.
   before trusting its first table (simulation.md §8.8, **The pilot window**).
 - **On prod since 2026-12-19**: its store was filled from the saved payloads (7,398 of its
   gamelog's 7,402 games) and that night's `reflect` fitted the first table in 745 s. Prod's
-  MLB gamelog ends 2026-10-11, 14 postseason games short of dev's.
+  MLB gamelog ended 2026-10-11 then, a stale copy having replaced it in November; its 14
+  postseason games after that date were refetched on 2026-12-19.
 - **What joining `simulation.LEAGUES` costs in odds**: the first inning's and the first five
   innings' game lines are asked of the odds API with the full game's, in season up to about
   180 credits a day.
@@ -219,7 +220,8 @@ October, so nothing is priced before May 2027.
   ([OPERATIONS.md](../OPERATIONS.md)). The first table also needs the NBA's on the same box.
 - **On prod since 2026-12-19**: its store was filled from the saved payloads (1,553 of its
   gamelog's 1,608 games) and that night's `reflect` fitted the first table in 175 s, the
-  process at 6.3 GB of the box's 7.7 (simulation.md §8.5).
+  process at 6.3 GB of the box's 7.7; the fits have kept no pilot's box since, and peak at
+  a third of that (simulation.md §8.5).
 - **Borrowed until May.** The share of listed players who go on to play is the NBA's
   table's, because no injury capture precedes a stored WNBA game. Once the 2027 season has
   100 captured games a lead, late in June (the hundredth game of 2026 fell on 06-21), the
@@ -230,9 +232,9 @@ October, so nothing is priced before May 2027.
   chance low; the total on the engine's own rating in 2025; form's spread still moving
   between cuts of the store; a court-time half-life at the lowest the fit tries.
 - **The data's faults, worked around and not mended**: the WNBA gamelog lacks Phoenix's rows
-  of 110 games of 2021 to 2024, some players' rows for a team altogether, and the first 20
-  games of 2026 (8 to 14 May: the health check's store row names them nightly until the
-  gamelog has them), and holds two games as they stood mid-game; the archive's WNBA lines of 2022 put team totals on the
+  of 110 games of 2021 to 2024 and some players' rows for a team in the seasons before 2026,
+  and holds one game of 2025 as it stood mid-game (2026's holes, its first 20 games among
+  them, were refetched on 2026-12-19: simulation.md §11); the archive's WNBA lines of 2022 put team totals on the
   wrong side about half the time, and are left out of the fits.
 - **Not built**: a capture of the WNBA's lineup sheet, so nobody sits by one; the score
   corrections of `training/simulation_lines`, which read nightly replays the WNBA has none
