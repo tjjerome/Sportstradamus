@@ -534,6 +534,9 @@ def test_games_lists_the_games_with_a_priced_leg(monkeypatch, tmp_path):
     fixture = tmp_path / "current_offers.parquet"
     pd.DataFrame(rows).to_parquet(fixture)
     monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", fixture)
+    monkeypatch.setattr(
+        "sportstradamus.dashboard.data.CURRENT_GAME_FORECASTS_PATH", tmp_path / "absent"
+    )
     st.cache_data.clear()
 
     at = AppTest.from_file(str(_APP), default_timeout=30)
