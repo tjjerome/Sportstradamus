@@ -14,8 +14,8 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.helpers import Archive
-from sportstradamus.helpers.io import LEAGUES_DIR, read_parquet_safe
-from sportstradamus.simulation import past, weekly
+from sportstradamus.helpers.io import LEAGUES_DIR
+from sportstradamus.simulation import past, play_store, weekly
 from sportstradamus.simulation.baseball import fit, usage
 from sportstradamus.simulation.baseball import plays as pl
 from sportstradamus.simulation.baseball.engine import simulate
@@ -39,7 +39,6 @@ from sportstradamus.simulation.baseball.priors import (
     usual_before,
 )
 from sportstradamus.simulation.baseball.tables import compile_tables
-from sportstradamus.simulation.failures import RefitRefused
 from sportstradamus.simulation.inputs import Margin
 from sportstradamus.simulation.run import pilot_fits, piloted
 from sportstradamus.stats.base import Stats
@@ -90,6 +89,9 @@ def update(stat_data: Stats) -> int:
     return int(pd.to_datetime(stat_data.gamelog["gameDate"]).dt.year.max())
 
 
+# What ``simulation.LEAGUES`` asks of a league over its table and its store: the same in each
+# league, on its own constants.
+# pylint: disable=duplicate-code
 def due(stat_data: Stats, now: pd.Timestamp) -> str | None:
     """Why the weekly table wants a refit (``weekly.due``); None while it stands.
 
@@ -111,11 +113,7 @@ def stored_games() -> pd.DataFrame:
     Returns:
         ``game_id`` and ``game_date``, the gamelog file's; no rows before the first store.
     """
-    log = read_parquet_safe(LEAGUES_DIR / "mlb" / "gamelog.parquet", columns=["gameId", "gameDate"])
-    games = log.reindex(columns=["gameId", "gameDate"]).drop_duplicates("gameId")
-    ids = games["gameId"].astype(str)
-    games = pd.DataFrame({"game_id": ids, "game_date": pd.to_datetime(games["gameDate"])})
-    return games[ids.isin(usage.read(LEAGUE, "games")["game_id"])]
+    return play_store.stored_games(LEAGUE, usage.read(LEAGUE, "games")["game_id"])
 
 
 def refit(stat_data: Stats) -> None:
@@ -128,16 +126,14 @@ def refit(stat_data: Stats) -> None:
     start = perf_counter()
     log = stat_data.gamelog
     history = stored_history(log)
-    dates = pd.to_datetime(log["gameDate"])
-    since = dates.max() - pd.DateOffset(years=FIT_YEARS)
-    played = log.loc[dates >= since, "gameId"].astype(str).unique()
-    stored = np.isin(played, history.teams["game_id"]).mean()
-    if stored < STORED_SHARE:
-        raise RefitRefused(
-            f"the play-by-play store holds {stored:.0%} of the gamelog's {len(played)} games "
-            f"since {since:%Y-%m-%d}, under {STORED_SHARE:.0%}: "
-            "run `sportstradamus admin backfill-play-by-play --league MLB`"
-        )
+    weekly.require_stored(
+        LEAGUE,
+        log["gameId"].astype(str),
+        pd.to_datetime(log["gameDate"]),
+        history.teams["game_id"],
+        FIT_YEARS,
+        STORED_SHARE,
+    )
     table = fit_tables(usage.read(LEAGUE, "events"), history, closing_lines(history))
     chosen = fitted_settings(table["league"], table["plays"])
     weekly.keep(LEAGUE, table, TABLE_PATH, chosen, MAX_OWN_MISS)
@@ -150,6 +146,9 @@ def refit(stat_data: Stats) -> None:
         f"loads {np.round(table['plays']['loads'], 2)}; "
         f"fitted in {perf_counter() - start:.0f} s"
     )
+
+
+# pylint: enable=duplicate-code
 
 
 def fit_tables(events: pd.DataFrame, history: History, lines: pd.DataFrame) -> dict:

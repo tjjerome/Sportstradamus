@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.helpers import remove_accents
-from sportstradamus.simulation import anchor, gates, validate, weekly
+from sportstradamus.simulation import anchor, gates, play_store, validate, weekly
 from sportstradamus.simulation.baseball import league, lineups, live, priors, usage, walk
 from sportstradamus.simulation.baseball import plays as pl
 from sportstradamus.simulation.baseball.engine import simulate
@@ -75,7 +75,7 @@ def store(tmp_path, monkeypatch):
     held = {"events": EVENTS, "box": BOX, "games": GAMES}
     report = [("BOS", "Somebody Else", "Out")]
     monkeypatch.setattr(usage, "read", lambda code, name: held[name])
-    monkeypatch.setattr(league, "LEAGUES_DIR", tmp_path)
+    monkeypatch.setattr(play_store, "LEAGUES_DIR", tmp_path)
     monkeypatch.setattr(league, "TABLE_PATH", tmp_path / "mlb" / "sim_tables.json")
     monkeypatch.setattr(lineups, "LINEUP_CAPTURE_DIR", tmp_path)
     monkeypatch.setattr(weekly, "SIM_FITS_PATH", tmp_path / "sim_fits.parquet")

@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable, Mapping
 
 import pandas as pd
 
-from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_parquet
+from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_parquet, read_parquet_safe
 from sportstradamus.spiderLogger import logger
 
 # The frame every league's store keeps its events in: a game is held once its events are.
@@ -84,6 +84,47 @@ def add(
         tried = pd.DataFrame(refused, columns=list(_REFUSED_DTYPES))
         _append(league, "refused", _REFUSED_DTYPES, [tried])
     return len(kept)
+
+
+def stored_games(league: str, held: pd.Series) -> pd.DataFrame:
+    """The games of a store whose gamelog names a game ``gameId`` and dates it ``gameDate``.
+
+    Args:
+        league: The league's code.
+        held: The ids of the games the store holds.
+
+    Returns:
+        ``game_id`` and ``game_date``, the gamelog file's; no rows before the first store.
+    """
+    path = LEAGUES_DIR / league.lower() / "gamelog.parquet"
+    log = read_parquet_safe(path, columns=["gameId", "gameDate"])
+    games = log.reindex(columns=["gameId", "gameDate"]).drop_duplicates("gameId")
+    ids = games["gameId"].astype(str)
+    games = pd.DataFrame({"game_id": ids, "game_date": pd.to_datetime(games["gameDate"])})
+    return games[ids.isin(held)]
+
+
+def box_miss(
+    counted: pd.DataFrame, played: pd.DataFrame, stats: list[str], most: float
+) -> str | None:
+    """The stat of a parsed game's box furthest from the gamelog's, where that is over ``most``.
+
+    Args:
+        counted: The game's box, by ``player``.
+        played: The gamelog's rows held to ``stats``, by ``playerId``.
+        stats: The stats both count.
+        most: The largest miss a game is stored with.
+    """
+    logged = played.set_index(played["playerId"].astype(int))[stats]
+    summed = counted.groupby("player")[stats].sum().reindex(logged.index, fill_value=0)
+    miss = (summed - logged).abs().stack()
+    if miss.max() > most:
+        player, stat = miss.idxmax()
+        return (
+            f"{stat} of player {player} is {summed.at[player, stat]} in the play-by-play "
+            f"and {logged.at[player, stat]:.0f} in the gamelog"
+        )
+    return None
 
 
 def _append(league: str, name: str, dtypes: Mapping[str, str], new: list[pd.DataFrame]) -> None:

@@ -33,6 +33,8 @@ from typing import NamedTuple
 
 import pandas as pd
 
+from sportstradamus.simulation import play_store
+
 OUT = 0
 SCORED = 4
 NOBODY = -1
@@ -418,13 +420,4 @@ def reconcile(counted: pd.DataFrame, played: pd.DataFrame) -> str | None:
         counted: The game's box (``parse``).
         played: The game's gamelog rows.
     """
-    logged = played.set_index(played["playerId"].astype(int))[FIRM_STATS]
-    summed = counted.groupby("player")[FIRM_STATS].sum().reindex(logged.index, fill_value=0)
-    miss = (summed - logged).abs().stack()
-    if miss.max() > MAX_MISS:
-        player, stat = miss.idxmax()
-        return (
-            f"{stat} of player {player} is {summed.at[player, stat]} in the play-by-play "
-            f"and {logged.at[player, stat]:.0f} in the gamelog"
-        )
-    return None
+    return play_store.box_miss(counted, played, FIRM_STATS, MAX_MISS)

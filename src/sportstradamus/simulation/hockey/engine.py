@@ -58,6 +58,8 @@ def simulate(inputs: HockeyInputs, n_sims: int, rng: np.random.Generator) -> Gam
         count,
         exposure,
     )  # fmt: skip
+    # Each engine hands the core its own arrays under the names ``GameDraws`` asks.
+    # pylint: disable=duplicate-code
     return GameDraws(
         league=inputs.league,
         teams=inputs.teams,

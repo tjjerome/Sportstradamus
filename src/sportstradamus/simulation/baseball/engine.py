@@ -62,6 +62,8 @@ def simulate(inputs: BaseballInputs, n_sims: int, rng: np.random.Generator) -> G
     played[:, inputs.mound] = True
     played[:, inputs.bench] = False
     played[:, played.mean(axis=0) < MIN_START_SHARE] = False
+    # Each engine hands the core its own arrays under the names ``GameDraws`` asks.
+    # pylint: disable=duplicate-code
     return GameDraws(
         league=inputs.league,
         teams=inputs.teams,

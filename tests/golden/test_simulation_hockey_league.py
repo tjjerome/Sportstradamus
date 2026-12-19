@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.helpers import remove_accents
-from sportstradamus.simulation import anchor, gates, past, validate, weekly
+from sportstradamus.simulation import anchor, gates, past, play_store, validate, weekly
 from sportstradamus.simulation.failures import RefitRefused
 from sportstradamus.simulation.hockey import league, live, priors, usage, walk
 from sportstradamus.simulation.hockey.engine import simulate
@@ -88,7 +88,7 @@ def store(tmp_path, monkeypatch):
     for number in range(COUNT):
         capture(tmp_path, start(number) - pd.Timedelta(hours=9), {"AWY": STARTER, "HOM": STARTER})
     monkeypatch.setattr(usage, "read", lambda code, name: held[name])
-    monkeypatch.setattr(league, "LEAGUES_DIR", tmp_path)
+    monkeypatch.setattr(play_store, "LEAGUES_DIR", tmp_path)
     monkeypatch.setattr(league, "TABLE_PATH", tmp_path / "nhl" / "sim_tables.json")
     monkeypatch.setattr(league, "LINEUP_CAPTURE_DIR", tmp_path)
     monkeypatch.setattr(weekly, "SIM_FITS_PATH", tmp_path / "sim_fits.parquet")
@@ -112,6 +112,7 @@ def store(tmp_path, monkeypatch):
 def test_refit_writes_the_table_a_run_loads(store):
     monday = pd.Timestamp("2026-11-16")
     assert league.due(store.stat_data, monday) == "no table yet"
+    assert league.stored_games()["game_id"].tolist() == GAMES["game_id"].tolist()
 
     league.refit(store.stat_data)
     loaded = live.load(store.stat_data)
