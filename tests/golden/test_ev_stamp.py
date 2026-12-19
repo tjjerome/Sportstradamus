@@ -342,7 +342,7 @@ def test_process_offers_hands_back_its_records_stamped(monkeypatch, platform, la
     assert (record["Book Class"], record["Book Prob"]) == ("A", pytest.approx(0.40))
 
 
-def test_a_line_no_app_previewed_is_priced_at_its_public_cost(monkeypatch):
+def test_a_line_is_priced_at_the_price_its_app_posts(monkeypatch):
     monkeypatch.setattr(scoring, "archive_markets", lambda *_: None)
     schedule = SimpleNamespace(league="NFL", upcoming_games={}, upcoming_games_by_date={})
     posted = game_offer(
@@ -363,18 +363,13 @@ def test_a_line_no_app_previewed_is_priced_at_its_public_cost(monkeypatch):
     )
     sleeper = posted | {"Game Public Cost": "0.54"}
     underdog = posted | {"Game Display Payout": "1.85"}
-    previewed = underdog | {"Game Cost": Decimal("0.5"), "Game Return": Decimal("1.05")}
 
     records = scoring.score_team_offers(
-        "NFL", {posted["Market"]: [sleeper, underdog, previewed]}, "Underdog", stat_data=schedule
+        "NFL", {posted["Market"]: [sleeper, underdog]}, "Underdog", stat_data=schedule
     )
 
     prices = [(record["Game Cost"], record["Game Return"], record["Boost"]) for record in records]
-    assert prices == [
-        ("0.54", "1", pytest.approx(1 / 0.54)),
-        ("1", "1.85", 1.85),
-        ("0.5", "1.05", 2.1),
-    ]
+    assert prices == [("0.54", "1", pytest.approx(1 / 0.54)), ("1", "1.85", 1.85)]
 
 
 def _model_led_fit(fit_path, league: str = "NHL") -> None:

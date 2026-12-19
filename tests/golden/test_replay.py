@@ -27,7 +27,7 @@ def test_nfl_moneyline_reproduces_the_frozen_weekly_results(fixtures_dir, tmp_pa
     rows = rows.assign(
         League="NFL", Market="Moneyline", Line=0.0, Commence=rows["Date"] + "T18:00Z"
     )
-    rows["Game Published At"] = rows["Game Quote At"] = rows["Date"] + "T17:00Z"
+    rows["Game Published At"] = rows["Date"] + "T17:00Z"
     rows["Game Option ID"] = rows["Game ID"] + "|" + rows["Game Outcome"]
     rows["Game Window"] = "full"
     rows["Game Market"] = "moneyline"

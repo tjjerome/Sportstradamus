@@ -228,11 +228,8 @@ def _render_story(stories: pd.DataFrame, platform: str, game: str, date: str) ->
         )
 
 
-def _platform_selector(offers: pd.DataFrame, forecasts: pd.DataFrame) -> str:
-    # A Sleeper Team Pick can be entered even before either app lists a player.
-    platforms = sorted(
-        set(offers["Platform"].dropna()) | ({"Sleeper"} if not forecasts.empty else set())
-    )
+def _platform_selector(offers: pd.DataFrame) -> str:
+    platforms = sorted(set(offers["Platform"].dropna()))
     if not platforms:
         return st.session_state[_PLATFORM]
     if st.session_state[_LEGS]:
@@ -355,7 +352,7 @@ else:
     st.session_state[_BUILDER] = "constellation"
     pcol, gcol = st.columns([1, 2])
     with pcol:
-        platform = _platform_selector(offers, forecasts)
+        platform = _platform_selector(offers)
     st.session_state[_PLATFORM] = platform
     st.session_state.entry_platform = platform
     size = st.session_state.get("entry_size", 2)

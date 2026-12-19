@@ -133,7 +133,6 @@ USER_SLIPS_PATH = _RUNTIME_DIR / "user_slips.parquet"
 # Dashboard-captured correlation modifiers/rakes awaiting fold-in to the
 # committed configs (helpers.config merges it at load; the CLI folds it).
 MODIFIER_OVERRIDES_PATH = _RUNTIME_DIR / "modifier_overrides.json"
-GAME_QUOTES_PATH = _RUNTIME_DIR / "game_line_quotes.json"
 GAME_APP_REPLAY_DIR = _RUNTIME_DIR / "game_app_replay"
 GAME_APP_REPLAY_SCORECARD_PATH = _RUNTIME_DIR / "game_app_replay_scorecard.parquet"
 # Serve-time feature log: "date=YYYY-MM-DD/{LEAGUE}_{market}.parquet", partitioned by

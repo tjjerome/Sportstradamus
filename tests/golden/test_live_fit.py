@@ -27,7 +27,6 @@ def test_game_release_measures_returns_on_the_three_largest_quoted_edges_each_da
             "Game Outcome": "home",
             "Game Tie": "loss",
             "Line": 0,
-            "Game Quote At": day,
             "Game Published At": day,
             "Commence": day + pd.Timedelta(hours=1),
             "Game Option ID": str(option),
@@ -48,7 +47,7 @@ def test_game_release_measures_returns_on_the_three_largest_quoted_edges_each_da
         "full_game": True,
     }
     assert validated_game_prices(rows, **kwargs)
-    assert not validated_game_prices(rows.drop(columns="Game Quote At"), **kwargs)
+    assert not validated_game_prices(rows.drop(columns="Game Cost"), **kwargs)
 
     single_winner = (
         rows.loc[rows["Game Option ID"].eq("1")].tail(1).assign(League="NBA", Platform="Underdog")
@@ -68,9 +67,10 @@ def test_game_release_measures_returns_on_the_three_largest_quoted_edges_each_da
     high_price.loc[high_price["Result"].eq("Under"), "Game Cost"] = "0.1"
     assert not validated_game_prices(high_price, **kwargs)
     revised = rows.loc[rows["Result"].eq("Under")].assign(**{"Game Option ID": "revised"})
-    for timestamp in ("Game Quote At", "Game Published At"):
-        newer = revised.assign(**{timestamp: revised[timestamp] + pd.Timedelta(minutes=5)})
-        assert validated_game_prices(pd.concat([newer, high_price], ignore_index=True), **kwargs)
+    newer = revised.assign(
+        **{"Game Published At": revised["Game Published At"] + pd.Timedelta(minutes=5)}
+    )
+    assert validated_game_prices(pd.concat([newer, high_price], ignore_index=True), **kwargs)
     missing_book = high_price.copy()
     missing_book.loc[missing_book["Result"].eq("Under"), ["Book Prob", "Fit Prob"]] = np.nan
     assert not validated_game_prices(missing_book, **kwargs)
@@ -176,7 +176,7 @@ def test_game_release_measures_returns_on_the_three_largest_quoted_edges_each_da
 
     evening = high_price.copy()
     loser = evening["Result"].eq("Under")
-    evening.loc[loser, "Game Quote At"] += pd.Timedelta(hours=2)
+    evening.loc[loser, "Game Published At"] += pd.Timedelta(hours=2)
     evening.loc[loser, "Commence"] += pd.Timedelta(hours=3)
     assert validated_game_prices(evening, **kwargs)
 
@@ -185,7 +185,6 @@ def test_game_release_measures_returns_on_the_three_largest_quoted_edges_each_da
     early_errors.loc[early_misses, "Sim Prob"] = 0.25
     assert not validated_game_prices(early_errors, **kwargs)
     late_accurate = rows.loc[recent].copy()
-    late_accurate["Game Quote At"] += pd.Timedelta(hours=2)
     late_accurate["Game Published At"] += pd.Timedelta(hours=2)
     late_accurate["Commence"] += pd.Timedelta(hours=3)
     late_accurate["Game Option ID"] = "later-" + late_accurate["Game Option ID"]
@@ -194,7 +193,7 @@ def test_game_release_measures_returns_on_the_three_largest_quoted_edges_each_da
     )
 
     stale = high_price.copy()
-    stale.loc[loser, "Game Quote At"] -= pd.Timedelta(hours=1)
+    stale.loc[loser, "Game Published At"] -= pd.Timedelta(hours=1)
     assert validated_game_prices(stale, **kwargs)
     assert not validated_game_prices(rows.assign(**{"Sim Prob": 0.5}), **kwargs)
     weak_model = rows.copy()
@@ -295,10 +294,9 @@ def test_game_fit_uses_one_pregame_forecast_per_app_and_window():
             "Game Market": "total",
             "Game Outcome": "over",
             "Game Tie": "push",
-            "Game Option ID": "unquoted-" + games.index.astype(str),
+            "Game Option ID": "posted-" + games.index.astype(str),
             "Game Fair Prob": rng.uniform(0.35, 0.65, len(games)),
             "Game Published At": days + pd.Timedelta(hours=2),
-            "Game Quote At": pd.NaT,
             "Commence": days + pd.Timedelta(hours=4),
             "Line": 207.5,
             "Payout Over": 0.0,
@@ -320,18 +318,13 @@ def test_game_fit_uses_one_pregame_forecast_per_app_and_window():
         ignore_index=True,
     )
     revisions = []
-    for option, publication, quote in [
-        ("older", 1, 2.5),
-        ("late-board", 3, 3.5),
-        ("late-quote", 2.5, 3.5),
-    ]:
+    for option, publication in [("older", 1), ("late-board", 3)]:
         revisions.append(
             games.assign(
                 **{
                     "Game Option ID": option + "-" + games["Game ID"],
                     "Game Fair Prob": 0.77,
                     "Game Published At": days + pd.Timedelta(hours=publication),
-                    "Game Quote At": days + pd.Timedelta(hours=quote),
                     "Payout Over": 1.3,
                 }
             )

@@ -442,7 +442,6 @@ def test_get_ud_prices_each_posted_outcome_as_its_own_game_selection(monkeypatch
     line["provider_id"] = "udx"
     for option, raw_probability in zip(line["options"], ("0.40", "0.20", "0.45"), strict=True):
         option["raw_probability"] = raw_probability
-        option["decimal_price"] = str(round(1 / (float(raw_probability) + 0.02), 2))
         option["id"] = f"g1-{option['choice']}"
     lobby = {**_NBA_LOBBY, "over_under_lines": {"g1": line}}
     scraper = _FakeScraper(
@@ -457,7 +456,6 @@ def test_get_ud_prices_each_posted_outcome_as_its_own_game_selection(monkeypatch
     assert all(offer["Line"] == 0 and offer["Boost_Over"] == 0 for offer in contracts)
     assert sum(offer["Game Fair Prob"] for offer in contracts) == pytest.approx(1)
     assert nba["1h moneyline draw loss"][0]["Game Option ID"] == "g1-draw"
-    assert nba["1h moneyline draw loss"][0]["Game Display Payout"] == "4.55"
 
 
 def test_get_ud_recognizes_wnba_first_half_contract_names(monkeypatch, offline) -> None:
@@ -632,7 +630,8 @@ def test_get_ud_captures_alternate_game_prices_at_their_observation_time(
     board = underdog.get_ud(capture_dir=tmp_path, scored_at=_SCORED_AT)["NBA"]
     offers = [offer for market in board.values() for offer in market if offer.get("Line") == 230.5]
     assert {offer["Game Option ID"] for offer in offers} == {"alt-higher", "alt-lower"}
-    assert all(pd.isna(offer["Game Cost"]) for offer in offers)
+    # Each rung is priced at its own displayed payout.
+    assert sorted(offer["Game Display Payout"] for offer in offers) == ["1.52", "2.44"]
     lines = pd.read_parquet(tmp_path / "lines" / "date=2026-06-03" / "215007.parquet")
     game = lines.loc[lines["over_under_id"].eq("ou-g1")].set_index("line_id")
     assert set(game.index) == {"g1", "rung-g1"}

@@ -50,7 +50,6 @@ from sportstradamus.blend.game_validation import (
     game_replay_starts,
     pregame_game_forecasts,
 )
-from sportstradamus.books.game_quotes import attach_history_quotes
 from sportstradamus.consensus import book_consensus
 from sportstradamus.helpers import Archive, get_logger, model_changes
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
@@ -59,7 +58,6 @@ from sportstradamus.helpers.io import (
     CALIBRATION_SUMMARY_PATH,
     GAME_APP_REPLAY_DIR,
     GAME_APP_REPLAY_SCORECARD_PATH,
-    GAME_QUOTES_PATH,
     LIVE_FIT_PATH,
     LIVE_GAP_PATH,
     LIVE_METRICS_PATH,
@@ -688,17 +686,6 @@ def _grade_history(stats):
     history = read_history()
     if history.empty:
         raise ValueError("history.parquet is empty or missing")
-
-    game_rows = history.reindex(columns=["Game Market"])["Game Market"].notna()
-    if game_rows.any():
-        games = history.loc[game_rows, ["League", "Date", "Commence"]]
-        today = simulation.game_day(pd.Timestamp.now("UTC").tz_localize(None))
-        # The live slate matters here, though the settled scorecard ends before today.
-        captured = captured_slate_starts(
-            GAME_APP_REPLAY_DIR, games["League"].unique(), today + pd.Timedelta(days=1)
-        )
-        starts = game_replay_starts(games, captured)
-        history = attach_history_quotes(history, GAME_QUOTES_PATH, slate_starts=starts)
 
     if "Actual" not in history.columns:
         history["Actual"] = np.nan

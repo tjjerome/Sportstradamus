@@ -87,13 +87,11 @@ def _game_record(offer, league, schedule):
 
 
 def _app_price(offer: dict) -> tuple:
-    """The order preview's cost and return, else the price the app posts on a dollar.
+    """The cost and return the app posts on a dollar.
 
     Sleeper posts its ask plus its fee for a dollar of settlement; Underdog displays a payout
     with its fee inside.
     """
-    if pd.notna(offer.get("Game Cost")):
-        return offer["Game Cost"], offer["Game Return"]
     if pd.notna(offer.get("Game Public Cost")):
         return offer["Game Public Cost"], "1"
     if pd.notna(offer.get("Game Display Payout")):

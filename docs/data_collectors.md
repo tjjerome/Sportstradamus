@@ -255,9 +255,8 @@ the board. Each alternate uses its own `line_id` and threshold with the parent
 market's `over_under_id`. `polled_at` links the rows to their scoring run, and
 `observed_at` identifies when the source response arrived. Use `observed_at` when
 applying a replay cutoff. Older files can lack this field or the game price
-columns. The stored decimal payout is the public display value. The [verified
-quote workflow](OPERATIONS.md#recommended-cron) uses app order previews for the all-in
-purchase price.
+columns. The stored decimal payout is the public display value, the fee inside it; the board
+prices a line at it (`prediction/scoring.py`).
 
 The ledger's `get_ud()` passes no `capture_dir`: it writes nothing and reads no
 pill. New files use the schema pinned by the module's dtype table. A feed that trips
@@ -280,8 +279,7 @@ one pregame run per game across all windows and markets, identified by the earli
 can grade that run. A line first simulated in a later run is excluded. A push or half
 payout has a value of zero in the binary win event.
 The `Pooled prices` rows rank both apps together. Each app contributes its latest eligible
-price per selection, retaining its fees, payout and settlement rules. A verified order preview
-wins a tie with a public price at the same decision time. The first scheduled start saved
+price per selection, retaining its fees, payout and settlement rules. The first scheduled start saved
 with the board sets the pregame deadline, falling back to the earliest game in history.
 Public `All leagues` rows use the last complete poll for each app before the earliest
 scheduled start that date, kept in `game_app_replay/Shared/<app>/`. Older league boards

@@ -9,10 +9,9 @@ from urllib.parse import urlencode
 
 from tqdm import tqdm
 
-from sportstradamus.books.game_quotes import game_offer, merge_game_quotes
+from sportstradamus.books.game_quotes import game_offer
 from sportstradamus.game_lines import EARLY_WINDOWS
 from sportstradamus.helpers import ABBR_MAP, remove_accents, requests
-from sportstradamus.helpers.io import GAME_QUOTES_PATH
 from sportstradamus.helpers.text import team_code
 from sportstradamus.spiderLogger import logger
 
@@ -278,7 +277,7 @@ def get_sleeper():
     offers = {}
     res = _sleeper_fetch_json(SLEEPER_AVAILABLE_URL)
     if res is None:
-        return merge_game_quotes(offers, "Sleeper", GAME_QUOTES_PATH)
+        return offers
     leagues = {x["sport"] for x in res}
 
     alt = _sleeper_fetch_json(SLEEPER_ALT_URL)
@@ -287,7 +286,7 @@ def get_sleeper():
 
     games_payload = _sleeper_fetch_json(SLEEPER_GAMES_URL)
     if games_payload is None:
-        return merge_game_quotes(offers, "Sleeper", GAME_QUOTES_PATH)
+        return offers
     games = _sleeper_games_map(games_payload)
     for pick in _sleeper_team_picks(games_payload, games):
         offers.setdefault(pick["League"], {}).setdefault(pick["Market"], []).append(pick)
@@ -301,4 +300,4 @@ def get_sleeper():
             for n in _sleeper_prop_offers(prop, players, league, games):
                 offers.setdefault(n["League"], {}).setdefault(n["Market"], []).append(n)
 
-    return merge_game_quotes(offers, "Sleeper", GAME_QUOTES_PATH)
+    return offers

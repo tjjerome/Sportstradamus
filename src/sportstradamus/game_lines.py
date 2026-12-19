@@ -21,7 +21,6 @@ GAME_QUOTE_COLS = [
     "Game Fair Prob",
     "Game Cost",
     "Game Return",
-    "Game Quote At",
 ]
 WINDOW_LABELS = {
     "full": "Full game",

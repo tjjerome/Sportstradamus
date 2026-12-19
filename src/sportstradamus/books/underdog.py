@@ -14,7 +14,6 @@ from pathlib import Path
 
 from tqdm import tqdm
 
-from sportstradamus.books.game_quotes import merge_game_quotes
 from sportstradamus.books.underdog_game import alternate_game_contracts, game_contracts
 from sportstradamus.collectors.underdog_capture import (
     GameAlternateSnapshot,
@@ -32,7 +31,6 @@ from sportstradamus.helpers import (
     stat_map,
     team_code,
 )
-from sportstradamus.helpers.io import GAME_QUOTES_PATH
 from sportstradamus.helpers.scraping import CAPTURE_TIMEOUT_S
 from sportstradamus.spiderLogger import logger
 
@@ -603,4 +601,4 @@ def get_ud(
             write_entry_capture(pills, statuses, capture_dir, scored_at)
         except Exception:
             logger.exception("Underdog poll capture failed")
-    return merge_game_quotes(offers, "Underdog", GAME_QUOTES_PATH, scored_at)
+    return offers

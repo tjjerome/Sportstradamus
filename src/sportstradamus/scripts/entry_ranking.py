@@ -13,7 +13,6 @@ from sportstradamus.blend.game_validation import (
     pregame_game_board,
 )
 from sportstradamus.books import PLATFORMS
-from sportstradamus.books.game_quotes import GAME_QUOTE_MAX_AGE
 from sportstradamus.game_lines import contract_ev, contract_profit
 from sportstradamus.helpers import archive_market, platform_payout
 from sportstradamus.prediction.entry_pricing import contextual_ev
@@ -115,13 +114,8 @@ def _published(frame, history):
     )
     players = _with_grades(players, history, ["League", "Player", "Stat"], "Actual")
     games = pd.DataFrame()
-    if "Game Quote At" in frame:
-        games = frame[frame["Game Quote At"].notna()]
-        # A preview attached to history after publication was never on this Board.
-        age = pd.to_datetime(games["Published At"], utc=True) - pd.to_datetime(
-            games["Game Quote At"], format="ISO8601", utc=True
-        )
-        games = games[age.between(pd.Timedelta(0), GAME_QUOTE_MAX_AGE)]
+    if "Game Market" in frame:
+        games = frame[frame["Game Market"].notna()]
         games = _with_grades(games, history, ["League", *_GAME_SELECTION], "Game Result")
     return _priced(players, games, 2, True)
 

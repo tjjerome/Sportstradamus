@@ -826,7 +826,7 @@ whose exact relationship is **[INF]** until a settled entry confirms it:
   instead and carry a `lookup_id` and `contract_url`; `providers{}` on the response
   gives each provider's `license_type` (`UDX`, `FCM`) **[HAR]**.
 - Game-line poll captures retain the home, away, and draw option IDs, lookup IDs, raw
-  probabilities, and displayed decimal prices. Order-preview costs are recorded separately.
+  probabilities, and displayed decimal prices; the board prices a line at its displayed price.
 - `odds.sportsbook` is null on every lobby and legacy option seen but filled on the
   player-prop options `alternate_projections` returns (main line and rungs; its
   `american` equals `american_price`), and null again on team-market rungs

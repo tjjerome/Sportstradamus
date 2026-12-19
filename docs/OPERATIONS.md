@@ -148,26 +148,18 @@ and how a failure surfaces.
 `scripts/sync_from_prod.sh` carries the directories down with the rest of
 `data/runtime` (update mode, nothing to add).
 
-Game-line quotes in the board come from order previews captured from the apps.
-A fresh preview can sit beside the fair price from the public Underdog lobby.
-The archive keeps sportsbook game ladders from `confer` and `vigil`. After reserving
+Game lines on the board are priced at what the apps post, read on every run: Underdog's
+displayed payout (its fee inside) and Sleeper's ask plus its two-cent fee for a dollar of
+settlement. Nothing is entered by hand. The archive keeps sportsbook game ladders from `confer` and `vigil`. After reserving
 credits for props, `confer` adds early markets and then alternate ladders to
 existing requests as the slot budget allows. `vigil`
 also reads the alternate full-game ladders and the first-window markets of
 leagues with a simulation engine on its existing closing pass.
 
-The dashboard's verified-price entry writes `data/runtime/game_line_quotes.json`
-through `books.game_quotes.write_game_quote`. The writer takes the exact app
-selection and fixture IDs, teams, window, market, side, equality rule, start,
-and threshold. Enter the all-in purchase cost, including fees, and the gross
-winning payout for the same number of contracts. A preview expires after
-15 minutes or at game start, whichever comes first. For replay, the history jobs
-keep previews from before the league slate's first game with the exact selection
-and forecast available at that time. A new preview after the slate starts cannot
-replace an earlier replay price. Sleeper's public schedule links to active Team
-Picks for full-game moneylines and half-point spreads and totals. The public
-bid and ask provide a midpoint. The mobile order preview supplies the verified
-price. Confirm mixed-entry eligibility and payout in the app.
+For replay, the history jobs keep each line's price from the last board published
+before the league slate's first game; a board published after the slate starts cannot
+replace it. Sleeper's public schedule links to active Team Picks for full-game moneylines
+and half-point spreads and totals; their bid and ask give the fair midpoint.
 [Underdog Prediction Picks](https://help.underdogsports.com/en/articles/14127507-what-are-prediction-picks)
 [Sleeper Team Picks](https://support.sleeper.com/en/articles/13557313-entering-sleeper-team-picks)
 

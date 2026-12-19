@@ -58,14 +58,14 @@ def app_price_scorecard(
     public = _public_board(captured, resolver)
     saved = _read_replay_files(sorted((replay_dir / "Shared").glob("*")), dates)
     saved = _public_board(saved.loc[saved["League"].isin(stats)], resolver)
-    published, previews = _history_boards(history, captured, stats, dates)
+    published, posted = _history_boards(history, captured, stats, dates)
     observed_boards = [part for part in (public, saved, published) if not part.empty]
     if not observed_boards:
         return pd.DataFrame(columns=SCORE_COLS).rename(columns=_GAME_COLUMNS)
     observed = pd.concat(observed_boards, ignore_index=True)
     observed["_contract_tie"] = _contract_ties(observed)
     shared = _shared_public_board(public, captured, saved).assign(_rollup="All leagues")
-    boards = _pooled_prices(public, shared, previews)
+    boards = _pooled_prices(public, shared, posted)
     observed["_settled"] = observed.groupby(_CONTRACT)["_settled"].transform("first")
     if "Sim Prob" in observed:
         observed["Sim Prob"] = _first_game_simulation(observed)
@@ -214,22 +214,19 @@ def _history_boards(history, captured, leagues, dates):
     forecasts = games.assign(
         _date=pd.to_datetime(games["Date"]), _published=published, _settled=games["Game Result"]
     ).loc[published.lt(first)]
-    quotes = forecasts.dropna(subset=["Game Quote At", "Game Cost", "Game Return"])
-    if quotes.empty:
-        return forecasts, quotes
-    board = pregame_game_board(quotes, first.loc[quotes.index], [*_APP_LEAGUE, "Date"])
-    quote = pd.to_datetime(board["Game Quote At"], utc=True)
-    stamped = published.loc[board.index]
+    priced = forecasts.dropna(subset=["Game Cost", "Game Return"])
+    if priced.empty:
+        return forecasts, priced
+    board = pregame_game_board(priced, first.loc[priced.index], [*_APP_LEAGUE, "Date"])
     return forecasts, board.assign(
-        _decision=quote.where(quote.ge(stamped), stamped),
+        _decision=published.loc[board.index],
         _cost=board["Game Cost"].map(Decimal),
         _proceeds=board["Game Return"].map(Decimal),
     )
 
 
-def _pooled_prices(public, shared, previews):
-    # Stable order prefers a verified preview at the same decision as a public price.
-    prices = pd.concat([public, shared, previews], ignore_index=True)
+def _pooled_prices(public, shared, posted):
+    prices = pd.concat([public, shared, posted], ignore_index=True)
     if prices.empty:
         return prices
     return (

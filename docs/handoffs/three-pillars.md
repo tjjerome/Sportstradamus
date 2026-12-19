@@ -3,7 +3,7 @@
 > Status: ACTIVE. Game totals, spreads, and moneylines have a pregame pricing, settlement,
 > and mixed-entry path. The full-game model can price all five leagues. NFL and NBA have the
 > simulation for full games and first halves. Standalone edges graduate after the posted
-> validation in §7 and require a fresh all-in app quote.
+> validation in §7, priced at what the app posts.
 
 ## 1. Mission
 
@@ -171,7 +171,7 @@ its offers, not piecewise, with no negative values on a curve.
   The EV fit supplies targets for the full-game draws. An early window reads the corresponding
   scores from those same weighted game paths. A league still waiting for its simulation reads
   its full-game distribution from the total and home-margin models. Standalone EV integrates
-  push or half-payment mass and the actual all-in app quote.
+  push or half-payment mass and the price the app posts.
 
 ### 4.2 The pillars' scorecard
 
@@ -196,8 +196,8 @@ scores' sum with the threshold. Spreads store the home handicap. Three-way money
 draw as its own selection. Legacy team offers still have their `Market Level`.
 
 - `confer` and `vigil` retain pregame sportsbook quotes on the exact game and line. Underdog's
-  lobby supplies posted selections. The Games page accepts actual order previews for both
-  platforms. [Capture and expiration](../OPERATIONS.md)
+  lobby supplies posted selections and their displayed payouts; Sleeper's Team Picks their
+  asks. [Prices](../OPERATIONS.md)
 - `meditate` fits the full-game models. NBA uses validated threshold trees with a
   separate team model for spreads and calibrated moneyline odds. NFL uses historical
   point frequencies for totals, calibrated percentiles for spreads and team strength

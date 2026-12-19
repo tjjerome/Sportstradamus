@@ -36,7 +36,6 @@ from sportstradamus.blend.game_app_replay import captured_slate_starts
 from sportstradamus.blend.game_lines import forecasts
 from sportstradamus.blend.game_validation import game_replay_starts
 from sportstradamus.books import PLATFORMS, get_sleeper, get_ud
-from sportstradamus.books.game_quotes import attach_history_quotes
 from sportstradamus.collectors.injury_capture import capture_injuries
 from sportstradamus.collectors.lineup_capture import capture_lineups
 from sportstradamus.collectors.weather import nfl_kickoffs
@@ -54,7 +53,6 @@ from sportstradamus.helpers import (
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.io import (
     GAME_APP_REPLAY_DIR,
-    GAME_QUOTES_PATH,
     SCRIPT_COLS,
     UNDERDOG_CAPTURE_DIR,
     read_history,
@@ -641,7 +639,6 @@ def _record_history(
             GAME_APP_REPLAY_DIR, games["League"].unique(), today + pd.Timedelta(days=1)
         )
         slate_starts = game_replay_starts(games, pd.concat([slate_starts, captured]))
-    history = attach_history_quotes(history, GAME_QUOTES_PATH, slate_starts=slate_starts)
     history = _upsert_history(
         history, _recordable(history, new_df, published_at), slate_starts=slate_starts
     )
@@ -720,16 +717,9 @@ def _upsert_history(
         starts = game_replay_starts(board, slate_starts).reindex(
             pd.MultiIndex.from_frame(board[["League", "Date"]])
         )
-        quote_at = pd.to_datetime(board["Game Quote At"], utc=True)
         publish_at = pd.to_datetime(board["Game Published At"], utc=True)
-        # Preserve pre-slate forecasts for the fit. A later preview could have replaced the
-        # row's fair probability, so both the forecast and any attached quote must qualify.
-        quoted_before_start = quote_at.lt(starts.array)
-        combined.loc[games, "_pre_slate"] = publish_at.lt(starts.array) & (
-            quote_at.isna() | quoted_before_start
-        )
-    quote = combined["Game Quote At"].notna() if "Game Quote At" in combined else False
-    combined["_game_quote"] = quote
+        # Preserve pre-slate forecasts for the fit.
+        combined.loc[games, "_pre_slate"] = publish_at.lt(starts.array)
     # Stored rows precede this run's, so a key's first row is its stored one: a re-score keeps
     # the stored stamp (NaN where that row predates the column); only a new key takes this run's.
     combined["First Scored At"] = combined.groupby(key, dropna=False)["First Scored At"].transform(
@@ -737,10 +727,10 @@ def _upsert_history(
     )
     combined["_closed"] = combined["Close Market Prob"].notna()
     return (
-        combined.sort_values(["_closed", "_pre_slate", "_game_quote"], kind="stable")
+        combined.sort_values(["_closed", "_pre_slate"], kind="stable")
         .drop_duplicates(subset=key, keep="last")
         .drop(
-            columns=["_closed", "_pre_slate", "_game_quote", "_game_key", "_game_option"],
+            columns=["_closed", "_pre_slate", "_game_key", "_game_option"],
             errors="ignore",
         )
     )

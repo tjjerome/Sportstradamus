@@ -13,19 +13,17 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
-import pytest
 from streamlit.testing.v1 import AppTest
 
-from sportstradamus import analysis, nightly, realized
+from sportstradamus import analysis, realized
 from sportstradamus.blend.game_app_replay import app_price_scorecard, captured_slate_starts
-from sportstradamus.books.game_quotes import game_offer, merge_game_quotes, write_game_quote
+from sportstradamus.books.game_quotes import game_offer
 from sportstradamus.collectors.underdog_capture import GameAlternateSnapshot, write_poll_capture
 from sportstradamus.game_lines import contract_ev
 from sportstradamus.helpers.io import SIM_GAME_KEYS
@@ -172,22 +170,6 @@ def test_a_simulated_game_shows_its_simulated_lines_in_place_of_the_scar():
     assert not at.button
 
 
-@pytest.mark.slow
-def test_sleeper_quote_windows_follow_the_games_simulated_segments():
-    players = pd.DataFrame(_PLAYERS).assign(Platform="Sleeper")
-    first = sim_games("MLB")
-    for snapshot, windows in (
-        (_NO_SIM, ["Full game"]),
-        (first, ["Full game", "First inning"]),
-        (first.assign(**{"F5 Total": 4.5}), ["Full game", "First inning", "First five innings"]),
-    ):
-        at = AppTest.from_function(
-            _game_lines, args=(players, snapshot, _STRIP, "MLB", "Sleeper")
-        ).run()
-        assert not at.exception
-        assert at.selectbox[1].options == windows
-
-
 def test_settlement_keeps_doubleheader_games_and_tie_rules_distinct(monkeypatch):
     day = "2026-06-12"
     finals = pd.DataFrame(
@@ -237,10 +219,7 @@ def test_settlement_keeps_doubleheader_games_and_tie_rules_distinct(monkeypatch)
     assert contract_ev(0.6, 0.1, Decimal("0.40"), Decimal("1"), "half") == Decimal("1.475")
 
 
-def test_nightly_replay_keeps_the_quote_even_when_the_board_moves_to_another_line(
-    monkeypatch, tmp_path
-):
-    path = tmp_path / "game_line_quotes.json"
+def test_game_validation_grades_each_line_at_its_pregame_posted_price():
     selection = game_offer(
         {
             "League": "NBA",
@@ -254,38 +233,9 @@ def test_nightly_replay_keeps_the_quote_even_when_the_board_moves_to_another_lin
             "Game Tie": "push",
             "Line": 221.5,
             "Platform Game ID": "app-game",
-            "Game Option ID": "quoted-line",
+            "Game Option ID": "posted-line",
             "Game Fair Prob": 0.5,
         }
-    )
-    write_game_quote(
-        path,
-        "Underdog",
-        selection,
-        cost=Decimal("0.48"),
-        payout=Decimal("1"),
-        quoted_at=datetime(2026, 12, 4, 22, tzinfo=UTC),
-    )
-    late = datetime(2026, 12, 4, 23, 40, tzinfo=UTC)
-    write_game_quote(
-        path, "Underdog", selection, cost=Decimal("0.62"), payout=Decimal("1"), quoted_at=late
-    )
-    pending = game_offer(
-        selection
-        | {
-            "Team": "LAL",
-            "Opponent": "SAC",
-            "Platform Game ID": "app-pending",
-            "Game Option ID": "pending-line",
-        }
-    )
-    write_game_quote(
-        path,
-        "Underdog",
-        pending,
-        cost=Decimal("0.40"),
-        payout=Decimal("1"),
-        quoted_at=datetime(2026, 12, 4, 22, tzinfo=UTC),
     )
     row = selection | {
         "Game ID": "0022600008",
@@ -294,65 +244,48 @@ def test_nightly_replay_keeps_the_quote_even_when_the_board_moves_to_another_lin
         "Bet": "Over",
         "Win Prob": 0.6,
         "Actual": 228,
-        "Boost": 0.0,
-        "Payout Over": 0.0,
+        "Boost": 1 / 0.48,
+        "Payout Over": 1 / 0.48,
         "Payout Under": 0.0,
-        "Game Quote At": None,
+        "Game Cost": "0.48",
+        "Game Return": "1",
         "Market Projection": np.nan,
         "Model Version": "v1",
         "Scored At": pd.Timestamp("2026-12-04 21:30"),
         "First Scored At": pd.Timestamp("2026-12-04 21:30"),
         "Close Market Prob": np.nan,
         "Game Published At": pd.Timestamp("2026-12-04 21:40"),
+        "Result": "Over",
     }
-    history = pd.DataFrame(
-        [
-            row,
-            row | {"Line": 223.5, "Scored At": pd.Timestamp("2026-12-04 23:00")},
-            row | {"Game Published At": pd.Timestamp("2026-12-04 22:15")},
-            row | {"Platform": "Sleeper", "Scored At": pd.Timestamp("2026-12-04 23:30")},
-            row | pending | {"Game ID": "0022600009", "Game Result": None, "Actual": np.nan},
-        ]
-    ).drop(columns=["Boost_Over", "Boost_Under"])
-    history["Result"] = "Over"
-    history.loc[history["Game Option ID"].eq("pending-line"), "Result"] = None
-    monkeypatch.setattr(nightly, "read_history", lambda: history)
-    monkeypatch.setattr(nightly, "GAME_QUOTES_PATH", path)
-    replay_dir = tmp_path / "replay"
-    (replay_dir / "NBA").mkdir(parents=True)
-    pd.DataFrame(
-        [{"League": "NBA", "Date": "2026-12-04", "Slate Start": pd.Timestamp("2026-12-04T22:30Z")}]
-    ).to_parquet(replay_dir / "NBA" / "2026-12-04.parquet", index=False)
-    monkeypatch.setattr(nightly, "GAME_APP_REPLAY_DIR", replay_dir)
-    monkeypatch.setattr(nightly.simulation, "game_day", lambda _: pd.Timestamp("2026-12-04"))
+    pending = row | {
+        "Team": "LAL",
+        "Opponent": "SAC",
+        "Platform Game ID": "app-pending",
+        "Game Option ID": "pending-line",
+        "Game ID": "0022600009",
+        "Game Result": None,
+        "Actual": np.nan,
+        "Result": None,
+        "Boost": 2.5,
+        "Payout Over": 2.5,
+        "Game Cost": "0.40",
+    }
+    history = pd.DataFrame([row, pending]).drop(columns=["Boost_Over", "Boost_Under"])
 
-    priced, _ = nightly._grade_history({})
-    replay = realized.settled_offers(priced, for_game_validation=True)
-    priced_options = replay.loc[replay["Game Quote At"].notna()].set_index("Game Option ID")
-    quoted = priced_options.loc["quoted-line"]
+    replay = realized.settled_offers(history, for_game_validation=True)
+    priced = replay.set_index("Game Option ID")
 
-    assert len(priced_options) == 2
-    assert quoted["Scored At"] == pd.Timestamp("2026-12-04 21:30")
-    assert quoted["Line"] == 221.5
-    assert quoted["Game Cost"] == "0.48"
-    assert np.isclose(quoted["Unit"], 1.0 / 0.48 - 1)
-    assert priced["Game Quote At"].count() == 2
-    assert priced_options.loc["pending-line", "Payout"] == 2.5
-    assert pd.isna(priced_options.loc["pending-line", "Unit"])
-    assert "pending-line" not in realized.settled_offers(priced)["Game Option ID"].values
+    assert np.isclose(priced.loc["posted-line", "Unit"], 1.0 / 0.48 - 1)
+    assert priced.loc["pending-line", "Payout"] == 2.5
+    assert pd.isna(priced.loc["pending-line", "Unit"])
+    assert "pending-line" not in realized.settled_offers(history)["Game Option ID"].values
 
-    current = {"NBA": {selection["Market"]: [selection]}}
-    merge_game_quotes(current, "Underdog", path, late)
-    assert selection["Game Cost"] == Decimal("0.62")
-    fresh = pd.DataFrame(
-        [row | selection | {"Game Published At": pd.Timestamp("2026-12-04 23:41")}]
-    )
-    starts = captured_slate_starts(replay_dir, ["NBA"], pd.Timestamp("2026-12-05"))
-    saved = _upsert_history(priced, fresh, slate_starts=starts)
-    same_line = saved.loc[
-        saved["Game Quote At"].notna() & saved["Game Option ID"].eq("quoted-line")
-    ]
-    assert same_line["Game Cost"].tolist() == ["0.48"]
+    # A run after the slate began reprices the line; the pregame price is the one kept.
+    later = row | {"Game Cost": "0.62", "Game Published At": pd.Timestamp("2026-12-04 23:41")}
+    slate = pd.MultiIndex.from_tuples([("NBA", "2026-12-04")], names=["League", "Date"])
+    starts = pd.Series(pd.Timestamp("2026-12-04T22:30Z"), index=slate)
+    saved = _upsert_history(history, pd.DataFrame([later]), slate_starts=starts)
+    assert saved.loc[saved["Game Option ID"].eq("posted-line"), "Game Cost"].tolist() == ["0.48"]
 
 
 def _replay_total(league, day, option, line, probability):
@@ -871,7 +804,7 @@ def test_shared_public_poll_stays_available_after_a_later_league_board_refresh(
     assert model.loc["All leagues", "ROI"] == 1
 
 
-def test_game_replay_pools_available_previews_and_display_prices(monkeypatch, tmp_path):
+def test_game_replay_pools_posted_and_display_prices(monkeypatch, tmp_path):
     league, first, second = "NFL", "2026-12-04", "2026-12-05"
     directory = tmp_path / league
     directory.mkdir()
@@ -892,7 +825,7 @@ def test_game_replay_pools_available_previews_and_display_prices(monkeypatch, tm
     )
     monkeypatch.setattr(game_scores, "completed_games", lambda _stats: finals)
 
-    previews = [
+    posted = [
         ("Underdog", first, "display", "22:20", "0.20", "1.00", "win"),
         ("Underdog", first, "available", "22:20", "0.72", "1.62", "win"),
         ("Underdog", first, "break-even", "22:20", "0.44", "1.00", "loss"),
@@ -914,15 +847,16 @@ def test_game_replay_pools_available_previews_and_display_prices(monkeypatch, tm
                 "Platform": platform,
                 "Game ID": "available" if option in {"superseded", "half-top"} else option,
                 "Game Window": "1h" if option.startswith("half-") or option == "stale" else "full",
-                "Commence": f"{day}T{('22:15' if quoted is None else '23:30')}:00Z",
-                "Game Quote At": None if quoted is None else f"{day}T{quoted}:00Z",
-                "Game Published At": f"{day}T21:30:00Z",
+                "Commence": f"{day}T{('22:15' if posted_at is None else '23:30')}:00Z",
+                # One run scored every line; its boards posted each price at its own time.
+                "Scored At": pd.Timestamp(f"{day}T21:30Z"),
+                "Game Published At": f"{day}T{posted_at or '21:30'}:00Z",
                 "Game Cost": cost,
                 "Game Return": payout,
                 "Game Fair Prob": 0.5,
                 "Game Result": outcome,
             }
-            for platform, day, option, quoted, cost, payout, outcome in previews
+            for platform, day, option, posted_at, cost, payout, outcome in posted
         ]
     )
     scores = app_price_scorecard(tmp_path, {league: object()}, as_of, history=history)
@@ -934,8 +868,9 @@ def test_game_replay_pools_available_previews_and_display_prices(monkeypatch, tm
     assert full["ROI"] == 4.0
     assert pd.isna(full["Brier"])
     accuracy = recent.loc["Model", "full", "Published forecast"]
-    assert accuracy["Lines"] == 6
-    assert np.isclose(accuracy["Brier"], (2 * 0.2**2 + 0.44**2 + 3 * 0.8**2) / 6)
+    # The two lines published after their start were never a pregame forecast.
+    assert accuracy["Lines"] == 4
+    assert np.isclose(accuracy["Brier"], (2 * 0.2**2 + 0.44**2 + 0.8**2) / 4)
     combined = recent.loc["Simulation", "all", "Pooled prices"]
     assert (combined["Priced Lines"], combined["Priced Markets"]) == (8, 8)
     assert (combined["Wagers"], combined["Pending"]) == (1, 0)
@@ -953,7 +888,6 @@ def test_replay_uses_one_simulation_run_across_apps_windows_and_markets(tmp_path
             "Game Window": window,
             "Scored At": clock + pd.Timedelta(minutes=run),
             "Game Published At": clock + pd.Timedelta(minutes=published),
-            "Game Quote At": pd.Timestamp(f"{day}T22:10Z") if cost else None,
             "Game Cost": cost,
             "Game Return": "1.00",
             "Game Result": result,

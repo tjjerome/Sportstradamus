@@ -592,7 +592,7 @@ def test_history_records_only_a_leg_that_could_still_be_bet(monkeypatch, tmp_pat
     assert writers.write_history.call_args.args[0].empty
 
 
-def test_history_keeps_the_game_forecast_available_before_the_slate_started(monkeypatch, tmp_path):
+def test_history_keeps_the_game_forecast_available_before_the_slate_started(monkeypatch):
     now = _utc_now()
     game = _nhl_assists_slate().assign(
         Date=now.date().isoformat(),
@@ -611,20 +611,15 @@ def test_history_keeps_the_game_forecast_available_before_the_slate_started(monk
     writer = Mock()
     monkeypatch.setattr(prediction_cli, "write_history", writer)
     monkeypatch.setattr(prediction_cli, "read_history", pd.DataFrame)
-    monkeypatch.setattr(prediction_cli, "GAME_QUOTES_PATH", tmp_path / "quotes.json")
     before_start = now - pd.Timedelta(hours=2)
     prediction_cli._record_history([early, late], pd.DataFrame(), before_start, before_start)
     recorded = writer.call_args.args[0]
-    late_quote = recorded.loc[recorded["Game Option ID"].eq("late")].assign(
-        **{"Game Quote At": now.tz_localize("UTC").isoformat(), "Game Fair Prob": 0.59}
-    )
     official = pd.Series(
         [pd.Timestamp(early["Commence"].iat[0])],
         index=pd.MultiIndex.from_frame(early[["League", "Date"]]),
     )
     for history, slate_starts in (
         (recorded, None),
-        (pd.concat([recorded, late_quote], ignore_index=True), None),
         (recorded.loc[recorded["Game Option ID"].eq("late")], official),
     ):
         monkeypatch.setattr(prediction_cli, "read_history", lambda history=history: history)
@@ -634,7 +629,6 @@ def test_history_keeps_the_game_forecast_available_before_the_slate_started(monk
         saved = writer.call_args.args[0].set_index("Game Option ID").loc["late"]
         assert saved["Game Published At"] == before_start
         assert saved["Win Prob"] == 0.55
-        assert pd.isna(saved["Game Quote At"])
 
 
 def test_what_could_be_bet_is_judged_from_when_the_board_went_out(monkeypatch, tmp_path):

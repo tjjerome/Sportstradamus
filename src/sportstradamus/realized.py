@@ -164,8 +164,6 @@ def settled_offers(history: pd.DataFrame, *, for_game_validation: bool = False) 
     posted = last_scored_lines(settled)
     if for_game_validation:
         keep_result |= games
-        if "Game Quote At" in settled:
-            posted |= games & settled["Game Quote At"].notna()
     keep = (
         keep_result
         & settled["Bet"].notna()

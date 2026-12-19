@@ -57,7 +57,6 @@ def validated_game_prices(
         "Date",
         "Game Cost",
         "Game Return",
-        "Game Quote At",
         "Game Published At",
         *_GAME_SELECTION,
     ]
@@ -123,20 +122,18 @@ def _paired_game_controls(
 def pregame_game_board(
     rows: pd.DataFrame, first_start: pd.Series, scope: list[str]
 ) -> pd.DataFrame:
-    """Retain each selection's newest fresh quote at the slate's pregame decision time."""
-    quote_at = pd.to_datetime(rows["Game Quote At"], utc=True)
+    """Retain each selection's price on the last board published before the slate began."""
     published_at = pd.to_datetime(rows["Game Published At"], utc=True)
-    available = quote_at.where(quote_at.ge(published_at), published_at)
-    before_start = available.where(available.lt(first_start))
+    before_start = published_at.where(published_at.lt(first_start))
     latest = before_start.groupby([rows[column] for column in scope]).transform("max")
-    fresh = before_start.notna() & (latest - quote_at).le(GAME_QUOTE_MAX_AGE)
+    fresh = before_start.notna() & (latest - published_at).le(GAME_QUOTE_MAX_AGE)
     # An app can assign a new option ID when it reprices the same selection.
     return (
-        rows.assign(_quoted=quote_at, _published=published_at)
+        rows.assign(_published=published_at)
         .loc[fresh]
-        .sort_values(["_quoted", "_published"], ascending=False, kind="stable")
+        .sort_values("_published", ascending=False, kind="stable")
         .drop_duplicates([*scope, *_GAME_SELECTION])
-        .drop(columns=["_quoted", "_published"])
+        .drop(columns="_published")
     )
 
 
@@ -145,15 +142,12 @@ def pregame_game_forecasts(rows: pd.DataFrame, first_start: pd.Series) -> pd.Dat
     slate = pd.MultiIndex.from_frame(rows[["League", "Date"]])
     start = first_start.reindex(slate).set_axis(rows.index)
     published = pd.to_datetime(rows["Game Published At"], utc=True)
-    quoted = pd.to_datetime(rows.reindex(columns=["Game Quote At"])["Game Quote At"], utc=True)
-    # An attached preview can supply the fit's fair probability after publication.
-    timely = published.lt(start) & (quoted.isna() | quoted.lt(start))
     return (
-        rows.assign(_published=published, _quoted=quoted)
-        .loc[timely]
-        .sort_values(["_published", "_quoted"], ascending=False, kind="stable")
+        rows.assign(_published=published)
+        .loc[published.lt(start)]
+        .sort_values("_published", ascending=False, kind="stable")
         .drop_duplicates(["Platform", "League", "Date", *_GAME_SELECTION])
-        .drop(columns=["_published", "_quoted"])
+        .drop(columns="_published")
     )
 
 

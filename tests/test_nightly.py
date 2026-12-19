@@ -534,7 +534,6 @@ def test_precompute_live_fit_gives_pillar_diagnostics_one_pregame_row_per_select
                 "Game Window": "full",
                 "Game Outcome": "over",
                 "Game Tie": "push",
-                "Game Quote At": day + pd.Timedelta(hours=hour),
                 "Game Published At": day + pd.Timedelta(hours=hour),
                 "Commence": day + pd.Timedelta(hours=17),
                 "Game Result": game_result,

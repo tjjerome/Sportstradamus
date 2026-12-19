@@ -46,7 +46,6 @@ def test_a_pending_player_and_two_game_lines_consume_two_slots():
         "Game Tie": "push",
         "Push Prob": 0,
         "Game Window": "full",
-        "Game Quote At": "2026-12-10T18:02:00Z",
         "Game Published At": "2026-12-10T18:01:00Z",
         "Commence": "2026-12-10T19:00:00Z",
         "Game Fair Prob": 0.52,
@@ -60,7 +59,7 @@ def test_a_pending_player_and_two_game_lines_consume_two_slots():
             record | {"Line": 3.5, "Actual": 4, "Fit Prob": 0.56},
             game,
             game | {"Line": 5.5, "Fit Prob": 0.5},
-            game | {"Game ID": "late", "Game Quote At": "2026-12-10T19:01:00Z"},
+            game | {"Game ID": "late", "Game Published At": "2026-12-10T19:01:00Z"},
         ]
     )
     picks = top_five(offers, 2)
@@ -191,7 +190,6 @@ def test_captured_gap_order_locks_pending_slots_and_uses_only_published_prices(
         "Game Window": "full",
         "Game ID": "123",
         "Game Tie": "push",
-        "Game Quote At": "2026-07-12T13:59:00Z",
         "Game Fair Prob": 0.53,
         "Game Cost": "0.40",
         "Game Return": "1",
@@ -202,8 +200,6 @@ def test_captured_gap_order_locks_pending_slots_and_uses_only_published_prices(
         *first,
         game,
         game | {"Line": 212.5, "Fit Prob": 0.69},
-        game | {"Game ID": "stale", "Game Quote At": "2026-07-12T13:00:00Z", "Fit Prob": 0.99},
-        game | {"Game ID": "future", "Game Quote At": "2026-07-12T14:01:00Z", "Fit Prob": 0.98},
         _published_player("No gap", 0.65) | {"Boost_Over": 1.3, "Boost_Under": 3.0},
     ]
     entry_boards.capture_board(pd.DataFrame(offers), [], stamp, stamp)

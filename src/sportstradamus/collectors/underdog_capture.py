@@ -115,7 +115,7 @@ def _option(options: list[dict], choices: tuple[str, ...]) -> dict:
 
 
 def _contract_fields(options: list[dict], over: dict, under: dict) -> dict:
-    # The display price can inform replay. The order preview supplies the all-in cost.
+    # The displayed payout, its fee inside, is the price a line is scored and replayed at.
     draw = _option(options, ("draw",))
     return {
         f"{side}_{label}": option.get(raw)

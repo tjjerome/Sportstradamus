@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import copy
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
 from http import HTTPStatus
 from urllib.parse import parse_qs, urlparse
 
@@ -22,7 +21,6 @@ import pytest
 import requests
 
 from sportstradamus.books import sleeper
-from sportstradamus.books.game_quotes import write_game_quote
 
 _PLAYERS_NBA = {
     "p1": {"first_name": "LeBron", "last_name": "James", "team": "LAL"},
@@ -175,51 +173,10 @@ def test_get_sleeper_parses_payload(monkeypatch: pytest.MonkeyPatch) -> None:
     assert offers == _EXPECTED
 
 
-def test_sleeper_manual_team_pick_requires_a_current_all_in_quote(monkeypatch, tmp_path) -> None:
-    now = datetime.now(UTC)
-    commence = now + timedelta(hours=1)
-    quotes = tmp_path / "game_line_quotes.json"
-    monkeypatch.setattr(sleeper, "GAME_QUOTES_PATH", quotes)
-    monkeypatch.setattr(sleeper, "requests", _FakeRequests)
-    selection = {
-        "League": "NBA",
-        "Team": "LAL",
-        "Opponent": "BOS",
-        "Date": commence.date().isoformat(),
-        "Commence": commence.isoformat(),
-        "Game Market": "moneyline",
-        "Game Window": "full",
-        "Game Outcome": "not_home",
-        "Game Tie": "win",
-        "Line": 0,
-        "Platform Game ID": "game1",
-        "Game Option ID": "home-wins-no",
-    }
-    for quoted_at, expected in ((now - timedelta(hours=1), 0), (now, 2.0)):
-        write_game_quote(
-            quotes,
-            "Sleeper",
-            selection,
-            cost=Decimal("0.50"),
-            payout=Decimal("1"),
-            quoted_at=quoted_at,
-        )
-        offers = sleeper.get_sleeper()
-        assert offers["NBA"]["Points"] == _EXPECTED["NBA"]["Points"]
-        (pick,) = offers["NBA"]["full moneyline not_home win"]
-        assert pick["Boost_Over"] == expected
-        if expected:
-            assert pick["Game Cost"] == Decimal("0.50")
-
-
-def test_get_sleeper_prices_public_team_contracts_only_after_a_matching_preview(
-    monkeypatch, tmp_path
-) -> None:
+def test_get_sleeper_prices_public_team_contracts_at_their_ask(monkeypatch) -> None:
     now = datetime.now(UTC).replace(microsecond=0)
     start = now + timedelta(hours=1)
     start_ms = int(start.timestamp() * 1000)
-    quotes = tmp_path / "game_line_quotes.json"
-    monkeypatch.setattr(sleeper, "GAME_QUOTES_PATH", quotes)
     game = {
         "sport": "nba",
         "game_id": "game1",
@@ -292,9 +249,6 @@ def test_get_sleeper_prices_public_team_contracts_only_after_a_matching_preview(
     (over,) = offers["full total over loss"]
     assert (away["Line"], away["Game Option ID"]) == (4.5, "m3:yes")
     assert (over["Line"], over["Game Option ID"]) == (224.5, "m4:yes")
-    write_game_quote(quotes, "Sleeper", yes, cost=Decimal("0.62"), payout=Decimal(1), quoted_at=now)
-    (fresh,) = sleeper.get_sleeper()["NBA"]["full moneyline home loss"]
-    assert fresh["Game Cost"] == Decimal("0.62") and fresh["Game Public Cost"] == "0.61"
 
     monkeypatch.setattr(sleeper, "_EVENT_BUDGET_S", 0)
     assert sleeper.get_sleeper()["NBA"]["Points"] == _EXPECTED["NBA"]["Points"]

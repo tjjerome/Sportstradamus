@@ -16,17 +16,12 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard.columns import add_market_display, number_text
-from sportstradamus.dashboard.components.game_quote import (
-    render_game_quote,
-    render_sleeper_selection,
-)
 from sportstradamus.dashboard.components.hero import kicker_stat
 from sportstradamus.dashboard.components.offer_cards import render_offer_cards
 from sportstradamus.dashboard.components.scars import LINES_LANE, coming_scar
 from sportstradamus.dashboard.components.slip_state import add_leg
 from sportstradamus.dashboard.narrative import game_date_mask
 from sportstradamus.dashboard.theme import BORDER, GOLD, GRAY, GRAY_SECONDARY, team_colors
-from sportstradamus.game_lines import EARLY_WINDOWS, WINDOW_PREFIX
 from sportstradamus.helpers.io import SIM_GAME_KEYS
 
 # What a league's first segment is called where it is not a half.
@@ -80,9 +75,6 @@ def render_game_lines(
         coming_scar("Game simulation", "No simulated scores are available for this game yet.")
     if not lines.empty:
         render_offer_cards(add_market_display(lines), add_leg=add_leg)
-        render_game_quote(lines, platform)
-    if platform == "Sleeper":
-        _sleeper_selection(slate, fitted, simulated, league, date)
     if not (simulated.empty and fitted.empty and lines.empty):
         return
     facts = ""
@@ -93,28 +85,6 @@ def render_game_lines(
             f"Favorite `{strip['fav_team'] or '—'}`"
         )
     coming_scar("Game lines", LINES_LANE, facts)
-
-
-def _sleeper_selection(slate, fitted, simulated, league, date):
-    if not fitted.empty:
-        fixture = fitted.iloc[0]
-        home, away = fixture["Home"], fixture["Away"]
-    else:
-        hosts = slate.loc[slate["Home"].eq(True)]
-        if hosts.empty:
-            return
-        fixture = hosts.iloc[0]
-        home, away = fixture["Team"], fixture["Opponent"]
-    segments = pd.concat([simulated, fitted]).reindex(columns=["First Total", "F5 Total"])
-    windows = ["full"] + [
-        window
-        for window in sorted(EARLY_WINDOWS[league])
-        if segments[WINDOW_PREFIX[window] + "Total"].notna().any()
-    ]
-    start = fixture.get("Commence")
-    render_sleeper_selection(
-        home, away, str(start) if pd.notna(start) else "", league, date, windows
-    )
 
 
 def _render_simulated(sim: pd.Series, *, fitted: bool = False) -> None:

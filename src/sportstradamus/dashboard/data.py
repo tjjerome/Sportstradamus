@@ -15,7 +15,6 @@ import streamlit as st
 
 from sportstradamus import data
 from sportstradamus.analysis import annotate_offer_outcomes
-from sportstradamus.books.game_quotes import GAME_QUOTE_MAX_AGE
 from sportstradamus.dashboard.components import constellation_shapes
 from sportstradamus.dashboard.components.constellation_slate import GameShape, slate_shapes
 from sportstradamus.dashboard.components.lab_filters import FILTER_AXES
@@ -278,13 +277,6 @@ def load_current_offers() -> pd.DataFrame:
     offers = _load_current_offers_cached(CURRENT_OFFERS_PATH, _mtime(CURRENT_OFFERS_PATH))
     if offers.empty:
         return offers.reindex(columns=offers.columns.union(["Game", "Date", "Platform", "League"]))
-    if "Game Quote At" in offers:
-        now = pd.Timestamp.now("UTC")
-        quoted_at = pd.to_datetime(offers["Game Quote At"], utc=True, errors="coerce")
-        stale = offers["Game Market"].notna() & ~quoted_at.between(now - GAME_QUOTE_MAX_AGE, now)
-        if stale.any():
-            offers.loc[stale, ["EV", "Fit Prob Low"]] = np.nan
-            offers.loc[stale, "Pick"] = False
     return offers
 
 
