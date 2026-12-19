@@ -12,6 +12,7 @@ no line.
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -74,16 +75,10 @@ def test_nhl_official_fixture_uses_app_team_codes():
 _SIM_KICKER = '<div class="celestial-kicker">◈ Simulated lines</div>'
 
 
-_SIM_GAME = (
-    "**Game** · NYK `19.5` @ BOS `23.0` (book `19.0` @ `23.5`) · BOS win `90%` · "
-    "Total `43.0` · Spread `BOS -3.5`"
-)
-
-
-_SIM_FIRST = (
-    "**First half** · NYK `9.6` @ BOS `11.1` · BOS win `40%` · Tie `30%` · "
-    "Total `19.9` · Spread `BOS -1.5`"
-)
+# What each window's card reads, in order: its label, both scores, the books' team totals, the
+# tie chance, the home side's chance, the even total and the home side's spread.
+_SIM_GAME = ["Game", "19.5", "23.0", "Books: NYK 19.0 · BOS 23.5", "BOS 90%", "43.0", "BOS -3.5"]
+_SIM_FIRST = ["First half", "9.6", "11.1", "Tie 30%", "BOS 40%", "19.9", "BOS -1.5"]
 
 
 def _player(name: str, team: str) -> dict:
@@ -163,7 +158,13 @@ def test_a_simulated_game_shows_its_simulated_lines_in_place_of_the_scar():
     chance, the tie chance where a tie can happen, the even total and the home side's spread."""
     at = _render(_PLAYERS, _STRIP, sim_games())
     assert _SIM_KICKER in _html(at) and _LINES_SCAR not in _html(at)
-    assert [m.value for m in at.markdown] == [_SIM_GAME, _SIM_FIRST]
+    game, first = at.markdown
+    assert game.allow_html and first.allow_html
+    for card, reads in ((game.value, _SIM_GAME), (first.value, _SIM_FIRST)):
+        text, at_ = re.sub(r"<[^>]+>", " ", card), 0
+        for read in reads:
+            at_ = text.index(read, at_)
+    assert "Books:" not in first.value
     assert [c.value for c in at.caption] == [
         "Over the game's simulated box scores: mean scores, the even-money total and the home "
         "team's spread at the mean margin."

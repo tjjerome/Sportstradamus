@@ -10,6 +10,8 @@ its engine serves, and to the cards the night the app's lines are priced.
 
 from __future__ import annotations
 
+import html
+
 import pandas as pd
 import streamlit as st
 
@@ -18,10 +20,12 @@ from sportstradamus.dashboard.components.game_quote import (
     render_game_quote,
     render_sleeper_selection,
 )
+from sportstradamus.dashboard.components.hero import kicker_stat
 from sportstradamus.dashboard.components.offer_cards import render_offer_cards
 from sportstradamus.dashboard.components.scars import LINES_LANE, coming_scar
 from sportstradamus.dashboard.components.slip_state import add_leg
 from sportstradamus.dashboard.narrative import game_date_mask
+from sportstradamus.dashboard.theme import BORDER, GOLD, GRAY, GRAY_SECONDARY, team_colors
 from sportstradamus.game_lines import EARLY_WINDOWS, WINDOW_PREFIX
 from sportstradamus.helpers.io import SIM_GAME_KEYS
 
@@ -114,44 +118,93 @@ def _sleeper_selection(slate, fitted, simulated, league, date):
 
 
 def _render_simulated(sim: pd.Series, *, fitted: bool = False) -> None:
-    """One game's snapshot row as two lines: the full game, then its first segment.
+    """One game's snapshot row as a card: the full game, then its first segment.
 
-    The full game's mean scores stand beside the books' team totals its simulated games were
-    weighed to, where a book quotes it. The spread is the home team's, as a matchup line reads.
+    Each window reads as a scoreboard (the mean scores, the books' team totals beside the
+    full game's where one quotes them), a win-chance bar, and the even-money total and the
+    home team's spread at the mean margin.
     """
-    away, home = sim["Away"], sim["Home"]
+    first = _FIRST_SEGMENT.get(sim["League"], "First half")
     book = ""
     if pd.notna(sim.get("Book Away")):
-        book = f" (book `{sim['Book Away']:.1f}` @ `{sim['Book Home']:.1f}`)"
-    first = _FIRST_SEGMENT.get(sim["League"], "First half")
+        book = f"Books: {sim['Away']} {sim['Book Away']:.1f} · {sim['Home']} {sim['Book Home']:.1f}"
+    windows = (("Game", "", book), (first, "First ", ""), ("First five innings", "F5 ", ""))
+    heading = sim.get("Forecast Source", "Game forecasts") if fitted else "Simulated lines"
     with st.container(border=True):
-        heading = sim.get("Forecast Source", "Game forecasts") if fitted else "Simulated lines"
         st.html(f'<div class="celestial-kicker">◈ {heading}</div>')
-        windows = (("Game", "", book), (first, "First ", ""), ("First five innings", "F5 ", ""))
         for label, segment, quoted in windows:
-            fields = _window_readout(sim, home, away, segment, quoted)
-            if fields:
-                st.markdown(" · ".join([f"**{label}**", *fields]))
+            card = _window_html(sim, label, segment, quoted)
+            if card:
+                st.markdown(card, unsafe_allow_html=True)
         if not fitted:
             st.caption(_SIM_NOTE)
 
 
-def _window_readout(sim, home, away, segment, quoted):
+def _side_html(code: str, score, *, align: str) -> str:
+    return (
+        f'<div style="text-align:{align}"><div style="font-family:\'Cinzel\',serif;font-size:11px;'
+        f'letter-spacing:.14em;color:{GRAY}">{html.escape(code)}</div>'
+        f"<div style=\"font-family:'IBM Plex Mono',monospace;font-size:28px;font-weight:600;"
+        f'line-height:1.15">{score:.1f}</div></div>'
+    )
+
+
+def _win_bar_html(league, home, away, home_win, tie) -> str:
+    """Away, tie and home chances as one bar, each side in its team's colour."""
+    away_color, home_color = team_colors(league, away)[0], team_colors(league, home)[0]
+    if away_color == home_color:
+        home_color = team_colors(league, home)[1]
+    tie = tie if pd.notna(tie) and tie >= _TIE_SHOWN else 0.0
+    away_win = 1 - home_win - tie
+    mono = "font-family:'IBM Plex Mono',monospace;font-size:12px"
+    tie_label = f'<span style="color:{GRAY}">Tie {tie:.0%}</span>' if tie else ""
+    return (
+        f'<div style="display:flex;justify-content:space-between;{mono};margin-top:10px">'
+        f"<span>{html.escape(away)} {away_win:.0%}</span>{tie_label}"
+        f"<span>{html.escape(home)} {home_win:.0%}</span></div>"
+        f'<div style="display:flex;height:6px;border-radius:2px;overflow:hidden;'
+        f'background:{BORDER};margin-top:4px">'
+        f'<div style="width:{away_win:.1%};background:{away_color}"></div>'
+        f'<div style="width:{tie:.1%};background:{GRAY_SECONDARY}"></div>'
+        f'<div style="width:{home_win:.1%};background:{home_color}"></div></div>'
+    )
+
+
+def _window_html(sim, label, segment, quoted) -> str:
+    """One window's scoreboard card, or ``""`` where the snapshot holds nothing for it."""
     home_score, away_score, total, home_win, spread, tie = (
         sim.get(f"{segment}{column}")
         for column in ("Home Score", "Away Score", "Total", "Home Win", "Spread", "Tie")
     )
-    fields = []
+    home, away, league = sim["Home"], sim["Away"], sim["League"]
+    if pd.isna(spread) and pd.notna(home_score):
+        spread = away_score - home_score
+    body = ""
     if pd.notna(home_score):
-        fields.append(f"{away} `{away_score:.1f}` @ {home} `{home_score:.1f}`{quoted}")
-        if pd.isna(spread):
-            spread = away_score - home_score
+        body += (
+            '<div style="display:flex;justify-content:space-between;align-items:flex-end;'
+            f'gap:12px;margin-top:6px">{_side_html(away, away_score, align="left")}'
+            f'<span style="color:{GRAY};padding-bottom:6px">@</span>'
+            f"{_side_html(home, home_score, align='right')}</div>"
+        )
+        if quoted:
+            body += f'<div style="color:{GRAY};font-size:12px;margin-top:2px">{html.escape(quoted)}</div>'
     if pd.notna(home_win):
-        fields.append(f"{home} win `{home_win:.0%}`")
-    if pd.notna(tie) and tie >= _TIE_SHOWN:
-        fields.append(f"Tie `{tie:.0%}`")
-    if pd.notna(total):
-        fields.append(f"Total `{total:.1f}`")
-    if pd.notna(spread):
-        fields.append(f"Spread `{home} {spread:+.1f}`")
-    return fields
+        body += _win_bar_html(league, home, away, home_win, tie)
+    stats = [
+        kicker_stat(name, value)
+        for name, value in (
+            ("Total", None if pd.isna(total) else f"{total:.1f}"),
+            ("Spread", None if pd.isna(spread) else f"{home} {spread:+.1f}"),
+        )
+        if value
+    ]
+    if stats:
+        body += f'<div style="display:flex;flex-wrap:wrap;gap:12px 22px;margin-top:12px">{"".join(stats)}</div>'
+    if not body:
+        return ""
+    return (
+        f'<div style="border-top:1px solid {BORDER};padding:10px 0 4px">'
+        f"<div style=\"font-family:'Cinzel',serif;font-size:11px;letter-spacing:.14em;"
+        f'text-transform:uppercase;color:{GOLD}">{html.escape(label)}</div>{body}</div>'
+    )

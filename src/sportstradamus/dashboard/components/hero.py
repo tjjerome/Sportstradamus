@@ -1,7 +1,10 @@
 """The page-hero header: the mockups' `.head` block (celestial kicker + title + timestamp)."""
 
+import html
+
 import streamlit as st
 
+from sportstradamus.dashboard.theme import GRAY
 from sportstradamus.dashboard.viewport import is_mobile
 
 
@@ -30,3 +33,19 @@ def desk_only_notice() -> None:
     """
     if is_mobile():
         st.caption("Best at a desk — this page keeps its desktop layout.")
+
+
+def kicker_stat(label: str, value: str, *, title: str = "", mono: bool = True) -> str:
+    """One Cinzel-kicker stat span: a small-caps label over its value.
+
+    Numeric values stay Plex Mono; ``mono=False`` rides the Spectral body serif instead, for a
+    word value like the game shape that reads as prose, not a figure.
+    """
+    attr = f' title="{title}"' if title else ""
+    value_font = "'IBM Plex Mono',monospace" if mono else "'Spectral',Georgia,serif"
+    return (
+        f"<span{attr}><div style=\"font-family:'Cinzel',serif;font-size:9px;"
+        f'letter-spacing:.14em;text-transform:uppercase;color:{GRAY}">{label}</div>'
+        f'<div style="font-family:{value_font};font-size:16px;'
+        f'font-weight:600;margin-top:1px">{html.escape(value)}</div></span>'
+    )

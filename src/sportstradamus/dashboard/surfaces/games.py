@@ -16,7 +16,7 @@ from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.constellation_slate import GameShape
 from sportstradamus.dashboard.components.game_lines import render_game_lines
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
-from sportstradamus.dashboard.components.hero import page_hero
+from sportstradamus.dashboard.components.hero import kicker_stat, page_hero
 from sportstradamus.dashboard.components.slip_builder import render_constellation_builder
 from sportstradamus.dashboard.components.slip_state import (
     _BUILDER,
@@ -107,22 +107,6 @@ def _apply_game_preselect(labels: list[str]) -> None:
         st.session_state.pop("game_select", None)
 
 
-def _hero_stat(label: str, value: str, *, title: str = "", mono: bool = True) -> str:
-    """One Cinzel-kicker stat span for the hero's stats row.
-
-    Numeric values (Total, Spread) stay Plex Mono; ``mono=False`` rides the Spectral body serif
-    instead, for a word value like the game shape that reads as prose, not a figure.
-    """
-    attr = f' title="{title}"' if title else ""
-    value_font = "'IBM Plex Mono',monospace" if mono else "'Spectral',Georgia,serif"
-    return (
-        f"<span{attr}><div style=\"font-family:'Cinzel',serif;font-size:9px;"
-        f'letter-spacing:.14em;text-transform:uppercase;color:{GRAY}">{label}</div>'
-        f'<div style="font-family:{value_font};font-size:16px;'
-        f'font-weight:600;margin-top:1px">{html.escape(value)}</div></span>'
-    )
-
-
 def _render_hero(
     strip: dict | None,
     parlays: pd.DataFrame,
@@ -163,22 +147,23 @@ def _render_hero(
     )
     stats = "".join(
         (
-            _hero_stat("Total", number_text(strip["game_total"], ".1f")),
-            _hero_stat("Spread", spread_text),
-            _hero_stat("Shape", shape_name, title=SHAPE_HELP, mono=False),
+            kicker_stat("Total", number_text(strip["game_total"], ".1f")),
+            kicker_stat("Spread", spread_text),
+            kicker_stat("Shape", shape_name, title=SHAPE_HELP, mono=False),
         )
     )
     st.markdown(
-        f'<div style="position:relative;overflow:hidden;border:1px solid #2A2E37;'
-        f'border-radius:5px;padding:16px 18px;background:{_HERO_BG}">'
-        f'<div style="position:absolute;top:8px;right:14px;width:{_HERO_GLYPH_SIZE}px;'
-        f'height:{_HERO_GLYPH_SIZE}px;opacity:.9">{glyph}</div>'
+        f'<div style="overflow:hidden;border:1px solid #2A2E37;border-radius:4px;'
+        f'padding:16px 18px;background:{_HERO_BG}">'
+        '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">'
+        '<div style="min-width:0">'
         f'<div style="font-size:20px;font-weight:700;letter-spacing:.01em">'
         f"{html.escape(team_name(league, away))} "
         f'<span style="color:{GRAY};font-size:15px;font-weight:400">@</span> '
         f"{html.escape(team_name(league, home))}</div>"
-        f"{subline}"
-        f'<div style="display:flex;gap:22px;margin-top:12px">{stats}</div></div>',
+        f"{subline}</div>"
+        f'<div class="game-hero-glyph">{glyph}</div></div>'
+        f'<div style="display:flex;flex-wrap:wrap;gap:12px 22px;margin-top:12px">{stats}</div></div>',
         unsafe_allow_html=True,
     )
 

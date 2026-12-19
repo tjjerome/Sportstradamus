@@ -207,6 +207,8 @@ _APP_CSS_TEMPLATE = """
 .shot{flex:0 0 auto;width:44px;height:44px;border-radius:50%;object-fit:cover;background:#2A2E37;
   color:#8A91A0;display:inline-flex;align-items:center;justify-content:center;font-weight:600;
   font-size:14px;float:left;margin:2px 10px 2px 0}
+.game-hero-glyph{flex:0 0 auto;width:74px;height:74px;margin:-8px -4px 0 0;opacity:.9}
+.game-hero-glyph svg{width:100%;height:100%}
 .celestial-headline{font-family:'Cormorant Garamond',serif;font-style:italic;
   font-weight:600;color:#C9A227}
 /* Manuscript type (DESIGN §2): Spectral is the config.toml base for body + headings; these two
@@ -345,6 +347,7 @@ button[data-testid="stBaseButton-segmented_controlActive"]{
   .page-hero{padding:10px 12px 3px}
   .page-hero .hero-title{font-size:19px}
   .celestial-kicker{font-size:9.5px;letter-spacing:.2em}
+  .game-hero-glyph{width:44px;height:44px;margin:0}
   .tonight-card{flex-direction:column;gap:8px;padding:12px 14px}
   .tonight-card .tc-side{flex-direction:row;flex:0 0 auto;justify-content:flex-start}
   .tc-matchup{font-size:19px}
