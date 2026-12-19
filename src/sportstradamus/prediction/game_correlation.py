@@ -9,29 +9,13 @@ from scipy.special import ndtri
 from sportstradamus.game_lines import game_results
 from sportstradamus.prediction import pair_correlation
 from sportstradamus.prediction.joint import pair_excess
-from sportstradamus.simulation.draws import market_values, stat_weights
 from sportstradamus.simulation.run import Simulated
+from sportstradamus.simulation.scripts import leg_outcomes
 
 # Quantile evaluation and rho inversion need outcomes observed on both sides.
 _CHANCE_LIMIT = 1e-5
 # Twelve halvings resolve a rho to under 0.0005 on the copula's admissible range.
 _HALVINGS = 12
-
-
-def _player_outcomes(simulated: Simulated, prop: dict, players: dict) -> np.ndarray | None:
-    draws = simulated.draws
-    at = players.get(prop["Player"])
-    if at is None:
-        return None
-    weights = stat_weights(prop["Stat"], draws.stats, draws.scoring)
-    if weights is None:
-        return None
-    values, share = market_values(draws, np.asarray([at]), weights, simulated.weights)
-    value = values[:, 0]
-    outcomes = np.where(np.isclose(value, prop["Line"]), 0, np.sign(value - prop["Line"]))
-    if prop["Bet"] == "Under":
-        outcomes = -outcomes
-    return np.where(share[:, 0] > 0, outcomes, 0)
 
 
 def _game_outcomes(simulated: Simulated, line: dict) -> np.ndarray | None:
@@ -53,9 +37,7 @@ def _outcome_arrays(
         offers.index[eligible], offers.loc[eligible].to_dict("records"), strict=True
     ):
         outcome = (
-            _game_outcomes(simulated, offer)
-            if game
-            else _player_outcomes(simulated, offer, players)
+            _game_outcomes(simulated, offer) if game else leg_outcomes(simulated, offer, players)
         )
         if outcome is not None:
             indices.append(index)

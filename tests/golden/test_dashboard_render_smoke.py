@@ -619,6 +619,11 @@ def test_games_shows_the_game_script_without_offering_a_preset(monkeypatch, tmp_
         "lead_side": "Over",
         "ev": 0.91,
         "dek": "A close game keeps the starters on the floor.",
+        "sim_joint": 0.31,
+        "script": "tight",
+        "script_joint": 0.42,
+        "script_mark": 4.0,
+        "script_team": "",
     }
     offers_fixture = tmp_path / "current_offers.parquet"
     stories_fixture = tmp_path / "current_game_stories.parquet"
@@ -636,6 +641,9 @@ def test_games_shows_the_game_script_without_offering_a_preset(monkeypatch, tmp_
     at.run()
     assert not at.exception
     assert row["dek"] in [c.value for c in at.caption]
+    # The prose carries no figure: the read behind it shows beside it.
+    [read] = [m.value for m in at.markdown if "Land together" in m.value]
+    assert "31%" in read and "If margin within 4" in read and "42%" in read
     assert not any("2 legs · EV" in c.value for c in at.caption)
     assert not any(b.label == "Seed constellation" for b in at.button)
     assert not at.session_state["slip_legs"]

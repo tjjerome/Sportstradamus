@@ -35,6 +35,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from itertools import combinations
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
@@ -55,6 +56,9 @@ from sportstradamus.prediction.stories.pricing import copula_ev, score_subset, s
 from sportstradamus.prediction.stories.thesis import next_unique_variant
 from sportstradamus.prediction.stories.why import story_dek
 
+if TYPE_CHECKING:
+    from sportstradamus.simulation.scripts import GameScripts, ScriptRead
+
 # Two legs join a cluster when |rho| over their pair clears this; matches the
 # display-correlation floor in correlation.py.
 _CLUSTER_RHO_FLOOR: float = 0.05
@@ -62,6 +66,13 @@ _CLUSTER_RHO_FLOOR: float = 0.05
 _MAX_CLUSTER_LEGS: int = 8
 # Owner-locked menu cap: at most five stories per (platform, game).
 _MAX_STORIES: int = 5
+
+# What a story keeps of its script read (``simulation.scripts.ScriptRead``), for the story
+# card to show beside the dek: how often the legs both presets share all land together, the
+# script that lifts them most, their chance inside it, its threshold and, for a win, the team.
+_READ_COLS = ["sim_joint", "script", "script_joint", "script_mark", "script_team"]
+# Legs land "together" only from two up.
+_MIN_TOGETHER: int = 2
 
 # ``lead`` is written by ``assign_leads`` over the finished frame, not per row.
 _STORY_COLS = [
@@ -83,6 +94,7 @@ _STORY_COLS = [
     "lead_player",
     "star",
     "lead",
+    *_READ_COLS,
 ]
 
 
@@ -91,6 +103,7 @@ def build_game_stories(
     offers: pd.DataFrame,
     context: pd.DataFrame,
     corr: list[dict] | None,
+    sims: Mapping[tuple[str, str, str], GameScripts] | None = None,
 ) -> pd.DataFrame:
     """One menu (≤5 stories × 2 objectives) per ``(platform, game)``, lead-flagged.
 
@@ -101,6 +114,10 @@ def build_game_stories(
     thesis engine. Headlines dedupe across each (platform, date) slate, and
     ``assign_leads`` breaks its star ties by tip: the first non-empty
     ``Commence`` on any context of the game, since Sleeper rows carry none.
+    ``sims`` is each simulated game's scripts by league, date and ``Game``
+    (``simulation.board_scripts``): a story of a game it holds reads its dek's
+    binding script and its ``_READ_COLS`` off it; without it, or for a game it
+    lacks, the dek falls to the cluster clause and the columns stay blank.
     """
     ctxs = ctxs_from_frame(context, corr)
     index = offer_index(offers)
@@ -112,7 +129,8 @@ def build_game_stories(
         commence_by_game[key] = commence_by_game.get(key) or next(
             (rec["Commence"] for rec in sctx.bet_df.values() if rec["Commence"]), ""
         )
-        rows.extend(_stories_for_game(sctx, index, ctxs, seen[sctx.platform, sctx.date]))
+        scripts = (sims or {}).get((sctx.league, sctx.date, sctx.game))
+        rows.extend(_stories_for_game(sctx, index, ctxs, seen[sctx.platform, sctx.date], scripts))
     return assign_leads(pd.DataFrame(rows, columns=_STORY_COLS), commence_by_game)
 
 
@@ -121,6 +139,7 @@ def _stories_for_game(
     index: Mapping[tuple, Mapping],
     ctxs: Mapping[str, GameCtx],
     seen: set[str],
+    scripts: GameScripts | None,
 ) -> list[dict]:
     ev = _leg_evs(sctx)
     if len(ev) < 2:
@@ -148,8 +167,12 @@ def _stories_for_game(
     scored.sort(key=lambda s: (s[3] == "", -s[1]["ev"], -max(ev[i] for i in s[0]), s[1]["bet_id"]))
     rows: list[dict] = []
     for rank, (_cluster, builder, moon, side, lead) in enumerate(scored[:_MAX_STORIES]):
-        headline, dek = _story_prose(builder, moon, sctx, index, ctxs, stat_by_label, seen, lead)
+        read = _read(scripts, sctx, sorted(set(builder["bet_id"]) & set(moon["bet_id"])))
+        headline, dek = _story_prose(
+            builder, moon, sctx, index, ctxs, stat_by_label, seen, lead, read
+        )
         story = {
+            **_shown(read),
             "story_id": f"{sctx.game}#{rank}",
             "headline": headline,
             "dek": dek,
@@ -166,6 +189,26 @@ def _stories_for_game(
         rows.append(_row(sctx, "builder", builder, claimed[builder["bet_id"]], story))
         rows.append(_row(sctx, "moon", moon, claimed[moon["bet_id"]], story))
     return rows
+
+
+def _read(
+    scripts: GameScripts | None, sctx: GameScoringContext, bet_ids: Sequence[int]
+) -> ScriptRead | None:
+    """The script read of a story's shared legs together.
+
+    None where the game is not simulated or the presets share fewer than two legs: one leg
+    lands together with nothing.
+    """
+    if scripts is None or len(bet_ids) < _MIN_TOGETHER:
+        return None
+    return scripts.read([sctx.bet_df[i] for i in bet_ids])
+
+
+def _shown(read: ScriptRead | None) -> dict:
+    if read is None:
+        return dict(zip(_READ_COLS, (np.nan, "", np.nan, np.nan, ""), strict=True))
+    shown = (read.chance, read.script, read.script_chance, read.mark, read.team)
+    return dict(zip(_READ_COLS, shown, strict=True))
 
 
 def _leg_evs(sctx: GameScoringContext) -> dict[int, float]:
@@ -377,6 +420,7 @@ def _story_prose(
     stat_by_label: dict,
     seen: set[str],
     lead_player: str,
+    read: ScriptRead | None,
 ) -> tuple[str, str]:
     """One (headline, dek) per story — the mode chips swap legs, never the prose.
 
@@ -385,7 +429,8 @@ def _story_prose(
     the union and blank rather than name a player only one side carries. A
     led story's headline and dek are routed to ``lead_player`` (``""`` for an
     unled one). ``index`` is the board's ``offer_index``, for the legs and the
-    dek; ``seen`` dedupes headlines across the (platform, date) slate.
+    dek; ``seen`` dedupes headlines across the (platform, date) slate; ``read``
+    is the shared legs' script read, for the dek.
     """
     per_sub = [
         [lower_leg(sctx.bet_df[i], stat_by_label) for i in sub["bet_id"]] for sub in (builder, moon)
@@ -399,7 +444,7 @@ def _story_prose(
     variants, vi, subject = thesis_variants(
         enrich_legs(parsed, index), ctxs, lead=lead_player or None
     )
-    dek = story_dek(core, sctx, index, lead_player)
+    dek = story_dek(core, sctx, index, lead_player, read)
     named = subject.get("p")
     if named and any(named not in {leg["player"] for leg in legs} for legs in per_sub):
         return "", dek

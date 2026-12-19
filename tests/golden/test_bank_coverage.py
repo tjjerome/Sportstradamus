@@ -720,20 +720,25 @@ def test_basketball_voice_authors_no_ks_cell():
 # a list-valued clause (dek.cluster) carries branch None. Every variant must
 # use exactly these slots — the facts are the clause.
 _WHY_SLOTS = {
-    ("why", "form", "above_for"): {"dev", "line", "pronoun"},
-    ("why", "form", "above_against"): {"dev", "line", "pronoun"},
-    ("why", "form", "below_for"): {"dev", "line", "pronoun"},
-    ("why", "form", "below_against"): {"dev", "line", "pronoun"},
-    ("why", "form", "at_line"): {"line", "pronoun"},
-    ("why", "form_h2h", "above"): {"dev"},
-    ("why", "form_h2h", "below"): {"dev"},
+    ("why", "form", "above_for"): {"pronoun"},
+    ("why", "form", "above_against"): {"pronoun"},
+    ("why", "form", "below_for"): {"pronoun"},
+    ("why", "form", "below_against"): {"pronoun"},
+    ("why", "form", "at_line"): {"pronoun"},
+    ("why", "form_h2h", "above"): set(),
+    ("why", "form_h2h", "below"): set(),
     ("why", "form_h2h", "at_line"): set(),
     ("why", "matchup", "gives"): set(),
     ("why", "matchup", "takes"): set(),
-    ("why", "edge", "model_ahead"): {"model_pct", "book_pct", "side", "gap"},
-    ("why", "edge", "book_back"): {"model_pct", "book_pct", "side", "gap"},
-    ("why", "ev", "solo"): {"ev"},
-    ("why", "ev", "vs_book"): {"ev", "book_ev"},
+    ("why", "foresight", "strong"): {"side"},
+    ("why", "foresight", "lean"): {"side"},
+    ("why", "foresight", "doubt"): {"side"},
+    ("why", "foresight_even", "script"): {"side", "script"},
+    ("why", "foresight_script", "for"): {"script"},
+    ("why", "foresight_script", "against"): {"script"},
+    ("why", "edge", "model_ahead"): {"side"},
+    ("why", "edge", "book_back"): {"side"},
+    ("why", "ev", "solo"): set(),
     ("why", "lineup", "platoon_edge"): {"slot", "throws"},
     ("why", "lineup", "same_side"): {"slot", "throws"},
     ("why", "lineup", "switch"): {"slot", "throws"},
@@ -742,10 +747,11 @@ _WHY_SLOTS = {
     ("why", "lineup_usual", "same_side"): {"slot", "throws"},
     ("why", "lineup_usual", "switch"): {"slot", "throws"},
     ("why", "lineup_usual", "slot_only"): {"slot"},
-    ("dek", "cluster", None): {"n", "rho"},
-    ("dek", "form", "above_for"): {"p", "dev", "line"},
-    ("dek", "form", "below_for"): {"p", "dev", "line"},
-    ("dek", "form", "at_line"): {"p", "line"},
+    ("dek", "cluster", None): set(),
+    ("dek", "together", None): {"script"},
+    ("dek", "form", "above_for"): {"p"},
+    ("dek", "form", "below_for"): {"p"},
+    ("dek", "form", "at_line"): {"p"},
     ("dek", "matchup", "gives"): {"p"},
     ("dek", "matchup", "takes"): {"p"},
     ("dek", "lineup", "posted"): {"p", "slot"},
@@ -761,6 +767,50 @@ def test_why_bank_branch_inventory_and_slots():
     for key, variants in seen.items():
         for variant in variants:
             assert set(_SLOT_RE.findall(variant)) == _WHY_SLOTS[key], (key, variant)
+
+
+# The narrator knows sports and the future and nothing of computers or arithmetic (owner,
+# 2026-12-19): no story text names the machinery behind a read or prints a figure.
+_MACHINE_WORD_RE = re.compile(r"\b(sims?|simulations?|simulated|models?)\b", re.I)
+_DIGIT_RE = re.compile(r"\d")
+# The engine spells a leg count out with these; a count past them has no word.
+_COUNT_WORDS = {str(n) for n in range(2, 13)}
+
+
+def _story_templates():
+    """Every string a story can say: both banks' variants, the script phrases, the effect
+    words, the count words and the pronouns."""
+    for walker in (_walk_variants, _walk_why_branches):
+        for *_key, variants in walker():
+            yield from variants
+    bank = why_bank()
+    for phrases in bank["scripts"].values():
+        yield from phrases
+    yield from bank["counts"].values()
+    yield from bank["pronouns"].values()
+    yield from bank["hands"].values()
+    for families in _bank("stat_words.json").values():
+        for words in families.values():
+            yield from words.values()
+
+
+def test_no_story_text_names_the_machinery_or_prints_a_figure():
+    for text in _story_templates():
+        assert not _MACHINE_WORD_RE.search(text), text
+        assert not _DIGIT_RE.search(text), text
+
+
+def test_scripts_and_counts_cover_what_the_engine_asks_for():
+    """Each script the simulation can name has its phrases, a win's naming its team, and
+    every leg count an entry can hold has its word."""
+    bank = why_bank()
+    assert set(bank["scripts"]) == {"wins", "high_total", "low_total", "lopsided", "tight"}
+    for script, phrases in bank["scripts"].items():
+        assert phrases, script
+        for phrase in phrases:
+            assert set(_SLOT_RE.findall(phrase)) == ({"team"} if script == "wins" else set())
+            assert phrase[0].islower() and not phrase.endswith("."), phrase
+    assert set(bank["counts"]) == _COUNT_WORDS
 
 
 def test_why_bank_side_words_follow_the_branch():
@@ -814,8 +864,7 @@ def test_no_prose_literals_in_stories_source():
     the bank contract); the eyeball pass remains the real gate.
     """
     slot_re = re.compile(
-        r"\{(?:p|g|n|team|grp|opp|up|down|who|what|dev|line|pronoun|model_pct|book_pct"
-        r"|gap|side|ev|book_ev|rho|slot|throws)\}"
+        r"\{(?:p|g|n|team|grp|opp|up|down|who|what|pronoun|side|script|slot|throws)\}"
     )
     package_dir = Path(engine.__file__).parent
     for source_path in sorted(package_dir.glob("*.py")):

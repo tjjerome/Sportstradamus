@@ -63,6 +63,10 @@ SIM_LEG_KEYS = ["League", "Date", "Player", "Stat"]
 CURRENT_SIM_GAMES_PATH = _RUNTIME_DIR / "current_sim_games.parquet"
 CURRENT_GAME_FORECASTS_PATH = _RUNTIME_DIR / "current_game_forecasts.parquet"
 SIM_GAME_KEYS = ["League", "Date", "Game"]
+# What a board's player offer carries of its script read (``simulation.scripts.offer_reads``):
+# the game script that most lifts the bet's side ("" where none does), that side's chance
+# inside it, the threshold the script is cut at and, for a win, the team that wins.
+SCRIPT_COLS = ["Script", "Script Prob", "Script Mark", "Script Team"]
 # Per-offer trajectory of the DFS book's main line, and of the fair line its price
 # implies, since the offer went up. Written by prophecize; the dashboard left-joins it
 # onto current_offers on the key columns, so producer and reader share one spelling of

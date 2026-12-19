@@ -4,6 +4,7 @@ import html
 
 import streamlit as st
 
+from sportstradamus.dashboard.narrative import script_label
 from sportstradamus.dashboard.theme import GRAY
 from sportstradamus.dashboard.viewport import is_mobile
 
@@ -49,3 +50,18 @@ def kicker_stat(label: str, value: str, *, title: str = "", mono: bool = True) -
         f'<div style="font-family:{value_font};font-size:16px;'
         f'font-weight:600;margin-top:1px">{html.escape(value)}</div></span>'
     )
+
+
+def script_stats(
+    label: str, chance: float, script: str, team: str, mark: float, inside: float
+) -> str:
+    """The stat row beside a story: a simulated chance, and the same inside its best script.
+
+    ``label`` names ``chance``; ``script``, ``team`` and ``mark`` are a script read's
+    (``narrative.script_label``) and ``inside`` the chance within it. A read that names no
+    script (``""``) shows the chance alone.
+    """
+    stats = kicker_stat(label, f"{chance:.0%}")
+    if script:
+        stats += kicker_stat(f"If {script_label(script, team, mark)}", f"{inside:.0%}")
+    return f'<div style="display:flex;flex-wrap:wrap;gap:12px 22px;margin:6px 0 8px">{stats}</div>'

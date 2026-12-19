@@ -32,7 +32,7 @@ from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from itertools import combinations
 
-from sportstradamus.prediction.stories.bank import bank_cell, team_assets
+from sportstradamus.prediction.stories.bank import bank_cell, team_assets, why_bank
 from sportstradamus.prediction.stories.context import GameCtx, Leg
 from sportstradamus.prediction.stories.effects import split_effects
 from sportstradamus.prediction.stories.legs import narrative_side
@@ -343,6 +343,15 @@ def _home_city(ctx: GameCtx | None, matchup: str) -> str:
     return _city_from_name(entry["name"]) if entry and entry.get("name") else matchup
 
 
+def team_nickname(league: str, team: str) -> str:
+    """The team's nickname ("Celtics"); its code where the assets name no such team."""
+    entry = team_assets().get(league, {}).get(team)
+    if not entry or not entry.get("name"):
+        return team
+    # A one-word name ("Athletics") is its own nickname.
+    return entry["name"][len(_city_from_name(entry["name"])) :].strip() or entry["name"]
+
+
 def _localize_g(variant: str) -> str:
     """Rewrite a location-context ``{g}`` to ``{home}``; leave a game-context ``{g}`` as is.
 
@@ -385,6 +394,8 @@ def thesis_variants(
     direction = subject.get("dir") or _direction(sub_legs)
     cell = bank_cell(voice, archetype, shape, direction, _modal_category(sub_legs))
     fmt_subject = {**subject, "home": _home_city(ctx, subject.get("g", ""))}
+    if "n" in subject:
+        fmt_subject["n"] = why_bank()["counts"][str(subject["n"])]
     if direction == "Mixed":
         fmt_subject |= split_effects(sub_legs, voice, league)
     rendered = [_localize_g(variant).format(**fmt_subject) for variant in cell]

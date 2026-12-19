@@ -11,6 +11,7 @@ half-total (the two sides sum to the game total) per the v2 context contract.
 
 from __future__ import annotations
 
+import re
 from itertools import combinations
 from types import SimpleNamespace
 
@@ -133,20 +134,73 @@ def test_thesis_exact_strings():
 def test_why_exact_strings():
     out = attach_offer_why(_OFFERS.copy())
     whys = {(r["Player"], r["Market"], r["Bet"]): r["Why"] for _, r in out.iterrows()}
+    # The matchup clause is the one the cap drops here: form and the price outrank it.
     assert whys[("Jayson Tatum", "PTS", "Over")] == (
-        "The over has his last 5 averaging 3.5 above the 28.5 line, with 2 of daylight above "
-        "it head-to-head, facing an opponent that lets this stat climb, a 7-pt gap on the "
-        "over: model 59%, book 52%."
+        "His form has been running ahead of this line. My read on the over runs ahead of the books."
     )
     assert whys[("Joel Embiid", "PTS", "Under")] == (
-        "The under goes with his last 5 running 2 short of the 30.5 line, and 1.5 short of it "
-        "when these two meet, into a matchup that has been suppressing this stat, model 57%, "
-        "book 51% — the under carries a 6-pt edge."
+        "His recent nights run short of this line, and below it in their past meetings. My "
+        "sight holds the under dearer than the books do."
     )
     assert whys[("Jayson Tatum", "REB", "Over")] == (
-        "The over goes with his last 5 running 1 past the 8.5 line, a 6-pt gap on the over: "
-        "model 56%, book 50%."
+        "His recent nights run well past this line. My read on the over runs ahead of the books."
     )
+
+
+# One row per way a case can be built: every clause at once, each foresight branch, a script
+# of each kind, and the lineup clauses beside them.
+_FULL_CASE = {
+    "League": "MLB",
+    "Date": _DATE,
+    "Player": "Aaron Judge",
+    "Market": "total bases",
+    "Bet": "Over",
+    "Line": 1.5,
+    "Avg 5": 0.6,
+    "Avg H2H": 0.5,
+    "DVPOA": 0.2,
+    "Position": "B3",
+    "Bats": "R",
+    "Opp Hand": "L",
+    "Lineup": "posted",
+    "Win Prob": 0.61,
+    "Market Prob": 0.52,
+    "Sim Prob": 0.63,
+    "Script": "wins",
+    "Script Team": "NYY",
+}
+_CASES = [
+    ({}, "strong", "wins"),
+    ({"Sim Prob": 0.55, "Script": "high_total", "Script Team": ""}, "lean", "high_total"),
+    ({"Sim Prob": 0.41, "Script": "tight", "Script Team": ""}, "doubt", "tight"),
+    ({"Sim Prob": 0.50, "Script": "lopsided", "Script Team": ""}, None, "lopsided"),
+    ({"Sim Prob": 0.50, "Script": "", "Script Team": ""}, None, ""),
+    ({"Sim Prob": 0.66, "Script": "", "Lineup": "usual", "Bet": "Under"}, "strong", ""),
+]
+
+
+def test_a_case_keeps_its_cap_says_no_figure_and_voices_the_foresight():
+    """Every clause at once still fits the cap, in words alone, and the foresight clause
+    follows the simulated chance: a lean either way, or near even only a script that tips it."""
+    bank = why_bank()
+    for changed, branch, script in _CASES:
+        row = {**_FULL_CASE, **changed}
+        why = attach_offer_why(pd.DataFrame([row]))["Why"].iloc[0]
+        assert len(why.split()) <= 25, why
+        assert not re.search(r"\d", why), why
+        side, said = row["Bet"].lower(), why.lower()
+        phrases = {v.format(team="Yankees").lower() for v in bank["scripts"].get(script, [])}
+        if branch:
+            spoken = bank["why"]["foresight"][branch]
+            assert any(v.format(side=side).lower() in said for v in spoken), why
+        elif script:
+            even = bank["why"]["foresight_even"]["script"]
+            assert any(v.format(side=side, script=p) in said for v in even for p in phrases), why
+        else:
+            spoken = [v for group in bank["why"]["foresight"].values() for v in group]
+            assert not any(v.format(side=side).lower() in said for v in spoken), why
+        if branch and script:
+            assert any(p in said for p in phrases), (why, phrases)
 
 
 def test_why_ev_fallback_and_wnba_pronoun():
@@ -166,7 +220,7 @@ def test_why_ev_fallback_and_wnba_pronoun():
             }
         ]
     )
-    assert attach_offer_why(row)["Why"].iloc[0] == "The model prices it at 1.41x."
+    assert attach_offer_why(row)["Why"].iloc[0] == "There is more reward than risk in this price."
     wnba = pd.DataFrame(
         [
             {
@@ -180,7 +234,7 @@ def test_why_ev_fallback_and_wnba_pronoun():
             }
         ]
     )
-    assert "her last 5" in attach_offer_why(wnba)["Why"].iloc[0]
+    assert "her" in attach_offer_why(wnba)["Why"].iloc[0].lower().split()
 
 
 def _star_offer(game, team, opp, player, pos, market="PTS", line=25.5, bet="Over") -> dict:
@@ -407,19 +461,17 @@ def test_why_and_dek_clauses_are_bet_factual():
     bank = why_bank()
     for dvpoa, branch, in_dek in ((-0.10, "takes", True), (0.10, "gives", False)):
         facts = {"DVPOA": dvpoa, "Bet": "Under"}
-        assert _matchup_clause(pd.Series(facts)) in bank["why"]["matchup"][branch]
-        dek = _anchor_clauses("Joel Embiid", facts, _DATE)
+        assert _matchup_clause(pd.Series(facts)).text in bank["why"]["matchup"][branch]
+        dek = [clause.text for clause in _anchor_clauses("Joel Embiid", facts, _DATE)]
         expected = {v.format(p="Joel Embiid") for v in bank["dek"]["matchup"][branch]}
         assert (len(dek) == 1 and dek[0] in expected) if in_dek else dek == []
     for avg5, branch, in_dek in ((2.0, "above_against", False), (-2.0, "below_for", True)):
         facts = {"Avg 5": avg5, "Line": 30.5, "Bet": "Under"}
-        why = {v.format(dev="2", line="30.5", pronoun="his") for v in bank["why"]["form"][branch]}
-        assert _form_clause(pd.Series(facts)) in why
-        dek = _anchor_clauses("Joel Embiid", facts, _DATE)
+        why = {v.format(pronoun="his") for v in bank["why"]["form"][branch]}
+        assert _form_clause(pd.Series(facts)).text in why
+        dek = [clause.text for clause in _anchor_clauses("Joel Embiid", facts, _DATE)]
         if in_dek:
-            expected = {
-                v.format(p="Joel Embiid", dev="2", line="30.5") for v in bank["dek"]["form"][branch]
-            }
+            expected = {v.format(p="Joel Embiid") for v in bank["dek"]["form"][branch]}
             assert len(dek) == 1 and dek[0] in expected
         else:
             assert dek == []
@@ -494,14 +546,14 @@ def test_lineup_clause_reads_the_slot_and_the_platoon_split():
         for bats, opp_hand, branch, slots in cases:
             offer = _mlb_offer(bats=bats, opp_hand=opp_hand, lineup=lineup)
             why = attach_offer_why(offer)["Why"].iloc[0]
-            assert "3rd" in why, (lineup, branch)
-            variants = _lineup_variants(family, branch, slot="3rd", **slots)
+            assert "third" in why, (lineup, branch)
+            variants = _lineup_variants(family, branch, slot="third", **slots)
             assert any(v in why for v in variants), why
             if branch == "slot_only":
                 assert "-hander" not in why
     # The modal slot is habit, so none of the posted-card wording may appear.
     why = attach_offer_why(_mlb_offer(lineup="usual"))["Why"].iloc[0]
-    posted = _lineup_variants("lineup", "platoon_edge", slot="3rd", throws="left")
+    posted = _lineup_variants("lineup", "platoon_edge", slot="third", throws="left")
     assert not any(v in why for v in posted), why
 
 
@@ -518,7 +570,25 @@ def test_dek_names_the_posted_batting_slot():
     )
     dek = story_dek([0], sctx, offer_index(_mlb_offer()), "")
     assert "Aaron Judge" in dek
-    assert "3rd" in dek and "left" in dek
+    assert "third" in dek and "left" in dek
+
+
+def test_a_dek_keeps_its_cap_says_no_figure_and_names_the_binding_script():
+    """With every clause on hand the dek still fits its cap in words alone, and the script
+    that lifts its legs, a win named by the team's nickname, is the clause it keeps first."""
+    sctx = SimpleNamespace(
+        league="MLB",
+        date=_DATE,
+        bet_df={0: {"Player": "Aaron Judge", "Bet": "Over", "Line": 1.5, "Market": "total bases"}},
+        g=SimpleNamespace(p_fit=[0.61]),
+    )
+    read = SimpleNamespace(script="wins", team="NYY")
+    dek = story_dek([0], sctx, offer_index(_mlb_offer().assign(DVPOA=0.2)), "", read)
+    clauses = dek.split(" · ")
+    # The cap counts words; the dot between clauses is not one.
+    assert sum(len(clause.split()) for clause in clauses) <= 20, dek
+    assert not re.search(r"\d", dek), dek
+    assert "Yankees" in clauses[0]
 
 
 def test_attach_lineup_columns_reads_the_posted_order_and_probable_starter():

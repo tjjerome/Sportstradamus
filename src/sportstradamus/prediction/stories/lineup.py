@@ -19,8 +19,18 @@ import pandas as pd
 _BATTING_SLOT = re.compile(r"B[1-9]")
 
 # {slot} vocabulary: the top of the order has a name of its own, the rest read as
-# plain ordinals.
-_SLOT_WORDS = ("leadoff", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th")
+# ordinals, spelled out because no story text carries a digit.
+_SLOT_WORDS = (
+    "leadoff",
+    "second",
+    "third",
+    "fourth",
+    "fifth",
+    "sixth",
+    "seventh",
+    "eighth",
+    "ninth",
+)
 
 
 def batting_slot(position: object) -> str | None:

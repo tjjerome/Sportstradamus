@@ -10,70 +10,70 @@
   "why": {
     "form": {
       "above_for": [
-        "the over goes with {pronoun} last 5 running {dev} past the {line} line",
-        "{pronoun} last 5 back the over by running {dev} above the {line} line",
-        "form sides with the over as {pronoun} last 5 run {dev} clear of the {line} line",
-        "the over has {pronoun} last 5 averaging {dev} above the {line} line",
-        "the over starts from {pronoun} last 5 already {dev} past the {line} line",
-        "the over leans on {pronoun} last 5 clearing the {line} line by {dev}"
+        "{pronoun} recent nights run well past this line",
+        "form is on this side, with {pronoun} recent games above the line",
+        "{pronoun} recent games keep clearing this number",
+        "{pronoun} form has been running ahead of this line",
+        "lately {pronoun} nights end above this number",
+        "{pronoun} recent work sits comfortably past this line"
       ],
       "above_against": [
-        "the under bets against {pronoun} last 5 running {dev} past the {line} line",
-        "{pronoun} last 5 cut against the under by running {dev} above the {line} line",
-        "form sides against the under as {pronoun} last 5 run {dev} clear of the {line} line",
-        "the under faces {pronoun} last 5 averaging {dev} above the {line} line",
-        "the under asks for a miss on the {line} line {pronoun} last 5 cleared by {dev}",
-        "the under runs against {pronoun} last 5 clearing the {line} line by {dev}"
+        "{pronoun} recent nights run past this line, against the pick",
+        "this asks for a step back from {pronoun} recent form",
+        "{pronoun} recent games have cleared this number, which cuts the other way",
+        "form argues against it, with {pronoun} recent nights above the line",
+        "the pick fades {pronoun} recent run above this number",
+        "{pronoun} recent form sits above this line, a headwind here"
       ],
       "below_for": [
-        "the under goes with {pronoun} last 5 running {dev} short of the {line} line",
-        "{pronoun} last 5 back the under by running {dev} below the {line} line",
-        "form sides with the under as {pronoun} last 5 run {dev} shy of the {line} line",
-        "the under has {pronoun} last 5 averaging {dev} below the {line} line",
-        "the under starts from {pronoun} last 5 already {dev} short of the {line} line",
-        "the under leans on {pronoun} last 5 missing the {line} line by {dev}"
+        "{pronoun} recent nights run short of this line",
+        "form is on this side, with {pronoun} recent games below the line",
+        "{pronoun} recent games keep falling shy of this number",
+        "{pronoun} form has been running behind this line",
+        "lately {pronoun} nights end below this number",
+        "{pronoun} recent work sits comfortably short of this line"
       ],
       "below_against": [
-        "the over bets against {pronoun} last 5 running {dev} short of the {line} line",
-        "{pronoun} last 5 cut against the over by running {dev} below the {line} line",
-        "form sides against the over as {pronoun} last 5 run {dev} shy of the {line} line",
-        "the over faces {pronoun} last 5 averaging {dev} below the {line} line",
-        "the over asks for a jump past the {line} line {pronoun} last 5 missed by {dev}",
-        "the over runs against {pronoun} last 5 missing the {line} line by {dev}"
+        "{pronoun} recent nights run short of this line, against the pick",
+        "this asks for a step up from {pronoun} recent form",
+        "{pronoun} recent games have missed this number, which cuts the other way",
+        "form argues against it, with {pronoun} recent nights below the line",
+        "the pick fades {pronoun} recent run below this number",
+        "{pronoun} recent form sits below this line, a headwind here"
       ],
       "at_line": [
-        "sitting right on a {line} line over {pronoun} last 5",
-        "living right at the {line} number across {pronoun} last 5",
-        "dead even with a {line} line over {pronoun} last 5",
-        "tracking a {line} line almost exactly over {pronoun} last 5",
-        "square on the {line} number through {pronoun} last 5",
-        "running level with a {line} line across {pronoun} last 5"
+        "{pronoun} recent nights sit right on this line",
+        "{pronoun} recent games live right at this number",
+        "{pronoun} form runs dead even with this line",
+        "lately {pronoun} nights track this number almost exactly",
+        "{pronoun} recent work lands square on this line",
+        "{pronoun} recent form runs level with this number"
       ]
     },
     "form_h2h": {
       "above": [
-        "and {dev} above it head-to-head",
-        "and {dev} clear of it head-to-head",
-        "with {dev} of daylight above it head-to-head",
-        "and beating it by {dev} head-to-head",
-        "plus {dev} over it in the head-to-head history",
-        "and {dev} past it when these two meet"
+        "and above it when these two meet",
+        "and higher still against this opponent",
+        "and past it in this matchup before",
+        "and beyond it the last times these two met",
+        "and clear of it against this club",
+        "and above it in their past meetings"
       ],
       "below": [
-        "and {dev} below it head-to-head",
-        "and {dev} shy of it head-to-head",
-        "with {dev} of slack below it head-to-head",
-        "and missing it by {dev} head-to-head",
-        "plus {dev} under it in the head-to-head history",
-        "and {dev} short of it when these two meet"
+        "and below it when these two meet",
+        "and lower still against this opponent",
+        "and short of it in this matchup before",
+        "and shy of it the last times these two met",
+        "and beneath it against this club",
+        "and below it in their past meetings"
       ],
       "at_line": [
-        "and sitting right on it head-to-head",
-        "and dead even with it head-to-head",
-        "and level with it head-to-head",
-        "and square on it when these two meet",
-        "and tracking it exactly head-to-head",
-        "and right at the number in the head-to-head history"
+        "and right on it when these two meet",
+        "and dead even with it against this opponent",
+        "and level with it in this matchup before",
+        "and square on it the last times these two met",
+        "and matching it against this club",
+        "and even with it in their past meetings"
       ]
     },
     "matchup": {
@@ -96,38 +96,30 @@
     },
     "edge": {
       "model_ahead": [
-        "model {model_pct}% vs book {book_pct}% on the {side}, a {gap}-pt edge",
-        "the model reads the {side} {model_pct}% to the book's {book_pct}% — {gap} pts of daylight",
-        "{model_pct}% from the model against {book_pct}% from the book on the {side}, a {gap}-pt lean",
-        "a {gap}-pt gap on the {side}: model {model_pct}%, book {book_pct}%",
-        "the model likes the {side} at {model_pct}% where the book sits {book_pct}% — {gap} pts of edge",
-        "model {model_pct}%, book {book_pct}% — the {side} carries a {gap}-pt edge"
+        "my read likes the {side} more than the books do",
+        "the books undersell the {side}, by my sight",
+        "there is more in the {side} than the books allow",
+        "my read on the {side} runs ahead of the books",
+        "the books are slow to the {side}, as I see it",
+        "my sight holds the {side} dearer than the books do"
       ],
       "book_back": [
-        "model {model_pct}% vs book {book_pct}% on the {side}, the book pushing back by {gap} pts",
-        "the model reads the {side} {model_pct}% but the book counters at {book_pct}% — {gap} pts apart",
-        "{model_pct}% from the model on the {side} against a {book_pct}% book, {gap} pts of disagreement",
-        "a {gap}-pt standoff on the {side}: model {model_pct}%, book {book_pct}%",
-        "the model sees the {side} at {model_pct}% while the book holds {book_pct}% — a {gap}-pt dispute",
-        "model {model_pct}%, book {book_pct}% — the book leans {gap} pts the other way on the {side}"
+        "the books like the {side} more than my read does",
+        "the books run ahead of my read on the {side}",
+        "my sight is cooler on the {side} than the books",
+        "the books see more in the {side} than I can find",
+        "my read trails the books on the {side}",
+        "the books hold the {side} dearer than my sight does"
       ]
     },
     "ev": {
       "solo": [
-        "priced at {ev}x by the model",
-        "a {ev}x payout in the model's ledger",
-        "the model's number comes back {ev}x",
-        "the model prices it at {ev}x",
-        "worth {ev}x by the model's math",
-        "the model makes it a {ev}x proposition"
-      ],
-      "vs_book": [
-        "the model prices it at {ev}x against the book's {book_ev}x",
-        "{ev}x by the model's math against a {book_ev}x book price",
-        "the model says {ev}x where the book says {book_ev}x",
-        "priced {ev}x by the model, {book_ev}x by the book",
-        "a {ev}x model read on a {book_ev}x book number",
-        "the model's {ev}x stands against the book's {book_ev}x"
+        "the payout outruns the risk, by my sight",
+        "the price is kinder than the danger",
+        "the reward here outweighs what it asks",
+        "there is more reward than risk in this price",
+        "the price pays more than the night demands",
+        "more is offered here than is risked"
       ]
     },
     "lineup": {
@@ -197,41 +189,95 @@
         "a fixture in the {slot} spot lately",
         "settled in the {slot} spot of late"
       ]
+    },
+    "foresight": {
+      "strong": [
+        "the {side} lands far more often than not",
+        "the {side} comes home most nights I foresee",
+        "night after night in my visions, the {side} holds",
+        "the road ahead leans hard toward the {side}",
+        "most roads from here end on the {side}",
+        "the {side} arrives again and again in my visions"
+      ],
+      "lean": [
+        "the {side} lands a little more often than not",
+        "the road ahead tips gently toward the {side}",
+        "more roads than not end on the {side}",
+        "the {side} holds a slim edge in the nights ahead",
+        "my visions favor the {side}, though not by much",
+        "the {side} edges ahead in my visions"
+      ],
+      "doubt": [
+        "the {side} falls short more often than not",
+        "most roads from here turn away from the {side}",
+        "the road ahead leans against the {side}",
+        "my visions seldom end on the {side}",
+        "the {side} loses more nights ahead than it wins",
+        "the nights that lie ahead are unkind to the {side}"
+      ]
+    },
+    "foresight_even": {
+      "script": [
+        "the {side} hangs in the balance, and tips its way when {script}",
+        "the road ahead splits on the {side}, and bends toward it when {script}",
+        "the {side} is an even thing, better when {script}",
+        "my sight splits on the {side}, save when {script}",
+        "the {side} stands level, and rises when {script}",
+        "little separates the two sides, but the {side} gains when {script}"
+      ]
+    },
+    "foresight_script": {
+      "for": [
+        "most of all when {script}",
+        "above all when {script}",
+        "and more so when {script}",
+        "especially when {script}",
+        "strongest when {script}",
+        "never more than when {script}"
+      ],
+      "against": [
+        "though its best hope comes when {script}",
+        "though it fares best when {script}",
+        "though it wakes when {script}",
+        "though its chance grows when {script}",
+        "better only when {script}",
+        "kinder only when {script}"
+      ]
     }
   },
   "dek": {
     "cluster": [
-      "these {n} legs move together, {rho} average correlation",
-      "{n} legs that respond to the same conditions, {rho} average correlation",
-      "a {n}-leg cluster holding {rho} average correlation",
-      "{n} legs rise and fall together at {rho} correlation",
-      "correlation across the {n} core legs averages {rho}",
-      "{n} legs that tend to land together, {rho} average correlation"
+      "these picks rise and fall as one",
+      "these tend to land on the same nights",
+      "one tide carries all of these",
+      "these answer to the same game",
+      "when one of these lands, the rest tend to follow",
+      "these share a fate more often than not"
     ],
     "form": {
       "above_for": [
-        "{p} runs {dev} past the {line} line across the last 5, a trend the over rides",
-        "the over has {p}'s last 5 averaging {dev} above the {line} line",
-        "{p}'s last 5 back the over, {dev} clear of the {line} line",
-        "form sides with the over as {p} runs {dev} past the {line} line",
-        "the over starts from a last 5 that put {p} {dev} above the {line} line",
-        "{p} carries {dev} of cushion on the {line} line into the over"
+        "{p} has been running well past this line of late",
+        "{p} keeps clearing this number",
+        "the recent nights have {p} above this line",
+        "{p} comes in hot against this number",
+        "{p} has made a habit of beating this line",
+        "lately {p} leaves this number behind"
       ],
       "below_for": [
-        "{p} runs {dev} short of the {line} line across the last 5, a trend the under rides",
-        "the under has {p}'s last 5 averaging {dev} below the {line} line",
-        "{p}'s last 5 back the under, {dev} shy of the {line} line",
-        "form sides with the under as {p} runs {dev} short of the {line} line",
-        "the under starts from a last 5 that left {p} {dev} below the {line} line",
-        "{p} carries a {dev} deficit to the {line} line into the under"
+        "{p} has been running short of this line of late",
+        "{p} keeps falling shy of this number",
+        "the recent nights have {p} below this line",
+        "{p} comes in cold against this number",
+        "{p} has made a habit of missing this line",
+        "lately this number sits out of reach for {p}"
       ],
       "at_line": [
-        "{p} lands right at a {line} line across the last 5",
-        "{p} tracks the {line} number almost exactly",
-        "{p} runs even with a {line} line across the last 5",
-        "the {line} number reads like {p}'s recent pace",
-        "{p}'s last 5 sit level with a {line} line",
-        "{p} settles on the {line} number game after game"
+        "{p} has been living right at this number",
+        "{p} tracks this line almost exactly of late",
+        "this number reads like the recent pace for {p}",
+        "{p} runs level with this line lately",
+        "the recent nights put {p} square on this number",
+        "{p} settles on this line game after game"
       ]
     },
     "matchup": {
@@ -285,6 +331,54 @@
         "{p} normally slots {slot} against a {throws}-hander",
         "{p} takes the {slot} spot most nights and faces a {throws}-hander"
       ]
-    }
+    },
+    "together": [
+      "these rise together when {script}",
+      "these land as one when {script}",
+      "one fate binds these, and it arrives when {script}",
+      "these travel together, most of all when {script}",
+      "when {script}, these all come home",
+      "these share one road, the one where {script}"
+    ]
+  },
+  "scripts": {
+    "wins": [
+      "the {team} win",
+      "the {team} come out on top",
+      "the {team} prevail"
+    ],
+    "high_total": [
+      "the scoring runs high",
+      "the scoreboard keeps turning",
+      "both sides keep scoring"
+    ],
+    "low_total": [
+      "the scoring stays low",
+      "the scoreboard goes quiet",
+      "neither side scores freely"
+    ],
+    "lopsided": [
+      "one side runs away with it",
+      "the game gets out of hand",
+      "it stops being a contest"
+    ],
+    "tight": [
+      "it stays close to the end",
+      "neither side pulls away",
+      "it comes down to the wire"
+    ]
+  },
+  "counts": {
+    "2": "two",
+    "3": "three",
+    "4": "four",
+    "5": "five",
+    "6": "six",
+    "7": "seven",
+    "8": "eight",
+    "9": "nine",
+    "10": "ten",
+    "11": "eleven",
+    "12": "twelve"
   }
 }

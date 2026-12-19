@@ -29,6 +29,7 @@ from sportstradamus.helpers.io import (
     CURRENT_SIM_GAMES_PATH,
     CURRENT_SIM_LEGS_PATH,
     PAIR_MODIFIER_COLS,
+    SCRIPT_COLS,
     SIM_LEG_KEYS,
     _atomic_write_json,
     _atomic_write_parquet,
@@ -49,7 +50,8 @@ from sportstradamus.prediction.stories import STORIES_VERSION
 #   Bats / Opp Hand / Lineup (MLB hitters only — batting side, probable starter's
 #   throwing hand, and whether the batting slot is posted or the usual one)
 # - Correlations: Corr Same, Corr Opp
-# - Narrative: Why (precomputed "the case" string, prediction/stories)
+# - Narrative: Why (precomputed "the case" string, prediction/stories) and SCRIPT_COLS, the
+#   script read the details screen shows beside it
 # - Stat key: Stat (for history lookups; with League, Date and Player, the key of the offer's
 #   leg in current_sim_legs); Model Version (identity of the model that scored the leg)
 # - Distribution: the columns blend.fit_curve.curve draws the offer's fit distribution from:
@@ -100,6 +102,7 @@ _OFFER_KEEP_COLS = [
     "Corr Same",
     "Corr Opp",
     "Why",
+    *SCRIPT_COLS,
     "Stat",
     "Model Version",
     "Dist",
@@ -270,7 +273,9 @@ def write_current_game_stories(stories: pd.DataFrame) -> None:
     staked, ``stories.menu._row``). ``lead_side`` / ``lead_player``
     name the side and player a led story is seeded on (``""`` when unled),
     ``star`` is the story's max player prominence, and ``lead`` flags the one
-    story per platform/game/date the Games and Tonight tabs headline.
+    story per platform/game/date the Games and Tonight tabs headline. The last
+    five columns are the story's script read (``stories.menu._READ_COLS``),
+    blank where its game is not simulated or its presets share one leg.
     ``build_game_stories`` returns a column-stable frame even with no stories, so
     an empty slate still writes a header-only snapshot the dashboard can read.
     """

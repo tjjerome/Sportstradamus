@@ -228,6 +228,7 @@ _OFFER_DEFAULTS = {
     "Pick": False,
     "Market Level": "player",
     "Sim Prob": np.nan,
+    "Script": "",
     **dict.fromkeys(
         [
             "Fit Mean",
@@ -251,7 +252,7 @@ _OFFER_DEFAULTS = {
 # fitted EV, so its readers take their not-priced path, and a story from before the lead
 # flag leads nothing.
 _PARLAY_DEFAULTS = {"EV": np.nan}
-_STORY_DEFAULTS = {"lead": False, "lead_side": "", "ev": np.nan}
+_STORY_DEFAULTS = {"lead": False, "lead_side": "", "ev": np.nan, "sim_joint": np.nan}
 
 
 def _with_defaults(df: pd.DataFrame, defaults: dict) -> pd.DataFrame:
@@ -270,9 +271,9 @@ def load_current_offers() -> pd.DataFrame:
     A column the snapshot predates reads its ``_OFFER_DEFAULTS`` value, so a dashboard
     restarted on the pull that brought it keeps rendering until the next ``prophecize``
     writes the real values: ``Star`` (player prominence) 0.0, the EV stamp's ``Fit Prob``
-    and ``EV`` blank with ``Pick`` False, ``Market Level`` "player", ``Sim Prob`` blank, and
-    the fit distribution's ``Fit Mean``, ``Fit Median``, ``Offer Fit Prob``, pillar shares,
-    ``Sim Mean`` and rebuild columns blank.
+    and ``EV`` blank with ``Pick`` False, ``Market Level`` "player", ``Sim Prob`` blank,
+    ``Script`` "" (no script read), and the fit distribution's ``Fit Mean``, ``Fit Median``,
+    ``Offer Fit Prob``, pillar shares, ``Sim Mean`` and rebuild columns blank.
     """
     offers = _load_current_offers_cached(CURRENT_OFFERS_PATH, _mtime(CURRENT_OFFERS_PATH))
     if offers.empty:
@@ -348,8 +349,10 @@ def load_current_game_stories() -> pd.DataFrame:
     canonical legs. Per row: ``headline``, ``ev`` (the fitted value of a unit staked),
     ``joint_p`` (the fitted joint chance, ``ev`` over the payout), ``model_ev`` (the
     model's claim), ``kelly_stake`` (0.0), ``bet_size``, ``lead`` and ``lead_side``. A
-    snapshot written before a column existed reads ``ev`` blank (not priced) and
-    ``lead``/``lead_side`` as ``False``/``""``. Games uses the script context only.
+    snapshot written before a column existed reads ``ev`` blank (not priced),
+    ``lead``/``lead_side`` as ``False``/``""`` and ``sim_joint`` blank (no script read:
+    ``script``, ``script_joint``, ``script_mark`` and ``script_team`` ride with it). Games
+    uses the script context only.
     """
     return _load_current_game_stories_cached(
         CURRENT_GAME_STORIES_PATH, _mtime(CURRENT_GAME_STORIES_PATH)

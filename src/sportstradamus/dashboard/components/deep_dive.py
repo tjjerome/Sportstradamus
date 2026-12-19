@@ -34,6 +34,7 @@ from sportstradamus.dashboard.components.deep_dive_tabs import (
     render_other_stats_tab,
 )
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
+from sportstradamus.dashboard.components.hero import script_stats
 from sportstradamus.dashboard.data import (
     load_current_game_context,
     load_current_line_movement,
@@ -135,10 +136,27 @@ def _render_header(row: pd.Series) -> None:
 
 
 def _render_case(row: pd.Series) -> None:
-    """The model's case for the pick — the per-offer ``Why`` prose, if present."""
+    """The case for the pick: the per-offer ``Why`` prose, then the figures behind its foresight.
+
+    The prose carries no number, so an offer whose script read names a script shows the
+    simulated chance of its side overall and inside that script.
+    """
     why = row.get("Why")
     if isinstance(why, str) and why.strip():
         st.info(why)
+    script = row.get("Script")
+    if isinstance(script, str) and script:
+        st.markdown(
+            script_stats(
+                "Sim chance",
+                row["Sim Prob"],
+                script,
+                row["Script Team"],
+                row["Script Mark"],
+                row["Script Prob"],
+            ),
+            unsafe_allow_html=True,
+        )
 
 
 def _pct(v) -> str:

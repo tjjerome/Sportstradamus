@@ -20,6 +20,7 @@ from sportstradamus.simulation import (
     roster,
     run,
     sampling,
+    scripts,
     store,
     validate,
 )
@@ -756,3 +757,65 @@ def test_a_summary_row_holds_a_groups_plain_errors_and_the_scorecards_gates():
     assert row["mae_usual"] == pytest.approx(np.abs(mean - result).mean())
     assert row["crps"] == pytest.approx(rows["CRPS"].mean())
     assert row["g1_brier_diff_mean"] < 0
+
+
+def _scripted_game(sims=8_000):
+    """A game whose home back runs more the further his team is ahead, beside a kicker whose
+    night answers to nothing."""
+    rng = np.random.default_rng(3)
+    score = rng.poisson(21.0, (sims, 2))
+    margin = score[:, 1] - score[:, 0]
+    yards = np.round(70 + 3 * margin + rng.normal(0, 8, sims)).clip(0)
+    box = np.stack([yards, rng.poisson(7.0, sims)], axis=1)[:, :, None].astype(np.int16)
+    game = GameDraws(
+        league="NFL",
+        teams=("AWY", "HOM"),
+        players=("Back", "Kicker"),
+        side=np.array([1, 0]),
+        stats=("rushing yards",),
+        box=box,
+        first_box=box // 2,
+        score=score,
+        first_score=score // 2,
+        played=np.ones((sims, 2), bool),
+        tilt=np.zeros((sims, 2)),
+        scoring={},
+    )
+    even = np.full(sims, 1 / sims)
+    return run.Simulated(game, np.zeros(2), score.mean(axis=0), score.mean(axis=0), even, None)
+
+
+def test_a_legs_script_is_the_way_the_game_goes_that_lifts_it_most():
+    read = scripts.game_scripts(_scripted_game())
+    total = read.simulated.draws.score.sum(axis=1)
+
+    assert set(read.masks) == {
+        "away_wins", "home_wins", "high_total", "low_total", "lopsided", "tight"
+    }  # fmt: skip
+    assert not (read.masks["high_total"] & read.masks["low_total"]).any()
+    assert total[read.masks["high_total"]].min() > read.marks["high_total"]
+    assert read.marks["lopsided"] > read.marks["tight"]
+
+    back = {"Player": "Back", "Stat": "rushing yards", "Line": 70.5, "Bet": "Over"}
+    kicker = {"Player": "Kicker", "Stat": "rushing yards", "Line": 6.5, "Bet": "Over"}
+    led = read.read([back])
+    assert (led.script, led.team) == ("wins", "HOM")
+    assert led.script_chance > led.chance + 0.05
+    # The same yards read from the other side are lifted when the other team wins.
+    assert read.read([{**back, "Bet": "Under"}]).team == "AWY"
+    assert read.read([kicker]).script == ""
+    assert read.read([back, kicker]).chance < led.chance
+    assert read.read([{**back, "Player": "Nobody"}]) is None
+
+    board = pd.DataFrame(
+        [
+            {**back, "Market Level": "player"},
+            {**kicker, "Market Level": "player"},
+            {**back, "Market Level": "game"},
+        ]
+    ).assign(League="NFL", Date="2026-12-06", Game="AWY/HOM")
+    reads = scripts.offer_reads({("NFL", "2026-12-06", "AWY/HOM"): read}, board)
+    assert reads["Script"].tolist() == ["wins", "", ""]
+    assert reads["Script Team"].tolist() == ["HOM", "", ""]
+    assert reads["Script Prob"].iloc[0] == pytest.approx(led.script_chance)
+    assert scripts.offer_reads({}, board)["Script"].eq("").all()

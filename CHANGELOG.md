@@ -11,6 +11,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - Nightly game replay grades each pillar with shared Brier and pooled weekly top-decile returns by market.
 - Team, matchup and game lines are four-point diamond stars on the constellation; the Board's phone cards and the offer-detail header show the player's headshot.
 - The Games forecast reads as a scoreboard with a win-chance bar and the Games hero no longer overlaps its glyph on a phone.
+- Stories read the game simulation: the case and the dek say which way the game must go, in at most 25 and 20 words with no figure, and the dashboard shows the chances beside them.
 
 ### Security
 - Dependabot fixes: Pillow 13.0, certifi 2026.10.23, Brotli 1.2.1, urllib3 2.8, setuptools 84.2;

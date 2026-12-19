@@ -47,7 +47,7 @@ from sportstradamus.helpers.io import (
     _atomic_write_parquet,
     read_parquet_safe,
 )
-from sportstradamus.simulation import game_lines, snapshot, store
+from sportstradamus.simulation import game_lines, scripts, snapshot, store
 from sportstradamus.simulation.baseball import live as baseball
 from sportstradamus.simulation.basketball import live as basketball
 from sportstradamus.simulation.failures import guarded
@@ -207,6 +207,24 @@ def games(scored_at: pd.Timestamp) -> pd.DataFrame:
         the run has read no game.
     """
     return snapshot.game_rows(_run(scored_at).games)
+
+
+def board_scripts(scored_at: pd.Timestamp) -> dict[tuple[str, str, str], scripts.GameScripts]:
+    """Each game the run stamped ``scored_at`` has read, as its scripts.
+
+    Args:
+        scored_at: The run's stamp, as ``stamp`` was given it.
+
+    Returns:
+        By league, the date the game's offers carry (as text) and the board's ``Game``, the
+        key ``snapshot.game_rows`` writes.
+    """
+    return {
+        (league, str(date), "/".join(sorted(simulated.draws.teams))): scripts.game_scripts(
+            simulated
+        )
+        for (league, _), (date, simulated) in _run(scored_at).games.items()
+    }
 
 
 def record_scores(scored_at: pd.Timestamp) -> None:

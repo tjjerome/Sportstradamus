@@ -55,6 +55,7 @@ from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.io import (
     GAME_APP_REPLAY_DIR,
     GAME_QUOTES_PATH,
+    SCRIPT_COLS,
     UNDERDOG_CAPTURE_DIR,
     read_history,
     trim_parlay_hist,
@@ -501,12 +502,16 @@ def _publish(
 
     snapshot_offers = attach_lineup_columns(snapshot_offers, stats)
     snapshot_offers = attach_prominence(snapshot_offers)
+    board_scripts = simulation.board_scripts(scored_at)
+    snapshot_offers[SCRIPT_COLS] = simulation.scripts.offer_reads(board_scripts, snapshot_offers)
     snapshot_offers = attach_offer_why(snapshot_offers)
     game_context = build_game_context(snapshot_offers, archive.default_totals)
     parlay_df = attach_parlay_theses(
         parlay_df, snapshot_offers, corr=corr_sink, context=game_context
     )
-    game_stories = build_game_stories(story_sink, snapshot_offers, game_context, corr_sink)
+    game_stories = build_game_stories(
+        story_sink, snapshot_offers, game_context, corr_sink, board_scripts
+    )
     offer_details = _offer_details_frame(snapshot_offers, stats)
 
     # The legs go first, so the board never points at a leg file older than its curves.

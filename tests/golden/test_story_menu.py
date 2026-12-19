@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from itertools import combinations
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -587,7 +588,7 @@ def test_empty_core_guard_blanks_foreign_subject(monkeypatch):
     )
     sctx, _ = _ctx([0.66, 0.64], np.eye(2))
     presets = ({"bet_id": (0,)}, {"bet_id": (1,)})
-    headline, dek = _story_prose(*presets, sctx, {}, {}, {}, set(), "")
+    headline, dek = _story_prose(*presets, sctx, {}, {}, {}, set(), "", None)
     assert headline == ""
     assert dek == ""  # a sub-2-leg core carries no cluster clause and no anchor row facts
     # An unnamed (game-script) subject survives the same disjoint presets.
@@ -596,7 +597,7 @@ def test_empty_core_guard_blanks_foreign_subject(monkeypatch):
         "thesis_variants",
         lambda _legs, _ctxs, lead=None: (["The game tilts over"], 0, {"g": "X/Y"}),
     )
-    headline, _dek = _story_prose(*presets, sctx, {}, {}, {}, set(), "")
+    headline, _dek = _story_prose(*presets, sctx, {}, {}, {}, set(), "", None)
     assert headline == "The game tilts over"
 
 
@@ -636,7 +637,8 @@ def test_dek_is_deterministic_and_reads_core_correlation():
     assert first["dek"].tolist() == second["dek"].tolist()
     dek = first["dek"].iloc[0]
     assert dek
-    assert "0.45" in dek  # the 2-leg core's mean pairwise rho, slot-formatted :.2f
+    # The 2-leg core's mean pairwise rho clears the floor, so the cluster clause speaks.
+    assert any(v in dek for v in why_bank()["dek"]["cluster"])
     # The anchor's form/matchup clauses render only if offer_index keeps the
     # "Avg 5"/"DVPOA" facts — Player0 is the Over lead and the leg with the highest
     # fitted chance, so it is the dek's subject either way.
@@ -680,10 +682,48 @@ def test_led_story_dek_is_about_its_lead():
     assert named[("", "")] == {"Player3"}
     over_dek = stories.set_index("lead_side").loc["Over", "dek"]
     above_for = why_bank()["dek"]["form"]["above_for"]
-    assert any(v.format(p="Player0", dev="2", line="5.5") in over_dek for v in above_for)
+    assert any(v.format(p="Player0") in over_dek for v in above_for)
     # An Under lead running above the line in a matchup that gives the stat gets neither
     # the form nor the matchup clause: the dek keeps the cluster read and names nobody
     # (the per-offer Why keeps both reads, see test_stories).
     under_dek = stories.set_index("lead_side").loc["Under", "dek"]
-    assert "0.40" in under_dek
-    assert not re.findall(r"Player\d", under_dek)
+    assert under_dek in why_bank()["dek"]["cluster"]
+
+
+def test_a_simulated_games_script_binds_the_dek_and_fills_the_rows_read():
+    """A game the run simulated reads each preset's legs off its scripts: the dek says the
+    script that lifts the shared legs in place of the cluster clause, and each row keeps the
+    read for the story card. A game it did not simulate keeps the cluster clause and blanks."""
+    corr = np.eye(2)
+    corr[0, 1] = corr[1, 0] = 0.45
+    sctx, offers = _ctx([0.62, 0.60], corr)
+    read = SimpleNamespace(chance=0.31, script="lopsided", script_chance=0.42, mark=12.0, team="")
+    asked = []
+    scripts = SimpleNamespace(read=lambda legs: asked.append(legs) or read)
+    sims = {(sctx.league, sctx.date, sctx.game): scripts}
+    told = build_game_stories([sctx], offers, _context_frame("AAA/BBB"), None, sims)
+    bank = why_bank()
+    bound = {
+        v.format(script=phrase)
+        for v in bank["dek"]["together"]
+        for phrase in bank["scripts"]["lopsided"]
+    }
+    for dek in told["dek"]:
+        assert any(v in dek for v in bound), dek
+        assert not any(v in dek for v in bank["dek"]["cluster"])
+    assert told[
+        ["sim_joint", "script", "script_joint", "script_mark", "script_team"]
+    ].drop_duplicates().to_dict("records") == [
+        {
+            "sim_joint": 0.31,
+            "script": "lopsided",
+            "script_joint": 0.42,
+            "script_mark": 12.0,
+            "script_team": "",
+        }
+    ]
+    # One read a story, of the legs both presets share: one leg lands together with nothing.
+    assert len(asked) == told["story_id"].nunique()
+    assert all(len(legs) >= 2 and "Player" in leg for legs in asked for leg in legs)
+    untold = build_game_stories([sctx], offers, _context_frame("AAA/BBB"), None, {})
+    assert untold["script"].eq("").all() and untold["sim_joint"].isna().all()

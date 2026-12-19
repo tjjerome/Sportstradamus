@@ -38,6 +38,16 @@ SHAPE_CAPTION = {
     "grind": "low total",
 }
 
+# Interface labels of the game scripts a read can name (``simulation.scripts``), by key. The
+# stories themselves say a script in words alone; a label beside them may carry its figure.
+_SCRIPT_LABELS = {
+    "wins": "{team} wins",
+    "high_total": "total over {mark}",
+    "low_total": "total under {mark}",
+    "lopsided": "margin {mark}+",
+    "tight": "margin within {mark}",
+}
+
 # A story binds picks to each other, so it takes two: below that a missing prophecy is a
 # genuinely thin game rather than a gap in the story engine.
 _STORY_PICKS_MIN = 2
@@ -58,6 +68,15 @@ _ARROW_DOWN = (
 def bet_arrow(bet: str) -> str:
     """Colorblind-safe side cue: shape + color both carry Over/Under."""
     return _ARROW_UP if bet == "Over" else _ARROW_DOWN
+
+
+def script_label(script: str, team: str, mark: float) -> str:
+    """A game script as the stat row names it: ``"BOS wins"``, ``"total over 47.5"``.
+
+    ``script`` is a read's script key, ``team`` the winner of a ``wins`` script and ``mark``
+    the threshold any other is cut at.
+    """
+    return _SCRIPT_LABELS[script].format(team=team, mark=f"{round(mark, 1):g}")
 
 
 def match_label(team: str, opp: str, home: bool) -> str:

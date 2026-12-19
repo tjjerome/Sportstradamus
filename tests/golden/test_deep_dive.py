@@ -179,6 +179,29 @@ def _header(row):  # an AppTest script body: it runs without this module's impor
     _render_header(row)
 
 
+def _case(row):  # an AppTest script body: it runs without this module's imports
+    from sportstradamus.dashboard.components.deep_dive import _render_case
+
+    _render_case(row)
+
+
+def test_the_case_shows_the_figures_its_prose_leaves_out():
+    """The case speaks in words alone, so an offer whose script read names a script shows
+    the simulated chance overall and inside it; one with no script shows the prose alone."""
+    why = "The road ahead leans hard toward the over."
+    read = {"Sim Prob": 0.61, "Script Prob": 0.7, "Script Mark": float("nan"), "Script Team": "NYK"}
+    at = AppTest.from_function(_case, args=(_offer(Why=why, Script="wins", **read),))
+    at.run()
+    assert not at.exception
+    assert at.info[0].value == why
+    [stats] = [m.value for m in at.markdown]
+    assert "Sim chance" in stats and "61%" in stats and "If NYK wins" in stats and "70%" in stats
+
+    at = AppTest.from_function(_case, args=(_offer(Why=why, Script="", **read),))
+    at.run()
+    assert not at.exception and not at.markdown
+
+
 def test_the_header_of_a_player_wears_their_face_and_a_lines_wears_none(monkeypatch):
     player = _offer(
         **{"Fit Prob": 0.6, "EV": 1.1},

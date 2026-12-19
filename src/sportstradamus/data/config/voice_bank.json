@@ -1402,9 +1402,9 @@
         },
         "Under": {
           "production": [
-            "The {g} total says pace. The model says these lines go cold.",
+            "The {g} total says pace. I say these lines go cold.",
             "{g} projects a track meet, and these lines run dry anyway",
-            "A loud {g} number, and the model fades these lines inside it",
+            "A loud {g} number, and I see these lines go cold inside it",
             "The board says shootout. These numbers come up short anyway.",
             "Fast game in {g}, and these lines stall inside it",
             "The {g} pace argues up while these numbers sag",
@@ -1426,11 +1426,11 @@
       "grind": {
         "Over": {
           "production": [
-            "The {g} number runs low. The model reads these lines higher.",
+            "The {g} number runs low. I see these lines climb higher.",
             "{g} projects a rockfight, and these lines climb anyway",
-            "A low {g} total, and the model pushes these numbers up",
+            "A low {g} total, and I see these numbers climb",
             "The board says grind. These numbers break loose anyway.",
-            "Slow game in {g}, and the model keeps these lines up",
+            "Slow game in {g}, and I see these lines pile up",
             "The {g} defense argues down while these numbers keep coming",
             "Two defenses drag {g} into the mud and these lines climb out"
           ]
@@ -1621,8 +1621,8 @@
         },
         "Under": {
           "production": [
-            "The {g} total says pace. The model says these {n} legs go cold.",
-            "{g} projects a track meet. The model fades all {n} legs inside it.",
+            "The {g} total says pace. I say these {n} legs go cold.",
+            "{g} projects a track meet. I see all {n} legs go cold inside it.",
             "The {g} pace runs hot while these {n} legs run dry",
             "A loud {g} number, and {p} goes cold inside it",
             "The board says shootout. These {n} legs come up short anyway.",
@@ -1634,12 +1634,12 @@
       "grind": {
         "Over": {
           "production": [
-            "The {g} number runs low. The model reads these {n} legs higher.",
+            "The {g} number runs low. I see these {n} legs climb higher.",
             "{g} projects a rockfight, and {p} carries {n} legs out of it",
             "A low {g} total, and these {n} legs climb anyway",
             "The board says grind. {p} breaks loose anyway.",
             "The {g} defense runs a low bar and these {n} legs clear it",
-            "Slow game in {g}, and the model keeps these {n} legs up",
+            "Slow game in {g}, and I see these {n} legs pile up",
             "Two defenses drag {g} down and {p} pulls {n} legs through it"
           ]
         }
@@ -2050,12 +2050,12 @@
         },
         "Under": {
           "production": [
-            "The {g} total says shootout, and the model says these numbers go cold",
-            "{g} projects loud, and the model watches the volume fall flat",
+            "The {g} total says shootout, and I say these numbers go cold",
+            "{g} projects loud, and I watch the volume fall flat",
             "The board calls {g} a track meet, and the numbers dry up anyway",
-            "A loud {g} number, and the model sees the stat lines come up short",
-            "The model reads {g} slower than the total, and the volume stalls",
-            "Fireworks live in the {g} price, and the model says they fall flat",
+            "A loud {g} number, and I see the stat lines come up short",
+            "I read {g} slower than the total, and the volume stalls",
+            "Fireworks live in the {g} price, and I say they fall flat",
             "The {g} scoreboard runs hot while these stat lines run dry"
           ]
         },
@@ -2074,11 +2074,11 @@
       "grind": {
         "Over": {
           "production": [
-            "The {g} number runs low, and the model finds volume anyway",
+            "The {g} number runs low, and I find volume anyway",
             "{g} reads like a slugfest, and the touches pile up anyway",
             "A low {g} total hides twelve-play drives, and the snaps pile up inside them",
-            "The trenches decide {g}, and the model likes what they grind out",
-            "The board sees a {g} rockfight, and the model sees the snaps stack up",
+            "The trenches decide {g}, and I like what they grind out",
+            "The board sees a {g} rockfight, and I see the snaps stack up",
             "{g} stays ugly, and ugly football piles up volume anyway",
             "Clock-heavy drives in {g} keep the counting stats climbing"
           ]
@@ -2260,12 +2260,12 @@
         },
         "Under": {
           "production": [
-            "The {g} total runs loud, and the model reads {n} legs cold",
+            "The {g} total runs loud, and I read {n} legs cold",
             "{g} projects a shootout, and {p}'s {n} legs go cold inside it",
             "The board expects points in {g}, and these {n} legs come up short",
             "A loud {g} number, and {n} workloads behind {p} dry up anyway",
             "{p} fronts {n} legs the {g} shootout starves",
-            "The model reads {g} loud and these {n} legs cold",
+            "I read {g} loud and these {n} legs cold",
             "The {g} scoreboard runs hot, and {p}'s {n} legs run dry"
           ]
         }
@@ -2273,11 +2273,11 @@
       "grind": {
         "Over": {
           "production": [
-            "The {g} number runs low, and the model likes {n} legs anyway",
+            "The {g} number runs low, and I like {n} legs anyway",
             "{g} reads like a slugfest, and {p} drags {n} legs through it",
             "Twelve-play drives in {g} feed {n} legs, and {p} finishes them",
             "The trenches decide {g}, and {n} legs grind it out with {p}",
-            "The board sees a {g} rockfight, and the model sees {n} legs pile up",
+            "The board sees a {g} rockfight, and I see {n} legs pile up",
             "{p} carries {n} legs built for an ugly {g} afternoon",
             "Ugly {g} football, and {p} grinds out all {n} legs anyway"
           ]
@@ -2785,7 +2785,7 @@
           "production": [
             "The {g} total says track meet. These names go cold inside it.",
             "The {g} pace runs loud, and these legs dry up anyway",
-            "Open ice in {g}, and the model fades these sheets",
+            "Open ice in {g}, and I see these sheets go cold",
             "The {g} board expects goals. These names come up short on them.",
             "A loud {g} total, and these names fall flat beneath it",
             "The {g} script runs fast. These sheets bog down anyway.",
@@ -3006,7 +3006,7 @@
             "The {g} pace runs loud. These {n} names fall flat inside it.",
             "Goals pour in across {g} ice, and {n} legs never touch them",
             "The {g} track meet runs past {n} legs, {p} first among them",
-            "Open ice in {g}, and the model fades {n} legs",
+            "Open ice in {g}, and I see {n} legs go cold",
             "{n} legs go cold on a loud {g} night, {p} coldest",
             "The {g} board expects volume. {p} drags {n} legs the other way."
           ]
@@ -3502,7 +3502,7 @@
             "Quick innings in {g} starve every line",
             "The pitching smothers {g} from the first inning",
             "Nothing gets barreled in {g} and the hits dry up",
-            "A 1-0 kind of night in {g}, and the bats bog down",
+            "A one-run kind of night in {g}, and the bats bog down",
             "The {g} card reads zeros, and the bats fall flat"
           ]
         },

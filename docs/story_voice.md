@@ -1,7 +1,8 @@
 # Story voice
 
-The authoring contract for `data/config/voice_bank.json`, `data/config/stat_words.json`, and
-the `dek` branches of `data/config/why_bank.json`. Prose lives in those files, never in code
+The authoring contract for `data/config/voice_bank.json`, `data/config/stat_words.json` and
+`data/config/why_bank.json` (the per-offer case `Why` and the story dek). Prose lives in those
+files, never in code
 (`tests/golden/test_bank_coverage.py::test_no_prose_literals_in_stories_source`); the goldens
 in that file enforce everything mechanical below. Register: **live analyst** — the analyst's
 causal spine (environment first, correlation as cause and named effects, confidence stated
@@ -11,6 +12,9 @@ rotation. On top of them: concrete action verbs, booth imagery (the scoreboard, 
 the lamp, the barrel, the crowd noise, never a venue name), and the star as the sentence's
 agent, so every game on a slate reads as its own game rather than one calm sentence with the
 names swapped.
+
+The narrator is a seer of sport who knows the games and what is coming, and nothing of
+machines (rules 11 and 12).
 
 ## Rules
 
@@ -64,6 +68,19 @@ names swapped.
     `production` fallback. Mistakes cells are authored under `even` only, and `shared`
     carries `even` mistakes cells for player, stack, and game-script in both directions, so
     a TOV stack or a mistakes-led game script never inherits production copy.
+11. **The narrator knows no machine.** No template in any bank says *sim*, *sims*,
+    *simulation*, *simulated*, *model* or *models*. What the engine computes, the narrator
+    foresees: "I see", "my read", "most nights I foresee". A `why` or `dek` variant opens
+    lowercase because it may land mid-sentence, so none opens on "I".
+12. **No figure in story text.** No digit in any template: no line, percent, odds, average or
+    correlation. Counting words stay, spelled out: a stack's `{n}` renders from
+    `why_bank.json` `counts` ("four"), a batting slot from `lineup._SLOT_WORDS` ("third").
+    The figures a story leaves out are on the dashboard beside it (§The figures).
+13. **Caps.** `Why` is at most 25 words and the dek at most 20 (`_WHY_MAX_WORDS`,
+    `_DEK_MAX_WORDS` in `stories/why.py`). Each clause carries a rank; whole clauses are kept
+    in rank order while the text fits, a clause's tail (head-to-head, script) drops before
+    the clause does, and nothing is cut mid-clause. `Why` ranks foresight, price, form,
+    matchup, lineup; the dek ranks together (or cluster), form, matchup, lineup.
 
 ## Slots
 
@@ -74,7 +91,28 @@ names swapped.
 | unit | `{team}`, `{grp}` position-group word, `{opp}`, `{g}` | — (unit has no Mixed) |
 | game-script | `{g}` | `{up}` `{down}` |
 
-`{home}` is synthesized from a locative `{g}` (rule 8); never write it yourself.
+`{home}` is synthesized from a locative `{g}` (rule 8); never write it yourself. `{n}` renders
+as a word (rule 12).
+
+`why_bank.json` slots: `{pronoun}` (`why.form`), `{side}` (`why.foresight`, `why.edge`: "over" or
+"under"), `{script}` (`why.foresight_script`, `why.foresight_even`, `dek.together`: a `scripts`
+phrase), `{team}` (`scripts.wins`: the winner's nickname), `{slot}` and `{throws}` (lineup),
+`{p}` (dek).
+
+### Foresight and script clauses (`why_bank.json`)
+
+The game's simulated box scores reach the prose as two reads (`simulation/scripts.py`): how
+often a leg, or a story's legs together, land, and the way the game goes that lifts that
+chance most.
+
+- `why.foresight` branches on the bet side's chance: `strong`, `lean`, `doubt`. Within a hair
+  of even it stays silent unless a script is named, when `why.foresight_even.script` speaks.
+- `why.foresight_script` is the tail naming the script: `for` after `strong` and `lean`,
+  `against` after `doubt` (a dependent clause: "though its best hope comes when {script}").
+- `dek.together` replaces `dek.cluster` when the legs both presets share (two at least) have a
+  script; the script named always lifts them, so the dek still says only what backs the bet.
+- `scripts` holds three phrases a script key (`wins`, `high_total`, `low_total`, `lopsided`,
+  `tight`), each completing "when …".
 
 ### `{up}` / `{down}` clause contract (`stat_words.json`)
 
@@ -151,4 +189,17 @@ trailing newline, never string surgery.
   it stalls"
 - shared / stack / even / Under / mistakes — "The pressure hunts {p} in {g}, and {n} legs go over
   with it" (the flipped bet word is the only one an `Under` mistakes cell may carry)
-- dek — "these {n} legs move together, {rho} average correlation"
+- why — "The over lands far more often than not, most of all when the Yankees win. My read
+  likes the over more than the books do."
+- dek — "these rise together when the scoring runs high"
+
+## The figures
+
+Story text carries none, so the dashboard shows them as stat rows beside the prose
+(`dashboard/components/hero.script_stats`, labels from `narrative.script_label`): under the
+details screen's case, the side's simulated chance and its chance inside its best script
+(`Sim Prob`, `Script`, `Script Prob`, `Script Mark`, `Script Team` on `current_offers`); under
+a story's dek, how often the legs both presets share land together and the same inside their
+script, so the figures are of the legs the dek speaks of
+(`sim_joint`, `script`, `script_joint`, `script_mark`, `script_team` on
+`current_game_stories`). Interface labels are not story text and may carry figures.

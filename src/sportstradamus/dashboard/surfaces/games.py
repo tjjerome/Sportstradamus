@@ -16,7 +16,7 @@ from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.constellation_slate import GameShape
 from sportstradamus.dashboard.components.game_lines import render_game_lines
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
-from sportstradamus.dashboard.components.hero import kicker_stat, page_hero
+from sportstradamus.dashboard.components.hero import kicker_stat, page_hero, script_stats
 from sportstradamus.dashboard.components.slip_builder import render_constellation_builder
 from sportstradamus.dashboard.components.slip_state import (
     _BUILDER,
@@ -211,6 +211,21 @@ def _render_story(stories: pd.DataFrame, platform: str, game: str, date: str) ->
     dek = str(rows.iloc[0]["dek"]) if "dek" in rows.columns and rows.iloc[0]["dek"] else ""
     if dek:
         st.caption(dek)
+    # The read is story-level like the dek: the legs both presets share. A game not
+    # simulated, or a story sharing one leg, has none.
+    read = rows.iloc[0]
+    if pd.notna(read["sim_joint"]):
+        st.markdown(
+            script_stats(
+                "Land together",
+                read["sim_joint"],
+                read["script"],
+                read["script_team"],
+                read["script_mark"],
+                read["script_joint"],
+            ),
+            unsafe_allow_html=True,
+        )
 
 
 def _platform_selector(offers: pd.DataFrame, forecasts: pd.DataFrame) -> str:
