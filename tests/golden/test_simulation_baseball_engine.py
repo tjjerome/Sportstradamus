@@ -260,6 +260,14 @@ def test_a_side_nobody_has_posted_plays_its_bench_and_a_pitcher_nobody_has_seen(
     assert bench.min() >= 3 and bench.mean() > draws.box[:, inputs.bench[0], pl.PA].mean() + 3
     assert games.first_box[:, unknown.bench[0], pl.PA].sum() > 0
     assert draws.box[:, inputs.bench[0], pl.PA].mean() > 0.2
+    # He walks them as the league's starters do, beside what its every pitcher does.
+    rate = LEAGUE.rates["rate"]
+    wild = LEAGUE.rates | {"rate": rate | {"walk_allowed": 2 * rate["walk_allowed"]}}
+    walked = build_inputs(replace(LEAGUE, rates=wild), LAST, (card, home)).matchup
+    home_side, walk = unknown.team == 1, pl.KINDS.index("walk")
+    more = walked[home_side, 0, walk] / unknown.matchup[home_side, 0, walk]
+    assert (more > 1.7).all() and (more < 2.4).all()
+    assert np.array_equal(walked[home_side, 1], unknown.matchup[home_side, 1])
 
 
 def test_a_starter_who_bats_is_one_player_with_his_batting_and_his_pitching():

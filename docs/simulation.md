@@ -173,7 +173,10 @@ strength and the away team as far below. A team's score answers the other team's
 as well as its own, so the edge is not the gap it opens between the two scores. The weekly
 refit therefore runs pilots of the latest lined games at no edge and takes the edge at
 which, read there, they part home and away points as the league's games did
-(`anchor.fit_edge`). The same pilots, read at that edge, give the book weight.
+(`anchor.fit_edge`). The same pilots, read at that edge, give the book weight. The fit reads
+an edge as what parts the sides from where no edge leaves them, which is level in every league
+but baseball: its home side bats in fewer ninths, so an even simulated game has it behind,
+and the gap asked of the fit is the played one less the pilots' own (§13).
 
 ## 5. When a game is simulated
 
@@ -1406,14 +1409,20 @@ the store saw from those bases and outs.
 than two outcomes: the league's rate of each kind between the side he stands on and the arm
 he faces, the park's multiple of it, his own multiple and the pitcher's. Each multiple is his
 count beside what the league gave the same plate appearances (same hands, same parks), pulled
-toward 1 by a fitted prior over a fitted half-life. A starter's rates also move with his time
-through the order, read slot by slot so the top of an order is not mistaken for tiring. The
-bullpen is one pitcher a team: its relievers' rates taken together, and the share of batters
-it throws left-handed to.
+toward 1 by a fitted prior over a fitted half-life. A starter is read off his starts alone,
+beside the league's starters, and a bullpen beside the league's bullpens; the level of each
+kind beside every pitcher then multiplies in. Starters walk 8 % fewer than the league's
+pitchers and are homered off 6 % more, bullpens walk 11 % more and are homered off 8 % less,
+so a pitcher pulled toward every pitcher's rates is pulled the wrong way. A starter's rates
+also move with his time through the order, read slot by slot so the top of an order is not
+mistaken for tiring. The bullpen is one pitcher a team: its relievers' rates taken together,
+and the share of batters it throws left-handed to.
 
 **The starter** leaves before a batter by a table of how far his pitches stand from his own
 usual count, the runs off him so far and whether an inning is about to open. His usual count
-is his starts' of late, pulled toward a first start's. Only a starter's pitching is kept in the
+is his starts' of late, pulled toward a first start's, and in the postseason the share of it
+postseason starters threw (`postseason_leash`: 0.85 to 0.87 in each of three seasons, read off
+every postseason start the store holds). Only a starter's pitching is kept in the
 box: his earned runs are the fitted share of the runs charged to him, his win wants five
 innings and the lead when he left held to the end, and a quality start six innings with three
 earned runs or fewer.
@@ -1424,7 +1433,9 @@ arm it faces, the newest weighing most by a fitted half-life, with the bench in 
 who has left the team or whom the injury report rules out. A lineup's starter is replaced
 before his turn at the rate starters were by inning and margin, and the side's bench bats from
 then on (its `other` row, at a substitute's rates). A starting pitcher no capture names is a
-pitcher nobody has seen.
+pitcher nobody has seen. A batter is priced on the simulated games he starts, so one in under
+5 % of the drawn orders has no price until his side posts its lineup: off a few dozen games a
+price moved by up to 0.33 from one seed to the next, where a regular's moves by 0.006.
 
 **Strength** speeds each of the six kinds by its own load, the log rate a unit of strength
 adds, and reaches the game no other way. The time a plate appearance took is drawn with it, so
@@ -1441,8 +1452,9 @@ postseason. The first inning and the first five innings are kept beside the full
 **The weekly table** (`data/leagues/mlb/sim_tables.json`) reads two years of games: the league
 tables; each park's multiples; the half-life and prior of each rate of a batter, a pitcher, a
 bullpen and a team; the half-lives of a starter's pitches and of a side's orders; and, off
-pilots of the latest 4,860 lined games (two regular seasons), the loads, the home edge and
-the book weight; and off every lined game of the two years, the margin's two numbers. A
+pilots of the latest 4,860 lined games (two regular seasons), the loads, the home edge (from
+an even game's own gap, §4) and the book weight; off every lined game of the two years, the
+margin's two numbers; and the postseason's leash. A
 starter's pitches and a side's orders are tried at half-lives from one game to 25, the rest
 from three to 800. The refusals are the NBA's, with `own_miss` bound at 0.9 of a run.
 
