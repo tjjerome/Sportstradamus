@@ -168,7 +168,8 @@ def price_curves(
         offers["Game Validated"] = False
         offers.loc[games, game_prices.columns] = game_prices
     offers["Pick"] = live_fit.picks(offers)
-    offers.loc[games & ~offers["EV"].gt(1), "Pick"] = False
+    if games.any():
+        offers.loc[games & ~(offers["Game Validated"] & offers["EV"].gt(1)), "Pick"] = False
     records = chain.from_iterable(records_by_platform.values())
     for index, (record, stamp) in enumerate(
         zip(records, offers[fields].to_dict("records"), strict=True)

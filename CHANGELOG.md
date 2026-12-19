@@ -69,6 +69,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
   refused pair prices $0, blocks Lock it in! and crosses its stars.
 
 ### Fixed
+- A game line no fit row covers prices at its app's fair price and reaches the board and the history, so the first lines of a kind can earn the fit that validates them; prophecize logs a level whose scored lines all miss the board.
 - Simulation total alignment damps oscillations around the sportsbook line.
 - NBA simulation follows the opening tip for regulation quarter starts and rebounds only the last free throw of a trip.
 - NFL simulation resolves terminal tries, kickoffs and postseason overtime possessions under the game clock.

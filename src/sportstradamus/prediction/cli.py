@@ -450,6 +450,11 @@ def _build_entries(
         story_sink=stories,
         scored_at=scored_at,
     )
+    lost = {(r["League"], r["Market Level"]) for r in priced} - set(
+        zip(offers["League"], offers["Market Level"], strict=True)
+    )
+    for league, level in sorted(lost):
+        logger.warning(f"{platform} {league} {level} lines scored but none reached the board")
     offers = _name_markets(offers, platform)
     if platform == "Underdog":
         # model_prob pre-multiplied Boost by UNDERDOG_BOOST_BASELINE so that

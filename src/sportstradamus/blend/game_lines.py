@@ -291,9 +291,9 @@ def reprice(
         simulated = simulation.game_draws(scored_at, league, game_id)
         model = state.models.get((league, game_id))
         if simulated is None and model is None:
-            priced.loc[rows.index, "Fit Prob"] = rows["Book Prob"].combine_first(
-                rows["Game Fair Prob"]
-            )
+            priced.loc[rows.index, ["Fit Prob", "Fit Prob Low", "EV"]] = [
+                _fair_price(row, 0.0) for _, row in rows.iterrows()
+            ]
             book = _book_forecast(rows)
             if book is not None:
                 forecast_rows.append(book)
@@ -319,13 +319,29 @@ def reprice(
     return priced
 
 
-def _read_price(row, score: np.ndarray, weights: np.ndarray, eligible: bool) -> tuple:
+def _fair_price(row, push: float) -> tuple[float, float, float]:
+    """``(Fit Prob, Fit Prob Low, EV)`` at the app's own fair price.
+
+    What a selection no validated fit stratum prices is worth with no evidence of an edge, so
+    the board lists it and the history the fit is built from records it. The EV is NaN until
+    the app quotes a cost.
+    """
+    prob = row["Game Fair Prob"]
+    ev = np.nan
+    if np.isfinite(prob) and pd.notna(row["Game Cost"]) and pd.notna(row["Game Return"]):
+        cost, proceeds = Decimal(str(row["Game Cost"])), Decimal(str(row["Game Return"]))
+        ev = float(contract_ev(prob, push, cost, proceeds, row["Game Tie"]))
+    return prob, prob, ev
+
+
+def _read_price(row, score: np.ndarray, weights: np.ndarray, validated: bool) -> tuple:
     prob, push = _chances(row, score, weights)
     values = _values(row, score)
+    if not validated:
+        return (*_fair_price(row, push), weights @ values, even_line(values, weights), push)
     low, ev = np.nan, np.nan
     if (
-        eligible
-        and np.isfinite(prob)
+        np.isfinite(prob)
         and pd.notna(row["Fit Prob Low"])
         and pd.notna(row["Game Cost"])
         and pd.notna(row["Game Return"])

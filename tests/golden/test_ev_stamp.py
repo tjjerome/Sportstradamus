@@ -2,6 +2,7 @@
 the one curve of each player-market that reprices its offers."""
 
 import logging
+from decimal import Decimal
 from types import SimpleNamespace
 
 import numpy as np
@@ -376,7 +377,22 @@ def test_a_slates_picks_are_its_players_with_the_highest_ev_ten_at_most(fit_path
     assert pd.DataFrame(records)["Pick"].dtype == bool
 
 
-def test_game_lines_use_a_single_full_game_and_first_half_distribution(fit_path, monkeypatch):
+_FIT_ROW = dict.fromkeys(live_fit.FIT_COLS, np.nan) | {
+    "league": "NFL",
+    "kind": "underdog_game",
+    "book_class": "A",
+    "w_model": 0.5,
+    "level": "game_full",
+    "cov": [0.04],
+    "game_validated": True,
+}
+
+
+def _priced_game_lines(monkeypatch, fit_rows, selection=None):
+    """A full-game total (or the ``selection`` fields' other line) and a first-half total on
+    Underdog and the full total unquoted on Sleeper, stamped and repriced under a fit table
+    of ``fit_rows``."""
+
     class GameArchive:
         def get_game_rungs(self, *_args, at):
             assert at == SCORED_AT
@@ -396,33 +412,28 @@ def test_game_lines_use_a_single_full_game_and_first_half_distribution(fit_path,
         "stamp",
         lambda offers, *_: pd.DataFrame({"Sim Prob": 0.67, "Sim Mean": 10.4}, index=offers.index),
     )
-    row = dict.fromkeys(live_fit.FIT_COLS, np.nan) | {
-        "league": "NFL",
-        "kind": "underdog_game",
-        "book_class": "A",
-        "w_model": 0.5,
-        "level": "game_full",
-        "cov": [0.04],
-        "game_validated": True,
-    }
-    pd.DataFrame([row, row | {"level": "game_1h"}]).to_parquet(fit_path)
-    total = _record(
-        "BUF", "Over", market="full total over push", line=10.0, boost_over=2.1, boost_under=0
-    ) | {
-        "League": "NFL",
-        "Team": "BUF",
-        "Opponent": "NE",
-        "Market Level": "game",
-        "Commence": "2026-11-21T00:15:00Z",
-        "Game ID": game_id,
-        "Game Market": "total",
-        "Game Window": "full",
-        "Game Outcome": "over",
-        "Game Tie": "push",
-        "Game Fair Prob": 0.5,
-        "Game Cost": "0.5",
-        "Game Return": "1.05",
-    }
+    pd.DataFrame(fit_rows).to_parquet(ev_stamp.LIVE_FIT_PATH)
+    total = (
+        _record(
+            "BUF", "Over", market="full total over push", line=10.0, boost_over=2.1, boost_under=0
+        )
+        | {
+            "League": "NFL",
+            "Team": "BUF",
+            "Opponent": "NE",
+            "Market Level": "game",
+            "Commence": "2026-11-21T00:15:00Z",
+            "Game ID": game_id,
+            "Game Market": "total",
+            "Game Window": "full",
+            "Game Outcome": "over",
+            "Game Tie": "push",
+            "Game Fair Prob": 0.5,
+            "Game Cost": "0.5",
+            "Game Return": "1.05",
+        }
+        | (selection or {})
+    )
     unquoted = total | {"Boost_Over": 0.0, "Game Cost": None, "Game Return": None}
     underdog = [
         total,
@@ -435,6 +446,11 @@ def test_game_lines_use_a_single_full_game_and_first_half_distribution(fit_path,
     stamp_records(sleeper, "Sleeper", SCORED_AT, GameArchive(), stats)
 
     price_curves({"Underdog": underdog, "Sleeper": sleeper}, SCORED_AT)
+    return underdog, sleeper
+
+
+def test_game_lines_use_a_single_full_game_and_first_half_distribution(monkeypatch):
+    underdog, sleeper = _priced_game_lines(monkeypatch, [_FIT_ROW, _FIT_ROW | {"level": "game_1h"}])
     full_row, half_row = underdog
     forecast = game_lines.forecasts(SCORED_AT).iloc[0]
 
@@ -443,10 +459,53 @@ def test_game_lines_use_a_single_full_game_and_first_half_distribution(fit_path,
     assert full_row["Game Model Push Prob"] == pytest.approx(0.5)
     assert full_row["Game Sim Push Prob"] == pytest.approx(0.25)
     assert full_row["Game Validated"]
-    assert full_row["Fit Prob"] == sleeper[0]["Fit Prob"]
+    # Sleeper has no validated stratum of its own: its selection stays at its own fair price.
+    assert sleeper[0]["Fit Prob"] == pytest.approx(0.5)
     assert np.isnan(sleeper[0]["EV"]) and np.isnan(half_row["EV"])
     expected = full_row["Fit Prob"] * (1 - full_row["Push Prob"]) * 2.1 + full_row["Push Prob"]
     assert full_row["EV"] == pytest.approx(expected)
     values, mass = forecast["First Total Values"], forecast["First Total Mass"]
     assert half_row["Fit Prob"] == pytest.approx(mass[values > 4.5].sum())
     assert forecast["First Home Score"] <= forecast["Home Score"]
+
+
+_FIRST_LINES = {
+    "total": {},
+    "spread": {
+        "Market Level": "matchup",
+        "Game Market": "spread",
+        "Game Outcome": "home",
+        "Line": -1.5,
+        "Game Tie": "push",
+    },
+    "moneyline": {
+        "Market Level": "matchup",
+        "Game Market": "moneyline",
+        "Game Outcome": "home",
+        "Line": 0.0,
+        "Game Tie": "loss",
+    },
+}
+
+
+def test_a_line_of_a_kind_no_fit_row_covers_still_prices_at_the_apps_fair_price(
+    monkeypatch, subtests
+):
+    """The first line of a kind meets a fit table of players alone, and a line left without an
+    EV never reaches the board or the history the fit is later built from: add a case here
+    for each kind of line a platform can post."""
+    for name, selection in _FIRST_LINES.items():
+        with subtests.test(kind=name):
+            underdog, _ = _priced_game_lines(
+                monkeypatch, [_FIT_ROW | {"kind": "underdog_over", "level": "player"}], selection
+            )
+            line = underdog[0]
+
+            expected = game_lines.contract_ev(
+                0.5, line["Push Prob"], Decimal("0.5"), Decimal("1.05"), line["Game Tie"]
+            )
+            assert line["Fit Prob"] == pytest.approx(0.5)
+            assert line["Fit Prob Low"] == pytest.approx(0.5)
+            assert line["EV"] == pytest.approx(float(expected))
+            assert not line["Game Validated"]
+            assert not line["Pick"]

@@ -16,7 +16,8 @@ PR workflow, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 6. [Stable Seams](#stable-seams)
 7. [Adding a New League](#adding-a-new-league)
 8. [Adding a New Market](#adding-a-new-market)
-9. [Modifying the Training Pipeline](#modifying-the-training-pipeline)
+9. [Onboarding a New Kind of Line](#onboarding-a-new-kind-of-line)
+10. [Modifying the Training Pipeline](#modifying-the-training-pipeline)
 
 ---
 
@@ -489,6 +490,42 @@ A "market" is a betting category for a single stat in a single league (e.g.
 
 5. Run `sportstradamus meditate --league {LEAGUE} --market {market}` and review the
    new row in `data/training/model_stats.csv` (mirror of the parquet).
+
+---
+
+## Onboarding a New Kind of Line
+
+A kind of line is a market level, window and platform no fit table has seen: Underdog's matchup
+spreads, Sleeper's game totals, an NHL first period. A player market has its own ladder
+(`shipped: "withheld"` above); a kind earns its picks on the live replay:
+
+1. **Listed.** A posted line prices at once at its app's own fair price (`Game Fair Prob`),
+   with no interval, and its EV is that price's return at the app's quote. `Pick` stays off.
+   Evidence gates a line's *claims*, never its presence: a line with no EV never reaches the
+   board or `history.parquet`, so no fit row is ever built for it.
+2. **Recorded.** `prophecize` writes each pre-slate row to history, stamped `Game Published At`.
+3. **Fitted.** The nightly `ev fit` stage adds the kind's row once it holds `MIN_FIT_LEGS`
+   settled legs on `MIN_TRAIN_DATES` dates.
+4. **Validated.** `blend/game_validation.validated_game_prices` reads the live replay's
+   pre-slate board: Brier under 0.25 in the 14-day and 3-month windows, and a positive return
+   from the top three daily edges, no worse than the controls'. The nightly `game app replay`
+   stage writes the same grading by market to `game_app_replay_scorecard.parquet`
+   (Games page, replay panel). Only a validated kind prices its picks off the fit.
+
+To add a kind:
+
+- Stamp its `Market Level` (and `Game Market` / `Game Window` for a game selection) where the
+  scraper builds the offer, and score it in `prediction/scoring.py`.
+- Add a case to `_FIRST_LINES` in `tests/golden/test_ev_stamp.py`: the test prices it against a
+  fit table that has never seen it and asserts a finite EV, `Pick` off.
+- After its first run read the log for `lines scored but none reached the board`
+  (`prediction/cli._build_entries`): that line names a platform, league and level whose scored
+  lines the entry search dropped whole.
+- Let it sit in shadow until step 4 passes; a kind that fails stays a fair-price line. Do not
+  loosen a replay threshold to graduate it.
+
+A `team` line (team totals, team TDs) is archived for training and not scored: it has no
+pricer, so it never reaches the board.
 
 ---
 

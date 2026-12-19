@@ -447,6 +447,29 @@ def test_a_team_line_keeps_its_raw_label_on_the_board_and_in_history(monkeypatch
     }
 
 
+def test_a_level_scored_but_missing_from_the_board_is_named_in_the_log(monkeypatch):
+    """A kind of line the platform scored and the entry search dropped whole is the failure a
+    new market meets first: nothing on the board, so nothing in the history that would price it."""
+    scored = [
+        {"League": "NFL", "Market Level": "player"},
+        {"League": "NFL", "Market Level": "matchup"},
+        {"League": "NFL", "Market Level": "matchup"},
+    ]
+    board = pd.DataFrame({"League": ["NFL"], "Market Level": ["player"], "Boost": [1.0]})
+    monkeypatch.setattr(
+        prediction_cli, "find_correlation", lambda *args, **kwargs: (board, pd.DataFrame())
+    )
+    monkeypatch.setattr(prediction_cli, "_name_markets", lambda offers, platform: offers)
+    log = Mock()
+    monkeypatch.setattr(prediction_cli, "logger", log)
+
+    prediction_cli._build_entries(scored, {}, "Sleeper", "pooled", pd.Timestamp("2026-11-20"))
+
+    log.warning.assert_called_once_with(
+        "Sleeper NFL matchup lines scored but none reached the board"
+    )
+
+
 def test_both_platforms_are_scored_under_the_stamp_their_history_rows_carry(monkeypatch, tmp_path):
     """One stamp per run: a sportsbook quote is aged against the ``Scored At`` its leg is
     stored with, not against a clock read again for each platform."""
