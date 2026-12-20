@@ -35,15 +35,9 @@ _TAIL = 0.001
 _PROJECTION_SIZE = 90
 _LABEL_GAP = 8
 
-_PREDATES = (
-    "This snapshot predates the fit's one curve for each player and market; the next scoring "
-    "run draws it."
-)
-_UNPOSTED = (
-    "The app does not post this side, so the fit gave it no Win %. The Model tab of its posted "
-    "side draws the curve."
-)
-_UNMET = "The model couldn't fit one shared curve across this player's lines for this stat."
+_PREDATES = "No curve yet."
+_UNPOSTED = "Side not posted."
+_UNMET = "No curve for this stat."
 _KEY = (
     ":green[over] / :red[under] mass at this line · app line (dashed white) · "
     ":gray[consensus line (solid)] · projection, the median (white point) · one curve for the "

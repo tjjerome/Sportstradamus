@@ -33,7 +33,7 @@ def render_locked_shelf() -> None:
     bankroll_input()
     slips = load_user_slips()
     if slips.empty:
-        st.caption("Lock in a slip to track it here.")
+        st.caption("No locked slips.")
         return
     offers = load_current_offers()
     for row in slips.sort_values("saved_at", ascending=False).to_dict("records"):
@@ -96,8 +96,6 @@ def _slip_dialog(row: Mapping) -> None:
                 for m, amount in enumerate(tiers)
             )
         )
-    if row.get("payout_approximate"):
-        st.caption("Estimated payout. Verify the tiers in the app.")
 
 
 def _fnum(value) -> float:

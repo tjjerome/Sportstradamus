@@ -129,7 +129,6 @@ def _render_sheet(legs: Sequence[dict], score: SlipScore | None) -> None:
             st.rerun()
     bankroll_input(key="_bankroll_dock")
     if score is None:
-        st.caption("Select at least two legs to price the slip.")
         return
     platform = st.session_state[_PLATFORM]
     valid, reason = validate_parlay_legs(legs, platform=platform)

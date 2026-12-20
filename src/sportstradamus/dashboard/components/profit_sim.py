@@ -307,21 +307,8 @@ def render_entry_results(results: pd.DataFrame) -> None:
     if selected.empty:
         st.caption("No active dates for this source and window.")
         return
-    if source == "Partial history":
-        st.caption(
-            "Reconstruction from retained offers. Entries require identical score times and separate games. Earlier boards are incomplete."
-        )
-    elif source == "Forward paper":
-        st.caption(
-            "Committed paper entries only. Earlier policies used different selection and incomplete Flex pricing and are excluded."
-        )
-    else:
-        st.caption(
-            "Historical replay of saved boards with recorded pair prices. Forward commitments are shown separately."
-        )
     st.caption(
-        f"{selected.day.min()} through {selected.day.max()} · {selected.day.nunique()} active days · "
-        "all sports and both apps · one unit per entry · up to three entries per day without repeating a player stat"
+        f"{selected.day.min()} through {selected.day.max()} · {selected.day.nunique()} active days"
     )
     table = entry_summary(selected).set_index("strategy").rename(index=_STRATEGIES)
     table.index.name = "Strategy"
@@ -352,9 +339,6 @@ def render_entry_results(results: pd.DataFrame) -> None:
         .style.format({names[k]: v for k, v in formats.items()}, na_rep="—"),
         width="stretch",
     )
-    st.caption(
-        "ROI uses graded stakes. Intervals resample whole dates. Counts and profit average the simulated paths. The strongest strategy maximizes expected profit in the searched pool at each refresh."
-    )
     with st.expander("Compare cumulative returns and download daily results"):
         daily = (
             selected.groupby(["day", "strategy"])
@@ -364,9 +348,6 @@ def render_entry_results(results: pd.DataFrame) -> None:
             .rename(columns=_STRATEGIES)
         )
         st.line_chart(daily, y_label="Cumulative profit (units)")
-        st.caption(
-            "Each simulated user samples an available app and size, then chooses uniformly or weights slips by all-hit probability or expected profit. Estimated payouts include modeled Flex tiers where actual quotes were unavailable."
-        )
         st.download_button(
             "Download entry results", selected.to_csv(index=False), "entry_results.csv", "text/csv"
         )

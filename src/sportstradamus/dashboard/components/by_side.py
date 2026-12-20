@@ -11,8 +11,6 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard.components.grid import render_themed_grid
-from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
-from sportstradamus.realized import RECOMMENDED_EDGE_MIN, RECOMMENDED_PAYOUT_MAX
 
 # ``by_split`` split -> control label, also the grid's first-column header. The side split
 # (key "all") is labelled "All": its own name would collide with the Over / Under column.
@@ -85,13 +83,6 @@ def render_by_side(stats: pd.DataFrame) -> None:
             key="receipts_by_side_split",
         )
         or "side"
-    )
-    st.caption(
-        f"Recommended legs only — model edge ≥ {RECOMMENDED_EDGE_MIN:.0%} at the platform "
-        f"payout, payouts capped at {RECOMMENDED_PAYOUT_MAX:g}x — one bet per platform, "
-        "settled only, in the page window. Payout is the platform's real multiplier: Underdog "
-        f"boost × {UNDERDOG_BOOST_BASELINE} baseline, Sleeper decimal; Breakeven% is the hit "
-        f"rate those payouts need. Edge captured: {_EDGE_CAPTURED_HELP}"
     )
 
     headline = stats[stats["split"] == "side"]

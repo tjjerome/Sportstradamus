@@ -43,11 +43,6 @@ def render_game_replay() -> None:
     table[counts] = table[counts].fillna(0).astype(int)
     table["Game Window"] = table["Game Window"].map(WINDOW_LABELS)
     table["Game Market"] = table["Game Market"].str.title()
-    st.caption(
-        "Brier counts each posted side once across both apps. Lower is better. "
-        "The replay pools Underdog and Sleeper prices, keeps the best edge per game, "
-        "window and market, then takes the weekly top 10% and skips nonpositive edges."
-    )
     st.dataframe(
         table,
         hide_index=True,

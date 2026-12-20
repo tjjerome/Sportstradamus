@@ -234,11 +234,6 @@ def test_hero_shows_the_reconciled_recommended_cohort(monkeypatch, tmp_path):
     )
     assert f"{recommended['roi']:+.1%}" in hero
     assert f"All posted sides in the window: {posted['n']:,} legs" in hero
-    assert any(
-        "line moved counts once" in caption.value
-        and f"games from {COUNT_ONCE_FROM:%Y-%m-%d}" in caption.value
-        for caption in at.caption
-    )
 
     rendered = [
         *(m.body for m in at.markdown),

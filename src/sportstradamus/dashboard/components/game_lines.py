@@ -28,10 +28,6 @@ from sportstradamus.helpers.io import SIM_GAME_KEYS
 _FIRST_SEGMENT = {"NHL": "First period", "MLB": "First inning"}
 # A tie chance under this prints as 0 %, so it is left out: a full game seldom ends level.
 _TIE_SHOWN = 0.005
-_SIM_NOTE = (
-    "Over the game's simulated box scores: mean scores, the even-money total and the home "
-    "team's spread at the mean margin."
-)
 
 
 def render_game_lines(
@@ -106,8 +102,6 @@ def _render_simulated(sim: pd.Series, *, fitted: bool = False) -> None:
             card = _window_html(sim, label, segment, quoted)
             if card:
                 st.markdown(card, unsafe_allow_html=True)
-        if not fitted:
-            st.caption(_SIM_NOTE)
 
 
 def _side_html(code: str, score, *, align: str) -> str:

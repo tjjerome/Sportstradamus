@@ -163,10 +163,7 @@ def test_a_simulated_game_shows_its_simulated_lines_in_place_of_the_scar():
         for read in reads:
             at_ = text.index(read, at_)
     assert "Books:" not in first.value
-    assert [c.value for c in at.caption] == [
-        "Over the game's simulated box scores: mean scores, the even-money total and the home "
-        "team's spread at the mean margin."
-    ]
+    assert not at.caption
     assert not at.button
 
 

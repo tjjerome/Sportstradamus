@@ -145,14 +145,10 @@ def render_comps_tab(detail: pd.Series | None, row: pd.Series) -> None:
     comps = _decode(detail, "comps_vs_opp")
     opp = row.get("Opponent", "")
     if not comps:
-        st.caption(f"No comparable player has faced {opp} in the last 300 days.")
+        st.caption(f"No comps vs {opp}.")
         return
     # comps_vs_opponent already returns closest-comp-first (KNN order); preserve it.
     span = float(max(abs(c["pct_diff"]) for c in comps))
-    st.caption(
-        f"KNN comps who faced {opp} in the last 300 days — their average then, "
-        "against their own 300-day norm."
-    )
     st.markdown(_comps_table_html(comps, f"Avg vs {opp}", span), unsafe_allow_html=True)
 
 
@@ -193,12 +189,11 @@ def render_other_stats_tab(detail: pd.Series | None, row: pd.Series) -> None:
     volume = volume if isinstance(volume, dict) else None
     others = _decode(detail, "other_stats")
     if not volume and not others:
-        st.caption("No prerendered supporting-stat detail — re-run `prophecize` to refresh.")
+        st.caption("No supporting stats.")
         return
     tips = load_stat_tooltips().get(row.get("League", ""), {})
     for entry in ([volume] if volume else []) + list(others):
         _render_stat_row(entry, tips.get(entry["stat"]))
-    st.caption("Gauge: percentile among same-position slate players, low → high.")
 
 
 def _ranked_partners(
@@ -300,7 +295,7 @@ def render_history_tab(row: pd.Series) -> None:
     if not display_df.empty:
         st.altair_chart(history_chart(display_df, line), width="stretch")
     elif hist_df.empty:
-        st.caption("No history available for this player/stat.")
+        st.caption("No history.")
 
 
 def render_corr_tab(row: pd.Series, filtered: pd.DataFrame) -> None:
@@ -321,4 +316,4 @@ def render_corr_tab(row: pd.Series, filtered: pd.DataFrame) -> None:
     _render_corr_cards(same, f"Same team — {row['Team']}", filtered, "corr_same")
     _render_corr_cards(opp, f"Opponent — {row['Opponent']}", filtered, "corr_opp")
     if not same and not opp:
-        st.caption("No correlated pair with this offer has an EV.")
+        st.caption("No priced pairs.")

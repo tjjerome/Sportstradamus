@@ -645,7 +645,6 @@ def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
     [read] = [m.value for m in at.markdown if "Land together" in m.value]
     assert "31%" in read and "If margin within 4" in read and "42%" in read
     assert at.selectbox(key="cascade_story").options == [row["headline"]]
-    assert any("2 legs · EV 0.91" in c.value for c in at.caption)
     assert not at.session_state["slip_legs"]
     next(b for b in at.button if b.label == "Load into constellation").click().run()
     assert not at.exception

@@ -98,11 +98,6 @@ window = (
 df_windowed = window_offers(df, window, datetime.now(UTC))
 recommended = df_windowed[df_windowed["Recommended"]]
 render_receipts_hero(realized.cohort_summary(recommended), realized.cohort_summary(df_windowed))
-st.caption(
-    "A prop whose line moved counts once, at the lines still posted when it was last "
-    f"scored, for games from {realized.COUNT_ONCE_FROM:%Y-%m-%d}; earlier games count "
-    "every line posted."
-)
 
 wm = realized.worst_month(recommended)
 daily_profit = recommended.groupby("_date").agg(Profit=("Unit", "sum")).reset_index()
@@ -148,7 +143,7 @@ render_by_side(realized.by_split(recommended))
 st.subheader("Your slips")
 user_slips = load_user_slips()
 if user_slips.empty:
-    st.caption("Lock in a slip on the Build or Board surface to track it here.")
+    st.caption("No locked slips.")
 else:
     has_status = "status" in user_slips.columns
     pending_n = int((user_slips["status"] == "pending").sum()) if has_status else len(user_slips)
@@ -157,11 +152,9 @@ else:
     )
     if not graded.empty:
         wins = int((graded["status"] == "won").sum())
-        st.caption(
-            f"{len(graded)} graded · {wins} won · {pending_n} pending — your record vs the model's."
-        )
+        st.caption(f"{len(graded)} graded · {wins} won · {pending_n} pending")
     else:
-        st.caption(f"{pending_n} pending — graded nightly by `reflect`.")
+        st.caption(f"{pending_n} pending")
     tickets = build_tickets(user_slips.sort_values("saved_at", ascending=False))
     render_tickets(tickets)
 
@@ -178,7 +171,7 @@ with cal_col:
     # A snapshot written before the cohort split has no Cohort column; the next nightly
     # reflect rewrites it.
     if cal_summary.empty or "Cohort" not in cal_summary.columns:
-        st.info("No calibration data yet. Populates after `reflect` runs against resolved history.")
+        st.info("No calibration yet.")
     else:
         st.plotly_chart(reliability_diagram(cal_summary), width="stretch")
         posted_cal = cal_summary.loc[cal_summary["Cohort"] == "posted"]
@@ -209,19 +202,10 @@ with cal_col:
             "Recommended ROI",
             f"{(rec_cal['N'] * rec_cal['ROI']).sum() / rec_n:+.1%}" if rec_n else "—",
         )
-        st.caption(
-            "On the diagonal = honest probabilities. On posted legs the model is calibrated "
-            "bucket by bucket; on the recommended tail it is not — the hero sets its read "
-            "against its hit rate. The panel reads the nightly snapshot of every resolved "
-            "leg, so the sidebar and window do not narrow it."
-        )
 
 st.subheader("Closing Line Value")
 if clv_summary["n"] == 0:
-    st.info(
-        "No legs with closing-line data yet. CLV populates after `reflect` "
-        "runs against archives that contain post-lock odds."
-    )
+    st.info("No closing lines yet.")
 else:
     c1, c2, c3, c4 = st.columns(4)
     c1.metric(
@@ -235,16 +219,9 @@ else:
         f"{clv_summary['model_clv_mean']:+.3f}" if pd.notna(clv_summary["model_clv_mean"]) else "—",
     )
     c4.metric("Beat-close rate", f"{clv_summary['frac_beat_close']:.1%}")
-    st.caption(
-        "Model CLV compares the model's win probability to the closing probability at "
-        "lock; Market CLV does the same for the market's own price."
-    )
 
     segments = clv_summary["segments"]
     if not segments.empty:
-        st.caption(
-            f"Segments with at least {clv.CLV_SEGMENT_MIN_N} legs, sorted by mean Market CLV."
-        )
         st.dataframe(
             segments.style.format({"market_clv": "{:+.3f}"}),
             width="stretch",
@@ -252,10 +229,6 @@ else:
         )
 
 st.subheader("Single-leg strategy benchmark")
-st.caption(
-    "Legacy model and market EV filters, sampled by Kelly score. ROI here measures change "
-    "in starting bankroll. This benchmark grades individual legs."
-)
 render_profit_sim_summary(load_profit_sim_summary())
 with st.expander("Customize the single-leg backtest"):
     render_profit_sim(history)

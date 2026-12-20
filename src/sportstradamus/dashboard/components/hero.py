@@ -33,7 +33,7 @@ def desk_only_notice() -> None:
     this).
     """
     if is_mobile():
-        st.caption("Best at a desk — this page keeps its desktop layout.")
+        st.caption("Best on desktop.")
 
 
 def kicker_stat(label: str, value: str, *, title: str = "", mono: bool = True) -> str:

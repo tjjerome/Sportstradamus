@@ -17,7 +17,6 @@ import pandas as pd
 
 from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.narrative import (
-    SHAPE_CAPTION,
     SHAPE_DISPLAY,
     SHAPE_HELP,
     bet_arrow,
@@ -240,10 +239,8 @@ def test_match_label_marks_home_and_away():
 
 def test_shape_display_renames_the_even_sentinel_to_clouded():
     assert SHAPE_DISPLAY["even"] == "Clouded"
-    assert SHAPE_CAPTION["even"] == "unquoted"
     # Tonight's legend takes its column count and left-to-right order from these keys.
     assert list(SHAPE_DISPLAY) == ["shootout", "blowout", "coinflip", "even", "grind"]
-    assert list(SHAPE_CAPTION) == list(SHAPE_DISPLAY)
     assert "clouded (no moneyline quoted yet)" in SHAPE_HELP
 
 

@@ -30,13 +30,6 @@ SHAPE_DISPLAY = {
     "even": "Clouded",
     "grind": "Grind",
 }
-SHAPE_CAPTION = {
-    "shootout": "fast total",
-    "blowout": "lopsided",
-    "coinflip": "close ML",
-    "even": "unquoted",
-    "grind": "low total",
-}
 
 # Interface labels of the game scripts a read can name (``simulation.scripts``), by key. The
 # stories themselves say a script in words alone; a label beside them may carry its figure.

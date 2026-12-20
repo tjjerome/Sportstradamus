@@ -169,11 +169,8 @@ def render_constellation_builder(
     valid, reason = validate_parlay_legs(legs, platform=platform)
     notes = st.container()
     if len(legs) < 2:
-        notes.caption(
-            (reason or "Tap a star to add another leg.")
-            if legs
-            else "Tap a star to start a slip from this game."
-        )
+        if reason:
+            notes.caption(reason)
         render_astrolabe({"legs": len(legs)}, key=f"{key_prefix}_astrolabe")
     else:
         if not valid:
@@ -222,7 +219,6 @@ def render_simple_builder(
         return
     _render_leg_list(key_prefix)
     if len(legs) < 2:
-        st.caption("Select at least two legs to price the slip.")
         return
     platform = st.session_state[_PLATFORM]
     valid, reason = validate_parlay_legs(legs, platform=platform)

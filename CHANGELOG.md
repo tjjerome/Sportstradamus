@@ -21,6 +21,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
   first release that allows Pillow 13.
 
 ### Changed
+- The dashboard drops its explanatory notes and hints on Games, Tonight, the Board, the slip, offer details and Receipts; empty states say only what is missing.
 - `prophecize` about half as long, same board: team lines read once a run, the offer
   details, theses and stories built off one index a board, cached name and price inversions,
   Underdog's scrape beside Sleeper's scoring.

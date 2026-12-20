@@ -18,7 +18,6 @@ from sportstradamus.dashboard.components.game_lines import render_game_lines
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
 from sportstradamus.dashboard.components.hero import kicker_stat, page_hero, script_stats
 from sportstradamus.dashboard.components.slip_builder import render_constellation_builder
-from sportstradamus.dashboard.components.slip_readout import ev_text
 from sportstradamus.dashboard.components.slip_state import (
     _BUILDER,
     _EDIT_ID,
@@ -50,7 +49,6 @@ from sportstradamus.dashboard.narrative import (
     game_headline,
     home_away,
 )
-from sportstradamus.dashboard.slip_engine import play_type_for
 from sportstradamus.dashboard.theme import GOLD, GRAY, SEQUENTIAL_COLORS, team_name
 from sportstradamus.prediction.payouts import POWER_MAX_SIZE
 
@@ -237,7 +235,6 @@ def _render_story(
         key="cascade_objective",
     )
     preset = rows.loc[rows["objective"] == objective].iloc[0]
-    st.caption(f"{int(preset['bet_size'])} legs · {ev_text(preset['ev'], preset['model_ev'])}")
     # Loading replaces the slip; choosing a script alone leaves it untouched.
     if st.button("Load into constellation", key="cascade_load", type="primary"):
         load_story(preset["legs"], platform, offers)
@@ -275,7 +272,7 @@ def _game_select(games: dict[str, dict], legs: list[dict]) -> tuple[str, str]:
     slip_game = legs[0]["game"] if legs else ""
     if not games:
         if not slip_game:
-            st.info("No priced games on this platform right now.")
+            st.info("No priced games.")
         return slip_game, (str(legs[0]["date"]) if legs else "")
     if slip_game:
         _select_slip_label(games, legs[0])
@@ -338,11 +335,6 @@ def _render_tuning_cockpit(shapes: dict[str, GameShape], focus_game: str) -> Non
             ]
         )
         st.dataframe(table, hide_index=True, width="stretch")
-        st.caption(
-            "Thresholds live in `data/config/constellation_shapes.json` → `tuning`. "
-            "Edit and rerun — the catalog reloads on file change, no restart. "
-            "`variety_lambda` is the knob for a night that comes up all one class."
-        )
 
 
 meta = load_current_meta()
@@ -362,7 +354,7 @@ parlays = load_current_parlays()
 legs = st.session_state[_LEGS]
 shapes: dict[str, GameShape] = {}
 if offers.empty and forecasts.empty:
-    st.info("No current predictions. Run `sportstradamus prophecize` to generate offers.")
+    st.info("No offers yet.")
     focus_game = ""
 else:
     st.session_state[_BUILDER] = "constellation"
@@ -410,14 +402,11 @@ else:
 
 st.divider()
 if focus_game and group.empty:
-    st.caption("No offers for this game yet.")
+    st.caption("No offers yet.")
     st.stop()
 if focus_game:
     # The constellation and its wider lens must stay on the selected slate.
     offers = offers[offers["Date"].astype(str).eq(focus_date)]
-    st.caption(
-        f"Star EV uses {size}-pick {play_type_for(platform, size)}. The slip prices its actual size."
-    )
     if st.toggle("Hide locked player stats", value=True, key="games_hide_locked"):
         offers = unlocked(offers, load_user_slips(), st.session_state[_EDIT_ID])
     _render_lens_toggles()

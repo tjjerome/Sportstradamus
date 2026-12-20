@@ -72,7 +72,7 @@ def render_movement_tab(movement: pd.Series | None, row: pd.Series) -> None:
     summary but no chart.
     """
     if movement is None or not isinstance(movement["changes"], str):
-        st.caption("No line history is recorded for this offer yet.")
+        st.caption("No line history yet.")
         return
     summary = movement_summary(
         json.loads(movement["fair_series"]),
@@ -88,10 +88,7 @@ def render_movement_tab(movement: pd.Series | None, row: pd.Series) -> None:
     )
     changes = json.loads(movement["changes"])
     if len(changes) == 1:
-        st.caption("Only one poll so far, so there is no movement to chart yet.")
+        st.caption("No movement yet.")
         return
     st.altair_chart(movement_chart(changes, row["Line"], row["Bet"]), width="stretch")
-    st.caption(
-        "Fair line (step with dots): where the app's price would be even money · "
-        ":gray[the app's posted line (plain gray step)] · this offer's line (dashed white)"
-    )
+    st.caption("Fair line (dots) · :gray[app line] · this line (dashed)")

@@ -16,7 +16,6 @@ from sportstradamus import realized
 from sportstradamus.analysis import TIMEFRAMES
 from sportstradamus.dashboard.assets import ambient_css
 from sportstradamus.dashboard.theme import BORDER, GOLD, GRAY
-from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 
 # Nebula wash (DESIGN.md §3): blue radial stop + gold held at 7% opacity, both well under
 # the hero-card 12% gold ceiling — literal values ported from the mockup's own .hero
@@ -134,9 +133,4 @@ def render_receipts_hero(recommended: dict[str, float], posted: dict[str, float]
         f"{_MONO.format(ctx['n'])} legs · hit {_MONO.format(ctx['hit_rate'])} · breakeven "
         f"{_MONO.format(ctx['breakeven_rate'])} · ROI {_MONO.format(ctx['roi'])}</div></div>",
         unsafe_allow_html=True,
-    )
-    st.caption(
-        "Each leg is graded at the platform's posted payout (Underdog boost × "
-        f"{UNDERDOG_BOOST_BASELINE} per pick, Sleeper's posted multiplier): posted sides "
-        "only, one bet per platform, pushes excluded."
     )

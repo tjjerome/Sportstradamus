@@ -156,7 +156,6 @@ def render_entry_quote(legs: Sequence[Mapping], platform: str, *, key: str) -> N
     ):
         return
     if not _current(legs, platform):
-        st.caption("Only current, unlocked selections can take an in-app quote.")
         return
     signature = _signature(legs, platform)
     edit_key = f"{key}_tiers_{sha256(repr(signature).encode()).hexdigest()[:12]}"
@@ -176,11 +175,9 @@ def _tier_form(n: int, platform: str, edit_key: str) -> tuple[float, ...] | None
         labels.append("One miss")
         if n == UNDERDOG_FLEX_CAP or platform == "Sleeper":
             labels.append("Two misses")
-    with st.expander("Enter in-app payout"):
-        st.caption("Enter the final payout multiples, including the stake and all adjustments.")
-        with st.form(edit_key):
-            fields = [st.text_input(label) for label in labels]
-            submitted = st.form_submit_button("Use payout")
+    with st.expander("Enter in-app payout"), st.form(edit_key):
+        fields = [st.text_input(label) for label in labels]
+        submitted = st.form_submit_button("Use payout")
     if not submitted:
         return None
     try:

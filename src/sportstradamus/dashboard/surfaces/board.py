@@ -31,7 +31,7 @@ from sportstradamus.dashboard.lenses import LENSES, price_board, unlocked
 from sportstradamus.dashboard.slip_engine import play_type_for
 from sportstradamus.dashboard.viewport import is_mobile
 from sportstradamus.helpers import market_display_name
-from sportstradamus.prediction.payouts import POWER_MAX_SIZE, UNDERDOG_FLEX_CAP
+from sportstradamus.prediction.payouts import UNDERDOG_FLEX_CAP
 from sportstradamus.prediction.team_legs import is_line
 
 meta = load_current_meta()
@@ -43,10 +43,7 @@ snapshot = load_current_offers()
 offers = sport_filtered(snapshot)
 
 if offers.empty:
-    st.info(
-        "No current predictions found. Run `sportstradamus prophecize` to "
-        "generate `current_offers.parquet`."
-    )
+    st.info("No offers yet.")
     st.stop()
 
 MAIN_COLS = [
@@ -95,21 +92,9 @@ st.session_state.entry_size = size
 lens = lens_col.selectbox("Lens", list(LENSES), index=list(LENSES).index("All"), key="board_lens")
 player_query = player_col.text_input("Player search", placeholder="e.g. Jokic")
 offers = price_board(offers.loc[offers["Platform"].eq(platform)], size)
-if platform == "Sleeper" and size == POWER_MAX_SIZE:
-    st.caption("Four-pick Max requires an in-app payout. Enter it on the slip to calculate EV.")
-elif size > POWER_MAX_SIZE:
-    st.caption(
-        "Flex EV estimates one leg’s contribution alongside independent break-even picks. Check the complete slip and the app’s payout tiers."
-    )
-else:
-    st.caption(
-        "Player EV above 1.000 clears this pick’s share of the payout. Pairing rules can change the slip’s return."
-    )
 
 if other_platform:
-    st.info(
-        f"Your slip uses {st.session_state[_PLATFORM]}. Clear it before adding {platform} legs."
-    )
+    st.info(f"Slip is on {st.session_state[_PLATFORM]}. Clear it to add {platform} legs.")
 filter_host = st.expander("Filters")
 with filter_host:
     level_col, side_col, lock_col = st.columns(3)
@@ -176,7 +161,6 @@ filtered = columns.add_consensus_edge(filtered)
 range_cols = [c for c in RANGE_COLS if c in filtered.columns]
 if range_cols:
     with filter_host:
-        st.caption("Numeric range filters")
         rcols = st.columns(len(range_cols))
         for slot, col in zip(rcols, range_cols, strict=False):
             series = pd.to_numeric(filtered[col], errors="coerce").dropna()
@@ -197,7 +181,6 @@ if range_cols:
 filtered = filtered.sort_values(["EV", "Model EV"], ascending=False, na_position="last")
 
 filtered = filtered.reset_index(drop=True)
-st.caption(f"Showing **{len(filtered):,}** of {len(offers):,} offers")
 
 init_detail_state()
 
@@ -293,8 +276,6 @@ elif not mobile:
 if st.session_state.detail_stack and st.session_state.detail_stack[-1] in filtered.index:
     row_idx = st.session_state.detail_stack[-1]
     show_detail(filtered.loc[row_idx], filtered)
-else:
-    st.caption("Click a row to see charts and correlated bets.")
 
 if not mobile:
     # Mobile adds legs straight from each card; this selected-row path is grid-only.
@@ -310,10 +291,6 @@ if not mobile:
             if st.button(f"Add {leg_text} to slip", key="board_add_slip", disabled=other_platform):
                 add_to_simple_slip(full.to_dict())
                 st.rerun()
-        else:
-            st.caption("Select an Underdog or Sleeper row to add it to a slip.")
-    else:
-        st.caption("Select a row above, then add it to your slip.")
 render_simple_builder(filtered, load_game_ctxs(), load_pair_modifiers())
 
 with st.expander("Snapshot info"):
