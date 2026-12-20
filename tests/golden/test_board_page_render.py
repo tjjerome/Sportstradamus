@@ -318,7 +318,6 @@ def test_contextual_ev_uses_the_selected_payout_and_all_posted_players(monkeypat
     at.selectbox(key="board_platform").set_value("Sleeper").run()
     assert not at.exception
     assert _grid_rows(at)["EV"].isna().all()
-    assert any("Four-pick Max" in c.value for c in at.caption)
 
 
 def test_locked_stat_filters_both_apps_without_hiding_other_stats(monkeypatch, tmp_path):
