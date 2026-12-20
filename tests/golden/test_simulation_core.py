@@ -806,6 +806,10 @@ def test_a_legs_script_is_the_way_the_game_goes_that_lifts_it_most():
     assert read.read([kicker]).script == ""
     assert read.read([back, kicker]).chance < led.chance
     assert read.read([{**back, "Player": "Nobody"}]) is None
+    # Each script names the legs it lifts read alone: never the kicker, nor a leg it can't read.
+    lifted = read.lifted([kicker, back, {**back, "Bet": "Under"}, {**back, "Player": "Nobody"}])
+    assert lifted["home_wins"][0] == 1 and lifted["away_wins"][0] == 2
+    assert all(0 not in at and 3 not in at for at in lifted.values())
 
     board = pd.DataFrame(
         [

@@ -14,6 +14,11 @@ times the payout):
   highest ``ev``; a tie goes to the larger. A cluster with no valid larger subset
   repeats the Builder.
 
+A simulated game adds a story for each of its scripts (``simulation.scripts``): the legs
+that one way the game can go lifts, grouped where the table's correlations may not yet
+group them and priced on the same copula, so the simulation picks the legs and never the
+price.
+
 The picks rank rather than clear a bar, so every cluster with a valid parlay is a
 story whatever its value, and the menu orders its stories by the Builder's
 ``ev``. Each row also prices the same entry on the model's claimed chances
@@ -66,6 +71,9 @@ _CLUSTER_RHO_FLOOR: float = 0.05
 _MAX_CLUSTER_LEGS: int = 8
 # Owner-locked menu cap: at most five stories per (platform, game).
 _MAX_STORIES: int = 5
+# A script's story holds its five most lifted legs: enough for a Power Builder and a Flex Moon,
+# priced in about a tenth of a second where an eight-leg cluster takes most of one.
+_SCRIPT_LEGS: int = 5
 
 # What a story keeps of its script read (``simulation.scripts.ScriptRead``), for the story
 # card to show beside the dek: how often the legs both presets share all land together, the
@@ -116,7 +124,8 @@ def build_game_stories(
     ``Commence`` on any context of the game, since Sleeper rows carry none.
     ``sims`` is each simulated game's scripts by league, date and ``Game``
     (``simulation.board_scripts``): a story of a game it holds reads its dek's
-    binding script and its ``_READ_COLS`` off it; without it, or for a game it
+    binding script and its ``_READ_COLS`` off it, and gains a story per script that lifts
+    its legs (``_script_stories``); without it, or for a game it
     lacks, the dek falls to the cluster clause and the columns stay blank.
     """
     ctxs = ctxs_from_frame(context, corr)
@@ -163,6 +172,11 @@ def _stories_for_game(
         )
         if priced is not None:
             scored.append((*priced, side, lead))
+    if scripts is not None:
+        scored.extend(
+            (*priced, "", "")
+            for priced in _script_stories(scripts, scored, order, sctx, stat_by_label, require_both)
+        )
     # Led stories first, then each group by the Builder's fitted value.
     scored.sort(key=lambda s: (s[3] == "", -s[1]["ev"], -max(ev[i] for i in s[0]), s[1]["bet_id"]))
     rows: list[dict] = []
@@ -248,6 +262,46 @@ def _cluster_legs(
         if len(cluster) >= 2:
             clusters.append((sorted(cluster), "", ""))
     return clusters
+
+
+def _script_stories(
+    scripts: GameScripts,
+    scored: Sequence[tuple],
+    order: Sequence[int],
+    sctx: GameScoringContext,
+    stat_by_label: dict,
+    require_both: bool,
+) -> list[tuple[list[int], dict, dict]]:
+    """A story for each way the game can go: the legs one of its scripts lifts, priced.
+
+    The table's correlations group legs the pairs on record tie together; a script groups
+    the legs that rise together when, say, one team runs away with it, which the table may
+    not yet know. Each script's legs join most lifted first, one per subject, up to
+    ``_SCRIPT_LEGS``, and price on the same copula as every story. A script whose presets
+    repeat one already on the menu adds nothing, and none is priced once the menu is full.
+    """
+    offered = {sub["bet_id"] for story in scored for sub in story[1:3]}
+    stories = []
+    for positions in scripts.lifted([sctx.bet_df[i] for i in order]).values():
+        if len(scored) + len(stories) >= _MAX_STORIES:
+            break
+        cluster: list[int] = []
+        for i in (order[at] for at in positions):
+            if len(cluster) == _SCRIPT_LEGS:
+                break
+            if not any(team_legs.same_subject(sctx.bet_df[i], sctx.bet_df[m]) for m in cluster):
+                cluster.append(i)
+        if len(cluster) < _MIN_TOGETHER:
+            continue
+        # Sorted as every cluster is, so the same legs make the same preset.
+        priced = _price_cluster(
+            sorted(cluster), None, order, sctx, stat_by_label, require_both=require_both
+        )
+        if priced is None or {priced[1]["bet_id"], priced[2]["bet_id"]} & offered:
+            continue
+        offered |= {priced[1]["bet_id"], priced[2]["bet_id"]}
+        stories.append(priced)
+    return stories
 
 
 def _lead_partner(

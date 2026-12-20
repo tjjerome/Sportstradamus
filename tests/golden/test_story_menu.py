@@ -699,7 +699,7 @@ def test_a_simulated_games_script_binds_the_dek_and_fills_the_rows_read():
     sctx, offers = _ctx([0.62, 0.60], corr)
     read = SimpleNamespace(chance=0.31, script="lopsided", script_chance=0.42, mark=12.0, team="")
     asked = []
-    scripts = SimpleNamespace(read=lambda legs: asked.append(legs) or read)
+    scripts = SimpleNamespace(read=lambda legs: asked.append(legs) or read, lifted=lambda legs: {})
     sims = {(sctx.league, sctx.date, sctx.game): scripts}
     told = build_game_stories([sctx], offers, _context_frame("AAA/BBB"), None, sims)
     bank = why_bank()
@@ -727,3 +727,25 @@ def test_a_simulated_games_script_binds_the_dek_and_fills_the_rows_read():
     assert all(len(legs) >= 2 and "Player" in leg for legs in asked for leg in legs)
     untold = build_game_stories([sctx], offers, _context_frame("AAA/BBB"), None, {})
     assert untold["script"].eq("").all() and untold["sim_joint"].isna().all()
+
+
+def test_a_script_groups_legs_the_table_leaves_apart_into_a_priced_story():
+    """Legs the table ties to nothing form no story; a script that lifts two of them makes
+    one, priced on the copula like any other. A second script naming the same legs adds no
+    second story."""
+    sctx, offers = _ctx([0.62, 0.61, 0.60, 0.59], np.eye(4), evs=[0.94, 0.93, 0.92, 0.91])
+    assert build_game_stories([sctx], offers, pd.DataFrame(), None).empty
+
+    def lifted(legs):
+        both = [at for at, leg in enumerate(legs) if leg["Player"] in ("Player1", "Player3")]
+        return {"high_total": both, "away_wins": both[::-1], "tight": both[:1]}
+
+    read = SimpleNamespace(chance=0.4, script="high_total", script_chance=0.5, mark=220.0, team="")
+    scripts = SimpleNamespace(read=lambda legs: read, lifted=lifted)
+    told = build_game_stories(
+        [sctx], offers, pd.DataFrame(), None, {(sctx.league, sctx.date, sctx.game): scripts}
+    )
+    assert told["story_id"].nunique() == 1
+    [ev] = told["ev"].unique()
+    assert [_bet_id(legs) for legs in told["legs"]] == [(1, 3), (1, 3)]
+    assert ev == pytest.approx(_priced(sctx, (1, 3), sctx.g.p_fit))

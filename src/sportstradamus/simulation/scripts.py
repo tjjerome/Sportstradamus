@@ -109,6 +109,42 @@ class GameScripts:
                 best = _named(self, key, chance, script_chance)
         return best
 
+    def lifted(self, legs: Sequence[Mapping]) -> dict[str, list[int]]:
+        """By script, the legs it lifts past the floor, each read alone, most lifted first.
+
+        Args:
+            legs: Legs of the game, each as ``leg_outcomes`` reads one; one it cannot read is
+                lifted by no script.
+
+        Returns:
+            Each script's positions in ``legs``; a script that lifts none is left out.
+        """
+        read = [
+            (at, outcome)
+            for at, leg in enumerate(legs)
+            if (outcome := leg_outcomes(self.simulated, leg, self.players)) is not None
+        ]
+        if not read:
+            return {}
+        at = np.asarray([position for position, _ in read])
+        outcomes = np.asarray([outcome for _, outcome in read])
+        live = (outcomes != 0) * self.simulated.weights
+        won = (outcomes > 0) * self.simulated.weights
+        masks = np.asarray(list(self.masks.values()), dtype=float).T
+        mass = live.sum(axis=1)
+        inside = live @ masks
+        with np.errstate(invalid="ignore", divide="ignore"):
+            lift = (won @ masks) / inside - (won.sum(axis=1) / mass)[:, None]
+        lifts = np.where(
+            (inside >= _MIN_MASS * mass[:, None]) & (lift >= _LIFT_FLOOR), lift, np.nan
+        )
+        out = {}
+        for column, key in enumerate(self.masks):
+            hit = ~np.isnan(lifts[:, column])
+            if hit.any():
+                out[key] = at[hit][np.argsort(-lifts[hit, column], kind="stable")].tolist()
+        return out
+
 
 def game_scripts(simulated: Simulated) -> GameScripts:
     """The six scripts of one game, cut from its own simulated games."""

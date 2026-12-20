@@ -13,6 +13,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - The Games forecast reads as a scoreboard with a win-chance bar and the Games hero no longer overlaps its glyph on a phone.
 - The nightly replay keeps each new game's simulated read of every posted pair of two players, the history for a pair-table slope.
 - Stories read the game simulation: the case and the dek say which way the game must go, in at most 25 and 20 words with no figure, and the dashboard shows the chances beside them.
+- Each game script on the Games page loads its preset into the constellation again, its menu shows only the headline, and a simulated game's menu gains a story for each way the game can go.
 
 ### Security
 - Dependabot fixes: Pillow 13.0, certifi 2026.10.23, Brotli 1.2.1, urllib3 2.8, setuptools 84.2;
