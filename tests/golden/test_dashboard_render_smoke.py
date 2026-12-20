@@ -589,7 +589,8 @@ def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):
     assert list(solved.values()) == [[0.9, 1.0]]
 
 
-def test_games_shows_the_game_script_without_offering_a_preset(monkeypatch, tmp_path):
+def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
+    """Choosing a game script leaves the slip alone; its load button seeds the constellation."""
     picks = [
         {**_OFFER_ROWS[0], "Fit Prob": 0.52, "EV": 0.96, "Pick": True},
         {
@@ -627,7 +628,7 @@ def test_games_shows_the_game_script_without_offering_a_preset(monkeypatch, tmp_
     offers_fixture = tmp_path / "current_offers.parquet"
     stories_fixture = tmp_path / "current_game_stories.parquet"
     pd.DataFrame(picks).to_parquet(offers_fixture)
-    pd.DataFrame([row]).to_parquet(stories_fixture)
+    pd.DataFrame([row, {**row, "objective": "moon"}]).to_parquet(stories_fixture)
     data_module = importlib.import_module("sportstradamus.dashboard.data")
     monkeypatch.setattr(data_module, "CURRENT_OFFERS_PATH", offers_fixture)
     monkeypatch.setattr(data_module, "CURRENT_GAME_STORIES_PATH", stories_fixture)
@@ -643,9 +644,12 @@ def test_games_shows_the_game_script_without_offering_a_preset(monkeypatch, tmp_
     # The prose carries no figure: the read behind it shows beside it.
     [read] = [m.value for m in at.markdown if "Land together" in m.value]
     assert "31%" in read and "If margin within 4" in read and "42%" in read
-    assert not any("2 legs · EV" in c.value for c in at.caption)
-    assert not any(b.label == "Seed constellation" for b in at.button)
+    assert at.selectbox(key="cascade_story").options == [row["headline"]]
+    assert any("2 legs · EV 0.91" in c.value for c in at.caption)
     assert not at.session_state["slip_legs"]
+    next(b for b in at.button if b.label == "Load into constellation").click().run()
+    assert not at.exception
+    assert [leg["player"] for leg in at.session_state["slip_legs"]] == ["J. Brunson", "K. Towns"]
 
 
 @pytest.mark.slow

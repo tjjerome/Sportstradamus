@@ -18,11 +18,13 @@ from sportstradamus.dashboard.components.game_lines import render_game_lines
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
 from sportstradamus.dashboard.components.hero import kicker_stat, page_hero, script_stats
 from sportstradamus.dashboard.components.slip_builder import render_constellation_builder
+from sportstradamus.dashboard.components.slip_readout import ev_text
 from sportstradamus.dashboard.components.slip_state import (
     _BUILDER,
     _EDIT_ID,
     _LEGS,
     _PLATFORM,
+    load_story,
 )
 from sportstradamus.dashboard.data import (
     format_ts,
@@ -171,22 +173,23 @@ def _render_hero(
 def _story_menu(sub: pd.DataFrame, story_ids: list) -> tuple[dict, int]:
     """Selectbox labels per story and the index of the story the menu opens on.
 
-    headline, lead and lead_side are story-level (identical on both objective rows):
-    the slate's lead story opens the menu (the first story when none is flagged) and
-    its side-led prefix says which way it leans.
+    headline and lead are story-level (identical on both objective rows): the slate's
+    lead story opens the menu (the first story when none is flagged).
     """
     heads = sub.drop_duplicates("story_id").set_index("story_id")
-    labels = {}
-    for sid in story_ids:
-        headline = str(heads.loc[sid, "headline"]) or sid
-        side = heads.loc[sid, "lead_side"]
-        labels[sid] = f"{side}-led · {headline}" if side else headline
+    labels = {sid: str(heads.loc[sid, "headline"]) or sid for sid in story_ids}
     opening = next((i for i, sid in enumerate(story_ids) if heads.loc[sid, "lead"]), 0)
     return labels, opening
 
 
-def _render_story(stories: pd.DataFrame, platform: str, game: str, date: str) -> None:
-    """Explore game scripts independently of the selections on the slip."""
+# The two presets each story carries, by the menu's ``objective``.
+_OBJECTIVES = {"builder": "Bankroll Builder", "moon": "Shoot the Moon"}
+
+
+def _render_story(
+    stories: pd.DataFrame, platform: str, game: str, date: str, offers: pd.DataFrame
+) -> None:
+    """Explore game scripts, and load a script's preset into the constellation on request."""
     # The stories snapshot lags offers (absent until the first prophecize writes it);
     # game_headline guards the hero the same way.
     if stories.empty:
@@ -226,6 +229,19 @@ def _render_story(stories: pd.DataFrame, platform: str, game: str, date: str) ->
             ),
             unsafe_allow_html=True,
         )
+    objective = st.radio(
+        "Preset",
+        list(_OBJECTIVES),
+        format_func=_OBJECTIVES.get,
+        horizontal=True,
+        key="cascade_objective",
+    )
+    preset = rows.loc[rows["objective"] == objective].iloc[0]
+    st.caption(f"{int(preset['bet_size'])} legs · {ev_text(preset['ev'], preset['model_ev'])}")
+    # Loading replaces the slip; choosing a script alone leaves it untouched.
+    if st.button("Load into constellation", key="cascade_load", type="primary"):
+        load_story(preset["legs"], platform, offers)
+        st.rerun()
 
 
 def _platform_selector(offers: pd.DataFrame) -> str:
@@ -390,7 +406,7 @@ else:
             date=focus_date,
             forecasts=forecasts,
         )
-        _render_story(stories, platform, focus_game, focus_date)
+        _render_story(stories, platform, focus_game, focus_date, offers)
 
 st.divider()
 if focus_game and group.empty:

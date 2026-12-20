@@ -2,7 +2,7 @@
 
 Plain (non-widget) ``st.session_state`` keys hold the active slip: its legs,
 platform, builder type, bankroll, and the id of the locked slip being edited.
-This module owns reopening a locked slip, the
+This module owns reopening a locked slip or a game script's preset, the
 add/remove/clear primitives, and the **Lock it in!** persistence to
 ``user_slips.parquet``. The render layer lives in ``slip_builder``; the rail and
 surfaces drive these functions. Money is ``Decimal`` at the scoring boundary;
@@ -99,6 +99,19 @@ def load_slip(slip_row: Mapping, offers: pd.DataFrame) -> None:
     st.session_state.entry_platform = platform
     st.session_state[_BUILDER] = slip_row["builder_type"]
     st.session_state[_EDIT_ID] = slip_row["slip_id"]
+
+
+def load_story(story_legs: Sequence[Mapping], platform: str, offers: pd.DataFrame) -> None:
+    """Start a fresh constellation slip from a game script's preset.
+
+    ``story_legs`` is ``current_game_stories.parquet``'s ``legs`` cell: canonical legs
+    (``leg_schema.build_leg`` output), re-resolved against the live board.
+    """
+    clear_quotes()
+    st.session_state[_LEGS] = _legs_from_records(story_legs, platform, offers)
+    st.session_state[_PLATFORM] = platform
+    st.session_state[_BUILDER] = "constellation"
+    st.session_state[_EDIT_ID] = None
 
 
 def add_to_simple_slip(row: Mapping) -> None:

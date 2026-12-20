@@ -66,7 +66,7 @@ into **Games** and the Pick'em tab retired, both owner-approved during the build
 |---|---|---|
 | **Tonight** (home) | "What's on tonight?" | Nebula game cards: matchup, tip-off urgency, the story engine's `game_headline` (the lead story's, quoted, with no side mark), the game's top EV, the game's pick count. Cards sort urgent first, then by the star prominence of the game's picks (per-league normalized), then pick count, then tip-off. Click → Games. |
 | **Board** | Cross-game shopping | Select a platform, entry size, lens and player search. Filters include league, market, level, side, ranges and locked player stats. The grid and phone cards rank by contextual EV with fitted Win % and Projection (the shared distribution’s median), movement and offer details. All opens by default. Positive EV searches the full eligible board. Picks limits the view to the saved picks. |
-| **Games** | One matchup, fully told — and the slip editor | Platform + game picker → Total / Spread / Shape hero, the game's simulated lines and the app's own lines (or their scar), the game script menu (opens on the lead story), the constellation (click or tap stars to build; deeper / wider lenses; hover card with last five + movement), satellite and disliked-leg pickers, legs panel, Lock it in. |
+| **Games** | One matchup, fully told — and the slip editor | Platform + game picker → Total / Spread / Shape hero, the game's simulated lines and the app's own lines (or their scar), the game script menu (opens on the lead story; loads its Bankroll Builder or Shoot the Moon preset into the constellation), the constellation (click or tap stars to build; deeper / wider lenses; hover card with last five + movement), satellite and disliked-leg pickers, legs panel, Lock it in. |
 | **Receipts** | Prove it | Every number prices posted sides at the platform payout (`realized.settled_offers`), a prop whose line moved counted once for games from 2026-10-09. Hero: the model's recommended legs (edge ≥ 5% at the payout, payout ≤ 2.5×) — ROI / hit / model read / breakeven / avg payout / record — over an all-posted context row. Skeptic checks: CLV beat rate, Brier vs book, worst month (losers shown, never hidden). Realized-by-side panel (league / platform / cell / quote splits, edge captured), reliability panel by cohort, rolling accuracy against breakeven, precomputed strategy-sim grid + live Customize, **your slips** graded nightly. |
 | **Model Lab** (Diagnostics · EV Fit · Correlations · Training · Modifiers) | How the sausage is made | Per-cell health (model_stats + live metrics + lifecycle), calibration/diagnostics with each pillar graded against the app's price (`pillar_scores`), the fit behind EV and every play's record (EV Fit), correlation heatmap from `corr_market_summary`, gate matrix, the modifier reconciler; deep-link target from every "market trust" line. |
 
@@ -85,7 +85,8 @@ kickoff for that team in the selected game, the board must be less than an hour 
 game date must be today or later in Central time.
 
 The slip lives in session state across surfaces. Users add individual offers on the Board
-or click stars in Games. Changing the game script leaves the slip untouched.
+or click stars in Games, or load a game script's preset there, which replaces the slip.
+Choosing a game script alone leaves the slip untouched.
 
 Shows, live, per edit: platform toggle (Underdog | Sleeper) · legs with remove buttons ·
 automatic play type (§2) · independent joint
