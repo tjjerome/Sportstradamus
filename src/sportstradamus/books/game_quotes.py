@@ -56,7 +56,7 @@ def game_offer(selection: Mapping) -> dict:
     return {
         **{column: selection[column] for column in _QUOTE_FIELDS},
         "Market": f"{window} {market} {outcome} {tie}",
-        "Market Level": "game" if market == "total" else "matchup",
+        "Market Level": market_level(market),
         "Player": home,
         "Team": home,
         "Opponent": away,
@@ -67,6 +67,11 @@ def game_offer(selection: Mapping) -> dict:
         "Boost_Over": 0.0,
         "Boost_Under": 0.0,
     }
+
+
+def market_level(game_market: str) -> str:
+    """A total backs neither team (a game line); a spread or moneyline backs one (a matchup)."""
+    return "game" if game_market == "total" else "matchup"
 
 
 def _instant(value: str) -> datetime:

@@ -165,6 +165,10 @@ def _add_kelly_columns(exploded):
     return exploded
 
 
+# A game contract's settlement as the offer ``Result`` its Over side reads.
+GAME_RESULTS = {"win": "Over", "loss": "Under", "push": "Push", "half": "Push"}
+
+
 def annotate_offer_outcomes(history):
     """Add Result / Hit / Model EV / Market EV / Kelly to an already-flat history frame.
 
@@ -178,9 +182,7 @@ def annotate_offer_outcomes(history):
     out["Result"] = out.apply(lambda r: _offer_result(r.get("Actual"), r.get("Line")), axis=1)
     if "Game Result" in out:
         games = out["Game Market"].notna()
-        out.loc[games, "Result"] = out.loc[games, "Game Result"].map(
-            {"win": "Over", "loss": "Under", "push": "Push", "half": "Push"}
-        )
+        out.loc[games, "Result"] = out.loc[games, "Game Result"].map(GAME_RESULTS)
     return _add_kelly_columns(out)
 
 

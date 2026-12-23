@@ -6,13 +6,14 @@ from pathlib import Path
 
 import pandas as pd
 
+from sportstradamus.analysis import GAME_RESULTS
 from sportstradamus.blend.game_validation import (
     game_replay_starts,
     game_replay_windows,
     pregame_game_board,
 )
 from sportstradamus.blend.replay import SCORE_COLS, replay_scorecard
-from sportstradamus.books.game_quotes import GAME_QUOTE_MAX_AGE
+from sportstradamus.books.game_quotes import GAME_QUOTE_MAX_AGE, market_level
 from sportstradamus.history_schema import HISTORY_RETENTION_DAYS
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.game_scores import SettledGames
@@ -42,6 +43,8 @@ _EVENT = [*_GAME, "Game Window", "Game Market", "Game Outcome", "Line"]
 _CONTRACT = [*_EVENT, "_contract_tie"]
 _SLATE = ["League", "Date"]
 _START = "Slate Start"
+_BOOK_MARKET = ["League", "Date", "Game ID", "Game Window", "Game Market"]
+_LINE = ["Platform", *_BOOK_MARKET, "Line"]
 
 
 def app_price_scorecard(
@@ -82,6 +85,61 @@ def app_price_scorecard(
         pd.concat(prices).rename(columns=_REPLAY_COLUMNS) if prices else pd.DataFrame(),
         as_of,
     ).rename(columns=_GAME_COLUMNS)
+
+
+def replay_legs(
+    replay_dir: Path,
+    stats: Mapping[str, Stats],
+    dates: tuple[pd.Timestamp, pd.Timestamp],
+    history: pd.DataFrame,
+) -> pd.DataFrame:
+    """Each selection of the apps' captured pre-slate boards, shaped as the EV fit reads it.
+
+    A capture holds an app's whole board, where history holds only the lines that reached
+    ours, so the captures give the game fit many more legs. ``Result`` is the settlement as
+    the Over side reads it, blank while the game is pending. A line books price is book class
+    ``A``; any other takes its market's class on the recorded board: ``B`` where books quote
+    the market at some line, ``C`` where none does. A market history never recorded has no
+    class and is left out.
+    """
+    board = _public_board(_read_captured_boards(replay_dir, stats, dates), SettledGames(stats))
+    if board.empty:
+        return board
+    recorded = history.loc[history["Game Market"].notna()]
+    quoted = (
+        recorded["Book Class"]
+        .isin(("A", "B"))
+        .groupby([recorded[column] for column in _BOOK_MARKET])
+        .any()
+    )
+    market = quoted.reindex(pd.MultiIndex.from_frame(board[_BOOK_MARKET])).set_axis(board.index)
+    legs = board.assign(
+        **{
+            "Game Fair Prob": _underdog_fair(board).combine_first(
+                board.reindex(columns=["Game Fair Prob"])["Game Fair Prob"]
+            ),
+            "Bet": "Over",
+            "Market Level": board["Game Market"].map(market_level),
+            "Book Class": market.map({True: "B", False: "C"}).mask(board["Book Prob"].notna(), "A"),
+            "Game Result": board["_settled"],
+            "Result": board["_settled"].map(GAME_RESULTS),
+            "Game Cost": board["_cost"],
+            "Game Return": board["_proceeds"],
+        }
+    )
+    return legs.loc[legs["Book Class"].notna(), ~legs.columns.str.startswith("_")]
+
+
+def _underdog_fair(board):
+    # An Underdog capture keeps each side's raw price alone. Its fair price is the side's share
+    # of the line's sides, as ``underdog_game._fair_prices`` reads the lobby, where both exist.
+    raw = pd.to_numeric(board["Game Raw Price"]).where(board["Platform"].eq("Underdog"))
+    raw = raw.where(raw.gt(0) & raw.lt(1))
+    line = [board[column] for column in _LINE]
+    side = board["Game Outcome"]
+    first = side.isin(("over", "home")).where(raw.notna(), False).groupby(line).transform("any")
+    second = side.isin(("under", "away")).where(raw.notna(), False).groupby(line).transform("any")
+    return (raw / raw.groupby(line).transform("sum")).where(first & second)
 
 
 def _price_board(boards, observed, chance, push):

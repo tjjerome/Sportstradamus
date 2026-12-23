@@ -491,7 +491,7 @@ def test_game_lines_use_a_single_full_game_and_first_half_distribution(monkeypat
     assert full_row["Game Model Push Prob"] == pytest.approx(0.5)
     assert full_row["Game Sim Push Prob"] == pytest.approx(0.25)
     assert full_row["Game Validated"]
-    # Sleeper has no validated stratum of its own: its selection stays at its own fair price.
+    # Sleeper has no fit row of its own: its selection stays at its own fair price.
     assert sleeper[0]["Fit Prob"] == pytest.approx(0.5)
     for unquoted in (sleeper[0], half_row):
         public = game_lines.contract_ev(
@@ -507,6 +507,16 @@ def test_game_lines_use_a_single_full_game_and_first_half_distribution(monkeypat
     values, mass = forecast["First Total Values"], forecast["First Total Mass"]
     assert half_row["Fit Prob"] == pytest.approx(mass[values > 4.5].sum())
     assert forecast["First Home Score"] <= forecast["Home Score"]
+
+
+def test_an_unvalidated_fit_prices_a_line_off_the_apps_price_but_never_picks_it(monkeypatch):
+    underdog, _ = _priced_game_lines(monkeypatch, [_FIT_ROW | {"game_validated": False}])
+    full_row = underdog[0]
+
+    assert full_row["Fit Prob"] != pytest.approx(full_row["Game Fair Prob"])
+    assert full_row["EV"] > 1
+    assert not full_row["Game Validated"]
+    assert not full_row["Pick"]
 
 
 _FIRST_LINES = {

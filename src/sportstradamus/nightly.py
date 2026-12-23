@@ -45,7 +45,11 @@ from sportstradamus.analysis import (
     resolve_history,
 )
 from sportstradamus.blend import live_fit, pillar_scores
-from sportstradamus.blend.game_app_replay import app_price_scorecard, captured_slate_starts
+from sportstradamus.blend.game_app_replay import (
+    app_price_scorecard,
+    captured_slate_starts,
+    replay_legs,
+)
 from sportstradamus.blend.game_validation import (
     game_replay_starts,
     pregame_game_forecasts,
@@ -518,7 +522,7 @@ def _precompute_play_record(history):
     logger.info(f"Play record: wrote {len(record)} play rows to {PLAY_RECORD_PATH.name}")
 
 
-def _precompute_live_fit(history):
+def _precompute_live_fit(history, stats):
     # Only a scoring run can add evidence. A newer simulation or book table may know the result.
     today = simulation.game_day(pd.Timestamp.now("UTC").tz_localize(None))
     start = today - pd.Timedelta(days=live_fit.FIT_WINDOW_DAYS)
@@ -529,11 +533,15 @@ def _precompute_live_fit(history):
     recent = players
     game_offers = offers.loc[games]
     slate_starts = None
-    if not game_offers.empty:
-        recent = pd.concat([players, game_offers])
-        slate_starts = captured_slate_starts(
-            GAME_APP_REPLAY_DIR, game_offers["League"].unique(), today
-        )
+    # History first: where both hold a selection's last pregame price, the fit keeps history's.
+    seeded = pd.concat(
+        [game_offers, replay_legs(GAME_APP_REPLAY_DIR, stats, (start, today), history)]
+    )
+    if not seeded.empty:
+        # The replay's legs carry no history index; a label shared with a player offer would
+        # align the fit's masks on the wrong rows.
+        recent = pd.concat([players, seeded], ignore_index=True)
+        slate_starts = captured_slate_starts(GAME_APP_REPLAY_DIR, seeded["League"].unique(), today)
     table = live_fit.fit(
         recent, changes=model_changes, game_as_of=today, game_slate_starts=slate_starts
     )
@@ -635,7 +643,7 @@ def run(league, skip_update, history_only, log_level):
     stages.run("play record", _precompute_play_record, history, needs=graded)
     if not skip_update:
         stages.run("sim update", simulation.update, stats)
-    recent = stages.run("ev fit", _precompute_live_fit, history, needs=graded)
+    recent = stages.run("ev fit", _precompute_live_fit, history, stats, needs=graded)
     stages.run("game app replay", _precompute_game_app_replay, stats, history)
     stages.run("book weights", _refit_book_consensus, stats)
     if not skip_update:

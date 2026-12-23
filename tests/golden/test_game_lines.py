@@ -22,7 +22,11 @@ import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 from sportstradamus import analysis, realized
-from sportstradamus.blend.game_app_replay import app_price_scorecard, captured_slate_starts
+from sportstradamus.blend.game_app_replay import (
+    app_price_scorecard,
+    captured_slate_starts,
+    replay_legs,
+)
 from sportstradamus.books.game_quotes import game_offer
 from sportstradamus.collectors.underdog_capture import GameAlternateSnapshot, write_poll_capture
 from sportstradamus.game_lines import contract_ev
@@ -430,6 +434,72 @@ def test_public_replay_keeps_the_whole_last_preslate_board_at_its_own_app_prices
         f"{day}T22:07:00Z"
     )
     assert pd.isna(frozen.loc["suspended", "Game Display Payout"])
+
+
+def test_replay_legs_seed_the_fit_with_each_settled_selection_of_the_captured_board(
+    monkeypatch, tmp_path
+):
+    league, day = "NFL", "2026-12-04"
+    (tmp_path / league).mkdir()
+    common = {
+        "Slate Start": pd.Timestamp(f"{day}T22:30:00Z"),
+        "Game Published At": pd.Timestamp(f"{day}T22:18:00Z"),
+        "Scored At": pd.Timestamp(f"{day}T22:14:00Z"),
+        "Game Price Observed At": pd.Timestamp(f"{day}T22:15:00Z"),
+        "Game Display Payout": "2.00",
+        "Game Raw Price": "0.50",
+    }
+    offers = [
+        _replay_total(league, day, "quoted", 40.5, 0.6),
+        _replay_total(league, day, "quoted", 40.5, 0.6)
+        | {"Game Option ID": "under", "Game Outcome": "under", "Game Raw Price": "0.55"},
+        _replay_total(league, day, "lost", 45.5, 0.6) | {"Book Prob": None},
+        _replay_total(league, day, "push", 45.0, 0.6) | {"Book Prob": None},
+        _replay_total(league, day, "spread", -1.5, 0.6)
+        | {"Book Prob": None, "Game Market": "spread", "Game Outcome": "home"},
+        _replay_total(league, day, "unrecorded", 40.5, 0.6) | {"Book Prob": None},
+    ]
+    pd.DataFrame([common | offer for offer in offers]).to_parquet(
+        tmp_path / league / f"{day}.parquet"
+    )
+    finals = pd.DataFrame(
+        [
+            (game, pd.Timestamp(day), "KC", "BUF", 24, 21)
+            for game in ("quoted", "lost", "push", "spread", "unrecorded")
+        ],
+        columns=["game_id", "date", "home", "away", "home_score", "away_score"],
+    )
+    monkeypatch.setattr(game_scores, "completed_games", lambda _stats: finals)
+    history = pd.DataFrame(
+        {
+            "League": league,
+            "Date": day,
+            "Game ID": ["quoted", "lost", "push", "spread"],
+            "Game Window": "full",
+            "Game Market": ["total", "total", "total", "spread"],
+            "Book Class": ["A", "B", "C", "B"],
+        }
+    )
+
+    legs = replay_legs(
+        tmp_path,
+        {league: object()},
+        (pd.Timestamp("2026-11-20"), pd.Timestamp("2026-12-10")),
+        history,
+    ).set_index("Game Option ID")
+
+    assert legs.index.tolist() == ["quoted", "under", "lost", "push", "spread"]
+    assert legs["Result"].tolist() == ["Over", "Under", "Under", "Push", "Over"]
+    assert legs["Book Class"].tolist() == ["A", "A", "B", "C", "B"]
+    assert legs["Market Level"].tolist() == ["game", "game", "game", "game", "matchup"]
+    assert legs["Bet"].eq("Over").all()
+    # An Underdog side's fair price is its share of its line's raw prices; a lone side has none.
+    assert np.isclose(legs.loc["quoted", "Game Fair Prob"], 0.50 / 1.05)
+    assert pd.isna(legs.loc["lost", "Game Fair Prob"])
+    assert legs.loc["quoted", ["Game Cost", "Game Return"]].tolist() == [
+        Decimal(1),
+        Decimal("2.00"),
+    ]
 
 
 def test_public_replay_ranks_before_settlement_and_uses_the_displayed_payout(monkeypatch, tmp_path):

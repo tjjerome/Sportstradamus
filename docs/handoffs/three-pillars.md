@@ -62,6 +62,8 @@ adds zero to it, and a term no row feeds is never fitted (NaN in the table), so 
 earns weight only from settled live picks it priced, against the prior toward zero. The fit
 runs per league, app, book class and market level (§5): team lines never share weights with
 player props, and a stratum without `MIN_FIT_LEGS` settled legs prices at the app's fair price.
+A game stratum also fits on the live replay's settled selections
+([ARCHITECTURE.md](../ARCHITECTURE.md) §Onboarding a New Kind of Line).
 
 Adding a pillar: its package, a `stamp` that returns its column, one entry in
 `live_fit.PILLAR_PROBS`, its term last in `live_fit.TERMS` (a stored table's covariance

@@ -505,14 +505,19 @@ spreads, Sleeper's game totals, an NHL first period. A player market has its own
    (`scoring._app_price`). `Pick` stays off.
    Evidence gates a line's *claims*, never its presence: a line with no EV never reaches the
    board or `history.parquet`, so no fit row is ever built for it.
-2. **Recorded.** `prophecize` writes each pre-slate row to history, stamped `Game Published At`.
-3. **Fitted.** The nightly `ev fit` stage adds the kind's row once it holds `MIN_FIT_LEGS`
-   settled legs on `MIN_TRAIN_DATES` dates.
+2. **Recorded.** `prophecize` writes each pre-slate row to history, stamped `Game Published At`,
+   and saves the app's whole pre-slate board to the live replay (`GAME_APP_REPLAY_DIR`).
+3. **Fitted.** The nightly `ev fit` stage fits the kind on history's game rows plus the live
+   replay's settled selections (`game_app_replay.replay_legs`; the replay holds the app's
+   whole board, history only the lines that reached ours). It adds the kind's row once it
+   holds `MIN_FIT_LEGS` legs. From then the fit prices the kind's lines, so the board shows
+   their edges, negative ones included.
 4. **Validated.** `blend/game_validation.validated_game_prices` reads the live replay's
-   pre-slate board: Brier under 0.25 in the 14-day and 3-month windows, and a positive return
-   from the top three daily edges, no worse than the controls'. The nightly `game app replay`
-   stage writes the same grading by market to `game_app_replay_scorecard.parquet`
-   (Games page, replay panel). Only a validated kind prices its picks off the fit.
+   pre-slate board on `MIN_TRAIN_DATES` dates: Brier under 0.25 in the 14-day and 3-month
+   windows, and a positive return from the top three daily edges, no worse than the
+   controls'. The nightly `game app replay` stage writes the same grading by market to
+   `game_app_replay_scorecard.parquet` (Games page, replay panel). Validation gates `Pick`
+   alone: only a validated kind's lines can be picks.
 
 To add a kind:
 
@@ -523,8 +528,8 @@ To add a kind:
 - After its first run read the log for `lines scored but none reached the board`
   (`prediction/cli._build_entries`): that line names a platform, league and level whose scored
   lines the entry search dropped whole.
-- Let it sit in shadow until step 4 passes; a kind that fails stays a fair-price line. Do not
-  loosen a replay threshold to graduate it.
+- Let it sit in shadow until step 4 passes; a kind that fails shows its fitted edge but is
+  never a pick. Do not loosen a replay threshold to graduate it.
 
 A `team` line (team totals, team TDs) is archived for training and not scored: it has no
 pricer, so it never reaches the board.

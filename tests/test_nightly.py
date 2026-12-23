@@ -453,7 +453,7 @@ def test_precompute_live_fit_leaves_unpublished_pillars_missing(tmp_path, monkey
     history.loc[1, "Commence"] = history.loc[1, "Scored At"].isoformat()
     original = history.copy()
 
-    recent = _precompute_live_fit(history)
+    recent = _precompute_live_fit(history, {})
 
     pd.testing.assert_frame_equal(history, original)
     assert recent.index.intersection([0, 1]).empty
@@ -475,7 +475,7 @@ def test_precompute_live_fit_fits_the_registered_model_changes(tmp_path, monkeyp
     monkeypatch.setattr(nightly, "write_history", lambda history: None)
     monkeypatch.setattr(nightly, "model_changes", [change])
 
-    _precompute_live_fit(_even_pick_history(now))
+    _precompute_live_fit(_even_pick_history(now), {})
 
     earned = pd.read_parquet(path).set_index("league")["w_model_change"]
     assert np.isfinite(earned["NBA"])
@@ -495,7 +495,7 @@ def test_precompute_live_fit_hands_back_the_settled_window_it_fitted_on(tmp_path
     # morning: the day past the window is counted off the same day here.
     monkeypatch.setattr(nightly.simulation, "game_day", lambda _: pd.Timestamp(now).normalize())
 
-    recent = _precompute_live_fit(history)
+    recent = _precompute_live_fit(history, {})
 
     assert recent["Book Class"].eq("C").all()
     assert recent["Date"].gt(stale).all()
@@ -552,7 +552,7 @@ def test_precompute_live_fit_gives_pillar_diagnostics_one_pregame_row_per_select
     monkeypatch.setattr(nightly, "_atomic_write_parquet", lambda *_: None)
     monkeypatch.setattr(live_fit, "fit", fit)
 
-    diagnostics = _precompute_live_fit(pd.DataFrame(rows))
+    diagnostics = _precompute_live_fit(pd.DataFrame(rows), {})
 
     [fit_input] = fitted
     assert set(fit_input.index) == {"older", "win", "in-game", "push", "pending"}

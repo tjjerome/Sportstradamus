@@ -309,7 +309,7 @@ def reprice(
             score = scores.get(row["Game Window"])
             if score is not None:
                 priced.loc[index, _SCORE_COLS] = _read_price(
-                    row, score, weights, validated.loc[index]
+                    row, score, weights, eligible.loc[index]
                 )
                 if simulated is not None:
                     _, push = _chances(row, score, base_weights)
@@ -322,9 +322,9 @@ def reprice(
 def _fair_price(row, push: float) -> tuple[float, float, float]:
     """``(Fit Prob, Fit Prob Low, EV)`` at the app's own fair price.
 
-    A kind with no validated fit stratum has no evidence of an edge, so it is listed at the
-    price the app itself implies. Listing it lets history record it, which is what the fit is
-    built from. Its cost is the price the app posts.
+    A line with no fit stratum, or of a game neither a simulation nor a model reads, has no
+    evidence of an edge, so it is listed at the price the app itself implies. Listing it lets
+    history record it, which is what the fit is built from. Its cost is the price the app posts.
     """
     prob = row["Game Fair Prob"]
     ev = np.nan
@@ -334,10 +334,10 @@ def _fair_price(row, push: float) -> tuple[float, float, float]:
     return prob, prob, ev
 
 
-def _read_price(row, score: np.ndarray, weights: np.ndarray, validated: bool) -> tuple:
+def _read_price(row, score: np.ndarray, weights: np.ndarray, fitted: bool) -> tuple:
     prob, push = _chances(row, score, weights)
     values = _values(row, score)
-    if not validated:
+    if not fitted:
         return (*_fair_price(row, push), weights @ values, even_line(values, weights), push)
     low, ev = np.nan, np.nan
     if (
