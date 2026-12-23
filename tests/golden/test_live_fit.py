@@ -283,19 +283,18 @@ def _stratum(table, league="NHL", kind="underdog_even", book_class="A", level="p
     return row.iloc[0]
 
 
-def test_game_fit_uses_one_pregame_forecast_per_app_and_window():
-    rng = np.random.default_rng(62)
-    games = _settled(rng, 440, league="NBA", level="game", w_sim=0.5)
-    days = pd.to_datetime(games["Date"])
-    games = games.assign(
+def _as_game_totals(rows, rng):
+    """Each of ``rows`` as its own full-game total, posted before its game starts."""
+    days = pd.to_datetime(rows["Date"])
+    return rows.assign(
         **{
             "Game Window": "full",
-            "Game ID": games.index.astype(str),
+            "Game ID": rows.index.astype(str),
             "Game Market": "total",
             "Game Outcome": "over",
             "Game Tie": "push",
-            "Game Option ID": "posted-" + games.index.astype(str),
-            "Game Fair Prob": rng.uniform(0.35, 0.65, len(games)),
+            "Game Option ID": "posted-" + rows.index.astype(str),
+            "Game Fair Prob": rng.uniform(0.35, 0.65, len(rows)),
             "Game Published At": days + pd.Timedelta(hours=2),
             "Commence": days + pd.Timedelta(hours=4),
             "Line": 207.5,
@@ -303,11 +302,21 @@ def test_game_fit_uses_one_pregame_forecast_per_app_and_window():
             "Payout Under": 0.0,
         }
     )
+
+
+def _slate_starts(games):
     date_keys = games["Date"].unique()
-    scheduled = pd.Series(
+    return pd.Series(
         pd.to_datetime(date_keys, utc=True) + pd.Timedelta(hours=3),
         index=pd.MultiIndex.from_product([["NBA"], date_keys], names=["League", "Date"]),
     )
+
+
+def test_game_fit_uses_one_pregame_forecast_per_app_and_window():
+    rng = np.random.default_rng(62)
+    games = _as_game_totals(_settled(rng, 440, league="NBA", level="game", w_sim=0.5), rng)
+    days = pd.to_datetime(games["Date"])
+    scheduled = _slate_starts(games)
     baseline = pd.concat(
         [
             games,
@@ -338,6 +347,35 @@ def test_game_fit_uses_one_pregame_forecast_per_app_and_window():
     with_revisions = pd.concat([*revisions, baseline], ignore_index=True)
     pd.testing.assert_frame_equal(
         live_fit.fit(with_revisions, game_slate_starts=scheduled), expected
+    )
+
+
+def test_a_game_line_at_the_books_number_fits_with_its_markets_alternates():
+    rng = np.random.default_rng(63)
+    quoted, alternates = (
+        _settled(rng, 300, league="NBA", level="game", book_class=book_class, w_sim=0.5)
+        for book_class in ("A", "B")
+    )
+    games = _as_game_totals(pd.concat([quoted, alternates], ignore_index=True), rng)
+    players = pd.concat(
+        [_settled(rng, 440, league="NBA", book_class=book_class) for book_class in ("A", "B")],
+        ignore_index=True,
+    )
+
+    table = live_fit.fit(
+        pd.concat([games, players], ignore_index=True), game_slate_starts=_slate_starts(games)
+    )
+
+    merged = _stratum(table, league="NBA", kind="underdog_game", book_class="B", level="game_full")
+    assert merged["n_legs"] == len(games)
+    assert np.isfinite(merged["w_book"])
+    # A player prop keeps its classes apart.
+    assert set(table.loc[table["level"].eq("player"), "book_class"]) == {"A", "B"}
+    scored = live_fit.score(games, table)
+    assert (
+        scored["Fit Prob"]
+        .ne(games["Game Fair Prob"].where(games["Bet"].eq("Over"), 1 - games["Game Fair Prob"]))
+        .all()
     )
 
 

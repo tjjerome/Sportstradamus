@@ -63,7 +63,9 @@ earns weight only from settled live picks it priced, against the prior toward ze
 runs per league, app, book class and market level (§5): team lines never share weights with
 player props, and a stratum without `MIN_FIT_LEGS` settled legs prices at the app's fair price.
 A game stratum also fits on the live replay's settled selections
-([ARCHITECTURE.md](../ARCHITECTURE.md) §Onboarding a New Kind of Line).
+([ARCHITECTURE.md](../ARCHITECTURE.md) §Onboarding a New Kind of Line), and a game line at the
+books' own number (class A) fits with its market's alternates (B): the two differ only by the
+book term, zero where no book prices the line. A market no book quotes (C) stays apart.
 
 Adding a pillar: its package, a `stamp` that returns its column, one entry in
 `live_fit.PILLAR_PROBS`, its term last in `live_fit.TERMS` (a stored table's covariance

@@ -408,10 +408,11 @@ def test_a_slates_picks_are_its_players_with_the_highest_ev_ten_at_most(fit_path
     assert pd.DataFrame(records)["Pick"].dtype == bool
 
 
+# A game line the books quote fits in its market's class-B stratum.
 _FIT_ROW = dict.fromkeys(live_fit.FIT_COLS, np.nan) | {
     "league": "NFL",
     "kind": "underdog_game",
-    "book_class": "A",
+    "book_class": "B",
     "w_model": 0.5,
     "level": "game_full",
     "cov": [0.04],

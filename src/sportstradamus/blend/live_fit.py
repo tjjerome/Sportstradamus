@@ -191,7 +191,12 @@ def _terms(offers: pd.DataFrame) -> pd.DataFrame:
             "Platform": platform,
             "Lone": lone,
             "Kind": np.where(lone, np.char.add(np.char.lower(platform), "_lone"), kind),
-            "Book Class": offers["Book Class"].to_numpy(),
+            # A game line at the books' own number (A) differs from one of its market's
+            # alternates (B) only by the book term, which reads zero where no book prices the
+            # line, so the two fit as one stratum; a market no book quotes (C) stays apart.
+            "Book Class": offers["Book Class"]
+            .mask(is_game & offers["Book Class"].eq("A"), "B")
+            .to_numpy(),
             "Market Level": level.to_numpy(),
             "x0": x0,
             "a1": x0,
