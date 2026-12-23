@@ -29,8 +29,10 @@ cycle, each run's share half to props and half to per-game markets (early window
 alternates). Props are admitted in ``league_priority`` order while each estimated per-run
 cost (recent-ledger mean per league, else the config's ``league_seed_costs`` estimate,
 else ``default_league_run_cost``) still fits the props half, plus a once-a-day starvation
-escape that lets one aging live league take a whole day's share. What the game half
-leaves unspent by night buys past games' early windows (:func:`game_backfill_allowance`).
+escape that lets one aging live league take a whole day's share. What the game half and
+the morning's props share leave unspent by night buys past games' early windows
+(:func:`game_backfill_allowance`), so the safety pad, once props need none of it, buys
+history rather than more props.
 Config lives in ``data/config/odds_api_budget.json`` — loaded eagerly here, not by
 ``helpers.config``.
 
@@ -611,11 +613,15 @@ def broad_run_allowance(
     )
 
 
-def _paced_decision(now: datetime, remaining: int, cfg: dict) -> BudgetDecision:
-    """A later broad run's decision on the activity snapshot and the ledger's spend rates."""
+def _paced_decision(
+    now: datetime, remaining: int, cfg: dict, *, morning: bool = False
+) -> BudgetDecision:
+    """A broad run's decision on the activity snapshot and the ledger's spend rates."""
     tiers = {league: record["tier"] for league, record in (_fresh_leagues() or {}).items()}
     floor_per_day, league_costs, last_paid = estimate_costs(now, cfg)
-    return broad_run_allowance(now, remaining, tiers, floor_per_day, league_costs, last_paid, cfg)
+    return broad_run_allowance(
+        now, remaining, tiers, floor_per_day, league_costs, last_paid, cfg, morning=morning
+    )
 
 
 def backfill_allowance(now: datetime, remaining: int, cfg: dict) -> float:
@@ -641,17 +647,24 @@ def backfill_allowance(now: datetime, remaining: int, cfg: dict) -> float:
 
 
 def game_backfill_allowance(now: datetime, remaining: int, cfg: dict) -> float:
-    """Credits the early-window history may spend now: what the game half left unspent.
+    """Credits the early-window history may spend now: what the day's polling left unspent.
 
-    A day's game half is one later run's ``game_credits`` for each later broad slot;
-    the per-game markets those runs bought over the last day come off it.
+    Two shares go unspent: the game half of the later runs (one run's ``game_credits``
+    for each later broad slot, less the per-game markets those runs bought over the last
+    day) and the morning's props share (its day share less the morning's spend over the
+    last day). The floor reserve's ``floor_safety_factor`` pad flows into the morning
+    share as the cycle runs down, so once every league's props fit, the pad buys history,
+    not more props. On the cycle's last day :func:`backfill_allowance` grants more when
+    its leftover is larger.
     """
-    decision = _paced_decision(now, remaining, cfg)
+    later = _paced_decision(now, remaining, cfg)
+    morning = _paced_decision(now, remaining, cfg, morning=True)
     day_ago = now - timedelta(days=1)
-    spent = sum(
-        r["cost"]
-        for ts, _, r in _read_ledger(Path(str(ODDS_USAGE_LEDGER_PATH)))
-        if ts >= day_ago and r["kind"] == "broad_games"
-    )
+    spent: dict[str, float] = defaultdict(float)
+    for ts, _, r in _read_ledger(Path(str(ODDS_USAGE_LEDGER_PATH))):
+        if ts >= day_ago:
+            spent[r["kind"]] += r["cost"]
     later_slots = cfg["broad_slots_per_day"] - _MORNING_SLOTS
-    return max(decision.game_credits * later_slots - spent, 0.0)
+    game_left = max(later.game_credits * later_slots - spent["broad_games"], 0.0)
+    morning_left = max(morning.per_slot - spent["morning"], 0.0)
+    return max(game_left + morning_left, backfill_allowance(now, remaining, cfg))

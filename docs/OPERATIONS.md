@@ -120,7 +120,7 @@ makes requests.
   finds only on the cycle's last day (couplings, below).
 - `early window backfill`, nightly: buys past games' first-half and first-period markets
   (back to 2023-05-03, newest game-date first across leagues) with what the day's
-  game-market share left unspent (couplings, below).
+  game-market share and the morning's props share left unspent (couplings, below).
 - `fp fetch`, due Thursdays: Fantasy Points endpoint snapshots; needs a fresh session cookie
   ([fantasypoints.md](fantasypoints.md)).
 - `ctg fetch`, due Mondays, November through April: Cleaning the Glass's NBA player tables,
@@ -235,7 +235,11 @@ Couplings to keep in sync:
   usual archive pull ([merge_archives.md](merge_archives.md)).
 - `reflect`'s `early window backfill` pays from the same key, with
   `helpers/odds_budget.py:game_backfill_allowance`: a day of the later runs' game-market
-  half less what those runs spent on game markets over the last 24 hours. It prices a
+  half less what those runs spent on game markets over the last 24 hours, plus the
+  morning's props share less what the morning spent. The `floor_safety_factor` pad
+  feeds the morning share as the cycle runs down, so the pad buys history once props
+  need none of it. On the cycle's last day it takes `backfill_allowance`'s leftover
+  instead when that is larger. It prices a
   date as the props pull does (one events call plus ten credits a market for each
   archived game, one game over) and stops at the first date that does not fit, so what
   it holds is one unbroken block ending yesterday. Its resume key in

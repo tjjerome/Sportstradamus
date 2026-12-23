@@ -42,7 +42,7 @@ def run_upkeep(stages: Stages, today: date) -> None:
     """Run the odds backfills, then each collector and monthly job that is due by ``today``.
 
     The backfills run every night. The props pull buys nothing until the credit cycle's
-    last day; the early-window pull buys what the day's game-market share left. The
+    last day; the early-window pull buys what the day's polling left unspent. The
     gate-status PR reads the live metrics reflect wrote, so it waits on them.
     """
     pull = odds_budget.BUDGET_CFG["backfill"]

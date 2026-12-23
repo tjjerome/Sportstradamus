@@ -33,7 +33,7 @@ only the dates the credit cycle's leftover covers
 ``--newest-first`` the history it holds is always one unbroken block ending at
 ``--end``. Reflect's ``odds backfill`` stage (``sportstradamus/upkeep.py``) runs it that way.
 Its ``early window backfill`` stage runs :func:`backfill_early_windows`, which buys past
-games' first-half and first-period markets with what the day's game-market share left.
+games' first-half and first-period markets with what the day's polling left unspent.
 """
 
 import bisect
@@ -590,7 +590,7 @@ if __name__ == "__main__":
 
 
 def backfill_early_windows(key_name: str, today: datetime.date) -> None:
-    """Buy past games' early-window markets, newest date first, with the game half's leftover.
+    """Buy past games' early-window markets, newest date first, with what polling left unspent.
 
     Every simulated league's archived game-dates before ``today`` back to
     ``EARLY_WINDOW_HISTORY_START`` are priced as :func:`_affordable_runs` prices a date and

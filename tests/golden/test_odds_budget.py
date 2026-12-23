@@ -703,16 +703,30 @@ def test_the_morning_is_due_until_a_morning_run_since_midnight_central(
     assert not odds_budget.morning_due(_NOW)
 
 
-def test_the_early_window_backfill_takes_what_the_days_game_half_left(
+def test_the_early_window_backfill_takes_what_the_days_polling_left(monkeypatch, tmp_path) -> None:
+    """4.5 days from the reset, 2880 left: the close reserve is 180 (20/day doubled), so
+    the morning's day share is 2700 / 4.5 = 600 against NBA 400 + MLB 280. The later
+    runs reserve 6120 of mornings, so their game half is nothing. The morning spent 300
+    over the last day; its other 300 buys history."""
+    _two_live_leagues_and_a_week_of_spend(monkeypatch, tmp_path)
+    with Path(odds_budget.ODDS_USAGE_LEDGER_PATH).open("a") as f:
+        f.write(_ledger_line(0.5, "morning", 300, league="NBA"))
+        f.write(_ledger_line(1.5, "morning", 400, league="NBA"))  # yesterday's
+    assert odds_budget.game_backfill_allowance(_NOW, 2880, _backfill_cfg(reset_day=15)) == 300.0
+
+
+def test_the_early_window_backfill_takes_the_game_half_and_the_last_days_leftover(
     monkeypatch, tmp_path
 ) -> None:
     """Half a day from the reset, a later run's slot is the whole 1291 spendable (reserve
     709 of 2000, two later slots a day, floored to one slot): 645.5 a run to game markets,
-    1291 over the day's two runs, less the 91 they spent."""
+    1291 over the day's two runs, less the 91 they spent. The morning's share (1980 above
+    the 20 close reserve, the half day floored to one) less its 0 spent adds 1980. The
+    last-day leftover (1091) is smaller, so it adds nothing."""
     _two_live_leagues_and_a_week_of_spend(monkeypatch, tmp_path)
     with Path(odds_budget.ODDS_USAGE_LEDGER_PATH).open("a") as f:
         f.write(_ledger_line(0.5, "broad_games", 91, league="NBA"))
         f.write(_ledger_line(1.5, "broad_games", 400, league="NBA"))  # yesterday's
     cfg = _backfill_cfg(reset_day=11)
-    assert odds_budget.game_backfill_allowance(_NOW, 2000, cfg) == 1200.0
-    assert odds_budget.game_backfill_allowance(_NOW, 100, cfg) == 0.0
+    assert odds_budget.game_backfill_allowance(_NOW, 2000, cfg) == 1200.0 + 1980.0
+    assert odds_budget.game_backfill_allowance(_NOW, 10, cfg) == 0.0
