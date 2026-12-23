@@ -7,9 +7,9 @@ orchestration and the tab content live in one purpose each; the private helpers
 (``_decode``, ``_heat_css``, ``_gauge_svg``, ``_ranked_partners``, ``_render_stat_row``,
 ``_render_corr_cards``, ``_select_history_df``) are used only within this file. The
 Comps / Other-stats tabs read the ``current_offer_details`` sidecar prerendered at
-``prophecize`` time; the Correlated tab prices each partner beside the offer live through
-the slip rail's copula scorer (``slip_engine.score_slip``) and lists the best pairs by
-their fitted EV.
+``prophecize`` time; the Correlated tab prices each player partner beside the offer live
+through the slip rail's copula scorer (``slip_engine.score_slip``) and lists the best pairs
+by their fitted EV, then the team, matchup and game lines it correlates with by their lift.
 """
 
 import html
@@ -37,6 +37,7 @@ from sportstradamus.dashboard.legs import find_offer_idx, offer_subject
 from sportstradamus.dashboard.slip_engine import SlipScore, score_slip
 from sportstradamus.dashboard.theme import DIVERGING_COLORS, GRAY, SEQUENTIAL_COLORS
 from sportstradamus.leg_schema import build_leg, leg_label
+from sportstradamus.prediction.team_legs import is_line
 
 # Comps-tab heatmap on the "vs their avg" column: same diverging-ramp bucket semantics
 # as grid.py so a painted cell reads the same everywhere (DESIGN §4). Only the saturated
@@ -69,6 +70,7 @@ _GAUGE_TRACK_H = 26.0
 
 # Partners listed per side in the Correlated tab: under the fitted EV most pairs price
 # below 1, so the tab ranks instead of filtering, and the best few fit the dialog unscrolled.
+# The cap counts player pairs and lines together.
 _CORR_PARTNERS_SHOWN = 5
 
 
@@ -203,36 +205,44 @@ def _ranked_partners(
     ctxs: dict,
     mods: dict,
     platform: str | None,
-) -> list[tuple[dict, int, SlipScore]]:
-    """``(item, offer_idx, pair score)`` for the best partners, highest pair EV first.
+) -> list[tuple[dict, int, SlipScore | None]]:
+    """``(item, offer_idx, pair score)`` for the best partners: player pairs by pair EV,
+    then lines by lift.
 
     Resolves each partner back to its offer row (``find_offer_idx`` pinned to the
-    displayed offer's book), builds a canonical candidate leg, and prices the two-leg pair
-    the way the slip rail would. A partner that isn't in the current grid (``idx is None``,
-    e.g. a Board selection narrower than the offer pool), one the platform refuses beside
-    the focus, and one the fit did not price have no pair EV, so they stay out. At most
-    ``_CORR_PARTNERS_SHOWN`` come back.
+    displayed offer's book). A player partner is priced as the two-leg pair the slip rail
+    would build; one the platform refuses beside the focus, or one the fit did not price,
+    has no pair EV and stays out. A team, matchup or game line enters no two-leg entry (an
+    app takes a line only beside two or more players), so it comes back with no pair score,
+    after the priced pairs, highest ``mult`` (the snapshot's both-hit lift) first. A partner
+    that isn't in the current grid (``idx is None``, e.g. a Board selection narrower than
+    the offer pool) stays out. At most ``_CORR_PARTNERS_SHOWN`` come back.
     """
-    ranked = []
+    priced, lines = [], []
     for item in items:
         idx = find_offer_idx(item, filtered, platform=platform)
         if idx is None:
             continue
+        partner = filtered.loc[idx]
+        if is_line(partner):
+            lines.append((item, idx, None))
+            continue
         pair = score_slip(
-            [focus_leg, build_leg(filtered.loc[idx])],
+            [focus_leg, build_leg(partner)],
             ctxs,
             mods,
             platform=platform or "",
             bankroll=Decimal("0"),
         )
         if not pair.banned and pair.ev is not None:
-            ranked.append((item, idx, pair))
-    ranked.sort(key=lambda entry: entry[2].ev, reverse=True)
-    return ranked[:_CORR_PARTNERS_SHOWN]
+            priced.append((item, idx, pair))
+    priced.sort(key=lambda entry: entry[2].ev, reverse=True)
+    lines.sort(key=lambda entry: entry[0]["mult"], reverse=True)
+    return (priced + lines)[:_CORR_PARTNERS_SHOWN]
 
 
 def _render_corr_cards(
-    ranked: list[tuple[dict, int, SlipScore]],
+    ranked: list[tuple[dict, int, SlipScore | None]],
     group_label: str,
     filtered: pd.DataFrame,
     tab_key_prefix: str,
@@ -242,24 +252,30 @@ def _render_corr_cards(
     lookup is fixed to the displayed offer's own book (``find_correlation`` runs once per
     platform; ``filtered`` can hold both books for a game, so the resolution is pinned).
     Each pair prints its EV over its Model EV, the way the dialog's header prints a leg's: a
-    dash when a leg of it has no model chance.
+    dash when a leg of it has no model chance. A line, which has no pair price, prints its
+    own EV over its lift. The label reads off the offer row: the stored partner record has
+    no market level, so it would label a line as a player's prop.
     """
     if not ranked:
         return
     st.markdown(f"**{group_label}**")
     for i, (item, idx, pair) in enumerate(ranked):
+        partner = filtered.loc[idx]
         col1, col2, col3, col4 = st.columns([3, 1, 1, 1])
-        col1.markdown(f"**{leg_label(item)}**")
-        col2.markdown(
-            f"**EV {pair.ev:.2f}**  \n:gray[Model EV {number_text(pair.model_ev, '.2f')}]"
-        )
+        col1.markdown(f"**{leg_label(build_leg(partner))}**")
+        if pair is None:
+            col2.markdown(f"**Leg EV {partner['EV']:.2f}**  \n:gray[Lift ×{item['mult']:.2f}]")
+        else:
+            col2.markdown(
+                f"**EV {pair.ev:.2f}**  \n:gray[Model EV {number_text(pair.model_ev, '.2f')}]"
+            )
         if col3.button("View", icon=":material/arrow_forward:", key=f"{tab_key_prefix}_view_{i}"):
             st.session_state.detail_stack.append(idx)
             st.session_state.corr_nav = True
             st.rerun()
         if col4.button("+ slip", icon=":material/add:", key=f"{tab_key_prefix}_slip_{i}"):
-            add_to_simple_slip(filtered.loc[idx])
-            st.toast(f"Added {offer_subject(filtered.loc[idx])} to slip")
+            add_to_simple_slip(partner)
+            st.toast(f"Added {offer_subject(partner)} to slip")
 
 
 def _select_history_df(
@@ -299,7 +315,7 @@ def render_history_tab(row: pd.Series) -> None:
 
 
 def render_corr_tab(row: pd.Series, filtered: pd.DataFrame) -> None:
-    """Same-team and opponent partners, each side's best pairs by fitted EV first."""
+    """Same-team and opponent partners: each side's best pairs by fitted EV, then its lines."""
     # A parquet round-trip decodes a list<struct> cell to a numpy ndarray, not a
     # list — `x or []` on a >1-element ndarray raises (ambiguous truth value), so
     # branch on identity and convert explicitly instead of relying on truthiness.
@@ -316,4 +332,4 @@ def render_corr_tab(row: pd.Series, filtered: pd.DataFrame) -> None:
     _render_corr_cards(same, f"Same team — {row['Team']}", filtered, "corr_same")
     _render_corr_cards(opp, f"Opponent — {row['Opponent']}", filtered, "corr_opp")
     if not same and not opp:
-        st.caption("No priced pairs.")
+        st.caption("No correlated legs.")

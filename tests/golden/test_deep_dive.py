@@ -5,7 +5,8 @@ context-strip text); a line's dialog, which opens on the Movement tab under the 
 simulated distribution; the History chart's push on an integer line; the Model tab, which draws a player-market's one fit curve (``blend/fit_curve``) whichever
 line's row opens it and reads the board's numbers off it; the Movement tab's step chart, whose
 times must reach Vega as UTC instants; and the Correlated tab's ranking of partners by their
-pair's fitted EV and its platform-pinned ``Corr Same``/``Corr Opp`` → ``find_offer_idx`` lookup.
+pair's fitted EV, then its lines by lift, and its platform-pinned ``Corr Same``/``Corr Opp`` →
+``find_offer_idx`` lookup.
 """
 
 from __future__ import annotations
@@ -673,6 +674,59 @@ def test_ranked_partners_list_every_priced_pair_best_ev_first():
     )
     assert all(pair.ev < 1 for pair in pairs)
     assert pairs[1].model_ev > pairs[0].model_ev
+
+
+def test_line_partners_follow_the_priced_pairs_by_lift():
+    """A team line enters no two-leg entry, so it has no pair price; it still lists, after
+    the priced player pairs, the higher lift first, and the cap counts it."""
+    filtered, focus_leg, ctxs = _corr_fixture()
+    team_line = {
+        "Team": "LVA",
+        "Market": "Points",
+        "Bet": "Over",
+        "League": "WNBA",
+        "Game": "LVA/IND",
+        "Date": "2026-07-05",
+        "Platform": "Underdog",
+        "Market Level": "team",
+        "EV": 0.97,
+    }
+    lines = pd.DataFrame(
+        [team_line | {"Player": "LVA", "Line": 88.5}, team_line | {"Player": "IND", "Line": 81.5}],
+        index=[13, 14],
+    )
+    filtered = pd.concat([filtered, lines])
+    lva = {"player": "LVA", "market": "Points", "bet": "Over", "line": 88.5, "mult": 1.08}
+    ind = {"player": "IND", "market": "Points", "bet": "Over", "line": 81.5, "mult": 1.15}
+
+    ranked = _ranked_partners(
+        [lva, _YOUNG, ind, _BOSTON], filtered, focus_leg, ctxs, _NO_MODS, "Underdog"
+    )
+    assert [(idx, pair is None) for _item, idx, pair in ranked] == [
+        (12, False),
+        (11, False),
+        (14, True),
+        (13, True),
+    ]
+
+    extra = [_item(f"P{i}", "PTS", 10.5) for i in range(3)]
+    extra_rows = pd.DataFrame(
+        [
+            filtered.loc[11].to_dict() | {"Player": item["player"], "Market": "PTS", "Line": 10.5}
+            for item in extra
+        ],
+        index=[15, 16, 17],
+    )
+    capped = _ranked_partners(
+        [lva, ind, _YOUNG, _BOSTON, *extra],
+        pd.concat([filtered, extra_rows]),
+        focus_leg,
+        ctxs,
+        _NO_MODS,
+        "Underdog",
+    )
+    assert len(capped) == 5
+    assert all(pair is not None for *_, pair in capped)
 
 
 def _extract_corr_items(raw):
