@@ -11,21 +11,27 @@ Every governed response appends one JSON line to
 
     {ts, run, kind, key, endpoint, sport_key, league, cost, used, remaining, status}
 
-``run``/``kind`` come from :func:`set_run_context` ("broad" confer vs
-"close_lines"); ``key`` is the keys.json entry *name*, never the secret.
+``run``/``kind`` come from :func:`set_run_context` ("morning" or "broad" confer vs
+"close_lines"), and per-game market calls inside a run from :func:`buying`
+("morning_games", "broad_games", "backfill_games"); ``key`` is the keys.json entry
+*name*, never the secret.
 
-Floor invariant: vigil's closing-line pass is the per-game floor and is never
-governed. Before a broad confer run, :func:`broad_run_allowance` reserves
-the projected floor spend to cycle end (recent close-lines cost/day x days
-left x ``floor_safety_factor``), then a small game-line reserve — the live
-slate keeps buying cheap game lines down to the close floor even when props
-stop. The remainder is split per-slot across the broad slots left in the
-cycle, admitting props in ``league_priority`` order while each estimated
-per-run cost (recent-ledger mean per league, else the config's
-``league_seed_costs`` estimate, else ``default_league_run_cost``) still
-fits the slot share, plus a once-a-day starvation escape that lets one
-aging live league take a whole day's share. Config lives in
-``data/config/odds_api_budget.json`` — loaded eagerly here, not by
+Floor invariant: vigil's closing-line pass and the morning quote's early windows (each of
+the day's games' first-half or first-period markets, no alternates) are the daily floor,
+never governed. The morning quote's props come next: a day's share of what the floor
+reserve leaves, the longest-unbought league first when the share cannot buy every league.
+Before a later broad run, :func:`broad_run_allowance` reserves the projected floor spend
+to cycle end (the recent cost/day of close lines and morning early windows, and whole
+mornings' props at each league's run cost, x days left x ``floor_safety_factor``), then a
+small game-line reserve — the live slate keeps buying cheap game lines down to the close floor
+even when props stop. The remainder is split across the later broad slots left in the
+cycle, each run's share half to props and half to per-game markets (early windows, then
+alternates). Props are admitted in ``league_priority`` order while each estimated per-run
+cost (recent-ledger mean per league, else the config's ``league_seed_costs`` estimate,
+else ``default_league_run_cost``) still fits the props half, plus a once-a-day starvation
+escape that lets one aging live league take a whole day's share. What the game half
+leaves unspent by night buys past games' early windows (:func:`game_backfill_allowance`).
+Config lives in ``data/config/odds_api_budget.json`` — loaded eagerly here, not by
 ``helpers.config``.
 
 That split leaves no credit idle, so a historical backfill on the same key
@@ -59,6 +65,8 @@ import importlib.resources as pkg_resources
 import json
 import os
 from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
@@ -129,6 +137,20 @@ BACKFILL_WINDOW_DAYS = 1.0
 # September 2026 against 651 a day that week.
 BACKFILL_PACE_FLOOR_DAYS = 1.0
 
+# The ledgered run kinds of the daily floor: the morning quote's early windows and vigil.
+# Later runs reserve the morning's props off each league's run cost instead, which holds
+# them from the first day, before the ledger has seen a morning run.
+_FLOOR_KINDS = ("morning_games", "close_lines")
+# The run kinds whose per-event spend is player props, the basis of a league's run cost.
+_PROPS_KINDS = ("morning", "broad")
+# The owner's clock: a day, and so its morning run, starts at midnight Central.
+_CENTRAL = pytz.timezone("America/Chicago")
+# The day's first broad slot is the morning quote, paid from the floor reserve; the rest
+# share what the reserve leaves.
+_MORNING_SLOTS = 1
+# The last-paid stamp of a league never bought: older than any other.
+_NEVER = datetime.min.replace(tzinfo=UTC)
+
 # "unknown" so backfill scripts that import moneylines still record ledger
 # lines without tagging a run kind.
 _run = {
@@ -141,8 +163,19 @@ _run = {
 
 
 def set_run_context(kind: str) -> None:
-    """Stamp the run context ("broad" or "close_lines") and zero the totals."""
+    """Stamp the run context ("morning", "broad" or "close_lines") and zero the totals."""
     _run.update(kind=kind, run_id=datetime.now(UTC).isoformat(), calls=0, cost=0, failed=0)
+
+
+@contextmanager
+def buying(kind: str) -> Iterator[None]:
+    """Tag the calls inside as ``kind`` in the ledger, then restore the run's own kind."""
+    run_kind = _run["kind"]
+    _run["kind"] = kind
+    try:
+        yield
+    finally:
+        _run["kind"] = run_kind
 
 
 def run_summary() -> dict:
@@ -251,6 +284,17 @@ def _read_ledger(ledger: Path) -> list[tuple[datetime, str, dict]]:
     return entries
 
 
+def morning_due(now: datetime) -> bool:
+    """True until a morning run has touched the API since midnight Central."""
+    midnight = _CENTRAL.localize(
+        datetime.combine(now.astimezone(_CENTRAL).date(), datetime.min.time())
+    )
+    return not any(
+        ts >= midnight and r["kind"] == "morning"
+        for ts, _, r in _read_ledger(Path(str(ODDS_USAGE_LEDGER_PATH)))
+    )
+
+
 def _league_props_history(recent: list[dict]) -> tuple[dict[str, float], dict[str, datetime]]:
     """Mean cost and newest timestamp of the broad runs that *bought* a league's props.
 
@@ -266,7 +310,9 @@ def _league_props_history(recent: list[dict]) -> tuple[dict[str, float], dict[st
     once read 37.5 against a true 218.5, and an out-of-season league read 0.0.
     """
     props_rows = [
-        r for r in recent if r["kind"] == "broad" and r["league"] and r["endpoint"] == "event_odds"
+        r
+        for r in recent
+        if r["kind"] in _PROPS_KINDS and r["league"] and r["endpoint"] == "event_odds"
     ]
     run_totals: dict[tuple[str, str], float] = defaultdict(float)
     for r in props_rows:
@@ -293,8 +339,8 @@ def _plus_window(entries: list[tuple[datetime, str, dict]], now: datetime, cfg: 
 def estimate_costs(now: datetime, cfg: dict) -> tuple[float, dict[str, float], dict[str, datetime]]:
     """Estimate spend rates from the usage ledger.
 
-    Returns ``(floor_per_day, league_costs, last_paid)``: recent close-lines
-    burn per day (floored at ``floor_min_per_day``), the mean broad-run props
+    Returns ``(floor_per_day, league_costs, last_paid)``: recent morning game-market and
+    close-lines burn per day (floored at ``floor_min_per_day``), the mean broad-run props
     cost per league, and each league's newest paid-props timestamp, all over
     the last ``estimate_window_days`` of ``odds_api_plus`` records.
     ``league_seed_costs`` from the config bootstrap leagues the ledger hasn't
@@ -305,8 +351,8 @@ def estimate_costs(now: datetime, cfg: dict) -> tuple[float, dict[str, float], d
     entries = _read_ledger(ledger)
 
     recent = _plus_window(entries, now, cfg)
-    close_total = sum(r["cost"] for r in recent if r["kind"] == "close_lines")
-    floor_per_day = max(close_total / cfg["estimate_window_days"], cfg["floor_min_per_day"])
+    floor_total = sum(r["cost"] for r in recent if r["kind"] in _FLOOR_KINDS)
+    floor_per_day = max(floor_total / cfg["estimate_window_days"], cfg["floor_min_per_day"])
     means, last_paid = _league_props_history(recent)
     league_costs = {**cfg.get("league_seed_costs", {}), **means}
 
@@ -427,6 +473,71 @@ class BudgetDecision(NamedTuple):
     reserve: float
     per_slot: float
     spendable: float
+    # Credits a later run may spend on per-game markets: half its slot. The morning's
+    # early windows are floor, bought whole.
+    game_credits: float
+
+
+def _admit(order: list[str], run_costs: dict[str, float], allowance: float) -> list[str]:
+    """The leagues of ``order`` whose run costs fit ``allowance`` in turn, greedily."""
+    allowed = []
+    for league in order:
+        if run_costs[league] <= allowance:
+            allowed.append(league)
+            allowance -= run_costs[league]
+    return allowed
+
+
+def _starved_escape(
+    unbought: list[str],
+    allowed: list[str],
+    league_tiers: dict[str, str],
+    run_costs: dict[str, float],
+    day_share: float,
+) -> list[str]:
+    """The first unbought live league left out whose run fits ``day_share``, if any.
+
+    One escape per run: the next probe's live remaining header re-paces around it.
+    """
+    starved = [
+        lg
+        for lg in unbought
+        if league_tiers[lg] == "live" and lg not in allowed and run_costs[lg] <= day_share
+    ]
+    return starved[:1]
+
+
+def _reason(allowed: list[str], admit_order: list[str]) -> str:
+    if len(allowed) == len(admit_order):
+        return "ok"
+    return "partial" if allowed else "no_fit"
+
+
+def _morning_decision(
+    above_floor: float,
+    days_left: float,
+    admit_order: list[str],
+    league_tiers: dict[str, str],
+    run_costs: dict[str, float],
+    last_paid: dict[str, datetime],
+) -> BudgetDecision:
+    """The morning's props on a day's share of ``above_floor``, the stalest leagues first."""
+    if above_floor <= 0:
+        return BudgetDecision((), (), "floor_reserve", 0.0, 0.0, above_floor, 0.0)
+    day_share = above_floor / max(days_left, 1.0)
+    stalest = sorted(
+        admit_order, key=lambda lg: (league_tiers[lg] != "live", last_paid.get(lg, _NEVER))
+    )
+    allowed = _admit(stalest, run_costs, day_share)
+    return BudgetDecision(
+        tuple(allowed),
+        tuple(admit_order),
+        _reason(allowed, admit_order),
+        0.0,
+        day_share,
+        above_floor,
+        0.0,
+    )
 
 
 def broad_run_allowance(
@@ -437,74 +548,80 @@ def broad_run_allowance(
     league_costs: dict[str, float],
     last_paid: dict[str, datetime],
     cfg: dict,
+    *,
+    morning: bool = False,
 ) -> BudgetDecision:
     """Decide which leagues a broad confer run may fetch within budget.
 
     ``remaining`` is the live ``X-Requests-Remaining`` header value. The
     close-lines floor to cycle end (x ``floor_safety_factor``) is reserved
-    first, plus a small game-line reserve for the slate: game lines are the
-    cheapest product, so ``gameline_leagues`` keeps every live and preseason
-    league buying them down to the close floor, past the point props stop.
-    The rest is split across the broad slots left in the cycle and handed
-    out as props admission while each league's estimated run cost still
+    first, the morning's early windows with it. The morning run's props take a
+    day's share of what is left above it: live leagues before preseason ones,
+    the longest unbought first, while each league's props fit.
+    Later runs reserve whole mornings to come too, plus a small game-line
+    reserve for the slate: game lines are the cheapest product, so
+    ``gameline_leagues`` keeps every live and preseason league buying them down
+    to the close floor, past the point props stop. The rest is split across the
+    later broad slots left in the cycle, half to per-game markets and half
+    handed out as props admission while each league's estimated run cost still
     fits — live leagues in ``league_priority`` order, then preseason leagues
-    likewise (about-to-start leagues ride the bottom of the list until
-    opening night). At most one live league per run whose props have gone
-    unbought past ``STARVED_PROPS_AFTER_DAYS`` is then admitted against the
-    whole day's share instead of the single slot.
+    likewise. At most one live league per run whose props have gone unbought
+    past ``STARVED_PROPS_AFTER_DAYS`` is then admitted against the whole day's
+    props share instead of the single slot.
     """
-    # style: allow-complexity — flat admission policy (CC 16): reserve math, the
-    # per-slot greedy loop, and the starvation scan all share pacing state
-    # (allowed, per_slot, day_share); extracting a leg would fragment one decision.
     admit_order = [lg for lg in cfg["league_priority"] if league_tiers.get(lg) == "live"] + [
         lg for lg in cfg["league_priority"] if league_tiers.get(lg) == "preseason"
     ]
     if not admit_order:
-        return BudgetDecision((), (), "idle", 0.0, 0.0, 0.0)
+        return BudgetDecision((), (), "idle", 0.0, 0.0, 0.0, 0.0)
     _, cycle_end = cycle_bounds(now, cfg["cycle_reset_day"])
     days_left = (cycle_end - now).total_seconds() / 86400
+    run_costs = {lg: league_costs.get(lg, cfg["default_league_run_cost"]) for lg in admit_order}
     close_reserve = floor_per_day * days_left * cfg["floor_safety_factor"]
+    gameline_leagues = tuple(admit_order) if remaining > close_reserve else ()
+    if morning:
+        return _morning_decision(
+            remaining - close_reserve, days_left, admit_order, league_tiers, run_costs, last_paid
+        )._replace(reserve=close_reserve)
+    morning_reserve = sum(run_costs.values()) * days_left * cfg["floor_safety_factor"]
     gameline_reserve = (
         GAME_LINE_RUN_COST * len(admit_order) * cfg["broad_slots_per_day"] * days_left
     )
-    reserve = close_reserve + gameline_reserve
-    gameline_leagues = tuple(admit_order) if remaining > close_reserve else ()
+    reserve = close_reserve + morning_reserve + gameline_reserve
     spendable = remaining - reserve
     if spendable <= 0:
-        return BudgetDecision((), gameline_leagues, "floor_reserve", reserve, 0.0, spendable)
-    per_slot = spendable / max(cfg["broad_slots_per_day"] * days_left, 1.0)
-    allowance = per_slot
-    allowed: list[str] = []
-    for league in admit_order:
-        cost = league_costs.get(league, cfg["default_league_run_cost"])
-        if cost <= allowance:
-            allowed.append(league)
-            allowance -= cost
-    # One escape per run: the next probe's live remaining header re-paces around it.
+        return BudgetDecision((), gameline_leagues, "floor_reserve", reserve, 0.0, spendable, 0.0)
+    later_slots = cfg["broad_slots_per_day"] - _MORNING_SLOTS
+    per_slot = spendable / max(later_slots * days_left, 1.0)
+    props_share = per_slot / 2
+    allowed = _admit(admit_order, run_costs, props_share)
     stale_cutoff = now - timedelta(days=STARVED_PROPS_AFTER_DAYS)
-    day_share = per_slot * cfg["broad_slots_per_day"]
-    for league in admit_order:
-        if league_tiers.get(league) != "live" or league in allowed:
-            continue
-        last = last_paid.get(league)
-        if last is not None and last >= stale_cutoff:
-            continue
-        if league_costs.get(league, cfg["default_league_run_cost"]) <= day_share:
-            allowed.append(league)
-            break
-    if len(allowed) == len(admit_order):
-        reason = "ok"
-    elif allowed:
-        reason = "partial"
-    else:
-        reason = "no_fit"
-    return BudgetDecision(tuple(allowed), gameline_leagues, reason, reserve, per_slot, spendable)
+    unbought = [lg for lg in admit_order if last_paid.get(lg, _NEVER) < stale_cutoff]
+    allowed += _starved_escape(
+        unbought, allowed, league_tiers, run_costs, props_share * later_slots
+    )
+    return BudgetDecision(
+        tuple(allowed),
+        gameline_leagues,
+        _reason(allowed, admit_order),
+        reserve,
+        per_slot,
+        spendable,
+        per_slot / 2,
+    )
+
+
+def _paced_decision(now: datetime, remaining: int, cfg: dict) -> BudgetDecision:
+    """A later broad run's decision on the activity snapshot and the ledger's spend rates."""
+    tiers = {league: record["tier"] for league, record in (_fresh_leagues() or {}).items()}
+    floor_per_day, league_costs, last_paid = estimate_costs(now, cfg)
+    return broad_run_allowance(now, remaining, tiers, floor_per_day, league_costs, last_paid, cfg)
 
 
 def backfill_allowance(now: datetime, remaining: int, cfg: dict) -> float:
     """Credits a historical backfill may spend now, out of what live polling would leave.
 
-    The governor's spendable balance (``remaining`` less its close-lines and
+    The governor's spendable balance (``remaining`` less its close-lines, morning and
     game-line reserve) less the broad runs still to come: their spend per day over
     ``estimate_window_days``, padded by ``floor_safety_factor``, for the days left
     and never fewer than ``BACKFILL_PACE_FLOOR_DAYS``. Zero until the cycle's last
@@ -515,13 +632,26 @@ def backfill_allowance(now: datetime, remaining: int, cfg: dict) -> float:
     days_left = (cycle_end - now).total_seconds() / 86400
     if days_left > BACKFILL_WINDOW_DAYS:
         return 0.0
-    tiers = {league: record["tier"] for league, record in (_fresh_leagues() or {}).items()}
-    floor_per_day, league_costs, last_paid = estimate_costs(now, cfg)
-    spendable = broad_run_allowance(
-        now, remaining, tiers, floor_per_day, league_costs, last_paid, cfg
-    ).spendable
+    spendable = _paced_decision(now, remaining, cfg).spendable
     recent = _plus_window(_read_ledger(Path(str(ODDS_USAGE_LEDGER_PATH))), now, cfg)
-    broad_spend = sum(r["cost"] for r in recent if r["kind"] == "broad")
+    broad_spend = sum(r["cost"] for r in recent if r["kind"] in ("broad", "broad_games"))
     days_held = max(days_left, BACKFILL_PACE_FLOOR_DAYS)
     pace = broad_spend / cfg["estimate_window_days"] * days_held * cfg["floor_safety_factor"]
     return max(spendable - pace, 0.0)
+
+
+def game_backfill_allowance(now: datetime, remaining: int, cfg: dict) -> float:
+    """Credits the early-window history may spend now: what the game half left unspent.
+
+    A day's game half is one later run's ``game_credits`` for each later broad slot;
+    the per-game markets those runs bought over the last day come off it.
+    """
+    decision = _paced_decision(now, remaining, cfg)
+    day_ago = now - timedelta(days=1)
+    spent = sum(
+        r["cost"]
+        for ts, _, r in _read_ledger(Path(str(ODDS_USAGE_LEDGER_PATH)))
+        if ts >= day_ago and r["kind"] == "broad_games"
+    )
+    later_slots = cfg["broad_slots_per_day"] - _MORNING_SLOTS
+    return max(decision.game_credits * later_slots - spent, 0.0)

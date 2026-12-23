@@ -165,6 +165,7 @@ def jobs(tmp_path, monkeypatch):
     monkeypatch.setattr(stages_module, "STAGE_STAMPS_PATH", tmp_path / "stage_stamps.json")
     mocks = MagicMock()
     monkeypatch.setattr(upkeep, "backfill_historical_odds", mocks.backfill)
+    monkeypatch.setattr(upkeep, "backfill_early_windows", mocks.early)
     monkeypatch.setattr(upkeep, "fp_fetch", mocks.fp)
     monkeypatch.setattr(upkeep, "ctg_fetch", mocks.ctg)
     monkeypatch.setattr(upkeep, "subprocess", mocks.subprocess)
@@ -180,10 +181,11 @@ def _stamp(tmp_path, day, names=("fp fetch", "ctg fetch", "gate status", "headsh
     (tmp_path / "stage_stamps.json").write_text(json.dumps(dict.fromkeys(names, day)))
 
 
-def test_a_first_night_stamps_each_due_stage_and_runs_only_the_backfill(jobs, tmp_path):
+def test_a_first_night_stamps_each_due_stage_and_runs_only_the_backfills(jobs, tmp_path):
     upkeep.run_upkeep(Stages("reflect"), THURSDAY)
 
-    assert _ran(jobs) == ["backfill"]
+    assert _ran(jobs) == ["backfill", "early"]
+    jobs.early.assert_called_once_with("odds_api_plus", THURSDAY)
     assert json.loads((tmp_path / "stage_stamps.json").read_text()) == {
         "fp fetch": "2026-12-10",
         "ctg fetch": "2026-12-07",
@@ -197,7 +199,7 @@ def test_every_upkeep_stage_past_its_day_runs_in_order(jobs, tmp_path):
 
     upkeep.run_upkeep(Stages("reflect"), THURSDAY)
 
-    assert _ran(jobs) == ["backfill", "fp", "ctg", "subprocess.run", "headshots"]
+    assert _ran(jobs) == ["backfill", "early", "fp", "ctg", "subprocess.run", "headshots"]
     jobs.fp.assert_called_once_with(["run"], standalone_mode=False)
     jobs.ctg.assert_called_once_with(["run"], standalone_mode=False)
     jobs.headshots.assert_called_once_with([], standalone_mode=False)
@@ -222,7 +224,7 @@ def test_a_stage_that_succeeded_on_or_since_its_day_waits_for_the_next(jobs, tmp
 
     upkeep.run_upkeep(Stages("reflect"), THURSDAY)
 
-    assert _ran(jobs) == ["backfill", "ctg", "headshots"]
+    assert _ran(jobs) == ["backfill", "early", "ctg", "headshots"]
     written = json.loads(stamps.read_text())
     assert written["ctg fetch"] == written["headshots"] == date.today().isoformat()
     assert (written["fp fetch"], written["gate status"]) == ("2026-12-10", "2026-12-01")

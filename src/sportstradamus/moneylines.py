@@ -20,8 +20,11 @@ from props admission: they are bought for the whole live slate whenever
 the close-lines floor holds, even on runs where props fit nothing.
 
 ``confer`` runs as named stages (``helpers/stages.py``): the governor, game lines and
-their archive write, props and theirs, then the simulated-bettor ledger's slot when one
-is due. A failed stage does not stop the ones after it; the job then exits 1 naming it.
+their archive write, props and theirs, the per-game markets (:func:`get_game_markets`:
+early windows, then alternates) and theirs, then the simulated-bettor ledger's slot when
+one is due. The day's first run is the morning quote: the props its share buys and each
+of the day's games' early window, no alternates. A failed stage does not stop the ones
+after it; the job then exits 1 naming it.
 
 ``vigil`` is the cheap targeted pass. It fetches each game in
 ``data/runtime/upcoming_events.json`` (refreshed by every broad ``confer`` run) that
@@ -287,25 +290,34 @@ def _classify_league_activity(key, sports):
     return {lg: rec["tier"] for lg, rec in leagues.items() if rec["tier"] != "idle"}
 
 
-def _resolve_broad_run_leagues(keys, cli_log):
-    """Probe the sports index and decide which leagues a broad run may fetch.
+class _Admission(NamedTuple):
+    props_leagues: tuple[str, ...] | None
+    gameline_leagues: tuple[str, ...] | None
+    skip_run: bool
+    game_credits: int
+    morning: bool
 
-    Returns ``(props_leagues, gameline_leagues, skip_run, slot_credits)``. The two tuples
-    are independent admissions: props are paced per slot, while game lines
-    (3 credits/league) cover the whole live slate whenever the close-lines
-    floor holds — a props ``no_fit`` run becomes a cheap gameline-only run
-    instead of a full skip. Both tuples are ``None`` for an unrestricted run
-    (probe failure, or the governor not enforcing); ``skip_run`` is ``True``
-    only when enforcement is on and both are empty (every league idle, or
-    the close-lines floor breached).
+
+def _resolve_broad_run_leagues(keys, cli_log):
+    """Stamp the run as the day's morning quote or a later run, then decide what it may fetch.
+
+    The two league tuples are independent admissions: props are paced per slot, while
+    game lines (3 credits/league) cover the whole live slate whenever the close-lines
+    floor holds — a props ``no_fit`` run becomes a cheap gameline-only run instead of a
+    full skip. ``game_credits`` caps the run's per-game markets. Both tuples are
+    ``None`` for an unrestricted run (probe failure, or the governor not enforcing),
+    which buys no per-game markets; ``skip_run`` is ``True`` only when enforcement is on
+    and both are empty (every league idle, or the close-lines floor breached).
     """
+    morning = odds_budget.morning_due(datetime.now(pytz.utc))
+    odds_budget.set_run_context("morning" if morning else "broad")
     # The sports index is a free endpoint; its quota headers feed the governor.
     res = _get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": keys["odds_api_plus"]})
     if res.status_code != HTTPStatus.OK:
         cli_log.warning(
             "budget probe failed, proceeding ungoverned", extra={"status": res.status_code}
         )
-        return None, None, False, 0
+        return _Admission(None, None, False, 0, morning)
 
     active = [s for s in res.json() if _active_in_scope(s)]
     remaining = int(res.headers["X-Requests-Remaining"])
@@ -314,7 +326,7 @@ def _resolve_broad_run_leagues(keys, cli_log):
     now = datetime.now(pytz.utc)
     floor_per_day, league_costs, last_paid = odds_budget.estimate_costs(now, cfg)
     decision = odds_budget.broad_run_allowance(
-        now, remaining, tiers, floor_per_day, league_costs, last_paid, cfg
+        now, remaining, tiers, floor_per_day, league_costs, last_paid, cfg, morning=morning
     )
     cli_log.info(
         "budget decision",
@@ -327,6 +339,7 @@ def _resolve_broad_run_leagues(keys, cli_log):
             "reserve": round(decision.reserve),
             "per_slot": round(decision.per_slot),
             "spendable": round(decision.spendable),
+            "game_credits": round(decision.game_credits),
             "remaining": remaining,
             "floor_per_day": round(floor_per_day),
         },
@@ -334,11 +347,16 @@ def _resolve_broad_run_leagues(keys, cli_log):
     if cfg["enforce"] and not decision.allowed_leagues and not decision.gameline_leagues:
         # Exit 0: a governor skip is success, not a healthchecks FAIL.
         cli_log.info("budget skip: nothing admitted", extra={"reason": decision.reason})
-        return None, None, True, 0
+        return _Admission(None, None, True, 0, morning)
     if cfg["enforce"]:
-        credits = int(decision.per_slot) if decision.allowed_leagues else 0
-        return decision.allowed_leagues, decision.gameline_leagues, False, credits
-    return None, None, False, 0
+        return _Admission(
+            decision.allowed_leagues,
+            decision.gameline_leagues,
+            False,
+            int(decision.game_credits),
+            morning,
+        )
+    return _Admission(None, None, False, 0, morning)
 
 
 @click.command()
@@ -365,14 +383,10 @@ def confer(fixture_dir: Path | None, log_level: str):
         keys = json.load(infile)
     stages = Stages("confer")
 
-    props_leagues = gameline_leagues = None
-    skip_run = False
-    slot_credits = 0
+    admission = _Admission(None, None, False, 0, False)
     if fixture_dir is None:
-        odds_budget.set_run_context("broad")
-        admission = stages.run("governor", _resolve_broad_run_leagues, keys, cli_log)
-        if admission is not None:
-            props_leagues, gameline_leagues, skip_run, slot_credits = admission
+        admission = stages.run("governor", _resolve_broad_run_leagues, keys, cli_log) or admission
+    props_leagues, gameline_leagues, skip_run, game_credits, morning = admission
 
     # A budget skip leaves the fetch stages out on purpose and exits 0; a failed governor
     # skips them through `needs`, which fails the job.
@@ -399,10 +413,21 @@ def confer(fixture_dir: Path | None, log_level: str):
                 stat_map["Odds API"],
                 fixture_dir=fixture_dir,
                 leagues=props_leagues,
-                slot_credits=slot_credits,
                 needs=("governor",),
             )
             stages.run("archive write props", archive.write)
+        if morning or game_credits > 0:
+            stages.run(
+                "game markets",
+                get_game_markets,
+                archive,
+                keys["odds_api_plus"],
+                game_credits,
+                leagues=gameline_leagues,
+                morning=morning,
+                needs=("governor",),
+            )
+            stages.run("archive write game markets", archive.write)
         cli_log.info("run usage", extra=odds_budget.run_summary())
 
     # A fixture run belongs to the integration suite, which must never commit a real slot.
@@ -673,8 +698,8 @@ def _fetch_event_odds(req, sport, event_id, region_markets):
     return merged
 
 
-def _event_slate(sports, props, date, req, slot_credits):
-    """Reserve every prop in the admitted slate before using spare credits on game lines."""
+def _event_slate(sports, props, date, req):
+    """Every admitted league's events inside the request's day window, with their prop calls."""
     slate = []
     for sport, league in sports:
         params = {**req.params, "markets": ",".join(props[league])}
@@ -687,26 +712,8 @@ def _event_slate(sports, props, date, req, slot_credits):
                 pytz.timezone("America/Chicago")
             )
             if game_date <= date + timedelta(days=req.day_delta):
-                regions = _region_markets(league, props)
-                slot_credits -= sum(len(markets) for _, markets in regions)
-                slate.append((sport, league, event, game_date, regions))
-
-    if not req.historical and slot_credits > 0:
-        _add_game_markets(slate, date, slot_credits)
+                slate.append((sport, league, event, game_date, _region_markets(league, props)))
     return slate
-
-
-def _add_game_markets(slate, date, credits):
-    # Keep every prop call and use only its US region. Cover early lines across the
-    # slate before alternates, charging even markets that books haven't posted yet.
-    upcoming = sorted((row for row in slate if row[3] > date), key=itemgetter(3))
-    bundles = [event_game_markets(league) for _, league, *_ in upcoming]
-    for choices in zip(*bundles, strict=True):
-        for (_, _, _, _, regions), extras in zip(upcoming, choices, strict=True):
-            us = dict(regions)["us"]
-            if us and len(extras) <= credits:
-                us.extend(extras)
-                credits -= len(extras)
 
 
 def _record_upcoming_event(ledger, sport, event, league):
@@ -729,7 +736,6 @@ def get_props(
     fixture_dir: Path | None = None,
     observed_at_hour=None,
     leagues=None,
-    slot_credits=0,
 ):
     """Fetch per-event player-prop markets and store book-level EVs.
 
@@ -751,9 +757,7 @@ def get_props(
 
     req = _props_request(apikey, date, historical)
     ledger = {(e["sport_key"], e["event_id"]): e for e in read_upcoming_events()}
-    for sport, league, event, game_date, region_markets in _event_slate(
-        sports, props, date, req, slot_credits
-    ):
+    for sport, league, event, game_date, region_markets in _event_slate(sports, props, date, req):
         payload = _fetch_event_odds(req, sport, event["id"], region_markets)
         if payload is False:
             return archive
@@ -775,6 +779,75 @@ def get_props(
     if not historical:
         write_upcoming_events(_prune_upcoming_events(list(ledger.values())))
 
+    return archive
+
+
+def _game_slate(sports, req, as_of, today_only):
+    """``(start, sport_key, league, event)`` for each game after ``as_of``, soonest first."""
+    central = pytz.timezone("America/Chicago")
+    horizon = datetime.now(central) + timedelta(days=req.day_delta)
+    slate = []
+    for sport_key, league in sports:
+        events = _get_with_retry(req.event_url_template.format(sport=sport_key), params=req.params)
+        if events.status_code != HTTPStatus.OK:
+            logger.warning(f"game markets: {league} events feed returned {events.status_code}")
+            continue
+        for event in events.json()["data"] if req.historical else events.json():
+            start = datetime.fromisoformat(event["commence_time"]).astimezone(central)
+            same_day = start.date() == as_of.astimezone(central).date()
+            if as_of < start <= horizon and (same_day or not today_only):
+                slate.append((start, sport_key, league, event))
+    return sorted(slate, key=itemgetter(0))
+
+
+def _pick_game_markets(slate, credits, early_only):
+    """Each slate game's markets to buy: every early window, then alternates, soonest first.
+
+    Capped at ``credits`` markets unless ``early_only``, which buys every early window.
+    """
+    picks: dict[int, list[str]] = {}
+    for tier in (0,) if early_only else (0, 1):
+        for i, (_, _, league, _) in enumerate(slate):
+            markets = event_game_markets(league)[tier]
+            if markets and (early_only or len(markets) <= credits):
+                picks.setdefault(i, []).extend(markets)
+                credits -= len(markets)
+    return picks
+
+
+def get_game_markets(
+    archive, apikey, credits, *, leagues=None, sport="All", key=None, morning=False, date=None
+):
+    """Buy each upcoming game's per-event markets: its early window, then its alternates.
+
+    ``leagues``, ``sport`` and ``key`` pick the slate as in :func:`get_props`. Games are
+    covered soonest first, every early window on the slate before any alternate, while
+    their market count (one credit a market, charged whether or not a book has posted it
+    yet) fits ``credits``. The morning run buys every early window of today's games and
+    nothing more, whatever ``credits`` says: they are floor. A historical ``date`` (an
+    aware as-of time) does the same for that day's games still to start, stamped at the
+    snapshot: the caller prices a date whole. Each call is ledgered under its own
+    game-market run kind.
+    """
+    historical = date is not None
+    sports = _props_sports(apikey, sport, key, historical, leagues)
+    if sports is None:
+        return archive
+    as_of = date or datetime.now(pytz.timezone("America/Chicago"))
+    req = _props_request(apikey, as_of, historical)
+    observed_at = as_of.astimezone(pytz.utc).replace(tzinfo=None) if historical else None
+    kind = "backfill_games" if historical else "morning_games" if morning else "broad_games"
+    early_only = morning or historical
+    with odds_budget.buying(kind):
+        slate = _game_slate(sports, req, as_of, today_only=early_only)
+        for i, markets in _pick_game_markets(slate, credits, early_only).items():
+            start, sport_key, league, event = slate[i]
+            payload = _fetch_event_odds(req, sport_key, event["id"], (("us", markets),))
+            if payload is False:
+                return archive
+            if payload:
+                day = start.strftime("%Y-%m-%d")
+                _archive_event_props(archive, payload, league, {}, day, observed_at)
     return archive
 
 

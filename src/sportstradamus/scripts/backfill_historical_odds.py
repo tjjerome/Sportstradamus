@@ -32,6 +32,8 @@ only the dates the credit cycle's leftover covers
 (:func:`sportstradamus.helpers.odds_budget.backfill_allowance`), and with
 ``--newest-first`` the history it holds is always one unbroken block ending at
 ``--end``. Reflect's ``odds backfill`` stage (``sportstradamus/upkeep.py``) runs it that way.
+Its ``early window backfill`` stage runs :func:`backfill_early_windows`, which buys past
+games' first-half and first-period markets with what the day's game-market share left.
 """
 
 import bisect
@@ -39,6 +41,7 @@ import datetime
 import importlib.resources as pkg_resources
 import itertools
 import json
+from operator import itemgetter
 from pathlib import Path
 
 import click
@@ -47,12 +50,14 @@ import numpy as np
 import pytz
 
 from sportstradamus import data
+from sportstradamus.books.odds_game import event_game_markets
 from sportstradamus.helpers import Archive, odds_budget
 from sportstradamus.moneylines import (
     ODDS_API_SPORTS_URL,
     OddsAPIAuthError,
     _get_with_retry,
     _region_markets,
+    get_game_markets,
     get_moneylines,
     get_props,
 )
@@ -143,6 +148,13 @@ ODDS_API_SPORT_KEYS = {
     "NHL": "icehockey_nhl",
     "MLB": "baseball_mlb",
 }
+
+
+# The Odds API's history of period markets starts here.
+EARLY_WINDOW_HISTORY_START = "2023-05-03"
+# 16:00 UTC is 10am Central, before every regular US start, so the snapshot holds each
+# game's pregame early-window board.
+EARLY_WINDOW_SNAPSHOT_HOUR = 16
 
 
 class _CaptureArchive:
@@ -575,3 +587,68 @@ def main(
 
 if __name__ == "__main__":
     main()
+
+
+def backfill_early_windows(key_name: str, today: datetime.date) -> None:
+    """Buy past games' early-window markets, newest date first, with the game half's leftover.
+
+    Every simulated league's archived game-dates before ``today`` back to
+    ``EARLY_WINDOW_HISTORY_START`` are priced as :func:`_affordable_runs` prices a date and
+    bought while :func:`odds_budget.game_backfill_allowance` covers them, stopping at the
+    first that does not fit, so the history held stays one unbroken block ending
+    yesterday. Each date is written and logged done on its own; a date with a failed call
+    stops the pull unlogged.
+    """
+    with open(pkg_resources.files("sportstradamus.creds") / "keys.json") as f:
+        paying_key = json.load(f)[key_name]
+    yesterday = (today - datetime.timedelta(days=1)).isoformat()
+    candidates = []
+    for league, sport_key in ODDS_API_SPORT_KEYS.items():
+        early = event_game_markets(league)[0]
+        if not early:
+            continue
+        done = _load_done(f"{league}|early-windows")
+        dates = [
+            d
+            for d in _game_dates(league, ["Moneyline"], EARLY_WINDOW_HISTORY_START, yesterday)
+            if d.isoformat() not in done
+        ]
+        games = _games_per_date(league, dates)
+        per_game = HISTORICAL_MARKET_COST * len(early)
+        candidates += [
+            (
+                d,
+                league,
+                sport_key,
+                HISTORICAL_EVENTS_COST + per_game * (games.get(d, 0) + EXTRA_GAMES_PRICED),
+            )
+            for d in dates
+        ]
+    quota = _get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": paying_key})
+    allowance = odds_budget.game_backfill_allowance(
+        datetime.datetime.now(pytz.utc),
+        int(quota.headers["X-Requests-Remaining"]),
+        odds_budget.BUDGET_CFG,
+    )
+    click.echo(f"early windows: {len(candidates)} date(s) to buy, {allowance:.0f} credits spare")
+    archive = Archive()
+    for d, league, sport_key, price in sorted(candidates, key=itemgetter(0), reverse=True):
+        if price > allowance:
+            break
+        failed_before = odds_budget.run_summary()["failed"]
+        get_game_markets(
+            archive,
+            paying_key,
+            0,
+            sport=league,
+            key=sport_key,
+            date=_as_of(d, EARLY_WINDOW_SNAPSHOT_HOUR),
+        )
+        if odds_budget.run_summary()["failed"] > failed_before:
+            raise click.ClickException(
+                f"{league} {d}: an Odds API call failed; date not marked done"
+            )
+        archive.write()
+        _mark_done(f"{league}|early-windows", d.isoformat())
+        allowance -= price
+        click.echo(f"  {league} {d}: bought, {allowance:.0f} credits left")

@@ -296,7 +296,11 @@ def _wire_confer(monkeypatch, tmp_path, admission, slot=None):
     monkeypatch.delenv(DEADLINE_ENV, raising=False)
     archive = _FakeArchive(None)
     committed = []
-    monkeypatch.setattr(moneylines, "_resolve_broad_run_leagues", lambda keys, log: admission)
+    monkeypatch.setattr(
+        moneylines,
+        "_resolve_broad_run_leagues",
+        lambda keys, log: admission and moneylines._Admission(*admission, False),
+    )
     monkeypatch.setattr(moneylines, "Archive", lambda: archive)
     monkeypatch.setattr(moneylines, "get_moneylines", lambda archive, keys, leagues: archive)
     monkeypatch.setattr(moneylines, "get_props", lambda archive, *args, **kwargs: archive)

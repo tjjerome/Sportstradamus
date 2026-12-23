@@ -16,6 +16,7 @@ from sportstradamus.collectors.fantasypoints.cli import fp_fetch
 from sportstradamus.collectors.headshots import headshots
 from sportstradamus.helpers import odds_budget
 from sportstradamus.helpers.stages import Stages
+from sportstradamus.scripts.backfill_historical_odds import backfill_early_windows
 from sportstradamus.scripts.backfill_historical_odds import main as backfill_historical_odds
 
 # The pull pays from the key live polling spends: without --surplus-only the same pull buys its
@@ -38,9 +39,10 @@ def latest_weekday(today: date, weekday: int) -> date:
 
 
 def run_upkeep(stages: Stages, today: date) -> None:
-    """Run the odds backfill, then each collector and monthly job that is due by ``today``.
+    """Run the odds backfills, then each collector and monthly job that is due by ``today``.
 
-    The backfill runs every night: it buys nothing until the credit cycle's last day. The
+    The backfills run every night. The props pull buys nothing until the credit cycle's
+    last day; the early-window pull buys what the day's game-market share left. The
     gate-status PR reads the live metrics reflect wrote, so it waits on them.
     """
     pull = odds_budget.BUDGET_CFG["backfill"]
@@ -64,6 +66,9 @@ def run_upkeep(stages: Stages, today: date) -> None:
         ],
         standalone_mode=False,
         optional=True,
+    )
+    stages.run(
+        "early window backfill", backfill_early_windows, BACKFILL_KEY_NAME, today, optional=True
     )
     stages.run_due(
         "fp fetch", latest_weekday(today, FP_WEEKDAY), fp_fetch, ["run"], standalone_mode=False

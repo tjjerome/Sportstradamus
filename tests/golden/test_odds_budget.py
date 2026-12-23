@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 from sportstradamus import moneylines
 from sportstradamus.helpers import io, odds_budget
@@ -37,7 +38,7 @@ _ESTIMATE_CFG = {"estimate_window_days": 7, "floor_min_per_day": 10}
 def _allowance_cfg(**overrides) -> dict:
     cfg = {
         "cycle_reset_day": 1,
-        "broad_slots_per_day": 2,
+        "broad_slots_per_day": 3,
         "floor_safety_factor": 1.0,
         "default_league_run_cost": 500,
         "league_priority": ["NBA", "MLB", "NFL", "NHL", "WNBA"],
@@ -232,15 +233,18 @@ def test_season_opener_converts_to_chicago_date(monkeypatch, tmp_path) -> None:
 def test_broad_run_allowance_admits_all() -> None:
     decision = odds_budget.broad_run_allowance(
         _TEN_DAYS_LEFT,
-        5000,
+        10000,
         {"NBA": "live", "WNBA": "live"},
         100.0,
-        {"NBA": 120.0, "WNBA": 60.0},
+        {"NBA": 100.0, "WNBA": 50.0},
         {},
         _allowance_cfg(),
     )
-    # reserve 1120 = close 1000 + game-line 3 * 2 leagues * 2 slots * 10 days.
-    assert decision == BudgetDecision(("NBA", "WNBA"), ("NBA", "WNBA"), "ok", 1120.0, 194.0, 3880.0)
+    # reserve 2680 = close 1000 + mornings 150 * 10 days + game lines 3 * 2 leagues * 3
+    # slots * 10 days; 7320 over the two later slots a day is 366 a slot, half to props.
+    assert decision == BudgetDecision(
+        ("NBA", "WNBA"), ("NBA", "WNBA"), "ok", 2680.0, 366.0, 7320.0, 183.0
+    )
 
 
 def test_broad_run_allowance_admits_nothing_under_the_floor_or_when_idle() -> None:
@@ -248,120 +252,151 @@ def test_broad_run_allowance_admits_nothing_under_the_floor_or_when_idle() -> No
         _TEN_DAYS_LEFT, 1000, {"NBA": "live"}, 100.0, {"NBA": 1.0}, {}, _allowance_cfg()
     )
     # Close floor breached: no props AND no game lines.
-    assert decision == BudgetDecision((), (), "floor_reserve", 1060.0, 0.0, -60.0)
+    assert decision == BudgetDecision((), (), "floor_reserve", 1100.0, 0.0, -100.0, 0.0)
+    morning = odds_budget.broad_run_allowance(
+        _TEN_DAYS_LEFT,
+        1000,
+        {"NBA": "live"},
+        100.0,
+        {"NBA": 1.0},
+        {},
+        _allowance_cfg(),
+        morning=True,
+    )
+    assert morning == BudgetDecision((), (), "floor_reserve", 1000.0, 0.0, 0.0, 0.0)
 
     decision = odds_budget.broad_run_allowance(
         _TEN_DAYS_LEFT, 5000, {}, 100.0, {"NBA": 1.0}, {}, _allowance_cfg()
     )
-    assert decision == BudgetDecision((), (), "idle", 0.0, 0.0, 0.0)
+    assert decision == BudgetDecision((), (), "idle", 0.0, 0.0, 0.0, 0.0)
+
+
+def test_the_morning_spends_a_days_share_above_the_close_floor_on_the_stalest_leagues() -> None:
+    def morning(remaining, last_paid):
+        return odds_budget.broad_run_allowance(
+            _TEN_DAYS_LEFT,
+            remaining,
+            {"NBA": "live", "MLB": "live", "WNBA": "preseason"},
+            100.0,
+            {"NBA": 150.0, "MLB": 100.0, "WNBA": 40.0},
+            last_paid,
+            _allowance_cfg(),
+            morning=True,
+        )
+
+    # 4000 above the 1000 close reserve over 10 days: a 400 share buys every league's
+    # props, unpaced by the later runs' reserve; the early windows are floor, uncapped.
+    assert morning(5000, {}) == BudgetDecision(
+        ("NBA", "MLB", "WNBA"), ("NBA", "MLB", "WNBA"), "ok", 1000.0, 400.0, 4000.0, 0.0
+    )
+    # A 200 share: the live league bought longest ago goes first, preseason last.
+    bought = {"NBA": _TEN_DAYS_LEFT - timedelta(hours=20), "MLB": _TEN_DAYS_LEFT}
+    assert morning(3000, bought).allowed_leagues == ("NBA", "WNBA")
+    assert morning(3000, {"NBA": _TEN_DAYS_LEFT}).allowed_leagues == ("MLB", "WNBA")
 
 
 def test_broad_run_allowance_partial_respects_priority_and_tier() -> None:
     decision = odds_budget.broad_run_allowance(
         _TEN_DAYS_LEFT,
-        5000,
+        11810,
         {"NFL": "live", "MLB": "live", "NBA": "live"},
         100.0,
         {"NBA": 150.0, "MLB": 100.0, "NFL": 40.0},
         {"MLB": _TEN_DAYS_LEFT - timedelta(hours=1)},  # fresh: keeps the escape out of the way
         _allowance_cfg(),
     )
-    # per_slot 191: NBA (150) admits leaving 41, MLB (100) no longer fits, NFL
+    # props share 191: NBA (150) admits leaving 41, MLB (100) no longer fits, NFL
     # (40) still does — admission order comes from cfg, not the tiers dict.
     assert decision == BudgetDecision(
-        ("NBA", "NFL"), ("NBA", "MLB", "NFL"), "partial", 1180.0, 191.0, 3820.0
+        ("NBA", "NFL"), ("NBA", "MLB", "NFL"), "partial", 4170.0, 382.0, 7640.0, 191.0
     )
 
     decision = odds_budget.broad_run_allowance(
         _TEN_DAYS_LEFT,
-        5000,
+        11210,
         {"NBA": "preseason", "MLB": "live", "WNBA": "live"},
         100.0,
         {"NBA": 40.0, "MLB": 100.0, "WNBA": 90.0},
         {},
         _allowance_cfg(),
     )
-    # per_slot 191: live MLB (100) and WNBA (90) admit first despite NBA
+    # props share 191: live MLB (100) and WNBA (90) admit first despite NBA
     # leading the priority list; preseason NBA (40) no longer fits.
     assert decision == BudgetDecision(
-        ("MLB", "WNBA"), ("MLB", "WNBA", "NBA"), "partial", 1180.0, 191.0, 3820.0
+        ("MLB", "WNBA"), ("MLB", "WNBA", "NBA"), "partial", 3570.0, 382.0, 7640.0, 191.0
     )
 
 
 def test_broad_run_allowance_no_fit_keeps_the_game_lines() -> None:
     decision = odds_budget.broad_run_allowance(
         _TEN_DAYS_LEFT,
-        5000,
+        8000,
         {"NBA": "live"},
         100.0,
         {"NBA": 300.0},
         {"NBA": _TEN_DAYS_LEFT},  # fresh: keeps the escape out of the way
         _allowance_cfg(),
     )
-    # Game lines survive a props no_fit — that split is the whole point.
-    assert decision == BudgetDecision((), ("NBA",), "no_fit", 1060.0, 197.0, 3940.0)
+    # Game lines and the game-market half survive a props no_fit.
+    assert decision == BudgetDecision((), ("NBA",), "no_fit", 4090.0, 195.5, 3910.0, 97.75)
 
 
 def test_broad_run_allowance_rolls_skipped_league_forward() -> None:
     cfg = _allowance_cfg()
     early = odds_budget.broad_run_allowance(
-        _TEN_DAYS_LEFT, 4000, {"NBA": "live"}, 0.0, {"NBA": 500.0}, {}, cfg
+        _TEN_DAYS_LEFT, 14000, {"NBA": "live"}, 0.0, {"NBA": 500.0}, {}, cfg
     )
-    # 500 also outprices the 394 day share, so the starvation escape stays shut.
-    assert early == BudgetDecision((), ("NBA",), "no_fit", 60.0, 197.0, 3940.0)
+    # 500 also outprices the 445.5 day share, so the starvation escape stays shut.
+    assert early == BudgetDecision((), ("NBA",), "no_fit", 5090.0, 445.5, 8910.0, 222.75)
     # Nothing spent, but fewer slots left in the cycle -> a bigger per-slot
     # share admits the league skipped eight days earlier.
     late = odds_budget.broad_run_allowance(
-        datetime(2026, 7, 30, tzinfo=UTC), 4000, {"NBA": "live"}, 0.0, {"NBA": 500.0}, {}, cfg
+        datetime(2026, 7, 30, tzinfo=UTC), 14000, {"NBA": "live"}, 0.0, {"NBA": 500.0}, {}, cfg
     )
-    assert late == BudgetDecision(("NBA",), ("NBA",), "ok", 12.0, 997.0, 3988.0)
+    assert late == BudgetDecision(("NBA",), ("NBA",), "ok", 1018.0, 3245.5, 12982.0, 1622.75)
     now = datetime(2026, 7, 31, 18, 0, tzinfo=UTC)  # 0.25 days -> 0.5 slots, floored to 1.0
     last = odds_budget.broad_run_allowance(
-        now, 4000, {"NBA": "live"}, 0.0, {"NBA": 3000.0}, {}, cfg
+        now, 14000, {"NBA": "live"}, 0.0, {"NBA": 3000.0}, {}, cfg
     )
-    assert last.per_slot == last.spendable == 3998.5
+    assert last.per_slot == last.spendable
     assert last.allowed_leagues == ("NBA",)
 
 
 def test_broad_run_allowance_starvation_escape() -> None:
-    """One starved live league per run, in priority order, within the day share."""
+    """One starved live league per run, in priority order, within the day's props share."""
 
     def decide(tiers, costs, last_paid):
         return odds_budget.broad_run_allowance(
-            _TEN_DAYS_LEFT, 5000, tiers, 100.0, costs, last_paid, _allowance_cfg()
+            _TEN_DAYS_LEFT, 15680, tiers, 100.0, costs, last_paid, _allowance_cfg()
         )
 
-    # per_slot 194 fits neither; both are starved (no last_paid) and both fit
-    # the 388 day share, but only the first in priority escapes this run.
+    # Props share 200 fits neither; both are starved (no last_paid) and both fit
+    # the 400 day share, but only the first in priority escapes this run.
     decision = decide({"NBA": "live", "MLB": "live"}, {"NBA": 300.0, "MLB": 350.0}, {})
     assert (decision.allowed_leagues, decision.reason) == (("NBA",), "partial")
-    # Starved and under the 394 day share, but preseason: game lines only.
+    # Starved and under the 579.5 day share, but preseason: game lines only.
     assert decide({"NBA": "preseason"}, {"NBA": 300.0}, {}) == BudgetDecision(
-        (), ("NBA",), "no_fit", 1060.0, 197.0, 3940.0
+        (), ("NBA",), "no_fit", 4090.0, 579.5, 11590.0, 289.75
     )
     # Bought 12h ago (< STARVED_PROPS_AFTER_DAYS): the escape stays shut. The
-    # same cell 36h unbought escapes against the 394 day share.
+    # same cell 36h unbought escapes against the 579.5 day share.
     fresh = {"NBA": _TEN_DAYS_LEFT - timedelta(hours=12)}
     assert decide({"NBA": "live"}, {"NBA": 300.0}, fresh).allowed_leagues == ()
     unbought = {"NBA": _TEN_DAYS_LEFT - timedelta(hours=36)}
     assert decide({"NBA": "live"}, {"NBA": 300.0}, unbought).allowed_leagues == ("NBA",)
-    # Both starved; NBA (500) outprices the 388 day share, so the escape falls
+    # Both starved; NBA (500) outprices the 325 day share, so the escape falls
     # through to the cheaper WNBA instead of burning the run on nothing.
     decision = decide({"NBA": "live", "WNBA": "live"}, {"NBA": 500.0, "WNBA": 300.0}, {})
     assert decision.allowed_leagues == ("WNBA",)
 
 
-def test_broad_run_allowance_shipped_config_escape_reaches_mlb() -> None:
-    """The committed August config must not starve MLB props forever.
+def test_the_shipped_configs_mornings_rotate_through_every_live_league() -> None:
+    """The committed config must not starve MLB props (the 2026-07/08 incident).
 
-    Under the shipped tunables (20k credits, floor 300, MLB seeded at 220 —
-    the priciest live league) the per-slot share sits under every seed for
-    most of the cycle, so greedy admission alone bought nothing and strict
-    priority starved MLB for weeks (the 2026-07/08 incident). The escape
-    admits exactly ONE starved live league per run in priority order, so a
-    single run with everything starved reaches WNBA only; MLB is bought once
-    the cheaper leagues are fresh — successive runs rotate through the slate.
-    Game lines stay on for the whole live slate throughout.
+    Under the shipped tunables (20k credits, floor 300, MLB seeded at 220, the priciest
+    live league) a morning's share cannot buy every live league, so it buys the stalest
+    first and the league it skips leads the next morning. Game lines stay on for the
+    whole live slate throughout.
     """
     cfg = odds_budget.BUDGET_CFG
     # Guard: a CI config stub swapping the committed file would silently
@@ -371,33 +406,21 @@ def test_broad_run_allowance_shipped_config_escape_reaches_mlb() -> None:
     tiers = {"WNBA": "live", "MLB": "live", "NFL": "live"}
     seeds = cfg["league_seed_costs"]
     floor = cfg["floor_min_per_day"]
-    days = {
-        1: (datetime(2026, 8, 1, tzinfo=UTC), 20000),
-        15: (datetime(2026, 8, 15, tzinfo=UTC), 11000),
-        28: (datetime(2026, 8, 28, tzinfo=UTC), 4000),
-    }
-    starved = {
-        day: odds_budget.broad_run_allowance(now, remaining, tiers, floor, seeds, {}, cfg)
-        for day, (now, remaining) in days.items()
-    }
-    for decision in starved.values():
-        assert decision.gameline_leagues == ("WNBA", "NFL", "MLB")
-    # Everything starved: the one escape goes to WNBA (first live in
-    # priority). By day 28 the fatter per-slot share (116) admits WNBA
-    # outright and the escape moves down to NFL — never two leagues at once.
-    assert starved[1].allowed_leagues == ("WNBA",)  # per_slot 45.03, day share 225.2
-    assert starved[15].allowed_leagues == ("WNBA",)  # per_slot 45.41, day share 227.1
-    assert starved[28].allowed_leagues == ("WNBA", "NFL")  # WNBA per-slot, NFL escape
-    for day, (now, remaining) in days.items():
-        fresh = {"WNBA": now - timedelta(hours=2), "NFL": now - timedelta(hours=2)}
-        decision = odds_budget.broad_run_allowance(now, remaining, tiers, floor, seeds, fresh, cfg)
-        # MLB's 220 fits every day share above (min 225.2 at day 1).
-        assert "MLB" in decision.allowed_leagues, f"day {day}"
-    for day, (now, remaining) in days.items():
-        fresh = {"MLB": now - timedelta(hours=2), "NFL": now - timedelta(hours=2)}
-        decision = odds_budget.broad_run_allowance(now, remaining, tiers, floor, seeds, fresh, cfg)
-        # A fresh MLB blocks re-admission: the escape doubles as the cadence limiter.
-        assert decision.allowed_leagues == ("WNBA",), f"day {day}"
+    for now, remaining in (
+        (datetime(2026, 8, 1, 13, tzinfo=UTC), 20000),
+        (datetime(2026, 8, 15, 13, tzinfo=UTC), 11000),
+    ):
+        first = odds_budget.broad_run_allowance(
+            now, remaining, tiers, floor, seeds, {}, cfg, morning=True
+        )
+        assert first.gameline_leagues == ("WNBA", "NFL", "MLB")
+        assert "MLB" not in first.allowed_leagues, now
+        bought = dict.fromkeys(first.allowed_leagues, now)
+        later = now + timedelta(days=1)
+        second = odds_budget.broad_run_allowance(
+            later, remaining - 500, tiers, floor, seeds, bought, cfg, morning=True
+        )
+        assert second.allowed_leagues[0] == "MLB", now
 
 
 def test_record_response_writes_one_keyed_line_per_call_and_never_the_secret(
@@ -476,12 +499,16 @@ def test_estimate_costs_floor_and_league_means(monkeypatch, tmp_path) -> None:
         + _ledger_line(1, "broad", 20, run="r1", league="NBA")
         + _ledger_line(2, "broad", 100, run="r2", league="NBA")
         + _ledger_line(2, "broad", 60, run="r2", league="WNBA")
+        + _ledger_line(3, "morning", 150, run="r3", league="NBA")
+        + _ledger_line(1, "morning_games", 70, run="r4", league="NBA")
+        + _ledger_line(1, "broad_games", 500, run="r1", league="NBA")
     )
     cfg = {**_ESTIMATE_CFG, "league_seed_costs": {"NBA": 100, "MLB": 300}}
     floor_per_day, league_costs, last_paid = odds_budget.estimate_costs(_NOW, cfg)
-    assert floor_per_day == 20.0  # (100 + 40) / 7
-    # NBA: mean of run totals 50 and 100, beating its seed; unseen MLB keeps its seed.
-    assert league_costs == {"NBA": 75.0, "WNBA": 60.0, "MLB": 300}
+    assert floor_per_day == 30.0  # close lines and the morning's game markets: (100 + 40 + 70) / 7
+    # NBA: mean of the broad and morning props run totals 50, 100 and 150, beating its seed;
+    # game-market spend never prices props; unseen MLB keeps its seed.
+    assert league_costs == {"NBA": 100.0, "WNBA": 60.0, "MLB": 300}
     # Newest paid-props row per league.
     assert last_paid == {"NBA": _NOW - timedelta(days=1), "WNBA": _NOW - timedelta(days=2)}
 
@@ -591,12 +618,13 @@ def test_backfill_allowance_keeps_the_reserve_and_a_whole_day_of_broad_runs(
     """A backfill may take only what live polling would leave unspent at the reset.
 
     Half a day from the reset: the governor's reserve is 20 (close floor 20/day,
-    doubled) plus 6 of game lines (3 x 2 leagues x 2 slots a day). Broad runs have been
-    spending 100/day, and the slots still ahead are held back as one whole day of them,
-    doubled: 200, not the 100 the half day on the clock would give. Never below zero.
+    doubled), 680 of mornings (NBA 400 and MLB 280 a day, doubled) and 9 of game lines
+    (3 x 2 leagues x 3 slots a day). Broad runs have been spending 100/day, and the slots
+    still ahead are held back as one whole day of them, doubled: 200, not the 100 the
+    half day on the clock would give. Never below zero.
     """
     _two_live_leagues_and_a_week_of_spend(monkeypatch, tmp_path)
-    assert odds_budget.backfill_allowance(_NOW, 1000, _backfill_cfg(reset_day=11)) == 774.0
+    assert odds_budget.backfill_allowance(_NOW, 2000, _backfill_cfg(reset_day=11)) == 1091.0
     assert odds_budget.backfill_allowance(_NOW, 100, _backfill_cfg(reset_day=11)) == 0.0
 
 
@@ -642,7 +670,49 @@ def test_resolve_broad_run_leagues_skips_only_when_both_admissions_empty(monkeyp
     # Props priced out of any share while the close floor holds: the run
     # downgrades to a cheap game-line-only pass instead of skipping outright.
     keys = _fake_governed_probe(monkeypatch, 1000, 1.0, {"NBA": 10_000_000.0})
-    assert moneylines._resolve_broad_run_leagues(keys, log) == ((), ("NBA",), False, 0)
+    monkeypatch.setattr(odds_budget, "morning_due", lambda now: False)
+    assert moneylines._resolve_broad_run_leagues(keys, log) == ((), ("NBA",), False, 0, False)
+    # The morning buys what its day's share holds.
+    keys = _fake_governed_probe(monkeypatch, 1_000_000, 1.0, {"NBA": 100.0})
+    monkeypatch.setattr(odds_budget, "morning_due", lambda now: True)
+    assert moneylines._resolve_broad_run_leagues(keys, log) == (
+        ("NBA",),
+        ("NBA",),
+        False,
+        0,
+        True,
+    )
+    assert odds_budget.run_summary()["kind"] == "morning"
     # Remaining under the close reserve: no props AND no game lines -> full skip.
     keys = _fake_governed_probe(monkeypatch, 10, 1e9, {"NBA": 1.0})
-    assert moneylines._resolve_broad_run_leagues(keys, log) == (None, None, True, 0)
+    monkeypatch.setattr(odds_budget, "morning_due", lambda now: False)
+    assert moneylines._resolve_broad_run_leagues(keys, log) == (None, None, True, 0, False)
+
+
+def test_the_morning_is_due_until_a_morning_run_since_midnight_central(
+    monkeypatch, tmp_path
+) -> None:
+    ledger = _governed(monkeypatch, tmp_path)
+    # _NOW is 07:00 Central; midnight Central was 05:00 UTC, seven hours back.
+    ledger.write_text(
+        _ledger_line(0.1, "broad", 50) + _ledger_line(8 / 24, "morning", 0, endpoint="events")
+    )
+    assert odds_budget.morning_due(_NOW)
+    with ledger.open("a") as f:
+        f.write(_ledger_line(6 / 24, "morning", 0, endpoint="events"))
+    assert not odds_budget.morning_due(_NOW)
+
+
+def test_the_early_window_backfill_takes_what_the_days_game_half_left(
+    monkeypatch, tmp_path
+) -> None:
+    """Half a day from the reset, a later run's slot is the whole 1291 spendable (reserve
+    709 of 2000, two later slots a day, floored to one slot): 645.5 a run to game markets,
+    1291 over the day's two runs, less the 91 they spent."""
+    _two_live_leagues_and_a_week_of_spend(monkeypatch, tmp_path)
+    with Path(odds_budget.ODDS_USAGE_LEDGER_PATH).open("a") as f:
+        f.write(_ledger_line(0.5, "broad_games", 91, league="NBA"))
+        f.write(_ledger_line(1.5, "broad_games", 400, league="NBA"))  # yesterday's
+    cfg = _backfill_cfg(reset_day=11)
+    assert odds_budget.game_backfill_allowance(_NOW, 2000, cfg) == 1200.0
+    assert odds_budget.game_backfill_allowance(_NOW, 100, cfg) == 0.0

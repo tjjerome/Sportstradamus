@@ -118,6 +118,9 @@ makes requests.
 
 - `odds backfill`, nightly: buys odds history with the credit cycle's leftover, which it
   finds only on the cycle's last day (couplings, below).
+- `early window backfill`, nightly: buys past games' first-half and first-period markets
+  (back to 2023-05-03, newest game-date first across leagues) with what the day's
+  game-market share left unspent (couplings, below).
 - `fp fetch`, due Thursdays: Fantasy Points endpoint snapshots; needs a fresh session cookie
   ([fantasypoints.md](fantasypoints.md)).
 - `ctg fetch`, due Mondays, November through April: Cleaning the Glass's NBA player tables,
@@ -150,11 +153,13 @@ and how a failure surfaces.
 
 Game lines on the board are priced at what the apps post, read on every run: Underdog's
 displayed payout (its fee inside) and Sleeper's ask plus its two-cent fee for a dollar of
-settlement. Nothing is entered by hand. The archive keeps sportsbook game ladders from `confer` and `vigil`. After reserving
-credits for props, `confer` adds early markets and then alternate ladders to
-existing requests as the slot budget allows. `vigil`
-also reads the alternate full-game ladders and the first-window markets of
-leagues with a simulation engine on its existing closing pass.
+settlement. Nothing is entered by hand. The archive keeps sportsbook game ladders from `confer` and
+`vigil`. Each day's first `confer` run is the morning quote: league props and the
+first-half or first-period markets of each of that day's games, no alternates. Later runs
+split their slot half to props and half to per-game markets: early windows across the
+slate soonest first, then alternate ladders. `vigil` also reads the alternate full-game
+ladders and the first-window markets of leagues with a simulation engine on its existing
+closing pass.
 
 For replay, the history jobs keep each line's price from the last board published
 before the league slate's first game; a board published after the slate starts cannot
@@ -169,7 +174,11 @@ Couplings to keep in sync:
   `data/config/odds_api_budget.json` (currently 5). Fewer real slots than the
   config claims underspends the monthly credit budget; more overspends it.
 - `vigil` is the per-game data floor and is never throttled by the
-  governor — don't widen its hours without re-checking the credit budget.
+  governor — don't widen its hours without re-checking the credit budget. Nor is the
+  morning run's buy of the day's early windows. Its props come next: a day's share of
+  what that floor leaves, so when the share cannot buy every league's props it buys the
+  longest-unbought league first and the rest the next morning. The first `confer` run after midnight Central is the morning
+  run, whatever its hour.
 - Every job but `vigil` holds the shared archive lock for its whole run.
 - `prophecize` saves each published slate to `data/runtime/entry_boards/<day>/<stamp>/`
   and commits the simulated bettor's decisions. `confer` retries the latest unprocessed
@@ -224,6 +233,13 @@ Couplings to keep in sync:
   resume file, `archive/backfill_progress.json`, is per box: the same pull run
   by hand on another box buys the dates twice. The rows reach the dev box by the
   usual archive pull ([merge_archives.md](merge_archives.md)).
+- `reflect`'s `early window backfill` pays from the same key, with
+  `helpers/odds_budget.py:game_backfill_allowance`: a day of the later runs' game-market
+  half less what those runs spent on game markets over the last 24 hours. It prices a
+  date as the props pull does (one events call plus ten credits a market for each
+  archived game, one game over) and stops at the first date that does not fit, so what
+  it holds is one unbroken block ending yesterday. Its resume key in
+  `archive/backfill_progress.json` is `<league>|early-windows`.
 
 Training runs dev-side, so prod runs no `meditate`: the two would overwrite each other's
 models and serving artifacts. Each file a `meditate` pass reads or writes reaches the box
@@ -456,11 +472,14 @@ Quick checks when collection or serving looks wrong:
 
 - **Governor decisions**: `grep -h "budget decision" logs/*/confer.jsonl | tail -20`
   — per run: `tiers`, props `allowed`, `gameline` leagues, `reason`, `per_slot`,
-  `remaining`. A live league missing from `gameline` means the close-lines floor
-  itself is breached; missing from `allowed` for more than a day means the
-  starvation escape isn't firing — check its ledger cost vs `per_slot × slots`.
+  `game_credits`, `remaining`. A live league missing from `gameline` means the
+  close-lines floor itself is breached; missing from `allowed` for more than a day
+  means the morning's share cannot reach it — check its ledger cost vs the morning's
+  `per_slot` (its day share). The ledger's `kind` tells the runs apart: `morning`,
+  `broad`, `close_lines`, and `morning_games`, `broad_games`, `backfill_games` for
+  per-game markets.
 - **Last paid props run per league** (from the ledger):
-  `jq -r 'select(.kind=="broad" and .endpoint=="event_odds" and .cost>0) | [.league,.ts] | @tsv' src/sportstradamus/data/runtime/odds_api_usage.jsonl | sort -k2 | awk '{last[$1]=$2} END {for (l in last) print l, last[l]}'`
+  `jq -r 'select((.kind=="broad" or .kind=="morning") and .endpoint=="event_odds" and .cost>0) | [.league,.ts] | @tsv' src/sportstradamus/data/runtime/odds_api_usage.jsonl | sort -k2 | awk '{last[$1]=$2} END {for (l in last) print l, last[l]}'`
 - **What the backfill bought**:
   `grep -hE "surplus:|credits spent|STOP|call failed" logs/reflect.log | tail` — one
   `surplus:` line per plan (credits remaining, the leftover granted, the dates
@@ -468,7 +487,9 @@ Quick checks when collection or serving looks wrong:
   with a failed Odds API call fails the job and stays unbought, so the next
   cycle starts there. One that fails every cycle blocks the walk and pays for
   its earlier calls each time: read the log for the call that fails, and to give
-  the date up, add it to `archive/backfill_progress.json` under the job's key.
+  the date up, add it to `archive/backfill_progress.json` under the job's key. The
+  early-window pull logs `early windows:` (dates left, credits spare) and one line per
+  date it bought.
 - **NHL comp profile raises "lack the season sums"**: a stored gamelog row predates the
   per-game moneypuck sums. Dev: `sportstradamus admin backfill-gamelog --league NHL` (re-fetches
   every lacking game, ~1.5 s each). Prod heals its running season inside the hourly NHL update.

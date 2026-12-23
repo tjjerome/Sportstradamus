@@ -178,31 +178,39 @@ def test_get_props_leagues_filter(monkeypatch) -> None:
     ]
 
 
-def test_broad_calls_reserve_every_prop_before_buying_earliest_game_ladders(monkeypatch):
-    calls = {}
-    later = (_DATE + timedelta(days=2)).isoformat()
+def test_game_markets_cover_the_soonest_early_windows_first_and_the_morning_skips_alternates(
+    monkeypatch,
+):
+    calls, kinds = {}, set()
+    now = datetime.now(pytz.utc)
+    events = [
+        {"id": "later", "commence_time": (now + timedelta(days=2)).isoformat()},
+        {"id": "soon", "commence_time": (now + timedelta(seconds=30)).isoformat()},
+    ]
 
     def fake_get(url, params):
         if url == moneylines.ODDS_API_SPORTS_URL:
             return _FakeResponse(_SPORTS)
         if url.endswith("/events"):
-            return _FakeResponse([{"id": "later", "commence_time": later}, *_EVENTS])
+            return _FakeResponse(events)
         calls[url.split("/")[-2]] = params["markets"].split(",")
-        return _FakeResponse(_GAME)
+        kinds.add(odds_budget.run_summary()["kind"])
+        return _FakeResponse({**_GAME, "bookmakers": []})
 
     monkeypatch.setattr(moneylines, "_get_with_retry", fake_get)
-    monkeypatch.setattr(moneylines, "read_upcoming_events", list)
-    monkeypatch.setattr(moneylines, "write_upcoming_events", lambda events: None)
     early = {"totals_h1", "spreads_h1", "h2h_h1", "h2h_3_way_h1"}
-    for credits in (5, 6, 14):
+    for credits, bought in ((4, {"soon"}), (8, {"soon", "later"}), (16, {"soon", "later"})):
         calls.clear()
-        moneylines.get_props(_FakeArchive(), "kp", _PROPS, date=_DATE, slot_credits=credits)
-        assert set(calls) == {"ev1", "later"}
+        moneylines.get_game_markets(_FakeArchive(), "kp", credits)
+        assert set(calls) == bought, credits
         assert sum(map(len, calls.values())) <= credits
-        assert all("player_points" in markets for markets in calls.values())
-        assert early.issubset(calls["ev1"]) == (credits >= 6)
-        assert early.issubset(calls["later"]) == (credits == 14)
-        assert ("alternate_spreads_h1" in calls["ev1"]) == (credits == 14)
+        assert all(early.issubset(markets) for markets in calls.values())
+        assert ("alternate_spreads_h1" in calls.get("later", ())) == (credits == 16)
+
+    calls.clear()
+    moneylines.get_game_markets(_FakeArchive(), "kp", 0, morning=True)
+    assert calls == {"soon": [m for m in calls["soon"] if m in early]}
+    assert kinds == {"broad_games", "morning_games"}
 
 
 def test_region_split_is_credit_neutral() -> None:

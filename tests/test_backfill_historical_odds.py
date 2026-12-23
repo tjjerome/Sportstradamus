@@ -410,3 +410,47 @@ def test_games_per_date_counts_two_moneyline_teams_a_game(monkeypatch, tmp_path)
     con.close()
     monkeypatch.setattr(bho, "ARCHIVE_DB", db)
     assert bho._games_per_date("NFL", [SUNDAY, MONDAY]) == {SUNDAY: 2, MONDAY: 1}
+
+
+@pytest.mark.parametrize(
+    ("allowance", "bought"),
+    [
+        # Monday 21 + Sunday 301; Thursday's 41 does not fit the 8 left.
+        (330, [MONDAY, SUNDAY]),
+        # Sunday does not fit, and Thursday is not bought around it: no holes.
+        (100, [MONDAY]),
+        (0, []),
+    ],
+)
+def test_early_windows_buy_the_newest_dates_the_game_halfs_leftover_covers(
+    monkeypatch, tmp_path, allowance, bought
+):
+    """Two early markets: a date is priced at 1 for the events call plus 20 a game, for one
+    game more than the archive shows."""
+    fetched = []
+    monkeypatch.setattr(bho, "Archive", _FakeArchive)
+    monkeypatch.setattr(bho, "PROGRESS_PATH", tmp_path / "progress.json")
+    monkeypatch.setattr(
+        bho,
+        "event_game_markets",
+        lambda league: (("totals_h1", "spreads_h1") if league == "NFL" else (), ()),
+    )
+    monkeypatch.setattr(bho, "_game_dates", lambda league, markets, start, end: list(WEEK_ONE))
+    monkeypatch.setattr(bho, "_games_per_date", lambda league, dates: dict(ARCHIVED_GAMES))
+    quota = SimpleNamespace(headers={"X-Requests-Remaining": "5000"})
+    monkeypatch.setattr(bho, "_get_with_retry", lambda url, params=None: quota)
+    monkeypatch.setattr(
+        bho.odds_budget, "game_backfill_allowance", lambda now, remaining, cfg: allowance
+    )
+    monkeypatch.setattr(
+        bho, "get_game_markets", lambda archive, apikey, credits, **kwargs: fetched.append(kwargs)
+    )
+
+    bho.backfill_early_windows("odds_api_plus", datetime.date(2024, 9, 10))
+
+    assert [k["date"].date() for k in fetched] == bought
+    assert all((k["sport"], k["key"]) == ("NFL", "americanfootball_nfl") for k in fetched)
+    assert all(k["date"].hour == bho.EARLY_WINDOW_SNAPSHOT_HOUR for k in fetched)
+    if bought:
+        done = json.loads((tmp_path / "progress.json").read_text())["NFL|early-windows"]
+        assert done == [d.isoformat() for d in bought]
