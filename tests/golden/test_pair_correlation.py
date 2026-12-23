@@ -858,6 +858,7 @@ def test_reflect_collects_the_links_last_unless_it_skips_updates(monkeypatch, sk
         "_precompute_play_record",
         "_precompute_live_fit",
         "_refit_book_consensus",
+        "_precompute_game_app_replay",
     ):
         monkeypatch.setattr(
             nightly, step, lambda *args, step=step: steps.append(step) or answers.get(step)

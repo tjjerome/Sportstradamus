@@ -132,6 +132,7 @@ def test_reflect_stores_the_nights_games_then_replays_refits_pre_warms_and_says_
         "_precompute_calibration",
         "_precompute_play_record",
         "_refit_book_consensus",
+        "_precompute_game_app_replay",
         "_precompute_pillar_scores",
         "run_upkeep",
     ):

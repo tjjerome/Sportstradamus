@@ -641,6 +641,7 @@ def test_reflect_grades_the_pillars_after_the_simulations_steps_on_the_fits_wind
         "_precompute_calibration",
         "_precompute_play_record",
         "_refit_book_consensus",
+        "_precompute_game_app_replay",
         "run_upkeep",
     ):
         monkeypatch.setattr(nightly, step, MagicMock(return_value=0))
