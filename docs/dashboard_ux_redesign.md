@@ -102,8 +102,10 @@ same-game entry by its own read of how the picks hit together. A slip holding a 
 not price (one saved while a lone side had no price) names that leg and shows its Model EV
 alone: no joint, no dials, stake 0; it can still be locked.
 
-Save slip → `data/runtime/user_slips.parquet`; `reflect` grades pending slips nightly; graded
-slips appear on Receipts ("your record vs the model's"). A locked slip keeps the pricing version, selected tiers,
+Save slip → `data/runtime/user_slips.parquet`; `reflect` grades pending slips nightly and moves
+each settled one to `data/runtime/user_slips_settled.parquet`, so the sidebar shelf holds only
+pending slips. A slip still ungradable 3 days after its last leg's date (a postponed game) moves
+as `void`. Receipts shows both files ("your record vs the model's"). A locked slip keeps the pricing version, selected tiers,
 pair adjustment, and an estimate flag. Confirm the in-app schedule to override estimated tiers.
 The Board and Games hide locked player stats across platforms, sides and alternate lines by
 default. Another stat for the same player is available on another entry.
@@ -257,6 +259,7 @@ Owned by the pipeline (canonical detail in code; this table is the UI's reading 
 | `data/runtime/current_game_context.parquet` + `current_game_stories.parquet` | new files | Games story menu, Tonight cards |
 | `data/runtime/current_offer_details.parquet` (comps, volume, other stats) | new file | deep dive |
 | `data/runtime/user_slips.parquet` | new file | shelf save, Receipts |
+| `data/runtime/user_slips_settled.parquet` | new file (written by `reflect`) | Receipts, Lab Modifiers |
 | `data/runtime/player_assets.parquet` | not built (owner decision, §6) | — |
 | `data/config/team_assets.json` (colours only) | new file | constellation, cards |
 | `data/assets/ambient/ambient_manifest.json` | new file | `assets.py` ambient slots |

@@ -560,6 +560,9 @@ def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "sportstradamus.helpers.io.USER_SLIPS_PATH", tmp_path / "user_slips.parquet"
     )
+    monkeypatch.setattr(
+        "sportstradamus.helpers.io.USER_SLIPS_SETTLED_PATH", tmp_path / "user_slips_settled.parquet"
+    )
     overlay_path = tmp_path / "modifier_overrides.json"
     monkeypatch.setattr("sportstradamus.helpers.io.MODIFIER_OVERRIDES_PATH", overlay_path)
     st.cache_data.clear()
@@ -696,6 +699,9 @@ def test_lab_modifiers_pairwise_isolation_updates_stale_pair(monkeypatch, tmp_pa
     monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", offers_fixture)
     monkeypatch.setattr(
         "sportstradamus.helpers.io.USER_SLIPS_PATH", tmp_path / "user_slips.parquet"
+    )
+    monkeypatch.setattr(
+        "sportstradamus.helpers.io.USER_SLIPS_SETTLED_PATH", tmp_path / "user_slips_settled.parquet"
     )
     overlay_path = tmp_path / "modifier_overrides.json"
     overlay_path.write_text(

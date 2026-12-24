@@ -39,6 +39,7 @@ from sportstradamus.dashboard.data import (
     load_history,
     load_profit_sim_summary,
     load_resolve_meta,
+    load_settled_slips,
     load_user_slips,
     posted_offers_or_stop,
     sidebar_filters,
@@ -141,7 +142,8 @@ st.subheader("Realized by side — platform payouts")
 render_by_side(realized.by_split(recommended))
 
 st.subheader("Your slips")
-user_slips = load_user_slips()
+# The live file holds pending slips; nightly moves each settled one to the archive.
+user_slips = pd.concat([load_user_slips(), load_settled_slips()], ignore_index=True)
 if user_slips.empty:
     st.caption("No locked slips.")
 else:

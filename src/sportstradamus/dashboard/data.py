@@ -50,10 +50,12 @@ from sportstradamus.helpers.io import (
     SIM_GAME_KEYS,
     SIM_HEALTH_PATH,
     USER_SLIPS_PATH,
+    USER_SLIPS_SETTLED_PATH,
     parlay_hist_mtime,
     read_history,
     read_parlay_hist,
     read_parquet_safe,
+    read_settled_slips,
     read_user_slips,
 )
 from sportstradamus.history_schema import DECISION_COLS, PREDICTION_KEY, PREDICTION_LEVEL_COLS
@@ -605,6 +607,16 @@ def _load_user_slips_cached(path: Path, mtime: float) -> pd.DataFrame:
 def load_user_slips() -> pd.DataFrame:
     """User-saved slips (dashboard 'Lock it in'); graded nightly. path+mtime-keyed cache."""
     return _load_user_slips_cached(USER_SLIPS_PATH, _mtime(USER_SLIPS_PATH))
+
+
+@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner=False)
+def _load_settled_slips_cached(path: Path, mtime: float) -> pd.DataFrame:
+    return read_settled_slips()
+
+
+def load_settled_slips() -> pd.DataFrame:
+    """User slips nightly has graded and moved off the shelf. path+mtime-keyed cache."""
+    return _load_settled_slips_cached(USER_SLIPS_SETTLED_PATH, _mtime(USER_SLIPS_SETTLED_PATH))
 
 
 # cache_resource, not cache_data: the Games map's hover cards read the whole season log on

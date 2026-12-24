@@ -14,6 +14,7 @@ from click.testing import CliRunner
 
 from sportstradamus import nightly, plays
 from sportstradamus.blend import live_fit, pillar_scores
+from sportstradamus.helpers import io
 from sportstradamus.helpers.io import read_parquet_safe
 from sportstradamus.nightly import (
     _MIN_BETS_FOR_PRECISION,
@@ -699,3 +700,30 @@ def test_refit_book_consensus_writes_the_tables_the_scoring_run_reads(tmp_path, 
 
     assert asked == [{"NHL": "the league's stats"}]
     assert json.loads(path.read_text()) == refitted
+
+
+def test_grading_moves_settled_and_stale_slips_to_the_archive_and_keeps_a_slip_locked_mid_run(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(io, "USER_SLIPS_PATH", tmp_path / "user_slips.parquet")
+    monkeypatch.setattr(io, "USER_SLIPS_SETTLED_PATH", tmp_path / "user_slips_settled.parquet")
+    today = datetime.now().date()
+
+    def slip(slip_id, days_ago):
+        leg_date = (today - timedelta(days=days_ago)).isoformat()
+        return {"slip_id": slip_id, "status": "pending", "legs": [{"date": leg_date}]}
+
+    io.write_user_slips(pd.DataFrame([slip("settled", 1), slip("pending", 0), slip("stale", 10)]))
+
+    def grade(row, stats, settled):
+        # The dashboard's "Lock it in" lands while the night is grading.
+        io.upsert_user_slip(slip("locked mid-run", 0))
+        return {"status": "won", "payout_realized": 3.0} if row["slip_id"] == "settled" else None
+
+    monkeypatch.setattr(nightly, "_grade_slip", grade)
+
+    assert nightly._resolve_user_slips({}, history_only=False) == (1, 2)
+
+    archive = io.read_settled_slips().set_index("slip_id")["status"].to_dict()
+    assert archive == {"settled": "won", "stale": "void"}
+    assert sorted(io.read_user_slips()["slip_id"]) == ["locked mid-run", "pending"]

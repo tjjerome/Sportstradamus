@@ -2,13 +2,17 @@
 
 ``parlay_hist`` is one parquet per game date (the single file it replaced was rewritten
 whole every slot): the partition round trip, upsert dedup, the legacy file kept out of a
-``days`` read, and the narrowed write-back. The user-slips store upserts by ``slip_id`` and
-nightly grades it. ``analysis.check_bet`` grades a parlay row (a push skips the leg). The structured-leg schema is what both stores hold.
+``days`` read, and the narrowed write-back. The user-slips store upserts by ``slip_id``;
+nightly grades it and moves each settled slip to an archive that replaces by ``slip_id``.
+``analysis.check_bet`` grades a parlay row (a push skips the leg). The structured-leg schema is
+what both stores hold.
 Combo specs weigh the DFS platforms' published scoring tables, never the stored gamelog
 columns: MLB's ``hitByPitch`` never populates, so those would pin a biased truth.
 """
 
 from __future__ import annotations
+
+from datetime import date
 
 import pandas as pd
 import pytest
@@ -225,6 +229,15 @@ def test_delete_removes_one_slip_and_no_ops_when_absent(tmp_path, monkeypatch):
     assert list(io.read_user_slips()["slip_id"]) == ["s2"]
 
 
+def test_archive_appends_settled_slips_and_replaces_a_rearchived_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(io, "USER_SLIPS_SETTLED_PATH", tmp_path / "user_slips_settled.parquet")
+    io.archive_settled_slips(pd.DataFrame([_row("s1", stake=5.0), _row("s2")]))
+    io.archive_settled_slips(pd.DataFrame([_row("s1", stake=9.0), _row("s3")]))
+    archive = io.read_settled_slips().set_index("slip_id")
+    assert sorted(archive.index) == ["s1", "s2", "s3"]
+    assert archive.loc["s1", "stake"] == 9.0
+
+
 _GAMELOG = pd.DataFrame(
     [
         {"DATE": "2026-06-10", "TEAM": "LV", "PLAYER": "A. Wilson", "PTS": 30, "AST": 3, "FG3M": 1},
@@ -266,6 +279,7 @@ def _slip(slip_id, play_type, legs, date="2026-06-10"):
 
 def test_resolve_grades_power_flex_and_skips_unplayed(tmp_path, monkeypatch):
     monkeypatch.setattr(io, "USER_SLIPS_PATH", tmp_path / "user_slips.parquet")
+    monkeypatch.setattr(io, "USER_SLIPS_SETTLED_PATH", tmp_path / "user_slips_settled.parquet")
     stats = {"WNBA": _StubStats(_GAMELOG)}
 
     slips = pd.DataFrame(
@@ -291,20 +305,23 @@ def test_resolve_grades_power_flex_and_skips_unplayed(tmp_path, monkeypatch):
                 ],
             ),
             _slip(
-                "unplayed", "Power", [("A. Wilson", "Over", 23.5, "PTS", "MIN")], date="2026-06-11"
+                "unplayed",
+                "Power",
+                [("A. Wilson", "Over", 23.5, "PTS", "MIN")],
+                date=date.today().isoformat(),
             ),
         ]
     )
     io.write_user_slips(slips)
 
-    graded = nightly._resolve_user_slips(stats, history_only=False)
+    graded, _ = nightly._resolve_user_slips(stats, history_only=False)
     assert graded == 3  # the unplayed slip is skipped, not graded
 
-    out = io.read_user_slips().set_index("slip_id")
+    out = io.read_settled_slips().set_index("slip_id")
     assert out.loc["won", "status"] == "won" and out.loc["won", "legs_hit"] == 2
     assert out.loc["lost", "status"] == "lost"
     assert out.loc["partial", "status"] == "partial" and out.loc["partial", "legs_hit"] == 3
-    assert out.loc["unplayed", "status"] == "pending"
+    assert io.read_user_slips()["status"].tolist() == ["pending"]
 
 
 class _FakeStats:

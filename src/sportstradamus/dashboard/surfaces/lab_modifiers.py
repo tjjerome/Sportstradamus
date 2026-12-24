@@ -16,6 +16,7 @@ import math
 from importlib import resources
 from itertools import combinations
 
+import pandas as pd
 import streamlit as st
 
 from sportstradamus import data
@@ -25,6 +26,7 @@ from sportstradamus.dashboard.legs import find_offer_idx, leg_cell_market
 from sportstradamus.helpers.config import apply_modifier_overrides
 from sportstradamus.helpers.io import (
     read_modifier_overrides,
+    read_settled_slips,
     read_user_slips,
     write_modifier_overrides,
 )
@@ -128,7 +130,8 @@ page_hero("MODEL LAB · MODIFIERS", "Modifier Reconciler")
 desk_only_notice()
 
 
-slips = read_user_slips()
+# Settled slips too: a quote is often reconciled after the slip has graded.
+slips = pd.concat([read_user_slips(), read_settled_slips()], ignore_index=True)
 source_options = ["Current slip"] + ([] if slips.empty else ["Locked slip"])
 source = st.radio("Slip source", source_options, horizontal=True)
 

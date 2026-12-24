@@ -282,6 +282,7 @@ def test_write_resolve_meta_includes_ledger_resolved_field(monkeypatch, tmp_path
         n_resolved_hist=3,
         n_resolved_parl=2,
         n_resolved_slips=1,
+        n_cleared_slips=1,
         n_resolved_ledger=5,
     )
 

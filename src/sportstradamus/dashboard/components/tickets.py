@@ -23,13 +23,15 @@ from sportstradamus.leg_schema import leg_label
 # (gold), not a value — same "state, not value" gold usage DESIGN.md already
 # sanctions for the reliability diagram's alt-line series (§4a). Push (every leg
 # voided — nightly._slip_status returns it when effective == 0) gets the same
-# neutral gray as a pushed leg's own outcome tag below.
+# neutral gray as a pushed leg's own outcome tag below, and so does void (a slip
+# nightly could never grade, a postponed game).
 _STATUS_STYLE = {
     "won": (theme.GREEN, "WON"),
     "lost": (theme.RED, "LOST"),
     "partial": (theme.ORANGE, "PARTIAL"),
     "pending": (theme.GOLD, "PENDING"),
     "push": (theme.GRAY, "PUSH"),
+    "void": (theme.GRAY, "VOID"),
 }
 
 # Text words, not glyphs: DESIGN.md §5 bans emoji/dingbats as status iconography and

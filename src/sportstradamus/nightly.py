@@ -24,7 +24,7 @@ still run, and the job exits 1 at its end. Cron runs it through
 
 import importlib.resources as pkg_resources
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from time import perf_counter
 
@@ -73,6 +73,7 @@ from sportstradamus.helpers.io import (
     REALIZED_BY_SIDE_PATH,
     _atomic_write_json,
     _atomic_write_parquet,
+    archive_settled_slips,
     read_history,
     read_parlay_hist,
     read_user_slips,
@@ -621,7 +622,9 @@ def run(league, skip_update, history_only, log_level):
     if closed is not None:
         history = closed
     n_resolved_parl = stages.run("grade parlays", _resolve_parlays, stats, history_only)
-    n_resolved_slips = stages.run("grade slips", _resolve_user_slips, stats, history_only)
+    n_resolved_slips, n_cleared_slips = stages.run(
+        "grade slips", _resolve_user_slips, stats, history_only
+    ) or (None, None)
     n_resolved_ledger = stages.run("settle ledger", _resolve_ledger, stats, history_only)
     stages.run(
         "resolve meta",
@@ -630,6 +633,7 @@ def run(league, skip_update, history_only, log_level):
         n_resolved_hist,
         n_resolved_parl,
         n_resolved_slips,
+        n_cleared_slips,
         n_resolved_ledger,
         needs=graded,
     )
@@ -757,34 +761,53 @@ def _resolve_parlays(stats, history_only):
 _FLEX_MAX_MISS = 2
 
 
+# A postponed game never gets a gamelog row, so a slip still ungradable this many days after
+# its last leg's date is voided instead of waiting on the shelf forever.
+_STALE_SLIP_DAYS = 3
+# A voided slip is recorded as stake back: the apps refund or re-price a postponed leg, and
+# grading can't tell which.
+_VOID_PAYOUT = 1.0
+
+
 def _resolve_user_slips(stats, history_only):
-    """Grade pending dashboard-built slips against final game logs.
+    """Grade pending dashboard-built slips, archive every settled one, and clear it off the shelf.
 
     Mirrors :func:`_resolve_parlays` but resolves each leg against its own
     league/game/date (a slip may span games), so it reuses the per-leg
     ``analysis._resolve_leg`` rather than the single-game ``check_bet``.
+    Returns ``(graded, cleared)``.
     """
     if history_only:
-        return 0
+        return 0, 0
     slips = read_user_slips()
-    if slips.empty or "status" not in slips.columns:
-        return 0
+    if slips.empty:
+        return 0, 0
     pending = slips.loc[slips["status"] == "pending"]
-    if pending.empty:
-        return 0
     graded = 0
     settled = SettledGames(stats)
+    stale_before = (date.today() - timedelta(days=_STALE_SLIP_DAYS)).isoformat()
     for idx, row in pending.iterrows():
         outcome = _grade_slip(row, stats, settled)
-        if outcome is None:
+        if outcome is not None:
+            graded += 1
+        elif max(leg["date"] for leg in row["legs"]) < stale_before:
+            outcome = {
+                "status": "void",
+                "payout_realized": _VOID_PAYOUT,
+                "graded_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            }
+        else:
             continue
         for col, value in outcome.items():
             slips.loc[idx, col] = value
-        graded += 1
-    if graded:
-        write_user_slips(slips)
-    logger.info(f"User slips: graded {graded} / {len(pending)} pending")
-    return graded
+    done = slips.loc[slips["status"] != "pending"]
+    if not done.empty:
+        archive_settled_slips(done)
+        # Re-read: the writer takes no lock, and a slip locked in during grading must survive.
+        live = read_user_slips()
+        write_user_slips(live.loc[~live["slip_id"].isin(done["slip_id"])])
+    logger.info(f"User slips: graded {graded} / {len(pending)} pending, cleared {len(done)}")
+    return graded, len(done)
 
 
 def _grade_slip(row, stats, settled=None):
@@ -903,13 +926,14 @@ def _resolve_ledger(stats, history_only):
 
 
 def _write_resolve_meta(
-    history, n_resolved_hist, n_resolved_parl, n_resolved_slips, n_resolved_ledger
+    history, n_resolved_hist, n_resolved_parl, n_resolved_slips, n_cleared_slips, n_resolved_ledger
 ):
     meta = {
         "last_run": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "history_resolved": n_resolved_hist,
         "parlays_resolved": n_resolved_parl,
         "slips_resolved": n_resolved_slips,
+        "slips_cleared": n_cleared_slips,
         "ledger_resolved": n_resolved_ledger,
         "history_total": len(history),
         "history_pending": int(history["Actual"].isna().sum()),
@@ -920,7 +944,7 @@ def _write_resolve_meta(
     click.echo(
         f"Done. History: {n_resolved_hist} resolved. "
         f"Parlays: {n_resolved_parl} resolved. "
-        f"Slips: {n_resolved_slips} graded. "
+        f"Slips: {n_resolved_slips} graded, {n_cleared_slips} cleared. "
         f"Ledger: {n_resolved_ledger} settled. "
         f"Last run: {meta['last_run']}"
     )

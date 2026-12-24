@@ -191,6 +191,9 @@ def _receipts_page(monkeypatch, tmp_path) -> AppTest:
     for module in (io_module, data_module):
         monkeypatch.setattr(module, "HISTORY_PATH", history_path)
         monkeypatch.setattr(module, "USER_SLIPS_PATH", tmp_path / "user_slips.parquet")
+        monkeypatch.setattr(
+            module, "USER_SLIPS_SETTLED_PATH", tmp_path / "user_slips_settled.parquet"
+        )
     monkeypatch.setattr(data_module, "CALIBRATION_SUMMARY_PATH", calibration_path)
     monkeypatch.setattr(data_module, "ENTRY_RESULTS_PATH", tmp_path / "entry_results.parquet")
     monkeypatch.setattr(data_module, "PROFIT_SIM_SUMMARY_PATH", tmp_path / "profit_sim.parquet")
@@ -720,3 +723,31 @@ def test_receipts_separates_paper_results_from_partial_replay(monkeypatch, tmp_p
     at.selectbox(key="entry_evidence").select("Forward paper").run()
     assert not at.exception
     assert at.dataframe[0].value["Graded ROI"].iloc[0] == -1
+
+
+def test_your_slips_reads_settled_slips_from_the_archive_and_pending_from_the_shelf(
+    monkeypatch, tmp_path
+):
+    def slip(slip_id, status, payout):
+        return {
+            "slip_id": slip_id,
+            "saved_at": "2026-12-20T12:00:00",
+            "builder_type": "simple",
+            "bet_size": 1,
+            "platform": "Underdog",
+            "play_type": "Power",
+            "legs": [{"player": "A", "market": "PTS", "line": 20.5, "bet": "Over"}],
+            "payout_multiplier": 3.0,
+            "stake": 10.0,
+            "model_ev": 1.1,
+            "status": status,
+            "payout_realized": payout,
+        }
+
+    pd.DataFrame([slip("p", "pending", np.nan)]).to_parquet(tmp_path / "user_slips.parquet")
+    settled = [slip("w", "won", 3.0), slip("v", "void", 1.0)]
+    pd.DataFrame(settled).to_parquet(tmp_path / "user_slips_settled.parquet")
+
+    at = _receipts_page(monkeypatch, tmp_path)
+
+    assert "2 graded · 1 won · 1 pending" in [c.value for c in at.caption]

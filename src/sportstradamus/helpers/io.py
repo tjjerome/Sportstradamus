@@ -128,8 +128,11 @@ BOOK_CONSENSUS_PATH = _RUNTIME_DIR / "book_consensus.json"
 # Precomputed reliability (prob bin x alt-line split) grid (Receipts reads it instead
 # of re-binning history at page load). Written nightly by reflect.
 CALIBRATION_SUMMARY_PATH = _RUNTIME_DIR / "calibration_summary.parquet"
-# User-built slips saved from the dashboard ("Lock it in"); graded by nightly.
+# User-built slips saved from the dashboard ("Lock it in"); graded by nightly, which moves each
+# settled slip to the archive below so the sidebar shelf holds only pending ones.
 USER_SLIPS_PATH = _RUNTIME_DIR / "user_slips.parquet"
+# Every settled (or voided) user slip, appended nightly; Receipts reads it.
+USER_SLIPS_SETTLED_PATH = _RUNTIME_DIR / "user_slips_settled.parquet"
 # Dashboard-captured correlation modifiers/rakes awaiting fold-in to the
 # committed configs (helpers.config merges it at load; the CLI folds it).
 MODIFIER_OVERRIDES_PATH = _RUNTIME_DIR / "modifier_overrides.json"
@@ -560,6 +563,24 @@ def delete_user_slip(slip_id: str) -> None:
     if existing.empty or "slip_id" not in existing.columns:
         return
     _atomic_write_parquet(existing.loc[existing["slip_id"] != slip_id], USER_SLIPS_PATH)
+
+
+def read_settled_slips() -> pd.DataFrame:
+    """Return archived settled slips, or an empty DataFrame before the first one settles."""
+    return read_parquet_safe(USER_SLIPS_SETTLED_PATH)
+
+
+def archive_settled_slips(settled: pd.DataFrame) -> None:
+    """Append settled slips to the archive; a ``slip_id`` already there is replaced.
+
+    The replace makes a rerun after a failed clear of the live file idempotent.
+    """
+    existing = read_settled_slips()
+    if not existing.empty:
+        existing = existing.loc[~existing["slip_id"].isin(settled["slip_id"])]
+    _atomic_write_parquet(
+        pd.concat([existing, settled], ignore_index=True), USER_SLIPS_SETTLED_PATH
+    )
 
 
 # ---------------------------------------------------------------------------
