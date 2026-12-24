@@ -133,10 +133,11 @@ def test_close_lines_fetches_the_window_and_archives_it(monkeypatch, tmp_path) -
         _event(20, "due2"),
         _event(40, "later"),
     ]
-    calls = []
+    calls, markets = [], set()
 
     def fake_get(url, params=None):
         calls.append(url)
+        markets.update(params["markets"].split(","))
         return _FakeResponse({"url": url})
 
     wired = _wire(monkeypatch, tmp_path, events, fake_get)
@@ -144,6 +145,9 @@ def test_close_lines_fetches_the_window_and_archives_it(monkeypatch, tmp_path) -
     moneylines._close_lines_pass(_KEYS, _PROPS)
 
     assert calls == [_event_url("due1"), _event_url("due2")]
+    # The closing pass skips the books' alternate ladders to save credits.
+    assert {"totals", "spreads"} <= markets
+    assert not any(market.startswith("alternate_") for market in markets)
     assert [url for url, *_ in wired.archived] == calls
     assert [archive.write_calls for archive in wired.archives] == [1]
     # Archived captures stay spooled without their payload until their games start.

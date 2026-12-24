@@ -157,9 +157,8 @@ settlement. Nothing is entered by hand. The archive keeps sportsbook game ladder
 `vigil`. Each day's first `confer` run is the morning quote: league props and the
 first-half or first-period markets of each of that day's games, no alternates. Later runs
 split their slot half to props and half to per-game markets: early windows across the
-slate soonest first, then alternate ladders. `vigil` also reads the alternate full-game
-ladders and the first-window markets of leagues with a simulation engine on its existing
-closing pass.
+slate soonest first, then alternate ladders. `vigil` also reads the first-window markets of leagues with a simulation engine on its
+existing closing pass, but no alternate ladders.
 
 For replay, the history jobs keep each line's price from the last board published
 before the league slate's first game; a board published after the slate starts cannot

@@ -1188,10 +1188,9 @@ def _close_lines_pass(keys, props):
         logger.info(f"vigil: {len(due)} event(s) due")
     req = _props_request(keys["odds_api_plus"], now, historical=False)
     for e in due:
-        early, alternate = event_game_markets(e["league"])
-        region_markets = _region_markets(
-            e["league"], props, extra=(*FULL_GAME_MARKETS, *early, *alternate)
-        )
+        # No alternate ladders: this pass runs outside the budget governor, so it buys the least.
+        early, _ = event_game_markets(e["league"])
+        region_markets = _region_markets(e["league"], props, extra=(*FULL_GAME_MARKETS, *early))
         try:
             game = _fetch_event_odds(req, e["sport_key"], e["event_id"], region_markets)
         except OddsAPIAuthError:
