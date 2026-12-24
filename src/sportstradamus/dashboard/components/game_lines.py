@@ -4,8 +4,8 @@ The panel shows the focus game's forecast, or its row of the ``current_sim_games
 the simulation's read of the game (scores, win chance, total and spread, full game and first
 segment). The app's own team, matchup and game lines are stars on the constellation, not cards
 here. A game with game-market lines but no simulated scores shows the "Game simulation" scar;
-one with neither lines nor scores shows the "Game lines" scar (``scars.coming_scar``), which gives way by itself the
-night a league's engine serves or its app's lines are priced.
+one with neither lines nor scores shows the "Game lines" scar (``scars.coming_scar``), which
+gives way by itself the night a league's engine serves or its app's lines are priced.
 """
 
 from __future__ import annotations
