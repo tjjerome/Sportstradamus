@@ -850,15 +850,18 @@
     const chances = isLine
       ? "Fit " + pct(win) + " · Book " + pct(cd[12]) + " · Sim " + pct(cd[13])
       : "Model win " + pct(cd[8]) + " · Model EV " + modelEv;
+    // An alternate rung names its ladder's main line (layout.meta.alts) on its leg line; a
+    // line's card has no leg line, so the note takes one of its own.
+    const leg = isLine ? [] : [esc(market) + " · " + esc(bet) + " " + esc(line)];
+    const alt = meta.alts && meta.alts[cd[0]];
+    if (alt) leg.push(esc(alt));
     return [
       '<div class="cst-head">',
       isLine ? cd[14].map(codeHtml).join("") : shotHtml(player),
       '<div class="cst-id"><div class="cst-name">',
       esc(player),
       "</div>",
-      isLine
-        ? ""
-        : '<div class="cst-leg">' + esc(market) + " · " + esc(bet) + " " + esc(line) + "</div>",
+      leg.length ? '<div class="cst-leg">' + leg.join(" · ") + "</div>" : "",
       "</div></div>",
       '<div class="cst-stats">',
       fitted,

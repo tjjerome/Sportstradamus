@@ -38,7 +38,8 @@ draw one each:
 * ``deep_pool`` — "look deeper": the game's remaining legs — priced legs the default
   cut left behind and every leg the fit did not price — as small stars *inside* the map,
   sized and lit by EV and scattered by seeded draw into the neighbourhood of the
-  main star each correlates with, carrying its ties. The main stars are held fixed,
+  main star each correlates with, carrying its ties; then every alternate rung, clustered
+  on its ladder's main rung (``constellation_alts``). The main stars are held fixed,
   so revealing the tier can never reshuffle the lit map.
 * ``wider_groups`` — "look wider": the map recedes a little and other games' best
   legs fill the open sky around it in per-game clusters, each thrown by seeded
@@ -49,8 +50,12 @@ An in-slip leg beyond the default cut is *promoted* rather than laid out: it tak
 the position the deeper lens would have given it and burns as a full star with the
 lens on or off, so adding one can never re-deal the template.
 
+Stars are main lines: the base map draws each ladder's main rung, keyed ``Player|Market|Bet``,
+and an alternate rung (lens or slip) takes its line into its key
+(``constellation_alts.star_key``), so a click on it adds that rung.
+
 The figure is pure (no Streamlit, no Archive): each node carries its
-``Player|Market|Bet`` key plus its hover-card fields as ``customdata`` (the key at
+star key plus its hover-card fields as ``customdata`` (the key at
 index 0 — a plotly click turns into an add/remove), and the main and deep star traces
 carry in ``meta`` the fill a click flips each star to (both ends of a gradient), so the
 component's JS can light or dim it before the rerun lands. Edges are not traces —
@@ -76,6 +81,12 @@ from collections.abc import Collection, Mapping, Sequence
 import pandas as pd
 import plotly.graph_objects as go
 
+from sportstradamus.dashboard.components.constellation_alts import (
+    LadderMain,
+    alt_parent,
+    ladder_mains,
+    star_key,
+)
 from sportstradamus.dashboard.components.constellation_bans import add_ban_marks
 from sportstradamus.dashboard.components.constellation_deep import (
     DEEP_SIZE_MAX,
@@ -110,6 +121,7 @@ from sportstradamus.dashboard.components.constellation_traces import (
     SIZE_MIN_MOBILE,
     add_star_traces,
     add_team_tags,
+    alt_note,
     blank_figure,
     edge_record,
     ev_scale,
@@ -157,6 +169,32 @@ def _pool_field(
     return ""
 
 
+def _nodes(
+    pool: pd.DataFrame | None, slip_legs: Sequence[Mapping]
+) -> tuple[dict[str, LadderMain], dict[str, Mapping], dict[str, LadderMain], dict[str, dict]]:
+    """The base map's nodes: ``(ladder mains, universe, in-slip alternates' mains, node info)``."""
+    mains = ladder_mains(pool)
+    universe = game_universe(pool, slip_legs, mains)
+    parents = {key: main for key, leg in universe.items() if (main := alt_parent(leg, mains))}
+    info = {
+        key: node_info(leg, main_line=parents[key].line if key in parents else None)
+        for key, leg in universe.items()
+    }
+    return mains, universe, parents, info
+
+
+def _parent_ties(
+    rho: Mapping[frozenset, float], parents: Mapping[str, LadderMain]
+) -> dict[frozenset, float]:
+    """An in-slip alternate's ties, read under its main: the rungs of one ladder move together."""
+    return {
+        frozenset(child if key == main.key else key for key in pair): value
+        for child, main in parents.items()
+        for pair, value in rho.items()
+        if main.key in pair
+    }
+
+
 def constellation_figure(
     slip_legs: Sequence[Mapping],
     rho: Mapping[frozenset, float] | None,
@@ -170,10 +208,10 @@ def constellation_figure(
 ) -> go.Figure:
     """Static star map of the game's priced legs, the slip's legs lit up.
 
-    ``pool`` is the game's candidate offers — the static universe is its priced legs;
-    ``slip_legs`` are the ones currently in the slip (drawn active). ``rho`` is
-    the game's pair map (``GameCtx.rho``). Each node carries its ``Player|Market|Bet`` key
-    as customdata for click handling; the layout never depends on the selection.
+    ``pool`` is the game's candidate offers — the static universe is its priced main
+    rungs; ``slip_legs`` are the ones currently in the slip (drawn active). ``rho`` is
+    the game's pair map (``GameCtx.rho``). Each node carries its star key as customdata
+    for click handling; the layout never depends on the selection.
 
     ``deep_pool`` (the "look deeper" lens) and ``wider_groups`` (the "look wider"
     lens) are both ``None`` by default, which reproduces today's figure byte-for-byte
@@ -191,19 +229,18 @@ def constellation_figure(
     ``banned`` keys the stars the platform won't pair with the slip; each gets an orange ×.
     """
     fig = blank_figure()
-    universe = game_universe(pool, slip_legs)
-    info = {key: node_info(leg) for key, leg in universe.items()}
+    mains, universe, parents, info = _nodes(pool, slip_legs)
     if not info:
         return fig
     game = _pool_field(pool, slip_legs, column="Game", key="game")
     league = _pool_field(pool, slip_legs, column="League", key="league")
     teams = teams_of(game)
 
-    active = {corr_key(leg) for leg in slip_legs} & set(info)
-    keys = default_stars(universe, teams)
+    active = {star_key(leg, mains) for leg in slip_legs} & set(info)
+    keys = default_stars({k: leg for k, leg in universe.items() if k not in parents}, teams)
     add_team_tags(fig, league, teams)
     team_color = {team: team_colors(league, team)[0] for team in teams}
-    rho = display_correlations(universe, rho or {})
+    rho = _parent_ties(rho or {}, parents) | display_correlations(universe, rho or {})
     edges = game_edges(keys, rho)
     floor, label_size, shape_scale, px, lens_size, deep_span, sky_y = (
         (
@@ -259,6 +296,8 @@ def constellation_figure(
         pos,
         sizes,
         active=active,
+        mains=mains,
+        parents=parents,
         edges=edges,
         edge_records=edge_records,
         rho=rho,
@@ -294,11 +333,12 @@ def constellation_figure(
             px,
             size=lens_size,
             label_size=label_size,
-            sky_y=sky_y,
+            sky_y=max(sky_y, fig.layout.yaxis.range[1]),
         )
     add_ban_marks(fig, banned)
     fig.update_layout(
         meta={
+            "alts": {key: alt_note(main.line) for key, main in parents.items()},
             "edges": edge_records,
             "edge_base": EDGE_BASE_ALPHA,
             "dim_alpha": INACTIVE_ALPHA,

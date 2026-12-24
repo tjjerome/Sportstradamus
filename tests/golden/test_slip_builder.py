@@ -56,6 +56,7 @@ def _offer(player, market, bet, line, game, team, platform, ev, pick=True):
         "Fit Prob": ev / 2.0,
         "EV": ev,
         "Pick": pick,
+        "Main Line": True,
     }
 
 
@@ -140,6 +141,20 @@ def test_apply_lands_intents_and_opens_detail_from_one_value():
     _apply_constellation_action(value, offers, offers, None)
     assert [leg["player"] for leg in st.session_state[_LEGS]] == ["A"]
     assert offers.loc[st.session_state.detail_stack[-1], "Player"] == "C"
+
+
+def test_a_click_on_an_alternate_star_adds_that_rung_and_one_on_the_main_adds_the_main():
+    # The alternate leads the pool, as an EV-sorted snapshot can put it.
+    alt = {
+        **_offer("A", "PTS", "Over", 23.5, "NYK/SAS", "NYK", "Underdog", 0.4),
+        "Main Line": False,
+    }
+    pool = _pool_df(alt, _offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3))
+    _apply_constellation_action(_emit(1, {"A|PTS|Over|23.5": True}), pd.DataFrame(), pool, None)
+    assert [leg["line"] for leg in st.session_state[_LEGS]] == [23.5]
+    value = _emit(2, {"A|PTS|Over|23.5": False, "A|PTS|Over": True})
+    _apply_constellation_action(value, pd.DataFrame(), pool, None)
+    assert [leg["line"] for leg in st.session_state[_LEGS]] == [25.5]
 
 
 def test_open_offer_detail_resolves_a_wider_dot_against_the_full_offers_frame():

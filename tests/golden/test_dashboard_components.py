@@ -35,6 +35,7 @@ from sportstradamus.dashboard.components.satellite_picker import _PER_GAME_CAP, 
 from sportstradamus.dashboard.components.spark_svg import form_svg, move_color, movement_svg
 from sportstradamus.dashboard.components.tickets import build_tickets
 from sportstradamus.dashboard.theme import GRAY, GRAY_SECONDARY, team_colors
+from sportstradamus.prediction.team_legs import corr_key
 
 _HEXES = re.compile(r"#[0-9A-Fa-f]{6}")
 
@@ -138,7 +139,7 @@ def _pool(*rows: dict) -> pd.DataFrame:
 
 def _sparks(pool: pd.DataFrame, monkeypatch, gamelog=_NBA_GAMELOG) -> dict:
     monkeypatch.setattr(form_spark, "load_gamelog", lambda _league: gamelog)
-    return form_sparks(pool)
+    return form_sparks(pool, corr_key)
 
 
 def test_the_caption_reads_a_game_on_the_line_as_a_push_not_an_over(monkeypatch):

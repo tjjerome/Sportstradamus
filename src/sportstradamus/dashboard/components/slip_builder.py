@@ -27,6 +27,11 @@ import streamlit as st
 from sportstradamus.dashboard.assets import headshot_uris
 from sportstradamus.dashboard.components.astrolabe_component import render_astrolabe
 from sportstradamus.dashboard.components.constellation import constellation_figure
+from sportstradamus.dashboard.components.constellation_alts import (
+    ladder_mains,
+    star_bans,
+    star_key,
+)
 from sportstradamus.dashboard.components.constellation_component import render_constellation
 from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
 from sportstradamus.dashboard.components.form_spark import form_sparks, move_sparks
@@ -163,7 +168,7 @@ def render_constellation_builder(
         deep_pool=deep_pool,
         wider_groups=wider_groups,
         shape=shape,
-        bans=banned_partners(legs, mods, platform=platform),
+        bans=star_bans(banned_partners(legs, mods, platform=platform), pool, ladder_mains(pool)),
     )
     _render_leg_panel(legs, pool, focus_game=focus_game, key_prefix=key_prefix)
     valid, reason = validate_parlay_legs(legs, platform=platform)
@@ -334,6 +339,7 @@ def _render_constellation(
     wider_rows = [row for _, rows in wider_groups or [] for row in rows]
     sparked = pd.concat([pool, pd.DataFrame(wider_rows)]) if wider_rows else pool
     key = f"{key_prefix}_constellation"
+    star = partial(star_key, mains=ladder_mains(pool))
     render_constellation(
         constellation_figure(
             legs,
@@ -347,8 +353,8 @@ def _render_constellation(
         ),
         key=key,
         ack=st.session_state.get(f"{key}_seq", 0),
-        sparks=form_sparks(sparked),
-        moves=move_sparks(sparked),
+        sparks=form_sparks(sparked, star),
+        moves=move_sparks(sparked, star),
         shots=headshot_uris(sparked),
         bans=bans,
         on_change=partial(_apply_constellation_action, key, offers, pool, wider_groups),
@@ -401,8 +407,9 @@ def _apply_constellation_action(
         return False
     st.session_state[applied_key] = value["seq"]
     legs = st.session_state[_LEGS]
+    mains = ladder_mains(pool)
     for star, lit in value["lit"].items():
-        keys = [corr_key(leg) for leg in legs]
+        keys = [star_key(leg, mains) for leg in legs]
         if (star in keys) == lit:
             continue
         if not lit:
@@ -454,8 +461,10 @@ def _wider_row_for_key(wider_groups: list[tuple[str, list[dict]]] | None, key: s
 
 
 def _pool_match_for_key(pool: pd.DataFrame, key: str) -> tuple | None:
+    """The ``pool`` row drawn under star ``key``: the exact rung, alternate or main."""
+    mains = ladder_mains(pool)
     for idx, row in zip(pool.index, pool.to_dict("records"), strict=True):
-        if corr_key(row) == key:
+        if star_key(row, mains) == key:
             return idx, row
     return None
 

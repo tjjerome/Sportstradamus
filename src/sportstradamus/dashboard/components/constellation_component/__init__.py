@@ -40,7 +40,7 @@ def render_constellation(
     """Draw the hover-card carrier, then the star map; ``on_change`` applies the map's value.
 
     The value is ``{"seq": int, "lit": {star_key: bool, ...}, "detail": star_key or null}``
-    with ``Player|Market|Bet`` star keys:
+    with ``Player|Market|Bet`` star keys, the line appended on an alternate rung:
 
     * ``seq`` rises on every send (the JS takes ``max(seq + 1, Date.now())``, so it keeps
       rising across an iframe remount);

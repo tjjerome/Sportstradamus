@@ -34,6 +34,7 @@ import math
 import random
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 
 import plotly.graph_objects as go
 
@@ -73,6 +74,7 @@ DEEP_RINGS = 4
 # The strongest ties are the ones that placed the star; a 12-way fan off a 10 px
 # star is not a reading, and a whole tier's fans are a thousand traces of payload.
 DEEP_EDGES_PER_STAR = 2
+_NONE: Mapping = MappingProxyType({})  # an empty, read-only default for a mapping argument
 
 
 def deep_tier(node_info: Mapping[str, dict], keys: Sequence[str]) -> list[str]:
@@ -98,6 +100,10 @@ def deep_positions(
     node_team: Mapping[str, str | None],
     teams: Sequence[str],
     px: tuple[float, float],
+    *,
+    placed: Mapping[str, tuple[float, float]] = _NONE,
+    targets: Mapping[str, tuple[float, float]] = _NONE,
+    frame: tuple[float, float] = (X_RANGE, Y_RANGE),
 ) -> dict[str, tuple[float, float]]:
     """Place the deeper lens's stars inside the map, beside what they correlate with.
 
@@ -122,6 +128,12 @@ def deep_positions(
         node_team: team code per tier key.
         teams: the matchup's two codes, sorted — index 0 owns the left half.
         px: rendered css px per data unit, ``(x, y)``.
+        placed: stars an earlier pass put down — fixed like ``main_pos``, but
+            neither a tie target nor a borrowed main.
+        targets: a star clustered on one star (an alternate rung on its main)
+            anchors there and throws its rings around it, so a crowded one takes the
+            lattice cell nearest that star.
+        frame: the axis ranges the stars stay inside.
 
     Returns:
         key -> position in data units, for the ``tier`` keys only.
@@ -137,15 +149,32 @@ def deep_positions(
     anchors: dict[str, tuple[float, float]] = {}
     candidates: dict[str, list[tuple[float, float]]] = {}
     for key in tier:
-        target = (
-            _tie_target(ties[key], main_pos)
-            if ties[key]
-            else _open_target(key, main_pos, side[key])
+        target = targets[key] if key in targets else _aim(key, ties[key], main_pos, side[key])
+        darts = _scatter_darts(key, target, mains_px, sizes, side[key], px, frame)
+        # A clustered star anchors on its main itself, so a crowded one falls back to
+        # the lattice cell nearest that main rather than nearest a random throw.
+        anchors[key], candidates[key] = (
+            (target, darts) if key in targets or not darts else (darts[0], darts[1:])
         )
-        darts = _scatter_darts(key, target, mains_px, sizes, side[key], px)
-        anchors[key] = darts[0] if darts else target
-        candidates[key] = darts[1:]
-    return settle(anchors, sizes, px, fixed=main_pos, side=side, candidates=candidates)
+    return settle(
+        anchors,
+        sizes,
+        px,
+        fixed={**main_pos, **placed},
+        side=side,
+        frame=frame,
+        candidates=candidates,
+    )
+
+
+def _aim(
+    key: str,
+    ties: list[tuple[float, str]],
+    main_pos: Mapping[str, tuple[float, float]],
+    side: float,
+) -> tuple[float, float]:
+    """Where a deep star heads before its throw: its ties' centroid, else a borrowed main."""
+    return _tie_target(ties, main_pos) if ties else _open_target(key, main_pos, side)
 
 
 def _scatter_darts(
@@ -155,6 +184,7 @@ def _scatter_darts(
     sizes: Mapping[str, float],
     side: float,
     px: tuple[float, float],
+    frame: tuple[float, float],
 ) -> list[tuple[float, float]]:
     """Seeded throws around ``target``, nearest ring first, own main's ground first.
 
@@ -184,7 +214,7 @@ def _scatter_darts(
             radius = r_lo + DEEP_SCATTER_PX * (ring + rng.random())
             dart = (at[0] + radius * math.cos(angle), at[1] + radius * math.sin(angle))
             x, y = dart[0] / px[0], dart[1] / px[1]
-            if x * side < 0 or abs(x) > X_RANGE * _FRAME_INSET or abs(y) > Y_RANGE * _FRAME_INSET:
+            if x * side < 0 or abs(x) > frame[0] * _FRAME_INSET or abs(y) > frame[1] * _FRAME_INSET:
                 continue
             nearest = min(mains_px, key=lambda main: math.dist(dart, mains_px[main]), default=None)
             (own if nearest == home else other).append((x, y))

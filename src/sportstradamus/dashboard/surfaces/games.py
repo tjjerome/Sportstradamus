@@ -69,14 +69,17 @@ _HERO_BG = ambient_css("ambient_games_hero", _HERO_BG_FALLBACK)
 def _candidate_games(
     offers: pd.DataFrame, platform: str, forecasts: pd.DataFrame
 ) -> dict[str, dict]:
-    """Deduped ``{label: {game, date}}`` for games with a priced leg on ``platform``.
+    """Deduped ``{label: {game, date}}`` for games with a priced main-line leg on ``platform``.
 
     One entry per ``(Game, Date)`` — the canonical key collapses a matchup's two
     per-team orderings — labelled ``"{home} vs {away} · {date}"`` (home first via
-    :func:`home_away`), matching tonight.py's View-game handoff format.
+    :func:`home_away`), matching tonight.py's View-game handoff format. Alternate rungs
+    don't count: a game posted only as alternates has no star on its base map.
     """
     pool = offers.loc[
-        offers["Platform"].eq(platform) & (offers["EV"].notna() | offers["Game Market"].notna())
+        offers["Platform"].eq(platform)
+        & offers["Main Line"]
+        & (offers["EV"].notna() | offers["Game Market"].notna())
     ]
     out: dict[str, dict] = {}
     for _, group in pool.groupby(["Game", "Date"], sort=True):

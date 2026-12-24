@@ -24,12 +24,20 @@ import pytest
 
 from sportstradamus.dashboard.components.constellation import constellation_figure
 from sportstradamus.dashboard.components.constellation_bans import BAN_MARK_MIN, BAN_MARK_SCALE
+from sportstradamus.dashboard.components.constellation_deep import (
+    DEEP_RINGS,
+    DEEP_SCATTER_PX,
+    DEEP_SIZE_MAX,
+    DEEP_SIZE_MIN,
+)
 from sportstradamus.dashboard.components.constellation_shapes import shape_catalog
 from sportstradamus.dashboard.components.constellation_slate import DECORATION, SHAPE_SCALE
 from sportstradamus.dashboard.components.constellation_spacing import (
     _STAR_GAP_PX,
     DEFAULT_STARS,
     PX_PER_UNIT,
+    PX_PER_UNIT_MOBILE,
+    X_RANGE,
 )
 from sportstradamus.dashboard.components.constellation_traces import (
     _EDGE_ALPHA_MIN,
@@ -66,6 +74,7 @@ def _row(i: int, key: str, ev: float | None) -> dict:
         "Boost": 1.5,
         "Fit Prob": None if ev is None else ev / 1.5,
         "EV": ev,
+        "Main Line": True,
     }
 
 
@@ -343,6 +352,7 @@ def _wider_row(player, market, bet, game, team, league, ev):
         "Boost": 1.4,
         "Fit Prob": ev / 1.4,
         "EV": ev,
+        "Main Line": True,
     }
 
 
@@ -462,7 +472,10 @@ _GAME = "BOS/NYK"  # the sorted key: BOS takes the left half, NYK the right
 def lines(fixtures_dir) -> dict[str, dict]:
     """The fixture's three lines as ``current_offers`` rows, by level."""
     records = json.loads((fixtures_dir / "team_leg_records.json").read_text())
-    return {row["Market Level"]: {**row, "Platform": "Underdog", "Game": _GAME} for row in records}
+    return {
+        row["Market Level"]: {**row, "Platform": "Underdog", "Game": _GAME, "Main Line": True}
+        for row in records
+    }
 
 
 def _players(ev: float = 0.97) -> list[dict]:
@@ -566,6 +579,121 @@ def test_a_line_star_reads_its_label_and_a_dash_where_no_model_prices_it(lines):
     assert {text[_key(row)] for row in lines.values()} <= {
         star_label(row) for row in lines.values()
     } | {""}
+
+
+def _rung(player: str, team: str, ev: float | None, line: float) -> dict:
+    """An alternate rung of ``player``'s PTS ladder, whose main ``offer_row`` posts at 10.5."""
+    return {**offer_row(player, team, ev), "Line": line, "Main Line": False}
+
+
+def _alt_pool() -> pd.DataFrame:
+    """Three main stars (EV 0.4 / 0.3 / 0.2), alternates on two of them and on an unpriced main."""
+    return pd.DataFrame(
+        [
+            _rung("A", "NYK", 0.45, 8.5),
+            offer_row("A", "NYK", 0.4),
+            offer_row("B", "SAS", 0.3),
+            offer_row("C", "NYK", 0.2),
+            _rung("A", "NYK", 0.2, 12.5),
+            _rung("B", "SAS", 0.25, 9.5),
+            _rung("D", "SAS", 0.5, 7.5),
+            offer_row("D", "SAS", None),
+        ]
+    )
+
+
+def test_lens_off_draws_main_rungs_only_and_an_in_slip_alternate_burns_under_its_own_key():
+    pool = _alt_pool()
+    assert _shown_keys(constellation_figure([], None, pool)) == {
+        star_key("A"),
+        star_key("B"),
+        star_key("C"),
+    }
+    fig = constellation_figure([_rung("A", "NYK", 0.45, 8.5)], None, pool)
+    active = _trace(fig, "active")
+    assert [card[0] for card in active.customdata] == [f"{star_key('A')}|8.5"]
+    assert active.hovertext[0].endswith("<br>alt line · main 10.5")
+    assert fig.layout.meta["alts"] == {f"{star_key('A')}|8.5": "alt line · main 10.5"}
+    assert _trace(fig, "deep") is None
+
+
+def test_look_deeper_clusters_each_alternate_on_its_main_at_its_mains_scale():
+    pool = _alt_pool()
+    before = _node_pos(constellation_figure([], None, pool))
+    fig = constellation_figure([], None, pool, deep_pool=pool)
+    pos, sizes = _node_pos(fig), _sizes(fig)
+    assert {key: pos[key] for key in before} == before
+    alts = {
+        f"{star_key('A')}|8.5": star_key("A"),
+        f"{star_key('A')}|12.5": star_key("A"),
+        f"{star_key('B')}|9.5": star_key("B"),
+        f"{star_key('D')}|7.5": star_key("D"),
+    }
+    for alt, main in alts.items():
+        (ax, ay), (mx, my) = pos[alt], pos[main]
+        apart = math.hypot((ax - mx) * PX_PER_UNIT[0], (ay - my) * PX_PER_UNIT[1])
+        rings = sizes[alt] / 2 + _STAR_GAP_PX + sizes[main] / 2 + DEEP_RINGS * DEEP_SCATTER_PX
+        assert apart <= rings, alt
+    # A main star's rungs rank on the main stars' EV range, clamped to its ends; the
+    # unpriced main D waits in the deep tier, so its rung takes the deep band.
+    assert sizes[f"{star_key('A')}|8.5"] == SIZE_MAX
+    assert sizes[f"{star_key('A')}|12.5"] == SIZE_MIN
+    assert SIZE_MIN < sizes[f"{star_key('B')}|9.5"] < SIZE_MAX
+    assert DEEP_SIZE_MIN <= sizes[f"{star_key('D')}|7.5"] <= DEEP_SIZE_MAX
+    # Rungs draw no ties of their own: their main draws them.
+    rho = {frozenset((star_key("A"), star_key("B"))): 0.5}
+    edges = constellation_figure([], rho, pool, deep_pool=pool).layout.meta["edges"]
+    assert {(edge["a"], edge["b"]) for edge in edges} == {(star_key("A"), star_key("B"))}
+
+
+def _biggest_ladder(lines: dict[str, dict]) -> pd.DataFrame:
+    """The 12-24 slate's biggest game: 35 total and 37 spread rungs a side, then 24 players
+    with two markets of three rungs each. The main game lines carry the night's best EV, so
+    their 140-odd rungs size on the main stars' scale, the largest glyphs a ladder can ask for.
+    """
+    rows = []
+    for record, count, centre in ((lines["game"], 35, 221.5), (lines["matchup"], 37, -4.5)):
+        for i, bet in itertools.product(range(count), ("Over", "Under")):
+            line = centre + i - count // 2
+            rows.append(
+                {
+                    **record,
+                    "Bet": bet,
+                    "Line": line,
+                    "Game Option ID": f"{record['Market']}|{line}|{bet}",
+                    "Main Line": i == count // 2,
+                    "EV": 0.99 - abs(i - count // 2) * 0.005,
+                }
+            )
+    for p, market, step in itertools.product(range(24), ("PTS", "REB"), (-2.0, 0.0, 2.0)):
+        row = offer_row(f"P{p:02d}", ("BOS", "NYK")[p % 2], 0.9 - p * 0.01 - abs(step) * 0.02)
+        rows.append({**row, "Market": market, "Game": _GAME, "Line": 10.5 + step})
+        rows[-1]["Main Line"] = step == 0.0
+    return pd.DataFrame(rows).sort_values("EV", ascending=False)
+
+
+@pytest.mark.slow
+def test_the_biggest_ladder_draws_every_rung_inside_the_frame_with_no_glyph_overlapping(lines):
+    pool = _biggest_ladder(lines)
+    for mobile, px in ((False, PX_PER_UNIT), (True, PX_PER_UNIT_MOBILE)):
+        fig = constellation_figure([], None, pool, deep_pool=pool, mobile=mobile)
+        y_range = fig.layout.yaxis.range[1]
+        stars = {
+            card[0]: (x, y, size)
+            for trace in _node_traces(fig)
+            for card, x, y, size in zip(
+                trace.customdata, trace.x, trace.y, trace.marker.size, strict=True
+            )
+        }
+        assert len(stars) == len(pool)
+        # The frame grows in y with the figure, so px per unit, and every size, hold.
+        assert (fig.layout.height - 20) / (2 * y_range) == pytest.approx(px[1], rel=1e-3)
+        for x, y, size in stars.values():
+            assert abs(x) * px[0] + size / 2 <= X_RANGE * px[0]
+            assert abs(y) * px[1] + size / 2 <= y_range * px[1]
+        for (xa, ya, sa), (xb, yb, sb) in itertools.combinations(stars.values(), 2):
+            gap = math.hypot((xa - xb) * px[0], (ya - yb) * px[1]) - (sa + sb) / 2
+            assert gap >= _STAR_GAP_PX - 1e-6
 
 
 _WIDER_GAME = "MIA/ORL"
@@ -696,7 +824,9 @@ def test_every_star_trace_a_click_flips_out_of_the_slip_has_a_flip_opacity(fixtu
     ``active`` holds only slip stars, which dim to ``dim_alpha`` instead."""
     table = re.search(r"const FLIP_OPACITY = \{([^}]*)\}", CONSTELLATION_JS.read_text()).group(1)
     records = json.loads((fixtures_dir / "team_leg_records.json").read_text())
-    lines = [{**row, "Platform": "Underdog", "Game": "BOS/NYK"} for row in records]
+    lines = [
+        {**row, "Platform": "Underdog", "Game": "BOS/NYK", "Main Line": True} for row in records
+    ]
     players = [offer_row(f"P{i:02d}", ("BOS", "NYK")[i % 2], 0.99 - i * 0.02) for i in range(24)]
     pool = pd.DataFrame([{**row, "Game": "BOS/NYK"} for row in players] + lines)
     sky = [("DEN/PHX", [offer_row("Jokic", "DEN", 0.95, game="DEN/PHX")])]

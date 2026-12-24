@@ -29,6 +29,7 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from sportstradamus.dashboard.assets import constellation_layer
+from sportstradamus.dashboard.components.constellation_alts import LadderMain, star_key
 from sportstradamus.dashboard.components.constellation_layout import (
     assign_stars,
     cluster_players,
@@ -74,27 +75,31 @@ SHAPE_SCALE = (0.69, 1.38)
 SHAPE_SCALE_MOBILE = (1.30, 0.98)
 
 
-def game_universe(pool: pd.DataFrame | None, slip_legs: Sequence[Mapping]) -> dict[str, Mapping]:
-    """``leg key -> the row that defines it``: the legs the fit priced plus any active slip leg.
+def game_universe(
+    pool: pd.DataFrame | None,
+    slip_legs: Sequence[Mapping],
+    mains: Mapping[str, LadderMain],
+) -> dict[str, Mapping]:
+    """``star key -> the row that defines it``: the main rungs the fit priced plus every slip leg.
 
     The static node set — it depends on the game's offers, not on which legs are in
     the slip (the slip only decides which stars light up) — so the map never
     reshuffles when a leg is added. The board's slate picks do not gate it: a slate
     flags at most ``live_fit.PICKS_PER_SLATE`` picks per pick kind, which leaves most
-    games with few or none. An active leg the fit did not price is kept so a slip
-    never loses one of its own stars. Returns the defining row rather than anything
-    derived from it because the two callers want different things out of it: the
-    figure reads a star's whole hover card, the classifier only its team.
+    games with few or none. Alternate rungs wait behind *look deeper*, but a slip leg is
+    kept whichever rung it is or whether the fit priced it, under its own star key
+    (``constellation_alts.star_key`` against the game's ``mains``), so a slip never loses
+    one of its own stars. Returns the defining row rather than anything derived from it
+    because the two callers want different things out of it: the figure reads a star's
+    whole hover card, the classifier only its team.
     """
     universe: dict[str, Mapping] = {}
     if pool is not None and not pool.empty:
-        for row in pool.to_dict("records"):
+        for row in pool.loc[pool["Main Line"]].to_dict("records"):
             if is_priced(row):
-                # The snapshot is written EV-descending (persist._normalize_offers), so the
-                # first priced row a key meets is the best-EV one of its alt lines.
                 universe.setdefault(corr_key(row), row)
     for leg in slip_legs:
-        universe.setdefault(corr_key(leg), leg)
+        universe.setdefault(star_key(leg, mains), leg)
     return universe
 
 
@@ -210,7 +215,7 @@ def slate_shapes(
     graphs = {}
     players = offers.loc[[not is_line(row) for row in offers.to_dict("records")]]
     for game, group in players.groupby("Game"):
-        universe = game_universe(group, [])
+        universe = game_universe(group, [], {})
         keys = default_stars(universe, teams_of(str(game)))
         node_team = {key: leg_field(universe[key], "team") for key in keys}
         edges = [(a, b, abs(r)) for a, b, r in game_edges(keys, rho_map(corr, str(game)))]

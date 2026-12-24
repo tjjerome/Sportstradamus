@@ -9,20 +9,22 @@ movement row is the Board's own ``Move`` cell, lifted onto the card (:func:`move
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
+
 import pandas as pd
 
 from sportstradamus.dashboard import columns
 from sportstradamus.dashboard.components.spark_svg import form_svg
 from sportstradamus.dashboard.data import GAMELOG_SCHEMA, load_current_line_movement, load_gamelog
-from sportstradamus.prediction.team_legs import corr_key
 
 # Five games is the recent-form window the offer row already carries as ``Avg 5``, so the
 # card's trace and its headline number describe the same stretch of games.
 _FORM_GAMES = 5
 
 
-def form_sparks(pool: pd.DataFrame) -> dict[str, str]:
-    """``corr_key`` → the hover card's ``.cst-spark`` inner HTML, per offer in ``pool``.
+def form_sparks(pool: pd.DataFrame, star: Callable[[Mapping], str]) -> dict[str, str]:
+    """Star key (``star`` of the offer) → the hover card's ``.cst-spark`` inner HTML, per
+    offer in ``pool``.
 
     Oldest game first, so the trace reads left to right against the line's rule. An offer
     whose player has no gamelog rows, or whose stat names no column of that league's
@@ -55,15 +57,16 @@ def form_sparks(pool: pd.DataFrame) -> dict[str, str]:
             line = float(offer["Line"])
             # A game on the line pushes, so it is not an over.
             overs = sum(v > line for v in values)
-            sparks[corr_key(offer)] = (
+            sparks[star(offer)] = (
                 f"{form_svg(values, line)}"
                 f"<span>last {len(values)} vs line · {overs}/{len(values)} over</span>"
             )
     return sparks
 
 
-def move_sparks(pool: pd.DataFrame) -> dict[str, str]:
-    """``corr_key`` → the hover card's line-movement row, per offer in ``pool``.
+def move_sparks(pool: pd.DataFrame, star: Callable[[Mapping], str]) -> dict[str, str]:
+    """Star key (``star`` of the offer) → the hover card's line-movement row, per offer in
+    ``pool``.
 
     Each row is the Board's ``Move`` trace beside its summary, so the card and the grid tell
     a move in the same words. An offer ``columns.add_line_movement`` leaves blank is absent,
@@ -76,7 +79,7 @@ def move_sparks(pool: pd.DataFrame) -> dict[str, str]:
     """
     moved = columns.add_line_movement(pool, load_current_line_movement())
     return {
-        corr_key(offer): f"{offer[columns.MOVE_SPARK]}<span>{offer[columns.MOVE_SUMMARY]}</span>"
+        star(offer): f"{offer[columns.MOVE_SPARK]}<span>{offer[columns.MOVE_SUMMARY]}</span>"
         for offer in moved.to_dict("records")
         if offer[columns.MOVE_SPARK]
     }

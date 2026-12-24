@@ -139,7 +139,12 @@ def _line_fill(leg: Mapping) -> tuple[list[str], list[str]]:
     return [backed], [backed]
 
 
-def node_info(leg: Mapping) -> dict:
+def alt_note(main_line: float) -> str:
+    """What an alternate rung's hover card says of its ladder."""
+    return f"alt line · main {main_line:.10g}"
+
+
+def node_info(leg: Mapping, *, main_line: float | None = None) -> dict:
     """Everything a node carries: its caption, team, numbers, hover text and card.
 
     ``fill`` is the team codes the star wears, one, or a game line's two (left to right),
@@ -152,6 +157,7 @@ def node_info(leg: Mapping) -> dict:
     ``customdata`` after the key: name, market, side, line, fitted win, boost, EV, model
     win, Model EV. A line's name is its label, and ``line_card`` is what its card reads
     past the in-slip flag: level, book and simulation chances, and its team codes.
+    ``main_line`` marks an alternate rung, whose hover names its ladder's main line.
     """
     level = leg_level(leg)
     ev = _number(leg_field(leg, "ev"))
@@ -176,6 +182,7 @@ def node_info(leg: Mapping) -> dict:
         f"{boost:.2f}x · no EV" if ev is None else f"Win {fit:.0%} · {boost:.2f}x · EV {ev:.3f}"
     )
     model = f"Model win {number_text(win, '.0%')} · Model EV {number_text(model_ev, '.2f')}"
+    alt = "" if main_line is None else f"<br>{alt_note(main_line)}"
     return {
         "label": label,
         "fill": fill,
@@ -184,7 +191,7 @@ def node_info(leg: Mapping) -> dict:
         "ev": ev,
         "model_ev": model_ev,
         "border": NO_CALL_BORDER if win is None else bet_color(bet),
-        "hover": f"{heading}<br>{fitted}<br>{model}",
+        "hover": f"{heading}<br>{fitted}<br>{model}{alt}",
         "card": [name, market, bet, line, fit, boost, ev, win, model_ev],
         "line_card": line_card,
     }
@@ -226,6 +233,13 @@ def ev_scale(
         return floor + min(max(share, 0.0), 1.0) * (ceiling - floor)
 
     return {k: at(info[k]["ev"]) for k in keys}
+
+
+def open_frame(fig: go.Figure, y_range: float, px_y: float) -> None:
+    """Grow the frame to ``y_range`` by growing the figure with it, so px per unit holds."""
+    fig.update_layout(
+        height=FIG_HEIGHT + 2 * (y_range - Y_RANGE) * px_y, yaxis_range=[-y_range, y_range]
+    )
 
 
 def blank_figure() -> go.Figure:

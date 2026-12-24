@@ -177,7 +177,12 @@ it correlates with (or in its team's open space), with its ties drawn; main star
 the deeper lens, and the wider lens only recedes the whole map a little to make room. Within a
 lens tier, size and opacity both scale with `EV` (a leg the fit did not price sits at the
 floor); every lens star stays under the main-star floor, and a slip leg still burns at full opacity above any
-lens star. Both lenses scatter by seeded draw, never a grid and never a ring.
+lens star. Both lenses scatter by seeded draw, never a grid and never a ring. Stars are main
+lines: an alternate rung of a ladder is drawn only under the deeper lens (or while it is in the
+slip), clustered on its main rung, highest `EV` nearest, and sized and lit on its main's own
+scale, so a rung of a main star may read as large as a main star of its `EV`. When a deep game's
+rungs would crowd the frame, the figure grows taller at the same scale rather than overlapping a
+star or cropping one.
 In the editor the map is interactive — click a star to add or remove its leg, and hover a star for a card (its
 read plus a **Full detail** link into the offer dialog, slip preserved) — with the modebar and
 zoom/pan off (it's a map, not a chart). A clicked star lights or dims in the frame it was clicked,

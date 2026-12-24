@@ -43,6 +43,7 @@ from sportstradamus.dashboard.components.constellation_traces import (
     bet_marker_line,
     card_row,
     fill_marker,
+    open_frame,
     star_symbols,
 )
 from sportstradamus.dashboard.theme import GRAY, team_colors
@@ -180,10 +181,7 @@ def add_wider_layer(
     if not pos:
         return
     if sky_y > Y_RANGE:
-        fig.update_layout(
-            height=fig.layout.height + 2 * (sky_y - Y_RANGE) * px[1],
-            yaxis_range=[-sky_y, sky_y],
-        )
+        open_frame(fig, sky_y, px[1])
     rows = [row for _, group in groups for row in group if corr_key(row) in pos]
     keys = [corr_key(row) for row in rows]
     # The sky can hold more than one league, so a star reads its own league's colours.

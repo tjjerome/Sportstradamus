@@ -34,6 +34,7 @@ def offer_row(
         "Boost": BOOST,
         "Fit Prob": None if ev is None else ev / BOOST,
         "EV": ev,
+        "Main Line": True,
     }
 
 
