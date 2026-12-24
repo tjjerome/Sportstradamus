@@ -1,9 +1,8 @@
 """AppTest pins for the Games page's game lines (``dashboard/components/game_lines.py``).
 
 A focus game the simulation has played shows its simulated lines, full game and first segment,
-from its row of the ``current_sim_games`` snapshot. Its team, matchup and game lines on the
-page's platform and date show as offer cards whose Add puts the line on the Games slip. A game
-with neither shows the "coming" scar, with the book's Total, Spread and favorite from the
+from its row of the ``current_sim_games`` snapshot. Its team, matchup and game lines are stars
+on the constellation and list no cards here. A game with neither shows the "coming" scar, with the book's Total, Spread and favorite from the
 hero's context strip when the game has a context row. The page renders pin the wiring and the
 constellation's "Team stars" scar under its legs panel, which shows only while the game holds
 no line.
@@ -141,18 +140,12 @@ def _html(at: AppTest) -> str:
     return " ".join(block.body for block in at.get("html"))
 
 
-def test_a_game_with_lines_shows_them_as_cards_that_add_to_the_games_slip():
+def test_a_game_with_lines_lists_no_cards_and_no_scar():
+    """Its lines are stars on the constellation, so the panel lists none of them, and the
+    "coming" scar, which says the lines have not landed, stays away."""
     at = _render([*_PLAYERS, *_LINES], _STRIP)
-    assert [m.value.split("  \n")[0] for m in at.markdown] == [
-        "**BOS Under 114.5 Points**",
-        "**NYK +4.5 Spread**",
-        "**NYK @ BOS Over 221.5 Points**",
-    ]
+    assert not at.markdown and not at.button
     assert _LINES_SCAR not in _html(at)
-    at.button(key="offer_card_add_3").click().run()
-    assert not at.exception
-    assert [leg["level"] for leg in at.session_state["slip_legs"]] == ["matchup"]
-    assert at.session_state["slip_builder"] == "constellation"
 
 
 def test_a_simulated_game_shows_its_simulated_lines_in_place_of_the_scar():

@@ -11,7 +11,8 @@ structural).
 
 ``astrolabe_payload`` is a thin read on top of the same ``score_slip`` path
 (spec §4.4c); ``banned_partners`` reads the same
-pair-modifier slice for the star map; ``payout_check`` is the "pays at least" rule the
+pair-modifier slice for the star map; ``slip_correlation`` reads the slip's same-game ρ for the
+Board's glow; ``payout_check`` is the "pays at least" rule the
 rail prints. All pinned below.
 """
 
@@ -32,6 +33,7 @@ from sportstradamus.dashboard.slip_engine import (
     modifier_map,
     payout_check,
     score_slip,
+    slip_correlation,
 )
 from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
 from sportstradamus.leg_schema import build_leg, leg_label
@@ -63,6 +65,19 @@ def _leg(player, market, bet, line, p, boost, game, push=0.0):
         "boost": boost,
         "game": game,
     }
+
+
+_OFFER_A = {
+    "Player": "A",
+    "Team": "X",
+    "Market": "PTS",
+    "Bet": "Over",
+    "League": "NBA",
+    "Game": "X/Y",
+    "Platform": "Underdog",
+    "Date": "2026-12-24",
+    "Line": 20.5,
+}
 
 
 def _corr(rows):
@@ -479,6 +494,34 @@ def test_banned_partners_marks_a_satellites_partner_in_its_own_game():
     assert banned_partners([focus, satellite], mods, platform="Underdog") == {
         "D|STL|Over": f"Underdog won't pair this with {leg_label(satellite)}"
     }
+
+
+def test_slip_correlation_reads_each_offers_strongest_same_game_rho():
+    """B pairs with the slip's A, D with both its legs, the larger counting; C's pair sits in
+    another game's slice and its own game holds none; A is the slip's leg and A's rebounds its
+    subject, which never share an entry, whatever their ρ."""
+    legs = [build_leg(row) for row in (_OFFER_A, _OFFER_A | {"Player": "E", "Market": "BLK"})]
+    offers = pd.DataFrame(
+        [
+            _OFFER_A,
+            _OFFER_A | {"Market": "REB"},
+            _OFFER_A | {"Player": "B", "Market": "REB"},
+            _OFFER_A | {"Player": "C", "Market": "AST", "Game": "Z/W"},
+            _OFFER_A | {"Player": "D", "Market": "STL"},
+        ]
+    )
+    corr = _corr(
+        [
+            ("X/Y", "A|PTS|Over", "A|REB|Over", 0.9),
+            ("X/Y", "A|PTS|Over", "B|REB|Over", 0.3),
+            ("X/Y", "A|PTS|Over", "C|AST|Over", 0.5),
+            ("X/Y", "A|PTS|Over", "D|STL|Over", -0.2),
+            ("X/Y", "E|BLK|Over", "D|STL|Over", 0.1),
+        ]
+    )
+    got = slip_correlation(offers, legs, corr)
+    assert got.isna().tolist() == [True, True, False, True, False]
+    assert got[[2, 4]].tolist() == [0.3, 0.1]
 
 
 def test_astrolabe_payload_draws_the_fitted_numbers():

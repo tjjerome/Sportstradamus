@@ -15,7 +15,7 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 
-from sportstradamus.leg_schema import leg_label
+from sportstradamus.leg_schema import build_leg, leg_label
 from sportstradamus.prediction import team_legs
 from sportstradamus.prediction.entry_pricing import entry_tiers, expected_entry
 from sportstradamus.prediction.joint import psd_or_none
@@ -224,6 +224,29 @@ def banned_partners(
         star: f"{platform} won't pair this with {', '.join(labels)}"
         for star, labels in conflicts.items()
     }
+
+
+def slip_correlation(
+    offers: pd.DataFrame, legs: Sequence[Mapping], ctxs: Mapping[str, GameCtx]
+) -> pd.Series:
+    """Each offer's strongest ρ with a slip leg, NaN where it pairs with none.
+
+    Reads the pairs the slip's own pricing would (``_same_game_pairs``): one game, the
+    official game on a doubleheader, a rung's own line across a player and a line. Cross-game
+    pairs carry no ρ. A slip leg, or an offer one subject with one, never joins the entry and
+    reads NaN.
+    """
+    rho = {game: ctx.rho for game, ctx in ctxs.items()}
+    out = pd.Series(np.nan, index=offers.index)
+    same_game = offers.loc[offers["Game"].isin({leg["game"] for leg in legs})]
+    for idx, row in same_game.iterrows():
+        offer = build_leg(row)
+        if any(team_legs.same_subject(offer, leg) for leg in legs):
+            continue
+        values = [value for leg in legs for _, _, value in _same_game_pairs([leg, offer], rho)]
+        if values:
+            out[idx] = max(values)
+    return out
 
 
 def modifier_map(mods: pd.DataFrame) -> dict[str, dict[str, dict[frozenset, float]]]:

@@ -10,7 +10,8 @@ on the side Win % favours; ``Projection`` itself stays the model pillar's served
 ``Market EV`` is the same payout scored with the consensus book's probability, so
 ``Market EV − 1`` (**Consensus Edge**) is how soft the book thinks the DFS line is — above 0 it
 agrees, below 0 you're contrarian. This module relabels the columns, attaches header tooltips,
-and derives Consensus Edge plus the Board's matchup, market-name, and line-movement columns.
+and derives Consensus Edge plus the Board's matchup, market-name, start-time and line-movement
+columns and its player-or-team search.
 Display-only: the raw snapshot columns are unchanged. A blank number (no model behind a team,
 matchup or game line; no fit distribution drawn) reads "—" (``number_text``).
 """
@@ -25,6 +26,7 @@ import pandas as pd
 
 from sportstradamus.dashboard.components.spark_svg import movement_summary, movement_svg
 from sportstradamus.dashboard.narrative import match_label
+from sportstradamus.dashboard.theme import team_name
 from sportstradamus.helpers import market_display_name
 from sportstradamus.helpers.io import LINE_MOVEMENT_KEYS
 
@@ -33,6 +35,7 @@ MOVE = "Move"
 MOVE_SPARK = "Move Spark"
 MOVE_SUMMARY = "Move Summary"
 MOVE_TEXT = "Move Text"
+STARTS = "Starts"
 _EV_BREAK_EVEN = 1.0
 
 LABELS = {
@@ -59,12 +62,54 @@ HELP = {
     "line holds. The trace runs green when it moved toward your side (down for an Over, up "
     "for an Under), red when it moved away, and gray when it came back; a flat gray rule "
     "means neither the line nor its price ever moved.",
+    "Kelly": "The share of a bankroll the Kelly rule stakes on this leg alone at its Win % and "
+    "the payout its EV implies. 0% at or under break-even.",
+    STARTS: "Time until the game starts; Live once it has.",
 }
 
 
 def number_text(value: float | None, spec: str) -> str:
     """``value`` formatted by ``spec``, or "—" when it is blank."""
     return "—" if pd.isna(value) else format(value, spec)
+
+
+def format_countdown(minutes: float) -> str:
+    """Minutes to the start as "2h 05m" or "43m"."""
+    hours, mins = divmod(int(minutes), 60)
+    return f"{hours}h {mins:02d}m" if hours else f"{mins}m"
+
+
+def add_minutes_to_start(df: pd.DataFrame) -> pd.DataFrame:
+    """Append ``Starts``, minutes from now to ``Commence``: negative once live, NaN unknown."""
+    df = df.copy()
+    commence = pd.to_datetime(df["Commence"], utc=True, errors="coerce")
+    df[STARTS] = (commence - pd.Timestamp.now(tz="UTC")).dt.total_seconds() / 60
+    return df
+
+
+def search_mask(offers: pd.DataFrame, query: str) -> pd.Series:
+    """The rows a "Player or team" search names.
+
+    A row matches on its ``Player``, or on one of its teams by code or full name: a player's
+    own ``Team``, or both teams of a line's game, so a team's search lists its players and
+    every line of its games.
+    """
+    needle = query.strip().casefold()
+
+    def names_team(league: str, team: str) -> bool:
+        return isinstance(team, str) and (
+            team.casefold() == needle or needle in team_name(league, team).casefold()
+        )
+
+    lines = offers["Market Level"].ne("player")
+    teams = [
+        names_team(league, team) or (line and names_team(league, opponent))
+        for league, team, opponent, line in zip(
+            offers["League"], offers["Team"], offers["Opponent"], lines, strict=True
+        )
+    ]
+    named = offers["Player"].str.contains(needle, case=False, na=False, regex=False)
+    return named | pd.Series(teams, index=offers.index)
 
 
 def add_consensus_edge(df: pd.DataFrame) -> pd.DataFrame:

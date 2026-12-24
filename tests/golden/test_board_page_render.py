@@ -1,9 +1,11 @@
-"""AppTest for the Board: it opens on all offers ranked by contextual EV.
+"""AppTest for the Board: it opens on today's main lines ranked by contextual EV.
 
 The offers mix two picks with legs the board did not pick. The pick the model likes more
-(Model EV 1.10, the only positive Kelly among the picks) has the lower EV, and the leg with
-the highest EV is no pick, so a Board that ranks or filters on the model's claim, or on EV
-alone, comes out in a different order.
+(Model EV 1.10) has the lower EV, and the leg with the highest EV is no pick, so a Board that
+ranks on the model's claim comes out in a different order. Sort by reorders the grid and the
+phone cards alike (Win %, the Board's own Kelly, the soonest start), and every filter (Today,
+alt lines, Lines, Side, the player-or-team search, Correlated with slip) cuts the same frame,
+so any combination layers.
 
 The grid's Projection is the median of the fit's distribution (``Fit Median``), the one the
 deep dive draws, and a click opens the very offer clicked, read back by its hidden
@@ -26,6 +28,7 @@ from streamlit.testing.v1 import AppTest
 
 from sportstradamus.blend import fit_curve
 from sportstradamus.helpers.io import SIM_LEG_KEYS
+from sportstradamus.leg_schema import build_leg
 
 _APP = Path("src/sportstradamus/dashboard/app.py").resolve()
 
@@ -33,9 +36,14 @@ _APP = Path("src/sportstradamus/dashboard/app.py").resolve()
 _LINE_RECORDS = Path("tests/golden/fixtures/team_leg_records.json")
 
 
+# The Board opens on the owner's today, so the fixture's slate is dated then.
+_TODAY = pd.Timestamp.now("America/Chicago").date().isoformat()
+
+
 _BASE = {
     "League": "NBA",
-    "Date": "2026-07-04",
+    "Date": _TODAY,
+    "Main Line": True,
     "Team": "NYK",
     "Opponent": "SAS",
     "Home": False,
@@ -107,7 +115,7 @@ _TWO_LINES = [
 # The fixture's team, matchup and game lines as the snapshot carries them, beside the
 # player rows (the writer stamps every row's level).
 _LINES = [
-    row | {"Platform": "Underdog", "Game": "BOS/NYK"}
+    row | {"Platform": "Underdog", "Game": "BOS/NYK", "Date": _TODAY, "Main Line": True}
     for row in json.loads(_LINE_RECORDS.read_text())
 ]
 
@@ -148,19 +156,140 @@ def _grid_defs(at: AppTest) -> dict[str, dict]:
 
 
 def _markets(at: AppTest, level: str) -> AppTest:
-    """The board over every lens's rows (the lines are no picks) at ``level``."""
-    at.selectbox(key="board_lens").set_value("All")
+    """The board at ``level``."""
     at.segmented_control(key="board_level").set_value(level).run()
     assert not at.exception
     return at
 
 
-def test_board_opens_on_all_in_ev_order_and_can_filter_to_picks(monkeypatch, tmp_path):
-    at = _board(monkeypatch, tmp_path)
-    assert at.selectbox(key="board_lens").value == "All"
-    assert _grid_rows(at)["Player"].tolist()[:3] == ["E. Passed", "A. Pick", "B. Pick"]
-    at.selectbox(key="board_lens").set_value("Picks").run()
-    assert _grid_rows(at)["Player"].tolist() == ["A. Pick", "B. Pick"]
+def _starting_in(hours: float) -> str:
+    return (pd.Timestamp.now(tz="UTC") + pd.Timedelta(hours=hours)).isoformat()
+
+
+# Each player's start: B first, then D, A and E; C's start is unknown and sorts last. The
+# model's chances order the tiebreak, Model EV: C, B, A, E, D.
+_STARTS = {"A. Pick": 3, "B. Pick": 1, "D. Unpriced": 2, "E. Passed": 5}
+_CLAIMS = {"C. Unpriced": 0.6, "B. Pick": 0.58, "A. Pick": 0.56, "E. Passed": 0.55}
+_TIMED = [
+    row
+    | {
+        "Commence": _starting_in(_STARTS[row["Player"]]) if row["Player"] in _STARTS else None,
+        "Win Prob": _CLAIMS.get(row["Player"], 0.5),
+    }
+    for row in _OFFERS
+]
+
+
+def _card_players(at: AppTest) -> list[str]:
+    return [m.value.split("**")[1] for m in at.markdown if " · Points ▲ " in m.value]
+
+
+@pytest.mark.slow
+def test_sort_by_orders_the_grid_and_the_cards_alike(monkeypatch, tmp_path):
+    """EV leads, the model's own EV breaking ties and ordering the unpriced; Kelly stakes only
+    the one leg over break-even, so the rest follow by Model EV; Starts runs soonest first."""
+    orders = {
+        "EV": ["E. Passed", "A. Pick", "B. Pick", "C. Unpriced", "D. Unpriced"],
+        "Win %": ["E. Passed", "A. Pick", "B. Pick", "C. Unpriced", "D. Unpriced"],
+        "Kelly": ["E. Passed", "C. Unpriced", "B. Pick", "A. Pick", "D. Unpriced"],
+        "Starts": ["B. Pick", "D. Unpriced", "A. Pick", "E. Passed", "C. Unpriced"],
+    }
+    at = _board(monkeypatch, tmp_path, _TIMED)
+    assert not any(s.label == "Lens" for s in at.selectbox)
+    assert at.segmented_control(key="board_sort").value == "EV"
+    phone = _board(monkeypatch, tmp_path, _TIMED, mobile=True)
+    for key, order in orders.items():
+        at.segmented_control(key="board_sort").set_value(key).run()
+        phone.segmented_control(key="board_sort").set_value(key).run()
+        assert _grid_rows(at)["Player"].tolist() == order, key
+        assert _card_players(phone) == order, key
+    kelly = _grid_rows(at).set_index("Player")["Kelly"]
+    assert kelly["E. Passed"] > 0 and (kelly.drop("E. Passed") == 0).all()
+    assert _grid_defs(at)["Starts"]["valueFormatter"].count("Live")
+
+
+@pytest.mark.slow
+def test_a_phone_card_names_the_players_team_and_its_start(monkeypatch, tmp_path):
+    at = _board(monkeypatch, tmp_path, _TIMED, mobile=True)
+    card = next(m.value for m in at.markdown if "**B. Pick**" in m.value)
+    assert "Kelly `0.0%`" in card
+    assert " · NYK · NBA · Underdog · starts `" in card
+
+
+_SPUR = _offer("Z. Spur", 0.51, 0.93, 1.0) | {"Team": "SAS", "Opponent": "NYK", "Home": True}
+
+
+@pytest.mark.slow
+def test_a_team_search_lists_its_players_and_its_games_lines_and_layers(monkeypatch, tmp_path):
+    """Searching the Knicks by name lists every Knick and every line of the Knicks' games, not
+    a Spur who plays them; the Celtics, who play the Knicks in the lines' game, list only those
+    lines. Lines and Side cut the search's rows further."""
+    at = _board(monkeypatch, tmp_path, [*_MIXED, _SPUR | {"Market Level": "player"}])
+    knicks = [row["Player"] for row in _OFFERS]
+    at.text_input(key="board_search").set_value("knicks").run()
+    assert sorted(_grid_rows(at)["Player"]) == sorted([*knicks, "BOS", "BOS", "BOS"])
+    at.text_input(key="board_search").set_value("Celtics").run()
+    assert _grid_rows(at)["Player"].tolist() == ["BOS", "BOS", "BOS"]
+    at.text_input(key="board_search").set_value("NYK").run()
+    _markets(at, "Teams").segmented_control(key="board_side").set_value("Under").run()
+    assert sorted(_grid_rows(at)["Subject"]) == ["BOS Under 114.5 Points", "NYK +4.5 Spread"]
+
+
+@pytest.mark.slow
+def test_the_board_opens_on_today_and_main_lines_and_tags_an_alt(monkeypatch, tmp_path):
+    yesterday = (pd.Timestamp(_TODAY) - pd.Timedelta(days=1)).date().isoformat()
+    snapshot = [
+        *_TWO_LINES[1:],
+        _TWO_LINES[0] | {"Main Line": False},
+        _offer("Y. Yesterday", 0.6, 1.1, 1.0) | {"Date": yesterday},
+    ]
+    at = _board(monkeypatch, tmp_path, snapshot)
+    assert _grid_rows(at)["Subject"].tolist() == ["A. Pick"]
+    at.toggle(key="board_alts").set_value(True).run()
+    assert _grid_rows(at)["Subject"].tolist() == ["A. Pick · alt", "A. Pick"]
+    at.toggle(key="board_today").set_value(False).run()
+    assert _grid_rows(at)["Subject"].tolist() == ["Y. Yesterday", "A. Pick · alt", "A. Pick"]
+    phone = _board(monkeypatch, tmp_path, snapshot, mobile=True)
+    phone.toggle(key="board_alts").set_value(True).run()
+    assert any("**A. Pick** · Points ▲ `22.5` · alt" in m.value for m in phone.markdown)
+
+
+@pytest.mark.slow
+def test_rows_that_pair_with_the_slip_glow_and_the_toggle_keeps_only_them(monkeypatch, tmp_path):
+    """The slip holds A. Pick's points. E. Passed pairs above the edge floor and glows; B. Pick
+    pairs under it and a Spur against it, so neither does; A. Pick is the slip's own leg."""
+    corr = tmp_path / "current_game_corr.parquet"
+    pd.DataFrame(
+        {
+            "League": "NBA",
+            "Game": "NYK/SAS",
+            "leg_a": "A. Pick|PTS|Over",
+            "leg_b": ["E. Passed|PTS|Over", "B. Pick|PTS|Over", "Z. Spur|PTS|Over"],
+            "rho": [0.2, 0.03, -0.3],
+        }
+    ).to_parquet(corr)
+    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_GAME_CORR_PATH", corr)
+    snapshot = [*_OFFERS, _SPUR]
+    at = _board(monkeypatch, tmp_path, snapshot)
+    assert at.toggle(key="board_corr").disabled
+    at.session_state["slip_legs"] = [build_leg(pd.Series(_OFFERS[3]))]
+    at.run()
+    rows = _grid_rows(at).set_index("Player")
+    assert rows.loc["E. Passed", "Subject"] == "∿ E. Passed"
+    assert rows["Slip Corr"].tolist() == [p == "E. Passed" for p in rows.index]
+    assert _grids(at)[0].proto.json_args.count("row-corr")
+    at.toggle(key="board_corr").set_value(True).run()
+    assert _grid_rows(at)["Player"].tolist() == ["E. Passed"]
+    phone = _board(monkeypatch, tmp_path, snapshot, mobile=True)
+    phone.session_state["slip_legs"] = [build_leg(pd.Series(_OFFERS[3]))]
+    phone.run()
+    glowing = [
+        b.proto.id.rsplit("-", 1)[1]
+        for b in phone.get("flex_container")
+        if "offer_card_corr_" in b.proto.id
+    ]
+    assert any("∿ pairs `+0.20` with slip" in m.value for m in phone.markdown)
+    assert glowing == ["offer_card_corr_0"]
 
 
 def test_board_projection_is_the_fits_median_between_the_line_and_the_payout(monkeypatch, tmp_path):
@@ -283,9 +412,9 @@ def test_unquoted_game_lens_opens_the_fitted_first_half(monkeypatch, tmp_path):
         "Boost": 0.0,
         "Market EV": np.nan,
     }
-    at = _board(monkeypatch, tmp_path, [*_OFFERS, selection], mobile=True)
-    at.selectbox(key="board_lens").set_value("Game lines").run()
-    assert not at.exception
+    at = _board(monkeypatch, tmp_path, [*_MIXED[: len(_OFFERS)], selection], mobile=True)
+    at.toggle(key="board_today").set_value(False).run()
+    _markets(at, "Teams")
     assert any(
         "NYK @ BOS draw · First half" in m.value and "+10.0%" in m.value for m in at.markdown
     )
@@ -308,10 +437,8 @@ def test_contextual_ev_uses_the_selected_payout_and_all_posted_players(monkeypat
         "5 · Flex",
         "6 · Flex",
     ]
-    at.selectbox(key="board_lens").set_value("Positive EV").run()
-    assert _grid_rows(at)["Player"].tolist() == ["E. Passed"]
+    assert _grid_rows(at).iloc[0]["Player"] == "E. Passed"
     assert _grid_rows(at).iloc[0]["EV"] == pytest.approx(0.54 * 3.5**0.5)
-    at.selectbox(key="board_lens").set_value("All")
     at.selectbox(key="board_size").set_value(4).run()
     row = _grid_rows(at).iloc[0]
     assert row["Win %"] == 54 and row["EV"] == pytest.approx(0.54 * 12**0.25)
@@ -356,7 +483,4 @@ def test_locked_stat_filters_both_apps_without_hiding_other_stats(monkeypatch, t
     ]
     at.session_state["edit_slip_id"] = "s1"
     at.run()
-    assert len([b for b in at.button if b.key and b.key.startswith("offer_card_add_")]) == 3
-    at.session_state["edit_slip_id"] = None
-    at.toggle(key="board_hide_locked").set_value(False).run()
     assert len([b for b in at.button if b.key and b.key.startswith("offer_card_add_")]) == 3

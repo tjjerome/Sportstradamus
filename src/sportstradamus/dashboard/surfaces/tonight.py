@@ -7,6 +7,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
+from sportstradamus.dashboard.columns import format_countdown
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
 from sportstradamus.dashboard.components.hero import page_hero
 from sportstradamus.dashboard.data import (
@@ -70,14 +71,6 @@ _SLICE_SCRIPT = """
 })();
 </script>
 """
-
-
-def _format_countdown(minutes: float) -> str:
-    """Minutes-to-tip as "locks in 2h 05m" / "locks in 43m"; "in progress" once started."""
-    if minutes <= 0:
-        return "in progress"
-    hours, mins = divmod(int(minutes), 60)
-    return f"locks in {hours}h {mins:02d}m" if hours else f"locks in {mins}m"
 
 
 def _render_shape_legend() -> None:
@@ -180,7 +173,9 @@ for c in cards:
         if c["headline"]
         else f'<div class="tc-prophecy tc-dim">{storyless_prophecy(n_picks)}</div>'
     )
-    countdown = _format_countdown(minutes) if minutes != float("inf") else ""
+    countdown = ""
+    if minutes != float("inf"):
+        countdown = f"locks in {format_countdown(minutes)}" if minutes > 0 else "in progress"
     league_esc = html.escape(league)
     kicker = f"{league_esc} &nbsp;·&nbsp; {countdown}" if countdown else league_esc
     kicker_cls = "tc-kicker tc-urgent" if c["urgent"] else "tc-kicker"

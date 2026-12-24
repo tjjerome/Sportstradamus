@@ -1,11 +1,11 @@
 """The focus game's lines on the Games page, or the scar that stands in for them.
 
-The panel feature-detects two things of the focus game and shows each that exists: its row of
-the ``current_sim_games`` snapshot, as the simulation's read of the game (scores, win chance,
-total and spread, full game and first segment), and the app's own team, matchup and game lines
-(``Market Level`` not player), as offer cards. The scar (``scars.coming_scar``) stands only
-while the game has neither, so it gives way by itself: to a league's simulated lines the night
-its engine serves, and to the cards the night the app's lines are priced.
+The panel shows the focus game's forecast, or its row of the ``current_sim_games`` snapshot, as
+the simulation's read of the game (scores, win chance, total and spread, full game and first
+segment). The app's own team, matchup and game lines are stars on the constellation, not cards
+here. A game with game-market lines but no simulated scores shows the "Game simulation" scar;
+one with neither lines nor scores shows the "Game lines" scar (``scars.coming_scar``), which gives way by itself the
+night a league's engine serves or its app's lines are priced.
 """
 
 from __future__ import annotations
@@ -15,11 +15,9 @@ import html
 import pandas as pd
 import streamlit as st
 
-from sportstradamus.dashboard.columns import add_market_display, number_text
+from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.hero import kicker_stat
-from sportstradamus.dashboard.components.offer_cards import render_offer_cards
 from sportstradamus.dashboard.components.scars import LINES_LANE, coming_scar
-from sportstradamus.dashboard.components.slip_state import add_leg
 from sportstradamus.dashboard.narrative import game_date_mask
 from sportstradamus.dashboard.theme import BORDER, GOLD, GRAY, GRAY_SECONDARY, team_colors
 from sportstradamus.helpers.io import SIM_GAME_KEYS
@@ -41,11 +39,11 @@ def render_game_lines(
     date: str,
     forecasts: pd.DataFrame | None = None,
 ) -> None:
-    """The focus game's simulated lines and its lines on ``platform`` as offer cards, or the scar.
+    """The focus game's simulated lines, or the scar.
 
     ``sim_games`` is the ``current_sim_games`` snapshot, which holds a game by ``league``,
-    ``date`` and ``game``. Add puts a line on the Games slip beside the stars. The scar shows
-    the book's Total, Spread and favorite from ``strip``, the hero's
+    ``date`` and ``game``; ``offers`` on ``platform`` say whether the game has lines. The scar
+    shows the book's Total, Spread and favorite from ``strip``, the hero's
     ``narrative.context_strip`` read, which is ``None`` for a game with no context row.
     """
     # style: allow-complexity — render the snapshot, quote controls, and empty state together.
@@ -69,8 +67,6 @@ def render_game_lines(
     has_forecast = not fitted.empty and fitted["Sim Available"].any()
     if simulated.empty and not has_forecast and (not fitted.empty or has_market):
         coming_scar("Game simulation", "No simulated scores are available for this game yet.")
-    if not lines.empty:
-        render_offer_cards(add_market_display(lines), add_leg=add_leg)
     if not (simulated.empty and fitted.empty and lines.empty):
         return
     facts = ""

@@ -277,6 +277,11 @@ _APP_CSS_TEMPLATE = """
 .st-key-constellation_legpanel{border:1px solid rgba(201,162,39,.42);border-radius:4px;padding:8px 14px;
   background:radial-gradient(ellipse at 50% -30%, rgba(201,162,39,.07), transparent 62%), rgba(26,29,36,.5);
   box-shadow:0 0 0 3px rgba(201,162,39,.05), inset 0 0 12px rgba(201,162,39,.05), 0 2px 14px rgba(0,0,0,.35)}
+/* Board phone cards that pair with the slip (offer_cards, keyed offer_card_corr_<row>): a faint
+   gold halo, gold marking correlation strength (DESIGN §2); the card's own "pairs +0.18 with
+   slip" text carries the same cue for anyone who can't see the glow. */
+[class*="st-key-offer_card_corr_"]{border-color:rgba(201,162,39,.42)!important;
+  box-shadow:0 0 0 1px rgba(201,162,39,.12), 0 0 12px rgba(201,162,39,.16)}
 /* The Games map and astrolabe paint their own pending state -- a clicked star lights in the
    frame it was clicked, the dials sweep toward each new price -- so Streamlit's stale-element
    fade while a rerun is out would only dim a picture that is already current. The card-asset
@@ -287,7 +292,7 @@ _APP_CSS_TEMPLATE = """
   opacity:1!important;transition:none!important}
 [data-testid="stLayoutWrapper"]:has(> .st-key-cb_constellation_cards){display:none}
 /* DESIGN §2: gold marks the selected segment of a segmented_control (the global sport
-   switch, Board lens/side, Receipts window, and the Games constellation lenses). Streamlit
+   switch, Board sort/side/lines, Receipts window, and the Games constellation lenses). Streamlit
    has no token slot for the active segment, so reach the gold token on its kind-scoped
    testid. The segmented_controlActive kind is Streamlit-1.58 internal -- reconfirm
    in-browser after any Streamlit bump. */

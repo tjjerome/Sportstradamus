@@ -231,6 +231,7 @@ _OFFER_DEFAULTS = {
     "Market Level": "player",
     "Sim Prob": np.nan,
     "Script": "",
+    "Commence": None,
     **dict.fromkeys(
         [
             "Fit Mean",
@@ -275,7 +276,7 @@ def load_current_offers() -> pd.DataFrame:
     writes the real values: ``Star`` (player prominence) 0.0, the EV stamp's ``Fit Prob``
     and ``EV`` blank with ``Pick`` False, ``Main Line`` True (every row shown),
     ``Market Level`` "player", ``Sim Prob`` blank,
-    ``Script`` "" (no script read), and the fit distribution's ``Fit Mean``, ``Fit Median``,
+    ``Script`` "" (no script read), ``Commence`` blank (start unknown), and the fit distribution's ``Fit Mean``, ``Fit Median``,
     ``Offer Fit Prob``, pillar shares, ``Sim Mean`` and rebuild columns blank.
     """
     offers = _load_current_offers_cached(CURRENT_OFFERS_PATH, _mtime(CURRENT_OFFERS_PATH))

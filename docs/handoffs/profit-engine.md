@@ -111,7 +111,7 @@ dates only and prints the fit check. A correct build prints:
    If the model has a strong lean then we'll just have to fix that later" (owner, 11-29;
    §5.1). The model's claim stays visible as "Model EV", except in the Board's grid and phone
    cards, whose model column is the projected stat (owner, 11-27). The dashboard wears no
-   "+EV" mark: the Board's lenses sort legs by the fitted number instead (owner, 11-27;
+   "+EV" mark: the Board sorts legs by the fitted number instead (owner, 11-27;
    §5.3). Today's 5 %-edge rule keeps running as a tracked paper play (`model_edge`).
 4. Main's money test: a league's recommended even picks over the trailing 90 days, at least 300
    legs and a return at or above zero; it drops off `main` again below −3 %.
@@ -476,9 +476,8 @@ floors, the leg-pool floors and the pick'em filter's thresholds are gone.
 - **The dashboard** leads with "EV" and shows "Model EV" beside it, on a leg's detail,
   entries, stories and the slip; the Board lists a leg's projection in its place: `Fit Median`,
   the median of its player-market's one fit distribution, the pillars' own distributions
-  pooled and tilted to the offers' fitted chances ([three-pillars.md](three-pillars.md) §4.1). The Board's lenses filter on the
-  fitted number
-  (below), and the board's picks show their play's record (§5.2). The slip rail prices a slip
+  pooled and tilted to the offers' fitted chances ([three-pillars.md](three-pillars.md) §4.1). The Board sorts and filters on the
+  fitted number, and the board's picks show their play's record (§5.2). The slip rail prices a slip
   on the fitted chances, stakes it by Kelly on that value (zero at or under 1) and, for an
   all-or-nothing slip, shows the payout at which it breaks even, for the owner to hold against
   the app's. [DESIGN.md](../../DESIGN.md) governs
@@ -515,7 +514,9 @@ Ranking the model's side on what the fit adds over a price-only fit left 66 % Un
 Over earns a place when the model or the books give it information the app's price lacks,
 which is the model lane's work (§7).
 
-**Lenses (built).** The Board's four stance lenses filter on `EV` and on `Market EV`, the
+**Lenses (retired 12-24).** The owner removed the Board's Lens dropdown: its hand-set cuts no
+longer matched the contextual EV the Board shows, and the Board now sorts by EV, Win %, Kelly or
+start. The read below is the record of what they listed. The Board's four stance lenses filtered on `EV` and on `Market EV`, the
 consensus book's return at the same payout (`dashboard/lenses.py`). The app's cut leaves `EV`
 under 1.00 on nearly every leg, so a cut at break-even lists nothing. Each cut sits where
 walk-forward history separated legs while still listing a workable number: 38 game dates

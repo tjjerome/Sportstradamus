@@ -655,6 +655,9 @@ def _rows(n: int) -> list[dict]:
             "Fit Median": 22.987,
             "Kelly": 0.03,
             "Push Prob": 0.0,
+            "Main Line": True,
+            "Starts": float("nan"),
+            "Slip Corr": float("nan"),
         }
         for i in range(n)
     ]
@@ -683,9 +686,9 @@ def test_card_leads_with_the_fitted_win_and_ev_and_shows_the_fits_projection():
     rows[1] |= {"Fit Prob": None, "EV": None, "Pick": False, "Fit Median": None}
     rows[2] |= {"Fit Median": None}
     priced, unpriced, undrawn = (m.value for m in _card_test(rows).markdown)
-    assert "Win `52%` · EV `0.950` · Proj `22.99`" in priced
+    assert "Win `52%` · EV `0.950` · Kelly `3.0%` · Proj `22.99`" in priced
     assert "No EV · Proj `—`" in unpriced
-    assert "Win `52%` · EV `0.950` · Proj `—`" in undrawn
+    assert "Win `52%` · EV `0.950` · Kelly `3.0%` · Proj `—`" in undrawn
     assert "Model EV" not in priced + unpriced
 
 

@@ -2,8 +2,8 @@
 
 ``grid_options`` aligns numbers right and never centers, scales its heatmap on absolute
 thresholds (not a fraction of the column max), renders the Board's arrow as a cell renderer
-(an HTML string renders as escaped markup in AG Grid 34, the P8 Board arrow bug), and keeps the
-Board to its condensed columns; the stance lenses cut on the fitted EV and the book's price.
+(an HTML string renders as escaped markup in AG Grid 34, the P8 Board arrow bug), keeps the
+Board to its condensed columns, and lights a glowing row by class beside the rail's style.
 ``add_line_movement`` joins the fair line's move, spark and phone text, and blanks every cell on
 a snapshot from before those columns. The gate matrix pins a one-gate-short cell above
 two-fail ones and keeps ``rail`` in the row data ``getRowStyle`` reads (a dropped ``rail`` once
@@ -20,7 +20,6 @@ import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import norm
@@ -42,9 +41,9 @@ from sportstradamus.dashboard.components.gate_matrix import (
 from sportstradamus.dashboard.components.grid import (
     _HEAT_MILD_EDGE,
     _HEAT_STRONG_EDGE,
+    _OBSIDIAN_CSS,
     build_themed_grid_options,
 )
-from sportstradamus.dashboard.lenses import LENSES
 from sportstradamus.helpers import market_display_name, stat_meta
 from sportstradamus.helpers.archive import cell_market
 from sportstradamus.helpers.distributions import resolve_std
@@ -107,39 +106,16 @@ def test_heatmap_thresholds_are_absolute_not_fraction_of_max() -> None:
     assert repr(-_HEAT_MILD_EDGE) in js
 
 
-# One row per case the stance lenses must tell apart. ``Model EV`` rides along as a decoy: it
-# is over break-even exactly where the fitted ``EV`` is under a lens's floor (rows 5 to 7), so
-# a lens that still read the model's claim would list them. ``Boost`` is the payout on Sleeper
-# and a multiplier over the 1.83 baseline on Underdog.
-_LENS_DF = pd.DataFrame(
-    [
-        # EV, Market EV, Consensus Line, Boost, Platform, Model EV, Date, Pick
-        (0.95, 1.02, 10.5, 1.83, "Sleeper", 0.90, "2026-07-04", False),  # 0: book over 1.00 too
-        (0.923, 0.95, 10.5, 1.82, "Sleeper", 0.90, "2026-07-04", True),  # 1: sharp, at both cuts
-        (0.925, 0.87, 4.5, 1.85, "Sleeper", 0.90, "2026-07-05", False),  # 2: book well under
-        (0.925, 0.87, np.nan, 1.85, "Sleeper", 0.90, "2026-07-04", False),  # 3: no book line
-        (0.90, 0.90, 4.5, 1.20, "Underdog", 0.90, "2026-07-05", True),  # 4: pays 2.196x
-        (0.84, 1.10, 4.5, 2.40, "Sleeper", 1.30, "2026-07-05", False),  # 5: EV under the floor
-        (np.nan, 1.00, 4.5, 2.30, "Sleeper", 1.20, "2026-07-05", False),  # 6: fit did not price
-        (0.91, 1.05, 4.5, 1.09, "Underdog", 1.10, "2026-07-05", False),  # 7: pays 1.995x
-    ],
-    columns=["EV", "Market EV", "Consensus Line", "Boost", "Platform", "Model EV", "Date", "Pick"],
-)
-
-
-def test_stance_lenses_cut_on_the_fitted_ev_and_the_books_price() -> None:
-    """You play against DFS, and the fitted ``EV`` sits under break-even on nearly every leg,
-    so each lens cuts where the money record separates legs, not at 1.00.
-
-    Sharp edges = the fit's best legs the book is not against; Consensus = the book itself
-    scores the leg over break-even; Contrarian = a sportsbook prices it well under while the
-    fit still ranks it high; Longshots = a leg paying at least double that the fit does not
-    rank at the bottom.
-    """
-    assert set(LENSES["Sharp edges"](_LENS_DF).index) == {0, 1}
-    assert set(LENSES["Consensus"](_LENS_DF).index) == {0}
-    assert set(LENSES["Contrarian"](_LENS_DF).index) == {2}
-    assert set(LENSES["Longshots"](_LENS_DF).index) == {4}
+def test_glow_col_adds_the_row_class_beside_the_rail() -> None:
+    """A glowing row wears the ``row-corr`` class the skin paints, and the rail's
+    ``getRowStyle`` still paints: an inline style would override the glow's or the rail's."""
+    df = pd.DataFrame({"Player": ["A", "B"], "Rail": ["yes", "no"], "Glow": [True, False]})
+    options = build_themed_grid_options(
+        df, numeric_cols=[], rail_col="Rail", rail_colors={"yes": "#1F9D55"}, glow_col="Glow"
+    )
+    assert "'Glow'" in options["rowClassRules"]["row-corr"].js_code
+    assert "'Rail'" in options["getRowStyle"].js_code
+    assert ".ag-row.row-corr" in _OBSIDIAN_CSS
 
 
 def test_arrow_col_adds_cellrenderer_and_hidden_cols_hide() -> None:

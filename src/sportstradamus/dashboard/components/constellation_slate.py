@@ -47,7 +47,7 @@ from sportstradamus.leg_schema import is_priced, leg_field
 from sportstradamus.prediction.team_legs import corr_key, is_line
 
 # |ρ| floor to draw an edge or weight the layout — the story-menu edge floor.
-_MIN_EDGE_RHO = 0.05
+MIN_EDGE_RHO = 0.05
 
 # The Phase D decoration layer: an engraving under the stars, never gold. Gold is
 # the correlation-edge color and nothing else, so no engraved stroke can be
@@ -130,7 +130,7 @@ def game_edges(keys: list[str], rho: Mapping[frozenset, float]) -> list[tuple[st
     node_set = set(keys)
     out = []
     for pair, r in rho.items():
-        if abs(r) < _MIN_EDGE_RHO:
+        if abs(r) < MIN_EDGE_RHO:
             continue
         a, b = sorted(pair)
         if a in node_set and b in node_set:

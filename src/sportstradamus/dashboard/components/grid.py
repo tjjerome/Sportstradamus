@@ -51,6 +51,13 @@ _SIGNED_FORMATTER = JsCode(
 _DASH_FORMATTER = JsCode(
     "function(params){return (params.value==null||isNaN(params.value))?'—':String(params.value);}"
 )
+# Minutes to the start as "2h 05m" or "43m", "Live" once started: columns.format_countdown in
+# JS, the cell value kept the number so the column sorts by start.
+_COUNTDOWN_FORMATTER = JsCode(
+    "function(params){var v=params.value;if(v==null||isNaN(v))return '';if(v<=0)return 'Live';"
+    "var h=Math.floor(v/60),m=Math.floor(v%60);"
+    "return h?h+'h '+String(m).padStart(2,'0')+'m':m+'m';}"
+)
 
 # The sparkline cell holds a fixed 78px SVG box (spark_svg's geometry) plus the signed delta.
 # fit_columns_on_grid_load sizes every other column from its header text, which would clip
@@ -103,6 +110,11 @@ _HEADER_RULE_GOLD = "rgba(201,162,39,0.28)"  # heavier gold rule under the heade
 _ETCH_GOLD = "rgba(201,162,39,0.10)"  # hairline gold-etched row separators
 _ZEBRA_WASH = "rgba(255,255,255,0.018)"  # even-row lift, a hair above the slab
 _ROW_HOVER_GOLD = "rgba(201,162,39,0.09)"  # gold row hover, composited over the slab
+# A glowing row (glow_col): gold marks correlation strength (DESIGN §2). The wash sits under the
+# hover alpha so hover still reads over it; the halo rides a ::after overlay because
+# getRowStyle's inline rail box-shadow would override one on the row itself.
+_GLOW_WASH = "rgba(201,162,39,0.05)"
+_GLOW_HALO = "rgba(201,162,39,0.30)"
 # Four L-shaped corner marks as a multi-stop background: a 12px horizontal + 12px vertical bar
 # at each corner. pointer-events:none on the ::after keeps it from swallowing a row click.
 _BRACKET_GOLD = "rgba(201,162,39,0.55)"
@@ -166,6 +178,14 @@ _OBSIDIAN_CSS = {
     ".ag-cell": {"font-family": "'Spectral', Georgia, serif"},
     ".ag-row-even": {"background-color": _ZEBRA_WASH},
     ".ag-row-hover .ag-cell:first-child": {"box-shadow": "inset 3px 0 0 " + theme.GOLD},
+    ".ag-row.row-corr": {"background-color": _GLOW_WASH},
+    ".ag-row.row-corr::after": {
+        "content": "''",
+        "position": "absolute",
+        "inset": "0",
+        "box-shadow": "inset 0 0 10px " + _GLOW_HALO,
+        "pointer-events": "none",
+    },
 }
 
 
@@ -418,6 +438,7 @@ def build_themed_grid_options(
     signed_percent_cols: Sequence[str] = (),
     decimal_cols: Sequence[str] = (),
     dash_cols: Sequence[str] = (),
+    countdown_cols: Sequence[str] = (),
     arrow_col: str | None = None,
     spark_col: str | None = None,
     spark_svg_col: str | None = None,
@@ -428,6 +449,7 @@ def build_themed_grid_options(
     flag_below: float = 0.0,
     rail_col: str | None = None,
     rail_colors: Mapping[str, str] | None = None,
+    glow_col: str | None = None,
     glyph_cols: Sequence[str] = (),
     glyph_colors: Mapping[str, str] | None = None,
 ) -> dict:
@@ -436,8 +458,10 @@ def build_themed_grid_options(
     ``percent_cols`` (kept numeric underneath). ``signed_percent_cols`` is the same suffix
     with a leading "+" on positives, for signed deltas like the edge columns.
     ``decimal_cols`` renders at a fixed 3 decimals (e.g. a Brier Skill Score), value kept
-    numeric so sorting is unaffected; ``dash_cols`` prints a blank cell as "—". A column in
-    several format buckets takes the first of signed percent, percent, decimal and dash.
+    numeric so sorting is unaffected; ``dash_cols`` prints a blank cell as "—";
+    ``countdown_cols`` reads minutes to a start as "2h 05m", "Live" once started. A column in
+    several format buckets takes the first of signed percent, percent, decimal, countdown and
+    dash.
     Pure — no Streamlit call.
 
     ``arrow_col`` prefixes that column's cells with the row's Over/Under arrow, keyed
@@ -453,7 +477,9 @@ def build_themed_grid_options(
     mapped straight to a rail color, for cases a single numeric threshold can't express.
     Only one of ``flag_col``/``rail_col`` should be passed per call — both set
     ``getRowStyle`` and ``rail_col`` always wins if both are given, regardless of
-    kwarg order (a fixed precedence, not "last kwarg wins").
+    kwarg order (a fixed precedence, not "last kwarg wins"). ``glow_col`` names a boolean
+    column whose true rows wear the ``row-corr`` class, a faint gold glow beside whichever rail
+    paints.
     ``glyph_cols``/``glyph_colors`` color cells by their own literal value (e.g. a
     ●/○ pass/fail glyph) rather than by a numeric heatmap. ``label_cols`` maps a column to
     the (normally hidden) column whose text the cell shows in its place, the column's own
@@ -465,6 +491,7 @@ def build_themed_grid_options(
     # Later buckets win, so the order is the precedence reversed.
     formatters = {
         **dict.fromkeys(dash_cols, _DASH_FORMATTER),
+        **dict.fromkeys(countdown_cols, _COUNTDOWN_FORMATTER),
         **dict.fromkeys(decimal_cols, _FIXED3_FORMATTER),
         **dict.fromkeys(percent_cols, _PERCENT_FORMATTER),
         **dict.fromkeys(signed_percent_cols, _SIGNED_PERCENT_FORMATTER),
@@ -486,6 +513,14 @@ def build_themed_grid_options(
     # AG Grid's own tooltip component otherwise needs extra wiring and a long show delay).
     grid_opts = {"rowStyle": {"cursor": "pointer"}, "enableBrowserTooltips": True}
     grid_opts.update(_row_style_options(flag_col, flag_below, rail_col, rail_colors))
+    if glow_col is not None:
+        grid_opts["rowClassRules"] = {
+            "row-corr": JsCode(
+                "function(params){return Boolean(params.data && params.data["
+                + repr(glow_col)
+                + "]);}"
+            )
+        }
     gb.configure_grid_options(**grid_opts)
     for col in numeric_cols:
         if col not in present:
@@ -528,6 +563,7 @@ def render_themed_grid(
     signed_percent_cols: Sequence[str] = (),
     decimal_cols: Sequence[str] = (),
     dash_cols: Sequence[str] = (),
+    countdown_cols: Sequence[str] = (),
     arrow_col: str | None = None,
     spark_col: str | None = None,
     spark_svg_col: str | None = None,
@@ -538,6 +574,7 @@ def render_themed_grid(
     flag_below: float = 0.0,
     rail_col: str | None = None,
     rail_colors: Mapping[str, str] | None = None,
+    glow_col: str | None = None,
     glyph_cols: Sequence[str] = (),
     glyph_colors: Mapping[str, str] | None = None,
     height: int = 720,
@@ -559,6 +596,7 @@ def render_themed_grid(
         signed_percent_cols=signed_percent_cols,
         decimal_cols=decimal_cols,
         dash_cols=dash_cols,
+        countdown_cols=countdown_cols,
         arrow_col=arrow_col,
         spark_col=spark_col,
         spark_svg_col=spark_svg_col,
@@ -569,6 +607,7 @@ def render_themed_grid(
         flag_below=flag_below,
         rail_col=rail_col,
         rail_colors=rail_colors,
+        glow_col=glow_col,
         glyph_cols=glyph_cols,
         glyph_colors=glyph_colors,
     )
