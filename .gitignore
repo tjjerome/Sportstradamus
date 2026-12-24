@@ -13,6 +13,7 @@ build/
 # ARE the source, not generated output); the generic build/ rule above must not drop them.
 !/src/sportstradamus/dashboard/components/constellation_component/build/
 !/src/sportstradamus/dashboard/components/astrolabe_component/build/
+!/src/sportstradamus/dashboard/components/line_slider_component/build/
 develop-eggs/
 dist/
 downloads/

@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>line slider</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* Token values mirror DESIGN.md §2: the iframe can't read .streamlit/config.toml. */
+      :root {
+        --bg: #0e1117;
+        --surface: #1a1d24;
+        --border: #2a2e37;
+        --text: #e6e9ef;
+        --gray: #8a91a0;
+        --gold: #c9a227;
+        --green: #1f9d55;
+        --red: #e5484d;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        color: var(--text);
+        font-family: "IBM Plex Mono", monospace;
+        overflow: hidden;
+      }
+      #wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 4px 0 8px;
+      }
+      #chart {
+        display: block;
+        width: 100%;
+        cursor: ew-resize;
+        /* A horizontal drag moves the line; a vertical swipe still scrolls the dialog. */
+        touch-action: pan-y;
+        user-select: none;
+      }
+      #chart text {
+        font-family: "IBM Plex Mono", monospace;
+        font-size: 10px;
+        fill: var(--gray);
+      }
+      #chart .grid {
+        stroke: var(--border);
+        stroke-width: 1;
+      }
+      #chart .bar[data-side="Over"] {
+        fill: var(--green);
+      }
+      #chart .bar[data-side="Under"] {
+        fill: var(--red);
+      }
+      #chart .bar[data-side="Push"] {
+        fill: var(--gray);
+      }
+      #chart .consensus {
+        stroke: var(--gray);
+        stroke-width: 2;
+      }
+      #chart .app-line {
+        stroke: #ffffff;
+        stroke-width: 1.5;
+        stroke-dasharray: 6 3;
+      }
+      #chart .knob {
+        fill: #ffffff;
+        stroke: var(--bg);
+        stroke-width: 2;
+        cursor: grab;
+      }
+      #chart .knob-hit:focus {
+        outline: none;
+      }
+      #chart .knob-hit:focus .knob {
+        stroke: var(--gold);
+      }
+      #chart .knob-label {
+        fill: #ffffff;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      #chart .proj {
+        fill: #ffffff;
+      }
+      .readout {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        gap: 12px;
+        align-items: start;
+      }
+      .side .k,
+      .mid .k {
+        font-family: "Cinzel", serif;
+        font-size: 10px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--gray);
+      }
+      .side.under .k {
+        color: var(--red);
+      }
+      .side.over .k {
+        color: var(--green);
+      }
+      .side.over {
+        text-align: right;
+      }
+      .mid {
+        text-align: center;
+      }
+      .win {
+        font-size: 24px;
+        font-weight: 600;
+        margin: 2px 0;
+      }
+      .mid .lv {
+        font-size: 18px;
+        font-weight: 600;
+        margin: 2px 0;
+      }
+      .sub {
+        font-size: 12px;
+        color: var(--gray);
+        line-height: 1.5;
+      }
+      .gauge {
+        display: inline-block;
+        overflow: visible;
+      }
+      .gauge text {
+        font-family: "IBM Plex Mono", monospace;
+        font-size: 10px;
+        fill: var(--gray);
+      }
+      .gauge .zone-bad {
+        fill: var(--red);
+        opacity: 0.35;
+      }
+      .gauge .zone-good {
+        fill: var(--green);
+        opacity: 0.35;
+      }
+      .gauge .notch {
+        stroke: #ffffff;
+        stroke-width: 2;
+      }
+      .gauge .need {
+        fill: var(--text);
+      }
+      .gauge .dot {
+        stroke: var(--bg);
+        stroke-width: 2;
+      }
+      .gauge .dot.good {
+        fill: var(--green);
+      }
+      .gauge .dot.bad {
+        fill: var(--red);
+      }
+      .gauge .posted.good {
+        fill: var(--green);
+      }
+      .gauge .posted.bad {
+        fill: var(--red);
+      }
+      .rungs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .rungs.scroll {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scroll-snap-type: x proximity;
+        padding-bottom: 4px;
+      }
+      .rung {
+        flex: 0 0 auto;
+        scroll-snap-align: center;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 10px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        color: var(--text);
+        font-family: "IBM Plex Mono", monospace;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .rung:hover,
+      .rung:focus-visible {
+        border-color: var(--gray);
+        outline: none;
+      }
+      .rung.active {
+        border-color: var(--gold);
+      }
+      .gem {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        font-size: 10px;
+        color: var(--gray);
+      }
+      .gem svg {
+        width: 11px;
+        height: 11px;
+      }
+      .gem path {
+        stroke: var(--gray);
+        stroke-width: 1.5;
+        fill: none;
+      }
+      .gem.good {
+        color: var(--green);
+      }
+      .gem.good path {
+        stroke: var(--green);
+        fill: var(--green);
+        fill-opacity: var(--strength);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="wrap">
+      <svg id="chart" aria-label="Fit distribution; drag to move the line"></svg>
+      <div class="readout">
+        <div class="side under">
+          <div class="k">&#9660; Under</div>
+          <div class="win" id="win-under">&mdash;</div>
+          <div class="sub" id="sub-under"></div>
+        </div>
+        <div class="mid">
+          <div class="k">Line</div>
+          <div class="lv" id="line-value">&mdash;</div>
+          <div class="sub" id="line-sub"></div>
+        </div>
+        <div class="side over">
+          <div class="k">Over &#9650;</div>
+          <div class="win" id="win-over">&mdash;</div>
+          <div class="sub" id="sub-over"></div>
+        </div>
+      </div>
+      <div class="rungs" id="rungs" role="group" aria-label="Posted lines"></div>
+    </div>
+    <script src="main.js"></script>
+  </body>
+</html>
