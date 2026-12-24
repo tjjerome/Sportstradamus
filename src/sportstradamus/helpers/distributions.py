@@ -158,6 +158,12 @@ def no_vig_odds(over, under=None, method="proportional"):
 # already archived (``tail_scorecard.side_boosts`` decodes them by era).
 UNDERDOG_BOOST_BASELINE: float = 1.83
 
+# What an even pick pays on each platform, on the scored records' Boost scale (Underdog's raw
+# multiplier times UNDERDOG_BOOST_BASELINE). A player's rungs are ranked against it. Sleeper's
+# is its most common posted payout (history, 2026-07 to 10), kept apart from
+# UNDERDOG_BOOST_BASELINE so moving that cannot retrim Sleeper boards.
+EVEN_PICK_PAYOUT = {"Underdog": UNDERDOG_BOOST_BASELINE, "Sleeper": 1.78}
+
 # Underdog's raw multiplier on a pick it neither discounts nor boosts: an even pick
 # (docs/underdog_api.md §6.8). The app shows the same pick at its decimal price, 1.87 (§7.4).
 UNDERDOG_EVEN_PICK_MULTIPLIER: float = 1.0

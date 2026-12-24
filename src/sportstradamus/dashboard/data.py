@@ -225,6 +225,7 @@ _OFFER_DEFAULTS = {
     "Fit Prob": np.nan,
     "EV": np.nan,
     "Pick": False,
+    "Main Line": True,
     "Market Level": "player",
     "Sim Prob": np.nan,
     "Script": "",
@@ -270,7 +271,8 @@ def load_current_offers() -> pd.DataFrame:
     A column the snapshot predates reads its ``_OFFER_DEFAULTS`` value, so a dashboard
     restarted on the pull that brought it keeps rendering until the next ``prophecize``
     writes the real values: ``Star`` (player prominence) 0.0, the EV stamp's ``Fit Prob``
-    and ``EV`` blank with ``Pick`` False, ``Market Level`` "player", ``Sim Prob`` blank,
+    and ``EV`` blank with ``Pick`` False, ``Main Line`` True (every row shown),
+    ``Market Level`` "player", ``Sim Prob`` blank,
     ``Script`` "" (no script read), and the fit distribution's ``Fit Mean``, ``Fit Median``,
     ``Offer Fit Prob``, pillar shares, ``Sim Mean`` and rebuild columns blank.
     """

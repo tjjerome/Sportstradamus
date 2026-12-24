@@ -25,6 +25,7 @@ from sportstradamus import simulation
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
 from sportstradamus.game_lines import GAME_FIELDS
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, banned, stat_map
+from sportstradamus.helpers.distributions import EVEN_PICK_PAYOUT
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import pair_correlation, team_legs
 from sportstradamus.prediction.game_correlation import simulated_pair_rhos
@@ -424,14 +425,16 @@ def _select_bet_offers(game_df):
 
     The legs the fit priced, highest ``EV`` first: one side of a line, then as many player
     legs as the per-player, per-team and per-game caps allow, and beside them the game's
-    best ``team_legs.MAX_GAME_LINES`` team, matchup and game legs. No floor applies, so a
-    game whose every leg sits under break-even still fills its pool.
+    best ``team_legs.MAX_GAME_LINES`` team, matchup and game legs. Only main rungs enter (no
+    entry suggests an alternate line). No floor applies, so a game whose every leg sits under
+    break-even still fills its pool.
     """
     keys = ["Player", "Team", "Market", "Line"]
     if "Game Option ID" in game_df.columns:
         keys.append("Game Option ID")
     ranked = (
-        game_df.dropna(subset="EV")
+        game_df.loc[game_df["Main Line"]]
+        .dropna(subset="EV")
         .sort_values("EV", ascending=False, kind="stable")
         .drop_duplicates(subset=keys)
     )
@@ -740,6 +743,8 @@ def find_correlation(
     df["Game"] = [
         "/".join(sorted([t, o])) for t, o in zip(df["Team"], df["Opponent"], strict=False)
     ]
+    # The board shows a ladder's main rung only; its alternates are still scored and kept.
+    df["Main Line"] = team_legs.main_line(df, EVEN_PICK_PAYOUT[platform])
     parlay_df = pd.DataFrame(
         columns=[
             "Game",

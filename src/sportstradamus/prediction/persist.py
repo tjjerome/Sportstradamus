@@ -119,6 +119,7 @@ _OFFER_KEEP_COLS = [
     *GAME_QUOTE_COLS,
     "Game Combinable",
     "Game Validated",
+    "Main Line",
     *EV_STAMP_COLS,
 ]
 

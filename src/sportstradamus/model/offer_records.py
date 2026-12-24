@@ -25,7 +25,7 @@ from sportstradamus.helpers import (
     get_odds,
     predictive_std,
 )
-from sportstradamus.helpers.distributions import dfs_boost_probs
+from sportstradamus.helpers.distributions import EVEN_PICK_PAYOUT, dfs_boost_probs
 from sportstradamus.spiderLogger import logger
 
 # LazyArchive defers DuckDB lock acquisition until the first attribute
@@ -34,11 +34,6 @@ archive = LazyArchive()
 
 # Maximum allowed model confidence before applying a boost.
 _MAX_CONFIDENCE = 0.90
-
-# What an even pick pays on each platform; a player's rungs are ranked and capped against
-# it. Sleeper's is its most common posted payout (history, 2026-07 to 10), kept apart from
-# UNDERDOG_BOOST_BASELINE so moving that cannot retrim Sleeper boards.
-_EVEN_PICK_PAYOUT = {"Underdog": UNDERDOG_BOOST_BASELINE, "Sleeper": 1.78}
 
 # A chosen side paying more than this many even picks is an outlier (e.g. a discounted
 # special) that distorts the per-player distance ranking, so it is filtered out. Set as
@@ -337,7 +332,7 @@ def finalize_records(
         (offer_df["Model EV"] - 1) / (offer_df["Boost"] - 1),
         0.0,
     )
-    even_pick = _EVEN_PICK_PAYOUT[platform]
+    even_pick = EVEN_PICK_PAYOUT[platform]
     offer_df["Distance"] = offer_df["Boost"] / even_pick
     offer_df.loc[offer_df["Distance"] < 1, "Distance"] = (
         1 / offer_df.loc[offer_df["Distance"] < 1, "Distance"]

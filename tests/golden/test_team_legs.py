@@ -252,12 +252,15 @@ def test_a_games_pool_adds_its_best_lines_outside_the_player_caps(monkeypatch, l
         for i in range(3)
     ]
     spreads = [{**lines["matchup"], "Line": -3.5 - i, "EV": 0.80 + i / 100} for i in range(6)]
-    game_df = pd.DataFrame([*players, *spreads]).fillna({"Market Level": "player"})
+    alternate = {**lines["matchup"], "Line": -12.5, "EV": 0.99, "Main Line": False}
+    game_df = pd.DataFrame([*players, *spreads, alternate]).fillna(
+        {"Market Level": "player", "Main Line": True}
+    )
 
     pool = _select_bet_offers(game_df)
 
     # The player caps fill as they do without the lines, dropping BOS0; the four best
-    # spreads join them whatever the caps.
+    # spreads join them whatever the caps, and the alternate rung, best of all, never does.
     assert sorted(pool.index) == [1, 2, 3, 4, 5, 8, 9, 10, 11]
     assert team_legs.MAX_GAME_LINES == 4
 
@@ -403,3 +406,32 @@ def test_captured_game_option_uses_its_pair_cell_and_emits_an_unquoted_combo(mon
         == 1
     )
     assert any("first-half-over" in row["leg_a"] + row["leg_b"] for row in sink)
+
+
+def test_a_ladders_main_rung_is_the_one_priced_nearest_even_money():
+    """One main line per ladder: a player's market by its payout against the even pick, a
+    game's market and window by its fair price against a coin flip; a moneyline has no
+    ladder, and both sides of the main line are main."""
+    base = {"League": "NBA", "Date": "2026-12-24", "Player": "BOS"}
+    rows = [
+        {**base, "Player": "Jayson Tatum", "Market": "PTS", "Market Level": "player"}
+        | {"Line": line, "Boost": boost}
+        for line, boost in ((22.5, 1.20), (26.5, 1.75), (30.5, 2.40))
+    ]
+    game = {**base, "Market Level": "game", "Game Market": "total", "Game Window": "full"}
+    rows += [
+        {**game, "Market": f"full total {side} push", "Line": line, "Game Fair Prob": prob}
+        for line, over in ((218.5, 0.62), (223.5, 0.51), (228.5, 0.40))
+        for side, prob in (("over", over), ("under", 1 - over))
+    ]
+    moneyline = {**base, "Market Level": "matchup", "Game Market": "moneyline", "Line": 0.0}
+    rows += [
+        {**moneyline, "Game Window": "full", "Market": f"full moneyline {side} push"}
+        | {"Game Fair Prob": prob}
+        for side, prob in (("home", 0.7), ("away", 0.3))
+    ]
+    offers = pd.DataFrame(rows)
+
+    main = team_legs.main_line(offers, even_pick=1.78)
+
+    assert offers.loc[main, "Line"].tolist() == [26.5, 223.5, 223.5, 0.0, 0.0]

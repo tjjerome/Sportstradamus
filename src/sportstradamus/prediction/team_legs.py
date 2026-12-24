@@ -10,6 +10,7 @@ player of each of its game's teams beside it (``lines_allowed``).
 from collections.abc import Mapping, Sequence
 
 import numpy as np
+import pandas as pd
 
 from sportstradamus.leg_schema import leg_field, leg_level
 
@@ -24,6 +25,45 @@ MAX_GAME_LINES = 4
 def is_line(leg: Mapping) -> bool:
     """Whether a leg, a raw offer row or a canonical leg, is a team, matchup or game line."""
     return leg_level(leg) != "player"
+
+
+def main_line(offers: pd.DataFrame, even_pick: float) -> pd.Series:
+    """Whether each offer sits on its ladder's main rung, the line priced nearest even money.
+
+    A player's ladder is one market of his on one date; a line's is one game's market and
+    window on its home team's record. A player rung is priced by its ``Boost`` against
+    ``even_pick`` (the platform's even pick on the same scale), a line rung by ``Game Fair
+    Prob`` against a coin flip. The higher line breaks a tie, as ``Archive.add_dfs`` ranks
+    its tiers, and every side posted at the main line is main.
+    """
+    # A slate with no lines arrives without the game columns.
+    game = offers.reindex(columns=["Game ID", "Game Market", "Game Window", "Game Fair Prob"])
+    lines = offers["Market Level"].ne("player")
+    rungs = pd.DataFrame(
+        {
+            "League": offers["League"],
+            "Date": offers["Date"],
+            "Game ID": game["Game ID"].fillna(""),
+            "Player": offers["Player"],
+            "Ladder": offers["Market"].where(
+                ~lines, game["Game Window"].astype(str) + " " + game["Game Market"].astype(str)
+            ),
+            "Line": offers["Line"],
+            "Distance": np.where(
+                lines,
+                (game["Game Fair Prob"] - 0.5).abs(),
+                np.abs(np.log(offers["Boost"] / even_pick)),
+            ),
+        }
+    )
+    ladder = ["League", "Date", "Game ID", "Player", "Ladder"]
+    main = (
+        rungs.sort_values(["Distance", "Line"], ascending=[True, False], na_position="last")
+        .drop_duplicates(ladder)
+        .loc[:, [*ladder, "Line"]]
+    )
+    flagged = rungs.merge(main, on=[*ladder, "Line"], how="left", indicator=True)
+    return pd.Series(flagged["_merge"].eq("both").to_numpy(), index=offers.index)
 
 
 def same_subject(one: Mapping, other: Mapping) -> bool:
