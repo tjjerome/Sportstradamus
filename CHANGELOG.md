@@ -6,6 +6,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 ## [Unreleased]
 
 ### Added
+- NHL first-period and MLB first-inning and first-five game lines settle from play-by-play.
 - Full-game forecasts, simulated early lines, and quote-based game-line and Combo pricing for Underdog and Sleeper.
 - Underdog game-price captures include alternate spreads and totals with their observation times.
 - Nightly game replay grades each pillar with shared Brier and pooled weekly top-decile returns by market.

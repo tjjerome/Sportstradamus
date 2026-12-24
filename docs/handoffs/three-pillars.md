@@ -209,9 +209,10 @@ draw as its own selection. Legacy team offers still have their `Market Level`.
   `prophecize` writes the same fit's projected game lines and platform offers to the dashboard
   snapshots. The score window code enables the first half for NFL and NBA, with league
   windows registered for WNBA first half, NHL first period, and MLB first and first-five innings.
-- `reflect` grades from the official game ID and final score, NFL period totals, or NBA
-  play-by-play. Future engines can publish `data/leagues/<league>/segment_scores.parquet` with
-  `game_id`, `window`, `away_score`, and `home_score`. A missing outcome stays pending.
+- `reflect` grades a full game from the official game ID and final score, and an early window
+  from NFL period totals, the NBA, WNBA and NHL play-by-play score at the window's last period,
+  or MLB's box runs through the first or fifth inning (`stats/game_scores.window_scores`). A
+  missing outcome stays pending.
 - The blend fits each app selection once at its latest eligible pre-slate forecast. The general
   pillar diagnostics use the same pre-slate selection rule. The release gate grades the
   [verified all-in order prices](../data_collectors.md#forward-capture-collectors).

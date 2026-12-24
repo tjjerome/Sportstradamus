@@ -220,6 +220,71 @@ def test_settlement_keeps_doubleheader_games_and_tie_rules_distinct(monkeypatch)
     assert contract_ev(0.6, 0.1, Decimal("0.40"), Decimal("1"), "half") == Decimal("1.475")
 
 
+def test_settlement_reads_nhl_first_periods_and_mlb_innings_from_play_by_play(
+    monkeypatch, tmp_path
+):
+    day = "2026-06-12"
+    finals = pd.DataFrame(
+        [("puck", day, "BOS", "TOR", 3, 2), ("ball", day, "NYY", "BOS", 6, 4)],
+        columns=["game_id", "date", "home", "away", "home_score", "away_score"],
+    )
+    finals["date"] = pd.to_datetime(finals["date"])
+    monkeypatch.setattr(game_scores, "completed_games", lambda _stats: finals)
+    monkeypatch.setattr(game_scores, "LEAGUES_DIR", tmp_path)
+    (tmp_path / "nhl").mkdir()
+    (tmp_path / "mlb").mkdir()
+    # The first period ends 1-1; the third-period goals decide the game.
+    pd.DataFrame(
+        [("puck", 1, 1, 0, 1), ("puck", 2, 1, 1, 1), ("puck", 3, 2, 1, 2), ("puck", 4, 3, 2, 3)],
+        columns=["game_id", "order", "period", "away_score", "home_score"],
+    ).to_parquet(tmp_path / "nhl" / "pbp_events.parquet")
+    pd.DataFrame([("ball", "BOS", "NYY")], columns=["game_id", "away", "home"]).to_parquet(
+        tmp_path / "mlb" / "pbp_games.parquet"
+    )
+    # BOS scores 1 in the first, NYY 2 in the fifth and 4 in the eighth.
+    pd.DataFrame(
+        [
+            ("ball", "BOS", 1, 1),
+            ("ball", "NYY", 1, 0),
+            ("ball", "NYY", 5, 2),
+            ("ball", "BOS", 7, 3),
+            ("ball", "NYY", 8, 4),
+        ],
+        columns=["game_id", "team", "inning", "runs"],
+    ).to_parquet(tmp_path / "mlb" / "pbp_box.parquet")
+
+    def selection(league, home, away, game, window, market, side, line):
+        return {
+            "League": league,
+            "Date": day,
+            "Team": home,
+            "Player": home,
+            "Opponent": away,
+            "Market": f"{window} {market} {side}",
+            "Line": line,
+            "Game ID": game,
+            "Game Market": market,
+            "Game Window": window,
+            "Game Outcome": side,
+            "Game Tie": "push",
+            "Bet": "Over",
+        }
+
+    rows = pd.DataFrame(
+        [
+            selection("NHL", "BOS", "TOR", "puck", "1p", "total", "over", 1.5),
+            selection("NHL", "BOS", "TOR", "puck", "1p", "moneyline", "home", 0),
+            selection("MLB", "NYY", "BOS", "ball", "1i", "total", "over", 0.5),
+            selection("MLB", "NYY", "BOS", "ball", "f5", "moneyline", "home", 0),
+        ]
+    )
+    results = analysis.annotate_offer_outcomes(
+        analysis.resolve_history(rows, {"NHL": None, "MLB": None})
+    )
+
+    assert results["Game Result"].tolist() == ["win", "push", "win", "win"]
+
+
 def test_game_validation_grades_each_line_at_its_pregame_posted_price():
     selection = game_offer(
         {
