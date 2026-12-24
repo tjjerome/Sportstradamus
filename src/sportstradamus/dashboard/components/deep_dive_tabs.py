@@ -1,5 +1,5 @@
 """The History, Comps, Other-stats and Correlated tab bodies of the offer-detail dialog
-(the Model tab is ``deep_dive_model``, the Movement tab ``deep_dive_movement``).
+(the Model tab is ``deep_dive_ladder``, the Movement tab ``deep_dive_movement``).
 
 ``deep_dive.show_detail`` builds the header/case/context strip and the ``st.tabs``
 shell, then calls the four public renderers here. Split out of ``deep_dive.py`` so the

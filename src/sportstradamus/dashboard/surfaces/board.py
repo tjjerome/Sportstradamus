@@ -16,6 +16,7 @@ from sportstradamus.dashboard.components.slip_state import (
     _LEGS,
     _PLATFORM,
     add_to_simple_slip,
+    platform_toggle,
 )
 from sportstradamus.dashboard.data import (
     format_ts,
@@ -85,15 +86,8 @@ SORTS = {
 OWNER_TZ = "America/Chicago"
 
 platform_col, sort_col, search_col = st.columns([1, 1.4, 2])
-platforms = sorted(offers["Platform"].dropna().unique())
-preferred = st.session_state.get("entry_platform", st.session_state[_PLATFORM])
-platform = platform_col.selectbox(
-    "Platform",
-    platforms,
-    index=platforms.index(preferred) if preferred in platforms else 0,
-    key="board_platform",
-)
-st.session_state.entry_platform = platform
+with platform_col:
+    platform = platform_toggle(offers["Platform"].dropna().unique(), "board_platform")
 other_platform = bool(st.session_state[_LEGS]) and platform != st.session_state[_PLATFORM]
 sort_key = (
     sort_col.segmented_control("Sort by", list(SORTS), default="EV", key="board_sort") or "EV"

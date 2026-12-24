@@ -32,13 +32,15 @@ _PLATFORM = "slip_platform"
 _BUILDER = "slip_builder"  # "constellation" | "simple"
 _BANKROLL = "slip_bankroll"
 _EDIT_ID = "edit_slip_id"
+# The app every page opens on (owner, 12-24): its button leads the platform toggle.
+_DEFAULT_PLATFORM = "Underdog"
 
 
 def init_slip_state() -> None:
     """Seed the plain (non-widget) slip-state keys once per session."""
     ss = st.session_state
     ss.setdefault(_LEGS, [])
-    ss.setdefault(_PLATFORM, "Underdog")
+    ss.setdefault(_PLATFORM, _DEFAULT_PLATFORM)
     ss.setdefault(_BUILDER, "constellation")
     ss.setdefault(_BANKROLL, 1000.0)
     ss.setdefault(_EDIT_ID, None)
@@ -60,6 +62,24 @@ def bankroll_input(key: str = "_bankroll_widget") -> None:
         key=key,
     )
     st.session_state[_BANKROLL] = value
+
+
+def platform_toggle(platforms: Sequence[str], key: str, *, locked: bool = False) -> str:
+    """The Underdog | Sleeper toggle an offer page filters by; one app's lines at a time.
+
+    Opens on the app last chosen on any page (``entry_platform``), else the slip's, and stores
+    the choice back there. ``locked`` shows the buttons but refuses a switch, as the Games page
+    does while its slip holds legs.
+    """
+    ss = st.session_state
+    options = sorted(platforms, key=lambda app: (app != _DEFAULT_PLATFORM, app))
+    preferred = ss.get("entry_platform", ss[_PLATFORM])
+    if preferred not in options:
+        preferred = options[0]
+    # A second press on the active button deselects it: the page stays on that app.
+    choice = st.segmented_control("Platform", options, default=preferred, key=key, disabled=locked)
+    ss.entry_platform = choice or preferred
+    return ss.entry_platform
 
 
 def _legs_from_records(

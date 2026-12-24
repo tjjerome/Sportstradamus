@@ -66,7 +66,7 @@ into **Games** and the Pick'em tab retired, both owner-approved during the build
 | Surface | Job | Key content |
 |---|---|---|
 | **Tonight** (home) | "What's on tonight?" | Nebula game cards: matchup, tip-off urgency, the story engine's `game_headline` (the lead story's, quoted, with no side mark), the game's top EV, the game's pick count. Cards sort urgent first, then by the star prominence of the game's picks (per-league normalized), then pick count, then tip-off. Click → Games. |
-| **Board** | Cross-game shopping | Select a platform, sort (EV, Win %, Kelly, start) and a player-or-team search; a team lists its players and its games' lines. Filters layer: today only (on), alt lines (off; a shown alternate is tagged "alt"), players or lines, side, league, market, Win % and EV ranges, and rows correlated with the slip. A row that pairs with the slip (ρ at or over the constellation's edge floor) glows and is marked "∿". The grid and phone cards show fitted Win %, EV, Kelly, Projection (the shared distribution’s median), start time, movement and offer details; a phone card names the player's team. |
+| **Board** | Cross-game shopping | One app at a time (Underdog / Sleeper toggle, Underdog first, shared with Games), sort (EV, Win %, Kelly, start) and a player-or-team search; a team lists its players and its games' lines. Filters layer: today only (on), alt lines (off; a shown alternate is tagged "alt"), players or lines, side, league, market, Win % and EV ranges, and rows correlated with the slip. A row that pairs with the slip (ρ at or over the constellation's edge floor) glows and is marked "∿". The grid and phone cards show fitted Win %, EV, Kelly, Projection (the shared distribution’s median), start time, movement and offer details; a phone card names the player's team. |
 | **Games** | One matchup, fully told — and the slip editor | Platform + game picker → Total / Spread / Shape hero, the game's simulated lines and the app's own lines (or their scar), the game script menu (opens on the lead story; loads its Bankroll Builder or Shoot the Moon preset into the constellation), the constellation (click or tap stars to build; deeper / wider lenses; hover card with last five + movement), satellite and disliked-leg pickers, legs panel, Lock it in. |
 | **Receipts** | Prove it | Every number prices posted sides at the platform payout (`realized.settled_offers`), a prop whose line moved counted once for games from 2026-10-09. Hero: the model's recommended legs (edge ≥ 5% at the payout, payout ≤ 2.5×) — ROI / hit / model read / breakeven / avg payout / record — over an all-posted context row. Skeptic checks: CLV beat rate, Brier vs book, worst month (losers shown, never hidden). Realized-by-side panel (league / platform / cell / quote splits, edge captured), reliability panel by cohort, rolling accuracy against breakeven, precomputed strategy-sim grid + live Customize, **your slips** graded nightly. |
 | **Model Lab** (Diagnostics · EV Fit · Correlations · Training · Modifiers) | How the sausage is made | Per-cell health (model_stats + live metrics + lifecycle), calibration/diagnostics with each pillar graded against the app's price (`pillar_scores`), the fit behind EV and every play's record (EV Fit), correlation heatmap from `corr_market_summary`, gate matrix, the modifier reconciler; deep-link target from every "market trust" line. |
@@ -130,10 +130,12 @@ legs, and the constellation puts an orange × on every star the platform won't p
   win chance over the model's own; "No EV" on a leg the fit did not price).
 - **Projected distribution** (the Model tab) — the player-market's one fit distribution
   ([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1), the same on every line and
-  app, as bars by side of this offer's line, the consensus line, and the projection marked at
-  the curve's median; no value below 0. Win % and Projection print under it as the Board
-  prints them, and the push on a whole line reads off the drawn curve. A row with no curve
-  says why in one caption.
+  app, as bars by side of the line, the consensus line, and the projection marked at the
+  curve's median; no value below 0. It is the place to shop alt lines (live 12-24,
+  `components/line_slider_component`): drag the white line and each side's win chance and
+  the least boost that makes it +EV as a 3-pick Power pick follow; a button per line the
+  offer's app posts loads it and its boosts, wearing a gem for its better side's EV. At the
+  offer's own line the Win % is the Board's. A row with no curve says why in one caption.
 - **Stat chips** — the inputs that feed the projection (Avg L5, Avg H2H, DVPOA, game total,
   moneyline, minutes trend, comps*), ranked by per-market SHAP importance
   (`data/training/feature_importances.csv`). Clicking a chip flips the chart below to that
@@ -298,6 +300,7 @@ card's player headshots (§6), and the rail's pairing rules (§4).
 
 ## Changelog
 
+- 2026-12-24 — Model tab becomes the alt-line explorer; Board and Games switch apps on one toggle (§3, §5).
 - 2026-12-01 — game lines priced by the three-pillar blend: Board Markets control, Games lines, line evidence chain, `Market Level` / `Sim Prob` contracts, scars #1 and #6 rewritten (§2, §3, §5b, §7, §8).
 - 2026-09-13 — rail prices the apps' pair modifiers; refused pair = $0, lock off, star ×; pairing scar filled, §8 renumbered (§4, §7; DESIGN §4a).
 - 2026-09-13 — star border keyed to the model's Over/Under call, green/red (§5b; DESIGN §4a).

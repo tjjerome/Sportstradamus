@@ -24,8 +24,7 @@ from scipy.stats import norm, poisson
 from streamlit.testing.v1 import AppTest
 
 from sportstradamus.blend import fit_curve, live_fit
-from sportstradamus.dashboard.columns import number_text
-from sportstradamus.dashboard.components import deep_dive_charts, deep_dive_model
+from sportstradamus.dashboard.components import deep_dive_charts, deep_dive_ladder
 from sportstradamus.dashboard.components.deep_dive import (
     _detail_row,
     _detail_rows,
@@ -425,6 +424,8 @@ def board() -> pd.DataFrame:
             | shapes
             | {"Platform": app, "Line": line, "Bet": bet, "Win Prob": model, "Book Prob": books}
             | {"Sim Prob": sim, "Offer Fit Prob": fit}
+            # Boost 0 marks a side the app does not post.
+            | {"Boost": 1.0 if pd.notna(fit) else 0.0}
             for shapes, app, line, bet, model, books, sim, fit in _OFFERS.values()
         ],
         index=list(_OFFERS),
@@ -450,7 +451,7 @@ def _curve(row: pd.Series, board: pd.DataFrame) -> fit_curve.Curve | None:
 
 
 def _model_tab(row, rows, leg):  # an AppTest script body: it runs without this module's imports
-    from sportstradamus.dashboard.components.deep_dive_model import render_model_tab
+    from sportstradamus.dashboard.components.deep_dive_ladder import render_model_tab
 
     render_model_tab(row, rows, leg)
 
@@ -464,55 +465,70 @@ def _render(row: pd.Series, board: pd.DataFrame) -> AppTest:
     return at
 
 
-def _numbers(at: AppTest) -> dict[str, str]:
-    return {metric.label: metric.value for metric in at.metric}
+def _payload(at: AppTest) -> dict | None:
+    """The payload the tab hands the line-slider component; None where it draws none."""
+    drawn = [c for c in at.get("component_instance") if "line_slider" in c.proto.component_name]
+    return json.loads(drawn[0].proto.json_args)["payload"] if drawn else None
 
 
-def _drawn_bars(at: AppTest) -> pd.DataFrame:
-    """The bars of the tab's chart, as the chart's data carries them."""
-    [chart] = at.get("vega_lite_chart")
-    frames = [pa.ipc.open_stream(data.data.data).read_all() for data in chart.proto.datasets]
-    [bars] = [frame.to_pandas() for frame in frames if "Side" in frame.column_names]
-    return bars
+def _stop(payload: dict, line: float) -> dict:
+    [stop] = [stop for stop in payload["stops"] if stop["line"] == line]
+    return stop
 
 
-def _board_text(row: pd.Series) -> tuple[str, str]:
-    """The Board's Win % and Projection for ``row``: the grid's percentage points to one
-    decimal, and the projection to two, as the grid rounds it and the cards print it."""
-    return f"{round(row['Fit Prob'] * 100, 1):.1f}%", number_text(row["Fit Median"], ".2f")
+def _win_text(payload: dict, row: pd.Series) -> str:
+    """The readout's win chance of the row's side at its line, as main.js prints it."""
+    return f"{_stop(payload, row['Line'])[row['Bet'].lower()] * 100:.1f}%"
+
+
+def _board_text(row: pd.Series) -> str:
+    """The Board's Win % for ``row``: the grid's percentage points to one decimal."""
+    return f"{round(row['Fit Prob'] * 100, 1):.1f}%"
 
 
 @pytest.mark.slow
 def test_every_line_on_either_app_draws_the_player_markets_one_curve(board):
-    """Each row of the catches, on Underdog or Sleeper, opens on the same bars, split at its
-    own line, and the same Projection; its Win % is the board's, read off that curve, not the
-    EV fit's chance of its offer alone, which no one curve of the four offers meets."""
+    """Each row of the catches, on Underdog or Sleeper, opens on the same bins and the same
+    Projection, its line where the drag starts; its Win % is the board's, read off that curve,
+    not the EV fit's chance of its offer alone, which no one curve of the four offers meets."""
     assert set(board.loc[_CATCHES_GROUP, "Platform"]) == {"Underdog", "Sleeper"}
-    renders = {offer: _render(board.loc[offer], board) for offer in _CATCHES_GROUP}
+    payloads = {offer: _payload(_render(board.loc[offer], board)) for offer in _CATCHES_GROUP}
 
-    drawn = {offer: _drawn_bars(at) for offer, at in renders.items()}
-    first = drawn["catches"][["Low", "High", "Chance"]]
-    for offer, bars in drawn.items():
-        pd.testing.assert_frame_equal(bars[["Low", "High", "Chance"]], first)
-        under, over = (bars.loc[bars["Side"].eq(name)] for name in ("Under", "Over"))
-        assert under["High"].max() <= board.at[offer, "Line"] <= over["Low"].min()
-    numbers = {offer: _numbers(at) for offer, at in renders.items()}
-    projection = number_text(board.at["catches", "Fit Median"], ".2f")
-    assert {read["Projection"] for read in numbers.values()} == {projection}
-    for offer, read in numbers.items():
-        assert read["Win %"] == _board_text(board.loc[offer])[0]
-        assert read["Win %"] != f"{board.at[offer, 'Offer Fit Prob']:.1%}"
+    first = payloads["catches"]
+    for offer, payload in payloads.items():
+        row = board.loc[offer]
+        assert payload["bins"] == first["bins"]
+        assert payload["projection"] == pytest.approx(board.at["catches", "Fit Median"])
+        assert payload["line"] == row["Line"]
+        assert _win_text(payload, row) == _board_text(row)
+        assert _win_text(payload, row) != f"{row['Offer Fit Prob']:.1%}"
 
 
 def test_the_projection_is_the_median_on_the_favoured_side_where_the_mean_is_not(board):
     row = board.loc["fantasy"]
     curve = _curve(row, board)
 
-    numbers = _numbers(_render(row, board))
+    payload = _payload(_render(row, board))
 
-    assert numbers["Win %"] == "51.4%"
+    assert _win_text(payload, row) == "51.4%"
     assert curve.mean > row["Line"] > curve.median
-    assert numbers["Projection"] == f"{curve.median:.2f}" != f"{curve.mean:.2f}"
+    assert payload["projection"] == pytest.approx(curve.median)
+
+
+def test_the_explorer_prices_each_stop_and_lists_only_the_offers_apps_lines(board):
+    """Off its posted lines the drag reads the curve itself; each side's least +EV boost is
+    a 3-pick Power pick's break-even, and the buttons hold only the offer's app's lines, a
+    side the app does not post with no boost."""
+    row = board.loc["yards"]
+    curve = _curve(row, board)
+    payload = _payload(_render(row, board))
+
+    off = _stop(payload, 80.0)
+    assert off["over"] == pytest.approx(curve.win(80.0, "Over"), abs=1e-4)
+    assert off["min_under"] == pytest.approx(1 / (off["under"] * 6.5 ** (1 / 3)), abs=1e-3)
+    [rung] = payload["rungs"]
+    assert rung["line"] == 72.5 and rung["under"] is None
+    assert rung["over"]["ev"] == pytest.approx(row["Fit Prob"] * 6.5 ** (1 / 3), abs=1e-4)
 
 
 def test_a_posted_side_without_a_shared_price_is_distinct_from_an_unposted_side(board):
@@ -520,12 +536,12 @@ def test_a_posted_side_without_a_shared_price_is_distinct_from_an_unposted_side(
     snapshot.loc[["split", "split sleeper"], ["Fit Prob", "Fit Mean", "Fit Median"]] = NAN
 
     for offer, reason in [
-        ("split", deep_dive_model._UNMET),
-        ("unposted", deep_dive_model._UNPOSTED),
+        ("split", deep_dive_ladder._UNMET),
+        ("unposted", deep_dive_ladder._UNPOSTED),
     ]:
         at = _render(snapshot.loc[offer], snapshot)
         assert [c.value for c in at.caption] == [reason]
-        assert not at.metric
+        assert _payload(at) is None
 
 
 def test_a_fit_median_the_redraw_cannot_meet_says_so_and_draws_nothing(board):
@@ -538,9 +554,8 @@ def test_a_fit_median_the_redraw_cannot_meet_says_so_and_draws_nothing(board):
 
     at = _render(row, snapshot)
 
-    assert [c.value for c in at.caption] == [deep_dive_model._UNMET]
-    assert not at.get("vega_lite_chart")
-    assert not at.metric
+    assert [c.value for c in at.caption] == [deep_dive_ladder._UNMET]
+    assert _payload(at) is None
 
 
 # A Sleeper main rung that went 4.5 -> 5.5, its price moving first; the offer is the 3.5

@@ -768,6 +768,9 @@ CONSTELLATION_JS = COMPONENTS / "constellation_component/build/main.js"
 ASTROLABE_JS = COMPONENTS / "astrolabe_component/build/main.js"
 
 
+LINE_SLIDER_JS = COMPONENTS / "line_slider_component/build/main.js"
+
+
 # Statement keywords that a "(" follows without meaning a call.
 _KEYWORDS = frozenset(
     {"if", "for", "while", "switch", "catch", "function", "return", "typeof"}
@@ -793,7 +796,9 @@ def _code(main_js: pathlib.Path) -> str:
 
 
 @pytest.mark.parametrize(
-    "main_js", [CONSTELLATION_JS, ASTROLABE_JS], ids=["constellation", "astrolabe"]
+    "main_js",
+    [CONSTELLATION_JS, ASTROLABE_JS, LINE_SLIDER_JS],
+    ids=["constellation", "astrolabe", "line_slider"],
 )
 def test_every_function_main_js_calls_is_one_it_defines(main_js):
     code = _code(main_js)

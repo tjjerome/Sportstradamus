@@ -263,7 +263,7 @@ checks and each league's read.
 | `src/sportstradamus/leg_schema.py` | the stored leg (`level`) and `leg_label` |
 | `src/sportstradamus/dashboard/components/game_lines.py` | the Games page's game lines, or their scar |
 | `src/sportstradamus/dashboard/components/scars.py` | `coming_scar`, the panel every §6.9 scar renders |
-| `src/sportstradamus/dashboard/components/deep_dive_model.py` | the detail dialog's Model tab: the player-market's one fit distribution |
+| `src/sportstradamus/dashboard/components/deep_dive_ladder.py` | the detail dialog's Model tab: the player-market's one fit distribution, an alt-line explorer |
 | `src/sportstradamus/dashboard/components/pillar_diagnostics.py` | Lab Diagnostics' Pillars section |
 | `tests/golden/fixtures/team_leg_records.json` | one team, one matchup and one game record the engine and dashboard tests share |
 

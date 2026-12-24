@@ -338,8 +338,12 @@ def test_a_picks_model_tab_draws_its_player_markets_curve_over_both_apps(monkeyp
     at.run()
     assert not at.exception
 
-    numbers = {m.label: m.value for m in at.metric if m.label in ("Win %", "Projection")}
-    assert numbers == {"Win %": "52.0%", "Projection": f"{snapshot.at[0, 'Fit Median']:.2f}"}
+    [slider] = [c for c in at.get("component_instance") if "line_slider" in c.proto.component_name]
+    payload = json.loads(slider.proto.json_args)["payload"]
+    [stop] = [stop for stop in payload["stops"] if stop["line"] == snapshot.at[0, "Line"]]
+    assert stop[snapshot.at[0, "Bet"].lower()] == pytest.approx(0.52)
+    assert payload["projection"] == pytest.approx(snapshot.at[0, "Fit Median"])
+    assert {rung["line"] for rung in payload["rungs"]} == {snapshot.at[0, "Line"]}
 
 
 @pytest.mark.parametrize("as_returned", [float, str])
@@ -428,14 +432,18 @@ def test_unquoted_game_lens_opens_the_fitted_first_half(monkeypatch, tmp_path):
 def test_the_board_prices_every_leg_as_a_three_pick_power_pick(monkeypatch, tmp_path):
     other = _OFFERS[-1] | {"Platform": "Sleeper", "Boost": 1.9}
     at = _board(monkeypatch, tmp_path, [*_OFFERS, other])
-    assert at.selectbox(key="board_platform").value == "Underdog"
+    toggle = at.segmented_control(key="board_platform")
+    assert toggle.value == "Underdog" and toggle.options == ["Underdog", "Sleeper"]
     assert not any(e.label == "Pick record" for e in at.expander)
     assert not any(box.label == "Entry size" for box in at.selectbox)
     row = _grid_rows(at).iloc[0]
     assert row["Player"] == "E. Passed"
     assert row["Win %"] == 54 and row["EV"] == pytest.approx(0.54 * 6.5 ** (1 / 3))
-    at.selectbox(key="board_platform").set_value("Sleeper").run()
+    at.segmented_control(key="board_platform").set_value("Sleeper").run()
     assert not at.exception
+    [sleeper] = _grid_rows(at).to_dict("records")
+    assert sleeper["Platform"] == "Sleeper"
+    assert sleeper["EV"] == pytest.approx(other["Fit Prob"] * 1.9 * 1.0797 ** (1 / 3))
 
 
 def test_locked_stat_filters_both_apps_without_hiding_other_stats(monkeypatch, tmp_path):

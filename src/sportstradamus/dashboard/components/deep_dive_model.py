@@ -1,18 +1,9 @@
-"""The distributions the offer-detail dialog draws: a player-market's fit, a line's simulation.
-
-A player-market (a player's stat on a game date) has one fit distribution (``blend.fit_curve``),
-which every line either app posts of it reads off: the served model's, the books' and the game
-simulation's distributions of the stat, pooled by the shares each pillar earned in the EV fit
-and tilted to its offers' fitted chances. An offer's Win % (``Fit Prob``) is the curve's chance
-of its side at its line, and the board's Projection is the curve's median (``Fit Median``).
-``deep_dive.show_detail`` hands the tab the offer's board row, every snapshot row of its
-player-market and the player-market's leg in the ``current_sim_legs`` sidecar; the tab draws
-the curve again from them, its chance in each bin as bars split at the offer's line, and prints
-the board's own Win % and Projection under it.
+"""The distributions the offer-detail dialog draws with Altair: a line's simulation, a game's.
 
 A game selection draws its fitted score distribution. Other lines draw their distribution
 over its game's simulated scores from the ``current_sim_games`` snapshot
-(``render_line_simulation``), or the "coming" scar where the snapshot cannot give it.
+(``render_line_simulation``), or the "coming" scar where the snapshot cannot give it. A
+player-market's fit curve draws in ``deep_dive_ladder``, whose bins come from ``curve_bars``.
 """
 
 import altair as alt
@@ -35,14 +26,6 @@ _TAIL = 0.001
 _PROJECTION_SIZE = 90
 _LABEL_GAP = 8
 
-_PREDATES = "No curve yet."
-_UNPOSTED = "Side not posted."
-_UNMET = "No curve for this stat."
-_KEY = (
-    ":green[over] / :red[under] mass at this line · app line (dashed white) · "
-    ":gray[consensus line (solid)] · projection, the median (white point) · one curve for the "
-    "player and market, the same on every line and app"
-)
 
 # The line of a game's simulated scores each app label reads, by Underdog's appearance type and
 # stat slug (docs/underdog_api.md §7.6), which a line keeps as its ``Market``. A label outside
@@ -67,45 +50,6 @@ _SIM_KEY = (
     "simulation's mean (white point) · the game's simulated scores, weighed to the books' team "
     "totals"
 )
-
-
-def render_model_tab(row: pd.Series, rows: pd.DataFrame, leg: pd.Series | None) -> None:
-    """The player-market's fit distribution, split at the offer's line, with the board's numbers.
-
-    A row with no curve gets one caption saying why: a snapshot from before the curve, a side
-    the app does not post, or a player-market no tilt of the pillars fits.
-
-    Args:
-        row: The offer's board row: ``Line``, ``Bet``, ``Offer Fit Prob``, ``Fit Prob``,
-            ``Fit Median``, ``Market`` and ``Consensus Line`` (NaN where no sportsbook posts one).
-        rows: Every snapshot row of the offer's player-market, any app, line and side, the
-            offer's own among them: every column ``fit_curve.curve`` reads.
-        leg: The player-market's leg in the ``current_sim_legs`` sidecar; None where the
-            simulation priced none.
-    """
-    curve = None
-    # A Fit Median can still miss: the dashboard restarts only when a pull moves its own code,
-    # so it can redraw a run stamped by another fit_curve, or beside a newer run's legs.
-    if pd.notna(row["Fit Median"]) and pd.notna(row["Fit Prob"]):
-        curve = fit_curve.curve(rows, leg)
-    if curve is None:
-        if rows["Offer Fit Prob"].isna().all():
-            st.caption(_PREDATES)
-        elif pd.isna(row["Offer Fit Prob"]):
-            st.caption(_UNPOSTED)
-        else:
-            st.caption(_UNMET)
-        return
-    line, consensus = row["Line"], row["Consensus Line"]
-    # The Games page's offers carry no Market Display; the dialog's header falls back alike.
-    market = row.get("Market Display", row["Market"])
-    # A ladder's tilt is fit only to the optimizer's tolerance, so a redraw from the board's rows
-    # can land a hair off the run's stamp: print the stamp, formatted as the Board's grid does.
-    numbers = [
-        ("Win %", f"{row['Fit Prob']:.1%}"),
-        ("Projection", f"{row['Fit Median']:.2f}"),
-    ]
-    _draw(_chart(curve, line, consensus, market, row["Fit Median"]), curve, line, numbers, _KEY)
 
 
 def render_line_simulation(row: pd.Series, game: pd.Series | None) -> None:
@@ -199,7 +143,7 @@ def _draw(
     st.caption(key)
 
 
-def _bars(curve: fit_curve.Curve, line: float, consensus: float) -> pd.DataFrame:
+def curve_bars(curve: fit_curve.Curve, line: float, consensus: float) -> pd.DataFrame:
     """The fit's bars on the bins the chart shows, each on its side of ``line``.
 
     Those run from the fit's ``_TAIL`` quantile to its ``1 - _TAIL`` one, widened to the line
@@ -230,7 +174,7 @@ def _chart(
 ) -> alt.LayerChart:
     """The fit's bars, the two lines as rules, and the board's median as a white point."""
     fit = (
-        alt.Chart(_bars(curve, line, consensus))
+        alt.Chart(curve_bars(curve, line, consensus))
         .mark_bar()
         .encode(
             # Unniced: the axis would otherwise open on a negative value no bin holds, below

@@ -163,6 +163,14 @@ def _reference_sleeper_tiers(offers: pd.DataFrame, size: int) -> np.ndarray:
     return np.minimum(k[:, None] / exact, PAYOUT_CLIP_HI)
 
 
+def power_root(platform: str, size: int) -> float:
+    """One pick's share of a ``size``-pick Power entry's all-hit payout, its ``size``-th root:
+    a pick at multiplier ``m`` and chance ``p`` returns ``p * m * power_root``.
+    """
+    config = sleeper_payouts if platform == "Sleeper" else underdog_payouts
+    return config["power"].get(size, np.nan) ** (1 / size)
+
+
 def contextual_ev(offers: pd.DataFrame, size: int, prob_col: str = "Fit Prob") -> pd.Series:
     """Gross return contribution beside neutral independent partners, by offer."""
     prices = pd.Series(np.nan, index=offers.index, dtype=float)
@@ -172,9 +180,7 @@ def contextual_ev(offers: pd.DataFrame, size: int, prob_col: str = "Fit Prob") -
         p = rows[prob_col]
         mult = rows["Boost"].where(rows["Boost"].gt(0))
         if size <= POWER_MAX_SIZE:
-            config = sleeper_payouts if platform == "Sleeper" else underdog_payouts
-            base = config["power"].get(size, np.nan)
-            prices.loc[rows.index] = p * mult * base ** (1 / size)
+            prices.loc[rows.index] = p * mult * power_root(platform, size)
             continue
         row, hits, misses = _reference(platform, size)
         if platform == "Sleeper":

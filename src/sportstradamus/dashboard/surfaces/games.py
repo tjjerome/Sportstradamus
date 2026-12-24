@@ -24,6 +24,7 @@ from sportstradamus.dashboard.components.slip_state import (
     _LEGS,
     _PLATFORM,
     load_story,
+    platform_toggle,
 )
 from sportstradamus.dashboard.data import (
     format_ts,
@@ -244,16 +245,12 @@ def _render_story(
 
 
 def _platform_selector(offers: pd.DataFrame) -> str:
-    platforms = sorted(set(offers["Platform"].dropna()))
+    platforms = set(offers["Platform"].dropna())
     if not platforms:
         return st.session_state[_PLATFORM]
     if st.session_state[_LEGS]:
-        return st.selectbox(
-            "Platform", [st.session_state[_PLATFORM]], disabled=True, key="active_platform"
-        )
-    preferred = st.session_state.get("entry_platform", st.session_state[_PLATFORM])
-    index = platforms.index(preferred) if preferred in platforms else 0
-    return st.selectbox("Platform", platforms, index=index, key="game_platform")
+        return platform_toggle([st.session_state[_PLATFORM]], "active_platform", locked=True)
+    return platform_toggle(platforms, "game_platform")
 
 
 def _select_slip_label(games: dict[str, dict], leg: dict) -> None:
@@ -364,7 +361,6 @@ else:
     with pcol:
         platform = _platform_selector(offers)
     st.session_state[_PLATFORM] = platform
-    st.session_state.entry_platform = platform
     games = _candidate_games(offers, platform, forecasts)
     if not offers.empty:
         offers = price_board(offers)

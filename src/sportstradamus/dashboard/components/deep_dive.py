@@ -7,7 +7,8 @@ Other stats, Correlated, Movement). The Comps / Other-stats tabs read the
 ``current_offer_details`` sidecar prerendered at ``prophecize`` time so the server never
 recomputes them live; the Model tab draws the fit's distribution of the offer's player-market
 from every ``current_offers`` row of it, any app, line and side, and its leg in the
-``current_sim_legs`` sidecar; the Movement tab reads the ``current_line_movement``
+``current_sim_legs`` sidecar, as an alt-line explorer over the offer app's own lines
+(``deep_dive_ladder``); the Movement tab reads the ``current_line_movement``
 snapshot, matched on Platform too, because each app moves its own line.
 Game selections read their window's distribution from the fitted game snapshot.
 Other lines draw their distribution from the raw simulation snapshot.
@@ -21,10 +22,10 @@ import streamlit as st
 
 from sportstradamus.dashboard.assets import headshot_disc, headshot_uris
 from sportstradamus.dashboard.columns import number_text
+from sportstradamus.dashboard.components.deep_dive_ladder import render_model_tab
 from sportstradamus.dashboard.components.deep_dive_model import (
     render_game_forecast,
     render_line_simulation,
-    render_model_tab,
 )
 from sportstradamus.dashboard.components.deep_dive_movement import render_movement_tab
 from sportstradamus.dashboard.components.deep_dive_tabs import (
