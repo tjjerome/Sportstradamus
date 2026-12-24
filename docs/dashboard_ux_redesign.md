@@ -187,10 +187,12 @@ brief's current phase.
   a line.
 
 **Alt-line markers** (Board + rail + Receipts):
-- Alt-line flag chip on any offer row whose `Alt Line` is true (flag already stamped
-  at scoring; needs the snapshot column — scar). Receipts can then split record by
-  standard-vs-alt line using the sanctioned gold identity swatch (DESIGN.md §4a
-  exception — identity, never a plotted value).
+- Live 12-24: the snapshot's `Main Line` (`team_legs.main_line`, the rung nearest even money
+  per ladder) hides alternates on the Board unless "Show alt lines" is on, where each reads
+  "· alt"; the constellation draws them only under *Look deeper*, clustered on their main;
+  parlays never use them. Receipts can still split record by standard-vs-alt line (history's
+  `Alt Line`) using the sanctioned gold identity swatch (DESIGN.md §4a exception — identity,
+  never a plotted value).
 - Rung-price provenance chip once dfs-products stage 2 lands: whether the book prob at
   an alt line came from a real archived rung or dist-inversion.
 
@@ -289,8 +291,7 @@ card's player headshots (§6), and the rail's pairing rules (§4).
 2. Team marks — skipped by the owner, colours only ([art_assets.md](art_assets.md)).
 3. Optional free-LLM prose rewriter seam — documented only; templates are the contract.
 4. Ladders views (§5b) — flip on the ladder snapshot artifact (dfs-products stage 3).
-5. Alt-line markers + per-rung Receipts grading (§5b) — flip on the `Alt Line` snapshot column
-   (dfs-products stage 2c).
+5. Per-rung Receipts grading (§5b) (dfs-products stage 2c); the Board's alt marker is live.
 6. Combo-EV chips on the rail (§5b) — flip on game-line rows
    ([handoffs/three-pillars.md](handoffs/three-pillars.md)).
 
