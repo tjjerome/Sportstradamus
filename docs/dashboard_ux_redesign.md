@@ -37,9 +37,10 @@ Display copy leans mystic; internal field names do not change.
 Platform taxonomy (binding for all display copy and slip logic):
 
 - Platforms are **Underdog** and **Sleeper**. Nothing else is a "platform".
-- **Entry size** sets the intended player contest on Board. Two through four legs default
-  to Power (Max on Sleeper) and five or six to Flex. Games and the Board slip use the actual
-  number of selected legs. Adding the fifth leg switches to Flex and removing it restores Power.
+- Every page prices a player leg as one pick of a **3-pick Power** entry (`lenses.BOARD_ENTRY_SIZE`;
+  no size control since 12-24). Only the slip's astrolabe prices the actual number of selected
+  legs: two through four play Power (Max on Sleeper) and five or six Flex, so adding the fifth
+  leg switches to Flex and removing it restores Power.
 - Rivals legs are retired since 2026-09-10 (Underdog dropped the product); the H2H chip is gone.
 - Internal pipeline names (`contest_variant` in pickem emit/parquet) are unchanged; the taxonomy
   governs UI language and slip-engine rules only.
@@ -65,7 +66,7 @@ into **Games** and the Pick'em tab retired, both owner-approved during the build
 | Surface | Job | Key content |
 |---|---|---|
 | **Tonight** (home) | "What's on tonight?" | Nebula game cards: matchup, tip-off urgency, the story engine's `game_headline` (the lead story's, quoted, with no side mark), the game's top EV, the game's pick count. Cards sort urgent first, then by the star prominence of the game's picks (per-league normalized), then pick count, then tip-off. Click → Games. |
-| **Board** | Cross-game shopping | Select a platform, entry size, sort (EV, Win %, Kelly, start) and a player-or-team search; a team lists its players and its games' lines. Filters layer: today only (on), alt lines (off; a shown alternate is tagged "alt"), players or lines, side, league, market, Win % and EV ranges, and rows correlated with the slip. A row that pairs with the slip (ρ at or over the constellation's edge floor) glows and is marked "∿". The grid and phone cards show fitted Win %, EV, Kelly, Projection (the shared distribution’s median), start time, movement and offer details; a phone card names the player's team. |
+| **Board** | Cross-game shopping | Select a platform, sort (EV, Win %, Kelly, start) and a player-or-team search; a team lists its players and its games' lines. Filters layer: today only (on), alt lines (off; a shown alternate is tagged "alt"), players or lines, side, league, market, Win % and EV ranges, and rows correlated with the slip. A row that pairs with the slip (ρ at or over the constellation's edge floor) glows and is marked "∿". The grid and phone cards show fitted Win %, EV, Kelly, Projection (the shared distribution’s median), start time, movement and offer details; a phone card names the player's team. |
 | **Games** | One matchup, fully told — and the slip editor | Platform + game picker → Total / Spread / Shape hero, the game's simulated lines and the app's own lines (or their scar), the game script menu (opens on the lead story; loads its Bankroll Builder or Shoot the Moon preset into the constellation), the constellation (click or tap stars to build; deeper / wider lenses; hover card with last five + movement), satellite and disliked-leg pickers, legs panel, Lock it in. |
 | **Receipts** | Prove it | Every number prices posted sides at the platform payout (`realized.settled_offers`), a prop whose line moved counted once for games from 2026-10-09. Hero: the model's recommended legs (edge ≥ 5% at the payout, payout ≤ 2.5×) — ROI / hit / model read / breakeven / avg payout / record — over an all-posted context row. Skeptic checks: CLV beat rate, Brier vs book, worst month (losers shown, never hidden). Realized-by-side panel (league / platform / cell / quote splits, edge captured), reliability panel by cohort, rolling accuracy against breakeven, precomputed strategy-sim grid + live Customize, **your slips** graded nightly. |
 | **Model Lab** (Diagnostics · EV Fit · Correlations · Training · Modifiers) | How the sausage is made | Per-cell health (model_stats + live metrics + lifecycle), calibration/diagnostics with each pillar graded against the app's price (`pillar_scores`), the fit behind EV and every play's record (EV Fit), correlation heatmap from `corr_market_summary`, gate matrix, the modifier reconciler; deep-link target from every "market trust" line. |

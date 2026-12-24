@@ -9,10 +9,14 @@ from sportstradamus.leg_schema import leg_level
 from sportstradamus.prediction.entry_pricing import contextual_ev
 
 _EV_BREAK_EVEN = 1.0
+# Every page prices a player leg as one pick of a 3-pick Power entry (owner, 12-24); only the
+# astrolabe reads the slip's own size.
+BOARD_ENTRY_SIZE = 3
 
 
-def price_board(offers: pd.DataFrame, size: int) -> pd.DataFrame:
-    """Price player legs in a common contest context. Game contracts keep their own quotes.
+def price_board(offers: pd.DataFrame) -> pd.DataFrame:
+    """Price player legs as picks of a ``BOARD_ENTRY_SIZE`` Power entry; game contracts keep
+    their own quotes.
 
     ``Kelly`` is restated from the Board's own price, ``strategies.kelly.kelly_edge`` at the
     payout ``EV / Fit Prob`` implies, so it ranks what ``EV`` ranks: the snapshot's prices
@@ -28,7 +32,7 @@ def price_board(offers: pd.DataFrame, size: int) -> pd.DataFrame:
     ):
         # Older boards lack a sportsbook quote at this line. Never imply consensus from the app.
         board.loc[player, target] = (
-            contextual_ev(rows, size, source) if source in rows else float("nan")
+            contextual_ev(rows, BOARD_ENTRY_SIZE, source) if source in rows else float("nan")
         )
     payout = board["EV"] / board["Fit Prob"]
     kelly = (board["EV"] - _EV_BREAK_EVEN) / (payout - 1)

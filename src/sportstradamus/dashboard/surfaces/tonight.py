@@ -19,6 +19,7 @@ from sportstradamus.dashboard.data import (
     load_current_parlays,
     sport_filtered,
 )
+from sportstradamus.dashboard.lenses import price_board
 from sportstradamus.dashboard.narrative import (
     SHAPE_DISPLAY,
     context_strip,
@@ -94,6 +95,9 @@ game_context = load_current_game_context()
 if offers.empty:
     st.info("No offers yet.")
     st.stop()
+
+# A card reads its game's main lines, priced as the Board prices them.
+offers = price_board(offers.loc[offers["Main Line"]])
 
 _render_shape_legend()
 st.divider()

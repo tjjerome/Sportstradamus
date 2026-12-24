@@ -29,10 +29,9 @@ from sportstradamus.dashboard.data import (
 )
 from sportstradamus.dashboard.legs import offer_subject
 from sportstradamus.dashboard.lenses import price_board, unlocked
-from sportstradamus.dashboard.slip_engine import play_type_for, slip_correlation
+from sportstradamus.dashboard.slip_engine import slip_correlation
 from sportstradamus.dashboard.viewport import is_mobile
 from sportstradamus.helpers import market_display_name
-from sportstradamus.prediction.payouts import UNDERDOG_FLEX_CAP
 from sportstradamus.prediction.team_legs import is_line
 
 meta = load_current_meta()
@@ -85,7 +84,7 @@ SORTS = {
 # The owner's clock dates the slate (the crontab runs on Central time).
 OWNER_TZ = "America/Chicago"
 
-platform_col, size_col, sort_col, search_col = st.columns([1, 1, 1.4, 1.6])
+platform_col, sort_col, search_col = st.columns([1, 1.4, 2])
 platforms = sorted(offers["Platform"].dropna().unique())
 preferred = st.session_state.get("entry_platform", st.session_state[_PLATFORM])
 platform = platform_col.selectbox(
@@ -96,19 +95,11 @@ platform = platform_col.selectbox(
 )
 st.session_state.entry_platform = platform
 other_platform = bool(st.session_state[_LEGS]) and platform != st.session_state[_PLATFORM]
-size = size_col.selectbox(
-    "Entry size",
-    list(range(2, UNDERDOG_FLEX_CAP + 1)),
-    format_func=lambda n: f"{n} · {play_type_for(platform, n)}",
-    index=st.session_state.get("entry_size", 2) - 2,
-    key="board_size",
-)
-st.session_state.entry_size = size
 sort_key = (
     sort_col.segmented_control("Sort by", list(SORTS), default="EV", key="board_sort") or "EV"
 )
 query = search_col.text_input("Search", placeholder="Player or team", key="board_search")
-offers = price_board(offers.loc[offers["Platform"].eq(platform)], size)
+offers = price_board(offers.loc[offers["Platform"].eq(platform)])
 offers = columns.add_minutes_to_start(columns.add_consensus_edge(offers))
 legs = st.session_state[_LEGS]
 

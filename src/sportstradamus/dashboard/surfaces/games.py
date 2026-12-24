@@ -50,7 +50,6 @@ from sportstradamus.dashboard.narrative import (
     home_away,
 )
 from sportstradamus.dashboard.theme import GOLD, GRAY, SEQUENTIAL_COLORS, team_name
-from sportstradamus.prediction.payouts import POWER_MAX_SIZE
 
 # Hero shape glyph — matches the mockup's 74px .glyphwrap.
 _HERO_GLYPH_SIZE = 74
@@ -366,13 +365,9 @@ else:
         platform = _platform_selector(offers)
     st.session_state[_PLATFORM] = platform
     st.session_state.entry_platform = platform
-    size = st.session_state.get("entry_size", 2)
-    # Max 4 has no single-leg payout proxy. Stars need a priced reference to be visible.
-    if platform == "Sleeper" and size == POWER_MAX_SIZE:
-        size = 2
     games = _candidate_games(offers, platform, forecasts)
     if not offers.empty:
-        offers = price_board(offers, size)
+        offers = price_board(offers)
     with gcol:
         focus_game, focus_date = _game_select(games, legs)
     if focus_game:

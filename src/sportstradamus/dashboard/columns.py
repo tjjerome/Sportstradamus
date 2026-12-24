@@ -48,7 +48,7 @@ LABELS = {
 HELP = {
     "App gap": "Win probability minus the app’s implied probability at the snapshot. Fees and settlement rules can change the return.",
     "Win %": "The chance this side wins, fitted to how past posted picks settled.",
-    "EV": "Estimated contribution to the selected entry at the fitted Win %. Above 1.000 clears break-even. Game contracts use their quoted price.",
+    "EV": "Estimated contribution to a 3-pick Power entry at the fitted Win %. Above 1.000 clears break-even. Game contracts use their quoted price.",
     "Projection": "The median of the fit's distribution, in the line's units: the model's, the "
     "books' and the simulation's distributions pooled by the weights they earned in the EV "
     "fit and tilted to every line either app posts of this player's market, the one curve the "

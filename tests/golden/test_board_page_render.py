@@ -362,7 +362,7 @@ def test_a_click_opens_the_offer_clicked_not_another_line_of_its_market(
     assert at.session_state["detail_stack"] == [1]
     assert at.session_state["last_grid_key"] == 1
     badges = [m.value for m in at.markdown if m.value.startswith("**EV ")]
-    assert len(badges) == 1 and badges[0].startswith("**EV 0.973** · Win 52%")
+    assert len(badges) == 1 and badges[0].startswith("**EV 0.970** · Win 52%")
     assert at.button(key="board_add_slip").label == "Add A. Pick Over 20.5 to slip"
 
 
@@ -425,26 +425,17 @@ def test_unquoted_game_lens_opens_the_fitted_first_half(monkeypatch, tmp_path):
 
 
 @pytest.mark.slow
-def test_contextual_ev_uses_the_selected_payout_and_all_posted_players(monkeypatch, tmp_path):
+def test_the_board_prices_every_leg_as_a_three_pick_power_pick(monkeypatch, tmp_path):
     other = _OFFERS[-1] | {"Platform": "Sleeper", "Boost": 1.9}
     at = _board(monkeypatch, tmp_path, [*_OFFERS, other])
     assert at.selectbox(key="board_platform").value == "Underdog"
     assert not any(e.label == "Pick record" for e in at.expander)
-    assert at.selectbox(key="board_size").options == [
-        "2 · Power",
-        "3 · Power",
-        "4 · Power",
-        "5 · Flex",
-        "6 · Flex",
-    ]
-    assert _grid_rows(at).iloc[0]["Player"] == "E. Passed"
-    assert _grid_rows(at).iloc[0]["EV"] == pytest.approx(0.54 * 3.5**0.5)
-    at.selectbox(key="board_size").set_value(4).run()
+    assert not any(box.label == "Entry size" for box in at.selectbox)
     row = _grid_rows(at).iloc[0]
-    assert row["Win %"] == 54 and row["EV"] == pytest.approx(0.54 * 12**0.25)
+    assert row["Player"] == "E. Passed"
+    assert row["Win %"] == 54 and row["EV"] == pytest.approx(0.54 * 6.5 ** (1 / 3))
     at.selectbox(key="board_platform").set_value("Sleeper").run()
     assert not at.exception
-    assert _grid_rows(at)["EV"].isna().all()
 
 
 def test_locked_stat_filters_both_apps_without_hiding_other_stats(monkeypatch, tmp_path):
