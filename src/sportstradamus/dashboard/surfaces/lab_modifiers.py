@@ -126,7 +126,7 @@ def _write_rake_override(platform: str, n_legs: int, value: float) -> None:
     write_modifier_overrides(overlay)
 
 
-page_hero("MODEL LAB · MODIFIERS", "Modifier Reconciler")
+page_hero("MODIFIERS")
 desk_only_notice()
 
 

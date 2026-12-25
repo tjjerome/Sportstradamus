@@ -37,7 +37,7 @@ from sportstradamus.prediction.team_legs import is_line
 
 meta = load_current_meta()
 generated = format_ts(meta.get("generated_at", "no run on record"))
-page_hero("THE BOARD", "Today's Predictions", generated)
+page_hero("THE BOARD", generated)
 
 mobile = is_mobile()
 snapshot = load_current_offers()

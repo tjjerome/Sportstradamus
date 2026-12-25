@@ -45,8 +45,9 @@ prophecy-voice naming map (stories→prophecies, etc.) lives in
 
 Semantic colors are used **only by intent** in tables/badges/sparklines. Red is reserved for
 negative/bad values — never a brand accent. Gold is the *oracle's* color and marks
-**active/selected/hovered** states: table row hover, active lens, active filter chip, active tab
-underline, active segmented-control segment. Gold also highlights kickers, prophecy headlines,
+**active/selected/hovered** states: table row hover, active lens, active filter chip (a
+multiselect's chosen tags), active tab underline, active segmented-control segment, the checked
+radio dot, and a toggle or checkbox that is on. Gold also highlights kickers, prophecy headlines,
 constellation highlights, and correlation strength. Primary blue `#2E6BE6` is reserved for
 primary buttons and links only — it is no longer used as a generic "active/selected" accent.
 Gold is **never a data mark** — never a bar, heatmap cell, plotted line/point encoding a value,
@@ -93,10 +94,12 @@ Altair / Vega-Lite inherit these automatically.
   *structural* gaps only, scoped through a widget's `key=`-generated `.st-key-…` class — never for
   colors/fonts/backgrounds that a token already covers. Named exceptions, all in `theme.APP_CSS`
   (injected once by `dashboard/app.py`): the display-font CSS (`.celestial-kicker` /
-  `.celestial-headline`, §2), the ambient-image layer (below), the active segment of every
-  `segmented_control`, the Games lenses among them (`stBaseButton-segmented_controlActive`, §4a) —
+  `.celestial-headline`, §2), the ambient-image layer (below), every selected state named in §2
+  (the active `segmented_control` segment, the Games lenses among them, multiselect tags, the
+  checked radio, an on toggle, the active tab underline), reached on Streamlit's react-aria hooks —
   `config.toml`'s `[theme]` has no gold slot, so a widget that must read celestial-gold when active
-  reaches the token the same narrow way the other two do — and two structural rules for the Games
+  reaches the token the same narrow way the other two do; `tests/golden/test_design_tokens.py`
+  fails when a Streamlit bump drops a hook — and two structural rules for the Games
   map (§4a): the map and its astrolabe skip Streamlit's stale-rerun fade
   (`.st-key-cb_constellation` / `.st-key-cb_astrolabe`), since both already paint their pending
   state, and the hidden card-asset carrier takes no space (`.st-key-cb_constellation_cards`).
@@ -122,8 +125,15 @@ Altair / Vega-Lite inherit these automatically.
   capped at **0.70 peak** alpha and **≤ 12 instances**; static ambient layers remain ≤ 0.20.
 - **Tables**: `streamlit-aggrid` (already a dependency), themed to these tokens, for the main stat
   grids; native `st.dataframe` + `column_config` / `ProgressColumn` for simpler ones. See §4.
+- **Page chrome** (`components/hero.py`): `page_hero` sets only the page's gold oracle name and
+  its timestamp, since the nav already names the page; `section` is every section heading (gold
+  Cinzel kicker and fading rule, its longer wording in the hover `title`), never a stock
+  `st.subheader`; `empty_mark` (a faint ∅) replaces an empty-state sentence that asks nothing of
+  the user.
 - **Metrics**: establish hierarchy — one hero number + smaller supporting metrics with context
-  (deltas, sparklines, vs-projection). Not a uniform row of bare `st.metric` cards.
+  (deltas, sparklines, vs-projection). Not a uniform row of bare `st.metric` cards: a row of
+  figures is a `hero.stat_strip` (Cinzel labels over Plex Mono values, a delta colored by its
+  verdict).
 - **Charts**: Plotly/Altair themed to `chart*Colors`; explicit axis titles; drop redundant
   legends/colorbars; no pie >4 slices, no 3D.
 - **Icons**: Google Material Symbols via `:material/icon_name:` (see §5).

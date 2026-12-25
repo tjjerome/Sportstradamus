@@ -55,6 +55,7 @@ _sport_widget = st.segmented_control(
     _SPORT_OPTIONS,
     default="All",
     key="_sport_widget",
+    label_visibility="collapsed",
 )
 st.session_state["sport"] = _sport_widget if _sport_widget is not None else "All"
 

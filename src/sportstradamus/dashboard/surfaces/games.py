@@ -337,7 +337,7 @@ def _render_tuning_cockpit(shapes: dict[str, GameShape], focus_game: str) -> Non
 
 
 meta = load_current_meta()
-page_hero("THE CONSTELLATION", "Games", format_ts(meta.get("generated_at", "no run on record")))
+page_hero("THE CONSTELLATION", format_ts(meta.get("generated_at", "no run on record")))
 
 offers = sport_filtered(load_current_offers()).reset_index(drop=True)
 forecasts = sport_filtered(load_game_forecasts())

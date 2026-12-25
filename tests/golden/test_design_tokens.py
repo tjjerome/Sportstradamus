@@ -193,3 +193,32 @@ def test_mobile_media_block_present_and_resolved() -> None:
     assert f"@media (max-width: {theme.MOBILE_MAX_PX}px)" in theme.APP_CSS
     assert "__MOBILE_MAX__" not in theme.APP_CSS
     assert "__STARFIELD_DUST__" not in theme.APP_CSS
+
+
+# The gold selected-state rules in theme.APP_CSS ride Streamlit-internal hooks (testids,
+# react-aria classes and data attributes). A Streamlit bump that renames one leaves its rule
+# dead with no error -- the 1.58 segmented_controlActive testid vanished that way and every
+# selected segment went blue -- so each hook must exist in the installed frontend bundle.
+_SELECTED_STATE_HOOKS = (
+    "stMultiSelectTagsContainer",
+    "react-aria-SelectionIndicator",
+    "stRadioOption",
+    "stCheckbox",
+    "data-variant",
+    "segmented_control",
+    "data-tag",
+)
+
+
+def test_selected_state_selectors_exist_in_streamlit_bundle() -> None:
+    import streamlit
+
+    from sportstradamus.dashboard import theme
+
+    bundle = "".join(
+        path.read_text(encoding="utf-8", errors="ignore")
+        for path in (Path(streamlit.__file__).parent / "static").rglob("*.js")
+    )
+    for hook in _SELECTED_STATE_HOOKS:
+        assert hook in theme.APP_CSS, hook
+        assert hook in bundle, f"Streamlit no longer emits {hook}: re-probe the gold rule"

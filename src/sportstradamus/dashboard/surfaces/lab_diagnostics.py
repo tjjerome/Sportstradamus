@@ -52,7 +52,7 @@ _LOW_SHARPNESS_STD = 0.04
 # market table (spec: find-the-weak-spots framing, the opposite intent from Receipts).
 _START_HERE_COUNT = 3
 
-page_hero("MODEL LAB · DIAGNOSTICS", "Market Diagnostics & Forecast Quality")
+page_hero("DIAGNOSTICS")
 desk_only_notice()
 # Ahead of the stops below: the simulation's health and the pillar scores are the recurring
 # jobs' own files, not the history.

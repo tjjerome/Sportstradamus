@@ -17,7 +17,7 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard.components.deep_dive_charts import app_line_rule
-from sportstradamus.dashboard.components.deep_dive_tabs import empty_mark
+from sportstradamus.dashboard.components.hero import empty_mark
 from sportstradamus.dashboard.components.spark_svg import (
     FAIR_DECIMALS,
     move_color,

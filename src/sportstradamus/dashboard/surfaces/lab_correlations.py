@@ -44,7 +44,7 @@ _PARLAY_SCALAR_COLS = (
 _SCATTER_MAX = 20_000
 _SCATTER_SEED = 17
 
-page_hero("MODEL LAB · CORRELATIONS", "Correlations & Parlays")
+page_hero("CORRELATIONS")
 desk_only_notice()
 
 

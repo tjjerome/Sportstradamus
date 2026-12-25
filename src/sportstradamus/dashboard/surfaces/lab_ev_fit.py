@@ -29,7 +29,7 @@ def _three_places(frame: pd.DataFrame) -> dict:
     }
 
 
-page_hero("MODEL LAB · EV FIT", "EV Fit & Play Record")
+page_hero("EV FIT")
 desk_only_notice()
 
 st.subheader("Fit weights")

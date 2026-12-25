@@ -61,6 +61,7 @@ Streamlit run hit, so its pin slices the ``summary_rows`` → ``summary_df`` blo
 
 from __future__ import annotations
 
+import html
 import importlib
 import json
 import pathlib
@@ -127,18 +128,18 @@ _OFFER_ROWS = [
 ]
 
 
-def _hero_title(at: AppTest) -> str:
-    """The page_hero ``<h1 class="hero-title">`` text from the rendered app.
+def _hero_kicker(at: AppTest) -> str:
+    """The page_hero ``<h1 class="hero-kicker">`` page name from the rendered app.
 
     Surfaces open with ``components.hero.page_hero`` (an ``st.html`` block) instead of
-    ``st.title``; ``class="hero-title"`` uniquely tags the hero markup (the injected
-    APP_CSS carries a ``.hero-title`` selector but never that attribute form).
+    ``st.title``; ``class="hero-kicker"`` uniquely tags the hero markup (the injected
+    APP_CSS carries a ``.hero-kicker`` selector but never that attribute form).
     """
-    heroes = [h.body for h in at.get("html") if 'class="hero-title"' in h.body]
+    heroes = [h.body for h in at.get("html") if 'class="hero-kicker"' in h.body]
     assert heroes, "no page-hero rendered"
-    match = re.search(r'class="hero-title">([^<]*)</h1>', heroes[0])
-    assert match, "hero-title h1 not found"
-    return match.group(1)
+    match = re.search(r'class="hero-kicker">◈ ([^<]*)</h1>', heroes[0])
+    assert match, "hero-kicker h1 not found"
+    return html.unescape(match.group(1))
 
 
 def test_app_boots_and_tonight_renders(monkeypatch, tmp_path):
@@ -155,7 +156,7 @@ def test_app_boots_and_tonight_renders(monkeypatch, tmp_path):
     at = AppTest.from_string(_WRAPPER, default_timeout=30)
     at.run()
     assert not at.exception
-    assert _hero_title(at) == "Tonight"
+    assert _hero_kicker(at) == "TONIGHT'S SLATE"
 
 
 def _tonight_cards(monkeypatch, tmp_path, rows: list[dict]) -> list[str]:
@@ -242,7 +243,7 @@ def test_board_renders_condensed_grid(monkeypatch, tmp_path):
     at.switch_page("surfaces/board.py")
     at.run()
     assert not at.exception
-    assert _hero_title(at) == "Today's Predictions"
+    assert _hero_kicker(at) == "THE BOARD"
 
 
 # Mirrors prediction/parlay.py's row-construction contract: legs is a
@@ -308,7 +309,7 @@ def test_lab_correlations_renders_heatmap_and_panels(monkeypatch, tmp_path):
     at._page_hash = calc_hash("lab-correlations")  # see module docstring
     at.run()
     assert not at.exception
-    assert _hero_title(at) == "Correlations & Parlays"
+    assert _hero_kicker(at) == "CORRELATIONS"
 
 
 def _diag_row(league: str, market: str, i: int) -> dict:
@@ -381,7 +382,7 @@ def test_lab_diagnostics_renders_market_table_and_start_here_strip(monkeypatch, 
     at._page_hash = calc_hash("lab-diagnostics")  # see module docstring
     at.run()
     assert not at.exception
-    assert _hero_title(at) == "Market Diagnostics & Forecast Quality"
+    assert _hero_kicker(at) == "DIAGNOSTICS"
     assert any("Start here" in c.value for c in at.caption)
     assert any("Posted sides only" in c.value for c in at.caption)
     tile_labels = {m.label for m in at.metric}
@@ -490,7 +491,7 @@ def test_lab_training_renders_gate_matrix_and_glance_strip(monkeypatch, tmp_path
     at._page_hash = calc_hash("lab-training")  # see module docstring
     at.run()
     assert not at.exception
-    assert _hero_title(at) == "Model Training Diagnostics"
+    assert _hero_kicker(at) == "TRAINING"
     tile_labels = {m.label: m.value for m in at.metric}
     assert tile_labels.get("Cells trained") == "2"
     assert tile_labels.get("Shipping (all gates)") == "1"
@@ -852,3 +853,24 @@ def test_summary_table_block_builds_rows_via_summarize_runs() -> None:
     assert list(df["Max Drawdown"]) == ["10.0%"]
     assert list(df["Sharpe Ratio"]) == ["1.500"]
     assert list(df["Win% (daily)"]) == ["55.0%"]
+
+
+def test_stat_strip_colors_a_delta_by_its_verdict_and_section_hovers_its_hint(monkeypatch):
+    """A note with a verdict reads as a delta (arrow from its sign, green or red); a note
+    without one stays gray context. A section heading carries its long wording on hover."""
+    from sportstradamus.dashboard.components import hero
+    from sportstradamus.dashboard.theme import GRAY, GREEN, RED
+
+    worse = hero._stat_html(hero.Stat("Brier", "0.2210", "-0.2% vs book", good=False))
+    assert f'color:{RED}">▼ -0.2% vs book' in worse
+    better = hero._stat_html(hero.Stat("ROI", "+4.0%", "+12.0u", good=True))
+    assert f'color:{GREEN}">▲ +12.0u' in better
+    context = hero._stat_html(hero.Stat("CLV beat rate", "38.4%", "290,816 legs"))
+    assert f'color:{GRAY}">290,816 legs' in context
+
+    drawn = []
+    monkeypatch.setattr(hero.st, "markdown", lambda body, **_: drawn.append(body))
+    hero.section("By side", hint="Realized by side at platform payouts")
+    assert drawn == [
+        '<div class="section-kicker" title="Realized by side at platform payouts">◈ By side</div>'
+    ]

@@ -198,8 +198,8 @@ def _starfield_background() -> str:
 
 # The one sanctioned CSS injection site for the whole dashboard (DESIGN.md §3):
 # display-only celestial fonts (.celestial-kicker / .celestial-headline), the
-# page-hero header block, the gold active-state accents (Games lens toggles + the
-# segmented controls), and the ambient starfield layer.
+# page-hero, section-kicker and stat-strip chrome, the gold selected-state accents, and the
+# ambient starfield layer.
 # app.py injects this once, right after st.set_page_config; the __STARFIELD_DUST__
 # sentinel below is filled by _starfield_background() when APP_CSS is built.
 _APP_CSS_TEMPLATE = """
@@ -221,14 +221,31 @@ _APP_CSS_TEMPLATE = """
    numeric cells set their own inline mono, which already beats any class rule. */
 [data-testid="stMetricValue"],[data-testid="stMetricDelta"]{font-family:'IBM Plex Mono',monospace !important}
 [data-testid="stMetricLabel"]{font-family:'Cinzel',serif !important;letter-spacing:.06em}
-/* Page-hero header (mockup .head block): gold Cinzel kicker over a plain sans display
-   title and a quiet updated line, on a faint two-stop nebula wash (blue + gold <= 12%,
-   DESIGN §3). Replaces the retired render_banner() Sheets-era banners. */
-.page-hero{position:relative;overflow:hidden;border-radius:4px;padding:14px 16px 4px;
-  margin-bottom:6px;background:radial-gradient(ellipse at 12% -40%, rgba(46,107,230,.10), transparent 52%),
+/* Page-hero header: the page's gold Cinzel oracle name with its bare timestamp on the same
+   baseline, on a faint two-stop nebula wash (blue + gold <= 12%, DESIGN §3). The nav names the
+   page, so no plain title repeats it. */
+.page-hero{position:relative;overflow:hidden;display:flex;flex-wrap:wrap;align-items:baseline;
+  justify-content:space-between;gap:2px 16px;border-radius:4px;padding:14px 16px 10px;margin-bottom:6px;
+  background:radial-gradient(ellipse at 12% -40%, rgba(46,107,230,.10), transparent 52%),
     radial-gradient(ellipse at 90% 0%, rgba(201,162,39,.05), transparent 44%)}
-.page-hero .hero-title{font-size:23px;margin:1px 0;font-weight:700;color:#E6E9EF}
-.hero-updated{color:#8A91A0;font-size:12px}
+.page-hero .hero-kicker{font-family:'Cinzel',serif;font-weight:600;font-size:15px;
+  letter-spacing:.24em;text-transform:uppercase;color:#C9A227;margin:0;padding:0;line-height:1.3}
+.hero-updated{font-family:'IBM Plex Mono',monospace;color:#8A91A0;font-size:12px}
+/* Section heading: the Games page's gold kicker, trailed by a fading gold rule. Its hover title
+   carries the longer wording a caption used to spell out. */
+.section-kicker{display:flex;align-items:center;gap:10px;margin:22px 0 8px;font-family:'Cinzel',serif;
+  font-weight:600;font-size:12px;letter-spacing:.24em;text-transform:uppercase;color:#C9A227}
+.section-kicker[title]{cursor:help}
+.section-kicker::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,rgba(201,162,39,.45),transparent)}
+/* Stat strip: kicker-labelled mono numerals in one row, the stand-in for st.metric rows. */
+.stat-strip{display:flex;flex-wrap:wrap;gap:10px 34px;margin:4px 0 12px}
+.stat-strip .stat[title]{cursor:help}
+.stat-strip .stat-label{font-family:'Cinzel',serif;font-size:9.5px;letter-spacing:.14em;
+  text-transform:uppercase;color:#8A91A0}
+.stat-strip .stat-value{font-family:'IBM Plex Mono',monospace;font-size:24px;font-weight:600;
+  line-height:1.15;color:#E6E9EF}
+.stat-strip .stat-note{font-family:'IBM Plex Mono',monospace;font-size:11.5px}
+.empty-mark{color:#8A91A0;font-size:22px;text-align:center;padding:18px 0;opacity:.6;cursor:help}
 /* Tonight prophecy cards (mockup p8-tonight.html .card): matchup-first in sober Plex,
    the oracle voice demoted to a gold Cormorant subline (DESIGN §1 broadcast-fact +
    mystic-chrome split). Two-stop nebula wash over the surface so stars glow through
@@ -333,7 +350,6 @@ _APP_CSS_TEMPLATE = """
 .detail-readout .win{font-size:22px;font-weight:600}
 .detail-readout .lv{font-size:17px;font-weight:600}
 .detail-readout .dim{font-size:12px;color:#8A91A0}
-.detail-empty{color:#8A91A0;font-size:22px;text-align:center;padding:18px 0;opacity:.6}
 /* Board phone cards that pair with the slip (offer_cards, keyed offer_card_corr_<row>): a faint
    gold halo, gold marking correlation strength (DESIGN §2); the card's own "pairs +0.18 with
    slip" text carries the same cue for anyone who can't see the glow. */
@@ -348,13 +364,21 @@ _APP_CSS_TEMPLATE = """
 .st-key-cb_constellation[data-stale="true"],.st-key-cb_astrolabe[data-stale="true"]{
   opacity:1!important;transition:none!important}
 [data-testid="stLayoutWrapper"]:has(> .st-key-cb_constellation_cards){display:none}
-/* DESIGN §2: gold marks the selected segment of a segmented_control (the global sport
-   switch, Board sort/side/lines, Receipts window, and the Games constellation lenses). Streamlit
-   has no token slot for the active segment, so reach the gold token on its kind-scoped
-   testid. The segmented_controlActive kind is Streamlit-1.58 internal -- reconfirm
-   in-browser after any Streamlit bump. */
-button[data-testid="stBaseButton-segmented_controlActive"]{
+/* DESIGN §2: gold marks every selected state -- the selected segment of a segmented_control,
+   a multiselect's chosen tags, the checked radio dot, a toggle or checkbox that is on, and the
+   active tab's underline. Streamlit has no token slot for any of them (primaryColor blue would
+   paint them), so reach the gold token on their react-aria attributes. These are Streamlit 1.66
+   internals (the 1.58 segmented_controlActive testid vanished silently): reconfirm in-browser
+   after any Streamlit bump; tests/golden/test_design_tokens.py pins the selectors. */
+button[data-variant="segmented_control"][aria-checked="true"]{
   color:#C9A227 !important;border-color:#C9A227 !important;background:rgba(201,162,39,.13) !important}
+[data-testid="stMultiSelectTagsContainer"] [data-tag]{background:rgba(201,162,39,.13) !important;
+  color:#C9A227 !important;box-shadow:inset 0 0 0 1px rgba(201,162,39,.55)}
+[data-testid="stRadioOption"][data-selected="true"] > div:first-of-type,
+[data-testid="stCheckbox"] label[data-selected="true"] > div:first-of-type{
+  background-color:#C9A227 !important;border-color:#C9A227 !important}
+[data-testid="stTab"] .react-aria-SelectionIndicator{background-color:#C9A227 !important}
+[data-testid="stTab"][aria-selected="true"]{color:#C9A227 !important}
 .starfield{position:fixed;inset:0;z-index:-1;pointer-events:none;
   background:
     __STARFIELD_DUST__}
@@ -407,7 +431,7 @@ button[data-testid="stBaseButton-segmented_controlActive"]{
    dock, Board cards, constellation touch) branch on viewport.is_mobile() instead. */
 @media (max-width: __MOBILE_MAX__px){
   .page-hero{padding:10px 12px 3px}
-  .page-hero .hero-title{font-size:19px}
+  .page-hero .hero-kicker{font-size:13px;letter-spacing:.2em}
   .celestial-kicker{font-size:9.5px;letter-spacing:.2em}
   .game-hero-glyph{width:44px;height:44px;margin:0}
   .tonight-card{flex-direction:column;gap:8px;padding:12px 14px}

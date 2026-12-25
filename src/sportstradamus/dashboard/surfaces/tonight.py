@@ -85,7 +85,7 @@ def _render_shape_legend() -> None:
 
 meta = load_current_meta()
 generated = format_ts(meta.get("generated_at", "no run on record"))
-page_hero("TONIGHT'S SLATE", "Tonight", generated)
+page_hero("TONIGHT'S SLATE", generated)
 
 offers = sport_filtered(load_current_offers())
 parlays = load_current_parlays()

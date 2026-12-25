@@ -23,6 +23,7 @@ from sportstradamus.dashboard.components.deep_dive_charts import (
     build_recent_history,
     history_chart,
 )
+from sportstradamus.dashboard.components.hero import empty_mark
 from sportstradamus.dashboard.components.slip_state import add_to_simple_slip
 from sportstradamus.dashboard.components.spark_svg import trend_svg
 from sportstradamus.dashboard.data import (
@@ -84,11 +85,6 @@ def _decode(detail: pd.Series | None, col: str):
     return json.loads(raw) if isinstance(raw, str) and raw else []
 
 
-def empty_mark(title: str) -> None:
-    """A tab with nothing to show: one faint mark, its reason in the hover title."""
-    st.markdown(f'<div class="detail-empty" title="{title}">∅</div>', unsafe_allow_html=True)
-
-
 def _heat_color(value: float, span: float) -> str:
     """The diverging-ramp color of a signed ``pct_diff`` (center 0), gray in the neutral band."""
     if value <= -_HEAT_STRONG_FRAC * span:
@@ -135,7 +131,7 @@ def render_comps_tab(detail: pd.Series | None, row: pd.Series) -> None:
     comps = _decode(detail, "comps_vs_opp")
     opp = str(row.get("Opponent", ""))
     if not comps:
-        empty_mark(f"No comps vs {html.escape(opp)}")
+        empty_mark(f"No comps vs {opp}")
         return
     # comps_vs_opponent already returns closest-comp-first (KNN order); preserve it.
     st.markdown(

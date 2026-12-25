@@ -51,7 +51,7 @@ from sportstradamus.dashboard.surfaces.receipts_charts import (
     rolling_accuracy_chart,
 )
 
-page_hero("THE RECEIPTS", "Receipts")
+page_hero("THE RECEIPTS")
 desk_only_notice()
 
 

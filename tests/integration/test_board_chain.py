@@ -28,7 +28,7 @@ from sportstradamus.prediction import persist, scoring
 from sportstradamus.stats.wnba import StatsWNBA
 from sportstradamus.strategies import _ledger_store, entry_boards
 from tests.golden.test_correlation_helpers import _stats_for, _stub_corr_sources
-from tests.golden.test_dashboard_render_smoke import _APP, _hero_title
+from tests.golden.test_dashboard_render_smoke import _APP, _hero_kicker
 from tests.golden.test_ev_stamp import _model_led_fit
 from tests.integration.test_end_to_end import (
     _seed_legacy_archive,
@@ -133,14 +133,14 @@ def test_a_scored_board_reaches_the_dashboard_through_prophecizes_own_writers(
     at = AppTest.from_file(str(_APP), default_timeout=30)
     at.run()
     assert not at.exception
-    assert _hero_title(at) == "Tonight"
+    assert _hero_kicker(at) == "TONIGHT'S SLATE"
     cards = [m.body for m in at.markdown if m.body.startswith('<div class="tonight-card')]
     assert len(cards) == len(games)
 
     at.switch_page("surfaces/board.py")
     at.run()
     assert not at.exception
-    assert _hero_title(at) == "Today's Predictions"
+    assert _hero_kicker(at) == "THE BOARD"
 
     at.switch_page("surfaces/games.py")
     at.run()

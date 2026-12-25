@@ -1,28 +1,85 @@
-"""The page-hero header: the mockups' `.head` block (celestial kicker + title + timestamp)."""
+"""Shared page chrome: the page hero, section kickers, stat strips and the empty mark."""
 
 import html
+from dataclasses import dataclass
 
 import streamlit as st
 
 from sportstradamus.dashboard.narrative import script_label
-from sportstradamus.dashboard.theme import GRAY
+from sportstradamus.dashboard.theme import GRAY, GREEN, RED
 from sportstradamus.dashboard.viewport import is_mobile
 
 
-def page_hero(kicker: str, title: str, updated: str | None = None) -> None:
-    """Render a surface header: gold Cinzel kicker, plain display title, quiet updated line.
+def page_hero(kicker: str, updated: str | None = None) -> None:
+    """Render a surface header: the gold Cinzel page name with a bare timestamp beside it.
 
-    The kicker is the only celestial (gold) element; the title stays broadcast-sober sans
-    (the Cormorant `.celestial-headline` is reserved for prophecy lines). ``updated`` is a
-    bare timestamp with no label text (the dashboard timestamp-line rule).
+    The nav already names the page, so the hero carries only its oracle name (DESIGN §3, show,
+    don't label). ``updated`` is a bare timestamp with no label text (the timestamp-line rule).
     """
-    updated_html = f'<div class="hero-updated">{updated}</div>' if updated else ""
+    updated_html = f'<span class="hero-updated">{updated}</span>' if updated else ""
     st.html(
-        '<div class="page-hero">'
-        f'<div class="celestial-kicker">◈ {kicker}</div>'
-        f'<h1 class="hero-title">{title}</h1>'
+        f'<div class="page-hero"><h1 class="hero-kicker">◈ {html.escape(kicker)}</h1>'
         f"{updated_html}</div>"
     )
+
+
+def section(text: str, hint: str | None = None) -> None:
+    """Render a section heading as a gold Cinzel kicker trailed by a fading gold rule.
+
+    ``hint`` carries the longer wording (what the section used to say in a caption) as the
+    heading's hover title.
+    """
+    title = f' title="{html.escape(hint, quote=True)}"' if hint else ""
+    st.markdown(
+        f'<div class="section-kicker"{title}>◈ {html.escape(text)}</div>', unsafe_allow_html=True
+    )
+
+
+def empty_mark(title: str) -> None:
+    """A faint ∅ in place of an empty-state sentence; the sentence rides its hover title."""
+    st.markdown(
+        f'<div class="empty-mark" title="{html.escape(title, quote=True)}">∅</div>',
+        unsafe_allow_html=True,
+    )
+
+
+@dataclass(frozen=True)
+class Stat:
+    """One cell of a :func:`stat_strip`.
+
+    ``note`` is the small line under the value. With a ``good`` verdict it reads as a delta:
+    green when ``good`` is true, red when false, with an arrow from the note's sign; without
+    one it stays gray context. ``color`` tints the value itself.
+    """
+
+    label: str
+    value: str
+    note: str = ""
+    good: bool | None = None
+    title: str = ""
+    color: str = ""
+
+
+def _stat_html(stat: Stat) -> str:
+    title = f' title="{html.escape(stat.title, quote=True)}"' if stat.title else ""
+    value_style = f' style="color:{stat.color}"' if stat.color else ""
+    note = ""
+    if stat.note:
+        arrow, tone = "", GRAY
+        if stat.good is not None:
+            arrow = "▼ " if stat.note.lstrip().startswith(("-", "−")) else "▲ "
+            tone = GREEN if stat.good else RED
+        note = f'<div class="stat-note" style="color:{tone}">{arrow}{html.escape(stat.note)}</div>'
+    return (
+        f'<span class="stat"{title}><div class="stat-label">{html.escape(stat.label)}</div>'
+        f'<div class="stat-value"{value_style}>{html.escape(stat.value)}</div>{note}</span>'
+    )
+
+
+def stat_strip(stats: list[Stat]) -> None:
+    """One row of kicker-labelled mono numerals: the sanctioned stand-in for st.metric rows."""
+    cells = "".join(_stat_html(stat) for stat in stats)
+    st.markdown(f'<div class="stat-strip">{cells}</div>', unsafe_allow_html=True)
 
 
 def desk_only_notice() -> None:

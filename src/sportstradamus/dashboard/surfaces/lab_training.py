@@ -274,7 +274,7 @@ mtime = (
     if MODEL_STATS_PATH.is_file()
     else "no meditate run on record"
 )
-page_hero("MODEL LAB · TRAINING", "Model Training Diagnostics", mtime)
+page_hero("TRAINING", mtime)
 desk_only_notice()
 
 
