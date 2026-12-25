@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>slip float</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* Token values mirror DESIGN.md §2: the iframe can't read .streamlit/config.toml.
+         main.js reads the canvas's colours off these. */
+      :root {
+        --surface: #1a1d24;
+        --border: #2a2e37;
+        --text: #e6e9ef;
+        --gray: #8a91a0;
+        --gold: #c9a227;
+        --green: #1f9d55;
+        --red: #e5484d;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        color: var(--text);
+        font-family: "IBM Plex Mono", monospace;
+        font-weight: 500;
+        overflow: hidden;
+      }
+      #wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 4px 0 8px;
+      }
+      #apps {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .app {
+        min-height: 40px;
+        padding: 8px 12px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        color: var(--text);
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .app.active {
+        border-color: var(--gold);
+      }
+      #note {
+        font-size: 12px;
+        color: var(--gray);
+      }
+      /* The video only feeds the floating window; the page never shows it. It stays in the
+         layout at one pixel because a display:none video can't enter picture-in-picture. */
+      #video {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="wrap">
+      <div id="apps"></div>
+      <div id="note" hidden>This browser can't float a slip.</div>
+      <video id="video" muted playsinline></video>
+    </div>
+    <script src="main.js"></script>
+  </body>
+</html>

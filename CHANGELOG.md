@@ -6,6 +6,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 ## [Unreleased]
 
 ### Added
+- The slip shelf's Float slips toggle floats a locked slip's summary over the Underdog or Sleeper app in a picture-in-picture window.
 - `meditate --sync` pulls from prod, trains and pushes; in a terminal `meditate` draws a live view of the run with an ETA.
 - NHL first-period and MLB first-inning and first-five game lines settle from play-by-play.
 - Full-game forecasts, simulated early lines, and quote-based game-line and Combo pricing for Underdog and Sleeper.

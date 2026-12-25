@@ -8,11 +8,43 @@ from collections.abc import Mapping
 import pandas as pd
 
 from sportstradamus.dashboard.narrative import game_date_mask
-from sportstradamus.helpers import archive_market
+from sportstradamus.helpers import archive_market, market_display_name
 from sportstradamus.leg_schema import build_leg, leg_field, leg_label
 from sportstradamus.prediction.team_legs import corr_key, is_line
 
-__all__ = ["find_offer_idx", "fixture_offers", "leg_cell_market", "offer_subject"]
+__all__ = [
+    "bet_word",
+    "find_offer_idx",
+    "fixture_offers",
+    "last_name",
+    "leg_cell_market",
+    "market_name",
+    "offer_subject",
+]
+
+_NAME_SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
+
+
+def last_name(player: str) -> str:
+    parts = player.split()
+    while len(parts) > 1 and parts[-1].rstrip(".").lower() in _NAME_SUFFIXES:
+        parts.pop()
+    return parts[-1] if parts else player
+
+
+def bet_word(bet) -> str:
+    return "Over" if str(bet).lower().startswith("o") else "Under"
+
+
+def market_name(leg: Mapping) -> str:
+    """The Board's name for this leg's market, resolved per leg.
+
+    The *wider* lens can put two leagues' games on one map, and the same slug
+    reads differently in each.
+    """
+    return market_display_name(
+        str(leg_field(leg, "league", "") or ""), str(leg_field(leg, "market"))
+    )
 
 
 def offer_subject(row: Mapping) -> str:

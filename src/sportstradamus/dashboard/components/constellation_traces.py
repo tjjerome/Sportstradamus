@@ -19,8 +19,9 @@ import plotly.graph_objects as go
 
 from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.constellation_spacing import X_RANGE, Y_RANGE
+from sportstradamus.dashboard.legs import bet_word, last_name, market_name
 from sportstradamus.dashboard.theme import GRAY, GREEN, RED, team_name
-from sportstradamus.helpers import market_display_name, platform_payout
+from sportstradamus.helpers import platform_payout
 from sportstradamus.leg_schema import (
     build_leg,
     leg_field,
@@ -29,8 +30,6 @@ from sportstradamus.leg_schema import (
     leg_level,
     line_teams,
 )
-
-_NAME_SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
 
 # Star size scales with the leg's EV, from the lowest to the highest EV drawn with it.
 SIZE_MIN = 14
@@ -70,20 +69,9 @@ _TAG_LEFT_COLOR = "#e2909b"  # team[0] tag — warm, left side
 _TAG_RIGHT_COLOR = "#8ea6c9"  # team[1] tag — cool, right side
 
 
-def _last_name(player: str) -> str:
-    parts = player.split()
-    while len(parts) > 1 and parts[-1].rstrip(".").lower() in _NAME_SUFFIXES:
-        parts.pop()
-    return parts[-1] if parts else player
-
-
-def _bet_word(bet) -> str:
-    return "Over" if str(bet).lower().startswith("o") else "Under"
-
-
-def bet_color(bet_word: str) -> str:
+def bet_color(word: str) -> str:
     """GREEN for an Over call, RED for Under — never gold (DESIGN.md §4a)."""
-    return GREEN if bet_word == "Over" else RED
+    return GREEN if word == "Over" else RED
 
 
 def star_symbols(info: Mapping[str, dict], keys: Sequence[str]) -> list[str]:
@@ -96,17 +84,6 @@ def bet_marker_line(info: Mapping[str, dict], keys: Sequence[str]) -> dict:
     return {"color": [info[k]["border"] for k in keys], "width": BET_BORDER_WIDTH}
 
 
-def _market_name(leg: Mapping) -> str:
-    """The Board's name for this leg's market, resolved per leg.
-
-    The *wider* lens can put two leagues' games on one map, and the same slug
-    reads differently in each.
-    """
-    return market_display_name(
-        str(leg_field(leg, "league", "") or ""), str(leg_field(leg, "market"))
-    )
-
-
 def star_label(leg: Mapping) -> str:
     """Compact star caption: ``Lastname Market o/u Line`` (e.g. ``Brunson Points o25.5``).
 
@@ -117,9 +94,9 @@ def star_label(leg: Mapping) -> str:
     """
     if leg_level(leg) != "player":
         return leg_label(leg if "market" in leg else build_leg(leg))
-    ou = "o" if _bet_word(leg_field(leg, "bet")) == "Over" else "u"
-    last_name = _last_name(str(leg_field(leg, "player")))
-    return f"{last_name} {_market_name(leg)} {ou}{float(leg_field(leg, 'line')):.10g}"
+    ou = "o" if bet_word(leg_field(leg, "bet")) == "Over" else "u"
+    name = last_name(str(leg_field(leg, "player")))
+    return f"{name} {market_name(leg)} {ou}{float(leg_field(leg, 'line')):.10g}"
 
 
 def _number(value) -> float | None:
@@ -166,8 +143,8 @@ def node_info(leg: Mapping, *, main_line: float | None = None) -> dict:
     boost = leg_field_float(leg, "boost", 1.0)
     payout = float(platform_payout(boost, leg_field(leg, "platform")))
     model_ev = None if win is None else win * payout
-    market = _market_name(leg)
-    bet = _bet_word(leg_field(leg, "bet"))
+    market = market_name(leg)
+    bet = bet_word(leg_field(leg, "bet"))
     line = float(leg_field(leg, "line"))
     label = star_label(leg)
     if level == "player":

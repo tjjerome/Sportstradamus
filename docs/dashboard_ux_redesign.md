@@ -113,6 +113,11 @@ pair adjustment, and an estimate flag. Confirm the in-app schedule to override e
 The Board hides locked player stats across platforms, sides and alternate lines, and Games does
 by default. Another stat for the same player is available on another entry.
 
+The shelf's **Float slips** toggle shows a button per app holding locked slips. A tap floats that
+app's slips over whatever app is in front, in the phone's picture-in-picture window, for copying
+them in: entry type and stake, then each leg's last name, market and side, with its line only off
+the main one. The window's skip buttons move between slips (`components/slip_float_component`).
+
 The [astrolabe](../src/sportstradamus/dashboard/components/astrolabe_component/README.md)
 shows the all-hit chance, percentage-point lift over independence, net expected return around
 break-even and Kelly fraction. Hover and lens changes preserve the selection.

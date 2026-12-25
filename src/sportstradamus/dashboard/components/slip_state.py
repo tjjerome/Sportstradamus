@@ -33,14 +33,14 @@ _BUILDER = "slip_builder"  # "constellation" | "simple"
 _BANKROLL = "slip_bankroll"
 _EDIT_ID = "edit_slip_id"
 # The app every page opens on (owner, 12-24): its button leads the platform toggle.
-_DEFAULT_PLATFORM = "Underdog"
+DEFAULT_PLATFORM = "Underdog"
 
 
 def init_slip_state() -> None:
     """Seed the plain (non-widget) slip-state keys once per session."""
     ss = st.session_state
     ss.setdefault(_LEGS, [])
-    ss.setdefault(_PLATFORM, _DEFAULT_PLATFORM)
+    ss.setdefault(_PLATFORM, DEFAULT_PLATFORM)
     ss.setdefault(_BUILDER, "constellation")
     ss.setdefault(_BANKROLL, 1000.0)
     ss.setdefault(_EDIT_ID, None)
@@ -72,7 +72,7 @@ def platform_toggle(platforms: Sequence[str], key: str, *, locked: bool = False)
     does while its slip holds legs.
     """
     ss = st.session_state
-    options = sorted(platforms, key=lambda app: (app != _DEFAULT_PLATFORM, app))
+    options = sorted(platforms, key=lambda app: (app != DEFAULT_PLATFORM, app))
     preferred = ss.get("entry_platform", ss[_PLATFORM])
     if preferred not in options:
         preferred = options[0]
@@ -89,6 +89,29 @@ def platform_toggle(platforms: Sequence[str], key: str, *, locked: bool = False)
     return ss.entry_platform
 
 
+def offer_indices(
+    records: Sequence[Mapping], platform: str, offers: pd.DataFrame
+) -> list[int | None]:
+    """Each stored canonical leg's row in current offers, ``None`` where it moved or is gone."""
+    # An absent offers snapshot loads as a frame with no ``League`` or ``Market`` column.
+    if offers.empty:
+        return [None] * len(records)
+    # A leg is matched under the league's own market name (``leg_cell_market``) and the board
+    # names a market by its platform's map (NHL ``AST``), so the board's side folds too.
+    # A label its platform's map lacks reaches the board with no ``Market``: no leg matches it.
+    league_keyed = offers.assign(
+        Market=list(map(archive_market, offers["League"], offers["Market"].fillna("")))
+    )
+    return [
+        find_offer_idx(
+            {**record, "market": leg_cell_market(record)},
+            fixture_offers(record, league_keyed),
+            platform,
+        )
+        for record in records
+    ]
+
+
 def _legs_from_records(
     records: Sequence[Mapping], platform: str, offers: pd.DataFrame
 ) -> list[dict]:
@@ -98,23 +121,11 @@ def _legs_from_records(
     live offer row rather than trusting the stored snapshot, matching the
     seed/add-time snapshot semantics everywhere else in this module.
     """
-    # An absent offers snapshot loads as a frame with no ``League`` or ``Market`` column.
-    if offers.empty:
-        return []
-    # A leg is matched under the league's own market name (``leg_cell_market``) and the board
-    # names a market by its platform's map (NHL ``AST``), so the board's side folds too.
-    # A label its platform's map lacks reaches the board with no ``Market``: no leg matches it.
-    league_keyed = offers.assign(
-        Market=list(map(archive_market, offers["League"], offers["Market"].fillna("")))
-    )
-    out: list[dict] = []
-    for record in records:
-        market = leg_cell_market(record)
-        game = fixture_offers(record, league_keyed)
-        idx = find_offer_idx({**record, "market": market}, game, platform)
-        if idx is not None:
-            out.append(build_leg(offers.loc[idx]))
-    return out
+    return [
+        build_leg(offers.loc[idx])
+        for idx in offer_indices(records, platform, offers)
+        if idx is not None
+    ]
 
 
 def load_slip(slip_row: Mapping, offers: pd.DataFrame) -> None:

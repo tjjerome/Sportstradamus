@@ -6,7 +6,8 @@ payout / EV beside Model EV / stake / status at a glance (a slip locked before t
 priced slips shows its Model EV alone) under its headline in the prophecy voice, and three
 icon buttons: view (a dialog that lays out every leg, the reminder you read while placing the
 bet in the Underdog/Sleeper app), edit (reopens it in its builder) and delete. Grading status
-is filled in by nightly ``reflect``.
+is filled in by nightly ``reflect``. A **Float slips** toggle mounts ``slip_float_component``,
+which floats the slips' summaries over the app they are entered in.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard.components.hero import Stat, empty_mark, section, stat_strip
+from sportstradamus.dashboard.components.slip_float_component import render_slip_float
 from sportstradamus.dashboard.components.slip_readout import ev_metrics, ev_text
 from sportstradamus.dashboard.components.slip_state import bankroll_input, load_slip
 from sportstradamus.dashboard.data import load_current_offers, load_user_slips
@@ -37,8 +39,13 @@ def render_locked_shelf() -> None:
     if slips.empty:
         empty_mark("No locked slips")
         return
+    slips = slips.sort_values("saved_at", ascending=False)
     offers = load_current_offers()
-    for row in slips.sort_values("saved_at", ascending=False).to_dict("records"):
+    if st.toggle(
+        "Float slips", key="shelf_float", help="Float a slip's summary over the app you enter it in"
+    ):
+        render_slip_float(slips, offers)
+    for row in slips.to_dict("records"):
         _render_shelf_entry(row, offers)
 
 

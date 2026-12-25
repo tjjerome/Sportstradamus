@@ -7,7 +7,8 @@ or a saved slip's stored legs on the board again under the league's own market n
 its payout check, and ``slip_headline`` is a pure function of the canonical leg set. AppTests
 render each component alone in a minimal script: the mobile dock refuses a pair the app
 refuses and locks a priced slip with its EV beside its Model EV; the Board's simple builder
-says why it won't lock; the locked-slip shelf shows a slip's EV beside its Model EV; and the
+says why it won't lock; the locked-slip shelf shows a slip's EV beside its Model EV and hands
+its slips to the floating window; and the
 mobile cards lead with the fitted win and EV, their Add seeding the simple slip.
 """
 
@@ -578,14 +579,16 @@ def _slip(slip_id: str, **overrides) -> dict:
     } | overrides
 
 
-def _shelf(monkeypatch, tmp_path, slips: list[dict]) -> AppTest:
+def _shelf(monkeypatch, tmp_path, slips: list[dict], board: pd.DataFrame | None = None) -> AppTest:
+    """The shelf over ``slips``; with no ``board`` the offers snapshot is absent."""
     path = tmp_path / "user_slips.parquet"
     pd.DataFrame(slips).to_parquet(path)
+    offers_path = tmp_path / "offers.parquet"
+    if board is not None:
+        board.to_parquet(offers_path)
     monkeypatch.setattr("sportstradamus.helpers.io.USER_SLIPS_PATH", path)
     monkeypatch.setattr("sportstradamus.dashboard.data.USER_SLIPS_PATH", path)
-    monkeypatch.setattr(
-        "sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", tmp_path / "no_offers.parquet"
-    )
+    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", offers_path)
     st.cache_data.clear()
     at = AppTest.from_string(_sh_SCRIPT, default_timeout=15)
     at.run()
@@ -610,6 +613,53 @@ def test_slip_detail_labels_the_fit_ev_and_the_claim_model_ev(monkeypatch, tmp_p
     strip = next(m.value for m in at.markdown if 'class="stat-strip"' in m.value)
     cells = re.findall(r'stat-label">([^<]*)</div><div class="stat-value">([^<]*)<', strip)
     assert cells == [("Payout", "3.50x"), ("EV", "0.97"), ("Model EV", "1.20"), ("Stake", "$12.00")]
+
+
+def test_shelf_floats_each_apps_slips_and_names_a_line_only_off_the_main_one(monkeypatch, tmp_path):
+    """The floating window reads a leg as last name, market and side. The app opens a market
+    on its main line, so a line is named only on an alternate and on a leg the board no
+    longer holds; a game line reads as the slip names it. The default app leads, each app's
+    slips newest first as the shelf lists them."""
+    game = ("NYK/SAS", "NYK")
+    board = _pool_df(
+        _offer("Jalen Brunson", "PTS", "Over", 25.5, *game, "Underdog", 0.96),
+        _offer("Jaren Jackson Jr.", "REB", "Under", 6.5, *game, "Underdog", 0.9)
+        | {"Main Line": False},
+        _offer("Jalen Brunson", "PTS", "Over", 24.5, *game, "Sleeper", 0.96),
+    )
+    brunson, jackson, sleeper = (build_leg(row) for row in board.to_dict("records"))
+    gone = build_leg(_offer("Josh Hart", "AST", "Over", 4.5, *game, "Underdog", 0.9))
+    records = json.loads(Path("tests/golden/fixtures/team_leg_records.json").read_text())
+    line = build_leg(records[0] | {"Platform": "Underdog", "Game": "BOS/NYK"})
+    slips = [
+        _slip("s1", legs=[brunson, jackson, gone, line], play_type="Flex", stake=7.5),
+        _slip("s2", legs=[brunson]),
+        _slip("s3", platform="Sleeper", legs=[sleeper]),
+    ]
+    at = _shelf(monkeypatch, tmp_path, slips, board)
+    assert not at.get("component_instance")
+
+    at.toggle(key="shelf_float").set_value(True).run()
+    assert not at.exception
+    [drawn] = at.get("component_instance")
+    payload = json.loads(drawn.proto.json_args)["payload"]
+    main = {"label": "Brunson Points", "side": "O", "line": ""}
+    assert list(payload) == ["Underdog", "Sleeper"]
+    assert payload == {
+        "Underdog": [
+            {"head": "Power · $12.00", "legs": [main]},
+            {
+                "head": "Flex · $7.50",
+                "legs": [
+                    main,
+                    {"label": "Jackson Rebounds", "side": "U", "line": "6.5"},
+                    {"label": "Hart Assists", "side": "O", "line": "4.5"},
+                    {"label": "BOS Under 114.5 Points", "side": "", "line": ""},
+                ],
+            },
+        ],
+        "Sleeper": [{"head": "Power · $12.00", "legs": [main]}],
+    }
 
 
 _oc_SCRIPT = """
