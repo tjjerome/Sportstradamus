@@ -62,9 +62,9 @@ def _render_full(meta: pd.DataFrame) -> dict[str, list[str]]:
 def _render_collapsed(meta: pd.DataFrame) -> dict[str, list[str]]:
     sel = {axis: st.session_state.get(_widget_key(axis), []) for axis in FILTER_AXES}
     active = [f"{_AXIS_LABELS[axis]}: {', '.join(vals)}" for axis, vals in sel.items() if vals]
-    chip_line = " · ".join(active) if active else "No filters active"
-    st.caption(chip_line)
-    with st.expander("Filters"):
+    if active:
+        st.caption(" · ".join(active))
+    with st.expander(":material/tune: Filters"):
         return _render_full(meta)
 
 

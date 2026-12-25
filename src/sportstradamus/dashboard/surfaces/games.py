@@ -1,9 +1,9 @@
 """Games — pick a game, see its constellation, build a slip.
 
 Folds the former Game + Slips surfaces together: a shared platform + game picker
-drives the nebula hero (matchup, shape glyph, prophecy subline, Total/Spread/Shape),
-the game's team, matchup and game lines, and the interactive constellation. A slip is
-then built by clicking individual stars.
+drives the nebula hero (matchup, shape glyph naming itself on hover, prophecy subline,
+Total/Spread), the game's team, matchup and game lines, and the interactive constellation.
+A slip is then built by clicking individual stars.
 """
 
 import html

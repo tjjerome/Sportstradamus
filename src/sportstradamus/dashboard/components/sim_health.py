@@ -18,6 +18,7 @@ from plotly.subplots import make_subplots
 from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.columns import market_titles
 from sportstradamus.dashboard.components.grid import render_themed_grid
+from sportstradamus.dashboard.components.hero import empty_mark, legend_mark, reading, section
 from sportstradamus.dashboard.data import format_ts, load_sim_fits, load_sim_health, sport_filtered
 
 # reflect checks every league nightly, so a league's newest check this old means one was missed.
@@ -41,6 +42,8 @@ _BANNERS = {
 _MARKDOWN = re.compile(r"([\\`*_\[\]<>#$~|])")
 _RAILS = {_STATUSES["developer"]: theme.RED, _STATUSES["watch"]: theme.ORANGE}
 _HELP = {
+    "Status": "Each league's newest check, worst first. Waiting has too few rows to judge yet; "
+    "Info is shown and never judged.",
     "Value": "What the check measured. A drift value is signed and its limit bounds its size.",
     "z": "A drift value's standard errors from 0: past its limit, it counts only where this is "
     "large too.",
@@ -55,6 +58,8 @@ _NIGHT_MARKS = {
     "waiting": (theme.GRAY, "circle-open"),
 }
 _REFIT_MARKS = {False: (theme.GRAY, "circle"), True: (theme.ORANGE, "diamond")}
+# Each plotly marker as the legend beside a chart draws it.
+_GLYPHS = {"diamond": "◆", "triangle-up": "▲", "circle": "●", "circle-open": "○"}
 # The checks table's height (px): the alarms and the first of the rest, then it scrolls.
 _TABLE_PX = 440
 # Its columns' widths (px), shared out in these proportions: words past one run onto more lines.
@@ -91,15 +96,19 @@ def render_sim_health() -> None:
     banner naming each check at it, and a warning for a league whose newest check is over
     ``_STALE_HOURS`` old.
     """
-    st.header("Simulation health")
+    section(
+        "Simulation health",
+        hint="Whether the game simulation needs someone: tonight's worst verdict, each market's "
+        "posted bias night by night, and each setting refit by refit.",
+    )
     checks = load_sim_health()
     if checks.empty:
-        st.caption("No simulation health check yet: reflect writes one nightly.")
+        empty_mark("No simulation health check yet: reflect writes one nightly.")
         return
     simulated = ", ".join(sorted(checks["league"].unique()))
     checks = sport_filtered(checks)
     if checks.empty:
-        st.caption(
+        empty_mark(
             f"{st.session_state['sport']} has no game simulation: the checks cover {simulated}."
         )
         return
@@ -110,10 +119,6 @@ def render_sim_health() -> None:
 
     table, trend, settings = st.tabs(["Tonight's checks", "Posted bias", "Settings by refit"])
     with table:
-        st.caption(
-            "Each league's newest check, worst first. Waiting has too few rows to judge yet; "
-            "Info is shown and never judged."
-        )
         _checks_grid(tonight)
     with trend:
         _bias_trend(checks[checks["check"] == "posted bias"])
@@ -161,13 +166,17 @@ def _as_text(message: str) -> str:
 
 
 def _warn_stale(tonight: pd.DataFrame) -> None:
-    """Warn of each league whose newest check is over ``_STALE_HOURS`` old."""
+    """One warning naming each league whose newest check is over ``_STALE_HOURS`` old."""
     checked = tonight.groupby("league")["checked_at"].max()
     cutoff = pd.Timestamp.now(tz="UTC").tz_localize(None) - pd.Timedelta(hours=_STALE_HOURS)
-    for league, at in checked[checked < cutoff].items():
+    stale = [
+        f"{league} {format_ts(f'{at.isoformat()}Z')}"
+        for league, at in checked[checked < cutoff].items()
+    ]
+    if stale:
         st.warning(
-            f"{league}'s newest check ran {format_ts(f'{at.isoformat()}Z')}, more than "
-            f"{_STALE_HOURS} hours ago: reflect has stopped or failed.",
+            f"Newest check more than {_STALE_HOURS} hours ago, so reflect has stopped or failed "
+            f"({'; '.join(stale)}).",
             icon=":material/schedule:",
         )
 
@@ -203,12 +212,15 @@ def _checks_grid(tonight: pd.DataFrame) -> None:
 def _bias_trend(bias: pd.DataFrame) -> None:
     """Each market's posted bias night by night between its limits, tonight's worst first."""
     if bias.empty:
-        st.caption("No posted line has been replayed yet.")
+        empty_mark("No posted line has been replayed yet.")
         return
-    st.caption(
+    reading(
         "Each market's simulated over chance less how often its posted lines went over, between "
-        "its limits (dashed). Red diamond: needs a developer. Orange triangle: watch. Green: OK. "
-        "Hollow: waiting."
+        "its limits (dashed).",
+        "".join(
+            legend_mark(_GLYPHS[shape], color, _STATUSES[status])
+            for status, (color, shape) in _NIGHT_MARKS.items()
+        ),
     )
     nights = dict(iter(bias.sort_values("checked_at").groupby(["league", "scope"])))
     latest = pd.DataFrame([market.iloc[-1] for market in nights.values()])
@@ -243,11 +255,15 @@ def _bias_trend(bias: pd.DataFrame) -> None:
 def _setting_history(fits: pd.DataFrame) -> None:
     """Each setting's value refit by refit, those the last left at an end of their range first."""
     if fits.empty:
-        st.caption("No refit has recorded its settings yet.")
+        empty_mark("No refit has recorded its settings yet.")
         return
-    st.caption(
-        "Each setting the weekly refit chose, refit by refit. Orange diamond: its search ran to "
-        "an end of its range."
+    reading(
+        "Each setting the weekly refit chose, refit by refit.",
+        legend_mark(
+            _GLYPHS[_REFIT_MARKS[True][1]],
+            _REFIT_MARKS[True][0],
+            "Its search ran to an end of its range",
+        ),
     )
     keys = ["league", "setting", "group"]
     refits = dict(iter(fits.sort_values("time").groupby(keys)))

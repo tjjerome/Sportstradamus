@@ -821,7 +821,8 @@ def _titles(figure: dict) -> list[str]:
 @pytest.mark.slow
 def test_the_panel_leads_the_page_with_its_three_tabs(monkeypatch, tmp_path):
     at = _page(monkeypatch, tmp_path, pd.DataFrame(_night()), _fits())
-    assert [header.value for header in at.header][:2] == ["Simulation health", "Pillars"]
+    kickers = [m.value for m in at.markdown if 'class="section-kicker"' in m.value]
+    assert ["◈ Simulation health" in kickers[0], "◈ Pillars" in kickers[1]] == [True, True]
     assert [tab.label for tab in at.tabs] == _TABS
 
 
@@ -852,8 +853,8 @@ def test_a_check_older_than_36_hours_says_reflect_has_stopped(monkeypatch, tmp_p
     warned = [warning for warning in _warnings(at) if _STOPPED in warning]
     assert len(warned) == stale
     if stale:
-        assert warned[0].startswith("NFL's newest check ran ")
         assert "more than 36 hours ago" in warned[0]
+        assert "(NFL " in warned[0]
 
 
 def test_each_setting_is_drawn_by_refit_with_its_range_ends_marked(monkeypatch, tmp_path):

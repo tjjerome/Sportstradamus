@@ -20,7 +20,14 @@ from sportstradamus.analysis import (
 )
 from sportstradamus.dashboard.components.game_replay import render_game_replay
 from sportstradamus.dashboard.components.grid import render_themed_grid
-from sportstradamus.dashboard.components.hero import desk_only_notice, page_hero
+from sportstradamus.dashboard.components.hero import (
+    Stat,
+    desk_only_notice,
+    empty_mark,
+    page_hero,
+    section,
+    stat_strip,
+)
 from sportstradamus.dashboard.components.lab_filters import apply_lab_filters, render_lab_filters
 from sportstradamus.dashboard.components.pillar_diagnostics import render_pillar_diagnostics
 from sportstradamus.dashboard.components.sim_health import render_sim_health
@@ -42,6 +49,7 @@ from sportstradamus.dashboard.surfaces.lab_diagnostics_charts import (
     reliability_diagram,
     sharpness_histogram,
 )
+from sportstradamus.dashboard.theme import GREEN, RED
 from sportstradamus.helpers import archive_market
 
 # Minimum predicted-probability std; markets below this cluster too tightly
@@ -70,7 +78,7 @@ history = load_resolved_history_or_stop()
 # sidebar only offers that sport's leagues.
 history = sport_filtered(history)
 if history.empty:
-    st.info("No data matches the current sport filter.")
+    empty_mark("No data matches the current sport filter.")
     st.stop()
 
 filters = sidebar_filters(history, key_prefix="mkt_", time_window_key="mkt_time")
@@ -79,7 +87,7 @@ cutoff = filters["cutoff"]
 df = posted_offers_or_stop(history, filters)
 df = apply_lab_filters(df, stat_meta, lab_sel)
 if df.empty:
-    st.info("No data matches the current Lab filter selection.")
+    empty_mark("No data matches the current Lab filter selection.")
     st.stop()
 
 df["_date"] = pd.to_datetime(df["Date"], errors="coerce").dt.date
@@ -88,22 +96,8 @@ if cutoff is not None:
     df = df.loc[df["_date"] >= cutoff]
 
 if df.empty:
-    st.info("No data for selected time window.")
+    empty_mark("No data for selected time window.")
     st.stop()
-
-st.caption(
-    "Posted sides only: a side the platform never posted was never a bet. "
-    "Each offer counts once per platform."
-)
-
-# Coverage is a diagnostics fact (share of predictions carrying a stored distribution),
-# not a filter — it lives in the page body, not the shared sidebar filter panel.
-if "Dist" in df.columns:
-    st.metric(
-        "Distribution Data Coverage",
-        f"{df['Dist'].notna().mean():.0%}",
-        help="Share of predictions in the current filter carrying a stored distribution family.",
-    )
 
 pred_df = get_prediction_history(
     history,
@@ -115,9 +109,11 @@ pred_df["_date"] = pd.to_datetime(pred_df["Date"], errors="coerce").dt.date
 if cutoff is not None:
     pred_df = pred_df.loc[pred_df["_date"] >= cutoff]
 
-st.header("Market-Level Diagnostics")
-
-st.subheader("Accuracy by League-Market")
+section(
+    "Accuracy",
+    hint="Accuracy by league-market. Posted sides only: a side the platform never posted was "
+    "never a bet. Each offer counts once per platform.",
+)
 market_rows = []
 for (league, market), grp in df.groupby(["League", "Market"]):
     if len(grp) < 5:
@@ -155,12 +151,26 @@ if not market_df.empty:
     market_df = market_df.drop(columns=["league", "market"])
     market_df = market_df.sort_values("BSS", ascending=True, na_position="last")
 
-    worst_cells = market_df.dropna(subset=["BSS"]).head(_START_HERE_COUNT)
-    if not worst_cells.empty:
-        st.caption("Start here — lowest Brier Skill Score in the current filter:")
-        tiles = st.columns(len(worst_cells))
-        for tile, (_, cell) in zip(tiles, worst_cells.iterrows(), strict=True):
-            tile.metric(f"{cell['League']} - {cell['Market']}", f"{cell['BSS']:+.3f} BSS")
+    # Coverage is a diagnostics fact (share of predictions carrying a stored distribution),
+    # not a filter — it lives in the page body, not the shared sidebar filter panel.
+    strip = [
+        Stat(
+            "Dist coverage",
+            f"{df['Dist'].notna().mean():.0%}",
+            title="Share of predictions in the current filter carrying a stored "
+            "distribution family.",
+        )
+    ]
+    strip += [
+        Stat(
+            f"{cell['League']} - {cell['Market']}",
+            f"{cell['BSS']:+.3f}",
+            title="Start here: lowest Brier Skill Score in the current filter.",
+            color=RED if cell["BSS"] < 0 else GREEN,
+        )
+        for _, cell in market_df.dropna(subset=["BSS"]).head(_START_HERE_COUNT).iterrows()
+    ]
+    stat_strip(strip)
 
     render_themed_grid(
         market_df,
@@ -170,13 +180,15 @@ if not market_df.empty:
         height=min(720, max(200, 40 + 32 * len(market_df))),
     )
     st.download_button(
-        "Export market table (CSV)",
+        ":material/download:",
         market_df.to_csv(index=False),
         "market_diagnostics.csv",
         "text/csv",
+        help="Export the market table (CSV)",
+        type="tertiary",
     )
 
-st.subheader("Prediction Bias by Market")
+section("Bias", hint="Prediction bias by market: predicted minus actual Over share.")
 if not market_df.empty:
     bias_df = market_df.copy()
     bias_df["abs_balance"] = bias_df["Balance"].abs()
@@ -185,9 +197,12 @@ if not market_df.empty:
     bias_df = bias_df.sort_values("Balance")
     st.plotly_chart(bias_bar(bias_df), width="stretch")
 
-st.subheader("Prediction Sharpness (Win Prob Distribution)")
+section("Sharpness", hint="Prediction sharpness: the spread of Win Prob per market.")
 selected_league = st.selectbox(
-    "League for sharpness view", ["All", *sorted(df["League"].unique())], key="sharp_league"
+    "League for sharpness view",
+    ["All", *sorted(df["League"].unique())],
+    key="sharp_league",
+    label_visibility="collapsed",
 )
 sharp_df = df if selected_league == "All" else df.loc[df["League"] == selected_league]
 
@@ -206,7 +221,10 @@ if not sharp_df.empty:
             f"{', '.join(low_sharp['Market'].tolist())}"
         )
 
-st.subheader("Accuracy by Model-Book Divergence")
+section(
+    "Divergence",
+    hint="Accuracy by model-book divergence: |projection - line| / line, in quintiles.",
+)
 if "Projection" in df.columns and "Line" in df.columns:
     ev_df = df.dropna(subset=["Projection", "Line"]).copy()
     ev_df["EV_Div"] = (ev_df["Projection"] - ev_df["Line"]).abs() / ev_df["Line"].clip(lower=0.1)
@@ -219,9 +237,7 @@ if "Projection" in df.columns and "Line" in df.columns:
     div_stats["Div_Bucket"] = div_stats["Div_Bucket"].astype(str)
     st.plotly_chart(ev_divergence_bar(div_stats), width="stretch")
 
-st.header("Forecast Quality (Proper Scoring Rules)")
-
-st.subheader("Reliability Diagram")
+section("Reliability", hint="Forecast quality by proper scoring rules: the reliability diagram.")
 cal_df = df.copy()
 bins = np.linspace(0.5, 1.0, 11)
 cal_df["bin"] = pd.cut(cal_df["Win Prob"], bins=bins)
@@ -236,14 +252,19 @@ cal_stats = (
 )
 st.plotly_chart(reliability_diagram(cal_stats), width="stretch")
 
-st.subheader("Brier Skill Score by League-Market")
+section("Skill", hint="Brier Skill Score by league-market.")
 if not market_df.empty and "BSS" in market_df.columns:
     bss_df = market_df.dropna(subset=["BSS"]).copy()
     bss_df["Label"] = bss_df["League"] + " - " + bss_df["Market"]
     bss_df = bss_df.sort_values("BSS", ascending=True)
     st.plotly_chart(bss_bar(bss_df), width="stretch")
 
-st.subheader("Brier Score Decomposition (Murphy 1973)")
+section(
+    "Murphy decomposition",
+    hint="Brier score decomposition (Murphy 1973): BS = Reliability - Resolution + "
+    "Uncertainty. Good models have low reliability (well-calibrated) and high resolution "
+    "(discriminative).",
+)
 decomp_rows = []
 for (league, market), grp in df.groupby(["League", "Market"]):
     if len(grp) < 20:
@@ -258,15 +279,14 @@ if decomp_rows:
     decomp_df["Label"] = decomp_df["League"] + " - " + decomp_df["Market"]
     decomp_df = decomp_df.sort_values("Brier")
     st.plotly_chart(murphy_decomp_bar(decomp_df), width="stretch")
-    st.caption(
-        "BS = Reliability - Resolution + Uncertainty. "
-        "Good models have low reliability (well-calibrated) and high resolution (discriminative)."
-    )
 
 if "Dist" in pred_df.columns and "Actual" in pred_df.columns:
     cov_df = pred_df.dropna(subset=["Dist", "Actual"])
     if len(cov_df) >= 20:
-        st.subheader("Prediction Interval Coverage")
+        section(
+            "Interval coverage",
+            hint="Prediction interval coverage: share of actuals inside each nominal interval.",
+        )
         coverage = compute_coverage(cov_df, levels=(0.5, 0.8, 0.9))
 
         cov_display = pd.DataFrame(

@@ -20,7 +20,13 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus import data
-from sportstradamus.dashboard.components.hero import desk_only_notice, page_hero
+from sportstradamus.dashboard.components.hero import (
+    Stat,
+    desk_only_notice,
+    page_hero,
+    section,
+    stat_strip,
+)
 from sportstradamus.dashboard.data import load_current_offers
 from sportstradamus.dashboard.legs import find_offer_idx, leg_cell_market
 from sportstradamus.helpers.config import apply_modifier_overrides
@@ -133,7 +139,7 @@ desk_only_notice()
 # Settled slips too: a quote is often reconciled after the slip has graded.
 slips = pd.concat([read_user_slips(), read_settled_slips()], ignore_index=True)
 source_options = ["Current slip"] + ([] if slips.empty else ["Locked slip"])
-source = st.radio("Slip source", source_options, horizontal=True)
+source = st.radio("Slip source", source_options, horizontal=True, label_visibility="collapsed")
 
 if source == "Current slip":
     raw_legs = list(st.session_state.get("slip_legs", []))
@@ -144,7 +150,7 @@ else:
     labels = {
         f"{row.headline} ({str(row.saved_at)[:10]})": row.slip_id for row in slips.itertuples()
     }
-    picked = st.selectbox("Locked slip", list(labels))
+    picked = st.selectbox("Locked slip", list(labels), label_visibility="collapsed")
     slip_row = slips.loc[slips["slip_id"] == labels[picked]].iloc[0]
     raw_legs = [dict(leg) for leg in slip_row["legs"]]
     platform = str(slip_row["platform"])
@@ -159,7 +165,8 @@ combos_platform, rakes = _effective_tables(platform)
 
 legs_input: list[Leg] = []
 leg_labels: list[str] = []
-st.caption("Leg | pair key (edit to match banned_combos convention) | bet | app multiplier")
+section("Legs", hint="Edit a pair key to match the banned_combos convention.")
+st.caption("Leg | pair key | bet | app multiplier")
 for i, leg in enumerate(raw_legs):
     c_label, c_key, c_bet, c_mult = st.columns([3, 3, 2, 2])
     label = leg_label(leg)
@@ -216,10 +223,15 @@ rake_note = (
     if rake is not None
     else f"rake[{len(legs_input)}] uncalibrated"
 )
-st.metric(
-    "Expected quote",
-    f"{expected:.3f}x",
-    help=f"product {product:.3f} x {rake_note} x known {known:.3f}",
+section("Quote", hint="The quote correlation.py would price, against the app's actual payout.")
+stat_strip(
+    [
+        Stat(
+            "Expected quote",
+            f"{expected:.3f}x",
+            title=f"product {product:.3f} x {rake_note} x known {known:.3f}",
+        )
+    ]
 )
 
 unknown_groups = {p.group_key() for p in pairs if p.value is None}

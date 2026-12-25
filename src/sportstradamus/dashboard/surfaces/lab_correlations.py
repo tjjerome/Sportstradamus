@@ -7,7 +7,14 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from sportstradamus.dashboard import theme
-from sportstradamus.dashboard.components.hero import desk_only_notice, page_hero
+from sportstradamus.dashboard.components.hero import (
+    Stat,
+    desk_only_notice,
+    empty_mark,
+    page_hero,
+    section,
+    stat_strip,
+)
 from sportstradamus.dashboard.components.lab_filters import render_lab_filters
 from sportstradamus.dashboard.data import (
     format_ts,
@@ -44,7 +51,8 @@ _PARLAY_SCALAR_COLS = (
 _SCATTER_MAX = 20_000
 _SCATTER_SEED = 17
 
-page_hero("CORRELATIONS")
+meta = load_resolve_meta()
+page_hero("CORRELATIONS", format_ts(meta["last_run"]) if meta.get("last_run") else None)
 desk_only_notice()
 
 
@@ -66,12 +74,8 @@ if parlays.empty:
 history = sport_filtered(history)
 parlays = sport_filtered(parlays)
 if parlays.empty:
-    st.info("No parlays match the current sport filter.")
+    empty_mark("No parlays match the current sport filter.")
     st.stop()
-
-meta = load_resolve_meta()
-if meta.get("last_run"):
-    st.caption(f"Data last resolved: {format_ts(meta['last_run'])}")
 
 filters = sidebar_filters(
     history if not history.empty else parlays, key_prefix="corr_", time_window_key="corr_time"
@@ -100,7 +104,7 @@ if not resolved.empty:
     resolved["Hit"] = (resolved["Misses"] == 0).astype(int)
 
 if resolved.empty:
-    st.info("No resolved parlays match the current filters.")
+    empty_mark("No resolved parlays match the current filters.")
     st.stop()
 
 has_indep = "Indep P" in resolved.columns and resolved["Indep P"].notna().any()
@@ -142,7 +146,7 @@ if len(above_line) > 0 and len(below_line) > 0:
             f"{unboosted_rate:.1%} unboosted — the copula may be over-adjusting.{driver_note}"
         )
 
-st.header("Stat-Pair Correlation Matrix")
+section("Pair matrix", hint="Stat-pair correlation matrix for one league.")
 # One matrix is per-league; reuse the sidebar's league selection instead of a second league
 # picker. With exactly one league in scope there's nothing to choose, so the selectbox only
 # appears when the sidebar leaves more than one league selected.
@@ -150,35 +154,48 @@ matrix_leagues = filters["leagues"] or sorted(parlays["League"].unique())
 if len(matrix_leagues) == 1:
     heatmap_league = matrix_leagues[0]
 else:
-    heatmap_league = st.selectbox("League", matrix_leagues, key="corr_heatmap_league")
+    heatmap_league = st.selectbox(
+        "League", matrix_leagues, key="corr_heatmap_league", label_visibility="collapsed"
+    )
 corr_summary = load_corr_market_summary(heatmap_league)
 
 if corr_summary.empty:
-    st.caption(f"No correlation matrices generated yet for {heatmap_league} — run `correlate`.")
+    empty_mark(f"No correlation matrices generated yet for {heatmap_league}: run correlate.")
 else:
-    scope = st.radio("Scope", ["same_team", "opposing"], horizontal=True, key="corr_heatmap_scope")
+    scope = st.radio(
+        "Scope",
+        ["same_team", "opposing"],
+        format_func={"same_team": "Same team", "opposing": "Opposing"}.get,
+        horizontal=True,
+        key="corr_heatmap_scope",
+        label_visibility="collapsed",
+    )
     # Empirical-vs-model rho overlay is the §6.4 follow-up — not built here.
     st.plotly_chart(corr_heatmap(corr_summary, heatmap_league, scope), width="stretch")
 
 st.download_button(
-    "Export parlays (CSV)",
+    ":material/download:",
     resolved.drop(columns=["Corr Pairs", "Boost Pairs", "Leg Probs"], errors="ignore").to_csv(
         index=False
     ),
     "parlays_filtered.csv",
     "text/csv",
+    help="Export the filtered parlays (CSV)",
+    type="tertiary",
 )
 
-st.header("Correlation Value-Add")
+value_add_hint = "Independent vs correlation-adjusted joint probability, one point a parlay."
+if len(scatter_df) > _SCATTER_MAX:
+    value_add_hint += (
+        f" Scatter shows a random {_SCATTER_MAX:,} of {len(scatter_df):,} resolved parlays; "
+        "the metrics below use all of them."
+    )
+section("Value-add", hint=value_add_hint)
 
 if has_indep and has_corr:
     plot_df = scatter_df
     if len(scatter_df) > _SCATTER_MAX:
         plot_df = scatter_df.sample(n=_SCATTER_MAX, random_state=_SCATTER_SEED)
-        st.caption(
-            f"Scatter shows a random {_SCATTER_MAX:,} of {len(scatter_df):,} resolved parlays; "
-            "the metrics below use all of them."
-        )
     fig_scatter = px.scatter(
         plot_df,
         x="p_indep",
@@ -190,7 +207,6 @@ if has_indep and has_corr:
             "p_indep": "Independent joint probability",
             "p_corr": "Correlation-adjusted probability",
         },
-        title="Correlation Value-Add: independent vs correlation-adjusted joint probability",
     )
     lim = float(scatter_df[["p_indep", "p_corr"]].to_numpy().max())
     fig_scatter.add_trace(
@@ -205,20 +221,24 @@ if has_indep and has_corr:
     fig_scatter.update_layout(height=500)
     st.plotly_chart(fig_scatter, width="stretch")
 
-    col1, col2, col3 = st.columns(3)
-    col1.metric("Correlation-boosted parlays", f"{len(above_line):,}")
-    col2.metric(
-        "Hit rate (boosted)", f"{above_line['Hit'].mean():.1%}" if len(above_line) > 0 else "N/A"
-    )
-    col3.metric(
-        "Hit rate (not boosted)",
-        f"{below_line['Hit'].mean():.1%}" if len(below_line) > 0 else "N/A",
+    stat_strip(
+        [
+            Stat("Boosted", f"{len(above_line):,}", title="Correlation-boosted parlays"),
+            Stat(
+                "Hit · boosted",
+                f"{above_line['Hit'].mean():.1%}" if len(above_line) > 0 else "—",
+            ),
+            Stat(
+                "Hit · not boosted",
+                f"{below_line['Hit'].mean():.1%}" if len(below_line) > 0 else "—",
+            ),
+        ]
     )
 
 elif has_corr:
-    st.info("Independent-probability data isn't available for these parlays yet.")
+    empty_mark("Independent-probability data isn't available for these parlays yet.")
 
-st.subheader("Correlation Boost vs Hit Rate")
+section("Boost vs hit", hint="Hit rate by correlation boost quintile; bar labels count parlays.")
 if "Boost" in resolved.columns:
     boost_df = resolved.copy()
     boost_df["Boost_Bucket"] = pd.qcut(boost_df["Boost"], q=5, duplicates="drop")
@@ -243,11 +263,11 @@ if "Boost" in resolved.columns:
     fig_boost.update_layout(height=400)
     st.plotly_chart(fig_boost, width="stretch")
 
-st.header("Hit Rate by Parlay Size")
+section("Parlay size", hint="Hit rate by parlay size, per platform.")
 
 for platform in sorted(resolved["Platform"].unique()):
     plat_df = resolved.loc[resolved["Platform"] == platform]
-    st.subheader(f"{platform}")
+    st.markdown(f"**{platform}**")
 
     size_data = []
     for size in sorted(plat_df["Bet Size"].unique()):
@@ -293,7 +313,7 @@ for platform in sorted(resolved["Platform"].unique()):
         st.plotly_chart(fig_miss, width="stretch")
 
 if "p_corr" in resolved.columns and resolved["p_corr"].notna().any():
-    st.header("Parlay Calibration Curve")
+    section("Calibration", hint="Parlay calibration: predicted correlated probability vs hit rate.")
     cal_df = resolved.dropna(subset=["p_corr"]).copy()
     bins = np.linspace(0, cal_df["p_corr"].quantile(0.95), 11)
     cal_df["p_bin"] = pd.cut(cal_df["p_corr"], bins=bins)

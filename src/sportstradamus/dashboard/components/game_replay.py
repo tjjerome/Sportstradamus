@@ -2,6 +2,7 @@
 
 import streamlit as st
 
+from sportstradamus.dashboard.components.hero import empty_mark, section
 from sportstradamus.dashboard.data import load_game_replay, sport_filtered
 from sportstradamus.game_lines import WINDOW_LABELS
 
@@ -11,7 +12,11 @@ _CELL = ["League", "Game Window", "Game Market", "Pillar"]
 
 def render_game_replay() -> None:
     """Pair each pillar's shared Brier score with its separately priced weekly wagers."""
-    st.header("Game line replay")
+    section(
+        "Game line replay",
+        hint="Each pillar's shared Brier score on game lines beside its separately priced "
+        "weekly wagers.",
+    )
     scores = sport_filtered(load_game_replay())
     if not scores.empty:
         scores = scores.loc[
@@ -21,7 +26,7 @@ def render_game_replay() -> None:
             & scores["Game Market"].ne("all")
         ]
     if scores.empty:
-        st.caption("No game lines to replay for this selection yet.")
+        empty_mark("No game lines to replay for this selection yet.")
         return
 
     periods = [period for period in _PERIODS if period in scores["Horizon"].values]

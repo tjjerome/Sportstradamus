@@ -299,10 +299,11 @@ def test_render_gate_matrix_keeps_rail_in_row_data_as_hidden_column():
     assert "rail" in displayed_df.columns, "rail dropped from the frame AgGrid renders"
     assert kwargs.get("rail_col") == "rail"
     assert "rail" in kwargs.get("hidden_cols", ()), "rail must be hidden, not absent"
-    assert set(GATE_COLS) == set(kwargs.get("glyph_cols", ()))
-    for col in GATE_COLS:
+    gates = [f"G{n}" for n in range(1, len(GATE_COLS) + 1)]
+    assert gates == list(kwargs.get("glyph_cols", ()))
+    for col in gates:
         assert set(displayed_df[col].unique()) <= {"●", "○"}, f"{col} not glyph-mapped"
-    assert "brier_skill_score" in kwargs.get("decimal_cols", ()), (
+    assert "BSS" in kwargs.get("decimal_cols", ()), (
         "Brier Skill Score must render at 3 dp (R5.e), not as a long float"
     )
 

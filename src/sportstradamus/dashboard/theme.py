@@ -251,6 +251,11 @@ _APP_CSS_TEMPLATE = """
 .stat-strip .stat-note{font-family:'IBM Plex Mono',monospace;font-size:11.5px}
 .empty-mark{text-align:center;padding:16px 0;opacity:.8;cursor:help}
 .empty-mark svg{display:inline-block}
+/* Reading: a faint seal whose hover carries a chart's reading (what a caption used to spell
+   out), with any legend glyphs beside it, each naming itself on hover. */
+.reading{display:flex;align-items:center;gap:10px;margin:0 0 4px;font-size:13px;color:#8A91A0;cursor:help}
+.reading .reading-seal{color:#C9A227;opacity:.65}
+.reading span[title]{cursor:help}
 /* Tonight prophecy cards (mockup p8-tonight.html .card): matchup-first in sober Plex,
    the oracle voice demoted to a gold Cormorant subline (DESIGN §1 broadcast-fact +
    mystic-chrome split). Two-stop nebula wash over the surface so stars glow through

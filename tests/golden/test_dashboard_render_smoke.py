@@ -142,6 +142,16 @@ def _hero_kicker(at: AppTest) -> str:
     return html.unescape(match.group(1))
 
 
+def _stat_cells(at: AppTest) -> dict[str, str]:
+    """Every ``hero.stat_strip`` cell on the page, label to value."""
+    pattern = r'stat-label">([^<]*)</div><div class="stat-value"[^>]*>([^<]*)<'
+    return {
+        html.unescape(label): html.unescape(value)
+        for m in at.markdown
+        for label, value in re.findall(pattern, m.value)
+    }
+
+
 def test_app_boots_and_tonight_renders(monkeypatch, tmp_path):
     """Bare ``.run()`` with no navigation lands on Tonight (``app.py``'s default page).
 
@@ -387,9 +397,8 @@ def test_lab_diagnostics_renders_market_table_and_start_here_strip(monkeypatch, 
     at.run()
     assert not at.exception
     assert _hero_kicker(at) == "DIAGNOSTICS"
-    assert any("Start here" in c.value for c in at.caption)
-    assert any("Posted sides only" in c.value for c in at.caption)
-    tile_labels = {m.label for m in at.metric}
+    assert any("Posted sides only" in m.value for m in at.markdown)
+    tile_labels = set(_stat_cells(at))
     assert {"NBA - PTS", "NBA - AST"} <= tile_labels
     assert "NBA - REB" not in tile_labels
 
@@ -496,9 +505,9 @@ def test_lab_training_renders_gate_matrix_and_glance_strip(monkeypatch, tmp_path
     at.run()
     assert not at.exception
     assert _hero_kicker(at) == "TRAINING"
-    tile_labels = {m.label: m.value for m in at.metric}
+    tile_labels = _stat_cells(at)
     assert tile_labels.get("Cells trained") == "2"
-    assert tile_labels.get("Shipping (all gates)") == "1"
+    assert tile_labels.get("Shipping") == "1"
     assert tile_labels.get("One gate short") == "1"
 
 
@@ -585,7 +594,7 @@ def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):
     at._page_hash = calc_hash("lab-modifiers")  # see module docstring
     at.run()
 
-    expected = float(at.metric[0].value.rstrip("x"))
+    expected = float(_stat_cells(at)["Expected quote"].rstrip("x"))
     at.number_input(key="mod_actual_rail").set_value(round(expected * 0.9, 2)).run()
     next(b for b in at.button if b.label == "Save corrected modifiers").click().run()
     assert not at.exception
@@ -743,7 +752,7 @@ def test_lab_modifiers_pairwise_isolation_updates_stale_pair(monkeypatch, tmp_pa
     at._page_hash = calc_hash("lab-modifiers")  # see module docstring
     at.run()
 
-    expected = float(at.metric[0].value.rstrip("x"))
+    expected = float(_stat_cells(at)["Expected quote"].rstrip("x"))
     at.number_input(key="mod_actual_rail").set_value(round(expected * 0.9, 2)).run()
     next(b for b in at.button if b.label == "Save corrected modifiers").click().run()
     next(b for b in at.button if b.label == "Confirm save").click().run()

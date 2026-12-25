@@ -52,6 +52,23 @@ def empty_mark(title: str) -> None:
     )
 
 
+def reading(text: str, marks: str = "") -> None:
+    """A faint seal whose hover carries ``text``, a chart's reading, in place of a caption.
+
+    ``marks`` is legend glyph HTML set beside the seal, each glyph titled with what it means.
+    """
+    st.markdown(
+        f'<div class="reading" title="{html.escape(text, quote=True)}">'
+        f'<span class="reading-seal">◈</span>{marks}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def legend_mark(glyph: str, color: str, name: str) -> str:
+    """One legend glyph for :func:`reading`, in ``color``, naming itself on hover."""
+    return f'<span style="color:{color}" title="{html.escape(name, quote=True)}">{glyph}</span>'
+
+
 @dataclass(frozen=True)
 class Stat:
     """One cell of a :func:`stat_strip`.

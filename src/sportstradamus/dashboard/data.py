@@ -928,7 +928,7 @@ def load_resolved_history_or_stop() -> pd.DataFrame:
         st.stop()
     meta = load_resolve_meta()
     if meta.get("last_run"):
-        st.caption(f"Data last resolved: {format_ts(meta['last_run'])}")
+        st.caption(format_ts(meta["last_run"]))
     return history
 
 

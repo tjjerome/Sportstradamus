@@ -9,8 +9,10 @@ Last, the evidence floor on training's model/book blend-weight fit.
 
 from __future__ import annotations
 
+import html
 import importlib
 import logging
+import re
 import tomllib
 from pathlib import Path
 
@@ -331,7 +333,11 @@ def test_each_pillar_wears_a_categorical_chart_colour_that_is_not_win_loss_or_go
 def test_four_tabs_each_name_the_window_and_the_rows_they_read(monkeypatch, tmp_path):
     at = _section(monkeypatch, tmp_path, _scores(), _bins())
     assert [tab.label for tab in at.tabs] == _TABS
-    captions = [tab.caption[0].value for tab in at.tabs]
+    # Each tab's reading rides the hover title of its seal.
+    captions = [
+        html.unescape(re.search(r'title="([^"]*)"', tab.markdown[0].value).group(1))
+        for tab in at.tabs
+    ]
     assert all(_WINDOW in caption for caption in captions)
     assert "rows it priced" in captions[0]
     assert "rows it priced" in captions[1]

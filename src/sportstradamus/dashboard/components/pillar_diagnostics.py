@@ -14,6 +14,7 @@ from plotly.subplots import make_subplots
 from sportstradamus.blend.live_fit import FIT_WINDOW_DAYS
 from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.columns import market_titles
+from sportstradamus.dashboard.components.hero import empty_mark, reading, section
 from sportstradamus.dashboard.data import load_pillar_calibration, load_pillar_scores
 
 _WINDOW = f"EV fit's last {FIT_WINDOW_DAYS} days of settled posted offers"
@@ -44,16 +45,20 @@ def render_pillar_diagnostics() -> None:
     price, on the rows it priced and on the rows every pillar priced; Calibration shows its
     binned chances beside their hit rates, and its bias; Mean error its mean's error per market.
     """
-    st.header("Pillars")
+    section(
+        "Pillars",
+        hint="Each pillar's price read against the app's: the books' consensus, the model, the "
+        "game simulation and the EV fit (the board's Win %).",
+    )
     scores = load_pillar_scores()
     if scores.empty:
-        st.caption("No pillar scores yet: reflect has not written them.")
+        empty_mark("No pillar scores yet: reflect has not written them.")
         return
     sport = st.session_state.get("sport", "All")
     league = "all" if sport == "All" else sport
     scores = scores.loc[scores["league"] == league]
     if scores.empty:
-        st.caption(f"No pillar scores for {sport}: none of its offers is in the {_WINDOW}.")
+        empty_mark(f"No pillar scores for {sport}: none of its offers is in the {_WINDOW}.")
         return
     scope = "Every league" if league == "all" else league
     priced = scores.loc[scores["rows"] == "priced"]
@@ -64,14 +69,14 @@ def render_pillar_diagnostics() -> None:
         ["Against the app", "Calibration", "Head-to-head", "Mean error"]
     )
     with against:
-        st.caption(
+        reading(
             f"{scope}: each pillar on the rows it priced in the {_WINDOW}. A dot is the app's "
             "Brier score or log loss less the pillar's, so right of zero beats the app's price; "
             "its bar is the 95% range over resampled game dates."
         )
         st.plotly_chart(_dots(priced, _GAINS, "App"), key="pillars_against")
     with calibration:
-        st.caption(
+        reading(
             f"{scope}: each pillar's chances on the rows it priced in the {_WINDOW}, in tenths, "
             "beside how often those sides hit; on the diagonal a chance is its hit rate. Below, "
             "its bias, its mean chance less its hit rate: right of zero reads high."
@@ -83,19 +88,19 @@ def render_pillar_diagnostics() -> None:
         )
     with head_to_head:
         if common.empty:
-            st.caption(
+            empty_mark(
                 f"{scope}: no offer in the {_WINDOW} was priced by all four pillars, so there is "
                 "no head-to-head yet."
             )
         else:
-            st.caption(
+            reading(
                 f"{scope}: the gains on the {common['n_legs'].max():,} legs every pillar priced "
                 f"in the {_WINDOW}, so all four are read on one population. Right of zero beats "
                 "the app's price."
             )
             st.plotly_chart(_dots(common, _GAINS, "App"), key="pillars_head_to_head")
     with mean_error:
-        st.caption(
+        reading(
             f"{scope}: each pillar's mean of the stat on the rows it priced in the {_WINDOW}, "
             "by market. Left, its mean less the result with the 95% range: right of zero runs "
             "high. Right, its mean absolute error beside the line's (gray) on the same rows."

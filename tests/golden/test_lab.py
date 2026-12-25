@@ -425,4 +425,4 @@ def test_lab_shows_each_weight_beside_its_standard_error_and_the_whole_record(
     ]
     assert weights.loc[0, ["Level", "Books", "Books SE"]].tolist() == ["game", 0.31, 0.05]
     assert weights.loc[0, ["Simulation", "Simulation SE"]].tolist() == [0.12, 0.04]
-    assert record[["play", "n"]].values.tolist() == [["model_edge", 900], ["ev_pick", 269]]
+    assert record[["Play", "Legs"]].values.tolist() == [["model_edge", 900], ["ev_pick", 269]]
