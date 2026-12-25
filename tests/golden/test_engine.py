@@ -60,7 +60,7 @@ def test_enrich_legs_joins_offer_context():
         [
             {"Player": "Jokic", "Bet": "Over", "Line": 9.5, "Market": "AST", "Position": "C1"},
             {"Player": "Jokic", "Bet": "Over", "Line": 12.5, "Market": "REB", "Position": "C1"},
-            {**guarded, "Position": "G1", "Win Prob": 0.62},
+            {**guarded, "Position": "G1", "Win Prob": 0.70, "Fit Prob": 0.62},
         ]
     ).assign(Game="DEN/MIA", Team="DEN")
     index = offer_index(offers)
@@ -73,14 +73,14 @@ def test_enrich_legs_joins_offer_context():
     (guarded,) = enrich_legs(
         [{"player": "Guarded Guy", "bet": "Under", "line": 2.5, "market": "Turnovers"}], index
     )
-    assert guarded.negative is True and guarded.win_prob == 0.62
+    assert guarded.negative is True and guarded.fit_prob == 0.62
     assert guarded.category == "mistakes"
     (ghost,) = enrich_legs(
         [{"player": "Ghost", "bet": "Under", "line": 3.5, "market": "Points"}], index
     )
     assert ghost.market == "Points" and ghost.game is None and ghost.team is None
     assert ghost.category == "scoring"
-    assert ghost.negative is False and ghost.win_prob is None
+    assert ghost.negative is False and ghost.fit_prob is None
 
 
 def test_enrich_legs_reads_the_slug_when_the_offer_join_misses():
@@ -142,7 +142,7 @@ def _engine_legs(*specs: tuple) -> list[Leg]:
                 position=pos,
                 category=c,
                 negative=extra[0] if extra else False,
-                win_prob=extra[1] if len(extra) > 1 else None,
+                fit_prob=extra[1] if len(extra) > 1 else None,
             )
         )
     return out

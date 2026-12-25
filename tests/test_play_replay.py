@@ -34,7 +34,7 @@ _ENTRY = {
     "Platform": "Underdog",
     "Bet Size": 2,
     "Boost": 3.5,
-    "Model EV": 2.1,
+    "EV": 2.1,
     "Legs Resolved": 2.0,
     "Misses": 0.0,
 }

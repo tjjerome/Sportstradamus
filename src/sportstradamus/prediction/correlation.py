@@ -763,7 +763,7 @@ def find_correlation(
             "Bet Size",
             "Corr Pairs",
             "Boost Pairs",
-            "Indep P",
+            "Fit Indep P",
             "Indep PB",
         ]
     )

@@ -238,7 +238,7 @@ def test_an_entry_holds_a_line_beside_a_player_of_each_team_at_zero_correlation(
                 assert rho == 0.0
         # No model scores a line, so the entry's claim reads its line at the fitted chance.
         claimed = [leg["win_prob"] if leg["level"] == "player" else leg["fit_prob"] for leg in legs]
-        assert entry["Indep P"] == pytest.approx(np.prod(claimed) * entry["Boost"])
+        assert entry["P"] == pytest.approx(np.prod(claimed) * entry["Boost"])
     assert parlay_df[["EV", "Model EV", "Market EV"]].notna().all().all()
 
 

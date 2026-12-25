@@ -92,7 +92,7 @@ ENTRY_RECORD_COLS: list[str] = [
     "dates",
     "first_date",
     "last_date",
-    "model_ev",
+    "ev",
     "payout",
     "hit_rate",
     "breakeven_rate",
@@ -333,13 +333,14 @@ def entry_record(entries: pd.DataFrame, rng: np.random.Generator) -> pd.DataFram
 
     Args:
         entries: The parlay history's scalar columns (``Date``, ``League``, ``Platform``,
-            ``Bet Size``, ``Boost``, ``Model EV``, ``Legs Resolved``, ``Misses``), cut to the
+            ``Bet Size``, ``Boost``, ``EV``, ``Legs Resolved``, ``Misses``), cut to the
             window to score.
         rng: Seeded generator behind the date-resampled bounds.
 
     Returns:
         ``ENTRY_RECORD_COLS``: :func:`play_record`'s columns for entries in place of legs,
-        with ``model_ev`` (the mean value the engine claimed for a unit staked) and
+        with ``ev`` (the mean fitted value of a unit staked, over the entries that carry one:
+        none before 2026-11-27 does) and
         ``payout`` (the mean an all-hit entry pays).
     """
     graded = entries[entries["Legs Resolved"] == entries["Bet Size"]]
@@ -350,7 +351,7 @@ def entry_record(entries: pd.DataFrame, rng: np.random.Generator) -> pd.DataFram
             "league": league,
             "platform": platform,
             "size": size,
-            "model_ev": part["Model EV"].mean(),
+            "ev": part["EV"].mean(),
             "payout": part["Boost"].mean(),
             **_unit_bets_scored(part, rng),
         }

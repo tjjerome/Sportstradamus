@@ -206,7 +206,7 @@ def test_a_row_carries_these_columns() -> None:
         "Bet Size",
         "Corr Pairs",
         "Boost Pairs",
-        "Indep P",
+        "Fit Indep P",
         "Indep PB",
     ]
 
@@ -238,6 +238,7 @@ def test_beam_search_keeps_each_sizes_best_entries_by_fitted_value() -> None:
         assert row["Model EV"] == pytest.approx(payout * claim[legs].prod(), rel=1e-4)
         assert row["Market EV"] == pytest.approx(payout * book[legs].prod(), rel=1e-4)
         assert row["P"] == pytest.approx(payout * claim[legs].prod())
+        assert row["Fit Indep P"] == pytest.approx(payout * fit[legs].prod())
         assert row["PB"] == pytest.approx(payout * book[legs].prod())
         assert [leg_label(leg) for leg in row["legs"]] == [f"P{i} Over 1.5 Market{i}" for i in legs]
     assert res[0]["EV"] == pytest.approx(10.0 * 0.80 * 0.82 * 0.84 * 0.86, rel=1e-4)

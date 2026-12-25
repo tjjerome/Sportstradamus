@@ -40,9 +40,8 @@ _PARLAY_SCALAR_COLS = (
     "Platform",
     "Legs Resolved",
     "Misses",
-    "Model EV",
-    "Indep P",
-    "P",
+    "EV",
+    "Fit Indep P",
     "Boost",
     "Bet Size",
 )
@@ -107,18 +106,16 @@ if resolved.empty:
     empty_mark("No resolved parlays match the current filters.")
     st.stop()
 
-has_indep = "Indep P" in resolved.columns and resolved["Indep P"].notna().any()
-has_corr = "Model EV" in resolved.columns and resolved["Model EV"].notna().any()
-# P, Indep P and Model EV are payout-scaled EVs — the payout is the Boost column for the
-# non-legacy parlays the resolved history holds — so dividing by Boost recovers the true joint
-# probabilities the charts want. p_indep prices the parlay as if its legs were independent
-# (prod of per-leg win probs); p_corr is the copula-adjusted joint probability. The old charts
-# read "correlated probability" off P, but P is the independence prescreen and equals Indep P
-# exactly (verified in-data: corr 1.0), so every value-add point sat on the y=x line.
+has_indep = resolved["Fit Indep P"].notna().any()
+has_corr = resolved["EV"].notna().any()
+# EV and Fit Indep P are payout-scaled values at the legs' fitted chances, so dividing by Boost,
+# the payout, recovers the joint probabilities the charts want: p_corr is the copula-adjusted
+# one, p_indep prices the parlay as if its legs were independent. Parlays stored before either
+# column existed read blank and leave the charts that need it.
 if has_corr:
-    resolved["p_corr"] = resolved["Model EV"] / resolved["Boost"]
+    resolved["p_corr"] = resolved["EV"] / resolved["Boost"]
 if has_indep:
-    resolved["p_indep"] = resolved["Indep P"] / resolved["Boost"]
+    resolved["p_indep"] = resolved["Fit Indep P"] / resolved["Boost"]
 
 # Hoisted so the diagnostic callout below and "Correlation Value-Add" further
 # down share one boosted/not-boosted split instead of computing it twice.

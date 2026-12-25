@@ -190,11 +190,11 @@ def _mean_rho(legs: Sequence[Leg], ctx: GameCtx) -> float:
 
 
 def _player_stats(legs: Sequence[Leg]) -> dict[str, tuple[int, float]]:
-    """Per player: (leg count, conviction = max win prob over their legs, None→0)."""
+    """Per player: (leg count, conviction = max fitted chance over their legs, None→0)."""
     counts = Counter(leg.player for leg in legs)
     conviction: dict[str, float] = defaultdict(float)
     for leg in legs:
-        conviction[leg.player] = max(conviction[leg.player], leg.win_prob or 0.0)
+        conviction[leg.player] = max(conviction[leg.player], leg.fit_prob or 0.0)
     return {p: (counts[p], conviction[p]) for p in counts}
 
 

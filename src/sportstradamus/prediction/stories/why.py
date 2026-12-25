@@ -7,8 +7,8 @@ rotates the variant by an md5 of the row key — repeat users see varied phrasin
 that never changes for the same row and date. The narrator knows sports and the
 future and no arithmetic: a fact picks a branch and never prints as a figure.
 ``Avg 5`` / ``Avg H2H`` are stored as average-minus-line deviations; the edge
-clause prefers explicit ``Win Prob`` vs ``Market Prob`` and falls back to the
-model/book EV multiples (``Model EV`` / ``Market EV``, payout x where > 1.0 is
+clause prefers explicit ``Fit Prob`` vs ``Market Prob`` and falls back to the
+fitted/book EV multiples (``EV`` / ``Market EV``, payout x where > 1.0 is
 +EV); the foresight clause reads the simulation's chance (``Sim Prob``) and the
 game script that most lifts the bet (``Script``, ``simulation.scripts``); the MLB
 lineup clauses read the columns ``stories.lineup`` attaches. Both texts are held
@@ -34,12 +34,11 @@ from sportstradamus.prediction.stories.lineup import batting_slot
 if TYPE_CHECKING:
     from sportstradamus.simulation.scripts import ScriptRead
 
-# Implied-probability gap (model vs book hit prob) below which the two sides
+# Win-chance gap (fitted vs book) below which the two sides
 # effectively agree and the edge clause is dropped.
 _EDGE_CLAUSE_FLOOR: float = 0.02
 
-# Model-vs-book EV-multiple gap below which the two prices agree (or the book
-# EV is just the model EV with no consensus book) and the price clause is
+# Fitted-vs-book EV-multiple gap below which the two prices agree and the gap clause is
 # dropped. The columns are payout multiples; >1.0 is +EV.
 _EV_GAP_FLOOR: float = 0.03
 
@@ -105,8 +104,8 @@ def attach_offer_why(offers: pd.DataFrame) -> pd.DataFrame:
     is foreseen, the third how the books price it. Each clause is guarded on its source
     column being present and non-null, so rows missing a feature simply contribute
     fewer clauses; a row with no usable columns gets ``""``. Built only from columns
-    already on the frame (``Avg 5``, ``Avg H2H``, ``Line``, ``DVPOA``, ``Win Prob`` /
-    ``Market Prob`` / ``Model EV`` / ``Market EV``, ``Sim Prob``, ``Script`` /
+    already on the frame (``Avg 5``, ``Avg H2H``, ``Line``, ``DVPOA``, ``Fit Prob`` /
+    ``Market Prob`` / ``EV`` / ``Market EV``, ``Sim Prob``, ``Script`` /
     ``Script Team``, ``Bet``, ``Position`` / ``Bats`` / ``Opp Hand`` / ``Lineup``) and
     never longer than ``_WHY_MAX_WORDS``. The frame is mutated in place and returned.
     """
@@ -265,21 +264,21 @@ def _foresight_clause(row: pd.Series) -> _Clause | None:
 def _edge_clause(row: pd.Series) -> _Clause | None:
     """Which of the two, the fitted chance or the book's, likes the bet's side more.
 
-    Prefers explicit hit probabilities (``Win Prob`` vs ``Market Prob``) when the
-    book column is present, else the EV multiples (``Model EV`` / ``Market EV``,
+    Prefers explicit hit probabilities (``Fit Prob`` vs ``Market Prob``) when the
+    book column is present, else the EV multiples (``EV`` / ``Market EV``,
     payout x where > 1.0 is +EV); when no consensus book exists those two are
     equal and the clause says only whether the price pays.
     """
-    model_p, book_p = _num(row, "Win Prob"), _num(row, "Market Prob")
-    if book_p is not None and model_p is not None:
-        gap = model_p - book_p
+    fit_p, book_p = _num(row, "Fit Prob"), _num(row, "Market Prob")
+    if book_p is not None and fit_p is not None:
+        gap = fit_p - book_p
         return None if abs(gap) < _EDGE_CLAUSE_FLOOR else _gap_clause(row, gap)
-    model_ev, book_ev = _num(row, "Model EV"), _num(row, "Market EV")
-    if model_ev is None:
+    fit_ev, book_ev = _num(row, "EV"), _num(row, "Market EV")
+    if fit_ev is None:
         return None
-    if book_ev is None or abs(model_ev - book_ev) < _EV_GAP_FLOOR:
-        return _Clause(_EDGE, _why_variant(row, "ev", "solo")) if model_ev >= 1.0 else None
-    return _gap_clause(row, model_ev - book_ev)
+    if book_ev is None or abs(fit_ev - book_ev) < _EV_GAP_FLOOR:
+        return _Clause(_EDGE, _why_variant(row, "ev", "solo")) if fit_ev >= 1.0 else None
+    return _gap_clause(row, fit_ev - book_ev)
 
 
 def _gap_clause(row: pd.Series, gap: float) -> _Clause:

@@ -78,7 +78,7 @@ def worst_driver_pair(resolved: pd.DataFrame) -> tuple[str, str, int] | None:
     """Most frequent market pair among boosted-but-missed parlays.
 
     "Boosted" = correlated probability exceeded the independent probability
-    (``P > Indep P``, the same split the value-add scatter uses); "missed" =
+    (``p_corr > p_indep``, the value-add scatter's split); "missed" =
     ``Hit == 0``. Reconstructs pair identity from ``legs`` (list[dict] with a
     ``market`` field, in ``bet_id`` order) since ``Boost Pairs``/``Corr Pairs``
     are bare tuples over ``itertools.combinations(legs, 2)`` order — the same
@@ -93,7 +93,7 @@ def worst_driver_pair(resolved: pd.DataFrame) -> tuple[str, str, int] | None:
     if "legs" not in resolved.columns:
         return None
 
-    boosted_miss = resolved.loc[(resolved["Hit"] == 0) & (resolved["P"] > resolved["Indep P"])]
+    boosted_miss = resolved.loc[(resolved["Hit"] == 0) & (resolved["p_corr"] > resolved["p_indep"])]
     if boosted_miss.empty:
         return None
 

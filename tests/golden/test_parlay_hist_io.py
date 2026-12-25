@@ -78,6 +78,18 @@ def test_full_write_partitions_by_date_and_round_trips(tmp_path, monkeypatch):
     assert back.loc[back["Date"] == "2026-08-01", "Game"].iloc[0] == "BOS/NYY"
 
 
+def test_a_projected_read_is_blank_where_a_day_file_predates_the_column(tmp_path, monkeypatch):
+    _patch_paths(tmp_path, monkeypatch)
+    old = _parlays([("BOS/NYY", "2026-08-01", 1.10, 1.00, 3.0)])
+    new = _parlays([("LAD/SD", "2026-08-02", 1.20, 1.05, 2.0)]).assign(EV=0.95)
+    io.upsert_parlay_hist(old, dedup_subset=["Model EV"])
+    io.upsert_parlay_hist(new, dedup_subset=["Model EV"])
+
+    back = io.read_parlay_hist(columns=["Date", "EV"]).set_index("Date")["EV"]
+    assert back["2026-08-02"] == 0.95
+    assert pd.isna(back["2026-08-01"])
+
+
 def test_upsert_merges_day_and_new_row_wins_dedup_collision(tmp_path, monkeypatch):
     _patch_paths(tmp_path, monkeypatch)
     io.write_parlay_hist(

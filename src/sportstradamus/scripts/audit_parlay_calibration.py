@@ -3,7 +3,7 @@
 Reads the parlay history (``data/runtime/parlay_hist/``, written by ``prophecize``
 and resolved by ``reflect``), filters to the last ``--days`` (default 90) of resolved
 parlays, recovers each parlay's predicted joint probability from
-``Model EV`` and the stored payout (``Boost``), buckets by predicted
+``EV`` and the stored payout (``Boost``), buckets by predicted
 probability deciles, and computes the empirical hit rate per decile from
 the resolved ``Legs Resolved`` / ``Misses`` columns.
 
@@ -60,25 +60,25 @@ def _recovered_payout(row: pd.Series) -> float:
 def _recover_joint_prob(row: pd.Series) -> float:
     """Recover the copula-based predicted joint probability.
 
-    ``beam_search_parlays`` stores ``Model EV = payout * mvn.cdf(...)`` and the
-    payout itself as ``Boost``, so ``joint_prob = Model EV / Boost``.
+    ``beam_search_parlays`` stores ``EV = payout * mvn.cdf(...)`` at the fitted chances
+    and the payout itself as ``Boost``, so ``joint_prob = EV / Boost``.
     """
     payout = _recovered_payout(row)
-    model_ev = row.get("Model EV")
-    if pd.isna(payout) or payout == 0 or pd.isna(model_ev):
+    ev = row["EV"]
+    if pd.isna(payout) or payout == 0 or pd.isna(ev):
         return float("nan")
-    return float(model_ev) / payout
+    return float(ev) / payout
 
 
 def _recover_indep_joint_prob(row: pd.Series) -> float:
     """Recover the independence-assumption joint probability.
 
-    ``Indep P = prod(p_model_legs) * payout`` is also stored on each row.
+    ``Fit Indep P = prod(p_fit_legs) * payout`` is also stored on each row.
     Comparing this against the copula-based ``Joint P`` shows whether the
     correlation modeling is improving or hurting calibration.
     """
     payout = _recovered_payout(row)
-    indep_p = row.get("Indep P")
+    indep_p = row.get("Fit Indep P")
     if pd.isna(payout) or payout == 0 or pd.isna(indep_p):
         return float("nan")
     return float(indep_p) / payout
@@ -111,7 +111,7 @@ def _load_resolved_parlays(window_start: date) -> pd.DataFrame:
         "Platform",
         "Bet Size",
         "Boost",
-        "Model EV",
+        "EV",
         "Legs Resolved",
         "Misses",
     }
@@ -125,7 +125,7 @@ def _load_resolved_parlays(window_start: date) -> pd.DataFrame:
     df = df.loc[df["Legs Resolved"].notna() & df["Misses"].notna()]
     df["Joint P"] = df.apply(_recover_joint_prob, axis=1)
     df = df.loc[df["Joint P"].between(0.0, 1.0, inclusive="both")]
-    if "Indep P" in df.columns:
+    if "Fit Indep P" in df.columns:
         df["Indep Joint P"] = df.apply(_recover_indep_joint_prob, axis=1)
     else:
         df["Indep Joint P"] = float("nan")

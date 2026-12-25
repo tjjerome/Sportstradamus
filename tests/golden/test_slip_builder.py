@@ -6,8 +6,8 @@ or a saved slip's stored legs on the board again under the league's own market n
 ``slip_shrinkage`` reads a leg's model cell. ``rail_lines`` reads a priced slip's EV before
 its payout check, and ``slip_headline`` is a pure function of the canonical leg set. AppTests
 render each component alone in a minimal script: the mobile dock refuses a pair the app
-refuses and locks a priced slip with its EV beside its Model EV; the Board's simple builder
-says why it won't lock; the locked-slip shelf shows a slip's EV beside its Model EV and hands
+refuses and locks a priced slip with its fitted EV; the Board's simple builder
+says why it won't lock; the locked-slip shelf shows a slip's EV and hands
 its slips to the floating window; and the
 mobile cards lead with the fitted win and EV, their Add seeding the simple slip.
 """
@@ -294,7 +294,7 @@ def _score(ev: float | None, joint_p: float | None, *, pair_mods: tuple = ()) ->
 def test_a_priced_slip_leads_with_ev_then_checks_the_payout():
     legs = [_leg("Jalen Brunson", 0.52), _leg("Jayson Tatum", 0.5)]
     assert rail_lines(_score(0.946, 0.27), legs) == [
-        "EV 0.95 · Model EV 1.20 · Kelly stake $0 · joint 27%",
+        "EV 0.95 · Kelly stake $0 · joint 27%",
         "Worth a bet if the app pays at least 3.70x (we assume 3.50x).",
         "Legs here share a game, so this value is unproven until you check the app's payout "
         "against that number.",
@@ -538,7 +538,7 @@ def test_same_player_slip_says_why_it_cannot_lock():
 
 def test_a_line_without_a_player_of_each_team_says_why_it_cannot_lock():
     """The Board relaxes the both-teams rule, never the line rule; the line has no model
-    chance, so the slip prices on its fit and reads its Model EV as a dash."""
+    chance, so the slip prices on its fit."""
     records = json.loads(Path("tests/golden/fixtures/team_leg_records.json").read_text())
     line = build_leg(records[0] | {"Platform": "Underdog", "Game": "BOS/NYK"})
     tatum = _sm_leg("Jayson Tatum", "PTS", "BOS") | {"game": "BOS/NYK", "date": "2026-12-04"}
@@ -547,7 +547,7 @@ def test_a_line_without_a_player_of_each_team_says_why_it_cannot_lock():
         "A game line needs a player of each of its teams beside it."
     ]
     assert at.button(key="sb_lock").disabled
-    assert "Model EV —" in at.caption[0].value
+    assert at.caption[0].value.startswith("EV ")
 
 
 _sh_SCRIPT = """
@@ -596,23 +596,23 @@ def _shelf(monkeypatch, tmp_path, slips: list[dict], board: pd.DataFrame | None 
     return at
 
 
-def test_shelf_shows_the_fitted_ev_beside_the_model_ev(monkeypatch, tmp_path):
+def test_shelf_shows_the_model_ev_only_on_a_slip_with_no_fitted_ev(monkeypatch, tmp_path):
     """The newer slip (s2, listed first) carries its ev; the older one predates the fit."""
     at = _shelf(monkeypatch, tmp_path, [_slip("s1"), _slip("s2", ev=0.97, stake=0.0)])
     numbers = [c.value for c in at.caption if c.value.startswith("3.50x")]
     assert numbers == [
-        "3.50x · EV 0.97 · Model EV 1.20 · $0.00 · pending",
+        "3.50x · EV 0.97 · $0.00 · pending",
         "3.50x · Model EV 1.20 · $12.00 · pending",
     ]
 
 
-def test_slip_detail_labels_the_fit_ev_and_the_claim_model_ev(monkeypatch, tmp_path):
+def test_slip_detail_shows_the_fitted_ev_alone(monkeypatch, tmp_path):
     at = _shelf(monkeypatch, tmp_path, [_slip("s1"), _slip("s2", ev=0.97)])
     at.button(key="shelf_view_s2").click().run()
     assert not at.exception
     strip = next(m.value for m in at.markdown if 'class="stat-strip"' in m.value)
     cells = re.findall(r'stat-label">([^<]*)</div><div class="stat-value">([^<]*)<', strip)
-    assert cells == [("Payout", "3.50x"), ("EV", "0.97"), ("Model EV", "1.20"), ("Stake", "$12.00")]
+    assert cells == [("Payout", "3.50x"), ("EV", "0.97"), ("Stake", "$12.00")]
 
 
 def test_shelf_floats_each_apps_slips_and_names_a_line_only_off_the_main_one(monkeypatch, tmp_path):

@@ -1,9 +1,8 @@
 """How an entry's numbers read on the slip rail, the locked shelf, the tickets and the stories.
 
-An entry's fitted value leads as EV with the model's claim beside it as Model EV, in the
-format a leg prints them. An entry with no fitted value (the fit did not price one of its
-legs, or it was stored before the fit existed) shows its Model EV alone, and one holding a
-leg no model prices (a team, matchup or game line) shows its Model EV as "—".
+An entry reads its fitted value, as EV. One with no fitted value (the fit did not price one of
+its legs, or it was stored before the fit existed) shows the model's claim instead, labelled
+Model EV.
 """
 
 from __future__ import annotations
@@ -20,23 +19,21 @@ from sportstradamus.prediction.payouts import UNDERDOG_FLEX_CAP
 
 
 def ev_text(ev: float | None, model_ev: float | None) -> str:
-    """``"EV 0.95 · Model EV 1.12"``, or ``"Model EV 1.12"`` when ``ev`` is None or NaN.
-
-    A blank ``model_ev`` (a slip holding a line) reads ``"Model EV —"``.
-    """
+    """``"EV 0.95"``, or ``"Model EV 1.12"`` when ``ev`` is None or NaN."""
     return " · ".join(f"{label} {value}" for label, value in ev_metrics(ev, model_ev))
 
 
 def ev_metrics(ev: float | None, model_ev: float | None) -> list[tuple[str, str]]:
-    """:func:`ev_text` as ``(label, value)`` metric pairs: EV then Model EV, or Model EV alone."""
-    claim = ("Model EV", number_text(model_ev, ".2f"))
-    return [claim] if pd.isna(ev) else [("EV", f"{ev:.2f}"), claim]
+    """:func:`ev_text` as ``(label, value)`` metric pairs."""
+    if pd.isna(ev):
+        return [("Model EV", number_text(model_ev, ".2f"))]
+    return [("EV", f"{ev:.2f}")]
 
 
 def rail_lines(score: SlipScore, legs: Sequence[Mapping]) -> list[str]:
     """The rail's lines for a slip of two or more legs.
 
-    A priced slip leads with EV beside Model EV, then the Kelly stake and the fitted joint,
+    A priced slip leads with EV, then the Kelly stake and the fitted joint,
     and the pays-at-least lines follow. A slip the fit did not price shows its Model EV and
     its stake, and names each leg it could not price. A slip the platform refuses has no
     lines: the pair note says why.

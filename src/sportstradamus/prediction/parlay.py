@@ -157,6 +157,7 @@ def _parlay_row(
     """The board row of one kept entry: its fitted value beside the model's claim."""
     bet_size = len(bet_id)
     p_model, p_books = g.p_model[np.ix_(bet_id)], g.p_books[np.ix_(bet_id)]
+    p_fit = g.p_fit[np.ix_(bet_id)]
     prev_p = np.prod(p_model) * boost * payout_base
     prev_pb = np.prod(p_books) * boost * payout_base
     legs = [
@@ -188,7 +189,7 @@ def _parlay_row(
         "Bet Size": bet_size,
         "Corr Pairs": tuple(sig[np.triu_indices(bet_size, 1)]),
         "Boost Pairs": tuple(g.M[np.ix_(bet_id, bet_id)][np.triu_indices(bet_size, 1)]),
-        "Indep P": float(np.prod(p_model) * payout),
+        "Fit Indep P": float(np.prod(p_fit) * payout),
         "Indep PB": float(np.prod(p_books) * payout),
     }
 

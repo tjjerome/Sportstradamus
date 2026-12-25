@@ -6,6 +6,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 ## [Unreleased]
 
 ### Added
+- The Games page offers each game's highest-EV entry, priced and ready to load, above its scripts.
 - The slip shelf's Float slips toggle floats a locked slip's summary over the Underdog or Sleeper app in a picture-in-picture window.
 - `meditate --sync` pulls from prod, trains and pushes; in a terminal `meditate` draws a live view of the run with an ETA.
 - NHL first-period and MLB first-inning and first-five game lines settle from play-by-play.
@@ -24,6 +25,8 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
   first release that allows Pillow 13.
 
 ### Changed
+- Entries show EV alone; Model EV stays on leg details and on slips saved before EV existed.
+- Story anchors, the edge line, Lab Correlations and the entry record read the fitted win chance.
 - `meditate`'s hyperparameter trials run about 13 % faster: torch shares LightGBM's 8-thread cap.
 - `vigil` no longer buys the books' alternate game-line ladders at the close, to save credits.
 - The dashboard drops its explanatory notes and hints on Games, Tonight, the Board, the slip, offer details and Receipts; empty states say only what is missing.

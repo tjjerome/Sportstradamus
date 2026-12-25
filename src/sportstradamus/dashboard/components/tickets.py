@@ -1,7 +1,7 @@
 """Receipt-ticket builder + thin render for Receipts' "Your slips" section.
 
 ``build_tickets`` is the pure display-precompute step (status/color/stamp,
-per-leg hit/miss/push outcomes, EV beside Model EV, stake, return-vs-to-win) — unit-tested
+per-leg hit/miss/push outcomes, EV, stake, return-vs-to-win) — unit-tested
 directly against hand-built ``user_slips``-shaped fixture rows.
 ``render_tickets`` is the thin Streamlit render: a 2-column card grid, no
 business logic.

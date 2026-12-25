@@ -236,7 +236,7 @@ def _entry(**fields) -> dict:
         "Platform": "Underdog",
         "Bet Size": 2,
         "Boost": 3.5,
-        "Model EV": 2.1,
+        "EV": 2.1,
         "Legs Resolved": 2.0,
         "Misses": 0.0,
     } | fields
@@ -248,7 +248,7 @@ def test_entry_record_pays_an_entry_only_when_no_leg_missed():
             _entry(),
             _entry(Misses=1.0),
             _entry(Date="2026-11-02", Misses=2.0),
-            _entry(Date="2026-11-02", Boost=7.0, Misses=1.0, **{"Model EV": 2.5}),
+            _entry(Date="2026-11-02", Boost=7.0, Misses=1.0, EV=2.5),
         ]
     )
     record = plays.entry_record(entries, np.random.default_rng(0))
@@ -258,7 +258,7 @@ def test_entry_record_pays_an_entry_only_when_no_leg_missed():
     assert (row["league"], row["platform"], row["size"]) == ("NFL", "Underdog", 2)
     assert (row["n"], row["dates"]) == (4, 2)
     assert (row["first_date"], row["last_date"]) == ("2026-11-01", "2026-11-02")
-    assert row["model_ev"] == pytest.approx(2.2)
+    assert row["ev"] == pytest.approx(2.2)
     assert row["payout"] == pytest.approx(4.375)
     assert row["hit_rate"] == 0.25
     assert row["breakeven_rate"] == pytest.approx((3 / 3.5 + 1 / 7.0) / 4)

@@ -37,15 +37,13 @@ _LAB_CORRELATIONS_SRC = Path(
 
 def test_value_add_scatter_plots_correlation_adjusted_prob_not_the_independence_prescreen():
     """The Correlation Value-Add scatter must plot the copula-adjusted joint probability
-    (``Model EV / Boost``) against the independent one (``Indep P / Boost``), never the ``P``
-    column: ``P`` is the independence prescreen and equals ``Indep P`` exactly (verified
-    in-data: corr 1.0), so plotting it drew a perfect y=x line (owner: "suspiciously linear").
+    (``EV / Boost``) against the independent one (``Fit Indep P / Boost``), both at the fitted
+    chances. A payout-scaled independence price on both axes draws a perfect y=x line.
     """
     src = _LAB_CORRELATIONS_SRC
     assert "p_corr" in src and "p_indep" in src
-    assert 'resolved["Model EV"] / resolved["Boost"]' in src
+    assert 'resolved["EV"] / resolved["Boost"]' in src
     assert 'y="p_corr"' in src, "value-add scatter no longer plots the correlation-adjusted prob"
-    assert 'y="P"' not in src, "scatter regressed to the P independence prescreen (perfect y=x)"
 
 
 _SUMMARY = pd.DataFrame(
@@ -142,38 +140,38 @@ def test_worst_driver_pair_picks_most_frequent_pair_among_boosted_misses():
         [
             {
                 "Hit": 0,
-                "P": 0.5,
-                "Indep P": 0.4,
+                "p_corr": 0.5,
+                "p_indep": 0.4,
                 "legs": [_leg("AST"), _leg("TOV")],
                 "Boost Pairs": (1.3,),
             },
             {
                 "Hit": 0,
-                "P": 0.5,
-                "Indep P": 0.4,
+                "p_corr": 0.5,
+                "p_indep": 0.4,
                 "legs": [_leg("AST"), _leg("TOV")],
                 "Boost Pairs": (1.4,),
             },
             {
                 "Hit": 0,
-                "P": 0.6,
-                "Indep P": 0.5,
+                "p_corr": 0.6,
+                "p_indep": 0.5,
                 "legs": [_leg("PTS"), _leg("REB")],
                 "Boost Pairs": (1.1,),
             },
             # Boosted but a HIT — must not count toward the worst-pair tally.
             {
                 "Hit": 1,
-                "P": 0.7,
-                "Indep P": 0.5,
+                "p_corr": 0.7,
+                "p_indep": 0.5,
                 "legs": [_leg("STL"), _leg("BLK")],
                 "Boost Pairs": (1.9,),
             },
-            # Missed but NOT boosted (P <= Indep P) — must not count either.
+            # Missed but NOT boosted (p_corr <= p_indep) — must not count either.
             {
                 "Hit": 0,
-                "P": 0.3,
-                "Indep P": 0.35,
+                "p_corr": 0.3,
+                "p_indep": 0.35,
                 "legs": [_leg("FG3M"), _leg("FTM")],
                 "Boost Pairs": (0.9,),
             },

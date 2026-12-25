@@ -272,9 +272,8 @@ _PARLAY_ROWS = [
         "Legs Resolved": 2,
         "Misses": 0,
         "Boost": 3.0,
-        "P": 0.42,
-        "Indep P": 0.35,
-        "Model EV": 0.44,  # p_corr = 0.44/3 > p_indep = 0.35/3 ⇒ scatter "above line"
+        "Fit Indep P": 0.35,
+        "EV": 0.44,  # p_corr = 0.44/3 > p_indep = 0.35/3 ⇒ scatter "above line"
         "legs": [
             {"player": "J. Brunson", "market": "PTS", "league": "NBA"},
             {"player": "K. Towns", "market": "REB", "league": "NBA"},
@@ -290,9 +289,8 @@ _PARLAY_ROWS = [
         "Legs Resolved": 2,
         "Misses": 1,
         "Boost": 3.0,
-        "P": 0.55,
-        "Indep P": 0.40,
-        "Model EV": 0.38,  # p_corr = 0.38/3 < p_indep = 0.40/3 ⇒ scatter "below line"
+        "Fit Indep P": 0.40,
+        "EV": 0.38,  # p_corr = 0.38/3 < p_indep = 0.40/3 ⇒ scatter "below line"
         "legs": [
             {"player": "A. Wilson", "market": "AST", "league": "NBA"},
             {"player": "A. Wilson", "market": "TOV", "league": "NBA"},
@@ -605,6 +603,39 @@ def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):
     assert not at.exception
     solved = json.loads(overlay_path.read_text())["modifiers"]["Underdog"]["NBA"]["team"]
     assert list(solved.values()) == [[0.9, 1.0]]
+
+
+def test_games_loads_the_highest_ev_entry_where_a_game_has_no_script(monkeypatch, tmp_path):
+    """The best entry is the platform's highest fitted EV, not the model's highest claim, and
+    a combo with no EV or another app's entry never takes its place."""
+    picks = [
+        {**_OFFER_ROWS[0], "Player": player, "Fit Prob": 0.52, "EV": 0.96}
+        for player in ("J. Brunson", "K. Towns", "M. Bridges")
+    ]
+    brunson, towns, bridges = map(build_leg, picks)
+    entry = {"Game": "NYK/SAS", "Date": "2026-07-04", "Platform": "Underdog", "Boost": 3.5}
+    entries = [
+        {**entry, "EV": 0.94, "Model EV": 1.40, "legs": [brunson, bridges]},
+        {**entry, "EV": 1.04, "Model EV": 1.02, "legs": [brunson, towns]},
+        {**entry, "EV": None, "Model EV": None, "legs": [towns, bridges]},
+        {**entry, "EV": 1.20, "Model EV": 1.20, "legs": [towns, bridges], "Platform": "Sleeper"},
+    ]
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    for name, rows in (("CURRENT_OFFERS_PATH", picks), ("CURRENT_PARLAYS_PATH", entries)):
+        pd.DataFrame(rows).to_parquet(tmp_path / name)
+        monkeypatch.setattr(data_module, name, tmp_path / name)
+    monkeypatch.setattr(data_module, "CURRENT_GAME_STORIES_PATH", tmp_path / "absent")
+    st.cache_data.clear()
+
+    at = AppTest.from_file(str(_APP), default_timeout=30)
+    at.run()
+    at.switch_page("surfaces/games.py")
+    at.run()
+    assert not at.exception
+    assert _stat_cells(at)["EV"] == "1.04"
+    at.button(key="best_entry_load").click().run()
+    assert not at.exception
+    assert [leg["player"] for leg in at.session_state["slip_legs"]] == ["J. Brunson", "K. Towns"]
 
 
 def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):

@@ -110,6 +110,19 @@ def top_thesis(parlays: pd.DataFrame, *, game: str, date) -> str:
     return str(top["Thesis"]) if pd.notna(top["Thesis"]) else ""
 
 
+def best_entry(parlays: pd.DataFrame, *, game: str, date, platform: str) -> pd.Series | None:
+    """The entry the search values highest for one game on ``platform``, ``None`` without one.
+
+    A combo holding a game line carries no ``EV``, the app's quote being unknown, and never
+    leads.
+    """
+    if parlays.empty:
+        return None
+    rows = parlays.loc[game_date_mask(parlays, game, date) & parlays["Platform"].eq(platform)]
+    rows = rows.dropna(subset="EV")
+    return None if rows.empty else rows.loc[rows["EV"].idxmax()]
+
+
 def _story_rows(stories: pd.DataFrame, game: str, date, platform: str | None) -> pd.DataFrame:
     if stories.empty:
         return stories

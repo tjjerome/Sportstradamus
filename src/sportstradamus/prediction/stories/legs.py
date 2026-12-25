@@ -127,7 +127,7 @@ _OFFER_ENRICH_COLS = (
     "Game",
     "Team",
     "Position",
-    "Win Prob",
+    "Fit Prob",
     "Avg 5",
     "DVPOA",
     "Opp Hand",
@@ -192,7 +192,7 @@ def enrich_legs(parsed: list[dict], index: Mapping[tuple, Mapping]) -> list[Leg]
             continue
         match = index.get((leg["player"], leg["bet"], leg["line"])) or {}
         market = match.get("Market") or leg.get("stat") or leg["market"]
-        win_prob = match.get("Win Prob")
+        fit_prob = match.get("Fit Prob")
         out.append(
             Leg(
                 player=leg["player"],
@@ -204,7 +204,7 @@ def enrich_legs(parsed: list[dict], index: Mapping[tuple, Mapping]) -> list[Leg]
                 position=match.get("Position"),
                 category=_stat_category(market),
                 negative=market.lower() in _NEGATIVE_MARKETS,
-                win_prob=None if win_prob is None or pd.isna(win_prob) else float(win_prob),
+                fit_prob=None if fit_prob is None or pd.isna(fit_prob) else float(fit_prob),
             )
         )
     return out

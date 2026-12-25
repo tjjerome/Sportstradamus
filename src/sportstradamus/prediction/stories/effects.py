@@ -50,7 +50,7 @@ def _modal_family(side: Sequence[Leg]) -> str:
 
 
 def _owned_clause(template: str, side: Sequence[Leg], league: str) -> str:
-    leg = max(side, key=lambda candidate: (candidate.win_prob or 0.0, candidate.player))
+    leg = max(side, key=lambda candidate: (candidate.fit_prob or 0.0, candidate.player))
     board = market_display_name(league, leg.market)
     return template.format(who=leg.player, what=_prose_case(board))
 

@@ -215,7 +215,7 @@ def _load_parlays_cached(path: Path, mtime: float, columns: tuple[str, ...] | No
     if columns is None:
         # Full reads back-fill correlation/Indep columns absent from older runs; a
         # projected read asks for an explicit, known-present column set, so it skips this.
-        for col in ["Corr Pairs", "Boost Pairs", "Indep P", "Indep PB"]:
+        for col in ["Corr Pairs", "Boost Pairs", "Fit Indep P", "Indep PB"]:
             if col not in parlays.columns:
                 parlays[col] = np.nan
     return parlays

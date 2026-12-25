@@ -64,7 +64,7 @@ class Leg:
     """One enriched parlay leg the archetype router reads (no DataFrame access).
 
     ``negative`` marks a market whose Under is the thriving side (narrative
-    valence flips); ``win_prob`` is the offer's model hit probability, the
+    valence flips); ``fit_prob`` is the offer's fitted win chance, the
     anchor-conviction tiebreaker.
     """
 
@@ -77,7 +77,7 @@ class Leg:
     position: str | None = None
     category: str = "production"
     negative: bool = False
-    win_prob: float | None = None
+    fit_prob: float | None = None
 
 
 @dataclass(frozen=True)

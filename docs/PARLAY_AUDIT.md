@@ -215,7 +215,7 @@ populated artifacts double as the **incumbent baseline** parlay-dependence stage
 One rider on that re-run: report PSD-repair distortion stats (§2.2) alongside the
 reliability deciles. Keep the script's `PAYOUT_FLOOR` / `PAYOUT_CEIL` in step with
 `PAYOUT_CLIP_LO` / `PAYOUT_CLIP_HI` in `prediction/payouts.py`, or the inverse
-`Model EV → joint_p` recovery silently drifts.
+`EV → joint_p` recovery silently drifts.
 
 ---
 

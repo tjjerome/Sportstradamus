@@ -47,7 +47,7 @@ def _legs(*specs: tuple[str, str, float, str]) -> list[dict]:
 # fmt: off
 _OFFER_COLUMNS = (
     "Game", "Team", "Opponent", "Player", "Market", "Bet", "Line", "O/U", "Moneyline", "DVPOA",
-    "Position", "Avg 5", "Avg H2H", "Win Prob", "Market Prob", "Model EV",
+    "Position", "Avg 5", "Avg H2H", "Fit Prob", "Market Prob", "EV",
 )
 _OFFERS = pd.DataFrame(
     [
@@ -163,7 +163,7 @@ _FULL_CASE = {
     "Bats": "R",
     "Opp Hand": "L",
     "Lineup": "posted",
-    "Win Prob": 0.61,
+    "Fit Prob": 0.61,
     "Market Prob": 0.52,
     "Sim Prob": 0.63,
     "Script": "wins",
@@ -203,6 +203,15 @@ def test_a_case_keeps_its_cap_says_no_figure_and_voices_the_foresight():
             assert any(p in said for p in phrases), (why, phrases)
 
 
+def test_the_edge_clause_reads_the_fitted_chance_not_the_models():
+    """The model likes the side more than the book does and the fit likes it less."""
+    row = {"Player": "A", "Market": "PTS", "Bet": "Over", "Line": 20.5, "Date": _DATE}
+    row |= {"Win Prob": 0.66, "Fit Prob": 0.45, "Market Prob": 0.52}
+    why = attach_offer_why(pd.DataFrame([row]))["Why"].iloc[0]
+    spoken = why_bank()["why"]["edge"]["book_back"]
+    assert any(v.format(side="over").lower() in why.lower() for v in spoken), why
+
+
 def test_why_ev_fallback_and_wnba_pronoun():
     """No ``Books P`` column ⇒ edge clause comes from the EV multiples; WNBA reads "her"."""
     row = pd.DataFrame(
@@ -214,8 +223,8 @@ def test_why_ev_fallback_and_wnba_pronoun():
                 "Line": 6.5,
                 "Avg 5": None,
                 "DVPOA": None,
-                "Win Prob": 0.72,
-                "Model EV": 1.41,
+                "Fit Prob": 0.72,
+                "EV": 1.41,
                 "Market EV": 1.41,
             }
         ]
@@ -381,7 +390,7 @@ def test_muddled_mixed_slip_names_nobody(monkeypatch):
     assert "Alpha" not in thesis and "Zeta" not in thesis
 
 
-def _effect_leg(player, bet, market, category, win_prob, *, negative=False) -> Leg:
+def _effect_leg(player, bet, market, category, fit_prob, *, negative=False) -> Leg:
     """An enriched leg carrying only the fields the effect clauses read."""
     return Leg(
         player=player,
@@ -390,7 +399,7 @@ def _effect_leg(player, bet, market, category, win_prob, *, negative=False) -> L
         market=market,
         category=category,
         negative=negative,
-        win_prob=win_prob,
+        fit_prob=fit_prob,
     )
 
 

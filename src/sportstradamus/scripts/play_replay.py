@@ -26,6 +26,7 @@ from sportstradamus.helpers.io import (
     PARLAY_HIST_DIR,
     _atomic_write_parquet,
     read_history,
+    read_parquet_columns,
 )
 from sportstradamus.training.scorecard import _CI_HIGH_PCT, _CI_LOW_PCT, _GATE1_N_BOOT
 
@@ -37,7 +38,7 @@ _ENTRY_COLS = [
     "Platform",
     "Bet Size",
     "Boost",
-    "Model EV",
+    "EV",
     "Legs Resolved",
     "Misses",
 ]
@@ -178,7 +179,7 @@ def main(
     # of the entry table or the fit check.
     play_table = plays.play_record(sides, np.random.default_rng(plays.RECORD_SEED))
     entries = pd.concat(
-        [pd.read_parquet(day, columns=_ENTRY_COLS) for day in sorted(entries_dir.glob("*.parquet"))]
+        [read_parquet_columns(day, _ENTRY_COLS) for day in sorted(entries_dir.glob("*.parquet"))]
     )
     entries = entries[pd.to_datetime(entries["Date"]).between(since, last)]
     entry_table = plays.entry_record(entries, np.random.default_rng(plays.RECORD_SEED))

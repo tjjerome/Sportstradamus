@@ -14,7 +14,7 @@ from sportstradamus.scripts.audit_parlay_calibration import (
 
 def _underdog_three_leg(boost: float) -> pd.Series:
     return pd.Series(
-        {"Platform": "Underdog", "Bet Size": 3, "Boost": boost, "Model EV": 2.4, "Indep P": 2.0}
+        {"Platform": "Underdog", "Bet Size": 3, "Boost": boost, "EV": 2.4, "Fit Indep P": 2.0}
     )
 
 

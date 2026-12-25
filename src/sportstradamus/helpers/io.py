@@ -23,6 +23,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
 from sportstradamus import data
 
@@ -346,6 +347,12 @@ def read_parquet_safe(path, columns: list[str] | None = None) -> pd.DataFrame:
     return pd.read_parquet(p, engine="pyarrow", columns=columns)
 
 
+def read_parquet_columns(path, columns: list[str]) -> pd.DataFrame:
+    """Read ``columns`` of a history day file, blank where the file predates one."""
+    held = set(pq.read_schema(path).names)
+    return pd.read_parquet(path, columns=[c for c in columns if c in held]).reindex(columns=columns)
+
+
 def _read_json(path, default):
     """Parse the JSON at ``path``, or return ``default`` when the file is absent."""
     p = Path(str(path))
@@ -504,7 +511,7 @@ def read_parlay_hist(
 
     ``columns`` projects the read (pyarrow-level) for callers that only need scalar
     columns; the list<->tuple normalization then only touches whichever list columns
-    were actually requested. ``days`` restricts the read to those date partitions,
+    were actually requested, and a column older day files lack reads blank there. ``days`` restricts the read to those date partitions,
     for callers that resolve a handful of recent days -- reading the whole history
     materializes every nested ``legs`` list as Python objects and costs GBs.
 
@@ -513,10 +520,14 @@ def read_parlay_hist(
     ``write_parlay_hist``) so the partitions are the sole source.
     """
     if days is not None:
-        frames = [read_parquet_safe(_parlay_day_path(d), columns=columns) for d in days]
+        paths = [_parlay_day_path(d) for d in days]
     else:
-        frames = [read_parquet_safe(p, columns=columns) for p in _parlay_day_files()]
-        frames.append(read_parquet_safe(PARLAY_HIST_PATH, columns=columns))
+        paths = [*_parlay_day_files(), Path(str(PARLAY_HIST_PATH))]
+    frames = [
+        read_parquet_columns(p, columns) if columns else pd.read_parquet(p)
+        for p in paths
+        if p.is_file()
+    ]
     frames = [f for f in frames if not f.empty]
     if not frames:
         return pd.DataFrame()
