@@ -24,7 +24,6 @@ from sportstradamus.dashboard.narrative import (
     game_headline,
     home_away,
     match_label,
-    storyless_prophecy,
     top_thesis,
 )
 from sportstradamus.prediction.stories.details import (
@@ -239,16 +238,7 @@ def test_match_label_marks_home_and_away():
 
 def test_shape_display_renames_the_even_sentinel_to_clouded():
     assert SHAPE_DISPLAY["even"] == "Clouded"
-    # Tonight's legend takes its column count and left-to-right order from these keys.
-    assert list(SHAPE_DISPLAY) == ["shootout", "blowout", "coinflip", "even", "grind"]
     assert "clouded (no moneyline quoted yet)" in SHAPE_HELP
-
-
-def test_storyless_prophecy_reads_the_pick_count():
-    assert storyless_prophecy(20) == "No prophecy yet — 20 picks, no story binds them"
-    assert storyless_prophecy(2).startswith("No prophecy yet — 2 picks")
-    assert storyless_prophecy(1) == "No prophecy tonight — too few picks"
-    assert storyless_prophecy(0) == "No prophecy tonight — too few picks"
 
 
 _COLS = {"player": "PLAYER", "opponent": "OPP", "date": "DATE"}

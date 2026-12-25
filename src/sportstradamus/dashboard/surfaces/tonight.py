@@ -8,8 +8,9 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from sportstradamus.dashboard.columns import format_countdown
+from sportstradamus.dashboard.components.deep_dive import omen_ring
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
-from sportstradamus.dashboard.components.hero import page_hero
+from sportstradamus.dashboard.components.hero import empty_mark, page_hero
 from sportstradamus.dashboard.data import (
     format_ts,
     load_current_game_context,
@@ -22,17 +23,25 @@ from sportstradamus.dashboard.data import (
 from sportstradamus.dashboard.lenses import price_board
 from sportstradamus.dashboard.narrative import (
     SHAPE_DISPLAY,
+    SHAPE_HELP,
     context_strip,
     game_headline,
     home_away,
-    storyless_prophecy,
 )
 from sportstradamus.dashboard.theme import TONIGHT_CARD_HAS_ART
 
-# Card-side glyph is the largest on this page; the legend row below shrinks to fit
-# five across one line of st.columns(5).
+# Card-side glyph is the largest mark on the card; it carries the game shape alone, its name
+# on hover.
 _CARD_GLYPH_SIZE = 58
-_LEGEND_GLYPH_SIZE = 28
+# The best-EV ring in a card's foot, sized to sit on the mono numeral's line.
+_EV_RING_PX = 22
+# The countdown's hourglass, drawn rather than typed: the ⧗ glyph is missing from the kicker's
+# fonts on most devices and renders as an empty box.
+_HOURGLASS = (
+    '<svg class="tc-hourglass" viewBox="0 0 8 10" width="7" height="9" fill="none" '
+    'stroke="currentColor" stroke-width="1.1"><path d="M1 .6h6M1 9.4h6M1.6.6c0 3 4.8 3.4 4.8 '
+    '4.4S1.6 6.4 1.6 9.4M6.4.6c0 3-4.8 3.4-4.8 4.4s4.8 1.4 4.8 4.4"/></svg>'
+)
 
 # A game tipping off within this many minutes is "urgent" — it rises to the top of the
 # slate and its kicker turns red. Needs the Commence tip-off timestamp on the offers;
@@ -74,15 +83,6 @@ _SLICE_SCRIPT = """
 """
 
 
-def _render_shape_legend() -> None:
-    """Compact 5-column glyph + name row, shared vocabulary for the cards below."""
-    cols = st.columns(len(SHAPE_DISPLAY))
-    for col, (shape, name) in zip(cols, SHAPE_DISPLAY.items(), strict=True):
-        with col:
-            st.markdown(game_shape_glyph(shape, size=_LEGEND_GLYPH_SIZE), unsafe_allow_html=True)
-            st.caption(f"**{name}**")
-
-
 meta = load_current_meta()
 generated = format_ts(meta.get("generated_at", "no run on record"))
 page_hero("TONIGHT'S SLATE", generated)
@@ -93,14 +93,11 @@ stories = load_current_game_stories()
 game_context = load_current_game_context()
 
 if offers.empty:
-    st.info("No offers yet.")
+    empty_mark("No offers yet")
     st.stop()
 
 # A card reads its game's main lines, priced as the Board prices them.
 offers = price_board(offers.loc[offers["Main Line"]])
-
-_render_shape_legend()
-st.divider()
 
 # Group on the canonical Game key (not Team/Opponent) so a matchup's two
 # per-team orderings collapse to one card.
@@ -139,6 +136,7 @@ for game_key, group in offers.groupby(game_key_cols, sort=False):
         else pd.NaT
     )
     minutes = (commence - now).total_seconds() / 60 if pd.notna(commence) else float("inf")
+    best = group["EV"].idxmax() if group["EV"].notna().any() else None
     cards.append(
         {
             "league": league,
@@ -149,6 +147,7 @@ for game_key, group in offers.groupby(game_key_cols, sort=False):
             "star": star,
             "offer_count": len(group),
             "top_ev": group["EV"].max(),
+            "top_win": group.at[best, "Fit Prob"] if best is not None else float("nan"),
             "headline": game_headline(stories, parlays, game=game, date=date_raw),
             "shape": strip["shape"] if strip else "",
             "minutes": minutes,
@@ -168,23 +167,27 @@ for c in cards:
     shape_name = SHAPE_DISPLAY.get(shape, SHAPE_DISPLAY["even"])
 
     # A pick lights the card; a game without one drops to the muted state. The prophecy is
-    # the oracle voice — the story headline, or a dim placeholder.
+    # the oracle voice, the story headline; a game with none shows no line at all.
     card_class = "tonight-card" if n_picks else "tonight-card muted"
-    ev_text = f"top EV {top_ev:.2f}" if pd.notna(top_ev) else "no EV"
-    ev_badge = f'<span class="tc-badge tc-gray">{ev_text}</span>'
+    ev_text = f"{top_ev:.2f}" if pd.notna(top_ev) else "—"
+    ev_mark = (
+        f'<span class="tc-ev" title="Best EV in the game">'
+        f"{omen_ring(top_ev, c['top_win'], _EV_RING_PX)}{ev_text}</span>"
+    )
     prophecy = (
-        f'<div class="tc-prophecy">“{html.escape(c["headline"])}”</div>'
-        if c["headline"]
-        else f'<div class="tc-prophecy tc-dim">{storyless_prophecy(n_picks)}</div>'
+        f'<div class="tc-prophecy">“{html.escape(c["headline"])}”</div>' if c["headline"] else ""
     )
     countdown = ""
     if minutes != float("inf"):
-        countdown = f"locks in {format_countdown(minutes)}" if minutes > 0 else "in progress"
+        countdown = (
+            f'<span title="Locks in">{_HOURGLASS}{format_countdown(minutes)}</span>'
+            if minutes > 0
+            else '<span class="tc-live" title="In progress">●</span>'
+        )
     league_esc = html.escape(league)
     kicker = f"{league_esc} &nbsp;·&nbsp; {countdown}" if countdown else league_esc
     kicker_cls = "tc-kicker tc-urgent" if c["urgent"] else "tc-kicker"
-    plural = "s" if offer_count != 1 else ""
-    picks_plural = "s" if n_picks != 1 else ""
+    shape_title = html.escape(f"{shape_name}: {SHAPE_HELP}", quote=True)
     # The whole card is the View-game link; Date keeps doubleheaders distinct and the
     # label must match the Games page's game-picker (its ?game= deep link).
     game_param = f"{home} vs {away} · {c['date']}" if c["date"] else f"{home} vs {away}"
@@ -196,11 +199,12 @@ for c in cards:
         f'<div class="tc-main"><div class="{kicker_cls}">{kicker}</div>'
         f'<div class="tc-matchup">{home_esc} <span class="tc-vs">vs</span> {away_esc}</div>'
         f"{prophecy}"
-        f'<div class="tc-foot">{ev_badge}<span class="tc-meta">'
-        f"<b>{offer_count}</b> offer{plural} &middot; <b>{n_picks}</b> pick{picks_plural}</span>"
-        f'<span class="tc-viewcue">View game →</span></div></div>'
-        f'<div class="tc-side">{game_shape_glyph(shape, size=_CARD_GLYPH_SIZE)}'
-        f'<span class="tc-shapename">{shape_name}</span></div></div>',
+        f'<div class="tc-foot">{ev_mark}'
+        f'<span class="tc-meta" title="{n_picks} picks · {offer_count} offers">'
+        f"◈ <b>{n_picks}</b></span>"
+        f'<span class="tc-viewcue">→</span></div></div>'
+        f'<div class="tc-side" title="{shape_title}">'
+        f"{game_shape_glyph(shape, size=_CARD_GLYPH_SIZE)}</div></div>",
         unsafe_allow_html=True,
     )
 

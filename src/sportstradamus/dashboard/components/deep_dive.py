@@ -121,6 +121,12 @@ def _seal_ring(p: float, color: str) -> str:
     )
 
 
+def omen_ring(ev: float, win: float, px: int) -> str:
+    """The seal's ring alone at ``px`` square: filled to ``win``, green when ``ev`` clears 1."""
+    ring = _seal_ring(win if pd.notna(ev) else np.nan, GREEN if ev >= 1 else RED)
+    return f'<svg viewBox="6 6 68 68" width="{px}" height="{px}">{ring}</svg>'
+
+
 def _seal_tick(p: float) -> str:
     """The model's own win chance as a gray tick across the ring."""
     if pd.isna(p):

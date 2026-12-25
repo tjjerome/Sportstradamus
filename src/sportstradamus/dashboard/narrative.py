@@ -21,8 +21,7 @@ SHAPE_HELP = (
     "which counting stats run hot."
 )
 
-# Display name and legend caption per pipeline shape, in the Tonight legend's
-# left-to-right order. ``classify_shape`` returns "even" when no moneyline was quoted —
+# Display name per pipeline shape, the hover word of its glyph. ``classify_shape`` returns "even" when no moneyline was quoted —
 # an unknown-sentinel, not a game script — so it shows as "Clouded" beside the cloud
 # glyph rather than implying a read on the game.
 SHAPE_DISPLAY = {
@@ -43,9 +42,6 @@ _SCRIPT_LABELS = {
     "tight": "margin within {mark}",
 }
 
-# A story binds picks to each other, so it takes two: below that a missing prophecy is a
-# genuinely thin game rather than a gap in the story engine.
-_STORY_PICKS_MIN = 2
 
 # Colorblind-safe side cues (spec §3.2): shape (up/down triangle) plus color both
 # carry Over/Under, so the aggrid JsCode cell renderer in Phase B can key off shape
@@ -145,17 +141,6 @@ def game_headline(
         if top is not None and pd.notna(top["headline"]) and str(top["headline"]):
             return str(top["headline"])
     return top_thesis(parlays, game=game, date=date)
-
-
-def storyless_prophecy(picks: int) -> str:
-    """Tonight's placeholder line for a game :func:`game_headline` left empty.
-
-    A game carrying the board's picks with no story to bind them is a correlation gap,
-    not a quiet slate, so the copy says which of the two it is.
-    """
-    if picks >= _STORY_PICKS_MIN:
-        return f"No prophecy yet — {picks} picks, no story binds them"
-    return "No prophecy tonight — too few picks"
 
 
 def home_away(group: pd.DataFrame) -> tuple[str, str]:

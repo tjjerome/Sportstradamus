@@ -251,7 +251,7 @@ _APP_CSS_TEMPLATE = """
    mystic-chrome split). Two-stop nebula wash over the surface so stars glow through
    faintly — or, with art in the ambient_tonight slot, the image scaled to the column and
    tiled down it, each card offset to its own slice by tonight.py's script; the game-shape
-   glyph + Cinzel name ride the right rail. .muted is the no-edge state. #3a3450 is the
+   glyph rides the right rail, its name on hover. .muted is the no-edge state. #3a3450 is the
    mockup's celestial border (solid, not a gradient). */
 .tonight-card{position:relative;overflow:hidden;display:flex;gap:14px;border:1px solid #3a3450;
   border-radius:4px;padding:15px 17px;margin:12px 0;text-decoration:none;color:inherit;
@@ -275,20 +275,23 @@ _APP_CSS_TEMPLATE = """
 .tc-matchup .tc-vs{color:#8A91A0;font-weight:500}
 .tc-prophecy{font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:600;
   font-size:16px;color:#C9A227;margin:2px 0 0}
-.tc-prophecy.tc-dim{color:#8A91A0}
 .tc-foot{display:flex;align-items:center;gap:14px;margin-top:12px;flex-wrap:wrap}
-.tc-badge{font-family:'IBM Plex Mono',monospace;padding:1px 8px;border-radius:3px;font-size:13px;
-  border:1px solid;white-space:nowrap}
-.tc-badge.tc-gray{color:#8A91A0;border-color:#2A2E37}
+.tc-ev{display:inline-flex;align-items:center;gap:6px;font-family:'IBM Plex Mono',monospace;
+  font-size:14px;font-weight:600;color:#E6E9EF}
+.tc-ev svg{display:block}
 .tc-meta{font-family:'IBM Plex Mono',monospace;font-size:12px;color:#8A91A0}
 .tc-meta b{color:#E6E9EF;font-weight:500}
-/* "View game" cue pushed to the right edge of the foot (the card itself is the link). */
-.tc-viewcue{margin-left:auto;color:#C9A227;font-size:12px;font-weight:500;white-space:nowrap}
-.tonight-card:hover .tc-viewcue{text-decoration:underline}
-.tc-shapename{font-family:'Cinzel',serif;font-size:8.5px;letter-spacing:.14em;
-  text-transform:uppercase;color:#8A91A0}
+/* The view-game arrow pushed to the right edge of the foot (the card itself is the link); it
+   slides on hover. */
+.tc-viewcue{margin-left:auto;color:#C9A227;font-size:16px;transition:transform .15s ease}
+.tonight-card:hover .tc-viewcue{transform:translateX(3px)}
+/* A game under way: a gray dot that breathes, its words on hover. */
+.tc-live{color:#8A91A0}
+.tc-hourglass{display:inline-block;vertical-align:-1px;margin-right:3px}
+@media (prefers-reduced-motion: no-preference){.tc-live{animation:tc-live 2.4s ease-in-out infinite}}
+@keyframes tc-live{50%{opacity:.35}}
 /* A little transparency + a soft gold outer glow so the glyphs read as embedded in the
-   night sky rather than pasted on. Applied to every game-shape glyph (legend, cards, hero). */
+   night sky rather than pasted on. Applied to every game-shape glyph (cards, hero). */
 .glyph{opacity:.9;filter:drop-shadow(0 0 5px rgba(201,162,39,.35))}
 /* Games slip rail: the fixed-height selected-legs panel (slip_builder._LEG_PANEL_HEIGHT) framed as
    a gold celestial tablet -- a hairline gold border, a faint outer ring + inset glow, and a top-lit
@@ -434,8 +437,9 @@ button[data-variant="segmented_control"][aria-checked="true"]{
   .page-hero .hero-kicker{font-size:13px;letter-spacing:.2em}
   .celestial-kicker{font-size:9.5px;letter-spacing:.2em}
   .game-hero-glyph{width:44px;height:44px;margin:0}
-  .tonight-card{flex-direction:column;gap:8px;padding:12px 14px}
-  .tonight-card .tc-side{flex-direction:row;flex:0 0 auto;justify-content:flex-start}
+  .tonight-card{gap:8px;padding:12px 14px}
+  .tonight-card .tc-side{flex:0 0 44px}
+  .tonight-card .tc-side svg{width:44px;height:44px}
   .tc-matchup{font-size:19px}
   .tc-foot{gap:10px;margin-top:8px}
   .st-key-constellation_legpanel{padding:6px 10px}
