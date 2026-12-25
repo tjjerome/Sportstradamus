@@ -12,7 +12,7 @@ morning:
   sportstradamus prophecize      # score + write dashboard snapshots
 
 weekly, on the dev box (or when model accuracy drops):
-  poetry run meditate --sync     # pull from prod, retrain, push to prod (below)
+  poetry run sportstradamus meditate --sync   # pull from prod, retrain, push to prod (below)
 ```
 
 League activity — which leagues `confer` polls and `prophecize`/`meditate` update —
@@ -75,7 +75,7 @@ leftover `<repo-dir>` as an input redirect, and the line never runs.
 | `meditate` | weekly, by hand on the dev box | 8 h under `run_job.sh` | retrain models; `--sync` pulls before and pushes after (below) |
 | `vigil` | every 10 min, game hours | 5 min | closing-line capture for games starting in 5–25 min; no-op tick when nothing is due or spooled |
 
-`meditate` has no cron line: it runs by hand on the dev box as `poetry run meditate --sync
+`meditate` has no cron line: it runs by hand on the dev box as `poetry run sportstradamus meditate --sync
 [args]`. In a terminal it draws a live view of the run: each league's update, a bar of trained
 cells per league with the running cell's step (the hyperparameter search against its time
 cap), the refits, failed stages and an ETA from the last three runs' stage times. The training
