@@ -44,10 +44,11 @@ from sportstradamus.stats import pair_links
 from sportstradamus.stats.base import earliest_last
 
 # Caps on a game's pool, the legs its beam search and story menu draw from. A ranked pool
-# always fills to its cap, and the search's cost grows with it: 24 legs cost about 1.4 s a game.
-_MAX_OFFERS_PER_PLAYER: int = 2
-_MAX_OFFERS_PER_TEAM: int = 12
-_MAX_OFFERS_PER_GAME: int = 24
+# always fills to its cap, and the search's cost grows with it: 40 legs cost about 2.3 s a game,
+# 24 about 1.1 s, no cap 6.4 s. Legs middling alone but strong together need the room.
+_MAX_OFFERS_PER_PLAYER: int = 4
+_MAX_OFFERS_PER_TEAM: int = 24
+_MAX_OFFERS_PER_GAME: int = 40
 
 # A pool leg is listed as an offer's correlated partner above this correlation.
 _DISPLAY_CORR_FLOOR: float = 0.05

@@ -142,8 +142,8 @@ break-even still builds entries.
 The pool is the game's legs the fit priced, highest `EV` first, one side of a line,
 under the per-player, per-team and per-game caps (`_select_bet_offers`,
 `prediction/correlation.py`). A ranked pool always fills to its cap, and the search's
-cost grows with it: at the caps a game costs about 1.4 s (synthetic 24-leg game,
-Underdog pooled curve; 1.7 s when every leg can push).
+cost grows with it: at the caps a game costs about 2.3 s, 4.2 s at most (154 saved
+game and app pairs, 2026-12-17 to 12-20).
 
 The thresholds are named module-level constants: `_BEAM_WIDTH`, `_MIN_PRODUCT_BOOST`,
 `_EXACT_PRICED_PER_SIZE` and `_KEPT_PER_SIZE` in `prediction/parlay.py`;

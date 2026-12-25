@@ -440,8 +440,13 @@ floors, the leg-pool floors and the pick'em filter's thresholds are gone.
   recommends. A lone side carries its EV (§5.1) and competes for its app's places, Underdog's
   among the modified payouts; it has no places of its own.
 - **Same-game entries** (`prediction.correlation.find_correlation`,
-  `prediction.parlay.beam_search_parlays`). A game's pool is its priced legs by `EV`, at most 2 a
-  player, 12 a team and 24 a game. The beam ranks a leg set by its pairs: a pair's value is
+  `prediction.parlay.beam_search_parlays`). A game's pool is its priced legs by `EV`, at most 4 a
+  player, 24 a team and 40 a game (owner, 12-25; 2, 12 and 24 before). On 154 saved game and app
+  pairs of 12-17 to 12-20 the wider pool raised a game's best entry from 1.06 to 1.09 and lowered
+  none. Those entries paid 0.78 against 0.60 a unit (difference −0.12 to +0.50, resampling games),
+  so the gain in money is unproven; most of it is Sleeper NHL stacks of one team's unders, whose
+  app discount the replay does not hold. No cap reached 1.13 but takes about 6 s a game. The beam
+  ranks a leg set by its pairs: a pair's value is
   the Gaussian copula's chance that both legs hit (`joint.pair_joint`, the two-leg case of the
   entry's own price) times the pair's payout modifiers. Per entry size the search exact-prices
   the first twelve admissible leg sets of its beam on the fitted chances and keeps the three

@@ -188,13 +188,7 @@ def _render_best_entry(
     entry = best_entry(parlays, game=game, date=date, platform=platform)
     if entry is None:
         return
-    section("Best entry", hint="The highest EV entry the search found in this game")
-    stat_strip(
-        [
-            Stat("EV", f"{entry['EV']:.2f}", title="Fitted value of $1 staked"),
-            Stat("Payout", f"{entry['Boost']:.2f}x"),
-        ]
-    )
+    stat_strip([Stat("EV", f"{entry['EV']:.2f}"), Stat("Payout", f"{entry['Boost']:.2f}x")])
     st.markdown("  \n".join(leg_label(leg) for leg in entry["legs"]))
     if st.button("Load best entry", key="best_entry_load"):
         load_story(entry["legs"], platform, offers)
