@@ -20,7 +20,7 @@ from sportstradamus.dashboard.columns import format_countdown
 
 # The countdown's hourglass, drawn rather than typed: the ⧗ glyph is missing from the display
 # fonts on most devices and renders as an empty box.
-_HOURGLASS = (
+_COUNTDOWN_GLASS = (
     '<svg class="hourglass" viewBox="0 0 8 10" width="7" height="9" fill="none" '
     'stroke="currentColor" stroke-width="1.1"><path d="M1 .6h6M1 9.4h6M1.6.6c0 3 4.8 3.4 4.8 '
     '4.4S1.6 6.4 1.6 9.4M6.4.6c0 3-4.8 3.4-4.8 4.4s4.8 1.4 4.8 4.4"/></svg>'
@@ -48,7 +48,7 @@ ECLIPSE = (
 def countdown_mark(minutes: float) -> str:
     """Time to the start behind an hourglass, a breathing star once the game is under way."""
     if minutes > 0:
-        return f'<span title="Locks in">{_HOURGLASS}{format_countdown(minutes)}</span>'
+        return f'<span title="Locks in">{_COUNTDOWN_GLASS}{format_countdown(minutes)}</span>'
     return f'<span title="In progress">{_LIVE_STAR}</span>'
 
 

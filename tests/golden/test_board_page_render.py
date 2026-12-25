@@ -217,7 +217,7 @@ def test_a_phone_card_names_the_players_team_and_its_start(monkeypatch, tmp_path
     card = next(m.value for m in at.markdown if 'class="oc-title">B. Pick<' in m.value)
     assert "Kelly 0.0%" in card
     assert '<span class="team-dot"' in card and "</span>NYK</span>" in card
-    assert 'title="Locks in"' in card
+    assert 'title="Locks in"><svg class="hourglass"' in card
 
 
 _SPUR = _offer("Z. Spur", 0.51, 0.93, 1.0) | {"Team": "SAS", "Opponent": "NYK", "Home": True}
