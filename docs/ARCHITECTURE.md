@@ -120,7 +120,7 @@ Sportstradamus/
 | `combined_markets.py` | Scrambled-Sobol NORTA kernel (`ComboComponent`, `combo_sum_quote`) that combines weighted component marginals into one combo-market predictive under a same-player residual correlation |
 | `io.py` | Atomic parquet/JSON IO and schema converters for the data hot path (history, parlay history, model pickles); `newest_capture`, a capture table's newest poll no later than a moment |
 | `locks.py` | Advisory file locks serializing the long-running jobs that share one checkout |
-| `stages.py` | `Stages`, a cron job's named stages: a stage that raises is logged and recorded, the stages after it still run, one whose `needs` failed is skipped, an `optional` one is skipped past the job's deadline (`SPORTSTRADAMUS_JOB_DEADLINE`, set by `scripts/run_job.sh`), and `run_due` runs a weekly or monthly stage once per date. Each stage prints one `STAGE` line to the job log, which `scripts/stage_summary.sh` reads into the Healthchecks ping |
+| `stages.py` | `Stages`, a cron job's named stages: a stage that raises is logged and recorded, the stages after it still run, one whose `needs` failed is skipped, an `optional` one is skipped past the job's deadline (`SPORTSTRADAMUS_JOB_DEADLINE`, set by `scripts/run_job.sh`), and `run_due` runs a weekly or monthly stage once per date. Each stage prints one `STAGE` line to the job log, which `scripts/stage_summary.sh` reads into the Healthchecks ping; `plan`, `progress` and `note` print the lines `meditate`'s live view reads |
 | `logging.py` | Structured JSON logging for CLI entry points (`get_logger`) |
 | `market_display.py` | Market slug → human display name |
 | `parlay_modifiers.py` | Expected-vs-actual quote reconciliation for pick'em correlation modifiers |
@@ -155,7 +155,9 @@ Sportstradamus/
 
 | Module | What's in it |
 |---|---|
-| `cli.py` | `meditate` click command — orchestrator: validates per-cell ship config, loads/updates each league's `Stats`, loops markets calling `train_market` |
+| `cli.py` | `meditate` click command — orchestrator: validates per-cell ship config, loads/updates each league's `Stats`, loops markets calling `train_market`. In a terminal, or with `--sync`, it hands the run to `supervisor.py` |
+| `supervisor.py` | `supervise` — runs the training as a `--plain` child process whose output goes to `logs/meditate.log`, under `monitor.py`'s live view; `--sync` pulls from prod before (`scripts/sync_from_prod.sh`) and pushes after (`scripts/sync_to_prod.sh`) |
+| `monitor.py` | `RunState` — folds the job log's `STAGE`/`PLAN`/`PROGRESS`/`NOTE` lines and tqdm frames into a run's state and renders it with `rich`; `stage_history` gives the ETA each stage's median over the last runs |
 | `pipeline.py` | `train_market(league, market, ...)` — the full per-market training loop: matrix load, distribution selection, target normalization, Optuna search, LightGBMLSS fit, dispersion calibration, temperature scaling, calibration-method selection, evaluation, model save |
 | `baselines.py` | Target-normalization strategy registry for the SkewNormal branch — slug → forward transform + decode pair |
 | `calibration.py` | `fit_book_weights`, `fit_model_weight`, blending slugs |

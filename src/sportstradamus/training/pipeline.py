@@ -60,6 +60,7 @@ from sportstradamus.helpers.distributions import (
     _dp_mu_from_mean,
 )
 from sportstradamus.helpers.io import market_file_slug, model_pickle_path
+from sportstradamus.helpers.stages import progress
 from sportstradamus.helpers.training_quotes import AUTHENTICITY_VALUES
 from sportstradamus.hurdle import HurdleZINB
 from sportstradamus.skew_normal import SkewNormal as SkewNormalDist
@@ -273,6 +274,11 @@ _DETERMINISTIC_MODEL_ROOT = _REPO_ROOT / "research" / "models" / "deterministic"
 # --deterministic is set. Deliberately small/fast: the goal is bit-identical
 # re-runs for the eval harness, NOT model quality. opt_rounds is read as
 # num_boost_round by model.train(...).
+# The dev box's physical cores. Torch, which computes LightGBMLSS's gradients, gets the same
+# cap: at its default of every logical core it fights LightGBM's threads, and a CV trial ran
+# 13 % slower (2026-12-25 bench, identical losses).
+LGB_THREADS = 8
+
 DETERMINISTIC_FIXED_PARAMS = {
     "opt_rounds": 30,
     "num_leaves": 31,
@@ -287,7 +293,7 @@ DETERMINISTIC_FIXED_PARAMS = {
     "bagging_freq": 0,
     "max_depth": -1,
     "max_bin": 127,
-    "num_threads": 8,  # --deterministic overrides to 1; multi-thread histogram reductions are not bit-reproducible
+    "num_threads": LGB_THREADS,  # --deterministic overrides to 1; multi-thread histogram reductions are not bit-reproducible
     "feature_pre_filter": False,
 }
 
@@ -1607,7 +1613,7 @@ def _step_select_hyperparams(
 
     hp_search_space = {
         "feature_pre_filter": ["none", [False]],
-        "num_threads": ["none", [8]],
+        "num_threads": ["none", [LGB_THREADS]],
         "max_depth": ["none", [-1]],
         "max_bin": ["none", [127]],
         "hist_pool_size": ["none", [9 * 1024]],
@@ -4759,6 +4765,7 @@ def train_market(
     dist_override = dist
     isolated_run = matrix_input is not None or artifact_output is not None
     pinned = pickle.loads(params_from.read_bytes()) if params_from is not None else None
+    progress("book weights")
     init = _step_init_market(
         league,
         market,
@@ -4776,6 +4783,7 @@ def train_market(
     cv = init["cv"]
     filename = init["filename"]
 
+    progress("matrix")
     loaded = _step_load_matrix(
         filename,
         league_start_date,
@@ -4824,6 +4832,7 @@ def train_market(
     with open(training_data_path, "rb") as matrix_stream:
         matrix_hash = hashlib.file_digest(matrix_stream, "sha256").hexdigest()
 
+    progress("distribution")
     splits = _step_build_splits(
         M,
         stat_data,
@@ -4988,6 +4997,7 @@ def train_market(
             market,
             "hurdle" if use_hurdle else "Mixture",
         )
+    progress("hyperparameter search")
     opt_params, _ = _step_select_hyperparams(
         splits["X_train"],
         dist,
@@ -5014,6 +5024,7 @@ def train_market(
         "deterministic": deterministic,
         "sn_param": sn_param,
     }
+    progress("fit")
     model = _step_fit_model(
         dist,
         dist_info["dist_obj"],
@@ -5033,6 +5044,7 @@ def train_market(
             **fit_settings,
         )
 
+    progress("calibrate")
     preds = _step_predict_splits(
         model,
         dist,
@@ -5120,6 +5132,7 @@ def train_market(
     # above, and the dump and SHAP pass below, stay on the sibling: only the pickle serves it.
     served_model, served_anchor, refit_record = model, anchor, {}
     if refit_all:
+        progress("refit")
         served_model = _step_fit_model(
             dist,
             dist_info["dist_obj"],
@@ -5192,6 +5205,7 @@ def train_market(
         )
     )
 
+    progress("persist")
     _step_persist_artifacts(
         filedict=filedict,
         splits=splits,
@@ -5228,6 +5242,7 @@ def train_market(
     # skip hurdle (HurdleZINB has two separate boosters; SHAP would need a
     # custom path — defer to a follow-up if hurdle drift becomes interesting).
     if not deterministic and artifact_output is None and not use_hurdle:
+        progress("shap")
         test_df = splits["X_test"].copy()
         test_df["Result"] = splits["y_test"]["Result"].to_numpy()
         compute_market_importance(league, market, model, test_df)

@@ -4,13 +4,16 @@ import faulthandler
 import importlib.resources as pkg_resources
 import json
 import os
+import sys
 import warnings
+from collections.abc import Callable
 from pathlib import Path
 
 import click
 import numpy as np
 import pandas as pd
 import tabulate
+import torch
 from tqdm import tqdm
 
 from sportstradamus import data, simulation
@@ -24,7 +27,7 @@ from sportstradamus.helpers.locks import (
     TRAINING_ARTIFACTS_LOCK_FILE,
     hold_for_process,
 )
-from sportstradamus.helpers.stages import Stages
+from sportstradamus.helpers.stages import Stages, note, plan
 from sportstradamus.prediction import pair_correlation
 from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, pair_links
 from sportstradamus.training import (
@@ -33,6 +36,7 @@ from sportstradamus.training import (
     game_line_model,
     pair_fit,
     simulation_lines,
+    supervisor,
 )
 from sportstradamus.training.calibration import fit_book_weights
 from sportstradamus.training.correlate import correlate
@@ -41,6 +45,7 @@ from sportstradamus.training.pipeline import (
     _FORCEABLE_DISTS,
     _TEMPERATURE_BOUNDS,
     DIST_TRAINING_LOSS_CHOICES,
+    LGB_THREADS,
     LOSS_AUTO,
     train_market,
 )
@@ -148,19 +153,18 @@ def _warn_ship_gate(
             log.warning("ship-gate warn", extra={"league": lg, "market": market})
     if not rows:
         return
-    click.secho(
-        "\nSHIP-GATE WARNINGS (served cells failing fresh gates or at the temperature cap"
-        " — still serving)",
-        bold=True,
+    note(
+        "SHIP-GATE WARNINGS (served cells failing fresh gates or at the temperature cap"
+        " — still serving)"
     )
-    click.echo(
+    note(
         tabulate.tabulate(
             rows,
             headers=["cell", "failed gates / flags", "g4_pit_ks (max)", "bss"],
             tablefmt="github",
         )
     )
-    click.echo(
+    note(
         'To cull: set "shipped": "withheld" in stat_meta.json (quoted offers then serve the book '
         "consensus, unquoted props leave the board; the next meditate prunes the pickle, or "
         "sportstradamus ship config --branch devel --prune prunes it now)."
@@ -327,7 +331,92 @@ def _withhold_cell(
     )
 
 
+def _admit_leagues(league: str) -> dict:
+    """Each league this run covers and its Stats: the one named, or every live league."""
+    structs = {}
+    for lg_name, cls in (
+        ("NBA", StatsNBA),
+        ("NFL", StatsNFL),
+        ("WNBA", StatsWNBA),
+        ("MLB", StatsMLB),
+        ("NHL", StatsNHL),
+    ):
+        if league not in ("All", lg_name):
+            continue
+        struct = cls()
+        if league == "All" and not odds_budget.league_is_live(lg_name, struct.season_start):
+            continue
+        structs[lg_name] = struct
+    return structs
+
+
+def _refit_stages(stat_structs: dict) -> list[tuple[str, Callable, object, list[str]]]:
+    """The whole-league refits that follow training: ``(stage, fn, its Stats, needs)``, in order.
+
+    Once every league has trained: a refit that fails costs no league its models. NFL's engine
+    refreshes drive efficiencies before the score model reads them.
+    """
+    leagues = stat_structs.keys()
+    stages = [
+        (f"pair fit {lg}", pair_fit.refit, stat_structs[lg], [f"update {lg}"])
+        for lg in sorted(leagues & pair_correlation.tables().keys())
+    ]
+    for lg in sorted(leagues & simulation.LEAGUES.keys()):
+        stages.append(
+            (f"sim refit {lg}", simulation.LEAGUES[lg].refit, stat_structs[lg], [f"update {lg}"])
+        )
+        if lg in simulation_lines.PRIOR:
+            stages.append(
+                (
+                    f"game simulation fit {lg}",
+                    simulation_lines.refit,
+                    stat_structs[lg],
+                    [f"sim refit {lg}"],
+                )
+            )
+    stages += [
+        (f"game score fit {lg}", game_line_model.refit, stat_structs[lg], [f"update {lg}"])
+        for lg in sorted(leagues)
+    ]
+    return stages
+
+
+def _plan_run(stat_structs, active_markets, *, refresh: bool, reports: bool, refits) -> None:
+    """Announce every stage the training run will reach, for the live view's totals and ETA."""
+    for lg in stat_structs:
+        plan(f"update {lg}")
+    for lg, markets in active_markets.items():
+        if lg not in stat_structs:
+            continue
+        prep = ["book weights", "correlate"] if refresh else []
+        for name in [*prep, "trim gamelog"]:
+            plan(f"{name} {lg}")
+        for market in markets:
+            plan(f"train {lg} {market}")
+        if reports:
+            plan(f"report {lg}")
+    if reports:
+        plan("ship gate warnings")
+    for name, *_ in refits:
+        plan(name)
+
+
 @click.command()
+@click.option(
+    "--sync/--no-sync",
+    default=False,
+    help=(
+        "Pull production's data first (scripts/sync_from_prod.sh) and push the results after "
+        "(scripts/sync_to_prod.sh, one league's share under --league). A failed pull trains "
+        "nothing; a run with failed stages asks before pushing; a crash never pushes."
+    ),
+)
+@click.option(
+    "--plain",
+    is_flag=True,
+    hidden=True,
+    help="Print the job log's raw lines instead of the live view (the view's own child run).",
+)
 @click.option(
     "--force/--no-force",
     default=False,
@@ -621,6 +710,8 @@ def _withhold_cell(
     ),
 )
 def meditate(
+    sync,
+    plain,
     force,
     league,
     rebuild_correlations,
@@ -673,6 +764,13 @@ def meditate(
         league=league,
         market=market,
     )
+    if sync or (not plain and sys.stdout.isatty()):
+        raise SystemExit(
+            supervisor.supervise(
+                click.get_current_context(), league=league, market=market, sync=sync
+            )
+        )
+    torch.set_num_threads(LGB_THREADS)
     _lock_production_artifacts(
         league,
         market,
@@ -760,19 +858,19 @@ def meditate(
     ):
         stages.run("savant fetch", savant_fetch.main, ["run"], standalone_mode=False, optional=True)
 
-    stat_structs = {}
-    for lg_name, cls in (
-        ("NBA", StatsNBA),
-        ("NFL", StatsNFL),
-        ("WNBA", StatsWNBA),
-        ("MLB", StatsMLB),
-        ("NHL", StatsNHL),
-    ):
-        if league not in ("All", lg_name):
-            continue
-        struct = cls()
-        if league == "All" and not odds_budget.league_is_live(lg_name, struct.season_start):
-            continue
+    stat_structs = _admit_leagues(league)
+    reports = not deterministic and not matrix_only and artifact_output is None
+    trained = {lg: struct for lg, struct in stat_structs.items() if lg in active_markets}
+    training = not rebuild_correlations
+    refits = _refit_stages(trained) if reports and whole_league and training else []
+    _plan_run(
+        stat_structs,
+        active_markets if training else {},
+        refresh=refresh,
+        reports=reports and training,
+        refits=refits,
+    )
+    for lg_name, struct in stat_structs.items():
         stages.run(
             f"update {lg_name}",
             _load_league,
@@ -781,7 +879,6 @@ def meditate(
             full_rebuild=full_rebuild,
             refresh=refresh,
         )
-        stat_structs[lg_name] = struct
 
     if rebuild_correlations:
         for lg in active_markets:
@@ -962,39 +1059,12 @@ def meditate(
                 **train_kwargs,
             )
 
-        if not deterministic and not matrix_only and artifact_output is None:
+        if reports:
             stages.run(f"report {lg}", report, needs=[loaded])
 
-    if not deterministic and not matrix_only and artifact_output is None:
+    if reports:
         updated = {lg for lg in stat_structs if f"update {lg}" not in stages.failed}
         stages.run("ship gate warnings", _warn_ship_gate, active_markets, ship_config, updated, log)
-        if whole_league:
-            # Once every league has trained: a refit that fails costs no league its models.
-            trained = active_markets.keys() & stat_structs.keys()
-            for lg in sorted(trained & pair_correlation.tables().keys()):
-                stages.run(
-                    f"pair fit {lg}", pair_fit.refit, stat_structs[lg], needs=[f"update {lg}"]
-                )
-            for lg in sorted(trained & simulation.LEAGUES.keys()):
-                stages.run(
-                    f"sim refit {lg}",
-                    simulation.LEAGUES[lg].refit,
-                    stat_structs[lg],
-                    needs=[f"update {lg}"],
-                )
-                if lg in simulation_lines.PRIOR:
-                    stages.run(
-                        f"game simulation fit {lg}",
-                        simulation_lines.refit,
-                        stat_structs[lg],
-                        needs=[f"sim refit {lg}"],
-                    )
-            # NFL's engine refreshes drive efficiencies before the score model reads them.
-            for lg in sorted(trained):
-                stages.run(
-                    f"game score fit {lg}",
-                    game_line_model.refit,
-                    stat_structs[lg],
-                    needs=[f"update {lg}"],
-                )
+    for name, refit_fn, struct, needs in refits:
+        stages.run(name, refit_fn, struct, needs=needs)
     stages.finish()

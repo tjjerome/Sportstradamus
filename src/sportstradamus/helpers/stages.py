@@ -9,6 +9,13 @@ to open the job's Healthchecks ping with what failed, what was skipped and what 
 A line is tab-separated, ``STAGE<TAB>status<TAB>name<TAB>secs<TAB>detail``, with status one of
 ``start``, ``ok``, ``fail`` or ``skip``. It goes to stdout, the job log, because the shared
 loggers send INFO only to their own files.
+
+Three more lines feed ``meditate``'s live view (``training/monitor.py``), which reads the log:
+
+- ``PLAN<TAB>name``: a stage the job expects to run, for the view's totals and ETA.
+- ``PROGRESS<TAB>label<TAB>done<TAB>total<TAB>limit_s``: where the running stage is, the three
+  numbers optional (blank when absent).
+- ``NOTE<TAB>text``: a line the run's closing summary shows, such as a ship-gate warning.
 """
 
 from __future__ import annotations
@@ -36,6 +43,28 @@ def _line(status: str, name: str, secs: float | None = None, detail: str = "") -
     shown = "" if secs is None else str(round(secs))
     detail = re.sub(r"\s+", " ", detail)
     print(f"STAGE\t{status}\t{name}\t{shown}\t{detail}", flush=True)
+
+
+def plan(name: str) -> None:
+    """Announce stage ``name`` as one the job expects to run."""
+    print(f"PLAN\t{name}", flush=True)
+
+
+def progress(
+    label: str, done: int | None = None, total: int | None = None, limit_s: float | None = None
+) -> None:
+    """Say where the running stage is: a step ``label``, optionally ``done`` of ``total``.
+
+    ``limit_s`` is the step's time cap, when time rather than a count bounds it.
+    """
+    numbers = ["" if value is None else str(round(value)) for value in (done, total, limit_s)]
+    print("\t".join(["PROGRESS", label, *numbers]), flush=True)
+
+
+def note(text: str) -> None:
+    """Hand ``text`` to the run's closing summary, one NOTE line per line of text."""
+    for line in text.splitlines():
+        print(f"NOTE\t{line}", flush=True)
 
 
 class Stages:

@@ -12,7 +12,7 @@ morning:
   sportstradamus prophecize      # score + write dashboard snapshots
 
 weekly, on the dev box (or when model accuracy drops):
-  GIT_PULL=0 DASHBOARD_UNIT= scripts/run_job.sh meditate   # retrain, then scripts/sync_to_prod.sh
+  poetry run meditate --sync     # pull from prod, retrain, push to prod (below)
 ```
 
 League activity — which leagues `confer` polls and `prophecize`/`meditate` update —
@@ -72,13 +72,22 @@ leftover `<repo-dir>` as an input redirect, and the line never runs.
 | `prophecize` | hourly, 8am–8pm | 20 min | score offers; write dashboard snapshots, forward captures, pickem pool and paper decisions |
 | `confer` | 5 slots a day | 10 min | broad odds/props fetch, the credit governor deciding which leagues each slot fetches; then retry a pending paper decision |
 | `reflect` | nightly 2am | 3 h | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, the NBA's and NHL's play-by-play links, the WNBA's play-by-play and the game simulation's nightly steps; then the upkeep that has come due (below) |
-| `meditate` | weekly, by hand on the dev box | 8 h | retrain models; `scripts/sync_to_prod.sh` sends the results (below) |
+| `meditate` | weekly, by hand on the dev box | 8 h under `run_job.sh` | retrain models; `--sync` pulls before and pushes after (below) |
 | `vigil` | every 10 min, game hours | 5 min | closing-line capture for games starting in 5–25 min; no-op tick when nothing is due or spooled |
 
-`meditate` has no cron line: it runs by hand on the dev box, through the wrapper for its
-limit, stages and pings, as `GIT_PULL=0 DASHBOARD_UNIT= scripts/run_job.sh meditate [args]`
-(`GIT_PULL=0` leaves the dev checkout where it is; the dev box runs no dashboard unit). Its
-output goes to `logs/meditate.log`.
+`meditate` has no cron line: it runs by hand on the dev box as `poetry run meditate --sync
+[args]`. In a terminal it draws a live view of the run: each league's update, a bar of trained
+cells per league with the running cell's step (the hyperparameter search against its time
+cap), the refits, failed stages and an ETA from the last three runs' stage times. The training
+runs as a child process whose whole output goes to `logs/meditate.log`; the hidden `--plain`
+prints those raw lines instead. Ctrl+C stops the child and pushes nothing. `--sync` runs
+`scripts/sync_from_prod.sh` first, under the dev cron's lock (a failed pull trains nothing;
+output in `logs/sync_from_prod.log`), and `scripts/sync_to_prod.sh` after (`--league L` sends
+that league alone; output in `logs/sync_to_prod.log`, the deletion prompt on the terminal). A
+clean run pushes; a run with a failed or skipped stage lists them and asks; a crash never
+pushes. Through the wrapper, `GIT_PULL=0 DASHBOARD_UNIT= scripts/run_job.sh meditate [args]`
+adds the 8 h limit and pings, with the raw lines in the same log (`GIT_PULL=0` leaves the dev
+checkout where it is; the dev box runs no dashboard unit).
 
 A job runs as named stages (`helpers/stages.py`). A stage that raises is logged with its
 traceback and the stages after it still run; a stage that needs a failed one's output is
@@ -376,14 +385,15 @@ runtime outputs and collector snapshots (`scripts/sync_from_prod.sh`), so nothin
 prod prunes (feature-log partitions, history rows) is lost before dev has a copy.
 
 ```cron
-30 6 * * 1 cd <repo-dir> && { date -u +"start \%FT\%TZ"; PATH=<home>/.local/bin:/usr/bin:/bin flock -n /tmp/sportstradamus-sync-from-prod.lock timeout 2h scripts/sync_from_prod.sh && ls -1 archive/archive.duckdb.bak-* | head -n -3 | xargs -r rm -fv --; echo "exit=$?"; } >> logs/sync_from_prod.log 2>&1
+30 6 * * 1 cd <repo-dir> && { date -u +"start \%FT\%TZ"; PATH=<home>/.local/bin:/usr/bin:/bin flock -n /tmp/sportstradamus-sync-from-prod.lock timeout 2h scripts/sync_from_prod.sh; echo "exit=$?"; } >> logs/sync_from_prod.log 2>&1
 ```
 
 Monday 06:30 CDT falls after `reflect` and before the first
 `confer`, so the weekend's games arrive before the Monday reads. `timeout` bounds
 the prod-side archive flock, which has no timeout of its own. After a green sync
-the line keeps the newest 3 `archive.duckdb.bak-*` copies (`merge-archives` writes
-one per sync, about 2.5 GB each) and deletes the rest. It skips `run_job.sh`, whose
+the script keeps the newest 3 `archive.duckdb.bak-*` copies (`merge-archives` writes
+one per sync, about 2.5 GB each) and deletes the rest; an older crontab line that
+prunes them itself still works. The line skips `run_job.sh`, whose
 self-deploy pull would move the dev checkout. A Monday with no `start` line in the
 log means WSL was not running at 06:30: run the line by hand. The fold step can
 leave `banned_combos.json` and `parlay_rake.json` modified in the checkout; review

@@ -600,17 +600,22 @@ class Stats:
         self.model_dependency_namespace = DEPENDENCY_NAMESPACE
         self.snapshot_only_rebuild = False
         self.model_dependency_inventory: dict[str, str] = {}
-        # NHL cold rebuilds repeatedly revisit the same immutable gamelog for every
-        # slate. Cache normalized dates and the active gameday only in that mode;
-        # live serving remains uncached so in-place collector updates are visible.
+        # A training matrix build revisits the same immutable gamelog for every slate, as an
+        # NHL cold rebuild does. Cache normalized dates, player names and the active gameday
+        # only then; live serving stays uncached so in-place collector updates are visible.
+        self._logs_frozen = False
         self._snapshot_date_cache: dict[str, tuple[tuple[int, int, str], pd.Series]] = {}
         self._snapshot_gameday_cache: tuple[tuple[int, int, str, date], pd.DataFrame] | None = None
         self._snapshot_player_name_cache: tuple[tuple[int, int, str], pd.Series] | None = None
 
+    def _reuse_log_caches(self) -> bool:
+        """Whether the logs hold still: inside a matrix build, or an NHL cold rebuild."""
+        return self._logs_frozen or (self.league == "NHL" and self.snapshot_only_rebuild)
+
     def _normalized_log_dates(self, frame: pd.DataFrame, *, cache_name: str) -> pd.Series:
-        """Return normalized log dates, caching immutable NHL rebuild inputs."""
+        """Return normalized log dates, cached while the logs hold still."""
         date_column = self.log_strings["date"]
-        if self.league != "NHL" or not self.snapshot_only_rebuild:
+        if not self._reuse_log_caches():
             return pd.to_datetime(frame[date_column]).dt.normalize()
 
         key = (id(frame), len(frame), date_column)
@@ -631,12 +636,12 @@ class Stats:
         return self._normalized_log_dates(self.teamlog, cache_name="teamlog")
 
     def _gamelog_on(self, target_date: date) -> pd.DataFrame:
-        """Return one historical gameday, reusing it within an NHL cold rebuild.
+        """Return one historical gameday, reused while the logs hold still.
 
         Its names are accent-free, as offers, the roster and the short gamelog carry them: NBA
         rows stored before mid-November 2026 hold raw ones ("Nikola Jokić"), which match no offer.
         """
-        reuse = self.league == "NHL" and self.snapshot_only_rebuild
+        reuse = self._reuse_log_caches()
         key = (id(self.gamelog), len(self.gamelog), self.log_strings["date"], target_date)
         cached = self._snapshot_gameday_cache
         if not reuse or cached is None or cached[0] != key:
@@ -651,9 +656,9 @@ class Stats:
         return cached[1].copy(deep=False)
 
     def _normalized_gamelog_players(self) -> pd.Series:
-        """Return accent-normalized NHL player names for an immutable cold rebuild."""
+        """Return accent-normalized player names, cached while the logs hold still."""
         player_column = self.log_strings["player"]
-        if self.league != "NHL" or not self.snapshot_only_rebuild:
+        if not self._reuse_log_caches():
             return self.gamelog[player_column].apply(remove_accents)
 
         key = (id(self.gamelog), len(self.gamelog), player_column)
@@ -2560,63 +2565,68 @@ class Stats:
             self.log_strings["home"]: "Home",
             market: "Result",
         }
-        for gameDate, players in tqdm(
-            gamedays, unit="gameday", desc="Gathering Training Data", total=len(gamedays)
-        ):
-            offers_df = players.loc[:, offerKeys.keys()].rename(columns=offerKeys)
-            offers_df["Result"] = offers_df["Result"].clip(0, None)
+        # The logs hold still for the whole loop, so its per-slate date and name reads cache.
+        self._logs_frozen = True
+        try:
+            for gameDate, players in tqdm(
+                gamedays, unit="gameday", desc="Gathering Training Data", total=len(gamedays)
+            ):
+                offers_df = players.loc[:, offerKeys.keys()].rename(columns=offerKeys)
+                offers_df["Result"] = offers_df["Result"].clip(0, None)
 
-            offers_df.index = offers_df["Player"]
-            offers_df = offers_df.loc[~offers_df.index.duplicated()]
-            offers = offers_df.to_dict("records")
+                offers_df.index = offers_df["Player"]
+                offers_df = offers_df.loc[~offers_df.index.duplicated()]
+                offers = offers_df.to_dict("records")
 
-            self._dispatch_volume_stats(offers, gameDate, market)
+                self._dispatch_volume_stats(offers, gameDate, market)
 
-            stats = self.get_stats(market, offers, gameDate)
-            # A historical gameday can have result rows but no reconstructable
-            # as-of feature rows (for example, every listed player fell off the
-            # snapshot depth chart).  Such a day contributes no observations.
-            # Skip it before joining quote columns: an empty quote frame has no
-            # ``Archived`` column and must not turn an expected data gap into a
-            # full-rebuild failure.
-            if stats.empty:
-                continue
-            usage = players[usage_stat]
-            usage.index = players[self.log_strings["player"]]
-            usage = usage.loc[stats.index]
-            usage = usage[~usage.index.duplicated(keep="first")]
+                stats = self.get_stats(market, offers, gameDate)
+                # A historical gameday can have result rows but no reconstructable
+                # as-of feature rows (for example, every listed player fell off the
+                # snapshot depth chart).  Such a day contributes no observations.
+                # Skip it before joining quote columns: an empty quote frame has no
+                # ``Archived`` column and must not turn an expected data gap into a
+                # full-rebuild failure.
+                if stats.empty:
+                    continue
+                usage = players[usage_stat]
+                usage.index = players[self.log_strings["player"]]
+                usage = usage.loc[stats.index]
+                usage = usage[~usage.index.duplicated(keep="first")]
 
-            date = gameDate.strftime("%Y-%m-%d")
-            # The archive read takes one time; a gameday's games start at different hours.
-            reads = (
-                players.drop_duplicates(self.log_strings["player"])
-                .set_index(self.log_strings["player"])["ReadAt"]
-                .loc[stats.index]
-            )
-            stats = stats.join(
-                pd.concat(
-                    self.resolve_player_market_odds(group, market, date, read_at)
-                    for read_at, group in stats.groupby(reads)
+                date = gameDate.strftime("%Y-%m-%d")
+                # The archive read takes one time; a gameday's games start at different hours.
+                reads = (
+                    players.drop_duplicates(self.log_strings["player"])
+                    .set_index(self.log_strings["player"])["ReadAt"]
+                    .loc[stats.index]
                 )
-            )
-            stats = stats.join(offers_df["Result"])
-            stats["Player"] = stats.index
-            stats["Date"] = date
-            stats["GameTime"] = reads + TRAINING_LOOKBACK
-            if self.league == "MLB":
-                # Book-first: keep only real-odds rows so book-quoted MLB cells stay
-                # Archived-only. Hold participation rows aside as a fallback used only
-                # when the market turns out to have no archived odds at all (below).
-                # A prop on a player who never batted, or a pitcher who faced no batter,
-                # cannot settle (Sleeper voids it): pinch runners, starters pulled before
-                # a batter, the hitters quoted under walks allowed on 2026-03-26.
-                matrix.extend(stats.loc[stats["Archived"] & (usage > 0)].to_dict("records"))
-                if not matrix:
-                    mlb_bookless.extend(stats.loc[usage > usage_cutoff].to_dict("records"))
-            else:
-                matrix.extend(
-                    stats.loc[stats["Archived"] | (usage > usage_cutoff)].to_dict("records")
+                stats = stats.join(
+                    pd.concat(
+                        self.resolve_player_market_odds(group, market, date, read_at)
+                        for read_at, group in stats.groupby(reads)
+                    )
                 )
+                stats = stats.join(offers_df["Result"])
+                stats["Player"] = stats.index
+                stats["Date"] = date
+                stats["GameTime"] = reads + TRAINING_LOOKBACK
+                if self.league == "MLB":
+                    # Book-first: keep only real-odds rows so book-quoted MLB cells stay
+                    # Archived-only. Hold participation rows aside as a fallback used only
+                    # when the market turns out to have no archived odds at all (below).
+                    # A prop on a player who never batted, or a pitcher who faced no batter,
+                    # cannot settle (Sleeper voids it): pinch runners, starters pulled before
+                    # a batter, the hitters quoted under walks allowed on 2026-03-26.
+                    matrix.extend(stats.loc[stats["Archived"] & (usage > 0)].to_dict("records"))
+                    if not matrix:
+                        mlb_bookless.extend(stats.loc[usage > usage_cutoff].to_dict("records"))
+                else:
+                    matrix.extend(
+                        stats.loc[stats["Archived"] | (usage > usage_cutoff)].to_dict("records")
+                    )
+        finally:
+            self._logs_frozen = False
 
         if not matrix:
             # No archived odds anywhere for this MLB market — assemble the book-less cell

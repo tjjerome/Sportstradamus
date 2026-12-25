@@ -71,6 +71,8 @@ pillow = ">=10"
 cvxpy = ">=1.4"
 pyyaml = ">=6.0"
 tabulate = ">=0.9"
+# meditate's live terminal view (training/monitor.py).
+rich = ">=13"
 
 [tool.poetry.scripts]
 sportstradamus = "sportstradamus.cli:cli"

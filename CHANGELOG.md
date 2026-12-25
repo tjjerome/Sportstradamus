@@ -6,6 +6,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 ## [Unreleased]
 
 ### Added
+- `meditate --sync` pulls from prod, trains and pushes; in a terminal `meditate` draws a live view of the run with an ETA.
 - NHL first-period and MLB first-inning and first-five game lines settle from play-by-play.
 - Full-game forecasts, simulated early lines, and quote-based game-line and Combo pricing for Underdog and Sleeper.
 - Underdog game-price captures include alternate spreads and totals with their observation times.
@@ -22,6 +23,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
   first release that allows Pillow 13.
 
 ### Changed
+- `meditate`'s hyperparameter trials run about 13 % faster: torch shares LightGBM's 8-thread cap.
 - `vigil` no longer buys the books' alternate game-line ladders at the close, to save credits.
 - The dashboard drops its explanatory notes and hints on Games, Tonight, the Board, the slip, offer details and Receipts; empty states say only what is missing.
 - `prophecize` about half as long, same board: team lines read once a run, the offer

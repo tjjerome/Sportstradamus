@@ -131,6 +131,23 @@ def test_the_summary_names_failed_skipped_unfinished_and_slowest_stages():
     ]
 
 
+def test_the_live_view_lines_leave_the_summary_alone(capsys):
+    stages_module.plan("train NFL tds")
+    stages_module.progress("hyperparameter search", 12, 150, 300.0)
+    stages_module.progress("matrix")
+    stages_module.note("SHIP-GATE WARNINGS\n| cell |")
+    out = capsys.readouterr().out
+
+    assert [line.split("\t") for line in out.splitlines()] == [
+        ["PLAN", "train NFL tds"],
+        ["PROGRESS", "hyperparameter search", "12", "150", "300"],
+        ["PROGRESS", "matrix", "", "", ""],
+        ["NOTE", "SHIP-GATE WARNINGS"],
+        ["NOTE", "| cell |"],
+    ]
+    assert _summary(out + "STAGE\tstart\ta\t\t\nSTAGE\tok\ta\t3\t\n") == ["slowest: a 3s"]
+
+
 def _missing_actual():
     raise KeyError("Actual")
 

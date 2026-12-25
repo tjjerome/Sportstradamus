@@ -3,6 +3,12 @@ Usage: sportstradamus meditate [OPTIONS]
   Train or retrain LightGBMLSS models for each configured market.
 
 Options:
+  --sync / --no-sync              Pull production's data first
+                                  (scripts/sync_from_prod.sh) and push the
+                                  results after (scripts/sync_to_prod.sh, one
+                                  league's share under --league). A failed pull
+                                  trains nothing; a run with failed stages asks
+                                  before pushing; a crash never pushes.
   --force / --no-force            Skip markets with fresh data (default). Pass
                                   --force to rebuild the prior correlation CSV
                                   cache and build markets whose models are

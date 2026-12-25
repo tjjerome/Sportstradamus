@@ -2,7 +2,7 @@
 # Pull production's odds archive, runtime outputs, simulated-bettor ledger and
 # player/team collector snapshots down to this dev machine and fold them in
 # losslessly. Run from
-# the dev box whenever you want to sync up:
+# the dev box whenever you want to sync up (`meditate --sync` runs it first):
 #
 #   scripts/sync_from_prod.sh             # full sync
 #   scripts/sync_from_prod.sh --dry-run   # print the commands without running them
@@ -49,6 +49,8 @@ case "${1:-}" in
 esac
 
 ARCHIVE_LOCK="/tmp/sportstradamus-archive.lock"
+# Archive backups kept after a sync: a few weeks to roll back to, ~7.5 GB of disk.
+KEEP_BACKUPS=3
 SNAPSHOT="/tmp/sportstradamus_prod_snapshot.duckdb"
 # Data dirs pulled additively (update mode, never delete; see header).
 PULL_RELS=(
@@ -138,5 +140,16 @@ run poetry run python -m sportstradamus.scripts.fold_modifier_overrides --prune
 # shellcheck disable=SC2029
 run ssh "${SSH_OPTS[@]}" "$PROD_SSH" "rm -f '$SNAPSHOT'"
 run rm -f "$SNAPSHOT"
+
+# 7. merge-archives backs dev's archive up on every sync, about 2.5 GB a copy: keep the
+#    newest KEEP_BACKUPS and delete the rest.
+#    The stamps are fixed-width epoch seconds, so the glob's order is oldest first.
+shopt -s nullglob
+backups=("$LOCAL_DIR"/archive/archive.duckdb.bak-*)
+if ((${#backups[@]} > KEEP_BACKUPS)); then
+    for old in "${backups[@]:0:${#backups[@]}-KEEP_BACKUPS}"; do
+        run rm -f "$old"
+    done
+fi
 
 echo ">> sync complete."

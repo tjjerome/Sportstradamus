@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Push this dev machine's locally-produced data UP to the production server. Run
-# from the dev box after a local `meditate`, whose first stage is the Savant fetch, or a
-# collector run by hand:
+# from the dev box after a local `meditate` (`meditate --sync` runs it at the end), whose
+# first stage is the Savant fetch, or a collector run by hand:
 #
 #   scripts/sync_to_prod.sh             # sync models + serving artifacts + collector snapshots
 #   scripts/sync_to_prod.sh --dry-run   # show what would change, touch nothing
@@ -187,12 +187,16 @@ sync_pass() {
         preview="$(rsync -ain "${filter[@]}" "$src/" "$dest/")"
         deletions="$(printf '%s\n' "$preview" | sed -n 's/^\*deleting[[:space:]]*//p')"
         if [[ -n "$deletions" ]]; then
-            echo
-            echo "These prod files under $src_rel are NOT on dev and WILL BE DELETED:"
-            # shellcheck disable=SC2086  # intentional split: one filename per line
-            printf '   %s\n' $deletions
-            echo
-            read -r -p "Delete the above and mirror dev onto prod? [y/N] " reply < /dev/tty
+            # The question goes to the terminal, where the answer is read: under
+            # `meditate --sync` stdout is a log file nobody is watching.
+            {
+                echo
+                echo "These prod files under $src_rel are NOT on dev and WILL BE DELETED:"
+                # shellcheck disable=SC2086  # intentional split: one filename per line
+                printf '   %s\n' $deletions
+                echo
+            } | tee /dev/tty
+            read -r -p "Delete the above and mirror dev onto prod? [y/N] " reply < /dev/tty 2> /dev/tty
             if [[ ! "$reply" =~ ^[Yy]$ ]]; then
                 echo ">> aborted; prod unchanged."
                 exit 1

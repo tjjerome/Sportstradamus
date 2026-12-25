@@ -1,11 +1,18 @@
 """LightGBMLSS hyperparameter search utilities."""
 
+import time
+
 import numpy as np
 import torch
 
 from sportstradamus.helpers import get_logger
+from sportstradamus.helpers.stages import progress
 
 logger = get_logger(__name__)
+
+# Seconds between the search's PROGRESS lines: often enough for the live view's clock, few
+# enough that a five-minute search adds a few dozen lines to the job log.
+_PROGRESS_EVERY_S = 2.0
 
 
 class _BoundedResponseFn:
@@ -224,7 +231,17 @@ def run_hyper_opt(
         seed_params["boosting"] = "gbdt"
         study.enqueue_trial(seed_params)
 
-    study.optimize(objective, n_trials=n_trials, timeout=60 * max_minutes, show_progress_bar=True)
+    limit_s = 60 * max_minutes
+    progress("hyperparameter search", 0, n_trials, limit_s)
+    last_report = time.monotonic()
+
+    def report_progress(study, _trial):
+        nonlocal last_report
+        if time.monotonic() - last_report >= _PROGRESS_EVERY_S:
+            last_report = time.monotonic()
+            progress("hyperparameter search", len(study.trials), n_trials, limit_s)
+
+    study.optimize(objective, n_trials=n_trials, timeout=limit_s, callbacks=[report_progress])
 
     logger.info("Hyper-Parameter Optimization finished.")
     logger.info("  Number of finished trials: %d", len(study.trials))
