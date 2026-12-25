@@ -340,8 +340,7 @@ def entry_record(entries: pd.DataFrame, rng: np.random.Generator) -> pd.DataFram
     Returns:
         ``ENTRY_RECORD_COLS``: :func:`play_record`'s columns for entries in place of legs,
         with ``ev`` (the mean fitted value of a unit staked, over the entries that carry one:
-        none before 2026-11-27 does) and
-        ``payout`` (the mean an all-hit entry pays).
+        none before 2026-11-27 does) and ``payout`` (the mean an all-hit entry pays).
     """
     graded = entries[entries["Legs Resolved"] == entries["Bet Size"]]
     won = graded["Misses"] == 0

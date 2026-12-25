@@ -128,8 +128,8 @@ _OFFER_KEEP_COLS = [
 _OFFER_SIGNAL_COLS = ["Boost", "Model EV", "Market EV"]
 
 # Internal correlation cols dropped from current_parlays.parquet — these are
-# scoring artifacts not useful for human review. `Fit Indep P` is kept (the value
-# at the fitted chances if the legs were independent) so users can compare against the correlation-aware joint.
+# scoring artifacts not useful for human review. `Fit Indep P` is kept (the value at
+# the fitted chances if the legs were independent) so users can compare it with `EV`.
 # `Bet ID` is an internal join key (leg-index tuple), not useful for human
 # review.
 _PARLAY_DROP_COLS = ["Corr Pairs", "Boost Pairs", "Indep PB", "Bet ID"]

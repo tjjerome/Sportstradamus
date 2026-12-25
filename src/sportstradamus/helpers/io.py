@@ -511,9 +511,10 @@ def read_parlay_hist(
 
     ``columns`` projects the read (pyarrow-level) for callers that only need scalar
     columns; the list<->tuple normalization then only touches whichever list columns
-    were actually requested, and a column older day files lack reads blank there. ``days`` restricts the read to those date partitions,
-    for callers that resolve a handful of recent days -- reading the whole history
-    materializes every nested ``legs`` list as Python objects and costs GBs.
+    were actually requested, and a column older day files lack reads blank there.
+    ``days`` restricts the read to those date partitions, for callers that resolve a
+    handful of recent days -- reading the whole history materializes every nested
+    ``legs`` list as Python objects and costs GBs.
 
     A ``days`` read deliberately skips the legacy single file, which is not
     date-partitioned: callers that pass ``days`` migrate it first (see

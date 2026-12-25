@@ -2,10 +2,9 @@
 
 Reads ``user_slips.parquet`` (the slips "locked in" from either builder) and
 lists them compactly under the global bankroll control. Each entry carries the
-payout / EV / stake / status at a glance (a slip locked before the fit
-priced slips shows its Model EV instead) under its headline in the prophecy voice, and three
-icon buttons: view (a dialog that lays out every leg, the reminder you read while placing the
-bet in the Underdog/Sleeper app), edit (reopens it in its builder) and delete. Grading status
+payout / EV / stake / status at a glance (a slip locked before the fit priced
+slips shows its Model EV instead) under its headline in the prophecy voice, and three icon buttons: view (a dialog that lays out every leg, the reminder you read while placing the bet
+in the Underdog/Sleeper app), edit (reopens it in its builder) and delete. Grading status
 is filled in by nightly ``reflect``. A **Float slips** toggle mounts ``slip_float_component``,
 which floats the slips' summaries over the app they are entered in.
 """

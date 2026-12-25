@@ -34,8 +34,8 @@ from sportstradamus.prediction.stories.lineup import batting_slot
 if TYPE_CHECKING:
     from sportstradamus.simulation.scripts import ScriptRead
 
-# Win-chance gap (fitted vs book) below which the two sides
-# effectively agree and the edge clause is dropped.
+# Win-chance gap (fitted vs book) below which the two sides effectively agree and the edge
+# clause is dropped.
 _EDGE_CLAUSE_FLOOR: float = 0.02
 
 # Fitted-vs-book EV-multiple gap below which the two prices agree and the gap clause is

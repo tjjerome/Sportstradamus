@@ -88,8 +88,8 @@ kickoff for that team in the selected game, the board must be less than an hour 
 game date must be today or later in Central time.
 
 The slip lives in session state across surfaces. Users add individual offers on the Board
-or click stars in Games, or load the best entry or a game script's preset there, which replaces the slip.
-Choosing a game script alone leaves the slip untouched.
+or click stars in Games, or load the best entry or a game script's preset there, which
+replaces the slip. Choosing a game script alone leaves the slip untouched.
 
 Shows, live, per edit: platform toggle (Underdog | Sleeper) · legs with remove buttons ·
 automatic play type (§2) · independent joint
@@ -103,7 +103,8 @@ assume 3.50x)", `1 / joint`), for the owner to hold the app's real payout agains
 legs from one game it adds that the value is unproven until that check, since the app cuts a
 same-game entry by its own read of how the picks hit together. A slip holding a leg the fit did
 not price (one saved while a lone side had no price) names that leg and shows its Model EV,
-the same pricing at the model's own chances, instead: no joint, no dials, stake 0; it can still be locked.
+the same pricing at the model's own chances, instead: no joint, no dials, stake 0; it can still
+be locked.
 
 Save slip → `data/runtime/user_slips.parquet`; `reflect` grades pending slips nightly and moves
 each settled one to `data/runtime/user_slips_settled.parquet`, so the sidebar shelf holds only

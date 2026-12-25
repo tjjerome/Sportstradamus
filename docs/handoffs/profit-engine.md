@@ -110,8 +110,8 @@ dates only and prints the fit check. A correct build prints:
    rule balances the two sides: "I don't want to artificially pull the predictions to 50/50.
    If the model has a strong lean then we'll just have to fix that later" (owner, 11-29;
    §5.1). The model's claim stays visible as "Model EV" on a leg's detail, not
-   on entries (owner, 12-25) nor in the Board's grid and phone cards, whose model column is the projected stat (owner, 11-27). The dashboard wears no
-   "+EV" mark: the Board sorts legs by the fitted number instead (owner, 11-27;
+   on entries (owner, 12-25) nor in the Board's grid and phone cards, whose model column is the
+   projected stat (owner, 11-27). The dashboard wears no "+EV" mark: the Board sorts legs by the fitted number instead (owner, 11-27;
    §5.3). Today's 5 %-edge rule keeps running as a tracked paper play (`model_edge`).
 4. Main's money test: a league's recommended even picks over the trailing 90 days, at least 300
    legs and a return at or above zero; it drops off `main` again below −3 %.
@@ -474,8 +474,8 @@ floors, the leg-pool floors and the pick'em filter's thresholds are gone.
   picks into cross-game entries. Every persona stakes flat but `kelly_growth`, which commits
   only an entry whose fitted value clears 1: the paper test of an entry stake.
 - **The dashboard** leads with "EV", with "Model EV" beside it on a leg's detail only; the Games
-  page offers the search's best entry above its stories; the Board lists a leg's projection in its place: `Fit Median`,
-  the median of its player-market's one fit distribution, the pillars' own distributions
+  page offers the search's best entry above its stories; the Board lists a leg's
+  projection in its place: `Fit Median`, the median of its player-market's one fit distribution, the pillars' own distributions
   pooled and tilted to the offers' fitted chances ([three-pillars.md](three-pillars.md) §4.1). The Board sorts and filters on the
   fitted number, and the board's picks show their play's record (§5.2). The slip rail prices a slip
   on the fitted chances, stakes it by Kelly on that value (zero at or under 1) and, for an
