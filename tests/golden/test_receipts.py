@@ -231,10 +231,8 @@ def test_hero_shows_the_reconciled_recommended_cohort(monkeypatch, tmp_path):
     # B's line moved twice before its game, M was last scored on an unposted side and N's last
     # line pushed. Every line counted would read 12 recommended legs, so the loader has to
     # carry Scored At.
-    assert "across 7 recommended legs" in hero
-    assert (
-        f"{recommended['units']:+,.0f} units across {recommended['n']:,} recommended legs" in hero
-    )
+    assert "· 7 legs" in hero
+    assert f"{recommended['units']:+,.0f}u · {recommended['n']:,} legs" in hero
     assert f"{recommended['roi']:+.1%}" in hero
     assert f"All posted sides in the window: {posted['n']:,} legs" in hero
 

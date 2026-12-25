@@ -15,7 +15,7 @@ import streamlit as st
 from sportstradamus import realized
 from sportstradamus.analysis import TIMEFRAMES
 from sportstradamus.dashboard.assets import ambient_css
-from sportstradamus.dashboard.theme import BORDER, GOLD, GRAY
+from sportstradamus.dashboard.theme import BORDER, GOLD, GRAY, GREEN, RED
 
 # Nebula wash (DESIGN.md §3): blue radial stop + gold held at 7% opacity, both well under
 # the hero-card 12% gold ceiling — literal values ported from the mockup's own .hero
@@ -82,7 +82,7 @@ def cohort_figures(summary: dict[str, float]) -> dict[str, str]:
 def _hero_stat(label: str, value: str, *, size: str, color: str = "") -> str:
     """One Cinzel-kicker / Plex-mono-value stat span for the hero's stats row.
 
-    ``size`` is ``"xl"`` (38px, gold) for the single hero number or ``"lg"`` (26px,
+    ``size`` is ``"xl"`` (38px, green or red by its sign) for the single hero number or ``"lg"`` (26px,
     default text color) for the supporting stats beside it — the mockup's own
     ``.v.xl``/``.v.lg`` weight split (only ROI gets the hero treatment; the rest read as
     normal-weight context).
@@ -105,9 +105,15 @@ def render_receipts_hero(recommended: dict[str, float], posted: dict[str, float]
     """
     rec = cohort_figures(recommended)
     ctx = cohort_figures(posted)
+    # ROI is the card's verdict, so it takes the semantic colors (gold is never a data mark).
+    roi_color = GRAY if not recommended["n"] else GREEN if recommended["roi"] >= 0 else RED
+    rule = (
+        f"Model edge ≥ {realized.RECOMMENDED_EDGE_MIN:.0%} at the platform payout, payout ≤ "
+        f"{realized.RECOMMENDED_PAYOUT_MAX:g}x: the rule the board ran before EV led it."
+    )
     stats = "".join(
         (
-            _hero_stat("ROI", rec["roi"], size="xl", color=GOLD),
+            _hero_stat("ROI", rec["roi"], size="xl", color=roi_color),
             _hero_stat("Hit rate", rec["hit_rate"], size="lg"),
             _hero_stat("Model read", rec["pred_rate"], size="lg"),
             _hero_stat("Breakeven", rec["breakeven_rate"], size="lg"),
@@ -118,16 +124,13 @@ def render_receipts_hero(recommended: dict[str, float], posted: dict[str, float]
     st.markdown(
         f'<div style="position:relative;overflow:hidden;border:1px solid {BORDER};'
         f'border-radius:4px;padding:18px 20px;background:{_HERO_BG}">'
-        f"<div style=\"font-family:'Cinzel',serif;font-size:9.5px;letter-spacing:.18em;"
-        f'text-transform:uppercase;color:{GOLD}">The '
+        f'<div title="{rule}" style="font-family:\'Cinzel\',serif;font-size:9.5px;'
+        f'letter-spacing:.18em;text-transform:uppercase;color:{GOLD};cursor:help">◈ The '
         f"{_MONO.format(f'{realized.RECOMMENDED_EDGE_MIN:.0%}')}-edge rule (old)</div>"
         f'<div style="display:flex;gap:34px;align-items:flex-end;flex-wrap:wrap;'
         f'margin-top:6px">{stats}</div>'
         f'<div style="color:{GRAY};font-size:12px;margin-top:12px">'
-        f"{_MONO.format(rec['units'])} units across {_MONO.format(rec['n'])} recommended "
-        f"legs — model edge ≥ {realized.RECOMMENDED_EDGE_MIN:.0%} at the platform payout, "
-        f"payout ≤ {realized.RECOMMENDED_PAYOUT_MAX:g}x: the rule the board ran before EV led it."
-        "</div>"
+        f"{_MONO.format(rec['units'] + 'u')} · {_MONO.format(rec['n'])} legs</div>"
         f'<div style="color:{GRAY};font-size:12px;margin-top:8px;padding-top:8px;'
         f'border-top:1px solid {BORDER}">All posted sides in the window: '
         f"{_MONO.format(ctx['n'])} legs · hit {_MONO.format(ctx['hit_rate'])} · breakeven "

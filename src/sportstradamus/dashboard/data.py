@@ -846,7 +846,7 @@ def sidebar_filters(
     (``None`` for "All time" or when no window is requested). This folds the two Lab
     pages' formerly page-local time window into the one shared filter section.
     """
-    with st.sidebar, st.container(horizontal=True, vertical_alignment="center"):
+    with st.sidebar:
         section("Filters")
         if st.button(
             ":material/refresh:",

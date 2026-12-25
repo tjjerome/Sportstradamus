@@ -11,6 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard.components.grid import render_themed_grid
+from sportstradamus.dashboard.components.hero import Stat, empty_mark, stat_strip
 
 # ``by_split`` split -> control label, also the grid's first-column header. The side split
 # (key "all") is labelled "All": its own name would collide with the Over / Under column.
@@ -72,7 +73,7 @@ def by_side_grid(stats: pd.DataFrame, split: str) -> pd.DataFrame:
 def render_by_side(stats: pd.DataFrame) -> None:
     """Split control, the headline Over / Under ROI pair and the themed grid over ``stats``."""
     if stats.empty:
-        st.caption("No recommended legs settled in this window.")
+        empty_mark("No recommended legs settled in this window")
         return
     split = (
         st.segmented_control(
@@ -81,22 +82,26 @@ def render_by_side(stats: pd.DataFrame) -> None:
             default="side",
             format_func=_SPLIT_LABELS.get,
             key="receipts_by_side_split",
+            label_visibility="collapsed",
         )
         or "side"
     )
 
-    headline = stats[stats["split"] == "side"]
-    for column, side in zip(st.columns(2), _SIDE_ORDER, strict=True):
-        row = headline.loc[headline["side"] == side]
-        if row.empty:
-            column.metric(f"{side} ROI", "—")
-            continue
-        column.metric(
-            f"{side} ROI",
-            f"{row['roi'].iloc[0]:+.1%}",
-            f"{row['units'].iloc[0]:+.1f}u · {row['n'].iloc[0]:,} bets",
-            delta_color="normal",  # negative units render red — losers are shown, never hidden
-        )
+    headline = stats[stats["split"] == "side"].set_index("side")
+    # Losers are shown, never hidden: a side's losing units read red.
+    stat_strip(
+        [
+            Stat(
+                f"{side} ROI",
+                f"{headline.at[side, 'roi']:+.1%}",
+                f"{headline.at[side, 'units']:+.1f}u · {headline.at[side, 'n']:,} bets",
+                good=bool(headline.at[side, "units"] >= 0),
+            )
+            if side in headline.index
+            else Stat(f"{side} ROI", "—")
+            for side in _SIDE_ORDER
+        ]
+    )
 
     render_themed_grid(
         by_side_grid(stats, split),

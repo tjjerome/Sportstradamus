@@ -19,7 +19,14 @@ from sklearn.metrics import brier_score_loss
 from sportstradamus import clv, realized
 from sportstradamus.analysis import compute_book_brier_skill_score
 from sportstradamus.dashboard.components.by_side import render_by_side
-from sportstradamus.dashboard.components.hero import desk_only_notice, page_hero
+from sportstradamus.dashboard.components.hero import (
+    Stat,
+    desk_only_notice,
+    empty_mark,
+    page_hero,
+    section,
+    stat_strip,
+)
 from sportstradamus.dashboard.components.profit_sim import (
     render_entry_results,
     render_profit_sim,
@@ -55,9 +62,9 @@ page_hero("THE RECEIPTS")
 desk_only_notice()
 
 
-st.subheader("Entry simulator")
+section("Entry simulator", hint="Replayed entries built from the captured boards")
 render_entry_results(load_entry_results())
-st.subheader("Single-leg record")
+section("Single legs", hint="The single-leg record of every posted side")
 history = load_history()
 
 if history.empty:
@@ -66,7 +73,7 @@ if history.empty:
 
 meta = load_resolve_meta()
 if meta.get("last_run"):
-    st.caption(f"Data last resolved: {format_ts(meta['last_run'])}")
+    st.caption(format_ts(meta["last_run"]))
 else:
     st.warning(
         "Nightly resolution has not run yet. Run `sportstradamus reflect` to resolve "
@@ -77,7 +84,7 @@ else:
 # sidebar only offers that sport's leagues.
 history = sport_filtered(history)
 if history.empty:
-    st.info("No resolved predictions match the current sport filter.")
+    empty_mark("No resolved predictions match the current sport filter")
     st.stop()
 
 filters = sidebar_filters(history, key_prefix="receipts_")
@@ -93,6 +100,7 @@ window = (
         default="All",
         format_func=lambda w: WINDOW_LABELS.get(w, w),
         key="receipts_window",
+        label_visibility="collapsed",
     )
     or "All"
 )
@@ -106,46 +114,51 @@ daily_profit["Cumulative Profit"] = daily_profit["Profit"].cumsum()
 st.plotly_chart(cumulative_profit_chart(daily_profit, wm), width="stretch")
 
 st.download_button(
-    "Export filtered history (CSV)",
+    ":material/download:",
     df.to_csv(index=False),
     "history_filtered.csv",
     "text/csv",
+    help="Export the filtered history (CSV)",
+    type="tertiary",
 )
 
-st.subheader("Skeptic checks")
+section("Skeptic checks", hint="Closing-line value, Brier score and the worst month")
 clv_summary = clv.summarize(df)
 brier = brier_score_loss(df["Hit"], df["Win Prob"].clip(0, 1))
 book_skill = compute_book_brier_skill_score(df)
 
-s1, s2, s3 = st.columns(3)
-s1.metric(
-    "CLV beat rate",
-    f"{clv_summary['frac_beat_close']:.1%}" if clv_summary["n"] else "—",
-    f"{clv_summary['n']:,} legs with close" if clv_summary["n"] else "no close data yet",
+stat_strip(
+    [
+        Stat(
+            "CLV beat rate",
+            f"{clv_summary['frac_beat_close']:.1%}" if clv_summary["n"] else "—",
+            f"{clv_summary['n']:,} legs with close" if clv_summary["n"] else "no close data yet",
+        ),
+        # A positive skill score is a Brier lower than the book's, so it reads green.
+        Stat(
+            "Brier",
+            f"{brier:.4f}",
+            f"{book_skill:+.1%} vs book" if pd.notna(book_skill) else "",
+            good=bool(book_skill > 0) if pd.notna(book_skill) else None,
+        ),
+        # Losers are shown, never hidden: a losing worst month reads red.
+        Stat(
+            "Worst month",
+            wm["month"] if wm else "—",
+            f"{wm['units']:+.1f}u · {wm['n']} bets" if wm else "",
+            good=wm["units"] >= 0 if wm else None,
+        ),
+    ]
 )
-s2.metric(
-    "Brier",
-    f"{brier:.4f}",
-    f"{book_skill:+.1%} vs book" if pd.notna(book_skill) else "book baseline n/a",
-)
-if wm:
-    s3.metric(
-        "Worst month",
-        wm["month"],
-        f"{wm['units']:+.1f}u · {wm['n']} bets",
-        delta_color="normal",  # negative units render red — losers are shown, never hidden
-    )
-else:
-    s3.metric("Worst month", "—")
 
-st.subheader("Realized by side — platform payouts")
+section("By side", hint="Realized by side at platform payouts")
 render_by_side(realized.by_split(recommended))
 
-st.subheader("Your slips")
+section("Slip record", hint="Every slip you locked, graded nightly")
 # The live file holds pending slips; nightly moves each settled one to the archive.
 user_slips = pd.concat([load_user_slips(), load_settled_slips()], ignore_index=True)
 if user_slips.empty:
-    st.caption("No locked slips.")
+    empty_mark("No locked slips")
 else:
     has_status = "status" in user_slips.columns
     pending_n = int((user_slips["status"] == "pending").sum()) if has_status else len(user_slips)
@@ -163,34 +176,37 @@ else:
 trend_col, cal_col = st.columns(2)
 
 with trend_col:
-    st.subheader("Rolling 30-Day Accuracy by League")
+    section("Accuracy", hint="Rolling 30-day accuracy by league")
     breakeven = realized.cohort_summary(df)["breakeven_rate"]
     st.plotly_chart(rolling_accuracy_chart(df, breakeven), width="stretch")
 
 with cal_col:
-    st.subheader("Calibration — predicted vs realized hit rate")
+    section("Calibration", hint="Predicted vs realized hit rate")
     cal_summary = load_calibration_summary()
     # A snapshot written before the cohort split has no Cohort column; the next nightly
     # reflect rewrites it.
     if cal_summary.empty or "Cohort" not in cal_summary.columns:
-        st.info("No calibration yet.")
+        empty_mark("No calibration yet")
     else:
         st.plotly_chart(reliability_diagram(cal_summary), width="stretch")
         posted_cal = cal_summary.loc[cal_summary["Cohort"] == "posted"]
         std_split = posted_cal.loc[~posted_cal["Alt Line"]]
         alt_split = posted_cal.loc[posted_cal["Alt Line"]]
-        e1, e2, e3 = st.columns(3)
-        e1.metric(
-            "Realized ECE",
-            f"{std_split['ECE'].iloc[0]:.1%}" if not std_split.empty else "—",
-        )
-        e2.metric(
-            "Standard ROI",
-            f"{std_split['ROI'].iloc[0]:+.1%}" if not std_split.empty else "—",
-        )
-        e3.metric(
-            "Alt / ladder ROI",
-            f"{alt_split['ROI'].iloc[0]:+.1%}" if not alt_split.empty else "—",
+        stat_strip(
+            [
+                Stat(
+                    "Realized ECE",
+                    f"{std_split['ECE'].iloc[0]:.1%}" if not std_split.empty else "—",
+                ),
+                Stat(
+                    "Standard ROI",
+                    f"{std_split['ROI'].iloc[0]:+.1%}" if not std_split.empty else "—",
+                ),
+                Stat(
+                    "Alt / ladder ROI",
+                    f"{alt_split['ROI'].iloc[0]:+.1%}" if not alt_split.empty else "—",
+                ),
+            ]
         )
         # A recommended leg's Win Prob clears the first bin edge (a 5% edge at a payout of
         # 2.5x or less needs 0.42), so N-weighting the bins of both alt-line splits gives
@@ -198,39 +214,48 @@ with cal_col:
         rec_cal = cal_summary.loc[cal_summary["Cohort"] == "recommended"]
         rec_n = rec_cal["N"].sum()
         rec_error = (rec_cal["N"] * (rec_cal["Predicted"] - rec_cal["Actual"]).abs()).sum()
-        r1, r2 = st.columns(2)
-        r1.metric("Recommended ECE", f"{rec_error / rec_n:.1%}" if rec_n else "—")
-        r2.metric(
-            "Recommended ROI",
-            f"{(rec_cal['N'] * rec_cal['ROI']).sum() / rec_n:+.1%}" if rec_n else "—",
+        stat_strip(
+            [
+                Stat("Recommended ECE", f"{rec_error / rec_n:.1%}" if rec_n else "—"),
+                Stat(
+                    "Recommended ROI",
+                    f"{(rec_cal['N'] * rec_cal['ROI']).sum() / rec_n:+.1%}" if rec_n else "—",
+                ),
+            ]
         )
 
-st.subheader("Closing Line Value")
+section("Closing line", hint="Closing-line value: how the posted line moved after the pick")
 if clv_summary["n"] == 0:
-    st.info("No closing lines yet.")
+    empty_mark("No closing lines yet")
 else:
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric(
-        "Close coverage",
-        f"{clv_summary['n'] / len(df):.1%}",
-        f"{clv_summary['n']:,} of {len(df):,} legs",
+    model_clv = clv_summary["model_clv_mean"]
+    stat_strip(
+        [
+            Stat(
+                "Close coverage",
+                f"{clv_summary['n'] / len(df):.1%}",
+                f"{clv_summary['n']:,} of {len(df):,} legs",
+            ),
+            Stat("Mean market CLV", f"{clv_summary['market_clv_mean']:+.3f}"),
+            Stat("Mean model CLV", f"{model_clv:+.3f}" if pd.notna(model_clv) else "—"),
+            Stat("Beat-close rate", f"{clv_summary['frac_beat_close']:.1%}"),
+        ]
     )
-    c2.metric("Mean Market CLV", f"{clv_summary['market_clv_mean']:+.3f}")
-    c3.metric(
-        "Mean Model CLV",
-        f"{clv_summary['model_clv_mean']:+.3f}" if pd.notna(clv_summary["model_clv_mean"]) else "—",
-    )
-    c4.metric("Beat-close rate", f"{clv_summary['frac_beat_close']:.1%}")
 
     segments = clv_summary["segments"]
     if not segments.empty:
         st.dataframe(
-            segments.style.format({"market_clv": "{:+.3f}"}),
+            segments,
             width="stretch",
             hide_index=True,
+            column_config={
+                "n": st.column_config.NumberColumn("Legs", format="%d"),
+                "market_clv": st.column_config.NumberColumn("Market CLV", format="%+.3f"),
+                "frac_beat_close": st.column_config.NumberColumn("Beat close", format="percent"),
+            },
         )
 
-st.subheader("Single-leg strategy benchmark")
+section("Benchmark", hint="Single-leg strategy benchmark")
 render_profit_sim_summary(load_profit_sim_summary())
-with st.expander("Customize the single-leg backtest"):
+with st.expander("Tune the backtest"):
     render_profit_sim(history)

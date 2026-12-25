@@ -18,6 +18,7 @@ import streamlit as st
 
 from sportstradamus.analysis import PROFIT_SIM_STRATEGIES, filter_bet_universe
 from sportstradamus.dashboard import theme
+from sportstradamus.dashboard.components.hero import empty_mark, section
 from sportstradamus.dashboard.data import get_filtered_history, sport_filtered
 from sportstradamus.strategies.entry_replay import summary as entry_summary
 from sportstradamus.strategies.profit_sim import (
@@ -61,7 +62,7 @@ def _band_fillcolor(hex_color: str) -> str:
 def render_profit_sim_summary(summary: pd.DataFrame) -> None:
     """Show the precomputed strategy grid for a chosen look-back — instant, no MC."""
     if summary.empty:
-        st.caption("The strategy backtest runs nightly; no results yet.")
+        empty_mark("The strategy backtest runs nightly; no results yet")
         return
     available = [h for h in _HORIZON_LABELS if h in set(summary["Horizon"])]
     default = "3m" if "3m" in available else available[-1]
@@ -71,6 +72,7 @@ def render_profit_sim_summary(summary: pd.DataFrame) -> None:
         index=available.index(default),
         format_func=lambda h: _HORIZON_LABELS[h],
         key="receipts_sim_horizon",
+        label_visibility="collapsed",
     )
     grid = summary.loc[summary["Horizon"] == choice].sort_values("ROI", ascending=False)
     display = pd.DataFrame(
@@ -203,7 +205,7 @@ def _render_bankroll_chart(all_results: dict, initial_bankroll: int) -> None:
 
 def _render_summary_table(all_results: dict, initial_bankroll: int) -> pd.DataFrame:
     """Build + render the per-strategy summary table; return it for the CSV export."""
-    st.subheader("Strategy Summary")
+    section("Strategy summary")
     summary_rows = []
     for name, result in all_results.items():
         summary = summarize_runs(result, initial_bankroll)
@@ -223,8 +225,10 @@ def _render_summary_table(all_results: dict, initial_bankroll: int) -> pd.DataFr
 
 
 def _render_pnl_drawdown(all_results: dict) -> None:
-    st.subheader("Daily P&L")
-    selected = st.selectbox("Strategy", list(all_results), key="profit_pnl_strategy")
+    section("Daily P&L")
+    selected = st.selectbox(
+        "Strategy", list(all_results), key="profit_pnl_strategy", label_visibility="collapsed"
+    )
     data = all_results[selected]
 
     daily_pnl_agg = data.groupby("date")["daily_pnl"].mean().reset_index()
@@ -239,7 +243,7 @@ def _render_pnl_drawdown(all_results: dict) -> None:
     fig_pnl.update_layout(height=400, showlegend=False)
     st.plotly_chart(fig_pnl, width="stretch")
 
-    st.subheader("Drawdown Over Time")
+    section("Drawdown")
     dd_agg = data.groupby("date").agg(mean_bankroll=("bankroll", "mean")).reset_index()
     dd_agg["Peak"] = dd_agg["mean_bankroll"].cummax()
     dd_agg["Drawdown"] = (dd_agg["Peak"] - dd_agg["mean_bankroll"]) / dd_agg["Peak"].clip(lower=1)
@@ -292,7 +296,7 @@ _STRATEGIES = {
 def render_entry_results(results: pd.DataFrame) -> None:
     """Separate historical reconstruction from decisions actually recorded before play."""
     if results.empty:
-        st.caption("Entry replay will appear after the first nightly run with fitted chances.")
+        empty_mark("Entry replay will appear after the first nightly run with fitted chances")
         return
     sources = [
         s
@@ -300,16 +304,18 @@ def render_entry_results(results: pd.DataFrame) -> None:
         if s in set(results.source)
     ]
     left, right = st.columns(2)
-    source = left.selectbox("Entry evidence", sources, key="entry_evidence")
-    horizon = right.selectbox("Replay window", list(_HORIZONS), index=1, key="entry_window")
+    source = left.selectbox(
+        "Entry evidence", sources, key="entry_evidence", label_visibility="collapsed"
+    )
+    horizon = right.selectbox(
+        "Replay window", list(_HORIZONS), index=1, key="entry_window", label_visibility="collapsed"
+    )
     cutoff = pd.Timestamp.now("America/Chicago").date() - timedelta(days=_HORIZONS[horizon])
     selected = results[results.source.eq(source) & results.day.ge(cutoff.isoformat())]
     if selected.empty:
-        st.caption("No active dates for this source and window.")
+        empty_mark("No active dates for this source and window")
         return
-    st.caption(
-        f"{selected.day.min()} through {selected.day.max()} · {selected.day.nunique()} active days"
-    )
+    st.caption(f"{selected.day.min()} → {selected.day.max()} · {selected.day.nunique()} days")
     table = entry_summary(selected).set_index("strategy").rename(index=_STRATEGIES)
     table.index.name = "Strategy"
     table["interval"] = [
@@ -339,7 +345,7 @@ def render_entry_results(results: pd.DataFrame) -> None:
         .style.format({names[k]: v for k, v in formats.items()}, na_rep="—"),
         width="stretch",
     )
-    with st.expander("Compare cumulative returns and download daily results"):
+    with st.expander("Cumulative"):
         daily = (
             selected.groupby(["day", "strategy"])
             .profit.mean()
@@ -349,5 +355,10 @@ def render_entry_results(results: pd.DataFrame) -> None:
         )
         st.line_chart(daily, y_label="Cumulative profit (units)")
         st.download_button(
-            "Download entry results", selected.to_csv(index=False), "entry_results.csv", "text/csv"
+            ":material/download:",
+            selected.to_csv(index=False),
+            "entry_results.csv",
+            "text/csv",
+            help="Download entry results",
+            type="tertiary",
         )
