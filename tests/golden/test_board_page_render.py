@@ -15,8 +15,10 @@ either app, whatever the board's filters leave in view.
 
 from __future__ import annotations
 
+import html
 import importlib
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -181,7 +183,8 @@ _TIMED = [
 
 
 def _card_players(at: AppTest) -> list[str]:
-    return [m.value.split("**")[1] for m in at.markdown if " · Points ▲ " in m.value]
+    titles = (re.search(r'class="oc-title">([^<]*)<', m.value) for m in at.markdown)
+    return [html.unescape(title.group(1)) for title in titles if title]
 
 
 @pytest.mark.slow
@@ -211,9 +214,10 @@ def test_sort_by_orders_the_grid_and_the_cards_alike(monkeypatch, tmp_path):
 @pytest.mark.slow
 def test_a_phone_card_names_the_players_team_and_its_start(monkeypatch, tmp_path):
     at = _board(monkeypatch, tmp_path, _TIMED, mobile=True)
-    card = next(m.value for m in at.markdown if "**B. Pick**" in m.value)
-    assert "Kelly `0.0%`" in card
-    assert " · NYK · NBA · Underdog · starts `" in card
+    card = next(m.value for m in at.markdown if 'class="oc-title">B. Pick<' in m.value)
+    assert "Kelly 0.0%" in card
+    assert '<span class="team-dot"' in card and "</span>NYK</span>" in card
+    assert 'title="Locks in"' in card
 
 
 _SPUR = _offer("Z. Spur", 0.51, 0.93, 1.0) | {"Team": "SAS", "Opponent": "NYK", "Home": True}
@@ -251,7 +255,12 @@ def test_the_board_opens_on_today_and_main_lines_and_tags_an_alt(monkeypatch, tm
     assert _grid_rows(at)["Subject"].tolist() == ["Y. Yesterday", "A. Pick · alt", "A. Pick"]
     phone = _board(monkeypatch, tmp_path, snapshot, mobile=True)
     phone.toggle(key="board_alts").set_value(True).run()
-    assert any("**A. Pick** · Points ▲ `22.5` · alt" in m.value for m in phone.markdown)
+    assert any(
+        'class="oc-title">A. Pick<' in m.value
+        and 'Points<span class="detail-chip" title="Over">' in m.value
+        and '22.5</span><span class="oc-alt">alt</span>' in m.value
+        for m in phone.markdown
+    )
 
 
 @pytest.mark.slow
