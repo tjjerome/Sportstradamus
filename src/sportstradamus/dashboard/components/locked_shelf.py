@@ -3,20 +3,22 @@
 Reads ``user_slips.parquet`` (the slips "locked in" from either builder) and
 lists them compactly under the global bankroll control. Each entry carries the
 payout / EV beside Model EV / stake / status at a glance (a slip locked before the fit
-priced slips shows its Model EV alone), a **View** dialog that lays out every
-leg (the reminder you read while placing the bet in the Underdog/Sleeper app),
-an **Edit** that reopens it in its builder, and a **Delete**. Grading status is
-filled in by nightly ``reflect``.
+priced slips shows its Model EV alone) under its headline in the prophecy voice, and three
+icon buttons: view (a dialog that lays out every leg, the reminder you read while placing the
+bet in the Underdog/Sleeper app), edit (reopens it in its builder) and delete. Grading status
+is filled in by nightly ``reflect``.
 """
 
 from __future__ import annotations
 
+import html
 from collections.abc import Mapping
 
 import numpy as np
 import pandas as pd
 import streamlit as st
 
+from sportstradamus.dashboard.components.hero import Stat, empty_mark, section, stat_strip
 from sportstradamus.dashboard.components.slip_readout import ev_metrics, ev_text
 from sportstradamus.dashboard.components.slip_state import bankroll_input, load_slip
 from sportstradamus.dashboard.data import load_current_offers, load_user_slips
@@ -29,11 +31,11 @@ _SHELF_HEADLINE_CHARS = 48
 
 def render_locked_shelf() -> None:
     """Render the bankroll control + the user's locked slips (newest first)."""
-    st.markdown("### Your slips")
+    section("Your slips")
     bankroll_input()
     slips = load_user_slips()
     if slips.empty:
-        st.caption("No locked slips.")
+        empty_mark("No locked slips")
         return
     offers = load_current_offers()
     for row in slips.sort_values("saved_at", ascending=False).to_dict("records"):
@@ -42,7 +44,11 @@ def render_locked_shelf() -> None:
 
 def _render_shelf_entry(row: Mapping, offers: pd.DataFrame) -> None:
     with st.container(border=True):
-        st.caption((row.get("headline") or "Custom slip")[:_SHELF_HEADLINE_CHARS])
+        headline = (row.get("headline") or "Custom slip")[:_SHELF_HEADLINE_CHARS]
+        st.markdown(
+            f'<div class="celestial-headline" style="font-size:15px">{html.escape(headline)}</div>',
+            unsafe_allow_html=True,
+        )
         st.write(
             f"{int(row['bet_size'])} legs · {row['platform']} {row.get('play_type', '')}".rstrip()
         )
@@ -51,12 +57,17 @@ def _render_shelf_entry(row: Mapping, offers: pd.DataFrame) -> None:
             f"{ev_text(row.get('ev'), row['model_ev'])} · "
             f"${_fnum(row.get('stake')):,.2f} · {row.get('status') or 'pending'}"
         )
-        # Content-sized buttons: in three equal columns the sidebar is too narrow for
-        # "Delete", and Streamlit truncates a label that overflows its column.
-        with st.container(horizontal=True, gap="xsmall", horizontal_alignment="distribute"):
-            view = st.button("View", key=f"shelf_view_{row['slip_id']}")
-            edit = st.button("Edit", key=f"shelf_edit_{row['slip_id']}")
-            delete = st.button("Delete", key=f"shelf_del_{row['slip_id']}")
+        with st.container(horizontal=True, gap="small"):
+            slip_id = row["slip_id"]
+            view = st.button(
+                ":material/visibility:", key=f"shelf_view_{slip_id}", help="View", type="tertiary"
+            )
+            edit = st.button(
+                ":material/edit:", key=f"shelf_edit_{slip_id}", help="Edit", type="tertiary"
+            )
+            delete = st.button(
+                ":material/delete:", key=f"shelf_del_{slip_id}", help="Delete", type="tertiary"
+            )
         if view:
             _slip_dialog(row)
         target = (
@@ -70,11 +81,15 @@ def _render_shelf_entry(row: Mapping, offers: pd.DataFrame) -> None:
             st.rerun()
 
 
-@st.dialog("Slip detail", width="large")
+@st.dialog("◈", width="large")
 def _slip_dialog(row: Mapping) -> None:
     """The bet-placement reminder: every leg + the slip's numbers in one popup."""
     if row.get("headline"):
-        st.markdown(f"#### {row['headline']}")
+        st.markdown(
+            f'<div class="celestial-headline" style="font-size:20px">'
+            f"{html.escape(row['headline'])}</div>",
+            unsafe_allow_html=True,
+        )
     st.write(
         f"**{row['platform']} {row.get('play_type', '')}** · "
         f"{int(row['bet_size'])} legs · {row.get('status') or 'pending'}".replace("  ", " ")
@@ -86,8 +101,7 @@ def _slip_dialog(row: Mapping) -> None:
         *ev_metrics(row.get("ev"), row["model_ev"]),
         ("Stake", f"${_fnum(row.get('stake')):,.2f}"),
     ]
-    for col, (label, value) in zip(st.columns(len(metrics)), metrics, strict=True):
-        col.metric(label, value)
+    stat_strip([Stat(label, value) for label, value in metrics])
     tiers = row.get("payout_tiers")
     if row.get("play_type") == "Flex" and isinstance(tiers, (list, tuple, np.ndarray)):
         st.caption(

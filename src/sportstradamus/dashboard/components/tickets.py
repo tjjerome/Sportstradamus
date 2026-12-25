@@ -16,6 +16,7 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard import theme
+from sportstradamus.dashboard.components.hero import Stat, stat_strip
 from sportstradamus.dashboard.components.slip_readout import ev_metrics
 from sportstradamus.leg_schema import leg_label
 
@@ -147,5 +148,4 @@ def render_tickets(tickets: list[dict]) -> None:
                     ("Stake", f"${ticket['stake']:,.0f}"),
                     (ticket["value_label"], f"${ticket['value']:,.0f}"),
                 ]
-                for col, (label, value) in zip(st.columns(len(metrics)), metrics, strict=True):
-                    col.metric(label, value)
+                stat_strip([Stat(label, value) for label, value in metrics])

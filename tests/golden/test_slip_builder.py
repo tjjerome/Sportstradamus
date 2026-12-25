@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from decimal import Decimal
 from pathlib import Path
 
@@ -606,12 +607,9 @@ def test_slip_detail_labels_the_fit_ev_and_the_claim_model_ev(monkeypatch, tmp_p
     at = _shelf(monkeypatch, tmp_path, [_slip("s1"), _slip("s2", ev=0.97)])
     at.button(key="shelf_view_s2").click().run()
     assert not at.exception
-    assert [(m.label, m.value) for m in at.metric] == [
-        ("Payout", "3.50x"),
-        ("EV", "0.97"),
-        ("Model EV", "1.20"),
-        ("Stake", "$12.00"),
-    ]
+    strip = next(m.value for m in at.markdown if 'class="stat-strip"' in m.value)
+    cells = re.findall(r'stat-label">([^<]*)</div><div class="stat-value">([^<]*)<', strip)
+    assert cells == [("Payout", "3.50x"), ("EV", "0.97"), ("Model EV", "1.20"), ("Stake", "$12.00")]
 
 
 _oc_SCRIPT = """

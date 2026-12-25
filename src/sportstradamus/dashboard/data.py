@@ -17,6 +17,7 @@ from sportstradamus import data
 from sportstradamus.analysis import annotate_offer_outcomes
 from sportstradamus.dashboard.components import constellation_shapes
 from sportstradamus.dashboard.components.constellation_slate import GameShape, slate_shapes
+from sportstradamus.dashboard.components.hero import section
 from sportstradamus.dashboard.components.lab_filters import FILTER_AXES
 from sportstradamus.dashboard.slip_engine import modifier_map
 from sportstradamus.helpers.io import (
@@ -845,20 +846,26 @@ def sidebar_filters(
     (``None`` for "All time" or when no window is requested). This folds the two Lab
     pages' formerly page-local time window into the one shared filter section.
     """
-    if st.sidebar.button(
-        "Refresh data",
-        key=f"{key_prefix}refresh_data",
-        help="Force-reload all parquet snapshots, bypassing the data cache.",
-    ):
-        st.cache_data.clear()
-        st.cache_resource.clear()
-        st.rerun()
-    st.sidebar.header("Filters")
+    with st.sidebar, st.container(horizontal=True, vertical_alignment="center"):
+        section("Filters")
+        if st.button(
+            ":material/refresh:",
+            key=f"{key_prefix}refresh_data",
+            help="Force-reload all parquet snapshots, bypassing the data cache.",
+            type="tertiary",
+        ):
+            st.cache_data.clear()
+            st.cache_resource.clear()
+            st.rerun()
 
     cutoff = None
     if time_window_key is not None:
         time_window = st.sidebar.selectbox(
-            "Time window", list(TIMEFRAME_OPTIONS.keys()), index=0, key=time_window_key
+            "Time window",
+            list(TIMEFRAME_OPTIONS.keys()),
+            index=0,
+            key=time_window_key,
+            label_visibility="collapsed",
         )
         window_days = TIMEFRAME_OPTIONS[time_window]
         if window_days is not None:
@@ -878,18 +885,27 @@ def sidebar_filters(
         min_value=min_date,
         max_value=max_date,
         key=f"{key_prefix}date_range",
+        label_visibility="collapsed",
     )
     if len(date_range) == 1:
         date_range = (date_range[0], max_date)
 
     leagues = sorted(history["League"].dropna().unique()) if not history.empty else []
     selected_leagues = st.sidebar.multiselect(
-        "Leagues", leagues, default=leagues, key=f"{key_prefix}leagues"
+        "Leagues",
+        leagues,
+        default=leagues,
+        key=f"{key_prefix}leagues",
+        label_visibility="collapsed",
     )
 
     platforms = _extract_platforms(history)
     selected_platforms = st.sidebar.multiselect(
-        "Platforms", platforms, default=platforms, key=f"{key_prefix}platforms"
+        "Platforms",
+        platforms,
+        default=platforms,
+        key=f"{key_prefix}platforms",
+        label_visibility="collapsed",
     )
 
     return {
