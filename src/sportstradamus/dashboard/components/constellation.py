@@ -76,6 +76,7 @@ Team fills read ``theme.team_colors(league, team)`` — real per-team primaries 
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 
 import pandas as pd
@@ -187,11 +188,17 @@ def _parent_ties(
     rho: Mapping[frozenset, float], parents: Mapping[str, LadderMain]
 ) -> dict[frozenset, float]:
     """An in-slip alternate's ties, read under its main: the rungs of one ladder move together."""
+    # Each main's pairs gathered in one pass over rho, in rho's order: scanning every pair once
+    # per alternate took seconds on a game with many ladders.
+    mains = {main.key for main in parents.values()}
+    pairs_of = defaultdict(list)
+    for pair, value in rho.items():
+        for key in pair & mains:
+            pairs_of[key].append((pair, value))
     return {
         frozenset(child if key == main.key else key for key in pair): value
         for child, main in parents.items()
-        for pair, value in rho.items()
-        if main.key in pair
+        for pair, value in pairs_of[main.key]
     }
 
 

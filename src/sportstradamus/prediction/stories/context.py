@@ -144,9 +144,17 @@ def _rho_by_game(corr) -> dict[str, dict[frozenset, float]]:
     out: dict[str, dict] = defaultdict(dict)
     if corr is None:
         return out
-    rows = corr.to_dict("records") if isinstance(corr, pd.DataFrame) else corr
-    for r in rows:
-        out[r["Game"]][frozenset({r["leg_a"], r["leg_b"]})] = r["rho"]
+    cols = ["Game", "leg_a", "leg_b", "rho"]
+    if isinstance(corr, pd.DataFrame):
+        # Column lists, not to_dict("records"): a slate's slices run to hundreds of thousands
+        # of rows, and a dict per row was most of a second. An absent snapshot reads as a
+        # frame with no columns; reindexed, it has no rows.
+        frame = corr.reindex(columns=cols)
+        rows = zip(*(frame[col].tolist() for col in cols), strict=True)
+    else:
+        rows = ([r[col] for col in cols] for r in corr)
+    for game, leg_a, leg_b, rho in rows:
+        out[game][frozenset({leg_a, leg_b})] = rho
     return out
 
 

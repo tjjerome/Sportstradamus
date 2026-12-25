@@ -113,10 +113,17 @@ TIMEFRAME_OPTIONS = {
     "Last year": 365,
 }
 
-# Cache TTL for parquet/JSON loaders. mtime is the primary invalidation signal;
-# this is a safety net so a cache entry can't outlive 10 min even if the host
-# filesystem ever misreports mtime.
-_CACHE_TTL_SECONDS = 600
+# Entries per snapshot loader. A loader is keyed on its file's mtime, so a cron rewrite
+# makes a new entry and the stale one is evicted as least recently used; no TTL, because a
+# timed expiry emptied every cache every ten minutes and made the next click pay for all of
+# them. One entry for a loader of one file; more where one loader reads several keys.
+_SNAPSHOT_ENTRIES = 1
+# The full parlay read and Lab Correlations' projected one.
+_PARLAY_ENTRIES = 2
+# The nightly files read through _load_nightly_cached (eleven today), with room.
+_NIGHTLY_ENTRIES = 16
+# The dates one offers snapshot spans: a slate runs about a week ahead.
+_SLATE_DATE_ENTRIES = 8
 
 # TTL for static config loaders (stat_meta.json, stat_tooltips.json). No mtime key — these
 # files change only on deploy, so a 1-hour TTL is sufficient.
@@ -165,7 +172,7 @@ def format_ts(ts: str) -> str:
 # cache_resource, not cache_data: cache_data unpickled a fresh copy of the whole ~1 GB frame
 # on every call, half a second each and a copy per session. Nothing writes to it: every
 # reader filters or copies first.
-@st.cache_resource(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading prediction history...")
+@st.cache_resource(max_entries=_SNAPSHOT_ENTRIES, show_spinner="Loading prediction history...")
 def _load_history_cached(path: Path, mtime: float) -> pd.DataFrame:
     """Cached read of the prediction-history parquet.
 
@@ -199,7 +206,7 @@ def load_history() -> pd.DataFrame:
     return _load_history_cached(HISTORY_PATH, _mtime(HISTORY_PATH))
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading parlay history...")
+@st.cache_data(max_entries=_PARLAY_ENTRIES, show_spinner="Loading parlay history...")
 def _load_parlays_cached(path: Path, mtime: float, columns: tuple[str, ...] | None) -> pd.DataFrame:
     parlays = read_parlay_hist(columns=list(columns) if columns else None)
     if parlays.empty:
@@ -271,7 +278,7 @@ def _with_defaults(df: pd.DataFrame, defaults: dict) -> pd.DataFrame:
     return df.assign(**{col: v for col, v in defaults.items() if col not in df.columns})
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading current offers...")
+@st.cache_data(max_entries=_SNAPSHOT_ENTRIES, show_spinner="Loading current offers...")
 def _load_current_offers_cached(path: Path, mtime: float) -> pd.DataFrame:
     return _with_defaults(read_parquet_safe(path), _OFFER_DEFAULTS)
 
@@ -293,7 +300,7 @@ def load_current_offers() -> pd.DataFrame:
     return offers
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading current parlays...")
+@st.cache_data(max_entries=_SNAPSHOT_ENTRIES, show_spinner="Loading current parlays...")
 def _load_current_parlays_cached(path: Path, mtime: float) -> pd.DataFrame:
     return _with_defaults(read_parquet_safe(path), _PARLAY_DEFAULTS)
 
@@ -307,7 +314,7 @@ def load_current_parlays() -> pd.DataFrame:
     return _load_current_parlays_cached(CURRENT_PARLAYS_PATH, _mtime(CURRENT_PARLAYS_PATH))
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading correlation slices...")
+@st.cache_data(max_entries=_SNAPSHOT_ENTRIES, show_spinner="Loading correlation slices...")
 def _load_current_game_corr_cached(path: Path, mtime: float) -> pd.DataFrame:
     return read_parquet_safe(path)
 
@@ -324,7 +331,7 @@ def load_current_game_corr() -> pd.DataFrame:
 
 # cache_resource, not cache_data: the slip scorer reads this map on every price, and
 # cache_data would unpickle a fresh copy of it per call. Nothing writes to it.
-@st.cache_resource(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading pair modifiers...")
+@st.cache_resource(max_entries=_SNAPSHOT_ENTRIES, show_spinner="Loading pair modifiers...")
 def _load_pair_modifiers_cached(path: Path, mtime: float) -> dict:
     return modifier_map(read_parquet_safe(path).reindex(columns=PAIR_MODIFIER_COLS))
 
@@ -342,7 +349,7 @@ def load_pair_modifiers() -> dict:
     )
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading story menu...")
+@st.cache_data(max_entries=_SNAPSHOT_ENTRIES, show_spinner="Loading story menu...")
 def _load_current_game_stories_cached(path: Path, mtime: float) -> pd.DataFrame:
     return _with_defaults(read_parquet_safe(path), _STORY_DEFAULTS)
 
@@ -365,7 +372,7 @@ def load_current_game_stories() -> pd.DataFrame:
 
 
 # One cached read for the parquet files the recurring jobs (``reflect``, ``meditate``) write.
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner=False)
+@st.cache_data(max_entries=_NIGHTLY_ENTRIES, show_spinner=False)
 def _load_nightly_cached(path: Path, mtime: float) -> pd.DataFrame:
     return read_parquet_safe(path)
 
@@ -453,7 +460,7 @@ def load_sim_fits() -> pd.DataFrame:
     return _load_nightly_cached(SIM_FITS_PATH, _mtime(SIM_FITS_PATH))
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading game context...")
+@st.cache_data(max_entries=_SNAPSHOT_ENTRIES, show_spinner="Loading game context...")
 def _load_current_game_context_cached(path: Path, mtime: float) -> pd.DataFrame:
     return read_parquet_safe(path)
 
@@ -472,7 +479,7 @@ def load_current_game_context() -> pd.DataFrame:
 # cache_resource, not cache_data: every context carries its game's whole rho dict, and
 # cache_data unpickled a fresh copy of all of them on every call, most of a second per
 # rerun. GameCtx is frozen and nothing writes to its rho.
-@st.cache_resource(ttl=_CACHE_TTL_SECONDS, show_spinner=False)
+@st.cache_resource(max_entries=_SNAPSHOT_ENTRIES, show_spinner=False)
 def _load_game_ctxs_cached(
     ctx_path: Path, ctx_mtime: float, corr_path: Path, corr_mtime: float
 ) -> dict:
@@ -495,7 +502,7 @@ def load_game_ctxs() -> dict:
     )
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner=False)
+@st.cache_data(max_entries=_SLATE_DATE_ENTRIES, show_spinner=False)
 def _load_slate_shapes_cached(
     offers_path: Path,
     offers_mtime: float,
@@ -527,7 +534,7 @@ def load_slate_shapes(date: str) -> dict[str, GameShape]:
     )
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading line movement...")
+@st.cache_data(max_entries=_SNAPSHOT_ENTRIES, show_spinner="Loading line movement...")
 def _load_current_line_movement_cached(path: Path, mtime: float) -> pd.DataFrame:
     # An absent export reindexes to float keys, which an empty board's string keys refuse.
     movement = read_parquet_safe(path).reindex(columns=LINE_MOVEMENT_COLS)
@@ -550,7 +557,7 @@ def load_current_line_movement() -> pd.DataFrame:
     )
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading offer details...")
+@st.cache_data(max_entries=_SNAPSHOT_ENTRIES, show_spinner="Loading offer details...")
 def _load_current_offer_details_cached(path: Path, mtime: float) -> pd.DataFrame:
     return read_parquet_safe(path)
 
@@ -567,7 +574,7 @@ def load_current_offer_details() -> pd.DataFrame:
     )
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading simulated legs...")
+@st.cache_data(max_entries=_SNAPSHOT_ENTRIES, show_spinner="Loading simulated legs...")
 def _load_current_sim_legs_cached(path: Path, mtime: float) -> pd.DataFrame:
     return read_parquet_safe(path)
 
@@ -582,7 +589,7 @@ def load_current_sim_legs() -> pd.DataFrame:
     return _load_current_sim_legs_cached(CURRENT_SIM_LEGS_PATH, _mtime(CURRENT_SIM_LEGS_PATH))
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading simulated games...")
+@st.cache_data(max_entries=_SNAPSHOT_ENTRIES, show_spinner="Loading simulated games...")
 def _load_current_sim_games_cached(path: Path, mtime: float) -> pd.DataFrame:
     games = read_parquet_safe(path)
     # An absent sidecar has no columns, and a page finds its game on the keys.
@@ -608,7 +615,7 @@ def load_game_forecasts() -> pd.DataFrame:
     return _load_current_sim_games_cached(path, _mtime(path))
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner=False)
+@st.cache_data(max_entries=_SNAPSHOT_ENTRIES, show_spinner=False)
 def _load_user_slips_cached(path: Path, mtime: float) -> pd.DataFrame:
     return read_user_slips()
 
@@ -618,7 +625,7 @@ def load_user_slips() -> pd.DataFrame:
     return _load_user_slips_cached(USER_SLIPS_PATH, _mtime(USER_SLIPS_PATH))
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner=False)
+@st.cache_data(max_entries=_SNAPSHOT_ENTRIES, show_spinner=False)
 def _load_settled_slips_cached(path: Path, mtime: float) -> pd.DataFrame:
     return read_settled_slips()
 
@@ -630,7 +637,7 @@ def load_settled_slips() -> pd.DataFrame:
 
 # cache_resource, not cache_data: the Games map's hover cards read the whole season log on
 # every rerun, and cache_data unpickled a fresh copy of it each time.
-@st.cache_resource(ttl=_CACHE_TTL_SECONDS, show_spinner=False)
+@st.cache_resource(max_entries=len(GAMELOG_SCHEMA), show_spinner=False)
 def _load_gamelog_cached(league: str, mtime: float) -> pd.DataFrame:
     schema = GAMELOG_SCHEMA.get(league)
     if schema is None:
@@ -658,7 +665,7 @@ def _corr_market_summary_path(league: str) -> Path:
     return Path(str(league_dir / "corr_market_summary.parquet"))
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner=False)
+@st.cache_data(max_entries=len(GAMELOG_SCHEMA), show_spinner=False)
 def _load_corr_market_summary_cached(league: str, mtime: float) -> pd.DataFrame:
     df = read_parquet_safe(_corr_market_summary_path(league))
     return df if not df.empty else pd.DataFrame(columns=_CORR_MARKET_SUMMARY_COLUMNS)
@@ -677,7 +684,7 @@ def load_corr_market_summary(league: str) -> pd.DataFrame:
     return _load_corr_market_summary_cached(league, _mtime(path))
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS)
+@st.cache_data(max_entries=_SNAPSHOT_ENTRIES)
 def _load_current_meta_cached(path: Path, mtime: float) -> dict:
     if not path.is_file():
         return {}
@@ -693,7 +700,7 @@ def load_current_meta() -> dict:
     return _load_current_meta_cached(CURRENT_META_PATH, _mtime(CURRENT_META_PATH))
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading model training stats...")
+@st.cache_data(max_entries=_SNAPSHOT_ENTRIES, show_spinner="Loading model training stats...")
 def _load_model_stats_cached(path: Path, mtime: float) -> pd.DataFrame:
     return read_parquet_safe(path)
 
@@ -943,7 +950,6 @@ def load_resolved_history_or_stop() -> pd.DataFrame:
 # Keyed on the history file and the filters, so a rerun that leaves them alone (a window,
 # look-back or tab pick) reads the graded offers back instead of regrading every row.
 @st.cache_data(
-    ttl=_CACHE_TTL_SECONDS,
     max_entries=_OFFER_CACHE_ENTRIES,
     show_spinner="Grading settled offers...",
 )
