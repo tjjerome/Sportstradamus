@@ -398,7 +398,7 @@ button[data-variant="segmented_control"][aria-checked="true"]{
   color:#C9A227 !important;border-color:#C9A227 !important;background:rgba(201,162,39,.13) !important}
 [data-testid="stMultiSelectTagsContainer"] [data-tag]{background:rgba(201,162,39,.13) !important;
   color:#C9A227 !important;box-shadow:inset 0 0 0 1px rgba(201,162,39,.55)}
-[data-testid="stRadioOption"][data-selected="true"] > div:first-of-type,
+[data-testid="stRadioOption"][data-selected="true"] > div > div:first-child,
 [data-testid="stCheckbox"] label[data-selected="true"] > div:first-of-type{
   background-color:#C9A227 !important;border-color:#C9A227 !important}
 [data-testid="stTab"] .react-aria-SelectionIndicator{background-color:#C9A227 !important}

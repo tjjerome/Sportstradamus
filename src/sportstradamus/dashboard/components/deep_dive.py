@@ -37,7 +37,7 @@ from sportstradamus.dashboard.components.deep_dive_tabs import (
     render_other_stats_tab,
 )
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
-from sportstradamus.dashboard.components.hero import script_stats
+from sportstradamus.dashboard.components.hero import oracle_scroll, script_stats
 from sportstradamus.dashboard.data import (
     load_current_game_context,
     load_current_line_movement,
@@ -222,11 +222,7 @@ def _render_case(row: pd.Series) -> None:
     """
     why = row.get("Why")
     if isinstance(why, str) and why.strip():
-        st.markdown(
-            f'<div class="oracle-scroll"><span class="oracle-mark">◈</span>'
-            f"<p>{html.escape(why)}</p></div>",
-            unsafe_allow_html=True,
-        )
+        st.markdown(oracle_scroll(why), unsafe_allow_html=True)
     script = row.get("Script")
     if isinstance(script, str) and script:
         st.markdown(

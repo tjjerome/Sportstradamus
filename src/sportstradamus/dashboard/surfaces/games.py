@@ -16,7 +16,14 @@ from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.constellation_slate import GameShape
 from sportstradamus.dashboard.components.game_lines import render_game_lines
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
-from sportstradamus.dashboard.components.hero import kicker_stat, page_hero, script_stats
+from sportstradamus.dashboard.components.hero import (
+    empty_mark,
+    kicker_stat,
+    oracle_scroll,
+    page_hero,
+    script_stats,
+    section,
+)
 from sportstradamus.dashboard.components.slip_builder import render_constellation_builder
 from sportstradamus.dashboard.components.slip_state import (
     _BUILDER,
@@ -141,7 +148,7 @@ def _render_hero(
     headline = game_headline(stories, parlays, game=game, date=date, platform=platform)
     shape = str(strip["shape"])
     glyph = game_shape_glyph(shape, size=_HERO_GLYPH_SIZE)
-    shape_name = SHAPE_DISPLAY.get(shape, SHAPE_DISPLAY["even"])
+    shape_title = html.escape(f"{SHAPE_DISPLAY.get(shape, SHAPE_DISPLAY['even'])}: {SHAPE_HELP}")
     subline = (
         '<div class="celestial-headline" style="font-size:17px;margin-top:2px">'
         f"{html.escape(headline)}</div>"
@@ -152,7 +159,6 @@ def _render_hero(
         (
             kicker_stat("Total", number_text(strip["game_total"], ".1f")),
             kicker_stat("Spread", spread_text),
-            kicker_stat("Shape", shape_name, title=SHAPE_HELP, mono=False),
         )
     )
     st.markdown(
@@ -165,7 +171,7 @@ def _render_hero(
         f'<span style="color:{GRAY};font-size:15px;font-weight:400">@</span> '
         f"{html.escape(team_name(league, home))}</div>"
         f"{subline}</div>"
-        f'<div class="game-hero-glyph">{glyph}</div></div>'
+        f'<div class="game-hero-glyph" title="{shape_title}">{glyph}</div></div>'
         f'<div style="display:flex;flex-wrap:wrap;gap:12px 22px;margin-top:12px">{stats}</div></div>',
         unsafe_allow_html=True,
     )
@@ -203,18 +209,20 @@ def _render_story(
     )
     labels, opening = _story_menu(sub, story_ids)
 
+    section("Game scripts", hint="Pick a script the simulation tells about this game")
     story_id = st.selectbox(
         "Game script",
         story_ids,
         index=opening,
         format_func=labels.get,
         key="cascade_story",
+        label_visibility="collapsed",
     )
     rows = sub.loc[sub["story_id"] == story_id]
     # dek is story-level (identical on both objective rows); pre-dek snapshots lack it.
     dek = str(rows.iloc[0]["dek"]) if "dek" in rows.columns and rows.iloc[0]["dek"] else ""
     if dek:
-        st.caption(dek)
+        st.markdown(oracle_scroll(dek), unsafe_allow_html=True)
     # The read is story-level like the dek: the legs both presets share. A game not
     # simulated, or a story sharing one leg, has none.
     read = rows.iloc[0]
@@ -236,6 +244,7 @@ def _render_story(
         format_func=_OBJECTIVES.get,
         horizontal=True,
         key="cascade_objective",
+        label_visibility="collapsed",
     )
     preset = rows.loc[rows["objective"] == objective].iloc[0]
     # Loading replaces the slip; choosing a script alone leaves it untouched.
@@ -271,20 +280,20 @@ def _game_select(games: dict[str, dict], legs: list[dict]) -> tuple[str, str]:
     slip_game = legs[0]["game"] if legs else ""
     if not games:
         if not slip_game:
-            st.info("No priced games.")
+            empty_mark("No priced games")
         return slip_game, (str(legs[0]["date"]) if legs else "")
     if slip_game:
         _select_slip_label(games, legs[0])
     else:
         _apply_game_preselect(list(games))
-    choice = st.selectbox("Game", list(games), key="game_select")
+    choice = st.selectbox("Game", list(games), key="game_select", label_visibility="collapsed")
     if slip_game:
         return slip_game, str(legs[0]["date"])
     return games[choice]["game"], games[choice]["date"]
 
 
 # Constellation lenses (P8 Task C6): a multi-select segmented control — tight, and gold
-# when active via theme's shared `segmented_controlActive` rule. Each option maps to a
+# when active via theme's shared selected-state rule. Each option maps to a
 # session-state bool (`lens_deep` / `lens_wider`) that render_constellation_builder reads.
 _LENS_LABELS = {"lens_deep": "Look deeper", "lens_wider": "Look wider"}
 
@@ -303,6 +312,7 @@ def _render_lens_toggles() -> None:
         format_func=_LENS_LABELS.get,
         selection_mode="multi",
         key="lens_seg",
+        label_visibility="collapsed",
     )
     for state_key in _LENS_LABELS:
         st.session_state[state_key] = state_key in (selected or [])
@@ -353,7 +363,7 @@ parlays = load_current_parlays()
 legs = st.session_state[_LEGS]
 shapes: dict[str, GameShape] = {}
 if offers.empty and forecasts.empty:
-    st.info("No offers yet.")
+    empty_mark("No offers yet")
     focus_game = ""
 else:
     st.session_state[_BUILDER] = "constellation"
@@ -396,14 +406,19 @@ else:
 
 st.divider()
 if focus_game and group.empty:
-    st.caption("No offers yet.")
+    empty_mark("No offers yet")
     st.stop()
 if focus_game:
     # The constellation and its wider lens must stay on the selected slate.
     offers = offers[offers["Date"].astype(str).eq(focus_date)]
-    if st.toggle("Hide locked player stats", value=True, key="games_hide_locked"):
+    # The lenses and the locked-stats switch share one row over the map.
+    with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
+        _render_lens_toggles()
+        hide_locked = st.toggle(
+            ":material/lock:", value=True, key="games_hide_locked", help="Hide locked player stats"
+        )
+    if hide_locked:
         offers = unlocked(offers, load_user_slips(), st.session_state[_EDIT_ID])
-    _render_lens_toggles()
 render_constellation_builder(
     offers,
     ctxs,
@@ -421,6 +436,6 @@ if shapes:
 if len(st.session_state[_LEGS]) >= 2:
     st.page_link(
         "surfaces/lab_modifiers.py",
-        label="Payout incorrect? Report it",
+        label="Report payout",
         icon=":material/report:",
     )

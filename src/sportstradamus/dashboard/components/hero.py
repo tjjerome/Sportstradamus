@@ -24,6 +24,14 @@ def page_hero(kicker: str, updated: str | None = None) -> None:
     )
 
 
+def oracle_scroll(prose: str) -> str:
+    """The oracle's prose on a gold rail, set apart from the broadcast numbers."""
+    return (
+        '<div class="oracle-scroll"><span class="oracle-mark">◈</span>'
+        f"<p>{html.escape(prose)}</p></div>"
+    )
+
+
 def section(text: str, hint: str | None = None) -> None:
     """Render a section heading as a gold Cinzel kicker trailed by a fading gold rule.
 
@@ -94,18 +102,12 @@ def desk_only_notice() -> None:
         st.caption("Best on desktop.")
 
 
-def kicker_stat(label: str, value: str, *, title: str = "", mono: bool = True) -> str:
-    """One Cinzel-kicker stat span: a small-caps label over its value.
-
-    Numeric values stay Plex Mono; ``mono=False`` rides the Spectral body serif instead, for a
-    word value like the game shape that reads as prose, not a figure.
-    """
-    attr = f' title="{title}"' if title else ""
-    value_font = "'IBM Plex Mono',monospace" if mono else "'Spectral',Georgia,serif"
+def kicker_stat(label: str, value: str) -> str:
+    """One Cinzel-kicker stat span: a small-caps label over its Plex Mono value."""
     return (
-        f"<span{attr}><div style=\"font-family:'Cinzel',serif;font-size:9px;"
+        f"<span><div style=\"font-family:'Cinzel',serif;font-size:9px;"
         f'letter-spacing:.14em;text-transform:uppercase;color:{GRAY}">{label}</div>'
-        f'<div style="font-family:{value_font};font-size:16px;'
+        f"<div style=\"font-family:'IBM Plex Mono',monospace;font-size:16px;"
         f'font-weight:600;margin-top:1px">{html.escape(value)}</div></span>'
     )
 

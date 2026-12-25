@@ -649,7 +649,7 @@ def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
     at.switch_page("surfaces/games.py")
     at.run()
     assert not at.exception
-    assert row["dek"] in [c.value for c in at.caption]
+    assert any(f"<p>{row['dek']}</p>" in m.value for m in at.markdown)
     # The prose carries no figure: the read behind it shows beside it.
     [read] = [m.value for m in at.markdown if "Land together" in m.value]
     assert "31%" in read and "If margin within 4" in read and "42%" in read
