@@ -94,7 +94,8 @@
       }
       .readout {
         display: grid;
-        grid-template-columns: 1fr auto 1fr;
+        /* minmax: a side's gauge shrinks with a phone's width instead of pushing past it. */
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
         gap: 12px;
         align-items: start;
       }
@@ -136,6 +137,8 @@
       .gauge {
         display: inline-block;
         overflow: visible;
+        max-width: 100%;
+        height: auto;
       }
       .gauge text {
         font-family: "IBM Plex Mono", monospace;
@@ -239,17 +242,16 @@
       <svg id="chart" aria-label="Fit distribution; drag to move the line"></svg>
       <div class="readout">
         <div class="side under">
-          <div class="k">&#9660; Under</div>
+          <div class="k" title="Under">&#9660;</div>
           <div class="win" id="win-under">&mdash;</div>
           <div class="sub" id="sub-under"></div>
         </div>
         <div class="mid">
-          <div class="k">Line</div>
-          <div class="lv" id="line-value">&mdash;</div>
+                    <div class="lv" id="line-value">&mdash;</div>
           <div class="sub" id="line-sub"></div>
         </div>
         <div class="side over">
-          <div class="k">Over &#9650;</div>
+          <div class="k" title="Over">&#9650;</div>
           <div class="win" id="win-over">&mdash;</div>
           <div class="sub" id="sub-over"></div>
         </div>

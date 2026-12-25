@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.dashboard.data import load_gamelog
-from sportstradamus.dashboard.theme import GOLD, GRAY, GREEN, RED
+from sportstradamus.dashboard.theme import GRAY, GREEN, RED
 
 # A value on the line is a push: the stake comes back, so it is neither an Over nor an Under and
 # the History and Model charts draw it in the neutral gray, not a settled side's green or red. The
@@ -37,13 +37,13 @@ def app_line_rule(line: float, channel: str) -> alt.Chart:
 
 
 def history_chart(df: pd.DataFrame, line: float) -> alt.Chart:
-    """Bar chart of recent games with a dashed betting-line rule and gold line tag.
+    """Bar chart of recent games with the dashed betting-line rule.
 
     ``df`` must have columns ``Label`` (ordered x-axis string), ``StatValue`` (y) and
     ``Side`` (``"Over"`` / ``"Under"`` / ``"Push"``, each value read against the line by
     :func:`side`). The most-recent game should be last so the bars read left-to-right
     chronologically. Bars over the line read green, under it red and a push gray; the
-    white dashed rule sits in front, gold-tagged with its value.
+    white dashed rule sits in front (the header's chip carries its value).
     """
     bars = (
         alt.Chart(df)
@@ -55,16 +55,7 @@ def history_chart(df: pd.DataFrame, line: float) -> alt.Chart:
             tooltip=["Label:N", "StatValue:Q"],
         )
     )
-    # Gold "line {x}" callout anchored to the leftmost bar at the line's height.
-    tag_df = pd.DataFrame(
-        {"Label": [df["Label"].iloc[0]], "Line": [line], "tag": [f"line {line:.10g}"]}
-    )
-    tag = (
-        alt.Chart(tag_df)
-        .mark_text(align="left", baseline="bottom", dx=-14, dy=-3, color=GOLD, fontWeight="bold")
-        .encode(x=alt.X("Label:N", sort=None), y="Line:Q", text="tag:N")
-    )
-    return bars + app_line_rule(line, "y") + tag
+    return bars + app_line_rule(line, "y")
 
 
 def _has_cols(df: pd.DataFrame, *cols: str | None) -> bool:
@@ -143,14 +134,3 @@ def build_h2h_history(
 
     opp_vals = games[ocol].values if _has_cols(games, ocol) else opponent
     return _history_frame(labels.values, games[stat_key].values, line, opp_vals)
-
-
-def sparkline(series: list[float], *, height: int = 44) -> alt.Chart:
-    """A minimal axis-less gold line for a short value series (Other-stats tab)."""
-    df = pd.DataFrame({"i": range(len(series)), "v": series})
-    return (
-        alt.Chart(df)
-        .mark_line(color=GOLD, strokeWidth=2, point=alt.OverlayMarkDef(color=GOLD, size=18))
-        .encode(x=alt.X("i:Q", axis=None), y=alt.Y("v:Q", axis=None), tooltip=["v:Q"])
-        .properties(height=height)
-    )

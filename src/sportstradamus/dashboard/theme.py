@@ -25,6 +25,9 @@ GRAY = "#8A91A0"
 # so the (primary, secondary) fallback pair still reads as two distinct tones.
 GRAY_SECONDARY = "#5A6070"
 
+# Body text (DESIGN.md §2 textColor) — a neutral mark that must read at full contrast.
+TEXT = "#E6E9EF"
+
 # Hairline separator — chart gridlines, card edges, and the sparkline's reference rule.
 # Reads as structure against the dark ground without competing with a data mark.
 BORDER = "#2A2E37"
@@ -277,6 +280,60 @@ _APP_CSS_TEMPLATE = """
 .st-key-constellation_legpanel{border:1px solid rgba(201,162,39,.42);border-radius:4px;padding:8px 14px;
   background:radial-gradient(ellipse at 50% -30%, rgba(201,162,39,.07), transparent 62%), rgba(26,29,36,.5);
   box-shadow:0 0 0 3px rgba(201,162,39,.05), inset 0 0 12px rgba(201,162,39,.05), 0 2px 14px rgba(0,0,0,.35)}
+/* Offer-detail dialog (DESIGN §3 named exception): the slip tablet's gold hairline and glow on
+   the dialog frame, with the nebula wash held to the header band (the gradients stop at 220px) so
+   its charts and tables sit on the plain surface. The title is the lone gold diamond. */
+[data-testid="stDialog"] [role="dialog"]{border:1px solid rgba(201,162,39,.42);border-radius:4px;
+  background:radial-gradient(ellipse at 14% 0%, rgba(46,107,230,.14), transparent 70%) top/100% 220px no-repeat,
+    radial-gradient(ellipse at 88% 0%, rgba(201,162,39,.08), transparent 66%) top/100% 220px no-repeat,
+    #0E1117;
+  box-shadow:0 0 0 3px rgba(201,162,39,.05), inset 0 0 18px rgba(201,162,39,.05), 0 18px 60px rgba(0,0,0,.5)}
+[data-testid="stDialog"] [role="dialog"] h2{font-family:'Cinzel',serif;color:#C9A227;font-size:16px}
+[data-testid="stDialog"] [data-testid="stTab"] span[role="img"]{font-size:21px}
+.detail-head{display:flex;align-items:center;gap:12px}
+.detail-rule{height:1px;margin:8px 0 4px;background:linear-gradient(90deg,#C9A227,transparent)}
+.detail-id{flex:1;min-width:0}
+.detail-title{font-size:20px;font-weight:700;line-height:1.15;margin:2px 0 1px;color:#E6E9EF}
+.detail-sub{display:flex;align-items:center;gap:8px;font-size:14px;color:#E6E9EF}
+.detail-matchup{display:flex;align-items:center;gap:6px;margin-top:3px;
+  font-family:'IBM Plex Mono',monospace;font-size:12px;color:#8A91A0}
+.team-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;
+  box-shadow:0 0 0 1px rgba(230,233,239,.25)}
+.shot-ring .shot{box-shadow:0 0 0 2px var(--ring), 0 0 10px rgba(201,162,39,.25);margin-right:2px}
+.detail-chip{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border:1px solid #2A2E37;
+  border-radius:4px;font-family:'IBM Plex Mono',monospace;font-size:13px;color:#E6E9EF;white-space:nowrap}
+.omen-seal{flex:0 0 auto;filter:drop-shadow(0 0 6px rgba(201,162,39,.25))}
+.omen-seal .seal-ev{font-family:'IBM Plex Mono',monospace;font-size:15px;font-weight:600;fill:#E6E9EF}
+.omen-seal .seal-win{font-family:'IBM Plex Mono',monospace;font-size:10.5px;fill:#8A91A0}
+/* The case: the oracle's prose on a gold rail, set apart from the broadcast numbers. */
+.oracle-scroll{display:flex;gap:10px;margin:10px 0 4px;padding:10px 12px;background:#0E1117;
+  border:1px solid #2A2E37;border-left:3px solid #C9A227;border-radius:4px}
+.oracle-scroll .oracle-mark{color:#C9A227;font-size:13px;line-height:1.6}
+.oracle-scroll p{margin:0;font-style:italic;font-size:14px;line-height:1.55;color:#E6E9EF}
+.detail-strip{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;margin:6px 0 8px;
+  font-family:'IBM Plex Mono',monospace;font-size:12.5px;color:#E6E9EF}
+.detail-strip > span{display:inline-flex;align-items:center;gap:5px;cursor:help}
+.detail-strip svg{display:block}
+/* The dialog's list rows (comps, supporting stats, correlated partners): a name, a graphic, a
+   numeral, on 1px rules (DESIGN §4). */
+.detail-rows{display:flex;flex-direction:column}
+.detail-row{display:grid;align-items:center;gap:10px;padding:6px 2px;border-bottom:1px solid #2A2E37;
+  font-size:13px}
+.detail-row .num{font-family:'IBM Plex Mono',monospace;text-align:right;white-space:nowrap}
+.detail-row .dim{color:#8A91A0}
+.detail-row .stat-name{font-family:'Cinzel',serif;font-size:10.5px;letter-spacing:.1em;
+  text-transform:uppercase;color:#8A91A0}
+.detail-row svg{display:block}
+.stat-row{grid-template-columns:1fr 64px 110px 78px}
+.detail-readout{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;
+  font-family:'IBM Plex Mono',monospace;margin:2px 0 6px}
+.detail-readout > div{display:flex;align-items:center;gap:6px}
+.detail-readout .over{justify-content:flex-end}
+.detail-readout .mid{flex-direction:column;gap:0}
+.detail-readout .win{font-size:22px;font-weight:600}
+.detail-readout .lv{font-size:17px;font-weight:600}
+.detail-readout .dim{font-size:12px;color:#8A91A0}
+.detail-empty{color:#8A91A0;font-size:22px;text-align:center;padding:18px 0;opacity:.6}
 /* Board phone cards that pair with the slip (offer_cards, keyed offer_card_corr_<row>): a faint
    gold halo, gold marking correlation strength (DESIGN §2); the card's own "pairs +0.18 with
    slip" text carries the same cue for anyone who can't see the glow. */
@@ -358,6 +415,10 @@ button[data-testid="stBaseButton-segmented_controlActive"]{
   .tc-matchup{font-size:19px}
   .tc-foot{gap:10px;margin-top:8px}
   .st-key-constellation_legpanel{padding:6px 10px}
+  .detail-title{font-size:17px}
+  .omen-seal svg{width:64px;height:64px}
+  .stat-row{grid-template-columns:1fr 52px 72px}
+  .stat-row .trend{display:none}
 }
 </style>
 """

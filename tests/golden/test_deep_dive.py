@@ -1,7 +1,7 @@
 """The deep-dive dialog: its shell, History, Model, Movement and Correlated tabs.
 
-The shell's pure helpers (the detail-row join on the sidecar's five keys, the EV badge, the
-context-strip text); a line's dialog, which opens on the Movement tab under the line's
+The shell's pure helpers (the detail-row join on the sidecar's five keys, the omen seal, the
+context strip's win cell); a line's dialog, which opens on the Movement tab under the line's
 simulated distribution; the History chart's push on an integer line; the Model tab, which draws a player-market's one fit curve (``blend/fit_curve``) whichever
 line's row opens it and reads the board's numbers off it; the Movement tab's step chart, whose
 times must reach Vega as UTC instants; and the Correlated tab's ranking of partners by their
@@ -28,8 +28,8 @@ from sportstradamus.dashboard.components import deep_dive_charts, deep_dive_ladd
 from sportstradamus.dashboard.components.deep_dive import (
     _detail_row,
     _detail_rows,
-    _ev_badge,
-    _win_prob_text,
+    _omen_seal,
+    _win_cell,
 )
 from sportstradamus.dashboard.components.deep_dive_charts import build_recent_history, history_chart
 from sportstradamus.dashboard.components.deep_dive_movement import (
@@ -37,13 +37,13 @@ from sportstradamus.dashboard.components.deep_dive_movement import (
     render_movement_tab,
 )
 from sportstradamus.dashboard.components.deep_dive_tabs import (
-    _comps_table_html,
-    _gauge_svg,
+    _comps_html,
+    _meter_svg,
     _ranked_partners,
 )
 from sportstradamus.dashboard.legs import find_offer_idx
 from sportstradamus.dashboard.slip_engine import score_slip
-from sportstradamus.dashboard.theme import GRAY, GREEN, RED
+from sportstradamus.dashboard.theme import DIVERGING_COLORS, GRAY, GREEN, RED
 from sportstradamus.helpers import stat_map
 from sportstradamus.helpers.io import LINE_MOVEMENT_COLS, SIM_LEG_KEYS
 from sportstradamus.leg_schema import build_leg, leg_label
@@ -115,21 +115,32 @@ def _offer(**fit) -> pd.Series:
     return pd.DataFrame([row]).iloc[0]
 
 
-def test_badge_wears_no_mark_when_the_lower_bound_clears_the_payout():
-    """The lower bound (0.56 at a 1.83 payout) once earned a "+EV" mark; the badge is the
-    fitted number alone."""
-    badge = _ev_badge(_offer(**{"Fit Prob": 0.60, "Fit Prob Low": 0.56, "EV": 1.098}))
-    assert badge == "**EV 1.098** · Win 60%  \n:gray[Model EV 1.10 · Model win 60%]"
+def test_the_seal_fills_its_ring_to_the_fitted_win_and_ticks_the_models():
+    """The ring fills to the fitted win in the EV's sign color; the model's own numbers ride
+    in the hover title, its win a gray tick across the ring. The lower bound (0.56 at a 1.83
+    payout) once earned a "+EV" mark; the seal is the fitted number alone."""
+    seal = _omen_seal(_offer(**{"Fit Prob": 0.60, "Fit Prob Low": 0.56, "EV": 1.098}))
+    assert 'title="EV 1.098 · Win 60.0% · Model EV 1.10 · Model win 60%"' in seal
+    assert f'stroke="{GREEN}" stroke-width="5" pathLength="100" stroke-dasharray="60.0 100"' in seal
+    assert f'stroke="{GRAY}" stroke-width="2"' in seal and ">1.098<" in seal
+
+    losing = _omen_seal(_offer(**{"Fit Prob": 0.50, "EV": 0.915}))
+    assert f'stroke="{RED}"' in losing and 'stroke-dasharray="50.0 100"' in losing
+
+    unpriced = _omen_seal(_offer(**{"Fit Prob": NAN, "EV": NAN}))
+    assert "stroke-dasharray" not in unpriced and ">—<" in unpriced
 
 
-def test_win_prob_text_names_the_players_own_team_and_its_moneyline_chance():
+def test_the_win_cell_reads_the_players_own_team_and_its_moneyline_chance():
     """The strip once printed the game favourite's chance unlabelled, so a Miami player's
     dialog read "90% win prob" off Denver's moneyline. It reads the row's own team now,
     escaped, since the strip is raw HTML."""
-    assert _win_prob_text(_offer(Team="MIA", Moneyline=0.1)) == "MIA 10% win prob"
-    assert _win_prob_text(_offer(Team="A&M", Moneyline=0.55)) == "A&amp;M 55% win prob"
+    miami = _win_cell(_offer(League="NBA", Team="MIA", Moneyline=0.1))
+    assert 'title="MIA win chance"' in miami and 'stroke-dasharray="10.0 100"' in miami
+    assert miami.endswith("10%</span>")
+    assert 'title="A&amp;M win chance"' in _win_cell(_offer(Team="A&M", Moneyline=0.55))
     # No book quoted the moneyline.
-    assert _win_prob_text(_offer(Team="MIA", Moneyline=float("nan"))) == "win prob N/A"
+    assert _win_cell(_offer(Team="MIA", Moneyline=NAN)).endswith("◯ —</span>")
 
 
 def _detail(row, filtered):  # an AppTest script body: it runs without this module's imports
@@ -149,12 +160,20 @@ def _line_detail(monkeypatch, line: dict, sim: pd.DataFrame) -> AppTest:
     at = AppTest.from_function(_detail, args=(row, pd.DataFrame([row])), default_timeout=15)
     at.run()
     assert not at.exception
-    assert [tab.label for tab in at.tabs] == [":material/timeline: Movement"]
+    assert [tab.label for tab in at.tabs] == [":material/timeline:"]
     return at
 
 
 def _html(at: AppTest) -> str:
     return " ".join(block.body for block in at.get("html"))
+
+
+def _readout(at: AppTest) -> tuple[str, str]:
+    """Each side's chance in the distribution's readout: (under, over)."""
+    [readout] = [m.value for m in at.markdown if "detail-readout" in m.value]
+    under = readout.split('class="win">')[1].split("<")[0]
+    over = readout.split('class="win">')[2].split("<")[0]
+    return under, over
 
 
 def _drawn(at: AppTest) -> tuple[pd.DataFrame, float, str]:
@@ -193,13 +212,13 @@ def test_the_case_shows_the_figures_its_prose_leaves_out():
     at = AppTest.from_function(_case, args=(_offer(Why=why, Script="wins", **read),))
     at.run()
     assert not at.exception
-    assert at.info[0].value == why
-    [stats] = [m.value for m in at.markdown]
+    [scroll, stats] = [m.value for m in at.markdown]
+    assert why in scroll
     assert "Sim chance" in stats and "61%" in stats and "If NYK wins" in stats and "70%" in stats
 
     at = AppTest.from_function(_case, args=(_offer(Why=why, Script="", **read),))
     at.run()
-    assert not at.exception and not at.markdown
+    assert not at.exception and [why in m.value for m in at.markdown] == [True]
 
 
 def test_the_header_of_a_player_wears_their_face_and_a_lines_wears_none(monkeypatch):
@@ -235,7 +254,7 @@ def test_a_spread_backing_the_away_team_draws_that_teams_margin(monkeypatch):
     assert bars["Chance"].tolist() == pytest.approx([0.2, 0.3, 0.4, 0.1])
     assert bars["Side"].tolist() == ["Under", "Over", "Over", "Over"]
     assert (line, title) == (-4.5, "NYK margin")
-    assert {m.label: m.value for m in at.metric} == {"Sim win %": "80.0%", "Sim mean": "-3.50"}
+    assert _readout(at) == ("20.0%", "80.0%")
     assert _SIM_SCAR not in _html(at)
 
 
@@ -251,7 +270,7 @@ def test_a_first_half_line_draws_the_first_segments_scores(monkeypatch):
     at = _line_detail(monkeypatch, half, sim_games("NFL"))
 
     assert _drawn(at)[0]["Value"].tolist() == [17, 20, 28]
-    assert {m.label: m.value for m in at.metric} == {"Sim win %": "30.0%", "Sim mean": "20.70"}
+    assert _readout(at) == ("30.0%", "70.0%")
 
 
 # Over green, under red, push gray — the one Side scale the deep-dive charts share.
@@ -602,17 +621,20 @@ def _movement_row(changes: list[dict], n_moves: int, n_price_moves: int) -> pd.S
 
 def _mv_render(monkeypatch, movement: pd.Series | None) -> list[tuple[str, object]]:
     shown: list[tuple[str, object]] = []
-    monkeypatch.setattr(st, "caption", lambda body: shown.append(("caption", body)))
     monkeypatch.setattr(st, "markdown", lambda body, **_: shown.append(("markdown", body)))
     monkeypatch.setattr(st, "altair_chart", lambda chart, **_: shown.append(("chart", chart)))
     render_movement_tab(movement, pd.Series({"Line": _ALT_LINE, "Bet": "Over"}))
     return shown
 
 
-def test_render_draws_summary_then_chart_at_the_rows_line(monkeypatch):
+def test_render_draws_both_lines_moves_then_chart_at_the_rows_line(monkeypatch):
     shown = _mv_render(monkeypatch, _movement_row(_CHANGES, n_moves=1, n_price_moves=1))
-    assert [kind for kind, _ in shown] == ["markdown", "chart", "caption"]
-    assert "Fair 4.5 → 5.44 (+0.94) · line 4.5 → 5.5" in shown[0][1]
+    assert [kind for kind, _ in shown] == ["markdown", "chart"]
+    chips = shown[0][1]
+    assert 'title="Fair 4.5 → 5.44 (+0.94) · line 4.5 → 5.5"' in chips
+    # The fair line rose: away from the Over, so its swatch is red.
+    assert f'stroke="{RED}"' in chips and "4.5 → 5.44</span>" in chips
+    assert "4.5 → 5.5</span>" in chips
     spec = shown[1][1].to_dict()
     assert _values(spec, _rule(spec)) == [{"Line": _ALT_LINE}]
 
@@ -757,30 +779,19 @@ _MOCKUP_COMPS = [
 ]
 
 
-def test_comps_table_html_zebra_mono_right_align_and_heatmap():
-    # DESIGN §4: zebra or 1px separators, right-aligned Plex Mono numerals; the last
-    # column heatmapped on the diverging ramp. st.dataframe can't reach any of these on
-    # a canvas-rendered grid, hence the plain <table> — this pins the rendered markup.
-    span = float(max(abs(c["pct_diff"]) for c in _MOCKUP_COMPS))
-    html = _comps_table_html(_MOCKUP_COMPS, "Avg vs IND", span)
-    assert "<table" in html
-    assert "background:rgba(255,255,255,.015)" in html  # zebra on alternating rows
-    assert "font-family:'IBM Plex Mono',monospace;text-align:right" in html
-    assert "Avg vs IND" in html and "vs their avg" in html  # header labels
-    assert "+14%" in html and "-9%" in html
-    assert "background-color: #2351B4" in html  # strong-positive heat on +14%
-    assert "background-color: #9A2B2B" in html  # strong-negative heat on -9%
+def test_comps_rows_bar_each_deviation_in_its_ramp_bucket():
+    """DESIGN §4: the ramp's tails take a hue and the near-neutral middle stays gray; the
+    games and the comp's average sit in the row's hover title."""
+    html = _comps_html(_MOCKUP_COMPS, "IND")
+    rows = html.split('<div class="detail-row"')[1:]
+    assert 'title="4 games · 21.8 vs IND"' in rows[0] and "+14%" in rows[0]
+    fills = [row.split('fill="')[1].split('"')[0] for row in rows]
+    assert fills == [DIVERGING_COLORS[7], DIVERGING_COLORS[6], GRAY, DIVERGING_COLORS[1]]
+    assert "-9%" in rows[3]
 
 
-def test_gauge_svg_fill_fraction_is_percentile():
-    # Bottom-anchored fill: height = 26 * pct, y = 2 + 26 - height. Mockup pins:
-    # pct 0.81 -> h 21.06, y 6.94; pct 0.29 -> h 7.54, y 20.46.
-    g81 = _gauge_svg(0.81)
-    assert 'height="21.06"' in g81 and 'y="6.94"' in g81
-    g29 = _gauge_svg(0.29)
-    assert 'height="7.54"' in g29 and 'y="20.46"' in g29
-    # A full-height track sits behind the fill in the border token.
-    assert 'height="26.0"' in g81 and 'fill="#2A2E37"' in g81
+def test_meter_fill_width_is_the_percentile():
+    assert 'width="89.1"' in _meter_svg(0.81) and 'width="31.9"' in _meter_svg(0.29)
 
 
 def test_corr_same_opp_none_safe_extraction():

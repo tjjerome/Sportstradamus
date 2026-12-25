@@ -8,6 +8,8 @@ plus ``Date`` so a doubleheader's two games stay distinct.
 
 from __future__ import annotations
 
+import html
+
 import pandas as pd
 
 from sportstradamus.dashboard import theme
@@ -56,6 +58,12 @@ _ARROW_DOWN = (
     f'<svg class="ar" viewBox="0 0 9 10" width="9" height="10">'
     f'<path d="M4.5 10 9 0 0 0Z" fill="{theme.RED}"/></svg>'
 )
+
+
+def team_mark(league: str, code: str) -> str:
+    """A team's code behind a dot of its primary color."""
+    primary = theme.team_colors(league, code)[0]
+    return f'<span class="team-dot" style="background:{primary}"></span>{html.escape(code)}'
 
 
 def bet_arrow(bet: str) -> str:

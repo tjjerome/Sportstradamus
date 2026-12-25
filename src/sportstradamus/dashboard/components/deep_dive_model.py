@@ -14,7 +14,8 @@ import streamlit as st
 from sportstradamus.blend import fit_curve
 from sportstradamus.dashboard.components.deep_dive_charts import SIDE_COLOR, app_line_rule, side
 from sportstradamus.dashboard.components.scars import coming_scar
-from sportstradamus.dashboard.theme import GRAY
+from sportstradamus.dashboard.narrative import bet_arrow
+from sportstradamus.dashboard.theme import GRAY, PILLAR_COLORS
 from sportstradamus.game_lines import WINDOW_PREFIX
 from sportstradamus.helpers import market_display_name
 from sportstradamus.leg_schema import line_teams
@@ -45,11 +46,13 @@ _FIRST_SEGMENT_LINES = {
     }
 }
 _SIM_LANE = "The simulation's distribution for this line lands with the three-pillars lane."
-_SIM_KEY = (
-    ":green[over] / :red[under] mass at this line · app line (dashed white) · projection, the "
-    "simulation's mean (white point) · the game's simulated scores, weighed to the books' team "
-    "totals"
-)
+# A game selection's prices, by source: the pillars' own hues, and the app's fair price gray.
+_SOURCES = {
+    "Model": "Win Prob",
+    "Books": "Book Prob",
+    "Simulation": "Sim Prob",
+    "App": "Game Fair Prob",
+}
 
 
 def render_line_simulation(row: pd.Series, game: pd.Series | None) -> None:
@@ -72,19 +75,18 @@ def render_line_simulation(row: pd.Series, game: pd.Series | None) -> None:
     if game is None or kind is None:
         coming_scar("Game simulation", _SIM_LANE)
         return
-    line, bet, sign = row["Line"], row["Bet"], 1
+    line, sign = row["Line"], 1
     title = market_display_name(row["League"], market)
     if kind == "Spread":
         # The snapshot's spread is the home score less the away score, and the row's line the
         # home team's handicap: a team covers when its own margin beats its handicap, negated.
         backed = line_teams(row)[2]
         sign = 1 if backed == game["Home"] else -1
-        line, bet, title = -sign * line, "Over", f"{backed} margin"
+        line, title = -sign * line, f"{backed} margin"
     elif kind == "Team":
         kind = "Home" if row["Team"] == game["Home"] else "Away"
     curve = _score_curve(game, f"{segment}{kind}", sign)
-    numbers = [("Sim win %", f"{curve.win(line, bet):.1%}"), ("Sim mean", f"{curve.mean:.2f}")]
-    _draw(_chart(curve, line, np.nan, title, curve.mean), curve, line, numbers, _SIM_KEY)
+    _draw(_chart(curve, line, np.nan, title, curve.mean), curve, line)
 
 
 def _score_curve(game: pd.Series, field: str, sign: int = 1) -> fit_curve.Curve:
@@ -97,15 +99,15 @@ def _score_curve(game: pd.Series, field: str, sign: int = 1) -> fit_curve.Curve:
 
 def render_game_forecast(row: pd.Series, game: pd.Series | None) -> None:
     """Draw the same window and home-oriented threshold as the scoring run."""
-    sources = {
-        "Model": "Win Prob",
-        "Books": "Book Prob",
-        "Simulation": "Sim Prob",
-        "App": "Game Fair Prob",
-    }
-    prices = [f"{label} {row[key]:.1%}" for label, key in sources.items() if pd.notna(row.get(key))]
-    if prices:
-        st.caption(" · ".join(prices))
+    chips = "".join(
+        f'<span class="detail-chip" title="{label}">'
+        f'<span class="team-dot" style="background:{PILLAR_COLORS.get(label, GRAY)}"></span>'
+        f"{label[0]} {row[key]:.1%}</span>"
+        for label, key in _SOURCES.items()
+        if pd.notna(row.get(key))
+    )
+    if chips:
+        st.markdown(f'<div class="detail-strip">{chips}</div>', unsafe_allow_html=True)
     if game is None or pd.isna(row["Fit Median"]):
         return
     total = row["Game Market"] == "total"
@@ -113,34 +115,27 @@ def render_game_forecast(row: pd.Series, game: pd.Series | None) -> None:
     curve = _score_curve(game, field)
     line = row["Line"] if total else -row["Line"]
     title = "Total" if total else f"{game['Home']} margin"
-    median = row["Fit Median"]
-    numbers = [(title, f"{median:.2f}")]
-    key = ":green[above] / :red[below] the dashed threshold · median (white point)"
-    _draw(
-        _chart(curve, line, np.nan, title, median),
-        curve,
-        line,
-        numbers,
-        key,
-        "At line" if total else "At margin",
-    )
+    _draw(_chart(curve, line, np.nan, title, row["Fit Median"]), curve, line)
 
 
-def _draw(
-    chart: alt.LayerChart,
-    curve: fit_curve.Curve,
-    line: float,
-    numbers: list[tuple[str, str]],
-    key: str,
-    equal_label: str = "Push",
-) -> None:
-    """A distribution's chart over its ``numbers``, a whole line's push chance and the key."""
+def _draw(chart: alt.LayerChart, curve: fit_curve.Curve, line: float) -> None:
+    """A distribution's chart over each side's chance at ``line``: ▼ under, the line, over ▲.
+
+    A whole line's push chance sits under it behind an equals sign.
+    """
     st.altair_chart(chart, width="stretch")
+    push = ""
     if float(line).is_integer():
-        numbers = [*numbers, (equal_label, f"{curve.push(line):.1%}")]
-    for column, (label, value) in zip(st.columns(len(numbers)), numbers, strict=True):
-        column.metric(label, value)
-    st.caption(key)
+        push = f'<div class="dim" title="Push">= {curve.push(line):.1%}</div>'
+    st.markdown(
+        '<div class="detail-readout">'
+        f'<div title="Under">{bet_arrow("Under")}<span class="win">'
+        f"{curve.win(line, 'Under'):.1%}</span></div>"
+        f'<div class="mid"><div class="lv">{line:.10g}</div>{push}</div>'
+        f'<div class="over" title="Over"><span class="win">{curve.win(line, "Over"):.1%}</span>'
+        f"{bet_arrow('Over')}</div></div>",
+        unsafe_allow_html=True,
+    )
 
 
 def curve_bars(curve: fit_curve.Curve, line: float, consensus: float) -> pd.DataFrame:

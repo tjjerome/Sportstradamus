@@ -365,8 +365,8 @@ def test_a_click_opens_the_offer_clicked_not_another_line_of_its_market(
     at = _board(monkeypatch, tmp_path, _TWO_LINES)
     assert at.session_state["detail_stack"] == [1]
     assert at.session_state["last_grid_key"] == 1
-    badges = [m.value for m in at.markdown if m.value.startswith("**EV ")]
-    assert len(badges) == 1 and badges[0].startswith("**EV 0.970** · Win 52%")
+    seals = [m.value for m in at.markdown if 'class="omen-seal"' in m.value]
+    assert len(seals) == 1 and 'title="EV 0.970 · Win 52' in seals[0]
     assert at.button(key="board_add_slip").label == "Add A. Pick Over 20.5 to slip"
 
 
@@ -424,8 +424,9 @@ def test_unquoted_game_lens_opens_the_fitted_first_half(monkeypatch, tmp_path):
     )
     at.button(key="offer_card_detail_0").click().run()
     assert not at.exception
-    assert {m.label: m.value for m in at.metric}["At margin"] == "30.0%"
-    assert any("Simulation 30.0%" in c.value for c in at.caption)
+    shown = " ".join(m.value for m in at.markdown)
+    assert '<div class="dim" title="Push">= 30.0%</div>' in shown
+    assert 'title="Simulation"' in shown and "S 30.0%</span>" in shown
 
 
 @pytest.mark.slow

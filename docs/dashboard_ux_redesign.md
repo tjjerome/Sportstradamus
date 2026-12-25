@@ -126,8 +126,12 @@ legs, and the constellation puts an orange × on every star the platform won't p
 
 **Deep-dive dialog v2** (row click anywhere; keeps today's three tabs, adds the case):
 
-- Header: headshot, jersey number, team colors, market + line + platform + EV badge (EV and
-  win chance over the model's own; "No EV" on a leg the fit did not price).
+- Header: headshot ringed in the team's color, market, the side's arrow + line, the matchup's
+  team dots, and the **omen seal** (live 12-24): a ring filled to the fitted win chance, green
+  over an EV of 1 and red under, the EV inside, a gray tick at the model's own win chance, the
+  model's numbers on hover; empty with "—" on a leg the fit did not price. The context strip and
+  the six tabs are symbols, their words in hover titles (DESIGN §3 "Show, don't label"); an empty
+  tab shows "∅".
 - **Projected distribution** (the Model tab) — the player-market's one fit distribution
   ([handoffs/three-pillars.md](handoffs/three-pillars.md) §4.1), the same on every line and
   app, as bars by side of the line, the consensus line, and the projection marked at the

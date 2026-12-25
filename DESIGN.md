@@ -82,6 +82,13 @@ Altair / Vega-Lite inherit these automatically.
 
 ## 3. Component guidelines
 
+- **Show, don't label**: graphics and symbols carry information over text whenever possible. A
+  symbol *replaces* its word and never decorates it: an arrow, not "▲ Over"; an icon tab, not an
+  icon beside "History". Words stay only for what no symbol can say (names, markets, numerals);
+  the word a symbol stands for moves into its hover `title`. Label a chart's marks directly rather
+  than keying them in a caption, and cut a caption that restates the chart. Supplement with a
+  graphic where it adds information. §8 still binds: color never stands alone, so pair it with
+  shape or position.
 - **Theming**: always via `config.toml`. Reserve `st.html` / `unsafe_allow_html` CSS for targeted
   *structural* gaps only, scoped through a widget's `key=`-generated `.st-key-…` class — never for
   colors/fonts/backgrounds that a token already covers. Named exceptions, all in `theme.APP_CSS`
@@ -93,6 +100,9 @@ Altair / Vega-Lite inherit these automatically.
   map (§4a): the map and its astrolabe skip Streamlit's stale-rerun fade
   (`.st-key-cb_constellation` / `.st-key-cb_astrolabe`), since both already paint their pending
   state, and the hidden card-asset carrier takes no space (`.st-key-cb_constellation_cards`).
+  The offer-detail dialog's frame (`[data-testid="stDialog"] [role="dialog"]`) wears the slip
+  tablet's gold hairline and glow, with the nebula wash confined to its header band; its charts
+  and tables sit on the plain surface.
 - **Nebula wash**: a faint radial gradient inside the surface palette (blue-family stops drawn from
   `chartSequentialColors`, gold highlights ≤ 12% opacity) is permitted on **hero/prophecy cards
   only**. The purple/violet gradient ban (§6) stands untouched.
