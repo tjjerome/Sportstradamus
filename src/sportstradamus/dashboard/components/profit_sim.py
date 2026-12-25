@@ -9,6 +9,7 @@ live inline (not on ``st.sidebar``, which the host page owns).
 """
 
 from datetime import datetime, timedelta
+from functools import partial
 
 import numpy as np
 import pandas as pd
@@ -43,6 +44,9 @@ _HORIZON_LABELS = {
     "6m": "6 months",
     "1y": "1 year",
 }
+
+# Control settings kept: enough to flip between a few bankrolls or windows.
+_SIM_CACHE_ENTRIES = 4
 
 # One distinct line color per strategy for the Monte-Carlo fan chart (brand gold leads).
 _STRATEGY_COLORS = {
@@ -136,6 +140,9 @@ def _apply_sim_controls(df: pd.DataFrame) -> tuple[pd.DataFrame, int, bool]:
     return df, int(initial_bankroll), compound
 
 
+# Cached so a pick inside the open panel (the P&L strategy, say) redraws without
+# re-running four Monte Carlo backtests.
+@st.cache_data(max_entries=_SIM_CACHE_ENTRIES, show_spinner=False)
 def _run_strategies(
     df: pd.DataFrame, prob_col: str, initial_bankroll: int, *, compound: bool
 ) -> dict:
@@ -279,7 +286,7 @@ def render_profit_sim(history: pd.DataFrame) -> None:
 
     st.download_button(
         "Export simulation results (CSV)",
-        summary_df.to_csv(index=False),
+        partial(summary_df.to_csv, index=False),
         "profit_simulation.csv",
         "text/csv",
     )
@@ -356,7 +363,7 @@ def render_entry_results(results: pd.DataFrame) -> None:
         st.line_chart(daily, y_label="Cumulative profit (units)")
         st.download_button(
             ":material/download:",
-            selected.to_csv(index=False),
+            partial(selected.to_csv, index=False),
             "entry_results.csv",
             "text/csv",
             help="Download entry results",

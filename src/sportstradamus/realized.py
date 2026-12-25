@@ -150,7 +150,7 @@ def settled_offers(history: pd.DataFrame, *, for_game_validation: bool = False) 
     Args:
         history: Flat prediction history (``history_schema.HISTORY_COLS``), ``Actual``
             filled by reflect. A frame already carrying ``Result`` (the dashboard's
-            ``get_filtered_history``) is used as it stands: annotating is a row-wise apply.
+            ``get_filtered_history``) is used as it stands, not graded again.
         for_game_validation: Keep pending game options so slate timing and edge selection
             use the pregame board. Grade settled refunds and half-payments at their payouts.
     """

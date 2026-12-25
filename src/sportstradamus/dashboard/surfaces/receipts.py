@@ -11,6 +11,7 @@ profitability unaided.
 """
 
 from datetime import UTC, datetime
+from functools import partial
 
 import pandas as pd
 import streamlit as st
@@ -88,7 +89,7 @@ if history.empty:
     st.stop()
 
 filters = sidebar_filters(history, key_prefix="receipts_")
-df = posted_offers_or_stop(history, filters)
+df = posted_offers_or_stop(filters)
 df["_date"] = pd.to_datetime(df["Date"], errors="coerce").dt.date
 
 # The window scopes the hero, its cumulative units and worst month, and the by-side
@@ -115,7 +116,7 @@ st.plotly_chart(cumulative_profit_chart(daily_profit, wm), width="stretch")
 
 st.download_button(
     ":material/download:",
-    df.to_csv(index=False),
+    partial(df.to_csv, index=False),
     "history_filtered.csv",
     "text/csv",
     help="Export the filtered history (CSV)",
@@ -257,5 +258,9 @@ else:
 
 section("Benchmark", hint="Single-leg strategy benchmark")
 render_profit_sim_summary(load_profit_sim_summary())
-with st.expander("Tune the backtest"):
-    render_profit_sim(history)
+# A collapsed expander still runs its body: open state gates the Monte Carlo, the slowest
+# work on the page, so it runs only on request.
+backtest = st.expander("Tune the backtest", key="receipts_backtest", on_change="rerun")
+if backtest.open:
+    with backtest:
+        render_profit_sim(history)

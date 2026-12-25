@@ -285,31 +285,17 @@ def fill_from_archive(
     return history
 
 
-def _offer_to_leg(row) -> dict | None:
-    close_p = row.get("Close Market Prob")
-    market_clv = row.get("Market CLV")
-    if pd.isna(close_p) or pd.isna(market_clv):
-        return None
-    model_clv = row.get("Model CLV")
-    return {
-        "League": row.get("League"),
-        "Market": row.get("Market"),
-        "Platform": row.get("Platform"),
-        "Market CLV": float(market_clv),
-        "Model CLV": float(model_clv) if not pd.isna(model_clv) else np.nan,
-    }
-
-
 def summarize(history: pd.DataFrame) -> dict:
     """Return aggregate CLV stats for the Receipts page.
 
-    Iterates offer rows and computes overall n / mean Market CLV / mean
-    Model CLV / fraction of legs that beat the close, and the same per
-    (League, Market, Platform) segment of at least ``CLV_SEGMENT_MIN_N``
-    legs. Drops legs with NaN closing values from the count.
+    Computes overall n / mean Market CLV / mean Model CLV / fraction of legs
+    that beat the close, and the same per (League, Market, Platform) segment of
+    at least ``CLV_SEGMENT_MIN_N`` legs. Drops legs with NaN closing values
+    from the count.
     """
-    legs = [leg for _, row in history.iterrows() if (leg := _offer_to_leg(row)) is not None]
-    if not legs:
+    closed = history["Close Market Prob"].notna() & history["Market CLV"].notna()
+    df = history.loc[closed, ["League", "Market", "Platform", "Market CLV", "Model CLV"]]
+    if df.empty:
         return {
             "n": 0,
             "market_clv_mean": np.nan,
@@ -318,15 +304,14 @@ def summarize(history: pd.DataFrame) -> dict:
             "segments": pd.DataFrame(),
         }
 
-    df = pd.DataFrame(legs)
     market_mean = float(df["Market CLV"].mean())
     model_series = df["Model CLV"].dropna()
     model_mean = float(model_series.mean()) if not model_series.empty else np.nan
     frac_beat = float((df["Market CLV"] > 0).mean())
 
-    df["_beat"] = (df["Market CLV"] > 0).astype(float)
     grouped = (
-        df.groupby(["League", "Market", "Platform"], dropna=False)
+        df.assign(_beat=(df["Market CLV"] > 0).astype(float))
+        .groupby(["League", "Market", "Platform"], dropna=False)
         .agg(
             n=("Market CLV", "count"),
             market_clv=("Market CLV", "mean"),

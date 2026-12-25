@@ -29,6 +29,10 @@ from sportstradamus.strategies.profit_sim import (
     summarize_runs,
 )
 
+# Rows per double-Poisson batch in interval coverage: its pmf grid holds (support x rows)
+# floats, and the support runs up to 1,025 points.
+_DP_COVERAGE_ROWS = 20_000
+
 TIMEFRAMES = [
     ("7d", 7),
     ("30d", 30),
@@ -131,13 +135,6 @@ def check_bet(bet, stats, settled: SettledGames | None = None):
     return legs, misses
 
 
-def _offer_result(actual, line):
-    """Over / Under / Push for one offer, or NaN if actual or line is missing."""
-    if not (pd.notna(actual) and pd.notna(line)):
-        return np.nan
-    return "Over" if actual > line else ("Under" if actual < line else "Push")
-
-
 def _add_kelly_columns(exploded):
     """Add Hit and the Kelly-relevant Model EV / Market EV / Kelly columns in place.
 
@@ -179,7 +176,14 @@ def annotate_offer_outcomes(history):
     if history.empty:
         return history
     out = history.copy()
-    out["Result"] = out.apply(lambda r: _offer_result(r.get("Actual"), r.get("Line")), axis=1)
+    # A board scored before reflect ever ran has no Actual column yet. Comparisons against
+    # NaN are all False, so an unresolved offer's Result stays NaN.
+    actual, line = out.get("Actual", np.nan), out["Line"]
+    result = pd.Series(np.nan, index=out.index, dtype=object)
+    result[actual > line] = "Over"
+    result[actual < line] = "Under"
+    result[actual == line] = "Push"
+    out["Result"] = result
     if "Game Result" in out:
         games = out["Game Market"].notna()
         out.loc[games, "Result"] = out.loc[games, "Game Result"].map(GAME_RESULTS)
@@ -384,67 +388,6 @@ def precompute_profit_sim_summary(
 # ---------------------------------------------------------------------------
 
 
-def _dist_params(row):
-    """Extract (Dist, CV, Projection, Model Param, Gate) from a saved-prediction row.
-
-    Gate is normalized to None when absent (NaN): the quantile math reads None as
-    "no zero-inflation gate".
-    """
-    gate = row.get("Gate")
-    return (
-        row["Dist"],
-        row["CV"],
-        row["Projection"],
-        row.get("Model Param"),
-        None if pd.isna(gate) else gate,
-    )
-
-
-def reconstruct_quantile(row, q):
-    """Return the q-th quantile of the predicted distribution.
-
-    Uses the saved distribution parameters to compute quantiles via
-    the inverse CDF (PPF).
-    """
-    if pd.isna(row.get("Dist")):
-        return np.nan
-    dist, cv, ev, param, gate = _dist_params(row)
-    if dist == "DPO":
-        return _dp_quantile(q, ev, param, cv)
-    if dist in ("NegBin", "ZINB"):
-        return _negbin_quantile(q, ev, param, cv, gate, dist)
-    return _gamma_quantile(q, ev, param, cv, gate, dist)
-
-
-def _negbin_quantile(q, ev, param, cv, gate, dist):
-    """q-th quantile of the (zero-inflated) negative-binomial count model."""
-    r = param if param is not None and not np.isnan(param) else 1 / cv
-    p = r / (r + ev)
-    if gate is not None and dist == "ZINB":
-        if q <= gate:
-            return 0.0
-        q = (q - gate) / (1 - gate)
-    return nbinom.ppf(q, r, p)
-
-
-def _dp_quantile(q, ev, param, cv):
-    """q-th quantile of the double-Poisson count model."""
-    phi = param if not pd.isna(param) else 1.0 / (1.0 + cv * ev)
-    phi_arr = np.asarray([phi], dtype=float)
-    mu = _dp_mu_from_mean(np.asarray([ev], dtype=float), phi_arr)
-    return float(_dp_ppf(q, mu, phi_arr)[0])
-
-
-def _gamma_quantile(q, ev, param, cv, gate, dist):
-    """q-th quantile of the (zero-augmented) gamma continuous model."""
-    alpha = param if param is not None and not np.isnan(param) else 1 / cv**2
-    if gate is not None and dist == "ZAGamma":
-        if q <= gate:
-            return 0.0
-        q = (q - gate) / (1 - gate)
-    return gamma_dist.ppf(q, alpha, scale=ev / alpha)
-
-
 def compute_brier_skill_score(subset, base_rate=0.5):
     """Compute Brier Skill Score: 1 - Brier/Brier_ref.
 
@@ -554,48 +497,64 @@ def murphy_decomposition(subset):
     }
 
 
-def compute_prediction_intervals(row, levels=(0.5, 0.8, 0.9)):
-    """Return prediction interval bounds for given coverage levels.
-
-    Returns dict of {level: (lower, upper)} or None if params missing.
+def _gate_split(q, gate):
+    """``(q, zero)``: each quantile level rescaled past its zero-inflation gate, and where the
+    level falls inside the gate, so the quantile is 0. A NaN gate leaves its row ungated.
     """
-    if pd.isna(row.get("Dist")):
-        return None
-
-    intervals = {}
-    for level in levels:
-        tail = (1 - level) / 2
-        lower = reconstruct_quantile(row, tail)
-        upper = reconstruct_quantile(row, 1 - tail)
-        intervals[level] = (lower, upper)
-    return intervals
+    gated = ~np.isnan(gate)
+    zero = gated & (q <= gate)
+    with np.errstate(invalid="ignore"):
+        rescaled = np.where(gated, (q - gate) / (1 - gate), q)
+    # Any level in (0, 1) stands in where the gate already decides the quantile.
+    return np.where(zero, 0.5, rescaled), zero
 
 
-def compute_coverage(subset, levels=(0.5, 0.8, 0.9)):
-    """Compute prediction interval coverage for resolved predictions.
+def _quantiles(valid: pd.DataFrame, qs: np.ndarray) -> np.ndarray:
+    """Each row's predicted quantile at each level of ``qs``, shaped ``(len(qs), rows)``.
 
-    Returns dict of {level: coverage_fraction}.
-    Only uses rows with both distribution params and Actual values.
+    DPO reads the double Poisson, NegBin and ZINB the negative binomial, every other family
+    the gamma (ZAGamma with its gate). A NaN ``Model Param`` falls back to the moment fit
+    from ``CV``.
+    """
+    dist = valid["Dist"].to_numpy()
+    cv = valid["CV"].to_numpy(float)
+    ev = valid["Projection"].to_numpy(float)
+    param = valid["Model Param"].to_numpy(float)
+    gate = valid["Gate"].to_numpy(float)
+    q = np.asarray(qs, dtype=float)[:, None]
+    out = np.empty((len(qs), len(valid)))
+
+    dp = dist == "DPO"
+    phi = np.where(np.isnan(param), 1.0 / (1.0 + cv * ev), param)[dp]
+    dp_rows = np.flatnonzero(dp)
+    for start in range(0, len(dp_rows), _DP_COVERAGE_ROWS):
+        chunk = slice(start, start + _DP_COVERAGE_ROWS)
+        rows = dp_rows[chunk]
+        mu = _dp_mu_from_mean(ev[rows], phi[chunk])
+        out[:, rows] = [_dp_ppf(level, mu, phi[chunk]) for level in qs]
+
+    nb = np.isin(dist, ("NegBin", "ZINB"))
+    r = np.where(np.isnan(param), 1 / cv, param)[nb]
+    q_nb, zero = _gate_split(q, np.where(dist == "ZINB", gate, np.nan)[nb])
+    out[:, nb] = np.where(zero, 0.0, nbinom.ppf(q_nb, r, r / (r + ev[nb])))
+
+    gm = ~dp & ~nb
+    alpha = np.where(np.isnan(param), 1 / cv**2, param)[gm]
+    q_gm, zero = _gate_split(q, np.where(dist == "ZAGamma", gate, np.nan)[gm])
+    out[:, gm] = np.where(zero, 0.0, gamma_dist.ppf(q_gm, alpha, scale=ev[gm] / alpha))
+    return out
+
+
+def interval_hits(subset: pd.DataFrame, levels=(0.5, 0.8, 0.9)) -> pd.DataFrame:
+    """Whether each resolved prediction's ``Actual`` fell inside its central intervals.
+
+    One bool column per level, one row per ``subset`` row carrying both ``Dist`` and
+    ``Actual``; a column's mean is that level's coverage.
     """
     valid = subset.dropna(subset=["Dist", "Actual"])
-    if len(valid) == 0:
-        return dict.fromkeys(levels, np.nan)
-
-    results = dict.fromkeys(levels, 0)
-    count = 0
-
-    for _, row in valid.iterrows():
-        intervals = compute_prediction_intervals(row, levels)
-        if intervals is None:
-            continue
-        count += 1
-        actual = row["Actual"]
-        for level in levels:
-            lo, hi = intervals[level]
-            if lo <= actual <= hi:
-                results[level] += 1
-
-    if count == 0:
-        return dict.fromkeys(levels, np.nan)
-
-    return {level: results[level] / count for level in levels}
+    tails = [(1 - level) / 2 for level in levels]
+    bounds = _quantiles(valid, np.array([*tails, *(1 - t for t in tails)]))
+    lower, upper = bounds[: len(levels)], bounds[len(levels) :]
+    actual = valid["Actual"].to_numpy(float)
+    inside = (lower <= actual) & (actual <= upper)
+    return pd.DataFrame(dict(zip(levels, inside, strict=True)), index=valid.index)

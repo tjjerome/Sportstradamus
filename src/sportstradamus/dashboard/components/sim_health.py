@@ -87,6 +87,8 @@ _TOP_PX = 32
 _BOTTOM_PX = 32
 _PANEL_SPACING = 0.05
 _TITLE_PT = 12
+# Cached settings figures kept: one per sport switch value.
+_FIGURE_CACHE_ENTRIES = 6
 
 
 def render_sim_health() -> None:
@@ -234,6 +236,9 @@ def _bias_trend(bias: pd.DataFrame) -> None:
     }
     keys = list(zip(latest["league"], latest["scope"], strict=True))
     fig, cells = _panels([titles[key] for key in keys], bias["checked_at"].max(), shared_y=True)
+    # One layout write for every limit line: add_hline per panel re-walks the whole subplot
+    # grid each call, seconds over a few dozen panels.
+    limits = []
     for key, (row, col) in zip(keys, cells, strict=True):
         market = nights[key]
         hover = [
@@ -246,8 +251,21 @@ def _bias_trend(bias: pd.DataFrame) -> None:
             _series(market["checked_at"], market["value"], marks, hover), row=row, col=col
         )
         limit = market["limit"].iloc[-1]
-        for bound in (-limit, limit):
-            fig.add_hline(y=bound, line_dash="dash", line_color=theme.ORANGE, row=row, col=col)
+        axes = fig.get_subplot(row, col)
+        limits += [
+            {
+                "type": "line",
+                "xref": f"{axes.xaxis.plotly_name.replace('axis', '')} domain",
+                "x0": 0,
+                "x1": 1,
+                "yref": axes.yaxis.plotly_name.replace("axis", ""),
+                "y0": bound,
+                "y1": bound,
+                "line": {"dash": "dash", "color": theme.ORANGE},
+            }
+            for bound in (-limit, limit)
+        ]
+    fig.update_layout(shapes=limits)
     fig.update_yaxes(tickformat="+.2f")
     st.plotly_chart(fig, key="sim_health_bias")
 
@@ -265,6 +283,13 @@ def _setting_history(fits: pd.DataFrame) -> None:
             "Its search ran to an end of its range",
         ),
     )
+    st.plotly_chart(_settings_figure(fits), key="sim_health_settings")
+
+
+# Cached on the refit log: a grid of a few dozen panels takes seconds to lay out, and the log
+# changes once a week.
+@st.cache_data(max_entries=_FIGURE_CACHE_ENTRIES, show_spinner=False)
+def _settings_figure(fits: pd.DataFrame) -> go.Figure:
     keys = ["league", "setting", "group"]
     refits = dict(iter(fits.sort_values("time").groupby(keys)))
     # In the order the refit writes them, those it last left at an end moved to the front.
@@ -289,7 +314,7 @@ def _setting_history(fits: pd.DataFrame) -> None:
         ]
         marks = [_REFIT_MARKS[at_bound] for at_bound in setting["at_bound"]]
         fig.add_trace(_series(setting["time"], setting["value"], marks, hover), row=row, col=col)
-    st.plotly_chart(fig, key="sim_health_settings")
+    return fig
 
 
 def _series(

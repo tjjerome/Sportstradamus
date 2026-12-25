@@ -122,6 +122,10 @@ _CACHE_TTL_SECONDS = 600
 # files change only on deploy, so a 1-hour TTL is sufficient.
 _STATIC_CONFIG_TTL_SECONDS = 3600
 
+# Graded offer frames kept per filter setting: each is a few hundred MB pickled, and a few
+# cover flipping between the Receipts and Diagnostics filters.
+_OFFER_CACHE_ENTRIES = 4
+
 
 def _mtime(path) -> float:
     """Return the parquet/JSON file's mtime, or 0.0 if absent.
@@ -158,7 +162,10 @@ def format_ts(ts: str) -> str:
     return local_dt.strftime("%b %-d at %-I:%M %p")
 
 
-@st.cache_data(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading prediction history...")
+# cache_resource, not cache_data: cache_data unpickled a fresh copy of the whole ~1 GB frame
+# on every call, half a second each and a copy per session. Nothing writes to it: every
+# reader filters or copies first.
+@st.cache_resource(ttl=_CACHE_TTL_SECONDS, show_spinner="Loading prediction history...")
 def _load_history_cached(path: Path, mtime: float) -> pd.DataFrame:
     """Cached read of the prediction-history parquet.
 
@@ -747,14 +754,14 @@ def load_resolve_meta() -> dict:
         return {}
 
 
-def sport_filtered(df: pd.DataFrame) -> pd.DataFrame:
-    """Narrow ``df`` to the app-level sport switch (``st.session_state["sport"]``).
+def sport_filtered(df: pd.DataFrame, sport: str | None = None) -> pd.DataFrame:
+    """Narrow ``df`` to ``sport``, by default the app-level switch (``st.session_state["sport"]``).
 
     Matches a ``League`` or lowercase ``league`` column (the training stats frame uses the
     latter). Returns ``df`` unchanged when "All" is selected or neither column is present.
     Empty-result handling stays with the caller — each surface words its own message.
     """
-    sport = st.session_state.get("sport", "All")
+    sport = sport or st.session_state.get("sport", "All")
     if sport == "All":
         return df
     league_col = next((c for c in ("League", "league") if c in df.columns), None)
@@ -815,13 +822,13 @@ def get_prediction_history(
     Filters by league and date range, then collapses the flat one-row-per-offer
     frame down to one row per :data:`~sportstradamus.history_schema.PREDICTION_KEY`.
     """
-    df = history.copy()
-
+    # Masks, not a scratch column: ``history`` is the cached frame every session shares.
+    df = history
     if leagues:
         df = df.loc[df["League"].isin(leagues)]
     if date_range:
-        df["_date"] = pd.to_datetime(df["Date"], errors="coerce").dt.date
-        df = df.loc[(df["_date"] >= date_range[0]) & (df["_date"] <= date_range[1])]
+        dates = pd.to_datetime(df["Date"], errors="coerce").dt.date
+        df = df.loc[(dates >= date_range[0]) & (dates <= date_range[1])]
 
     return df.drop_duplicates(subset=PREDICTION_KEY, keep="last")
 
@@ -872,7 +879,8 @@ def sidebar_filters(
             cutoff = datetime.today().date() - timedelta(days=window_days)
 
     if not history.empty:
-        dates = pd.to_datetime(history["Date"], errors="coerce").dropna()
+        # One parse per distinct date, not per row of a million-row frame.
+        dates = pd.to_datetime(history["Date"].drop_duplicates(), errors="coerce").dropna()
         min_date = dates.min().date()
         max_date = dates.max().date()
     else:
@@ -932,29 +940,44 @@ def load_resolved_history_or_stop() -> pd.DataFrame:
     return history
 
 
-def filtered_history_or_stop(history: pd.DataFrame, filters: dict) -> pd.DataFrame:
-    """Apply sidebar ``filters`` to ``history``, or ``st.stop()`` the page if nothing remains."""
-    df = get_filtered_history(
-        history,
-        leagues=filters["leagues"],
-        platforms=filters["platforms"],
-        date_range=filters["date_range"],
+# Keyed on the history file and the filters, so a rerun that leaves them alone (a window,
+# look-back or tab pick) reads the graded offers back instead of regrading every row.
+@st.cache_data(
+    ttl=_CACHE_TTL_SECONDS,
+    max_entries=_OFFER_CACHE_ENTRIES,
+    show_spinner="Grading settled offers...",
+)
+def _posted_offers_cached(
+    path: Path,
+    mtime: float,
+    sport: str,
+    leagues: tuple[str, ...],
+    platforms: tuple[str, ...],
+    date_range: tuple,
+) -> pd.DataFrame:
+    history = sport_filtered(_load_history_cached(path, mtime), sport)
+    graded = get_filtered_history(
+        history, leagues=list(leagues), platforms=list(platforms), date_range=date_range
     )
-    if df.empty:
-        st.info("No resolved predictions match the current filters.")
-        st.stop()
-    return df
+    return settled_offers(graded)
 
 
-def posted_offers_or_stop(history: pd.DataFrame, filters: dict) -> pd.DataFrame:
-    """Sidebar-filtered settled offers the platform posted, at its payout, or ``st.stop()``.
+def posted_offers_or_stop(filters: dict) -> pd.DataFrame:
+    """Sport- and sidebar-filtered settled offers the platform posted, or ``st.stop()``.
 
-    ``realized.settled_offers`` over :func:`filtered_history_or_stop`: one row per posted
+    ``realized.settled_offers`` over :func:`get_filtered_history`: one row per posted
     offer per platform carrying ``Payout``, ``Breakeven``, ``Hit``, ``Unit``,
     ``Recommended`` and ``Quote``. Unposted sides (``Boost == 0``) drop out here, so every
     realized number a page shows reads the universe the nightly ledger prices.
     """
-    offers = settled_offers(filtered_history_or_stop(history, filters))
+    offers = _posted_offers_cached(
+        HISTORY_PATH,
+        _mtime(HISTORY_PATH),
+        st.session_state.get("sport", "All"),
+        tuple(filters["leagues"]),
+        tuple(filters["platforms"]),
+        tuple(filters["date_range"]),
+    )
     if offers.empty:
         st.info("No posted, settled offers match the current filters.")
         st.stop()

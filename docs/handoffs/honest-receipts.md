@@ -704,10 +704,9 @@ eras.
   already archived, the CRPS helpers reachable only through it, and `reconstruct_prob`) went to
   `src/deprecated/` (decision 61), deleted with it on 2026-12-01. `analysis.py` is 581 lines; the natural
   split is outcome resolution / profit-sim precompute / scoring rules.
-- Lab › Diagnostics' interval-coverage panel calls `compute_coverage` per row, uncached, twice
-  (overall, then per league): ~4 minutes per rerun on the default 90-day window (158k
-  predictions at ~0.7 ms each, measured 2026-10-04). Predates this lane; a vectorized or
-  cached pass is the fix.
+- Lab › Diagnostics' interval coverage is one vectorized pass (`analysis.interval_hits`),
+  cached on the page, since 2026-12-25: the old per-row `compute_coverage` took ~15 minutes
+  per rerun on the 90-day window. SkewNormal rows still read the gamma quantile, as before.
 - R1 side findings for this lane: Sleeper voids a batter who does not start or bat, and the ledger grades
   those legs (about 5.4% of MLB hitter legs; Underdog's rule unverified); 24 of the 92 legs the best trust
   spec picked at the 5% threshold fell on 2026-09-23 behind one stale pre-lineup sportsbook slot (quote age

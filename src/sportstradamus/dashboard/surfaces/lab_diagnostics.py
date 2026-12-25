@@ -8,6 +8,8 @@ Murphy (1973). Accuracy, Brier, BSS and reliability score the posted offers
 not, since it does not depend on the side.
 """
 
+from functools import partial
+
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -15,7 +17,7 @@ from sklearn.metrics import brier_score_loss
 
 from sportstradamus.analysis import (
     compute_brier_skill_score,
-    compute_coverage,
+    interval_hits,
     murphy_decomposition,
 )
 from sportstradamus.dashboard.components.game_replay import render_game_replay
@@ -60,6 +62,19 @@ _LOW_SHARPNESS_STD = 0.04
 # market table (spec: find-the-weak-spots framing, the opposite intent from Receipts).
 _START_HERE_COUNT = 3
 
+# The columns interval coverage reads: caching on them alone keeps the cache key's hash small.
+_COVERAGE_COLS = ["Dist", "CV", "Projection", "Model Param", "Gate", "Actual"]
+# Filter settings kept: enough to flip between a few windows without recomputing.
+_COVERAGE_CACHE_ENTRIES = 4
+
+
+# Coverage inverts every prediction's distribution, about ten seconds over a 90-day window,
+# so a rerun that leaves the filters alone reads it back instead.
+@st.cache_data(max_entries=_COVERAGE_CACHE_ENTRIES, show_spinner="Scoring interval coverage...")
+def _cached_interval_hits(predictions: pd.DataFrame) -> pd.DataFrame:
+    return interval_hits(predictions)
+
+
 page_hero("DIAGNOSTICS")
 desk_only_notice()
 # Ahead of the stops below: the simulation's health and the pillar scores are the recurring
@@ -84,7 +99,7 @@ if history.empty:
 filters = sidebar_filters(history, key_prefix="mkt_", time_window_key="mkt_time")
 cutoff = filters["cutoff"]
 
-df = posted_offers_or_stop(history, filters)
+df = posted_offers_or_stop(filters)
 df = apply_lab_filters(df, stat_meta, lab_sel)
 if df.empty:
     empty_mark("No data matches the current Lab filter selection.")
@@ -181,7 +196,7 @@ if not market_df.empty:
     )
     st.download_button(
         ":material/download:",
-        market_df.to_csv(index=False),
+        partial(market_df.to_csv, index=False),
         "market_diagnostics.csv",
         "text/csv",
         help="Export the market table (CSV)",
@@ -287,8 +302,7 @@ if "Dist" in pred_df.columns and "Actual" in pred_df.columns:
             "Interval coverage",
             hint="Prediction interval coverage: share of actuals inside each nominal interval.",
         )
-        coverage = compute_coverage(cov_df, levels=(0.5, 0.8, 0.9))
-
+        hits = _cached_interval_hits(cov_df[_COVERAGE_COLS])
         cov_display = pd.DataFrame(
             [
                 {
@@ -298,20 +312,15 @@ if "Dist" in pred_df.columns and "Actual" in pred_df.columns:
                     if abs(cov - level) < 0.05
                     else ("Overconfident" if cov < level else "Underconfident"),
                 }
-                for level, cov in coverage.items()
-                if not np.isnan(cov)
+                for level, cov in hits.mean().items()
             ]
         )
-        if not cov_display.empty:
-            st.dataframe(cov_display, width="stretch", hide_index=True)
+        st.dataframe(cov_display, width="stretch", hide_index=True)
 
-            cov_rows = []
-            for league, lgrp in cov_df.groupby("League"):
-                if len(lgrp) < 10:
-                    continue
-                lcov = compute_coverage(lgrp, levels=(0.5, 0.8, 0.9))
-                for level, cov_val in lcov.items():
-                    if not np.isnan(cov_val):
-                        cov_rows.append({"League": league, "Nominal": level, "Actual": cov_val})
-            if cov_rows:
-                st.plotly_chart(coverage_bar(pd.DataFrame(cov_rows)), width="stretch")
+        by_league = hits.groupby(cov_df["League"])
+        league_cov = by_league.mean().loc[by_league.size() >= 10]
+        if not league_cov.empty:
+            cov_rows = league_cov.melt(
+                var_name="Nominal", value_name="Actual", ignore_index=False
+            ).reset_index()
+            st.plotly_chart(coverage_bar(cov_rows), width="stretch")

@@ -175,9 +175,9 @@ else:
 
 st.download_button(
     ":material/download:",
-    resolved.drop(columns=["Corr Pairs", "Boost Pairs", "Leg Probs"], errors="ignore").to_csv(
-        index=False
-    ),
+    lambda frame=resolved: frame.drop(
+        columns=["Corr Pairs", "Boost Pairs", "Leg Probs"], errors="ignore"
+    ).to_csv(index=False),
     "parlays_filtered.csv",
     "text/csv",
     help="Export the filtered parlays (CSV)",

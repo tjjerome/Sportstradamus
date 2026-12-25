@@ -13,6 +13,7 @@ from sportstradamus.analysis import (
     annotate_offer_outcomes,
     compute_book_brier_skill_score,
     compute_brier_skill_score,
+    interval_hits,
 )
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.realized import RECOMMENDED_PAYOUT_MAX
@@ -182,8 +183,28 @@ def test_compute_brier_skill_score_does_not_crash_when_passes_outnumber_bets():
 
 
 def _annotated(platform: str, boost: float, win_prob: float) -> pd.Series:
-    offer = {"Platform": platform, "Boost": boost, "Win Prob": win_prob, "Market Prob": 0.5}
+    offer = {
+        "Platform": platform,
+        "Boost": boost,
+        "Win Prob": win_prob,
+        "Market Prob": 0.5,
+        "Line": 4.5,
+    }
     return annotate_offer_outcomes(pd.DataFrame([offer])).iloc[0]
+
+
+def test_offers_grade_over_under_push_and_stay_blank_unresolved():
+    offers = pd.DataFrame(
+        {
+            "Actual": [5.0, 3.0, 4.0, np.nan, 4.0],
+            "Line": [4.0, 4.0, 4.0, 4.0, np.nan],
+            "Bet": ["Over", "Over", "Under", "Over", "Over"],
+        }
+    )
+    graded = annotate_offer_outcomes(offers)
+    assert graded["Result"].tolist()[:3] == ["Over", "Under", "Push"]
+    assert graded["Result"].iloc[3:].isna().all()
+    assert graded["Hit"].tolist()[:3] == [1, 0, 0]
 
 
 @pytest.mark.parametrize(
@@ -217,3 +238,22 @@ def test_kelly_sizes_at_the_platform_payout(platform, boost, payout):
 )
 def test_kelly_is_zero_outside_the_payout_window(platform, boost):
     assert _annotated(platform, boost, win_prob=0.9)["Kelly"] == 0.0
+
+
+def test_interval_hits_read_each_family_and_its_zero_gate():
+    predictions = pd.DataFrame(
+        {
+            "Dist": ["Gamma", "Gamma", "ZINB", "DPO", "DPO", "NegBin"],
+            # Gamma's CV of 0.5 is a shape of 4: its 90% interval tops out near 19.4.
+            "CV": [0.5, 0.5, 0.5, np.nan, np.nan, 0.5],
+            "Projection": [10.0, 10.0, 2.0, 5.0, 5.0, 4.0],
+            "Model Param": [np.nan, np.nan, 2.0, 1.0, 1.0, np.nan],
+            # Every tail of every interval sits inside a 0.95 gate, so each bound is 0.
+            "Gate": [np.nan, np.nan, 0.95, np.nan, np.nan, np.nan],
+            "Actual": [10.0, 40.0, 0.0, 5.0, 25.0, np.nan],
+        }
+    )
+    hits = interval_hits(predictions)
+    assert hits.index.tolist() == [0, 1, 2, 3, 4]
+    assert hits.all(axis=1).tolist() == [True, False, True, True, False]
+    assert not hits.loc[[1, 4]].any(axis=None)
