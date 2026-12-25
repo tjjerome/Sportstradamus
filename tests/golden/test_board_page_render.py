@@ -288,7 +288,7 @@ def test_rows_that_pair_with_the_slip_glow_and_the_toggle_keeps_only_them(monkey
         for b in phone.get("flex_container")
         if "offer_card_corr_" in b.proto.id
     ]
-    assert any("∿ pairs `+0.20` with slip" in m.value for m in phone.markdown)
+    assert any('title="Pairs +0.20 with the slip">∿ +0.20<' in m.value for m in phone.markdown)
     assert glowing == ["offer_card_corr_0"]
 
 
@@ -298,13 +298,13 @@ def test_board_projection_is_the_fits_median_between_the_line_and_the_payout(mon
     fit distribution reads "—"."""
     at = _board(monkeypatch, tmp_path)
     rows = _grid_rows(at).set_index("Player", drop=False)
-    assert list(rows.columns).count("Projection") == 1
-    assert rows.loc["A. Pick", "Projection"] == 21.99
-    assert np.isnan(rows.loc["B. Pick", "Projection"])
+    assert list(rows.columns).count("Proj") == 1
+    assert rows.loc["A. Pick", "Proj"] == 21.99
+    assert np.isnan(rows.loc["B. Pick", "Proj"])
     assert not {"Fit Mean", "Fit Median"} & set(rows.columns)
     order = list(rows.columns)
-    assert order.index("Line") < order.index("Projection") < order.index("Boost")
-    assert "'—'" in _grid_defs(at)["Projection"]["valueFormatter"]
+    assert order.index("Line") < order.index("Proj") < order.index("Boost")
+    assert "'—'" in _grid_defs(at)["Proj"]["valueFormatter"]
     assert "Model EV" not in [slider.label for slider in at.slider]
 
 

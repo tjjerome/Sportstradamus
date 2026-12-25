@@ -182,7 +182,7 @@ def test_add_line_movement_attaches_the_fair_move_its_spark_summary_and_phone_te
     assert out.loc[7, MOVE_SUMMARY] == summary
     assert out.loc[7, MOVE_SPARK].startswith("<svg")
     assert f"<title>{summary}</title>" in out.loc[7, MOVE_SPARK]
-    assert out.loc[7, MOVE_TEXT] == "Line `21 → 23.5` ▲"
+    assert out.loc[7, MOVE_TEXT] == "21 → 23.5 ▲"
     assert pd.isna(out.loc[9, MOVE])
     assert out.loc[9, _MOVE_CELLS].tolist() == ["", "", ""]
 
@@ -237,7 +237,7 @@ def test_board_grid_omits_team_opponent_kelly_date() -> None:
     grid_df = df[display_cols].assign(**{"Offer Row": df.index}).rename(columns=LABELS)
     options = build_themed_grid_options(
         grid_df,
-        numeric_cols=["Line", MOVE, "Projection", "Boost"],
+        numeric_cols=["Line", MOVE, "Proj", "Boost"],
         arrow_col="Line",
         spark_col=MOVE,
         spark_svg_col=MOVE_SPARK,
@@ -246,7 +246,7 @@ def test_board_grid_omits_team_opponent_kelly_date() -> None:
     defs = _column_defs(options)
     for dropped in ("Team", "Opponent", "Kelly", "Date", "Fit Median"):
         assert dropped not in defs, f"{dropped} leaked into the Board grid's columnDefs"
-    assert "Match" in defs and "Market" in defs and "Projection" in defs
+    assert "Match" in defs and "Market" in defs and "Proj" in defs
     assert defs[MOVE_SPARK]["hide"] is True and defs[MOVE].get("hide") is None
     assert defs["Offer Row"]["hide"] is True
 

@@ -7,9 +7,8 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from sportstradamus.dashboard.columns import format_countdown
 from sportstradamus.dashboard.components.deep_dive import omen_ring
-from sportstradamus.dashboard.components.glyphs import game_shape_glyph
+from sportstradamus.dashboard.components.glyphs import countdown_mark, game_shape_glyph
 from sportstradamus.dashboard.components.hero import empty_mark, page_hero
 from sportstradamus.dashboard.data import (
     format_ts,
@@ -35,13 +34,6 @@ from sportstradamus.dashboard.theme import TONIGHT_CARD_HAS_ART
 _CARD_GLYPH_SIZE = 58
 # The best-EV ring in a card's foot, sized to sit on the mono numeral's line.
 _EV_RING_PX = 22
-# The countdown's hourglass, drawn rather than typed: the ⧗ glyph is missing from the kicker's
-# fonts on most devices and renders as an empty box.
-_HOURGLASS = (
-    '<svg class="tc-hourglass" viewBox="0 0 8 10" width="7" height="9" fill="none" '
-    'stroke="currentColor" stroke-width="1.1"><path d="M1 .6h6M1 9.4h6M1.6.6c0 3 4.8 3.4 4.8 '
-    '4.4S1.6 6.4 1.6 9.4M6.4.6c0 3-4.8 3.4-4.8 4.4s4.8 1.4 4.8 4.4"/></svg>'
-)
 
 # A game tipping off within this many minutes is "urgent" — it rises to the top of the
 # slate and its kicker turns red. Needs the Commence tip-off timestamp on the offers;
@@ -177,13 +169,7 @@ for c in cards:
     prophecy = (
         f'<div class="tc-prophecy">“{html.escape(c["headline"])}”</div>' if c["headline"] else ""
     )
-    countdown = ""
-    if minutes != float("inf"):
-        countdown = (
-            f'<span title="Locks in">{_HOURGLASS}{format_countdown(minutes)}</span>'
-            if minutes > 0
-            else '<span class="tc-live" title="In progress">●</span>'
-        )
+    countdown = countdown_mark(minutes) if minutes != float("inf") else ""
     league_esc = html.escape(league)
     kicker = f"{league_esc} &nbsp;·&nbsp; {countdown}" if countdown else league_esc
     kicker_cls = "tc-kicker tc-urgent" if c["urgent"] else "tc-kicker"

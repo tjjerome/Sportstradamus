@@ -16,6 +16,42 @@ sanctioned exception to Material-icons-only (spec §2); render via
 
 from __future__ import annotations
 
+from sportstradamus.dashboard.columns import format_countdown
+
+# The countdown's hourglass, drawn rather than typed: the ⧗ glyph is missing from the display
+# fonts on most devices and renders as an empty box.
+_HOURGLASS = (
+    '<svg class="hourglass" viewBox="0 0 8 10" width="7" height="9" fill="none" '
+    'stroke="currentColor" stroke-width="1.1"><path d="M1 .6h6M1 9.4h6M1.6.6c0 3 4.8 3.4 4.8 '
+    '4.4S1.6 6.4 1.6 9.4M6.4.6c0 3-4.8 3.4-4.8 4.4s4.8 1.4 4.8 4.4"/></svg>'
+)
+
+# A game under way: a four-point gold star that breathes (gold marks the active state, §2).
+_LIVE_STAR = (
+    '<svg class="live-star" viewBox="0 0 10 10" width="10" height="10">'
+    '<path d="M5 0 6.1 3.9 10 5 6.1 6.1 5 10 3.9 6.1 0 5 3.9 3.9Z" fill="#C9A227"/></svg>'
+)
+
+# An empty state: a total eclipse — a gray disc all but covered by the night, a faint gold
+# corona around it. Nothing there, drawn as the sky rather than as a math symbol.
+ECLIPSE = (
+    '<svg viewBox="0 0 32 32" width="34" height="34"><defs><radialGradient id="glyph-eclipse">'
+    '<stop offset=".5" stop-color="#C9A227" stop-opacity="0"/>'
+    '<stop offset=".62" stop-color="#C9A227" stop-opacity=".32"/>'
+    '<stop offset="1" stop-color="#C9A227" stop-opacity="0"/></radialGradient></defs>'
+    '<circle cx="16" cy="16" r="15" fill="url(#glyph-eclipse)"/>'
+    '<circle cx="16" cy="16" r="8.6" fill="#8A91A0" opacity=".6"/>'
+    '<circle cx="17.4" cy="15.2" r="8.4" fill="#0E1117"/></svg>'
+)
+
+
+def countdown_mark(minutes: float) -> str:
+    """Time to the start behind an hourglass, a breathing star once the game is under way."""
+    if minutes > 0:
+        return f'<span title="Locks in">{_HOURGLASS}{format_countdown(minutes)}</span>'
+    return f'<span title="In progress">{_LIVE_STAR}</span>'
+
+
 _COMET = (
     '<svg viewBox="0 0 60 60"><defs><radialGradient id="glyph-comet-core" cx="64%" '
     'cy="34%" r="62%"><stop offset="0" stop-color="#fff"/><stop offset=".42" '

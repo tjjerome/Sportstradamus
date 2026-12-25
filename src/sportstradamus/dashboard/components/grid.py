@@ -70,14 +70,14 @@ _BOARD_WIDTHS = {
     "Player": 128,
     "Market": 118,
     "Match": 84,
-    "League": 76,
+    "League": 88,
     "Starts": 84,
-    "Projection": 112,
+    "Proj": 84,
     "Cons Edge": 78,
     "Win %": 72,
     "Kelly": 74,
     "Line": 64,
-    "Boost": 72,
+    "Boost": 82,
 }
 
 # Light text (textColor token) reads on every painted bucket because only the saturated

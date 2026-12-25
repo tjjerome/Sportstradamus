@@ -1,10 +1,11 @@
-"""Shared page chrome: the page hero, section kickers, stat strips and the empty mark."""
+"""Shared page chrome: the page hero, section kickers, stat strips and the eclipse empty mark."""
 
 import html
 from dataclasses import dataclass
 
 import streamlit as st
 
+from sportstradamus.dashboard.components.glyphs import ECLIPSE
 from sportstradamus.dashboard.narrative import script_label
 from sportstradamus.dashboard.theme import GRAY, GREEN, RED
 from sportstradamus.dashboard.viewport import is_mobile
@@ -36,9 +37,9 @@ def section(text: str, hint: str | None = None) -> None:
 
 
 def empty_mark(title: str) -> None:
-    """A faint ∅ in place of an empty-state sentence; the sentence rides its hover title."""
+    """A faint eclipse in place of an empty-state sentence; the sentence rides its hover title."""
     st.markdown(
-        f'<div class="empty-mark" title="{html.escape(title, quote=True)}">∅</div>',
+        f'<div class="empty-mark" title="{html.escape(title, quote=True)}">{ECLIPSE}</div>',
         unsafe_allow_html=True,
     )
 

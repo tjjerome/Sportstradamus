@@ -128,7 +128,7 @@ Altair / Vega-Lite inherit these automatically.
 - **Page chrome** (`components/hero.py`): `page_hero` sets only the page's gold oracle name and
   its timestamp, since the nav already names the page; `section` is every section heading (gold
   Cinzel kicker and fading rule, its longer wording in the hover `title`), never a stock
-  `st.subheader`; `empty_mark` (a faint ∅) replaces an empty-state sentence that asks nothing of
+  `st.subheader`; `empty_mark` (a faint eclipse glyph) replaces an empty-state sentence that asks nothing of
   the user.
 - **Metrics**: establish hierarchy — one hero number + smaller supporting metrics with context
   (deltas, sparklines, vs-projection). Not a uniform row of bare `st.metric` cards: a row of

@@ -5,7 +5,7 @@ Board EV is the estimated contribution at the selected contest size, break-even 
 1.00. ``EV`` prices the win chance fitted to how past posted picks settled (``Fit Prob``,
 shown as **Win %**); ``Model EV`` prices the model's own chance (``Win Prob``). The Board's
 grid and phone cards show neither: their projection is ``Fit Median`` (shown as
-**Projection**), the median of the fit's distribution, the one the deep dive draws, which sits
+**Proj**), the median of the fit's distribution, the one the deep dive draws, which sits
 on the side Win % favours; ``Projection`` itself stays the model pillar's served mean.
 ``Market EV`` is the same payout scored with the consensus book's probability, so
 ``Market EV − 1`` (**Consensus Edge**) is how soft the book thinks the DFS line is — above 0 it
@@ -40,7 +40,7 @@ _EV_BREAK_EVEN = 1.0
 
 LABELS = {
     "Fit Prob": "Win %",
-    "Fit Median": "Projection",
+    "Fit Median": "Proj",
     CONSENSUS_EDGE: "Cons Edge",
     "Market Display": "Market",
 }
@@ -49,7 +49,7 @@ HELP = {
     "App gap": "Win probability minus the app’s implied probability at the snapshot. Fees and settlement rules can change the return.",
     "Win %": "The chance this side wins, fitted to how past posted picks settled.",
     "EV": "Estimated contribution to a 3-pick Power entry at the fitted Win %. Above 1.000 clears break-even. Game contracts use their quoted price.",
-    "Projection": "The median of the fit's distribution, in the line's units: the model's, the "
+    "Proj": "The projection: the median of the fit's distribution, in the line's units: the model's, the "
     "books' and the simulation's distributions pooled by the weights they earned in the EV "
     "fit and tilted to every line either app posts of this player's market, the one curve the "
     "deep dive's Model tab draws. Half its chance lies either side, so it sits on the side the "
@@ -135,7 +135,7 @@ def add_match_column(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _move_text(posted: Sequence[float]) -> str:
-    """The phone card's ``"Line `209.5 → 213.5` ▲"``, or ``""`` when the posted line netted zero.
+    """The phone card's ``"209.5 → 213.5 ▲"``, or ``""`` when the posted line netted zero.
 
     The arrow is the posted line's own direction: the fair line's can run the other way, and
     this text names the posted line. A round trip reads as no movement here on purpose —
@@ -145,7 +145,7 @@ def _move_text(posted: Sequence[float]) -> str:
     if posted[0] == posted[-1]:
         return ""
     arrow = "▲" if posted[-1] > posted[0] else "▼"
-    return f"Line `{posted[0]:.10g} → {posted[-1]:.10g}` {arrow}"
+    return f"{posted[0]:.10g} → {posted[-1]:.10g} {arrow}"
 
 
 def add_line_movement(df: pd.DataFrame, movement: pd.DataFrame) -> pd.DataFrame:

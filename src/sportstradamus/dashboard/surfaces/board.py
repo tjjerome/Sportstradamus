@@ -7,7 +7,7 @@ from sportstradamus.dashboard import columns, theme
 from sportstradamus.dashboard.components.constellation_slate import MIN_EDGE_RHO
 from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
 from sportstradamus.dashboard.components.grid import render_themed_grid
-from sportstradamus.dashboard.components.hero import page_hero
+from sportstradamus.dashboard.components.hero import empty_mark, page_hero, section
 from sportstradamus.dashboard.components.offer_cards import render_offer_cards
 from sportstradamus.dashboard.components.scars import LINES_LANE, coming_scar
 from sportstradamus.dashboard.components.slip_builder import render_simple_builder
@@ -44,7 +44,7 @@ snapshot = load_current_offers()
 offers = sport_filtered(snapshot)
 
 if offers.empty:
-    st.info("No offers yet.")
+    empty_mark("No offers yet")
     st.stop()
 
 MAIN_COLS = [
@@ -90,9 +90,14 @@ with platform_col:
     platform = platform_toggle(offers["Platform"].dropna().unique(), "board_platform")
 other_platform = bool(st.session_state[_LEGS]) and platform != st.session_state[_PLATFORM]
 sort_key = (
-    sort_col.segmented_control("Sort by", list(SORTS), default="EV", key="board_sort") or "EV"
+    sort_col.segmented_control(
+        "Sort by", list(SORTS), default="EV", key="board_sort", label_visibility="collapsed"
+    )
+    or "EV"
 )
-query = search_col.text_input("Search", placeholder="Player or team", key="board_search")
+query = search_col.text_input(
+    "Search", placeholder="Player or team", key="board_search", label_visibility="collapsed"
+)
 offers = price_board(offers.loc[offers["Platform"].eq(platform)])
 offers = columns.add_minutes_to_start(columns.add_consensus_edge(offers))
 legs = st.session_state[_LEGS]
@@ -120,7 +125,9 @@ with filter_host:
     league_col, market_col = st.columns(2)
     with league_col:
         leagues = sorted(offers["League"].dropna().unique())
-        selected_leagues = st.multiselect("League", leagues, placeholder="All leagues", wrap=True)
+        selected_leagues = st.multiselect(
+            "League", leagues, placeholder="All leagues", wrap=True, label_visibility="collapsed"
+        )
     with market_col:
         # Streamlit keys a chip by its text, and several markets share a name (each app's fantasy
         # points, an NHL goalie's and a skater's): a chip per slug selected as one and hid the
@@ -137,7 +144,13 @@ with filter_host:
             if pd.isna(game_market):
                 name = LEVEL_PREFIX.get(market_level, "") + name
             market_chips.setdefault(name, set()).add(slug)
-        chips = st.multiselect("Market", list(market_chips), placeholder="All markets", wrap=True)
+        chips = st.multiselect(
+            "Market",
+            list(market_chips),
+            placeholder="All markets",
+            wrap=True,
+            label_visibility="collapsed",
+        )
         selected_markets = set().union(*(market_chips[chip] for chip in chips))
 
 
@@ -238,7 +251,7 @@ grid_df["Above break-even"] = grid_df["EV"].gt(1.0).map({True: "yes", False: "no
 grid_df = grid_df.rename(columns=columns.LABELS)
 
 # columns.LABELS renames the columns before the grid ever sees the frame, so every lookup
-# below keys off the post-rename name (Fit Prob -> Win %, Fit Median -> Projection,
+# below keys off the post-rename name (Fit Prob -> Win %, Fit Median -> Proj,
 # Consensus Edge -> Cons Edge).
 numeric_cols = [
     c
@@ -246,7 +259,7 @@ numeric_cols = [
         columns.STARTS,
         "Line",
         columns.MOVE,
-        "Projection",
+        "Proj",
         "Boost",
         "Win %",
         "EV",
@@ -270,7 +283,7 @@ else:
         header_help=columns.HELP,
         percent_cols=["Win %", "Kelly"],
         signed_percent_cols=["Cons Edge", "App gap"],
-        dash_cols=["Projection"],
+        dash_cols=["Proj"],
         decimal_cols=["EV"],
         countdown_cols=[columns.STARTS],
         rail_col="Above break-even",
@@ -314,7 +327,7 @@ if st.session_state.detail_stack and st.session_state.detail_stack[-1] in filter
 
 if not mobile:
     # Mobile adds legs straight from each card; this selected-row path is grid-only.
-    st.subheader("Build a cross-game slip")
+    section("Cross-game slip", hint="Build a slip from legs across games")
     if clicked in filtered.index:
         full = filtered.loc[clicked]
         if full["Platform"] in ("Underdog", "Sleeper"):
@@ -328,5 +341,5 @@ if not mobile:
                 st.rerun()
 render_simple_builder(filtered, load_game_ctxs(), load_pair_modifiers())
 
-with st.expander("Snapshot info"):
+with st.popover(":material/data_object:", help="Snapshot info"):
     st.json(meta)

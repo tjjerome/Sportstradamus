@@ -679,16 +679,19 @@ def test_add_seeds_simple_slip():
 
 
 def test_card_leads_with_the_fitted_win_and_ev_and_shows_the_fits_projection():
-    """A leg the fit did not price shows no EV; a card's projection is the median of the fit's
-    distribution, the one the deep dive draws, not its mean nor the model's own, and reads "—"
-    where none was drawn."""
+    """The ring's numerals read the fitted EV and Win %; a leg the fit did not price shows a
+    dash. The hover title carries Kelly and the projection, the median of the fit's
+    distribution, the one the deep dive draws, not its mean nor the model's own, "—" where none
+    was drawn."""
     rows = _rows(3)
     rows[1] |= {"Fit Prob": None, "EV": None, "Pick": False, "Fit Median": None}
     rows[2] |= {"Fit Median": None}
     priced, unpriced, undrawn = (m.value for m in _card_test(rows).markdown)
-    assert "Win `52%` · EV `0.950` · Kelly `3.0%` · Proj `22.99`" in priced
-    assert "No EV · Proj `—`" in unpriced
-    assert "Win `52%` · EV `0.950` · Kelly `3.0%` · Proj `—`" in undrawn
+    assert 'title="EV 0.950 · Win 52.0% · Kelly 3.0% · Proj 22.99"' in priced
+    assert "</svg><b>0.950</b>52%</span>" in priced
+    assert 'title="EV — · Win — · Proj —"' in unpriced
+    assert "</svg><b>—</b>—</span>" in unpriced
+    assert 'title="EV 0.950 · Win 52.0% · Kelly 3.0% · Proj —"' in undrawn
     assert "Model EV" not in priced + unpriced
 
 
@@ -711,8 +714,8 @@ def test_a_player_card_wears_the_cached_face_or_the_initials_and_a_line_card_nei
     cards = _card_test(rows).markdown
     assert all(card.allow_html for card in cards)
     face, initials, line = (card.value for card in cards)
-    assert face.startswith('<img class="shot" alt="" src="data:image/png;base64,AAAA">**Player 0**')
-    assert initials.startswith('<span class="shot">P1</span>**Player 1**')
+    assert '<img class="shot" alt="" src="data:image/png;base64,AAAA"><div>' in face
+    assert '<span class="shot">P1</span><div><div class="oc-title">Player 1</div>' in initials
     assert 'class="shot"' not in line
 
 

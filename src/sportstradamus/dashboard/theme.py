@@ -237,15 +237,20 @@ _APP_CSS_TEMPLATE = """
   font-weight:600;font-size:12px;letter-spacing:.24em;text-transform:uppercase;color:#C9A227}
 .section-kicker[title]{cursor:help}
 .section-kicker::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,rgba(201,162,39,.45),transparent)}
-/* Stat strip: kicker-labelled mono numerals in one row, the stand-in for st.metric rows. */
-.stat-strip{display:flex;flex-wrap:wrap;gap:10px 34px;margin:4px 0 12px}
+/* Stat strip: kicker-labelled mono numerals in one row, the stand-in for st.metric rows, set on a
+   small obsidian tablet (the grid skin's surface-to-background slab inside a gold hairline). */
+.stat-strip{display:flex;flex-wrap:wrap;gap:10px 34px;margin:4px 0 14px;padding:12px 16px;
+  border:1px solid rgba(201,162,39,.28);border-radius:4px;
+  background:linear-gradient(158deg,#1A1D24 0%,#0E1117 100%);
+  box-shadow:inset 0 0 14px rgba(201,162,39,.05), inset 0 1px 0 rgba(255,255,255,.03)}
 .stat-strip .stat[title]{cursor:help}
 .stat-strip .stat-label{font-family:'Cinzel',serif;font-size:9.5px;letter-spacing:.14em;
   text-transform:uppercase;color:#8A91A0}
 .stat-strip .stat-value{font-family:'IBM Plex Mono',monospace;font-size:24px;font-weight:600;
   line-height:1.15;color:#E6E9EF}
 .stat-strip .stat-note{font-family:'IBM Plex Mono',monospace;font-size:11.5px}
-.empty-mark{color:#8A91A0;font-size:22px;text-align:center;padding:18px 0;opacity:.6;cursor:help}
+.empty-mark{text-align:center;padding:16px 0;opacity:.8;cursor:help}
+.empty-mark svg{display:inline-block}
 /* Tonight prophecy cards (mockup p8-tonight.html .card): matchup-first in sober Plex,
    the oracle voice demoted to a gold Cormorant subline (DESIGN §1 broadcast-fact +
    mystic-chrome split). Two-stop nebula wash over the surface so stars glow through
@@ -285,11 +290,12 @@ _APP_CSS_TEMPLATE = """
    slides on hover. */
 .tc-viewcue{margin-left:auto;color:#C9A227;font-size:16px;transition:transform .15s ease}
 .tonight-card:hover .tc-viewcue{transform:translateX(3px)}
-/* A game under way: a gray dot that breathes, its words on hover. */
-.tc-live{color:#8A91A0}
-.tc-hourglass{display:inline-block;vertical-align:-1px;margin-right:3px}
-@media (prefers-reduced-motion: no-preference){.tc-live{animation:tc-live 2.4s ease-in-out infinite}}
-@keyframes tc-live{50%{opacity:.35}}
+/* glyphs.countdown_mark: a game under way is a gold four-point star that breathes, its words on
+   hover; one still to start reads its countdown behind a drawn hourglass. */
+.live-star{display:inline-block;vertical-align:-1px;filter:drop-shadow(0 0 3px rgba(201,162,39,.6))}
+@media (prefers-reduced-motion: no-preference){.live-star{animation:live-star 2.4s ease-in-out infinite}}
+@keyframes live-star{50%{opacity:.4;transform:scale(.7)}}
+.hourglass{display:inline-block;vertical-align:-1px;margin-right:3px}
 /* A little transparency + a soft gold outer glow so the glyphs read as embedded in the
    night sky rather than pasted on. Applied to every game-shape glyph (cards, hero). */
 .glyph{opacity:.9;filter:drop-shadow(0 0 5px rgba(201,162,39,.35))}
@@ -353,9 +359,24 @@ _APP_CSS_TEMPLATE = """
 .detail-readout .win{font-size:22px;font-weight:600}
 .detail-readout .lv{font-size:17px;font-weight:600}
 .detail-readout .dim{font-size:12px;color:#8A91A0}
+/* Board phone cards (offer_cards): face, name and the market's side-and-line chip over one
+   symbol strip; the EV ring's numeral bold, its Win % dim beside it. Each card wears the Tonight
+   card's celestial border and a faint top-lit wash. */
+[class*="st-key-offer_tile_"],[class*="st-key-offer_card_corr_"]{border-color:#3a3450!important;
+  background:radial-gradient(ellipse at 12% -30%, rgba(46,107,230,.10), transparent 60%)}
+.oc-head{display:flex;align-items:center;gap:10px}
+.oc-head .shot{margin:0}
+.oc-title{font-size:15px;font-weight:700;line-height:1.2;color:#E6E9EF}
+.oc-sub{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:13px;color:#E6E9EF;margin-top:2px}
+.oc-alt{font-family:'Cinzel',serif;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;
+  color:#8A91A0;margin-left:6px}
+.oc-price{display:inline-flex;align-items:center;gap:6px;color:#8A91A0}
+.oc-price b{color:#E6E9EF;font-weight:600}
+.oc-price svg{display:block}
+.oc-corr{color:#C9A227}
 /* Board phone cards that pair with the slip (offer_cards, keyed offer_card_corr_<row>): a faint
-   gold halo, gold marking correlation strength (DESIGN §2); the card's own "pairs +0.18 with
-   slip" text carries the same cue for anyone who can't see the glow. */
+   gold halo, gold marking correlation strength (DESIGN §2); the card's own "∿ +0.18" mark
+   carries the same cue for anyone who can't see the glow. */
 [class*="st-key-offer_card_corr_"]{border-color:rgba(201,162,39,.42)!important;
   box-shadow:0 0 0 1px rgba(201,162,39,.12), 0 0 12px rgba(201,162,39,.16)}
 /* The Games map and astrolabe paint their own pending state -- a clicked star lights in the
