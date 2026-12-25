@@ -21,9 +21,9 @@ SHAPE_HELP = (
     "which counting stats run hot."
 )
 
-# Display name per pipeline shape, the hover word of its glyph. ``classify_shape`` returns "even" when no moneyline was quoted —
-# an unknown-sentinel, not a game script — so it shows as "Clouded" beside the cloud
-# glyph rather than implying a read on the game.
+# Display name per pipeline shape, the hover word of its glyph. ``classify_shape`` returns
+# "even" when no moneyline was quoted — an unknown-sentinel, not a game script — so it shows
+# as "Clouded" on the cloud glyph rather than implying a read on the game.
 SHAPE_DISPLAY = {
     "shootout": "Shootout",
     "blowout": "Blowout",

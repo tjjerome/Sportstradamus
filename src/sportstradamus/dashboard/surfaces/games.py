@@ -411,7 +411,6 @@ if focus_game and group.empty:
 if focus_game:
     # The constellation and its wider lens must stay on the selected slate.
     offers = offers[offers["Date"].astype(str).eq(focus_date)]
-    # The lenses and the locked-stats switch share one row over the map.
     with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
         _render_lens_toggles()
         hide_locked = st.toggle(
