@@ -4,8 +4,7 @@ A game's menu ranks its stories by how tightly their legs tie, star or not. Thes
 pieces say whom each is about, from snapshot columns alone, no new data:
 ``attach_prominence`` scores every offer's player, ``story_lead`` picks the player a story is
 told about, and ``assign_leads`` flags the one story per ``(platform, Game, Date)`` the Games
-and Tonight tabs headline, with Over leads filling toward half of each date's games. An Over
-leads only a game whose script runs hot or lopsided (``OVER_LEAD_SHAPES``).
+and Tonight tabs headline, with Over leads filling toward half of each date's games.
 """
 
 from __future__ import annotations
@@ -25,11 +24,6 @@ STAR_RANK_ONE: dict[str, frozenset[str]] = {
     "NFL": frozenset({"QB1", "WR1", "RB1", "TE1"}),
     "NHL": frozenset({"C1", "W1", "D1", "G1"}),
 }
-
-# Owner rule (2026-10-17): an Over leads a game only when its script (``GameCtx.shape``)
-# runs hot or lopsided; in a grind, a coinflip or an unquoted game the Over legs ride
-# only in unled stories, so a story never sells an Over against its own game read.
-OVER_LEAD_SHAPES: frozenset[str] = frozenset({"shootout", "blowout"})
 
 
 def attach_prominence(offers: pd.DataFrame) -> pd.DataFrame:
@@ -68,22 +62,14 @@ def attach_prominence(offers: pd.DataFrame) -> pd.DataFrame:
 
 
 def story_lead(
-    shared: Sequence[int],
-    bet_df: Mapping[int, Mapping],
-    star_of: Mapping[int, float],
-    shape: str,
+    shared: Sequence[int], bet_df: Mapping[int, Mapping], star_of: Mapping[int, float]
 ) -> tuple[str, str]:
-    """The ``(side, player)`` a story is told about, ``("", "")`` for an unled one.
+    """The ``(side, player)`` a story is told about, ``("", "")`` for one of lines alone.
 
     The most prominent player of the legs both presets share (``shared``), then the higher
-    ``EV``. An Over is passed over unless the game's ``shape`` is in ``OVER_LEAD_SHAPES``.
+    ``EV``.
     """
-    legs = [
-        i
-        for i in shared
-        if not team_legs.is_line(bet_df[i])
-        and (bet_df[i]["Bet"] == "Under" or shape in OVER_LEAD_SHAPES)
-    ]
+    legs = [i for i in shared if not team_legs.is_line(bet_df[i])]
     if not legs:
         return "", ""
     lead = bet_df[max(legs, key=lambda i: (star_of[i], bet_df[i]["EV"]))]

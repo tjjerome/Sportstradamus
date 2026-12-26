@@ -5,7 +5,6 @@ columns only (rank-1 depth, median-line percentile, market breadth; no MLB depth
 term), a story's lead is the most prominent player its presets share, and the slate
 pass flags exactly one story per menu. Over leads fill toward half of each
 date's games, rounded up, the games with the brightest Over-led story first.
-The 2026-10-17 shape rule: an Over leads only in a shootout or a blowout.
 """
 
 from __future__ import annotations
@@ -122,24 +121,22 @@ def test_line_and_breadth_lift_a_star_buried_in_the_usage_rank():
     assert star.min()["A'ja Wilson"] > star.max()["Rank-One Forward"]
 
 
-def test_a_storys_lead_is_its_brightest_player_on_a_side_the_game_allows():
-    """Star beats EV and EV breaks a star tie; an Over is passed over in a slow or unread game,
-    and a team's line leads nothing."""
+def test_a_storys_lead_is_its_brightest_player_on_either_side():
+    """Star beats EV and EV breaks a star tie, and a team's line leads nothing."""
     line = {"Player": "SAS", "Bet": "Under", "EV": 1.2, "Market Level": "team"}
     cases = [
-        ([("Role", "Over", 0.95, 1.5), ("Star", "Over", 0.80, 2.5)], "shootout", "Star"),
-        ([("Low", "Under", 0.80, 2.0), ("High", "Under", 0.90, 2.0)], "even", "High"),
-        ([("Up", "Over", 0.95, 3.0), ("Down", "Under", 0.80, 1.0)], "blowout", "Up"),
-        ([("Up", "Over", 0.95, 3.0), ("Down", "Under", 0.80, 1.0)], "grind", "Down"),
-        ([("Up", "Over", 0.95, 3.0)], "coinflip", ""),
+        ([("Role", "Over", 0.95, 1.5), ("Star", "Over", 0.80, 2.5)], "Star"),
+        ([("Low", "Under", 0.80, 2.0), ("High", "Under", 0.90, 2.0)], "High"),
+        ([("Up", "Over", 0.95, 3.0), ("Down", "Under", 0.80, 1.0)], "Up"),
+        ([], ""),
     ]
-    for legs, shape, player in cases:
+    for legs, player in cases:
         bet_df = {
             i: {"Player": name, "Bet": bet, "EV": ev, "Market Level": "player"}
             for i, (name, bet, ev, _) in enumerate(legs)
         } | {len(legs): line}
         stars = {i: star for i, (*_, star) in enumerate(legs)} | {len(legs): 0.0}
-        assert story_lead(list(bet_df), bet_df, stars, shape)[1] == player, (legs, shape)
+        assert story_lead(list(bet_df), bet_df, stars)[1] == player, legs
 
 
 def _stories(*stories):

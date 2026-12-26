@@ -1196,8 +1196,8 @@ side-rule read, each with a tagged `REPORT.md`, in `~/backups/sportstradamus/202
 - Decisions the lane took (owner, 2026-10-17; commits `9a0ea6bb`, `ff7fc5e2`): the story floor was
   set at 0.03 (option B) while `realized.RECOMMENDED_EDGE_MIN` stays 0.05, so the Receipts cohort and
   the paper ledger's even-pick bettor keep one rule (the story menu has since lost its floor: it ranks
-  by the fitted number, [profit-engine.md](profit-engine.md) §5.3); an Over leads only a
-  shootout or a blowout (`lead.OVER_LEAD_SHAPES`). Cost read behind the floor (production history 09-16
+  by the fitted number, [profit-engine.md](profit-engine.md) §5.3); an Over led only a
+  shootout or a blowout (rule removed 2026-12-26: either side leads). Cost read behind the floor (production history 09-16
   to 10-15, Kelly > 0, day-block CIs): the 0.03–0.05 band returned −8.7 % per pick [−13.0, −3.9] on
   1,545 legs against −9.0 % [−12.8, −5.5] for the ≥ 0.05 band on 4,648; no band makes money, so the
   floor is not a money lever either way.

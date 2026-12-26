@@ -506,9 +506,7 @@ def _publish(
     snapshot_offers = attach_offer_why(snapshot_offers)
     game_context = build_game_context(snapshot_offers, archive.default_totals)
     parlay_df = attach_parlay_theses(parlay_df, snapshot_offers)
-    game_stories = build_game_stories(
-        story_sink, snapshot_offers, game_context, corr_sink, board_scripts
-    )
+    game_stories = build_game_stories(story_sink, snapshot_offers, board_scripts)
     offer_details = _offer_details_frame(snapshot_offers, stats)
 
     # The legs go first, so the board never points at a leg file older than its curves.

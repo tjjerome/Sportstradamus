@@ -28,7 +28,6 @@ import pandas as pd
 from sportstradamus.prediction import team_legs
 from sportstradamus.prediction.parlay import GameScoringContext, leg_market_map
 from sportstradamus.prediction.stories.compose import thesis_variants
-from sportstradamus.prediction.stories.context import CtxKey, GameCtx, ctxs_from_frame
 from sportstradamus.prediction.stories.families import find_families
 from sportstradamus.prediction.stories.lead import assign_leads, story_lead
 from sportstradamus.prediction.stories.legs import (
@@ -81,24 +80,20 @@ _STORY_COLS = [
 def build_game_stories(
     story_ctxs: Sequence[GameScoringContext],
     offers: pd.DataFrame,
-    context: pd.DataFrame,
-    corr: list[dict] | None,
     sims: Mapping[tuple[str, str, str], GameScripts] | None = None,
 ) -> pd.DataFrame:
     """One menu (≤5 stories × 2 objectives) per ``(platform, game)``, lead-flagged.
 
     ``story_ctxs`` is the ``story_sink`` filled by ``find_correlation`` (one per
-    game per platform); ``offers`` carries ``Star`` (``lead.attach_prominence``);
-    ``context``/``corr`` are the already-built ``current_game_context`` frame and
-    ``current_game_corr`` slices, read for each game's shape. Headlines dedupe across each (platform, date) slate, and
-    ``assign_leads`` breaks its star ties by tip: the first non-empty
-    ``Commence`` on any context of the game, since Sleeper rows carry none.
+    game per platform); ``offers`` carries ``Star`` (``lead.attach_prominence``).
+    Headlines dedupe across each (platform, date) slate, and ``assign_leads`` breaks
+    its star ties by tip: the first non-empty ``Commence`` on any context of the game,
+    since Sleeper rows carry none.
     ``sims`` is each simulated game's scripts by league, date and ``Game``
     (``simulation.board_scripts``): a story of a game it holds reads its
     dek's binding script and its ``_READ_COLS`` off it; without it, or for a game it
     lacks, the dek falls to the plain clause and the columns stay blank.
     """
-    ctxs = ctxs_from_frame(context, corr)
     index = offer_index(offers)
     seen: dict[tuple[str, str], set[str]] = defaultdict(set)
     commence_by_game: dict[tuple[str, str], str] = {}
@@ -109,14 +104,13 @@ def build_game_stories(
             (rec["Commence"] for rec in sctx.bet_df.values() if rec["Commence"]), ""
         )
         scripts = (sims or {}).get((sctx.league, sctx.date, sctx.game))
-        rows.extend(_stories_for_game(sctx, index, ctxs, seen[sctx.platform, sctx.date], scripts))
+        rows.extend(_stories_for_game(sctx, index, seen[sctx.platform, sctx.date], scripts))
     return assign_leads(pd.DataFrame(rows, columns=_STORY_COLS), commence_by_game)
 
 
 def _stories_for_game(
     sctx: GameScoringContext,
     index: Mapping[tuple, Mapping],
-    ctxs: Mapping[CtxKey, GameCtx],
     seen: set[str],
     scripts: GameScripts | None,
 ) -> list[dict]:
@@ -125,11 +119,10 @@ def _stories_for_game(
     for i in sctx.leg_indices:
         key = offer_key(lower_leg(sctx.bet_df[i], stat_by_label, sctx.league))
         stars[i] = index.get(key, {}).get("Star", 0.0)
-    ctx = ctxs.get((sctx.league, sctx.date, sctx.game))
     rows: list[dict] = []
     for rank, (builder, moon) in enumerate(find_families(sctx, stat_by_label, _MAX_STORIES)):
         shared = sorted(set(builder["bet_id"]) & set(moon["bet_id"]))
-        side, lead = story_lead(shared, sctx.bet_df, stars, ctx.shape if ctx else "even")
+        side, lead = story_lead(shared, sctx.bet_df, stars)
         read = _read(scripts, sctx, shared)
         headline, dek = _story_prose(shared, sctx, index, stat_by_label, seen, lead, read)
         story = {

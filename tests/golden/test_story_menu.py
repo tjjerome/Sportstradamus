@@ -162,11 +162,6 @@ def _ctx(
     return sctx, offers
 
 
-def _context_frame(*games, date="2026-06-12", shape="shootout"):
-    """Context frame giving each game one script; a shootout by default, so an Over may lead."""
-    return pd.DataFrame([{"League": "NBA", "Game": g, "Date": date, "shape": shape} for g in games])
-
-
 def _block_diag_corr(block_sizes, rho):
     """A correlation matrix of independent ρ-blocks (each block = one cluster)."""
     n = sum(block_sizes)
@@ -184,7 +179,7 @@ def test_caps_at_five_stories():
     # Interleave teams so every 2-leg block spans both sides — a single-team block
     # is not a valid parlay and the menu would (correctly) drop it.
     sctx, offers = _ctx([0.62] * 12, corr, teams=["AAA", "BBB"] * 6)
-    out = build_game_stories([sctx], offers, pd.DataFrame(), None)
+    out = build_game_stories([sctx], offers)
     assert out["story_id"].nunique() == 5
     assert set(out["objective"]) == {"builder", "moon"}
     assert len(out) == 10  # five stories × two objectives
@@ -193,10 +188,10 @@ def test_caps_at_five_stories():
 def test_legs_that_move_together_make_a_story_and_uncorrelated_ones_make_none():
     probs, teams = [0.66, 0.65, 0.64], ["AAA", "BBB", "AAA"]
     apart, offers = _ctx(probs, np.eye(3), teams=teams)
-    assert build_game_stories([apart], offers, pd.DataFrame(), None).empty
+    assert build_game_stories([apart], offers).empty
     # One player's own markets move together and never share an entry.
     alone, offers = _ctx(probs, _block_diag_corr([3], 0.4), players=["A"] * 3)
-    assert build_game_stories([alone], offers, pd.DataFrame(), None).empty
+    assert build_game_stories([alone], offers).empty
 
 
 def test_a_preset_may_lose_a_little_and_a_game_with_only_worse_has_no_story():
@@ -204,7 +199,7 @@ def test_a_preset_may_lose_a_little_and_a_game_with_only_worse_has_no_story():
     night of thin edges keeps some. The two-pick entry is worth 0.96, then 0.93."""
     for fit, stories in ((0.498, 1), (0.489, 0)):
         sctx, offers = _ctx([0.70] * 2, _block_diag_corr([2], 0.15), fits=[fit] * 2)
-        out = build_game_stories([sctx], offers, pd.DataFrame(), None)
+        out = build_game_stories([sctx], offers)
         assert out["story_id"].nunique() == stories, _priced(sctx, (0, 1), sctx.g.p_fit)
         assert out["ev"].between(MIN_ENTRY_EV, 1).all()
 
@@ -223,7 +218,7 @@ def test_stories_run_tightest_first_and_each_is_led_by_its_brightest_player():
         bets=["Over"] * 2 + ["Under"] * 2 + ["Over"] * 2,
         stars=[3.0, 0.0, 0.0, 2.0, 1.0, 0.0],
     )
-    out = build_game_stories([sctx], offers, _context_frame("AAA/BBB"), None)
+    out = build_game_stories([sctx], offers)
     builder = out[out["objective"] == "builder"].set_index("story_id")
     assert builder["lead_player"].to_dict() == {
         "AAA/BBB#0": "Player3",
@@ -256,7 +251,7 @@ def test_led_story_headline_is_routed_to_its_lead(monkeypatch):
         teams=["AAA", "BBB"] * 2,
         bets=["Over", "Over", "Under", "Under"],
     )
-    out = build_game_stories([sctx], offers, _context_frame("AAA/BBB"), None)
+    out = build_game_stories([sctx], offers)
     assert out["lead_side"].tolist() == ["Over", "Over", "Under", "Under"]
     assert leads == ["Player0", "Player2"]
 
@@ -282,9 +277,7 @@ def test_one_lead_per_menu_and_the_brighter_over_lead_takes_the_over():
     early, offers_early = game("ZZZ/YYY", "2026-10-03T17:00:00Z")
     late, offers_late = game("AAA/BBB", "2026-10-03T20:00:00Z", stars=[2.0, 0.0, 0.0, 0.0])
     offers = pd.concat([offers_early, offers_late], ignore_index=True)
-    out = build_game_stories(
-        [late, early], offers, _context_frame("AAA/BBB", "ZZZ/YYY", date="2026-10-03"), None
-    )
+    out = build_game_stories([late, early], offers)
     assert out["lead"].dtype == bool
     menus = out[out["lead"]].groupby(["platform", "Date", "Game"])
     assert menus["story_id"].nunique().eq(1).all()
@@ -307,7 +300,7 @@ def test_commence_by_game_takes_the_first_non_empty_commence(monkeypatch):
     sleeper, offers = _ctx([0.66, 0.65], corr, platform="Sleeper")
     underdog, _ = _ctx([0.66, 0.65], corr, commence="2026-06-12T23:00:00Z")
     untimed, _ = _ctx([0.66, 0.65], corr, game="CCC/DDD", teams=["CCC", "DDD"])
-    build_game_stories([sleeper, underdog, untimed], offers, pd.DataFrame(), None)
+    build_game_stories([sleeper, underdog, untimed], offers)
     assert captured == {
         ("2026-06-12", "AAA/BBB"): "2026-06-12T23:00:00Z",
         ("2026-06-12", "CCC/DDD"): "",
@@ -326,7 +319,7 @@ def test_builder_is_the_likeliest_entry_worth_playing_and_moon_the_best_paid():
         fits=[0.55, 0.60, 0.56, 0.54, 0.80],
         teams=["AAA", "BBB", "AAA", "BBB", "AAA"],
     )
-    out = build_game_stories([sctx], offers, pd.DataFrame(), None)
+    out = build_game_stories([sctx], offers)
     out = out[out["story_id"] == "AAA/BBB#0"].set_index("objective")
     stat_by_label = leg_market_map(sctx.league, sctx.platform)
     entries = [
@@ -346,11 +339,11 @@ def test_play_type_cap_honored():
     corr = _block_diag_corr([6], 0.25)
     probs = [0.71, 0.70, 0.69, 0.68, 0.67, 0.66]
     # Underdog pooled reaches the 6-leg flex.
-    ud = build_game_stories([_ctx(probs, corr)[0]], _ctx(probs, corr)[1], pd.DataFrame(), None)
+    ud = build_game_stories([_ctx(probs, corr)[0]], _ctx(probs, corr)[1])
     assert ud["bet_size"].max() == 6
     # A 3-cap platform (truncated payout table) never emits a 4+ leg story.
     capped_sctx, capped_offers = _ctx(probs, corr, max_size=3)
-    capped = build_game_stories([capped_sctx], capped_offers, pd.DataFrame(), None)
+    capped = build_game_stories([capped_sctx], capped_offers)
     assert capped["bet_size"].max() <= 3
 
 
@@ -363,7 +356,7 @@ def test_platforms_are_independent():
         underdog, offers = _ctx([0.72, 0.70, 0.68], corr, platform="Underdog")
         sleeper, _ = _ctx([0.72, 0.70, 0.68], corr, platform="Sleeper")
         sleeper.g.boosts[:] = sleeper_pays
-        out = build_game_stories([underdog, sleeper], offers, pd.DataFrame(), None)
+        out = build_game_stories([underdog, sleeper], offers)
         menus[sleeper_pays] = dict(list(out.groupby("platform")["ev"]))
     assert menus[1.0].keys() == {"Underdog"} and menus[1.7].keys() == {"Underdog", "Sleeper"}
     assert menus[1.7]["Underdog"].tolist() == menus[1.0]["Underdog"].tolist()
@@ -381,7 +374,7 @@ def test_rows_price_the_fit_beside_the_claim_and_stake_nothing():
         fits=[0.50, 0.55, 0.60],
         teams=["AAA", "BBB", "AAA"],
     )
-    out = build_game_stories([sctx], offers, pd.DataFrame(), None)
+    out = build_game_stories([sctx], offers)
     assert len(out) == 2
     for row in out.to_dict("records"):
         bet_id = _bet_id(row["legs"])
@@ -407,46 +400,20 @@ def test_flex_loss_tier_prices_the_largest_multipliers_times_the_pair_modifier()
     assert scored["ev"] == pytest.approx(one_loss_tier * 1.2 * 1.1 * 0.9 * 0.85, rel=1e-3)
 
 
-def test_an_over_leads_only_a_shootout_or_a_blowout():
-    """Owner rule (2026-10-17): in a grind, a coinflip, an unquoted game ("even") or a game with
-    no context row, a family of Overs stays on the menu and nobody leads it."""
+def test_a_story_reads_its_own_legs_offers_and_either_side_leads():
+    """A player, side and line name no offer: a player posts two markets at one line, so a
+    leg reads the offer of its own market. A family of Overs is led like a family of Unders."""
     sctx, offers = _ctx(
         [0.66, 0.65, 0.70, 0.69],
         _block_diag_corr([2, 2], 0.4),
         teams=["AAA", "BBB"] * 2,
         bets=["Over", "Over", "Under", "Under"],
-    )
-    for shape in ("shootout", "blowout", "grind", "coinflip", "even", None):
-        led = {"Over", "Under"} if shape in ("shootout", "blowout") else {"Under", ""}
-        context = pd.DataFrame() if shape is None else _context_frame("AAA/BBB", shape=shape)
-        out = build_game_stories([sctx], offers, context, None)
-        assert set(out["lead_side"]) == led, shape
-
-
-def test_a_story_reads_its_own_games_context_and_its_own_legs_offers():
-    """A ``Game`` label names no game and a player, side and line no offer. An NBA and an NHL
-    game share ``TOR/WAS`` on one board and a matchup repeats on a later date, so a story
-    reads the script of its own league and date; a player posts two markets at one line, so
-    a leg reads the offer of its own market."""
-    sctx, offers = _ctx(
-        [0.66, 0.65, 0.70, 0.69],
-        _block_diag_corr([2, 2], 0.4),
-        teams=["AAA", "BBB"] * 2,
-        bets=["Over", "Over", "Under", "Under"],
-        game="TOR/WAS",
-    )
-    context = pd.concat(
-        [
-            _context_frame("TOR/WAS", shape="shootout"),
-            _context_frame("TOR/WAS", shape="grind").assign(League="NHL"),
-            _context_frame("TOR/WAS", shape="grind", date="2026-06-14"),
-        ]
     )
     other_market = offers.iloc[[0]].assign(Market="Other", Stat="other", Star=3.0)
 
-    out = build_game_stories([sctx], pd.concat([other_market, offers]), context, None)
+    out = build_game_stories([sctx], pd.concat([other_market, offers]))
 
-    assert "Over" in set(out["lead_side"])
+    assert set(out["lead_side"]) == {"Over", "Under"}
     assert out["star"].max() == 0.0
 
 
@@ -465,7 +432,7 @@ def test_presets_are_entries_an_app_takes():
         teams=["AAA"] * 4 + ["BBB"] * 2,
         players=["Star", "Star", "Star", "Mate", "Foe", "Rival"],
     )
-    out = build_game_stories([sctx], offers, pd.DataFrame(), None)
+    out = build_game_stories([sctx], offers)
     assert not out.empty
     records = list(sctx.bet_df.values())
     for legs in out["legs"]:
@@ -481,7 +448,7 @@ def test_single_team_game_emits_single_team_story():
     # the user completes it with a cross-game satellite leg in the editor. (Whole-game gate.)
     corr = _block_diag_corr([3], 0.3)
     sctx, offers = _ctx([0.66, 0.65, 0.64], corr, teams=["AAA", "AAA", "AAA"])
-    out = build_game_stories([sctx], offers, pd.DataFrame(), None)
+    out = build_game_stories([sctx], offers)
     assert not out.empty
     team_of = dict(zip(offers["Player"], offers["Team"], strict=True))
     for legs in out["legs"]:
@@ -496,7 +463,7 @@ def _divergent_presets():
     """One story whose Moon adds legs its Builder leaves out."""
     corr = _block_diag_corr([5], 0.1)
     sctx, offers = _ctx([0.90, 0.75, 0.70, 0.65, 0.60], corr, teams=["AAA", "BBB"] * 2 + ["AAA"])
-    return build_game_stories([sctx], offers, pd.DataFrame(), None)
+    return build_game_stories([sctx], offers)
 
 
 def test_builder_and_moon_share_headline_and_dek():
@@ -532,7 +499,7 @@ def test_headlines_dedupe_across_a_slate(monkeypatch):
         players=["E", "F"],
         date="2026-06-13",
     )
-    out = build_game_stories([first, second, tomorrow], offers, pd.DataFrame(), None)
+    out = build_game_stories([first, second, tomorrow], offers)
     headlines = out.drop_duplicates("story_id").set_index("Game")["headline"]
     assert headlines.to_dict() == {
         "AAA/BBB": "Same story",
@@ -545,8 +512,8 @@ def test_dek_is_deterministic_and_reads_core_correlation():
     corr = np.eye(2)
     corr[0, 1] = corr[1, 0] = 0.45
     sctx, offers = _ctx([0.62, 0.60], corr)
-    first = build_game_stories([sctx], offers, _context_frame("AAA/BBB"), None)
-    second = build_game_stories([sctx], offers, _context_frame("AAA/BBB"), None)
+    first = build_game_stories([sctx], offers)
+    second = build_game_stories([sctx], offers)
     assert first["dek"].tolist() == second["dek"].tolist()
     dek = first["dek"].iloc[0]
     assert dek
@@ -574,7 +541,7 @@ def _led_pair_stories() -> pd.DataFrame:
         bets=["Over", "Over", "Under", "Under"],
         stars=[2.0, 0.0, 2.0, 0.0],
     )
-    out = build_game_stories([sctx], offers, _context_frame("AAA/BBB"), None)
+    out = build_game_stories([sctx], offers)
     return out.drop_duplicates("story_id")
 
 
@@ -603,7 +570,7 @@ def test_a_simulated_games_script_binds_the_dek_and_fills_the_rows_read():
     asked = []
     scripts = SimpleNamespace(read=lambda legs: asked.append(legs) or read)
     sims = {(sctx.league, sctx.date, sctx.game): scripts}
-    told = build_game_stories([sctx], offers, _context_frame("AAA/BBB"), None, sims)
+    told = build_game_stories([sctx], offers, sims)
     bank = why_bank()
     bound = {
         v.format(script=phrase)
@@ -627,7 +594,7 @@ def test_a_simulated_games_script_binds_the_dek_and_fills_the_rows_read():
     # One read a story, of the legs both presets share: one leg lands together with nothing.
     assert len(asked) == told["story_id"].nunique()
     assert all(len(legs) >= 2 and "Player" in leg for legs in asked for leg in legs)
-    untold = build_game_stories([sctx], offers, _context_frame("AAA/BBB"), None, {})
+    untold = build_game_stories([sctx], offers, {})
     assert untold["script"].eq("").all() and untold["sim_joint"].isna().all()
 
 
@@ -641,7 +608,7 @@ def test_the_story_log_keeps_two_stories_a_menu_and_a_reruns_text(tmp_path, monk
         teams=["AAA", "BBB"] * 3,
         bets=["Under"] * 6,
     )
-    stories = build_game_stories([sctx], offers, _context_frame("AAA/BBB"), None)
+    stories = build_game_stories([sctx], offers)
     assert stories["story_id"].nunique() == 3
 
     persist.write_story_log(stories, pd.Timestamp("2026-06-12 15:00"))
