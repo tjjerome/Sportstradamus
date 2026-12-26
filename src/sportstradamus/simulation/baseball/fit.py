@@ -211,7 +211,7 @@ def _a_look(plays: pd.DataFrame, looks: pd.DataFrame, shape: tuple[int, int]) ->
 
 def _pitches(plate: pd.DataFrame) -> np.ndarray:
     """Cumulative shares of the pitches of a plate appearance, by how it ends (``plays.COUNTS``)."""
-    ends = pl._COUNT[plate["kind index"].to_numpy()]
+    ends = pl.COUNT_OF_KIND[plate["kind index"].to_numpy()]
     thrown = plate["pitches"].clip(upper=pl.MOST_PITCHES).to_numpy()
     counts = tally(ends, thrown, (pl.COUNTS, pl.MOST_PITCHES + 1))
     return np.cumsum(counts, axis=1) / counts.sum(axis=1, keepdims=True)

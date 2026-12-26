@@ -46,7 +46,7 @@ BATTED = np.array([STRUCK_OUT, WALKS, SINGLES, DOUBLES, TRIPLES, HOME_RUNS])
 _PITCHED = np.array([STRIKEOUTS, WALKED, HITS_ALLOWED, HITS_ALLOWED, HITS_ALLOWED, HITS_ALLOWED])
 # Pitches of a plate appearance are drawn by how it ends: a strikeout, a walk, or the rest.
 COUNTS = 3
-_COUNT = np.array([0, 1, 2, 2, 2, 2, 2])
+COUNT_OF_KIND = np.array([0, 1, 2, 2, 2, 2, 2])
 MOST_PITCHES = 16
 
 LINEUP = 9
@@ -293,7 +293,7 @@ def _plate(
     state, uniform = _uniform(state)
     exposure += -np.log(1.0 - uniform) / total * rate[:STREAMS]
     state, uniform = _uniform(state)
-    threw = _way(pitches[_COUNT[kind]], uniform)
+    threw = _way(pitches[COUNT_OF_KIND[kind]], uniform)
     state, uniform = _uniform(state)
     cell = (kind, _held(on), outs)
     way = _way(advance_way[cell], uniform)
