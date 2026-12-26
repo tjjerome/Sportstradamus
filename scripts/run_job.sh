@@ -10,8 +10,6 @@
 #   reflect      nightly: grading, refits, due upkeep        3 h
 #   meditate     weekly, by hand on dev: training            8 h
 #   vigil        every 10 min: closing lines                 5 min
-# The rest of the case map is the old cron names, kept while a crontab still calls them;
-# each now also runs as a stage of reflect or confer (docs/OPERATIONS.md).
 #
 # Time limits:
 #   SPORTSTRADAMUS_JOB_DEADLINE (epoch seconds) tells the job when its limit passes; past it
