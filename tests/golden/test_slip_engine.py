@@ -41,8 +41,8 @@ from sportstradamus.prediction.entry_pricing import contextual_ev, settled_multi
 from sportstradamus.prediction.joint import parlay_payout_prob, psd_or_none
 from sportstradamus.prediction.mixed_entries import (
     MixedQuote,
+    posted_quote,
     settled_quote_payout,
-    underdog_quote,
 )
 from sportstradamus.prediction.payouts import (
     LEG_LOSS,
@@ -604,9 +604,11 @@ def test_mixed_entry_prices_on_posted_prices_until_a_quote_is_entered():
 
     other_game = [*picks[:2], picks[-1] | {"game_id": "124"}]
     assert score_slip(other_game, corr, _mods([]), **args).joint_p is None
-    sleeper = score_slip(other_game, corr, _mods([]), **(args | {"platform": "Sleeper"}))
-    assert sleeper.joint_p is not None
-    assert sleeper.ev is None and not sleeper.lockable
+    # Sleeper takes the same split over its own table, where two picks add nothing to their prices.
+    priced_apart = [leg | {"boost": 1.85} for leg in other_game]
+    sleeper = score_slip(priced_apart, corr, _mods([]), **(args | {"platform": "Sleeper"}))
+    assert sleeper.payout == pytest.approx(1.85**2 * (0.1 + 0.9 * 1.85) * 0.21 / sleeper.joint_p)
+    assert sleeper.ev is not None and sleeper.lockable
 
 
 def test_the_implied_combo_payout_meets_the_apps_own_quotes():
@@ -614,8 +616,8 @@ def test_the_implied_combo_payout_meets_the_apps_own_quotes():
     1.79x moneyline beside picks shown at 1.62x and 2.33x, where an even pick shows 1.87x."""
     even = np.full(3, 0.5)
     contract = np.array([1 / (0.4578 + 0.02), 1.0, 1.0])
-    props = underdog_quote(contract, 0, even, np.eye(3), 1.0)
+    props = posted_quote("Underdog", contract, 0, even, np.eye(3), 1.0)
     assert float(props.all_hit) == pytest.approx(6.91, rel=0.01)
     moneyline = np.array([1.79, 1.62 / 1.87, 2.33 / 1.87])
-    priced = underdog_quote(moneyline, 0, even, np.eye(3), 1.0)
+    priced = posted_quote("Underdog", moneyline, 0, even, np.eye(3), 1.0)
     assert float(priced.all_hit) == pytest.approx(6.50, rel=0.01)

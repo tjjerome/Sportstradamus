@@ -9,7 +9,7 @@ from decimal import Decimal
 import numpy as np
 from scipy.stats import multivariate_normal, norm
 
-from sportstradamus.helpers import underdog_payouts
+from sportstradamus.helpers import sleeper_payouts, underdog_payouts
 from sportstradamus.prediction.payouts import PRICING_SEED
 
 # Use the same sample precision as the standard push-aware entry calculation.
@@ -18,8 +18,11 @@ QUOTE_GAME_RESULTS = ("loss", "push", "win", "half", "void")
 _ALL_HIT = ("win", 0, 0)
 _LINE_MISSED = ("loss", 0, 0)
 # Underdog stakes this share of a Combo on the game line and holds the rest for the player
-# picks, which then ride on what the line paid (docs/handoffs/dfs-products.md §3).
+# picks, which then ride on what the line paid. Sleeper publishes no split; the owner takes
+# Underdog's for it (docs/handoffs/dfs-products.md §3).
 _LINE_SHARE = 0.9
+# What the player picks beside a line pay when all hit, by how many there are.
+PICK_TABLES = {"Underdog": underdog_payouts["power"], "Sleeper": sleeper_payouts["power"]}
 
 
 @dataclass(frozen=True)
@@ -71,18 +74,23 @@ def all_hit_probability(win: np.ndarray, sigma: np.ndarray) -> float:
     return float(multivariate_normal.cdf(norm.ppf(win), cov=sigma, rng=PRICING_SEED))
 
 
-def underdog_quote(
-    boosts: np.ndarray, game_leg: int, win: np.ndarray, sigma: np.ndarray, modifier: float
+def posted_quote(
+    platform: str,
+    boosts: np.ndarray,
+    game_leg: int,
+    win: np.ndarray,
+    sigma: np.ndarray,
+    modifier: float,
 ) -> MixedQuote | None:
-    """The payouts Underdog's posted prices imply for a Combo, ``None`` past its Power table.
+    """The payouts an app's posted prices imply for a Combo, ``None`` past its pick table.
 
-    ``modifier`` is the player pairs' own. The app also cuts a line that rises with the picks
+    ``modifier`` is the player pairs' own. Underdog also cuts a line that rises with the picks
     beside it, by an amount it does not post: its rule for players is the legs' independent
     chance over their joint one, never above 1, so the line's cut is read the same way off
     ``sigma``. A void pick drops the entry to the next table size at the picks' mean multiplier.
     """
     picks = np.delete(np.arange(len(boosts)), game_leg)
-    table = underdog_payouts["power"]
+    table = PICK_TABLES[platform]
     if len(picks) not in table:
         return None
     apart = win[game_leg] * all_hit_probability(win[picks], sigma[np.ix_(picks, picks)])

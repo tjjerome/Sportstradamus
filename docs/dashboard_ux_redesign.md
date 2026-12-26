@@ -301,8 +301,7 @@ card's player headshots (§6), and the rail's pairing rules (§4).
    lens including unquoted selections. Games and offer details read fitted scores from
    `current_game_forecasts`. NFL and NBA include the first half. Other leagues show the
    full game with a simulation placeholder until their engine serves. A slip holding a
-   line shows its EV at Underdog's posted prices; on Sleeper it shows the joint chance and
-   break-even payout.
+   line shows its EV at the app's posted prices.
    Model Lab Diagnostics reads the nightly model and simulation replay.
 2. Team marks — skipped by the owner, colours only ([art_assets.md](art_assets.md)).
 3. Optional free-LLM prose rewriter seam — documented only; templates are the contract.

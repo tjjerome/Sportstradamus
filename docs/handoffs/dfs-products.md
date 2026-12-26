@@ -90,12 +90,13 @@ relevant stage-0 capture, revise this brief in place, resume.
   payout rolling into the fantasy stake; the "~$4.08 roll" tile reads as winnings +
   reservation (display convention only).
   The engine prices a Combo from the posted prices on this split since 2026-12-25
-  (`mixed_entries.underdog_quote`): Power table × pick multipliers × modifiers ×
+  (`mixed_entries.posted_quote`): Power table × pick multipliers × modifiers ×
   (0.1 + 0.9 × the line's payout). It lands within 1 % of two slips read in the app (6.94 for
   6.91, 6.46 for 6.50). The cut on a line that rises with a pick beside it is assumed to be the
   whole lift, by the rule the app applies to players; one read (6 %) agrees in kind, not size.
-  Sleeper combines some Team Picks with player picks but publishes no payout rule, so its line
-  entries carry no EV.
+  Sleeper combines some Team Picks with player picks but publishes no payout rule, so the owner
+  takes this one for it (2026-12-25), over Sleeper's own two- and three-pick table. No slip read
+  in its app has checked that.
 - **Ladders — core rules VERIFIED in-app (owner screenshots 2026-07-10,
   `docs/archive/evidence/ud_ladder*.png`).** Min-rung payout confirmed verbatim ("pays out
   based on the highest level achieved by ALL picks; if one pick stops at level 1 … your

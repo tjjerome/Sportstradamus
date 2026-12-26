@@ -22,8 +22,8 @@ from sportstradamus.prediction.joint import psd_or_none
 from sportstradamus.prediction.mixed_entries import (
     MixedQuote,
     all_hit_probability,
+    posted_quote,
     quoted_value,
-    underdog_quote,
 )
 from sportstradamus.prediction.payouts import POWER_MAX_SIZE, UNDERDOG_FLEX_CAP
 from sportstradamus.prediction.stories.context import GameCtx
@@ -178,7 +178,7 @@ def _score_mixed(
     platform: str,
     quote: MixedQuote | None,
 ) -> SlipScore:
-    """Price a Combo on the entered quote, else on the payout Underdog's posted prices imply."""
+    """Price a Combo on the entered quote, else on the payout the app's posted prices imply."""
     score = SlipScore(
         ev=None,
         indep_p=None,
@@ -200,11 +200,11 @@ def _score_mixed(
     sig = psd_or_none(_block_diagonal_sig(legs, ctxs))
     joint = all_hit_probability(win, sig)
     score = replace(score, joint_p=joint, indep_p=float(win.prod()))
-    estimated = quote is None and platform == "Underdog"
+    estimated = quote is None
     if estimated:
         boosts = np.array([leg["boost"] for leg in legs], dtype=float)
         modifier = float(np.prod([m for _, _, m in score.pair_mods]))
-        quote = underdog_quote(boosts, game_leg, win, sig, modifier)
+        quote = posted_quote(platform, boosts, game_leg, win, sig, modifier)
     if quote is None:
         return score
     tie = "half" if legs[game_leg].get("game_tie") == "half" else "push"
