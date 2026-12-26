@@ -64,4 +64,5 @@ def unlocked(offers: pd.DataFrame, slips: pd.DataFrame, edit_id: str | None) -> 
         map(archive_market, offers["League"], stats.fillna("")),
         strict=True,
     )
-    return offers.loc[offers["Market Level"].ne("player") | [key not in used for key in keys]]
+    free = pd.Series([key not in used for key in keys], index=offers.index)
+    return offers.loc[offers["Market Level"].ne("player") | free]
