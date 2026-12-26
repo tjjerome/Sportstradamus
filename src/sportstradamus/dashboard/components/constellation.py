@@ -219,7 +219,7 @@ def constellation_figure(
 
     ``pool`` is the game's candidate offers — the static universe is its priced main
     rungs; ``slip_legs`` are the ones currently in the slip (drawn active). ``rho`` is
-    the game's pair map (``GameCtx.rho``). Each node carries its star key as customdata
+    the game's pair map (``slip_engine.rho_map``). Each node carries its star key as customdata
     for click handling; the layout never depends on the selection.
 
     ``deep_pool`` (the "look deeper" lens) and ``wider_groups`` (the "look wider"

@@ -16,7 +16,6 @@ import pandas as pd
 from sportstradamus.prediction.stories.context import (
     build_game_context,
     classify_shape,
-    ctxs_from_frame,
 )
 from sportstradamus.prediction.stories.legs import enrich_legs, offer_index
 
@@ -195,58 +194,6 @@ def test_build_game_context_slate_median_baseline():
     assert (ctx["baseline_total"] == 230.0).all()  # median of 200/220/240/260
     assert ctx.loc["AAA/BBB", "shape"] == "grind"  # 200/230 = 0.87
     assert ctx.loc["GGG/HHH", "shape"] == "shootout"  # 260/230 = 1.13
-
-
-def test_ctxs_from_frame_keys_by_league_date_and_game_and_attaches_rho():
-    offers = pd.DataFrame(
-        [
-            {
-                "League": "NBA",
-                "Game": "BOS/PHI",
-                "Date": "2026-06-13",
-                "Team": "BOS",
-                "Opponent": "PHI",
-                "O/U": 120.0,
-                "Moneyline": 0.55,
-                "Player": "A",
-                "Market": "PTS",
-            },
-            {
-                "League": "NBA",
-                "Game": "BOS/PHI",
-                "Date": "2026-06-13",
-                "Team": "PHI",
-                "Opponent": "BOS",
-                "O/U": 118.0,
-                "Moneyline": 0.45,
-                "Player": "B",
-                "Market": "PTS",
-            },
-        ]
-    )
-    ctx_df = build_game_context(offers, {"NBA": 111.667})
-    corr = [
-        {
-            "League": "NBA",
-            "Game": "BOS/PHI",
-            "leg_a": "A|PTS|Over",
-            "leg_b": "B|REB|Over",
-            "rho": 0.4,
-        },
-        # Another league's game of the same label, with no context row of its own.
-        {
-            "League": "NHL",
-            "Game": "BOS/PHI",
-            "leg_a": "C|goals|Over",
-            "leg_b": "D|shots|Over",
-            "rho": 0.2,
-        },
-    ]
-    ctxs = ctxs_from_frame(ctx_df, corr)
-    key = ("NBA", "2026-06-13", "BOS/PHI")
-    assert set(ctxs) == {key, ("NHL", "", "BOS/PHI")}
-    assert ctxs[key].rho == {frozenset({"A|PTS|Over", "B|REB|Over"}): 0.4}
-    assert ctxs["NHL", "", "BOS/PHI"].rho == {frozenset({"C|goals|Over", "D|shots|Over"}): 0.2}
 
 
 def test_build_game_context_unquoted_game_reads_even_not_coinflip():

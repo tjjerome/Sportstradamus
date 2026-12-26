@@ -15,7 +15,7 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 
-from sportstradamus.leg_schema import build_leg, game_key, leg_label
+from sportstradamus.leg_schema import GameKey, build_leg, game_key, leg_label
 from sportstradamus.prediction import team_legs
 from sportstradamus.prediction.entry_pricing import entry_tiers, expected_entry
 from sportstradamus.prediction.joint import psd_or_none
@@ -27,7 +27,6 @@ from sportstradamus.prediction.mixed_entries import (
 )
 from sportstradamus.prediction.payouts import POWER_MAX_SIZE, UNDERDOG_FLEX_CAP
 from sportstradamus.prediction.stories.compose import thesis_variants
-from sportstradamus.prediction.stories.context import CtxKey, GameCtx, rho_by_game
 from sportstradamus.prediction.stories.legs import enrich_legs, offer_index
 from sportstradamus.prediction.team_legs import corr_key
 from sportstradamus.strategies.kelly import fractional_kelly_stake
@@ -41,9 +40,9 @@ _CROWN_EV: float = 0.10
 _CROWN_EV_MIN: float = -0.15
 _CROWN_KELLY: float = 0.03
 
-# (League, Game) -> frozenset of a leg pair's two ``corr_key`` keys -> that pair's ρ or
-# payout modifier.
-PairValues = Mapping[tuple[str, str], Mapping[frozenset, float]]
+# Game -> frozenset of a leg pair's two ``corr_key`` keys -> that pair's ρ or payout modifier.
+PairValues = Mapping[GameKey, Mapping[frozenset, float]]
+_PAIR_COLS = ["League", "Date", "Game", "leg_a", "leg_b"]
 
 # current_pair_modifiers sentinel: this value means the platform refuses the pair
 # outright, not just downweights it.
@@ -116,7 +115,7 @@ def _unpriced(legs, platform, push, fit, claim, mods):
 
 def score_slip(
     legs: Sequence[Mapping],
-    ctxs: Mapping[CtxKey, GameCtx],
+    pair_rho: PairValues,
     mods: Mapping[str, PairValues],
     *,
     platform: str,
@@ -128,19 +127,19 @@ def score_slip(
     """Price a user slip by reusing the parlay copula scorer.
 
     ``legs`` are canonical structured legs (``sportstradamus.leg_schema.LEG_FIELDS``);
-    ``ctxs`` is the per-game context map, whose ``rho`` the copula reads, and ``mods``
-    the per-platform pair modifiers ``modifier_map`` indexes. A slip holding a pair
+    ``pair_rho`` is each game's pair correlations (``rho_map``), which the copula reads,
+    and ``mods`` the per-platform pair modifiers ``modifier_map`` indexes. A slip holding a pair
     ``platform`` refuses scores zero. Explicit payout tiers include every modifier.
     """
     if any(map(team_legs.pair_market, legs)):
-        return _score_mixed(legs, ctxs, mods.get(platform, {}), platform, mixed_quote)
+        return _score_mixed(legs, pair_rho, mods.get(platform, {}), platform, mixed_quote)
     n = len(legs)
     claim, fit = _chances(legs, "win_prob"), _chances(legs, "fit_prob")
     push = np.array([float(leg.get("push_prob") or 0.0) for leg in legs])
     zero = _unpriced(legs, platform, push, fit, claim, mods)
     if zero.banned or not 2 <= n <= UNDERDOG_FLEX_CAP:
         return zero
-    sig = psd_or_none(_block_diagonal_sig(legs, ctxs))
+    sig = psd_or_none(_block_diagonal_sig(legs, pair_rho))
     modifier = float(np.prod([m for _, _, m in zero.pair_mods]))
     flex = zero.play_type == "Flex"
     tiers = (
@@ -174,7 +173,7 @@ def score_slip(
 
 def _score_mixed(
     legs: Sequence[Mapping],
-    ctxs: Mapping[CtxKey, GameCtx],
+    pair_rho: PairValues,
     mods: PairValues,
     platform: str,
     quote: MixedQuote | None,
@@ -198,7 +197,7 @@ def _score_mixed(
     game_leg = next(i for i, leg in enumerate(legs) if team_legs.is_line(leg))
     push = np.asarray([leg.get("push_prob") or 0.0 for leg in legs], dtype=float)
     win = fit * (1 - push)
-    sig = psd_or_none(_block_diagonal_sig(legs, ctxs))
+    sig = psd_or_none(_block_diagonal_sig(legs, pair_rho))
     joint = all_hit_probability(win, sig)
     score = replace(score, joint_p=joint, indep_p=float(win.prod()))
     estimated = quote is None
@@ -240,7 +239,7 @@ def banned_partners(
 
 
 def slip_correlation(
-    offers: pd.DataFrame, legs: Sequence[Mapping], ctxs: Mapping[CtxKey, GameCtx]
+    offers: pd.DataFrame, legs: Sequence[Mapping], pair_rho: PairValues
 ) -> pd.Series:
     """Each offer's strongest ρ with a slip leg, NaN where it pairs with none.
 
@@ -249,39 +248,44 @@ def slip_correlation(
     pairs carry no ρ. A slip leg, or an offer one subject with one, never joins the entry and
     reads NaN.
     """
-    rho = rho_by_game(ctxs)
     out = pd.Series(np.nan, index=offers.index)
     same_game = offers.loc[offers["Game"].isin({leg["game"] for leg in legs})]
     for idx, row in same_game.iterrows():
         offer = build_leg(row)
         if any(team_legs.same_subject(offer, leg) for leg in legs):
             continue
-        values = [value for leg in legs for _, _, value in _same_game_pairs([leg, offer], rho)]
+        values = [value for leg in legs for _, _, value in _same_game_pairs([leg, offer], pair_rho)]
         if values:
             out[idx] = max(values)
     return out
 
 
-def modifier_map(mods: pd.DataFrame) -> dict[str, dict[tuple[str, str], dict[frozenset, float]]]:
-    """Index a ``current_pair_modifiers`` frame as ``Platform`` → ``(League, Game)`` → pair →
-    modifier.
+def rho_map(corr: pd.DataFrame) -> dict[GameKey, dict[frozenset, float]]:
+    """Index a ``current_game_corr`` frame as game → pair → ρ, the lookup the copula reads.
+
+    Built once per snapshot. An absent snapshot reads as a frame with no columns and maps
+    no game.
+    """
+    return _pair_map(corr.reindex(columns=[*_PAIR_COLS, "rho"]), "rho")
+
+
+def modifier_map(mods: pd.DataFrame) -> dict[str, dict[GameKey, dict[frozenset, float]]]:
+    """Index a ``current_pair_modifiers`` frame as ``Platform`` → game → pair → modifier.
 
     The lookup ``score_slip`` and ``banned_partners`` read. Built once per snapshot, so a
     price never walks the slate's hundred thousand pairs.
     """
-    out: dict[str, dict[tuple[str, str], dict[frozenset, float]]] = {}
-    for platform, league, game, leg_a, leg_b, modifier in zip(
-        mods["Platform"],
-        mods["League"],
-        mods["Game"],
-        mods["leg_a"],
-        mods["leg_b"],
-        mods["modifier"].tolist(),
-        strict=True,
-    ):
-        by_game = out.setdefault(platform, {})
-        by_game.setdefault((league, game), {})[frozenset((leg_a, leg_b))] = modifier
-    return out
+    return {platform: _pair_map(rows, "modifier") for platform, rows in mods.groupby("Platform")}
+
+
+def _pair_map(pairs: pd.DataFrame, value: str) -> dict[GameKey, dict[frozenset, float]]:
+    out: dict[GameKey, dict[frozenset, float]] = defaultdict(dict)
+    # Column lists, not to_dict("records"): a slate's slices run to hundreds of thousands
+    # of rows, and a dict per row was most of a second.
+    columns = (pairs[col].tolist() for col in [*_PAIR_COLS, value])
+    for league, date, game, leg_a, leg_b, number in zip(*columns, strict=True):
+        out[league, date, game][frozenset((leg_a, leg_b))] = number
+    return dict(out)
 
 
 def astrolabe_payload(score: SlipScore) -> dict:
@@ -345,11 +349,10 @@ def payout_check(
     return lines
 
 
-def _block_diagonal_sig(legs: Sequence[Mapping], ctxs: Mapping[CtxKey, GameCtx]) -> np.ndarray:
-    """Correlation matrix: within-game ρ off each game's context, cross-game pairs ρ=0."""
+def _block_diagonal_sig(legs: Sequence[Mapping], pair_rho: PairValues) -> np.ndarray:
+    """Correlation matrix: within-game ρ off each game's pairs, cross-game pairs ρ=0."""
     sig = np.eye(len(legs))
-    rho = rho_by_game(ctxs)
-    for i, j, value in _same_game_pairs(legs, rho):
+    for i, j, value in _same_game_pairs(legs, pair_rho):
         sig[i, j] = sig[j, i] = value
     return sig
 

@@ -41,9 +41,9 @@ from sportstradamus.dashboard.data import (
     load_current_offers,
     load_current_parlays,
     load_current_sim_games,
-    load_game_ctxs,
     load_game_forecasts,
     load_pair_modifiers,
+    load_pair_rho,
     load_slate_shapes,
     load_user_slips,
     sport_filtered,
@@ -353,7 +353,7 @@ offers = sport_filtered(load_current_offers()).reset_index(drop=True)
 forecasts = sport_filtered(load_game_forecasts())
 mods = load_pair_modifiers()
 game_context = load_current_game_context()
-ctxs = load_game_ctxs()
+pair_rho = load_pair_rho()
 stories = sport_filtered(load_current_game_stories())
 parlays = load_current_parlays()
 
@@ -420,7 +420,7 @@ if focus_game:
         offers = unlocked(offers, load_user_slips(), st.session_state[_EDIT_ID])
 render_constellation_builder(
     offers,
-    ctxs,
+    pair_rho,
     mods,
     focus_game=focus_game,
     shape=shapes[focus_game].template if focus_game in shapes else None,

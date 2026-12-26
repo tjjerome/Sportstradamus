@@ -67,7 +67,6 @@ from sportstradamus.dashboard.slip_engine import (
 )
 from sportstradamus.dashboard.viewport import is_mobile
 from sportstradamus.leg_schema import leg_label
-from sportstradamus.prediction.stories.context import rho_by_game
 from sportstradamus.prediction.stories.legs import validate_parlay_legs
 from sportstradamus.prediction.team_legs import corr_key
 from sportstradamus.strategies.kelly import NO_EVIDENCE_SHRINKAGE
@@ -120,7 +119,7 @@ def _active_lenses(
 
 def render_constellation_builder(
     offers: pd.DataFrame,
-    ctxs: Mapping,
+    pair_rho: Mapping,
     mods: Mapping,
     *,
     focus_game: str,
@@ -153,7 +152,7 @@ def render_constellation_builder(
     legs = st.session_state[_LEGS]
     platform = st.session_state[_PLATFORM]
     pool = offers.loc[(offers["Game"] == focus_game) & (offers["Platform"] == platform)]
-    league = next(iter(pool["League"]), "")
+    focus = next(iter(zip(pool["League"], pool["Date"].astype(str).str[:10], strict=True)), ())
     # Every focus-game leg goes to the map: the figure promotes anything outside its
     # default star cut — a leg the fit did not price included — so a slip leg is always lit
     # somewhere on the map rather than vanishing from it on add.
@@ -164,7 +163,7 @@ def render_constellation_builder(
     _render_constellation(
         offers,
         focus_legs,
-        rho=rho_by_game(ctxs).get((league, focus_game), {}),
+        rho=pair_rho.get((*focus, focus_game), {}),
         pool=pool,
         key_prefix=key_prefix,
         deep_pool=deep_pool,
@@ -187,7 +186,7 @@ def render_constellation_builder(
             notes.markdown(f"#### {headline}")
         _render_price(
             legs,
-            ctxs,
+            pair_rho,
             mods,
             platform=platform,
             valid=valid,
@@ -218,7 +217,7 @@ def _render_leg_panel(
 
 
 def render_simple_builder(
-    offers: pd.DataFrame, ctxs: Mapping, mods: Mapping, *, key_prefix: str = "sb"
+    offers: pd.DataFrame, pair_rho: Mapping, mods: Mapping, *, key_prefix: str = "sb"
 ) -> None:
     """Any-game grade-only editor (no thesis); legs come from a Board selection."""
     legs = st.session_state[_LEGS]
@@ -231,12 +230,12 @@ def render_simple_builder(
     valid, reason = validate_parlay_legs(legs, platform=platform)
     if not valid:
         st.warning(reason)
-    _render_price(legs, ctxs, mods, platform=platform, valid=valid, key_prefix=key_prefix)
+    _render_price(legs, pair_rho, mods, platform=platform, valid=valid, key_prefix=key_prefix)
 
 
 def _render_price(
     legs: list[dict],
-    ctxs: Mapping,
+    pair_rho: Mapping,
     mods: Mapping,
     *,
     platform: str,
@@ -255,7 +254,7 @@ def _render_price(
         render_entry_quote(legs, platform, key=key_prefix)
     score = score_slip(
         legs,
-        ctxs,
+        pair_rho,
         mods,
         platform=platform,
         bankroll=Decimal(str(st.session_state[_BANKROLL])),

@@ -44,7 +44,7 @@ from sportstradamus.dashboard.components.constellation_shapes import (
     tuning,
 )
 from sportstradamus.dashboard.components.constellation_spacing import default_stars
-from sportstradamus.leg_schema import is_priced, leg_field
+from sportstradamus.leg_schema import GameKey, is_priced, leg_field
 from sportstradamus.prediction.team_legs import corr_key, is_line
 
 # |ρ| floor for two legs to count as tied — the story-menu edge floor.
@@ -115,17 +115,6 @@ def game_universe(
 def teams_of(game: str) -> list[str]:
     """The matchup's two team codes, sorted — the two anchored sides."""
     return sorted(set(game.split("/"))) if game else []
-
-
-def rho_map(corr: pd.DataFrame | None, league: str, game: str) -> dict[frozenset, float]:
-    """Map ``frozenset(leg_a, leg_b) -> rho`` for one game's ``current_game_corr`` slice."""
-    if corr is None or corr.empty:
-        return {}
-    slice_df = corr.loc[(corr["League"] == league) & (corr["Game"] == game)]
-    return {
-        frozenset((row.leg_a, row.leg_b)): float(row.rho)
-        for row in slice_df.itertuples(index=False)
-    }
 
 
 def game_edges(
@@ -239,7 +228,7 @@ class GameShape(NamedTuple):
 
 
 def slate_shapes(
-    offers: pd.DataFrame, corr: pd.DataFrame | None, date: str
+    offers: pd.DataFrame, pair_rho: Mapping[GameKey, Mapping[frozenset, float]], date: str
 ) -> dict[str, GameShape]:
     """Deal every game on the night its own constellation, across every league at once.
 
@@ -261,7 +250,7 @@ def slate_shapes(
         keys = default_stars(universe, teams_of(str(game)))
         node_team = {key: leg_field(universe[key], "team") for key in keys}
         league = str(group["League"].iloc[0])
-        rho = rho_map(corr, league, str(game))
+        rho = pair_rho.get((league, date, str(game)), {})
         edges = [(a, b, abs(r)) for a, b, r in game_edges(keys, rho, MIN_EDGE_RHO)]
         clusters, super_team, collapsed = supernodes(keys, node_team, edges)
         topo, readings = topology_class(sorted(clusters), super_team, collapsed, cfg)

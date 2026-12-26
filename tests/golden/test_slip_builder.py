@@ -270,6 +270,7 @@ def _leg(player: str, fit_prob: float | None) -> dict:
         "bet": "Over",
         "line": 25.5,
         "league": "NBA",
+        "date": "2026-07-16",
         "game": "NYK/BOS",
         "fit_prob": fit_prob,
     }
@@ -444,7 +445,7 @@ def test_refused_pair_blocks_the_lock(monkeypatch, tmp_path):
     legs = [_dk_leg("Jalen Brunson", "PTS", "NYK"), _dk_leg("Jayson Tatum", "PTS", "BOS")]
     mods = tmp_path / "current_pair_modifiers.parquet"
     pd.DataFrame(
-        [["Underdog", "NBA", "NYK/BOS", *sorted(corr_key(leg) for leg in legs), 0.0]],
+        [["Underdog", "NBA", "2026-07-16", "NYK/BOS", *sorted(corr_key(leg) for leg in legs), 0.0]],
         columns=PAIR_MODIFIER_COLS,
     ).to_parquet(mods)
     monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_PAIR_MODIFIERS_PATH", mods)
@@ -510,7 +511,16 @@ def _sm_leg(player: str, market: str, team: str) -> dict:
 def _refused(*legs: dict) -> dict:
     return modifier_map(
         pd.DataFrame(
-            [["Underdog", "NBA", "NYK/BOS", *sorted(corr_key(leg) for leg in legs), 0.0]],
+            [
+                [
+                    "Underdog",
+                    "NBA",
+                    "2026-07-16",
+                    "NYK/BOS",
+                    *sorted(corr_key(leg) for leg in legs),
+                    0.0,
+                ]
+            ],
             columns=PAIR_MODIFIER_COLS,
         )
     )

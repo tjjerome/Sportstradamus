@@ -510,6 +510,7 @@ def _row(platform, league, game, leg_a, leg_b, rho, modifier):
     return {
         "Platform": platform,
         "League": league,
+        "Date": "2026-06-12",
         "Game": game,
         "leg_a": leg_a,
         "leg_b": leg_b,
@@ -527,22 +528,27 @@ def redirected_paths(tmp_path, monkeypatch):
     return corr_path, mod_path
 
 
-def test_rho_file_has_five_cols_and_dedups_across_platforms_and_lines(redirected_paths):
-    """Same pair, two platforms x two alt lines -> one rho row (line-independent)."""
+def test_rho_file_dedups_across_platforms_and_lines_and_keeps_each_date(redirected_paths):
+    """Same pair, two platforms x two alt lines -> one rho row (line-independent); the same
+    matchup a day later is another game and keeps its own row."""
     corr_path, _ = redirected_paths
     rows = [
         _row("Underdog", "WNBA", "LVA/NYL", "A|PTS|Over", "B|PTS|Over", 0.3, 0.83),
         _row("Underdog", "WNBA", "LVA/NYL", "A|PTS|Over", "B|PTS|Over", 0.3, 0.83),
         _row("Sleeper", "WNBA", "LVA/NYL", "A|PTS|Over", "B|PTS|Over", 0.3, 0.0),
         _row("Sleeper", "WNBA", "LVA/NYL", "A|PTS|Over", "B|PTS|Over", 0.3, 0.0),
+        _row("Sleeper", "WNBA", "LVA/NYL", "A|PTS|Over", "B|PTS|Over", 0.1, 0.0)
+        | {"Date": "2026-06-13"},
     ]
 
     persist.write_current_game_corr(rows)
 
     corr_df = pd.read_parquet(corr_path)
-    assert list(corr_df.columns) == ["League", "Game", "leg_a", "leg_b", "rho"]
-    assert len(corr_df) == 1
-    assert corr_df.iloc[0]["rho"] == pytest.approx(0.3)
+    assert list(corr_df.columns) == ["League", "Date", "Game", "leg_a", "leg_b", "rho"]
+    assert dict(zip(corr_df["Date"], corr_df["rho"], strict=True)) == {
+        "2026-06-12": pytest.approx(0.3),
+        "2026-06-13": pytest.approx(0.1),
+    }
 
 
 def test_modifier_file_drops_neutral_rows_and_keeps_both_platforms(redirected_paths):

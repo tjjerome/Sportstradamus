@@ -4,8 +4,7 @@
 ``(League, Game, Date)`` — what a game's context strip reads that a single offer row
 can't carry. It is pure (no I/O, no archive) and runs over the post-scoring
 ``snapshot_offers`` at prophecize time; the row set is persisted to
-``current_game_context.parquet``. :class:`GameCtx` carries a game's pair correlations
-to the slip pricing.
+``current_game_context.parquet``.
 
 ``classify_shape`` names the game script from a *league-relative* total ratio
 plus the win-probability margin. It replaces v1's per-league ``_TOTAL_BANDS``,
@@ -19,9 +18,7 @@ classifier serve every league.
 from __future__ import annotations
 
 import math
-from collections import defaultdict
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import pandas as pd
 
@@ -56,10 +53,6 @@ _ML_LOPSIDED_MARGIN: float = 0.18
 _BASELINE_MIN_GAMES: int = 4
 
 
-# What names one game: its league, date and ``Game`` label.
-CtxKey = tuple[str, str, str]
-
-
 @dataclass(frozen=True)
 class Leg:
     """One player leg as a headline reads it (no DataFrame access).
@@ -77,66 +70,6 @@ class Leg:
     date: str = ""
     team: str | None = None
     fit_prob: float | None = None
-
-
-@dataclass(frozen=True)
-class GameCtx:
-    """One game and its pair correlations, rebuilt from the snapshot parquets.
-
-    ``rho`` maps a leg pair (``frozenset`` of two ``"Player|Market|Bet"`` keys)
-    to its correlation in this one game.
-    """
-
-    league: str
-    game: str
-    date: str = ""
-    rho: Mapping[frozenset, float] = field(default_factory=dict)
-
-
-def ctxs_from_frame(context: pd.DataFrame, corr=None) -> dict[CtxKey, GameCtx]:
-    """Map ``(league, date, game)`` → :class:`GameCtx` from the context frame + corr slices.
-
-    A ``Game`` label alone names no game: team codes repeat across leagues (an NBA and an
-    NHL ``TOR/WAS`` share a slate) and a matchup repeats across dates. The correlation
-    slices (``current_game_corr`` rows) carry a league and no date, so every date of a
-    league's matchup shares its ``rho``; a game present only in the corr slice still gets
-    a minimal context, keyed ``(league, "", game)``.
-    """
-    rho = _rho_by_game(corr)
-    out: dict[CtxKey, GameCtx] = {}
-    if context is not None and not context.empty:
-        games = zip(context["League"], context["Date"].astype(str), context["Game"], strict=True)
-        for league, date, game in games:
-            out[league, date, game] = GameCtx(league, game, date, rho.get((league, game), {}))
-    with_context = {(league, game) for league, _, game in out}
-    for league, game in rho.keys() - with_context:
-        out[league, "", game] = GameCtx(league=league, game=game, rho=rho[league, game])
-    return out
-
-
-def rho_by_game(
-    ctxs: Mapping[CtxKey, GameCtx],
-) -> dict[tuple[str, str], Mapping[frozenset, float]]:
-    """Each ``(league, game)``'s pair correlations, as the slip pricing keys a leg's game."""
-    return {(ctx.league, ctx.game): ctx.rho for ctx in ctxs.values()}
-
-
-def _rho_by_game(corr) -> dict[tuple[str, str], dict[frozenset, float]]:
-    out: dict[tuple[str, str], dict] = defaultdict(dict)
-    if corr is None:
-        return out
-    cols = ["League", "Game", "leg_a", "leg_b", "rho"]
-    if isinstance(corr, pd.DataFrame):
-        # Column lists, not to_dict("records"): a slate's slices run to hundreds of thousands
-        # of rows, and a dict per row was most of a second. An absent snapshot reads as a
-        # frame with no columns; reindexed, it has no rows.
-        frame = corr.reindex(columns=cols)
-        rows = zip(*(frame[col].tolist() for col in cols), strict=True)
-    else:
-        rows = ([r[col] for col in cols] for r in corr)
-    for league, game, leg_a, leg_b, rho in rows:
-        out[league, game][frozenset({leg_a, leg_b})] = rho
-    return out
 
 
 def classify_shape(total_ratio: float | None, ml_margin: float | None) -> str:

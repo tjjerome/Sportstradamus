@@ -38,10 +38,8 @@ def capture_board(
     frame["Kickoff"] = clv.known_commence_times(frame)
     day = published.tz_localize("UTC").tz_convert(BOARD_ZONE).date().isoformat()
     path = ENTRY_BOARDS_DIR / day / published.strftime(BOARD_STAMP)
-    corr = pd.DataFrame(
-        pairs, columns=["Platform", "League", "Game", "leg_a", "leg_b", "rho", "modifier"]
-    )
-    corr = corr.drop_duplicates(["Platform", "League", "Game", "leg_a", "leg_b"])
+    pair = ["Platform", "League", "Date", "Game", "leg_a", "leg_b"]
+    corr = pd.DataFrame(pairs, columns=[*pair, "rho", "modifier"]).drop_duplicates(pair)
     _atomic_write_parquet(corr, path / "pairs.parquet", compression="zstd")
     _atomic_write_parquet(simulation.legs(scored), path / "sim_legs.parquet", compression="zstd")
     _atomic_write_parquet(simulation.games(scored), path / "sim_games.parquet", compression="zstd")
@@ -60,7 +58,12 @@ def read_board(
     frame = pd.read_parquet(path)
     cutoff = frame["Published At"].iloc[0] if now is None else now
     active = frame.Date.astype(str).str[:10].eq(day) & (frame.Kickoff >= cutoff + BET_MARGIN)
-    return frame[active], pd.read_parquet(path.with_name("pairs.parquet"))
+    pairs = pd.read_parquet(path.with_name("pairs.parquet"))
+    # A board captured before 2026-12-27 kept one undated row a matchup and pair, read
+    # here as ``day``'s.
+    if "Date" not in pairs:
+        pairs["Date"] = day
+    return frame[active], pairs
 
 
 def retained_players(history: pd.DataFrame) -> pd.DataFrame:

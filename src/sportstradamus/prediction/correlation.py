@@ -393,10 +393,7 @@ def _game_frames(league_df):
     """Yield ``(game_df, team, opp, date)`` for each game of a league's slate.
 
     One frame per game date: a team with offers on two dates (an MLB series, an
-    NBA back-to-back) plays two games, and their legs do not parlay together. The
-    earliest date comes first, because the stored correlation slice and
-    pair-modifier file keep the first of two rows for one game and leg pair, and
-    both games of a series carry the same ``Game`` key.
+    NBA back-to-back) plays two games, and their legs do not parlay together.
     """
     # groupby sorts its keys, and an ISO date string sorts by date.
     for date, date_df in league_df.groupby("Date"):
@@ -506,7 +503,7 @@ def _annotate_correlation_columns(df, game_df, pool, g, market_map):
         df.loc[mask, "Corr Opp"] = pd.Series([other_partners] * mask.sum(), index=df.index[mask])
 
 
-def _collect_game_corr(game_df, C, M, platform, league, game_label, market_map):
+def _collect_game_corr(game_df, C, M, platform, league, date, game_label, market_map):
     """Per-game upper-triangle correlation + pair-modifier slice for the dashboard.
 
     Emits one row per distinct leg pair, keyed by ``Player|Market|Bet`` with the
@@ -537,6 +534,7 @@ def _collect_game_corr(game_df, C, M, platform, league, game_label, market_map):
             {
                 "Platform": platform,
                 "League": league,
+                "Date": str(date)[:10],
                 "Game": game_label,
                 "leg_a": leg_a,
                 "leg_b": leg_b,
@@ -645,7 +643,7 @@ def _process_league_games(
 
         if corr_sink is not None:
             corr_sink.extend(
-                _collect_game_corr(game_df, g.C, g.M, platform, league, game, market_map)
+                _collect_game_corr(game_df, g.C, g.M, platform, league, date, game, market_map)
             )
 
         info = {"Game": game, "Date": date, "League": league, "Platform": platform}

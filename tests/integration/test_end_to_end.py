@@ -555,6 +555,7 @@ def _synthetic_corr(book: str) -> list[dict]:
     return [
         {
             "League": "WNBA",
+            "Date": "2026-06-12",
             "Game": "LVA/NYL",
             "leg_a": f"{book} Leg A|PTS|Over",
             "leg_b": f"{book} Leg B|PTS|Over",

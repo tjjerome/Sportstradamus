@@ -28,8 +28,8 @@ from sportstradamus.dashboard.components.slip_state import add_to_simple_slip
 from sportstradamus.dashboard.components.spark_svg import trend_svg
 from sportstradamus.dashboard.data import (
     GAMELOG_SCHEMA,
-    load_game_ctxs,
     load_pair_modifiers,
+    load_pair_rho,
     load_stat_tooltips,
 )
 from sportstradamus.dashboard.legs import find_offer_idx, offer_subject
@@ -192,7 +192,7 @@ def _ranked_partners(
     items: list[dict],
     filtered: pd.DataFrame,
     focus_leg: dict,
-    ctxs: dict,
+    pair_rho: dict,
     mods: dict,
     platform: str | None,
 ) -> list[tuple[dict, int, SlipScore | None]]:
@@ -219,7 +219,7 @@ def _ranked_partners(
             continue
         pair = score_slip(
             [focus_leg, build_leg(partner)],
-            ctxs,
+            pair_rho,
             mods,
             platform=platform or "",
             bankroll=Decimal("0"),
@@ -347,10 +347,10 @@ def render_corr_tab(row: pd.Series, filtered: pd.DataFrame) -> None:
     opp_items = [] if raw_opp is None else list(raw_opp)
     platform = row.get("Platform")
     focus_leg = build_leg(row)
-    ctxs = load_game_ctxs()
+    pair_rho = load_pair_rho()
     mods = load_pair_modifiers()
-    same = _ranked_partners(same_items, filtered, focus_leg, ctxs, mods, platform)
-    opp = _ranked_partners(opp_items, filtered, focus_leg, ctxs, mods, platform)
+    same = _ranked_partners(same_items, filtered, focus_leg, pair_rho, mods, platform)
+    opp = _ranked_partners(opp_items, filtered, focus_leg, pair_rho, mods, platform)
     league = str(row.get("League", ""))
     _render_corr_cards(same, team_mark(league, str(row["Team"])), filtered, "corr_same")
     _render_corr_cards(opp, team_mark(league, str(row["Opponent"])), filtered, "corr_opp")

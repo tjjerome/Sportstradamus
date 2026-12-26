@@ -51,7 +51,7 @@ CURRENT_GAME_CORR_PATH = _RUNTIME_DIR / "current_game_corr.parquet"
 # dropped), keyed Player|Market|Bet like the corr slice so the dashboard joins
 # without positions.
 CURRENT_PAIR_MODIFIERS_PATH = _RUNTIME_DIR / "current_pair_modifiers.parquet"
-PAIR_MODIFIER_COLS = ["Platform", "League", "Game", "leg_a", "leg_b", "modifier"]
+PAIR_MODIFIER_COLS = ["Platform", "League", "Date", "Game", "leg_a", "leg_b", "modifier"]
 CURRENT_GAME_CONTEXT_PATH = _RUNTIME_DIR / "current_game_context.parquet"
 CURRENT_GAME_STORIES_PATH = _RUNTIME_DIR / "current_game_stories.parquet"
 # Per-offer deep-dive detail prerender (comps-vs-opponent, volume trend, SHAP "other

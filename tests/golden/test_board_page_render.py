@@ -271,6 +271,7 @@ def test_rows_that_pair_with_the_slip_glow_and_the_toggle_keeps_only_them(monkey
     pd.DataFrame(
         {
             "League": "NBA",
+            "Date": _TODAY,
             "Game": "NYK/SAS",
             "leg_a": "A. Pick|PTS|Over",
             "leg_b": ["E. Passed|PTS|Over", "B. Pick|PTS|Over", "Z. Spur|PTS|Over"],

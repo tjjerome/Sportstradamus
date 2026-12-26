@@ -19,7 +19,7 @@ from sportstradamus.dashboard.components import constellation_shapes
 from sportstradamus.dashboard.components.constellation_slate import GameShape, slate_shapes
 from sportstradamus.dashboard.components.hero import section
 from sportstradamus.dashboard.components.lab_filters import FILTER_AXES
-from sportstradamus.dashboard.slip_engine import modifier_map
+from sportstradamus.dashboard.slip_engine import modifier_map, rho_map
 from sportstradamus.helpers.io import (
     CALIBRATION_SUMMARY_PATH,
     CURRENT_GAME_CONTEXT_PATH,
@@ -60,7 +60,6 @@ from sportstradamus.helpers.io import (
     read_user_slips,
 )
 from sportstradamus.history_schema import DECISION_COLS, PREDICTION_KEY, PREDICTION_LEVEL_COLS
-from sportstradamus.prediction.stories.context import ctxs_from_frame
 from sportstradamus.realized import last_scored_lines, settled_offers
 
 # Column names that differ across league gamelog parquets.
@@ -322,9 +321,9 @@ def _load_current_game_corr_cached(path: Path, mtime: float) -> pd.DataFrame:
 def load_current_game_corr() -> pd.DataFrame:
     """Per-game leg-pair correlation slices from the latest ``prophecize`` snapshot.
 
-    Columns ``League, Game, leg_a, leg_b, rho`` with leg key ``Player|Market|Bet``;
-    joins ``current_offers`` on the canonical ``Game`` key. Feeds the game contexts'
-    rho (:func:`load_game_ctxs`) and the night's shape deal (:func:`load_slate_shapes`).
+    Columns ``League, Date, Game, leg_a, leg_b, rho`` with leg key ``Player|Market|Bet``;
+    joins ``current_offers`` on the league, date and canonical ``Game`` key. Indexed by
+    :func:`load_pair_rho`.
     """
     return _load_current_game_corr_cached(CURRENT_GAME_CORR_PATH, _mtime(CURRENT_GAME_CORR_PATH))
 
@@ -339,7 +338,7 @@ def _load_pair_modifiers_cached(path: Path, mtime: float) -> dict:
 def load_pair_modifiers() -> dict:
     """Per-platform same-game leg-pair payout modifiers from the latest ``prophecize`` snapshot.
 
-    Indexed ``Platform`` → ``Game`` → the pair's two ``Player|Market|Bet`` keys → modifier
+    Indexed ``Platform`` → game → the pair's two ``Player|Market|Bet`` keys → modifier
     (``slip_engine.modifier_map``). Only pairs whose modifier isn't 1.0 are on record, and
     0.0 means the app refuses the pair; a missing snapshot (before the first run that
     writes it) reads as no pairs.
@@ -474,30 +473,22 @@ def load_current_game_context() -> pd.DataFrame:
     )
 
 
-# cache_resource, not cache_data: every context carries its game's whole rho dict, and
-# cache_data unpickled a fresh copy of all of them on every call, most of a second per
-# rerun. GameCtx is frozen and nothing writes to its rho.
+# cache_resource, not cache_data: the map holds every game's whole rho dict, and
+# cache_data unpickled a fresh copy of it on every call, most of a second per rerun.
+# Nothing writes to it.
 @st.cache_resource(max_entries=_SNAPSHOT_ENTRIES, show_spinner=False)
-def _load_game_ctxs_cached(
-    ctx_path: Path, ctx_mtime: float, corr_path: Path, corr_mtime: float
-) -> dict:
-    return ctxs_from_frame(load_current_game_context(), load_current_game_corr())
+def _load_pair_rho_cached(path: Path, mtime: float) -> dict:
+    return rho_map(load_current_game_corr())
 
 
-def load_game_ctxs() -> dict:
-    """Per-game :class:`GameCtx` map, built once per snapshot and shared across reruns.
+def load_pair_rho() -> dict:
+    """Each game's pair correlations, built once per snapshot and shared across reruns.
 
-    ``ctxs_from_frame`` walks the whole ``current_game_corr`` slice (tens of thousands of
-    rows) to attach each game's rho, the pair lookup the slip scorer and the star map's
-    edges read. Cache-keyed on both source files so a fresh
-    ``prophecize`` snapshot still refreshes it.
+    Indexed game → the pair's two ``Player|Market|Bet`` keys → ρ
+    (``slip_engine.rho_map``): the pair lookup the slip scorer, the star map's edges and
+    the night's shape deal read.
     """
-    return _load_game_ctxs_cached(
-        CURRENT_GAME_CONTEXT_PATH,
-        _mtime(CURRENT_GAME_CONTEXT_PATH),
-        CURRENT_GAME_CORR_PATH,
-        _mtime(CURRENT_GAME_CORR_PATH),
-    )
+    return _load_pair_rho_cached(CURRENT_GAME_CORR_PATH, _mtime(CURRENT_GAME_CORR_PATH))
 
 
 @st.cache_data(max_entries=_SLATE_DATE_ENTRIES, show_spinner=False)
@@ -510,9 +501,7 @@ def _load_slate_shapes_cached(
     date: str,
 ) -> dict[str, GameShape]:
     slate = load_current_offers()
-    return slate_shapes(
-        slate.loc[slate["Date"].astype(str) == date], load_current_game_corr(), date
-    )
+    return slate_shapes(slate.loc[slate["Date"].astype(str) == date], load_pair_rho(), date)
 
 
 def load_slate_shapes(date: str) -> dict[str, GameShape]:

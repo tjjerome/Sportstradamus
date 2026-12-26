@@ -271,8 +271,8 @@ Owned by the pipeline (canonical detail in code; this table is the UI's reading 
 |---|---|---|
 | `current_offers.parquet` + `Kelly`, `Why`, `Game` | columns | Board, Games, deep dive, shelf |
 | `current_parlays.parquet` + `Thesis` | column | Tonight, Games |
-| `data/runtime/current_game_corr.parquet` (League, Game, leg_a, leg_b, rho; leg key `Player\|Market\|Bet`) | new file | shelf math, constellation |
-| `data/runtime/current_pair_modifiers.parquet` (Platform, League, Game, leg_a, leg_b, modifier; only pairs ≠ 1.0, 0.0 = refused) | new file | slip pricing + pair note, constellation × |
+| `data/runtime/current_game_corr.parquet` (League, Date, Game, leg_a, leg_b, rho; leg key `Player\|Market\|Bet`) | new file | shelf math, constellation |
+| `data/runtime/current_pair_modifiers.parquet` (Platform, League, Date, Game, leg_a, leg_b, modifier; only pairs ≠ 1.0, 0.0 = refused) | new file | slip pricing + pair note, constellation × |
 | `data/runtime/current_game_context.parquet` + `current_game_stories.parquet` | new files | Games story menu, Tonight cards |
 | `data/runtime/current_offer_details.parquet` (comps, volume, other stats) | new file | deep dive |
 | `data/runtime/user_slips.parquet` | new file | shelf save, Receipts |

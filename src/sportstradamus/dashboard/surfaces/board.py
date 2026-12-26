@@ -23,8 +23,8 @@ from sportstradamus.dashboard.data import (
     load_current_line_movement,
     load_current_meta,
     load_current_offers,
-    load_game_ctxs,
     load_pair_modifiers,
+    load_pair_rho,
     load_user_slips,
     sport_filtered,
 )
@@ -196,7 +196,7 @@ with filter_host:
         vals = pd.to_numeric(filtered[col], errors="coerce")
         filtered = filtered.loc[vals.between(sel[0], sel[1]) | vals.isna()]
 
-filtered = filtered.assign(**{"Slip Corr": slip_correlation(filtered, legs, load_game_ctxs())})
+filtered = filtered.assign(**{"Slip Corr": slip_correlation(filtered, legs, load_pair_rho())})
 if corr_only and legs:
     filtered = filtered.loc[filtered["Slip Corr"] >= MIN_EDGE_RHO]
 
@@ -339,7 +339,7 @@ if not mobile:
             if st.button(f"Add {leg_text} to slip", key="board_add_slip", disabled=other_platform):
                 add_to_simple_slip(full.to_dict())
                 st.rerun()
-render_simple_builder(filtered, load_game_ctxs(), load_pair_modifiers())
+render_simple_builder(filtered, load_pair_rho(), load_pair_modifiers())
 
 with st.popover(":material/data_object:", help="Snapshot info"):
     st.json(meta)

@@ -42,13 +42,12 @@ from sportstradamus.dashboard.components.deep_dive_tabs import (
     _ranked_partners,
 )
 from sportstradamus.dashboard.legs import find_offer_idx
-from sportstradamus.dashboard.slip_engine import score_slip
+from sportstradamus.dashboard.slip_engine import rho_map, score_slip
 from sportstradamus.dashboard.theme import DIVERGING_COLORS, GRAY, GREEN, RED
 from sportstradamus.helpers import stat_map
 from sportstradamus.helpers.io import LINE_MOVEMENT_COLS, SIM_LEG_KEYS
 from sportstradamus.leg_schema import build_leg, leg_label
 from sportstradamus.prediction.correlation import _corr_partners
-from sportstradamus.prediction.stories.context import ctxs_from_frame
 from tests.golden.sim_game_rows import sim_games
 
 _SIM_SCAR = '<div class="celestial-kicker">◈ Game simulation — coming</div>'
@@ -641,7 +640,7 @@ def test_render_draws_both_lines_moves_then_chart_at_the_rows_line(monkeypatch):
 
 def _corr_fixture() -> tuple[pd.DataFrame, dict, dict]:
     """A focus offer (idx 10) + two candidates (11, 12) on a non-0-based index, plus the
-    per-game contexts carrying their positive rho — the shape ``_ranked_partners``
+    pair map carrying their positive rho — the shape ``_ranked_partners``
     resolves against. The fit and the claim rank the two pairs in opposite orders."""
     filtered = pd.DataFrame(
         {
@@ -667,13 +666,14 @@ def _corr_fixture() -> tuple[pd.DataFrame, dict, dict]:
     corr = pd.DataFrame(
         {
             "League": "WNBA",
+            "Date": "2026-07-05",
             "Game": ["LVA/IND", "LVA/IND"],
             "leg_a": ["A. Wilson|PTS|Over", "A. Wilson|PTS|Over"],
             "leg_b": ["J. Young|3PM|Over", "A. Boston|PTS|Over"],
             "rho": [0.4, 0.3],
         }
     )
-    return filtered, focus_leg, ctxs_from_frame(None, corr)
+    return filtered, focus_leg, rho_map(corr)
 
 
 _NO_MODS: dict = {}
@@ -689,8 +689,10 @@ _YOUNG, _BOSTON = _item("J. Young", "3PM", 2.5), _item("A. Boston", "PTS", 18.5)
 def test_ranked_partners_list_every_priced_pair_best_ev_first():
     """Both pairs price under 1 and still show, by the fitted EV: the claim would put
     J. Young first."""
-    filtered, focus_leg, ctxs = _corr_fixture()
-    ranked = _ranked_partners([_YOUNG, _BOSTON], filtered, focus_leg, ctxs, _NO_MODS, "Underdog")
+    filtered, focus_leg, pair_rho = _corr_fixture()
+    ranked = _ranked_partners(
+        [_YOUNG, _BOSTON], filtered, focus_leg, pair_rho, _NO_MODS, "Underdog"
+    )
 
     assert [(item["player"], idx) for item, idx, _pair in ranked] == [
         ("A. Boston", 12),
@@ -699,7 +701,7 @@ def test_ranked_partners_list_every_priced_pair_best_ev_first():
     pairs = [
         score_slip(
             [focus_leg, build_leg(filtered.loc[idx])],
-            ctxs,
+            pair_rho,
             _NO_MODS,
             platform="Underdog",
             bankroll=Decimal("0"),
@@ -717,7 +719,7 @@ def test_ranked_partners_list_every_priced_pair_best_ev_first():
 def test_line_partners_follow_the_priced_pairs_by_lift():
     """A team line enters no two-leg entry, so it has no pair price; it still lists, after
     the priced player pairs, the higher lift first, and the cap counts it."""
-    filtered, focus_leg, ctxs = _corr_fixture()
+    filtered, focus_leg, pair_rho = _corr_fixture()
     team_line = {
         "Team": "LVA",
         "Market": "Points",
@@ -738,7 +740,7 @@ def test_line_partners_follow_the_priced_pairs_by_lift():
     ind = {"player": "IND", "market": "Points", "bet": "Over", "line": 81.5, "mult": 1.15}
 
     ranked = _ranked_partners(
-        [lva, _YOUNG, ind, _BOSTON], filtered, focus_leg, ctxs, _NO_MODS, "Underdog"
+        [lva, _YOUNG, ind, _BOSTON], filtered, focus_leg, pair_rho, _NO_MODS, "Underdog"
     )
     assert [(idx, pair is None) for _item, idx, pair in ranked] == [
         (12, False),
@@ -759,7 +761,7 @@ def test_line_partners_follow_the_priced_pairs_by_lift():
         [lva, ind, _YOUNG, _BOSTON, *extra],
         pd.concat([filtered, extra_rows]),
         focus_leg,
-        ctxs,
+        pair_rho,
         _NO_MODS,
         "Underdog",
     )

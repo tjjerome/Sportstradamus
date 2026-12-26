@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import Bounds, LinearConstraint, milp
 
-from sportstradamus.dashboard.slip_engine import modifier_map, score_slip
+from sportstradamus.dashboard.slip_engine import modifier_map, rho_map, score_slip
 from sportstradamus.leg_schema import build_leg, game_key
 from sportstradamus.prediction.entry_pricing import contextual_ev
 from sportstradamus.prediction.payouts import (
@@ -23,7 +23,6 @@ from sportstradamus.prediction.payouts import (
     MIN_PRODUCT_BOOST,
     UNDERDOG_FLEX_CAP,
 )
-from sportstradamus.prediction.stories.context import ctxs_from_frame
 from sportstradamus.prediction.stories.legs import validate_parlay_legs
 from sportstradamus.prediction.team_legs import corr_key
 
@@ -57,10 +56,10 @@ class Entry:
     approximate: bool
 
 
-def _price(legs, platform, ctxs, mods):
+def _price(legs, platform, pair_rho, mods):
     if not validate_parlay_legs(legs, platform=platform)[0]:
         return None
-    score = score_slip(legs, ctxs, mods, platform=platform, bankroll=Decimal(0))
+    score = score_slip(legs, pair_rho, mods, platform=platform, bankroll=Decimal(0))
     if score.ev is None or score.ev <= 1 or score.banned:
         return None
     modifier = math.prod(m for _, _, m in score.pair_mods)
@@ -79,7 +78,7 @@ def _price(legs, platform, ctxs, mods):
     )
 
 
-def _eligible_sets(offers, size, ctxs, mods):
+def _eligible_sets(offers, size, pair_rho, mods):
     ranked = offers[offers["Contribution"].gt(1)].sort_values(
         ["Contribution", "Player", "Market", "Line"], ascending=[False, True, True, True]
     )
@@ -93,24 +92,21 @@ def _eligible_sets(offers, size, ctxs, mods):
         same = [(a, b) for a, b in combinations(combo, 2) if game_key(a) == game_key(b)]
         if same:
             if correlated >= _MAX_CORRELATED or not all(
-                _known_pair(a, b, ctxs, mods) for a, b in same
+                _known_pair(a, b, pair_rho, mods) for a, b in same
             ):
                 continue
             correlated += 1
-        entry = _price(combo, combo[0]["platform"], ctxs, mods)
+        entry = _price(combo, combo[0]["platform"], pair_rho, mods)
         if entry:
             yield entry
 
 
-def _known_pair(a, b, ctxs, mods):
-    league, game = game_key(a)
+def _known_pair(a, b, pair_rho, mods):
+    game = game_key(a)
     pair = frozenset((corr_key(a), corr_key(b)))
-    # ``candidates`` builds the contexts from pairs alone, which carry no date.
-    ctx = ctxs.get((league, "", game))
     return (
-        ctx is not None
-        and pair in ctx.rho
-        and mods.get(a["platform"], {}).get((league, game), {}).get(pair, 0) > 0
+        pair in pair_rho.get(game, {})
+        and mods.get(a["platform"], {}).get(game, {}).get(pair, 0) > 0
     )
 
 
@@ -124,13 +120,13 @@ def candidates(offers: pd.DataFrame, pairs: pd.DataFrame) -> list[Entry]:
     entries = []
     for platform, group in players.groupby("Platform"):
         corr = pairs if pairs.empty else pairs[pairs.Platform.eq(platform)]
-        ctxs = ctxs_from_frame(None, corr)
+        pair_rho = rho_map(corr)
         mods = {} if corr.empty else modifier_map(corr)
         frame = group.reset_index(drop=True)
         for n in range(2, min(len(frame), UNDERDOG_FLEX_CAP) + 1):
             frame["Contribution"] = contextual_ev(frame, n)
             if frame["Contribution"].gt(1).sum() >= n:
-                entries.extend(_eligible_sets(frame, n, ctxs, mods))
+                entries.extend(_eligible_sets(frame, n, pair_rho, mods))
     return entries
 
 

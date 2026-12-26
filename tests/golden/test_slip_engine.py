@@ -32,6 +32,7 @@ from sportstradamus.dashboard.slip_engine import (
     banned_partners,
     modifier_map,
     payout_check,
+    rho_map,
     score_slip,
     slip_correlation,
 )
@@ -52,7 +53,8 @@ from sportstradamus.prediction.payouts import (
     expected_payout_with_pushes,
     payout_curve_for,
 )
-from sportstradamus.prediction.stories.context import ctxs_from_frame
+
+_DATE = "2026-12-24"
 
 
 def _leg(player, market, bet, line, p, boost, game, push=0.0):
@@ -68,6 +70,7 @@ def _leg(player, market, bet, line, p, boost, game, push=0.0):
         "push_prob": push,
         "boost": boost,
         "league": "NBA",
+        "date": _DATE,
         "game": game,
     }
 
@@ -80,18 +83,19 @@ _OFFER_A = {
     "League": "NBA",
     "Game": "X/Y",
     "Platform": "Underdog",
-    "Date": "2026-12-24",
+    "Date": _DATE,
     "Line": 20.5,
 }
 
 
-def _corr(rows, league="NBA"):
+def _corr(rows, league="NBA", date=_DATE):
     frame = pd.DataFrame(rows, columns=["Game", "leg_a", "leg_b", "rho"])
-    return ctxs_from_frame(None, frame.assign(League=league))
+    return rho_map(frame.assign(League=league, Date=date))
 
 
-def _mods(rows):
-    return modifier_map(pd.DataFrame(rows, columns=PAIR_MODIFIER_COLS))
+def _mods(rows, date=_DATE):
+    columns = [col for col in PAIR_MODIFIER_COLS if col != "Date"]
+    return modifier_map(pd.DataFrame(rows, columns=columns).assign(Date=date))
 
 
 def test_block_diagonal_zeroes_cross_game():
@@ -420,19 +424,22 @@ def test_refused_pair_prices_at_zero_before_the_payout_clip():
     assert score.stake == Decimal("0")
 
 
-def test_a_pair_is_read_in_its_own_league():
-    """A ``Game`` label repeats across leagues: an NHL game's pairs say nothing of an NBA
-    slip's legs in a game of the same label."""
+def test_a_pair_is_read_in_its_own_league_and_date():
+    """A ``Game`` label repeats across leagues and dates: the pairs of an NHL game, or of
+    the same matchup a day later, say nothing of an NBA slip's legs in a game of that label."""
     legs = [
         _leg("A", "PTS", "Over", 20.5, 0.6, 1.0, "X/Y"),
         _leg("B", "REB", "Over", 8.5, 0.55, 1.0, "X/Y"),
     ]
-    corr = _corr([("X/Y", "A|PTS|Over", "B|REB|Over", 0.4)], "NHL")
-    mods = _mods([("Underdog", "NHL", "X/Y", "A|PTS|Over", "B|REB|Over", 0.0)])
-    score = score_slip(legs, corr, mods, platform="Underdog", bankroll=Decimal("1000"))
-    assert not score.banned and score.pair_mods == ()
-    assert score.joint_p == pytest.approx(score.indep_p)
-    assert banned_partners(legs, mods, platform="Underdog") == {}
+    pair = ("X/Y", "A|PTS|Over", "B|REB|Over")
+    for where in ({"league": "NHL"}, {"date": "2026-12-25"}):
+        corr = _corr([(*pair, 0.4)], **where)
+        league = where.get("league", "NBA")
+        mods = _mods([("Underdog", league, *pair, 0.0)], where.get("date", _DATE))
+        score = score_slip(legs, corr, mods, platform="Underdog", bankroll=Decimal("1000"))
+        assert not score.banned and score.pair_mods == (), where
+        assert score.joint_p == pytest.approx(score.indep_p), where
+        assert banned_partners(legs, mods, platform="Underdog") == {}, where
 
 
 def test_repriced_pair_matches_direct_parlay_call_with_modifier_in_boost():

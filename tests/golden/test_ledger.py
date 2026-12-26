@@ -381,6 +381,7 @@ def test_replay_requires_pair_prices_for_same_game_and_keeps_zero_days(monkeypat
     pair = {
         "League": "NBA",
         "Platform": "Underdog",
+        "Date": str(DATE),
         "Game": "BOS/MIA",
         "leg_a": "A|Rebounds|Over",
         "leg_b": "B|Rebounds|Over",
@@ -394,6 +395,12 @@ def test_replay_requires_pair_prices_for_same_game_and_keeps_zero_days(monkeypat
     assert day.profit.eq(3.5 * 0.99 - 1).all()
     assert day.expected.gt(0.36 * 3.5 - 1).all()
     assert entry_replay.summary(day).roi.eq(day.profit.iloc[0]).all()
+
+    # A board captured before its pairs carried a date reads them as the day's.
+    board = entry_boards.boards(str(DATE))[-1]
+    stored = board.with_name("pairs.parquet")
+    pd.read_parquet(stored).drop(columns="Date").to_parquet(stored)
+    assert entry_boards.read_board(board, str(DATE))[1]["Date"].eq(str(DATE)).all()
 
 
 def test_replay_counts_captured_player_days_before_fitting_and_without_grades(

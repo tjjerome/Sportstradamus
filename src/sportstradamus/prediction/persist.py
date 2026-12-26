@@ -206,9 +206,9 @@ def write_current_game_corr(corr_rows: list[dict] | pd.DataFrame) -> None:
     """Write the per-game correlation and pair-modifier snapshots atomically.
 
     ``corr_rows`` is the collector list filled by ``find_correlation`` (one row
-    per game leg pair: ``Platform, League, Game, leg_a, leg_b, rho, modifier``).
-    Splits into two files: the rho slice (``League, Game, leg_a, leg_b, rho``),
-    deduped on the matchup + leg-pair key — the same pair recurs across
+    per game leg pair: ``Platform, League, Date, Game, leg_a, leg_b, rho, modifier``).
+    Splits into two files: the rho slice (``League, Date, Game, leg_a, leg_b, rho``),
+    deduped on the game + leg-pair key — the same pair recurs across
     platforms and across a player's multiple lines, and correlation is
     platform/line-independent — written to ``CURRENT_GAME_CORR_PATH``; and the
     sparse per-platform pair-payout-modifier slice (``PAIR_MODIFIER_COLS``, 1.0
@@ -217,22 +217,17 @@ def write_current_game_corr(corr_rows: list[dict] | pd.DataFrame) -> None:
     ``CURRENT_PAIR_MODIFIERS_PATH``. Both written even when empty so the
     dashboard reflects the latest run.
     """
-    df = pd.DataFrame(
-        corr_rows, columns=["Platform", "League", "Game", "leg_a", "leg_b", "rho", "modifier"]
-    )
+    pair = ["League", "Date", "Game", "leg_a", "leg_b"]
+    df = pd.DataFrame(corr_rows, columns=["Platform", *pair, "rho", "modifier"])
 
-    rho_df = df[["League", "Game", "leg_a", "leg_b", "rho"]]
+    rho_df = df[[*pair, "rho"]]
     if not rho_df.empty:
-        rho_df = rho_df.drop_duplicates(
-            subset=["League", "Game", "leg_a", "leg_b"], ignore_index=True
-        )
+        rho_df = rho_df.drop_duplicates(subset=pair, ignore_index=True)
     _atomic_write_parquet(rho_df, CURRENT_GAME_CORR_PATH)
 
     mod_df = df.loc[df["modifier"] != 1.0, PAIR_MODIFIER_COLS]
     if not mod_df.empty:
-        mod_df = mod_df.drop_duplicates(
-            subset=["Platform", "League", "Game", "leg_a", "leg_b"], ignore_index=True
-        )
+        mod_df = mod_df.drop_duplicates(subset=["Platform", *pair], ignore_index=True)
     _atomic_write_parquet(mod_df, CURRENT_PAIR_MODIFIERS_PATH)
 
 
