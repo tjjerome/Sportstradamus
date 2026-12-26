@@ -28,6 +28,19 @@ Run it yourself, inline, on your own diff. No subagent.
      why. Bare math stays. §9.
    - **Comments**: delete narration, divider banners, empty `# Note:`, signature-echo docstrings.
      Keep anything stating a constraint, invariant, workaround or unit. When unsure, keep. §9, §7.
+   - **Handlers**: an `except` that returns a placeholder (`None`, `{}`, `0`, `NaN`, an empty
+     frame), ends in `pass`/`continue`, or catches `Exception`. Catch what the call raises and
+     log the cause; keep a catch-all only at a named isolation boundary (stage runner, collector
+     dispatch) with a comment saying so. A blanket `warnings.simplefilter("ignore")` names its
+     category and message. §11.
+   - **Suppressions**: every new `# noqa`, `# type: ignore`, `# pylint: disable`,
+     `# style: allow-*`, vulture allowlist entry or mypy `ignore_errors` module carries its
+     reason on the line; a reason you cannot write means fix the code. §19.
+   - **One constant per quantity**: grep the value and the concept before adding a module
+     constant; a second definition of a cutoff, zone, window or rate is a bug waiting. §9.
+   - **Tests you touched**: an assertion checks a value worked out apart from the code under
+     test; `is not None`, a bare truthiness check, or a mock of the function being tested does
+     not count. §14.
    - **Hard rules** (AGENTS.md): no commented-out code, no orphans left by your change, no shims.
 3. Fix what you find. Never change outputs, schema keys, snapshot columns, CLI flags, report
    numbers or archive rows; if a fix would, stop and name the risk instead (§18.9). No new
