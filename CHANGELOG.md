@@ -6,7 +6,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 ## [Unreleased]
 
 ### Added
-- Underdog entries holding a game line carry an EV at the app's posted prices, in the search and on the slip, and the Games page offers each game's best one.
+- Underdog entries holding a game line carry an EV at the app's posted prices, in the search and on the slip, so one can be a game's best entry.
 - The Games page offers each game's highest-EV entry, priced and ready to load, above its scripts.
 - The slip shelf's Float slips toggle floats a locked slip's summary over the Underdog or Sleeper app in a picture-in-picture window.
 - `meditate --sync` pulls from prod, trains and pushes; in a terminal `meditate` draws a live view of the run with an ETA.

@@ -13,7 +13,6 @@ import html
 import pandas as pd
 
 from sportstradamus.dashboard import theme
-from sportstradamus.prediction.team_legs import is_line
 
 # Game-shape gloss, shared by the Games banner and the deep-dive context strip.
 SHAPE_HELP = (
@@ -111,22 +110,17 @@ def top_thesis(parlays: pd.DataFrame, *, game: str, date) -> str:
     return str(top["Thesis"]) if pd.notna(top["Thesis"]) else ""
 
 
-def best_entries(parlays: pd.DataFrame, *, game: str, date, platform: str) -> list[pd.Series]:
-    """The entry the search values highest for one game on ``platform``, then its best with a line.
+def best_entry(parlays: pd.DataFrame, *, game: str, date, platform: str) -> pd.Series | None:
+    """The entry the search values highest for one game on ``platform``, ``None`` without one.
 
-    The second is there only when the first holds no team, matchup or game line: a line seldom
-    clears its price, so ranked by value alone it would seldom show. Sleeper's line entries
-    carry no ``EV``, as Sleeper publishes no payout rule for them, and are left out.
+    An entry holding a game line leads like any other on Underdog. Sleeper's carry no ``EV``,
+    as Sleeper publishes no payout rule for them, and never lead.
     """
     if parlays.empty:
-        return []
+        return None
     rows = parlays.loc[game_date_mask(parlays, game, date) & parlays["Platform"].eq(platform)]
-    rows = rows.dropna(subset="EV").sort_values("EV", ascending=False)
-    holds_line = rows["legs"].map(lambda legs: any(map(is_line, legs))).astype(bool)
-    lead = rows.head(1)
-    if not holds_line.head(1).any():
-        lead = pd.concat([lead, rows[holds_line].head(1)])
-    return [row for _, row in lead.iterrows()]
+    rows = rows.dropna(subset="EV")
+    return None if rows.empty else rows.loc[rows["EV"].idxmax()]
 
 
 def _story_rows(stories: pd.DataFrame, game: str, date, platform: str | None) -> pd.DataFrame:
