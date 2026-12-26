@@ -11,7 +11,7 @@ from sportstradamus.training.scorecard import compute_gates
 
 # The cached training matrices, a file a cell.
 MATRIX_DIR = resources.files(data) / "training_data"
-# A posted line the apps or a sportsbook really offered (CLAUDE.md, "Judging model changes").
+# A posted line the apps or a sportsbook really offered (AGENTS.md, "Judging model changes").
 PRICED = ("authentic", "pickem")
 # Days of a player's earlier games behind ``MeanYr``, the scorecard's own window.
 USUAL_DAYS = 365
