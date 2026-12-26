@@ -277,9 +277,14 @@ def slate_report(league: str, day: datetime | None, at: datetime | None) -> None
     click.echo(render.table(["leaders", "", "", "expected", ""], listed, texts=3))
 
 
+def _today() -> pd.Timestamp:
+    """Today, at midnight, where games are dated."""
+    return pd.Timestamp.now(tz=GAME_DAY_ZONE).normalize().tz_localize(None)
+
+
 def _next_day(games: list[Game]) -> pd.Timestamp:
-    """The first day from today on, in the game day's zone, with a game on it."""
-    today = pd.Timestamp.now(tz=GAME_DAY_ZONE).normalize().tz_localize(None)
+    """The first day from today on with a game on it."""
+    today = _today()
     ahead = [game.date for game in games if game.date >= today]
     if not ahead:
         raise click.ClickException("the schedule holds no game from today on")
@@ -330,7 +335,7 @@ def _find(games: list[Game], matchup: str, day: datetime | None) -> Game:
         meetings = [game for game in meetings if game.date == pd.Timestamp(day)]
     if not meetings:
         raise click.ClickException(f"the schedule holds no such game: {matchup}")
-    today = pd.Timestamp.now().normalize()
+    today = _today()
     return next((game for game in meetings if game.date >= today), meetings[-1])
 
 

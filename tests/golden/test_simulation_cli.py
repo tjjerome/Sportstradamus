@@ -6,6 +6,7 @@ The report's text is pinned by snapshots in ``tests/golden/fixtures/``; rerun wi
 
 import os
 import re
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -178,6 +179,29 @@ def test_a_line_is_priced_off_the_simulated_games_and_two_legs_together(world):
     assert f"both over: {both:.1%}   as if unrelated: {apart:.1%}" in full
     assert "both over" not in first and "home back  rushing yards, 1st half" in first
     assert f"over 30.5: {weights @ (first_box[:, 1, 0] > 30.5):.1%}" in first
+
+
+def test_a_matchups_next_game_is_counted_from_today_where_games_are_dated(world, monkeypatch):
+    here = pd.Timestamp.now(tz=simulation.GAME_DAY_ZONE)
+    today = here.normalize().tz_localize(None)
+    meetings = [
+        Game("NFL", f"meeting {days:+}", today + pd.Timedelta(days=days), 2026, "AWY", "HOM")
+        for days in (-1, 0, 7)
+    ]
+    world.stats = lambda: SimpleNamespace(more_games=meetings, gamelog="the gamelog")
+    # The box's own clock reads another date than the game day's zone: tomorrow's from the
+    # morning on, yesterday's before it.
+    box_zone = "Pacific/Kiritimati" if here.hour >= 6 else "Etc/GMT+12"
+
+    try:
+        with monkeypatch.context() as clock:
+            clock.setenv("TZ", box_zone)
+            time.tzset()
+            result = run("game", "NFL", "AWY@HOM", "--no-book", "--sims", "100")
+    finally:
+        time.tzset()
+
+    assert f"NFL  {today:%a %Y-%m-%d}" in result.output
 
 
 def test_a_report_can_leave_the_book_out_change_the_seed_and_the_count(world):
