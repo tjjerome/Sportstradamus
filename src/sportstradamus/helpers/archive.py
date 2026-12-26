@@ -123,6 +123,16 @@ _LOCK_WAIT_SECONDS_DEFAULT: float = 120.0
 _LOCK_BACKOFF_INITIAL: float = 2.0
 _LOCK_BACKOFF_MAX: float = 16.0
 
+# League-average team totals: what a game no book quoted reads as (``Archive.get_total``),
+# so the gamelog's training feature and the served one agree on the miss value.
+_DEFAULT_TEAM_TOTALS = {
+    "MLB": 4.671,
+    "NBA": 111.667,
+    "WNBA": 81.667,
+    "NFL": 22.668,
+    "NHL": 2.674,
+}
+
 # No PRIMARY KEY: DuckDB's PK creates an ART index that bloats the DB ~10x for
 # this row count. Lookups don't need the index — zone-map pruning on naturally
 # sorted data scans 15M rows in ~1ms. ``observed_at`` is left nullable in DDL
@@ -372,20 +382,13 @@ class Archive:
 
         db_path = Path(os.environ.get("SPORTSTRADAMUS_ARCHIVE_DB", _DEFAULT_DB_PATH))
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._db_path = db_path
         self._connection = self._connect_with_wal_recovery(db_path)
         if os.environ.get("SPORTSTRADAMUS_ARCHIVE_READ_ONLY") != "1":
             self._connection.execute(_SCHEMA_DDL)
             self._auto_migrate_observed_at()
             self._auto_migrate_shapefree_columns()
 
-        self.default_totals = {
-            "MLB": 4.671,
-            "NBA": 111.667,
-            "WNBA": 81.667,
-            "NFL": 22.668,
-            "NHL": 2.674,
-        }
+        self.default_totals = _DEFAULT_TEAM_TOTALS
 
         # Pending-write buffers. Append-only since observed_at distinguishes
         # successive observations; flushed in bulk by :meth:`write`.
@@ -1402,7 +1405,7 @@ class Archive:
                 continue
             self._stage_book_ev(league, market, d, team, book, ev, observed_at)
 
-    def write(self, all=False):
+    def write(self):
         """Flush pending writes to disk.
 
         Append-only: every staged observation is inserted with its
@@ -1410,11 +1413,7 @@ class Archive:
         polls of the same ``(league, market, date, entity, book)`` — readers
         pick the latest by default and an explicit ``at=`` snapshot when
         needed.
-
-        The ``all`` flag is retained for signature compatibility with the
-        legacy klepto-backed Archive — it has no effect.
         """
-        del all  # legacy flag; no effect under DuckDB
         con = self._connection
 
         if self._pending_odds:
