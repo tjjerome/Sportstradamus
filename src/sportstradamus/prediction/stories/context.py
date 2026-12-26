@@ -1,11 +1,11 @@
 """Per-game context for story text and the dashboard: shape, spread, favorite.
 
 ``build_game_context`` aggregates the finished offers frame into one row per
-``(League, Game, Date)`` — what a game's lead rule and context strip read that a
-single offer row can't carry. It is pure (no I/O, no archive) and runs over the
-post-scoring ``snapshot_offers`` at prophecize time; the row set is persisted to
-``current_game_context.parquet`` and the dashboard rebuilds :class:`GameCtx`
-objects from it.
+``(League, Game, Date)`` — what a game's context strip reads that a single offer row
+can't carry. It is pure (no I/O, no archive) and runs over the post-scoring
+``snapshot_offers`` at prophecize time; the row set is persisted to
+``current_game_context.parquet``. :class:`GameCtx` carries a game's pair correlations
+to the slip pricing.
 
 ``classify_shape`` names the game script from a *league-relative* total ratio
 plus the win-probability margin. It replaces v1's per-league ``_TOTAL_BANDS``,
@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 import pandas as pd
 
@@ -81,7 +81,7 @@ class Leg:
 
 @dataclass(frozen=True)
 class GameCtx:
-    """Per-game context, rebuilt from the snapshot parquets.
+    """One game and its pair correlations, rebuilt from the snapshot parquets.
 
     ``rho`` maps a leg pair (``frozenset`` of two ``"Player|Market|Bet"`` keys)
     to its correlation in this one game.
@@ -90,28 +90,7 @@ class GameCtx:
     league: str
     game: str
     date: str = ""
-    shape: str = "even"
-    game_total: float | None = None
-    total_ratio: float | None = None
-    fav_team: str | None = None
-    ml_margin: float | None = None
-    spread: float | None = None
     rho: Mapping[frozenset, float] = field(default_factory=dict)
-
-
-def ctx_from_row(row: Mapping) -> GameCtx:
-    """Rebuild a :class:`GameCtx` (sans ``rho``) from one context-parquet row."""
-    return GameCtx(
-        league=str(row.get("League", "")),
-        game=str(row.get("Game", "")),
-        date=str(row.get("Date", "")),
-        shape=str(row.get("shape") or "even"),
-        game_total=_none_if_nan(row.get("game_total")),
-        total_ratio=_none_if_nan(row.get("total_ratio")),
-        fav_team=_none_if_nan(row.get("fav_team")),
-        ml_margin=_none_if_nan(row.get("ml_margin")),
-        spread=_none_if_nan(row.get("spread")),
-    )
 
 
 def ctxs_from_frame(context: pd.DataFrame, corr=None) -> dict[CtxKey, GameCtx]:
@@ -126,11 +105,9 @@ def ctxs_from_frame(context: pd.DataFrame, corr=None) -> dict[CtxKey, GameCtx]:
     rho = _rho_by_game(corr)
     out: dict[CtxKey, GameCtx] = {}
     if context is not None and not context.empty:
-        for _, row in context.iterrows():
-            base = ctx_from_row(row)
-            out[base.league, base.date, base.game] = replace(
-                base, rho=rho.get((base.league, base.game), {})
-            )
+        games = zip(context["League"], context["Date"].astype(str), context["Game"], strict=True)
+        for league, date, game in games:
+            out[league, date, game] = GameCtx(league, game, date, rho.get((league, game), {}))
     with_context = {(league, game) for league, _, game in out}
     for league, game in rho.keys() - with_context:
         out[league, "", game] = GameCtx(league=league, game=game, rho=rho[league, game])

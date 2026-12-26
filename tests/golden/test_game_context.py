@@ -14,10 +14,8 @@ import io
 import pandas as pd
 
 from sportstradamus.prediction.stories.context import (
-    GameCtx,
     build_game_context,
     classify_shape,
-    ctx_from_row,
     ctxs_from_frame,
 )
 from sportstradamus.prediction.stories.legs import enrich_legs, offer_index
@@ -249,22 +247,6 @@ def test_ctxs_from_frame_keys_by_league_date_and_game_and_attaches_rho():
     assert set(ctxs) == {key, ("NHL", "", "BOS/PHI")}
     assert ctxs[key].rho == {frozenset({"A|PTS|Over", "B|REB|Over"}): 0.4}
     assert ctxs["NHL", "", "BOS/PHI"].rho == {frozenset({"C|goals|Over", "D|shots|Over"}): 0.2}
-    row = {
-        "League": "NBA",
-        "Game": "BOS/PHI",
-        "Date": "2026-06-13",
-        "shape": "blowout",
-        "game_total": 238.0,
-        "total_ratio": 1.07,
-        "fav_team": "BOS",
-        "ml_margin": 0.24,
-        "spread": 2.0,
-    }
-    ctx = ctx_from_row(row)
-    assert isinstance(ctx, GameCtx)
-    assert ctx.league == "NBA" and ctx.game == "BOS/PHI" and ctx.shape == "blowout"
-    assert ctx.fav_team == "BOS" and ctx.spread == 2.0
-    assert ctx.rho == {}
 
 
 def test_build_game_context_unquoted_game_reads_even_not_coinflip():
