@@ -65,17 +65,19 @@ def _leg_result_value(game, ls, player, market):
     market column yields ``None`` so the caller skips the leg.
     """
     try:
-        if " + " not in player:
-            result = game.loc[game[ls["player"]] == player, market]
-            return None if result.empty else result.iat[0]
-        players = player.split(" + ")
-        r1 = game.loc[game[ls["player"]] == players[0], market]
-        r2 = game.loc[game[ls["player"]] == players[1], market]
-        if r1.empty or r2.empty:
-            return None
-        return r1.iat[0] + r2.iat[0]
+        values = game[market]
     except KeyError:
         return None
+    names = game[ls["player"]]
+    if " + " not in player:
+        result = values[names == player]
+        return None if result.empty else result.iat[0]
+    players = player.split(" + ")
+    r1 = values[names == players[0]]
+    r2 = values[names == players[1]]
+    if r1.empty or r2.empty:
+        return None
+    return r1.iat[0] + r2.iat[0]
 
 
 def _resolve_leg(game, ls, leg: Mapping):
@@ -383,11 +385,6 @@ def precompute_profit_sim_summary(
     return pd.DataFrame(rows, columns=_PROFIT_SIM_SUMMARY_COLS)
 
 
-# ---------------------------------------------------------------------------
-# Professional forecasting metrics
-# ---------------------------------------------------------------------------
-
-
 def compute_brier_skill_score(subset, base_rate=0.5):
     """Compute Brier Skill Score: 1 - Brier/Brier_ref.
 
@@ -465,7 +462,6 @@ def murphy_decomposition(subset):
     probs = subset[prob_col].clip(0, 1).values
     bar_o = hits.mean()
 
-    # Bin predictions
     bins = np.linspace(0.5, 1.0, 11)
     bin_idx = np.digitize(probs, bins) - 1
     bin_idx = np.clip(bin_idx, 0, len(bins) - 2)

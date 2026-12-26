@@ -280,8 +280,8 @@ class HurdleZINB:
 
         Args:
             X: Feature matrix. Must match the training schema.
-            pred_type: Forwarded to the internal NegBin model. Only
-                ``"parameters"`` is meaningful for downstream use.
+            pred_type: Accepted so the call matches ``LightGBMLSS.predict``;
+                parameters are returned whatever it says.
 
         Returns:
             DataFrame with columns ``["total_count", "probs", "gate"]``,
