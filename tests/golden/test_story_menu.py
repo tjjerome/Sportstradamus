@@ -302,8 +302,8 @@ def test_commence_by_game_takes_the_first_non_empty_commence(monkeypatch):
     untimed, _ = _ctx([0.66, 0.65], corr, game="CCC/DDD", teams=["CCC", "DDD"])
     build_game_stories([sleeper, underdog, untimed], offers)
     assert captured == {
-        ("2026-06-12", "AAA/BBB"): "2026-06-12T23:00:00Z",
-        ("2026-06-12", "CCC/DDD"): "",
+        ("NBA", "2026-06-12", "AAA/BBB"): "2026-06-12T23:00:00Z",
+        ("NBA", "2026-06-12", "CCC/DDD"): "",
     }
 
 

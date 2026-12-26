@@ -187,7 +187,7 @@ def test_two_sided_games_take_over_up_to_half_the_dates_games_rounded_up():
     # rounded down would leave it on Under every time.
     for n_games, n_over in [(1, 1), (2, 1), (3, 2)]:
         games = [f"G{i}" for i in range(n_games)]
-        tips = {(DAY, game): f"2026-10-03T{17 + i}:00:00Z" for i, game in enumerate(games)}
+        tips = {("NFL", DAY, game): f"2026-10-03T{17 + i}:00:00Z" for i, game in enumerate(games)}
         stories = _stories(*(s for game in games for s in _two_sided("Underdog", game, DAY)))
         assert _flagged(assign_leads(stories, tips), "lead_side") == {
             ("Underdog", game, DAY): "Over" if i < n_over else "Under"
@@ -200,12 +200,12 @@ def test_each_date_fills_from_its_own_games_by_its_own_tips():
     # date has one Over to give, to its own earlier tip. On DAY that is the later
     # key, so an order by key would flip that date's flags.
     tips = {
-        (DAY, "AAA/BBB"): "2026-10-03T20:25:00Z",
-        (DAY, "ZZZ/YYY"): "2026-10-03T17:00:00Z",
-        (NEXT_DAY, "AAA/BBB"): "2026-10-04T17:00:00Z",
-        (NEXT_DAY, "ZZZ/YYY"): "2026-10-04T20:25:00Z",
+        ("NFL", DAY, "AAA/BBB"): "2026-10-03T20:25:00Z",
+        ("NFL", DAY, "ZZZ/YYY"): "2026-10-03T17:00:00Z",
+        ("NFL", NEXT_DAY, "AAA/BBB"): "2026-10-04T17:00:00Z",
+        ("NFL", NEXT_DAY, "ZZZ/YYY"): "2026-10-04T20:25:00Z",
     }
-    stories = _stories(*(s for date, game in tips for s in _two_sided("Underdog", game, date)))
+    stories = _stories(*(s for _, date, game in tips for s in _two_sided("Underdog", game, date)))
     assert _flagged(assign_leads(stories, tips), "lead_side") == {
         ("Underdog", "ZZZ/YYY", DAY): "Over",
         ("Underdog", "AAA/BBB", DAY): "Under",
@@ -215,7 +215,10 @@ def test_each_date_fills_from_its_own_games_by_its_own_tips():
 
 
 def test_the_brightest_over_lead_takes_the_over_first():
-    tips = {(DAY, "AAA/BBB"): "2026-10-03T17:00:00Z", (DAY, "ZZZ/YYY"): "2026-10-03T20:00:00Z"}
+    tips = {
+        ("NFL", DAY, "AAA/BBB"): "2026-10-03T17:00:00Z",
+        ("NFL", DAY, "ZZZ/YYY"): "2026-10-03T20:00:00Z",
+    }
     stories = _stories(
         # AAA/BBB tips first and holds the slate's brightest story, but that story is
         # Under-led. Its Over lead scores 2.0, under the 2.5 of ZZZ/YYY's Over lead on
@@ -236,9 +239,9 @@ def test_untimed_games_go_after_timed_ones_by_key():
     # Three games leave two Overs. "" sorts before every timestamp, so a plain string
     # sort would hand both to the untimed games.
     tips = {
-        (DAY, "MMM/NNN"): "",
-        (DAY, "AAA/BBB"): "",
-        (DAY, "ZZZ/YYY"): "2026-10-03T23:00:00Z",
+        ("NFL", DAY, "MMM/NNN"): "",
+        ("NFL", DAY, "AAA/BBB"): "",
+        ("NFL", DAY, "ZZZ/YYY"): "2026-10-03T23:00:00Z",
     }
     stories = _stories(
         *_two_sided("Underdog", "ZZZ/YYY", DAY),
@@ -253,7 +256,7 @@ def test_untimed_games_go_after_timed_ones_by_key():
 
 
 def test_one_sided_and_unled_games_keep_their_side_and_count_in_the_slate():
-    tips = {(DAY, f"G{i}"): f"2026-10-03T{16 + i}:00:00Z" for i in range(1, 6)}
+    tips = {("NFL", DAY, f"G{i}"): f"2026-10-03T{16 + i}:00:00Z" for i in range(1, 6)}
     stories = _stories(
         ("Underdog", "G1", DAY, 0, "Under", 2.0, 1.0),
         *_two_sided("Underdog", "G2", DAY),
@@ -279,7 +282,7 @@ def test_over_only_games_count_toward_the_half():
     for n_over_only, two_sided_sides in [(1, ["Over", "Under"]), (4, ["Under", "Under"])]:
         over_only = [f"O{i}" for i in range(n_over_only)]
         games = [*over_only, "T0", "T1"]
-        tips = {(DAY, game): f"2026-10-03T{17 + i}:00:00Z" for i, game in enumerate(games)}
+        tips = {("NFL", DAY, game): f"2026-10-03T{17 + i}:00:00Z" for i, game in enumerate(games)}
         stories = _stories(
             *(("Underdog", game, DAY, 0, "Over", 2.0, 1.0) for game in over_only),
             *_two_sided("Underdog", "T0", DAY),
@@ -295,9 +298,9 @@ def test_over_only_games_count_toward_the_half():
 def test_platforms_show_the_same_side_whenever_both_offer_it():
     # G1 and G3 tip first and take the two Overs three games allow, so G2 leads Under.
     tips = {
-        (DAY, "G1"): "2026-10-03T17:00:00Z",
-        (DAY, "G2"): "2026-10-03T21:00:00Z",
-        (DAY, "G3"): "2026-10-03T20:00:00Z",
+        ("NFL", DAY, "G1"): "2026-10-03T17:00:00Z",
+        ("NFL", DAY, "G2"): "2026-10-03T21:00:00Z",
+        ("NFL", DAY, "G3"): "2026-10-03T20:00:00Z",
     }
     stories = _stories(
         # Only Underdog leads G1, and its richer Under still yields to the game's Over.
@@ -324,7 +327,7 @@ def test_platforms_show_the_same_side_whenever_both_offer_it():
 
 
 def test_one_story_per_menu_on_both_rows_and_a_rerun_changes_nothing():
-    tips = {(DAY, "G1"): "2026-10-03T17:00:00Z", (DAY, "G2"): ""}
+    tips = {("NFL", DAY, "G1"): "2026-10-03T17:00:00Z", ("NFL", DAY, "G2"): ""}
     stories = _stories(
         *_two_sided("Underdog", "G1", DAY),
         *_two_sided("Sleeper", "G1", DAY),
@@ -351,9 +354,13 @@ def test_replay_of_a_production_slate_leads_over_in_14_of_29_games(fixtures_dir)
     read off the same run's ``current_offers.parquet``: every game carried one
     tip, on its Underdog rows.
     """
-    moon = pd.DataFrame(json.loads((fixtures_dir / "story_leads_2026-10-08.json").read_text()))
-    tips = dict(zip(zip(moon["Date"], moon["Game"], strict=True), moon["commence"], strict=True))
-    over = (pd.Series(_pick_sides(moon, tips)) == "Over").groupby(level=0)
+    # The saved rows predate the League key: one league keeps their games apart as that run did.
+    moon = pd.DataFrame(
+        json.loads((fixtures_dir / "story_leads_2026-10-08.json").read_text())
+    ).assign(League="")
+    games = zip(moon["League"], moon["Date"], moon["Game"], strict=True)
+    tips = dict(zip(games, moon["commence"], strict=True))
+    over = (pd.Series(_pick_sides(moon, tips)) == "Over").groupby(level=1)
     # Over leads of games per date, 14 of 29 in all.
     assert over.agg(["sum", "size"]).to_numpy().tolist() == [[6, 12], [1, 2], [7, 14], [0, 1]]
     # A story's rows share their side columns, so the moon rows stand in for the
@@ -368,9 +375,34 @@ def test_replay_of_a_production_slate_leads_over_in_14_of_29_games(fixtures_dir)
     }
 
 
+def test_two_leagues_sharing_a_game_label_each_get_a_lead():
+    # Stars tie and the date has one Over to give, to the earlier tip: the NFL game's.
+    nfl = _stories(*_two_sided("Underdog", "HOU/PHI", DAY))
+    tips = {
+        ("NFL", DAY, "HOU/PHI"): "2026-10-03T17:00:00Z",
+        ("NBA", DAY, "HOU/PHI"): "2026-10-03T20:00:00Z",
+    }
+    out = assign_leads(pd.concat([nfl, nfl.assign(League="NBA")], ignore_index=True), tips)
+    led = out[out["lead"] & (out["objective"] == "builder")]
+    assert sorted(zip(led["League"], led["lead_side"], strict=True)) == [
+        ("NBA", "Under"),
+        ("NFL", "Over"),
+    ]
+
+
 def test_empty_story_frame_gains_a_bool_lead():
     # build_game_stories hands over an empty frame when no game yields a story.
-    columns = ["platform", "Game", "story_id", "objective", "ev", "Date", "lead_side", "star"]
+    columns = [
+        "platform",
+        "League",
+        "Game",
+        "story_id",
+        "objective",
+        "ev",
+        "Date",
+        "lead_side",
+        "star",
+    ]
     out = assign_leads(pd.DataFrame(columns=columns), {})
     assert out.empty
     assert out["lead"].dtype == bool

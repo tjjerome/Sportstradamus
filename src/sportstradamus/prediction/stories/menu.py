@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from sportstradamus.leg_schema import GameKey
 from sportstradamus.prediction import team_legs
 from sportstradamus.prediction.parlay import GameScoringContext, leg_market_map
 from sportstradamus.prediction.stories.compose import thesis_variants
@@ -96,10 +97,10 @@ def build_game_stories(
     """
     index = offer_index(offers)
     seen: dict[tuple[str, str], set[str]] = defaultdict(set)
-    commence_by_game: dict[tuple[str, str], str] = {}
+    commence_by_game: dict[GameKey, str] = {}
     rows: list[dict] = []
     for sctx in story_ctxs:
-        key = (sctx.date, sctx.game)
+        key = (sctx.league, sctx.date, sctx.game)
         commence_by_game[key] = commence_by_game.get(key) or next(
             (rec["Commence"] for rec in sctx.bet_df.values() if rec["Commence"]), ""
         )

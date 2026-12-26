@@ -3,7 +3,7 @@
 A game's menu ranks its stories by how tightly their legs tie, star or not. These pure
 pieces say whom each is about, from snapshot columns alone, no new data:
 ``attach_prominence`` scores every offer's player, ``story_lead`` picks the player a story is
-told about, and ``assign_leads`` flags the one story per ``(platform, Game, Date)`` the Games
+told about, and ``assign_leads`` flags the one story per platform and game the Games
 and Tonight tabs headline, with Over leads filling toward half of each date's games.
 """
 
@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 
 import pandas as pd
 
+from sportstradamus.leg_schema import GameKey
 from sportstradamus.prediction import team_legs
 
 # Rank-1 depth labels: Stats.positions groups plus the usage rank within team x group
@@ -24,6 +25,10 @@ STAR_RANK_ONE: dict[str, frozenset[str]] = {
     "NFL": frozenset({"QB1", "WR1", "RB1", "TE1"}),
     "NHL": frozenset({"C1", "W1", "D1", "G1"}),
 }
+
+
+# What names one game in the stories frame, in ``GameKey`` order.
+_GAME = ["League", "Date", "Game"]
 
 
 def attach_prominence(offers: pd.DataFrame) -> pd.DataFrame:
@@ -76,34 +81,29 @@ def story_lead(
     return lead["Bet"], lead["Player"]
 
 
-def assign_leads(
-    stories: pd.DataFrame, commence_by_game: Mapping[tuple[str, str], str]
-) -> pd.DataFrame:
-    """Flag ``lead`` on one story per ``(platform, Game, Date)``.
+def assign_leads(stories: pd.DataFrame, commence_by_game: Mapping[GameKey, str]) -> pd.DataFrame:
+    """Flag ``lead`` on one story per platform and game.
 
-    ``_pick_sides`` gives each ``(Date, Game)`` one side for both platforms,
+    ``_pick_sides`` gives each game one side for both platforms,
     with Over leads filling toward half of each date's games. Each platform
     flags its story led on that side, else its story led on the other side,
     else its first, the tightest, on both objective rows, so both platforms agree
     whenever both offer the side. ``commence_by_game`` is each game's tip keyed
-    ``(Date, Game)``, ``""`` when untimed, so a series posting one Game on two
-    dates reads each date's own tip. Flags read only the frame and those tips, so
-    reruns reproduce them. The frame is mutated in place and returned.
+    ``(League, Date, Game)``, ``""`` when untimed, so a series posting one Game on two
+    dates reads each date's own tip and two leagues sharing a ``Game`` label each read
+    their own. Flags read only the frame and those tips, so reruns reproduce them. The
+    frame is mutated in place and returned.
     """
     builder = stories[stories["objective"] == "builder"]
     picks = _pick_sides(builder, commence_by_game)
-    on_pick = [
-        side == picks[date, game]
-        for side, date, game in zip(
-            builder["lead_side"], builder["Date"], builder["Game"], strict=True
-        )
-    ]
+    games = zip(*(builder[col] for col in _GAME), strict=True)
+    on_pick = [side == picks[game] for side, game in zip(builder["lead_side"], games, strict=True)]
     top = (
         builder.assign(on_pick=on_pick, led=builder["lead_side"] != "")
         .sort_values(["on_pick", "led", "story_id"], ascending=[False, False, True])
-        .drop_duplicates(["platform", "Date", "Game"])
+        .drop_duplicates(["platform", *_GAME])
     )
-    story_key = ["platform", "Date", "story_id"]
+    story_key = ["platform", *_GAME, "story_id"]
     stories["lead"] = pd.MultiIndex.from_frame(stories[story_key]).isin(
         pd.MultiIndex.from_frame(top[story_key])
     )
@@ -111,9 +111,9 @@ def assign_leads(
 
 
 def _pick_sides(
-    builder: pd.DataFrame, commence_by_game: Mapping[tuple[str, str], str]
-) -> dict[tuple[str, str], str | None]:
-    """The side each ``(Date, Game)`` leads on: Over leads fill toward half of each date's games.
+    builder: pd.DataFrame, commence_by_game: Mapping[GameKey, str]
+) -> dict[GameKey, str | None]:
+    """The side each game leads on: Over leads fill toward half of each date's games.
 
     ``builder`` is the Bankroll Builder row of every story, and a game is led on a
     side when either platform has a story led on it. A game led on one side
@@ -124,26 +124,32 @@ def _pick_sides(
     two-sided game (a Thursday or Monday night NFL game) would lead on Under
     every time. The games with the highest ``star`` on an Over-led story take
     Over first, ties by tip from ``commence_by_game`` (untimed ``""`` last),
-    then by game key.
+    then by game key. A date's games are those of every league on it.
     """
-    picks: dict[tuple[str, str], str | None] = {}
+    picks: dict[GameKey, str | None] = {}
     for date, day in builder.groupby("Date"):
-        sides_by_game = day.groupby("Game")["lead_side"].agg(set).map(lambda sides: sides - {""})
-        over_star = day[day["lead_side"] == "Over"].groupby("Game")["star"].max()
+        sides_by_game = {
+            (league, date, game): sides - {""}
+            for (league, game), sides in day.groupby(["League", "Game"])["lead_side"]
+            .agg(set)
+            .items()
+        }
+        over = day[day["lead_side"] == "Over"]
+        over_star = over.groupby(["League", "Game"])["star"].max()
         two_sided = sorted(
             (game for game, sides in sides_by_game.items() if len(sides) == 2),
             key=lambda game: (
-                -over_star[game],
-                commence_by_game[date, game] == "",
-                commence_by_game[date, game],
+                -over_star[game[0], game[2]],
+                commence_by_game[game] == "",
+                commence_by_game[game],
                 game,
             ),
         )
         half = (len(sides_by_game) + 1) // 2
-        over_only = sum(sides == {"Over"} for sides in sides_by_game)
+        over_only = sum(sides == {"Over"} for sides in sides_by_game.values())
         for game, sides in sides_by_game.items():
             if len(sides) < 2:
-                picks[date, game] = next(iter(sides), None)
+                picks[game] = next(iter(sides), None)
         for overs_taken, game in enumerate(two_sided, start=over_only):
-            picks[date, game] = "Over" if overs_taken < half else "Under"
+            picks[game] = "Over" if overs_taken < half else "Under"
     return picks
