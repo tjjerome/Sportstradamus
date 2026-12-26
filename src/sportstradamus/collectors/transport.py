@@ -247,9 +247,9 @@ class CookieClient:
         Returns the decoded 2xx body; raises CollectorAuthError on 401/403 and
         requests.HTTPError once retries are exhausted (or on a non-retryable status).
         """
-        attempts = (*_RETRY_BACKOFF_S, None)
-        last_response = None
-        for backoff in attempts:
+        # Bounded by the schedule: the request after its last backoff raises whatever it gets.
+        backoffs = iter(_RETRY_BACKOFF_S)
+        while True:
             response = requests.request(
                 method,
                 url,
@@ -258,7 +258,6 @@ class CookieClient:
                 json=json_body,
                 timeout=REQUEST_TIMEOUT_S,
             )
-            last_response = response
             if response.status_code in _AUTH_STATUSES:
                 raise CollectorAuthError(
                     f"Source returned {response.status_code} for {method} {url} — "
@@ -269,8 +268,13 @@ class CookieClient:
                 self.last_response_headers = response.headers
                 return self._decode(response, accept)
             is_retryable = response.status_code == 429 or 500 <= response.status_code < 600
+            backoff = next(backoffs, None)
             if not is_retryable or backoff is None:
                 response.raise_for_status()
+                # raise_for_status passes a 1xx or 3xx, which holds no body to decode either.
+                raise requests.HTTPError(
+                    f"Source returned {response.status_code} for {method} {url}", response=response
+                )
             logger.warning(
                 "collector %s %s returned %s, retrying in %.1fs",
                 method,
@@ -279,9 +283,6 @@ class CookieClient:
                 backoff,
             )
             sleep(backoff)
-        last_response.raise_for_status()
-        # raise_for_status() above always raises on non-2xx; this is just for type checkers.
-        raise RuntimeError("unreachable")
 
     @staticmethod
     def _decode(response: requests.Response, accept: Accept) -> dict | list | str | bytes:

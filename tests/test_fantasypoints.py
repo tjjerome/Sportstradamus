@@ -141,6 +141,20 @@ def test_client_retries_on_500_then_gives_up(monkeypatch):
         _client().get("https://example/")
 
 
+def test_client_raises_on_a_status_that_is_neither_success_nor_error(monkeypatch):
+    """A 304 has no body to decode and nothing to retry: it raises at once, naming the status."""
+    calls = []
+
+    def not_modified(*a, **k):
+        calls.append(a)
+        return FakeResponse(304)
+
+    _patch_request(monkeypatch, not_modified)
+    with pytest.raises(requests.HTTPError, match="304"):
+        _client().get("https://example/")
+    assert len(calls) == 1
+
+
 def test_client_returns_text_when_accept_text(monkeypatch):
     _patch_request(
         monkeypatch,
