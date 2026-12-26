@@ -13,6 +13,7 @@ whose code ``ABBR_MAP`` remaps; two more pin the fetch's retry of a timed-out fe
 from __future__ import annotations
 
 import copy
+import logging
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from urllib.parse import parse_qs, urlparse
@@ -288,6 +289,22 @@ def test_get_sleeper_raises_once_every_try_times_out(monkeypatch: pytest.MonkeyP
     with pytest.raises(requests.Timeout):
         sleeper.get_sleeper()
     assert len(calls) == sleeper.SLEEPER_ATTEMPTS
+
+
+def test_get_sleeper_names_the_feed_that_answered_an_error(monkeypatch, caplog) -> None:
+    """A refused lines feed empties the board, so the log says which feed and what it answered."""
+
+    def get(url, timeout=None):
+        response = _FakeResponse(_ROUTES[url])
+        if url == sleeper.SLEEPER_AVAILABLE_URL:
+            response.status_code = HTTPStatus.SERVICE_UNAVAILABLE
+        return response
+
+    monkeypatch.setattr(sleeper.requests, "get", get)
+
+    with caplog.at_level(logging.WARNING, logger="log"):
+        assert sleeper.get_sleeper() == {}
+    assert f"Sleeper GET answered 503: {sleeper.SLEEPER_AVAILABLE_URL}" in caplog.text
 
 
 def test_sleeper_opponent_of_a_remapped_team_code() -> None:

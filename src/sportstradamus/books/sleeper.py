@@ -123,8 +123,10 @@ def _sleeper_fixture_fields(game, game_id):
 def _sleeper_fetch_json(url: str, *, deadline: float | None = None) -> dict | list | None:
     """GET a Sleeper endpoint; return the parsed JSON body, or ``None`` on a non-200.
 
-    A timeout or dropped connection is tried again, ``SLEEPER_ATTEMPTS`` tries in all; the
-    last try's error raises. A deadline bounds all attempts for optional game prices.
+    A non-200 is logged with its status: the caller drops what the feed would have held (the
+    whole board, for the lines or games feed), and nothing else says why. A timeout or dropped
+    connection is tried again, ``SLEEPER_ATTEMPTS`` tries in all; the last try's error raises.
+    A deadline bounds all attempts for optional game prices.
     """
     for attempt in range(1, SLEEPER_ATTEMPTS + 1):
         timeout = SLEEPER_TIMEOUT_S if deadline is None else deadline - monotonic()
@@ -140,6 +142,7 @@ def _sleeper_fetch_json(url: str, *, deadline: float | None = None) -> dict | li
                 f"Sleeper GET {attempt}/{SLEEPER_ATTEMPTS} failed: {url} ({type(error).__name__})"
             )
     if response.status_code != HTTPStatus.OK:
+        logger.warning(f"Sleeper GET answered {response.status_code}: {url}")
         return None
     return response.json()
 
