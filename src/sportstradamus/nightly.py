@@ -92,6 +92,7 @@ from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWN
 from sportstradamus.stats.game_scores import SettledGames
 from sportstradamus.strategies import _ledger_bankroll, _ledger_settlement, _ledger_store
 from sportstradamus.strategies.entry_replay import write_entry_results
+from sportstradamus.training import pair_mix
 from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
 from sportstradamus.upkeep import run_upkeep
 
@@ -660,6 +661,7 @@ def run(league, skip_update, history_only, log_level):
         lambda: monitor.replay_finished(stats, history, Archive(), now),
         needs=graded,
     )
+    stages.run("pair mix", pair_mix.keep_evidence, stats, history, needs=graded)
     if not skip_update:
         stages.run("sim refit", simulation.refit_due, stats, now)
     stages.run("sim prewarm", lambda: simulation.prewarm(stats, Archive(), now))

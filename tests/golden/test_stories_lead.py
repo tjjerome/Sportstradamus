@@ -2,10 +2,10 @@
 
 Pins the owner's 2026-10-03 decisions: ``Star`` comes from existing offer
 columns only (rank-1 depth, median-line percentile, market breadth; no MLB depth
-term), each side's lead seed is its most prominent story leg, and the slate
+term), a story's lead is the most prominent player its presets share, and the slate
 pass flags exactly one story per menu. Over leads fill toward half of each
 date's games, rounded up, the games with the brightest Over-led story first.
-The 2026-10-17 shape rule: an Over seeds a lead only in a shootout or a blowout.
+The 2026-10-17 shape rule: an Over leads only in a shootout or a blowout.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from sportstradamus.prediction.stories.lead import (
     _pick_sides,
     assign_leads,
     attach_prominence,
-    lead_seeds,
+    story_lead,
 )
 
 DAY, NEXT_DAY = "2026-10-03", "2026-10-04"
@@ -122,29 +122,24 @@ def test_line_and_breadth_lift_a_star_buried_in_the_usage_rank():
     assert star.min()["A'ja Wilson"] > star.max()["Rank-One Forward"]
 
 
-def _legs(*legs):
-    """``(player, bet, ev, star)`` per story leg -> lead_seeds' (ev, bet_df, star_of)."""
-    ev = {i: leg_ev for i, (_, _, leg_ev, _) in enumerate(legs)}
-    bet_df = {
-        i: {"Player": player, "Bet": bet, "EV": leg_ev}
-        for i, (player, bet, leg_ev, _) in enumerate(legs)
-    }
-    star_of = {i: star for i, (*_, star) in enumerate(legs)}
-    return ev, bet_df, star_of
-
-
-def test_lead_seeds_tie_breaks():
-    """Star beats EV, EV breaks a star tie, the name a full tie; one seed per side, and a
-    side with no leg seeds no story."""
+def test_a_storys_lead_is_its_brightest_player_on_a_side_the_game_allows():
+    """Star beats EV and EV breaks a star tie; an Over is passed over in a slow or unread game,
+    and a team's line leads nothing."""
+    line = {"Player": "SAS", "Bet": "Under", "EV": 1.2, "Market Level": "team"}
     cases = [
-        ([("Role", "Over", 0.95, 1.5), ("Star", "Over", 0.80, 2.5)], {"Over": 1}),
-        ([("Low", "Under", 0.80, 2.0), ("High", "Under", 0.90, 2.0)], {"Under": 1}),
-        ([("Zed", "Over", 0.80, 2.0), ("Abe", "Over", 0.80, 2.0)], {"Over": 1}),
-        ([("Up", "Over", 0.80, 1.0), ("Down", "Under", 0.95, 2.0)], {"Over": 0, "Under": 1}),
+        ([("Role", "Over", 0.95, 1.5), ("Star", "Over", 0.80, 2.5)], "shootout", "Star"),
+        ([("Low", "Under", 0.80, 2.0), ("High", "Under", 0.90, 2.0)], "even", "High"),
+        ([("Up", "Over", 0.95, 3.0), ("Down", "Under", 0.80, 1.0)], "blowout", "Up"),
+        ([("Up", "Over", 0.95, 3.0), ("Down", "Under", 0.80, 1.0)], "grind", "Down"),
+        ([("Up", "Over", 0.95, 3.0)], "coinflip", ""),
     ]
-    for legs, seeds in cases:
-        assert lead_seeds(*_legs(*legs), "shootout") == seeds, legs
-    assert lead_seeds(*_legs(("Up", "Over", 0.90, 1.0)), "blowout") == {"Over": 0}
+    for legs, shape, player in cases:
+        bet_df = {
+            i: {"Player": name, "Bet": bet, "EV": ev, "Market Level": "player"}
+            for i, (name, bet, ev, _) in enumerate(legs)
+        } | {len(legs): line}
+        stars = {i: star for i, (*_, star) in enumerate(legs)} | {len(legs): 0.0}
+        assert story_lead(list(bet_df), bet_df, stars, shape)[1] == player, (legs, shape)
 
 
 def _stories(*stories):

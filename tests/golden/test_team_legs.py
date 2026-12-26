@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from sportstradamus import simulation
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.leg_schema import build_leg
 from sportstradamus.prediction import correlation, pair_correlation, parlay, team_legs
@@ -31,6 +32,7 @@ from sportstradamus.prediction.correlation import (
     _select_bet_offers,
     find_correlation,
 )
+from sportstradamus.prediction.stories import menu
 from sportstradamus.prediction.stories.lead import attach_prominence
 from sportstradamus.prediction.stories.legs import (
     enrich_legs,
@@ -38,6 +40,8 @@ from sportstradamus.prediction.stories.legs import (
     validate_parlay_legs,
 )
 from sportstradamus.prediction.stories.why import attach_offer_why
+from sportstradamus.simulation.draws import GameDraws
+from sportstradamus.simulation.run import Simulated
 from sportstradamus.strategies._ledger_selection import candidates
 from tests.golden.test_correlation_helpers import _mlb_legs, _mlb_stats, _stats_for
 from tests.golden.test_ledger import DATE as SLATE
@@ -160,6 +164,68 @@ def test_a_lines_role_is_its_slot_in_every_league():
         assert roles.tolist() == ["TEAM", "GAME"], league
 
 
+def _simulated(sims=20_000) -> Simulated:
+    """The board's game: Tatum's points and Brown's rebounds share half their variance,
+    Brunson's assists answer to nothing, and Towns sits in all but a twentieth of the games."""
+    rng = np.random.default_rng(11)
+    shared = rng.normal(size=sims)
+    tatum, brown = (np.sqrt(0.5) * shared + np.sqrt(0.5) * rng.normal(size=sims) for _ in range(2))
+    box = np.zeros((sims, 4, 3), np.int16)
+    box[:, 0, 0] = np.round(28 + 6 * tatum)
+    box[:, 1, 1] = np.round(100 * (7 + 2 * brown))
+    box[:, 2, 2] = np.round(100 * (7 + 2 * rng.normal(size=sims)))
+    box[:, 3, 1] = np.round(100 * (12 + 3 * shared))
+    played = np.ones((sims, 4), bool)
+    played[sims // 20 :, 3] = False
+    score = rng.poisson(110.0, (sims, 2))
+    game = GameDraws(
+        league="NBA",
+        teams=("NYK", "BOS"),
+        players=tuple(row[0] for row in _PLAYERS),
+        side=np.array([1, 1, 0, 0]),
+        stats=("PTS", "REB", "AST"),
+        box=box,
+        first_box=box // 2,
+        score=score,
+        first_score=score // 2,
+        played=played,
+        tilt=np.zeros((sims, 2)),
+        scoring={},
+    )
+    mean = score.mean(axis=0)
+    return Simulated(game, np.zeros(2), mean, mean, np.full(sims, 1 / sims), None)
+
+
+def test_two_players_correlation_is_the_fitted_mix_of_the_table_and_the_simulation(monkeypatch):
+    """A pair the simulation cannot read, and a run that simulated nothing, keep the table's."""
+    tatum, brown, brunson, towns = (f"{player}|{market}|Over" for player, _, market, *_ in _PLAYERS)
+    mix = {"team": {"table": 0.5, "simulation": 1.0}, "opp": {"table": 2.0, "simulation": 0.0}}
+    monkeypatch.setattr(pair_correlation, "mixes", lambda: {"NBA": mix})
+    # The box counts rebounds and assists in hundredths, so each line falls between two of them.
+    board = [
+        {**offer, "Line": offer["Line"] if offer["Market"] == "PTS" else 100 * offer["Line"]}
+        for offer in _board()
+    ]
+    rho = {}
+    for run, games in (("alone", {}), ("mixed", {("NBA", "2026-12-04", "BOS/NYK"): _simulated()})):
+        monkeypatch.setattr(simulation, "board_draws", lambda _at, games=games: games)
+        corr_sink: list = []
+        _search(monkeypatch, board, corr_sink=corr_sink, scored_at=pd.Timestamp("2026-12-04"))
+        rho[run] = {frozenset((row["leg_a"], row["leg_b"])): row["rho"] for row in corr_sink}
+
+    def rises(eta):
+        return pytest.approx(pair_correlation.RHO_MAX * np.tanh(eta), abs=0.03)
+
+    simulated = np.arctanh(0.5 / pair_correlation.RHO_MAX)
+    assert rho["alone"][frozenset({tatum, brown})] == rises(0.4)
+    assert rho["mixed"][frozenset({tatum, brown})] == rises(0.5 * 0.4 + simulated)
+    assert rho["mixed"][frozenset({tatum, brunson})] == rises(2.0 * 0.3)
+    # Towns plays in 1,000 of the games, too few to read him in.
+    for other in (tatum, brown, brunson):
+        pair = frozenset({towns, other})
+        assert rho["mixed"][pair] == rho["alone"][pair]
+
+
 def test_a_lines_pairs_read_zero_and_its_subjects_other_lines_never_combine(monkeypatch, lines):
     corr_sink: list = []
 
@@ -278,15 +344,15 @@ def test_the_board_lists_a_line_the_fit_priced_though_no_model_scored_it(monkeyp
     assert offer_df.loc[offer_df["Market Level"] != "player", "Position"].eq("").all()
 
 
-def test_a_line_stays_out_of_the_stories(monkeypatch, lines):
-    """A story reads its game's player legs alone; a line leg tells no story, is no star and
-    moves no player's star, and its case says nothing (its form, matchup and model columns
-    are a player's, blank on a line)."""
+def test_a_line_joins_a_storys_entries_and_none_of_its_prose(monkeypatch, lines):
+    """A story's entries may hold a line; no headline names one, it is no star and moves no
+    player's star, and its case says nothing (its form, matchup and model columns are a
+    player's, blank on a line)."""
     story_sink: list = []
     _search(monkeypatch, [*_board(), *lines.values()], story_sink=story_sink)
     (ctx,) = story_sink
     assert sorted(ctx.leg_indices) == sorted(ctx.bet_df)
-    assert {leg["Market Level"] for leg in ctx.bet_df.values()} == {"player"}
+    assert any(team_legs.is_line(leg) for leg in ctx.bet_df.values())
 
     offers = pd.DataFrame([*_board(), *lines.values()])
     enriched = enrich_legs(
@@ -301,6 +367,33 @@ def test_a_line_stays_out_of_the_stories(monkeypatch, lines):
     assert stars == [*alone, 0.0, 0.0, 0.0]
 
     assert attach_offer_why(pd.DataFrame(list(lines.values())))["Why"].tolist() == ["", "", ""]
+
+
+def test_a_storys_headline_never_reads_a_line_as_a_player(monkeypatch, lines):
+    """Hockey's BOS leg shares a player, side and number with this game's BOS spread; a story
+    holding the spread takes none of its words from hockey."""
+    spread = {**lines["matchup"], "Fit Prob": 0.80, "EV": 1.46, "Game Tie": "loss"}
+    board = [_player(*row[:-1], 0.60) for row in _PLAYERS]
+    story_sink: list = []
+    _search(monkeypatch, [*board, spread], story_sink=story_sink)
+    (ctx,) = story_sink
+    # The simulation ties the spread to every player, tighter than any two of them.
+    (at,) = (i for i, leg in ctx.bet_df.items() if leg["Player"] == "BOS")
+    players = [i for i in ctx.bet_df if i != at]
+    ctx.g.C[at, players] = ctx.g.C[players, at] = 0.5
+    hockey = {**spread, "League": "NHL", "Game": "BOS/MTL", "Avg 5": 9.0, "DVPOA": 0.4}
+    offers = pd.DataFrame([hockey, *board]).assign(Star=0.0)
+    told = []
+    monkeypatch.setattr(
+        menu, "thesis_variants", lambda legs, *_, **__: told.append(legs) or (["A story"], 0, {})
+    )
+
+    stories = menu.build_game_stories(story_sink, offers, pd.DataFrame(), None)
+
+    builders = stories.loc[stories["objective"] == "builder", "legs"]
+    assert any(leg["player"] == "BOS" for legs in builders for leg in legs)
+    assert {leg.player for legs in told for leg in legs} <= {player for player, *_ in _PLAYERS}
+    assert not stories["dek"].str.contains("BOS").any()
 
 
 def test_the_cross_game_ledger_deals_no_line(lines):

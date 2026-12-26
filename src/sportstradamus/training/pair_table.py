@@ -15,7 +15,14 @@ from scipy.optimize import minimize
 from scipy.stats import norm
 
 from sportstradamus.prediction.joint import bivariate_density, pair_excess
-from sportstradamus.prediction.pair_correlation import RHO_MAX, ROLE_SHARES, LeagueTable, Slope
+from sportstradamus.prediction.pair_correlation import (
+    MAX_ETA,
+    MIX_START,
+    RHO_MAX,
+    ROLE_SHARES,
+    LeagueTable,
+    Slope,
+)
 
 # A cell or market pair with fewer settled pairs than this gets no constant of its own.
 MIN_CELL_PAIRS = 30
@@ -27,9 +34,6 @@ SLOPE_RIDGE = 300.0
 # passes ``MIN_SLOPE_SPREAD``: a value that barely varies tells no slope from the constant.
 MIN_SLOPE_PAIRS = 300
 MIN_SLOPE_SPREAD = 0.01
-# A fitted coefficient stops this far from zero. Pairs that always agree (one player's two
-# fantasy scores) have no finite best constant; past this, tanh moves a correlation under 0.005.
-MAX_ETA = 3.0
 # ``fit`` finds its constants by this many scoring steps, none longer than ``_MAX_STEP``, so
 # a constant can travel from zero to the bound; the research fit took the same.
 _SCORING_STEPS = 10
@@ -224,15 +228,16 @@ def fit(counts: pd.DataFrame) -> LeagueTable:
     }
 
 
+def _constants(table: LeagueTable, cell: pd.Series, pair: pd.Series) -> np.ndarray:
+    """Each pair's constant: its cell's in ``table``, else its market pair's."""
+    return cell.map(table["cells"]).fillna(pair.map(table["pairs"])).fillna(0.0).to_numpy()
+
+
 def _slopes_on(
     table: LeagueTable, pairs: pd.DataFrame, keys: np.ndarray, values: np.ndarray
 ) -> dict[str, Slope]:
-    """Each key's slope on its pairs' ``values`` (``_slope``), on top of each pair's constant.
-
-    A pair's constant is its cell's in ``table``, else its market pair's.
-    """
-    cell, pair = _keys(pairs)
-    offset = cell.map(table["cells"]).fillna(pair.map(table["pairs"])).fillna(0.0).to_numpy()
+    """Each key's slope on its pairs' ``values`` (``_slope``), on top of each pair's constant."""
+    offset = _constants(table, *_keys(pairs))
     slopes = {}
     for key, rows in pairs.groupby(keys).indices.items():
         slope = _slope(pairs.iloc[rows], offset[rows], values[rows])
@@ -278,3 +283,49 @@ def fit_link_slopes(table: LeagueTable, linked: pd.DataFrame) -> dict[str, Slope
     """
     _, pair = _keys(linked)
     return _slopes_on(table, linked, pair.to_numpy(), linked["link"].to_numpy(float))
+
+
+def table_eta(table: LeagueTable, pairs: pd.DataFrame) -> np.ndarray:
+    """Each settled pair's eta as ``pair_correlation.correlation`` reads it, its slope included.
+
+    Args:
+        table: A league's table, its slopes with it.
+        pairs: Settled pairs, one row a pair, each with the ``share_b`` and ``link`` a slope
+            reads, blank where it has none.
+    """
+    cell, pair = _keys(pairs)
+    slopes = pd.DataFrame.from_dict(
+        table.get("slopes", {}), orient="index", columns=["center", "slope"]
+    )
+    read = slopes.reindex(cell.where(cell.isin(slopes.index), pair))
+    value = pairs["share_b"].fillna(pairs["link"]).to_numpy(float)
+    moved = read["slope"].to_numpy(float) * (value - read["center"].to_numpy(float))
+    return _constants(table, cell, pair) + np.nan_to_num(moved)
+
+
+def mix_evidence(pairs: pd.DataFrame) -> pd.DataFrame:
+    """What settled pairs say of the weights on two estimates' etas, summed by game and scope.
+
+    A sum of scores and of squared scores at ``pair_correlation.MIX_START`` is all
+    ``pair_correlation.mix_of`` needs: correlations this small leave the likelihood so near
+    quadratic that one step from there lands on its best weights to the second decimal.
+
+    Args:
+        pairs: Settled pairs, one row a pair, with the ``game_id``, the ``date`` and what each
+            estimate said before the game: ``eta_table`` and ``eta_simulation``.
+
+    Returns:
+        ``pair_correlation.EVIDENCE``'s columns, one row a game and scope.
+    """
+    etas = pairs[["eta_table", "eta_simulation"]].to_numpy(float)
+    _, score = _chance_and_score(_points(pairs), MIX_START * etas.sum(axis=1))
+    by_table, by_simulation = score * etas.T
+    rows = pairs[["date", "game_id", "scope"]].assign(
+        pairs=1,
+        score_table=by_table,
+        score_simulation=by_simulation,
+        info_table=by_table**2,
+        info_cross=by_table * by_simulation,
+        info_simulation=by_simulation**2,
+    )
+    return rows.groupby(["date", "game_id", "scope"], as_index=False).sum()

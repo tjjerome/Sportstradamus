@@ -71,7 +71,7 @@ leftover `<repo-dir>` as an input redirect, and the line never runs.
 |---|---|---|---|
 | `prophecize` | hourly, 8am–8pm | 20 min | score offers; write dashboard snapshots, forward captures, pickem pool and paper decisions |
 | `confer` | 5 slots a day | 10 min | broad odds/props fetch, the credit governor deciding which leagues each slot fetches; then retry a pending paper decision |
-| `reflect` | nightly 2am | 3 h | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, the NBA's and NHL's play-by-play links, the WNBA's play-by-play and the game simulation's nightly steps; then the upkeep that has come due (below) |
+| `reflect` | nightly 2am | 3 h | grade history, profit-sim + calibration summaries + simulated-bettor ledger, the money table, the EV fit's table, the sportsbook weights, the NBA's and NHL's play-by-play links, the WNBA's play-by-play, the game simulation's nightly steps and the pair mix; then the upkeep that has come due (below) |
 | `meditate` | weekly, by hand on the dev box | 8 h under `run_job.sh` | retrain models; `--sync` pulls before and pushes after (below) |
 | `vigil` | every 10 min, game hours | 5 min | closing-line capture for games starting in 5–25 min; no-op tick when nothing is due or spooled |
 
@@ -277,7 +277,7 @@ ride existing jobs: NBA's gamelog update refreshes the current season's per-game
 absence lists on every `prophecize`, and the NFL simulation's weekly refit tops up its
 weather history inside `reflect` (below).
 
-Three fitted tables refit inside the recurring jobs, with no step of their own:
+Four fitted tables refit inside the recurring jobs, with no step of their own:
 
 - **The book weights** behind the EV stamp's `Book Prob` refit nightly in `reflect`, after
   the EV fit's table (`book_consensus.refit`), into `data/runtime/book_consensus.json`. It grades each
@@ -295,6 +295,14 @@ Three fitted tables refit inside the recurring jobs, with no step of their own:
   league's other `corr_*` files, in a full sync and in a `--league` send.
   `meditate --rebuild-correlations` refits it without retraining
   ([handoffs/profit-engine.md](handoffs/profit-engine.md) §5.3).
+- **The pair mix**, what the pair table and the game simulation each count for in an entry's
+  correlations, refits nightly in `reflect` after the finished games are replayed
+  (`training/pair_mix.py`): each new game's pairs are judged against both estimates and summed
+  into `data/runtime/pair_mix.parquet`, and every scoring run solves the weights from that file.
+  It is written on prod where it is read, and `sync_from_prod.sh` brings it to the dev box. A
+  league with no evidence reads its pair table alone. The file's first rows are past seasons
+  replayed once on the dev box and copied to prod
+  ([handoffs/pair-correlation.md](handoffs/pair-correlation.md) §5, "The mix").
 - **The game simulation's tables** refit weekly inside `reflect` where one is due
   (`simulation.refit_due`), and inside `meditate` after the pair model's. Each simulated
   league's `refit` (`simulation.LEAGUES`) brings its store of played games, and the NFL's
@@ -354,6 +362,7 @@ nothing.
 - `monitor.replay_finished` replays each finished game once its posted lines are graded, for
   at most 10 minutes a night (about 2.6 seconds a game on the dev box), into
   `data/runtime/sim_replay/`. A box's first nights work through the games since 2026-11-13.
+- `pair_mix.keep_evidence` judges the newly replayed games' pairs for the pair mix (above).
 - `simulation.refit_due` refits a table where one is due: weekly, once the week's games are
   stored, or after a push that wants a new layout. It adds the settings it chose to
   `data/runtime/sim_fits.parquet`. `--skip-update` skips it.

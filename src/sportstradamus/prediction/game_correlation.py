@@ -1,90 +1,75 @@
-"""Read a game/player pair's dependence from matched simulation outcomes."""
+"""Read a game's own simulated games into its legs' correlations.
+
+The pair table (``pair_correlation``) reads two legs off games already played. The game's
+simulated games read the same two legs off this game: who starts, how the team plays, what the
+books make of it. ``with_simulation`` serves the mix of the two that settled games support.
+"""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import numpy as np
 import pandas as pd
-from scipy.special import ndtri
 
-from sportstradamus.game_lines import game_results
-from sportstradamus.prediction import pair_correlation
-from sportstradamus.prediction.joint import pair_excess
+from sportstradamus.prediction import pair_correlation, team_legs
+from sportstradamus.prediction.joint import implied_rho
 from sportstradamus.simulation.run import Simulated
-from sportstradamus.simulation.scripts import leg_outcomes
+from sportstradamus.simulation.scripts import leg_outcomes, pair_chances
 
-# Quantile evaluation and rho inversion need outcomes observed on both sides.
+# Inverting the copula needs each outcome seen on both sides.
 _CHANCE_LIMIT = 1e-5
-# Twelve halvings resolve a rho to under 0.0005 on the copula's admissible range.
-_HALVINGS = 12
 
 
-def _game_outcomes(simulated: Simulated, line: dict) -> np.ndarray | None:
-    scores = simulated.draws.scores(line["Game Window"])
-    if scores is None:
-        return None
-    if simulated.draws.teams[1] != line["Team"]:
-        scores = scores[:, ::-1]
-    return game_results(line, *scores.T)
-
-
-def _outcome_arrays(
-    simulated: Simulated, offers: pd.DataFrame, eligible: np.ndarray, *, game: bool
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    rows = []
-    indices = []
-    players = {name: i for i, name in enumerate(simulated.draws.players)}
-    for index, offer in zip(
-        offers.index[eligible], offers.loc[eligible].to_dict("records"), strict=True
-    ):
-        outcome = (
-            _game_outcomes(simulated, offer) if game else leg_outcomes(simulated, offer, players)
-        )
-        if outcome is not None:
-            indices.append(index)
-            rows.append(outcome)
-    outcomes = np.asarray(rows)
-    return (
-        np.asarray(indices, dtype=int),
-        (outcomes > 0).astype("float32"),
-        (outcomes != 0).astype("float32"),
-    )
-
-
-def simulated_pair_rhos(
-    simulated: Simulated,
+def with_simulation(
+    C: np.ndarray,
     offers: pd.DataFrame,
-    missing: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
-    """Invert the Gaussian copula on weighted same-draw wins with pushes removed."""
-    is_line = offers["Game Market"].notna().to_numpy()
-    games, gw, gv = _outcome_arrays(simulated, offers, is_line & missing.any(axis=1), game=True)
-    props, pw, pv = _outcome_arrays(simulated, offers, ~is_line & missing.any(axis=1), game=False)
-    if not len(games) or not len(props):
-        return None
+    simulated: Simulated,
+    mix: Mapping[str, pair_correlation.Mix],
+) -> np.ndarray:
+    """``C`` with the game's simulated games read in.
 
-    mass = simulated.weights.astype("float32")
-    joint_valid = (gv * mass) @ pv.T
-    with np.errstate(divide="ignore", invalid="ignore"):
-        left = ((gw * mass) @ pv.T) / joint_valid
-        right = ((gv * mass) @ pw.T) / joint_valid
-        both = ((gw * mass) @ pw.T) / joint_valid
-    good = np.logical_and.reduce(
-        (
-            missing[np.ix_(games, props)],
-            left > _CHANCE_LIMIT,
-            right > _CHANCE_LIMIT,
-            left < 1 - _CHANCE_LIMIT,
-            right < 1 - _CHANCE_LIMIT,
-        )
+    Two players' legs take the league's fitted mix of the table and the simulation, each leg of
+    a pair the simulation cannot read keeping the table's. A game line beside a player's leg
+    takes the simulation's read only where the table has none.
+
+    Args:
+        C: Leg-by-leg correlations off the pair table, NaN where it names no entry.
+        offers: The legs, in ``C``'s order.
+        simulated: The game's simulated games.
+        mix: The league's weights by scope (``pair_correlation.mixes``), empty before any.
+    """
+    players = {name: at for at, name in enumerate(simulated.draws.players)}
+    legs = offers.to_dict("records")
+    outcomes = [leg_outcomes(simulated, leg, players) for leg in legs]
+    read = np.array([at for at, outcome in enumerate(outcomes) if outcome is not None], dtype=int)
+    if len(read) < 2:
+        return C
+    chances = pair_chances(np.asarray([outcomes[at] for at in read]), simulated.weights)
+    first, second = np.triu_indices(len(read), 1)
+    pairs = tuple(part[first, second] for part in chances)
+    first, second = read[first], read[second]
+    out = C.copy()
+
+    def write(which: np.ndarray, rho: np.ndarray) -> None:
+        out[first[which], second[which]] = out[second[which], first[which]] = rho
+
+    is_line = np.array([team_legs.is_line(leg) for leg in legs])
+    unnamed = (is_line[first] != is_line[second]) & np.isnan(C[first, second])
+    one, other, both, _ = pairs
+    live = np.minimum(one, other) > _CHANCE_LIMIT
+    unnamed &= live & (np.maximum(one, other) < 1 - _CHANCE_LIMIT)
+    write(
+        unnamed,
+        implied_rho(one[unnamed], other[unnamed], both[unnamed], pair_correlation.RHO_MAX),
     )
-    a, b = ndtri(left[good]), ndtri(right[good])
-    target = both[good] - left[good] * right[good]
-    low = np.full(len(target), -pair_correlation.RHO_MAX)
-    high = -low
-    for _ in range(_HALVINGS):
-        middle = (low + high) / 2
-        below = pair_excess(a, b, middle) < target
-        low = np.where(below, middle, low)
-        high = np.where(below, high, middle)
-    row, col = np.nonzero(good)
-    return games[row], props[col], (low + high) / 2
+
+    names, teams = offers["Player"].to_numpy(), offers["Team"].to_numpy()
+    two_players = ~is_line[first] & ~is_line[second] & (names[first] != names[second])
+    scope = np.where(teams[first] == teams[second], "team", "opp")
+    for name, weights in mix.items():
+        own = np.flatnonzero(two_players & (scope == name))
+        eta = pair_correlation.simulated_eta(*(part[own] for part in pairs))
+        own, eta = own[~np.isnan(eta)], eta[~np.isnan(eta)]
+        write(own, pair_correlation.mixed(C[first[own], second[own]], eta, weights))
+    return out

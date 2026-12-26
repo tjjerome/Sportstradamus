@@ -20,7 +20,7 @@ _LINE_MISSED = ("loss", 0, 0)
 # Underdog stakes this share of a Combo on the game line and holds the rest for the player
 # picks, which then ride on what the line paid. Sleeper publishes no split; the owner takes
 # Underdog's for it (docs/handoffs/dfs-products.md §3).
-_LINE_SHARE = 0.9
+LINE_SHARE = 0.9
 # What the player picks beside a line pay when all hit, by how many there are.
 PICK_TABLES = {"Underdog": underdog_payouts["power"], "Sleeper": sleeper_payouts["power"]}
 
@@ -107,7 +107,7 @@ def posted_quote(
             else 1.0
         )
         for result, line_return in returned.items():
-            held = 1 - _LINE_SHARE + _LINE_SHARE * line_return
+            held = 1 - LINE_SHARE + LINE_SHARE * line_return
             payouts[result, 0, pushes] = Decimal(str(power * held))
     return MixedQuote(payouts)
 

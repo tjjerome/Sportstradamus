@@ -7,7 +7,8 @@ happened and the posted lines against it (``validate.replay``), and appends the 
 is replayed once under each table layout, when its posted lines are graded: the gamelog
 grades them a day or so after the period store holds its box. Beside the frames, a game the
 table had not read keeps, once, how its simulated games read each two posted lines on two
-players together (``pair_file``): the history a pair slope is fitted on.
+players together (``pair_file``): the history ``training.pair_mix`` weighs the simulation's
+correlations on.
 """
 
 from collections.abc import Iterable, Mapping
@@ -81,6 +82,11 @@ def pair_file(game: Game) -> Path:
     )
 
 
+def pair_files(league: str) -> list[Path]:
+    """Every pair file (``pair_file``) of a league, oldest game first."""
+    return sorted((SIM_REPLAY_DIR / "pairs" / league).glob("*/*.parquet"))
+
+
 def read_replays(league: str) -> dict[str, pd.DataFrame]:
     """A league's replay frames by name (``FRAMES``); one never written holds no rows."""
     frames = {}
@@ -109,7 +115,7 @@ def _replay_league(
     over = finished(module.games(stat_data), simulation.game_day(now))
     pending = [game for game in over if game.game_id not in done]
     quotes = line_quotes(archive, code, {game.date for game in pending})
-    lines = _main_lines(history, code)
+    lines = main_lines(history, code)
     replayed = 0
     for game in tqdm(pending, desc=f"{code} replays", unit="game"):
         if perf_counter() >= deadline:
@@ -176,7 +182,7 @@ def _replay_game(
     return True
 
 
-def _main_lines(history: pd.DataFrame, code: str) -> pd.DataFrame:
+def main_lines(history: pd.DataFrame, code: str) -> pd.DataFrame:
     """The league's player main lines, in the columns a replay's posted lines carry.
 
     ``market`` is named as the box names it, ``Team`` as the schedule names it, ``Result`` is

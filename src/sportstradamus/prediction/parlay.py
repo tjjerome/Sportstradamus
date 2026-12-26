@@ -50,9 +50,9 @@ class GameScoringContext:
     payout tables for the beam search; the story-menu generator reuses the same
     objects to score story subsets that beam search never enumerates (it only
     keeps both-team parlays). ``leg_indices`` are positions into ``g``'s matrices
-    (the player legs of the game's pool); ``bet_df`` maps the same positions to their
-    offer records (``Player``/``Team``/``Market``/``Bet``/``EV``/…). Collected per game
-    into the opt-in ``story_sink``; one context per ``(platform, game)``.
+    (the game's pool); ``bet_df`` maps the same positions to their offer records
+    (``Player``/``Team``/``Market``/``Bet``/``EV``/…). Collected per game into the
+    opt-in ``story_sink``; one context per ``(platform, game)``.
     """
 
     platform: str
@@ -239,7 +239,7 @@ def mixed_entry_candidates(g: GameArrays, bet_df: dict, info: dict, max_size: in
     return output
 
 
-def _combo_value(indexes, g, legs, platform, win, sig, joint):
+def combo_value(indexes, g, legs, platform, win, sig, joint):
     """A Combo's ``EV`` and all-hit ``Boost`` at the app's posted prices."""
     arr = np.asarray(indexes)
     game_leg = next(i for i, leg in enumerate(legs) if team_legs.is_line(leg))
@@ -261,7 +261,7 @@ def _mixed_rows(candidates, g, bet_df, info, mapped, win):
         joint = all_hit_probability(win[np.asarray(indexes)], sig)
         if joint <= 0:
             continue
-        value = _combo_value(indexes, g, legs, info["Platform"], win, sig, joint)
+        value = combo_value(indexes, g, legs, info["Platform"], win, sig, joint)
         priced.append((value["EV"], joint, value, legs))
         if len(priced) == _EXACT_PRICED_PER_SIZE:
             break

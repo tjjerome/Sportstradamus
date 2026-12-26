@@ -210,7 +210,14 @@ def games(scored_at: pd.Timestamp) -> pd.DataFrame:
 
 
 def board_scripts(scored_at: pd.Timestamp) -> dict[tuple[str, str, str], scripts.GameScripts]:
-    """Each game the run stamped ``scored_at`` has read, as its scripts.
+    """Each game the run stamped ``scored_at`` has read (``board_draws``), as its scripts."""
+    return {
+        key: scripts.game_scripts(simulated) for key, simulated in board_draws(scored_at).items()
+    }
+
+
+def board_draws(scored_at: pd.Timestamp) -> dict[tuple[str, str, str], Simulated]:
+    """Each game the run stamped ``scored_at`` has simulated.
 
     Args:
         scored_at: The run's stamp, as ``stamp`` was given it.
@@ -220,9 +227,7 @@ def board_scripts(scored_at: pd.Timestamp) -> dict[tuple[str, str, str], scripts
         key ``snapshot.game_rows`` writes.
     """
     return {
-        (league, str(date), "/".join(sorted(simulated.draws.teams))): scripts.game_scripts(
-            simulated
-        )
+        (league, str(date), "/".join(sorted(simulated.draws.teams))): simulated
         for (league, _), (date, simulated) in _run(scored_at).games.items()
     }
 

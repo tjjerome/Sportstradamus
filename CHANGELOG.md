@@ -8,7 +8,6 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 ### Added
 - Constellation stars sit on their drawing: a busy game's extra stars trace its lines, and 80 templates' line-work was redrawn to follow the art.
 - Entries holding a game line carry an EV at the app's posted prices, in the search and on the slip, so one can be a game's best entry.
-- The Games page offers each game's highest-EV entry, priced and ready to load, above its scripts.
 - The slip shelf's Float slips toggle floats a locked slip's summary over the Underdog or Sleeper app in a picture-in-picture window.
 - `meditate --sync` pulls from prod, trains and pushes; in a terminal `meditate` draws a live view of the run with an ETA.
 - NHL first-period and MLB first-inning and first-five game lines settle from play-by-play.
@@ -17,9 +16,9 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - Nightly game replay grades each pillar with shared Brier and pooled weekly top-decile returns by market.
 - Team, matchup and game lines are four-point diamond stars on the constellation; the Board's phone cards and the offer-detail header show the player's headshot.
 - The Games forecast reads as a scoreboard with a win-chance bar and the Games hero no longer overlaps its glyph on a phone.
-- The nightly replay keeps each new game's simulated read of every posted pair of two players, the history for a pair-table slope.
+- The nightly replay keeps each new game's simulated read of every posted pair of two players.
 - Stories read the game simulation: the case and the dek say which way the game must go, in at most 25 and 20 words with no figure, and the dashboard shows the chances beside them.
-- Each game script on the Games page loads its preset into the constellation again, its menu shows only the headline, and a simulated game's menu gains a story for each way the game can go.
+- Each game script on the Games page loads its preset into the constellation again and its menu shows only the headline.
 
 ### Security
 - Dependabot fixes: Pillow 13.0, certifi 2026.10.23, Brotli 1.2.1, urllib3 2.8, setuptools 84.2;
@@ -27,6 +26,8 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
   first release that allows Pillow 13.
 
 ### Changed
+- Two players' correlation mixes the pair table with the game's simulation, by weights refit nightly on how each has done.
+- Game scripts are families of tightly correlated entries, game lines included, and load only entries worth 0.95 a unit or more.
 - The constellation gives each game-line question one star, its highest-EV side, draws strong correlations bolder, and previews on hover only the ties that help.
 - The constellation draws a line for a correlation of 0.1 or more (was 0.05) and seats its stars so the strongest lines follow the drawing.
 - A game's entry pool holds up to 4 legs a player, 24 a team and 40 a game (was 2, 12 and 24).

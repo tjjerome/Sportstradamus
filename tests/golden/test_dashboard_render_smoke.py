@@ -605,13 +605,19 @@ def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):
     assert list(solved.values()) == [[0.9, 1.0]]
 
 
-def test_games_loads_the_highest_ev_entry_where_a_game_has_no_script(monkeypatch, tmp_path):
-    """The best entry is the platform's highest fitted EV, not the model's highest claim, and
-    a combo with no EV or another app's entry never takes its place. An entry holding a game
-    line leads like any other and loads on the line's own rung and side."""
+def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
+    """Choosing a game script leaves the slip alone; its load button seeds the constellation,
+    a game line on the preset's own rung and side."""
     picks = [
-        {**_OFFER_ROWS[0], "Player": player, "Fit Prob": 0.52, "EV": 0.96}
-        for player in ("J. Brunson", "K. Towns", "M. Bridges")
+        {**_OFFER_ROWS[0], "Fit Prob": 0.52, "EV": 0.96, "Pick": True},
+        {
+            **_OFFER_ROWS[0],
+            "Player": "K. Towns",
+            "Market": "REB",
+            "Fit Prob": 0.5,
+            "EV": 0.93,
+            "Pick": True,
+        },
     ]
     total = {
         **_OFFER_ROWS[0],
@@ -634,49 +640,6 @@ def test_games_loads_the_highest_ev_entry_where_a_game_has_no_script(monkeypatch
         for line in (220.5, 221.5)
         for side in ("over", "under")
     ]
-    brunson, towns, bridges = map(build_leg, picks)
-    under = build_leg(rungs[3])
-    picks += rungs
-    entry = {"Game": "NYK/SAS", "Date": "2026-07-04", "Platform": "Underdog", "Boost": 3.5}
-    entries = [
-        {**entry, "EV": 0.94, "Model EV": 1.40, "legs": [brunson, bridges]},
-        {**entry, "EV": None, "Model EV": None, "legs": [towns, bridges]},
-        {**entry, "EV": 1.04, "Model EV": None, "legs": [under, brunson, towns]},
-        {**entry, "EV": 1.20, "Model EV": 1.20, "legs": [towns, bridges], "Platform": "Sleeper"},
-    ]
-    data_module = importlib.import_module("sportstradamus.dashboard.data")
-    for name, rows in (("CURRENT_OFFERS_PATH", picks), ("CURRENT_PARLAYS_PATH", entries)):
-        pd.DataFrame(rows).to_parquet(tmp_path / name)
-        monkeypatch.setattr(data_module, name, tmp_path / name)
-    monkeypatch.setattr(data_module, "CURRENT_GAME_STORIES_PATH", tmp_path / "absent")
-    st.cache_data.clear()
-
-    at = AppTest.from_file(str(_APP), default_timeout=30)
-    at.run()
-    at.switch_page("surfaces/games.py")
-    at.run()
-    assert not at.exception
-    assert _stat_cells(at)["EV"] == "1.04"
-    at.button(key="best_entry_load").click().run()
-    assert not at.exception
-    line, *players = at.session_state["slip_legs"]
-    assert (line["game_option_id"], line["line"]) == ("under-221.5", 221.5)
-    assert [leg["player"] for leg in players] == ["J. Brunson", "K. Towns"]
-
-
-def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
-    """Choosing a game script leaves the slip alone; its load button seeds the constellation."""
-    picks = [
-        {**_OFFER_ROWS[0], "Fit Prob": 0.52, "EV": 0.96, "Pick": True},
-        {
-            **_OFFER_ROWS[0],
-            "Player": "K. Towns",
-            "Market": "REB",
-            "Fit Prob": 0.5,
-            "EV": 0.93,
-            "Pick": True,
-        },
-    ]
     row = {
         "platform": "Underdog",
         "League": "NBA",
@@ -685,8 +648,8 @@ def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
         "story_id": "NYK/SAS#0",
         "objective": "builder",
         "headline": "Brunson carries it",
-        "legs": [build_leg(pick) for pick in picks],
-        "bet_size": 2,
+        "legs": [build_leg(pick) for pick in [*picks, rungs[3]]],
+        "bet_size": 3,
         "joint_p": 0.26,
         "model_ev": 1.3,
         "kelly_stake": 0.0,
@@ -702,7 +665,7 @@ def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
     }
     offers_fixture = tmp_path / "current_offers.parquet"
     stories_fixture = tmp_path / "current_game_stories.parquet"
-    pd.DataFrame(picks).to_parquet(offers_fixture)
+    pd.DataFrame([*picks, *rungs]).to_parquet(offers_fixture)
     pd.DataFrame([row, {**row, "objective": "moon"}]).to_parquet(stories_fixture)
     data_module = importlib.import_module("sportstradamus.dashboard.data")
     monkeypatch.setattr(data_module, "CURRENT_OFFERS_PATH", offers_fixture)
@@ -723,7 +686,9 @@ def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
     assert not at.session_state["slip_legs"]
     next(b for b in at.button if b.label == "Load into constellation").click().run()
     assert not at.exception
-    assert [leg["player"] for leg in at.session_state["slip_legs"]] == ["J. Brunson", "K. Towns"]
+    *players, line = at.session_state["slip_legs"]
+    assert [leg["player"] for leg in players] == ["J. Brunson", "K. Towns"]
+    assert (line["game_option_id"], line["line"]) == ("under-221.5", 221.5)
 
 
 @pytest.mark.slow

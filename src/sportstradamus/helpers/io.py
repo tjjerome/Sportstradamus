@@ -118,6 +118,9 @@ PLAY_RECORD_PATH = _RUNTIME_DIR / "play_record.parquet"
 # The EV fit's weights per league, pick kind and class of sportsbook coverage
 # (`live_fit.fit`); prophecize prices every offer's EV with it. Written nightly by reflect.
 LIVE_FIT_PATH = _RUNTIME_DIR / "live_fit.parquet"
+# What each finished game said of the pair table's correlations against the simulation's, the
+# evidence `pair_correlation.mixes` weighs the two on. Written nightly by reflect.
+PAIR_MIX_PATH = _RUNTIME_DIR / "pair_mix.parquet"
 # Each pillar's accuracy on the EV fit's settled window, against the app's price and on the
 # rows every pillar prices, and its calibration bins (``blend.pillar_scores``). Written
 # nightly by reflect; Lab Diagnostics draws them.

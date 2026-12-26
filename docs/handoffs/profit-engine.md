@@ -461,13 +461,17 @@ floors, the leg-pool floors and the pick'em filter's thresholds are gone.
   [+0.007, +0.025]), and no size on either app is worth less. The grid's order agrees with the
   priced value at .91 where the old one agreed at .85. A best entry's shown value runs 0.004
   above a second pricing of it (0.009 at six legs): the Monte-Carlo price that won among twelve.
-- **Stories** (`prediction/stories/menu.py`, `lead.py`). A game's story legs are its pool. Up
-  to two stories are led: one grows from the game's most prominent Over, only where the game's
-  script runs hot or lopsided (owner, 2026-10-17), and one from its most prominent Under; the
-  rest grow from the best leg left. A story's presets are its best entry of two or three legs
-  (Builder) and its best larger one (Moon), both by fitted value, the lead in both. Each game
-  headlines one led story, the Over-led ones filling toward half of a date's games, counted
-  over every league at once.
+- **Stories** (`prediction/stories/menu.py`, `families.py`, `lead.py`). A story is a family of
+  entries (owner, 12-26): one tightly correlated pair of the game's pool, its game lines
+  included, and the entries grown around it from legs that pull against neither. Families come
+  tightest pair first, at most five a game, and no two start from the same player or line. A
+  family loads its likeliest entry to hit (Bankroll Builder) or its best-paid one (Shoot the
+  Moon), each worth at least 0.95 a unit at the fitted chances
+  (`families.MIN_ENTRY_EV`: a little under even, so a night of thin edges still has some); a
+  game with no such entry has no story. How tight a pair is is the mix of the pair table and the
+  game simulation ([pair-correlation.md](pair-correlation.md) §5, "The mix"). A story is led by
+  the most prominent player of the legs its two presets share, and each game headlines one, the
+  Over-led ones filling toward half of a date's games, counted over every league at once.
 - **An entry carries no stake**: `Rec Bet`, a story's `kelly_stake` and the
   pick'em stake are 0. An entry's fitted value rests on how often its picks hit together, which
   the app prices with a cut of its own (§5.4), and the engine's graded entries paid under 1
@@ -479,7 +483,7 @@ floors, the leg-pool floors and the pick'em filter's thresholds are gone.
   picks into cross-game entries. Every persona stakes flat but `kelly_growth`, which commits
   only an entry whose fitted value clears 1: the paper test of an entry stake.
 - **The dashboard** leads with "EV", with "Model EV" beside it on a leg's detail only; the Games
-  page offers the search's best entry above its stories; the Board lists a leg's
+  page loads its stories' presets; the Board lists a leg's
   projection in its place: `Fit Median`, the median of its player-market's one fit distribution, the pillars' own distributions
   pooled and tilted to the offers' fitted chances ([three-pillars.md](three-pillars.md) §4.1). The Board sorts and filters on the
   fitted number, and the board's picks show their play's record (§5.2). The slip rail prices a slip

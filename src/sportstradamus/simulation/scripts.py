@@ -11,7 +11,9 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from sportstradamus.game_lines import game_results
 from sportstradamus.helpers.io import SCRIPT_COLS
+from sportstradamus.leg_schema import leg_level
 from sportstradamus.simulation.anchor import even_line
 from sportstradamus.simulation.draws import market_values, quantiles, ranked, stat_weights
 from sportstradamus.simulation.run import Simulated
@@ -84,7 +86,7 @@ class GameScripts:
         """How ``legs`` fare together in one game, and the script that lifts them most.
 
         Args:
-            legs: Player legs of the game, each as ``leg_outcomes`` reads one.
+            legs: Legs of the game, each as ``leg_outcomes`` reads one.
 
         Returns:
             None where a leg cannot be read or no simulated game has every leg live.
@@ -108,42 +110,6 @@ class GameScripts:
                 lift = script_chance - chance
                 best = _named(self, key, chance, script_chance)
         return best
-
-    def lifted(self, legs: Sequence[Mapping]) -> dict[str, list[int]]:
-        """By script, the legs it lifts past the floor, each read alone, most lifted first.
-
-        Args:
-            legs: Legs of the game, each as ``leg_outcomes`` reads one; one it cannot read is
-                lifted by no script.
-
-        Returns:
-            Each script's positions in ``legs``; a script that lifts none is left out.
-        """
-        read = [
-            (at, outcome)
-            for at, leg in enumerate(legs)
-            if (outcome := leg_outcomes(self.simulated, leg, self.players)) is not None
-        ]
-        if not read:
-            return {}
-        at = np.asarray([position for position, _ in read])
-        outcomes = np.asarray([outcome for _, outcome in read])
-        live = (outcomes != 0) * self.simulated.weights
-        won = (outcomes > 0) * self.simulated.weights
-        masks = np.asarray(list(self.masks.values()), dtype=float).T
-        mass = live.sum(axis=1)
-        inside = live @ masks
-        with np.errstate(invalid="ignore", divide="ignore"):
-            lift = (won @ masks) / inside - (won.sum(axis=1) / mass)[:, None]
-        lifts = np.where(
-            (inside >= _MIN_MASS * mass[:, None]) & (lift >= _LIFT_FLOOR), lift, np.nan
-        )
-        out = {}
-        for column, key in enumerate(self.masks):
-            hit = ~np.isnan(lifts[:, column])
-            if hit.any():
-                out[key] = at[hit][np.argsort(-lifts[hit, column], kind="stable")].tolist()
-        return out
 
 
 def game_scripts(simulated: Simulated) -> GameScripts:
@@ -179,16 +145,19 @@ def game_scripts(simulated: Simulated) -> GameScripts:
 def leg_outcomes(
     simulated: Simulated, leg: Mapping, players: Mapping[str, int]
 ) -> np.ndarray | None:
-    """(simulations,) one player leg's result: 1 a win, -1 a loss, 0 a push or a game he sits.
+    """(simulations,) one leg's result: 1 a win, -1 a loss, 0 a push or a game he sits.
 
     Args:
         simulated: The game's simulated games.
-        leg: ``Player``, ``Stat`` (the market under the gamelog's name), ``Line`` and ``Bet``.
+        leg: A player's ``Player``, ``Stat`` (the market under the gamelog's name), ``Line`` and
+            ``Bet``, or a game line's row as ``game_lines.game_results`` reads one.
         players: Each listed player's place in the box.
 
     Returns:
         None where the game does not list the player or its box cannot form the market.
     """
+    if leg_level(leg) != "player":
+        return _line_outcomes(simulated, leg)
     draws = simulated.draws
     at = players.get(leg["Player"])
     if at is None:
@@ -202,6 +171,17 @@ def leg_outcomes(
     if leg["Bet"] == "Under":
         outcomes = -outcomes
     return np.where(share[:, 0] > 0, outcomes, 0)
+
+
+def _line_outcomes(simulated: Simulated, line: Mapping) -> np.ndarray | None:
+    if pd.isna(line.get("Game Market")):
+        return None
+    scores = simulated.draws.scores(line["Game Window"])
+    if scores is None:
+        return None
+    if simulated.draws.teams[1] != line["Team"]:
+        scores = scores[:, ::-1]
+    return game_results(line, *scores.T)
 
 
 def pair_reads(simulated: Simulated, legs: pd.DataFrame) -> pd.DataFrame:
@@ -227,14 +207,13 @@ def pair_reads(simulated: Simulated, legs: pd.DataFrame) -> pd.DataFrame:
     if not read:
         return pd.DataFrame(columns=PAIR_COLUMNS)
     kept = pd.DataFrame([leg for leg, _ in read])
-    outcomes = np.asarray([outcome for _, outcome in read])
-    live, won = (outcomes != 0).astype(float), (outcomes > 0).astype(float)
-    weights = simulated.weights
-    mass = (live * weights) @ live.T
+    one, other, both, effective = pair_chances(
+        np.asarray([outcome for _, outcome in read]), simulated.weights
+    )
     names = kept["Player"].to_numpy()
     side = draws.side[kept["Player"].map(players).to_numpy()]
     first, second = np.triu_indices(len(kept), 1)
-    paired = (names[first] != names[second]) & (mass[first, second] > 0)
+    paired = (names[first] != names[second]) & (effective[first, second] > 0)
     a, b = first[paired], second[paired]
     return pd.DataFrame(
         {
@@ -245,14 +224,36 @@ def pair_reads(simulated: Simulated, legs: pd.DataFrame) -> pd.DataFrame:
             "market_b": kept["Stat"].to_numpy()[b],
             "line_b": kept["Line"].to_numpy()[b],
             "teammates": side[a] == side[b],
-            "sim_a": ((won * weights) @ live.T)[a, b] / mass[a, b],
-            "sim_b": ((live * weights) @ won.T)[a, b] / mass[a, b],
-            "sim_both": ((won * weights) @ won.T)[a, b] / mass[a, b],
-            # The effective number of weighted games, (sum w)^2 / sum w^2, pair by pair.
-            "effective": mass[a, b] ** 2 / ((live * weights**2) @ live.T)[a, b],
+            "sim_a": one[a, b],
+            "sim_b": other[a, b],
+            "sim_both": both[a, b],
+            "effective": effective[a, b],
         },
         columns=PAIR_COLUMNS,
     )
+
+
+def pair_chances(
+    outcomes: np.ndarray, weights: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Every two legs' chances over the simulated games neither pushes or sits in.
+
+    Args:
+        outcomes: (legs, simulations) each leg's result (``leg_outcomes``).
+        weights: (simulations,) the simulated games' weights.
+
+    Returns:
+        Four (legs, legs) arrays: the chance the row's leg wins, the column's leg wins and both
+        win, NaN where no simulated game has both live, and those games' effective number.
+    """
+    live, won = (outcomes != 0).astype(float), (outcomes > 0).astype(float)
+    mass = (live * weights) @ live.T
+    with np.errstate(divide="ignore", invalid="ignore"):
+        one = ((won * weights) @ live.T) / mass
+        both = ((won * weights) @ won.T) / mass
+        # The effective number of weighted games is (sum w)^2 / sum w^2.
+        effective = np.where(mass > 0, mass**2 / ((live * weights**2) @ live.T), 0.0)
+    return one, one.T, both, effective
 
 
 def _named(scripts: GameScripts, key: str, chance: float, script_chance: float) -> ScriptRead:

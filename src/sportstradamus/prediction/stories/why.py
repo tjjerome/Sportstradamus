@@ -379,11 +379,12 @@ def _dek_lineup_clause(player: str, match: Mapping, seed_tail: str) -> str:
 def _dek_anchor(
     core_bet_ids: Sequence[int], sctx, index: Mapping[tuple, Mapping], lead_player: str
 ) -> tuple[str, Mapping] | None:
-    """The dek's subject and its offer record: the lead's leg, else the highest fitted chance."""
-    if not core_bet_ids:
+    """The dek's subject and its offer record: the lead's leg, else the likeliest player's."""
+    players = [i for i in core_bet_ids if not team_legs.is_line(sctx.bet_df[i])]
+    if not players:
         return None
     anchor_id = max(
-        core_bet_ids,
+        players,
         key=lambda i: (sctx.bet_df[i]["Player"] == lead_player, float(sctx.g.p_fit[i])),
     )
     row = sctx.bet_df[anchor_id]

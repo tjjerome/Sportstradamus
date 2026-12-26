@@ -17,14 +17,12 @@ from sportstradamus.dashboard.components.constellation_slate import GameShape
 from sportstradamus.dashboard.components.game_lines import render_game_lines
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
 from sportstradamus.dashboard.components.hero import (
-    Stat,
     empty_mark,
     kicker_stat,
     oracle_scroll,
     page_hero,
     script_stats,
     section,
-    stat_strip,
 )
 from sportstradamus.dashboard.components.slip_builder import render_constellation_builder
 from sportstradamus.dashboard.components.slip_state import (
@@ -54,14 +52,12 @@ from sportstradamus.dashboard.lenses import price_board, unlocked
 from sportstradamus.dashboard.narrative import (
     SHAPE_DISPLAY,
     SHAPE_HELP,
-    best_entry,
     context_strip,
     game_date_mask,
     game_headline,
     home_away,
 )
 from sportstradamus.dashboard.theme import GOLD, GRAY, SEQUENTIAL_COLORS, team_name
-from sportstradamus.leg_schema import leg_label
 
 # Hero shape glyph — matches the mockup's 74px .glyphwrap.
 _HERO_GLYPH_SIZE = 74
@@ -179,20 +175,6 @@ def _render_hero(
         f'<div style="display:flex;flex-wrap:wrap;gap:12px 22px;margin-top:12px">{stats}</div></div>',
         unsafe_allow_html=True,
     )
-
-
-def _render_best_entry(
-    parlays: pd.DataFrame, platform: str, game: str, date: str, offers: pd.DataFrame
-) -> None:
-    """The search's highest-EV entry for the game, loaded into the constellation on request."""
-    entry = best_entry(parlays, game=game, date=date, platform=platform)
-    if entry is None:
-        return
-    stat_strip([Stat("EV", f"{entry['EV']:.2f}"), Stat("Payout", f"{entry['Boost']:.2f}x")])
-    st.markdown("  \n".join(leg_label(leg) for leg in entry["legs"]))
-    if st.button("Load best entry", key="best_entry_load"):
-        load_story(entry["legs"], platform, offers)
-        st.rerun()
 
 
 def _story_menu(sub: pd.DataFrame, story_ids: list) -> tuple[dict, int]:
@@ -420,7 +402,6 @@ else:
             date=focus_date,
             forecasts=forecasts,
         )
-        _render_best_entry(parlays, platform, focus_game, focus_date, offers)
         _render_story(stories, platform, focus_game, focus_date, offers)
 
 st.divider()

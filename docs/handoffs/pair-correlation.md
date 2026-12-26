@@ -4,7 +4,8 @@
 > and refit weekly (the NFL moved onto it on its review, §5); the NBA's and NHL's play-by-play
 > links, collected nightly; both leagues' slopes on their links (the NBA's read neutral and the
 > owner kept it); and one build for the five leagues, the per-team tables and the NFL's first
-> form retired.
+> form retired. Since 2026-12-26 an entry reads the table mixed with the game's simulation, by
+> weights refit nightly (§5, "The mix").
 
 ## 1. Mission
 
@@ -298,29 +299,44 @@ the same dates (both tables fitted through 15 November, so a diagnostic only), i
 pair-game and reads +1.4 [−0.3, +3.3] against the kind-group table, opponents
 +2.7 [+0.3, +5.0].
 
-**The simulation's pair read**, each league on its own, registered before any read. The game
-simulation says how often two posted legs win in the same simulated game; the candidate is one
-slope a scope (teammates, opponents) on that read, beside the link and share slopes. The brief
-(`2026-12-19-sim-pair-read/researcher_sim_pair_read.md` in the backups folder) found the read on
-the table's own scale and, alone, pricing pairs as well as the table, but as a slope on top of it
-too small for the replay window to confirm (NBA −0.32 [−1.08, +0.42] over 34 dates, NFL −0.63
-[−2.95, +1.22] over 17, both on re-simulated games the tables had already read, so diagnostic).
+**The mix.** The owner, 2026-12-26: "Make sure correlation coefficients are pulled from the game
+sim mixed with historical measured correlations. The mix should be fit based on historical
+performance of each estimate, seeded with a live replay, just like the honest EV", on "plenty of
+dates in the archive" and with the fit "updated regularly". This replaces the slope registered on
+2026-12-19, which was to wait for 20 dates of nightly files (January 2027).
 
-- *The history.* From 2026-12-20 the nightly replay keeps each honest game's pair reads
-  (`simulation/monitor.pair_file`, `docs/simulation.md` §6.1). Nothing is fitted or served yet.
-- *The input.* The copula's correlation inverted from `sim_a`, `sim_b` and `sim_both`, as a
-  deviation from its mean within the pair's table key; no read where either chance is outside
-  .03 to .97 or `effective` is under 2,000.
-- *The fit.* One slope a scope, fitted with the league's link or share slopes in one penalised
-  likelihood on the table's constants, on the table's own marginals.
-- *Keep line.* On held-out dates of those reads, the table with the slope less the table
-  without it: point estimate under +1 and interval not wholly above zero, for all pairs and for
-  teammates, and line 3's bands agreeing in sign. A neutral read keeps it.
-- *Earliest read.* A league reads once it holds 20 dates: the NBA and the NHL about mid-January
-  2027, the NFL not before its 2027 season.
-- *Kill line.* A league's slope is zero if its registered read sits wholly above zero, or its
-  fitted slope is at or under zero on two weekly refits running. The idea closes for a league
-  only if the first recurs on a second window as long.
+- *The form.* `eta = w_table * eta_table + w_simulation * eta_simulation`, one pair of weights a
+  league and scope (`pair_correlation.mixed`). The simulation's eta is the copula's correlation
+  inverted from how often two legs win alone and together in the game's simulated games. A pair
+  keeps the table's read where the simulation has none: one player's two markets, a leg's chance
+  outside .03 to .97, under 2,000 effective games, a game not simulated, a league with no
+  evidence. A game line beside a player's leg, which no table names, reads the simulation alone.
+- *The fit.* Both weights at once, on the copula likelihood of settled posted pairs, held toward
+  equal parts as if that had been seen on 20 more dates, and never under zero (`mix_of`).
+- *The evidence.* Near equal parts the likelihood is quadratic, so a game's scores and squared
+  scores are all the fit needs: one row a game and scope in `data/runtime/pair_mix.parquet`.
+  `reflect` adds each night's replayed games (`pair_mix.keep_evidence`), leaving out a game the
+  pair table was fitted on, and the next scoring run solves the weights from the file.
+- *The seed.* 10,900 games of past seasons, replayed on simulation tables fitted on earlier
+  seasons, each fifth of the dates read by a pair table fitted on the other four
+  (`~/backups/sportstradamus/2026-12-26-sim-mix/`: `replay_reads.py`, `seed_evidence.py`). The
+  replayed rosters are who appeared, which the nightly files are not (theirs are listed). On the
+  181 NBA and NHL games read both ways the weights differ by .09 at most.
+
+**Results.** Each tenth of a league's dates read by weights fitted on the rest (`heldout.py`
+there), log loss x 10⁻⁴ a pair, 95 % intervals resampling whole dates; under zero favours the mix:
+
+| | Dates | Pairs | Mix less table | Mix less simulation | Teammates: table / simulation | Opponents: table / simulation |
+|---|---|---|---|---|---|---|
+| NFL | 237 | 2.1 M | −3.11 [−3.91, −2.33] | −0.41 [−0.67, −0.15] | .26 / .88 | .49 / .68 |
+| NBA | 190 | 7.4 M | −0.44 [−0.67, −0.22] | −0.33 [−0.53, −0.13] | .21 / .60 | .53 / .46 |
+| NHL | 550 | 14.4 M | −0.58 [−0.73, −0.43] | −0.67 [−0.82, −0.51] | .55 / .46 | .46 / .56 |
+| MLB | 382 | 68.7 M | −0.24 [−0.30, −0.18] | −0.65 [−0.80, −0.50] | .51 / .57 | .83 / .19 |
+| WNBA | 274 | 0.8 M | −1.74 [−2.99, −0.41] | −1.29 [−2.61, −0.01] | .14 / .37 | .03 / .39 |
+
+Weights by market pair were read on the same evidence, pulled toward the scope's by their own
+spread. In four leagues they do not differ beyond noise and add nothing (within 0.01 of the
+scope's); the WNBA's do, for −0.20 [−0.57, +0.14], not confirmed. So one pair of weights a scope.
 
 ## 6. Where things live
 
@@ -328,10 +344,12 @@ too small for the replay window to confirm (NBA −0.32 [−1.08, +0.42] over 34
 
 | Path | What |
 |---|---|
-| `src/sportstradamus/prediction/pair_correlation.py` | `tables`, `trailing_shares`, `roles`, `correlation` (the serving lookup) |
+| `src/sportstradamus/prediction/pair_correlation.py` | `tables`, `trailing_shares`, `roles`, `correlation` (the serving lookup); `mixes`, `mixed` (the simulation beside it) |
 | `src/sportstradamus/training/pair_table.py` | `fit`, `fit_share_slopes`, `fit_link_slopes`: a league's table from its settled pairs |
 | `src/sportstradamus/training/pair_fit.py` | `settled_props`, `settled_pairs`, `pair_counts`, `refit`; meditate calls `refit` for each league the committed config names, once after every league has trained, on a whole-league pass only |
 | `src/sportstradamus/prediction/correlation.py` | `find_correlation`, `_model_corr_map`: where a game's legs meet the table. 763 lines: new logic goes elsewhere |
+| `src/sportstradamus/prediction/game_correlation.py` | `with_simulation`: a game's correlations with each simulated pair's mixed in (`pair_correlation.mixed`, by the weights `mixes` solves) |
+| `src/sportstradamus/training/pair_mix.py` | `keep_evidence`, nightly in `reflect`: what each estimate said of the finished games' pairs, summed into `data/runtime/pair_mix.parquet` |
 | `src/sportstradamus/prediction/joint.py` | `pair_joint`: the Gaussian copula an entry is priced with |
 | `src/sportstradamus/training/correlate.py` | `corr_market_summary.parquet`, the market-pair correlations the Lab and the combined markets read |
 | `src/sportstradamus/data/config/pair_correlation.json` | Committed: each league's first table |

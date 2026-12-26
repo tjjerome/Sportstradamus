@@ -71,6 +71,35 @@ def settled_props(stat_data: Stats) -> pd.DataFrame:
     in the lineup its market prices are left out, and so is a market with fewer posted, settled
     props than ``_MIN_MARKET_PROPS``.
     """
+    frames = []
+    for market in ALL_MARKETS[stat_data.league]:
+        matrix = pd.read_parquet(
+            pkg_resources.files(data)
+            / "training_data"
+            / f"{market_file_slug(stat_data.league, market)}.parquet",
+            columns=[
+                "Date",
+                "Player",
+                "Line",
+                "Odds",
+                "Result",
+                "QuoteAuthenticity",
+                "Player position",
+            ],
+        )
+        posted = matrix[matrix["QuoteAuthenticity"].isin(PRICED_AUTHENTICITY)]
+        frames.append(posted.assign(market=market, Date=posted["Date"].dt.strftime("%Y-%m-%d")))
+    return in_games(pd.concat(frames, ignore_index=True), stat_data)
+
+
+def in_games(posted: pd.DataFrame, stat_data: Stats) -> pd.DataFrame:
+    """``settled_props`` of any posted lines with their results.
+
+    Args:
+        posted: One row a player, date and market: ``Player``, ``Date`` (an ISO day), ``market``,
+            ``Line``, ``Result``, the stored price ``Odds`` and the listed ``Player position``.
+        stat_data: The league's ``Stats``.
+    """
     league, keys = stat_data.league, stat_data.log_strings
     shares = pair_correlation.SHARE_COLUMNS.get(league, [])
     # From disk, not ``stat_data.gamelog``: a meditate pass cuts that to the training window
@@ -92,47 +121,21 @@ def settled_props(stat_data: Stats) -> pd.DataFrame:
     # A prop does not say which of a player's two games on one date it was for.
     games = games[games.groupby(["player", "date"])["game"].transform("nunique") == 1]
 
-    frames = []
-    for market in ALL_MARKETS[league]:
-        matrix = pd.read_parquet(
-            pkg_resources.files(data)
-            / "training_data"
-            / f"{market_file_slug(league, market)}.parquet",
-            columns=[
-                "Date",
-                "Player",
-                "Line",
-                "Odds",
-                "Result",
-                "QuoteAuthenticity",
-                "Player position",
-            ],
-        )
-        posted = matrix[
-            matrix["QuoteAuthenticity"].isin(PRICED_AUTHENTICITY)
-            & (matrix["Result"] != matrix["Line"])
-        ]
-        if len(posted) < _MIN_MARKET_PROPS:
-            continue
-        over = posted["Result"] > posted["Line"]
-        band = (
-            pd.qcut(posted["Odds"].rank(method="first"), _PRICE_BANDS, labels=False)
-            if posted["Odds"].nunique() > _MIN_DISTINCT_PRICES
-            else pd.Series(0, index=posted.index)
-        )
-        frames.append(
-            pd.DataFrame(
-                {
-                    "player": posted["Player"],
-                    "date": posted["Date"].dt.strftime("%Y-%m-%d"),
-                    "position": posted["Player position"],
-                    "market": market,
-                    "over": over,
-                    "p": over.groupby(band).transform("mean").clip(_CHANCE_CLIP, 1 - _CHANCE_CLIP),
-                }
-            )
-        )
-    props = pd.concat(frames, ignore_index=True).merge(games, on=["player", "date"])
+    settled = posted[posted["Result"] != posted["Line"]]
+    settled = settled[settled.groupby("market")["Line"].transform("size") >= _MIN_MARKET_PROPS]
+    over = settled["Result"] > settled["Line"]
+    band = settled.groupby("market")["Odds"].transform(_price_band)
+    rate = over.groupby([settled["market"], band]).transform("mean")
+    props = pd.DataFrame(
+        {
+            "player": settled["Player"],
+            "date": settled["Date"],
+            "position": settled["Player position"],
+            "market": settled["market"],
+            "over": over,
+            "p": rate.clip(_CHANCE_CLIP, 1 - _CHANCE_CLIP),
+        }
+    ).merge(games, on=["player", "date"])
     if league == "MLB":
         props["position"] = _lineup_slots(props)
         props = props.dropna(subset="position")
@@ -141,6 +144,13 @@ def settled_props(stat_data: Stats) -> pd.DataFrame:
         props["position"] = props["position"].map(lambda slot: stat_data.positions[int(slot) - 1])
     props["role"] = pair_correlation.roles(league, props["position"], props)
     return props
+
+
+def _price_band(price: pd.Series) -> pd.Series:
+    """Each prop's tenth of its market's stored prices, one band where they are few."""
+    if price.nunique() > _MIN_DISTINCT_PRICES:
+        return pd.qcut(price.rank(method="first"), _PRICE_BANDS, labels=False)
+    return pd.Series(0, index=price.index)
 
 
 def settled_game_props(league: str) -> pd.DataFrame:
@@ -282,26 +292,31 @@ def linked_pairs(props: pd.DataFrame, league: str, links: pd.DataFrame) -> pd.Da
         ``settled_pairs``' columns, the game's ``date`` and the pair's ``link``, one row a pair.
     """
     leads, follows = pair_correlation.LINK_MARKETS[league]
-    linked_props = props[props["market"].isin(leads | follows)]
-    pairs = pd.concat(
-        [
-            settled_pairs(props_of_day, league).assign(date=day)
-            for day, props_of_day in linked_props.groupby("date")
-        ],
-        ignore_index=True,
-    )
+    pairs = pairs_by_date(props[props["market"].isin(leads | follows)], league)
     pairs = pairs[
         (pairs["scope"] == "team") & pairs["market_a"].isin(leads) & pairs["market_b"].isin(follows)
     ]
+    return with_links(pairs, links).dropna(subset="link")
+
+
+def pairs_by_date(props: pd.DataFrame, league: str) -> pd.DataFrame:
+    """``settled_pairs`` of ``props``, built a date at a time, with each pair's ``date``."""
+    return pd.concat(
+        [settled_pairs(of_day, league).assign(date=day) for day, of_day in props.groupby("date")],
+        ignore_index=True,
+    )
+
+
+def with_links(pairs: pd.DataFrame, links: pd.DataFrame) -> pd.DataFrame:
+    """Dated pairs with each one's ``link`` going into its game, blank where it has none."""
     read = links.rename(columns={"one": "player_a", "two": "player_b"})
-    linked = pd.merge_asof(
+    return pd.merge_asof(
         pairs.assign(date=pd.to_datetime(pairs["date"])).sort_values("date"),
         read.assign(date=pd.to_datetime(read["date"])).sort_values("date"),
         on="date",
         by=["player_a", "player_b"],
         allow_exact_matches=False,
     )
-    return linked.dropna(subset="link")
 
 
 def refit(stat_data: Stats) -> None:

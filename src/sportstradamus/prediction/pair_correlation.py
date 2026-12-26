@@ -6,7 +6,8 @@ instead of team by team: ``RHO_MAX * tanh(eta)``, where ``eta`` is the constant 
 cell (its scope, and each leg's role and market), else of its market pair (the same with the
 roles pooled), else zero. ``roles`` names a leg's role, ``tables`` reads each league's table
 (``training.pair_table`` fits them) and ``correlation`` looks a pair up
-(docs/handoffs/pair-correlation.md). A role cell ``ROLE_SHARES`` names moves off that
+(docs/handoffs/pair-correlation.md). ``mixed`` then weighs the table's read of two players'
+legs against the game's own simulated games. A role cell ``ROLE_SHARES`` names moves off that
 constant by a slope on side b's trailing share, and two teammates' legs of markets
 ``LINK_MARKETS`` names by a slope on their play-by-play link.
 """
@@ -22,12 +23,19 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus import data
-from sportstradamus.helpers.io import LEAGUES_DIR
+from sportstradamus.helpers.io import LEAGUES_DIR, PAIR_MIX_PATH, read_parquet_safe
 from sportstradamus.prediction import team_legs
+from sportstradamus.prediction.joint import implied_rho
 
 # No correlation passes this, whatever eta: the pair chance's quadrature holds its 1e-6 only
 # up to 0.99 (``joint.pair_joint``).
 RHO_MAX = 0.95
+# No eta passes this: beyond it tanh moves a correlation under 0.005.
+MAX_ETA = 3.0
+# A simulation reads two legs together where each one's chance is this far from 0 and 1 and
+# this many effective simulated games have both live. Past either its read is mostly noise.
+_SIM_CHANCE = 0.03
+_SIM_GAMES = 2_000
 # A player's role share is his mean over this many of his latest games, blank until
 # ``ROLE_MIN_GAMES`` of them carry a value.
 ROLE_WINDOW = 8
@@ -57,6 +65,25 @@ LINK_MARKETS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "NBA": (frozenset({"AST"}), frozenset({"FG3M", "PTS"})),
     "NHL": (_NHL_POINTS, _NHL_POINTS),
 }
+# The mix of the table and the simulation starts from equal parts, and the start counts as much
+# as this many dates of games. Weights fitted on a few weeks move a tenth or more with one
+# date's games; from equal parts the mix beat or matched the table alone in every league.
+MIX_START = 0.5
+_MIX_START_DATES = 20
+# What ``training.pair_mix`` keeps of each finished game and scope: the scores and squared
+# scores of the two weights at ``MIX_START``.
+EVIDENCE = [
+    "league",
+    "date",
+    "game_id",
+    "scope",
+    "pairs",
+    "score_table",
+    "score_simulation",
+    "info_table",
+    "info_cross",
+    "info_simulation",
+]
 # A league's table as its weekly refit writes it (``training.pair_fit.refit``), in the
 # league's folder beside its other correlation files.
 TABLE_FILE = "corr_pairs.json"
@@ -87,6 +114,13 @@ class Slope(TypedDict):
     slope: float
 
 
+class Mix(TypedDict):
+    """What each estimate's eta counts for in the mix of the two."""
+
+    table: float
+    simulation: float
+
+
 class LeagueTable(TypedDict):
     """One league's table, on the eta scale: a pair it does not name reads zero."""
 
@@ -100,16 +134,66 @@ class LeagueTable(TypedDict):
 
 @functools.cache
 def tables() -> dict[str, LeagueTable]:
-    """Every league's table: its last weekly refit's, else the committed one it started from.
+    """Every league's table: its last weekly refit's, else the committed one it started from."""
+    return {league: table for league, (table, _) in _held_tables().items()}
+
+
+def fitted_through(league: str) -> str:
+    """The last date of the props a league's table was fitted on."""
+    return _held_tables()[league][1]
+
+
+def _held_tables() -> dict[str, tuple[LeagueTable, str]]:
+    """Each league's table and the last date it was fitted on.
 
     The committed ``data/config/pair_correlation.json`` carries a league's first table to a
     box; the weekly refit's file reaches production with the models (docs/OPERATIONS.md).
     """
     path = pkg_resources.files(data) / "config" / "pair_correlation.json"
-    by_league = json.loads(path.read_text())["leagues"]
+    first = json.loads(path.read_text())
+    held = {
+        league: (table, first["fitted"][league]["through"])
+        for league, table in first["leagues"].items()
+    }
     for refit_file in LEAGUES_DIR.glob(f"*/{TABLE_FILE}"):
-        by_league[refit_file.parent.name.upper()] = json.loads(refit_file.read_text())["table"]
+        refit = json.loads(refit_file.read_text())
+        held[refit_file.parent.name.upper()] = (refit["table"], refit["fitted"]["through"])
+    return held
+
+
+@functools.cache
+def mixes() -> dict[str, dict[str, Mix]]:
+    """Every league's weights by scope, ``team`` or ``opp``, on the evidence kept so far."""
+    held = read_parquet_safe(PAIR_MIX_PATH).reindex(columns=EVIDENCE)
+    by_league: dict[str, dict[str, Mix]] = {}
+    for (league, scope), games in held.groupby(["league", "scope"]):
+        by_league.setdefault(league, {})[scope] = mix_of(games)
     return by_league
+
+
+def mix_of(games: pd.DataFrame) -> Mix:
+    """The weights that fit some games' outcomes best, held toward ``MIX_START``.
+
+    Both weights are fitted at once, by one scoring step from the point the evidence was
+    summed at. Neither goes below zero: an estimate is never read backwards.
+    """
+    sums = games[EVIDENCE[5:]].sum()
+    info = [
+        [sums["info_table"], sums["info_cross"]],
+        [sums["info_cross"], sums["info_simulation"]],
+    ]
+    score = [sums["score_table"], sums["score_simulation"]]
+    # Where the two estimates only ever said the same thing, the shortest step from the start.
+    step, *_ = np.linalg.lstsq(info, score, rcond=None)
+    fitted = MIX_START + step
+    for low, kept in ((0, 1), (1, 0)):
+        # An estimate held at zero leaves the other to fit alone.
+        if fitted[low] < 0:
+            fitted[kept] = MIX_START + (score[kept] + MIX_START * info[0][1]) / info[kept][kept]
+    fitted = np.clip(fitted, 0.0, None)
+    dates = games["date"].nunique()
+    table, simulation = (dates * fitted + _MIX_START_DATES * MIX_START) / (dates + _MIX_START_DATES)
+    return {"table": float(table), "simulation": float(simulation)}
 
 
 def trailing_shares(
@@ -207,3 +291,31 @@ def correlation(
     else:
         value = links.get((a.player, b.player), np.nan)
     return RHO_MAX * math.tanh(eta + np.nan_to_num(slope["slope"] * (value - slope["center"])))
+
+
+def simulated_eta(
+    one: np.ndarray, other: np.ndarray, both: np.ndarray, effective: np.ndarray
+) -> np.ndarray:
+    """What a game's simulated games read each two legs' eta as, NaN where they cannot.
+
+    Args:
+        one: The first leg's chance of a win (``simulation.scripts.pair_chances``).
+        other: The second's.
+        both: The chance both win.
+        effective: The effective number of simulated games both are live in.
+    """
+    chances = np.stack([one, other])
+    readable = (effective >= _SIM_GAMES) & (np.abs(chances - 0.5) <= 0.5 - _SIM_CHANCE).all(axis=0)
+    eta = np.full(len(one), np.nan)
+    eta[readable] = _eta(implied_rho(one[readable], other[readable], both[readable], RHO_MAX))
+    return eta
+
+
+def mixed(table_rho: np.ndarray, sim_eta: np.ndarray, mix: Mix) -> np.ndarray:
+    """The correlation the table's and the simulation's reads of some pairs make together."""
+    return RHO_MAX * np.tanh(mix["table"] * _eta(table_rho) + mix["simulation"] * sim_eta)
+
+
+def _eta(rho: np.ndarray) -> np.ndarray:
+    limit = math.tanh(MAX_ETA)
+    return np.arctanh(np.clip(rho / RHO_MAX, -limit, limit))

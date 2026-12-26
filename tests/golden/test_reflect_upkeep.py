@@ -41,6 +41,7 @@ NIGHTLY_STAGES = [
     "book weights",
     "pair links",
     "sim replay",
+    "pair mix",
     "sim refit",
     "sim prewarm",
     "pillar scores",
@@ -140,6 +141,7 @@ def test_a_failed_stage_skips_what_needs_it_the_rest_run_and_reflect_exits_1(ref
         "play record",
         "ev fit",
         "sim replay",
+        "pair mix",
         "pillar scores",
     ]
     assert {"grade parlays", "book weights", "sim prewarm", "sim health"} <= set(

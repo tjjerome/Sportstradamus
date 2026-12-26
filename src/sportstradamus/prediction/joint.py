@@ -29,6 +29,9 @@ _PAIR_QUADRATURE_ORDER: int = 24
 _PAIR_NODES, _PAIR_WEIGHTS = np.polynomial.legendre.leggauss(_PAIR_QUADRATURE_ORDER)
 _PAIR_NODES, _PAIR_WEIGHTS = (_PAIR_NODES + 1) / 2, _PAIR_WEIGHTS / 2
 
+# Twelve halvings resolve ``implied_rho`` to under 0.0005, far inside the simulations' noise.
+_RHO_HALVINGS: int = 12
+
 
 def _nearest_psd(sigma: np.ndarray, tol: float = _PSD_EIG_TOLERANCE) -> np.ndarray:
     """Project a symmetric matrix to the nearest PSD via eigenvalue clipping.
@@ -83,6 +86,25 @@ def pair_excess(a: np.ndarray, b: np.ndarray, rho: np.ndarray) -> np.ndarray:
     """
     r = rho[..., None] * _PAIR_NODES
     return rho * (bivariate_density(a[..., None], b[..., None], r) @ _PAIR_WEIGHTS)
+
+
+def implied_rho(one: np.ndarray, other: np.ndarray, both: np.ndarray, limit: float) -> np.ndarray:
+    """The copula correlation, within ``limit`` of zero, that gives two legs' chance of ``both``.
+
+    Args:
+        one: The first leg's chance, strictly between 0 and 1.
+        other: The second's.
+        both: The chance both hit.
+        limit: The largest correlation read.
+    """
+    a, b, target = norm.ppf(one), norm.ppf(other), both - one * other
+    low = np.full(len(target), -limit)
+    high = -low
+    for _ in range(_RHO_HALVINGS):
+        middle = (low + high) / 2
+        below = pair_excess(a, b, middle) < target
+        low, high = np.where(below, middle, low), np.where(below, high, middle)
+    return (low + high) / 2
 
 
 def pair_joint(p: np.ndarray, rho: np.ndarray) -> np.ndarray:

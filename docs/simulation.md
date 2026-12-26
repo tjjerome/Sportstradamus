@@ -22,12 +22,12 @@ the next engine reuses it.
 
 | Module | Holds |
 |---|---|
-| `__init__.py` | The serving face: `stamp` (a scoring run's `Sim Prob` and `Sim Mean`), `legs` (the simulated values each player-market of the run was priced off), `games` (each game the run read, as `snapshot.py` rows), `board_scripts` (each game's script reads by the board's key, for the stories), the recurring jobs `update`, `refit_due` and `prewarm` (§6), and `LEAGUES`, each simulated league's module (§10) |
+| `__init__.py` | The serving face: `stamp` (a scoring run's `Sim Prob` and `Sim Mean`), `legs` (the simulated values each player-market of the run was priced off), `games` (each game the run read, as `snapshot.py` rows), `board_draws` (each game's simulated games as a run read them), `board_scripts` (each game's script reads by the board's key, for the stories), the recurring jobs `update`, `refit_due` and `prewarm` (§6), and `LEAGUES`, each simulated league's module (§10) |
 | `run.py` | One game from its inputs to priced offers: `simulate_game`, `anchored`, `read_game`, `chances_and_legs`; `N_SIMS`, `SEED`, `EFFECTIVE_FLOOR`, `LEG_DECIMALS` |
 | `anchor.py` | Meeting the book's game line (§4): `solve_strength`, `weigh`, `shift_to`, `meet_book`, `even_line`, `effective_number`, and the weekly fits `fit_edge`, `fit_book_weight` and `fit_load` |
 | `draws.py` | `GameDraws`, a game's simulated box scores, and how a market is read off them |
 | `snapshot.py` | A run's games as the board's snapshot holds them (`game_rows`, `COLUMNS`): one row a game with its mean scores, win and tie chances, even-money total and each game line's values and their weights, full game and first segment |
-| `scripts.py` | The ways a game goes, cut from its own simulated distribution (either side wins, the total high or low, the margin lopsided or tight), and a bet's read against them: how often its legs all land (`GameScripts.read`) and the script that lifts that chance most; the legs each script lifts (`GameScripts.lifted`), from which the story menu groups a story per script, priced on the pair table's copula; `offer_reads`, the board's per-offer columns (`SCRIPT_COLS`). `pair_reads`, two legs on two players read together (§6.1). The stories voice the reads (`docs/story_voice.md`) |
+| `scripts.py` | The ways a game goes, cut from its own simulated distribution (either side wins, the total high or low, the margin lopsided or tight), and a bet's read against them: how often its legs all land (`GameScripts.read`) and the script that lifts that chance most; `offer_reads`, the board's per-offer columns (`SCRIPT_COLS`). `pair_chances`, how often two legs win alone and together, which the entries' correlations read ([pair-correlation.md](handoffs/pair-correlation.md) §5, "The mix") and `pair_reads` keeps nightly (§6.1). The stories voice the reads (`docs/story_voice.md`) |
 | `store.py` | A game's simulated games on disk, the `fingerprint` of the inputs behind them, `prune` |
 | `inputs.py` | `Game`; the books' team totals (`book_totals`), how a league's margin is read off a moneyline (`Margin`) and the injury report (`listed_statuses`) as a run saw them |
 | `roster.py` | Who is listed for a game and how likely each is to play: `listed` (what a run can know) and `past` (who appeared); `play_shares`, the weekly fit of those chances; `active`, the draw of who plays in each simulated game |
@@ -249,8 +249,8 @@ replayed it, and whether that fit had read the game (`in_sample`). A game the fi
 also keeps, once and never rewritten, how its simulated games read each two posted lines on two
 players together (`scripts.pair_reads`: each over's chance, the chance of both and the
 effective number of games, one file a game under `sim_replay/pairs/{league}/{date}/`). They are
-the history the pair table's simulation slope will be fitted on
-(`docs/handoffs/pair-correlation.md` §5). A replay changes no price.
+what `reflect` weighs the simulation against the pair table on
+(`docs/handoffs/pair-correlation.md` §5, "The mix"). A replay changes no price.
 
 `health.check` then judges each league and appends one row a check a night to
 `data/runtime/sim_health.parquet`, which Lab Diagnostics draws

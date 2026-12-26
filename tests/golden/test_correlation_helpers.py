@@ -397,7 +397,7 @@ def _annotated_game() -> tuple[pd.DataFrame, GameArrays]:
         League="NBA", Team=["NYK", "SAS", "NYK"], Line=[24.5, 6.5, 9.5], Date="2026-06-03"
     )
     c_map = {("G1.PTS", "C1.REB"): 0.4, ("G2.AST", "C1.REB"): 0.2}
-    g = _build_correlation_matrices(game_df, game_dict, c_map, {}, {}, "Underdog")
+    g = _build_correlation_matrices(game_df, game_dict, c_map, {}, {}, "Underdog", None, {})
     return game_df, g
 
 

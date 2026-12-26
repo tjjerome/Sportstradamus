@@ -3,7 +3,8 @@
 :func:`find_correlation` takes the flat list of scored offers produced by
 :func:`process_offers`, groups them by game, reads each game's leg-pair
 correlations from the league's pair model
-(:mod:`sportstradamus.prediction.pair_correlation`), and annotates each offer with
+(:mod:`sportstradamus.prediction.pair_correlation`) mixed with the game's own simulated
+games (:mod:`sportstradamus.prediction.game_correlation`), and annotates each offer with
 its most correlated team-mate and opponent legs.  It also calls
 :func:`sportstradamus.prediction.parlay.beam_search_parlays` to enumerate the
 top parlay combinations.
@@ -28,7 +29,7 @@ from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, banned, stat_map
 from sportstradamus.helpers.distributions import EVEN_PICK_PAYOUT
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import pair_correlation, team_legs
-from sportstradamus.prediction.game_correlation import simulated_pair_rhos
+from sportstradamus.prediction.game_correlation import with_simulation
 from sportstradamus.prediction.joint import pair_joint
 from sportstradamus.prediction.parlay import (
     GameArrays,
@@ -208,7 +209,7 @@ def _leg_opp_boost(game_df, platform):
 
 
 def _build_correlation_matrices(
-    game_df, game_dict, c_map, team_mod_map, opp_mod_map, platform, simulated=None
+    game_df, game_dict, c_map, team_mod_map, opp_mod_map, platform, simulated, mix
 ):
     """Per-game leg×leg correlation (C) / boost (M) matrices and the pair-value grid.
 
@@ -243,11 +244,8 @@ def _build_correlation_matrices(
         C[i, j] = C[j, i] = rho
         M[i, j] = M[j, i] = boost
 
-    if simulated is not None and np.isnan(C).any():
-        fitted = simulated_pair_rhos(simulated, game_df, np.isnan(C))
-        if fitted is not None:
-            a, b, rho = fitted
-            C[a, b] = C[b, a] = rho
+    if simulated is not None:
+        C = with_simulation(C, game_df, simulated, mix)
     C = np.nan_to_num(C)
     both = pair_joint(p_lead, C)
     # No payout scales EV: it only ranks leg sets, and a Flex-only list pays 0 at 2 picks.
@@ -556,11 +554,9 @@ def _append_story_context(
 
     No-op unless ``story_sink`` is provided (the pickem variant-sweep caller and
     beam-search-only runs leave it None) and the game's pool holds a player leg. The
-    bundle lets the generator price story subsets beam search never enumerates; a
-    story reads the pool's player legs alone.
+    bundle lets the generator price story subsets beam search never enumerates.
     """
-    legs = pool[pool["Market Level"] == "player"]
-    if story_sink is None or legs.empty:
+    if story_sink is None or not pool["Market Level"].eq("player").any():
         return
     story_sink.append(
         GameScoringContext(
@@ -569,8 +565,8 @@ def _append_story_context(
             game=game,
             date=str(date),
             g=g,
-            bet_df=legs.to_dict("index"),
-            leg_indices=tuple(sorted(legs.index.to_numpy())),
+            bet_df=pool.to_dict("index"),
+            leg_indices=tuple(sorted(pool.index.to_numpy())),
             full_payouts=full_payouts,
             payout_base_by_size={
                 s: search_payouts[s - 2] for s in range(2, len(search_payouts) + 2)
@@ -582,13 +578,15 @@ def _append_story_context(
     )
 
 
-def _game_simulation(game_df, league, scored_at):
-    if scored_at is None or "Game Market" not in game_df:
+def _game_simulation(game_df, league, date, game, scored_at):
+    """The game's simulated games: by its ID where a game line carries one, else its matchup."""
+    if scored_at is None:
         return None
-    ids = game_df.loc[game_df["Game Market"].notna(), "Game ID"].dropna().unique()
-    if len(ids) == 1:
-        return simulation.game_draws(scored_at, league, ids[0])
-    return None
+    if "Game Market" in game_df:
+        ids = game_df.loc[game_df["Game Market"].notna(), "Game ID"].dropna().unique()
+        if len(ids) == 1:
+            return simulation.game_draws(scored_at, league, ids[0])
+    return simulation.board_draws(scored_at).get((league, str(date), game))
 
 
 @line_profiler.profile
@@ -615,9 +613,10 @@ def _process_league_games(
     slice into ``corr_sink`` (when not None), capture the game's scoring bundle into
     ``story_sink`` (when not None) and beam-search parlays onto ``parlay_df``
     (returned). A game's correlations come from the league's pair table
-    (:func:`_model_corr_map`).
+    (:func:`_model_corr_map`) and its simulated games (:func:`with_simulation`).
     """
     table = pair_correlation.tables()[league]
+    mix = pair_correlation.mixes().get(league, {})
     role_shares = _role_shares(league, stat_data)
     links = _links(league, stat_data)
     # Listed up front so the bar has a total.
@@ -630,13 +629,20 @@ def _process_league_games(
         pool = _select_bet_offers(game_df)
         bet_df = pool.to_dict("index")
 
-        simulated = _game_simulation(game_df, league, scored_at)
+        game = "/".join(sorted([team, opp]))
+        simulated = _game_simulation(game_df, league, date, game, scored_at)
         g = _build_correlation_matrices(
-            game_df, game_dict, c_map, team_mod_map, opp_mod_map, platform, simulated
+            game_df,
+            game_dict,
+            c_map,
+            team_mod_map,
+            opp_mod_map,
+            platform,
+            simulated,
+            mix,
         )
         _annotate_correlation_columns(df, game_df, pool, g, market_map)
 
-        game = "/".join(sorted([team, opp]))
         if corr_sink is not None:
             corr_sink.extend(
                 _collect_game_corr(game_df, g.C, g.M, platform, league, game, market_map)

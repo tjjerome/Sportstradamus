@@ -30,9 +30,10 @@ from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction import pair_correlation
 from sportstradamus.prediction.joint import pair_joint
 from sportstradamus.prediction.pair_correlation import Leg
+from sportstradamus.simulation import monitor
 from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, nba_client, pair_links
 from sportstradamus.training import cli as training_cli
-from sportstradamus.training import pair_fit, pair_table
+from sportstradamus.training import pair_fit, pair_mix, pair_table
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
 from tests.golden.test_training_cli_normalization import _scaffold_meditate
 
@@ -469,6 +470,96 @@ def test_the_nfls_table_on_market_pairs_is_refit_with_a_slope_on_each_shared_rol
     assert table["slopes"].keys() == {cell}
     assert table["slopes"][cell]["share"] == "target share"
     assert table["slopes"][cell]["center"] == pytest.approx(0.25)
+
+
+@pytest.fixture
+def replayed_nights(tmp_path, monkeypatch) -> pd.DataFrame:
+    """Thirty nights of one game, each player's yards settled beside his teammates'.
+
+    Six receivers of a team go over or under together far more than chance, which the simulated
+    games said before each night and the league's table, fitted through the tenth, does not.
+    Returns the settled history.
+    """
+    nights = pd.date_range("2026-10-01", periods=30).strftime("%Y-%m-%d")
+    players = [f"Wide {number}" for number in range(6)]
+    rng = np.random.default_rng(8)
+    both = 0.25 + np.arcsin(0.6) / (2 * np.pi)
+    for night, day in enumerate(nights):
+        file = tmp_path / "pairs" / "NFL" / day / f"g{night}.parquet"
+        file.parent.mkdir(parents=True)
+        pairs = [(a, b) for at, a in enumerate(players) for b in players[at + 1 :]]
+        # The replay names a pair in its own order, not the table's.
+        reads = pd.DataFrame(pairs, columns=["player_b", "player_a"])
+        stats = {"market_a": "receiving yards", "market_b": "receiving yards"}
+        chances = {"sim_a": 0.5, "sim_b": 0.5, "sim_both": both, "effective": 9_000.0}
+        reads.assign(**stats, **chances, Date=day, game_id=f"g{night}").to_parquet(file)
+    form = np.sqrt(0.6) * rng.normal(size=(30, 1)) + np.sqrt(0.4) * rng.normal(size=(30, 6))
+    rows = pd.DataFrame(
+        {
+            "Date": np.repeat(nights, 6),
+            "Player": players * 30,
+            "Actual": np.where(form > 0, 80.0, 20.0).ravel(),
+        }
+    )
+    log = pd.DataFrame(
+        {
+            "player display name": rows["Player"],
+            "gameday": rows["Date"],
+            "game id": np.repeat([f"g{night}" for night in range(30)], 6),
+            "team": "SEA",
+            "target share": 0.1,
+        }
+    )
+    monkeypatch.setattr(pair_fit, "read_gamelog", lambda _league: {"gamelog": log})
+    monkeypatch.setattr(pair_fit, "_MIN_MARKET_PROPS", 50)
+    monkeypatch.setattr(monitor, "SIM_REPLAY_DIR", tmp_path)
+    for module in (pair_mix, pair_correlation):
+        monkeypatch.setattr(module, "PAIR_MIX_PATH", tmp_path / "pair_mix.parquet")
+    table = {"pairs": {"team|receiving yards|receiving yards": 0.05}, "cells": {}}
+    monkeypatch.setattr(pair_correlation, "tables", lambda: {"NFL": table})
+    monkeypatch.setattr(pair_correlation, "fitted_through", lambda _league: nights[9])
+    pair_correlation.mixes.cache_clear()
+    yield rows.assign(
+        League="NFL",
+        Team="SEA",
+        Market="receiving yards",
+        Line=50.5,
+        Bet="Over",
+        **{"Market Level": "player", "Alt Line": False, "Book Prob": 0.5, "Player position": 2.0},
+        **{"Scored At": pd.Timestamp("2026-10-01")},
+    )
+    pair_correlation.mixes.cache_clear()
+
+
+def test_the_mix_learns_nightly_which_estimate_the_finished_games_bore_out(replayed_nights):
+    before = replayed_nights["Date"] <= "2026-10-15"
+    stats = {"NFL": StatsNFL()}
+    assert pair_correlation.mixes() == {}
+
+    pair_mix.keep_evidence(stats, replayed_nights[before])
+    early = pair_correlation.mixes()["NFL"]["team"]
+    pair_mix.keep_evidence(stats, replayed_nights)
+    pair_mix.keep_evidence(stats, replayed_nights)
+
+    # A game the table was fitted on says nothing, and a judged game is judged once.
+    kept = pd.read_parquet(pair_mix.PAIR_MIX_PATH)
+    assert sorted(kept["game_id"], key=lambda game: int(game[1:])) == [
+        f"g{night}" for night in range(10, 30)
+    ]
+    assert kept["pairs"].eq(15).all()
+    late = pair_correlation.mixes()["NFL"]["team"]
+    # Equal parts to begin with, and each night's games pull toward the simulation.
+    assert pair_correlation.MIX_START < early["simulation"] < late["simulation"] < 1.1
+
+    # Games that count against the table hold it at zero, and the simulation is then fitted alone:
+    # its weight is .75 on these sums, drawn halfway to the start by as many dates.
+    against = {"score_table": -2.0, "score_simulation": 0.0}
+    info = {"info_table": 1.0, "info_cross": 0.5, "info_simulation": 1.0}
+    kept.assign(**against, **info).to_parquet(pair_mix.PAIR_MIX_PATH)
+    pair_correlation.mixes.cache_clear()
+    assert pair_correlation.mixes()["NFL"]["team"] == pytest.approx(
+        {"table": 0.25, "simulation": 0.625}
+    )
 
 
 SERVED_CELL = {"dist": "DPO", "shipped": "devel", "target_normalization": TARGET_NORM_NONE}
