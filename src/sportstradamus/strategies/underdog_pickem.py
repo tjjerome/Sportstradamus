@@ -62,7 +62,7 @@ def _row_to_entry(row: pd.Series, variant: str, platform: str = "Underdog") -> R
     fitted_ev = float(row["EV"])
     canonical_legs = tuple(row["legs"])
     legs = tuple(leg_label(leg) for leg in canonical_legs)
-    digest = hashlib.sha1("|".join(legs).encode()).hexdigest()[:12]
+    digest = hashlib.sha1("|".join(legs).encode(), usedforsecurity=False).hexdigest()[:12]
     return RecommendedEntry(
         id=digest,
         contest_variant=variant,
