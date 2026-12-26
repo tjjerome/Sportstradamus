@@ -18,7 +18,7 @@ from sportstradamus.helpers.io import (
 )
 from sportstradamus.history_schema import HISTORY_RETENTION_DAYS
 from sportstradamus.prediction.entry_pricing import settled_multiplier
-from sportstradamus.prediction.payouts import LEG_LOSS, LEG_PUSH, LEG_WIN
+from sportstradamus.prediction.payouts import LEG_LOSS, LEG_PUSH, LEG_WIN, POWER_MAX_SIZE
 from sportstradamus.strategies import _ledger_bankroll, _ledger_store, entry_boards
 from sportstradamus.strategies._ledger_selection import (
     LEDGER_REPLICATES,
@@ -70,7 +70,7 @@ def _daily(day, source, rows, replicates):
                     "expected": sum(r[0] for r in graded),
                     "profit": float(profit),
                     "estimated": sum(r[2] for r in chosen),
-                    "flex": sum(r[3] >= 5 for r in chosen),
+                    "flex": sum(r[3] > POWER_MAX_SIZE for r in chosen),
                     "sleeper": sum(r[4] == "Sleeper" for r in chosen),
                 }
             )
