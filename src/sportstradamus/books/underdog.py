@@ -245,7 +245,7 @@ def _ud_subject(
 def _ud_offer(
     line: dict, players: dict, appearances: dict, matches: dict, team_abbr: dict
 ) -> list[dict]:
-    """Parse one over/under line into an offer, or ``None`` for lines the pipeline cannot use.
+    """Parse one over/under line into its offers; none for a line the pipeline cannot use.
 
     Player lines keep the legacy shape. Team-appearance lines (team totals, team
     TDs) are keyed on the team and match-appearance lines (moneyline, spread, game
@@ -356,8 +356,8 @@ def _ud_rungs(
 ) -> tuple[list[dict], GameAlternateSnapshot | None] | None:
     """One market's alternate lines as offers; ``None`` once the pass has been stopped.
 
-    A request error or a non-200 answer costs that market its rungs, not the run:
-    the main lines are already in hand.
+    A request error, a non-200 answer or a body that is not JSON (a block page) costs that
+    market its rungs, not the run: the main lines are already in hand.
     """
     if stop.is_set() or time.monotonic() > deadline:
         return None
@@ -365,15 +365,14 @@ def _ud_rungs(
         response = session.get(
             UD_ALT_LINES_URL.format(over_under_id=over_under_id), timeout=UD_ALT_LINES_TIMEOUT_S
         )
+        if response.status_code != HTTPStatus.OK:
+            logger.debug(f"Alternate lines {over_under_id}: {response.status_code}")
+            return [], None
+        answer = response.json()
     except requests.RequestException as exc:
         logger.debug(f"Alternate lines {over_under_id}: {exc}")
         return [], None
-    if response.status_code != HTTPStatus.OK:
-        logger.debug(f"Alternate lines {over_under_id}: {response.status_code}")
-        return [], None
-    projections = [
-        projection for projection in response.json()["projections"] if not projection["is_main"]
-    ]
+    projections = [projection for projection in answer["projections"] if not projection["is_main"]]
     snapshot = None
     if capture_games and projections:
         snapshot = GameAlternateSnapshot(

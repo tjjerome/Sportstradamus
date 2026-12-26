@@ -730,6 +730,36 @@ def test_alt_lines_stop_on_empty_streak(monkeypatch: pytest.MonkeyPatch) -> None
     assert underdog.UD_ALT_LINES_EMPTY_STREAK <= len(calls) < len(candidates)
 
 
+def test_an_alternate_read_that_is_not_json_costs_its_market_not_the_board(monkeypatch) -> None:
+    """A block page answers 200 with HTML: that market gets no rungs and the rest are read."""
+
+    class _BlockPage(_FakeResponse):
+        def json(self):
+            raise requests.exceptions.JSONDecodeError("Expecting value", "<html>", 0)
+
+    class _BlockedOnceSession(_FakeSession):
+        def get(self, url, timeout=None):
+            if url.endswith("/ou-0/alternate_projections"):
+                return _BlockPage(None)
+            return _FakeResponse(_ALT_F1)
+
+    monkeypatch.setattr(
+        underdog,
+        "requests",
+        types.SimpleNamespace(
+            Session=_BlockedOnceSession, RequestException=requests.RequestException
+        ),
+    )
+    candidates = [({**_LEBRON, "Line": float(line)}, f"ou-{line}") for line in range(2)]
+
+    rungs = underdog._ud_alt_lines(candidates)
+
+    assert rungs
+    assert {rung["Line"] for rung in rungs} == {
+        float(p["stat_value"]) for p in _ALT_F1["projections"] if not p["is_main"]
+    }
+
+
 # Twenty NBA pills, one per stat: more than the empty streak lets the pass read.
 _TWENTY_PILL_FEED = {
     "appearances": [{"id": "a1", "match_id": 1}],
