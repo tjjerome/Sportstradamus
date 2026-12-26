@@ -22,13 +22,12 @@ from __future__ import annotations
 import json
 import logging
 import sys
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import pytz
 from click.testing import CliRunner
 
 from sportstradamus import moneylines
@@ -42,7 +41,7 @@ _KEYS = {"odds_api": "fake-margin", "odds_api_plus": "fake-plus"}
 
 
 def _event(minutes, event_id, league="NBA", sport_key="basketball_nba"):
-    commence = datetime.now(pytz.utc) + timedelta(minutes=minutes)
+    commence = datetime.now(UTC) + timedelta(minutes=minutes)
     return {
         "sport_key": sport_key,
         "event_id": event_id,
@@ -181,7 +180,7 @@ def test_close_lines_spools_the_capture_while_the_archive_lock_is_busy(
     assert (capture["event_id"], capture["game"]["url"]) == ("due1", _event_url("due1"))
     # Naive UTC, the stamp the archive stages.
     fetched = datetime.fromisoformat(capture["observed_at"])
-    assert abs(fetched - datetime.now(pytz.utc).replace(tzinfo=None)) < timedelta(minutes=1)
+    assert abs(fetched - datetime.now(UTC).replace(tzinfo=None)) < timedelta(minutes=1)
 
 
 def test_close_lines_archives_a_spooled_capture_at_its_fetch_time(monkeypatch, tmp_path) -> None:
@@ -372,7 +371,7 @@ def test_a_fixture_run_fetches_props_only_and_commits_no_ledger_slot(monkeypatch
     assert committed == []
 
 
-_NOW = datetime.now(pytz.utc)
+_NOW = datetime.now(UTC)
 
 
 def _sport(key, title):

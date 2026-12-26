@@ -47,7 +47,6 @@ from pathlib import Path
 import click
 import duckdb
 import numpy as np
-import pytz
 
 from sportstradamus import data
 from sportstradamus.books.odds_game import event_game_markets
@@ -245,7 +244,7 @@ def _affordable_runs(dates, league, props, paying_key):
         quota = _get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": paying_key})
         remaining = int(quota.headers["X-Requests-Remaining"])
         allowance = odds_budget.backfill_allowance(
-            datetime.datetime.now(pytz.utc), remaining, odds_budget.BUDGET_CFG
+            datetime.datetime.now(datetime.UTC), remaining, odds_budget.BUDGET_CFG
         )
         spend = list(
             itertools.accumulate(
@@ -321,7 +320,7 @@ def _mark_done(job_sig, iso_date):
 
 
 def _as_of(d, snapshot_hour):
-    return pytz.utc.localize(datetime.datetime(d.year, d.month, d.day, snapshot_hour))
+    return datetime.datetime(d.year, d.month, d.day, snapshot_hour, tzinfo=datetime.UTC)
 
 
 def _probe(apikey, props, league, sport_key, dates, snapshot_hour, layer="feature"):
@@ -626,7 +625,7 @@ def backfill_early_windows(key_name: str, today: datetime.date) -> None:
         ]
     quota = _get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": paying_key})
     allowance = odds_budget.game_backfill_allowance(
-        datetime.datetime.now(pytz.utc),
+        datetime.datetime.now(datetime.UTC),
         int(quota.headers["X-Requests-Remaining"]),
         odds_budget.BUDGET_CFG,
     )

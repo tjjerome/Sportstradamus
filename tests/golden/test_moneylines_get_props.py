@@ -28,11 +28,10 @@ wiring.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from http import HTTPStatus
 
 import pytest
-import pytz
 import requests
 
 from sportstradamus import moneylines
@@ -51,11 +50,11 @@ from sportstradamus.helpers.distributions import (
     no_vig_odds,
 )
 
-_CHICAGO = pytz.timezone("America/Chicago")
+_CHICAGO = odds_budget.CENTRAL
 # Today's Chicago noon, so ``get_moneylines``' historical check reads False on any host.
 _TODAY = datetime.today()
-_DATE = _CHICAGO.localize(datetime(_TODAY.year, _TODAY.month, _TODAY.day, 12, 0))
-_COMMENCE = (_DATE + timedelta(days=1)).astimezone(pytz.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+_DATE = datetime(_TODAY.year, _TODAY.month, _TODAY.day, 12, 0, tzinfo=_CHICAGO)
+_COMMENCE = (_DATE + timedelta(days=1)).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 _GAME_DATE = (_DATE + timedelta(days=1)).astimezone(_CHICAGO).strftime("%Y-%m-%d")
 
 _KEYS = {"odds_api": "k", "odds_api_plus": "kp"}
@@ -182,7 +181,7 @@ def test_game_markets_cover_the_soonest_early_windows_first_and_the_morning_skip
     monkeypatch,
 ):
     calls, kinds = {}, set()
-    now = datetime.now(pytz.utc)
+    now = datetime.now(UTC)
     events = [
         {"id": "later", "commence_time": (now + timedelta(days=2)).isoformat()},
         {"id": "soon", "commence_time": (now + timedelta(seconds=30)).isoformat()},
@@ -379,8 +378,8 @@ def test_get_moneylines_stamps_a_historical_snapshot_with_its_as_of_time(monkeyp
         moneylines, "_get_with_retry", lambda url, params=None: _FakeResponse({"data": games})
     )
     for as_of in (
-        pytz.utc.localize(datetime(2025, 6, 1, 6, 0)),
-        _CHICAGO.localize(datetime(2025, 6, 1, 1, 0)),
+        datetime(2025, 6, 1, 6, 0, tzinfo=UTC),
+        datetime(2025, 6, 1, 1, 0, tzinfo=_CHICAGO),
     ):
         archive = _TeamArchive()
 

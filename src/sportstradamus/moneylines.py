@@ -37,7 +37,7 @@ archive. Its cron schedule is in docs/OPERATIONS.md.
 
 import importlib.resources as pkg_resources
 import json
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from itertools import groupby
 from operator import itemgetter
@@ -47,7 +47,6 @@ from typing import NamedTuple
 
 import click
 import numpy as np
-import pytz
 import requests
 from tqdm import tqdm
 
@@ -268,7 +267,7 @@ def _classify_league_activity(key, sports):
     black out a league.
     """
     previous = read_league_activity().get("leagues", {})
-    now = datetime.now(pytz.utc)
+    now = datetime.now(UTC)
     leagues = {}
     for sport in sports:
         league = sport["title"]
@@ -309,7 +308,7 @@ def _resolve_broad_run_leagues(keys, cli_log):
     which buys no per-game markets; ``skip_run`` is ``True`` only when enforcement is on
     and both are empty (every league idle, or the close-lines floor breached).
     """
-    morning = odds_budget.morning_due(datetime.now(pytz.utc))
+    morning = odds_budget.morning_due(datetime.now(UTC))
     odds_budget.set_run_context("morning" if morning else "broad")
     # The sports index is a free endpoint; its quota headers feed the governor.
     res = _get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": keys["odds_api_plus"]})
@@ -323,7 +322,7 @@ def _resolve_broad_run_leagues(keys, cli_log):
     remaining = int(res.headers["X-Requests-Remaining"])
     cfg = odds_budget.BUDGET_CFG
     tiers = _classify_league_activity(keys["odds_api_plus"], active)
-    now = datetime.now(pytz.utc)
+    now = datetime.now(UTC)
     floor_per_day, league_costs, last_paid = odds_budget.estimate_costs(now, cfg)
     decision = odds_budget.broad_run_allowance(
         now, remaining, tiers, floor_per_day, league_costs, last_paid, cfg, morning=morning
@@ -475,7 +474,7 @@ def _moneyline_request(apikey, date, historical):
             {
                 "apiKey": apikey["odds_api_max"],
                 "regions": "us",
-                "date": date.astimezone(pytz.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "date": date.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "markets": markets,
             },
         )
@@ -529,9 +528,7 @@ def _parse_market_books(game):
 
 def _store_game_moneylines(archive, game, league, date, day_delta, observed_at):
     """Resolve one game's date + teams and write its moneyline/totals books."""
-    game_date = datetime.fromisoformat(game["commence_time"]).astimezone(
-        pytz.timezone("America/Chicago")
-    )
+    game_date = datetime.fromisoformat(game["commence_time"]).astimezone(odds_budget.CENTRAL)
     if game_date > date + timedelta(days=day_delta):
         return
     game_date = game_date.strftime("%Y-%m-%d")
@@ -566,7 +563,7 @@ def _store_game_moneylines(archive, game, league, date, day_delta, observed_at):
 def get_moneylines(
     archive,
     apikey,
-    date=datetime.now().astimezone(pytz.timezone("America/Chicago")),
+    date=datetime.now().astimezone(odds_budget.CENTRAL),
     sport="All",
     key=None,
     leagues=None,
@@ -584,7 +581,7 @@ def get_moneylines(
     historical = date.date() != datetime.today().date()
     # A historical snapshot keeps its own as-of time, not the day the backfill ran, so the
     # training cutoff reads it as the pre-game quote it is.
-    observed_at = date.astimezone(pytz.utc).replace(tzinfo=None) if historical else None
+    observed_at = date.astimezone(UTC).replace(tzinfo=None) if historical else None
     sports = _moneyline_sports(apikey, sport, key, historical, leagues)
     if sports is None:
         return archive
@@ -639,7 +636,7 @@ def _props_request(apikey, date, historical):
             ODDS_API_HISTORICAL_EVENTS_URL,
             ODDS_API_HISTORICAL_EVENT_ODDS_URL,
             _HIST_DAY_WINDOW,
-            {"apiKey": apikey, "date": date.astimezone(pytz.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
+            {"apiKey": apikey, "date": date.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")},
             historical,
         )
     return _PropsRequest(
@@ -709,7 +706,7 @@ def _event_slate(sports, props, date, req):
             continue
         for event in events.json()["data"] if req.historical else events.json():
             game_date = datetime.fromisoformat(event["commence_time"]).astimezone(
-                pytz.timezone("America/Chicago")
+                odds_budget.CENTRAL
             )
             if game_date <= date + timedelta(days=req.day_delta):
                 slate.append((sport, league, event, game_date, _region_markets(league, props)))
@@ -730,7 +727,7 @@ def get_props(
     archive,
     apikey,
     props,
-    date=datetime.now().astimezone(pytz.timezone("America/Chicago")),
+    date=datetime.now().astimezone(odds_budget.CENTRAL),
     sport="All",
     key=None,
     fixture_dir: Path | None = None,
@@ -784,7 +781,7 @@ def get_props(
 
 def _game_slate(sports, req, as_of, today_only):
     """``(start, sport_key, league, event)`` for each game after ``as_of``, soonest first."""
-    central = pytz.timezone("America/Chicago")
+    central = odds_budget.CENTRAL
     horizon = datetime.now(central) + timedelta(days=req.day_delta)
     slate = []
     for sport_key, league in sports:
@@ -833,9 +830,9 @@ def get_game_markets(
     sports = _props_sports(apikey, sport, key, historical, leagues)
     if sports is None:
         return archive
-    as_of = date or datetime.now(pytz.timezone("America/Chicago"))
+    as_of = date or datetime.now(odds_budget.CENTRAL)
     req = _props_request(apikey, as_of, historical)
-    observed_at = as_of.astimezone(pytz.utc).replace(tzinfo=None) if historical else None
+    observed_at = as_of.astimezone(UTC).replace(tzinfo=None) if historical else None
     kind = "backfill_games" if historical else "morning_games" if morning else "broad_games"
     early_only = morning or historical
     with odds_budget.buying(kind):
@@ -1111,7 +1108,7 @@ def _get_props_from_fixtures(archive, props, fixture_dir: Path, date):
 
         for event in events:
             game_date = datetime.fromisoformat(event["commence_time"]).astimezone(
-                pytz.timezone("America/Chicago")
+                odds_budget.CENTRAL
             )
             if game_date > date + timedelta(days=_LIVE_DAY_WINDOW):
                 continue
@@ -1132,14 +1129,14 @@ def _get_props_from_fixtures(archive, props, fixture_dir: Path, date):
 
 def _prune_upcoming_events(events):
     """Drop events whose commence_time is in the past (UTC)."""
-    now = datetime.now(pytz.utc)
+    now = datetime.now(UTC)
     keep = []
     for e in events:
         try:
             ts = datetime.fromisoformat(e["commence_time"].replace("Z", "+00:00"))
         except (ValueError, KeyError, AttributeError):
             continue
-        if ts.astimezone(pytz.utc) > now:
+        if ts.astimezone(UTC) > now:
             keep.append(e)
     return keep
 
@@ -1175,7 +1172,7 @@ def _close_lines_pass(keys, props):
     """
     captures = read_close_line_captures()
     captured = {(c["sport_key"], c["event_id"]) for c in captures}
-    now = datetime.now(pytz.utc)
+    now = datetime.now(UTC)
     window_start = now + timedelta(minutes=CLOSING_LEAD_MIN)
     window_end = now + timedelta(minutes=CLOSING_LEAD_MAX)
     due = []
@@ -1202,7 +1199,7 @@ def _close_lines_pass(keys, props):
             game = _fetch_event_odds(req, e["sport_key"], e["event_id"], region_markets)
         # False (a 404) or None (nothing usable) leaves the event due for the next tick.
         if game:
-            observed_at = datetime.now(pytz.utc).replace(tzinfo=None).isoformat()
+            observed_at = datetime.now(UTC).replace(tzinfo=None).isoformat()
             captures.append({**e, "observed_at": observed_at, "game": game})
             # Per event, so a later raise cannot lose a fetch already paid for.
             write_close_line_captures(captures)
@@ -1230,7 +1227,7 @@ def _ingest_close_line_captures(captures, props):
             for c in pending:
                 game_date = (
                     datetime.fromisoformat(c["commence_time"])
-                    .astimezone(pytz.timezone("America/Chicago"))
+                    .astimezone(odds_budget.CENTRAL)
                     .strftime("%Y-%m-%d")
                 )
                 observed_at = datetime.fromisoformat(c["observed_at"])
