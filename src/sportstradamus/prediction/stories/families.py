@@ -151,7 +151,11 @@ def _pair_sums(by_pair: np.ndarray, entries: np.ndarray) -> np.ndarray:
 def _extend(entries: np.ndarray, kin: np.ndarray, playable: np.ndarray) -> np.ndarray:
     """Every entry with one more leg of ``kin`` it may hold, each set of legs once."""
     row, column = np.nonzero(playable[entries][:, :, kin].all(axis=1))
-    return np.unique(np.sort(np.column_stack([entries[row], kin[column]]), axis=1), axis=0)
+    wider = np.sort(np.column_stack([entries[row], kin[column]]), axis=1)
+    # An entry as one number, its legs the digits: many times faster than ``unique`` by row.
+    places = len(playable) ** np.arange(wider.shape[1])[::-1]
+    _, once = np.unique(wider @ places, return_index=True)
+    return wider[once]
 
 
 def _presets(
