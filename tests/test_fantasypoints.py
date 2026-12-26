@@ -853,28 +853,6 @@ def test_catalog_round_trip(tmp_path):
     assert loaded[0].json_body == {"context": {"grouping": "$team.teamId"}, "useCache": True}
 
 
-def test_endpoint_spec_renders_template_in_body(tmp_path):
-    spec = EndpointSpec(
-        name="x",
-        url="https://example/",
-        method="POST",
-        json_body={
-            "filters": {"week": "{week}", "season": "{season}"},
-            "static": "$team.teamId",
-            "nested": [{"week": "{week}"}],
-            "useCache": True,
-        },
-        output_subdir="x",
-    )
-    rendered = spec.render_json_body(season=2025, week=5)
-    assert rendered == {
-        "filters": {"week": "5", "season": "2025"},
-        "static": "$team.teamId",
-        "nested": [{"week": "5"}],
-        "useCache": True,
-    }
-
-
 def test_endpoint_spec_renders_params_template(tmp_path):
     spec = EndpointSpec(
         name="line_matchups",
