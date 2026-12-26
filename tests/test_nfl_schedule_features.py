@@ -65,6 +65,32 @@ def test_schedule_context_historical_and_upcoming_agree(monkeypatch):
     assert historical["Weekday"].tolist() == upcoming["Weekday"].tolist()
 
 
+def test_a_dated_offer_reads_its_own_game_not_the_teams_next(monkeypatch):
+    """A short-week game's props post before the team's next game is played: the offer for
+    the later game reads that game's side and opponent, an undated one the next game's."""
+    monkeypatch.setattr(nfl_module, "datetime", _FrozenDatetime)
+    sched = pd.DataFrame(
+        {
+            "gameday": ["2025-01-05", "2025-01-09"],
+            "away_team": ["BBB", "AAA"],
+            "home_team": ["AAA", "CCC"],
+            "week": [18, 19],
+            "game_id": ["2024_18_BBB_AAA", "2024_19_AAA_CCC"],
+        }
+    )
+    stats = StatsNFL()
+    stats._compute_upcoming_games(sched)
+
+    later = stats.upcoming_game("AAA", "2025-01-09")
+    assert (later["Home"], later["Opponent"], later["Game ID"]) == (
+        False,
+        "CCC",
+        "2024_19_AAA_CCC",
+    )
+    assert stats.upcoming_game("AAA", "2025-01-05")["Home"] is True
+    assert stats.upcoming_game("AAA", None)["Opponent"] == "BBB"
+
+
 def test_fp_team_features_cache_by_season_week(monkeypatch):
     stats = StatsNFL()
     calls = 0

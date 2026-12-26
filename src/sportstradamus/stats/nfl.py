@@ -717,10 +717,16 @@ class StatsNFL(Stats):
             df1["Home"] = True
             df2["Home"] = False
             upcoming_games = pd.concat([df1, df2]).sort_values("gameday")
+            fields = ["Opponent", "Home", "gameday", "playoff", "Game ID"]
+            # A short-week game's props post before the team's next game kicks off, so a
+            # dated offer reads its own game, not the next one.
+            self.upcoming_games_by_date = upcoming_games.set_index(["Team", "gameday"], drop=False)[
+                fields
+            ].to_dict(orient="index")
             self.upcoming_games = (
                 upcoming_games.groupby("Team")
                 .apply(lambda x: x.head(1))
-                .droplevel(1)[["Opponent", "Home", "gameday", "playoff", "Game ID"]]
+                .droplevel(1)[fields]
                 .to_dict(orient="index")
             )
 
