@@ -128,7 +128,8 @@ def captured_top_five(
     for day in tqdm(days, desc="Captured top five"):
         labels = history[history.Date.eq(day)].copy()
         labels["Stat"] = [
-            archive_market(l, m) for l, m in zip(labels.League, labels.Market, strict=True)
+            archive_market(league, market)
+            for league, market in zip(labels.League, labels.Market, strict=True)
         ]
         for path in entry_boards.boards(day):
             frame, _ = entry_boards.read_board(path, day)
