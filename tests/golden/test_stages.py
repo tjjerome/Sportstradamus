@@ -235,3 +235,19 @@ def test_the_ping_opens_with_the_verdict_and_the_stage_summary(fake_box):
         assert summary == summary_line
         deadline = int(re.search(r"deadline=(\d+)", log).group(1))
         assert abs(deadline - time.time() - 1200) < 60
+
+
+def test_the_ping_blanks_an_api_key_a_failed_request_left_in_the_log(fake_box):
+    """A requests error names its URL, query string and all, and the ping goes to a third party."""
+    error = "ConnectionError: Max retries exceeded with url: /v4/sports?apiKey=s3cret&regions=us"
+    fake_log = (
+        f"STAGE\\tstart\\todds\\t\\t\\nSTAGE\\tfail\\todds\\t2\\t{error}\\n"
+        "GET https://proxy.invalid/headers?api_key=0ther failed\\n"
+    )
+
+    _, ping, log = fake_box(fake_log, 1)
+
+    assert "s3cret" in log
+    assert "s3cret" not in ping
+    assert "0ther" not in ping
+    assert "/v4/sports?apiKey=***&regions=us" in ping

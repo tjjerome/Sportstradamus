@@ -111,8 +111,10 @@ HC_TAG="job=$JOB host=${HOSTNAME%%.*}"
 ping_hc() {
     local suffix="$1" body="${2-}"  # "" for success, "/fail" for failure, "/start" for start
     [[ -z "$HC_URL" ]] && return 0
-    printf '%s' "$body" | curl -fsS --max-time 10 --retry 3 --data-binary @- \
-        -o /dev/null "${HC_URL}${suffix}?rid=${RUN_ID}" || true
+    # A failed request's error names its URL, key and all; the body leaves the box.
+    printf '%s' "$body" | sed -E 's/(api_?key=)[^&[:space:]]+/\1***/Ig' \
+        | curl -fsS --max-time 10 --retry 3 --data-binary @- \
+            -o /dev/null "${HC_URL}${suffix}?rid=${RUN_ID}" || true
 }
 
 # The logs are mostly tqdm carriage-return frames, so a raw tail is one
