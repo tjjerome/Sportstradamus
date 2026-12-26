@@ -59,8 +59,8 @@ def read_board(
     cutoff = frame["Published At"].iloc[0] if now is None else now
     active = frame.Date.astype(str).str[:10].eq(day) & (frame.Kickoff >= cutoff + BET_MARGIN)
     pairs = pd.read_parquet(path.with_name("pairs.parquet"))
-    # A board captured before 2026-12-27 kept one undated row a matchup and pair, read
-    # here as ``day``'s.
+    # A board captured before its pairs carried a date kept one row a matchup and pair,
+    # read here as ``day``'s.
     if "Date" not in pairs:
         pairs["Date"] = day
     return frame[active], pairs
