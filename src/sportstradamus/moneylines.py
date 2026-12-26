@@ -171,7 +171,19 @@ def _active_in_scope(sport, leagues=None):
 _RETRY_DELAY_S = 1
 
 
-def _get_with_retry(url, params=None):
+def _get_without_key_in_error(url, params):
+    """GET ``url``; a network failure re-raises with the API key masked out of its text.
+
+    requests writes the whole request URL, query string included, into a connection
+    error, and the stage runner prints a failure's text to the job log and its ping.
+    """
+    try:
+        return requests.get(url, params=params, timeout=REQUEST_TIMEOUT_S)
+    except requests.RequestException as exc:
+        raise type(exc)(str(exc).replace(params["apiKey"], "<apiKey>")) from None
+
+
+def _get_with_retry(url, params):
     """GET ``url``, retrying a 429 or a network blip once. Returns the ``requests.Response``.
 
     The Odds API hands back 429s under bursty load, and connection drops and read
@@ -184,12 +196,12 @@ def _get_with_retry(url, params=None):
     can decide whether to ``continue`` or bail.
     """
     try:
-        res = requests.get(url, params=params, timeout=REQUEST_TIMEOUT_S)
+        res = _get_without_key_in_error(url, params)
     except (requests.ConnectionError, requests.Timeout):
         res = None
     if res is None or res.status_code == HTTPStatus.TOO_MANY_REQUESTS:
         sleep(_RETRY_DELAY_S)
-        res = requests.get(url, params=params, timeout=REQUEST_TIMEOUT_S)
+        res = _get_without_key_in_error(url, params)
     # Before the 401 raise so exhausted-key responses still hit the ledger.
     odds_budget.record_response(url, params, res)
     if res.status_code == HTTPStatus.UNAUTHORIZED:

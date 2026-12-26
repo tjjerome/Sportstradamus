@@ -28,6 +28,7 @@ wiring.
 
 from __future__ import annotations
 
+import traceback
 from datetime import UTC, date, datetime, timedelta
 from http import HTTPStatus
 
@@ -258,15 +259,31 @@ def test_get_with_retry_retries_a_blip_or_a_429_once(monkeypatch) -> None:
         ok = _FakeResponse({})
         gets, sleeps, recorded = _wire_http(monkeypatch, [first, ok])
 
-        assert moneylines._get_with_retry(moneylines.ODDS_API_SPORTS_URL) is ok
+        assert moneylines._get_with_retry(moneylines.ODDS_API_SPORTS_URL, {"apiKey": "k"}) is ok
         assert (len(gets), sleeps, recorded) == (2, [1], [ok])
 
     gets, _, recorded = _wire_http(
         monkeypatch, [requests.ReadTimeout("first"), requests.ReadTimeout("second")]
     )
     with pytest.raises(requests.ReadTimeout, match="second"):
-        moneylines._get_with_retry(moneylines.ODDS_API_SPORTS_URL)
+        moneylines._get_with_retry(moneylines.ODDS_API_SPORTS_URL, {"apiKey": "k"})
     assert (len(gets), recorded) == (2, [])
+
+
+def test_a_network_error_never_carries_the_api_key(monkeypatch) -> None:
+    """requests names the whole URL in a connection error, and the stage runner prints it."""
+    params = {"apiKey": "s3" + "cret"}
+    refused = (
+        "HTTPSConnectionPool(host='api.the-odds-api.com', port=443): Max retries exceeded "
+        f"with url: /v4/sports/?apiKey={params['apiKey']}&regions=us (Caused by ...)"
+    )
+    _wire_http(monkeypatch, [requests.ConnectionError(refused), requests.ConnectionError(refused)])
+
+    with pytest.raises(requests.ConnectionError, match="Max retries exceeded") as raised:
+        moneylines._get_with_retry(moneylines.ODDS_API_SPORTS_URL, params)
+
+    # The traceback quotes this test's source lines, so the key is never spelled whole here.
+    assert params["apiKey"] not in "".join(traceback.format_exception(raised.value))
 
 
 def _game(home, away, commence=_COMMENCE):
