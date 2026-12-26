@@ -77,6 +77,7 @@ from sportstradamus.prediction.persist import (
     write_current_sim_legs,
     write_game_forecasts,
     write_line_movement,
+    write_story_log,
 )
 from sportstradamus.prediction.scoring import score_platform
 from sportstradamus.prediction.stories import (
@@ -527,6 +528,7 @@ def _publish(
     write_current_game_corr(corr_sink)
     write_current_game_context(game_context)
     write_current_game_stories(game_stories)
+    write_story_log(game_stories, scored_at)
     write_current_offer_details(offer_details)
     # The board is out: history records a row only if its game was still ahead of this.
     published_at = pd.Timestamp.now("UTC").tz_localize(None)

@@ -33,7 +33,7 @@ from collections.abc import Mapping, Sequence
 from itertools import combinations
 
 from sportstradamus.prediction.stories.bank import bank_cell, team_assets, why_bank
-from sportstradamus.prediction.stories.context import GameCtx, Leg
+from sportstradamus.prediction.stories.context import CtxKey, GameCtx, Leg
 from sportstradamus.prediction.stories.effects import split_effects
 from sportstradamus.prediction.stories.legs import narrative_side
 
@@ -98,7 +98,7 @@ _UNIT_EDGE_FLOOR: float = 0.05
 
 
 def route(
-    legs: Sequence[Leg], ctxs: Mapping[str, GameCtx], *, lead: str | None = None
+    legs: Sequence[Leg], ctxs: Mapping[CtxKey, GameCtx], *, lead: str | None = None
 ) -> tuple[str, dict]:
     """Pick the archetype and its slot subject for a leg-set. Pure, bank-free.
 
@@ -109,9 +109,9 @@ def route(
     if not legs:
         return "game-script", {}
     game = _primary_game(legs)
-    ctx = ctxs.get(game)
     label = game or ""
     glegs = _primary_legs(legs, game)
+    ctx = _game_ctx(glegs, ctxs)
 
     if lead in {leg.player for leg in glegs}:
         stack = _try_stack(glegs, ctx, label, lead=lead)
@@ -133,6 +133,12 @@ def route(
 def _primary_legs(legs: Sequence[Leg], game: str | None) -> list[Leg]:
     same = [leg for leg in legs if leg.game == game]
     return same or list(legs)
+
+
+def _game_ctx(glegs: Sequence[Leg], ctxs: Mapping[CtxKey, GameCtx]) -> GameCtx | None:
+    """The context of the game the primary legs sit in, by its league and date too."""
+    leg = glegs[0]
+    return ctxs.get((leg.league, leg.date, leg.game or ""))
 
 
 def _try_player(legs: Sequence[Leg], label: str) -> dict | None:
@@ -373,7 +379,7 @@ def _localize_g(variant: str) -> str:
 
 
 def thesis_variants(
-    legs: Sequence[Leg], ctxs: Mapping[str, GameCtx], *, lead: str | None = None
+    legs: Sequence[Leg], ctxs: Mapping[CtxKey, GameCtx], *, lead: str | None = None
 ) -> tuple[list[str], int, dict]:
     """Rendered variant list, the seeded pick index, and slot subject for a leg-set.
 
@@ -386,7 +392,7 @@ def thesis_variants(
         return [], 0, {}
     archetype, subject = route(legs, ctxs, lead=lead)
     game = _primary_game(legs)
-    ctx = ctxs.get(game)
+    ctx = _game_ctx(_primary_legs(legs, game), ctxs)
     sub_legs = _subject_legs(legs, game, archetype, subject)
     shape = ctx.shape if ctx else "even"
     league = ctx.league if ctx else ""

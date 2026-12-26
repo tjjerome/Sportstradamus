@@ -17,8 +17,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from sportstradamus.helpers import io
+from sportstradamus.prediction import persist
 from sportstradamus.prediction.joint import parlay_payout_prob, psd_or_none
-from sportstradamus.prediction.parlay import GameArrays, GameScoringContext, leg_market_map
+from sportstradamus.prediction.parlay import (
+    GameArrays,
+    GameScoringContext,
+    leg_market_map,
+    resolve_leg_stat,
+)
 from sportstradamus.prediction.payouts import payout_curve_for
 from sportstradamus.prediction.stories import menu as menu_mod
 from sportstradamus.prediction.stories.bank import why_bank
@@ -131,13 +138,17 @@ def _ctx(
         payout_base_by_size=pay_base,
         max_size=max(pay_base),
     )
+    stat_by_label = leg_market_map("NBA", platform)
     offers = pd.DataFrame(
         [
             {
+                "League": "NBA",
+                "Date": date,
                 "Player": players[i],
                 "Bet": bets[i],
                 "Line": 5.5 + i,
                 "Market": markets[i],
+                "Stat": resolve_leg_stat(markets[i], stat_by_label),
                 "Game": game,
                 "Team": teams[i],
                 "Position": "",
@@ -412,6 +423,33 @@ def test_an_over_leads_only_a_shootout_or_a_blowout():
         assert set(out["lead_side"]) == led, shape
 
 
+def test_a_story_reads_its_own_games_context_and_its_own_legs_offers():
+    """A ``Game`` label names no game and a player, side and line no offer. An NBA and an NHL
+    game share ``TOR/WAS`` on one board and a matchup repeats on a later date, so a story
+    reads the script of its own league and date; a player posts two markets at one line, so
+    a leg reads the offer of its own market."""
+    sctx, offers = _ctx(
+        [0.66, 0.65, 0.70, 0.69],
+        _block_diag_corr([2, 2], 0.4),
+        teams=["AAA", "BBB"] * 2,
+        bets=["Over", "Over", "Under", "Under"],
+        game="TOR/WAS",
+    )
+    context = pd.concat(
+        [
+            _context_frame("TOR/WAS", shape="shootout"),
+            _context_frame("TOR/WAS", shape="grind").assign(League="NHL"),
+            _context_frame("TOR/WAS", shape="grind", date="2026-06-14"),
+        ]
+    )
+    other_market = offers.iloc[[0]].assign(Market="Other", Stat="other", Star=3.0)
+
+    out = build_game_stories([sctx], pd.concat([other_market, offers]), context, None)
+
+    assert "Over" in set(out["lead_side"])
+    assert out["star"].max() == 0.0
+
+
 def _row_players(legs: list[dict]) -> list[str]:
     return [leg["player"] for leg in legs]
 
@@ -591,3 +629,30 @@ def test_a_simulated_games_script_binds_the_dek_and_fills_the_rows_read():
     assert all(len(legs) >= 2 and "Player" in leg for legs in asked for leg in legs)
     untold = build_game_stories([sctx], offers, _context_frame("AAA/BBB"), None, {})
     assert untold["script"].eq("").all() and untold["sim_joint"].isna().all()
+
+
+def test_the_story_log_keeps_two_stories_a_menu_and_a_reruns_text(tmp_path, monkeypatch):
+    """Each run logs the menu's headlined story and one other with the legs both presets
+    share; a later run of the same date retells a story in place."""
+    monkeypatch.setattr(io, "STORY_LOG_DIR", tmp_path)
+    sctx, offers = _ctx(
+        [0.66, 0.65, 0.70, 0.69, 0.64, 0.63],
+        _block_diag_corr([2, 2, 2], 0.4),
+        teams=["AAA", "BBB"] * 3,
+        bets=["Under"] * 6,
+    )
+    stories = build_game_stories([sctx], offers, _context_frame("AAA/BBB"), None)
+    assert stories["story_id"].nunique() == 3
+
+    persist.write_story_log(stories, pd.Timestamp("2026-06-12 15:00"))
+    persist.write_story_log(stories.assign(headline="Retold"), pd.Timestamp("2026-06-12 18:00"))
+
+    logged = io.read_story_log(["2026-06-12"])
+    assert len(logged) == 2 and logged["lead"].sum() == 1
+    assert set(logged["headline"]) == {"Retold"}
+    assert set(logged["scored_at"]) == {pd.Timestamp("2026-06-12 18:00")}
+    for story in logged.to_dict("records"):
+        presets = stories.loc[stories["story_id"] == story["story_id"], "legs"]
+        shared = set.intersection(*({leg["player"] for leg in legs} for legs in presets))
+        assert {leg["player"] for leg in story["legs"]} == shared
+        assert set(story["legs"][0]) == {"league", "player", "team", "stat", "bet", "line"}

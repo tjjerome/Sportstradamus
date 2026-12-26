@@ -59,19 +59,26 @@ _ML_LOPSIDED_MARGIN: float = 0.18
 _BASELINE_MIN_GAMES: int = 4
 
 
+# What names one game: its league, date and ``Game`` label.
+CtxKey = tuple[str, str, str]
+
+
 @dataclass(frozen=True)
 class Leg:
     """One enriched parlay leg the archetype router reads (no DataFrame access).
 
     ``negative`` marks a market whose Under is the thriving side (narrative
     valence flips); ``fit_prob`` is the offer's fitted win chance, the
-    anchor-conviction tiebreaker.
+    anchor-conviction tiebreaker. ``league`` and ``date`` are the offer's own, ``""`` on a
+    leg no offer matched: with ``game`` they name its :class:`GameCtx`.
     """
 
     player: str
     bet: str
     line: float
     market: str
+    league: str = ""
+    date: str = ""
     game: str | None = None
     team: str | None = None
     position: str | None = None
@@ -122,22 +129,30 @@ def ctx_from_row(row: Mapping) -> GameCtx:
     )
 
 
-def ctxs_from_frame(context: pd.DataFrame, corr=None) -> dict[str, GameCtx]:
-    """Map ``Game`` → :class:`GameCtx` from the context frame + corr slices.
+def ctxs_from_frame(context: pd.DataFrame, corr=None) -> dict[CtxKey, GameCtx]:
+    """Map ``(league, date, game)`` → :class:`GameCtx` from the context frame + corr slices.
 
-    The correlation slices (``current_game_corr`` rows) attach per-game ``rho``;
-    a game present only in the corr slice still gets a minimal context.
+    A ``Game`` label alone names no game: team codes repeat across leagues (an NBA and an
+    NHL ``TOR/WAS`` share a slate) and a matchup repeats across dates. The correlation
+    slices (``current_game_corr`` rows) carry no date, so every context of a label shares
+    that label's ``rho``; a game present only in the corr slice still gets a minimal
+    context, keyed ``("", "", game)``.
     """
-    rho_by_game = _rho_by_game(corr)
-    out: dict[str, GameCtx] = {}
+    rho = _rho_by_game(corr)
+    out: dict[CtxKey, GameCtx] = {}
     if context is not None and not context.empty:
         for _, row in context.iterrows():
             base = ctx_from_row(row)
-            out[base.game] = replace(base, rho=rho_by_game.get(base.game, {}))
-    for game, rho in rho_by_game.items():
-        if game not in out:
-            out[game] = GameCtx(league="", game=game, rho=rho)
+            out[base.league, base.date, base.game] = replace(base, rho=rho.get(base.game, {}))
+    with_context = {game for _, _, game in out}
+    for game in rho.keys() - with_context:
+        out["", "", game] = GameCtx(league="", game=game, rho=rho[game])
     return out
+
+
+def rho_by_game(ctxs: Mapping[CtxKey, GameCtx]) -> dict[str, Mapping[frozenset, float]]:
+    """Each ``Game`` label's pair correlations, for the slip pricing that keys a leg by label."""
+    return {ctx.game: ctx.rho for ctx in ctxs.values()}
 
 
 def _rho_by_game(corr) -> dict[str, dict[frozenset, float]]:

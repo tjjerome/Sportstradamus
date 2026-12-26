@@ -53,32 +53,35 @@ from sportstradamus.stats import StatsNBA, StatsNFL, StatsNHL, StatsWNBA
 
 
 def test_enrich_legs_joins_offer_context():
-    """The joined offer supplies the canonical market, game context, valence and win
-    chance; an unmatched leg falls back to its parsed fields."""
-    guarded = {"Player": "Guarded Guy", "Bet": "Under", "Line": 2.5, "Market": "TOV"}
+    """The joined offer supplies the game context and win chance, the leg's own slug its
+    market and valence; a leg no offer matches keeps only its parsed fields. One player's
+    two markets at one line are two offers."""
+    guarded = {"Player": "Guarded Guy", "Bet": "Under", "Line": 2.5, "Stat": "TOV"}
     offers = pd.DataFrame(
         [
-            {"Player": "Jokic", "Bet": "Over", "Line": 9.5, "Market": "AST", "Position": "C1"},
-            {"Player": "Jokic", "Bet": "Over", "Line": 12.5, "Market": "REB", "Position": "C1"},
+            {"Player": "Jokic", "Bet": "Over", "Line": 9.5, "Stat": "AST", "Position": "C1"},
+            {"Player": "Jokic", "Bet": "Over", "Line": 9.5, "Stat": "REB", "Position": "C2"},
             {**guarded, "Position": "G1", "Win Prob": 0.70, "Fit Prob": 0.62},
         ]
-    ).assign(Game="DEN/MIA", Team="DEN")
+    ).assign(League="NBA", Date="2026-06-13", Game="DEN/MIA", Team="DEN")
     index = offer_index(offers)
-    (leg,) = enrich_legs(
-        [{"player": "Jokic", "bet": "Over", "line": 9.5, "market": "Assists"}], index
+
+    def leg(player, bet, line, stat):
+        return {"league": "NBA", "player": player, "bet": bet, "line": line, "stat": stat}
+
+    assists, boards = enrich_legs(
+        [leg("Jokic", "Over", 9.5, "AST"), leg("Jokic", "Over", 9.5, "REB")], index
     )
-    assert leg.market == "AST"  # canonical code from the joined offer, not "Assists"
-    assert leg.game == "DEN/MIA" and leg.team == "DEN" and leg.position == "C1"
-    assert leg.category == "playmaking"
-    (guarded,) = enrich_legs(
-        [{"player": "Guarded Guy", "bet": "Under", "line": 2.5, "market": "Turnovers"}], index
-    )
+    assert (assists.market, assists.position) == ("AST", "C1")
+    assert (boards.market, boards.position) == ("REB", "C2")
+    assert (assists.league, assists.date) == ("NBA", "2026-06-13")
+    assert assists.game == "DEN/MIA" and assists.team == "DEN"
+    assert assists.category == "playmaking"
+    (guarded,) = enrich_legs([leg("Guarded Guy", "Under", 2.5, "TOV")], index)
     assert guarded.negative is True and guarded.fit_prob == 0.62
     assert guarded.category == "mistakes"
-    (ghost,) = enrich_legs(
-        [{"player": "Ghost", "bet": "Under", "line": 3.5, "market": "Points"}], index
-    )
-    assert ghost.market == "Points" and ghost.game is None and ghost.team is None
+    (ghost,) = enrich_legs([leg("Ghost", "Under", 3.5, "PTS")], index)
+    assert ghost.market == "PTS" and ghost.game is None and ghost.team is None
     assert ghost.category == "scoring"
     assert ghost.negative is False and ghost.fit_prob is None
 
@@ -148,11 +151,11 @@ def _engine_legs(*specs: tuple) -> list[Leg]:
     return out
 
 
-def _stack_ctxs(legs: list[Leg], rho: float = 0.3) -> dict[str, GameCtx]:
+def _stack_ctxs(legs: list[Leg], rho: float = 0.3) -> dict[tuple, GameCtx]:
     ids = [f"{leg.player}|{leg.market}|{leg.bet}" for leg in legs]
     pairs = {frozenset({a, b}): rho for a, b in combinations(ids, 2)}
     game = legs[0].game
-    return {game: GameCtx(league="NBA", game=game, shape="even", rho=pairs)}
+    return {("", "", game): GameCtx(league="NBA", game=game, shape="even", rho=pairs)}
 
 
 _STAR_VS_FIELD = _engine_legs(
@@ -197,14 +200,14 @@ def test_player_direction_is_valence_unanimous():
         ("Star", "Over", 6.5, "AST", "X/Y", "X", "G1", "playmaking"),
         ("Star", "Under", 2.5, "TOV", "X/Y", "X", "G1", "mistakes", True),
     )
-    archetype, subject = route(legs, {"X/Y": GameCtx(league="NBA", game="X/Y")})
+    archetype, subject = route(legs, {("", "", "X/Y"): GameCtx(league="NBA", game="X/Y")})
     assert archetype == "player" and subject["p"] == "Star"
     assert _direction(legs) == "Over"
     split = _engine_legs(
         ("Star", "Over", 25.5, "PTS", "X/Y", "X", "G1", "scoring"),
         ("Star", "Over", 2.5, "TOV", "X/Y", "X", "G1", "mistakes", True),
     )
-    assert route(split, {"X/Y": GameCtx(league="NBA", game="X/Y")})[0] == "player"
+    assert route(split, {("", "", "X/Y"): GameCtx(league="NBA", game="X/Y")})[0] == "player"
     assert _direction(split) == "Mixed"
 
 
@@ -238,7 +241,7 @@ def test_unit_headline_names_every_position_group():
             ("B", "Over", 40.5, "yards", "AAA/BBB", "AAA", f"{position}2", "scoring"),
         )
         edges = {"AAA": {position: {"dvpoa": 0.12, "n": 2}}}
-        ctx = {"AAA/BBB": GameCtx(league=league, game="AAA/BBB", pos_edges=edges)}
+        ctx = {("", "", "AAA/BBB"): GameCtx(league=league, game="AAA/BBB", pos_edges=edges)}
         archetype, subject = route(legs, ctx)
         assert archetype == "unit", (league, position)
         word = engine._UNIT_GROUP_DISPLAY[(league, position)]
@@ -263,7 +266,9 @@ def test_route_lead_hint_routes_player_on_the_lead(monkeypatch):
         ("B", "Over", 6.5, "AST", "X/Y", "X", "G2", "playmaking"),
     )
     edge = {
-        "X/Y": GameCtx(league="NBA", game="X/Y", pos_edges={"X": {"G": {"dvpoa": 0.12, "n": 2}}})
+        ("", "", "X/Y"): GameCtx(
+            league="NBA", game="X/Y", pos_edges={"X": {"G": {"dvpoa": 0.12, "n": 2}}}
+        )
     }
     assert route(unit_pair, edge)[0] == "unit"
     variants, vi, _ = thesis_variants(unit_pair, edge, lead="B")
@@ -274,7 +279,7 @@ def test_route_lead_hint_routes_player_on_the_lead(monkeypatch):
         ("Volume", "Over", 2.5, "FG3M", "X/Y", "X", "G1", "scoring"),
         ("Lead", "Under", 9.5, "REB", "X/Y", "Y", "C1", "boards"),
     )
-    plain = {"X/Y": GameCtx(league="NBA", game="X/Y")}
+    plain = {("", "", "X/Y"): GameCtx(league="NBA", game="X/Y")}
     assert route(majority, plain)[1]["p"] == "Volume"
     variants, vi, _ = thesis_variants(majority, plain, lead="Lead")
     assert (calls[-1], variants[vi]) == (("player", "Under", "boards"), "Lead carries X/Y")
@@ -489,7 +494,7 @@ def test_build_game_context_derives_home_team_from_home_flag():
     assert no_flag["home_team"] is None
 
 
-def test_ctxs_from_frame_keys_by_game_and_attaches_rho():
+def test_ctxs_from_frame_keys_by_league_date_and_game_and_attaches_rho():
     offers = pd.DataFrame(
         [
             {
@@ -527,8 +532,9 @@ def test_ctxs_from_frame_keys_by_game_and_attaches_rho():
         }
     ]
     ctxs = ctxs_from_frame(ctx_df, corr)
-    assert set(ctxs) == {"BOS/PHI"}
-    assert ctxs["BOS/PHI"].rho[frozenset({"A|PTS|Over", "B|REB|Over"})] == 0.4
+    key = ("NBA", "2026-06-13", "BOS/PHI")
+    assert set(ctxs) == {key}
+    assert ctxs[key].rho[frozenset({"A|PTS|Over", "B|REB|Over"})] == 0.4
     row = {
         "League": "NBA",
         "Game": "BOS/PHI",

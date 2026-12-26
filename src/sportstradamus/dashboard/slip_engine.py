@@ -26,7 +26,7 @@ from sportstradamus.prediction.mixed_entries import (
     quoted_value,
 )
 from sportstradamus.prediction.payouts import POWER_MAX_SIZE, UNDERDOG_FLEX_CAP
-from sportstradamus.prediction.stories.context import GameCtx
+from sportstradamus.prediction.stories.context import CtxKey, GameCtx, rho_by_game
 from sportstradamus.prediction.stories.engine import thesis_variants
 from sportstradamus.prediction.stories.legs import enrich_legs, offer_index
 from sportstradamus.prediction.team_legs import corr_key
@@ -115,7 +115,7 @@ def _unpriced(legs, platform, push, fit, claim, mods):
 
 def score_slip(
     legs: Sequence[Mapping],
-    ctxs: Mapping[str, GameCtx],
+    ctxs: Mapping[CtxKey, GameCtx],
     mods: Mapping[str, PairValues],
     *,
     platform: str,
@@ -173,7 +173,7 @@ def score_slip(
 
 def _score_mixed(
     legs: Sequence[Mapping],
-    ctxs: Mapping[str, GameCtx],
+    ctxs: Mapping[CtxKey, GameCtx],
     mods: PairValues,
     platform: str,
     quote: MixedQuote | None,
@@ -239,7 +239,7 @@ def banned_partners(
 
 
 def slip_correlation(
-    offers: pd.DataFrame, legs: Sequence[Mapping], ctxs: Mapping[str, GameCtx]
+    offers: pd.DataFrame, legs: Sequence[Mapping], ctxs: Mapping[CtxKey, GameCtx]
 ) -> pd.Series:
     """Each offer's strongest ρ with a slip leg, NaN where it pairs with none.
 
@@ -248,7 +248,7 @@ def slip_correlation(
     pairs carry no ρ. A slip leg, or an offer one subject with one, never joins the entry and
     reads NaN.
     """
-    rho = {game: ctx.rho for game, ctx in ctxs.items()}
+    rho = rho_by_game(ctxs)
     out = pd.Series(np.nan, index=offers.index)
     same_game = offers.loc[offers["Game"].isin({leg["game"] for leg in legs})]
     for idx, row in same_game.iterrows():
@@ -341,10 +341,10 @@ def payout_check(
     return lines
 
 
-def _block_diagonal_sig(legs: Sequence[Mapping], ctxs: Mapping[str, GameCtx]) -> np.ndarray:
+def _block_diagonal_sig(legs: Sequence[Mapping], ctxs: Mapping[CtxKey, GameCtx]) -> np.ndarray:
     """Correlation matrix: within-game ρ off each game's context, cross-game pairs ρ=0."""
     sig = np.eye(len(legs))
-    rho = {game: ctx.rho for game, ctx in ctxs.items()}
+    rho = rho_by_game(ctxs)
     for i, j, value in _same_game_pairs(legs, rho):
         sig[i, j] = sig[j, i] = value
     return sig

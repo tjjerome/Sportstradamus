@@ -193,6 +193,10 @@ Couplings to keep in sync:
   board. Morning and afternoon label runs before and after 17:00 Central. The budget
   resets at midnight Central. Nightly `reflect` writes `data/runtime/entry_results.parquet`.
   See [the v6 policy](handoffs/sim-bettor-ledger.md#policy-v6).
+- `prophecize` logs two stories a menu (the one it headlines and one other) with their text
+  and the legs it was written from, to `data/runtime/story_log/<game date>.parquet`; a
+  rerun retells a story in place. It is the record an audit of story text reads
+  (`helpers.io.read_story_log`), and nothing prunes it.
 - The minutes follow the games: starts fall on the hour or the half hour and a run
   publishes its board once, at its end. `prophecize` at :20 lands it about a quarter of
   an hour before the :00 starts, and `confer` at :05 puts a fresh sportsbook poll in

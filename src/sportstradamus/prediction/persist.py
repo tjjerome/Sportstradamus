@@ -33,8 +33,10 @@ from sportstradamus.helpers.io import (
     SIM_LEG_KEYS,
     _atomic_write_json,
     _atomic_write_parquet,
+    upsert_story_log,
 )
 from sportstradamus.prediction.stories import STORIES_VERSION
+from sportstradamus.prediction.stories.log import story_log_rows
 
 # Display columns kept in current_offers.parquet. The dashboard reads:
 # - Offer details: League, Date, Team, Opponent, Home (is Team the host — orders the
@@ -281,6 +283,16 @@ def write_current_game_stories(stories: pd.DataFrame) -> None:
     an empty slate still writes a header-only snapshot the dashboard can read.
     """
     _atomic_write_parquet(stories, CURRENT_GAME_STORIES_PATH)
+
+
+def write_story_log(stories: pd.DataFrame, scored_at: pd.Timestamp) -> None:
+    """Add this board's logged stories (``stories.log.story_log_rows``) to the story log.
+
+    Each row is stamped with the run's ``scored_at`` and the ``STORIES_VERSION`` that wrote
+    its text, so an audit can tell one wording from the next.
+    """
+    rows = story_log_rows(stories)
+    upsert_story_log(rows.assign(stories_version=STORIES_VERSION, scored_at=scored_at))
 
 
 def write_current_offer_details(details: pd.DataFrame) -> None:

@@ -40,6 +40,10 @@ PARLAY_HIST_PATH = _RUNTIME_DIR / "parlay_hist.parquet"
 # hot-path writers (prophecize upsert, reflect resolution) rewrite only the
 # days they touch instead of the whole multi-million-row history each slot.
 PARLAY_HIST_DIR = _RUNTIME_DIR / "parlay_hist"
+# A sample of each board's stories with the legs their text was written from, one parquet
+# per game date: the record a later audit of story text reads (prediction/stories/log.py).
+STORY_LOG_DIR = _RUNTIME_DIR / "story_log"
+_STORY_LOG_KEY = ["platform", "League", "Date", "Game", "story_id"]
 CURRENT_OFFERS_PATH = _RUNTIME_DIR / "current_offers.parquet"
 CURRENT_PARLAYS_PATH = _RUNTIME_DIR / "current_parlays.parquet"
 CURRENT_GAME_CORR_PATH = _RUNTIME_DIR / "current_game_corr.parquet"
@@ -540,6 +544,28 @@ def read_parlay_hist(
         if col in df.columns:
             df[col] = df[col].apply(_list_to_tuple)
     return df
+
+
+def upsert_story_log(rows: pd.DataFrame) -> None:
+    """Merge logged stories into their day files; a story a later run retells keeps that text."""
+    for day, told in rows.groupby("Date"):
+        path = Path(str(STORY_LOG_DIR)) / f"{day}.parquet"
+        logged = read_parquet_safe(path)
+        if not logged.empty:
+            told = pd.concat([told, logged], ignore_index=True)
+        _atomic_write_parquet(told.drop_duplicates(subset=_STORY_LOG_KEY, ignore_index=True), path)
+
+
+def read_story_log(days: list[str] | None = None) -> pd.DataFrame:
+    """The logged stories of ``days``, every logged day when omitted."""
+    folder = Path(str(STORY_LOG_DIR))
+    paths = (
+        sorted(folder.glob("*.parquet"))
+        if days is None
+        else [folder / f"{day}.parquet" for day in days]
+    )
+    frames = [pd.read_parquet(path) for path in paths if path.is_file()]
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
 # ---------------------------------------------------------------------------

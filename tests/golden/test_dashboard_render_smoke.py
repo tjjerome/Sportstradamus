@@ -96,6 +96,7 @@ _OFFER_ROWS = [
         "Game": "NYK/SAS",
         "Player": "J. Brunson",
         "Market": "PTS",
+        "Stat": "PTS",
         "Platform": "Underdog",
         "Bet": "Over",
         "Line": 25.5,
@@ -115,6 +116,7 @@ _OFFER_ROWS = [
         "Game": "LVA/IND",
         "Player": "A. Wilson",
         "Market": "PTS",
+        "Stat": "PTS",
         "Platform": "Underdog",
         "Bet": "Over",
         "Line": 23.5,
@@ -614,6 +616,7 @@ def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
             **_OFFER_ROWS[0],
             "Player": "K. Towns",
             "Market": "REB",
+            "Stat": "REB",
             "Fit Prob": 0.5,
             "EV": 0.93,
             "Pick": True,
@@ -634,8 +637,10 @@ def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
         "Win Prob": None,
         "Model EV": None,
     }
+    # A line keeps its raw label for both of its market names (``cli._stamp_markets``).
     rungs = [
-        {**total, "Line": line, "Game Outcome": side, "Market": f"full total {side} push"}
+        {**total, "Line": line, "Game Outcome": side}
+        | dict.fromkeys(("Market", "Stat"), f"full total {side} push")
         | {"Game Option ID": f"{side}-{line}"}
         for line in (220.5, 221.5)
         for side in ("over", "under")

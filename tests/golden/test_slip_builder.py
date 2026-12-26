@@ -354,17 +354,28 @@ _OFFERS = pd.DataFrame(
             "Position": "C1",
         },
     ]
-)
+).assign(League="NBA", Date="2026-06-13")
+_OFFERS["Stat"] = _OFFERS["Market"]
 
 
 _CTXS = {
-    "BOS/PHI": GameCtx(league="NBA", game="BOS/PHI", date="2026-06-13", shape="blowout"),
-    "DEN/MIA": GameCtx(league="NBA", game="DEN/MIA", date="2026-06-13", shape="even"),
+    (ctx.league, ctx.date, ctx.game): ctx
+    for ctx in (
+        GameCtx(league="NBA", game="BOS/PHI", date="2026-06-13", shape="blowout"),
+        GameCtx(league="NBA", game="DEN/MIA", date="2026-06-13", shape="even"),
+    )
 }
 
 
 def _hd_leg(player, bet, line, market):
-    return {"player": player, "bet": bet, "line": line, "market": market}
+    return {
+        "league": "NBA",
+        "player": player,
+        "bet": bet,
+        "line": line,
+        "market": market,
+        "stat": market,
+    }
 
 
 # A: a Tatum-driven BOS/PHI family → "player" archetype (subject = Jayson Tatum).

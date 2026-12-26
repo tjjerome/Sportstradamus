@@ -355,6 +355,7 @@ def test_a_line_joins_a_storys_entries_and_none_of_its_prose(monkeypatch, lines)
     assert any(team_legs.is_line(leg) for leg in ctx.bet_df.values())
 
     offers = pd.DataFrame([*_board(), *lines.values()])
+    offers["Stat"] = offers["Market"]
     enriched = enrich_legs(
         [_leg(offer) for offer in offers.to_dict("records")], offer_index(offers)
     )
@@ -383,6 +384,7 @@ def test_a_storys_headline_never_reads_a_line_as_a_player(monkeypatch, lines):
     ctx.g.C[at, players] = ctx.g.C[players, at] = 0.5
     hockey = {**spread, "League": "NHL", "Game": "BOS/MTL", "Avg 5": 9.0, "DVPOA": 0.4}
     offers = pd.DataFrame([hockey, *board]).assign(Star=0.0)
+    offers["Stat"] = offers["Market"]
     told = []
     monkeypatch.setattr(
         menu, "thesis_variants", lambda legs, *_, **__: told.append(legs) or (["A story"], 0, {})

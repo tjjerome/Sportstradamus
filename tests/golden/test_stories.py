@@ -38,7 +38,10 @@ _DATE = "2026-06-13"
 
 def _legs(*specs: tuple[str, str, float, str]) -> list[dict]:
     """A ``legs`` column value from ``(player, bet, line, market)`` tuples."""
-    return [{"player": p, "bet": b, "line": ln, "market": m} for p, b, ln, m in specs]
+    return [
+        {"league": "NBA", "player": p, "bet": b, "line": ln, "market": m, "stat": m}
+        for p, b, ln, m in specs
+    ]
 
 
 # Two games. BOS/PHI: half-totals 120+118 = 238, BOS favored 0.74 → blowout.
@@ -64,6 +67,7 @@ _OFFERS = pd.DataFrame(
     ],
     columns=_OFFER_COLUMNS,
 ).assign(League="NBA", Date=_DATE, **{"Market EV": 1.00})
+_OFFERS["Stat"] = _OFFERS["Market"]
 # fmt: on
 
 # Three families: Tatum drives BOS family 1 (two markets, blowout); BOS family 2
@@ -255,6 +259,7 @@ def _star_offer(game, team, opp, player, pos, market="PTS", line=25.5, bet="Over
         "Opponent": opp,
         "Player": player,
         "Market": market,
+        "Stat": market,
         "Bet": bet,
         "Line": line,
         "O/U": 112.0,
@@ -315,7 +320,9 @@ def test_degenerate_inputs_degrade_gracefully():
     """Empty frames gain their columns, unparseable legs a blank thesis, and offers with no
     ``Game`` key (no context) still a non-empty game-script headline."""
     empty_parlays = pd.DataFrame(columns=["League", "Game", "Family", "Date", "legs"])
-    empty_offers = pd.DataFrame(columns=["League", "Game", "Player", "Market", "Bet", "Line"])
+    empty_offers = pd.DataFrame(
+        columns=["League", "Game", "Player", "Market", "Stat", "Bet", "Line"]
+    )
     assert "Thesis" in attach_parlay_theses(empty_parlays, empty_offers).columns
     assert "Why" in attach_offer_why(empty_offers).columns
     unparsed = pd.DataFrame(
@@ -323,7 +330,16 @@ def test_degenerate_inputs_degrade_gracefully():
     )
     assert attach_parlay_theses(unparsed, pd.DataFrame())["Thesis"].iloc[0] == ""
     offers_no_game = pd.DataFrame(
-        [{"League": "NBA", "Player": "Lone Star", "Market": "PTS", "Bet": "Over", "Line": 25.5}]
+        [
+            {
+                "League": "NBA",
+                "Player": "Lone Star",
+                "Market": "PTS",
+                "Stat": "PTS",
+                "Bet": "Over",
+                "Line": 25.5,
+            }
+        ]
     )
     parlays = _parlay("L/M", ("Lone Star", "Over", 25.5, "PTS"))
     assert _theses_by_family(parlays, offers_no_game)[("L/M", 1.0)]
@@ -337,6 +353,7 @@ def _mini_offer(game: str, team: str, player: str, market: str, bet: str, line: 
         "Team": team,
         "Player": player,
         "Market": market,
+        "Stat": market,
         "Bet": bet,
         "Line": line,
         "O/U": 112.0,
@@ -524,6 +541,7 @@ def _mlb_offer(*, position="B3", bats="R", opp_hand="L", lineup="posted") -> pd.
                 "Team": "NYY",
                 "Player": "Aaron Judge",
                 "Market": "total bases",
+                "Stat": "total bases",
                 "Bet": "Over",
                 "Line": 1.5,
                 "Avg 5": 0.6,
@@ -573,11 +591,12 @@ def test_dek_names_the_posted_batting_slot():
     scoring context for a single-leg core (the cluster clause needs two legs).
     """
     sctx = SimpleNamespace(
+        league="MLB",
         date=_DATE,
         bet_df={0: {"Player": "Aaron Judge", "Bet": "Over", "Line": 1.5, "Market": "total bases"}},
         g=SimpleNamespace(p_fit=[0.61]),
     )
-    dek = story_dek([0], sctx, offer_index(_mlb_offer()), "")
+    dek = story_dek([0], sctx, offer_index(_mlb_offer()), {}, "")
     assert "Aaron Judge" in dek
     assert "third" in dek and "left" in dek
 
@@ -592,7 +611,7 @@ def test_a_dek_keeps_its_cap_says_no_figure_and_names_the_binding_script():
         g=SimpleNamespace(p_fit=[0.61]),
     )
     read = SimpleNamespace(script="wins", team="NYY")
-    dek = story_dek([0], sctx, offer_index(_mlb_offer().assign(DVPOA=0.2)), "", read)
+    dek = story_dek([0], sctx, offer_index(_mlb_offer().assign(DVPOA=0.2)), {}, "", read)
     clauses = dek.split(" · ")
     # The cap counts words; the dot between clauses is not one.
     assert sum(len(clause.split()) for clause in clauses) <= 20, dek

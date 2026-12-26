@@ -117,13 +117,12 @@ _STAT_CATEGORY = {
     ),
 }
 
-# Offer columns kept per offer_index record, beyond the (Player, Bet, Line)
-# match key — read by enrich_legs, the story dek's anchor clauses ("Avg 5",
-# "DVPOA", "Opp Hand", and "Lineup" exist only for the latter; the dek says
-# which batting slot and against which hand, never the hitter's side), and the
-# menu's lead seeding ("Star").
+# Offer columns kept per offer_index record, beyond its match key — read by
+# enrich_legs, the story dek's anchor clauses ("Avg 5", "DVPOA", "Opp Hand", and
+# "Lineup" exist only for the latter; the dek says which batting slot and against
+# which hand, never the hitter's side), and the menu's lead seeding ("Star").
 _OFFER_ENRICH_COLS = (
-    "Market",
+    "Date",
     "Game",
     "Team",
     "Position",
@@ -134,6 +133,11 @@ _OFFER_ENRICH_COLS = (
     "Lineup",
     "Star",
 )
+
+# What names one offer. The market is part of it: a player posts two markets at one line
+# (goals and assists at 0.5), and a name repeats across leagues. ``Stat`` is the league's
+# own key for the market, the one a leg's ``stat`` carries; ``Market`` is the board's name.
+_OFFER_KEY = ("League", "Player", "Stat", "Bet", "Line")
 
 
 def _stat_category(market: str) -> str:
@@ -155,15 +159,16 @@ def narrative_side(leg: Leg) -> str:
     return "Under" if leg.bet == "Over" else "Over"
 
 
-def lower_leg(row: Mapping, stat_by_label: dict) -> dict:
+def lower_leg(row: Mapping, stat_by_label: dict, league: str = "") -> dict:
     """Map a canonical uppercase-keyed leg row to the lowercase keys ``enrich_legs`` wants.
 
     ``stat_by_label`` is the platform's display-name → slug map (``parlay.leg_market_map``);
-    ``stat`` is the slug behind the display ``Market``, resolved the same way the
-    persisted leg's ``Stat`` field is so a leg that misses the offers join still
-    categorizes off the slug. Pass ``{}`` where only the display fields are read.
+    ``stat`` is the slug behind the display ``Market``, the offers frame's ``Stat``, so
+    with ``league`` it finds the leg's offer. Pass ``{}`` and no league where only the
+    display fields are read.
     """
     return {
+        "league": league,
         "player": row["Player"],
         "bet": row["Bet"],
         "line": row["Line"],
@@ -172,26 +177,30 @@ def lower_leg(row: Mapping, stat_by_label: dict) -> dict:
     }
 
 
-def enrich_legs(parsed: list[dict], index: Mapping[tuple, Mapping]) -> list[Leg]:
-    """Attach each leg's offer context (canonical market, game, team, position).
+def offer_key(leg: Mapping) -> tuple:
+    """A lowercase-keyed leg's key into :func:`offer_index`."""
+    return (leg["league"], leg["player"], leg["stat"], leg["bet"], leg["line"])
 
-    Joins on ``(Player, Bet, Line)`` through ``index``, the board's
-    :func:`offer_index`, which the caller builds once; ``parsed`` legs carry the
-    canonical lowercase schema keys (``player``/``bet``/``line``/``market``,
-    plus the ``stat`` slug both ``lower_leg`` and ``leg_schema.build_leg``
-    resolve). A leg with no matching offer falls back to that slug rather than
-    its platform display name, because both tables below key on the slug:
-    "INTs Thrown" would categorize as ``production`` and lose the valence flip
-    ``narrative_side`` reads off it. Such a leg carries no game/team/position
-    (it simply can't anchor a unit/stack). A team, matchup or game leg tells no
-    story and is left out.
+
+def enrich_legs(parsed: list[dict], index: Mapping[tuple, Mapping]) -> list[Leg]:
+    """Attach each leg's offer context (date, game, team, position).
+
+    Joins through ``index``, the board's :func:`offer_index`, which the caller builds
+    once; ``parsed`` legs carry the canonical lowercase schema keys
+    (``league``/``player``/``bet``/``line``, plus the ``stat`` slug both ``lower_leg``
+    and ``leg_schema.build_leg`` resolve). The leg's market is that slug, never its
+    platform display name, because both tables above key on the slug: "INTs Thrown"
+    would categorize as ``production`` and lose the valence flip ``narrative_side``
+    reads off it. A leg with no matching offer carries no date/game/team/position (it
+    simply can't anchor a unit/stack). A team, matchup or game leg tells no story and
+    is left out.
     """
     out: list[Leg] = []
     for leg in parsed:
         if team_legs.is_line(leg):
             continue
-        match = index.get((leg["player"], leg["bet"], leg["line"])) or {}
-        market = match.get("Market") or leg.get("stat") or leg["market"]
+        match = index.get(offer_key(leg), {})
+        market = leg["stat"]
         fit_prob = match.get("Fit Prob")
         out.append(
             Leg(
@@ -199,6 +208,8 @@ def enrich_legs(parsed: list[dict], index: Mapping[tuple, Mapping]) -> list[Leg]
                 bet=leg["bet"],
                 line=leg["line"],
                 market=market,
+                league=leg["league"],
+                date=str(match.get("Date", "")),
                 game=match.get("Game"),
                 team=match.get("Team"),
                 position=match.get("Position"),
@@ -211,18 +222,18 @@ def enrich_legs(parsed: list[dict], index: Mapping[tuple, Mapping]) -> list[Leg]
 
 
 def offer_index(offers: pd.DataFrame) -> dict[tuple, dict]:
-    """Map ``(Player, Bet, Line)`` to its first matching offer record.
+    """Map ``(League, Player, Stat, Bet, Line)`` to its first matching offer record.
 
     Both :func:`enrich_legs` and the story dek's anchor lookup in ``why.py`` read
-    it, so a caller builds it once a board. ``setdefault`` keeps the first offer
-    on a duplicate key.
+    it through :func:`offer_key`, so a caller builds it once a board. ``setdefault``
+    keeps the first offer where two platforms post one line.
     """
-    if offers is None or offers.empty or not {"Player", "Bet", "Line"}.issubset(offers.columns):
+    if offers is None or offers.empty:
         return {}
-    keep = ["Player", "Bet", "Line", *(c for c in _OFFER_ENRICH_COLS if c in offers.columns)]
+    keep = [*_OFFER_KEY, *(c for c in _OFFER_ENRICH_COLS if c in offers.columns)]
     idx: dict[tuple, dict] = {}
     for rec in offers[keep].to_dict("records"):
-        idx.setdefault((rec["Player"], rec["Bet"], rec["Line"]), rec)
+        idx.setdefault(tuple(rec[col] for col in _OFFER_KEY), rec)
     return idx
 
 

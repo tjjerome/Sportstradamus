@@ -67,6 +67,7 @@ from sportstradamus.dashboard.slip_engine import (
 )
 from sportstradamus.dashboard.viewport import is_mobile
 from sportstradamus.leg_schema import leg_label
+from sportstradamus.prediction.stories.context import rho_by_game
 from sportstradamus.prediction.stories.legs import validate_parlay_legs
 from sportstradamus.prediction.team_legs import corr_key
 from sportstradamus.strategies.kelly import NO_EVIDENCE_SHRINKAGE
@@ -162,7 +163,7 @@ def render_constellation_builder(
     _render_constellation(
         offers,
         focus_legs,
-        rho=ctxs[focus_game].rho if focus_game in ctxs else {},
+        rho=rho_by_game(ctxs).get(focus_game, {}),
         pool=pool,
         key_prefix=key_prefix,
         deep_pool=deep_pool,

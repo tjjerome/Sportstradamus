@@ -27,11 +27,16 @@ import pandas as pd
 
 from sportstradamus.prediction import team_legs
 from sportstradamus.prediction.parlay import GameScoringContext, leg_market_map
-from sportstradamus.prediction.stories.context import GameCtx, ctxs_from_frame
+from sportstradamus.prediction.stories.context import CtxKey, GameCtx, ctxs_from_frame
 from sportstradamus.prediction.stories.engine import thesis_variants
 from sportstradamus.prediction.stories.families import find_families
 from sportstradamus.prediction.stories.lead import assign_leads, story_lead
-from sportstradamus.prediction.stories.legs import enrich_legs, lower_leg, offer_index
+from sportstradamus.prediction.stories.legs import (
+    enrich_legs,
+    lower_leg,
+    offer_index,
+    offer_key,
+)
 from sportstradamus.prediction.stories.pricing import entry_value
 from sportstradamus.prediction.stories.thesis import next_unique_variant
 from sportstradamus.prediction.stories.why import story_dek
@@ -112,16 +117,16 @@ def build_game_stories(
 def _stories_for_game(
     sctx: GameScoringContext,
     index: Mapping[tuple, Mapping],
-    ctxs: Mapping[str, GameCtx],
+    ctxs: Mapping[CtxKey, GameCtx],
     seen: set[str],
     scripts: GameScripts | None,
 ) -> list[dict]:
     stat_by_label = leg_market_map(sctx.league, sctx.platform)
     stars = {}
     for i in sctx.leg_indices:
-        rec = sctx.bet_df[i]
-        stars[i] = index.get((rec["Player"], rec["Bet"], rec["Line"]), {}).get("Star", 0.0)
-    ctx = ctxs.get(sctx.game)
+        key = offer_key(lower_leg(sctx.bet_df[i], stat_by_label, sctx.league))
+        stars[i] = index.get(key, {}).get("Star", 0.0)
+    ctx = ctxs.get((sctx.league, sctx.date, sctx.game))
     rows: list[dict] = []
     for rank, (builder, moon) in enumerate(find_families(sctx, stat_by_label, _MAX_STORIES)):
         shared = sorted(set(builder["bet_id"]) & set(moon["bet_id"]))
@@ -190,7 +195,7 @@ def _story_prose(
     shared: Sequence[int],
     sctx: GameScoringContext,
     index: Mapping[tuple, Mapping],
-    ctxs: Mapping[str, GameCtx],
+    ctxs: Mapping[CtxKey, GameCtx],
     stat_by_label: dict,
     seen: set[str],
     lead_player: str,
@@ -206,11 +211,13 @@ def _story_prose(
     legs' script read, for the dek.
     """
     legs = [sctx.bet_df[i] for i in shared]
-    parsed = [lower_leg(leg, stat_by_label) for leg in legs if not team_legs.is_line(leg)]
+    parsed = [
+        lower_leg(leg, stat_by_label, sctx.league) for leg in legs if not team_legs.is_line(leg)
+    ]
     variants, vi, _subject = thesis_variants(
         enrich_legs(parsed, index), ctxs, lead=lead_player or None
     )
-    dek = story_dek(shared, sctx, index, lead_player, read)
+    dek = story_dek(shared, sctx, index, stat_by_label, lead_player, read)
     headline = next_unique_variant(variants, vi, seen) if variants else ""
     if headline:
         seen.add(headline)

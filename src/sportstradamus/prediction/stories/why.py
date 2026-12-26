@@ -28,7 +28,7 @@ from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction import team_legs
 from sportstradamus.prediction.stories.bank import why_bank
 from sportstradamus.prediction.stories.engine import team_nickname
-from sportstradamus.prediction.stories.legs import lower_leg
+from sportstradamus.prediction.stories.legs import lower_leg, offer_key
 from sportstradamus.prediction.stories.lineup import batting_slot
 
 if TYPE_CHECKING:
@@ -290,6 +290,7 @@ def story_dek(
     core_bet_ids: Sequence[int],
     sctx,
     index: Mapping[tuple, Mapping],
+    stat_by_label: dict,
     lead_player: str,
     read: ScriptRead | None = None,
 ) -> str:
@@ -297,7 +298,8 @@ def story_dek(
 
     Built from the legs shared by both of the story's presets, so it stays
     valid whichever mode chip is active. ``index`` is ``legs.offer_index`` of
-    the offers frame, built once a board by the menu. A led story's dek is
+    the offers frame, built once a board by the menu, and ``stat_by_label`` the
+    platform's market map a leg's key into it is resolved with. A led story's dek is
     about ``lead_player``'s own leg, like its headline; an unled one (``""``)
     keeps the core leg with the highest fitted chance. ``read`` is the core
     legs' script read where the game is simulated: a script that lifts them
@@ -313,7 +315,7 @@ def story_dek(
     clauses = _together_clause(read, sctx, seed_tail) or _cluster_clause(
         core_bet_ids, sctx, seed_tail
     )
-    anchor = _dek_anchor(core_bet_ids, sctx, index, lead_player)
+    anchor = _dek_anchor(core_bet_ids, sctx, index, stat_by_label, lead_player)
     if anchor is not None:
         clauses += _anchor_clauses(*anchor, seed_tail)
     return " · ".join(text for text in _fit(clauses, _DEK_MAX_WORDS) if text)
@@ -377,7 +379,11 @@ def _dek_lineup_clause(player: str, match: Mapping, seed_tail: str) -> str:
 
 
 def _dek_anchor(
-    core_bet_ids: Sequence[int], sctx, index: Mapping[tuple, Mapping], lead_player: str
+    core_bet_ids: Sequence[int],
+    sctx,
+    index: Mapping[tuple, Mapping],
+    stat_by_label: dict,
+    lead_player: str,
 ) -> tuple[str, Mapping] | None:
     """The dek's subject and its offer record: the lead's leg, else the likeliest player's."""
     players = [i for i in core_bet_ids if not team_legs.is_line(sctx.bet_df[i])]
@@ -388,7 +394,7 @@ def _dek_anchor(
         key=lambda i: (sctx.bet_df[i]["Player"] == lead_player, float(sctx.g.p_fit[i])),
     )
     row = sctx.bet_df[anchor_id]
-    match = index.get((row["Player"], row["Bet"], row["Line"]))
+    match = index.get(offer_key(lower_leg(row, stat_by_label, sctx.league)))
     if match is None:
         return None
     return row["Player"], match

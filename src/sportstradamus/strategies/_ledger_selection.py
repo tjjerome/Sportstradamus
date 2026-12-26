@@ -105,9 +105,11 @@ def _eligible_sets(offers, size, ctxs, mods):
 def _known_pair(a, b, ctxs, mods):
     game = a["game"]
     pair = frozenset((corr_key(a), corr_key(b)))
+    # ``candidates`` builds the contexts from pairs alone, which key a game by its label.
+    ctx = ctxs.get(("", "", game))
     return (
-        game in ctxs
-        and pair in ctxs[game].rho
+        ctx is not None
+        and pair in ctx.rho
         and mods.get(a["platform"], {}).get(game, {}).get(pair, 0) > 0
     )
 
