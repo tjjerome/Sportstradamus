@@ -25,10 +25,11 @@ from __future__ import annotations
 from collections.abc import Container, Mapping, Sequence
 from typing import NamedTuple
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-from sportstradamus.dashboard.assets import constellation_layer
+from sportstradamus.dashboard.assets import constellation_layer, constellation_strokes
 from sportstradamus.dashboard.components.constellation_alts import LadderMain, star_key
 from sportstradamus.dashboard.components.constellation_layout import (
     assign_stars,
@@ -62,6 +63,11 @@ _FILLER_COLOR = "rgba(138,145,160,0.30)"  # theme GRAY #8A91A0
 _OUTLINE_WIDTH, _OUTLINE_GLOW_WIDTH = 1, 4
 FILLER_SIZE = 6  # under the star floor, so a filler can never be mistaken for a leg
 DECORATION = "decoration"
+
+# S1's star-bearing ceiling: a glyph any higher clips the frame once the renderer stretches y.
+_SEAT_Y = 0.9
+# Points an outline stroke is read at where a template has no drawing to trace.
+_OUTLINE_POINTS = 20
 
 # Templates are authored in a true square; the figure's frame is not one, and which
 # way it leans flips with the viewport. Desktop puts 3.2 x-units across ~980px against
@@ -159,6 +165,38 @@ def supernodes(
     )
 
 
+def template_strokes(template: dict) -> np.ndarray:
+    """Points along the lines a template's stars sit on: its drawing's, else its outline's."""
+    if template["image"]:
+        points = constellation_strokes(template["image"])
+    else:
+        xy = {v["id"]: np.array([v["x"], v["y"]]) for v in template["vertices"]}
+        points = np.concatenate(
+            [np.linspace(xy[a], xy[b], _OUTLINE_POINTS) for a, b in template["outline"]]
+        )
+    return points[np.abs(points[:, 1]) <= _SEAT_Y]
+
+
+def spots_on_drawing(
+    pos: Mapping[str, tuple[float, float]],
+    template: dict,
+    scale: tuple[float, float],
+    px: tuple[float, float],
+) -> dict[str, list[tuple[float, float]]]:
+    """Each star's other places on the drawing, nearest first and on its own team's half.
+
+    ``settle`` takes the first with room, so a star another one crowds slides along the
+    drawing's lines rather than off into the sky beside them.
+    """
+    spots = template_strokes(template) * scale
+    out = {}
+    for key, (x, y) in pos.items():
+        own = spots[spots[:, 0] * np.sign(x) >= 0]
+        reach = np.hypot(*((own - (x, y)) * px).T)
+        out[key] = [(float(a), float(b)) for a, b in own[np.argsort(reach, kind="stable")]]
+    return out
+
+
 def template_positions(
     nodes: list[str],
     node_team: dict[str, str | None],
@@ -180,7 +218,9 @@ def template_positions(
     ``scale``, the viewport's aspect correction, which the engraving takes too.
     """
     clusters, super_team, collapsed = supernodes(nodes, node_team, edges, lines=lines)
-    placed, fillers = assign_stars(sorted(clusters), super_team, teams, collapsed, template)
+    placed, fillers = assign_stars(
+        sorted(clusters), super_team, teams, collapsed, template, template_strokes(template)
+    )
     sx, sy = scale
     exploded = explode_clusters(placed, clusters)
     return {key: (x * sx, y * sy) for key, (x, y) in exploded.items()}, fillers

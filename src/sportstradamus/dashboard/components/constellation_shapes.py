@@ -31,9 +31,10 @@ mechanical half.
 * **S3** Sides must let a typical 3+3 two-team split read: mirrored objects get
   mirrored L/R; asymmetric objects (bat, bolt) still tag both halves along their
   long axis; ``C`` for spine/center vertices only.
-* **S4** ``outline`` is the minimal line-work that names the object. Every pair
-  references real ids; interior vertices (a mound, a bullseye) may be
-  outline-free.
+* **S4** ``outline`` is the minimal line-work that names the object, and it follows the
+  drawing's own lines: its silhouette, or the strokes inside it that carry the name (yard
+  lines, crossed sticks). Never a spoke or a diagonal the drawing does not have. Every
+  pair references real ids; interior vertices (a mound, a bullseye) may be outline-free.
 * **S5** ``image`` is the drawing: a processed art layer under
   ``data/assets/constellations/`` (``scripts/constellation_art.py`` makes it; the
   ``manifest.json`` beside it holds its source, artist and licence), or ``null``
@@ -46,8 +47,8 @@ mechanical half.
   (2–5).
 * **S7** ``label`` names the object ("The Bolt") for the tuning cockpit — the map
   itself is unlabelled, so the drawing has to carry the name on its own.
-  ``topology.primary`` is the class the vertex graph *is*; at most two
-  secondaries, never repeating the primary.
+  ``topology.primary`` is the class of game the object suits, by its form rather than its
+  outline's graph; at most two secondaries, never repeating the primary.
 * **S8** ``leagues`` is a hard gate: a template tagged with a league's own
   equipment (a mitt, a backboard) is dealt to that league and no other — an NFL
   night must never wear the bat. ``"all"`` is the general library every league

@@ -40,8 +40,9 @@ import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import numpy as np
 import pandas as pd
-from PIL import Image, ImageOps
+from PIL import Image, ImageFilter, ImageOps
 
 from sportstradamus import data
 from sportstradamus.dashboard.components.constellation_shapes import ART_DIR
@@ -85,6 +86,19 @@ _MIME_BY_SUFFIX = {
     ".png": "image/png",
     ".webp": "image/webp",
 }
+
+# Two of the art tool's sixteen alpha steps: the faintest stored line that still shows at
+# ``constellation_slate.ART_OPACITY``.
+LINE_ALPHA = 34
+
+# Px in from its edge at which a solid patch of a layer (at most 600 px) counts as area, not
+# line, so a filled drawing is traced along its rim. The layers' drawn strokes run under 14 px
+# across.
+_RIM_PX = 7
+
+# Box units between two traced points: finer than the gap any two stars keep, so nothing is
+# lost by the thinning, and a layer comes to a few hundred points.
+_STROKE_CELL = 0.06
 
 # Where the Games credit links each attribution licence the constellation art carries; a
 # licence missing here fails loud at render rather than shipping a credit with no link.
@@ -249,6 +263,26 @@ def constellation_layer(file: str) -> tuple[str, float, float]:
         width, height = layer.size
     longer = max(width, height)
     return _data_uri(path, path.stat().st_mtime_ns), width / longer, height / longer
+
+
+def constellation_strokes(file: str) -> np.ndarray:
+    """Points along a constellation layer's drawn lines, an ``(n, 2)`` array in template units."""
+    path = ART_DIR / file
+    return _strokes(path, path.stat().st_mtime_ns)
+
+
+@functools.cache
+def _strokes(path: Path, mtime_ns: int) -> np.ndarray:
+    """``mtime_ns`` is only the cache key's other half, so a replaced layer is traced again."""
+    with Image.open(path) as layer:
+        drawn = layer.getchannel("A").point(lambda alpha: 255 * (alpha >= LINE_ALPHA))
+    # Blurred over the rim's width, only a pixel with nothing but drawing around it stays full.
+    area = np.asarray(drawn.filter(ImageFilter.BoxBlur(_RIM_PX))) == 255
+    rows, cols = np.nonzero((np.asarray(drawn) == 255) & ~area)
+    points = np.column_stack([cols - drawn.width / 2, drawn.height / 2 - rows])
+    points /= max(drawn.size) / 2
+    _, first = np.unique(np.floor(points / _STROKE_CELL), axis=0, return_index=True)
+    return points[first]
 
 
 def constellation_credit() -> str:

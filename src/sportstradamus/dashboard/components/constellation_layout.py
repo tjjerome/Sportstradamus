@@ -20,13 +20,12 @@ engine is a JSON edit and a browser rerun.
 
 from __future__ import annotations
 
-import hashlib
 import math
-import random
 from collections import defaultdict
-from collections.abc import Container
+from collections.abc import Container, Sequence
 
 import networkx as nx
+import numpy as np
 
 # Fewest supernodes that can carry a shape at all. Below this the cascade answers
 # "generic" before measuring anything — three points describe a triangle, not an
@@ -39,18 +38,9 @@ _MIN_CLASSIFIABLE_NODES = 4
 # also keeps members apart at the 22px mobile touch floor.
 _EXPLODE_R0, _EXPLODE_DR, _EXPLODE_RMAX = 0.05, 0.015, 0.11
 
-# How far past a side's own vertices its field stars may sit, up, down and toward
-# the axis: around the figure, not off in a corner of the frame.
-_FIELD_PAD = 0.2
-
-# S1's star-bearing ceiling: a glyph any higher clips the frame once the
-# renderer stretches y.
-_FIELD_Y = 0.9
-
-# Darts thrown per field star, the one farthest from everything already placed
-# winning. Enough to read as scattered rather than arranged, cheap enough to
-# throw for every star of every game on the slate.
-_FIELD_DARTS = 8
+# The x band each side's extra seats come from: its own half, and for a leg on neither team
+# a strip about the axis, where the layout puts a cross-matchup star anyway.
+_SEAT_BAND = {"L": (-1.0, 0.0), "R": (0.0, 1.0), None: (-0.2, 0.2)}
 
 _ZERO_READINGS = {
     "n": 0,
@@ -193,62 +183,25 @@ def _clamp_to_side(x: float, reference: float) -> float:
     return x
 
 
-def _scatter(
-    nodes: list[str],
-    box: tuple[float, float, float, float],
-    taken: list[tuple[float, float]],
-) -> dict[str, tuple[float, float]]:
-    """Field of stars across ``box`` for the supernodes their side had no vertex for.
+def _extra_seats(
+    strokes: np.ndarray, side: str | None, taken: Sequence[tuple[float, float]], count: int
+) -> list[tuple[float, float]]:
+    """``count`` more seats on a side's half of the drawing, each as far as can be from the rest.
 
-    Overflow is not an error but the normal state: a template is never stretched
-    to fit a busy game (it has to stay visibly the same shape across games), and
-    every template in the bank has fewer vertices than a busy game has legs. So
-    the extras read as the dim field a real constellation sits in. Each star
-    throws ``_FIELD_DARTS`` darts into ``box`` and keeps the one farthest from
-    every position in ``taken`` — best-candidate sampling reads organic where a
-    spiral drew a visible arm and a lattice draws rows. The draw is seeded by an
-    md5 of the star's own key rather than by its rank, so a leg joining the slip
-    cannot re-deal the field, and never by ``hash()``, whose ``str`` ordering
-    ``PYTHONHASHSEED`` randomizes between runs. ``taken`` grows as stars land.
+    A template has fewer vertices than a busy game has legs, and it is never stretched to
+    fit one: it has to stay visibly the same shape across games. So the extras trace more
+    of the drawing. Taking the emptiest stretch of line each time spreads them over the whole
+    object and, unlike a seeded throw, deals the same game the same way with no draw at all.
     """
-    x0, y0, x1, y1 = box
-    placed = {}
-    for node in nodes:
-        rng = random.Random(int(hashlib.md5(node.encode()).hexdigest(), 16))
-        darts = [(rng.uniform(x0, x1), rng.uniform(y0, y1)) for _ in range(_FIELD_DARTS)]
-        placed[node] = max(darts, key=lambda dart: min(math.dist(dart, seat) for seat in taken))
-        taken.append(placed[node])
-    return placed
-
-
-def _field_box(
-    filled: list[tuple[float, float]], side: str | None
-) -> tuple[float, float, float, float]:
-    """Where a side's field stars may fall: its vertices' band, out to the edge of its half.
-
-    Anchoring the field on what the side actually filled is what keeps the extras
-    around the figure: up and down they keep to the band its vertices span, padded,
-    and toward the axis they stop just past its innermost vertex. Outward they take
-    the whole half whatever the figure's width. Stars sit on the drawing, and a
-    narrow drawing (a torch, an hourglass) would otherwise pen a busy side's field
-    into a column where ``settle`` shoves stars apart and captions find no room. A
-    side that filled nothing takes its whole half, and a leg on neither of the
-    matchup's teams floats near the axis — where the layout puts a cross-matchup
-    star anyway. Centre vertices sit in both sides' pools and are authored a little
-    off the axis, so the inner edge caps at the axis whichever side drew them: a box
-    reaching across x=0 would strand a star on the wrong team. x stays inside the S1
-    [-1, 1] template box and y under its star-bearing ceiling.
-    """
-    if side is None:
-        return (-_FIELD_PAD, -_FIELD_Y, _FIELD_PAD, _FIELD_Y)
-    lo, hi = (-1.0, 0.0) if side == "L" else (0.0, 1.0)
-    if not filled:
-        return (lo, -_FIELD_Y, hi, _FIELD_Y)
-    xs, ys = zip(*filled, strict=True)
-    bottom, top = max(min(ys) - _FIELD_PAD, -_FIELD_Y), min(max(ys) + _FIELD_PAD, _FIELD_Y)
-    if side == "L":
-        return (lo, bottom, min(max(xs) + _FIELD_PAD, hi), top)
-    return (max(min(xs) - _FIELD_PAD, lo), bottom, hi, top)
+    low, high = _SEAT_BAND[side]
+    points = strokes[(strokes[:, 0] >= low) & (strokes[:, 0] <= high)]
+    room = np.min([np.hypot(*(points - seat).T) for seat in taken], axis=0)
+    seats = []
+    for _ in range(count):
+        seat = points[int(np.argmax(room))]
+        room = np.minimum(room, np.hypot(*(points - seat).T))
+        seats.append((float(seat[0]), float(seat[1])))
+    return seats
 
 
 def _vertex_pools(vertices: dict[int, dict], teams: list[str]) -> dict[str | None, list[int]]:
@@ -266,7 +219,8 @@ def _vertex_pools(vertices: dict[int, dict], teams: list[str]) -> dict[str | Non
     pools: dict[str | None, list[int]] = {
         side: by_side[side] + by_side["C"] for side in ("L", "R")[: len(teams)]
     }
-    pools[None] = by_side["C"] + by_side["L"] + by_side["R"]
+    # A leg on neither team never takes a team's half: past the spine it is seated about the axis.
+    pools[None] = by_side["C"]
     return pools
 
 
@@ -289,8 +243,9 @@ def assign_stars(
     teams: list[str],
     edges: list[tuple[str, str, float]],
     template: dict,
+    strokes: np.ndarray,
 ) -> tuple[dict[str, tuple[float, float]], list[int]]:
-    """Lay a game's supernodes onto a template's vertices.
+    """Lay a game's supernodes onto a template's vertices, and past those onto its drawing.
 
     Returns ``(positions, filler_vertex_ids)`` — every supernode placed, plus the
     vertices nobody filled, which the renderer draws as faint stars so the shape
@@ -303,14 +258,13 @@ def assign_stars(
     free vertex minimising ``Σ |ρ| · distance`` to what is already placed, so
     strongly-tied stars end up near each other and their gold edge stays short.
     Prominence breaks ties, which means it decides outright for an uncorrelated
-    game. A side with more supernodes than free vertices — the normal case, a
-    template having fewer vertices than a busy game has legs — scatters the
-    remainder as a field around its own vertices (:func:`_scatter`), seeded by
-    each star's own key rather than by a process-random draw, so the same game
-    lays out the same way every rerun.
+    game. A side with more supernodes than free vertices, the normal case, first gets
+    more seats along ``strokes``, the drawing's lines (:func:`_extra_seats`), which rank
+    behind every vertex.
     """
     vertices = {vertex["id"]: vertex for vertex in template["vertices"]}
     xy = {vid: (vertex["x"], vertex["y"]) for vid, vertex in vertices.items()}
+    prominence = {vid: vertex["prominence"] for vid, vertex in vertices.items()}
     side_of_team = dict(zip(teams, ("L", "R"), strict=False))
 
     strength: dict[str, float] = dict.fromkeys(supernodes, 0.0)
@@ -329,24 +283,24 @@ def assign_stars(
     used: set[int] = set()
     # Scarcest side first, so a contested centre vertex goes where it is needed most.
     for side in sorted(members, key=lambda s: (len(pools.get(s, [])) - len(members[s]), s or "")):
-        overflow = []
+        free = [vid for vid in pools.get(side, []) if vid not in used]
+        short = max(len(members[side]) - len(free), 0)
+        for seat in _extra_seats(strokes, side, list(xy.values()), short):
+            free.append(len(xy))
+            prominence[len(xy)] = len(xy)
+            xy[len(xy)] = seat
         for node in sorted(members[side], key=lambda n: (-strength[n], n)):
-            free = [vid for vid in pools.get(side, []) if vid not in used]
-            if not free:
-                overflow.append(node)
-                continue
             best = min(
                 free,
                 key=lambda vid: (
                     _placement_cost(xy[vid], node, rho, positions),
-                    vertices[vid]["prominence"],
+                    prominence[vid],
                     vid,
                 ),
             )
+            free.remove(best)
             used.add(best)
             positions[node] = xy[best]
-        filled = [positions[node] for node in members[side] if node in positions]
-        positions |= _scatter(overflow, _field_box(filled, side), list(positions.values()))
 
     return positions, sorted(set(vertices) - used)
 

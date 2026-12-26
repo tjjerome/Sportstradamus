@@ -15,6 +15,7 @@ import inspect
 import itertools
 import math
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -32,7 +33,11 @@ from sportstradamus.dashboard.components.constellation_layout import (
     topology_class,
 )
 from sportstradamus.dashboard.components.constellation_shapes import shape_catalog
-from sportstradamus.dashboard.components.constellation_slate import DECORATION
+from sportstradamus.dashboard.components.constellation_slate import (
+    DECORATION,
+    SHAPE_SCALE,
+    template_strokes,
+)
 from sportstradamus.dashboard.components.constellation_spacing import (
     _CAPTION_GAP_PX,
     _CHAR_WIDTH_EM,
@@ -52,6 +57,7 @@ from sportstradamus.dashboard.components.constellation_spacing import (
 from sportstradamus.dashboard.components.constellation_traces import (
     LABEL_FONT_SIZE,
     LABEL_FONT_SIZE_MOBILE,
+    SIZE_MIN,
 )
 from sportstradamus.dashboard.components.constellation_wider import (
     WIDER_STAR_SIZE,
@@ -190,9 +196,16 @@ def _two_by_two():
 
 
 def test_a_star_never_lands_on_the_other_teams_half():
-    """The one thing the layout is not allowed to lie about."""
+    """The one thing the layout is not allowed to lie about, past the last vertex too."""
     nodes, teams, edges = _two_by_two()
-    positions, _ = assign_stars(nodes, teams, ["AAA", "BBB"], edges, _MIRRORED)
+    extra = _legs("A9", 4)
+    strokes = np.array([(x / 10, 0.45) for x in range(-9, 10) if x])
+    teams |= dict.fromkeys(extra, "AAA") | {"total": None}
+    positions, _ = assign_stars(
+        [*nodes, *extra, "total"], teams, ["AAA", "BBB"], edges, _MIRRORED, strokes
+    )
+    assert len(set(positions.values())) == len(teams)
+    assert abs(positions.pop("total")[0]) <= 0.2, "a leg on neither team holds the centre"
     for node, (x, _) in positions.items():
         assert (x < 0) == (teams[node] == "AAA"), node
 
@@ -344,6 +357,16 @@ def test_main_stars_keep_their_clearance_on_both_viewports():
             (bx, by), size_b, *_ = stars[other]
             apart = math.hypot((ax - bx) * px[0], (ay - by) * px[1])
             assert apart >= (size_a + size_b) / 2 + _STAR_GAP_PX - 1e-9, (one, other, mobile, wider)
+
+
+def test_a_busy_games_stars_all_sit_on_the_drawing():
+    """More legs than the template has vertices: the rest trace the drawing, not the sky."""
+    pool = _ladder(DEFAULT_STARS)
+    assert len(_HOURGLASS["vertices"]) < DEFAULT_STARS
+    spots = template_strokes(_HOURGLASS) * SHAPE_SCALE * PX_PER_UNIT
+    for key, ((x, y), *_) in _stars(constellation_figure([], None, pool, shape=_HOURGLASS)).items():
+        off = np.hypot(*(spots - (x * PX_PER_UNIT[0], y * PX_PER_UNIT[1])).T).min()
+        assert off <= SIZE_MIN, key
 
 
 @pytest.mark.slow

@@ -113,8 +113,7 @@ def top_thesis(parlays: pd.DataFrame, *, game: str, date) -> str:
 def best_entry(parlays: pd.DataFrame, *, game: str, date, platform: str) -> pd.Series | None:
     """The entry the search values highest for one game on ``platform``, ``None`` without one.
 
-    An entry holding a game line leads like any other on Underdog. Sleeper's carry no ``EV``,
-    as Sleeper publishes no payout rule for them, and never lead.
+    An entry holding a game line leads like any other.
     """
     if parlays.empty:
         return None

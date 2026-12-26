@@ -5,8 +5,8 @@ stars on a template's dozen vertices is a blob, not a reading. So the map draws 
 bounded default set (:func:`default_stars`), the rest waits behind *look deeper*,
 and whatever ends up drawn goes through one placement primitive
 (:func:`settle`): the highest-priority stars keep their wanted position exactly
-and only a star that would collide moves, to the nearest free cell of a fixed
-lattice on its own team's half. Captions follow the same economy —
+and only a star that would collide moves, to a free spot its caller offers or else the
+nearest free cell of a fixed lattice, on its own team's half. Captions follow the same economy —
 :func:`caption_positions` gives one only to the slip's stars and the biggest few
 candidates, and only where the text box clears every glyph and every caption
 already placed.
@@ -44,7 +44,7 @@ _STAR_GAP_PX = 6  # clear air between two glyphs' bounding circles
 # reaches 1.297, so a crowded edge star settles inward, never along the frame.
 _FRAME_INSET = 0.88
 
-DEFAULT_STARS = 20  # the template's vertices plus a field of stars around them; 12 read thin
+DEFAULT_STARS = 20  # the template's vertices plus stars along its drawing; 12 read thin
 MIN_PER_TEAM = 6  # both halves populated — the floors scale with the cap, 4 + 4 is inert under 20
 MAX_PER_PLAYER = 2  # one hot player's five markets must not own the map
 
@@ -95,7 +95,8 @@ def settle(
         candidates: key -> further data-unit positions to try in order once the
             anchor is taken, kept to the float like the anchor itself — a caller
             that scatters its anchors by seeded draw hands the draws it did not
-            use here, so a crowded star takes another of them before the lattice.
+            use here, and one that seats them on a drawing its other places on it, so a
+            crowded star takes another of them before the lattice.
 
     Returns:
         key -> position in data units, for the ``anchors`` keys only.

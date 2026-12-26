@@ -29,7 +29,10 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from sportstradamus.dashboard.assets import LINE_ALPHA
 from sportstradamus.dashboard.components import constellation_shapes as cs
+from sportstradamus.dashboard.components.constellation_layout import _SEAT_BAND
+from sportstradamus.dashboard.components.constellation_slate import template_strokes
 
 _REPO = Path(__file__).resolve().parents[2]
 _CATALOG_PATH = _REPO / "src" / "sportstradamus" / "data" / "config" / "constellation_shapes.json"
@@ -56,10 +59,8 @@ _MIN_STAR_GAP = 0.18
 _MIN_SPAN = 1.0
 _DRAWING_SPAN_SHARE = 0.8
 
-# S5: two of the art tool's sixteen alpha steps, the faintest stored line that still
-# shows at ART_OPACITY, and how near a star must sit to one (about ten px of a 600 px
-# layer, under a glyph's radius at the phone floor).
-_LINE_ALPHA = 34
+# S5: how near a star must sit to a stored line (about ten px of a 600 px layer, under a
+# glyph's radius at the phone floor).
 _ON_DRAWING_TOL = 0.035
 
 _SANE_TUNING = {
@@ -137,7 +138,7 @@ def test_template_obeys_authoring_rules(raw, subtests):
             assert leagues == "all" or (leagues and set(leagues) <= set(_LEAGUES))
 
             topo = tpl["topology"]
-            assert topo["primary"] in _CLASSES, "S7: primary is the class the vertex graph is"
+            assert topo["primary"] in _CLASSES, "S7: primary is a class a game can be"
             assert len(topo["secondary"]) <= 2
             assert set(topo["secondary"]) <= set(_CLASSES)
             assert topo["primary"] not in topo["secondary"]
@@ -187,7 +188,7 @@ def test_templates_use_the_box(raw):
         extent = (2.0, 2.0)
         if (drawing := _drawing(tpl)) is not None:
             alpha, px_per_unit = drawing
-            rows, cols = np.nonzero(alpha >= _LINE_ALPHA)
+            rows, cols = np.nonzero(alpha >= LINE_ALPHA)
             extent = (np.ptp(cols) / px_per_unit, np.ptp(rows) / px_per_unit)
         for axis, reach in zip("xy", extent, strict=True):
             coords = [v[axis] for v in tpl["vertices"]]
@@ -219,9 +220,18 @@ def test_every_star_sits_on_its_drawing(raw):
             window = alpha[
                 max(row - reach, 0) : row + reach + 1, max(col - reach, 0) : col + reach + 1
             ]
-            assert window.size and window.max() >= _LINE_ALPHA, (
+            assert window.size and window.max() >= LINE_ALPHA, (
                 f"{slug}: star {v['id']} is off its drawing"
             )
+
+
+def test_every_side_of_every_drawing_has_line_for_extra_stars(raw):
+    """A busy game's extra legs are seated on their own half's lines, a game line's about the axis."""
+    for slug, tpl in raw["templates"].items():
+        strokes = template_strokes(tpl)
+        for side, (low, high) in _SEAT_BAND.items():
+            seats = np.count_nonzero((strokes[:, 0] >= low) & (strokes[:, 0] <= high))
+            assert seats > _MAX_VERTS, f"{slug} has {seats} places on side {side}"
 
 
 def test_shape_catalog_and_tuning_read_the_shipped_file(raw):

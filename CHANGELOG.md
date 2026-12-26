@@ -6,6 +6,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 ## [Unreleased]
 
 ### Added
+- Constellation stars sit on their drawing: a busy game's extra stars trace its lines, and 80 templates' line-work was redrawn to follow the art.
 - Entries holding a game line carry an EV at the app's posted prices, in the search and on the slip, so one can be a game's best entry.
 - The Games page offers each game's highest-EV entry, priced and ready to load, above its scripts.
 - The slip shelf's Float slips toggle floats a locked slip's summary over the Underdog or Sleeper app in a picture-in-picture window.

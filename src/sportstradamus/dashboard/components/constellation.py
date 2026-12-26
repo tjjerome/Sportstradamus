@@ -102,6 +102,7 @@ from sportstradamus.dashboard.components.constellation_slate import (
     add_decoration,
     game_edges,
     game_universe,
+    spots_on_drawing,
     teams_of,
 )
 from sportstradamus.dashboard.components.constellation_spacing import (
@@ -285,11 +286,13 @@ def constellation_figure(
     # would collide with it moves, never across its own team's half of the axis.
     # Spaced against the px the viewer actually gets: "look wider" shrinks positions
     # but not marker sizes, so the solve has to see the shrunk scale, not the base one.
+    shown_px = (px[0] * focus_scale, px[1] * focus_scale)
     pos = settle(
         {k: pos[k] for k in sorted(keys, key=lambda k: (-sizes[k], k))},
         sizes,
-        (px[0] * focus_scale, px[1] * focus_scale),
+        shown_px,
         side={k: _side_sign(pos[k][0]) for k in keys},
+        candidates=None if shape is None else spots_on_drawing(pos, shape, shape_scale, shown_px),
     )
     pos = {k: (x * focus_scale, y * focus_scale) for k, (x, y) in pos.items()}
     if shape is not None:
