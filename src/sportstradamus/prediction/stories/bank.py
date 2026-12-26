@@ -68,4 +68,4 @@ def team_nickname(league: str, team: str) -> str:
 
 def seeded_index(seed: str, size: int) -> int:
     """The md5 rotation: a stable seed's place among ``size`` variants, never random."""
-    return int(hashlib.md5(seed.encode()).hexdigest(), 16) % size
+    return int(hashlib.md5(seed.encode(), usedforsecurity=False).hexdigest(), 16) % size
