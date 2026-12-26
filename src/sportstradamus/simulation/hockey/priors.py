@@ -45,6 +45,9 @@ STALE_GAMES = (0.0, 10.0, 25.0)
 # A normal spread is this many times the gap between its quartiles. The quartiles leave out
 # the night a skater is hurt on his first shift, which no spread should be widened for.
 _SPREAD_OF_QUARTILES = 1 / 1.349
+# The least a night's ice time is read as, one part in this of the usual: a skater who never
+# took a shift has no log. The quartiles the spread is read off lie far above it.
+_LEAST_ICE_PART = 100
 
 
 def fit_pulls(history: History, league: dict, since: pd.Timestamp) -> dict:
@@ -124,7 +127,7 @@ def _best_of(errors_at: Callable[[float], dict[str, Callable[[float], float]]]) 
 
 def ice_spread(nights: pd.DataFrame, usual: pd.Series, sums: pd.DataFrame) -> list[float]:
     """The spread of a night's ice time around the usual, on the log scale, by tier of it."""
-    moved = np.log(nights["ice"].clip(lower=usual / 100) / usual)
+    moved = np.log(nights["ice"].clip(lower=usual / _LEAST_ICE_PART) / usual)
     by_tier = pd.Series(
         roles.tiers((sums["minutes"] / sums["games"]).fillna(0.0), TIER_MINUTES), moved.index
     )
