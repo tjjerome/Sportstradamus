@@ -26,7 +26,6 @@ retirement commit.
 import argparse
 import importlib.resources as pkg_resources
 import json
-import warnings
 
 import numpy as np
 import tabulate
@@ -37,8 +36,6 @@ from tqdm import tqdm
 
 from sportstradamus import data
 from sportstradamus.stats import Stats, StatsNBA, StatsNFL, StatsNHL, StatsWNBA
-
-warnings.filterwarnings("ignore")
 
 # Minimum (prediction, actual) pairs required before the Spearman correlation
 # is computed in measure_comp_quality. Below this count the rank correlation
