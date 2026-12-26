@@ -182,8 +182,8 @@ def _moneyline(lines: pd.DataFrame) -> str:
         won = np.where(games["Result"] == 0, 0.5, games["Result"] > 0)
         chances = {"simulation": games["P"], "book": 1 - games["Odds"]}
         row = {"run": run, "n": len(games)}
-        for name, chance in chances.items():
-            chance = chance.clip(LOG_FLOOR, 1 - LOG_FLOOR)
+        for name, quoted in chances.items():
+            chance = quoted.clip(LOG_FLOOR, 1 - LOG_FLOOR)
             row[f"brier {name}"] = np.mean((chance - won) ** 2)
             row[f"log loss {name}"] = -np.mean(
                 won * np.log(chance) + (1 - won) * np.log(1 - chance)
