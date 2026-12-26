@@ -17,9 +17,8 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-# Rotation cap for the JSONL file handler. 50 MB matches the spec; the
-# default 1 backup is enough for daily rotation since the date stamp in
-# the path already partitions logs by day.
+# Rotation cap for the JSONL file handler. The date in the path already splits the
+# logs by day, so the backups only have to hold one runaway day.
 _MAX_BYTES = 50 * 1024 * 1024
 _BACKUP_COUNT = 5
 
@@ -100,7 +99,8 @@ def get_logger(name: str) -> logging.Logger:
         A ``logging.Logger`` ready for use.
     """
     logger = logging.getLogger(f"sportstradamus.cli.{name}")
-    if getattr(logger, "_sportstradamus_configured", False):
+    # Only this function hands the logger handlers, so having any means it is configured.
+    if logger.handlers:
         return logger
 
     log_dir = _log_dir()
@@ -123,5 +123,4 @@ def get_logger(name: str) -> logging.Logger:
     logger.addHandler(stderr_handler)
     logger.setLevel(logging.INFO)
     logger.propagate = False
-    logger._sportstradamus_configured = True  # type: ignore[attr-defined]
     return logger

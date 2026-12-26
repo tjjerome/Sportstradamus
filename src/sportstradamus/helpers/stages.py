@@ -100,6 +100,8 @@ class Stages:
         try:
             result = fn(*args, **kwargs)
         except Exception as exc:
+            # The isolation boundary: a stage's failure is logged and recorded here so the
+            # stages after it still run; ``finish`` turns it into the job's exit status.
             logger.exception("%s: stage %s failed", self.job, name)
             self.failed[name] = f"{type(exc).__name__}: {exc}"[:ERROR_CHARS]
             _line("fail", name, time.monotonic() - start, self.failed[name])
