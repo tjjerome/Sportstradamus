@@ -17,7 +17,8 @@ from sportstradamus.simulation.failures import RefitRefused
 from sportstradamus.simulation.inputs import Game
 
 # How recent a failure must be for its step to be listed: tonight's run and last night's.
-FAILURE_LOOKBACK = pd.Timedelta(hours=36)
+FAILURE_LOOKBACK_HOURS = 36
+FAILURE_LOOKBACK = pd.Timedelta(hours=FAILURE_LOOKBACK_HOURS)
 # A failure this young is tonight's and one up to a day older is last night's, however the two
 # runs' clocks jitter: a step that failed on both sides keeps failing.
 TONIGHT = pd.Timedelta(hours=20)
@@ -134,7 +135,8 @@ def _failure_rows(facts: Facts) -> list[dict]:
     failed = facts.failures
     recent = failed[failed["time"] > facts.now - FAILURE_LOOKBACK]
     if recent.empty:
-        return [_row("failures", "ok", "No step has failed in the last 36 hours.", value=0)]
+        quiet = f"No step has failed in the last {FAILURE_LOOKBACK_HOURS} hours."
+        return [_row("failures", "ok", quiet, value=0)]
     rows = []
     for step, mine in recent.groupby("step"):
         age = facts.now - failed.loc[failed["step"] == step, "time"]
@@ -142,7 +144,7 @@ def _failure_rows(facts: Facts) -> list[dict]:
         refused = (mine["kind"] == RefitRefused.__name__).any()
         last = mine.sort_values("time").iloc[-1]
         detail = (
-            f"Failures of {step} in the last 36 hours: {len(mine)}, the last "
+            f"Failures of {step} in the last {FAILURE_LOOKBACK_HOURS} hours: {len(mine)}, the last "
             f"{last['kind']}: {last['message']}"
         )
         status = "developer" if kept_on or refused else "watch"
