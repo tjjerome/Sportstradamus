@@ -7,9 +7,9 @@ text and the legs it was written from.
 
 from __future__ import annotations
 
-import hashlib
-
 import pandas as pd
+
+from sportstradamus.prediction.stories.bank import seeded_index
 
 # One menu: the stories one platform offers for one game.
 _MENU = ["platform", "League", "Date", "Game"]
@@ -44,8 +44,7 @@ def story_log_rows(stories: pd.DataFrame) -> pd.DataFrame:
         rest = told[~told["lead"]]
         kept = [told[told["lead"]]]
         if not rest.empty:
-            pick = int(hashlib.md5("|".join(menu).encode()).hexdigest(), 16) % len(rest)
-            kept.append(rest.iloc[[pick]])
+            kept.append(rest.iloc[[seeded_index("|".join(menu), len(rest))]])
         for story in pd.concat(kept).to_dict("records"):
             moon = {_leg(leg) for leg in moon_legs[(*menu, story["story_id"])]}
             shared = [leg for leg in map(_leg, story["legs"]) if leg in moon]

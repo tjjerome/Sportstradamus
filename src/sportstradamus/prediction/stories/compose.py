@@ -21,7 +21,7 @@ from sportstradamus.prediction.stories.bank import (
 )
 from sportstradamus.prediction.stories.context import Leg
 
-# The longest headline a story card holds on two lines (owner, 2026-12-26).
+# A headline's cap (owner, 2026-12-26): past it an entry counts the legs it leaves unnamed.
 _MAX_WORDS: int = 16
 # A line under one asks only whether the stat happens at all.
 _YES_NO_LINE: float = 1.0
