@@ -229,10 +229,10 @@ class GameShape(NamedTuple):
 
 def slate_shapes(
     offers: pd.DataFrame, pair_rho: Mapping[GameKey, Mapping[frozenset, float]], date: str
-) -> dict[str, GameShape]:
+) -> dict[tuple[str, str], GameShape]:
     """Deal every game on the night its own constellation, across every league at once.
 
-    Keyed by game, over the whole date rather than one league or one platform, so a
+    Keyed by league and game, over the whole date rather than one league or one platform, so a
     game keeps its shape when the user switches Underdog ↔ Sleeper or narrows the
     sport filter, and no two games showing at the same time wear the same shape.
     The stars classified are the ones actually drawn — the capped default star set,
@@ -245,29 +245,31 @@ def slate_shapes(
     catalog = shape_catalog()["templates"]
     graphs = {}
     players = offers.loc[[not is_line(row) for row in offers.to_dict("records")]]
-    for game, group in players.groupby("Game"):
+    for (league, game), group in players.groupby(["League", "Game"]):
         universe = game_universe(group, [], {})
         keys = default_stars(universe, teams_of(str(game)))
         node_team = {key: leg_field(universe[key], "team") for key in keys}
-        league = str(group["League"].iloc[0])
-        rho = pair_rho.get((league, date, str(game)), {})
+        rho = pair_rho.get((league, date, game), {})
         edges = [(a, b, abs(r)) for a, b, r in game_edges(keys, rho, MIN_EDGE_RHO)]
         clusters, super_team, collapsed = supernodes(keys, node_team, edges)
         topo, readings = topology_class(sorted(clusters), super_team, collapsed, cfg)
-        graphs[str(game)] = (league, topo, readings, len(clusters))
+        # Label first: the deal goes in sorted-key order, the label's as before.
+        graphs[game, league] = (topo, readings, len(clusters))
 
     dealt = assign_templates(
-        date, [(game, league, topo, n) for game, (league, topo, _, n) in graphs.items()], cfg
+        date,
+        [((game, league), league, topo, n) for (game, league), (topo, _, n) in graphs.items()],
+        cfg,
     )
     return {
-        game: GameShape(
-            template=catalog[dealt[game]] if dealt[game] else None,
-            label=catalog[dealt[game]]["label"] if dealt[game] else None,
+        (league, game): GameShape(
+            template=catalog[dealt[game, league]] if dealt[game, league] else None,
+            label=catalog[dealt[game, league]]["label"] if dealt[game, league] else None,
             topology=topo,
             n_supernodes=n,
             readings=readings,
         )
-        for game, (_, topo, readings, n) in graphs.items()
+        for (game, league), (topo, readings, n) in graphs.items()
     }
 
 

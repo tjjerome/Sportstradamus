@@ -499,12 +499,12 @@ def _load_slate_shapes_cached(
     corr_mtime: float,
     catalog_mtime_ns: int,
     date: str,
-) -> dict[str, GameShape]:
+) -> dict[tuple[str, str], GameShape]:
     slate = load_current_offers()
     return slate_shapes(slate.loc[slate["Date"].astype(str) == date], load_pair_rho(), date)
 
 
-def load_slate_shapes(date: str) -> dict[str, GameShape]:
+def load_slate_shapes(date: str) -> dict[tuple[str, str], GameShape]:
     """Every game on ``date`` dealt its constellation (``constellation_slate.slate_shapes``).
 
     Dealing classifies each game's correlation web across the whole night, about a second

@@ -57,11 +57,11 @@ D1, D2 = "2026-06-13", "2026-06-14"
 
 
 def _stories(*rows: tuple) -> pd.DataFrame:
-    return pd.DataFrame(list(rows), columns=_STORY_COLUMNS)
+    return pd.DataFrame(list(rows), columns=_STORY_COLUMNS).assign(League="NBA")
 
 
 def _parlays(*rows: tuple) -> pd.DataFrame:
-    return pd.DataFrame(list(rows), columns=_PARLAY_COLUMNS)
+    return pd.DataFrame(list(rows), columns=_PARLAY_COLUMNS).assign(League="NBA")
 
 
 def test_top_thesis_picks_the_highest_fitted_ev():
@@ -71,20 +71,20 @@ def test_top_thesis_picks_the_highest_fitted_ev():
         ("NYK/SAS", D1, 0.97, 1.2, "high"),
         ("BOS/PHI", D1, 1.5, 5.0, "other"),
     )
-    assert top_thesis(parlays, game="NYK/SAS", date=D1) == "high"
+    assert top_thesis(parlays, league="NBA", game="NYK/SAS", date=D1) == "high"
     # A snapshot from before the fit reads Model EV.
     parlays = _parlays(
         ("NYK/SAS", D1, float("nan"), 1.2, "low"), ("NYK/SAS", D1, float("nan"), 1.9, "high")
     )
-    assert top_thesis(parlays, game="NYK/SAS", date=D1) == "high"
+    assert top_thesis(parlays, league="NBA", game="NYK/SAS", date=D1) == "high"
 
 
 def test_top_thesis_scopes_game_and_date():
     parlays = _parlays(("NYL/WAS", D1, 0.9, 1.5, "game one"), ("NYL/WAS", D2, 1.1, 9.0, "game two"))
-    assert top_thesis(parlays, game="NYL/WAS", date=D1) == "game one"
+    assert top_thesis(parlays, league="NBA", game="NYL/WAS", date=D1) == "game one"
     parlays = _parlays(("NYK/SAS", D1, 0.9, 1.2, "x"))
-    assert top_thesis(parlays, game="ZZZ/YYY", date=D1) == ""
-    assert top_thesis(pd.DataFrame(), game="NYK/SAS", date=D1) == ""
+    assert top_thesis(parlays, league="NBA", game="ZZZ/YYY", date=D1) == ""
+    assert top_thesis(pd.DataFrame(), league="NBA", game="NYK/SAS", date=D1) == ""
 
 
 def test_game_headline_story_wins_over_parlay():
@@ -94,17 +94,22 @@ def test_game_headline_story_wins_over_parlay():
         ("underdog", "NYK/SAS", D1, "The Knicks pull away", 0.98, 1.2, False, ""),
     )
     parlays = _parlays(("NYK/SAS", D1, 1.4, 5.0, "parlay says"))
-    assert game_headline(stories, parlays, game="NYK/SAS", date=D1) == "The Knicks pull away"
+    assert (
+        game_headline(stories, parlays, league="NBA", game="NYK/SAS", date=D1)
+        == "The Knicks pull away"
+    )
 
 
 def test_game_headline_falls_back_to_parlay_without_a_story_headline():
     stories = _stories(("underdog", "BOS/PHI", D1, "other game", 1.2, 2.0, False, ""))
     parlays = _parlays(("NYK/SAS", D1, 0.9, 1.2, "parlay thesis"))
-    assert game_headline(stories, parlays, game="NYK/SAS", date=D1) == "parlay thesis"
+    assert game_headline(stories, parlays, league="NBA", game="NYK/SAS", date=D1) == "parlay thesis"
     stories = _stories(("underdog", "NYK/SAS", D1, "", 1.3, 3.0, False, ""))
     parlays = _parlays(("NYK/SAS", D1, 0.9, 1.2, "parlay backup"))
-    assert game_headline(stories, parlays, game="NYK/SAS", date=D1) == "parlay backup"
-    assert game_headline(pd.DataFrame(), pd.DataFrame(), game="NYK/SAS", date=D1) == ""
+    assert game_headline(stories, parlays, league="NBA", game="NYK/SAS", date=D1) == "parlay backup"
+    assert (
+        game_headline(pd.DataFrame(), pd.DataFrame(), league="NBA", game="NYK/SAS", date=D1) == ""
+    )
 
 
 def test_game_headline_prefers_the_lead_story_over_higher_ev():
@@ -112,7 +117,10 @@ def test_game_headline_prefers_the_lead_story_over_higher_ev():
         ("underdog", "NYK/SAS", D1, "The Knicks pull away", 1.05, 1.9, False, ""),
         ("underdog", "NYK/SAS", D1, "SAS steals it late", 0.92, 1.2, True, "Under"),
     )
-    assert game_headline(stories, pd.DataFrame(), game="NYK/SAS", date=D1) == "SAS steals it late"
+    assert (
+        game_headline(stories, pd.DataFrame(), league="NBA", game="NYK/SAS", date=D1)
+        == "SAS steals it late"
+    )
 
 
 def test_game_headline_scopes_date_and_platform():
@@ -120,12 +128,16 @@ def test_game_headline_scopes_date_and_platform():
         ("underdog", "NYL/WAS", D1, "game one", 1.2, 9.0, True, "Over"),
         ("underdog", "NYL/WAS", D2, "game two", 0.9, 1.0, True, "Over"),
     )
-    assert game_headline(stories, pd.DataFrame(), game="NYL/WAS", date=D2) == "game two"
+    assert (
+        game_headline(stories, pd.DataFrame(), league="NBA", game="NYL/WAS", date=D2) == "game two"
+    )
     stories = _stories(
         ("underdog", "NYK/SAS", D1, "underdog's take", 1.1, 5.0, True, "Over"),
         ("sleeper", "NYK/SAS", D1, "sleeper's take", 0.9, 1.0, True, "Under"),
     )
-    headline = game_headline(stories, pd.DataFrame(), game="NYK/SAS", date=D1, platform="sleeper")
+    headline = game_headline(
+        stories, pd.DataFrame(), league="NBA", game="NYK/SAS", date=D1, platform="sleeper"
+    )
     assert headline == "sleeper's take"
 
 
@@ -138,12 +150,18 @@ def test_game_headline_takes_the_higher_ev_lead_when_the_platforms_split():
         ("sleeper", "NYK/SAS", D1, "b", 0.96, 1.0, True, "Under"),
         ("sleeper", "NYK/SAS", D1, "c", 1.4, 9.0, False, ""),
     )
-    assert game_headline(stories, pd.DataFrame(), game="NYK/SAS", date=D1) == "b"
+    assert game_headline(stories, pd.DataFrame(), league="NBA", game="NYK/SAS", date=D1) == "b"
 
 
 def test_game_headline_on_a_snapshot_from_before_the_fit_takes_the_lead_by_model_ev():
     """No story has an ev: the lead stories still win, the highest Model EV among them."""
-    row = {"Game": "NYK/SAS", "Date": "2026-06-13", "platform": "underdog", "lead_side": ""}
+    row = {
+        "League": "NBA",
+        "Game": "NYK/SAS",
+        "Date": "2026-06-13",
+        "platform": "underdog",
+        "lead_side": "",
+    }
     stories = pd.DataFrame(
         [
             {**row, "headline": "a", "model_ev": 1.2, "lead": True},
@@ -151,7 +169,35 @@ def test_game_headline_on_a_snapshot_from_before_the_fit_takes_the_lead_by_model
             {**row, "headline": "c", "model_ev": 9.0, "lead": False},
         ]
     ).assign(ev=float("nan"))
-    assert game_headline(stories, pd.DataFrame(), game="NYK/SAS", date="2026-06-13") == "b"
+    assert (
+        game_headline(stories, pd.DataFrame(), league="NBA", game="NYK/SAS", date="2026-06-13")
+        == "b"
+    )
+
+
+def test_a_game_is_read_in_its_own_league():
+    """An NBA and an NHL game share ``TOR/WAS`` on one date: each reads its own rows."""
+    row = {"Game": "TOR/WAS", "Date": D1, "game_total": 1.0, "spread": 0.0, "fav_team": None}
+    ctx = pd.DataFrame(
+        [
+            row | {"League": "NBA", "shape": "shootout", "baseline_total": 220.0},
+            row | {"League": "NHL", "shape": "grind", "baseline_total": 6.0},
+        ]
+    )
+    assert context_strip(ctx, league="NHL", game="TOR/WAS", date=D1)["shape"] == "grind"
+    stories = pd.concat(
+        [
+            _stories(("underdog", "TOR/WAS", D1, "hoops", 0.9, 1.0, True, "")),
+            _stories(("underdog", "TOR/WAS", D1, "hockey", 0.9, 1.0, True, "")).assign(
+                League="NHL"
+            ),
+        ]
+    )
+    read = {
+        league: game_headline(stories, pd.DataFrame(), league=league, game="TOR/WAS", date=D1)
+        for league in ("NBA", "NHL")
+    }
+    assert read == {"NBA": "hoops", "NHL": "hockey"}
 
 
 def test_context_strip_reads_the_games_row_by_date():
@@ -169,7 +215,7 @@ def test_context_strip_reads_the_games_row_by_date():
             }
         ]
     )
-    assert context_strip(ctx, game="NYK/SAS", date="2026-06-13") == {
+    assert context_strip(ctx, league="NBA", game="NYK/SAS", date="2026-06-13") == {
         "game_total": 216.1,
         "spread": 5.3,
         "fav_team": "SAS",
@@ -189,8 +235,8 @@ def test_context_strip_reads_the_games_row_by_date():
             }
         ]
     )
-    assert context_strip(ctx, game="BOS/PHI", date="2026-06-13") is None
-    assert context_strip(pd.DataFrame(), game="NYK/SAS", date="2026-06-13") is None
+    assert context_strip(ctx, league="NBA", game="BOS/PHI", date="2026-06-13") is None
+    assert context_strip(pd.DataFrame(), league="NBA", game="NYK/SAS", date="2026-06-13") is None
     ctx = pd.DataFrame(
         [
             {
@@ -215,7 +261,7 @@ def test_context_strip_reads_the_games_row_by_date():
             },
         ]
     )
-    strip = context_strip(ctx, game="DAL/POR", date="2026-06-14")
+    strip = context_strip(ctx, league="WNBA", game="DAL/POR", date="2026-06-14")
     assert strip["fav_team"] == "DAL"
     assert strip["shape"] == "coinflip"
     assert strip["game_total"] == 170.0

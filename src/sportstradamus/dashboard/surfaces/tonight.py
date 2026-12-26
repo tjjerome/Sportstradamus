@@ -25,6 +25,7 @@ from sportstradamus.dashboard.narrative import (
     SHAPE_HELP,
     context_strip,
     game_headline,
+    game_label,
     home_away,
 )
 from sportstradamus.dashboard.theme import TONIGHT_CARD_HAS_ART
@@ -119,7 +120,7 @@ for game_key, group in offers.groupby(game_key_cols, sort=False):
     picks = group.loc[picked[group.index]]
     n_picks = picks.drop_duplicates(["Player", "Market", "Bet"]).shape[0]
     star = picks["Star"].max() / league_star_max[league] if not picks.empty else 0.0
-    strip = context_strip(game_context, game=game, date=date_raw)
+    strip = context_strip(game_context, league=league, game=game, date=date_raw)
     # Commence is the full tip-off timestamp threaded from the scrapers; absent it (older
     # snapshots, Sleeper offers) minutes-to-tip is inf, so the game reads as non-urgent.
     commence = (
@@ -140,7 +141,7 @@ for game_key, group in offers.groupby(game_key_cols, sort=False):
             "offer_count": len(group),
             "top_ev": group["EV"].max(),
             "top_win": group.at[best, "Fit Prob"] if best is not None else float("nan"),
-            "headline": game_headline(stories, parlays, game=game, date=date_raw),
+            "headline": game_headline(stories, parlays, league=league, game=game, date=date_raw),
             "shape": strip["shape"] if strip else "",
             "minutes": minutes,
             "urgent": 0 < minutes < _URGENT_MINUTES,
@@ -174,9 +175,9 @@ for c in cards:
     kicker = f"{league_esc} &nbsp;·&nbsp; {countdown}" if countdown else league_esc
     kicker_cls = "tc-kicker tc-urgent" if c["urgent"] else "tc-kicker"
     shape_title = html.escape(f"{shape_name}: {SHAPE_HELP}", quote=True)
-    # The whole card is the View-game link; Date keeps doubleheaders distinct and the
-    # label must match the Games page's game-picker (its ?game= deep link).
-    game_param = f"{home} vs {away} · {c['date']}" if c["date"] else f"{home} vs {away}"
+    # The whole card is the View-game link, by the Games page's game-picker label (its
+    # ?game= deep link).
+    game_param = game_label(league, home, away, c["date"])
     home_esc, away_esc = html.escape(home, quote=True), html.escape(away, quote=True)
     st.markdown(
         f'<div class="{card_class}">'

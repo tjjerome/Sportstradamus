@@ -11,7 +11,7 @@ import pandas as pd
 
 from sportstradamus.helpers.io import _atomic_write_json
 from sportstradamus.helpers.provenance import git_sha
-from sportstradamus.leg_schema import leg_label
+from sportstradamus.leg_schema import game_key, leg_label
 from sportstradamus.prediction.payouts import POWER_MAX_SIZE
 from sportstradamus.strategies import _ledger_store, entry_boards, recheck
 from sportstradamus.strategies._ledger_selection import (
@@ -50,7 +50,7 @@ def _committed_record(candidate: Entry, date, run_slot, persona, copy, stamp, sh
         "persona": persona,
         "run_slot": run_slot,
         "replicate_id": copy,
-        "game_span": len({leg["game"] for leg in candidate.legs}),
+        "game_span": len(set(map(game_key, candidate.legs))),
         "contest_variant": "power" if size <= POWER_MAX_SIZE else "flex",
         "entry_size": size,
         "joint_prob": candidate.probability,

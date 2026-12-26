@@ -523,7 +523,7 @@ def test_games_shows_the_forecast_before_either_app_posts_a_prop(monkeypatch, tm
     at = AppTest.from_file(str(_APP), default_timeout=30).run()
     at.switch_page("surfaces/games.py").run()
     assert not at.exception
-    assert at.selectbox(key="game_select").options == ["BOS vs NYK · 2026-12-04"]
+    assert at.selectbox(key="game_select").options == ["NBA · BOS vs NYK · 2026-12-04"]
     assert any("First half" in m.value and "19.9" in m.value for m in at.markdown)
 
 
@@ -558,7 +558,7 @@ def test_games_lists_the_games_with_a_priced_leg(monkeypatch, tmp_path):
     at.switch_page("surfaces/games.py")
     at.run()
     assert not at.exception
-    assert at.selectbox(key="game_select").options == ["NYK vs SAS · 2026-07-04"]
+    assert at.selectbox(key="game_select").options == ["NBA · NYK vs SAS · 2026-07-04"]
 
 
 def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):

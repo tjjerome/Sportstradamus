@@ -288,7 +288,12 @@ def _defense_cell(row: pd.Series) -> str:
 
 
 def _render_context_strip(row: pd.Series, game_context: pd.DataFrame) -> None:
-    strip = context_strip(game_context, game=row.get("Game", ""), date=row.get("Date", ""))
+    strip = context_strip(
+        game_context,
+        league=row.get("League", ""),
+        game=row.get("Game", ""),
+        date=row.get("Date", ""),
+    )
     shape = strip["shape"] if strip else None
     glyph = (
         f'<span title="{SHAPE_DISPLAY.get(str(shape), "")}: {SHAPE_HELP}">'

@@ -68,6 +68,7 @@ import json
 import math
 import random
 from collections import Counter
+from collections.abc import Hashable
 from pathlib import Path
 
 from sportstradamus import data
@@ -212,9 +213,9 @@ def _score(tpl: dict, topology: str, dealt: Counter, cfg: dict) -> float:
 
 def assign_templates(
     date: str,
-    games: list[tuple[str, str, str, int]],
+    games: list[tuple[Hashable, str, str, int]],
     cfg: dict,
-) -> dict[str, str | None]:
+) -> dict[Hashable, str | None]:
     """Deal each ``(game_key, league, topology_class, n_supernodes)`` a distinct template.
 
     Returns ``game_key -> slug``, or ``None`` for a game too thin to carry a shape
@@ -239,7 +240,7 @@ def assign_templates(
     random.Random(int(hashlib.md5(seed).hexdigest(), 16)).shuffle(deck)
 
     dealt: Counter = Counter()
-    assignment: dict[str, str | None] = {}
+    assignment: dict[Hashable, str | None] = {}
     for game_key, league, topology, n_supernodes in sorted(games):
         allowed = set(eligible_templates(league))
         free = [

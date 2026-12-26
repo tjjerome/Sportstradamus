@@ -7,7 +7,7 @@ from collections.abc import Mapping
 
 import pandas as pd
 
-from sportstradamus.dashboard.narrative import game_date_mask
+from sportstradamus.dashboard.narrative import game_mask
 from sportstradamus.helpers import archive_market, market_display_name
 from sportstradamus.leg_schema import build_leg, leg_field, leg_label
 from sportstradamus.prediction.team_legs import corr_key, is_line
@@ -82,9 +82,7 @@ def leg_cell_market(leg: Mapping) -> str:
 
 def fixture_offers(leg: Mapping, offers: pd.DataFrame) -> pd.DataFrame:
     """Keep a stored selection tied to its game across app and board refreshes."""
-    return offers[
-        offers.League.eq(leg["league"]) & game_date_mask(offers, leg["game"], leg["date"])
-    ]
+    return offers[game_mask(offers, leg["league"], leg["game"], leg["date"])]
 
 
 def find_offer_idx(leg: Mapping, offers: pd.DataFrame, platform: str | None = None) -> int | None:

@@ -18,7 +18,7 @@ import streamlit as st
 from sportstradamus.dashboard.columns import number_text
 from sportstradamus.dashboard.components.hero import kicker_stat
 from sportstradamus.dashboard.components.scars import LINES_LANE, coming_scar
-from sportstradamus.dashboard.narrative import game_date_mask
+from sportstradamus.dashboard.narrative import game_mask
 from sportstradamus.dashboard.theme import BORDER, GOLD, GRAY, GRAY_SECONDARY, team_colors
 from sportstradamus.helpers.io import SIM_GAME_KEYS
 
@@ -49,7 +49,7 @@ def render_game_lines(
     # style: allow-complexity — render the snapshot, quote controls, and empty state together.
     keys = sim_games[SIM_GAME_KEYS].astype(str)
     simulated = sim_games.loc[(keys == [league, str(date), game]).all(axis=1)]
-    slate = offers.loc[game_date_mask(offers, game, date) & offers["Platform"].eq(platform)]
+    slate = offers.loc[game_mask(offers, league, game, date) & offers["Platform"].eq(platform)]
     lines = slate.loc[slate["Market Level"].ne("player")]
     fitted = (
         forecasts.loc[

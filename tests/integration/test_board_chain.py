@@ -146,6 +146,6 @@ def test_a_scored_board_reaches_the_dashboard_through_prophecizes_own_writers(
     at.run()
     assert not at.exception
     assert at.selectbox(key="game_select").options == [
-        f"LVA vs NYL · {game_date}",
-        f"SEA vs PHX · {game_date}",
+        f"WNBA · LVA vs NYL · {game_date}",
+        f"WNBA · SEA vs PHX · {game_date}",
     ]

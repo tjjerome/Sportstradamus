@@ -82,7 +82,7 @@ def test_active_lenses_deep_only_passes_pool_through_and_skips_wider_query():
     st.session_state["lens_deep"] = True
     st.session_state["lens_wider"] = False
     deep_pool, wider_groups = _active_lenses(
-        offers, [], pool, focus_game="NYK/SAS", platform="Underdog"
+        offers, [], pool, focus=("NBA", "2026-06-14", "NYK/SAS"), platform="Underdog"
     )
     assert deep_pool is pool
     assert wider_groups is None
@@ -97,7 +97,7 @@ def test_active_lenses_wider_only_runs_satellite_groups_and_skips_deep():
     st.session_state["lens_deep"] = False
     st.session_state["lens_wider"] = True
     deep_pool, wider_groups = _active_lenses(
-        offers, [], pool, focus_game="NYK/SAS", platform="Underdog"
+        offers, [], pool, focus=("NBA", "2026-06-14", "NYK/SAS"), platform="Underdog"
     )
     assert deep_pool is None
     assert wider_groups == [("MIA/ORL", [offers.iloc[1].to_dict()])]

@@ -81,9 +81,18 @@ def match_label(team: str, opp: str, home: bool) -> str:
     return f"{team} {'v' if home else '@'} {opp}"
 
 
-def game_date_mask(df: pd.DataFrame, game: str, date) -> pd.Series:
-    """Mask of ``df``'s rows for one ``(Game, Date)``, the key that keeps a doubleheader apart."""
-    return (df["Game"] == game) & (df["Date"].astype(str) == str(date))
+def game_mask(df: pd.DataFrame, league: str, game: str, date) -> pd.Series:
+    """Mask of ``df``'s rows for one game.
+
+    A ``Game`` label alone names none: two leagues share team codes, and a matchup repeats
+    on a doubleheader's or a series' dates.
+    """
+    return (df["League"] == league) & (df["Game"] == game) & (df["Date"].astype(str) == str(date))
+
+
+def game_label(league: str, home: str, away: str, date) -> str:
+    """A game's name on the Games page's picker, which Tonight's card links to."""
+    return f"{league} · {home} vs {away} · {date}"
 
 
 def _top_row(df: pd.DataFrame, fitted: str, claim: str) -> pd.Series | None:
@@ -95,25 +104,26 @@ def _top_row(df: pd.DataFrame, fitted: str, claim: str) -> pd.Series | None:
     return None if df.empty else df.loc[df[key].idxmax()]
 
 
-def top_thesis(parlays: pd.DataFrame, *, game: str, date) -> str:
+def top_thesis(parlays: pd.DataFrame, *, league: str, game: str, date) -> str:
     """The headline of the highest-EV parlay for one game (``""`` when none).
 
     ``parlays`` is ``current_parlays``; the top per-leg-set thesis is the ``Thesis`` of the
-    max-``EV`` row in ``(Game, Date)``, or of the max-``Model EV`` row when none has an
-    ``EV``.
+    game's max-``EV`` row, or of its max-``Model EV`` row when none has an ``EV``.
     """
     if parlays.empty or "Thesis" not in parlays.columns or "Model EV" not in parlays.columns:
         return ""
-    top = _top_row(parlays.loc[game_date_mask(parlays, game, date)], "EV", "Model EV")
+    top = _top_row(parlays.loc[game_mask(parlays, league, game, date)], "EV", "Model EV")
     if top is None:
         return ""
     return str(top["Thesis"]) if pd.notna(top["Thesis"]) else ""
 
 
-def _story_rows(stories: pd.DataFrame, game: str, date, platform: str | None) -> pd.DataFrame:
+def _story_rows(
+    stories: pd.DataFrame, league: str, game: str, date, platform: str | None
+) -> pd.DataFrame:
     if stories.empty:
         return stories
-    mask = game_date_mask(stories, game, date)
+    mask = game_mask(stories, league, game, date)
     if platform is not None:
         mask &= stories["platform"] == platform
     return stories.loc[mask]
@@ -123,24 +133,25 @@ def game_headline(
     stories: pd.DataFrame,
     parlays: pd.DataFrame,
     *,
+    league: str,
     game: str,
     date,
     platform: str | None = None,
 ) -> str:
-    """Story-engine headline for one ``(Game, Date)``, optionally scoped to ``platform``.
+    """Story-engine headline for one game, optionally scoped to ``platform``.
 
-    Prefers the slate's ``lead`` story for that key, falling back to every matching row
+    Prefers the slate's ``lead`` story for that game, falling back to every matching row
     when none is marked lead, and returns that subset's highest-``ev`` ``headline`` (the
     highest ``model_ev`` when none has an ``ev``). Falls back to ``top_thesis(parlays)``
     when ``stories`` has no usable row, and ``""`` when both are empty.
     """
-    rows = _story_rows(stories, game, date, platform)
+    rows = _story_rows(stories, league, game, date, platform)
     if not rows.empty and {"headline", "model_ev"} <= set(rows.columns):
         lead = rows.loc[rows["lead"]]
         top = _top_row(lead if not lead.empty else rows, "ev", "model_ev")
         if top is not None and pd.notna(top["headline"]) and str(top["headline"]):
             return str(top["headline"])
-    return top_thesis(parlays, game=game, date=date)
+    return top_thesis(parlays, league=league, game=game, date=date)
 
 
 def home_away(group: pd.DataFrame) -> tuple[str, str]:
@@ -162,7 +173,7 @@ def home_away(group: pd.DataFrame) -> tuple[str, str]:
     return (teams[0], teams[1]) if len(teams) == 2 else (teams[0] if teams else "", "")
 
 
-def context_strip(ctx_df: pd.DataFrame, *, game: str, date) -> dict | None:
+def context_strip(ctx_df: pd.DataFrame, *, league: str, game: str, date) -> dict | None:
     """Total / derived spread / favorite / shape / league baseline total for one game.
 
     ``None`` if the game is absent. ``ctx_df`` is ``current_game_context`` (keyed
@@ -172,7 +183,7 @@ def context_strip(ctx_df: pd.DataFrame, *, game: str, date) -> dict | None:
     """
     if ctx_df.empty:
         return None
-    sub = ctx_df.loc[game_date_mask(ctx_df, game, date)]
+    sub = ctx_df.loc[game_mask(ctx_df, league, game, date)]
     if sub.empty:
         return None
     row = sub.iloc[0]

@@ -22,7 +22,8 @@ import pandas as pd
 import streamlit as st
 
 from sportstradamus.dashboard.components.constellation_wider import WIDER_GAMES
-from sportstradamus.leg_schema import leg_label
+from sportstradamus.dashboard.narrative import game_mask
+from sportstradamus.leg_schema import GameKey, leg_label
 from sportstradamus.prediction.team_legs import corr_key
 
 # Top legs offered per other game — enough to grab a small second cluster, few enough
@@ -33,14 +34,14 @@ _PER_GAME_CAP = 6
 def satellite_groups(
     offers: pd.DataFrame,
     *,
-    focus_game: str,
+    focus: GameKey,
     platform: str,
     exclude_keys: set[str],
 ) -> list[tuple[str, list[dict]]]:
     """Other games' priced legs to offer, grouped by game, games ranked by their best EV.
 
     Filters ``offers`` to the legs the fit priced on ``platform`` in games other than
-    ``focus_game``, drops anything already in the slip (``exclude_keys`` of
+    ``focus``, drops anything already in the slip (``exclude_keys`` of
     ``corr_key``), keeps each game's top ``_PER_GAME_CAP`` legs by ``EV``, and orders the
     games by their single highest-EV leg so the best options lead. A leg's alt lines
     share one ``corr_key`` and the sky draws one star per key, so each leg is offered
@@ -49,11 +50,14 @@ def satellite_groups(
     """
     if offers.empty:
         return []
+    league, date, game = focus
     pool = offers[
-        (offers["Platform"] == platform) & (offers["Game"] != focus_game) & offers["EV"].notna()
+        (offers["Platform"] == platform)
+        & ~game_mask(offers, league, game, date)
+        & offers["EV"].notna()
     ]
     groups: list[tuple[str, list[dict]]] = []
-    for game, block in pool.groupby("Game", sort=False):
+    for (_, game), block in pool.groupby(["League", "Game"], sort=False):
         best: dict[str, dict] = {}
         for row in block.sort_values("EV", ascending=False).to_dict("records"):
             best.setdefault(corr_key(row), row)

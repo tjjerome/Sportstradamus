@@ -25,7 +25,7 @@ from sportstradamus.dashboard.legs import find_offer_idx, fixture_offers, leg_ce
 from sportstradamus.dashboard.slip_engine import SlipScore
 from sportstradamus.helpers import archive_market
 from sportstradamus.helpers.io import upsert_user_slip
-from sportstradamus.leg_schema import build_leg
+from sportstradamus.leg_schema import build_leg, game_key
 
 _LEGS = "slip_legs"
 _PLATFORM = "slip_platform"
@@ -192,7 +192,7 @@ def lock_in(score: SlipScore, headline: str, shrinkage: float) -> None:
     not price) is stored beside ``model_ev`` (the model's claim).
     """
     legs = st.session_state[_LEGS]
-    games = {leg["game"] for leg in legs}
+    games = set(map(game_key, legs))
     leagues = {leg["league"] for leg in legs}
     row = {
         "slip_id": st.session_state[_EDIT_ID] or str(uuid.uuid4()),
@@ -200,7 +200,7 @@ def lock_in(score: SlipScore, headline: str, shrinkage: float) -> None:
         "builder_type": st.session_state[_BUILDER],
         "platform": st.session_state[_PLATFORM],
         "League": leagues.pop() if len(leagues) == 1 else "MULTI",
-        "Game": games.pop() if len(games) == 1 else "MULTI",
+        "Game": legs[0]["game"] if len(games) == 1 else "MULTI",
         "legs": legs,
         "bet_size": int(score.bet_size),
         "play_type": score.play_type,

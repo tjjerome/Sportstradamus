@@ -513,7 +513,10 @@ def test_caps_per_game_and_ranks_games_by_best_ev():
     ]
     rows.append(_offer("Top", "PTS", "Over", 40.5, "DEN/LAL", "DEN", "Underdog", 0.95))
     groups = satellite_groups(
-        pd.DataFrame(rows), focus_game="NYK/SAS", platform="Underdog", exclude_keys=set()
+        pd.DataFrame(rows),
+        focus=("NBA", "2026-06-14", "NYK/SAS"),
+        platform="Underdog",
+        exclude_keys=set(),
     )
     assert groups[0][0] == "DEN/LAL"  # the highest-EV leg leads
     bos = dict(groups)["BOS/MIA"]
@@ -533,7 +536,9 @@ def test_a_legs_alt_lines_count_once_at_their_best_ev():
     ]
     # Worst alt line first, so keeping a key's first row instead of its best one fails.
     offers = pd.DataFrame([*reversed(alts), *others])
-    groups = satellite_groups(offers, focus_game="NYK/SAS", platform="Underdog", exclude_keys=set())
+    groups = satellite_groups(
+        offers, focus=("NBA", "2026-06-14", "NYK/SAS"), platform="Underdog", exclude_keys=set()
+    )
     rows = dict(groups)["BOS/MIA"]
     assert [r["Player"] for r in rows] == ["Alt", *(f"P{i}" for i in range(_PER_GAME_CAP - 1))]
     assert rows[0]["Line"] == 20.5

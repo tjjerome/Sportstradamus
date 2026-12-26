@@ -53,11 +53,13 @@ from sportstradamus.dashboard.narrative import (
     SHAPE_DISPLAY,
     SHAPE_HELP,
     context_strip,
-    game_date_mask,
     game_headline,
+    game_label,
+    game_mask,
     home_away,
 )
 from sportstradamus.dashboard.theme import GOLD, GRAY, SEQUENTIAL_COLORS, team_name
+from sportstradamus.leg_schema import GameKey, game_key
 
 # Hero shape glyph — matches the mockup's 74px .glyphwrap.
 _HERO_GLYPH_SIZE = 74
@@ -76,11 +78,12 @@ _HERO_BG = ambient_css("ambient_games_hero", _HERO_BG_FALLBACK)
 def _candidate_games(
     offers: pd.DataFrame, platform: str, forecasts: pd.DataFrame
 ) -> dict[str, dict]:
-    """Deduped ``{label: {game, date}}`` for games with a priced main-line leg on ``platform``.
+    """Deduped ``{label: {league, game, date}}`` for games with a priced main-line leg on
+    ``platform``.
 
-    One entry per ``(Game, Date)`` — the canonical key collapses a matchup's two
-    per-team orderings — labelled ``"{home} vs {away} · {date}"`` (home first via
-    :func:`home_away`), matching tonight.py's View-game handoff format. Alternate rungs
+    One entry per league, ``Game`` and date — the canonical key collapses a matchup's two
+    per-team orderings — labelled by :func:`narrative.game_label` (home first via
+    :func:`home_away`), as tonight.py's View-game handoff is. Alternate rungs
     don't count: a game posted only as alternates has no star on its base map.
     """
     pool = offers.loc[
@@ -89,14 +92,17 @@ def _candidate_games(
         & (offers["EV"].notna() | offers["Game Market"].notna())
     ]
     out: dict[str, dict] = {}
-    for _, group in pool.groupby(["Game", "Date"], sort=True):
+    for (league, game, date), group in pool.groupby(["League", "Game", "Date"], sort=True):
         home, away = home_away(group)
-        date = str(group["Date"].iloc[0])
-        out[f"{home} vs {away} · {date}"] = {"game": str(group["Game"].iloc[0]), "date": date}
+        out[game_label(league, home, away, date)] = {
+            "league": league,
+            "game": game,
+            "date": str(date)[:10],
+        }
     for row in forecasts.itertuples(index=False):
         date = str(row.Date)[:10]
-        label = f"{row.Home} vs {row.Away} · {date}"
-        out.setdefault(label, {"game": row.Game, "date": date})
+        label = game_label(row.League, row.Home, row.Away, date)
+        out.setdefault(label, {"league": row.League, "game": row.Game, "date": date})
     return out
 
 
@@ -145,7 +151,9 @@ def _render_hero(
         spread_text = f"{fav} -{spread:.1f}"
     else:
         spread_text = "Even"
-    headline = game_headline(stories, parlays, game=game, date=date, platform=platform)
+    headline = game_headline(
+        stories, parlays, league=league, game=game, date=date, platform=platform
+    )
     shape = str(strip["shape"])
     glyph = game_shape_glyph(shape, size=_HERO_GLYPH_SIZE)
     shape_title = html.escape(f"{SHAPE_DISPLAY.get(shape, SHAPE_DISPLAY['even'])}: {SHAPE_HELP}")
@@ -194,14 +202,16 @@ _OBJECTIVES = {"builder": "Bankroll Builder", "moon": "Shoot the Moon"}
 
 
 def _render_story(
-    stories: pd.DataFrame, platform: str, game: str, date: str, offers: pd.DataFrame
+    stories: pd.DataFrame, platform: str, focus: GameKey, offers: pd.DataFrame
 ) -> None:
     """Explore game scripts, and load a script's preset into the constellation on request."""
     # The stories snapshot lags offers (absent until the first prophecize writes it);
     # game_headline guards the hero the same way.
     if stories.empty:
         return
-    sub = stories.loc[game_date_mask(stories, game, date) & (stories["platform"] == platform)]
+    league, date, game = focus
+    in_game = game_mask(stories, league, game, date)
+    sub = stories.loc[in_game & (stories["platform"] == platform)]
     if sub.empty:
         return
     story_ids = sorted(
@@ -265,31 +275,31 @@ def _platform_selector(offers: pd.DataFrame) -> str:
 def _select_slip_label(games: dict[str, dict], leg: dict) -> None:
     """Point the game selectbox at the active slip's game when it's a listed candidate."""
     for label, info in games.items():
-        if info["game"] == leg["game"] and info["date"] == leg["date"]:
+        if (info["league"], info["date"], info["game"]) == game_key(leg):
             st.session_state["game_select"] = label
             return
 
 
-def _game_select(games: dict[str, dict], legs: list[dict]) -> tuple[str, str]:
-    """The game selectbox; returns the focus ``(game, date)``.
+def _game_select(games: dict[str, dict], legs: list[dict]) -> GameKey | None:
+    """The game selectbox; returns the focus game, ``None`` with nothing to pick.
 
     Stays visible whether or not a slip is seeded. A live slip pins the focus (and the
     selectbox, when listed) to its own game so the map keeps matching the slip; clearing
     the slip frees the picker. Otherwise the Tonight "View game" handoff wins.
     """
-    slip_game = legs[0]["game"] if legs else ""
+    slip_game = game_key(legs[0]) if legs else None
     if not games:
         if not slip_game:
             empty_mark("No priced games")
-        return slip_game, (str(legs[0]["date"]) if legs else "")
+        return slip_game
     if slip_game:
         _select_slip_label(games, legs[0])
     else:
         _apply_game_preselect(list(games))
     choice = st.selectbox("Game", list(games), key="game_select", label_visibility="collapsed")
     if slip_game:
-        return slip_game, str(legs[0]["date"])
-    return games[choice]["game"], games[choice]["date"]
+        return slip_game
+    return games[choice]["league"], games[choice]["date"], games[choice]["game"]
 
 
 # Constellation lenses (P8 Task C6): a multi-select segmented control — tight, and gold
@@ -318,7 +328,9 @@ def _render_lens_toggles() -> None:
         st.session_state[state_key] = state_key in (selected or [])
 
 
-def _render_tuning_cockpit(shapes: dict[str, GameShape], focus_game: str) -> None:
+def _render_tuning_cockpit(
+    shapes: dict[tuple[str, str], GameShape], focus: tuple[str, str]
+) -> None:
     """Every reading behind tonight's dealing, so thresholds get set against numbers.
 
     The classifier's six metrics are what ``constellation_shapes.json``'s ``tuning``
@@ -330,7 +342,7 @@ def _render_tuning_cockpit(shapes: dict[str, GameShape], focus_game: str) -> Non
         table = pd.DataFrame(
             [
                 {
-                    "Game": ("▸ " if game == focus_game else "") + game,
+                    "Game": ("▸ " if game == focus else "") + f"{game[0]} {game[1]}",
                     "Class": shape.topology,
                     "Shape": shape.label or "— spring layout —",
                     "Stars": shape.n_supernodes,
@@ -361,10 +373,11 @@ parlays = load_current_parlays()
 # width) stays visible whether or not a slip is seeded; a live slip pins it to that slip's
 # game (see _game_select).
 legs = st.session_state[_LEGS]
-shapes: dict[str, GameShape] = {}
+shapes: dict[tuple[str, str], GameShape] = {}
+dealt: GameShape | None = None
+focus: GameKey | None = None
 if offers.empty and forecasts.empty:
     empty_mark("No offers yet")
-    focus_game = ""
 else:
     st.session_state[_BUILDER] = "constellation"
     pcol, gcol = st.columns([1, 2])
@@ -375,22 +388,21 @@ else:
     if not offers.empty:
         offers = price_board(offers)
     with gcol:
-        focus_game, focus_date = _game_select(games, legs)
-    if focus_game:
-        group = offers.loc[game_date_mask(offers, focus_game, focus_date)]
+        focus = _game_select(games, legs)
+    if focus:
+        league, focus_date, focus_game = focus
+        group = offers.loc[game_mask(offers, league, focus_game, focus_date)]
         if not group.empty:
-            league = str(group["League"].iloc[0])
             home, away = home_away(group)
         else:
-            matching = forecasts.loc[game_date_mask(forecasts, focus_game, focus_date)]
-            league, home, away = (
-                matching[["League", "Home", "Away"]].iloc[0] if not matching.empty else ("", "", "")
-            )
+            matching = forecasts.loc[game_mask(forecasts, league, focus_game, focus_date)]
+            home, away = matching[["Home", "Away"]].iloc[0] if not matching.empty else ("", "")
         # Dealt from the whole night — every league, every platform — so a game's shape
         # can't change under the user when they switch Underdog <-> Sleeper or narrow
         # the sport filter, and two games showing at once can't wear the same shape.
         shapes = load_slate_shapes(focus_date)
-        strip = context_strip(game_context, game=focus_game, date=focus_date)
+        dealt = shapes.get((league, focus_game))
+        strip = context_strip(game_context, league=league, game=focus_game, date=focus_date)
         _render_hero(strip, parlays, stories, platform, league, focus_game, focus_date, home, away)
         render_game_lines(
             offers,
@@ -402,13 +414,13 @@ else:
             date=focus_date,
             forecasts=forecasts,
         )
-        _render_story(stories, platform, focus_game, focus_date, offers)
+        _render_story(stories, platform, focus, offers)
 
 st.divider()
-if focus_game and group.empty:
+if focus and group.empty:
     empty_mark("No offers yet")
     st.stop()
-if focus_game:
+if focus:
     # The constellation and its wider lens must stay on the selected slate.
     offers = offers[offers["Date"].astype(str).eq(focus_date)]
     with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
@@ -422,11 +434,11 @@ render_constellation_builder(
     offers,
     pair_rho,
     mods,
-    focus_game=focus_game,
-    shape=shapes[focus_game].template if focus_game in shapes else None,
+    focus=focus,
+    shape=dealt.template if dealt else None,
 )
 if shapes:
-    _render_tuning_cockpit(shapes, focus_game)
+    _render_tuning_cockpit(shapes, (league, focus_game))
     if credit := constellation_credit():
         st.caption(credit)
 
