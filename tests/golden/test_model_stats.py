@@ -326,6 +326,20 @@ def test_merge_stats_takes_columns_the_training_box_added(boxes, tmp_path):
     assert proof_passed
 
 
+def test_merge_stats_refuses_an_added_column_that_cannot_hold_a_missing_value(boxes, tmp_path):
+    """A plain bool cast over the other leagues' blank rows would read True on every one."""
+    here, prod = boxes
+    for added in ([True, False, True], [3, 1, 2]):
+        _HERE_STATS.assign(new_gate=added).to_parquet(
+            here / "training" / "model_stats.parquet", index=False
+        )
+
+        assert not merge._merge_stats(
+            "NFL", here / "training" / "model_stats.parquet", prod / "model_stats.parquet", tmp_path
+        )
+        assert not (tmp_path / "model_stats.parquet").exists()
+
+
 def test_merge_stats_refuses_a_shared_column_typed_differently(boxes, tmp_path):
     here, prod = boxes
     _HERE_STATS.assign(ship=[1, 0, 1]).to_parquet(

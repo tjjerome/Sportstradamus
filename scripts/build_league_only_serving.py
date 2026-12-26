@@ -5,7 +5,8 @@ every league, so sending them whole carries every league's values. This takes pr
 copies (fetched read-only into ``--prod-dir``) and replaces only one league's entries with the
 training box's. A ``model_stats`` column only the training box holds (a retrain's new report
 column) is carried, empty on the other leagues' rows until their own send; a column only
-production holds, or a shared column the two boxes type differently, stops the merge.
+production holds, a shared column the two boxes type differently, or an added column typed as a
+plain bool or integer (which has no empty value) stops the merge.
 
 Pandas and json only; opens no archive. Writes into ``--out-dir`` and prints the proof: per
 league, how many entries differ from production's copy (only the named league may), and that
@@ -69,6 +70,19 @@ def _merge_stats(league_key: str, here_path: Path, prod_path: Path, out_dir: Pat
         )
         return False
     added = list(here.columns.difference(prod.columns, sort=False))
+    # A numpy bool cast over a blank column reads True on every row, and an integer cast raises.
+    rigid = [
+        column
+        for column in added
+        if here[column].dtype.kind in "biu"
+        and not pd.api.types.is_extension_array_dtype(here[column].dtype)
+    ]
+    if rigid:
+        print(
+            f"model_stats: the training box adds {rigid} as plain bool or integer, which cannot"
+            " hold a missing value on the other leagues' rows; not merged"
+        )
+        return False
     if added:
         print(f"model_stats: the training box adds {added}; other leagues read NaN there")
     prod = prod.reindex(columns=here.columns).astype(here.dtypes.to_dict())
