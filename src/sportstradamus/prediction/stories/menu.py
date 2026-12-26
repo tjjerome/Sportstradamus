@@ -27,8 +27,8 @@ import pandas as pd
 
 from sportstradamus.prediction import team_legs
 from sportstradamus.prediction.parlay import GameScoringContext, leg_market_map
+from sportstradamus.prediction.stories.compose import thesis_variants
 from sportstradamus.prediction.stories.context import CtxKey, GameCtx, ctxs_from_frame
-from sportstradamus.prediction.stories.engine import thesis_variants
 from sportstradamus.prediction.stories.families import find_families
 from sportstradamus.prediction.stories.lead import assign_leads, story_lead
 from sportstradamus.prediction.stories.legs import (
@@ -90,8 +90,7 @@ def build_game_stories(
     ``story_ctxs`` is the ``story_sink`` filled by ``find_correlation`` (one per
     game per platform); ``offers`` carries ``Star`` (``lead.attach_prominence``);
     ``context``/``corr`` are the already-built ``current_game_context`` frame and
-    ``current_game_corr`` slices, reused to headline each story via the P2
-    thesis engine. Headlines dedupe across each (platform, date) slate, and
+    ``current_game_corr`` slices, read for each game's shape. Headlines dedupe across each (platform, date) slate, and
     ``assign_leads`` breaks its star ties by tip: the first non-empty
     ``Commence`` on any context of the game, since Sleeper rows carry none.
     ``sims`` is each simulated game's scripts by league, date and ``Game``
@@ -132,7 +131,7 @@ def _stories_for_game(
         shared = sorted(set(builder["bet_id"]) & set(moon["bet_id"]))
         side, lead = story_lead(shared, sctx.bet_df, stars, ctx.shape if ctx else "even")
         read = _read(scripts, sctx, shared)
-        headline, dek = _story_prose(shared, sctx, index, ctxs, stat_by_label, seen, lead, read)
+        headline, dek = _story_prose(shared, sctx, index, stat_by_label, seen, lead, read)
         story = {
             **_shown(read),
             "story_id": f"{sctx.game}#{rank}",
@@ -195,7 +194,6 @@ def _story_prose(
     shared: Sequence[int],
     sctx: GameScoringContext,
     index: Mapping[tuple, Mapping],
-    ctxs: Mapping[CtxKey, GameCtx],
     stat_by_label: dict,
     seen: set[str],
     lead_player: str,
@@ -205,7 +203,7 @@ def _story_prose(
 
     The headline renders from the legs the two presets share, the family's core
     among them, so a player it names is on whichever preset loads. A led story's
-    headline and dek are routed to ``lead_player`` (``""`` for an unled one).
+    headline and dek open on ``lead_player`` (``""`` for an unled one).
     ``index`` is the board's ``offer_index``, for the legs and the dek; ``seen``
     dedupes headlines across the (platform, date) slate; ``read`` is the shared
     legs' script read, for the dek.
@@ -214,9 +212,7 @@ def _story_prose(
     parsed = [
         lower_leg(leg, stat_by_label, sctx.league) for leg in legs if not team_legs.is_line(leg)
     ]
-    variants, vi, _subject = thesis_variants(
-        enrich_legs(parsed, index), ctxs, lead=lead_player or None
-    )
+    variants, vi = thesis_variants(enrich_legs(parsed, index), lead=lead_player or None)
     dek = story_dek(shared, sctx, index, stat_by_label, lead_player, read)
     headline = next_unique_variant(variants, vi, seen) if variants else ""
     if headline:

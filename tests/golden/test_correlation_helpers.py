@@ -331,7 +331,7 @@ def test_find_correlation_mlb_position_stays_a_string_column() -> None:
 
     ``persist`` writes the offers frame to parquet, and pyarrow refuses a column
     mixing lists with strings, so a single combo leg would take prophecize down.
-    Combo legs get ``""`` — what ``stories/context._pos_edges`` already expects —
+    Combo legs get ``""``, the blank every reader of ``Position`` already skips,
     while ``Player position`` keeps the list ``_build_cmarket`` splits on.
     """
     stat_data = _FakeMLBStats(

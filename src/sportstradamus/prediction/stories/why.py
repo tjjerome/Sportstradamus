@@ -17,7 +17,6 @@ to a word cap by dropping whole clauses, least telling first (``_fit``).
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping, Sequence
 from itertools import combinations
 from typing import TYPE_CHECKING, NamedTuple
@@ -26,8 +25,8 @@ import pandas as pd
 
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction import team_legs
-from sportstradamus.prediction.stories.bank import why_bank
-from sportstradamus.prediction.stories.engine import team_nickname
+from sportstradamus.prediction.stories.bank import seeded_index, team_nickname, why_bank
+from sportstradamus.prediction.stories.compose import stat_noun
 from sportstradamus.prediction.stories.legs import lower_leg, offer_key
 from sportstradamus.prediction.stories.lineup import batting_slot
 
@@ -106,7 +105,8 @@ def attach_offer_why(offers: pd.DataFrame) -> pd.DataFrame:
     fewer clauses; a row with no usable columns gets ``""``. Built only from columns
     already on the frame (``Avg 5``, ``Avg H2H``, ``Line``, ``DVPOA``, ``Fit Prob`` /
     ``Market Prob`` / ``EV`` / ``Market EV``, ``Sim Prob``, ``Script`` /
-    ``Script Team``, ``Bet``, ``Position`` / ``Bats`` / ``Opp Hand`` / ``Lineup``) and
+    ``Script Team``, ``Bet``, ``Position`` / ``Bats`` / ``Opp Hand`` / ``Lineup``, with
+    ``League``, ``Stat`` and ``Opponent`` for the names a clause says) and
     never longer than ``_WHY_MAX_WORDS``. The frame is mutated in place and returned.
     """
     if offers.empty:
@@ -144,7 +144,7 @@ def _text(row: Mapping, col: str) -> str:
 
 def _pick(variants: Sequence[str], seed: str) -> str:
     """The md5-rotated variant for a stable seed — deterministic, never random."""
-    return variants[int(hashlib.md5(seed.encode()).hexdigest(), 16) % len(variants)]
+    return variants[seeded_index(seed, len(variants))]
 
 
 def _row_key(row: Mapping) -> str:
@@ -192,18 +192,25 @@ def _form_clause(row: pd.Series) -> _Clause | None:
     text = _why_variant(row, "form", _form_branch(avg5, row.get("Bet"))).format(
         pronoun=_pronoun(row)
     )
-    h2h = _num(row, "Avg H2H")
-    if h2h is None or abs(h2h) < _FORM_AT_LINE:
+    h2h, opponent = _num(row, "Avg H2H"), _opponent(row)
+    if h2h is None or abs(h2h) < _FORM_AT_LINE or not opponent:
         return _Clause(_FORM, text)
-    return _Clause(_FORM, text, _why_variant(row, "form_h2h", "above" if h2h > 0 else "below"))
+    tail = _why_variant(row, "form_h2h", "above" if h2h > 0 else "below")
+    return _Clause(_FORM, text, tail.format(opp=opponent))
+
+
+def _opponent(row: Mapping) -> str:
+    """The opposing team's nickname, ``""`` where the row names none."""
+    return team_nickname(_text(row, "League"), _text(row, "Opponent"))
 
 
 def _matchup_clause(row: pd.Series) -> _Clause | None:
-    """What the defense does with the stat, true on either side: the edge clause names the bet."""
-    dvpoa = _num(row, "DVPOA")
-    if dvpoa is None or abs(dvpoa) < _DVPOA_NOTE_FLOOR:
+    """What the opponent does with the stat, true on either side: the edge clause names the bet."""
+    dvpoa, opponent = _num(row, "DVPOA"), _opponent(row)
+    if dvpoa is None or abs(dvpoa) < _DVPOA_NOTE_FLOOR or not opponent:
         return None
-    return _Clause(_MATCHUP, _why_variant(row, "matchup", "gives" if dvpoa > 0 else "takes"))
+    text = _why_variant(row, "matchup", "gives" if dvpoa > 0 else "takes")
+    return _Clause(_MATCHUP, text.format(opp=opponent, noun=stat_noun(row["League"], row["Stat"])))
 
 
 def _lineup_clause(row: pd.Series) -> _Clause | None:
@@ -347,20 +354,21 @@ def _anchor_clauses(player: str, match: Mapping, seed_tail: str) -> list[_Clause
     """
     bank = why_bank()["dek"]
     bet = match.get("Bet")
+    noun = stat_noun(match["League"], match["Stat"])
     clauses = []
     avg5 = _num(match, "Avg 5")
     if avg5 is not None and _num(match, "Line") is not None:
         branch = _form_branch(avg5, bet)
         if not branch.endswith("_against"):
             text = _pick(bank["form"][branch], f"dek.form|{seed_tail}")
-            clauses.append(_Clause(_FORM, text.format(p=player)))
-    dvpoa = _num(match, "DVPOA")
-    if dvpoa is not None and abs(dvpoa) >= _DVPOA_NOTE_FLOOR:
+            clauses.append(_Clause(_FORM, text.format(p=player, noun=noun)))
+    dvpoa, opponent = _num(match, "DVPOA"), _opponent(match)
+    if dvpoa is not None and abs(dvpoa) >= _DVPOA_NOTE_FLOOR and opponent:
         gives = dvpoa > 0
         if gives == (bet == "Over"):
             branch = "gives" if gives else "takes"
             text = _pick(bank["matchup"][branch], f"dek.matchup|{seed_tail}")
-            clauses.append(_Clause(_MATCHUP, text.format(p=player)))
+            clauses.append(_Clause(_MATCHUP, text.format(p=player, opp=opponent, noun=noun)))
     lineup_clause = _dek_lineup_clause(player, match, seed_tail)
     if lineup_clause:
         clauses.append(_Clause(_LINEUP, lineup_clause))

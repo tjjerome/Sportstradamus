@@ -1,257 +1,972 @@
 {
-  "shared": {
-    "scoring": {
-      "noun": "the points",
-      "thrive": "keep coming",
-      "fade": "dry up",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "boards": {
-      "noun": "the rebounds",
-      "thrive": "pile up",
-      "fade": "stay down",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "playmaking": {
-      "noun": "the assists",
-      "thrive": "keep coming",
-      "fade": "dry up",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "stops": {
-      "noun": "the stops",
-      "thrive": "pile up",
-      "fade": "thin out",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "k's": {
-      "noun": "the strikeouts",
-      "thrive": "climb",
-      "fade": "stay quiet",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "production": {
-      "noun": "the numbers",
-      "thrive": "climb",
-      "fade": "settle",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "mistakes": {
-      "noun": "the mistakes",
-      "thrive": "stay down",
-      "fade": "pile up",
-      "owned_thrive": "{who} keeps the {what} down",
-      "owned_fade": "{who} lets the {what} pile up"
+  "NBA": {
+    "over": [
+      "pile(s) up {noun}",
+      "rack(s) up {noun}",
+      "stack(s) up {noun}"
+    ],
+    "under": [
+      "fall(s) short on {noun}",
+      "struggle(s) for {noun}",
+      "stay(s) quiet on {noun}"
+    ],
+    "markets": {
+      "AST": {
+        "noun": "assists",
+        "low": {
+          "over": [
+            "hand(s) out an assist"
+          ],
+          "under": [
+            "go(es) without an assist",
+            "come(s) away without an assist"
+          ]
+        }
+      },
+      "BLK": {
+        "noun": "blocks",
+        "low": {
+          "over": [
+            "block(s) a shot"
+          ],
+          "under": [
+            "go(es) without a block",
+            "come(s) away without a block"
+          ]
+        }
+      },
+      "BLST": {
+        "noun": "blocks and steals",
+        "low": {
+          "over": [
+            "get(s) a block or a steal"
+          ],
+          "under": [
+            "go(es) without a block or a steal"
+          ]
+        }
+      },
+      "DREB": {
+        "noun": "defensive rebounds"
+      },
+      "FG3A": {
+        "noun": "three-point attempts"
+      },
+      "FG3M": {
+        "noun": "threes",
+        "over": [
+          "knock(s) down threes",
+          "pile(s) up threes",
+          "get(s) hot from three"
+        ],
+        "under": [
+          "fall(s) short on threes",
+          "go(es) cold from three",
+          "stay(s) quiet from three"
+        ],
+        "low": {
+          "over": [
+            "hit(s) a three"
+          ],
+          "under": [
+            "go(es) without a three",
+            "come(s) away without a three"
+          ]
+        }
+      },
+      "FGA": {
+        "noun": "shot attempts"
+      },
+      "FGM": {
+        "noun": "made baskets"
+      },
+      "FTM": {
+        "noun": "made free throws"
+      },
+      "MIN": {
+        "noun": "minutes",
+        "over": [
+          "play(s) heavy minutes",
+          "log(s) heavy minutes"
+        ],
+        "under": [
+          "see(s) light minutes",
+          "play(s) light minutes"
+        ]
+      },
+      "OREB": {
+        "noun": "offensive rebounds",
+        "low": {
+          "over": [
+            "grab(s) an offensive rebound"
+          ],
+          "under": [
+            "go(es) without an offensive rebound",
+            "come(s) away without an offensive rebound"
+          ]
+        }
+      },
+      "PA": {
+        "noun": "points and assists"
+      },
+      "PF": {
+        "noun": "fouls",
+        "over": [
+          "pile(s) up fouls",
+          "land(s) in foul trouble"
+        ],
+        "under": [
+          "stay(s) out of foul trouble",
+          "keep(s) the fouls down"
+        ]
+      },
+      "PR": {
+        "noun": "points and rebounds"
+      },
+      "PRA": {
+        "noun": "points, rebounds and assists"
+      },
+      "PTS": {
+        "noun": "points"
+      },
+      "RA": {
+        "noun": "rebounds and assists"
+      },
+      "REB": {
+        "noun": "rebounds"
+      },
+      "STL": {
+        "noun": "steals",
+        "low": {
+          "over": [
+            "come(s) up with a steal"
+          ],
+          "under": [
+            "go(es) without a steal",
+            "come(s) away without a steal"
+          ]
+        }
+      },
+      "TOV": {
+        "noun": "turnovers",
+        "over": [
+          "pile(s) up turnovers",
+          "give(s) the ball away"
+        ],
+        "under": [
+          "take(s) care of the ball",
+          "keep(s) the turnovers down"
+        ],
+        "low": {
+          "over": [
+            "commit(s) a turnover"
+          ],
+          "under": [
+            "go(es) without a turnover",
+            "come(s) away without a turnover"
+          ]
+        }
+      },
+      "fantasy points prizepicks": {
+        "noun": "fantasy points"
+      }
     }
   },
-  "basketball": {
-    "scoring": {
-      "noun": "the points",
-      "thrive": "keep coming",
-      "fade": "dry up",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "boards": {
-      "noun": "the rebounds",
-      "thrive": "pile up",
-      "fade": "stay down",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "playmaking": {
-      "noun": "the assists",
-      "thrive": "keep coming",
-      "fade": "dry up",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "stops": {
-      "noun": "the stops",
-      "thrive": "pile up",
-      "fade": "thin out",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "k's": {
-      "noun": "the blocks",
-      "thrive": "keep coming",
-      "fade": "dry up",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "production": {
-      "noun": "the numbers",
-      "thrive": "climb",
-      "fade": "settle",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "mistakes": {
-      "noun": "the turnovers",
-      "thrive": "stay down",
-      "fade": "pile up",
-      "owned_thrive": "{who} keeps the {what} down",
-      "owned_fade": "{who} coughs up {what}"
+  "WNBA": {
+    "over": [
+      "pile(s) up {noun}",
+      "rack(s) up {noun}",
+      "stack(s) up {noun}"
+    ],
+    "under": [
+      "fall(s) short on {noun}",
+      "struggle(s) for {noun}",
+      "stay(s) quiet on {noun}"
+    ],
+    "markets": {
+      "AST": {
+        "noun": "assists",
+        "low": {
+          "over": [
+            "hand(s) out an assist"
+          ],
+          "under": [
+            "go(es) without an assist",
+            "come(s) away without an assist"
+          ]
+        }
+      },
+      "BLK": {
+        "noun": "blocks",
+        "low": {
+          "over": [
+            "block(s) a shot"
+          ],
+          "under": [
+            "go(es) without a block",
+            "come(s) away without a block"
+          ]
+        }
+      },
+      "BLST": {
+        "noun": "blocks and steals",
+        "low": {
+          "over": [
+            "get(s) a block or a steal"
+          ],
+          "under": [
+            "go(es) without a block or a steal"
+          ]
+        }
+      },
+      "DREB": {
+        "noun": "defensive rebounds"
+      },
+      "FG3M": {
+        "noun": "threes",
+        "over": [
+          "knock(s) down threes",
+          "pile(s) up threes",
+          "get(s) hot from three"
+        ],
+        "under": [
+          "fall(s) short on threes",
+          "go(es) cold from three",
+          "stay(s) quiet from three"
+        ],
+        "low": {
+          "over": [
+            "hit(s) a three"
+          ],
+          "under": [
+            "go(es) without a three",
+            "come(s) away without a three"
+          ]
+        }
+      },
+      "FGA": {
+        "noun": "shot attempts"
+      },
+      "FTM": {
+        "noun": "made free throws"
+      },
+      "MIN": {
+        "noun": "minutes",
+        "over": [
+          "play(s) heavy minutes",
+          "log(s) heavy minutes"
+        ],
+        "under": [
+          "see(s) light minutes",
+          "play(s) light minutes"
+        ]
+      },
+      "OREB": {
+        "noun": "offensive rebounds",
+        "low": {
+          "over": [
+            "grab(s) an offensive rebound"
+          ],
+          "under": [
+            "go(es) without an offensive rebound",
+            "come(s) away without an offensive rebound"
+          ]
+        }
+      },
+      "PA": {
+        "noun": "points and assists"
+      },
+      "PR": {
+        "noun": "points and rebounds"
+      },
+      "PRA": {
+        "noun": "points, rebounds and assists"
+      },
+      "PTS": {
+        "noun": "points"
+      },
+      "RA": {
+        "noun": "rebounds and assists"
+      },
+      "REB": {
+        "noun": "rebounds"
+      },
+      "STL": {
+        "noun": "steals",
+        "low": {
+          "over": [
+            "come(s) up with a steal"
+          ],
+          "under": [
+            "go(es) without a steal",
+            "come(s) away without a steal"
+          ]
+        }
+      },
+      "TOV": {
+        "noun": "turnovers",
+        "over": [
+          "pile(s) up turnovers",
+          "give(s) the ball away"
+        ],
+        "under": [
+          "take(s) care of the ball",
+          "keep(s) the turnovers down"
+        ],
+        "low": {
+          "over": [
+            "commit(s) a turnover"
+          ],
+          "under": [
+            "go(es) without a turnover",
+            "come(s) away without a turnover"
+          ]
+        }
+      },
+      "fantasy points prizepicks": {
+        "noun": "fantasy points"
+      }
     }
   },
-  "football": {
-    "scoring": {
-      "noun": "the yards",
-      "thrive": "keep coming",
-      "fade": "dry up",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "boards": {
-      "noun": "the contested catches",
-      "thrive": "keep coming",
-      "fade": "dry up",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "playmaking": {
-      "noun": "the completions",
-      "thrive": "keep coming",
-      "fade": "dry up",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "stops": {
-      "noun": "the tackles",
-      "thrive": "pile up",
-      "fade": "thin out",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "k's": {
-      "noun": "the three-and-outs",
-      "thrive": "keep coming",
-      "fade": "dry up",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "production": {
-      "noun": "the numbers",
-      "thrive": "hold up",
-      "fade": "flatten out",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "mistakes": {
-      "noun": "the negative plays",
-      "thrive": "stay down",
-      "fade": "pile up",
-      "owned_thrive": "{who} keeps the {what} down",
-      "owned_fade": "{who} lets the {what} pile up"
+  "NFL": {
+    "over": [
+      "pile(s) up {noun}",
+      "rack(s) up {noun}",
+      "stack(s) up {noun}"
+    ],
+    "under": [
+      "fall(s) short on {noun}",
+      "struggle(s) for {noun}",
+      "stay(s) quiet on {noun}"
+    ],
+    "markets": {
+      "attempts": {
+        "noun": "pass attempts"
+      },
+      "carries": {
+        "noun": "carries"
+      },
+      "completions": {
+        "noun": "completions"
+      },
+      "fantasy points prizepicks": {
+        "noun": "fantasy points"
+      },
+      "fantasy points underdog": {
+        "noun": "fantasy points"
+      },
+      "interceptions": {
+        "noun": "interceptions",
+        "over": [
+          "throw(s) interceptions",
+          "get(s) picked off"
+        ],
+        "under": [
+          "limit(s) the interceptions",
+          "take(s) care of the football"
+        ],
+        "low": {
+          "over": [
+            "throw(s) an interception",
+            "get(s) picked off"
+          ],
+          "under": [
+            "throw(s) no interceptions"
+          ]
+        }
+      },
+      "passing first downs": {
+        "noun": "passing first downs"
+      },
+      "passing tds": {
+        "noun": "touchdown passes",
+        "over": [
+          "throw(s) touchdown passes",
+          "pile(s) up touchdown passes"
+        ],
+        "low": {
+          "over": [
+            "throw(s) a touchdown pass"
+          ],
+          "under": [
+            "go(es) without a touchdown pass",
+            "come(s) away without a touchdown pass"
+          ]
+        }
+      },
+      "passing yards": {
+        "noun": "passing yards"
+      },
+      "qb tds": {
+        "noun": "passing and rushing touchdowns",
+        "low": {
+          "over": [
+            "account(s) for a touchdown"
+          ],
+          "under": [
+            "go(es) without a touchdown",
+            "come(s) away without a touchdown"
+          ]
+        }
+      },
+      "qb yards": {
+        "noun": "passing and rushing yards"
+      },
+      "receiving tds": {
+        "noun": "receiving touchdowns",
+        "low": {
+          "over": [
+            "catch(es) a touchdown"
+          ],
+          "under": [
+            "go(es) without a touchdown catch",
+            "come(s) away without a touchdown catch"
+          ]
+        }
+      },
+      "receiving yards": {
+        "noun": "receiving yards"
+      },
+      "receptions": {
+        "noun": "catches",
+        "low": {
+          "over": [
+            "make(s) a catch"
+          ],
+          "under": [
+            "go(es) without a catch",
+            "come(s) away without a catch"
+          ]
+        }
+      },
+      "rushing tds": {
+        "noun": "rushing touchdowns",
+        "low": {
+          "over": [
+            "run(s) one in"
+          ],
+          "under": [
+            "go(es) without a rushing touchdown",
+            "come(s) away without a rushing touchdown"
+          ]
+        }
+      },
+      "rushing yards": {
+        "noun": "rushing yards"
+      },
+      "sacks taken": {
+        "noun": "sacks",
+        "over": [
+          "take(s) sacks",
+          "go(es) down in the pocket"
+        ],
+        "under": [
+          "avoid(s) the sacks",
+          "stay(s) upright in the pocket"
+        ],
+        "low": {
+          "over": [
+            "take(s) a sack"
+          ],
+          "under": [
+            "avoid(s) every sack"
+          ]
+        }
+      },
+      "targets": {
+        "noun": "targets"
+      },
+      "tds": {
+        "noun": "touchdowns",
+        "low": {
+          "over": [
+            "find(s) the end zone",
+            "score(s) a touchdown"
+          ],
+          "under": [
+            "stay(s) out of the end zone",
+            "go(es) without a touchdown"
+          ]
+        }
+      },
+      "yards": {
+        "noun": "rushing and receiving yards"
+      },
+      "longest rush": {
+        "noun": "long runs",
+        "over": [
+          "break(s) a long run"
+        ],
+        "under": [
+          "go(es) without a long run"
+        ]
+      },
+      "longest completion": {
+        "noun": "long completions",
+        "over": [
+          "connect(s) on a long pass"
+        ],
+        "under": [
+          "go(es) without a long completion"
+        ]
+      },
+      "longest reception": {
+        "noun": "long catches",
+        "over": [
+          "haul(s) in a long catch"
+        ],
+        "under": [
+          "go(es) without a long catch"
+        ]
+      },
+      "first downs": {
+        "noun": "first downs"
+      },
+      "fumbles lost": {
+        "noun": "lost fumbles",
+        "over": [
+          "lose(s) a fumble",
+          "cough(s) up the football"
+        ],
+        "under": [
+          "hold(s) on to the football",
+          "go(es) without a lost fumble"
+        ]
+      },
+      "completion percentage": {
+        "noun": "completions per attempt",
+        "over": [
+          "complete(s) passes at a high rate"
+        ],
+        "under": [
+          "miss(es) on too many throws"
+        ]
+      }
     }
   },
-  "hockey": {
-    "scoring": {
-      "noun": "the goals",
-      "thrive": "keep coming",
-      "fade": "dry up",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "boards": {
-      "noun": "the rebounds",
-      "thrive": "keep coming",
-      "fade": "dry up",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "playmaking": {
-      "noun": "the assists",
-      "thrive": "keep coming",
-      "fade": "dry up",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "stops": {
-      "noun": "the blocks",
-      "thrive": "pile up",
-      "fade": "thin out",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "k's": {
-      "noun": "the saves",
-      "thrive": "keep coming",
-      "fade": "dry up",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "production": {
-      "noun": "the numbers",
-      "thrive": "climb",
-      "fade": "go quiet",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "mistakes": {
-      "noun": "the goals against",
-      "thrive": "stay down",
-      "fade": "pile up",
-      "owned_thrive": "{who} keeps the {what} down",
-      "owned_fade": "{who} lets the {what} climb"
+  "NHL": {
+    "over": [
+      "pile(s) up {noun}",
+      "rack(s) up {noun}",
+      "stack(s) up {noun}"
+    ],
+    "under": [
+      "fall(s) short on {noun}",
+      "struggle(s) for {noun}",
+      "stay(s) quiet on {noun}"
+    ],
+    "markets": {
+      "assists": {
+        "noun": "assists",
+        "low": {
+          "over": [
+            "pick(s) up an assist"
+          ],
+          "under": [
+            "go(es) without an assist",
+            "come(s) away without an assist"
+          ]
+        }
+      },
+      "blocked": {
+        "noun": "blocked shots",
+        "low": {
+          "over": [
+            "block(s) a shot"
+          ],
+          "under": [
+            "go(es) without a blocked shot",
+            "come(s) away without a blocked shot"
+          ]
+        }
+      },
+      "faceOffWins": {
+        "noun": "faceoff wins"
+      },
+      "fantasy points prizepicks": {
+        "noun": "fantasy points"
+      },
+      "goalie fantasy points underdog": {
+        "noun": "fantasy points"
+      },
+      "goals": {
+        "noun": "goals",
+        "low": {
+          "over": [
+            "find(s) the net",
+            "score(s) a goal"
+          ],
+          "under": [
+            "go(es) without a goal",
+            "come(s) away without a goal"
+          ]
+        }
+      },
+      "goalsAgainst": {
+        "noun": "goals against",
+        "over": [
+          "give(s) up goals",
+          "let(s) in goals"
+        ],
+        "under": [
+          "keep(s) the puck out",
+          "hold(s) the goals against down"
+        ]
+      },
+      "hits": {
+        "noun": "hits",
+        "low": {
+          "over": [
+            "land(s) a hit"
+          ],
+          "under": [
+            "go(es) without a hit",
+            "come(s) away without a hit"
+          ]
+        }
+      },
+      "points": {
+        "noun": "points",
+        "low": {
+          "over": [
+            "get(s) on the scoresheet"
+          ],
+          "under": [
+            "stay(s) off the scoresheet"
+          ]
+        }
+      },
+      "powerPlayPoints": {
+        "noun": "power-play points",
+        "low": {
+          "over": [
+            "get(s) a power-play point"
+          ],
+          "under": [
+            "go(es) without a power-play point",
+            "come(s) away without a power-play point"
+          ]
+        }
+      },
+      "saves": {
+        "noun": "saves"
+      },
+      "shots": {
+        "noun": "shots on goal",
+        "low": {
+          "over": [
+            "get(s) a shot on goal"
+          ],
+          "under": [
+            "go(es) without a shot on goal",
+            "come(s) away without a shot on goal"
+          ]
+        }
+      },
+      "shotsAgainst": {
+        "noun": "shots against",
+        "over": [
+          "face(s) a heavy shot load"
+        ],
+        "under": [
+          "face(s) a light shot load"
+        ]
+      },
+      "skater fantasy points underdog": {
+        "noun": "fantasy points"
+      },
+      "sogBS": {
+        "noun": "shots and blocked shots"
+      },
+      "timeOnIce": {
+        "noun": "time on ice",
+        "over": [
+          "log(s) heavy ice time",
+          "play(s) heavy ice time"
+        ],
+        "under": [
+          "see(s) light ice time",
+          "play(s) light ice time"
+        ]
+      }
     }
   },
-  "baseball": {
-    "scoring": {
-      "noun": "the hits",
-      "thrive": "keep coming",
-      "fade": "stay down",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "boards": {
-      "noun": "the extra bases",
-      "thrive": "keep coming",
-      "fade": "dry up",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "playmaking": {
-      "noun": "the runners",
-      "thrive": "keep coming",
-      "fade": "dry up",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "stops": {
-      "noun": "the outs",
-      "thrive": "pile up",
-      "fade": "thin out",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "k's": {
-      "noun": "the strikeouts",
-      "thrive": "climb",
-      "fade": "stay quiet",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "production": {
-      "noun": "the numbers",
-      "thrive": "climb",
-      "fade": "go quiet",
-      "owned_thrive": "{who} clears the {what} number",
-      "owned_fade": "{who} comes up short on {what}"
-    },
-    "mistakes": {
-      "noun": "the free passes",
-      "thrive": "stay down",
-      "fade": "pile up",
-      "owned_thrive": "{who} keeps the {what} down",
-      "owned_fade": "{who} lets the {what} climb"
+  "MLB": {
+    "over": [
+      "pile(s) up {noun}",
+      "rack(s) up {noun}",
+      "stack(s) up {noun}"
+    ],
+    "under": [
+      "fall(s) short on {noun}",
+      "struggle(s) for {noun}",
+      "stay(s) quiet on {noun}"
+    ],
+    "markets": {
+      "1st inning hits allowed": {
+        "noun": "first-inning hits allowed",
+        "over": [
+          "give(s) up first-inning hits"
+        ],
+        "under": [
+          "keep(s) the first inning quiet"
+        ],
+        "low": {
+          "over": [
+            "give(s) up a first-inning hit"
+          ],
+          "under": [
+            "work(s) a hitless first inning"
+          ]
+        }
+      },
+      "1st inning runs allowed": {
+        "noun": "first-inning runs allowed",
+        "over": [
+          "give(s) up a first-inning run"
+        ],
+        "under": [
+          "work(s) a scoreless first inning"
+        ]
+      },
+      "batter strikeouts": {
+        "noun": "strikeouts",
+        "over": [
+          "strike(s) out often",
+          "pile(s) up strikeouts"
+        ],
+        "under": [
+          "keep(s) the strikeouts down",
+          "put(s) the ball in play"
+        ],
+        "low": {
+          "over": [
+            "strike(s) out"
+          ],
+          "under": [
+            "avoid(s) the strikeout"
+          ]
+        }
+      },
+      "doubles": {
+        "noun": "doubles",
+        "low": {
+          "over": [
+            "hit(s) a double"
+          ],
+          "under": [
+            "go(es) without a double",
+            "come(s) away without a double"
+          ]
+        }
+      },
+      "hits": {
+        "noun": "hits",
+        "low": {
+          "over": [
+            "get(s) a hit"
+          ],
+          "under": [
+            "go(es) hitless"
+          ]
+        }
+      },
+      "hits allowed": {
+        "noun": "hits allowed",
+        "over": [
+          "give(s) up hits",
+          "get(s) hit hard"
+        ],
+        "under": [
+          "keep(s) the hits down"
+        ]
+      },
+      "hits+runs+rbi": {
+        "noun": "hits, runs and RBIs",
+        "low": {
+          "over": [
+            "get(s) a hit, run or RBI"
+          ],
+          "under": [
+            "go(es) without a hit, run or RBI"
+          ]
+        }
+      },
+      "hitter fantasy points underdog": {
+        "noun": "fantasy points"
+      },
+      "hitter fantasy score": {
+        "noun": "fantasy points"
+      },
+      "home runs": {
+        "noun": "home runs",
+        "low": {
+          "over": [
+            "go(es) deep",
+            "hit(s) a home run"
+          ],
+          "under": [
+            "go(es) without a home run"
+          ]
+        }
+      },
+      "pitcher fantasy points underdog": {
+        "noun": "fantasy points"
+      },
+      "pitcher fantasy score": {
+        "noun": "fantasy points"
+      },
+      "pitcher strikeouts": {
+        "noun": "strikeouts"
+      },
+      "pitches thrown": {
+        "noun": "pitches",
+        "over": [
+          "run(s) up the pitch count"
+        ],
+        "under": [
+          "keep(s) the pitch count low"
+        ]
+      },
+      "pitching outs": {
+        "noun": "outs",
+        "over": [
+          "work(s) deep into the game",
+          "pile(s) up outs"
+        ],
+        "under": [
+          "make(s) an early exit"
+        ]
+      },
+      "plateAppearances": {
+        "noun": "plate appearances"
+      },
+      "rbi": {
+        "noun": "RBIs",
+        "low": {
+          "over": [
+            "drive(s) in a run"
+          ],
+          "under": [
+            "go(es) without an RBI",
+            "come(s) away without an RBI"
+          ]
+        }
+      },
+      "runs": {
+        "noun": "runs",
+        "low": {
+          "over": [
+            "score(s) a run"
+          ],
+          "under": [
+            "go(es) without a run",
+            "come(s) away without a run"
+          ]
+        }
+      },
+      "runs allowed": {
+        "noun": "runs allowed",
+        "over": [
+          "give(s) up runs"
+        ],
+        "under": [
+          "keep(s) the runs down"
+        ],
+        "low": {
+          "over": [
+            "give(s) up a run"
+          ],
+          "under": [
+            "allow(s) no runs"
+          ]
+        }
+      },
+      "singles": {
+        "noun": "singles",
+        "low": {
+          "over": [
+            "hit(s) a single"
+          ],
+          "under": [
+            "go(es) without a single",
+            "come(s) away without a single"
+          ]
+        }
+      },
+      "stolen bases": {
+        "noun": "stolen bases",
+        "low": {
+          "over": [
+            "steal(s) a base"
+          ],
+          "under": [
+            "go(es) without a stolen base",
+            "come(s) away without a stolen base"
+          ]
+        }
+      },
+      "total bases": {
+        "noun": "total bases",
+        "low": {
+          "over": [
+            "get(s) a hit"
+          ],
+          "under": [
+            "go(es) hitless"
+          ]
+        }
+      },
+      "walks": {
+        "noun": "walks",
+        "low": {
+          "over": [
+            "draw(s) a walk"
+          ],
+          "under": [
+            "go(es) without a walk",
+            "come(s) away without a walk"
+          ]
+        }
+      },
+      "walks allowed": {
+        "noun": "walks allowed",
+        "over": [
+          "issue(s) walks"
+        ],
+        "under": [
+          "keep(s) the walks down"
+        ],
+        "low": {
+          "over": [
+            "issue(s) a walk"
+          ],
+          "under": [
+            "issue(s) no walks"
+          ]
+        }
+      },
+      "pitcher win": {
+        "noun": "pitcher wins",
+        "over": [
+          "get(s) the win"
+        ],
+        "under": [
+          "miss(es) out on the win"
+        ]
+      },
+      "triples": {
+        "noun": "triples",
+        "low": {
+          "over": [
+            "hit(s) a triple"
+          ],
+          "under": [
+            "go(es) without a triple",
+            "come(s) away without a triple"
+          ]
+        }
+      }
     }
   }
 }

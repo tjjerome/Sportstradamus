@@ -36,7 +36,6 @@ from sportstradamus.dashboard.components.slip_state import _LEGS, _legs_from_rec
 from sportstradamus.dashboard.slip_engine import SlipScore, modifier_map, slip_headline
 from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
 from sportstradamus.leg_schema import build_leg
-from sportstradamus.prediction.stories.context import GameCtx
 from sportstradamus.prediction.team_legs import corr_key
 from sportstradamus.strategies.kelly import NO_EVIDENCE_SHRINKAGE
 
@@ -358,15 +357,6 @@ _OFFERS = pd.DataFrame(
 _OFFERS["Stat"] = _OFFERS["Market"]
 
 
-_CTXS = {
-    (ctx.league, ctx.date, ctx.game): ctx
-    for ctx in (
-        GameCtx(league="NBA", game="BOS/PHI", date="2026-06-13", shape="blowout"),
-        GameCtx(league="NBA", game="DEN/MIA", date="2026-06-13", shape="even"),
-    )
-}
-
-
 def _hd_leg(player, bet, line, market):
     return {
         "league": "NBA",
@@ -378,7 +368,7 @@ def _hd_leg(player, bet, line, market):
     }
 
 
-# A: a Tatum-driven BOS/PHI family → "player" archetype (subject = Jayson Tatum).
+# A: a Tatum-driven BOS/PHI slip.
 _SLIP_A = [
     _hd_leg("Jayson Tatum", "Over", 28.5, "PTS"),
     _hd_leg("Jayson Tatum", "Over", 8.5, "REB"),
@@ -394,17 +384,17 @@ _SLIP_B = [
 
 
 def test_headline_path_independent():
-    h_a = slip_headline(_SLIP_A, _OFFERS, _CTXS)
+    h_a = slip_headline(_SLIP_A, _OFFERS)
     assert h_a  # the Tatum family headlines — a real, non-empty string
-    h_b = slip_headline(_SLIP_B, _OFFERS, _CTXS)
+    h_b = slip_headline(_SLIP_B, _OFFERS)
     assert h_b != h_a  # editing to a different leg-set changes the story
-    h_a_again = slip_headline(_SLIP_A, _OFFERS, _CTXS)
+    h_a_again = slip_headline(_SLIP_A, _OFFERS)
     assert h_a_again == h_a  # ...and editing back reproduces it byte-for-byte
 
 
 def test_headline_order_independent():
-    h_a = slip_headline(_SLIP_A, _OFFERS, _CTXS)
-    assert slip_headline(list(reversed(_SLIP_A)), _OFFERS, _CTXS) == h_a
+    h_a = slip_headline(_SLIP_A, _OFFERS)
+    assert slip_headline(list(reversed(_SLIP_A)), _OFFERS) == h_a
 
 
 _SCRIPT = """

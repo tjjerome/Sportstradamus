@@ -26,6 +26,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
   first release that allows Pillow 13.
 
 ### Changed
+- Story headlines are composed from an entry's legs in each league's own stat words, teams read by nickname, and story text is plainer; a sample of stories is logged with its legs.
 - Two players' correlation mixes the pair table with the game's simulation, by weights refit nightly on how each has done.
 - Game scripts are families of tightly correlated entries, game lines included, and load only entries worth 0.95 a unit or more.
 - The constellation gives each game-line question one star, its highest-EV side, draws strong correlations bolder, and previews on hover only the ties that help.

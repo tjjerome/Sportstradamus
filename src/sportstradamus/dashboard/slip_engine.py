@@ -26,8 +26,8 @@ from sportstradamus.prediction.mixed_entries import (
     quoted_value,
 )
 from sportstradamus.prediction.payouts import POWER_MAX_SIZE, UNDERDOG_FLEX_CAP
+from sportstradamus.prediction.stories.compose import thesis_variants
 from sportstradamus.prediction.stories.context import CtxKey, GameCtx, rho_by_game
-from sportstradamus.prediction.stories.engine import thesis_variants
 from sportstradamus.prediction.stories.legs import enrich_legs, offer_index
 from sportstradamus.prediction.team_legs import corr_key
 from sportstradamus.strategies.kelly import fractional_kelly_stake
@@ -374,17 +374,7 @@ def _same_game_pairs(legs: Sequence[Mapping], values: PairValues) -> list[tuple[
     return pairs
 
 
-def slip_headline(legs: Sequence[Mapping], offers: pd.DataFrame, ctxs: Mapping) -> str:
-    """Deterministic thesis headline for the slip's legs (path-independent).
-
-    Reuses the P2 thesis engine; the variant is md5-seeded on the canonical
-    leg-set, so identical legs always yield the identical string regardless of
-    edit history. ``ctxs`` is the caller's ``ctxs_from_frame`` mapping.
-    """
-    if not legs:
-        return ""
-    # Canonicalize leg order so the headline is a pure function of the leg-set:
-    # the engine's md5 seed already sorts, but routing tie-breaks can read order.
-    ordered = sorted(legs, key=lambda leg: (leg["player"], leg["market"], leg["bet"], leg["line"]))
-    variants, vi, _ = thesis_variants(enrich_legs(ordered, offer_index(offers)), ctxs)
+def slip_headline(legs: Sequence[Mapping], offers: pd.DataFrame) -> str:
+    """The slip's composed headline: a pure function of the leg-set, whatever its edit history."""
+    variants, vi = thesis_variants(enrich_legs(legs, offer_index(offers)))
     return variants[vi] if variants else ""

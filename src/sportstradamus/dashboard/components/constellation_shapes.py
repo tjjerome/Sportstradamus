@@ -11,7 +11,7 @@ coordinates and thresholds by hand and sees them on the next browser rerun.
 That is why the catalog is cached on ``(path, mtime_ns)`` instead of a TTL, and
 why every accessor here stays pure stdlib — no Streamlit import, so the bank is
 testable without AppTest (the same contract ``prediction/stories/bank.py`` keeps
-for ``voice_bank.json``).
+for the story word tables).
 
 Authoring rules. JSON carries no comments, so this docstring is the schema
 reference; ``tests/golden/test_constellation_shapes.py`` enforces the

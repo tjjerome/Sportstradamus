@@ -799,8 +799,8 @@ def find_correlation(
 
         league_df = _resolve_player_positions(league_df, league, stat_data)
         # _resolve_player_positions returns a slice the function otherwise drops;
-        # persist the depth-chart labels onto the returned frame so
-        # build_game_context can read Position. Combo legs keep "" — outside MLB
+        # persist the depth-chart labels onto the returned frame so the story
+        # lead and lineup clauses can read Position. Combo legs keep "" — outside MLB
         # they are absent from the slice, and inside it they carry one label per
         # component, which pyarrow refuses to mix with the plain strings when
         # persist writes the offers parquet. A line keeps "" too: its slot is no

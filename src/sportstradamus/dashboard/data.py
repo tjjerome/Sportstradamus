@@ -466,10 +466,8 @@ def _load_current_game_context_cached(path: Path, mtime: float) -> pd.DataFrame:
 
 
 def load_current_game_context() -> pd.DataFrame:
-    """Per-game context (total/spread/shape/pos_edges) from the latest snapshot.
-
-    One row per ``League, Game, Date``; feeds the live thesis regen in the
-    constellation builder via ``slip_engine.slip_headline``.
+    """Per-game context (total/spread/shape) from the latest snapshot, one row per
+    ``League, Game, Date``.
     """
     return _load_current_game_context_cached(
         CURRENT_GAME_CONTEXT_PATH, _mtime(CURRENT_GAME_CONTEXT_PATH)
@@ -490,8 +488,8 @@ def load_game_ctxs() -> dict:
     """Per-game :class:`GameCtx` map, built once per snapshot and shared across reruns.
 
     ``ctxs_from_frame`` walks the whole ``current_game_corr`` slice (tens of thousands of
-    rows) to attach each game's rho, the pair lookup the thesis engine, the slip scorer and
-    the star map's edges all read. Cache-keyed on both source files so a fresh
+    rows) to attach each game's rho, the pair lookup the slip scorer and the star map's
+    edges read. Cache-keyed on both source files so a fresh
     ``prophecize`` snapshot still refreshes it.
     """
     return _load_game_ctxs_cached(

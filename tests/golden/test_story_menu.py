@@ -245,9 +245,9 @@ def test_stories_run_tightest_first_and_each_is_led_by_its_brightest_player():
 def test_led_story_headline_is_routed_to_its_lead(monkeypatch):
     leads = []
 
-    def stub(_legs, _ctxs, lead=None):
+    def stub(_legs, lead=None):
         leads.append(lead)
-        return ["Story"], 0, {}
+        return ["Story"], 0
 
     monkeypatch.setattr(menu_mod, "thesis_variants", stub)
     sctx, offers = _ctx(
@@ -519,7 +519,7 @@ def test_headlines_dedupe_across_a_slate(monkeypatch):
     monkeypatch.setattr(
         menu_mod,
         "thesis_variants",
-        lambda _legs, _ctxs, lead=None: (["Same story", "Second story"], 0, {}),
+        lambda _legs, lead=None: (["Same story", "Second story"], 0),
     )
     corr = _block_diag_corr([2], 0.4)
     first, offers = _ctx([0.66, 0.65], corr)
@@ -585,7 +585,7 @@ def test_led_story_dek_is_about_its_lead():
     over_dek, under_dek = stories.loc["Over", "dek"], stories.loc["Under", "dek"]
     assert set(re.findall(r"Player\d", over_dek)) == {"Player0"}
     above_for = why_bank()["dek"]["form"]["above_for"]
-    assert any(v.format(p="Player0") in over_dek for v in above_for)
+    assert any(v.format(p="Player0", noun="points") in over_dek for v in above_for)
     # An Under lead running above the line in a matchup that gives the stat gets neither
     # the form nor the matchup clause: the dek keeps the cluster read and names nobody
     # (the per-offer Why keeps both reads, see test_stories).

@@ -1,29 +1,21 @@
-"""Pins for ``prediction.stories`` — parlay theses, the per-offer Why, and the engine routing.
+"""Pins for ``prediction.stories``: composed headlines, the per-offer Why and the dek.
 
-The exact-string pins freeze the ``Thesis`` / ``Why`` text for fixed fixtures so the
-archetype routing, game-context classification, voice-bank selection, md5 seeding, and
-slate-uniqueness pass are proven behavior-preserving. The routing pins are the heart: a
-clear star headlines its family, a no-standout leg-set routes to the *game-script*
-archetype (never an arbitrary alphabetical star), and the per-offer "why" reads form +
-matchup + edge. ``Date`` is fixed because it seeds the variant pick; ``O/U`` is the team
-half-total (the two sides sum to the game total) per the v2 context contract.
+The exact-string pins freeze the ``Thesis`` / ``Why`` text for fixed fixtures, so the
+composer's forms, each league's own stat words, the md5 seeding and the slate-uniqueness
+pass are proven. ``Date`` is fixed because it seeds the wording.
 """
 
 from __future__ import annotations
 
 import re
-from itertools import combinations
 from types import SimpleNamespace
 
 import pandas as pd
 
-from sportstradamus.prediction.stories import attach_offer_why, attach_parlay_theses, engine
+from sportstradamus.prediction.stories import attach_offer_why, attach_parlay_theses
 from sportstradamus.prediction.stories.bank import why_bank
-from sportstradamus.prediction.stories.context import Leg
-from sportstradamus.prediction.stories.effects import split_effects
-from sportstradamus.prediction.stories.legs import (
-    offer_index,
-)
+from sportstradamus.prediction.stories.compose import thesis_variants
+from sportstradamus.prediction.stories.legs import enrich_legs, offer_index
 from sportstradamus.prediction.stories.lineup import attach_lineup_columns
 from sportstradamus.prediction.stories.why import (
     _anchor_clauses,
@@ -70,9 +62,8 @@ _OFFERS = pd.DataFrame(
 _OFFERS["Stat"] = _OFFERS["Market"]
 # fmt: on
 
-# Three families: Tatum drives BOS family 1 (two markets, blowout); BOS family 2
-# is an even Embiid-Under / Tatum-Over split with no leg-majority → game-script,
-# Mixed, whose same-family clauses name both players; Jokic drives DEN/MIA.
+# Three families: two of Tatum's markets beside an Embiid Under, the Embiid-Under /
+# Tatum-Over split alone, and two of Jokic's markets.
 _PARLAYS = pd.DataFrame(
     [
         {
@@ -114,25 +105,104 @@ def _parlay(game: str, *legs: tuple[str, str, float, str]) -> pd.DataFrame:
     )
 
 
-def test_thesis_exact_strings():
-    """The even Embiid-Under / Tatum-Over split (family 2) has no leg-majority, so its
-    headline is about the game and names each side's player, never one star picked
-    alphabetically (the v1 bug)."""
-    assert _theses_by_family(_PARLAYS, _OFFERS) == {
-        ("BOS/PHI", 1.0): (
-            "Jayson Tatum runs up the score before the BOS/PHI spread pulls the starters"
-        ),
-        ("BOS/PHI", 2.0): (
-            "The BOS/PHI margin drains one side: Jayson Tatum clears the points number "
-            "while Joel Embiid comes up short on points"
-        ),
-        ("DEN/MIA", 1.0): (
-            "One-possession games need a passer, and Nikola Jokic carries DEN/MIA home"
-        ),
-    }
-    out = attach_parlay_theses(_PARLAYS.copy(), _OFFERS.copy())
-    assert (out["Thesis"] != "").all()
-    assert out[(out["Game"] == "BOS/PHI") & (out["Family"] == 1.0)]["Thesis"].nunique() == 1
+# Each form a headline takes: the legs as (league, team, player, stat, bet, line, fitted
+# chance), the lead, and the first wording.
+_HEADLINES = [
+    (
+        [("NFL", "BUF", "Josh Allen", "passing yards", "Over", 224.5, 0.60)],
+        None,
+        "Josh Allen piles up passing yards",
+    ),
+    (
+        [
+            ("NFL", "BUF", "Josh Allen", "passing yards", "Over", 224.5, 0.60),
+            ("NFL", "DEN", "Bo Nix", "passing tds", "Under", 1.5, 0.55),
+        ],
+        "Bo Nix",
+        "Bo Nix falls short on touchdown passes while Josh Allen racks up passing yards",
+    ),
+    (
+        [
+            ("NFL", "CHI", "Caleb Williams", "passing yards", "Over", 236.5, 0.55),
+            ("NFL", "GB", "Jordan Love", "passing yards", "Over", 248.5, 0.58),
+        ],
+        None,
+        "Jordan Love and Caleb Williams both pile up passing yards",
+    ),
+    (
+        [
+            ("NHL", "FLA", "Matthew Tkachuk", "goals", "Under", 0.5, 0.70),
+            ("NHL", "STL", "Jimmy Snuggerud", "goals", "Under", 0.5, 0.68),
+            ("NHL", "OTT", "Brady Tkachuk", "goals", "Under", 0.5, 0.66),
+        ],
+        None,
+        "Matthew Tkachuk, Jimmy Snuggerud and Brady Tkachuk all go without a goal",
+    ),
+    (
+        [
+            ("NBA", "IND", "Pascal Siakam", "PTS", "Under", 22.5, 0.55),
+            ("NBA", "IND", "Andrew Nembhard", "AST", "Under", 8.5, 0.60),
+            ("NBA", "IND", "Aaron Nesmith", "REB", "Under", 4.5, 0.58),
+        ],
+        "Pascal Siakam",
+        "Pascal Siakam falls short on points, and two more Pacers follow",
+    ),
+    (
+        [
+            ("NBA", "IND", "Pascal Siakam", "PTS", "Over", 22.5, 0.62),
+            ("NBA", "IND", "Andrew Nembhard", "AST", "Over", 8.5, 0.60),
+            ("NBA", "LAC", "Brook Lopez", "REB", "Under", 4.5, 0.58),
+        ],
+        None,
+        "Pascal Siakam piles up points while Brook Lopez struggles for rebounds, plus one more",
+    ),
+    (
+        [
+            ("NBA", "POR", "Deni Avdija", "PRA", "Under", 38.5, 0.62),
+            ("NBA", "BKN", "Danny Wolf", "PR", "Over", 12.5, 0.60),
+            ("NBA", "POR", "Jrue Holiday", "PRA", "Over", 21.5, 0.58),
+        ],
+        None,
+        "Deni Avdija falls short on points, rebounds and assists, and two more ride with it",
+    ),
+    (
+        [
+            ("NFL", "KC", "Patrick Mahomes", "interceptions", "Over", 0.5, 0.60),
+            ("NBA", "BOS", "Jayson Tatum", "TOV", "Under", 2.5, 0.55),
+        ],
+        None,
+        "Patrick Mahomes throws an interception while Jayson Tatum keeps the turnovers down",
+    ),
+    (
+        [
+            ("NBA", "DEN", "Nikola Jokic", "AST", "Over", 9.5, 0.60),
+            ("NBA", "DEN", "Nikola Jokic", "REB", "Over", 12.5, 0.58),
+        ],
+        None,
+        "Nikola Jokic piles up assists and racks up rebounds",
+    ),
+    (
+        [("MLB", "NYY", "Aaron Judge", "barrels", "Over", 1.5, 0.60)],
+        None,
+        "Aaron Judge piles up barrels",
+    ),
+]
+
+
+def test_a_headline_says_who_which_stat_and_which_way():
+    """Each stat is said in its own league's words and on the bet's literal side, the lead
+    or the likeliest leg first; a line under one reads as yes or no; and a market nobody
+    has worded yet reads as its board name."""
+    columns = ["League", "Team", "Player", "Stat", "Bet", "Line", "Fit Prob"]
+    for specs, lead, headline in _HEADLINES:
+        offers = pd.DataFrame(specs, columns=columns).assign(Date=_DATE)
+        legs = [
+            {"league": league, "player": player, "stat": stat, "bet": bet, "line": line}
+            for league, _, player, stat, bet, line, _ in specs
+        ]
+        variants, pick = thesis_variants(enrich_legs(legs, offer_index(offers)), lead=lead)
+        assert variants[0] == headline
+        assert 0 <= pick < len(variants) == len(set(variants))
 
 
 def test_why_exact_strings():
@@ -140,14 +210,16 @@ def test_why_exact_strings():
     whys = {(r["Player"], r["Market"], r["Bet"]): r["Why"] for _, r in out.iterrows()}
     # The matchup clause is the one the cap drops here: form and the price outrank it.
     assert whys[("Jayson Tatum", "PTS", "Over")] == (
-        "His form has been running ahead of this line. My read on the over runs ahead of the books."
+        "His recent games run past this line, and above it against the 76ers. My read likes "
+        "the over more than the books do."
     )
     assert whys[("Joel Embiid", "PTS", "Under")] == (
-        "His recent nights run short of this line, and below it in their past meetings. My "
-        "sight holds the under dearer than the books do."
+        "His recent games run short of this line, with the Celtics matchup holding points "
+        "down. The books undersell the under, by my read."
     )
-    assert whys[("Jayson Tatum", "REB", "Over")] == (
-        "His recent nights run well past this line. My read on the over runs ahead of the books."
+    assert whys[("Nikola Jokic", "AST", "Over")] == (
+        "His recent games keep clearing this line, with the Heat matchup pointing to more "
+        "assists. My read likes the over more than the books do."
     )
 
 
@@ -158,6 +230,8 @@ _FULL_CASE = {
     "Date": _DATE,
     "Player": "Aaron Judge",
     "Market": "total bases",
+    "Stat": "total bases",
+    "Opponent": "BOS",
     "Bet": "Over",
     "Line": 1.5,
     "Avg 5": 0.6,
@@ -233,7 +307,7 @@ def test_why_ev_fallback_and_wnba_pronoun():
             }
         ]
     )
-    assert attach_offer_why(row)["Why"].iloc[0] == "There is more reward than risk in this price."
+    assert attach_offer_why(row)["Why"].iloc[0] == "The payout outweighs the risk, by my read."
     wnba = pd.DataFrame(
         [
             {
@@ -283,28 +357,6 @@ def test_slate_uniqueness_guaranteed():
     assert all(heads)
 
 
-def test_clear_star_headlines_not_the_benchwarmer():
-    """The multi-leg star drives the family; a lone tiny prop never headlines."""
-    offers = pd.DataFrame(
-        [
-            _star_offer("X/Y", "X", "Y", "Star Wing", "F1", "PTS", 28.5),
-            _star_offer("X/Y", "X", "Y", "Star Wing", "F1", "REB", 9.5),
-            _star_offer("X/Y", "X", "Y", "Star Wing", "F1", "AST", 6.5),
-            _star_offer("X/Y", "Y", "X", "Bench Guy", "C2", "REB", 3.5, "Under"),
-        ]
-    )
-    parlays = _parlay(
-        "X/Y",
-        ("Star Wing", "Over", 28.5, "PTS"),
-        ("Star Wing", "Over", 9.5, "REB"),
-        ("Star Wing", "Over", 6.5, "AST"),
-        ("Bench Guy", "Under", 3.5, "REB"),
-    )
-    thesis = _theses_by_family(parlays, offers)[("X/Y", 1.0)]
-    assert "Star Wing" in thesis
-    assert "Bench Guy" not in thesis
-
-
 def test_theses_and_whys_are_deterministic_across_calls():
     """The md5 variant rotation is a pure function of the row — reruns are identical."""
     a = attach_parlay_theses(_PARLAYS.copy(), _OFFERS.copy())["Thesis"].tolist()
@@ -317,8 +369,8 @@ def test_theses_and_whys_are_deterministic_across_calls():
 
 
 def test_degenerate_inputs_degrade_gracefully():
-    """Empty frames gain their columns, unparseable legs a blank thesis, and offers with no
-    ``Game`` key (no context) still a non-empty game-script headline."""
+    """Empty frames gain their columns, unparseable legs a blank thesis, and a leg whose
+    offer carries no game still a headline."""
     empty_parlays = pd.DataFrame(columns=["League", "Game", "Family", "Date", "legs"])
     empty_offers = pd.DataFrame(
         columns=["League", "Game", "Player", "Market", "Stat", "Bet", "Line"]
@@ -345,159 +397,27 @@ def test_degenerate_inputs_degrade_gracefully():
     assert _theses_by_family(parlays, offers_no_game)[("L/M", 1.0)]
 
 
-def _mini_offer(game: str, team: str, player: str, market: str, bet: str, line: float) -> dict:
-    return {
-        "League": "NBA",
-        "Game": game,
-        "Date": _DATE,
-        "Team": team,
-        "Player": player,
-        "Market": market,
-        "Stat": market,
-        "Bet": bet,
-        "Line": line,
-        "O/U": 112.0,
-        "Moneyline": 0.5,
-    }
-
-
-def test_contrast_slip_headline_names_the_star(monkeypatch):
-    """Correlated star-Over / field-Under slip: the stack anchors on the lone thriver."""
-    monkeypatch.setattr(engine, "bank_cell", lambda *_k: ["{p} against the grain in {g}"])
-    offers = pd.DataFrame(
-        [
-            _mini_offer("X/Y", "X", "Star Q", "PTS", "Over", 25.5),
-            _mini_offer("X/Y", "Y", "Field A", "REB", "Under", 8.5),
-            _mini_offer("X/Y", "Y", "Field B", "AST", "Under", 4.5),
-        ]
-    )
-    ids = ["Star Q|PTS|Over", "Field A|REB|Under", "Field B|AST|Under"]
-    corr = [{"Game": "X/Y", "leg_a": a, "leg_b": b, "rho": 0.3} for a, b in combinations(ids, 2)]
-    parlays = _parlay(
-        "X/Y",
-        ("Star Q", "Over", 25.5, "PTS"),
-        ("Field A", "Under", 8.5, "REB"),
-        ("Field B", "Under", 4.5, "AST"),
-    )
-    thesis = attach_parlay_theses(parlays, offers, corr=corr)["Thesis"].iloc[0]
-    assert "Star Q" in thesis
-    assert "Field A" not in thesis and "Field B" not in thesis
-
-
-def test_muddled_mixed_slip_names_nobody(monkeypatch):
-    """Uncorrelated two-a-side split with mixed directions: game-script, no name."""
-    monkeypatch.setattr(engine, "bank_cell", lambda *_k: ["{g} refuses to pick a lane"])
-    offers = pd.DataFrame(
-        [
-            _mini_offer("X/Y", "X", "Alpha", "PTS", "Over", 25.5),
-            _mini_offer("X/Y", "X", "Alpha", "REB", "Under", 8.5),
-            _mini_offer("X/Y", "Y", "Zeta", "PTS", "Under", 22.5),
-            _mini_offer("X/Y", "Y", "Zeta", "AST", "Over", 6.5),
-        ]
-    )
-    parlays = _parlay(
-        "X/Y",
-        ("Alpha", "Over", 25.5, "PTS"),
-        ("Alpha", "Under", 8.5, "REB"),
-        ("Zeta", "Under", 22.5, "PTS"),
-        ("Zeta", "Over", 6.5, "AST"),
-    )
-    thesis = attach_parlay_theses(parlays, offers)["Thesis"].iloc[0]
-    assert thesis
-    assert "Alpha" not in thesis and "Zeta" not in thesis
-
-
-def _effect_leg(player, bet, market, category, fit_prob, *, negative=False) -> Leg:
-    """An enriched leg carrying only the fields the effect clauses read."""
-    return Leg(
-        player=player,
-        bet=bet,
-        line=1.5,
-        market=market,
-        category=category,
-        negative=negative,
-        fit_prob=fit_prob,
-    )
-
-
-def test_effect_clauses_speak_through_each_sides_stat_family():
-    """Sides in different families each speak through their own stat noun; a negative
-    market bet Under is the thriving side; a board name reads as prose mid-clause, but FG
-    and RBIs are spelled that way anywhere."""
-    mlb = split_effects(
-        [
-            _effect_leg("Tarik Skubal", "Over", "pitcher strikeouts", "k's", 0.61),
-            _effect_leg("Bobby Witt Jr.", "Under", "hits", "scoring", 0.58),
-        ],
-        "baseball",
-        "MLB",
-    )
-    assert mlb == {"up": "the strikeouts climb", "down": "the hits stay down"}
-    negative = split_effects(
-        [
-            _effect_leg("Jayson Tatum", "Under", "TOV", "mistakes", 0.63, negative=True),
-            _effect_leg("Joel Embiid", "Under", "PTS", "scoring", 0.57),
-        ],
-        "basketball",
-        "NBA",
-    )
-    assert negative == {"up": "the turnovers stay down", "down": "the points dry up"}
-    nba = split_effects(
-        [
-            _effect_leg("Jayson Tatum", "Over", "FGM", "scoring", 0.60),
-            _effect_leg("Joel Embiid", "Under", "PTS", "scoring", 0.57),
-        ],
-        "basketball",
-        "NBA",
-    )
-    assert nba["up"] == "Jayson Tatum clears the FG made number"
-    rbis = split_effects(
-        [
-            _effect_leg("Aaron Judge", "Over", "hits+runs+rbi", "scoring", 0.60),
-            _effect_leg("Alex Bregman", "Under", "total bases", "scoring", 0.57),
-        ],
-        "baseball",
-        "MLB",
-    )
-    assert rbis["up"] == "Aaron Judge clears the hits + runs + RBIs number"
-
-
-def test_effect_clauses_name_the_players_when_one_family_holds_both_sides():
-    """Two scoring legs would print the same noun twice, so the players carry the clause;
-    on a crowded side the named fader is the stronger read, not the first name."""
-    effects = split_effects(
-        [
-            _effect_leg("Jayson Tatum", "Over", "PTS", "scoring", 0.59),
-            _effect_leg("Joel Embiid", "Under", "PTS", "scoring", 0.71),
-            _effect_leg("Tyrese Maxey", "Under", "PTS", "scoring", 0.55),
-        ],
-        "basketball",
-        "NBA",
-    )
-    assert effects == {
-        "up": "Jayson Tatum clears the points number",
-        "down": "Joel Embiid comes up short on points",
-    }
-
-
 def test_why_and_dek_clauses_are_bet_factual():
     """The per-offer matchup says what the defense does with the stat, true on either side
     of the bet; form running above the line cuts against an Under. The dek carries only the
     clauses that back the bet."""
     bank = why_bank()
+    offer = {"League": "NBA", "Stat": "PTS", "Opponent": "BOS", "Bet": "Under"}
+    said = {"opp": "Celtics", "noun": "points"}
     for dvpoa, branch, in_dek in ((-0.10, "takes", True), (0.10, "gives", False)):
-        facts = {"DVPOA": dvpoa, "Bet": "Under"}
-        assert _matchup_clause(pd.Series(facts)).text in bank["why"]["matchup"][branch]
+        facts = {**offer, "DVPOA": dvpoa}
+        why = {v.format(**said) for v in bank["why"]["matchup"][branch]}
+        assert _matchup_clause(pd.Series(facts)).text in why
         dek = [clause.text for clause in _anchor_clauses("Joel Embiid", facts, _DATE)]
-        expected = {v.format(p="Joel Embiid") for v in bank["dek"]["matchup"][branch]}
+        expected = {v.format(p="Joel Embiid", **said) for v in bank["dek"]["matchup"][branch]}
         assert (len(dek) == 1 and dek[0] in expected) if in_dek else dek == []
     for avg5, branch, in_dek in ((2.0, "above_against", False), (-2.0, "below_for", True)):
-        facts = {"Avg 5": avg5, "Line": 30.5, "Bet": "Under"}
+        facts = {**offer, "Avg 5": avg5, "Line": 30.5}
         why = {v.format(pronoun="his") for v in bank["why"]["form"][branch]}
         assert _form_clause(pd.Series(facts)).text in why
         dek = [clause.text for clause in _anchor_clauses("Joel Embiid", facts, _DATE)]
         if in_dek:
-            expected = {v.format(p="Joel Embiid") for v in bank["dek"]["form"][branch]}
+            expected = {v.format(p="Joel Embiid", **said) for v in bank["dek"]["form"][branch]}
             assert len(dek) == 1 and dek[0] in expected
         else:
             assert dek == []

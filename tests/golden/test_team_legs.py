@@ -387,7 +387,7 @@ def test_a_storys_headline_never_reads_a_line_as_a_player(monkeypatch, lines):
     offers["Stat"] = offers["Market"]
     told = []
     monkeypatch.setattr(
-        menu, "thesis_variants", lambda legs, *_, **__: told.append(legs) or (["A story"], 0, {})
+        menu, "thesis_variants", lambda legs, **_: told.append(legs) or (["A story"], 0)
     )
 
     stories = menu.build_game_stories(story_sink, offers, pd.DataFrame(), None)

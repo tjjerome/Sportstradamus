@@ -181,7 +181,7 @@ def render_constellation_builder(
     else:
         if not valid:
             notes.warning(reason)
-        headline = slip_headline(focus_legs, offers, ctxs)
+        headline = slip_headline(focus_legs, offers)
         if headline:
             notes.markdown(f"#### {headline}")
         _render_price(

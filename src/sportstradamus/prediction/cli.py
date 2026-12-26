@@ -505,9 +505,7 @@ def _publish(
     snapshot_offers[SCRIPT_COLS] = simulation.scripts.offer_reads(board_scripts, snapshot_offers)
     snapshot_offers = attach_offer_why(snapshot_offers)
     game_context = build_game_context(snapshot_offers, archive.default_totals)
-    parlay_df = attach_parlay_theses(
-        parlay_df, snapshot_offers, corr=corr_sink, context=game_context
-    )
+    parlay_df = attach_parlay_theses(parlay_df, snapshot_offers)
     game_stories = build_game_stories(
         story_sink, snapshot_offers, game_context, corr_sink, board_scripts
     )
