@@ -82,12 +82,12 @@ def _fetch_close_ev_or_composite(
     date regardless of how many distinct offer lines the group's rows quote — so this
     runs once per group, not once per line.
 
-    Returns ``(nan, False)`` when the lookup misses.
+    The value is NaN when the lookup misses: the archive's own answer for an entry no
+    book quoted, and for a date that does not parse.
     """
     if pd.isna(dist) or pd.isna(cv):
-        composite = _safe_get_composite_under_prob(archive, league, market, date_str, player, at=at)
-        return composite, True
-    return _safe_get_ev(archive, league, market, date_str, player, at=at), False
+        return archive.get_composite_under_prob(league, market, date_str, player, at=at), True
+    return archive.get_ev(league, market, date_str, player, at=at), False
 
 
 def _close_prob_at_line(
@@ -150,13 +150,13 @@ def _fill_one_group(history: pd.DataFrame, archive, key, idx, commence_time) -> 
     conversion (:func:`_close_prob_at_line`) depends on the line, so it re-runs once per
     distinct ``Line`` in the group, each writing only its own matching subset of rows.
 
-    No-op (leaves a row NaN) when the key isn't a real (league, market) pair, the
+    No-op (leaves a row NaN) when the key isn't a real (player, league, market), the
     archive lookup misses, or the resolved probability falls outside ``[0, 1]`` — the
     last case is a clamp-to-NaN quarantine. A bad conversion at one line does not
     blank out other lines in the same group that resolved fine.
     """
     player, league, date, market = key
-    if not (isinstance(league, str) and isinstance(market, str)):
+    if not all(isinstance(part, str) for part in (player, league, market)):
         return
     # The archive and the cell's fitted book shape go by the league's own market name,
     # not the one the platform's stat_map gave history's rows.
@@ -339,41 +339,5 @@ def _normalize_date(date) -> str:
         return date
     try:
         return pd.to_datetime(date).strftime("%Y-%m-%d")
-    except (ValueError, TypeError, AttributeError):
+    except (ValueError, TypeError):
         return ""
-
-
-def _safe_get_ev(
-    archive,
-    league: str,
-    market: str,
-    date: str,
-    player,
-    *,
-    at: datetime | None = None,
-) -> float:
-    """Wrap ``archive.get_ev`` so any lookup miss surfaces as NaN."""
-    if not date or not isinstance(player, str):
-        return np.nan
-    try:
-        return float(archive.get_ev(league, market, date, player, at=at))
-    except (KeyError, ValueError, TypeError):
-        return np.nan
-
-
-def _safe_get_composite_under_prob(
-    archive,
-    league: str,
-    market: str,
-    date: str,
-    player,
-    *,
-    at: datetime | None = None,
-) -> float:
-    """Wrap ``archive.get_composite_under_prob`` so any lookup miss surfaces as NaN."""
-    if not date or not isinstance(player, str):
-        return np.nan
-    try:
-        return float(archive.get_composite_under_prob(league, market, date, player, at=at))
-    except (KeyError, ValueError, TypeError):
-        return np.nan
