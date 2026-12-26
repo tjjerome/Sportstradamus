@@ -204,26 +204,24 @@ def _load_keys_and_props(league, markets=None, alt_mode=None):
 
 def _game_dates(league, markets, start, end):
     """Distinct archived game-dates for ``markets`` in ``[start, end]``."""
-    con = duckdb.connect(str(ARCHIVE_DB))
-    rows = con.execute(
-        "SELECT DISTINCT game_date FROM odds "
-        "WHERE league=? AND market = ANY(?) AND game_date BETWEEN ? AND ? "
-        "ORDER BY game_date",
-        [league, list(markets), start, end],
-    ).fetchall()
-    con.close()
+    with duckdb.connect(str(ARCHIVE_DB)) as con:
+        rows = con.execute(
+            "SELECT DISTINCT game_date FROM odds "
+            "WHERE league=? AND market = ANY(?) AND game_date BETWEEN ? AND ? "
+            "ORDER BY game_date",
+            [league, list(markets), start, end],
+        ).fetchall()
     return [r[0] for r in rows]
 
 
 def _games_per_date(league, dates):
     """Games on each archived game-date, from its Moneyline rows: two team entities a game."""
-    con = duckdb.connect(str(ARCHIVE_DB))
-    rows = con.execute(
-        "SELECT game_date, COUNT(DISTINCT entity) FROM odds "
-        "WHERE league=? AND market='Moneyline' AND game_date = ANY(?) GROUP BY game_date",
-        [league, dates],
-    ).fetchall()
-    con.close()
+    with duckdb.connect(str(ARCHIVE_DB)) as con:
+        rows = con.execute(
+            "SELECT game_date, COUNT(DISTINCT entity) FROM odds "
+            "WHERE league=? AND market='Moneyline' AND game_date = ANY(?) GROUP BY game_date",
+            [league, dates],
+        ).fetchall()
     # A game with one side archived still costs a whole event call.
     return {game_date: (teams + 1) // 2 for game_date, teams in rows}
 
@@ -584,10 +582,6 @@ def main(
     click.echo(f"credits spent this run: {odds_budget.run_summary()['cost']}")
 
 
-if __name__ == "__main__":
-    main()
-
-
 def backfill_early_windows(key_name: str, today: datetime.date) -> None:
     """Buy past games' early-window markets, newest date first, with what polling left unspent.
 
@@ -651,3 +645,7 @@ def backfill_early_windows(key_name: str, today: datetime.date) -> None:
         _mark_done(f"{league}|early-windows", d.isoformat())
         allowance -= price
         click.echo(f"  {league} {d}: bought, {allowance:.0f} credits left")
+
+
+if __name__ == "__main__":
+    main()
