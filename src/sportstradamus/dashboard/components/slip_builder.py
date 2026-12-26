@@ -153,6 +153,7 @@ def render_constellation_builder(
     legs = st.session_state[_LEGS]
     platform = st.session_state[_PLATFORM]
     pool = offers.loc[(offers["Game"] == focus_game) & (offers["Platform"] == platform)]
+    league = next(iter(pool["League"]), "")
     # Every focus-game leg goes to the map: the figure promotes anything outside its
     # default star cut — a leg the fit did not price included — so a slip leg is always lit
     # somewhere on the map rather than vanishing from it on add.
@@ -163,7 +164,7 @@ def render_constellation_builder(
     _render_constellation(
         offers,
         focus_legs,
-        rho=rho_by_game(ctxs).get(focus_game, {}),
+        rho=rho_by_game(ctxs).get((league, focus_game), {}),
         pool=pool,
         key_prefix=key_prefix,
         deep_pool=deep_pool,

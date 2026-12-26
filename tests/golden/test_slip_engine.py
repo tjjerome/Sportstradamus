@@ -67,6 +67,7 @@ def _leg(player, market, bet, line, p, boost, game, push=0.0):
         "fit_prob": p,
         "push_prob": push,
         "boost": boost,
+        "league": "NBA",
         "game": game,
     }
 
@@ -84,8 +85,9 @@ _OFFER_A = {
 }
 
 
-def _corr(rows):
-    return ctxs_from_frame(None, pd.DataFrame(rows, columns=["Game", "leg_a", "leg_b", "rho"]))
+def _corr(rows, league="NBA"):
+    frame = pd.DataFrame(rows, columns=["Game", "leg_a", "leg_b", "rho"])
+    return ctxs_from_frame(None, frame.assign(League=league))
 
 
 def _mods(rows):
@@ -418,6 +420,21 @@ def test_refused_pair_prices_at_zero_before_the_payout_clip():
     assert score.stake == Decimal("0")
 
 
+def test_a_pair_is_read_in_its_own_league():
+    """A ``Game`` label repeats across leagues: an NHL game's pairs say nothing of an NBA
+    slip's legs in a game of the same label."""
+    legs = [
+        _leg("A", "PTS", "Over", 20.5, 0.6, 1.0, "X/Y"),
+        _leg("B", "REB", "Over", 8.5, 0.55, 1.0, "X/Y"),
+    ]
+    corr = _corr([("X/Y", "A|PTS|Over", "B|REB|Over", 0.4)], "NHL")
+    mods = _mods([("Underdog", "NHL", "X/Y", "A|PTS|Over", "B|REB|Over", 0.0)])
+    score = score_slip(legs, corr, mods, platform="Underdog", bankroll=Decimal("1000"))
+    assert not score.banned and score.pair_mods == ()
+    assert score.joint_p == pytest.approx(score.indep_p)
+    assert banned_partners(legs, mods, platform="Underdog") == {}
+
+
 def test_repriced_pair_matches_direct_parlay_call_with_modifier_in_boost():
     """Parity with the story menu's pricing: boost = leg boosts x pair modifiers.
 
@@ -582,7 +599,7 @@ def test_mixed_entry_prices_on_posted_prices_until_a_quote_is_entered():
         _leg("B", "rushing yards", "Under", 24.5, 0.7, 1.0, "X/Y")
         | {"team": "Y", "league": "NFL", "game_id": "123"},
     ]
-    corr = _corr([("X/Y", "X|match points|Over|game-over", "A|receptions|Over|2.5", 0.25)])
+    corr = _corr([("X/Y", "X|match points|Over|game-over", "A|receptions|Over|2.5", 0.25)], "NFL")
     args = {"platform": "Underdog", "bankroll": Decimal("1000")}
     unquoted = score_slip(picks, corr, _mods([]), **args)
     assert unquoted.joint_p > 0.5 * 0.6 * 0.7

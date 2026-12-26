@@ -240,10 +240,8 @@ def write_current_game_context(context: pd.DataFrame) -> None:
     """Write the per-game context snapshot atomically.
 
     ``context`` is the prebuilt ``stories.build_game_context`` frame (one row per
-    ``(League, Game, Date)`` — game shape, derived spread, favorite, positional
-    DVPOA edges). The caller builds it once and feeds the same frame to the
-    thesis pass, so headline and artifact share one view. Written even when empty
-    so the dashboard reflects the latest run.
+    ``(League, Game, Date)`` — game shape, derived spread, favorite). Written even when
+    empty so the dashboard reflects the latest run.
     """
     _atomic_write_parquet(context, CURRENT_GAME_CONTEXT_PATH)
 

@@ -666,6 +666,7 @@ def _corr_fixture() -> tuple[pd.DataFrame, dict, dict]:
     focus_leg = build_leg(filtered.loc[10])
     corr = pd.DataFrame(
         {
+            "League": "WNBA",
             "Game": ["LVA/IND", "LVA/IND"],
             "leg_a": ["A. Wilson|PTS|Over", "A. Wilson|PTS|Over"],
             "leg_b": ["J. Young|3PM|Over", "A. Boston|PTS|Over"],

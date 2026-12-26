@@ -119,32 +119,36 @@ def ctxs_from_frame(context: pd.DataFrame, corr=None) -> dict[CtxKey, GameCtx]:
 
     A ``Game`` label alone names no game: team codes repeat across leagues (an NBA and an
     NHL ``TOR/WAS`` share a slate) and a matchup repeats across dates. The correlation
-    slices (``current_game_corr`` rows) carry no date, so every context of a label shares
-    that label's ``rho``; a game present only in the corr slice still gets a minimal
-    context, keyed ``("", "", game)``.
+    slices (``current_game_corr`` rows) carry a league and no date, so every date of a
+    league's matchup shares its ``rho``; a game present only in the corr slice still gets
+    a minimal context, keyed ``(league, "", game)``.
     """
     rho = _rho_by_game(corr)
     out: dict[CtxKey, GameCtx] = {}
     if context is not None and not context.empty:
         for _, row in context.iterrows():
             base = ctx_from_row(row)
-            out[base.league, base.date, base.game] = replace(base, rho=rho.get(base.game, {}))
-    with_context = {game for _, _, game in out}
-    for game in rho.keys() - with_context:
-        out["", "", game] = GameCtx(league="", game=game, rho=rho[game])
+            out[base.league, base.date, base.game] = replace(
+                base, rho=rho.get((base.league, base.game), {})
+            )
+    with_context = {(league, game) for league, _, game in out}
+    for league, game in rho.keys() - with_context:
+        out[league, "", game] = GameCtx(league=league, game=game, rho=rho[league, game])
     return out
 
 
-def rho_by_game(ctxs: Mapping[CtxKey, GameCtx]) -> dict[str, Mapping[frozenset, float]]:
-    """Each ``Game`` label's pair correlations, for the slip pricing that keys a leg by label."""
-    return {ctx.game: ctx.rho for ctx in ctxs.values()}
+def rho_by_game(
+    ctxs: Mapping[CtxKey, GameCtx],
+) -> dict[tuple[str, str], Mapping[frozenset, float]]:
+    """Each ``(league, game)``'s pair correlations, as the slip pricing keys a leg's game."""
+    return {(ctx.league, ctx.game): ctx.rho for ctx in ctxs.values()}
 
 
-def _rho_by_game(corr) -> dict[str, dict[frozenset, float]]:
-    out: dict[str, dict] = defaultdict(dict)
+def _rho_by_game(corr) -> dict[tuple[str, str], dict[frozenset, float]]:
+    out: dict[tuple[str, str], dict] = defaultdict(dict)
     if corr is None:
         return out
-    cols = ["Game", "leg_a", "leg_b", "rho"]
+    cols = ["League", "Game", "leg_a", "leg_b", "rho"]
     if isinstance(corr, pd.DataFrame):
         # Column lists, not to_dict("records"): a slate's slices run to hundreds of thousands
         # of rows, and a dict per row was most of a second. An absent snapshot reads as a
@@ -153,8 +157,8 @@ def _rho_by_game(corr) -> dict[str, dict[frozenset, float]]:
         rows = zip(*(frame[col].tolist() for col in cols), strict=True)
     else:
         rows = ([r[col] for col in cols] for r in corr)
-    for game, leg_a, leg_b, rho in rows:
-        out[game][frozenset({leg_a, leg_b})] = rho
+    for league, game, leg_a, leg_b, rho in rows:
+        out[league, game][frozenset({leg_a, leg_b})] = rho
     return out
 
 

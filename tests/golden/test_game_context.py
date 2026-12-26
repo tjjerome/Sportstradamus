@@ -234,12 +234,21 @@ def test_ctxs_from_frame_keys_by_league_date_and_game_and_attaches_rho():
             "leg_a": "A|PTS|Over",
             "leg_b": "B|REB|Over",
             "rho": 0.4,
-        }
+        },
+        # Another league's game of the same label, with no context row of its own.
+        {
+            "League": "NHL",
+            "Game": "BOS/PHI",
+            "leg_a": "C|goals|Over",
+            "leg_b": "D|shots|Over",
+            "rho": 0.2,
+        },
     ]
     ctxs = ctxs_from_frame(ctx_df, corr)
     key = ("NBA", "2026-06-13", "BOS/PHI")
-    assert set(ctxs) == {key}
-    assert ctxs[key].rho[frozenset({"A|PTS|Over", "B|REB|Over"})] == 0.4
+    assert set(ctxs) == {key, ("NHL", "", "BOS/PHI")}
+    assert ctxs[key].rho == {frozenset({"A|PTS|Over", "B|REB|Over"}): 0.4}
+    assert ctxs["NHL", "", "BOS/PHI"].rho == {frozenset({"C|goals|Over", "D|shots|Over"}): 0.2}
     row = {
         "League": "NBA",
         "Game": "BOS/PHI",

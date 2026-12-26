@@ -15,7 +15,7 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 
-from sportstradamus.leg_schema import build_leg, leg_label
+from sportstradamus.leg_schema import build_leg, game_key, leg_label
 from sportstradamus.prediction import team_legs
 from sportstradamus.prediction.entry_pricing import entry_tiers, expected_entry
 from sportstradamus.prediction.joint import psd_or_none
@@ -41,8 +41,9 @@ _CROWN_EV: float = 0.10
 _CROWN_EV_MIN: float = -0.15
 _CROWN_KELLY: float = 0.03
 
-# Game -> frozenset of a leg pair's two ``corr_key`` keys -> that pair's ρ or payout modifier.
-PairValues = Mapping[str, Mapping[frozenset, float]]
+# (League, Game) -> frozenset of a leg pair's two ``corr_key`` keys -> that pair's ρ or
+# payout modifier.
+PairValues = Mapping[tuple[str, str], Mapping[frozenset, float]]
 
 # current_pair_modifiers sentinel: this value means the platform refuses the pair
 # outright, not just downweights it.
@@ -228,7 +229,7 @@ def banned_partners(
     conflicts: dict[str, list[str]] = defaultdict(list)
     for leg in legs:
         key = corr_key(leg)
-        for pair, modifier in by_game.get(leg["game"], {}).items():
+        for pair, modifier in by_game.get(game_key(leg), {}).items():
             if modifier == REFUSED_MODIFIER and key in pair:
                 (star,) = pair - {key}
                 conflicts[star].append(leg_label(leg))
@@ -261,22 +262,25 @@ def slip_correlation(
     return out
 
 
-def modifier_map(mods: pd.DataFrame) -> dict[str, dict[str, dict[frozenset, float]]]:
-    """Index a ``current_pair_modifiers`` frame as ``Platform`` → ``Game`` → pair → modifier.
+def modifier_map(mods: pd.DataFrame) -> dict[str, dict[tuple[str, str], dict[frozenset, float]]]:
+    """Index a ``current_pair_modifiers`` frame as ``Platform`` → ``(League, Game)`` → pair →
+    modifier.
 
     The lookup ``score_slip`` and ``banned_partners`` read. Built once per snapshot, so a
     price never walks the slate's hundred thousand pairs.
     """
-    out: dict[str, dict[str, dict[frozenset, float]]] = {}
-    for platform, game, leg_a, leg_b, modifier in zip(
+    out: dict[str, dict[tuple[str, str], dict[frozenset, float]]] = {}
+    for platform, league, game, leg_a, leg_b, modifier in zip(
         mods["Platform"],
+        mods["League"],
         mods["Game"],
         mods["leg_a"],
         mods["leg_b"],
         mods["modifier"].tolist(),
         strict=True,
     ):
-        out.setdefault(platform, {}).setdefault(game, {})[frozenset((leg_a, leg_b))] = modifier
+        by_game = out.setdefault(platform, {})
+        by_game.setdefault((league, game), {})[frozenset((leg_a, leg_b))] = modifier
     return out
 
 
@@ -333,7 +337,7 @@ def payout_check(
     if not payout:
         return [f"All-hit break-even payout {1 / joint_p:.2f}x. Confirm the app quote."]
     lines = [f"Worth a bet if the app pays at least {1 / joint_p:.2f}x (we assume {payout:.2f}x)."]
-    if max(Counter(leg["game"] for leg in legs).values()) > 1:
+    if max(Counter(map(game_key, legs)).values()) > 1:
         lines.append(
             "Legs here share a game, so this value is unproven until you check the app's "
             "payout against that number."
@@ -359,12 +363,12 @@ def _same_game_pairs(legs: Sequence[Mapping], values: PairValues) -> list[tuple[
     keys = [corr_key(leg) for leg in legs]
     pairs = []
     for i, j in combinations(range(len(legs)), 2):
-        if legs[i]["game"] != legs[j]["game"]:
+        if game_key(legs[i]) != game_key(legs[j]):
             continue
         first, second = (team_legs.game_identity(legs[i]), team_legs.game_identity(legs[j]))
         if first and second and first != second:
             continue
-        pair_values = values.get(legs[i]["game"], {})
+        pair_values = values.get(game_key(legs[i]), {})
         value = pair_values.get(frozenset((keys[i], keys[j])))
         if team_legs.is_line(legs[i]) != team_legs.is_line(legs[j]):
             pair = frozenset(team_legs.corr_key(legs[k], explicit_line=True) for k in (i, j))

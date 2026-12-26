@@ -96,6 +96,14 @@ def leg_field_float(leg: Mapping, field: str, default: float = 0.0) -> float:
     return float(leg_field(leg, field, default) or default)
 
 
+def game_key(leg: Mapping) -> tuple[str, str]:
+    """A canonical leg's ``(league, game)``, the key of the pair tables.
+
+    A ``Game`` label alone names no game: team codes repeat across leagues.
+    """
+    return leg["league"], leg["game"]
+
+
 def leg_level(leg: Mapping) -> str:
     """A leg's Market Level off either shape: player, team, matchup or game.
 

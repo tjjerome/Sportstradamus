@@ -16,7 +16,7 @@ import pandas as pd
 from scipy.optimize import Bounds, LinearConstraint, milp
 
 from sportstradamus.dashboard.slip_engine import modifier_map, score_slip
-from sportstradamus.leg_schema import build_leg
+from sportstradamus.leg_schema import build_leg, game_key
 from sportstradamus.prediction.entry_pricing import contextual_ev
 from sportstradamus.prediction.payouts import (
     MAX_PRODUCT_BOOST,
@@ -90,7 +90,7 @@ def _eligible_sets(offers, size, ctxs, mods):
     pool = list(unique.values())[:_POOL_SIZE]
     correlated = 0
     for combo in combinations(pool, size):
-        same = [(a, b) for a, b in combinations(combo, 2) if a["game"] == b["game"]]
+        same = [(a, b) for a, b in combinations(combo, 2) if game_key(a) == game_key(b)]
         if same:
             if correlated >= _MAX_CORRELATED or not all(
                 _known_pair(a, b, ctxs, mods) for a, b in same
@@ -103,14 +103,14 @@ def _eligible_sets(offers, size, ctxs, mods):
 
 
 def _known_pair(a, b, ctxs, mods):
-    game = a["game"]
+    league, game = game_key(a)
     pair = frozenset((corr_key(a), corr_key(b)))
-    # ``candidates`` builds the contexts from pairs alone, which key a game by its label.
-    ctx = ctxs.get(("", "", game))
+    # ``candidates`` builds the contexts from pairs alone, which carry no date.
+    ctx = ctxs.get((league, "", game))
     return (
         ctx is not None
         and pair in ctx.rho
-        and mods.get(a["platform"], {}).get(game, {}).get(pair, 0) > 0
+        and mods.get(a["platform"], {}).get((league, game), {}).get(pair, 0) > 0
     )
 
 
