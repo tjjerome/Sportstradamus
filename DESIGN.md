@@ -175,9 +175,9 @@ independent channel from selection above, and never gold. A star the platform **
 a slip leg in its game wears an orange **×** (`theme.ORANGE`, the warning intent) on an inert
 overlay that keeps its star's opacity and fades in with its lens; its card names the slip leg it
 conflicts with. Pairwise correlation |ρ| is the edge weight (gold,
-opacity/width ∝ |ρ|, dashed when ρ < 0 — "fights the thesis"); an edge stays hidden until one of
-its stars is in the slip and faintly previews on hover, so the clutter scales with the slip, not
-the game. A tie draws a line from `MIN_LINE_RHO` up, the same floor in every game. Captions stay
+a faint hairline when weak and a bold bright line when strong, dashed when ρ < 0 — "fights the
+thesis"); an edge stays hidden until both its stars are in the slip, so the clutter scales with the
+slip, not the game. Hovering a star previews the edges that help it, never the ones that fight. A tie draws a line from `MIN_LINE_RHO` up, the same floor in every game. Captions stay
 sparse — the slip's stars and the few biggest candidates; every other star's read lives in its hover card. Stars keep a minimum screen distance from one another: a
 star that would overlap slides along the drawing to the nearest clear spot on its own side, so
 the shape survives at the cost of a few pixels.
@@ -232,7 +232,8 @@ gray fallback. Team fills are never gold — gold is the correlation-edge color.
 star keeps the grammar (owner-locked, [dfs-products §4](docs/handoffs/dfs-products.md)): a team
 or matchup line fills with the team it backs; a game total, which backs no team, fills with a
 gradient of both teams' primary colors and sits centre-anchored between the two sides; line
-stars stay outside the per-player and per-team caps, draw no edge until a pair model prices
+stars stay outside the per-player and per-team caps, one to a question (a window's winner, its
+spread, its total: the highest-`EV` side is the star and the others wait behind *deeper*), draw no edge until a pair model prices
 them, and draw no border until a model calls their side. A line's star is plotly's four-point
 `star-diamond` where a player's is the five-point `star` (owner, 12-19), so the two kinds read
 apart at a glance.

@@ -44,10 +44,10 @@ declares the component against `build/` and exposes
   `active` and a lit `game` star) as a list, or as `{color, gradient}` with both ends on a
   trace that wears a gradient. A star the platform won't pair with the slip wears an × from an
   overlay trace named `<host>_banned`, which has no `customdata`.
-- `layout.meta` (absent from an empty figure) is `{edges, edge_base, dim_alpha, focus_scale}`.
-  Each edge is `{a, b, x, y, width, dash, opacity, lit, lens}`: its stars' keys, its data
-  coordinates, its stroke width, `"dot"` or `"solid"`, the server's opacity, the opacity when
-  both stars are in the slip, and whether the "look deeper" lens owns it. List order is draw
+- `layout.meta` (absent from an empty figure) is `{edges, dim_alpha, focus_scale}`.
+  Each edge is `{a, b, x, y, width, dash, opacity, base, lit, lens}`: its stars' keys, its data
+  coordinates, its stroke width, `"dot"` or `"solid"`, the server's opacity, the opacity outside
+  the slip, the one when both stars are in it, and whether the "look deeper" lens owns it. List order is draw
   order.
 
 ### Layers
@@ -81,8 +81,9 @@ edge alignment, clicks and the wider glide live before bumping it.
   contradicts `in_slip` wears its `meta` look (both gradient ends where it has them) at
   `dim_alpha` when it is in the slip, else at opacity 1 (`candidate`, `deep`, `game`), or
   hides until Python redraws it (`wider`). An edge touching an intent
-  shows `lit` when both its stars are lit, else `edge_base`; every other edge keeps its
-  `opacity`. Hover lifts a star's edges to at least 0.18.
+  shows `lit` when both its stars are lit, else its `base`; every other edge keeps its
+  `opacity`. Hover lifts a star's solid edges to at least 0.45 of their `lit`; a dotted one
+  never previews.
 - A click finds its star from its own coordinates, by plotly's closest-point rule (within
   20 px of a marker's edge), not from `plotly_click`, whose hover data plotly refreshes at most
   once per 50 ms, so a quick second click named the first star again. Presses never reach
@@ -100,7 +101,7 @@ edge alignment, clicks and the wider glide live before bumping it.
   `Model win · Model EV`; a `null` chance reads "—".
 - `bans` maps a star's key to its "won't pair" row text; no entry, no row.
 - `mobile` switches to the touch flow: the first tap docks the card and previews the star's
-  edges, a second tap on that star or the card's button toggles it, a tap on empty sky
+  solid edges, a second tap on that star or the card's button toggles it, a tap on empty sky
   dismisses the card, and the frame grows so the card clears the map. On desktop the card sits
   beside its star, never over it, and a click on a star hides it. A fresh card lets presses
   through to the stars beneath it; it takes the pointer, for hover-to-stay and **Full detail**,

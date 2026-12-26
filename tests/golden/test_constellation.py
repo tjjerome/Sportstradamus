@@ -44,7 +44,6 @@ from sportstradamus.dashboard.components.constellation_spacing import (
     X_RANGE,
 )
 from sportstradamus.dashboard.components.constellation_traces import (
-    _EDGE_ALPHA_MIN,
     EDGE_BASE_ALPHA,
     INACTIVE_ALPHA,
     INACTIVE_DESAT,
@@ -267,10 +266,10 @@ def test_all_ties_drawn_with_endpoint_keys_and_dashed_negative():
 
 
 def test_slip_edges_brighten_to_their_lit_alpha_over_the_faint_base_web():
-    # Every tie carries its |rho|-scaled lit alpha and is drawn at the faint base alpha (the
-    # base web) unless BOTH its endpoints are in the slip, which draws it lit. The JS reads
-    # lit to brighten a tie on a click before the rerun lands. A + B are in the slip, C is a
-    # candidate: A-B is lit; A-C and B-C stay at the faint base.
+    # Every tie carries its |rho|-scaled lit alpha and is drawn at its base alpha (the base
+    # web) unless BOTH its endpoints are in the slip, which draws it lit. The JS reads both to
+    # repaint a tie on a click before the rerun lands. A + B are in the slip, C is a
+    # candidate: A-B is lit; B-C stays at the faint base and A-C, which fights, is hidden.
     legs = _slip("A|PTS|Over", "B|REB|Under")
     pool = _pool(("A|PTS|Over", 0.4), ("B|REB|Under", 0.3), ("C|AST|Over", 0.3))
     ab, ac, bc = (
@@ -278,11 +277,13 @@ def test_slip_edges_brighten_to_their_lit_alpha_over_the_faint_base_web():
         frozenset(("A|PTS|Over", "C|AST|Over")),
         frozenset(("B|REB|Under", "C|AST|Over")),
     )
-    rho = {ab: 0.4, ac: -0.3, bc: 0.9}  # -0.3 takes |rho|; 0.9 hits the cap at 1
+    rho = {ab: 0.4, ac: -0.3, bc: 0.9}
     edges = _edge_by_pair(constellation_figure(legs, rho, pool))
-    assert all(edges[pair]["lit"] == min(1.0, _EDGE_ALPHA_MIN + abs(r)) for pair, r in rho.items())
+    for look in ("lit", "width"):
+        assert edges[ac][look] < edges[ab][look] < edges[bc][look], "stronger reads stronger"
     assert edges[ab]["opacity"] == edges[ab]["lit"]  # both in slip
-    assert edges[ac]["opacity"] == edges[bc]["opacity"] == EDGE_BASE_ALPHA  # candidate
+    assert edges[bc]["opacity"] == edges[bc]["base"] == EDGE_BASE_ALPHA  # candidate
+    assert edges[ac]["opacity"] == edges[ac]["base"] == 0.0  # candidate that fights
 
 
 def test_edges_ride_in_layout_meta_as_plain_json_never_as_traces():

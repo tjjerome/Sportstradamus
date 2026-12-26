@@ -335,6 +335,28 @@ def test_default_set_caps_legs_per_player():
     assert teams.count("NYK") >= MIN_PER_TEAM and teams.count("SAS") >= MIN_PER_TEAM
 
 
+def test_each_game_line_question_gets_one_star_its_best_side():
+    """The other sides are the same bet again or its mirror, and wait behind the lens."""
+    sides = {
+        "full moneyline home": ("full", "moneyline", 0.90),
+        "full moneyline not_away": ("full", "moneyline", 0.95),
+        "full moneyline away": ("full", "moneyline", 0.85),
+        "1h moneyline away": ("1h", "moneyline", 0.80),
+        "full total over": ("full", "total", 0.92),
+        "full total under": ("full", "total", 0.93),
+    }
+    universe = {
+        market: _row("NYK", "NYK", ev, market)
+        | {"Market Level": "matchup", "Game Window": window, "Game Market": kind}
+        for market, (window, kind, ev) in sides.items()
+    }
+    assert default_stars(universe, list(_TEAMS)) == [
+        "1h moneyline away",
+        "full moneyline not_away",
+        "full total under",
+    ]
+
+
 def test_in_slip_leg_beyond_the_cut_is_still_a_star():
     pool = _ladder(DEFAULT_STARS + 3)
     weakest = pool.to_dict("records")[DEFAULT_STARS + 2]

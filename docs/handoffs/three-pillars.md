@@ -278,4 +278,5 @@ checks and each league's read.
 - The correlation key is `Player|Market|Bet`, with no line: two lines of one market share it.
 - Line stars compete with players for the map's default places on `EV`
   (`constellation_spacing.default_stars`, outside the per-player and per-team floors). A line
-  at the app's fair price can outrank most player legs; if lines crowd the map, cap them there.
+  at the app's fair price can outrank most player legs, so only the highest-EV side of each
+  question (a window's winner, spread or total) competes.

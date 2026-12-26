@@ -15,19 +15,20 @@ slip burns at full team color; a candidate you haven't is the same color
 desaturated and dimmed — selection is alpha + saturation, not a ring (a gold ring
 read as a team color). Stories / Builder / Moon just pre-activate a subset.
 
-Edges are pairwise correlations (gold, width/opacity ∝ |ρ|, dashed when ρ < 0 —
-"fights the thesis"). The whole web is drawn as a **faint base layer** so the
+Edges are pairwise correlations (gold, bolder and brighter with |ρ|, dashed when ρ < 0 —
+"fights the thesis"). The ties that help are drawn as a **faint base layer** so the
 correlation structure reads before any leg is added; a tie whose **both stars are in the slip**
 brightens to full gold — the bright edges are the correlations among your slip's own
-legs, sketched over the rest, and hovering any star faint-previews its other ties. The
-*layout* still springs on the full correlation web, so a star's placement reflects every
-tie. Each team's most-connected leg is pinned to its side, so a cross-matchup leg floats
+legs, sketched over the rest, and hovering any star previews the others that help it. A tie
+that fights shows only once both its stars are in the slip, yet the *layout* reads every tie
+drawn, so a star's placement reflects them all. Each team's most-connected leg is pinned to its side, so a cross-matchup leg floats
 toward the centre and an unrepresented side leaves its half empty.
 
 A team, matchup or game line is a star like any other (DESIGN.md §4a): a team or matchup
 line fills with the team it backs and sits on that team's half, and a game line, which backs
 neither, rides a trace of its own (``game``) on the centre band, filled with both teams'
-colours as a gradient. The lines stand outside the per-player and per-team floors, and no
+colours as a gradient. One star stands for each question a game's lines ask, its highest-EV
+side; the other sides wait behind *look deeper*. The lines stand outside the per-player and per-team floors, and no
 model prices one, so its border makes no Over/Under call and no edge reaches it until the
 pair model prices it.
 
@@ -116,7 +117,6 @@ from sportstradamus.dashboard.components.constellation_spacing import (
 )
 from sportstradamus.dashboard.components.constellation_spring import star_positions
 from sportstradamus.dashboard.components.constellation_traces import (
-    EDGE_BASE_ALPHA,
     INACTIVE_ALPHA,
     LABEL_FONT_SIZE,
     LABEL_FONT_SIZE_MOBILE,
@@ -351,7 +351,6 @@ def constellation_figure(
         meta={
             "alts": {key: alt_note(main.line) for key, main in parents.items()},
             "edges": edge_records,
-            "edge_base": EDGE_BASE_ALPHA,
             "dim_alpha": INACTIVE_ALPHA,
             "focus_scale": focus_scale,
         }

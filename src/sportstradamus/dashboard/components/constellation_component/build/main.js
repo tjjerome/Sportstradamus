@@ -45,7 +45,7 @@
   const CONFIG = { displayModeBar: false, scrollZoom: false, responsive: true };
   const LOWER_CONFIG = { staticPlot: true, responsive: true, displayModeBar: false };
   const FRAME_PAD = 8; // headroom so top-row star labels aren't clipped
-  const HOVER_FAINT = 0.18; // faint opacity for a hidden edge previewed on hover
+  const HOVER_SHARE = 0.45; // of its lit opacity, what a tie previewed on hover shows at
   const HIDE_DELAY_MS = 220; // hover-intent: keep the card while the cursor travels to it
   // A fresh desktop card lets presses through to the stars under it, and takes the pointer only
   // once the pointer has rested on its star this long: longer than a pointer takes to pass over
@@ -581,15 +581,17 @@
   }
 
   // A tie touching a pending intent shows the slip to come — lit only when both ends are —
-  // and every other tie keeps the server's opacity. Hover lifts a star's ties to HOVER_FAINT.
+  // and every other tie keeps the server's opacity. Hover lifts the ties that help
+  // a star, the stronger the brighter; the ones that fight it wait until both legs are in.
   function paintEdges(list) {
     list.forEach(function (line) {
       const rec = line.rec;
       let alpha = rec.opacity;
       if (rec.a in intents || rec.b in intents) {
-        alpha = isLit(rec.a) && isLit(rec.b) ? rec.lit : meta.edge_base;
+        alpha = isLit(rec.a) && isLit(rec.b) ? rec.lit : rec.base;
       }
-      if (previewKey === rec.a || previewKey === rec.b) alpha = Math.max(alpha, HOVER_FAINT);
+      const previewed = previewKey === rec.a || previewKey === rec.b;
+      if (previewed && rec.dash !== "dot") alpha = Math.max(alpha, rec.lit * HOVER_SHARE);
       line.el.style.opacity = alpha;
     });
   }

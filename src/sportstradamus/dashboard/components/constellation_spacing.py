@@ -159,6 +159,14 @@ def settle(
     return placed
 
 
+def _question(line: Mapping) -> tuple:
+    """What a line settles: one window's winner, spread or total, or one team's own market."""
+    market = leg_field(line, "game_market")
+    if isinstance(market, str):
+        return leg_field(line, "game_window"), market
+    return leg_field(line, "player"), leg_field(line, "market")
+
+
 def default_stars(
     universe: Mapping[str, Mapping],
     teams: Sequence[str],
@@ -182,12 +190,20 @@ def default_stars(
     A team, matchup or game line stands outside both floors and takes a slot only in
     the open ranking: a game's lines all carry its home team's code as their player,
     so read as one player they would cap at ``per_player`` and spend that team's floor.
+    Only a question's highest-EV side competes: "A to win" and "B not to win" are one bet,
+    and the other side repeats its ties with the signs flipped.
     """
     ranked = sorted(
         (key for key, leg in universe.items() if is_priced(leg)),
         key=lambda key: (-leg_field_float(universe[key], "ev"), key),
     )
     lines = {key for key in ranked if is_line(universe[key])}
+    best_side: dict[tuple, str] = {}
+    for key in ranked:
+        if key in lines:
+            best_side.setdefault(_question(universe[key]), key)
+    folded = lines - set(best_side.values())
+    ranked = [key for key in ranked if key not in folded]
     chosen: list[str] = []
     legs_of_player: Counter[str] = Counter()
 

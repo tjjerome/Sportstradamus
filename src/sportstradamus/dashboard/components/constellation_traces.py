@@ -14,10 +14,12 @@ from __future__ import annotations
 
 from collections.abc import Container, Mapping, Sequence
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
 from sportstradamus.dashboard.columns import number_text
+from sportstradamus.dashboard.components.constellation_slate import MIN_LINE_RHO
 from sportstradamus.dashboard.components.constellation_spacing import X_RANGE, Y_RANGE
 from sportstradamus.dashboard.legs import bet_word, last_name, market_name
 from sportstradamus.dashboard.theme import GRAY, GREEN, RED, team_name
@@ -40,15 +42,17 @@ SIZE_MAX = 38
 INACTIVE_DESAT = 0.35
 INACTIVE_ALPHA = 0.60
 # Flat stroke width for the Over/Under border, every tier — matches the module's
-# other flat stroke constants (_EDGE_WIDTH_MIN) rather than scaling with star size.
+# other flat stroke constants (_EDGE_WIDTHS) rather than scaling with star size.
 BET_BORDER_WIDTH = 1.5
 # A star no model priced (every line) makes no Over/Under call, so its border draws
 # nothing; a clear stroke keeps the trace's one border width.
 NO_CALL_BORDER = "rgba(0,0,0,0)"
 
-_EDGE_WIDTH_MIN = 1.0
-_EDGE_WIDTH_SPAN = 6.0  # width at |ρ|=1 ≈ 7px; weak ties stay hairlines for contrast
-_EDGE_ALPHA_MIN = 0.25
+# Width in px and lit alpha of a tie, from the weakest one drawn to one at _EDGE_FULL_RHO or
+# over, about as strong as two different legs get: a weak tie is a hairline, a strong one bold.
+_EDGE_FULL_RHO = 0.6
+_EDGE_WIDTHS = (1.0, 7.0)
+_EDGE_ALPHAS = (0.3, 1.0)
 # The whole correlation web is drawn barely-there at this alpha so the structure reads
 # before any leg is added without drowning the field; a tie whose both endpoints are in
 # the slip brightens to full gold (edge_record), well above this base.
@@ -274,23 +278,26 @@ def edge_record(
 ) -> dict:
     """One correlation edge as the ``layout.meta`` record ``main.js`` draws as an SVG line.
 
-    Width ∝ |ρ|, dotted when ρ < 0, and no color: the JS strokes every edge in the
-    gold design token. ``opacity`` is a faint base alpha (``EDGE_BASE_ALPHA``) so the
-    whole web reads as a sketch, and ``lit`` — ``|ρ|``-scaled — only when **both**
-    endpoints are in the slip, so the slip's own correlations stand out over the rest.
-    Every record carries ``lit`` so a click can brighten a tie before the rerun lands.
+    Width grows with |ρ|, dotted when ρ < 0, and no color: the JS strokes every edge in the
+    gold design token. ``opacity`` is ``base``, faint so the whole web reads as a sketch
+    and nothing for a dotted tie, and ``lit`` (|ρ|-scaled) only when **both** endpoints are
+    in the slip, so the slip's own correlations stand out over the rest. Every record
+    carries both so a click can repaint a tie before the rerun lands.
     ``a`` and ``b`` let the JS faint-preview a star's other ties on hover; ``lens`` marks
     a tie one of the deeper lens's own stars owns, so it fades in and out with them.
     """
-    lit = min(1.0, _EDGE_ALPHA_MIN + abs(rho))
+    scale = (MIN_LINE_RHO, _EDGE_FULL_RHO)
+    lit = float(np.interp(abs(rho), scale, _EDGE_ALPHAS))
+    base = EDGE_BASE_ALPHA if rho > 0 else 0.0
     return {
         "a": a,
         "b": b,
         "x": [p0[0], p1[0]],
         "y": [p0[1], p1[1]],
-        "width": _EDGE_WIDTH_MIN + abs(rho) * _EDGE_WIDTH_SPAN,
+        "width": float(np.interp(abs(rho), scale, _EDGE_WIDTHS)),
         "dash": "dot" if rho < 0 else "solid",
-        "opacity": lit if a in active and b in active else EDGE_BASE_ALPHA,
+        "opacity": lit if a in active and b in active else base,
+        "base": base,
         "lit": lit,
         "lens": lens,
     }

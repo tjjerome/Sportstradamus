@@ -50,7 +50,7 @@ from sportstradamus.prediction.team_legs import corr_key, is_line
 # |ρ| floor for two legs to count as tied — the story-menu edge floor.
 MIN_EDGE_RHO = 0.05
 # |ρ| floor to draw a tie on the map and place stars by it, one for every game so a line always
-# means the same strength. At 0.1 most stars keep two lines or more; at 0.15 basketball's do not.
+# means the same strength. Higher, and basketball, whose ties are mostly 0.1 to 0.2, goes bare.
 MIN_LINE_RHO = 0.1
 
 # The Phase D decoration layer: an engraving under the stars, never gold. Gold is
