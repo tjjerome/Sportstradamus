@@ -332,8 +332,9 @@ def rung_book_legs(
         rungs = archive.get_ladder_rungs(
             league, market, day, sorted(set(players[positions])), exclude_books=DFS_PLATFORM_BOOKS
         )
-        # dict(groupby) reads DataFrameGroupBy.keys (the "entity" string) as a mapping and fails.
-        by_player = {entity: group for entity, group in rungs.groupby("entity")}  # noqa: C416
+        # As pairs first: dict() reads a bare groupby's ``keys`` (the "entity" string) as a
+        # mapping's and fails.
+        by_player = dict(tuple(rungs.groupby("entity")))
         for pos in positions:
             player_rungs = by_player.get(players[pos])
             if player_rungs is not None:
