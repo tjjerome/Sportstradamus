@@ -204,13 +204,19 @@ def _opponent(row: Mapping) -> str:
     return team_nickname(_text(row, "League"), _text(row, "Opponent"))
 
 
+def _noun(row: Mapping) -> str:
+    """The row's stat as its league says it, ``""`` for a market the board's map lacks."""
+    stat = _text(row, "Stat")
+    return stat_noun(row["League"], stat) if stat else ""
+
+
 def _matchup_clause(row: pd.Series) -> _Clause | None:
     """What the opponent does with the stat, true on either side: the edge clause names the bet."""
-    dvpoa, opponent = _num(row, "DVPOA"), _opponent(row)
-    if dvpoa is None or abs(dvpoa) < _DVPOA_NOTE_FLOOR or not opponent:
+    dvpoa, opponent, noun = _num(row, "DVPOA"), _opponent(row), _noun(row)
+    if dvpoa is None or abs(dvpoa) < _DVPOA_NOTE_FLOOR or not opponent or not noun:
         return None
     text = _why_variant(row, "matchup", "gives" if dvpoa > 0 else "takes")
-    return _Clause(_MATCHUP, text.format(opp=opponent, noun=stat_noun(row["League"], row["Stat"])))
+    return _Clause(_MATCHUP, text.format(opp=opponent, noun=noun))
 
 
 def _lineup_clause(row: pd.Series) -> _Clause | None:

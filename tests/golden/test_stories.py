@@ -411,6 +411,8 @@ def test_why_and_dek_clauses_are_bet_factual():
         dek = [clause.text for clause in _anchor_clauses("Joel Embiid", facts, _DATE)]
         expected = {v.format(p="Joel Embiid", **said) for v in bank["dek"]["matchup"][branch]}
         assert (len(dek) == 1 and dek[0] in expected) if in_dek else dek == []
+    # A market the board's map lacks has no league key to name the stat by.
+    assert _matchup_clause(pd.Series({**offer, "DVPOA": 0.10, "Stat": None})) is None
     for avg5, branch, in_dek in ((2.0, "above_against", False), (-2.0, "below_for", True)):
         facts = {**offer, "Avg 5": avg5, "Line": 30.5}
         why = {v.format(pronoun="his") for v in bank["why"]["form"][branch]}
