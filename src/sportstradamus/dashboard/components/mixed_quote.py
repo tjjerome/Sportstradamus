@@ -62,7 +62,7 @@ def _open_offer(leg: Mapping, game: pd.DataFrame, platform: str, now: pd.Timesta
     if pd.notna(kickoff):
         return kickoff > now.tz_localize(None)
     updated = pd.Timestamp(data.CURRENT_OFFERS_PATH.stat().st_mtime, unit="s", tz="UTC")
-    today = now.tz_convert("America/Chicago").date().isoformat()
+    today = now.tz_convert(data.OWNER_TZ).date().isoformat()
     return leg["date"] >= today and now - _BOARD_MAX_AGE <= updated <= now
 
 

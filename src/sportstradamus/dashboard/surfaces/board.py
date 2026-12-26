@@ -19,6 +19,7 @@ from sportstradamus.dashboard.components.slip_state import (
     platform_toggle,
 )
 from sportstradamus.dashboard.data import (
+    OWNER_TZ,
     format_ts,
     load_current_line_movement,
     load_current_meta,
@@ -81,9 +82,6 @@ SORTS = {
     "Kelly": ("Kelly", False),
     "Starts": (columns.STARTS, True),
 }
-
-# The owner's clock dates the slate (the crontab runs on Central time).
-OWNER_TZ = "America/Chicago"
 
 platform_col, sort_col, search_col = st.columns([1, 1.4, 2])
 with platform_col:

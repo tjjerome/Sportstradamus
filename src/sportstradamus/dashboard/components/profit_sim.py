@@ -20,7 +20,7 @@ import streamlit as st
 from sportstradamus.analysis import PROFIT_SIM_STRATEGIES, filter_bet_universe
 from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.components.hero import empty_mark, section
-from sportstradamus.dashboard.data import get_filtered_history, sport_filtered
+from sportstradamus.dashboard.data import OWNER_TZ, get_filtered_history, sport_filtered
 from sportstradamus.strategies.entry_replay import summary as entry_summary
 from sportstradamus.strategies.profit_sim import (
     N_MONTE_CARLO_DEFAULT,
@@ -317,7 +317,7 @@ def render_entry_results(results: pd.DataFrame) -> None:
     horizon = right.selectbox(
         "Replay window", list(_HORIZONS), index=1, key="entry_window", label_visibility="collapsed"
     )
-    cutoff = pd.Timestamp.now("America/Chicago").date() - timedelta(days=_HORIZONS[horizon])
+    cutoff = pd.Timestamp.now(OWNER_TZ).date() - timedelta(days=_HORIZONS[horizon])
     selected = results[results.source.eq(source) & results.day.ge(cutoff.isoformat())]
     if selected.empty:
         empty_mark("No active dates for this source and window")
