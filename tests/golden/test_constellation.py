@@ -31,7 +31,11 @@ from sportstradamus.dashboard.components.constellation_deep import (
     DEEP_SIZE_MIN,
 )
 from sportstradamus.dashboard.components.constellation_shapes import shape_catalog
-from sportstradamus.dashboard.components.constellation_slate import DECORATION, SHAPE_SCALE
+from sportstradamus.dashboard.components.constellation_slate import (
+    DECORATION,
+    MIN_LINE_RHO,
+    SHAPE_SCALE,
+)
 from sportstradamus.dashboard.components.constellation_spacing import (
     _STAR_GAP_PX,
     DEFAULT_STARS,
@@ -249,15 +253,14 @@ def test_all_ties_drawn_with_endpoint_keys_and_dashed_negative():
     pool = _pool(("A|PTS|Over", 0.4), ("B|REB|Under", 0.3), ("C|AST|Over", 0.3))
     corr = _corr(
         ("A|PTS|Over", "B|REB|Under", -0.4),  # negative → dashed
-        ("A|PTS|Over", "C|AST|Over", 0.1),
-        ("B|REB|Under", "C|AST|Over", 0.2),
-        ("A|PTS|Over", "C|AST|Over", 0.1),  # dupe ignored by the rho map
+        ("A|PTS|Over", "C|AST|Over", MIN_LINE_RHO),
+        ("B|REB|Under", "C|AST|Over", MIN_LINE_RHO - 0.01),  # a tie, but too weak for a line
+        ("A|PTS|Over", "C|AST|Over", MIN_LINE_RHO),  # dupe ignored by the rho map
     )
     edges = _edge_by_pair(constellation_figure(legs, corr, pool))
     assert set(edges) == {  # every |rho|>=floor pair, not a strongest-tie backbone
         frozenset(("A|PTS|Over", "B|REB|Under")),
         frozenset(("A|PTS|Over", "C|AST|Over")),
-        frozenset(("B|REB|Under", "C|AST|Over")),
     }
     assert edges[frozenset(("A|PTS|Over", "B|REB|Under"))]["dash"] == "dot"  # negative
     assert edges[frozenset(("A|PTS|Over", "C|AST|Over"))]["dash"] == "solid"  # positive

@@ -27,6 +27,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
   first release that allows Pillow 13.
 
 ### Changed
+- The constellation draws a line for a correlation of 0.1 or more (was 0.05) and seats its stars so the strongest lines follow the drawing.
 - A game's entry pool holds up to 4 legs a player, 24 a team and 40 a game (was 2, 12 and 24).
 - Entries show EV alone; Model EV stays on leg details and on slips saved before EV existed.
 - Story anchors, the edge line, Lab Correlations and the entry record read the fitted win chance.

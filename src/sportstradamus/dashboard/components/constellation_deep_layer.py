@@ -32,7 +32,7 @@ from sportstradamus.dashboard.components.constellation_deep import (
     deep_positions,
     deep_tier,
 )
-from sportstradamus.dashboard.components.constellation_slate import game_edges
+from sportstradamus.dashboard.components.constellation_slate import MIN_LINE_RHO, game_edges
 from sportstradamus.dashboard.components.constellation_spacing import X_RANGE, Y_RANGE
 from sportstradamus.dashboard.components.constellation_traces import (
     INACTIVE_ALPHA,
@@ -99,7 +99,7 @@ def add_deep_layer(
     alphas = ev_scale(
         deep + on_deep, info, floor=DEEP_ALPHA_MIN, ceiling=INACTIVE_ALPHA, among=deep
     ) | ev_scale(on_main, info, floor=DEEP_ALPHA_MIN, ceiling=INACTIVE_ALPHA, among=keys)
-    ties = game_edges(keys + promoted + deep, rho)
+    ties = game_edges(keys + promoted + deep, rho, MIN_LINE_RHO)
     _place(
         fig,
         pos,

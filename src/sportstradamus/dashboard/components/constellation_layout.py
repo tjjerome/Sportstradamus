@@ -26,6 +26,7 @@ from collections.abc import Container, Sequence
 
 import networkx as nx
 import numpy as np
+from scipy.spatial import cKDTree
 
 # Fewest supernodes that can carry a shape at all. Below this the cascade answers
 # "generic" before measuring anything — three points describe a triangle, not an
@@ -41,6 +42,18 @@ _EXPLODE_R0, _EXPLODE_DR, _EXPLODE_RMAX = 0.05, 0.015, 0.11
 # The x band each side's extra seats come from: its own half, and for a leg on neither team
 # a strip about the axis, where the layout puts a cross-matchup star anyway.
 _SEAT_BAND = {"L": (-1.0, 0.0), "R": (0.0, 1.0), None: (-0.2, 0.2)}
+
+# A straight tie is sampled at this many points, and a point this close to a line of the
+# drawing (template units, about a star's own radius) counts as running along it.
+_TIE_CHECKS = 24
+_ON_LINE = 0.05
+
+# What a length of tie on the drawing costs, against 1 for the same length off it: enough to
+# bring tied stars together where the drawing has no say.
+_LENGTH_PULL = 0.1
+
+# A trade of seats under this gain is float noise, and two of them could swap back and forth.
+_WORTH_A_TRADE = 1e-9
 
 _ZERO_READINGS = {
     "n": 0,
@@ -224,17 +237,33 @@ def _vertex_pools(vertices: dict[int, dict], teams: list[str]) -> dict[str | Non
     return pools
 
 
-def _placement_cost(
-    candidate_xy: tuple[float, float],
-    node: str,
-    rho: dict[frozenset, float],
-    positions: dict[str, tuple[float, float]],
-) -> float:
-    """Σ |ρ| · distance from ``node`` to every star already placed, at a candidate vertex."""
-    return sum(
-        rho.get(frozenset((node, other)), 0.0) * math.dist(candidate_xy, place)
-        for other, place in positions.items()
-    )
+def _tie_costs(strokes: np.ndarray, seats: np.ndarray) -> np.ndarray:
+    """What a straight tie between each two seats costs: the length it runs off the drawing."""
+    ways = seats[:, None] - seats
+    steps = np.linspace(0, 1, _TIE_CHECKS)[:, None, None, None]
+    gap, _ = cKDTree(strokes).query(seats + steps * ways)
+    return np.hypot(ways[..., 0], ways[..., 1]) * ((gap > _ON_LINE).mean(axis=0) + _LENGTH_PULL)
+
+
+def _swap_to_fit(
+    seat_of: np.ndarray, ties: np.ndarray, costs: np.ndarray, allowed: np.ndarray
+) -> np.ndarray:
+    """Trade seats, best trade first, until none lowers Σ ρ² · cost over the ties.
+
+    A row past the last star is an empty seat, so a star moving to one is a trade as well.
+    """
+    seat_of = seat_of.copy()
+    while True:
+        held = costs[np.ix_(seat_of, seat_of)]
+        moved = ties @ held  # what each row's ties would cost it from each other row's seat
+        stay = np.diag(moved)
+        change = moved + moved.T - stay[:, None] - stay + 2 * ties * held
+        legal = allowed[:, seat_of]
+        change[~(legal & legal.T)] = 0.0
+        one, other = np.unravel_index(np.argmin(change), change.shape)
+        if change[one, other] > -_WORTH_A_TRADE:
+            return seat_of
+        seat_of[[one, other]] = seat_of[[other, one]]
 
 
 def assign_stars(
@@ -253,56 +282,52 @@ def assign_stars(
     single-team game leaves the far side entirely to fillers, and that empty half
     is the truth about the game.
 
-    Placement is greedy over weighted degree. The busiest supernode on a side goes
-    first onto that side's most prominent free vertex, then each next one takes the
-    free vertex minimising ``Σ |ρ| · distance`` to what is already placed, so
-    strongly-tied stars end up near each other and their gold edge stays short.
-    Prominence breaks ties, which means it decides outright for an uncorrelated
-    game. A side with more supernodes than free vertices, the normal case, first gets
-    more seats along ``strokes``, the drawing's lines (:func:`_extra_seats`), which rank
-    behind every vertex.
+    A side with more supernodes than free vertices, the normal case, first gets more seats
+    along ``strokes``, the drawing's lines (:func:`_extra_seats`). The busiest supernode takes
+    the most prominent free seat, and so on down, which decides outright for an uncorrelated
+    game. From there stars trade seats within their side so the straight gold ties run along
+    the drawing as far as they can, the strongest counting most.
     """
     vertices = {vertex["id"]: vertex for vertex in template["vertices"]}
-    xy = {vid: (vertex["x"], vertex["y"]) for vid, vertex in vertices.items()}
-    prominence = {vid: vertex["prominence"] for vid, vertex in vertices.items()}
+    seats = [(vertex["x"], vertex["y"]) for vertex in template["vertices"]]
     side_of_team = dict(zip(teams, ("L", "R"), strict=False))
 
     strength: dict[str, float] = dict.fromkeys(supernodes, 0.0)
-    rho: dict[frozenset, float] = {}
     for node_a, node_b, weight in edges:
         strength[node_a] += abs(weight)
         strength[node_b] += abs(weight)
-        rho[frozenset((node_a, node_b))] = abs(weight)
 
     members: dict[str | None, list[str]] = defaultdict(list)
-    for node in sorted(supernodes):
+    for node in sorted(supernodes, key=lambda n: (-strength[n], n)):
         members[side_of_team.get(node_team.get(node))].append(node)
 
     pools = _vertex_pools(vertices, teams)
-    positions: dict[str, tuple[float, float]] = {}
-    used: set[int] = set()
+    seat_of: dict[str, int] = {}
     # Scarcest side first, so a contested centre vertex goes where it is needed most.
-    for side in sorted(members, key=lambda s: (len(pools.get(s, [])) - len(members[s]), s or "")):
-        free = [vid for vid in pools.get(side, []) if vid not in used]
+    for side in sorted(members, key=lambda s: (len(pools[s]) - len(members[s]), s or "")):
+        free = [seat for seat in pools[side] if seat not in seat_of.values()]
         short = max(len(members[side]) - len(free), 0)
-        for seat in _extra_seats(strokes, side, list(xy.values()), short):
-            free.append(len(xy))
-            prominence[len(xy)] = len(xy)
-            xy[len(xy)] = seat
-        for node in sorted(members[side], key=lambda n: (-strength[n], n)):
-            best = min(
-                free,
-                key=lambda vid: (
-                    _placement_cost(xy[vid], node, rho, positions),
-                    prominence[vid],
-                    vid,
-                ),
-            )
-            free.remove(best)
-            used.add(best)
-            positions[node] = xy[best]
+        extra = _extra_seats(strokes, side, seats, short)
+        added = range(len(seats), len(seats) + len(extra))
+        seats += extra
+        pools[side] = [*pools[side], *added]
+        seat_of |= zip(members[side], [*free, *added], strict=False)
 
-    return positions, sorted(set(vertices) - used)
+    nodes = list(seat_of)
+    ties = np.zeros((len(seats), len(seats)))
+    for node_a, node_b, weight in edges:
+        one, other = nodes.index(node_a), nodes.index(node_b)
+        # Squared, so a few strong ties are not outvoted by many weak ones.
+        ties[one, other] = ties[other, one] = weight**2
+    allowed = np.ones(ties.shape, dtype=bool)
+    for row, node in enumerate(nodes):
+        allowed[row] = np.isin(range(len(seats)), pools[side_of_team.get(node_team.get(node))])
+    empty = sorted(set(range(len(seats))) - set(seat_of.values()))
+    settled = _swap_to_fit(
+        np.array([*seat_of.values(), *empty]), ties, _tie_costs(strokes, np.array(seats)), allowed
+    )
+    positions = {node: seats[seat] for node, seat in zip(nodes, settled, strict=False)}
+    return positions, sorted(vid for vid in settled[len(nodes) :].tolist() if vid in vertices)
 
 
 def explode_clusters(

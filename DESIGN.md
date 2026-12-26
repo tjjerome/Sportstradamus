@@ -177,16 +177,16 @@ overlay that keeps its star's opacity and fades in with its lens; its card names
 conflicts with. Pairwise correlation |ρ| is the edge weight (gold,
 opacity/width ∝ |ρ|, dashed when ρ < 0 — "fights the thesis"); an edge stays hidden until one of
 its stars is in the slip and faintly previews on hover, so the clutter scales with the slip, not
-the game. Captions stay sparse — the slip's stars and the few biggest candidates; every other
-star's read lives in its hover card. Stars keep a minimum screen distance from one another: a
+the game. A tie draws a line from `MIN_LINE_RHO` up, the same floor in every game. Captions stay
+sparse — the slip's stars and the few biggest candidates; every other star's read lives in its hover card. Stars keep a minimum screen distance from one another: a
 star that would overlap slides along the drawing to the nearest clear spot on its own side, so
 the shape survives at the cost of a few pixels.
 Layout is **template-guided and team-anchored**: a game is classified by the shape of its own
 correlation graph and dealt one of the bank's sports-object templates, distinct across the whole
 night whatever league it belongs to and drawn only from the general library plus that league's own
-equipment — never another league's — and its stars take that template's vertices — most prominent vertex to
-most-connected leg, each team held to its own side, a player's tightly-tied legs collapsing to one
-vertex and exploding back as a knot. Every star sits on the drawing behind it: the vertices and the
+equipment — never another league's — and its stars take that template's vertices, seated so the gold
+ties, always straight lines, run along the drawing as far as they can, the strongest first, each
+team held to its own side, a player's tightly-tied legs collapsing to one vertex and exploding back as a knot. Every star sits on the drawing behind it: the vertices and the
 line-work joining them follow its silhouette or its own strokes, and a side with more legs than
 vertices seats the rest along its half of the drawing's lines, each in the emptiest stretch left. A
 game too thin to fill a template keeps the older

@@ -210,6 +210,14 @@ def test_a_star_never_lands_on_the_other_teams_half():
         assert (x < 0) == (teams[node] == "AAA"), node
 
 
+def test_the_strongest_tie_runs_along_the_drawing():
+    """Seats level with each other are nearer, but only the diagonal has a line to follow."""
+    nodes, teams, edges = _two_by_two()
+    strokes = np.array([(x / 10, -x / 10) for x in range(-9, 10)])
+    positions, _ = assign_stars(nodes, teams, ["AAA", "BBB"], edges, _MIRRORED, strokes)
+    assert (positions[nodes[0]], positions[nodes[2]]) == ((-0.9, 0.9), (0.9, -0.9))
+
+
 def test_layout_never_calls_hash():
     """``hash()`` on a ``str`` is per-process randomized, so a field seeded on it
     would re-deal itself between two views of the same night."""

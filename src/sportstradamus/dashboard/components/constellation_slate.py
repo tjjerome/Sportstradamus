@@ -47,8 +47,11 @@ from sportstradamus.dashboard.components.constellation_spacing import default_st
 from sportstradamus.leg_schema import is_priced, leg_field
 from sportstradamus.prediction.team_legs import corr_key, is_line
 
-# |ρ| floor to draw an edge or weight the layout — the story-menu edge floor.
+# |ρ| floor for two legs to count as tied — the story-menu edge floor.
 MIN_EDGE_RHO = 0.05
+# |ρ| floor to draw a tie on the map and place stars by it, one for every game so a line always
+# means the same strength. At 0.1 most stars keep two lines or more; at 0.15 basketball's do not.
+MIN_LINE_RHO = 0.1
 
 # The Phase D decoration layer: an engraving under the stars, never gold. Gold is
 # the correlation-edge color and nothing else, so no engraved stroke can be
@@ -125,18 +128,17 @@ def rho_map(corr: pd.DataFrame | None, game: str) -> dict[frozenset, float]:
     }
 
 
-def game_edges(keys: list[str], rho: Mapping[frozenset, float]) -> list[tuple[str, str, float]]:
-    """Every correlation tie among shown nodes (|ρ| ≥ floor), signed and sorted.
+def game_edges(
+    keys: list[str], rho: Mapping[frozenset, float], floor: float
+) -> list[tuple[str, str, float]]:
+    """Every correlation tie among shown nodes (|ρ| ≥ ``floor``), signed and sorted.
 
-    Feeds both the spring *layout* (which pulls on |ρ| so a leg's placement reflects
-    all its ties) and the *drawn* edges (one ``layout.meta`` record each, faint until
-    both endpoints are active). Sorted so the record order — hence the figure — is
-    deterministic.
+    Sorted so the record order — hence the figure — is deterministic.
     """
     node_set = set(keys)
     out = []
     for pair, r in rho.items():
-        if abs(r) < MIN_EDGE_RHO:
+        if abs(r) < floor:
             continue
         a, b = sorted(pair)
         if a in node_set and b in node_set:
@@ -244,11 +246,11 @@ def slate_shapes(
     Keyed by game, over the whole date rather than one league or one platform, so a
     game keeps its shape when the user switches Underdog ↔ Sleeper or narrows the
     sport filter, and no two games showing at the same time wear the same shape.
-    The graph classified is the one actually drawn — the capped default star set,
-    not every priced leg of the game — so the tuning cockpit's readings and
-    ``n_supernodes`` describe what a viewer sees. Team, matchup and game lines stay
-    out of the deal, so a night's shapes hold when its lines arrive: the deal reads
-    the player legs alone, and a game with no player leg is not dealt.
+    The stars classified are the ones actually drawn — the capped default star set,
+    not every priced leg of the game — so ``n_supernodes`` describes what a viewer sees;
+    their ties count from ``MIN_EDGE_RHO``, below the floor a line is drawn at. Team,
+    matchup and game lines stay out of the deal, so a night's shapes hold when its lines
+    arrive: the deal reads the player legs alone, and a game with no player leg is not dealt.
     """
     cfg = tuning()
     catalog = shape_catalog()["templates"]
@@ -258,7 +260,9 @@ def slate_shapes(
         universe = game_universe(group, [], {})
         keys = default_stars(universe, teams_of(str(game)))
         node_team = {key: leg_field(universe[key], "team") for key in keys}
-        edges = [(a, b, abs(r)) for a, b, r in game_edges(keys, rho_map(corr, str(game)))]
+        edges = [
+            (a, b, abs(r)) for a, b, r in game_edges(keys, rho_map(corr, str(game)), MIN_EDGE_RHO)
+        ]
         clusters, super_team, collapsed = supernodes(keys, node_team, edges)
         topo, readings = topology_class(sorted(clusters), super_team, collapsed, cfg)
         graphs[str(game)] = (str(group["League"].iloc[0]), topo, readings, len(clusters))

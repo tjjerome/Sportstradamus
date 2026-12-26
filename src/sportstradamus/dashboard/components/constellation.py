@@ -97,6 +97,7 @@ from sportstradamus.dashboard.components.constellation_deep import (
 )
 from sportstradamus.dashboard.components.constellation_deep_layer import add_deep_layer
 from sportstradamus.dashboard.components.constellation_slate import (
+    MIN_LINE_RHO,
     SHAPE_SCALE,
     SHAPE_SCALE_MOBILE,
     add_decoration,
@@ -249,7 +250,7 @@ def constellation_figure(
     add_team_tags(fig, league, teams)
     team_color = {team: team_colors(league, team)[0] for team in teams}
     rho = _parent_ties(rho or {}, parents) | display_correlations(universe, rho or {})
-    edges = game_edges(keys, rho)
+    edges = game_edges(keys, rho, MIN_LINE_RHO)
     floor, label_size, shape_scale, px, lens_size, deep_span, sky_y = (
         (
             SIZE_MIN_MOBILE,
