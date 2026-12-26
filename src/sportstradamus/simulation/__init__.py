@@ -53,7 +53,7 @@ from sportstradamus.simulation.basketball import live as basketball
 from sportstradamus.simulation.failures import guarded
 from sportstradamus.simulation.football import live as football
 from sportstradamus.simulation.hockey import live as hockey
-from sportstradamus.simulation.inputs import Game, line_quotes, named_games
+from sportstradamus.simulation.inputs import GAME_DAY_ZONE, Game, line_quotes, named_games
 from sportstradamus.simulation.run import Simulated, chances_and_legs, read_game
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.base import Stats
@@ -82,8 +82,6 @@ LEAGUES = {
 # overnight pre-warm leaves a run only what the day's news changed; this caps a day when
 # everything changed at once.
 RUN_BUDGET_S = 120.0
-# A game's date is its day in this zone.
-GAME_DAY_ZONE = "US/Eastern"
 # The first day a run's injury report was captured. No earlier row can be priced as its
 # run saw the game.
 FIRST_CAPTURE = pd.Timestamp("2026-11-13")

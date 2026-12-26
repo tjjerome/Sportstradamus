@@ -13,6 +13,8 @@ from sportstradamus.helpers.io import INJURY_CAPTURE_DIR, newest_capture
 from sportstradamus.stats.wnba import TEAM_ABBR_FIXUPS as WNBA_CODES
 
 REPORT_COLUMNS = ["team", "name", "status"]
+# A game's date is its day in this zone.
+GAME_DAY_ZONE = "US/Eastern"
 # The archive's market of a book's implied team total.
 TEAM_TOTALS = "Totals"
 # Its market of a team's chance to win, the hold removed.

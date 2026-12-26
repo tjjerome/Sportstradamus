@@ -106,7 +106,7 @@ def games(stat_data: StatsMLB) -> list[Game]:
         )
     ]
     held = {game.game_id for game in played}
-    today = f"{pd.Timestamp.now('US/Eastern'):%Y-%m-%d}"
+    today = f"{pd.Timestamp.now(shared.GAME_DAY_ZONE):%Y-%m-%d}"
     return played + [game for game in _scheduled(today) if game.game_id not in held]
 
 

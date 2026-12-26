@@ -16,7 +16,13 @@ from sportstradamus import simulation
 from sportstradamus.helpers import Archive
 from sportstradamus.simulation import anchor, render, report, store
 from sportstradamus.simulation.draws import GameDraws, stat_weights
-from sportstradamus.simulation.inputs import Game, book_totals, line_quotes, margin_of
+from sportstradamus.simulation.inputs import (
+    GAME_DAY_ZONE,
+    Game,
+    book_totals,
+    line_quotes,
+    margin_of,
+)
 from sportstradamus.simulation.run import (
     N_SIMS,
     SEED,
@@ -273,7 +279,7 @@ def slate_report(league: str, day: datetime | None, at: datetime | None) -> None
 
 def _next_day(games: list[Game]) -> pd.Timestamp:
     """The first day from today on, in the game day's zone, with a game on it."""
-    today = pd.Timestamp.now(tz=simulation.GAME_DAY_ZONE).normalize().tz_localize(None)
+    today = pd.Timestamp.now(tz=GAME_DAY_ZONE).normalize().tz_localize(None)
     ahead = [game.date for game in games if game.date >= today]
     if not ahead:
         raise click.ClickException("the schedule holds no game from today on")
