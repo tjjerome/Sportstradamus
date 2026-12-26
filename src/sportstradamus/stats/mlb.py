@@ -1049,9 +1049,9 @@ class StatsMLB(Stats):
         self.gamelog.drop_duplicates(subset=["gameId", "playerId"], keep="last", inplace=True)
         self.teamlog.drop_duplicates(subset=["gameId", "team"], keep="last", inplace=True)
 
-    def _playoff_flag(self, stats, date, teams):
-        """Flag postseason games from the stamped ``game type`` (historical) or the
-        ``Playoff`` bool on ``upcoming_games`` (upcoming). MLB game IDs carry no
+    def _playoff_flag(self, stats, date, games):
+        """Flag postseason games from the stamped ``game type`` (historical) or the ``Playoff``
+        bool of each player's own game in ``games`` (upcoming). MLB game IDs carry no
         season-type code, so the type is stamped at fetch; rows logged before the
         column existed (pre-backfill) carry no type and read as regular (0).
         """
@@ -1066,10 +1066,7 @@ class StatsMLB(Stats):
             else:
                 playoff = pd.Series(False, index=stats.index)
         else:
-            ug = self.upcoming_games
-            playoff = pd.Series(
-                {p: bool(ug.get(teams.get(p), {}).get("Playoff")) for p in stats.index}
-            )
+            playoff = pd.Series({p: bool(games[p].get("Playoff")) for p in stats.index})
         stats["Playoff"] = playoff.astype(int)
 
     def _playoff_teamlog(self):

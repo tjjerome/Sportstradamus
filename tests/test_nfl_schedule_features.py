@@ -1,7 +1,7 @@
 """Derivation + parity pin for the QW-4 NFL ``Weekday`` schedule feature (model track §6.3).
 
 ``StatsNFL._schedule_context`` emits ``Weekday`` (the game date's day-of-week) from the
-realized gamelog row (historical) or ``upcoming_games`` (upcoming). Both branches derive it
+realized gamelog row (historical) or each player's own schedule entry (upcoming). Both branches derive it
 from the game date, so they must agree. This pins that derivation and the historical-vs-
 upcoming parity the main harness can't reach (its synthetic logs are NBA, no schedule fields).
 
@@ -46,7 +46,7 @@ def _nfl_with_schedule() -> StatsNFL:
 
 def _context(s: StatsNFL) -> pd.DataFrame:
     stats = pd.DataFrame(index=list(TEAMS))
-    s._schedule_context(stats, GAMEDAY, dict(TEAMS))
+    s._schedule_context(stats, GAMEDAY, {p: s.upcoming_games[t] for p, t in TEAMS.items()})
     return stats
 
 
@@ -60,14 +60,15 @@ def test_schedule_context_historical_and_upcoming_agree(monkeypatch):
     historical = _context(s)  # real today >> GAMEDAY -> historical branch
 
     monkeypatch.setattr(nfl_module, "datetime", _FrozenDatetime)  # today == GAMEDAY
-    upcoming = _context(s)  # -> upcoming branch (reads upcoming_games)
+    upcoming = _context(s)  # -> upcoming branch (reads the schedule entries)
 
     assert historical["Weekday"].tolist() == upcoming["Weekday"].tolist()
 
 
 def test_a_dated_offer_reads_its_own_game_not_the_teams_next(monkeypatch):
     """A short-week game's props post before the team's next game is played: the offer for
-    the later game reads that game's side and opponent, an undated one the next game's."""
+    the later game reads that game's side, opponent, weekday and playoff flag, an undated one
+    the next game's."""
     monkeypatch.setattr(nfl_module, "datetime", _FrozenDatetime)
     sched = pd.DataFrame(
         {
@@ -89,6 +90,12 @@ def test_a_dated_offer_reads_its_own_game_not_the_teams_next(monkeypatch):
     )
     assert stats.upcoming_game("AAA", "2025-01-05")["Home"] is True
     assert stats.upcoming_game("AAA", None)["Opponent"] == "BBB"
+
+    features = pd.DataFrame(index=["P1"])
+    stats._schedule_context(features, GAMEDAY, {"P1": later})
+    stats._playoff_flag(features, GAMEDAY, {"P1": later})
+    # 2025-01-09 is a Thursday in week 19; the team's next game is a week-18 Sunday.
+    assert features.loc["P1", ["Weekday", "Playoff"]].tolist() == [3, 1]
 
 
 def test_fp_team_features_cache_by_season_week(monkeypatch):

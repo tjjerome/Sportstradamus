@@ -27,6 +27,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ### Changed
 - Story headlines are composed from an entry's legs in each league's own stat words, teams read by nickname, and story text is plainer; a sample of stories is logged with its legs.
+- A story's most prominent player leads it on either side: the rule that an Over leads only a shootout or a blowout is gone.
 - Two players' correlation mixes the pair table with the game's simulation, by weights refit nightly on how each has done.
 - Game scripts are families of tightly correlated entries, game lines included, and load only entries worth 0.95 a unit or more.
 - The constellation gives each game-line question one star, its highest-EV side, draws strong correlations bolder, and previews on hover only the ties that help.
@@ -90,6 +91,8 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
   refused pair prices $0, blocks Lock it in! and crosses its stars.
 
 ### Fixed
+- An NFL offer past its team's next game reads its own game's side, weekday and playoff flag; MLB reads its own playoff flag.
+- A slip reads pair correlations and refused pairs of its own league where two leagues share a game label.
 - Game lines price at what each app posts (Underdog's displayed payout, Sleeper's ask plus fee), so they reach the board and history; hand-entered game quotes are removed.
 - A game line no fit row covers prices at its app's fair price and reaches the board and the history, so the first lines of a kind can earn the fit that validates them; prophecize logs a level whose scored lines all miss the board.
 - Simulation total alignment damps oscillations around the sportsbook line.

@@ -730,11 +730,12 @@ class StatsNFL(Stats):
                 .to_dict(orient="index")
             )
 
-    def _schedule_context(self, stats, date, teams):
+    def _schedule_context(self, stats, date, games):
         """QW-4: emit the ``Weekday`` game-script feature (game date day-of-week).
 
-        Historical reads the realized gamelog row for ``date``; upcoming reads
-        ``upcoming_games``. Both derive Weekday from the game date, so they agree.
+        Historical reads the realized gamelog row for ``date``; upcoming reads each
+        player's own game in ``games``. Both derive Weekday from the game date, so they
+        agree.
         """
         if date < datetime.today().date():
             todays = (
@@ -744,15 +745,13 @@ class StatsNFL(Stats):
             )
             gameday = pd.to_datetime(todays["gameday"]).reindex(stats.index)
         else:
-            ug = self.upcoming_games
-            rows = {p: ug.get(teams.get(p), {}) for p in stats.index}
-            gameday = pd.to_datetime(pd.Series({p: r.get("gameday") for p, r in rows.items()}))
+            gameday = pd.to_datetime(pd.Series({p: games[p].get("gameday") for p in stats.index}))
 
         stats["Weekday"] = gameday.dt.dayofweek
 
-    def _playoff_flag(self, stats, date, teams):
+    def _playoff_flag(self, stats, date, games):
         """Flag postseason games from the gamelog ``season type`` (historical) or the
-        schedule-derived ``playoff`` bool carried on ``upcoming_games`` (upcoming).
+        schedule-derived ``playoff`` bool of each player's own game in ``games`` (upcoming).
         """
         if date < datetime.today().date():
             todays = (
@@ -762,10 +761,7 @@ class StatsNFL(Stats):
             )
             playoff = todays["season type"].reindex(stats.index) == "POST"
         else:
-            ug = self.upcoming_games
-            playoff = pd.Series(
-                {p: bool(ug.get(teams.get(p), {}).get("playoff")) for p in stats.index}
-            )
+            playoff = pd.Series({p: bool(games[p].get("playoff")) for p in stats.index})
         stats["Playoff"] = playoff.astype(int)
 
     def _series_context(self, stats, date, teams, opponents):

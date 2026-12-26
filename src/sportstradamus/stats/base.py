@@ -1724,6 +1724,7 @@ class Stats:
         non-MLB leagues.
         """
         pitchers = None
+        games = {}
         if date < datetime.today().date():
             todays_games = self._gamelog_on(date)
             todays_games.index = todays_games[self.log_strings["player"]]
@@ -1769,8 +1770,8 @@ class Stats:
         stats["Blowout"] = (stats["Spread"].abs() > _BLOWOUT_SPREAD_THRESHOLD[self.league]).astype(
             int
         )
-        self._schedule_context(stats, date, teams)
-        self._playoff_flag(stats, date, teams)
+        self._schedule_context(stats, date, games)
+        self._playoff_flag(stats, date, games)
         self._series_context(stats, date, teams, opponents)
         self._availability_context(stats, date, teams, opponents)
         self._weather_context(stats, date, game_ids)
@@ -1799,12 +1800,13 @@ class Stats:
         stats["MeanH2H"] = h2hgames[market].mean()
         stats["H2HPlayed"] = h2hgames[market].count()
 
-    def _schedule_context(self, stats, date, teams):
+    def _schedule_context(self, stats, date, games):
         """Hook: attach league-specific schedule-context columns. No-op on base.
 
         NFL overrides this to emit the Weekday feature (game date day-of-week) from
-        the gamelog (historical) or ``upcoming_games`` (upcoming). Called at the end
-        of :meth:`_game_context` so it shares the same date branch.
+        the gamelog (historical) or ``games``, each player's own schedule entry
+        (upcoming). Called at the end of :meth:`_game_context` so it shares the same
+        date branch.
         """
 
     def _availability_context(self, stats, date, teams, opponents):
@@ -1837,7 +1839,7 @@ class Stats:
         table = self._weather_history if date < datetime.today().date() else self._weather_forecast
         stats[list(table.columns)] = table.reindex(stats.index.map(game_ids)).to_numpy()
 
-    def _playoff_flag(self, stats, date, teams):
+    def _playoff_flag(self, stats, date, games):
         """Flag postseason games via the native game-ID season-type code.
 
         Handles the three leagues whose game ID encodes the season type

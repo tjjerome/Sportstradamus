@@ -124,9 +124,8 @@ def test_nfl_historical_from_season_type():
 
 def test_nfl_serve_from_upcoming_playoff_flag():
     s = StatsNFL()
-    s.upcoming_games = {"AAA": {"playoff": True}, "BBB": {"playoff": False}}
     stats = pd.DataFrame(index=["P1", "P2"])
-    s._playoff_flag(stats, FUTURE, {"P1": "AAA", "P2": "BBB"})
+    s._playoff_flag(stats, FUTURE, {"P1": {"playoff": True}, "P2": {"playoff": False}})
     assert stats.loc["P1", "Playoff"] == 1
     assert stats.loc["P2", "Playoff"] == 0
 
@@ -156,8 +155,7 @@ def test_mlb_historical_missing_game_type_reads_regular():
 
 def test_mlb_serve_from_upcoming_playoff_flag():
     s = StatsMLB()
-    s.upcoming_games = {"NYY": {"Playoff": True}, "BOS": {"Playoff": False}}
     stats = pd.DataFrame(index=["P1", "P2"])
-    s._playoff_flag(stats, FUTURE, {"P1": "NYY", "P2": "BOS"})
+    s._playoff_flag(stats, FUTURE, {"P1": {"Playoff": True}, "P2": {"Playoff": False}})
     assert stats.loc["P1", "Playoff"] == 1
     assert stats.loc["P2", "Playoff"] == 0
