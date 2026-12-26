@@ -43,7 +43,7 @@ from sportstradamus.helpers.parlay_modifiers import (
     reconcile,
     slip_pairs,
 )
-from sportstradamus.leg_schema import leg_label
+from sportstradamus.leg_schema import game_key, leg_label
 
 _CONFIG_DIR = resources.files(data) / "config"
 
@@ -194,7 +194,7 @@ for i, leg in enumerate(raw_legs):
     )
     legs_input.append(
         Leg(
-            str(leg["game"]),
+            game_key(leg),
             str(leg["team"]),
             str(leg["league"]),
             key_val,

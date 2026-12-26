@@ -32,6 +32,7 @@ from typing import NamedTuple
 from sportstradamus import data
 from sportstradamus.helpers.config import apply_modifier_overrides
 from sportstradamus.helpers.io import MODIFIER_OVERRIDES_PATH
+from sportstradamus.leg_schema import GameKey
 
 # A learned modifier is a ratio of two operator-read quotes; the app displays
 # them at 2 decimals, so a third digit is already at the noise floor.
@@ -41,7 +42,7 @@ MATCH_TOLERANCE = 0.005
 
 
 class Leg(NamedTuple):
-    game: str
+    game: GameKey
     team: str
     league: str
     key: str

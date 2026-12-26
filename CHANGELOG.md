@@ -92,7 +92,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ### Fixed
 - An NFL offer past its team's next game reads its own game's side, weekday and playoff flag; MLB reads its own playoff flag and series round.
-- A slip, a story's lead and the Games page read a game by league, date and matchup, so two leagues sharing a game label, or a matchup on two dates, no longer read each other's correlations, refused pairs or stories; the Games picker names the league.
+- A slip, a story's lead, the Games page and the Modifiers lab read a game by league, date and matchup, so two leagues sharing a game label, or a matchup on two dates, no longer read each other's correlations, refused pairs or stories; the Games picker names the league.
 - Game lines price at what each app posts (Underdog's displayed payout, Sleeper's ask plus fee), so they reach the board and history; hand-entered game quotes are removed.
 - A game line no fit row covers prices at its app's fair price and reaches the board and the history, so the first lines of a kind can earn the fit that validates them; prophecize logs a level whose scored lines all miss the board.
 - Simulation total alignment damps oscillations around the sportsbook line.
