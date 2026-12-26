@@ -4,12 +4,26 @@ on:
   push:
     branches: [main, devel]
   pull_request:
+  schedule:
+    # Mondays 12:00 UTC: an advisory published against an unchanged lockfile still surfaces.
+    - cron: "0 12 * * 1"
+
+permissions:
+  contents: read
 
 jobs:
   quality:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # gitleaks scans the pushed commit range, so it needs history.
+          fetch-depth: 0
+
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install Poetry
         run: pipx install poetry
@@ -31,6 +45,17 @@ jobs:
         run: |
           cp tests/ci_fixtures/data/*.json src/sportstradamus/data/config/
           cp tests/ci_fixtures/creds/keys.json src/sportstradamus/creds/keys.json
+
+      - name: Dependency vulnerabilities (pip-audit)
+        # Audits the installed lockfile. torch comes from the PyTorch CPU index, which
+        # PyPI's advisory data does not cover, so it is skipped by pip-audit itself.
+        # Each ignored advisory has no fixed release and is unreachable here:
+        #   GHSA-fhjh-xqqj-cjf5 (lightgbm): needs a crafted model file; only our own load.
+        #   GHSA-rr9w-vmjp-9cg9 (pillow): needs ImageMath on a crafted TIFF; never called.
+        run: >
+          poetry run pip-audit --local
+          --ignore-vuln GHSA-fhjh-xqqj-cjf5
+          --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
       - name: Quality gate (scripts/check.sh --full)
         # Lint, format, the fast and slow tests, integration in fake mode (stubbed
