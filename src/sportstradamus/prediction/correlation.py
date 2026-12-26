@@ -17,7 +17,6 @@ import warnings
 from itertools import combinations
 from typing import Literal
 
-import line_profiler
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
@@ -587,7 +586,6 @@ def _game_simulation(game_df, league, date, game, scored_at):
     return simulation.board_draws(scored_at).get((league, str(date), game))
 
 
-@line_profiler.profile
 def _process_league_games(
     df,
     league_df,
@@ -672,7 +670,6 @@ def _process_league_games(
     return parlay_df
 
 
-@line_profiler.profile
 def find_correlation(
     offers,
     stats,

@@ -10,7 +10,6 @@ from datetime import date, datetime, timedelta
 from functools import cached_property, partial
 from pathlib import Path
 
-import line_profiler
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
@@ -1156,7 +1155,6 @@ class Stats:
 
         self.teamProfile = teamstats
 
-    @line_profiler.profile
     def window_short_logs(self, date):
         """Slice the player and team logs to the 300-day as-of window before ``date``.
 
@@ -1324,7 +1322,6 @@ class Stats:
         self.profiled_market = market
         return date
 
-    @line_profiler.profile
     def profile_market(self, market, date=datetime.today().date()):
         date = self._begin_profile_market(market, date)
         if date is None:
@@ -1593,7 +1590,6 @@ class Stats:
 
         self.playerProfile.fillna(0, inplace=True)
 
-    @line_profiler.profile
     def get_stats(self, market, offers, date=datetime.today().date()):
         self.profile_market(market, date)
         self._ensure_comps(date=date)

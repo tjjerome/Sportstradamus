@@ -16,7 +16,6 @@ from collections.abc import Callable, Mapping
 from decimal import Decimal
 from itertools import chain
 
-import line_profiler
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
@@ -123,7 +122,6 @@ def _split_by_level(markets: dict[str, list[dict]]) -> tuple[dict, dict]:
     return player, other
 
 
-@line_profiler.profile
 def process_offers(offer_dict, book, stats, *, scored_at: pd.Timestamp) -> list[dict]:
     """Score all offers from one platform and stamp them; return the stamped records.
 

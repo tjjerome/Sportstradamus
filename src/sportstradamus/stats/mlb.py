@@ -8,7 +8,6 @@ from bisect import bisect_left
 from datetime import datetime, timedelta
 from functools import partial
 
-import line_profiler
 import numpy as np
 import pandas as pd
 import statsapi as mlb
@@ -1092,7 +1091,6 @@ class StatsMLB(Stats):
         game_type = this_game["game type"].iloc[0] if not this_game.empty else game.get("game type")
         return _MLB_SERIES_GAMES_TO_WIN.get(game_type, _MLB_DEFAULT_SERIES_WINS)
 
-    @line_profiler.profile
     def profile_market(self, market, date=datetime.today().date()):
         date = self._begin_profile_market(market, date)
         if date is None:

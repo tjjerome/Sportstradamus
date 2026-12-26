@@ -16,7 +16,6 @@ import warnings
 from datetime import date, datetime
 from itertools import chain
 
-import line_profiler
 import numpy as np
 import pandas as pd
 
@@ -139,7 +138,6 @@ def _score_market(offers, league, market, book, stat_data, date):
     return model_prob(offers, league, market, book, stat_data, playerStats)
 
 
-@line_profiler.profile
 def match_offers(offers, league, market, platform, stat_data, date):
     """Build a feature matrix for ``offers`` from the ``Stats`` object.
 

@@ -25,7 +25,6 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial, partialmethod
 
 import click
-import line_profiler
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
@@ -255,7 +254,6 @@ def _stamp_alt_line(offers: pd.DataFrame) -> pd.DataFrame:
     ),
 )
 @LOG_LEVEL_OPTION
-@line_profiler.profile
 def main(progress, contest_variant, log_level):
     """Run the full prediction pipeline and write parquet snapshots for the dashboard."""
     # style: allow-complexity — prophecize entrypoint: the job's stages in their order, the
