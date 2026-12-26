@@ -18,9 +18,10 @@ from typing import TYPE_CHECKING
 import click
 
 from sportstradamus.collectors import dispatch, runner
-from sportstradamus.collectors._options import CATALOG_OPTION, LOG_LEVEL_OPTION, load_or_empty
+from sportstradamus.collectors._options import CATALOG_OPTION, load_or_empty
 from sportstradamus.collectors.catalog import load_catalog
 from sportstradamus.collectors.report import build_url, existing_parquet_rows
+from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.logging import get_logger
 
 if TYPE_CHECKING:

@@ -19,13 +19,13 @@ from sportstradamus.collectors._options import (
     BACKFILL_REQUEST_PAUSE_S,
     BACKFILL_WEEK_PAUSE_S,
     CATALOG_OPTION,
-    LOG_LEVEL_OPTION,
     TOKEN_PREVIEW_CHARS,
     load_or_empty,
     mode_option,
 )
 from sportstradamus.collectors.auth import extract_auth_updates, update_keys
 from sportstradamus.collectors.catalog import load_catalog
+from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.logging import get_logger
 
 if TYPE_CHECKING:

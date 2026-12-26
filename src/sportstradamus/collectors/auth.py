@@ -72,10 +72,6 @@ _CURL_SKIP_VALUE_FLAGS = frozenset({"-b", "--cookie", "-A", "--user-agent", "-e"
 # Backslash-newline continuation in shell here-doc style curls.
 _LINE_CONTINUATION_RE = re.compile(r"\\\s*\r?\n")
 
-# Number of leading characters to echo when previewing a token value —
-# enough to confirm it changed without leaking the full secret.
-_TOKEN_PREVIEW_CHARS = 24
-
 
 @dataclass(frozen=True)
 class AuthFields:
@@ -158,24 +154,6 @@ def _resolve_slot(
         if from_env is not None:
             return from_env
     return keys.get(field_name, "")
-
-
-def refresh_auth_from_curl(
-    curl_text: str, fields: AuthFields, *, keys_path: Path | None = None
-) -> tuple[Path, dict[str, str]]:
-    """Extract auth headers from a curl and write them into keys.json.
-
-    Returns ``(path, updates)`` where ``updates`` is keyed by keys.json
-    field name for whichever of the source's slots the curl carried. When
-    no matching headers are found, ``updates`` is empty and keys.json is
-    still (idempotently) rewritten with no changes.
-
-    Raises:
-        ValueError: If the input is not a curl command.
-    """
-    updates = extract_auth_updates(curl_text, fields)
-    path = update_keys(updates, path=keys_path)
-    return path, updates
 
 
 def extract_auth_updates(curl_text: str, fields: AuthFields) -> dict[str, str]:
