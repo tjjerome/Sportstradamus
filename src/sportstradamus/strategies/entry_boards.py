@@ -87,7 +87,8 @@ def historical_boards(day: str, rows: pd.DataFrame) -> Iterator[tuple[pd.DataFra
         "/".join(sorted((t, o))) for t, o in zip(players.Team, players.Opponent, strict=True)
     ]
     players["Stat"] = [
-        archive_market(l, m) for l, m in zip(players.League, players.Market, strict=True)
+        archive_market(league, market)
+        for league, market in zip(players.League, players.Market, strict=True)
     ]
     players["Opp Boost"] = np.where(
         players.Bet.eq("Over"), players["Payout Under"], players["Payout Over"]

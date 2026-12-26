@@ -228,9 +228,7 @@ def join_clv(distinct_legs: dict[tuple, dict], archive) -> dict[tuple, dict]:
 
     resolved = clv.fill_from_archive(frame, archive)
     out: dict[tuple, dict] = {}
-    for key, leg, (_, row) in zip(
-        distinct_legs.keys(), distinct_legs.values(), resolved.iterrows(), strict=True
-    ):
+    for key, (_, row) in zip(distinct_legs, resolved.iterrows(), strict=True):
         out[key] = {
             "close_market_prob": row["Close Market Prob"],
             "market_clv": row["Market CLV"],

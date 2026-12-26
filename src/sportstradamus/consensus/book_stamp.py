@@ -14,9 +14,8 @@ import pandas as pd
 from sportstradamus.consensus import book_consensus
 from sportstradamus.helpers.training_quotes import DFS_PLATFORM_BOOKS
 
-# What a run stamps on each offer: the books' chance of the side the offer took (their
-# weighted consensus, then the plain mean of the same quotes, kept to read it against), how
-# many price its line, its class of coverage and the newest of those quotes.
+# What names one game selection in the archive's game ladder, in the argument order of
+# ``Archive.get_game_rungs``, which takes them unpacked.
 _BOOK_KEYS = [
     "League",
     "Game Market",
@@ -29,6 +28,9 @@ _BOOK_KEYS = [
     "Commence",
 ]
 
+# What a run stamps on each offer: the books' chance of the side the offer took (their
+# weighted consensus, then the plain mean of the same quotes, kept to read it against), how
+# many price its line, its class of coverage and the newest of those quotes.
 COLS: list[str] = ["Book Prob", "Book Mean", "Book Count", "Book Class", "Book Observed At"]
 
 # A poll older than this at the run is no quote. Walk-forward, the picks a quote past eight

@@ -39,9 +39,8 @@ from sportstradamus.helpers import platform_payout
 # without making the Streamlit page sluggish. Gate callers override to 1.
 N_MONTE_CARLO_DEFAULT: int = 100
 
-# Quarter-Kelly hedge against win-prob estimation noise (matches the live
-# pickem sizer in ``strategies/kelly.py``); the dashboard uses straight Kelly
-# capped at 5% per leg, so we preserve that cap here.
+# The most of the bankroll one Kelly-sized bet may take. The dashboard's panel sized
+# straight Kelly capped at 5% per leg, and the simulator keeps that cap.
 _KELLY_CAP_FRACTION: float = 0.05
 
 # Default Monte-Carlo seed; the page used 42, so we keep it for parity.
@@ -274,10 +273,6 @@ def summarize_runs(result: pd.DataFrame, initial_bankroll: float) -> dict[str, f
         "sharpe": sharpe,
         "win_rate": win_rate,
     }
-
-
-# --------------------------------------------------------------------------- #
-# Internal helpers
 
 
 def _pick_day_bets(
