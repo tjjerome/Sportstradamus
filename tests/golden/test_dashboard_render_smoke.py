@@ -607,17 +607,42 @@ def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):
 
 def test_games_loads_the_highest_ev_entry_where_a_game_has_no_script(monkeypatch, tmp_path):
     """The best entry is the platform's highest fitted EV, not the model's highest claim, and
-    a combo with no EV or another app's entry never takes its place."""
+    a combo with no EV or another app's entry never takes its place. The best entry holding a
+    game line loads from its own button, on the line's own rung and side."""
     picks = [
         {**_OFFER_ROWS[0], "Player": player, "Fit Prob": 0.52, "EV": 0.96}
         for player in ("J. Brunson", "K. Towns", "M. Bridges")
     ]
+    total = {
+        **_OFFER_ROWS[0],
+        "Player": "SAS",
+        "Team": "SAS",
+        "Opponent": "NYK",
+        "Market Level": "game",
+        "Game Market": "total",
+        "Game Window": "full",
+        "Game Tie": "push",
+        "Boost": 1.8,
+        "Fit Prob": 0.53,
+        "EV": 0.95,
+        "Win Prob": None,
+        "Model EV": None,
+    }
+    rungs = [
+        {**total, "Line": line, "Game Outcome": side, "Market": f"full total {side} push"}
+        | {"Game Option ID": f"{side}-{line}"}
+        for line in (220.5, 221.5)
+        for side in ("over", "under")
+    ]
     brunson, towns, bridges = map(build_leg, picks)
+    under = build_leg(rungs[3])
+    picks += rungs
     entry = {"Game": "NYK/SAS", "Date": "2026-07-04", "Platform": "Underdog", "Boost": 3.5}
     entries = [
         {**entry, "EV": 0.94, "Model EV": 1.40, "legs": [brunson, bridges]},
         {**entry, "EV": 1.04, "Model EV": 1.02, "legs": [brunson, towns]},
         {**entry, "EV": None, "Model EV": None, "legs": [towns, bridges]},
+        {**entry, "EV": 0.97, "Model EV": None, "legs": [under, brunson, towns]},
         {**entry, "EV": 1.20, "Model EV": 1.20, "legs": [towns, bridges], "Platform": "Sleeper"},
     ]
     data_module = importlib.import_module("sportstradamus.dashboard.data")
@@ -632,10 +657,17 @@ def test_games_loads_the_highest_ev_entry_where_a_game_has_no_script(monkeypatch
     at.switch_page("surfaces/games.py")
     at.run()
     assert not at.exception
-    assert _stat_cells(at)["EV"] == "1.04"
+    shown = [b.label for b in at.button if b.key in {"best_entry_load", "best_line_load"}]
+    assert shown == ["Load best entry", "Load best line entry"]
+    strips = [m.value for m in at.markdown if "Payout" in m.value and "stat-value" in m.value]
+    assert ["1.04" in strips[0], "0.97" in strips[1]] == [True, True]
     at.button(key="best_entry_load").click().run()
     assert not at.exception
     assert [leg["player"] for leg in at.session_state["slip_legs"]] == ["J. Brunson", "K. Towns"]
+    at.button(key="best_line_load").click().run()
+    assert not at.exception
+    line = at.session_state["slip_legs"][0]
+    assert (line["game_option_id"], line["line"]) == ("under-221.5", 221.5)
 
 
 def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):

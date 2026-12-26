@@ -39,7 +39,11 @@ from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
 from sportstradamus.leg_schema import build_leg, leg_label
 from sportstradamus.prediction.entry_pricing import contextual_ev, settled_multiplier
 from sportstradamus.prediction.joint import parlay_payout_prob, psd_or_none
-from sportstradamus.prediction.mixed_entries import MixedQuote, settled_quote_payout
+from sportstradamus.prediction.mixed_entries import (
+    MixedQuote,
+    settled_quote_payout,
+    underdog_quote,
+)
 from sportstradamus.prediction.payouts import (
     LEG_LOSS,
     LEG_PUSH,
@@ -559,7 +563,7 @@ def test_astrolabe_payload_rests_on_an_unpriced_slip():
     assert astrolabe_payload(score) == {"legs": 2}
 
 
-def test_mixed_entry_prices_outright_win_and_only_uses_the_entered_quote():
+def test_mixed_entry_prices_on_posted_prices_until_a_quote_is_entered():
     picks = [
         _leg("X", "match points", "Over", 44.5, 0.5, 1.85, "X/Y")
         | {
@@ -582,9 +586,14 @@ def test_mixed_entry_prices_outright_win_and_only_uses_the_entered_quote():
     args = {"platform": "Underdog", "bankroll": Decimal("1000")}
     unquoted = score_slip(picks, corr, _mods([]), **args)
     assert unquoted.joint_p > 0.5 * 0.6 * 0.7
-    assert unquoted.payout == 0
-    assert unquoted.ev is None
-    assert "break-even" in payout_check(picks, "Combo", unquoted.joint_p, 0)[0]
+    # 3.5x for two picks on a tenth of the stake held and nine tenths through the line, cut by
+    # what the line gains from rising with a pick beside it.
+    uncut = 3.5 * (0.1 + 0.9 * 1.85)
+    assert unquoted.payout == pytest.approx(uncut * 0.21 / unquoted.joint_p)
+    assert unquoted.payout_approximate and unquoted.lockable
+    held = 0.1 / (0.1 + 0.9 * 1.85) * unquoted.payout
+    lost = 0.6 * 0.7 - unquoted.joint_p
+    assert unquoted.ev == pytest.approx(unquoted.joint_p * unquoted.payout + lost * held)
 
     quote = MixedQuote({("win", 0, 0): Decimal("6.1")})
     quoted = score_slip(picks, corr, _mods([]), mixed_quote=quote, **args)
@@ -596,3 +605,16 @@ def test_mixed_entry_prices_outright_win_and_only_uses_the_entered_quote():
     assert score_slip(other_game, corr, _mods([]), **args).joint_p is None
     sleeper = score_slip(other_game, corr, _mods([]), **(args | {"platform": "Sleeper"}))
     assert sleeper.joint_p is not None
+    assert sleeper.ev is None and not sleeper.lockable
+
+
+def test_the_implied_combo_payout_meets_the_apps_own_quotes():
+    """Two slips read in the app: a 45.78c contract and its 2c fee beside two even props, and a
+    1.79x moneyline beside picks shown at 1.62x and 2.33x, where an even pick shows 1.87x."""
+    even = np.full(3, 0.5)
+    contract = np.array([1 / (0.4578 + 0.02), 1.0, 1.0])
+    props = underdog_quote(contract, 0, even, np.eye(3), 1.0)
+    assert float(props.all_hit) == pytest.approx(6.91, rel=0.01)
+    moneyline = np.array([1.79, 1.62 / 1.87, 2.33 / 1.87])
+    priced = underdog_quote(moneyline, 0, even, np.eye(3), 1.0)
+    assert float(priced.all_hit) == pytest.approx(6.50, rel=0.01)

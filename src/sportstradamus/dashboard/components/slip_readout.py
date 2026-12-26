@@ -47,7 +47,10 @@ def rail_lines(score: SlipScore, legs: Sequence[Mapping]) -> list[str]:
             f"Joint win probability {score.joint_p:.1%}",
             *payout_check(legs, score.play_type, score.joint_p, score.payout),
             *(
-                [f"Quoted payout {score.payout:.2f}x · EV {score.ev:.2f}"]
+                [
+                    f"{'Estimated' if score.payout_approximate else 'Quoted'} payout "
+                    f"{score.payout:.2f}x · EV {score.ev:.2f}"
+                ]
                 if score.ev is not None
                 else []
             ),

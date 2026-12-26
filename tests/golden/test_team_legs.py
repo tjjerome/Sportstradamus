@@ -382,7 +382,7 @@ def test_a_games_matchup_and_total_never_share_an_entry():
     assert "line" in reason.lower()
 
 
-def test_captured_game_option_uses_its_pair_cell_and_emits_an_unquoted_combo(monkeypatch, lines):
+def test_captured_game_option_uses_its_pair_cell_and_prices_its_combo(monkeypatch, lines):
     game = {
         **lines["game"],
         "Game ID": "400",
@@ -399,7 +399,8 @@ def test_captured_game_option_uses_its_pair_cell_and_emits_an_unquoted_combo(mon
     _, entries = _search(monkeypatch, [*board, game], corr_sink=sink)
     mixed = entries.loc[entries["Entry Type"].eq("Combo")]
     assert not mixed.empty
-    assert mixed["EV"].isna().all()
+    # The stake held back for the picks still pays when the line alone misses.
+    assert (mixed["EV"] > mixed["Joint Prob"] * mixed["Boost"]).all()
     assert np.allclose(mixed["Joint Prob"] * mixed["Break-even Payout"], 1)
     assert all(
         mixed["legs"].map(lambda legs: sum(l["game_option_id"] == "first-half-over" for l in legs))

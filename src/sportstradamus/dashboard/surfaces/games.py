@@ -54,7 +54,7 @@ from sportstradamus.dashboard.lenses import price_board, unlocked
 from sportstradamus.dashboard.narrative import (
     SHAPE_DISPLAY,
     SHAPE_HELP,
-    best_entry,
+    best_entries,
     context_strip,
     game_date_mask,
     game_headline,
@@ -181,18 +181,18 @@ def _render_hero(
     )
 
 
-def _render_best_entry(
+def _render_best_entries(
     parlays: pd.DataFrame, platform: str, game: str, date: str, offers: pd.DataFrame
 ) -> None:
-    """The search's highest-EV entry for the game, loaded into the constellation on request."""
-    entry = best_entry(parlays, game=game, date=date, platform=platform)
-    if entry is None:
-        return
-    stat_strip([Stat("EV", f"{entry['EV']:.2f}"), Stat("Payout", f"{entry['Boost']:.2f}x")])
-    st.markdown("  \n".join(leg_label(leg) for leg in entry["legs"]))
-    if st.button("Load best entry", key="best_entry_load"):
-        load_story(entry["legs"], platform, offers)
-        st.rerun()
+    """The search's best entry for the game and its best with a line, each with a load button."""
+    entries = best_entries(parlays, game=game, date=date, platform=platform)
+    buttons = (("Load best entry", "best_entry_load"), ("Load best line entry", "best_line_load"))
+    for entry, (label, key) in zip(entries, buttons, strict=False):
+        stat_strip([Stat("EV", f"{entry['EV']:.2f}"), Stat("Payout", f"{entry['Boost']:.2f}x")])
+        st.markdown("  \n".join(leg_label(leg) for leg in entry["legs"]))
+        if st.button(label, key=key):
+            load_story(entry["legs"], platform, offers)
+            st.rerun()
 
 
 def _story_menu(sub: pd.DataFrame, story_ids: list) -> tuple[dict, int]:
@@ -420,7 +420,7 @@ else:
             date=focus_date,
             forecasts=forecasts,
         )
-        _render_best_entry(parlays, platform, focus_game, focus_date, offers)
+        _render_best_entries(parlays, platform, focus_game, focus_date, offers)
         _render_story(stories, platform, focus_game, focus_date, offers)
 
 st.divider()

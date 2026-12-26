@@ -13,7 +13,11 @@ from sportstradamus.leg_schema import build_leg
 from sportstradamus.prediction import team_legs
 from sportstradamus.prediction.entry_pricing import entry_tiers, expected_entry
 from sportstradamus.prediction.joint import pair_joint, parlay_payout_prob, psd_or_none
-from sportstradamus.prediction.mixed_entries import all_hit_probability
+from sportstradamus.prediction.mixed_entries import (
+    all_hit_probability,
+    quoted_value,
+    underdog_quote,
+)
 from sportstradamus.prediction.payouts import MIN_PRODUCT_BOOST, SLEEPER_FLEX_MIN_SIZE
 
 
@@ -69,6 +73,10 @@ class GameScoringContext:
 # synthetic pool of boosted legs); at this width a game at the pool cap costs about 1.4 s.
 _BEAM_WIDTH: int = 1000
 
+# The same for entries holding a game line. Any two picks on both teams satisfy the app beside
+# one, so its good sets sit near the front: on 34 saved Underdog games this width found every
+# best entry the wider one did, in half the time.
+_LINE_BEAM_WIDTH: int = 300
 
 # Admissible sets exact-priced per entry size, from the head of the beam. Each costs a copula
 # call of up to 20 ms, so with no value floor left this is what bounds a game's run time.
@@ -195,7 +203,11 @@ def _parlay_row(
 
 
 def mixed_entry_candidates(g: GameArrays, bet_df: dict, info: dict, max_size: int) -> list[dict]:
-    """Enumerate structurally eligible mixed entries without assuming a payout."""
+    """A game's entries holding one of its lines, ranked by value on Underdog.
+
+    Sleeper publishes no payout rule for a line beside player picks, so its entries carry the
+    joint chance and break-even payout alone, ranked by that chance.
+    """
     lines = [i for i, leg in bet_df.items() if team_legs.pair_market(leg)]
     if not lines:
         return []
@@ -203,7 +215,13 @@ def mixed_entry_candidates(g: GameArrays, bet_df: dict, info: dict, max_size: in
     if len(players) < 2:
         return []
     win = g.p_fit * (1 - g.p_push)
-    pair_strength = pair_joint(np.clip(win, 1e-6, 1 - 1e-6), g.C)
+    chance = np.clip(win, 1e-6, 1 - 1e-6)
+    pair_strength = pair_joint(chance, g.C)
+    if info["Platform"] == "Underdog":
+        # The app's cut takes back what a line gains by rising with a pick (``underdog_quote``).
+        pair_strength[lines] = np.minimum(pair_strength[lines], np.outer(chance[lines], chance))
+        pair_strength[:, lines] = pair_strength[lines].T
+        pair_strength = pair_strength * g.M * np.outer(g.boosts, g.boosts)
     clashes = {
         i: {
             j
@@ -217,14 +235,27 @@ def mixed_entry_candidates(g: GameArrays, bet_df: dict, info: dict, max_size: in
     output = []
     for size in range(2, max_size + 1):
         candidates = _expand_candidates(
-            candidates, players, clashes, pair_strength, size, _BEAM_WIDTH
+            candidates, players, clashes, pair_strength, size, _LINE_BEAM_WIDTH
         )
         if size >= 3:
             output.extend(_mixed_rows(candidates, g, bet_df, info, mapped, win))
     return output
 
 
+def _combo_value(indexes, g, legs, win, sig, joint):
+    """An Underdog Combo's ``EV`` and all-hit ``Boost`` at the app's posted prices."""
+    arr = np.asarray(indexes)
+    game_leg = next(i for i, leg in enumerate(legs) if team_legs.is_line(leg))
+    # A line carries no modifier on record, so the product is the player pairs' own.
+    modifier = float(np.prod(g.M[np.ix_(arr, arr)][np.triu_indices(len(arr), 1)]))
+    quote = underdog_quote(g.boosts[arr], game_leg, win[arr], sig, modifier)
+    tie = "half" if legs[game_leg]["Game Tie"] == "half" else "push"
+    ev = quoted_value(win[arr], g.p_push[arr], sig, game_leg, quote, joint, tie_result=tie)
+    return {"EV": ev, "Boost": float(quote.all_hit)}
+
+
 def _mixed_rows(candidates, g, bet_df, info, mapped, win):
+    priceable = info["Platform"] == "Underdog"
     priced = []
     for indexes in candidates:
         legs = [bet_df[i] for i in indexes]
@@ -234,14 +265,17 @@ def _mixed_rows(candidates, g, bet_df, info, mapped, win):
         joint = all_hit_probability(win[np.asarray(indexes)], sig)
         if joint <= 0:
             continue
-        priced.append((joint, legs))
+        value = _combo_value(indexes, g, legs, win, sig, joint) if priceable else {}
+        priced.append((value.get("EV", joint), joint, value, legs))
         if len(priced) == _EXACT_PRICED_PER_SIZE:
             break
 
     rows = []
-    for joint, legs in sorted(priced, key=itemgetter(0), reverse=True)[:_KEPT_PER_SIZE]:
+    priced.sort(key=itemgetter(0), reverse=True)
+    for _, joint, value, legs in priced[:_KEPT_PER_SIZE]:
         rows.append(
             info
+            | value
             | {
                 "Entry Type": "Combo",
                 "Joint Prob": joint,
