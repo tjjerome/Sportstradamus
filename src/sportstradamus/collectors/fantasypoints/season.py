@@ -34,12 +34,12 @@ from sportstradamus.collectors._options import CATALOG_OPTION, load_or_empty
 from sportstradamus.collectors.catalog import EndpointSpec
 from sportstradamus.collectors.fantasypoints.source import (
     FP_SOURCE,
-    NFL_REGULAR_SEASON_WEEKS,
     POSTSEASON_ROUNDS,
     Mode,
     split_period_params,
 )
 from sportstradamus.collectors.fantasypoints.transform import (
+    NFL_REGULAR_SEASON_WEEKS,
     extract_rows,
     parquet_path_for_spec,
     parse_table_response,

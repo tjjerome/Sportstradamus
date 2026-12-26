@@ -20,6 +20,7 @@ from sportstradamus.collectors.catalog import EndpointSpec
 from sportstradamus.collectors.cli import Source
 from sportstradamus.collectors.fantasypoints.session import renew_session
 from sportstradamus.collectors.fantasypoints.transform import (
+    NFL_REGULAR_SEASON_WEEKS,
     parquet_path_for_spec,
     parse_table_response,
 )
@@ -37,10 +38,6 @@ CATALOG_PATH = Path(str(pkg_resources.files(data) / "config" / "fantasypoints_en
 # like they came from the logged-in SPA.
 _FP_REFERER = "https://fantasypointsdata.com/"
 _FP_ORIGIN = "https://fantasypointsdata.com"
-
-# NFL regular season is 18 weeks. The default-week inference clamps to this
-# range; the user can always pass --week explicitly.
-NFL_REGULAR_SEASON_WEEKS = 18
 
 # Wildcard, divisional, conference championship, Super Bowl — the four
 # postseason "weeks" the API's ``postWeeks`` filter accepts.

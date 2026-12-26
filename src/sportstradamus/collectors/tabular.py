@@ -18,6 +18,10 @@ import pandas as pd
 from sportstradamus import data
 from sportstradamus.collectors.catalog import EndpointSpec
 
+# ``sportstradamus.data`` is a namespace package: ``importlib.resources.files()`` returns a
+# ``MultiplexedPath`` whose ``str()`` is ``MultiplexedPath('/real/path')``, wrapper text and
+# all, and a parquet written under that lands in a directory of that literal name.
+# ``__path__[0]`` is the real filesystem path.
 _DATA_BASE = Path(data.__path__[0])
 PLAYER_DATA_BASE = _DATA_BASE / "player_data"
 TEAM_DATA_BASE = _DATA_BASE / "team_data"
