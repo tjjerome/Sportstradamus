@@ -6,8 +6,8 @@ SkewNormal pins assert they agree: any convention drift between training and ser
 fails loudly. ``predictive_cdf`` is the distribution ``get_odds`` prices from, and the
 identities that tie the two are pinned. Also pinned: the integer PIT and line settlement, the per-row CRPS
 integrands the dispersion calibration and the crps blend weight share, the power de-vig,
-the mean/SD -> shape inversion the volume serving path reads, and every family's start
-values.
+the mean/SD -> shape inversion the volume serving path reads, every family's start
+values, and each family's price, CDF and moments against scipy.
 """
 
 from itertools import product
@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import gamma as gamma_dist
-from scipy.stats import nbinom, norm
+from scipy.stats import nbinom, norm, poisson, skewnorm
 
 from sportstradamus.helpers import DecodedParams, predictive_std, shape_from_moments
 from sportstradamus.helpers import integer_distribution as integer
@@ -29,6 +29,7 @@ from sportstradamus.helpers.distributions import (
     _dp_log_pmf_grid,
     _dp_mean,
     _dp_mu_from_mean,
+    _dp_ppf,
     _mixnorm_odds,
     decode_predictive_mean,
     dp_crps,
@@ -42,6 +43,8 @@ from sportstradamus.helpers.distributions import (
     predictive_cdf,
     set_model_start_values,
     skewnorm_crps,
+    skewnormal_loc_from_mean,
+    skewnormal_params_from_moments,
 )
 
 
@@ -522,3 +525,141 @@ def test_a_zero_gate_is_none():
 def test_a_family_a_record_cannot_rebuild_raises():
     with pytest.raises(ValueError, match="Mixture"):
         predictive_cdf(1.5, "Mixture", 2.0, 0.5, NAN, NAN, NAN)
+
+
+def _scipy_under(cdf, line):
+    """P(X < line) plus half of P(X == line) on the integer lattice, from a scipy CDF."""
+    below = cdf(np.ceil(line) - 1)
+    return below + (cdf(np.floor(line)) - below) / 2
+
+
+def test_count_prices_match_scipy_at_half_and_whole_lines():
+    """An under is everything below the line plus half the push, in scipy's (n, p)."""
+    r, mean, gate = 3.0, 2.4, 0.3
+    p = r / (r + mean)
+    assert nbinom.mean(r, p) == pytest.approx(mean)
+
+    def zinb_cdf(k):
+        return gate + (1 - gate) * nbinom.cdf(k, r, p)
+
+    for line in [0.5, 1.0, 2.5, 3.0, 7.5]:
+        cases = [
+            (get_odds(line, mean, "NegBin", r=r), lambda k: nbinom.cdf(k, r, p)),
+            (get_odds(line, mean, "ZINB", r=r, gate=gate), zinb_cdf),
+            (get_odds(line, mean, "Poisson"), lambda k: poisson.cdf(k, mean)),
+            # Double Poisson at phi = 1 is the Poisson, and its mu is then the exact mean.
+            (get_odds(line, mean, "DPO", phi=1.0), lambda k: poisson.cdf(k, mean)),
+        ]
+        for got, cdf in cases:
+            assert got == pytest.approx(_scipy_under(cdf, line), abs=1e-9), line
+        whole = float(line).is_integer()
+        assert get_push_prob(line, mean, "NegBin", r=r) == pytest.approx(
+            nbinom.pmf(line, r, p) if whole else 0.0
+        )
+        assert get_push_prob(line, mean, "ZINB", r=r, gate=gate) == pytest.approx(
+            (1 - gate) * nbinom.pmf(line, r, p) if whole else 0.0
+        )
+    # The gate's whole mass pushes at a line of zero.
+    assert get_push_prob(0.0, mean, "ZINB", r=r, gate=gate) == pytest.approx(
+        gate + (1 - gate) * nbinom.pmf(0, r, p)
+    )
+
+
+def test_double_poisson_at_unit_precision_is_the_poisson():
+    mu = np.array([0.4, 2.0, 9.5])
+    grid, log_pmf = _dp_log_pmf_grid(mu, 1.0)
+    np.testing.assert_allclose(np.exp(log_pmf), poisson.pmf(grid[:, None], mu), atol=1e-12)
+    np.testing.assert_allclose(_dp_mean(mu, 1.0), mu, rtol=1e-12)
+    for q in [0.05, 0.5, 0.95]:
+        np.testing.assert_array_equal(_dp_ppf(q, mu, np.ones(3)), poisson.ppf(q, mu))
+
+
+def test_continuous_prices_match_scipy():
+    mean, cv, sigma, skew, gate = 61.0, 0.4, 22.0, 1.5, 0.06
+    alpha = 1 / cv**2
+    loc = skewnormal_loc_from_mean(mean, sigma, skew)
+    assert skewnorm.mean(skew, loc=loc, scale=sigma) == pytest.approx(mean)
+    x = np.array([-40.0, 0.0, 35.5, 61.0, 140.0])
+
+    def gamma_cdf(v):
+        return gamma_dist.cdf(v, alpha, scale=mean / alpha)
+
+    def skew_cdf(v):
+        return skewnorm.cdf(v, skew, loc=loc, scale=sigma)
+
+    np.testing.assert_allclose(
+        predictive_cdf(x, "Gamma", mean, cv, NAN, NAN, NAN), gamma_cdf(x), atol=1e-12
+    )
+    # Owen's T closed form against scipy's numerical integral of the density.
+    np.testing.assert_allclose(
+        predictive_cdf(x, "SkewNormal", mean, cv, sigma, skew, NAN), skew_cdf(x), atol=1e-9
+    )
+    for line, step, high, low in STEP_POINTS:
+        assert get_odds(line, mean, "Gamma", cv, step=step) == pytest.approx(
+            (gamma_cdf(high) + gamma_cdf(low)) / 2, abs=1e-12
+        )
+        assert get_odds(
+            line, mean, "SkewNormal", sigma=sigma, skew_alpha=skew, gate=gate, step=step
+        ) == pytest.approx(gate + (1 - gate) * (skew_cdf(high) + skew_cdf(low)) / 2, abs=1e-9)
+        # A Normal ignores the skew it is handed: a game line inverts symmetrically.
+        assert get_odds(
+            line, mean, "Normal", sigma=sigma, skew_alpha=skew, step=step
+        ) == pytest.approx((norm.cdf(high, mean, sigma) + norm.cdf(low, mean, sigma)) / 2)
+
+
+def test_moment_maps_match_scipy():
+    # A target skew past the SkewNormal bound keeps the variance and the largest skew it has.
+    for var, target, reached in [
+        (4.0, 0.5, 0.5),
+        (9.0, -0.8, -0.8),
+        (2.0, 0.0, 0.0),
+        (5.0, 2.0, 0.9952),
+    ]:
+        sigma, alpha = skewnormal_params_from_moments(var, target)
+        got_var, got_skew = skewnorm.stats(alpha, scale=sigma, moments="vs")
+        assert (got_var, got_skew) == pytest.approx((var, reached), abs=1e-9)
+
+    r, mean, alpha, sigma, skew = 3.0, 2.4, 5.5, 22.0, -1.5
+    for dist, decoded, want in [
+        (
+            "NegBin",
+            DecodedParams(ev=np.array([mean]), r=np.array([r])),
+            nbinom.std(r, r / (r + mean)),
+        ),
+        (
+            "Gamma",
+            DecodedParams(ev=np.array([mean]), alpha=np.array([alpha])),
+            gamma_dist.std(alpha, scale=mean / alpha),
+        ),
+        (
+            "SkewNormal",
+            DecodedParams(ev=np.array([mean]), sigma=np.array([sigma]), skew=np.array([skew])),
+            skewnorm.std(skew, scale=sigma),
+        ),
+    ]:
+        assert predictive_std(dist, decoded)[0] == pytest.approx(want), dist
+
+    # LightGBMLSS hands torch's success probability, the complement of scipy's.
+    params = pd.DataFrame({"total_count": [3.0, 8.0], "probs": [0.4, 0.15]})
+    np.testing.assert_allclose(
+        decode_predictive_mean(params, "NegBin").ev,
+        nbinom.mean(params["total_count"], 1 - params["probs"]),
+    )
+
+
+def test_get_ev_inverts_a_scipy_price():
+    r, alpha = 3.0, 1 / 0.4**2
+    for kwargs, under, mean in [
+        ({"dist": "Poisson"}, poisson.cdf(2, 3.2), 3.2),
+        ({"dist": "NegBin", "r": r}, nbinom.cdf(2, r, r / (r + 3.2)), 3.2),
+        # A continuous family prices a half line as the mean of its CDF at the whole numbers
+        # either side.
+        (
+            {"dist": "Gamma", "cv": 0.4},
+            gamma_dist.cdf([2, 3], alpha, scale=3.2 / alpha).mean(),
+            3.2,
+        ),
+        # An even price on a symmetric family is the line itself.
+        ({"dist": "Normal", "cv": 0.05}, 0.5, 2.5),
+    ]:
+        assert get_ev(2.5, under, **kwargs) == pytest.approx(mean, rel=1e-4), kwargs

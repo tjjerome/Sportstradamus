@@ -14,8 +14,7 @@ Three related jobs live here:
 3. **Model/book fusion**: ``fused_loc`` blends the model's per-observation
    distribution parameters with the bookmaker's implied distribution
    using either a log-opinion pool (NegBin, DPO) or a precision-weighted
-   blend (Gamma, SkewNormal) with weight ``w`` on the model. See CLAUDE.md
-   for the math and the diagnostic block that validates this.
+   blend (Gamma, SkewNormal) with weight ``w`` on the model.
 
 ``set_model_start_values`` prepares LightGBMLSS start values from the
 training matrix's per-player historical moments; kept here because it
@@ -31,7 +30,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import brentq, minimize
+from scipy.optimize import brentq
 from scipy.special import beta as beta_fn
 from scipy.special import expit, gammaln, logit, logsumexp, ndtr, owens_t, xlogy
 from scipy.stats import gamma, nbinom, norm, poisson, skewnorm
@@ -44,11 +43,6 @@ _CRPS_GRID_POINTS = 500
 # Minimum support size for the NegBin CRPS sum: even when observed values and the
 # predictive mean are small, we sum at least this many terms to cover the tail.
 _NEGBIN_CRPS_K_FLOOR = 30
-
-# Weight on the lower-bound tail violation in ``fit_distro``'s objective: the
-# clamp cares far more about a left-tail breach (mass below ``lower_bound``)
-# than a right-tail one, so its penalty is scaled up relative to the upper tail.
-LOWER_TAIL_PENALTY = 100
 
 # Above this raw value softplus(x) ≈ x to machine precision; ``_softplus_inv``
 # returns x directly past it to dodge expm1 overflow.
@@ -650,30 +644,10 @@ def _gamma_odds(high, low, ev, cv, alpha, gate, dist):
     return cdf_high - push / 2
 
 
-# Mixture-normal quantile bisection: a ±8-sigma bracket around the component
-# locations contains any practical quantile, and 80 halvings resolve it far
-# past the 4-decimal CDF round-trip the golden test pins.
-_MIXNORM_BRACKET_SIGMAS = 8.0
-_MIXNORM_BISECT_ITERS = 80
-
-
 def _mixnorm_cdf(y, w1, loc1, scale1, loc2, scale2):
     cdf1 = norm.cdf(y, loc=loc1, scale=scale1)
     cdf2 = norm.cdf(y, loc=loc2, scale=scale2)
     return w1 * cdf1 + (1 - w1) * cdf2
-
-
-def _mixnorm_ppf(q, w1, loc1, scale1, loc2, scale2):
-    """Scalar-q mixture quantile by per-row bisection (no closed-form inverse)."""
-    span = _MIXNORM_BRACKET_SIGMAS * np.maximum(scale1, scale2)
-    lo = np.minimum(loc1, loc2) - span
-    hi = np.maximum(loc1, loc2) + span
-    for _ in range(_MIXNORM_BISECT_ITERS):
-        mid = 0.5 * (lo + hi)
-        below = _mixnorm_cdf(mid, w1, loc1, scale1, loc2, scale2) < q
-        lo = np.where(below, mid, lo)
-        hi = np.where(below, hi, mid)
-    return 0.5 * (lo + hi)
 
 
 def _mixnorm_odds(high, low, w1, loc1, scale1, loc2, scale2):
@@ -723,11 +697,9 @@ def get_odds(
     high = np.floor((line + step) / step) * step
     low = np.ceil((line - step) / step) * step
 
-    # Poisson (discrete count data).
-    # NegBin without model params falls back to Poisson only when cv==1 (old encoding);
-    # when cv!=1 the archive EV was Gaussian-encoded by get_ev, so fall through to the
-    # Gaussian/Gamma branch for a consistent round-trip.
-
+    # A count cell with no fitted r and a CV of exactly 1 (a cell missing from the
+    # calibration) prices as a Poisson, the old encoding; any other CV prices as a NegBin
+    # with r = 1/cv.
     if dist == "Poisson" or (dist in ("NegBin", "ZINB") and r is None and cv == 1):
         return poisson.cdf(line, ev) - poisson.pmf(line, ev) / 2
     if dist in ("NegBin", "ZINB"):
@@ -1072,32 +1044,6 @@ def apply_cdf_recal(blob: dict | None, u):
     if blob is None:
         return u
     return np.clip(np.interp(u, blob["x"], blob["y"]), 0.0, 1.0)
-
-
-def fit_distro(mean, std, lower_bound, upper_bound, lower_tol=0.1, upper_tol=0.001):
-    """Solve for a scaling factor ``w`` that pulls (mean, std) into the bounds.
-
-    Used for sanity-clamping distribution moments before feeding downstream
-    consumers. The objective penalizes over/under-shooting the specified
-    tail probabilities plus any deviation of ``w`` away from 1.
-    """
-
-    def objective(w, m, s):
-        v = w if w >= 1 else 1 / w
-        if s > 0:
-            return (
-                LOWER_TAIL_PENALTY * max((norm.cdf(lower_bound, w * m, v * s) - lower_tol), 0)
-                + max((norm.sf(upper_bound, w * m, v * s) - upper_tol), 0)
-                + np.power(1 - v, 2)
-            )
-        return (
-            LOWER_TAIL_PENALTY * max((poisson.cdf(lower_bound, w * m) - lower_tol), 0)
-            + max((poisson.sf(upper_bound, w * m) - upper_tol), 0)
-            + np.power(1 - v, 2)
-        )
-
-    res = minimize(objective, [1], args=(mean, std), bounds=[(0.5, 2)], tol=1e-3, method="TNC")
-    return res.x[0]
 
 
 def fused_loc(
