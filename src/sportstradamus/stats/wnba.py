@@ -93,7 +93,7 @@ class StatsWNBA(StatsNBA):
         self.season_start = day
         self.season = day.year
 
-    def _series_games_to_win(self, playoff_teamlog, team, opp, date):
+    def _series_games_to_win(self, playoff_teamlog, team, opp, date, game):
         """Wins to clinch this WNBA series: best-of-3 in the first round, best-of-5 in
         the semifinals + finals. The round is inferred from the count of distinct
         opponents this team has already faced this postseason (a prior-round proxy,

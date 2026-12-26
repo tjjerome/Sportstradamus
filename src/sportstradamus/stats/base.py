@@ -1772,7 +1772,7 @@ class Stats:
         )
         self._schedule_context(stats, date, games)
         self._playoff_flag(stats, date, games)
-        self._series_context(stats, date, teams, opponents)
+        self._series_context(stats, date, teams, opponents, games)
         self._availability_context(stats, date, teams, opponents)
         self._weather_context(stats, date, game_ids)
         return stats, teams, opponents, pitchers
@@ -1864,9 +1864,10 @@ class Stats:
             latest_code = str(self.gamelog.loc[gl_dates.idxmax(), game_col])[start:stop]
             stats["Playoff"] = int(latest_code in codes)
 
-    def _series_context(self, stats, date, teams, opponents):
+    def _series_context(self, stats, date, teams, opponents, games):
         """Attach playoff-series contention: within-series W-L record plus the
         FacingElimination / CanClinch flags (model track series-context feature).
+        ``games`` is each player's own schedule entry, empty on a played date.
 
         Tallies the record from prior playoff teamlog games against this opponent
         (:meth:`_tally_series_record`), then derives the flags from a per-league
@@ -1882,9 +1883,10 @@ class Stats:
         wins, losses = self._tally_series_record(
             playoff_teamlog, stats.index, date, teams, opponents
         )
-        matchups = {(teams.get(p), opponents.get(p)) for p in stats.index}
+        matchups = {(teams.get(p), opponents.get(p)): games.get(p, {}) for p in stats.index}
         games_to_win = {
-            m: self._series_games_to_win(playoff_teamlog, m[0], m[1], date) for m in matchups
+            m: self._series_games_to_win(playoff_teamlog, m[0], m[1], date, game)
+            for m, game in matchups.items()
         }
         gtw = pd.Series(
             {p: games_to_win[(teams.get(p), opponents.get(p))] for p in stats.index}, dtype=float
@@ -1930,9 +1932,10 @@ class Stats:
         game_codes = self.teamlog[self.log_strings["game"]].astype(str).str.slice(start, stop)
         return self.teamlog.loc[game_codes.isin(codes)]
 
-    def _series_games_to_win(self, playoff_teamlog, team, opp, date):
+    def _series_games_to_win(self, playoff_teamlog, team, opp, date, game):
         """Wins needed to clinch the series. Best-of-7 for NBA/NHL; WNBA and MLB
-        override for their round-dependent formats.
+        override for their round-dependent formats. ``game`` is the matchup's schedule
+        entry, empty on a played date.
         """
         return _SERIES_DEFAULT_GAMES_TO_WIN
 

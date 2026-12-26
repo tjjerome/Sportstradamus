@@ -1077,10 +1077,10 @@ class StatsMLB(Stats):
             return self.teamlog.iloc[0:0]
         return self.teamlog.loc[self.teamlog["game type"].isin(MLB_POSTSEASON_GAME_TYPES)]
 
-    def _series_games_to_win(self, playoff_teamlog, team, opp, date):
+    def _series_games_to_win(self, playoff_teamlog, team, opp, date, game):
         """Wins to clinch by MLB postseason round (Wild Card best-of-3 .. World Series
         best-of-7). The round is the matchup's ``game type`` -- read from the realized
-        teamlog row (historical) or ``upcoming_games`` (upcoming).
+        teamlog row (historical) or ``game``, the matchup's own schedule entry (upcoming).
         """
         date_col = self.log_strings["date"]
         tl_dates = pd.to_datetime(playoff_teamlog[date_col]).dt.date
@@ -1089,10 +1089,7 @@ class StatsMLB(Stats):
             & (playoff_teamlog[self.log_strings["opponent"]] == opp)
             & (tl_dates == date)
         ]
-        if not this_game.empty:
-            game_type = this_game["game type"].iloc[0]
-        else:
-            game_type = self.upcoming_games.get(team, {}).get("game type")
+        game_type = this_game["game type"].iloc[0] if not this_game.empty else game.get("game type")
         return _MLB_SERIES_GAMES_TO_WIN.get(game_type, _MLB_DEFAULT_SERIES_WINS)
 
     @line_profiler.profile

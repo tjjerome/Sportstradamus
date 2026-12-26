@@ -764,7 +764,7 @@ class StatsNFL(Stats):
             playoff = pd.Series({p: bool(games[p].get("playoff")) for p in stats.index})
         stats["Playoff"] = playoff.astype(int)
 
-    def _series_context(self, stats, date, teams, opponents):
+    def _series_context(self, stats, date, teams, opponents, games):
         """NFL playoffs are single-elimination: every postseason game is win-or-go-home
         for both sides and a win clinches advancement, so there is no multi-game series
         record. FacingElimination and CanClinch both collapse onto the Playoff flag.
