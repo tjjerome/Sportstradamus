@@ -286,7 +286,7 @@ def astrolabe_payload(score: SlipScore) -> dict:
     A slip the fit did not price draws no dials: it gets the bare
     ``{"legs": n}`` rest payload the builder sends below two legs.
     """
-    if score.ev is None or score.play_type == "Combo":
+    if score.ev is None:
         return {"legs": score.bet_size}
     kelly = (score.ev - 1) / (score.payout - 1) if score.payout > 1 else 0.0
     return {

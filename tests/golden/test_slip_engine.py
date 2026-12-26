@@ -591,6 +591,7 @@ def test_mixed_entry_prices_on_posted_prices_until_a_quote_is_entered():
     uncut = 3.5 * (0.1 + 0.9 * 1.85)
     assert unquoted.payout == pytest.approx(uncut * 0.21 / unquoted.joint_p)
     assert unquoted.payout_approximate and unquoted.lockable
+    assert astrolabe_payload(unquoted)["win_corr"] == unquoted.joint_p
     held = 0.1 / (0.1 + 0.9 * 1.85) * unquoted.payout
     lost = 0.6 * 0.7 - unquoted.joint_p
     assert unquoted.ev == pytest.approx(unquoted.joint_p * unquoted.payout + lost * held)
