@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import datetime
 import importlib.resources as pkg_resources
-import os
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial, partialmethod
 
@@ -96,7 +95,6 @@ from sportstradamus.strategies.ledger import commit_slot, due_slot
 
 pd.set_option("mode.chained_assignment", None)
 pd.set_option("future.no_silent_downcasting", True)
-os.environ["LINE_PROFILE"] = "0"
 
 # LazyArchive defers DuckDB lock acquisition until the first attribute
 # access. See LazyArchive docstring in helpers/archive.py.
