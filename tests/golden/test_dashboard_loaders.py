@@ -8,6 +8,7 @@ the default.
 from __future__ import annotations
 
 import importlib
+import json
 
 import numpy as np
 import pandas as pd
@@ -192,3 +193,29 @@ def test_before_the_nightly_job_runs_every_league_and_kind_reads_no_picks_settle
     monkeypatch.setattr(data_module, "PLAY_RECORD_PATH", tmp_path / "play_record.parquet")
     st.cache_data.clear()
     assert data_module.load_play_record().empty
+
+
+def test_meta_loaders_read_a_missing_file_as_empty_and_fail_on_a_malformed_one(
+    monkeypatch, tmp_path
+):
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    real_files = data_module.pkg_resources.files
+    monkeypatch.setattr(
+        data_module.pkg_resources,
+        "files",
+        lambda pkg: tmp_path if pkg is data_module.data else real_files(pkg),
+    )
+    current_meta = tmp_path / "current_meta.json"
+    resolve_meta = tmp_path / "runtime" / "resolve_meta.json"
+    resolve_meta.parent.mkdir()
+    monkeypatch.setattr(data_module, "CURRENT_META_PATH", current_meta)
+    st.cache_data.clear()
+    loaders = (
+        (current_meta, data_module.load_current_meta),
+        (resolve_meta, data_module.load_resolve_meta),
+    )
+    for path, load in loaders:
+        assert load() == {}
+        path.write_text('{"last_run": ')
+        with pytest.raises(json.JSONDecodeError):
+            load()

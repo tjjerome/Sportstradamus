@@ -673,12 +673,10 @@ def load_corr_market_summary(league: str) -> pd.DataFrame:
 
 @st.cache_data(max_entries=_SNAPSHOT_ENTRIES)
 def _load_current_meta_cached(path: Path, mtime: float) -> dict:
-    if not path.is_file():
-        return {}
     try:
-        with open(path) as f:
+        with path.open() as f:
             return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
+    except FileNotFoundError:
         return {}
 
 
@@ -742,9 +740,9 @@ def load_resolve_meta() -> dict:
     """
     meta_path = pkg_resources.files(data) / "runtime" / "resolve_meta.json"
     try:
-        with open(meta_path) as f:
+        with meta_path.open() as f:
             return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
+    except FileNotFoundError:
         return {}
 
 
