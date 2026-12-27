@@ -162,6 +162,29 @@ def test_get_props_live_path(monkeypatch, assert_player_books_close) -> None:
     ]
 
 
+class _DayAfterImport(datetime):
+    """The clock one day on from the real one, as a run that crosses midnight reads it."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return super().now(tz) + timedelta(days=1)
+
+    @classmethod
+    def today(cls):
+        return super().today() + timedelta(days=1)
+
+
+def test_a_run_on_the_day_after_its_import_is_still_live(monkeypatch) -> None:
+    calls = []
+    _wire_props(monkeypatch, _SPORTS, calls)
+    monkeypatch.setattr(moneylines, "write_upcoming_events", lambda events: None)
+    monkeypatch.setattr(moneylines, "datetime", _DayAfterImport)
+
+    moneylines.get_props(_FakeArchive(), "kp", _PROPS)
+
+    assert moneylines.ODDS_API_SPORTS_URL in calls
+
+
 def test_get_props_leagues_filter(monkeypatch) -> None:
     calls = []
     _wire_props(monkeypatch, _SPORTS_TWO_LEAGUES, calls)

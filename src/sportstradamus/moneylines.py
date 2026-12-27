@@ -575,7 +575,7 @@ def _store_game_moneylines(archive, game, league, date, day_delta, observed_at):
 def get_moneylines(
     archive,
     apikey,
-    date=datetime.now().astimezone(odds_budget.CENTRAL),
+    date=None,
     sport="All",
     key=None,
     leagues=None,
@@ -588,8 +588,9 @@ def get_moneylines(
     When called with an explicit ``sport`` + ``key`` the caller supplies
     the Odds API sport key directly (used by ``scripts/backfill_historical_odds.py``);
     rows fetched for a historical ``date`` are stamped with that as-of time, not
-    with the time of the run.
+    with the time of the run. ``date`` defaults to the time of the call.
     """
+    date = date or datetime.now().astimezone(odds_budget.CENTRAL)
     historical = date.date() != datetime.today().date()
     # A historical snapshot keeps its own as-of time, not the day the backfill ran, so the
     # training cutoff reads it as the pre-game quote it is.
@@ -739,7 +740,7 @@ def get_props(
     archive,
     apikey,
     props,
-    date=datetime.now().astimezone(odds_budget.CENTRAL),
+    date=None,
     sport="All",
     key=None,
     fixture_dir: Path | None = None,
@@ -751,10 +752,12 @@ def get_props(
     ``observed_at_hour`` overrides the historical snapshot stamp (default
     game-day 01:00): close-layer backfills stamp 23:00 (:func:`_historical_observed_at`
     says which training reads take it). ``leagues`` narrows the ``sport="All"`` slate
-    (the broad-run budget governor passes its allowance).
+    (the broad-run budget governor passes its allowance). ``date`` defaults to the time
+    of the call.
     """
     stat_cv["NCAAB"] = stat_cv["NBA"]
     stat_cv["NCAAF"] = stat_cv["NFL"]
+    date = date or datetime.now().astimezone(odds_budget.CENTRAL)
     historical = date.date() != datetime.today().date()
 
     if fixture_dir is not None:
