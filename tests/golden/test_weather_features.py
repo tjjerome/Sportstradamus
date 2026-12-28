@@ -14,8 +14,8 @@ from datetime import date
 import pandas as pd
 import pytest
 
+from sportstradamus.collectors.weather import WEATHER_DTYPES
 from sportstradamus.collectors.weather_capture import CAPTURE_DTYPES
-from sportstradamus.collectors.weather_history import _DTYPES as HISTORY_DTYPES
 from sportstradamus.helpers.io import write_capture_parquet
 from sportstradamus.stats import Stats, StatsMLB, base, weather_features
 from sportstradamus.stats.weather_features import (
@@ -24,6 +24,9 @@ from sportstradamus.stats.weather_features import (
     history_weather,
 )
 
+# The history file's columns: the capture's weather row, the lead it was forecast at and
+# the archive it came from.
+HISTORY_DTYPES = {**WEATHER_DTYPES, "lead_days": "Int64", "source": "string"}
 # A fixture row's fields; every other column is set per file.
 FIELDS = [
     "game_id",

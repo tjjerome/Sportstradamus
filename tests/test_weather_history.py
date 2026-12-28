@@ -12,7 +12,11 @@ import requests
 from click.testing import CliRunner
 
 from sportstradamus.collectors import weather_history as wh
-from sportstradamus.collectors.weather import MLB_SCHEDULE_URL, MODEL, VENUES
+from sportstradamus.collectors.weather import MLB_SCHEDULE_URL, MODEL, VENUES, WEATHER_DTYPES
+
+# The history file's columns: the capture's weather row, the lead it was forecast at and
+# the archive it came from.
+_HISTORY_DTYPES = {**WEATHER_DTYPES, "lead_days": "Int64", "source": "string"}
 
 # The hourly variables the archives keep: precipitation_probability is the live forecast's alone.
 _ARCHIVED = [
@@ -221,7 +225,7 @@ def test_each_season_reads_its_archive_over_every_utc_date_its_window_touches(
 
     rows = _stored(tmp_path)
     assert rows.dtypes.to_dict() == {
-        column: pd.Series(dtype=dtype).dtype for column, dtype in wh._DTYPES.items()
+        column: pd.Series(dtype=dtype).dtype for column, dtype in _HISTORY_DTYPES.items()
     }
     games = rows.groupby("game_id")
     assert games["forecast_hour"].min().to_dict() == {
@@ -280,7 +284,7 @@ def test_a_dome_game_gets_its_one_row_without_a_request_and_only_once(monkeypatc
         str(VENUES["NFL"]["Lambeau Field"]["lat"])
     ]
     rows = _stored(tmp_path)
-    assert list(rows.dtypes.astype(str).items()) == list(wh._DTYPES.items())
+    assert list(rows.dtypes.astype(str).items()) == list(_HISTORY_DTYPES.items())
     assert rows.groupby("game_id").size().to_dict() == {
         "2023_02_SEA_DET": 1,
         "2025_02_ATL_MIN": 1,
@@ -342,7 +346,7 @@ def test_a_rerun_requests_only_games_without_rows_from_their_source(monkeypatch,
             "source": ["previous_runs", "historical_forecast"],
         }
     )
-    stored = stored.reindex(columns=list(wh._DTYPES)).astype(wh._DTYPES)
+    stored = stored.reindex(columns=list(_HISTORY_DTYPES)).astype(_HISTORY_DTYPES)
     (tmp_path / "nfl").mkdir()
     stored.to_parquet(tmp_path / "nfl" / "weather_history.parquet")
     asked = _stub(monkeypatch, tmp_path, nfl=_nfl_schedule(*_WEEK_2))
