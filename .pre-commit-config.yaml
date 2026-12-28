@@ -37,17 +37,6 @@ repos:
         args: ["--fix"]
       - id: ruff-format
 
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.3.1
-    hooks:
-      - id: mypy
-        # Advisory only — see pyproject.toml [tool.mypy].
-        files: ^src/sportstradamus/
-        additional_dependencies: []
-        # Skip on commit so slow type checks don't block local iteration;
-        # CI runs the same check and surfaces warnings there.
-        stages: [manual]
-
   - repo: local
     hooks:
       # Style §5 / §11: block the defensive try-blocks that were audited out —

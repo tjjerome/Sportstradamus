@@ -133,7 +133,9 @@ blanket `# noqa`.
 - PEP 604 unions (`str | None`). A `dict` or `list` with a stable shape becomes a `TypedDict`,
   `dataclass` or `NamedTuple`. **Avoid `Any`**; an opaque `dict[str, Any]` needs a comment
   saying why the shape can't be modeled. No elaborate generics where a concrete type reads fine.
-- `mypy` runs advisory in CI (`follow_imports = silent`).
+- `mypy` is blocking for every module outside the ratchet list in `pyproject.toml`
+  (`[[tool.mypy.overrides]]`): a new module starts clean, and a listed module leaves the
+  list when its errors are fixed.
 
 ---
 
@@ -361,14 +363,13 @@ Every layer binds every contributor; `scripts/check.sh` is the one home of the c
 | complexity ratchet (`.claude/hooks/complexity-gate.py`, §10 limits) | pre-commit (staged), Claude edit hook | yes |
 | no bare/optional-import `except` (`scripts/check_defensive_except.py`) | pre-commit | yes |
 | `pytest` (default run: everything but `slow`, `integration`, `diagnostics`) | `check.sh`, CI | yes |
-| `pytest -m slow`, `pytest -m integration -n0`, pylint duplicate-code | `check.sh --full`: pre-push, CI | yes |
+| `mypy` (modules outside the ratchet list), `pytest -m slow`, `pytest -m integration -n0`, pylint duplicate-code | `check.sh --full`: pre-push, CI | yes |
 | `pytest -m diagnostics` | CI | yes |
-| `mypy` | CI | advisory |
 
 Claude Code sessions add edit-time hooks and the `/tidy` skill (`.claude/README.md`); nothing
 depends on them that this table does not also enforce. Configuration lives in `pyproject.toml`
 (`[tool.ruff]`, `[tool.mypy]`, `[tool.pylint]`) and `.pre-commit-config.yaml`.
 
-The Ruff `ignore` list is a refactor ratchet: rules are lifted as each phase fixes the underlying
-issue. When `ruff` flags something that feels wrong, fix this guide or the rule set; an inline
-`# noqa` needs a comment citing the reason.
+Every entry in the Ruff `ignore` list is a standing decision with its reason beside it; a rule
+with no entry is enforced. When `ruff` flags something that feels wrong, fix this guide or the
+rule set; an inline `# noqa` needs a comment citing the reason.

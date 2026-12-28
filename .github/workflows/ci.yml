@@ -58,15 +58,10 @@ jobs:
           --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
       - name: Quality gate (scripts/check.sh --full)
-        # Lint, format, the fast and slow tests, integration in fake mode (stubbed
+        # Lint, format, types, the fast and slow tests, integration in fake mode (stubbed
         # APIs; live calls need SPORTSTRADAMUS_INTEGRATION_REAL_APIS=1, which CI never
         # sets) and the duplicate-code check.
         run: scripts/check.sh --full
 
       - name: Diagnostics (dev-only research and sweep tooling)
         run: poetry run pytest -m diagnostics
-
-      - name: Type check (mypy, advisory)
-        # Does not gate merges; surfaces warnings only.
-        continue-on-error: true
-        run: poetry run mypy src/sportstradamus

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The quality gate, one home for every agent, human, hook and CI.
 #   scripts/check.sh         fast: lint, format, the default pytest run (every change)
-#   scripts/check.sh --full  + slow tests, integration (fake mode), duplicate-code (push, CI)
+#   scripts/check.sh --full  + types, slow tests, integration (fake mode), duplicate-code (push, CI)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -10,6 +10,8 @@ poetry run ruff format --check src/ tests/
 poetry run pytest
 
 if [[ "${1:-}" == "--full" ]]; then
+    # Blocking for every module outside pyproject's [[tool.mypy.overrides]] ratchet list.
+    poetry run mypy
     poetry run pytest -m slow
     # -n0: the integration suite rewrites shared config files, so it is not xdist-safe.
     env -u SPORTSTRADAMUS_INTEGRATION_REAL_APIS poetry run pytest -m integration -n0
