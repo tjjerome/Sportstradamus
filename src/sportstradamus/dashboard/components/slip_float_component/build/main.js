@@ -104,17 +104,25 @@
   }
 
   function drawButtons() {
+    // The rebuild removes the button the keyboard is on, so its replacement takes the focus.
+    const focused = document.activeElement.dataset.app;
     while (appsBox.firstChild) {
       appsBox.removeChild(appsBox.firstChild);
     }
     Object.keys(payload).forEach(function (name) {
       const button = document.createElement("button");
       button.className = name === app ? "app active" : "app";
+      button.dataset.app = name;
       button.textContent = name + " · " + payload[name].length;
+      button.setAttribute("aria-label", button.textContent + ", float over the app");
+      button.setAttribute("aria-pressed", name === app);
       button.addEventListener("click", function () {
         floatApp(name);
       });
       appsBox.appendChild(button);
+      if (name === focused) {
+        button.focus();
+      }
     });
   }
 
@@ -152,7 +160,8 @@
       .then(function () {
         return video.requestPictureInPicture();
       })
-      .catch(function () {
+      .catch(function (error) {
+        console.error(error);
         stop();
         note.hidden = false;
         setFrameHeight();

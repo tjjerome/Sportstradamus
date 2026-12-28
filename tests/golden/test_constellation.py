@@ -876,6 +876,18 @@ def test_a_resent_payload_never_rebuilds_the_rungs_under_the_keyboard():
     assert re.search(r"if \(!resent\) \{\s*drawRungs\(\);", body)
 
 
+def test_the_slip_float_keeps_keyboard_focus_and_says_why_a_window_failed():
+    """A press rebuilds the app buttons, which dropped the keyboard's place; the floated app
+    was marked by a gold border alone; and a window that failed to open left no trace of why."""
+    script = SLIP_FLOAT_JS.read_text()
+    rebuild = script.split("function drawButtons(")[1].split("\n  }\n")[0]
+    assert ".focus()" in rebuild
+    assert '"aria-pressed"' in rebuild
+    assert re.search(r"\.catch\(function \((\w+)\) \{\s*console\.error\(\1\);", script)
+    page = (SLIP_FLOAT_JS.parent / "index.html").read_text()
+    assert re.search(r'<div id="note" role="alert" hidden>', page)
+
+
 def test_every_star_trace_a_click_flips_out_of_the_slip_has_a_flip_opacity(fixtures_dir):
     """``look`` reads the opacity a star out of the slip flips to off its trace's name, so a
     star trace Python draws under a name ``FLIP_OPACITY`` lacks would flip to ``undefined``.
