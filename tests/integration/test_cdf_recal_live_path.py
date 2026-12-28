@@ -24,6 +24,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus import data
+from sportstradamus.helpers.distributions import apply_cdf_recal
 from sportstradamus.helpers.training_quotes import ArchivedBookQuote
 from sportstradamus.model import book_quotes, offer_records
 from sportstradamus.skew_normal import SkewNormal as SkewNormalDist
@@ -181,9 +182,8 @@ def test_cdf_recal_warps_served_win_prob_end_to_end(tmp_path, monkeypatch):
     # End-to-end: the served over equals the un-recalibrated over warped through
     # 1 − g(1 − over). temperature=1.0 and no posthoc make this the only transform, so the
     # warp the offline Gate-4 scored is exactly what reaches every parlay leg's Win Prob.
-    np.testing.assert_allclose(
-        warp_over[interior], mp._apply_cdf_recal_over(base_over, blob)[interior], atol=1e-9
-    )
+    expected_over = 1.0 - apply_cdf_recal(blob, 1.0 - base_over)
+    np.testing.assert_allclose(warp_over[interior], expected_over[interior], atol=1e-9)
     # Non-trivial on this slate (guards against a silently-skipped warp).
     assert not np.allclose(warp_over[interior], base_over[interior], atol=1e-3)
 

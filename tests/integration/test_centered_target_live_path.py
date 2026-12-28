@@ -2,7 +2,7 @@
 
 Trains a deterministic SkewNormal model on cached NBA_FGA features under each
 ``centered_additive`` target normalization, builds the pickle-shaped ``offset_meta`` from
-the registry, and drives it through ``model_prob._decode_skewnormal`` with the
+the registry, and drives it through ``model_prob.decode_served_params`` with the
 serve-derived ``offset_mode``. Guards the invariants a serve-decode drift has broken:
 
 * ``Model Skew`` stays finite for every row (the FGA NaN dead end,
@@ -26,7 +26,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus import data
-from sportstradamus.model.model_prob import _decode_skewnormal
+from sportstradamus.model.model_prob import decode_served_params
 from sportstradamus.skew_normal import SkewNormal as SkewNormalDist
 from sportstradamus.stats import StatsNBA
 from sportstradamus.training.baselines import get_target_normalization, serve_offset_mode
@@ -101,9 +101,8 @@ def test_centered_skewnormal_live_decode_finite_and_uninflated(slug):
     # seeding flag — exactly what model_prob does at predict time.
     assert serve_offset_mode("SkewNormal", slug) is offset_mode
     offset_meta = strategy.offset_meta(global_mean, denom_col)
-    decoded = _decode_skewnormal(
-        prob_params, X_test, hist_gate=0.0, offset_meta=offset_meta, target_normalization=slug
-    )
+    decoded = prob_params.copy()
+    decode_served_params(decoded, "SkewNormal", X_test, 0.0, offset_meta, slug, None)
 
     # FGA NaN guard.
     assert np.isfinite(decoded["Model Skew"].to_numpy()).all(), (

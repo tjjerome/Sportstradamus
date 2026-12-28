@@ -18,13 +18,20 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from sportstradamus.model.model_prob import _decode_skewnormal, _dispersion_calibrate
+from sportstradamus.model.model_prob import _dispersion_calibrate, decode_served_params
 from sportstradamus.training.baselines import EB_SHRINKAGE_K, compute_eb_prior
 
 # Floor applied to ``MeanYr`` before division. Mirrors the value pinned in
 # ``training.baselines`` (and the legacy pipeline.py:466). Tests assert
 # against this exact constant.
 _MEANYR_FLOOR = 0.5
+
+
+def _decode(prob_params, X, hist_gate, offset_meta, target_normalization) -> pd.DataFrame:
+    """A copy of ``prob_params`` with the served SkewNormal columns the decode writes."""
+    out = prob_params.copy()
+    decode_served_params(out, "SkewNormal", X, hist_gate, offset_meta, target_normalization, None)
+    return out
 
 
 def _synth_player_stats(n: int = 6, rng_seed: int = 7) -> pd.DataFrame:
@@ -71,8 +78,8 @@ def test_legacy_pickle_decodes_through_ratio_path_bit_identical():
         prob_params, X, denom_col="MeanYr"
     )
 
-    out = _decode_skewnormal(
-        prob_params.copy(),
+    out = _decode(
+        prob_params,
         X,
         hist_gate=0.0,
         offset_meta=None,
@@ -95,8 +102,8 @@ def test_ratio_path_uses_meanyr_nonzero_when_hist_gate_exceeds_threshold():
     hist_gate = 0.30
     expected_ev, _, _ = _expected_ratio_ev(prob_params, X, denom_col="MeanYr_nonzero")
 
-    out = _decode_skewnormal(
-        prob_params.copy(),
+    out = _decode(
+        prob_params,
         X,
         hist_gate=hist_gate,
         offset_meta=None,
@@ -132,8 +139,8 @@ def test_centered_additive_decodes_through_eb_offset_path():
     delta = alpha_sn / np.sqrt(1 + alpha_sn**2)
     expected_ev = eb + loc + scale * delta * np.sqrt(2 / np.pi)
 
-    out = _decode_skewnormal(
-        prob_params.copy(),
+    out = _decode(
+        prob_params,
         X,
         hist_gate=0.0,
         offset_meta=offset_meta,
@@ -171,8 +178,8 @@ def test_centered_mean10_decodes_through_mean10_offset_path():
     # All Mean10 present (≥ floor) ⇒ baseline is Mean10, the denom fallback is unused.
     expected_ev = X["Mean10"].to_numpy() + loc + scale * delta * np.sqrt(2 / np.pi)
 
-    out = _decode_skewnormal(
-        prob_params.copy(),
+    out = _decode(
+        prob_params,
         X,
         hist_gate=0.0,
         offset_meta=offset_meta,
@@ -203,8 +210,8 @@ def test_centered_additive_model_skew_is_finite():
         "games_col": "GamesPlayed",
     }
 
-    out = _decode_skewnormal(
-        prob_params.copy(),
+    out = _decode(
+        prob_params,
         X,
         hist_gate=0.0,
         offset_meta=offset_meta,
@@ -225,8 +232,8 @@ def test_ratio_path_model_skew_is_finite():
     prob_params = _synth_prob_params(n=10, rng_seed=6)
     prob_params["alpha"] = np.array([-3.0, -1.5, -0.5, -0.01, 0.0, 0.01, 0.5, 1.5, 3.0, 5.0])
 
-    out = _decode_skewnormal(
-        prob_params.copy(),
+    out = _decode(
+        prob_params,
         X,
         hist_gate=0.0,
         offset_meta=None,
@@ -257,8 +264,8 @@ def test_meanyr_floor_applied_in_ratio_path():
         }
     )
 
-    out = _decode_skewnormal(
-        prob_params.copy(),
+    out = _decode(
+        prob_params,
         X,
         hist_gate=0.0,
         offset_meta=None,
