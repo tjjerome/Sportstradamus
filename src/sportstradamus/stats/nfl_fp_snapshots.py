@@ -123,6 +123,7 @@ class SnapshotStore:
                 self._cache_put(cache_key, None)
             return None
 
+        # pyarrow raises ArrowInvalid, a ValueError, on a file it cannot parse.
         try:
             frame = pd.read_parquet(path)
             if self._cache_enabled:
@@ -138,7 +139,7 @@ class SnapshotStore:
                 self._cache_put(cache_key, frame)
                 return frame.copy(deep=False)
             return frame
-        except Exception as exc:
+        except (OSError, ValueError) as exc:
             logger.warning(
                 "failed to read %s for season=%s week=%s: %s",
                 file_kind,
@@ -192,28 +193,14 @@ class SnapshotStore:
         end_week: int,
         file_kind: str,
     ) -> pd.DataFrame:
-        """:meth:`load_window` with loader errors swallowed and ``None`` normalized to empty.
+        """:meth:`load_window` with an inverted range or a no-rows window as an empty frame.
 
-        The aggregate recipes want a guaranteed DataFrame: an inverted range or
-        any loader exception yields an empty frame (logged, tagged with
-        :attr:`label`) rather than raising, and a no-rows window becomes an
-        empty frame instead of ``None``.
+        The aggregate recipes want a guaranteed DataFrame. An unknown
+        ``file_kind`` still raises: the recipe tables name the kinds.
         """
         if start_week > end_week:
             return pd.DataFrame()
-        try:
-            df = self.load_window(season, start_week, end_week, file_kind)
-        except Exception as exc:
-            logger.warning(
-                "%s load_window(%s, %s, %s, %s) failed: %s",
-                self.label,
-                season,
-                start_week,
-                end_week,
-                file_kind,
-                exc,
-            )
-            return pd.DataFrame()
+        df = self.load_window(season, start_week, end_week, file_kind)
         return df if df is not None else pd.DataFrame()
 
     def load_through(

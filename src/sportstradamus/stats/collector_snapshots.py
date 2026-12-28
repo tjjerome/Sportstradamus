@@ -99,9 +99,10 @@ class DatedSnapshotStore:
         path = directory / f"{tool}.parquet"
         if not os.path.exists(path):
             return None
+        # pyarrow raises ArrowInvalid, a ValueError, on a file it cannot parse.
         try:
             return pd.read_parquet(path)
-        except Exception as exc:
+        except (OSError, ValueError) as exc:
             logger.warning(
                 "failed to read %s %s for season=%s date=%s: %s",
                 self.label,

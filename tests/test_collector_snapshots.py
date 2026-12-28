@@ -92,6 +92,16 @@ def test_load_asof_features_none_when_key_unset(store, tmp_path):
     assert load_asof_features(store, _SEASON, date(2026, 1, 8), "", set()) is None
 
 
+def test_load_asof_features_skips_a_tool_file_that_does_not_parse(store, tmp_path):
+    _write_tool(tmp_path, "2026-01-01", "player_usage", pd.DataFrame({"name": ["X"], "a": [1]}))
+    broken = tmp_path / _BASE_DIR / str(_SEASON) / "2026-01-01" / "player_shooting.parquet"
+    broken.write_bytes(b"not a parquet file")
+
+    frame = load_asof_features(store, _SEASON, date(2026, 1, 8), "name", set())
+
+    assert frame.to_dict(orient="index") == {"X": {"a_asof": 1}}
+
+
 def test_load_asof_features_renames_indexes_and_strips_accents(store, tmp_path):
     _write_tool(
         tmp_path,
