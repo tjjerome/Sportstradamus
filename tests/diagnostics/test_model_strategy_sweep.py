@@ -56,6 +56,7 @@ from sportstradamus.training.model_strategy import (
     strategy_controls,
     strategy_persistence_edits,
     sweep,
+    sweep_board,
     sweep_cells,
     sweep_corners,
     sweep_scoring,
@@ -682,11 +683,14 @@ def test_dist_axis_flag_and_class_maps():
     assert distribution_class("DPO") == "count"
     # dist leads the swept-axis columns and rides in the board schema, and every family's
     # calibration-pool axis has a convenience column beside the authoritative controls_json.
-    assert sweep._AXIS_COLUMNS[0] == "dist"
-    assert set(sweep._AXIS_COLUMNS) >= {"dist", "posthoc"}
-    assert set(sweep._AXIS_COLUMNS) <= set(sweep._BOARD_COLUMNS)
+    assert sweep_board._AXIS_COLUMNS[0] == "dist"
+    assert set(sweep_board._AXIS_COLUMNS) >= {"dist", "posthoc"}
+    assert set(sweep_board._AXIS_COLUMNS) <= set(sweep_board._BOARD_COLUMNS)
     # The frame a corner was scored on rides beside the split it was fingerprinted against.
-    assert sweep._BOARD_COLUMNS[sweep._BOARD_COLUMNS.index("split_fingerprint") + 1] == "eval_split"
+    assert (
+        sweep_board._BOARD_COLUMNS[sweep_board._BOARD_COLUMNS.index("split_fingerprint") + 1]
+        == "eval_split"
+    )
     assert sweep_scoring.EVAL_SPLIT_CROSSFIT == "crossfit_validation"
 
 
@@ -700,7 +704,7 @@ def test_sn_param_axis_swept_persisted_and_dump_inert():
     assert sn.axes["sn_param"] == ("direct", "centered")
     assert sn.persist["sn_param"] == "sn_param"
     assert sn.cli_flags["sn_param"] == "--sn-param"
-    assert "sn_param" in sweep._AXIS_COLUMNS and "sn_param" in sweep._BOARD_COLUMNS
+    assert "sn_param" in sweep_board._AXIS_COLUMNS and "sn_param" in sweep_board._BOARD_COLUMNS
     corner = {"normalization": "ratio_meanyr", "sn_param": "centered"}
     assert sweep_trials._dump_subdir(corner, sn) == "ratio_meanyr"
 
@@ -1787,7 +1791,7 @@ def _cell_frame(league, market, **kwargs):
     del kwargs  # budget/families/cache are asserted by the tests that care
     return pd.DataFrame(
         {"league": [league], "market": [market], "slack": [0.1], "ships": [True]}
-    ).reindex(columns=sweep._BOARD_COLUMNS)
+    ).reindex(columns=sweep_board._BOARD_COLUMNS)
 
 
 def _board_row(league, market, slug, controls):
@@ -1879,22 +1883,22 @@ def test_row_matches_contract_admits_a_current_corner_and_rejects_drift():
     controls = strategy_controls(spec)[0]
     context = sweep_cells._cell_context(*cell)
     row = _board_row(*cell, spec.slug, controls)
-    assert sweep._row_matches_contract(pd.Series(row), context)
+    assert sweep_board._row_matches_contract(pd.Series(row), context)
 
     stale_matrix = pd.Series({**row, "matrix_hash": "old-matrix"})
-    assert not sweep._row_matches_contract(stale_matrix, context)
+    assert not sweep_board._row_matches_contract(stale_matrix, context)
 
     off_grid = pd.Series({**row, "controls_json": controls_json({**controls, "posthoc": "bogus"})})
-    assert not sweep._row_matches_contract(off_grid, context)
+    assert not sweep_board._row_matches_contract(off_grid, context)
 
     stale_signature = pd.Series({**row, "strategy_signature": "old-signature"})
-    assert not sweep._row_matches_contract(stale_signature, context)
+    assert not sweep_board._row_matches_contract(stale_signature, context)
 
     unregistered = pd.Series({**row, "strategy_slug": "NoSuchFamily"})
-    assert not sweep._row_matches_contract(unregistered, context)
+    assert not sweep_board._row_matches_contract(unregistered, context)
 
     incomplete = pd.Series({**row, "corner_fingerprint": pd.NA})
-    assert not sweep._row_matches_contract(incomplete, context)
+    assert not sweep_board._row_matches_contract(incomplete, context)
 
 
 def test_legacy_holdout_scored_rows_never_enter_the_corner_cache(tmp_path):
@@ -1908,18 +1912,22 @@ def test_legacy_holdout_scored_rows_never_enter_the_corner_cache(tmp_path):
     out = tmp_path / "board.csv"
 
     pd.DataFrame([row]).to_csv(out, index=False)
-    assert list(sweep._cached_corners(str(out), *cell, context)) == [row["corner_fingerprint"]]
+    assert list(sweep_board._cached_corners(str(out), *cell, context)) == [
+        row["corner_fingerprint"]
+    ]
     # _cached_corners is cell-scoped: another cell's rows are not reusable here.
-    assert sweep._cached_corners(str(out), "NBA", "FGA", context) == {}
+    assert sweep_board._cached_corners(str(out), "NBA", "FGA", context) == {}
 
     pd.DataFrame([{**row, "eval_split": ""}]).to_csv(out, index=False)
-    assert sweep._cached_corners(str(out), *cell, context) == {}
+    assert sweep_board._cached_corners(str(out), *cell, context) == {}
 
     legacy = pd.DataFrame([row]).drop(columns=["eval_split"])
     legacy.to_csv(out, index=False)
     assert "eval_split" not in legacy.columns
-    assert list(sweep._read_board(out).columns) == sweep._BOARD_COLUMNS  # back-filled, still <NA>
-    assert sweep._cached_corners(str(out), *cell, context) == {}
+    assert (
+        list(sweep_board._read_board(out).columns) == sweep_board._BOARD_COLUMNS
+    )  # back-filled, still <NA>
+    assert sweep_board._cached_corners(str(out), *cell, context) == {}
 
 
 def test_search_cell_reuses_cached_corners_instead_of_retraining(monkeypatch, tmp_path):
@@ -1934,8 +1942,8 @@ def test_search_cell_reuses_cached_corners_instead_of_retraining(monkeypatch, tm
     monkeypatch.setattr(sweep, "_run_and_score", _spy_run_and_score(trained))
 
     first = sweep.search_cell(*cell, families=("NegBin",), max_trials=8)
-    sweep._upsert_cell(first, out)
-    cached = sweep._cached_corners(out, *cell, sweep_cells._cell_context(*cell))
+    sweep_board._upsert_cell(first, out)
+    cached = sweep_board._cached_corners(out, *cell, sweep_cells._cell_context(*cell))
     assert set(cached) == set(first["corner_fingerprint"])
 
     trained.clear()
@@ -2004,13 +2012,13 @@ def test_a_cell_killed_mid_search_keeps_the_corners_it_already_trained(monkeypat
     with pytest.raises(KeyboardInterrupt):
         sweep.search_cell(*cell, families=("NegBin",), max_trials=8, out=str(out))
 
-    banked = sweep._read_board(out)
+    banked = sweep_board._read_board(out)
     assert len(banked) == 2
     assert set(banked["market"]) == {cell[1]}
     # ... and a resume treats them as already-scored rather than retraining them.
-    assert set(sweep._cached_corners(str(out), *cell, sweep_cells._cell_context(*cell))) == set(
-        banked["corner_fingerprint"]
-    )
+    assert set(
+        sweep_board._cached_corners(str(out), *cell, sweep_cells._cell_context(*cell))
+    ) == set(banked["corner_fingerprint"])
 
 
 def test_budget_counts_retrains_not_trials(monkeypatch, tmp_path):
@@ -2026,8 +2034,8 @@ def test_budget_counts_retrains_not_trials(monkeypatch, tmp_path):
     monkeypatch.setattr(sweep, "_run_and_score", _spy_run_and_score(trained))
 
     seeded = sweep.search_cell(*cell, families=("NegBin",), max_trials=4)
-    sweep._upsert_cell(seeded, out)
-    cached = sweep._cached_corners(out, *cell, sweep_cells._cell_context(*cell))
+    sweep_board._upsert_cell(seeded, out)
+    cached = sweep_board._cached_corners(out, *cell, sweep_cells._cell_context(*cell))
     assert cached
 
     trained.clear()
@@ -2724,7 +2732,7 @@ def test_search_cell_threads_ledger_discounts_into_the_board(monkeypatch, tmp_pa
     assert board["veto_slack"].tolist() == pytest.approx(expected_veto)
     assert (board["g4_pit_ks"] == 0.04).all()
     assert board["slack"].max() > 0  # raw slack survives beside the discounted ranking
-    persisted = sweep._read_board(pathlib.Path(out))
+    persisted = sweep_board._read_board(pathlib.Path(out))
     assert persisted["discounted_slack"].astype(float).tolist() == pytest.approx(
         [-0.2] * len(board)
     )
@@ -2736,11 +2744,11 @@ def test_read_board_backfills_the_ranking_columns_on_legacy_csvs(tmp_path):
     pd.DataFrame([{"league": "WNBA", "market": "AST", "slack": 0.1, "ships": True}]).to_csv(
         out, index=False
     )
-    board = sweep._read_board(out)
-    assert list(board.columns) == sweep._BOARD_COLUMNS
+    board = sweep_board._read_board(out)
+    assert list(board.columns) == sweep_board._BOARD_COLUMNS
     assert board["discounted_slack"].isna().all() and board["confirm_risk"].isna().all()
     assert board["veto_slack"].isna().all()
-    order = sweep._BOARD_COLUMNS.index
+    order = sweep_board._BOARD_COLUMNS.index
     assert order("ships") < order("discounted_slack") < order("veto_slack") < order("confirm_risk")
 
 
@@ -2965,13 +2973,15 @@ def test_upsert_does_not_warn_on_a_board_predating_a_column(tmp_path, recwarn):
     legacy.drop(columns=["elapsed_s", "failure"], errors="ignore").to_csv(out, index=False)
     fresh = pd.DataFrame(
         [{**_board_row("NBA", "AST", "SkewNormal", dict(_SN_CORNER)), "elapsed_s": 18.0}]
-    ).reindex(columns=sweep._BOARD_COLUMNS)
+    ).reindex(columns=sweep_board._BOARD_COLUMNS)
 
-    sweep._upsert_cell(fresh, str(out))
+    sweep_board._upsert_cell(fresh, str(out))
 
     assert not [w for w in recwarn if issubclass(w.category, FutureWarning)]
-    written = sweep._read_board(out)
-    assert list(written.columns) == sweep._BOARD_COLUMNS  # dropped columns come back on reindex
+    written = sweep_board._read_board(out)
+    assert (
+        list(written.columns) == sweep_board._BOARD_COLUMNS
+    )  # dropped columns come back on reindex
     cells = zip(written["league"], written["market"], strict=True)
     assert set(cells) == {("WNBA", "AST"), ("NBA", "AST")}
 
@@ -3036,7 +3046,7 @@ def test_concurrent_upserts_keep_every_cell(monkeypatch, tmp_path):
     cells = [("WNBA", f"M{i}") for i in range(12)]
     with ThreadPoolExecutor(max_workers=6) as pool:
         for future in [
-            pool.submit(sweep._upsert_cell, _cell_frame(lg, mkt), out) for lg, mkt in cells
+            pool.submit(sweep_board._upsert_cell, _cell_frame(lg, mkt), out) for lg, mkt in cells
         ]:
             future.result()
 
@@ -3053,20 +3063,20 @@ def test_a_board_read_mid_write_sees_the_prior_board(monkeypatch, tmp_path):
     walks: the intermittent loss of NFL rushing yards in the scoped-board CLI test.
     """
     out = tmp_path / "board.csv"
-    sweep._upsert_cell(_cell_frame("WNBA", "AST"), str(out))
+    sweep_board._upsert_cell(_cell_frame("WNBA", "AST"), str(out))
     to_csv = pd.DataFrame.to_csv
     seen = []
 
     def read_between_open_and_rows(frame, path_or_buf, *args, **kwargs):
         pathlib.Path(path_or_buf).write_text("")  # what the writer's open does to its target
-        seen.append(set(sweep._read_board(out)["market"]))
+        seen.append(set(sweep_board._read_board(out)["market"]))
         return to_csv(frame, path_or_buf, *args, **kwargs)
 
     monkeypatch.setattr(pd.DataFrame, "to_csv", read_between_open_and_rows)
-    sweep._upsert_cell(_cell_frame("WNBA", "PTS"), str(out))
+    sweep_board._upsert_cell(_cell_frame("WNBA", "PTS"), str(out))
 
     assert seen == [{"AST"}]
-    assert set(sweep._read_board(out)["market"]) == {"AST", "PTS"}
+    assert set(sweep_board._read_board(out)["market"]) == {"AST", "PTS"}
 
 
 def test_one_cell_crashing_does_not_cost_the_other_cells(monkeypatch, tmp_path, capsys):
@@ -3122,23 +3132,32 @@ def test_cell_timeout_tracks_the_cell_and_never_exceeds_the_flat_ceiling(tmp_pat
     NBA BLK corners run 12 s to 906 s — so anything gentler cuts legitimate work.
     """
     out = str(tmp_path / "board.csv")
-    assert sweep._cell_timeout_seconds(out, "NBA", "BLK") == sweep_trials._MEDITATE_TRIAL_TIMEOUT_S
+    assert (
+        sweep_board._cell_timeout_seconds(out, "NBA", "BLK")
+        == sweep_trials._MEDITATE_TRIAL_TIMEOUT_S
+    )
 
     def board_with(seconds):
         rows = [
             {**_board_row("NBA", "BLK", "SkewNormal", dict(_SN_CORNER)), "elapsed_s": value}
             for value in seconds
         ]
-        pd.DataFrame(rows).reindex(columns=sweep._BOARD_COLUMNS).to_csv(out, index=False)
+        pd.DataFrame(rows).reindex(columns=sweep_board._BOARD_COLUMNS).to_csv(out, index=False)
 
     board_with([9.0, 12.0, 15.0])  # a fast cell still tolerates one slow outlier
-    assert sweep._cell_timeout_seconds(out, "NBA", "BLK") == sweep_trials._TIMEOUT_FLOOR_S
+    assert sweep_board._cell_timeout_seconds(out, "NBA", "BLK") == sweep_trials._TIMEOUT_FLOOR_S
     board_with([12.0, 100.0])
-    assert sweep._cell_timeout_seconds(out, "NBA", "BLK") == 200
+    assert sweep_board._cell_timeout_seconds(out, "NBA", "BLK") == 200
     board_with([12.0, 400.0])  # never looser than the flat ceiling
-    assert sweep._cell_timeout_seconds(out, "NBA", "BLK") == sweep_trials._MEDITATE_TRIAL_TIMEOUT_S
+    assert (
+        sweep_board._cell_timeout_seconds(out, "NBA", "BLK")
+        == sweep_trials._MEDITATE_TRIAL_TIMEOUT_S
+    )
     # A cell with rows but no timings at all falls back rather than reading NaN as zero.
-    assert sweep._cell_timeout_seconds(out, "NBA", "DREB") == sweep_trials._MEDITATE_TRIAL_TIMEOUT_S
+    assert (
+        sweep_board._cell_timeout_seconds(out, "NBA", "DREB")
+        == sweep_trials._MEDITATE_TRIAL_TIMEOUT_S
+    )
 
 
 def test_a_timed_out_corner_does_not_raise_the_next_run_s_ceiling(tmp_path):
@@ -3159,13 +3178,16 @@ def test_a_timed_out_corner_does_not_raise_the_next_run_s_ceiling(tmp_path):
             }
             for seconds, failure in rows
         ]
-        pd.DataFrame(frame).reindex(columns=sweep._BOARD_COLUMNS).to_csv(out, index=False)
+        pd.DataFrame(frame).reindex(columns=sweep_board._BOARD_COLUMNS).to_csv(out, index=False)
 
     board_with((733.1, "TimeoutExpired"))
-    assert sweep._cell_timeout_seconds(out, "NBA", "DREB") == sweep_trials._MEDITATE_TRIAL_TIMEOUT_S
+    assert (
+        sweep_board._cell_timeout_seconds(out, "NBA", "DREB")
+        == sweep_trials._MEDITATE_TRIAL_TIMEOUT_S
+    )
     # A real crash still timed something, and a finished corner beside the timeout still anchors it.
     board_with((733.1, "TimeoutExpired"), (110.0, None), (60.0, "CalledProcessError"))
-    assert sweep._cell_timeout_seconds(out, "NBA", "DREB") == 220
+    assert sweep_board._cell_timeout_seconds(out, "NBA", "DREB") == 220
 
 
 def test_a_timed_out_corner_is_retried_on_resume_but_a_crash_is_not(tmp_path):
@@ -3182,11 +3204,11 @@ def test_a_timed_out_corner_is_retried_on_resume_but_a_crash_is_not(tmp_path):
     for failure, corner in zip(["TimeoutExpired", "CalledProcessError"], controls, strict=False):
         row = _board_row(*cell, "NegBin", corner)
         rows.append({**row, "failure": failure, "matrix_hash": context.matrix_sha256})
-    frame = pd.DataFrame(rows).reindex(columns=sweep._BOARD_COLUMNS)
+    frame = pd.DataFrame(rows).reindex(columns=sweep_board._BOARD_COLUMNS)
     frame["eval_split"] = sweep_scoring.EVAL_SPLIT_CROSSFIT
     frame.to_csv(out, index=False)
 
-    cached = sweep._cached_corners(out, *cell, context)
+    cached = sweep_board._cached_corners(out, *cell, context)
     kept = frame[frame["corner_fingerprint"].isin(cached)]
     assert list(kept["failure"]) == ["CalledProcessError"]
 
