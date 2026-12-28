@@ -57,6 +57,12 @@
       .app.active {
         border-color: var(--gold);
       }
+      /* The frame clips at its own edge, where the first button sits, so the focus ring is
+         drawn inside the button. */
+      .app:focus-visible {
+        outline: 2px solid var(--text);
+        outline-offset: -2px;
+      }
       #note {
         font-size: 12px;
         color: var(--gray);

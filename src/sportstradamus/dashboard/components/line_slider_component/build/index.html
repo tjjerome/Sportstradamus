@@ -203,10 +203,14 @@
         font-weight: 600;
         cursor: pointer;
       }
-      .rung:hover,
-      .rung:focus-visible {
+      .rung:hover {
         border-color: var(--gray);
-        outline: none;
+      }
+      /* The frame clips at its own edge, so the ring is drawn inside the button, and in the
+         text token: gold already marks the rung the line is on. */
+      .rung:focus-visible {
+        outline: 2px solid var(--text);
+        outline-offset: -2px;
       }
       .rung.active {
         border-color: var(--gold);

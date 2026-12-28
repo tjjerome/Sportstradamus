@@ -252,6 +252,31 @@ def test_every_transition_and_animation_waits_on_reduced_motion() -> None:
                 assert "prefers-reduced-motion: no-preference" in media, f"{name}: {selector}"
 
 
+# Focusable controls whose frame clips at its own edge (an iframe body or a container with
+# overflow hidden), so a ring drawn outside the control would be cut off.
+_CLIPPED_CONTROLS = {
+    "line_slider_component": ".rung:focus-visible",
+    "slip_float_component": ".app:focus-visible",
+}
+
+
+def test_no_stylesheet_hides_keyboard_focus() -> None:
+    """``outline: none`` stands only where the sheet marks focus on a part of that element
+    instead, and a control in a clipping frame draws its ring inside its own box."""
+    sheets = {name: list(_css_rules(css)) for name, css in _stylesheets().items()}
+    for name, rules in sheets.items():
+        selectors = [selector for _, selector, _ in rules]
+        for _, selector, body in rules:
+            if re.search(r"outline\s*:\s*none", body):
+                assert any(other.startswith(selector + " ") for other in selectors), (
+                    f"{name}: {selector} hides focus and marks it nowhere"
+                )
+    for name, control in _CLIPPED_CONTROLS.items():
+        (body,) = [body for _, selector, body in sheets[name] if selector == control]
+        assert re.search(r"outline\s*:\s*\d+px solid var\(--\w+\)", body), control
+        assert re.search(r"outline-offset\s*:\s*-\d+px", body), control
+
+
 # The gold selected-state rules in theme.APP_CSS ride Streamlit-internal hooks (testids,
 # react-aria classes and data attributes). A Streamlit bump that renames one leaves its rule
 # dead with no error -- the 1.58 segmented_controlActive testid vanished that way and every
