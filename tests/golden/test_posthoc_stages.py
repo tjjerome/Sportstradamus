@@ -20,14 +20,14 @@ from scipy import stats
 from scipy.special import expit, logit
 
 from sportstradamus.helpers.distributions import fused_loc
-from sportstradamus.training import pipeline, posthoc
+from sportstradamus.training import line_probabilities, posthoc
 from sportstradamus.training.dispersion import _step_calibrate_dispersion
-from sportstradamus.training.model_strategy import get_strategy, registered_strategies
-from sportstradamus.training.pipeline import (
+from sportstradamus.training.line_probabilities import (
     _build_y_proba_raw,
     _step_calibrate_temperature,
     _step_compute_test_probabilities,
 )
+from sportstradamus.training.model_strategy import get_strategy, registered_strategies
 
 _CITL = "prob_recal_book_citl"
 _PLATT_CV = "prob_recal_platt_cv"
@@ -323,13 +323,13 @@ def test_skewnormal_probabilities_price_pushes_at_the_cell_step(monkeypatch):
         "sn_alpha_blend_val": base["sn_alpha_blend_test"],
     }
     steps_seen = []
-    real_get_odds = pipeline.get_odds
+    real_get_odds = line_probabilities.get_odds
 
     def recording_get_odds(*args, **kwargs):
         steps_seen.append(kwargs.get("step"))
         return real_get_odds(*args, **kwargs)
 
-    monkeypatch.setattr(pipeline, "get_odds", recording_get_odds)
+    monkeypatch.setattr(line_probabilities, "get_odds", recording_get_odds)
     _step_compute_test_probabilities(fused, calibrated, splits, {}, "SkewNormal", 0.5)
     _step_calibrate_temperature(fused, calibrated, splits, {}, "SkewNormal", 0.5)
     decoded = {

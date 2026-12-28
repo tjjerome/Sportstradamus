@@ -40,10 +40,10 @@ from sportstradamus.training import (
 )
 from sportstradamus.training.calibration import fit_book_weights
 from sportstradamus.training.correlate import correlate
+from sportstradamus.training.line_probabilities import _TEMPERATURE_BOUNDS
 from sportstradamus.training.markets import ALL_MARKETS, select_markets
 from sportstradamus.training.pipeline import (
     _FORCEABLE_DISTS,
-    _TEMPERATURE_BOUNDS,
     DIST_TRAINING_LOSS_CHOICES,
     LGB_THREADS,
     LOSS_AUTO,

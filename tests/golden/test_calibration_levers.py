@@ -257,7 +257,7 @@ def test_temperature_fit_counts_a_tie_as_half_an_over():
     from scipy.special import logit
 
     from sportstradamus.helpers import get_odds
-    from sportstradamus.training.pipeline import (
+    from sportstradamus.training.line_probabilities import (
         _brier_temperature_loss,
         _step_calibrate_temperature,
     )

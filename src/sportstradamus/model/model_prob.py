@@ -229,7 +229,7 @@ def _apply_cdf_recal_over(raw_over: np.ndarray, pit_recal_blob: dict | None) -> 
 
     The recalibrated served CDF is ``F* = g∘F``, so the over-prob becomes
     ``1 − g(F(line)) = 1 − g(1 − over_raw)``. Mirrors the training-side warp in
-    ``pipeline._step_compute_test_probabilities`` so the live probability matches the
+    ``line_probabilities._step_compute_test_probabilities`` so the live probability matches the
     offline-gated one. A legacy pickle (``pit_recal_blob`` is None) returns ``raw_over``
     untouched — the ``1 − (1 − x)`` round-trip would perturb it at float epsilon.
     """
