@@ -119,6 +119,7 @@ product-change protocol for affected lanes).
 
 ## 10. Ledger (append-only, newest first, cap ~15)
 
+- 2026-12-28 · release 5.0.0 · nine-pass cleanup: five largest modules split, per-package review, mypy ratchet + vulture + ruff S + gitleaks + pip-audit + pinned CI skips gate; findings that would move a price left for the owner (PR "Release 5.0.0") · next: shrink the mypy ratchet list in `pyproject.toml`
 - 2026-12-01 · stage 1 closed · owner deleted `src/deprecated/` whole; git is the archive · next: stage 2
 - 2026-07-11 · stage 3 scope+ · recurring checks gain (d) docs relative-link sweep (roadmap audit found a stale model_stats path in v3 §2/§9) · next: unchanged
 - 2026-07-10 · stage 2 scope+ · calibration re-run gains PSD-distortion rider + parlay-dependence stage-4 baseline role (PARLAY_AUDIT.md refresh dispositions) · next: unchanged
