@@ -1,9 +1,10 @@
 """The slip's UI: the constellation builder's map value, the rails, the dock, the shelf, cards.
 
-``_apply_constellation_action`` is the one place the map's ``{seq, lit, detail}`` value lands
-(called against a bare ``st.session_state``); ``slip_state._legs_from_records`` finds a story's
-or a saved slip's stored legs on the board again under the league's own market name, and
-``slip_shrinkage`` reads a leg's model cell. ``rail_lines`` reads a priced slip's EV before
+The constellation builder renders alone in a minimal script with the map's
+``{seq, lit, detail}`` value landed in its session-state slot, as the component leaves it;
+``slip_state.load_story`` and ``load_slip`` find a story's or a saved slip's stored legs on
+the board again under the league's own market name, and ``slip_shrinkage`` reads a leg's
+model cell. ``rail_lines`` reads a priced slip's EV before
 its payout check, and ``slip_headline`` is a pure function of the canonical leg set. AppTests
 render each component alone in a minimal script: the mobile dock refuses a pair the app
 refuses and locks a priced slip with its fitted EV; the Board's simple builder
@@ -25,14 +26,9 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from sportstradamus.dashboard.components.slip_builder import (
-    _active_lenses,
-    _apply_constellation_action,
-    _open_offer_detail,
-    slip_shrinkage,
-)
+from sportstradamus.dashboard.components.slip_builder import slip_shrinkage
 from sportstradamus.dashboard.components.slip_readout import rail_lines
-from sportstradamus.dashboard.components.slip_state import LEGS, _legs_from_records, load_slip
+from sportstradamus.dashboard.components.slip_state import LEGS, load_slip, load_story
 from sportstradamus.dashboard.slip_engine import SlipScore, modifier_map, slip_headline
 from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
 from sportstradamus.leg_schema import build_leg
@@ -58,6 +54,7 @@ def _offer(player, market, bet, line, game, team, platform, ev, pick=True):
         "EV": ev,
         "Pick": pick,
         "Main Line": True,
+        "Market Level": "player",
     }
 
 
@@ -67,81 +64,124 @@ def _pool_df(*rows) -> pd.DataFrame:
 
 def setup_function() -> None:
     # A bare (no ScriptRunContext) st.session_state is a genuine process-wide global —
-    # xdist reuses one worker process across several tests in this file, so every key
-    # a test can write (the slip, the map's value and applied seq, the detail stack) must
-    # be reset here or a later test inherits it.
+    # xdist reuses one worker process across several tests in this file, so the slip a
+    # test loads into it must be reset here or a later test inherits it.
     st.session_state[LEGS] = []
-    st.session_state.pop("cb_constellation", None)
-    st.session_state.pop("cb_constellation_seq", None)
-    st.session_state.pop("detail_stack", None)
 
 
-def test_active_lenses_deep_only_passes_pool_through_and_skips_wider_query():
-    offers = _pool_df(_offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3))
-    pool = offers[offers["Game"] == "NYK/SAS"]
-    st.session_state["lens_deep"] = True
-    st.session_state["lens_wider"] = False
-    deep_pool, wider_groups = _active_lenses(
-        offers, [], pool, focus=("NBA", "2026-06-14", "NYK/SAS"), platform="Underdog"
-    )
-    assert deep_pool is pool
-    assert wider_groups is None
+_cb_SCRIPT = """
+import streamlit as st
+from sportstradamus.dashboard.components.slip_builder import render_constellation_builder
+from sportstradamus.dashboard.components.slip_state import init_slip_state
+
+init_slip_state()
+render_constellation_builder(
+    st.session_state["offers"], {}, {}, focus=("NBA", "2026-06-14", "NYK/SAS")
+)
+"""
 
 
-def test_active_lenses_wider_only_runs_satellite_groups_and_skips_deep():
-    offers = _pool_df(
-        _offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3),
-        _offer("B", "AST", "Over", 6.5, "MIA/ORL", "MIA", "Underdog", 0.4),
-    )
-    pool = offers[offers["Game"] == "NYK/SAS"]
-    st.session_state["lens_deep"] = False
-    st.session_state["lens_wider"] = True
-    deep_pool, wider_groups = _active_lenses(
-        offers, [], pool, focus=("NBA", "2026-06-14", "NYK/SAS"), platform="Underdog"
-    )
-    assert deep_pool is None
-    assert wider_groups == [("MIA/ORL", [offers.iloc[1].to_dict()])]
+def _star_map(offers: pd.DataFrame, **lenses: bool) -> AppTest:
+    """The constellation builder over ``offers``, on NYK/SAS, under the lenses switched on."""
+    at = AppTest.from_string(_cb_SCRIPT, default_timeout=15)
+    at.session_state["offers"] = offers
+    for lens, on in lenses.items():
+        at.session_state[lens] = on
+    at.run()
+    assert not at.exception
+    return at
 
 
-def _emit(seq: int, lit: dict[str, bool], detail: str | None = None) -> str:
-    """Land a map value in its session-state slot; return the slot's key."""
-    st.session_state["cb_constellation"] = {"seq": seq, "lit": lit, "detail": detail}
-    return "cb_constellation"
+def _overlays(at: AppTest) -> dict[str, list[str]]:
+    """Each lens overlay the map draws, as the star keys on it."""
+    [star_map] = [
+        component
+        for component in at.get("component_instance")
+        if component.proto.component_name.endswith(".constellation")
+    ]
+    figure = json.loads(json.loads(star_map.proto.json_args)["figure_json"])
+    return {
+        trace["name"]: [card[0] for card in trace["customdata"]]
+        for trace in figure["data"]
+        if trace.get("name") in ("deep", "wider")
+    }
+
+
+# The focus game holds a leg the fit priced and one it did not; another game holds a priced leg.
+_TWO_GAMES = _pool_df(
+    _offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3),
+    _offer("D", "REB", "Over", 8.5, "NYK/SAS", "SAS", "Underdog", 0.2)
+    | {"EV": None, "Fit Prob": None},
+    _offer("B", "AST", "Over", 6.5, "MIA/ORL", "MIA", "Underdog", 0.4),
+)
+
+
+def test_look_deeper_alone_draws_the_games_unpriced_leg_and_no_other_game():
+    assert _overlays(_star_map(_TWO_GAMES, lens_deep=True, lens_wider=False)) == {
+        "deep": ["D|REB|Over"]
+    }
+
+
+def test_look_wider_alone_draws_the_other_games_leg_and_no_deep_tier():
+    assert _overlays(_star_map(_TWO_GAMES, lens_deep=False, lens_wider=True)) == {
+        "wider": ["B|AST|Over"]
+    }
+
+
+def _emit(at: AppTest, seq: int, lit: dict[str, bool], detail: str | None = None) -> None:
+    """Land a map value in the map's session-state slot and run the builder over it."""
+    at.session_state["cb_constellation"] = {"seq": seq, "lit": lit, "detail": detail}
+    at.run()
+    assert not at.exception
+
+
+def _players(at: AppTest) -> list[str]:
+    return [leg["player"] for leg in at.session_state[LEGS]]
 
 
 def test_apply_ignores_a_value_at_or_below_the_applied_seq():
     # The map's on_change and the apply right after the map both see each value.
-    pool = _pool_df(_offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3))
-    assert _apply_constellation_action("cb_constellation", pd.DataFrame(), pool, None) is False
-    _apply_constellation_action(_emit(5, {"A|PTS|Over": True}), pd.DataFrame(), pool, None)
-    assert _apply_constellation_action("cb_constellation", pd.DataFrame(), pool, None) is False
-    stale = _emit(4, {"A|PTS|Over": False})
-    assert _apply_constellation_action(stale, pd.DataFrame(), pool, None) is False
-    assert [leg["player"] for leg in st.session_state[LEGS]] == ["A"]
+    at = _star_map(_pool_df(_offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3)))
+    assert not _players(at) and "cb_constellation_seq" not in at.session_state
+    _emit(at, 5, {"A|PTS|Over": True})
+    assert at.session_state["cb_constellation_seq"] == 5
+    # Were either applied, it would take the star back out of the slip.
+    for seq in (5, 4):
+        _emit(at, seq, {"A|PTS|Over": False})
+        assert _players(at) == ["A"]
 
 
 def test_apply_lands_every_intent_one_value_carries():
     # Streamlit keeps only the newest value when it coalesces reruns, so quick clicks
     # arrive as one value.
-    pool = _pool_df(
-        _offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3),
-        _offer("C", "REB", "Over", 8.5, "NYK/SAS", "SAS", "Underdog", 0.2),
+    at = _star_map(
+        _pool_df(
+            _offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3),
+            _offer("C", "REB", "Over", 8.5, "NYK/SAS", "SAS", "Underdog", 0.2),
+        )
     )
-    _apply_constellation_action(_emit(1, {"A|PTS|Over": True}), pd.DataFrame(), pool, None)
-    value = _emit(2, {"A|PTS|Over": False, "C|REB|Over": True})
-    _apply_constellation_action(value, pd.DataFrame(), pool, None)
-    assert [leg["player"] for leg in st.session_state[LEGS]] == ["C"]
+    _emit(at, 1, {"A|PTS|Over": True})
+    _emit(at, 2, {"A|PTS|Over": False, "C|REB|Over": True})
+    assert _players(at) == ["C"]
 
 
-def test_apply_lands_intents_and_opens_detail_from_one_value():
+def _no_dialog(monkeypatch) -> None:
+    """Leave the offer dialog undrawn: an opened offer is read off the detail stack."""
+    monkeypatch.setattr(
+        "sportstradamus.dashboard.components.slip_builder.show_detail", lambda row, pool: None
+    )
+
+
+def test_apply_lands_intents_and_opens_detail_from_one_value(monkeypatch):
+    _no_dialog(monkeypatch)
     offers = _pool_df(
         _offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3),
         _offer("C", "REB", "Over", 8.5, "NYK/SAS", "SAS", "Underdog", 0.2),
     )
-    value = _emit(1, {"A|PTS|Over": True}, detail="C|REB|Over")
-    _apply_constellation_action(value, offers, offers, None)
-    assert [leg["player"] for leg in st.session_state[LEGS]] == ["A"]
-    assert offers.loc[st.session_state.detail_stack[-1], "Player"] == "C"
+    at = _star_map(offers)
+    _emit(at, 1, {"A|PTS|Over": True}, detail="C|REB|Over")
+    assert _players(at) == ["A"]
+    assert offers.loc[at.session_state["detail_stack"][-1], "Player"] == "C"
 
 
 def test_a_click_on_an_alternate_star_adds_that_rung_and_one_on_the_main_adds_the_main():
@@ -150,23 +190,21 @@ def test_a_click_on_an_alternate_star_adds_that_rung_and_one_on_the_main_adds_th
         **_offer("A", "PTS", "Over", 23.5, "NYK/SAS", "NYK", "Underdog", 0.4),
         "Main Line": False,
     }
-    pool = _pool_df(alt, _offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3))
-    _apply_constellation_action(_emit(1, {"A|PTS|Over|23.5": True}), pd.DataFrame(), pool, None)
-    assert [leg["line"] for leg in st.session_state[LEGS]] == [23.5]
-    value = _emit(2, {"A|PTS|Over|23.5": False, "A|PTS|Over": True})
-    _apply_constellation_action(value, pd.DataFrame(), pool, None)
-    assert [leg["line"] for leg in st.session_state[LEGS]] == [25.5]
-
-
-def test_open_offer_detail_resolves_a_wider_dot_against_the_full_offers_frame():
-    offers = _pool_df(
-        _offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3),
-        _offer("B", "AST", "Over", 6.5, "MIA/ORL", "MIA", "Underdog", 0.4),
+    at = _star_map(
+        _pool_df(alt, _offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3))
     )
-    pool = offers[offers["Game"] == "NYK/SAS"]
-    groups = [("MIA/ORL", [_offer("B", "AST", "Over", 6.5, "MIA/ORL", "MIA", "Underdog", 0.4)])]
-    _open_offer_detail("B|AST|Over", offers, pool, groups)
-    assert offers.loc[st.session_state.detail_stack[-1], "Player"] == "B"
+    _emit(at, 1, {"A|PTS|Over|23.5": True})
+    assert [leg["line"] for leg in at.session_state[LEGS]] == [23.5]
+    _emit(at, 2, {"A|PTS|Over|23.5": False, "A|PTS|Over": True})
+    assert [leg["line"] for leg in at.session_state[LEGS]] == [25.5]
+
+
+def test_open_offer_detail_resolves_a_wider_dot_against_the_full_offers_frame(monkeypatch):
+    # A sky star's row carries no frame index: the wider lens hands the map plain records.
+    _no_dialog(monkeypatch)
+    at = _star_map(_TWO_GAMES, lens_wider=True)
+    _emit(at, 1, {}, detail="B|AST|Over")
+    assert _TWO_GAMES.loc[at.session_state["detail_stack"][-1], "Player"] == "B"
 
 
 def _board_row(player: str, market: str | None, league: str, platform: str) -> dict:
@@ -197,6 +235,12 @@ def _stored_leg(player: str, label: str, stat: str, league: str, platform: str) 
     return build_leg(_board_row(player, label, league, platform) | {"Stat": stat})
 
 
+def _story_slip(legs: list[dict], platform: str, board: pd.DataFrame) -> list[dict]:
+    """The slip a story's stored ``legs`` seed against ``board``."""
+    load_story(legs, platform, board)
+    return st.session_state[LEGS]
+
+
 def test_stored_legs_find_their_board_row_under_the_leagues_own_market_name():
     # The board names a market by its platform's map and a stored leg by its league's own
     # key: NHL assists is AST on the board and assists on the leg, so matched name for name
@@ -215,16 +259,17 @@ def test_stored_legs_find_their_board_row_under_the_leagues_own_market_name():
     sleeper = [_stored_leg("Winger", "points", "points", "NHL", "Sleeper")]
 
     # Each leg comes back as the board's own row, under the board's name for the market.
-    assert [
-        (leg["player"], leg["market"]) for leg in _legs_from_records(underdog, "Underdog", board)
-    ] == [("Skater", "AST"), ("Guard", "fantasy points underdog")]
-    assert [
-        (leg["player"], leg["market"]) for leg in _legs_from_records(sleeper, "Sleeper", board)
-    ] == [("Winger", "PTS")]
+    assert [(leg["player"], leg["market"]) for leg in _story_slip(underdog, "Underdog", board)] == [
+        ("Skater", "AST"),
+        ("Guard", "fantasy points underdog"),
+    ]
+    assert [(leg["player"], leg["market"]) for leg in _story_slip(sleeper, "Sleeper", board)] == [
+        ("Winger", "PTS")
+    ]
     # A saved slip's legs were snapshotted from the board, so they carry its names already.
     saved = [build_leg(row) for row in board.to_dict("records") if row["Platform"] == "Underdog"]
-    assert _legs_from_records(saved, "Underdog", board) == saved
-    assert not _legs_from_records(saved, "Underdog", board.assign(Date="2026-06-15"))
+    assert _story_slip(saved, "Underdog", board) == saved
+    assert not _story_slip(saved, "Underdog", board.assign(Date="2026-06-15"))
 
 
 def test_a_reopened_slip_reads_the_fit_off_the_board():
