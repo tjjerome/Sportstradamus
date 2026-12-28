@@ -138,6 +138,15 @@ def game_type(game_id):
     return game_id // 10_000 % 100
 
 
+def _fantasy_book_weights(market: str) -> tuple[tuple[str, float], ...]:
+    """The book-market components of an NHL fantasy score and their weights."""
+    if "prizepicks" in market:
+        return NHL_SKATER_PRIZEPICKS_WEIGHTS
+    if "underdog" in market and "skater" in market:
+        return NHL_SKATER_UNDERDOG_WEIGHTS
+    return NHL_GOALIE_UNDERDOG_WEIGHTS
+
+
 def _player_name(player_id, name: str) -> str:
     """``name`` as offers spell it, or the distinct name of a player who shares it."""
     return _DISTINCT_PLAYER_NAMES.get(int(player_id), remove_accents(name))
@@ -1182,19 +1191,7 @@ class StatsNHL(Stats):
         if market in combo_props:
             submarkets = list(combo_props[market])
         elif "fantasy" in market:
-            if "prizepicks" in market:
-                submarkets = ["goals", "assists", "shots", "blocked"]
-            elif ("underdog" in market) and ("skater" in market):
-                submarkets = [
-                    "goals",
-                    "assists",
-                    "shots",
-                    "blocked",
-                    "hits",
-                    "powerPlayPoints",
-                ]
-            else:
-                submarkets = ["saves", "goalsAgainst"]
+            submarkets = [submarket for submarket, _ in _fantasy_book_weights(market)]
         else:
             submarkets = []
 
@@ -1217,19 +1214,10 @@ class StatsNHL(Stats):
         return value, subline, sub_cv, sub_dist
 
     def _check_nhl_fantasy(self, market, date, player, team, opponent, dist, cv, player_games):
-        if "prizepicks" in market:
-            fantasy_props = [("goals", 8), ("assists", 5), ("shots", 1.5), ("blocked", 1.5)]
-        elif ("underdog" in market) and ("skater" in market):
-            fantasy_props = [
-                ("goals", 6),
-                ("assists", 4),
-                ("shots", 1),
-                ("blocked", 1),
-                ("hits", 0.5),
-                ("powerPlayPoints", 0.5),
-            ]
-        else:
-            fantasy_props = [("saves", 0.6), ("goalsAgainst", -3), ("Moneyline", 6)]
+        fantasy_props = _fantasy_book_weights(market)
+        if fantasy_props is NHL_GOALIE_UNDERDOG_WEIGHTS:
+            win_weight = dict(NHL_GOALIE_UNDERDOG_BERNOULLI)["win"]
+            fantasy_props = (*fantasy_props, ("Moneyline", win_weight))
 
         ev = 0
         book_odds = False

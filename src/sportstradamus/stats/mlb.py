@@ -24,6 +24,7 @@ from sportstradamus.helpers.text import ABBR_MAP, MLB_FINAL_BOX_SCORE_STATES, ml
 from sportstradamus.stats.base import (
     _SCHEDULE_LOOKAHEAD_DAYS,
     GAMELOG_RETENTION_DAYS,
+    MIN_PARTICIPATION_RATE,
     Stats,
     archive,
     earliest_game_dates,
@@ -43,10 +44,6 @@ _COMP_MATCH_SCORE_THRESHOLD: float = 0.6
 # FIP = (13*HR + 3*(BB+HBP) - 2*K) / IP + FIP_CONSTANT, where the constant
 # normalizes the scale so FIP ≈ ERA league-wide each season.
 _FIP_CONSTANT: float = 3.2
-# Minimum hit rate for a market across a player's game log for them to be
-# included in the profiling group.  Filters out players with too few non-zero
-# occurrences to provide meaningful signal.
-_MARKET_HIT_RATE_MIN: float = 0.1
 # MLB schedule game_type codes that are postseason (Wild Card, Division Series,
 # League Championship, World Series, generic Playoff). "R" is regular season and
 # the spring/exhibition/All-Star codes (S/E/A) are filtered out before they reach
@@ -1100,7 +1097,7 @@ class StatsMLB(Stats):
             gamelog.groupby("playerName")
             .filter(
                 lambda x: (
-                    (x[market].clip(0, 1).mean() > _MARKET_HIT_RATE_MIN) & (x[market].count() > 1)
+                    (x[market].clip(0, 1).mean() > MIN_PARTICIPATION_RATE) & (x[market].count() > 1)
                 )
             )
             .groupby("playerName")
@@ -1437,8 +1434,8 @@ class StatsMLB(Stats):
         if v_outs <= 0:
             return 0
         std = stat_cv.get("MLB", {}).get("quality start", 1) * v_outs
-        p = norm.sf(18, v_outs, std) + norm.pdf(18, v_outs, std)
-        p *= poisson.cdf(3, v_runs) if v_runs > 0 else 0.5
+        p = norm.sf(_QS_MIN_OUTS, v_outs, std) + norm.pdf(_QS_MIN_OUTS, v_outs, std)
+        p *= poisson.cdf(_QS_MAX_RUNS, v_runs) if v_runs > 0 else 0.5
         return p * weight
 
     def _mlb_hits_proportional_ev(self, submarket, date, player, dist, cv, player_games, weight):
@@ -1472,7 +1469,7 @@ class StatsMLB(Stats):
                 ev += (1 - get_odds(subline, v, sub_dist, cv=sub_cv)) * weight
             elif submarket == "quality start":
                 ev += self._mlb_quality_start_ev(v_outs, v_runs, weight)
-            elif submarket in ["singles", "doubles", "triples", "home runs"] and np.isnan(v):
+            elif submarket in _HIT_TYPES and np.isnan(v):
                 ev += self._mlb_hits_proportional_ev(
                     submarket, date, player, dist, cv, player_games, weight
                 )

@@ -1340,15 +1340,7 @@ class StatsNBA(Stats):
         elif "fantasy" in market:
             ev = 0
             book_odds = False
-            fantasy_props = [
-                ("PTS", 1),
-                ("REB", 1.2),
-                ("AST", 1.5),
-                ("BLK", 3),
-                ("STL", 3),
-                ("TOV", -1),
-            ]
-            for submarket, weight in fantasy_props:
+            for submarket, weight in NBA_FANTASY_WEIGHTS:
                 v, subline, sub_cv, sub_dist = self._submarket_ev(submarket, date, player, dist, cv)
                 contribution, from_book = self._fantasy_default_contribution(
                     submarket, weight, v, subline, sub_cv, sub_dist, player_games

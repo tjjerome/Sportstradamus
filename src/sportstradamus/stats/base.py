@@ -66,7 +66,7 @@ PROFILE_SHORT_GAMES: int = 5
 # Participation floor for defense/usage profiling: keep only players whose
 # market hit-rate (per-game value clipped to [0, 1], averaged) clears this.
 # Below it the player barely sees the market and only adds profile noise.
-_MIN_PARTICIPATION_RATE: float = 0.1
+MIN_PARTICIPATION_RATE: float = 0.1
 
 # Month (1-12) on/after which a league's season is labeled by the starting
 # calendar year. Aug+ rolls the season year forward for fall/winter leagues.
@@ -956,7 +956,7 @@ class Stats:
             }
         )
         _valid_players = _agg[
-            (_agg["clipped_mean"] > _MIN_PARTICIPATION_RATE) & (_agg["count"] > 1)
+            (_agg["clipped_mean"] > MIN_PARTICIPATION_RATE) & (_agg["count"] > 1)
         ].index
         _filtered = self.short_gamelog[self.short_gamelog[_pc].isin(_valid_players)]
         playerGroups = _filtered.groupby(_pc)
