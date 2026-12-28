@@ -27,7 +27,6 @@ from sportstradamus.training.model_strategy import (
 )
 from sportstradamus.training.scorecard import (
     _SUPERSEDE_S3_Z_MIN,
-    TARGET_NORM_NONE,
     _ece_debias_offset,
     _gate4_iqr_spread,
     _gate5_ece_debiased,
@@ -55,6 +54,7 @@ from sportstradamus.training.scorecard import (
     min_gate_slack,
     supersede_verdict,
 )
+from sportstradamus.training.ship_config import TARGET_NORM_NONE
 
 
 def _game_dates(n: int) -> np.ndarray:
@@ -928,7 +928,7 @@ def test_signed_count_identity_uses_no_target_normalization():
 
 def _sn_pit_ks(mean, sigma, skew, y, c, s):
     from sportstradamus.helpers.distributions import skewnormal_loc_from_mean
-    from sportstradamus.training.scorecard import TARGET_NORM_NONE
+    from sportstradamus.training.ship_config import TARGET_NORM_NONE
 
     scale = sigma * c
     alpha = skew + s

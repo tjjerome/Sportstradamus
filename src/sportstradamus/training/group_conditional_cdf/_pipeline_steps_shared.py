@@ -7,13 +7,10 @@ import hashlib
 import numpy as np
 import pandas as pd
 
+from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci, _bootstrap_mean_ci_clustered
 from sportstradamus.training.group_conditional_cdf._maps import ks_supremum
 from sportstradamus.training.labels import over_label
 from sportstradamus.training.model_strategy import BASE_STRUCTURAL_STRATEGY, get_strategy
-from sportstradamus.training.scorecard import (
-    _bootstrap_mean_ci,
-    _bootstrap_mean_ci_clustered,
-)
 
 # Every fit-dependent structural value the served CSV carries per row. Cross-fit training
 # stitches these fold by fold, so each one is a row-indexed Series (``None`` where the active

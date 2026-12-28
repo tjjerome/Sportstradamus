@@ -56,6 +56,7 @@ from sportstradamus.blend.game_validation import (
 )
 from sportstradamus.consensus import book_consensus
 from sportstradamus.helpers import Archive, get_logger, model_changes
+from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.io import (
     BOOK_CONSENSUS_PATH,
@@ -93,7 +94,6 @@ from sportstradamus.stats.game_scores import SettledGames
 from sportstradamus.strategies import _ledger_bankroll, _ledger_settlement, _ledger_store
 from sportstradamus.strategies.entry_replay import write_entry_results
 from sportstradamus.training import pair_mix
-from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
 from sportstradamus.upkeep import run_upkeep
 
 logger = get_logger("reflect")

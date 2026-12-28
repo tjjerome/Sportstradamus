@@ -33,6 +33,7 @@ from sportstradamus.blend.game_validation import (
     pregame_game_forecasts,
     validated_game_prices,
 )
+from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION, HISTORY_RETENTION_DAYS
 from sportstradamus.simulation import LEAGUES as SIMULATED_LEAGUES
 
@@ -535,9 +536,6 @@ def fit_gain(offers: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
         leg and positive when the fit is the better price; ``gain_lo`` / ``gain_hi`` are 95 %
         bounds that resample the ``n_dates`` game dates whole.
     """
-    # Imported here: the training package loads torch, which pricing an offer never needs.
-    from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
-
     terms = _terms(offers)
     over_hit = offers["Result"].eq("Over").to_numpy()
     fit_over = np.where(offers["Bet"].eq("Over"), offers["Fit Prob"], 1 - offers["Fit Prob"])
@@ -570,9 +568,6 @@ def ev_bands(offers: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
         on a unit staked (the side's payout when it won, else 0), with 95 % bounds that
         resample whole game dates.
     """
-    # Imported here: the training package loads torch, which pricing an offer never needs.
-    from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
-
     payout = np.where(offers["Bet"].eq("Over"), offers["Payout Over"], offers["Payout Under"])
     legs = offers[["Date", "EV"]].assign(paid=payout * offers["Bet"].eq(offers["Result"]))
     bands = pd.cut(legs["EV"], EV_BAND_EDGES, right=False)

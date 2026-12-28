@@ -21,9 +21,9 @@ from sportstradamus import realized
 from sportstradamus.blend import live_fit
 from sportstradamus.consensus.book_stamp import BOOK_MAX_AGE
 from sportstradamus.helpers import model_changes
+from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 from sportstradamus.simulation.inputs import GAME_DAY_ZONE
-from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
 
 # First complete dashboard EV days. Include earlier stamped decisions for fitting.
 _FIRST = "2026-11-30"

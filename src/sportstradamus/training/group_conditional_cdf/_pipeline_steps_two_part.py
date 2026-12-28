@@ -7,6 +7,7 @@ import pandas as pd
 from scipy.stats import skewnorm
 
 from sportstradamus.helpers import skewnormal_loc_from_mean
+from sportstradamus.helpers.bootstrap import _bootstrap_ratio_ci_clustered
 from sportstradamus.helpers.training_quotes import AUTHENTIC, AUTHENTICITY_VALUES
 from sportstradamus.training.group_conditional_cdf import fit_two_part_groupcdf
 from sportstradamus.training.group_conditional_cdf._apply import (
@@ -31,7 +32,6 @@ from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part_supp
 )
 from sportstradamus.training.labels import over_label
 from sportstradamus.training.scorecard import (
-    _bootstrap_ratio_ci_clustered,
     _gate5_ece_debiased,
     _gate23_segment_match,
     _segment_masks,

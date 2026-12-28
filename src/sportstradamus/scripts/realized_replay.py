@@ -40,6 +40,7 @@ import pandas as pd
 from sportstradamus import realized
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, archive_market, key_rng
 from sportstradamus.helpers.archive import LADDER_POLL_TOLERANCE_S
+from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
 from sportstradamus.helpers.distributions import DFS_FAIR_PICK_PROB
 from sportstradamus.helpers.io import (
     REALIZED_REPLAY_PATH,
@@ -63,7 +64,6 @@ from sportstradamus.scripts.tail_scorecard import (
 )
 from sportstradamus.spiderLogger import logger
 from sportstradamus.training.labels import over_label
-from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
 
 # A sportsbook row priced within this of even is a market-centre line (the L2 frozen definition).
 NEAR_EVEN_BAND = 0.06

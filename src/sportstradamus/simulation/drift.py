@@ -11,8 +11,8 @@ from typing import NamedTuple
 import numpy as np
 import pandas as pd
 
+from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
 from sportstradamus.simulation import report
-from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
 
 # One row a health check, ``drift``'s and ``plumbing``'s alike.
 ROW = ["family", "check", "scope", "value", "limit", "z", "n", "status", "detail"]

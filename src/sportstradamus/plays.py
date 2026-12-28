@@ -24,7 +24,7 @@ from sportstradamus.helpers import (
     sleeper_payouts,
     underdog_payouts,
 )
-from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
+from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
 
 # The Power entries with the lowest hit rate a pick needs to break even: on Underdog's table
 # .534, .536 and .537 a pick at 2, 3 and 4 picks, against .549 at 5.

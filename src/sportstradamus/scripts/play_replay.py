@@ -21,6 +21,7 @@ import pyarrow.parquet as pq
 from sportstradamus import plays, realized
 from sportstradamus.blend import live_fit
 from sportstradamus.helpers import model_changes
+from sportstradamus.helpers.bootstrap import _CI_HIGH_PCT, _CI_LOW_PCT, _GATE1_N_BOOT
 from sportstradamus.helpers.io import (
     HISTORY_PATH,
     PARLAY_HIST_DIR,
@@ -28,7 +29,6 @@ from sportstradamus.helpers.io import (
     read_history,
     read_parquet_columns,
 )
-from sportstradamus.training.scorecard import _CI_HIGH_PCT, _CI_LOW_PCT, _GATE1_N_BOOT
 
 # The parlay history's columns the entry table reads. Its nested ``legs`` column costs
 # gigabytes to load, so the read is projected to these.

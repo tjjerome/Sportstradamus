@@ -23,6 +23,7 @@ import pandas as pd
 
 from sportstradamus.blend import live_fit
 from sportstradamus.helpers import archive_market
+from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 
 # Each pillar by its columns: the chance of the side ``Bet`` names, and the mean of the stat.
@@ -141,9 +142,6 @@ def scores(settled: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
         the league's settled rows (the market's, for a market's cell); ``lo`` / ``hi`` are
         95 % bounds on ``estimate`` from ``N_RESAMPLES`` resamples of whole game dates.
     """
-    # Imported here: the training package loads torch, which pricing an offer never needs.
-    from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
-
     keys = pd.DataFrame(
         {
             "league": settled["League"].to_numpy(),

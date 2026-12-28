@@ -28,12 +28,8 @@ import pandas as pd
 from scipy.special import expit, logit
 
 from sportstradamus.helpers import key_rng
+from sportstradamus.helpers.bootstrap import _CI_HIGH_PCT, _CI_LOW_PCT, _bootstrap_mean_ci_clustered
 from sportstradamus.helpers.training_quotes import AUTHENTIC, DFS_PLATFORM_BOOKS
-from sportstradamus.training.scorecard import (
-    _CI_HIGH_PCT,
-    _CI_LOW_PCT,
-    _bootstrap_mean_ci_clustered,
-)
 
 # Spec section 6: at least 2,000 multinomial day resamples behind every CI.
 DAY_RESAMPLES = 2000

@@ -39,6 +39,7 @@ from tqdm import tqdm
 
 from sportstradamus import data
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, key_rng, platform_payout
+from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
 from sportstradamus.helpers.io import TAIL_SCORECARD_PATH, _atomic_write_parquet, read_history
 from sportstradamus.model.offer_records import (
     _MAX_CONFIDENCE,
@@ -57,7 +58,6 @@ from sportstradamus.scripts.tail_pricing import (
 )
 from sportstradamus.spiderLogger import logger
 from sportstradamus.training.graduation import DESCRIPTIVE_MIN_SELECTED
-from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
 
 TEST_SETS_DIR = Path(str(pkg_resources.files(data) / "test_sets"))
 DEFAULT_ARCHIVE = os.environ.get("SPORTSTRADAMUS_ARCHIVE_DB", "archive/archive.duckdb")

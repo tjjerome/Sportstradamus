@@ -11,6 +11,7 @@ import pandas as pd
 from scipy.special import ndtri
 from tqdm import tqdm
 
+from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
 from sportstradamus.leg_schema import leg_level
 from sportstradamus.prediction.entry_pricing import entry_tiers
 from sportstradamus.prediction.joint import pair_excess
@@ -18,7 +19,6 @@ from sportstradamus.prediction.payouts import UNDERDOG_FLEX_CAP
 from sportstradamus.scripts import entry_ranking
 from sportstradamus.strategies import entry_replay
 from sportstradamus.strategies._ledger_selection import candidates
-from sportstradamus.training.scorecard import _bootstrap_mean_ci_clustered
 
 # Keep date resampling reproducible on reruns.
 _SEED = 1216

@@ -13,6 +13,11 @@ import pandas as pd
 import pytest
 from click.testing import CliRunner
 
+from sportstradamus.helpers.bootstrap import (
+    _GATE1_SEED,
+    _bootstrap_mean_ci,
+    _bootstrap_mean_ci_clustered,
+)
 from sportstradamus.helpers.distributions import _dp_cdf_pmf, _dp_ppf
 from sportstradamus.training import posthoc
 from sportstradamus.training.model_strategy import (
@@ -24,7 +29,6 @@ from sportstradamus.training.model_strategy import (
 from sportstradamus.training.scorecard import (
     _GATE1_CI_HI_MAX,
     _GATE1_NONINF_MARGIN,
-    _GATE1_SEED,
     _GATE2_STAR_Z_MAX,
     _GATE3_BENCH_Z_MAX,
     _GATE4_KS_NOISE_COEF,
@@ -37,9 +41,6 @@ from sportstradamus.training.scorecard import (
     ACTUAL_COL,
     COMPONENT_SUM_DIST,
     COMPONENT_SUM_QUANTILE_COLUMNS,
-    TARGET_NORM_NONE,
-    _bootstrap_mean_ci,
-    _bootstrap_mean_ci_clustered,
     _brier_inputs,
     _calibration_inputs,
     _decode_sn_loc_scale,
@@ -68,6 +69,7 @@ from sportstradamus.training.scorecard import (
     supersede_verdict,
     write_gate_scorecard,
 )
+from sportstradamus.training.ship_config import TARGET_NORM_NONE
 
 
 def _compressed_frame(n: int = 2000, seed: int = 0) -> pd.DataFrame:

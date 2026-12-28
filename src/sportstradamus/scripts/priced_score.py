@@ -46,6 +46,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from sportstradamus.helpers import key_rng
+from sportstradamus.helpers.bootstrap import _cluster_bootstrap_means
 from sportstradamus.helpers.training_quotes import AUTHENTIC, PRICED_AUTHENTICITY
 from sportstradamus.scripts.realized_replay import still_posted
 from sportstradamus.scripts.tail_pricing import (
@@ -57,7 +58,6 @@ from sportstradamus.scripts.tail_pricing import (
     price_dumps,
     serve_live,
 )
-from sportstradamus.training.scorecard import _cluster_bootstrap_means
 
 # Whole-game-date resamples behind every interval.
 N_RESAMPLES = 500
