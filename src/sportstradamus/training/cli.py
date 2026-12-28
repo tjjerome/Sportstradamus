@@ -829,7 +829,7 @@ def meditate(
         active_markets = {league: ALL_MARKETS[league]}
     active_markets = select_markets(active_markets, market)
     # The pair model refits on every matrix of a league; a pass over some markets refreshed
-    # only those. Read here: the market loop below reuses the name.
+    # only those.
     whole_league = market is None
     # A structural calibration method reshapes the target/CDF during training, so it
     # cannot run on the matrix-only or correlation-rebuild paths that stop before the fit.
@@ -943,13 +943,13 @@ def meditate(
         cell_needs = [loaded, trimmed]
 
         market_bar = tqdm(markets, unit="market")
-        for market in market_bar:
-            market_bar.set_description(f"[{lg}] {market}")
-            cell = f"train {lg} {market}"
-            cell_meta = stat_meta_full.get(lg, {}).get(market, {})
+        for cell_market in market_bar:
+            market_bar.set_description(f"[{lg}] {cell_market}")
+            cell = f"train {lg} {cell_market}"
+            cell_meta = stat_meta_full.get(lg, {}).get(cell_market, {})
             cell_dist = cell_meta.get("dist") if dist == LOSS_AUTO else dist
             cell_target_norm = resolve_cell_target_normalization(
-                lg, market, target_normalization, ship_config
+                lg, cell_market, target_normalization, ship_config
             )
             if cell_target_norm == WITHHELD:
                 if bypass_withholding:
@@ -961,7 +961,7 @@ def meditate(
                         else TARGET_NORM_NONE
                     )
                     click.echo(
-                        f"[{lg}] {market}: BYPASS withhold "
+                        f"[{lg}] {cell_market}: BYPASS withhold "
                         f"(dist={cell_dist!r}, strategy={cell_target_norm!r})"
                     )
                 else:
@@ -969,7 +969,7 @@ def meditate(
                         cell,
                         _withhold_cell,
                         lg,
-                        market,
+                        cell_market,
                         stat_data,
                         archive,
                         league_start_date,
@@ -985,37 +985,37 @@ def meditate(
             if cell_dist is not None and cell_dist not in CONTINUOUS_DISTS:
                 cell_target_norm = TARGET_NORM_NONE
             cell_posthoc = _resolve_cell_knob(
-                stat_meta_full, lg, market, "posthoc", "none", posthoc
+                stat_meta_full, lg, cell_market, "posthoc", "none", posthoc
             )
             # Each search-axis flag (blending, hpo_selection, count_dispersion_objective):
             # 'auto' leaves each cell on its configured stat_meta knob; an explicit slug overrides.
             cell_blending = _resolve_cell_knob(
                 stat_meta_full,
                 lg,
-                market,
+                cell_market,
                 "blending",
                 calibration.DEFAULT_BLENDING,
                 blending_loss_fn,
             )
             cell_hpo_selection = _resolve_cell_knob(
-                stat_meta_full, lg, market, "hpo_selection", "loss", hpo_selection
+                stat_meta_full, lg, cell_market, "hpo_selection", "loss", hpo_selection
             )
             cell_count_dispersion = _resolve_cell_knob(
                 stat_meta_full,
                 lg,
-                market,
+                cell_market,
                 "count_dispersion_objective",
                 "crps",
                 count_dispersion_objective,
             )
             cell_zinb_mode = _resolve_cell_knob(
-                stat_meta_full, lg, market, "zinb_mode", "joint", zinb_mode
+                stat_meta_full, lg, cell_market, "zinb_mode", "joint", zinb_mode
             )
             cell_sn_param = _resolve_cell_knob(
-                stat_meta_full, lg, market, "sn_param", "direct", sn_param
+                stat_meta_full, lg, cell_market, "sn_param", "direct", sn_param
             )
             cell_dist_training_loss = _resolve_cell_knob(
-                stat_meta_full, lg, market, "dist_training_loss", LOSS_AUTO, dist_training_loss
+                stat_meta_full, lg, cell_market, "dist_training_loss", LOSS_AUTO, dist_training_loss
             )
             train_kwargs = {
                 "force": force,
@@ -1037,7 +1037,7 @@ def meditate(
                 "matrix_output": matrix_output,
                 "dependency_root": dependency_root,
                 "matrix_input": (
-                    frozen_matrix_dir / f"{market_file_slug(lg, market)}.parquet"
+                    frozen_matrix_dir / f"{market_file_slug(lg, cell_market)}.parquet"
                     if frozen_matrix_dir is not None
                     else None
                 ),
@@ -1050,7 +1050,7 @@ def meditate(
                 cell,
                 train_market,
                 lg,
-                market,
+                cell_market,
                 stat_data,
                 archive,
                 league_start_date,
