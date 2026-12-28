@@ -45,11 +45,12 @@ promotions on `devel` are one-line `stat_meta.json` edits (`shipped: "withheld"`
 `"devel"`); `sportstradamus ship config --branch devel` only validates and summarizes. A new
 step joins the job of its cadence as a stage (`helpers/stages.py`), never a new cron line.
 
-The pull moves code only; nothing is installed. A commit that changes `poetry.lock` needs
-`poetry install --only main` run on the box by hand when the new code imports a module, or
-needs a version, the box does not hold: compare `poetry show` there with the lock. The
-import guard (`tests/golden/test_declared_dependencies.py`) keeps every module the package
-imports declared in the main group, so that install is always enough.
+A pull that moves `pyproject.toml` or `poetry.lock` runs `poetry install` before the job
+starts, inside the job's time limit, and logs `PULL_INSTALL job=<job> ok`. If the install
+fails the log line is `PULL_WARN job=<job> reason=poetry_install_failed` and the job runs the
+new code on the old packages. The import guard
+(`tests/golden/test_declared_dependencies.py`) keeps every module the package imports
+declared in the main group, so the lock always names what the code needs.
 
 ## Recommended Cron
 
