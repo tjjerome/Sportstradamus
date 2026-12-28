@@ -32,7 +32,7 @@ against consensus, live, with calibrated full predictive distributions.** This i
 calibrated distributions are the input every decision engine consumes, and Gate-4 PIT-KS
 calibration *is* alt-line pricing accuracy — the alt-line/Ladders/Rivals surfaces where the
 profit concentrates. The six offline ship gates (g1–g6 in
-[`training/scorecard.py`](../../src/sportstradamus/training/scorecard.py)) certify
+[`training/gate_rows.py`](../../src/sportstradamus/training/gate_rows.py)) certify
 **deployable**; the live Gate-2 soak certifies **profitable**; the live evidence says the
 deployable→profitable gap — selection, sizing, benchmark alignment — is now the binding
 constraint (§3.3, §6.10). Breadth stays instrumented (targets below) because breadth is the
@@ -444,7 +444,7 @@ A served predictive is built in four independently-swappable stages,
 - Each corner is scored **holdout-blind**: `--holdout-blind` drops the ship gate's rows from the run
   entirely and cross-fits the calibration head out-of-fold, player-disjoint, over the validation
   frame, so selection never adapts against the rows the ship decision uses. The ranker calls
-  `scorecard.gate_row` on the dump, the same code production ships on (no test re-fit; that oversold
+  `gate_rows.gate_row` on the dump, the same code production ships on (no test re-fit; that oversold
   the screen and was removed in `4d80f603`). Rows carry `eval_split = crossfit_validation`; the
   older holdout-scored rows carry `<NA>` and are inert to both the resume cache and confirm's
   nomination lane. The objective is negative **min-gate slack**: one scalar, positive iff

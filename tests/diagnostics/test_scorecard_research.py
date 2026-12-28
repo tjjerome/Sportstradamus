@@ -20,6 +20,7 @@ from sportstradamus.training.gate_probability import (
     _gate5_ece_debiased,
     _gate5_ece_equal_mass,
 )
+from sportstradamus.training.gate_rows import _signed_decode_strategy, compute_gates, gate_row
 from sportstradamus.training.gate_shape import (
     _gate4_iqr_spread,
     _ks_uniform,
@@ -47,12 +48,9 @@ from sportstradamus.training.predictive import (
 from sportstradamus.training.scorecard import (
     _SUPERSEDE_S3_Z_MIN,
     _memmel_sharpe_z,
-    _signed_decode_strategy,
     _supersede_paired_brier_ci,
     _supersede_paired_sharpe,
     _test_set_to_bet_frame,
-    compute_gates,
-    gate_row,
     main,
     supersede_verdict,
 )
@@ -848,7 +846,7 @@ def test_supersede_verdict_decodes_signed_centered_mixture():
 
 
 def test_supersede_verdict_legacy_candidate_uses_cell_stat_meta_decode(monkeypatch):
-    import sportstradamus.training.scorecard as sc
+    from sportstradamus.training import gate_rows
 
     baseline, candidate = _supersede_pair(n=1600, seed=41)
     candidate["SN_Loc"] /= candidate["MeanYr"]
@@ -859,7 +857,7 @@ def test_supersede_verdict_legacy_candidate_uses_cell_stat_meta_decode(monkeypat
         decode_calls.append((league, market))
         return "ratio_meanyr"
 
-    monkeypatch.setattr(sc, "_resolve_decode_strategy", ratio_decode)
+    monkeypatch.setattr(gate_rows, "_resolve_decode_strategy", ratio_decode)
     verdict = supersede_verdict(
         baseline,
         candidate,
@@ -874,7 +872,7 @@ def test_supersede_verdict_legacy_candidate_uses_cell_stat_meta_decode(monkeypat
 
 
 def test_compute_gates_identity_absent_frame_uses_stat_meta_decode(monkeypatch):
-    import sportstradamus.training.scorecard as sc
+    from sportstradamus.training import gate_rows
 
     _, candidate = _supersede_pair(n=800, seed=53)
     candidate["SN_Loc"] /= candidate["MeanYr"]
@@ -885,7 +883,7 @@ def test_compute_gates_identity_absent_frame_uses_stat_meta_decode(monkeypatch):
         decode_calls.append((league, market))
         return "ratio_meanyr"
 
-    monkeypatch.setattr(sc, "_resolve_decode_strategy", ratio_decode)
+    monkeypatch.setattr(gate_rows, "_resolve_decode_strategy", ratio_decode)
     computed = compute_gates(candidate, league="NBA", market="PTS", pred_col="EV")
 
     assert decode_calls == [("NBA", "PTS")]

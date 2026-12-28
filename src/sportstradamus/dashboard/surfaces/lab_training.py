@@ -238,7 +238,7 @@ TAB_CAPTIONS: dict[str, str] = {
         " matches the empirical outcome dispersion. Columns are informational."
     ),
     "Ship gates": (
-        "Six offline ship gates (training.scorecard.compute_gates). G1 = paired"
+        "Six offline ship gates (training.gate_rows.compute_gates). G1 = paired"
         " Brier CI vs book (ci_hi < 0 ⇒ model wins). G2/G3 = top-decile/bottom-quartile"
         " bias-over-spread z. G4 = predicted vs realized IQR ratio (≈1.0 ideal)."
         " G5 = Roelofs-debiased equal-mass ECE. G6 = anti-shrinkage (recent-form CI"

@@ -7,7 +7,7 @@ import pandas as pd
 
 from sportstradamus import data
 from sportstradamus.helpers.io import market_file_slug
-from sportstradamus.training.scorecard import compute_gates
+from sportstradamus.training.gate_rows import compute_gates
 
 # The cached training matrices, a file a cell.
 MATRIX_DIR = resources.files(data) / "training_data"

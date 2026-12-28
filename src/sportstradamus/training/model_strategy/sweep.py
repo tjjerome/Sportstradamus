@@ -62,6 +62,7 @@ from sportstradamus.helpers.locks import (
 )
 from sportstradamus.helpers.training_quotes import AUTHENTIC, PRICED_AUTHENTICITY
 from sportstradamus.scripts.tail_pricing import ladder_rungs
+from sportstradamus.training.gate_rows import gate_row
 from sportstradamus.training.gate_thresholds import apply_thresholds, min_gate_slack
 from sportstradamus.training.markets import ALL_MARKETS
 from sportstradamus.training.model_strategy import priced_select
@@ -115,7 +116,6 @@ from sportstradamus.training.model_strategy.tpe_search import (
     suggest_corner,
 )
 from sportstradamus.training.posthoc import PROB_STAGE, STRUCTURAL_STAGE
-from sportstradamus.training.scorecard import gate_row
 from sportstradamus.training.ship_config import (
     STAT_META_PATH,
     TARGET_NORM_NONE,
@@ -723,7 +723,7 @@ def _run_and_score(
 
     Calibration is not re-fit here: the dump already carries the pipeline's cross-fit
     out-of-fold calibration, and :func:`_score_corner` reads it off the dump via the production
-    :func:`scorecard.gate_row` — no test re-fit. The dump is keyed by subdir, so scoring right after
+    :func:`gate_rows.gate_row` — no test re-fit. The dump is keyed by subdir, so scoring right after
     this trial's train — before the next sequential trial overwrites it — keeps the loss/mode axes
     honest without a per-corner dump path (which is also why the sweep always retrains rather than
     reusing a dump). A corner whose meditate errors or times out is caught and returned as a

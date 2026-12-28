@@ -10,8 +10,8 @@ Columns owned by ``meditate`` cover the validation-set metrics produced by
 ``training.fit_diagnostics._compute_metrics`` (model + book baseline + brier skill
 score), the per-cell diagnostics (model_weight, EV vs line, shape
 calibration), and the trained hyperparameters. Columns owned by
-``training.scorecard.compute_gates`` (``ece_*``, ``g1_*`` … ``g5_*``,
-``ship``) populate as a side effect of ``training.scorecard`` running over
+``training.gate_rows.compute_gates`` (``ece_*``, ``g1_*`` … ``g5_*``,
+``ship``) populate as a side effect of ``compute_gates`` running over
 the test-set CSV for the same cell, and the report-only ``book_*`` level
 columns are read off that CSV too; before then they hold NaN / pd.NA.
 """
@@ -40,6 +40,7 @@ from sportstradamus.training.config import (
     save_cv_std_config,
     save_zi_config,
 )
+from sportstradamus.training.gate_rows import compute_gates
 from sportstradamus.training.gate_thresholds import recent_form_fired
 from sportstradamus.training.labels import over_label
 from sportstradamus.training.model_strategy import (
@@ -47,7 +48,6 @@ from sportstradamus.training.model_strategy import (
     resolve_report_identity,
     validate_strategy_frame,
 )
-from sportstradamus.training.scorecard import compute_gates
 from sportstradamus.training.testset import ACTUAL_COL, load_test_set
 
 logger = get_logger(__name__)
@@ -73,7 +73,7 @@ _GATE_PASS_COLS = (
     "ship",
 )
 
-# ``training.scorecard.compute_gates`` reads per-cell test-set CSVs from this
+# ``training.gate_rows.compute_gates`` reads per-cell test-set CSVs from this
 # directory. ``meditate`` dumps them inside :class:`training.pipeline.train_market`
 # at the end of every cell-training run.
 _TEST_SETS_DIR = pkg_resources.files(data) / "test_sets"
@@ -233,7 +233,7 @@ def _wide_row(
         **identity_cols,
         "shipped": shipped,
         # Sample
-        "n_validation": float("nan"),  # populated by training.scorecard.compute_gates
+        "n_validation": float("nan"),  # populated by training.gate_rows.compute_gates
         "historical_zero_rate": _safe_float(model.get("hist_gate")),
         # Scoring rules
         "brier_book": _book("brier_score"),
@@ -242,7 +242,7 @@ def _wide_row(
         "log_loss_book": _book("log_loss"),
         "log_loss_model": _model_val("log_loss"),
         "nll": _model_val("nll"),
-        # Calibration ECE — populated by training.scorecard.compute_gates.
+        # Calibration ECE — populated by training.gate_rows.compute_gates.
         "ece_equal_mass": float("nan"),
         "ece_null_bias": float("nan"),
         "ece_debiased": float("nan"),
@@ -283,7 +283,7 @@ def _wide_row(
         "dispersion_cal": _diag("dispersion_cal"),
         "skew_cal": _diag("skew_cal"),
         "temperature": _safe_float(model.get("temperature")),
-        # Ship gates — populated by training.scorecard.compute_gates.
+        # Ship gates — populated by training.gate_rows.compute_gates.
         "g1_brier_diff_mean": float("nan"),
         "g1_ci_lo": float("nan"),
         "g1_ci_hi": float("nan"),

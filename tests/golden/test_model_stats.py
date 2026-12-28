@@ -3,7 +3,7 @@
 ``training/report.py:write_model_stats`` writes the wide one-row-per-cell schema: each
 ``(league, market)`` pair emits a single row carrying the model's validation-set metrics, the
 book baseline counterparts, the per-cell diagnostics and hyperparameters, and pd.NA placeholders
-for the ship-gate columns ``training.scorecard.compute_gates`` populates in a second pass.
+for the ship-gate columns ``training.gate_rows.compute_gates`` populates in a second pass.
 
 ``scripts/build_league_only_serving.py`` is the merge behind ``scripts/sync_to_prod.sh
 --league``. ``book_weights.json``, ``stat_calibration.json`` and ``model_stats.parquet`` each
@@ -150,7 +150,7 @@ def test_writes_one_row_per_cell(patched_paths):
     assert row["plain_mse_ratio"] == pytest.approx(0.97)
     assert row["plain_mse_ratio_priced"] == pytest.approx(0.98)
     assert row["plain_rounds"] == pytest.approx(612)
-    # Ship-gate columns are populated by training.scorecard.compute_gates;
+    # Ship-gate columns are populated by training.gate_rows.compute_gates;
     # at write time they're NaN / pd.NA.
     assert math.isnan(row["ece_equal_mass"])
     assert math.isnan(row["g1_brier_diff_mean"])

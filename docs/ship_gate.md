@@ -22,9 +22,10 @@ ground truth:
 - **Per-cell gate pass/fail:** a fresh `sportstradamus ship scorecard`
   sweep (`model_stats.parquet` can lag a gate redefinition).
 
-**Source of truth (code):** the gate constants, `gate_row()`, `apply_thresholds()` and
-the `_gate*` helpers in
-[src/sportstradamus/training/scorecard.py](../src/sportstradamus/training/scorecard.py).
+**Source of truth (code):** `gate_row()` in
+[src/sportstradamus/training/gate_rows.py](../src/sportstradamus/training/gate_rows.py),
+`apply_thresholds()` and the thresholds in `gate_thresholds.py`, and the `_gate*` helpers
+with their constants in `gate_probability.py`, `gate_mean.py` and `gate_shape.py` beside it.
 
 _Last updated: 2026-11-25._
 
@@ -565,7 +566,7 @@ One row per cell, ~127 columns.
 | Identity | `league`, `market`, `distribution`, `shipped` | `meditate` + `stat_meta.json` |
 | Sample | `n_validation`, `historical_zero_rate` | `meditate` + scorecard |
 | Scoring | `brier_book`, `brier_model`, `brier_skill_score` (↑), `log_loss_book`, `log_loss_model`, `nll` | `meditate` |
-| ECE | `ece_equal_mass`, `ece_null_bias`, `ece_debiased` (↓) | `training.scorecard.compute_gates` |
+| ECE | `ece_equal_mass`, `ece_null_bias`, `ece_debiased` (↓) | `training.gate_rows.compute_gates` |
 | Discrimination | `roc_auc` (↑), `accuracy` (↑), `precision_over` (↑), `precision_under` (↑), `prediction_std` | `meditate` |
 | Over rates | `predicted_over_rate`, `empirical_over_rate`, `over_pct_ev_gt` (↑), `over_pct_ev_lt` (↓) | `meditate` |
 | EV / line | `model_ev`, `mean_line`, `result_mean`, `mean_ev_diff` (↑), `median_ev_diff` (↑), `frac_ev_gt_line` | `meditate` |
@@ -574,7 +575,7 @@ One row per cell, ~127 columns.
 | Kelly | `kelly_shrinkage` (↑), `model_weight`, `n_authentic_validation` (sportsbook-priced validation rows; `pickem` DFS-only rows excluded), `n_blend_fit_clusters` (rows and distinct clusters behind the weight fit; below the cluster floor `model_weight` is 1.0 and the skill / Kelly columns are NaN) | `meditate` |
 | Book level (report-only) | `book_citl_offline` (mean book P(over) − outcome on the test half's sportsbook rows), `book_citl_native` / `_redecoded` / `_ladder` and `book_share_*` (the same, split by the quote's I6d levelling class) | `meditate` |
 | Shape | `model_shape`, `empirical_shape`, `shape_ratio`, `marginal_shape`, `dispersion_cal` | `meditate` |
-| Ship gates | `g1_brier_diff_mean` (↓), `g1_brier_diff_ci_lo/hi`, `g1_brier_diff_mean_oracle` (+ oracle CI), `g2_star_z` (↓), `g3_bench_z` (↓), `g4_pit_ks`/`g4_pit_ks_max` (↓; `g4_iqr_ratio` reported), `g5_ece_debiased` (↓), `g6_star_ci_hi`/`g6_star_ref`, `g6_citl_ci_hi`, `g6_over_ci_lo` (all cells), `g1_book_thin`, `g1_pass`…`g6_pass`, `ship` | `training.scorecard.compute_gates` |
+| Ship gates | `g1_brier_diff_mean` (↓), `g1_brier_diff_ci_lo/hi`, `g1_brier_diff_mean_oracle` (+ oracle CI), `g2_star_z` (↓), `g3_bench_z` (↓), `g4_pit_ks`/`g4_pit_ks_max` (↓; `g4_iqr_ratio` reported), `g5_ece_debiased` (↓), `g6_star_ci_hi`/`g6_star_ref`, `g6_citl_ci_hi`, `g6_over_ci_lo` (all cells), `g1_book_thin`, `g1_pass`…`g6_pass`, `ship` | `training.gate_rows.compute_gates` |
 | HP | `hp_rounds`, `hp_leaves`, `hp_lr`, `hp_min_child`, `hp_l1`, `hp_l2` | `meditate` |
 | Calibration | `cv`, `std` (from `stat_calibration.json`); `temperature` (the over-probability temperature; at its cap meditate's ship-gate warnings list the cell even when every gate passes) | `meditate` |
 

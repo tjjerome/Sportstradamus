@@ -1,7 +1,7 @@
 """Unit tests for the Operation Ship 75 strategy sweep (``training.model_strategy.sweep``).
 
 Two layers are covered. The per-corner *primitive* ``_score_corner`` is the honest scorer: it loads
-one trained deterministic dump and runs the production :func:`scorecard.gate_row` on its served
+one trained deterministic dump and runs the production :func:`gate_rows.gate_row` on its served
 (validation-fit-calibrated) predictive — no test re-fit; the heavy dump load + scorecard gate are
 monkeypatched so the test pins only the plumbing. The *orchestration* (conditional-TPE search,
 board assembly, verdict formatting) is exercised with the heavy per-corner ``meditate`` train+score

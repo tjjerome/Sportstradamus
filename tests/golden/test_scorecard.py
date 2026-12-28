@@ -33,6 +33,7 @@ from sportstradamus.training.gate_probability import (
     _gate5_ece_debiased,
     _gate5_ece_equal_mass,
 )
+from sportstradamus.training.gate_rows import compute_gates, gate_row, write_gate_scorecard
 from sportstradamus.training.gate_shape import (
     _GATE4_KS_NOISE_COEF,
     _GATE4_PIT_KS_DELTA,
@@ -67,12 +68,9 @@ from sportstradamus.training.predictive import (
 from sportstradamus.training.scorecard import (
     _SUPERSEDE_S3_Z_MIN,
     _memmel_sharpe_z,
-    compute_gates,
-    gate_row,
     main,
     scorecard,
     supersede_verdict,
-    write_gate_scorecard,
 )
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
 from sportstradamus.training.skewnorm_dispersion import fit_skewnorm_dispersion_c
@@ -192,7 +190,7 @@ def test_resolve_decode_strategy_substitutes_default_for_none(monkeypatch):
     ``WITHHELD`` sentinel the ship-config projection collapses them to —
     otherwise the g4 IQR stays in normalized ratio-units and false-fails.
     """
-    import sportstradamus.training.scorecard as sc
+    from sportstradamus.training import gate_rows
 
     fake_meta = {
         "NFL": {
@@ -213,12 +211,12 @@ def test_resolve_decode_strategy_substitutes_default_for_none(monkeypatch):
             },
         }
     }
-    monkeypatch.setattr(sc, "_cached_stat_meta", lambda: fake_meta)
+    monkeypatch.setattr(gate_rows, "_cached_stat_meta", lambda: fake_meta)
 
-    assert sc._resolve_decode_strategy("NFL", "carries") == "ratio_meanyr"
+    assert gate_rows._resolve_decode_strategy("NFL", "carries") == "ratio_meanyr"
     # A real per-cell slug survives while withheld (not collapsed to WITHHELD).
-    assert sc._resolve_decode_strategy("NFL", "receptions") == "centered_additive_mean10"
-    assert sc._resolve_decode_strategy("NFL", "passing-yards") == "ratio_meanyr"
+    assert gate_rows._resolve_decode_strategy("NFL", "receptions") == "centered_additive_mean10"
+    assert gate_rows._resolve_decode_strategy("NFL", "passing-yards") == "ratio_meanyr"
 
 
 # Gate 6 — anti-shrinkage (all cells; the corr anchor, not the normalization, scopes it).
@@ -724,7 +722,7 @@ def test_supersede_verdict_holds_when_baseline_unpriced():
 
 @pytest.mark.slow
 def test_compute_gates_signed_identity_ignores_stale_stat_meta_decode(monkeypatch):
-    import sportstradamus.training.scorecard as sc
+    from sportstradamus.training import gate_rows
 
     _, candidate = _supersede_pair(n=1600, seed=37)
     signed_candidate = _encode_signed_skew_candidate(candidate, "centered_additive_mean10")
@@ -734,7 +732,7 @@ def test_compute_gates_signed_identity_ignores_stale_stat_meta_decode(monkeypatc
         stat_meta_calls.append((league, market))
         return "ratio_meanyr"
 
-    monkeypatch.setattr(sc, "_resolve_decode_strategy", stale_decode)
+    monkeypatch.setattr(gate_rows, "_resolve_decode_strategy", stale_decode)
     computed = compute_gates(
         signed_candidate,
         league="NBA",

@@ -7,8 +7,8 @@ the artifact-identity contract — is re-exported here so callers import it as
 The two **orchestrators** are reached by their submodule path instead
 (:mod:`sportstradamus.training.model_strategy.sweep` and
 :mod:`sportstradamus.training.model_strategy.confirm`) so importing an identity or registry name
-never pulls Optuna/subprocess into the prediction and report import paths, and so ``scorecard`` (which
-imports the library surface) cannot form a package-init cycle with ``sweep``.
+never pulls Optuna/subprocess into the prediction and report import paths, and so the ship-gate
+modules (which import the library surface) cannot form a package-init cycle with ``sweep``.
 """
 
 from sportstradamus.training.model_strategy.identity import (
