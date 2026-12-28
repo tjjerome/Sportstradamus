@@ -520,6 +520,41 @@ def test_lock_stores_the_fitted_ev_beside_the_model_ev(monkeypatch, tmp_path):
     assert slips["model_ev"].tolist() == pytest.approx([3.5 * 0.6**2] * 2)
 
 
+def test_the_bankroll_typed_in_the_dock_and_in_the_sidebar_is_one_number(monkeypatch, tmp_path):
+    """A phone draws the bankroll twice, in the sidebar shelf and in the dock's sheet. A
+    figure typed in either shows in both and sizes the stake on the bar and in the sheet."""
+    monkeypatch.setattr("sportstradamus.dashboard.data.USER_SLIPS_PATH", tmp_path / "absent")
+    st.cache_data.clear()
+    at = AppTest.from_string(
+        _sh_SCRIPT + _SCRIPT.replace("init_slip_state()", ""), default_timeout=15
+    )
+    at.session_state["slip_legs"] = [
+        _dk_leg("Jalen Brunson", "PTS", "NYK") | {"fit_prob": 0.62},
+        _dk_leg("Jayson Tatum", "PTS", "BOS") | {"fit_prob": 0.62},
+    ]
+    at.session_state["slip_dock_open"] = True
+    at.run()
+
+    def bar_stake() -> str:
+        bar = next(
+            m.value for m in at.markdown if "slip-dock-line" in m.value and "legs" in m.value
+        )
+        return bar.rsplit("$", 1)[1].removesuffix("</div>")
+
+    stakes = {}
+    for typed_in, other, bankroll in (
+        ("_bankroll_dock", "_bankroll_widget", 2000.0),
+        ("_bankroll_widget", "_bankroll_dock", 500.0),
+    ):
+        at.number_input(key=typed_in).set_value(bankroll).run()
+        assert not at.exception
+        assert at.number_input(key=other).value == bankroll
+        assert at.session_state["slip_bankroll"] == bankroll
+        stakes[bankroll] = Decimal(bar_stake())
+    # Each stake is rounded to the cent, so the two are four to one only nearly.
+    assert float(stakes[2000.0] / stakes[500.0]) == pytest.approx(4, rel=0.05)
+
+
 _sm_SCRIPT = """
 import pandas as pd
 import streamlit as st
