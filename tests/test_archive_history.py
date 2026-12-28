@@ -22,7 +22,6 @@ import pytest
 from sportstradamus.helpers.archive import (
     GAME_LINE_TRAINING_CUTOFF,
     Archive,
-    _resolve_market,
     archive_market,
     cell_market,
 )
@@ -90,7 +89,7 @@ def test_write_path_stamps_observed_at_and_reads_back(archive):
     assert line_rows[0][0] == pytest.approx(22.5)
 
 
-def test_archive_market_applies_the_league_fixups_and_no_second_alias_pass():
+def test_archive_market_applies_the_league_fixups_and_no_second_alias_pass(archive):
     """A reader holding a board label asks under the key the writer filed the row at."""
     assert archive_market("NHL", "AST") == "assists"
     assert archive_market("WNBA", "fantasy points underdog") == "fantasy points prizepicks"
@@ -98,8 +97,15 @@ def test_archive_market_applies_the_league_fixups_and_no_second_alias_pass():
 
     # The writer aliases a raw platform label first. Sleeper's alias is not idempotent,
     # so a label that has been through it once must not go through it again.
-    assert _resolve_market("MLB", "bat_walks", stat_map["Sleeper"]) == "walks"
-    assert _resolve_market("MLB", "walks", stat_map["Sleeper"]) == "walks allowed"
+    offers = [
+        {"League": "MLB", "Market": label, "Player": player, "Date": "2026-07-04", "Line": 0.5}
+        | {"Boost_Over": 1.8, "Boost_Under": 1.8}
+        for label, player in (("bat_walks", "A Hitter"), ("walks", "A Pitcher"))
+    ]
+    archive.add_dfs(offers, "Sleeper", stat_map["Sleeper"])
+    archive.write()
+    filed = dict(archive._connection.execute("SELECT entity, market FROM odds").fetchall())
+    assert filed == {"A Hitter": "walks", "A Pitcher": "walks allowed"}
 
 
 def test_cell_market_gives_a_platform_label_its_leagues_own_key():
