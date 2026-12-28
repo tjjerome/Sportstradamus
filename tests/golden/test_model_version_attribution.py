@@ -39,6 +39,9 @@ from sportstradamus.helpers import io as helpers_io
 from sportstradamus.helpers.io import resolve_model_version
 from sportstradamus.training import pipeline as pipe
 from sportstradamus.training import prior_models
+from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
+    STRUCTURAL_ROW_FIELDS,
+)
 from sportstradamus.training.model_strategy import (
     MODEL_STRATEGY_MODEL_KEY,
     corner_fingerprint,
@@ -350,7 +353,7 @@ def _save_model(model_version: str, *, deterministic=False, artifact_output=None
         phi_test=None,
         global_mean=5.0,
         denom_col="MeanYr",
-        structural_rows=dict.fromkeys(pipe.STRUCTURAL_ROW_FIELDS),
+        structural_rows=dict.fromkeys(STRUCTURAL_ROW_FIELDS),
         artifact_output=artifact_output,
     )
 

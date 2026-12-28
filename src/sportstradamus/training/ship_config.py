@@ -80,9 +80,7 @@ TARGET_NORM_NONE = "none"
 WITHHELD = "withheld"
 
 # Sentinel meaning "honor each cell's stat_meta value; don't override."
-# Same literal as training.pipeline.LOSS_AUTO — duplicated, not imported:
-# pipeline.py already imports TARGET_NORM_NONE from this module, so importing
-# LOSS_AUTO back from pipeline would create an import cycle.
+# Same literal as training.distribution_selection.LOSS_AUTO.
 _AUTO_SENTINEL = "auto"
 
 # Historic CLI default, applied only when a cell has no stat_meta entry to

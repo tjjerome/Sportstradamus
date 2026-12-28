@@ -6,8 +6,11 @@ import pytest
 
 from sportstradamus.helpers import get_odds
 from sportstradamus.helpers.distributions import _dp_mu_from_mean
-from sportstradamus.training import baselines, decode, dispersion
+from sportstradamus.training import baselines, decode, dispersion, distribution_selection
 from sportstradamus.training import pipeline as pipe
+from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
+    STRUCTURAL_ROW_FIELDS,
+)
 from sportstradamus.training.model_strategy import (
     MODEL_STRATEGY_MODEL_KEY,
     build_artifact_identity,
@@ -181,7 +184,7 @@ def test_persist_converts_internal_book_over_to_scorecard_under(anchored, monkey
         phi_test=None,
         global_mean=5.0,
         denom_col="MeanYr",
-        structural_rows=dict.fromkeys(pipe.STRUCTURAL_ROW_FIELDS),
+        structural_rows=dict.fromkeys(STRUCTURAL_ROW_FIELDS),
     )
 
     persisted = pd.read_csv(tmp_path / "test_sets" / "NFL_artifact_parity.csv")
@@ -418,14 +421,16 @@ def test_dpo_distribution_selection_accepts_canonical_none_without_transform(mon
             }
         )
 
-    monkeypatch.setattr(pipe, "save_cv_std_config", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        distribution_selection, "save_cv_std_config", lambda *_args, **_kwargs: None
+    )
     selected = {}
     for slug in ("none", "ratio_meanyr"):
         splits = {
             "X_train": pd.DataFrame({"MeanYr": [1.0, 2.0, 1.5, 2.5]}),
             "y_train_labels": np.array([0.0, 1.0, 2.0, 1.0]),
         }
-        selected[slug] = pipe._step_select_distribution(
+        selected[slug] = distribution_selection._step_select_distribution(
             splits,
             _StatData(),
             market,

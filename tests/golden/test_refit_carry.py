@@ -37,7 +37,7 @@ import pytest
 from sportstradamus.helpers import config
 from sportstradamus.helpers.io import market_file_slug
 from sportstradamus.scripts import feature_parity
-from sportstradamus.training import pipeline, ship_config
+from sportstradamus.training import distribution_selection, pipeline, ship_config
 from sportstradamus.training.lineage import write_matrix_manifest
 from sportstradamus.training.model_strategy import (
     BASE_STRUCTURAL_STRATEGY,
@@ -177,8 +177,10 @@ def _train(out: Path, kind: str, **knobs) -> _Run:
 def _sandboxed_pipeline():
     """Keeps every run off the gitignored calibration maps, and on one clock."""
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(pipeline, "stat_cv", {LEAGUE: {}})
-        patch.setattr(pipeline, "stat_zi", {})
+        stat_cv, stat_zi = {LEAGUE: {}}, {}
+        for module in (pipeline, distribution_selection):
+            patch.setattr(module, "stat_cv", stat_cv)
+            patch.setattr(module, "stat_zi", stat_zi)
         patch.setattr(pipeline, "datetime", _FrozenClock)
         yield
 

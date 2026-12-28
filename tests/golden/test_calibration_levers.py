@@ -21,8 +21,8 @@ import pytest
 import torch
 from lightgbmlss.utils import identity_fn
 
+from sportstradamus.training.distribution_selection import _continuous_dist_obj
 from sportstradamus.training.hyperparams import _BoundedResponseFn
-from sportstradamus.training.pipeline import _continuous_dist_obj
 
 
 def test_dispersion_pit_ks_loss_negbin_minimized_at_calibrating_scale():

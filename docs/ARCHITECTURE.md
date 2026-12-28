@@ -475,7 +475,7 @@ A "market" is a betting category for a single stat in a single league (e.g.
 
    Pick the distribution family from whether the stat is continuous or
    count-valued and whether it is zero-inflated (`SkewNormal`, `NegBin`,
-   `ZINB`, `DPO`, `Mixture` — the families `pipeline._FORCEABLE_DISTS` accepts).
+   `ZINB`, `DPO`, `Mixture` — the families `distribution_selection._FORCEABLE_DISTS` accepts).
    `Mixture` is research-only: its strategy trains and scores in the sweep but
    lacks the `serve` capability (`model_strategy/specs.py`), so serving refuses it.
    `shipped: "withheld"` keeps the cell's model out of training and serving (its

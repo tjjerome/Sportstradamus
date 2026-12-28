@@ -11,7 +11,7 @@ Training Pipeline; the offline ship-gate detail is in
 ```mermaid
 flowchart TD
     A["Stats.get_training_matrix(market)<br/>game logs + rolling / comp (KNN) features"] --> B["data.trim_matrix<br/>Feature matrix X, target y"]
-    B --> C["pipeline._step_select_distribution<br/>--dist, else the cell's stat_meta dist; unset → global_mean ≥ 2 → SkewNormal<br/>else ZINB / NegBin by zero rate (DPO, Mixture: pinned only)"]
+    B --> C["distribution_selection._step_select_distribution<br/>--dist, else the cell's stat_meta dist; unset → global_mean ≥ 2 → SkewNormal<br/>else ZINB / NegBin by zero rate (DPO, Mixture: pinned only)"]
     C --> D["SkewNormal: the cell's target_normalization<br/>(ratio or centered baseline, or none)<br/>count families train on raw counts"]
     D --> E["hyperparams.run_hyper_opt<br/>Optuna search, seeded from prior best"]
     E --> F["LightGBMLSS.fit<br/>per-row distribution parameters"]

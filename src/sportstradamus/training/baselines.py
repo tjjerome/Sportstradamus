@@ -463,7 +463,7 @@ def resolve_denom_col(
     ``ratio_projvol`` divides by a market-specific projected-volume feature
     (``Player proj {vol} mean``); every other strategy uses the season mean
     (``MeanYr_nonzero`` for zero-inflated cells, else ``MeanYr``). The chosen
-    column flows through ``pipeline._step_select_distribution`` to the model
+    column flows through ``distribution_selection._step_select_distribution`` to the model
     pickle's ``offset_meta``, the served-predictive ``DenomCol`` dump, and the
     Gate-4 scorecard decode, so train, serve, and gate share one denominator.
 

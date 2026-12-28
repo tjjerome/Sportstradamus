@@ -77,7 +77,7 @@ def lss_refit_rows(splits: dict, dist_info: dict) -> tuple[pd.DataFrame, np.ndar
 
     Args:
         splits: ``train_market``'s splits; reads ``X`` and ``y``, every matrix row.
-        dist_info: :func:`~sportstradamus.training.pipeline._step_select_distribution`'s output.
+        dist_info: ``distribution_selection._step_select_distribution``'s output.
     """
     labels = np.ravel(splits["y"].to_numpy())
     strategy = dist_info["target_normalization"]

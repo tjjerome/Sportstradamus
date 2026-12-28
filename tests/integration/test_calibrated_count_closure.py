@@ -19,15 +19,12 @@ import importlib.resources as pkg_resources
 import numpy as np
 import pandas as pd
 import pytest
+from lightgbmlss.distributions.NegativeBinomial import NegativeBinomial
+from lightgbmlss.distributions.ZINB import ZINB
 
 from sportstradamus import data
 from sportstradamus.stats import StatsNBA
-from sportstradamus.training.pipeline import (
-    DETERMINISTIC_FIXED_PARAMS,
-    ZINB,
-    NegativeBinomial,
-    _calibration_penalty,
-)
+from sportstradamus.training.pipeline import DETERMINISTIC_FIXED_PARAMS, _calibration_penalty
 
 # Same subsample budget as the other live-path fixtures: one evaluator call is one
 # two-fold 30-round cv, so two families stay well under the suite's per-test wall-time.
