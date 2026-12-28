@@ -148,11 +148,16 @@ if source == "Current slip":
     platform = st.session_state[PLATFORM]
 else:
     slips = slips.sort_values("saved_at", ascending=False)
+    # Streamlit picks by the label, so it carries the second the slip was saved: a custom slip has
+    # no headline, and two locked on one day would share a label.
     labels = {
-        f"{row.headline} ({str(row.saved_at)[:10]})": row.slip_id for row in slips.itertuples()
+        row.slip_id: f"{row.headline or 'Custom slip'} ({row.saved_at.replace('T', ' ')})"
+        for row in slips.itertuples()
     }
-    picked = st.selectbox("Locked slip", list(labels), label_visibility="collapsed")
-    slip_row = slips.loc[slips["slip_id"] == labels[picked]].iloc[0]
+    picked = st.selectbox(
+        "Locked slip", list(labels), format_func=labels.get, label_visibility="collapsed"
+    )
+    slip_row = slips.loc[slips["slip_id"] == picked].iloc[0]
     raw_legs = [dict(leg) for leg in slip_row["legs"]]
     platform = str(slip_row["platform"])
 

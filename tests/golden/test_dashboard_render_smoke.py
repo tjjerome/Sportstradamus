@@ -1054,6 +1054,41 @@ def test_lab_modifiers_rows_and_an_armed_save_belong_to_the_slip_they_were_enter
     assert not any("Quick check" in i.value for i in at.info)
 
 
+def test_lab_modifiers_offers_every_locked_slip(monkeypatch, tmp_path):
+    """A custom slip has no headline, so two locked on one day shared a label and the list
+    held only the older one."""
+    at, _ = _modifiers_lab(monkeypatch, tmp_path, _OFFER_ROWS[:2], "G")
+    bridges = build_leg(dict(_OFFER_ROWS[0], Player="M. Bridges", Market="AST", Stat="AST"))
+    legs = [build_leg(row) for row in _OFFER_ROWS[:2]]
+    slips = [
+        {
+            "slip_id": slip_id,
+            "headline": "",
+            "saved_at": saved_at,
+            "platform": "Underdog",
+            "status": "pending",
+            "legs": slip_legs,
+        }
+        for slip_id, saved_at, slip_legs in (
+            ("early", "2026-07-04T09:30:00", [*legs, bridges]),
+            ("late", "2026-07-04T18:05:00", legs),
+        )
+    ]
+    pd.DataFrame(slips).to_parquet(tmp_path / "user_slips.parquet")
+    at.run()
+    next(r for r in at.radio if "Locked slip" in r.options).set_value("Locked slip").run()
+
+    picker = next(s for s in at.selectbox if s.label == "Locked slip")
+    assert picker.options == [
+        "Custom slip (2026-07-04 18:05:00)",
+        "Custom slip (2026-07-04 09:30:00)",
+    ]
+    assert len(at.text_input) == 2
+    picker.set_value("early").run()
+    assert not at.exception
+    assert len(at.text_input) == 3
+
+
 def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
     """Choosing a game script leaves the slip alone; its load button seeds the constellation,
     a game line on the preset's own rung and side."""
