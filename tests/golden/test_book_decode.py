@@ -521,7 +521,12 @@ def calibrate_and_serve(monkeypatch, fused, splits, *, dist, posthoc_slug="none"
     for name, value in stubs.items():
         monkeypatch.setattr(calibration_chain, name, lambda *args, value=value, **kwargs: value)
     return calibration_chain.step_calibrate_and_serve(
-        {"X_test": pd.DataFrame(index=range(_RAW_OVER.size)), "X_validation": None, **splits},
+        {
+            "X_test": pd.DataFrame(index=range(_RAW_OVER.size)),
+            "X_validation": None,
+            "B_test": None,
+            **splits,
+        },
         {"prob_params": None, "prob_params_validation": None},
         {"target_normalization": "none", "global_mean": 0.0, "denom_col": "MeanYr"},
         dist=dist,
