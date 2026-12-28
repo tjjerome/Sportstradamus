@@ -26,8 +26,7 @@ from streamlit.util import calc_hash
 from sportstradamus.blend import pillar_scores
 from sportstradamus.blend.live_fit import FIT_WINDOW_DAYS
 from sportstradamus.dashboard import theme
-from sportstradamus.training import book_evidence
-from sportstradamus.training import pipeline as pipe
+from sportstradamus.training import book_evidence, fusion
 
 _DEFAULTS = {
     "League": "NBA",
@@ -455,7 +454,7 @@ def _fuse_skewnormal(splits: dict) -> dict:
         "gate_test": None,
         "gate_validation": None,
     }
-    return pipe._fuse_skewnormal({}, decoded, splits, CV, 0.0, "crps_1se")
+    return fusion._fuse_skewnormal({}, decoded, splits, CV, 0.0, "crps_1se")
 
 
 def _fuse_dpo(splits: dict) -> dict:
@@ -466,7 +465,7 @@ def _fuse_dpo(splits: dict) -> dict:
         "phi": np.ones(3),
         "phi_validation": np.ones(n),
     }
-    return pipe._fuse_dpo({}, decoded, splits, CV, "crps")
+    return fusion._fuse_dpo({}, decoded, splits, CV, "crps")
 
 
 @pytest.mark.parametrize(
@@ -478,7 +477,7 @@ def test_two_authentic_clusters_serve_model_only(monkeypatch, caplog, fuse, fitt
     """The DPO branch bypasses ``fit_blend_weight``, so the floor lives in the pipeline and every
     fuse branch inherits it."""
     monkeypatch.setattr(
-        pipe.calibration,
+        fusion.calibration,
         fitter,
         lambda *args, **kwargs: pytest.fail("blend weight fit on two clusters"),
     )
@@ -496,7 +495,7 @@ def test_clusters_align_by_label_when_metadata_order_differs(monkeypatch):
     authenticity mask built over its index) were index-sorted in ``_step_predict_splits``. A
     positional pick would credit the ten synthetic rows' distinct players to the authentic rows."""
     monkeypatch.setattr(
-        pipe.calibration,
+        fusion.calibration,
         "fit_blend_weight",
         lambda *args, **kwargs: pytest.fail("blend weight fit on two clusters"),
     )
