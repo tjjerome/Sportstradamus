@@ -4,13 +4,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.helpers.training_quotes import AUTHENTIC, PRICED_AUTHENTICITY
-from sportstradamus.training.model_strategy import (
-    confirm,
-    priced_select,
-    sweep_cells,
-    sweep_priced,
-)
-from sportstradamus.training.model_strategy.confirm_runs import BlindRun
+from sportstradamus.training.model_strategy import priced_select, sweep_priced
 
 
 def _rows(n_dates: int, quote: str = AUTHENTIC) -> pd.DataFrame:
@@ -81,19 +75,10 @@ def test_a_refit_whose_blend_weight_drifted_must_read_better_than_the_incumbent(
     assert priced_select.harm(_test_half(p1_dmse=(-0.01, -0.5)), "P1", 0.30, 0.46) == []
 
 
-def test_a_tier_u_cell_keeps_the_slack_ranking(monkeypatch):
-    """No priced baseline: TPE maximizes raw slack and confirm refits the best-slack blind pass."""
+def test_a_tier_u_cell_keeps_the_slack_objective():
+    """No priced baseline: TPE maximizes raw slack; a priced cell minimizes its shrunk contrast."""
     row = {"slack": 0.2, "ships": True, "priced_shrunk": -1.0, "priced_mean_ratio": 1.0}
     assert sweep_priced.objective_value(row, None) == -0.2
     priced = priced_select.Baseline("P1", None, 10.0)
     assert sweep_priced.objective_value(row, priced) == -1.0
     assert sweep_priced.objective_value({**row, "priced_mean_ratio": 2.5}, priced) > 1e8
-
-    monkeypatch.setattr(sweep_cells, "cell_context", lambda league, market: None)
-    monkeypatch.setattr(sweep_priced, "priced_baseline", lambda context, dump: None)
-    cand = {"league": "WNBA", "market": "AST"}
-    measured = [
-        (label, [BlindRun(cand, label, label, failed, {"slack": slack, "model_weight": 0.5})])
-        for label, slack, failed in (("a", 0.3, ["g4"]), ("b", 0.2, []), ("c", 0.1, []))
-    ]
-    assert confirm._top_blind_passer(measured, None)[::2] == ("b", {"priced_tier": "U"})

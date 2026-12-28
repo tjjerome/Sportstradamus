@@ -53,7 +53,6 @@ _MATRIX_COLUMNS = frozenset(
 )
 # The real functions, captured before the autouse stubs below replace the module attributes.
 _REAL_PIN_CELL_MATRIX = mcr.pin_cell_matrix
-_REAL_RETRY_WANTED = mcr._retry_calibrated_wanted
 
 
 @pytest.fixture(autouse=True)
@@ -108,8 +107,10 @@ def _no_seed_corners(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_calibrated_retry(monkeypatch):
-    """Keep the walk's calibrated fallback out of unrelated tests; a retry test restores it."""
-    monkeypatch.setattr(mcr, "_retry_calibrated_wanted", lambda candidate, row, cell: False)
+    """Keep the walk's calibrated fallback out of unrelated tests; a retry test undoes the stub."""
+    with monkeypatch.context() as stub:
+        stub.setattr(mcr, "_retry_calibrated_wanted", lambda candidate, row, cell: False)
+        yield stub
 
 
 @pytest.fixture(autouse=True)
@@ -285,9 +286,19 @@ def _structural_row(slug, market, ships=True, slack=0.4):
     return _signed_row("NFL", market, slug, dict(get_strategy(slug).fixed_controls), ships, slack)
 
 
-def _nominate(*rows, live=False, **kw):
+def _nominate(*rows, live=False):
     """Every nominee for the single-cell board made of ``rows``, in the order confirm will try them."""
-    return mcn._nominees(pd.DataFrame(list(rows)), live=live, **kw)
+    board = pd.DataFrame(list(rows))
+    meta = _withheld_meta(board)
+    if live:
+        meta[board["league"].iloc[0]][board["market"].iloc[0]] = {"shipped": "devel"}
+    cells = mcn.candidates(board, meta)
+    return cells[0] if cells else []
+
+
+def _blind(cand):
+    """The nominee's one blind run under loss selection (the calibrated retry is stubbed out)."""
+    return mcr.measure_blind({cand["league"]: {cand["market"]: {}}}, cand)[0]
 
 
 def _withheld_meta(board):
@@ -836,11 +847,18 @@ def test_a_live_cell_with_no_measured_baseline_nominates_nobody():
 
     The fresh lane is unaffected: its bar never referenced the incumbent.
     """
-    row = {**_sn_row("centered_additive_mean10", "crps", "crps", True, 0.30)}
-    row["margin_vs_incumbent"] = float("nan")
+    unmeasured = {**_sn_row("centered_additive_mean10", "crps", "crps", True, 0.30)}
+    unmeasured["margin_vs_incumbent"] = float("nan")
+    # Another cell's measured margin marks the board as swept with margins.
+    measured = _signed_row(
+        "NBA", "PTS", "SkewNormal", _sn_controls("ratio_meanyr", "crps", "nll"), True, 0.20
+    )
+    measured["margin_vs_incumbent"] = 0.05
+    board = pd.DataFrame([unmeasured, measured])
+    live = {"WNBA": {"AST": {"shipped": "devel"}}, "NBA": {"PTS": {"shipped": "devel"}}}
 
-    assert _nominate(row, live=True) == []
-    assert _nominate(row, live=False)
+    assert [n[0]["league"] for n in mcn.candidates(board, live)] == ["NBA"]
+    assert [n[0]["league"] for n in mcn.candidates(board, _withheld_meta(board))] == ["WNBA", "NBA"]
 
 
 def test_candidates_are_one_nominee_list_per_cell():
@@ -878,44 +896,33 @@ def test_candidates_walk_the_strongest_cells_first():
     assert [n[0]["board_rank"] for n in grouped] == [0.50, 0.10]
 
 
-def test_split_shippable_partitions_cells_not_nominees():
-    """The release surface is a property of the cell, so a withheld cell's whole nominee list routes
-    to ``_confirm_one`` and a live cell's to the supersession test.
-    """
-    withheld = [{"league": "WNBA", "market": "AST"}, {"league": "WNBA", "market": "AST"}]
-    live = [{"league": "NBA", "market": "PTS"}]
-    meta = {"WNBA": {"AST": {"shipped": "withheld"}}, "NBA": {"PTS": {"shipped": "devel"}}}
-    assert mc._split_shippable([withheld, live], meta) == ([withheld], [live])
-
-
 # --- meditate subprocess primitive ------------------------------------------------------------
 
 
-def test_run_meditate_reports_why_the_subprocess_failed(monkeypatch, tmp_path):
-    """`_run_meditate` reports subprocess success/failure only — it does not read a verdict.
+def test_a_blind_run_reports_why_its_subprocess_failed(monkeypatch):
+    """A blind run reports subprocess success or failure only; it does not read a verdict.
 
     A signal death and an ordinary non-zero exit must not report the same reason: the confirm
     walk's verdict line is the only place a native abort is ever named.
     """
-    cand = {"league": "NBA", "market": "PTS"}
-
-    def run():
-        return mcr._run_meditate(cand, [], log_path=tmp_path / "meditate.log", label="run")
+    cand = _nominate(_sn_row("ratio_meanyr", "crps", "nll", True, 0.2))[0]
+    monkeypatch.setattr(mcr, "score_corner", _scorer())
 
     monkeypatch.setattr(mcr, "run_meditate_with_lock_retry", lambda cmd, path, timeout: None)
-    assert run() == ""
+    assert _blind(cand).failed == []
 
     def boom(*a, **k):
         raise mcr.subprocess.CalledProcessError(1, "meditate")
 
     monkeypatch.setattr(mcr, "run_meditate_with_lock_retry", boom)
-    assert run() == "exit 1"
+    assert _blind(cand).failed == ["retrain exit 1"]
 
     def abort(*a, **k):
         raise mcr.subprocess.CalledProcessError(-signal.SIGABRT, "meditate")
 
     monkeypatch.setattr(mcr, "run_meditate_with_lock_retry", abort)
-    assert run() == "native abort (SIGABRT)"
+    cand.pop("elapsed_s")
+    assert _blind(cand).failed == ["retrain native abort (SIGABRT)"]
     assert cand["elapsed_s"] >= 0  # timed even when the run fails
 
 
@@ -936,7 +943,7 @@ def test_run_blind_forwards_every_control_and_never_writes_stat_meta(monkeypatch
     controls = _sn_controls("ratio_meanyr", "crps", "nll", posthoc="prob_recal_platt")
     ordinary = _nominate(_signed_row("NBA", "PTS", "SkewNormal", controls, True, 0.2))[0]
 
-    run = mcr._run_blind(ordinary, "loss")
+    run = _blind(ordinary)
 
     command = commands[0]
     slug = mc.market_file_slug("NBA", "PTS")
@@ -955,7 +962,7 @@ def test_run_blind_forwards_every_control_and_never_writes_stat_meta(monkeypatch
     assert run.failed == []
 
     structural = _nominate(_structural_row(AFFINE_STRATEGY, "rushing yards"))[0]
-    mcr._run_blind(structural, "loss")
+    _blind(structural)
     command = commands[-1]
     # A structural spec pins hpo_selection among its controls, so it rides once, as a control.
     assert command.count("--hpo-selection") == 1
@@ -978,11 +985,11 @@ def test_run_blind_never_scores_a_dump_an_earlier_walk_left(monkeypatch, tmp_pat
 
     monkeypatch.setattr(mcr, "score_corner", score_if_written)
     cand = _nominate(_sn_row("ratio_meanyr", "crps", "nll", True, 0.2))[0]
-    stale = mcr._run_blind(cand, "loss").dump
+    stale = _blind(cand).dump
     stale.parent.mkdir(parents=True)
     stale.write_text("an earlier walk's dump")
 
-    assert mcr._run_blind(cand, "loss").failed == ["artifact identity"]
+    assert _blind(cand).failed == ["artifact identity"]
 
 
 def test_run_canonical_refits_from_the_blind_pickle_and_reads_persisted_controls(
@@ -1053,8 +1060,8 @@ def test_pin_cell_matrix_freezes_the_frame_every_nominee_trains_on(monkeypatch, 
             _sn_row("centered_additive_mean10", "crps", "crps", True, 0.1),
         )
     )
-    mcr._run_blind(first, "loss")
-    mcr._run_blind(second, "loss")
+    _blind(first)
+    _blind(second)
     mcr.run_canonical("WNBA", "AST", {**second, "params_from": tmp_path / "blind.mdl"})
     dirs = [cmd[cmd.index("--frozen-matrix-dir") + 1] for cmd in commands]
     assert dirs == [str(frozen_dir)] * 3
@@ -1083,7 +1090,9 @@ def test_walk_nominees_pins_the_matrix_once_per_cell(monkeypatch):
 
 
 def test_ship_verdict_is_bound_to_reported_structural_method(monkeypatch):
+    """A refit whose gates and pickle pass still ships only on the model_stats row of its recipe."""
     slug = AFFINE_STRATEGY
+    candidate = _nominate(_structural_row(slug, "rushing yards"))[0]
     expected = build_artifact_identity(
         slug,
         "NFL",
@@ -1104,24 +1113,31 @@ def test_ship_verdict_is_bound_to_reported_structural_method(monkeypatch):
             "strategy_controls_json": [expected.controls_json],
             "strategy_corner_fingerprint": [expected.corner_fingerprint],
             "strategy_matrix_hash": [expected.matrix_hash],
-            "strategy_split_fingerprint": [expected.split_fingerprint],
+            # The split fingerprint exists only after a retrain, so it comes off the board row.
+            "strategy_split_fingerprint": [candidate["split_fingerprint"]],
             "ship": [True],
         }
     )
     monkeypatch.setattr(mcr.pd, "read_parquet", lambda *args, **kwargs: stats)
+    monkeypatch.setattr(mcr, "_failed_gates_after", lambda lg, mkt: [])
+    monkeypatch.setattr(mcr, "_produced_artifacts_match", lambda *args: True)
+    unbound = ["model_stats identity/ship"]
 
-    assert mcr._ship_from_model_stats("NFL", "rushing yards", expected) is True
+    assert mcr.refit_failures("NFL", "rushing yards", candidate) == []
     stats.loc[0, "strategy_controls_json"] = "{}"
-    assert mcr._ship_from_model_stats("NFL", "rushing yards", expected) is False
+    assert mcr.refit_failures("NFL", "rushing yards", candidate) == unbound
     stats.loc[0, "strategy_controls_json"] = expected.controls_json
-    wrong = build_artifact_identity(
-        "SkewNormal",
-        "NFL",
-        "rushing yards",
-        _sn_controls("ratio_meanyr", "crps", "nll"),
-        matrix_hash=_MATRIX_SHA,
-    )
-    assert mcr._ship_from_model_stats("NFL", "rushing yards", wrong) is False
+    wrong = _nominate(
+        _signed_row(
+            "NFL",
+            "rushing yards",
+            "SkewNormal",
+            _sn_controls("ratio_meanyr", "crps", "nll"),
+            True,
+            0.2,
+        )
+    )[0]
+    assert mcr.refit_failures("NFL", "rushing yards", wrong) == unbound
 
 
 def test_a_gate_miss_is_reported_as_the_gate_not_a_missing_artifact(monkeypatch):
@@ -1161,23 +1177,30 @@ def test_confirm_meditate_prepends_diverged_to_the_failed_gates(monkeypatch):
     assert mcr.confirm_meditate("WNBA", "AST", candidate) == []
 
 
-def test_record_ledger_row_marks_dispersion_floor_as_diverged(monkeypatch, tmp_path):
+def _refit_ledger_row(monkeypatch, cand, stats_row):
+    """Refit ``cand`` canonically against ``stats_row`` as its model_stats row, the ledger's source."""
+    monkeypatch.setattr(mcr, "run_meditate_with_lock_retry", lambda cmd, path, timeout: None)
+    monkeypatch.setattr(mcr, "_cell_row", lambda league, market, columns: pd.Series(stats_row))
+    refit = {**cand, "params_from": "blind.mdl"}
+    return mcr.run_canonical(cand["league"], cand["market"], refit)
+
+
+def test_a_refit_on_the_dispersion_floor_is_recorded_as_diverged(monkeypatch):
     """dispersion_cal at/below the floor margin classifies the fit diverged — returned to the
     caller and recorded as the ledger's ``diverged`` column.
     """
-    ledger = tmp_path / "ledger.csv"
-    monkeypatch.setattr(sweep_ledger, "NOMINEE_LEDGER_PATH", ledger)
-    candidate = {"strategy_slug": "SkewNormal", "source": "board slack +0.300"}
+    cand = _nominate(_sn_row("ratio_meanyr", "crps", "nll", True, 0.3))[0]
 
     flags = [
-        mcr._record_ledger_row(
-            candidate, {"league": "WNBA", "market": "AST", "dispersion_cal": cal}, EVAL_SPLIT_TEST
+        _refit_ledger_row(
+            monkeypatch, cand, {"league": "WNBA", "market": "AST", "dispersion_cal": cal}
         )
         for cal in (0.1, 0.1005, 0.2)
     ]
 
-    assert flags == [True, True, False]
-    assert pd.read_csv(ledger)["diverged"].tolist() == [True, True, False]
+    assert flags == [("", True), ("", True), ("", False)]
+    ledger = pd.read_csv(sweep_ledger.NOMINEE_LEDGER_PATH)
+    assert ledger["diverged"].tolist() == [True, True, False]
 
 
 def test_confirm_accepts_a_retrain_whose_force_update_moved_the_matrix(monkeypatch):
@@ -1353,11 +1376,13 @@ def test_confirm_one_exception_restores_once_after_single_candidate_transition(
     assert pruned == [("WNBA", "AST")]
 
 
-def test_blind_retry_runs_calibrated_and_both_rows_reach_the_ledger(monkeypatch, tmp_path):
+def test_blind_retry_runs_calibrated_and_both_rows_reach_the_ledger(
+    monkeypatch, _no_calibrated_retry
+):
     """A g4-only near miss reruns blind under calibrated selection. The pin rides the retry's own
     edits and its own sandbox, never stat_meta, and both runs land in the ledger.
     """
-    monkeypatch.setattr(mcr, "_retry_calibrated_wanted", _REAL_RETRY_WANTED)
+    _no_calibrated_retry.undo()
     monkeypatch.setattr(
         mcr, "atomic_write_meta", lambda meta: pytest.fail("a blind run wrote stat_meta")
     )
@@ -1549,6 +1574,8 @@ def test_walk_nominees_refits_the_top_blind_passer_from_its_sandbox_pickle(monke
     assert measured == [n["source"] for n in nominated]
     assert [cand["source"] for cand in attempted] == ["seed/incumbent"]
     assert attempted[0]["params_from"] == _blind_run(nominated[2]).model
+    # No priced baseline, so the pick is ranked on slack and carries the unpriced tier.
+    assert attempted[0]["priced_tier"] == "U"
     assert result == ("WNBA", "AST", "SHIPPED", [], "3/3 seed/incumbent")
 
 
@@ -1650,16 +1677,24 @@ def test_priced_guard_meets_the_book_on_a_withheld_cell_and_logs_every_read(monk
     cand = {
         "league": "WNBA",
         "market": "AST",
+        "edits": {},
         "corner_fingerprint": "fp-1",
         "matrix_hash": _MATRIX_SHA,
         **dict.fromkeys(mc.priced_select.COLUMNS, 0.0),
         "priced_tier": "P1",
         "nominee_weight": 0.5,
     }
+    _fake_meta_disk(monkeypatch, tmp_path)
+    monkeypatch.setattr(mcr, "snapshot_cell", lambda lg, mkt: tmp_path / "snapshot")
+    monkeypatch.setattr(mcr, "_cell_artifacts", lambda lg, mkt: [])
+    monkeypatch.setattr(mcr, "confirm_meditate", lambda lg, mkt, cand: [])
+    monkeypatch.setattr(mc, "prune_model_pickle", lambda lg, mkt: None)
 
     def guard(mean, w_refit):
+        """Why the withheld pick's refit, serving ``mean`` at blend weight ``w_refit``, reverts."""
         monkeypatch.setattr(mc, "load_test_set", lambda path, col: rows.assign(Blended_EV=mean))
-        return mc._priced_guard(cand, None, w_refit)
+        monkeypatch.setattr(mcr, "served_weight", lambda path: w_refit)
+        return mc._confirm_one({"WNBA": {"AST": _sn_original()}}, cand)[3]
 
     assert guard(rows.Result, 0.45) == []
     assert [reason.split()[0] for reason in guard(20.0, 0.45)] == ["p1_dmse"] * 2
@@ -2137,12 +2172,6 @@ def test_run_confirm_reports_nothing_confirmable_when_every_corner_is_unservable
     assert "no confirmable nominees on the board." in capsys.readouterr().out
 
 
-def test_activation_gate_empty_post_go():
-    """MLB+NHL D1/D2 went GO 2026-07-09 — production gates no league. The guard machinery
-    stays for the next onboarding; the tests below monkeypatch it to stay covered."""
-    assert mc._ACTIVATION_GATED_LEAGUES == ()
-
-
 def test_run_confirm_skips_activation_gated_league(monkeypatch, capsys):
     """A withheld board-passer in a gated league is announced and dropped — never persisted or
     retrained — while a covered-league nominee in the same run still confirms."""
@@ -2250,13 +2279,20 @@ def test_restore_removes_candidate_artifact_absent_from_snapshot(monkeypatch, tm
     assert meta["NFL"]["receiving yards"] == {"shipped": "withheld"}
 
 
-def test_cell_artifacts_covers_serve_read_files():
+def test_the_cell_snapshot_covers_serve_read_files(monkeypatch, tmp_path):
     """The restore set must include every file serving reads back — the pickle (carries the
     calibrators), stat_calibration, and book_weights — else a HOLD could leave the incumbent serving
     the candidate's config. The test-set CSV (the S2/S3 baseline) is here too.
     """
-    names = {p.name for p in mcr._cell_artifacts("NBA", "PTS")}
-    assert {"NBA_PTS.mdl", "NBA_PTS.csv", "stat_calibration.json", "book_weights.json"} <= names
+    monkeypatch.setattr(mcr, "model_pickle_path", lambda lg, mkt: tmp_path / f"{lg}_{mkt}.mdl")
+    monkeypatch.setattr(mcr, "TEST_SETS_ROOT", tmp_path)
+    serve_read = {"NBA_PTS.mdl", "NBA_PTS.csv", "stat_calibration.json", "book_weights.json"}
+    for name in serve_read:
+        (tmp_path / name).write_text(name)
+
+    backup = mcr.snapshot_cell("NBA", "PTS")
+
+    assert serve_read <= {saved.name for saved in backup.iterdir()}
 
 
 # --- supersede orchestration --------------------------------------------------------------------
@@ -2410,10 +2446,29 @@ def test_supersede_auto_promote_still_holds_a_losing_verdict(monkeypatch):
     assert restored[0][:2] == ("NBA", "PTS") and pruned == []
 
 
-def test_walk_lanes_threads_the_run_flags_into_both_lanes(monkeypatch):
+def test_run_confirm_threads_the_run_flags_into_both_lanes(monkeypatch):
     """``run_confirm``'s flags have to reach the walk and the attempt functions; only the live lane
     ranks against an incumbent and promotes.
     """
+    board = pd.DataFrame(
+        [
+            _sn_row("centered_additive_mean10", "crps", "crps", True, 0.25),
+            _signed_row(
+                "NBA",
+                "PTS",
+                "SkewNormal",
+                _sn_controls("centered_additive_mean10", "crps", "crps"),
+                True,
+                0.30,
+            ),
+        ]
+    )
+    meta = {
+        "WNBA": {"AST": _sn_original()},
+        "NBA": {"PTS": {"dist": "SkewNormal", "shipped": "devel"}},
+    }
+    monkeypatch.setattr(mc, "load_stat_meta", lambda path: meta)
+    monkeypatch.setattr(mcr, "backup_stat_meta", lambda: mc.pathlib.Path("/tmp/stat_meta.bak.json"))
     seen = {}
     monkeypatch.setattr(
         mc, "_supersede_one", lambda m, c, **kw: seen.update(live=kw) or ("NBA", "PTS", "HELD", [])
@@ -2429,9 +2484,9 @@ def test_walk_lanes_threads_the_run_flags_into_both_lanes(monkeypatch):
         return (*attempt(meta, nominated[0]), "1/1")
 
     monkeypatch.setattr(mc, "_walk_nominees", walk)
-    fresh = [[{"league": "WNBA", "market": "AST", "source": "seed/incumbent"}]]
-    live = [[{"league": "NBA", "market": "PTS", "source": "board slack +0.300"}]]
-    mc._walk_lanes({}, fresh, live, None, True)
+
+    mc.run_confirm(board, yes=True, auto_promote=True)
+
     assert seen == {
         "walk AST": {"live": False},
         "walk PTS": {"live": True},
@@ -2561,7 +2616,10 @@ def test_supersede_model_stats_identity_or_ship_failure_restores_before_verdict_
     result = mc._supersede_one(meta, cand)
 
     assert result == ("NBA", "PTS", "HELD", ["model_stats identity/ship"])
-    assert checked == [("NBA", "PTS", mcr._candidate_identity(cand))]
+    identity = build_artifact_identity(
+        cand["strategy_slug"], "NBA", "PTS", cand["controls"], matrix_hash=cand["matrix_hash"]
+    )
+    assert checked == [("NBA", "PTS", identity)]
     assert restored[0][:2] == ("NBA", "PTS")
     assert pruned == []
 
@@ -2580,27 +2638,19 @@ def test_supersede_restores_on_verdict_exception(monkeypatch):
     assert restored[0][:2] == ("NBA", "PTS")
 
 
-def test_nominee_ledger_stays_parseable_when_model_stats_widens(monkeypatch, tmp_path):
+def test_nominee_ledger_stays_parseable_when_model_stats_widens(monkeypatch):
     """A later, wider gate row must not strand the ledger behind a narrower header."""
-    ledger = tmp_path / "confirm_nominee_gates.csv"
-    monkeypatch.setattr(sweep_ledger, "NOMINEE_LEDGER_PATH", ledger)
-    candidate = {"strategy_slug": "sn-centered", "source": "board"}
+    cand = _nominate(_sn_row("ratio_meanyr", "crps", "nll", True, 0.3))[0]
+    cell = {"league": "WNBA", "market": "AST"}
 
-    mcr._record_ledger_row(
-        candidate, {"league": "NBA", "market": "PTS", "g4_iqr_ratio": 0.91}, EVAL_SPLIT_CROSSFIT
-    )
-    mcr._record_ledger_row(
-        candidate,
-        {"league": "NBA", "market": "PTS", "g4_iqr_ratio": 0.88, "g7_new_gate": 1.0},
-        EVAL_SPLIT_TEST,
-    )
+    _refit_ledger_row(monkeypatch, cand, {**cell, "g4_iqr_ratio": 0.91})
+    _refit_ledger_row(monkeypatch, cand, {**cell, "g4_iqr_ratio": 0.88, "g7_new_gate": 1.0})
 
-    recorded = pd.read_csv(ledger)
+    recorded = pd.read_csv(sweep_ledger.NOMINEE_LEDGER_PATH)
     assert len(recorded) == 2
     assert list(recorded["g4_iqr_ratio"]) == [0.91, 0.88]
     assert recorded["g7_new_gate"].isna().tolist() == [True, False]
-    assert set(recorded["strategy_slug"]) == {"sn-centered"}
-    assert recorded["eval_split"].tolist() == [EVAL_SPLIT_CROSSFIT, EVAL_SPLIT_TEST]
+    assert set(recorded["strategy_slug"]) == {"SkewNormal"}
 
 
 def test_ledger_tags_blind_rows_crossfit_and_the_canonical_refit_test(monkeypatch):
@@ -2611,7 +2661,7 @@ def test_ledger_tags_blind_rows_crossfit_and_the_canonical_refit_test(monkeypatc
     monkeypatch.setattr(mcr, "run_meditate_with_lock_retry", lambda cmd, path, timeout: None)
     monkeypatch.setattr(mcr, "score_corner", _scorer(slack=0.15))
     cand = _nominate(_sn_row("ratio_meanyr", "crps", "nll", True, 0.2))[0]
-    run = mcr._run_blind(cand, "loss")
+    run = _blind(cand)
     stats_row = pd.Series({"league": "WNBA", "market": "AST", "ship": True, "dispersion_cal": 1.0})
     monkeypatch.setattr(mcr, "_cell_row", lambda league, market, columns: stats_row)
 
@@ -2648,12 +2698,10 @@ def test_confirm_median_seconds_times_blind_runs_only():
     assert mcr.confirm_median_seconds() == 3600.0
 
 
-def test_ledger_echoes_board_gates_for_board_nominees_only(monkeypatch, tmp_path):
+def test_ledger_echoes_board_gates_for_board_nominees_only(monkeypatch):
     """Board nominees carry their board row's gate values into the ledger (``board_*`` columns), so
     board↔confirm comparisons read one row; seed/incumbent nominees leave them NaN.
     """
-    ledger = tmp_path / "ledger.csv"
-    monkeypatch.setattr(sweep_ledger, "NOMINEE_LEDGER_PATH", ledger)
     row = _sn_row("centered_additive_mean10", "crps", "crps", False, 0.25)
     row.update(
         {
@@ -2671,10 +2719,10 @@ def test_ledger_echoes_board_gates_for_board_nominees_only(monkeypatch, tmp_path
     board_cand, seed_cand = _nominate(row)
     gates = {"league": "WNBA", "market": "AST", "dispersion_cal": 1.0}
 
-    mcr._record_ledger_row(board_cand, gates, EVAL_SPLIT_CROSSFIT)
-    mcr._record_ledger_row(seed_cand, gates, EVAL_SPLIT_CROSSFIT)
+    _refit_ledger_row(monkeypatch, board_cand, gates)
+    _refit_ledger_row(monkeypatch, seed_cand, gates)
 
-    recorded = pd.read_csv(ledger)
+    recorded = pd.read_csv(sweep_ledger.NOMINEE_LEDGER_PATH)
     board_row = recorded.iloc[0]
     assert board_row["board_slack"] == 0.25
     assert board_row["board_g1_brier_diff_ci_hi"] == 0.01
@@ -2782,28 +2830,25 @@ def test_nonpositive_cells_still_receive_no_confirm_walk_under_diversity():
 # --- structural nomination ----------------------------------------------------------------
 
 
-def test_structural_corners_confirm_only_through_a_board_row_carrying_a_split_fingerprint():
+def test_structural_corners_confirm_only_through_a_board_row_carrying_a_split_fingerprint(
+    monkeypatch,
+):
     """A board row brings the split fingerprint a synthesized seed cannot have.
 
     A structural artifact's fingerprint only exists after the retrain, so nominating the recipe
     straight from the seed register would sign a candidate whose identity check must fail.
     """
-    context = sweep_cells.cell_context("NFL", "receiving yards")
     spec = get_strategy(TWO_PART_STRATEGY)
-    controls = dict(spec.fixed_controls)
+    monkeypatch.setattr(mcn, "seed_corners", lambda context: [(spec, dict(spec.fixed_controls))])
+    row = _structural_row(TWO_PART_STRATEGY, "receiving yards", slack=0.4)
 
-    synthesized = mcn._corner_candidate(
-        context, spec, "NFL", "receiving yards", controls, slack=float("nan"), split=None
-    )
-    from_board = mcn._corner_candidate(
-        context, spec, "NFL", "receiving yards", controls, slack=0.4, split="split-123"
-    )
+    # Behind a board with no cross-fit row the seed register is the recipe's only source.
+    assert _nominate({**row, "eval_split": pd.NA}) == []
 
-    assert synthesized is None
-    assert from_board is not None and from_board["split_fingerprint"] == "split-123"
-
-    nominated = _nominate(_structural_row(TWO_PART_STRATEGY, "receiving yards", slack=0.4))
+    nominated = _nominate(row)
     assert [n["strategy_slug"] for n in nominated] == [TWO_PART_STRATEGY]
+    assert nominated[0]["source"] == "board slack +0.400"
+    assert nominated[0]["split_fingerprint"] == "split-123"
 
 
 def test_board_row_whose_identity_predates_the_current_spec_fails_closed():
