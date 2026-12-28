@@ -275,7 +275,11 @@ def _core_url(sport: str) -> str:
         f"{underdog.UD_LOBBY_URL}/match_grouped_lines?sport_id={sport}&include_live=true"
         "&market_categories%5B%5D=core&market_categories%5B%5D=partial_core"
         "&market_categories%5B%5D=team_prop&market_categories%5B%5D=misc"
-        f"&{underdog._UD_QUERY}"
+        # The state config and product experience every lobby read carries
+        # (docs/underdog_api.md §5).
+        "&product=fantasy"
+        "&product_experience_id=b34dfd93-d0e8-4da3-8bf4-45c15c548dec"
+        "&state_config_id=16fa6ed3-ea21-4654-bcee-fb32d2f31357"
     )
 
 
@@ -507,7 +511,9 @@ def test_get_ud_recognizes_wnba_first_half_contract_names(monkeypatch, offline) 
     }
 
 
-def test_a_team_is_named_by_its_leagues_code_whatever_underdog_calls_it(offline) -> None:
+def test_a_team_is_named_by_its_leagues_code_whatever_underdog_calls_it(
+    monkeypatch, offline
+) -> None:
     """Underdog's NBA Clippers are LA and its Knicks NY; the NFL gamelog spells the Rams LAR."""
     lines = _NBA_LOBBY["over_under_lines"]
     lobby = {
@@ -526,13 +532,19 @@ def test_a_team_is_named_by_its_leagues_code_whatever_underdog_calls_it(offline)
             "p1": _line("p1", "a1", "points", "Points", "24.5", _EVEN),
         },
     }
-    football = json.loads(json.dumps(lobby).replace('"NBA"', '"NFL"'))
+    boards = {}
+    for sport in ("NBA", "NFL"):
+        routes = {
+            underdog.UD_LINES_URL: {**_FEED, "over_under_lines": []},
+            _core_url("NBA"): lobby,
+        }
+        routes = json.loads(json.dumps(routes).replace("NBA", sport))
+        scraper = _FakeScraper({**routes, _core_url("MLB"): {}})
+        monkeypatch.setattr(underdog, "_get_scraper", lambda scraper=scraper: scraper)
+        boards[sport] = [offer for market in underdog.get_ud()[sport].values() for offer in market]
 
-    named = [
-        (offer["Player"], offer["Team"], offer["Opponent"])
-        for offer, _ in underdog._ud_offers(lobby)
-    ]
-    rams = {(offer["Team"], offer["Opponent"]) for offer, _ in underdog._ud_offers(football)}
+    named = [(offer["Player"], offer["Team"], offer["Opponent"]) for offer in boards["NBA"]]
+    rams = {(offer["Team"], offer["Opponent"]) for offer in boards["NFL"]}
 
     # The home team's total, the moneyline (keyed on the home team) and a visitor's points.
     assert named == [("LAC", "LAC", "NYK"), ("LAC", "LAC", "NYK"), ("Jalen Brunson", "NYK", "LAC")]
@@ -709,7 +721,16 @@ def test_get_ud_raises_on_a_full_feed_with_no_even_pick(
     assert _FakeSession.calls == [_ALT_F1_URL]
 
 
-def test_alt_lines_stop_on_empty_streak(monkeypatch: pytest.MonkeyPatch) -> None:
+def _ladder_feed(n_markets: int) -> dict:
+    """``_FEED`` holding only ``n_markets`` LeBron points lines, each with alternates to read."""
+    lines = [
+        _line(str(i), "a1", "points", "Points", f"{i}.5", _EVEN, alternates=True)
+        for i in range(n_markets)
+    ]
+    return {**_FEED, "over_under_lines": lines}
+
+
+def test_alt_lines_stop_on_empty_streak(monkeypatch: pytest.MonkeyPatch, offline) -> None:
     """A rate-limited origin answers 200 with no projections; the pass must not burn the board."""
     calls: list[str] = []
 
@@ -724,13 +745,18 @@ def test_alt_lines_stop_on_empty_streak(monkeypatch: pytest.MonkeyPatch) -> None
         "requests",
         types.SimpleNamespace(Session=_EmptySession, RequestException=Exception),
     )
-    candidates = [({**_LEBRON, "Line": float(line)}, f"ou-{line}") for line in range(60)]
+    n_markets = 60
 
-    assert underdog._ud_alt_lines(candidates) == []
-    assert underdog.UD_ALT_LINES_EMPTY_STREAK <= len(calls) < len(candidates)
+    points = _scrape(monkeypatch, _ladder_feed(n_markets), _FEED_LINES)["NBA"]["Points"]
+
+    # The posted lines and no rung.
+    assert [offer["Line"] for offer in points] == [i + 0.5 for i in range(n_markets)]
+    assert underdog.UD_ALT_LINES_EMPTY_STREAK <= len(calls) < n_markets
 
 
-def test_an_alternate_read_that_is_not_json_costs_its_market_not_the_board(monkeypatch) -> None:
+def test_an_alternate_read_that_is_not_json_costs_its_market_not_the_board(
+    monkeypatch, offline
+) -> None:
     """A block page answers 200 with HTML: that market gets no rungs and the rest are read."""
 
     class _BlockPage(_FakeResponse):
@@ -750,23 +776,24 @@ def test_an_alternate_read_that_is_not_json_costs_its_market_not_the_board(monke
             Session=_BlockedOnceSession, RequestException=requests.RequestException
         ),
     )
-    candidates = [({**_LEBRON, "Line": float(line)}, f"ou-{line}") for line in range(2)]
 
-    rungs = underdog._ud_alt_lines(candidates)
+    points = _scrape(monkeypatch, _ladder_feed(2), _FEED_LINES)["NBA"]["Points"]
 
-    assert rungs
-    assert {rung["Line"] for rung in rungs} == {
-        float(p["stat_value"]) for p in _ALT_F1["projections"] if not p["is_main"]
-    }
+    # Both posted lines, then the read market's rungs once.
+    assert [offer["Line"] for offer in points] == [
+        0.5,
+        1.5,
+        *(float(p["stat_value"]) for p in _ALT_F1["projections"] if not p["is_main"]),
+    ]
 
 
-# Twenty NBA pills, one per stat: more than the empty streak lets the pass read.
+# Twenty NBA pills, one per line: more than the empty streak lets the pass read.
+_TWENTY_PILLS = [f"s{i:02d}" for i in range(20)]
 _TWENTY_PILL_FEED = {
-    "appearances": [{"id": "a1", "match_id": 1}],
-    "games": [{"id": 1, "sport_id": "NBA"}],
+    **_FEED,
     "over_under_lines": [
-        {"over_under": {"appearance_stat": {"appearance_id": "a1", "pickem_stat_id": f"s{i:02d}"}}}
-        for i in range(20)
+        _line(pill, "a1", "points", "Points", f"{i}.5", _EVEN, pill=pill)
+        for i, pill in enumerate(_TWENTY_PILLS)
     ],
 }
 
@@ -777,14 +804,27 @@ class _LinelessSession(_FakeSession):
         return _FakeResponse({"lines": []})
 
 
-def test_pills_stop_on_empty_streak(caplog) -> None:
+def test_pills_stop_on_empty_streak(monkeypatch, offline, tmp_path, caplog) -> None:
     """A refusing lobby answers without lines; the capture must not walk every pill before the board."""
-    _FakeSession.calls.clear()
+    scraper = _FakeScraper(
+        {underdog.UD_LINES_URL: _TWENTY_PILL_FEED, _core_url("MLB"): {}, _core_url("NBA"): {}}
+    )
+    monkeypatch.setattr(underdog, "_get_scraper", lambda: scraper)
+    monkeypatch.setattr(
+        underdog,
+        "requests",
+        types.SimpleNamespace(Session=_LinelessSession, RequestException=Exception),
+    )
 
     with caplog.at_level(logging.WARNING, logger="log"):
-        pills = underdog._ud_pills(_LinelessSession(), _TWENTY_PILL_FEED)
+        underdog.get_ud(capture_dir=tmp_path, scored_at=_SCORED_AT)
 
-    assert len(pills) == len(_FakeSession.calls) == underdog.UD_PILL_EMPTY_STREAK
+    read = _TWENTY_PILLS[: underdog.UD_PILL_EMPTY_STREAK]
+    assert _FakeSession.calls == [
+        *(_pill_url("NBA", pill) for pill in read),
+        underdog.UD_LINEUP_STATUSES_URL,
+    ]
+    assert f"stopped after {len(read)} of {len(_TWENTY_PILLS)} pills" in caplog.text
     assert "in a row without lines" in caplog.text
 
 
