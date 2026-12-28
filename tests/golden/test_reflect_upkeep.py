@@ -311,7 +311,20 @@ def test_odds_backfill_pulls_the_budget_configs_range_with_the_leftover_only_fla
 
 def test_the_backfill_reads_its_dates_beside_the_archive_reflect_holds(tmp_path, monkeypatch):
     db = tmp_path / "archive.duckdb"
+    bought = []
+    quota = SimpleNamespace(headers={"X-Requests-Remaining": "5000"})
+    props = {"NFL": {"player_pass_yds": "passing yards"}}
     monkeypatch.setattr(bho, "ARCHIVE_DB", db)
+    monkeypatch.setattr(bho, "PROGRESS_PATH", tmp_path / "progress.json")
+    monkeypatch.setattr(bho, "Archive", MagicMock())
+    monkeypatch.setattr(bho, "_load_keys_and_props", lambda *_: ({"odds_api_plus": "key"}, props))
+    monkeypatch.setattr(bho, "get_with_retry", lambda url, params=None: quota)
+    monkeypatch.setattr(odds_budget, "backfill_allowance", lambda now, remaining, cfg: 21)
+    monkeypatch.setattr(
+        bho, "get_props", lambda archive, apikey, props, **kwargs: bought.append(kwargs["date"])
+    )
+    november = ["--start", "2026-11-01", "--end", "2026-11-30", "--dates-from", "Moneyline"]
+    leftover_pull = ["--key-name", "odds_api_plus", "--props-only", "--surplus-only"]
     # The read-write connection Archive() keeps open for the rest of reflect.
     with duckdb.connect(str(db)) as held:
         held.execute("CREATE TABLE odds (league TEXT, market TEXT, game_date DATE, entity TEXT)")
@@ -320,5 +333,9 @@ def test_the_backfill_reads_its_dates_beside_the_archive_reflect_holds(tmp_path,
             [("NFL", "Moneyline", SUNDAY, team) for team in ("Bal", "Kc")],
         )
 
-        assert bho._game_dates("NFL", ["Moneyline"], "2026-11-01", "2026-11-30") == [SUNDAY]
-        assert bho._games_per_date("NFL", [SUNDAY]) == {SUNDAY: 1}
+        result = CliRunner().invoke(bho.main, [*november, *leftover_pull])
+
+    assert result.exit_code == 0, result.output
+    assert [as_of.date() for as_of in bought] == [SUNDAY]
+    # The events call, then one market at 10 a game for the one game held and one over.
+    assert "21 spare -> 1 date(s), priced at most 21 credits" in result.output
