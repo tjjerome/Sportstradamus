@@ -1,4 +1,4 @@
-"""The simulation's recurring jobs: its weekly table, and reflect's nightly store, fill and pre-warm."""
+"""The simulation's table refits: meditate's weekly one and the one each league is due at night."""
 
 import logging
 from types import SimpleNamespace
@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 from click.testing import CliRunner
 
-from sportstradamus import nightly, simulation
+from sportstradamus import simulation
 from sportstradamus.prediction import pair_correlation
 from sportstradamus.simulation import failures
 from sportstradamus.simulation.football import league
@@ -104,66 +104,3 @@ def test_the_nfl_says_when_its_table_is_due(sim_failures, tmp_path, monkeypatch)
 
     refit.assert_called_once_with("the league's stats")
     assert not sim_failures.exists()
-
-
-@pytest.mark.parametrize(
-    ("flags", "ran"),
-    [
-        ([], ["store", "fit", "links", "replay", "refit", "prewarm", "health"]),
-        (["--skip-update"], ["fit", "replay", "prewarm", "health"]),
-    ],
-    ids=["nightly", "skip-update"],
-)
-def test_reflect_stores_the_nights_games_then_replays_refits_pre_warms_and_says_health(
-    flags, ran, monkeypatch
-):
-    history, stats = pd.DataFrame({"League": ["NFL"]}), {"NFL": "the league's stats"}
-    for step in (
-        "_resolve_parlays",
-        "_resolve_user_slips",
-        "_resolve_ledger",
-        "_write_resolve_meta",
-        "_atomic_write_parquet",
-        "_warn_calibration_divergence",
-        "_precompute_realized_by_side",
-        "_precompute_live_gap",
-        "write_entry_results",
-        "_precompute_profit_sim",
-        "_precompute_calibration",
-        "_precompute_play_record",
-        "_refit_book_consensus",
-        "_precompute_game_app_replay",
-        "_precompute_pillar_scores",
-        "run_upkeep",
-    ):
-        monkeypatch.setattr(nightly, step, MagicMock(return_value=0))
-    monkeypatch.setattr(nightly, "_load_league_stats", lambda stages, league, skip_update: stats)
-    monkeypatch.setattr(nightly, "_grade_history", lambda stats: (history, 0))
-    monkeypatch.setattr(nightly, "_close_history", lambda history: history)
-    monkeypatch.setattr(nightly, "_compute_live_metrics", lambda history: pd.DataFrame())
-    monkeypatch.setattr(nightly, "fold_overlay", lambda: {"pairs": 0, "rakes": 0})
-    monkeypatch.setattr(nightly, "Archive", lambda: "the archive")
-    steps = MagicMock()
-    monkeypatch.setattr(nightly.simulation, "update", steps.store)
-    monkeypatch.setattr(nightly, "_precompute_live_fit", steps.fit)
-    monkeypatch.setattr(nightly.pair_links, "update", steps.links)
-    monkeypatch.setattr(nightly.monitor, "replay_finished", steps.replay)
-    monkeypatch.setattr(nightly.simulation, "refit_due", steps.refit)
-    monkeypatch.setattr(nightly.simulation, "prewarm", steps.prewarm)
-    steps.health.return_value = "Simulation health: NFL ok"
-    monkeypatch.setattr(nightly.health, "check", steps.health)
-
-    result = CliRunner().invoke(nightly.run, flags)
-
-    assert result.exit_code == 0, result.output
-    assert [step[0] for step in steps.mock_calls] == ran
-    steps.fit.assert_called_once_with(history, stats)
-    warmed, archive, now = steps.prewarm.call_args.args
-    assert warmed is stats and archive == "the archive"
-    # The pre-warm reads the games as of now, on the scoring runs' clock: naive UTC.
-    assert abs(now - pd.Timestamp.now(tz="UTC").tz_localize(None)) < pd.Timedelta(minutes=1)
-    # The replay grades each finished game on the table that served it, so it runs on the
-    # same clock ahead of any refit; the health check reads what both left.
-    steps.replay.assert_called_once_with(stats, history, "the archive", now)
-    assert steps.refit.call_args_list == ([] if flags else [call(stats, now)])
-    steps.health.assert_called_once_with(stats, now)

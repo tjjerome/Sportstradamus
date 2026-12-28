@@ -5,12 +5,10 @@ from __future__ import annotations
 import json
 import math
 from datetime import datetime, timedelta
-from unittest.mock import MagicMock
 
 import numpy as np
 import pandas as pd
 import pytest
-from click.testing import CliRunner
 
 from sportstradamus import nightly, plays
 from sportstradamus.blend import live_fit, pillar_scores
@@ -623,54 +621,6 @@ def test_precompute_pillar_scores_writes_empty_tables_for_a_window_with_no_settl
     assert list(scores.columns) == pillar_scores.SCORE_COLS
     assert bins.empty
     assert list(bins.columns) == pillar_scores.CALIBRATION_COLS
-
-
-def test_reflect_grades_the_pillars_after_the_simulations_steps_on_the_fits_window(monkeypatch):
-    history, stats = pd.DataFrame({"League": ["NFL"]}), {"NFL": "the league's stats"}
-    window = pd.DataFrame({"League": ["NFL"], "Hit": [True]})
-    for step in (
-        "_resolve_parlays",
-        "_resolve_user_slips",
-        "_resolve_ledger",
-        "_write_resolve_meta",
-        "_atomic_write_parquet",
-        "_warn_calibration_divergence",
-        "_precompute_realized_by_side",
-        "_precompute_live_gap",
-        "write_entry_results",
-        "_precompute_profit_sim",
-        "_precompute_calibration",
-        "_precompute_play_record",
-        "_refit_book_consensus",
-        "_precompute_game_app_replay",
-        "run_upkeep",
-    ):
-        monkeypatch.setattr(nightly, step, MagicMock(return_value=0))
-    monkeypatch.setattr(nightly, "_load_league_stats", lambda stages, league, skip_update: stats)
-    monkeypatch.setattr(nightly, "_grade_history", lambda stats: (history, 0))
-    monkeypatch.setattr(nightly, "_close_history", lambda history: history)
-    monkeypatch.setattr(nightly, "_compute_live_metrics", lambda history: pd.DataFrame())
-    monkeypatch.setattr(nightly, "fold_overlay", lambda: {"pairs": 0, "rakes": 0})
-    monkeypatch.setattr(nightly, "Archive", lambda: "the archive")
-    steps = MagicMock()
-    steps.fit.return_value = window
-    monkeypatch.setattr(nightly.simulation, "update", steps.store)
-    monkeypatch.setattr(nightly, "_precompute_live_fit", steps.fit)
-    monkeypatch.setattr(nightly.pair_links, "update", steps.links)
-    monkeypatch.setattr(nightly.monitor, "replay_finished", steps.replay)
-    monkeypatch.setattr(nightly.simulation, "refit_due", steps.refit)
-    monkeypatch.setattr(nightly.simulation, "prewarm", steps.prewarm)
-    monkeypatch.setattr(nightly, "_precompute_pillar_scores", steps.scores)
-    steps.health.return_value = "Simulation health: NFL ok"
-    monkeypatch.setattr(nightly.health, "check", steps.health)
-
-    result = CliRunner().invoke(nightly.run)
-
-    assert result.exit_code == 0, result.output
-    # Newest last: a failure in the scorecard costs the night no other output.
-    ran = ["store", "fit", "links", "replay", "refit", "prewarm", "scores", "health"]
-    assert [step[0] for step in steps.mock_calls] == ran
-    steps.scores.assert_called_once_with(window)
 
 
 def test_precompute_calibration_writes_the_realized_summary(tmp_path, monkeypatch):

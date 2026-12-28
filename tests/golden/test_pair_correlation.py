@@ -24,7 +24,6 @@ from nba_api.stats.endpoints import playbyplayv3
 from scipy.stats import norm
 from streamlit.testing.v1 import AppTest
 
-from sportstradamus import nightly
 from sportstradamus.helpers.io import market_file_slug
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction import pair_correlation
@@ -919,58 +918,6 @@ def _read(links: pd.DataFrame, one: str, two: str) -> dict[str, float]:
     """``trailing``'s link from ``one`` to ``two``, by date."""
     rows = links[(links["one"] == one) & (links["two"] == two)]
     return dict(zip(rows["date"], rows["link"], strict=True))
-
-
-@pytest.mark.parametrize("skip_update", [False, True])
-def test_reflect_collects_the_links_last_unless_it_skips_updates(monkeypatch, skip_update):
-    """Reflect hands the stats it loaded to ``update`` after every table it writes, so a
-    failed fetch costs the night none of them; ``--skip-update`` makes no request."""
-    steps = []
-    answers = {
-        "_load_league_stats": {"NHL": "the league's stats"},
-        "_grade_history": ("history", 0),
-        "_close_history": "history",
-        "_compute_live_metrics": [],
-        "fold_overlay": {"pairs": 0, "rakes": 0},
-    }
-    for step in (
-        *answers,
-        "_resolve_parlays",
-        "_resolve_user_slips",
-        "_resolve_ledger",
-        "_write_resolve_meta",
-        "_atomic_write_parquet",
-        "_warn_calibration_divergence",
-        "_precompute_realized_by_side",
-        "_precompute_live_gap",
-        "write_entry_results",
-        "_precompute_profit_sim",
-        "_precompute_calibration",
-        "_precompute_play_record",
-        "_precompute_live_fit",
-        "_refit_book_consensus",
-        "_precompute_game_app_replay",
-    ):
-        monkeypatch.setattr(
-            nightly, step, lambda *args, step=step: steps.append(step) or answers.get(step)
-        )
-    monkeypatch.setattr(pair_links, "update", lambda stats: steps.append(("links", stats)))
-    # The simulation's steps around it are pinned in test_simulation_jobs.
-    monkeypatch.setattr(nightly, "Archive", lambda: None)
-    monkeypatch.setattr(nightly.simulation, "update", lambda stats: None)
-    monkeypatch.setattr(nightly.simulation, "refit_due", lambda stats, now: None)
-    monkeypatch.setattr(nightly.simulation, "prewarm", lambda stats, archive, now: None)
-    monkeypatch.setattr(
-        nightly.monitor, "replay_finished", lambda stats, history, archive, now: None
-    )
-    monkeypatch.setattr(nightly.health, "check", lambda stats, now: "Simulation health: NFL ok")
-    monkeypatch.setattr(nightly, "_precompute_pillar_scores", lambda recent: None)
-    monkeypatch.setattr(nightly, "run_upkeep", lambda stages, today: None)
-
-    nightly.run.callback(league=None, skip_update=skip_update, history_only=False, log_level="INFO")
-
-    links = [] if skip_update else [("links", {"NHL": "the league's stats"})]
-    assert steps[steps.index("_refit_book_consensus") + 1 :] == links
 
 
 def test_update_fetches_only_the_games_the_store_lacks_newest_first(

@@ -1,4 +1,4 @@
-"""Reflect's stages and its upkeep: what runs, in what order, and when a weekly or monthly stage is due."""
+"""Reflect's stages and its upkeep: what runs, in what order, on what, and when a weekly or monthly stage is due."""
 
 import json
 import re
@@ -66,7 +66,17 @@ def reflect(monkeypatch):
     monkeypatch.setattr(nightly, "LEAGUE_CLASSES", {"NFL": lambda: league})
     history = pd.DataFrame({"League": ["NFL"]})
     steps = SimpleNamespace(
-        league=league, grade=MagicMock(return_value=(history, 0)), upkeep=MagicMock()
+        league=league,
+        history=history,
+        grade=MagicMock(return_value=(history, 0)),
+        fit=MagicMock(),
+        scores=MagicMock(),
+        links=MagicMock(),
+        replay=MagicMock(),
+        refit=MagicMock(),
+        prewarm=MagicMock(),
+        health=MagicMock(return_value="Simulation health: ok"),
+        upkeep=MagicMock(),
     )
     monkeypatch.setattr(nightly, "_grade_history", steps.grade)
     monkeypatch.setattr(nightly, "_close_history", lambda history: history)
@@ -83,21 +93,18 @@ def reflect(monkeypatch):
         "_precompute_calibration",
         "_fold_overrides",
         "_precompute_play_record",
-        "_precompute_live_fit",
         "_precompute_game_app_replay",
         "_refit_book_consensus",
-        "_precompute_pillar_scores",
     ):
         monkeypatch.setattr(nightly, step, MagicMock(return_value=0))
-    for owner, step in (
-        (nightly.simulation, "update"),
-        (nightly.pair_links, "update"),
-        (nightly.monitor, "replay_finished"),
-        (nightly.simulation, "refit_due"),
-        (nightly.simulation, "prewarm"),
-    ):
-        monkeypatch.setattr(owner, step, MagicMock())
-    monkeypatch.setattr(nightly.health, "check", MagicMock(return_value="Simulation health: ok"))
+    monkeypatch.setattr(nightly, "_precompute_live_fit", steps.fit)
+    monkeypatch.setattr(nightly, "_precompute_pillar_scores", steps.scores)
+    monkeypatch.setattr(nightly.simulation, "update", MagicMock())
+    monkeypatch.setattr(nightly.pair_links, "update", steps.links)
+    monkeypatch.setattr(nightly.monitor, "replay_finished", steps.replay)
+    monkeypatch.setattr(nightly.simulation, "refit_due", steps.refit)
+    monkeypatch.setattr(nightly.simulation, "prewarm", steps.prewarm)
+    monkeypatch.setattr(nightly.health, "check", steps.health)
     monkeypatch.setattr(nightly, "Archive", lambda: "the archive")
     monkeypatch.setattr(nightly, "run_upkeep", steps.upkeep)
     return steps
@@ -117,6 +124,27 @@ def test_reflect_runs_its_stages_in_order_then_its_upkeep_unless_it_skips_reques
         else:
             stages, today = reflect.upkeep.call_args.args
             assert isinstance(stages, Stages) and today == date.today()
+
+
+def test_reflect_hands_each_stage_the_stats_history_and_clock_it_reads(reflect):
+    result = CliRunner().invoke(nightly.run)
+
+    assert result.exit_code == 0, result.output
+    stats = {"NFL": reflect.league}
+    reflect.fit.assert_called_once_with(reflect.history, stats)
+    # A failed fetch of the links costs the night no table: the stage gets the loaded stats.
+    reflect.links.assert_called_once_with(stats)
+    warmed, archive, now = reflect.prewarm.call_args.args
+    assert warmed == stats and archive == "the archive"
+    # The pre-warm reads the games as of now, on the scoring runs' clock: naive UTC.
+    assert abs(now - pd.Timestamp.now(tz="UTC").tz_localize(None)) < pd.Timedelta(minutes=1)
+    # The replay grades each finished game on the table that served it, so it runs on the
+    # same clock as the refit after it; the health check reads what both left.
+    reflect.replay.assert_called_once_with(stats, reflect.history, "the archive", now)
+    reflect.refit.assert_called_once_with(stats, now)
+    reflect.health.assert_called_once_with(stats, now)
+    # The scorecard grades the window the EV fit read.
+    reflect.scores.assert_called_once_with(reflect.fit.return_value)
 
 
 def test_a_failed_stage_skips_what_needs_it_the_rest_run_and_reflect_exits_1(reflect):
