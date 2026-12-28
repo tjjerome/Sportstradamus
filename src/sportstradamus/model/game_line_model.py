@@ -144,6 +144,7 @@ def model_distributions(
     games = games.reset_index(drop=True)
     if "trees" in artifact:
         now = pd.Timestamp.now("UTC").tz_localize(None) if scored_at is None else scored_at
+        # simulation.game_lines imports this module
         from sportstradamus.simulation import game_day
 
         today = game_day(now)

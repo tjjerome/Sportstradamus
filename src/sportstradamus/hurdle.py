@@ -192,6 +192,8 @@ class HurdleZINB:
         from lightgbmlss.model import LightGBMLSS
 
         from sportstradamus.helpers import set_model_start_values
+
+        # training.lss_fit imports this module
         from sportstradamus.training.hyperparams import _BoundedResponseFn
         from sportstradamus.training.lss_fit import seed_everything
 
