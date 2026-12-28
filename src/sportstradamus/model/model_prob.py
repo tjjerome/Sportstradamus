@@ -1125,7 +1125,7 @@ def model_prob(
     offer_df = _offer_frame_for_market(offers, market)
 
     with open(filepath, "rb") as infile:
-        filedict = pickle.load(infile)
+        filedict = pickle.load(infile)  # noqa: S301 - a model file this box wrote
     model_version = resolve_model_version(filepath, filedict)
     cv = filedict["cv"]
     model_weight = filedict["weight"]

@@ -129,7 +129,7 @@ def report() -> None:
     league_models: dict[str, dict[str, dict]] = {}
     for model_str in model_list:
         with open(pkg_resources.files(data) / f"models/{model_str}", "rb") as infile:
-            model = pickle.load(infile)
+            model = pickle.load(infile)  # noqa: S301 - a model file this box wrote
 
         name = model_str.split("_")
         cv = model["cv"]

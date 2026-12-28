@@ -149,7 +149,7 @@ _PAIR_COLUMNS = [
 def load_model(path: Path) -> tuple[str, dict]:
     """A model file's version and its unpickled dict."""
     with path.open("rb") as infile:
-        filedict = pickle.load(infile)
+        filedict = pickle.load(infile)  # noqa: S301 - a model file this box wrote
     return resolve_model_version(str(path), filedict), filedict
 
 

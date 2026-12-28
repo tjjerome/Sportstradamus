@@ -135,7 +135,7 @@ def _step_init_market(
         step = None
     elif os.path.isfile(filepath):
         with open(filepath, "rb") as infile:
-            filedict = pickle.load(infile)
+            filedict = pickle.load(infile)  # noqa: S301 - a model file this box wrote
             dist = filedict["distribution"]
             step = filedict["step"]
         need_model = False
@@ -467,7 +467,7 @@ def train_market(
 
     dist_override = dist
     isolated_run = matrix_input is not None or artifact_output is not None
-    pinned = pickle.loads(params_from.read_bytes()) if params_from is not None else None
+    pinned = pickle.loads(params_from.read_bytes()) if params_from is not None else None  # noqa: S301 - the operator names it
     progress("book weights")
     init = _step_init_market(
         league,

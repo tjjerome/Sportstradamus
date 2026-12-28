@@ -12,14 +12,14 @@ from pathlib import Path
 # scripts/run_job.sh wraps every cron but vigil in this lock, and vigil takes
 # it here around its archive write, so holding it serializes a one-off archive write
 # against a live confer / prophecize / vigil.
-ARCHIVE_LOCK_FILE = "/tmp/sportstradamus-archive.lock"
+ARCHIVE_LOCK_FILE = "/tmp/sportstradamus-archive.lock"  # noqa: S108 - a lock every job on the box must find
 
 # Held for a whole confirm/supersede walk. The walk snapshots a cell's serve-read
 # artifacts, retrains, and restores them when the candidate loses — correct only
 # while nothing else writes that set. A hand-typed meditate takes this lock to
 # announce that it does, so the two can't interleave and tear a cell's pickle
 # away from its test-set CSV.
-TRAINING_ARTIFACTS_LOCK_FILE = "/tmp/sportstradamus-training-artifacts.lock"
+TRAINING_ARTIFACTS_LOCK_FILE = "/tmp/sportstradamus-training-artifacts.lock"  # noqa: S108 - a lock every job on the box must find
 
 # Set on every meditate subprocess a sweep or confirm walk launches. Those runs
 # are the lock holder's own work, so they must not contend with it.

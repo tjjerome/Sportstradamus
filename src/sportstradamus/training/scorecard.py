@@ -65,13 +65,13 @@ BREADTH_TARGET_FRAC: float = 0.75
 # root and write the log to <repo_root>/research/compression_eval/.
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 RUN_LOG_PATH = _REPO_ROOT / "research" / "compression_eval" / "compression_eval_log.csv"
-SCATTER_DIR = Path("/tmp")
+SCATTER_DIR = Path("/tmp")  # noqa: S108 - scratch plots on a one-user box
 
 # Sandbox default for the CLI's --scorecard-out flag. ``training.report.report()`` is
 # the only writer for the production ``model_stats.parquet``; the CLI's full-audit mode
 # still writes a CSV snapshot for ad-hoc inspection, but it lands in /tmp by default so
 # A/B-test runs never clobber the per-cell view ``meditate`` produces.
-_SCORECARD_SANDBOX_DEFAULT = Path("/tmp/scorecard.csv")
+_SCORECARD_SANDBOX_DEFAULT = Path("/tmp/scorecard.csv")  # noqa: S108 - the documented sandbox default
 
 
 @dataclass(frozen=True)

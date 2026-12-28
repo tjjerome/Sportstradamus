@@ -29,7 +29,7 @@ REPO = Path(__file__).resolve().parents[3]
 LOGS = REPO / "logs"
 SCRIPTS = REPO / "scripts"
 # The dev cron's own lock for the weekly pull: a run that meets the cron's pull waits for it.
-PULL_LOCK = "/tmp/sportstradamus-sync-from-prod.lock"
+PULL_LOCK = "/tmp/sportstradamus-sync-from-prod.lock"  # noqa: S108 - the lock cron's sync also takes
 # Two hours: the cron line's own bound on a pull, prod's archive flock included.
 PULL_WAIT_S = 7200
 # How long a training child gets to exit on Ctrl+C before it is terminated.

@@ -128,7 +128,7 @@ target-version = "py311"
 # E/W: pycodestyle, F: pyflakes, I: isort, UP: pyupgrade, B: bugbear, D: pydocstyle,
 # SIM: simplify, RUF: ruff-native, N: naming, PTH: pathlib, PLR/PLW: pylint, PERF: performance,
 # TID: tidy-imports, C4: comprehensions, RET: returns, PIE: redundancy, ERA: commented-out
-# code, FBT: boolean traps, T20: prints.
+# code, FBT: boolean traps, T20: prints, S: bandit's security checks.
 # C90 (mccabe) is left out: .claude/hooks/complexity-gate.py owns complexity.
 # BLE (blind except) is left out: most broad catches here are isolation boundaries around
 # external I/O, each with its reason beside it; scripts/check_defensive_except.py blocks the
@@ -136,7 +136,7 @@ target-version = "py311"
 select = [
     "E", "W", "F", "I", "UP", "B", "D", "SIM", "RUF",
     "N", "PTH", "PLR", "PLW", "PERF", "TID",
-    "C4", "RET", "PIE", "ERA", "FBT", "T20",
+    "C4", "RET", "PIE", "ERA", "FBT", "T20", "S",
 ]
 # Every entry is a standing decision, not a backlog. A rule with no entry here is enforced.
 ignore = [
@@ -159,14 +159,25 @@ ignore = [
     "PTH110", "PTH113", "PTH123",
     # Greek letters and typographic signs are meant.
     "RUF001", "RUF002", "RUF003",
+    # Random draws here are simulations, bootstraps and retry jitter, never secrets.
+    "S311",
+    # Every subprocess call passes a fixed argument list and no shell.
+    "S603", "S607",
+    # It reads "pass" in a football column name as a password; gitleaks scans for secrets.
+    "S105",
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# Scripts are terse and print their report.
-"src/sportstradamus/scripts/*" = ["D", "PLR", "T201", "T203"]
+# Scripts are terse and print their report; a default report path under /tmp is a scratch
+# file on a one-user box.
+"src/sportstradamus/scripts/*" = ["D", "PLR", "T201", "T203", "S108"]
 # Tests need no docstrings; stub classes carry mutable defaults and merged test modules
 # keep prefixed globals; a plain loop reads better than a comprehension in a fixture.
-"tests/*" = ["D", "N816", "RUF012", "PERF401"]
+"tests/*" = ["D", "N816", "RUF012", "PERF401", "S"]
+# Every SQL string here interpolates only module constants, an allowlisted column name or a
+# list of "?" placeholders; values are bound parameters.
+"src/sportstradamus/helpers/archive.py" = ["S608"]
+"src/sportstradamus/scripts/merge_archives.py" = ["D", "PLR", "T201", "T203", "S108", "S608"]
 # The STAGE/PLAN/PROGRESS/NOTE lines on stdout are the protocol the job runner reads.
 "src/sportstradamus/helpers/stages.py" = ["T201"]
 # Streamlit runs this file as a script: src/ goes on sys.path before the package imports.

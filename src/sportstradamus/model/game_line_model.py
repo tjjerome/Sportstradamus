@@ -123,7 +123,7 @@ def artifact_path(league: str) -> Path:
 @lru_cache(maxsize=5)
 def _read_artifact(path: Path, modified: int) -> dict:
     with path.open("rb") as stream:
-        return pickle.load(stream)
+        return pickle.load(stream)  # noqa: S301 - a model file this box wrote
 
 
 def read_artifact(path: Path) -> dict:

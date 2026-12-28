@@ -379,7 +379,7 @@ def load_cell(path: Path, models_dir: Path = SERVED_MODELS_DIR) -> tuple[pd.Data
     pickle_path = models_dir / model_pickle_path(league, market).name
     try:
         with pickle_path.open("rb") as infile:
-            filedict = pickle.load(infile)
+            filedict = pickle.load(infile)  # noqa: S301 - a model file this box wrote
     except FileNotFoundError:
         raise CellExcludedError("no model pickle") from None
     knobs = {key: filedict[key] for key in _KNOBS}

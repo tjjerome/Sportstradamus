@@ -417,7 +417,7 @@ def _retrained_matrix_hash(league: str, market: str) -> str | None:
 
 def served_weight(path: pathlib.Path) -> float:
     """The blend weight in a model pickle: how much of the served predictive is model, not book."""
-    return float(pd.read_pickle(path)["weight"])
+    return float(pd.read_pickle(path)["weight"])  # noqa: S301 - a model file this box wrote
 
 
 def _produced_artifacts_match(
@@ -432,7 +432,7 @@ def _produced_artifacts_match(
     csv_path = _TEST_SETS_ROOT / f"{market_file_slug(league, market)}.csv"
     try:
         frame = pd.read_csv(csv_path, keep_default_na=False)
-        model = pd.read_pickle(model_pickle_path(league, market))
+        model = pd.read_pickle(model_pickle_path(league, market))  # noqa: S301 - a model file this box wrote
         actual = validate_strategy_artifacts(
             spec,
             candidate["controls"],

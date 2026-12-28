@@ -122,7 +122,7 @@ def see_features() -> None:
     feature_correlations = []
     for model_str in tqdm(model_list, desc="Analyzing feature importances...", unit="market"):
         with open(pkg_resources.files(data) / f"models/{model_str}", "rb") as infile:
-            filedict = pickle.load(infile)
+            filedict = pickle.load(infile)  # noqa: S301 - a model file this box wrote
         test_path = pkg_resources.files(data) / ("test_sets/" + model_str.replace(".mdl", ".csv"))
         test_df = pd.read_csv(test_path, index_col=0)
         shap_dict, corr_dict = _compute_shap_and_corr(filedict["model"], test_df)

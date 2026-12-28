@@ -171,7 +171,7 @@ def forecasts(stats: Stats, games: list[Game], scored_at: pd.Timestamp) -> dict[
     if not path.exists():
         return {}
     with path.open("rb") as stream:
-        fitted = pickle.load(stream)
+        fitted = pickle.load(stream)  # noqa: S301 - a model file this box wrote
     fixtures = pd.DataFrame(games).rename(columns={"start": "Commence"})
     fixtures["date"] = fixtures["date"].dt.as_unit("ns")
     refs = game_references(league, fixtures, scored_at)

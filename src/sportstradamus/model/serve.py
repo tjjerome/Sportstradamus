@@ -182,7 +182,7 @@ def match_offers(offers, league, market, platform, stat_data, date):
         if not filepath.is_file():
             return pd.DataFrame()
         with open(filepath, "rb") as infile:
-            expected_cols = pickle.load(infile)["expected_columns"]
+            expected_cols = pickle.load(infile)["expected_columns"]  # noqa: S301 - a model file this box wrote
         playerStats = playerStats.reindex(columns=expected_cols)
 
         # Training's matrix ends the same way: a 0-target game makes yards per target infinite.

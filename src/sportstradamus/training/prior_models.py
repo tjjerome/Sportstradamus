@@ -75,7 +75,7 @@ def keep_prior_model(model_path: Path, test_set_path: Path) -> None:
     if model_path.parent != Path(str(MODELS_DIR)) or not model_path.is_file():
         return
     with model_path.open("rb") as infile:
-        version = resolve_model_version(str(model_path), pickle.load(infile))
+        version = resolve_model_version(str(model_path), pickle.load(infile))  # noqa: S301 - a model file this box wrote
     model_prior_dir = model_path.parent / "prior"
     model_prior_dir.mkdir(exist_ok=True)
     shutil.copyfile(model_path, model_prior_dir / f"{model_path.stem}__{version}.mdl")

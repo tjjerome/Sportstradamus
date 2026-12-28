@@ -287,5 +287,5 @@ def _load_volume_model(stat_data, market: str) -> dict | None:
         logger.warning(f"{filename} missing")
         return None
     with open(filepath, "rb") as infile:
-        stat_data._volume_model_cache[filename] = pickle.load(infile)
+        stat_data._volume_model_cache[filename] = pickle.load(infile)  # noqa: S301 - a model file this box wrote
     return stat_data._volume_model_cache[filename]

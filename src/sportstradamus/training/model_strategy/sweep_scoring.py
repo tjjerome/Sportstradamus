@@ -72,7 +72,7 @@ def _score_corner(
     both.
     """
     df = load_test_set(csv_path, SHIP_PRED_COL)
-    filedict = pd.read_pickle(mdl_path)
+    filedict = pd.read_pickle(mdl_path)  # noqa: S301 - a model file this box wrote
     context = _cell_context(league, market)
     artifact_identity = validate_strategy_artifacts(
         spec,
