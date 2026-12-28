@@ -600,10 +600,10 @@ def get_moneylines(
         return archive
 
     url_template, day_delta, params = _moneyline_request(apikey, date, historical)
-    for sport, league in sports:
-        res = _get_with_retry(url_template.format(sport=sport), params=params)
+    for sport_key, league in sports:
+        res = _get_with_retry(url_template.format(sport=sport_key), params=params)
         if res.status_code != HTTPStatus.OK:
-            logger.warning(f"moneylines: {league} ({sport}) returned status {res.status_code}")
+            logger.warning(f"moneylines: {league} ({sport_key}) returned status {res.status_code}")
             continue
         games = res.json()["data"] if historical else res.json()
         for game in tqdm(games, desc=f"Getting {league} Game Data", unit="game"):
@@ -767,8 +767,9 @@ def get_props(
 
     req = _props_request(apikey, date, historical)
     ledger = {(e["sport_key"], e["event_id"]): e for e in read_upcoming_events()}
-    for sport, league, event, game_date, region_markets in _event_slate(sports, props, date, req):
-        payload = _fetch_event_odds(req, sport, event["id"], region_markets)
+    slate = _event_slate(sports, props, date, req)
+    for sport_key, league, event, game_date, region_markets in slate:
+        payload = _fetch_event_odds(req, sport_key, event["id"], region_markets)
         if payload is False:
             return archive
         if payload is None:
@@ -784,7 +785,7 @@ def get_props(
             observed_at,
         )
         if not req.historical:
-            _record_upcoming_event(ledger, sport, event, league)
+            _record_upcoming_event(ledger, sport_key, event, league)
 
     if not historical:
         write_upcoming_events(_prune_upcoming_events(list(ledger.values())))
@@ -947,18 +948,18 @@ def _event_player_props(book, market, league, props, odds):
     ]
     outcomes = sorted(outcomes, key=itemgetter("description", "name"))
 
-    for player, lines in groupby(outcomes, itemgetter("description")):
-        player = remove_accents(player).replace(" Total", "")
+    for description, quoted in groupby(outcomes, itemgetter("description")):
+        player = remove_accents(description).replace(" Total", "")
         entry = odds[market_name].setdefault(
             player, {"EV": {}, "Lines": [], "Ladder": {}, "Quotes": {}}
         )
-        lines = list(lines)
-        rungs = _devig_ladder(lines)
+        quotes = list(quoted)
+        rungs = _devig_ladder(quotes)
         if rungs:
             entry["Ladder"].setdefault(book["key"], []).extend(rungs)
         if is_alternate:
             continue
-        lines = _resolve_prop_lines(lines)
+        lines = _resolve_prop_lines(quotes)
         line = lines[0].get("point", 0.5)
         entry["Lines"].append(line)
         price = no_vig_odds(*[x["price"] for x in lines])
@@ -1102,7 +1103,7 @@ def _get_props_from_fixtures(archive, props, fixture_dir: Path, date):
     flag is true are considered.
     """
     sports_path = fixture_dir / "sports.json"
-    with open(sports_path) as infile:
+    with sports_path.open() as infile:
         sports_payload = json.load(infile)
     sports = [
         (s["key"], s["title"])
@@ -1116,7 +1117,7 @@ def _get_props_from_fixtures(archive, props, fixture_dir: Path, date):
         events_path = fixture_dir / f"events_{sport}.json"
         if not events_path.is_file():
             continue
-        with open(events_path) as infile:
+        with events_path.open() as infile:
             events = json.load(infile)
 
         for event in events:
@@ -1130,7 +1131,7 @@ def _get_props_from_fixtures(archive, props, fixture_dir: Path, date):
             odds_path = fixture_dir / f"odds_{sport}_{event['id']}.json"
             if not odds_path.is_file():
                 continue
-            with open(odds_path) as infile:
+            with odds_path.open() as infile:
                 game = json.load(infile)
 
             _archive_event_props(archive, game, league, props, game_date_str)
