@@ -87,6 +87,9 @@ def _make_meanyr_lookup_from_gamelog(
     (``Stats.log_strings``). The closure returns NaN when the player is absent, the market
     column is missing, or the look-back window is empty.
     """
+    # read_gamelog hands a league with no gamelog on this box a frame with no columns.
+    if gamelog.empty:
+        return lambda _player, _market, _date: float("nan")
     gl = gamelog.copy()
     gl[date_col] = pd.to_datetime(gl[date_col], errors="coerce")
 

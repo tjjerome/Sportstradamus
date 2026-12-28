@@ -858,6 +858,27 @@ def test_live_window_reads_each_leagues_own_player_column(monkeypatch):
     assert "no offers" not in result.output
 
 
+def test_live_window_scores_no_rows_for_a_league_with_no_gamelog_on_this_box(monkeypatch):
+    """``read_gamelog`` hands an absent league an empty frame; its cells score no rows."""
+
+    class FakeStats:
+        log_strings = {"player": "PLAYER_NAME", "date": "GAME_DATE"}
+
+        def load(self):
+            self.gamelog = pd.DataFrame()
+
+    history = _build_live_history_fixture(n=80, market="PTS")
+    monkeypatch.setattr("sportstradamus.training.scorecard.read_history", lambda: history)
+    monkeypatch.setattr("sportstradamus.nightly.LEAGUE_CLASSES", {"NBA": FakeStats})
+    scorecard_live._load_league_stats_lookup.cache_clear()
+    result = CliRunner().invoke(
+        main, ["--live-window", "30", "--league", "NBA", "--market", "PTS", "--no-log"]
+    )
+    scorecard_live._load_league_stats_lookup.cache_clear()
+    assert result.exit_code == 0, result.output
+    assert "no offers" in result.output
+
+
 def _skewnormal_frame(
     pred_scale: float, *, true_scale: float = 4.0, n: int = 8000, seed: int = 3
 ) -> pd.DataFrame:
