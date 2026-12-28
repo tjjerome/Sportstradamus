@@ -1,8 +1,9 @@
 """``training/correlate.py`` and the corr-summary the Lab heat map reads.
 
 Residualization, sample-size shrinkage, the cache and ``--rebuild-correlations``, on
-synthetic gamelogs and a stub Stats class; then ``_league_pair_summary``'s pooling, the
-``same_player`` scope pooled in Fisher z, and ``load_corr_market_summary``'s empty shape.
+synthetic gamelogs and a stub Stats class; then the summary ``correlate`` writes from cached
+team-game records: the league-wide pooling, the ``same_player`` scope pooled in Fisher z, and
+``load_corr_market_summary``'s empty shape.
 """
 
 from __future__ import annotations
@@ -23,10 +24,7 @@ from sportstradamus.dashboard.data import load_corr_market_summary
 from sportstradamus.training.cli import meditate
 from sportstradamus.training.correlate import (
     ROLLING_WINDOW_GAMES,
-    _correlate_teams,
-    _league_pair_summary,
     _residualize_gamelog,
-    _write_corr_outputs,
     correlate,
 )
 
@@ -219,7 +217,7 @@ _SUMMARY_COLUMNS = ["market_a", "market_b", "rho_mean", "n_teams", "scope", "n_t
 
 
 # dashboard/data.py's empty-league fallback frame predates n_teams_distinct;
-# only files _write_corr_outputs writes carry the full _SUMMARY_COLUMNS.
+# only files correlate writes carry the full _SUMMARY_COLUMNS.
 _LOADER_FALLBACK_COLUMNS = ["market_a", "market_b", "rho_mean", "n_teams", "scope"]
 
 
@@ -251,10 +249,44 @@ def _league_matrix() -> pd.DataFrame:
     return pd.concat([six_games] * 10, ignore_index=True)
 
 
-def test_league_pair_summary_pools_slot_pairs_weighted_by_shared_games() -> None:
-    out = _league_pair_summary(_league_matrix())
+@pytest.fixture
+def _isolated_correlate_data_dir(monkeypatch, tmp_path):
+    """Redirect ``correlate``'s ``pkg_resources.files(data)`` root to ``tmp_path``.
 
-    assert list(out.columns) == _SUMMARY_COLUMNS
+    Mirrors ``_preserve_nba_correlate_outputs`` above: ``sportstradamus.training``'s package
+    ``__init__`` re-exports the ``correlate`` *function*, shadowing the submodule, so resolve the
+    real module through import machinery and patch its ``pkg_resources`` object directly.
+    """
+    correlate_module = importlib.import_module("sportstradamus.training.correlate")
+    real_files = correlate_module.pkg_resources.files
+
+    def _fake_files(pkg):
+        return tmp_path if pkg is data else real_files(pkg)
+
+    monkeypatch.setattr(correlate_module.pkg_resources, "files", _fake_files)
+    return tmp_path
+
+
+def _summary_from_cached_games(data_dir: Path, matrix: pd.DataFrame) -> pd.DataFrame:
+    """The summary ``correlate`` writes with ``matrix`` as its cached team-game records.
+
+    The stub's gamelog is empty, so the cache holds every game the run correlates.
+    """
+    cache = data_dir / "training_data" / "NBA_corr.parquet"
+    cache.parent.mkdir(parents=True)
+    matrix.assign(DATE=pd.Timestamp.today().normalize()).to_parquet(cache)
+    correlate("NBA", _StubStats())
+    return pd.read_parquet(data_dir / "leagues" / "nba" / "corr_market_summary.parquet")
+
+
+def test_league_summary_pools_slot_pairs_weighted_by_shared_games(
+    _isolated_correlate_data_dir,
+) -> None:
+    summary = _summary_from_cached_games(_isolated_correlate_data_dir, _league_matrix())
+
+    assert list(summary.columns) == _SUMMARY_COLUMNS
+    assert set(summary["scope"]) == {"same_team", "opposing", "same_player"}
+    out = summary.loc[summary["scope"] != "same_player"]
     assert (out["n_teams_distinct"] == 2).all()
     keyed = out.set_index(["scope", "market_a", "market_b"])
     # A teammate pair pools over the slots that carry the two markets, each slot pair
@@ -284,9 +316,20 @@ def test_league_pair_summary_pools_slot_pairs_weighted_by_shared_games() -> None
     }
 
 
-def test_correlate_teams_captures_same_slot_pairs_unshrunk_with_overlap() -> None:
-    """Capture is pre-shrink, pre-floor: equal slot prefix, different market,
-    own side only — no cross-slot (B1 x B2), no _OPP_, no self-pairs."""
+def _same_player(summary: pd.DataFrame) -> pd.DataFrame:
+    return summary.loc[summary["scope"] == "same_player"].set_index(["market_a", "market_b"])
+
+
+def _remapped(spearman: float) -> float:
+    """A Spearman rank correlation on the Pearson scale the summary pools."""
+    return 2 * np.sin(np.pi * spearman / 6)
+
+
+def test_same_player_pairs_are_one_slots_own_markets_shrunk_once(
+    _isolated_correlate_data_dir,
+) -> None:
+    """Equal slot prefix, different market, own side only: no cross-slot (B1 x B2), no
+    ``_OPP_``, no self-pairs. A team's pair is neither shrunk nor floored before the pool."""
     matrix = pd.DataFrame(
         {
             "TEAM": ["ATL"] * 4,
@@ -297,68 +340,49 @@ def test_correlate_teams_captures_same_slot_pairs_unshrunk_with_overlap() -> Non
             "_OPP_B1.walks": [1.5, 2.5, 3.5, 4.5],
         }
     )
-    pairs, _ = _correlate_teams(matrix)
 
-    keyed = pairs.set_index(["market_a", "market_b"])
+    keyed = _same_player(_summary_from_cached_games(_isolated_correlate_data_dir, matrix))
+
     assert set(keyed.index) == {("hits", "walks"), ("walks", "hits")}
-    # Ranks 1,2,3,4 vs 2,1,3,4 -> Spearman 0.8; the captured rho is the plain
-    # 2*sin(pi*rho_s/6) remap with no min(1, n/30) shrink factor applied.
-    assert keyed.loc[("hits", "walks"), "rho"] == pytest.approx(2 * np.sin(np.pi * 0.8 / 6))
-    assert keyed.loc[("hits", "walks"), "n"] == 4
-    assert (pairs["team"] == "ATL").all()
+    # Ranks 1,2,3,4 vs 2,1,3,4 -> Spearman 0.8, on four shared games of the thirty a pooled
+    # value needs to count in full. The opponent's own pair, at Spearman 1, is not pooled in.
+    assert keyed.loc[("hits", "walks"), "rho_mean"] == pytest.approx(_remapped(0.8) * 4 / 30)
+    assert keyed.loc[("hits", "walks"), "n_teams"] == 1
+    assert keyed.loc[("hits", "walks"), "n_teams_distinct"] == 1
 
 
-@pytest.fixture
-def _isolated_correlate_data_dir(monkeypatch, tmp_path):
-    """Redirect ``correlate``'s ``pkg_resources.files(data)`` root to ``tmp_path``.
+def _same_player_matrix() -> pd.DataFrame:
+    """One batting slot on two teams: ATL's twenty games and BOS's forty.
 
-    Mirrors ``tests/golden/test_correlate.py``'s ``_preserve_nba_correlate_outputs``:
-    ``sportstradamus.training``'s package ``__init__`` re-exports the ``correlate``
-    *function*, shadowing the submodule, so resolve the real module through
-    import machinery and patch its ``pkg_resources`` object directly.
+    Each column repeats four values, so a pair's Spearman is that of its four-value patterns:
+    singles against walks 0.8 on ATL and 0.6 on BOS, runs against walks exactly 0 on both.
     """
-    correlate_module = importlib.import_module("sportstradamus.training.correlate")
-    real_files = correlate_module.pkg_resources.files
-
-    def _fake_files(pkg):
-        return tmp_path if pkg is data else real_files(pkg)
-
-    monkeypatch.setattr(correlate_module.pkg_resources, "files", _fake_files)
-    return tmp_path
-
-
-def _same_player_pairs() -> pd.DataFrame:
-    """Captured-shape (team, market_a, market_b, rho, n) rows for the pool pins."""
-    return pd.DataFrame(
-        [
-            {"team": "ATL", "market_a": "singles", "market_b": "walks", "rho": 0.3, "n": 20},
-            {"team": "BOS", "market_a": "singles", "market_b": "walks", "rho": 0.5, "n": 40},
-            {"team": "BOS", "market_a": "runs", "market_b": "walks", "rho": 0.02, "n": 50},
-        ]
+    atl = pd.DataFrame(
+        {
+            "TEAM": "ATL",
+            "B1.walks": [1.0, 2.0, 3.0, 4.0],
+            "B1.singles": [2.0, 1.0, 3.0, 4.0],
+            "B1.runs": [2.0, 4.0, 1.0, 3.0],
+        }
     )
+    bos = atl.assign(TEAM="BOS", **{"B1.singles": [2.0, 1.0, 4.0, 3.0]})
+    return pd.concat([atl] * 5 + [bos] * 10, ignore_index=True)
 
 
-def test_write_corr_outputs_same_player_scope_pools_fisher_z(
-    _isolated_correlate_data_dir,
-) -> None:
-    _write_corr_outputs("MLB", _same_player_pairs(), _league_matrix())
+def test_same_player_scope_pools_fisher_z(_isolated_correlate_data_dir) -> None:
+    summary = _summary_from_cached_games(_isolated_correlate_data_dir, _same_player_matrix())
 
-    league_dir = _isolated_correlate_data_dir / "leagues" / "mlb"
-    summary = pd.read_parquet(league_dir / "corr_market_summary.parquet")
-    assert list(summary.columns) == _SUMMARY_COLUMNS
-    assert set(summary["scope"]) == {"same_team", "opposing", "same_player"}
-
-    sp = summary.loc[summary["scope"] == "same_player"].set_index(["market_a", "market_b"])
+    sp = _same_player(summary)
     # n-weighted Fisher-z pool of the unshrunk pair correlations; the pooled
     # n = 60 >= 30, so the single credibility shrink is 1.
-    expected = np.tanh((20 * np.arctanh(0.3) + 40 * np.arctanh(0.5)) / 60)
+    expected = np.tanh((20 * np.arctanh(_remapped(0.8)) + 40 * np.arctanh(_remapped(0.6))) / 60)
     assert sp.loc[("singles", "walks"), "rho_mean"] == pytest.approx(expected)
     assert sp.loc[("singles", "walks"), "n_teams"] == 2
     assert sp.loc[("singles", "walks"), "n_teams_distinct"] == 2
-    # Unshrunk pooled |rho| = 0.02 <= CORR_MAGNITUDE_FLOOR — the pooled floor
+    # Unshrunk pooled |rho| = 0 <= CORR_MAGNITUDE_FLOOR: the pooled floor
     # still drops genuinely weak market pairs.
     assert ("runs", "walks") not in sp.index
-    assert len(sp) == 1
+    assert ("walks", "runs") not in sp.index
 
 
 def test_load_corr_market_summary_absent_league_returns_empty_shaped_frame() -> None:
