@@ -110,7 +110,10 @@ render_receipts_hero(realized.cohort_summary(recommended), realized.cohort_summa
 wm = realized.worst_month(recommended)
 daily_profit = recommended.groupby("_date").agg(Profit=("Unit", "sum")).reset_index()
 daily_profit["Cumulative Profit"] = daily_profit["Profit"].cumsum()
-st.plotly_chart(cumulative_profit_chart(daily_profit, wm), width="stretch")
+if daily_profit.empty:
+    empty_mark("No recommended legs settled in this window")
+else:
+    st.plotly_chart(cumulative_profit_chart(daily_profit, wm), width="stretch")
 
 st.download_button(
     ":material/download:",

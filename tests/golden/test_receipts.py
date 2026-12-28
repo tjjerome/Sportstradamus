@@ -308,6 +308,14 @@ def test_sport_filter_narrows_the_by_side_panel(monkeypatch, tmp_path):
     assert set(_by_side_grid_rows(at)["League"]) == {"NBA"}
 
 
+def test_a_page_with_no_recommended_leg_says_so_where_the_units_chart_goes(monkeypatch, tmp_path):
+    """Neither E nor F is recommended, so there is no running total to draw."""
+    at = _receipts_page(monkeypatch, tmp_path, HISTORY[HISTORY["Player"].isin(["E", "F"])])
+    marks = [m.body for m in at.markdown if "empty-mark" in m.body]
+    said = [mark for mark in marks if "No recommended legs settled in this window" in mark]
+    assert len(said) == 2  # the running-units chart and the by-side panel
+
+
 def test_the_calibration_chart_shows_every_bin(monkeypatch, tmp_path):
     """The axis started at 40%, so a bin that hit less often than that was drawn off the chart."""
     at = _receipts_page(monkeypatch, tmp_path)
