@@ -337,6 +337,9 @@ class Stats:
         "comps",
     )
 
+    # Each league's __init__ names its gamelog's columns here: player, date, team and the rest.
+    log_strings: dict[str, str]
+
     def __init__(self):
         self.gamelog = pd.DataFrame()
         self.teamlog = pd.DataFrame()

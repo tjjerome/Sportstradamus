@@ -42,7 +42,7 @@ def _persist_player_metadata(X_test: pd.DataFrame, splits: dict) -> None:
     X_test["Date"] = splits["dates_test"]
 
 
-def _deterministic_dump_suffix(dist: str, zinb_mode: str) -> str:
+def _deterministic_dump_suffix(dist: str, zinb_mode: str | None) -> str:
     """Deterministic dump subdir suffix, keyed on the *trained* architecture.
 
     The hurdle two-stage model engages only when ``dist == "ZINB" and zinb_mode == "hurdle"``
