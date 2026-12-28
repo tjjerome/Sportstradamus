@@ -45,6 +45,12 @@ promotions on `devel` are one-line `stat_meta.json` edits (`shipped: "withheld"`
 `"devel"`); `sportstradamus ship config --branch devel` only validates and summarizes. A new
 step joins the job of its cadence as a stage (`helpers/stages.py`), never a new cron line.
 
+The pull moves code only; nothing is installed. A commit that changes `poetry.lock` needs
+`poetry install --only main` run on the box by hand when the new code imports a module, or
+needs a version, the box does not hold: compare `poetry show` there with the lock. The
+import guard (`tests/golden/test_declared_dependencies.py`) keeps every module the package
+imports declared in the main group, so that install is always enough.
+
 ## Recommended Cron
 
 Four jobs, one per cadence and each with a time limit, plus `vigil`, which watches for
