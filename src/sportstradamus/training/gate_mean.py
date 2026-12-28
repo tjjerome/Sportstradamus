@@ -169,8 +169,9 @@ def _gate6_legs(
     league: str,
     prior_g6_fired: bool | None = None,
 ) -> dict[str, float | None]:
-    """Gate 6 (anti-shrinkage): three one-sided legs on the stable top/bottom-MeanYr segments, each
-    reading the served ``pred_col`` (so all are normalization- and family-agnostic):
+    """Gate 6 (anti-shrinkage): three one-sided legs on the stable top/bottom-MeanYr segments.
+
+    Each leg reads the served ``pred_col`` (so all are normalization- and family-agnostic):
 
     * **recent-form** (star vs ``Mean10``): the original leg, gated by the corr anchor with
       hysteresis — catches the ``ratio_meanyr`` holdout-corruption class CITL is blind to.
