@@ -22,7 +22,8 @@ Public surface:
 Input DataFrame contract (from
 :func:`sportstradamus.dashboard.data.get_filtered_history`):
 the exploded per-offer frame, indexed by row, with columns
-``Player, Market, Platform, Boost, Win Prob, Market EV, Hit`` plus the
+``Player, Market, Platform, Boost, Win Prob, Market EV, Hit`` (and ``Game Market`` where the
+frame holds game lines) plus the
 ``ranking`` column (``Kelly`` / ``Win Prob`` / ``Model EV``) and the caller's
 ``prob_col`` (defaults to ``Win Prob`` in the dashboard). A ``_date``
 column is materialized inside the simulator from ``Date`` if absent.
@@ -67,13 +68,16 @@ def compute_payout(row: pd.Series) -> float:
     platform's real payout (:func:`sportstradamus.helpers.platform_payout`): Underdog's
     raw ``Boost`` scales its per-pick baseline, so an unboosted pick nets under 1; Sleeper's
     ``Boost`` is the posted decimal payout, so its net is ``boost - 1``. Only
-    ``"Underdog"`` scales, so any other or missing platform nets as posted too. A
+    ``"Underdog"`` scales, so any other or missing platform nets as posted too. A game line
+    (``Game Market`` set) posts its full payout on either app and nets ``boost - 1``. A
     non-finite boost is unpriceable; return 0.0 (no edge) so the eligibility filter and
     the Kelly guard drop it.
     """
     boost = float(row.get("Boost", 1))
     if not np.isfinite(boost):
         return 0.0
+    if pd.notna(row.get("Game Market")):
+        return boost - 1.0
     return platform_payout(boost, row.get("Platform", "")) - 1.0
 
 

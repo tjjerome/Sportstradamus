@@ -419,6 +419,12 @@ def test_payout_underdog_scales_raw_boost_by_baseline():
     )
 
 
+def test_payout_takes_a_game_line_at_its_posted_price():
+    # A game line's Boost is the full posted payout on either app, no pick'em baseline in it.
+    line = {"Platform": "Underdog", "Boost": 2.06, "Game Market": "moneyline"}
+    assert compute_payout(pd.Series(line)) == pytest.approx(1.06)
+
+
 def test_kelly_sizing_caps_at_five_percent():
     # Sleeper with Boost=2 → payout=2, b=1; p=0.99 → kelly_f = (1*0.99 - 0.01)/1
     # = 0.98 raw, capped at 0.05. Lost bet → bankroll = 1000 - 50 = 950.
