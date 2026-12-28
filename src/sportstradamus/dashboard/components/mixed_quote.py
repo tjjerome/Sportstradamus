@@ -139,6 +139,7 @@ def render_mixed_quote(legs: Sequence[Mapping], platform: str, *, key: str) -> N
                 st.error(str(exc))
                 return
             st.session_state[MIXED_QUOTE_KEY] = signature, quote
+            st.rerun()
 
 
 def active_payout_tiers(legs: Sequence[Mapping], platform: str) -> tuple[float, ...] | None:

@@ -994,10 +994,8 @@ def test_no_clock_requires_a_fresh_board_and_never_overrides_a_known_start(monke
     assert not any(b.label == "Use payout" for b in at.button)
 
 
-@pytest.mark.slow
-def test_a_typed_combo_quote_prices_the_slip_and_a_malformed_one_says_what_to_fix(
-    monkeypatch, tmp_path
-):
+def _combo_slip(monkeypatch, tmp_path) -> list[dict]:
+    """A game total beside a player of each team, every one still on the board."""
     line = _sm_leg("NYK", "match points", "NYK") | {
         "line": 221.5,
         "level": "game",
@@ -1014,6 +1012,14 @@ def test_a_typed_combo_quote_prices_the_slip_and_a_malformed_one_says_what_to_fi
     board = board.rename(columns={"Game_Option_Id": "Game Option ID", "Level": "Market Level"})
     board.assign(Commence="2099-07-16 20:00:00+00:00").to_parquet(offers)
     monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", offers)
+    return legs
+
+
+@pytest.mark.slow
+def test_a_typed_combo_quote_prices_the_slip_and_a_malformed_one_says_what_to_fix(
+    monkeypatch, tmp_path
+):
+    legs = _combo_slip(monkeypatch, tmp_path)
     at = AppTest.from_string(_sm_SCRIPT, default_timeout=15)
     at.session_state["slip_legs"] = legs
     at.session_state["slip_platform"] = "Underdog"
@@ -1063,3 +1069,23 @@ def test_a_typed_combo_quote_prices_the_slip_and_a_malformed_one_says_what_to_fi
     # one player.
     ev = 0.55**3 * 6.5 + 0.55 * 2 * 0.55 * 0.45 * 1.25
     assert f"Quoted payout 6.50x · EV {ev:.2f}" in [c.value for c in at.caption]
+
+
+def test_a_combo_quote_entered_in_the_docks_sheet_prices_the_bar_above_it(monkeypatch, tmp_path):
+    """The bar is drawn before the sheet's form is read, so the quote has to redraw it."""
+    at = _dock_test(_combo_slip(monkeypatch, tmp_path), open_sheet=True)
+
+    def bar() -> str:
+        return next(
+            m.value for m in at.markdown if "slip-dock-line" in m.value and "legs" in m.value
+        )
+
+    # Every leg is fitted at 0.55 and no pair is on record.
+    quoted = f"3 legs · EV {0.55**3 * 13:.2f} · "
+    assert quoted not in bar()
+    at.text_input[0].set_value("13")
+    at.checkbox[0].set_value(True)
+    next(b for b in at.button if b.label == "Use quote").click().run()
+    assert not at.exception
+    assert quoted in bar()
+    assert at.button(key="slip_dock_lock")
