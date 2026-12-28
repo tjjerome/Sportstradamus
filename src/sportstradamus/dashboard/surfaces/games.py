@@ -57,7 +57,7 @@ from sportstradamus.dashboard.narrative import (
     game_mask,
     home_away,
 )
-from sportstradamus.dashboard.theme import GOLD, GRAY, SEQUENTIAL_COLORS, team_name
+from sportstradamus.dashboard.theme import BORDER, GOLD, GRAY, SEQUENTIAL_COLORS, team_name
 from sportstradamus.leg_schema import GameKey, game_key
 
 # Hero shape glyph — matches the mockup's 74px .glyphwrap.
@@ -164,7 +164,7 @@ def _render_hero(
         )
     )
     st.markdown(
-        f'<div style="overflow:hidden;border:1px solid #2A2E37;border-radius:4px;'
+        f'<div style="overflow:hidden;border:1px solid {BORDER};border-radius:4px;'
         f'padding:16px 18px;background:{_HERO_BG}">'
         '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">'
         '<div style="min-width:0">'

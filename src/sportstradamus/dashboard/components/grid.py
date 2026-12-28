@@ -82,7 +82,7 @@ _BOARD_WIDTHS = {
 
 # Light text (textColor token) reads on every painted bucket because only the saturated
 # ramp ends are painted — the near-neutral band stays unpainted.
-_HEAT_TEXT = "#E6E9EF"
+_HEAT_TEXT = theme.TEXT
 # Saturated diverging buckets from theme.DIVERGING_COLORS: strong/mild red below the
 # centre (negative edge), mild/strong blue above it. The deepest ramp ends ([0]/[9]) and
 # the neutral middle stay unpainted so only genuine outliers carry a tint.

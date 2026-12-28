@@ -35,14 +35,14 @@ from sportstradamus.dashboard.components.slip_state import (
 )
 from sportstradamus.dashboard.data import load_pair_modifiers, load_pair_rho
 from sportstradamus.dashboard.slip_engine import SlipScore, score_slip
+from sportstradamus.dashboard.theme import TEXT
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction.stories.legs import validate_parlay_legs
 
 _OPEN = "slip_dock_open"
 
-# Fixed-bottom chrome for the .st-key-slip_dock container. Token literals restated
-# because an injected <style> can't read config.toml (same convention as the
-# constellation component's index.html): surface #1A1D24, text #E6E9EF, gold #C9A227.
+# Fixed-bottom chrome for the .st-key-slip_dock container, on the surface token #1A1D24 under
+# a hairline of the gold one.
 # The main-container bottom padding keeps the last page row tappable above the bar.
 _DOCK_CSS = """
 <style>
@@ -57,11 +57,11 @@ _DOCK_CSS = """
 .st-key-slip_dock [data-testid="stHorizontalBlock"]{flex-wrap:nowrap;align-items:center}
 .st-key-slip_dock [data-testid="stColumn"]{flex:0 0 auto;width:auto !important;min-width:0}
 .st-key-slip_dock [data-testid="stColumn"]:first-child{flex:1 1 auto}
-.slip-dock-line{font-family:'IBM Plex Mono',monospace;font-size:13px;color:#E6E9EF;margin:2px 0;
+.slip-dock-line{font-family:'IBM Plex Mono',monospace;font-size:13px;color:__TEXT__;margin:2px 0;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-testid="stMainBlockContainer"]{padding-bottom:120px}
 </style>
-"""
+""".replace("__TEXT__", TEXT)
 
 
 def render_slip_dock() -> None:
