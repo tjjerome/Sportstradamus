@@ -180,6 +180,13 @@ _PFR_WEEKLY_COLUMNS: list[str] = [
 # nflverse's FTN charting starts with 2022; import_ftn_data raises on any earlier season.
 _FTN_FIRST_SEASON: int = 2022
 
+# Play-by-play 0/1 columns the per-game aggregates use as boolean masks.
+_PBP_FLAG_COLUMNS = ["pass", "rush", "qb_hit", "sack", "qb_dropback", "pass_attempt"]
+# Play-by-play columns holding a team code, respelled to the gamelog's codes.
+_PBP_TEAM_COLUMNS = ["home_team", "away_team", "posteam"]
+# A play snapped this many yards or fewer from the goal line is a red-zone play.
+_REDZONE_YARDLINE: int = 20
+
 # Team-week columns fed only by FTN charting (read_thrown, n_blitzers) and only by weekly
 # PFR (times_pressured). A charted game always has first-read passes and blitzes, and a
 # PFR-covered one pressures, so all zero means the team-week was parsed before its game
@@ -484,8 +491,9 @@ class StatsNFL(Stats):
             ].to_dict(orient="index")
             self.upcoming_games = (
                 upcoming_games.groupby("Team")
-                .apply(lambda x: x.head(1))
-                .droplevel(1)[fields]
+                .head(1)
+                .set_index("Team")
+                .sort_index()[fields]
                 .to_dict(orient="index")
             )
 
@@ -755,10 +763,7 @@ class StatsNFL(Stats):
                     "team": row["team"],
                     "gameday": self.gamelog.at[i, "gameday"],
                 }
-                team_pbp = self.parse_pbp(row["week"], row["team"], row["season"])
-
-                if type(team_pbp) is not int:
-                    teamData.update(team_pbp)
+                teamData.update(self.parse_pbp(row["week"], row["team"], row["season"]))
                 team_rows[team_week] = teamData
         return list(team_rows.values())
 
@@ -802,9 +807,8 @@ class StatsNFL(Stats):
             playerData = self.parse_pbp(
                 row["week"], row["team"], row["season"], row["player display name"]
             )
-            if type(playerData) is not int:
-                for k, v in playerData.items():
-                    self.gamelog.at[i, k.replace("_", " ")] = np.nan_to_num(v)
+            for k, v in playerData.items():
+                self.gamelog.at[i, k.replace("_", " ")] = np.nan_to_num(v)
 
     def _finalize_logs(self, teamDataList):
         self.teamlog = pd.concat(
@@ -842,7 +846,7 @@ class StatsNFL(Stats):
             (self.pbp.week == week) & ((self.pbp.home_team == team) | (self.pbp.away_team == team))
         ]
         if pbp.empty:
-            return 0
+            return {}
         pbp_off = pbp.loc[pbp.posteam == team]
         pbp_def = pbp.loc[pbp.posteam != team]
         home = pbp.iloc[0].home_team == team
@@ -888,22 +892,9 @@ class StatsNFL(Stats):
                 self.pbp["read_thrown"] = 0
                 self.pbp["n_blitzers"] = 0
 
-            self.pbp["pass"] = self.pbp["pass"].astype(bool)
-            self.pbp["rush"] = self.pbp["rush"].astype(bool)
-            self.pbp["qb_hit"] = self.pbp["qb_hit"].astype(bool)
-            self.pbp["sack"] = self.pbp["sack"].astype(bool)
-            self.pbp["qb_dropback"] = self.pbp["qb_dropback"].astype(bool)
-            self.pbp["pass_attempt"] = self.pbp["pass_attempt"].astype(bool)
-            self.pbp["redzone"] = (self.pbp["yardline_100"] <= 20).astype(bool)
-            self.pbp.loc[self.pbp["home_team"] == "LA", "home_team"] = "LAR"
-            self.pbp.loc[self.pbp["away_team"] == "LA", "away_team"] = "LAR"
-            self.pbp.loc[self.pbp["posteam"] == "LA", "posteam"] = "LAR"
-            self.pbp.loc[self.pbp["home_team"] == "WSH", "home_team"] = "WAS"
-            self.pbp.loc[self.pbp["away_team"] == "WSH", "away_team"] = "WAS"
-            self.pbp.loc[self.pbp["posteam"] == "WSH", "posteam"] = "WAS"
-            self.pbp.loc[self.pbp["home_team"] == "OAK", "home_team"] = "LV"
-            self.pbp.loc[self.pbp["away_team"] == "OAK", "away_team"] = "LV"
-            self.pbp.loc[self.pbp["posteam"] == "OAK", "posteam"] = "LV"
+            self.pbp[_PBP_FLAG_COLUMNS] = self.pbp[_PBP_FLAG_COLUMNS].astype(bool)
+            self.pbp["redzone"] = (self.pbp["yardline_100"] <= _REDZONE_YARDLINE).astype(bool)
+            self.pbp[_PBP_TEAM_COLUMNS] = self.pbp[_PBP_TEAM_COLUMNS].replace(BOARD_TEAMS["NFL"])
             self.ngs = nfl.import_ngs_data("passing", [self.season_start.year])
             self.ngs = self.ngs.merge(
                 nfl.import_ngs_data("receiving", [self.season_start.year]), how="outer"

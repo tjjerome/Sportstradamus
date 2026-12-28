@@ -434,7 +434,7 @@ def test_new_rows_wait_out_a_run_without_the_schedule_then_take_their_own_gameda
     stats.season_start = THURSDAY
     monkeypatch.setattr(stats, "_load_player_ids", lambda: None)
     # The week's play-by-play is not out yet.
-    monkeypatch.setattr(stats, "parse_pbp", lambda *args: 0)
+    monkeypatch.setattr(stats, "parse_pbp", lambda *args: {})
     stats._update()
     # The stored Thursday team rows read zero, so the reopen asks FTN and PFR: neither
     # holds a game yet.
