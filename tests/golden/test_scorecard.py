@@ -14,9 +14,9 @@ import pytest
 from click.testing import CliRunner
 
 from sportstradamus.helpers.bootstrap import (
-    _GATE1_SEED,
-    _bootstrap_mean_ci,
-    _bootstrap_mean_ci_clustered,
+    GATE_SEED,
+    bootstrap_mean_ci,
+    bootstrap_mean_ci_clustered,
 )
 from sportstradamus.helpers.distributions import _dp_cdf_pmf, _dp_ppf
 from sportstradamus.training import posthoc, scorecard_live
@@ -1295,8 +1295,8 @@ def test_gate1_ship_bound_resamples_game_dates():
         }
     )
     y = over.astype(float)
-    _, _, iid_hi = _bootstrap_mean_ci(
-        (0.55 - y) ** 2 - (0.45 - y) ** 2, np.random.default_rng(_GATE1_SEED)
+    _, _, iid_hi = bootstrap_mean_ci(
+        (0.55 - y) ** 2 - (0.45 - y) ** 2, np.random.default_rng(GATE_SEED)
     )
     assert iid_hi < _GATE1_NONINF_MARGIN
 
@@ -1304,8 +1304,8 @@ def test_gate1_ship_bound_resamples_game_dates():
     assert row["g1_brier_diff_ci_hi"] > _GATE1_NONINF_MARGIN
     assert not row["g1_pass"]
     assert row["g1_brier_diff_ci_hi_standalone"] == row["g1_brier_diff_ci_hi"]
-    _, oracle_iid_lo, oracle_iid_hi = _bootstrap_mean_ci(
-        -((0.45 - y) ** 2), np.random.default_rng(_GATE1_SEED)
+    _, oracle_iid_lo, oracle_iid_hi = bootstrap_mean_ci(
+        -((0.45 - y) ** 2), np.random.default_rng(GATE_SEED)
     )
     oracle_width = row["g1_brier_diff_ci_hi_oracle"] - row["g1_brier_diff_ci_lo_oracle"]
     assert oracle_width > 2 * (oracle_iid_hi - oracle_iid_lo)
@@ -1325,7 +1325,7 @@ def test_gate1_ship_bound_never_narrower_than_rows():
     p_model = 1 - np.sqrt(0.25 + np.tile(per_date, 3))
     dates = np.repeat(["2026-09-13", "2026-09-20", "2026-09-27"], len(per_date))
     d = (p_model - y) ** 2 - (p_book - y) ** 2
-    _, _, date_hi = _bootstrap_mean_ci_clustered(d, dates, np.random.default_rng(_GATE1_SEED))
+    _, _, date_hi = bootstrap_mean_ci_clustered(d, dates, np.random.default_rng(GATE_SEED))
     assert date_hi < _GATE1_NONINF_MARGIN
 
     mean, _lo, hi = _gate1_brier_ci(p_model, p_book, y, dates)

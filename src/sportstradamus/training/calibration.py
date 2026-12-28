@@ -556,7 +556,7 @@ def _one_se_weight(losses: np.ndarray, clusters) -> float:
     ``losses`` is the n×G per-observation loss matrix over ``_ONE_SE_GRID``. For each grid
     weight below the argmin, the SE is the player-clustered paired bootstrap of the per-row
     loss difference against the argmin column — whole clusters resampled with replacement,
-    ``helpers.bootstrap._bootstrap_mean_ci_clustered``'s idiom. The rule only restricts: with no
+    ``helpers.bootstrap.bootstrap_mean_ci_clustered``'s idiom. The rule only restricts: with no
     usable clusters (``None`` or fewer than ``_ONE_SE_MIN_CLUSTERS`` distinct), a non-finite
     SE, or no smaller weight inside the band, it returns the plain argmin.
     """

@@ -11,9 +11,9 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.helpers.bootstrap import (
-    _GATE1_SEED,
-    _bootstrap_mean_ci,
-    _bootstrap_mean_ci_clustered,
+    GATE_SEED,
+    bootstrap_mean_ci,
+    bootstrap_mean_ci_clustered,
 )
 from sportstradamus.helpers.training_quotes import AUTHENTIC, AUTHENTICITY_VALUES
 from sportstradamus.training.calibration import _ONE_SE_MIN_CLUSTERS
@@ -32,7 +32,7 @@ _ECE_BINS: int = 10
 # Fix: bootstrap-estimate the null bias by drawing y ~ Bernoulli(p_model)
 # and subtracting the mean of those null ECEs from the raw ECE.
 _GATE5_DEBIAS_RESAMPLES: int = 200
-# Distinct from _GATE1_SEED so the null draws don't correlate with the
+# Distinct from GATE_SEED so the null draws don't correlate with the
 # Gate-1 paired-Brier bootstrap on the same probabilities.
 _GATE5_DEBIAS_SEED: int = 9173
 
@@ -185,8 +185,8 @@ def _gate1_brier_ci(
     with the larger upper bound decides. Returns ``(mean, ci_lo, ci_hi)``.
     """
     d = (p_model - y) ** 2 - (p_book - y) ** 2
-    by_rows = _bootstrap_mean_ci(d, np.random.default_rng(_GATE1_SEED))
-    by_dates = _bootstrap_mean_ci_clustered(d, dates, np.random.default_rng(_GATE1_SEED))
+    by_rows = bootstrap_mean_ci(d, np.random.default_rng(GATE_SEED))
+    by_dates = bootstrap_mean_ci_clustered(d, dates, np.random.default_rng(GATE_SEED))
     return max(by_rows, by_dates, key=lambda ci: ci[2])
 
 
@@ -195,7 +195,7 @@ def _gate1_brier_ci_clustered(
 ) -> tuple[float, float, float]:
     """Gate 1 paired Brier CI under a player-clustered bootstrap (reported, never decisive)."""
     d = (p_model - y) ** 2 - (p_book - y) ** 2
-    return _bootstrap_mean_ci_clustered(d, cluster_ids, np.random.default_rng(_GATE1_SEED))
+    return bootstrap_mean_ci_clustered(d, cluster_ids, np.random.default_rng(GATE_SEED))
 
 
 def _gate5_ece_equal_mass(p_model: np.ndarray, y: np.ndarray, n_bins: int = _ECE_BINS) -> float:

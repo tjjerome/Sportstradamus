@@ -28,7 +28,7 @@ import pandas as pd
 from scipy.special import expit, logit
 
 from sportstradamus.helpers import key_rng
-from sportstradamus.helpers.bootstrap import _CI_HIGH_PCT, _CI_LOW_PCT, _bootstrap_mean_ci_clustered
+from sportstradamus.helpers.bootstrap import CI_HIGH_PCT, CI_LOW_PCT, bootstrap_mean_ci_clustered
 from sportstradamus.helpers.training_quotes import AUTHENTIC, DFS_PLATFORM_BOOKS
 
 # Spec section 6: at least 2,000 multinomial day resamples behind every CI.
@@ -188,14 +188,14 @@ def _estimates(rows: pd.DataFrame, reference: str, rng: np.random.Generator) -> 
     logistic_draws = _day_resamples(design, y - p_full, p_full * (1 - p_full), logistic, days, rng)
     p_market = expit(design[:, :-1] @ _logit_fit(design[:, :-1], y))
     gain = np.log(np.where(y == 1, p_full / p_market, (1 - p_full) / (1 - p_market)))
-    ll_gain, ll_lo, ll_hi = _bootstrap_mean_ci_clustered(gain, days, rng, DAY_RESAMPLES)
+    ll_gain, ll_lo, ll_hi = bootstrap_mean_ci_clustered(gain, days, rng, DAY_RESAMPLES)
     one_cell = rows["cell"].nunique() == 1  # a pooled fit has one market slope per cell
     estimates = {"ll_gain": ll_gain, "ll_gain_lo": ll_lo, "ll_gain_hi": ll_hi}
     for name, beta, draws in (
         ("lin", linear, linear_draws),
         ("logit", logistic, logistic_draws),
     ):
-        lo, hi = np.percentile(draws[:, -1], [_CI_LOW_PCT, _CI_HIGH_PCT])
+        lo, hi = np.percentile(draws[:, -1], [CI_LOW_PCT, CI_HIGH_PCT])
         estimates |= {
             f"{name}_b_model": beta[-1],
             f"{name}_b_model_lo": lo,

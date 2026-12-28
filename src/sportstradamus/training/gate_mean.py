@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from sportstradamus.helpers.bootstrap import _GATE1_SEED, _bootstrap_ratio_ci_clustered
+from sportstradamus.helpers.bootstrap import GATE_SEED, bootstrap_ratio_ci_clustered
 from sportstradamus.training.predictive import _infer_dist_from_columns
 from sportstradamus.training.testset import ACTUAL_COL, DECILE_COL, N_DECILES
 
@@ -192,7 +192,7 @@ def _gate6_legs(
     result = work[ACTUAL_COL].to_numpy()
     pred = _zero_inflated_mean(work, work[pred_col].to_numpy(dtype=float))
     players = work["Player"].to_numpy()
-    rng = np.random.default_rng(_GATE1_SEED)
+    rng = np.random.default_rng(GATE_SEED)
     out = dict(_GATE6_BLANK_LEGS)
 
     corr = _corr(mean10, result)
@@ -201,12 +201,12 @@ def _gate6_legs(
     stable = np.abs(mean10 / meanyr - 1.0) <= _GATE6_STABLE_BAND
     star = stable & (meanyr >= np.quantile(meanyr, 1.0 - BOTTOM_QUARTILE_FRAC))
     if int(star.sum()) >= _GATE6_MIN_STAR_ROWS:
-        citl, _, citl_hi = _bootstrap_ratio_ci_clustered(
+        citl, _, citl_hi = bootstrap_ratio_ci_clustered(
             pred[star], result[star], players[star], rng
         )
         out["g6_citl_ratio"], out["g6_citl_ci_hi"] = citl, citl_hi
         if _gate6_anchored(corr, prior_g6_fired):
-            ratio, _, ratio_hi = _bootstrap_ratio_ci_clustered(
+            ratio, _, ratio_hi = bootstrap_ratio_ci_clustered(
                 pred[star], mean10[star], players[star], rng
             )
             out["g6_star_ratio"], out["g6_star_ci_hi"] = ratio, ratio_hi
@@ -220,7 +220,7 @@ def _gate6_legs(
             int(bench.sum()) >= _GATE6_MIN_STAR_ROWS
             and result[bench].mean() >= _GATE6_OVER_MIN_MEAN
         ):
-            over, over_lo, _ = _bootstrap_ratio_ci_clustered(
+            over, over_lo, _ = bootstrap_ratio_ci_clustered(
                 pred[bench], result[bench], players[bench], rng
             )
             out["g6_over_ratio"], out["g6_over_ci_lo"] = over, over_lo

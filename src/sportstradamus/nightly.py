@@ -56,7 +56,7 @@ from sportstradamus.blend.game_validation import (
 )
 from sportstradamus.consensus import book_consensus
 from sportstradamus.helpers import Archive, get_logger, model_changes
-from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
+from sportstradamus.helpers.bootstrap import bootstrap_mean_ci_clustered
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
 from sportstradamus.helpers.io import (
     BOOK_CONSENSUS_PATH,
@@ -448,7 +448,7 @@ def recommended_gap_by_cell(
     recent = recent[recent["Recommended"]]
     rows = []
     for (league, market), cell in recent.groupby(["League", "Market"]):
-        gap, lo, hi = _bootstrap_mean_ci_clustered(
+        gap, lo, hi = bootstrap_mean_ci_clustered(
             (cell["Win Prob"] - cell["Hit"]).to_numpy(), cell["Date"].to_numpy(), rng
         )
         rows.append((league, market, now_ts, window_days, len(cell), gap, lo, hi))

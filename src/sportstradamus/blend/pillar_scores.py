@@ -23,7 +23,7 @@ import pandas as pd
 
 from sportstradamus.blend import live_fit
 from sportstradamus.helpers import archive_market
-from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
+from sportstradamus.helpers.bootstrap import bootstrap_mean_ci_clustered
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 
 # Each pillar by its columns: the chance of the side ``Bet`` names, and the mean of the stat.
@@ -163,7 +163,7 @@ def scores(settled: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
             ]
         )
         for (league, market), part in pooled.groupby(["league", "market"]):
-            estimate, lo, hi = _bootstrap_mean_ci_clustered(
+            estimate, lo, hi = bootstrap_mean_ci_clustered(
                 part["estimate"].to_numpy(), part["date"].to_numpy(), rng, n_boot=N_RESAMPLES
             )
             cells.append(

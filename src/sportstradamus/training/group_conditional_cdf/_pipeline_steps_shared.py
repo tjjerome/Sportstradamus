@@ -8,9 +8,9 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.helpers.bootstrap import (
-    _GATE1_SEED,
-    _bootstrap_mean_ci,
-    _bootstrap_mean_ci_clustered,
+    GATE_SEED,
+    bootstrap_mean_ci,
+    bootstrap_mean_ci_clustered,
 )
 from sportstradamus.training.group_conditional_cdf._maps import ks_supremum
 from sportstradamus.training.labels import over_label
@@ -138,8 +138,6 @@ def _oof_brier_arrays(fit, splits: dict):
     players = splits["players_validation"].reindex(index).astype(str).to_numpy()
     outcome = over_label(result, line)
     brier_delta = (fit.oof_pooled_over - outcome) ** 2 - (book - outcome) ** 2
-    row_ci = _bootstrap_mean_ci(brier_delta, np.random.default_rng(_GATE1_SEED))
-    player_ci = _bootstrap_mean_ci_clustered(
-        brier_delta, players, np.random.default_rng(_GATE1_SEED)
-    )
+    row_ci = bootstrap_mean_ci(brier_delta, np.random.default_rng(GATE_SEED))
+    player_ci = bootstrap_mean_ci_clustered(brier_delta, players, np.random.default_rng(GATE_SEED))
     return result, players, outcome, book, brier_delta, row_ci, player_ci

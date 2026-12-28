@@ -33,7 +33,7 @@ from sportstradamus.blend.game_validation import (
     pregame_game_forecasts,
     validated_game_prices,
 )
-from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
+from sportstradamus.helpers.bootstrap import bootstrap_mean_ci_clustered
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION, HISTORY_RETENTION_DAYS
 from sportstradamus.simulation import LEAGUES as SIMULATED_LEAGUES
 
@@ -550,7 +550,7 @@ def fit_gain(offers: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
             kind,
             len(part),
             part["Date"].nunique(),
-            *_bootstrap_mean_ci_clustered(part["gain"].to_numpy(), part["Date"].to_numpy(), rng),
+            *bootstrap_mean_ci_clustered(part["gain"].to_numpy(), part["Date"].to_numpy(), rng),
         )
         for (league, kind), part in pooled.groupby(["League", "Kind"])
     ]
@@ -576,7 +576,7 @@ def ev_bands(offers: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
             str(band),
             len(part),
             part["EV"].mean(),
-            *_bootstrap_mean_ci_clustered(part["paid"].to_numpy(), part["Date"].to_numpy(), rng),
+            *bootstrap_mean_ci_clustered(part["paid"].to_numpy(), part["Date"].to_numpy(), rng),
         )
         for band, part in legs.groupby(bands, observed=False)
     ]

@@ -11,7 +11,7 @@ import pandas as pd
 from scipy.special import ndtri
 from tqdm import tqdm
 
-from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
+from sportstradamus.helpers.bootstrap import bootstrap_mean_ci_clustered
 from sportstradamus.leg_schema import leg_level
 from sportstradamus.prediction.entry_pricing import entry_tiers
 from sportstradamus.prediction.joint import pair_excess
@@ -46,7 +46,7 @@ def _pairs(top):
 
 def _stats(name, selected):
     graded = selected.dropna(subset=["unit"])
-    roi, low, high = _bootstrap_mean_ci_clustered(
+    roi, low, high = bootstrap_mean_ci_clustered(
         graded.unit.to_numpy(), graded.Date.to_numpy(), np.random.default_rng(_SEED)
     )
     return {
@@ -78,7 +78,7 @@ def user_days(results: pd.DataFrame) -> pd.Series:
     )
 
     def interval(values):
-        mean, low, high = _bootstrap_mean_ci_clustered(
+        mean, low, high = bootstrap_mean_ci_clustered(
             values.to_numpy(), daily.index.to_numpy(), np.random.default_rng(_SEED)
         )
         return (mean, low, high) if len(daily) > 1 else (mean, np.nan, np.nan)
@@ -209,7 +209,7 @@ def pair_sensitivity(directory: Path, since: str, until: str) -> pd.DataFrame:
         errors[scale] = (joint - data.hit) ** 2
     result = []
     for scale, error in errors.items():
-        delta, low, high = _bootstrap_mean_ci_clustered(
+        delta, low, high = bootstrap_mean_ci_clustered(
             (error - errors[1]).to_numpy(), data.Date.to_numpy(), np.random.default_rng(_SEED)
         )
         result.append((scale, len(data), error.mean(), delta, low, high))

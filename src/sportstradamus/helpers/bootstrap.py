@@ -10,17 +10,17 @@ from __future__ import annotations
 
 import numpy as np
 
-# Gate 1 / supersede-S2 paired bootstrap: resample count, RNG seed (fixed so the CI
+# Resample count, RNG seed (fixed so the CI
 # is reproducible — the repo has a determinism gate), and the 95% two-sided
 # percentile bounds.
-_GATE1_N_BOOT: int = 2000
-_GATE1_SEED: int = 1729
-_CI_LOW_PCT: float = 2.5
-_CI_HIGH_PCT: float = 97.5
+N_BOOT: int = 2000
+GATE_SEED: int = 1729
+CI_LOW_PCT: float = 2.5
+CI_HIGH_PCT: float = 97.5
 
 
-def _bootstrap_mean_ci(
-    values: np.ndarray, rng: np.random.Generator, n_boot: int = _GATE1_N_BOOT
+def bootstrap_mean_ci(
+    values: np.ndarray, rng: np.random.Generator, n_boot: int = N_BOOT
 ) -> tuple[float, float, float]:
     """Percentile bootstrap of the mean of ``values``: ``(mean, ci_lo, ci_hi)``.
 
@@ -38,22 +38,22 @@ def _bootstrap_mean_ci(
     draws = np.empty(n_boot, dtype=float)
     for i in range(n_boot):
         draws[i] = values[rng.integers(0, n, n)].mean()
-    lo, hi = np.percentile(draws, [_CI_LOW_PCT, _CI_HIGH_PCT])
+    lo, hi = np.percentile(draws, [CI_LOW_PCT, CI_HIGH_PCT])
     return float(values.mean()), float(lo), float(hi)
 
 
-def _bootstrap_mean_ci_clustered(
+def bootstrap_mean_ci_clustered(
     values: np.ndarray,
     cluster_ids: np.ndarray,
     rng: np.random.Generator,
-    n_boot: int = _GATE1_N_BOOT,
-    percentiles: tuple[float, float] = (_CI_LOW_PCT, _CI_HIGH_PCT),
+    n_boot: int = N_BOOT,
+    percentiles: tuple[float, float] = (CI_LOW_PCT, CI_HIGH_PCT),
 ) -> tuple[float, float, float]:
     """Cluster (player or game date) block bootstrap of the mean of ``values``.
 
     Resamples whole clusters with replacement, so within-cluster correlation is
     preserved and the CI is not anti-conservative on repeated-player panels or on
-    rows that share a slate. ``n_boot`` defaults to :data:`_GATE1_N_BOOT`; ``percentiles``
+    rows that share a slate. ``n_boot`` defaults to :data:`N_BOOT`; ``percentiles``
     is the (low, high) CI-bound pair on ``np.percentile``'s 0-100 scale (default: the 95%
     two-sided bounds). Returns ``(mean, ci_lo, ci_hi)``; ``(nan, nan, nan)`` if empty.
     """
@@ -81,12 +81,12 @@ def _cluster_bootstrap_means(
     return draws
 
 
-def _bootstrap_ratio_ci_clustered(
+def bootstrap_ratio_ci_clustered(
     num: np.ndarray,
     den: np.ndarray,
     cluster_ids: np.ndarray,
     rng: np.random.Generator,
-    n_boot: int = _GATE1_N_BOOT,
+    n_boot: int = N_BOOT,
 ) -> tuple[float, float, float]:
     """Cluster (player) block bootstrap of the ratio of sums ``Σnum / Σden``.
 
@@ -109,5 +109,5 @@ def _bootstrap_ratio_ci_clustered(
     for i in range(n_boot):
         pick = np.concatenate([groups[uniq[j]] for j in rng.integers(0, n_clusters, n_clusters)])
         draws[i] = num[pick].sum() / den[pick].sum()
-    lo, hi = np.percentile(draws, [_CI_LOW_PCT, _CI_HIGH_PCT])
+    lo, hi = np.percentile(draws, [CI_LOW_PCT, CI_HIGH_PCT])
     return float(num.sum() / den.sum()), float(lo), float(hi)

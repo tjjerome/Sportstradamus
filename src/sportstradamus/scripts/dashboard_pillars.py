@@ -21,7 +21,7 @@ from sportstradamus import realized
 from sportstradamus.blend import live_fit
 from sportstradamus.consensus.book_stamp import BOOK_MAX_AGE
 from sportstradamus.helpers import model_changes
-from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
+from sportstradamus.helpers.bootstrap import bootstrap_mean_ci_clustered
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 from sportstradamus.simulation.inputs import GAME_DAY_ZONE
 
@@ -184,7 +184,7 @@ def summary(rows: pd.DataFrame, prices: pd.DataFrame) -> pd.DataFrame:
         priced = all_rows.dropna(subset=["Hit", "p"])
         error = priced.p - priced.Hit
         diff = error**2 - (priced["Fit Prob"] - priced.Hit) ** 2
-        delta, lower, upper = _bootstrap_mean_ci_clustered(
+        delta, lower, upper = bootstrap_mean_ci_clustered(
             diff.to_numpy(), priced.Date.to_numpy(), np.random.default_rng(_SEED)
         )
         rank = all_rows.assign(value=all_rows.p * all_rows.Payout)
@@ -199,7 +199,7 @@ def summary(rows: pd.DataFrame, prices: pd.DataFrame) -> pd.DataFrame:
             .head(_TOP)
         )
         profit = selected.Hit * selected.Payout - 1
-        roi, lo, hi = _bootstrap_mean_ci_clustered(
+        roi, lo, hi = bootstrap_mean_ci_clustered(
             profit.to_numpy(), selected.Date.to_numpy(), np.random.default_rng(_SEED)
         )
         if selected.loc[profit.notna(), "Date"].nunique() < 2:

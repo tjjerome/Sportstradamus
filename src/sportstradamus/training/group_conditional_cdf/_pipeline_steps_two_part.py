@@ -7,7 +7,7 @@ import pandas as pd
 from scipy.stats import skewnorm
 
 from sportstradamus.helpers import skewnormal_loc_from_mean
-from sportstradamus.helpers.bootstrap import _GATE1_SEED, _bootstrap_ratio_ci_clustered
+from sportstradamus.helpers.bootstrap import GATE_SEED, bootstrap_ratio_ci_clustered
 from sportstradamus.helpers.training_quotes import AUTHENTIC, AUTHENTICITY_VALUES
 from sportstradamus.training.gate_mean import _gate23_segment_match, _segment_masks
 from sportstradamus.training.gate_probability import _gate5_ece_debiased
@@ -247,17 +247,17 @@ def _two_part_candidate_oof_audit(
         & (np.abs(mean10 / np.clip(meanyr, 1e-12, None) - 1.0) <= 0.12)
     )
     stable_star = stable & (meanyr >= np.quantile(meanyr[meanyr > 0.0], 0.75))
-    recent_ratio = _bootstrap_ratio_ci_clustered(
+    recent_ratio = bootstrap_ratio_ci_clustered(
         marginal_mean[stable_star],
         mean10[stable_star],
         players[stable_star],
-        np.random.default_rng(_GATE1_SEED),
+        np.random.default_rng(GATE_SEED),
     )
-    citl_ratio = _bootstrap_ratio_ci_clustered(
+    citl_ratio = bootstrap_ratio_ci_clustered(
         marginal_mean[stable_star],
         result[stable_star],
         players[stable_star],
-        np.random.default_rng(_GATE1_SEED),
+        np.random.default_rng(GATE_SEED),
     )
     recent_corr = float(np.corrcoef(mean10, result)[0, 1])
     guards = {

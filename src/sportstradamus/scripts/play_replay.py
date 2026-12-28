@@ -21,7 +21,7 @@ import pyarrow.parquet as pq
 from sportstradamus import plays, realized
 from sportstradamus.blend import live_fit
 from sportstradamus.helpers import model_changes
-from sportstradamus.helpers.bootstrap import _CI_HIGH_PCT, _CI_LOW_PCT, _GATE1_N_BOOT
+from sportstradamus.helpers.bootstrap import CI_HIGH_PCT, CI_LOW_PCT, N_BOOT
 from sportstradamus.helpers.io import (
     HISTORY_PATH,
     PARLAY_HIST_DIR,
@@ -65,8 +65,8 @@ def _gap_to_rule(
         play_units, play_legs, rule_units, rule_legs = totals.T
         return play_units / play_legs - rule_units / rule_legs
 
-    draws = rng.integers(0, len(by_date), (_GATE1_N_BOOT, len(by_date)))
-    lo, hi = np.percentile(gap(by_date[draws].sum(axis=1)), [_CI_LOW_PCT, _CI_HIGH_PCT])
+    draws = rng.integers(0, len(by_date), (N_BOOT, len(by_date)))
+    lo, hi = np.percentile(gap(by_date[draws].sum(axis=1)), [CI_LOW_PCT, CI_HIGH_PCT])
     return float(gap(by_date.sum(axis=0))), lo, hi
 
 

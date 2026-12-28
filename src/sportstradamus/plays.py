@@ -24,7 +24,7 @@ from sportstradamus.helpers import (
     sleeper_payouts,
     underdog_payouts,
 )
-from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
+from sportstradamus.helpers.bootstrap import bootstrap_mean_ci_clustered
 
 # The Power entries with the lowest hit rate a pick needs to break even: on Underdog's table
 # .534, .536 and .537 a pick at 2, 3 and 4 picks, against .549 at 5.
@@ -248,7 +248,7 @@ def _unit_bets_scored(bets: pd.DataFrame, rng: np.random.Generator) -> dict[str,
     dates = bets["Date"].to_numpy()
     excess = (bets["Hit"] - bets["Breakeven"]).to_numpy(float)
     cs_lo, cs_hi = sequence_bounds(excess, SEQUENCE_ALPHA, SEQUENCE_DESIGN_LEGS)
-    roi, roi_lo, roi_hi = _bootstrap_mean_ci_clustered(bets["Unit"].to_numpy(float), dates, rng)
+    roi, roi_lo, roi_hi = bootstrap_mean_ci_clustered(bets["Unit"].to_numpy(float), dates, rng)
     return {
         "n": len(bets),
         "dates": bets["Date"].nunique(),
@@ -306,7 +306,7 @@ def play_record(sides: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
             for size in POWER_ENTRY_SIZES:
                 name = f"power{size}_roi"
                 of_date = entries.loc[entries["size"] == size].set_index("Date")["roi"]
-                row[name], row[f"{name}_lo"], row[f"{name}_hi"] = _bootstrap_mean_ci_clustered(
+                row[name], row[f"{name}_lo"], row[f"{name}_hi"] = bootstrap_mean_ci_clustered(
                     legs["Date"].map(of_date).to_numpy(float), legs["Date"].to_numpy(), rng
                 )
             rows.append(row)

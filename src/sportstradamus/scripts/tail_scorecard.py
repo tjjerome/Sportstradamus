@@ -39,7 +39,7 @@ from tqdm import tqdm
 
 from sportstradamus import data
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, key_rng, platform_payout
-from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
+from sportstradamus.helpers.bootstrap import bootstrap_mean_ci_clustered
 from sportstradamus.helpers.io import TAIL_SCORECARD_PATH, _atomic_write_parquet, read_history
 from sportstradamus.model.offer_records import (
     _MAX_CONFIDENCE,
@@ -262,7 +262,7 @@ def replay_edge_rule(rungs: pd.DataFrame, p_over: pd.Series, knobs: dict) -> pd.
 def _tail(selected: pd.DataFrame, rng: np.random.Generator) -> dict[str, float]:
     stats = cohort_summary(selected)
     over_read = (selected["Win Prob"] - selected["Hit"]).to_numpy(float)
-    gap, lo, hi = _bootstrap_mean_ci_clustered(
+    gap, lo, hi = bootstrap_mean_ci_clustered(
         over_read, selected["Date"].to_numpy(), rng, DAY_RESAMPLES
     )
     return {

@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci
+from sportstradamus.helpers.bootstrap import bootstrap_mean_ci
 from sportstradamus.strategies.profit_sim import extract_sim_returns, simulate_kelly_all
 from sportstradamus.training.gate_probability import _PROBA_CLIP, _calibration_inputs
 from sportstradamus.training.gate_rows import _decode_strategy_for_frame, gate_row
@@ -25,7 +25,7 @@ _SUPERSEDE_S3_BASE_DATE: pd.Timestamp = pd.Timestamp("2026-01-01")
 
 # Supersede gate (S2/S3) constants — see docs/ship_gate.md "research -> devel,
 # supersede an incumbent: S1 + S2 + S3".
-# Distinct from _GATE1_SEED so S2's bootstrap doesn't correlate with Gate 1's
+# Distinct from GATE_SEED so S2's bootstrap doesn't correlate with Gate 1's
 # resampling on the same events.
 _SUPERSEDE_S2_SEED: int = 2027
 # Book implied-probability floor/ceiling for the S3 Kelly sim — a book quote at
@@ -136,7 +136,7 @@ def _supersede_paired_brier_ci(
     brier_c = (p_c - y) ** 2
     d = brier_b - brier_c
     rng = np.random.default_rng(_SUPERSEDE_S2_SEED)
-    mean, lo, hi = _bootstrap_mean_ci(d, rng)
+    mean, lo, hi = bootstrap_mean_ci(d, rng)
     return len(b_aligned), mean, lo, hi
 
 

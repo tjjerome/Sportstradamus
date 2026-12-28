@@ -11,7 +11,7 @@ from typing import NamedTuple
 import numpy as np
 import pandas as pd
 
-from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
+from sportstradamus.helpers.bootstrap import bootstrap_mean_ci_clustered
 from sportstradamus.simulation import report
 
 # One row a health check, ``drift``'s and ``plumbing``'s alike.
@@ -245,7 +245,7 @@ def _measure(values, dates, n: int) -> Measure:
     """The mean of ``values`` and its standard error over resamples of whole game dates."""
     values, dates = np.asarray(values, dtype=float), np.asarray(dates)
     rng = np.random.default_rng(BOOTSTRAP_SEED)
-    value, low, high = _bootstrap_mean_ci_clustered(values, dates, rng)
+    value, low, high = bootstrap_mean_ci_clustered(values, dates, rng)
     return Measure(value, (high - low) / INTERVAL_SES, n, len(set(dates[np.isfinite(values)])))
 
 

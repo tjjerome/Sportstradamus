@@ -8,10 +8,10 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.helpers.bootstrap import (
-    _GATE1_SEED,
-    _bootstrap_mean_ci,
-    _bootstrap_mean_ci_clustered,
-    _bootstrap_ratio_ci_clustered,
+    GATE_SEED,
+    bootstrap_mean_ci,
+    bootstrap_mean_ci_clustered,
+    bootstrap_ratio_ci_clustered,
 )
 from sportstradamus.helpers.training_quotes import AUTHENTIC, AUTHENTICITY_VALUES
 from sportstradamus.training.gate_mean import _gate23_segment_match, _segment_masks
@@ -75,14 +75,14 @@ def _affine_candidate_oof_audit(
     book_evidence = authentic & np.isin(positions, tuple(experts))
     if not np.any(book_evidence):
         raise ValueError("affine validation has no authentic eligible book evidence")
-    row_ci = _bootstrap_mean_ci(
+    row_ci = bootstrap_mean_ci(
         brier_delta[book_evidence],
-        np.random.default_rng(_GATE1_SEED),
+        np.random.default_rng(GATE_SEED),
     )
-    player_ci = _bootstrap_mean_ci_clustered(
+    player_ci = bootstrap_mean_ci_clustered(
         brier_delta[book_evidence],
         players[book_evidence],
-        np.random.default_rng(_GATE1_SEED),
+        np.random.default_rng(GATE_SEED),
     )
 
     pit_global = float(np.mean([_ks_uniform(draw) for draw in fit.oof_pit_draws]))
@@ -103,17 +103,17 @@ def _affine_candidate_oof_audit(
         (meanyr > 0) & (mean10 > 0) & (np.abs(mean10 / np.clip(meanyr, 1e-12, None) - 1.0) <= 0.12)
     )
     star = stable & (meanyr >= np.quantile(meanyr[meanyr > 0], 0.75))
-    recent_ratio = _bootstrap_ratio_ci_clustered(
+    recent_ratio = bootstrap_ratio_ci_clustered(
         fit.oof_marginal_mean[star],
         mean10[star],
         players[star],
-        np.random.default_rng(_GATE1_SEED),
+        np.random.default_rng(GATE_SEED),
     )
-    citl_ratio = _bootstrap_ratio_ci_clustered(
+    citl_ratio = bootstrap_ratio_ci_clustered(
         fit.oof_marginal_mean[star],
         result[star],
         players[star],
-        np.random.default_rng(_GATE1_SEED),
+        np.random.default_rng(GATE_SEED),
     )
     ece = _gate5_ece_debiased(fit.oof_pooled_over, outcome)
     rate_error = abs(float(fit.oof_pooled_over.mean() - outcome.mean()))

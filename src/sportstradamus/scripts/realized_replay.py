@@ -40,7 +40,7 @@ import pandas as pd
 from sportstradamus import realized
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, archive_market, key_rng
 from sportstradamus.helpers.archive import LADDER_POLL_TOLERANCE_S
-from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci_clustered
+from sportstradamus.helpers.bootstrap import bootstrap_mean_ci_clustered
 from sportstradamus.helpers.distributions import DFS_FAIR_PICK_PROB
 from sportstradamus.helpers.io import (
     REALIZED_REPLAY_PATH,
@@ -184,10 +184,10 @@ def cohort(offers: pd.DataFrame, rng: np.random.Generator) -> dict:
     """The recommended rows' read, hit and gap with date-block bounds; NaN where nothing qualifies."""
     rec = offers[offers["Recommended"]]
     dates = rec["Date"].to_numpy()
-    gap, gap_lo, gap_hi = _bootstrap_mean_ci_clustered(
+    gap, gap_lo, gap_hi = bootstrap_mean_ci_clustered(
         (rec["Win Prob"] - rec["Hit"]).to_numpy(float), dates, rng, percentiles=_PCT_90
     )
-    hit, hit_lb, _ = _bootstrap_mean_ci_clustered(
+    hit, hit_lb, _ = bootstrap_mean_ci_clustered(
         rec["Hit"].to_numpy(float), dates, rng, percentiles=_PCT_90
     )
     return {
