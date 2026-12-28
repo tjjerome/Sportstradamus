@@ -162,7 +162,6 @@ def parlay_payout_prob(
             p,
             push_legs,
             SIG,
-            bet_size,
             boost=boost,
             payout_curve=full_payouts,
             full_refund_below_size=full_refund_below_size,

@@ -202,7 +202,6 @@ def expected_payout_with_pushes(
     p_win: np.ndarray,
     p_push: np.ndarray,
     sigma: np.ndarray,
-    bet_size: int,
     boost: float | np.ndarray,
     payout_curve: dict[int, list[float]],
     rng: np.random.Generator | None = None,
@@ -220,7 +219,6 @@ def expected_payout_with_pushes(
         p_win: Per-leg chosen-side probability (already direction-adjusted).
         p_push: Per-leg push probability. Zeros where push is impossible.
         sigma: PSD-repaired correlation matrix for the parlay's legs.
-        bet_size: Number of legs (``len(p_win)``).
         boost: The picks' own payout multipliers, per leg or one fused scalar.
         payout_curve: ``{size: [mult_at_0_misses, mult_at_1_miss, ...]}``.
         rng: Optional ``np.random.Generator``; one seeded with ``PRICING_SEED`` by default.

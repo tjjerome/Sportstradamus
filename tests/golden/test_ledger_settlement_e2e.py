@@ -583,7 +583,6 @@ def test_pricer_averages_the_rule_settlement_applies() -> None:
         p_win,
         p_push,
         np.eye(4),
-        4,
         boosts,
         _UNDERDOG_FLEX,
         np.random.default_rng(7),
