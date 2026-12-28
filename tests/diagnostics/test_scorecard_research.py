@@ -639,7 +639,10 @@ def test_supersede_pairing_keeps_exact_shared_event_intersection():
     sharpe = _supersede_paired_sharpe(b_subset, c_subset, "EV")
 
     assert brier is not None and brier[0] == 20
-    assert sharpe is not None
+    shared = slice(20, 40)
+    assert sharpe == pytest.approx(
+        _supersede_paired_sharpe(b_df.iloc[shared], c_df.iloc[shared], "EV")
+    )
 
 
 @pytest.mark.parametrize("column", ["Player", "Date", "Line", "Result"])
@@ -1227,10 +1230,11 @@ def test_gate_row_end_to_end_mixture():
     row = apply_thresholds(
         gate_row(_mix_frame(600, seed=2), "EV", league="NBA", market="PTS", strategy=_MIX_STRATEGY)
     )
-    assert row["g4_pit_ks"] is not None
+    assert row["g4_pit_ks"] < row["g4_pit_ks_max"]
     assert row["g4_iqr_pred"] > 0.0
-    assert row["central50_coverage"] is not None
-    assert row["central80_coverage"] is not None
+    # Nominal coverage within three binomial standard errors at 600 rows.
+    assert row["central50_coverage"] == pytest.approx(0.5, abs=0.06)
+    assert row["central80_coverage"] == pytest.approx(0.8, abs=0.05)
     assert row["g2_pass"] and row["g3_pass"] and row["g4_pass"]
     assert isinstance(row["ship"], bool)
 

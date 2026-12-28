@@ -186,7 +186,8 @@ def test_a_slip_with_a_line_prices_it_on_its_fit_and_claims_no_model_ev():
     assert score.indep_p == pytest.approx(0.55 * 0.55 * 0.515)
     claimed = price(line | {"win_prob": 0.515})
     assert score.ev == pytest.approx(claimed.ev, rel=1e-9)
-    assert claimed.model_ev is not None
+    # The players' model probabilities (0.6) beat their fitted ones (0.55).
+    assert claimed.model_ev > claimed.ev
     assert price(line | {"fit_prob": 0.6}).ev > score.ev
 
 

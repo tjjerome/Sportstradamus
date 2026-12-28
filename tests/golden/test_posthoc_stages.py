@@ -272,7 +272,7 @@ def test_calibrate_dispersion_rung_c_hands_served_val_params_downstream():
     ):
         assert out[key] is not None, f"Rung C left {key} None — downstream get_odds will crash"
     assert out["c_opt"] == 1.0 and out["skew_cal"] == 0.0
-    assert out["pit_recal_blob"] is not None
+    assert np.all(np.diff(out["pit_recal_blob"]["y"]) >= 0.0)
 
 
 def _skewnormal_inputs():

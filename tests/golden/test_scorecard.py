@@ -1111,10 +1111,11 @@ def test_gate_row_end_to_end_dpo():
     row = apply_thresholds(
         gate_row(_dpo_frame(600, seed=1), "EV", league="NBA", market="PF", strategy="baseline")
     )
-    assert row["g4_pit_ks"] is not None
+    assert row["g4_pit_ks"] < row["g4_pit_ks_max"]
     assert row["g4_iqr_pred"] > 0.0
-    assert row["central50_coverage"] is not None
-    assert row["central80_coverage"] is not None
+    # An interval between quantiles of a count covers at least its nominal mass.
+    assert 0.5 <= row["central50_coverage"] < row["central80_coverage"]
+    assert row["central80_coverage"] >= 0.8
     assert row["g2_pass"] and row["g3_pass"] and row["g4_pass"]
     assert isinstance(row["ship"], bool)
 
