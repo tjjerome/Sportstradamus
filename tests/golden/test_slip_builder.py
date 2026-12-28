@@ -831,10 +831,14 @@ def _card_test(rows: list[dict]) -> AppTest:
     return at
 
 
-def test_add_seeds_simple_slip():
+def test_add_seeds_simple_slip_and_a_second_click_adds_nothing():
     at = _card_test(_rows(3))
-    at.button(key="offer_card_add_0").click().run()
-    assert len(at.session_state["slip_legs"]) == 1
+    for added, offer in enumerate((0, 0, 1)):
+        at.button(key=f"offer_card_add_{offer}").click().run()
+        assert not at.exception
+        assert [leg["player"] for leg in at.session_state["slip_legs"]] == (
+            ["Player 0", "Player 1"][: added or 1]
+        )
     assert at.session_state["slip_builder"] == "simple"
 
 

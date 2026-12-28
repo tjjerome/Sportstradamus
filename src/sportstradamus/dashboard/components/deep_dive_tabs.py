@@ -24,7 +24,7 @@ from sportstradamus.dashboard.components.deep_dive_charts import (
     history_chart,
 )
 from sportstradamus.dashboard.components.hero import empty_mark
-from sportstradamus.dashboard.components.slip_state import add_to_simple_slip
+from sportstradamus.dashboard.components.slip_state import add_to_simple_slip, holds_other_app
 from sportstradamus.dashboard.components.spark_svg import trend_svg
 from sportstradamus.dashboard.data import (
     GAMELOG_SCHEMA,
@@ -293,10 +293,17 @@ def _render_corr_cards(
             st.session_state.corr_nav = True
             st.rerun()
         if col4.button(
-            ":material/add:", help="Add to slip", key=f"{tab_key_prefix}_slip_{i}", type="tertiary"
+            ":material/add:",
+            help="Add to slip",
+            key=f"{tab_key_prefix}_slip_{i}",
+            type="tertiary",
+            disabled=holds_other_app(partner["Platform"]),
         ):
-            add_to_simple_slip(partner)
-            st.toast(f"Added {offer_subject(partner)} to slip")
+            subject = offer_subject(partner)
+            if add_to_simple_slip(partner):
+                st.toast(f"Added {subject} to slip")
+            else:
+                st.toast(f"{subject} is already in the slip")
 
 
 def _select_history_df(

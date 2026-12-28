@@ -853,6 +853,39 @@ def test_line_partners_follow_the_priced_pairs_by_lift():
     assert all(pair is not None for *_, pair in capped)
 
 
+def _correlated():  # an AppTest script body: it runs without this module's imports
+    import streamlit as st
+
+    from sportstradamus.dashboard.components.deep_dive_tabs import render_corr_tab
+    from sportstradamus.dashboard.components.slip_state import init_slip_state
+
+    init_slip_state()
+    render_corr_tab(st.session_state["offer"], st.session_state["offers"])
+
+
+def test_a_partners_add_button_reports_what_it_did(monkeypatch, tmp_path):
+    """The first press adds the partner and says so, a second says it is there already, and
+    the button is off while the slip holds another app's legs, which no press could join."""
+    for name in ("CURRENT_GAME_CORR_PATH", "CURRENT_PAIR_MODIFIERS_PATH"):
+        monkeypatch.setattr(f"sportstradamus.dashboard.data.{name}", tmp_path / "absent")
+    offers, focus_leg, _rho = _corr_fixture()
+    offers = offers.assign(Opponent="IND")
+    offer = pd.concat([offers.loc[10], pd.Series({"Corr Same": [_YOUNG], "Corr Opp": None})])
+    at = AppTest.from_function(_correlated, default_timeout=15)
+    at.session_state["offer"], at.session_state["offers"] = offer, offers
+    at.run()
+    for said in ("Added J. Young to slip", "J. Young is already in the slip"):
+        at.button(key="corr_same_slip_0").click().run()
+        assert not at.exception
+        assert [toast.value for toast in at.toast] == [said]
+        assert [leg["player"] for leg in at.session_state["slip_legs"]] == ["J. Young"]
+
+    at.session_state["slip_legs"] = [focus_leg | {"platform": "Sleeper"}]
+    at.session_state["slip_platform"] = "Sleeper"
+    at.run()
+    assert at.button(key="corr_same_slip_0").disabled
+
+
 def _extract_corr_items(raw):
     """Mirrors ``render_corr_tab``'s ``Corr Same``/``Corr Opp`` extraction."""
     return [] if raw is None else list(raw)

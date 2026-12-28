@@ -16,6 +16,7 @@ from sportstradamus.dashboard.components.slip_state import (
     LEGS,
     PLATFORM,
     add_to_simple_slip,
+    holds_other_app,
     platform_toggle,
 )
 from sportstradamus.dashboard.data import (
@@ -86,7 +87,7 @@ SORTS = {
 platform_col, sort_col, search_col = st.columns([1, 1.4, 2])
 with platform_col:
     platform = platform_toggle(offers["Platform"].dropna().unique(), "board_platform")
-other_platform = bool(st.session_state[LEGS]) and platform != st.session_state[PLATFORM]
+other_platform = holds_other_app(platform)
 sort_key = (
     sort_col.segmented_control(
         "Sort by", list(SORTS), default="EV", key="board_sort", label_visibility="collapsed"

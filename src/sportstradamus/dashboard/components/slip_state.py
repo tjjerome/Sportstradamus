@@ -26,6 +26,7 @@ from sportstradamus.dashboard.slip_engine import SlipScore
 from sportstradamus.helpers import archive_market
 from sportstradamus.helpers.io import upsert_user_slip
 from sportstradamus.leg_schema import build_leg, game_key
+from sportstradamus.prediction.team_legs import corr_key
 
 LEGS = "slip_legs"
 PLATFORM = "slip_platform"
@@ -153,16 +154,31 @@ def load_story(story_legs: Sequence[Mapping], platform: str, offers: pd.DataFram
     st.session_state[EDIT_ID] = None
 
 
-def add_to_simple_slip(row: Mapping) -> None:
-    """Carry an active slip between the two builders without replacing selected legs."""
+def holds_other_app(platform: str) -> bool:
+    """Whether the slip already holds legs from an app other than ``platform``."""
+    ss = st.session_state
+    return bool(ss[LEGS]) and platform != ss[PLATFORM]
+
+
+def add_to_simple_slip(row: Mapping) -> bool:
+    """Carry an active slip between the two builders without replacing selected legs.
+
+    Returns whether ``row`` joined the slip: a leg already on it, which a double click sends
+    again, is not added twice. A caller offers no add while ``holds_other_app`` is true.
+    """
     ss = st.session_state
     if not ss[LEGS]:
         ss[EDIT_ID] = None
         ss[PLATFORM] = row["Platform"]
-    if row["Platform"] != ss[PLATFORM]:
-        return
     ss[BUILDER] = "simple"
+    if _identity(build_leg(row)) in map(_identity, ss[LEGS]):
+        return False
     add_leg(row)
+    return True
+
+
+def _identity(leg: Mapping) -> tuple:
+    return game_key(leg), corr_key(leg, explicit_line=True)
 
 
 def add_leg(row: Mapping) -> None:
