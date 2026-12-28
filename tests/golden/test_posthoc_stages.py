@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy import stats
-from scipy.special import expit, logit
+from scipy.special import expit
 
 from sportstradamus.helpers.distributions import fused_loc
 from sportstradamus.training import line_probabilities, posthoc
@@ -33,10 +33,6 @@ _CITL = "prob_recal_book_citl"
 _PLATT_CV = "prob_recal_platt_cv"
 
 
-def _feat(x: np.ndarray) -> np.ndarray:
-    return logit(np.clip(x, posthoc._PROB_CLIP, 1 - posthoc._PROB_CLIP))
-
-
 def _ks_uniform(u: np.ndarray) -> float:
     return float(stats.kstest(u, "uniform").statistic)
 
@@ -49,16 +45,19 @@ def _platt_synthetic(n: int, seed: int, slope: float = 0.6, offset: float = 0.0)
     return expit(slope * z + offset), y
 
 
-def test_platt_cv_lambda_corners():
+def test_platt_cv_lambda_corners(monkeypatch):
     """lambda=0 reproduces ``prob_recal_platt`` exactly; lambda=inf is intercept-free."""
     x, y = _platt_synthetic(300, seed=7)
-    a, b = posthoc._platt_coeffs(_feat(x), y, 0.0)
-    plain = posthoc._fit_platt(x, y)
-    assert (a, b) == (plain["a"], plain["b"])
+    # A one-point grid leaves the selection nothing to choose, so the fit is that corner's.
+    monkeypatch.setattr(posthoc, "_PLATT_CV_LAMBDA_GRID", (0.0,))
+    unpenalised = posthoc.fit_posthoc(_PLATT_CV, x, y)
+    plain = posthoc.fit_posthoc("prob_recal_platt", x, y)
+    assert (unpenalised["a"], unpenalised["b"]) == (plain["a"], plain["b"])
 
-    a, b = posthoc._platt_coeffs(_feat(x), y, math.inf)
-    assert b == 0.0
-    assert math.isfinite(a) and a > 0.0
+    monkeypatch.setattr(posthoc, "_PLATT_CV_LAMBDA_GRID", (math.inf,))
+    intercept_free = posthoc.fit_posthoc(_PLATT_CV, x, y)
+    assert intercept_free["b"] == 0.0
+    assert math.isfinite(intercept_free["a"]) and intercept_free["a"] > 0.0
 
 
 def test_a_platt_map_that_would_invert_the_ordering_is_refused():
@@ -70,12 +69,11 @@ def test_a_platt_map_that_would_invert_the_ordering_is_refused():
 
 def test_small_n_base_rate_noise_selects_positive_penalty():
     x, y = _platt_synthetic(250, seed=11, offset=0.15)
-    blob = posthoc._fit_platt_cv(x, y)
+    blob = posthoc.fit_posthoc(_PLATT_CV, x, y)
     assert blob["lam"] > 0.0
-    folds = posthoc._platt_cv_folds(len(x), None)
-    selected = posthoc._platt_cv_oof_loss(_feat(x), y, folds, blob["lam"])
-    baseline = posthoc._platt_cv_oof_loss(_feat(x), y, folds, 0.0)
-    assert selected <= baseline
+    # The penalty it chose is on the intercept, so the served map's sits nearer zero than the
+    # unpenalised fit's.
+    assert abs(blob["b"]) < abs(posthoc.fit_posthoc("prob_recal_platt", x, y)["b"])
 
 
 def test_platt_cv_stays_registered_but_out_of_the_sweep():
@@ -225,10 +223,11 @@ def test_crossfit_keeps_randomized_draws_grouped_by_source_row(monkeypatch):
         return real_fit(pit, **kwargs)
 
     monkeypatch.setattr(posthoc, "fit_isotonic_pit", recording_fit)
-    posthoc._crossfit_pit_ks(draws, lam=0.5, k=5)
+    posthoc.select_pit_recal(draws, lambdas=(0.5,), k=5)
 
-    assert len(seen_train) == 5
-    for train in seen_train:
+    # Five fold fits, then the served map on every row.
+    assert len(seen_train) == 6
+    for train in seen_train[:5]:
         for first, second in zip(draws[0], draws[1], strict=True):
             assert np.any(np.isclose(train, first, atol=1e-12, rtol=0.0)) == np.any(
                 np.isclose(train, second, atol=1e-12, rtol=0.0)
