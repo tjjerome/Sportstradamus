@@ -29,7 +29,7 @@ wiring.
 from __future__ import annotations
 
 import traceback
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 
 import pytest
@@ -40,7 +40,6 @@ from sportstradamus.helpers import (
     abbreviations,
     book_gate,
     odds_budget,
-    remove_accents,
     stat_cv,
     stat_dist,
 )
@@ -99,11 +98,13 @@ class _FakeArchive:
         self.player_books = []
         self.team_books = []
         self.ladder_calls = []
+        self.quotes = {}
 
     def merge_player_books(
         self, league, market, gameDate, player, ev, lines, observed_at=None, book_quotes=None
     ):
         self.player_books.append((league, market, gameDate, player, ev, lines, observed_at))
+        self.quotes[market, player] = book_quotes
 
     def set_team_books(self, league, market, gameDate, team, books, observed_at=None):
         self.team_books.append((league, market, gameDate, team, books, observed_at))
@@ -112,12 +113,11 @@ class _FakeArchive:
         self.ladder_calls.append((league, market, gameDate, player, book, rungs, observed_at))
 
 
-def _wire_props(monkeypatch, sports, calls):
-    routes = {
-        moneylines.ODDS_API_SPORTS_URL: sports,
-        moneylines.ODDS_API_EVENTS_URL.format(sport="basketball_nba"): _EVENTS,
-        moneylines.ODDS_API_EVENT_ODDS_URL.format(sport="basketball_nba", eventId="ev1"): _GAME,
-    }
+def _wire_props(monkeypatch, sports, calls, game=_GAME):
+    routes = {moneylines.ODDS_API_SPORTS_URL: sports}
+    for sport in sports:
+        routes[moneylines.ODDS_API_EVENTS_URL.format(sport=sport["key"])] = _EVENTS
+        routes[moneylines.ODDS_API_EVENT_ODDS_URL.format(sport=sport["key"], eventId="ev1")] = game
 
     def fake_get(url, params=None):
         calls.append(url)
@@ -125,6 +125,13 @@ def _wire_props(monkeypatch, sports, calls):
 
     monkeypatch.setattr(moneylines, "get_with_retry", fake_get)
     monkeypatch.setattr(moneylines, "read_upcoming_events", list)
+
+
+def _archive_event(monkeypatch, archive, game, props=_PROPS, sport=_SPORTS[0]) -> None:
+    """Parse one event's odds payload into ``archive`` through a live ``get_props`` run."""
+    _wire_props(monkeypatch, [sport], [], game)
+    monkeypatch.setattr(moneylines, "write_upcoming_events", lambda events: None)
+    moneylines.get_props(archive, "kp", props, date=_DATE)
 
 
 def test_get_props_live_path(monkeypatch, assert_player_books_close) -> None:
@@ -462,7 +469,7 @@ def test_the_day_window_is_whole_days_of_elapsed_time_across_a_clock_change(monk
         assert len(archive.calls) == stored, commence
 
 
-def test_close_ingest_stores_the_distinct_first_half_moneyline_outcomes() -> None:
+def test_close_ingest_stores_the_distinct_first_half_moneyline_outcomes(monkeypatch) -> None:
     home, away = "Los Angeles Lakers", "Boston Celtics"
     game = _game(home, away)
     game["bookmakers"][0]["markets"] = [
@@ -476,7 +483,7 @@ def test_close_ingest_stores_the_distinct_first_half_moneyline_outcomes() -> Non
         }
     ]
     archive = _TeamArchive()
-    moneylines._archive_event_props(archive, game, "NBA", _PROPS, _GAME_DATE)
+    _archive_event(monkeypatch, archive, game)
 
     actual = {side: (tie, rungs[0][1]) for _, _, side, tie, rungs in archive.game_quotes}
     assert set(actual) == {"home", "away", "draw", "not_home", "not_away", "not_draw"}
@@ -486,15 +493,22 @@ def test_close_ingest_stores_the_distinct_first_half_moneyline_outcomes() -> Non
     assert actual["not_draw"][1] == pytest.approx(5 / 6)
 
 
-def test_every_config_team_name_folds_to_its_own_abbreviation() -> None:
+def test_every_config_team_name_files_its_game_under_its_own_abbreviation(monkeypatch) -> None:
     """A fold clash would file one team's games under another team's abbreviation."""
-    clashes = [
-        (league, name)
-        for league in moneylines.LEAGUES_OF_INTEREST
-        for name, abbr in abbreviations[league].items()
-        if moneylines._TEAM_ABBR[league][remove_accents(name)] != abbr
-    ]
-    assert clashes == []
+    for league in moneylines.LEAGUES_OF_INTEREST:
+        teams = abbreviations[league]
+        # Each name hosts the next one in the config, so every name is on both sides once.
+        fixtures = list(zip(teams, [*teams][1:] + [*teams][:1], strict=True))
+        games = [_game(home, away) for home, away in fixtures]
+        monkeypatch.setattr(
+            moneylines, "get_with_retry", lambda url, params=None, g=games: _FakeResponse(g)
+        )
+        archive = _TeamArchive()
+
+        moneylines.get_moneylines(archive, _KEYS, date=_DATE, sport=league, key="any")
+
+        filed = [team for _, market, _, team, _ in archive.calls if market == "Moneyline"]
+        assert filed == [teams[name] for home, away in fixtures for name in (away, home)], league
 
 
 def test_get_moneylines_writes_both_sides_when_a_team_name_has_a_digit(monkeypatch) -> None:
@@ -519,7 +533,7 @@ def test_get_moneylines_writes_both_sides_when_a_team_name_has_a_digit(monkeypat
         ]
 
 
-def test_archive_event_props_captures_full_ladder() -> None:
+def test_archive_event_props_captures_full_ladder(monkeypatch) -> None:
     """Every offered alt-line rung is persisted, not just the even-money one the
     consensus collapses to (Anthony Davis offers 20.5 and 22.5)."""
     archive = _FakeArchive()
@@ -532,7 +546,7 @@ def test_archive_event_props_captures_full_ladder() -> None:
         ]
     )
 
-    moneylines._archive_event_props(archive, game, "NBA", _PROPS, "2026-06-04")
+    _archive_event(monkeypatch, archive, game)
 
     ladder = {(player, book): rungs for _, _, _, player, book, rungs, _ in archive.ladder_calls}
     davis = ladder[("Anthony Davis", "draftkings")]
@@ -553,36 +567,42 @@ def test_a_side_listed_twice_prices_one_sided_not_as_a_pair(monkeypatch) -> None
     monkeypatch.setattr(moneylines, "book_gate", lambda *args: None)
     monkeypatch.setattr(moneylines, "get_ev", lambda *args, **kwargs: 0.2)
     over = _outcome("Slugger", "Over", 0.5, 5.5)
-    odds = {}
+    archive = _FakeArchive()
 
-    moneylines._event_player_props(
-        {"key": "williamhill_us"},
-        {"key": "batter_home_runs", "outcomes": [over, {**over, "price": 5.6}]},
-        "MLB",
-        {"MLB": {"batter_home_runs": "home runs"}},
-        odds,
+    _archive_event(
+        monkeypatch,
+        archive,
+        _event([over, {**over, "price": 5.6}], market="batter_home_runs"),
+        props={"MLB": {"batter_home_runs": "home runs"}},
+        sport={"key": "baseball_mlb", "title": "MLB", "active": True},
     )
 
-    entry = odds["home runs"]["Slugger"]
-    [(rung_line, rung_over)] = entry["Ladder"]["williamhill_us"]
-    line, under = entry["Quotes"]["williamhill_us"]
+    [(*_, [(rung_line, rung_over)], _)] = archive.ladder_calls
+    line, under = archive.quotes["home runs", "Slugger"]["draftkings"]
     assert line == rung_line == 0.5
     assert under == pytest.approx(1 - rung_over)
     assert under > 0.8
 
 
-def test_a_lone_under_at_a_near_certain_price_flips_to_a_long_shot_over() -> None:
+def test_a_lone_under_at_a_near_certain_price_flips_to_a_long_shot_over(monkeypatch) -> None:
     """A lone Under at 1.004 is an Over at 251.0, priced .0037 after the juice.
 
     The flipped price is 100 or more whenever the Under is 1.0101 or shorter, so this rung
     is priced by the same rule as a posted long shot.
     """
-    rows = [
-        {"name": "Over", "price": 4.0, "point": 0.5},
-        {"name": "Under", "price": 1.004, "point": 2.5},
-    ]
+    archive = _FakeArchive()
+    rows = [_outcome("Slugger", "Over", 0.5, 4.0), _outcome("Slugger", "Under", 2.5, 1.004)]
 
-    rungs = dict(moneylines._devig_ladder(rows))
+    # An alternate market files its rungs and prices nothing else.
+    _archive_event(
+        monkeypatch,
+        archive,
+        _event(rows, market="player_points_alternate"),
+        props={"NBA": {"player_points_alternate": "PTS"}},
+    )
+
+    [(*_, ladder, _)] = archive.ladder_calls
+    rungs = dict(ladder)
 
     assert rungs[0.5] == pytest.approx(1 / 4.0 / ONE_SIDED_JUICE)
     assert rungs[2.5] == pytest.approx(1 / 251.0 / ONE_SIDED_JUICE)
@@ -620,7 +640,7 @@ def _jokic_blocks(over_price, under_price):
     }
 
 
-def test_low_count_prop_ev_inverts_under_market_dist_and_gate():
+def test_low_count_prop_ev_inverts_under_market_dist_and_gate(monkeypatch):
     # A center priced ~89% to clear 0.5 blocks: over short (1.05), under long
     # (9.0) → de-vigged under ~0.10, below NBA BLK's ~0.63 zero-inflation gate.
     # The parser must invert under the market's ZINB *and* book_gate; that exact
@@ -629,9 +649,7 @@ def test_low_count_prop_ev_inverts_under_market_dist_and_gate():
     # ~2.02. A sub-band quote clamps to the cap rather than running away.
     game = _jokic_blocks(1.05, 9.0)
     archive = _CaptureArchive()
-    moneylines._archive_event_props(
-        archive, game, "NBA", {"NBA": {"player_blocks": "BLK"}}, date(2025, 12, 23)
-    )
+    _archive_event(monkeypatch, archive, game, props={"NBA": {"player_blocks": "BLK"}})
 
     ev = archive.book_evs[("BLK", "Nikola Jokic")]["draftkings"]
     dist = stat_dist["NBA"]["BLK"]
@@ -647,7 +665,7 @@ def test_low_count_prop_ev_inverts_under_market_dist_and_gate():
     assert ev is None, f"gate-refuted quote must store NULL ev, got {ev}"
 
 
-def test_count_prop_above_gate_inverts_under_market_dist():
+def test_count_prop_above_gate_inverts_under_market_dist(monkeypatch):
     # Same market, priced the other way: over long (4.5), under short (1.2) →
     # de-vigged under ~0.79, clear of BLK's gate (its zero rate, ~0.66, moves with
     # every meditate). The parser must invert under the
@@ -655,9 +673,7 @@ def test_count_prop_above_gate_inverts_under_market_dist():
     # and land on a different mean than the SkewNormal default would.
     game = _jokic_blocks(4.5, 1.2)
     archive = _CaptureArchive()
-    moneylines._archive_event_props(
-        archive, game, "NBA", {"NBA": {"player_blocks": "BLK"}}, date(2025, 12, 23)
-    )
+    _archive_event(monkeypatch, archive, game, props={"NBA": {"player_blocks": "BLK"}})
 
     ev = archive.book_evs[("BLK", "Nikola Jokic")]["draftkings"]
     cv = stat_cv["NBA"]["BLK"]
@@ -677,3 +693,47 @@ def test_count_prop_above_gate_inverts_under_market_dist():
             f"parser must invert under {dist}+book_gate, got ev={ev:.4f} vs {expected_ev:.4f} "
             "(the SkewNormal default diverges here)"
         )
+
+
+_NFL = {"key": "americanfootball_nfl", "title": "NFL", "active": True}
+
+
+def _tds_prop(monkeypatch, dist, gate, over, under):
+    """Parse one NFL tds quote under a pinned family and gate; the ev and the quote it stored."""
+    monkeypatch.setitem(moneylines.stat_dist.setdefault("NFL", {}), "tds", dist)
+    monkeypatch.setitem(moneylines.stat_cv.setdefault("NFL", {}), "tds", 0.35)
+    monkeypatch.setattr(moneylines, "book_gate", lambda lg, mkt, d: gate)
+    quote = [
+        _outcome("Star Scorer", "Over", 0.5, over),
+        _outcome("Star Scorer", "Under", 0.5, under),
+    ]
+    archive = _FakeArchive()
+    _archive_event(
+        monkeypatch,
+        archive,
+        _event(quote, market="player_tds"),
+        props={"NFL": {"player_tds": "tds"}},
+        sport=_NFL,
+    )
+    [(*_, book_evs, _, _)] = archive.player_books
+    return book_evs["draftkings"], archive.quotes["tds", "Star Scorer"]["draftkings"]
+
+
+def test_player_prop_gate_refuted_quote_stores_null_ev(monkeypatch):
+    """A sharp quote whose under-prob sits below the calibrated gate has no implied mean
+    (population zero rate against a quoted star's): the 2026-06+ NFL tds poisoning."""
+    ev, (line, under) = _tds_prop(monkeypatch, "ZINB", 0.777, over=1.52, under=2.45)
+
+    assert ev is None
+    assert line == 0.5
+    assert 0 < under < 0.777
+
+
+def test_player_prop_clamped_by_an_ungated_family_stores_null_ev(monkeypatch):
+    # A heavy over favourite (-1000) leaves a de-vigged under of ~0.12, below what an
+    # ungated NegBin reaches at any mean up to the cap, so get_ev returns its ceiling.
+    # The ceiling is a bound, not a mean, and must not be persisted just because
+    # zero-inflation was not what made the inversion unsolvable.
+    ev, _ = _tds_prop(monkeypatch, "NegBin", None, over=1.10, under=8.00)
+
+    assert ev is None
