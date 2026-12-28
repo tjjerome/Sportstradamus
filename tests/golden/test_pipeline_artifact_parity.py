@@ -15,7 +15,7 @@ from sportstradamus.training import (
     fit_diagnostics,
     model_fit,
 )
-from sportstradamus.training.gate_probability import _brier_inputs
+from sportstradamus.training.gate_probability import priced_brier_inputs
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
     STRUCTURAL_ROW_FIELDS,
 )
@@ -209,7 +209,7 @@ def test_persist_converts_internal_book_over_to_scorecard_under(anchored, monkey
         assert "MeanAnchor" not in persisted
     assert persisted["QuoteAuthenticity"].tolist() == authenticity
     assert persisted["QuoteSource"].tolist() == sources
-    brier_inputs = _brier_inputs(persisted)
+    brier_inputs = priced_brier_inputs(persisted)
     assert brier_inputs is not None
     _, recovered_book_over, _, _ = brier_inputs
     np.testing.assert_allclose(recovered_book_over, book_over[:-1])

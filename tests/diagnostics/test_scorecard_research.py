@@ -16,16 +16,16 @@ from click.testing import CliRunner
 
 from sportstradamus.training import group_conditional_cdf as receiving
 from sportstradamus.training.gate_probability import (
-    _ece_debias_offset,
-    _gate5_ece_debiased,
-    _gate5_ece_equal_mass,
+    ece_debias_offset,
+    gate5_ece_debiased,
+    gate5_ece_equal_mass,
 )
 from sportstradamus.training.gate_rows import _signed_decode_strategy, compute_gates, gate_row
 from sportstradamus.training.gate_shape import (
-    _gate4_iqr_spread,
     _ks_uniform,
-    _randomized_pit_draws,
-    _randomized_pit_ks,
+    gate4_iqr_spread,
+    randomized_pit_draws,
+    randomized_pit_ks,
 )
 from sportstradamus.training.gate_thresholds import apply_thresholds, min_gate_slack
 from sportstradamus.training.group_conditional_cdf._pool import fixed_pool_blob
@@ -233,7 +233,7 @@ def test_gate4_iqr_spread_back_compat_point_iqr_without_df():
     on `g4_iqr_ratio_oracle` carry over.
     """
     x = np.arange(100, dtype=float)
-    _, _, ratio = _gate4_iqr_spread(x, x)
+    _, _, ratio = gate4_iqr_spread(x, x)
     assert ratio == pytest.approx(1.0)
 
 
@@ -255,7 +255,7 @@ def test_gate4_iqr_spread_analytical_replaces_point_on_zinb():
     actuals = nbinom.rvs(5.0, 1.0 - 0.4, size=n, random_state=rng).astype(float)
     pred = np.full(n, float(actuals.mean()))  # point pred — smooth, deliberately
     df = pd.DataFrame({"Result": actuals, "EV": pred, "R": r_arr, "NB_P": p_arr, "Gate": gate_arr})
-    iqr_pred, iqr_true, ratio = _gate4_iqr_spread(
+    iqr_pred, iqr_true, ratio = gate4_iqr_spread(
         actuals, pred, df=df, dist="ZINB", strategy="ratio_meanyr"
     )
     assert iqr_true > 0
@@ -281,7 +281,7 @@ def test_gate4_iqr_spread_degenerate_zero_over_zero_ships():
             "Gate": np.full(n, 0.99),  # 99% structural zeros
         }
     )
-    iqr_pred, iqr_true, ratio = _gate4_iqr_spread(
+    iqr_pred, iqr_true, ratio = gate4_iqr_spread(
         actuals, np.zeros(n), df=df, dist="ZINB", strategy="ratio_meanyr"
     )
     assert iqr_true == 0.0
@@ -304,7 +304,7 @@ def test_gate4_iqr_spread_degenerate_nonzero_pred_zero_true_fails():
             "Gate": np.zeros(n),
         }
     )
-    iqr_pred, iqr_true, ratio = _gate4_iqr_spread(
+    iqr_pred, iqr_true, ratio = gate4_iqr_spread(
         actuals, np.full(n, 1.0), df=df, dist="ZINB", strategy="ratio_meanyr"
     )
     assert iqr_true == 0.0
@@ -374,7 +374,7 @@ def test_ece_debias_offset_returns_positive_finite():
     """The null-ECE bias is strictly positive for finite N (Roelofs 2022)."""
     rng = np.random.default_rng(0)
     p_model = rng.uniform(0.05, 0.95, 300)
-    offset = _ece_debias_offset(p_model, n_resamples=50, rng=np.random.default_rng(1729))
+    offset = ece_debias_offset(p_model, n_resamples=50, rng=np.random.default_rng(1729))
     assert offset > 0
     assert np.isfinite(offset)
 
@@ -384,8 +384,8 @@ def test_ece_debias_offset_decreases_with_n():
     rng = np.random.default_rng(0)
     p_small = rng.uniform(0.05, 0.95, 240)
     p_large = rng.uniform(0.05, 0.95, 2000)
-    off_small = _ece_debias_offset(p_small, n_resamples=80, rng=np.random.default_rng(1729))
-    off_large = _ece_debias_offset(p_large, n_resamples=80, rng=np.random.default_rng(1729))
+    off_small = ece_debias_offset(p_small, n_resamples=80, rng=np.random.default_rng(1729))
+    off_large = ece_debias_offset(p_large, n_resamples=80, rng=np.random.default_rng(1729))
     assert off_small > off_large  # smaller N → larger bias
 
 
@@ -393,8 +393,8 @@ def test_ece_debias_offset_deterministic_under_seed():
     """Same seed → byte-identical offset (no determinism gate breakage)."""
     rng = np.random.default_rng(0)
     p_model = rng.uniform(0.05, 0.95, 500)
-    a = _ece_debias_offset(p_model, n_resamples=40, rng=np.random.default_rng(1729))
-    b = _ece_debias_offset(p_model, n_resamples=40, rng=np.random.default_rng(1729))
+    a = ece_debias_offset(p_model, n_resamples=40, rng=np.random.default_rng(1729))
+    b = ece_debias_offset(p_model, n_resamples=40, rng=np.random.default_rng(1729))
     assert a == b
 
 
@@ -404,8 +404,8 @@ def test_gate5_ece_debiased_preserves_real_miscalibration():
     """
     y = np.zeros(1000)
     p_model = np.full(1000, 0.9)
-    raw = _gate5_ece_equal_mass(p_model, y)
-    debiased = _gate5_ece_debiased(p_model, y, n_resamples=40, rng=np.random.default_rng(1729))
+    raw = gate5_ece_equal_mass(p_model, y)
+    debiased = gate5_ece_debiased(p_model, y, n_resamples=40, rng=np.random.default_rng(1729))
     assert raw == pytest.approx(0.9, abs=1e-9)
     # Null bias on a degenerate constant-p stream is small; debiased ≈ raw.
     assert abs(debiased - raw) < 0.05
@@ -945,7 +945,7 @@ def _sn_pit_ks(mean, sigma, skew, y, c, s):
             "SN_Alpha": alpha,
         }
     )
-    return _randomized_pit_ks(df, "SkewNormal", y, strategy=TARGET_NORM_NONE)
+    return randomized_pit_ks(df, "SkewNormal", y, strategy=TARGET_NORM_NONE)
 
 
 def test_fit_skewnorm_dispersion_skew_recovers_underskew():
@@ -1362,12 +1362,12 @@ def test_receiving_v3_gate4_transforms_outcome_endpoints_before_randomization():
         frame["StructuralPosition"].to_numpy(),
     )
 
-    scored = np.asarray(_randomized_pit_draws(frame, "SkewNormal", actual, strategy="none"))
+    scored = np.asarray(randomized_pit_draws(frame, "SkewNormal", actual, strategy="none"))
     np.testing.assert_array_equal(scored, expected)
 
     different_lines = frame.assign(Line=np.linspace(100.5, 600.5, len(frame)))
     rescored = np.asarray(
-        _randomized_pit_draws(different_lines, "SkewNormal", actual, strategy="none")
+        randomized_pit_draws(different_lines, "SkewNormal", actual, strategy="none")
     )
     np.testing.assert_array_equal(rescored, expected)
 
@@ -1481,7 +1481,7 @@ def test_receiving_v3_gate4_rejects_f0_shape_drift():
     frame["StructuralF0"] += 1e-4
 
     with pytest.raises(ValueError, match="does not match the persisted served SkewNormal shape"):
-        _randomized_pit_draws(
+        randomized_pit_draws(
             frame,
             "SkewNormal",
             frame["Result"].to_numpy(dtype=float),
@@ -1575,10 +1575,10 @@ def test_row_specific_calibration_payloads_score_each_row_against_its_own_fold_m
     )
     mixed = frame.assign(StructuralCalibration=payloads)
 
-    scored = np.asarray(_randomized_pit_draws(mixed, "SkewNormal", actual, strategy="none"))
-    curved = np.asarray(_randomized_pit_draws(frame, "SkewNormal", actual, strategy="none"))
+    scored = np.asarray(randomized_pit_draws(mixed, "SkewNormal", actual, strategy="none"))
+    curved = np.asarray(randomized_pit_draws(frame, "SkewNormal", actual, strategy="none"))
     flat_only = np.asarray(
-        _randomized_pit_draws(
+        randomized_pit_draws(
             frame.assign(StructuralCalibration=payloads[-1]), "SkewNormal", actual, strategy="none"
         )
     )

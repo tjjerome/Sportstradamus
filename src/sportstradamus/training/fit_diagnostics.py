@@ -12,7 +12,7 @@ from sportstradamus.training.book_evidence import (
 )
 from sportstradamus.training.decode import _mixture_moments
 from sportstradamus.training.distribution_selection import _COUNT_BRANCH_R_CAP
-from sportstradamus.training.gate_probability import _PROBA_CLIP
+from sportstradamus.training.gate_probability import PROBA_CLIP
 from sportstradamus.training.labels import PUSH, over_label
 
 logger = get_logger(__name__)
@@ -51,7 +51,7 @@ def _expected_calibration_error(probs: np.ndarray, y: np.ndarray, n_bins: int = 
 
 def _compute_metrics(probs: np.ndarray, y: np.ndarray) -> dict[str, float]:
     """Over/under metrics: a tie is half an Over in the means, no row in the hit-or-miss stats."""
-    probs = np.clip(np.asarray(probs, dtype=float), _PROBA_CLIP, 1 - _PROBA_CLIP)
+    probs = np.clip(np.asarray(probs, dtype=float), PROBA_CLIP, 1 - PROBA_CLIP)
     y = np.asarray(y, dtype=float)
     pred = (probs > 0.5).astype(int)
     settled = y != PUSH
@@ -198,7 +198,7 @@ def _zero_inflated_outcome_mean(
     against zero-INCLUSIVE outcomes (Result, Line), so they must reapply it. Gated
     SkewNormal is also trained on positive rows and carries a historical gate; plain
     SkewNormal, NegBin, and Gamma pass through. Mirrors
-    ``training.gate_mean._zero_inflated_mean``.
+    ``training.gate_mean.zero_inflated_mean``.
     """
     if dist in ("ZINB", "ZAGamma", "SkewNormal") and gate is not None:
         return base_mean * (1.0 - gate)

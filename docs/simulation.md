@@ -360,7 +360,7 @@ lines, full game and first segment, at the book's line and at the engine's own r
 `players` (every player-game with a year of games behind it) and `posted` (the priced
 population: rows of the cached training matrices whose `QuoteAuthenticity` is `authentic` or
 `pickem`, at the posted line). A star is a row in the top tenth of season-to-date mean for
-its market (`training/gate_mean._segment_masks`). Every interval resamples whole game dates.
+its market (`training/gate_mean.segment_masks`). Every interval resamples whole game dates.
 
 A league serves when:
 

@@ -93,7 +93,7 @@ def test_calibration_penalty_scores_skewnormal_then_pick_selects(monkeypatch):
         _calibration_penalty,
         _pick_calibrated_candidate,
     )
-    from sportstradamus.training.gate_shape import _gate4_pit_ks_threshold
+    from sportstradamus.training.gate_shape import gate4_pit_ks_threshold
     from sportstradamus.training.hyperparams import (
         DETERMINISTIC_FIXED_PARAMS,
         _materialise_fold_datasets,
@@ -216,7 +216,7 @@ def test_calibration_penalty_scores_skewnormal_then_pick_selects(monkeypatch):
     assert len(blend_weights) == 2 * len(candidates)
     assert all(0.0 <= w <= 1.0 for w in blend_weights)
 
-    threshold = _gate4_pit_ks_threshold(len(splits["y_validation"]))
+    threshold = gate4_pit_ks_threshold(len(splits["y_validation"]))
     winner = _pick_calibrated_candidate(candidates, threshold, len(splits["X_train"]))
     assert winner in candidates
     assert winner["num_leaves"] in (8, 31, 63)

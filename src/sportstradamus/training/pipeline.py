@@ -40,7 +40,7 @@ from sportstradamus.training.fit_diagnostics import (
     _step_evaluate_served,
     _zero_inflated_outcome_mean,
 )
-from sportstradamus.training.gate_shape import _gate4_pit_ks_threshold
+from sportstradamus.training.gate_shape import gate4_pit_ks_threshold
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part import (
     pin_two_part_grouping,
 )
@@ -323,7 +323,7 @@ def _step_search_hyperparams(
         # select. Mixture has no per-trial served-KS closure (its params frame doesn't fit
         # either _calibration_penalty branch); calibrated falls back to loss selection.
         penalty = _calibration_penalty(splits, dist_info, blending=blending)
-        penalty_threshold = _gate4_pit_ks_threshold(len(splits["y_validation"]))
+        penalty_threshold = gate4_pit_ks_threshold(len(splits["y_validation"]))
     elif calibrated_search:
         logger.warning(
             "%s %s: hpo_selection 'calibrated' is inert on the %s path — no HP search "

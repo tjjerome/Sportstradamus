@@ -17,7 +17,7 @@ from sportstradamus.helpers.distributions import _DP_PHI_CEILING
 from sportstradamus.skew_normal_centered import CenteredSkewNormal, _centered_to_direct
 from sportstradamus.training import baselines, calibration
 from sportstradamus.training.dispersion import _count_pit_frame, _dispersion_pit_ks_loss
-from sportstradamus.training.gate_shape import _randomized_pit_ks
+from sportstradamus.training.gate_shape import randomized_pit_ks
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
 from sportstradamus.training.skewnorm_dispersion import (
     _DISPERSION_C_BOUNDS,
@@ -374,7 +374,7 @@ def _calibration_penalty(
         frame = _count_pit_frame(
             dist, c_opt, decoded.ev, decoded.gate, decoded.r, decoded.alpha, decoded.phi
         )
-        return _randomized_pit_ks(frame, dist, y_pool, strategy=TARGET_NORM_NONE)
+        return randomized_pit_ks(frame, dist, y_pool, strategy=TARGET_NORM_NONE)
 
     if dist == "SkewNormal":
         carrier_val = SimpleNamespace()

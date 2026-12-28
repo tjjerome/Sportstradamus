@@ -12,7 +12,7 @@ import pandas as pd
 
 from sportstradamus.helpers.bootstrap import bootstrap_mean_ci
 from sportstradamus.strategies.profit_sim import extract_sim_returns, simulate_kelly_all
-from sportstradamus.training.gate_probability import _PROBA_CLIP, _calibration_inputs
+from sportstradamus.training.gate_probability import PROBA_CLIP, calibration_inputs
 from sportstradamus.training.gate_rows import _decode_strategy_for_frame, gate_row
 from sportstradamus.training.gate_thresholds import apply_thresholds
 from sportstradamus.training.labels import over_label
@@ -129,8 +129,8 @@ def _supersede_paired_brier_ci(
         return None
     b_aligned = b_aligned.loc[usable]
     c_aligned = c_aligned.loc[usable]
-    p_b = np.clip(p_b[usable], _PROBA_CLIP, 1.0 - _PROBA_CLIP)
-    p_c = np.clip(p_c[usable], _PROBA_CLIP, 1.0 - _PROBA_CLIP)
+    p_b = np.clip(p_b[usable], PROBA_CLIP, 1.0 - PROBA_CLIP)
+    p_c = np.clip(p_c[usable], PROBA_CLIP, 1.0 - PROBA_CLIP)
     y = over_label(c_aligned["Result"], c_aligned["Line"])
     brier_b = (p_b - y) ** 2
     brier_c = (p_c - y) ** 2
@@ -155,7 +155,7 @@ def _test_set_to_bet_frame(df: pd.DataFrame, pred_col: str) -> pd.DataFrame:
     A tie pushes and returns the stake, so tie rows are left out and ``Hit`` stays binary.
     Returns an empty frame when ``Odds`` / ``P`` / ``Line`` are absent.
     """
-    if _calibration_inputs(df) is None or "Odds" not in df.columns:
+    if calibration_inputs(df) is None or "Odds" not in df.columns:
         return pd.DataFrame()
     sub = (
         df[["P", "Odds", "Line", ACTUAL_COL, pred_col]].replace([np.inf, -np.inf], np.nan).dropna()
@@ -163,7 +163,7 @@ def _test_set_to_bet_frame(df: pd.DataFrame, pred_col: str) -> pd.DataFrame:
     sub = sub[sub[ACTUAL_COL] != sub["Line"]]
     if sub.empty:
         return pd.DataFrame()
-    p_model_over = np.clip(sub["P"].to_numpy(dtype=float), _PROBA_CLIP, 1.0 - _PROBA_CLIP)
+    p_model_over = np.clip(sub["P"].to_numpy(dtype=float), PROBA_CLIP, 1.0 - PROBA_CLIP)
     p_book_over = np.clip(
         1.0 - sub["Odds"].to_numpy(dtype=float),
         _SUPERSEDE_BOOK_P_FLOOR,

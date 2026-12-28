@@ -23,26 +23,26 @@ from sportstradamus.training import posthoc, scorecard_live
 from sportstradamus.training.gate_mean import (
     _GATE6_FIRE_ON,
     _GATE6_STAR_REF_BASKETBALL,
-    _gate23_segment_match,
-    _segment_masks,
+    gate23_segment_match,
+    segment_masks,
 )
 from sportstradamus.training.gate_probability import (
-    _brier_inputs,
-    _calibration_inputs,
-    _gate1_brier_ci,
-    _gate5_ece_debiased,
-    _gate5_ece_equal_mass,
+    calibration_inputs,
+    gate1_brier_ci,
+    gate5_ece_debiased,
+    gate5_ece_equal_mass,
+    priced_brier_inputs,
 )
 from sportstradamus.training.gate_rows import compute_gates, gate_row, write_gate_scorecard
 from sportstradamus.training.gate_shape import (
     _GATE4_KS_NOISE_COEF,
     _GATE4_PIT_KS_DELTA,
-    _dispersion_diagnostics,
-    _gate4_iqr_spread,
     _ks_uniform,
-    _randomized_pit_draws,
-    _randomized_pit_ks,
     _tail_ks_uniform,
+    dispersion_diagnostics,
+    gate4_iqr_spread,
+    randomized_pit_draws,
+    randomized_pit_ks,
 )
 from sportstradamus.training.gate_thresholds import (
     GATE1_CI_HI_MAX,
@@ -139,7 +139,7 @@ def test_brier_skill_score_positive_when_model_beats_book():
 
 def test_segment_masks_partition_top_decile_and_bottom_quartile():
     df = pd.DataFrame({"MeanYr": np.arange(100, dtype=float)})
-    star_mask, bench_mask = _segment_masks(df, n_deciles=10)
+    star_mask, bench_mask = segment_masks(df, n_deciles=10)
     assert star_mask.sum() == 10  # top decile
     assert bench_mask.sum() == 25  # bottom quartile
     assert not (star_mask & bench_mask).any()  # disjoint segments
@@ -153,7 +153,7 @@ def test_gate1_ci_below_zero_when_model_beats_book():
     y = (rng.uniform(size=4000) < 0.5).astype(float)
     p_model = np.where(y == 1, 0.9, 0.1)  # close to truth
     p_book = np.full_like(y, 0.5)  # near-random
-    mean, _lo, hi = _gate1_brier_ci(p_model, p_book, y, _game_dates(4000))
+    mean, _lo, hi = gate1_brier_ci(p_model, p_book, y, _game_dates(4000))
     assert mean < 0  # model Brier lower than book
     assert hi < 0  # 95% CI entirely below 0
 
@@ -167,7 +167,7 @@ def test_gate23_segment_match_z_matches_known_bias():
     mask[:30] = True
     pred = actual.copy()
     pred[:30] += 2.0  # over-predict the segment by a constant +2.0
-    _pred_mean, _true_mean, abs_diff, sigma, z = _gate23_segment_match(pred, actual, mask)
+    _pred_mean, _true_mean, abs_diff, sigma, z = gate23_segment_match(pred, actual, mask)
     expected_sigma = float(np.std(actual[:30], ddof=1))
     assert abs_diff == pytest.approx(2.0)
     assert sigma == pytest.approx(expected_sigma)
@@ -179,7 +179,7 @@ def test_gate23_segment_match_z_matches_known_bias():
 
 def test_gate4_iqr_ratio_below_one_for_compressed():
     df = _compressed_frame()
-    _, _, ratio = _gate4_iqr_spread(df["Result"].to_numpy(), df["EV"].to_numpy())
+    _, _, ratio = gate4_iqr_spread(df["Result"].to_numpy(), df["EV"].to_numpy())
     assert 0.45 < ratio < 0.55  # predictions shrunk to half-spread
 
 
@@ -341,8 +341,8 @@ def test_gate5_ece_debiased_perfect_calibration_near_zero():
     rng = np.random.default_rng(0)
     p_model = rng.uniform(0.05, 0.95, 400)  # NFL-N regime where raw is biased high
     y = (rng.uniform(size=len(p_model)) < p_model).astype(float)
-    raw = _gate5_ece_equal_mass(p_model, y)
-    debiased = _gate5_ece_debiased(p_model, y, n_resamples=100, rng=np.random.default_rng(1729))
+    raw = gate5_ece_equal_mass(p_model, y)
+    debiased = gate5_ece_debiased(p_model, y, n_resamples=100, rng=np.random.default_rng(1729))
     assert raw > 0.04  # raw is non-trivially biased at N=400
     assert abs(debiased) < raw  # debias shrinks magnitude toward 0
     assert abs(debiased) < 0.03  # near-zero after correction
@@ -432,8 +432,8 @@ def test_gate_labels_count_a_tie_as_half_an_over():
     df.loc[tie, "Result"] = df.loc[tie, "Line"]
     expected = np.where(tie, 0.5, df["Result"] > df["Line"])
 
-    np.testing.assert_array_equal(_calibration_inputs(df)[1], expected)
-    np.testing.assert_array_equal(_brier_inputs(df)[2], expected)
+    np.testing.assert_array_equal(calibration_inputs(df)[1], expected)
+    np.testing.assert_array_equal(priced_brier_inputs(df)[2], expected)
     # The oracle predicts the label itself, so a tie costs it nothing: its ECE stays zero
     # and its Brier diff is minus the book's Brier (a 0.5 book is exact on the tied fifth).
     row = gate_row(df, "EV", league="NBA", market="PTS", strategy="t")
@@ -888,7 +888,7 @@ def test_dispersion_diagnostics_flags_underdispersion():
     interval far more than nominal, so coverage drops well below 0.50/0.80.
     """
     df = _skewnormal_frame(pred_scale=2.0)
-    pit_ks, _tail, cov50, cov80 = _dispersion_diagnostics(
+    pit_ks, _tail, cov50, cov80 = dispersion_diagnostics(
         df, "SkewNormal", df["Result"].to_numpy(), strategy="baseline"
     )
     assert cov50 < 0.35
@@ -916,7 +916,7 @@ def test_randomized_pit_ks_collapses_count_lattice():
     assert _infer_dist_from_columns(df) == "NegBin"
     cdf, pmf = _pred_cdf_pmf(df, "NegBin", y, strategy="baseline")
     mid_ks = _ks_uniform(cdf - 0.5 * pmf)
-    rand_ks = _randomized_pit_ks(df, "NegBin", y, strategy="baseline")
+    rand_ks = randomized_pit_ks(df, "NegBin", y, strategy="baseline")
     assert rand_ks < mid_ks - 0.02  # randomization removes the discreteness inflation
     assert rand_ks < 0.05  # calibrated cell clears the gate on the fixed statistic
 
@@ -944,12 +944,12 @@ def test_randomized_pit_ks_honors_skewnormal_zero_atom():
         }
     )
 
-    gated_ks = _randomized_pit_ks(frame, "SkewNormal", y, strategy="none")
-    ungated_ks = _randomized_pit_ks(frame.drop(columns="Gate"), "SkewNormal", y, strategy="none")
+    gated_ks = randomized_pit_ks(frame, "SkewNormal", y, strategy="none")
+    ungated_ks = randomized_pit_ks(frame.drop(columns="Gate"), "SkewNormal", y, strategy="none")
 
     assert gated_ks < 0.03
     assert ungated_ks > gated_ks + 0.08
-    assert len(_randomized_pit_draws(frame, "SkewNormal", y, strategy="none")) == 25
+    assert len(randomized_pit_draws(frame, "SkewNormal", y, strategy="none")) == 25
 
 
 def test_tail_ks_localizes_over_tail_miscalibration():
@@ -1103,12 +1103,12 @@ def _under_dispersed_skewnorm(n: int = 3000):
 
 def test_gate_g4_reflects_warped_pit():
     df, y = _under_dispersed_skewnorm()
-    raw_ks = _randomized_pit_ks(df, "SkewNormal", y, strategy=TARGET_NORM_NONE)
+    raw_ks = randomized_pit_ks(df, "SkewNormal", y, strategy=TARGET_NORM_NONE)
     # g fit on this cell's own served PIT uniformizes it, so the warped Gate-4 KS must drop.
-    served_pit = _randomized_pit_draws(df, "SkewNormal", y, strategy=TARGET_NORM_NONE)[0]
+    served_pit = randomized_pit_draws(df, "SkewNormal", y, strategy=TARGET_NORM_NONE)[0]
     blob = posthoc.fit_isotonic_pit(served_pit)
     warped = df.assign(PITRecalKnots=json.dumps(blob))
-    warped_ks = _randomized_pit_ks(warped, "SkewNormal", y, strategy=TARGET_NORM_NONE)
+    warped_ks = randomized_pit_ks(warped, "SkewNormal", y, strategy=TARGET_NORM_NONE)
     assert warped_ks < raw_ks
     assert warped_ks < 0.05
 
@@ -1171,7 +1171,7 @@ def test_gate_row_end_to_end_dpo():
 
 _SUM_STRATEGY = "ratio_meanyr"
 # The gate_row keys a persisted endpoint can move. gate_row rounds to 4 dp, so the
-# fidelity test pins the unrounded `_dispersion_diagnostics` beside them.
+# fidelity test pins the unrounded `dispersion_diagnostics` beside them.
 _SUM_FIDELITY_KEYS = (
     "g4_pit_ks",
     "g4_tail_pit_ks",
@@ -1266,8 +1266,8 @@ def test_persisted_endpoints_reproduce_the_family_they_were_generated_from(
 
     actual = source[ACTUAL_COL].to_numpy(dtype=float)
     np.testing.assert_array_equal(
-        _dispersion_diagnostics(endpoints, COMPONENT_SUM_DIST, actual, strategy=_SUM_STRATEGY),
-        _dispersion_diagnostics(source, dist, actual, strategy=_SUM_STRATEGY),
+        dispersion_diagnostics(endpoints, COMPONENT_SUM_DIST, actual, strategy=_SUM_STRATEGY),
+        dispersion_diagnostics(source, dist, actual, strategy=_SUM_STRATEGY),
     )
 
 
@@ -1328,7 +1328,7 @@ def test_gate1_ship_bound_never_narrower_than_rows():
     _, _, date_hi = bootstrap_mean_ci_clustered(d, dates, np.random.default_rng(GATE_SEED))
     assert date_hi < GATE1_NONINF_MARGIN
 
-    mean, _lo, hi = _gate1_brier_ci(p_model, p_book, y, dates)
+    mean, _lo, hi = gate1_brier_ci(p_model, p_book, y, dates)
 
     assert mean == pytest.approx(0.004)
     assert hi > GATE1_NONINF_MARGIN

@@ -40,7 +40,7 @@ def _history_to_eval_frame(
     ``MeanYr`` from the injected lookup; ``Result`` from ``Actual``; ``EV``
     from prediction-level ``Model EV`` (raw-stat units); ``P`` normalized to
     model OVER-probability and ``Odds`` normalized to book UNDER-probability
-    so the existing :func:`_brier_skill_score` semantics hold unchanged.
+    so the existing :func:`brier_skill_vs_book` semantics hold unchanged.
     """
     if history.empty:
         return pd.DataFrame(columns=list(_LIVE_EVAL_COLUMNS))

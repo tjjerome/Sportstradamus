@@ -214,7 +214,7 @@ that fails a gate today is failing on real model quality, not a scorer bug:
 |---|---|---|
 | G4 IQR ratio (orig) | Sharpness-vs-calibration category error + decode/EV artifacts | **Retired** — replaced by PIT-KS; survives as report-only `g4_iqr_ratio` |
 | G5 equal-mass ECE | Positively biased at finite N (false-fails up to 44% of calibrated NFL-N cells) | **Fixed** — Monte-Carlo null-bias offset; gate reads `g5_ece_debiased` |
-| G2/G3 bias gates | ZINB/ZAGamma stored base-distribution μ vs zero-inclusive mean, overstating by `1/(1−π)` | **Fixed** — `_zero_inflated_mean`; gates score the fused `Blended_EV` |
+| G2/G3 bias gates | ZINB/ZAGamma stored base-distribution μ vs zero-inclusive mean, overstating by `1/(1−π)` | **Fixed** — `zero_inflated_mean`; gates score the fused `Blended_EV` |
 | G1 strict-superiority | Over-specified ("at least as good as the book") | **Reframed** — non-inferiority `ci_hi < 0.005`; strict superiority survives as reported `g1_has_edge` |
 | G1 selection-gate proposal | Precision-on-value-picks gate = multiplicity trap (0/6 NFL cells survive Bonferroni) | **KEEP g1 as-is.** Standing rule: never gate on a model-conditioned statistic |
 | G1 −0.0 rounding | Sign-bit preserved; genuinely-negative CI bound in (−5e-5, 0) false-failed | **Fixed** — `np.signbit` |
@@ -692,7 +692,7 @@ Entry: cell fails g4 (either direction) or g2/g3.
 - **Rung B — scale + shape (joint `(c, skew_cal)`, shipped).** Per-cell scale `c` fit so the
   served predictive PIT is Uniform, inside
   [`dispersion._step_calibrate_dispersion`](../../src/sportstradamus/training/dispersion.py) with
-  objective `gate_shape._randomized_pit_ks`, applied via
+  objective `gate_shape.randomized_pit_ks`, applied via
   [`model_prob._dispersion_calibrate`](../../src/sportstradamus/model/model_prob.py). The
   additive skew `skew_cal` on the served SkewNormal `alpha` is fit *jointly* with `c` against
   the same PIT-KS — additive not multiplicative because the direct parameterization has a
@@ -717,7 +717,7 @@ Entry: cell fails g4 (either direction) or g2/g3.
   the fit at the gate's own statistic is the obvious move; minimizing CRPS does not guarantee a
   calibrated PIT. Built as
   [`dispersion._dispersion_pit_ks_loss`](../../src/sportstradamus/training/dispersion.py) (mirrors
-  `_dispersion_crps_loss`, swaps the objective for `gate_shape._randomized_pit_ks`), selected by
+  `_dispersion_crps_loss`, swaps the objective for `gate_shape.randomized_pit_ks`), selected by
   `meditate --count-dispersion-objective pit_ks`; default `crps` keeps production. **Exp-3
   verdict — default flip NOT adopted:** directionally right, an order of magnitude too small to
   matter. A 44-cell offline replay (6 seeded half-splits, base shape recovered by dividing out

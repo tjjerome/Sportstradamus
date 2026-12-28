@@ -37,10 +37,10 @@ _GATE5_DEBIAS_RESAMPLES: int = 200
 _GATE5_DEBIAS_SEED: int = 9173
 
 # Brier and log-loss never see exact 0 or 1 from either model or book.
-_PROBA_CLIP: float = 1e-6
+PROBA_CLIP: float = 1e-6
 
 
-def _calibration_inputs(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray] | None:
+def calibration_inputs(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray] | None:
     """Return ``(p_model, y)`` for the model-only calibration gate (Gate 5).
 
     Needs ``P`` (calibrated model over-probability), ``Line`` (the posted prop line)
@@ -56,7 +56,7 @@ def _calibration_inputs(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray] | Non
     if len(sub) == 0:
         return None
     y = over_label(sub[ACTUAL_COL], sub["Line"])
-    p_model = np.clip(sub["P"].to_numpy(), _PROBA_CLIP, 1 - _PROBA_CLIP)
+    p_model = np.clip(sub["P"].to_numpy(), PROBA_CLIP, 1 - PROBA_CLIP)
     return p_model, y
 
 
@@ -115,36 +115,36 @@ def _book_thin(df: pd.DataFrame) -> bool:
     return sub is not None and _below_cluster_floor(df, sub)
 
 
-def _brier_inputs(
+def priced_brier_inputs(
     df: pd.DataFrame,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, pd.Index] | None:
     """Return ``(p_model, p_book, y, index)`` for the priced Brier gates, or None.
 
     Layers the book's ``Odds`` (book under-probability ⇒ book over = ``1 - Odds``) on
-    top of :func:`_calibration_inputs`. The row set is re-filtered to drop rows with
+    top of :func:`calibration_inputs`. The row set is re-filtered to drop rows with
     non-finite ``Odds`` (so the Brier and ECE row sets can differ when some events
     have a posted line but no book quote). Returns ``None`` when ``Odds`` is missing
     entirely, every priced row is non-finite, or the priced rows fall below the
-    cluster floor. Shared by :func:`_brier_skill_score` and Gate 1
-    (:func:`_gate1_brier_ci`); ``index`` is the surviving-row index so callers can align
+    cluster floor. Shared by :func:`brier_skill_vs_book` and Gate 1
+    (:func:`gate1_brier_ci`); ``index`` is the surviving-row index so callers can align
     ancillary columns (Date, Player) to the same rows without re-deriving the filter.
     """
     sub = _priced_rows(df)
     if sub is None:
         return None
     y = over_label(sub[ACTUAL_COL], sub["Line"])
-    p_model = np.clip(sub["P"].to_numpy(), _PROBA_CLIP, 1 - _PROBA_CLIP)
-    p_book = np.clip(1.0 - sub["Odds"].to_numpy(), _PROBA_CLIP, 1 - _PROBA_CLIP)
+    p_model = np.clip(sub["P"].to_numpy(), PROBA_CLIP, 1 - PROBA_CLIP)
+    p_book = np.clip(1.0 - sub["Odds"].to_numpy(), PROBA_CLIP, 1 - PROBA_CLIP)
     return p_model, p_book, y, sub.index
 
 
-def _brier_skill_score(df: pd.DataFrame) -> float | None:
+def brier_skill_vs_book(df: pd.DataFrame) -> float | None:
     """1 - brier(model_P) / brier(book_over) on the test set, or None if cols absent.
 
     Informational summary kept on the :class:`Scorecard` / run log; the Gate-1 ship
-    signal is the paired bootstrap CI in :func:`_gate1_brier_ci`, not this ratio.
+    signal is the paired bootstrap CI in :func:`gate1_brier_ci`, not this ratio.
     """
-    inputs = _brier_inputs(df)
+    inputs = priced_brier_inputs(df)
     if inputs is None:
         return None
     p_model, p_book, y, _ = inputs
@@ -161,18 +161,18 @@ def _standalone_g1_hi(
     """Gate-1 CI upper bound for the *pre-blend* model probabilities (``P_standalone``).
 
     Scored on the same priced rows as the fused gate (``index`` from
-    :func:`_brier_inputs`) against the same book, resampling the same game ``dates``,
+    :func:`priced_brier_inputs`) against the same book, resampling the same game ``dates``,
     so the two upper bounds are directly comparable: it shows whether the standalone
     model or the book carries the fused pass. Report-only — never a ship term.
     ``None`` when the column is absent (CSVs predating the dump).
     """
     if "P_standalone" not in df.columns:
         return None
-    p_sa = np.clip(df.loc[index, "P_standalone"].to_numpy(), _PROBA_CLIP, 1 - _PROBA_CLIP)
-    return _gate1_brier_ci(p_sa, p_book, y, dates)[2]
+    p_sa = np.clip(df.loc[index, "P_standalone"].to_numpy(), PROBA_CLIP, 1 - PROBA_CLIP)
+    return gate1_brier_ci(p_sa, p_book, y, dates)[2]
 
 
-def _gate1_brier_ci(
+def gate1_brier_ci(
     p_model: np.ndarray, p_book: np.ndarray, y: np.ndarray, dates: np.ndarray
 ) -> tuple[float, float, float]:
     """Gate 1's ship CI of the per-event (model - book) Brier difference.
@@ -190,7 +190,7 @@ def _gate1_brier_ci(
     return max(by_rows, by_dates, key=lambda ci: ci[2])
 
 
-def _gate1_brier_ci_clustered(
+def gate1_brier_ci_clustered(
     p_model: np.ndarray, p_book: np.ndarray, y: np.ndarray, cluster_ids: np.ndarray
 ) -> tuple[float, float, float]:
     """Gate 1 paired Brier CI under a player-clustered bootstrap (reported, never decisive)."""
@@ -198,7 +198,7 @@ def _gate1_brier_ci_clustered(
     return bootstrap_mean_ci_clustered(d, cluster_ids, np.random.default_rng(GATE_SEED))
 
 
-def _gate5_ece_equal_mass(p_model: np.ndarray, y: np.ndarray, n_bins: int = _ECE_BINS) -> float:
+def gate5_ece_equal_mass(p_model: np.ndarray, y: np.ndarray, n_bins: int = _ECE_BINS) -> float:
     """Gate 5 — equal-mass expected calibration error.
 
     Bins ``p_model`` into ``n_bins`` equal-mass bins (``pd.qcut``) and returns the
@@ -225,7 +225,7 @@ def _gate5_ece_equal_mass(p_model: np.ndarray, y: np.ndarray, n_bins: int = _ECE
     return float(ece)
 
 
-def _ece_debias_offset(
+def ece_debias_offset(
     p_model: np.ndarray,
     *,
     n_resamples: int = _GATE5_DEBIAS_RESAMPLES,
@@ -234,7 +234,7 @@ def _ece_debias_offset(
     """Roelofs (2022) Monte-Carlo bias correction for the equal-mass ECE.
 
     The binned ECE estimator is positively biased at finite N — even a
-    perfectly calibrated model produces ``_gate5_ece_equal_mass > 0``
+    perfectly calibrated model produces ``gate5_ece_equal_mass > 0``
     because sampling noise in each bin's mean-``y`` inflates
     ``|mean_p - mean_y|``. Per the lifecycle gate audit this falsely fails up
     to 44.6 % of perfectly calibrated NFL-N≈240 cells.
@@ -243,7 +243,7 @@ def _ece_debias_offset(
     hypothesis that ``p_model`` IS the calibration, by drawing
     ``y ~ Bernoulli(p_model)`` ``n_resamples`` times and averaging the
     resulting ECEs. Subtract that offset from the raw ECE in
-    :func:`_gate5_ece_debiased`. Returns ``nan`` on empty input.
+    :func:`gate5_ece_debiased`. Returns ``nan`` on empty input.
     """
     if rng is None:
         rng = np.random.default_rng(_GATE5_DEBIAS_SEED)
@@ -253,11 +253,11 @@ def _ece_debias_offset(
     eces = np.empty(n_resamples, dtype=float)
     for i in range(n_resamples):
         y_null = (rng.uniform(size=len(p)) < p).astype(float)
-        eces[i] = _gate5_ece_equal_mass(p, y_null)
+        eces[i] = gate5_ece_equal_mass(p, y_null)
     return float(np.nanmean(eces))
 
 
-def _gate5_ece_debiased(
+def gate5_ece_debiased(
     p_model: np.ndarray,
     y: np.ndarray,
     *,
@@ -270,10 +270,10 @@ def _gate5_ece_debiased(
     preserving genuine miscalibration signal. Falls back to the raw ECE
     if either term is non-finite (degenerate inputs).
     """
-    raw = _gate5_ece_equal_mass(p_model, y)
+    raw = gate5_ece_equal_mass(p_model, y)
     if not np.isfinite(raw):
         return raw
-    offset = _ece_debias_offset(p_model, n_resamples=n_resamples, rng=rng)
+    offset = ece_debias_offset(p_model, n_resamples=n_resamples, rng=rng)
     if not np.isfinite(offset):
         return raw
     return float(raw - offset)

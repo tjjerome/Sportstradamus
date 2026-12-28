@@ -9,8 +9,8 @@ from scipy.stats import skewnorm
 from sportstradamus.helpers import skewnormal_loc_from_mean
 from sportstradamus.helpers.bootstrap import GATE_SEED, bootstrap_ratio_ci_clustered
 from sportstradamus.helpers.training_quotes import AUTHENTIC, AUTHENTICITY_VALUES
-from sportstradamus.training.gate_mean import _gate23_segment_match, _segment_masks
-from sportstradamus.training.gate_probability import _gate5_ece_debiased
+from sportstradamus.training.gate_mean import gate23_segment_match, segment_masks
+from sportstradamus.training.gate_probability import gate5_ece_debiased
 from sportstradamus.training.gate_thresholds import (
     GATE1_NONINF_MARGIN,
     GATE2_STAR_Z_MAX,
@@ -232,11 +232,11 @@ def _two_part_candidate_oof_audit(
     gate_frame = splits["X_validation"].copy()
     gate_frame["Result"] = result
     gate_frame["Player"] = players
-    star_mask, bench_mask = _segment_masks(gate_frame)
-    gate2_z = _gate23_segment_match(marginal_mean, result, star_mask)[-1]
-    gate3_z = _gate23_segment_match(marginal_mean, result, bench_mask)[-1]
+    star_mask, bench_mask = segment_masks(gate_frame)
+    gate2_z = gate23_segment_match(marginal_mean, result, star_mask)[-1]
+    gate3_z = gate23_segment_match(marginal_mean, result, bench_mask)[-1]
     pits = _two_part_pit_diagnostics(fit, result, roles, positions)
-    ece = _gate5_ece_debiased(fit.oof_pooled_over, outcome)
+    ece = gate5_ece_debiased(fit.oof_pooled_over, outcome)
     rate_error = abs(float(fit.oof_pooled_over.mean() - outcome.mean()))
 
     meanyr = gate_frame["MeanYr"].to_numpy(dtype=float)

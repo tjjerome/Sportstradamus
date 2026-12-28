@@ -58,7 +58,7 @@ ACTUAL_COL = "Result"
 # simulation's draws) has no per-row family params for `_infer_dist_from_columns` to key on, so
 # Gate 4 would silently fall back to the point-IQR estimator. Instead its producer persists the
 # CDF endpoints it sampled, and the gate reads them. The four quantiles are the complete set the gate asks for
-# (`_iqr_pred_analytical` at 0.25/0.75, `_dispersion_diagnostics` at 0.10/0.25/0.75/0.90);
+# (`_iqr_pred_analytical` at 0.25/0.75, `dispersion_diagnostics` at 0.10/0.25/0.75/0.90);
 # `SUM_CDF` / `SUM_PMF` are evaluated at the row's own realized outcome and nowhere else.
 COMPONENT_SUM_DIST = "ComponentSum"
 COMPONENT_SUM_QUANTILE_COLUMNS: dict[float, str] = {
@@ -180,7 +180,7 @@ def load_test_set(path: Path, pred_col: str) -> pd.DataFrame:
     )
     out = df[sorted(required | optional | dist_params)].copy()
     # Filter non-finite rows on required columns only — missing P/Odds/Line rows
-    # are filtered locally inside _brier_skill_score so older CSVs that lack
+    # are filtered locally inside brier_skill_vs_book so older CSVs that lack
     # those columns still pass the harness.
     required_view = out[list(required)].replace([np.inf, -np.inf], np.nan)
     out = out[required_view.notna().all(axis=1)]

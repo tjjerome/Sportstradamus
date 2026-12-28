@@ -15,28 +15,28 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.training.gate_mean import (
-    _gate6_legs,
-    _gate23_segment_match,
     _raw_segment_z,
-    _segment_masks,
-    _zero_inflated_mean,
+    gate6_legs,
+    gate23_segment_match,
+    segment_masks,
+    zero_inflated_mean,
 )
 from sportstradamus.training.gate_probability import (
     _book_thin,
-    _brier_inputs,
-    _brier_skill_score,
-    _calibration_inputs,
-    _ece_debias_offset,
-    _gate1_brier_ci,
-    _gate1_brier_ci_clustered,
-    _gate5_ece_equal_mass,
     _standalone_g1_hi,
+    brier_skill_vs_book,
+    calibration_inputs,
+    ece_debias_offset,
+    gate1_brier_ci,
+    gate1_brier_ci_clustered,
+    gate5_ece_equal_mass,
+    priced_brier_inputs,
 )
 from sportstradamus.training.gate_shape import (
     _DECODE_FALLBACK_STRATEGY,
-    _dispersion_diagnostics,
-    _gate4_iqr_spread,
-    _gate4_pit_ks_threshold,
+    dispersion_diagnostics,
+    gate4_iqr_spread,
+    gate4_pit_ks_threshold,
 )
 from sportstradamus.training.gate_thresholds import apply_thresholds
 from sportstradamus.training.model_strategy import parse_controls, validate_strategy_frame
@@ -167,16 +167,16 @@ def gate_row(
         market = market or identity.market
     actual = df[ACTUAL_COL].to_numpy()
     pred = df[pred_col].to_numpy()
-    bias_pred = _zero_inflated_mean(df, pred)
-    star_mask, bench_mask = _segment_masks(df)
+    bias_pred = zero_inflated_mean(df, pred)
+    star_mask, bench_mask = segment_masks(df)
 
     # Gates 2/3 — model on the fused mean (pred_col is Blended_EV in production); the
     # oracle (pred = actual) zeroes abs_diff / z, sigma unchanged. The raw-EV view rides
     # along as a reported diagnostic so the model-compression signal isn't masked by fusion.
-    g2_pred, g2_true, g2_abs, g2_sigma, g2_z = _gate23_segment_match(bias_pred, actual, star_mask)
-    _, _, _, _, g2_z_oracle = _gate23_segment_match(actual, actual, star_mask)
-    g3_pred, g3_true, g3_abs, g3_sigma, g3_z = _gate23_segment_match(bias_pred, actual, bench_mask)
-    _, _, _, _, g3_z_oracle = _gate23_segment_match(actual, actual, bench_mask)
+    g2_pred, g2_true, g2_abs, g2_sigma, g2_z = gate23_segment_match(bias_pred, actual, star_mask)
+    _, _, _, _, g2_z_oracle = gate23_segment_match(actual, actual, star_mask)
+    g3_pred, g3_true, g3_abs, g3_sigma, g3_z = gate23_segment_match(bias_pred, actual, bench_mask)
+    _, _, _, _, g3_z_oracle = gate23_segment_match(actual, actual, bench_mask)
     g2_z_raw, g3_z_raw = _raw_segment_z(df, actual, star_mask, bench_mask)
 
     # Gate 4 — randomized-PIT KS-uniformity of the predictive CDF (whole-distribution
@@ -191,34 +191,34 @@ def gate_row(
     decode_for_g4 = decode_strategy or strategy
     g_pit_ks = g_tail_pit_ks = g_cov50 = g_cov80 = None
     if g4_dist is not None:
-        g4_iqr_pred, g4_iqr_true, g4_ratio = _gate4_iqr_spread(
+        g4_iqr_pred, g4_iqr_true, g4_ratio = gate4_iqr_spread(
             actual, pred, df=df, dist=g4_dist, strategy=decode_for_g4
         )
-        g_pit_ks, g_tail_pit_ks, g_cov50, g_cov80 = _dispersion_diagnostics(
+        g_pit_ks, g_tail_pit_ks, g_cov50, g_cov80 = dispersion_diagnostics(
             df, g4_dist, actual, strategy=decode_for_g4
         )
     else:
-        g4_iqr_pred, g4_iqr_true, g4_ratio = _gate4_iqr_spread(actual, pred)
-    g4_pit_ks_max = _gate4_pit_ks_threshold(len(df))
-    _, _, g4_ratio_oracle = _gate4_iqr_spread(actual, actual)
+        g4_iqr_pred, g4_iqr_true, g4_ratio = gate4_iqr_spread(actual, pred)
+    g4_pit_ks_max = gate4_pit_ks_threshold(len(df))
+    _, _, g4_ratio_oracle = gate4_iqr_spread(actual, actual)
 
     # Gate 1 — paired Brier vs book (the wider of the row and game-date bootstraps). Needs
     # Odds, plus Date once priced; blank ⇒ "no book to beat, model wins by default" unless the
     # book is thin (the convention is doc'd at the module header and applied at
     # verdict-wiring time). Oracle p_model = y (the label itself, 0.5 at a tie).
-    brier_in = _brier_inputs(df)
+    brier_in = priced_brier_inputs(df)
     if brier_in is None:
         g1_mean = g1_lo = g1_hi = g1_mean_o = g1_lo_o = g1_hi_o = bss = None
         g1_clustered_hi = g1_standalone_hi = None
     else:
         p_model_b, p_book, y_b, priced_index = brier_in
         dates = df.loc[priced_index, "Date"].to_numpy()
-        g1_mean, g1_lo, g1_hi = _gate1_brier_ci(p_model_b, p_book, y_b, dates)
-        g1_mean_o, g1_lo_o, g1_hi_o = _gate1_brier_ci(y_b, p_book, y_b, dates)
-        bss = _brier_skill_score(df)
+        g1_mean, g1_lo, g1_hi = gate1_brier_ci(p_model_b, p_book, y_b, dates)
+        g1_mean_o, g1_lo_o, g1_hi_o = gate1_brier_ci(y_b, p_book, y_b, dates)
+        bss = brier_skill_vs_book(df)
         g1_clustered_hi = None
         if "Player" in df.columns:
-            g1_clustered_hi = _gate1_brier_ci_clustered(
+            g1_clustered_hi = gate1_brier_ci_clustered(
                 p_model_b, p_book, y_b, df.loc[priced_index, "Player"].to_numpy()
             )[2]
         g1_standalone_hi = _standalone_g1_hi(df, p_book, y_b, priced_index, dates)
@@ -226,33 +226,33 @@ def gate_row(
     # Gate 5 — model-only calibration. Needs P + Line (NOT Odds) — Gate 5 checks the
     # model's probabilities against outcomes; the book doesn't enter. Blank only if
     # P or Line is missing entirely; that's "couldn't compute", NOT auto-pass.
-    cal_in = _calibration_inputs(df)
+    cal_in = calibration_inputs(df)
     if cal_in is None:
         g5_ece = g5_ece_o = g5_ece_db = g5_ece_db_o = g5_ece_bias = None
     else:
         p_model_c, y_c = cal_in
-        g5_ece = _gate5_ece_equal_mass(p_model_c, y_c)
-        g5_ece_o = _gate5_ece_equal_mass(y_c, y_c)
+        g5_ece = gate5_ece_equal_mass(p_model_c, y_c)
+        g5_ece_o = gate5_ece_equal_mass(y_c, y_c)
         # Roelofs (2022) bias-correction. Per the lifecycle gate audit the
         # raw equal-mass ECE falsely fails ~45% of perfectly calibrated
         # NFL-N≈240 cells; the debiased variant is the one apply_thresholds
         # actually checks. The model-row offset uses the model's own
         # probabilities; the oracle row uses ``p = y``, deterministic off a tie,
         # so its null offset is only the coin-flip noise of its tie rows.
-        g5_ece_bias = _ece_debias_offset(p_model_c)
+        g5_ece_bias = ece_debias_offset(p_model_c)
         g5_ece_db = (
             float(g5_ece - g5_ece_bias)
             if np.isfinite(g5_ece) and np.isfinite(g5_ece_bias)
             else g5_ece
         )
-        oracle_bias = _ece_debias_offset(y_c)
+        oracle_bias = ece_debias_offset(y_c)
         g5_ece_db_o = (
             float(g5_ece_o - oracle_bias)
             if np.isfinite(g5_ece_o) and np.isfinite(oracle_bias)
             else g5_ece_o
         )
 
-    g6 = _gate6_legs(df, pred_col, league=league, prior_g6_fired=prior_g6_fired)
+    g6 = gate6_legs(df, pred_col, league=league, prior_g6_fired=prior_g6_fired)
 
     r = _round_gate_value
     return {

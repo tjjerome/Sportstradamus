@@ -12,7 +12,7 @@ import pandas as pd
 from scipy.optimize import minimize, minimize_scalar
 
 from sportstradamus.helpers.distributions import skewnormal_loc_from_mean
-from sportstradamus.training.gate_shape import _randomized_pit_ks
+from sportstradamus.training.gate_shape import randomized_pit_ks
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
 
 # Search range for the dispersion scalar c: the SkewNormal fit here, the count and mixture fits
@@ -65,7 +65,7 @@ def _served_sn_pit_ks(
     )
     if gate is not None:
         df["Gate"] = gate
-    return _randomized_pit_ks(df, "SkewNormal", y, strategy=TARGET_NORM_NONE)
+    return randomized_pit_ks(df, "SkewNormal", y, strategy=TARGET_NORM_NONE)
 
 
 def fit_skewnorm_dispersion_c(

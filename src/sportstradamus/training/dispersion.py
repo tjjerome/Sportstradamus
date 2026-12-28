@@ -14,7 +14,7 @@ from sportstradamus.helpers import (
 from sportstradamus.helpers.distributions import _DP_PHI_CEILING, _dp_mu_from_mean
 from sportstradamus.training import posthoc
 from sportstradamus.training.decode import _scale_mixture
-from sportstradamus.training.gate_shape import _randomized_pit_draws, _randomized_pit_ks
+from sportstradamus.training.gate_shape import randomized_pit_draws, randomized_pit_ks
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
 from sportstradamus.training.skewnorm_dispersion import (
     _DISPERSION_C_BOUNDS,
@@ -134,7 +134,7 @@ def _dispersion_pit_ks_loss(
     params = _count_pit_frame(
         dist, c, val_weighted_mean, gate_blend_val, r_blend_val, alpha_blend_val, phi_blend_val
     )
-    ks = _randomized_pit_ks(params, dist, y_val_arr, strategy=TARGET_NORM_NONE)
+    ks = randomized_pit_ks(params, dist, y_val_arr, strategy=TARGET_NORM_NONE)
     reg = _LOG_C_PENALTY * np.log(c) ** 2
     return ks + reg
 
@@ -161,7 +161,7 @@ def _blended_val_pit(fused: dict, y_val: np.ndarray) -> np.ndarray:
     # A gated continuous head has a genuine atom at zero. Averaging randomized draws
     # would collapse that jump back to a non-uniform mid-PIT. Preserve a draw-by-row
     # matrix so Rung C can keep every row's draws together in cross-validation.
-    draws = _randomized_pit_draws(params, "SkewNormal", y_val, strategy=TARGET_NORM_NONE)
+    draws = randomized_pit_draws(params, "SkewNormal", y_val, strategy=TARGET_NORM_NONE)
     return draws[0] if len(draws) == 1 else np.stack(draws)
 
 
@@ -189,7 +189,7 @@ def _calibrate_mixture_dispersion(out: dict, fused: dict, y_val_arr: np.ndarray)
     mix_val = fused["mix_blend_val"]
 
     def _served_pit_ks(c: float) -> float:
-        return _randomized_pit_ks(
+        return randomized_pit_ks(
             _mixture_pit_frame(_scale_mixture(mix_val, c)),
             "Mixture",
             y_val_arr,

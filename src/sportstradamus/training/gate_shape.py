@@ -130,7 +130,7 @@ def _apply_pit_recal_by_row(df: pd.DataFrame, values: np.ndarray) -> np.ndarray:
     return out
 
 
-def _randomized_pit_draws(
+def randomized_pit_draws(
     df: pd.DataFrame, dist: str, y: np.ndarray, *, strategy: str
 ) -> list[np.ndarray]:
     """Seeded randomized-PIT samples used by Gate 4 and its over-tail diagnostic.
@@ -173,19 +173,19 @@ def _randomized_pit_draws(
     return [lower + rng.random(n) * (upper - lower) for _ in range(RANDOMIZED_PIT_DRAWS)]
 
 
-def _randomized_pit_ks(df: pd.DataFrame, dist: str, y: np.ndarray, *, strategy: str) -> float:
+def randomized_pit_ks(df: pd.DataFrame, dist: str, y: np.ndarray, *, strategy: str) -> float:
     """Whole-CDF KS distance from Uniform of the randomized PIT — the Gate-4 statistic.
 
     One KS threshold spans continuous and count cells because the randomized PIT (see
-    :func:`_randomized_pit_draws`) is exactly Uniform under calibration for either; the
+    :func:`randomized_pit_draws`) is exactly Uniform under calibration for either; the
     non-randomized mid-PIT would fail well-calibrated count cells on discreteness alone.
     Averaged over the seeded draws so the gate is reproducible.
     """
-    draws = _randomized_pit_draws(df, dist, y, strategy=strategy)
+    draws = randomized_pit_draws(df, dist, y, strategy=strategy)
     return float(np.mean([_ks_uniform(u) for u in draws]))
 
 
-def _gate4_pit_ks_threshold(n: int) -> float:
+def gate4_pit_ks_threshold(n: int) -> float:
     """Per-cell Gate-4 bound: ``max(δ, 1.358/√n)`` — the larger of the effect-size floor
     (worst-case alt-line mispricing ``δ`` ≈ the vig) and the cell's KS α=0.05 critical
     value (never fail a cell below the miscalibration its ``n`` can resolve).
@@ -195,7 +195,7 @@ def _gate4_pit_ks_threshold(n: int) -> float:
     return max(_GATE4_PIT_KS_DELTA, _GATE4_KS_NOISE_COEF / float(np.sqrt(n)))
 
 
-def _dispersion_diagnostics(
+def dispersion_diagnostics(
     df: pd.DataFrame, dist: str, actual: np.ndarray, *, strategy: str
 ) -> tuple[float, float, float, float]:
     """Gate-4 statistic + reported triple: ``(pit_ks, tail_pit_ks, central50, central80)``.
@@ -209,7 +209,7 @@ def _dispersion_diagnostics(
     wide. Coverage is nominal-lumpy on the discrete count families (integer-quantile
     endpoints), exact on the continuous SkewNormal / Mixture cells.
     """
-    draws = _randomized_pit_draws(df, dist, actual, strategy=strategy)
+    draws = randomized_pit_draws(df, dist, actual, strategy=strategy)
     pit_ks = float(np.mean([_ks_uniform(u) for u in draws]))
     tail_pit_ks = float(np.mean([_tail_ks_uniform(u) for u in draws]))
     lo50 = _pred_ppf(df, dist, 0.25, strategy=strategy)
@@ -221,7 +221,7 @@ def _dispersion_diagnostics(
     return pit_ks, tail_pit_ks, cov50, cov80
 
 
-def _gate4_iqr_spread(
+def gate4_iqr_spread(
     actual: np.ndarray,
     pred: np.ndarray,
     *,

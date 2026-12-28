@@ -63,13 +63,13 @@ def _corr(x: np.ndarray, y: np.ndarray) -> float:
     return float(np.corrcoef(x, y)[0, 1])
 
 
-def _segment_masks(df: pd.DataFrame, n_deciles: int = N_DECILES) -> tuple[np.ndarray, np.ndarray]:
+def segment_masks(df: pd.DataFrame, n_deciles: int = N_DECILES) -> tuple[np.ndarray, np.ndarray]:
     """Return ``(star_mask, bench_mask)`` boolean arrays over ``df`` rows by ``MeanYr``.
 
     ``star`` = the top-mean decile (value-quantile threshold, ties included); ``bench``
     = the bottom-mean quartile (:data:`BOTTOM_QUARTILE_FRAC`, rank-based equal-frequency
     so it is never empty on tiny frames). Shared by ``scorecard.scorecard`` and the segment
-    gates (:func:`_gate23_segment_match`) so both slice players identically.
+    gates (:func:`gate23_segment_match`) so both slice players identically.
     """
     star_mask = (df[DECILE_COL] >= df[DECILE_COL].quantile(1 - 1 / n_deciles)).to_numpy()
     rank = df[DECILE_COL].rank(method="first").to_numpy()
@@ -78,7 +78,7 @@ def _segment_masks(df: pd.DataFrame, n_deciles: int = N_DECILES) -> tuple[np.nda
     return star_mask, bench_mask
 
 
-def _gate23_segment_match(
+def gate23_segment_match(
     pred: np.ndarray, actual: np.ndarray, mask: np.ndarray
 ) -> tuple[float, float, float, float, float]:
     """Gates 2/3 — bias-vs-spread match of predicted vs true mean on one segment.
@@ -119,14 +119,14 @@ def _raw_segment_z(
     """
     if "EV" not in df.columns:
         return None, None
-    raw = _zero_inflated_mean(df, df["EV"].to_numpy(dtype=float))
+    raw = zero_inflated_mean(df, df["EV"].to_numpy(dtype=float))
     return (
-        _gate23_segment_match(raw, actual, star_mask)[4],
-        _gate23_segment_match(raw, actual, bench_mask)[4],
+        gate23_segment_match(raw, actual, star_mask)[4],
+        gate23_segment_match(raw, actual, bench_mask)[4],
     )
 
 
-def _zero_inflated_mean(df: pd.DataFrame, pred: np.ndarray) -> np.ndarray:
+def zero_inflated_mean(df: pd.DataFrame, pred: np.ndarray) -> np.ndarray:
     """Recover E[Y] = (1 - π)·μ for the bias gates on zero-inflated count cells.
 
     ZINB/ZAGamma and gated SkewNormal store the BASE-distribution mean in ``EV``: the betting path factors
@@ -162,7 +162,7 @@ _GATE6_BLANK_LEGS: dict[str, float | None] = {
 }
 
 
-def _gate6_legs(
+def gate6_legs(
     df: pd.DataFrame,
     pred_col: str,
     *,
@@ -190,7 +190,7 @@ def _gate6_legs(
     meanyr = work[DECILE_COL].to_numpy()
     mean10 = work["Mean10"].to_numpy()
     result = work[ACTUAL_COL].to_numpy()
-    pred = _zero_inflated_mean(work, work[pred_col].to_numpy(dtype=float))
+    pred = zero_inflated_mean(work, work[pred_col].to_numpy(dtype=float))
     players = work["Player"].to_numpy()
     rng = np.random.default_rng(GATE_SEED)
     out = dict(_GATE6_BLANK_LEGS)

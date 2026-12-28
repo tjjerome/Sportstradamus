@@ -37,8 +37,8 @@ import tabulate
 from sportstradamus import data
 from sportstradamus.helpers.io import read_history
 from sportstradamus.helpers.provenance import git_sha
-from sportstradamus.training.gate_mean import _corr, _segment_masks
-from sportstradamus.training.gate_probability import _brier_skill_score
+from sportstradamus.training.gate_mean import _corr, segment_masks
+from sportstradamus.training.gate_probability import brier_skill_vs_book
 from sportstradamus.training.gate_rows import (
     SHIP_PRED_COL,
     _decode_strategy_for_frame,
@@ -185,11 +185,11 @@ def scorecard(
 
     table = decile_table(df, pred_col, n_deciles)
     top = table.iloc[-1]
-    star_mask, bq_mask = _segment_masks(df, n_deciles)
+    star_mask, bq_mask = segment_masks(df, n_deciles)
     bottom_quartile_bias = float(np.mean(pred[bq_mask] - actual[bq_mask]))
     bottom_quartile_mean = float(np.mean(actual[bq_mask]))
     bottom_quartile_mae = float(np.mean(np.abs(pred[bq_mask] - actual[bq_mask])))
-    brier_skill = _brier_skill_score(df)
+    brier_skill = brier_skill_vs_book(df)
 
     return Scorecard(
         timestamp=datetime.now(UTC).isoformat(timespec="seconds"),
