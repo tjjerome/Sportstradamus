@@ -1,5 +1,6 @@
 """The app level: the launch command and the CSS injection block (fonts, classes, starfield)."""
 
+import ast
 import re
 import subprocess
 from pathlib import Path
@@ -53,3 +54,17 @@ def test_dashboard_command_exits_with_streamlits_status(monkeypatch):
     assert result.exit_code == 3
     assert launched[0][1:4] == ["-m", "streamlit", "run"]
     assert Path(launched[0][4]) == Path("src/sportstradamus/dashboard/app.py").resolve()
+
+
+def test_the_default_page_declares_no_route_of_its_own():
+    """Streamlit serves the default page at the root and ignores its ``url_path``, so one
+    declared there names a route (``/tonight``) that answers "Page not found"."""
+    pages = [
+        {keyword.arg: keyword.value for keyword in node.keywords}
+        for node in ast.walk(ast.parse(APP))
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "st.Page"
+    ]
+    default = [page for page in pages if "default" in page]
+    assert len(default) == 1
+    assert "url_path" not in default[0]
+    assert all("url_path" in page for page in pages if "default" not in page)

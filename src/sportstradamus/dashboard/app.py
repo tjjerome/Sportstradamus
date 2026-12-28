@@ -66,12 +66,13 @@ _surfaces = Path(__file__).parent / "surfaces"
 pg = st.navigation(
     {
         "": [
+            # The default page serves at the root: Streamlit ignores a url_path on it, so
+            # there is no /tonight to link to.
             st.Page(
                 str(_surfaces / "tonight.py"),
                 title="Tonight",
                 icon=":material/dark_mode:",
                 default=True,
-                url_path="tonight",
             ),
             st.Page(
                 str(_surfaces / "board.py"),
