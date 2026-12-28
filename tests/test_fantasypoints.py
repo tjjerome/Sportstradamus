@@ -2409,7 +2409,7 @@ def _freeze_today(monkeypatch, today: date) -> None:
 )
 def test_default_week_names_the_last_completed_week(monkeypatch, today, season, expected):
     _freeze_today(monkeypatch, today)
-    assert fp_source._default_week(season) == expected
+    assert FP_SOURCE.default_context(season, None) == {"season": season, "week": expected}
 
 
 @pytest.mark.parametrize("season", range(2021, 2033))
@@ -2420,9 +2420,9 @@ def test_week_boundary_falls_on_the_tuesday_after_labor_day(monkeypatch, season)
         labor_day += timedelta(days=1)
     anchor = labor_day + timedelta(days=1)
     _freeze_today(monkeypatch, anchor + timedelta(days=13))
-    assert fp_source._default_week(season) == 1
+    assert FP_SOURCE.default_context(season, None)["week"] == 1
     _freeze_today(monkeypatch, anchor + timedelta(days=14))
-    assert fp_source._default_week(season) == 2
+    assert FP_SOURCE.default_context(season, None)["week"] == 2
 
 
 @pytest.mark.parametrize(
@@ -2436,7 +2436,7 @@ def test_week_boundary_falls_on_the_tuesday_after_labor_day(monkeypatch, season)
 )
 def test_default_season_flips_in_july(monkeypatch, today, expected):
     _freeze_today(monkeypatch, today)
-    assert fp_source._default_season() == expected
+    assert FP_SOURCE.default_context(None, None)["season"] == expected
 
 
 def test_shipped_catalog_templates_the_period_on_every_entry():
