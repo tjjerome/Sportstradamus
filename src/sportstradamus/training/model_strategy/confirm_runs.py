@@ -373,15 +373,13 @@ def confirm_median_seconds(league: str | None = None, market: str | None = None)
 
 
 def _candidate_identity(candidate: dict, matrix_hash: str | None = None) -> ArtifactIdentity:
-    """The nominated recipe's identity, rebound to ``matrix_hash`` when a retrain moved the matrix.
+    """The nominated recipe's identity, rebound to ``matrix_hash`` when the walk's matrix differs.
 
-    ``_run_meditate`` passes ``--force``, which updates the league gamelogs and appends gamedays, so
-    a confirm retrain routinely lands on a different training matrix than the search scored — every
-    cell of the first overnight run did. What confirmation tests is the *recipe*; the board's
-    pre-retrain matrix hash is stale by construction, and the corner fingerprint binds it, so
-    comparing either against the retrain rejects recipes the six gates just passed. The same-retrain
-    invariant that actually matters — pickle and model_stats agreeing — is enforced in
-    :func:`_produced_artifacts_match`.
+    A walk trains on the frame :func:`pin_cell_matrix` froze when it began, which need not be the
+    matrix the search scored. What confirmation tests is the *recipe*; the board's matrix hash can
+    be stale, and the corner fingerprint binds it, so comparing either against the retrain rejects
+    recipes the six gates just passed. The same-retrain invariant that actually matters — pickle
+    and model_stats agreeing — is enforced in :func:`_produced_artifacts_match`.
     """
     matrix = candidate["matrix_hash"] if matrix_hash is None else matrix_hash
     return ArtifactIdentity(

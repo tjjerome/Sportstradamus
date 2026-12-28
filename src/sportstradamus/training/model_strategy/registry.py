@@ -23,7 +23,6 @@ from sportstradamus.training.model_strategy.specs import (
 from sportstradamus.training.role_specs import role_spec_for
 
 BASE_STRUCTURAL_STRATEGY = "none"
-BASE_ARTIFACT_SCHEMA_VERSION = 1
 
 CAP_DETERMINISTIC_TRAIN = "deterministic_train"
 CAP_FULL_HPO = "full_hpo"

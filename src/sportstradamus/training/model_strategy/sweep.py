@@ -210,8 +210,6 @@ def _drain(futures: list[Future]) -> None:
     for future in futures:
         try:
             future.result()
-        except KeyboardInterrupt:
-            raise
         except Exception as exc:  # one cell's crash must not cost the other cells
             echo_above_bar(f"  cell failed — {type(exc).__name__}: {exc}", fg="red", err=True)
 

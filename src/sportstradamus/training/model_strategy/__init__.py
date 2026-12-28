@@ -36,7 +36,6 @@ from sportstradamus.training.model_strategy.identity import (
     validate_strategy_frame,
 )
 from sportstradamus.training.model_strategy.registry import (
-    BASE_ARTIFACT_SCHEMA_VERSION,
     BASE_STRUCTURAL_STRATEGY,
     CAP_CONFIRM,
     CAP_DETERMINISTIC_TRAIN,
@@ -66,7 +65,6 @@ from sportstradamus.training.model_strategy.registry import (
 
 __all__ = [
     "ARTIFACT_SCHEMA_CSV_COLUMN",
-    "BASE_ARTIFACT_SCHEMA_VERSION",
     "BASE_STRUCTURAL_STRATEGY",
     "CAP_CONFIRM",
     "CAP_DETERMINISTIC_TRAIN",

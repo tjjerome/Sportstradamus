@@ -401,7 +401,7 @@ def _board_candidate_row(row: pd.Series, context, league: str, market: str) -> d
 
 def _required_text(row: pd.Series, field: str, league: str, market: str) -> str:
     value = row.get(field)
-    if not isinstance(value, str) or not value or pd.isna(value):
+    if not isinstance(value, str) or not value:
         raise ValueError(f"{league} {market}: candidate has missing {field}")
     return value
 

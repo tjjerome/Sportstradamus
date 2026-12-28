@@ -20,6 +20,10 @@ from sportstradamus import data as _data_pkg
 from sportstradamus.helpers.archive import _DEFAULT_DB_PATH
 from sportstradamus.helpers.io import market_file_slug
 from sportstradamus.helpers.locks import ORCHESTRATED_ENV_VAR
+from sportstradamus.training.artifacts import (
+    _DETERMINISTIC_MODEL_ROOT,
+    _deterministic_dump_suffix,
+)
 from sportstradamus.training.model_strategy.progress import echo_above_bar
 from sportstradamus.training.model_strategy.registry import (
     StrategySpec,
@@ -31,7 +35,6 @@ from sportstradamus.training.model_strategy.sweep_cells import _REPO_ROOT, _cell
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
 
 _TEST_SETS_ROOT = pathlib.Path(str(pkg_resources.files(_data_pkg) / "test_sets"))
-_DETERMINISTIC_MODEL_ROOT = _REPO_ROOT / "research" / "models" / "deterministic"
 _DETERMINISTIC_LOG_ROOT = _REPO_ROOT / "research" / "logs" / "deterministic"
 
 # Hard ceiling on one deterministic trial, and the cap for a cell nothing has been measured for yet.
@@ -87,7 +90,7 @@ def _decode_strategy(corner: dict[str, str]) -> str:
 def _dump_subdir(corner: dict[str, str], spec: StrategySpec) -> str:
     """Resolve the canonical deterministic namespace for one strategy corner."""
     trained_dist = corner.get("dist", spec.family)
-    suffix = "_hurdle" if trained_dist == "ZINB" and corner.get("zinb_mode") == "hurdle" else ""
+    suffix = _deterministic_dump_suffix(trained_dist, corner.get("zinb_mode"))
     return artifact_namespace(f"{_decode_strategy(corner)}{suffix}", spec)
 
 
