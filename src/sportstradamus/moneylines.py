@@ -536,10 +536,19 @@ def _parse_market_books(game):
     return moneyline_home, moneyline_away, totals, spread_home, spread_away
 
 
+def _window_end(start: datetime, days: int) -> datetime:
+    """The instant ``days`` whole days after ``start``, in UTC.
+
+    Two datetimes in one zoneinfo zone add and compare by wall clock, which is an hour off
+    across a clock change; against a UTC datetime they compare as instants.
+    """
+    return start.astimezone(UTC) + timedelta(days=days)
+
+
 def _store_game_moneylines(archive, game, league, date, day_delta, observed_at):
     """Resolve one game's date + teams and write its moneyline/totals books."""
     game_date = datetime.fromisoformat(game["commence_time"]).astimezone(OWNER_ZONE)
-    if game_date > date + timedelta(days=day_delta):
+    if game_date > _window_end(date, day_delta):
         return
     game_date = game_date.strftime("%Y-%m-%d")
 
@@ -717,7 +726,7 @@ def _event_slate(sports, props, date, req):
             continue
         for event in events.json()["data"] if req.historical else events.json():
             game_date = datetime.fromisoformat(event["commence_time"]).astimezone(OWNER_ZONE)
-            if game_date <= date + timedelta(days=req.day_delta):
+            if game_date <= _window_end(date, req.day_delta):
                 slate.append((sport, league, event, game_date, _region_markets(league, props)))
     return slate
 
@@ -791,7 +800,7 @@ def get_props(
 
 def _game_slate(sports, req, as_of, today_only):
     """``(start, sport_key, league, event)`` for each game after ``as_of``, soonest first."""
-    horizon = datetime.now(OWNER_ZONE) + timedelta(days=req.day_delta)
+    horizon = _window_end(datetime.now(UTC), req.day_delta)
     slate = []
     for sport_key, league in sports:
         events = _get_with_retry(req.event_url_template.format(sport=sport_key), params=req.params)
@@ -801,7 +810,7 @@ def _game_slate(sports, req, as_of, today_only):
         for event in events.json()["data"] if req.historical else events.json():
             start = datetime.fromisoformat(event["commence_time"]).astimezone(OWNER_ZONE)
             same_day = start.date() == as_of.astimezone(OWNER_ZONE).date()
-            if as_of < start <= horizon and (same_day or not today_only):
+            if as_of.astimezone(UTC) < start <= horizon and (same_day or not today_only):
                 slate.append((start, sport_key, league, event))
     return sorted(slate, key=itemgetter(0))
 
@@ -1117,7 +1126,7 @@ def _get_props_from_fixtures(archive, props, fixture_dir: Path, date):
 
         for event in events:
             game_date = datetime.fromisoformat(event["commence_time"]).astimezone(OWNER_ZONE)
-            if game_date > date + timedelta(days=_LIVE_DAY_WINDOW):
+            if game_date > _window_end(date, _LIVE_DAY_WINDOW):
                 continue
             game_date_str = game_date.strftime("%Y-%m-%d")
 

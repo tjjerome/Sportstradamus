@@ -431,6 +431,26 @@ def test_get_moneylines_stamps_a_historical_snapshot_with_its_as_of_time(monkeyp
         assert archive.stamps == [datetime(2025, 6, 1, 6, 0)] * 4
 
 
+def test_the_day_window_is_whole_days_of_elapsed_time_across_a_clock_change(monkeypatch) -> None:
+    """Clocks go forward on 2027-03-14, so the day after noon on the 13th holds 23 wall-clock
+    hours: a game 23.5 hours out is inside the one-day window, one 24.5 hours out is not."""
+    as_of = datetime(2027, 3, 13, 12, 0, tzinfo=_CHICAGO)
+    for commence, stored in (("2027-03-14T17:30:00Z", 4), ("2027-03-14T18:30:00Z", 0)):
+        games = [_game("Los Angeles Lakers", "Boston Celtics", commence=commence)]
+        monkeypatch.setattr(
+            moneylines,
+            "_get_with_retry",
+            lambda url, params=None, games=games: _FakeResponse({"data": games}),
+        )
+        archive = _TeamArchive()
+
+        moneylines.get_moneylines(
+            archive, {"odds_api_max": "km"}, date=as_of, sport="NBA", key="basketball_nba"
+        )
+
+        assert len(archive.calls) == stored, commence
+
+
 def test_close_ingest_stores_the_distinct_first_half_moneyline_outcomes() -> None:
     home, away = "Los Angeles Lakers", "Boston Celtics"
     game = _game(home, away)
