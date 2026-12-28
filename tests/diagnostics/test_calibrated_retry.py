@@ -8,17 +8,14 @@ predicate is pure enough to pin exhaustively here; the count closure itself is
 covered by ``tests/integration/test_calibrated_count_closure.py``.
 """
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
 from sportstradamus.training.model_strategy import confirm_runs
-from sportstradamus.training.model_strategy.confirm_runs import (
-    _g4_only_retry_wanted,
-    _gate_passed,
-    _retry_calibrated_wanted,
-)
+from sportstradamus.training.model_strategy.confirm_runs import _g4_only_retry_wanted
 
 _ALL_PASS = {f"g{i}_pass": True for i in range(1, 7)}
 
@@ -37,14 +34,6 @@ def _row(**overrides) -> pd.Series:
     }
     base.update(overrides)
     return pd.Series(base)
-
-
-def test_gate_passed_na_safe():
-    assert _gate_passed(True) is True
-    assert _gate_passed(False) is False
-    assert _gate_passed(pd.NA) is False
-    assert _gate_passed(float("nan")) is False
-    assert _gate_passed(None) is False
 
 
 @pytest.mark.parametrize(
@@ -101,25 +90,42 @@ def test_g4_only_retry_predicate(row, hpo_selection, zinb_mode, wanted):
 
 
 def _candidate() -> dict:
-    return {"league": "NBA", "market": "FTM", "strategy_slug": "zinb", "edits": {"dist": "ZINB"}}
+    return {
+        "league": "NBA",
+        "market": "FTM",
+        "strategy_slug": "zinb",
+        "source": "board",
+        "edits": {"dist": "ZINB"},
+    }
 
 
-def test_retry_wanted_structural_never_retries(monkeypatch):
+def _selections_run(monkeypatch, row: pd.Series, cell: dict, *, structural: bool) -> list[str]:
+    """The hpo selections ``measure_blind`` runs for a nominee whose first blind row is ``row``."""
+    selections = []
+
+    def run_blind(candidate, hpo_selection):
+        selections.append(hpo_selection)
+        return confirm_runs.BlindRun(
+            candidate, Path("dump.csv"), Path("model.mdl"), ["g4"], row.to_dict()
+        )
+
     monkeypatch.setattr(
-        confirm_runs, "get_strategy", lambda slug: SimpleNamespace(is_structural=True)
+        confirm_runs, "get_strategy", lambda slug: SimpleNamespace(is_structural=structural)
     )
-    assert _retry_calibrated_wanted(_candidate(), _row().to_dict(), {}) is False
+    monkeypatch.setattr(confirm_runs, "_run_blind", run_blind)
+    confirm_runs.measure_blind({"NBA": {"FTM": cell}}, _candidate())
+    return selections
 
 
-def test_retry_wanted_delegates_to_predicate(monkeypatch):
-    monkeypatch.setattr(
-        confirm_runs, "get_strategy", lambda slug: SimpleNamespace(is_structural=False)
-    )
-    assert _retry_calibrated_wanted(_candidate(), _row().to_dict(), {}) is True
-    # The nominee's knobs with its edits applied decide, exactly as its canonical refit resolves.
-    assert (
-        _retry_calibrated_wanted(_candidate(), _row().to_dict(), {"hpo_selection": "calibrated"})
-        is False
-    )
-    zinb = _row(distribution="ZINB").to_dict()
-    assert _retry_calibrated_wanted(_candidate(), zinb, {"zinb_mode": "hurdle"}) is False
+def test_a_structural_nominee_never_retries(monkeypatch):
+    assert _selections_run(monkeypatch, _row(), {}, structural=True) == ["loss"]
+
+
+def test_the_retry_reads_the_nominees_knobs_with_its_edits_applied(monkeypatch):
+    """The cell as its canonical refit resolves it decides, not the row alone."""
+    assert _selections_run(monkeypatch, _row(), {}, structural=False) == ["loss", "calibrated"]
+    pinned = {"hpo_selection": "calibrated"}
+    assert _selections_run(monkeypatch, _row(), pinned, structural=False) == ["calibrated"]
+    hurdle = {"zinb_mode": "hurdle"}
+    zinb = _row(distribution="ZINB")
+    assert _selections_run(monkeypatch, zinb, hurdle, structural=False) == ["loss"]
