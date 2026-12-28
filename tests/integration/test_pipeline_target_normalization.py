@@ -26,11 +26,11 @@ from sportstradamus import data
 from sportstradamus.skew_normal import SkewNormal as SkewNormalDist
 from sportstradamus.stats import StatsNBA
 from sportstradamus.training import baselines
+from sportstradamus.training.lss_fit import fit_predict_params
 from sportstradamus.training.pipeline import (
     DETERMINISTIC_FIXED_PARAMS,
     DETERMINISTIC_SEED,
     _step_build_splits,
-    fit_predict_params,
 )
 
 # NBA projected-minutes column the FGA matrix carries; ratio_projvol's denominator.

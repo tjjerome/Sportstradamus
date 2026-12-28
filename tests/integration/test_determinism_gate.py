@@ -21,12 +21,8 @@ import pytest
 from sportstradamus import data
 from sportstradamus.skew_normal import SkewNormal as SkewNormalDist
 from sportstradamus.stats import StatsNBA, StatsNFL, StatsWNBA
-from sportstradamus.training.pipeline import (
-    DETERMINISTIC_FIXED_PARAMS,
-    DETERMINISTIC_SEED,
-    fit_predict_hurdle_params,
-    fit_predict_params,
-)
+from sportstradamus.training.lss_fit import fit_predict_hurdle_params, fit_predict_params
+from sportstradamus.training.pipeline import DETERMINISTIC_FIXED_PARAMS, DETERMINISTIC_SEED
 
 # Fixed subsample size: large enough to exercise real tree building, small
 # enough to keep the gate < ~30s. Deterministic head() after a stable sort.

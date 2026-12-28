@@ -193,7 +193,7 @@ class HurdleZINB:
 
         from sportstradamus.helpers import set_model_start_values
         from sportstradamus.training.hyperparams import _BoundedResponseFn
-        from sportstradamus.training.pipeline import seed_everything
+        from sportstradamus.training.lss_fit import seed_everything
 
         self._shape_ceiling = shape_ceiling
 

@@ -41,12 +41,8 @@ from sportstradamus.helpers.distributions import (
     get_push_prob,
 )
 from sportstradamus.stats import StatsNBA
-from sportstradamus.training.pipeline import (
-    DETERMINISTIC_FIXED_PARAMS,
-    DETERMINISTIC_SEED,
-    fit_lss_model,
-    predict_lss_params,
-)
+from sportstradamus.training.lss_fit import fit_lss_model, predict_lss_params
+from sportstradamus.training.pipeline import DETERMINISTIC_FIXED_PARAMS, DETERMINISTIC_SEED
 
 # Same subsample size as test_zinb_hurdle_live_path so the fixture
 # wall-time stays under ~30s.

@@ -29,11 +29,11 @@ from sportstradamus.model import book_quotes, offer_records
 from sportstradamus.skew_normal import SkewNormal as SkewNormalDist
 from sportstradamus.stats import StatsNBA
 from sportstradamus.training import posthoc
+from sportstradamus.training.lss_fit import fit_predict_params
 from sportstradamus.training.pipeline import (
     DETERMINISTIC_FIXED_PARAMS,
     DETERMINISTIC_SEED,
     _step_build_splits,
-    fit_predict_params,
 )
 
 mp = importlib.import_module("sportstradamus.model.model_prob")
