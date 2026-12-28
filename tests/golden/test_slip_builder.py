@@ -757,6 +757,24 @@ def test_slip_detail_shows_the_fitted_ev_alone(monkeypatch, tmp_path):
     assert cells == [("Payout", "3.50x"), ("EV", "0.97"), ("Stake", "$12.00")]
 
 
+def test_reopening_a_slip_says_how_many_legs_left_the_board(monkeypatch, tmp_path):
+    """Relocking a reopened slip replaces it, so legs the board no longer posts must not go
+    missing without a word. A slip the board still holds whole reopens silently."""
+    game = ("NYK/SAS", "NYK")
+    board = _pool_df(_offer("Jalen Brunson", "PTS", "Over", 25.5, *game, "Underdog", 0.96))
+    posted = build_leg(board.iloc[0])
+    gone = build_leg(_offer("Josh Hart", "AST", "Over", 4.5, *game, "Underdog", 0.9))
+    slips = [_slip("s1", legs=[posted, gone]), _slip("s2", legs=[posted])]
+    monkeypatch.setattr(st, "switch_page", lambda _page: st.rerun())
+    at = _shelf(monkeypatch, tmp_path, slips, board)
+    dropped = "Dropped 1 of 2 legs no longer on the board"
+    for slip_id, said in (("s1", [dropped]), ("s2", [])):
+        at.button(key=f"shelf_edit_{slip_id}").click().run()
+        assert not at.exception
+        assert [leg["player"] for leg in at.session_state[LEGS]] == ["Jalen Brunson"]
+        assert [toast.value for toast in at.toast] == said
+
+
 def test_shelf_floats_each_apps_slips_and_names_a_line_only_off_the_main_one(monkeypatch, tmp_path):
     """The floating window reads a leg as last name, market and side. The app opens a market
     on its main line, so a line is named only on an alternate and on a leg the board no

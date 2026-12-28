@@ -131,17 +131,21 @@ def offer_indices(
 def _legs_from_records(
     records: Sequence[Mapping], platform: str, offers: pd.DataFrame
 ) -> list[dict]:
-    """Re-resolve stored canonical legs against current offers, dropping any that moved.
+    """Re-resolve stored canonical legs against current offers, dropping any that moved and
+    telling the user how many.
 
     Refreshes every field (win_prob, fit_prob and boost drift as the market moves) from the
     live offer row rather than trusting the stored snapshot, matching the
     seed/add-time snapshot semantics everywhere else in this module.
     """
-    return [
+    legs = [
         build_leg(offers.loc[idx])
         for idx in offer_indices(records, platform, offers)
         if idx is not None
     ]
+    if gone := len(records) - len(legs):
+        notify(f"Dropped {gone} of {len(records)} legs no longer on the board")
+    return legs
 
 
 def load_slip(slip_row: Mapping, offers: pd.DataFrame) -> None:
