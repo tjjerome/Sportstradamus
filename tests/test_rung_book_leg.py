@@ -15,7 +15,7 @@ from sportstradamus.helpers import get_ev, get_odds
 from sportstradamus.helpers.archive import Archive
 from sportstradamus.helpers.training_quotes import DFS_PLATFORM_BOOKS
 from sportstradamus.model import book_quotes as bq
-from sportstradamus.model.model_prob import _zi_kwargs
+from sportstradamus.model.model_prob import _blend_with_book
 
 
 def _rungs(*rows):
@@ -213,10 +213,23 @@ def test_apply_rung_book_leg_hurdle_solves_the_gate_at_the_half_line_only(monkey
     assert offers.loc[0, "Market EV"] == pytest.approx(0.42) and offers.loc[1, "Market EV"] == 0.2
 
 
-def test_zi_kwargs_pools_the_per_row_book_gate_when_a_cell_carries_one():
-    frame = pd.DataFrame({"Model Gate": [0.2, 0.4], "Book Gate": [0.1, 0.5]})
-    assert _zi_kwargs(frame, "ZINB", 0.3)["gate_book"].tolist() == [0.1, 0.5]
-    assert _zi_kwargs(frame.drop(columns="Book Gate"), "ZINB", 0.3)["gate_book"] == 0.3
+def test_the_blend_pools_the_per_row_book_gate_when_a_cell_carries_one():
+    frame = pd.DataFrame(
+        {
+            "Projection": [0.9, 1.4],
+            "Market Projection": [0.8, 1.2],
+            "Line": [0.5, 1.5],
+            "Model R": [3.0, 3.0],
+            "Model Gate": [0.2, 0.4],
+            "Book Gate": [0.1, 0.5],
+        }
+    )
+    unlegged = frame.drop(columns="Book Gate")
+    # At model weight 0 the pooled gate is the book's, so it shows which gate the pool was handed.
+    _blend_with_book(frame, "ZINB", 0.0, 0.8, 0.3, "NHL", "goals")
+    _blend_with_book(unlegged, "ZINB", 0.0, 0.8, 0.3, "NHL", "goals")
+    np.testing.assert_allclose(frame["Model Gate"], [0.1, 0.5], rtol=1e-12)
+    np.testing.assert_allclose(unlegged["Model Gate"], 0.3, rtol=1e-12)
 
 
 @pytest.mark.parametrize("dist", ["DPO", "NegBin"])

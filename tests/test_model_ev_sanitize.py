@@ -9,11 +9,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from sportstradamus.model.model_prob import (
-    _drop_no_history_offers,
-    _own_scale,
-    _sanitize_model_ev,
-)
+from sportstradamus.model.model_prob import _drop_no_history_offers, _sanitize_model_ev
 
 
 def _df(rows):
@@ -21,11 +17,16 @@ def _df(rows):
 
 
 def test_own_scale_is_row_max_of_three_columns():
-    assert _own_scale(_df([{"MeanYr": 1.0, "Mean10": 3.0, "STDYr": 2.0}]))[0] == 3.0
-
-
-def test_own_scale_none_when_columns_absent():
-    assert _own_scale(_df([{"Foo": 1.0}])) is None
+    # The cap is 10x the own-scale, so each row's clamp names the column that set it.
+    df = _df(
+        [
+            {"MeanYr": 3.0, "Mean10": 1.0, "STDYr": 2.0, "Projection": 500.0},
+            {"MeanYr": 1.0, "Mean10": 4.0, "STDYr": 2.0, "Projection": 500.0},
+            {"MeanYr": 1.0, "Mean10": 2.0, "STDYr": 5.0, "Projection": 500.0},
+        ]
+    )
+    _sanitize_model_ev(df, "ZINB")
+    assert df["Projection"].tolist() == [30.0, 40.0, 50.0]
 
 
 def test_clamps_runaway_skewnormal_mean_and_rescales_sigma_to_hold_cv():
