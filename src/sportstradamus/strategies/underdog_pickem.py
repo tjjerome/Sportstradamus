@@ -194,7 +194,8 @@ def _slate_date(_ctx: click.Context, _param: click.Parameter, value: str) -> dat
     "slate_date",
     default="today",
     callback=_slate_date,
-    help="Slate date (YYYY-MM-DD or 'today').",
+    help="Date stamped on the YAML and its file name (YYYY-MM-DD or 'today'). The entries "
+    "are the last board run's, whatever the date.",
 )
 @click.option(
     "--platform",

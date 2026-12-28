@@ -4,7 +4,9 @@ Usage: sportstradamus bet pickem [OPTIONS]
   recommendations YAML.
 
 Options:
-  --date TEXT                    Slate date (YYYY-MM-DD or 'today').
+  --date TEXT                    Date stamped on the YAML and its file name
+                                 (YYYY-MM-DD or 'today'). The entries are the
+                                 last board run's, whatever the date.
   --platform [underdog|sleeper]  DFS platform to build Pick'em entries for.
                                  [default: Underdog]
   --out FILE                     Override output YAML path.

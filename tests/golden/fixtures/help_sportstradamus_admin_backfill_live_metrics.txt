@@ -1,6 +1,6 @@
 Usage: sportstradamus admin backfill-live-metrics [OPTIONS]
 
-  Backfill rolling live metrics over the last ``--days`` days.
+  Backfill rolling live metrics over the last --days days.
 
 Options:
   --days INTEGER  Backfill window length in days.  [default: 90]

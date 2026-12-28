@@ -23,7 +23,8 @@ Options:
   --live-until [%Y-%m-%d]      Live legs, and the posted scope's offline legs,
                                dated before this day count (default: every
                                settled leg).
-  --out PATH                   [default: /tmp/realized_replay.csv]
+  --out PATH                   Sandbox CSV of the same scope rows.  [default:
+                               /tmp/realized_replay.csv]
   --parquet PATH               Where the scope rows land (default:
                                data/training/realized_replay.parquet).
   --help                       Show this message and exit.

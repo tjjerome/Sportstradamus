@@ -67,7 +67,7 @@ def _merge_with_existing(new_rows: pd.DataFrame, output: Path) -> pd.DataFrame:
     ),
 )
 def main(days: int, step: int, output: Path | None) -> None:
-    """Backfill rolling live metrics over the last ``--days`` days."""
+    """Backfill rolling live metrics over the last --days days."""
     if step <= 0:
         raise click.UsageError("--step must be a positive integer.")
     out_path = Path(output) if output is not None else Path(str(LIVE_METRICS_PATH))

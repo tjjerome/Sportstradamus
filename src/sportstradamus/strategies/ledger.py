@@ -148,8 +148,17 @@ def commit_slot(run_slot: str) -> None:
 
 ledger_commit = click.command(
     "ledger-commit",
-    params=[click.Option(["--run-slot"], type=click.Choice(RUN_SLOTS), required=True)],
-    help="Commit the latest board to the forward paper ledger. Each refresh runs this automatically.",
+    params=[
+        click.Option(
+            ["--run-slot"],
+            type=click.Choice(RUN_SLOTS),
+            required=True,
+            help=f"The slot the entries are filed under: afternoon from {LEDGER_AFTERNOON_HOUR}:00 "
+            "Central, morning before.",
+        )
+    ],
+    help="Commit the latest board to the forward paper ledger. prophecize and confer run this "
+    "themselves when a slot is due.",
 )(commit_slot)
 
 

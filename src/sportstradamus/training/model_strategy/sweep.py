@@ -635,9 +635,9 @@ def main(
     out: str | None,
 ) -> None:
     """Operation Ship 75 strategy sweep — one conditional-TPE study per cell over the strategy
-    catalog, each corner scored on a holdout-blind cross-fit gate row. Naming ``--league`` and
-    ``--market`` sweeps one cell; omitting ``--market`` sweeps the board (``--league`` narrows it).
-    ``--confirm`` then reruns each cell's nominees at full HPO, ranks them on the same cross-fit
+    catalog, each corner scored on a holdout-blind cross-fit gate row. Naming --league and
+    --market sweeps one cell; omitting --market sweeps the board (--league narrows it).
+    --confirm then reruns each cell's nominees at full HPO, ranks them on the same cross-fit
     rows, and refits the cell's pick canonically, reading its ship holdout once.
     """
     _reject_inert_flags(

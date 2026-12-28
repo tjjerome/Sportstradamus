@@ -2,12 +2,13 @@ Usage: sportstradamus fetch fp run [OPTIONS]
 
   Walk the catalog, fetch every endpoint, write one parquet per tool.
 
-  Defaults to the most recently completed period. On a 401 mid-batch in an
-  interactive terminal, prompts for a fresh curl and resumes.
+  Defaults to the most recently completed period. On a 401 mid-batch it renews
+  the session from the stored login and resumes; failing that, an interactive
+  terminal is asked for a fresh curl.
 
 Options:
   --season INTEGER                Season (year). Defaults to current.
-  --week INTEGER                  Week. Defaults to inferred.
+  --week INTEGER                  Week. Defaults to the last completed one.
   --only TEXT                     Only fetch these endpoint names (repeatable).
   --mode [weekly|season_to_date|postseason]
                                   Aggregation mode for this fetch.  [default:

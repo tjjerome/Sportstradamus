@@ -1,8 +1,10 @@
 Usage: sportstradamus bet ledger-commit [OPTIONS]
 
-  Commit the latest board to the forward paper ledger. Each refresh runs this
-  automatically.
+  Commit the latest board to the forward paper ledger. prophecize and confer run
+  this themselves when a slot is due.
 
 Options:
-  --run-slot [morning|afternoon]  [required]
+  --run-slot [morning|afternoon]  The slot the entries are filed under:
+                                  afternoon from 17:00 Central, morning before.
+                                  [required]
   --help                          Show this message and exit.

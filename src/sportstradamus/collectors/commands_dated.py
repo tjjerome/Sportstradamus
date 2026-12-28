@@ -61,8 +61,8 @@ def build_run_dated(source: Source):
         """Snapshot each catalog endpoint's current season-to-date table to disk.
 
         Writes one parquet per tool under
-        ``{player,team}_data/{LEAGUE}/{source}/{season}/{date}/``. A re-run on the
-        same date skips each tool already holding a non-empty parquet (``--refetch``
+        {player,team}_data/{LEAGUE}/{source}/{season}/{date}/. A re-run on the
+        same date skips each tool already holding a non-empty parquet (--refetch
         downloads it again); a later date writes a fresh dated snapshot.
         """
         log = get_logger(source.name)
@@ -101,7 +101,7 @@ def build_run_dated(source: Source):
 
 def build_verify_dated(source: Source):
     @click.command("verify")
-    @click.option("--season", type=int, default=None, help="Season. Defaults to current.")
+    @click.option("--season", type=int, default=None, help="Season (year). Defaults to current.")
     @_DATE_OPTION
     @click.option("--only", multiple=True, help="Only check these endpoint names (repeatable).")
     @CATALOG_OPTION

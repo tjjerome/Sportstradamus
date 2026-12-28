@@ -430,7 +430,7 @@ def _plan_run(stat_structs, active_markets, *, refresh: bool, reports: bool, ref
     "--league",
     type=click.Choice(["All", "NFL", "NBA", "MLB", "NHL", "WNBA"]),
     default="All",
-    help="Select league to train on",
+    help="League to train; All trains every league in season.",
 )
 @click.option(
     "--rebuild-correlations/--no-rebuild-correlations",

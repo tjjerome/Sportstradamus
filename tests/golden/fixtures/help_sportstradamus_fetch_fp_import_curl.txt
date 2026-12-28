@@ -2,20 +2,22 @@ Usage: sportstradamus fetch fp import-curl [OPTIONS] CURL_FILE
 
   Register a new endpoint from a DevTools-copied curl command.
 
-  With ``--replace``, overwrite an existing catalog entry instead of appending a
-  new one — useful when a tool gains a situational filter that needs capturing
-  from a working request. Every other captured filter is kept verbatim; only the
+  With --replace, overwrite an existing catalog entry instead of appending a new
+  one — useful when a tool gains a situational filter that needs capturing from
+  a working request. Every other captured filter is kept verbatim; only the
   season/week the capture happened to use is templated back out.
 
 Options:
   --name TEXT               Catalog name for this endpoint.  [required]
   --output-subdir TEXT      Relative output path (no extension). Required for
-                            new entries; with ``--replace`` it defaults to the
+                            new entries; with --replace it defaults to the
                             existing entry's value.
-  --weekly / --season-long
+  --weekly / --season-long  The cadence recorded on the entry and shown by list.
+                            run fetches both kinds alike.
   --replace                 Overwrite an existing entry of this name instead of
                             erroring. Use to patch an entry's query filters
                             (mode, position, situational slice) from a fresh
                             DevTools curl.
-  --catalog FILE
+  --catalog FILE            Catalog to write (default: bundled config); created
+                            when absent.
   --help                    Show this message and exit.

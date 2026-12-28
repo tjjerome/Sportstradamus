@@ -472,7 +472,7 @@ def _resolve_diff_cell(
     help=(
         "Score the last N days of settled offers from history.parquet instead "
         "of test_sets CSVs. Reuses the offline decile-bias path; strategy label "
-        "becomes `live_{N}d` unless --strategy is given."
+        "becomes live_{N}d unless --strategy is given."
     ),
 )
 def main(

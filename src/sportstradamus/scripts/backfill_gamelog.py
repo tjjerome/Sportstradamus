@@ -23,12 +23,17 @@ from sportstradamus.stats.nhl_reports import REPORT_COLUMNS, fill_report_columns
 
 
 @click.command()
-@click.option("--league", type=click.Choice(["NHL", "MLB"]), required=True)
+@click.option(
+    "--league",
+    type=click.Choice(["NHL", "MLB"]),
+    required=True,
+    help="The league whose gamelog to fill.",
+)
 @click.option(
     "--season",
     type=int,
     multiple=True,
-    help="Restrict to these seasons, by start year, e.g. 2025.",
+    help="Restrict to these seasons, by start year, e.g. 2025 (repeatable).",
 )
 @click.option(
     "--reports",

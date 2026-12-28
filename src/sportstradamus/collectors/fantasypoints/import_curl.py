@@ -40,9 +40,13 @@ _PERIOD_PARAM_TEMPLATES = {"seasons": "{season}", "regWeeks": "{week}"}
     "--output-subdir",
     default=None,
     help="Relative output path (no extension). Required for new entries; "
-    "with ``--replace`` it defaults to the existing entry's value.",
+    "with --replace it defaults to the existing entry's value.",
 )
-@click.option("--weekly/--season-long", default=True)
+@click.option(
+    "--weekly/--season-long",
+    default=True,
+    help="The cadence recorded on the entry and shown by list. run fetches both kinds alike.",
+)
 @click.option(
     "--replace",
     is_flag=True,
@@ -55,11 +59,12 @@ _PERIOD_PARAM_TEMPLATES = {"seasons": "{season}", "regWeeks": "{week}"}
     "catalog_path",
     type=click.Path(path_type=Path, dir_okay=False),
     default=None,
+    help="Catalog to write (default: bundled config); created when absent.",
 )
 def import_curl(curl_file, name, output_subdir, weekly, replace, catalog_path) -> None:
     """Register a new endpoint from a DevTools-copied curl command.
 
-    With ``--replace``, overwrite an existing catalog entry instead of
+    With --replace, overwrite an existing catalog entry instead of
     appending a new one — useful when a tool gains a situational filter
     that needs capturing from a working request. Every other captured
     filter is kept verbatim; only the season/week the capture happened to

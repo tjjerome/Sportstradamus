@@ -14,7 +14,8 @@ Options:
                                   cache and build markets whose models are
                                   already up to date.
   --league [All|NFL|NBA|MLB|NHL|WNBA]
-                                  Select league to train on
+                                  League to train; All trains every league in
+                                  season.
   --rebuild-correlations / --no-rebuild-correlations
                                   Rebuild only the per-league correlation
                                   matrices and exit; skip the per-market

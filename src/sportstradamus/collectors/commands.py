@@ -35,7 +35,9 @@ if TYPE_CHECKING:
 def build_run(source: Source):
     @click.command("run")
     @click.option("--season", type=int, default=None, help="Season (year). Defaults to current.")
-    @click.option("--week", type=int, default=None, help="Week. Defaults to inferred.")
+    @click.option(
+        "--week", type=int, default=None, help="Week. Defaults to the last completed one."
+    )
     @click.option("--only", multiple=True, help="Only fetch these endpoint names (repeatable).")
     @mode_option(source.modes, source.default_mode)
     @click.option("--dry-run", is_flag=True, help="Print resolved URLs and parquet paths only.")
@@ -51,8 +53,9 @@ def build_run(source: Source):
     def run(season, week, only, dry_run, refetch, catalog_path, log_level, **kw) -> None:
         """Walk the catalog, fetch every endpoint, write one parquet per tool.
 
-        Defaults to the most recently completed period. On a 401 mid-batch in
-        an interactive terminal, prompts for a fresh curl and resumes.
+        Defaults to the most recently completed period. On a 401 mid-batch it
+        renews the session from the stored login and resumes; failing that, an
+        interactive terminal is asked for a fresh curl.
         """
         log = get_logger(source.name)
         log.setLevel(log_level)
@@ -171,7 +174,7 @@ def build_backfill(source: Source):
 
         Designed for an overnight one-time grab. Pacing is conservative by
         default (short pause between endpoints, longer on a week transition);
-        override via the ``--request-pause-*`` / ``--week-pause-*`` flags.
+        override via the --request-pause-* / --week-pause-* flags.
         """
         log = get_logger(source.name)
         log.setLevel(log_level)
@@ -234,15 +237,17 @@ def build_list(source: Source):
 
 def build_verify(source: Source):
     @click.command("verify")
-    @click.option("--season", type=int, default=None, help="Season. Defaults to inferred current.")
-    @click.option("--week", type=int, default=None, help="Week. Defaults to inferred.")
+    @click.option("--season", type=int, default=None, help="Season (year). Defaults to current.")
+    @click.option(
+        "--week", type=int, default=None, help="Week. Defaults to the last completed one."
+    )
     @mode_option(source.modes, source.default_mode)
     @click.option("--only", multiple=True, help="Only check these endpoint names (repeatable).")
     @CATALOG_OPTION
     def verify(season, week, only, catalog_path, **kw) -> None:
         """Spot-check downloaded parquets against the requested season / week / mode.
 
-        Loads the parquet that ``run`` should have written and confirms its
+        Loads the parquet that run should have written and confirms its
         rows carry the expected season/week values. Exits non-zero if any spec
         yielded an error-severity issue so cron / scripts can detect a botched
         download without parsing stdout.

@@ -455,6 +455,7 @@ def _echo_report(table: pd.DataFrame) -> None:
     type=click.Path(path_type=Path),
     default=Path("/tmp/realized_replay.csv"),
     show_default=True,
+    help="Sandbox CSV of the same scope rows.",
 )
 @click.option(
     "--parquet",

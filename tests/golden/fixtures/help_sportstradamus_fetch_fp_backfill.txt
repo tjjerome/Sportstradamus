@@ -4,7 +4,7 @@ Usage: sportstradamus fetch fp backfill [OPTIONS]
 
   Designed for an overnight one-time grab. Pacing is conservative by default
   (short pause between endpoints, longer on a week transition); override via the
-  ``--request-pause-*`` / ``--week-pause-*`` flags.
+  --request-pause-* / --week-pause-* flags.
 
 Options:
   --start-season INTEGER          First season to fetch (inclusive).  [required]
