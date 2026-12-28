@@ -136,6 +136,7 @@ def render_constellation_builder(
     map's "look deeper" / "look wider" overlays. ``mods`` is the pair-modifier map:
     stars the platform won't pair with the slip wear an orange ×, the note under the
     readout names the refused and repriced pairs, and a refused slip can't be locked.
+    Draws nothing without a focus: the caller has already marked that there is no game.
     The caller draws the game's context banner above this, and deals ``shape`` —
     this game's constellation template for the night — from the whole league
     slate, so it can't depend on which platform is showing.
@@ -147,7 +148,6 @@ def render_constellation_builder(
     game line, the "Team stars" scar sits under the leg panel, inside its block.
     """
     if focus is None:
-        st.info("Pick a game above to see its constellation.")
         return
     legs = st.session_state[LEGS]
     platform = st.session_state[PLATFORM]
