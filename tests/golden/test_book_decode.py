@@ -41,6 +41,7 @@ from sportstradamus.model.model_prob import (
 )
 from sportstradamus.model.offer_records import book_over_prob
 from sportstradamus.stats import base as base_mod
+from sportstradamus.training import calibration_chain
 from sportstradamus.training import config as tcfg
 from sportstradamus.training import pipeline as pipe
 from sportstradamus.training.calibration import fit_book_shape
@@ -499,15 +500,17 @@ _UNPULLED = apply_temperature(_RAW_OVER, _TEMPERATURE)
 def _served_over(monkeypatch, book_pull):
     """Training's dump ``P``: the stages before the pull stubbed, the pull itself real."""
     monkeypatch.setattr(
-        pipe,
+        calibration_chain,
         "_step_compute_test_probabilities",
         lambda *args: np.column_stack((1 - _RAW_OVER, _RAW_OVER)),
     )
     monkeypatch.setattr(
-        pipe, "_step_calibrate_temperature", lambda *args: (_TEMPERATURE, None, None, None)
+        calibration_chain,
+        "_step_calibrate_temperature",
+        lambda *args: (_TEMPERATURE, None, None, None),
     )
     splits = {"B_test": pd.DataFrame({"Odds": _BOOK_OVER}), "quote_authenticity_test": _QUOTES}
-    return pipe._structural_gate_inputs(
+    return calibration_chain._structural_gate_inputs(
         BASE_STRUCTURAL_STRATEGY,
         calibrated={},
         fused={},

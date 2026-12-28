@@ -950,7 +950,7 @@ def _blend_with_book(
     # The mean-stage corrector recalibrates the POOL, not its legs: a log opinion pool is
     # not mean-preserving, so a pre-fusion correction is multiplied straight back down by
     # rho^(1-w). Ranjan & Gneiting (2010) Thm 1 — recalibrate the combination. Mirrors
-    # pipeline._step_calibrate_and_serve, which corrects the same object one stage later.
+    # calibration_chain._step_calibrate_and_serve, which corrects the same object one stage later.
     base_mean = correct_fused_mean(posthoc_slug, posthoc_blob, base_mean, gate_blend)
     if gate_blend is not None:
         offer_df["Projection"] = (1 - gate_blend) * base_mean

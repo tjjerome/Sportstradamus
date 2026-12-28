@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from sportstradamus.training import calibration_chain
 from sportstradamus.training import pipeline as pipe
 from sportstradamus.training.structural_strategies import AFFINE_STRATEGY, TWO_PART_STRATEGY
 
@@ -154,10 +155,10 @@ def _two_part_calibrated(index: pd.Index, payload: str) -> dict:
 def test_structural_rows_normalize_each_method_onto_one_row_shape():
     """All three paths return the same field set; a field the method never fits stays ``None``."""
     index = pd.Index([4, 9])
-    two_part = pipe._structural_rows(
+    two_part = calibration_chain._structural_rows(
         TWO_PART_STRATEGY, _two_part_calibrated(index, "{payload}"), index
     )
-    affine = pipe._structural_rows(
+    affine = calibration_chain._structural_rows(
         AFFINE_STRATEGY,
         {
             "structural_routes": {"test": pd.Series("QB", index=index, dtype="object")},
@@ -166,8 +167,10 @@ def test_structural_rows_normalize_each_method_onto_one_row_shape():
         },
         index,
     )
-    base = pipe._structural_rows("none", {"pit_recal_blob": {"kind": "isotonic_pit"}}, index)
-    plain = pipe._structural_rows("none", {}, index)
+    base = calibration_chain._structural_rows(
+        "none", {"pit_recal_blob": {"kind": "isotonic_pit"}}, index
+    )
+    plain = calibration_chain._structural_rows("none", {}, index)
 
     for rows in (two_part, affine, base, plain):
         assert set(rows) == set(pipe.STRUCTURAL_ROW_FIELDS)
@@ -185,7 +188,7 @@ def test_crossfit_structural_rows_restore_row_order_and_fail_on_a_half_fitted_fi
     first, second = pd.Index([3, 1]), pd.Index([7, 9])
     order = first.append(second)
     per_fold = [
-        {"structural_rows": pipe._structural_rows(TWO_PART_STRATEGY, cal, index)}
+        {"structural_rows": calibration_chain._structural_rows(TWO_PART_STRATEGY, cal, index)}
         for index, cal in (
             (first, _two_part_calibrated(first, "fold-a")),
             (second, _two_part_calibrated(second, "fold-b")),

@@ -55,7 +55,7 @@ def test_mean_stage_seam_matches_across_train_and_serve():
     import pandas as pd
 
     from sportstradamus.model.model_prob import _blend_with_book
-    from sportstradamus.training.pipeline import _step_correct_fused_mean
+    from sportstradamus.training.calibration_chain import _step_correct_fused_mean
 
     rng = np.random.default_rng(7)
     model_mean = rng.uniform(0.4, 3.0, 400)
