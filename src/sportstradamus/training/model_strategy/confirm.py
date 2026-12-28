@@ -74,6 +74,7 @@ from sportstradamus.training.model_strategy import (
     priced_select,
     sweep,
     sweep_cells,
+    sweep_priced,
     sweep_trials,
 )
 from sportstradamus.training.model_strategy.identity import corner_fingerprint
@@ -486,7 +487,7 @@ def _top_blind_passer(
     baseline = None
     if source is not None:
         context = sweep_cells._cell_context(source.candidate["league"], source.candidate["market"])
-        baseline = sweep._priced_baseline(context, source.dump)
+        baseline = sweep_priced._priced_baseline(context, source.dump)
     if baseline is None:
         return _slack_pick(contenders, reference)
     return _priced_pick(contenders, baseline, context)

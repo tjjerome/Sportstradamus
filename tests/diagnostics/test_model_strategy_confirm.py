@@ -30,6 +30,7 @@ from sportstradamus.training.model_strategy import (
     registered_strategies,
     sweep,
     sweep_cells,
+    sweep_priced,
     sweep_scoring,
 )
 from sportstradamus.training.model_strategy import confirm as mc
@@ -128,7 +129,7 @@ def _unpriced_cells(monkeypatch):
     """Rank every cell as tier U, on slack: the real baseline reads a dump and the odds archive.
     The priced-walk tests below put a baseline back.
     """
-    monkeypatch.setattr(sweep, "_priced_baseline", lambda context, csv_path: None)
+    monkeypatch.setattr(sweep_priced, "_priced_baseline", lambda context, csv_path: None)
 
 
 @pytest.fixture(autouse=True)
@@ -1592,7 +1593,7 @@ def _priced_cell(monkeypatch, shrunk):
     ``shrunk[sandbox name]`` with s 1.0, and the cell serves no recipe to count axis changes from.
     """
     baseline = mc.priced_select.Baseline("P1", None, 10.0)
-    monkeypatch.setattr(sweep, "_priced_baseline", lambda context, csv_path: baseline)
+    monkeypatch.setattr(sweep_priced, "_priced_baseline", lambda context, csv_path: baseline)
     monkeypatch.setattr(mc, "_incumbent_corner", lambda context: None)
     monkeypatch.setattr(mc, "load_test_set", lambda path, col: path)
 
