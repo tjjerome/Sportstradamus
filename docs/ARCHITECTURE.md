@@ -144,6 +144,7 @@ Sportstradamus/
 | `wnba.py` | `StatsWNBA(StatsNBA)` — WNBA, inherits from `StatsNBA` |
 | `mlb.py` | `StatsMLB(Stats)` — MLB via `statsapi`; `mlb_pitch.py` keeps per player-game pitch counts from Savant's game feed (`parse_game` going forward, `admin backfill-gamelog --league MLB` for history); `mlb_profile.py` turns them, with lineup spots and handedness, into profile and matchup inputs |
 | `nfl.py` | `StatsNFL(Stats)` — NFL via `nfl_data_py` / `nflreadpy` |
+| `nfl_columns.py` | The NFL gamelog's and teamlog's column lists and the stat groups a profile is built from, as constants `StatsNFL.__init__` copies |
 | `nfl_pbp_game.py` | One game's play-by-play computed into a team's or a player's stat line (`team_pbp_stats`, `player_pbp_stats`); `StatsNFL.parse_pbp` loads the season's plays and calls it |
 | `nhl.py` | `StatsNHL(Stats)` — NHL; `nhl_position_policy.py` holds the fail-closed training-market position policy; `nhl_reports.py` fills faceoffs taken, power-play and short-handed time, power-play shots and share from the NHL stats service's game reports (the hourly update fills the last two weeks) |
 | `nfl_fp_*.py`, `nfl_pbp_agg.py` | FantasyPoints snapshot loaders/aggregators and PBP/NGS-derived season aggregates feeding the NFL comp and team/defense profiles |
