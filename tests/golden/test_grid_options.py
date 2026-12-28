@@ -39,10 +39,8 @@ from sportstradamus.dashboard.components.gate_matrix import (
     render_gate_matrix,
 )
 from sportstradamus.dashboard.components.grid import (
-    _HEAT_MILD_EDGE,
-    _HEAT_STRONG_EDGE,
-    _OBSIDIAN_CSS,
     build_themed_grid_options,
+    render_themed_grid,
 )
 from sportstradamus.helpers import market_display_name, stat_meta
 from sportstradamus.helpers.archive import cell_market
@@ -99,23 +97,26 @@ def test_heatmap_thresholds_are_absolute_not_fraction_of_max() -> None:
         _GRID_DF, numeric_cols=_NUMERIC, heatmap_col=_EDGE, heatmap_center=0.0
     )
     js = _column_defs(options)[_EDGE]["cellStyle"].js_code
-    # Bucket boundaries are the fixed ±MILD/±STRONG edges baked absolutely, independent of
-    # the column's own max — so an edge-sorted first screen no longer paints solid (the old
-    # fraction-of-column-max bug, where the max set the scale and everything looked extreme).
-    assert repr(-_HEAT_STRONG_EDGE) in js and repr(_HEAT_STRONG_EDGE) in js
-    assert repr(-_HEAT_MILD_EDGE) in js
+    # Bucket boundaries are the fixed mild and strong edges, 4 and 10 points either side of
+    # the centre, baked absolutely, independent of the column's own max — so an edge-sorted
+    # first screen no longer paints solid (the old fraction-of-column-max bug, where the max
+    # set the scale and everything looked extreme).
+    for edge in ("<= -10.0", "<= -4.0", "< 4.0", "< 10.0"):
+        assert f"params.value {edge} ?" in js
 
 
 def test_glow_col_adds_the_row_class_beside_the_rail() -> None:
     """A glowing row wears the ``row-corr`` class the skin paints, and the rail's
     ``getRowStyle`` still paints: an inline style would override the glow's or the rail's."""
     df = pd.DataFrame({"Player": ["A", "B"], "Rail": ["yes", "no"], "Glow": [True, False]})
-    options = build_themed_grid_options(
-        df, numeric_cols=[], rail_col="Rail", rail_colors={"yes": "#1F9D55"}, glow_col="Glow"
-    )
-    assert "'Glow'" in options["rowClassRules"]["row-corr"].js_code
-    assert "'Rail'" in options["getRowStyle"].js_code
-    assert ".ag-row.row-corr" in _OBSIDIAN_CSS
+    with patch("sportstradamus.dashboard.components.grid.AgGrid") as ag_grid:
+        render_themed_grid(
+            df, numeric_cols=[], rail_col="Rail", rail_colors={"yes": "#1F9D55"}, glow_col="Glow"
+        )
+    drawn = ag_grid.call_args.kwargs
+    assert "'Glow'" in drawn["gridOptions"]["rowClassRules"]["row-corr"].js_code
+    assert "'Rail'" in drawn["gridOptions"]["getRowStyle"].js_code
+    assert ".ag-row.row-corr" in drawn["custom_css"]
 
 
 def test_arrow_col_adds_cellrenderer_and_hidden_cols_hide() -> None:
