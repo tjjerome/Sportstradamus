@@ -755,8 +755,6 @@ def get_props(
     (the broad-run budget governor passes its allowance). ``date`` defaults to the time
     of the call.
     """
-    stat_cv["NCAAB"] = stat_cv["NBA"]
-    stat_cv["NCAAF"] = stat_cv["NFL"]
     date = date or datetime.now().astimezone(odds_budget.CENTRAL)
     historical = date.date() != datetime.today().date()
 
@@ -1145,15 +1143,7 @@ def _get_props_from_fixtures(archive, props, fixture_dir: Path, date):
 def _prune_upcoming_events(events):
     """Drop events whose commence_time is in the past (UTC)."""
     now = datetime.now(UTC)
-    keep = []
-    for e in events:
-        try:
-            ts = datetime.fromisoformat(e["commence_time"].replace("Z", "+00:00"))
-        except (ValueError, KeyError, AttributeError):
-            continue
-        if ts.astimezone(UTC) > now:
-            keep.append(e)
-    return keep
+    return [e for e in events if datetime.fromisoformat(e["commence_time"]) > now]
 
 
 @click.command()

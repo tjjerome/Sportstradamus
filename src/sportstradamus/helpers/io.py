@@ -648,12 +648,7 @@ def read_upcoming_events() -> list[dict]:
 
 def write_upcoming_events(events: list[dict]) -> None:
     """Atomically write the upcoming-events ledger as JSON."""
-    cleaned = [e for e in events if isinstance(e, dict) and not _has_nan(e.values())]
-    _atomic_write_json(cleaned, UPCOMING_EVENTS_PATH)
-
-
-def _has_nan(values) -> bool:
-    return any(isinstance(v, float) and math.isnan(v) for v in values)
+    _atomic_write_json(events, UPCOMING_EVENTS_PATH)
 
 
 def read_close_line_captures() -> list[dict]:
