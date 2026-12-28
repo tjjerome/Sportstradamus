@@ -76,19 +76,19 @@ from sportstradamus.training.model_strategy.specs import (
     MANDATORY_SWEEP_CORNERS,
 )
 from sportstradamus.training.posthoc import CDF_STAGE, POSTHOC_SLUGS, PROB_STAGE, STRUCTURAL_STAGE
-
-_TRAINING_DATA = pathlib.Path(sweep.__file__).parents[2] / "data" / "training_data"
-# The cached matrices are gitignored, so CI and fresh worktrees have none.
-needs_matrices = pytest.mark.skipif(
-    not (_TRAINING_DATA / "NFL_passing-tds.parquet").is_file(),
-    reason="cached training matrices are gitignored; absent in CI",
-)
 from sportstradamus.training.role_specs import role_spec_for
 from sportstradamus.training.structural_strategies import (
     AFFINE_STRATEGY as RUSHING,
 )
 from sportstradamus.training.structural_strategies import (
     TWO_PART_STRATEGY as RECEIVING,
+)
+
+_TRAINING_DATA = pathlib.Path(sweep.__file__).parents[2] / "data" / "training_data"
+# The cached matrices are gitignored, so CI and fresh worktrees have none.
+needs_matrices = pytest.mark.skipif(
+    not (_TRAINING_DATA / "NFL_passing-tds.parquet").is_file(),
+    reason="cached training matrices are gitignored; absent in CI",
 )
 
 pytestmark = pytest.mark.diagnostics

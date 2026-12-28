@@ -129,10 +129,10 @@ def replay_scorecard(
     """
     windows = game_replay_windows(as_of)
     scores = []
-    for board, source in ((forecasts, "Published forecast"), (prices, "Pooled prices")):
-        if board.empty:
+    for frame, source in ((forecasts, "Published forecast"), (prices, "Pooled prices")):
+        if frame.empty:
             continue
-        board = board.dropna(subset=["Probability"])
+        board = frame.dropna(subset=["Probability"])
         if source == "Published forecast":
             board = board.drop_duplicates(["Pillar", *_EVENT])
         else:

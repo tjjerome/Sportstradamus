@@ -28,7 +28,7 @@ from sportstradamus.stats.base import GAMELOG_RETENTION_DAYS
 from sportstradamus.stats.nhl import PLAYER_BIO_FIELDS, SEASON_SUM_COLUMNS
 
 D = date(2026, 10, 20)
-A, B, N, G1, O = 8470001, 8470002, 8470003, 8470004, 8470005
+A, B, N, G1, OLD = 8470001, 8470002, 8470003, 8470004, 8470005
 _SKATER_RATES = [
     "Fenwick",
     "timePerGame",
@@ -71,7 +71,7 @@ _PLAYERS = {
         A: _bio("Auston", "C", "TOR", 28.1) | dict.fromkeys(_SKATER_RATES, 1.5),
         N: _bio("Nick", "W", "BOS", 31.2) | dict.fromkeys(_SKATER_RATES, 2.5),
         G1: _bio("Jeremy", "G", "BOS", 26.9) | dict.fromkeys(_GOALIE_RATES, 3.5),
-        O: _bio("Old", "D", "NYR", 38.0) | dict.fromkeys(_SKATER_RATES, 4.5),
+        OLD: _bio("Old", "D", "NYR", 38.0) | dict.fromkeys(_SKATER_RATES, 4.5),
     },
     2026: {
         A: _bio("Auston", "C", "TOR", 29.1, "1997-09-17") | dict.fromkeys(_SKATER_RATES, 999),
@@ -201,7 +201,7 @@ def test_pool_reads_the_running_seasons_row_for_its_bios_only():
     assert pool[A]["hits"] == pytest.approx(10.0)
     assert pool[A]["team"] == "TOR" and pool[G1]["position"] == "G"
     assert pool[N] == _PLAYERS[2025][N]
-    assert pool[O] == _PLAYERS[2025][O]
+    assert pool[OLD] == _PLAYERS[2025][OLD]
     assert stats.players == _PLAYERS
 
 

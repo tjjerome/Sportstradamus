@@ -9,6 +9,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from http import HTTPStatus
 from pathlib import Path
 
@@ -107,15 +108,11 @@ _SIDE_CHOICES = frozenset({"home", "away"})
 # yes / no once per outcome inside one line and have no two-sided reading.
 _LINE_CHOICES = frozenset(_CHOICE_SLOT) | {"draw"}
 
-_scraper: Scrape | None = None
 
-
+@cache
 def _get_scraper() -> Scrape:
-    """Return the shared Scrape singleton, creating it on first call."""
-    global _scraper
-    if _scraper is None:
-        _scraper = Scrape()
-    return _scraper
+    """The one shared Scrape, made on first call."""
+    return Scrape()
 
 
 def _ud_date(scheduled_at: str) -> str:

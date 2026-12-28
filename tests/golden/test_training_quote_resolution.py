@@ -364,7 +364,7 @@ def test_repair_runs_get_depth_only_for_depth_quoted_markets(monkeypatch, empty_
             depth_quoted_markets = depth_quoted
 
             def get_depth(self, offers, date):
-                calls.append((sorted(offers), date))
+                calls.append((sorted(offers), date))  # noqa: B023  called inside this pass
 
         resolve_cached_quotes(_DepthStub(), "AST", cached)
         assert calls == (expected if depth_quoted else [])

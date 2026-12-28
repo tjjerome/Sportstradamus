@@ -696,9 +696,8 @@ def load_model_stats() -> pd.DataFrame:
     return _load_model_stats_cached(MODEL_STATS_PATH, _mtime(MODEL_STATS_PATH))
 
 
-# Axes that are always present on a stat_meta.json cell; the rest of
-# FILTER_AXES (blending, hpo_selection, count_dispersion_objective, zinb_mode)
-# are sparse Optuna search axes that default to "none" when absent.
+# Axes that are always present on a stat_meta.json cell. The rest of FILTER_AXES are
+# sparse Optuna search axes that default to "none" when absent.
 _ALWAYS_PRESENT_AXES = ("dist", "target_normalization", "posthoc", "shipped")
 
 

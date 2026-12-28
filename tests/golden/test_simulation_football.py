@@ -905,9 +905,9 @@ def team_games(held: pd.DataFrame, level: float, pulls: dict[str, float]) -> pd.
     shift = level + sum(pulls[term] * terms[term] for term in weather.TERMS)
     rows = []
     for at, game_id in enumerate(held.index):
-        for side, (snaps, rate) in enumerate(((58.0, 0.55), (71.0, 0.64))):
+        for side, (base_snaps, base_rate) in enumerate(((58.0, 0.55), (71.0, 0.64))):
             # No two games alike, so the fit cannot lean on a tie.
-            snaps, rate = snaps + at % 7, rate + 0.01 * (at % 5)
+            snaps, rate = base_snaps + at % 7, base_rate + 0.01 * (at % 5)
             rows.append(
                 {
                     "game_id": game_id,

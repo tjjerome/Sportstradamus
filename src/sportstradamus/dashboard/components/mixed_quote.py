@@ -172,10 +172,11 @@ def render_entry_quote(legs: Sequence[Mapping], platform: str, *, key: str) -> N
     if tiers is not None:
         st.session_state[_TIERS_KEY] = signature, tiers
         st.rerun()
-    if active_payout_tiers(legs, platform) is not None:
-        if st.button("Remove payout quote", key=f"{key}_remove_quote"):
-            clear_quotes()
-            st.rerun()
+    if active_payout_tiers(legs, platform) is not None and st.button(
+        "Remove payout quote", key=f"{key}_remove_quote"
+    ):
+        clear_quotes()
+        st.rerun()
 
 
 def _tier_form(n: int, platform: str, edit_key: str) -> tuple[float, ...] | None:

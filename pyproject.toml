@@ -125,90 +125,64 @@ line-length = 100
 target-version = "py311"
 
 [tool.ruff.lint]
-# E/W: pycodestyle, F: pyflakes, I: isort, UP: pyupgrade, B: bugbear,
-# D: pydocstyle, SIM: simplify, RUF: ruff-native, N: naming,
-# PTH: pathlib, PLR/PLW: pylint refactor/warning, PERF: performance,
-# TID: tidy-imports.
-# C4/RET/PIE/ERA/FBT/T20 mechanize STYLE_GUIDE rules that were docs-only.
-# C90 (mccabe) is deliberately omitted: the .claude/hooks/complexity-gate.py
-# AST gate covers complexity diff-scoped, without flagging all legacy code.
+# E/W: pycodestyle, F: pyflakes, I: isort, UP: pyupgrade, B: bugbear, D: pydocstyle,
+# SIM: simplify, RUF: ruff-native, N: naming, PTH: pathlib, PLR/PLW: pylint, PERF: performance,
+# TID: tidy-imports, C4: comprehensions, RET: returns, PIE: redundancy, ERA: commented-out
+# code, FBT: boolean traps, T20: prints.
+# C90 (mccabe) is left out: .claude/hooks/complexity-gate.py owns complexity.
+# BLE (blind except) is left out: most broad catches here are isolation boundaries around
+# external I/O, each with its reason beside it; scripts/check_defensive_except.py blocks the
+# forms that are never right.
 select = [
     "E", "W", "F", "I", "UP", "B", "D", "SIM", "RUF",
     "N", "PTH", "PLR", "PLW", "PERF", "TID",
-    "C4",   # flake8-comprehensions — §10 idioms (mostly autofixable)
-    "RET",  # flake8-return — §10 guard clauses; RET504 = "name steps, not echoes"
-    "PIE",  # flake8-pie — misc redundancy (mostly autofixable)
-    "ERA",  # eradicate — §12 no commented-out code (dormant; see ignore ratchet)
-    "FBT",  # flake8-boolean-trap — §10 no flag arguments (dormant; see ignore)
-    "T20",  # flake8-print — §9 no stray prints (dormant; see ignore)
+    "C4", "RET", "PIE", "ERA", "FBT", "T20",
 ]
+# Every entry is a standing decision, not a backlog. A rule with no entry here is enforced.
 ignore = [
-    # PRIORITY LIFT — these contradict CLAUDE.md hard rules and head the
-    # ratchet queue: E722 (bare except -> STYLE_GUIDE §11) and PLR2004
-    # (magic values -> §9 / no-magic-numbers). Both still appear in the phase
-    # blocks below; clear those modules first, then drop them from here.
-
-    # ----- Anti-slop ratchet: declared in `select`, dormant until a one-time
-    # burn-down. Baseline with `ruff check --add-noqa src/sportstradamus/`,
-    # then drop each code as its modules are cleaned.
-    "ERA001",                       # §12 commented-out code
-    "FBT001", "FBT002", "FBT003",   # §10 boolean flag arguments
-    "T201", "T203",                 # §9 stray print / pprint
-
-    # Module and package docstrings — ratcheting up as each file gains one.
-    "D100", "D104",
-    # Argument and statement-count limits — advisory during the refactor.
-    "PLR0913", "PLR0915",
-    # Long-line rule — the formatter already handles wrapping.
+    # The formatter wraps lines.
     "E501",
-
-    # ----- Refactor ratchet: lifted as each phase fixes the underlying issue.
-    # Phase 3 (helpers/moneylines) removes:
-    #   D101 D102 D103 D107 D205 D414 D415 D417 — docstring coverage
-    "D101", "D102", "D103", "D107", "D205", "D414", "D415", "D417",
-    # Phase 3-5 (renaming variables, splitting big functions) removes:
-    #   N803 N806 N816 — non-conforming names inside the refactored modules
-    #   PLR0911 PLR0912 — branch/return counts
-    #   PLR2004 — magic-value comparisons (replaced by named constants)
-    #   PLW0602 PLW0603 — global-statement usage in train.py / sportstradamus.py
-    "N803", "N806", "N816",
-    "PLR0911", "PLR0912", "PLR2004",
-    "PLW0602", "PLW0603",
-    # Phase 3 (helpers/scraping + helpers/config) removes:
-    #   PTH100 PTH110 PTH113 PTH118 PTH120 PTH123 — pathlib migration
-    "PTH100", "PTH110", "PTH113", "PTH118", "PTH120", "PTH123",
-    # Phase 4-5 (deep refactors) removes:
-    #   B007 B008 B023 — bugbear false positives in numeric code
-    #   E402 — late imports inside script-style modules
-    #   E714 E721 E722 E741 — older idioms inside stats/train
-    #   PERF401 PERF403 — performance suggestions
-    #   PLW0127 PLW2901 — assignment patterns
-    #   PLR1704 — argument shadowing
-    #   RUF001 RUF002 RUF003 RUF012 — Unicode characters and class defaults
-    #   SIM102 — collapsible-if
-    #   UP015 — redundant open modes
-    #   W291 W293 — whitespace inside docstrings
-    "B007", "B008", "B023",
-    "E402", "E714", "E721", "E722", "E741",
-    "PERF401", "PERF403",
-    "PLW0127", "PLW2901", "PLR1704",
-    "RUF001", "RUF002", "RUF003", "RUF012",
-    "SIM102",
-    "UP015",
-    "W291", "W293",
-    # Phase 2 (rename modules) removes:
-    #   N812 N999 — module/import casing
-    "N812", "N999",
+    # Docstrings go on public API, and only when they add to the signature (AGENTS.md), so
+    # the coverage and per-argument rules do not apply; a summary may run past one line.
+    "D101", "D102", "D103", "D104", "D107", "D205", "D417",
+    # Mathematical names follow the papers: X, N, mu_K.
+    "N803", "N806",
+    # Size and branch counts belong to the complexity gate.
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915",
+    # What remains after the 5.0.0 review is counts of sides, coin flips and sport rules;
+    # policy numbers are named constants (AGENTS.md "No magic numbers").
+    "PLR2004",
+    # Flag arguments predate STYLE_GUIDE section 10 in about 160 signatures; review holds
+    # the rule for new ones.
+    "FBT001", "FBT002", "FBT003",
+    # os.path and open() on a path are not defects; no migration is planned.
+    "PTH110", "PTH113", "PTH123",
+    # Greek letters and typographic signs are meant.
+    "RUF001", "RUF002", "RUF003",
+    # Lifted in the commit that merges the training and stats reviews, which clear them.
+    "B008", "D415", "N999", "PERF401", "PERF403", "PLR1704", "PLW0603", "PLW2901",
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# Scripts are terser by nature; tests do not need docstrings. Scripts may
-# legitimately print, so keep T20 off them even after the ratchet lifts it.
+# Scripts are terse and print their report.
 "src/sportstradamus/scripts/*" = ["D", "PLR", "T201", "T203"]
-"tests/*" = ["D"]
+# Tests need no docstrings; stub classes carry mutable defaults and merged test modules
+# keep prefixed globals; a plain loop reads better than a comprehension in a fixture.
+"tests/*" = ["D", "N816", "RUF012", "PERF401"]
+# The STAGE/PLAN/PROGRESS/NOTE lines on stdout are the protocol the job runner reads.
+"src/sportstradamus/helpers/stages.py" = ["T201"]
+# Streamlit runs this file as a script: src/ goes on sys.path before the package imports.
+"src/sportstradamus/dashboard/app.py" = ["E402"]
+# Research-gated distribution classes keep torch.distributions' own conventions.
+"src/sportstradamus/skew_normal.py" = ["N812", "RUF012", "B008", "D415"]
+"src/sportstradamus/double_poisson.py" = ["N812", "RUF012", "B008"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
+
+[tool.ruff.lint.flake8-bugbear]
+# A NamedTuple: safe as a default argument.
+extend-immutable-calls = ["sportstradamus.simulation.inputs.Margin"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["sportstradamus"]

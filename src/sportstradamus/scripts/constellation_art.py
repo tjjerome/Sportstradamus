@@ -250,8 +250,8 @@ def _review_sheets(out: Path, rows: dict) -> None:
                 for c, hit in enumerate(rows[slug]["candidates"]):
                     left = _CAND_LABEL_PX + c * _CAND_TILE_PX
                     try:
-                        with Image.open(out / "thumbs" / f"{hit['id']}.png") as thumb:
-                            thumb = thumb.convert("RGBA")
+                        with Image.open(out / "thumbs" / f"{hit['id']}.png") as stored:
+                            thumb = stored.convert("RGBA")
                             thumb.thumbnail((_THUMB_PX, _THUMB_PX))
                             canvas.paste(thumb, (left, top), thumb)
                     except UnidentifiedImageError:

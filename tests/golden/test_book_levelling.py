@@ -82,7 +82,7 @@ def test_a_rows_layer_producer_and_block():
         (datetime.datetime(2025, 1, 5), "00:00"),
         (datetime.datetime(2025, 1, 5, 23), "23:00"),
     ]
-    assert [stamp_layer(observed_at) for observed_at, _ in layers] == [l for _, l in layers]
+    assert [stamp_layer(observed_at) for observed_at, _ in layers] == [layer for _, layer in layers]
 
     assert not is_native("00:00", _NEW_POLL, 0.4)
     assert not is_native("live", WS1_NATIVE_FROM - datetime.timedelta(seconds=1), None)

@@ -89,7 +89,8 @@ def game_features(past: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
     stats = ["scored", "allowed"]
     by_team = form.groupby("team")[stats]
     for length in FORM_GAMES:
-        counts = by_team.transform(lambda s: s.rolling(length, min_periods=1).mean())
+        # transform calls the lambda before the loop moves on
+        counts = by_team.transform(lambda s: s.rolling(length, min_periods=1).mean())  # noqa: B023
         form[counts.add_suffix(f"_{length}").columns] = counts.to_numpy()
     form = form.drop_duplicates(["team", "date"], keep="last")
     form = form.drop(columns=["game_id", *stats]).rename(columns={"date": "last"})

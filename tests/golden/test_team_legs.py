@@ -498,7 +498,9 @@ def test_captured_game_option_uses_its_pair_cell_and_prices_its_combo(monkeypatc
     assert (mixed["EV"] > mixed["Joint Prob"] * mixed["Boost"]).all()
     assert np.allclose(mixed["Joint Prob"] * mixed["Break-even Payout"], 1)
     assert all(
-        mixed["legs"].map(lambda legs: sum(l["game_option_id"] == "first-half-over" for l in legs))
+        mixed["legs"].map(
+            lambda legs: sum(leg["game_option_id"] == "first-half-over" for leg in legs)
+        )
         == 1
     )
     assert any("first-half-over" in row["leg_a"] + row["leg_b"] for row in sink)
