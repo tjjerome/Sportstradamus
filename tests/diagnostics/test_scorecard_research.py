@@ -1457,7 +1457,7 @@ def test_load_test_set_rejects_missing_or_wrong_schema_receiving_blob(tmp_path):
 def test_load_test_set_rejects_invalid_receiving_v3_row_fields(
     tmp_path, column, bad_value, message
 ):
-    frame = _candidate_frame()
+    frame = _candidate_frame().astype({column: object})
     frame.loc[0, column] = bad_value
     path = tmp_path / f"invalid-{column}.csv"
     frame.to_csv(path, index=False)

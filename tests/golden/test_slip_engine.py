@@ -279,6 +279,21 @@ def _beside_neutral_partners(row):
     return binom.pmf(tiers, partners, 1 - even), binom.pmf(tiers - 1, partners, 1 - even), even
 
 
+def test_a_board_with_no_fitted_chance_is_unpriced_at_every_size():
+    """A column of nothing but missing chances reads back from parquet as objects."""
+    offers = pd.DataFrame(
+        {
+            "Platform": "Underdog",
+            "Boost": [1.0, 1.2],
+            "Fit Prob": pd.Series([None, None], dtype=object),
+        }
+    )
+    for size in (2, _FLEX_SIZE):
+        value = contextual_ev(offers, size)
+        assert value.dtype == float
+        assert value.isna().all()
+
+
 def test_underdog_flex_contribution_counts_a_bonus_only_on_a_hit():
     row = np.array(underdog_payouts["flex"][_FLEX_SIZE])
     hit, miss, even = _beside_neutral_partners(row)

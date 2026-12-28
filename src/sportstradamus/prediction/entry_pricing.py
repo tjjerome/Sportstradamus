@@ -177,7 +177,8 @@ def contextual_ev(offers: pd.DataFrame, size: int, prob_col: str = "Fit Prob") -
     if not 2 <= size <= UNDERDOG_FLEX_CAP:
         return prices
     for platform, rows in offers.groupby("Platform"):
-        p = rows[prob_col]
+        # A column of nothing but missing chances reads back from parquet as objects.
+        p = rows[prob_col].astype(float)
         mult = rows["Boost"].where(rows["Boost"].gt(0))
         if size <= POWER_MAX_SIZE:
             prices.loc[rows.index] = p * mult * power_root(platform, size)

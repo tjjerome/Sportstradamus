@@ -457,3 +457,17 @@ markers = [
 # by directory. The integration suite rewrites shared config files, so it runs serially:
 # `pytest -m integration -n0`.
 addopts = "-m 'not integration and not diagnostics and not slow' -n auto --maxprocesses=8 --durations=5"
+# A call our own code makes on an API its library is retiring fails the test that reaches it.
+# Later entries win: each "default" below is a known site left for a named upgrade.
+filterwarnings = [
+    "error::DeprecationWarning:sportstradamus",
+    "error::FutureWarning:sportstradamus",
+    # pandas 3 changes what an empty or all-NA frame contributes to a concat. Eight call sites
+    # persist frames whose column dtypes ride on today's rule; they move with that upgrade.
+    "default:The behavior of DataFrame concatenation with empty or all-NA entries:FutureWarning",
+    # streamlit-aggrid's replacement for update_mode fires on different grid events; the
+    # switch is a dashboard behaviour change, not a rename.
+    "default:GridUpdateMode is deprecated:DeprecationWarning",
+    # Lifted in the commit that merges the stats review, which replaces the call.
+    "default:DataFrameGroupBy.apply operated on the grouping columns:DeprecationWarning",
+]
