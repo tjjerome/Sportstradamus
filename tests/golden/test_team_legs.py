@@ -26,12 +26,8 @@ import pytest
 from sportstradamus import simulation
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.leg_schema import build_leg
-from sportstradamus.prediction import correlation, pair_correlation, parlay, team_legs
-from sportstradamus.prediction.correlation import (
-    _resolve_player_positions,
-    _select_bet_offers,
-    find_correlation,
-)
+from sportstradamus.prediction import correlation, pair_correlation, team_legs
+from sportstradamus.prediction.correlation import _select_bet_offers, find_correlation
 from sportstradamus.prediction.stories import menu
 from sportstradamus.prediction.stories.lead import attach_prominence
 from sportstradamus.prediction.stories.legs import (
@@ -43,7 +39,7 @@ from sportstradamus.prediction.stories.why import attach_offer_why
 from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.run import Simulated
 from sportstradamus.strategies.ledger_selection import candidates
-from tests.golden.test_correlation_helpers import _mlb_legs, _mlb_stats, _stats_for
+from tests.golden.test_correlation_helpers import _mlb_offers, _mlb_stats, _stamped, _stats_for
 from tests.golden.test_ledger import DATE as SLATE
 from tests.golden.test_ledger import _offer_row
 
@@ -95,9 +91,9 @@ def _board() -> list[dict]:
     return [_player(*row) for row in _PLAYERS]
 
 
-def _search(monkeypatch, offers: list[dict], **sinks):
-    """``find_correlation`` on one NBA board priced from ``_TABLE``, reading no link store."""
-    monkeypatch.setattr(pair_correlation, "tables", lambda: {"NBA": _TABLE})
+def _search(monkeypatch, offers: list[dict], table: dict = _TABLE, **sinks):
+    """``find_correlation`` on one NBA board priced from ``table``, reading no link store."""
+    monkeypatch.setattr(pair_correlation, "tables", lambda: {"NBA": table})
     monkeypatch.setattr(pair_correlation, "LINK_MARKETS", {})
     names = [offer["Player"] for offer in offers if offer["Market Level"] == "player"]
     stats = {"NBA": _stats_for("NBA", names, "MIN short", "USG_PCT short")}
@@ -126,35 +122,59 @@ def test_two_lines_are_one_subject_on_one_key_and_a_line_is_never_a_players(line
     assert not team_legs.is_line({"player": "Jayson Tatum"})
 
 
-def test_a_line_takes_its_levels_slot_apart_from_the_players_ranks(lines):
-    board = pd.DataFrame(_board())
-    stats = _stats_for("NBA", list(board["Player"]), "MIN short", "USG_PCT short")
-    alone = _resolve_player_positions(board.copy(), "NBA", stats)
-
-    with_lines = pd.concat([board, pd.DataFrame(list(lines.values()))], ignore_index=True)
-    both = _resolve_player_positions(with_lines, "NBA", stats)
-
-    assert both["Player position"].tolist() == [*alone["Player position"], "TEAM", "TEAM", "GAME"]
+def _rho(eta: float) -> float:
+    return pair_correlation.RHO_MAX * np.tanh(eta)
 
 
-def test_mlb_slots_a_line_without_asking_get_depth_for_it():
-    line = {
-        "Player": "CHC",
-        "Team": "CHC",
-        "Date": "2026-09-04",
-        "Market": "match spread",
-        "Player position": -1,
-        "Market Level": "matchup",
+def _rho_by_pair(corr_sink: list[dict]) -> dict[frozenset, float]:
+    return {frozenset((row["leg_a"], row["leg_b"])): row["rho"] for row in corr_sink}
+
+
+def test_a_line_takes_its_levels_slot_apart_from_the_players_ranks(monkeypatch, lines):
+    # A table that names each line beside Tatum's points by the role its slot gives it: a
+    # team's line and a matchup's ride with his team, a game's with the game.
+    cells = {
+        "team||PTS|TEAM|team points": 0.5,
+        "team||PTS|TEAM|match spread": 0.3,
+        "game||PTS|GAME|match points": 0.2,
     }
-    stat_data = _mlb_stats()
+    corr_sink: list = []
 
-    resolved = _resolve_player_positions(
-        pd.concat([_mlb_legs(), pd.DataFrame([line])], ignore_index=True), "MLB", stat_data
+    alone, _ = _search(monkeypatch, _board())
+    both, _ = _search(
+        monkeypatch,
+        [*_board(), *lines.values()],
+        table={"pairs": {}, "cells": cells},
+        corr_sink=corr_sink,
+    )
+
+    players = both[both["Market Level"] == "player"].set_index("Player")["Position"]
+    assert players.to_dict() == alone.set_index("Player")["Position"].to_dict()
+    rho = _rho_by_pair(corr_sink)
+    tatum = "Jayson Tatum|PTS|Over"
+    # Tatum's Over runs against a line's Under.
+    assert rho[frozenset({tatum, "BOS|team points|Under"})] == pytest.approx(-_rho(0.5))
+    assert rho[frozenset({tatum, "BOS|match spread|Under"})] == pytest.approx(-_rho(0.3))
+    assert rho[frozenset({tatum, "BOS|match points|Over"})] == pytest.approx(_rho(0.2))
+
+
+def test_mlb_slots_a_line_without_asking_get_depth_for_it(monkeypatch, lines):
+    spread = lines["matchup"] | {"League": "MLB", "Date": "2026-09-04", "Player": "CHC"}
+    spread |= {"Team": "CHC", "Opponent": "PIT", "Bet": "Over"}
+    # Tucker bats third, and the table names his hits beside his team's line.
+    table = {"pairs": {}, "cells": {"team|B3|hits|TEAM|match spread": 0.4}}
+    monkeypatch.setattr(pair_correlation, "tables", lambda: {"MLB": table})
+    stat_data = _mlb_stats()
+    corr_sink: list = []
+
+    find_correlation(
+        [*_stamped(_mlb_offers()), spread], {"MLB": stat_data}, "Underdog", corr_sink=corr_sink
     )
 
     records, _ = stat_data.depth_calls[0]
     assert "CHC" not in {record["Player"] for record in records}
-    assert resolved["Player position"].iloc[-1] == "TEAM"
+    pair = frozenset({"Kyle Tucker|hits|Over", "CHC|match spread|Over"})
+    assert _rho_by_pair(corr_sink)[pair] == pytest.approx(_rho(0.4))
 
 
 def test_a_lines_role_is_its_slot_in_every_league():
@@ -238,7 +258,7 @@ def test_a_lines_pairs_read_zero_and_its_subjects_other_lines_never_combine(monk
             assert row["rho"] == 0.0
             assert row["modifier"] == (0.0 if pair <= line_keys else 1.0)
     teammates = rows[frozenset({"Jayson Tatum|PTS|Over", "Jaylen Brown|REB|Over"})]
-    assert teammates["rho"] == pytest.approx(pair_correlation.RHO_MAX * np.tanh(0.4))
+    assert teammates["rho"] == pytest.approx(_rho(0.4))
 
 
 def test_a_line_record_with_no_listed_position_prices_as_one_listed_at_minus_one(
@@ -258,33 +278,6 @@ def test_a_line_record_with_no_listed_position_prices_as_one_listed_at_minus_one
     assert offers["Position"].tolist() == listed_offers["Position"].tolist()
     assert parlays["legs"].tolist() == listed_parlays["legs"].tolist()
     assert parlays["Corr Pairs"].tolist() == listed_parlays["Corr Pairs"].tolist()
-
-
-def _admissible(entry: list[dict]) -> float | None:
-    """``_parlay_admissible`` on one BOS/NYK entry, every pair modifier and boost 1.
-
-    Each leg carries its ``Game``, as ``find_correlation`` keys every row before the search.
-    """
-    n = len(entry)
-    bet_id, bet_df = tuple(range(n)), {i: {**leg, "Game": "BOS/NYK"} for i, leg in enumerate(entry)}
-    return parlay._parlay_admissible(
-        bet_id, bet_df, "BOS", "NYK", np.ones((n, n)), np.ones(n), n, 10.0
-    )
-
-
-def test_a_line_needs_a_player_of_each_of_its_games_teams_beside_it(lines):
-    moneyline = {**lines["matchup"], "Market": "match moneyline", "Line": 0.5, "Bet": "Over"}
-    home, away = _player(*_PLAYERS[0]), _player(*_PLAYERS[2])
-    away_points = {**lines["team"], "Player": "NYK", "Team": "NYK", "Opponent": "BOS"}
-
-    assert _admissible([moneyline, home]) is None
-    assert _admissible([moneyline, home, away]) == 1.0
-    # A line names a team, not a player of it: two teams' lines make no entry.
-    assert _admissible([moneyline, away_points]) is None
-    # One combo of both teams' players covers both sides, yet reads as a player of neither:
-    # the safe side of Underdog's rule.
-    combo = {**home, "Player": "Jayson Tatum + Jalen Brunson", "Team": "BOS/NYK"}
-    assert _admissible([moneyline, combo]) is None
 
 
 def test_an_entry_holds_a_line_beside_a_player_of_each_team_at_zero_correlation(monkeypatch, lines):
@@ -460,9 +453,15 @@ def test_a_line_needs_a_player_of_each_of_its_teams_and_never_counts_as_a_side()
     assert not ok and reason
     assert validate_parlay_legs([moneyline, _side("A", "BOS"), _side("B", "NYK")]) == (True, "")
     # The NYK team line names NYK, not a player of it.
-    assert not validate_parlay_legs([_game_line("team points", "team", "NYK"), _side("A", "BOS")])[
-        0
-    ]
+    away_points = _game_line("team points", "team", "NYK")
+    assert not validate_parlay_legs([away_points, _side("A", "BOS")])[0]
+    # Two teams' lines make no entry, whoever sits beside them.
+    both_sides = [_side("A", "BOS"), _side("B", "NYK")]
+    assert not validate_parlay_legs([moneyline, away_points, *both_sides])[0]
+    # One combo of both teams' players covers both sides, yet reads as a player of neither:
+    # the safe side of Underdog's rule.
+    combo = _side("A + B", "BOS/NYK")
+    assert not validate_parlay_legs([moneyline, combo, _side("C", "BOS")])[0]
 
 
 def test_a_games_matchup_and_total_never_share_an_entry():
