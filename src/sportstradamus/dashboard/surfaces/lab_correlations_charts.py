@@ -15,11 +15,10 @@ MIN_PAIR_OBSERVATIONS = 3
 # the ramp's neutral at the page background so rho ~ 0 blends into the dark theme and only real
 # +/- correlations pick up red/blue — the "near-neutral stays dark" the board grid gets by
 # leaving those cells unpainted. Ends reuse the committed diverging tokens.
-_HEATMAP_SURFACE = "#0E1117"  # config.toml backgroundColor — the app page background
 _DARK_CENTERED_DIVERGING = [
     [0.0, theme.DIVERGING_COLORS[0]],
     [0.25, theme.DIVERGING_COLORS[2]],
-    [0.5, _HEATMAP_SURFACE],
+    [0.5, theme.BACKGROUND],
     [0.75, theme.DIVERGING_COLORS[7]],
     [1.0, theme.DIVERGING_COLORS[9]],
 ]

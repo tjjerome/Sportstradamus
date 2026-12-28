@@ -539,7 +539,7 @@ def _correlations_lab(monkeypatch, tmp_path, rows: list[dict]) -> AppTest:
 
 def _section_hints(at: AppTest) -> dict[str, str]:
     """Every ``hero.section`` heading on the page that carries a hover hint, name to hint."""
-    pattern = r'class="section-kicker" title="([^"]*)">◈ ([^<]*)<'
+    pattern = r'class="section-kicker"[^>]*? title="([^"]*)">◈ ([^<]*)<'
     return {
         html.unescape(name): html.unescape(hint)
         for m in at.markdown
