@@ -24,11 +24,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from click.testing import CliRunner
-from PIL import Image, ImageDraw
+from PIL import Image, ImageColor, ImageDraw
 
 from sportstradamus.dashboard import assets as dashboard_assets
 from sportstradamus.dashboard.components.constellation_shapes import shape_catalog
 from sportstradamus.dashboard.components.constellation_slate import ART_OPACITY
+from sportstradamus.dashboard.theme import SEQUENTIAL_COLORS
 from sportstradamus.scripts import constellation_art as art
 
 _RUNNER = CliRunner()
@@ -40,17 +41,23 @@ _SHIPPED_ROWS = json.loads((_SHIPPED / "manifest.json").read_text(encoding="utf-
 # Brief §8: the committed image set passing this is a stop-and-ask, so the suite says so.
 _SHIPPED_BUDGET_BYTES = 5 * 1024 * 1024
 
+# The tool's render size: the fixtures are drawn at it, so no test rasterizes.
+_RENDER_PX = 900
+
+# Every layer is one flat colour, the theme's soft light blue.
+_THEME_BLUE = ImageColor.getrgb(SEQUENTIAL_COLORS[3])
+
 
 def _ring(box: tuple[int, int, int, int] = (200, 200, 700, 700)) -> Image.Image:
     """A black ring on white at the render size — line art in the ink sense."""
-    image = Image.new("RGB", (art._RENDER_PX, art._RENDER_PX), "white")
+    image = Image.new("RGB", (_RENDER_PX, _RENDER_PX), "white")
     ImageDraw.Draw(image).ellipse(box, outline="black", width=10)
     return image
 
 
 def _halves() -> Image.Image:
     """Two flat colours of near-equal luminance split down the middle."""
-    image = Image.new("RGB", (art._RENDER_PX, art._RENDER_PX), (200, 40, 40))
+    image = Image.new("RGB", (_RENDER_PX, _RENDER_PX), (200, 40, 40))
     ImageDraw.Draw(image).rectangle((450, 0, 899, 899), fill=(40, 120, 40))
     return image
 
@@ -90,7 +97,7 @@ def _ring_source(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
 
 def test_ink_mask_keeps_only_dark_pixels():
     mask = art.mask(_ring(), "ink")
-    assert mask.shape == (art._RENDER_PX, art._RENDER_PX)
+    assert mask.shape == (_RENDER_PX, _RENDER_PX)
     assert mask[450, 205] == 1.0, "the stroke is ink"
     assert mask[450, 450] == 0.0, "the hollow centre is ground"
     assert mask[10, 10] == 0.0
@@ -107,7 +114,7 @@ def test_layer_is_tinted_translucent_and_cropped_with_a_margin():
     assert out.mode == "RGBA"
     pixels = np.asarray(out)
     visible = pixels[pixels[..., 3] > 0]
-    assert (visible[:, :3] == art._TINT).all(), "every visible pixel is the theme blue"
+    assert (visible[:, :3] == _THEME_BLUE).all(), "every visible pixel is the theme blue"
     # 0.55 * 255 = 140.25, and the LANCZOS resample wobbles the peak by a level or so.
     assert 135 <= pixels[..., 3].max() <= 141
     # The ring's ink box is 500 px inside a 900 px canvas: cropped, with the margin kept.
@@ -121,8 +128,8 @@ def test_layer_caps_the_longest_side():
 
 def test_layer_stores_alpha_in_a_few_even_steps():
     levels = np.unique(np.asarray(art.layer(_ring(), "ink"))[..., 3])
-    assert len(levels) <= art._ALPHA_LEVELS
-    assert (levels % (255 // (art._ALPHA_LEVELS - 1)) == 0).all(), "0, 17, 34 … 255"
+    assert len(levels) <= 16
+    assert (levels % 17 == 0).all(), "0, 17, 34 … 255"
 
 
 def test_process_writes_layer_manifest_row_and_source_copy(tmp_path, monkeypatch):
@@ -195,7 +202,7 @@ def test_sheet_tiles_every_layer(tmp_path, monkeypatch):
 
     assert result.exit_code == 0, result.output
     with Image.open(out) as sheet:
-        assert sheet.size == (2 * art._SHEET_TILE_PX, art._SHEET_TILE_PX), "two tiles, one row"
+        assert sheet.size == (1280, 640), "two 640 px tiles, one row"
 
 
 @pytest.mark.parametrize(("slug", "row"), sorted(_SHIPPED_ROWS.items()))
@@ -211,7 +218,7 @@ def test_shipped_row_is_complete_and_its_layer_is_web_sized(slug, row):
         assert layer.mode == "RGBA"
         assert max(layer.size) <= art._LAYER_MAX_PX
         pixels = np.asarray(layer)
-        assert (pixels[pixels[..., 3] > 0][:, :3] == art._TINT).all(), f"{slug} is off-tint"
+        assert (pixels[pixels[..., 3] > 0][:, :3] == _THEME_BLUE).all(), f"{slug} is off-tint"
 
 
 def test_shipped_set_stays_under_the_budget():
@@ -232,12 +239,12 @@ def test_every_layer_renders_under_the_ambient_ceiling():
     for slug, row in _SHIPPED_ROWS.items():
         with Image.open(_SHIPPED / row["file"]) as layer:
             peak = layer.getchannel("A").getextrema()[1] / 255
-        assert peak * ART_OPACITY <= dashboard_assets._OPACITY_CEILING, f"{slug} renders too bright"
+        assert peak * ART_OPACITY <= 0.20, f"{slug} renders too bright"
 
 
 def test_a_layer_loads_as_a_data_uri_with_its_sides_as_shares_of_the_longer(tmp_path, monkeypatch):
     monkeypatch.setattr(dashboard_assets, "ART_DIR", tmp_path)
-    Image.new("RGBA", (300, 600), (*art._TINT, 136)).save(tmp_path / "the-tall.png")
+    Image.new("RGBA", (300, 600), (*_THEME_BLUE, 136)).save(tmp_path / "the-tall.png")
 
     uri, width, height = dashboard_assets.constellation_layer("the-tall.png")
 
@@ -288,8 +295,11 @@ def _png_bytes(image: Image.Image) -> bytes:
     return buffer.getvalue()
 
 
-def _fake_openclipart(monkeypatch, hits: int = 2):
-    """Route every ``_get`` to canned openclipart pages; return the URLs asked for."""
+def _fake_openclipart(monkeypatch, hits: int = 2, unrendered: int | None = None):
+    """Route every ``_get`` to canned openclipart pages; return the URLs asked for.
+
+    ``unrendered`` is a drawing whose thumbnail comes back as a web page.
+    """
     asked = []
     gallery = "".join(
         f'<div class="artwork"> <a href="/detail/{1000 + i}/x"> '
@@ -303,7 +313,9 @@ def _fake_openclipart(monkeypatch, hits: int = 2):
         if "/search/" in url:
             return SimpleNamespace(text=_SEARCH_HTML if hits == 2 else gallery, url=url)
         if "/image/" in url:
-            return SimpleNamespace(content=thumb, url=url)
+            page = b"<html>not an image</html>"
+            content = page if url.endswith(f"/{unrendered}") else thumb
+            return SimpleNamespace(content=content, url=url)
         if "/download/" in url:
             return SimpleNamespace(content=_png_bytes(_ring()), url=f"{url}/ring.png")
         if "/detail/" in url:
@@ -314,19 +326,23 @@ def _fake_openclipart(monkeypatch, hits: int = 2):
     return asked
 
 
-@pytest.mark.parametrize(
-    ("slug", "query"),
-    [
-        ("the-hoop", "basketball hoop"),
-        ("the-goalposts", "football goalposts"),
-        ("the-catchers-mask", "baseball catcher's mask"),
-        ("the-crossed-sticks", "hockey crossed sticks"),
-        ("the-hourglass", "hourglass"),
-        ("the-basketball", "basketball"),
-    ],
-)
-def test_default_query_is_the_label_prefixed_by_the_sport(slug, query):
-    assert art._query(slug) == query
+def test_default_query_is_the_label_prefixed_by_the_sport(tmp_path, monkeypatch):
+    asked = _fake_openclipart(monkeypatch)
+    queries = {
+        "the-hoop": "basketball hoop",
+        "the-goalposts": "football goalposts",
+        "the-catchers-mask": "baseball catcher's mask",
+        "the-crossed-sticks": "hockey crossed sticks",
+        "the-hourglass": "hourglass",
+        "the-basketball": "basketball",
+    }
+
+    result = _RUNNER.invoke(
+        art.constellation_art, ["search", "--out", str(tmp_path), *queries], catch_exceptions=False
+    )
+
+    assert result.exit_code == 0, result.output
+    assert [params["query"] for url, params in asked if "/search/" in url] == [*queries.values()]
 
 
 def test_search_parses_openclipart_hits_in_page_order(monkeypatch):
@@ -376,23 +392,12 @@ def test_search_command_writes_candidates_thumbs_and_one_sheet_per_group(tmp_pat
         "sheet-NBA+WNBA-1.png",
     ]
     with Image.open(out / "sheet-MLB-1.png") as sheet:
-        assert sheet.size == (
-            art._CAND_LABEL_PX + art._CANDIDATES_PER_TEMPLATE * art._CAND_TILE_PX,
-            art._CAND_ROW_PX,
-        )
+        # A 170 px label column, a 260 px tile per candidate, one 300 px row.
+        assert sheet.size == (170 + art._CANDIDATES_PER_TEMPLATE * 260, 300)
 
 
 def test_search_sheet_survives_a_thumbnail_openclipart_did_not_render(tmp_path, monkeypatch):
-    real = _fake_openclipart(monkeypatch)
-    routed = art._get
-
-    def with_one_bad_thumb(url, params=None):
-        response = routed(url, params)
-        if url.endswith("/74437"):
-            return SimpleNamespace(content=b"<html>not an image</html>", url=url)
-        return response
-
-    monkeypatch.setattr(art, "_get", with_one_bad_thumb)
+    asked = _fake_openclipart(monkeypatch, unrendered=74437)
 
     result = _RUNNER.invoke(
         art.constellation_art, ["search", "--out", str(tmp_path), "the-bat"], catch_exceptions=False
@@ -400,7 +405,7 @@ def test_search_sheet_survives_a_thumbnail_openclipart_did_not_render(tmp_path, 
 
     assert result.exit_code == 0, result.output
     assert (tmp_path / "sheet-MLB-1.png").is_file()
-    assert real, "the stub was consulted"
+    assert asked, "the stub was consulted"
 
 
 def test_search_command_takes_a_query_override_for_one_slug(tmp_path, monkeypatch):
