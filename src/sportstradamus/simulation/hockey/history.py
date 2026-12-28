@@ -9,6 +9,7 @@ import pandas as pd
 from sportstradamus.simulation import roles, roster
 from sportstradamus.simulation.hockey.plays import MINOR, ON_ICE, PENALTY_SECONDS
 from sportstradamus.simulation.inputs import Game
+from sportstradamus.stats.nhl_reports import game_season
 
 GAME = ["game_id", "game_date", "season"]
 GOALIE = "G"
@@ -110,7 +111,7 @@ def load_history(box: pd.DataFrame, games: pd.DataFrame, gamelog: pd.DataFrame) 
     columns = ["game_id", "team", "opponent", "player id", "position"]
     rows = log[columns].assign(
         game_date=pd.to_datetime(log["gameDate"]),
-        season=log["gameId"] // 1_000_000,
+        season=game_season(log["gameId"]),
         home=log["team"].to_numpy() == log["game_id"].map(games["home"]).to_numpy(),
         minutes=log["timeOnIce"],
         playoff=log["game_id"].map(games["playoff"]).to_numpy(dtype=bool),

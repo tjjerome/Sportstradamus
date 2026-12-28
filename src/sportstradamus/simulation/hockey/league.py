@@ -45,6 +45,7 @@ from sportstradamus.simulation.hockey.tables import compile_tables
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import strength_fits
 from sportstradamus.stats.base import Stats
+from sportstradamus.stats.nhl_reports import game_season
 
 LEAGUE = "NHL"
 # The injury report's team codes to the gamelog's, where they differ (``helpers.team_code``).
@@ -104,7 +105,7 @@ def update(stat_data: Stats) -> int:
     A game's play-by-play is fetched once for both stores, so the nightly fetch belongs to
     neither alone.
     """
-    return int(stat_data.gamelog["gameId"].max() // 1_000_000)
+    return int(game_season(stat_data.gamelog["gameId"].max()))
 
 
 # What ``simulation.LEAGUES`` asks of a league over its table and its store: the same in each

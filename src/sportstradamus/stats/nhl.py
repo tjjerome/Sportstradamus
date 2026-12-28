@@ -36,6 +36,7 @@ from sportstradamus.stats.nhl_reports import (
     WINDOW_DAYS,
     fill_report_columns,
     game_player_key,
+    game_season,
 )
 from sportstradamus.stats.volume import load_volume_model_params, scale_team_volume_to_budget
 
@@ -322,7 +323,7 @@ class StatsNHL(Stats):
         """
         game_id = self.gamelog["gameId"]
         rows = self.gamelog.loc[
-            (game_id // 1_000_000 == season)
+            (game_season(game_id) == season)
             & (game_type(game_id) == _REGULAR_SEASON_GAME_TYPE)
             & (self._gamelog_dates() < pd.Timestamp(target_game_date))
         ]
@@ -831,8 +832,7 @@ class StatsNHL(Stats):
         log = self.gamelog.reindex(columns=self.gamelog.columns.union(columns, sort=False))
         lacking = log[columns].isna().any(axis=1)
         if seasons is not None:
-            # An NHL game id leads with its season's start year: 2025020001 -> 2025.
-            lacking &= (log["gameId"] // 1_000_000).isin(seasons)
+            lacking &= game_season(log["gameId"]).isin(seasons)
         games = log.loc[lacking, ["gameId", "gameDate"]].drop_duplicates()
         parsed = []
         for gameId, gameDate in tqdm(

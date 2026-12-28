@@ -42,6 +42,11 @@ _REQUEST_GAP_S = 0.25
 WINDOW_DAYS = 14
 
 
+def game_season(game_id):
+    """The season start year an NHL game id leads with, of one id or a Series: 2025020001 -> 2025."""
+    return game_id // 1_000_000
+
+
 def game_player_key(frame: pd.DataFrame) -> pd.MultiIndex:
     """(gameId, playerId) row key; the stored playerId is object-typed, so both sides cast."""
     return pd.MultiIndex.from_arrays(
@@ -110,8 +115,7 @@ def fill_report_columns(
     log = gamelog.reindex(columns=gamelog.columns.union(REPORT_COLUMNS, sort=False))
     lacking = log[REPORT_COLUMNS].isna().any(axis=1)
     if seasons is not None:
-        # An NHL game id leads with its season's start year: 2025020001 -> 2025.
-        lacking &= (log["gameId"] // 1_000_000).isin(seasons)
+        lacking &= game_season(log["gameId"]).isin(seasons)
     if since is not None:
         lacking &= pd.to_datetime(log["gameDate"]).dt.date >= since
     games = log.loc[lacking, ["gameId", "gameDate"]].drop_duplicates("gameId")

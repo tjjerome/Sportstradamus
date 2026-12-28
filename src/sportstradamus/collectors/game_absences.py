@@ -48,6 +48,7 @@ from sportstradamus.helpers.io import _atomic_write_parquet, _gamelog_paths, rea
 from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.nba_client import NBA_HOST, WNBA_HOST, NBAStatsError, StatsHost, fetch
+from sportstradamus.stats.nhl_reports import game_season
 
 ABSENCE_LEAGUES = ("NBA", "WNBA", "NHL")
 # Column order and dtype, pinned so a league's seasons read together: an all-null column left to
@@ -72,8 +73,7 @@ def _games(league: str, season: int) -> pd.DataFrame:
     path = _gamelog_paths(league)["gamelog"]
     if league == "NHL":
         log = pd.read_parquet(path, columns=["gameId", "gameDate", "team", "opponent", "home"])
-        # An NHL game id leads with its season's start year: 2025020103 -> 2025.
-        log = log[log["gameId"] // 1_000_000 == season].drop_duplicates("gameId")
+        log = log[game_season(log["gameId"]) == season].drop_duplicates("gameId")
         games = pd.DataFrame(
             {
                 "game_id": log["gameId"].astype(str),

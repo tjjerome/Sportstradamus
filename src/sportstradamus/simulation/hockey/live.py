@@ -31,6 +31,7 @@ from sportstradamus.simulation.past import resolved
 from sportstradamus.stats import StatsNHL
 from sportstradamus.stats.game_starts import NHL_SCHEDULE_URL, scraper
 from sportstradamus.stats.nhl import LOGGED_GAME_TYPES, game_type
+from sportstradamus.stats.nhl_reports import game_season
 
 # The names ``simulation.LEAGUES`` asks of every league's module, so each lists the same.
 # pylint: disable=duplicate-code
@@ -71,7 +72,7 @@ def stats() -> StatsNHL:
 def games(stat_data: StatsNHL) -> list[Game]:
     """The season's games the gamelog holds, and those the league lists for the week from today."""
     log = stat_data.gamelog.drop_duplicates("gameId")
-    log = log[log["gameId"] // 1_000_000 == log["gameId"].max() // 1_000_000]
+    log = log[game_season(log["gameId"]) == game_season(log["gameId"].max())]
     starts = usage.read(LEAGUE, "games").set_index("game_id")["start"]
     starts = log["gameId"].astype(str).map(starts)
     played = [
@@ -110,7 +111,7 @@ def _game(number: int, day: str, away: str, home: str, start: pd.Timestamp | Non
         LEAGUE,
         str(number),
         pd.Timestamp(day),
-        number // 1_000_000,
+        game_season(number),
         away,
         home,
         game_type(number) == _PLAYOFF,
