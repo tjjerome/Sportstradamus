@@ -331,9 +331,12 @@ def _detail_row(
 
 
 def _close_detail() -> None:
-    """Empty the dialog's stack when its own close button dismisses it."""
+    """Empty the dialog's stack when its own close button dismisses it.
+
+    ``last_grid_key`` stays: the Board's row is still selected, and forgetting it would read
+    that selection as a new click and open the offer again.
+    """
     st.session_state.detail_stack = []
-    st.session_state.last_grid_key = None
 
 
 @st.dialog("◈", width="large", on_dismiss=_close_detail)

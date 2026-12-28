@@ -331,6 +331,38 @@ def _get_row_style(flag_col: str, flag_below: float) -> JsCode:
     )
 
 
+def _count_reclicks(col: str) -> JsCode:
+    """An onRowClicked counting a row's clicks in its own data under ``col``.
+
+    A click on the row already selected changes no selection, so the grid would report nothing:
+    from the second click on, the row is selected afresh and comes back with a new count.
+    """
+    clicks = "params.data[" + repr(col) + "]"
+    return JsCode(
+        "function(params){"
+        + clicks
+        + "=("
+        + clicks
+        + "||0)+1;if("
+        + clicks
+        + ">1){params.node.setSelected(false);params.node.setSelected(true);}}"
+    )
+
+
+def _minutes_until(col: str) -> JsCode:
+    """A valueGetter reading a start in epoch milliseconds as minutes from now, so the clock
+    runs in the browser and the grid's rows stay the same from one rerun to the next.
+    """
+    start = "params.data[" + repr(col) + "]"
+    return JsCode(
+        "function(params){return !params.data||"
+        + start
+        + "==null?null:("
+        + start
+        + "-Date.now())/60000;}"
+    )
+
+
 def _get_row_style_for_rail(rail_col: str, rail_colors: Mapping[str, str]) -> JsCode:
     """A per-row ``getRowStyle`` callback painting a rail color keyed off a precomputed
     categorical ``rail_col`` value (e.g. the gate matrix's ``amber``/``red``/``none``).
@@ -452,6 +484,7 @@ def build_themed_grid_options(
     rail_col: str | None = None,
     rail_colors: Mapping[str, str] | None = None,
     glow_col: str | None = None,
+    click_count_col: str | None = None,
     glyph_cols: Sequence[str] = (),
     glyph_colors: Mapping[str, str] | None = None,
 ) -> dict:
@@ -461,7 +494,8 @@ def build_themed_grid_options(
     with a leading "+" on positives, for signed deltas like the edge columns.
     ``decimal_cols`` renders at a fixed 3 decimals (e.g. a Brier Skill Score), value kept
     numeric so sorting is unaffected; ``dash_cols`` prints a blank cell as "—";
-    ``countdown_cols`` reads minutes to a start as "2h 05m", "Live" once started. A column in
+    ``countdown_cols`` holds a start in epoch milliseconds and reads the time left on the
+    browser's clock as "2h 05m", "Live" once started. A column in
     several format buckets takes the first of signed percent, percent, decimal, countdown and
     dash.
     Pure — no Streamlit call.
@@ -481,7 +515,8 @@ def build_themed_grid_options(
     ``getRowStyle`` and ``rail_col`` always wins if both are given, regardless of
     kwarg order (a fixed precedence, not "last kwarg wins"). ``glow_col`` names a boolean
     column whose true rows wear the ``row-corr`` class, a faint gold glow beside whichever rail
-    paints.
+    paints. ``click_count_col`` names the key a selected row carries its click count under (absent
+    before the first), so a caller can tell a second click on one row from a rerun.
     ``glyph_cols``/``glyph_colors`` color cells by their own literal value (e.g. a
     ●/○ pass/fail glyph) rather than by a numeric heatmap. ``label_cols`` maps a column to
     the (normally hidden) column whose text the cell shows in its place, the column's own
@@ -510,6 +545,8 @@ def build_themed_grid_options(
         )
         for col in present.intersection(_BOARD_WIDTHS):
             gb.configure_column(col, minWidth=_BOARD_WIDTHS[col], tooltipField=col)
+    for col in present.intersection(countdown_cols):
+        gb.configure_column(col, valueGetter=_minutes_until(col), tooltipField=None)
     gb.configure_selection(selection_mode=selection_mode, use_checkbox=False)
     # enableBrowserTooltips renders the header tooltips as native browser titles (reliable;
     # AG Grid's own tooltip component otherwise needs extra wiring and a long show delay).
@@ -523,6 +560,8 @@ def build_themed_grid_options(
                 + "]);}"
             )
         }
+    if click_count_col is not None:
+        grid_opts["onRowClicked"] = _count_reclicks(click_count_col)
     gb.configure_grid_options(**grid_opts)
     for col in numeric_cols:
         if col not in present:
@@ -577,6 +616,7 @@ def render_themed_grid(
     rail_col: str | None = None,
     rail_colors: Mapping[str, str] | None = None,
     glow_col: str | None = None,
+    click_count_col: str | None = None,
     glyph_cols: Sequence[str] = (),
     glyph_colors: Mapping[str, str] | None = None,
     height: int = 720,
@@ -610,6 +650,7 @@ def render_themed_grid(
         rail_col=rail_col,
         rail_colors=rail_colors,
         glow_col=glow_col,
+        click_count_col=click_count_col,
         glyph_cols=glyph_cols,
         glyph_colors=glyph_colors,
     )

@@ -374,10 +374,53 @@ def test_a_click_opens_the_offer_clicked_not_another_line_of_its_market(
     monkeypatch.setattr(grid_module, "render_themed_grid", click_the_lower_line)
     at = _board(monkeypatch, tmp_path, _TWO_LINES)
     assert at.session_state["detail_stack"] == [1]
-    assert at.session_state["last_grid_key"] == 1
     seals = [m.value for m in at.markdown if 'class="omen-seal"' in m.value]
     assert len(seals) == 1 and 'title="EV 0.970 · Win 52' in seals[0]
     assert at.button(key="board_add_slip").label == "Add A. Pick Over 20.5 to slip"
+
+
+def test_the_grid_stays_the_same_grid_as_the_clock_moves(monkeypatch, tmp_path):
+    """Streamlit knows the grid by what it holds, and a changed one comes back blank: a
+    countdown written into its rows forgot every click before the click could open an offer."""
+    at = _board(monkeypatch, tmp_path, _TIMED)
+    [before] = _grids(at)
+    at.run()
+    [after] = _grids(at)
+    assert after.proto.id == before.proto.id
+    starts = _grid_rows(at).set_index("Player")["Starts"]
+    assert starts["A. Pick"] == pytest.approx(
+        pd.Timestamp(_TIMED[3]["Commence"]).timestamp() * 1000
+    )
+    assert starts.isna()["C. Unpriced"]
+
+
+def test_a_closed_offer_stays_closed_while_its_row_is_still_selected(monkeypatch, tmp_path):
+    """The grid keeps the row selected behind the dialog, for the add button below it; a second
+    click on that row opens the offer again."""
+    deep_dive = importlib.import_module("sportstradamus.dashboard.components.deep_dive")
+    grid_module = importlib.import_module("sportstradamus.dashboard.components.grid")
+    monkeypatch.setattr(
+        grid_module, "render_themed_grid", lambda df, **_: df.head(1).to_dict("records")
+    )
+    at = _board(monkeypatch, tmp_path)
+    assert at.session_state["detail_stack"] != []
+
+    def dismiss_then_draw(df, **_):
+        deep_dive._close_detail()
+        return df.head(1).to_dict("records")
+
+    monkeypatch.setattr(grid_module, "render_themed_grid", dismiss_then_draw)
+    at.run()
+    assert at.session_state["detail_stack"] == []
+    assert at.button(key="board_add_slip")
+
+    monkeypatch.setattr(
+        grid_module,
+        "render_themed_grid",
+        lambda df, **_: df.head(1).assign(Clicks=2).to_dict("records"),
+    )
+    at.run()
+    assert at.session_state["detail_stack"] != []
 
 
 def test_a_selected_line_adds_to_the_slip_under_its_label(monkeypatch, tmp_path):

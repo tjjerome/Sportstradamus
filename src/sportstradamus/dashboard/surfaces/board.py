@@ -241,6 +241,9 @@ grid_df["Subject"] = [
     for row, pair in zip(filtered.to_dict("records"), paired, strict=True)
 ]
 grid_df["Offer Row"] = filtered.index
+# The start itself, for the grid to count down to: Streamlit knows an unkeyed grid by its
+# rows, so minutes from now would make each rerun a new grid with the click on it forgotten.
+grid_df[columns.STARTS] = columns.start_epoch_ms(filtered)
 grid_df["Slip Corr"] = paired
 games = filtered["Game Market"].notna()
 if games.any():
@@ -299,6 +302,7 @@ else:
         rail_col="Above break-even",
         rail_colors={"yes": theme.GREEN},
         glow_col="Slip Corr",
+        click_count_col="Clicks",
         arrow_col="Line",
         spark_col=columns.MOVE,
         spark_svg_col=columns.MOVE_SPARK,
@@ -321,8 +325,10 @@ if st.session_state.corr_nav:
     # Rerun from "View →" button — keep the stack as-is, just clear the flag.
     st.session_state.corr_nav = False
 elif clicked is not None:
-    if clicked != st.session_state.last_grid_key:
-        st.session_state.last_grid_key = clicked
+    # The count tells a second click on the row, which opens a closed offer again, from a rerun.
+    click = (clicked, selected_rows[0].get("Clicks"))
+    if click != st.session_state.last_grid_key:
+        st.session_state.last_grid_key = click
         st.session_state.detail_stack = [clicked]
 elif not mobile:
     # Grid reports no selection (tab switch, filter cleared the table, etc.)

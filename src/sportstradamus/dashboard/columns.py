@@ -80,12 +80,18 @@ def format_countdown(minutes: float) -> str:
     return f"{hours}h {mins:02d}m" if hours else f"{mins}m"
 
 
+def start_epoch_ms(df: pd.DataFrame) -> pd.Series:
+    """``Commence`` as milliseconds since the epoch, the unit JavaScript's clock reads; NaN
+    unknown.
+    """
+    commence = pd.to_datetime(df["Commence"], utc=True, errors="coerce")
+    return (commence - pd.Timestamp(0, tz="UTC")) / pd.Timedelta(milliseconds=1)
+
+
 def add_minutes_to_start(df: pd.DataFrame) -> pd.DataFrame:
     """Append ``Starts``, minutes from now to ``Commence``: negative once live, NaN unknown."""
-    df = df.copy()
-    commence = pd.to_datetime(df["Commence"], utc=True, errors="coerce")
-    df[STARTS] = (commence - pd.Timestamp.now(tz="UTC")).dt.total_seconds() / 60
-    return df
+    now_ms = pd.Timestamp.now(tz="UTC").timestamp() * 1000
+    return df.assign(**{STARTS: (start_epoch_ms(df) - now_ms) / 60_000})
 
 
 def search_mask(offers: pd.DataFrame, query: str) -> pd.Series:
