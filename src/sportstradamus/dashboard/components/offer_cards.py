@@ -24,7 +24,7 @@ from sportstradamus.dashboard.components.constellation_slate import MIN_EDGE_RHO
 from sportstradamus.dashboard.components.deep_dive import omen_ring
 from sportstradamus.dashboard.components.glyphs import countdown_mark
 from sportstradamus.dashboard.components.hero import empty_mark
-from sportstradamus.dashboard.components.slip_state import add_to_simple_slip
+from sportstradamus.dashboard.components.slip_state import add_to_simple_slip, notify
 from sportstradamus.dashboard.legs import offer_subject
 from sportstradamus.dashboard.narrative import bet_arrow, team_mark
 from sportstradamus.prediction.team_legs import is_line
@@ -143,5 +143,6 @@ def _card_actions(idx, row: pd.Series, can_add: bool) -> None:
         type="tertiary",
         disabled=not can_add,
     ):
-        add_to_simple_slip(row.to_dict())
+        if not add_to_simple_slip(row.to_dict()):
+            notify(f"{offer_subject(row)} is already in the slip")
         st.rerun()

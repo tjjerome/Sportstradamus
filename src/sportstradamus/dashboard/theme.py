@@ -275,7 +275,7 @@ _APP_CSS_TEMPLATE = """
 [class*="st-key-tonight_go_"] button{position:absolute;inset:0;width:100%;height:100%;opacity:0}
 [class*="st-key-tonight_card_"]:has(button:hover) .tonight-card:not(.muted){border-color:#C9A227}
 [class*="st-key-tonight_card_"]:has(button:focus-visible) .tonight-card{
-  outline:2px solid __PRIMARY__;outline-offset:2px}
+  outline:2px solid __TEXT__;outline-offset:2px}
 .tonight-card.muted{border-color:#2A2E37;background:__TONIGHT_CARD_MUTED_BG__}
 .tonight-card .tc-main{flex:1;min-width:0}
 .tonight-card .tc-side{flex:0 0 72px;display:flex;flex-direction:column;align-items:center;
@@ -499,7 +499,7 @@ APP_CSS = (
     .replace("__MOBILE_MAX__", str(MOBILE_MAX_PX))
     .replace("__TONIGHT_CARD_BG__", _TONIGHT_CARD_BG)
     .replace("__TONIGHT_CARD_MUTED_BG__", _TONIGHT_CARD_MUTED_BG)
-    .replace("__PRIMARY__", PRIMARY)
+    .replace("__TEXT__", TEXT)
 )
 
 # Dust + wash render via .starfield's own CSS background above; these 11 divs are

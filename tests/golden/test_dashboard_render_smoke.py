@@ -445,6 +445,10 @@ def test_a_slip_goes_from_the_board_to_the_receipts(monkeypatch, tmp_path):
     assert any('class="omen-seal"' in m.value for m in at.markdown)
     press("offer_card_add_0")
     assert _dock_bar(at) == "1 leg · add another to price"
+    press("offer_card_add_0")
+    [toast] = at.toast
+    assert toast.value.endswith(" is already in the slip")
+    assert _dock_bar(at) == "1 leg · add another to price"
 
     visit("games")
     at.session_state["cb_constellation"] = {

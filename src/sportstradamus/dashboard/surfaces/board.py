@@ -17,6 +17,7 @@ from sportstradamus.dashboard.components.slip_state import (
     PLATFORM,
     add_to_simple_slip,
     holds_other_app,
+    notify,
     platform_toggle,
 )
 from sportstradamus.dashboard.data import (
@@ -353,7 +354,8 @@ if not mobile:
                 else f"{full['Player']} {full['Bet']} {full['Line']:.10g}"
             )
             if st.button(f"Add {leg_text} to slip", key="board_add_slip", disabled=other_platform):
-                add_to_simple_slip(full.to_dict())
+                if not add_to_simple_slip(full.to_dict()):
+                    notify(f"{offer_subject(full)} is already in the slip")
                 st.rerun()
 render_simple_builder(load_pair_rho(), load_pair_modifiers())
 

@@ -143,6 +143,8 @@ _OBSIDIAN_CSS = {
         "--ag-odd-row-background-color": "transparent",
         "--ag-row-border-color": _ETCH_GOLD,
         "--ag-row-hover-color": _ROW_HOVER_GOLD,
+        # The cell the keyboard is on; the stock blue is the primary button's.
+        "--ag-range-selection-border-color": theme.TEXT,
     },
     ".ag-root-wrapper::before": {
         "content": "''",
