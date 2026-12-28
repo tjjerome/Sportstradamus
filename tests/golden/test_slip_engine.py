@@ -30,7 +30,6 @@ from scipy.optimize import brentq
 from scipy.stats import binom, multivariate_normal, norm
 
 from sportstradamus.dashboard.slip_engine import (
-    _block_diagonal_sig,
     astrolabe_payload,
     banned_partners,
     modifier_map,
@@ -105,16 +104,19 @@ def _mods(rows, date=_DATE):
 
 
 def test_block_diagonal_zeroes_cross_game():
+    """The slip lands together as often as its same-game pair does at the pair's rho, times
+    the other game's leg on its own: 25.3%, where three independent legs make 21.6% and
+    three tied at 0.4 make 32.2%."""
     legs = [
         _leg("A", "PTS", "Over", 20.5, 0.6, 1.0, "X/Y"),
         _leg("B", "REB", "Over", 8.5, 0.6, 1.0, "X/Y"),
         _leg("C", "AST", "Over", 5.5, 0.6, 1.0, "Z/W"),
     ]
     corr = _corr([("X/Y", "A|PTS|Over", "B|REB|Over", 0.4)])
-    sig = _block_diagonal_sig(legs, corr)
-    assert sig[0, 1] == sig[1, 0] == 0.4  # within-game rho from the slice
-    assert sig[0, 2] == sig[1, 2] == 0.0  # cross-game pairs independent
-    assert np.allclose(np.diag(sig), 1.0)
+    score = score_slip(legs, corr, _mods([]), platform="Underdog", bankroll=Decimal("1000"))
+
+    pair = multivariate_normal(cov=[[1, 0.4], [0.4, 1]]).cdf(norm.ppf([0.6, 0.6]))
+    assert score.joint_p == pytest.approx(pair * 0.6, abs=1e-4)
 
 
 def test_two_leg_slip_prices_ev_on_the_fit_and_model_ev_on_the_claim():
