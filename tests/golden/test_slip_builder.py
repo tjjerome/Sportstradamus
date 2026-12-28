@@ -839,3 +839,74 @@ def test_no_clock_requires_a_fresh_board_and_never_overrides_a_known_start(monke
     at.run()
     assert not at.exception
     assert not any(b.label == "Use payout" for b in at.button)
+
+
+@pytest.mark.slow
+def test_a_typed_combo_quote_prices_the_slip_and_a_malformed_one_says_what_to_fix(
+    monkeypatch, tmp_path
+):
+    line = _sm_leg("NYK", "match points", "NYK") | {
+        "line": 221.5,
+        "level": "game",
+        "game_market": "total",
+        "game_window": "full",
+        "game_outcome": "over",
+        "game_tie": "loss",
+        "game_option_id": "over-221.5",
+        "boost": 1.85,
+    }
+    legs = [line, _sm_leg("Jalen Brunson", "PTS", "NYK"), _sm_leg("Jayson Tatum", "PTS", "BOS")]
+    offers = tmp_path / "offers.parquet"
+    board = pd.DataFrame([{key.title(): value for key, value in leg.items()} for leg in legs])
+    board = board.rename(columns={"Game_Option_Id": "Game Option ID", "Level": "Market Level"})
+    board.assign(Commence="2099-07-16 20:00:00+00:00").to_parquet(offers)
+    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", offers)
+    at = AppTest.from_string(_sm_SCRIPT, default_timeout=15)
+    at.session_state["slip_legs"] = legs
+    at.session_state["slip_platform"] = "Underdog"
+    at.session_state["mods"] = {}
+    at.run()
+    assert not at.exception
+
+    def submit(all_hit: str, tiers: str, verified: bool = True) -> None:
+        at.text_input[0].set_value(all_hit)
+        at.text_area[0].set_value(tiers)
+        at.checkbox[0].set_value(verified)
+        next(b for b in at.button if b.label == "Use quote").click().run()
+        assert not at.exception
+
+    def estimated() -> bool:
+        return any(c.value.startswith("Estimated payout") for c in at.caption)
+
+    submit("6.5", "", verified=False)
+    assert [w.value for w in at.warning] == [
+        "Confirm the remaining payouts before using the quote."
+    ]
+    assert estimated()
+
+    positive = "Enter the app's full payout as a positive multiple."
+    layout = "Use the payout tier format shown."
+    picks = "A payout tier contains an invalid result or pick count."
+    once = "Enter each payout tier once with a nonnegative payout."
+    refused = [
+        ("abc", "", positive),
+        ("-2", "", positive),
+        ("6.5", "win, 1, 0", layout),
+        ("6.5", "win, one, 0, 1.25", layout),
+        ("6.5", "win, 1, 0, a lot", layout),
+        ("6.5", "win, 3, 0, 1.25", picks),
+        ("6.5", "tie, 1, 0, 1.25", picks),
+        ("6.5", "win, 1, 0, 1.25\nwin, 1, 0, 1.5", once),
+        ("6.5", "win, 1, 0, -1", once),
+    ]
+    for all_hit, tiers, message in refused:
+        submit(all_hit, tiers)
+        assert [e.value for e in at.error] == [message], (all_hit, tiers)
+        assert estimated()
+
+    submit("6.5", "win, 1, 0, 1.25")
+    assert not at.error
+    # Every leg is fitted at 0.55 and no pair is on record: all three hit, or the line and
+    # one player.
+    ev = 0.55**3 * 6.5 + 0.55 * 2 * 0.55 * 0.45 * 1.25
+    assert f"Quoted payout 6.50x · EV {ev:.2f}" in [c.value for c in at.caption]

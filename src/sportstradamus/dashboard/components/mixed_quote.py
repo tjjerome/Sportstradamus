@@ -86,13 +86,21 @@ def active_mixed_quote(legs: Sequence[Mapping], platform: str) -> MixedQuote | N
 
 
 def _payouts(all_hit: str, tiers: str, players: int) -> MixedQuote:
-    won = Decimal(all_hit)
+    """The typed quote, or a ``ValueError`` whose message tells the user what to fix."""
+    positive = "Enter the app's full payout as a positive multiple."
+    try:
+        won = Decimal(all_hit)
+    except InvalidOperation as exc:
+        raise ValueError(positive) from exc
     if not won.is_finite() or won <= 0:
-        raise ValueError("Enter the app's full payout as a positive multiple.")
+        raise ValueError(positive)
     payouts = {("win", 0, 0): won}
     for line in filter(str.strip, tiers.splitlines()):
-        result, losses, pushes, payout = map(str.strip, line.split(","))
-        lost, pushed, amount = int(losses), int(pushes), Decimal(payout)
+        try:
+            result, losses, pushes, payout = map(str.strip, line.split(","))
+            lost, pushed, amount = int(losses), int(pushes), Decimal(payout)
+        except (ValueError, InvalidOperation) as exc:
+            raise ValueError("Use the payout tier format shown.") from exc
         key = result, lost, pushed
         if result not in QUOTE_GAME_RESULTS or min(lost, pushed) < 0 or lost + pushed > players:
             raise ValueError("A payout tier contains an invalid result or pick count.")
@@ -127,8 +135,8 @@ def render_mixed_quote(legs: Sequence[Mapping], platform: str, *, key: str) -> N
                 return
             try:
                 quote = _payouts(all_hit, tiers, len(legs) - 1)
-            except (InvalidOperation, ValueError) as exc:
-                st.error(str(exc) or "Use the payout tier format shown.")
+            except ValueError as exc:
+                st.error(str(exc))
                 return
             st.session_state[MIXED_QUOTE_KEY] = signature, quote
 
