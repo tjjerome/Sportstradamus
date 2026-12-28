@@ -28,9 +28,10 @@ from streamlit.testing.v1 import AppTest
 
 from sportstradamus.collectors import headshots
 from sportstradamus.dashboard import assets, theme
+from sportstradamus.dashboard.columns import format_countdown
 from sportstradamus.dashboard.components import form_spark
 from sportstradamus.dashboard.components.form_spark import form_sparks
-from sportstradamus.dashboard.components.glyphs import game_shape_glyph
+from sportstradamus.dashboard.components.glyphs import countdown_mark, game_shape_glyph
 from sportstradamus.dashboard.components.satellite_picker import PER_GAME_CAP, satellite_groups
 from sportstradamus.dashboard.components.spark_svg import form_svg, move_color, movement_svg
 from sportstradamus.dashboard.components.tickets import build_tickets
@@ -183,6 +184,15 @@ def test_glyphs_draw_only_in_token_colors():
     for shape in _SHAPES:
         used = set(re.findall(r"#[0-9A-Fa-f]{3,8}", game_shape_glyph(shape)))
         assert used <= _TOKEN_HEXES, f"{shape} glyph is off-token: {used - _TOKEN_HEXES}"
+
+
+def test_countdown_sets_its_time_in_mono_and_names_the_live_star():
+    """The Tonight kicker is Cinzel, a face DESIGN.md bans for numerals, so the time carries a
+    face of its own; the star that replaces it has no text, so it carries its name."""
+    timer = countdown_mark(95)
+    assert f'<span class="countdown">{format_countdown(95)}</span>' in timer
+    assert re.search(r"\.countdown\{font-family:'IBM Plex Mono',monospace", theme.APP_CSS)
+    assert 'role="img" aria-label="In progress"' in countdown_mark(0)
 
 
 _REPO = Path(__file__).resolve().parents[2]

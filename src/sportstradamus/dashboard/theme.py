@@ -294,11 +294,13 @@ _APP_CSS_TEMPLATE = """
 .tc-viewcue{margin-left:auto;color:#C9A227;font-size:16px}
 .tonight-card:hover .tc-viewcue{transform:translateX(3px)}
 /* glyphs.countdown_mark: a game under way is a gold four-point star that breathes, its words on
-   hover; one still to start reads its countdown behind a drawn hourglass. */
+   hover; one still to start reads its countdown behind a drawn hourglass, the time in mono
+   inside the Cinzel kicker around it. */
 .live-star{display:inline-block;vertical-align:-1px;filter:drop-shadow(0 0 3px rgba(201,162,39,.6))}
 @media (prefers-reduced-motion: no-preference){.live-star{animation:live-star 2.4s ease-in-out infinite}}
 @keyframes live-star{50%{opacity:.4;transform:scale(.7)}}
 .hourglass{display:inline-block;vertical-align:-1px;margin-right:3px}
+.countdown{font-family:'IBM Plex Mono',monospace}
 /* A little transparency + a soft gold outer glow so the glyphs read as embedded in the
    night sky rather than pasted on. Applied to every game-shape glyph (cards, hero). */
 .glyph{opacity:.9;filter:drop-shadow(0 0 5px rgba(201,162,39,.35))}

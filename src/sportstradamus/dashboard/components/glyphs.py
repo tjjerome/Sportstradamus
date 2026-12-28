@@ -49,8 +49,9 @@ ECLIPSE = (
 def countdown_mark(minutes: float) -> str:
     """Time to the start behind an hourglass, a breathing star once the game is under way."""
     if minutes > 0:
-        return f'<span title="Locks in">{_COUNTDOWN_GLASS}{format_countdown(minutes)}</span>'
-    return f'<span title="In progress">{_LIVE_STAR}</span>'
+        timer = f'<span class="countdown">{format_countdown(minutes)}</span>'
+        return f'<span title="Locks in">{_COUNTDOWN_GLASS}{timer}</span>'
+    return f'<span role="img" aria-label="In progress" title="In progress">{_LIVE_STAR}</span>'
 
 
 _COMET = (
