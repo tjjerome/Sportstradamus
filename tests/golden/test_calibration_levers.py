@@ -195,23 +195,38 @@ def test_predict_cv_ensemble_params_averages_raw_margins_and_reemits_direct():
     assert not np.allclose(ens, (predict(raw_a) + predict(raw_b)) / 2.0)
 
 
-def test_clamp_seed_params_rescues_sub_floor_log_param():
+def test_warm_start_seed_below_a_log_floor_is_clamped_into_the_search_space():
     """Warm-start regression: a pickle storing lambda_l1=0.0 (LightGBM's default, below the
     1e-6 log-scale floor) must be clamped up to the floor, not enqueued as-is — seeding 0.0 into
     a log=True distribution makes Optuna take log(0) and abort the whole study. In-bounds seeds
     pass through unchanged and 'none'-type (fixed) params are not seeded."""
-    from sportstradamus.training.hyperparams import _clamp_seed_params
+    from types import SimpleNamespace
+
+    from sportstradamus.training.hyperparams import run_hyper_opt
 
     hp_dict = {
         "num_threads": ["none", [8]],
         "lambda_l1": ["float", {"low": 1e-6, "high": 10, "log": True}],
         "num_leaves": ["int", {"low": 8, "high": 127, "log": False}],
     }
-    seed = _clamp_seed_params(hp_dict, {"lambda_l1": 0.0, "num_leaves": 31, "num_threads": 8})
+    trials = []
 
-    assert seed["lambda_l1"] == 1e-6  # sub-floor log param clamped up — no log(0) abort
-    assert seed["num_leaves"] == 31  # in-bounds seed unchanged
-    assert "num_threads" not in seed  # 'none'-type fixed params are not seeded
+    class _Model:
+        dist = SimpleNamespace(loss_fn="crps")
+
+        def cv(self, params, train_set, **kwargs):
+            trials.append(params)
+            return {"valid crps-mean": [0.5, 0.4, 0.45]}
+
+    # The pickle's thread count is outside today's one fixed choice: seeding it would fail the trial.
+    warm = {"lambda_l1": 0.0, "num_leaves": 31, "num_threads": 4}
+    best = run_hyper_opt(_Model(), hp_dict, SimpleNamespace(), initial_params=warm, n_trials=1)
+
+    (seeded,) = trials
+    assert seeded["lambda_l1"] == 1e-6  # sub-floor log param clamped up — no log(0) abort
+    assert seeded["num_leaves"] == 31  # in-bounds seed unchanged
+    assert seeded["num_threads"] == 8  # 'none'-type fixed params are not seeded
+    assert best["opt_rounds"] == 2
 
 
 def test_meditate_trains_a_cell_on_its_persisted_knobs_unless_a_flag_overrides(
