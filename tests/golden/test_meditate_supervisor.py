@@ -25,7 +25,7 @@ LOG = "\n".join(
         "STAGE\tok\tupdate NFL\t181\t",
         "STAGE\tstart\ttrain NFL rushing yards\t\t",
         "STAGE\tok\ttrain NFL rushing yards\t390\t",
-        "WARNING sportstradamus.training.pipeline: no authentic book evidence",
+        "WARNING sportstradamus.training.fit_diagnostics: no authentic book evidence",
         "STAGE\tstart\ttrain NFL receptions\t\t",
         "STAGE\tfail\ttrain NFL receptions\t12\tKeyError: 'Platform'",
         "STAGE\tstart\ttrain NFL tds\t\t",

@@ -7,7 +7,7 @@ alongside the parquet on every run so the same numbers are browseable from
 VSCode without a parquet viewer extension.
 
 Columns owned by ``meditate`` cover the validation-set metrics produced by
-``training.pipeline._compute_metrics`` (model + book baseline + brier skill
+``training.fit_diagnostics._compute_metrics`` (model + book baseline + brier skill
 score), the per-cell diagnostics (model_weight, EV vs line, shape
 calibration), and the trained hyperparameters. Columns owned by
 ``training.scorecard.compute_gates`` (``ece_*``, ``g1_*`` … ``g5_*``,
