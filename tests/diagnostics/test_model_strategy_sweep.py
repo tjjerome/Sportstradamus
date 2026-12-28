@@ -57,6 +57,7 @@ from sportstradamus.training.model_strategy import (
     strategy_persistence_edits,
     sweep,
     sweep_cells,
+    sweep_corners,
     sweep_scoring,
     sweep_trials,
     tpe_search,
@@ -1192,7 +1193,7 @@ def test_search_cell_evaluates_the_seed_corner_first(monkeypatch):
         if (league, market) == ("NFL", "passing tds")
     )
     context = sweep_cells._cell_context("NFL", "passing tds")
-    enqueued = [(spec.slug, corner) for spec, corner in sweep._enqueued_corners(context)]
+    enqueued = [(spec.slug, corner) for spec, corner in sweep_corners._enqueued_corners(context)]
     assert enqueued.count(("DPO", seed)) == 1
 
     trained = []
@@ -1215,7 +1216,7 @@ def test_frontier_corners_cover_normalization_by_shaping_posthoc_grid():
     recalibrator from ``none``, so extra members of that class buy no frontier information.
     """
     cell = CellContext("WNBA", "MIN", "SkewNormal", "continuous", frozenset(), _MATRIX_SHA)
-    corners = sweep._frontier_corners(cell)
+    corners = sweep_corners._frontier_corners(cell)
     spec = get_strategy("SkewNormal")
     # The frontier respects per-cell axis pruning: a normalization the cell cannot train
     # (ratio_projvol without a volume denominator) must not burn an enqueued trial on a
@@ -1241,12 +1242,12 @@ def test_frontier_corners_cover_normalization_by_shaping_posthoc_grid():
 def test_enqueued_corners_include_the_frontier_deduplicated():
     """Frontier corners enqueue after the seeds and never duplicate a fingerprint."""
     context = sweep_cells._cell_context("WNBA", "MIN")
-    enqueued = sweep._enqueued_corners(context)
+    enqueued = sweep_corners._enqueued_corners(context)
     prints = [corner_fingerprint(s, c, str(context.matrix_sha256)) for s, c in enqueued]
     assert len(prints) == len(set(prints))
     frontier = {
         corner_fingerprint(s, c, str(context.matrix_sha256))
-        for s, c in sweep._frontier_corners(context)
+        for s, c in sweep_corners._frontier_corners(context)
     }
     assert frontier <= set(prints)
 
@@ -3377,7 +3378,7 @@ def test_mandatory_corners_lead_the_enqueue_order_ahead_of_evidence_and_the_incu
     considered them. Assert each source's position, not the exact list — the incumbent is whatever
     the cell last shipped.
     """
-    for sweep_module in (sweep_cells, sweep):
+    for sweep_module in (sweep_cells, sweep_corners):
         monkeypatch.setattr(
             sweep_module,
             "load_stat_meta",
@@ -3397,14 +3398,14 @@ def test_mandatory_corners_lead_the_enqueue_order_ahead_of_evidence_and_the_incu
         if (league, market) == ("NFL", "receiving yards")
     )
     monkeypatch.setattr(
-        sweep,
+        sweep_corners,
         "CONFIRM_EVIDENCE_CORNERS",
         (("NFL", "receiving yards", "DPO", _dpo_controls("crps", "nll", "none")),),
     )
 
     enqueued = [
         (spec.slug, corner)
-        for spec, corner in sweep._enqueued_corners(
+        for spec, corner in sweep_corners._enqueued_corners(
             sweep_cells._cell_context("NFL", "receiving yards")
         )
     ]
@@ -3416,7 +3417,7 @@ def test_mandatory_corners_lead_the_enqueue_order_ahead_of_evidence_and_the_incu
     assert enqueued[2] == ("DPO", _dpo_controls("crps", "nll", "roe_mean"))
     frontier = {
         str((spec.slug, corner))
-        for spec, corner in sweep._frontier_corners(
+        for spec, corner in sweep_corners._frontier_corners(
             sweep_cells._cell_context("NFL", "receiving yards")
         )
     }
@@ -3437,7 +3438,7 @@ def test_mandatory_corner_identity_is_matrix_bound_so_a_rebuild_forces_reevaluat
         context.target_is_integer,
         context.global_mean,
     )
-    spec, corner = sweep._enqueued_corners(context)[0]
+    spec, corner = sweep_corners._enqueued_corners(context)[0]
 
     assert spec.slug == RECEIVING
     assert corner_fingerprint(spec, corner, str(context.matrix_sha256)) != corner_fingerprint(
@@ -3445,7 +3446,7 @@ def test_mandatory_corner_identity_is_matrix_bound_so_a_rebuild_forces_reevaluat
     )
     # Same recipe, same matrix ⇒ the same row an exact resume reuses.
     assert corner_fingerprint(spec, corner, str(context.matrix_sha256)) == corner_fingerprint(
-        *sweep._enqueued_corners(rebuilt)[0], str(context.matrix_sha256)
+        *sweep_corners._enqueued_corners(rebuilt)[0], str(context.matrix_sha256)
     )
 
 
@@ -3495,10 +3496,10 @@ def test_mandatory_corner_identity_is_matrix_bound_so_a_rebuild_forces_reevaluat
 def test_incumbent_reconstruction_fills_unpersisted_controls_from_historical_defaults(
     monkeypatch, cell, expected
 ):
-    for sweep_module in (sweep_cells, sweep):
+    for sweep_module in (sweep_cells, sweep_corners):
         monkeypatch.setattr(sweep_module, "load_stat_meta", lambda path: {"WNBA": {"AST": cell}})
 
-    incumbent = sweep._incumbent_corner(sweep_cells._cell_context("WNBA", "AST"))
+    incumbent = sweep_corners._incumbent_corner(sweep_cells._cell_context("WNBA", "AST"))
 
     assert (None if incumbent is None else incumbent[1]) == expected
 
