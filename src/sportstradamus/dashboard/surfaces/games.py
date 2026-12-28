@@ -267,33 +267,26 @@ def _platform_selector(offers: pd.DataFrame) -> str:
     return platform_toggle(platforms, "game_platform")
 
 
-def _select_slip_label(games: dict[str, dict], leg: dict) -> None:
-    """Point the game selectbox at the active slip's game when it's a listed candidate."""
-    for label, info in games.items():
-        if (info["league"], info["date"], info["game"]) == game_key(leg):
-            st.session_state["game_select"] = label
-            return
-
-
 def _game_select(games: dict[str, dict], legs: list[dict]) -> GameKey | None:
     """The game selectbox; returns the focus game, ``None`` with nothing to pick.
 
-    Stays visible whether or not a slip is seeded. A live slip pins the focus (and the
-    selectbox, when listed) to its own game so the map keeps matching the slip; clearing
-    the slip frees the picker. Otherwise the Tonight "View game" handoff wins.
+    A slip points the picker at its first leg's game when that game changes and when the page
+    opens. After that a Tonight card's game or the reader's own choice wins, and the slip's
+    legs from another game show as satellites.
     """
     slip_game = game_key(legs[0]) if legs else None
     if not games:
         if not slip_game:
             empty_mark("No priced games")
         return slip_game
-    if slip_game:
-        _select_slip_label(games, legs[0])
-    else:
-        _apply_game_preselect(list(games))
+    slip_moved = st.session_state.get("_slip_game") != slip_game
+    st.session_state["_slip_game"] = slip_game
+    if slip_moved or "game_select" not in st.session_state:
+        for label, info in games.items():
+            if (info["league"], info["date"], info["game"]) == slip_game:
+                st.session_state["game_select"] = label
+    _apply_game_preselect(list(games))
     choice = st.selectbox("Game", list(games), key="game_select", label_visibility="collapsed")
-    if slip_game:
-        return slip_game
     return games[choice]["league"], games[choice]["date"], games[choice]["game"]
 
 
@@ -364,8 +357,7 @@ stories = sport_filtered(load_current_game_stories())
 parlays = load_current_parlays()
 
 # The picker (platform + game selectboxes side by side, then hero + game scripts full
-# width) stays visible whether or not a slip is seeded; a live slip pins it to that slip's
-# game (see _game_select).
+# width) stays visible whether or not a slip is seeded.
 legs = st.session_state[LEGS]
 shapes: dict[tuple[str, str], GameShape] = {}
 dealt: GameShape | None = None

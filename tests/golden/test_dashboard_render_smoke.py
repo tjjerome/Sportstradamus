@@ -276,7 +276,8 @@ def test_tonight_ring_shows_the_games_best_ev(monkeypatch, tmp_path):
 @pytest.mark.slow
 def test_a_tonight_card_opens_its_game_in_the_same_session(monkeypatch, tmp_path):
     """A card is a button in the running session, so the slip, the bankroll and the phone
-    layout a reader set before the click are still there on the Games page it opens."""
+    layout a reader set before the click are still there on the Games page it opens. A slip
+    held from another game keeps neither the card nor the picker from opening this one."""
     priced = {**_OFFER_ROWS[0], "Fit Prob": 0.52, "EV": 0.96, "Pick": True}
     first = {**priced, "Team": "BOS", "Opponent": "LAL", "Game": "BOS/LAL", "Player": "J. Tatum"}
     fixture = tmp_path / "current_offers.parquet"
@@ -286,7 +287,7 @@ def test_a_tonight_card_opens_its_game_in_the_same_session(monkeypatch, tmp_path
     monkeypatch.setattr(data_module, "CURRENT_GAME_FORECASTS_PATH", tmp_path / "absent")
     label = "NBA · NYK vs SAS · 2026-07-04"
 
-    for legs in ([], [build_leg(priced)]):
+    for legs in ([], [build_leg(priced)], [build_leg(first)]):
         st.cache_data.clear()
         at = AppTest.from_file(str(_APP), default_timeout=30)
         at.session_state["_force_mobile"] = True
@@ -301,6 +302,11 @@ def test_a_tonight_card_opens_its_game_in_the_same_session(monkeypatch, tmp_path
         assert at.session_state["slip_legs"] == legs
         assert at.session_state["slip_bankroll"] == 2500.0
         assert at.session_state["_force_mobile"]
+        for other in (picker.options[0], label):
+            at.selectbox(key="game_select").set_value(other).run()
+            assert not at.exception
+            assert at.selectbox(key="game_select").value == other
+            assert at.session_state["slip_legs"] == legs
 
 
 def test_board_renders_condensed_grid(monkeypatch, tmp_path):
@@ -328,12 +334,6 @@ def _dock_bar(at: AppTest) -> str:
         re.search(r'class="slip-dock-line">([^<]* legs? · [^<]*)<', m.value) for m in at.markdown
     )
     return next((line[1] for line in lines if line), "")
-
-
-def _empty_marks(at: AppTest) -> list[str]:
-    """What each eclipse on the page says is missing."""
-    marks = (re.search(r'class="empty-mark" title="([^"]*)"', m.value) for m in at.markdown)
-    return [mark[1] for mark in marks if mark]
 
 
 @pytest.mark.slow
@@ -886,7 +886,6 @@ def test_lab_training_says_when_no_cell_passes_the_filters(monkeypatch, tmp_path
     assert not at.dataframe
 
 
-@pytest.mark.slow
 @pytest.mark.slow
 def test_a_cell_filter_follows_the_user_across_the_lab_pages(monkeypatch, tmp_path):
     """A filter chosen on Diagnostics is still chosen, and still named, on Training.
