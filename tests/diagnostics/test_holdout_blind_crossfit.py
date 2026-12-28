@@ -53,85 +53,126 @@ def test_holdout_blind_evaluates_the_validation_half_and_drops_the_holdout():
     assert list(blind["X_train"].index) == list(production["X_train"].index)
 
 
+def _blind_splits() -> dict:
+    return step_build_splits(_matrix(400), _StatData(), "receiving yards", holdout_blind=True)
+
+
 def test_calibration_folds_are_player_disjoint_and_deterministic():
-    splits = step_build_splits(_matrix(400), _StatData(), "receiving yards", holdout_blind=True)
-    folds = crossfit._calibration_folds(splits)
-
-    assert list(folds.index) == list(splits["X_validation"].index)
-    assert folds.between(0, crossfit._CALIBRATION_FOLDS - 1).all()
-    assert len(folds.unique()) > 1
+    """The fit partitions are the whole frame, then the complement of each player-hash fold."""
+    splits = _blind_splits()
     players = splits["players_validation"]
-    per_player = (
-        pd.DataFrame({"player": players, "fold": folds}).groupby("player")["fold"].nunique()
+
+    whole, *rests = crossfit.calibration_fit_partitions(splits)
+
+    assert list(whole) == list(splits["X_validation"].index)
+    # Five folds, keyed on the player's hash so a player keeps its fold as the matrix grows.
+    fold_of = pd.Series(
+        pd.util.hash_pandas_object(players, index=False).to_numpy(dtype=np.uint64) % 5,
+        index=players.index,
     )
-    assert (per_player == 1).all(), "a player's rows must never straddle two folds"
-    pd.testing.assert_series_equal(folds, crossfit._calibration_folds(splits))
+    assert 1 < len(rests) <= 5
+    for fold, rest in zip(sorted(fold_of.unique()), rests, strict=True):
+        assert list(rest) == list(fold_of.index[fold_of.ne(fold)])
+        apply_players = set(players[whole.difference(rest)])
+        assert not apply_players & set(players[rest]), "a player's rows never straddle two folds"
+    again = crossfit.calibration_fit_partitions(splits)
+    assert [list(partition) for partition in again] == [list(whole), *map(list, rests)]
 
 
-def test_fold_view_rotates_validation_frames_and_leaves_training_alone():
-    splits = step_build_splits(_matrix(400), _StatData(), "receiving yards", holdout_blind=True)
-    folds = crossfit._calibration_folds(splits)
-    apply_index = folds.index[folds.eq(folds.iloc[0])]
-    fit_index = folds.index[folds.ne(folds.iloc[0])]
+def _label_chain(views: list[dict], *, collapse_on: int | None = None):
+    """A stand-in calibration chain whose every served value is its own row label.
 
-    view = crossfit._fold_splits_view(splits, fit_index, apply_index)
-
-    for stem in crossfit._ROTATED_SPLIT_STEMS:
-        source = splits[f"{stem}_validation"]
-        if source is None:
-            assert view[f"{stem}_validation"] is None and view[f"{stem}_test"] is None
-            continue
-        assert list(view[f"{stem}_validation"].index) == list(fit_index)
-        assert list(view[f"{stem}_test"].index) == list(apply_index)
-    assert not set(view["X_validation"].index) & set(view["X_test"].index)
-    assert view["X_train"] is splits["X_train"]
-    assert view["y_train_labels"] is splits["y_train_labels"]
-
-
-def test_concat_folds_restores_the_callers_row_order():
-    target = pd.Index([7, 3, 9, 1])
-    first, second = pd.Index([3, 1]), pd.Index([7, 9])
-    order = first.append(second)
-    parts = [np.array([30.0, 10.0]), np.array([70.0, 90.0])]
-
-    merged = crossfit._concat_folds(parts, order, target)
-
-    assert list(merged) == [70.0, 30.0, 90.0, 10.0]
-    assert crossfit._concat_folds([None, None], order, target) is None
-
-
-def test_concat_folds_merges_every_shape_the_calibrated_payload_carries():
-    """Each concatenated key's real type, not just the 1-D array the first draft assumed.
-
-    ``mix_blend_test`` rides as a dict of per-row arrays; passing it to ``np.asarray`` yields a
-    zero-dimensional object array, which is what crashed every Mixture corner under --holdout-blind.
+    Each fold's values then say where the stitch put them. ``collapse_on`` leaves that call's
+    pre-pool probability unfitted.
     """
-    target = pd.Index([7, 3, 9, 1])
-    first, second = pd.Index([3, 1]), pd.Index([7, 9])
-    order = first.append(second)
 
-    mixture = crossfit._concat_folds(
-        [
-            {"w1": np.array([0.5, 0.6]), "loc1": np.array([1.0, 2.0])},
-            {"w1": np.array([0.7, 0.8]), "loc1": np.array([9.0, 10.0])},
-        ],
-        order,
-        target,
+    def chain(view, preds, _dist_info):
+        rows = view["X_test"].index
+        labels = rows.to_numpy(dtype=float)
+        structural = dict.fromkeys(STRUCTURAL_ROW_FIELDS)
+        structural["two_part_calibration_by_row"] = pd.Series(f"fold-{len(views)}", index=rows)
+        if len(views) != collapse_on:
+            structural["prepool_over"] = pd.Series(labels, index=rows)
+        views.append(view)
+        proba = np.column_stack([labels, -labels])
+        return {
+            "prob_params": preds["prob_params"],
+            "y_proba_filt": proba,
+            "y_proba_raw": proba,
+            "y_proba_no_filt": proba,
+            "decoded": dict.fromkeys(
+                ("ev", "sn_sigma_test", "sn_alpha_test", "gate_test", "r", "phi"), labels
+            ),
+            "fused": {"weighted_mean": labels, "gate_blend_test": None},
+            "calibrated": {
+                "sn_sigma_blend_test": labels,
+                "sn_alpha_blend_test": labels,
+                # A decoded mixture rides as a dict of per-row arrays, not one array.
+                "mix_blend_test": {"w1": labels, "loc1": 2 * labels},
+                "r_test": None,
+                "phi_test": pd.Series(labels, index=rows),
+            },
+            "structural_rows": structural,
+        }
+
+    return chain
+
+
+def _crossfit(monkeypatch, splits: dict, **chain) -> tuple[dict, list[dict]]:
+    views: list[dict] = []
+    monkeypatch.setattr(crossfit, "step_calibrate_and_serve", _label_chain(views, **chain))
+    params = pd.DataFrame({"loc": splits["X_validation"].index}, index=splits["X_validation"].index)
+    served = crossfit.step_crossfit_calibrate_and_serve(
+        splits, {"prob_params_validation": params}, {}
     )
+    return served, views
+
+
+def test_each_fold_fits_on_the_other_folds_and_leaves_training_alone(monkeypatch):
+    splits = _blind_splits()
+    whole, *rests = crossfit.calibration_fit_partitions(splits)
+
+    _, views = _crossfit(monkeypatch, splits)
+
+    # One view a fold, then the unrotated pass that supplies the pickle's constants.
+    assert len(views) == len(rests) + 1
+    rotated = [key.removesuffix("_validation") for key in splits if key.endswith("_validation")]
+    for view, fit_index in zip(views, rests, strict=False):
+        apply_index = whole.difference(fit_index, sort=False)
+        for stem in rotated:
+            if splits[f"{stem}_validation"] is None:
+                assert view[f"{stem}_validation"] is None and view[f"{stem}_test"] is None
+                continue
+            assert list(view[f"{stem}_validation"].index) == list(fit_index)
+            assert list(view[f"{stem}_test"].index) == list(apply_index)
+        assert view["X_train"] is splits["X_train"]
+        assert view["y_train_labels"] is splits["y_train_labels"]
+    assert list(views[-1]["X_validation"].index) == list(views[-1]["X_test"].index) == list(whole)
+
+
+def test_the_stitch_restores_the_callers_row_order_for_every_payload_shape(monkeypatch):
+    """Each served key's real type: a 1-D array, an (n, 2) matrix, a frame, a series, a dict of
+    per-row arrays (the Mixture decode that crashed under --holdout-blind), and an unfitted None.
+    """
+    splits = _blind_splits()
+    target = list(splits["X_test"].index)
+
+    served, views = _crossfit(monkeypatch, splits)
+
+    # The folds interleave by player hash, so fold order is not the caller's order.
+    assert [row for view in views[:-1] for row in view["X_test"].index] != target
+    assert list(served["decoded"]["ev"]) == target
+    assert served["y_proba_filt"].shape == (len(target), 2)
+    assert list(served["y_proba_filt"][:, 0]) == target
+    assert list(served["val_calibrated"]) == [-row for row in target]
+    assert list(served["prob_params"].index) == list(served["prob_params"]["loc"]) == target
+    assert list(served["fused"]["weighted_mean"]) == target
+    assert served["fused"]["gate_blend_test"] is None and served["calibrated"]["r_test"] is None
+    mixture = served["calibrated"]["mix_blend_test"]
     assert set(mixture) == {"w1", "loc1"}
-    assert list(mixture["loc1"]) == [9.0, 1.0, 10.0, 2.0]
-
-    # Served probabilities arrive as an (n, 2) matrix and must merge by row, not flatten.
-    proba = crossfit._concat_folds(
-        [np.array([[0.7, 0.3], [0.9, 0.1]]), np.array([[0.4, 0.6], [0.2, 0.8]])], order, target
-    )
-    assert proba.shape == (4, 2)
-    assert list(proba[:, 0]) == [0.4, 0.7, 0.2, 0.9]
-
-    series = crossfit._concat_folds(
-        [pd.Series([30.0, 10.0], index=first), pd.Series([70.0, 90.0], index=second)], order, target
-    )
-    assert list(series) == [70.0, 30.0, 90.0, 10.0]
+    assert list(mixture["loc1"]) == [2 * row for row in target]
+    phi = served["calibrated"]["phi_test"]
+    assert list(phi.index) == list(phi) == target
 
 
 # --- structural rows -----------------------------------------------------------------------
@@ -181,37 +222,21 @@ def test_structural_rows_normalize_each_method_onto_one_row_shape():
     assert all(value is None for value in plain.values())
 
 
-def test_crossfit_structural_rows_restore_row_order_and_fail_on_a_half_fitted_field():
+def test_crossfit_structural_rows_restore_row_order_and_fail_on_a_half_fitted_field(monkeypatch):
     """Each fold's payload lands on its own rows; a field only some folds fit is a hard error."""
-    target = pd.Index([7, 3, 9, 1])
-    first, second = pd.Index([3, 1]), pd.Index([7, 9])
-    order = first.append(second)
-    per_fold = [
-        {"structural_rows": calibration_chain._structural_rows(TWO_PART_STRATEGY, cal, index)}
-        for index, cal in (
-            (first, _two_part_calibrated(first, "fold-a")),
-            (second, _two_part_calibrated(second, "fold-b")),
-        )
-    ]
+    splits = _blind_splits()
+    target = list(splits["X_test"].index)
 
-    stitched = crossfit._crossfit_structural_rows(per_fold, order, target)
+    served, views = _crossfit(monkeypatch, splits)
 
-    assert list(stitched["two_part_calibration_by_row"].index) == list(target)
-    assert list(stitched["two_part_calibration_by_row"]) == ["fold-b", "fold-a", "fold-b", "fold-a"]
+    stitched = served["structural_rows"]
+    fold_of = {
+        row: f"fold-{k}" for k, view in enumerate(views[:-1]) for row in view["X_test"].index
+    }
+    assert list(stitched["two_part_calibration_by_row"].index) == target
+    assert list(stitched["two_part_calibration_by_row"]) == [fold_of[row] for row in target]
+    assert list(stitched["prepool_over"]) == target
     assert stitched["pit_recal_by_row"] is None
 
-    per_fold[1]["structural_rows"]["prepool_over"] = None
     with pytest.raises(ValueError, match="prepool_over collapsed on at least one fold"):
-        crossfit._crossfit_structural_rows(per_fold, order, target)
-
-
-def test_calibration_fit_partitions_are_the_whole_frame_then_each_folds_complement():
-    splits = step_build_splits(_matrix(400), _StatData(), "receiving yards", holdout_blind=True)
-    folds = crossfit._calibration_folds(splits)
-
-    partitions = crossfit.calibration_fit_partitions(splits)
-
-    assert len(partitions) == 1 + len(folds.unique())
-    assert list(partitions[0]) == list(folds.index)
-    for fold, partition in zip(sorted(folds.unique()), partitions[1:], strict=True):
-        assert set(partition) == set(folds.index[folds.ne(fold)])
+        _crossfit(monkeypatch, splits, collapse_on=1)
