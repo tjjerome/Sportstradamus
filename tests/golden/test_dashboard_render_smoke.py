@@ -171,6 +171,9 @@ def test_app_boots_and_tonight_renders(monkeypatch, tmp_path):
     at.run()
     assert not at.exception
     assert _hero_kicker(at) == "TONIGHT'S SLATE"
+    # A second click on the lit segment used to clear the switch while the page went on
+    # filtering as "All", so no segment showed which sport was in force.
+    assert at.segmented_control(key="_sport_widget").proto.required
 
 
 def test_app_names_the_missing_file_when_the_data_tree_is_not_set_up(monkeypatch):

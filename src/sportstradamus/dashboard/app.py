@@ -59,17 +59,17 @@ init_slip_state()
 
 _mobile = is_mobile()
 
-# Global sport switch: stored under plain key so surfaces read it without the
-# widget-key indirection. Copy widget value into the plain key each run.
+# Global sport switch: copied each run into a plain key, so surfaces read it without the
+# widget-key indirection.
 _SPORT_OPTIONS = ["All", "WNBA", "MLB", "NBA", "NFL", "NHL"]
-_sport_widget = st.segmented_control(
+st.session_state["sport"] = st.segmented_control(
     "Sport",
     _SPORT_OPTIONS,
     default="All",
+    required=True,
     key="_sport_widget",
     label_visibility="collapsed",
 )
-st.session_state["sport"] = _sport_widget if _sport_widget is not None else "All"
 
 _surfaces = Path(__file__).parent / "surfaces"
 
