@@ -13,13 +13,17 @@ and its August starvation behavior are pinned against ``BUDGET_CFG``.
 from __future__ import annotations
 
 import json
-import logging
+import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+
+from click.testing import CliRunner
 
 from sportstradamus import moneylines
 from sportstradamus.helpers import io, odds_budget
 from sportstradamus.helpers.odds_budget import BudgetDecision
+from sportstradamus.helpers.stages import DEADLINE_ENV
 
 # Cycle end 2026-08-01 makes days_left exactly 10.0, so every reserve /
 # per_slot float asserted below is exact.
@@ -645,7 +649,7 @@ def test_backfill_allowance_opens_only_on_the_last_day_of_a_known_pace(
 
 
 def _fake_governed_probe(monkeypatch, remaining, floor_per_day, league_costs) -> dict:
-    """Wire ``_resolve_broad_run_leagues`` to canned probe/tier/estimate inputs.
+    """Wire ``confer``'s governor to canned probe/tier/estimate inputs.
 
     The synthetic enforcing config plus a patched ``estimate_costs`` keep the
     decision deterministic for any wall-clock ``now`` inside a cycle.
@@ -665,28 +669,62 @@ def _fake_governed_probe(monkeypatch, remaining, floor_per_day, league_costs) ->
     return {"odds_api_plus": "fake-plus"}
 
 
-def test_resolve_broad_run_leagues_skips_only_when_both_admissions_empty(monkeypatch) -> None:
-    log = logging.getLogger("confer-test")
+def _confer(monkeypatch, tmp_path, keys) -> dict:
+    """Run ``confer`` with its fetches stubbed; what the governor let each of them fetch.
+
+    ``lines`` and ``props`` hold the leagues the game-line and prop fetches were handed,
+    ``games`` the per-game markets' ``(credits, morning)``; a fetch that did not run is absent.
+    """
+    # get_logger writes its logs/ under the working directory.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv(DEADLINE_ENV, raising=False)
+    fetched = {}
+    monkeypatch.setattr(moneylines, "read_keys", lambda: keys)
+    monkeypatch.setattr(moneylines, "Archive", lambda: SimpleNamespace(write=lambda: None))
+    monkeypatch.setattr(
+        moneylines, "get_moneylines", lambda archive, keys, leagues: fetched.update(lines=leagues)
+    )
+    monkeypatch.setattr(
+        moneylines,
+        "get_props",
+        lambda archive, *args, leagues, **kwargs: fetched.update(props=leagues),
+    )
+    monkeypatch.setattr(
+        moneylines,
+        "get_game_markets",
+        lambda archive, key, credits, leagues, morning: fetched.update(games=(credits, morning)),
+    )
+    # confer imports the ledger when it reaches the slot, so a stand-in module serves it.
+    ledger = SimpleNamespace(due_slot=lambda now: None, commit_slot=None)
+    monkeypatch.setitem(sys.modules, "sportstradamus.strategies.ledger", ledger)
+
+    result = CliRunner().invoke(moneylines.confer, [])
+
+    assert result.exit_code == 0, result.output
+    return fetched
+
+
+def test_confer_skips_its_fetches_only_when_both_admissions_are_empty(
+    monkeypatch, tmp_path
+) -> None:
     # Props priced out of any share while the close floor holds: the run
     # downgrades to a cheap game-line-only pass instead of skipping outright.
     keys = _fake_governed_probe(monkeypatch, 1000, 1.0, {"NBA": 10_000_000.0})
     monkeypatch.setattr(odds_budget, "morning_due", lambda now: False)
-    assert moneylines._resolve_broad_run_leagues(keys, log) == ((), ("NBA",), False, 0, False)
-    # The morning buys what its day's share holds.
+    assert _confer(monkeypatch, tmp_path, keys) == {"lines": ("NBA",)}
+    # The morning buys what its day's share holds, and its games' early windows on no credits.
     keys = _fake_governed_probe(monkeypatch, 1_000_000, 1.0, {"NBA": 100.0})
     monkeypatch.setattr(odds_budget, "morning_due", lambda now: True)
-    assert moneylines._resolve_broad_run_leagues(keys, log) == (
-        ("NBA",),
-        ("NBA",),
-        False,
-        0,
-        True,
-    )
+    assert _confer(monkeypatch, tmp_path, keys) == {
+        "lines": ("NBA",),
+        "props": ("NBA",),
+        "games": (0, True),
+    }
     assert odds_budget.run_summary()["kind"] == "morning"
     # Remaining under the close reserve: no props AND no game lines -> full skip.
     keys = _fake_governed_probe(monkeypatch, 10, 1e9, {"NBA": 1.0})
     monkeypatch.setattr(odds_budget, "morning_due", lambda now: False)
-    assert moneylines._resolve_broad_run_leagues(keys, log) == (None, None, True, 0, False)
+    assert _confer(monkeypatch, tmp_path, keys) == {}
 
 
 def test_the_morning_is_due_until_a_morning_run_since_midnight_central(
