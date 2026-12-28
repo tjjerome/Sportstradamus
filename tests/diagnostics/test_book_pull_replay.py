@@ -21,7 +21,6 @@ from sportstradamus.model.offer_records import book_over_prob
 from sportstradamus.scripts.tail_pricing import (
     RECONSTRUCTION_TOL,
     CellExcludedError,
-    _training_weight,
     load_cell,
     serve,
     serve_live,
@@ -117,7 +116,8 @@ def test_a_negbin_rung_decodes_the_book_without_its_pickles_zero_rate():
 
 def test_a_dump_training_pulled_reconstructs_only_under_the_pull(tmp_path):
     pull = 0.5
-    weight = _training_weight(_OWN, _KNOBS)
+    # Training blends an authentic row at the fitted weight and any other at 1, the model alone.
+    weight = np.where(_OWN_AUTHENTIC, _KNOBS["weight"], 1.0)
     unpulled = serve(_OWN, _KNOBS, weight, _OWN["Book_EV"].to_numpy(float))[0]
     # Training pulls an authentic test row toward its own book price, 1 - Odds.
     pulled = np.where(_OWN_AUTHENTIC, pull * (1 - _OWN["Odds"]) + (1 - pull) * unpulled, unpulled)

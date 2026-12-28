@@ -3,7 +3,7 @@
 A refit pickle's booster trained on every row through its ``refit_through``, so each scorer that
 re-serves rows through a pickle drops the rows dated on or before it (``out_of_sample``), says how
 many per cell, and refuses a cell left with none. The paths: ``price_dumps`` (``ship priced``'s P2,
-the realized replay's posted scope, the tail scorecard), ``ship priced``'s P1 (``_served_cells``)
+the realized replay's posted scope, the tail scorecard), ``ship priced``'s P1
 and the feature-parity re-scores, through a file's own rows and through another version's file. The
 rows a refit pickle keeps read exactly what a pickle without the key reads on them, and a pickle
 without the key keeps every row, silently.
@@ -22,6 +22,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 import pytest
+from click.testing import CliRunner
 
 from sportstradamus.helpers.training_quotes import AUTHENTIC
 from sportstradamus.model import feature_log
@@ -30,7 +31,6 @@ from sportstradamus.scripts import feature_parity
 from sportstradamus.scripts import priced_score as ps
 from sportstradamus.scripts.tail_pricing import (
     CellExcludedError,
-    _training_weight,
     out_of_sample,
     price_dumps,
     serve,
@@ -92,7 +92,9 @@ def _cell(root: Path, **keys) -> Path:
     knobs = _KNOBS | keys
     with (root / f"{_CELL}.mdl").open("wb") as outfile:
         pickle.dump(knobs | {"model_version": "fixture"}, outfile)
-    p_over = serve(_ROWS, knobs, _training_weight(_ROWS, knobs), _ROWS["Book_EV"].to_numpy(float))
+    # Training blends an authentic row at the fitted weight and any other at 1, the model alone.
+    weight = np.where(_ROWS["QuoteAuthenticity"].eq(AUTHENTIC), knobs["weight"], 1.0)
+    p_over = serve(_ROWS, knobs, weight, _ROWS["Book_EV"].to_numpy(float))
     _ROWS.assign(P=p_over[0]).to_csv(root / f"{_CELL}.csv", index=False)
     return root
 
@@ -185,22 +187,35 @@ def test_price_dumps_excludes_a_cell_its_refit_trained_on_throughout(tmp_path, a
     assert excluded == {_CELL: _ALL_IN_SAMPLE}
 
 
-def test_ship_priced_serves_only_the_rows_after_refit_through(tmp_path, capsys):
-    refit = _cell(tmp_path / "refit", refit_through=_REFIT)
+def _ship_priced(root: Path, start: str):
+    """``ship priced`` on the cell in ``root`` against the book, from ``start``: P1 alone."""
+    out = root.parent / f"{root.name}_from_{start}.csv"
+    flags = ["--candidate-test-sets", root, "--candidate-models", root, "--baseline-book"]
+    result = CliRunner().invoke(ps.main, [*map(str, flags), "--start", start, "--out", str(out)])
+    return result, out
+
+
+def test_ship_priced_serves_only_the_rows_after_refit_through(tmp_path):
+    refit, refit_out = _ship_priced(_cell(tmp_path / "refit", refit_through=_REFIT), _START)
     plain = _cell(tmp_path / "plain")
+    _, unguarded_out = _ship_priced(plain, _START)
+    # A pickle without the key, read from the day after the refit, serves the rows the guard keeps.
+    _, after_out = _ship_priced(plain, "2026-11-03")
 
-    served = ps._served_cells([_CELL], refit, refit, _START, "candidate")[_CELL]
-    unguarded = ps._served_cells([_CELL], plain, plain, _START, "candidate")[_CELL]
+    assert refit.exit_code == 0, refit.output
+    assert _DROPPED in refit.output
+    table = pd.read_csv(refit_out)
+    pd.testing.assert_frame_equal(table, pd.read_csv(after_out))
+    # The book scores authentic rows only: a after the refit, d on its day.
+    assert set(table["n_rows"]) == {1}
+    assert set(pd.read_csv(unguarded_out)["n_rows"]) == {2}
 
-    assert _DROPPED in capsys.readouterr().out
-    pd.testing.assert_frame_equal(served, unguarded[unguarded["Date"] > _REFIT])
 
+def test_ship_priced_leaves_out_a_cell_its_refit_trained_on_throughout(tmp_path):
+    result, _ = _ship_priced(_cell(tmp_path / "refit", refit_through="2026-11-04"), _START)
 
-def test_ship_priced_leaves_out_a_cell_its_refit_trained_on_throughout(tmp_path, capsys):
-    refit = _cell(tmp_path / "refit", refit_through="2026-11-04")
-
-    assert ps._served_cells([_CELL], refit, refit, _START, "candidate") == {}
-    assert f"excluded {_CELL} (candidate): {_ALL_IN_SAMPLE}" in capsys.readouterr().out
+    assert f"excluded {_CELL} (candidate): {_ALL_IN_SAMPLE}" in result.output
+    assert result.exit_code == 1 and "no cell both arms can serve" in result.output
 
 
 # The feature-parity world: a linear stand-in for the booster, the real decode and log writer.
