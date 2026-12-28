@@ -32,28 +32,28 @@ import numpy as np
 # non-decisive ``g1_has_edge`` flag for sizing/prioritization. G2/G3 score the FUSED
 # ``Blended_EV`` (what the parlay actually drafts); the raw-``EV`` model-compression view
 # rides along as reported ``g2_star_z_raw`` / ``g3_bench_z_raw``.
-_GATE1_NONINF_MARGIN: float = 0.005  # ~2% of the ~0.25 book Brier (~1 SE): max ensemble-vs-book Brier degradation called a tie
-_GATE1_CI_HI_MAX: float = 0.0  # reported-only g1_has_edge threshold (provable superiority)
-_GATE2_STAR_Z_MAX: float = 0.5
-_GATE3_BENCH_Z_MAX: float = 0.5
-_SHIP_GATES: tuple[str, ...] = ("g1", "g2", "g3", "g4", "g5", "g6")
+GATE1_NONINF_MARGIN: float = 0.005  # ~2% of the ~0.25 book Brier (~1 SE): max ensemble-vs-book Brier degradation called a tie
+GATE1_CI_HI_MAX: float = 0.0  # reported-only g1_has_edge threshold (provable superiority)
+GATE2_STAR_Z_MAX: float = 0.5
+GATE3_BENCH_Z_MAX: float = 0.5
+SHIP_GATES: tuple[str, ...] = ("g1", "g2", "g3", "g4", "g5", "g6")
 
-_GATE5_ECE_MAX: float = 0.075
+GATE5_ECE_MAX: float = 0.075
 
 # Tie band below the floor (~the house vig; the g4 delta=0.05 scale): a stable-star CI within
 # this of the floor is a statistical tie, not over-shrinkage.
-_GATE6_MARGIN: float = 0.03
+GATE6_MARGIN: float = 0.03
 
 
 def _g1_within_tie_margin(hi: float | None) -> bool:
     """Gate-1 ship test (non-inferiority): the paired-Brier CI upper bound sits below
-    the statistical-tie margin :data:`_GATE1_NONINF_MARGIN` — i.e. we are 95%
+    the statistical-tie margin :data:`GATE1_NONINF_MARGIN` — i.e. we are 95%
     confident the fused ensemble's Brier is at most ``δ`` worse than the book's. A
     tight tie or a win passes; a wildly-worse or underpowered (wide-CI) cell fails. A
     blank bound (no ``Odds``, or no sportsbook row) auto-passes — there is no book to
     beat.
     """
-    return hi is None or hi < _GATE1_NONINF_MARGIN
+    return hi is None or hi < GATE1_NONINF_MARGIN
 
 
 def _below_zero_ci_bound(hi: float | None) -> bool:
@@ -69,7 +69,7 @@ def _below_zero_ci_bound(hi: float | None) -> bool:
     """
     if hi is None:
         return True
-    return hi < _GATE1_CI_HI_MAX or (hi == 0.0 and bool(np.signbit(hi)))
+    return hi < GATE1_CI_HI_MAX or (hi == 0.0 and bool(np.signbit(hi)))
 
 
 def _gate6_passes(row: Mapping[str, object]) -> bool:
@@ -83,9 +83,9 @@ def _gate6_passes(row: Mapping[str, object]) -> bool:
     star_hi, star_ref = row.get("g6_star_ci_hi"), row.get("g6_star_ref")
     citl_hi = row.get("g6_citl_ci_hi")
     over_lo = row.get("g6_over_ci_lo")
-    recent_ok = star_hi is None or star_ref is None or star_hi >= star_ref - _GATE6_MARGIN
-    citl_ok = citl_hi is None or citl_hi >= 1.0 - _GATE6_MARGIN
-    over_ok = over_lo is None or over_lo <= 1.0 + _GATE6_MARGIN
+    recent_ok = star_hi is None or star_ref is None or star_hi >= star_ref - GATE6_MARGIN
+    citl_ok = citl_hi is None or citl_hi >= 1.0 - GATE6_MARGIN
+    over_ok = over_lo is None or over_lo <= 1.0 + GATE6_MARGIN
     return recent_ok and citl_ok and over_ok
 
 
@@ -95,13 +95,13 @@ def recent_form_fired(row: Mapping[str, object]) -> bool:
     rework, so the first run after it lands is still seeded — cold-start safe).
     """
     hi, ref = row.get("g6_star_ci_hi"), row.get("g6_star_ref")
-    return hi is not None and ref is not None and hi < ref - _GATE6_MARGIN
+    return hi is not None and ref is not None and hi < ref - GATE6_MARGIN
 
 
 def apply_thresholds(row: dict[str, object]) -> dict[str, object]:
     """Augment a :func:`gate_row` row with per-gate ``*_pass`` flags + overall ``ship``.
 
-    Gate 1 is a non-inferiority test (:data:`_GATE1_NONINF_MARGIN`); ``g1_has_edge``
+    Gate 1 is a non-inferiority test (:data:`GATE1_NONINF_MARGIN`); ``g1_has_edge``
     reports the stricter provable-superiority result without gating on it. Blank-cell
     semantics — distinct because the gates fail for different structural reasons:
 
@@ -119,16 +119,16 @@ def apply_thresholds(row: dict[str, object]) -> dict[str, object]:
     book_thin = out.get("g1_book_thin", False)
     g1_pass = not book_thin and _g1_within_tie_margin(out.get("g1_brier_diff_ci_hi"))
     g2 = out.get("g2_star_z")
-    g2_pass = g2 is not None and g2 < _GATE2_STAR_Z_MAX
+    g2_pass = g2 is not None and g2 < GATE2_STAR_Z_MAX
     g3 = out.get("g3_bench_z")
-    g3_pass = g3 is not None and g3 < _GATE3_BENCH_Z_MAX
+    g3_pass = g3 is not None and g3 < GATE3_BENCH_Z_MAX
     g4 = out.get("g4_pit_ks")
     g4_max = out.get("g4_pit_ks_max")
     g4_pass = g4 is not None and g4_max is not None and g4 < g4_max
     # Gate 5 reads the Roelofs-debiased ECE (raw - null offset). Falls back
     # to raw ECE if the debiased column is absent (synthetic golden frames).
     g5 = out.get("g5_ece_debiased", out.get("g5_ece"))
-    g5_pass = g5 is not None and g5 < _GATE5_ECE_MAX
+    g5_pass = g5 is not None and g5 < GATE5_ECE_MAX
     # Gate 6 (anti-shrinkage): pass iff none of the three one-sided legs fires; each blank leg is a
     # "not applicable" auto-pass, the opposite of the g2-g5 blank-is-fail convention.
     g6_pass = _gate6_passes(out)
@@ -168,7 +168,7 @@ def min_gate_slack(row: dict[str, object]) -> float:
     elif hi is None:
         g1_slack = np.inf
     else:
-        g1_slack = (_GATE1_NONINF_MARGIN - hi) / _GATE1_NONINF_MARGIN
+        g1_slack = (GATE1_NONINF_MARGIN - hi) / GATE1_NONINF_MARGIN
     g4, g4_max = row.get("g4_pit_ks"), row.get("g4_pit_ks_max")
     # Gate 6 auto-pass (blank leg) never binds (+inf). recent-form / CITL are lower-bounded (the
     # value must clear a floor, so headroom is value − floor); over is upper-bounded.
@@ -177,13 +177,13 @@ def min_gate_slack(row: dict[str, object]) -> float:
     over_lo = row.get("g6_over_ci_lo")
     return min(
         g1_slack,
-        _normalized_gate_slack(row.get("g2_star_z"), _GATE2_STAR_Z_MAX),
-        _normalized_gate_slack(row.get("g3_bench_z"), _GATE3_BENCH_Z_MAX),
+        _normalized_gate_slack(row.get("g2_star_z"), GATE2_STAR_Z_MAX),
+        _normalized_gate_slack(row.get("g3_bench_z"), GATE3_BENCH_Z_MAX),
         -np.inf if g4 is None or g4_max is None else (g4_max - g4) / g4_max,
-        _normalized_gate_slack(row.get("g5_ece_debiased", row.get("g5_ece")), _GATE5_ECE_MAX),
+        _normalized_gate_slack(row.get("g5_ece_debiased", row.get("g5_ece")), GATE5_ECE_MAX),
         np.inf
         if star_hi is None or star_ref is None
-        else (star_hi - (star_ref - _GATE6_MARGIN)) / (star_ref - _GATE6_MARGIN),
-        np.inf if citl_hi is None else (citl_hi - (1.0 - _GATE6_MARGIN)) / (1.0 - _GATE6_MARGIN),
-        np.inf if over_lo is None else _normalized_gate_slack(over_lo, 1.0 + _GATE6_MARGIN),
+        else (star_hi - (star_ref - GATE6_MARGIN)) / (star_ref - GATE6_MARGIN),
+        np.inf if citl_hi is None else (citl_hi - (1.0 - GATE6_MARGIN)) / (1.0 - GATE6_MARGIN),
+        np.inf if over_lo is None else _normalized_gate_slack(over_lo, 1.0 + GATE6_MARGIN),
     )

@@ -45,12 +45,12 @@ from sportstradamus.training.gate_shape import (
     _tail_ks_uniform,
 )
 from sportstradamus.training.gate_thresholds import (
-    _GATE1_CI_HI_MAX,
-    _GATE1_NONINF_MARGIN,
-    _GATE2_STAR_Z_MAX,
-    _GATE3_BENCH_Z_MAX,
-    _GATE5_ECE_MAX,
-    _GATE6_MARGIN,
+    GATE1_CI_HI_MAX,
+    GATE1_NONINF_MARGIN,
+    GATE2_STAR_Z_MAX,
+    GATE3_BENCH_Z_MAX,
+    GATE5_ECE_MAX,
+    GATE6_MARGIN,
     apply_thresholds,
 )
 from sportstradamus.training.model_strategy import (
@@ -262,7 +262,7 @@ def test_gate6_flags_overshrunk_ratio_meanyr_cohort():
         )
     )
     assert row["g6_recent_corr"] >= _GATE6_FIRE_ON
-    assert row["g6_star_ci_hi"] < row["g6_star_ref"] - _GATE6_MARGIN
+    assert row["g6_star_ci_hi"] < row["g6_star_ref"] - GATE6_MARGIN
     assert not row["g6_pass"]
     assert not row["ship"]
 
@@ -284,7 +284,7 @@ def test_gate6_gates_non_ratio_meanyr_normalization():
     assert _GATE6_STAR_REF_BASKETBALL == 0.95  # relaxed from 0.98 — allow ~5% star shrinkage
     assert row["g6_star_ref"] == _GATE6_STAR_REF_BASKETBALL
     assert row["g6_star_ci_hi"] is not None
-    assert row["g6_star_ci_hi"] < row["g6_star_ref"] - _GATE6_MARGIN
+    assert row["g6_star_ci_hi"] < row["g6_star_ref"] - GATE6_MARGIN
     assert not row["g6_pass"]
     assert not row["ship"]
 
@@ -329,7 +329,7 @@ def test_gate6_fails_ship_through_gate_row():
     # Anchored under-prediction: recent-form AND CITL fire, so g6 fails and ship is False.
     df = _legs_frame(ev_over_form=0.85, anchored=True, n=400)
     row = apply_thresholds(gate_row(df, "Blended_EV", league="NBA", market="x", strategy="x"))
-    assert row["g6_citl_ci_hi"] is not None and row["g6_citl_ci_hi"] < 1.0 - _GATE6_MARGIN
+    assert row["g6_citl_ci_hi"] is not None and row["g6_citl_ci_hi"] < 1.0 - GATE6_MARGIN
     assert row["g6_pass"] is False
     assert row["ship"] is False
 
@@ -576,13 +576,13 @@ def test_apply_thresholds_g1_non_inferiority_margin():
 
 def test_strict_thresholds_are_pinned():
     """Lock the strict starter combo so an accidental tweak fails CI."""
-    assert _GATE1_NONINF_MARGIN == 0.005
-    assert _GATE1_CI_HI_MAX == 0.0
-    assert _GATE2_STAR_Z_MAX == 0.5
-    assert _GATE3_BENCH_Z_MAX == 0.5
+    assert GATE1_NONINF_MARGIN == 0.005
+    assert GATE1_CI_HI_MAX == 0.0
+    assert GATE2_STAR_Z_MAX == 0.5
+    assert GATE3_BENCH_Z_MAX == 0.5
     assert _GATE4_PIT_KS_DELTA == 0.05
     assert _GATE4_KS_NOISE_COEF == 1.358
-    assert _GATE5_ECE_MAX == 0.075
+    assert GATE5_ECE_MAX == 0.075
 
 
 def test_load_test_set_drops_nonfinite_and_validates_columns(tmp_path):
@@ -1298,10 +1298,10 @@ def test_gate1_ship_bound_resamples_game_dates():
     _, _, iid_hi = bootstrap_mean_ci(
         (0.55 - y) ** 2 - (0.45 - y) ** 2, np.random.default_rng(GATE_SEED)
     )
-    assert iid_hi < _GATE1_NONINF_MARGIN
+    assert iid_hi < GATE1_NONINF_MARGIN
 
     row = apply_thresholds(gate_row(df, "EV", league="NFL", market="yards", strategy="t"))
-    assert row["g1_brier_diff_ci_hi"] > _GATE1_NONINF_MARGIN
+    assert row["g1_brier_diff_ci_hi"] > GATE1_NONINF_MARGIN
     assert not row["g1_pass"]
     assert row["g1_brier_diff_ci_hi_standalone"] == row["g1_brier_diff_ci_hi"]
     _, oracle_iid_lo, oracle_iid_hi = bootstrap_mean_ci(
@@ -1326,9 +1326,9 @@ def test_gate1_ship_bound_never_narrower_than_rows():
     dates = np.repeat(["2026-09-13", "2026-09-20", "2026-09-27"], len(per_date))
     d = (p_model - y) ** 2 - (p_book - y) ** 2
     _, _, date_hi = bootstrap_mean_ci_clustered(d, dates, np.random.default_rng(GATE_SEED))
-    assert date_hi < _GATE1_NONINF_MARGIN
+    assert date_hi < GATE1_NONINF_MARGIN
 
     mean, _lo, hi = _gate1_brier_ci(p_model, p_book, y, dates)
 
     assert mean == pytest.approx(0.004)
-    assert hi > _GATE1_NONINF_MARGIN
+    assert hi > GATE1_NONINF_MARGIN

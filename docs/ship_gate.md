@@ -68,12 +68,12 @@ The outcome label `y` in Gates 1 and 5 is `training/labels.over_label`: 1 when `
 
 | # | Gate | Formula | Threshold | Constant |
 |---|------|---------|-----------|----------|
-| 1 | **Brier vs book, date-clustered paired bootstrap (non-inferiority)** | `d_i = (p_model_i − y_i)² − (p_book_i − y_i)²`; 95% percentile CI of `mean(d)` resampling whole game dates (2000 resamples, seeded): one slate's rows share game-level shocks (totals, pace, weather), so a row bootstrap reads too narrow where dates are few. Over very few dates the date bootstrap collapses instead, so the row bootstrap's interval decides whenever its upper bound is higher; scored on sportsbook-priced rows (`QuoteAuthenticity == authentic`) | `ci_hi < 0.005` — 95% confident the fused ensemble's Brier is at most δ worse than the book's (a tight tie or a win passes; mild-worse-beyond-δ and underpowered-wide-CI fail) | `_GATE1_NONINF_MARGIN = 0.005` |
-| 2 | **Star σ-match** | `z = |mean(EV) − mean(Result)| / std(Result)` on the top-mean decile | `z < 0.5` — bias under half the segment's spread | `_GATE2_STAR_Z_MAX = 0.5` |
-| 3 | **Bench σ-match** | Same on the bottom-mean quartile | `z < 0.5` | `_GATE3_BENCH_Z_MAX = 0.5` |
+| 1 | **Brier vs book, date-clustered paired bootstrap (non-inferiority)** | `d_i = (p_model_i − y_i)² − (p_book_i − y_i)²`; 95% percentile CI of `mean(d)` resampling whole game dates (2000 resamples, seeded): one slate's rows share game-level shocks (totals, pace, weather), so a row bootstrap reads too narrow where dates are few. Over very few dates the date bootstrap collapses instead, so the row bootstrap's interval decides whenever its upper bound is higher; scored on sportsbook-priced rows (`QuoteAuthenticity == authentic`) | `ci_hi < 0.005` — 95% confident the fused ensemble's Brier is at most δ worse than the book's (a tight tie or a win passes; mild-worse-beyond-δ and underpowered-wide-CI fail) | `GATE1_NONINF_MARGIN = 0.005` |
+| 2 | **Star σ-match** | `z = |mean(EV) − mean(Result)| / std(Result)` on the top-mean decile | `z < 0.5` — bias under half the segment's spread | `GATE2_STAR_Z_MAX = 0.5` |
+| 3 | **Bench σ-match** | Same on the bottom-mean quartile | `z < 0.5` | `GATE3_BENCH_Z_MAX = 0.5` |
 | 4 | **PIT-KS calibration** | `pit_ks = KS(randomized-PIT, Uniform)` of the predictive CDF (seeded draws, averaged) | `pit_ks < max(δ, 1.358/√n)`, `δ = 0.05` — whole-CDF mispricing under the larger of the vig-scale effect floor and the cell's KS α=0.05 noise floor | `_GATE4_PIT_KS_DELTA = 0.05` |
-| 5 | **Equal-mass ECE** | 10 equal-mass `p_model` bins; `ece = Σ (n_b/N)·|mean(p_model) − mean(y)|` | `ece < 0.075` | `_GATE5_ECE_MAX = 0.075` |
-| 6 | **Anti-shrinkage (3 OR-ed legs)** | Fails if ANY leg fires; each is a player-clustered bootstrap one-sided CI on *stable* (`\|Mean10/MeanYr−1\| ≤ 0.12`) segments. **(a) recent-form** `Σ Blended_EV / Σ Mean10` on the top-MeanYr quartile (UB `star_hi`), anchored on `corr(Mean10, Result)` with a `0.58/0.52` hysteresis deadband. **(b) CITL-under** `Σ Blended_EV / Σ Result` on the same stars (UB `citl_hi`), every cell. **(c) over** `Σ Blended_EV / Σ Result` on the bottom-MeanYr quartile (LB `over_lo`), count/ZINB only, guarded by `mean(Result) ≥ 1` | recent-form `star_hi ≥ star_ref − 0.03` (`star_ref`: basketball `0.95`, NFL `0.94`); CITL `citl_hi ≥ 1 − 0.03`; over `over_lo ≤ 1 + 0.03` | `_GATE6_STAR_REF_BASKETBALL = 0.95`, `_GATE6_MARGIN = 0.03`, `_GATE6_FIRE_ON = 0.58`, `_GATE6_KEEP_ON = 0.52`, `_GATE6_OVER_MIN_MEAN = 1.0` |
+| 5 | **Equal-mass ECE** | 10 equal-mass `p_model` bins; `ece = Σ (n_b/N)·|mean(p_model) − mean(y)|` | `ece < 0.075` | `GATE5_ECE_MAX = 0.075` |
+| 6 | **Anti-shrinkage (3 OR-ed legs)** | Fails if ANY leg fires; each is a player-clustered bootstrap one-sided CI on *stable* (`\|Mean10/MeanYr−1\| ≤ 0.12`) segments. **(a) recent-form** `Σ Blended_EV / Σ Mean10` on the top-MeanYr quartile (UB `star_hi`), anchored on `corr(Mean10, Result)` with a `0.58/0.52` hysteresis deadband. **(b) CITL-under** `Σ Blended_EV / Σ Result` on the same stars (UB `citl_hi`), every cell. **(c) over** `Σ Blended_EV / Σ Result` on the bottom-MeanYr quartile (LB `over_lo`), count/ZINB only, guarded by `mean(Result) ≥ 1` | recent-form `star_hi ≥ star_ref − 0.03` (`star_ref`: basketball `0.95`, NFL `0.94`); CITL `citl_hi ≥ 1 − 0.03`; over `over_lo ≤ 1 + 0.03` | `_GATE6_STAR_REF_BASKETBALL = 0.95`, `GATE6_MARGIN = 0.03`, `_GATE6_FIRE_ON = 0.58`, `_GATE6_KEEP_ON = 0.52`, `_GATE6_OVER_MIN_MEAN = 1.0` |
 
 **Denominators are σ, not σ/√N.** Gates 2/3 use the segment's **standard deviation**
 (not the standard error of the mean). With ~2000 rows per cell, σ/√N collapses to
@@ -125,7 +125,7 @@ the two `/tmp` briefs it cites were never committed]
 **Gate 1 is non-inferiority, not superiority.** Intent #3 is "the deployed ensemble
 is *at least as good as* the book," so a statistical **tie passes** — we do not demand
 the model *provably beat* the book offline. The ship test is `ci_hi < δ` with
-`δ = _GATE1_NONINF_MARGIN = 0.005` (≈ 2% of the ≈0.25 book Brier ≈ one SE of these
+`δ = GATE1_NONINF_MARGIN = 0.005` (≈ 2% of the ≈0.25 book Brier ≈ one SE of these
 estimates): the largest ensemble-vs-book Brier degradation we still call a tie. This
 is a **tie tolerance, not a degradation allowance** — it admits genuine ties and wins,
 still rejects provably-worse and mild-worse-beyond-δ cells, and the "don't loosen the
@@ -617,7 +617,7 @@ production data.
 ## How to tighten / loosen later
 
 - **Too many cells fail Gate 4** → raise `_GATE4_PIT_KS_DELTA` toward the next
-  effect-size tier (0.06–0.075) or loosen Gate 5 (raise `_GATE5_ECE_MAX` to 0.10–0.15).
+  effect-size tier (0.06–0.075) or loosen Gate 5 (raise `GATE5_ECE_MAX` to 0.10–0.15).
   G4 is the binding constraint at the strict bar (most NBA/WNBA skill-stat cells fail it
   on under-dispersion); G2/G3 are gentle by default under σ-norm. Do **not** tune δ to a
   cell's own KS to manufacture a pass — δ is the worst-case-mispricing-we-call-a-tie, a

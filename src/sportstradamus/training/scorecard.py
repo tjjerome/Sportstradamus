@@ -45,7 +45,7 @@ from sportstradamus.training.gate_rows import (
     gate_row,
     write_gate_scorecard,
 )
-from sportstradamus.training.gate_thresholds import _SHIP_GATES, apply_thresholds
+from sportstradamus.training.gate_thresholds import SHIP_GATES, apply_thresholds
 from sportstradamus.training.markets import ALL_MARKETS
 from sportstradamus.training.model_strategy import validate_strategy_frame
 from sportstradamus.training.scorecard_live import (
@@ -242,7 +242,7 @@ def _print_ship_summary(rows: list[dict[str, object]]) -> None:
     summary = []
     for row in rows:
         ships = bool(row["ship"])
-        failed = [g for g in _SHIP_GATES if not row.get(f"{g}_pass", True)]
+        failed = [g for g in SHIP_GATES if not row.get(f"{g}_pass", True)]
         summary.append(
             [
                 f"{row['league']}_{row['market']}",
@@ -288,7 +288,7 @@ def _gate_headline(row: dict[str, object]) -> str:
         if row["ship"]:
             head += "  [SHIP]"
         else:
-            failed = [g for g in _SHIP_GATES if not row.get(f"{g}_pass", True)]
+            failed = [g for g in SHIP_GATES if not row.get(f"{g}_pass", True)]
             head += f"  [KILL: {' '.join(failed)}]"
     return head
 

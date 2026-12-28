@@ -14,7 +14,7 @@ import time
 import pandas as pd
 
 from sportstradamus.training.gate_rows import SHIP_PRED_COL, gate_row
-from sportstradamus.training.gate_thresholds import _SHIP_GATES, apply_thresholds, min_gate_slack
+from sportstradamus.training.gate_thresholds import SHIP_GATES, apply_thresholds, min_gate_slack
 from sportstradamus.training.model_strategy.identity import (
     InactiveStrategyArtifactError,
     build_artifact_identity,
@@ -130,7 +130,7 @@ def _score_corner(
 
 def _failed_gates(row: object) -> list[str]:
     """The scored gates a corner fails (empty when it ships). Accepts a dict or a DataFrame row."""
-    return [g for g in _SHIP_GATES if not row.get(f"{g}_pass", True)]
+    return [g for g in SHIP_GATES if not row.get(f"{g}_pass", True)]
 
 
 def _verdict(row: object) -> str:

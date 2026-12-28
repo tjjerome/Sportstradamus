@@ -45,7 +45,7 @@ from sportstradamus.training.distribution_selection import (
     DIST_TRAINING_LOSS_CHOICES,
     LOSS_AUTO,
 )
-from sportstradamus.training.gate_thresholds import _SHIP_GATES
+from sportstradamus.training.gate_thresholds import SHIP_GATES
 from sportstradamus.training.hyperparams import LGB_THREADS
 from sportstradamus.training.line_probabilities import _TEMPERATURE_BOUNDS
 from sportstradamus.training.markets import ALL_MARKETS, select_markets
@@ -87,7 +87,7 @@ def _na_fmt(value, spec: str) -> str:
 
 def _warning_flags(row) -> list[str]:
     """Failed gates (an unwritten gate counts as failed), then ``T=<x> (cap)`` at the cap."""
-    flags = [g for g in _SHIP_GATES if not (pd.notna(v := getattr(row, f"{g}_pass")) and bool(v))]
+    flags = [g for g in SHIP_GATES if not (pd.notna(v := getattr(row, f"{g}_pass")) and bool(v))]
     if row.temperature >= _TEMPERATURE_CAP:
         flags.append(f"T={row.temperature:.1f} (cap)")
     return flags
@@ -126,7 +126,7 @@ def _warn_ship_gate(
             "g4_pit_ks_max",
             "brier_skill_score",
             "temperature",
-            *(f"{g}_pass" for g in _SHIP_GATES),
+            *(f"{g}_pass" for g in SHIP_GATES),
         ],
     )
     failed = stats["ship"].eq(False).fillna(False).astype(bool)

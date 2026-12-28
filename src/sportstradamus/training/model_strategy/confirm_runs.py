@@ -24,7 +24,7 @@ from sportstradamus.helpers.io import (
     model_pickle_path,
 )
 from sportstradamus.stats.model_dependencies import DEPENDENCY_NAMESPACE
-from sportstradamus.training.gate_thresholds import _GATE1_NONINF_MARGIN, _SHIP_GATES
+from sportstradamus.training.gate_thresholds import GATE1_NONINF_MARGIN, SHIP_GATES
 from sportstradamus.training.lineage import (
     MATRIX_BUILDER_VERSION,
     MATRIX_SCHEMA_VERSION,
@@ -78,7 +78,7 @@ _CONFIRM_TIMEOUT_S = 4 * 3600
 _SHIP_IDENTITY_COLUMNS = ["league", "market", *_IDENTITY_COLUMNS, "ship"]
 # The six ship-gate booleans in model_stats.parquet (nullable BooleanDtype; pd.NA means the
 # scorecard never ran, which counts as not passing here).
-_GATE_COLS: tuple[str, ...] = tuple(f"{g}_pass" for g in _SHIP_GATES)
+_GATE_COLS: tuple[str, ...] = tuple(f"{g}_pass" for g in SHIP_GATES)
 # brief R3: separates the 9 addressable near-miss ledger rows from the 4 structural
 # failures at excess >= 0.049.
 _G4_RETRY_MAX_EXCESS: float = 0.010
@@ -256,7 +256,7 @@ def _failed_gates_after(league: str, market: str) -> list[str]:
     row = _cell_row(league, market, ["league", "market", *_GATE_COLS])
     if row is None:
         return ["(no model_stats row)"]
-    return [g for g in _SHIP_GATES if not bool(row[f"{g}_pass"])]
+    return [g for g in SHIP_GATES if not bool(row[f"{g}_pass"])]
 
 
 def _frozen_matrix_dir(league: str, market: str) -> pathlib.Path:
@@ -485,7 +485,7 @@ def _cofailures_within_band(row: pd.Series) -> bool:
     if others_failing == ["g1_pass"]:
         hi = row["g1_brier_diff_ci_hi"]
         # A book-thin Gate 1 (gate_probability._book_thin) fails with no bound, so it has no band.
-        return hi is not None and bool(hi - _GATE1_NONINF_MARGIN <= _G1_RETRY_NOISE_BAND)
+        return hi is not None and bool(hi - GATE1_NONINF_MARGIN <= _G1_RETRY_NOISE_BAND)
     return not others_failing
 
 
