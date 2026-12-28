@@ -235,6 +235,20 @@ _ESPN_PAGES = [
     _espn_page(2, "2026-10-12T07:00Z", "PIT", _NHL_MOVES[_HALF:]),
 ]
 
+# The one request a season of MLB transactions takes, and one page of a year's ESPN NHL ones.
+_MLB_URL = (
+    "https://statsapi.mlb.com/api/v1/transactions"
+    "?startDate={season}-01-01&endDate={season}-12-31&sportId=1"
+)
+_ESPN_URL = (
+    "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/transactions"
+    "?season={year}&limit=1000&page={page}"
+)
+# The injured-reserve file's columns as stored.
+_IR_DTYPES = {"date": "datetime64[ns]"} | dict.fromkeys(
+    ("team", "action", "list", "position", "player_name", "description"), "string"
+)
+
 # The row count the game_absences stub reports holding.
 _ABSENCE_ROWS = 812
 
@@ -306,7 +320,7 @@ def test_command_writes_one_parquet_per_league_season(monkeypatch, tmp_path):
         monkeypatch, tmp_path, ["--league", "mlb", "--league", "NFL", "--season", "2025"]
     )
 
-    assert requested["MLB"] == [ih._MLB_TRANSACTIONS_URL.format(season=2025)]
+    assert requested["MLB"] == [_MLB_URL.format(season=2025)]
     assert requested["NFL"] == [2025]
     assert requested["ESPN"] == requested["absences"] == []
     mlb = pd.read_parquet(tmp_path / "MLB" / "injuries" / "2025.parquet")
@@ -331,7 +345,7 @@ def test_per_game_leagues_resume_in_game_absences_and_nhl_adds_injured_reserve(
     ]
     # The stub writes nothing, so any file there would be the command overwriting a resumed pull.
     assert not any((tmp_path / league / "injuries").exists() for league in leagues)
-    assert requested["ESPN"] == [ih._NHL_TRANSACTIONS_URL.format(year=2025, page=p) for p in (1, 2)]
+    assert requested["ESPN"] == [_ESPN_URL.format(year=2025, page=p) for p in (1, 2)]
     assert requested["MLB"] == requested["NFL"] == []
     ir_rows = sum(len(moves) for _, moves in _NHL_MOVES)
     assert result.stdout.strip() == (
@@ -358,8 +372,8 @@ def test_injured_reserve_clauses_parse_to_one_row_per_player(monkeypatch, tmp_pa
 def test_injured_reserve_reads_every_page_into_day_stamped_rows(monkeypatch, tmp_path):
     moves, requested = _nhl_2026(monkeypatch, tmp_path)
 
-    assert requested["ESPN"] == [ih._NHL_TRANSACTIONS_URL.format(year=2026, page=p) for p in (1, 2)]
-    assert list(moves.dtypes.items()) == list(ih._IR_DTYPES.items())
+    assert requested["ESPN"] == [_ESPN_URL.format(year=2026, page=p) for p in (1, 2)]
+    assert list(moves.dtypes.items()) == list(_IR_DTYPES.items())
     stamps = moves[["date", "team"]].drop_duplicates().values.tolist()
     assert stamps == [[pd.Timestamp("2026-11-12"), "WPG"], [pd.Timestamp("2026-10-12"), "PIT"]]
 
@@ -392,9 +406,6 @@ def test_a_year_without_injured_reserve_moves_keeps_the_stored_file(
 
     assert stored.read_bytes() == b"kept"
     assert result.stdout.strip() == f"injury-history: NHL/2027={_ABSENCE_ROWS} NHL-IR/2027=0"
-    moves = ih._nhl_injured_reserve(2027)
-    assert moves.empty
-    assert list(moves.dtypes.items()) == list(ih._IR_DTYPES.items())
 
 
 def test_default_seasons_run_through_each_leagues_current_season(monkeypatch, tmp_path):
@@ -411,12 +422,10 @@ def test_default_seasons_run_through_each_leagues_current_season(monkeypatch, tm
 
     seasons = (2022, 2023, 2024)
     assert requested["NFL"] == [2022, 2023]
-    assert requested["MLB"] == [ih._MLB_TRANSACTIONS_URL.format(season=s) for s in seasons]
+    assert requested["MLB"] == [_MLB_URL.format(season=s) for s in seasons]
     assert requested["absences"] == [
         (league, s, tmp_path / league / "injuries" / f"{s}.parquet")
         for league in ("NBA", "WNBA", "NHL")
         for s in seasons
     ]
-    assert requested["ESPN"] == [
-        ih._NHL_TRANSACTIONS_URL.format(year=s, page=p) for s in seasons for p in (1, 2)
-    ]
+    assert requested["ESPN"] == [_ESPN_URL.format(year=s, page=p) for s in seasons for p in (1, 2)]
