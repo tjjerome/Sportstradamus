@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import pickle
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
-from click import UsageError
 from click.testing import CliRunner
 
 from sportstradamus.helpers import odds_budget
@@ -20,13 +21,14 @@ from sportstradamus.stats.model_dependencies import (
     load_model_dependency,
 )
 from sportstradamus.training import matrix as matrix_steps
-from sportstradamus.training.cli import _validate_mode_flags, meditate
+from sportstradamus.training.cli import meditate
 from sportstradamus.training.data import trim_matrix
 from sportstradamus.training.lineage import validate_matrix_manifest, write_matrix_manifest
-from sportstradamus.training.matrix import _step_load_matrix
+
+_LEAGUE_START = date(2024, 1, 1)
 
 
-class _Stats:
+class StubStats:
     def __init__(self, matrix: pd.DataFrame):
         self.matrix = matrix
         self.gamelog = matrix[["Player", "Date", "Result"]].copy()
@@ -39,37 +41,37 @@ class _Stats:
         return self.matrix.copy()
 
 
-def _mode_flags(**overrides) -> dict:
+def prepare_matrix(stats, filename, league, market, *, dist=None, cv=1.0, **modes):
+    """One cell through the matrix stage; ``modes`` are the run-mode flags meditate passes."""
     flags = {
         "deterministic": False,
-        "holdout_blind": False,
+        "force": False,
+        "need_model": True,
         "full_rebuild": False,
         "matrix_only": False,
         "matrix_output": None,
-        "frozen_matrix_dir": None,
-        "artifact_output": None,
-        "dependency_namespace": None,
         "dependency_root": None,
-        "bypass_withholding": False,
-        "params_from": None,
-        "league": "All",
-        "market": None,
-    }
-    flags.update(overrides)
-    return flags
+        "dependency_namespace": DEPENDENCY_NAMESPACE,
+        "matrix_input": None,
+    } | modes
+    return matrix_steps.step_prepare_matrix(
+        filename, _LEAGUE_START, stats, league, market, dist, cv, **flags
+    )
 
 
 @pytest.mark.parametrize(
-    "overrides",
+    "flags",
     [
-        {"deterministic": True},
-        {"matrix_only": True},
-        {"full_rebuild": True, "matrix_only": True, "matrix_output": Path("/quarantine")},
+        ["--deterministic"],
+        ["--matrix-only"],
+        ["--full-rebuild", "--matrix-only", "--matrix-output", "quarantine"],
     ],
 )
-def test_frozen_matrix_dir_refuses_rebuild_and_debug_modes(overrides):
-    with pytest.raises(UsageError, match="--frozen-matrix-dir"):
-        _validate_mode_flags(**_mode_flags(frozen_matrix_dir=Path("/frozen"), **overrides))
+def test_frozen_matrix_dir_refuses_rebuild_and_debug_modes(flags, tmp_path):
+    result = CliRunner().invoke(meditate, ["--frozen-matrix-dir", str(tmp_path), *flags])
+
+    assert result.exit_code == 2
+    assert "--frozen-matrix-dir pins each cell's training matrix" in result.output
 
 
 def _matrix() -> pd.DataFrame:
@@ -89,30 +91,31 @@ def _matrix() -> pd.DataFrame:
 
 
 def test_full_rebuild_ignores_cached_matrix_and_targets_quarantine(tmp_path):
-    stats = _Stats(_matrix())
+    # One line for every row keeps the trim's range clip out of the comparison.
+    fetched = _matrix().assign(Line=1.5)
+    stats = StubStats(fetched)
     output = tmp_path / "quarantine"
     dependency_root = tmp_path / "dependencies"
 
-    rebuilt, path, _new_rows = _step_load_matrix(
-        "NFL_passing-yards",
-        pd.Timestamp("2024-01-01").date(),
+    prepare_matrix(
         stats,
+        "NFL_passing-yards",
         "NFL",
         "passing yards",
-        deterministic=False,
-        force=False,
         need_model=False,
         full_rebuild=True,
+        matrix_only=True,
         matrix_output=output,
         dependency_root=dependency_root,
         dependency_namespace="stage5-recovery-20260725-v1",
     )
 
-    expected = _matrix()
+    expected = fetched.sort_values("Date", ignore_index=True)
     expected["Date"] = pd.to_datetime(expected["Date"])
-    pd.testing.assert_frame_equal(rebuilt, expected)
-    assert path == output / "NFL_passing-yards.parquet"
-    assert stats.cutoffs == [pd.Timestamp("2024-01-01").date()]
+    pd.testing.assert_frame_equal(
+        pd.read_parquet(output / "NFL_passing-yards.parquet"), expected[sorted(expected.columns)]
+    )
+    assert stats.cutoffs == [_LEAGUE_START]
     assert stats.model_dependency_root == dependency_root
     assert stats.model_dependency_namespace == "stage5-recovery-20260725-v1"
 
@@ -120,29 +123,29 @@ def test_full_rebuild_ignores_cached_matrix_and_targets_quarantine(tmp_path):
 def test_incremental_load_marks_only_the_fetched_rows_new(tmp_path, monkeypatch):
     cache_dir = tmp_path / "training_data"
     cache_dir.mkdir()
-    _matrix().to_parquet(cache_dir / "NFL_passing-yards.parquet")
+    cached = _matrix().assign(Line=[1.5, 1.5, 2.5, 0.5])
+    cached.to_parquet(cache_dir / "NFL_passing-yards.parquet")
     monkeypatch.setattr(matrix_steps, "pkg_resources", SimpleNamespace(files=lambda _pkg: tmp_path))
     fetched = _matrix().assign(
         Player=["E", "F", "G", "H"],
         Date=["2025-02-01", "2025-02-02", "2025-02-03", "2025-02-04"],
+        Line=[1.5, 1.5, 2.5, 40.0],
     )
-    stats = _Stats(fetched)
+    stats = StubStats(fetched)
 
-    loaded, _path, new_rows = _step_load_matrix(
-        "NFL_passing-yards",
-        date(2024, 1, 1),
-        stats,
-        "NFL",
-        "passing yards",
-        deterministic=False,
-        force=False,
-        need_model=False,
+    loaded, _step, _sha = prepare_matrix(
+        stats, "NFL_passing-yards", "NFL", "passing yards", need_model=False
     )
 
     assert stats.cutoffs == [date(2025, 1, 4)]
-    assert list(loaded["Player"]) == ["B", "A", "C", "D", "E", "F", "G", "H"]
-    assert new_rows.tolist() == [False] * 4 + [True] * 4
-    assert new_rows.index.equals(loaded.index)
+    assert list(loaded["Player"]) == ["A", "B", "C", "D", "E", "F", "G", "H"]
+    # The trim pulls a line into the matrix's 5%-95% range on new rows only: both extremes sit
+    # outside it, and only the fetched one moves.
+    low, high = np.quantile([*cached["Line"], *fetched["Line"]], [0.05, 0.95])
+    lines = loaded.set_index("Player")["Line"]
+    assert lines["D"] == 0.5 < low
+    assert lines["H"] == pytest.approx(high)
+    assert high < 40.0
 
 
 class _ConstantStartNHL(Stats):
@@ -199,7 +202,7 @@ def test_frozen_matrix_input_is_read_only_and_skips_rebuild(tmp_path):
     path = tmp_path / "NFL_attempts.parquet"
     expected = _matrix()
     expected.to_parquet(path)
-    stats = _Stats(_matrix())
+    stats = StubStats(_matrix())
     write_matrix_manifest(
         path,
         expected,
@@ -211,21 +214,13 @@ def test_frozen_matrix_input_is_read_only_and_skips_rebuild(tmp_path):
     )
     before = path.read_bytes()
 
-    loaded, loaded_path, _new_rows = _step_load_matrix(
-        "NFL_attempts",
-        pd.Timestamp("2024-01-01").date(),
-        stats,
-        "NFL",
-        "attempts",
-        deterministic=False,
-        force=False,
-        need_model=True,
-        matrix_input=path,
+    loaded, _step, matrix_sha = prepare_matrix(
+        stats, "NFL_attempts", "NFL", "attempts", matrix_input=path
     )
 
     expected["Date"] = pd.to_datetime(expected["Date"])
     pd.testing.assert_frame_equal(loaded, expected)
-    assert loaded_path == path
+    assert matrix_sha == hashlib.sha256(before).hexdigest()
     assert stats.cutoffs == []
     assert stats.snapshot_only_rebuild is True
     assert path.read_bytes() == before
@@ -235,7 +230,7 @@ def test_frozen_matrix_manifest_rejects_schema_drift(tmp_path):
     path = tmp_path / "NFL_attempts.parquet"
     matrix = _matrix()
     matrix.to_parquet(path)
-    stats = _Stats(matrix)
+    stats = StubStats(matrix)
     manifest_path = write_matrix_manifest(
         path,
         matrix,
@@ -340,7 +335,7 @@ def test_trim_and_parquet_sha_are_reproducible(tmp_path):
     second = trim_matrix(_matrix().sample(frac=1, random_state=2), min_rows=0, seed=17)
     pd.testing.assert_frame_equal(first, second)
 
-    stats = _Stats(_matrix())
+    stats = StubStats(_matrix())
     paths = [tmp_path / "one.parquet", tmp_path / "two.parquet"]
     manifests = []
     for path in paths:

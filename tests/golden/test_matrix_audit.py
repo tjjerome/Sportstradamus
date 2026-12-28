@@ -1,22 +1,20 @@
 """Contracts for the training matrix's integrity: the read-only auditor and the load guard.
 
-``_step_load_matrix`` must refuse a matrix whose odds-provenance block is half populated.
+The matrix stage must refuse a matrix whose odds-provenance block is half populated.
 Cached rows predating the block concat against fresh rows carrying it, and ``pd.concat``
-back-fills history with NaN. The guard has to fire before the caller persists, or the bad
+back-fills history with NaN. The guard has to fire before the stage persists, or the bad
 matrix lands on disk and every later run on that cell raises too.
 """
 
-from datetime import date
 from pathlib import Path
-from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 from click.testing import CliRunner
 
 from sportstradamus.helpers.training_quotes import PROVENANCE_COLUMNS
-from sportstradamus.training.matrix import _step_load_matrix
 from sportstradamus.training.matrix_audit import audit_matrix, main
+from tests.golden.test_matrix_rebuild_lineage import StubStats, prepare_matrix
 
 
 def _write_matrix(path: Path, **overrides) -> None:
@@ -146,9 +144,6 @@ def test_auditor_rejects_non_goalies_in_goalie_matrix(tmp_path):
     assert "ineligible NHL market position" in report["violations"]
 
 
-_LEAGUE_START = date(2020, 1, 1)
-
-
 def _matrix(**overrides) -> pd.DataFrame:
     columns = {
         "Player": ["A", "B"],
@@ -170,16 +165,12 @@ def _matrix(**overrides) -> pd.DataFrame:
 
 
 def _load(frame: pd.DataFrame, tmp_path):
-    stat_data = SimpleNamespace(get_training_matrix=lambda market, cutoff: frame)
-    return _step_load_matrix(
+    return prepare_matrix(
+        StubStats(frame),
         "MLB_runs-allowed",
-        _LEAGUE_START,
-        stat_data,
         "MLB",
         "runs allowed",
-        deterministic=False,
         force=True,
-        need_model=True,
         full_rebuild=True,
         matrix_output=tmp_path,
     )
@@ -197,6 +188,7 @@ def test_half_populated_provenance_block_is_refused(tmp_path):
     assert "1 of 2 rows" in message
     # The remedy must be runnable as printed: the repair is a module, not a console script.
     assert "python -m sportstradamus.scripts.inject_backfilled_odds" in message
+    assert not (tmp_path / "MLB_runs-allowed.parquet").exists()
 
 
 def test_fully_populated_and_legacy_matrices_both_load(tmp_path):
