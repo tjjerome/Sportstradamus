@@ -38,9 +38,6 @@ from sportstradamus.training.scorecard import (
     _GATE6_MARGIN,
     _GATE6_STAR_REF_BASKETBALL,
     _SUPERSEDE_S3_Z_MIN,
-    ACTUAL_COL,
-    COMPONENT_SUM_DIST,
-    COMPONENT_SUM_QUANTILE_COLUMNS,
     _brier_inputs,
     _calibration_inputs,
     _decode_sn_loc_scale,
@@ -63,13 +60,18 @@ from sportstradamus.training.scorecard import (
     compute_gates,
     fit_skewnorm_dispersion_c,
     gate_row,
-    load_test_set,
     main,
     scorecard,
     supersede_verdict,
     write_gate_scorecard,
 )
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
+from sportstradamus.training.testset import (
+    ACTUAL_COL,
+    COMPONENT_SUM_DIST,
+    COMPONENT_SUM_QUANTILE_COLUMNS,
+    load_test_set,
+)
 
 
 def _compressed_frame(n: int = 2000, seed: int = 0) -> pd.DataFrame:

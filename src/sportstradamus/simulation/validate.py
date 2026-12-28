@@ -2,7 +2,7 @@
 
 Every row a validation reads (a player's market, a posted line, a game line) carries the
 result, the simulated mean and where the result fell among the simulated games, under the
-names ``training.scorecard`` reads off a model's test set. So a simulation is judged on the
+names ``training.testset`` reads off a model's test set. So a simulation is judged on the
 six gates a model is, by the same code (``gates.summarize``).
 """
 
@@ -25,7 +25,7 @@ from sportstradamus.simulation.draws import (
 from sportstradamus.simulation.inputs import Game
 from sportstradamus.simulation.run import Simulated, simulate_game
 from sportstradamus.simulation.scripts import pair_reads
-from sportstradamus.training.scorecard import COMPONENT_SUM_QUANTILE_COLUMNS
+from sportstradamus.training.testset import COMPONENT_SUM_QUANTILE_COLUMNS
 
 SEGMENTS = {"full": False, "first": True}
 # A box's sides and a score's columns, in their order.

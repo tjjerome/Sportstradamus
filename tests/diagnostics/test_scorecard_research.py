@@ -49,12 +49,12 @@ from sportstradamus.training.scorecard import (
     fit_skewnorm_dispersion_c,
     fit_skewnorm_dispersion_skew,
     gate_row,
-    load_test_set,
     main,
     min_gate_slack,
     supersede_verdict,
 )
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
+from sportstradamus.training.testset import load_test_set
 
 
 def _game_dates(n: int) -> np.ndarray:

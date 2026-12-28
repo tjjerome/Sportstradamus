@@ -150,7 +150,7 @@ def contrast(
 def selection_columns(dump: pd.DataFrame, baseline: Baseline, cell: str) -> dict[str, object]:
     """A candidate's :data:`COLUMNS`: its selection-half contrast with ``baseline``.
 
-    ``dump`` is the candidate's blind dump as ``scorecard.load_test_set`` reads it. The estimate
+    ``dump`` is the candidate's blind dump as ``testset.load_test_set`` reads it. The estimate
     columns are NaN when the two share no priced row.
     """
     rows = served(dump)

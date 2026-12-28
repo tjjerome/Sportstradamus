@@ -46,12 +46,8 @@ from sportstradamus.training.model_strategy import (
     resolve_report_identity,
     validate_strategy_frame,
 )
-from sportstradamus.training.scorecard import (
-    ACTUAL_COL,
-    compute_gates,
-    load_test_set,
-    recent_form_fired,
-)
+from sportstradamus.training.scorecard import compute_gates, recent_form_fired
+from sportstradamus.training.testset import ACTUAL_COL, load_test_set
 
 logger = get_logger(__name__)
 

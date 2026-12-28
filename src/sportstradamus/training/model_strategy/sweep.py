@@ -114,18 +114,14 @@ from sportstradamus.training.model_strategy.tpe_search import (
     suggest_corner,
 )
 from sportstradamus.training.posthoc import PROB_STAGE, STRUCTURAL_STAGE
-from sportstradamus.training.scorecard import (
-    apply_thresholds,
-    gate_row,
-    load_test_set,
-    min_gate_slack,
-)
+from sportstradamus.training.scorecard import apply_thresholds, gate_row, min_gate_slack
 from sportstradamus.training.ship_config import (
     STAT_META_PATH,
     TARGET_NORM_NONE,
     WITHHELD,
     load_stat_meta,
 )
+from sportstradamus.training.testset import load_test_set
 
 _SHIP_PRED_COL = "Blended_EV"
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]

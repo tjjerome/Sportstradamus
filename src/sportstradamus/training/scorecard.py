@@ -60,32 +60,31 @@ from sportstradamus.helpers.distributions import (
     apply_cdf_recal,
     skewnormal_loc_from_mean,
 )
-from sportstradamus.helpers.integer_distribution import (
-    RANDOMIZED_PIT_DRAWS,
-    RANDOMIZED_PIT_SEED,
-)
+from sportstradamus.helpers.integer_distribution import RANDOMIZED_PIT_DRAWS, RANDOMIZED_PIT_SEED
 from sportstradamus.helpers.io import read_history
 from sportstradamus.helpers.provenance import git_sha
 from sportstradamus.helpers.training_quotes import AUTHENTIC, AUTHENTICITY_VALUES
 from sportstradamus.training.baselines import get_target_normalization
 from sportstradamus.training.calibration import _ONE_SE_MIN_CLUSTERS
-from sportstradamus.training.group_conditional_cdf import (
-    deserialize_two_part_calibration,
-    ks_supremum,
-    two_part_cdf_endpoints,
-)
+from sportstradamus.training.group_conditional_cdf import ks_supremum, two_part_cdf_endpoints
 from sportstradamus.training.labels import over_label
 from sportstradamus.training.markets import ALL_MARKETS
 from sportstradamus.training.model_strategy import (
     BASE_STRUCTURAL_STRATEGY,
-    STRATEGY_IDENTITY_CSV_COLUMNS,
     parse_controls,
     validate_strategy_frame,
 )
 from sportstradamus.training.ship_config import STAT_META_PATH, TARGET_NORM_NONE, load_stat_meta
-from sportstradamus.training.structural_strategies import (
-    AFFINE_STRATEGY,
-    TWO_PART_STRATEGY,
+from sportstradamus.training.structural_strategies import AFFINE_STRATEGY, TWO_PART_STRATEGY
+from sportstradamus.training.testset import (
+    ACTUAL_COL,
+    COMPONENT_SUM_COLUMNS,
+    COMPONENT_SUM_DIST,
+    COMPONENT_SUM_QUANTILE_COLUMNS,
+    DECILE_COL,
+    N_DECILES,
+    _two_part_contract,
+    load_test_set,
 )
 
 # Ship gates (see docs/ship_gate.md). The promotion lifecycle is a 2x2:
@@ -158,28 +157,7 @@ _SHIP_GATES: tuple[str, ...] = ("g1", "g2", "g3", "g4", "g5", "g6")
 # between- vs within-player spread and was fiat-blind on count cells (IQR(Result)=0).
 _GATE4_PIT_KS_DELTA: float = 0.05
 _GATE4_KS_NOISE_COEF: float = 1.358
-_STRUCTURAL_ADAPTER_STRATEGY_COL = "StructuralAdapterStrategy"
-_STRUCTURAL_CALIBRATION_COL = "StructuralCalibration"
-_STRUCTURAL_ROLE_COL = "StructuralRole"
-_STRUCTURAL_POSITION_COL = "StructuralPosition"
-_STRUCTURAL_F0_COL = "StructuralF0"
-_STRUCTURAL_ROUTE_COL = "StructuralRoute"
-_STRUCTURAL_FALLBACK_COL = "StructuralFallback"
-_TWO_PART_CONTRACT_COLUMNS: frozenset[str] = frozenset(
-    {
-        _STRUCTURAL_ADAPTER_STRATEGY_COL,
-        _STRUCTURAL_CALIBRATION_COL,
-        _STRUCTURAL_ROLE_COL,
-        _STRUCTURAL_POSITION_COL,
-        _STRUCTURAL_F0_COL,
-        "SN_Loc",
-        "SN_Scale",
-        "SN_Alpha",
-        "P",
-        "P_PrePool",
-        "Line",
-    }
-)
+
 # Search range for the SkewNormal dispersion scalar c (fit_skewnorm_dispersion_c). Lower
 # bound permits tightening an over-wide cell; upper bound matches the count branch's hard cap.
 _DISPERSION_C_BOUNDS: tuple[float, float] = (0.1, 10.0)
@@ -264,32 +242,6 @@ BREADTH_TARGET_FRAC: float = 0.75
 # exact 0 or 1 from either model or book.
 _PROBA_CLIP: float = 1e-6
 
-# Default number of player-mean buckets. Deciles are the report's recommended
-# slicing granularity for surfacing the compression cluster.
-N_DECILES = 10
-
-# Decile key. MeanYr is the player's season-to-date mean and is the only
-# per-player signal present in the dumped test-set CSV (player id is dropped).
-DECILE_COL = "MeanYr"
-ACTUAL_COL = "Result"
-
-# A predictive with no closed-form family (a weighted sum of component predictives, a game
-# simulation's draws) has no per-row family params for `_infer_dist_from_columns` to key on, so
-# Gate 4 would silently fall back to the point-IQR estimator. Instead its producer persists the
-# CDF endpoints it sampled, and the gate reads them. The four quantiles are the complete set the gate asks for
-# (`_iqr_pred_analytical` at 0.25/0.75, `_dispersion_diagnostics` at 0.10/0.25/0.75/0.90);
-# `SUM_CDF` / `SUM_PMF` are evaluated at the row's own realized outcome and nowhere else.
-COMPONENT_SUM_DIST = "ComponentSum"
-COMPONENT_SUM_QUANTILE_COLUMNS: dict[float, str] = {
-    0.10: "SUM_Q10",
-    0.25: "SUM_Q25",
-    0.75: "SUM_Q75",
-    0.90: "SUM_Q90",
-}
-COMPONENT_SUM_COLUMNS: frozenset[str] = frozenset(
-    {"SUM_CDF", "SUM_PMF", *COMPONENT_SUM_QUANTILE_COLUMNS.values()}
-)
-
 # The ship gates score the fused ``Blended_EV`` — what the parlay actually drafts and what
 # ``report.compute_gates`` scores in production (``report._SHIP_PRED_COL``). Default the CLI /
 # A-B to that same column so a scorecard reflects the shipping decision rather than the raw
@@ -358,123 +310,6 @@ class Scorecard:
     # (supersede) requires both segment MAEs to improve >= 5%, so the bench MAE must
     # be on the scorecard. Appended last for the same CSV-append back-compat reason.
     bottom_quartile_mae: float
-
-
-def load_test_set(path: Path, pred_col: str) -> pd.DataFrame:
-    """Load a dumped test-set CSV, keeping only the columns the harness needs.
-
-    Args:
-        path: Path to a ``{LEAGUE}_{market}.csv`` produced by ``meditate``.
-        pred_col: Predicted-mean column to evaluate (``EV`` or ``Blended_EV``).
-
-    Returns:
-        Frame with ``MeanYr``, ``Result``, the prediction column, optional
-        priced columns (``P``, ``Odds``, ``Line``), and any per-row
-        distribution parameters present (``SN_Loc`` / ``SN_Scale`` /
-        ``SN_Alpha`` for SkewNormal, ``MIX_Loc1`` / ``MIX_Loc2`` /
-        ``MIX_Scale1`` / ``MIX_Scale2`` / ``MIX_W1`` for the 2-component
-        Gaussian mixture, ``R`` / ``NB_P`` for NegBin/ZINB,
-        ``DP_MU`` / ``DP_PHI`` for DPO, ``Alpha`` for Gamma/ZAGamma,
-        ``Gate`` for the zero-inflated variants, :data:`COMPONENT_SUM_COLUMNS`
-        for a family-free component sum).
-        Rows with non-finite values in any required column are dropped.
-
-    Raises:
-        ValueError: If a required column is missing from the CSV.
-    """
-    df = pd.read_csv(path)
-    required = {DECILE_COL, ACTUAL_COL, pred_col}
-    missing = required - set(df.columns)
-    if missing:
-        raise ValueError(f"{path.name} missing required columns: {sorted(missing)}")
-    # Opportunistically keep brier-skill inputs when present; older CSVs without
-    # them stay loadable and just skip the third gate downstream.
-    # Keep both mean columns regardless of pred_col: g2/g3 ship-score the fused
-    # ``Blended_EV`` while reporting the raw-``EV`` compression view, and the Gamma PIT
-    # reads ``EV`` as a distribution parameter.
-    optional = {
-        "P",
-        "P_PrePool",
-        "P_standalone",
-        "Odds",
-        "Line",
-        "Player",
-        "Date",
-        "QuoteAuthenticity",
-        "QuoteSource",
-        "EV",
-        "Blended_EV",
-        # The sportsbook's mean, the baseline a withheld cell's recipes are priced against.
-        "Book_EV",
-    } & set(df.columns)
-    # Per-row distribution params (Operation Ship 75 Step 0.2 G4 audit).
-    # ``training/pipeline.py::_step_persist_artifacts`` dumps these at lines
-    # 1191-1212; older CSVs predating that dump simply leave them out and the
-    # gate falls back to the point-IQR estimator via `_infer_dist_from_columns`
-    # returning None.
-    decode_denom_cols: set[str] = set()
-    if "DenomCol" in df.columns:
-        denom_values = df["DenomCol"].dropna().astype(str).unique()
-        if len(denom_values) != 1:
-            raise ValueError(f"{path.name} must persist exactly one DenomCol value")
-        denom_col = str(denom_values[0])
-        if denom_col not in df.columns:
-            raise ValueError(f"{path.name} DenomCol references missing column {denom_col!r}")
-        decode_denom_cols = {"DenomCol", denom_col}
-
-    decode_strategy_cols: set[str] = set()
-    if "TargetNormalization" in df.columns:
-        strategy_values = df["TargetNormalization"].dropna().astype(str).unique()
-        if len(strategy_values) != 1:
-            raise ValueError(f"{path.name} must persist exactly one TargetNormalization value")
-        get_target_normalization(str(strategy_values[0]))
-        decode_strategy_cols.add("TargetNormalization")
-
-    dist_params = (
-        (
-            {
-                "SN_Loc",
-                "SN_Scale",
-                "SN_Alpha",
-                "MIX_Loc1",
-                "MIX_Loc2",
-                "MIX_Scale1",
-                "MIX_Scale2",
-                "MIX_W1",
-                "Mean10",  # centered_additive_mean10 SkewNormal decode re-adds this baseline to loc
-                "GamesPlayed",  # centered_additive_eb decode re-adds an EB prior over (MeanYr, GamesPlayed)
-                "GlobalMean",  # …shrunk toward this persisted global mean
-                "R",
-                "NB_P",
-                "DP_MU",
-                "DP_PHI",
-                "Alpha",
-                "Gate",
-                "PITRecalKnots",  # §6.1 Rung C whole-CDF map g; Gate 4 warps the PIT through it
-                _STRUCTURAL_ADAPTER_STRATEGY_COL,
-                _STRUCTURAL_CALIBRATION_COL,
-                _STRUCTURAL_ROLE_COL,
-                _STRUCTURAL_POSITION_COL,
-                _STRUCTURAL_F0_COL,
-                _STRUCTURAL_ROUTE_COL,
-                _STRUCTURAL_FALLBACK_COL,
-                *COMPONENT_SUM_COLUMNS,
-                *STRATEGY_IDENTITY_CSV_COLUMNS,
-            }
-            & set(df.columns)
-        )
-        | decode_denom_cols
-        | decode_strategy_cols
-    )
-    out = df[sorted(required | optional | dist_params)].copy()
-    # Filter non-finite rows on required columns only — missing P/Odds/Line rows
-    # are filtered locally inside _brier_skill_score so older CSVs that lack
-    # those columns still pass the harness.
-    required_view = out[list(required)].replace([np.inf, -np.inf], np.nan)
-    out = out[required_view.notna().all(axis=1)]
-    validate_strategy_frame(out)
-    _two_part_contract(out)
-    return out
 
 
 def decile_table(df: pd.DataFrame, pred_col: str, n_deciles: int = N_DECILES) -> pd.DataFrame:
@@ -1133,63 +968,6 @@ def _tail_ks_uniform(values: np.ndarray, floor: float = _TAIL_PIT_FLOOR) -> floa
     d_plus = float(np.max(idx[mask] / n - u[mask]))
     d_minus = float(np.max(u[mask] - (idx[mask] - 1) / n))
     return max(d_plus, d_minus)
-
-
-def _two_part_contract(
-    df: pd.DataFrame,
-) -> tuple[dict[str, Mapping[str, object]], pd.Series, np.ndarray, np.ndarray, np.ndarray] | None:
-    """Validate and decode the two-part row contract when it is present.
-
-    The calibration payload is validated per row rather than as one cell-level constant:
-    ordinary full-HPO training writes one fit to every row, while a cross-fit run writes each
-    row the fit that never saw it. Both are the same contract at the row level.
-    """
-    # style: allow-complexity — flat row-contract validator; each branch is one
-    # distinct contract rule, so splitting would only scatter the checks.
-    identity, _ = validate_strategy_frame(df)
-    if identity is None or (identity.structural_strategy != TWO_PART_STRATEGY):
-        return None
-
-    missing = _TWO_PART_CONTRACT_COLUMNS - set(df.columns)
-    if missing:
-        raise ValueError(f"two-part scorecard contract missing columns: {sorted(missing)}")
-    calibration = df[_STRUCTURAL_CALIBRATION_COL]
-    if calibration.isna().any():
-        raise ValueError("StructuralCalibration must carry a nonmissing JSON value on every row")
-    payloads = calibration.astype(str)
-    blobs = {payload: deserialize_two_part_calibration(payload) for payload in payloads.unique()}
-
-    roles = df[_STRUCTURAL_ROLE_COL].to_numpy()
-    if (
-        not all(isinstance(value, str) for value in roles)
-        or not np.isin(roles, ("low", "high")).all()
-    ):
-        raise ValueError("StructuralRole must contain only nonmissing low/high strings")
-
-    raw_positions = pd.to_numeric(df[_STRUCTURAL_POSITION_COL], errors="coerce").to_numpy(
-        dtype=float
-    )
-    positions = raw_positions.astype(int, casting="unsafe", copy=False)
-    if not np.isfinite(raw_positions).all() or not np.array_equal(raw_positions, positions):
-        raise ValueError("StructuralPosition must contain integer league roster codes")
-
-    f0 = pd.to_numeric(df[_STRUCTURAL_F0_COL], errors="coerce").to_numpy(dtype=float)
-    if not np.isfinite(f0).all() or np.any((f0 < 0.0) | (f0 > 1.0)):
-        raise ValueError("StructuralF0 must contain finite probabilities in [0, 1]")
-
-    for column in ("SN_Loc", "SN_Scale", "SN_Alpha", "P", "P_PrePool", "Line"):
-        values = pd.to_numeric(df[column], errors="coerce").to_numpy(dtype=float)
-        if not np.isfinite(values).all():
-            raise ValueError(f"two-part {column} must be finite on every row")
-        if column == "SN_Scale" and np.any(values <= 0.0):
-            raise ValueError("two-part SN_Scale must be strictly positive")
-        if column in {"P", "P_PrePool"} and np.any((values < 0.0) | (values > 1.0)):
-            raise ValueError(f"two-part {column} must lie in [0, 1]")
-    if "Gate" in df.columns:
-        gate = pd.to_numeric(df["Gate"], errors="coerce").to_numpy(dtype=float)
-        if not np.isfinite(gate).all() or np.any((gate < 0.0) | (gate >= 1.0)):
-            raise ValueError("two-part Gate must be finite and lie in [0, 1)")
-    return blobs, payloads, f0, roles.astype(str), positions
 
 
 def _two_part_cdf_endpoints(
