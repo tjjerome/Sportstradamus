@@ -14,6 +14,7 @@ from sportstradamus.training import (
     distribution_selection,
     fit_diagnostics,
     model_fit,
+    posthoc,
 )
 from sportstradamus.training.gate_probability import priced_brier_inputs
 from sportstradamus.training.group_conditional_cdf.pipeline_steps_shared import (
@@ -48,21 +49,47 @@ def _raw_params() -> pd.DataFrame:
     )
 
 
-def test_rung_c_validation_pit_randomizes_served_skewnormal_gate():
+def test_rung_c_validation_pit_randomizes_served_skewnormal_gate(monkeypatch):
     n = 7
-    fused = {
+    unused = (
+        "r_test",
+        "r_blend_val",
+        "alpha_blend",
+        "alpha_blend_val",
+        "beta_blend_val",
+        "phi_test",
+        "phi_blend_val",
+        "sn_sigma_blend_test",
+        "sn_alpha_blend_test",
+        "mix_blend_test",
+        "mix_blend_val",
+    )
+    fused = dict.fromkeys(unused) | {
         "weighted_mean_val": np.full(n, 12.0),
         "sn_sigma_blend_val": np.full(n, 6.0),
         "sn_alpha_blend_val": np.full(n, 1.5),
         "gate_blend_val": np.full(n, 0.2),
     }
-    y = np.array([0.0, 0.0, 5.0, 8.0, 12.0, 16.0, 25.0])
+    splits = {"y_validation": pd.DataFrame({"Result": [0.0, 0.0, 5.0, 8.0, 12.0, 16.0, 25.0]})}
+    fit_inputs = []
 
-    gated = dispersion._blended_val_pit(fused, y)
-    assert gated.shape == (25, n)
+    def record(pit):
+        fit_inputs.append(pit)
+        return None, float("nan")
 
+    monkeypatch.setattr(posthoc, "select_pit_recal", record)
+
+    def calibrate():
+        dispersion.step_calibrate_dispersion(
+            fused, splits, "SkewNormal", None, posthoc_slug="cdf_recal_isotonic"
+        )
+
+    calibrate()
     fused["gate_blend_val"] = None
-    ungated = dispersion._blended_val_pit(fused, y)
+    calibrate()
+
+    gated, ungated = fit_inputs
+    assert gated.shape == (25, n)
     assert ungated.shape == (n,)
 
 
@@ -128,6 +155,7 @@ def test_persist_converts_internal_book_over_to_scorecard_under(anchored, monkey
     served_mean = book_ev + 0.5
     plain_mean = book_ev + 0.25
     preblend_r = np.tile(PREBLEND_R, reps)
+    dates = [f"2026-01-{day:02d}" for day in range(1, 2 * reps + 1)]
     splits = {
         "X_test": pd.DataFrame({"MeanYr": np.tile([3.0, 8.0], reps)}, index=index),
         "y_test": pd.DataFrame({"Result": np.tile([1.0, 10.0], reps)}, index=index),
@@ -136,9 +164,9 @@ def test_persist_converts_internal_book_over_to_scorecard_under(anchored, monkey
             index=index,
         ),
         "players_test": None,
-        "dates_test": [f"2026-01-{day:02d}" for day in range(1, 2 * reps + 1)],
+        # Reversed, so only a write aligned by index lands each date and source on its own row.
+        "dates_test": pd.Series(dates, index=index).iloc[::-1],
         "quote_authenticity_test": pd.Series(authenticity, index=index),
-        # Reversed, so only a write aligned by index lands each source on its own row.
         "quote_source_test": pd.Series(sources, index=index).iloc[::-1],
     }
     model_over = np.tile([0.4, 0.7], reps)
@@ -209,6 +237,7 @@ def test_persist_converts_internal_book_over_to_scorecard_under(anchored, monkey
         assert "MeanAnchor" not in persisted
     assert persisted["QuoteAuthenticity"].tolist() == authenticity
     assert persisted["QuoteSource"].tolist() == sources
+    assert persisted["Date"].tolist() == dates
     brier_inputs = priced_brier_inputs(persisted)
     assert brier_inputs is not None
     _, recovered_book_over, _, _ = brier_inputs
@@ -271,14 +300,18 @@ def test_split_metadata_stays_aligned_when_prediction_sorts_test_rows(monkeypatc
         sn_param="direct",
     )
 
-    persisted = splits["X_test"].copy()
-    artifacts._persist_player_metadata(persisted, splits)
-    expected = matrix.loc[persisted.index, ["Player", "Date", "QuoteSource"]]
-    pd.testing.assert_series_equal(persisted["Player"], expected["Player"])
-    pd.testing.assert_series_equal(persisted["Date"], expected["Date"])
-    pd.testing.assert_series_equal(
-        splits["quote_source_test"].reindex(persisted.index), expected["QuoteSource"]
-    )
+    # The artifact writer lands each of these on the test rows by label
+    # (test_persist_converts_internal_book_over_to_scorecard_under), so by label they must match.
+    test_index = splits["X_test"].index
+    assert test_index.is_monotonic_increasing
+    for key, column in (
+        ("players_test", "Player"),
+        ("dates_test", "Date"),
+        ("quote_source_test", "QuoteSource"),
+    ):
+        pd.testing.assert_series_equal(
+            splits[key].reindex(test_index), matrix.loc[test_index, column]
+        )
 
 
 def test_validation_assignment_is_stable_when_held_out_rows_are_added():
@@ -466,11 +499,56 @@ def test_missing_served_count_shape_fails_loudly():
             )
 
 
+TIE_OVER = np.array([0.9, 0.8, 0.3, 0.2, 0.7, 0.4])
+TIE_LABEL = np.array([1.0, 1.0, 0.0, 1.0, 0.5, 0.5])
+
+
+def _evaluate_served(over: np.ndarray, label: np.ndarray) -> tuple[dict, dict, dict]:
+    """Skill, mode stats and diagnostics of one served over-probability per row.
+
+    The rows stand for the validation split and the test split at once, each settling as
+    ``label`` says.
+    """
+    index = pd.RangeIndex(len(over))
+    proba = np.column_stack([1 - over, over])
+    line = np.full(len(over), 2.0)
+    # A result on the line is the tie; one a point either side of it settles.
+    result = line + 2.0 * (label - 0.5)
+    season_mean = np.arange(len(over)) + 1.0
+    splits = {
+        "X_test": pd.DataFrame({"MeanYr": season_mean, "STDYr": 1.0}, index=index),
+        "y_test": pd.DataFrame({"Result": result}, index=index),
+        "B_test": pd.DataFrame({"Line": line}, index=index),
+        "B_validation": pd.DataFrame({"Odds": 0.5}, index=index),
+        "players_validation": pd.Series([f"player-{i}" for i in index], index=index),
+    }
+    served = {
+        "prob_params": pd.DataFrame({"scale": 1.0}, index=index),
+        "fused": {
+            "model_weight": 0.5,
+            "weighted_mean": 0.5 * season_mean + 2.0,
+            "gate_blend_test": None,
+        },
+        "y_proba_raw": proba,
+        "y_proba_no_filt": proba,
+        "y_proba_filt": proba,
+        "val_calibrated": over,
+        "y_class_val": label,
+    }
+    dist_info = {
+        "denom_col": "MeanYr",
+        "target_normalization": baselines.get_target_normalization("ratio_meanyr"),
+        "player_stats": None,
+    }
+    return fit_diagnostics.step_evaluate_served(
+        splits, served, dist_info, league="NBA", market="PTS", dist="SkewNormal", cv=1.0, step=1.0
+    )
+
+
 def test_metrics_count_a_tie_as_half_in_the_means_and_no_row_in_the_hit_or_miss_stats():
-    over = np.array([0.9, 0.8, 0.3, 0.2, 0.7, 0.4])
-    label = np.array([1.0, 1.0, 0.0, 1.0, 0.5, 0.5])
-    metrics = fit_diagnostics._compute_metrics(over, label)
-    settled = fit_diagnostics._compute_metrics(over[:4], label[:4])
+    over, label = TIE_OVER, TIE_LABEL
+    metrics = _evaluate_served(over, label)[0]["model_metrics"]
+    settled = _evaluate_served(over[:4], label[:4])[0]["model_metrics"]
 
     assert metrics["brier_score"] == pytest.approx(np.mean((over - label) ** 2))
     assert metrics["empirical_over_rate"] == pytest.approx(4 / 6)
@@ -481,10 +559,7 @@ def test_metrics_count_a_tie_as_half_in_the_means_and_no_row_in_the_hit_or_miss_
 
 
 def test_mode_stats_leave_tie_rows_out():
-    over = np.array([0.9, 0.8, 0.3, 0.2, 0.7, 0.4])
-    proba = np.column_stack([1 - over, over])
-    label = np.array([1.0, 1.0, 0.0, 1.0, 0.5, 0.5])
-    stats = fit_diagnostics._step_compute_mode_stats(proba, proba, proba, label)
-    settled = fit_diagnostics._step_compute_mode_stats(proba[:4], proba[:4], proba[:4], label[:4])
+    stats = _evaluate_served(TIE_OVER, TIE_LABEL)[1]
+    settled = _evaluate_served(TIE_OVER[:4], TIE_LABEL[:4])[1]
     for key, values in stats.items():
         np.testing.assert_array_equal(values, settled[key])
