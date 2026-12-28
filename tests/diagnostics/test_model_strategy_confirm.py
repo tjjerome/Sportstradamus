@@ -28,8 +28,8 @@ from sportstradamus.training.model_strategy import (
     distribution_class,
     get_strategy,
     registered_strategies,
-    sweep,
     sweep_cells,
+    sweep_ledger,
     sweep_priced,
     sweep_scoring,
 )
@@ -82,7 +82,7 @@ def _sandbox_writes(monkeypatch, tmp_path):
     the repo's own copies, even on a path a test left unstubbed.
     """
     monkeypatch.setattr(mcr, "STAT_META", tmp_path / "stat_meta.json")
-    monkeypatch.setattr(sweep, "NOMINEE_LEDGER_PATH", tmp_path / "confirm_nominee_gates.csv")
+    monkeypatch.setattr(sweep_ledger, "NOMINEE_LEDGER_PATH", tmp_path / "confirm_nominee_gates.csv")
     monkeypatch.setattr(mcr, "_CONFIRM_LOG_ROOT", tmp_path / "confirm")
 
 
@@ -659,7 +659,7 @@ def test_nominees_drop_ledger_decided_corners_at_selection():
                 "strategy_matrix_hash": "old-matrix",
             },
         ]
-    ).to_csv(sweep.NOMINEE_LEDGER_PATH, index=False)
+    ).to_csv(sweep_ledger.NOMINEE_LEDGER_PATH, index=False)
 
     nominated = _nominate(decided, stale, *fresh)
     board = [n for n in nominated if n["source"].startswith("board")]
@@ -1168,7 +1168,7 @@ def test_record_ledger_row_marks_dispersion_floor_as_diverged(monkeypatch, tmp_p
     caller and recorded as the ledger's ``diverged`` column.
     """
     ledger = tmp_path / "ledger.csv"
-    monkeypatch.setattr(sweep, "NOMINEE_LEDGER_PATH", ledger)
+    monkeypatch.setattr(sweep_ledger, "NOMINEE_LEDGER_PATH", ledger)
     candidate = {"strategy_slug": "SkewNormal", "source": "board slack +0.300"}
 
     flags = [
@@ -1382,7 +1382,7 @@ def test_blind_retry_runs_calibrated_and_both_rows_reach_the_ledger(monkeypatch,
     assert retry.model != first.model
     assert "hpo_selection" not in cand["edits"]  # the nominee itself is untouched
     assert meta == {"WNBA": {"AST": _sn_original()}}
-    ledger = pd.read_csv(sweep.NOMINEE_LEDGER_PATH)
+    ledger = pd.read_csv(sweep_ledger.NOMINEE_LEDGER_PATH)
     assert ledger["hpo_selection"].tolist() == ["loss", "calibrated"]
     assert ledger["eval_split"].tolist() == [EVAL_SPLIT_CROSSFIT] * 2
 
@@ -2111,7 +2111,7 @@ def test_walk_nominees_skips_a_corner_the_ledger_already_decided(monkeypatch):
                 "strategy_matrix_hash": "old-matrix",
             },
         ]
-    ).to_csv(sweep.NOMINEE_LEDGER_PATH, index=False)
+    ).to_csv(sweep_ledger.NOMINEE_LEDGER_PATH, index=False)
     meta = {"WNBA": {"AST": _sn_original()}}
     measured = _stub_blind(monkeypatch, {})
     attempt, attempted = _attempt_spy("REVERTED", ["g4"])
@@ -2587,7 +2587,7 @@ def test_supersede_restores_on_verdict_exception(monkeypatch):
 def test_nominee_ledger_stays_parseable_when_model_stats_widens(monkeypatch, tmp_path):
     """A later, wider gate row must not strand the ledger behind a narrower header."""
     ledger = tmp_path / "confirm_nominee_gates.csv"
-    monkeypatch.setattr(sweep, "NOMINEE_LEDGER_PATH", ledger)
+    monkeypatch.setattr(sweep_ledger, "NOMINEE_LEDGER_PATH", ledger)
     candidate = {"strategy_slug": "sn-centered", "source": "board"}
 
     mcr._record_ledger_row(
@@ -2621,7 +2621,7 @@ def test_ledger_tags_blind_rows_crossfit_and_the_canonical_refit_test(monkeypatc
 
     assert mcr.run_canonical("WNBA", "AST", {**cand, "params_from": run.model}) == ("", False)
 
-    ledger = pd.read_csv(sweep.NOMINEE_LEDGER_PATH)
+    ledger = pd.read_csv(sweep_ledger.NOMINEE_LEDGER_PATH)
     assert ledger["eval_split"].tolist() == [EVAL_SPLIT_CROSSFIT, EVAL_SPLIT_TEST]
     blind = ledger.iloc[0]
     assert blind["strategy_corner_fingerprint"] == cand["corner_fingerprint"]
@@ -2647,7 +2647,7 @@ def test_confirm_median_seconds_times_blind_runs_only():
             {"league": "WNBA", "market": "AST", "elapsed_s": 60.0, "eval_split": EVAL_SPLIT_TEST},
             {"league": "WNBA", "market": "AST", "elapsed_s": 50.0, "eval_split": None},
         ]
-    ).to_csv(sweep.NOMINEE_LEDGER_PATH, index=False)
+    ).to_csv(sweep_ledger.NOMINEE_LEDGER_PATH, index=False)
     assert mcr.confirm_median_seconds("WNBA", "AST") == 3600.0
     assert mcr.confirm_median_seconds() == 3600.0
 
@@ -2657,7 +2657,7 @@ def test_ledger_echoes_board_gates_for_board_nominees_only(monkeypatch, tmp_path
     board↔confirm comparisons read one row; seed/incumbent nominees leave them NaN.
     """
     ledger = tmp_path / "ledger.csv"
-    monkeypatch.setattr(sweep, "NOMINEE_LEDGER_PATH", ledger)
+    monkeypatch.setattr(sweep_ledger, "NOMINEE_LEDGER_PATH", ledger)
     row = _sn_row("centered_additive_mean10", "crps", "crps", False, 0.25)
     row.update(
         {

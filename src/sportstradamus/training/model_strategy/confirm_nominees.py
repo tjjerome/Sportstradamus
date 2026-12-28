@@ -10,9 +10,10 @@ import math
 
 import pandas as pd
 
-# _cell_context and NOMINEE_LEDGER_PATH are read off sweep at call time, not imported: other
-# confirm modules read them too, and one binding means one monkeypatch covers every caller.
-from sportstradamus.training.model_strategy import priced_select, sweep, sweep_cells
+# _cell_context and NOMINEE_LEDGER_PATH are read off their sweep modules at call time, not
+# imported: other confirm modules read them too, and one binding means one monkeypatch covers
+# every caller.
+from sportstradamus.training.model_strategy import priced_select, sweep_cells, sweep_ledger
 from sportstradamus.training.model_strategy.identity import (
     ArtifactIdentity,
     build_artifact_identity,
@@ -200,9 +201,9 @@ def decided_pairs() -> set[tuple[str, str]]:
 
     Blind and test-half rows alike: either run decided the corner on that matrix.
     """
-    if not sweep.NOMINEE_LEDGER_PATH.exists():
+    if not sweep_ledger.NOMINEE_LEDGER_PATH.exists():
         return set()
-    ledger = pd.read_csv(sweep.NOMINEE_LEDGER_PATH)
+    ledger = pd.read_csv(sweep_ledger.NOMINEE_LEDGER_PATH)
     return set(
         zip(
             ledger["strategy_corner_fingerprint"].astype(str),

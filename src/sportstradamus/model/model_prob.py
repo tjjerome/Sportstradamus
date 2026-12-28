@@ -136,7 +136,7 @@ _OWN_SCALE_MIN: float = 0.1
 # the predictive shape up to 10x too narrow (SkewNormal pins at the floor, count families at
 # the cap) — the 2026-08 WNBA overconfident-unders vector. Local constants, not an import: the
 # scorecard/sweep modules (click, tabulate, Optuna) stay out of the serving import path. The
-# tolerances absorb float wobble around the bounds, mirroring sweep._DIVERGED_DISPERSION_CAL.
+# tolerances absorb float wobble around the bounds, mirroring sweep_ledger._DIVERGED_DISPERSION_CAL.
 # Known gap: DPO's train-time cap is dynamic (min(10, ceiling/max(phi))), so a DPO fit pinned
 # below 9.95 escapes detection; the in-family phi re-clip in _dispersion_calibrate bounds it.
 _DIVERGED_DISPERSION_FLOOR: float = 0.1005

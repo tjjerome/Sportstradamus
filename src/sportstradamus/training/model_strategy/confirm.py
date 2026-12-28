@@ -66,14 +66,14 @@ from sportstradamus.helpers.io import market_file_slug, model_pickle_path, prune
 from sportstradamus.scripts.priced_score import STATISTICS, p2_rungs
 from sportstradamus.scripts.tail_pricing import price_dumps
 
-# _cell_context, _priced_baseline, _archive_read_only and NOMINEE_LEDGER_PATH are read off sweep at
-# call time, not imported: one binding means one monkeypatch covers every caller.
+# _cell_context, _priced_baseline, _archive_read_only and NOMINEE_LEDGER_PATH are read off their
+# sweep modules at call time, not imported: one binding means one monkeypatch covers every caller.
 from sportstradamus.training.model_strategy import (
     confirm_nominees,
     confirm_runs,
     priced_select,
-    sweep,
     sweep_cells,
+    sweep_ledger,
     sweep_priced,
     sweep_trials,
 )
@@ -198,7 +198,7 @@ def _log_pick(cand: dict, table: pd.DataFrame, w_refit: float, failed: list[str]
     One row per ``ship priced`` statistic, blank where the test half has none, appended beside the
     nominee ledger so the selection-to-confirmation slope and tau0 can be refit on the pairs.
     """
-    path = sweep.NOMINEE_LEDGER_PATH.with_name("priced_picks.csv")
+    path = sweep_ledger.NOMINEE_LEDGER_PATH.with_name("priced_picks.csv")
     read = table.reindex(index=pd.Index(STATISTICS, name="statistic"), columns=_PICK_LOG_COLUMNS)
     picks = read.reset_index().assign(
         logged_at=datetime.now(UTC).isoformat(timespec="seconds"),

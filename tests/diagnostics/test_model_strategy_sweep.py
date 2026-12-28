@@ -59,6 +59,7 @@ from sportstradamus.training.model_strategy import (
     sweep_board,
     sweep_cells,
     sweep_corners,
+    sweep_ledger,
     sweep_scoring,
     sweep_trials,
     tpe_search,
@@ -167,7 +168,7 @@ def _sandboxed_nominee_ledger(monkeypatch, tmp_path):
     ``search_cell`` now prices its board against the ledger, so without this every orchestration
     test would read whatever ``research/confirm_nominee_gates.csv`` the box happens to carry.
     """
-    monkeypatch.setattr(sweep, "NOMINEE_LEDGER_PATH", tmp_path / "confirm_nominee_gates.csv")
+    monkeypatch.setattr(sweep_ledger, "NOMINEE_LEDGER_PATH", tmp_path / "confirm_nominee_gates.csv")
 
 
 @pytest.fixture(autouse=True)
@@ -2422,14 +2423,14 @@ def test_ledger_gate_discounts_joins_board_drops_diverged_and_goes_inert_when_th
     board_rows.append(_board_csv_row('{"corner":90}'))
     ledger_rows.append(_ledger_row(strategy_controls_json='{"corner":91}', source="seed/incumbent"))
 
-    assert sweep._ledger_gate_discounts(str(out)) == ({}, {})  # no ledger file yet
+    assert sweep_ledger._ledger_gate_discounts(str(out)) == ({}, {})  # no ledger file yet
 
-    pd.DataFrame(ledger_rows).to_csv(sweep.NOMINEE_LEDGER_PATH, index=False)
-    assert sweep._ledger_gate_discounts(None) == ({}, {})  # no board CSV to pair against
+    pd.DataFrame(ledger_rows).to_csv(sweep_ledger.NOMINEE_LEDGER_PATH, index=False)
+    assert sweep_ledger._ledger_gate_discounts(None) == ({}, {})  # no board CSV to pair against
     pd.DataFrame(board_rows).to_csv(out, index=False)
 
-    rank, veto = sweep._ledger_gate_discounts(str(out))
-    assert set(rank) == set(veto) == set(sweep._DISCOUNTED_GATES)
+    rank, veto = sweep_ledger._ledger_gate_discounts(str(out))
+    assert set(rank) == set(veto) == set(sweep_ledger._DISCOUNTED_GATES)
     # Rank discounts price the corner at the pessimistic q75 of the measured shifts; the veto
     # keeps the central q50, so a cell loses its nominations only when even the median
     # blind-minus-board gap sinks every corner.
@@ -2444,8 +2445,8 @@ def test_ledger_gate_discounts_joins_board_drops_diverged_and_goes_inert_when_th
 
     # 7 clean pairs + the diverged one: dropping the diverged row is what makes the ledger thin.
     thin = [*ledger_rows[:7], ledger_rows[9]]
-    pd.DataFrame(thin).to_csv(sweep.NOMINEE_LEDGER_PATH, index=False)
-    assert sweep._ledger_gate_discounts(str(out)) == ({}, {})
+    pd.DataFrame(thin).to_csv(sweep_ledger.NOMINEE_LEDGER_PATH, index=False)
+    assert sweep_ledger._ledger_gate_discounts(str(out)) == ({}, {})
 
     # Nine pairs but only two distinct cells: row volume alone is not evidence — a per-cell
     # quirk (one campaign's blind runs) must not become every cell's discount.
@@ -2453,13 +2454,13 @@ def test_ledger_gate_discounts_joins_board_drops_diverged_and_goes_inert_when_th
         {**row, "league": cells[i % 2][0], "market": cells[i % 2][1]}
         for i, row in enumerate(ledger_rows[:9])
     ]
-    pd.DataFrame(two_cell_rows).to_csv(sweep.NOMINEE_LEDGER_PATH, index=False)
+    pd.DataFrame(two_cell_rows).to_csv(sweep_ledger.NOMINEE_LEDGER_PATH, index=False)
     two_cell_board = [
         {**row, "league": cells[i % 2][0], "market": cells[i % 2][1]}
         for i, row in enumerate(board_rows[:9])
     ]
     pd.DataFrame(two_cell_board).to_csv(out, index=False)
-    assert sweep._ledger_gate_discounts(str(out)) == ({}, {})
+    assert sweep_ledger._ledger_gate_discounts(str(out)) == ({}, {})
 
 
 def test_ledger_gate_discounts_are_flat_quantile_scalars_via_echo_columns():
@@ -2471,7 +2472,7 @@ def test_ledger_gate_discounts_are_flat_quantile_scalars_via_echo_columns():
     worse out-of-cell than a flat median, its 1/sqrt(n) regressor was dead (n is constant
     within every cell), and its single-row family effects carried hat values of 1.0.
     """
-    echo = {f"board_{gate}": 0.0 for gate in sweep._DISCOUNTED_GATES}
+    echo = {f"board_{gate}": 0.0 for gate in sweep_ledger._DISCOUNTED_GATES}
     cells = [("MLB", "hits"), ("MLB", "runs"), ("NBA", "PTS"), ("NBA", "AST")]
     # Eight pairs across four cells; g4 shifts 0.01..0.08 pin q50 = 0.045 and q75 = 0.0625.
     rows = [
@@ -2485,11 +2486,11 @@ def test_ledger_gate_discounts_are_flat_quantile_scalars_via_echo_columns():
         )
         for i, (n, (league, market)) in enumerate((300 + 100 * k, cells[k % 4]) for k in range(8))
     ]
-    pd.DataFrame(rows).to_csv(sweep.NOMINEE_LEDGER_PATH, index=False)
+    pd.DataFrame(rows).to_csv(sweep_ledger.NOMINEE_LEDGER_PATH, index=False)
 
-    rank, veto = sweep._ledger_gate_discounts(None)
+    rank, veto = sweep_ledger._ledger_gate_discounts(None)
 
-    assert set(rank) == set(veto) == set(sweep._DISCOUNTED_GATES)
+    assert set(rank) == set(veto) == set(sweep_ledger._DISCOUNTED_GATES)
     assert all(isinstance(value, float) for value in {**rank, **veto}.values())
     assert rank["g4_pit_ks"] == pytest.approx(0.0625)
     assert veto["g4_pit_ks"] == pytest.approx(0.045)
@@ -2503,7 +2504,7 @@ def test_ledger_readers_price_blind_rows_only(capsys):
     was one: only a blind row scores the half the board scores, so a pair measures the HPO shift
     and never a change of half.
     """
-    echo = {f"board_{gate}": 0.0 for gate in sweep._DISCOUNTED_GATES}
+    echo = {f"board_{gate}": 0.0 for gate in sweep_ledger._DISCOUNTED_GATES}
     cells = [("MLB", "hits"), ("MLB", "runs"), ("NBA", "PTS"), ("NBA", "AST")]
     blind = [
         _ledger_row(league=league, market=market, g4_pit_ks=0.01 * (i + 1), **echo)
@@ -2513,15 +2514,15 @@ def test_ledger_readers_price_blind_rows_only(capsys):
         {**row, "eval_split": sweep_scoring.EVAL_SPLIT_TEST, "g4_pit_ks": 1.0} for row in blind
     ]
 
-    pd.DataFrame(blind + test_half).to_csv(sweep.NOMINEE_LEDGER_PATH, index=False)
-    assert sweep._ledger_gate_discounts(None)[1]["g4_pit_ks"] == pytest.approx(0.045)
-    sweep._print_ledger_expectations()
+    pd.DataFrame(blind + test_half).to_csv(sweep_ledger.NOMINEE_LEDGER_PATH, index=False)
+    assert sweep_ledger._ledger_gate_discounts(None)[1]["g4_pit_ks"] == pytest.approx(0.045)
+    sweep_ledger._print_ledger_expectations()
     assert "(8 ledger nominees)" in capsys.readouterr().out
 
     for unpriced in (pd.DataFrame(test_half), pd.DataFrame(blind).drop(columns="eval_split")):
-        unpriced.to_csv(sweep.NOMINEE_LEDGER_PATH, index=False)
-        assert sweep._ledger_gate_discounts(None) == ({}, {})
-        sweep._print_ledger_expectations()
+        unpriced.to_csv(sweep_ledger.NOMINEE_LEDGER_PATH, index=False)
+        assert sweep_ledger._ledger_gate_discounts(None) == ({}, {})
+        sweep_ledger._print_ledger_expectations()
         assert "P(ship)" not in capsys.readouterr().out
 
 
@@ -2605,12 +2606,12 @@ def test_confirm_risk_flags_continuous_on_integer_target_and_g4_inside_inflation
         "WNBA", "AST"
     )  # integer target via the fixed matrix contract
     sn = {"family": "SkewNormal", **_gate_scalars(0.01, 0.05)}
-    assert sweep._confirm_risk(sn, context, {}) == "high"
+    assert sweep_ledger._confirm_risk(sn, context, {}) == "high"
 
     count_safe = {"family": "NegBin", **_gate_scalars(0.03, 0.05)}
-    assert sweep._confirm_risk(count_safe, context, {"g4_pit_ks": 0.01}) == ""
+    assert sweep_ledger._confirm_risk(count_safe, context, {"g4_pit_ks": 0.01}) == ""
     count_tight = {"family": "NegBin", **_gate_scalars(0.045, 0.05)}
-    assert sweep._confirm_risk(count_tight, context, {"g4_pit_ks": 0.0115}) == "high"
+    assert sweep_ledger._confirm_risk(count_tight, context, {"g4_pit_ks": 0.0115}) == "high"
 
     # On a non-integer target the continuous family alone is not a risk shape.
     monkeypatch.setattr(
@@ -2618,7 +2619,7 @@ def test_confirm_risk_flags_continuous_on_integer_target_and_g4_inside_inflation
         "_training_matrix_contract",
         lambda lg, mkt: (frozenset(), _MATRIX_SHA, False, 41.2),
     )
-    assert sweep._confirm_risk(sn, sweep_cells._cell_context("WNBA", "AST"), {}) == ""
+    assert sweep_ledger._confirm_risk(sn, sweep_cells._cell_context("WNBA", "AST"), {}) == ""
 
 
 def _priced_against(monkeypatch, incumbent_slack, *challenger_slacks):
@@ -2804,7 +2805,7 @@ def test_rollup_prints_calibrated_expectations_and_skips_thin_ledger(capsys):
         + [_ledger_row(source="board slack +0.200", ship=False)]
         + [_ledger_row(source="seed/incumbent", ship=True)]  # no board slack → not usable
     )
-    pd.DataFrame(rows).to_csv(sweep.NOMINEE_LEDGER_PATH, index=False)
+    pd.DataFrame(rows).to_csv(sweep_ledger.NOMINEE_LEDGER_PATH, index=False)
     sweep._print_board_rollup(board)
     out = capsys.readouterr().out
     assert "P(ship)" in out and "(9 ledger nominees)" in out
@@ -2817,11 +2818,11 @@ def test_rollup_prints_calibrated_expectations_and_skips_thin_ledger(capsys):
     echoed = pd.DataFrame(rows).assign(
         source="rewritten label", board_slack=[0.03] * 4 + [0.10] * 4 + [0.20, None]
     )
-    echoed.to_csv(sweep.NOMINEE_LEDGER_PATH, index=False)
+    echoed.to_csv(sweep_ledger.NOMINEE_LEDGER_PATH, index=False)
     sweep._print_board_rollup(board)
     assert "(9 ledger nominees)" in capsys.readouterr().out
 
-    pd.DataFrame(rows[:7]).to_csv(sweep.NOMINEE_LEDGER_PATH, index=False)
+    pd.DataFrame(rows[:7]).to_csv(sweep_ledger.NOMINEE_LEDGER_PATH, index=False)
     sweep._print_board_rollup(board)
     assert "P(ship)" not in capsys.readouterr().out
 

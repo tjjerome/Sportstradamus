@@ -31,9 +31,10 @@ from sportstradamus.training.lineage import (
     file_sha,
 )
 
-# _cell_context and NOMINEE_LEDGER_PATH are read off sweep at call time, not imported: other
-# confirm modules read them too, and one binding means one monkeypatch covers every caller.
-from sportstradamus.training.model_strategy import sweep, sweep_cells
+# _cell_context and NOMINEE_LEDGER_PATH are read off their sweep modules at call time, not
+# imported: other confirm modules read them too, and one binding means one monkeypatch covers
+# every caller.
+from sportstradamus.training.model_strategy import sweep_cells, sweep_ledger
 from sportstradamus.training.model_strategy.identity import (
     ArtifactIdentity,
     corner_fingerprint,
@@ -47,8 +48,11 @@ from sportstradamus.training.model_strategy.registry import (
     strategy_cli_args,
     strategy_full_hpo_cli_args,
 )
-from sportstradamus.training.model_strategy.sweep import _DIVERGED_DISPERSION_CAL, _crossfit_ledger
 from sportstradamus.training.model_strategy.sweep_cells import _training_matrix_path
+from sportstradamus.training.model_strategy.sweep_ledger import (
+    _DIVERGED_DISPERSION_CAL,
+    _crossfit_ledger,
+)
 from sportstradamus.training.model_strategy.sweep_scoring import (
     _GATES,
     EVAL_SPLIT_CROSSFIT,
@@ -251,12 +255,14 @@ def _record_ledger_row(candidate: dict, gates: dict, eval_split: str) -> bool:
             }
         ]
     )
-    if sweep.NOMINEE_LEDGER_PATH.exists():
+    if sweep_ledger.NOMINEE_LEDGER_PATH.exists():
         # Rewrite rather than append: model_stats widens as gates are added, and appending a
         # wider row under a header written by a narrower one yields a CSV no reader can parse.
-        ledger = pd.concat([pd.read_csv(sweep.NOMINEE_LEDGER_PATH), ledger], ignore_index=True)
-    sweep.NOMINEE_LEDGER_PATH.parent.mkdir(parents=True, exist_ok=True)
-    ledger.to_csv(sweep.NOMINEE_LEDGER_PATH, index=False)
+        ledger = pd.concat(
+            [pd.read_csv(sweep_ledger.NOMINEE_LEDGER_PATH), ledger], ignore_index=True
+        )
+    sweep_ledger.NOMINEE_LEDGER_PATH.parent.mkdir(parents=True, exist_ok=True)
+    ledger.to_csv(sweep_ledger.NOMINEE_LEDGER_PATH, index=False)
     return diverged
 
 
@@ -366,9 +372,9 @@ def confirm_median_seconds(league: str | None = None, market: str | None = None)
     errored never reaches the ledger, so the estimate is blind to the slowest failures — hence it is
     always shown as approximate. Median guards the estimate against that skew.
     """
-    if not sweep.NOMINEE_LEDGER_PATH.exists():
+    if not sweep_ledger.NOMINEE_LEDGER_PATH.exists():
         return None
-    ledger = _crossfit_ledger(pd.read_csv(sweep.NOMINEE_LEDGER_PATH))
+    ledger = _crossfit_ledger(pd.read_csv(sweep_ledger.NOMINEE_LEDGER_PATH))
     if "elapsed_s" not in ledger.columns:
         return None
     ledger = ledger.assign(elapsed_s=pd.to_numeric(ledger["elapsed_s"], errors="coerce")).dropna(
