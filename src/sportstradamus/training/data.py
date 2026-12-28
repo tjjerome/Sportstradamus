@@ -1,7 +1,5 @@
 """Training data preparation: matrix trimming."""
 
-import warnings
-
 import numpy as np
 import pandas as pd
 
@@ -138,7 +136,6 @@ def trim_matrix(
     so re-trimming a cached matrix with nothing new returns it unchanged; the balancing still
     sees every row.
     """
-    warnings.simplefilter("ignore", UserWarning)
     M = M.assign(**{_NEW_ROW_COLUMN: True if new_rows is None else new_rows})
     if seed is None:
         rng = np.random

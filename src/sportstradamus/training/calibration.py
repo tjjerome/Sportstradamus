@@ -1,7 +1,5 @@
 """Model calibration: book weight and book-shape fitting, and the model-blend weight."""
 
-import warnings
-
 import numpy as np
 from scipy.optimize import minimize
 from scipy.stats import gamma, nbinom, norm, poisson, skew, skewnorm
@@ -185,7 +183,6 @@ def _make_book_objective(market, dist, cv):
 
 def fit_book_weights(league: str, market: str, stat_data, archive, book_weights: dict) -> dict:
     """Fit optimal weights for multiple sportsbooks using historical accuracy."""
-    warnings.simplefilter("ignore", UserWarning)
     from sportstradamus.training.config import load_distribution_config
 
     logger.info("Fitting Book Weights - %s, %s", league, market)
