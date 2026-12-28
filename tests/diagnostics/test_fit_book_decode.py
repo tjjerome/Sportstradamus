@@ -17,7 +17,6 @@ from click.testing import CliRunner
 from sportstradamus.helpers.book_levelling import decode_under
 from sportstradamus.scripts.fit_book_decode import (
     LOG_CV_BOUNDS,
-    _candidate_order,
     _evaluate,
     _halves,
     _inherit,
@@ -48,11 +47,6 @@ def test_the_fit_half_is_the_first_half_of_the_matched_dates(dates, fit_dates):
 
 def test_a_half_under_the_floor_leaves_the_block_untestable():
     assert _halves(_dated(["2025-11-01", "2025-11-02"], [40, 29])) is None
-
-
-def test_the_code_history_family_tries_second_and_once():
-    assert _candidate_order("NegBin") == ["stored", "NegBin", "SkewNormal", "Poisson", "Gamma"]
-    assert _candidate_order(None) == ["stored", "SkewNormal", "NegBin", "Poisson", "Gamma"]
 
 
 def test_the_code_history_family_is_the_last_config_on_or_before_the_date():
@@ -122,6 +116,23 @@ def test_an_off_level_block_is_accepted_at_its_code_history_family():
     assert (record["verdict"], record["family"]) == ("accept", "NegBin")
     assert record["cv"] == pytest.approx(_BLOCK_CV, abs=1e-3)
     assert record["candidates"]["NegBin"]["interior"] is True
+
+
+def test_the_code_history_family_tries_second_and_once():
+    rows, references = _block(stored_shift=0.2)
+    # Native prices no family decodes, so the block runs its whole candidate order and demotes.
+    references["01:00"][:] = np.random.default_rng(7).uniform(0.05, 0.45, len(rows))
+    coded = _test_block(rows.assign(under_prob=0.9), references, "NegBin")
+    unconfigured = _test_block(rows.assign(under_prob=0.9), references, None)
+    assert (coded["verdict"], unconfigured["verdict"]) == ("demote", "demote")
+    assert list(coded["candidates"]) == ["stored", "NegBin", "SkewNormal", "Poisson", "Gamma"]
+    assert list(unconfigured["candidates"]) == [
+        "stored",
+        "SkewNormal",
+        "NegBin",
+        "Poisson",
+        "Gamma",
+    ]
 
 
 def test_a_fit_at_its_bound_does_not_pass():
