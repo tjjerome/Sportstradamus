@@ -10,6 +10,7 @@ half-total, not the raw game total).
 from __future__ import annotations
 
 import io
+import warnings
 
 import pandas as pd
 
@@ -115,6 +116,22 @@ def test_build_game_context_two_team_game():
     # 1 game (< 4) ⇒ baseline = 2 × 111.667 ≈ 223.33; ratio ≈ 1.066 ⇒ shootout band,
     # but the 0.24 win-prob margin is lopsided ⇒ blowout wins.
     assert row["shape"] == "blowout"
+
+
+def test_build_game_context_reads_a_team_with_no_total_without_a_warning():
+    """A team no book posted a total for has no median to take: the game has no total."""
+    offers = pd.DataFrame(
+        [
+            {"League": "NHL", "Game": "BOS/NYR", "Date": "2026-12-28", "Team": team, "O/U": total}
+            for team, total in (("BOS", 3.5), ("BOS", 3.5), ("NYR", None), ("NYR", None))
+        ]
+    ).assign(Moneyline=0.5, Player="P", Market="SOG")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ctx = build_game_context(offers, {"NHL": 3.1})
+    (row,) = ctx.to_dict("records")
+    assert pd.isna(row["game_total"]) and pd.isna(row["spread"])
+    assert row["n_offers"] == 4
 
 
 def test_build_game_context_duplicate_index_favorite_is_scalar():

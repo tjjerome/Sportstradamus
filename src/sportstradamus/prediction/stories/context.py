@@ -122,10 +122,7 @@ def _game_row(key: tuple, grp: pd.DataFrame) -> dict:
     # it so the favorite lookup (grp.loc[mls.idxmax()]) returns a scalar, not a Series.
     grp = grp.reset_index(drop=True)
     team_totals = (
-        grp.groupby("Team")["O/U"]
-        .apply(lambda s: pd.to_numeric(s, errors="coerce").median())
-        .dropna()
-        .to_dict()
+        pd.to_numeric(grp["O/U"], errors="coerce").groupby(grp["Team"]).median().dropna().to_dict()
     )
     if len(team_totals) >= 2:
         vals = list(team_totals.values())
