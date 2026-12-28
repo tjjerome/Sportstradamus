@@ -17,12 +17,7 @@ from sportstradamus.prediction.stories.bank import why_bank
 from sportstradamus.prediction.stories.compose import thesis_variants
 from sportstradamus.prediction.stories.legs import enrich_legs, offer_index
 from sportstradamus.prediction.stories.lineup import attach_lineup_columns
-from sportstradamus.prediction.stories.why import (
-    _anchor_clauses,
-    _form_clause,
-    _matchup_clause,
-    story_dek,
-)
+from sportstradamus.prediction.stories.why import story_dek
 from sportstradamus.stats.base import Stats
 
 _DATE = "2026-06-13"
@@ -397,32 +392,45 @@ def test_degenerate_inputs_degrade_gracefully():
     assert _theses_by_family(parlays, offers_no_game)[("L/M", 1.0)]
 
 
+def _case_and_dek(facts: dict) -> tuple[str, str]:
+    """One offer's case, and the dek of a story whose only leg is that offer."""
+    offers = pd.DataFrame([facts])
+    leg = {key: facts[key] for key in ("Player", "Bet", "Line", "Market")}
+    sctx = SimpleNamespace(
+        league=facts["League"], date=_DATE, bet_df={0: leg}, g=SimpleNamespace(p_fit=[0.5])
+    )
+    dek = story_dek([0], sctx, offer_index(offers), {}, "")
+    return attach_offer_why(offers)["Why"].iloc[0], dek
+
+
+def _sentences(variants: list[str], **said: str) -> set[str]:
+    """Each variant as a case says it alone: capitalized, with its full stop."""
+    texts = (variant.format(**said) for variant in variants)
+    return {text[0].upper() + text[1:] + "." for text in texts}
+
+
 def test_why_and_dek_clauses_are_bet_factual():
     """The per-offer matchup says what the defense does with the stat, true on either side
     of the bet; form running above the line cuts against an Under. The dek carries only the
     clauses that back the bet."""
     bank = why_bank()
-    offer = {"League": "NBA", "Stat": "PTS", "Opponent": "BOS", "Bet": "Under"}
+    offer = {"League": "NBA", "Player": "Joel Embiid", "Market": "PTS", "Stat": "PTS"}
+    offer |= {"Opponent": "BOS", "Bet": "Under", "Line": 30.5}
     said = {"opp": "Celtics", "noun": "points"}
     for dvpoa, branch, in_dek in ((-0.10, "takes", True), (0.10, "gives", False)):
-        facts = {**offer, "DVPOA": dvpoa}
-        why = {v.format(**said) for v in bank["why"]["matchup"][branch]}
-        assert _matchup_clause(pd.Series(facts)).text in why
-        dek = [clause.text for clause in _anchor_clauses("Joel Embiid", facts, _DATE)]
+        why, dek = _case_and_dek({**offer, "DVPOA": dvpoa})
+        assert why in _sentences(bank["why"]["matchup"][branch], **said)
         expected = {v.format(p="Joel Embiid", **said) for v in bank["dek"]["matchup"][branch]}
-        assert (len(dek) == 1 and dek[0] in expected) if in_dek else dek == []
+        assert dek in expected if in_dek else dek == ""
     # A market the board's map lacks has no league key to name the stat by.
-    assert _matchup_clause(pd.Series({**offer, "DVPOA": 0.10, "Stat": None})) is None
+    assert attach_offer_why(pd.DataFrame([{**offer, "DVPOA": 0.10, "Stat": None}]))["Why"][0] == ""
     for avg5, branch, in_dek in ((2.0, "above_against", False), (-2.0, "below_for", True)):
-        facts = {**offer, "Avg 5": avg5, "Line": 30.5}
-        why = {v.format(pronoun="his") for v in bank["why"]["form"][branch]}
-        assert _form_clause(pd.Series(facts)).text in why
-        dek = [clause.text for clause in _anchor_clauses("Joel Embiid", facts, _DATE)]
+        why, dek = _case_and_dek({**offer, "Avg 5": avg5})
+        assert why in _sentences(bank["why"]["form"][branch], pronoun="his")
         if in_dek:
-            expected = {v.format(p="Joel Embiid", **said) for v in bank["dek"]["form"][branch]}
-            assert len(dek) == 1 and dek[0] in expected
+            assert dek in {v.format(p="Joel Embiid", **said) for v in bank["dek"]["form"][branch]}
         else:
-            assert dek == []
+            assert dek == ""
 
 
 # Two Luis Garcias, a batter and a pitcher — the registry is id-keyed, so a

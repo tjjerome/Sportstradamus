@@ -14,12 +14,7 @@ import json
 import pandas as pd
 import pytest
 
-from sportstradamus.prediction.stories.lead import (
-    _pick_sides,
-    assign_leads,
-    attach_prominence,
-    story_lead,
-)
+from sportstradamus.prediction.stories.lead import assign_leads, attach_prominence, story_lead
 
 DAY, NEXT_DAY = "2026-10-03", "2026-10-04"
 # Reflects a story's Builder value into its Moon's and its claims, keeping all positive.
@@ -360,14 +355,17 @@ def test_replay_of_a_production_slate_leads_over_in_14_of_29_games(fixtures_dir)
     ).assign(League="")
     games = zip(moon["League"], moon["Date"], moon["Game"], strict=True)
     tips = dict(zip(games, moon["commence"], strict=True))
-    over = (pd.Series(_pick_sides(moon, tips)) == "Over").groupby(level=1)
-    # Over leads of games per date, 14 of 29 in all.
-    assert over.agg(["sum", "size"]).to_numpy().tolist() == [[6, 12], [1, 2], [7, 14], [0, 1]]
     # A story's rows share their side columns, so the moon rows stand in for the
     # Builder rows the flag reads. Every menu here has a led story, so no flag
     # reads the value, and the run's claim stands in for the later ``ev``.
     stories = assign_leads(moon.assign(objective="builder", ev=moon["model_ev"]), tips)
-    assert stories[stories["lead"]].groupby(["platform", "lead_side"]).size().to_dict() == {
+    led = stories[stories["lead"]]
+    # A game led Over shows as an Over-led headline on a platform. One led Under could too,
+    # on a platform holding Over-led stories alone, but this slate has no such game.
+    over = led["lead_side"].eq("Over").groupby([led["Date"], led["Game"]]).any().groupby(level=0)
+    # Over leads of games per date, 14 of 29 in all.
+    assert over.agg(["sum", "size"]).to_numpy().tolist() == [[6, 12], [1, 2], [7, 14], [0, 1]]
+    assert led.groupby(["platform", "lead_side"]).size().to_dict() == {
         ("Sleeper", "Over"): 11,
         ("Sleeper", "Under"): 15,
         ("Underdog", "Over"): 11,
