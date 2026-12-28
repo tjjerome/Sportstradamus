@@ -87,7 +87,9 @@ Do them in this order; each wave ends with the proof in section 5 before the nex
   or import the name, never by a repo-wide regex. **After**: run `scripts/changed_strings.py
   <base>` and read every line (a rename tool once rewrote a parquet file name inside an
   f-string; the tests did not notice); grep the old name across docs, `*.toml`, `*.sh`, `*.json`;
-  rerun the pickle scan and load every model pickle on the new code.
+  rerun the pickle scan and load every
+  model pickle on the new code; run `scripts/rename_proof.py <old> <new>`, whose empty shape list
+  proves the commit changed names and nothing else, so a pure rename needs no parity recording.
 - **A name-only edit to a research-gated file** needs the one-line waiver the gate asks for
   (`.claude/.state/research_waiver`); write it, commit, remove it, and say so in the ledger.
 - **One finding family per commit**, subject in plain words saying what is true now.

@@ -9,7 +9,8 @@ the code it has to reach changes between deep cleans.
 
 Before the first commit of any change that moves or rewrites code in `training/`, `stats/`,
 `model/`, `prediction/`, `blend/`, `simulation/` or `strategies/` without meaning to change what it
-computes. Not for comment, docstring or dead-code commits.
+computes. Not for comment, docstring or dead-code commits, and not
+for a pure rename: `scripts/rename_proof.py` proves that from the syntax trees in seconds.
 
 ## The shape
 
