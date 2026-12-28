@@ -239,7 +239,7 @@ def _build_cache_key(league: str, stat_data) -> dict:
     return {
         "gamelog_max_date": gamelog_max_date,
         "gamelog_row_count": len(gamelog),
-        "tracked_stats_hash": hashlib.sha1(tracked_blob).hexdigest(),
+        "tracked_stats_hash": hashlib.sha1(tracked_blob, usedforsecurity=False).hexdigest(),
         "constants": {
             "lookback_days": LOOKBACK_DAYS,
             "rolling_window_games": ROLLING_WINDOW_GAMES,

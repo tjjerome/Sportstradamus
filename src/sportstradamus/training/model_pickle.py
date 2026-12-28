@@ -38,7 +38,7 @@ def _model_version(
     if structural_strategy != BASE_STRUCTURAL_STRATEGY:
         identity_fields.append(("structural_strategy", structural_strategy))
     identity = repr(sorted(identity_fields))
-    sha8 = hashlib.sha1(identity.encode()).hexdigest()[:8]
+    sha8 = hashlib.sha1(identity.encode(), usedforsecurity=False).hexdigest()[:8]
     return f"{trained_at[:10].replace('-', '')}.{norm or 'none'}.{sha8}"
 
 
