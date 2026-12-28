@@ -27,8 +27,9 @@ from sportstradamus import data
 from sportstradamus.helpers.distributions import get_odds
 from sportstradamus.skew_normal_centered import CenteredSkewNormal
 from sportstradamus.stats import StatsWNBA
+from sportstradamus.training.hyperparams import DETERMINISTIC_FIXED_PARAMS
 from sportstradamus.training.lss_fit import fit_lss_model, predict_lss_params
-from sportstradamus.training.pipeline import DETERMINISTIC_FIXED_PARAMS, DETERMINISTIC_SEED
+from sportstradamus.training.pipeline import DETERMINISTIC_SEED
 
 _GATE_N_ROWS = 4000
 

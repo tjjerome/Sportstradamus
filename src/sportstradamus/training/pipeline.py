@@ -74,7 +74,10 @@ from sportstradamus.training.fit_diagnostics import (
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part import (
     pin_two_part_grouping,
 )
-from sportstradamus.training.hyperparams import _BoundedResponseFn, run_hyper_opt
+from sportstradamus.training.hyperparams import (
+    _BoundedResponseFn,
+    _step_select_hyperparams,
+)
 from sportstradamus.training.labels import over_label
 from sportstradamus.training.lineage import (
     MATRIX_TRIM_SEED,
@@ -134,34 +137,6 @@ DETERMINISTIC_SEED = 1234
 # Half of the uint64 identity-hash space goes to structural calibration. Unlike
 # a positional RNG split, shared Player/Date rows keep their role as matrices grow.
 _VALIDATION_HASH_THRESHOLD: int = 1 << 63
-
-
-# P0.5 deterministic-mode hyperparameters. Replaces the Optuna search when
-# --deterministic is set. Deliberately small/fast: the goal is bit-identical
-# re-runs for the eval harness, NOT model quality. opt_rounds is read as
-# num_boost_round by model.train(...).
-# The dev box's physical cores. Torch, which computes LightGBMLSS's gradients, gets the same
-# cap: at its default of every logical core it fights LightGBM's threads, and a CV trial ran
-# 13 % slower (2026-12-25 bench, identical losses).
-LGB_THREADS = 8
-
-DETERMINISTIC_FIXED_PARAMS = {
-    "opt_rounds": 30,
-    "num_leaves": 31,
-    "learning_rate": 0.1,
-    "min_child_samples": 50,
-    "min_child_weight": 1e-3,
-    "lambda_l1": 0.0,
-    "lambda_l2": 0.0,
-    "path_smooth": 0.0,
-    "feature_fraction": 1.0,
-    "bagging_fraction": 1.0,
-    "bagging_freq": 0,
-    "max_depth": -1,
-    "max_bin": 127,
-    "num_threads": LGB_THREADS,  # --deterministic overrides to 1; multi-thread histogram reductions are not bit-reproducible
-    "feature_pre_filter": False,
-}
 
 
 def predict_cv_oof_params(
@@ -1097,122 +1072,6 @@ def _calibration_penalty(
         start_values_val = carrier_val.start_values
         return served_pit_ks
     return count_pit_ks
-
-
-def _step_select_hyperparams(
-    X_train,
-    dist: str,
-    model,
-    opt_params_in: dict | None,
-    dtrain,
-    *,
-    use_hurdle: bool,
-    deterministic: bool,
-    calibration_penalty=None,
-    penalty_threshold=None,
-    pinned: dict | None = None,
-) -> tuple[dict | list[dict], list[int]]:
-    """Pick Optuna-tuned params, warm-start, the deterministic fixed set, or a pinned pickle's.
-
-    When ``calibration_penalty`` is given (Lever 1, calibrated HP selection) the Optuna
-    sampler is feasibility-constrained on the out-of-fold PIT-KS and the paths return every
-    completed trial (a list) for the caller's :func:`_pick_calibrated_candidate` final pick;
-    every other case returns the single best param dict as before.
-
-    Args:
-        X_train: Training feature matrix (used to size ``min_child_weight`` upper).
-        dist: Distribution name (controls monotone constraint on ``MeanYr``).
-        model: Built LightGBMLSS for the LSS path; ``None`` for hurdle.
-        use_hurdle: True when the hurdle path will fit the model later.
-        deterministic: If True, use ``DETERMINISTIC_FIXED_PARAMS`` verbatim.
-        calibration_penalty: Per-trial PIT-KS evaluator returned by
-            :func:`_calibration_penalty`; ``None`` for the plain-CRPS path.
-        penalty_threshold: Gate-4 PIT-KS threshold paired with
-            ``calibration_penalty``; ``None`` when penalty is None.
-        opt_params_in: Warm-start params from the existing pickle, if any.
-        dtrain: ``lgb.Dataset`` for the LSS Optuna path.
-        pinned: A model pickle (``meditate --params-from``) whose params return with no search.
-
-    Returns:
-        ``(opt_params, monotone)`` — hyperparam dict (or list of dicts when
-        ``calibration_penalty`` is given) and the monotone constraint vector.
-    """
-    col_list = list(X_train.columns)
-    monotone = [0] * len(col_list)
-    if dist in ("Gamma", "ZAGamma", "SkewNormal", "Mixture") and "MeanYr" in col_list:
-        monotone[col_list.index("MeanYr")] = 1
-    if pinned is not None:
-        # The pickle's vector is sized to its own columns; LightGBM aborts on a length mismatch.
-        return {**pinned["params"], "monotone_constraints": monotone}, monotone
-
-    hp_search_space = {
-        "feature_pre_filter": ["none", [False]],
-        "num_threads": ["none", [LGB_THREADS]],
-        "max_depth": ["none", [-1]],
-        "max_bin": ["none", [127]],
-        "hist_pool_size": ["none", [9 * 1024]],
-        "monotone_constraints": ["none", [monotone]],
-        "path_smooth": ["float", {"low": 0, "high": 20, "log": False}],
-        "num_leaves": ["int", {"low": 8, "high": 127, "log": False}],
-        "lambda_l1": ["float", {"low": 1e-6, "high": 10, "log": True}],
-        "lambda_l2": ["float", {"low": 1e-6, "high": 10, "log": True}],
-        "min_child_samples": ["int", {"low": 30, "high": 150, "log": False}],
-        "min_child_weight": [
-            "float",
-            {"low": 1e-3, "high": 0.75 * len(X_train) / 1000, "log": True},
-        ],
-        "learning_rate": ["float", {"low": 0.01, "high": 0.15, "log": True}],
-        "feature_fraction": ["float", {"low": 0.4, "high": 1.0, "log": False}],
-        "bagging_fraction": ["float", {"low": 0.4, "high": 1.0, "log": False}],
-        "bagging_freq": ["none", [1]],
-    }
-
-    opt_params = opt_params_in
-    if deterministic:
-        opt_params = {**DETERMINISTIC_FIXED_PARAMS, "monotone_constraints": monotone}
-    elif use_hurdle:
-        # Hurdle skips Optuna (LightGBMLSS hyper_opt does not apply to the
-        # two-stage architecture). Reuse warm-start params from the pickle
-        # if present; otherwise use DETERMINISTIC_FIXED_PARAMS as a sane
-        # default but bump rounds to 200 for non-deterministic quality.
-        if opt_params is None or opt_params.get("opt_rounds") is None:
-            opt_params = {
-                **DETERMINISTIC_FIXED_PARAMS,
-                "monotone_constraints": monotone,
-                "opt_rounds": 200,
-            }
-        else:
-            # Unlike the Optuna paths below, this one hands the pickle's params straight to
-            # LightGBM, which aborts the fit unless the constraint vector has exactly one entry
-            # per training column. The pickle's vector is sized to the feature set it was trained
-            # on, so a warm start after any feature-set change dies; recompute instead of
-            # carrying it forward, since it is a pure function of the current column list.
-            opt_params = {**opt_params, "monotone_constraints": monotone}
-    elif opt_params is None or opt_params.get("opt_rounds") is None:
-        opt_params = run_hyper_opt(
-            model,
-            hp_search_space,
-            dtrain,
-            num_boost_round=999,
-            nfold=4,
-            early_stopping_rounds=50,
-            max_minutes=60,
-            n_trials=300,
-            calibration_penalty=calibration_penalty,
-            penalty_threshold=penalty_threshold,
-        )
-    else:
-        opt_params = run_hyper_opt(
-            model,
-            hp_search_space,
-            dtrain,
-            initial_params=opt_params,
-            n_trials=150,
-            max_minutes=5,
-            calibration_penalty=calibration_penalty,
-            penalty_threshold=penalty_threshold,
-        )
-    return opt_params, monotone
 
 
 def _step_fit_model(

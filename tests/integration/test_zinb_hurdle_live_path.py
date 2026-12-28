@@ -34,10 +34,8 @@ import pytest
 from sportstradamus import data
 from sportstradamus.hurdle import HurdleZINB
 from sportstradamus.stats import StatsNBA
-from sportstradamus.training.pipeline import (
-    DETERMINISTIC_FIXED_PARAMS,
-    DETERMINISTIC_SEED,
-)
+from sportstradamus.training.hyperparams import DETERMINISTIC_FIXED_PARAMS
+from sportstradamus.training.pipeline import DETERMINISTIC_SEED
 
 # Same subsample size as test_determinism_gate / test_centered_target_live_path
 # so the fixture wall-time stays under ~30s.

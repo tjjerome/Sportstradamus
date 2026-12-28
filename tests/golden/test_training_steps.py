@@ -29,12 +29,12 @@ from sportstradamus.training.distribution_selection import (
     _resolve_dist,
     _resolve_loss_fn,
 )
+from sportstradamus.training.hyperparams import _step_select_hyperparams
 from sportstradamus.training.labels import PUSH, over_label
 from sportstradamus.training.lss_fit import LGB_DETERMINISM
 from sportstradamus.training.pipeline import (
     _SEEDING_REQUIRED_COLUMNS,
     _prune_uninformative_features,
-    _step_select_hyperparams,
 )
 from sportstradamus.training.role_specs import (
     _POSITION_LABELS,

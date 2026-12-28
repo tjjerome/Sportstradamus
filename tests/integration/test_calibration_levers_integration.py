@@ -90,12 +90,11 @@ def test_calibration_penalty_scores_skewnormal_then_pick_selects(monkeypatch):
     from sportstradamus.skew_normal import SkewNormal
     from sportstradamus.training import baselines
     from sportstradamus.training import pipeline as pipeline_mod
-    from sportstradamus.training.hyperparams import _materialise_fold_datasets
-    from sportstradamus.training.pipeline import (
+    from sportstradamus.training.hyperparams import (
         DETERMINISTIC_FIXED_PARAMS,
-        _calibration_penalty,
-        _pick_calibrated_candidate,
+        _materialise_fold_datasets,
     )
+    from sportstradamus.training.pipeline import _calibration_penalty, _pick_calibrated_candidate
     from sportstradamus.training.scorecard import _gate4_pit_ks_threshold
 
     rng = np.random.default_rng(3)

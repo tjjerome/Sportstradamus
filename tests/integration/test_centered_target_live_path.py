@@ -30,8 +30,9 @@ from sportstradamus.model.model_prob import _decode_skewnormal
 from sportstradamus.skew_normal import SkewNormal as SkewNormalDist
 from sportstradamus.stats import StatsNBA
 from sportstradamus.training.baselines import get_target_normalization, serve_offset_mode
+from sportstradamus.training.hyperparams import DETERMINISTIC_FIXED_PARAMS
 from sportstradamus.training.lss_fit import fit_predict_params
-from sportstradamus.training.pipeline import DETERMINISTIC_FIXED_PARAMS, DETERMINISTIC_SEED
+from sportstradamus.training.pipeline import DETERMINISTIC_SEED
 
 # Same subsample size as test_determinism_gate.py -- large enough to exercise tree
 # building, small enough to keep the test < ~30s.

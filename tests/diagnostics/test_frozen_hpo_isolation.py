@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus.training import distribution_selection
+from sportstradamus.training import distribution_selection, hyperparams
 from sportstradamus.training import pipeline as pipe
 
 
@@ -72,10 +72,10 @@ def test_pinned_params_skip_the_search_and_take_the_current_monotone(monkeypatch
     def search(*_args, **_kwargs):
         raise AssertionError("pinned params must not run the search")
 
-    monkeypatch.setattr(pipe, "run_hyper_opt", search)
+    monkeypatch.setattr(hyperparams, "run_hyper_opt", search)
     pinned = {"params": {"num_leaves": 9, "opt_rounds": 7, "monotone_constraints": [0]}}
 
-    params, monotone = pipe._step_select_hyperparams(
+    params, monotone = hyperparams._step_select_hyperparams(
         pd.DataFrame({"a": [1.0], "MeanYr": [2.0]}),
         "SkewNormal",
         None,

@@ -45,9 +45,10 @@ from sportstradamus.training.distribution_selection import (
     DIST_TRAINING_LOSS_CHOICES,
     LOSS_AUTO,
 )
+from sportstradamus.training.hyperparams import LGB_THREADS
 from sportstradamus.training.line_probabilities import _TEMPERATURE_BOUNDS
 from sportstradamus.training.markets import ALL_MARKETS, select_markets
-from sportstradamus.training.pipeline import LGB_THREADS, train_market
+from sportstradamus.training.pipeline import train_market
 from sportstradamus.training.posthoc import POSTHOC_SLUGS, STRUCTURAL_STAGE
 from sportstradamus.training.prior_models import retire_test_set
 from sportstradamus.training.report import report
