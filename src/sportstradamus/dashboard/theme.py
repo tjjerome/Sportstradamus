@@ -408,6 +408,9 @@ button[data-variant="segmented_control"][aria-checked="true"]{
   background-color:#C9A227 !important;border-color:#C9A227 !important}
 [data-testid="stTab"] .react-aria-SelectionIndicator{background-color:#C9A227 !important}
 [data-testid="stTab"][aria-selected="true"]{color:#C9A227 !important}
+/* A number typed into a field is a numeral like any other: config.toml's one body font would set
+   it in Spectral (DESIGN §2). The element name outranks Streamlit's own one-class rule. */
+input[data-testid="stNumberInputField"]{font-family:'IBM Plex Mono',monospace}
 .starfield{position:fixed;inset:0;z-index:-1;pointer-events:none;
   background:
     __STARFIELD_DUST__}

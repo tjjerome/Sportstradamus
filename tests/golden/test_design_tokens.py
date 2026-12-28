@@ -422,6 +422,7 @@ _WIDGET_CALLS = {
     "stRadioOption": (".radio(",),
     "stCheckbox": (".checkbox(", ".toggle("),
     "stMultiSelectTagsContainer": (".multiselect(",),
+    "stNumberInput": (".number_input(",),
 }
 
 
@@ -435,6 +436,20 @@ def test_app_css_styles_no_widget_the_dashboard_never_renders() -> None:
         for widget, calls in _WIDGET_CALLS.items():
             if hook.startswith(widget):
                 assert any(call in source for call in calls), f"{hook}: no page renders it"
+
+
+def test_number_inputs_type_in_plex_mono() -> None:
+    """DESIGN.md §6: a numeral is never set in the body serif, which config.toml's one body
+    font gives every widget; the bankroll and the quote fields are numerals alone."""
+    import streamlit
+
+    from sportstradamus.dashboard import theme
+
+    hook = 'input[data-testid="stNumberInputField"]'
+    bodies = [body for _, selector, body in _css_rules(theme.APP_CSS) if selector == hook]
+    assert bodies == ["font-family:'IBM Plex Mono',monospace"]
+    scripts = (Path(streamlit.__file__).parent / "static").rglob("*.js")
+    assert any("stNumberInputField" in path.read_text(encoding="utf-8") for path in scripts)
 
 
 def test_component_pages_declare_no_token_they_never_read() -> None:
