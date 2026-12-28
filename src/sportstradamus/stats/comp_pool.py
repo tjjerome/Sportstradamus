@@ -7,6 +7,10 @@ The league classes fit a tree over a position's standardized profiles and hand i
 
 import numpy as np
 
+# A position with fewer candidates than this gets no comps: a tree over so few points
+# returns neighbours that are not meaningfully similar.
+COMP_POOL_MIN_PLAYERS: int = 7
+
 
 def build_comps(knn, profile_df, min_comps=5, max_comps=20):
     """Build comp lists with distances using a hybrid k-NN + radius approach.

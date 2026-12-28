@@ -27,7 +27,7 @@ from sportstradamus.stats.base import (
     fetch_upcoming_games,
 )
 from sportstradamus.stats.combo_quote import ComboSpec
-from sportstradamus.stats.comp_pool import build_comps
+from sportstradamus.stats.comp_pool import COMP_POOL_MIN_PLAYERS, build_comps
 from sportstradamus.stats.nba_client import NBAStatsError
 from sportstradamus.stats.volume import load_volume_model_params, scale_team_volume_to_budget
 
@@ -710,7 +710,7 @@ class StatsNBA(Stats):
                 for p, v in playerDict.items()
                 if v["POS"] == position and p in playerProfile.index
             ]
-            if len(pos_players) < 7:
+            if len(pos_players) < COMP_POOL_MIN_PLAYERS:
                 continue
             positionProfile = playerProfile.loc[pos_players, pos_features]
             positionProfile = positionProfile.apply(

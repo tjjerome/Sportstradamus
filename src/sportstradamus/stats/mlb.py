@@ -87,6 +87,8 @@ OBP_ADJ_WEIGHT = 0.70
 MARKET_ADJ_WEIGHT = 0.30
 OFFENSE_ADJ_CLIP = (0.92, 1.08)
 _OBP_POLE_GUARD = 0.5  # cap expected OBP so the 1/(1-OBP) PA law stays finite
+# One update asks the schedule for at most this many days past the last logged game.
+_UPDATE_SPAN_DAYS: int = 60
 _TEAM_OBP_WINDOW = (
     10  # recent starts for opposing-starter OBP-allowed (matches teamProfile last-10)
 )
@@ -944,7 +946,7 @@ class StatsMLB(Stats):
             next_day = pd.to_datetime(self.gamelog.gameDate).max().date()
         next_day = max(next_day, self.season_start)
         next_day = min(next_day, today)
-        end_date = next_day + timedelta(days=60)
+        end_date = next_day + timedelta(days=_UPDATE_SPAN_DAYS)
         end_date = min(end_date, today + timedelta(days=_SCHEDULE_LOOKAHEAD_DAYS - 1))
         mlb_games = mlb.schedule(
             start_date=next_day.strftime("%Y-%m-%d"), end_date=end_date.strftime("%Y-%m-%d")

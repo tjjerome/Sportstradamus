@@ -144,6 +144,10 @@ _USAGE_FLOOR_QUANTILE: float = 0.15
 # the gamelog this many days before the first training day so that day keeps its window.
 _SHORT_LOG_WINDOW_DAYS: int = 300
 
+# trim_gamelog trains on no row of the log's first this-many days: the oldest row trained on
+# keeps a stretch of logs behind it.
+_TRAINING_WARMUP_DAYS: int = 200
+
 # Four years of gamelog (4 * 365 + 1): the NBA, MLB and the NHL prune older rows on each
 # update to bound the file. The NFL keeps six, by its own constant.
 GAMELOG_RETENTION_DAYS: int = 1461
@@ -1960,7 +1964,7 @@ class Stats:
         usable_gamelog = self.gamelog[usage >= usage.quantile(_USAGE_FLOOR_QUANTILE)]
         cutoff_date = pd.to_datetime(usable_gamelog[self.log_strings["date"]]).iloc[
             0
-        ].date() + timedelta(days=200)
+        ].date() + timedelta(days=_TRAINING_WARMUP_DAYS)
         usable_gamelog = usable_gamelog.loc[
             pd.to_datetime(usable_gamelog[self.log_strings["date"]]).dt.date > cutoff_date
         ]

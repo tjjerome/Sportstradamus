@@ -6,6 +6,9 @@ week's Next Gen Stats and PFR tables; these functions only compute.
 
 import numpy as np
 
+# A play gaining more than this many yards counts as explosive.
+_EXPLOSIVE_YARDS: int = 15
+
 
 def _ratio(num, den):
     return num / den if den > 0 else np.nan
@@ -60,10 +63,10 @@ def team_pbp_stats(pbp, pbp_off, pbp_def, home, team, *, pfr, ngs):
     off_pass_ypa = pbp_off.loc[pbp_off["pass"], "yards_gained"].mean()
     def_rush_ypa = pbp_def.loc[pbp_def["rush"], "yards_gained"].mean()
     def_pass_ypa = pbp_def.loc[pbp_def["pass"], "yards_gained"].mean()
-    off_rush_exp = (pbp_off.loc[pbp_off["rush"], "yards_gained"] > 15).mean()
-    off_pass_exp = (pbp_off.loc[pbp_off["pass"], "yards_gained"] > 15).mean()
-    def_rush_exp = (pbp_def.loc[pbp_def["rush"], "yards_gained"] > 15).mean()
-    def_pass_exp = (pbp_def.loc[pbp_def["pass"], "yards_gained"] > 15).mean()
+    off_rush_exp = (pbp_off.loc[pbp_off["rush"], "yards_gained"] > _EXPLOSIVE_YARDS).mean()
+    off_pass_exp = (pbp_off.loc[pbp_off["pass"], "yards_gained"] > _EXPLOSIVE_YARDS).mean()
+    def_rush_exp = (pbp_def.loc[pbp_def["rush"], "yards_gained"] > _EXPLOSIVE_YARDS).mean()
+    def_pass_exp = (pbp_def.loc[pbp_def["pass"], "yards_gained"] > _EXPLOSIVE_YARDS).mean()
     def_cpoe = pbp_def.loc[pbp_def["pass"], "cpoe"].mean() / 100
     def_cp = pbp_def.loc[pbp_def["pass"], "complete_pass"].mean()
     def_press = pfr.loc[

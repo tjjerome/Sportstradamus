@@ -29,7 +29,7 @@ from sportstradamus.stats.base import (
     scraper,
 )
 from sportstradamus.stats.combo_quote import ComboSpec
-from sportstradamus.stats.comp_pool import build_comps
+from sportstradamus.stats.comp_pool import COMP_POOL_MIN_PLAYERS, build_comps
 from sportstradamus.stats.nhl_position_policy import allowed_nhl_positions
 from sportstradamus.stats.nhl_reports import (
     REPORT_COLUMNS,
@@ -436,13 +436,13 @@ class StatsNHL(Stats):
             return
 
         comps = {}
-        for position in ["C", "W", "D", "G"]:
+        for position in self.positions:
             pos_players = [
                 p
                 for p, v in all_players.items()
                 if v.get("position") == position and p in playerProfile.index
             ]
-            if len(pos_players) < 7:
+            if len(pos_players) < COMP_POOL_MIN_PLAYERS:
                 continue
             positionProfile = playerProfile.loc[
                 pos_players, list(stats["NHL"][position].keys())

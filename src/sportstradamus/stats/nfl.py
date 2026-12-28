@@ -28,7 +28,7 @@ from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import nfl_fp_team_weekly, nfl_fp_team_weekly_aggregate
 from sportstradamus.stats.base import Stats
 from sportstradamus.stats.combo_quote import ComboSpec
-from sportstradamus.stats.comp_pool import build_comps
+from sportstradamus.stats.comp_pool import COMP_POOL_MIN_PLAYERS, build_comps
 from sportstradamus.stats.nfl_columns import (
     NFL_GAMELOG_COLUMNS,
     NFL_STAT_TYPES,
@@ -211,12 +211,9 @@ _LATE_SOURCE_PLAYER_COLUMNS: list[str] = [
     "drop rate",
 ]
 
-# KNN comp-pool filtering thresholds. The percentile gate removes very
-# low-usage players who would pollute the nearest-neighbor set with
-# small-sample noise. The min-players guard avoids fitting a BallTree
-# with too few points to produce meaningful comps.
+# KNN comp-pool usage gate: removes very low-usage players who would pollute the
+# nearest-neighbor set with small-sample noise.
 _COMP_POOL_MIN_USAGE_PERCENTILE: float = 0.25  # bottom quartile filtered out
-_COMP_POOL_MIN_PLAYERS: int = 7  # skip position if fewer candidates survive filter
 
 # BallTree KNN comp count bounds. min_comps prevents degenerate 1-comp
 # matches; max_comps caps the neighborhood to avoid averaging over
@@ -1174,7 +1171,7 @@ class StatsNFL(Stats):
             positionProfile = positionProfile.reindex(
                 columns=list(stats["NFL"][position].keys())
             ).replace([np.nan, np.inf, -np.inf], 0)
-            if len(positionProfile) < _COMP_POOL_MIN_PLAYERS:
+            if len(positionProfile) < COMP_POOL_MIN_PLAYERS:
                 continue
             positionProfile = positionProfile.apply(
                 lambda x: (x - x.mean()) / x.std(), axis=0
