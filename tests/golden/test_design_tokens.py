@@ -275,6 +275,63 @@ def test_glyphs_and_component_pages_reach_tokens_by_name() -> None:
             assert value.lower() not in rest, f"{page} spells {name} as {value}"
 
 
+# WCAG 2.2 AA: body text, and a mark or control edge that has to be told from its ground.
+_TEXT_CONTRAST = 4.5
+_MARK_CONTRAST = 3.0
+# Every (foreground, ground, floor) token pair the dashboard draws that clears its floor. Three it
+# draws do not, and the tokens are FIXED: red text on the surface, a face disc's gray initials
+# on the border token, and the border token as a control's edge.
+_CONTRAST_PAIRS = (
+    *(
+        (ink, ground, _TEXT_CONTRAST)
+        for ink in ("text", "gray", "gold", "green", "orange", "link")
+        for ground in ("bg", "surface")
+    ),
+    ("red", "bg", _TEXT_CONTRAST),
+    ("red", "surface", _MARK_CONTRAST),
+    ("button", "primary", _TEXT_CONTRAST),
+    # A selected segment or tag: gold on its own 13% wash (theme.APP_CSS).
+    ("gold", "gold wash on bg", _TEXT_CONTRAST),
+    ("gold", "gold wash on surface", _TEXT_CONTRAST),
+    ("primary", "bg", _MARK_CONTRAST),
+    ("primary", "surface", _MARK_CONTRAST),
+)
+_SELECTED_WASH = 0.13
+
+
+def _rgb(color: str) -> list[float]:
+    return [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+
+
+def _contrast(ink: list[float], ground: list[float]) -> float:
+    """The WCAG contrast ratio of two sRGB colours."""
+
+    def luminance(rgb: list[float]) -> float:
+        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    dark, light = sorted((luminance(ink), luminance(ground)))
+    return (light + 0.05) / (dark + 0.05)
+
+
+def test_token_pairs_in_use_clear_wcag_aa() -> None:
+    """DESIGN.md §8: the dark tokens clear AA, computed here so a palette edit can't lose it."""
+    from sportstradamus.dashboard import theme
+
+    assert f"background:rgba(201,162,39,{_SELECTED_WASH:.2f}".replace("0.", ".") in theme.APP_CSS
+    colors = {name: _rgb(value) for name, value in _tokens().items()}
+    colors["link"] = _rgb(_theme()["linkColor"])
+    colors["button"] = _rgb("#FFFFFF")  # Streamlit's primary-button text, and .cst-btn's
+    for ground in ("bg", "surface"):
+        colors[f"gold wash on {ground}"] = [
+            gold * _SELECTED_WASH + under * (1 - _SELECTED_WASH)
+            for gold, under in zip(colors["gold"], colors[ground], strict=True)
+        ]
+    for ink, ground, floor in _CONTRAST_PAIRS:
+        ratio = _contrast(colors[ink], colors[ground])
+        assert ratio >= floor, f"{ink} on {ground} is {ratio:.2f}:1, under {floor}:1"
+
+
 def test_sequential_ramp_mirrors_config() -> None:
     """theme.SEQUENTIAL_COLORS is the non-Streamlit mirror of config.toml chartSequentialColors."""
     from sportstradamus.dashboard.theme import SEQUENTIAL_COLORS
