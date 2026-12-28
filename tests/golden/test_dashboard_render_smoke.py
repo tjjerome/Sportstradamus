@@ -77,6 +77,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 from streamlit.util import calc_hash
 
+from sportstradamus.dashboard.components.constellation_alts import ladder_mains, star_key
 from sportstradamus.leg_schema import build_leg
 
 _APP = Path("src/sportstradamus/dashboard/app.py").resolve()
@@ -370,6 +371,105 @@ def test_a_page_with_nothing_to_show_says_so(monkeypatch, tmp_path):
                 if state == "all future":
                     expected = ["No offers match"] if mobile and page == "board" else []
                 assert missing == expected, (state, mobile, page)
+
+
+@pytest.mark.slow
+def test_a_slip_goes_from_the_board_to_the_receipts(monkeypatch, tmp_path):
+    """The money loop on a phone, one session end to end: Tonight's card opens the game, a
+    Board card's detail opens, a leg is added on the Board and one on the Games map, the dock
+    prices the pair, the slip locks, and Receipts shows its pending ticket.
+
+    A phone draws native cards and the dock, which AppTest can press. The map's star is the
+    one step it cannot: the component's value is landed in its slot, as the frontend leaves it.
+    """
+    from tests.golden.test_receipts import HISTORY
+
+    # The Board opens on the owner's today.
+    day = pd.Timestamp.now("America/Chicago").date()
+    legs = [
+        {
+            **_OFFER_ROWS[0],
+            "Player": player,
+            "Team": team,
+            "Opponent": opponent,
+            "Home": team == "SAS",
+            "Date": day.isoformat(),
+            "Commence": (pd.Timestamp.now(tz="UTC") + pd.Timedelta(hours=1)).isoformat(),
+            "Market Level": "player",
+            "Main Line": True,
+            "Pick": True,
+            "Fit Prob": 0.62,
+            "Offer Fit Prob": 0.62,
+            "Fit Median": None,
+            "Moneyline": 0.5,
+            "EV": 1.1,
+        }
+        for player, team, opponent in (
+            ("J. Brunson", "NYK", "SAS"),
+            ("V. Wembanyama", "SAS", "NYK"),
+        )
+    ]
+    pd.DataFrame(legs).to_parquet(tmp_path / "current_offers.parquet")
+    HISTORY.to_parquet(tmp_path / "history.parquet")
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    io_module = importlib.import_module("sportstradamus.helpers.io")
+    for name in vars(data_module):
+        if name.endswith("_PATH"):
+            monkeypatch.setattr(data_module, name, tmp_path / "absent" / name)
+    monkeypatch.setattr(data_module, "CURRENT_OFFERS_PATH", tmp_path / "current_offers.parquet")
+    for module in (io_module, data_module):
+        monkeypatch.setattr(module, "HISTORY_PATH", tmp_path / "history.parquet")
+        monkeypatch.setattr(module, "USER_SLIPS_PATH", tmp_path / "user_slips.parquet")
+    st.cache_data.clear()
+
+    at = AppTest.from_file(str(_APP), default_timeout=60)
+    at.session_state["_force_mobile"] = True
+
+    def press(key: str) -> None:
+        at.button(key=key).click().run()
+        assert not at.exception, key
+
+    def visit(page: str) -> None:
+        at.switch_page(f"surfaces/{page}.py").run()
+        assert not at.exception, page
+
+    at.run()
+    game = f"NBA · SAS vs NYK · {day.isoformat()}"
+    press(f"tonight_go_{game}")
+    assert _hero_kicker(at) == "THE CONSTELLATION"
+    assert at.selectbox(key="game_select").value == game
+
+    visit("board")
+    press("offer_card_detail_0")
+    assert any('class="omen-seal"' in m.value for m in at.markdown)
+    press("offer_card_add_0")
+    assert _dock_bar(at) == "1 leg · add another to price"
+
+    visit("games")
+    at.session_state["cb_constellation"] = {
+        "seq": 1,
+        "lit": {star_key(legs[1], ladder_mains(pd.DataFrame(legs))): True},
+        "detail": None,
+    }
+    at.run()
+    assert not at.exception
+    assert [leg["player"] for leg in at.session_state["slip_legs"]] == [
+        "J. Brunson",
+        "V. Wembanyama",
+    ]
+    # Two fitted 0.62 legs at 1.85x each, on Underdog's 3.5x two-pick.
+    priced = _dock_bar(at)
+    assert priced.startswith("2 legs · EV ") and not priced.endswith("$0")
+
+    press("slip_dock_toggle")
+    press("slip_dock_lock")
+    assert [toast.value for toast in at.toast] == ["Slip locked"]
+    assert _dock_bar(at) == ""
+    visit("receipts")
+    assert any("**PENDING**" in m.value for m in at.markdown)
+    shown = " ".join(c.value for c in at.caption)
+    assert "Underdog · Power · 2 legs" in shown
+    assert "J. Brunson" in shown and "V. Wembanyama" in shown
 
 
 # Mirrors prediction/parlay.py's row-construction contract: legs is a
