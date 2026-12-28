@@ -12,7 +12,7 @@ from sportstradamus.training.book_evidence import (
 )
 from sportstradamus.training.decode import _mixture_moments
 from sportstradamus.training.distribution_selection import _COUNT_BRANCH_R_CAP
-from sportstradamus.training.labels import PUSH
+from sportstradamus.training.labels import PUSH, over_label
 
 logger = get_logger(__name__)
 
@@ -425,3 +425,58 @@ def _step_compute_diagnostics(
         "n_authentic_validation": int(authentic_val.sum()),
         "n_blend_fit_clusters": _blend_fit_cluster_count(splits, authentic_val),
     }
+
+
+def _step_evaluate_served(
+    splits: dict,
+    served: dict,
+    dist_info: dict,
+    *,
+    league: str,
+    market: str,
+    dist: str,
+    cv: float,
+    step: float,
+) -> tuple[dict, dict, dict]:
+    """Skill against the book, mode accuracy and shape diagnostics of the served probabilities."""
+    prob_params = served["prob_params"]
+    fused = served["fused"]
+    y_proba_no_filt = served["y_proba_no_filt"]
+    val_calibrated = served["val_calibrated"]
+    y_class_val = served["y_class_val"]
+    y_proba_filt = served["y_proba_filt"]
+    y_proba_raw = served["y_proba_raw"]
+
+    val_book_proba = splits["B_validation"]["Odds"].to_numpy(dtype=float)
+    authentic_val = _split_quote_authenticity_mask(splits, "validation")
+    if fused["model_weight"] == 1.0:
+        # The evidence floor refused the blend fit (a fit never returns 1.0; the cap is
+        # calibration._MODEL_WEIGHT_MAX), so the same rows have no book evidence to score
+        # skill or Kelly shrinkage against either.
+        authentic_val = np.zeros_like(authentic_val)
+    skill = _step_compute_skill_metrics(
+        val_calibrated[authentic_val],
+        y_class_val[authentic_val],
+        val_book_proba[authentic_val],
+        league,
+        market,
+    )
+    y_class = over_label(splits["y_test"]["Result"], splits["B_test"]["Line"])
+
+    mode_stats = _step_compute_mode_stats(y_proba_raw, y_proba_no_filt, y_proba_filt, y_class)
+    served_weighted_mean = fused["weighted_mean"]
+    diag = _step_compute_diagnostics(
+        splits,
+        prob_params,
+        served_weighted_mean,
+        y_proba_no_filt,
+        y_class,
+        fused["gate_blend_test"],
+        dist,
+        cv,
+        dist_info["denom_col"],
+        dist_info["target_normalization"],
+        dist_info["player_stats"],
+        step,
+    )
+    return skill, mode_stats, diag

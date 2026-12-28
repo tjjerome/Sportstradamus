@@ -1,6 +1,5 @@
 """Per-market training pipeline: data loading, model fitting, calibration, diagnostics."""
 
-import hashlib
 import importlib.resources as pkg_resources
 import json
 import os
@@ -8,15 +7,10 @@ import pickle
 from pathlib import Path
 
 import lightgbm as lgb
-import numpy as np
 import pandas as pd
 
 from sportstradamus import data
-from sportstradamus.helpers import (
-    get_logger,
-    stat_cv,
-    stat_zi,
-)
+from sportstradamus.helpers import get_logger, stat_cv, stat_zi
 from sportstradamus.helpers.config import PLAIN_MEAN_ANCHOR
 from sportstradamus.helpers.config import book_pull as cell_book_pull
 from sportstradamus.helpers.config import mean_anchor as cell_mean_anchor
@@ -24,25 +18,15 @@ from sportstradamus.helpers.io import market_file_slug, model_pickle_path
 from sportstradamus.helpers.stages import progress
 from sportstradamus.stats.model_dependencies import DEPENDENCY_NAMESPACE
 from sportstradamus.training import calibration, posthoc
-from sportstradamus.training.artifacts import (
-    _step_persist_artifacts,
-)
-from sportstradamus.training.book_evidence import (
-    _split_quote_authenticity_mask,
-)
+from sportstradamus.training.artifacts import _step_persist_artifacts
 from sportstradamus.training.calibrated_search import (
     _OOF_KS_MAX_ROWS,
     _calibration_penalty,
     _pick_calibrated_candidate,
 )
 from sportstradamus.training.calibration import fit_book_weights
-from sportstradamus.training.calibration_chain import (
-    _step_calibrate_and_serve,
-)
-from sportstradamus.training.config import (
-    load_distribution_config,
-    save_book_shape_config,
-)
+from sportstradamus.training.calibration_chain import _step_calibrate_and_serve
+from sportstradamus.training.config import load_distribution_config, save_book_shape_config
 from sportstradamus.training.crossfit import (
     _calibration_fit_partitions,
     _step_crossfit_calibrate_and_serve,
@@ -53,29 +37,15 @@ from sportstradamus.training.distribution_selection import (
     _step_select_distribution,
 )
 from sportstradamus.training.fit_diagnostics import (
-    _step_compute_diagnostics,
-    _step_compute_mode_stats,
-    _step_compute_skill_metrics,
+    _step_evaluate_served,
     _zero_inflated_outcome_mean,
 )
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part import (
     pin_two_part_grouping,
 )
-from sportstradamus.training.hyperparams import (
-    _step_select_hyperparams,
-)
-from sportstradamus.training.labels import over_label
-from sportstradamus.training.lineage import (
-    write_matrix_manifest,
-)
-from sportstradamus.training.lss_fit import (
-    LGB_DETERMINISM,
-)
-from sportstradamus.training.matrix import (
-    _step_load_matrix,
-    _step_persist_matrix,
-    _step_synthesize_odds,
-)
+from sportstradamus.training.hyperparams import _step_select_hyperparams
+from sportstradamus.training.lss_fit import LGB_DETERMINISM
+from sportstradamus.training.matrix import _step_prepare_matrix
 from sportstradamus.training.model_fit import (
     _step_build_lss_model,
     _step_fit_affine_experts,
@@ -94,13 +64,9 @@ from sportstradamus.training.model_strategy import (
 )
 from sportstradamus.training.plain_baseline import fit_plain_baseline, plain_diagnostics
 from sportstradamus.training.refit import finish_refit, lss_refit_rows, resolve_refit
-from sportstradamus.training.scorecard import (
-    _gate4_pit_ks_threshold,
-)
+from sportstradamus.training.scorecard import _gate4_pit_ks_threshold
 from sportstradamus.training.shap import compute_market_importance
-from sportstradamus.training.splits import (
-    _step_build_splits,
-)
+from sportstradamus.training.splits import _step_build_splits
 from sportstradamus.training.structural_context import (
     build_affine_expert_context,
     build_two_part_context,
@@ -223,6 +189,174 @@ def _step_persist_book_shape(
     save_book_shape_config({league: {market: fit}})
 
 
+def _step_build_experiment_context(
+    splits: dict, league: str, market: str, structural_strategy: str, *, holdout_blind: bool
+) -> dict | None:
+    """The structural method's cell context; ``None`` when the cell trains no structural method."""
+    if structural_strategy == TWO_PART_STRATEGY:
+        # Routes, thresholds and gate rates come off the original train/full-validation
+        # split, so every calibration fold shares them. The positive-map granularity is the
+        # one piece the support audit would otherwise re-decide per fold, so a cross-fit run
+        # pins it across all of them up front.
+        experiment_context = build_two_part_context(
+            splits,
+            league=league,
+            market=market,
+            slug=structural_strategy,
+        )
+        if holdout_blind and experiment_context["status"] == "active":
+            experiment_context["pinned_grouping"] = pin_two_part_grouping(
+                splits, experiment_context, _calibration_fit_partitions(splits)
+            )
+    elif structural_strategy in AFFINE_EXPERT_EXPERIMENTS:
+        experiment_context = build_affine_expert_context(
+            splits,
+            league=league,
+            slug=structural_strategy,
+        )
+    else:
+        experiment_context = None
+    return experiment_context
+
+
+def _step_validate_strategy(
+    M: pd.DataFrame,
+    matrix_hash: str,
+    *,
+    league: str,
+    market: str,
+    dist: str,
+    structural_strategy: str,
+    target_normalization: str,
+    dist_training_loss: str,
+    sn_param: str,
+    blending: str,
+    zinb_mode: str,
+    count_dispersion_objective: str,
+    hpo_selection: str,
+    stabilization: str,
+    posthoc_slug: str,
+    deterministic: bool,
+) -> dict:
+    """Refuse settings that are no corner of the run's strategy; return the controls that sign it."""
+    strategy_slug = structural_strategy if structural_strategy != BASE_STRUCTURAL_STRATEGY else dist
+    selected_spec = get_strategy(strategy_slug)
+    runtime_controls = {
+        "dist": dist,
+        "normalization": target_normalization,
+        # Report the loss the dist object was actually built with. The count constructors
+        # resolve `auto` against their own "nll" default, which a bare "crps" here
+        # contradicted -- every count cell then failed the corner check on a control the
+        # spec fixes. Families that leave it unpinned (SkewNormal) keep the "crps" default.
+        "dist_training_loss": _resolve_loss_fn(
+            selected_spec.fixed_controls.get("dist_training_loss", "crps"), dist_training_loss
+        ),
+        "sn_param": sn_param,
+        "blending_loss_fn": blending,
+        "zinb_mode": zinb_mode,
+        "count_dispersion_objective": count_dispersion_objective,
+        "hpo_selection": hpo_selection,
+        "stabilization": stabilization,
+        "posthoc": posthoc_slug,
+    }
+    selected_controls = {
+        name: runtime_controls[name]
+        for name in (*selected_spec.fixed_controls, *selected_spec.axes)
+    }
+    cell = CellContext(
+        league=league,
+        market=market,
+        distribution=dist,
+        distribution_class=distribution_class(dist),
+        data_columns=frozenset(M.columns),
+        matrix_sha256=matrix_hash,
+    )
+    required_capability = CAP_DETERMINISTIC_TRAIN if deterministic else CAP_FULL_HPO
+    validate_strategy_selection(
+        cell,
+        selected_spec,
+        selected_controls,
+        required_capabilities={required_capability},
+    )
+    persisted_settings = {
+        "dist": dist,
+        "target_normalization": target_normalization,
+        "dist_training_loss": runtime_controls["dist_training_loss"],
+        "sn_param": sn_param,
+        "blending": blending,
+        "zinb_mode": zinb_mode,
+        "count_dispersion_objective": count_dispersion_objective,
+        "hpo_selection": hpo_selection,
+        "stabilization": stabilization,
+        "posthoc": posthoc_slug,
+    }
+    fixed_mismatches = [
+        f"{field}={persisted_settings[field]!r} (requires {expected!r})"
+        for field, expected in selected_spec.fixed_persist.items()
+        if persisted_settings[field] != expected
+    ]
+    if fixed_mismatches:
+        raise ValueError(
+            f"{selected_spec.slug} fixed-control recipe mismatch: {', '.join(fixed_mismatches)}"
+        )
+    return selected_controls
+
+
+def _step_search_hyperparams(
+    splits: dict,
+    dist_info: dict,
+    model,
+    opt_params_in: dict | None,
+    *,
+    league: str,
+    market: str,
+    dist: str,
+    use_hurdle: bool,
+    deterministic: bool,
+    hpo_selection: str,
+    blending: str,
+    pinned: dict | None,
+) -> dict:
+    """Search, reuse or pin the booster's hyperparameters; a calibrated search ranks by served KS."""
+    dtrain = lgb.Dataset(splits["X_train"], label=splits["y_train_labels"])
+    penalty = penalty_threshold = None
+    # Pinned params already carry the pick of the run that wrote them; there is nothing to rank.
+    calibrated_search = hpo_selection == "calibrated" and pinned is None
+    if calibrated_search and not use_hurdle and dist != "Mixture":
+        # Hurdle skips Optuna entirely (_step_select_hyperparams), so there is nothing to
+        # select. Mixture has no per-trial served-KS closure (its params frame doesn't fit
+        # either _calibration_penalty branch); calibrated falls back to loss selection.
+        penalty = _calibration_penalty(splits, dist_info, blending=blending)
+        penalty_threshold = _gate4_pit_ks_threshold(len(splits["y_validation"]))
+    elif calibrated_search:
+        logger.warning(
+            "%s %s: hpo_selection 'calibrated' is inert on the %s path — no HP search "
+            "consults it; drop the stat_meta pin or route the cell off this path",
+            league,
+            market,
+            "hurdle" if use_hurdle else "Mixture",
+        )
+    progress("hyperparameter search")
+    opt_params, _ = _step_select_hyperparams(
+        splits["X_train"],
+        dist,
+        model,
+        opt_params_in,
+        dtrain,
+        use_hurdle=use_hurdle,
+        deterministic=deterministic,
+        calibration_penalty=penalty,
+        penalty_threshold=penalty_threshold,
+        pinned=pinned,
+    )
+    if isinstance(opt_params, list):
+        picked = _pick_calibrated_candidate(
+            opt_params, penalty_threshold, min(len(splits["X_train"]), _OOF_KS_MAX_ROWS)
+        )
+        opt_params = {k: v for k, v in picked.items() if k not in ("cv_loss", "pit_ks")}
+    return opt_params
+
+
 def train_market(
     league: str,
     market: str,
@@ -321,10 +455,11 @@ def train_market(
             run reuses instead of searching and re-deriving them, so a canonical run refits the
             booster a holdout-blind sandbox run ranked.
     """
-    # style: allow-length  pre-existing research orchestrator (§2.8/§18.9): flag,
-    # don't split. Already over the limit before the FBT keyword-only conversion.
-    # style: allow-complexity  the per-cell training orchestrator: the Lever-1 candidate-list
-    # collapse is one more sequential stage, not nested logic.
+    # style: allow-length  the per-cell training orchestrator: the signature and docstring are
+    # 98 lines, and the calibrate, pickle and persist calls forward some eighty keyword
+    # arguments a line each, which only a parameter bag would shorten.
+    # style: allow-complexity  one sequential stage after another: the branches are the run's
+    # modes (structural strategy, holdout-blind, refit, deterministic), not nested logic.
     if zinb_mode not in {"joint", "hurdle"}:
         raise ValueError(f"zinb_mode must be 'joint' or 'hurdle', got {zinb_mode!r}")
     # A structural calibration method rides the single-valued ``posthoc`` pool: when that
@@ -356,53 +491,27 @@ def train_market(
     filename = init["filename"]
 
     progress("matrix")
-    loaded = _step_load_matrix(
+    prepared = _step_prepare_matrix(
         filename,
         league_start_date,
         stat_data,
         league,
         market,
+        dist,
+        cv,
         deterministic=deterministic,
         force=force,
         need_model=init["need_model"],
         full_rebuild=full_rebuild,
+        matrix_only=matrix_only,
         matrix_output=matrix_output,
         dependency_root=dependency_root,
         dependency_namespace=dependency_namespace or DEPENDENCY_NAMESPACE,
         matrix_input=matrix_input,
     )
-    if loaded is None:
+    if prepared is None:
         return
-    M, training_data_path, new_rows = loaded
-
-    M, step = _step_synthesize_odds(M, league, market, dist, cv)
-    M = _step_persist_matrix(
-        M,
-        training_data_path,
-        deterministic=deterministic,
-        full_rebuild=full_rebuild,
-        immutable_input=matrix_input is not None,
-        league=league,
-        market=market,
-        dist=dist,
-        cv=cv,
-        new_rows=new_rows,
-    )
-    if full_rebuild:
-        repo_root = Path(__file__).resolve().parents[3]
-        write_matrix_manifest(
-            Path(training_data_path),
-            M,
-            stat_data,
-            league=league,
-            market=market,
-            cutoff_date=league_start_date,
-            repo_root=repo_root,
-        )
-    if matrix_only:
-        return
-    with open(training_data_path, "rb") as matrix_stream:
-        matrix_hash = hashlib.file_digest(matrix_stream, "sha256").hexdigest()
+    M, step, matrix_hash = prepared
 
     progress("distribution")
     splits = _step_build_splits(
@@ -413,29 +522,9 @@ def train_market(
         structural_strategy,
         holdout_blind=holdout_blind,
     )
-    if structural_strategy == TWO_PART_STRATEGY:
-        # Routes, thresholds and gate rates come off the original train/full-validation
-        # split, so every calibration fold shares them. The positive-map granularity is the
-        # one piece the support audit would otherwise re-decide per fold, so a cross-fit run
-        # pins it across all of them up front.
-        experiment_context = build_two_part_context(
-            splits,
-            league=league,
-            market=market,
-            slug=structural_strategy,
-        )
-        if holdout_blind and experiment_context["status"] == "active":
-            experiment_context["pinned_grouping"] = pin_two_part_grouping(
-                splits, experiment_context, _calibration_fit_partitions(splits)
-            )
-    elif structural_strategy in AFFINE_EXPERT_EXPERIMENTS:
-        experiment_context = build_affine_expert_context(
-            splits,
-            league=league,
-            slug=structural_strategy,
-        )
-    else:
-        experiment_context = None
+    experiment_context = _step_build_experiment_context(
+        splits, league, market, structural_strategy, holdout_blind=holdout_blind
+    )
     dist_info = _step_select_distribution(
         splits,
         stat_data,
@@ -464,66 +553,24 @@ def train_market(
         structural_strategy=structural_strategy,
         holdout_blind=holdout_blind,
     )
-    strategy_slug = structural_strategy if structural_strategy != BASE_STRUCTURAL_STRATEGY else dist
-    selected_spec = get_strategy(strategy_slug)
-    runtime_controls = {
-        "dist": dist,
-        "normalization": target_normalization,
-        # Report the loss the dist object was actually built with. The count constructors
-        # resolve `auto` against their own "nll" default, which a bare "crps" here
-        # contradicted -- every count cell then failed the corner check on a control the
-        # spec fixes. Families that leave it unpinned (SkewNormal) keep the "crps" default.
-        "dist_training_loss": _resolve_loss_fn(
-            selected_spec.fixed_controls.get("dist_training_loss", "crps"), dist_training_loss
-        ),
-        "sn_param": sn_param,
-        "blending_loss_fn": blending,
-        "zinb_mode": zinb_mode,
-        "count_dispersion_objective": count_dispersion_objective,
-        "hpo_selection": hpo_selection,
-        "stabilization": stabilization,
-        "posthoc": posthoc_slug,
-    }
-    selected_controls = {
-        name: runtime_controls[name]
-        for name in (*selected_spec.fixed_controls, *selected_spec.axes)
-    }
-    cell = CellContext(
+    selected_controls = _step_validate_strategy(
+        M,
+        matrix_hash,
         league=league,
         market=market,
-        distribution=dist,
-        distribution_class=distribution_class(dist),
-        data_columns=frozenset(M.columns),
-        matrix_sha256=matrix_hash,
+        dist=dist,
+        structural_strategy=structural_strategy,
+        target_normalization=target_normalization,
+        dist_training_loss=dist_training_loss,
+        sn_param=sn_param,
+        blending=blending,
+        zinb_mode=zinb_mode,
+        count_dispersion_objective=count_dispersion_objective,
+        hpo_selection=hpo_selection,
+        stabilization=stabilization,
+        posthoc_slug=posthoc_slug,
+        deterministic=deterministic,
     )
-    required_capability = CAP_DETERMINISTIC_TRAIN if deterministic else CAP_FULL_HPO
-    validate_strategy_selection(
-        cell,
-        selected_spec,
-        selected_controls,
-        required_capabilities={required_capability},
-    )
-    persisted_settings = {
-        "dist": dist,
-        "target_normalization": target_normalization,
-        "dist_training_loss": runtime_controls["dist_training_loss"],
-        "sn_param": sn_param,
-        "blending": blending,
-        "zinb_mode": zinb_mode,
-        "count_dispersion_objective": count_dispersion_objective,
-        "hpo_selection": hpo_selection,
-        "stabilization": stabilization,
-        "posthoc": posthoc_slug,
-    }
-    fixed_mismatches = [
-        f"{field}={persisted_settings[field]!r} (requires {expected!r})"
-        for field, expected in selected_spec.fixed_persist.items()
-        if persisted_settings[field] != expected
-    ]
-    if fixed_mismatches:
-        raise ValueError(
-            f"{selected_spec.slug} fixed-control recipe mismatch: {', '.join(fixed_mismatches)}"
-        )
 
     # WS2: fit the book's conditional (var, skew) curves and persist them for the book-only
     # fallback leg; book_skewnormal_shape reads them there only — the served blend stays
@@ -550,43 +597,20 @@ def train_market(
         use_hurdle=use_hurdle,
         sn_param=sn_param,
     )
-    dtrain = lgb.Dataset(splits["X_train"], label=splits["y_train_labels"])
-    opt_params_in = filedict.get("params")
-    penalty = penalty_threshold = None
-    # Pinned params already carry the pick of the run that wrote them; there is nothing to rank.
-    calibrated_search = hpo_selection == "calibrated" and pinned is None
-    if calibrated_search and not use_hurdle and dist != "Mixture":
-        # Hurdle skips Optuna entirely (_step_select_hyperparams), so there is nothing to
-        # select. Mixture has no per-trial served-KS closure (its params frame doesn't fit
-        # either _calibration_penalty branch); calibrated falls back to loss selection.
-        penalty = _calibration_penalty(splits, dist_info, blending=blending)
-        penalty_threshold = _gate4_pit_ks_threshold(len(splits["y_validation"]))
-    elif calibrated_search:
-        logger.warning(
-            "%s %s: hpo_selection 'calibrated' is inert on the %s path — no HP search "
-            "consults it; drop the stat_meta pin or route the cell off this path",
-            league,
-            market,
-            "hurdle" if use_hurdle else "Mixture",
-        )
-    progress("hyperparameter search")
-    opt_params, _ = _step_select_hyperparams(
-        splits["X_train"],
-        dist,
+    opt_params = _step_search_hyperparams(
+        splits,
+        dist_info,
         model,
-        opt_params_in,
-        dtrain,
+        filedict.get("params"),
+        league=league,
+        market=market,
+        dist=dist,
         use_hurdle=use_hurdle,
         deterministic=deterministic,
-        calibration_penalty=penalty,
-        penalty_threshold=penalty_threshold,
+        hpo_selection=hpo_selection,
+        blending=blending,
         pinned=pinned,
     )
-    if isinstance(opt_params, list):
-        picked = _pick_calibrated_candidate(
-            opt_params, penalty_threshold, min(len(splits["X_train"]), _OOF_KS_MAX_ROWS)
-        )
-        opt_params = {k: v for k, v in picked.items() if k not in ("cv_loss", "pit_ks")}
     # One recipe for every booster the cell fits: the sibling, its affine experts, its refit.
     fit_settings = {
         "use_hurdle": use_hurdle,
@@ -658,46 +682,14 @@ def train_market(
     decoded = served["decoded"]
     fused = served["fused"]
     calibrated = served["calibrated"]
-    y_proba_no_filt = served["y_proba_no_filt"]
     T_opt = served["T_opt"]
-    val_calibrated = served["val_calibrated"]
     model_calib = served["model_calib"]
-    y_class_val = served["y_class_val"]
     posthoc_blob = served["posthoc_blob"]
     y_proba_filt = served["y_proba_filt"]
     y_proba_raw = served["y_proba_raw"]
 
-    val_book_proba = splits["B_validation"]["Odds"].to_numpy(dtype=float)
-    authentic_val = _split_quote_authenticity_mask(splits, "validation")
-    if fused["model_weight"] == 1.0:
-        # The evidence floor refused the blend fit (a fit never returns 1.0; the cap is
-        # calibration._MODEL_WEIGHT_MAX), so the same rows have no book evidence to score
-        # skill or Kelly shrinkage against either.
-        authentic_val = np.zeros_like(authentic_val)
-    skill = _step_compute_skill_metrics(
-        val_calibrated[authentic_val],
-        y_class_val[authentic_val],
-        val_book_proba[authentic_val],
-        league,
-        market,
-    )
-    y_class = over_label(splits["y_test"]["Result"], splits["B_test"]["Line"])
-
-    mode_stats = _step_compute_mode_stats(y_proba_raw, y_proba_no_filt, y_proba_filt, y_class)
-    served_weighted_mean = fused["weighted_mean"]
-    diag = _step_compute_diagnostics(
-        splits,
-        prob_params,
-        served_weighted_mean,
-        y_proba_no_filt,
-        y_class,
-        fused["gate_blend_test"],
-        dist,
-        cv,
-        dist_info["denom_col"],
-        dist_info["target_normalization"],
-        dist_info["player_stats"],
-        step,
+    skill, mode_stats, diag = _step_evaluate_served(
+        splits, served, dist_info, league=league, market=market, dist=dist, cv=cv, step=step
     )
 
     # A refit's predictions on held-out rows are in-sample, so every layer, gate and diagnostic
@@ -783,7 +775,7 @@ def train_market(
         splits=splits,
         prob_params=prob_params,
         decoded=decoded,
-        weighted_mean=served_weighted_mean,
+        weighted_mean=fused["weighted_mean"],
         plain_mean=plain.predictions,
         y_proba_filt=y_proba_filt,
         y_proba_raw=y_proba_raw,

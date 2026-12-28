@@ -1,5 +1,6 @@
 """Load, quote and persist a market's training matrix."""
 
+import hashlib
 import importlib.resources as pkg_resources
 import os
 from pathlib import Path
@@ -11,7 +12,11 @@ from sportstradamus import data
 from sportstradamus.helpers import get_ev, get_logger, get_odds, stat_zi
 from sportstradamus.stats.model_dependencies import DEPENDENCY_NAMESPACE
 from sportstradamus.training.data import trim_matrix
-from sportstradamus.training.lineage import MATRIX_TRIM_SEED, validate_matrix_manifest
+from sportstradamus.training.lineage import (
+    MATRIX_TRIM_SEED,
+    validate_matrix_manifest,
+    write_matrix_manifest,
+)
 from sportstradamus.training.matrix_audit import incomplete_provenance_rows
 
 logger = get_logger(__name__)
@@ -266,3 +271,76 @@ def _step_persist_matrix(
     if not deterministic:
         M.to_parquet(filepath, compression="zstd", index=True)
     return M
+
+
+def _step_prepare_matrix(
+    filename: str,
+    league_start_date,
+    stat_data,
+    league: str,
+    market: str,
+    dist: str | None,
+    cv: float,
+    *,
+    deterministic: bool,
+    force: bool,
+    need_model: bool,
+    full_rebuild: bool,
+    matrix_only: bool,
+    matrix_output: Path | None,
+    dependency_root: Path | None,
+    dependency_namespace: str,
+    matrix_input: Path | None,
+) -> tuple[pd.DataFrame, float, str] | None:
+    """Load, quote and persist the matrix: ``(matrix, step, sha256)``, or ``None`` to stop here.
+
+    The run stops when no new rows arrived and nothing forces a fit, or on ``matrix_only``.
+    """
+    loaded = _step_load_matrix(
+        filename,
+        league_start_date,
+        stat_data,
+        league,
+        market,
+        deterministic=deterministic,
+        force=force,
+        need_model=need_model,
+        full_rebuild=full_rebuild,
+        matrix_output=matrix_output,
+        dependency_root=dependency_root,
+        dependency_namespace=dependency_namespace,
+        matrix_input=matrix_input,
+    )
+    if loaded is None:
+        return None
+    M, training_data_path, new_rows = loaded
+
+    M, step = _step_synthesize_odds(M, league, market, dist, cv)
+    M = _step_persist_matrix(
+        M,
+        training_data_path,
+        deterministic=deterministic,
+        full_rebuild=full_rebuild,
+        immutable_input=matrix_input is not None,
+        league=league,
+        market=market,
+        dist=dist,
+        cv=cv,
+        new_rows=new_rows,
+    )
+    if full_rebuild:
+        repo_root = Path(__file__).resolve().parents[3]
+        write_matrix_manifest(
+            Path(training_data_path),
+            M,
+            stat_data,
+            league=league,
+            market=market,
+            cutoff_date=league_start_date,
+            repo_root=repo_root,
+        )
+    if matrix_only:
+        return None
+    with open(training_data_path, "rb") as matrix_stream:
+        matrix_hash = hashlib.file_digest(matrix_stream, "sha256").hexdigest()
+    return M, step, matrix_hash
