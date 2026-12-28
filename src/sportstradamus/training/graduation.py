@@ -322,7 +322,7 @@ def served_cells_failing_ship(
     Feeds the two warning surfaces — meditate's post-run table and the
     ``ship config --branch devel`` summary — that tell the human which
     served cells fail the offline gates (``ship == False``; see
-    ``training.scorecard``); the cull itself is a manual decision. A missing
+    ``training.gate_thresholds``); the cull itself is a manual decision. A missing
     parquet or an ``NA`` ``ship`` (no scored evidence) is not a failure — only
     an explicit ``ship == False`` flags.
     """

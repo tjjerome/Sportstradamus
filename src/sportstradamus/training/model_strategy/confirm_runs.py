@@ -24,6 +24,7 @@ from sportstradamus.helpers.io import (
     model_pickle_path,
 )
 from sportstradamus.stats.model_dependencies import DEPENDENCY_NAMESPACE
+from sportstradamus.training.gate_thresholds import _GATE1_NONINF_MARGIN
 from sportstradamus.training.lineage import (
     MATRIX_BUILDER_VERSION,
     MATRIX_SCHEMA_VERSION,
@@ -60,7 +61,6 @@ from sportstradamus.training.model_strategy.sweep import (
     _training_matrix_path,
 )
 from sportstradamus.training.report import _IDENTITY_COLUMNS
-from sportstradamus.training.scorecard import _GATE1_NONINF_MARGIN
 from sportstradamus.training.ship_config import STAT_META_PATH
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]

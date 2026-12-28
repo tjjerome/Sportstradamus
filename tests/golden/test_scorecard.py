@@ -43,6 +43,15 @@ from sportstradamus.training.gate_shape import (
     _randomized_pit_ks,
     _tail_ks_uniform,
 )
+from sportstradamus.training.gate_thresholds import (
+    _GATE1_CI_HI_MAX,
+    _GATE1_NONINF_MARGIN,
+    _GATE2_STAR_Z_MAX,
+    _GATE3_BENCH_Z_MAX,
+    _GATE5_ECE_MAX,
+    _GATE6_MARGIN,
+    apply_thresholds,
+)
 from sportstradamus.training.model_strategy import (
     artifact_identity_columns,
     build_artifact_identity,
@@ -56,15 +65,8 @@ from sportstradamus.training.predictive import (
     _pred_ppf,
 )
 from sportstradamus.training.scorecard import (
-    _GATE1_CI_HI_MAX,
-    _GATE1_NONINF_MARGIN,
-    _GATE2_STAR_Z_MAX,
-    _GATE3_BENCH_Z_MAX,
-    _GATE5_ECE_MAX,
-    _GATE6_MARGIN,
     _SUPERSEDE_S3_Z_MIN,
     _memmel_sharpe_z,
-    apply_thresholds,
     compute_gates,
     gate_row,
     main,
@@ -315,7 +317,7 @@ def _legs_frame(n=200, seed=11, *, ev_over_form=0.8, result_over_form=1.0, ancho
 
 
 def test_gate6_passes_ors_three_legs():
-    from sportstradamus.training.scorecard import _gate6_passes
+    from sportstradamus.training.gate_thresholds import _gate6_passes
 
     ok = {"g6_star_ci_hi": None, "g6_star_ref": None, "g6_citl_ci_hi": None, "g6_over_ci_lo": None}
     assert _gate6_passes(ok) is True  # all blank ⇒ auto-pass

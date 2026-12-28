@@ -40,13 +40,14 @@ from sportstradamus.training.config import (
     save_cv_std_config,
     save_zi_config,
 )
+from sportstradamus.training.gate_thresholds import recent_form_fired
 from sportstradamus.training.labels import over_label
 from sportstradamus.training.model_strategy import (
     ArtifactIdentity,
     resolve_report_identity,
     validate_strategy_frame,
 )
-from sportstradamus.training.scorecard import compute_gates, recent_form_fired
+from sportstradamus.training.scorecard import compute_gates
 from sportstradamus.training.testset import ACTUAL_COL, load_test_set
 
 logger = get_logger(__name__)

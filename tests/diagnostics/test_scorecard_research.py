@@ -26,6 +26,7 @@ from sportstradamus.training.gate_shape import (
     _randomized_pit_draws,
     _randomized_pit_ks,
 )
+from sportstradamus.training.gate_thresholds import apply_thresholds, min_gate_slack
 from sportstradamus.training.group_conditional_cdf._pool import fixed_pool_blob
 from sportstradamus.training.model_strategy import (
     STRATEGY_SIGNATURE_CSV_COLUMN,
@@ -50,11 +51,9 @@ from sportstradamus.training.scorecard import (
     _supersede_paired_brier_ci,
     _supersede_paired_sharpe,
     _test_set_to_bet_frame,
-    apply_thresholds,
     compute_gates,
     gate_row,
     main,
-    min_gate_slack,
     supersede_verdict,
 )
 from sportstradamus.training.ship_config import TARGET_NORM_NONE

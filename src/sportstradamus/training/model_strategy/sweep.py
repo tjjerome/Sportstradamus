@@ -62,6 +62,7 @@ from sportstradamus.helpers.locks import (
 )
 from sportstradamus.helpers.training_quotes import AUTHENTIC, PRICED_AUTHENTICITY
 from sportstradamus.scripts.tail_pricing import ladder_rungs
+from sportstradamus.training.gate_thresholds import apply_thresholds, min_gate_slack
 from sportstradamus.training.markets import ALL_MARKETS
 from sportstradamus.training.model_strategy import priced_select
 from sportstradamus.training.model_strategy.identity import (
@@ -114,7 +115,7 @@ from sportstradamus.training.model_strategy.tpe_search import (
     suggest_corner,
 )
 from sportstradamus.training.posthoc import PROB_STAGE, STRUCTURAL_STAGE
-from sportstradamus.training.scorecard import apply_thresholds, gate_row, min_gate_slack
+from sportstradamus.training.scorecard import gate_row
 from sportstradamus.training.ship_config import (
     STAT_META_PATH,
     TARGET_NORM_NONE,
@@ -182,7 +183,7 @@ _NATIVE_ABORT_PATTERN = re.compile(
     r"|corrupted [^\r\n]+"
 )
 # The six offline ship gates (value + pass); a corner ships iff all pass. Mirrors
-# scorecard._SHIP_GATES — apply_thresholds sets `ship` and min_gate_slack folds in all six.
+# gate_thresholds._SHIP_GATES — apply_thresholds sets `ship` and min_gate_slack folds in all six.
 _GATES: tuple[str, ...] = ("g1", "g2", "g3", "g4", "g5", "g6")
 
 # A retrain corner can error mid-sweep — an invalid family/loss combo for the cell's data-driven
