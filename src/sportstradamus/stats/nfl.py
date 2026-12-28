@@ -1208,12 +1208,10 @@ class StatsNFL(Stats):
         weights = NFL_FANTASY_WEIGHTS | {"receptions": reception_points}
         return ComboSpec(marginals=tuple((sub, weights[sub]) for sub in components))
 
-    def check_combo_markets(
-        self, market: str, player: str, date: date = datetime.today().date()
-    ) -> int:
+    def check_combo_markets(self, market: str, player: str, date: date) -> int:
         return 0  # combo-market EV pending reimplementation
 
-    def get_volume_stats(self, offers: dict, date: date = datetime.today().date()) -> None:
+    def get_volume_stats(self, offers: dict, date: date) -> None:
         for market in self.volume_stats:
             if not load_volume_model_params(
                 self,

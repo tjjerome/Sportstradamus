@@ -1079,7 +1079,7 @@ class StatsMLB(Stats):
         game_type = this_game["game type"].iloc[0] if not this_game.empty else game.get("game type")
         return _MLB_SERIES_GAMES_TO_WIN.get(game_type, _MLB_DEFAULT_SERIES_WINS)
 
-    def profile_market(self, market, date=datetime.today().date()):
+    def profile_market(self, market, date=None):
         date = self._begin_profile_market(market, date)
         if date is None:
             return
@@ -1240,7 +1240,7 @@ class StatsMLB(Stats):
         self.teamProfile.fillna(0.0, inplace=True)
         self.playerProfile.fillna(0.0, inplace=True)
 
-    def get_volume_stats(self, offers, date=datetime.today().date(), pitcher=False):
+    def get_volume_stats(self, offers, date, pitcher=False):
         if not pitcher:
             self._project_plate_appearances(offers, date)
             return
@@ -1252,7 +1252,7 @@ class StatsMLB(Stats):
             return ()
         return tuple(self.volume_stats)
 
-    def _project_plate_appearances(self, offers, date=datetime.today().date()):
+    def _project_plate_appearances(self, offers, date):
         """Structural batting-order plate-appearance projection (no trained model).
 
         ``get_depth`` resolves each hitter's slot into ``playerProfile["depth"]``
@@ -1378,7 +1378,7 @@ class StatsMLB(Stats):
         date_str = date.strftime("%Y-%m-%d") if not isinstance(date, str) else date
         return archive.get_total(self.league, date_str, team) / LG_AVG_TEAM_TOTAL
 
-    def check_combo_markets(self, market, player, date=datetime.today().date()):
+    def check_combo_markets(self, market, player, date):
         player_games = self.short_gamelog.loc[
             self.short_gamelog[self.log_strings["player"]] == player
         ]
@@ -1601,7 +1601,9 @@ class StatsMLB(Stats):
         fit = LogisticRegression(penalty=None).fit(x.reshape(-1, 1), won[mask].to_numpy(float) > 0)
         return float(fit.intercept_[0]), float(fit.coef_[0][0])
 
-    def get_depth(self, offers, date=datetime.today().date()):
+    def get_depth(self, offers, date=None):
+        if date is None:
+            date = datetime.today().date()
         if isinstance(offers, dict):
             players = list(offers.keys())
             teams = {k: v["Team"] for k, v in offers.items()}

@@ -1053,7 +1053,7 @@ class StatsNHL(Stats):
                 list(self.gamelog.loc[self.gamelog.position == "G", "playerName"].unique()), outfile
             )
 
-    def get_volume_stats(self, offers, date=datetime.today().date(), pitcher=False):
+    def get_volume_stats(self, offers, date, pitcher=False):
         market = "shotsAgainst" if pitcher else "timeOnIce"
         if not load_volume_model_params(
             self,
@@ -1131,7 +1131,7 @@ class StatsNHL(Stats):
         p = archive.get_moneyline("NHL", date.strftime("%Y-%m-%d"), team)
         return float(np.clip(p, _GOALIE_WIN_P_CLIP, 1 - _GOALIE_WIN_P_CLIP))
 
-    def check_combo_markets(self, market, player, date=datetime.today().date()):
+    def check_combo_markets(self, market, player, date):
         if self.snapshot_only_rebuild:
             player_column = self.log_strings["player"]
             cache_key = (

@@ -865,8 +865,11 @@ class Stats:
             (window_start <= gameDates) & (gameDates < target_date)
         ].copy()
 
-    def base_profile(self, date=datetime.today().date()):
-        if isinstance(date, str):
+    def base_profile(self, date=None):
+        """Rebuild the profiles as of ``date``; today, read when called, if none is given."""
+        if date is None:
+            date = datetime.today().date()
+        elif isinstance(date, str):
             date = datetime.strptime(date, "%Y-%m-%d").date()
         elif isinstance(date, datetime):
             date = date.date()
@@ -928,7 +931,9 @@ class Stats:
         reuse downstream (the comp path needs a real ``date``, not a ``str``). The
         subclass ``profile_market`` overrides share this guard.
         """
-        if isinstance(date, str):
+        if date is None:
+            date = datetime.today().date()
+        elif isinstance(date, str):
             date = datetime.strptime(date, "%Y-%m-%d").date()
         elif isinstance(date, datetime):
             date = date.date()
@@ -939,7 +944,7 @@ class Stats:
         self.profiled_market = market
         return date
 
-    def profile_market(self, market, date=datetime.today().date()):
+    def profile_market(self, market, date=None):
         date = self._begin_profile_market(market, date)
         if date is None:
             return
@@ -1142,7 +1147,9 @@ class Stats:
         """
         return self.upcoming_games_by_date.get((team, date), self.upcoming_games.get(team, {}))
 
-    def get_depth(self, offers, date=datetime.today().date()):
+    def get_depth(self, offers, date=None):
+        if date is None:
+            date = datetime.today().date()
         players = list(offers.keys()) if isinstance(offers, dict) else [x["Player"] for x in offers]
 
         for player in players:
@@ -1207,7 +1214,7 @@ class Stats:
 
         self.playerProfile.fillna(0, inplace=True)
 
-    def get_stats(self, market, offers, date=datetime.today().date()):
+    def get_stats(self, market, offers, date):
         self.profile_market(market, date)
         self._ensure_comps(date=date)
         stats = pd.DataFrame(columns=_BASE_STAT_COLUMNS)
@@ -1715,7 +1722,7 @@ class Stats:
         if failures:
             raise RuntimeError("matrix dependency preflight failed:\n- " + "\n- ".join(failures))
 
-    def get_volume_stats(self, offers, date=datetime.today().date()):
+    def get_volume_stats(self, offers, date):
         return
 
     def get_stat_columns(self, market):

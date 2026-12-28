@@ -375,7 +375,8 @@ def test_begin_profile_market_normalizes_str_date() -> None:
     assert result.weekday() == 0
 
 
-def test_a_rebuilt_base_profile_forgets_the_market_it_held() -> None:
+def _profiled_stats() -> Stats:
+    """A Stats instance whose ``base_profile`` builds nothing, holding "hits" for 2024-06-01."""
     obj = Stats.__new__(Stats)
     obj.profiled_market = "hits"
     obj.profile_latest_date = datetime.date(2024, 6, 1)
@@ -384,10 +385,32 @@ def test_a_rebuilt_base_profile_forgets_the_market_it_held() -> None:
     obj._profile_stat_types = lambda: ([], [])
     obj._build_player_profile_stats = lambda _stat_types, _date: pd.DataFrame()
     obj._build_team_defense_profile = lambda _stat_types, _date: None
+    return obj
+
+
+def test_a_rebuilt_base_profile_forgets_the_market_it_held() -> None:
+    obj = _profiled_stats()
 
     obj.base_profile(datetime.date(2024, 6, 2))
 
     assert obj._begin_profile_market("hits", datetime.date(2024, 6, 2)) == datetime.date(2024, 6, 2)
+
+
+def test_a_profile_asked_for_with_no_date_reads_the_day_of_the_call(monkeypatch) -> None:
+    """A run alive past midnight profiles the new day, not the day its modules were imported."""
+    tomorrow = datetime.date.today() + datetime.timedelta(days=1)
+
+    class _Tomorrow(datetime.datetime):
+        @classmethod
+        def today(cls):
+            return cls.combine(tomorrow, datetime.time())
+
+    monkeypatch.setattr(base, "datetime", _Tomorrow)
+    obj = _profiled_stats()
+
+    obj.base_profile()
+
+    assert obj.profile_latest_date == tomorrow
 
 
 class _NoArchive:

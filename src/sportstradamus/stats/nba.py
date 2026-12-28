@@ -1248,7 +1248,7 @@ class StatsNBA(Stats):
         df[team] = df[team].replace(TEAM_ABBR_FIXUPS)
         df[opp] = df[opp].replace(TEAM_ABBR_FIXUPS)
 
-    def get_volume_stats(self, offers, date=datetime.today().date()):
+    def get_volume_stats(self, offers, date):
         """Predict minutes and normalize projections against the team-game minute budget.
 
         Scores each player in ``offers`` with the trained MIN model, then rescales
@@ -1316,7 +1316,7 @@ class StatsNBA(Stats):
             )
         return None
 
-    def check_combo_markets(self, market, player, date=datetime.today().date()):
+    def check_combo_markets(self, market, player, date):
         """Return an EV estimate for derived markets (combo, OREB/DREB split, fantasy) from archive."""
         player_games = self.short_gamelog.loc[
             self.short_gamelog[self.log_strings["player"]] == player
