@@ -1518,7 +1518,7 @@ def _scorer(*, failed=(), slack=0.1, weight=0.5):
             **corner,
             "slack": slack,
             "ships": not failed,
-            **{f"{gate}_pass": gate not in failed for gate in sweep_scoring._GATES},
+            **{f"{gate}_pass": gate not in failed for gate in sweep_scoring._SHIP_GATES},
             "g1_brier_diff_ci_hi": 0.003,
             "g4_pit_ks": 0.055 if "g4" in failed else 0.04,
             "g4_pit_ks_max": 0.05,

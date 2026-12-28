@@ -17,9 +17,10 @@ from sportstradamus.helpers import (
 from sportstradamus.helpers.distributions import _dp_cdf_pmf, _dp_mu_from_mean
 from sportstradamus.helpers.training_quotes import DFS_PLATFORM_BOOKS
 
-# Per-observation log-likelihood clamp for the DPO blend-weight fit — mirrors the
-# -20 outlier clamp in fit_model_weight so w is fit on the same scale.
-_DPO_WEIGHT_LOGLIK_CLAMP: float = -20.0
+# Per-observation log-likelihood clamp of every nll blend-weight fit (fit_model_weight,
+# fit_dpo_weight): an outlier cannot dominate the mean, and every family's w is fit on
+# one scale.
+_WEIGHT_LOGLIK_CLAMP: float = -20.0
 
 logger = get_logger(__name__)
 
@@ -319,7 +320,7 @@ def fit_model_weight(
     """Optimize the single blend weight between model predictions and
     bookmaker lines by maximizing clamped log-likelihood on validation data.
 
-    Log-likelihood is clamped at -20 per observation to prevent outlier
+    Log-likelihood is clamped at ``_WEIGHT_LOGLIK_CLAMP`` per observation to prevent outlier
     domination while preserving per-observation conditional discrimination.
 
     Returns a single float w in [0.05, 0.9].
@@ -360,7 +361,9 @@ def fit_model_weight(
             bl_loc = bl_ev - bl_sigma * delta * np.sqrt(2 / np.pi)
 
             base_logpdf = np.clip(
-                skewnorm.logpdf(result, bl_alpha, loc=bl_loc, scale=bl_sigma), -20, 0
+                skewnorm.logpdf(result, bl_alpha, loc=bl_loc, scale=bl_sigma),
+                _WEIGHT_LOGLIK_CLAMP,
+                0,
             )
 
             if (has_gate or has_hurdle_gate) and g_blend is not None:
@@ -389,7 +392,9 @@ def fit_model_weight(
                 gate_model=gate_model,
                 gate_book=gate_book,
             )
-            base_logpmf = np.clip(nbinom.logpmf(result_int, r_blend, p_blend), -20, 0)
+            base_logpmf = np.clip(
+                nbinom.logpmf(result_int, r_blend, p_blend), _WEIGHT_LOGLIK_CLAMP, 0
+            )
             if has_gate:
                 loglik = np.where(
                     result_int == 0,
@@ -413,7 +418,9 @@ def fit_model_weight(
             gate_model=gate_model,
             gate_book=gate_book,
         )
-        base_logpdf = np.clip(gamma.logpdf(result, alpha_bl, scale=1 / beta_bl), -20, 0)
+        base_logpdf = np.clip(
+            gamma.logpdf(result, alpha_bl, scale=1 / beta_bl), _WEIGHT_LOGLIK_CLAMP, 0
+        )
         if has_gate:
             loglik = np.where(
                 result == 0,
@@ -657,7 +664,7 @@ def fit_dpo_weight(model_ev, book_ev, result, model_phi, cv, blending, clusters=
             _, pmf = _dp_cdf_pmf(result, mu_bl, phi_bl)
             with np.errstate(divide="ignore"):
                 logpmf = np.log(pmf)
-            return float(-np.mean(np.clip(logpmf, _DPO_WEIGHT_LOGLIK_CLAMP, 0.0)))
+            return float(-np.mean(np.clip(logpmf, _WEIGHT_LOGLIK_CLAMP, 0.0)))
 
     return _minimize_weight(objective)
 

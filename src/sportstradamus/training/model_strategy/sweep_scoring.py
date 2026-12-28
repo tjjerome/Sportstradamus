@@ -13,8 +13,8 @@ import time
 
 import pandas as pd
 
-from sportstradamus.training.gate_rows import gate_row
-from sportstradamus.training.gate_thresholds import apply_thresholds, min_gate_slack
+from sportstradamus.training.gate_rows import SHIP_PRED_COL, gate_row
+from sportstradamus.training.gate_thresholds import _SHIP_GATES, apply_thresholds, min_gate_slack
 from sportstradamus.training.model_strategy.identity import (
     InactiveStrategyArtifactError,
     build_artifact_identity,
@@ -34,12 +34,6 @@ from sportstradamus.training.model_strategy.sweep_trials import (
     _run_deterministic_meditate,
 )
 from sportstradamus.training.testset import load_test_set
-
-_SHIP_PRED_COL = "Blended_EV"
-
-# The six offline ship gates (value + pass); a corner ships iff all pass. Mirrors
-# gate_thresholds._SHIP_GATES — apply_thresholds sets `ship` and min_gate_slack folds in all six.
-_GATES: tuple[str, ...] = ("g1", "g2", "g3", "g4", "g5", "g6")
 
 # A retrain corner can error mid-sweep — an invalid family/loss combo for the cell's data-driven
 # dist (e.g. a SkewNormal `dist_training_loss=crps` corner on a low-mean cell the pipeline trains as
@@ -77,7 +71,7 @@ def _score_corner(
     confirm walk's blind full-HPO sandbox. Both hold cross-fit validation rows, so one scorer ranks
     both.
     """
-    df = load_test_set(csv_path, _SHIP_PRED_COL)
+    df = load_test_set(csv_path, SHIP_PRED_COL)
     filedict = pd.read_pickle(mdl_path)
     context = _cell_context(league, market)
     artifact_identity = validate_strategy_artifacts(
@@ -93,7 +87,7 @@ def _score_corner(
     row = apply_thresholds(
         gate_row(
             df,
-            _SHIP_PRED_COL,
+            SHIP_PRED_COL,
             league=league,
             market=market,
             strategy=decode,
@@ -136,7 +130,7 @@ def _score_corner(
 
 def _failed_gates(row: object) -> list[str]:
     """The scored gates a corner fails (empty when it ships). Accepts a dict or a DataFrame row."""
-    return [g for g in _GATES if not row.get(f"{g}_pass", True)]
+    return [g for g in _SHIP_GATES if not row.get(f"{g}_pass", True)]
 
 
 def _verdict(row: object) -> str:

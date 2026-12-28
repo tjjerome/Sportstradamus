@@ -40,7 +40,7 @@ from sportstradamus.helpers.provenance import git_sha
 from sportstradamus.training.gate_mean import _corr, _segment_masks
 from sportstradamus.training.gate_probability import _brier_skill_score
 from sportstradamus.training.gate_rows import (
-    DEFAULT_PRED_COL,
+    SHIP_PRED_COL,
     _decode_strategy_for_frame,
     gate_row,
     write_gate_scorecard,
@@ -423,7 +423,7 @@ def _resolve_diff_cell(
 @click.option(
     "--pred-col",
     type=click.Choice(["EV", "Blended_EV"]),
-    default=DEFAULT_PRED_COL,
+    default=SHIP_PRED_COL,
     help="Predicted-mean column to evaluate. Blended_EV = fused ship gate (default); EV = raw model.",
 )
 @click.option("--strategy", default="unlabeled", help="Strategy label for the run log.")

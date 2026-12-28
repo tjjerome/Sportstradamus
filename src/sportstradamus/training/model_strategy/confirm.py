@@ -68,6 +68,7 @@ from sportstradamus.scripts.tail_pricing import price_dumps
 
 # _cell_context, _priced_baseline, _archive_read_only and NOMINEE_LEDGER_PATH are read off their
 # sweep modules at call time, not imported: one binding means one monkeypatch covers every caller.
+from sportstradamus.training.gate_rows import SHIP_PRED_COL
 from sportstradamus.training.model_strategy import (
     confirm_nominees,
     confirm_runs,
@@ -81,7 +82,6 @@ from sportstradamus.training.model_strategy.identity import corner_fingerprint
 from sportstradamus.training.model_strategy.progress import human_seconds, wrapped
 from sportstradamus.training.model_strategy.registry import CellContext
 from sportstradamus.training.model_strategy.sweep_corners import _incumbent_corner
-from sportstradamus.training.model_strategy.sweep_scoring import _SHIP_PRED_COL
 from sportstradamus.training.model_strategy.sweep_trials import _TEST_SETS_ROOT
 from sportstradamus.training.ship_config import WITHHELD, load_stat_meta
 from sportstradamus.training.supersede import _supersede_headline, supersede_verdict
@@ -161,7 +161,7 @@ def _priced_guard(cand: dict, backup: pathlib.Path | None, w_refit: float) -> li
     lg, mkt = cand["league"], cand["market"]
     slug = market_file_slug(lg, mkt)
     refit = _TEST_SETS_ROOT / f"{slug}.csv"
-    baseline = None if backup is None else load_test_set(backup / refit.name, _SHIP_PRED_COL)
+    baseline = None if backup is None else load_test_set(backup / refit.name, SHIP_PRED_COL)
     p2 = None
     if cand["priced_tier"] == "P2":
         with sweep_trials._archive_read_only() as con:
@@ -177,7 +177,7 @@ def _priced_guard(cand: dict, backup: pathlib.Path | None, w_refit: float) -> li
                 click.echo(f"  no P2 rungs: {reason}")
         p2 = p2_rungs(arms[0][0], arms[1][0])
     table = priced_select.contrast(
-        priced_select.served(load_test_set(refit, _SHIP_PRED_COL)),
+        priced_select.served(load_test_set(refit, SHIP_PRED_COL)),
         None if baseline is None else priced_select.served(baseline),
         slug,
         p2,
@@ -267,9 +267,9 @@ def _supersede_one(
         if failed:
             return (lg, mkt, "HELD", prefix + failed)
         verdict = supersede_verdict(
-            load_test_set(backup / f"{slug}.csv", _SHIP_PRED_COL),
-            load_test_set(_TEST_SETS_ROOT / f"{slug}.csv", _SHIP_PRED_COL),
-            _SHIP_PRED_COL,
+            load_test_set(backup / f"{slug}.csv", SHIP_PRED_COL),
+            load_test_set(_TEST_SETS_ROOT / f"{slug}.csv", SHIP_PRED_COL),
+            SHIP_PRED_COL,
             league=lg,
             market=mkt,
         )
@@ -393,9 +393,9 @@ def _blind_failures(
     if run.failed or reference is None:
         return run.failed
     verdict = supersede_verdict(
-        load_test_set(reference.dump, _SHIP_PRED_COL),
-        load_test_set(run.dump, _SHIP_PRED_COL),
-        _SHIP_PRED_COL,
+        load_test_set(reference.dump, SHIP_PRED_COL),
+        load_test_set(run.dump, SHIP_PRED_COL),
+        SHIP_PRED_COL,
         league=run.candidate["league"],
         market=run.candidate["market"],
     )
@@ -424,7 +424,7 @@ def _priced_pick(
             click.echo(f"  {label}: blind FAIL {' '.join(run.failed)}")
             continue
         read = priced_select.selection_columns(
-            load_test_set(run.dump, _SHIP_PRED_COL), baseline, slug
+            load_test_set(run.dump, SHIP_PRED_COL), baseline, slug
         )
         sane = read["priced_mean_ratio"] <= priced_select.MEAN_SANITY
         excluded = [*run.failed, *([] if sane else ["mean scan"])]

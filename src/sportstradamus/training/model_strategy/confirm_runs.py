@@ -24,7 +24,7 @@ from sportstradamus.helpers.io import (
     model_pickle_path,
 )
 from sportstradamus.stats.model_dependencies import DEPENDENCY_NAMESPACE
-from sportstradamus.training.gate_thresholds import _GATE1_NONINF_MARGIN
+from sportstradamus.training.gate_thresholds import _GATE1_NONINF_MARGIN, _SHIP_GATES
 from sportstradamus.training.lineage import (
     MATRIX_BUILDER_VERSION,
     MATRIX_SCHEMA_VERSION,
@@ -54,7 +54,6 @@ from sportstradamus.training.model_strategy.sweep_ledger import (
     _crossfit_ledger,
 )
 from sportstradamus.training.model_strategy.sweep_scoring import (
-    _GATES,
     EVAL_SPLIT_CROSSFIT,
     EVAL_SPLIT_TEST,
     _failed_gates,
@@ -76,24 +75,10 @@ _CONFIRM_LOG_ROOT = _REPO_ROOT / "research" / "logs" / "confirm"
 # refit auto-reverts.
 _CONFIRM_TIMEOUT_S = 4 * 3600
 # The exact model_stats identity columns the official ship verdict is bound to.
-_SHIP_IDENTITY_COLUMNS = [
-    "league",
-    "market",
-    "strategy_slug",
-    "structural_strategy",
-    "strategy_signature",
-    "strategy_implementation_version",
-    "artifact_schema_version",
-    "strategy_status",
-    "strategy_controls_json",
-    "strategy_corner_fingerprint",
-    "strategy_matrix_hash",
-    "strategy_split_fingerprint",
-    "ship",
-]
+_SHIP_IDENTITY_COLUMNS = ["league", "market", *_IDENTITY_COLUMNS, "ship"]
 # The six ship-gate booleans in model_stats.parquet (nullable BooleanDtype; pd.NA means the
 # scorecard never ran, which counts as not passing here).
-_GATE_COLS: tuple[str, ...] = tuple(f"{g}_pass" for g in _GATES)
+_GATE_COLS: tuple[str, ...] = tuple(f"{g}_pass" for g in _SHIP_GATES)
 # brief R3: separates the 9 addressable near-miss ledger rows from the 4 structural
 # failures at excess >= 0.049.
 _G4_RETRY_MAX_EXCESS: float = 0.010
@@ -271,7 +256,7 @@ def _failed_gates_after(league: str, market: str) -> list[str]:
     row = _cell_row(league, market, ["league", "market", *_GATE_COLS])
     if row is None:
         return ["(no model_stats row)"]
-    return [g for g in _GATES if not bool(row[f"{g}_pass"])]
+    return [g for g in _SHIP_GATES if not bool(row[f"{g}_pass"])]
 
 
 def _frozen_matrix_dir(league: str, market: str) -> pathlib.Path:

@@ -344,14 +344,15 @@ def _calibration_penalty(
             mean_anchor=None,
         )
         shape_ceiling = dist_info["shape_ceiling"]
+        c_floor, c_cap = _DISPERSION_C_BOUNDS
         if dist == "DPO":
-            upper = min(10.0, _DP_PHI_CEILING / float(np.max(decoded.phi)))
+            upper = min(c_cap, _DP_PHI_CEILING / float(np.max(decoded.phi)))
         else:
             mean_shape = np.mean(decoded.r if dist in ("NegBin", "ZINB") else decoded.alpha)
             if mean_shape > 0 and shape_ceiling is not None and not np.isnan(shape_ceiling):
-                upper = min(10.0, shape_ceiling / mean_shape)
+                upper = min(c_cap, shape_ceiling / mean_shape)
             else:
-                upper = 10.0
+                upper = c_cap
         c_opt = minimize_scalar(
             lambda c: _dispersion_pit_ks_loss(
                 c,
@@ -363,7 +364,7 @@ def _calibration_penalty(
                 alpha_blend_val=decoded.alpha,
                 phi_blend_val=decoded.phi,
             ),
-            bounds=(0.1, upper),
+            bounds=(c_floor, upper),
             method="bounded",
             # xatol 0.01: each loss eval prices the whole lattice CDF over the pool x 25
             # draws; default tolerance burns ~3x the evals refining c digits the

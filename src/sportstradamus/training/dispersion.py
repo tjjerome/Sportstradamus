@@ -16,9 +16,18 @@ from sportstradamus.training import posthoc
 from sportstradamus.training.decode import _scale_mixture
 from sportstradamus.training.gate_shape import _randomized_pit_draws, _randomized_pit_ks
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
-from sportstradamus.training.skewnorm_dispersion import fit_skewnorm_dispersion_skew
+from sportstradamus.training.skewnorm_dispersion import (
+    _DISPERSION_C_BOUNDS,
+    fit_skewnorm_dispersion_skew,
+)
 
 logger = get_logger(__name__)
+
+# Every family's scalar fit searches the SkewNormal range; a shape ceiling can only lower the cap.
+_C_FLOOR, _C_CAP = _DISPERSION_C_BOUNDS
+# Weight of the log(c)² brake both count objectives add, so a flat objective cannot drive
+# ``c`` to an extreme.
+_LOG_C_PENALTY: float = 0.01
 
 
 def _dispersion_crps_loss(
@@ -64,7 +73,7 @@ def _dispersion_crps_loss(
         alpha_cal = alpha_blend_val * c
         scale_cal = val_weighted_mean / alpha_cal
         crps = gamma_crps(y_val_arr, alpha_cal, scale_cal, gate=gate_blend_val)
-    reg = 0.01 * np.log(c) ** 2
+    reg = _LOG_C_PENALTY * np.log(c) ** 2
     return np.mean(crps) + reg
 
 
@@ -119,14 +128,14 @@ def _dispersion_pit_ks_loss(
 
     The PIT-KS counterpart of :func:`_dispersion_crps_loss`: it minimizes the exact statistic
     Gate 4 scores instead of CRPS, mirroring the SkewNormal branch (which already fits its
-    scale on the served PIT-KS). The same ``0.01·log(c)²`` brake as the CRPS path keeps a
+    scale on the served PIT-KS). The same ``_LOG_C_PENALTY·log(c)²`` brake as the CRPS path keeps a
     flat objective from driving ``c`` to an extreme (research brief open-question 2 guard).
     """
     params = _count_pit_frame(
         dist, c, val_weighted_mean, gate_blend_val, r_blend_val, alpha_blend_val, phi_blend_val
     )
     ks = _randomized_pit_ks(params, dist, y_val_arr, strategy=TARGET_NORM_NONE)
-    reg = 0.01 * np.log(c) ** 2
+    reg = _LOG_C_PENALTY * np.log(c) ** 2
     return ks + reg
 
 
@@ -187,7 +196,7 @@ def _calibrate_mixture_dispersion(out: dict, fused: dict, y_val_arr: np.ndarray)
             strategy=TARGET_NORM_NONE,
         )
 
-    disp_result = minimize_scalar(_served_pit_ks, bounds=(0.1, 10.0), method="bounded")
+    disp_result = minimize_scalar(_served_pit_ks, bounds=_DISPERSION_C_BOUNDS, method="bounded")
     c_opt = disp_result.x
     out["c_opt"] = c_opt
     out["mix_blend_test"] = _scale_mixture(fused["mix_blend_test"], c_opt)
@@ -208,7 +217,7 @@ def _calibrate_dpo_dispersion(
     """
     phi_blend_val = fused["phi_blend_val"]
     val_weighted_mean = fused["weighted_mean_val"]
-    upper_bound = min(10.0, _DP_PHI_CEILING / float(np.max(phi_blend_val)))
+    upper_bound = min(_C_CAP, _DP_PHI_CEILING / float(np.max(phi_blend_val)))
     disp_loss = (
         _dispersion_pit_ks_loss if count_dispersion_objective == "pit_ks" else _dispersion_crps_loss
     )
@@ -221,7 +230,7 @@ def _calibrate_dpo_dispersion(
             gate_blend_val=None,
             phi_blend_val=phi_blend_val,
         ),
-        bounds=(0.1, upper_bound),
+        bounds=(_C_FLOOR, upper_bound),
         method="bounded",
     )
     c_opt = disp_result.x
@@ -247,8 +256,8 @@ def _calibrate_count_dispersion(
     val_weighted_mean = fused["weighted_mean_val"]
 
     mean_shape = np.mean(r_blend_val) if dist in ("NegBin", "ZINB") else np.mean(alpha_blend_val)
-    max_c = shape_ceiling / mean_shape if mean_shape > 0 else 10.0
-    upper_bound = min(10.0, max_c)
+    max_c = shape_ceiling / mean_shape if mean_shape > 0 else _C_CAP
+    upper_bound = min(_C_CAP, max_c)
 
     # Lever 2: minimize the served Gate-4 PIT-KS instead of CRPS when opted in. Same
     # signature, so the objective is a drop-in swap; default keeps the CRPS production path.
@@ -265,7 +274,7 @@ def _calibrate_count_dispersion(
             r_blend_val=r_blend_val,
             alpha_blend_val=alpha_blend_val,
         ),
-        bounds=(0.1, upper_bound),
+        bounds=(_C_FLOOR, upper_bound),
         method="bounded",
     )
     c_opt = disp_result.x

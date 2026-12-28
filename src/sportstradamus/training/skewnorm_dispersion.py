@@ -15,8 +15,9 @@ from sportstradamus.helpers.distributions import skewnormal_loc_from_mean
 from sportstradamus.training.gate_shape import _randomized_pit_ks
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
 
-# Search range for the SkewNormal dispersion scalar c (fit_skewnorm_dispersion_c). Lower
-# bound permits tightening an over-wide cell; upper bound matches the count branch's hard cap.
+# Search range for the dispersion scalar c: the SkewNormal fit here, the count and mixture fits
+# (dispersion.py) and the per-trial search fits (calibrated_search.py). The lower bound permits
+# tightening an over-wide cell.
 _DISPERSION_C_BOUNDS: tuple[float, float] = (0.1, 10.0)
 # Clamp on the Lever-4a additive skew shift s (fit_skewnorm_dispersion_skew). Heavy-tail
 # yards cells rail the fit at |s| = 3 and still fail Gate 4; the measured PIT-KS transfer

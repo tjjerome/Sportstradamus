@@ -68,12 +68,13 @@ from sportstradamus.training.testset import ACTUAL_COL
 #     backdated Kelly sim (supersede_verdict, diff mode).
 #   * devel -> main: the live Gate 2 of training/graduation.py (`ship graduation`).
 
-# The ship gates score the fused ``Blended_EV`` — what the parlay actually drafts and what
-# ``report.compute_gates`` scores in production (``report._SHIP_PRED_COL``). Default the CLI /
-# A-B to that same column so a scorecard reflects the shipping decision rather than the raw
-# model's pre-fusion compression. The raw-model-EV view stays available via ``--pred-col EV``
-# and is always reported alongside as ``g2_star_z_raw`` / ``g3_bench_z_raw``.
-DEFAULT_PRED_COL = "Blended_EV"
+# The ship gates score the fused ``Blended_EV`` — what the parlay actually drafts — so Gates
+# 2/3 see the number that is bet: the training report, the sweep and the confirm walk all
+# score this column, and the scorecard CLI / A-B defaults to it so a scorecard reflects the
+# shipping decision rather than the raw model's pre-fusion compression. The raw-model-EV view
+# stays available via ``--pred-col EV`` and is always reported alongside as
+# ``g2_star_z_raw`` / ``g3_bench_z_raw``.
+SHIP_PRED_COL = "Blended_EV"
 
 
 def _round_gate_value(v: float | None) -> float | None:
@@ -313,7 +314,7 @@ def compute_gates(
     league: str,
     market: str,
     strategy: str = "meditate",
-    pred_col: str = DEFAULT_PRED_COL,
+    pred_col: str = SHIP_PRED_COL,
     prior_g6_fired: bool | None = None,
 ) -> dict[str, object]:
     """Per-cell ship-gate column dict for inline use by ``training.report``.

@@ -40,7 +40,7 @@ from sportstradamus.training.config import (
     save_cv_std_config,
     save_zi_config,
 )
-from sportstradamus.training.gate_rows import compute_gates
+from sportstradamus.training.gate_rows import SHIP_PRED_COL, compute_gates
 from sportstradamus.training.gate_thresholds import recent_form_fired
 from sportstradamus.training.labels import over_label
 from sportstradamus.training.model_strategy import (
@@ -51,12 +51,6 @@ from sportstradamus.training.model_strategy import (
 from sportstradamus.training.testset import ACTUAL_COL, load_test_set
 
 logger = get_logger(__name__)
-
-# Ship gates score the FUSED mean — the parlay drafts ``Blended_EV``, not the raw model
-# ``EV`` — so Gates 2/3 see the number that's actually bet (the raw-EV compression view
-# rides along as the reported ``*_z_raw`` columns). Distinct from the scorecard CLI's
-# ``--pred-col`` default, which stays ``EV`` for the model-only compression A/B.
-_SHIP_PRED_COL = "Blended_EV"
 
 # Tri-state ship-gate columns. Cast at the parquet boundary to the pandas
 # nullable BooleanDtype so a missing scorecard run round-trips as pd.NA
@@ -428,7 +422,7 @@ def _layer_gates_from_test_set(
         )
         return
     try:
-        df = load_test_set(test_set_path, _SHIP_PRED_COL)
+        df = load_test_set(test_set_path, SHIP_PRED_COL)
     except (ValueError, KeyError) as e:
         logger.warning("scorecard skip %s/%s: %s", league, market, e)
         return
@@ -440,7 +434,7 @@ def _layer_gates_from_test_set(
             df,
             league=league,
             market=market,
-            pred_col=_SHIP_PRED_COL,
+            pred_col=SHIP_PRED_COL,
             prior_g6_fired=prior_g6_fired,
         )
     )

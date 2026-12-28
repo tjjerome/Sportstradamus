@@ -14,12 +14,13 @@ import pandas as pd
 from sportstradamus.helpers.io import _atomic_write_parquet, market_file_slug
 from sportstradamus.helpers.training_quotes import AUTHENTIC, PRICED_AUTHENTICITY
 from sportstradamus.scripts.tail_pricing import ladder_rungs
+from sportstradamus.training.gate_rows import SHIP_PRED_COL
 from sportstradamus.training.model_strategy import priced_select
 from sportstradamus.training.model_strategy.progress import echo_above_bar
 from sportstradamus.training.model_strategy.registry import CellContext, StrategySpec
 from sportstradamus.training.model_strategy.sweep_board import _board_float
 from sportstradamus.training.model_strategy.sweep_cells import _REPO_ROOT, _training_matrix_path
-from sportstradamus.training.model_strategy.sweep_scoring import _SHIP_PRED_COL, _failed_gates
+from sportstradamus.training.model_strategy.sweep_scoring import _failed_gates
 from sportstradamus.training.model_strategy.sweep_trials import _archive_read_only, _dump_paths
 from sportstradamus.training.ship_config import STAT_META_PATH, WITHHELD, load_stat_meta
 from sportstradamus.training.testset import load_test_set
@@ -41,7 +42,7 @@ def _priced_baseline(context: CellContext, csv_path: pathlib.Path) -> priced_sel
     authentic rows and it counts no rung (PR-1.6); one with too few is not judged against the book.
     """
     league, market = context.league, context.market
-    rows = priced_select.served(load_test_set(csv_path, _SHIP_PRED_COL))
+    rows = priced_select.served(load_test_set(csv_path, SHIP_PRED_COL))
     if load_stat_meta(pathlib.Path(str(STAT_META_PATH)))[league][market].get("shipped") == WITHHELD:
         tier, incumbent = priced_select.tier(rows, (AUTHENTIC,), 0), None
         if tier == "U":
@@ -88,7 +89,7 @@ def _priced(
     if baseline is None or "failure" in row:
         return row
     csv_path, _ = _dump_paths(context.league, context.market, corner, spec)
-    dump = load_test_set(csv_path, _SHIP_PRED_COL)
+    dump = load_test_set(csv_path, SHIP_PRED_COL)
     cell = market_file_slug(context.league, context.market)
     return {**row, **priced_select.selection_columns(dump, baseline, cell)}
 
