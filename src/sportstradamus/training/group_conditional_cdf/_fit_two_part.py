@@ -186,8 +186,6 @@ def fit_two_part(
         blob=blob,
         oof_pit_draws=oof_pit,
         oof_positive_pit=oof_positive,
-        oof_mapped_low=oof_line_low,
-        oof_mapped_high=oof_line_high,
         oof_mapped_under=oof_mapped_under,
         oof_candidate_over=oof_candidate,
         oof_pooled_over=oof_pooled,

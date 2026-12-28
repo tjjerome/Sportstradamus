@@ -470,7 +470,9 @@ ignore_names = [
     # as dict keys.
     "role_boundary", "rb_boundary_residual", "missing_book", "schema_version",
     "line_probability_only", "temperature_fit_scope", "probability_pool", "position_cdf",
-    "affine_bounds", "fit_audit", "oof_mapped_low", "oof_mapped_high", "oof_candidate_over",
+    "affine_bounds", "fit_audit",
+    # The group-CDF fits' out-of-fold candidate probabilities: only the fits' tests read them.
+    "oof_candidate_over",
     # A LightGBM Dataset setting, assigned on the object.
     "free_raw_data",
     # torch.distributions' protocol, read by torch and lightgbmlss.

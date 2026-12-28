@@ -193,8 +193,6 @@ class TwoPartCalibrationFit:
     blob: TwoPartCalibrationBlob
     oof_pit_draws: np.ndarray
     oof_positive_pit: np.ndarray
-    oof_mapped_low: np.ndarray
-    oof_mapped_high: np.ndarray
     oof_mapped_under: np.ndarray
     oof_candidate_over: np.ndarray
     oof_pooled_over: np.ndarray
