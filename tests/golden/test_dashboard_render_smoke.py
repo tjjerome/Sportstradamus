@@ -747,9 +747,8 @@ _TRAINING_ROWS = [
 ]
 
 
-def test_lab_training_renders_gate_matrix_and_glance_strip(monkeypatch, tmp_path):
-    """P8 Task B5 smoke: Lab Training navigates clean with the g6 Ship-gates columns,
-    the run-at-a-glance strip, and the gate matrix.
+def _training_lab(monkeypatch, tmp_path, rows: list[dict]) -> AppTest:
+    """Lab Training over a model-stats file of ``rows``, not yet run.
 
     ``MODEL_STATS_PATH`` is imported directly into ``lab_training.py`` (not via
     ``dashboard.data``) — a third binding beyond ``helpers.io`` and ``dashboard.data``
@@ -778,7 +777,7 @@ def test_lab_training_renders_gate_matrix_and_glance_strip(monkeypatch, tmp_path
     would need the same ``importlib.import_module`` treatment.
     """
     fixture = tmp_path / "model_stats.parquet"
-    pd.DataFrame(_TRAINING_ROWS).to_parquet(fixture)
+    pd.DataFrame(rows).to_parquet(fixture)
     missing_live_metrics = tmp_path / "live_metrics_per_market.parquet"
     st.cache_data.clear()
 
@@ -808,6 +807,13 @@ def test_lab_training_renders_gate_matrix_and_glance_strip(monkeypatch, tmp_path
     at.run()
     at.switch_page("surfaces/lab_training.py")
     at._page_hash = calc_hash("lab-training")  # see module docstring
+    return at
+
+
+def test_lab_training_renders_gate_matrix_and_glance_strip(monkeypatch, tmp_path):
+    """P8 Task B5 smoke: Lab Training navigates clean with the g6 Ship-gates columns,
+    the run-at-a-glance strip, and the gate matrix."""
+    at = _training_lab(monkeypatch, tmp_path, _TRAINING_ROWS)
     at.run()
     assert not at.exception
     assert _hero_kicker(at) == "TRAINING"
@@ -815,6 +821,18 @@ def test_lab_training_renders_gate_matrix_and_glance_strip(monkeypatch, tmp_path
     assert tile_labels.get("Cells trained") == "2"
     assert tile_labels.get("Shipping") == "1"
     assert tile_labels.get("One gate short") == "1"
+
+
+def test_lab_training_says_when_no_cell_passes_the_filters(monkeypatch, tmp_path):
+    """A filter no trained cell matches drew a funnel of zeros, a bare Gate matrix heading and
+    nine empty tables; the page now says so and stops."""
+    at = _training_lab(monkeypatch, tmp_path, _TRAINING_ROWS)
+    at.session_state["lab_filter_selection"] = {"shipped": ["withheld"], "dist": ["ZINB"]}
+    at.run()
+    assert not at.exception
+    assert "No trained cell matches the current filters." in _empty_marks(at)
+    assert not at.get("plotly_chart")
+    assert not at.dataframe
 
 
 @pytest.mark.slow

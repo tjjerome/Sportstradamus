@@ -348,6 +348,9 @@ if sel_lifecycle:
 stat_meta = load_stat_meta()
 lab_sel = render_lab_filters(stat_meta, collapsed=True)
 view = apply_lab_filters(view, stat_meta, lab_sel)
+if view.empty:
+    empty_mark("No trained cell matches the current filters.")
+    st.stop()
 
 matrix = gate_matrix_frame(view)
 one_gate_short = int((matrix["n_fails"] == 1).sum())
@@ -377,8 +380,7 @@ section(
     hint="Cells by gate, one gate short first, then the most fails, then the lowest BSS. "
     "● passes, ○ fails.",
 )
-if not matrix.empty:
-    render_gate_matrix(matrix)
+render_gate_matrix(matrix)
 
 tabs = st.tabs(list(TAB_COLUMNS.keys()))
 for tab, name in zip(tabs, TAB_COLUMNS.keys(), strict=True):
