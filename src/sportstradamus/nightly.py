@@ -901,8 +901,8 @@ def _write_resolve_meta(
         "history_total": len(history),
         "history_pending": int(history["Actual"].isna().sum()),
     }
-    meta_path = pkg_resources.files(data) / "runtime" / "resolve_meta.json"
-    meta_path.write_text(json.dumps(meta, indent=2))
+    # Atomic: the dashboard reads this file while the job runs and fails on half a file.
+    _atomic_write_json(meta, pkg_resources.files(data) / "runtime" / "resolve_meta.json")
 
     click.echo(
         f"Done. History: {n_resolved_hist} resolved. "
