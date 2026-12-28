@@ -40,14 +40,17 @@ def section(text: str, hint: str | None = None) -> None:
     """
     title = f' title="{html.escape(hint, quote=True)}"' if hint else ""
     st.markdown(
-        f'<div class="section-kicker"{title}>◈ {html.escape(text)}</div>', unsafe_allow_html=True
+        f'<div class="section-kicker" role="heading" aria-level="2"{title}>'
+        f"◈ {html.escape(text)}</div>",
+        unsafe_allow_html=True,
     )
 
 
 def empty_mark(title: str) -> None:
     """A faint eclipse in place of an empty-state sentence; the sentence rides its hover title."""
+    name = html.escape(title, quote=True)
     st.markdown(
-        f'<div class="empty-mark" title="{html.escape(title, quote=True)}">{ECLIPSE}</div>',
+        f'<div class="empty-mark" title="{name}" role="img" aria-label="{name}">{ECLIPSE}</div>',
         unsafe_allow_html=True,
     )
 
@@ -57,16 +60,21 @@ def reading(text: str, marks: str = "") -> None:
 
     ``marks`` is legend glyph HTML set beside the seal, each glyph titled with what it means.
     """
+    name = html.escape(text, quote=True)
     st.markdown(
-        f'<div class="reading" title="{html.escape(text, quote=True)}">'
-        f'<span class="reading-seal">◈</span>{marks}</div>',
+        f'<div class="reading" title="{name}">'
+        f'<span class="reading-seal" role="img" aria-label="{name}">◈</span>{marks}</div>',
         unsafe_allow_html=True,
     )
 
 
 def legend_mark(glyph: str, color: str, name: str) -> str:
     """One legend glyph for :func:`reading`, in ``color``, naming itself on hover."""
-    return f'<span style="color:{color}" title="{html.escape(name, quote=True)}">{glyph}</span>'
+    named = html.escape(name, quote=True)
+    return (
+        f'<span style="color:{color}" title="{named}" role="img" aria-label="{named}">'
+        f"{glyph}</span>"
+    )
 
 
 @dataclass(frozen=True)

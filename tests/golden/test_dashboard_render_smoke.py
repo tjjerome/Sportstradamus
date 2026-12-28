@@ -911,5 +911,21 @@ def test_stat_strip_colors_a_delta_by_its_verdict_and_section_hovers_its_hint(mo
 
     hero.section("By side", hint="Realized by side at platform payouts")
     assert drawn == [
-        '<div class="section-kicker" title="Realized by side at platform payouts">◈ By side</div>'
+        '<div class="section-kicker" role="heading" aria-level="2" '
+        'title="Realized by side at platform payouts">◈ By side</div>'
     ]
+
+
+def test_marks_that_speak_only_through_a_hover_title_carry_an_accessible_name(monkeypatch):
+    """A hover title on a plain ``<div>`` names nothing for a screen reader, and these marks
+    have no other text: the empty state's eclipse, a chart's seal and its legend glyphs."""
+    from sportstradamus.dashboard.components import hero
+
+    drawn = []
+    monkeypatch.setattr(hero.st, "markdown", lambda body, **_: drawn.append(body))
+    hero.empty_mark("No slips yet")
+    hero.reading("Dots on the line are fair", hero.legend_mark("●", hero.GRAY, "Standard line"))
+    empty, reading = drawn
+    assert 'role="img" aria-label="No slips yet"' in empty
+    assert 'role="img" aria-label="Dots on the line are fair"' in reading
+    assert 'role="img" aria-label="Standard line"' in reading
