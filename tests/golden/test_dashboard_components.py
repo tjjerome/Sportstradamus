@@ -29,7 +29,7 @@ from streamlit.testing.v1 import AppTest
 from sportstradamus.collectors import headshots
 from sportstradamus.dashboard import assets, theme
 from sportstradamus.dashboard.columns import format_countdown
-from sportstradamus.dashboard.components import form_spark
+from sportstradamus.dashboard.components import form_spark, game_replay
 from sportstradamus.dashboard.components.form_spark import form_sparks
 from sportstradamus.dashboard.components.glyphs import countdown_mark, game_shape_glyph
 from sportstradamus.dashboard.components.satellite_picker import PER_GAME_CAP, satellite_groups
@@ -82,6 +82,36 @@ def test_form_colors_the_bar_by_whether_the_game_cleared():
 
     assert {r["fill"] for r in _rects(form_svg([20.0, 30.0], 15.0))} == {theme.GREEN}
     assert {r["fill"] for r in _rects(form_svg([1.0, 2.0], 15.0))} == {theme.RED}
+
+
+def _receipts_switches():  # an AppTest script body: it runs without this module's imports
+    import streamlit as st
+
+    from sportstradamus.dashboard.components.by_side import render_by_side
+    from sportstradamus.dashboard.components.game_replay import render_game_replay
+
+    render_by_side(st.session_state["split"])
+    render_game_replay()
+
+
+def test_the_split_and_the_replay_period_stay_lit(monkeypatch):
+    """A second click on the lit segment would clear it while the table kept its choice."""
+    rates = dict.fromkeys(("hit_rate", "breakeven_rate", "pred_rate", "book_rate"), 0.5)
+    split = pd.DataFrame(
+        [{"split": "side", "key": "all", "side": "Over", "n": 10, "units": 1.0, "roi": 0.1} | rates]
+    )
+    cell = {"League": "NFL", "Game Window": "full", "Game Market": "total", "Pillar": "Model"}
+    replay = pd.DataFrame(
+        [cell | {"Horizon": "14d", "Price Source": "Published forecast", "Brier": 0.2, "Lines": 5}]
+    ).assign(ROI=None, Wagers=None, Pending=None)
+    monkeypatch.setattr(game_replay, "load_game_replay", lambda: replay)
+    monkeypatch.setattr(game_replay, "sport_filtered", lambda frame: frame)
+    at = AppTest.from_function(_receipts_switches, default_timeout=15)
+    at.session_state["split"] = split
+    at.run()
+    assert not at.exception
+    for key in ("receipts_by_side_split", "game_replay_horizon"):
+        assert at.segmented_control(key=key).proto.required, key
 
 
 def test_every_hex_is_a_theme_token():

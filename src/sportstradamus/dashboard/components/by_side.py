@@ -75,16 +75,14 @@ def render_by_side(stats: pd.DataFrame) -> None:
     if stats.empty:
         empty_mark("No recommended legs settled in this window")
         return
-    split = (
-        st.segmented_control(
-            "Split",
-            list(_SPLIT_LABELS),
-            default="side",
-            format_func=_SPLIT_LABELS.get,
-            key="receipts_by_side_split",
-            label_visibility="collapsed",
-        )
-        or "side"
+    split = st.segmented_control(
+        "Split",
+        list(_SPLIT_LABELS),
+        default="side",
+        required=True,
+        format_func=_SPLIT_LABELS.get,
+        key="receipts_by_side_split",
+        label_visibility="collapsed",
     )
 
     headline = stats[stats["split"] == "side"].set_index("side")

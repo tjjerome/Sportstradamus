@@ -450,6 +450,9 @@ def test_the_board_prices_every_leg_as_a_three_pick_power_pick(monkeypatch, tmp_
     row = _grid_rows(at).iloc[0]
     assert row["Player"] == "E. Passed"
     assert row["Win %"] == 54 and row["EV"] == pytest.approx(0.54 * 6.5 ** (1 / 3))
+    # A second click on a lit segment would clear it while the page went on filtering by it.
+    for key in ("board_platform", "board_sort", "board_level", "board_side"):
+        assert at.segmented_control(key=key).proto.required, key
     at.segmented_control(key="board_platform").set_value("Sleeper").run()
     assert not at.exception
     [sleeper] = _grid_rows(at).to_dict("records")

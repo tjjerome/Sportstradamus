@@ -391,6 +391,7 @@ def test_the_opponent_filter_on_the_history_tab_keeps_its_choice(monkeypatch):
         return len(bars)
 
     assert games() == 3
+    assert at.segmented_control[0].proto.required
     at.segmented_control[0].set_value("vs BOS").run()
     assert games() == 2
     at.button[0].click().run()

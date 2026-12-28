@@ -94,16 +94,15 @@ def platform_toggle(platforms: Sequence[str], key: str, *, locked: bool = False)
     preferred = ss.get("entry_platform", ss[PLATFORM])
     if preferred not in options:
         preferred = options[0]
-    # A second press on the active button deselects it: the page stays on that app.
-    choice = st.segmented_control(
+    ss.entry_platform = st.segmented_control(
         "Platform",
         options,
         default=preferred,
+        required=True,
         key=key,
         disabled=locked,
         label_visibility="collapsed",
     )
-    ss.entry_platform = choice or preferred
     return ss.entry_platform
 
 

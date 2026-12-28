@@ -88,11 +88,13 @@ platform_col, sort_col, search_col = st.columns([1, 1.4, 2])
 with platform_col:
     platform = platform_toggle(offers["Platform"].dropna().unique(), "board_platform")
 other_platform = holds_other_app(platform)
-sort_key = (
-    sort_col.segmented_control(
-        "Sort by", list(SORTS), default="EV", key="board_sort", label_visibility="collapsed"
-    )
-    or "EV"
+sort_key = sort_col.segmented_control(
+    "Sort by",
+    list(SORTS),
+    default="EV",
+    required=True,
+    key="board_sort",
+    label_visibility="collapsed",
 )
 query = search_col.text_input(
     "Search", placeholder="Player or team", key="board_search", label_visibility="collapsed"
@@ -112,14 +114,21 @@ with filter_host:
         "Correlated with slip only", value=False, key="board_corr", disabled=not legs
     )
     level_col, side_col = st.columns(2)
-    level = (
-        level_col.segmented_control(
-            "Lines", ["All", "Players", "Teams"], default="All", key="board_level", wrap=True
-        )
-        or "All"
+    level = level_col.segmented_control(
+        "Lines",
+        ["All", "Players", "Teams"],
+        default="All",
+        required=True,
+        key="board_level",
+        wrap=True,
     )
     side = side_col.segmented_control(
-        "Side", ["All", "Over", "Under"], default="All", key="board_side", wrap=True
+        "Side",
+        ["All", "Over", "Under"],
+        default="All",
+        required=True,
+        key="board_side",
+        wrap=True,
     )
     league_col, market_col = st.columns(2)
     with league_col:
@@ -169,7 +178,7 @@ if selected_markets:
     filtered = filtered.loc[filtered["Market"].isin(selected_markets)]
 if query.strip():
     filtered = filtered.loc[columns.search_mask(filtered, query)]
-if side and side != "All":
+if side != "All":
     # Scoring stores every game selection as Over, including away teams and unders.
     direction = filtered["Bet"]
     if filtered["Game Market"].notna().any():

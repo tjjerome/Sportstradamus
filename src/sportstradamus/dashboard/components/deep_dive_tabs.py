@@ -315,6 +315,7 @@ def _select_history_df(
         "Filter by opponent",
         options=["All games", f"vs {opponent}"],
         default="All games",
+        required=True,
         key=f"h2h_filter_{league}_{player}_{opponent}",
         label_visibility="collapsed",
     )

@@ -35,10 +35,11 @@ def render_game_replay() -> None:
         periods,
         format_func=_PERIODS.get,
         default=periods[0],
+        required=True,
         key="game_replay_horizon",
         label_visibility="collapsed",
     )
-    rows = scores.loc[scores["Horizon"].eq(period or periods[0])]
+    rows = scores.loc[scores["Horizon"].eq(period)]
     forecasts = rows.loc[rows["Price Source"].eq("Published forecast"), [*_CELL, "Brier", "Lines"]]
     prices = rows.loc[
         rows["Price Source"].eq("Pooled prices"), [*_CELL, "ROI", "Wagers", "Pending"]
