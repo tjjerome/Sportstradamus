@@ -586,12 +586,10 @@ class Stats:
 
         Args:
             target_game_date: Optional date the comps should reflect "as of".
-                Subclasses with point-in-time profile assembly (currently NFL)
-                use it to bound the comp pool to games strictly before this
-                date. Subclasses that don't accept it must still tolerate the
-                keyword argument so the training-matrix caller can pass it
-                uniformly; for those leagues the comps remain today()-bound
-                and the legacy lookahead leakage is not yet addressed.
+                Every league but MLB bounds its comp pool to games strictly
+                before this date. MLB has no override and keeps today-state
+                comps on every training gameday
+                (docs/handoffs/model_improvement_track.md, lever A-3 / L-2).
         """
 
     def _comp_target_key(self, date: "date") -> Hashable:

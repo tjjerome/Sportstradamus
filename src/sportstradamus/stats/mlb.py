@@ -340,7 +340,6 @@ class StatsMLB(Stats):
     defense_profile_seed = ("avg", "home", "moneyline gain", "totals gain")
 
     def __init__(self):
-        """Initialize the StatsMLB instance."""
         super().__init__()
         self.season_start = datetime(2026, 3, 25).date()
         self.gamelog = pd.DataFrame()

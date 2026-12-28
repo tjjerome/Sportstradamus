@@ -42,11 +42,8 @@ tile with full-season-looking numbers -- see
 confirmed once the FP fetcher in :mod:`sportstradamus.collectors.fantasypoints`
 finishes parameterizing those endpoints.
 
-This module is read-only. It does NOT wire into ``build_comp_profile``
-or ``base_profile`` yet -- that swap happens in the Phase 1.5 / 2 / 3 / 4
-plans (see ``.claude/plans/nfl-fp-phase-2-3-4-followups.md``) once the
-historical seasons (2022-2024) and the in-flight 2025 season finish
-backfilling.
+This module only reads. :mod:`sportstradamus.stats.nfl_fp_weekly_aggregate`
+turns what it loads into the comp profile and the ``_asof`` player features.
 """
 
 from __future__ import annotations

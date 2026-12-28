@@ -193,10 +193,10 @@ def compute_fp_asof_features(
 ) -> pd.DataFrame | None:
     """Load FP season-to-date profile for ``(season, week-1)`` and rename to raw ``{col}_asof``.
 
-    Pre-week-5 routes to the prior season's late weeks via
-    ``COMP_LOOKBACK_PRIOR_SEASON_FROM_WEEK..NFL_REGULAR_SEASON_WEEKS``;
-    this mirrors the comp-profile blend semantics so the early-season
-    asof view sees real signal instead of an empty frame.
+    Week 1 has no earlier week of its own season and reads the whole prior
+    season, so the as-of view sees real signal instead of an empty frame.
+    Weeks 2-4 read their own season's earlier weeks alone: unlike the comp
+    profile (``lookback_windows``), nothing of the prior season is blended in.
     """
     lookback_week = max(week - 1, 0)
     if lookback_week >= 1:
@@ -206,7 +206,6 @@ def compute_fp_asof_features(
             snapshot_only=snapshot_only,
         )
     else:
-        # Early-season: fall back to prior season's late weeks.
         frame = nfl_fp_weekly_aggregate.load_through_one_year(
             season - 1,
             target_week=NFL_REGULAR_SEASON_WEEKS,

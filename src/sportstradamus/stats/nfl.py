@@ -232,18 +232,9 @@ _VOLUME_MARKET_POSITION_FILTER: dict[str, list[int]] = {
 
 
 class StatsNFL(Stats):
-    """A class for handling and analyzing NFL statistics.
-    Inherits from the Stats parent class.
-
-    Additional Attributes:
-        None
-
-    Additional Methods:
-        None
-    """
+    """NFL gamelog, profiles and features."""
 
     def __init__(self):
-        """Initialize the StatsNFL class."""
         super().__init__()
         self.season_start = datetime(2026, 9, 10).date()
         self.gamelog = pd.DataFrame(columns=list(NFL_GAMELOG_COLUMNS))
@@ -1117,7 +1108,7 @@ class StatsNFL(Stats):
         prepends the namespace once, producing ``Player {col}_asof`` keys
         that do not collide with the legacy gamelog ``Player {col}`` columns.
 
-        Pre-week-5 falls back to the prior season's late weeks. Returns
+        Week 1 falls back to the whole prior season. Returns
         ``None`` when no FP weekly snapshot exists for the resolved window —
         the model falls back to gamelog-derived features alone.
         """

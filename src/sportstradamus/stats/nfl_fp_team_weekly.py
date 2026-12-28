@@ -77,14 +77,12 @@ denominator is just games):
   FP-scored / FP-allowed; mean across in-window games is appropriate
   (or median to dampen blow-out tails)
 
-The detailed per-column categorization lives in
-``.claude/plans/nfl-fp-phase-2-3-4-followups.md`` (Phase 1.5 / 2
-sections).
+``docs/fp_data_coverage_matrix.md`` lists every kind's columns and which
+of them reach a feature.
 
-Like its sibling, this module is read-only and not yet wired into
-``base_profile`` or ``get_stats``. Consumers land in Phase 2 (team /
-defense profile augmentation) once the team-data download is fully
-backfilled.
+Like its sibling, this module only reads.
+:mod:`sportstradamus.stats.nfl_fp_team_weekly_aggregate` turns what it
+loads into the team and defense profile features.
 """
 
 from __future__ import annotations

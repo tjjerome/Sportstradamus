@@ -30,8 +30,7 @@ from sportstradamus.stats.nfl_pbp_agg import compute_pbp_season_aggregates
 
 # Per-file column-name prefix scheme. Many FP files publish the same short
 # headers (``RTE``, ``YPRR``, ``FP/G``); prefixing on read keeps them
-# disambiguated when years/files are joined. See plan
-# ``before-we-move-on-squishy-squid.md`` §1A "Per-stat-type prefix scheme".
+# disambiguated when years/files are joined.
 _PER_PLAYER_FILE_PREFIXES: dict[str, str] = {
     "passingBasicExport.csv": "pass_basic_",
     "passingAdvancedExport.csv": "pass_adv_",

@@ -114,9 +114,7 @@ class _Recipe:
 # Per-output-column recipes, grouped by file_kind for readability. Each
 # entry maps one season-CSV column the comp profile consumes downstream to
 # the per-game weekly columns + aggregation pattern that reconstruct it.
-# Pattern choice is per the guidance in
-# ``nfl-fp-phase-2-3-4-followups.md`` "Aggregation guidance for downstream
-# consumers":
+# Pattern choice follows :mod:`sportstradamus.stats.nfl_fp_aggregation`:
 #
 # * sum            -> raw season-to-date totals (Pattern A for tallies)
 # * weighted_rate  -> sum(num)/sum(den) when both raw totals are exposed
@@ -1681,12 +1679,10 @@ def _derive_aggregate_metrics(profile: pd.DataFrame) -> pd.DataFrame:
 
     * ``pass_adv_ANY_A`` -- Adjusted Net Yards per Attempt, standard
       pro-football-reference formula over season sums.
-    * ``rec_adv_YPRR`` aliasing into ``rec_mz_YPRR.1`` / ``.2`` -- the
-      man/zone split needs a per-bucket aggregation that hasn't been
-      threaded through the recipe table yet; for v1 we leave the
-      derive_comp_metrics ``man_yprr_diff`` / ``zone_yprr_diff``
-      branches NaN. They aren't in the current ``playerCompStats.json``
-      config so the gate isn't load-bearing.
+    * ``rec_mz_YPRR.1`` / ``.2`` -- both take the overall
+      ``rec_mz_YPRR_overall``, so ``derive_comp_metrics`` reads
+      ``man_yprr_diff`` / ``zone_yprr_diff`` as 0. Neither is in the
+      current ``playerCompStats.json`` config.
     * ``qb_cov_COV_GRADE`` -- FP doesn't expose a coverage-grade
       equivalent at game grain; left NaN.
 
