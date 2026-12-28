@@ -32,13 +32,7 @@ from sportstradamus.helpers.training_quotes import (
     PICKEM,
     ArchivedBookQuote,
 )
-from sportstradamus.model.model_prob import (
-    _BOOK_EV_LINE_CAP,
-    _BOOK_EV_MODEL_SD_CAP,
-    _blend_with_book,
-    _book_cell_params,
-    _sanitize_book_ev,
-)
+from sportstradamus.model.model_prob import _BOOK_EV_MODEL_SD_CAP, _blend_with_book
 from sportstradamus.model.offer_records import book_over_prob
 from sportstradamus.stats import base as base_mod
 from sportstradamus.training import calibration_chain, model_pickle
@@ -56,6 +50,13 @@ _SN_CELLS = [
     for mkt in sorted(stat_dist[lg])
     if stat_dist[lg][mkt] == "SkewNormal"
 ][:3]
+
+
+def _cell_params(league, market):
+    """A cell's ``(dist, cv, gate, step)`` as the book-only decode reads them from config."""
+    dist = stat_dist[league][market]
+    step = 1.0 if dist in ("NegBin", "ZINB", "Poisson", "DPO") else 0.5
+    return dist, config.stat_cv[league].get(market, 1), config.book_gate(league, market, dist), step
 
 
 def _decode(line, ev, dist, cv, gate):
@@ -99,7 +100,7 @@ def test_skewnormal_even_money_book_is_neutral():
     apply one either; otherwise the gate mass inflates P(under).
     """
     for (league, market), line in zip(_SN_CELLS, (6.5, 16.5, 3.5), strict=False):
-        dist, cv, decode_gate, step = _book_cell_params(league, market)
+        dist, cv, decode_gate, step = _cell_params(league, market)
         assert dist == "SkewNormal"
         assert not decode_gate
         ev = get_ev(line, 0.5, cv, dist=dist, gate=None)
@@ -122,7 +123,7 @@ def test_zinb_even_money_book_not_overconfident():
     alone clears 0.65 and the bar stops testing the double-gate it was written for.
     """
     for league, market in (("WNBA", "FTM"), ("NBA", "OREB")):
-        dist, cv, gate, step = _book_cell_params(league, market)
+        dist, cv, gate, step = _cell_params(league, market)
         assert dist == "ZINB", (league, market)
         ev = get_ev(0.5, 0.5, cv, dist=dist, gate=gate)
         assert get_odds(0.5, ev, dist, cv=cv, step=step, gate=gate) < 0.65, (league, market)
@@ -138,7 +139,7 @@ def test_dpo_even_money_book_not_overconfident():
     land on 0.5 itself. Named, not discovered: if the cell is ever re-familied
     again, the `dist` assertion fails loudly and this guard moves with it.
     """
-    dist, cv, gate, step = _book_cell_params("WNBA", "FG3M")
+    dist, cv, gate, step = _cell_params("WNBA", "FG3M")
     assert dist == "DPO"
     assert not gate
     for line in (1.5, 2.5):
@@ -429,13 +430,20 @@ def test_sanitize_only_clamps_runaway_rows():
 
     The 2026-06-05 FG3M slate: ``get_ev`` had written ~7800 to the ``odds`` table.
     """
-    line = np.array([2.5, 1.5, 0.5, 0.3])
     books = np.array([7802.0, 3.0, 0.4, 4.0])
-    model_ev = np.array([2.7, 1.4, 0.45, 0.3])
-    model_sd = np.array([1.7, 1.2, 0.7, 0.5])
-    out = _sanitize_book_ev(books, line, model_ev, model_sd)
+    frame = pd.DataFrame(
+        {
+            "Projection": [2.7, 1.4, 0.45, 0.3],
+            "Market Projection": books,
+            "Line": [2.5, 1.5, 0.5, 0.3],
+            "Model Sigma": [1.7, 1.2, 0.7, 0.5],
+            "Model Skew": 0.0,
+        }
+    )
+    # At model weight 0 the pool returns the book mean it was handed, so the guard shows alone.
+    out = _blend_with_book(frame, "SkewNormal", 0.0, 0.5, 0.0, "NBA", "FG3M")
     assert out[0] == pytest.approx(2.7 + _BOOK_EV_MODEL_SD_CAP * 1.7)
-    np.testing.assert_array_equal(out[1:], books[1:])
+    np.testing.assert_allclose(out[1:], books[1:], rtol=1e-12)
 
 
 def test_corrupt_book_ev_does_not_inflate_blend():
@@ -456,7 +464,6 @@ def test_corrupt_book_ev_does_not_inflate_blend():
     )
     blended = offer_df["Projection"].to_numpy()
     assert np.isfinite(blended).all()
-    assert (blended <= _BOOK_EV_LINE_CAP * offer_df["Line"].to_numpy()).all()
     assert (blended < 4.0).all(), f"corrupt book still inflated the blend: {blended}"
 
 
@@ -496,32 +503,47 @@ _PULL = 0.4
 _UNPULLED = apply_temperature(_RAW_OVER, _TEMPERATURE)
 
 
+def calibrate_and_serve(monkeypatch, fused, splits, *, dist, posthoc_slug="none", book_pull=None):
+    """Training's ``step_calibrate_and_serve`` from the fused pool on.
+
+    The model's own stages are stubbed: the decode, the pool (``fused`` stands in for its
+    output), the dispersion fit, and the line probabilities with their temperature. The
+    mean-stage corrector, the post-hoc and the book pull run for real.
+    """
+    stubs = {
+        "step_decode_predictions": {},
+        "step_fuse_predictions": fused,
+        "step_calibrate_dispersion": {},
+        "step_compute_test_probabilities": np.column_stack((1 - _RAW_OVER, _RAW_OVER)),
+        "step_calibrate_temperature": (_TEMPERATURE, None, None, None),
+        "build_y_proba_raw": None,
+    }
+    for name, value in stubs.items():
+        monkeypatch.setattr(calibration_chain, name, lambda *args, value=value, **kwargs: value)
+    return calibration_chain.step_calibrate_and_serve(
+        {"X_test": pd.DataFrame(index=range(_RAW_OVER.size)), "X_validation": None, **splits},
+        {"prob_params": None, "prob_params_validation": None},
+        {"target_normalization": "none", "global_mean": 0.0, "denom_col": "MeanYr"},
+        dist=dist,
+        cv=1.0,
+        hist_gate=0.0,
+        shape_ceiling=None,
+        step=1.0,
+        blending="nll",
+        count_dispersion_objective="crps",
+        posthoc_slug=posthoc_slug,
+        structural_strategy=BASE_STRUCTURAL_STRATEGY,
+        experiment_context=None,
+        mean_anchor=None,
+        book_pull=book_pull,
+    )
+
+
 def _served_over(monkeypatch, book_pull):
     """Training's dump ``P``: the stages before the pull stubbed, the pull itself real."""
-    monkeypatch.setattr(
-        calibration_chain,
-        "step_compute_test_probabilities",
-        lambda *args: np.column_stack((1 - _RAW_OVER, _RAW_OVER)),
-    )
-    monkeypatch.setattr(
-        calibration_chain,
-        "step_calibrate_temperature",
-        lambda *args: (_TEMPERATURE, None, None, None),
-    )
     splits = {"B_test": pd.DataFrame({"Odds": _BOOK_OVER}), "quote_authenticity_test": _QUOTES}
-    return calibration_chain._structural_gate_inputs(
-        BASE_STRUCTURAL_STRATEGY,
-        calibrated={},
-        fused={},
-        splits=splits,
-        decoded={},
-        dist="SkewNormal",
-        step=1.0,
-        experiment_context=None,
-        posthoc_slug="none",
-        mean_posthoc_blob=None,
-        book_pull=book_pull,
-    )["test_calibrated_over"]
+    served = calibrate_and_serve(monkeypatch, {}, splits, dist="SkewNormal", book_pull=book_pull)
+    return served["y_proba_filt"][:, 1]
 
 
 def test_training_pulls_only_authentic_rows_toward_the_book(monkeypatch):
