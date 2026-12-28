@@ -26,6 +26,7 @@ from streamlit.util import calc_hash
 from sportstradamus.blend import pillar_scores
 from sportstradamus.blend.live_fit import FIT_WINDOW_DAYS
 from sportstradamus.dashboard import theme
+from sportstradamus.training import book_evidence
 from sportstradamus.training import pipeline as pipe
 
 _DEFAULTS = {
@@ -482,7 +483,7 @@ def test_two_authentic_clusters_serve_model_only(monkeypatch, caplog, fuse, fitt
         lambda *args, **kwargs: pytest.fail("blend weight fit on two clusters"),
     )
 
-    with caplog.at_level(logging.WARNING, logger=pipe.logger.name):
+    with caplog.at_level(logging.WARNING, logger=book_evidence.logger.name):
         fused = fuse(_splits(2, players=["ana", "bo"]))
 
     assert fused["model_weight"] == 1.0
@@ -502,9 +503,9 @@ def test_clusters_align_by_label_when_metadata_order_differs(monkeypatch):
     splits = _splits(20, authenticity=["authentic"] * 10 + ["synthetic"] * 10)
     players = ["ana", "bo"] * 5 + [f"player-{i}" for i in range(10)]
     splits["players_validation"] = pd.Series(players, index=pd.RangeIndex(20))[::-1]
-    mask = pipe._split_quote_authenticity_mask(splits, "validation")
+    mask = book_evidence._split_quote_authenticity_mask(splits, "validation")
 
-    assert pipe._blend_fit_cluster_count(splits, mask) == 2
+    assert book_evidence._blend_fit_cluster_count(splits, mask) == 2
     assert _fuse_skewnormal(splits)["model_weight"] == 1.0
 
 
@@ -513,6 +514,6 @@ def test_pickem_validation_rows_are_not_blend_evidence():
     accepts the label and keeps the row out of the blend fit."""
     splits = _splits(3, authenticity=["authentic", "pickem", "authentic"])
 
-    mask = pipe._split_quote_authenticity_mask(splits, "validation")
+    mask = book_evidence._split_quote_authenticity_mask(splits, "validation")
 
     assert mask.tolist() == [True, False, True]
