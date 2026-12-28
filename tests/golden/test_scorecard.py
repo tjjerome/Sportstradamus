@@ -21,7 +21,6 @@ from sportstradamus.helpers.bootstrap import (
 from sportstradamus.helpers.distributions import dp_cdf_pmf, dp_ppf
 from sportstradamus.training import posthoc, scorecard_live
 from sportstradamus.training.gate_mean import (
-    _GATE6_STAR_REF_BASKETBALL,
     GATE6_FIRE_ON,
     gate23_segment_match,
     segment_masks,
@@ -35,12 +34,9 @@ from sportstradamus.training.gate_probability import (
 )
 from sportstradamus.training.gate_rows import compute_gates, gate_row, write_gate_scorecard
 from sportstradamus.training.gate_shape import (
-    _GATE4_KS_NOISE_COEF,
-    _GATE4_PIT_KS_DELTA,
-    _ks_uniform,
-    _tail_ks_uniform,
     dispersion_diagnostics,
     gate4_iqr_spread,
+    gate4_pit_ks_threshold,
     randomized_pit_draws,
     randomized_pit_ks,
 )
@@ -60,7 +56,6 @@ from sportstradamus.training.model_strategy import (
     strategy_controls,
 )
 from sportstradamus.training.predictive import (
-    _decode_sn_loc_scale,
     infer_dist_from_columns,
     pred_cdf_pmf,
     pred_ppf,
@@ -69,7 +64,6 @@ from sportstradamus.training.scorecard import main, scorecard
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
 from sportstradamus.training.skewnorm_dispersion import fit_skewnorm_dispersion_c
 from sportstradamus.training.supersede import (
-    _SUPERSEDE_S3_Z_MIN,
     _memmel_sharpe_z,
     supersede_verdict,
 )
@@ -212,10 +206,14 @@ def test_resolve_decode_strategy_substitutes_default_for_none(monkeypatch):
     }
     monkeypatch.setattr(gate_rows, "_cached_stat_meta", lambda: fake_meta)
 
-    assert gate_rows._resolve_decode_strategy("NFL", "carries") == "ratio_meanyr"
+    unsigned = pd.DataFrame({"Result": [1.0]})
+    assert gate_rows.decode_strategy_for_frame(unsigned, "NFL", "carries") == "ratio_meanyr"
     # A real per-cell slug survives while withheld (not collapsed to WITHHELD).
-    assert gate_rows._resolve_decode_strategy("NFL", "receptions") == "centered_additive_mean10"
-    assert gate_rows._resolve_decode_strategy("NFL", "passing-yards") == "ratio_meanyr"
+    assert (
+        gate_rows.decode_strategy_for_frame(unsigned, "NFL", "receptions")
+        == "centered_additive_mean10"
+    )
+    assert gate_rows.decode_strategy_for_frame(unsigned, "NFL", "passing yards") == "ratio_meanyr"
 
 
 # Gate 6 — anti-shrinkage (all cells; the corr anchor, not the normalization, scopes it).
@@ -281,8 +279,7 @@ def test_gate6_gates_non_ratio_meanyr_normalization():
             decode_strategy="centered_additive_mean10",
         )
     )
-    assert _GATE6_STAR_REF_BASKETBALL == 0.95  # relaxed from 0.98 — allow ~5% star shrinkage
-    assert row["g6_star_ref"] == _GATE6_STAR_REF_BASKETBALL
+    assert row["g6_star_ref"] == 0.95  # relaxed from 0.98 — allow ~5% star shrinkage
     assert row["g6_star_ci_hi"] is not None
     assert row["g6_star_ci_hi"] < row["g6_star_ref"] - GATE6_MARGIN
     assert not row["g6_pass"]
@@ -314,15 +311,15 @@ def _legs_frame(n=200, seed=11, *, ev_over_form=0.8, result_over_form=1.0, ancho
 
 
 def test_gate6_passes_ors_three_legs():
-    from sportstradamus.training.gate_thresholds import _gate6_passes
+    def gate6_passes(**legs):
+        return apply_thresholds(_clean_row(**legs))["g6_pass"]
 
-    ok = {"g6_star_ci_hi": None, "g6_star_ref": None, "g6_citl_ci_hi": None, "g6_over_ci_lo": None}
-    assert _gate6_passes(ok) is True  # all blank ⇒ auto-pass
-    assert _gate6_passes({**ok, "g6_star_ci_hi": 0.80, "g6_star_ref": 0.95}) is False  # recent-form
-    assert _gate6_passes({**ok, "g6_citl_ci_hi": 0.90}) is False  # CITL-under (< 1 - 0.03)
-    assert _gate6_passes({**ok, "g6_citl_ci_hi": 0.99}) is True
-    assert _gate6_passes({**ok, "g6_over_ci_lo": 1.10}) is False  # over (> 1 + 0.03)
-    assert _gate6_passes({**ok, "g6_over_ci_lo": 1.00}) is True
+    assert gate6_passes() is True  # all blank ⇒ auto-pass
+    assert gate6_passes(g6_star_ci_hi=0.80, g6_star_ref=0.95) is False  # recent-form
+    assert gate6_passes(g6_citl_ci_hi=0.90) is False  # CITL-under (< 1 - 0.03)
+    assert gate6_passes(g6_citl_ci_hi=0.99) is True
+    assert gate6_passes(g6_over_ci_lo=1.10) is False  # over (> 1 + 0.03)
+    assert gate6_passes(g6_over_ci_lo=1.00) is True
 
 
 def test_gate6_fails_ship_through_gate_row():
@@ -356,7 +353,7 @@ def test_memmel_sharpe_z_positive_when_candidate_genuinely_better():
     c = b + rng.normal(0.0008, 0.005, n)  # genuine positive shift
     sr_b, sr_c, z = _memmel_sharpe_z(b, c)
     assert sr_c > sr_b
-    assert z > _SUPERSEDE_S3_Z_MIN
+    assert z > 1.645
 
 
 # gate_row — model + oracle assembly, column set, unpriced handling.
@@ -455,10 +452,7 @@ def test_sportsbook_rows_below_cluster_floor_fail_gate1():
     rather than auto-passing it, because the blend weight falls to 1.0 on the same floor and
     a blank pass would grant full trust with no book evidence. 12 authentic rows, 2 players.
     """
-    from sportstradamus.training.gate_probability import _priced_rows
-
     df = _authenticity_frame(n=12, n_players=2)
-    assert _priced_rows(df) is None
 
     row = gate_row(df, "EV", league="NBA", market="PTS", strategy="t")
     assert row["g1_brier_diff_ci_hi"] is None
@@ -580,8 +574,9 @@ def test_strict_thresholds_are_pinned():
     assert GATE1_CI_HI_MAX == 0.0
     assert GATE2_STAR_Z_MAX == 0.5
     assert GATE3_BENCH_Z_MAX == 0.5
-    assert _GATE4_PIT_KS_DELTA == 0.05
-    assert _GATE4_KS_NOISE_COEF == 1.358
+    # Gate 4's bound is the larger of its effect-size floor and the KS noise term 1.358/√n.
+    assert gate4_pit_ks_threshold(1_000_000) == 0.05
+    assert gate4_pit_ks_threshold(100) == pytest.approx(0.1358)
     assert GATE5_ECE_MAX == 0.075
 
 
@@ -921,7 +916,7 @@ def test_randomized_pit_ks_collapses_count_lattice():
     """On a calibrated low-count NegBin frame the mid-PIT KS is lattice-inflated while the
     randomized PIT KS is small — the fix that lets one Gate-4 threshold span count and
     continuous families (a continuous-tuned 0.05 would otherwise fail calibrated counts)."""
-    from scipy.stats import nbinom
+    from scipy.stats import kstest, nbinom
 
     rng = np.random.default_rng(7)
     r, nb_p = 1.5, 0.4  # scipy nbinom(r, 1 - nb_p); mean 1.0 — deep in the lattice regime
@@ -936,7 +931,7 @@ def test_randomized_pit_ks_collapses_count_lattice():
     )
     assert infer_dist_from_columns(df) == "NegBin"
     cdf, pmf = pred_cdf_pmf(df, "NegBin", y, strategy="baseline")
-    mid_ks = _ks_uniform(cdf - 0.5 * pmf)
+    mid_ks = kstest(cdf - 0.5 * pmf, "uniform").statistic
     rand_ks = randomized_pit_ks(df, "NegBin", y, strategy="baseline")
     assert rand_ks < mid_ks - 0.02  # randomization removes the discreteness inflation
     assert rand_ks < 0.05  # calibrated cell clears the gate on the fixed statistic
@@ -979,17 +974,42 @@ def test_tail_ks_localizes_over_tail_miscalibration():
     over-tail clean (tail-KS ≈ 0 ≪ global); a deficit confined to the over-tail puts the
     global supremum in the tail (tail-KS ≈ global) — the alt-OVER mispricing that the
     whole-CDF gate nets away."""
+    from scipy.stats import norm
+
+    def whole_and_tail_ks(pit):
+        # A standard-normal predictive scored on its own quantiles at ``pit`` has that PIT.
+        frame = pd.DataFrame({"SN_Loc": 0.0, "SN_Scale": 1.0, "SN_Alpha": 0.0}, index=pit)
+        return dispersion_diagnostics(frame, "SkewNormal", norm.ppf(pit), strategy="none")[:2]
+
     bulk = np.linspace(0.0, 1.0, 1000, endpoint=False)
     bulk[(bulk >= 0.4) & (bulk < 0.6)] = 0.4  # pile the middle fifth; CDF rejoins uniform by u=0.6
-    assert _ks_uniform(bulk) > 0.15
-    assert _tail_ks_uniform(bulk) < 0.01  # over-tail is undisturbed
+    bulk_ks, bulk_tail_ks = whole_and_tail_ks(bulk)
+    assert bulk_ks > 0.15
+    assert bulk_tail_ks < 0.01  # over-tail is undisturbed
 
     tail = np.linspace(0.0, 0.88, 1000, endpoint=False)  # no PIT mass above 0.88
-    assert _tail_ks_uniform(tail) == pytest.approx(_ks_uniform(tail))  # global sup is in the tail
-    assert _tail_ks_uniform(tail) > 0.1
+    tail_ks, tail_tail_ks = whole_and_tail_ks(tail)
+    assert tail_tail_ks == pytest.approx(tail_ks)  # global sup is in the tail
+    assert tail_tail_ks > 0.1
 
 
-def test_decode_sn_loc_scale_centered_additive_readds_location_offset():
+def _assert_decodes_to(dumped, strategy, loc, scale):
+    """The decoded predictive's quartiles are those of a skew-normal at ``loc`` and ``scale``.
+
+    Each quantile is ``loc + scale * z`` at the row's skew, so the two fix both parameters.
+    """
+    from scipy.stats import skewnorm
+
+    alpha = dumped["SN_Alpha"].to_numpy()
+    for q in (0.25, 0.75):
+        np.testing.assert_allclose(
+            pred_ppf(dumped, "SkewNormal", q, strategy=strategy),
+            skewnorm.ppf(q, alpha, loc=loc, scale=scale),
+            rtol=1e-10,
+        )
+
+
+def test_centered_additive_decode_readds_location_offset():
     """centered_additive_mean10 PIT decode must re-add the Mean10 baseline to loc.
 
     Regression for the Gate-4 decode bug: the scorecard mirror returned the raw
@@ -1003,16 +1023,15 @@ def test_decode_sn_loc_scale_centered_additive_readds_location_offset():
         {
             "SN_Loc": raw_loc,
             "SN_Scale": np.array([1.5, 2.0, 1.0]),
+            "SN_Alpha": np.zeros(3),
             "Mean10": mean10,
             "MeanYr": np.array([2.5, 3.1, 1.9]),
         }
     )
-    loc, scale = _decode_sn_loc_scale(df, "centered_additive_mean10")
-    np.testing.assert_allclose(loc, mean10 + raw_loc)
-    np.testing.assert_allclose(scale, df["SN_Scale"].to_numpy())
+    _assert_decodes_to(df, "centered_additive_mean10", mean10 + raw_loc, df["SN_Scale"].to_numpy())
 
 
-def test_decode_sn_loc_scale_uses_persisted_denom_col():
+def test_ratio_decode_uses_persisted_denom_col():
     """Gate-4 decode must use the cell's persisted DenomCol, not a hardcoded MeanYr.
 
     Regression for the Gate-4 denom bug: a zero-inflated SkewNormal cell encodes (and
@@ -1028,19 +1047,18 @@ def test_decode_sn_loc_scale_uses_persisted_denom_col():
     base = {
         "SN_Loc": raw_loc,
         "SN_Scale": raw_scale,
+        "SN_Alpha": np.zeros(3),
         "MeanYr": meanyr,
         "MeanYr_nonzero": meanyr_nonzero,
     }
 
-    loc_nz, scale_nz = _decode_sn_loc_scale(
-        pd.DataFrame({**base, "DenomCol": "MeanYr_nonzero"}), "ratio_meanyr"
+    _assert_decodes_to(
+        pd.DataFrame({**base, "DenomCol": "MeanYr_nonzero"}),
+        "ratio_meanyr",
+        raw_loc * meanyr_nonzero,
+        raw_scale * meanyr_nonzero,
     )
-    np.testing.assert_allclose(scale_nz, raw_scale * meanyr_nonzero)
-    np.testing.assert_allclose(loc_nz, raw_loc * meanyr_nonzero)
-
-    loc_legacy, scale_legacy = _decode_sn_loc_scale(pd.DataFrame(base), "ratio_meanyr")
-    np.testing.assert_allclose(scale_legacy, raw_scale * meanyr)
-    np.testing.assert_allclose(loc_legacy, raw_loc * meanyr)
+    _assert_decodes_to(pd.DataFrame(base), "ratio_meanyr", raw_loc * meanyr, raw_scale * meanyr)
 
 
 def test_fit_skewnorm_dispersion_c_widens_underdispersed_symmetric():
@@ -1092,11 +1110,9 @@ def test_eb_gate_decode_reconstructs_served_loc_with_dumped_global_mean():
         }
     )
 
-    loc_g, scale_g = _decode_sn_loc_scale(dumped, "centered_additive_eb_meanyr_k10")
-    np.testing.assert_allclose(loc_g, served_loc, atol=1e-9)
-    np.testing.assert_allclose(scale_g, served_scale, atol=1e-9)
+    _assert_decodes_to(dumped, "centered_additive_eb_meanyr_k10", served_loc, served_scale)
     # The EB prior was actually added back — decode is not the raw (encoded) loc.
-    assert not np.allclose(loc_g, dumped["SN_Loc"].to_numpy())
+    assert not np.allclose(served_loc, dumped["SN_Loc"].to_numpy())
 
 
 # §6.1 Rung C — Gate 4 applies the whole-CDF map ``g`` to the PIT before the KS.
