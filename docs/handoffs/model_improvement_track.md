@@ -1495,7 +1495,7 @@ snapshot.
   rushing-tds, receiving-tds): the 2026-09-29 owner decision superseded the coin-flip ruling —
   Gate 1 scores sportsbook quotes only, a DFS-only cohort is the `pickem` class, and a cell
   with no sportsbook rows is book-less (Gate 1 blank ⇒ pass, gates 2–6 decide);
-  (b) synthetic and `pickem` rows never enter Gate 1 (`scorecard._priced_rows` scores
+  (b) synthetic and `pickem` rows never enter Gate 1 (`gate_probability._priced_rows` scores
   `QuoteAuthenticity == authentic` only); (c) **tds ev-clamp bug — FIXED**:
   the population zi (0.777) refutes every quoted-star tds price (selection: books quote likely
   scorers), so `get_ev` clamped and confer persisted ev = 5×line on all 20,840 rows since

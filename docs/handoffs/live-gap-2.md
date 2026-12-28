@@ -413,7 +413,7 @@ Mechanisms are tested now on the data in hand (§4); live data grades the fixes.
    date draw, counts row noise about three times, and is not a target. Recommendation: date-clustered,
    from the week-3 walk on (answered 2026-10-23: date-clustered. Gate 1 resamples game dates, and the
    row bootstrap's interval decides when its upper bound is higher: over three dates the date
-   bootstrap collapsed and passed withheld NFL qb-yards (`training/scorecard.py`,
+   bootstrap collapsed and passed withheld NFL qb-yards (`training/gate_probability.py`,
    [ship_gate.md](../ship_gate.md)). Of the 39 served cells with a computable Gate 1 on dev's dumps,
    only NFL yards flips, to a fail; `model_stats` takes it at each league's next `meditate`).
 5. Production's NFL FTN/PFR-fed columns (first read, breakaway yards, broken tackles, drops, blitz,

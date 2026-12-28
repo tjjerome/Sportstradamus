@@ -15,6 +15,11 @@ import pytest
 from click.testing import CliRunner
 
 from sportstradamus.training import group_conditional_cdf as receiving
+from sportstradamus.training.gate_probability import (
+    _ece_debias_offset,
+    _gate5_ece_debiased,
+    _gate5_ece_equal_mass,
+)
 from sportstradamus.training.gate_shape import (
     _gate4_iqr_spread,
     _ks_uniform,
@@ -40,9 +45,6 @@ from sportstradamus.training.predictive import (
 )
 from sportstradamus.training.scorecard import (
     _SUPERSEDE_S3_Z_MIN,
-    _ece_debias_offset,
-    _gate5_ece_debiased,
-    _gate5_ece_equal_mass,
     _memmel_sharpe_z,
     _signed_decode_strategy,
     _supersede_paired_brier_ci,

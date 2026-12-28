@@ -13,6 +13,7 @@ from sportstradamus.helpers.bootstrap import (
     _bootstrap_ratio_ci_clustered,
 )
 from sportstradamus.helpers.training_quotes import AUTHENTIC, AUTHENTICITY_VALUES
+from sportstradamus.training.gate_probability import _gate5_ece_debiased
 from sportstradamus.training.gate_shape import _gate4_pit_ks_threshold
 from sportstradamus.training.group_conditional_cdf import fit_affine_groupcdf
 from sportstradamus.training.group_conditional_cdf._apply import apply_affine_groupcdf
@@ -26,11 +27,7 @@ from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import
     _oof_brier_arrays,
     _validation_split_fingerprint,
 )
-from sportstradamus.training.scorecard import (
-    _gate5_ece_debiased,
-    _gate23_segment_match,
-    _segment_masks,
-)
+from sportstradamus.training.scorecard import _gate23_segment_match, _segment_masks
 from sportstradamus.training.structural_strategies import AFFINE_STRATEGY
 
 

@@ -20,6 +20,13 @@ from sportstradamus.helpers.bootstrap import (
 )
 from sportstradamus.helpers.distributions import _dp_cdf_pmf, _dp_ppf
 from sportstradamus.training import posthoc
+from sportstradamus.training.gate_probability import (
+    _brier_inputs,
+    _calibration_inputs,
+    _gate1_brier_ci,
+    _gate5_ece_debiased,
+    _gate5_ece_equal_mass,
+)
 from sportstradamus.training.gate_shape import (
     _GATE4_KS_NOISE_COEF,
     _GATE4_PIT_KS_DELTA,
@@ -52,11 +59,6 @@ from sportstradamus.training.scorecard import (
     _GATE6_MARGIN,
     _GATE6_STAR_REF_BASKETBALL,
     _SUPERSEDE_S3_Z_MIN,
-    _brier_inputs,
-    _calibration_inputs,
-    _gate1_brier_ci,
-    _gate5_ece_debiased,
-    _gate5_ece_equal_mass,
     _gate23_segment_match,
     _memmel_sharpe_z,
     _segment_masks,
@@ -452,7 +454,7 @@ def test_sportsbook_rows_below_cluster_floor_fail_gate1():
     rather than auto-passing it, because the blend weight falls to 1.0 on the same floor and
     a blank pass would grant full trust with no book evidence. 12 authentic rows, 2 players.
     """
-    from sportstradamus.training.scorecard import _priced_rows
+    from sportstradamus.training.gate_probability import _priced_rows
 
     df = _authenticity_frame(n=12, n_players=2)
     assert _priced_rows(df) is None

@@ -75,7 +75,7 @@ S1-only waiver against a book-riding incumbent); PR-1 removed it with the floor.
   cross-fit board was unaffected, so no `implementation_version` bump; served `crps_1se` weights
   refit honestly on the next retrain).
 - Gate 1 / BSS blank on fewer than the same number of distinct priced players (dates when the
-  dump has no `Player`) in `scorecard._priced_rows` — a one-row book is no book.
+  dump has no `Player`) in `gate_probability._priced_rows` — a one-row book is no book.
 - The test-set dump carries the book base mean (`Book_EV`) and the model-only shape
   (`SN_Sigma_model` / `SN_Alpha_model`, `R_model`, `Gate_model`, `DP_PHI_model`) so
   `research/scripts/blend_weight_probe/reblend.py` can re-run the pool at any `w`.
