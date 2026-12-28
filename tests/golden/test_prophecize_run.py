@@ -448,26 +448,28 @@ def test_a_team_line_keeps_its_raw_label_on_the_board_and_in_history(monkeypatch
     }
 
 
-def test_a_level_scored_but_missing_from_the_board_is_named_in_the_log(monkeypatch):
+def test_a_level_scored_but_missing_from_the_board_is_named_in_the_log(monkeypatch, tmp_path):
     """A kind of line the platform scored and the entry search dropped whole is the failure a
     new market meets first: nothing on the board, so nothing in the history that would price it."""
     scored = [
-        {"League": "NFL", "Market Level": "player"},
-        {"League": "NFL", "Market Level": "matchup"},
-        {"League": "NFL", "Market Level": "matchup"},
+        {"League": "NHL", "Market Level": "player"},
+        {"League": "NHL", "Market Level": "matchup"},
+        {"League": "NHL", "Market Level": "matchup"},
     ]
-    board = pd.DataFrame({"League": ["NFL"], "Market Level": ["player"], "Boost": [1.0]})
-    monkeypatch.setattr(
-        prediction_cli, "find_correlation", lambda *args, **kwargs: (board, pd.DataFrame())
-    )
-    monkeypatch.setattr(prediction_cli, "_name_markets", lambda offers, platform: offers)
+    monkeypatch.setattr(scoring, "score_league", lambda league, markets, stats, book, bar: scored)
+    monkeypatch.setattr(scoring, "stamp_records", Mock())
     log = Mock()
     monkeypatch.setattr(prediction_cli, "logger", log)
+    posted = {"Sleeper": {"NHL": {"assists": [{"Market Level": "player"}]}}}
 
-    prediction_cli._build_entries(scored, {}, "Sleeper", "pooled", pd.Timestamp("2026-11-20"))
+    # The search hands back a board of player legs alone.
+    result, _ = _run_board(
+        monkeypatch, tmp_path, offers=_nhl_assists_slate(), posted=posted, curves=Mock()
+    )
 
+    assert result.exit_code == 0
     log.warning.assert_called_once_with(
-        "Sleeper NFL matchup lines scored but none reached the board"
+        "Sleeper NHL matchup lines scored but none reached the board"
     )
 
 

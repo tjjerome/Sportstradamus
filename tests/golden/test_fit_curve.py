@@ -22,7 +22,7 @@ from sportstradamus import simulation
 from sportstradamus.blend import ev_stamp, fit_curve, live_fit, tilt
 from sportstradamus.blend.ev_stamp import price_curves, stamp_records
 from sportstradamus.dashboard import data as dashboard_data
-from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
+from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, cell_market, stat_map
 from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.helpers.distributions import (
     apply_cdf_recal,
@@ -31,7 +31,7 @@ from sportstradamus.helpers.distributions import (
 from sportstradamus.helpers.io import SIM_LEG_KEYS
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
-from sportstradamus.prediction import cli, persist
+from sportstradamus.prediction import persist
 from sportstradamus.simulation import store
 from sportstradamus.strategies import entry_boards
 from tests.golden.simulation_world import RUN, World
@@ -558,7 +558,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "SIM_DRAWS_DIR", tmp_path / "sim_draws")
     monkeypatch.setattr(simulation, "LEAGUES", {"NFL": made_up})
     monkeypatch.setattr(simulation.game_lines, "artifact_path", lambda league: tmp_path / league)
-    simulation._run.cache_clear()
+    # A stamp no run holds starts a new run, which forgets the one the last test left under RUN.
+    simulation.board_draws(pd.Timestamp(0))
     return made_up
 
 
@@ -631,6 +632,16 @@ def _frame(records: dict[str, list[dict]]) -> pd.DataFrame:
     return pd.concat([pd.DataFrame(stamped) for stamped in records.values()], ignore_index=True)
 
 
+def _named(stamped: list[dict], platform: str) -> pd.DataFrame:
+    """One app's records as the board names their markets: ``Stat`` the league's own key and
+    ``Market`` the board's name, both read off the app's label."""
+    offers = pd.DataFrame(stamped)
+    stats = [cell_market("NFL", platform, label) for label in offers["Market"]]
+    return offers.assign(
+        Stat=stats, Market=offers["Market"].map(stat_map[platform]), Platform=platform
+    )
+
+
 def _board(
     tmp_path, monkeypatch, records: dict[str, list[dict]]
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -639,11 +650,7 @@ def _board(
         for name in [n for n in vars(module) if n.startswith("CURRENT_") and n.endswith("_PATH")]:
             monkeypatch.setattr(module, name, tmp_path / getattr(module, name).name)
     offers = pd.concat(
-        [
-            cli._name_markets(pd.DataFrame(stamped), platform).assign(Platform=platform)
-            for platform, stamped in records.items()
-        ],
-        ignore_index=True,
+        [_named(stamped, platform) for platform, stamped in records.items()], ignore_index=True
     )
     persist.write_current_sim_legs(simulation.legs(RUN), offers)
     persist.write_current_offers(offers, pd.DataFrame(), ["NFL"], list(records))
