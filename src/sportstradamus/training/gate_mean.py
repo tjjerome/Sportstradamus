@@ -33,13 +33,13 @@ BOTTOM_QUARTILE_FRAC: float = 0.25
 # family) scopes it. [research-analyst brief, 2026-06-19; scope widened to all cells 2026-06-21]
 # A "stable" player = recent form within this band of the season baseline; real production
 # tracks recent form for them (noisy windows mean-revert, stable ones don't).
-_GATE6_STABLE_BAND: float = 0.12  # |Mean10/MeanYr - 1| <= this
+GATE6_STABLE_BAND: float = 0.12  # |Mean10/MeanYr - 1| <= this
 # corr(Mean10, Result) anchor with hysteresis: recent form is a valid yardstick only above it
 # (exempts MIN ~0.3-0.5 and bursty counts, retains FGA/PR/PRA ~0.6). Two thresholds form a
 # deadband so a near-0.55 cell can't flip ship state on a retrain wobble: a fresh cell starts
 # being judged at FIRE_ON; a cell whose recent-form leg fired last run keeps being judged down to
 # KEEP_ON. Below KEEP_ON (or no prior fire) the recent-form leg is exempt.
-_GATE6_FIRE_ON: float = 0.58
+GATE6_FIRE_ON: float = 0.58
 _GATE6_KEEP_ON: float = 0.52
 # Over-leg guard: count/ZINB bench over-prediction is only testable where the stable bench's
 # realized mean clears this — below it Σ Result → 0 and the ratio is discreteness, not a defect.
@@ -145,7 +145,7 @@ def zero_inflated_mean(df: pd.DataFrame, pred: np.ndarray) -> np.ndarray:
 def _gate6_anchored(corr: float, prior_g6_fired: bool | None) -> bool:
     if not np.isfinite(corr):
         return False
-    if corr >= _GATE6_FIRE_ON:
+    if corr >= GATE6_FIRE_ON:
         return True
     return corr >= _GATE6_KEEP_ON and bool(prior_g6_fired)
 
@@ -198,7 +198,7 @@ def gate6_legs(
     corr = _corr(mean10, result)
     out["g6_recent_corr"] = corr if np.isfinite(corr) else None
 
-    stable = np.abs(mean10 / meanyr - 1.0) <= _GATE6_STABLE_BAND
+    stable = np.abs(mean10 / meanyr - 1.0) <= GATE6_STABLE_BAND
     star = stable & (meanyr >= np.quantile(meanyr, 1.0 - BOTTOM_QUARTILE_FRAC))
     if int(star.sum()) >= _GATE6_MIN_STAR_ROWS:
         citl, _, citl_hi = bootstrap_ratio_ci_clustered(

@@ -21,8 +21,8 @@ from sportstradamus.helpers.bootstrap import (
 from sportstradamus.helpers.distributions import _dp_cdf_pmf, _dp_ppf
 from sportstradamus.training import posthoc, scorecard_live
 from sportstradamus.training.gate_mean import (
-    _GATE6_FIRE_ON,
     _GATE6_STAR_REF_BASKETBALL,
+    GATE6_FIRE_ON,
     gate23_segment_match,
     segment_masks,
 )
@@ -261,7 +261,7 @@ def test_gate6_flags_overshrunk_ratio_meanyr_cohort():
             decode_strategy="ratio_meanyr",
         )
     )
-    assert row["g6_recent_corr"] >= _GATE6_FIRE_ON
+    assert row["g6_recent_corr"] >= GATE6_FIRE_ON
     assert row["g6_star_ci_hi"] < row["g6_star_ref"] - GATE6_MARGIN
     assert not row["g6_pass"]
     assert not row["ship"]

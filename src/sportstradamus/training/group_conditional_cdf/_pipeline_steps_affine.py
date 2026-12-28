@@ -14,7 +14,12 @@ from sportstradamus.helpers.bootstrap import (
     bootstrap_ratio_ci_clustered,
 )
 from sportstradamus.helpers.training_quotes import AUTHENTIC, AUTHENTICITY_VALUES
-from sportstradamus.training.gate_mean import gate23_segment_match, segment_masks
+from sportstradamus.training.gate_mean import (
+    BOTTOM_QUARTILE_FRAC,
+    GATE6_STABLE_BAND,
+    gate23_segment_match,
+    segment_masks,
+)
 from sportstradamus.training.gate_probability import gate5_ece_debiased
 from sportstradamus.training.gate_shape import gate4_pit_ks_threshold
 from sportstradamus.training.gate_thresholds import (
@@ -100,9 +105,11 @@ def _affine_candidate_oof_audit(
     meanyr = gate_frame["MeanYr"].to_numpy(dtype=float)
     mean10 = gate_frame["Mean10"].to_numpy(dtype=float)
     stable = (
-        (meanyr > 0) & (mean10 > 0) & (np.abs(mean10 / np.clip(meanyr, 1e-12, None) - 1.0) <= 0.12)
+        (meanyr > 0)
+        & (mean10 > 0)
+        & (np.abs(mean10 / np.clip(meanyr, 1e-12, None) - 1.0) <= GATE6_STABLE_BAND)
     )
-    star = stable & (meanyr >= np.quantile(meanyr[meanyr > 0], 0.75))
+    star = stable & (meanyr >= np.quantile(meanyr[meanyr > 0], 1.0 - BOTTOM_QUARTILE_FRAC))
     recent_ratio = bootstrap_ratio_ci_clustered(
         fit.oof_marginal_mean[star],
         mean10[star],

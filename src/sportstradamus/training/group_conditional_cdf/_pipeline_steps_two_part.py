@@ -9,7 +9,13 @@ from scipy.stats import skewnorm
 from sportstradamus.helpers import skewnormal_loc_from_mean
 from sportstradamus.helpers.bootstrap import GATE_SEED, bootstrap_ratio_ci_clustered
 from sportstradamus.helpers.training_quotes import AUTHENTIC, AUTHENTICITY_VALUES
-from sportstradamus.training.gate_mean import gate23_segment_match, segment_masks
+from sportstradamus.training.gate_mean import (
+    BOTTOM_QUARTILE_FRAC,
+    GATE6_FIRE_ON,
+    GATE6_STABLE_BAND,
+    gate23_segment_match,
+    segment_masks,
+)
 from sportstradamus.training.gate_probability import gate5_ece_debiased
 from sportstradamus.training.gate_thresholds import (
     GATE1_NONINF_MARGIN,
@@ -244,9 +250,9 @@ def _two_part_candidate_oof_audit(
     stable = (
         (meanyr > 0.0)
         & (mean10 > 0.0)
-        & (np.abs(mean10 / np.clip(meanyr, 1e-12, None) - 1.0) <= 0.12)
+        & (np.abs(mean10 / np.clip(meanyr, 1e-12, None) - 1.0) <= GATE6_STABLE_BAND)
     )
-    stable_star = stable & (meanyr >= np.quantile(meanyr[meanyr > 0.0], 0.75))
+    stable_star = stable & (meanyr >= np.quantile(meanyr[meanyr > 0.0], 1.0 - BOTTOM_QUARTILE_FRAC))
     recent_ratio = bootstrap_ratio_ci_clustered(
         marginal_mean[stable_star],
         mean10[stable_star],
@@ -281,7 +287,7 @@ def _two_part_candidate_oof_audit(
         "gate5": np.isfinite(ece)
         and ece < GATE5_ECE_MAX
         and rate_error < _AUDIT_OVER_RATE_ERROR_MAX,
-        "gate6_recent": recent_corr < 0.58 or recent_ratio[2] >= _AUDIT_RECENT_RATIO_MIN,
+        "gate6_recent": recent_corr < GATE6_FIRE_ON or recent_ratio[2] >= _AUDIT_RECENT_RATIO_MIN,
         "gate6_citl": np.isfinite(citl_ratio[2]) and citl_ratio[2] >= _AUDIT_CITL_RATIO_MIN,
     }
     audit = {
