@@ -41,9 +41,8 @@ from sportstradamus.model.model_prob import (
 )
 from sportstradamus.model.offer_records import book_over_prob
 from sportstradamus.stats import base as base_mod
-from sportstradamus.training import calibration_chain
+from sportstradamus.training import calibration_chain, model_pickle
 from sportstradamus.training import config as tcfg
-from sportstradamus.training import pipeline as pipe
 from sportstradamus.training.calibration import fit_book_shape
 from sportstradamus.training.model_strategy import BASE_STRUCTURAL_STRATEGY
 from tests.golden.test_model_version_attribution import _minimal_filedict_kwargs
@@ -535,8 +534,8 @@ def test_training_pulls_only_authentic_rows_toward_the_book(monkeypatch):
 
 def test_the_pickle_carries_the_pull_as_a_float_only_when_set():
     kwargs = _minimal_filedict_kwargs()
-    assert "book_pull" not in pipe._build_filedict(**kwargs)
-    pulled = pipe._build_filedict(**kwargs, book_pull=1)["book_pull"]
+    assert "book_pull" not in model_pickle._build_filedict(**kwargs)
+    pulled = model_pickle._build_filedict(**kwargs, book_pull=1)["book_pull"]
     assert isinstance(pulled, float)
     assert pulled == 1
 

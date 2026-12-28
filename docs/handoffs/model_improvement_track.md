@@ -1542,7 +1542,7 @@ decision packet, never a session edit.
 1. **Era-aware profitability read.** Never aggregate the whole history (it mixes model
    generations). Segment by model era and read recent windows. Era attribution comes from the
    model-version stamp (`model_version = yyyymmdd.norm-slug.sha8`, set at train time by
-   `pipeline._model_version` and written onto every scored offer as `Model Version`, so it reaches
+   `model_pickle._model_version` and written onto every scored offer as `Model Version`, so it reaches
    `history.parquet`). Rows from before the stamp (2026-07-09) carry none: approximate their era
    with the per-cell **calibration fingerprint** `(Dist, CV, Temperature, Disp Cal, Step)` +
    `stat_meta.json` git flip dates (one-shot `sportstradamus admin backfill-history-eras` →

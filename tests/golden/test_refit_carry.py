@@ -37,7 +37,7 @@ import pytest
 from sportstradamus.helpers import config
 from sportstradamus.helpers.io import market_file_slug
 from sportstradamus.scripts import feature_parity
-from sportstradamus.training import distribution_selection, pipeline, ship_config
+from sportstradamus.training import distribution_selection, model_pickle, pipeline, ship_config
 from sportstradamus.training.lineage import write_matrix_manifest
 from sportstradamus.training.model_strategy import (
     BASE_STRUCTURAL_STRATEGY,
@@ -181,7 +181,7 @@ def _sandboxed_pipeline():
         for module in (pipeline, distribution_selection):
             patch.setattr(module, "stat_cv", stat_cv)
             patch.setattr(module, "stat_zi", stat_zi)
-        patch.setattr(pipeline, "datetime", _FrozenClock)
+        patch.setattr(model_pickle, "datetime", _FrozenClock)
         yield
 
 

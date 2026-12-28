@@ -1,6 +1,6 @@
 """Pins for model-version attribution (WS-1 Stage 0).
 
-Train-time :func:`sportstradamus.training.pipeline._build_filedict` appends a
+Train-time :func:`sportstradamus.training.model_pickle._build_filedict` appends a
 ``trained_at`` / ``model_version`` pair to the model pickle; serve-time
 :func:`sportstradamus.helpers.io.resolve_model_version` reads it back
 and synthesizes a stable ``legacy.<sha>`` for the pre-stamp pickles. These pins
@@ -42,12 +42,12 @@ from sportstradamus.training import prior_models
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
     STRUCTURAL_ROW_FIELDS,
 )
+from sportstradamus.training.model_pickle import _build_filedict, _model_version
 from sportstradamus.training.model_strategy import (
     MODEL_STRATEGY_MODEL_KEY,
     corner_fingerprint,
     get_strategy,
 )
-from sportstradamus.training.pipeline import _build_filedict, _model_version
 from sportstradamus.training.structural_strategies import (
     TWO_PART_STRATEGY,
 )

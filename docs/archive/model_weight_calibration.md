@@ -320,4 +320,4 @@ Columns: `Result, Line, Blended_EV, EV, Gate` (ZI only), `Alpha` (Gamma/ZAGamma)
 
 Model pickles: `src/sportstradamus/data/models/NBA_{MARKET}.mdl`
 
-Keys: see `training/pipeline.py:_build_filedict`.
+Keys: see `training/model_pickle.py:_build_filedict`.
