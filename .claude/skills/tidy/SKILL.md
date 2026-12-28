@@ -48,3 +48,6 @@ Run it yourself, inline, on your own diff. No subagent.
 4. Run `scripts/check.sh`. Report each change in one line with its §.
 
 Read a STYLE_GUIDE section only when you need its detail to decide or to cite it.
+
+This reads only your diff. Repo-wide drift (dead code nobody touched, duplicated modules, the
+dashboard and CLI, dependencies) is what `/deep-clean` looks for before a major version.

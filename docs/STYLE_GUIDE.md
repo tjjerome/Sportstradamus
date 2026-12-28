@@ -376,8 +376,9 @@ Every layer binds every contributor; `scripts/check.sh` is the one home of the c
 | `pip-audit` (lockfile advisories) | CI, weekly | yes |
 | `pytest -m diagnostics` | CI | yes |
 
-Claude Code sessions add edit-time hooks and the `/tidy` skill (`.claude/README.md`); nothing
-depends on them that this table does not also enforce. Configuration lives in `pyproject.toml`
+Claude Code sessions add edit-time hooks, the `/tidy` skill for a diff and `/deep-clean` for the
+whole repo before a major version (`.claude/README.md`); nothing depends on them that this table
+does not also enforce. Configuration lives in `pyproject.toml`
 (`[tool.ruff]`, `[tool.mypy]`, `[tool.vulture]`, `[tool.pylint]`, `[tool.pytest.ini_options]`)
 and `.pre-commit-config.yaml`.
 

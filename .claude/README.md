@@ -28,6 +28,9 @@ speeds a Claude session up.
 - `agents/research-analyst.md` — cited statistical brief for ambiguous model decisions.
 - `skills/tidy/` — behaviour-preserving style pass over your Python diff before a push or review
   (Copilot reads `.claude/skills/` too).
+- `skills/deep-clean/` — `/deep-clean [code|ui|all]`: the whole-repo sweep against the owner's
+  code and UI checklists, before a major version or a large refactor. Hours and many agents, so
+  only the owner starts it.
 - `handoff-template.md` — skeleton for a lane brief in `docs/handoffs/`.
 
 `.state/` (gitignored) holds runtime markers such as `research_waiver`.

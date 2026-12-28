@@ -7,6 +7,7 @@
   complexity regressions and gated research edits, nudge on doc drift and dashboard design tells,
   and guard the shared checkout around subagents.
 - Before a push or a review request on Python edits, run the `/tidy` skill on your diff.
+- Before a major version or a large refactor, suggest `/deep-clean`; only the owner starts it.
 - Ambiguous modeling decisions and research-gated edits: dispatch the `research-analyst` agent;
   it writes the `/tmp/researcher_<topic>.md` brief.
 - Subagents get a worktree of their own, never HEAD-moving git in the shared checkout.

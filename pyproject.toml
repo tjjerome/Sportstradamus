@@ -171,6 +171,8 @@ ignore = [
 # Scripts are terse and print their report; a default report path under /tmp is a scratch
 # file on a one-user box.
 "src/sportstradamus/scripts/*" = ["D", "PLR", "T201", "T203", "S108"]
+# The deep-clean skill's scans print their report.
+".claude/skills/*" = ["T201"]
 # Tests need no docstrings; stub classes carry mutable defaults and merged test modules
 # keep prefixed globals; a plain loop reads better than a comprehension in a fixture.
 "tests/*" = ["D", "N816", "RUF012", "PERF401", "S"]

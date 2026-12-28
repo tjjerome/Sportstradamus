@@ -27,3 +27,5 @@ Read the diff once per line below; tick it when the answer is yes.
 - [ ] **Readability.** Comments say why; names are domain words; docs and commands match the code.
 - [ ] **Tests.** Each behaviour change has a test at a production seam whose expected value was
       worked out independently of the code; a fixed defect has its regression test.
+- [ ] **Interface.** A new or changed page, component, token or command was looked at by a person
+      in a browser or terminal, on real data and on none.
