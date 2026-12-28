@@ -105,7 +105,7 @@ unders that hit 17%.
 each component's own marginal, inverted under the exact `get_odds`
 parameterization, with Bernoulli terms and a post hook for derived functionals
 (the MLB quality start, the hit-type split of a sampled `hits`).
-`Stats.combo_quote` calls it for every league's `combo_props` sums and
+`combo_quote` (`stats/combo_quote.py`) calls it for every league's `combo_props` sums and
 `_fantasy_combo_spec` specs, the NFL's per-position fantasy specs included, so
 the NFL `check_combo_markets` stub survives only as the dead lower rung.
 

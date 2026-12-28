@@ -29,6 +29,7 @@ from sportstradamus.helpers.training_quotes import (
     resolve_training_quote,
     with_component_sum_shape,
 )
+from sportstradamus.stats.combo_quote import combo_quote
 
 # LazyArchive defers DuckDB lock acquisition until the first attribute
 # access. See LazyArchive docstring in helpers/archive.py.
@@ -128,7 +129,7 @@ def servable_fallback_quotes(
     Mirrors the training-side consumer (``Stats.resolve_player_market_odds``): one
     modal-line cohort quote per player from :func:`resolve_training_quote`, then a
     second pass on the ``combo_props`` sums that prices the market as a weighted
-    component sum through :meth:`Stats.combo_quote`. A quote serves when a real
+    component sum through :func:`stats.combo_quote.combo_quote`. A quote serves when a real
     sportsbook (non-DFS) sits in its same-line cohort, or when it is a component sum —
     whose own admission already demands a sportsbook behind every component. Pure
     ev-inversions and synthetic quotes never serve: a DFS platform reposting (or
@@ -180,8 +181,8 @@ def servable_fallback_quotes(
             else float(first_lines[player])
             for player in players
         }
-        for player, combo in stat_data.combo_quote(
-            market, players, date, None, lines=lines
+        for player, combo in combo_quote(
+            stat_data, market, players, date, None, lines=lines
         ).items():
             # Only a direct cohort quote is worth anchoring to. Every other rung's
             # probability is an inversion of a stored ``ev``, which is that quote's

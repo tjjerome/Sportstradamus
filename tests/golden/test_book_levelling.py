@@ -45,6 +45,7 @@ from sportstradamus.helpers.training_quotes import (
     resolve_training_quote,
 )
 from sportstradamus.stats import base as base_mod
+from sportstradamus.stats import combo_quote
 from sportstradamus.training.model_strategy import resolve_report_identity
 from sportstradamus.training.report import _book_level_columns, _layer_gates_from_test_set
 
@@ -237,7 +238,6 @@ class _RecordingArchive:
 class _Stub:
     league = "WNBA"
     resolve_player_market_odds = base_mod.Stats.resolve_player_market_odds
-    combo_quote = base_mod.Stats.combo_quote
 
     def check_combo_markets(self, *args, **kwargs):
         return np.nan
@@ -246,6 +246,7 @@ class _Stub:
 def test_the_training_join_reads_every_quote_levelled(monkeypatch):
     archive = _RecordingArchive()
     monkeypatch.setattr(base_mod, "archive", archive)
+    monkeypatch.setattr(combo_quote, "archive", archive)
     at = datetime.datetime(2026, 5, 8, 16)
     stats = pd.DataFrame({"Avg10": [20.0]}, index=["P"])
 

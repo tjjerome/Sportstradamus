@@ -795,7 +795,7 @@ eras.
   10 % (46 % of modeled player-market-days have no sportsbook line at decision time); the one served
   probability that moves is the book leg on about 1.5 % of mixed entries (median 0.02–0.05 before
   the model weight); no model feature reads the consensus line, so no retrain is forced. Left as
-  they are: `Stats._book_mean_shift`
+  they are: `stats/combo_quote.py`'s `_book_mean_shift`
   (decision 24), `Archive.get_movement` and `get_line_history` (diagnostics on the mixed log;
   deleted 2026-12-10 with reflect's CLV log line, their last reader), and
   `Archive.get_ev` on an entry only a DFS platform posts.

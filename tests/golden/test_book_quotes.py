@@ -44,7 +44,7 @@ from sportstradamus.helpers.training_quotes import (
     TrainingQuote,
 )
 from sportstradamus.model import book_quotes, feature_log, offer_records
-from sportstradamus.stats import base
+from sportstradamus.stats import combo_quote
 
 mp = importlib.import_module("sportstradamus.model.model_prob")
 
@@ -66,8 +66,8 @@ def archive(tmp_path, monkeypatch):
         Archive._instance._initialized = False
     a = Archive()
     monkeypatch.setattr(book_quotes, "archive", a)
-    # combo_quote resolves its components through stats.base's own archive binding.
-    monkeypatch.setattr(base, "archive", a)
+    # combo_quote resolves its components through its own module's archive binding.
+    monkeypatch.setattr(combo_quote, "archive", a)
     yield a
     with contextlib.suppress(Exception):
         a._connection.close()
@@ -92,11 +92,6 @@ class _StubStats:
 
     def get_stats(self, market, offers, date):
         return pd.DataFrame()
-
-    # Bound rather than stubbed: the serving second pass prices through the real
-    # component-sum kernel, and a hand-rolled stand-in would stop tracking its
-    # admission rules the moment they moved.
-    combo_quote = base.Stats.combo_quote
 
 
 def _offer(player, line):

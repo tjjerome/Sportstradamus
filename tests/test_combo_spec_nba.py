@@ -7,7 +7,7 @@ extracts each coefficient from that formula directly so the two can't silently d
 
 import pytest
 
-from sportstradamus.stats.base import ComboSpec
+from sportstradamus.stats.combo_quote import ComboSpec
 from sportstradamus.stats.nba import NBA_FANTASY_WEIGHTS, StatsNBA
 
 FANTASY_MARKETS = ("fantasy points prizepicks", "fantasy points underdog")

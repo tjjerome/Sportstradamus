@@ -23,7 +23,7 @@ import pytest
 from sportstradamus.helpers.distributions import get_ev
 from sportstradamus.helpers.training_quotes import ArchivedBookQuote
 from sportstradamus.model import book_quotes, offer_records
-from sportstradamus.stats import base
+from sportstradamus.stats import combo_quote
 
 mp = importlib.import_module("sportstradamus.model.model_prob")
 
@@ -73,10 +73,6 @@ class _StubStats:
 
     def check_combo_markets(self, market, player, date):
         return self._combo_ev
-
-    # Bound rather than stubbed: the serving second pass prices through the real
-    # component-sum kernel, so a stand-in would stop tracking its admission rules.
-    combo_quote = base.Stats.combo_quote
 
 
 def _offer(player="Test Player", line=_LINE):
@@ -264,7 +260,7 @@ def test_legacy_combo_scalar_no_longer_serves(monkeypatch):
     _patch_cell(monkeypatch)
     stub = _StubArchive({})
     monkeypatch.setattr(book_quotes, "archive", stub)
-    monkeypatch.setattr(base, "archive", stub)
+    monkeypatch.setattr(combo_quote, "archive", stub)
     monkeypatch.setitem(book_quotes.combo_props, _RAW_MARKET, ["A", "B"])
     stats = _StubStats(pd.DataFrame(), combo_ev=22.0)
 

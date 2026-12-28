@@ -22,12 +22,12 @@ from sportstradamus.stats import availability, nba_client, nba_season_tables
 from sportstradamus.stats.base import (
     GAMELOG_RETENTION_DAYS,
     PROFILE_SHORT_GAMES,
-    ComboSpec,
     Stats,
     archive,
     fetch_upcoming_games,
     scale_team_volume_to_budget,
 )
+from sportstradamus.stats.combo_quote import ComboSpec
 from sportstradamus.stats.comp_pool import build_comps
 from sportstradamus.stats.nba_client import NBAStatsError
 
@@ -73,7 +73,7 @@ NBA_FANTASY_WEIGHTS = (("PTS", 1), ("REB", 1.2), ("AST", 1.5), ("BLK", 3), ("STL
 # 2025-26 archive: NBA `TOV` reaches a real book on 15.7% of its rows (325 against
 # PTS's 20712), `STL` on 18.2% and `BLK` on 40.9%. Under all-or-nothing admission
 # that denies the whole fantasy board, so they fall back to the player's trailing
-# rate (`Stats._assumed_component`) where no sportsbook priced them.
+# rate (`combo_quote._assumed_component`) where no sportsbook priced them.
 #
 # `_MAX_ASSUMED_COMPONENT_SHARE` still binds at one of these six per player, so a
 # row needs `TOV` quoted before a second may fall back. WNBA inherits this set and

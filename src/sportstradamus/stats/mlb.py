@@ -24,7 +24,6 @@ from sportstradamus.helpers.text import ABBR_MAP, MLB_FINAL_BOX_SCORE_STATES, ml
 from sportstradamus.stats.base import (
     _SCHEDULE_LOOKAHEAD_DAYS,
     GAMELOG_RETENTION_DAYS,
-    ComboSpec,
     Stats,
     archive,
     earliest_game_dates,
@@ -32,6 +31,7 @@ from sportstradamus.stats.base import (
     is_mlb_pitcher_market,
     scraper,
 )
+from sportstradamus.stats.combo_quote import ComboSpec
 from sportstradamus.stats.mlb_pitch import GAME_FEED_URL, PITCH_COLUMNS, pitch_columns
 from sportstradamus.stats.mlb_profile import lineup_vs_hand, platoon, player_rates
 
@@ -112,7 +112,7 @@ _HIT_TYPES = ("singles", "doubles", "triples", "home runs")
 # all-or-nothing admission that one gap rejects the whole player: on 45 gamedays
 # only 32.4% of hitter-fantasy rows had every component quoted. It is also the
 # only component whose omission is cheap to model — league rate 0.064 per game,
-# so a player's trailing frequency carries it (see `Stats._assumed_component`,
+# so a player's trailing frequency carries it (see `combo_quote._assumed_component`,
 # which measures the substitution against the real quote where one exists).
 _ASSUMABLE_HITTER_COMPONENTS = frozenset({"stolen bases"})
 

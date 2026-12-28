@@ -30,7 +30,8 @@ from sportstradamus.stats import (
     nfl_fp_team_weekly_aggregate,
     nfl_fp_weekly_aggregate,
 )
-from sportstradamus.stats.base import ComboSpec, Stats, apply_volume_budget
+from sportstradamus.stats.base import Stats, apply_volume_budget
+from sportstradamus.stats.combo_quote import ComboSpec
 from sportstradamus.stats.comp_pool import build_comps
 
 # Phase-1.5 lookback rule:

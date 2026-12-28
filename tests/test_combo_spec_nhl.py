@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.stats import nhl
-from sportstradamus.stats.base import ComboSpec
+from sportstradamus.stats.combo_quote import ComboSpec
 from sportstradamus.stats.nhl import (
     NHL_ASSUMABLE_SKATER_COMPONENTS,
     NHL_GOALIE_UNDERDOG_BERNOULLI,

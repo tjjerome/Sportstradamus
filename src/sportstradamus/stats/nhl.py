@@ -24,12 +24,12 @@ from sportstradamus.helpers.io import VOLUME_STATS, write_gamelog
 from sportstradamus.stats.base import (
     _SEASON_ROLLOVER_MONTH,
     GAMELOG_RETENTION_DAYS,
-    ComboSpec,
     Stats,
     archive,
     scale_team_volume_to_budget,
     scraper,
 )
+from sportstradamus.stats.combo_quote import ComboSpec
 from sportstradamus.stats.comp_pool import build_comps
 from sportstradamus.stats.nhl_position_policy import allowed_nhl_positions
 from sportstradamus.stats.nhl_reports import (
