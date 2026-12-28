@@ -54,6 +54,7 @@ from sportstradamus.dashboard.components.slip_state import (
     add_leg,
     clear_slip,
     lock_in,
+    notify,
     remove_leg,
 )
 from sportstradamus.dashboard.data import load_model_stats
@@ -488,4 +489,5 @@ def render_lock_in(
         lock_in(score, headline, shrink)
     if clear_col.button("Clear", key=f"{key_prefix}_clear"):
         clear_slip()
+        notify("Slip cleared")
         st.rerun()

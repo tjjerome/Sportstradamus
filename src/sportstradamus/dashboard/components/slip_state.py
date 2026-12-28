@@ -33,6 +33,7 @@ PLATFORM = "slip_platform"
 BUILDER = "slip_builder"  # "constellation" | "simple"
 BANKROLL = "slip_bankroll"
 EDIT_ID = "edit_slip_id"
+_NOTICE = "slip_notice"
 # The app every page opens on (owner, 12-24): its button leads the platform toggle.
 DEFAULT_PLATFORM = "Underdog"
 
@@ -45,6 +46,19 @@ def init_slip_state() -> None:
     ss.setdefault(BUILDER, "constellation")
     ss.setdefault(BANKROLL, 1000.0)
     ss.setdefault(EDIT_ID, None)
+
+
+def notify(text: str) -> None:
+    """Leave ``text`` for the next run to show: a toast sent just before a rerun can be dropped
+    with the run that sent it.
+    """
+    st.session_state[_NOTICE] = text
+
+
+def show_notice() -> None:
+    """Show and forget what ``notify`` left. The shelf calls it, so it runs on every page."""
+    if notice := st.session_state.pop(_NOTICE, None):
+        st.toast(notice)
 
 
 def bankroll_input(key: str = "_bankroll_widget") -> None:
@@ -244,4 +258,5 @@ def lock_in(score: SlipScore, headline: str, shrinkage: float) -> None:
         row["mixed_payouts"] = score.quote.records()
     upsert_user_slip(row)
     clear_slip()
+    notify("Slip locked")
     st.rerun()

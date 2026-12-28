@@ -21,7 +21,12 @@ import streamlit as st
 from sportstradamus.dashboard.components.hero import Stat, empty_mark, section, stat_strip
 from sportstradamus.dashboard.components.slip_float_component import render_slip_float
 from sportstradamus.dashboard.components.slip_readout import ev_metrics, ev_text
-from sportstradamus.dashboard.components.slip_state import bankroll_input, load_slip
+from sportstradamus.dashboard.components.slip_state import (
+    bankroll_input,
+    load_slip,
+    notify,
+    show_notice,
+)
 from sportstradamus.dashboard.data import load_current_offers, load_user_slips
 from sportstradamus.helpers.io import delete_user_slip
 from sportstradamus.leg_schema import leg_label
@@ -32,6 +37,7 @@ _SHELF_HEADLINE_CHARS = 48
 
 def render_locked_shelf() -> None:
     """Render the bankroll control + the user's locked slips (newest first)."""
+    show_notice()
     section("Your slips")
     bankroll_input()
     slips = load_user_slips()
@@ -84,6 +90,7 @@ def _render_shelf_entry(row: Mapping, offers: pd.DataFrame) -> None:
             st.switch_page(target)
         if delete:
             delete_user_slip(row["slip_id"])
+            notify("Slip deleted")
             st.rerun()
 
 

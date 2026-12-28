@@ -541,6 +541,36 @@ def test_a_second_click_on_lock_it_in_saves_the_slip_once(monkeypatch, tmp_path)
     assert at.session_state["edit_slip_id"] is None
 
 
+def test_locking_clearing_and_deleting_a_slip_each_say_so(monkeypatch, tmp_path):
+    """On a phone the shelf is folded away, so a locked slip and a cleared one look the same:
+    the dock goes. The notice is read once and names what was done."""
+    path = tmp_path / "user_slips.parquet"
+    monkeypatch.setattr("sportstradamus.helpers.io.USER_SLIPS_PATH", path)
+    monkeypatch.setattr("sportstradamus.dashboard.data.USER_SLIPS_PATH", path)
+    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", tmp_path / "absent")
+    st.cache_data.clear()
+    legs = [_dk_leg("Jalen Brunson", "PTS", "NYK"), _dk_leg("Jayson Tatum", "PTS", "BOS")]
+    at = AppTest.from_string(
+        _sh_SCRIPT + _SCRIPT.replace("init_slip_state()", ""), default_timeout=15
+    )
+    at.session_state["slip_dock_open"] = True
+
+    def press(key: str) -> list[str]:
+        at.button(key=key).click().run()
+        assert not at.exception
+        return [toast.value for toast in at.toast]
+
+    for key, said in (("slip_dock_clear", "Slip cleared"), ("slip_dock_lock", "Slip locked")):
+        at.session_state["slip_legs"] = list(legs)
+        at.run()
+        assert not at.toast
+        assert press(key) == [said]
+    [slip_id] = pd.read_parquet(path)["slip_id"]
+    assert press(f"shelf_del_{slip_id}") == ["Slip deleted"]
+    at.run()
+    assert not at.toast
+
+
 def test_the_bankroll_typed_in_the_dock_and_in_the_sidebar_is_one_number(monkeypatch, tmp_path):
     """A phone draws the bankroll twice, in the sidebar shelf and in the dock's sheet. A
     figure typed in either shows in both and sizes the stake on the bar and in the sheet."""
