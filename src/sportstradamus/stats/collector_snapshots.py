@@ -63,12 +63,11 @@ class DatedSnapshotStore:
         season_dir = pkg_resources.files(data) / f"{self.base_dir}/{season}"
         if not os.path.exists(season_dir):
             return []
-        dates: list[date] = []
-        for entry in Path(str(season_dir)).iterdir():
-            if _DATE_DIR_RE.match(entry.name):
-                dates.append(date.fromisoformat(entry.name))
-        dates.sort()
-        return dates
+        return sorted(
+            date.fromisoformat(entry.name)
+            for entry in Path(str(season_dir)).iterdir()
+            if _DATE_DIR_RE.match(entry.name)
+        )
 
     def available_tools(self, season: int, snap_date: date) -> list[str]:
         """Return the sorted tool stems (parquet basenames) in the ``(season, snap_date)`` snapshot."""

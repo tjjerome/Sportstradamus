@@ -27,6 +27,7 @@ then make one flat call per endpoint instead of hand-rolling a retry loop.
 
 import random
 from time import monotonic, sleep
+from types import SimpleNamespace
 from typing import NamedTuple
 
 from nba_api.stats.endpoints import scheduleleaguev2
@@ -109,9 +110,9 @@ NBA_BACKOFF_JITTER: float = 1.0
 # times out. Tunable: raise if stalls persist, lower for speed.
 NBA_MIN_REQUEST_INTERVAL: float = 0.75
 
-# Monotonic timestamp of the last request start. Module-global so the throttle
-# spans leagues — StatsNBA and StatsWNBA import this one module.
-_last_request_ts: float = 0.0
+# Monotonic timestamp of the last request start. One module-level holder so the
+# throttle spans leagues — StatsNBA and StatsWNBA import this one module.
+_throttle_state = SimpleNamespace(last_request_ts=0.0)
 
 
 class NBAStatsError(Exception):
@@ -120,11 +121,10 @@ class NBAStatsError(Exception):
 
 def _throttle() -> None:
     """Block until ``NBA_MIN_REQUEST_INTERVAL`` has elapsed since the last call."""
-    global _last_request_ts
-    wait = NBA_MIN_REQUEST_INTERVAL - (monotonic() - _last_request_ts)
+    wait = NBA_MIN_REQUEST_INTERVAL - (monotonic() - _throttle_state.last_request_ts)
     if wait > 0:
         sleep(wait)
-    _last_request_ts = monotonic()
+    _throttle_state.last_request_ts = monotonic()
 
 
 def fetch(endpoint_cls: type, *, host: StatsHost = NBA_HOST, **params: object) -> object:

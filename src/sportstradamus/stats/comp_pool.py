@@ -28,10 +28,7 @@ def build_comps(knn, profile_df, min_comps=5, max_comps=20):
     comps = {}
     for j in range(n_players):
         # Merge k-NN and radius results, deduplicate, exclude self
-        seen = {}
-        for idx, dist in zip(i_knn[j], d_knn[j], strict=False):
-            if idx != j:
-                seen[idx] = dist
+        seen = {idx: dist for idx, dist in zip(i_knn[j], d_knn[j], strict=False) if idx != j}
         for idx, dist in zip(i_rad[j], d_rad[j], strict=False):
             if idx != j and (idx not in seen or dist < seen[idx]):
                 seen[idx] = dist

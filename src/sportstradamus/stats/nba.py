@@ -1107,11 +1107,12 @@ class StatsNBA(Stats):
         """Fold advanced + scoring team-log rows into the base rows in place."""
         for i, row in enumerate(teamlog):
             key = (row["TEAM_ID"], row["GAME_ID"])
+            merged = row
             if adv := adv_idx.get(key):
-                row = row | adv
+                merged = merged | adv
             if sco := sco_idx.get(key):
-                row = row | sco
-            teamlog[i] = row
+                merged = merged | sco
+            teamlog[i] = merged
 
     def _pair_team_rows(self, teamlog):
         """Pair consecutive team rows into opponent-annotated records."""
