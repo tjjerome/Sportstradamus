@@ -222,6 +222,59 @@ def test_semantic_colors_mirror_config() -> None:
     assert t["orangeColor"] == theme.ORANGE, "theme.ORANGE drifted from config.toml orangeColor"
 
 
+def _tokens() -> dict[str, str]:
+    """The colour tokens by the short names the JS components' CSS variables use."""
+    from sportstradamus.dashboard import theme
+
+    t = _theme()
+    return {
+        "bg": t["backgroundColor"],
+        "surface": t["secondaryBackgroundColor"],
+        "border": t["borderColor"],
+        "text": t["textColor"],
+        "gray": t["grayColor"],
+        "primary": t["primaryColor"],
+        "green": t["greenColor"],
+        "red": t["redColor"],
+        "orange": t["orangeColor"],
+        "gold": theme.GOLD,
+    }
+
+
+def test_neutral_colors_mirror_config() -> None:
+    """theme's background, primary, text, border and gray are config.toml's, like the semantic
+    three above: glyphs and chart code reach them from theme.py without a TOML read."""
+    from sportstradamus.dashboard import theme
+
+    tokens = _tokens()
+    mirrored = {
+        "bg": theme.BACKGROUND,
+        "primary": theme.PRIMARY,
+        "text": theme.TEXT,
+        "border": theme.BORDER,
+        "gray": theme.GRAY,
+    }
+    assert mirrored == {name: tokens[name] for name in mirrored}
+
+
+def test_glyphs_and_component_pages_reach_tokens_by_name() -> None:
+    """A token's hex is spelled once: in theme.py for Python, and in a component page's
+    ``:root`` block (an iframe can't read config.toml), which must mirror the token it names."""
+    tokens = _tokens()
+    glyphs = (_SRC / "dashboard/components/glyphs.py").read_text(encoding="utf-8")
+    for name, value in tokens.items():
+        assert value.lower() not in glyphs.lower(), f"glyphs.py spells {name} as {value}"
+    for page in sorted((_SRC / "dashboard/components").glob("*_component/build/index.html")):
+        markup = page.read_text(encoding="utf-8")
+        root = re.search(r":root\s*\{(.*?)\}", markup, re.S)
+        assert root is not None, page
+        for name, value in re.findall(r"--(\w+):\s*(#[0-9a-fA-F]{6})", root.group(1)):
+            assert value.upper() == tokens[name], f"{page}: --{name} drifted from the token"
+        rest = markup.replace(root.group(0), "").lower()
+        for name, value in tokens.items():
+            assert value.lower() not in rest, f"{page} spells {name} as {value}"
+
+
 def test_sequential_ramp_mirrors_config() -> None:
     """theme.SEQUENTIAL_COLORS is the non-Streamlit mirror of config.toml chartSequentialColors."""
     from sportstradamus.dashboard.theme import SEQUENTIAL_COLORS

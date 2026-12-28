@@ -25,6 +25,11 @@ GRAY = "#8A91A0"
 # so the (primary, secondary) fallback pair still reads as two distinct tones.
 GRAY_SECONDARY = "#5A6070"
 
+# The page ground and the button blue (DESIGN.md §2 backgroundColor and primaryColor), for
+# marks drawn outside Streamlit's own theming.
+BACKGROUND = "#0E1117"
+PRIMARY = "#2E6BE6"
+
 # Body text (DESIGN.md §2 textColor) — a neutral mark that must read at full contrast.
 TEXT = "#E6E9EF"
 
@@ -123,7 +128,7 @@ def register_plotly_template() -> None:
         layout={
             "paper_bgcolor": "rgba(0,0,0,0)",
             "plot_bgcolor": "rgba(0,0,0,0)",
-            "font": {"family": "IBM Plex Mono", "color": "#E6E9EF", "size": 12},
+            "font": {"family": "IBM Plex Mono", "color": TEXT, "size": 12},
             "colorway": [
                 "#2E6BE6",
                 "#1F9D55",
@@ -193,7 +198,7 @@ def _starfield_background() -> str:
         "radial-gradient(ellipse at 86% 22%, rgba(201,162,39,.05), transparent 42%)",
         "radial-gradient(ellipse at 50% 96%, rgba(46,107,230,.06), transparent 55%)",
     ]
-    return ",\n    ".join([*dots, *washes]) + ",\n    #0E1117"
+    return ",\n    ".join([*dots, *washes]) + f",\n    {BACKGROUND}"
 
 
 # The one sanctioned CSS injection site for the whole dashboard (DESIGN.md §3):
