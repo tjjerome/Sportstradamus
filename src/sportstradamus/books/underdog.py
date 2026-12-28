@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
 
+import requests
 from tqdm import tqdm
 
 from sportstradamus.books.underdog_game import alternate_game_contracts, game_contracts
@@ -27,7 +28,6 @@ from sportstradamus.helpers import (
     get_mlb_pitchers,
     nhl_goalies,
     remove_accents,
-    requests,
     stat_map,
     team_code,
 )

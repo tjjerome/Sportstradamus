@@ -24,8 +24,6 @@ The package re-exports the shared public names listed in ``__all__``;
 them.
 """
 
-import requests
-
 from sportstradamus.helpers.archive import (
     Archive,
     LazyArchive,
@@ -142,7 +140,6 @@ __all__ = [
     "platform_payout",
     "predictive_std",
     "remove_accents",
-    "requests",
     "set_model_start_values",
     "shape_from_moments",
     "skewnorm_crps",

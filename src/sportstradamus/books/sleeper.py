@@ -7,11 +7,12 @@ from operator import itemgetter
 from time import monotonic
 from urllib.parse import urlencode
 
+import requests
 from tqdm import tqdm
 
 from sportstradamus.books.game_quotes import game_offer
 from sportstradamus.game_lines import EARLY_WINDOWS
-from sportstradamus.helpers import ABBR_MAP, remove_accents, requests
+from sportstradamus.helpers import ABBR_MAP, remove_accents
 from sportstradamus.helpers.text import team_code
 from sportstradamus.spiderLogger import logger
 
