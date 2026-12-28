@@ -691,7 +691,7 @@ Entry: cell fails g4 (either direction) or g2/g3.
   reuses the `platt` blob so serving is unchanged.
 - **Rung B — scale + shape (joint `(c, skew_cal)`, shipped).** Per-cell scale `c` fit so the
   served predictive PIT is Uniform, inside
-  [`pipeline._step_calibrate_dispersion`](../../src/sportstradamus/training/pipeline.py) with
+  [`dispersion._step_calibrate_dispersion`](../../src/sportstradamus/training/dispersion.py) with
   objective `scorecard._randomized_pit_ks`, applied via
   [`model_prob._dispersion_calibrate`](../../src/sportstradamus/model/model_prob.py). The
   additive skew `skew_cal` on the served SkewNormal `alpha` is fit *jointly* with `c` against
@@ -716,7 +716,7 @@ Entry: cell fails g4 (either direction) or g2/g3.
   The count-branch `dispersion_cal` minimizes CRPS while the gate scores PIT-KS, so re-targeting
   the fit at the gate's own statistic is the obvious move; minimizing CRPS does not guarantee a
   calibrated PIT. Built as
-  [`pipeline._dispersion_pit_ks_loss`](../../src/sportstradamus/training/pipeline.py) (mirrors
+  [`dispersion._dispersion_pit_ks_loss`](../../src/sportstradamus/training/dispersion.py) (mirrors
   `_dispersion_crps_loss`, swaps the objective for `scorecard._randomized_pit_ks`), selected by
   `meditate --count-dispersion-objective pit_ks`; default `crps` keeps production. **Exp-3
   verdict — default flip NOT adopted:** directionally right, an order of magnitude too small to
@@ -1155,7 +1155,7 @@ indefinitely** (density embeds t-CDF; torch lacks `betainc`; SHASH δ<1 covers t
 or g1 BSS drop >0.01 / g5 ≥0.075 = no-ship; 0/2 pilots ⇒ cohort → SHASH. Stacking: centered-SN
 supersedes `skew_cal`'s role but the joint (c, s) stays as residual polisher; never carry a Rung-C
 blob across a family swap; per cell max = parametric (c,s) **or** one monotone CDF map, never both
-(enforced in `pipeline._step_calibrate_dispersion`).
+(enforced in `dispersion._step_calibrate_dispersion`).
 
 **Count — exact-normalized Double Poisson (R1 verdict; ~3 build sessions + 1 pilot).** A repo-local
 custom LightGBMLSS distribution mirroring `skew_normal.py` (torch `Distribution` + ~70-line

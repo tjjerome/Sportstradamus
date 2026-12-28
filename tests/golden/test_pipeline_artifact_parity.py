@@ -6,7 +6,7 @@ import pytest
 
 from sportstradamus.helpers import get_odds
 from sportstradamus.helpers.distributions import _dp_mu_from_mean
-from sportstradamus.training import baselines, decode
+from sportstradamus.training import baselines, decode, dispersion
 from sportstradamus.training import pipeline as pipe
 from sportstradamus.training.model_strategy import (
     MODEL_STRATEGY_MODEL_KEY,
@@ -46,11 +46,11 @@ def test_rung_c_validation_pit_randomizes_served_skewnormal_gate():
     }
     y = np.array([0.0, 0.0, 5.0, 8.0, 12.0, 16.0, 25.0])
 
-    gated = pipe._blended_val_pit(fused, y)
+    gated = dispersion._blended_val_pit(fused, y)
     assert gated.shape == (25, n)
 
     fused["gate_blend_val"] = None
-    ungated = pipe._blended_val_pit(fused, y)
+    ungated = dispersion._blended_val_pit(fused, y)
     assert ungated.shape == (n,)
 
 

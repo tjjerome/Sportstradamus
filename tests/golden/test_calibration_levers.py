@@ -28,7 +28,7 @@ from sportstradamus.training.pipeline import _continuous_dist_obj
 def test_dispersion_pit_ks_loss_negbin_minimized_at_calibrating_scale():
     """The count PIT-KS loss is lower at the ``c`` that restores the true NegBin
     shape than at the over-dispersed blended shape."""
-    from sportstradamus.training.pipeline import _dispersion_pit_ks_loss
+    from sportstradamus.training.dispersion import _dispersion_pit_ks_loss
 
     rng = np.random.default_rng(0)
     n, r_true, mu = 6000, 12.0, 5.0

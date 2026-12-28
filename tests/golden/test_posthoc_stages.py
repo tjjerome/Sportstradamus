@@ -21,10 +21,10 @@ from scipy.special import expit, logit
 
 from sportstradamus.helpers.distributions import fused_loc
 from sportstradamus.training import pipeline, posthoc
+from sportstradamus.training.dispersion import _step_calibrate_dispersion
 from sportstradamus.training.model_strategy import get_strategy, registered_strategies
 from sportstradamus.training.pipeline import (
     _build_y_proba_raw,
-    _step_calibrate_dispersion,
     _step_calibrate_temperature,
     _step_compute_test_probabilities,
 )
