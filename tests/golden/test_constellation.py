@@ -888,6 +888,13 @@ def test_the_slip_float_keeps_keyboard_focus_and_says_why_a_window_failed():
     assert re.search(r'<div id="note" role="alert" hidden>', page)
 
 
+def test_the_astrolabes_dials_are_decoration_to_a_screen_reader():
+    """The readouts beside the dials say every number they draw; without the mark a reader hit
+    the engraving's loose "CROWN" and "0%" between them."""
+    page = (ASTROLABE_JS.parent / "index.html").read_text()
+    assert re.search(r'<svg viewBox="0 0 300 300"[^>]* aria-hidden="true">', page)
+
+
 def test_every_star_trace_a_click_flips_out_of_the_slip_has_a_flip_opacity(fixtures_dir):
     """``look`` reads the opacity a star out of the slip flips to off its trace's name, so a
     star trace Python draws under a name ``FLIP_OPACITY`` lacks would flip to ``undefined``.
