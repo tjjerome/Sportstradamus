@@ -213,7 +213,15 @@ def _slate_date(_ctx: click.Context, _param: click.Parameter, value: str) -> dat
 def pickem_build(slate_date: datetime.date, platform: str, out_path: str | None) -> None:
     """Build the slate's Pick'em entries, ranked by fitted EV and unstaked, as a recommendations YAML."""
     config = PickemConfig()
-    entries = construct_entries(config, platform=platform)
+    try:
+        entries = construct_entries(config, platform=platform)
+    except FileNotFoundError as exc:
+        raise click.ClickException(
+            f"{exc.filename} is missing: bet pickem builds from the pool and gamelogs "
+            "the last prophecize run left"
+        ) from exc
+    except RuntimeError as exc:
+        raise click.ClickException(str(exc)) from exc
     target = (
         Path(out_path)
         if out_path

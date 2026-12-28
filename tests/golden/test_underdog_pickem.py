@@ -25,6 +25,7 @@ from sportstradamus.analysis import (
 )
 from sportstradamus.helpers import (
     UNDERDOG_BOOST_BASELINE,
+    io,
     platform_payout,
 )
 from sportstradamus.strategies._pickem_emit import emit_yaml
@@ -150,6 +151,22 @@ def test_construct_entries_raises_naming_the_platform_whose_board_failed(monkeyp
 
     with pytest.raises(RuntimeError, match="Sleeper"):
         construct_entries(PickemConfig(entry_sizes=(3,)), platform="Sleeper")
+
+
+def test_bet_pickem_says_in_one_line_what_it_lacks(monkeypatch, tmp_path: Path):
+    """No pool on a box with no board run yet, or no board for the platform asked for."""
+    out = ["--out", str(tmp_path / "rec.yaml")]
+    monkeypatch.setattr(io, "LEDGER_POOL_PATH", tmp_path / "ledger_pool.parquet")
+    no_pool = CliRunner().invoke(pickem_build, out)
+    _only_underdog_loaded(monkeypatch, {"power": pd.DataFrame([_parlay(["L1", "L2", "L3"])])})
+    no_board = CliRunner().invoke(pickem_build, ["--platform", "sleeper", *out])
+
+    for result, lacking in (
+        (no_pool, "ledger_pool.parquet is missing"),
+        (no_board, "Sleeper has no board"),
+    ):
+        assert isinstance(result.exception, SystemExit) and result.exit_code == 1, result
+        assert result.output.startswith("Error: ") and lacking in result.output
 
 
 def test_entry_hit_chance_and_value_come_from_the_rows_fitted_ev():
