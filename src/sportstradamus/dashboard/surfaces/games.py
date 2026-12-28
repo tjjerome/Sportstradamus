@@ -106,16 +106,12 @@ def _candidate_games(
 
 
 def _apply_game_preselect(labels: list[str]) -> None:
-    """Pre-select the Tonight "View game" handoff: session key wins, then ``?game=``.
+    """Pre-select the game a Tonight card handed off in ``nav_game``.
 
     A stale value (e.g. the sport or platform switch narrowed the slate) is dropped
     so the picker falls back to the first game instead of an empty selection.
     """
-    preselect = st.session_state.pop("nav_game", "") or st.query_params.get("game", "")
-    # Consume the ?game= deep link once (Tonight's whole-card links set it): left in the
-    # URL it would re-force game_select back to it every rerun, freezing the selectbox.
-    if "game" in st.query_params:
-        del st.query_params["game"]
+    preselect = st.session_state.pop("nav_game", "")
     if preselect in labels:
         st.session_state["game_select"] = preselect
     if st.session_state.get("game_select") not in labels:

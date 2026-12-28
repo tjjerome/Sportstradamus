@@ -270,6 +270,36 @@ def test_tonight_ring_shows_the_games_best_ev(monkeypatch, tmp_path):
     assert by_team["DEN"].startswith('<div class="tonight-card muted"')
 
 
+@pytest.mark.slow
+def test_a_tonight_card_opens_its_game_in_the_same_session(monkeypatch, tmp_path):
+    """A card is a button in the running session, so the slip, the bankroll and the phone
+    layout a reader set before the click are still there on the Games page it opens."""
+    priced = {**_OFFER_ROWS[0], "Fit Prob": 0.52, "EV": 0.96, "Pick": True}
+    first = {**priced, "Team": "BOS", "Opponent": "LAL", "Game": "BOS/LAL", "Player": "J. Tatum"}
+    fixture = tmp_path / "current_offers.parquet"
+    pd.DataFrame([priced, first]).to_parquet(fixture)
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    monkeypatch.setattr(data_module, "CURRENT_OFFERS_PATH", fixture)
+    monkeypatch.setattr(data_module, "CURRENT_GAME_FORECASTS_PATH", tmp_path / "absent")
+    label = "NBA · NYK vs SAS · 2026-07-04"
+
+    for legs in ([], [build_leg(priced)]):
+        st.cache_data.clear()
+        at = AppTest.from_file(str(_APP), default_timeout=30)
+        at.session_state["_force_mobile"] = True
+        at.session_state["slip_legs"] = list(legs)
+        at.session_state["slip_bankroll"] = 2500.0
+        at.run()
+        next(b for b in at.button if b.label == "View NYK vs SAS").click().run()
+        assert not at.exception
+        assert _hero_kicker(at) == "THE CONSTELLATION"
+        picker = at.selectbox(key="game_select")
+        assert picker.options[0] != label and picker.value == label
+        assert at.session_state["slip_legs"] == legs
+        assert at.session_state["slip_bankroll"] == 2500.0
+        assert at.session_state["_force_mobile"]
+
+
 def test_board_renders_condensed_grid(monkeypatch, tmp_path):
     """P8 Phase B smoke: Board navigates clean and the condensed grid has no exception.
 
