@@ -495,8 +495,6 @@ def main(
     # (live-window / baseline-candidate / test-set sweep), each a guarded
     # sequential block. The residual CC is mode selection plus click UsageError
     # input validation, not nested logic.
-    log_path = Path(str(RUN_LOG_PATH))
-
     if live_window is not None:
         if baseline or candidate:
             raise click.UsageError("--live-window cannot combine with --baseline/--candidate.")
@@ -527,7 +525,7 @@ def main(
             )
             _print_live_scorecard(card, f"{cell_league}_{cell_market}", "EV")
             if not no_log:
-                append_run_log(card, log_path)
+                append_run_log(card, RUN_LOG_PATH)
         return
 
     if baseline or candidate:
@@ -618,7 +616,7 @@ def main(
             write_scatter(df, pred_col, out, f"{stem} — {strategy}")
             click.echo(f"scatter: {out}")
         if not no_log:
-            append_run_log(card, log_path)
+            append_run_log(card, RUN_LOG_PATH)
 
     if rows:
         _print_ship_summary(rows)

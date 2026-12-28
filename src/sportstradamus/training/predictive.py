@@ -30,17 +30,6 @@ def _iqr(values: np.ndarray) -> float:
     return float(p75 - p25)
 
 
-# Gate 4 analytical IQR (Operation Ship 75 Step 0.2) — Outcome B of the
-# Gate 4 research audit. The old gate computed IQR(point_pred) / IQR(actual),
-# a sharpness-vs-calibration category error (Gneiting & Raftery 2007): point
-# predictions are conditional means and always lose to realized-outcome
-# spread on the IQR. The fix is to compute the pooled IQR of the predictive
-# distribution per-row, by inverting the per-row CDF at q = 0.25 / 0.75, then
-# taking the IQR of the concatenated bag. Validated against sample-based IQR
-# with M=1000 on five real cells: agrees to <=0.001 on ZINB, within 10% on
-# SkewNormal.
-
-
 # torch's NegativeBinomial(probs=p) treats p as "probability of success" and
 # counts FAILURES; scipy.stats.nbinom(n, p) treats p the same way but counts
 # successes-needed before n failures, so the per-trial parameter is mirrored:
@@ -282,7 +271,10 @@ def _iqr_pred_analytical(df: pd.DataFrame, dist: str, *, strategy: str) -> float
     Per-row ``q25 = F⁻¹(0.25)`` and ``q75 = F⁻¹(0.75)`` (via :func:`_pred_ppf`)
     are concatenated and the bag's ``percentile(75) − percentile(25)`` is the
     pooled IQR — a discrete approximation to the mixture-predictive IQR,
-    validated against sample-based pooled IQR to ≤ 0.001 on count families.
+    validated against sample-based pooled IQR (M=1000, five real cells) to ≤ 0.001 on
+    ZINB and within 10% on SkewNormal. IQR(point prediction) / IQR(actual) would be a
+    sharpness-vs-calibration category error (Gneiting & Raftery 2007): conditional means
+    always lose to realized-outcome spread.
     """
     q25 = _pred_ppf(df, dist, 0.25, strategy=strategy)
     q75 = _pred_ppf(df, dist, 0.75, strategy=strategy)

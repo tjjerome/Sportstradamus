@@ -242,13 +242,13 @@ def _step_persist_matrix(
     filepath,
     *,
     deterministic: bool,
-    full_rebuild: bool = False,
-    immutable_input: bool = False,
-    league: str | None = None,
-    market: str | None = None,
-    dist: str | None = None,
-    cv: float = 1.0,
-    new_rows: pd.Series | None = None,
+    full_rebuild: bool,
+    immutable_input: bool,
+    league: str,
+    market: str,
+    dist: str | None,
+    cv: float,
+    new_rows: pd.Series | None,
 ) -> pd.DataFrame:
     """Trim the matrix and write it to parquet; deterministic mode skips the write."""
     if immutable_input:
@@ -257,16 +257,7 @@ def _step_persist_matrix(
         raise ValueError(f"reserved matrix column is present: {_PRETRIM_LINE_COLUMN}")
     M[_PRETRIM_LINE_COLUMN] = M["Line"]
     M = trim_matrix(M, _MATRIX_TRIM_FLOOR, seed=MATRIX_TRIM_SEED, new_rows=new_rows)
-    if league is not None and market is not None:
-        M = _reconcile_clipped_neutral_quotes(
-            M,
-            league=league,
-            market=market,
-            dist=dist,
-            cv=cv,
-        )
-    else:
-        M = M.drop(columns=_PRETRIM_LINE_COLUMN)
+    M = _reconcile_clipped_neutral_quotes(M, league=league, market=market, dist=dist, cv=cv)
     if full_rebuild:
         M = M.reindex(sorted(M.columns), axis=1)
     if not deterministic:
