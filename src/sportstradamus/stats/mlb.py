@@ -1135,13 +1135,19 @@ class StatsMLB(Stats):
         if np.isnan(leagueavg) or np.isnan(leaguestd):
             return
 
-        # Compute playerProfile DataFrame
+        # A group whose market mean is 0 divides by it, and one whose moneyline or total never
+        # moves has no slope to fit. Both leave NaN, which the fillna below reads as 0.
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
+            warnings.simplefilter("ignore", RuntimeWarning)
+            warnings.simplefilter("ignore", np.RankWarning)
             self.playerProfile[["z", "home", "moneyline gain", "totals gain"]] = 0
             self.playerProfile["z"] = (playerGroups[market].mean() - leagueavg).div(leaguestd)
             self.playerProfile["home"] = (
-                playerGroups.apply(lambda x: x.loc[x["home"], market].mean() / x[market].mean()) - 1
+                playerGroups.apply(
+                    lambda x: x.loc[x["home"], market].mean() / x[market].mean(),
+                    include_groups=False,
+                )
+                - 1
             )
 
             leagueavg = defenseGroups[market].mean().mean()
@@ -1174,7 +1180,8 @@ class StatsMLB(Stats):
                     - x.moneyline.fillna(0.5).mean(),
                     x[market].values / x[market].mean() - 1,
                     1,
-                )[0]
+                )[0],
+                include_groups=False,
             )
 
             self.playerProfile["totals gain"] = playerGroups.apply(
@@ -1183,7 +1190,8 @@ class StatsMLB(Stats):
                     - x.totals.fillna(self.default_total).mean(),
                     x[market].values / x[market].mean() - 1,
                     1,
-                )[0]
+                )[0],
+                include_groups=False,
             )
 
             self.defenseProfile["moneyline gain"] = defenseGroups.apply(

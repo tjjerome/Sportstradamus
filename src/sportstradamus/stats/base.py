@@ -1,7 +1,6 @@
 """Stats base class: shared data loading, feature engineering, and prediction API."""
 
 import os.path
-import warnings
 from collections.abc import Callable, Iterable
 from datetime import date, datetime, timedelta
 from functools import cached_property
@@ -1032,58 +1031,53 @@ class Stats:
         self._apply_position_z(market)
 
         # slope = (N*Σ(X*Y) - ΣX*ΣY) / (N*ΣX² - (ΣX)²)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
+        _ml_filled = _filtered["moneyline"].fillna(0.5).astype(float)
+        _ml_mean_p = _ml_filled.groupby(_filtered[_pc]).transform("mean")
+        _mkt_vals = _filtered[market].astype(float)
+        _mkt_mean_p = _mkt_vals.groupby(_filtered[_pc]).transform("mean")
+        _X_ml = _ml_filled / 0.5 - _ml_mean_p
+        _Y_p = _mkt_vals / _mkt_mean_p.replace(0, np.nan) - 1
+        _n_p = _filtered.groupby(_pc).size()
+        _SXY = (_X_ml * _Y_p).groupby(_filtered[_pc]).sum()
+        _SX = _X_ml.groupby(_filtered[_pc]).sum()
+        _SY = _Y_p.groupby(_filtered[_pc]).sum()
+        _SX2 = (_X_ml**2).groupby(_filtered[_pc]).sum()
+        _denom = (_n_p * _SX2 - _SX**2).replace(0, np.nan)
+        self.playerProfile["moneyline gain"] = (_n_p * _SXY - _SX * _SY) / _denom
 
-            _ml_filled = _filtered["moneyline"].fillna(0.5).astype(float)
-            _ml_mean_p = _ml_filled.groupby(_filtered[_pc]).transform("mean")
-            _mkt_vals = _filtered[market].astype(float)
-            _mkt_mean_p = _mkt_vals.groupby(_filtered[_pc]).transform("mean")
-            _X_ml = _ml_filled / 0.5 - _ml_mean_p
-            _Y_p = _mkt_vals / _mkt_mean_p.replace(0, np.nan) - 1
-            _n_p = _filtered.groupby(_pc).size()
-            _SXY = (_X_ml * _Y_p).groupby(_filtered[_pc]).sum()
-            _SX = _X_ml.groupby(_filtered[_pc]).sum()
-            _SY = _Y_p.groupby(_filtered[_pc]).sum()
-            _SX2 = (_X_ml**2).groupby(_filtered[_pc]).sum()
-            _denom = (_n_p * _SX2 - _SX**2).replace(0, np.nan)
-            self.playerProfile["moneyline gain"] = (_n_p * _SXY - _SX * _SY) / _denom
+        _tot_filled = _filtered["totals"].fillna(self.default_total).astype(float)
+        _tot_mean_p = _tot_filled.groupby(_filtered[_pc]).transform("mean")
+        _X_tot = _tot_filled / self.default_total - _tot_mean_p
+        _SXY_t = (_X_tot * _Y_p).groupby(_filtered[_pc]).sum()
+        _SX_t = _X_tot.groupby(_filtered[_pc]).sum()
+        _SX2_t = (_X_tot**2).groupby(_filtered[_pc]).sum()
+        _denom_t = (_n_p * _SX2_t - _SX_t**2).replace(0, np.nan)
+        self.playerProfile["totals gain"] = (_n_p * _SXY_t - _SX_t * _SY) / _denom_t
 
-            _tot_filled = _filtered["totals"].fillna(self.default_total).astype(float)
-            _tot_mean_p = _tot_filled.groupby(_filtered[_pc]).transform("mean")
-            _X_tot = _tot_filled / self.default_total - _tot_mean_p
-            _SXY_t = (_X_tot * _Y_p).groupby(_filtered[_pc]).sum()
-            _SX_t = _X_tot.groupby(_filtered[_pc]).sum()
-            _SX2_t = (_X_tot**2).groupby(_filtered[_pc]).sum()
-            _denom_t = (_n_p * _SX2_t - _SX_t**2).replace(0, np.nan)
-            self.playerProfile["totals gain"] = (_n_p * _SXY_t - _SX_t * _SY) / _denom_t
+        _opp_col = self.log_strings["opponent"]
+        _dg = defenseGames.reset_index()
+        _def_ml = _dg["moneyline"].fillna(0.5).astype(float)
+        _def_ml_mean = _def_ml.groupby(_dg[_opp_col]).transform("mean")
+        _def_mkt = _dg[market].astype(float)
+        _def_mkt_mean = _def_mkt.groupby(_dg[_opp_col]).transform("mean")
+        _X_def_ml = _def_ml / 0.5 - _def_ml_mean
+        _Y_def = _def_mkt / _def_mkt_mean.replace(0, np.nan) - 1
+        _n_def = _dg.groupby(_opp_col).size()
+        _SXY_def = (_X_def_ml * _Y_def).groupby(_dg[_opp_col]).sum()
+        _SX_def = _X_def_ml.groupby(_dg[_opp_col]).sum()
+        _SY_def = _Y_def.groupby(_dg[_opp_col]).sum()
+        _SX2_def = (_X_def_ml**2).groupby(_dg[_opp_col]).sum()
+        _denom_def = (_n_def * _SX2_def - _SX_def**2).replace(0, np.nan)
+        self.defenseProfile["moneyline gain"] = (_n_def * _SXY_def - _SX_def * _SY_def) / _denom_def
 
-            _opp_col = self.log_strings["opponent"]
-            _dg = defenseGames.reset_index()
-            _def_ml = _dg["moneyline"].fillna(0.5).astype(float)
-            _def_ml_mean = _def_ml.groupby(_dg[_opp_col]).transform("mean")
-            _def_mkt = _dg[market].astype(float)
-            _def_mkt_mean = _def_mkt.groupby(_dg[_opp_col]).transform("mean")
-            _X_def_ml = _def_ml / 0.5 - _def_ml_mean
-            _Y_def = _def_mkt / _def_mkt_mean.replace(0, np.nan) - 1
-            _n_def = _dg.groupby(_opp_col).size()
-            _SXY_def = (_X_def_ml * _Y_def).groupby(_dg[_opp_col]).sum()
-            _SX_def = _X_def_ml.groupby(_dg[_opp_col]).sum()
-            _SY_def = _Y_def.groupby(_dg[_opp_col]).sum()
-            _SX2_def = (_X_def_ml**2).groupby(_dg[_opp_col]).sum()
-            _denom_def = (_n_def * _SX2_def - _SX_def**2).replace(0, np.nan)
-            self.defenseProfile["moneyline gain"] = (
-                _n_def * _SXY_def - _SX_def * _SY_def
-            ) / _denom_def
-
-            _def_tot = _dg["totals"].fillna(self.default_total).astype(float)
-            _def_tot_mean = _def_tot.groupby(_dg[_opp_col]).transform("mean")
-            _X_def_tot = _def_tot / self.default_total - _def_tot_mean
-            _SXY_dt = (_X_def_tot * _Y_def).groupby(_dg[_opp_col]).sum()
-            _SX_dt = _X_def_tot.groupby(_dg[_opp_col]).sum()
-            _SX2_dt = (_X_def_tot**2).groupby(_dg[_opp_col]).sum()
-            _denom_dt = (_n_def * _SX2_dt - _SX_dt**2).replace(0, np.nan)
-            self.defenseProfile["totals gain"] = (_n_def * _SXY_dt - _SX_dt * _SY_def) / _denom_dt
+        _def_tot = _dg["totals"].fillna(self.default_total).astype(float)
+        _def_tot_mean = _def_tot.groupby(_dg[_opp_col]).transform("mean")
+        _X_def_tot = _def_tot / self.default_total - _def_tot_mean
+        _SXY_dt = (_X_def_tot * _Y_def).groupby(_dg[_opp_col]).sum()
+        _SX_dt = _X_def_tot.groupby(_dg[_opp_col]).sum()
+        _SX2_dt = (_X_def_tot**2).groupby(_dg[_opp_col]).sum()
+        _denom_dt = (_n_def * _SX2_dt - _SX_dt**2).replace(0, np.nan)
+        self.defenseProfile["totals gain"] = (_n_def * _SXY_dt - _SX_dt * _SY_def) / _denom_dt
 
         # Pass ``date`` so the training-matrix iteration rebuilds the comp
         # pool whenever the advancing date crosses into a new Wednesday-keyed
