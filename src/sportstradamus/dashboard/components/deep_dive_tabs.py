@@ -300,7 +300,7 @@ def _render_corr_cards(
 
 
 def _select_history_df(
-    hist_df: pd.DataFrame, h2h_df: pd.DataFrame, league: str, opponent: str, row_id: int
+    hist_df: pd.DataFrame, h2h_df: pd.DataFrame, league: str, opponent: str, player: str
 ) -> pd.DataFrame:
     if hist_df.empty or league == "NFL" or h2h_df.empty:
         return hist_df
@@ -308,7 +308,7 @@ def _select_history_df(
         "Filter by opponent",
         options=["All games", f"vs {opponent}"],
         default="All games",
-        key=f"h2h_filter_{row_id}",
+        key=f"h2h_filter_{league}_{player}_{opponent}",
         label_visibility="collapsed",
     )
     return h2h_df if filter_opt == f"vs {opponent}" else hist_df
@@ -329,7 +329,7 @@ def render_history_tab(row: pd.Series) -> None:
         if league != "NFL" and opponent:
             h2h_df = build_h2h_history(row, league, stat_key, line, opponent, schema)
 
-    display_df = _select_history_df(hist_df, h2h_df, league, opponent, id(row))
+    display_df = _select_history_df(hist_df, h2h_df, league, opponent, row["Player"])
     if not display_df.empty:
         st.altair_chart(history_chart(display_df, line), width="stretch")
     elif hist_df.empty:

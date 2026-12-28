@@ -237,19 +237,25 @@ def _readout(at: AppTest) -> tuple[str, str]:
     return under, over
 
 
-def _drawn(at: AppTest) -> tuple[pd.DataFrame, float, str]:
-    """The dialog's one chart: its bars that hold any chance, its dashed line and its x title."""
+def _chart_frames(at: AppTest) -> tuple[list[pd.DataFrame], dict]:
+    """The page's one chart: the frames behind its layers, and its spec."""
     [chart] = at.get("vega_lite_chart")
     frames = [
         pa.ipc.open_stream(data.data.data).read_all().to_pandas() for data in chart.proto.datasets
     ]
+    return frames, json.loads(chart.proto.spec)
+
+
+def _drawn(at: AppTest) -> tuple[pd.DataFrame, float, str]:
+    """The dialog's one chart: its bars that hold any chance, its dashed line and its x title."""
+    frames, spec = _chart_frames(at)
     [bars] = [frame for frame in frames if "Side" in frame]
     [rule] = [frame for frame in frames if "Line" in frame]
     bars = bars.loc[bars["Chance"] > 0, ["Value", "Chance", "Side"]]
     return (
         bars,
         rule["Line"].item(),
-        json.loads(chart.proto.spec)["layer"][0]["encoding"]["x"]["title"],
+        spec["layer"][0]["encoding"]["x"]["title"],
     )
 
 
@@ -350,6 +356,47 @@ def test_history_reads_a_game_on_an_integer_line_as_a_push(monkeypatch):
     df = build_recent_history(pd.Series({"Player": "Star"}), "NBA", "PTS", 20.0, _SCHEMA)
     assert df["Side"].tolist() == ["Over", "Push", "Under"]
     assert _side_scale(history_chart(df, 20.0)) == _SIDE_SCALE
+
+
+def _history():  # an AppTest script body: it runs without this module's imports
+    import pandas as pd
+    import streamlit as st
+
+    from sportstradamus.dashboard.components.deep_dive_tabs import render_history_tab
+
+    # The page hands the tab a new row object on every run. Holding each one keeps two runs'
+    # rows from landing on one address, as they do by chance in a live session.
+    row = pd.Series(st.session_state["offer"])
+    st.session_state.setdefault("rows", []).append(row)
+    render_history_tab(row)
+    st.button("rerun")
+
+
+def test_the_opponent_filter_on_the_history_tab_keeps_its_choice(monkeypatch):
+    """Choosing the opponent's games narrows the chart, and the choice holds on the next run."""
+    gamelog = _GAMELOG.assign(OPP=["BOS", "LAL", "BOS"])
+    monkeypatch.setattr(deep_dive_charts, "load_gamelog", lambda _league: gamelog)
+    at = AppTest.from_function(_history, default_timeout=15)
+    at.session_state["offer"] = {
+        "Player": "Star",
+        "League": "NBA",
+        "Stat": "PTS",
+        "Line": 19.5,
+        "Opponent": "BOS",
+    }
+    at.run()
+
+    def games() -> int:
+        [bars] = [frame for frame in _chart_frames(at)[0] if "Side" in frame]
+        return len(bars)
+
+    assert games() == 3
+    at.segmented_control[0].set_value("vs BOS").run()
+    assert games() == 2
+    at.button[0].click().run()
+    assert not at.exception
+    assert at.segmented_control[0].value == "vs BOS"
+    assert games() == 2
 
 
 _DATE = "2026-12-06"
