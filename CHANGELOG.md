@@ -144,6 +144,17 @@ reproduce the pre-release results.
 - CLI options that did nothing: `fetch fp run|backfill --no-cache` (and the request body behind it) and `fetch fp import-curl --response-format`.
 
 ### Fixed
+- A click on a row of the desktop Board opens its offer and offers it to the slip again; it had done neither since Dec 24, when the Starts countdown joined the grid. A second click on a closed offer's row opens it again.
+- Receipts grades a settled game line on its own result and pays it at its posted price, in every table and in the strategy backtest: over the default dates the recommended legs read -8.4% (was -7.0%) and all posted sides -10.3% (was -1.5%).
+- A Tonight card opens its game in the running session, so the slip, the bankroll and the phone layout survive the click; with a slip held, the card and the Games picker open the game they name.
+- The slip saves once on a double-clicked lock, takes a leg once, and asks for a second press before a locked slip is deleted; locking, clearing, deleting and a repeated leg each say so.
+- The phone dock shows the page's own change at once, stays on a page that stops early, and shares one bankroll with the sidebar; a Combo quote reprices its bar.
+- A partial slip with no recorded payout reads a dash, not $0; a reopened slip or loaded script says how many legs it lost.
+- Every one-choice switch keeps a choice lit, and the Lab's cell filter and an offer's opponent filter survive a page change or a rerun.
+- Pages with nothing to show say what is missing, and a machine with no data tree names the missing file and the commands that write it.
+- Lab: the Modifiers rows and armed save belong to their slip, its picker lists every locked slip and saving a pair says when it fills in the unquoted direction; each ship gate states its own pass mark; Correlations loses a cell filter and a note that did nothing.
+- Keyboard and screen reader: the star map, line slider, alt-line rungs and float buttons work from the keyboard with a visible focus, headings, marks and icons carry names, reduced motion is honoured, and icon buttons have a 26-pixel target.
+- `sportstradamus dashboard` exits with Streamlit's status.
 - A bad command-line argument is a usage error that says what to pass, not a traceback: `reflect --league`, `bet kelly --bankroll`, `bet pickem --date`, `fetch fp import-curl`, `admin merge-archives`, `ship config --meta` and `fetch … verify --catalog`; `bet pickem` with no pool or board names the missing file.
 - `ship config --prune --dry-run` lists what the real run would prune; it read the file the dry run had not written.
 - The story build takes no median of a team with no total, so prophecize logs no `Mean of empty slice` warning.
