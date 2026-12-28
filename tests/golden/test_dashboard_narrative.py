@@ -275,6 +275,9 @@ def test_bet_arrow_points_the_side_on_its_token():
     arrow = bet_arrow("Under")
     assert theme.RED in arrow
     assert "M4.5 10 9 0 0 0Z" in arrow
+    # The arrow is the only word of the side beside a line, so a screen reader needs its name.
+    for bet in ("Over", "Under"):
+        assert f'role="img" aria-label="{bet}"' in bet_arrow(bet)
 
 
 def test_match_label_marks_home_and_away():

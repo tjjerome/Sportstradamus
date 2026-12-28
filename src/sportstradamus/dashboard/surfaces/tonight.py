@@ -191,7 +191,7 @@ for c in cards:
         f'<span class="tc-meta" title="{n_picks} picks · {offer_count} offers">'
         f"◈ <b>{n_picks}</b></span>"
         f'<span class="tc-viewcue">→</span></div></div>'
-        f'<div class="tc-side" title="{shape_title}">'
+        f'<div class="tc-side" title="{shape_title}" role="img" aria-label="{shape_title}">'
         f"{game_shape_glyph(shape, size=_CARD_GLYPH_SIZE)}</div></div>"
     )
     # The Games page selects a game by its picker label, which also keys the card: a click

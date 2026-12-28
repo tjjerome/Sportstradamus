@@ -173,7 +173,8 @@ def _render_hero(
         f'<span style="color:{GRAY};font-size:15px;font-weight:400">@</span> '
         f"{html.escape(team_name(league, home))}</div>"
         f"{subline}</div>"
-        f'<div class="game-hero-glyph" title="{shape_title}">{glyph}</div></div>'
+        f'<div class="game-hero-glyph" title="{shape_title}" role="img" '
+        f'aria-label="{shape_title}">{glyph}</div></div>'
         f'<div style="display:flex;flex-wrap:wrap;gap:12px 22px;margin-top:12px">{stats}</div></div>',
         unsafe_allow_html=True,
     )

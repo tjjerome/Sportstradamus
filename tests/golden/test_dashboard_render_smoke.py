@@ -268,6 +268,7 @@ def test_tonight_ring_shows_the_games_best_ev(monkeypatch, tmp_path):
     assert f'stroke="{GREEN}"' not in by_team["DEN"]
     assert not by_team["BOS"].startswith('<div class="tonight-card muted"')
     assert by_team["DEN"].startswith('<div class="tonight-card muted"')
+    assert all('role="img" aria-label="Clouded: ' in card for card in cards)
 
 
 @pytest.mark.slow
@@ -628,12 +629,29 @@ def test_games_shows_the_forecast_before_either_app_posts_a_prop(monkeypatch, tm
     sim_games().assign(**{"Game ID": "g1", "Sim Available": True}).to_parquet(forecast)
     monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", tmp_path / "absent")
     monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_GAME_FORECASTS_PATH", forecast)
+    context = tmp_path / "current_game_context.parquet"
+    pd.DataFrame(
+        [["NBA", "BOS/NYK", "2026-12-04", 228.5, 4.0, "NYK", "coinflip", 226.0]],
+        columns=[
+            "League",
+            "Game",
+            "Date",
+            "game_total",
+            "spread",
+            "fav_team",
+            "shape",
+            "baseline_total",
+        ],
+    ).to_parquet(context)
+    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_GAME_CONTEXT_PATH", context)
     st.cache_data.clear()
     at = AppTest.from_file(str(_APP), default_timeout=30).run()
     at.switch_page("surfaces/games.py").run()
     assert not at.exception
     assert at.selectbox(key="game_select").options == ["NBA · BOS vs NYK · 2026-12-04"]
     assert any("First half" in m.value and "19.9" in m.value for m in at.markdown)
+    # The hero's glyph has no other text: its name is all a screen reader gets.
+    assert any('role="img" aria-label="Coinflip: ' in m.value for m in at.markdown)
 
 
 def test_games_lists_the_games_with_a_priced_leg(monkeypatch, tmp_path):

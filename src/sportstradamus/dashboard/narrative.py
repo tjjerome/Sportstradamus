@@ -47,11 +47,11 @@ _SCRIPT_LABELS = {
 # carry Over/Under, so the aggrid JsCode cell renderer in Phase B can key off shape
 # alone if color is unavailable. Sourced from theme.GREEN/RED, not re-hardcoded.
 _ARROW_UP = (
-    f'<svg class="ar" viewBox="0 0 9 10" width="9" height="10">'
+    f'<svg class="ar" role="img" aria-label="Over" viewBox="0 0 9 10" width="9" height="10">'
     f'<path d="M4.5 0 9 10 0 10Z" fill="{theme.GREEN}"/></svg>'
 )
 _ARROW_DOWN = (
-    f'<svg class="ar" viewBox="0 0 9 10" width="9" height="10">'
+    f'<svg class="ar" role="img" aria-label="Under" viewBox="0 0 9 10" width="9" height="10">'
     f'<path d="M4.5 10 9 0 0 0Z" fill="{theme.RED}"/></svg>'
 )
 

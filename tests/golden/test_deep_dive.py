@@ -84,6 +84,21 @@ _PLAYER = {
 }
 
 
+_CONTEXT = pd.DataFrame(
+    [["NBA", "MIA/BOS", "2026-06-15", 228.5, 4.0, "BOS", "shootout", 220.0]],
+    columns=[
+        "League",
+        "Game",
+        "Date",
+        "game_total",
+        "spread",
+        "fav_team",
+        "shape",
+        "baseline_total",
+    ],
+)
+
+
 def _offer(**fit) -> pd.Series:
     """The pick as the dialog receives it: one row of the offers frame, so its numbers ride
     in an object Series."""
@@ -109,12 +124,13 @@ def _player_dialogs(
 ) -> list[list[str]]:
     """Each player offer's dialog as the markdown blocks it draws, in order.
 
-    ``rows`` are the offers snapshot and ``details`` the ``current_offer_details`` sidecar;
+    ``rows`` are the offers snapshot, ``_CONTEXT`` the game's context and ``details`` the ``current_offer_details`` sidecar;
     every other snapshot is empty. One app runs them all: starting an AppTest costs more than
     the dialog does.
     """
-    for snapshot in ("game_context", "line_movement", "sim_legs"):
+    for snapshot in ("line_movement", "sim_legs"):
         monkeypatch.setattr(f"{_COMPONENTS}.deep_dive.load_current_{snapshot}", pd.DataFrame)
+    monkeypatch.setattr(f"{_COMPONENTS}.deep_dive.load_current_game_context", lambda: _CONTEXT)
     sidecar = pd.DataFrame() if details is None else details
     monkeypatch.setattr(f"{_COMPONENTS}.deep_dive.load_current_offer_details", lambda: sidecar)
     monkeypatch.setattr(
@@ -189,6 +205,12 @@ def _win_cell(blocks: list[str]) -> str:
     """The win cell out of a dialog's context strip."""
     strip = _one(blocks, 'class="detail-strip"')
     return re.search(r'<span title="[^"]* win chance">.*?</span>', strip).group()
+
+
+def test_the_strips_shape_glyph_has_a_name(monkeypatch):
+    """The glyph has no other text, so a screen reader needs the hover title as its name."""
+    [blocks] = _player_dialogs(monkeypatch, _offer())
+    assert 'role="img" aria-label="Shootout: ' in _one(blocks, 'class="detail-strip"')
 
 
 def test_the_win_cell_reads_the_players_own_team_and_its_moneyline_chance(monkeypatch):

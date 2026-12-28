@@ -295,8 +295,9 @@ def _render_context_strip(row: pd.Series, game_context: pd.DataFrame) -> None:
         date=row.get("Date", ""),
     )
     shape = strip["shape"] if strip else None
+    shape_title = f"{SHAPE_DISPLAY.get(str(shape), '')}: {SHAPE_HELP}"
     glyph = (
-        f'<span title="{SHAPE_DISPLAY.get(str(shape), "")}: {SHAPE_HELP}">'
+        f'<span title="{shape_title}" role="img" aria-label="{shape_title}">'
         f"{game_shape_glyph(str(shape), size=_STRIP_GLYPH_SIZE)}</span>"
         if shape
         else ""
