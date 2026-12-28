@@ -6,8 +6,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus.training import calibration_chain
+from sportstradamus.training import calibration_chain, crossfit
 from sportstradamus.training import pipeline as pipe
+from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
+    STRUCTURAL_ROW_FIELDS,
+)
 from sportstradamus.training.structural_strategies import AFFINE_STRATEGY, TWO_PART_STRATEGY
 
 
@@ -54,30 +57,30 @@ def test_calibration_folds_are_player_disjoint_and_deterministic():
     splits = pipe._step_build_splits(
         _matrix(400), _StatData(), "receiving yards", holdout_blind=True
     )
-    folds = pipe._calibration_folds(splits)
+    folds = crossfit._calibration_folds(splits)
 
     assert list(folds.index) == list(splits["X_validation"].index)
-    assert folds.between(0, pipe._CALIBRATION_FOLDS - 1).all()
+    assert folds.between(0, crossfit._CALIBRATION_FOLDS - 1).all()
     assert len(folds.unique()) > 1
     players = splits["players_validation"]
     per_player = (
         pd.DataFrame({"player": players, "fold": folds}).groupby("player")["fold"].nunique()
     )
     assert (per_player == 1).all(), "a player's rows must never straddle two folds"
-    pd.testing.assert_series_equal(folds, pipe._calibration_folds(splits))
+    pd.testing.assert_series_equal(folds, crossfit._calibration_folds(splits))
 
 
 def test_fold_view_rotates_validation_frames_and_leaves_training_alone():
     splits = pipe._step_build_splits(
         _matrix(400), _StatData(), "receiving yards", holdout_blind=True
     )
-    folds = pipe._calibration_folds(splits)
+    folds = crossfit._calibration_folds(splits)
     apply_index = folds.index[folds.eq(folds.iloc[0])]
     fit_index = folds.index[folds.ne(folds.iloc[0])]
 
-    view = pipe._fold_splits_view(splits, fit_index, apply_index)
+    view = crossfit._fold_splits_view(splits, fit_index, apply_index)
 
-    for stem in pipe._ROTATED_SPLIT_STEMS:
+    for stem in crossfit._ROTATED_SPLIT_STEMS:
         source = splits[f"{stem}_validation"]
         if source is None:
             assert view[f"{stem}_validation"] is None and view[f"{stem}_test"] is None
@@ -95,10 +98,10 @@ def test_concat_folds_restores_the_callers_row_order():
     order = first.append(second)
     parts = [np.array([30.0, 10.0]), np.array([70.0, 90.0])]
 
-    merged = pipe._concat_folds(parts, order, target)
+    merged = crossfit._concat_folds(parts, order, target)
 
     assert list(merged) == [70.0, 30.0, 90.0, 10.0]
-    assert pipe._concat_folds([None, None], order, target) is None
+    assert crossfit._concat_folds([None, None], order, target) is None
 
 
 def test_concat_folds_merges_every_shape_the_calibrated_payload_carries():
@@ -111,7 +114,7 @@ def test_concat_folds_merges_every_shape_the_calibrated_payload_carries():
     first, second = pd.Index([3, 1]), pd.Index([7, 9])
     order = first.append(second)
 
-    mixture = pipe._concat_folds(
+    mixture = crossfit._concat_folds(
         [
             {"w1": np.array([0.5, 0.6]), "loc1": np.array([1.0, 2.0])},
             {"w1": np.array([0.7, 0.8]), "loc1": np.array([9.0, 10.0])},
@@ -123,13 +126,13 @@ def test_concat_folds_merges_every_shape_the_calibrated_payload_carries():
     assert list(mixture["loc1"]) == [9.0, 1.0, 10.0, 2.0]
 
     # Served probabilities arrive as an (n, 2) matrix and must merge by row, not flatten.
-    proba = pipe._concat_folds(
+    proba = crossfit._concat_folds(
         [np.array([[0.7, 0.3], [0.9, 0.1]]), np.array([[0.4, 0.6], [0.2, 0.8]])], order, target
     )
     assert proba.shape == (4, 2)
     assert list(proba[:, 0]) == [0.4, 0.7, 0.2, 0.9]
 
-    series = pipe._concat_folds(
+    series = crossfit._concat_folds(
         [pd.Series([30.0, 10.0], index=first), pd.Series([70.0, 90.0], index=second)], order, target
     )
     assert list(series) == [70.0, 30.0, 90.0, 10.0]
@@ -173,7 +176,7 @@ def test_structural_rows_normalize_each_method_onto_one_row_shape():
     plain = calibration_chain._structural_rows("none", {}, index)
 
     for rows in (two_part, affine, base, plain):
-        assert set(rows) == set(pipe.STRUCTURAL_ROW_FIELDS)
+        assert set(rows) == set(STRUCTURAL_ROW_FIELDS)
     assert list(two_part["two_part_calibration_by_row"]) == ["{payload}"] * 2
     assert two_part["pit_recal_by_row"] is None
     assert affine["two_part_f0"] is None and list(affine["prepool_over"]) == [0.3, 0.7]
@@ -195,7 +198,7 @@ def test_crossfit_structural_rows_restore_row_order_and_fail_on_a_half_fitted_fi
         )
     ]
 
-    stitched = pipe._crossfit_structural_rows(per_fold, order, target)
+    stitched = crossfit._crossfit_structural_rows(per_fold, order, target)
 
     assert list(stitched["two_part_calibration_by_row"].index) == list(target)
     assert list(stitched["two_part_calibration_by_row"]) == ["fold-b", "fold-a", "fold-b", "fold-a"]
@@ -203,16 +206,16 @@ def test_crossfit_structural_rows_restore_row_order_and_fail_on_a_half_fitted_fi
 
     per_fold[1]["structural_rows"]["prepool_over"] = None
     with pytest.raises(ValueError, match="prepool_over collapsed on at least one fold"):
-        pipe._crossfit_structural_rows(per_fold, order, target)
+        crossfit._crossfit_structural_rows(per_fold, order, target)
 
 
 def test_calibration_fit_partitions_are_the_whole_frame_then_each_folds_complement():
     splits = pipe._step_build_splits(
         _matrix(400), _StatData(), "receiving yards", holdout_blind=True
     )
-    folds = pipe._calibration_folds(splits)
+    folds = crossfit._calibration_folds(splits)
 
-    partitions = pipe._calibration_fit_partitions(splits)
+    partitions = crossfit._calibration_fit_partitions(splits)
 
     assert len(partitions) == 1 + len(folds.unique())
     assert list(partitions[0]) == list(folds.index)
