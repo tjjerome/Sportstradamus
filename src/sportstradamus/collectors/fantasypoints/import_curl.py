@@ -42,11 +42,6 @@ _PERIOD_PARAM_TEMPLATES = {"seasons": "{season}", "regWeeks": "{week}"}
     help="Relative output path (no extension). Required for new entries; "
     "with ``--replace`` it defaults to the existing entry's value.",
 )
-@click.option(
-    "--response-format",
-    type=click.Choice(["json", "csv", "html"]),
-    default="json",
-)
 @click.option("--weekly/--season-long", default=True)
 @click.option(
     "--replace",
@@ -61,9 +56,7 @@ _PERIOD_PARAM_TEMPLATES = {"seasons": "{season}", "regWeeks": "{week}"}
     type=click.Path(path_type=Path, dir_okay=False),
     default=None,
 )
-def import_curl(
-    curl_file, name, output_subdir, response_format, weekly, replace, catalog_path
-) -> None:
+def import_curl(curl_file, name, output_subdir, weekly, replace, catalog_path) -> None:
     """Register a new endpoint from a DevTools-copied curl command.
 
     With ``--replace``, overwrite an existing catalog entry instead of
@@ -87,7 +80,6 @@ def import_curl(
             curl_file.read_text(),
             name=name,
             output_subdir=effective_subdir,
-            response_format=response_format,
             weekly=weekly,
         )
     except ValueError as exc:
@@ -108,7 +100,6 @@ def parse_curl_to_spec(
     *,
     name: str,
     output_subdir: str,
-    response_format: str = "json",
     weekly: bool = True,
 ) -> EndpointSpec:
     """Parse a ``curl '...' ...`` invocation into an :class:`EndpointSpec`.
@@ -125,7 +116,6 @@ def parse_curl_to_spec(
         curl_text: Raw text of the curl command.
         name: Catalog name to register.
         output_subdir: Relative output path, without extension.
-        response_format: ``json``, ``csv``, or ``html``.
         weekly: Whether this endpoint refreshes weekly.
 
     Returns:
@@ -148,7 +138,6 @@ def parse_curl_to_spec(
         params=params,
         json_body=json_body,
         extra_headers=filtered_headers or None,
-        response_format=response_format,
         output_subdir=output_subdir,
         weekly=weekly,
     )

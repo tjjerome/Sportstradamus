@@ -8,15 +8,14 @@ Usage: sportstradamus fetch fp import-curl [OPTIONS] CURL_FILE
   season/week the capture happened to use is templated back out.
 
 Options:
-  --name TEXT                     Catalog name for this endpoint.  [required]
-  --output-subdir TEXT            Relative output path (no extension). Required
-                                  for new entries; with ``--replace`` it
-                                  defaults to the existing entry's value.
-  --response-format [json|csv|html]
+  --name TEXT               Catalog name for this endpoint.  [required]
+  --output-subdir TEXT      Relative output path (no extension). Required for
+                            new entries; with ``--replace`` it defaults to the
+                            existing entry's value.
   --weekly / --season-long
-  --replace                       Overwrite an existing entry of this name
-                                  instead of erroring. Use to patch an entry's
-                                  query filters (mode, position, situational
-                                  slice) from a fresh DevTools curl.
+  --replace                 Overwrite an existing entry of this name instead of
+                            erroring. Use to patch an entry's query filters
+                            (mode, position, situational slice) from a fresh
+                            DevTools curl.
   --catalog FILE
-  --help                          Show this message and exit.
+  --help                    Show this message and exit.
