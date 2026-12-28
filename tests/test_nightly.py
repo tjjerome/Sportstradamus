@@ -23,10 +23,6 @@ from sportstradamus.nightly import (
     _precompute_pillar_scores,
     _precompute_play_record,
     _precompute_realized_by_side,
-    _profit_sim_kelly_yield,
-    _profit_sim_yield,
-    _settled_offers,
-    _side_precision,
     compute_live_metrics,
 )
 from sportstradamus.realized import REALIZED_BY_SIDE_COLS, settled_offers
@@ -215,9 +211,6 @@ def test_settled_offers_excludes_legacy_and_push_rows():
         ]
     )
 
-    settled = _settled_offers(history)
-    assert sorted(settled["Player"]) == ["Hit_1", "Hit_2", "Miss"]
-
     metrics = compute_live_metrics(history, now=NOW)
     row_30d = metrics[metrics["window_days"] == 30].iloc[0]
     assert row_30d["n_settled"] == 3
@@ -268,37 +261,44 @@ def test_compute_live_metrics_profit_sim_yield_signs():
     assert wnba_30d["profit_sim_yield"] == pytest.approx(-1.0, abs=1e-6)
 
 
+def _settled_bet(bet: str, result: str, **offer) -> dict:
+    """An NBA PTS history row dated ``NOW``: ``bet`` on a 10.0 line that came in ``result``."""
+    return {
+        "Player": "P",
+        "League": "NBA",
+        "Date": NOW.strftime("%Y-%m-%d"),
+        "Market": "PTS",
+        "Projection": 10.0,
+        **_build_offer(10.0, bet, 0.6, 0.5),
+        **offer,
+        "Actual": 12.0 if result == "Over" else 8.0,
+    }
+
+
+def _cell_metrics(rows: list[dict]) -> pd.Series:
+    """The 30-day live-metrics row of a history that holds one (league, market) cell."""
+    metrics = compute_live_metrics(pd.DataFrame(rows), now=NOW)
+    ((_, cell),) = metrics[metrics["window_days"] == 30].iterrows()
+    return cell
+
+
 def test_profit_sim_yield_prices_the_chosen_side():
     # Market Prob is already the bet side's book probability, so an 0.88 Under favourite
     # pays 1 / 0.88 exactly like an 0.88 Over one.
     for bet in ("Under", "Over"):
-        row = {
-            "Platform": "Underdog",
-            "Bet": bet,
-            "Result": bet,
-            "Hit": 1,
-            "Boost": 1.0,
-            "Market Prob": 0.88,
-        }
-        assert math.isclose(_profit_sim_yield(pd.DataFrame([row])), 1 / 0.88 - 1)
+        cell = _cell_metrics([_settled_bet(bet, bet, **{"Market Prob": 0.88})])
+        assert math.isclose(cell["profit_sim_yield"], 1 / 0.88 - 1)
 
 
 def test_profit_sim_yields_skip_unoffered_rows():
     # Boost 0 means the platform never posted that side: not a bet, so in neither sim.
-    posted = {
-        "Platform": "Underdog",
-        "Bet": "Under",
-        "Result": "Under",
-        "Hit": 1,
-        "Boost": 1.0,
-        "Market Prob": 0.55,
-        "Win Prob": 0.62,
-    }
-    both = pd.DataFrame([posted, {**posted, "Boost": 0.0}])
-    alone = pd.DataFrame([posted])
-    assert _profit_sim_yield(alone) == pytest.approx(1 / 0.55 - 1)
-    assert _profit_sim_yield(both) == _profit_sim_yield(alone)
-    assert _profit_sim_kelly_yield(both) == _profit_sim_kelly_yield(alone)
+    posted = _settled_bet("Under", "Under", **{"Market Prob": 0.55, "Win Prob": 0.62})
+    both = _cell_metrics([posted, {**posted, "Boost": 0.0}])
+    alone = _cell_metrics([posted])
+    assert both["n_settled"] == 2
+    assert alone["profit_sim_yield"] == pytest.approx(1 / 0.55 - 1)
+    assert both["profit_sim_yield"] == alone["profit_sim_yield"]
+    assert both["profit_sim_kelly_yield"] == alone["profit_sim_kelly_yield"]
 
 
 @pytest.mark.parametrize(
@@ -307,77 +307,52 @@ def test_profit_sim_yields_skip_unoffered_rows():
 )
 def test_profit_sim_yield_prices_sleeper_at_fair_odds_not_its_payout(platform, boost, fair_payout):
     # Sleeper's Boost is its posted payout: scaling the 1 / 0.6 fair price by it pays 2.5.
-    bet = pd.DataFrame(
-        [
-            {
-                "Platform": platform,
-                "Bet": "Over",
-                "Result": "Over",
-                "Hit": 1,
-                "Boost": boost,
-                "Market Prob": 0.6,
-                "Win Prob": 0.7,
-            }
-        ]
-    )
-    assert _profit_sim_yield(bet) == pytest.approx(fair_payout - 1)
+    offer = {"Platform": platform, "Boost": boost, "Market Prob": 0.6, "Win Prob": 0.7}
+    cell = _cell_metrics([_settled_bet("Over", "Over", **offer)])
+    assert cell["profit_sim_yield"] == pytest.approx(fair_payout - 1)
     # A lone winning Kelly bet returns its decimal odds less the stake.
-    assert _profit_sim_kelly_yield(bet) == pytest.approx(fair_payout - 1)
+    assert cell["profit_sim_kelly_yield"] == pytest.approx(fair_payout - 1)
 
 
 def test_side_precision_reports_hit_rate_per_side():
-    """`_side_precision` returns the side-conditional hit rate, NaN when too few bets."""
+    """Each side's precision is its own bets' hit rate."""
     # 40 Over bets, 24 hit -> precision_over = 0.60.
     # 40 Under bets, 16 hit -> precision_under = 0.40.
-    over_bets = pd.DataFrame(
-        {
-            "Bet": ["Over"] * 40,
-            "Result": (["Over"] * 24) + (["Under"] * 16),
-            "Boost": 1.0,
-        }
+    cell = _cell_metrics(
+        [_settled_bet("Over", "Over")] * 24
+        + [_settled_bet("Over", "Under")] * 16
+        + [_settled_bet("Under", "Under")] * 16
+        + [_settled_bet("Under", "Over")] * 24
     )
-    under_bets = pd.DataFrame(
-        {
-            "Bet": ["Under"] * 40,
-            "Result": (["Under"] * 16) + (["Over"] * 24),
-            "Boost": 1.0,
-        }
-    )
-    group = pd.concat([over_bets, under_bets], ignore_index=True)
-    assert _side_precision(group, "Over") == pytest.approx(0.60)
-    assert _side_precision(group, "Under") == pytest.approx(0.40)
+    assert cell["precision_over_live"] == pytest.approx(0.60)
+    assert cell["precision_under_live"] == pytest.approx(0.40)
 
 
 def test_side_precision_returns_nan_when_n_below_threshold():
     """Below `_MIN_BETS_FOR_PRECISION`, return NaN — small-n hit rates are noise."""
     n_small = _MIN_BETS_FOR_PRECISION - 1
-    group = pd.DataFrame(
-        {
-            "Bet": ["Over"] * n_small + ["Under"] * 50,
-            "Result": ["Over"] * n_small + ["Under"] * 25 + ["Over"] * 25,
-            "Boost": 1.0,
-        }
+    cell = _cell_metrics(
+        [_settled_bet("Over", "Over")] * n_small
+        + [_settled_bet("Under", "Under")] * 25
+        + [_settled_bet("Under", "Over")] * 25
     )
-    assert math.isnan(_side_precision(group, "Over"))
-    assert _side_precision(group, "Under") == pytest.approx(0.50)
+    assert math.isnan(cell["precision_over_live"])
+    assert cell["precision_under_live"] == pytest.approx(0.50)
 
 
 def test_side_precision_excludes_unposted_rows():
     # Unposted Unders (Boost 0) hit ~83% in history; counting them would mask Under failures.
-    def _unders(n_posted: int, n_unposted_hits: int = 10) -> pd.DataFrame:
+    def _unders(n_posted: int, n_unposted_hits: int = 10) -> float:
         hits = n_posted // 2
-        return pd.DataFrame(
-            {
-                "Bet": "Under",
-                "Result": ["Under"] * hits
-                + ["Over"] * (n_posted - hits)
-                + ["Under"] * n_unposted_hits,
-                "Boost": [1.0] * n_posted + [0.0] * n_unposted_hits,
-            }
+        cell = _cell_metrics(
+            [_settled_bet("Under", "Under")] * hits
+            + [_settled_bet("Under", "Over")] * (n_posted - hits)
+            + [_settled_bet("Under", "Under", Boost=0.0)] * n_unposted_hits
         )
+        return cell["precision_under_live"]
 
-    assert _side_precision(_unders(_MIN_BETS_FOR_PRECISION), "Under") == pytest.approx(0.5)
-    assert math.isnan(_side_precision(_unders(_MIN_BETS_FOR_PRECISION - 1), "Under"))
+    assert _unders(_MIN_BETS_FOR_PRECISION) == pytest.approx(0.5)
+    assert math.isnan(_unders(_MIN_BETS_FOR_PRECISION - 1))
 
 
 def test_compute_live_metrics_populates_precision_columns():
@@ -600,8 +575,8 @@ def test_precompute_pillar_scores_writes_the_scorecard_and_its_calibration(tmp_p
     assert list(scores.columns) == pillar_scores.SCORE_COLS
     assert list(bins.columns) == pillar_scores.CALIBRATION_COLS
     assert set(scores["pillar"]) == set(bins["pillar"]) == set(pillar_scores.PILLARS)
-    # Seeded: a rerun on the same window prints the same bounds.
-    seeded = np.random.default_rng(nightly._PILLAR_SCORES_SEED)
+    # The stage's fixed seed: a rerun on the same window prints the same bounds.
+    seeded = np.random.default_rng(0)
     pd.testing.assert_frame_equal(scores, pillar_scores.scores(window, seeded))
     pd.testing.assert_frame_equal(bins, pillar_scores.calibration(window))
 
