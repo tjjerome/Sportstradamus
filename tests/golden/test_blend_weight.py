@@ -5,19 +5,25 @@ and stays near the CRPS arg-min on a real edge. Fixtures are synthetic and seede
 fitter's own bootstrap seed is a module constant, so every value here is deterministic.
 """
 
+import json
+
 import numpy as np
 import pytest
 from scipy.stats import nbinom
 
 from sportstradamus.training import calibration
+from sportstradamus.training.ship_config import load_ship_config
 
 
 def test_blending_registry_matches_the_sweep_axis_and_defaults_to_nll():
-    from sportstradamus.training.model_strategy.specs import _BLENDING
+    from sportstradamus.training.model_strategy.specs import BUILTIN_SPEC_DATA
 
     assert calibration.DEFAULT_BLENDING == "nll"
     assert frozenset({"nll", "crps", "crps_1se"}) == calibration.BLENDING_SLUGS
-    assert set(_BLENDING) == set(calibration.BLENDING_SLUGS)
+    swept = {
+        slug for spec in BUILTIN_SPEC_DATA for slug in spec["axes"].get("blending_loss_fn", ())
+    }
+    assert swept == set(calibration.BLENDING_SLUGS)
     with pytest.raises(ValueError, match="Unknown blending slug"):
         calibration.fit_blend_weight("bogus", [1.0], [1.0], [1.0], "NegBin")
 
@@ -118,9 +124,13 @@ def test_nll_strategy_reproduces_fit_model_weight():
     assert abs(legacy - via_registry) < 1e-9
 
 
-def test_validate_cell_rejects_unknown_knob_values():
-    from sportstradamus.training import ship_config
+def _load_one_cell(tmp_path, league, market, cell):
+    path = tmp_path / "stat_meta.json"
+    path.write_text(json.dumps({league: {market: cell}}))
+    return load_ship_config(path=path)
 
+
+def test_stat_meta_load_rejects_unknown_knob_values(tmp_path):
     for knob, value, league, market, base in [
         ("blending", "bogus", "NFL", "passing-tds", {"dist": "ZINB", "posthoc": "none"}),
         ("book_leg", "rungs", "NHL", "goals", {"dist": "ZINB"}),
@@ -134,18 +144,16 @@ def test_validate_cell_rejects_unknown_knob_values():
     ]:
         cell = {"shipped": "withheld", "target_normalization": "none", **base, knob: value}
         with pytest.raises(ValueError, match=f"unknown {knob}"):
-            ship_config._validate_cell(league, market, cell)
+            _load_one_cell(tmp_path, league, market, cell)
 
 
-def test_book_pull_must_be_absent_or_a_share_in_the_unit_interval():
-    from sportstradamus.training import ship_config
-
+def test_book_pull_must_be_absent_or_a_share_in_the_unit_interval(tmp_path):
     cell = {"shipped": "devel", "dist": "ZINB", "target_normalization": "none"}
     for knob in ({}, {"book_pull": 0}, {"book_pull": 0.35}, {"book_pull": 1.0}):
-        ship_config._validate_cell("NBA", "PRA", {**cell, **knob})
+        assert _load_one_cell(tmp_path, "NBA", "PRA", {**cell, **knob}) == {"NBA": {"PRA": "none"}}
     for pull in (True, False, "0.5", None, float("nan"), -0.1, 1.5):
         with pytest.raises(ValueError, match="invalid book_pull"):
-            ship_config._validate_cell("NBA", "PRA", {**cell, "book_pull": pull})
+            _load_one_cell(tmp_path, "NBA", "PRA", {**cell, "book_pull": pull})
 
 
 # 30 clusters x 12 rows mirrors an NFL-sized panel — few enough clusters that a
