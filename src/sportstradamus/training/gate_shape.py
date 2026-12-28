@@ -74,11 +74,11 @@ def _two_part_cdf_endpoints(
     y: np.ndarray,
     *,
     strategy: str,
-) -> tuple[np.ndarray, np.ndarray] | None:
+) -> tuple[np.ndarray, np.ndarray]:
     """Rebuild and transform the two outcome CDF endpoints for the two-part strategy."""
     contract = _two_part_contract(df)
     if contract is None:
-        return None
+        raise ValueError("a two-part frame must carry the two-part row contract")
     if dist != "SkewNormal":
         raise ValueError("two-part scorecard contract requires SkewNormal row parameters")
     if "PITRecalKnots" in df.columns:
@@ -147,9 +147,7 @@ def _randomized_pit_draws(
         identity.structural_strategy if identity is not None else BASE_STRUCTURAL_STRATEGY
     )
     if structural_strategy == TWO_PART_STRATEGY:
-        receiving_endpoints = _two_part_cdf_endpoints(df, dist, y, strategy=strategy)
-        assert receiving_endpoints is not None
-        lower, upper = receiving_endpoints
+        lower, upper = _two_part_cdf_endpoints(df, dist, y, strategy=strategy)
         rng = np.random.default_rng(RANDOMIZED_PIT_SEED)
         return [
             lower + rng.random(len(lower)) * (upper - lower) for _ in range(RANDOMIZED_PIT_DRAWS)
