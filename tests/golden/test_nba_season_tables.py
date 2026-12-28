@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from sportstradamus.stats import StatsNBA, StatsWNBA, nba, nba_client, nba_season_tables, wnba
+from sportstradamus.stats import StatsNBA, StatsWNBA, nba, nba_client, nba_season_tables
 from sportstradamus.stats.nba_client import NBAStatsError
 
 D = date(2025, 12, 10)
@@ -28,12 +28,16 @@ _SHOT_COLUMNS += ["FGM", "FGA", "FG_PCT"] * _ZONES
 # A's attempts per zone: restricted area, paint, mid-range, two corners, above the break,
 # backcourt and both corners; the profile counts the first three, the sixth and the last.
 _A_ATTEMPTS = (3.0, 1.0, 2.0, 0.5, 0.5, 1.0, 0.0, 1.0)
-_STORED = dict.fromkeys(nba._DATED_COMP_FIELDS, 0.99) | {"POS": "P", "POST_PCT": 0.3}
+# The comp fields a season's bio and shot tables carry: the ones read as of a date.
+_DATED = ("USG_PCT", "TS_PCT", "ITP_PCT", "ITP_PPP", "MR_PCT", "MR_PPP")
+_DATED += ("C3_PCT", "C3_PPP", "B3_PCT", "B3_PPP")
+_WNBA_DATED = ("USG_PCT", "TS_PCT", "RA_PCT", "ITP_PCT", "MR_PCT", "C3_PCT", "B3_PCT")
+_STORED = dict.fromkeys(_DATED, 0.99) | {"POS": "P", "POST_PCT": 0.3}
 _PLAYERS = {
     "2024-25": {"TTT": {"A": _STORED | {"USG_PCT": 0.2}, "C": _STORED | {"POS": "C"}}},
     "2025-26": {"TTT": {"A": _STORED, "C": _STORED | {"POS": "C"}}},
 }
-_WNBA_STORED = dict.fromkeys(wnba._DATED_COMP_FIELDS, 0.99) | {"POS": "G", "AGE": 27.0}
+_WNBA_STORED = dict.fromkeys(_WNBA_DATED, 0.99) | {"POS": "G", "AGE": 27.0}
 _WNBA_PLAYERS = {
     2025: {"LVA": {"A": _WNBA_STORED | {"USG_PCT": 0.2}, "C": _WNBA_STORED | {"POS": "C"}}},
     2026: {"LVA": {"A": _WNBA_STORED, "C": _WNBA_STORED | {"POS": "C"}}},

@@ -24,7 +24,7 @@ import pytest
 from sportstradamus.collectors import game_absences
 from sportstradamus.collectors.game_absences import ABSENCE_DTYPES
 from sportstradamus.collectors.injury_capture import INJURY_DTYPES
-from sportstradamus.stats import StatsNBA, StatsWNBA, nba, nba_client
+from sportstradamus.stats import StatsNBA, StatsWNBA, nba_client
 from sportstradamus.stats.availability import (
     AVAILABILITY_COLUMNS,
     availability_features,
@@ -288,7 +288,8 @@ def test_a_failed_list_refresh_is_logged_and_never_raised(monkeypatch, caplog):
     with caplog.at_level(logging.ERROR, logger="log"):
         stats._refresh_absence_lists()
 
-    assert calls == [("NBA", 2026, "2026.parquet", nba._ABSENCE_REFRESH_BUDGET_S)]
+    # Two minutes: the board prophecize builds waits on this refresh.
+    assert calls == [("NBA", 2026, "2026.parquet", 120.0)]
     assert "NBA absence lists not refreshed this run" in caplog.text
 
 
