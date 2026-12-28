@@ -22,6 +22,7 @@ from __future__ import annotations
 import contextlib
 import datetime
 import importlib
+import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -321,15 +322,16 @@ def test_multi_tier_ingest_keeps_one_odds_row_and_ladders_every_tier(archive):
     ]
 
 
-def test_confer_prop_write_keeps_shapefree_quote(archive):
+def test_confer_prop_write_keeps_shapefree_quote(archive, tmp_path, monkeypatch):
     """Durability guard: the live confer prop-write path must keep the shape-free scheme.
 
-    Runs a synthetic Odds-API event through the real parser (``_archive_event_props`` ->
-    ``merge_player_books``) into a real archive, flushes, and asserts every player-prop row
-    persists a ``(under_prob, line)`` quote that round-trips to its stored ``ev``. Were the
-    write path to regress to ev-only, the quote would silently erode from the archive. One row
-    per (player, book): each book stores its OWN line (LeBron is priced at 25.5 on DK, 26.5 on
-    FD). Team markets stay ev-only by design (``_TEAM_ONLY_MARKETS``) and are not asserted here.
+    Replays a synthetic Odds-API event through ``get_props`` (the ``confer --fixture-dir``
+    path: the real parser, then ``merge_player_books``) into a real archive, flushes, and
+    asserts every player-prop row persists a ``(under_prob, line)`` quote that round-trips
+    to its stored ``ev``. Were the write path to regress to ev-only, the quote would silently
+    erode from the archive. One row per (player, book): each book stores its OWN line (LeBron
+    is priced at 25.5 on DK, 26.5 on FD). Team markets stay ev-only by design
+    (``_TEAM_ONLY_MARKETS``) and are not asserted here.
     """
     from sportstradamus import moneylines
 
@@ -397,7 +399,21 @@ def test_confer_prop_write_keeps_shapefree_quote(archive):
         ],
     }
 
-    moneylines._archive_event_props(archive, game, "NBA", props, "2026-06-04")
+    feed = tmp_path / "feed"
+    feed.mkdir()
+    event = {"id": "ev1", "commence_time": "2026-06-05T00:00:00Z"}
+    for name, payload in (
+        ("sports.json", [{"key": "basketball_nba", "title": "NBA", "active": True}]),
+        ("events_basketball_nba.json", [event]),
+        ("odds_basketball_nba_ev1.json", game),
+    ):
+        (feed / name).write_text(json.dumps(payload))
+    # The replay keeps the upcoming-events ledger, which lives in the package's runtime data.
+    monkeypatch.setattr(moneylines, "read_upcoming_events", list)
+    monkeypatch.setattr(moneylines, "write_upcoming_events", lambda events: None)
+
+    as_of = datetime.datetime(2026, 6, 4, 12, tzinfo=datetime.UTC)
+    moneylines.get_props(archive, None, props, date=as_of, fixture_dir=feed)
     archive.write()
 
     dist, cv, gate = _shape("NBA", "PTS")
