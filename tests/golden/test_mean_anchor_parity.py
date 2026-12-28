@@ -48,7 +48,7 @@ from sportstradamus.training.model_strategy import (
     build_artifact_identity,
 )
 from sportstradamus.training.plain_baseline import fit_plain_baseline
-from sportstradamus.training.scorecard import _decode_sn_loc_scale
+from sportstradamus.training.predictive import _decode_sn_loc_scale
 
 mp = importlib.import_module("sportstradamus.model.model_prob")
 

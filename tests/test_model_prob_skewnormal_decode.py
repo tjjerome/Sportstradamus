@@ -317,7 +317,7 @@ def test_served_dispersion_dump_prices_identically_to_inference():
     """
     from sportstradamus.helpers.distributions import get_odds
     from sportstradamus.training.baselines import get_target_normalization
-    from sportstradamus.training.scorecard import _decode_sn_loc_scale
+    from sportstradamus.training.predictive import _decode_sn_loc_scale
 
     rng = np.random.default_rng(11)
     n = 12
@@ -368,7 +368,7 @@ def test_served_skew_dump_prices_identically_to_inference():
     """
     from sportstradamus.helpers.distributions import get_odds, skewnormal_loc_from_mean
     from sportstradamus.training.baselines import get_target_normalization
-    from sportstradamus.training.scorecard import _decode_sn_loc_scale
+    from sportstradamus.training.predictive import _decode_sn_loc_scale
 
     rng = np.random.default_rng(13)
     n = 12

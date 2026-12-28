@@ -24,7 +24,8 @@ from sportstradamus.training.model_strategy import (
     get_strategy,
     validate_strategy_artifacts,
 )
-from sportstradamus.training.scorecard import _brier_inputs, _pred_cdf_pmf
+from sportstradamus.training.predictive import _pred_cdf_pmf
+from sportstradamus.training.scorecard import _brier_inputs
 from sportstradamus.training.splits import _step_build_splits
 
 SERVED_MEAN = np.array([2.4, 7.8])

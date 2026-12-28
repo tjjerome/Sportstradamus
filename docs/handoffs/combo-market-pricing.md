@@ -176,7 +176,7 @@ commit to restore it from.
 * `training/component_sum.py` — `component_sum_frame(league, market, ...)`, which feeds
   those components to the *same* `helpers/combined_markets.combo_sum_quote` kernel Lane A
   uses and returns a row-aligned `(candidate, baseline)` pair for the ship scorecard.
-* `training/scorecard.py` — a `ComponentSum` family that grades a distribution-free
+* `training/predictive.py` — a `ComponentSum` family that grades a distribution-free
   predictive from six persisted endpoints (`SUM_CDF`, `SUM_PMF`, `SUM_Q10/Q25/Q75/Q90`).
   Without it Gate 4 — the only gate that sees dispersion, and the whole point of a
   component sum — silently fell back to a point-IQR estimator.
