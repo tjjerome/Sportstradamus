@@ -70,17 +70,29 @@ def _run(cmd: list[str], log_path: Path | None, on_text: Callable[[str], None]) 
 
     Ctrl+C reaches the child too (one process group); it gets ``STOP_GRACE_S`` to exit.
     """
-    log = open(log_path, "ab") if log_path else None  # noqa: SIM115 — the child writes it
-    reader = open(log_path, "rb") if log_path else None  # noqa: SIM115
-    if reader:
-        reader.seek(0, os.SEEK_END)
     env = {**os.environ, "PYTHONUNBUFFERED": "1"}
-    proc = subprocess.Popen(
-        cmd, stdin=subprocess.DEVNULL if log else None, stdout=log, stderr=log, env=env
-    )
+    if log_path is None:
+        proc = subprocess.Popen(cmd, env=env)
+        return _wait(proc, lambda: on_text(""))
+    # The child writes ``log``; ``reader`` follows it from where the log stood at the start.
+    with open(log_path, "ab") as log, open(log_path, "rb") as reader:
+        reader.seek(0, os.SEEK_END)
+
+        def drain() -> None:
+            on_text(reader.read().decode(errors="replace"))
+
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env)
+        try:
+            return _wait(proc, drain)
+        finally:
+            drain()
+
+
+def _wait(proc: subprocess.Popen, tick: Callable[[], None]) -> int:
+    """Call ``tick`` every refresh until ``proc`` exits; its exit code."""
     try:
         while proc.poll() is None:
-            on_text(reader.read().decode(errors="replace") if reader else "")
+            tick()
             time.sleep(1 / REFRESH_HZ)
     except KeyboardInterrupt:
         try:
@@ -89,11 +101,6 @@ def _run(cmd: list[str], log_path: Path | None, on_text: Callable[[str], None]) 
             proc.terminate()
             proc.wait()
         raise
-    finally:
-        if reader:
-            on_text(reader.read().decode(errors="replace"))
-            reader.close()
-            log.close()
     return proc.returncode
 
 

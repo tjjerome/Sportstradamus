@@ -5,6 +5,7 @@ pulls from prod, runs the child, and pushes by the owner's policy: a clean run p
 failed stages asks, a crash never pushes (``training/supervisor.py``).
 """
 
+import sys
 from pathlib import Path
 
 from click.testing import CliRunner
@@ -117,3 +118,18 @@ def test_sync_pulls_trains_and_pushes_by_the_owners_policy(monkeypatch, tmp_path
         if "sync_to_prod" in commands:
             assert commands["sync_to_prod"][1:] == ["--league", "NFL"]
             assert Path(commands["sync_to_prod"][0]).name == "sync_to_prod.sh"
+
+
+def test_child_output_reaches_the_log_and_the_view(tmp_path):
+    """A captured child appends to the log after what it held, and the view sees only the new text."""
+    log_path = tmp_path / "meditate.log"
+    log_path.write_text("earlier run\n")
+    seen = []
+
+    code = supervisor._run(
+        [sys.executable, "-c", "import sys; print('trained'); sys.exit(3)"], log_path, seen.append
+    )
+
+    assert code == 3
+    assert "".join(seen) == "trained\n"
+    assert log_path.read_text() == "earlier run\ntrained\n"
