@@ -390,6 +390,8 @@ class Stats:
         self.model_dependency_root: Path | None = None
         self.model_dependency_namespace = DEPENDENCY_NAMESPACE
         self.snapshot_only_rebuild = False
+        self._volume_model_cache: dict[str, dict] = {}
+        self._collector_asof_cache: dict = {}
         self.model_dependency_inventory: dict[str, str] = {}
         # A training matrix build revisits the same immutable gamelog for every slate, as an
         # NHL cold rebuild does. Cache normalized dates, player names and the active gameday
@@ -727,8 +729,6 @@ class Stats:
         ``key_col`` (join schema not yet captured for the source) short-circuits
         inside ``load_asof_features`` to ``None`` — gamelog-only features.
         """
-        if getattr(self, "_collector_asof_cache", None) is None:
-            self._collector_asof_cache: dict = {}
         cache_key = (grain_dir, season, str(date))
         if cache_key not in self._collector_asof_cache:
             store = DatedSnapshotStore(grain_dir, grain_dir)
@@ -1713,11 +1713,7 @@ class Stats:
                     self.model_dependency_root,
                     self.league,
                     market,
-                    namespace=getattr(
-                        self,
-                        "model_dependency_namespace",
-                        DEPENDENCY_NAMESPACE,
-                    ),
+                    namespace=self.model_dependency_namespace,
                 )
                 self.model_dependency_inventory[market] = dependency.sha256
             except (FileNotFoundError, ValueError) as exc:

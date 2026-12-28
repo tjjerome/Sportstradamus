@@ -145,6 +145,8 @@ class _VolumeStub:
         self.league = LEAGUE
         self.playerProfile = pd.DataFrame(index=PLAYERS)
         self._volume_model_cache = {f"{LEAGUE}_{MARKET}".replace(" ", "-"): filedict}
+        self.snapshot_only_rebuild = False
+        self.model_dependency_root = None
 
     def profile_market(self, market, date):
         pass

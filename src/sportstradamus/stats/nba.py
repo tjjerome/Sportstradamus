@@ -445,7 +445,6 @@ class StatsNBA(Stats):
         }
         self.usage_stat = "MIN"
         self.tiebreaker_stat = "USG_PCT short"
-        self._volume_model_cache = None
 
     def _build_player_profile_stats(self, stat_types, date):
         """Add minutes history and each per-minute rate pooled over the profile's two windows.

@@ -15,7 +15,7 @@ import pandas as pd
 from sportstradamus import data
 from sportstradamus.helpers import predictive_std, set_model_start_values
 from sportstradamus.spiderLogger import logger
-from sportstradamus.stats.model_dependencies import DEPENDENCY_NAMESPACE, load_model_dependency
+from sportstradamus.stats.model_dependencies import load_model_dependency
 
 # Clip bounds for per-player projection scale ratios in get_volume_stats.
 # Floor prevents shrinking a player below 10% of their mean; cap prevents
@@ -191,7 +191,7 @@ def load_volume_model_params(stat_data, offers, market, date, position_filter=No
         return False
 
     expected_columns = filedict["expected_columns"]
-    if getattr(stat_data, "snapshot_only_rebuild", False):
+    if stat_data.snapshot_only_rebuild:
         # A cold downstream rebuild can legitimately predate the first
         # external feature snapshot. The upstream volume matrix represents
         # every absent feature as zero when its per-slate records are
@@ -268,18 +268,15 @@ def _load_volume_model(stat_data, market: str) -> dict | None:
     and falls back to the packaged ``data/models`` pickle at serve time.
     """
     filename = "_".join([stat_data.league, market]).replace(" ", "-")
-    if stat_data._volume_model_cache is None:
-        stat_data._volume_model_cache = {}
     if filename in stat_data._volume_model_cache:
         return stat_data._volume_model_cache[filename]
 
-    dependency_root = getattr(stat_data, "model_dependency_root", None)
-    if dependency_root is not None:
+    if stat_data.model_dependency_root is not None:
         dependency = load_model_dependency(
-            dependency_root,
+            stat_data.model_dependency_root,
             stat_data.league,
             market,
-            namespace=getattr(stat_data, "model_dependency_namespace", DEPENDENCY_NAMESPACE),
+            namespace=stat_data.model_dependency_namespace,
         )
         stat_data._volume_model_cache[filename] = dependency.payload
         stat_data.model_dependency_inventory[market] = dependency.sha256

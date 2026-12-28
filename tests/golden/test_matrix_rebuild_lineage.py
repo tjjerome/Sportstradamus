@@ -317,6 +317,7 @@ def test_mlb_hitter_rebuild_does_not_require_pitch_count_model(tmp_path):
     stats.league = "MLB"
     stats.volume_stats = ["pitches thrown"]
     stats.model_dependency_root = tmp_path
+    stats.model_dependency_namespace = DEPENDENCY_NAMESPACE
     stats.model_dependency_inventory = {}
 
     stats.preflight_training_dependencies("total bases")

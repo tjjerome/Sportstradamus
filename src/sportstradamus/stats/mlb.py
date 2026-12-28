@@ -369,7 +369,6 @@ class StatsMLB(Stats):
             "win": "WL",
             "score": "runs",
         }
-        self._volume_model_cache = None
         # update() replaces this with the probable-pitcher table; empty keeps
         # quote-time team lookups safe on load()-only instances.
         self.upcoming_games = {}

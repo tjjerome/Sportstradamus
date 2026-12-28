@@ -19,7 +19,7 @@ _WINDOW_END = {"1h": 2, "1p": 1, "1i": 1, "f5": 5}
 def lineup_games(stat_data) -> dict[tuple[str, ...], list[tuple[str, str]]]:
     """Scheduled matchups keyed by date, home, away, with official IDs and start times."""
     league = stat_data.league
-    listed = getattr(stat_data, "upcoming_games_by_date", {})
+    listed = stat_data.upcoming_games_by_date
     if not listed:
         listed = {(team, row.get("gameday")): row for team, row in stat_data.upcoming_games.items()}
     games = defaultdict(list)

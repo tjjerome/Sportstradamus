@@ -144,7 +144,7 @@ def test_load_asof_features_strict_leakage(store, tmp_path):
 
 def test_collector_asof_features_none_for_unset_key(store):
     """The base hook helper short-circuits to None when the source's key_col is unset."""
-    holder = SimpleNamespace(_collector_asof_cache=None)
+    holder = SimpleNamespace(_collector_asof_cache={})
     out = Stats._collector_asof_features(holder, _BASE_DIR, "", set(), _SEASON, date(2026, 1, 8))
     assert out is None
 
@@ -152,7 +152,7 @@ def test_collector_asof_features_none_for_unset_key(store):
 def test_collector_asof_features_memoizes_per_key(store, tmp_path):
     """A second call for the same (grain, season, date) serves the cache, not a fresh read."""
     _write_tool(tmp_path, "2026-01-01", "player_usage", pd.DataFrame({"name": ["X"], "a": [5]}))
-    holder = SimpleNamespace(_collector_asof_cache=None)
+    holder = SimpleNamespace(_collector_asof_cache={})
     first = Stats._collector_asof_features(
         holder, _BASE_DIR, "name", set(), _SEASON, date(2026, 1, 8)
     )

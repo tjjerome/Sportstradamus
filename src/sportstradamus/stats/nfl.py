@@ -269,7 +269,12 @@ class StatsNFL(Stats):
         }
         self.usage_stat = "snap pct"
         self.tiebreaker_stat = "route participation short"
-        self._volume_model_cache = None
+        self._sched_index: pd.DataFrame | None = None
+        self._comp_cache: dict[tuple[int, int | None], pd.DataFrame] = {}
+        self._fp_team_feature_cache: dict[
+            tuple[int, int], tuple[pd.DataFrame | None, pd.DataFrame | None]
+        ] = {}
+        self._fp_asof_cache: dict[tuple[int, int], pd.DataFrame | None] = {}
 
     def _market_position_filter(self, gamelog: pd.DataFrame, market: str) -> pd.DataFrame:
         """Restrict the training gamelog to positions that accrue ``market``'s stat.
@@ -989,12 +994,11 @@ class StatsNFL(Stats):
             self.profile_market("snap pct")
 
         cache_key = self._resolve_comp_cache_key(target_game_date)
-        cache = self._comp_profile_cache()
-        if cache_key not in cache:
-            cache[cache_key] = compute_comp_profile(
+        if cache_key not in self._comp_cache:
+            self._comp_cache[cache_key] = compute_comp_profile(
                 cache_key, snapshot_only=self.snapshot_only_rebuild
             )
-        playerProfile = cache[cache_key]
+        playerProfile = self._comp_cache[cache_key]
         if playerProfile.empty:
             return playerProfile
 
@@ -1012,8 +1016,7 @@ class StatsNFL(Stats):
         """
         if target_game_date is None:
             return self.season_start.year, None
-        target_season, target_week = self._lookup_season_week(target_game_date)
-        return target_season, target_week
+        return self._lookup_season_week(target_game_date)
 
     def _comp_target_key(self, date: "date") -> "tuple[int, int | None]":
         """NFL override: cache the per-week comp pool on ``(season, week)``.
@@ -1022,7 +1025,7 @@ class StatsNFL(Stats):
         index. NFL has authoritative schedule weeks that already align with
         the Wed→Wed window (games Thu/Sun/Mon; Tue/Wed = retrain idle), so
         reusing :meth:`_resolve_comp_cache_key` keeps the comp cache aligned
-        with both :meth:`build_comp_profile`'s ``_comp_profile_cache`` and
+        with both :meth:`build_comp_profile`'s ``_comp_cache`` and
         the operator's confirmed retrain cadence.
         """
         return self._resolve_comp_cache_key(date)
@@ -1054,7 +1057,7 @@ class StatsNFL(Stats):
 
     def _schedule_index(self) -> pd.DataFrame:
         """Cached ``(gameday, season, week)`` index spanning the comp lookback."""
-        if getattr(self, "_sched_index", None) is None:
+        if self._sched_index is None:
             if self.snapshot_only_rebuild:
                 sched = self.gamelog[["gameday", "season", "week"]].copy()
             else:
@@ -1080,12 +1083,6 @@ class StatsNFL(Stats):
             )
         return self._sched_index
 
-    def _comp_profile_cache(self) -> dict[tuple[int, int | None], pd.DataFrame]:
-        """Lazily-initialised per-(season, week) comp profile cache."""
-        if getattr(self, "_comp_cache", None) is None:
-            self._comp_cache: dict[tuple[int, int | None], pd.DataFrame] = {}
-        return self._comp_cache
-
     def _join_fp_team_features(
         self, date: datetime | date
     ) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
@@ -1104,10 +1101,6 @@ class StatsNFL(Stats):
         production stays live on mixed-fill data.
         """
         season, target_week = self._lookup_season_week(date)
-        if getattr(self, "_fp_team_feature_cache", None) is None:
-            self._fp_team_feature_cache: dict[
-                tuple[int, int], tuple[pd.DataFrame | None, pd.DataFrame | None]
-            ] = {}
         cache_key = (season, target_week)
         if cache_key in self._fp_team_feature_cache:
             return self._fp_team_feature_cache[cache_key]
@@ -1141,8 +1134,6 @@ class StatsNFL(Stats):
         the model falls back to gamelog-derived features alone.
         """
         season, target_week = self._lookup_season_week(date)
-        if getattr(self, "_fp_asof_cache", None) is None:
-            self._fp_asof_cache: dict[tuple[int, int], pd.DataFrame | None] = {}
         key = (season, target_week)
         if key in self._fp_asof_cache:
             return self._fp_asof_cache[key]

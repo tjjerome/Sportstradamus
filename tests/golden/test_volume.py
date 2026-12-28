@@ -78,6 +78,8 @@ class _Stub:
         self._player_stats = player_stats
         self.playerProfile = player_profile
         self._volume_model_cache = cache
+        self.snapshot_only_rebuild = False
+        self.model_dependency_root = None
         self.calls = []
 
     def profile_market(self, market, date):

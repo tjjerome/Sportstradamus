@@ -72,6 +72,7 @@ class _FakeStats:
         self.league = league
         self.season_start = _SEASON_STARTS[league]
         self.upcoming_games = {}
+        self.upcoming_games_by_date = {}
         self._calls = calls
         self._update_error = update_error
 

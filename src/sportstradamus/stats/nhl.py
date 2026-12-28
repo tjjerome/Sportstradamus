@@ -206,7 +206,6 @@ class StatsNHL(Stats):
         }
         self.usage_stat = "TimeShare"
         self.tiebreaker_stat = "Fenwick short"
-        self._volume_model_cache = None
         self._combo_player_games_cache_key = None
         self._combo_player_games_cache = {}
         self._combo_archive_cache_key = None
