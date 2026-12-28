@@ -24,7 +24,7 @@ nfl-data-py = ">=0.3.2"
 # this is no longer a red-CI blocker, just an unstabilized cliff nobody should step
 # closer to for a non-security bump. Fix the overflow, then lift this.
 numpy = ">=1.24.3,<2.0.0"
-pandas = ">=2.0.1"
+pandas = ">=2.2"       # groupby.apply(include_groups=) arrived in 2.2
 requests = ">=2.30.0"
 # Security floors for requests' transitive deps
 # (Dependabot GHSA-qccp-gfcp-xxvc, GHSA-mf9v-mfxr-j63j, GHSA-65pc-fj4g-8rjx).

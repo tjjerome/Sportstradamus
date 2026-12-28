@@ -413,7 +413,7 @@ def compute_brier_skill_score(subset, base_rate=0.5):
 def compute_book_brier_skill_score(subset):
     """Brier Skill Score with the bookmaker as the reference baseline.
 
-    Mirrors training-side ``brier_skill_score``: ``1 - brier(model)/brier(book)``.
+    Mirrors training-side ``brier_skill_vs_book``: ``1 - brier(model)/brier(book)``.
     Hits are ``(Bet == Result)``; the model probability column is ``Win Prob`` with
     a fallback to ``Model EV``; the book probability column is ``Market Prob``. Rows
     with no bet placed or a NaN model/book probability are excluded before scoring.
