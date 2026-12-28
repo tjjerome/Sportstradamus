@@ -1,8 +1,8 @@
 """The deep-dive dialog: its shell, History, Model, Movement and Correlated tabs.
 
-The shell's pure helpers (the detail-row join on the sidecar's five keys, the omen seal, the
-context strip's win cell); a line's dialog, which opens on the Movement tab under the line's
-simulated distribution; the History chart's push on an integer line; the Model tab, which draws a player-market's one fit curve (``blend/fit_curve``) whichever
+A player's dialog, rendered whole beside stubbed snapshots (the detail sidecar joined on its
+five keys, the omen seal, the context strip's win cell, the case); a line's dialog, which
+opens on the Movement tab under the line's simulated distribution; the History chart's push on an integer line; the Model tab, which draws a player-market's one fit curve (``blend/fit_curve``) whichever
 line's row opens it and reads the board's numbers off it; the Movement tab's step chart, whose
 times must reach Vega as UTC instants; and the Correlated tab's ranking of partners by their
 pair's fitted EV, then its lines by lift, and its platform-pinned ``Corr Same``/``Corr Opp`` →
@@ -12,6 +12,7 @@ pair's fitted EV, then its lines by lift, and its platform-pinned ``Corr Same``/
 from __future__ import annotations
 
 import json
+import re
 from decimal import Decimal
 from pathlib import Path
 
@@ -24,22 +25,16 @@ from scipy.stats import norm, poisson
 from streamlit.testing.v1 import AppTest
 
 from sportstradamus.blend import fit_curve, live_fit
-from sportstradamus.dashboard.components import deep_dive_charts, deep_dive_ladder
-from sportstradamus.dashboard.components.deep_dive import (
-    _detail_row,
-    _detail_rows,
-    _omen_seal,
-    _win_cell,
-)
+from sportstradamus.dashboard.components import deep_dive_charts
 from sportstradamus.dashboard.components.deep_dive_charts import build_recent_history, history_chart
 from sportstradamus.dashboard.components.deep_dive_movement import (
     movement_chart,
     render_movement_tab,
 )
 from sportstradamus.dashboard.components.deep_dive_tabs import (
-    _comps_html,
-    _meter_svg,
     _ranked_partners,
+    render_comps_tab,
+    render_other_stats_tab,
 )
 from sportstradamus.dashboard.legs import find_offer_idx
 from sportstradamus.dashboard.slip_engine import rho_map, score_slip
@@ -61,102 +56,169 @@ _TEAM_TOTAL, _SPREAD, _TOTAL = (
 )
 
 
-def test_detail_row_five_key_join():
-    details = pd.DataFrame(
-        [
-            {
-                "League": "NBA",
-                "Date": "2026-06-15",
-                "Player": "A. One",
-                "Market": "PTS",
-                "Opponent": "BOS",
-                "volume_trend": "[1]",
-            },
-            {
-                "League": "NBA",
-                "Date": "2026-06-15",
-                "Player": "A. One",
-                "Market": "AST",
-                "Opponent": "BOS",
-                "volume_trend": "[2]",
-            },
-        ]
-    )
-    row = pd.Series(
-        {
-            "League": "NBA",
-            "Date": "2026-06-15",
-            "Player": "A. One",
-            "Market": "AST",
-            "Opponent": "BOS",
-        }
-    )
-    hit = _detail_row(row, details)
-    assert hit is not None and hit["volume_trend"] == "[2]"
+NAN = float("nan")
 
-    miss = pd.Series(
-        {
-            "League": "NBA",
-            "Date": "2026-06-15",
-            "Player": "A. One",
-            "Market": "REB",
-            "Opponent": "BOS",
-        }
-    )
-    assert _detail_row(miss, details) is None
-    assert _detail_row(row, pd.DataFrame()) is None
+
+# An Underdog even pick (its 1.0 multiplier pays 1.83) on a player's assists, with every
+# column the dialog reads off a board row. No curve is stamped on it.
+_PLAYER = {
+    "League": "NBA",
+    "Date": "2026-06-15",
+    "Game": "MIA/BOS",
+    "Team": "MIA",
+    "Opponent": "BOS",
+    "Player": "A. One",
+    "Market": "AST",
+    "Stat": "AST",
+    "Bet": "Over",
+    "Line": 7.5,
+    "Platform": "Underdog",
+    "Boost": 1.0,
+    "Win Prob": 0.60,
+    "Model EV": 1.10,
+    "EV": 1.098,
+    "Fit Prob": 0.60,
+    "Fit Median": NAN,
+    "Offer Fit Prob": NAN,
+    "Moneyline": 0.5,
+}
 
 
 def _offer(**fit) -> pd.Series:
-    """An Underdog even pick (its 1.0 multiplier pays 1.83) as the dialog receives it: one row
-    of the offers frame, so its numbers ride in an object Series."""
-    row = {"Boost": 1.0, "Platform": "Underdog", "Win Prob": 0.60, "Model EV": 1.10, **fit}
-    return pd.DataFrame([row]).iloc[0]
+    """The pick as the dialog receives it: one row of the offers frame, so its numbers ride
+    in an object Series."""
+    return pd.DataFrame([_PLAYER | fit]).iloc[0]
 
 
-def test_the_seal_fills_its_ring_to_the_fitted_win_and_ticks_the_models():
+def _detail():  # an AppTest script body: it runs without this module's imports
+    import pandas as pd
+    import streamlit as st
+
+    from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
+
+    init_detail_state()
+    row = st.session_state["offer"]
+    show_detail(row, pd.DataFrame([row]))
+
+
+_COMPONENTS = "sportstradamus.dashboard.components"
+
+
+def _player_dialogs(
+    monkeypatch, *rows: pd.Series, details: pd.DataFrame | None = None
+) -> list[list[str]]:
+    """Each player offer's dialog as the markdown blocks it draws, in order.
+
+    ``rows`` are the offers snapshot and ``details`` the ``current_offer_details`` sidecar;
+    every other snapshot is empty. One app runs them all: starting an AppTest costs more than
+    the dialog does.
+    """
+    for snapshot in ("game_context", "line_movement", "sim_legs"):
+        monkeypatch.setattr(f"{_COMPONENTS}.deep_dive.load_current_{snapshot}", pd.DataFrame)
+    sidecar = pd.DataFrame() if details is None else details
+    monkeypatch.setattr(f"{_COMPONENTS}.deep_dive.load_current_offer_details", lambda: sidecar)
+    monkeypatch.setattr(
+        f"{_COMPONENTS}.deep_dive.load_current_offers", lambda: pd.DataFrame(list(rows))
+    )
+    monkeypatch.setattr(deep_dive_charts, "load_gamelog", lambda _league: pd.DataFrame())
+    for pairs in ("rho", "modifiers"):
+        monkeypatch.setattr(f"{_COMPONENTS}.deep_dive_tabs.load_pair_{pairs}", dict)
+    at = AppTest.from_function(_detail, default_timeout=15)
+    drawn = []
+    for row in rows:
+        at.session_state["offer"] = row
+        at.run()
+        assert not at.exception
+        drawn.append([block.value for block in at.markdown])
+    return drawn
+
+
+def _one(blocks: list[str], mark: str) -> str:
+    """The one markdown block of a dialog that holds ``mark``."""
+    [block] = [block for block in blocks if mark in block]
+    return block
+
+
+def test_detail_row_five_key_join(monkeypatch):
+    """The Other-stats tab draws the sidecar's row of the offer's own market, and its empty
+    mark for an offer the sidecar holds no row of; a snapshot with no rows joins to nothing."""
+    key = {"League": "NBA", "Date": "2026-06-15", "Player": "A. One", "Opponent": "BOS"}
+    trends = {"PTS": {"stat": "Shots", "value": 14.0}, "AST": {"stat": "Passes", "value": 52.0}}
+    details = pd.DataFrame(
+        [key | {"Market": market, "volume_trend": json.dumps(trends[market])} for market in trends]
+    )
+
+    hit, miss = _player_dialogs(
+        monkeypatch, _offer(Market="AST"), _offer(Market="REB"), details=details
+    )
+
+    stats = _one(hit, "stat-row")
+    assert "Passes" in stats and "Shots" not in stats
+    assert _one(miss, 'class="empty-mark" title="No supporting stats"')
+    assert _one(hit, 'class="empty-mark" title="No line history yet"')
+
+
+def _seal(blocks: list[str]) -> str:
+    """The omen seal out of a dialog's header."""
+    return re.search(r'<div class="omen-seal".*?</svg></div>', blocks[0]).group()
+
+
+def test_the_seal_fills_its_ring_to_the_fitted_win_and_ticks_the_models(monkeypatch):
     """The ring fills to the fitted win in the EV's sign color; the model's own numbers ride
     in the hover title, its win a gray tick across the ring. The lower bound (0.56 at a 1.83
     payout) once earned a "+EV" mark; the seal is the fitted number alone."""
-    seal = _omen_seal(_offer(**{"Fit Prob": 0.60, "Fit Prob Low": 0.56, "EV": 1.098}))
+    seal, losing, unpriced = map(
+        _seal,
+        _player_dialogs(
+            monkeypatch,
+            _offer(**{"Fit Prob": 0.60, "Fit Prob Low": 0.56, "EV": 1.098}),
+            _offer(**{"Fit Prob": 0.50, "EV": 0.915}),
+            _offer(**{"Fit Prob": NAN, "EV": NAN}),
+        ),
+    )
     assert 'title="EV 1.098 · Win 60.0% · Model EV 1.10 · Model win 60%"' in seal
     assert f'stroke="{GREEN}" stroke-width="5" pathLength="100" stroke-dasharray="60.0 100"' in seal
     assert f'stroke="{GRAY}" stroke-width="2"' in seal and ">1.098<" in seal
 
-    losing = _omen_seal(_offer(**{"Fit Prob": 0.50, "EV": 0.915}))
     assert f'stroke="{RED}"' in losing and 'stroke-dasharray="50.0 100"' in losing
 
-    unpriced = _omen_seal(_offer(**{"Fit Prob": NAN, "EV": NAN}))
     assert "stroke-dasharray" not in unpriced and ">—<" in unpriced
 
 
-def test_the_win_cell_reads_the_players_own_team_and_its_moneyline_chance():
+def _win_cell(blocks: list[str]) -> str:
+    """The win cell out of a dialog's context strip."""
+    strip = _one(blocks, 'class="detail-strip"')
+    return re.search(r'<span title="[^"]* win chance">.*?</span>', strip).group()
+
+
+def test_the_win_cell_reads_the_players_own_team_and_its_moneyline_chance(monkeypatch):
     """The strip once printed the game favourite's chance unlabelled, so a Miami player's
     dialog read "90% win prob" off Denver's moneyline. It reads the row's own team now,
     escaped, since the strip is raw HTML."""
-    miami = _win_cell(_offer(League="NBA", Team="MIA", Moneyline=0.1))
+    miami, escaped, unquoted = map(
+        _win_cell,
+        _player_dialogs(
+            monkeypatch,
+            _offer(Team="MIA", Moneyline=0.1),
+            _offer(Team="A&M", Moneyline=0.55),
+            # No book quoted the moneyline.
+            _offer(Team="MIA", Moneyline=NAN),
+        ),
+    )
     assert 'title="MIA win chance"' in miami and 'stroke-dasharray="10.0 100"' in miami
     assert miami.endswith("10%</span>")
-    assert 'title="A&amp;M win chance"' in _win_cell(_offer(Team="A&M", Moneyline=0.55))
-    # No book quoted the moneyline.
-    assert _win_cell(_offer(Team="MIA", Moneyline=NAN)).endswith("◯ —</span>")
-
-
-def _detail(row, filtered):  # an AppTest script body: it runs without this module's imports
-    from sportstradamus.dashboard.components.deep_dive import init_detail_state, show_detail
-
-    init_detail_state()
-    show_detail(row, filtered)
+    assert 'title="A&amp;M win chance"' in escaped
+    assert unquoted == '<span title="MIA win chance">◯ —</span>'
 
 
 def _line_detail(monkeypatch, line: dict, sim: pd.DataFrame) -> AppTest:
     """The dialog on a line, beside ``sim`` as the ``current_sim_games`` snapshot."""
     row = pd.Series(line, name=0)
-    dive = "sportstradamus.dashboard.components.deep_dive"
     for snapshot in ("game_context", "line_movement", "offer_details"):
-        monkeypatch.setattr(f"{dive}.load_current_{snapshot}", pd.DataFrame)
-    monkeypatch.setattr(f"{dive}.load_current_sim_games", lambda: sim)
-    at = AppTest.from_function(_detail, args=(row, pd.DataFrame([row])), default_timeout=15)
+        monkeypatch.setattr(f"{_COMPONENTS}.deep_dive.load_current_{snapshot}", pd.DataFrame)
+    monkeypatch.setattr(f"{_COMPONENTS}.deep_dive.load_current_sim_games", lambda: sim)
+    at = AppTest.from_function(_detail, default_timeout=15)
+    at.session_state["offer"] = row
     at.run()
     assert not at.exception
     assert [tab.label for tab in at.tabs] == [":material/timeline:"]
@@ -191,53 +253,32 @@ def _drawn(at: AppTest) -> tuple[pd.DataFrame, float, str]:
     )
 
 
-def _header(row):  # an AppTest script body: it runs without this module's imports
-    from sportstradamus.dashboard.components.deep_dive import _render_header
-
-    _render_header(row)
-
-
-def _case(row):  # an AppTest script body: it runs without this module's imports
-    from sportstradamus.dashboard.components.deep_dive import _render_case
-
-    _render_case(row)
-
-
-def test_the_case_shows_the_figures_its_prose_leaves_out():
+def test_the_case_shows_the_figures_its_prose_leaves_out(monkeypatch):
     """The case speaks in words alone, so an offer whose script read names a script shows
     the simulated chance overall and inside it; one with no script shows the prose alone."""
     why = "The road ahead leans hard toward the over."
-    read = {"Sim Prob": 0.61, "Script Prob": 0.7, "Script Mark": float("nan"), "Script Team": "NYK"}
-    at = AppTest.from_function(_case, args=(_offer(Why=why, Script="wins", **read),))
-    at.run()
-    assert not at.exception
-    [scroll, stats] = [m.value for m in at.markdown]
-    assert why in scroll
-    assert "Sim chance" in stats and "61%" in stats and "If NYK wins" in stats and "70%" in stats
+    read = {"Sim Prob": 0.61, "Script Prob": 0.7, "Script Mark": NAN, "Script Team": "NYK"}
 
-    at = AppTest.from_function(_case, args=(_offer(Why=why, Script="", **read),))
-    at.run()
-    assert not at.exception and [why in m.value for m in at.markdown] == [True]
+    scripted, plain = _player_dialogs(
+        monkeypatch, _offer(Why=why, Script="wins", **read), _offer(Why=why, Script="", **read)
+    )
+
+    assert why in _one(scripted, "oracle-scroll")
+    stats = _one(scripted, "Sim chance")
+    assert "61%" in stats and "If NYK wins" in stats and "70%" in stats
+
+    assert why in _one(plain, "oracle-scroll")
+    assert not any("Sim chance" in block for block in plain)
 
 
 def test_the_header_of_a_player_wears_their_face_and_a_lines_wears_none(monkeypatch):
-    player = _offer(
-        **{"Fit Prob": 0.6, "EV": 1.1},
-        League="NBA",
-        Player="A. One",
-        Market="REB",
-        Bet="Over",
-        Line=7.5,
-        Team="NYK",
-    )
+    player = _offer(Player="A. One", Market="REB", Bet="Over", Line=7.5, Team="NYK")
     monkeypatch.setattr(
         "sportstradamus.dashboard.components.deep_dive.headshot_uris",
         lambda pool: {"A. One": "data:image/png;base64,AAAA"},
     )
-    at = AppTest.from_function(_header, args=(player,), default_timeout=15)
-    at.run()
-    assert not at.exception
-    assert '<img class="shot" alt="" src="data:image/png;base64,AAAA">' in at.markdown[0].value
+    [blocks] = _player_dialogs(monkeypatch, player)
+    assert '<img class="shot" alt="" src="data:image/png;base64,AAAA">' in blocks[0]
 
     at = _line_detail(monkeypatch, _TOTAL, sim_games())
     assert 'class="shot"' not in " ".join(m.value for m in at.markdown)
@@ -309,9 +350,6 @@ def test_history_reads_a_game_on_an_integer_line_as_a_push(monkeypatch):
     df = build_recent_history(pd.Series({"Player": "Star"}), "NBA", "PTS", 20.0, _SCHEMA)
     assert df["Side"].tolist() == ["Over", "Push", "Under"]
     assert _side_scale(history_chart(df, 20.0)) == _SIDE_SCALE
-
-
-NAN = float("nan")
 
 
 _DATE = "2026-12-06"
@@ -454,14 +492,15 @@ def board() -> pd.DataFrame:
     return offers.join(curves.rename(columns={"Curve Prob": "Fit Prob"}))
 
 
-def _rows(row: pd.Series, board: pd.DataFrame) -> pd.DataFrame:
-    """The board's rows of the offer's player-market, found the way the dialog finds them."""
-    return _detail_rows(row, board, SIM_LEG_KEYS)
+def _rows(row: pd.Series, frame: pd.DataFrame) -> pd.DataFrame:
+    """``frame``'s rows of the offer's player-market: what the dialog hands the tab."""
+    return frame[frame[SIM_LEG_KEYS].eq(row[SIM_LEG_KEYS]).all(axis=1)]
 
 
 def _leg(row: pd.Series) -> pd.Series | None:
-    """The player-market's leg, found the way the dialog finds it."""
-    return _detail_row(row, _LEGS, SIM_LEG_KEYS)
+    """The player-market's leg in the sidecar; None where the simulation priced none."""
+    legs = _rows(row, _LEGS)
+    return None if legs.empty else legs.iloc[0]
 
 
 def _curve(row: pd.Series, board: pd.DataFrame) -> fit_curve.Curve | None:
@@ -554,8 +593,8 @@ def test_a_posted_side_without_a_shared_price_is_distinct_from_an_unposted_side(
     snapshot.loc[["split", "split sleeper"], ["Fit Prob", "Fit Mean", "Fit Median"]] = NAN
 
     for offer, reason in [
-        ("split", deep_dive_ladder._UNMET),
-        ("unposted", deep_dive_ladder._UNPOSTED),
+        ("split", "No curve for this stat."),
+        ("unposted", "Side not posted."),
     ]:
         at = _render(snapshot.loc[offer], snapshot)
         assert [c.value for c in at.caption] == [reason]
@@ -572,7 +611,7 @@ def test_a_fit_median_the_redraw_cannot_meet_says_so_and_draws_nothing(board):
 
     at = _render(row, snapshot)
 
-    assert [c.value for c in at.caption] == [deep_dive_ladder._UNMET]
+    assert [c.value for c in at.caption] == ["No curve for this stat."]
     assert _payload(at) is None
 
 
@@ -782,10 +821,20 @@ _MOCKUP_COMPS = [
 ]
 
 
-def test_comps_rows_bar_each_deviation_in_its_ramp_bucket():
+def _tab_markdown(monkeypatch) -> list[str]:
+    """Every markdown block a tab renderer writes from here on."""
+    drawn: list[str] = []
+    monkeypatch.setattr(st, "markdown", lambda body, **_: drawn.append(body))
+    return drawn
+
+
+def test_comps_rows_bar_each_deviation_in_its_ramp_bucket(monkeypatch):
     """DESIGN §4: the ramp's tails take a hue and the near-neutral middle stays gray; the
     games and the comp's average sit in the row's hover title."""
-    html = _comps_html(_MOCKUP_COMPS, "IND")
+    drawn = _tab_markdown(monkeypatch)
+    detail = pd.Series({"comps_vs_opp": json.dumps(_MOCKUP_COMPS)})
+    render_comps_tab(detail, pd.Series({"League": "WNBA", "Opponent": "IND"}))
+    [html] = drawn
     rows = html.split('<div class="detail-row"')[1:]
     assert 'title="4 games · 21.8 vs IND"' in rows[0] and "+14%" in rows[0]
     fills = [row.split('fill="')[1].split('"')[0] for row in rows]
@@ -793,8 +842,18 @@ def test_comps_rows_bar_each_deviation_in_its_ramp_bucket():
     assert "-9%" in rows[3]
 
 
-def test_meter_fill_width_is_the_percentile():
-    assert 'width="89.1"' in _meter_svg(0.81) and 'width="31.9"' in _meter_svg(0.29)
+def test_meter_fill_width_is_the_percentile(monkeypatch):
+    drawn = _tab_markdown(monkeypatch)
+    stats = [
+        {"stat": "Minutes", "value": 31.0, "percentile": 0.81},
+        {"stat": "Usage", "value": 0.22, "percentile": 0.29},
+    ]
+    render_other_stats_tab(
+        pd.Series({"other_stats": json.dumps(stats)}), pd.Series({"League": "WNBA"})
+    )
+    [html] = drawn
+    high, low = html.split('class="detail-row stat-row"')[1:]
+    assert 'width="89.1"' in high and 'width="31.9"' in low
 
 
 def test_corr_same_opp_none_safe_extraction():
