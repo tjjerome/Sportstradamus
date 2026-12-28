@@ -79,6 +79,7 @@ from streamlit.util import calc_hash
 
 from sportstradamus.dashboard.components.constellation_alts import ladder_mains, star_key
 from sportstradamus.leg_schema import build_leg
+from sportstradamus.training.gate_thresholds import GATE1_NONINF_MARGIN
 
 _APP = Path("src/sportstradamus/dashboard/app.py").resolve()
 
@@ -852,6 +853,24 @@ def test_lab_training_renders_gate_matrix_and_glance_strip(monkeypatch, tmp_path
     assert tile_labels.get("Cells trained") == "2"
     assert tile_labels.get("Shipping") == "1"
     assert tile_labels.get("One gate short") == "1"
+    assert "fails or was never graded" in _section_hints(at)["Gate matrix"]
+
+
+def test_lab_training_states_each_gates_own_pass_mark(monkeypatch, tmp_path):
+    """The Ship gates reading put G1's pass at an interval under zero, where a tie within the
+    margin also passes, and G4's on the IQR ratio, which is reported and not tested. G6's bound
+    was marked lower-is-better, and a cell fails it for being too low."""
+    at = _training_lab(monkeypatch, tmp_path, _TRAINING_ROWS)
+    at.run()
+    assert not at.exception
+    reading = next(m.value for m in at.markdown if "Six offline ship gates" in m.value)
+    reading = html.unescape(reading)
+    assert f"ci_hi < {GATE1_NONINF_MARGIN}" in reading
+    assert "G4 = PIT-KS" in reading
+    gates = next(d for d in at.dataframe if "g6_star_ci_hi" in d.value.columns)
+    columns = json.loads(gates.proto.columns)
+    assert "higher is better" in columns["g6_star_ci_hi"]["help"]
+    assert columns["g6_recent_corr"]["help"] == "informational"
 
 
 def test_lab_training_says_when_no_cell_passes_the_filters(monkeypatch, tmp_path):

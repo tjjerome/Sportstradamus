@@ -32,6 +32,12 @@ from sportstradamus.dashboard.data import (
 )
 from sportstradamus.dashboard.surfaces.lab_training_charts import lifecycle_funnel
 from sportstradamus.helpers.io import LIVE_METRICS_PATH, MODEL_STATS_PATH
+from sportstradamus.training.gate_thresholds import (
+    GATE1_NONINF_MARGIN,
+    GATE2_STAR_Z_MAX,
+    GATE5_ECE_MAX,
+    GATE6_MARGIN,
+)
 from sportstradamus.training.graduation import lifecycle_table
 
 # Single source of truth for the per-column direction help strings rendered
@@ -86,9 +92,9 @@ DIRECTIONS: dict[str, str] = {
     "g3_bench_z": LOWER,
     "g4_iqr_ratio": INFO,
     "g5_ece_debiased": LOWER,
-    "g6_star_ci_hi": LOWER,
+    "g6_star_ci_hi": HIGHER,
     "g6_star_ref": INFO,
-    "g6_recent_corr": LOWER,
+    "g6_recent_corr": INFO,
     "g1_pass": INFO,
     "g2_pass": INFO,
     "g3_pass": INFO,
@@ -239,10 +245,13 @@ TAB_CAPTIONS: dict[str, str] = {
     ),
     "Ship gates": (
         "Six offline ship gates (training.gate_rows.compute_gates). G1 = paired"
-        " Brier CI vs book (ci_hi < 0 ⇒ model wins). G2/G3 = top-decile/bottom-quartile"
-        " bias-over-spread z. G4 = predicted vs realized IQR ratio (≈1.0 ideal)."
-        " G5 = Roelofs-debiased equal-mass ECE. G6 = anti-shrinkage (recent-form CI"
-        " vs. a league reference ratio). `ship` is the AND of all six gates."
+        f" Brier CI vs book, passing at ci_hi < {GATE1_NONINF_MARGIN}, a tie or better"
+        " (ci_hi < 0 ⇒ model wins). G2/G3 = top-decile/bottom-quartile bias-over-spread"
+        f" z, each under {GATE2_STAR_Z_MAX}. G4 = PIT-KS under the cell's own bar, with no"
+        " column here; the IQR ratio (≈1.0 ideal) is reported, not tested. G5 ="
+        f" Roelofs-debiased equal-mass ECE under {GATE5_ECE_MAX}. G6 = anti-shrinkage"
+        f" (recent-form CI no more than {GATE6_MARGIN} under its reference, and two outcome"
+        " checks with no column here). `ship` is the AND of all six gates."
     ),
     "Hyperparameters": (
         "Optuna-tuned LightGBMLSS hyperparameters and per-market scale references."
@@ -378,7 +387,7 @@ st.plotly_chart(
 section(
     "Gate matrix",
     hint="Cells by gate, one gate short first, then the most fails, then the lowest BSS. "
-    "● passes, ○ fails.",
+    "● passes, ○ fails or was never graded.",
 )
 render_gate_matrix(matrix)
 
