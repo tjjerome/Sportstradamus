@@ -689,6 +689,7 @@ def test_lab_diagnostics_renders_market_table_and_start_here_strip(monkeypatch, 
     tile_labels = set(_stat_cells(at))
     assert {"NBA - PTS", "NBA - AST"} <= tile_labels
     assert "NBA - REB" not in tile_labels
+    assert any("Share of the posted offers in the current filter" in m.value for m in at.markdown)
 
 
 def test_lab_diagnostics_says_what_its_charts_leave_out(monkeypatch, tmp_path):

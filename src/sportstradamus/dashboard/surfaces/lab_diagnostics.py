@@ -183,14 +183,14 @@ else:
     market_df = market_df.drop(columns=["league", "market"])
     market_df = market_df.sort_values("BSS", ascending=True, na_position="last")
 
-    # Coverage is a diagnostics fact (share of predictions carrying a stored distribution),
+    # Coverage is a diagnostics fact (share of posted offers carrying a stored distribution),
     # not a filter — it lives in the page body, not the shared sidebar filter panel.
     strip = [
         Stat(
             "Dist coverage",
             f"{df['Dist'].notna().mean():.0%}",
-            title="Share of predictions in the current filter carrying a stored "
-            "distribution family.",
+            title="Share of the posted offers in the current filter whose prediction stored "
+            "a distribution family.",
         )
     ]
     strip += [
