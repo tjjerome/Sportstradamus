@@ -15,7 +15,7 @@ Audit is read-only; no source files were modified.
 
 **Caveats**
 
-- `fantasy_points_allowed` and `fantasy_points_scored` are flagged `PLACEHOLDER_SINGLE_TILE_KINDS` in `nfl_fp_weekly.py` — they currently carry **one placeholder row** rather than per-game enumeration. No recipe touches them today and no recipe should be added until the fetcher's endpoint parameterisation is finalised.
+- `fantasy_points_allowed` and `fantasy_points_scored` (see the `nfl_fp_weekly.py` module docstring) currently carry **one placeholder row** rather than per-game enumeration. No recipe touches them today and no recipe should be added until the fetcher's endpoint parameterisation is finalised.
 - `NFL_rushing-yards.parquet` is **not present** under `data/training_data/`. Surface-4 detection used the union across `NFL_passing-yards`, `NFL_receiving-yards`, `NFL_fantasy-points-prizepicks`, `NFL_passing-tds`, `NFL_receiving-tds` (5 matrices). All 21 asof + 3 delta + 2 trend/breakout names land identically in every NFL training matrix scanned, so the union vs single-matrix counts agree.
 - The four team-grain `off_faced_*` columns appear at surfaces 4 and 5 (in the matrix as `Team off_faced_*` / `Defense off_faced_*`), but **none of the 24 audited player-grain parquets is their source**. They are aggregated from `data/team_data/NFL/<season>/week_NN/coverage_matrix*.parquet` via `nfl_fp_team_weekly_aggregate._RECIPES`. The team-grain audit is out of scope for this document.
 - `playerStatsGamesPlayed` is **not** treated as a meta/ID column — it is the per-row game-count denominator for `off_snaps_Snap_pct` (recipe) and several `derive_comp_metrics` `per_game` derivations. It appears in the stat tables, marked `in_recipe yes` only in the one kind where a recipe references it directly (`offense_snap_share_report`).
@@ -82,7 +82,7 @@ Audit is read-only; no source files were modified.
 | `playerStatsRushingRunsExplosivePercentage` ← UNUSED | no | no | no | no | no |
 | `playerStatsRushingTouchdownsTotal` ← UNUSED | no | no | no | no | no |
 
-### fantasy_points_allowed (1 rows × 40 cols; 29 stat rows below, 11 meta cols excluded) — **PLACEHOLDER_SINGLE_TILE_KIND** (single row; no recipe consumes today)
+### fantasy_points_allowed (1 rows × 40 cols; 29 stat rows below, 11 meta cols excluded) — **placeholder** (single row; no recipe consumes today)
 
 | column | in_recipe | in_asof | in_comp | in_matrix | in_filter |
 |---|---|---|---|---|---|
@@ -116,7 +116,7 @@ Audit is read-only; no source files were modified.
 | `playerStatsFantasyPointsNffc` ← UNUSED | no | no | no | no | no |
 | `teamStatsGamesPlayed` ← UNUSED | no | no | no | no | no |
 
-### fantasy_points_scored (1 rows × 40 cols; 29 stat rows below, 11 meta cols excluded) — **PLACEHOLDER_SINGLE_TILE_KIND** (single row; no recipe consumes today)
+### fantasy_points_scored (1 rows × 40 cols; 29 stat rows below, 11 meta cols excluded) — **placeholder** (single row; no recipe consumes today)
 
 | column | in_recipe | in_asof | in_comp | in_matrix | in_filter |
 |---|---|---|---|---|---|

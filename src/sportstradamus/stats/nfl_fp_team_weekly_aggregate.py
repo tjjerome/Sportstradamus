@@ -27,8 +27,8 @@ Pattern dispatches handled by this module:
 
 Pattern C (per-opponent x position fantasy_points_allowed) is **deferred
 to Phase 2b** -- the FP fetcher currently writes a 1-row season-to-date
-stub per snapshot (flagged in
-:data:`sportstradamus.stats.nfl_fp_weekly.PLACEHOLDER_SINGLE_TILE_KINDS`).
+stub per snapshot (see the module docstring of
+:mod:`sportstradamus.stats.nfl_fp_weekly`).
 Once the endpoint is parameterized properly, add a recipe to this
 module routed through
 :func:`sportstradamus.stats.nfl_fp_aggregation.game_mean` and re-key on

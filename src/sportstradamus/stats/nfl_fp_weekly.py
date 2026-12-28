@@ -37,8 +37,9 @@ Layout on disk::
 
 Most file_kinds publish per-player-per-game rows. Two kinds currently
 land as 1-row placeholders showing a single (team, opponent, position)
-tile with full-season-looking numbers -- see
-:data:`PLACEHOLDER_SINGLE_TILE_KINDS`. Their final semantics will be
+tile with full-season-looking numbers: ``fantasy_points_allowed`` and
+``fantasy_points_scored``. No recipe reads them, and pooling them through
+:func:`load_window` would mean nothing. Their final semantics will be
 confirmed once the FP fetcher in :mod:`sportstradamus.collectors.fantasypoints`
 finishes parameterizing those endpoints.
 
@@ -86,16 +87,6 @@ FILE_KINDS: dict[str, str] = {
     "wr_coverage_matchup_cover4": "wr_coverage_matchup_cover4.parquet",
     "wr_coverage_matchup_cover6": "wr_coverage_matchup_cover6.parquet",
 }
-
-# File_kinds whose current parquets contain a single placeholder row
-# (a tile pull rather than the full per-game enumeration). Aggregating
-# these through :func:`load_window` will produce a useless result until
-# the fetcher's endpoint parameterization is finalized. Consumers should
-# special-case or skip these for now; the constant lets a downstream
-# auditor flag the anomaly without re-discovering it.
-PLACEHOLDER_SINGLE_TILE_KINDS: frozenset[str] = frozenset(
-    {"fantasy_points_allowed", "fantasy_points_scored"}
-)
 
 
 _store = SnapshotStore(base_dir="player_data/NFL", file_kinds=FILE_KINDS, label="FP weekly")
