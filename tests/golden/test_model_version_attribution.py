@@ -37,8 +37,7 @@ import pytest
 
 from sportstradamus.helpers import io as helpers_io
 from sportstradamus.helpers.io import resolve_model_version
-from sportstradamus.training import pipeline as pipe
-from sportstradamus.training import prior_models
+from sportstradamus.training import artifacts, prior_models
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
     STRUCTURAL_ROW_FIELDS,
 )
@@ -325,7 +324,7 @@ def models_dir(monkeypatch, tmp_path):
 
 def _save_model(model_version: str, *, deterministic=False, artifact_output=None) -> None:
     """Run the real save site once for the NBA PTS cell, stamping ``model_version``."""
-    pipe._step_persist_artifacts(
+    artifacts._step_persist_artifacts(
         filedict={"model_version": model_version, MODEL_STRATEGY_MODEL_KEY: {}},
         splits={
             "X_test": pd.DataFrame({"MeanYr": [3.0, 8.0]}),
@@ -457,7 +456,7 @@ def test_prune_counts_from_supersession_and_drops_only_expired_files(models_dir)
 
 def test_sandbox_overwrites_keep_nothing(models_dir, monkeypatch, tmp_path):
     # The strictest deterministic layout: its output nested inside the models dir.
-    monkeypatch.setattr(pipe, "_DETERMINISTIC_MODEL_ROOT", models_dir / "deterministic")
+    monkeypatch.setattr(artifacts, "_DETERMINISTIC_MODEL_ROOT", models_dir / "deterministic")
     for sandbox in ({"artifact_output": tmp_path / "artifacts"}, {"deterministic": True}):
         for model_version in (OUTGOING, INCOMING):
             _save_model(model_version, **sandbox)

@@ -283,7 +283,7 @@ def _atomic_tmp(path) -> Iterator[Path]:
     propagates. The temp file stays in the target's directory so the rename is atomic, and
     that directory is created first: snapshot dirs (``runtime/``, ``training/``) are
     gitignored and so absent on a fresh checkout or install. Mirrors the mkdir the
-    model-pickle writer does in training/pipeline.py.
+    model-pickle writer does in training/artifacts.py.
     """
     path = Path(str(path))
     path.parent.mkdir(parents=True, exist_ok=True)

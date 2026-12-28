@@ -7,6 +7,7 @@ import pytest
 from sportstradamus.helpers import get_odds
 from sportstradamus.helpers.distributions import _dp_mu_from_mean
 from sportstradamus.training import (
+    artifacts,
     baselines,
     decode,
     dispersion,
@@ -65,7 +66,7 @@ def test_rung_c_validation_pit_randomizes_served_skewnormal_gate():
 
 def test_staged_skewnormal_gate_is_fused_served_gate():
     frame = pd.DataFrame({"MeanYr": [3.0, 8.0]})
-    pipe._stage_family_shape_columns(
+    artifacts._stage_family_shape_columns(
         frame,
         dist="SkewNormal",
         prob_params=_raw_params(),
@@ -94,7 +95,7 @@ def _stage_count_shape(
 ) -> pd.DataFrame:
     """Stage one count family's scorecard columns from explicit served parameters."""
     frame = pd.DataFrame({"MeanYr": [3.0, 8.0]})
-    pipe._stage_family_shape_columns(
+    artifacts._stage_family_shape_columns(
         frame,
         dist=dist,
         prob_params=_raw_params(),
@@ -165,9 +166,9 @@ def test_persist_converts_internal_book_over_to_scorecard_under(anchored, monkey
     if anchored:
         # Any picklable object stands in for the booster _build_filedict stores.
         filedict["mean_anchor"] = "plain booster"
-    monkeypatch.setattr(pipe.pkg_resources, "files", lambda _package: tmp_path)
+    monkeypatch.setattr(artifacts.pkg_resources, "files", lambda _package: tmp_path)
 
-    pipe._step_persist_artifacts(
+    artifacts._step_persist_artifacts(
         filedict=filedict,
         splits=splits,
         prob_params=pd.concat([_raw_params()] * reps).set_axis(index),
@@ -272,7 +273,7 @@ def test_split_metadata_stays_aligned_when_prediction_sorts_test_rows(monkeypatc
     )
 
     persisted = splits["X_test"].copy()
-    pipe._persist_player_metadata(persisted, splits)
+    artifacts._persist_player_metadata(persisted, splits)
     expected = matrix.loc[persisted.index, ["Player", "Date", "QuoteSource"]]
     pd.testing.assert_series_equal(persisted["Player"], expected["Player"])
     pd.testing.assert_series_equal(persisted["Date"], expected["Date"])

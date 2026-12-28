@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 from click.testing import CliRunner
 
+from sportstradamus.training import artifacts
 from sportstradamus.training import cli as training_cli
 from sportstradamus.training import pipeline as pipe
 from sportstradamus.training.cli import meditate
@@ -311,11 +312,11 @@ def test_nonfinite_expert_prediction_kills_and_atomically_restores_all_pooled(mo
 
 
 def test_affine_candidate_has_separate_namespace_and_default_is_unchanged():
-    assert pipe._deterministic_dump_subdir("SkewNormal", "joint", "ratio_meanyr") == (
+    assert artifacts._deterministic_dump_subdir("SkewNormal", "joint", "ratio_meanyr") == (
         "ratio_meanyr"
     )
     assert (
-        pipe._deterministic_dump_subdir(
+        artifacts._deterministic_dump_subdir(
             "SkewNormal",
             "joint",
             "ratio_meanyr",

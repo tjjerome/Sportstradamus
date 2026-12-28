@@ -22,6 +22,7 @@ import pytest
 from sportstradamus.hurdle import HurdleZINB
 from sportstradamus.stats import StatsNBA, StatsNFL, StatsNHL, StatsWNBA
 from sportstradamus.training import plain_baseline
+from sportstradamus.training.artifacts import _deterministic_dump_suffix
 from sportstradamus.training.distribution_selection import (
     LOSS_AUTO,
     _data_driven_dist,
@@ -32,7 +33,6 @@ from sportstradamus.training.labels import PUSH, over_label
 from sportstradamus.training.lss_fit import LGB_DETERMINISM
 from sportstradamus.training.pipeline import (
     _SEEDING_REQUIRED_COLUMNS,
-    _deterministic_dump_suffix,
     _prune_uninformative_features,
     _step_select_hyperparams,
 )

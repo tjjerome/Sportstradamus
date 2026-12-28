@@ -42,8 +42,7 @@ from sportstradamus.helpers.distributions import (
 from sportstradamus.scripts import feature_parity
 from sportstradamus.stats import base
 from sportstradamus.stats.base import Stats
-from sportstradamus.training import baselines, decode
-from sportstradamus.training import pipeline as pipe
+from sportstradamus.training import artifacts, baselines, decode
 from sportstradamus.training.model_strategy import (
     MODEL_STRATEGY_MODEL_KEY,
     build_artifact_identity,
@@ -343,7 +342,7 @@ def test_scorecard_decode_of_the_dump_recovers_the_anchored_mean(anchor, monkeyp
             case = CASES[dist]
             dump = _served_frame()
 
-            pipe._stage_family_shape_columns(
+            artifacts._stage_family_shape_columns(
                 dump,
                 dist=dist,
                 prob_params=pd.DataFrame(case["params"], index=PLAYERS),
