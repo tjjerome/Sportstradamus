@@ -319,6 +319,14 @@ def test_board_renders_condensed_grid(monkeypatch, tmp_path):
     assert _hero_kicker(at) == "THE BOARD"
 
 
+def _dock_bar(at: AppTest) -> str:
+    """The phone dock's one-line summary, blank with no dock."""
+    lines = (
+        re.search(r'class="slip-dock-line">([^<]* legs? · [^<]*)<', m.value) for m in at.markdown
+    )
+    return next((line[1] for line in lines if line), "")
+
+
 def _empty_marks(at: AppTest) -> list[str]:
     """What each eclipse on the page says is missing."""
     marks = (re.search(r'class="empty-mark" title="([^"]*)"', m.value) for m in at.markdown)
@@ -866,63 +874,33 @@ def test_lab_modifiers_pairwise_isolation_updates_stale_pair(monkeypatch, tmp_pa
     assert solved["G.PTS & G.REB"] == [0.95, 1.0]
 
 
-def test_app_boots_mobile_with_dock(monkeypatch, tmp_path):
-    """Forced-mobile boot: app renders, and a seeded slip mounts the dock bar.
-
-    Seeds ``current_offers`` because the default Tonight surface ``st.stop()``s
-    on an empty board, which halts the script before ``app.py`` reaches the
-    dock render — with no runtime parquets (CI) the toggle would never mount.
-    """
-    fixture = tmp_path / "current_offers.parquet"
-    pd.DataFrame(_OFFER_ROWS).to_parquet(fixture)
+@pytest.mark.slow
+def test_the_phone_dock_shows_on_a_page_that_stops_early(monkeypatch, tmp_path):
+    """The slip rides every surface. Tonight with offers draws to its end; without them, and
+    Receipts without a history, call ``st.stop()``, which ends the script that draws the dock.
+    A leg removed in the dock leaves the bar in the same press."""
+    offers = tmp_path / "current_offers.parquet"
+    pd.DataFrame(_OFFER_ROWS).to_parquet(offers)
     data_module = importlib.import_module("sportstradamus.dashboard.data")
-    monkeypatch.setattr(data_module, "CURRENT_OFFERS_PATH", fixture)
-    st.cache_data.clear()
-    at = AppTest.from_string(_WRAPPER, default_timeout=30)
-    at.session_state["_force_mobile"] = True
-    at.session_state["slip_legs"] = [
-        {
-            "player": "Jalen Brunson",
-            "team": "NYK",
-            "market": "PTS",
-            "stat": "PTS",
-            "bet": "Over",
-            "line": 25.5,
-            "league": "NBA",
-            "game": "NYK/BOS",
-            "date": "2026-07-16",
-            "platform": "Underdog",
-            "win_prob": 0.6,
-            "boost": 1.0,
-            "push_prob": 0.0,
-            "kelly": 0.05,
-            "fit_prob": 0.55,
-            "ev": 0.95,
-            "pick": False,
-        },
-        {
-            "player": "Jayson Tatum",
-            "team": "BOS",
-            "market": "PTS",
-            "stat": "PTS",
-            "bet": "Over",
-            "line": 27.5,
-            "league": "NBA",
-            "game": "NYK/BOS",
-            "date": "2026-07-16",
-            "platform": "Underdog",
-            "win_prob": 0.58,
-            "boost": 1.0,
-            "push_prob": 0.0,
-            "kelly": 0.04,
-            "fit_prob": 0.53,
-            "ev": 0.92,
-            "pick": False,
-        },
-    ]
-    at.run()
-    assert not at.exception
-    assert any(b.key == "slip_dock_toggle" for b in at.button)
+    monkeypatch.setattr(data_module, "HISTORY_PATH", tmp_path / "absent")
+    legs = [build_leg({**row, "Fit Prob": 0.52, "EV": 0.96}) for row in _OFFER_ROWS]
+    for page, snapshot in (
+        ("tonight", offers),
+        ("tonight", tmp_path / "absent"),
+        ("receipts", offers),
+    ):
+        monkeypatch.setattr(data_module, "CURRENT_OFFERS_PATH", snapshot)
+        st.cache_data.clear()
+        at = AppTest.from_file(str(_APP), default_timeout=30)
+        at.session_state["_force_mobile"] = True
+        at.session_state["slip_legs"] = list(legs)
+        at.session_state["slip_dock_open"] = True
+        at.switch_page(f"surfaces/{page}.py").run()
+        assert not at.exception, (page, snapshot)
+        assert _dock_bar(at).startswith("2 legs · "), (page, snapshot)
+        at.button(key="slip_dock_rm_0").click().run()
+        assert not at.exception, (page, snapshot)
+        assert _dock_bar(at) == "1 leg · add another to price", (page, snapshot)
 
 
 _COMPONENT = (

@@ -148,7 +148,11 @@ with st.sidebar:
 # global session state and would otherwise re-open on the next dialog-owning page).
 drop_detail_on_page_change(st.session_state, pg.url_path)
 
-pg.run()
-
 if _mobile:
+    page = st.container()
+    # Drawn before the page runs: a page may call st.stop(), which ends this script too.
     render_slip_dock()
+    with page:
+        pg.run()
+else:
+    pg.run()
