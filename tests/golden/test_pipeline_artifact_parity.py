@@ -25,6 +25,7 @@ from sportstradamus.training.model_strategy import (
     validate_strategy_artifacts,
 )
 from sportstradamus.training.scorecard import _brier_inputs, _pred_cdf_pmf
+from sportstradamus.training.splits import _step_build_splits
 
 SERVED_MEAN = np.array([2.4, 7.8])
 SERVED_R = np.array([3.2, 11.0])
@@ -255,7 +256,7 @@ def test_split_metadata_stays_aligned_when_prediction_sorts_test_rows(monkeypatc
         },
         index=index,
     )
-    splits = pipe._step_build_splits(matrix, _StatData(), "receiving yards")
+    splits = _step_build_splits(matrix, _StatData(), "receiving yards")
     unsorted_test_index = splits["X_test"].index.copy()
     assert not unsorted_test_index.is_monotonic_increasing
 
@@ -302,8 +303,8 @@ def test_validation_assignment_is_stable_when_held_out_rows_are_added():
             }
         )
 
-    original = pipe._step_build_splits(matrix(100), _StatData(), "receiving yards")
-    extended = pipe._step_build_splits(matrix(101), _StatData(), "receiving yards")
+    original = _step_build_splits(matrix(100), _StatData(), "receiving yards")
+    extended = _step_build_splits(matrix(101), _StatData(), "receiving yards")
 
     original_roles = {
         **dict.fromkeys(original["X_test"].index, "test"),

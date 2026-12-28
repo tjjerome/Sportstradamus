@@ -13,7 +13,7 @@ import pytest
 from sportstradamus.helpers import feature_filter, stat_meta
 from sportstradamus.stats import StatsNFL
 from sportstradamus.training.baselines import TARGET_NORMALIZATION_SLUGS, get_target_normalization
-from sportstradamus.training.pipeline import _SEEDING_REQUIRED_COLUMNS
+from sportstradamus.training.splits import _SEEDING_REQUIRED_COLUMNS
 
 
 def test_a_selected_list_holds_every_column_training_reads_by_name():

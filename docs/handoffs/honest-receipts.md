@@ -1181,7 +1181,7 @@ eras.
   `SeriesWins`, `SeriesLosses`, `CanClinch`, `FacingElimination`, `Blowout`). Their matrices
   start on 2026-03-30 and the temporal split's training 70 % ends on 08-23 and 08-10, so no
   training row is a playoff game (the first is 09-29) and
-  `pipeline._prune_uninformative_features` drops each column as constant. Matrices that
+  `splits._prune_uninformative_features` drops each column as constant. Matrices that
   start in 2025 keep them (`hits`: two values of `Playoff` in training). Serving builds the
   columns each model lists, so nothing fails; the two cells price a playoff game as a
   regular-season one until a retrain's training split holds a postseason.

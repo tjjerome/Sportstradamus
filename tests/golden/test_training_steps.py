@@ -32,10 +32,6 @@ from sportstradamus.training.distribution_selection import (
 from sportstradamus.training.hyperparams import _step_select_hyperparams
 from sportstradamus.training.labels import PUSH, over_label
 from sportstradamus.training.lss_fit import LGB_DETERMINISM
-from sportstradamus.training.pipeline import (
-    _SEEDING_REQUIRED_COLUMNS,
-    _prune_uninformative_features,
-)
 from sportstradamus.training.role_specs import (
     _POSITION_LABELS,
     RoleSpec,
@@ -43,6 +39,7 @@ from sportstradamus.training.role_specs import (
     position_label,
     role_spec_for,
 )
+from sportstradamus.training.splits import _SEEDING_REQUIRED_COLUMNS, _prune_uninformative_features
 
 
 def test_tie_is_half_an_over_and_a_missing_side_an_under():
