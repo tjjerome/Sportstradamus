@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sportstradamus import creds
+from sportstradamus.helpers.config import read_keys
 from sportstradamus.helpers.io import _atomic_tmp
 
 # Headers that should never be persisted in a catalog entry —
@@ -96,10 +97,8 @@ class ResolvedAuth:
 
 def load_keys() -> dict:
     """Read ``creds/keys.json`` into a dict; empty dict if the file is absent."""
-    path = pkg_resources.files(creds) / "keys.json"
     try:
-        with open(path) as f:
-            return json.load(f)
+        return read_keys()
     except FileNotFoundError:
         return {}
 

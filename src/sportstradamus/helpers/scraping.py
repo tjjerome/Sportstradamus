@@ -6,8 +6,6 @@ that a blocked header in one call poisons it for the next caller too — the
 weights machinery picks the next-freshest header on retry.
 """
 
-import importlib.resources as pkg_resources
-import json
 import random
 from http import HTTPStatus
 from io import StringIO
@@ -18,7 +16,7 @@ import pandas as pd
 import requests
 from tqdm.contrib.logging import logging_redirect_tqdm
 
-from sportstradamus import creds
+from sportstradamus.helpers.config import read_keys
 from sportstradamus.spiderLogger import logger
 
 REQUEST_TIMEOUT_S = 60  # bound network hangs; generous because proxy-routed fetches legitimately take tens of seconds
@@ -59,8 +57,7 @@ class Scrape:
 
     def __init__(self):
         """Load the ScrapeOps key. Headers are fetched on first use."""
-        with (pkg_resources.files(creds) / "keys.json").open() as f:
-            self._scrapeops_key = json.load(f)["scrapeops"]
+        self._scrapeops_key = read_keys()["scrapeops"]
         self._headers = None
         self._header = None
         self._weights = None

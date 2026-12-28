@@ -40,7 +40,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-from sportstradamus import data
+from sportstradamus import creds, data
 from sportstradamus.helpers.distributions import (
     _DP_PHI_CEILING,
     _DP_PHI_FLOOR,
@@ -52,6 +52,13 @@ from sportstradamus.helpers.distributions import (
 OWNER_ZONE = ZoneInfo("America/Chicago")
 
 _config_dir = pkg_resources.files(data) / "config"
+
+
+def read_keys() -> dict[str, str]:
+    """Every entry of the gitignored ``creds/keys.json``."""
+    with (pkg_resources.files(creds) / "keys.json").open() as infile:
+        return json.load(infile)
+
 
 with (_config_dir / "abbreviations.json").open() as infile:
     abbreviations = json.load(infile)

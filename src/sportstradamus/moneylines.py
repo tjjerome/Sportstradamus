@@ -35,7 +35,6 @@ nothing due and nothing spooled it touches neither the network, the lock nor the
 archive. Its cron schedule is in docs/OPERATIONS.md.
 """
 
-import importlib.resources as pkg_resources
 import json
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
@@ -50,7 +49,6 @@ import numpy as np
 import requests
 from tqdm import tqdm
 
-from sportstradamus import creds
 from sportstradamus.books.odds_game import (
     FULL_GAME_MARKETS,
     archive_game_quotes,
@@ -71,7 +69,7 @@ from sportstradamus.helpers import (
     stat_map,
 )
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
-from sportstradamus.helpers.config import OWNER_ZONE
+from sportstradamus.helpers.config import OWNER_ZONE, read_keys
 from sportstradamus.helpers.distributions import ev_ceiling
 from sportstradamus.helpers.io import (
     read_close_line_captures,
@@ -391,8 +389,7 @@ def confer(fixture_dir: Path | None, log_level: str):
     cli_log = get_logger("confer")
     cli_log.setLevel(log_level)
     cli_log.info("confer invoked", extra={"fixture_dir": str(fixture_dir)})
-    with (pkg_resources.files(creds) / "keys.json").open() as infile:
-        keys = json.load(infile)
+    keys = read_keys()
     stages = Stages("confer")
 
     admission = _Admission(None, None, False, 0, False)
@@ -1155,8 +1152,7 @@ def vigil(log_level: str):
     """
     cli_log = get_logger("vigil")
     cli_log.setLevel(log_level)
-    with (pkg_resources.files(creds) / "keys.json").open() as infile:
-        keys = json.load(infile)
+    keys = read_keys()
     # The usage ledger's stored kind for this pass, kept from before the job was renamed.
     odds_budget.set_run_context("close_lines")
     _close_lines_pass(keys, stat_map["Odds API"])

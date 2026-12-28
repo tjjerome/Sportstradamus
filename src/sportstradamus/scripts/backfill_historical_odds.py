@@ -51,6 +51,7 @@ import numpy as np
 from sportstradamus import data
 from sportstradamus.books.odds_game import event_game_markets
 from sportstradamus.helpers import Archive, odds_budget
+from sportstradamus.helpers.config import read_keys
 from sportstradamus.moneylines import (
     ODDS_API_SPORTS_URL,
     OddsAPIAuthError,
@@ -180,8 +181,7 @@ class _CaptureArchive:
 
 def _load_keys_and_props(league, markets=None, alt_mode=None):
     """Return ``(apikey, props_subset)`` for the requested markets and alt mode."""
-    with open(pkg_resources.files("sportstradamus.creds") / "keys.json") as f:
-        apikey = json.load(f)
+    apikey = read_keys()
     with open(pkg_resources.files(data) / "config" / "stat_map.json") as f:
         full = json.load(f)["Odds API"][league]
     if markets is None:
@@ -592,8 +592,7 @@ def backfill_early_windows(key_name: str, today: datetime.date) -> None:
     yesterday. Each date is written and logged done on its own; a date with a failed call
     stops the pull unlogged.
     """
-    with open(pkg_resources.files("sportstradamus.creds") / "keys.json") as f:
-        paying_key = json.load(f)[key_name]
+    paying_key = read_keys()[key_name]
     yesterday = (today - datetime.timedelta(days=1)).isoformat()
     candidates = []
     for league, sport_key in ODDS_API_SPORT_KEYS.items():

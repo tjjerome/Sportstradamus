@@ -75,16 +75,15 @@ from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
-from sportstradamus import creds, data
-from sportstradamus.helpers.config import OWNER_ZONE
+from sportstradamus import data
+from sportstradamus.helpers.config import OWNER_ZONE, read_keys
 from sportstradamus.helpers.io import ODDS_USAGE_LEDGER_PATH, _atomic_tmp, read_league_activity
 
 with (pkg_resources.files(data) / "config" / "odds_api_budget.json").open() as infile:
     BUDGET_CFG: dict = json.load(infile)
 
 # Ledger records label calls by key NAME so the secret value never hits disk.
-with (pkg_resources.files(creds) / "keys.json").open() as infile:
-    _KEY_NAMES = {v: k for k, v in json.load(infile).items() if k.startswith("odds_api")}
+_KEY_NAMES = {v: k for k, v in read_keys().items() if k.startswith("odds_api")}
 
 _SPORT_KEY_LEAGUE = {
     "basketball_nba": "NBA",
