@@ -817,7 +817,17 @@ def test_update_bankroll_keeps_policy_versions_apart(
             )
 
             df = ledger_bankroll.read_parquet_safe(ledger_bankroll.BANKROLL_PATH)
-            assert list(df.columns) == list(ledger_bankroll._BANKROLL_COLUMNS)
+            assert list(df.columns) == [
+                "date",
+                "policy_version",
+                "persona",
+                "replicate_id",
+                "starting_bankroll",
+                "daily_pnl",
+                "ending_bankroll",
+                "n_entries_settled",
+                "n_entries_pending",
+            ]
             assert df.loc[df["date"] == DATE.isoformat(), "policy_version"].tolist() == [
                 "policy_v1"
             ]

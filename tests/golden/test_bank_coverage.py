@@ -10,12 +10,14 @@ games are played at every hour.
 from __future__ import annotations
 
 import ast
+import importlib.resources as pkg_resources
+import json
 import re
 from pathlib import Path
 
 import pandas as pd
 
-from sportstradamus.helpers.market_display import _market_display
+from sportstradamus import data
 from sportstradamus.prediction.stories import attach_offer_why, compose
 from sportstradamus.prediction.stories.bank import (
     stat_words,
@@ -62,7 +64,8 @@ _BASEBALL_ONLY_CLAUSES = {"lineup", "lineup_usual"}
 
 # The longest name a board posts runs to three words.
 _LONG_NAME = "Jaren Jackson Jr."
-_MAX_HEADLINE_WORDS = compose._MAX_WORDS
+# The headline cap the owner set on 2026-12-26.
+_MAX_HEADLINE_WORDS = 16
 _MAX_WHY_WORDS = 25
 
 
@@ -114,7 +117,7 @@ def _shared_texts():
 def test_every_posted_market_has_its_leagues_words():
     """The table words exactly the markets a board can post, league by league, so a leg
     never falls to its display name and no entry outlives its market."""
-    posted = _market_display()
+    posted = json.loads((pkg_resources.files(data) / "config/market_display.json").read_text())
     assert set(stat_words()) == set(_SPORT)
     for league, table in stat_words().items():
         assert set(table["markets"]) == set(posted[league]), league
