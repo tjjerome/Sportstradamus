@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from click.testing import CliRunner
+from scipy.stats import kstest
 
 from sportstradamus.training import group_conditional_cdf as receiving
 from sportstradamus.training.gate_probability import (
@@ -20,15 +21,13 @@ from sportstradamus.training.gate_probability import (
     gate5_ece_debiased,
     gate5_ece_equal_mass,
 )
-from sportstradamus.training.gate_rows import _signed_decode_strategy, compute_gates, gate_row
+from sportstradamus.training.gate_rows import compute_gates, decode_strategy_for_frame, gate_row
 from sportstradamus.training.gate_shape import (
-    _ks_uniform,
     gate4_iqr_spread,
     randomized_pit_draws,
     randomized_pit_ks,
 )
 from sportstradamus.training.gate_thresholds import apply_thresholds, min_gate_slack
-from sportstradamus.training.group_conditional_cdf._pool import fixed_pool_blob
 from sportstradamus.training.model_strategy import (
     STRATEGY_SIGNATURE_CSV_COLUMN,
     STRATEGY_STATUS_CSV_COLUMN,
@@ -39,7 +38,6 @@ from sportstradamus.training.model_strategy import (
     strategy_controls,
 )
 from sportstradamus.training.predictive import (
-    _zinb_ppf,
     infer_dist_from_columns,
     iqr_pred_analytical,
     pred_cdf_pmf,
@@ -53,7 +51,6 @@ from sportstradamus.training.skewnorm_dispersion import (
 )
 from sportstradamus.training.structural_strategies import TWO_PART_STRATEGY
 from sportstradamus.training.supersede import (
-    _SUPERSEDE_S3_Z_MIN,
     _memmel_sharpe_z,
     _supersede_paired_brier_ci,
     _supersede_paired_sharpe,
@@ -61,6 +58,19 @@ from sportstradamus.training.supersede import (
     supersede_verdict,
 )
 from sportstradamus.training.testset import load_test_set
+
+# The one-sided 5 % normal critical value the S3 paired Sharpe test is read against.
+_S3_Z_MIN = 1.645
+# The two-part calibrator's fixed probability pool, as a fitted blob persists it.
+_FIXED_POOL = {
+    "kind": "fixed_linear_probability_pool",
+    "model_weight": 0.2,
+    "book_weight": 0.8,
+    "source": "policy_prior",
+    "estimated": False,
+    "authenticity": "Archived==True and Odds_synthetic is explicitly False",
+    "missing_book": "unpooled_model_fallback",
+}
 
 
 def _game_dates(n: int) -> np.ndarray:
@@ -71,6 +81,12 @@ def _game_dates(n: int) -> np.ndarray:
 # Gate 4 analytical IQR (Operation Ship 75 Step 0.2) — pooled per-row q25/q75
 # from the predicted distribution; replaces the broken point-IQR estimator on
 # probabilistic markets. Brief at /tmp/researcher_g4_audit.md (Outcome B).
+
+
+def _zinb_ppf(q, r, nb_p, gate):
+    """The ZINB quantile the scorecard reads off a dump's ``R`` / ``NB_P`` / ``Gate`` columns."""
+    frame = pd.DataFrame({"R": r, "NB_P": nb_p, "Gate": gate})
+    return pred_ppf(frame, "ZINB", q, strategy="ratio_meanyr")
 
 
 def test_zinb_ppf_zero_inflated_quantile_clips_to_zero():
@@ -438,7 +454,7 @@ def test_memmel_sharpe_z_near_identical_models_under_critical():
         b = base + rng_i.normal(0, 1e-4, 1000)
         c = base + rng_i.normal(0, 1e-4, 1000)
         _, _, z = _memmel_sharpe_z(b, c)
-        if z > _SUPERSEDE_S3_Z_MIN:
+        if z > _S3_Z_MIN:
             type1_rejects += 1
     # Under one-sided α=0.05, expected ~2 of 40. The audit's bare-comparison
     # rule rejects ~20 of 40 (50%). Tolerate up to 6 for sample-size noise.
@@ -929,7 +945,7 @@ def test_signed_count_identity_uses_no_target_normalization():
     spec = get_strategy("DPO")
     frame = _stamp_generic_identity(pd.DataFrame(index=[0]), spec.slug, strategy_controls(spec)[0])
 
-    assert _signed_decode_strategy(frame) == TARGET_NORM_NONE
+    assert decode_strategy_for_frame(frame) == TARGET_NORM_NONE
 
 
 def _sn_pit_ks(mean, sigma, skew, y, c, s):
@@ -1204,7 +1220,7 @@ def test_mixture_pit_uniform_pins_decode_and_cdf_composition():
     df = _mix_frame()
     pit, pmf = pred_cdf_pmf(df, "Mixture", df["Result"].to_numpy(), strategy=_MIX_STRATEGY)
     np.testing.assert_array_equal(pmf, np.zeros(len(df)))
-    assert _ks_uniform(pit) < 0.08
+    assert kstest(pit, "uniform").statistic < 0.08
 
 
 def test_mixture_degenerate_w1_reproduces_plain_normal_cdf():
@@ -1309,7 +1325,7 @@ def _calibration_blob() -> dict[str, object]:
             "rb_boundary_residual": 0.25,
             "boundary_residual_positions": [3],
         },
-        "probability_pool": fixed_pool_blob(),
+        "probability_pool": dict(_FIXED_POOL),
     }
 
 
