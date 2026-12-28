@@ -36,7 +36,6 @@ from sportstradamus.dashboard.surfaces.receipts_charts import (
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, platform_payout
 from sportstradamus.history_schema import HISTORY_COLS
 from sportstradamus.nightly import (
-    _LIVE_GAP_SEED,
     LIVE_GAP_COLUMNS,
     LIVE_METRICS_WINDOWS,
     _precompute_live_gap,
@@ -665,7 +664,8 @@ def _gaps(history, *, window_days=30):
         settled_offers(history),
         window_days=window_days,
         now=_NOW,
-        rng=np.random.default_rng(_LIVE_GAP_SEED),
+        # Any fixed seed serves: the pins read the interval only as a bracket of the gap.
+        rng=np.random.default_rng(0),
     )
 
 
