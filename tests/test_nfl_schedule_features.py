@@ -103,7 +103,7 @@ def test_fp_team_features_cache_by_season_week(monkeypatch):
     calls = 0
     expected = (pd.DataFrame({"x": [1.0]}), pd.DataFrame({"y": [2.0]}))
     monkeypatch.setattr(stats, "_lookup_season_week", lambda _date: (2024, 8))
-    monkeypatch.setattr(stats, "_lookback_windows", lambda *_args: [(2024, 1, 7)])
+    monkeypatch.setattr(nfl_module, "lookback_windows", lambda *_args: [(2024, 1, 7)])
     monkeypatch.setattr(nfl_module.nfl_fp_team_weekly, "available_snapshots", lambda _season: [1])
 
     def load_features(pattern_a_windows):

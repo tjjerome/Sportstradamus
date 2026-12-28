@@ -193,7 +193,7 @@ can be mirrored the same way `pace` was.
 ## Tier 3 — structural
 
 **Server-side season-to-date.** `regWeeks=1,2,3,…` returns the pooled aggregate
-directly, where `_lookback_windows` currently pools week parquets client-side.
+directly, where `lookback_windows` (`stats/nfl_comp_profile.py`) currently pools week parquets client-side.
 Fewer requests and one less class of blending bug, but it changes snapshot
 semantics — a redesign, not a config change. Probably not worth it.
 

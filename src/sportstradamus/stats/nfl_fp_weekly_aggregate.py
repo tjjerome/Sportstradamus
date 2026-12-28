@@ -715,7 +715,7 @@ _AGGREGATE_RECIPES: tuple[_Recipe, ...] = (
     ),
     # Phase 3+4 asof additions -- QB pressure & throw-away & route-share signal.
     # These are recipe-only additions that the Phase 3+4
-    # ``_compute_fp_asof_features`` helper on ``StatsNFL`` projects to the
+    # ``nfl_comp_profile.compute_fp_asof_features`` helper projects to the
     # ``Player {col}_asof`` namespace in the training matrix.
     _Recipe(
         "pass_adv_PrDB_pct",

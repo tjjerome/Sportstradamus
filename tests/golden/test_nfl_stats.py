@@ -19,7 +19,7 @@ Each test pins a production incident or a leakage rule:
   current season took NFL out of prophecize for four days on 2026-09-15.
 * FP ``line_matchups`` holds the target week's realized totals: same-game leakage that
   shipped in six NFL models as ``lm_*`` and was removed in 2026-09.
-* ``_lookback_windows`` keeps postseason rows out of a regular-season target's prior
+* ``lookback_windows`` keeps postseason rows out of a regular-season target's prior
   (2026-05-25 research diagnostic: PROE +8.4 pp on W19-22 vs W11-18).
 """
 
@@ -40,7 +40,7 @@ from sportstradamus.stats import (
     nfl_pbp_agg,
 )
 from sportstradamus.stats import nfl as nfl_module
-from sportstradamus.stats.nfl import NFL_REGULAR_SEASON_WEEKS
+from sportstradamus.stats.nfl_comp_profile import NFL_REGULAR_SEASON_WEEKS, lookback_windows
 
 TEAM = "SEA"
 RECEIVER = "Test Receiver"
@@ -636,9 +636,9 @@ def test_lookback_windows_is_postseason_clean_for_reg_targets():
         (2025, 22): [(2025, 1, 21)],
     }
     wrong = {
-        target: StatsNFL._lookback_windows(*target)
+        target: lookback_windows(*target)
         for target, expected in cases.items()
-        if StatsNFL._lookback_windows(*target) != expected
+        if lookback_windows(*target) != expected
     }
     assert wrong == {}
 
@@ -649,7 +649,7 @@ def test_lookback_windows_legacy_fallback_caps_at_regular_season() -> None:
     The path ``optimize_comp_weights`` still uses; weeks 19-22 here would shift the comp
     weights toward the playoff-team subset.
     """
-    windows = StatsNFL._lookback_windows(2025, None)
+    windows = lookback_windows(2025, None)
     assert len(windows) == 4  # prior 3 + current
     assert {season for season, _, _ in windows} == {2022, 2023, 2024, 2025}
     for _, start_week, end_week in windows:
