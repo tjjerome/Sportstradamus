@@ -832,3 +832,15 @@ def test_get_csv_retries_a_soft_block_on_the_fallback_header(monkeypatch):
     frame = Scrape().get_csv("https://moneypuck.com/moneypuck/playerData/games/x.csv")
     assert frame.to_dict("records") == [{"a": 1, "b": 2}]
     assert sent == [{"User-Agent": BROWSER_USER_AGENT}] * 2
+
+
+def test_a_body_that_will_not_parse_is_retried_then_read_as_no_data(monkeypatch):
+    sent = _serve_scrapeops_outage(
+        monkeypatch,
+        [_scrape_response(200, "<html>", "application/json")] * 3
+        + [_scrape_response(200, "", "text/csv")] * 3,
+    )
+    scrape = Scrape()
+    assert scrape.get("https://api.example.com/lines") == {}
+    assert scrape.get_csv("https://example.com/lines.csv").empty
+    assert len(sent) == 6

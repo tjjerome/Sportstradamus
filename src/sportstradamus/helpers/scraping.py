@@ -34,6 +34,10 @@ BROWSER_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:150.0) Gecko/20100101 Firefox/150.0"
 )
 
+# Seconds a retry waits, drawn anew each time: a host that just refused a request is not
+# asked again at once, nor on a beat it can count.
+_RETRY_BACKOFF_S = (1, 3)
+
 # Statuses that mean "stop asking" rather than "try again": a rotated header is a
 # different browser, not a different client, so retrying either is just knocking harder.
 _BLOCKED_STATUSES = (HTTPStatus.FORBIDDEN, HTTPStatus.TOO_MANY_REQUESTS)
@@ -145,7 +149,7 @@ class Scrape:
                 if i > 1:
                     self._new_headers()
                     headers.update(self.header)
-                    sleep(random.uniform(1, 3))
+                    sleep(random.uniform(*_RETRY_BACKOFF_S))
                 try:
                     response = requests.get(
                         url, headers=headers, params=params, timeout=REQUEST_TIMEOUT_S
@@ -153,7 +157,8 @@ class Scrape:
                     if response.status_code == HTTPStatus.OK:
                         return response.json()
                     logger.debug(f"Attempt {i}, Error {response.status_code}")
-                except Exception:
+                # A body that is not JSON raises requests' own JSONDecodeError, one of these.
+                except requests.RequestException:
                     logger.exception(f"Attempt {i},")
 
             logger.warning("Max Attempts Reached")
@@ -172,14 +177,14 @@ class Scrape:
             for i in range(1, max_attempts + 1):
                 if i > 1:
                     self._new_headers()
-                    sleep(random.uniform(1, 3))
+                    sleep(random.uniform(*_RETRY_BACKOFF_S))
                 try:
                     response = requests.get(url, headers=self.header, timeout=REQUEST_TIMEOUT_S)
                     content_type = response.headers.get("content-type", "")
                     if response.status_code == HTTPStatus.OK and "html" not in content_type.lower():
                         return pd.read_csv(StringIO(response.text))
                     logger.debug(f"Attempt {i}, CSV block status={response.status_code}")
-                except Exception:
+                except (requests.RequestException, pd.errors.ParserError, pd.errors.EmptyDataError):
                     logger.exception(f"Attempt {i},")
 
             logger.warning(f"Max Attempts Reached (csv): {url}")
@@ -204,7 +209,7 @@ class Scrape:
             for i in range(1, max_attempts + 1):
                 if i > 1:
                     self._new_headers()
-                    sleep(random.uniform(1, 3))
+                    sleep(random.uniform(*_RETRY_BACKOFF_S))
                 try:
                     response = requests.get(
                         url,
