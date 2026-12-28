@@ -37,15 +37,16 @@ import pytest
 
 from sportstradamus.helpers import io as helpers_io
 from sportstradamus.helpers.io import resolve_model_version
-from sportstradamus.training import artifacts, prior_models
+from sportstradamus.training import artifacts, model_pickle, prior_models
 from sportstradamus.training.group_conditional_cdf.pipeline_steps_shared import (
     STRUCTURAL_ROW_FIELDS,
 )
-from sportstradamus.training.model_pickle import _model_version, build_filedict
+from sportstradamus.training.model_pickle import build_filedict
 from sportstradamus.training.model_strategy import (
     MODEL_STRATEGY_MODEL_KEY,
     corner_fingerprint,
     get_strategy,
+    strategy_controls,
 )
 from sportstradamus.training.structural_strategies import (
     TWO_PART_STRATEGY,
@@ -134,10 +135,21 @@ def _minimal_filedict_kwargs() -> dict:
     }
 
 
-def test_model_version_wellformed_and_deterministic():
-    ts = "2026-07-08T12:34:56+00:00"
-    params = {"n_estimators": 100, "learning_rate": 0.05}
-    v = _model_version(ts, params, "SkewNormal", 0.9, 0.5, "ratio_meanyr")
+def _version_trained_at(monkeypatch, when: datetime, **overrides) -> str:
+    """The version ``build_filedict`` stamps on a model trained at ``when``."""
+
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return when.astimezone(tz)
+
+    monkeypatch.setattr(model_pickle, "datetime", _Clock)
+    return build_filedict(**{**_minimal_filedict_kwargs(), **overrides})["model_version"]
+
+
+def test_model_version_wellformed_and_deterministic(monkeypatch):
+    noon = datetime(2026, 7, 8, 12, 34, 56, tzinfo=UTC)
+    v = _version_trained_at(monkeypatch, noon)
 
     date_slug, norm_slug, sha8 = v.split(".")
     assert date_slug == "20260708"
@@ -147,17 +159,22 @@ def test_model_version_wellformed_and_deterministic():
     # sha8 is order-independent in the params dict and independent of the
     # clock time within the same UTC day.
     reordered = {"learning_rate": 0.05, "n_estimators": 100}
-    v2 = _model_version(
-        "2026-07-08T23:59:59+00:00", reordered, "SkewNormal", 0.9, 0.5, "ratio_meanyr"
+    v2 = _version_trained_at(
+        monkeypatch, datetime(2026, 7, 8, 23, 59, 59, tzinfo=UTC), opt_params=reordered
     )
     assert v2 == v
 
     # An unset normalization slugs to "none".
-    v_none = _model_version(ts, params, "ZINB", 0.5, 1.0, "")
+    v_none = _version_trained_at(monkeypatch, noon, target_normalization="")
     assert v_none.split(".")[1] == "none"
 
     # A different identity axis (distribution) moves the hash.
-    v_zinb = _model_version(ts, params, "ZINB", 0.9, 0.5, "ratio_meanyr")
+    v_zinb = _version_trained_at(
+        monkeypatch,
+        noon,
+        dist="ZINB",
+        selected_controls=strategy_controls(get_strategy("ZINB"))[0],
+    )
     assert v_zinb.split(".")[2] != sha8
 
 
