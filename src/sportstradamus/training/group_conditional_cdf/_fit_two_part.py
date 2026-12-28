@@ -19,15 +19,13 @@ from sportstradamus.training.group_conditional_cdf._boundary import (
     mapped_boundary,
     positive_conditional_pit,
 )
-from sportstradamus.training.group_conditional_cdf._config import (
-    StrategyConfig,
-    discover_codes,
-    positive_groups,
-)
+from sportstradamus.training.group_conditional_cdf._config import discover_codes, positive_groups
 from sportstradamus.training.group_conditional_cdf._contracts import (
     CDF_BRANCH_TOLERANCE,
     PLAYER_CV_FOLDS,
     ROLE_VALUES,
+    TWO_PART_SCHEMA_VERSION,
+    TWO_PART_STRATEGY_NAME,
     TwoPartCalibrationBlob,
     TwoPartCalibrationFit,
 )
@@ -42,7 +40,7 @@ from sportstradamus.training.group_conditional_cdf._validation import (
 
 
 def fit_two_part(
-    config: StrategyConfig, *args, residual_positions=(), grouping="role_by_position"
+    *args, residual_positions=(), grouping="role_by_position"
 ) -> TwoPartCalibrationFit:
     """Fit the two-part strategy by nested five-fold Player CV."""
     position_codes = discover_codes(args[11])
@@ -158,8 +156,8 @@ def fit_two_part(
         rows, uniforms, *final_selection.lambdas, groups, residual_positions, grouping
     )
     blob: TwoPartCalibrationBlob = {
-        "kind": config.candidate_name,
-        "schema_version": config.schema_version,
+        "kind": TWO_PART_STRATEGY_NAME,
+        "schema_version": TWO_PART_SCHEMA_VERSION,
         "line_probability_only": True,
         "temperature_fit_scope": "pre_map_raw_endpoint_settlement",
         "temperature": final_temperature,

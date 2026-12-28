@@ -22,8 +22,9 @@ from sportstradamus.training.group_conditional_cdf._affine import (
     mapped_over,
     subset_predictive,
 )
-from sportstradamus.training.group_conditional_cdf._config import StrategyConfig
 from sportstradamus.training.group_conditional_cdf._contracts import (
+    AFFINE_SCHEMA_VERSION,
+    AFFINE_STRATEGY_NAME,
     MARGINAL_MEAN_FLOOR,
     PLAYER_CV_FOLDS,
     TEMPERATURE_BOUNDS,
@@ -45,7 +46,6 @@ from sportstradamus.training.labels import over_label
 
 
 def fit_affine(
-    config: StrategyConfig,
     predictive,
     result,
     line,
@@ -185,8 +185,8 @@ def fit_affine(
         over_result[final_pool_rows],
     )
     blob: AffineCalibrationBlob = {
-        "kind": config.candidate_name,
-        "schema_version": config.schema_version,
+        "kind": AFFINE_STRATEGY_NAME,
+        "schema_version": AFFINE_SCHEMA_VERSION,
         "line_probability_only": True,
         "affine": {
             "kind": "affine_marginal_mean",

@@ -1282,8 +1282,8 @@ applicability, so the board sweep can now search the method on all 43 continuous
 ships without the six gates. Serving (`model_prob`) resolves each cell's role spec with
 `role_spec_for(league, market)` and fails loud only on a cell with no registered spec or a
 non-SkewNormal one, so a non-NFL ship needs no serve-side change. The two structural heads share
-one config-driven engine in `training/group_conditional_cdf/` (`TWO_PART_CONFIG` /
-`AFFINE_CONFIG` → `fit_group_conditional_cdf`); the pickle carries the fit under
+one engine in `training/group_conditional_cdf/` (`fit_two_part_groupcdf` /
+`fit_affine_groupcdf`); the pickle carries the fit under
 `structural_calibration`.
 
 **Small-sample / hierarchical layer (the NFL wall), cheapest-first.** Partial pooling dominates at

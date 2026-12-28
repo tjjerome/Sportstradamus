@@ -1,5 +1,4 @@
 import json
-from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -432,10 +431,3 @@ def test_schema2_uses_train_scaled_intercept_bounds_without_changing_legacy_boun
     legacy["affine"]["intercept"] = 30.0
     with pytest.raises(ValueError, match="affine intercept"):
         rushing.serialize_affine_calibration(legacy)
-
-
-def test_unsupported_strategy_config_fails_before_fit_dispatch():
-    unsupported = replace(rushing.AFFINE_CONFIG, boundary=True)
-
-    with pytest.raises(ValueError, match="unsupported group-conditional CDF strategy config"):
-        rushing.fit_group_conditional_cdf(unsupported)

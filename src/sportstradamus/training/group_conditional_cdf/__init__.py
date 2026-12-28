@@ -1,14 +1,10 @@
 """Unified group-conditional CDF calibration family.
 
-One staged, config-driven engine backs both structural calibrators. A
-:class:`StrategyConfig` selects the stages: affine mean correction (affine), the
-per-role logit boundary with RB residual (two-part), the always-on per-group
-endpoint-preserving isotonic map, and the always-on line-only temperature plus
-book/model pool. Group codes are discovered from data and persisted as the map
-keys. The old ``two_part_groupcdf`` and ``affine_groupcdf``
-public names are re-exported here as thin config-constructing wrappers so callers
-can re-point at this package without behavior change; the two blob slugs and
-schema versions stay byte-identical.
+One staged engine backs both structural calibrators. Each runs its own stages:
+affine mean correction (affine), the per-role logit boundary with RB residual
+(two-part), then for both a per-group endpoint-preserving isotonic map and a
+line-only temperature plus book/model pool. Group codes are discovered from data
+and persisted as the map keys.
 """
 
 # Public typed adapters intentionally mirror the internal fit contracts.
@@ -30,11 +26,6 @@ from sportstradamus.training.group_conditional_cdf._apply import (
     serialize_two_part_calibration,
     two_part_cdf_endpoints,
     two_part_randomized_pit,
-)
-from sportstradamus.training.group_conditional_cdf._config import (
-    AFFINE_CONFIG,
-    TWO_PART_CONFIG,
-    StrategyConfig,
 )
 from sportstradamus.training.group_conditional_cdf._contracts import (
     AFFINE_POSITION_CODES,
@@ -58,7 +49,8 @@ from sportstradamus.training.group_conditional_cdf._contracts import (
     TwoPartCalibrationFit,
     TwoPartLineOutput,
 )
-from sportstradamus.training.group_conditional_cdf._fit import fit_group_conditional_cdf
+from sportstradamus.training.group_conditional_cdf._fit_affine import fit_affine
+from sportstradamus.training.group_conditional_cdf._fit_two_part import fit_two_part
 from sportstradamus.training.group_conditional_cdf._maps import ks_supremum
 
 
@@ -90,8 +82,7 @@ def fit_two_part_groupcdf(
     ``residual_positions`` names the roster codes sharing the boundary residual
     (empty ⇒ none); the fit persists it in the blob so serving iterates the same set.
     """
-    return fit_group_conditional_cdf(
-        TWO_PART_CONFIG,
+    return fit_two_part(
         result_cdf_upper,
         result_cdf_lower,
         zero_cdf,
@@ -127,21 +118,12 @@ def fit_affine_groupcdf(
     Player-grouped CV selects QB and RB map shrinkage. The affine fit, map,
     temperature, and pool weight never inspect the outer held-out players.
     """
-    fit_args = (
-        predictive,
-        result,
-        line,
-        book_over,
-        authentic,
-        position,
-        player,
-        expected_codes,
+    return fit_affine(
+        predictive, result, line, book_over, authentic, position, player, expected_codes
     )
-    return fit_group_conditional_cdf(AFFINE_CONFIG, *fit_args)
 
 
 __all__ = (
-    "AFFINE_CONFIG",
     "AFFINE_POSITION_CODES",
     "AFFINE_SCHEMA_VERSION",
     "AFFINE_STRATEGY_NAME",
@@ -149,7 +131,6 @@ __all__ = (
     "MARGINAL_MEAN_FLOOR",
     "PLAYER_CV_FOLDS",
     "ROLE_VALUES",
-    "TWO_PART_CONFIG",
     "TWO_PART_POSITION_CODES",
     "TWO_PART_SCHEMA_VERSION",
     "TWO_PART_STRATEGY_NAME",
@@ -160,7 +141,6 @@ __all__ = (
     "AffinePredictive",
     "EndpointMapBlob",
     "GroupCdfBlob",
-    "StrategyConfig",
     "TwoPartCalibrationBlob",
     "TwoPartCalibrationFit",
     "TwoPartLineOutput",
@@ -172,7 +152,6 @@ __all__ = (
     "deserialize_affine_calibration",
     "deserialize_two_part_calibration",
     "fit_affine_groupcdf",
-    "fit_group_conditional_cdf",
     "fit_two_part_groupcdf",
     "ks_supremum",
     "serialize_affine_calibration",
