@@ -10,7 +10,7 @@ Columns owned by ``meditate`` cover the validation-set metrics produced by
 ``training.fit_diagnostics._compute_metrics`` (model + book baseline + brier skill
 score), the per-cell diagnostics (model_weight, EV vs line, shape
 calibration), and the trained hyperparameters. Columns owned by
-``training.gate_rows.compute_gates`` (``ece_*``, ``g1_*`` … ``g5_*``,
+``training.gate_rows.compute_gates`` (``ece_*``, ``g1_*`` … ``g6_*``,
 ``ship``) populate as a side effect of ``compute_gates`` running over
 the test-set CSV for the same cell, and the report-only ``book_*`` level
 columns are read off that CSV too; before then they hold NaN / pd.NA.
@@ -74,7 +74,7 @@ _GATE_PASS_COLS = (
 )
 
 # ``training.gate_rows.compute_gates`` reads per-cell test-set CSVs from this
-# directory. ``meditate`` dumps them inside :class:`training.pipeline.train_market`
+# directory. ``meditate`` dumps them (``training.artifacts._step_persist_artifacts``)
 # at the end of every cell-training run.
 _TEST_SETS_DIR = pkg_resources.files(data) / "test_sets"
 

@@ -50,7 +50,7 @@ _TWO_PART_CONTRACT_COLUMNS: frozenset[str] = frozenset(
 N_DECILES = 10
 
 # Decile key. MeanYr is the player's season-to-date mean and is the only
-# per-player signal present in the dumped test-set CSV (player id is dropped).
+# per-player signal every dumped test-set CSV carries.
 DECILE_COL = "MeanYr"
 ACTUAL_COL = "Result"
 
@@ -100,7 +100,7 @@ def load_test_set(path: Path, pred_col: str) -> pd.DataFrame:
     if missing:
         raise ValueError(f"{path.name} missing required columns: {sorted(missing)}")
     # Opportunistically keep brier-skill inputs when present; older CSVs without
-    # them stay loadable and just skip the third gate downstream.
+    # them stay loadable and just skip Gates 1 and 5 downstream.
     # Keep both mean columns regardless of pred_col: g2/g3 ship-score the fused
     # ``Blended_EV`` while reporting the raw-``EV`` compression view, and the Gamma PIT
     # reads ``EV`` as a distribution parameter.
@@ -120,8 +120,8 @@ def load_test_set(path: Path, pred_col: str) -> pd.DataFrame:
         "Book_EV",
     } & set(df.columns)
     # Per-row distribution params (Operation Ship 75 Step 0.2 G4 audit).
-    # ``training/pipeline.py::_step_persist_artifacts`` dumps these at lines
-    # 1191-1212; older CSVs predating that dump simply leave them out and the
+    # ``training.artifacts._step_persist_artifacts`` dumps these; older CSVs
+    # predating that dump simply leave them out and the
     # gate falls back to the point-IQR estimator via `_infer_dist_from_columns`
     # returning None.
     decode_denom_cols: set[str] = set()

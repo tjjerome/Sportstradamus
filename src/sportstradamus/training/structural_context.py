@@ -1,4 +1,4 @@
-"""Train-only routing and support contexts for structural structural strategies."""
+"""Train-only routing and support contexts for structural strategies."""
 
 from __future__ import annotations
 

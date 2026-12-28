@@ -109,7 +109,7 @@ _POSTHOC = (
 # which the holdout does not share. prob_recal_book_citl anchors that level to the book's mean
 # over-probability instead of to outcomes, which is why it is in the pool.
 
-# pipeline gates the whole-CDF stage on ``posthoc_slug in CDF_STAGE and dist == "SkewNormal"``; on
+# dispersion.py gates the whole-CDF stage on ``posthoc_slug in CDF_STAGE and dist == "SkewNormal"``; on
 # any other family it falls through to the scalar path, so the corner would train identically to
 # ``none`` while carrying a different fingerprint.
 _POSTHOC_SKEWNORMAL = (*_POSTHOC, "cdf_recal_isotonic")

@@ -66,9 +66,9 @@ def _print_cell_summary(board: pd.DataFrame, *, verbosity: int = NORMAL) -> None
     """One cell's verdict + the exact stat_meta.json edit to ship it, over a narrow per-corner table.
 
     The board CSV keeps every column and every corner; the screen shows the verdict, what to change in
-    stat_meta.json (for a shipping cell), and the leading corners by discounted slack. The old raw
-    ``controls_json`` column is gone — it restated axis columns the board already carries and by
-    itself ran the table past 250 characters.
+    stat_meta.json (for a shipping cell), and the leading corners by discounted slack. The raw
+    ``controls_json`` column stays off the screen: it restates axis columns the board already
+    carries and by itself runs the table past 250 characters.
     """
     best = board.iloc[0]
     ships = bool(best["ships"])

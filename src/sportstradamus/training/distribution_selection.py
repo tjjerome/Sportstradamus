@@ -248,7 +248,8 @@ def _step_select_distribution(
     Returns:
         Dict with: ``dist``, ``dist_obj`` (None on hurdle path until built),
         ``cv``, ``shape_ceiling``, ``marginal_shape``, ``normalize``,
-        ``offset_mode``, ``denom_col``, ``strategy`` (None for count families), ``hist_gate``,
+        ``offset_mode``, ``denom_col``, ``target_normalization`` (the strategy object; None
+        for count families), ``hist_gate``,
         ``player_stats``, ``global_mean``, ``sn_param``.
     """
     # style: allow-complexity -- selects the distribution family and its training controls across families

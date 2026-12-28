@@ -747,8 +747,8 @@ def meditate(
     # (per-league load/update, book-weight fit, then the per-league/per-market
     # train loop with ship-config resolution). The residual CC is sequential
     # stages plus per-league/-cell guards, not nested logic.
-    # style: allow-length — grandfathered CLI orchestrator; the --posthoc knob adds one
-    # param line. Extracting _step_ helpers is a separate refactor, out of this change's scope.
+    # style: allow-length — the CLI orchestrator: one parameter line per option, then the
+    # per-cell knob resolution that forwards them.
     _validate_mode_flags(
         deterministic=deterministic,
         holdout_blind=holdout_blind,

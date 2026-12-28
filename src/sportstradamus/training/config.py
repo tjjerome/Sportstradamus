@@ -2,7 +2,8 @@
 
 Two physical files back the per-cell config:
 
-* ``stat_meta.json`` (committed): per-cell ``{dist, shipped, strategy}``.
+* ``stat_meta.json`` (committed): per-cell ``{dist, shipped, target_normalization, posthoc}``
+  plus optional knobs.
   Hand-curated; ``dist`` is an input meditate reads, never writes back.
 * ``stat_calibration.json`` (gitignored): per-cell ``{cv, std, zi}``.
   Runtime-recomputed every meditate run.

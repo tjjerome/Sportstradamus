@@ -21,7 +21,7 @@ from sportstradamus.training.labels import over_label
 from sportstradamus.training.testset import ACTUAL_COL
 
 # Gate 5 ECE bins. EQUAL-MASS (qcut) — distinct from the equal-WIDTH bins in
-# training/pipeline.py:_expected_calibration_error; betting cares about calibration
+# training/fit_diagnostics.py:_expected_calibration_error; betting cares about calibration
 # where the predicted-probability mass actually sits, so equal-mass is the right cut.
 _ECE_BINS: int = 10
 
@@ -204,7 +204,7 @@ def _gate5_ece_equal_mass(p_model: np.ndarray, y: np.ndarray, n_bins: int = _ECE
 
     Bins ``p_model`` into ``n_bins`` equal-mass bins (``pd.qcut``) and returns the
     mass-weighted ``sum_b (n_b / N) * |mean(p_model in b) - mean(y in b)|``. Equal
-    MASS (not equal width as in training/pipeline.py) so the bins track where the
+    MASS (not equal width as in training/fit_diagnostics.py) so the bins track where the
     predicted-probability mass actually sits. Returns ``nan`` for an empty input.
     """
     total = len(p_model)

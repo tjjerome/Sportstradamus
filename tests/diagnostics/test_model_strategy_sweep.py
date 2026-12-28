@@ -713,7 +713,7 @@ def test_sn_param_axis_swept_persisted_and_dump_inert():
 
 
 def test_dump_subdir_matches_meditate_keying():
-    """The dump subdir mirrors pipeline.py: SN uses the normalization; a ZINB corner uses the
+    """The dump subdir mirrors ``artifacts._deterministic_dump_subdir``: SN uses the normalization; a ZINB corner uses the
     canonical ``none`` count namespace, with a ``_hurdle`` suffix in hurdle mode.
     """
     assert (

@@ -69,7 +69,7 @@ def _segment_masks(df: pd.DataFrame, n_deciles: int = N_DECILES) -> tuple[np.nda
     ``star`` = the top-mean decile (value-quantile threshold, ties included); ``bench``
     = the bottom-mean quartile (:data:`BOTTOM_QUARTILE_FRAC`, rank-based equal-frequency
     so it is never empty on tiny frames). Shared by ``scorecard.scorecard`` and the segment
-    gates (:func:`_gate23_segment_se`) so both slice players identically.
+    gates (:func:`_gate23_segment_match`) so both slice players identically.
     """
     star_mask = (df[DECILE_COL] >= df[DECILE_COL].quantile(1 - 1 / n_deciles)).to_numpy()
     rank = df[DECILE_COL].rank(method="first").to_numpy()

@@ -338,7 +338,7 @@ def compute_gates(
 
     Returns:
         Dict carrying every gate measurement, oracle bound, per-gate
-        ``g{1..5}_pass`` flag, and the overall ``ship`` verdict. Excludes
+        ``g{1..6}_pass`` flag, and the overall ``ship`` verdict. Excludes
         ``league``, ``market``, ``strategy``; renames ``n_rows`` →
         ``n_validation``.
     """

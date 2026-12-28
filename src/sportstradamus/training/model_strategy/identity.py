@@ -1,6 +1,6 @@
 """Canonical strategy artifact identity: build, validate, and resolve.
 
-One module owns the whole identity contract that used to be split across four files:
+One module owns the whole identity contract:
 
 * the immutable :class:`ArtifactIdentity` schema and its spec-/corner-/input-/cell-bound
   construction (:func:`build_artifact_identity`);

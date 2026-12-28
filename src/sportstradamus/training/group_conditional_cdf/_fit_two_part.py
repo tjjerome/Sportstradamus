@@ -1,6 +1,6 @@
 """Nested-CV fit body for the two-part strategy.
 
-Moved verbatim from the two-part calibrator: a five-fold Player-grouped outer CV
+A five-fold Player-grouped outer CV
 that fits the boundary-plus-positive maps, settles the line endpoints, and scores
 the honest out-of-fold PIT and quoted-line arrays. Group codes are discovered from
 the position column and persisted as the positive-map keys.

@@ -63,12 +63,11 @@ from sportstradamus.helpers.distributions import (
 # settle.
 EB_SHRINKAGE_K: float = 10.0
 
-# Floor applied to ``MeanYr`` (or ``MeanYr_nonzero``) before division. Mirrors
-# the legacy clip at pipeline.py:466; centralized here so train and predict
-# never disagree.
+# Floor applied to ``MeanYr`` (or ``MeanYr_nonzero``) before division; one home
+# so train and predict never disagree.
 _MEANYR_FLOOR: float = 0.5
 
-# Floor applied to the ratio target post-divide, mirroring pipeline.py:468.
+# Floor applied to the ratio target post-divide.
 _RATIO_TARGET_FLOOR: float = 0.01
 
 # Lowest mean a count family takes from the plain anchor: a squared-error booster can
@@ -564,7 +563,7 @@ def serve_offset_mode(dist: str, target_normalization: str) -> bool:
     """Whether serve seeds the SkewNormal with the centered-residual offset.
 
     Mirrors training's ``offset_mode = strategy.start_mode_flag == "offset"``
-    (``pipeline.train_market``) so a model trained against any offset strategy seeds
+    (``distribution_selection._step_select_distribution``) so a model trained against any offset strategy seeds
     the same way at predict time. Derived from the registry — not a hardcoded
     ``offset_meta["method"]`` string — so a new offset strategy needs no serve-side
     edit. Only the SkewNormal seed consumes ``offset_mode``; the ``dist`` guard

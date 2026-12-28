@@ -154,8 +154,8 @@ def affine_fit_inputs(
 
 
 def validated_affine_blob(blob: Mapping[str, object]) -> AffineCalibrationBlob:
-    # style: allow-complexity — moved verbatim from the affine strategy; the flat
-    # guard chain is the byte-for-byte schema contract and must not split.
+    # style: allow-complexity — the flat guard chain is the byte-for-byte schema
+    # contract and must not split.
     from sportstradamus.training.group_conditional_cdf.probability_pool import (
         apply_probability_pool,
     )

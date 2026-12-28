@@ -316,7 +316,7 @@ def _step_apply_two_part_groupcdf_candidate(
     # style: allow-complexity -- linear fit -> gate -> price pipeline for the two-part candidate
     if context.get("status") != "active":
         raise ValueError(
-            "two-part role/position two-part candidate requires active routing: "
+            "two-part role/position candidate requires active routing: "
             f"{context.get('kill_reason')}"
         )
     index_val = splits["X_validation"].index

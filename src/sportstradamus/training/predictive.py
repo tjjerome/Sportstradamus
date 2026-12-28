@@ -113,9 +113,9 @@ def _infer_dist_from_columns(df: pd.DataFrame) -> str | None:
     """Identify the distribution family from per-row parameter columns.
 
     Returns one of :data:`COMPONENT_SUM_DIST`, ``"Mixture"``, ``"SkewNormal"``,
-    ``"NegBin"`, ``"ZINB"``, ``"DPO"``, ``"Gamma"``, ``"ZAGamma"`` based on which
-    params ``training/pipeline.py`` ``_step_persist_artifacts`` dumped into the
-    test-set CSV (~lines 1191-1212). ``None`` for legacy / synthetic frames
+    ``"NegBin"``, ``"ZINB"``, ``"DPO"``, ``"Gamma"``, ``"ZAGamma"`` based on which
+    params ``training.artifacts._step_persist_artifacts`` dumped into the
+    test-set CSV. ``None`` for legacy / synthetic frames
     missing every distribution param — those keep the back-compat point-IQR
     semantics.
 

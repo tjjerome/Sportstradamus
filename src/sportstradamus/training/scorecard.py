@@ -61,7 +61,7 @@ from sportstradamus.training.testset import ACTUAL_COL, DECILE_COL, N_DECILES, l
 BREADTH_TARGET_FRAC: float = 0.75
 
 # Research artifacts live outside the package data dir — the run log is an append-only
-# experiment journal, not shipped data. Climb scripts -> sportstradamus -> src -> repo
+# experiment journal, not shipped data. Climb training -> sportstradamus -> src -> repo
 # root and write the log to <repo_root>/research/compression_eval/.
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 RUN_LOG_PATH = _REPO_ROOT / "research" / "compression_eval" / "compression_eval_log.csv"
@@ -160,7 +160,7 @@ def scorecard(
 ) -> Scorecard:
     """Compute the headline compression metrics for one test set.
 
-    The ``*_meanyr_corr`` fields mirror ``training/report.py``'s
+    The ``*_meanyr_corr`` fields mirror ``training/fit_diagnostics.py``'s
     ``ev_meanyr_corr`` / ``result_meanyr_corr`` definition
     (``corr(MeanYr, value - MeanYr)``) so the harness and the training report
     speak the same language.

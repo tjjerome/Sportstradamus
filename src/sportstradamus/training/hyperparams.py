@@ -147,8 +147,7 @@ def run_hyper_opt(
     every completed trial's param dict tagged with its raw ``cv_loss``
     and ``pit_ks``, sorted by ``cv_loss``, for :func:`_pick_calibrated_candidate`'s final pick.
     """
-    # Deferred: lightgbm and optuna are heavy; keeping them out of the top-level
-    # import keeps dashboard startup fast (training/ is not imported by the dashboard).
+    # Deferred: lightgbm and optuna are heavy, and only a search needs them.
     import lightgbm as lgb
     import optuna
     from optuna.samplers import TPESampler
@@ -263,15 +262,15 @@ def run_hyper_opt(
     return opt_param.params
 
 
-# P0.5 deterministic-mode hyperparameters. Replaces the Optuna search when
-# --deterministic is set. Deliberately small/fast: the goal is bit-identical
-# re-runs for the eval harness, NOT model quality. opt_rounds is read as
-# num_boost_round by model.train(...).
 # The dev box's physical cores. Torch, which computes LightGBMLSS's gradients, gets the same
 # cap: at its default of every logical core it fights LightGBM's threads, and a CV trial ran
 # 13 % slower (2026-12-25 bench, identical losses).
 LGB_THREADS = 8
 
+# P0.5 deterministic-mode hyperparameters. Replaces the Optuna search when
+# --deterministic is set. Deliberately small/fast: the goal is bit-identical
+# re-runs for the eval harness, NOT model quality. opt_rounds is read as
+# num_boost_round by model.train(...).
 DETERMINISTIC_FIXED_PARAMS = {
     "opt_rounds": 30,
     "num_leaves": 31,

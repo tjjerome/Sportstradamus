@@ -1,6 +1,6 @@
 """Nested-CV fit body for the affine strategy.
 
-Moved verbatim from the affine calibrator: a five-fold Player-grouped outer CV
+A five-fold Player-grouped outer CV
 that fits the affine mean correction and per-position maps, then the line-only
 temperature and Brier-optimal book pool, scoring the honest out-of-fold arrays.
 Group codes are discovered from the position column and persisted as the
