@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 from importlib.resources import files
+from types import SimpleNamespace
 
 import lightgbm as lgb
 import numpy as np
@@ -21,25 +22,19 @@ import pytest
 
 from sportstradamus.hurdle import HurdleZINB
 from sportstradamus.stats import StatsNBA, StatsNFL, StatsNHL, StatsWNBA
-from sportstradamus.training import plain_baseline
+from sportstradamus.training import distribution_selection, plain_baseline
 from sportstradamus.training.artifacts import deterministic_dump_suffix
-from sportstradamus.training.distribution_selection import (
-    LOSS_AUTO,
-    _data_driven_dist,
-    _resolve_dist,
-    resolve_loss_fn,
-)
+from sportstradamus.training.distribution_selection import LOSS_AUTO, resolve_loss_fn
 from sportstradamus.training.hyperparams import step_select_hyperparams
 from sportstradamus.training.labels import PUSH, over_label
 from sportstradamus.training.lss_fit import LGB_DETERMINISM
 from sportstradamus.training.role_specs import (
-    _POSITION_LABELS,
     RoleSpec,
     league_position_codes,
     position_label,
     role_spec_for,
 )
-from sportstradamus.training.splits import _SEEDING_REQUIRED_COLUMNS, _prune_uninformative_features
+from sportstradamus.training.splits import _SEEDING_REQUIRED_COLUMNS, step_build_splits
 
 
 def test_tie_is_half_an_over_and_a_missing_side_an_under():
@@ -64,9 +59,9 @@ def test_position_labels_mirror_stats_roster():
         ("NHL", StatsNHL),
     ]:
         positions = stats_cls().positions
-        assert _POSITION_LABELS[league] == tuple(positions), league
-        assert league_position_codes(league) == tuple(range(1, len(positions) + 1))
-        assert position_label(league, 1) == positions[0]
+        codes = league_position_codes(league)
+        assert codes == tuple(range(1, len(positions) + 1))
+        assert [position_label(league, code) for code in codes] == list(positions), league
 
 
 def test_every_continuous_cell_outside_mlb_has_a_well_formed_role_spec():
@@ -93,23 +88,69 @@ def test_loss_auto_sentinel_yields_the_per_family_default_and_explicit_wins():
     assert resolve_loss_fn("nll", "crps") == "crps"
 
 
-def test_data_driven_dist_is_the_fallback_for_an_unset_cell():
-    assert _data_driven_dist(5.0, 0.0) == "SkewNormal"  # mean >= 2 → continuous
-    assert _data_driven_dist(0.7, 0.57) == "ZINB"  # mean < 2, zeros clear the ZINB gate
-    assert _data_driven_dist(0.1, 0.01) == "NegBin"  # mean < 2, too few zeros for ZINB
-    assert _resolve_dist(None, "ZINB", "NHL", "blocked") == "ZINB"
-    assert _resolve_dist("auto", "SkewNormal", "NBA", "PTS") == "SkewNormal"
+_SELECT_LEAGUE, _SELECT_MARKET = "NFL", "passing tds"
+# Training labels by the family their mean and zero rate imply.
+_CONTINUOUS_LABELS = np.tile([4.0, 5.0, 6.0, 5.0], 25)  # mean >= 2
+_ZERO_HEAVY_LABELS = np.tile([0.0, 0.0, 1.0, 2.0], 25)  # mean < 2, zeros clear the ZINB gate
+_FEW_ZERO_LABELS = np.r_[0.0, np.ones(99)]  # mean < 2, a 1% zero rate short of the gate
 
 
-def test_resolve_dist_configured_is_authoritative_and_silent(caplog):
+class _SelectStats:
+    """The ``Stats`` surface ``step_select_distribution`` reads: two players' game logs."""
+
+    log_strings = {"player": "Player"}
+    gamelog = pd.DataFrame(
+        {"Player": np.repeat(["qb-a", "qb-b"], 12), _SELECT_MARKET: np.tile([1.0, 2.0, 1.0], 8)}
+    )
+
+
+def select_distribution(monkeypatch, labels, configured=None) -> dict:
+    """``step_select_distribution`` on ``labels`` for a cell whose stat_meta ``dist`` is ``configured``.
+
+    ``MeanYr`` is 1 on every row, so the ratio transform leaves a continuous cell's labels as given.
+    """
+    monkeypatch.setattr(distribution_selection, "stat_zi", {_SELECT_LEAGUE: {}})
+    monkeypatch.setattr(distribution_selection, "stat_cv", {_SELECT_LEAGUE: {}})
+    monkeypatch.setattr(
+        distribution_selection,
+        "load_distribution_config",
+        lambda: {_SELECT_LEAGUE: {_SELECT_MARKET: configured}},
+    )
+    splits = {
+        "X_train": pd.DataFrame({"MeanYr": np.ones(len(labels))}),
+        "y_train_labels": np.asarray(labels, dtype=float),
+    }
+    return distribution_selection.step_select_distribution(
+        splits,
+        _SelectStats(),
+        _SELECT_MARKET,
+        _SELECT_LEAGUE,
+        "ratio_meanyr",
+        "joint",
+        deterministic=True,
+    )
+
+
+def test_data_driven_dist_is_the_fallback_for_an_unset_cell(monkeypatch):
+    for labels, configured, expected in [
+        (_CONTINUOUS_LABELS, None, "SkewNormal"),
+        (_ZERO_HEAVY_LABELS, None, "ZINB"),
+        (_FEW_ZERO_LABELS, None, "NegBin"),
+        (_CONTINUOUS_LABELS, "auto", "SkewNormal"),
+    ]:
+        assert select_distribution(monkeypatch, labels, configured)["dist"] == expected
+
+
+def test_resolve_dist_configured_is_authoritative_and_silent(monkeypatch, caplog):
     """A configured family that disagrees with the heuristic is the sweep's validated pick —
     it trains without a warning (DPO/Mixture cells would otherwise warn every weekly run)."""
     with caplog.at_level(logging.WARNING):
-        assert _resolve_dist("SkewNormal", "ZINB", "NHL", "blocked") == "SkewNormal"
-        assert _resolve_dist("DPO", "ZINB", "MLB", "runs") == "DPO"
+        for configured in ("SkewNormal", "DPO"):
+            selected = select_distribution(monkeypatch, _ZERO_HEAVY_LABELS, configured)
+            assert selected["dist"] == configured
     assert not caplog.records
     with pytest.raises(ValueError, match="not a forceable family"):
-        _resolve_dist("Gamma", "ZINB", "NHL", "blocked")
+        select_distribution(monkeypatch, _ZERO_HEAVY_LABELS, "Gamma")
 
 
 def test_deterministic_dump_suffix_keys_on_trained_arch_not_raw_zinb_mode():
@@ -119,6 +160,21 @@ def test_deterministic_dump_suffix_keys_on_trained_arch_not_raw_zinb_mode():
     assert deterministic_dump_suffix("ZINB", "hurdle") == "_hurdle"
     assert deterministic_dump_suffix("ZINB", "joint") == ""
     assert deterministic_dump_suffix("SkewNormal", "joint") == ""
+
+
+def _trained_columns(features: pd.DataFrame) -> list[str]:
+    """The columns ``step_build_splits`` trains on from a matrix carrying ``features``."""
+    n = len(features)
+    matrix = features.assign(
+        Date=pd.date_range("2026-01-01", periods=n),
+        Player=[f"player-{i}" for i in range(n)],
+        Result=np.arange(n, dtype=float),
+        Line=np.arange(n, dtype=float) + 0.5,
+        Odds=0.55,
+        EV=np.arange(n, dtype=float) + 1.0,
+    )
+    stats = SimpleNamespace(get_stat_columns=lambda _market: list(features.columns))
+    return list(step_build_splits(matrix, stats, "PTS")["X_train"].columns)
 
 
 def test_prune_keeps_the_seeding_columns_even_when_constant():
@@ -131,12 +187,13 @@ def test_prune_keeps_the_seeding_columns_even_when_constant():
             "MeanYr": np.full(n, 30.0),
             "STDYr": np.full(n, 5.0),
             "ZeroYr": np.zeros(n),
+            "Home": np.arange(n) % 2,
             "informative_feature": np.arange(n, dtype=float),
             "unrelated_constant": np.zeros(n),
         }
     )
 
-    keep = _prune_uninformative_features(X, categorical_cols=[])
+    keep = _trained_columns(X)
 
     for col in _SEEDING_REQUIRED_COLUMNS:
         assert col in keep, f"{col} must survive pruning (consumed by set_model_start_values)"
@@ -160,7 +217,7 @@ def test_prune_drops_constant_and_all_nan_columns_but_keeps_categoricals():
         }
     )
 
-    keep = _prune_uninformative_features(X, categorical_cols=["Home", "Player position"])
+    keep = _trained_columns(X)
 
     assert set(keep) == {"MeanYr", "STDYr", "ZeroYr", "varying_feature", "Home", "Player position"}
 

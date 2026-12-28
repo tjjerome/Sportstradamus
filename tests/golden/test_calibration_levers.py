@@ -9,7 +9,7 @@ param frame comes from the fold boosters `model.cv` already trained
 /tmp/researcher_calibration_hp.md, /tmp/researcher_lever1_v3.md.
 
 SkewNormal head clamps (research/briefs/researcher_hpo_objective_alignment.md R1): the
-boosted skew-normal likelihood diverges, so `_continuous_dist_obj` bounds the sigma-like head
+boosted skew-normal likelihood diverges, so `step_select_distribution` bounds the sigma-like head
 in robust-label-scale units (IQR/1.349) and the direct alpha head at +-30. `torch.clamp` is
 the identity inside the band, and the wrapped `param_dict` rides the pickle into serving.
 """
@@ -19,10 +19,11 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import torch
+from click.testing import CliRunner
 from lightgbmlss.utils import identity_fn
 
-from sportstradamus.training.distribution_selection import _continuous_dist_obj
-from sportstradamus.training.hyperparams import _BoundedResponseFn
+from tests.golden.test_training_cli_normalization import _scaffold_meditate
+from tests.golden.test_training_steps import select_distribution
 
 
 def test_dispersion_pit_ks_loss_negbin_minimized_at_calibrating_scale():
@@ -166,10 +167,7 @@ def test_predict_cv_ensemble_params_averages_raw_margins_and_reemits_direct():
     import pandas as pd
 
     from sportstradamus.skew_normal_centered import CenteredSkewNormal
-    from sportstradamus.training.calibrated_search import (
-        _response_param_frame,
-        predict_cv_ensemble_params,
-    )
+    from sportstradamus.training.calibrated_search import predict_cv_ensemble_params
 
     rng = np.random.default_rng(7)
     n = 40
@@ -178,19 +176,23 @@ def test_predict_cv_ensemble_params_averages_raw_margins_and_reemits_direct():
     start_values = rng.normal(scale=0.1, size=(n, dist_obj.n_dist_param))
     raw_a = rng.normal(scale=0.5, size=(n, dist_obj.n_dist_param))
     raw_b = rng.normal(scale=0.5, size=(n, dist_obj.n_dist_param))
-    cvbooster = SimpleNamespace(
-        boosters=[
+
+    def predict(*raw_margins):
+        boosters = [
             SimpleNamespace(predict=lambda X, raw_score, num_iteration, _r=r: _r)
-            for r in (raw_a, raw_b)
+            for r in raw_margins
         ]
-    )
+        cvbooster = SimpleNamespace(boosters=boosters)
+        return predict_cv_ensemble_params(cvbooster, 10, X, start_values, dist_obj)
 
-    ens = predict_cv_ensemble_params(cvbooster, 10, X, start_values, dist_obj)
+    ens = predict(raw_a, raw_b)
 
-    expected = _response_param_frame((raw_a + raw_b) / 2.0, start_values, dist_obj, X.index)
     assert list(ens.columns) == ["loc", "scale", "alpha"]
     assert (ens["scale"].to_numpy() > 0).all()
-    pd.testing.assert_frame_equal(ens, expected)
+    # One booster holding the mean margin is the same ensemble; the mean of the two boosters'
+    # response-space params is not, because the sd and gamma1 responses are not linear.
+    pd.testing.assert_frame_equal(ens, predict((raw_a + raw_b) / 2.0))
+    assert not np.allclose(ens, (predict(raw_a) + predict(raw_b)) / 2.0)
 
 
 def test_clamp_seed_params_rescues_sub_floor_log_param():
@@ -212,41 +214,40 @@ def test_clamp_seed_params_rescues_sub_floor_log_param():
     assert "num_threads" not in seed  # 'none'-type fixed params are not seeded
 
 
-def test_resolve_cell_knob_persists_per_cell_selection_and_honors_flag_override():
-    """Durability: a cell's stat_meta training knob (hpo_selection, blending,
-    count_dispersion_objective, zinb_mode) is what the production cron applies under the default 'auto' flag,
-    so a tuned ship reproduces on retrain instead of losing its ship; an explicit flag forces every
-    cell for a one-shot A/B."""
-    from sportstradamus.training.cli import _resolve_cell_knob
-    from sportstradamus.training.distribution_selection import LOSS_AUTO
+def test_meditate_trains_a_cell_on_its_persisted_knobs_unless_a_flag_overrides(
+    monkeypatch, tmp_path
+):
+    """Durability: a cell's stat_meta training knob (hpo_selection, count_dispersion_objective,
+    zinb_mode) is what the production cron applies under the default 'auto' flag, so a tuned ship
+    reproduces on retrain instead of losing its ship; an explicit flag forces every cell for a
+    one-shot A/B."""
+    from sportstradamus.training import cli as training_cli
 
-    sm = {
-        "WNBA": {
-            "PR": {"hpo_selection": "calibrated"},
-            "OREB": {"count_dispersion_objective": "pit_ks"},
-            "FTM": {"zinb_mode": "hurdle"},
-        }
+    cell = {"dist": "ZINB", "shipped": "devel", "target_normalization": "none"}
+    tuned = {
+        "hpo_selection": "calibrated",
+        "count_dispersion_objective": "pit_ks",
+        "zinb_mode": "hurdle",
     }
-    assert _resolve_cell_knob(sm, "WNBA", "PR", "hpo_selection", "loss", LOSS_AUTO) == "calibrated"
-    assert _resolve_cell_knob(sm, "WNBA", "PA", "hpo_selection", "loss", LOSS_AUTO) == "loss"
-    assert _resolve_cell_knob(sm, "WNBA", "PR", "hpo_selection", "loss", "loss") == "loss"
-    # count_dispersion_objective persists identically, so OREB's pit_ks ship reproduces on the cron
-    assert (
-        _resolve_cell_knob(sm, "WNBA", "OREB", "count_dispersion_objective", "crps", LOSS_AUTO)
-        == "pit_ks"
-    )
-    assert (
-        _resolve_cell_knob(sm, "WNBA", "BLST", "count_dispersion_objective", "crps", LOSS_AUTO)
-        == "crps"
-    )
-    assert (
-        _resolve_cell_knob(sm, "WNBA", "OREB", "count_dispersion_objective", "crps", "crps")
-        == "crps"
-    )
-    # zinb_mode persists so a hurdle ship reproduces on the cron instead of falling back to joint
-    assert _resolve_cell_knob(sm, "WNBA", "FTM", "zinb_mode", "joint", LOSS_AUTO) == "hurdle"
-    assert _resolve_cell_knob(sm, "WNBA", "PA", "zinb_mode", "joint", LOSS_AUTO) == "joint"
-    assert _resolve_cell_knob(sm, "WNBA", "FTM", "zinb_mode", "joint", "joint") == "joint"
+    defaults = {"hpo_selection": "loss", "count_dispersion_objective": "crps", "zinb_mode": "joint"}
+    force_defaults = ["--hpo-selection", "loss", "--count-dispersion-objective", "crps"]
+    force_defaults += ["--zinb-mode", "joint"]
+    for case, knobs, flags, expected in [
+        ("persisted", tuned, [], tuned),
+        ("unset", {}, [], defaults),
+        ("flag-override", tuned, force_defaults, defaults),
+    ]:
+        train_market = _scaffold_meditate(
+            monkeypatch, tmp_path / case, configured_target="none", cell_meta=cell | knobs
+        )
+
+        result = CliRunner().invoke(
+            training_cli.meditate, ["--league", "NFL", "--market", "passing tds", *flags]
+        )
+
+        assert result.exit_code == 0, (case, result.output)
+        trained = train_market.call_args.kwargs
+        assert {knob: trained[knob] for knob in expected} == expected, case
 
 
 def test_temperature_fit_counts_a_tie_as_half_an_over():
@@ -254,14 +255,8 @@ def test_temperature_fit_counts_a_tie_as_half_an_over():
     leaves its probabilities nearly alone; counting a tie as an Over win would flatten them
     severalfold to chase an over-rate the model never got wrong."""
     import pandas as pd
-    from scipy.optimize import minimize_scalar
-    from scipy.special import logit
 
-    from sportstradamus.helpers import get_odds
-    from sportstradamus.training.line_probabilities import (
-        _brier_temperature_loss,
-        step_calibrate_temperature,
-    )
+    from sportstradamus.training.line_probabilities import step_calibrate_temperature
 
     rng = np.random.default_rng(0)
     n, r = 2000, 4.0
@@ -281,14 +276,14 @@ def test_temperature_fit_counts_a_tie_as_half_an_over():
     assert tie.mean() > 0.1
     np.testing.assert_array_equal(label, np.where(tie, 0.5, result > line))
 
-    logits = logit(1.0 - get_odds(line, mean, "NegBin", r=np.full(n, r)))
-    tie_as_over = minimize_scalar(
-        lambda T: _brier_temperature_loss(T, logits, (result >= line).astype(float)),
-        bounds=(1.0, 10.0),
-        method="bounded",
+    # The same fit with every tie settled as an Over win: half a count onto each tied result.
+    splits["y_validation"] = pd.DataFrame({"Result": np.where(tie, result + 0.5, result)})
+    tie_as_over, _, _, settled = step_calibrate_temperature(
+        {"gate_blend_val": None}, calibrated, splits, {}, "NegBin", 1
     )
+    np.testing.assert_array_equal(settled, result >= line)
     assert temperature < 1.5
-    assert tie_as_over.x > 2.0
+    assert tie_as_over > 2.0
 
 
 # Normalized-space labels whose outlier makes std (1.73) diverge from the robust
@@ -301,22 +296,25 @@ def _robust_scale(labels: np.ndarray) -> float:
     return (q75 - q25) / 1.349
 
 
-def test_direct_scale_and_alpha_heads_bounded():
-    dist = _continuous_dist_obj("SkewNormal", "direct", "None", "auto", _LABELS)
+def _skewnormal_dist_obj(monkeypatch):
+    """The distribution object a SkewNormal cell trains with on ``_LABELS``."""
+    return select_distribution(monkeypatch, _LABELS, "SkewNormal")["dist_obj"]
+
+
+def test_direct_scale_and_alpha_heads_bounded(monkeypatch):
+    dist = _skewnormal_dist_obj(monkeypatch)
     s = _robust_scale(_LABELS)
     scale_fn = dist.param_dict["scale"]
-    assert isinstance(scale_fn, _BoundedResponseFn)
     assert scale_fn.ceiling == pytest.approx(10.0 * s)
     assert scale_fn.floor == pytest.approx(0.02 * s)
     alpha_fn = dist.param_dict["alpha"]
-    assert isinstance(alpha_fn, _BoundedResponseFn)
     assert alpha_fn.ceiling == 30.0
     assert alpha_fn.floor == -30.0
     assert dist.param_dict["loc"] is identity_fn
 
 
-def test_wrapped_scale_response_clamps_only_outside_band():
-    dist = _continuous_dist_obj("SkewNormal", "direct", "None", "auto", _LABELS)
+def test_wrapped_scale_response_clamps_only_outside_band(monkeypatch):
+    dist = _skewnormal_dist_obj(monkeypatch)
     scale_fn = dist.param_dict["scale"]
     clamped = scale_fn(torch.tensor([-80.0, 80.0], dtype=torch.float64))
     assert clamped[0].item() == pytest.approx(scale_fn.floor)
