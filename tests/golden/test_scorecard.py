@@ -19,7 +19,7 @@ from sportstradamus.helpers.bootstrap import (
     _bootstrap_mean_ci_clustered,
 )
 from sportstradamus.helpers.distributions import _dp_cdf_pmf, _dp_ppf
-from sportstradamus.training import posthoc
+from sportstradamus.training import posthoc, scorecard_live
 from sportstradamus.training.gate_mean import (
     _GATE6_FIRE_ON,
     _GATE6_STAR_REF_BASKETBALL,
@@ -823,6 +823,39 @@ def test_live_window_cli_smoke_with_mock_stats(monkeypatch):
     assert result.exit_code == 0, result.output
     assert "NBA_PTS" in result.output
     assert "live_30d" in result.output
+
+
+def test_live_window_reads_each_leagues_own_player_column(monkeypatch):
+    """A league whose gamelog names its player column ``PLAYER_NAME`` still gets its MeanYr."""
+    history = _build_live_history_fixture(n=80, market="PTS")
+    start = datetime.now() - timedelta(days=60)
+    gamelog = pd.DataFrame(
+        [
+            {
+                "PLAYER_NAME": player,
+                "GAME_DATE": (start + timedelta(days=day)).strftime("%Y-%m-%d"),
+                "PTS": 20.0,
+            }
+            for player in history["Player"].unique()
+            for day in range(3)
+        ]
+    )
+
+    class FakeStats:
+        log_strings = {"player": "PLAYER_NAME", "date": "GAME_DATE"}
+
+        def load(self):
+            self.gamelog = gamelog
+
+    monkeypatch.setattr("sportstradamus.training.scorecard.read_history", lambda: history)
+    monkeypatch.setattr("sportstradamus.nightly.LEAGUE_CLASSES", {"NBA": FakeStats})
+    scorecard_live._load_league_stats_lookup.cache_clear()
+    result = CliRunner().invoke(
+        main, ["--live-window", "30", "--league", "NBA", "--market", "PTS", "--no-log"]
+    )
+    scorecard_live._load_league_stats_lookup.cache_clear()
+    assert result.exit_code == 0, result.output
+    assert "no offers" not in result.output
 
 
 def _skewnormal_frame(

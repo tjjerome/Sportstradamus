@@ -78,15 +78,15 @@ def _history_to_eval_frame(
     return out.reset_index(drop=True)
 
 
-def _make_meanyr_lookup_from_gamelog(gamelog: pd.DataFrame, date_col: str) -> MeanYrLookup:
+def _make_meanyr_lookup_from_gamelog(
+    gamelog: pd.DataFrame, date_col: str, player_col: str
+) -> MeanYrLookup:
     """Closure that returns the player's prior-365-day mean of the market column.
 
-    ``date_col`` is the gamelog's date-column name (varies per league via
-    ``Stats.log_strings["date"]``). The closure returns NaN when the player is
-    absent, the market column is missing, or the look-back window is empty.
+    ``date_col`` and ``player_col`` are the gamelog's column names, which vary per league
+    (``Stats.log_strings``). The closure returns NaN when the player is absent, the market
+    column is missing, or the look-back window is empty.
     """
-    if gamelog is None or gamelog.empty:
-        return lambda player, market, date: float("nan")
     gl = gamelog.copy()
     gl[date_col] = pd.to_datetime(gl[date_col], errors="coerce")
 
@@ -95,9 +95,7 @@ def _make_meanyr_lookup_from_gamelog(gamelog: pd.DataFrame, date_col: str) -> Me
             return float("nan")
         window_start = date - pd.Timedelta(days=_MEANYR_LOOKBACK_DAYS)
         prior = gl[
-            (gl.get("playerName", gl.get("player display name", "")) == player)
-            & (gl[date_col] < date)
-            & (gl[date_col] >= window_start)
+            (gl[player_col] == player) & (gl[date_col] < date) & (gl[date_col] >= window_start)
         ]
         if prior.empty:
             return float("nan")
@@ -110,23 +108,21 @@ def _make_meanyr_lookup_from_gamelog(gamelog: pd.DataFrame, date_col: str) -> Me
 def _load_league_stats_lookup(league: str) -> MeanYrLookup:
     """Load the league's Stats class once and return a MeanYr lookup callable.
 
-    Caches across calls within a process so multi-league --live-window runs pay
-    the gamelog load cost once per league. Returns a NaN-only lookup when the
-    league or gamelog is unavailable so the live-window mode degrades gracefully.
+    Caches across calls within a process so a --live-window run pays the gamelog
+    load cost once per league, not once per market. A history league with no Stats
+    class gets a NaN-only lookup, so its cells score no rows.
     """
+    # Deferred: nightly imports the training package.
     from sportstradamus.nightly import LEAGUE_CLASSES
 
     stats_cls = LEAGUE_CLASSES.get(league)
     if stats_cls is None:
-        return lambda player, market, date: float("nan")
-    obj = stats_cls()
-    try:
-        obj.load()
-    except Exception:
-        return lambda player, market, date: float("nan")
-    gamelog = getattr(obj, "gamelog", pd.DataFrame())
-    date_col = getattr(obj, "log_strings", {}).get("date", "gameDate")
-    return _make_meanyr_lookup_from_gamelog(gamelog, date_col)
+        return lambda _player, _market, _date: float("nan")
+    stats = stats_cls()
+    stats.load()
+    return _make_meanyr_lookup_from_gamelog(
+        stats.gamelog, stats.log_strings["date"], stats.log_strings["player"]
+    )
 
 
 def _resolve_live_cells(
