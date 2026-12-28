@@ -871,15 +871,20 @@ def test_stat_strip_colors_a_delta_by_its_verdict_and_section_hovers_its_hint(mo
     from sportstradamus.dashboard.components import hero
     from sportstradamus.dashboard.theme import GRAY, GREEN, RED
 
-    worse = hero._stat_html(hero.Stat("Brier", "0.2210", "-0.2% vs book", good=False))
-    assert f'color:{RED}">▼ -0.2% vs book' in worse
-    better = hero._stat_html(hero.Stat("ROI", "+4.0%", "+12.0u", good=True))
-    assert f'color:{GREEN}">▲ +12.0u' in better
-    context = hero._stat_html(hero.Stat("CLV beat rate", "38.4%", "290,816 legs"))
-    assert f'color:{GRAY}">290,816 legs' in context
-
     drawn = []
     monkeypatch.setattr(hero.st, "markdown", lambda body, **_: drawn.append(body))
+    hero.stat_strip(
+        [
+            hero.Stat("Brier", "0.2210", "-0.2% vs book", good=False),
+            hero.Stat("ROI", "+4.0%", "+12.0u", good=True),
+            hero.Stat("CLV beat rate", "38.4%", "290,816 legs"),
+        ]
+    )
+    worse, better, context = drawn.pop().split('<span class="stat"')[1:]
+    assert f'color:{RED}">▼ -0.2% vs book' in worse
+    assert f'color:{GREEN}">▲ +12.0u' in better
+    assert f'color:{GRAY}">290,816 legs' in context
+
     hero.section("By side", hint="Realized by side at platform payouts")
     assert drawn == [
         '<div class="section-kicker" title="Realized by side at platform payouts">◈ By side</div>'
