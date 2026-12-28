@@ -40,6 +40,7 @@ from sportstradamus.training.ship_config import (
     STAT_META_PATH,
     WITHHELD,
     load_ship_config,
+    project_ship_config,
 )
 
 
@@ -214,9 +215,10 @@ def main(branch, prune, meta, model_stats, live_metrics, dry_run) -> None:
         )
 
     if prune:
-        # Use the resolved (post-mutation) config to decide what to prune. A volume
+        # Resolved from the map as this run leaves it, which a dry run has not written: read
+        # back from the file, a dry run would miss the pickle of each cell it demotes. A volume
         # denominator is never pruned (prune_model_pickle's rule), so it is never listed.
-        config = load_ship_config(branch=branch, path=meta_path)
+        config = project_ship_config(meta_map, branch)
         prunable = [
             (league, market)
             for league, markets in ALL_MARKETS.items()

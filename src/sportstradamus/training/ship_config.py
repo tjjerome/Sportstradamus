@@ -182,10 +182,14 @@ def load_ship_config(branch: str = "devel", path: Path | None = None) -> ShipCon
             ``stat_meta.json`` violates the schema invariants (see
             :func:`_validate_cell`).
     """
+    path = Path(str(STAT_META_PATH)) if path is None else Path(path)
+    return project_ship_config(load_stat_meta(path), branch)
+
+
+def project_ship_config(meta: dict[str, dict[str, dict]], branch: str) -> ShipConfig:
+    """:func:`load_ship_config`'s map for a stat_meta map already in hand, with its checks."""
     if branch not in _ALLOWED_FOR_BRANCH:
         raise ValueError(f"Unknown branch {branch!r}; valid: {sorted(_ALLOWED_FOR_BRANCH)}")
-    path = Path(str(STAT_META_PATH)) if path is None else Path(path)
-    meta = load_stat_meta(path)
     allowed = _ALLOWED_FOR_BRANCH[branch]
     config: ShipConfig = {}
     for league, markets in meta.items():
