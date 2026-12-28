@@ -46,8 +46,7 @@ from sportstradamus.helpers.training_quotes import (
 )
 from sportstradamus.stats import base as base_mod
 from sportstradamus.stats import combo_quote
-from sportstradamus.training.model_strategy import resolve_report_identity
-from sportstradamus.training.report import _book_level_columns, _layer_gates_from_test_set
+from sportstradamus.training.report import write_model_stats
 
 report_module = sys.modules["sportstradamus.training.report"]
 
@@ -296,8 +295,30 @@ def _levelled_frame() -> pd.DataFrame:
     )
 
 
-def test_book_citl_splits_the_sportsbook_rows_by_levelling_class():
-    out = _book_level_columns(_levelled_frame())
+def _reported(tmp_path, frame: pd.DataFrame) -> pd.Series:
+    """The cell's ``model_stats`` row the report persists with ``frame`` as its dumped test set."""
+    frame = frame.assign(MeanYr=3.0, Blended_EV=3.0)
+    frame.to_csv(tmp_path / f"{market_file_slug('NBA', 'FGA')}.csv", index=False)
+    model = {
+        "distribution": "SkewNormal",
+        "metrics": {"model": {}, "book_baseline": {}},
+        "diagnostics": {},
+        "params": {},
+        "hist_gate": 0.0,
+    }
+    stats = tmp_path / "model_stats.parquet"
+    with (
+        mock.patch.object(report_module, "_TEST_SETS_DIR", tmp_path),
+        mock.patch.object(report_module, "MODEL_STATS_PATH", stats),
+        mock.patch.object(report_module, "MODEL_STATS_CSV_PATH", stats.with_suffix(".csv")),
+        mock.patch.object(report_module, "compute_gates", return_value={"ship": True}),
+    ):
+        write_model_stats({"NBA": {"FGA": model}}, {}, {})
+    return pd.read_parquet(stats).iloc[0]
+
+
+def test_book_citl_splits_the_sportsbook_rows_by_levelling_class(tmp_path):
+    out = _reported(tmp_path, _levelled_frame())
 
     assert out["book_citl_offline"] == pytest.approx(-0.05 / 6)
     assert out["book_citl_native"] == pytest.approx(0.025)
@@ -305,9 +326,11 @@ def test_book_citl_splits_the_sportsbook_rows_by_levelling_class():
     assert out["book_citl_ladder"] == pytest.approx(-0.09)
     for name in _CLASSES:
         assert out[f"book_share_{name}"] == pytest.approx(1 / 3)
+    # The monitor layers beside the gates, from the same dumped test set.
+    assert bool(out["ship"]) is True
 
 
-def test_a_push_counts_as_half_an_over():
+def test_a_push_counts_as_half_an_over(tmp_path):
     frame = pd.DataFrame(
         {
             "Odds": [0.30, 0.50],
@@ -319,23 +342,7 @@ def test_a_push_counts_as_half_an_over():
     )
     # .70 - .5 at the push and .50 - 1 on the over; reading the push as an under gives .10,
     # as an over -.40.
-    assert _book_level_columns(frame)["book_citl_offline"] == pytest.approx(-0.15)
-
-
-def test_the_report_layers_the_monitor_from_the_dumped_test_set(tmp_path):
-    frame = _levelled_frame().assign(MeanYr=3.0, Blended_EV=3.0)
-    frame.to_csv(tmp_path / f"{market_file_slug('NBA', 'FGA')}.csv", index=False)
-    identity = resolve_report_identity({"distribution": "SkewNormal"}, "NBA", "FGA")
-    row = {}
-    with (
-        mock.patch.object(report_module, "_TEST_SETS_DIR", tmp_path),
-        mock.patch.object(report_module, "compute_gates", return_value={"ship": True}),
-    ):
-        _layer_gates_from_test_set(row, identity, "NBA", "FGA")
-
-    assert row["book_citl_offline"] == pytest.approx(-0.05 / 6)
-    assert row["book_share_redecoded"] == pytest.approx(1 / 3)
-    assert row["ship"] is True
+    assert _reported(tmp_path, frame)["book_citl_offline"] == pytest.approx(-0.15)
 
 
 _DAY = datetime.date(2026, 9, 6)

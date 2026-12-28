@@ -1,6 +1,6 @@
 """meditate's report: the wide ``model_stats`` row, its gate layer and the warn-only ship gate.
 
-``_wide_row`` tolerates None-valued diagnostics: ``step_select_distribution`` once stored
+The wide row tolerates None-valued diagnostics: ``step_select_distribution`` once stored
 ``marginal_shape = None`` on SkewNormal cells, and ``float(None)`` crashed
 ``meditate --bypass-withholding`` on NBA FG3A after Optuna completed. The gate layer binds a
 cell's gates to the exact model-strategy artifact its test set came from. A served cell whose
@@ -25,11 +25,13 @@ from sportstradamus.training.model_strategy import (
     resolve_report_identity,
     strategy_controls,
 )
-from sportstradamus.training.report import _layer_gates_from_test_set, _wide_row
+from sportstradamus.training.report import write_model_stats
+
+report_module = sys.modules["sportstradamus.training.report"]
 
 
 def _model_with_diag(diag: dict) -> dict:
-    """Minimum filedict shape `_wide_row` needs to produce a row."""
+    """Minimum filedict shape the report needs to produce a row."""
     return {
         "distribution": "SkewNormal",
         "metrics": {"model": {}, "book_baseline": {}},
@@ -39,7 +41,19 @@ def _model_with_diag(diag: dict) -> dict:
     }
 
 
-def test_wide_row_handles_none_marginal_shape():
+def _reported_row(tmp_path, model: dict, league: str, market: str) -> pd.Series:
+    """The cell's ``model_stats`` row as the report persists it, test sets read from ``tmp_path``."""
+    stats = tmp_path / "model_stats.parquet"
+    with (
+        mock.patch.object(report_module, "_TEST_SETS_DIR", tmp_path),
+        mock.patch.object(report_module, "MODEL_STATS_PATH", stats),
+        mock.patch.object(report_module, "MODEL_STATS_CSV_PATH", stats.with_suffix(".csv")),
+    ):
+        write_model_stats({league: {market: model}}, {}, {}, {league: {market: "devel"}})
+    return pd.read_parquet(stats).iloc[0]
+
+
+def test_wide_row_handles_none_marginal_shape(tmp_path):
     """The canonical NBA FG3A failure mode — `marginal_shape=None` must coerce to NaN."""
     model = _model_with_diag(
         {
@@ -49,14 +63,14 @@ def test_wide_row_handles_none_marginal_shape():
         }
     )
 
-    row, _identity = _wide_row(model, "NBA", "FG3A", "devel", {}, {})
+    row = _reported_row(tmp_path, model, "NBA", "FG3A")
 
     assert math.isnan(row["marginal_shape"])
     assert row["model_shape"] == 1.0
     assert row["empirical_shape"] == 1.0
 
 
-def test_wide_row_surfaces_generic_strategy_identity():
+def test_wide_row_surfaces_generic_strategy_identity(tmp_path):
     model = _model_with_diag({"model_shape": 1.0, "empirical_shape": 1.0})
     identity = mock.Mock(
         strategy_slug="affine-groupcdf-bookpool-v1",
@@ -73,10 +87,9 @@ def test_wide_row_surfaces_generic_strategy_identity():
     with mock.patch(
         "sportstradamus.training.report.resolve_report_identity", return_value=identity
     ) as resolve_identity:
-        row, returned_identity = _wide_row(model, "NFL", "rushing yards", "devel", {}, {})
+        row = _reported_row(tmp_path, model, "NFL", "rushing yards")
 
     resolve_identity.assert_called_once_with(model, league="NFL", market="rushing yards")
-    assert returned_identity is identity
     assert {
         "strategy_slug": row["strategy_slug"],
         "structural_strategy": row["structural_strategy"],
@@ -102,7 +115,7 @@ def test_wide_row_surfaces_generic_strategy_identity():
     }
 
 
-def test_wide_row_skips_an_invalid_structural_identity_without_aborting(caplog):
+def test_wide_row_skips_an_invalid_structural_identity_without_aborting(tmp_path, caplog):
     """A pickle whose identity no longer validates costs its own row's gates, not the run.
 
     ``report`` rescans every cell on disk after each one trains, so a pickle written
@@ -120,17 +133,13 @@ def test_wide_row_skips_an_invalid_structural_identity_without_aborting(caplog):
         ),
         caplog.at_level("WARNING"),
     ):
-        row, identity = _wide_row(model, "NFL", "rushing yards", "devel", {}, {})
+        row = _reported_row(tmp_path, model, "NFL", "rushing yards")
 
-    assert identity is None
     assert row["strategy_slug"] is None and row["strategy_signature"] is None
     assert row["ship"] is pd.NA
     assert all(row[f"g{n}_pass"] is pd.NA for n in range(1, 7))
     assert "NFL/rushing yards" in caplog.text
     assert "stale structural strategy identity" in caplog.text
-
-
-report_module = sys.modules["sportstradamus.training.report"]
 
 
 def _test_set_frame(identity=None) -> pd.DataFrame:
@@ -183,14 +192,13 @@ def test_gate_layer_skips_same_cell_different_generic_identity(
     tmp_path, report_caplog, test_identity
 ):
     _test_set_frame(test_identity).to_csv(_test_set_path(tmp_path, "NBA", "FGA"), index=False)
-    row = {"ship": pd.NA}
     with (
-        mock.patch.object(report_module, "_TEST_SETS_DIR", tmp_path),
+        mock.patch.object(report_module, "resolve_report_identity", return_value=_base_identity()),
         mock.patch.object(report_module, "compute_gates") as compute,
     ):
-        _layer_gates_from_test_set(row, _base_identity(), "NBA", "FGA")
+        row = _reported_row(tmp_path, _model_with_diag({}), "NBA", "FGA")
     compute.assert_not_called()
-    assert row == {"ship": pd.NA}
+    assert row["ship"] is pd.NA
     warning = _only_warning(report_caplog)
     assert "NBA/FGA" in warning
     assert "model/test-set strategy identity mismatch" in warning
@@ -204,14 +212,13 @@ def test_gate_layer_skips_unreadable_test_set(tmp_path, report_caplog, csv_text)
     file (EmptyDataError). Both must warn and skip, not abort the run training every other cell.
     """
     _test_set_path(tmp_path, "NBA", "FGA").write_text(csv_text)
-    row = {"ship": pd.NA}
     with (
-        mock.patch.object(report_module, "_TEST_SETS_DIR", tmp_path),
+        mock.patch.object(report_module, "resolve_report_identity", return_value=_base_identity()),
         mock.patch.object(report_module, "compute_gates") as compute,
     ):
-        _layer_gates_from_test_set(row, _base_identity(), "NBA", "FGA")
+        row = _reported_row(tmp_path, _model_with_diag({}), "NBA", "FGA")
     compute.assert_not_called()
-    assert row == {"ship": pd.NA}
+    assert row["ship"] is pd.NA
     warning = _only_warning(report_caplog)
     assert "NBA/FGA" in warning
     assert "retrain this cell" in warning
@@ -228,14 +235,13 @@ def test_gate_layer_allows_matching_model_and_test_set(tmp_path, generic):
     _test_set_frame(identity if generic else None).to_csv(
         _test_set_path(tmp_path, "NBA", "FGA"), index=False
     )
-    row = {}
     with (
-        mock.patch.object(report_module, "_TEST_SETS_DIR", tmp_path),
+        mock.patch.object(report_module, "resolve_report_identity", return_value=identity),
         mock.patch.object(report_module, "compute_gates", return_value={"ship": True}) as compute,
     ):
-        _layer_gates_from_test_set(row, identity, "NBA", "FGA")
+        row = _reported_row(tmp_path, _model_with_diag({}), "NBA", "FGA")
     compute.assert_called_once()
-    assert row["ship"] is True
+    assert bool(row["ship"]) is True
 
 
 def _stats(rows: list[dict]) -> pd.DataFrame:
