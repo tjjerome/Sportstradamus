@@ -62,6 +62,9 @@ of the worktree's code (not symlinks: `Path(__file__).resolve()` follows a symli
 worktree and paths stop agreeing) and a `data/` folder of symlinks into the main checkout's data,
 with `config/` built from the main checkout's files overridden by the worktree's tracked ones.
 Run with `PYTHONPATH=<scratch>/src`. Read-only work only: a write through a symlink changes the
-real data.
+real data. The dashboard also needs the worktree's `.streamlit/`, real copies of the files under
+`data/runtime/` it writes, and the stub credentials from `tests/ci_fixtures/creds/` (never the
+real ones; without any, every page is an error box). Serve it with
+`SPORTSTRADAMUS_ARCHIVE_READ_ONLY=1` on a spare port and stop it when you finish.
 
 Give a harness an absolute output path if it changes directory.

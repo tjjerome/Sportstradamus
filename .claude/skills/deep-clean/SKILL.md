@@ -53,9 +53,9 @@ Do them in this order; each wave ends with the proof in section 5 before the nex
    the `-rs` skip list saved. If the base is red, stop and say so. Run
    `scripts/pickle_refs.py` over `data/models`, `data/model_dependencies` and `data/runtime` and
    save the list. Read prod's last job log for warnings (read-only; anchor every grep on the full
-   date, the log is cumulative). For `ui`: capture screenshots of every page (1440 px, and 390 px
-   with a phone user agent) on real data, on the documented stubs with no snapshots, and on an
-   empty tree.
+   date, the log is cumulative). For `ui`: run `scripts/page_shots.py` (1440 px, and `--phone`)
+   against a scratch tree (`parity.md`) on real data, on the documented stubs with no snapshots,
+   and on an empty tree. Open one image from each run before you trust it.
 2. **Dead code and dependencies** (code passes 2 and 4): vulture, unused dependencies, the
    fresh-clone install proof.
 3. **Structural moves** (passes 5 to 7), only what question 3 allowed: parity recording first
@@ -67,8 +67,9 @@ Do them in this order; each wave ends with the proof in section 5 before the nex
    merged result (keyboard walk of the money loop with visible focus, 200% zoom, widths 360, 768,
    1440 and 2560, `prefers-reduced-motion`, page scroll width against the viewport, long names,
    zero and thousands of rows, a missing and a half-written snapshot, repeat clicks), then the
-   "after" screenshots compared page by page with the "before" set. Every pixel difference is
-   named as one of the landed fixes or it is a regression.
+   "after" screenshots compared page by page with the "before" set. Serve both trees side by side
+   and capture them together: countdowns and "today" change with the clock. Every pixel
+   difference is named as one of the landed fixes or it is a regression.
 7. **Docs and gates** (pass 8 and the rest of 9): docs match the code; changelog entries.
 8. **Close out**: the deliverable in section 6. Push, PR and tag only on the owner's word.
 
@@ -87,9 +88,9 @@ Do them in this order; each wave ends with the proof in section 5 before the nex
   or import the name, never by a repo-wide regex. **After**: run `scripts/changed_strings.py
   <base>` and read every line (a rename tool once rewrote a parquet file name inside an
   f-string; the tests did not notice); grep the old name across docs, `*.toml`, `*.sh`, `*.json`;
-  rerun the pickle scan and load every
-  model pickle on the new code; run `scripts/rename_proof.py <old> <new>`, whose empty shape list
-  proves the commit changed names and nothing else, so a pure rename needs no parity recording.
+  rerun the pickle scan and load every model pickle on the new code; run
+  `scripts/rename_proof.py <old> <new>`, whose empty shape list proves the commit changed names
+  and nothing else, so a pure rename needs no parity recording.
 - **A name-only edit to a research-gated file** needs the one-line waiver the gate asks for
   (`.claude/.state/research_waiver`); write it, commit, remove it, and say so in the ledger.
 - **One finding family per commit**, subject in plain words saying what is true now.
