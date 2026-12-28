@@ -22,12 +22,9 @@ from sportstradamus.helpers import DecodedParams, predictive_std, shape_from_mom
 from sportstradamus.helpers import integer_distribution as integer
 from sportstradamus.helpers.distributions import (
     _SN_CENTERED_GAMMA1_BOUND,
-    _SN_CENTERED_GAMMA1_SEED,
     DP_PHI_CEILING,
     DP_PHI_FLOOR,
     ONE_SIDED_JUICE,
-    _dp_mean,
-    _mixnorm_odds,
     decode_predictive_mean,
     dp_crps,
     dp_log_pmf_grid,
@@ -116,7 +113,9 @@ def test_decode_predictive_mean_dpo():
     params = pd.DataFrame({"mu": [0.5, 2.0], "phi": [2.0, 0.5]})
     decoded = decode_predictive_mean(params, "DPO")
     assert isinstance(decoded, DecodedParams)
-    np.testing.assert_allclose(decoded.ev, _dp_mean(params["mu"], params["phi"]), rtol=1e-9)
+    # The exact mean is the pmf-weighted sum over the support, not ``mu``.
+    grid, log_pmf = dp_log_pmf_grid(params["mu"], params["phi"])
+    np.testing.assert_allclose(decoded.ev, grid @ np.exp(log_pmf), rtol=1e-9)
     np.testing.assert_allclose(decoded.phi, params["phi"], rtol=1e-9)
     assert decoded.gate is None and decoded.r is None
 
@@ -141,9 +140,15 @@ def test_get_odds_routes_mixture_to_kernel_and_never_pushes():
         "scale2": np.array([3.0, 2.0]),
     }
     got = get_odds(12.5, np.array([12.4, 9.6]), "Mixture", mix=mix)
-    # Default step=1 puts (high, low) at (13.0, 12.0) for a 12.5 line.
-    expected = _mixnorm_odds(
-        13.0, 12.0, mix["w1"], mix["loc1"], mix["scale1"], mix["loc2"], mix["scale2"]
+    # Default step=1 puts (high, low) at (13.0, 12.0) for a 12.5 line; the kernel
+    # splits the mass between them evenly, so it is the mean of the two mixture CDFs.
+    expected = np.mean(
+        [
+            mix["w1"] * norm.cdf(edge, mix["loc1"], mix["scale1"])
+            + (1 - mix["w1"]) * norm.cdf(edge, mix["loc2"], mix["scale2"])
+            for edge in (13.0, 12.0)
+        ],
+        axis=0,
     )
     np.testing.assert_allclose(got, expected, rtol=1e-12)
     assert np.all((got > 0.0) & (got < 1.0))
@@ -392,9 +397,8 @@ def test_centered_skewnormal_seed_matches_the_direct_mean_and_sd():
     assert sv.shape == (len(_SN_X), 3)
     np.testing.assert_allclose(sv[:, 0], _SN_X["MeanYr"])
     np.testing.assert_allclose(np.exp(sv[:, 1]), _SN_X["STDYr"])
-    np.testing.assert_allclose(
-        _SN_CENTERED_GAMMA1_BOUND * np.tanh(sv[:, 2]), _SN_CENTERED_GAMMA1_SEED
-    )
+    # gamma1 starts just off zero, where the CP-to-DP inversion's gradient is finite.
+    np.testing.assert_allclose(_SN_CENTERED_GAMMA1_BOUND * np.tanh(sv[:, 2]), 0.05)
     for branch in ({}, {"offset_mode": True}, {"normalized": True}):
         direct = _start_values("SkewNormal", _SN_X, sn_param="direct", **branch)
         centered = _start_values("SkewNormal", _SN_X, sn_param="centered", **branch)
@@ -569,7 +573,8 @@ def test_double_poisson_at_unit_precision_is_the_poisson():
     mu = np.array([0.4, 2.0, 9.5])
     grid, log_pmf = dp_log_pmf_grid(mu, 1.0)
     np.testing.assert_allclose(np.exp(log_pmf), poisson.pmf(grid[:, None], mu), atol=1e-12)
-    np.testing.assert_allclose(_dp_mean(mu, 1.0), mu, rtol=1e-12)
+    unit = pd.DataFrame({"mu": mu, "phi": 1.0})
+    np.testing.assert_allclose(decode_predictive_mean(unit, "DPO").ev, mu, rtol=1e-12)
     for q in [0.05, 0.5, 0.95]:
         np.testing.assert_array_equal(dp_ppf(q, mu, np.ones(3)), poisson.ppf(q, mu))
 

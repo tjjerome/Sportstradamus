@@ -22,12 +22,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus.helpers.distributions import _dp_mean
+from sportstradamus.helpers.distributions import dp_log_pmf_grid
 from sportstradamus.helpers.io import VOLUME_STATS
 from sportstradamus.model.model_prob import _decode_skewnormal
 from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, volume
 from sportstradamus.stats.volume import (
-    _VOLUME_SCALE_RATIO_FLOOR,
     apply_volume_budget,
     load_volume_model_params,
     scale_team_volume_to_budget,
@@ -160,7 +159,8 @@ def test_dpo_model_emits_mean_and_std_with_no_loc_anywhere(_stub_start_values):
         {"model": _StubModel(params), "distribution": "DPO", "target_normalization": "none"},
     )
 
-    expected_mean = _dp_mean(params["mu"].to_numpy(), params["phi"].to_numpy())
+    grid, log_pmf = dp_log_pmf_grid(params["mu"].to_numpy(), params["phi"].to_numpy())
+    expected_mean = grid @ np.exp(log_pmf)
     np.testing.assert_allclose(stub.playerProfile["proj carries mean"], expected_mean)
     np.testing.assert_allclose(
         stub.playerProfile["proj carries std"], np.sqrt(expected_mean / params["phi"])
@@ -439,7 +439,8 @@ def test_ratio_floor_bounds_a_collapsing_std():
     apply_volume_budget(df, "PTS", df.index, target=10.0, per_player_cap=1000.0)
 
     assert df.loc[1, "proj PTS mean"] == 0.0
-    assert df.loc[1, "proj PTS std"] == pytest.approx(_VOLUME_SCALE_RATIO_FLOOR)
+    # A std of 1 shrinks to a tenth, never further.
+    assert df.loc[1, "proj PTS std"] == pytest.approx(0.1)
 
 
 def test_projection_columns_stay_float64_without_a_dtype_warning():
