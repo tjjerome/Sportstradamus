@@ -159,8 +159,6 @@ ignore = [
     "PTH110", "PTH113", "PTH123",
     # Greek letters and typographic signs are meant.
     "RUF001", "RUF002", "RUF003",
-    # Lifted in the commit that merges the training and stats reviews, which clear them.
-    "B008", "D415", "N999", "PERF401", "PERF403", "PLR1704", "PLW0603", "PLW2901",
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -173,6 +171,9 @@ ignore = [
 "src/sportstradamus/helpers/stages.py" = ["T201"]
 # Streamlit runs this file as a script: src/ goes on sys.path before the package imports.
 "src/sportstradamus/dashboard/app.py" = ["E402"]
+# The shared logger's import name predates the naming rule: 43 modules and the owner's
+# research scripts import it, so it is renamed once, when the two logging modules are joined.
+"src/sportstradamus/spiderLogger.py" = ["N999"]
 # Research-gated distribution classes keep torch.distributions' own conventions.
 "src/sportstradamus/skew_normal.py" = ["N812", "RUF012", "B008", "D415"]
 "src/sportstradamus/double_poisson.py" = ["N812", "RUF012", "B008"]
@@ -489,6 +490,4 @@ filterwarnings = [
     # streamlit-aggrid's replacement for update_mode fires on different grid events; the
     # switch is a dashboard behaviour change, not a rename.
     "default:GridUpdateMode is deprecated:DeprecationWarning",
-    # Lifted in the commit that merges the stats review, which replaces the call.
-    "default:DataFrameGroupBy.apply operated on the grouping columns:DeprecationWarning",
 ]
