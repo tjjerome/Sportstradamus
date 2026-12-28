@@ -13,6 +13,7 @@ from itertools import product
 import numpy as np
 from sklearn.model_selection import GroupKFold
 
+from sportstradamus.helpers.integer_distribution import RANDOMIZED_PIT_DRAWS
 from sportstradamus.training.group_conditional_cdf._boundary import (
     apply_models,
     fit_models,
@@ -25,7 +26,6 @@ from sportstradamus.training.group_conditional_cdf._contracts import (
     PLAYER_CV_FOLDS,
     POSITION_FULL_PIT_GUARD,
     POSITION_POSITIVE_PIT_GUARD,
-    RANDOMIZED_PIT_DRAWS,
     ROLE_FULL_PIT_GUARDS,
     ROLE_POSITIVE_PIT_GUARDS,
     ROLE_VALUES,

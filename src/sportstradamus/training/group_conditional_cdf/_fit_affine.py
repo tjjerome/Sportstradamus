@@ -13,6 +13,7 @@ import numpy as np
 from sklearn.model_selection import GroupKFold
 
 from sportstradamus.helpers.distributions import apply_temperature
+from sportstradamus.helpers.integer_distribution import RANDOMIZED_PIT_DRAWS, RANDOMIZED_PIT_SEED
 from sportstradamus.training.group_conditional_cdf._affine import (
     apply_affine,
     fit_affine_mean,
@@ -25,8 +26,6 @@ from sportstradamus.training.group_conditional_cdf._config import StrategyConfig
 from sportstradamus.training.group_conditional_cdf._contracts import (
     MARGINAL_MEAN_FLOOR,
     PLAYER_CV_FOLDS,
-    RANDOMIZED_PIT_DRAWS,
-    RANDOMIZED_PIT_SEED,
     TEMPERATURE_BOUNDS,
     AffineCalibrationBlob,
     AffineCalibrationFit,

@@ -6,6 +6,7 @@ import pytest
 from scipy.stats import skewnorm
 
 from sportstradamus.helpers.distributions import skewnormal_loc_from_mean
+from sportstradamus.helpers.integer_distribution import RANDOMIZED_PIT_DRAWS
 from sportstradamus.training import group_conditional_cdf as rushing
 from sportstradamus.training.group_conditional_cdf import _affine as rushing_cdf
 from sportstradamus.training.group_conditional_cdf.probability_pool import (
@@ -297,7 +298,7 @@ def test_nested_player_cv_fit_is_finite_stable_and_reusable():
     assert len(fit.fold_rhos) == rushing.PLAYER_CV_FOLDS
     assert all(0.2 <= rho <= 0.8 for rho in fit.fold_rhos)
     assert np.ptp(fit.fold_rhos) <= 0.2
-    assert fit.oof_pit_draws.shape == (rushing.RANDOMIZED_PIT_DRAWS, len(result))
+    assert fit.oof_pit_draws.shape == (RANDOMIZED_PIT_DRAWS, len(result))
     assert all(
         np.isfinite(values).all()
         for values in (

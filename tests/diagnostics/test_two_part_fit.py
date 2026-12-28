@@ -13,6 +13,7 @@ import pytest
 from scipy.stats import skewnorm
 
 from sportstradamus.helpers import skewnormal_loc_from_mean
+from sportstradamus.helpers.integer_distribution import RANDOMIZED_PIT_DRAWS
 from sportstradamus.training import group_conditional_cdf as receiving
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part import (
     _step_apply_two_part_groupcdf_candidate,
@@ -79,7 +80,7 @@ def test_nested_player_cv_fit_returns_finite_reusable_outputs():
     )
 
     n_rows = len(inputs[5])
-    assert fit.oof_pit_draws.shape == (receiving.RANDOMIZED_PIT_DRAWS, n_rows)
+    assert fit.oof_pit_draws.shape == (RANDOMIZED_PIT_DRAWS, n_rows)
     assert fit.oof_positive_pit.shape == (n_rows,)
     assert len(fit.fold_lambdas) == receiving.PLAYER_CV_FOLDS
     assert len(fit.fold_intercepts) == receiving.PLAYER_CV_FOLDS

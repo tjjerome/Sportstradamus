@@ -12,6 +12,7 @@ import numpy as np
 from sklearn.model_selection import GroupKFold
 
 from sportstradamus.helpers.distributions import apply_temperature
+from sportstradamus.helpers.integer_distribution import RANDOMIZED_PIT_DRAWS, RANDOMIZED_PIT_SEED
 from sportstradamus.training.group_conditional_cdf._boundary import (
     apply_models,
     fit_models,
@@ -26,8 +27,6 @@ from sportstradamus.training.group_conditional_cdf._config import (
 from sportstradamus.training.group_conditional_cdf._contracts import (
     CDF_BRANCH_TOLERANCE,
     PLAYER_CV_FOLDS,
-    RANDOMIZED_PIT_DRAWS,
-    RANDOMIZED_PIT_SEED,
     ROLE_VALUES,
     TwoPartCalibrationBlob,
     TwoPartCalibrationFit,
