@@ -31,6 +31,7 @@ from sportstradamus.stats import (
     nfl_fp_weekly_aggregate,
 )
 from sportstradamus.stats.base import ComboSpec, Stats, apply_volume_budget
+from sportstradamus.stats.comp_pool import build_comps
 
 # Phase-1.5 lookback rule:
 #   - Post-week-4 (target_week >= 5) of the target's season: comp pool is
@@ -2001,7 +2002,7 @@ class StatsNFL(Stats):
                 np.sqrt(np.abs(np.asarray(list(stats["NFL"][position].values()))))
             )
             knn = BallTree(positionProfile)
-            comps[position] = self._build_comps(
+            comps[position] = build_comps(
                 knn, positionProfile, min_comps=_COMP_KNN_MIN, max_comps=_COMP_KNN_MAX
             )
 

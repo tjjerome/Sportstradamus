@@ -928,8 +928,8 @@ dead columns.
    their `gametime`/`own rest`/`opp rest` inputs never backfilled; see the §10 ledger).
 3. **QW-5 / A-1 — harvest more from the existing comp pool (NBA/WNBA/NFL/NHL).** The pool
    already computes pairs + distances (`_comp_pairs`, cached); emitting more aggregates is
-   near-free. In `_apply_comp_features` / `_nonmlb_comp_features` add: distance-weighted comp
-   **std**, comp **trend** (weighted mean of comps' `growth`), opponent-conditional comp mean on
+   near-free. In `apply_comp_features` / `nonmlb_comp_features` (`stats/comp_features.py`) add:
+   distance-weighted comp **std**, comp **trend** (weighted mean of comps' `growth`), opponent-conditional comp mean on
    the **raw scale** (today only the z-score is emitted), recency weighting of comp outcomes in
    the opponent merge. Evidence: `comps z` is a stable top-15 feature at ~10% importance —
    informative and under-harvested.

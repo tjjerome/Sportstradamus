@@ -28,6 +28,7 @@ from sportstradamus.stats.base import (
     fetch_upcoming_games,
     scale_team_volume_to_budget,
 )
+from sportstradamus.stats.comp_pool import build_comps
 from sportstradamus.stats.nba_client import NBAStatsError
 
 # Days since last fetch beyond which play-in and playoff logs are re-pulled (off-season catch-up)
@@ -734,7 +735,7 @@ class StatsNBA(Stats):
             ).fillna(0)
             positionProfile = positionProfile.mul(np.sqrt(list(pos_weights.values())))
             knn = BallTree(positionProfile)
-            comps[position] = self._build_comps(knn, positionProfile, min_comps=5, max_comps=20)
+            comps[position] = build_comps(knn, positionProfile, min_comps=5, max_comps=20)
 
         self.comps = comps
 

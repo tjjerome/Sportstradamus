@@ -136,7 +136,8 @@ Sportstradamus/
 
 | Module | What's in it |
 |---|---|
-| `base.py` | `Stats` base class. All shared logic: `load`, `update`, `parse_game`, `get_training_matrix`, `get_stats`, `get_volume_stats`, `profile_market`, player-comp KNN (`update_player_comps`), `trim_gamelog` |
+| `base.py` | `Stats` base class. All shared logic: `load`, `update`, `parse_game`, `get_training_matrix`, `get_stats`, `get_volume_stats`, `profile_market`, the per-week comp-pool cache (`update_player_comps`, `_ensure_comps`), `trim_gamelog` |
+| `comp_pool.py`, `comp_features.py` | Player comps. `build_comps` turns the tree a league class fits over a position's profiles into each player's nearest neighbours and distances; `apply_comp_features` writes a market's profile-level comp columns (`comps mean` and its spread, band and trend) and `nonmlb_comp_features` / `mlb_comp_features` the matchup-conditional ones of a `get_stats` row (`Player comps z`, `Defense comp n`) |
 | `nba.py` | `StatsNBA(Stats)` — NBA loading and features via `nba_api`; `nba_client.py` is its reliable transport wrapper for stats.nba.com / stats.wnba.com; `nba_season_tables.py` reads the NBA's and the WNBA's season-to-date bio and shot-location tables as of a day (stored per day in `data/leagues/<league>/season_tables/`), which the comp pool reads as of its date's eve |
 | `wnba.py` | `StatsWNBA(StatsNBA)` — WNBA, inherits from `StatsNBA` |
 | `mlb.py` | `StatsMLB(Stats)` — MLB via `statsapi`; `mlb_pitch.py` keeps per player-game pitch counts from Savant's game feed (`parse_game` going forward, `admin backfill-gamelog --league MLB` for history); `mlb_profile.py` turns them, with lineup spots and handedness, into profile and matchup inputs |

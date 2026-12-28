@@ -35,7 +35,8 @@ from sklearn.neighbors import BallTree
 from tqdm import tqdm
 
 from sportstradamus import data
-from sportstradamus.stats import Stats, StatsNBA, StatsNFL, StatsNHL, StatsWNBA
+from sportstradamus.stats import StatsNBA, StatsNFL, StatsNHL, StatsWNBA
+from sportstradamus.stats.comp_pool import build_comps
 
 # Minimum (prediction, actual) pairs required before the Spearman correlation
 # is computed in measure_comp_quality. Below this count the rank correlation
@@ -75,7 +76,7 @@ def build_weighted_comps(z_profile, weights, min_comps=5, max_comps=15):
 
     weighted = z_profile.mul(np.sqrt(np.abs(weights)))
     knn = BallTree(weighted.values)
-    return Stats._build_comps(knn, weighted, min_comps, max_comps)
+    return build_comps(knn, weighted, min_comps, max_comps)
 
 
 def measure_comp_quality(

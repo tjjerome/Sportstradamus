@@ -53,6 +53,12 @@ from sportstradamus.helpers.training_quotes import (
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import game_starts, nba_client, weather_features
 from sportstradamus.stats.collector_snapshots import DatedSnapshotStore, load_asof_features
+from sportstradamus.stats.comp_features import (
+    apply_comp_features,
+    mlb_comp_features,
+    nonmlb_comp_features,
+)
+from sportstradamus.stats.comp_pool import flatten_comp_records
 from sportstradamus.stats.model_dependencies import DEPENDENCY_NAMESPACE, load_model_dependency
 from sportstradamus.stats.nba_client import NBAStatsError
 
@@ -61,15 +67,8 @@ from sportstradamus.stats.nba_client import NBAStatsError
 # produced by 2-comp players whose means nearly coincide. See profile_market.
 _COMP_Z_CLIP: float = 10.0
 
-# Empirical-Bayes prior count for the ``comps mean (EB)`` shrinkage. The
-# shrinkage weight is ``K / (K + n_eff)`` where ``n_eff`` is the sum of
-# distance-weighted comp memberships (Efron & Morris 1975 JASA). At the
-# NFL-weekly granularity Albert (2008) and the comp-research brief
-# recommend K in the 8-12 band; 10 is the middle of that band.
-_COMP_EB_PRIOR_K: float = 10.0
-
 # Empirical-Bayes prior count for the career expanding-mean shrinkage toward the
-# per-position baseline (same K/(K+n) Efron-Morris form as _COMP_EB_PRIOR_K). K is
+# per-position baseline (same K/(K+n) Efron-Morris form as comp_features._COMP_EB_PRIOR_K). K is
 # the game count at which a player's own career mean and the position prior carry
 # equal weight. Cross-validated 2026-06-20 (held-out purged GroupKFold OOF +
 # deterministic model confirm): NFL -> 1 (the fitted gates prefer the lighter
@@ -77,20 +76,6 @@ _COMP_EB_PRIOR_K: float = 10.0
 # gates prefer the heavier prior, NBA near-inert). Per-league override below.
 _EXPANDING_EB_PRIOR_K: float = 10.0
 _EXPANDING_EB_PRIOR_K_BY_LEAGUE: dict[str, float] = {"NFL": 1.0}
-
-# Quantile bands for the ``comps p25`` / ``comps p75`` signals. Use the
-# distance-weighted comp distribution rather than the raw comp set: a
-# closer comp gets more vote, matching how ``comps mean`` is built.
-_COMP_QUANTILE_LO: float = 0.25
-_COMP_QUANTILE_HI: float = 0.75
-
-# Half-life (days) for recency-weighting comp (comp, opponent) outcomes in the
-# matchup-conditional comp lookup. A comp's game decays as
-# ``exp(-days_ago / halflife)`` so recent matchups dominate the raw/z estimate.
-# Cross-validated 2026-06-20 (held-out OOF): inert -- ``Player comps z recent`` is a
-# recency-reweighted convex combination, so H only re-weights within the mean (OOF
-# R² spread <= 0.0006 across H in {14..180}, all leagues); kept at 45.
-_COMP_RECENCY_HALFLIFE_DAYS: float = 45.0
 
 # Clip bounds for per-player projection scale ratios in get_volume_stats.
 # Floor prevents shrinking a player below 10% of their mean; cap prevents
@@ -253,19 +238,6 @@ def _profile_rows_for_teams(profile: pd.DataFrame, team_keys: pd.Index | list[st
     history. Replaces the former per-team hardcoded ``"GSV"`` guards.
     """
     return profile.reindex(team_keys)
-
-
-def _zscore_within_player(df: pd.DataFrame, player_col: str, market: str) -> pd.Series:
-    """Z-score each row's ``market`` value against that player's own mean and std.
-
-    Players with zero spread map to NaN before the divide and then fill 0, so a
-    player with a flat history contributes a neutral score rather than a divide-by-
-    zero. Casts ``df[market]`` to float in place; returns the z-scored series.
-    """
-    df[market] = df[market].astype(float)
-    groups = df.groupby(player_col)[market]
-    std = groups.transform("std").replace(0, np.nan)
-    return ((df[market] - groups.transform("mean")) / std).fillna(0)
 
 
 def _opening_day(day: date, season_start: date, game_dates: pd.Series) -> date:
@@ -801,43 +773,6 @@ class Stats:
         df.loc[mask, "moneyline"] = [ml_map.get(k, 0.5) for k in keys]
         df.loc[mask, "totals"] = [tot_map.get(k, default_total) for k in keys]
 
-    @staticmethod
-    def _build_comps(knn, profile_df, min_comps=5, max_comps=20):
-        """Build comp lists with distances using a hybrid k-NN + radius approach.
-        Guarantees at least min_comps and caps at max_comps per player.
-        Results are sorted by distance (closest first).
-        """
-        n_players = len(profile_df)
-        # +1 to k-NN query to account for self being excluded
-        k_floor = min(min_comps + 1, n_players)
-        k_ceil = min(max_comps, n_players - 1)
-
-        # Step 1: k-NN to get guaranteed minimum comps (includes self at distance 0)
-        d_knn, i_knn = knn.query(profile_df.values, k=k_floor)
-        # Step 2: radius from median of k-NN max distances
-        r = np.quantile(np.max(d_knn, axis=1), 0.5)
-        i_rad, d_rad = knn.query_radius(
-            profile_df.values, r, sort_results=True, return_distance=True
-        )
-
-        players = profile_df.index
-        comps = {}
-        for j in range(n_players):
-            # Merge k-NN and radius results, deduplicate, exclude self
-            seen = {}
-            for idx, dist in zip(i_knn[j], d_knn[j], strict=False):
-                if idx != j:
-                    seen[idx] = dist
-            for idx, dist in zip(i_rad[j], d_rad[j], strict=False):
-                if idx != j and (idx not in seen or dist < seen[idx]):
-                    seen[idx] = dist
-            sorted_pairs = sorted(seen.items(), key=lambda x: x[1])[:k_ceil]
-            comps[players[j]] = {
-                "comps": [str(players[idx]) for idx, _ in sorted_pairs],
-                "distances": [round(float(dist), 4) for _, dist in sorted_pairs],
-            }
-        return comps
-
     def update_player_comps(self) -> None:
         """League hook: refresh external data the comp build reads. Default no-op.
 
@@ -906,33 +841,6 @@ class Stats:
         self._comps_by_week[target_key] = self.comps
         self._current_comps_key = target_key
 
-    @staticmethod
-    def _flatten_comp_records(comps: dict) -> list[tuple]:
-        """Flatten ``{position: {player: {comps, distances}}}`` to
-        (player, comp, position, dist, weight) records, weight = 1/(1+dist).
-
-        Skips non-dict levels and MLB-style list comp structures (which yield no
-        records here). The Python tuple-loop runs once per comp-pool swap via the
-        ``_comp_pairs`` cache, not once per gameday.
-        """
-        records = []
-        for position, pos_comps in comps.items():
-            if not isinstance(pos_comps, dict):
-                continue
-            for player, comp_data in pos_comps.items():
-                if not isinstance(comp_data, dict):
-                    continue
-                comps_list = comp_data.get("comps")
-                dist_list = comp_data.get("distances")
-                if not comps_list or dist_list is None:
-                    continue
-                for comp, dist in zip(comps_list, dist_list, strict=False):
-                    if comp == player:
-                        continue
-                    d = float(dist)
-                    records.append((player, comp, position, d, 1.0 / (1.0 + d)))
-        return records
-
     def _comp_pairs(self) -> pd.DataFrame:
         """Return the static (player, comp, position, dist, weight) pairs DataFrame.
 
@@ -951,7 +859,7 @@ class Stats:
         if cached is not None:
             return cached
 
-        records = self._flatten_comp_records(self.comps)
+        records = flatten_comp_records(self.comps)
         if not records:
             pairs = pd.DataFrame(columns=["player", "comp", "position", "dist", "weight"])
         else:
@@ -960,42 +868,6 @@ class Stats:
             )
         self._comp_pairs_cache[key] = pairs
         return pairs
-
-    @staticmethod
-    def _vectorized_weighted_quantiles(
-        df_sorted: pd.DataFrame, qs: list[float]
-    ) -> dict[float, pd.Series]:
-        """Per-player distance-weighted quantile of ``comp_mean``.
-
-        Replaces the per-group ``DataFrame.groupby.apply(_weighted_q)`` recipe
-        with a single sort + cumsum + np.interp pass. ``df_sorted`` must hold
-        ``['player', 'comp_mean', 'weight']`` already ordered by
-        ``('player', 'comp_mean')``. Returns ``{q: Series(indexed by player)}``.
-        """
-        if df_sorted.empty:
-            return {q: pd.Series(dtype=float) for q in qs}
-
-        grouper = df_sorted.groupby("player", sort=False)
-        group_sizes = grouper.size()
-        players_idx = group_sizes.index
-        sizes = group_sizes.to_numpy()
-        starts = np.concatenate([[0], np.cumsum(sizes)[:-1]])
-        ends = starts + sizes
-
-        cum_w = grouper["weight"].cumsum().to_numpy()
-        total_w = grouper["weight"].transform("sum").to_numpy()
-        cum_norm = np.divide(cum_w, total_w, out=np.zeros_like(cum_w), where=total_w > 0)
-        vals = df_sorted["comp_mean"].to_numpy()
-
-        results: dict[float, pd.Series] = {}
-        for q in qs:
-            out = np.full(len(players_idx), np.nan, dtype=np.float64)
-            for i, (s, e) in enumerate(zip(starts, ends, strict=False)):
-                if total_w[s] <= 0:
-                    continue
-                out[i] = np.interp(q, cum_norm[s:e], vals[s:e])
-            results[q] = pd.Series(out, index=players_idx)
-        return results
 
     def _join_fp_team_features(self, date) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
         """League hook: return ``(team_features, defense_features)`` for ``date``.
@@ -1228,80 +1100,6 @@ class Stats:
             else:
                 self.defenseProfile[position] = positionGroups.mean().div(leagueavg) - 1
 
-    def _apply_comp_features(self, date, market, _all_mean, _all_trend):
-        # Pass ``date`` so the training-matrix iteration rebuilds the comp
-        # pool whenever the advancing date crosses into a new Wednesday-keyed
-        # week (see :meth:`_ensure_comps`). The inference / cron path passes
-        # today(), so it builds one pool on the first market and reuses it.
-        self._ensure_comps(date=date)
-        _pairs = self._comp_pairs()
-        if not _pairs.empty:
-            # Per-day dynamic step: bind market-specific ``_all_mean`` to the
-            # cached static pairs. The Python tuple-loop that flattens
-            # ``self.comps`` lives in ``_comp_pairs`` and only runs on
-            # comp-pool swap (per training week), not per gameday.
-            _cp_df_p = _pairs.loc[
-                _pairs["player"].isin(_all_mean.index), ["player", "comp", "weight"]
-            ].copy()
-            _cp_df_p["comp_mean"] = _cp_df_p["comp"].map(_all_mean)
-            _cp_df_p = _cp_df_p.dropna(subset=["comp_mean"])
-            if not _cp_df_p.empty:
-                _wsum_p = (
-                    (_cp_df_p["comp_mean"] * _cp_df_p["weight"]).groupby(_cp_df_p["player"]).sum()
-                )
-                _wcnt_p = _cp_df_p["weight"].groupby(_cp_df_p["player"]).sum()
-                _comp_wmean = (_wsum_p / _wcnt_p).reindex(self.playerProfile.index)
-                self.playerProfile["comps mean"] = _comp_wmean
-
-                # Empirical-Bayes shrinkage of the comp mean toward the
-                # position baseline. ``_comp_wmean`` is the distance-
-                # weighted estimator; ``n_eff`` (weight mass) substitutes
-                # for sample size in the K/(K+n) shrinkage factor. The
-                # baseline is the population mean of comp means rather
-                # than the global market mean -- that's the right anchor
-                # because the comp pool already filters on the position's
-                # usage band.
-                _baseline = float(_cp_df_p["comp_mean"].mean())
-                _shrinkage = _wcnt_p / (_wcnt_p + _COMP_EB_PRIOR_K)
-                _comp_eb = (_shrinkage * _comp_wmean + (1.0 - _shrinkage) * _baseline).reindex(
-                    self.playerProfile.index
-                )
-                self.playerProfile["comps mean (EB)"] = _comp_eb
-
-                # Distance-weighted comp p25 / p75: np.interp(q, cum_w_norm, sorted_vals)
-                # vectorized across all players via :meth:`_vectorized_weighted_quantiles`.
-                _sorted = (
-                    _cp_df_p[["player", "comp_mean", "weight"]]
-                    .sort_values(["player", "comp_mean"])
-                    .reset_index(drop=True)
-                )
-                _qs = self._vectorized_weighted_quantiles(
-                    _sorted, [_COMP_QUANTILE_LO, _COMP_QUANTILE_HI]
-                )
-                self.playerProfile["comps p25"] = _qs[_COMP_QUANTILE_LO].reindex(
-                    self.playerProfile.index
-                )
-                self.playerProfile["comps p75"] = _qs[_COMP_QUANTILE_HI].reindex(
-                    self.playerProfile.index
-                )
-
-                # Wide comp spread flags an unreliable ``comps mean`` anchor.
-                _dev = _cp_df_p["comp_mean"] - _cp_df_p["player"].map(_comp_wmean)
-                _wvar = (_dev**2 * _cp_df_p["weight"]).groupby(_cp_df_p["player"]).sum() / _wcnt_p
-                self.playerProfile["comps std"] = np.sqrt(_wvar).reindex(self.playerProfile.index)
-
-                # Distance-weighted mean of comps' recent market slope -- mirrors
-                # comps mean but over the per-player trend (_all_trend) rather
-                # than the level (_all_mean).
-                _cg = _cp_df_p.assign(comp_trend=_cp_df_p["comp"].map(_all_trend)).dropna(
-                    subset=["comp_trend"]
-                )
-                _g_wsum = (_cg["comp_trend"] * _cg["weight"]).groupby(_cg["player"]).sum()
-                _g_wcnt = _cg["weight"].groupby(_cg["player"]).sum()
-                self.playerProfile["comps trend"] = (_g_wsum / _g_wcnt).reindex(
-                    self.playerProfile.index
-                )
-
     def _begin_profile_market(self, market, date) -> "date | None":
         """Normalize ``date``, refresh the base profile for ``market``, and return it.
 
@@ -1467,7 +1265,12 @@ class Stats:
             _denom_dt = (_n_def * _SX2_dt - _SX_dt**2).replace(0, np.nan)
             self.defenseProfile["totals gain"] = (_n_def * _SXY_dt - _SX_dt * _SY_def) / _denom_dt
 
-        self._apply_comp_features(date, market, _all_mean, _all_trend)
+        # Pass ``date`` so the training-matrix iteration rebuilds the comp
+        # pool whenever the advancing date crosses into a new Wednesday-keyed
+        # week (see :meth:`_ensure_comps`). The inference / cron path passes
+        # today(), so it builds one pool on the first market and reuses it.
+        self._ensure_comps(date=date)
+        apply_comp_features(self.playerProfile, self._comp_pairs(), _all_mean, _all_trend)
 
         self.defenseProfile.fillna(0.0, inplace=True)
         self.teamProfile.fillna(0.0, inplace=True)
@@ -2031,158 +1834,28 @@ class Stats:
         """
         stats["Player comps z"] = 0.0
         if self.league == "MLB":
-            self._mlb_comp_features(stats, defstats, market, opponents)
-        else:
-            self._nonmlb_comp_features(stats, defstats, market, opponents, date)
-
-    def _mlb_comp_features(self, stats, defstats, market, opponents):
-        """MLB per-player comp-z: z-score each comp's outcome vs this opponent."""
-        player_col = self.log_strings["player"]
-        opp_col = self.log_strings["opponent"]
-        is_pitch_market = is_mlb_pitcher_market(market)
-        for player in stats.index:
-            compGames = self._mlb_comp_games(player, market, is_pitch_market, stats)
-            if compGames is None:
-                continue
-            scores = _zscore_within_player(compGames, player_col, market)
-            compGames[market] = scores
-            opp_comp_games = compGames.loc[compGames[opp_col] == opponents[player], market]
-            stats.loc[player, "Player comps z"] = opp_comp_games.mean()
-            defstats.loc[player, "comp n"] = opp_comp_games.count()
-
-    @staticmethod
-    def _mlb_comp_ids(pool: dict, pid) -> list:
-        """Comp id list for ``pid`` from a discretized ``{"comps": [...]}`` comp pool.
-
-        Falls back to ``[pid]`` (self-comp) when the pool has no entry, matching the
-        legacy bare-list ``pool.get(pid, [pid])`` behavior now that MLB affinity pools
-        carry the ``{"comps": ..., "distances": ...}`` shape shared with the other
-        leagues' KNN comps.
-        """
-        return pool.get(pid, {"comps": [pid]})["comps"]
-
-    def _mlb_comp_games(self, player, market, is_pitch_market, stats):
-        """Comp games backing one MLB player's comp-z, or ``None`` to skip the player.
-
-        For hitter markets also writes ``stats["Pitcher comps"]`` (the player's mean
-        vs their comparable opposing pitchers) before returning.
-        """
-        player_col = self.log_strings["player"]
-        playerGames = self.short_gamelog.loc[self.short_gamelog[player_col] == player]
-        if playerGames.empty:
-            return None
-        pid = playerGames["playerId"].mode()[0]
-        if is_pitch_market:
-            comps = self._mlb_comp_ids(self.comps["pitchers"], pid)
-            compGames = self.short_gamelog.loc[
-                self.short_gamelog["playerId"].isin(comps) & self.short_gamelog["starting pitcher"]
-            ].copy()
-            return None if compGames.empty else compGames
-
-        comps = self._mlb_comp_ids(self.comps["hitters"], pid)
-        compGames = self.short_gamelog.loc[
-            self.short_gamelog["playerId"].isin(comps) & self.short_gamelog["starting batter"]
-        ].copy()
-        if compGames.empty:
-            return None
-
-        pitch_id = self.short_gamelog.loc[
-            self.short_gamelog[player_col] == player, "opponent pitcher id"
-        ]
-        if pitch_id.empty:
-            return None
-
-        pitch_id = pitch_id.mode()[0]
-        pitchComps = self._mlb_comp_ids(self.comps["pitchers"], pitch_id)
-        pitchGames = playerGames.loc[playerGames["opponent pitcher id"].isin(pitchComps)]
-        if pitchGames.empty or pitchGames[market].mean() == 0:
-            stats.loc[player, "Pitcher comps"] = 0
-        else:
-            stats.loc[player, "Pitcher comps"] = (
-                playerGames[market].mean() / pitchGames[market].mean()
+            mlb_comp_features(
+                stats,
+                defstats,
+                market,
+                opponents,
+                is_pitch_market=is_mlb_pitcher_market(market),
+                short_gamelog=self.short_gamelog,
+                log_strings=self.log_strings,
+                comps=self.comps,
             )
-        return compGames
-
-    def _nonmlb_comp_features(self, stats, defstats, market, opponents, date):
-        """Non-MLB matchup-conditional comp lookup (vectorized).
-
-        The static ``(player, comp, position, dist, weight)`` table is built once per
-        comp-pool swap by :meth:`_comp_pairs`; here we attach the per-call opponent
-        and merge against the per-day z-scored gamelog to get each comp's outcome vs
-        this opponent, z-scored against the comp's own baseline and distance-weighted.
-        QW-5 adds a recency-weighted raw-scale mean and a recency-weighted z sibling.
-        """
-        opp_col = self.log_strings["opponent"]
-        player_col = self.log_strings["player"]
-        date_col = self.log_strings["date"]
-        gl_z = self.short_gamelog[[player_col, opp_col, market, date_col]].copy()
-        gl_z["_mkt_zscore"] = _zscore_within_player(gl_z, player_col, market)
-        _days_ago = (pd.Timestamp(date) - pd.to_datetime(gl_z[date_col])).dt.days
-        gl_z["_recency_w"] = np.exp(-_days_ago / _COMP_RECENCY_HALFLIFE_DAYS)
-
-        pairs = self._comp_pairs()
-        if pairs.empty:
-            return
-        pos_idx = stats["Player position"].astype(int) - 1
-        valid = (pos_idx >= 0) & (pos_idx < len(self.positions))
-        if not valid.any():
-            return
-
-        expected_pos = pd.Series(
-            np.asarray(self.positions)[pos_idx[valid].to_numpy()],
-            index=stats.index[valid],
-            name="expected_pos",
-        )
-        # Keep only pairs whose position matches the stats-side position assignment.
-        # Preserves the original lookup semantics (``self.comps[stats_position].get(
-        # player, ...)``) for players whose ``Player position`` disagrees with the
-        # comp-pool assignment.
-        cp_df = pairs.merge(
-            expected_pos.rename_axis("target_player").reset_index(),
-            left_on="player",
-            right_on="target_player",
-            how="inner",
-        )
-        cp_df = cp_df[cp_df["position"] == cp_df["expected_pos"]]
-        if cp_df.empty:
-            return
-
-        cp_df["opp"] = cp_df["player"].map(opponents)
-        # Mean distance to comps (player-side uniqueness signal -- not matchup-
-        # dependent). Carried on defstats only because cached training matrices know
-        # it under the ``Defense `` prefix.
-        defstats["comp distance"] = cp_df.groupby("player")["dist"].mean().reindex(defstats.index)
-        merged = cp_df.merge(
-            gl_z[[player_col, opp_col, market, "_mkt_zscore", "_recency_w"]],
-            left_on=["comp", "opp"],
-            right_on=[player_col, opp_col],
-            how="inner",
-            suffixes=("", "_gl"),
-        )
-        merged["weighted_z"] = merged["_mkt_zscore"] * merged["weight"]
-        comp_wsum = merged.groupby("player")["weighted_z"].sum()
-        comp_wcount = merged.groupby("player")["weight"].sum()
-        stats["Player comps z"] = (comp_wsum / comp_wcount).reindex(stats.index).fillna(0.0)
-        # Count of (comp, opponent) game observations backing each ``Player comps z``
-        # estimate. Stays on defstats for cached-matrix compatibility.
-        defstats["comp n"] = merged.groupby("player").size().reindex(defstats.index)
-
-        # Emitted alongside ``Player comps z`` (which stays distance-only) so
-        # the A/B picks the winner rather than silently regressing the shipped feature.
-        merged["_rw"] = merged["weight"] * merged["_recency_w"]
-        _rw_sum = merged.groupby("player")["_rw"].sum()
-        merged["_weighted_raw"] = merged[market] * merged["_rw"]
-        stats["Player comps raw"] = (
-            (merged.groupby("player")["_weighted_raw"].sum() / _rw_sum)
-            .reindex(stats.index)
-            .fillna(0.0)
-        )
-        merged["_weighted_z_recent"] = merged["_mkt_zscore"] * merged["_rw"]
-        stats["Player comps z recent"] = (
-            (merged.groupby("player")["_weighted_z_recent"].sum() / _rw_sum)
-            .reindex(stats.index)
-            .fillna(0.0)
-        )
+        else:
+            nonmlb_comp_features(
+                stats,
+                defstats,
+                market,
+                opponents,
+                date,
+                short_gamelog=self.short_gamelog,
+                log_strings=self.log_strings,
+                pairs=self._comp_pairs(),
+                positions=self.positions,
+            )
 
     def _join_defense_and_parks(self, stats, defstats, teams):
         """Join the defense profile and, for MLB, the per-team park factors."""

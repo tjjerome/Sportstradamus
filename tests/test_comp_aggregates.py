@@ -2,10 +2,10 @@
 
 QW-5 adds, reusing the cached ``_comp_pairs`` (weight = 1/(1+dist)) and the per-player
 recent-slope machinery (``_player_recent_slope``):
-  * ``comps std`` / ``comps trend`` (profile-level, in ``_apply_comp_features``;
+  * ``comps std`` / ``comps trend`` (profile-level, in ``apply_comp_features``;
     ``comps trend`` distance-weights the comps' recent market slope);
   * ``Player comps raw`` (raw-scale opponent-conditional mean) and
-    ``Player comps z recent`` (recency-weighted z), in ``_nonmlb_comp_features``.
+    ``Player comps z recent`` (recency-weighted z), in ``nonmlb_comp_features``.
 
 These pin the arithmetic on seeded comp pairs + a synthetic gamelog. The recency
 machinery is exercised two ways: with all comp games sharing a date the recency
@@ -22,6 +22,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.stats import StatsNBA
+from sportstradamus.stats.comp_features import apply_comp_features, nonmlb_comp_features
 
 GAMEDAY = date(2025, 3, 15)
 # C1 is the close comp (dist 0.25 -> weight 0.8), C2 the far one (dist 1.5 -> 0.4).
@@ -36,42 +37,44 @@ _PAIRS = pd.DataFrame(
 )
 
 
-def _seeded_nba(monkeypatch) -> StatsNBA:
-    s = StatsNBA()
-    monkeypatch.setattr(s, "_ensure_comps", lambda date=None: None)
-    s._comp_pairs_cache[None] = _PAIRS  # _current_comps_key defaults to None
-    return s
-
-
-def test_comps_std_and_trend_are_distance_weighted(monkeypatch):
-    s = _seeded_nba(monkeypatch)
-    s.playerProfile = pd.DataFrame(index=["T1", "C1", "C2"])
+def test_comps_std_and_trend_are_distance_weighted():
+    player_profile = pd.DataFrame(index=["T1", "C1", "C2"])
     all_mean = pd.Series({"T1": 15.0, "C1": 20.0, "C2": 10.0})
     # comps trend distance-weights the comps' per-player recent market slope.
     all_trend = pd.Series({"T1": 0.0, "C1": 2.0, "C2": -1.0})
 
-    s._apply_comp_features(GAMEDAY, "PTS", all_mean, all_trend)
+    apply_comp_features(player_profile, _PAIRS, all_mean, all_trend)
 
     wmean = (0.8 * 20 + 0.4 * 10) / 1.2
     wvar = (0.8 * (20 - wmean) ** 2 + 0.4 * (10 - wmean) ** 2) / 1.2
-    assert s.playerProfile.loc["T1", "comps std"] == pytest.approx(wvar**0.5)
+    assert player_profile.loc["T1", "comps std"] == pytest.approx(wvar**0.5)
     # trend = distance-weighted mean of the comps' growth slopes.
-    assert s.playerProfile.loc["T1", "comps trend"] == pytest.approx((0.8 * 2.0 + 0.4 * -1.0) / 1.2)
+    assert player_profile.loc["T1", "comps trend"] == pytest.approx((0.8 * 2.0 + 0.4 * -1.0) / 1.2)
 
 
-def _run_nonmlb(monkeypatch, rows) -> pd.DataFrame:
-    s = _seeded_nba(monkeypatch)
+def _run_nonmlb(rows) -> pd.DataFrame:
+    s = StatsNBA()
     ls = s.log_strings
-    s.short_gamelog = pd.DataFrame(
+    short_gamelog = pd.DataFrame(
         [{ls["player"]: p, ls["opponent"]: o, ls["date"]: d, "PTS": v} for p, o, d, v in rows]
     )
     stats = pd.DataFrame({"Player position": [1]}, index=["T1"])  # position 1 -> "P"
     defstats = pd.DataFrame(index=["T1"])
-    s._nonmlb_comp_features(stats, defstats, "PTS", {"T1": "DET"}, GAMEDAY)
+    nonmlb_comp_features(
+        stats,
+        defstats,
+        "PTS",
+        {"T1": "DET"},
+        GAMEDAY,
+        short_gamelog=short_gamelog,
+        log_strings=ls,
+        pairs=_PAIRS,
+        positions=s.positions,
+    )
     return stats
 
 
-def test_comps_raw_is_distance_weighted_opp_mean_when_recency_is_flat(monkeypatch):
+def test_comps_raw_is_distance_weighted_opp_mean_when_recency_is_flat():
     d5 = (GAMEDAY - timedelta(days=5)).isoformat()
     # All comp games share one date -> recency weight is a common factor that cancels.
     rows = [
@@ -80,14 +83,14 @@ def test_comps_raw_is_distance_weighted_opp_mean_when_recency_is_flat(monkeypatc
         ("C2", "DET", d5, 8.0),
         ("C2", "CHI", d5, 4.0),
     ]
-    out = _run_nonmlb(monkeypatch, rows)
+    out = _run_nonmlb(rows)
     # raw = (0.8*20 + 0.4*8) / 1.2 -- only the DET games, distance-weighted.
     assert out.loc["T1", "Player comps raw"] == pytest.approx((0.8 * 20 + 0.4 * 8) / 1.2)
     # With a uniform date the recency-weighted z collapses onto the distance-only z.
     assert out.loc["T1", "Player comps z recent"] == pytest.approx(out.loc["T1", "Player comps z"])
 
 
-def test_recency_weighting_pulls_raw_toward_the_recent_game(monkeypatch):
+def test_recency_weighting_pulls_raw_toward_the_recent_game():
     recent = (GAMEDAY - timedelta(days=1)).isoformat()
     old = (GAMEDAY - timedelta(days=200)).isoformat()
     rows = [
@@ -97,7 +100,7 @@ def test_recency_weighting_pulls_raw_toward_the_recent_game(monkeypatch):
         ("C2", "DET", recent, 8.0),
         ("C2", "CHI", recent, 4.0),
     ]
-    out = _run_nonmlb(monkeypatch, rows)
+    out = _run_nonmlb(rows)
     # Flat (distance-only) raw would be (0.8*mean(20,0) + 0.4*8)/1.2 = 9.33; recency
     # weights the recent 20 far above the 200-day-old 0, pulling raw well past it.
     assert out.loc["T1", "Player comps raw"] > 12.0

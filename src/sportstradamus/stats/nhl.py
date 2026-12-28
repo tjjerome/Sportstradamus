@@ -30,6 +30,7 @@ from sportstradamus.stats.base import (
     scale_team_volume_to_budget,
     scraper,
 )
+from sportstradamus.stats.comp_pool import build_comps
 from sportstradamus.stats.nhl_position_policy import allowed_nhl_positions
 from sportstradamus.stats.nhl_reports import (
     REPORT_COLUMNS,
@@ -465,7 +466,7 @@ class StatsNHL(Stats):
             positionProfile = positionProfile.mul(np.sqrt(list(stats["NHL"][position].values())))
             knn = BallTree(positionProfile)
             min_k = 4 if position == "G" else 5
-            comps[position] = self._build_comps(knn, positionProfile, min_comps=min_k, max_comps=20)
+            comps[position] = build_comps(knn, positionProfile, min_comps=min_k, max_comps=20)
 
         self.comps = comps
 
