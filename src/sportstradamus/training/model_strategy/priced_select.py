@@ -31,7 +31,7 @@ from sportstradamus.scripts.priced_score import (
     scope_table,
 )
 from sportstradamus.scripts.realized_replay import still_posted
-from sportstradamus.training.scorecard import _zero_inflated_mean
+from sportstradamus.training.gate_mean import _zero_inflated_mean
 
 # PR-1.5's prior spread of a recipe's true effect: P1 dMSE 1.0 % of the incumbent's MSE (the lane
 # measured 1.07 %), P2 dBrier 10 x1e-4 (the forward slope .77 implies 11-16; 10 leans

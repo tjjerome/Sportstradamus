@@ -20,6 +20,12 @@ from sportstradamus.helpers.bootstrap import (
 )
 from sportstradamus.helpers.distributions import _dp_cdf_pmf, _dp_ppf
 from sportstradamus.training import posthoc
+from sportstradamus.training.gate_mean import (
+    _GATE6_FIRE_ON,
+    _GATE6_STAR_REF_BASKETBALL,
+    _gate23_segment_match,
+    _segment_masks,
+)
 from sportstradamus.training.gate_probability import (
     _brier_inputs,
     _calibration_inputs,
@@ -55,13 +61,9 @@ from sportstradamus.training.scorecard import (
     _GATE2_STAR_Z_MAX,
     _GATE3_BENCH_Z_MAX,
     _GATE5_ECE_MAX,
-    _GATE6_FIRE_ON,
     _GATE6_MARGIN,
-    _GATE6_STAR_REF_BASKETBALL,
     _SUPERSEDE_S3_Z_MIN,
-    _gate23_segment_match,
     _memmel_sharpe_z,
-    _segment_masks,
     apply_thresholds,
     compute_gates,
     gate_row,
