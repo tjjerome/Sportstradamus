@@ -18,6 +18,7 @@ rail prints. All pinned below.
 
 from __future__ import annotations
 
+import itertools
 import json
 from decimal import Decimal
 from pathlib import Path
@@ -25,6 +26,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.optimize import brentq
+from scipy.stats import binom, multivariate_normal, norm
 
 from sportstradamus.dashboard.slip_engine import (
     _block_diagonal_sig,
@@ -36,6 +39,7 @@ from sportstradamus.dashboard.slip_engine import (
     score_slip,
     slip_correlation,
 )
+from sportstradamus.helpers import sleeper_payouts, underdog_payouts
 from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
 from sportstradamus.leg_schema import build_leg, leg_label
 from sportstradamus.prediction.entry_pricing import contextual_ev, settled_multiplier
@@ -43,12 +47,14 @@ from sportstradamus.prediction.joint import parlay_payout_prob, psd_or_none
 from sportstradamus.prediction.mixed_entries import (
     MixedQuote,
     posted_quote,
+    quoted_value,
     settled_quote_payout,
 )
 from sportstradamus.prediction.payouts import (
     LEG_LOSS,
     LEG_PUSH,
     LEG_WIN,
+    PAYOUT_CLIP_HI,
     SLEEPER_FULL_REFUND_MAX_SIZE,
     expected_payout_with_pushes,
     payout_curve_for,
@@ -261,6 +267,86 @@ def test_power_contribution_and_unconfirmed_four_pick_max():
     assert priced.lockable and priced.ev == pytest.approx(12 * 0.54**4)
 
 
+_FLEX_SIZE = 5
+
+
+def _beside_neutral_partners(row):
+    """Chance of each paying tier for a pick that hits, and for one that misses, beside four
+    partners at the chance where five such picks break even on ``row``; and that chance."""
+    tiers = np.arange(len(row))
+    even = brentq(lambda p: binom.pmf(tiers, _FLEX_SIZE, 1 - p) @ row - 1, 0, 1)
+    partners = _FLEX_SIZE - 1
+    return binom.pmf(tiers, partners, 1 - even), binom.pmf(tiers - 1, partners, 1 - even), even
+
+
+def test_underdog_flex_contribution_counts_a_bonus_only_on_a_hit():
+    row = np.array(underdog_payouts["flex"][_FLEX_SIZE])
+    hit, miss, even = _beside_neutral_partners(row)
+    offers = pd.DataFrame(
+        {
+            "Platform": "Underdog",
+            "Boost": [1.0, 1.4, 0.8, 0.0],
+            "Fit Prob": [even, 0.6, 0.6, 0.6],
+        }
+    )
+
+    value = contextual_ev(offers, _FLEX_SIZE)
+
+    assert value.iloc[0] == pytest.approx(1.0)  # a break-even pick among break-even partners
+    assert value.iloc[1] == pytest.approx(0.6 * (hit @ row) * 1.4 + 0.4 * (miss @ row))
+    assert value.iloc[2] == pytest.approx(0.8 * (0.6 * (hit @ row) + 0.4 * (miss @ row)))
+    assert np.isnan(value.iloc[3])
+    for size in (1, 7):
+        assert contextual_ev(offers, size).isna().all()
+
+
+def test_sleeper_flex_contribution_reads_the_fair_chance_off_the_other_side():
+    share = np.array(sleeper_payouts["flex_k"][_FLEX_SIZE])
+    tiers = np.arange(len(share))
+    hit, miss, even = _beside_neutral_partners(share / binom.pmf(tiers, _FLEX_SIZE, 0.5))
+
+    def worth(chance, boost, other_side):
+        """Each tier pays its share of the pot over the chance the app gives that tier, with
+        this pick at its no-vig chance and four even partners."""
+        fair = other_side / (other_side + boost)
+        partners = _FLEX_SIZE - 1
+        app_chance = binom.pmf(tiers, partners, 0.5) * fair + binom.pmf(
+            tiers - 1, partners, 0.5
+        ) * (1 - fair)
+        pays = np.minimum(share / app_chance, PAYOUT_CLIP_HI)
+        return chance * (hit @ pays) + (1 - chance) * (miss @ pays)
+
+    posted = pd.DataFrame(
+        {
+            "Platform": "Sleeper",
+            "Boost": [1.0, 1.8, 5.0, 1.8],
+            "Opp Boost": [1.0, 0.6, 0.01, 0.0],
+            "Fit Prob": [even, 0.4, 0.2, 0.4],
+        }
+    )
+    value = contextual_ev(posted, _FLEX_SIZE)
+    assert value.iloc[0] == pytest.approx(1.0)
+    assert value.iloc[1] == pytest.approx(worth(0.4, 1.8, 0.6))
+    assert value.iloc[2] == pytest.approx(worth(0.2, 5.0, 0.01))  # the top tier hits the ceiling
+    assert np.isnan(value.iloc[3])
+
+    both_sides = pd.DataFrame(
+        {
+            "Platform": "Sleeper",
+            "Bet": ["Over", "Under"],
+            "Boost": [1.8, 0.6],
+            "Payout Over": [1.8, 1.8],
+            "Payout Under": [0.6, 0.6],
+            "Fit Prob": [0.4, 0.7],
+        }
+    )
+    assert contextual_ev(both_sides, _FLEX_SIZE).tolist() == pytest.approx(
+        [worth(0.4, 1.8, 0.6), worth(0.7, 0.6, 1.8)]
+    )
+    one_side = both_sides.drop(columns=["Payout Over", "Payout Under"])
+    assert contextual_ev(one_side, _FLEX_SIZE).isna().all()
+
+
 def test_void_reduces_flex_without_switching_to_four_pick_power():
     legs = [_leg(str(i), "PTS", "Over", 20.5, 0.5, 1.0, str(i)) for i in range(5)]
     legs[-1]["push_prob"] = 1.0
@@ -274,6 +360,37 @@ def test_void_reduces_flex_without_switching_to_four_pick_power():
             same_team, [LEG_WIN] * 2 + [LEG_LOSS] * 2 + [LEG_PUSH], "Underdog", tiers=score.tiers
         )
         == 1
+    )
+
+
+def test_voids_reprice_what_is_left_on_the_apps_own_table():
+    legs = [
+        _leg(str(i), "PTS", "Over", 20.5, 0.5, 1.0, str(i)) | {"team": f"T{i}"} for i in range(5)
+    ]
+    power, flex = underdog_payouts["power"], underdog_payouts["flex"]
+
+    def paid(results, tiers, picks=legs, platform="Underdog"):
+        return settled_multiplier(picks[: len(results)], results, platform, tiers=tiers)
+
+    # All-or-nothing stays all-or-nothing a size down.
+    assert paid([LEG_WIN] * 3 + [LEG_PUSH], (power[4],)) == power[3]
+    assert paid([LEG_WIN] * 2 + [LEG_LOSS, LEG_PUSH], (power[4],)) == 0
+    # Flex stays Flex down to three picks and is all-or-nothing at two.
+    assert paid([LEG_WIN] * 2 + [LEG_LOSS] + [LEG_PUSH] * 2, tuple(flex[5])) == flex[3][1]
+    assert paid([LEG_WIN] * 2 + [LEG_PUSH], tuple(flex[3])) == power[2]
+    assert paid([LEG_WIN, LEG_LOSS, LEG_PUSH], tuple(flex[3])) == 0
+    # One pick left is no entry: the stake comes back whatever the pick does.
+    assert paid([LEG_LOSS, LEG_PUSH, LEG_PUSH], (power[3],)) == 1
+    # So are picks left on one team; a team name shared across leagues is two teams.
+    one_team = [legs[0] | {"team": "A"}, legs[1] | {"team": "A"}, legs[2]]
+    assert paid([LEG_LOSS, LEG_LOSS, LEG_PUSH], (power[3],), one_team) == 1
+    two_leagues = [one_team[0], one_team[1] | {"league": "NFL"}, legs[2]]
+    assert paid([LEG_WIN, LEG_WIN, LEG_PUSH], (power[3],), two_leagues) == power[2]
+    # Sleeper reprices on its own table and the picks' own multipliers.
+    boosted = [leg | {"boost": 1.5} for leg in legs]
+    sleeper_three = (sleeper_payouts["power"][3] * 1.5**3,)
+    assert paid([LEG_WIN] * 2 + [LEG_PUSH], sleeper_three, boosted, "Sleeper") == pytest.approx(
+        sleeper_payouts["power"][2] * 1.5**2
     )
 
 
@@ -370,6 +487,30 @@ def test_push_leg_routes_finite_ev():
     score = score_slip(legs, corr, _mods([]), platform="Underdog", bankroll=Decimal("1000"))
     assert np.isfinite(score.ev)
     assert score.bet_size == 3
+
+
+def test_correlated_picks_that_can_void_price_to_the_bivariate_normal():
+    """Two same-game picks pay 3.5x when both hit and hand the stake back when either voids,
+    so the sampled value has a closed form in the bivariate normal's rectangle chances."""
+    rho = 0.3
+    legs = [
+        _leg("A", "PTS", "Over", 20.5, 0.6, 1.0, "X/Y", push=0.1),
+        _leg("B", "REB", "Over", 8.5, 0.55, 1.0, "X/Y", push=0.08),
+    ]
+    corr = _corr([("X/Y", "A|PTS|Over", "B|REB|Over", rho)])
+    args = {"platform": "Underdog", "bankroll": Decimal("1000")}
+
+    score = score_slip(legs, corr, _mods([]), **args)
+
+    push = np.array([0.1, 0.08])
+    win = np.array([0.6, 0.55]) * (1 - push)
+    below = multivariate_normal(cov=[[1, rho], [rho, 1]]).cdf
+    low, high = norm.ppf(1 - win - push), norm.ppf(1 - win)  # a pick voids between the two
+    both_hit = 1 - norm.cdf(high).sum() + below(high)
+    both_void = below(high) - below([low[0], high[1]]) - below([high[0], low[1]]) + below(low)
+    expected = underdog_payouts["power"][2] * both_hit + (push.sum() - both_void)
+    assert score.ev == pytest.approx(expected, abs=0.01)
+    assert score.ev == score_slip(legs, corr, _mods([]), **args).ev  # the draws are seeded
 
 
 def test_sleeper_two_leg_slip_push_refunds_in_full_via_score_slip():
@@ -644,3 +785,58 @@ def test_the_implied_combo_payout_meets_the_apps_own_quotes():
     moneyline = np.array([1.79, 1.62 / 1.87, 2.33 / 1.87])
     priced = posted_quote("Underdog", moneyline, 0, even, np.eye(3), 1.0)
     assert float(priced.all_hit) == pytest.approx(6.50, rel=0.01)
+
+
+def test_a_combo_quote_pays_each_line_result_and_drops_a_table_size_per_void_pick():
+    """The line takes nine tenths of the stake, so the picks' table pays on the tenth held plus
+    nine tenths of what the line returned: its price, nothing, the stake, or half its price."""
+    boosts = np.array([1.2, 1.85, 0.9, 1.1])
+    even = np.full(4, 0.5)
+
+    quote = posted_quote("Underdog", boosts, 1, even, np.eye(4), 0.9)
+
+    held = {
+        "win": 0.1 + 0.9 * 1.85,
+        "loss": 0.1,
+        "push": 1.0,
+        "half": 0.1 + 0.9 * 1.85 / 2,
+        "void": 1.0,
+    }
+    picks = 1.2 * 0.9 * 1.1
+    table = {0: 6.5 * 0.9 * picks, 1: 3.5 * 0.9 * picks ** (2 / 3), 2: 1.0, 3: 1.0}
+    expected = {
+        (result, 0, voids): pays * share
+        for voids, pays in table.items()
+        for result, share in held.items()
+    }
+    assert {tier: float(amount) for tier, amount in quote.payouts.items()} == pytest.approx(
+        expected
+    )
+    assert settled_quote_payout(quote.records(), "half", 0, 1) == quote.payouts["half", 0, 1]
+
+    # A line that falls when a pick hits is paid its posted price, never more.
+    against = np.eye(4)
+    against[1, 0] = against[0, 1] = -0.3
+    assert posted_quote("Underdog", boosts, 1, even, against, 0.9).all_hit == quote.all_hit
+
+
+def test_a_combo_quote_is_valued_over_every_line_and_pick_result():
+    win, push = np.array([0.45, 0.5, 0.55]), np.array([0.1, 0.08, 0.0])
+    quote = posted_quote("Underdog", np.array([1.85, 1.0, 1.0]), 0, win, np.eye(3), 1.0)
+    chances = [{"win": w, "push": q, "loss": 1 - w - q} for w, q in zip(win, push, strict=True)]
+
+    def exact(tie):
+        total = 0.0
+        for line, *picks in itertools.product(("win", "push", "loss"), repeat=3):
+            tier = (tie if line == "push" else line, picks.count("loss"), picks.count("push"))
+            chance = np.prod([leg[r] for leg, r in zip(chances, (line, *picks), strict=True)])
+            total += chance * float(quote.payouts.get(tier, 0))
+        return total
+
+    value = quoted_value(win, push, np.eye(3), 0, quote, float(win.prod()))
+
+    assert value == pytest.approx(exact("push"), abs=0.01)
+    assert value == quoted_value(win, push, np.eye(3), 0, quote, float(win.prod()))
+    halved = quoted_value(win, push, np.eye(3), 0, quote, float(win.prod()), tie_result="half")
+    assert halved == pytest.approx(exact("half"), abs=0.01)
+    assert halved < value

@@ -26,6 +26,7 @@ from sportstradamus.prediction.payouts import (
     LEG_LOSS,
     LEG_PUSH,
     LEG_WIN,
+    SLEEPER_FULL_REFUND_MAX_SIZE,
     expected_payout_with_pushes,
     outcome_payouts,
     payout_curve_for,
@@ -590,6 +591,18 @@ def test_pricer_averages_the_rule_settlement_applies() -> None:
     )
 
     assert priced == pytest.approx(exact, abs=0.03)
+
+
+def test_sleepers_two_pick_refund_applies_only_when_a_pick_voids() -> None:
+    curve = {2: [3.0], 3: [5.0]}
+    rule = {"full_refund_below_size": SLEEPER_FULL_REFUND_MAX_SIZE}
+
+    assert _pays([LEG_WIN, LEG_WIN], 1.0, curve, **rule) == 3.0
+    assert _pays([LEG_WIN, LEG_LOSS], 1.0, curve, **rule) == 0.0
+    assert _pays([LEG_PUSH, LEG_LOSS], 1.0, curve, **rule) == 1.0
+    # Three picks are past the rule: a void drops the entry a size and a loss still busts it.
+    assert _pays([LEG_PUSH, LEG_WIN, LEG_WIN], 1.0, curve, **rule) == 3.0
+    assert _pays([LEG_PUSH, LEG_WIN, LEG_LOSS], 1.0, curve, **rule) == 0.0
 
 
 _HIT, _MISS, _PUSH = 0, 1, None  # analysis._resolve_leg's verdicts
