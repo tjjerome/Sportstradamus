@@ -41,7 +41,6 @@ from sportstradamus.scripts.tail_pricing import (
 )
 from sportstradamus.scripts.tail_scorecard import (
     _BASELINE_MOVED_AT,
-    _HEADLINE_COLUMNS,
     _cell_sidecar,
     _summarize,
     _write_sidecar,
@@ -604,10 +603,10 @@ def test_sidecar_row_is_the_cells_headline_row_under_its_identity(tmp_path):
     headline = summary[summary["scope"].eq("cell") & summary["split"].eq("all")]
     assert len(sidecar) == len(headline) == 2
     pd.testing.assert_frame_equal(
-        sidecar[headline_as_written]
-        .rename(columns={"market_read": "market"})
-        .reset_index(drop=True),
-        headline[_HEADLINE_COLUMNS].reset_index(drop=True),
+        sidecar[headline_as_written].reset_index(drop=True),
+        headline.rename(columns={"market": "market_read"})[headline_as_written].reset_index(
+            drop=True
+        ),
         check_dtype=False,  # the summary's split rows blank the counts and the flag
     )
     # Pinned for the reader through the parquet round trip: integer counts, a bool flag.

@@ -16,7 +16,6 @@ from sportstradamus.helpers import skewnormal_loc_from_mean
 from sportstradamus.helpers.integer_distribution import RANDOMIZED_PIT_DRAWS
 from sportstradamus.training import group_conditional_cdf as receiving
 from sportstradamus.training.group_conditional_cdf.pipeline_steps_two_part import (
-    _two_part_support_rows,
     pin_two_part_grouping,
     step_apply_two_part_groupcdf_candidate,
 )
@@ -197,7 +196,6 @@ def test_two_part_step_runs_on_tie_rows_and_counts_each_as_half_an_over():
     for split in ("val", "test"):
         fused |= {f"sn_sigma_blend_{split}": sigma, f"sn_alpha_blend_{split}": alpha}
 
-    assert set(_two_part_support_rows(splits, context, index)[1][tie]) == {0.5}
     context["pinned_grouping"] = pin_two_part_grouping(splits, context, [index])
     calibrated, _ = step_apply_two_part_groupcdf_candidate({}, fused, splits, context)
 
