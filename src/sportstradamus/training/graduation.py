@@ -313,6 +313,27 @@ def graduated_cells(model_stats_path: Path, live_metrics_path: Path) -> set[tupl
     return set(zip(grad["league"], grad["market"], strict=False))
 
 
+def _cells_by_ship(
+    meta: dict[str, dict[str, dict]],
+    model_stats_path: Path,
+    *,
+    ship: bool,
+    shipped: tuple[str, ...],
+) -> list[tuple[str, str]]:
+    """Cells whose stat_meta ``shipped`` is in ``shipped`` and whose scored ``ship`` equals ``ship``."""
+    if not model_stats_path.exists():
+        return []
+    stats = pd.read_parquet(model_stats_path, columns=["league", "market", "ship"])
+    hit = stats["ship"].eq(ship).fillna(False).astype(bool)
+    hit_rows = set(zip(stats.loc[hit, "league"], stats.loc[hit, "market"], strict=False))
+    return [
+        (league, market)
+        for league, markets in meta.items()
+        for market, cell in markets.items()
+        if cell.get("shipped") in shipped and (league, market) in hit_rows
+    ]
+
+
 def served_cells_failing_ship(
     meta: dict[str, dict[str, dict]],
     model_stats_path: Path,
@@ -326,17 +347,7 @@ def served_cells_failing_ship(
     parquet or an ``NA`` ``ship`` (no scored evidence) is not a failure — only
     an explicit ``ship == False`` flags.
     """
-    if not model_stats_path.exists():
-        return []
-    stats = pd.read_parquet(model_stats_path, columns=["league", "market", "ship"])
-    failed = stats["ship"].eq(False).fillna(False).astype(bool)
-    failing_rows = set(zip(stats.loc[failed, "league"], stats.loc[failed, "market"], strict=False))
-    return [
-        (league, market)
-        for league, markets in meta.items()
-        for market, cell in markets.items()
-        if cell.get("shipped") in ("devel", "main") and (league, market) in failing_rows
-    ]
+    return _cells_by_ship(meta, model_stats_path, ship=False, shipped=("devel", "main"))
 
 
 def free_passer_cells(
@@ -353,14 +364,4 @@ def free_passer_cells(
     an ``NA`` ``ship`` (no scored evidence) is not a pass — only an explicit
     ``ship == True`` qualifies.
     """
-    if not model_stats_path.exists():
-        return []
-    stats = pd.read_parquet(model_stats_path, columns=["league", "market", "ship"])
-    passed = stats["ship"].eq(True).fillna(False).astype(bool)
-    passing_rows = set(zip(stats.loc[passed, "league"], stats.loc[passed, "market"], strict=False))
-    return [
-        (league, market)
-        for league, markets in meta.items()
-        for market, cell in markets.items()
-        if cell.get("shipped") == "withheld" and (league, market) in passing_rows
-    ]
+    return _cells_by_ship(meta, model_stats_path, ship=True, shipped=("withheld",))
