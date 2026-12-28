@@ -15,6 +15,12 @@ import pytest
 from click.testing import CliRunner
 
 from sportstradamus.training import group_conditional_cdf as receiving
+from sportstradamus.training.gate_shape import (
+    _gate4_iqr_spread,
+    _ks_uniform,
+    _randomized_pit_draws,
+    _randomized_pit_ks,
+)
 from sportstradamus.training.group_conditional_cdf._pool import fixed_pool_blob
 from sportstradamus.training.model_strategy import (
     STRATEGY_SIGNATURE_CSV_COLUMN,
@@ -35,13 +41,9 @@ from sportstradamus.training.predictive import (
 from sportstradamus.training.scorecard import (
     _SUPERSEDE_S3_Z_MIN,
     _ece_debias_offset,
-    _gate4_iqr_spread,
     _gate5_ece_debiased,
     _gate5_ece_equal_mass,
-    _ks_uniform,
     _memmel_sharpe_z,
-    _randomized_pit_draws,
-    _randomized_pit_ks,
     _signed_decode_strategy,
     _supersede_paired_brier_ci,
     _supersede_paired_sharpe,

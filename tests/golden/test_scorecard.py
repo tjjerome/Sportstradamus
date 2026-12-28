@@ -20,6 +20,16 @@ from sportstradamus.helpers.bootstrap import (
 )
 from sportstradamus.helpers.distributions import _dp_cdf_pmf, _dp_ppf
 from sportstradamus.training import posthoc
+from sportstradamus.training.gate_shape import (
+    _GATE4_KS_NOISE_COEF,
+    _GATE4_PIT_KS_DELTA,
+    _dispersion_diagnostics,
+    _gate4_iqr_spread,
+    _ks_uniform,
+    _randomized_pit_draws,
+    _randomized_pit_ks,
+    _tail_ks_uniform,
+)
 from sportstradamus.training.model_strategy import (
     artifact_identity_columns,
     build_artifact_identity,
@@ -37,8 +47,6 @@ from sportstradamus.training.scorecard import (
     _GATE1_NONINF_MARGIN,
     _GATE2_STAR_Z_MAX,
     _GATE3_BENCH_Z_MAX,
-    _GATE4_KS_NOISE_COEF,
-    _GATE4_PIT_KS_DELTA,
     _GATE5_ECE_MAX,
     _GATE6_FIRE_ON,
     _GATE6_MARGIN,
@@ -46,18 +54,12 @@ from sportstradamus.training.scorecard import (
     _SUPERSEDE_S3_Z_MIN,
     _brier_inputs,
     _calibration_inputs,
-    _dispersion_diagnostics,
     _gate1_brier_ci,
-    _gate4_iqr_spread,
     _gate5_ece_debiased,
     _gate5_ece_equal_mass,
     _gate23_segment_match,
-    _ks_uniform,
     _memmel_sharpe_z,
-    _randomized_pit_draws,
-    _randomized_pit_ks,
     _segment_masks,
-    _tail_ks_uniform,
     apply_thresholds,
     compute_gates,
     fit_skewnorm_dispersion_c,
