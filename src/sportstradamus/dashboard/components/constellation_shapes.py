@@ -237,7 +237,7 @@ def assign_templates(
     templates = catalog["templates"]
     deck = list(templates)
     seed = f"{date}|{catalog['version']}".encode()
-    random.Random(int(hashlib.md5(seed).hexdigest(), 16)).shuffle(deck)
+    random.Random(int(hashlib.md5(seed, usedforsecurity=False).hexdigest(), 16)).shuffle(deck)
 
     dealt: Counter = Counter()
     assignment: dict[Hashable, str | None] = {}

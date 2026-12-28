@@ -71,7 +71,7 @@ def throw_cluster(
     Reserves the throw it takes (appending to ``rects`` and ``discs``) and returns
     the legs' px positions in row order plus the label's px position.
     """
-    rng = random.Random(int(hashlib.md5(game.encode()).hexdigest(), 16))
+    rng = random.Random(int(hashlib.md5(game.encode(), usedforsecurity=False).hexdigest(), 16))
     lift = _label_lift(size, label_px)
     pad = _label_pad(size)
     width = len(game) * _CHAR_WIDTH_EM * label_px + 2 * pad

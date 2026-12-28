@@ -205,7 +205,7 @@ def _scatter_darts(
     at = (target[0] * px[0], target[1] * px[1])
     home = min(mains_px, key=lambda main: math.dist(at, mains_px[main]), default=None)
     r_lo = size / 2 + _STAR_GAP_PX + (sizes[home] / 2 if home else 0.0)
-    rng = random.Random(int(hashlib.md5(key.encode()).hexdigest(), 16))
+    rng = random.Random(int(hashlib.md5(key.encode(), usedforsecurity=False).hexdigest(), 16))
     own: list[tuple[float, float]] = []
     other: list[tuple[float, float]] = []
     for ring in range(DEEP_RINGS):
@@ -243,7 +243,9 @@ def _open_target(
     half = [main for main in sorted(main_pos) if side == 0 or main_pos[main][0] * side >= 0]
     if not half:
         return (side * _SIDE_FALLBACK_X, 0.0)
-    return main_pos[half[int(hashlib.md5(key.encode()).hexdigest(), 16) % len(half)]]
+    return main_pos[
+        half[int(hashlib.md5(key.encode(), usedforsecurity=False).hexdigest(), 16) % len(half)]
+    ]
 
 
 def _half(team: str | None, teams: Sequence[str]) -> float:
