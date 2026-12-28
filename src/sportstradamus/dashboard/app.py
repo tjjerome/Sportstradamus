@@ -15,18 +15,30 @@ if _src_dir not in sys.path:
 
 import streamlit as st
 
-from sportstradamus.dashboard import theme
-from sportstradamus.dashboard.components.deep_dive import drop_detail_on_page_change
-from sportstradamus.dashboard.components.locked_shelf import render_locked_shelf
-from sportstradamus.dashboard.components.slip_dock import render_slip_dock
-from sportstradamus.dashboard.components.slip_state import init_slip_state
-from sportstradamus.dashboard.viewport import is_mobile
-
 st.set_page_config(
     page_title="Sportstradamus Dashboard",
     page_icon=str(Path(__file__).parent / "static/favicon.svg"),
     layout="wide",
 )
+
+# helpers.config reads its git-ignored config and credential files as it is imported, and
+# every page imports it. On a machine without them no page can run, so the app says which
+# file is missing once, here, in place of the import's traceback on every page.
+try:
+    from sportstradamus.dashboard import theme
+    from sportstradamus.dashboard.components.deep_dive import drop_detail_on_page_change
+    from sportstradamus.dashboard.components.locked_shelf import render_locked_shelf
+    from sportstradamus.dashboard.components.slip_dock import render_slip_dock
+    from sportstradamus.dashboard.components.slip_state import init_slip_state
+    from sportstradamus.dashboard.viewport import is_mobile
+except FileNotFoundError as missing:
+    st.error(
+        f"Sportstradamus is not set up on this machine: `{missing.filename}` is missing. "
+        'Create the credential and config stubs (CONTRIBUTING.md, "Credential and config '
+        'stubs"), then run `sportstradamus confer`, `meditate` and `prophecize` once '
+        "(README.md) to write the snapshots these pages read."
+    )
+    st.stop()
 
 # Reserved commissioned-logo slot (docs/art_briefs/logo_guru.md): neither file is
 # committed today, so this renders nothing and the sidebar keeps its plain text

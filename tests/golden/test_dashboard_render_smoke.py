@@ -61,11 +61,13 @@ Streamlit run hit, so its pin slices the ``summary_rows`` → ``summary_df`` blo
 
 from __future__ import annotations
 
+import errno
 import html
 import importlib
 import json
 import pathlib
 import re
+import sys
 import textwrap
 from pathlib import Path
 
@@ -169,6 +171,28 @@ def test_app_boots_and_tonight_renders(monkeypatch, tmp_path):
     at.run()
     assert not at.exception
     assert _hero_kicker(at) == "TONIGHT'S SLATE"
+
+
+def test_app_names_the_missing_file_when_the_data_tree_is_not_set_up(monkeypatch):
+    """``helpers.config`` reads git-ignored config files as it is imported, so on a machine
+    without them every page showed the import's raw ``FileNotFoundError`` traceback."""
+    missing = "/srv/sportstradamus/data/config/book_weights.json"
+
+    def no_such_file(*_):
+        raise FileNotFoundError(errno.ENOENT, "No such file or directory", missing)
+
+    # theme.py calls ambient_css as it is imported: import it afresh with that call failing,
+    # the way the config module fails on its first missing file.
+    monkeypatch.setattr("sportstradamus.dashboard.assets.ambient_css", no_such_file)
+    monkeypatch.delitem(sys.modules, "sportstradamus.dashboard.theme", raising=False)
+    monkeypatch.delattr("sportstradamus.dashboard.theme", raising=False)
+
+    at = AppTest.from_file(str(_APP), default_timeout=30).run()
+    assert not at.exception
+    (error,) = at.error
+    assert missing in error.value
+    assert "CONTRIBUTING.md" in error.value
+    assert not at.get("html")
 
 
 def _tonight_cards(monkeypatch, tmp_path, rows: list[dict]) -> list[str]:
