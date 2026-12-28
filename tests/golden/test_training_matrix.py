@@ -48,10 +48,10 @@ LOG_STRINGS = {
 def no_game_starts(tmp_path, monkeypatch):
     """An empty start store whose schedules list nothing: every row reads at 12:00 UTC."""
     monkeypatch.setattr(game_starts, "LEAGUES_DIR", tmp_path)
-    for league in ("NBA", "NFL", "MLB"):
-        monkeypatch.setitem(
-            game_starts._SOURCES, league, lambda _league, _missing: pd.Series(dtype=object)
-        )
+    unlisted = dict.fromkeys(
+        ("NBA", "NFL", "MLB"), lambda _league, _missing: pd.Series(dtype=object)
+    )
+    monkeypatch.setattr(game_starts, "_SOURCES", unlisted)
 
 
 def _training_stats(league: str, gamelog: pd.DataFrame, **hooks) -> SimpleNamespace:

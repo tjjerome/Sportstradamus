@@ -52,7 +52,7 @@ def _schedule_lists(monkeypatch, league: str, starts: dict[str, str]) -> list[li
         fetches.append(sorted(missing["game_id"]))
         return pd.Series(starts, dtype=object)
 
-    monkeypatch.setitem(game_starts._SOURCES, league, fetch)
+    monkeypatch.setattr(game_starts, "_SOURCES", {league: fetch})
     return fetches
 
 
