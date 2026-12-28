@@ -239,3 +239,6 @@ new_ud_api/
 
 # DevTools HAR captures anywhere in the tree: they hold live session cookies
 *.har
+
+# mutmut's working copy
+mutants/

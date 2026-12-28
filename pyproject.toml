@@ -444,6 +444,27 @@ ignore-docstrings = true
 ignore-imports = true
 ignore-signatures = true
 
+# Mutation testing, run by hand on the pricing arithmetic (CONTRIBUTING.md "Mutation runs");
+# not a gate. Point source_paths at another module to test its tests.
+[tool.mutmut]
+source_paths = [
+    "src/sportstradamus/prediction/payouts.py",
+    "src/sportstradamus/prediction/entry_pricing.py",
+    "src/sportstradamus/prediction/mixed_entries.py",
+]
+pytest_add_cli_args_test_selection = [
+    "tests/golden/test_ledger.py",
+    "tests/golden/test_ledger_settlement_e2e.py",
+    "tests/golden/test_pair_correlation.py",
+    "tests/golden/test_parlay_search.py",
+    "tests/golden/test_slip_builder.py",
+    "tests/golden/test_slip_engine.py",
+    "tests/golden/test_story_menu.py",
+    "tests/golden/test_team_legs.py",
+]
+pytest_add_cli_args = ["-p", "no:cacheprovider", "-n0", "-m", "not integration and not diagnostics"]
+also_copy = ["src", "tests", "scripts", "docs"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [

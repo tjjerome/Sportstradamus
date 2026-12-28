@@ -62,7 +62,7 @@ The creds stub is just empty strings:
 
 ```bash
 scripts/check.sh          # fast: ruff check + format, the default pytest run
-scripts/check.sh --full   # + slow tests, integration (fake mode, no network), duplicate-code
+scripts/check.sh --full   # + mypy, slow tests, integration (fake mode, no network), duplicate-code
 ```
 
 Run the fast gate as you work; `--full` must pass before a PR is ready (the
@@ -81,6 +81,34 @@ The test tree, for orientation:
   (`poetry run pytest -m diagnostics`)
 
 Tests over about a second carry `@pytest.mark.slow` and run only in `--full`.
+
+When you name test files by hand, give them in sorted order. pytest drops
+`tests/golden/conftest.py`'s fixtures ("fixture not found") when the list goes
+from `tests/golden/` to another folder and back; a directory or the default run
+never hits this.
+
+A `DeprecationWarning` or `FutureWarning` raised from a `sportstradamus` module
+fails the test that reaches it (`filterwarnings` in `pyproject.toml`). Fix the
+call; the listed exceptions each wait on a named upgrade.
+
+### Mutation runs
+
+`mutmut` changes the code one operator at a time and reruns the tests that
+cover it; a change no test notices is a gap. It is a tool for a session on one
+module's tests, not a gate. `[tool.mutmut]` in `pyproject.toml` points it at the
+payout and entry-pricing arithmetic:
+
+```bash
+poetry run mutmut run --max-children 4   # about six minutes on this target
+poetry run mutmut results                # the survivors
+poetry run mutmut show <name>            # one survivor's diff
+```
+
+Read the survivors by function. A cluster in one function means a rule nothing
+checks: write the test with an expected value worked out apart from the code.
+Lone survivors on clip bounds or `<` against `<=` on a continuous draw change
+no output and are left. To test another module's tests, change `source_paths`
+and the test selection for the session.
 
 If you intentionally change a CLI flag or add a command, regenerate the
 affected snapshot and commit the new fixture with your change:
