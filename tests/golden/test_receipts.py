@@ -297,6 +297,10 @@ def test_settled_game_lines_count_at_their_own_result_and_posted_price(monkeypat
 
 def test_sport_filter_narrows_the_by_side_panel(monkeypatch, tmp_path):
     at = _receipts_page(monkeypatch, tmp_path)
+    # A second click on a lit segment used to clear the switch while the page went on reading
+    # its default, so nothing showed which window or split was in force.
+    for key in ("receipts_window", "receipts_by_side_split"):
+        assert at.segmented_control(key=key).proto.required
     at.segmented_control(key="_sport_widget").set_value("NBA").run()
     at.segmented_control(key="receipts_by_side_split").set_value("league").run()
     assert not at.exception

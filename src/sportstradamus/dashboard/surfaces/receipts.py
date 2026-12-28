@@ -94,16 +94,14 @@ df["_date"] = pd.to_datetime(df["Date"], errors="coerce").dt.date
 
 # The window scopes the hero, its cumulative units and worst month, and the by-side
 # panel; every other df-consuming section below keeps reading the full filtered df.
-window = (
-    st.segmented_control(
-        "Window",
-        WINDOW_OPTIONS,
-        default="All",
-        format_func=lambda w: WINDOW_LABELS.get(w, w),
-        key="receipts_window",
-        label_visibility="collapsed",
-    )
-    or "All"
+window = st.segmented_control(
+    "Window",
+    WINDOW_OPTIONS,
+    default="All",
+    required=True,
+    format_func=lambda w: WINDOW_LABELS.get(w, w),
+    key="receipts_window",
+    label_visibility="collapsed",
 )
 df_windowed = window_offers(df, window, datetime.now(UTC))
 recommended = df_windowed[df_windowed["Recommended"]]

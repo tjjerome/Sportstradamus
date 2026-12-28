@@ -382,7 +382,9 @@ def test_game_replay_pairs_shared_scores_with_pooled_prices_before_history_loads
     recent = at.dataframe[0].value
     assert recent["Pillar"].tolist() == ["Model"]
     assert recent.loc[0, ["Brier", "ROI", "Wagers", "Pending"]].tolist() == [0.18, -0.15, 4, 1]
-    at.segmented_control(key="game_replay_horizon").set_value("3mo").run()
+    period = at.segmented_control(key="game_replay_horizon")
+    assert period.proto.required
+    period.set_value("3mo").run()
     assert not at.exception
     long = at.dataframe[0].value
     assert long.loc[0, ["Game Window", "Pillar", "Brier"]].tolist() == [
