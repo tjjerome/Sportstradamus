@@ -415,6 +415,10 @@ button[data-variant="segmented_control"][aria-checked="true"]{
 /* A number typed into a field is a numeral like any other: config.toml's one body font would set
    it in Spectral (DESIGN §2). The element name outranks Streamlit's own one-class rule. */
 input[data-testid="stNumberInputField"]{font-family:'IBM Plex Mono',monospace}
+/* A tertiary button is as narrow as its icon, 14px: an unseen margin on each side makes the
+   target 26px, past WCAG 2.5.8's 24, and stops short of a neighbour 14px away. */
+[data-testid="stBaseButton-tertiary"]{position:relative}
+[data-testid="stBaseButton-tertiary"]::after{content:"";position:absolute;inset:0 -6px}
 .starfield{position:fixed;inset:0;z-index:-1;pointer-events:none;
   background:
     __STARFIELD_DUST__}
