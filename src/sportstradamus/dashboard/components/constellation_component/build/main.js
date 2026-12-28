@@ -854,7 +854,9 @@
       : "Model win " + pct(cd[8]) + " · Model EV " + modelEv;
     // An alternate rung names its ladder's main line (layout.meta.alts) on its leg line; a
     // line's card has no leg line, so the note takes one of its own.
-    const leg = isLine ? [] : [esc(market) + " · " + esc(bet) + " " + esc(line)];
+    const leg = isLine
+      ? []
+      : [esc(market) + " · " + esc(bet) + ' <span class="cst-num">' + esc(line) + "</span>"];
     const alt = meta.alts && meta.alts[cd[0]];
     if (alt) leg.push(esc(alt));
     return [

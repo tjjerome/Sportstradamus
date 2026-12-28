@@ -101,6 +101,34 @@ def test_diverging_ramp_mirrors_config() -> None:
     )
 
 
+# DESIGN.md §6: the sanctioned faces and nothing else, so no named system font as a fallback.
+_SANCTIONED_FACES = {"Spectral", "Cinzel", "Cormorant Garamond", "IBM Plex Mono"}
+_GENERIC_FACES = {"serif", "monospace", "inherit"}
+
+
+def test_stylesheets_and_component_pages_name_only_the_sanctioned_faces() -> None:
+    """The constellation's hover card was set in IBM Plex Sans over a system-ui fallback: a
+    face outside the set, in an iframe the config.toml fonts never reach."""
+    pages = sorted((_SRC / "dashboard/components").glob("*_component/build/index.html"))
+    sources = _stylesheets() | {
+        f"{page.parent.parent.name} page": page.read_text(encoding="utf-8") for page in pages
+    }
+    for name, text in sources.items():
+        values = re.findall(r"font-family\s*:\s*([^;}]+)", text)
+        values += re.findall(r'font-family="([^"]+)"', text)
+        named = {
+            face.strip(" '\"\n")
+            for value in values
+            for face in value.replace("!important", "").split(",")
+        }
+        loaded = {
+            family.split(":")[0].replace("+", " ")
+            for family in re.findall(r"family=([^&'\"]+)", text)
+        }
+        assert named <= _SANCTIONED_FACES | _GENERIC_FACES, f"{name}: {sorted(named)}"
+        assert loaded <= _SANCTIONED_FACES, f"{name}: {sorted(loaded)}"
+
+
 def test_design_md_present_with_rules() -> None:
     text = (_REPO / "DESIGN.md").read_text(encoding="utf-8")
     for needle in ("Design tokens (FIXED", "## 6. NEVER", "FIXED vs FLEXIBLE"):
