@@ -35,7 +35,6 @@ from scipy.stats import nbinom, skewnorm
 
 from sportstradamus.helpers.distributions import (
     DecodedParams,
-    _dp_mean,
     decode_predictive_mean,
     predictive_std,
 )
@@ -364,8 +363,10 @@ def test_scorecard_decode_of_the_dump_recovers_the_anchored_mean(anchor, monkeyp
             elif dist == "NegBin":
                 np.testing.assert_allclose(nbinom.mean(dump["R"], 1.0 - dump["NB_P"]), served.ev)
             else:
-                recovered = _dp_mean(dump["DP_MU"].to_numpy(), dump["DP_PHI"].to_numpy())
-                np.testing.assert_allclose(recovered, served.ev, rtol=1e-5)
+                recovered = decode_predictive_mean(
+                    {"mu": dump["DP_MU"], "phi": dump["DP_PHI"]}, dist
+                )
+                np.testing.assert_allclose(recovered.ev, served.ev, rtol=1e-5)
 
 
 def test_a_pickle_without_the_key_still_serves_and_decodes_byte_identical(monkeypatch, subtests):

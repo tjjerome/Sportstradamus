@@ -454,7 +454,7 @@ def _fuse_skewnormal(splits: dict) -> dict:
         "gate_test": None,
         "gate_validation": None,
     }
-    return fusion._fuse_skewnormal({}, decoded, splits, CV, 0.0, "crps_1se")
+    return fusion.step_fuse_predictions(decoded, splits, "SkewNormal", CV, 0.0, "crps_1se")
 
 
 def _fuse_dpo(splits: dict) -> dict:
@@ -465,7 +465,7 @@ def _fuse_dpo(splits: dict) -> dict:
         "phi": np.ones(3),
         "phi_validation": np.ones(n),
     }
-    return fusion._fuse_dpo({}, decoded, splits, CV, "crps")
+    return fusion.step_fuse_predictions(decoded, splits, "DPO", CV, 0.0, "crps")
 
 
 @pytest.mark.parametrize(
