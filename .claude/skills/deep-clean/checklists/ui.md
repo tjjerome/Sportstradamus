@@ -42,8 +42,8 @@ Ask the owner whether this default still holds before starting (`SKILL.md`, ques
   owner, because the tokens are FIXED.
 - **P9**: `AppTest` tests for the money loop and for every fix join the default suite. Browser
   checks (screenshots, keyboard walk, zoom, widths, reduced motion) run from this skill on the dev
-  box and never enter CI. The three boxes only a person can tick (representative users, human
-  design review, a domain expert on terminology) go to the owner by name.
+  box and never enter CI. The boxes only a person can tick (representative users and human design
+  review here, the domain expert's read in P5) go to the owner by name.
 
 ## How each part reads for the CLI
 

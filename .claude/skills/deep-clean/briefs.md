@@ -13,6 +13,9 @@ fixed.
 
 Read first: AGENTS.md (binding), then <lane documents>, then the checklist at <path>.
 
+The worktree has the CI stubs for credentials and config already staged and no real data, so a
+data-backed test skips; that is expected.
+
 Rules:
 - Behaviour-preserving unless the commit names the defect it fixes; a defect is fixed test-first.
 - Nothing that changes a served probability, a price, a stake, a board or ledger row, a persisted
@@ -42,6 +45,8 @@ Return, as your final message and nothing else:
 ```
 
 ## Lane: one package, code checklist
+
+Stage the CI stubs in the worktree before you hand it over: without them no test imports.
 
 Lane documents: `checklists/code.md` (readings first), the package's rows in
 `docs/ARCHITECTURE.md` §Package Map, `.claude/skills/tidy/SKILL.md`.
@@ -84,9 +89,11 @@ Add: "`--help` and `CliRunner` with temp paths are your tools"; the inconsistenc
 
 Lane documents: `DESIGN.md`, `docs/dashboard_ux_redesign.md`, `checklists/ui.md` (the default
 split and the dashboard reading), and the screenshot folders the coordinator captured.
-Split by files: money loop (Tonight, Board, Games, slip and offer components, `data.py`);
-Receipts and Lab; theme, `app.py`, the launch command and the JS components. One worker owns
-`data.py`. Shared test files (`test_dashboard_render_smoke.py`, `test_dashboard_components.py`)
+Split by files: money loop (Tonight, Board, Games, the slip and offer components, `data.py`,
+`slip_engine.py`, `legs.py`, `lenses.py`, `columns.py`, `narrative.py`, `grid.py`); Receipts and
+Lab; theme (`theme.py`, `app.py`, the launch command, `viewport.py`, `assets.py`, `hero.py`,
+`glyphs.py`, the constellation modules and the JS components). List the package and check that
+every file has one owner; `data.py` above all. Shared test files (`test_dashboard_render_smoke.py`, `test_dashboard_components.py`)
 take new tests next to related ones, never at the end, so cherry-picks do not collide.
 Add: "do not start Streamlit or a browser: the coordinator does the live checks"; the extra
 ledger headings DEFERRED LOOK ITEMS (tag, page, element, now, proposed, checklist box,

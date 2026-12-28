@@ -10,7 +10,7 @@ the code it has to reach changes between deep cleans.
 Before the first commit of any change that moves or rewrites code in `training/`, `stats/`,
 `model/`, `prediction/`, `blend/`, `simulation/` or `strategies/` without meaning to change what it
 computes. Not for comment, docstring or dead-code commits, and not
-for a pure rename: `scripts/rename_proof.py` proves that from the syntax trees in seconds.
+for a pure rename: `rename_proof.py` proves that from the syntax trees in seconds.
 
 ## The shape
 
@@ -62,9 +62,23 @@ of the worktree's code (not symlinks: `Path(__file__).resolve()` follows a symli
 worktree and paths stop agreeing) and a `data/` folder of symlinks into the main checkout's data,
 with `config/` built from the main checkout's files overridden by the worktree's tracked ones.
 Run with `PYTHONPATH=<scratch>/src`. Read-only work only: a write through a symlink changes the
-real data. The dashboard also needs the worktree's `.streamlit/`, real copies of the files under
-`data/runtime/` it writes, and the stub credentials from `tests/ci_fixtures/creds/` (never the
-real ones; without any, every page is an error box). Serve it with
-`SPORTSTRADAMUS_ARCHIVE_READ_ONLY=1` on a spare port and stop it when you finish.
+real data.
+
+**For the dashboard** the scratch tree also needs the worktree's `.streamlit/`, real copies of the files
+directly under `data/runtime/`, and the stub credentials from `tests/ci_fixtures/creds/` (never the
+real ones; without any, every page is an error box). Serve it, and
+stop it when you finish, with
+
+    PYTHONPATH=<scratch>/src SPORTSTRADAMUS_ARCHIVE_READ_ONLY=1 <main checkout>/.venv/bin/python \
+      -m streamlit run <scratch>/src/sportstradamus/dashboard/app.py \
+      --server.port <port> --server.headless true --browser.gatherUsageStats false
+
+**A data tree, for tests.** The integration suite rewrites config and runtime files, so it never
+runs over symlinks. Add a detached worktree of the commit, *copy* `training_data`, `models`,
+`model_dependencies`, `leagues`, `player_data`, `team_data`, `training`, `fantasypoints` and
+`runtime` from the main checkout's data folder into it (about 7 GB), copy the `config/` files the
+commit does not track, and stage the stub credentials. `tests/diagnostics/test_star_lean.py` also
+reads `test_sets/NFL*`: link those files for that one test. Leave out `archive/`: no test may reach
+the real one. Remove the worktree when the wave is done.
 
 Give a harness an absolute output path if it changes directory.

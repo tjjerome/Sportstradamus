@@ -2,15 +2,17 @@
 
     python rename_proof.py <old-ref> <new-ref> [path]        (run from the repo root; default src)
 
-Prints every pair of identifiers or strings that differs, every place the trees differ in shape,
-and every module whose imports changed in number. For a pure rename the shape list is empty and
-each pair is a rename you meant. Docstrings and comments are not compared.
+Prints every pair of identifiers, strings or import sources that differs, every place the trees
+differ in shape, and every module that imports a different number of names. For a pure rename
+the shape list is empty and each pair is a rename you meant. Read the pairs: a changed file name
+or an import pointed at another module is listed there too. Docstrings and comments are not
+compared.
 """
 
 import ast
 import subprocess
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 DEFINITIONS = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 IMPORTS = (ast.Import, ast.ImportFrom)
@@ -20,18 +22,20 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
 
 
-def parse(ref: str, path: str) -> tuple[ast.Module, set[str]]:
-    """The module without docstrings or top-level imports, and those imports: isort moves them."""
+def parse(ref: str, path: str) -> tuple[ast.Module, list[str]]:
+    """The module without docstrings or top-level imports, and the source of each imported name:
+    isort moves the statements, so only the sources are compared.
+    """
     tree = ast.parse(git("show", f"{ref}:{path}"))
     for node in ast.walk(tree):
         if isinstance(node, DEFINITIONS) and ast.get_docstring(node, clean=False) is not None:
             node.body = node.body[1:]
-    imported = {
-        f"{getattr(statement, 'module', '')}:{alias.name}"
+    imported = sorted(
+        statement.module or "." if isinstance(statement, ast.ImportFrom) else alias.name
         for statement in tree.body
         if isinstance(statement, IMPORTS)
         for alias in statement.names
-    }
+    )
     tree.body = [s for s in tree.body if not isinstance(s, IMPORTS)]
     return tree, imported
 
@@ -70,6 +74,10 @@ def main() -> None:
         new, new_imports = parse(new_ref, paths[-1])
         if len(old_imports) != len(new_imports):
             shape.append(f"{paths[-1]}: {len(old_imports)} imports became {len(new_imports)}")
+        gone = sorted((Counter(old_imports) - Counter(new_imports)).elements())
+        come = sorted((Counter(new_imports) - Counter(old_imports)).elements())
+        for before, after in zip(gone, come, strict=False):
+            pairs[f"import from {before}", after].add(paths[-1])
         compare(old, new, paths[-1], pairs, shape)
     for (before, after), files in sorted(pairs.items()):
         print(f"{before} -> {after}  ({len(files)} files)")

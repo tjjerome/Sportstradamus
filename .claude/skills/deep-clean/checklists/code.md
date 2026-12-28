@@ -51,7 +51,8 @@ sentence about what a script or job does is checked against the script, not agai
 Changelog entries are one line each.
 
 **Pass 9, tests, static analysis, CI.** The mypy ratchet list (`[[tool.mypy.overrides]]`) only
-shrinks: regenerate it from a run with the list off. Tests sit at a production seam; a test that
+shrinks: run mypy with a copy of the config that has the list removed, and list only the modules
+that still report an error. Tests sit at a production seam; a test that
 reaches a private name is rewritten through the public function, deleted where a seam test covers
 it, or the helper is promoted when it is the unit worth pinning (the worker brief for this is in
 `briefs.md`). `tests/ci_skips.txt` pins the skip set under `CI=1`: compare the `-rs` skip list
