@@ -9,9 +9,8 @@ import pandas as pd
 import pytest
 from click.testing import CliRunner
 
-from sportstradamus.training import artifacts
+from sportstradamus.training import artifacts, model_fit
 from sportstradamus.training import cli as training_cli
-from sportstradamus.training import pipeline as pipe
 from sportstradamus.training.cli import meditate
 from sportstradamus.training.structural_context import build_affine_expert_context
 from sportstradamus.training.structural_strategies import AFFINE_STRATEGY
@@ -178,8 +177,8 @@ def test_experts_fit_per_discovered_position_with_pooled_columns_labels_and_para
         code = int(pd.to_numeric(X_train["Player position"]).iloc[0])
         return f"expert-{code}"
 
-    monkeypatch.setattr(pipe, "_step_fit_model", _fit)
-    experts, fitted_context = pipe._step_fit_affine_experts(
+    monkeypatch.setattr(model_fit, "_step_fit_model", _fit)
+    experts, fitted_context = model_fit._step_fit_affine_experts(
         context,
         dist="SkewNormal",
         dist_obj="same-dist-object",
@@ -257,8 +256,8 @@ def test_prediction_dispatch_overwrites_by_index_and_keeps_unknown_pooled(monkey
             index=frame.index,
         )
 
-    monkeypatch.setattr(pipe, "predict_lss_params", _predict)
-    result = pipe._step_predict_splits(
+    monkeypatch.setattr(model_fit, "predict_lss_params", _predict)
+    result = model_fit._step_predict_splits(
         "pooled",
         "SkewNormal",
         splits,
@@ -287,8 +286,8 @@ def test_nonfinite_expert_prediction_kills_and_atomically_restores_all_pooled(mo
             values[frame.index.get_loc(24)] = np.nan
         return pd.DataFrame({"loc": values, "scale": 1.0, "skewness": 0.0}, index=frame.index)
 
-    monkeypatch.setattr(pipe, "predict_lss_params", _predict)
-    result = pipe._step_predict_splits(
+    monkeypatch.setattr(model_fit, "predict_lss_params", _predict)
+    result = model_fit._step_predict_splits(
         "pooled",
         "SkewNormal",
         splits,

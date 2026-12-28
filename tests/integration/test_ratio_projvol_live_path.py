@@ -25,7 +25,7 @@ from sportstradamus.stats import StatsNBA
 from sportstradamus.training import baselines
 from sportstradamus.training.hyperparams import DETERMINISTIC_FIXED_PARAMS
 from sportstradamus.training.lss_fit import fit_predict_params
-from sportstradamus.training.pipeline import DETERMINISTIC_SEED
+from sportstradamus.training.model_fit import DETERMINISTIC_SEED
 from sportstradamus.training.splits import _step_build_splits
 
 _GATE_N_ROWS = 4000

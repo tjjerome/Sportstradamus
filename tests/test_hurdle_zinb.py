@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportstradamus.training.pipeline import DETERMINISTIC_SEED
+from sportstradamus.training.model_fit import DETERMINISTIC_SEED
 
 
 def _data(n: int = 4000, seed: int = 0) -> tuple[pd.DataFrame, np.ndarray]:

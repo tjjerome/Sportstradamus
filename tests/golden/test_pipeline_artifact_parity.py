@@ -13,8 +13,8 @@ from sportstradamus.training import (
     dispersion,
     distribution_selection,
     fit_diagnostics,
+    model_fit,
 )
-from sportstradamus.training import pipeline as pipe
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
     STRUCTURAL_ROW_FIELDS,
 )
@@ -263,8 +263,8 @@ def test_split_metadata_stays_aligned_when_prediction_sorts_test_rows(monkeypatc
     def _predict(_model, _dist, frame, **_kwargs):
         return pd.DataFrame({"location": np.arange(len(frame), dtype=float)}, index=frame.index)
 
-    monkeypatch.setattr(pipe, "predict_lss_params", _predict)
-    pipe._step_predict_splits(
+    monkeypatch.setattr(model_fit, "predict_lss_params", _predict)
+    model_fit._step_predict_splits(
         object(),
         "SkewNormal",
         splits,
