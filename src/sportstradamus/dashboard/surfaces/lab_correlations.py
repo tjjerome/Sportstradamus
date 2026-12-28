@@ -15,14 +15,12 @@ from sportstradamus.dashboard.components.hero import (
     section,
     stat_strip,
 )
-from sportstradamus.dashboard.components.lab_filters import render_lab_filters
 from sportstradamus.dashboard.data import (
     format_ts,
     load_corr_market_summary,
     load_history,
     load_parlays,
     load_resolve_meta,
-    load_stat_meta,
     sidebar_filters,
     sport_filtered,
 )
@@ -61,13 +59,6 @@ _SCOPES = {"same_team": "Same team", "opposing": "Opposing"}
 meta = load_resolve_meta()
 page_hero("CORRELATIONS", format_ts(meta["last_run"]) if meta.get("last_run") else None)
 desk_only_notice()
-
-
-# Mounted for session consistency with the other two Lab pages (widget keys are
-# shared across all three); this page's frames are one-row-per-parlay or a
-# market-pair grid, neither of which fits apply_lab_filters' (league, market)
-# join contract, so no frame here is re-filtered through the selection.
-render_lab_filters(load_stat_meta(), collapsed=True)
 
 history = load_history()
 parlays = load_parlays(columns=_PARLAY_SCALAR_COLS)

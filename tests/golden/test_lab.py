@@ -17,7 +17,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 from streamlit.util import calc_hash
@@ -356,36 +355,6 @@ def _open(at: AppTest, page: str) -> None:
     at._page_hash = calc_hash(page.replace("_", "-"))
     at.run()
     assert not at.exception
-
-
-@pytest.mark.slow
-def test_a_cell_filter_follows_the_user_across_the_lab_pages(monkeypatch, tmp_path):
-    """A filter chosen on one Lab page is still chosen, and still named, on the next one.
-
-    Streamlit drops a widget's value when another page opens, whatever its key, so the chip
-    strip named for one run a filter the page under it no longer applied, and the choice was
-    gone on the way back.
-    """
-    for module in ("sportstradamus.helpers.io", "sportstradamus.dashboard.data"):
-        monkeypatch.setattr(f"{module}.HISTORY_PATH", tmp_path / "history.parquet")
-        monkeypatch.setattr(f"{module}.PARLAY_HIST_PATH", tmp_path / "parlay_hist.parquet")
-    monkeypatch.setattr("sportstradamus.helpers.io.PARLAY_HIST_DIR", tmp_path / "parlay_hist")
-    st.cache_data.clear()
-
-    at = AppTest.from_file(str(_APP), default_timeout=30)
-    at.run()
-    _open(at, "lab_diagnostics")
-    family = at.multiselect(key="lab_filter_dist").options[0]
-    at.multiselect(key="lab_filter_dist").set_value([family]).run()
-
-    _open(at, "lab_correlations")
-    assert at.multiselect(key="lab_filter_dist").value == [family]
-    assert f"Distribution: {family}" in [caption.value for caption in at.caption]
-
-    # EV Fit draws no filter; the choice still waits on the pages that do.
-    _open(at, "lab_ev_fit")
-    _open(at, "lab_diagnostics")
-    assert at.multiselect(key="lab_filter_dist").value == [family]
 
 
 # A table as the nightly job wrote it before market levels and the simulation's weight.

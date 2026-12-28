@@ -1,9 +1,8 @@
 """Shared diagnostic-filter panel over ``stat_meta.json`` axes (DESIGN spec §3.7).
 
-Diagnostics, Correlations, and Training are one "Lab" made of three surfaces sharing a
-single granular filter over the real training-config dimensions (distribution family,
-target normalization, post-hoc corrector, and the sparser Optuna search axes). The
-selection follows the user across all three pages.
+Diagnostics and Training share a single granular filter over the real training-config
+dimensions (distribution family, target normalization, post-hoc corrector, and the sparser
+Optuna search axes). The selection follows the user from one page to the other.
 
 :func:`render_lab_filters` renders the panel (full multiselect grid or a collapsed
 one-line chip strip + expander) and returns the selection dict.
@@ -76,7 +75,7 @@ def render_lab_filters(meta: pd.DataFrame, *, collapsed: bool) -> dict[str, list
     """Render the shared Lab filter panel and return the current selection.
 
     ``collapsed=False`` (Diagnostics) renders every axis as its own multiselect.
-    ``collapsed=True`` (Correlations, Training) renders a one-line chip summary of
+    ``collapsed=True`` (Training) renders a one-line chip summary of
     the active selection with an expander that reveals the same multiselects.
     A selection made on one Lab page is still selected when the user opens another.
 

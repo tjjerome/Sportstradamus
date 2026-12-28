@@ -867,6 +867,38 @@ def test_lab_training_says_when_no_cell_passes_the_filters(monkeypatch, tmp_path
 
 
 @pytest.mark.slow
+@pytest.mark.slow
+def test_a_cell_filter_follows_the_user_across_the_lab_pages(monkeypatch, tmp_path):
+    """A filter chosen on Diagnostics is still chosen, and still named, on Training.
+
+    Streamlit drops a widget's value when another page opens, whatever its key, so the chip
+    strip named for one run a filter the page under it no longer applied, and the choice was
+    gone on the way back. Correlations, whose parlays and market pairs are not cells, drew the
+    same filters and applied none of them.
+    """
+    for module in ("sportstradamus.helpers.io", "sportstradamus.dashboard.data"):
+        monkeypatch.setattr(f"{module}.HISTORY_PATH", tmp_path / "history.parquet")
+        monkeypatch.setattr(f"{module}.PARLAY_HIST_PATH", tmp_path / "parlay_hist.parquet")
+    monkeypatch.setattr("sportstradamus.helpers.io.PARLAY_HIST_DIR", tmp_path / "parlay_hist")
+    at = _training_lab(monkeypatch, tmp_path, _TRAINING_ROWS)
+
+    def open_page(page: str) -> list[str]:
+        at.switch_page(f"surfaces/{page}.py")
+        at._page_hash = calc_hash(page.replace("_", "-"))
+        at.run()
+        assert not at.exception
+        return [box.key for box in at.multiselect if box.key.startswith("lab_filter_")]
+
+    open_page("lab_diagnostics")
+    family = at.multiselect(key="lab_filter_dist").options[0]
+    at.multiselect(key="lab_filter_dist").set_value([family]).run()
+
+    assert not open_page("lab_correlations")
+    open_page("lab_training")
+    assert at.multiselect(key="lab_filter_dist").value == [family]
+    assert f"Distribution: {family}" in [caption.value for caption in at.caption]
+
+
 def test_games_shows_the_forecast_before_either_app_posts_a_prop(monkeypatch, tmp_path):
     from tests.golden.sim_game_rows import sim_games
 
