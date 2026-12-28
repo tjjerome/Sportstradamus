@@ -25,11 +25,11 @@ from sportstradamus.stats.base import (
     Stats,
     archive,
     fetch_upcoming_games,
-    scale_team_volume_to_budget,
 )
 from sportstradamus.stats.combo_quote import ComboSpec
 from sportstradamus.stats.comp_pool import build_comps
 from sportstradamus.stats.nba_client import NBAStatsError
+from sportstradamus.stats.volume import load_volume_model_params, scale_team_volume_to_budget
 
 # Days since last fetch beyond which play-in and playoff logs are re-pulled (off-season catch-up)
 _CATCHUP_THRESHOLD_DAYS: int = 150
@@ -1274,7 +1274,7 @@ class StatsNBA(Stats):
         in place.
         """
         market = "MIN"
-        if not self.load_volume_model_params(offers, market, date):
+        if not load_volume_model_params(self, offers, market, date):
             return []
 
         # Budget parameters derived from historical gamelogs (methodology in

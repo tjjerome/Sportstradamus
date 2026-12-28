@@ -1,7 +1,7 @@
 """Pins for the serve-time volume path every league's ``get_volume_stats`` shares.
 
 ``VOLUME_STATS`` is the one list of volume denominators: the Stats classes project from it and
-``prune_model_pickle`` keeps its pickles. ``Stats.load_volume_model_params`` flattens offers ->
+``prune_model_pickle`` keeps its pickles. ``load_volume_model_params`` flattens offers ->
 profile_market/get_depth/get_stats -> loads the ``models/{league}_{market}.mdl`` pickle (cached)
 -> slices to ``expected_columns`` -> ``set_model_start_values`` -> ``model.predict`` -> decodes
 -> writes ``proj {market} mean`` / ``proj {market} std`` into ``playerProfile``. Both the
@@ -25,11 +25,11 @@ import pytest
 from sportstradamus.helpers.distributions import _dp_mean
 from sportstradamus.helpers.io import VOLUME_STATS
 from sportstradamus.model.model_prob import _decode_skewnormal
-from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, base
-from sportstradamus.stats.base import (
+from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, volume
+from sportstradamus.stats.volume import (
     _VOLUME_SCALE_RATIO_FLOOR,
-    Stats,
     apply_volume_budget,
+    load_volume_model_params,
     scale_team_volume_to_budget,
 )
 from sportstradamus.training.markets import ALL_MARKETS
@@ -55,7 +55,7 @@ _SEED_COLUMNS = ["MeanYr", "STDYr", "ZeroYr"]
 def _stub_start_values(monkeypatch):
     # The seeding is exercised for real by the seeding tests; elsewhere a no-op
     # removes the MeanYr/STDYr/ZeroYr coupling so only the head is under test.
-    monkeypatch.setattr(base, "set_model_start_values", lambda *a, **k: None)
+    monkeypatch.setattr(volume, "set_model_start_values", lambda *a, **k: None)
 
 
 class _StubModel:
@@ -72,10 +72,6 @@ class _StubModel:
 class _Stub:
     """Minimal Stats stand-in: records the head's profile/depth/stats wiring and
     serves a fixed feature frame so output depends only on the scaffolding."""
-
-    # The pickle/dependency resolution is part of what is under test, so the
-    # stub borrows the real one rather than reimplementing the cache protocol.
-    _load_volume_model = Stats._load_volume_model
 
     def __init__(self, league, player_stats, player_profile, cache):
         self.league = league
@@ -103,7 +99,7 @@ def _run(league, market, player_stats, player_profile, filedict, **kwargs):
         player_profile,
         {f"{league}_{market}".replace(" ", "-"): filedict},
     )
-    assert Stats.load_volume_model_params(stub, _OFFERS, market, _DATE, **kwargs) is True
+    assert load_volume_model_params(stub, _OFFERS, market, _DATE, **kwargs) is True
     return stub
 
 
@@ -333,7 +329,7 @@ def test_missing_pickle_returns_false_and_leaves_profile_untouched():
     player_profile = pd.DataFrame({"keep": [1, 2]}, index=["A", "B"])
     stub = _Stub("ZZZ", player_stats, player_profile.copy(), {})
 
-    result = Stats.load_volume_model_params(stub, _OFFERS, "absent", _DATE)
+    result = load_volume_model_params(stub, _OFFERS, "absent", _DATE)
 
     assert result is False
     pd.testing.assert_frame_equal(stub.playerProfile, player_profile)
@@ -358,7 +354,7 @@ def test_snapshot_only_dependency_inference_zero_aligns_absent_historical_featur
     )
     stub.snapshot_only_rebuild = True
 
-    assert Stats.load_volume_model_params(stub, _OFFERS, "attempts", _DATE) is True
+    assert load_volume_model_params(stub, _OFFERS, "attempts", _DATE) is True
     assert model.seen.columns.tolist() == ["Home", "MeanYr", "Player age_asof", "Team proe"]
     assert model.seen[["Player age_asof", "Team proe"]].eq(0).all().all()
 
@@ -379,7 +375,7 @@ def test_live_dependency_inference_keeps_missing_feature_failure_strict(_stub_st
     )
 
     with pytest.raises(KeyError, match="Player age_asof"):
-        Stats.load_volume_model_params(stub, _OFFERS, "attempts", _DATE)
+        load_volume_model_params(stub, _OFFERS, "attempts", _DATE)
 
 
 _BUDGET_PARAMS = {

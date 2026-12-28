@@ -6,7 +6,7 @@ decoded mean for the booster's prediction while every shape field stays as decod
 outside the strategy identity, so either pickle signs the corner it always did. Four paths
 decode a pickle: the market path (``model_prob._decode_model_params``), the feature-parity
 monitor (``feature_parity.score``), the volume-projection head
-(``Stats.load_volume_model_params``) and training (``decode._step_decode_predictions``). For a
+(``stats.volume.load_volume_model_params``) and training (``decode._step_decode_predictions``). For a
 gated SkewNormal, a NegBin and a Double Poisson cell these pins hold that:
 
 - serving resolves the pickle's identity, and the four paths decode the same mean and shape,
@@ -40,8 +40,8 @@ from sportstradamus.helpers.distributions import (
     predictive_std,
 )
 from sportstradamus.scripts import feature_parity
-from sportstradamus.stats import base
-from sportstradamus.stats.base import Stats
+from sportstradamus.stats import volume as volume_module
+from sportstradamus.stats.volume import load_volume_model_params
 from sportstradamus.training import artifacts, baselines, decode
 from sportstradamus.training.model_strategy import (
     MODEL_STRATEGY_MODEL_KEY,
@@ -140,8 +140,6 @@ class _StubLSS:
 
 class _VolumeStub:
     """The slice of ``Stats`` the volume head reads, serving one cached pickle."""
-
-    _load_volume_model = Stats._load_volume_model
 
     def __init__(self, filedict: dict):
         self.league = LEAGUE
@@ -249,7 +247,7 @@ def _assert_same(decoded: DecodedParams, reference: DecodedParams) -> None:
 def _decode_four_ways(dist: str, booster, monkeypatch) -> dict[str, DecodedParams]:
     """One frame decoded by every path: training with ``booster``, serving with its pickle."""
     monkeypatch.setattr(mp, "set_model_start_values", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(base, "set_model_start_values", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(volume_module, "set_model_start_values", lambda *_args, **_kwargs: None)
     case = CASES[dist]
     filedict = _pickle(dist, booster)
     # Serving refuses a pickle whose signed identity does not resolve, before it decodes.
@@ -282,7 +280,7 @@ def _decode_four_ways(dist: str, booster, monkeypatch) -> dict[str, DecodedParam
         filedict.get("mean_anchor"),
     )
     volume = _VolumeStub(filedict)
-    assert Stats.load_volume_model_params(volume, {}, MARKET, "2025-10-05") is True
+    assert load_volume_model_params(volume, {}, MARKET, "2025-10-05") is True
     return {
         "training": DecodedParams(
             ev=trained["ev"],

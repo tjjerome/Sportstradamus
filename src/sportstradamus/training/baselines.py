@@ -593,7 +593,7 @@ def decode_model_params(
     the target-normalization inverse the count families don't need: only SkewNormal
     trains in a transformed space, so only it routes ``loc``/``scale`` back through
     the registry. Every consumer — training's decode, the market path in
-    ``model.model_prob`` and the volume-projection path in ``stats.base`` —
+    ``model.model_prob`` and the volume-projection path in ``stats.volume`` —
     decodes here, so a cell cannot mean one thing scored as a market and another
     scored as a volume dependency.
 

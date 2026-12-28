@@ -34,6 +34,7 @@ from sportstradamus.stats.base import (
 from sportstradamus.stats.combo_quote import ComboSpec
 from sportstradamus.stats.mlb_pitch import GAME_FEED_URL, PITCH_COLUMNS, pitch_columns
 from sportstradamus.stats.mlb_profile import lineup_vs_hand, platoon, player_rates
+from sportstradamus.stats.volume import load_volume_model_params
 
 # Minimum Savant affinity match_score to include a player as a comparable.
 # Scores below this are weak matches that add noise to comp feature sets.
@@ -1248,7 +1249,7 @@ class StatsMLB(Stats):
         if not pitcher:
             self._project_plate_appearances(offers, date)
             return
-        self.load_volume_model_params(offers, "pitches thrown", date)
+        load_volume_model_params(self, offers, "pitches thrown", date)
 
     def _training_dependency_markets(self, target_market: str) -> tuple[str, ...]:
         """Hitter cells use structural plate appearances, not the pitch-count model."""

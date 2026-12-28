@@ -30,9 +30,10 @@ from sportstradamus.stats import (
     nfl_fp_team_weekly_aggregate,
     nfl_fp_weekly_aggregate,
 )
-from sportstradamus.stats.base import Stats, apply_volume_budget
+from sportstradamus.stats.base import Stats
 from sportstradamus.stats.combo_quote import ComboSpec
 from sportstradamus.stats.comp_pool import build_comps
+from sportstradamus.stats.volume import apply_volume_budget, load_volume_model_params
 
 # Phase-1.5 lookback rule:
 #   - Post-week-4 (target_week >= 5) of the target's season: comp pool is
@@ -2035,7 +2036,8 @@ class StatsNFL(Stats):
 
     def get_volume_stats(self, offers: dict, date: date = datetime.today().date()) -> None:
         for market in self.volume_stats:
-            if not self.load_volume_model_params(
+            if not load_volume_model_params(
+                self,
                 offers,
                 market,
                 date,

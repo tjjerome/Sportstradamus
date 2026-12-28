@@ -26,7 +26,6 @@ from sportstradamus.stats.base import (
     GAMELOG_RETENTION_DAYS,
     Stats,
     archive,
-    scale_team_volume_to_budget,
     scraper,
 )
 from sportstradamus.stats.combo_quote import ComboSpec
@@ -38,6 +37,7 @@ from sportstradamus.stats.nhl_reports import (
     fill_report_columns,
     game_player_key,
 )
+from sportstradamus.stats.volume import load_volume_model_params, scale_team_volume_to_budget
 
 # DFS scoring weights (settled gamelog formulas in _skater_row; the sogBS terms there
 # are carried as separate shots/blocked components because those are distinct book
@@ -1067,7 +1067,8 @@ class StatsNHL(Stats):
 
     def get_volume_stats(self, offers, date=datetime.today().date(), pitcher=False):
         market = "shotsAgainst" if pitcher else "timeOnIce"
-        if not self.load_volume_model_params(
+        if not load_volume_model_params(
+            self,
             offers,
             market,
             date,
