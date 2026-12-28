@@ -280,7 +280,6 @@ def test_hard_cap_active():
 
 
 def test_portfolio_respects_total_budget():
-    cvxpy = pytest.importorskip("cvxpy")  # noqa: F841
     bankroll = Decimal("1000")
     out = joint_kelly_portfolio(
         bankroll=bankroll,

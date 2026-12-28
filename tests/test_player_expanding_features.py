@@ -30,7 +30,9 @@ OPPONENT = {"P1": "DET", "P2": "DET", "P3": "CHI"}
 
 
 def _gamelog_rows():
-    d = lambda n: (GAMEDAY - timedelta(days=n)).isoformat()  # noqa: E731
+    def d(n):
+        return (GAMEDAY - timedelta(days=n)).isoformat()
+
     return [
         ("P1", "DET", d(400), 12.0),
         ("P1", "DET", d(3), 8.0),
