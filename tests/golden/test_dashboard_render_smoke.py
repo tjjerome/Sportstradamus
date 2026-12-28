@@ -697,32 +697,6 @@ def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
 
 
 @pytest.mark.slow
-@pytest.mark.xfail(
-    reason=(
-        "Order-dependent pre-existing flake, not a product bug: when an earlier test in "
-        "the same xdist worker has already called dashboard.data.load_current_offers() "
-        "against the real data/runtime/current_offers.parquet, this test's own tmp_path "
-        "fixture (3 synthetic rows) gets shadowed by that stale (3763-row) cached result, "
-        "so the leg->offer lookup can't attach the 'G.' position prefix to any pair key "
-        "and every pair reads as unknown instead of on-record. Confirmed unrelated to any "
-        "single change: reproduces identically on a clean baseline worktree with 5 no-op "
-        "`assert True` tests added anywhere in tests/golden/ — any change to total test "
-        "count reshuffles xdist's worker distribution enough to trigger or dodge it. "
-        "Root cause is deeper than a missing cache key: st.cache_data.clear() (both the "
-        "blanket call this test already makes, and a targeted "
-        "_load_current_offers_cached.clear()), keying the cache on an explicit (path, "
-        "mtime) tuple instead of mtime alone, and even monkeypatching "
-        "dashboard.data.load_current_offers directly to a lambda all failed identically — "
-        "the function object AppTest resolves inside the rerun is provably the original, "
-        "unpatched one, meaning AppTest's script-rerun mechanism isn't re-resolving "
-        "`from ... import` bindings the way its own execution model implies. Fixing this "
-        "for real means reading streamlit.testing.v1's rerun internals, not dashboard "
-        "code. strict=False so this stops being reported as a failure if a future "
-        "xdist shuffle happens to dodge it again — do not remove this marker without "
-        "either fixing the underlying AppTest behavior or re-confirming the flake."
-    ),
-    strict=False,
-)
 def test_lab_modifiers_pairwise_isolation_updates_stale_pair(monkeypatch, tmp_path):
     """All-known-pair residual opens pairwise isolation; a pair quote updates its modifier.
 
@@ -733,8 +707,8 @@ def test_lab_modifiers_pairwise_isolation_updates_stale_pair(monkeypatch, tmp_pa
     offers_fixture = tmp_path / "current_offers.parquet"
     rows = [
         _OFFER_ROWS[0],
-        dict(_OFFER_ROWS[0], Player="M. Bridges", Market="AST", Line=5.5),
-        dict(_OFFER_ROWS[0], Player="K. Towns", Market="REB", Line=11.5),
+        dict(_OFFER_ROWS[0], Player="M. Bridges", Market="AST", Stat="AST", Line=5.5),
+        dict(_OFFER_ROWS[0], Player="K. Towns", Market="REB", Stat="REB", Line=11.5),
     ]
     pd.DataFrame(rows).assign(Position="G").to_parquet(offers_fixture)
     monkeypatch.setattr("sportstradamus.helpers.io.CURRENT_OFFERS_PATH", offers_fixture)
@@ -769,11 +743,7 @@ def test_lab_modifiers_pairwise_isolation_updates_stale_pair(monkeypatch, tmp_pa
 
     at = AppTest.from_file(str(_APP), default_timeout=30)
     at.run()
-    at.session_state["slip_legs"] = [
-        build_leg(_OFFER_ROWS[0]),
-        build_leg(dict(_OFFER_ROWS[0], Player="M. Bridges", Market="AST", Line=5.5)),
-        build_leg(dict(_OFFER_ROWS[0], Player="K. Towns", Market="REB", Line=11.5)),
-    ]
+    at.session_state["slip_legs"] = [build_leg(row) for row in rows]
     at.session_state["slip_platform"] = "Underdog"
     at.switch_page("surfaces/lab_modifiers.py")
     at._page_hash = calc_hash("lab-modifiers")  # see module docstring
