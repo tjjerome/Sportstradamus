@@ -109,23 +109,28 @@ LEAGUE_CLASSES = {
 # Rolling windows for live-metrics aggregation (Stage 0 deliverable 0.2).
 # 7-day catches recency drift; 30-day is the graduation gate window.
 LIVE_METRICS_WINDOWS = (7, 30)
-# Canonical column order for live_metrics_per_market.parquet. The schema is
-# fixed: do not reorder, rename, or add columns without coordinating with the
-# downstream check_graduation CLI and backfill script.
-LIVE_METRICS_COLUMNS = (
-    "league",
-    "market",
-    "computed_at",
-    "window_days",
-    "n_settled",
-    "book_bss",
-    "empirical_over_rate",
-    "predicted_over_rate",
-    "precision_over_live",
-    "precision_under_live",
-    "top_decile_mae",
-    "profit_sim_yield",
-    "profit_sim_kelly_yield",
+# The columns of live_metrics_per_market.parquet, in order, with the dtypes its readers
+# (check_graduation, the backfill script) join on. The schema is fixed: do not reorder,
+# rename, or add columns without coordinating with them.
+_LIVE_METRICS_DTYPES = {
+    "league": "object",
+    "market": "object",
+    "computed_at": "datetime64[ns]",
+    "window_days": "int16",
+    "n_settled": "int64",
+    "book_bss": "float64",
+    "empirical_over_rate": "float64",
+    "predicted_over_rate": "float64",
+    "precision_over_live": "float64",
+    "precision_under_live": "float64",
+    "top_decile_mae": "float64",
+    "profit_sim_yield": "float64",
+    "profit_sim_kelly_yield": "float64",
+}
+LIVE_METRICS_COLUMNS = tuple(_LIVE_METRICS_DTYPES)
+# The measured columns, NaN in a cell with nothing settled in its window.
+_LIVE_METRICS_MEASURES = tuple(
+    column for column, dtype in _LIVE_METRICS_DTYPES.items() if dtype == "float64"
 )
 # live_gap_per_cell.parquet, the live half of the selected-tail read
 # (docs/handoffs/train-live-gap.md): the recommended cohort's (read - hit) per cell.
@@ -174,23 +179,7 @@ _CAL_DIVERGENCE_WARN_GAP = 0.08
 
 def _empty_live_metrics_frame() -> pd.DataFrame:
     """Empty parquet-bound frame with the locked dtype layout for downstream joins."""
-    return pd.DataFrame(
-        {
-            "league": pd.Series(dtype="object"),
-            "market": pd.Series(dtype="object"),
-            "computed_at": pd.Series(dtype="datetime64[ns]"),
-            "window_days": pd.Series(dtype="int16"),
-            "n_settled": pd.Series(dtype="int64"),
-            "book_bss": pd.Series(dtype="float64"),
-            "empirical_over_rate": pd.Series(dtype="float64"),
-            "predicted_over_rate": pd.Series(dtype="float64"),
-            "precision_over_live": pd.Series(dtype="float64"),
-            "precision_under_live": pd.Series(dtype="float64"),
-            "top_decile_mae": pd.Series(dtype="float64"),
-            "profit_sim_yield": pd.Series(dtype="float64"),
-            "profit_sim_kelly_yield": pd.Series(dtype="float64"),
-        }
-    )
+    return pd.DataFrame(columns=LIVE_METRICS_COLUMNS).astype(_LIVE_METRICS_DTYPES)
 
 
 def _bettable(group: pd.DataFrame) -> pd.DataFrame:
@@ -290,29 +279,17 @@ def _build_cell_row(
     cell: tuple[str, str], group: pd.DataFrame, *, now: pd.Timestamp, window_days: int
 ) -> dict:
     """Compute one (league, market, window) live-metrics row."""
-    n = len(group)
-    if n == 0:
-        return {
-            "league": cell[0],
-            "market": cell[1],
-            "computed_at": now,
-            "window_days": window_days,
-            "n_settled": 0,
-            "book_bss": float("nan"),
-            "empirical_over_rate": float("nan"),
-            "predicted_over_rate": float("nan"),
-            "precision_over_live": float("nan"),
-            "precision_under_live": float("nan"),
-            "top_decile_mae": float("nan"),
-            "profit_sim_yield": float("nan"),
-            "profit_sim_kelly_yield": float("nan"),
-        }
-    return {
+    row = {
         "league": cell[0],
         "market": cell[1],
         "computed_at": now,
         "window_days": window_days,
-        "n_settled": n,
+        "n_settled": len(group),
+    }
+    if group.empty:
+        return row | dict.fromkeys(_LIVE_METRICS_MEASURES, float("nan"))
+    return {
+        **row,
         "book_bss": float(compute_book_brier_skill_score(group)),
         "empirical_over_rate": float((group["Result"] == "Over").mean()),
         "predicted_over_rate": float((group["Bet"] == "Over").mean()),
@@ -322,28 +299,6 @@ def _build_cell_row(
         "profit_sim_yield": _profit_sim_yield(group),
         "profit_sim_kelly_yield": _profit_sim_kelly_yield(group),
     }
-
-
-def _enforce_live_metrics_dtypes(df: pd.DataFrame) -> pd.DataFrame:
-    """Pin parquet-bound dtypes so consumers (check_graduation, backfill) join cleanly."""
-    df = df[list(LIVE_METRICS_COLUMNS)].copy()
-    df["league"] = df["league"].astype("object")
-    df["market"] = df["market"].astype("object")
-    df["computed_at"] = pd.to_datetime(df["computed_at"])
-    df["window_days"] = df["window_days"].astype("int16")
-    df["n_settled"] = df["n_settled"].astype("int64")
-    for col in (
-        "book_bss",
-        "empirical_over_rate",
-        "predicted_over_rate",
-        "precision_over_live",
-        "precision_under_live",
-        "top_decile_mae",
-        "profit_sim_yield",
-        "profit_sim_kelly_yield",
-    ):
-        df[col] = df[col].astype("float64")
-    return df
 
 
 def _settled_offers(history: pd.DataFrame):
@@ -405,7 +360,7 @@ def _compute_live_metrics(history: pd.DataFrame, *, now: datetime | None = None)
             grp = window[(window["League"] == cell[0]) & (window["Market"] == cell[1])]
             rows.append(_build_cell_row(cell, grp, now=now_ts, window_days=window_days))
 
-    return _enforce_live_metrics_dtypes(pd.DataFrame(rows))
+    return pd.DataFrame(rows, columns=LIVE_METRICS_COLUMNS).astype(_LIVE_METRICS_DTYPES)
 
 
 def _warn_calibration_divergence(metrics: pd.DataFrame) -> None:
