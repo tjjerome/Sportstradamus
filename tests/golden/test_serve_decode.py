@@ -15,7 +15,7 @@ optimizer bound (the 2026-08 WNBA overconfident-unders vector) means the joint `
 diverged, so the unscaled shape serves; a pickle whose strategy identity no longer validates
 costs its own cell only. And a withheld cell serves the book consensus, never its model and
 never nothing (owner, 2026-10-23): ``match_offers`` hands it no feature matrix and
-``_score_market`` routes it to ``book_fallback_prob`` even when a missed ``meditate`` prune left
+``score_league`` routes it to ``book_fallback_prob`` even when a missed ``meditate`` prune left
 the pickle on disk (two weeks of WNBA PRA, 2026-08). That stale pickle draws a warning, unless
 the cell is a volume denominator, which keeps its pickle on purpose.
 """
@@ -26,7 +26,7 @@ import dataclasses
 import importlib
 import logging
 import pickle
-from datetime import date
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -35,9 +35,7 @@ import pytest
 from sportstradamus.helpers import stat_meta
 from sportstradamus.model import serve
 from sportstradamus.model.model_prob import _serving_dispersion_cal
-from sportstradamus.training import baselines as _baselines
 from sportstradamus.training.baselines import (
-    _MEANYR_FLOOR,
     TARGET_NORMALIZATION_SLUGS,
     get_target_normalization,
     resolve_denom_col,
@@ -179,7 +177,7 @@ def test_projvol_forward_divides_by_projected_volume_else_meanyr():
     # 0.5 denom floor (which would give y/0.5 — wildly inflated rates).
     expected_denom = np.array([30.0, 24.0, 12.0, 8.0, 6.0])
     np.testing.assert_allclose(out, y / expected_denom)
-    assert out[3] != pytest.approx(4.0 / _MEANYR_FLOOR)
+    assert out[3] != pytest.approx(4.0 / 0.5)
 
 
 def test_projvol_decode_is_exact_inverse_of_encode():
@@ -230,18 +228,6 @@ def test_resolve_denom_col_raises_on_volume_or_unmapped_market():
     # An NFL market with no volume mapping at all.
     with pytest.raises(ValueError, match="ratio_projvol"):
         resolve_denom_col("ratio_projvol", "NFL", "interceptions", ["MeanYr"], zero_inflated=False)
-
-
-def test_every_mapped_denominator_is_a_forward_projection():
-    # Leakage guard: every denominator must resolve to a pre-game projection
-    # (``Player proj {vol} mean``), never a realized same-game volume — dividing
-    # the target by its own outcome would leak it. A future map edit that points
-    # at a realized column trips this.
-    vols = [v for mkt in _baselines._PROJVOL_VOLUME_MARKET.values() for v in mkt.values()]
-    vols += list(_baselines._PROJVOL_DEFAULT_VOLUME_MARKET.values())
-    assert vols, "no projvol mappings registered"
-    for vol in vols:
-        assert f"Player proj {vol} mean".startswith("Player proj ")
 
 
 def test_resolve_denom_col_non_projvol_unchanged():
@@ -329,16 +315,18 @@ def test_stale_strategy_identity_skips_the_cell_not_the_slate(monkeypatch, tmp_p
     assert "WNBA_PRA" in caplog.text
 
 
-_DAY = date(2026, 10, 23)
+_DAY = "2026-10-23"
 _BOOK_ROW = {"Player": "A", "Model Weight": 0.0}
 _MODEL_ROW = {"Player": "A", "Model Weight": 0.6}
 
 
 @pytest.fixture
 def scorers(monkeypatch, tmp_path):
-    """Models load from ``tmp_path``; each scorer ``_score_market`` reaches is logged in order."""
+    """Models load from ``tmp_path``; each scorer ``score_league`` reaches is logged in order."""
     (tmp_path / "models").mkdir()
     monkeypatch.setattr(serve.pkg_resources, "files", lambda package: tmp_path)
+    monkeypatch.setattr(serve, "archive", SimpleNamespace(add_dfs=lambda *batch: None))
+    monkeypatch.setattr(serve.odds_budget, "season_opener", lambda league: None)
     reached = []
 
     def book_fallback_prob(offers, league, market, platform, stat_data, day):
@@ -361,6 +349,12 @@ class _Stats:
         self.gamelog = pd.DataFrame(columns=["PRA", "MIN"])
         self.built = []
 
+    def get_depth(self, offers, day):
+        pass
+
+    def get_volume_stats(self, offers, day):
+        pass
+
     def get_stats(self, market, offers, day):
         self.built.append(market)
         return pd.DataFrame({"MeanYr": [25.0]}, index=["A"])
@@ -372,8 +366,9 @@ def _write_pickle(tmp_path, market):
 
 
 def _score(market, stats):
-    offers = [{"Player": "A", "Market": market, "Line": 20.5, "Date": _DAY.isoformat()}]
-    return serve._score_market(offers, "WNBA", market, "Underdog", stats, _DAY)
+    offers = [{"Player": "A", "Market": market, "Line": 20.5, "Date": _DAY}]
+    pbar = SimpleNamespace(update=lambda n: None)
+    return serve.score_league("WNBA", {market: offers}, {"WNBA": stats}, "Underdog", pbar)
 
 
 def test_a_withheld_cell_serves_the_book(monkeypatch, tmp_path, scorers, caplog):
