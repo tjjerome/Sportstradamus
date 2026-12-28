@@ -1,8 +1,12 @@
-"""The app-level CSS injection block: fonts, celestial classes, starfield."""
+"""The app level: the launch command and the CSS injection block (fonts, classes, starfield)."""
 
 import re
+import subprocess
 from pathlib import Path
 
+from click.testing import CliRunner
+
+from sportstradamus.cli import cli
 from sportstradamus.dashboard import theme
 
 APP = Path("src/sportstradamus/dashboard/app.py").read_text()
@@ -33,3 +37,19 @@ def test_app_injects_css_once_via_markdown():
     # working mechanism so a revert to st.html is caught here, not in the browser.
     assert APP.count("unsafe_allow_html=True") == 1
     assert "st.html(" not in APP
+
+
+def test_dashboard_command_exits_with_streamlits_status(monkeypatch):
+    """systemd restarts the dashboard on a non-zero exit, so a Streamlit that fails to start
+    must not leave the launch command exiting 0."""
+    launched = []
+
+    def fake_run(command, **_):
+        launched.append(command)
+        return subprocess.CompletedProcess(command, returncode=3)
+
+    monkeypatch.setattr("sportstradamus.dashboard.subprocess.run", fake_run)
+    result = CliRunner().invoke(cli, ["dashboard"])
+    assert result.exit_code == 3
+    assert launched[0][1:4] == ["-m", "streamlit", "run"]
+    assert Path(launched[0][4]) == Path("src/sportstradamus/dashboard/app.py").resolve()
