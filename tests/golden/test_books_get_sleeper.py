@@ -226,7 +226,8 @@ def test_get_sleeper_prices_public_team_contracts_at_their_ask(monkeypatch) -> N
 
     def get(url, timeout=None):
         if url.startswith(sleeper.SLEEPER_EVENTS_URL):
-            assert 0 < timeout <= sleeper._EVENT_BUDGET_S
+            # One Team Picks pass may hold the board for a minute at most.
+            assert 0 < timeout <= 60
             assert parse_qs(urlparse(url).query) == {
                 "ids[]": ["event1", "event2", "event3", "event4"]
             }
@@ -307,10 +308,10 @@ def test_get_sleeper_names_the_feed_that_answered_an_error(monkeypatch, caplog) 
     assert f"Sleeper GET answered 503: {sleeper.SLEEPER_AVAILABLE_URL}" in caplog.text
 
 
-def test_sleeper_opponent_of_a_remapped_team_code() -> None:
+def test_sleeper_opponent_of_a_remapped_team_code(monkeypatch: pytest.MonkeyPatch) -> None:
     """A team whose code is remapped (WSH to WAS) is never its own opponent, home or away."""
-    players = {"p1": {"first_name": "Tom", "last_name": "Wilson"}}
     prop = {
+        "sport": "NHL",
         "subject_id": "p1",
         "game_id": "g1",
         "wager_type": "Goals",
@@ -325,18 +326,24 @@ def test_sleeper_opponent_of_a_remapped_team_code() -> None:
         ("NYR", "WSH", "NYR", "NYR", "WAS"),
         ("NYR", "NYR", "WSH", "NYR", "WAS"),
     ):
-        games = sleeper._sleeper_games_map(
-            [
-                {
-                    "sport": "NHL",
-                    "game_id": "g1",
-                    "metadata": {"home_team": home, "away_team": away},
-                    "date": "2026-10-11",
-                }
-            ]
+        game = {
+            "sport": "NHL",
+            "game_id": "g1",
+            "metadata": {"home_team": home, "away_team": away},
+            "date": "2026-10-11",
+        }
+        routes = {
+            sleeper.SLEEPER_AVAILABLE_URL: [prop],
+            sleeper.SLEEPER_ALT_URL: [],
+            sleeper.SLEEPER_GAMES_URL: [game],
+            sleeper.SLEEPER_PLAYERS_URL.format(league="NHL"): {
+                "p1": {"first_name": "Tom", "last_name": "Wilson", "team": player_code}
+            },
+        }
+        monkeypatch.setattr(
+            sleeper.requests, "get", lambda url, timeout=None, r=routes: _FakeResponse(r[url])
         )
-        players["p1"]["team"] = player_code
 
-        (offer,) = sleeper._sleeper_prop_offers(prop, players, "NHL", games)
+        (offer,) = sleeper.get_sleeper()["NHL"]["Goals"]
 
         assert (offer["Team"], offer["Opponent"]) == (team, opponent)
