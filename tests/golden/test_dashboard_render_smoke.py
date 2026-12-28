@@ -546,6 +546,12 @@ def _section_hints(at: AppTest) -> dict[str, str]:
     }
 
 
+def _empty_marks(at: AppTest) -> list[str]:
+    """What each eclipse mark on the page says is missing, in page order."""
+    pattern = r'class="empty-mark" title="([^"]*)"'
+    return [html.unescape(t) for m in at.markdown for t in re.findall(pattern, m.value)]
+
+
 def test_lab_correlations_renders_heatmap_and_panels(monkeypatch, tmp_path):
     """P8 Task B3 smoke: Lab Correlations navigates clean with the new heatmap section."""
     at = _correlations_lab(monkeypatch, tmp_path, _PARLAY_ROWS)
@@ -570,6 +576,35 @@ def test_lab_correlations_says_what_its_charts_leave_out(monkeypatch, tmp_path):
     assert "95% quantile" in hints["Calibration"]
     assert "1 of 2 parlays outside them are not drawn" in hints["Calibration"]
     assert "fewer than 3 team samples is left blank" in hints["Pair matrix"]
+
+
+def test_lab_correlations_marks_a_section_with_nothing_to_draw(monkeypatch, tmp_path):
+    """Parlays that never carry both chances have no value-add to plot, and a league whose
+    summary holds no opposing pair has no opposing matrix: each says so instead of leaving a
+    bare heading, a blank grid or a crash."""
+    summary = pd.DataFrame(
+        [
+            {
+                "market_a": "PTS",
+                "market_b": "AST",
+                "rho_mean": 0.3,
+                "n_teams": 9,
+                "scope": "same_team",
+            }
+        ]
+    )
+    summary.to_parquet(tmp_path / "corr.parquet")
+    monkeypatch.setattr(
+        "sportstradamus.dashboard.data._corr_market_summary_path",
+        lambda league: tmp_path / "corr.parquet",
+    )
+    rows = [{**_PARLAY_ROWS[0], "EV": None}, {**_PARLAY_ROWS[1], "Fit Indep P": None}]
+    at = _correlations_lab(monkeypatch, tmp_path, rows)
+    assert [mark for mark in _empty_marks(at) if "both chances" in mark]
+
+    at.radio(key="corr_heatmap_scope").set_value("opposing").run()
+    assert not at.exception
+    assert [mark for mark in _empty_marks(at) if "opposing" in mark.lower()]
 
 
 def _diag_row(league: str, market: str, i: int) -> dict:
@@ -664,6 +699,14 @@ def test_lab_diagnostics_says_what_its_charts_leave_out(monkeypatch, tmp_path):
     assert "12 markets" in hints["Sharpness"]
     assert "fewer than 5" in hints["Accuracy"]
     assert "fewer than 20" in hints["Murphy decomposition"]
+
+
+def test_lab_diagnostics_marks_a_section_with_too_few_offers(monkeypatch, tmp_path):
+    """Four settled offers are under every section's floor: Accuracy, Bias, Skill and Murphy
+    decomposition stood as bare headings, and each now says why it is empty."""
+    marks = _empty_marks(_diagnostics_lab(monkeypatch, tmp_path, _DIAG_ROWS[:4]))
+    assert sum("has 5 settled offers" in mark for mark in marks) == 3
+    assert sum("has 20 settled offers" in mark for mark in marks) == 1
 
 
 def _training_cell(league: str, market: str, *, ship: bool, n_fails: int) -> dict:

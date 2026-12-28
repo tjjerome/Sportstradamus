@@ -40,9 +40,6 @@ def corr_heatmap(summary: pd.DataFrame, league: str, scope: str) -> go.Figure:
     Empirical-vs-model rho overlay is the §6.4 follow-up — not built here.
     """
     scoped = summary.loc[summary["scope"] == scope]
-    if scoped.empty:
-        return go.Figure(data=[go.Heatmap(x=[], y=[], z=[])])
-
     thin = scoped["n_teams"] < MIN_PAIR_OBSERVATIONS
     pivot = scoped.assign(rho_mean=scoped["rho_mean"].mask(thin)).pivot(
         index="market_b", columns="market_a", values="rho_mean"

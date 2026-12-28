@@ -55,6 +55,9 @@ _SCATTER_SEED = 17
 _CALIBRATION_BINS = 10
 _CALIBRATION_TOP_QUANTILE = 0.95
 
+# The pair matrix's scopes, as the summary names each and as the page words it.
+_SCOPES = {"same_team": "Same team", "opposing": "Opposing"}
+
 meta = load_resolve_meta()
 page_hero("CORRELATIONS", format_ts(meta["last_run"]) if meta.get("last_run") else None)
 desk_only_notice()
@@ -170,14 +173,17 @@ if corr_summary.empty:
 else:
     scope = st.radio(
         "Scope",
-        ["same_team", "opposing"],
-        format_func={"same_team": "Same team", "opposing": "Opposing"}.get,
+        list(_SCOPES),
+        format_func=_SCOPES.get,
         horizontal=True,
         key="corr_heatmap_scope",
         label_visibility="collapsed",
     )
     # Empirical-vs-model rho overlay is the §6.4 follow-up — not built here.
-    st.plotly_chart(corr_heatmap(corr_summary, heatmap_league, scope), width="stretch")
+    if corr_summary["scope"].eq(scope).any():
+        st.plotly_chart(corr_heatmap(corr_summary, heatmap_league, scope), width="stretch")
+    else:
+        empty_mark(f"No {_SCOPES[scope].lower()} pair is on record for {heatmap_league}.")
 
 st.download_button(
     ":material/download:",
@@ -198,7 +204,9 @@ if len(scatter_df) > _SCATTER_MAX:
     )
 section("Value-add", hint=value_add_hint)
 
-if has_indep and has_corr:
+if scatter_df.empty:
+    empty_mark("No parlay here carries both chances, independent and correlation-adjusted.")
+else:
     plot_df = scatter_df
     if len(scatter_df) > _SCATTER_MAX:
         plot_df = scatter_df.sample(n=_SCATTER_MAX, random_state=_SCATTER_SEED)
@@ -243,9 +251,6 @@ if has_indep and has_corr:
             ),
         ]
     )
-
-elif has_corr:
-    empty_mark("Independent-probability data isn't available for these parlays yet.")
 
 section("Boost vs hit", hint="Hit rate by correlation boost quintile; bar labels count parlays.")
 if "Boost" in resolved.columns:

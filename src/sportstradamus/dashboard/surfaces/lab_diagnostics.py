@@ -62,6 +62,7 @@ _LOW_SHARPNESS_STD = 0.04
 # Murphy decomposition.
 _MIN_ACCURACY_OFFERS = 5
 _MIN_DECOMPOSITION_OFFERS = 20
+_THIN_MARKETS = f"No league-market has {_MIN_ACCURACY_OFFERS} settled offers under these filters."
 # Markets the sharpness view draws, the ones with the most offers first.
 _SHARPNESS_MARKETS = 12
 # Fewest predictions that make an interval's coverage worth reading: in all, and in one league.
@@ -166,7 +167,9 @@ for (league, market), grp in df.groupby(["League", "Market"]):
     market_rows.append(row)
 
 market_df = pd.DataFrame(market_rows)
-if not market_df.empty:
+if market_df.empty:
+    empty_mark(_THIN_MARKETS)
+else:
     # stat_meta names a cell by the league's own key, and history keeps the platform's
     # name for NBA and WNBA Underdog fantasy points.
     market_df["market"] = list(map(archive_market, market_df["League"], market_df["Market"]))
@@ -217,7 +220,9 @@ if not market_df.empty:
     )
 
 section("Bias", hint="Prediction bias by market: predicted minus actual Over share.")
-if not market_df.empty:
+if market_df.empty:
+    empty_mark(_THIN_MARKETS)
+else:
     bias_df = market_df.copy()
     bias_df["abs_balance"] = bias_df["Balance"].abs()
     bias_df["Color"] = bias_df["Balance"].apply(bias_color)
@@ -289,7 +294,9 @@ cal_stats = (
 st.plotly_chart(reliability_diagram(cal_stats), width="stretch")
 
 section("Skill", hint="Brier Skill Score by league-market.")
-if not market_df.empty and "BSS" in market_df.columns:
+if market_df.empty:
+    empty_mark(_THIN_MARKETS)
+else:
     bss_df = market_df.dropna(subset=["BSS"]).copy()
     bss_df["Label"] = bss_df["League"] + " - " + bss_df["Market"]
     bss_df = bss_df.sort_values("BSS", ascending=True)
@@ -316,6 +323,10 @@ if decomp_rows:
     decomp_df["Label"] = decomp_df["League"] + " - " + decomp_df["Market"]
     decomp_df = decomp_df.sort_values("Brier")
     st.plotly_chart(murphy_decomp_bar(decomp_df), width="stretch")
+else:
+    empty_mark(
+        f"No league-market has {_MIN_DECOMPOSITION_OFFERS} settled offers under these filters."
+    )
 
 if "Dist" in pred_df.columns and "Actual" in pred_df.columns:
     cov_df = pred_df.dropna(subset=["Dist", "Actual"])
