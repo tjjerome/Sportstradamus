@@ -838,6 +838,26 @@ def test_the_docked_card_scrolls_into_view_without_motion_when_less_is_asked_for
     assert all("REDUCED_MOTION" in scroll for scroll in scrolls)
 
 
+def test_the_map_page_loads_every_face_its_figure_names():
+    """The map draws in its own frame, where the app's fonts don't reach: the Cinzel team tags
+    fell back to a stock serif because the page never loaded Cinzel."""
+    fig = constellation_figure([], None, _pool("a|x|Over", "b|x|Over"))
+    named = {note.font.family.split(",")[0] for note in fig.layout.annotations}
+    assert named == {"Cinzel"}
+    page = (CONSTELLATION_JS.parent / "index.html").read_text()
+    assert named <= set(re.findall(r"family=([A-Za-z+]+):", page))
+
+
+def test_the_cards_chart_rows_and_ladder_note_set_their_numerals_in_plex_mono():
+    """DESIGN.md §6: a numeral is never set in the body face."""
+    page = (CONSTELLATION_JS.parent / "index.html").read_text()
+    spark_rule = re.search(r"\.cst-spark \{([^}]*)\}", page).group(1)
+    assert '"IBM Plex Mono"' in spark_rule
+    assert re.search(
+        r"if \(alt\) leg\.push\([^;]*cst-num[^;]*esc\(alt\)", CONSTELLATION_JS.read_text()
+    )
+
+
 def test_every_star_trace_a_click_flips_out_of_the_slip_has_a_flip_opacity(fixtures_dir):
     """``look`` reads the opacity a star out of the slip flips to off its trace's name, so a
     star trace Python draws under a name ``FLIP_OPACITY`` lacks would flip to ``undefined``.

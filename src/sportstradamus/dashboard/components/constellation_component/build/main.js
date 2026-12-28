@@ -858,7 +858,7 @@
       ? []
       : [esc(market) + " · " + esc(bet) + ' <span class="cst-num">' + esc(line) + "</span>"];
     const alt = meta.alts && meta.alts[cd[0]];
-    if (alt) leg.push(esc(alt));
+    if (alt) leg.push('<span class="cst-num">' + esc(alt) + "</span>");
     return [
       '<div class="cst-head">',
       isLine ? cd[14].map(codeHtml).join("") : shotHtml(player),

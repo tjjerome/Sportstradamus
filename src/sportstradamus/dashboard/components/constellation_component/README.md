@@ -11,8 +11,8 @@ a star that lights the moment it's clicked, animated lenses — *and* reports cl
 `build/` is **hand-authored static files**, committed as-is — there is no npm / node / bundler
 in this repo or on the production box:
 
-- `build/index.html` — loads plotly.js, Spectral and IBM Plex Mono from CDN, holds the stacked
-  map layers and the hover-card markup with token-mirrored CSS, and pulls in `main.js`.
+- `build/index.html` — loads plotly.js, Cinzel, Spectral and IBM Plex Mono from CDN, holds
+  the stacked map layers and the hover-card markup with token-mirrored CSS, and pulls in `main.js`.
 - `build/main.js` — vanilla ES6. Speaks the Streamlit `postMessage` protocol directly
   (`streamlit:componentReady` / `streamlit:render` / `streamlit:setComponentValue` /
   `streamlit:setFrameHeight`), draws the layers, and handles hover, clicks and lens motion.
