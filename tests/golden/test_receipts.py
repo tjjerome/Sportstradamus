@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib
 import itertools
+import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -305,6 +306,17 @@ def test_sport_filter_narrows_the_by_side_panel(monkeypatch, tmp_path):
     at.segmented_control(key="receipts_by_side_split").set_value("league").run()
     assert not at.exception
     assert set(_by_side_grid_rows(at)["League"]) == {"NBA"}
+
+
+def test_the_calibration_chart_shows_every_bin(monkeypatch, tmp_path):
+    """The axis started at 40%, so a bin that hit less often than that was drawn off the chart."""
+    at = _receipts_page(monkeypatch, tmp_path)
+    specs = [json.loads(chart.proto.spec) for chart in at.get("plotly_chart")]
+    chart = next(s for s in specs if s["data"][0].get("name") == "Perfect calibration")
+    posted = calibration_summary(settled_offers(HISTORY)).query("Cohort == 'posted'")
+    assert posted["Actual"].min() < 0.4
+    low, high = chart["layout"]["yaxis"]["range"]
+    assert posted["Actual"].between(low, high).all()
 
 
 def test_cohort_figures_carry_explicit_signs():

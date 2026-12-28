@@ -68,6 +68,10 @@ def ev_divergence_bar(div_stats: pd.DataFrame) -> go.Figure:
     return fig
 
 
+# Where the reliability axis opens; a bin that hit less often than this opens it lower.
+_ACTUAL_AXIS_MIN = 0.40
+
+
 def reliability_diagram(cal_stats: pd.DataFrame) -> go.Figure:
     """Calibration reliability diagram with sample-count histogram on y2."""
     fig = go.Figure()
@@ -102,7 +106,10 @@ def reliability_diagram(cal_stats: pd.DataFrame) -> go.Figure:
         )
     )
     fig.update_layout(
-        yaxis={"title": "Actual Hit Rate", "range": [0.4, 1.0]},
+        yaxis={
+            "title": "Actual Hit Rate",
+            "range": [min(_ACTUAL_AXIS_MIN, cal_stats["Actual"].min()), 1.0],
+        },
         yaxis2={"title": "Count", "overlaying": "y", "side": "right"},
         xaxis_title="Predicted Probability",
         height=450,

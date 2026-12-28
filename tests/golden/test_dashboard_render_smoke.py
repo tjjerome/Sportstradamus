@@ -701,6 +701,18 @@ def test_lab_diagnostics_says_what_its_charts_leave_out(monkeypatch, tmp_path):
     assert "fewer than 20" in hints["Murphy decomposition"]
 
 
+def test_lab_diagnostics_reliability_chart_shows_every_bin(monkeypatch, tmp_path):
+    """The axis started at 40%, so a bin that hit less often than that was drawn off the chart."""
+    misses = [
+        {**row, "Win Prob": 0.72, "Bet": "Over", "Actual": row["Line"] - 3}
+        for row in _DIAG_ROWS[:10]
+    ]
+    at = _diagnostics_lab(monkeypatch, tmp_path, [*_DIAG_ROWS, *misses])
+    specs = [json.loads(chart.proto.spec) for chart in at.get("plotly_chart")]
+    chart = next(s for s in specs if s["data"][0].get("name") == "Perfect calibration")
+    assert chart["layout"]["yaxis"]["range"] == [0, 1]
+
+
 def test_lab_diagnostics_leaves_game_lines_to_their_own_section(monkeypatch, tmp_path):
     """A settled game line has no trained cell and may have no Win Prob; the market sections
     skip it, and Accuracy's hover says where it is scored."""
