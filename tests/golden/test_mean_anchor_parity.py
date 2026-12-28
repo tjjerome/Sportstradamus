@@ -6,7 +6,7 @@ decoded mean for the booster's prediction while every shape field stays as decod
 outside the strategy identity, so either pickle signs the corner it always did. Four paths
 decode a pickle: the market path (``model_prob._decode_model_params``), the feature-parity
 monitor (``feature_parity.score``), the volume-projection head
-(``Stats.load_volume_model_params``) and training (``pipeline._step_decode_predictions``). For a
+(``Stats.load_volume_model_params``) and training (``decode._step_decode_predictions``). For a
 gated SkewNormal, a NegBin and a Double Poisson cell these pins hold that:
 
 - serving resolves the pickle's identity, and the four paths decode the same mean and shape,
@@ -42,7 +42,7 @@ from sportstradamus.helpers.distributions import (
 from sportstradamus.scripts import feature_parity
 from sportstradamus.stats import base
 from sportstradamus.stats.base import Stats
-from sportstradamus.training import baselines
+from sportstradamus.training import baselines, decode
 from sportstradamus.training import pipeline as pipe
 from sportstradamus.training.model_strategy import (
     MODEL_STRATEGY_MODEL_KEY,
@@ -258,7 +258,7 @@ def _decode_four_ways(dist: str, booster, monkeypatch) -> dict[str, DecodedParam
     params = pd.DataFrame(case["params"], index=PLAYERS)
     served = _served_frame()
 
-    trained = pipe._step_decode_predictions(
+    trained = decode._step_decode_predictions(
         params,
         params,
         served,

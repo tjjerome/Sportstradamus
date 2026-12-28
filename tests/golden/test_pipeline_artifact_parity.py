@@ -6,7 +6,7 @@ import pytest
 
 from sportstradamus.helpers import get_odds
 from sportstradamus.helpers.distributions import _dp_mu_from_mean
-from sportstradamus.training import baselines
+from sportstradamus.training import baselines, decode
 from sportstradamus.training import pipeline as pipe
 from sportstradamus.training.model_strategy import (
     MODEL_STRATEGY_MODEL_KEY,
@@ -371,7 +371,7 @@ def test_dpo_count_path_target_normalization_is_probability_inert():
     decoded = {}
     for slug in ("none", "ratio_meanyr"):
         strategy = None if slug == "none" else baselines.get_target_normalization(slug)
-        decoded[slug] = pipe._step_decode_predictions(
+        decoded[slug] = decode._step_decode_predictions(
             params,
             params.copy(),
             features,
