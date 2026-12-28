@@ -13,6 +13,7 @@ correction up immediately; the nightly ``reflect`` run folds it into
 
 import json
 import math
+from hashlib import sha256
 from importlib import resources
 from itertools import combinations
 
@@ -145,7 +146,6 @@ source = st.radio("Slip source", source_options, horizontal=True, label_visibili
 if source == "Current slip":
     raw_legs = list(st.session_state[LEGS])
     platform = st.session_state[PLATFORM]
-    source_id = "rail"
 else:
     slips = slips.sort_values("saved_at", ascending=False)
     labels = {
@@ -155,11 +155,15 @@ else:
     slip_row = slips.loc[slips["slip_id"] == labels[picked]].iloc[0]
     raw_legs = [dict(leg) for leg in slip_row["legs"]]
     platform = str(slip_row["platform"])
-    source_id = str(slip_row["slip_id"])[:8]
 
 if len(raw_legs) < 2:
     st.info("Build a slip on the Games tab first (two legs minimum), or pick a locked slip.")
     st.stop()
+
+# Every row, the entered quote and an armed save are keyed by the exact slip they were entered
+# for. Keyed by a row's place, a leg that moved up when another left the rail kept that leg's
+# pair key, side and multiplier, and its armed save stood over the new slip.
+slip_key = sha256(repr((platform, raw_legs)).encode()).hexdigest()[:8]
 
 offers = load_current_offers()
 combos_platform, rakes = _effective_tables(platform)
@@ -175,14 +179,14 @@ for i, leg in enumerate(raw_legs):
     key_val = c_key.text_input(
         "pair key",
         value=_default_key(leg, offers, platform),
-        key=f"mod_key_{source_id}_{i}",
+        key=f"mod_key_{slip_key}_{i}",
         label_visibility="collapsed",
     )
     bet_val = c_bet.selectbox(
         "bet",
         ["Over", "Under"],
         index=0 if str(leg["bet"]) in {"Over", "Higher"} else 1,
-        key=f"mod_bet_{source_id}_{i}",
+        key=f"mod_bet_{slip_key}_{i}",
         label_visibility="collapsed",
     )
     mult_val = c_mult.number_input(
@@ -190,7 +194,7 @@ for i, leg in enumerate(raw_legs):
         min_value=_MIN_LEG_MULTIPLIER,
         value=float(leg.get("boost") or 1.0),
         step=0.01,
-        key=f"mod_mult_{source_id}_{i}",
+        key=f"mod_mult_{slip_key}_{i}",
         label_visibility="collapsed",
     )
     legs_input.append(
@@ -248,10 +252,10 @@ actual = st.number_input(
     min_value=0.0,
     value=0.0,
     step=0.01,
-    key=f"mod_actual_{source_id}",
+    key=f"mod_actual_{slip_key}",
 )
-pending_key = f"mod_pending_{source_id}"
-pairwise_key = f"mod_pairwise_{source_id}"
+pending_key = f"mod_pending_{slip_key}"
+pairwise_key = f"mod_pairwise_{slip_key}"
 if st.button("Save corrected modifiers", type="primary", disabled=actual <= 0):
     st.session_state[pending_key] = True
 
@@ -333,7 +337,7 @@ if st.session_state.get(pairwise_key):
             min_value=0.0,
             value=0.0,
             step=0.01,
-            key=f"mod_rake2_{source_id}",
+            key=f"mod_rake2_{slip_key}",
         )
     pair_quotes = [
         st.number_input(
@@ -341,7 +345,7 @@ if st.session_state.get(pairwise_key):
             min_value=0.0,
             value=0.0,
             step=0.01,
-            key=f"mod_pairq_{source_id}_{n}",
+            key=f"mod_pairq_{slip_key}_{n}",
         )
         for n, p in enumerate(pairs)
     ]

@@ -788,15 +788,11 @@ def test_games_lists_the_games_with_a_priced_leg(monkeypatch, tmp_path):
     assert at.selectbox(key="game_select").options == ["NBA · NYK vs SAS · 2026-07-04"]
 
 
-def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):
-    """Save → leg-recheck confirmation → Confirm save solves the pair into the overlay.
-
-    Exercises the two-step save guard: the first click only arms the
-    quick-check prompt (a stale leg multiplier, not a modifier change, is the
-    likeliest cause of a residual); the write happens on the second click.
-    """
+def _modifiers_lab(monkeypatch, tmp_path, rows: list[dict], positions) -> tuple[AppTest, Path]:
+    """Lab Modifiers over a rail slip of ``rows`` (board rows, ``positions`` their depth-chart
+    labels), with the overlay it writes pointed at a temp file that is returned beside it."""
     offers_fixture = tmp_path / "current_offers.parquet"
-    pd.DataFrame(_OFFER_ROWS).assign(Position="G").to_parquet(offers_fixture)
+    pd.DataFrame(rows).assign(Position=positions).to_parquet(offers_fixture)
     monkeypatch.setattr("sportstradamus.helpers.io.CURRENT_OFFERS_PATH", offers_fixture)
     monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", offers_fixture)
     monkeypatch.setattr(
@@ -811,19 +807,37 @@ def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):
 
     at = AppTest.from_file(str(_APP), default_timeout=30)
     at.run()
-    at.session_state["slip_legs"] = [
-        build_leg(_OFFER_ROWS[0]),
-        build_leg(dict(_OFFER_ROWS[0], Player="M. Bridges", Market="AST", Line=5.5)),
-        build_leg(_OFFER_ROWS[1]),
-    ]
+    at.session_state["slip_legs"] = [build_leg(row) for row in rows]
     at.session_state["slip_platform"] = "Underdog"
     at.switch_page("surfaces/lab_modifiers.py")
     at._page_hash = calc_hash("lab-modifiers")  # see module docstring
+    return at, overlay_path
+
+
+def _arm_save(at: AppTest, ratio: float) -> None:
+    """Enter an actual quote of ``ratio`` times the expected one and press the first Save."""
+    expected = float(_stat_cells(at)["Expected quote"].rstrip("x"))
+    actual = next(n for n in at.number_input if n.label == "Actual quoted payout (x)")
+    actual.set_value(round(expected * ratio, 2)).run()
+    next(b for b in at.button if b.label == "Save corrected modifiers").click().run()
+
+
+def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):
+    """Save → leg-recheck confirmation → Confirm save solves the pair into the overlay.
+
+    Exercises the two-step save guard: the first click only arms the
+    quick-check prompt (a stale leg multiplier, not a modifier change, is the
+    likeliest cause of a residual); the write happens on the second click.
+    """
+    rows = [
+        _OFFER_ROWS[0],
+        dict(_OFFER_ROWS[0], Player="M. Bridges", Market="AST", Line=5.5),
+        _OFFER_ROWS[1],
+    ]
+    at, overlay_path = _modifiers_lab(monkeypatch, tmp_path, rows, "G")
     at.run()
 
-    expected = float(_stat_cells(at)["Expected quote"].rstrip("x"))
-    at.number_input(key="mod_actual_rail").set_value(round(expected * 0.9, 2)).run()
-    next(b for b in at.button if b.label == "Save corrected modifiers").click().run()
+    _arm_save(at, 0.9)
     assert not at.exception
     assert any("Quick check" in i.value for i in at.info)
     assert not overlay_path.exists()
@@ -832,6 +846,35 @@ def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):
     assert not at.exception
     solved = json.loads(overlay_path.read_text())["modifiers"]["Underdog"]["NBA"]["team"]
     assert list(solved.values()) == [[0.9, 1.0]]
+
+
+def test_lab_modifiers_rows_and_an_armed_save_belong_to_the_slip_they_were_entered_for(
+    monkeypatch, tmp_path
+):
+    """A leg dropped from the rail leaves each row reading the leg now in it, with no save armed.
+
+    The rows were keyed by their place in the slip, so the leg that moved up a place kept the
+    pair key and multiplier of the leg it replaced, and the quick-check prompt of the old slip
+    stood over the new one, one click from saving a modifier under the wrong pair.
+    """
+    rows = [
+        _OFFER_ROWS[0],
+        dict(_OFFER_ROWS[0], Player="M. Bridges", Market="AST", Stat="AST", Line=5.5, Boost=1.7),
+        dict(_OFFER_ROWS[0], Player="K. Towns", Market="REB", Stat="REB", Line=11.5, Boost=1.6),
+    ]
+    at, _ = _modifiers_lab(monkeypatch, tmp_path, rows, ["G", "F", "C"])
+    at.run()
+    _arm_save(at, 0.9)
+    assert any("Quick check" in i.value for i in at.info)
+
+    at.session_state["slip_legs"] = at.session_state["slip_legs"][1:]
+    at.run()
+
+    assert not at.exception
+    assert [t.value for t in at.text_input] == ["F.AST", "C.REB"]
+    multipliers = [n.value for n in at.number_input if n.label.startswith("multiplier")]
+    assert multipliers == [1.7, 1.6]
+    assert not any("Quick check" in i.value for i in at.info)
 
 
 def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
@@ -931,22 +974,12 @@ def test_lab_modifiers_pairwise_isolation_updates_stale_pair(monkeypatch, tmp_pa
     overlay) leave the residual with no unique attribution — confirming the save opens
     the per-pair payout inputs, and one entered pair quote re-solves just that modifier.
     """
-    offers_fixture = tmp_path / "current_offers.parquet"
     rows = [
         _OFFER_ROWS[0],
         dict(_OFFER_ROWS[0], Player="M. Bridges", Market="AST", Stat="AST", Line=5.5),
         dict(_OFFER_ROWS[0], Player="K. Towns", Market="REB", Stat="REB", Line=11.5),
     ]
-    pd.DataFrame(rows).assign(Position="G").to_parquet(offers_fixture)
-    monkeypatch.setattr("sportstradamus.helpers.io.CURRENT_OFFERS_PATH", offers_fixture)
-    monkeypatch.setattr("sportstradamus.dashboard.data.CURRENT_OFFERS_PATH", offers_fixture)
-    monkeypatch.setattr(
-        "sportstradamus.helpers.io.USER_SLIPS_PATH", tmp_path / "user_slips.parquet"
-    )
-    monkeypatch.setattr(
-        "sportstradamus.helpers.io.USER_SLIPS_SETTLED_PATH", tmp_path / "user_slips_settled.parquet"
-    )
-    overlay_path = tmp_path / "modifier_overrides.json"
+    at, overlay_path = _modifiers_lab(monkeypatch, tmp_path, rows, "G")
     overlay_path.write_text(
         json.dumps(
             {
@@ -965,26 +998,17 @@ def test_lab_modifiers_pairwise_isolation_updates_stale_pair(monkeypatch, tmp_pa
             }
         )
     )
-    monkeypatch.setattr("sportstradamus.helpers.io.MODIFIER_OVERRIDES_PATH", overlay_path)
-    st.cache_data.clear()
-
-    at = AppTest.from_file(str(_APP), default_timeout=30)
-    at.run()
-    at.session_state["slip_legs"] = [build_leg(row) for row in rows]
-    at.session_state["slip_platform"] = "Underdog"
-    at.switch_page("surfaces/lab_modifiers.py")
-    at._page_hash = calc_hash("lab-modifiers")  # see module docstring
     at.run()
 
-    expected = float(_stat_cells(at)["Expected quote"].rstrip("x"))
-    at.number_input(key="mod_actual_rail").set_value(round(expected * 0.9, 2)).run()
-    next(b for b in at.button if b.label == "Save corrected modifiers").click().run()
+    _arm_save(at, 0.9)
     next(b for b in at.button if b.label == "Confirm save").click().run()
     assert any("Quote each pair alone" in i.value for i in at.info)
 
     # Pair 0 is PTS & AST (legs 0+1, 1.85 x 1.85); quote implies its modifier moved to 0.85.
     pair_quote = round(0.98 * 1.85 * 1.85 * 0.85, 3)
-    at.number_input(key="mod_pairq_rail_0").set_value(pair_quote).run()
+    next(n for n in at.number_input if n.label.startswith("Pair payout")).set_value(
+        pair_quote
+    ).run()
     next(b for b in at.button if b.label == "Update stale modifiers").click().run()
     assert not at.exception
     solved = json.loads(overlay_path.read_text())["modifiers"]["Underdog"]["NBA"]["team"]
