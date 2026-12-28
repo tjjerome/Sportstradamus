@@ -20,7 +20,7 @@ import streamlit as st
 from sportstradamus.analysis import PROFIT_SIM_STRATEGIES, filter_bet_universe
 from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.components.hero import empty_mark, section
-from sportstradamus.dashboard.data import get_filtered_history, sport_filtered
+from sportstradamus.dashboard.data import get_filtered_history
 from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.strategies.entry_replay import summary as entry_summary
 from sportstradamus.strategies.profit_sim import (
@@ -92,28 +92,6 @@ def render_profit_sim_summary(summary: pd.DataFrame) -> None:
     st.dataframe(display, width="stretch", hide_index=True)
 
 
-def _prepare_sim_frame(history: pd.DataFrame) -> tuple[pd.DataFrame, str]:
-    """The resolved offers of the chosen sport, dated; return ``(df, prob_col)``.
-
-    Returns an empty frame (with an ``st.info`` already shown) when nothing resolves.
-    """
-    df = get_filtered_history(history)
-    if df.empty:
-        st.info("No resolved predictions found.")
-        return df, ""
-    df = sport_filtered(df)
-    if df.empty:
-        st.info("No resolved predictions match the current sport filter.")
-        return df, ""
-
-    df["_date"] = pd.to_datetime(df["Date"], errors="coerce").dt.date
-    df = df.loc[df["_date"].notna()]
-    prob_col = (
-        "Win Prob" if "Win Prob" in df.columns and df["Win Prob"].notna().any() else "Model EV"
-    )
-    return df, prob_col
-
-
 def _apply_sim_controls(df: pd.DataFrame) -> tuple[pd.DataFrame, int, bool]:
     """Render the inline controls, apply the look-back window + edge filter.
 
@@ -140,9 +118,7 @@ def _apply_sim_controls(df: pd.DataFrame) -> tuple[pd.DataFrame, int, bool]:
 # Cached so a pick inside the open panel (the P&L strategy, say) redraws without
 # re-running four Monte Carlo backtests.
 @st.cache_data(max_entries=_SIM_CACHE_ENTRIES, show_spinner=False)
-def _run_strategies(
-    df: pd.DataFrame, prob_col: str, initial_bankroll: int, *, compound: bool
-) -> dict:
+def _run_strategies(df: pd.DataFrame, initial_bankroll: int, *, compound: bool) -> dict:
     """Run every strategy over ``df``; flip flat staking to off-current when compounding."""
     all_results = {}
     for name, params in PROFIT_SIM_STRATEGIES.items():
@@ -151,7 +127,7 @@ def _run_strategies(
             call["flat_off_initial"] = not compound
         result = simulate_strategy(
             df,
-            prob_col=prob_col,
+            prob_col="Win Prob",
             initial_bankroll=initial_bankroll,
             n_mc=N_MONTE_CARLO_DEFAULT,
             **call,
@@ -173,7 +149,7 @@ def _render_bankroll_chart(all_results: dict, initial_bankroll: int) -> None:
             )
             .reset_index()
         )
-        color = _STRATEGY_COLORS.get(name, "#95a5a6")
+        color = _STRATEGY_COLORS[name]
         fig_bank.add_trace(
             go.Scatter(
                 x=pd.concat([agg["date"], agg["date"][::-1]]),
@@ -263,16 +239,20 @@ def _render_pnl_drawdown(all_results: dict) -> None:
 
 
 def render_profit_sim(history: pd.DataFrame) -> None:
-    """Render the live Monte-Carlo strategy panel for ``history`` (raw prediction rows)."""
-    df, prob_col = _prepare_sim_frame(history)
-    if df.empty:
-        return
+    """Render the live Monte-Carlo strategy panel for ``history``.
+
+    The caller's raw prediction rows, already narrowed to the chosen sport and known to hold a
+    settled offer.
+    """
+    df = get_filtered_history(history)
+    df["_date"] = pd.to_datetime(df["Date"], errors="coerce").dt.date
+    df = df.loc[df["_date"].notna()]
     df, initial_bankroll, compound = _apply_sim_controls(df)
     if df.empty:
         return
 
     with st.spinner("Running Monte Carlo simulations..."):
-        all_results = _run_strategies(df, prob_col, initial_bankroll, compound=compound)
+        all_results = _run_strategies(df, initial_bankroll, compound=compound)
     if not all_results:
         st.info("No bets matched any strategy.")
         return
