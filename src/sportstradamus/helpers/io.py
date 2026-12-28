@@ -5,8 +5,7 @@ All writers stage to a temp file of their own beside the target
 so the dashboard never reads a torn file when a pipeline writes mid-render, and
 two writers of one target never share a temp file.
 
-Writes target parquet only. The legacy ``.dat`` klepto pickles have been
-removed from the data package; readers no longer fall back to them.
+Writes target parquet only.
 """
 
 from __future__ import annotations
@@ -243,7 +242,8 @@ def resolve_model_version(filepath: str, filedict: dict) -> str:
     key = (filepath, Path(filepath).stat().st_mtime)
     cached = _MODEL_VERSION_CACHE.get(key)
     if cached is None:
-        cached = "legacy." + hashlib.sha1(Path(filepath).read_bytes()).hexdigest()[:10]
+        digest = hashlib.sha1(Path(filepath).read_bytes(), usedforsecurity=False)
+        cached = "legacy." + digest.hexdigest()[:10]
         _MODEL_VERSION_CACHE[key] = cached
     return cached
 
@@ -369,11 +369,6 @@ def _read_json(path, default):
         return json.load(f)
 
 
-# ---------------------------------------------------------------------------
-# History parquet (flat, one row per prediction x book offer)
-# ---------------------------------------------------------------------------
-
-
 def write_history(df: pd.DataFrame) -> None:
     """Atomically write the prediction history parquet."""
     _atomic_write_parquet(df, HISTORY_PATH)
@@ -411,11 +406,6 @@ def read_history(path: Path | str | None = None) -> pd.DataFrame:
         if column not in history:
             history[column] = fill
     return history
-
-
-# ---------------------------------------------------------------------------
-# Parlay history homogeneous tuple cols <-> parquet list<float>
-# ---------------------------------------------------------------------------
 
 
 def _seq_to_list(v):
@@ -551,9 +541,10 @@ def upsert_story_log(rows: pd.DataFrame) -> None:
     for day, told in rows.groupby("Date"):
         path = Path(str(STORY_LOG_DIR)) / f"{day}.parquet"
         logged = read_parquet_safe(path)
-        if not logged.empty:
-            told = pd.concat([told, logged], ignore_index=True)
-        _atomic_write_parquet(told.drop_duplicates(subset=_STORY_LOG_KEY, ignore_index=True), path)
+        stories = told if logged.empty else pd.concat([told, logged], ignore_index=True)
+        _atomic_write_parquet(
+            stories.drop_duplicates(subset=_STORY_LOG_KEY, ignore_index=True), path
+        )
 
 
 def read_story_log(days: list[str] | None = None) -> pd.DataFrame:
@@ -566,11 +557,6 @@ def read_story_log(days: list[str] | None = None) -> pd.DataFrame:
     )
     frames = [pd.read_parquet(path) for path in paths if path.is_file()]
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
-
-
-# ---------------------------------------------------------------------------
-# User-built slips (dashboard "Lock it in" -> nightly grading)
-# ---------------------------------------------------------------------------
 
 
 def read_user_slips() -> pd.DataFrame:
@@ -624,10 +610,6 @@ def archive_settled_slips(settled: pd.DataFrame) -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# Cron job state: upcoming events, vigil's capture spool, stage stamps, the ledger pool
-# ---------------------------------------------------------------------------
-
 UPCOMING_EVENTS_PATH = _RUNTIME_DIR / "upcoming_events.json"
 # vigil's fetches, held until a tick that gets the archive lock archives them. Only
 # vigil writes it, so it never races the broad confer's rewrite of the ledger above.
@@ -678,10 +660,6 @@ def read_ledger_pool() -> dict[str, list[dict]]:
     }
 
 
-# ---------------------------------------------------------------------------
-# League-activity snapshot (feed-derived season windows)
-# ---------------------------------------------------------------------------
-
 LEAGUE_ACTIVITY_PATH = _RUNTIME_DIR / "league_activity.json"
 
 
@@ -695,12 +673,6 @@ def write_league_activity(activity: dict) -> None:
     _atomic_write_json(activity, LEAGUE_ACTIVITY_PATH)
 
 
-# ---------------------------------------------------------------------------
-# Modifier overrides (dashboard-captured correlation modifiers/rakes awaiting
-# fold-in to the committed configs — see MODIFIER_OVERRIDES_PATH above).
-# ---------------------------------------------------------------------------
-
-
 def read_modifier_overrides() -> dict:
     """Return the modifier-overrides overlay, or the empty shape if absent."""
     return _read_json(MODIFIER_OVERRIDES_PATH, {"modifiers": {}, "rake": {}})
@@ -709,12 +681,6 @@ def read_modifier_overrides() -> dict:
 def write_modifier_overrides(overlay: dict) -> None:
     """Atomically write the modifier-overrides overlay as JSON."""
     _atomic_write_json(overlay, MODIFIER_OVERRIDES_PATH)
-
-
-# ---------------------------------------------------------------------------
-# Per-league gamelog: parquet for the two DataFrames + JSON/parquet sidecar
-# for the heterogeneous ``players`` payload.
-# ---------------------------------------------------------------------------
 
 
 def _gamelog_paths(league: str):
