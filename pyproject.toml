@@ -220,7 +220,6 @@ check_untyped_defs = true
 # when its errors are fixed; none is ever added.
 [[tool.mypy.overrides]]
 ignore_errors = true
-# mypy-ratchet-start
 module = [
     "sportstradamus.blend.fit_curve",
     "sportstradamus.blend.game_lines",
@@ -417,7 +416,6 @@ module = [
     "sportstradamus.training.model_strategy.tpe_search",
     "sportstradamus.training.monitor",
     "sportstradamus.training.pair_fit",
-    "sportstradamus.training.pair_mix",
     "sportstradamus.training.pipeline",
     "sportstradamus.training.plain_baseline",
     "sportstradamus.training.posthoc",
@@ -431,7 +429,6 @@ module = [
     "sportstradamus.training.supervisor",
     "sportstradamus.training.testset",
 ]
-# mypy-ratchet-end
 
 # -----------------------------------------------------------------------------
 # Duplication detector. Ruff has no clone detection; pylint's similarity
