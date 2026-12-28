@@ -26,6 +26,7 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
+from sportstradamus.dashboard.components import slip_state
 from sportstradamus.dashboard.components.slip_builder import slip_shrinkage
 from sportstradamus.dashboard.components.slip_readout import rail_lines
 from sportstradamus.dashboard.components.slip_state import LEGS, load_slip, load_story
@@ -518,6 +519,26 @@ def test_lock_stores_the_fitted_ev_beside_the_model_ev(monkeypatch, tmp_path):
     assert slips["ev"].tolist()[0] == pytest.approx(3.5 * 0.55**2)
     assert pd.isna(slips["ev"].tolist()[1])
     assert slips["model_ev"].tolist() == pytest.approx([3.5 * 0.6**2] * 2)
+
+
+def test_a_second_click_on_lock_it_in_saves_the_slip_once(monkeypatch, tmp_path):
+    """Streamlit cuts a run off at its next session-state read when another click arrives, so
+    the second half of a double click can land between the save and the slip's clearing."""
+    path = tmp_path / "user_slips.parquet"
+    monkeypatch.setattr("sportstradamus.helpers.io.USER_SLIPS_PATH", path)
+    at = _dock_test(
+        [_dk_leg("Jalen Brunson", "PTS", "NYK"), _dk_leg("Jayson Tatum", "PTS", "BOS")],
+        open_sheet=True,
+    )
+    with monkeypatch.context() as cut:
+        cut.setattr(slip_state, "clear_slip", st.rerun)
+        at.button(key="slip_dock_lock").click().run()
+    assert len(pd.read_parquet(path)) == 1
+    at.button(key="slip_dock_lock").click().run()
+    assert not at.exception
+    assert len(pd.read_parquet(path)) == 1
+    assert at.session_state["slip_legs"] == []
+    assert at.session_state["edit_slip_id"] is None
 
 
 def test_the_bankroll_typed_in_the_dock_and_in_the_sidebar_is_one_number(monkeypatch, tmp_path):

@@ -195,8 +195,11 @@ def lock_in(score: SlipScore, headline: str, shrinkage: float) -> None:
     legs = st.session_state[LEGS]
     games = set(map(game_key, legs))
     leagues = {leg["league"] for leg in legs}
+    # The slip takes its id before the save: a second click can cut this run off between the
+    # save and the clear, and the lock it repeats must replace the row, not add another.
+    st.session_state[EDIT_ID] = st.session_state[EDIT_ID] or str(uuid.uuid4())
     row = {
-        "slip_id": st.session_state[EDIT_ID] or str(uuid.uuid4()),
+        "slip_id": st.session_state[EDIT_ID],
         "saved_at": datetime.now().isoformat(timespec="seconds"),
         "builder_type": st.session_state[BUILDER],
         "platform": st.session_state[PLATFORM],
