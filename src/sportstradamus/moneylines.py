@@ -179,7 +179,9 @@ def _get_without_key_in_error(url, params):
     try:
         return requests.get(url, params=params, timeout=REQUEST_TIMEOUT_S)
     except requests.RequestException as exc:
-        raise type(exc)(str(exc).replace(params["apiKey"], "<apiKey>")) from None
+        text, key = str(exc), params["apiKey"]
+        # A test or CI stub's key is blank, and replacing "" would riddle the text with masks.
+        raise type(exc)(text.replace(key, "<apiKey>") if key else text) from None
 
 
 def _get_with_retry(url, params):

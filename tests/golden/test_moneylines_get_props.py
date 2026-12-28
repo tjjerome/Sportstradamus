@@ -310,6 +310,17 @@ def test_a_network_error_never_carries_the_api_key(monkeypatch) -> None:
     assert params["apiKey"] not in "".join(traceback.format_exception(raised.value))
 
 
+def test_a_blank_api_key_leaves_a_network_errors_text_as_it_was(monkeypatch) -> None:
+    """The CI stub's keys are blank, and masking "" would thread the mask between every letter."""
+    refused = "Max retries exceeded with url: /v4/sports/?apiKey=&regions=us (Caused by ...)"
+    _wire_http(monkeypatch, [requests.ConnectionError(refused), requests.ConnectionError(refused)])
+
+    with pytest.raises(requests.ConnectionError) as raised:
+        moneylines._get_with_retry(moneylines.ODDS_API_SPORTS_URL, {"apiKey": ""})
+
+    assert str(raised.value) == refused
+
+
 def _game(home, away, commence=_COMMENCE):
     return {
         "commence_time": commence,
