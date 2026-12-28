@@ -3,10 +3,12 @@
 Reads ``user_slips.parquet`` (the slips "locked in" from either builder) and
 lists them compactly under the global bankroll control. Each entry carries the
 payout / EV / stake / status at a glance (a slip locked before the fit priced
-slips shows its Model EV instead) under its headline in the prophecy voice, and three icon buttons: view (a dialog that lays out every leg, the reminder you read while placing the bet
-in the Underdog/Sleeper app), edit (reopens it in its builder) and delete. Grading status
-is filled in by nightly ``reflect``. A **Float slips** toggle mounts ``slip_float_component``,
-which floats the slips' summaries over the app they are entered in.
+slips shows its Model EV instead) under its headline in the prophecy voice, and three
+icon buttons: view (a dialog that lays out every leg, the reminder you read while placing
+the bet in the Underdog/Sleeper app), edit (reopens it in its builder) and delete, which
+takes a second press. Grading status is filled in by nightly ``reflect``. A **Float slips**
+toggle mounts ``slip_float_component``, which floats the slips' summaries over the app they
+are entered in.
 """
 
 from __future__ import annotations
@@ -22,7 +24,9 @@ from sportstradamus.dashboard.components.hero import Stat, empty_mark, section, 
 from sportstradamus.dashboard.components.slip_float_component import render_slip_float
 from sportstradamus.dashboard.components.slip_readout import ev_metrics, ev_text
 from sportstradamus.dashboard.components.slip_state import (
+    DELETE_ARMED,
     bankroll_input,
+    disarm_delete,
     load_slip,
     notify,
     show_notice,
@@ -54,6 +58,20 @@ def render_locked_shelf() -> None:
         _render_shelf_entry(row, offers)
 
 
+def _press_delete(slip_id: str) -> None:
+    """Arm the slip's Delete, or delete the slip once armed.
+
+    Armed by the slip's id: a deleted slip's place is taken by the next one's button, which a
+    double click would otherwise press.
+    """
+    if st.session_state.get(DELETE_ARMED) != slip_id:
+        st.session_state[DELETE_ARMED] = slip_id
+        return
+    disarm_delete()
+    delete_user_slip(slip_id)
+    notify("Slip deleted")
+
+
 def _render_shelf_entry(row: Mapping, offers: pd.DataFrame) -> None:
     with st.container(border=True):
         headline = (row.get("headline") or "Custom slip")[:_SHELF_HEADLINE_CHARS]
@@ -72,13 +90,23 @@ def _render_shelf_entry(row: Mapping, offers: pd.DataFrame) -> None:
         with st.container(horizontal=True, gap="small"):
             slip_id = row["slip_id"]
             view = st.button(
-                ":material/visibility:", key=f"shelf_view_{slip_id}", help="View", type="tertiary"
+                ":material/visibility:",
+                key=f"shelf_view_{slip_id}",
+                help="View",
+                type="tertiary",
+                on_click=disarm_delete,
             )
             edit = st.button(
                 ":material/edit:", key=f"shelf_edit_{slip_id}", help="Edit", type="tertiary"
             )
-            delete = st.button(
-                ":material/delete:", key=f"shelf_del_{slip_id}", help="Delete", type="tertiary"
+            armed = st.session_state.get(DELETE_ARMED) == slip_id
+            st.button(
+                ":material/delete: Press again to delete" if armed else ":material/delete:",
+                key=f"shelf_del_{slip_id}",
+                help="Delete",
+                type="tertiary",
+                on_click=_press_delete,
+                args=(slip_id,),
             )
         if view:
             _slip_dialog(row)
@@ -88,10 +116,6 @@ def _render_shelf_entry(row: Mapping, offers: pd.DataFrame) -> None:
         if edit:
             load_slip(row, offers)
             st.switch_page(target)
-        if delete:
-            delete_user_slip(row["slip_id"])
-            notify("Slip deleted")
-            st.rerun()
 
 
 @st.dialog("◈", width="large")

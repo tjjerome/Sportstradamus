@@ -566,6 +566,7 @@ def test_locking_clearing_and_deleting_a_slip_each_say_so(monkeypatch, tmp_path)
         assert not at.toast
         assert press(key) == [said]
     [slip_id] = pd.read_parquet(path)["slip_id"]
+    assert press(f"shelf_del_{slip_id}") == []
     assert press(f"shelf_del_{slip_id}") == ["Slip deleted"]
     at.run()
     assert not at.toast
@@ -773,6 +774,30 @@ def test_reopening_a_slip_says_how_many_legs_left_the_board(monkeypatch, tmp_pat
         assert not at.exception
         assert [leg["player"] for leg in at.session_state[LEGS]] == ["Jalen Brunson"]
         assert [toast.value for toast in at.toast] == said
+
+
+def test_a_shelf_slip_is_deleted_on_the_second_press_of_its_own_button(monkeypatch, tmp_path):
+    """A delete moves the next slip's button under the pointer. The first press only arms, for
+    its own slip: a double press takes one slip and leaves the next, and arming another slip,
+    viewing one or reopening one stands the first down."""
+    monkeypatch.setattr(st, "switch_page", lambda _page: st.rerun())
+    at = _shelf(monkeypatch, tmp_path, [_slip(f"s{i}") for i in range(1, 5)])
+
+    def press(button: str, slip_id: str) -> tuple[list[str], list[str]]:
+        """The slips whose delete is armed after a press, and the slips left."""
+        at.button(key=f"shelf_{button}_{slip_id}").click().run()
+        assert not at.exception
+        armed = [b.key[-2:] for b in at.button if b.label.endswith("Press again to delete")]
+        return armed, list(pd.read_parquet(tmp_path / "user_slips.parquet")["slip_id"])
+
+    everything, rest = ["s1", "s2", "s3", "s4"], ["s1", "s2", "s3"]
+    assert press("del", "s4") == (["s4"], everything)
+    assert press("del", "s4") == ([], rest)
+    assert press("del", "s3") == (["s3"], rest)
+    assert press("del", "s2") == (["s2"], rest)
+    assert press("view", "s1") == ([], rest)
+    assert press("del", "s2") == (["s2"], rest)
+    assert press("edit", "s1") == ([], rest)
 
 
 def test_shelf_floats_each_apps_slips_and_names_a_line_only_off_the_main_one(monkeypatch, tmp_path):

@@ -33,6 +33,8 @@ PLATFORM = "slip_platform"
 BUILDER = "slip_builder"  # "constellation" | "simple"
 BANKROLL = "slip_bankroll"
 EDIT_ID = "edit_slip_id"
+# The locked slip whose next press of the shelf's Delete removes it.
+DELETE_ARMED = "shelf_delete_armed"
 _NOTICE = "slip_notice"
 # The app every page opens on (owner, 12-24): its button leads the platform toggle.
 DEFAULT_PLATFORM = "Underdog"
@@ -148,10 +150,20 @@ def _legs_from_records(
     return legs
 
 
+def disarm_delete() -> None:
+    """Stand down an armed Delete on the shelf, so its next press only arms it again."""
+    st.session_state.pop(DELETE_ARMED, None)
+
+
+def _slip_changed() -> None:
+    clear_quotes()
+    disarm_delete()
+
+
 def load_slip(slip_row: Mapping, offers: pd.DataFrame) -> None:
     """Reopen a locked slip in its builder for editing (re-lock updates in place)."""
     platform = slip_row["platform"]
-    clear_quotes()
+    _slip_changed()
     st.session_state[LEGS] = _legs_from_records(slip_row["legs"], platform, offers)
     st.session_state[PLATFORM] = platform
     st.session_state.entry_platform = platform
@@ -165,7 +177,7 @@ def load_story(story_legs: Sequence[Mapping], platform: str, offers: pd.DataFram
     ``story_legs`` is ``current_game_stories.parquet``'s ``legs`` cell: canonical legs
     (``leg_schema.build_leg`` output), re-resolved against the live board.
     """
-    clear_quotes()
+    _slip_changed()
     st.session_state[LEGS] = _legs_from_records(story_legs, platform, offers)
     st.session_state[PLATFORM] = platform
     st.session_state[BUILDER] = "constellation"
@@ -201,19 +213,19 @@ def _identity(leg: Mapping) -> tuple:
 
 def add_leg(row: Mapping) -> None:
     """Append an offer row to the active slip as it stands, whichever builder holds it."""
-    clear_quotes()
+    _slip_changed()
     st.session_state[LEGS].append(build_leg(row))
 
 
 def remove_leg(i: int) -> None:
     legs = st.session_state[LEGS]
     if 0 <= i < len(legs):
-        clear_quotes()
+        _slip_changed()
         legs.pop(i)
 
 
 def clear_slip() -> None:
-    clear_quotes()
+    _slip_changed()
     st.session_state[LEGS] = []
     st.session_state[EDIT_ID] = None
 
