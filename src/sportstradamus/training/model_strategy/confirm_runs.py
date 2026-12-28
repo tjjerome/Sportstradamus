@@ -50,16 +50,18 @@ from sportstradamus.training.model_strategy.registry import (
 from sportstradamus.training.model_strategy.sweep import (
     _DIVERGED_DISPERSION_CAL,
     _GATES,
-    _TEST_SETS_ROOT,
     EVAL_SPLIT_CROSSFIT,
     EVAL_SPLIT_TEST,
     _crossfit_ledger,
     _failed_gates,
-    _failure_reason,
-    _run_meditate_with_lock_retry,
     _score_corner,
 )
 from sportstradamus.training.model_strategy.sweep_cells import _training_matrix_path
+from sportstradamus.training.model_strategy.sweep_trials import (
+    _TEST_SETS_ROOT,
+    _failure_reason,
+    _run_meditate_with_lock_retry,
+)
 from sportstradamus.training.report import _IDENTITY_COLUMNS
 from sportstradamus.training.ship_config import STAT_META_PATH
 

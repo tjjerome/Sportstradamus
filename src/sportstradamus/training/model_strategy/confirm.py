@@ -74,15 +74,13 @@ from sportstradamus.training.model_strategy import (
     priced_select,
     sweep,
     sweep_cells,
+    sweep_trials,
 )
 from sportstradamus.training.model_strategy.identity import corner_fingerprint
 from sportstradamus.training.model_strategy.progress import human_seconds, wrapped
 from sportstradamus.training.model_strategy.registry import CellContext
-from sportstradamus.training.model_strategy.sweep import (
-    _SHIP_PRED_COL,
-    _TEST_SETS_ROOT,
-    _incumbent_corner,
-)
+from sportstradamus.training.model_strategy.sweep import _SHIP_PRED_COL, _incumbent_corner
+from sportstradamus.training.model_strategy.sweep_trials import _TEST_SETS_ROOT
 from sportstradamus.training.ship_config import WITHHELD, load_stat_meta
 from sportstradamus.training.supersede import _supersede_headline, supersede_verdict
 from sportstradamus.training.testset import load_test_set
@@ -164,7 +162,7 @@ def _priced_guard(cand: dict, backup: pathlib.Path | None, w_refit: float) -> li
     baseline = None if backup is None else load_test_set(backup / refit.name, _SHIP_PRED_COL)
     p2 = None
     if cand["priced_tier"] == "P2":
-        with sweep._archive_read_only() as con:
+        with sweep_trials._archive_read_only() as con:
             arms = [
                 price_dumps([dump], con, _EVERY_DATE, models)
                 for dump, models in (

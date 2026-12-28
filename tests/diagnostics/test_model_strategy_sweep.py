@@ -57,6 +57,7 @@ from sportstradamus.training.model_strategy import (
     strategy_persistence_edits,
     sweep,
     sweep_cells,
+    sweep_trials,
     tpe_search,
     validate_strategy_artifacts,
     validate_strategy_frame,
@@ -100,7 +101,7 @@ def _dpo_controls(dispersion: str, blending: str, posthoc: str) -> dict[str, str
 
 
 # Stands in for the per-cell trial ceiling wherever a test is not about the ceiling itself.
-_TIMEOUT = sweep._MEDITATE_TRIAL_TIMEOUT_S
+_TIMEOUT = sweep_trials._MEDITATE_TRIAL_TIMEOUT_S
 # Any dump the scorer is pointed at; its loaders are stubbed, so the paths only travel.
 _DUMP = (pathlib.Path("dump.csv"), pathlib.Path("model.mdl"))
 # The role×position two-part strategy is gated by the per-(league, market) role registry; the
@@ -699,7 +700,7 @@ def test_sn_param_axis_swept_persisted_and_dump_inert():
     assert sn.cli_flags["sn_param"] == "--sn-param"
     assert "sn_param" in sweep._AXIS_COLUMNS and "sn_param" in sweep._BOARD_COLUMNS
     corner = {"normalization": "ratio_meanyr", "sn_param": "centered"}
-    assert sweep._dump_subdir(corner, sn) == "ratio_meanyr"
+    assert sweep_trials._dump_subdir(corner, sn) == "ratio_meanyr"
 
 
 def test_dump_subdir_matches_meditate_keying():
@@ -707,35 +708,35 @@ def test_dump_subdir_matches_meditate_keying():
     canonical ``none`` count namespace, with a ``_hurdle`` suffix in hurdle mode.
     """
     assert (
-        sweep._dump_subdir(
+        sweep_trials._dump_subdir(
             {"normalization": "centered_additive_mean10"}, get_strategy("SkewNormal")
         )
         == "centered_additive_mean10"
     )
-    assert sweep._dump_subdir({"zinb_mode": "joint"}, get_strategy("ZINB")) == "none"
-    assert sweep._dump_subdir({"zinb_mode": "hurdle"}, get_strategy("ZINB")) == "none_hurdle"
+    assert sweep_trials._dump_subdir({"zinb_mode": "joint"}, get_strategy("ZINB")) == "none"
+    assert sweep_trials._dump_subdir({"zinb_mode": "hurdle"}, get_strategy("ZINB")) == "none_hurdle"
     # A NegBin/DPO corner carries no zinb_mode key → the non-hurdle fallback subdir, matching what
     # the pipeline.py --dist fix writes (keyed on the trained dist, not raw zinb_mode).
     assert (
-        sweep._dump_subdir(
+        sweep_trials._dump_subdir(
             {"dist": "NegBin", "dist_training_loss": "nll", "count_dispersion_objective": "crps"},
             get_strategy("NegBin"),
         )
         == "none"
     )
     assert (
-        sweep._dump_subdir(
+        sweep_trials._dump_subdir(
             {"dist": "DPO", "dist_training_loss": "nll", "count_dispersion_objective": "pit_ks"},
             get_strategy("DPO"),
         )
         == "none"
     )
     assert (
-        sweep._dump_subdir({"normalization": "ratio_meanyr"}, get_strategy(RUSHING))
+        sweep_trials._dump_subdir({"normalization": "ratio_meanyr"}, get_strategy(RUSHING))
         == f"ratio_meanyr__{RUSHING}"
     )
-    assert sweep._decode_strategy({"dist": "NegBin"}) == "none"
-    assert sweep._decode_strategy({"normalization": "ratio_meanyr"}) == "ratio_meanyr"
+    assert sweep_trials._decode_strategy({"dist": "NegBin"}) == "none"
+    assert sweep_trials._decode_strategy({"normalization": "ratio_meanyr"}) == "ratio_meanyr"
 
 
 def test_cell_families_admits_on_target_shape_not_the_stat_meta_class(monkeypatch):
@@ -937,8 +938,8 @@ def test_reachable_corners_on_the_live_nfl_matrices(monkeypatch):
 
 
 def test_decode_strategy_is_registered_norm_for_sn_and_none_for_count():
-    assert sweep._decode_strategy({"normalization": "ratio_meanyr"}) == "ratio_meanyr"
-    assert sweep._decode_strategy({"zinb_mode": "hurdle"}) == "none"
+    assert sweep_trials._decode_strategy({"normalization": "ratio_meanyr"}) == "ratio_meanyr"
+    assert sweep_trials._decode_strategy({"zinb_mode": "hurdle"}) == "none"
 
 
 # --- honest per-corner scorer ----------------------------------------------------------------
@@ -1086,7 +1087,9 @@ def test_run_and_score_tags_family_and_uses_honest_gate(monkeypatch):
     }
     row = sweep._run_and_score("WNBA", "AST", "SkewNormal", corner)
     assert captured["corner"] == corner
-    assert captured["dump"] == sweep._dump_paths("WNBA", "AST", corner, get_strategy("SkewNormal"))
+    assert captured["dump"] == sweep_trials._dump_paths(
+        "WNBA", "AST", corner, get_strategy("SkewNormal")
+    )
     assert row["family"] == "SkewNormal"
     assert row["slack"] == 0.1
 
@@ -1473,10 +1476,10 @@ def test_run_deterministic_meditate_builds_corner_flags(monkeypatch, tmp_path):
     ``--holdout-blind``, so the search is scored on the cross-fit frame and never adapts against the
     rows the ship gate uses.
     """
-    monkeypatch.setattr(sweep, "_DETERMINISTIC_LOG_ROOT", tmp_path)
+    monkeypatch.setattr(sweep_trials, "_DETERMINISTIC_LOG_ROOT", tmp_path)
     calls = []
     monkeypatch.setattr(
-        sweep.subprocess,
+        sweep_trials.subprocess,
         "run",
         lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0),
     )
@@ -1489,7 +1492,7 @@ def test_run_deterministic_meditate_builds_corner_flags(monkeypatch, tmp_path):
         "posthoc": "isotonic_mean",
     }
     sn_spec = get_strategy("SkewNormal")
-    sweep._run_deterministic_meditate("WNBA", "AST", sn, sn_spec, _TIMEOUT)
+    sweep_trials._run_deterministic_meditate("WNBA", "AST", sn, sn_spec, _TIMEOUT)
     last = calls[-1]
     assert {"--deterministic", "--bypass-withholding", "--holdout-blind"} <= set(last)
     assert last[last.index("--target-normalization") + 1] == "ratio_meanyr"
@@ -1500,9 +1503,9 @@ def test_run_deterministic_meditate_builds_corner_flags(monkeypatch, tmp_path):
     # stat_meta value rather than deferring to it.
     assert last[last.index("--posthoc") + 1] == "isotonic_mean"
     assert "--structural-strategy" not in last
-    assert sweep._log_path("WNBA", "AST", sn, sn_spec).exists()
+    assert sweep_trials._log_path("WNBA", "AST", sn, sn_spec).exists()
 
-    sweep._run_deterministic_meditate("NFL", "receiving yards", sn, sn_spec, _TIMEOUT)
+    sweep_trials._run_deterministic_meditate("NFL", "receiving yards", sn, sn_spec, _TIMEOUT)
     # The retired --structural-strategy axis emits no selector flag for a base corner.
     assert "--structural-strategy" not in calls[-1]
 
@@ -1512,7 +1515,7 @@ def test_run_deterministic_meditate_builds_corner_flags(monkeypatch, tmp_path):
         "blending_loss_fn": "nll",
         "posthoc": "none",
     }
-    sweep._run_deterministic_meditate(
+    sweep_trials._run_deterministic_meditate(
         "MLB", "pitcher strikeouts", zinb, get_strategy("ZINB"), _TIMEOUT
     )
     z = calls[-1]
@@ -1522,7 +1525,7 @@ def test_run_deterministic_meditate_builds_corner_flags(monkeypatch, tmp_path):
     assert z[z.index("--count-dispersion-objective") + 1] == "pit_ks"
     assert "--structural-strategy" not in z
     assert (
-        sweep._log_path("MLB", "pitcher strikeouts", zinb, get_strategy("ZINB")).parent.name
+        sweep_trials._log_path("MLB", "pitcher strikeouts", zinb, get_strategy("ZINB")).parent.name
         == "none_hurdle"
     )
 
@@ -1533,15 +1536,17 @@ def test_run_deterministic_meditate_builds_corner_flags(monkeypatch, tmp_path):
             "blending_loss_fn": "nll",
         }
         spec = get_strategy(family)
-        sweep._run_deterministic_meditate("MLB", "pitcher strikeouts", count, spec, _TIMEOUT)
+        sweep_trials._run_deterministic_meditate("MLB", "pitcher strikeouts", count, spec, _TIMEOUT)
         command = calls[-1]
         assert command[command.index("--dist") + 1] == family
         assert "--target-normalization" not in command
-        assert sweep._log_path("MLB", "pitcher strikeouts", count, spec).parent.name == "none"
+        assert (
+            sweep_trials._log_path("MLB", "pitcher strikeouts", count, spec).parent.name == "none"
+        )
 
     method_spec = get_strategy(RUSHING)
     method = dict(method_spec.fixed_controls)
-    sweep._run_deterministic_meditate("NFL", "rushing yards", method, method_spec, _TIMEOUT)
+    sweep_trials._run_deterministic_meditate("NFL", "rushing yards", method, method_spec, _TIMEOUT)
     structural = calls[-1]
     assert structural[structural.index("--dist") + 1] == "SkewNormal"
     assert structural[structural.index("--target-normalization") + 1] == "ratio_meanyr"
@@ -1583,13 +1588,13 @@ def _fake_meditate_run(*, lock_error, succeed_on_call=None):
 
 def test_lock_retry_retries_on_lock_then_succeeds(monkeypatch, tmp_path):
     """A lock-error trial waits per the back-off schedule and re-runs until one attempt exits clean."""
-    monkeypatch.setattr(sweep, "_LOCK_RETRY_WAITS_S", (1, 2, 3))
+    monkeypatch.setattr(sweep_trials, "_LOCK_RETRY_WAITS_S", (1, 2, 3))
     run, calls = _fake_meditate_run(lock_error=True, succeed_on_call=3)
-    monkeypatch.setattr(sweep.subprocess, "run", run)
+    monkeypatch.setattr(sweep_trials.subprocess, "run", run)
     slept = []
-    monkeypatch.setattr(sweep.time, "sleep", slept.append)
+    monkeypatch.setattr(sweep_trials.time, "sleep", slept.append)
 
-    sweep._run_meditate_with_lock_retry(["meditate"], tmp_path / "x.log", timeout=10)
+    sweep_trials._run_meditate_with_lock_retry(["meditate"], tmp_path / "x.log", timeout=10)
 
     assert calls["n"] == 3  # two lock failures, third attempt succeeds
     assert slept == [1, 2]  # waited before each retry
@@ -1597,14 +1602,14 @@ def test_lock_retry_retries_on_lock_then_succeeds(monkeypatch, tmp_path):
 
 def test_lock_retry_reraises_nonlock_without_retrying(monkeypatch, tmp_path):
     """A non-lock failure is a real error: re-raise on the first try, no wait."""
-    monkeypatch.setattr(sweep, "_LOCK_RETRY_WAITS_S", (1, 2, 3))
+    monkeypatch.setattr(sweep_trials, "_LOCK_RETRY_WAITS_S", (1, 2, 3))
     run, calls = _fake_meditate_run(lock_error=False)
-    monkeypatch.setattr(sweep.subprocess, "run", run)
+    monkeypatch.setattr(sweep_trials.subprocess, "run", run)
     slept = []
-    monkeypatch.setattr(sweep.time, "sleep", slept.append)
+    monkeypatch.setattr(sweep_trials.time, "sleep", slept.append)
 
     with pytest.raises(subprocess.CalledProcessError):
-        sweep._run_meditate_with_lock_retry(["meditate"], tmp_path / "x.log", timeout=10)
+        sweep_trials._run_meditate_with_lock_retry(["meditate"], tmp_path / "x.log", timeout=10)
 
     assert calls["n"] == 1
     assert slept == []
@@ -1612,14 +1617,14 @@ def test_lock_retry_reraises_nonlock_without_retrying(monkeypatch, tmp_path):
 
 def test_lock_retry_reraises_after_exhausting_waits(monkeypatch, tmp_path):
     """A lock that never clears exhausts the schedule (one final no-wait attempt) then re-raises."""
-    monkeypatch.setattr(sweep, "_LOCK_RETRY_WAITS_S", (1, 2, 3))
+    monkeypatch.setattr(sweep_trials, "_LOCK_RETRY_WAITS_S", (1, 2, 3))
     run, calls = _fake_meditate_run(lock_error=True)
-    monkeypatch.setattr(sweep.subprocess, "run", run)
+    monkeypatch.setattr(sweep_trials.subprocess, "run", run)
     slept = []
-    monkeypatch.setattr(sweep.time, "sleep", slept.append)
+    monkeypatch.setattr(sweep_trials.time, "sleep", slept.append)
 
     with pytest.raises(subprocess.CalledProcessError):
-        sweep._run_meditate_with_lock_retry(["meditate"], tmp_path / "x.log", timeout=10)
+        sweep_trials._run_meditate_with_lock_retry(["meditate"], tmp_path / "x.log", timeout=10)
 
     assert calls["n"] == 4  # three retries + a final attempt
     assert slept == [1, 2, 3]
@@ -3101,7 +3106,7 @@ def test_cell_timeout_tracks_the_cell_and_never_exceeds_the_flat_ceiling(tmp_pat
     NBA BLK corners run 12 s to 906 s — so anything gentler cuts legitimate work.
     """
     out = str(tmp_path / "board.csv")
-    assert sweep._cell_timeout_seconds(out, "NBA", "BLK") == sweep._MEDITATE_TRIAL_TIMEOUT_S
+    assert sweep._cell_timeout_seconds(out, "NBA", "BLK") == sweep_trials._MEDITATE_TRIAL_TIMEOUT_S
 
     def board_with(seconds):
         rows = [
@@ -3111,13 +3116,13 @@ def test_cell_timeout_tracks_the_cell_and_never_exceeds_the_flat_ceiling(tmp_pat
         pd.DataFrame(rows).reindex(columns=sweep._BOARD_COLUMNS).to_csv(out, index=False)
 
     board_with([9.0, 12.0, 15.0])  # a fast cell still tolerates one slow outlier
-    assert sweep._cell_timeout_seconds(out, "NBA", "BLK") == sweep._TIMEOUT_FLOOR_S
+    assert sweep._cell_timeout_seconds(out, "NBA", "BLK") == sweep_trials._TIMEOUT_FLOOR_S
     board_with([12.0, 100.0])
     assert sweep._cell_timeout_seconds(out, "NBA", "BLK") == 200
     board_with([12.0, 400.0])  # never looser than the flat ceiling
-    assert sweep._cell_timeout_seconds(out, "NBA", "BLK") == sweep._MEDITATE_TRIAL_TIMEOUT_S
+    assert sweep._cell_timeout_seconds(out, "NBA", "BLK") == sweep_trials._MEDITATE_TRIAL_TIMEOUT_S
     # A cell with rows but no timings at all falls back rather than reading NaN as zero.
-    assert sweep._cell_timeout_seconds(out, "NBA", "DREB") == sweep._MEDITATE_TRIAL_TIMEOUT_S
+    assert sweep._cell_timeout_seconds(out, "NBA", "DREB") == sweep_trials._MEDITATE_TRIAL_TIMEOUT_S
 
 
 def test_a_timed_out_corner_does_not_raise_the_next_run_s_ceiling(tmp_path):
@@ -3141,7 +3146,7 @@ def test_a_timed_out_corner_does_not_raise_the_next_run_s_ceiling(tmp_path):
         pd.DataFrame(frame).reindex(columns=sweep._BOARD_COLUMNS).to_csv(out, index=False)
 
     board_with((733.1, "TimeoutExpired"))
-    assert sweep._cell_timeout_seconds(out, "NBA", "DREB") == sweep._MEDITATE_TRIAL_TIMEOUT_S
+    assert sweep._cell_timeout_seconds(out, "NBA", "DREB") == sweep_trials._MEDITATE_TRIAL_TIMEOUT_S
     # A real crash still timed something, and a finished corner beside the timeout still anchors it.
     board_with((733.1, "TimeoutExpired"), (110.0, None), (60.0, "CalledProcessError"))
     assert sweep._cell_timeout_seconds(out, "NBA", "DREB") == 220
