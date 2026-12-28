@@ -76,8 +76,10 @@ _DP_KMAX_CAP = 1024
 _DP_PHI_FLOOR = 0.02
 _DP_PHI_CEILING = 25.0
 # Newton (multiplicative fixed-point) inversion of the exact DP mean back to the
-# mu parameter: relative tolerance and iteration cap before the brentq fallback.
+# mu parameter: relative tolerance and iteration cap before the brentq fallback. The
+# absolute tolerance stands in where a mean near zero makes the relative one unreachable.
 _DP_NEWTON_RTOL = 1e-6
+_DP_NEWTON_ATOL = 1e-9
 _DP_NEWTON_MAX_ITER = 8
 # Moment start values seed phi at clip(mean/var, floor, ceiling): a moment
 # estimate outside this band is small-sample noise, not a real dispersion read.
@@ -382,7 +384,7 @@ def _dp_mu_from_mean(mean, phi):
 
     def _converged(current):
         err = np.abs(_dp_mean(current, phi) - mean)
-        return (err < np.abs(mean) * _DP_NEWTON_RTOL) | (err < 1e-9)
+        return (err < np.abs(mean) * _DP_NEWTON_RTOL) | (err < _DP_NEWTON_ATOL)
 
     for _ in range(_DP_NEWTON_MAX_ITER):
         ratio = mean / np.clip(_dp_mean(mu, phi), 1e-9, None)

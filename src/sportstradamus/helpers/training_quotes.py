@@ -17,7 +17,7 @@ from typing import NamedTuple, TypeVar
 import numpy as np
 
 from sportstradamus.helpers.config import book_count_dispersion, book_skewnormal_shape
-from sportstradamus.helpers.distributions import get_ev, get_odds
+from sportstradamus.helpers.distributions import SN_MAX_MEAN_FACTOR, get_ev, get_odds
 
 AUTHENTIC = "authentic"
 DERIVED = "derived"
@@ -39,8 +39,12 @@ REDECODED = "redecoded"
 LADDER_REPAIRED = "ladder_repaired"
 # The quote sources that priced a line directly: as stored, or levelled at the I6d training read.
 DIRECT_SOURCES = ("book_direct", "book_redecoded", "book_ladder_repaired")
+# A stored ev past either bound is an inversion that ran away, not a mean: the archive's
+# migration seed held count prices inverted through a SkewNormal into the thousands (the
+# 2026-06 EV repair). No market's mean reaches the absolute ceiling, and the line multiple
+# is the one ``get_ev`` itself stops at.
 BLOWN_ABS_CEILING = 2000.0
-BLOWN_LINE_FACTOR = 5.0
+BLOWN_LINE_FACTOR = SN_MAX_MEAN_FACTOR
 
 PROVENANCE_COLUMNS = (
     "QuoteSource",
@@ -504,11 +508,11 @@ def quote_pricing_params(
     that kills the symmetric-encode/skewed-decode asymmetry (an honest 50/50 no longer
     decodes to 0.57 under). ``(sigma, skew)`` carry it for SkewNormal cells, ``phi``
     for Double Poisson ones and ``r`` for NegBin/ZINB; the remaining families have no
-    fitted shape and price off ``cv`` alone. On the fallback path the pair is ungated on both sides: books only price
-    players likely to record the stat, so the population zero rate can exceed the quoted
-    under-prob and a gated inversion would clamp at ``get_ev``'s ceiling (see
-    ``_authentic_quote``). The model path passes the cell gate on count families instead —
-    its decode is gated and its blend expects the non-zero component mean.
+    fitted shape and price off ``cv`` alone. On the fallback path the pair is ungated on
+    both sides: books only price players likely to record the stat, so the population zero
+    rate can exceed the quoted under-prob and a gated inversion would clamp at ``get_ev``'s
+    ceiling (see ``_authentic_quote``). The model path passes the cell gate on count
+    families instead — its decode is gated and its blend expects the non-zero component mean.
 
     The two shapes are evaluated at different points on purpose. ``sigma`` reads at
     ``quote.ev``, the cv-inverted mean, because a SkewNormal cell's line tracks its mean

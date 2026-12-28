@@ -761,6 +761,8 @@ def _resolve_parlays(stats, history_only):
 
 # Flex / Sleeper slips still cash with up to this many missed legs (partial tier).
 _FLEX_MAX_MISS = 2
+# And only with at least this many hits: one hit of three is inside that allowance and pays nothing.
+_FLEX_MIN_HITS = 2
 
 
 # A postponed game never gets a gamelog row, so a slip still ungradable this many days after
@@ -889,7 +891,11 @@ def _slip_status(play_type, hits, effective):
         return "push"
     if hits == effective:
         return "won"
-    if play_type in ("Flex", "Sleeper") and hits >= 2 and effective - hits <= _FLEX_MAX_MISS:
+    if (
+        play_type in ("Flex", "Sleeper")
+        and hits >= _FLEX_MIN_HITS
+        and effective - hits <= _FLEX_MAX_MISS
+    ):
         return "partial"
     return "lost"
 
