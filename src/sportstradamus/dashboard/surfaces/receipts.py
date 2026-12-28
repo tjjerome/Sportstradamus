@@ -66,99 +66,9 @@ desk_only_notice()
 section("Entry simulator", hint="Replayed entries built from the captured boards")
 render_entry_results(load_entry_results())
 section("Single legs", hint="The single-leg record of every posted side")
-history = load_history()
-
-if history.empty:
-    st.warning("No prediction history found. Run `prophecize` first.")
-    st.stop()
-
-meta = load_resolve_meta()
-if meta.get("last_run"):
-    st.caption(format_ts(meta["last_run"]))
-else:
-    st.warning(
-        "Nightly resolution has not run yet. Run `sportstradamus reflect` to resolve "
-        "prediction outcomes."
-    )
-
-# Sport narrow runs before the sidebar builds its league multiselect, so the
-# sidebar only offers that sport's leagues.
-history = sport_filtered(history)
-if history.empty:
-    empty_mark("No resolved predictions match the current sport filter")
-    st.stop()
-
-filters = sidebar_filters(history, key_prefix="receipts_")
-df = posted_offers_or_stop(filters)
-df["_date"] = pd.to_datetime(df["Date"], errors="coerce").dt.date
-
-# The window scopes the hero, its cumulative units and worst month, and the by-side
-# panel; every other df-consuming section below keeps reading the full filtered df.
-window = st.segmented_control(
-    "Window",
-    WINDOW_OPTIONS,
-    default="All",
-    required=True,
-    format_func=lambda w: WINDOW_LABELS.get(w, w),
-    key="receipts_window",
-    label_visibility="collapsed",
-)
-df_windowed = window_offers(df, window, datetime.now(UTC))
-recommended = df_windowed[df_windowed["Recommended"]]
-render_receipts_hero(realized.cohort_summary(recommended), realized.cohort_summary(df_windowed))
-
-wm = realized.worst_month(recommended)
-daily_profit = recommended.groupby("_date").agg(Profit=("Unit", "sum")).reset_index()
-daily_profit["Cumulative Profit"] = daily_profit["Profit"].cumsum()
-if daily_profit.empty:
-    empty_mark("No recommended legs settled in this window")
-else:
-    st.plotly_chart(cumulative_profit_chart(daily_profit, wm), width="stretch")
-
-st.download_button(
-    ":material/download:",
-    partial(df.to_csv, index=False),
-    "history_filtered.csv",
-    "text/csv",
-    help="Export the filtered history (CSV)",
-    type="tertiary",
-)
-
-section("Skeptic checks", hint="Closing-line value, Brier score and the worst month")
-clv_summary = clv.summarize(df)
-# A game line the model never priced has money to count and no chance to score.
-priced = df.dropna(subset=["Win Prob"])
-brier = brier_score_loss(priced["Hit"], priced["Win Prob"].clip(0, 1)) if len(priced) else None
-book_skill = compute_book_brier_skill_score(df)
-
-stat_strip(
-    [
-        Stat(
-            "CLV beat rate",
-            f"{clv_summary['frac_beat_close']:.1%}" if clv_summary["n"] else "—",
-            f"{clv_summary['n']:,} legs with close" if clv_summary["n"] else "no close data yet",
-        ),
-        # A positive skill score is a Brier lower than the book's, so it reads green.
-        Stat(
-            "Brier",
-            f"{brier:.4f}" if brier is not None else "—",
-            f"{book_skill:+.1%} vs book" if pd.notna(book_skill) else "",
-            good=bool(book_skill > 0) if pd.notna(book_skill) else None,
-            title=f"Scored on the {len(priced):,} of {len(df):,} legs the model priced; the "
-            "comparison, on those a sportsbook priced too.",
-        ),
-        # Losers are shown, never hidden: a losing worst month reads red.
-        Stat(
-            "Worst month",
-            wm["month"] if wm else "—",
-            f"{wm['units']:+.1f}u · {wm['n']} bets" if wm else "",
-            good=wm["units"] >= 0 if wm else None,
-        ),
-    ]
-)
-
-section("By side", hint="Realized by side at platform payouts")
-render_by_side(realized.by_split(recommended))
+# The slip record stands below the history sections and is drawn ahead of them: a page with no
+# history to show stops inside them.
+history_sections = st.container()
 
 section("Slip record", hint="Every slip you locked, graded nightly")
 # The live file holds pending slips; nightly moves each settled one to the archive.
@@ -178,6 +88,103 @@ else:
         st.caption(f"{pending_n} pending")
     tickets = build_tickets(user_slips.sort_values("saved_at", ascending=False))
     render_tickets(tickets)
+
+with history_sections:
+    history = load_history()
+
+    if history.empty:
+        st.warning("No prediction history found. Run `prophecize` first.")
+        st.stop()
+
+    meta = load_resolve_meta()
+    if meta.get("last_run"):
+        st.caption(format_ts(meta["last_run"]))
+    else:
+        st.warning(
+            "Nightly resolution has not run yet. Run `sportstradamus reflect` to resolve "
+            "prediction outcomes."
+        )
+
+    # Sport narrow runs before the sidebar builds its league multiselect, so the
+    # sidebar only offers that sport's leagues.
+    history = sport_filtered(history)
+    if history.empty:
+        empty_mark("No resolved predictions match the current sport filter")
+        st.stop()
+
+    filters = sidebar_filters(history, key_prefix="receipts_")
+    df = posted_offers_or_stop(filters)
+    df["_date"] = pd.to_datetime(df["Date"], errors="coerce").dt.date
+
+    # The window scopes the hero, its cumulative units and worst month, and the by-side
+    # panel; every other df-consuming section below keeps reading the full filtered df.
+    window = st.segmented_control(
+        "Window",
+        WINDOW_OPTIONS,
+        default="All",
+        required=True,
+        format_func=lambda w: WINDOW_LABELS.get(w, w),
+        key="receipts_window",
+        label_visibility="collapsed",
+    )
+    df_windowed = window_offers(df, window, datetime.now(UTC))
+    recommended = df_windowed[df_windowed["Recommended"]]
+    render_receipts_hero(realized.cohort_summary(recommended), realized.cohort_summary(df_windowed))
+
+    wm = realized.worst_month(recommended)
+    daily_profit = recommended.groupby("_date").agg(Profit=("Unit", "sum")).reset_index()
+    daily_profit["Cumulative Profit"] = daily_profit["Profit"].cumsum()
+    if daily_profit.empty:
+        empty_mark("No recommended legs settled in this window")
+    else:
+        st.plotly_chart(cumulative_profit_chart(daily_profit, wm), width="stretch")
+
+    st.download_button(
+        ":material/download:",
+        partial(df.to_csv, index=False),
+        "history_filtered.csv",
+        "text/csv",
+        help="Export the filtered history (CSV)",
+        type="tertiary",
+    )
+
+    section("Skeptic checks", hint="Closing-line value, Brier score and the worst month")
+    clv_summary = clv.summarize(df)
+    # A game line the model never priced has money to count and no chance to score.
+    priced = df.dropna(subset=["Win Prob"])
+    brier = brier_score_loss(priced["Hit"], priced["Win Prob"].clip(0, 1)) if len(priced) else None
+    book_skill = compute_book_brier_skill_score(df)
+
+    stat_strip(
+        [
+            Stat(
+                "CLV beat rate",
+                f"{clv_summary['frac_beat_close']:.1%}" if clv_summary["n"] else "—",
+                f"{clv_summary['n']:,} legs with close"
+                if clv_summary["n"]
+                else "no close data yet",
+            ),
+            # A positive skill score is a Brier lower than the book's, so it reads green.
+            Stat(
+                "Brier",
+                f"{brier:.4f}" if brier is not None else "—",
+                f"{book_skill:+.1%} vs book" if pd.notna(book_skill) else "",
+                good=bool(book_skill > 0) if pd.notna(book_skill) else None,
+                title=f"Scored on the {len(priced):,} of {len(df):,} legs the model priced; the "
+                "comparison, on those a sportsbook priced too.",
+            ),
+            # Losers are shown, never hidden: a losing worst month reads red.
+            Stat(
+                "Worst month",
+                wm["month"] if wm else "—",
+                f"{wm['units']:+.1f}u · {wm['n']} bets" if wm else "",
+                good=wm["units"] >= 0 if wm else None,
+            ),
+        ]
+    )
+
+    section("By side", hint="Realized by side at platform payouts")
+    render_by_side(realized.by_split(recommended))
 
 trend_col, cal_col = st.columns(2)
 
