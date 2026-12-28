@@ -65,15 +65,14 @@ from sportstradamus.training.predictive import (
     _pred_cdf_pmf,
     _pred_ppf,
 )
-from sportstradamus.training.scorecard import (
-    _SUPERSEDE_S3_Z_MIN,
-    _memmel_sharpe_z,
-    main,
-    scorecard,
-    supersede_verdict,
-)
+from sportstradamus.training.scorecard import main, scorecard
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
 from sportstradamus.training.skewnorm_dispersion import fit_skewnorm_dispersion_c
+from sportstradamus.training.supersede import (
+    _SUPERSEDE_S3_Z_MIN,
+    _memmel_sharpe_z,
+    supersede_verdict,
+)
 from sportstradamus.training.testset import (
     ACTUAL_COL,
     COMPONENT_SUM_DIST,

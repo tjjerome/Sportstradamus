@@ -1665,7 +1665,7 @@ demotion in WS-1 before it reorders a queue. The Gate-2 thresholds in `graduatio
 **owner-only** — a reconciliation becomes a decision packet, never a session edit.
 
 **Supersession (Tier 1).** A *baselined* (already-shipped) cell never re-ships on a fresh 6/6 —
-the candidate must beat the incumbent via `scorecard.supersede_verdict(baseline, candidate)`:
+the candidate must beat the incumbent via `supersede.supersede_verdict(baseline, candidate)`:
 **S1** candidate clears the 6 gates standalone, **S2** paired Brier CI lower-bound > 0, **S3**
 paired Kelly-Sharpe Memmel-z > min. All three → SUPERSEDE (swap the strategy in
 `stat_meta.json`); any fail → HOLD. The S2/S3 asymmetry is deliberate — it stops strategy-churn

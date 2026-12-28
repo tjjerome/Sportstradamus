@@ -82,8 +82,8 @@ from sportstradamus.training.model_strategy.sweep import (
     _TEST_SETS_ROOT,
     _incumbent_corner,
 )
-from sportstradamus.training.scorecard import _supersede_headline, supersede_verdict
 from sportstradamus.training.ship_config import WITHHELD, load_stat_meta
+from sportstradamus.training.supersede import _supersede_headline, supersede_verdict
 from sportstradamus.training.testset import load_test_set
 
 _SHIPPED_DEVEL = "devel"
