@@ -24,6 +24,7 @@ from sportstradamus.simulation.basketball import fit, league, live, usage, walk
 from sportstradamus.simulation.basketball import plays as pl
 from sportstradamus.simulation.basketball.engine import simulate
 from sportstradamus.simulation.basketball.history import (
+    History,
     games_of,
     load_history,
     past_roster,
@@ -411,6 +412,12 @@ def test_a_report_takes_the_gamelogs_team_codes_and_player_ids():
     assert named["status"].tolist() == report["status"].tolist()
 
 
+def played_before(day: pd.Timestamp) -> History:
+    """``HISTORY`` cut to the games before ``day``, by the team rows a report is read for."""
+    games = HISTORY.players.loc[HISTORY.players["game_date"] < day, "game_id"]
+    return replace(HISTORY, teams=HISTORY.teams[HISTORY.teams["game_id"].isin(games)])
+
+
 def test_each_games_report_is_the_one_a_run_that_long_before_its_tip_read(store):
     lead = pd.Timedelta(hours=3)
     store.reports[tip(GAMES - 1) - lead] = [("HOM", player_name("HOM", 0), "Day-To-Day")]
@@ -418,10 +425,7 @@ def test_each_games_report_is_the_one_a_run_that_long_before_its_tip_read(store)
     # The feed was down before one game, and another has no stored start.
     store.reports[tip(2) - lead] = []
     starts = store.starts.drop(game_id(3))
-    earlier = walk._before(
-        HISTORY,
-        HISTORY.players["game_date"] < game_date(GAMES - 1) + pd.Timedelta(days=1),
-    )
+    earlier = played_before(game_date(GAMES - 1) + pd.Timedelta(days=1))
 
     def captured(history, starts, lead):
         return past.captured_reports("NBA", history, starts, lead, TEAM_ABBR_FIXUPS)
@@ -440,7 +444,7 @@ def test_each_games_report_is_the_one_a_run_that_long_before_its_tip_read(store)
         }
     ]
     # A history cut at a date reads no report of a later game.
-    cut = walk._before(HISTORY, HISTORY.players["game_date"] < game_date(4))
+    cut = played_before(game_date(4))
     _, before = captured(cut, starts, lead)
     assert before == [game_id(0), game_id(1)]
     none, nothing = captured(cut, starts.iloc[:0], lead)
