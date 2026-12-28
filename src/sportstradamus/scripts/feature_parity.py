@@ -78,10 +78,10 @@ from sportstradamus.helpers.io import (
 )
 from sportstradamus.history_schema import BOOK_FALLBACK_VERSION
 from sportstradamus.model.model_prob import (
-    _build_prob_params,
-    _decode_model_params,
-    _model_over_and_push,
-    _resolve_serving_strategy,
+    build_prob_params,
+    decode_served_params,
+    model_over_and_push,
+    resolve_serving_strategy,
 )
 from sportstradamus.scripts.tail_pricing import CellExcludedError, out_of_sample
 
@@ -109,7 +109,7 @@ FEATURE_TOL = 1e-6
 # Differing features printed per cell and version; the CSV keeps every one.
 _WORST_FEATURES = 5
 
-# Sends _build_prob_params down its booster branch; volume cells are excluded before it.
+# Sends build_prob_params down its booster branch; volume cells are excluded before it.
 _NO_VOLUME = SimpleNamespace(volume_stats=())
 
 # Coverage is read per platform: each platform's rows come from its own model_prob call, so
@@ -179,13 +179,13 @@ def score(
         frame: The file's ``expected_columns`` for the batch's rows.
         hist_gate: The zero-rate gate the SkewNormal decode reads.
     """
-    frame = frame.copy()  # _build_prob_params casts the categoricals in place
+    frame = frame.copy()  # build_prob_params casts the categoricals in place
     dist, norm = filedict["distribution"], filedict["target_normalization"]
-    structural = _resolve_serving_strategy(filedict, league, market).structural_strategy
-    outputs = _build_prob_params(
+    structural = resolve_serving_strategy(filedict, league, market).structural_strategy
+    outputs = build_prob_params(
         filedict, market, _NO_VOLUME, frame, dist, filedict["normalized"], norm, structural
     )
-    _decode_model_params(
+    decode_served_params(
         outputs, dist, frame, hist_gate, filedict["offset_meta"], norm, filedict.get("mean_anchor")
     )
     return outputs
@@ -195,7 +195,7 @@ def over_probability(outputs: pd.DataFrame, filedict: dict, line: pd.Series) -> 
     """The model's own over-probability at ``line`` from its decoded pre-blend outputs."""
     priced = outputs.assign(Line=line.to_numpy(float))
     base_mean = outputs["Projection"].to_numpy(float)
-    return _model_over_and_push(
+    return model_over_and_push(
         priced, filedict["distribution"], filedict["cv"], filedict["step"], base_mean
     )[0]
 
@@ -413,7 +413,7 @@ def check_cell(
     files, refused = {}, {}
     for version, filedict in on_disk.items():
         try:
-            _resolve_serving_strategy(filedict, league, market)
+            resolve_serving_strategy(filedict, league, market)
         except ValueError as error:
             # Serving's own check: a file it would not serve today (a strategy identity the
             # code has since moved away from) is not one a re-score can be trusted through.

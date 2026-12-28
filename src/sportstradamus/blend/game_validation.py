@@ -17,7 +17,7 @@ _UPPER_TAIL = 0.95
 _EVEN_BRIER = 0.25
 _GAME_CONTROLS = ["Game Fair Prob", "Book Prob"]
 _PILLAR_PUSH = {"Win Prob": "Game Model Push Prob", "Sim Prob": "Game Sim Push Prob"}
-_GAME_SELECTION = ["Game Window", "Game ID", "Game Market", "Game Outcome", "Game Tie", "Line"]
+GAME_SELECTION = ["Game Window", "Game ID", "Game Market", "Game Outcome", "Game Tie", "Line"]
 # The short replay measures current form across two weekly slates.
 _RECENT_DAYS = 14
 
@@ -58,7 +58,7 @@ def validated_game_prices(
         "Game Cost",
         "Game Return",
         "Game Published At",
-        *_GAME_SELECTION,
+        *GAME_SELECTION,
     ]
     windows = game_replay_windows(as_of)
     start, end = windows["3mo"]
@@ -132,7 +132,7 @@ def pregame_game_board(
         rows.assign(_published=published_at)
         .loc[fresh]
         .sort_values("_published", ascending=False, kind="stable")
-        .drop_duplicates([*scope, *_GAME_SELECTION])
+        .drop_duplicates([*scope, *GAME_SELECTION])
         .drop(columns="_published")
     )
 
@@ -146,7 +146,7 @@ def pregame_game_forecasts(rows: pd.DataFrame, first_start: pd.Series) -> pd.Dat
         rows.assign(_published=published)
         .loc[published.lt(start)]
         .sort_values("_published", ascending=False, kind="stable")
-        .drop_duplicates(["Platform", "League", "Date", *_GAME_SELECTION])
+        .drop_duplicates(["Platform", "League", "Date", *GAME_SELECTION])
         .drop(columns="_published")
     )
 

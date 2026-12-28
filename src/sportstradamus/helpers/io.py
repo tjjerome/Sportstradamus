@@ -274,7 +274,7 @@ def prune_model_pickle(league: str, market: str) -> bool:
 
 
 @contextmanager
-def _atomic_tmp(path) -> Iterator[Path]:
+def atomic_tmp(path) -> Iterator[Path]:
     """Yield a fresh temp path beside ``path``; it replaces ``path`` when the block succeeds.
 
     Each call names its own temp file, so writers racing on one target (parallel re-quotes
@@ -297,8 +297,8 @@ def _atomic_tmp(path) -> Iterator[Path]:
         tmp.unlink(missing_ok=True)
 
 
-def _atomic_write_parquet(df: pd.DataFrame, path, compression: str | None = None) -> None:
-    with _atomic_tmp(path) as tmp:
+def atomic_write_parquet(df: pd.DataFrame, path, compression: str | None = None) -> None:
+    with atomic_tmp(path) as tmp:
         df.to_parquet(tmp, engine="pyarrow", index=False, compression=compression)
 
 
@@ -311,7 +311,7 @@ def write_capture_parquet(
     named by its date and clock, so a leg's ``Scored At`` finds the captures of its own run.
     """
     day, clock = polled_at.strftime("%Y-%m-%d"), polled_at.strftime("%H%M%S")
-    _atomic_write_parquet(frame, table_dir / f"date={day}" / f"{clock}.parquet")
+    atomic_write_parquet(frame, table_dir / f"date={day}" / f"{clock}.parquet")
 
 
 def newest_capture(table_dir: Path, at: pd.Timestamp) -> Path | None:
@@ -323,7 +323,7 @@ def newest_capture(table_dir: Path, at: pd.Timestamp) -> Path | None:
     day, clock = f"date={at:%Y-%m-%d}", f"{at:%H%M%S}.parquet"
     days = sorted(path.name for path in table_dir.glob("date=*"))
     for held in reversed([name for name in days if name <= day]):
-        # Only ``.parquet``: a write killed mid-way leaves its ``.tmp`` (``_atomic_tmp``) here.
+        # Only ``.parquet``: a write killed mid-way leaves its ``.tmp`` (``atomic_tmp``) here.
         polls = sorted(path.name for path in (table_dir / held).glob("*.parquet"))
         polls = [name for name in polls if held < day or name <= clock]
         if polls:
@@ -331,13 +331,13 @@ def newest_capture(table_dir: Path, at: pd.Timestamp) -> Path | None:
     return None
 
 
-def _atomic_write_json(obj, path) -> None:
-    with _atomic_tmp(path) as tmp, tmp.open("w") as f:
+def atomic_write_json(obj, path) -> None:
+    with atomic_tmp(path) as tmp, tmp.open("w") as f:
         json.dump(obj, f, indent=2, default=str)
 
 
-def _atomic_write_csv(df: pd.DataFrame, path) -> None:
-    with _atomic_tmp(path) as tmp:
+def atomic_write_csv(df: pd.DataFrame, path) -> None:
+    with atomic_tmp(path) as tmp:
         df.to_csv(tmp, index=False)
 
 
@@ -360,7 +360,7 @@ def read_parquet_columns(path, columns: list[str]) -> pd.DataFrame:
     return pd.read_parquet(path, columns=[c for c in columns if c in held]).reindex(columns=columns)
 
 
-def _read_json(path, default):
+def read_json(path, default):
     """Parse the JSON at ``path``, or return ``default`` when the file is absent."""
     p = Path(str(path))
     if not p.is_file():
@@ -371,7 +371,7 @@ def _read_json(path, default):
 
 def write_history(df: pd.DataFrame) -> None:
     """Atomically write the prediction history parquet."""
-    _atomic_write_parquet(df, HISTORY_PATH)
+    atomic_write_parquet(df, HISTORY_PATH)
 
 
 # What a history file written before a column existed reads as there: every row it holds is a
@@ -433,7 +433,7 @@ def _write_parlay_day(day_df: pd.DataFrame, day) -> None:
     for col in _PARLAY_LIST_COLS:
         if col in out.columns:
             out[col] = out[col].apply(_seq_to_list)
-    _atomic_write_parquet(out, _parlay_day_path(day))
+    atomic_write_parquet(out, _parlay_day_path(day))
 
 
 def write_parlay_hist(df: pd.DataFrame, days: list[str] | None = None) -> None:
@@ -542,7 +542,7 @@ def upsert_story_log(rows: pd.DataFrame) -> None:
         path = Path(str(STORY_LOG_DIR)) / f"{day}.parquet"
         logged = read_parquet_safe(path)
         stories = told if logged.empty else pd.concat([told, logged], ignore_index=True)
-        _atomic_write_parquet(
+        atomic_write_parquet(
             stories.drop_duplicates(subset=_STORY_LOG_KEY, ignore_index=True), path
         )
 
@@ -576,12 +576,12 @@ def upsert_user_slip(row: dict) -> None:
         combined = pd.concat([existing, pd.DataFrame([row])], ignore_index=True)
     else:
         combined = pd.DataFrame([row])
-    _atomic_write_parquet(combined, USER_SLIPS_PATH)
+    atomic_write_parquet(combined, USER_SLIPS_PATH)
 
 
 def write_user_slips(df: pd.DataFrame) -> None:
     """Atomically rewrite the whole user-slips table (nightly grading writeback)."""
-    _atomic_write_parquet(df, USER_SLIPS_PATH)
+    atomic_write_parquet(df, USER_SLIPS_PATH)
 
 
 def delete_user_slip(slip_id: str) -> None:
@@ -589,7 +589,7 @@ def delete_user_slip(slip_id: str) -> None:
     existing = read_user_slips()
     if existing.empty or "slip_id" not in existing.columns:
         return
-    _atomic_write_parquet(existing.loc[existing["slip_id"] != slip_id], USER_SLIPS_PATH)
+    atomic_write_parquet(existing.loc[existing["slip_id"] != slip_id], USER_SLIPS_PATH)
 
 
 def read_settled_slips() -> pd.DataFrame:
@@ -605,9 +605,7 @@ def archive_settled_slips(settled: pd.DataFrame) -> None:
     existing = read_settled_slips()
     if not existing.empty:
         existing = existing.loc[~existing["slip_id"].isin(settled["slip_id"])]
-    _atomic_write_parquet(
-        pd.concat([existing, settled], ignore_index=True), USER_SLIPS_SETTLED_PATH
-    )
+    atomic_write_parquet(pd.concat([existing, settled], ignore_index=True), USER_SLIPS_SETTLED_PATH)
 
 
 UPCOMING_EVENTS_PATH = _RUNTIME_DIR / "upcoming_events.json"
@@ -625,22 +623,22 @@ LEDGER_POOL_PATH = _RUNTIME_DIR / "ledger_pool.parquet"
 
 def read_upcoming_events() -> list[dict]:
     """Return the list of upcoming events, or empty list if the file is absent."""
-    return _read_json(UPCOMING_EVENTS_PATH, [])
+    return read_json(UPCOMING_EVENTS_PATH, [])
 
 
 def write_upcoming_events(events: list[dict]) -> None:
     """Atomically write the upcoming-events ledger as JSON."""
-    _atomic_write_json(events, UPCOMING_EVENTS_PATH)
+    atomic_write_json(events, UPCOMING_EVENTS_PATH)
 
 
 def read_close_line_captures() -> list[dict]:
     """Return vigil's spooled captures, or empty list if the file is absent."""
-    return _read_json(CLOSE_LINE_CAPTURES_PATH, [])
+    return read_json(CLOSE_LINE_CAPTURES_PATH, [])
 
 
 def write_close_line_captures(captures: list[dict]) -> None:
     """Atomically write vigil's capture spool as JSON."""
-    _atomic_write_json(captures, CLOSE_LINE_CAPTURES_PATH)
+    atomic_write_json(captures, CLOSE_LINE_CAPTURES_PATH)
 
 
 def write_ledger_pool(records: dict[str, list[dict]]) -> None:
@@ -648,7 +646,7 @@ def write_ledger_pool(records: dict[str, list[dict]]) -> None:
     rows = [{**rec, "Platform": platform} for platform, recs in records.items() for rec in recs]
     # A day with nothing posted in our leagues still leaves the reader its Platform column.
     pool = pd.DataFrame(rows) if rows else pd.DataFrame(columns=["Platform"])
-    _atomic_write_parquet(pool, LEDGER_POOL_PATH)
+    atomic_write_parquet(pool, LEDGER_POOL_PATH)
 
 
 def read_ledger_pool() -> dict[str, list[dict]]:
@@ -665,25 +663,25 @@ LEAGUE_ACTIVITY_PATH = _RUNTIME_DIR / "league_activity.json"
 
 def read_league_activity() -> dict:
     """Return the league-activity snapshot, or empty dict if the file is absent."""
-    return _read_json(LEAGUE_ACTIVITY_PATH, {})
+    return read_json(LEAGUE_ACTIVITY_PATH, {})
 
 
 def write_league_activity(activity: dict) -> None:
     """Atomically write the league-activity snapshot as JSON."""
-    _atomic_write_json(activity, LEAGUE_ACTIVITY_PATH)
+    atomic_write_json(activity, LEAGUE_ACTIVITY_PATH)
 
 
 def read_modifier_overrides() -> dict:
     """Return the modifier-overrides overlay, or the empty shape if absent."""
-    return _read_json(MODIFIER_OVERRIDES_PATH, {"modifiers": {}, "rake": {}})
+    return read_json(MODIFIER_OVERRIDES_PATH, {"modifiers": {}, "rake": {}})
 
 
 def write_modifier_overrides(overlay: dict) -> None:
     """Atomically write the modifier-overrides overlay as JSON."""
-    _atomic_write_json(overlay, MODIFIER_OVERRIDES_PATH)
+    atomic_write_json(overlay, MODIFIER_OVERRIDES_PATH)
 
 
-def _gamelog_paths(league: str):
+def gamelog_paths(league: str):
     league = league.lower()
     base = LEAGUES_DIR / league
     return {
@@ -766,12 +764,12 @@ def _write_players(players, paths) -> None:
     parquet_path = Path(str(paths["players_parquet"]))
     if isinstance(players, pd.DataFrame):
         # Preserve the index — NFL's players DataFrame is indexed by player name.
-        with _atomic_tmp(parquet_path) as tmp:
+        with atomic_tmp(parquet_path) as tmp:
             players.to_parquet(tmp, engine="pyarrow", compression="zstd")
         json_path.unlink(missing_ok=True)
         return
     payload = _stringify_keys(players if isinstance(players, dict) else {})
-    with _atomic_tmp(json_path) as tmp, tmp.open("w") as f:
+    with atomic_tmp(json_path) as tmp, tmp.open("w") as f:
         json.dump(payload, f, default=_json_default)
     parquet_path.unlink(missing_ok=True)
 
@@ -793,7 +791,7 @@ def read_gamelog(league: str) -> dict:
     Returns empty DataFrames and an empty ``players`` dict when the parquet
     files are absent.
     """
-    paths = _gamelog_paths(league)
+    paths = gamelog_paths(league)
     gp = Path(str(paths["gamelog"]))
     if gp.is_file():
         gamelog = pd.read_parquet(gp, engine="pyarrow")
@@ -813,10 +811,10 @@ def read_gamelog(league: str) -> dict:
 
 def write_gamelog(league: str, gamelog: pd.DataFrame, teamlog: pd.DataFrame, players) -> None:
     """Atomic-write per-league gamelog/teamlog parquet + players sidecar."""
-    paths = _gamelog_paths(league)
+    paths = gamelog_paths(league)
     gamelog = _coerce_object_columns_to_str(gamelog.copy())
-    _atomic_write_parquet(gamelog, paths["gamelog"], compression="zstd")
+    atomic_write_parquet(gamelog, paths["gamelog"], compression="zstd")
     if isinstance(teamlog, pd.DataFrame) and not teamlog.empty:
         teamlog = _coerce_object_columns_to_str(teamlog.copy())
-        _atomic_write_parquet(teamlog, paths["teamlog"], compression="zstd")
+        atomic_write_parquet(teamlog, paths["teamlog"], compression="zstd")
     _write_players(players, paths)

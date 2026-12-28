@@ -17,8 +17,8 @@ from sportstradamus.skew_normal_centered import (
     _GAMMA1_MAX,
     CenteredSkewNormal,
     CenteredSkewNormalTorch,
-    _centered_to_direct,
     _gamma1_response,
+    centered_to_direct,
 )
 
 # Max attainable skew-normal Pearson skewness sqrt(2)(4-pi)/(pi-2)^1.5.
@@ -55,7 +55,7 @@ def test_log_prob_matches_direct_at_mapped_params():
     mean = np.array([2.0, 5.0])
     sd = np.array([1.0, 2.5])
     g1 = np.array([0.6, -0.4])
-    loc, scale, alpha = _centered_to_direct(mean, sd, g1, np)
+    loc, scale, alpha = centered_to_direct(mean, sd, g1, np)
     centered = CenteredSkewNormalTorch(mean, sd, g1)
     direct = SkewNormalTorch(loc, scale, alpha)
     x = torch.tensor([[1.0, 4.0], [2.5, 6.0], [0.0, 9.0]])
@@ -66,8 +66,8 @@ def test_numpy_and_torch_mappings_agree():
     mean = np.linspace(-2.0, 8.0, 7)
     sd = np.linspace(0.5, 3.0, 7)
     g1 = np.linspace(-0.99, 0.99, 7)
-    np_out = _centered_to_direct(mean, sd, g1, np)
-    torch_out = _centered_to_direct(*(torch.tensor(v) for v in (mean, sd, g1)), torch)
+    np_out = centered_to_direct(mean, sd, g1, np)
+    torch_out = centered_to_direct(*(torch.tensor(v) for v in (mean, sd, g1)), torch)
     for a, b in zip(np_out, torch_out, strict=True):
         np.testing.assert_allclose(a, b.numpy(), rtol=1e-6)
 
@@ -79,7 +79,7 @@ def test_gamma1_response_bounded_inside_attainable_max():
     assert _GAMMA1_MAX < _SN_GAMMA1_ATTAINABLE_MAX
     assert g1[2].item() == 0.0
     # Mapped alpha stays finite even railed against the response bound.
-    _, _, alpha = _centered_to_direct(
+    _, _, alpha = centered_to_direct(
         torch.tensor([0.0]), torch.tensor([1.0]), g1.max().reshape(1), torch
     )
     assert torch.isfinite(alpha).all()

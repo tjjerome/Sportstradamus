@@ -13,7 +13,7 @@ import pandas as pd
 from sportstradamus.helpers.bootstrap import bootstrap_mean_ci
 from sportstradamus.strategies.profit_sim import extract_sim_returns, simulate_kelly_all
 from sportstradamus.training.gate_probability import PROBA_CLIP, calibration_inputs
-from sportstradamus.training.gate_rows import _decode_strategy_for_frame, gate_row
+from sportstradamus.training.gate_rows import decode_strategy_for_frame, gate_row
 from sportstradamus.training.gate_thresholds import apply_thresholds
 from sportstradamus.training.labels import over_label
 from sportstradamus.training.testset import ACTUAL_COL
@@ -307,7 +307,7 @@ def supersede_verdict(
     table for the rules.
     """
     out: dict[str, object] = {}
-    decode_strategy = _decode_strategy_for_frame(c_df, league, market)
+    decode_strategy = decode_strategy_for_frame(c_df, league, market)
     c_row = apply_thresholds(
         gate_row(
             c_df,
@@ -348,7 +348,7 @@ def supersede_verdict(
     return out
 
 
-def _supersede_headline(v: dict[str, object]) -> str:
+def supersede_headline(v: dict[str, object]) -> str:
     """One-line stdout headline for a supersede verdict."""
 
     def f(key: str, fmt: str = "+.4f") -> str:

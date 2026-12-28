@@ -17,7 +17,7 @@ from datetime import date
 import nba_api.stats.endpoints as nba
 import pandas as pd
 
-from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_tmp
+from sportstradamus.helpers.io import LEAGUES_DIR, atomic_tmp
 from sportstradamus.stats import nba_client
 
 # The scale each league's shot table is read at. The NBA zeroes a zone's points per shot below
@@ -69,7 +69,7 @@ def read(league: str, season: str | int, day: date) -> tuple[pd.DataFrame, pd.Da
                 date_to_nullable=date_to,
             ).get_dict()["resultSets"],
         }
-        with _atomic_tmp(path) as tmp, gzip.open(tmp, "wt") as f:
+        with atomic_tmp(path) as tmp, gzip.open(tmp, "wt") as f:
             json.dump(tables, f)
     shots = tables["shots"]
     return pd.DataFrame(tables["bios"]), pd.DataFrame(

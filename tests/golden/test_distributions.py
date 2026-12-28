@@ -21,18 +21,18 @@ from scipy.stats import nbinom, norm, poisson, skewnorm
 from sportstradamus.helpers import DecodedParams, predictive_std, shape_from_moments
 from sportstradamus.helpers import integer_distribution as integer
 from sportstradamus.helpers.distributions import (
-    _DP_PHI_CEILING,
-    _DP_PHI_FLOOR,
     _SN_CENTERED_GAMMA1_BOUND,
     _SN_CENTERED_GAMMA1_SEED,
+    DP_PHI_CEILING,
+    DP_PHI_FLOOR,
     ONE_SIDED_JUICE,
-    _dp_log_pmf_grid,
     _dp_mean,
-    _dp_mu_from_mean,
-    _dp_ppf,
     _mixnorm_odds,
     decode_predictive_mean,
     dp_crps,
+    dp_log_pmf_grid,
+    dp_mu_from_mean,
+    dp_ppf,
     fused_loc,
     gamma_crps,
     get_ev,
@@ -63,7 +63,7 @@ def test_dpo_numpy_kernel_matches_the_torch_kernel():
     from sportstradamus.double_poisson import DoublePoissonTorch
 
     for mu, phi in [(0.5, 0.5), (0.5, 2.0), (1.5, 1.0), (2.0, 2.0), (6.0, 0.5)]:
-        grid, log_pmf = _dp_log_pmf_grid(mu, phi)
+        grid, log_pmf = dp_log_pmf_grid(mu, phi)
         torch_dist = DoublePoissonTorch(torch.tensor([mu]), torch.tensor([phi]))
         torch_lp = torch_dist.log_prob(torch.tensor(grid, dtype=torch.float32).unsqueeze(-1))
         np.testing.assert_allclose(
@@ -84,8 +84,8 @@ def test_dpo_push_prob_integer_and_half_lines():
     push_half = get_push_prob(2.5, 1.8, "DPO", cv=0.5)
     assert 0.0 < push_int < 1.0
     assert push_half == 0.0
-    _, log_pmf = _dp_log_pmf_grid(
-        _dp_mu_from_mean(np.array([1.8]), np.array([1.0 / (1.0 + 0.5 * 1.8)])),
+    _, log_pmf = dp_log_pmf_grid(
+        dp_mu_from_mean(np.array([1.8]), np.array([1.0 / (1.0 + 0.5 * 1.8)])),
         np.array([1.0 / (1.0 + 0.5 * 1.8)]),
     )
     assert push_int == pytest.approx(np.exp(log_pmf[2, 0]), rel=1e-9)
@@ -347,8 +347,8 @@ def test_shape_from_moments_round_trips_through_predictive_std():
 
 def test_shape_from_moments_stays_inside_each_kernels_support():
     # fused_loc clips phi to the same bounds; pin it at the source where the log-pool reads it.
-    assert shape_from_moments("DPO", np.array([100.0]), np.array([0.01]))[1][0] == _DP_PHI_CEILING
-    assert shape_from_moments("DPO", np.array([1.0]), np.array([500.0]))[1][0] == _DP_PHI_FLOOR
+    assert shape_from_moments("DPO", np.array([100.0]), np.array([0.01]))[1][0] == DP_PHI_CEILING
+    assert shape_from_moments("DPO", np.array([1.0]), np.array([500.0]))[1][0] == DP_PHI_FLOOR
     # var < mean is outside NegBin's support: the floor keeps r finite, the Poisson limit.
     mean = np.array([10.0])
     _, r = shape_from_moments("NegBin", mean, np.array([1.0]))
@@ -567,11 +567,11 @@ def test_count_prices_match_scipy_at_half_and_whole_lines():
 
 def test_double_poisson_at_unit_precision_is_the_poisson():
     mu = np.array([0.4, 2.0, 9.5])
-    grid, log_pmf = _dp_log_pmf_grid(mu, 1.0)
+    grid, log_pmf = dp_log_pmf_grid(mu, 1.0)
     np.testing.assert_allclose(np.exp(log_pmf), poisson.pmf(grid[:, None], mu), atol=1e-12)
     np.testing.assert_allclose(_dp_mean(mu, 1.0), mu, rtol=1e-12)
     for q in [0.05, 0.5, 0.95]:
-        np.testing.assert_array_equal(_dp_ppf(q, mu, np.ones(3)), poisson.ppf(q, mu))
+        np.testing.assert_array_equal(dp_ppf(q, mu, np.ones(3)), poisson.ppf(q, mu))
 
 
 def test_continuous_prices_match_scipy():

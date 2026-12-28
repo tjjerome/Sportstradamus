@@ -9,7 +9,7 @@ from sportstradamus.helpers.distributions import LOGIT_CLIP_EPS
 from sportstradamus.training.labels import over_label
 
 
-def _build_y_proba_raw(B_test, decoded: dict, dist: str, step) -> np.ndarray:
+def build_y_proba_raw(B_test, decoded: dict, dist: str, step) -> np.ndarray:
     """Compute the pre-blend, pre-calibration test probabilities (Nx2)."""
     line = B_test["Line"].to_numpy()
     ev = decoded["ev"]
@@ -46,7 +46,7 @@ def _brier_temperature_loss(T: float, val_logits: np.ndarray, y_class_val: np.nd
     return np.mean((cal - y_class_val) ** 2)
 
 
-def _step_compute_test_probabilities(
+def step_compute_test_probabilities(
     fused: dict,
     calibrated: dict,
     splits: dict,
@@ -106,10 +106,10 @@ def _step_compute_test_probabilities(
 
 # Search interval for the temperature T in expit(logit(p) / T). T >= 1 can only flatten an
 # over-probability toward 0.5, never sharpen it.
-_TEMPERATURE_BOUNDS: tuple[float, float] = (1.0, 10.0)
+TEMPERATURE_BOUNDS: tuple[float, float] = (1.0, 10.0)
 
 
-def _step_calibrate_temperature(
+def step_calibrate_temperature(
     fused: dict,
     calibrated: dict,
     splits: dict,
@@ -121,7 +121,7 @@ def _step_calibrate_temperature(
 
     Returns:
         ``(T_opt, val_calibrated, model_calib, y_class_val)``: ``T_opt`` within
-        ``_TEMPERATURE_BOUNDS``, the temperature-scaled over-probability of each validation
+        ``TEMPERATURE_BOUNDS``, the temperature-scaled over-probability of each validation
         row, ``model_calib`` = 1 - Brier of those, and the push-aware over labels (a push is
         0.5) the Brier is scored against.
     """
@@ -167,7 +167,7 @@ def _step_calibrate_temperature(
     val_logits = logit(val_raw_over_clipped)
     T_opt = minimize_scalar(
         lambda T: _brier_temperature_loss(T, val_logits, y_class_val),
-        bounds=_TEMPERATURE_BOUNDS,
+        bounds=TEMPERATURE_BOUNDS,
         method="bounded",
     ).x
     val_calibrated = apply_temperature(1 - val_raw_under, T_opt)

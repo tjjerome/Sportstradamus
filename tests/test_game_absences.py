@@ -100,7 +100,7 @@ def _gamelog(monkeypatch, tmp_path, league: str, rows: list[tuple]) -> None:
     (tmp_path / league.lower()).mkdir(exist_ok=True)
     pd.DataFrame(rows, columns=columns).to_parquet(tmp_path / league.lower() / "gamelog.parquet")
     monkeypatch.setattr(
-        ga, "_gamelog_paths", lambda lg: {"gamelog": tmp_path / lg.lower() / "gamelog.parquet"}
+        ga, "gamelog_paths", lambda lg: {"gamelog": tmp_path / lg.lower() / "gamelog.parquet"}
     )
 
 

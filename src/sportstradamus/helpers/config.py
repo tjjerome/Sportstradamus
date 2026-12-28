@@ -42,8 +42,8 @@ import numpy as np
 
 from sportstradamus import creds, data
 from sportstradamus.helpers.distributions import (
-    _DP_PHI_CEILING,
-    _DP_PHI_FLOOR,
+    DP_PHI_CEILING,
+    DP_PHI_FLOOR,
     skewnormal_params_from_moments,
 )
 
@@ -267,7 +267,7 @@ def book_count_dispersion(
     mu = np.asarray(mean, dtype=float)
     variance = np.minimum(coeffs["a"] * mu ** coeffs["b"], mu * (1.0 + cv * mu))
     if dist == "DPO":
-        return np.clip(mu / variance, _DP_PHI_FLOOR, _DP_PHI_CEILING), None
+        return np.clip(mu / variance, DP_PHI_FLOOR, DP_PHI_CEILING), None
     return None, np.where(variance > mu, mu**2 / (variance - mu), 1.0 / cv)
 
 

@@ -70,7 +70,7 @@ def fit_plain_baseline(
     gates compute can move it.
 
     Args:
-        splits: ``train_market``'s splits after ``_step_predict_splits``. Reads ``X`` (every
+        splits: ``train_market``'s splits after ``step_predict_splits``. Reads ``X`` (every
             row's features, categoricals already cast) and the ``y_train`` and ``X_test`` row
             sets.
         dates: Every matrix row's game date, indexed like the matrix.

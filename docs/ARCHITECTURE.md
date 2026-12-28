@@ -167,23 +167,23 @@ Sportstradamus/
 | `supervisor.py` | `supervise` — runs the training as a `--plain` child process whose output goes to `logs/meditate.log`, under `monitor.py`'s live view; `--sync` pulls from prod before (`scripts/sync_from_prod.sh`) and pushes after (`scripts/sync_to_prod.sh`) |
 | `monitor.py` | `RunState` — folds the job log's `STAGE`/`PLAN`/`PROGRESS`/`NOTE` lines and tqdm frames into a run's state and renders it with `rich`; `stage_history` gives the ETA each stage's median over the last runs |
 | `pipeline.py` | `train_market(league, market, ...)` — the per-market training orchestrator: it calls the stage modules below in order, and holds the steps with no other home (`_step_init_market`, the book-shape fit, strategy validation, the hyperparameter-search step) |
-| `matrix.py` | The matrix steps — `_step_load_matrix`, `_step_synthesize_odds`, `_step_persist_matrix`, run in order by `_step_prepare_matrix` |
-| `splits.py` | `_step_build_splits` — the date-ordered train split, the hash-halved validation and test rows, and the pruning of columns LightGBM cannot split on |
-| `distribution_selection.py` | `_step_select_distribution` — the cell's family (stat_meta `dist`, else the data-driven rule) and its LightGBMLSS distribution object; the family constants and the `auto` loss sentinel |
+| `matrix.py` | The matrix steps — `_step_load_matrix`, `_step_synthesize_odds`, `_step_persist_matrix`, run in order by `step_prepare_matrix` |
+| `splits.py` | `step_build_splits` — the date-ordered train split, the hash-halved validation and test rows, and the pruning of columns LightGBM cannot split on |
+| `distribution_selection.py` | `step_select_distribution` — the cell's family (stat_meta `dist`, else the data-driven rule) and its LightGBMLSS distribution object; the family constants and the `auto` loss sentinel |
 | `lss_fit.py` | Fit and predict primitives for LightGBMLSS and the hurdle model; `seed_everything`, `LGB_DETERMINISM` |
-| `model_fit.py` | `_step_build_lss_model`, `_step_fit_model`, the affine expert fit and `_step_predict_splits` |
-| `calibrated_search.py` | The calibration-aware search (`hpo_selection: calibrated`): out-of-fold predictions from the search's fold boosters, `_calibration_penalty` (a trial's served PIT-KS) and `_pick_calibrated_candidate` |
-| `calibration_chain.py` | `_step_calibrate_and_serve` — decode, fuse with the book, correct the fused mean, calibrate dispersion, fit the temperature, then the post-hoc corrector or the structural method |
-| `crossfit.py` | `_step_crossfit_calibrate_and_serve` — the same chain cross-fitted over player-disjoint folds, for a holdout-blind run |
+| `model_fit.py` | `step_build_lss_model`, `step_fit_model`, the affine expert fit and `step_predict_splits` |
+| `calibrated_search.py` | The calibration-aware search (`hpo_selection: calibrated`): out-of-fold predictions from the search's fold boosters, `build_calibration_penalty` (a trial's served PIT-KS) and `pick_calibrated_candidate` |
+| `calibration_chain.py` | `step_calibrate_and_serve` — decode, fuse with the book, correct the fused mean, calibrate dispersion, fit the temperature, then the post-hoc corrector or the structural method |
+| `crossfit.py` | `step_crossfit_calibrate_and_serve` — the same chain cross-fitted over player-disjoint folds, for a holdout-blind run |
 | `decode.py`, `fusion.py`, `dispersion.py`, `line_probabilities.py`, `book_evidence.py` | The chain's stages: prediction decode, model and book fusion with its blend weight, dispersion calibration, the posted-line probabilities and temperature, and the row masks for authentic book quotes |
-| `fit_diagnostics.py` | `_step_evaluate_served` — skill against the book, mode accuracy and shape diagnostics on the held-out rows |
-| `model_pickle.py`, `artifacts.py` | `_build_filedict` (the pickle's fields and its version stamp); `_step_persist_artifacts` (the pickle, the scored test set, the deterministic sandbox root) |
+| `fit_diagnostics.py` | `step_evaluate_served` — skill against the book, mode accuracy and shape diagnostics on the held-out rows |
+| `model_pickle.py`, `artifacts.py` | `build_filedict` (the pickle's fields and its version stamp); `step_persist_artifacts` (the pickle, the scored test set, the deterministic sandbox root) |
 | `baselines.py` | Target-normalization strategy registry for the SkewNormal branch — slug → forward transform + decode pair |
 | `calibration.py` | `fit_book_weights`, `fit_model_weight`, blending slugs |
 | `posthoc.py` | Per-cell calibration-method selector, fit on the validation split and reapplied at inference |
 | `labels.py` | `over_label` — the over/under outcome label every fit, metric and ship gate shares (a push is ½) |
 | `group_conditional_cdf/` | Structural calibration methods (group-conditional CDF maps: affine, two-part) |
-| `hyperparams.py` | `run_hyper_opt` — Optuna search utilities; `_step_select_hyperparams` (search, warm seed, fixed deterministic params or a pinned pickle's), `LGB_THREADS`, `DETERMINISTIC_FIXED_PARAMS` |
+| `hyperparams.py` | `run_hyper_opt` — Optuna search utilities; `step_select_hyperparams` (search, warm seed, fixed deterministic params or a pinned pickle's), `LGB_THREADS`, `DETERMINISTIC_FIXED_PARAMS` |
 | `data.py` | `trim_matrix` — training-data preparation |
 | `markets.py` | `ALL_MARKETS` per-league market lists; `select_markets` narrowing for `--market` |
 | `correlate.py` | `correlate(league, stat_data)` — builds `corr_market_summary.parquet` (market-pair correlations by scope: the Lab's heat map and the combined markets' same-player ρ) and `corr_metadata.json` under `data/leagues/{league}/` from player stat history (intermediate cache at `data/training_data/{LEAGUE}_corr.parquet`) |
@@ -192,7 +192,7 @@ Sportstradamus/
 | `pair_mix.py` | `keep_evidence`, a nightly step of `reflect`: what the pair table and the simulation each said of a finished game's posted pairs, set against how they settled and summed by game and scope into `data/runtime/pair_mix.parquet`, which `pair_correlation.mixes` solves for the weights of the mix |
 | `report.py` | `report()` — walks model pickles and writes the wide one-row-per-cell `data/training/model_stats.parquet` + `.csv` mirror |
 | `testset.py` | `load_test_set` — reads a cell's test-set dump (`data/test_sets/{LEAGUE}_{market}.csv`) and checks its column contract; the dump's column names (`ACTUAL_COL`, `DECILE_COL`, the `ComponentSum` endpoint columns, the two-part structural columns) |
-| `predictive.py` | A test-set row's predictive distribution: names the family from the columns present, decodes its parameters to outcome scale, and evaluates quantiles (`_pred_ppf`) and the CDF/PMF at the realized outcome (`_pred_cdf_pmf`) |
+| `predictive.py` | A test-set row's predictive distribution: names the family from the columns present, decodes its parameters to outcome scale, and evaluates quantiles (`pred_ppf`) and the CDF/PMF at the realized outcome (`pred_cdf_pmf`) |
 | `gate_shape.py` | Gate 4: randomized-PIT KS of the predictive CDF and its threshold, with the over-tail KS, the IQR spread and the dispersion diagnostics reported beside it |
 | `skewnorm_dispersion.py` | `fit_skewnorm_dispersion_c` / `fit_skewnorm_dispersion_skew` — the post-hoc SkewNormal scale and skew-shift fit training runs on validation rows, minimizing the Gate 4 statistic |
 | `gate_probability.py` | Gate 1 (paired Brier against the sportsbook quote, interval over whole game dates) and Gate 5 (equal-mass ECE, Roelofs-debiased) measurements |
@@ -344,7 +344,7 @@ meditate  (training/cli.py)
         │
         ▼
   training/pipeline.train_market()
-    ├─ distribution_selection._step_select_distribution()  (stat_meta dist, else data-driven)
+    ├─ distribution_selection.step_select_distribution()  (stat_meta dist, else data-driven)
     ├─ hyperparams.run_hyper_opt()  (Optuna)
     ├─ LightGBMLSS.fit()
     ├─ dispersion calibration + temperature scaling
@@ -503,7 +503,7 @@ A "market" is a betting category for a single stat in a single league (e.g.
 
    Pick the distribution family from whether the stat is continuous or
    count-valued and whether it is zero-inflated (`SkewNormal`, `NegBin`,
-   `ZINB`, `DPO`, `Mixture` — the families `distribution_selection._FORCEABLE_DISTS` accepts).
+   `ZINB`, `DPO`, `Mixture` — the families `distribution_selection.FORCEABLE_DISTS` accepts).
    `Mixture` is research-only: its strategy trains and scores in the sweep but
    lacks the `serve` capability (`model_strategy/specs.py`), so serving refuses it.
    `shipped: "withheld"` keeps the cell's model out of training and serving (its
@@ -575,31 +575,31 @@ The training loop is `training/pipeline.py` → `train_market`, an orchestrator 
 step per stage; each stage's code is in the module named here (`training/`). The stages in
 order:
 
-1. **Data loading** — `matrix._step_prepare_matrix`: `Stats.get_training_matrix` →
-   `data.trim_matrix`; then `splits._step_build_splits`
-2. **Distribution selection** — `distribution_selection._step_select_distribution`: the hidden
+1. **Data loading** — `matrix.step_prepare_matrix`: `Stats.get_training_matrix` →
+   `data.trim_matrix`; then `splits.step_build_splits`
+2. **Distribution selection** — `distribution_selection.step_select_distribution`: the hidden
    `--dist` override when given, else the cell's `stat_meta.json` `dist`; an
    unset cell gets SkewNormal when `global_mean >= 2`, else ZINB when its zero
    rate clears `GATE_PUBLISH_THRESHOLD`, else NegBin
 3. **Target normalization** — SkewNormal targets pass through the
    `training/baselines.py` strategy named by the cell's
    `target_normalization` slug (decode happens in `model_prob`)
-4. **Hyperparameter search** — `hyperparams._step_select_hyperparams`: Optuna via
+4. **Hyperparameter search** — `hyperparams.step_select_hyperparams`: Optuna via
    `hyperparams.run_hyper_opt`, warm-seeded from the previous pickle's best params when one
    exists; `calibrated_search.py` ranks the trials for a cell with `hpo_selection: calibrated`
-5. **Model fit** — `model_fit._step_fit_model` (`LightGBMLSS.fit`), then
-   `model_fit._step_predict_splits`
-6. **Dispersion calibration** — `dispersion._step_calibrate_dispersion`: CRPS-loss scalar
+5. **Model fit** — `model_fit.step_fit_model` (`LightGBMLSS.fit`), then
+   `model_fit.step_predict_splits`
+6. **Dispersion calibration** — `dispersion.step_calibrate_dispersion`: CRPS-loss scalar
    minimization on the validation set
-7. **Temperature scaling** — `line_probabilities._step_calibrate_temperature`: Brier-loss
+7. **Temperature scaling** — `line_probabilities.step_calibrate_temperature`: Brier-loss
    minimization on the validation set
 8. **Calibration-method selection** — `training/posthoc.py` fits the cell's
    `posthoc` slug on the validation split. Stages 6 to 8 run inside
-   `calibration_chain._step_calibrate_and_serve`, after the decode (`decode.py`) and the fusion
+   `calibration_chain.step_calibrate_and_serve`, after the decode (`decode.py`) and the fusion
    with the book (`fusion.py`); a holdout-blind run cross-fits them (`crossfit.py`)
-9. **Evaluation + diagnostics** — `fit_diagnostics._step_evaluate_served`: held-out test set
+9. **Evaluation + diagnostics** — `fit_diagnostics.step_evaluate_served`: held-out test set
    scoring; diagnostics are written into the model pickle alongside the model
-10. **Save** — `model_pickle._build_filedict`, then `artifacts._step_persist_artifacts`: pickle
+10. **Save** — `model_pickle.build_filedict`, then `artifacts.step_persist_artifacts`: pickle
     to `data/models/{LEAGUE}_{market}.mdl`, after
     `prior_models.keep_prior_model` sets aside the served file and test set it replaces;
     `report()` then rebuilds `model_stats.parquet` and computes the ship gates

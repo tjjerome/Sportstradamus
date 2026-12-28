@@ -25,10 +25,10 @@ from sportstradamus.dashboard.components.hero import (
 )
 from sportstradamus.dashboard.components.slip_builder import render_constellation_builder
 from sportstradamus.dashboard.components.slip_state import (
-    _BUILDER,
-    _EDIT_ID,
-    _LEGS,
-    _PLATFORM,
+    BUILDER,
+    EDIT_ID,
+    LEGS,
+    PLATFORM,
     load_story,
     platform_toggle,
 )
@@ -264,9 +264,9 @@ def _render_story(
 def _platform_selector(offers: pd.DataFrame) -> str:
     platforms = set(offers["Platform"].dropna())
     if not platforms:
-        return st.session_state[_PLATFORM]
-    if st.session_state[_LEGS]:
-        return platform_toggle([st.session_state[_PLATFORM]], "active_platform", locked=True)
+        return st.session_state[PLATFORM]
+    if st.session_state[LEGS]:
+        return platform_toggle([st.session_state[PLATFORM]], "active_platform", locked=True)
     return platform_toggle(platforms, "game_platform")
 
 
@@ -369,18 +369,18 @@ parlays = load_current_parlays()
 # The picker (platform + game selectboxes side by side, then hero + game scripts full
 # width) stays visible whether or not a slip is seeded; a live slip pins it to that slip's
 # game (see _game_select).
-legs = st.session_state[_LEGS]
+legs = st.session_state[LEGS]
 shapes: dict[tuple[str, str], GameShape] = {}
 dealt: GameShape | None = None
 focus: GameKey | None = None
 if offers.empty and forecasts.empty:
     empty_mark("No offers yet")
 else:
-    st.session_state[_BUILDER] = "constellation"
+    st.session_state[BUILDER] = "constellation"
     pcol, gcol = st.columns([1, 2])
     with pcol:
         platform = _platform_selector(offers)
-    st.session_state[_PLATFORM] = platform
+    st.session_state[PLATFORM] = platform
     games = _candidate_games(offers, platform, forecasts)
     if not offers.empty:
         offers = price_board(offers)
@@ -426,7 +426,7 @@ if focus:
             ":material/lock:", value=True, key="games_hide_locked", help="Hide locked player stats"
         )
     if hide_locked:
-        offers = unlocked(offers, load_user_slips(), st.session_state[_EDIT_ID])
+        offers = unlocked(offers, load_user_slips(), st.session_state[EDIT_ID])
 render_constellation_builder(
     offers,
     pair_rho,
@@ -441,7 +441,7 @@ if shapes:
 
 # Reconciler handoff: the Modifiers page defaults to the session rail, so the
 # current slip arrives loaded. Two legs is the reconciler's minimum.
-if len(st.session_state[_LEGS]) >= 2:
+if len(st.session_state[LEGS]) >= 2:
     st.page_link(
         "surfaces/lab_modifiers.py",
         label="Report payout",

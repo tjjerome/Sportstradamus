@@ -34,14 +34,14 @@ from sportstradamus.training.group_conditional_cdf._contracts import (
     AffineCalibrationFit,
     AffinePredictive,
 )
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
-    _AUDIT_CITL_RATIO_MIN,
-    _AUDIT_OVER_RATE_ERROR_MAX,
-    _AUDIT_RECENT_RATIO_MIN,
-    _adapter_schema_version,
-    _ks_uniform,
-    _oof_brier_arrays,
-    _validation_split_fingerprint,
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_shared import (
+    AUDIT_CITL_RATIO_MIN,
+    AUDIT_OVER_RATE_ERROR_MAX,
+    AUDIT_RECENT_RATIO_MIN,
+    adapter_schema_version,
+    ks_uniform,
+    oof_brier_arrays,
+    validation_split_fingerprint,
 )
 from sportstradamus.training.structural_strategies import AFFINE_STRATEGY
 
@@ -74,7 +74,7 @@ def _affine_candidate_oof_audit(
 ) -> dict:
     """Validate the affine candidate without consulting the held-out test outcomes."""
     # style: allow-complexity -- aggregates independent out-of-fold guards on the affine candidate
-    result, players, outcome, _book, brier_delta, _row_ci, _player_ci = _oof_brier_arrays(
+    result, players, outcome, _book, brier_delta, _row_ci, _player_ci = oof_brier_arrays(
         fit, splits
     )
     book_evidence = authentic & np.isin(positions, tuple(experts))
@@ -90,9 +90,9 @@ def _affine_candidate_oof_audit(
         np.random.default_rng(GATE_SEED),
     )
 
-    pit_global = float(np.mean([_ks_uniform(draw) for draw in fit.oof_pit_draws]))
+    pit_global = float(np.mean([ks_uniform(draw) for draw in fit.oof_pit_draws]))
     pit_by_position = {
-        label: float(np.mean([_ks_uniform(draw[positions == code]) for draw in fit.oof_pit_draws]))
+        label: float(np.mean([ks_uniform(draw[positions == code]) for draw in fit.oof_pit_draws]))
         for code, label in experts.items()
     }
     gate_frame = splits["X_validation"].copy()
@@ -128,7 +128,7 @@ def _affine_candidate_oof_audit(
     audit = {
         "validation_rows": len(result),
         "validation_players": int(pd.Series(players).nunique()),
-        "split_fingerprint_sha256": _validation_split_fingerprint(splits),
+        "split_fingerprint_sha256": validation_split_fingerprint(splits),
         "brier_rows": int(book_evidence.sum()),
         "brier_delta": float(brier_delta[book_evidence].mean()),
         "brier_delta_row_ci": tuple(float(value) for value in row_ci),
@@ -158,9 +158,9 @@ def _affine_candidate_oof_audit(
         ),
         "gate5": np.isfinite(ece)
         and ece < GATE5_ECE_MAX
-        and rate_error < _AUDIT_OVER_RATE_ERROR_MAX,
-        "gate6_recent": np.isfinite(recent_ratio[2]) and recent_ratio[2] >= _AUDIT_RECENT_RATIO_MIN,
-        "gate6_citl": np.isfinite(citl_ratio[2]) and citl_ratio[2] >= _AUDIT_CITL_RATIO_MIN,
+        and rate_error < AUDIT_OVER_RATE_ERROR_MAX,
+        "gate6_recent": np.isfinite(recent_ratio[2]) and recent_ratio[2] >= AUDIT_RECENT_RATIO_MIN,
+        "gate6_citl": np.isfinite(citl_ratio[2]) and citl_ratio[2] >= AUDIT_CITL_RATIO_MIN,
     }
     audit["guards"] = guards
     failed = [name for name, passed in guards.items() if not passed]
@@ -169,7 +169,7 @@ def _affine_candidate_oof_audit(
     return audit
 
 
-def _step_apply_affine_groupcdf_candidate(
+def step_apply_affine_groupcdf_candidate(
     calibrated: dict,
     fused: dict,
     splits: dict,
@@ -272,7 +272,7 @@ def _step_apply_affine_groupcdf_candidate(
                 }
             ),
             "structural_calibration_blob": {
-                "schema_version": _adapter_schema_version(AFFINE_STRATEGY),
+                "schema_version": adapter_schema_version(AFFINE_STRATEGY),
                 "slug": AFFINE_STRATEGY,
                 "status": "active",
                 "kill_reason": None,

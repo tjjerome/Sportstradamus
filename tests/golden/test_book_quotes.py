@@ -433,7 +433,7 @@ class _StubArchive:
 
 
 def _booster(dist):
-    """Stand in for the booster's raw parameters, keeping ``_build_prob_params``' category cast."""
+    """Stand in for the booster's raw parameters, keeping ``build_prob_params``' category cast."""
 
     def predict(_filedict, _market, _stat_data, player_stats, *_args):
         for column in ("Home", "Player position"):
@@ -464,7 +464,7 @@ def _serve(monkeypatch, tmp_path, dist, cv, *, step=1, zero_rate=None, book_shap
         pickle.dump(_FILEDICT | {"distribution": dist, "cv": cv, "step": step}, outfile)
     monkeypatch.setattr(feature_log, "FEATURE_LOG_DIR", tmp_path / "feature_log")
     monkeypatch.setattr(mp, "model_pickle_path", lambda _league, _market: str(pickle_path))
-    monkeypatch.setattr(mp, "_build_prob_params", _booster(dist))
+    monkeypatch.setattr(mp, "build_prob_params", _booster(dist))
     monkeypatch.setattr(mp, "stat_zi", {_LEAGUE: {_MARKET: zero_rate}} if zero_rate else {})
     monkeypatch.setattr(book_quotes, "archive", _StubArchive())
     monkeypatch.setattr(offer_records, "archive", _StubArchive())

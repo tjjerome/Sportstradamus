@@ -56,7 +56,7 @@ def _prune_uninformative_features(X_train: pd.DataFrame, categorical_cols: list[
     return keep
 
 
-def _step_build_splits(
+def step_build_splits(
     M: pd.DataFrame,
     stat_data,
     market: str,
@@ -126,7 +126,7 @@ def _step_build_splits(
     # Drop columns LightGBM cannot meaningfully split on. The mask is
     # computed on ``X_train`` only so test rows never influence which
     # features survive. The post-prune column list is persisted as
-    # ``expected_columns`` in the model pickle (see ``_build_filedict``);
+    # ``expected_columns`` in the model pickle (see ``build_filedict``);
     # the inference path slices each offer's feature frame to that list
     # before ``model.predict`` (see ``match_offers`` in
     # ``model/serve.py``), so pruning at train time propagates
@@ -155,7 +155,7 @@ def _step_build_splits(
     # A recipe search must never see the frame its own gate is scored on. Under
     # holdout_blind the evaluation frame IS the validation frame, so the true
     # held-out rows enter neither and are absent from the run rather than merely
-    # unread; _step_crossfit_calibrate_and_serve then scores them out-of-fold.
+    # unread; step_crossfit_calibrate_and_serve then scores them out-of-fold.
     eval_mask = validation_mask if holdout_blind else ~validation_mask
     X_validation = X_test.loc[validation_mask]
     y_validation = y_test.loc[validation_mask]
@@ -167,7 +167,7 @@ def _step_build_splits(
     B_validation = M.loc[X_validation.index, ["Line", "Odds", "EV"]]
 
     y_train_labels = np.ravel(y_train.to_numpy())
-    # Keep metadata index-bearing: ``_step_predict_splits`` sorts ``X_test`` by
+    # Keep metadata index-bearing: ``step_predict_splits`` sorts ``X_test`` by
     # index before persistence, and a positional array would silently attach
     # each player/date to whichever row moved into that position.
     players_train = M.loc[X_train.index, "Player"] if "Player" in M.columns else None

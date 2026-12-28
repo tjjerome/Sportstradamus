@@ -7,9 +7,9 @@ import pandas as pd
 
 from sportstradamus.helpers.io import (
     SIM_FITS_PATH,
-    _atomic_write_json,
-    _atomic_write_parquet,
-    _read_json,
+    atomic_write_json,
+    atomic_write_parquet,
+    read_json,
     read_parquet_safe,
 )
 from sportstradamus.helpers.provenance import git_sha
@@ -26,7 +26,7 @@ def held_fit(path: Path) -> dict | None:
 
     A table written before its fit was stamped reads as layout 0, fitted at no known time.
     """
-    table = _read_json(path, None)
+    table = read_json(path, None)
     return None if table is None else {"layout": 0, "fitted_at": None} | table["fitted"]
 
 
@@ -141,7 +141,7 @@ def keep(league: str, table: dict, path: Path, chosen: pd.DataFrame, max_own_mis
             f"the engine's own game totals miss the book's by {stamp['own_miss']:+.2f} points "
             f"on average, more than {max_own_miss}"
         )
-    _atomic_write_json(table, path)
+    atomic_write_json(table, path)
     fit = pd.DataFrame(
         {
             "time": pd.Timestamp(stamp["fitted_at"]),
@@ -154,7 +154,7 @@ def keep(league: str, table: dict, path: Path, chosen: pd.DataFrame, max_own_mis
     )
     rows = pd.concat([fit, chosen], axis=1)
     record = pd.concat([read_parquet_safe(SIM_FITS_PATH), rows], ignore_index=True)
-    _atomic_write_parquet(record, SIM_FITS_PATH)
+    atomic_write_parquet(record, SIM_FITS_PATH)
 
 
 def settings(

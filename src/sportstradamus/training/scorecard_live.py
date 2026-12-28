@@ -26,7 +26,7 @@ _LIVE_EVAL_COLUMNS = ("MeanYr", "Result", "EV", "P", "Odds", "Line")
 MeanYrLookup = Callable[[str, str, pd.Timestamp], float]
 
 
-def _history_to_eval_frame(
+def history_to_eval_frame(
     history: pd.DataFrame,
     league: str,
     market: str,
@@ -108,7 +108,7 @@ def _make_meanyr_lookup_from_gamelog(
 
 
 @functools.cache
-def _load_league_stats_lookup(league: str) -> MeanYrLookup:
+def load_league_stats_lookup(league: str) -> MeanYrLookup:
     """Load the league's Stats class once and return a MeanYr lookup callable.
 
     Caches across calls within a process so a --live-window run pays the gamelog
@@ -128,7 +128,7 @@ def _load_league_stats_lookup(league: str) -> MeanYrLookup:
     )
 
 
-def _resolve_live_cells(
+def resolve_live_cells(
     history: pd.DataFrame, league: str | None, market: str | None
 ) -> list[tuple[str, str]]:
     """Return distinct ``(league, market)`` pairs present in history matching filters."""

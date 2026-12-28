@@ -63,11 +63,11 @@ def bootstrap_mean_ci_clustered(
     values, cluster_ids = values[finite], cluster_ids[finite]
     if len(values) == 0:
         return float("nan"), float("nan"), float("nan")
-    lo, hi = np.percentile(_cluster_bootstrap_means(values, cluster_ids, rng, n_boot), percentiles)
+    lo, hi = np.percentile(cluster_bootstrap_means(values, cluster_ids, rng, n_boot), percentiles)
     return float(values.mean()), float(lo), float(hi)
 
 
-def _cluster_bootstrap_means(
+def cluster_bootstrap_means(
     values: np.ndarray, cluster_ids: np.ndarray, rng: np.random.Generator, n_boot: int
 ) -> np.ndarray:
     """``n_boot`` means of ``values`` (finite, non-empty) over clusters drawn with replacement."""

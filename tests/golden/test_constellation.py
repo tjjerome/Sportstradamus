@@ -37,10 +37,10 @@ from sportstradamus.dashboard.components.constellation_slate import (
     SHAPE_SCALE,
 )
 from sportstradamus.dashboard.components.constellation_spacing import (
-    _STAR_GAP_PX,
     DEFAULT_STARS,
     PX_PER_UNIT,
     PX_PER_UNIT_MOBILE,
+    STAR_GAP_PX,
     X_RANGE,
 )
 from sportstradamus.dashboard.components.constellation_traces import (
@@ -413,7 +413,7 @@ def test_wider_stars_never_enter_the_constellations_footprint():
         at = (pos[key][0] * PX_PER_UNIT[0], pos[key][1] * PX_PER_UNIT[1])
         assert not (box[0] <= at[0] <= box[2] and box[1] <= at[1] <= box[3]), key
         for other_at, other in drawn:
-            assert math.dist(at, other_at) >= (sizes[key] + other) / 2 + _STAR_GAP_PX - 1e-9, key
+            assert math.dist(at, other_at) >= (sizes[key] + other) / 2 + STAR_GAP_PX - 1e-9, key
 
 
 def test_mobile_figure_raises_size_floor_and_flags_slip_membership():
@@ -636,7 +636,7 @@ def test_look_deeper_clusters_each_alternate_on_its_main_at_its_mains_scale():
     for alt, main in alts.items():
         (ax, ay), (mx, my) = pos[alt], pos[main]
         apart = math.hypot((ax - mx) * PX_PER_UNIT[0], (ay - my) * PX_PER_UNIT[1])
-        rings = sizes[alt] / 2 + _STAR_GAP_PX + sizes[main] / 2 + DEEP_RINGS * DEEP_SCATTER_PX
+        rings = sizes[alt] / 2 + STAR_GAP_PX + sizes[main] / 2 + DEEP_RINGS * DEEP_SCATTER_PX
         assert apart <= rings, alt
     # A main star's rungs rank on the main stars' EV range, clamped to its ends; the
     # unpriced main D waits in the deep tier, so its rung takes the deep band.
@@ -697,7 +697,7 @@ def test_the_biggest_ladder_draws_every_rung_inside_the_frame_with_no_glyph_over
             assert abs(y) * px[1] + size / 2 <= y_range * px[1]
         for (xa, ya, sa), (xb, yb, sb) in itertools.combinations(stars.values(), 2):
             gap = math.hypot((xa - xb) * px[0], (ya - yb) * px[1]) - (sa + sb) / 2
-            assert gap >= _STAR_GAP_PX - 1e-6
+            assert gap >= STAR_GAP_PX - 1e-6
 
 
 _WIDER_GAME = "MIA/ORL"

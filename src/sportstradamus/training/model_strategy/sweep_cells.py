@@ -28,16 +28,16 @@ from sportstradamus.training.model_strategy.registry import (
 from sportstradamus.training.model_strategy.tpe_search import reachable_corners
 from sportstradamus.training.ship_config import STAT_META_PATH, WITHHELD, load_stat_meta
 
-_REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
 
 _TRAINING_DATA_ROOT = pathlib.Path(str(pkg_resources.files(_data_pkg) / "training_data"))
 
 # `--dist-class all` sweeps every registered family class.
-_DIST_CLASSES: tuple[str, ...] = ("continuous", "count")
-_DIST_CLASS_ALL = "all"
+DIST_CLASSES: tuple[str, ...] = ("continuous", "count")
+DIST_CLASS_ALL = "all"
 
 
-def _cell_context(league: str, market: str) -> CellContext:
+def cell_context(league: str, market: str) -> CellContext:
     """Build the registry context for one stat-meta cell."""
     meta = load_stat_meta(pathlib.Path(str(STAT_META_PATH)))
     dist = meta.get(league, {}).get(market, {}).get("dist")
@@ -62,7 +62,7 @@ def _cell_context(league: str, market: str) -> CellContext:
     )
 
 
-def _training_matrix_path(league: str, market: str) -> pathlib.Path:
+def training_matrix_path(league: str, market: str) -> pathlib.Path:
     return _TRAINING_DATA_ROOT / f"{market_file_slug(league, market)}.parquet"
 
 
@@ -94,7 +94,7 @@ def _read_training_matrix_contract(
 
 def _training_matrix_contract(league: str, market: str) -> tuple[frozenset[str], str, bool, float]:
     """Return cached-matrix schema + SHA + target moments, failing loud on an unusable input."""
-    path = _training_matrix_path(league, market)
+    path = training_matrix_path(league, market)
     try:
         stat = path.stat()
         return _read_training_matrix_contract(str(path), stat.st_mtime_ns, stat.st_size)
@@ -104,7 +104,7 @@ def _training_matrix_contract(league: str, market: str) -> tuple[frozenset[str],
         ) from exc
 
 
-def _cell_families(league: str, market: str, dist_class: str = _DIST_CLASS_ALL) -> tuple[str, ...]:
+def cell_families(league: str, market: str, dist_class: str = DIST_CLASS_ALL) -> tuple[str, ...]:
     """Registered sweep strategies applicable and explicitly enrolled for a cell.
 
     ``dist_class`` narrows to families of one distribution class. It filters *families*, not cells:
@@ -120,9 +120,9 @@ def _cell_families(league: str, market: str, dist_class: str = _DIST_CLASS_ALL) 
     return tuple(
         spec.slug
         for spec in strategies_for_cell(
-            _cell_context(league, market), required_capabilities=SWEEP_CAPABILITIES
+            cell_context(league, market), required_capabilities=SWEEP_CAPABILITIES
         )
-        if dist_class in (_DIST_CLASS_ALL, distribution_class(spec.family))
+        if dist_class in (DIST_CLASS_ALL, distribution_class(spec.family))
     )
 
 
@@ -132,7 +132,7 @@ def _has_training_data(league: str, market: str) -> bool:
     The deterministic sweep freezes input to this parquet and never rebuilds it, so a cell without
     one is skipped rather than triggering an expensive matrix rebuild mid-board.
     """
-    return _training_matrix_path(league, market).is_file()
+    return training_matrix_path(league, market).is_file()
 
 
 def _iter_eligible_cells(meta: dict, league: str | None, include_shipped: bool):
@@ -178,10 +178,10 @@ def _candidate_cells(
     return cells
 
 
-def _select_board_cells(
+def select_board_cells(
     league: str | None = None,
     include_shipped: bool = False,
-    dist_class: str = _DIST_CLASS_ALL,
+    dist_class: str = DIST_CLASS_ALL,
 ) -> tuple[dict[tuple[str, str], tuple[str, ...]], list[tuple[str, str]], list[tuple[str, str]]]:
     """Split eligible cells into ``(sweepable → families, missing_data, no_families)``.
 
@@ -199,7 +199,7 @@ def _select_board_cells(
         if not _has_training_data(*cell):
             missing.append(cell)
             continue
-        families = _cell_families(*cell, dist_class)
+        families = cell_families(*cell, dist_class)
         if families:
             sweepable[cell] = families
         else:
@@ -207,6 +207,6 @@ def _select_board_cells(
     return sweepable, missing, no_families
 
 
-def _cell_trial_count(league: str, market: str, families: tuple[str, ...], max_trials: int) -> int:
+def cell_trial_count(league: str, market: str, families: tuple[str, ...], max_trials: int) -> int:
     """The deterministic trainings one cell contributes: its reachable grid, capped by the budget."""
-    return min(reachable_corners(_cell_context(league, market), families), max_trials)
+    return min(reachable_corners(cell_context(league, market), families), max_trials)

@@ -3,8 +3,8 @@
 import numpy as np
 import pandas as pd
 
-from sportstradamus.training.calibration_chain import _step_calibrate_and_serve
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
+from sportstradamus.training.calibration_chain import step_calibrate_and_serve
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_shared import (
     STRUCTURAL_ROW_FIELDS,
 )
 
@@ -51,7 +51,7 @@ def _calibration_folds(splits: dict) -> pd.Series:
     """Player-disjoint cross-fit fold id for every validation row.
 
     Hashing the player (not the row) keeps a player's games together, and reuses
-    ``_step_build_splits``' own ``hash_pandas_object`` idiom so a player keeps its
+    ``step_build_splits``' own ``hash_pandas_object`` idiom so a player keeps its
     fold as the matrix grows. Team-level markets carry no ``Player`` and fall back
     to the date, which is the finest identity those cells have.
     """
@@ -62,7 +62,7 @@ def _calibration_folds(splits: dict) -> pd.Series:
     return pd.Series(digest % _CALIBRATION_FOLDS, index=key.index)
 
 
-def _calibration_fit_partitions(splits: dict) -> list[pd.Index]:
+def calibration_fit_partitions(splits: dict) -> list[pd.Index]:
     """Every row set a cross-fit run fits a calibrator on: the whole frame, then each fold's rest."""
     folds = _calibration_folds(splits)
     return [folds.index, *(folds.index[folds.ne(fold)] for fold in sorted(folds.unique()))]
@@ -100,9 +100,7 @@ def _concat_folds(parts: list, order: pd.Index, target: pd.Index):
     return stacked[order.get_indexer(target)]
 
 
-def _step_crossfit_calibrate_and_serve(
-    splits: dict, preds: dict, dist_info: dict, **kwargs
-) -> dict:
+def step_crossfit_calibrate_and_serve(splits: dict, preds: dict, dist_info: dict, **kwargs) -> dict:
     """Out-of-fold calibration over the whole validation frame.
 
     Each fold fits the calibration chain on the other folds and applies it to its own
@@ -110,7 +108,7 @@ def _step_crossfit_calibrate_and_serve(
     every fold reuses the same validation predictions. A final unrotated pass supplies
     the pickle's own constants, which are reported context rather than scored values.
 
-    Returns the same keys as :func:`_step_calibrate_and_serve`, in the caller's row order.
+    Returns the same keys as :func:`step_calibrate_and_serve`, in the caller's row order.
     """
     folds = _calibration_folds(splits)
     target = splits["X_test"].index
@@ -125,14 +123,14 @@ def _step_crossfit_calibrate_and_serve(
             "prob_params_validation": validation_params.loc[fit_index],
         }
         per_fold.append(
-            _step_calibrate_and_serve(
+            step_calibrate_and_serve(
                 _fold_splits_view(splits, fit_index, apply_index), fold_preds, dist_info, **kwargs
             )
         )
         applied.append(apply_index)
 
     order = applied[0].append(applied[1:]) if len(applied) > 1 else applied[0]
-    whole = _step_calibrate_and_serve(
+    whole = step_calibrate_and_serve(
         _fold_splits_view(splits, folds.index, folds.index),
         {"prob_params": validation_params, "prob_params_validation": validation_params},
         dist_info,

@@ -24,38 +24,38 @@ from sportstradamus.training.model_strategy.registry import (
     parse_controls,
 )
 from sportstradamus.training.model_strategy.sweep_board import (
-    _BOARD_COLUMNS,
-    _board_text,
-    _cell_timeout_seconds,
-    _upsert_cell,
+    BOARD_COLUMNS,
+    board_text,
+    cell_timeout_seconds,
+    upsert_cell,
 )
 from sportstradamus.training.model_strategy.sweep_cells import (
-    _REPO_ROOT,
-    _cell_context,
-    _cell_families,
+    REPO_ROOT,
+    cell_context,
+    cell_families,
 )
 from sportstradamus.training.model_strategy.sweep_corners import (
-    _enqueued_corners,
-    _incumbent_corner,
+    enqueued_corners,
+    incumbent_corner,
 )
 from sportstradamus.training.model_strategy.sweep_ledger import (
-    _confirm_risk,
-    _discounted_slack,
-    _GateDiscounts,
-    _ledger_gate_discounts,
+    GateDiscounts,
+    confirm_risk,
+    discounted_slack,
+    ledger_gate_discounts,
 )
 from sportstradamus.training.model_strategy.sweep_priced import (
-    _echo_best_excluded,
-    _objective_value,
-    _priced,
-    _priced_baseline,
+    echo_best_excluded,
+    objective_value,
+    priced,
+    priced_baseline,
 )
 from sportstradamus.training.model_strategy.sweep_scoring import (
-    _FAILED_CORNER_SLACK,
-    _run_and_score,
-    _verdict,
+    FAILED_CORNER_SLACK,
+    corner_verdict,
+    run_and_score_corner,
 )
-from sportstradamus.training.model_strategy.sweep_trials import _dump_paths
+from sportstradamus.training.model_strategy.sweep_trials import dump_paths
 from sportstradamus.training.model_strategy.tpe_search import (
     MAX_TRIALS_PER_CELL,
     TRAINED_TRIAL_ATTR,
@@ -82,7 +82,7 @@ def _code_rev() -> str:
     try:
         return subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"],
-            cwd=_REPO_ROOT,
+            cwd=REPO_ROOT,
             capture_output=True,
             text=True,
             check=True,
@@ -95,8 +95,8 @@ def _record_scored(
     league: str,
     market: str,
     scored: dict[str, dict[str, object]],
-    discounts: _GateDiscounts,
-    veto_discounts: _GateDiscounts,
+    discounts: GateDiscounts,
+    veto_discounts: GateDiscounts,
     out: str | None,
 ) -> None:
     """Flush the cell's corners scored so far to the board, when the run persists one.
@@ -106,7 +106,7 @@ def _record_scored(
     write, an interrupt anywhere in a multi-hour cell throws away every corner it had trained.
     """
     if out is not None:
-        _upsert_cell(_rank_cell_board(league, market, scored, discounts, veto_discounts), out)
+        upsert_cell(_rank_cell_board(league, market, scored, discounts, veto_discounts), out)
 
 
 def _echo_scored(
@@ -115,11 +115,11 @@ def _echo_scored(
     """Hand a scored board row to the bar as scalars, so ``progress`` never learns the row shape."""
     progress.scored(
         corner,
-        verdict=_verdict(row),
+        verdict=corner_verdict(row),
         slack=float(row["slack"]),
         elapsed_s=row.get("elapsed_s"),
         trained=trained,
-        failure=_board_text(row, "failure"),
+        failure=board_text(row, "failure"),
     )
 
 
@@ -146,18 +146,18 @@ def _scored_incumbent(
     observation of ``-inf`` on the incumbent's own family, which would abandon exactly the family
     the cell has the most evidence for.
     """
-    incumbent = _incumbent_corner(context)
+    incumbent = incumbent_corner(context)
     if incumbent is None or incumbent[0].slug not in families:
         return {}, None
     spec, corner = incumbent
     progress.starting(corner)
-    row = _run_and_score(context.league, context.market, spec.slug, corner, timeout_s)
+    row = run_and_score_corner(context.league, context.market, spec.slug, corner, timeout_s)
     baseline = (
         None
         if "failure" in row
-        else _priced_baseline(context, _dump_paths(context.league, context.market, corner, spec)[0])
+        else priced_baseline(context, dump_paths(context.league, context.market, corner, spec)[0])
     )
-    row = _priced(row, baseline, context, spec, corner)
+    row = priced(row, baseline, context, spec, corner)
     _echo_scored(progress, corner, row, trained=True)
     return {corner_fingerprint(spec, corner, str(context.matrix_sha256)): row}, baseline
 
@@ -167,7 +167,7 @@ def _shaping_probes(
     families: tuple[str, ...],
     evaluated: dict[str, dict[str, object]],
     scored: dict[str, dict[str, object]],
-    discounts: _GateDiscounts,
+    discounts: GateDiscounts,
     baseline: priced_select.Baseline | None,
     timeout_s: int,
     progress: SearchProgress,
@@ -185,15 +185,15 @@ def _shaping_probes(
     """
     ranked = sorted(
         scored.values(),
-        key=lambda row: (-_discounted_slack(row, discounts), str(row["corner_fingerprint"])),
+        key=lambda row: (-discounted_slack(row, discounts), str(row["corner_fingerprint"])),
     )
     probes: dict[str, dict[str, object]] = {}
     for slug, fingerprint, probe in _probe_targets(context, families, ranked):
         if fingerprint in evaluated or fingerprint in scored or fingerprint in probes:
             continue
         progress.starting(probe)
-        probed = _run_and_score(context.league, context.market, slug, probe, timeout_s)
-        probed = _priced(probed, baseline, context, get_strategy(slug), probe)
+        probed = run_and_score_corner(context.league, context.market, slug, probe, timeout_s)
+        probed = priced(probed, baseline, context, get_strategy(slug), probe)
         _echo_scored(progress, probe, probed, trained=True)
         probes[fingerprint] = probed
     return probes
@@ -211,7 +211,7 @@ def _probe_targets(
     targets: list[tuple[str, str, dict[str, str]]] = []
     bases: list[tuple] = []
     for row in ranked:
-        if float(row["slack"]) == _FAILED_CORNER_SLACK or str(row["family"]) not in families:
+        if float(row["slack"]) == FAILED_CORNER_SLACK or str(row["family"]) not in families:
             continue
         corner = parse_controls(row["controls_json"])
         base = tuple(sorted((name, value) for name, value in corner.items() if name != "posthoc"))
@@ -268,8 +268,8 @@ def search_cell(
     passes the gates retrains, because its contrast needs its own dump. A tier-U cell maximizes raw
     slack, as before. The board sorts on discounted slack either way.
     """
-    context = _cell_context(league, market)
-    families = families if families is not None else _cell_families(league, market)
+    context = cell_context(league, market)
+    families = families if families is not None else cell_families(league, market)
     # A cached row's priced columns were measured against an earlier run's incumbent dump.
     evaluated = {
         fingerprint: {
@@ -277,8 +277,8 @@ def search_cell(
         }
         for fingerprint, row in (cached or {}).items()
     }
-    discounts, veto_discounts = _ledger_gate_discounts(out)
-    timeout_s = _cell_timeout_seconds(out, league, market)
+    discounts, veto_discounts = ledger_gate_discounts(out)
+    timeout_s = cell_timeout_seconds(out, league, market)
     trained: set[str] = set()
     progress = SearchProgress(
         league,
@@ -299,7 +299,7 @@ def search_cell(
             league, market, families, "slack" if baseline is None else "priced_shrunk"
         )
         enqueued_fingerprints: set[str] = set()
-        for spec, corner in _enqueued_corners(context):
+        for spec, corner in enqueued_corners(context):
             params = enqueue_params(context, spec, corner)
             if params is not None and spec.slug in families:
                 study.enqueue_trial(params, skip_if_exists=True)
@@ -321,8 +321,8 @@ def search_cell(
                     trial.set_user_attr(TRAINED_TRIAL_ATTR, False)
                     raise optuna.TrialPruned
                 progress.starting(corner)
-                row = _run_and_score(league, market, spec.slug, corner, timeout_s)
-                row = _priced(row, baseline, context, spec, corner)
+                row = run_and_score_corner(league, market, spec.slug, corner, timeout_s)
+                row = priced(row, baseline, context, spec, corner)
                 evaluated[fingerprint] = row
                 trained.add(fingerprint)
                 state.observe(
@@ -334,7 +334,7 @@ def search_cell(
             _echo_scored(progress, corner, row, trained=retrained)
             scored[fingerprint] = row
             _record_scored(league, market, scored, discounts, veto_discounts, out)
-            return _objective_value(row, baseline)
+            return objective_value(row, baseline)
 
         def stop_when_budget_spent(study: optuna.Study, trial: optuna.trial.FrozenTrial) -> None:
             del trial
@@ -356,7 +356,7 @@ def search_cell(
                 context, families, evaluated, scored, discounts, baseline, timeout_s, progress
             )
         )
-        _echo_best_excluded(league, market, scored)
+        echo_best_excluded(league, market, scored)
         _record_scored(league, market, scored, discounts, veto_discounts, out)
     return _rank_cell_board(league, market, scored, discounts, veto_discounts)
 
@@ -383,7 +383,7 @@ def _with_incumbent_margin(rows: list[dict[str, object]], context: CellContext) 
     entirely from an incumbent scoring -12.0, and it held on both S2 and S3 like every other cell
     whose baseline was broken.
     """
-    incumbent = _incumbent_corner(context)
+    incumbent = incumbent_corner(context)
     baseline = (
         None
         if incumbent is None
@@ -413,8 +413,8 @@ def _rank_cell_board(
     league: str,
     market: str,
     scored: dict[str, dict[str, object]],
-    discounts: _GateDiscounts | None = None,
-    veto_discounts: _GateDiscounts | None = None,
+    discounts: GateDiscounts | None = None,
+    veto_discounts: GateDiscounts | None = None,
 ) -> pd.DataFrame:
     """One cell's scored corners as board rows, best empirically discounted slack first.
 
@@ -426,7 +426,7 @@ def _rank_cell_board(
     confirm's live lane ranks on.
     """
     discounts = discounts or {}
-    context = _cell_context(league, market)
+    context = cell_context(league, market)
     board = pd.DataFrame(
         _with_incumbent_margin(
             [
@@ -434,9 +434,9 @@ def _rank_cell_board(
                     "league": league,
                     "market": market,
                     **row,
-                    "discounted_slack": _discounted_slack(row, discounts),
-                    "veto_slack": _discounted_slack(row, veto_discounts or {}),
-                    "confirm_risk": _confirm_risk(row, context, discounts),
+                    "discounted_slack": discounted_slack(row, discounts),
+                    "veto_slack": discounted_slack(row, veto_discounts or {}),
+                    "confirm_risk": confirm_risk(row, context, discounts),
                 }
                 for row in scored.values()
             ],
@@ -453,4 +453,4 @@ def _rank_cell_board(
     )
     ranked["swept_at"] = datetime.now(UTC).isoformat(timespec="seconds")
     ranked["code_rev"] = _code_rev()
-    return ranked.reindex(columns=_BOARD_COLUMNS)
+    return ranked.reindex(columns=BOARD_COLUMNS)

@@ -23,7 +23,7 @@ from pathlib import Path
 
 from sportstradamus import creds
 from sportstradamus.helpers.config import read_keys
-from sportstradamus.helpers.io import _atomic_tmp
+from sportstradamus.helpers.io import atomic_tmp
 
 # Headers that should never be persisted in a catalog entry —
 # Authorization and Cookie come from creds/keys.json, Referer/Origin/UA are
@@ -35,7 +35,7 @@ from sportstradamus.helpers.io import _atomic_tmp
 # The rest is browser telemetry a "Copy as cURL" drags along. Referer is the
 # one that actually bites: it records whichever page you happened to have
 # open, so two captures of the same tool yield different catalog entries.
-_STRIPPED_CURL_HEADERS = frozenset(
+STRIPPED_CURL_HEADERS = frozenset(
     {
         "authorization",
         "cookie",
@@ -121,7 +121,7 @@ def update_keys(updates: dict[str, str], path: Path | None = None) -> Path:
         with target.open() as f:
             existing = json.load(f)
     existing.update(updates)
-    with _atomic_tmp(target) as tmp, tmp.open("w") as f:
+    with atomic_tmp(target) as tmp, tmp.open("w") as f:
         json.dump(existing, f, indent=2)
         f.write("\n")
     return target

@@ -46,7 +46,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from sportstradamus.helpers import key_rng
-from sportstradamus.helpers.bootstrap import _cluster_bootstrap_means
+from sportstradamus.helpers.bootstrap import cluster_bootstrap_means
 from sportstradamus.helpers.training_quotes import AUTHENTIC, PRICED_AUTHENTICITY
 from sportstradamus.scripts.realized_replay import still_posted
 from sportstradamus.scripts.tail_pricing import (
@@ -230,7 +230,7 @@ def scope_table(changes: pd.DataFrame, seed: int) -> pd.DataFrame:
         for cell, scope in [(POOLED, league_rows), *league_rows.groupby("cell")]:
             for statistic, rows in scope.groupby("statistic", observed=True):
                 change = rows["change"].to_numpy(float)
-                draws = _cluster_bootstrap_means(
+                draws = cluster_bootstrap_means(
                     change,
                     rows["Date"].to_numpy(),
                     key_rng(seed, f"{league}/{cell}/{statistic}"),

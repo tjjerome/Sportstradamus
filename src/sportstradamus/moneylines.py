@@ -166,7 +166,7 @@ def _active_in_scope(sport, leagues=None):
     return sport["title"] in allowed and sport["active"]
 
 
-# Back-off before _get_with_retry's single retry, in seconds.
+# Back-off before get_with_retry's single retry, in seconds.
 _RETRY_DELAY_S = 1
 
 
@@ -184,7 +184,7 @@ def _get_without_key_in_error(url, params):
         raise type(exc)(text.replace(key, "<apiKey>") if key else text) from None
 
 
-def _get_with_retry(url, params):
+def get_with_retry(url, params):
     """GET ``url``, retrying a 429 or a network blip once. Returns the ``requests.Response``.
 
     The Odds API hands back 429s under bursty load, and connection drops and read
@@ -284,9 +284,7 @@ def _classify_league_activity(key, sports):
     leagues = {}
     for sport in sports:
         league = sport["title"]
-        res = _get_with_retry(
-            ODDS_API_EVENTS_URL.format(sport=sport["key"]), params={"apiKey": key}
-        )
+        res = get_with_retry(ODDS_API_EVENTS_URL.format(sport=sport["key"]), params={"apiKey": key})
         if res.status_code != HTTPStatus.OK:
             if league in previous:
                 leagues[league] = previous[league]
@@ -324,7 +322,7 @@ def _resolve_broad_run_leagues(keys, cli_log):
     morning = odds_budget.morning_due(datetime.now(UTC))
     odds_budget.set_run_context("morning" if morning else "broad")
     # The sports index is a free endpoint; its quota headers feed the governor.
-    res = _get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": keys["odds_api_plus"]})
+    res = get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": keys["odds_api_plus"]})
     if res.status_code != HTTPStatus.OK:
         cli_log.warning(
             "budget probe failed, proceeding ungoverned", extra={"status": res.status_code}
@@ -469,7 +467,7 @@ def _moneyline_sports(apikey, sport, key, historical, leagues=None):
     if historical:
         logger.warning("All sports only supported if date is today")
         return None
-    res = _get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": apikey["odds_api_plus"]})
+    res = get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": apikey["odds_api_plus"]})
     if res.status_code != HTTPStatus.OK:
         return None
     return [(s["key"], s["title"]) for s in res.json() if _active_in_scope(s, leagues)]
@@ -610,7 +608,7 @@ def get_moneylines(
 
     url_template, day_delta, params = _moneyline_request(apikey, date, historical)
     for sport_key, league in sports:
-        res = _get_with_retry(url_template.format(sport=sport_key), params=params)
+        res = get_with_retry(url_template.format(sport=sport_key), params=params)
         if res.status_code != HTTPStatus.OK:
             logger.warning(f"moneylines: {league} ({sport_key}) returned status {res.status_code}")
             continue
@@ -638,7 +636,7 @@ def _props_sports(apikey, sport, key, historical, leagues=None):
     if historical:
         logger.warning("All sports only supported if date is today")
         return None
-    res = _get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": apikey})
+    res = get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": apikey})
     if res.status_code != HTTPStatus.OK:
         return None
     return [(s["key"], s["title"]) for s in res.json() if _active_in_scope(s, leagues)]
@@ -670,7 +668,7 @@ def _props_request(apikey, date, historical):
     )
 
 
-def _region_markets(league, props, *, extra=()):
+def region_market_calls(league, props, *, extra=()):
     """Split one league's market list into the ``(region, markets)`` calls to make.
 
     Every market lands in exactly one region, so the ``markets x regions`` bill matches
@@ -699,7 +697,7 @@ def _fetch_event_odds(req, sport, event_id, region_markets):
     for region, markets in region_markets:
         if not markets:
             continue
-        res = _get_with_retry(
+        res = get_with_retry(
             req.odds_url_template.format(sport=sport, eventId=event_id),
             params={**req.params, "markets": ",".join(markets), "regions": region},
         )
@@ -722,14 +720,14 @@ def _event_slate(sports, props, date, req):
     slate = []
     for sport, league in sports:
         params = {**req.params, "markets": ",".join(props[league])}
-        events = _get_with_retry(req.event_url_template.format(sport=sport), params=params)
+        events = get_with_retry(req.event_url_template.format(sport=sport), params=params)
         if events.status_code != HTTPStatus.OK:
             logger.warning(f"props: {league} events feed returned status {events.status_code}")
             continue
         for event in events.json()["data"] if req.historical else events.json():
             game_date = datetime.fromisoformat(event["commence_time"]).astimezone(OWNER_ZONE)
             if game_date <= _window_end(date, req.day_delta):
-                slate.append((sport, league, event, game_date, _region_markets(league, props)))
+                slate.append((sport, league, event, game_date, region_market_calls(league, props)))
     return slate
 
 
@@ -805,7 +803,7 @@ def _game_slate(sports, req, as_of, today_only):
     horizon = _window_end(datetime.now(UTC), req.day_delta)
     slate = []
     for sport_key, league in sports:
-        events = _get_with_retry(req.event_url_template.format(sport=sport_key), params=req.params)
+        events = get_with_retry(req.event_url_template.format(sport=sport_key), params=req.params)
         if events.status_code != HTTPStatus.OK:
             logger.warning(f"game markets: {league} events feed returned {events.status_code}")
             continue
@@ -1196,7 +1194,7 @@ def _close_lines_pass(keys, props):
     for e in due:
         # No alternate ladders: this pass runs outside the budget governor, so it buys the least.
         early, _ = event_game_markets(e["league"])
-        region_markets = _region_markets(e["league"], props, extra=(*FULL_GAME_MARKETS, *early))
+        region_markets = region_market_calls(e["league"], props, extra=(*FULL_GAME_MARKETS, *early))
         try:
             game = _fetch_event_odds(req, e["sport_key"], e["event_id"], region_markets)
         except OddsAPIAuthError:

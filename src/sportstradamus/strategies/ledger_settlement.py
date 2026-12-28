@@ -6,9 +6,9 @@ outcome across every committed entry that cites it, joins closing-line value
 entry's settled P&L in ``Decimal`` at what the platform pays that outcome
 (:func:`sportstradamus.prediction.payouts.outcome_payouts`, the rule the
 pricers use). Never mutates the entries JSONL files --
-this module only reads them via :mod:`sportstradamus.strategies._ledger_store`.
+this module only reads them via :mod:`sportstradamus.strategies.ledger_store`.
 Persistence to parquet is a sibling module's job
-(:mod:`sportstradamus.strategies._ledger_bankroll`), not this one's; this
+(:mod:`sportstradamus.strategies.ledger_bankroll`), not this one's; this
 module does not touch :mod:`sportstradamus.strategies.profit_sim`.
 """
 
@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus import clv
-from sportstradamus.analysis import _gameday_rows_for, _resolve_leg
+from sportstradamus.analysis import gameday_rows_for, resolve_leg
 from sportstradamus.helpers.archive import archive_market
 from sportstradamus.helpers.io import read_history
 from sportstradamus.helpers.text import team_code
@@ -35,7 +35,7 @@ from sportstradamus.prediction.payouts import (
     outcome_payouts,
     payout_curve_for,
 )
-from sportstradamus.strategies import _ledger_bankroll, _ledger_store
+from sportstradamus.strategies import ledger_bankroll, ledger_store
 
 # CLV frame columns fill_from_archive needs but LEG_FIELDS doesn't carry; join_clv
 # left-joins them from history.parquet. Commence is the kickoff clv.commence_times
@@ -43,7 +43,7 @@ from sportstradamus.strategies import _ledger_bankroll, _ledger_store
 # rows' is; Team is the column that function borrows a kickoff by.
 _CLV_JOIN_COLS = [*PREDICTION_KEY, "Dist", "CV", "Gate", "Step", "Team", "Commence"]
 
-# analysis._resolve_leg's verdict (0 hit, 1 miss, None push) as a payout-rule leg outcome.
+# analysis.resolve_leg's verdict (0 hit, 1 miss, None push) as a payout-rule leg outcome.
 _LEG_OUTCOME = {0: LEG_WIN, 1: LEG_LOSS, None: LEG_PUSH}
 
 # Records of this version were committed before an entry carried its pair modifier and
@@ -61,7 +61,7 @@ def _settlement_key(entry: dict) -> tuple[str | int, ...]:
     """What matches a committed record to its settled row within one slate date."""
     if entry["policy_version"] in _ID_KEYED_POLICIES:
         return (entry["id"],)
-    return _ledger_store.entry_key(entry)
+    return ledger_store.entry_key(entry)
 
 
 def distinct_leg_key(leg: dict) -> tuple[str, str, float, str, str, str]:
@@ -80,7 +80,7 @@ def _game_rows_cache_key(leg: dict) -> tuple[str, str, str]:
 
 
 def _build_game_rows_cache(entries: list[dict], stats: dict) -> dict[tuple, pd.DataFrame]:
-    """One :func:`~sportstradamus.analysis._gameday_rows_for` lookup per distinct
+    """One :func:`~sportstradamus.analysis.gameday_rows_for` lookup per distinct
     (league, game, date).
 
     Shared by :func:`settleable_entries` and :func:`resolve_distinct_legs` so
@@ -98,7 +98,7 @@ def _build_game_rows_cache(entries: list[dict], stats: dict) -> dict[tuple, pd.D
                 cache[key] = pd.DataFrame()
                 continue
             game = "/".join(team_code(league, team) for team in game.split("/"))
-            cache[key] = _gameday_rows_for(stat_obj.gamelog, stat_obj.log_strings, date, game)
+            cache[key] = gameday_rows_for(stat_obj.gamelog, stat_obj.log_strings, date, game)
     return cache
 
 
@@ -110,13 +110,13 @@ def settleable_entries(
     All-legs-complete, not first-leg -- a cross-game entry can span games and
     leagues that finish at different times, so a partially-finished slate
     must not be settled early. "Landed" means
-    :func:`~sportstradamus.analysis._gameday_rows_for` returns a non-empty
+    :func:`~sportstradamus.analysis.gameday_rows_for` returns a non-empty
     frame for that leg's (league, game, date). Records the settled table
     already holds a row for (per :func:`_settlement_key`) are excluded up front.
     """
-    settled = {_settlement_key(row) for row in _ledger_bankroll.read_settled_entries(date)}
+    settled = {_settlement_key(row) for row in ledger_bankroll.read_settled_entries(date)}
     records = [
-        rec for rec in _ledger_store.read_records(date) if _settlement_key(rec) not in settled
+        rec for rec in ledger_store.read_records(date) if _settlement_key(rec) not in settled
     ]
     if not records:
         return []
@@ -140,7 +140,7 @@ def resolve_distinct_legs(
     distinct-leg set is far smaller than the entry count, and this is the
     mechanism that keeps settlement cost flat as replicate/persona counts grow.
     Returns ``{distinct_leg_key(leg): outcome}`` where outcome is 0 (hit), 1
-    (miss), or None (push) per ``analysis._resolve_leg``. A missing stat
+    (miss), or None (push) per ``analysis.resolve_leg``. A missing stat
     for a participant leaves the key absent until a later nightly pass.
     """
     cache = (
@@ -161,7 +161,7 @@ def resolve_distinct_legs(
             players = game_rows[stat_obj.log_strings["player"]]
             if game_rows.loc[players.isin(leg["player"].split(" + ")), stat].isna().any():
                 continue
-        outcomes[key] = _resolve_leg(game_rows, stat_obj.log_strings, leg)
+        outcomes[key] = resolve_leg(game_rows, stat_obj.log_strings, leg)
     return outcomes
 
 
@@ -339,7 +339,7 @@ def settle_day(date: datetime.date, stats: dict, archive) -> list[dict]:
     :func:`join_clv`, and :func:`settle_entry`. Returns ``[]`` when nothing on
     the slate is settleable yet (empty entries, or games still in progress).
     """
-    cache = _build_game_rows_cache(_ledger_store.read_records(date), stats)
+    cache = _build_game_rows_cache(ledger_store.read_records(date), stats)
     entries = settleable_entries(date, stats, game_rows_cache=cache)
     if not entries:
         return []

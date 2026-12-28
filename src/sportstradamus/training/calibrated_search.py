@@ -13,16 +13,16 @@ from sportstradamus.helpers import (
     get_logger,
     set_model_start_values,
 )
-from sportstradamus.helpers.distributions import _DP_PHI_CEILING
-from sportstradamus.skew_normal_centered import CenteredSkewNormal, _centered_to_direct
+from sportstradamus.helpers.distributions import DP_PHI_CEILING
+from sportstradamus.skew_normal_centered import CenteredSkewNormal, centered_to_direct
 from sportstradamus.training import baselines, calibration
-from sportstradamus.training.dispersion import _count_pit_frame, _dispersion_pit_ks_loss
+from sportstradamus.training.dispersion import count_pit_frame, dispersion_pit_ks_loss
 from sportstradamus.training.gate_shape import randomized_pit_ks
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
 from sportstradamus.training.skewnorm_dispersion import (
-    _DISPERSION_C_BOUNDS,
-    _DISPERSION_SKEW_BOUNDS,
-    _served_sn_pit_ks,
+    DISPERSION_C_BOUNDS,
+    DISPERSION_SKEW_BOUNDS,
+    served_sn_pit_ks,
 )
 
 logger = get_logger(__name__)
@@ -84,7 +84,7 @@ def _response_param_frame(raw_margins, start_values: np.ndarray, dist_obj, index
     if isinstance(dist_obj, CenteredSkewNormal):
         # Mirror CenteredSkewNormal.predict_dist: downstream consumers only ever see the
         # direct (loc, scale, alpha) frame.
-        loc, scale, alpha = _centered_to_direct(
+        loc, scale, alpha = centered_to_direct(
             frame["mean"].to_numpy(), frame["sd"].to_numpy(), frame["gamma1"].to_numpy(), np
         )
         frame = pd.DataFrame(
@@ -118,7 +118,7 @@ _KS_SAMPLING_SD_COEF = 0.2606
 # lattice), and an uncapped 8-10k-row pool pushed one Optuna trial to ~17 min (exp2 NHL
 # points: 4 trials/hour). At 4000 rows the KS sampling SE is 0.021, still tighter than the
 # validation frame the retired v2 measure used at every cell size seen in the confirm ledger.
-_OOF_KS_MAX_ROWS = 4000
+OOF_KS_MAX_ROWS = 4000
 _OOF_KS_SUBSAMPLE_SEED = 4517
 
 
@@ -128,7 +128,7 @@ _OOF_KS_SUBSAMPLE_SEED = 4517
 _TRIAL_XATOL = 1e-2
 
 
-def _pick_calibrated_candidate(candidates: list[dict], threshold: float, n_rows: int) -> dict:
+def pick_calibrated_candidate(candidates: list[dict], threshold: float, n_rows: int) -> dict:
     """Calibration-constrained HP selection (Lever 1): the lowest-CRPS trial whose OOF
     PIT-KS clears the noise-aware effective threshold.
 
@@ -211,7 +211,7 @@ def _blend_oof_skewnormal(decoded, sn_scale, skew, book_ev, y_pool, dist_info, b
     return mean, sigma_blend, alpha_blend, gate_blend if gate_kwargs else decoded.gate
 
 
-def _calibration_penalty(
+def build_calibration_penalty(
     splits: dict, dist_info: dict, *, blending: str = calibration.DEFAULT_BLENDING
 ):
     """Build the per-trial served-PIT-KS evaluator that search-gates the HPO (Lever 1).
@@ -233,7 +233,7 @@ def _calibration_penalty(
     PIT-KS objective — a proxy for the production dispersion fit even when the cell's
     ``count_dispersion_objective`` is crps — because the closure's output IS the
     served-KS ranking statistic; (c) the measure is budgeted — the pool is capped at
-    :data:`_OOF_KS_MAX_ROWS` rows, the SN fit runs sequential (c then s), and the count
+    :data:`OOF_KS_MAX_ROWS` rows, the SN fit runs sequential (c then s), and the count
     c-fit at 0.01 tolerance — a per-trial constraint must cost seconds, not the ~17 min
     the production-grade fit took on an 8k-row pool.
     """
@@ -261,10 +261,10 @@ def _calibration_penalty(
 
     def oof_frames(cvbooster, folds, opt_rounds):
         preds = predict_cv_oof_params(cvbooster, folds, opt_rounds, X_train, start_values, dist_obj)
-        if len(preds) > _OOF_KS_MAX_ROWS:
+        if len(preds) > OOF_KS_MAX_ROWS:
             keep = np.sort(
                 np.random.default_rng(_OOF_KS_SUBSAMPLE_SEED).choice(
-                    len(preds), _OOF_KS_MAX_ROWS, replace=False
+                    len(preds), OOF_KS_MAX_ROWS, replace=False
                 )
             )
             preds = preds.iloc[keep]
@@ -294,17 +294,17 @@ def _calibration_penalty(
         # evals per call (~187 s/trial on a ZI SN pool); ~20 coarse evals order the
         # trials identically.
         def ks_at(c, s):
-            return _served_sn_pit_ks(mean, sn_scale, skew, y_pool, c, s, gate)
+            return served_sn_pit_ks(mean, sn_scale, skew, y_pool, c, s, gate)
 
         c = minimize_scalar(
             lambda c: ks_at(c, 0.0),
-            bounds=_DISPERSION_C_BOUNDS,
+            bounds=DISPERSION_C_BOUNDS,
             method="bounded",
             options={"xatol": _TRIAL_XATOL},
         ).x
         s = minimize_scalar(
             lambda s: ks_at(c, s),
-            bounds=_DISPERSION_SKEW_BOUNDS,
+            bounds=DISPERSION_SKEW_BOUNDS,
             method="bounded",
             options={"xatol": _TRIAL_XATOL},
         ).x
@@ -344,9 +344,9 @@ def _calibration_penalty(
             mean_anchor=None,
         )
         shape_ceiling = dist_info["shape_ceiling"]
-        c_floor, c_cap = _DISPERSION_C_BOUNDS
+        c_floor, c_cap = DISPERSION_C_BOUNDS
         if dist == "DPO":
-            upper = min(c_cap, _DP_PHI_CEILING / float(np.max(decoded.phi)))
+            upper = min(c_cap, DP_PHI_CEILING / float(np.max(decoded.phi)))
         else:
             mean_shape = np.mean(decoded.r if dist in ("NegBin", "ZINB") else decoded.alpha)
             if mean_shape > 0 and shape_ceiling is not None and not np.isnan(shape_ceiling):
@@ -354,7 +354,7 @@ def _calibration_penalty(
             else:
                 upper = c_cap
         c_opt = minimize_scalar(
-            lambda c: _dispersion_pit_ks_loss(
+            lambda c: dispersion_pit_ks_loss(
                 c,
                 dist=dist,
                 y_val_arr=y_pool,
@@ -371,7 +371,7 @@ def _calibration_penalty(
             # constraint ranking never uses. The production serve fit stays full precision.
             options={"xatol": _TRIAL_XATOL},
         ).x
-        frame = _count_pit_frame(
+        frame = count_pit_frame(
             dist, c_opt, decoded.ev, decoded.gate, decoded.r, decoded.alpha, decoded.phi
         )
         return randomized_pit_ks(frame, dist, y_pool, strategy=TARGET_NORM_NONE)

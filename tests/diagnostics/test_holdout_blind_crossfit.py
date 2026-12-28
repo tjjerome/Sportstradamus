@@ -7,10 +7,10 @@ import pandas as pd
 import pytest
 
 from sportstradamus.training import calibration_chain, crossfit
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_shared import (
     STRUCTURAL_ROW_FIELDS,
 )
-from sportstradamus.training.splits import _step_build_splits
+from sportstradamus.training.splits import step_build_splits
 from sportstradamus.training.structural_strategies import AFFINE_STRATEGY, TWO_PART_STRATEGY
 
 
@@ -38,8 +38,8 @@ def _matrix(rows: int) -> pd.DataFrame:
 
 def test_holdout_blind_evaluates_the_validation_half_and_drops_the_holdout():
     matrix = _matrix(400)
-    production = _step_build_splits(matrix, _StatData(), "receiving yards")
-    blind = _step_build_splits(matrix, _StatData(), "receiving yards", holdout_blind=True)
+    production = step_build_splits(matrix, _StatData(), "receiving yards")
+    blind = step_build_splits(matrix, _StatData(), "receiving yards", holdout_blind=True)
 
     # The search frame IS the validation frame ...
     assert list(blind["X_test"].index) == list(blind["X_validation"].index)
@@ -54,7 +54,7 @@ def test_holdout_blind_evaluates_the_validation_half_and_drops_the_holdout():
 
 
 def test_calibration_folds_are_player_disjoint_and_deterministic():
-    splits = _step_build_splits(_matrix(400), _StatData(), "receiving yards", holdout_blind=True)
+    splits = step_build_splits(_matrix(400), _StatData(), "receiving yards", holdout_blind=True)
     folds = crossfit._calibration_folds(splits)
 
     assert list(folds.index) == list(splits["X_validation"].index)
@@ -69,7 +69,7 @@ def test_calibration_folds_are_player_disjoint_and_deterministic():
 
 
 def test_fold_view_rotates_validation_frames_and_leaves_training_alone():
-    splits = _step_build_splits(_matrix(400), _StatData(), "receiving yards", holdout_blind=True)
+    splits = step_build_splits(_matrix(400), _StatData(), "receiving yards", holdout_blind=True)
     folds = crossfit._calibration_folds(splits)
     apply_index = folds.index[folds.eq(folds.iloc[0])]
     fit_index = folds.index[folds.ne(folds.iloc[0])]
@@ -206,10 +206,10 @@ def test_crossfit_structural_rows_restore_row_order_and_fail_on_a_half_fitted_fi
 
 
 def test_calibration_fit_partitions_are_the_whole_frame_then_each_folds_complement():
-    splits = _step_build_splits(_matrix(400), _StatData(), "receiving yards", holdout_blind=True)
+    splits = step_build_splits(_matrix(400), _StatData(), "receiving yards", holdout_blind=True)
     folds = crossfit._calibration_folds(splits)
 
-    partitions = crossfit._calibration_fit_partitions(splits)
+    partitions = crossfit.calibration_fit_partitions(splits)
 
     assert len(partitions) == 1 + len(folds.unique())
     assert list(partitions[0]) == list(folds.index)

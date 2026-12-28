@@ -21,7 +21,7 @@ there, and reads the ship holdout once, for the top-ranked nominee's canonical r
 below their board scores, the board sorts on ``discounted_slack`` — raw slack re-priced under the
 nominee ledger's measured blind-minus-board shifts at a conservative quantile — while the milder
 median pricing lands in ``veto_slack``, the admissibility bar confirm's nomination veto reads
-(:func:`sweep_ledger._ledger_gate_discounts`).
+(:func:`sweep_ledger.ledger_gate_discounts`).
 
 A cell with priced validation rows searches and nominates on priced error instead (rule PR-1,
 :mod:`sportstradamus.training.model_strategy.priced_select`): each corner's ``priced_*`` columns
@@ -57,24 +57,24 @@ from sportstradamus.training.model_strategy.progress import (
     wrapped,
 )
 from sportstradamus.training.model_strategy.sweep_board import (
-    _BOARD_COLUMNS,
+    BOARD_COLUMNS,
     STRATEGY_RESEARCH_BOARD,
-    _cached_corners,
-    _cell_mean_seconds,
-    _upsert_cell,
+    cached_corners,
+    cell_mean_seconds,
+    upsert_cell,
 )
 from sportstradamus.training.model_strategy.sweep_cells import (
-    _DIST_CLASS_ALL,
-    _DIST_CLASSES,
-    _cell_context,
-    _cell_families,
-    _cell_trial_count,
-    _select_board_cells,
+    DIST_CLASS_ALL,
+    DIST_CLASSES,
+    cell_context,
+    cell_families,
+    cell_trial_count,
+    select_board_cells,
 )
 from sportstradamus.training.model_strategy.sweep_report import (
-    _print_board_rollup,
-    _print_cell_summary,
-    _warn_unsweepable,
+    print_board_rollup,
+    print_cell_summary,
+    warn_unsweepable,
 )
 from sportstradamus.training.model_strategy.sweep_search import search_cell
 from sportstradamus.training.model_strategy.tpe_search import MAX_TRIALS_PER_CELL
@@ -106,7 +106,7 @@ def run_board(
     estimate sharpens as the board proceeds rather than staying pinned to the previous run's numbers.
 
     ``jobs`` cells run at once. A ``--deterministic`` corner is a single-threaded subprocess that
-    never opens the archive, and cells share nothing but the board CSV — which :func:`_upsert_cell`
+    never opens the archive, and cells share nothing but the board CSV — which :func:`upsert_cell`
     serializes — so the pool is bounded by cores, not by any lock of ours. Threads rather than
     processes because the training already happens in a child process: the GIL is released for the
     whole of it, and staying in one process is what lets the board write take an ordinary lock and
@@ -129,8 +129,8 @@ def run_board(
         # Deferred to here: cells finishing at unpredictable times would interleave their tables into
         # the bar block. Board order, not completion order, so the tail of the run reads as a report.
         for cell_board in swept:
-            _print_cell_summary(cell_board, verbosity=verbosity)
-    return pd.concat(swept, ignore_index=True) if swept else pd.DataFrame(columns=_BOARD_COLUMNS)
+            print_cell_summary(cell_board, verbosity=verbosity)
+    return pd.concat(swept, ignore_index=True) if swept else pd.DataFrame(columns=BOARD_COLUMNS)
 
 
 def _sweep_cells(
@@ -150,9 +150,9 @@ def _sweep_cells(
     ran. Each finished cell folds its own measured mean into ``means`` before the next countdown line
     reads it, so the remaining-work estimate sharpens as the board proceeds.
     """
-    means, fallback = _cell_mean_seconds(out)
+    means, fallback = cell_mean_seconds(out)
     budgets = {
-        cell: _cell_trial_count(*cell, families_by_cell.get(cell, ()), max_trials)
+        cell: cell_trial_count(*cell, families_by_cell.get(cell, ()), max_trials)
         for cell in cells
         if families_by_cell
     }
@@ -169,7 +169,7 @@ def _sweep_cells(
                 max_trials=max_trials,
                 families=families_by_cell.get((league, market)),
                 cached=(
-                    _cached_corners(out, league, market, _cell_context(league, market))
+                    cached_corners(out, league, market, cell_context(league, market))
                     if resume
                     else None
                 ),
@@ -180,9 +180,9 @@ def _sweep_cells(
             )
             boards[index] = cell_board
             if out is not None:
-                _upsert_cell(cell_board, out)
+                upsert_cell(cell_board, out)
             if jobs < 2:
-                _print_cell_summary(cell_board, verbosity=verbosity)
+                print_cell_summary(cell_board, verbosity=verbosity)
             timed = pd.to_numeric(cell_board["elapsed_s"], errors="coerce").dropna()
             if not timed.empty:
                 means[(league, market)] = float(timed.mean())
@@ -204,7 +204,7 @@ def _sweep_cells(
 def _drain(futures: list[Future]) -> None:
     """Wait out every cell, surfacing a crashed one instead of losing the rest of the board.
 
-    A cell can die outside :func:`_run_and_score`'s per-corner catch — a scoring bug, an Optuna
+    A cell can die outside :func:`run_and_score_corner`'s per-corner catch — a scoring bug, an Optuna
     internal — and before the pool that was one exception ending the whole run. Ctrl-C is the
     exception to the exception: it re-raises, because the operator asked for the run to stop.
     """
@@ -298,18 +298,16 @@ def _run_board_mode(
     what ``--resume`` would reuse — then returns without training a single corner. ``jobs`` cells
     are swept at once.
     """
-    families_by_cell, missing, no_families = _select_board_cells(
-        league, include_shipped, dist_class
-    )
-    skipped = _warn_unsweepable(missing, no_families, dist_class)
+    families_by_cell, missing, no_families = select_board_cells(league, include_shipped, dist_class)
+    skipped = warn_unsweepable(missing, no_families, dist_class)
     if not families_by_cell:
         raise click.UsageError(
             f"no trainable cells with cached data to sweep{f' in {league}' if league else ''}."
         )
     cells = list(families_by_cell)
-    budgets = {cell: _cell_trial_count(*cell, families_by_cell[cell], max_trials) for cell in cells}
+    budgets = {cell: cell_trial_count(*cell, families_by_cell[cell], max_trials) for cell in cells}
     trials = sum(budgets.values())
-    means, fallback = _cell_mean_seconds(out)
+    means, fallback = cell_mean_seconds(out)
     scope = f" ({league})" if league else ""
     note = f" · {skipped} skipped" if skipped else ""
     jobs = min(jobs, len(cells))
@@ -324,7 +322,7 @@ def _run_board_mode(
         _print_dry_run_scope(
             cells, families_by_cell, budgets, means, fallback, out, resume, confirm
         )
-        return pd.DataFrame(columns=_BOARD_COLUMNS)
+        return pd.DataFrame(columns=BOARD_COLUMNS)
     board = run_board(
         cells,
         out=out,
@@ -334,7 +332,7 @@ def _run_board_mode(
         verbosity=verbosity,
         jobs=jobs,
     )
-    _print_board_rollup(board)
+    print_board_rollup(board)
     return board
 
 
@@ -356,7 +354,7 @@ def _print_dry_run_scope(
             f" · <={budgets[cell]} trainings"
         )
         if resume:
-            reusable = len(_cached_corners(out, *cell, _cell_context(*cell)))
+            reusable = len(cached_corners(out, *cell, cell_context(*cell)))
             line += f" · {reusable} prior rows reusable"
         seconds = means.get(cell, fallback)
         if seconds:
@@ -381,13 +379,13 @@ def _run_single_cell(
 ) -> pd.DataFrame:
     """Sweep one named cell, upsert it, print its summary; an empty board under ``dry_run``."""
     _note_board_only_flags(league, market, include_shipped, jobs)
-    families = _cell_families(league, market, dist_class)
+    families = cell_families(league, market, dist_class)
     if not families:
         raise click.UsageError(
             f"{league} {market}: no applicable family under --dist-class {dist_class}"
         )
-    means, fallback = _cell_mean_seconds(out)
-    budgets = {(league, market): _cell_trial_count(league, market, families, max_trials)}
+    means, fallback = cell_mean_seconds(out)
+    budgets = {(league, market): cell_trial_count(league, market, families, max_trials)}
     if dry_run:
         click.secho(f"[dry-run] {league} {market}: no corners trained", fg="cyan")
         _print_dry_run_scope(
@@ -400,21 +398,21 @@ def _run_single_cell(
             resume,
             confirm,
         )
-        return pd.DataFrame(columns=_BOARD_COLUMNS)
+        return pd.DataFrame(columns=BOARD_COLUMNS)
     cell_board = search_cell(
         league,
         market,
         max_trials=max_trials,
         families=families,
         cached=(
-            _cached_corners(out, league, market, _cell_context(league, market)) if resume else None
+            cached_corners(out, league, market, cell_context(league, market)) if resume else None
         ),
         out=out,
         verbosity=verbosity,
         seed_seconds=means.get((league, market), fallback),
     )
-    _upsert_cell(cell_board, out)
-    _print_cell_summary(cell_board, verbosity=verbosity)
+    upsert_cell(cell_board, out)
+    print_cell_summary(cell_board, verbosity=verbosity)
     return cell_board
 
 
@@ -512,8 +510,8 @@ def _note_board_only_flags(
 )
 @click.option(
     "--dist-class",
-    type=click.Choice([*_DIST_CLASSES, _DIST_CLASS_ALL]),
-    default=_DIST_CLASS_ALL,
+    type=click.Choice([*DIST_CLASSES, DIST_CLASS_ALL]),
+    default=DIST_CLASS_ALL,
     show_default=True,
     help="Narrow each cell's family pool to one distribution class — 'count' searches only "
     "ZINB/NegBin/DPO, 'continuous' only SkewNormal/Mixture. Filters families, not cells.",

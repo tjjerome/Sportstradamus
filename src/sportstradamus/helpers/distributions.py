@@ -73,8 +73,8 @@ REFERENCE_ANCHOR_CLIP = 0.01
 _DP_KMAX_MIN = 30
 _DP_GRID_SIGMAS = 12.0
 _DP_KMAX_CAP = 1024
-_DP_PHI_FLOOR = 0.02
-_DP_PHI_CEILING = 25.0
+DP_PHI_FLOOR = 0.02
+DP_PHI_CEILING = 25.0
 # Newton (multiplicative fixed-point) inversion of the exact DP mean back to the
 # mu parameter: relative tolerance and iteration cap before the brentq fallback. The
 # absolute tolerance stands in where a mean near zero makes the relative one unreachable.
@@ -332,7 +332,7 @@ def negbin_crps(y, r, p, gate=None) -> np.ndarray:
     return np.sum((cdf - indicator) ** 2, axis=0)
 
 
-def _dp_log_pmf_grid(mu, phi):
+def dp_log_pmf_grid(mu, phi):
     """Normalized DP log-pmf over the support grid; returns ``(grid, log_pmf)``.
 
     Efron's (1986) double Poisson kernel, exactly normalized by logsumexp over
@@ -342,7 +342,7 @@ def _dp_log_pmf_grid(mu, phi):
     common ``(n,)``; output is ``grid (K,)``, ``log_pmf (K, n)``.
     """
     mu = np.clip(np.atleast_1d(np.asarray(mu, dtype=float)), 1e-6, None)
-    phi = np.clip(np.atleast_1d(np.asarray(phi, dtype=float)), _DP_PHI_FLOOR, _DP_PHI_CEILING)
+    phi = np.clip(np.atleast_1d(np.asarray(phi, dtype=float)), DP_PHI_FLOOR, DP_PHI_CEILING)
     mu, phi = np.broadcast_arrays(mu, phi)
     # An empty batch is legal (a slate with no player in a volume model's
     # positions); ``initial`` keeps the reduction defined and never beats a
@@ -367,11 +367,11 @@ def _dp_mean(mu, phi):
 
     Returns shape ``(n,)`` for any scalar/1-D input combination.
     """
-    grid, log_pmf = _dp_log_pmf_grid(mu, phi)
+    grid, log_pmf = dp_log_pmf_grid(mu, phi)
     return np.sum(grid[:, None] * np.exp(log_pmf), axis=0)
 
 
-def _dp_mu_from_mean(mean, phi):
+def dp_mu_from_mean(mean, phi):
     """Invert the exact DP mean back to the ``mu`` parameter; returns ``(n,)``.
 
     Multiplicative fixed-point (Newton on the log scale — d mean/d log mu ≈
@@ -408,14 +408,14 @@ def _dp_mu_from_mean(mean, phi):
     return mu
 
 
-def _dp_cdf_pmf(x, mu, phi):
+def dp_cdf_pmf(x, mu, phi):
     """Row-aligned DP ``(CDF(x), PMF(x))`` from one shared grid evaluation.
 
     ``x`` is a scalar or an array broadcastable to the ``(n,)`` parameter
     shape. CDF sums the normalized pmf up to ``floor(x)``; PMF is the point
     mass at ``x`` (zero off the integer lattice or below zero).
     """
-    grid, log_pmf = _dp_log_pmf_grid(mu, phi)
+    grid, log_pmf = dp_log_pmf_grid(mu, phi)
     pmf_grid = np.exp(log_pmf)
     cdf_grid = np.clip(np.cumsum(pmf_grid, axis=0), 0.0, 1.0)
     n = pmf_grid.shape[1]
@@ -432,9 +432,9 @@ def _dp_cdf_pmf(x, mu, phi):
     return cdf, pmf
 
 
-def _dp_ppf(q, mu, phi):
+def dp_ppf(q, mu, phi):
     """Row-aligned DP quantile: smallest k with ``CDF(k) >= q``."""
-    grid, log_pmf = _dp_log_pmf_grid(mu, phi)
+    grid, log_pmf = dp_log_pmf_grid(mu, phi)
     cdf_grid = np.clip(np.cumsum(np.exp(log_pmf), axis=0), 0.0, 1.0)
     q_arr = np.broadcast_to(np.asarray(q, dtype=float), (cdf_grid.shape[1],))
     hit = cdf_grid >= q_arr[None, :]
@@ -449,7 +449,7 @@ def dp_crps(y, mu, phi) -> np.ndarray:
     the raw LightGBMLSS param frame the dispersion calibration re-scores.
     """
     y = np.asarray(y, dtype=float)
-    grid, log_pmf = _dp_log_pmf_grid(mu, phi)
+    grid, log_pmf = dp_log_pmf_grid(mu, phi)
     cdf_grid = np.clip(np.cumsum(np.exp(log_pmf), axis=0), 0.0, 1.0)
     mean = np.sum(grid[:, None] * np.exp(log_pmf), axis=0)
     k_max = int(max(y.max() * 2, np.mean(mean) * 4, _NEGBIN_CRPS_K_FLOOR))
@@ -612,8 +612,8 @@ def _dp_odds(line, ev, cv, phi):
     """
     ev_arr = np.atleast_1d(np.asarray(ev, dtype=float))
     phi_arr = 1.0 / (1.0 + cv * ev_arr) if phi is None else np.asarray(phi, dtype=float)
-    mu = _dp_mu_from_mean(ev_arr, phi_arr)
-    cdf, pmf = _dp_cdf_pmf(line, mu, phi_arr)
+    mu = dp_mu_from_mean(ev_arr, phi_arr)
+    cdf, pmf = dp_cdf_pmf(line, mu, phi_arr)
     out = cdf - pmf / 2
     return float(out[0]) if np.ndim(ev) == 0 else out
 
@@ -646,15 +646,15 @@ def _gamma_odds(high, low, ev, cv, alpha, gate, dist):
     return cdf_high - push / 2
 
 
-def _mixnorm_cdf(y, w1, loc1, scale1, loc2, scale2):
+def mixnorm_cdf(y, w1, loc1, scale1, loc2, scale2):
     cdf1 = norm.cdf(y, loc=loc1, scale=scale1)
     cdf2 = norm.cdf(y, loc=loc2, scale=scale2)
     return w1 * cdf1 + (1 - w1) * cdf2
 
 
 def _mixnorm_odds(high, low, w1, loc1, scale1, loc2, scale2):
-    cdf_high = _mixnorm_cdf(high, w1, loc1, scale1, loc2, scale2)
-    cdf_low = _mixnorm_cdf(low, w1, loc1, scale1, loc2, scale2)
+    cdf_high = mixnorm_cdf(high, w1, loc1, scale1, loc2, scale2)
+    cdf_low = mixnorm_cdf(low, w1, loc1, scale1, loc2, scale2)
     push = cdf_high - cdf_low
     return cdf_high - push / 2
 
@@ -771,9 +771,9 @@ def predictive_cdf(
         base = nbinom.cdf(x, r, r / (r + mean))
     elif dist == "DPO":
         phi = 1.0 / (1.0 + cv * mean) if pd.isna(param) else param
-        mu = _dp_mu_from_mean(mean, phi)[0]
+        mu = dp_mu_from_mean(mean, phi)[0]
         flat = x.ravel()
-        cdf, _ = _dp_cdf_pmf(flat, np.full(flat.size, mu), np.full(flat.size, phi))
+        cdf, _ = dp_cdf_pmf(flat, np.full(flat.size, mu), np.full(flat.size, phi))
         base = cdf.reshape(x.shape)
     elif dist == "SkewNormal":
         sigma = mean * cv if pd.isna(param) else param
@@ -796,7 +796,7 @@ def _dp_push_pmf(line_arr, ev_arr, cv, phi):
     """Row-aligned Double Poisson point mass at the line, for ``get_push_prob``."""
     line_1d, ev_1d = (np.atleast_1d(a) for a in np.broadcast_arrays(line_arr, ev_arr))
     phi_1d = 1.0 / (1.0 + cv * ev_1d) if phi is None else np.asarray(phi, dtype=float)
-    _, pmf = _dp_cdf_pmf(line_1d, _dp_mu_from_mean(ev_1d, phi_1d), phi_1d)
+    _, pmf = dp_cdf_pmf(line_1d, dp_mu_from_mean(ev_1d, phi_1d), phi_1d)
     return pmf if np.ndim(line_arr) or np.ndim(ev_arr) else float(pmf[0])
 
 
@@ -1131,7 +1131,7 @@ def fused_loc(
         mean_blend = np.exp(w * np.log(ev_a) + (1 - w) * np.log(ev_b))
         phi_book = 1.0 / (1.0 + cv * ev_b)
         # No model phi (volume-stats decode) — no model precision to pool.
-        phi_model = phi_book if phi is None else np.clip(phi, _DP_PHI_FLOOR, _DP_PHI_CEILING)
+        phi_model = phi_book if phi is None else np.clip(phi, DP_PHI_FLOOR, DP_PHI_CEILING)
         phi_blend = np.exp(w * np.log(phi_model) + (1 - w) * np.log(phi_book))
         return mean_blend, phi_blend, gate_blend
 
@@ -1319,7 +1319,7 @@ def shape_from_moments(
     if dist in ("NegBin", "ZINB"):
         return "Model R", mean**2 / np.clip(var - mean, _SHAPE_FLOOR, None)
     if dist == "DPO":
-        return "Model Phi", np.clip(mean / var, _DP_PHI_FLOOR, _DP_PHI_CEILING)
+        return "Model Phi", np.clip(mean / var, DP_PHI_FLOOR, DP_PHI_CEILING)
     if dist in ("Gamma", "ZAGamma"):
         return "Model Alpha", mean**2 / var
     if dist == "SkewNormal":

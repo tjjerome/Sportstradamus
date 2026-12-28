@@ -39,11 +39,11 @@ from sportstradamus.training.model_strategy import (
     strategy_controls,
 )
 from sportstradamus.training.predictive import (
-    _infer_dist_from_columns,
-    _iqr_pred_analytical,
-    _pred_cdf_pmf,
-    _pred_ppf,
     _zinb_ppf,
+    infer_dist_from_columns,
+    iqr_pred_analytical,
+    pred_cdf_pmf,
+    pred_ppf,
 )
 from sportstradamus.training.scorecard import main
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
@@ -126,7 +126,7 @@ def test_iqr_pred_analytical_negbin_matches_pooled_quantiles():
             "NB_P": np.full(n, 0.5),
         }
     )
-    iqr = _iqr_pred_analytical(df, "NegBin", strategy="ratio_meanyr")
+    iqr = iqr_pred_analytical(df, "NegBin", strategy="ratio_meanyr")
     # All rows identical → pooled IQR equals the per-row IQR.
     q25 = nbinom.ppf(0.25, 10.0, 0.5)
     q75 = nbinom.ppf(0.75, 10.0, 0.5)
@@ -151,7 +151,7 @@ def test_iqr_pred_analytical_zinb_brief_worked_example():
             "Gate": np.full(n, 0.3),
         }
     )
-    iqr = _iqr_pred_analytical(df, "ZINB", strategy="ratio_meanyr")
+    iqr = iqr_pred_analytical(df, "ZINB", strategy="ratio_meanyr")
     q25 = 0.0
     q75 = float(nbinom.ppf((0.75 - 0.3) / (1 - 0.3), 5.0, 1.0 - 0.4))
     assert iqr == pytest.approx(q75 - q25, abs=1e-9)
@@ -176,7 +176,7 @@ def test_iqr_pred_analytical_skewnormal_ratio_strategy():
             "EV": np.zeros(n),
         }
     )
-    iqr = _iqr_pred_analytical(df, "SkewNormal", strategy="ratio_meanyr")
+    iqr = iqr_pred_analytical(df, "SkewNormal", strategy="ratio_meanyr")
     decoded_loc = raw_loc * meanyr_value
     decoded_scale = raw_scale * meanyr_value
     q25 = float(skewnorm.ppf(0.25, alpha, loc=decoded_loc, scale=decoded_scale))
@@ -201,7 +201,7 @@ def test_iqr_pred_analytical_skewnormal_centered_strategy_passes_scale_through()
             "MeanYr": np.full(n, 4.0),  # would change result under ratio_meanyr
         }
     )
-    iqr = _iqr_pred_analytical(df, "SkewNormal", strategy="centered_additive_mean10")
+    iqr = iqr_pred_analytical(df, "SkewNormal", strategy="centered_additive_mean10")
     q25 = float(skewnorm.ppf(0.25, alpha, loc=raw_loc, scale=raw_scale))
     q75 = float(skewnorm.ppf(0.75, alpha, loc=raw_loc, scale=raw_scale))
     assert iqr == pytest.approx(q75 - q25, abs=1e-6)
@@ -221,7 +221,7 @@ def test_iqr_pred_analytical_gamma_recovers_rate_from_ev():
             "EV": np.full(n, ev),
         }
     )
-    iqr = _iqr_pred_analytical(df, "Gamma", strategy="ratio_meanyr")
+    iqr = iqr_pred_analytical(df, "Gamma", strategy="ratio_meanyr")
     q25 = float(scipy_gamma.ppf(0.25, a, scale=1.0 / rate))
     q75 = float(scipy_gamma.ppf(0.75, a, scale=1.0 / rate))
     assert iqr == pytest.approx(q75 - q25, abs=1e-6)
@@ -323,12 +323,12 @@ def test_infer_dist_from_columns_dispatches_by_param_columns():
     gamma = pd.DataFrame({"Alpha": [4.0], "EV": [2.0]})
     zagamma = pd.DataFrame({"Alpha": [4.0], "EV": [2.0], "Gate": [0.3]})
     bare = pd.DataFrame({"Result": [0.0], "EV": [1.0]})
-    assert _infer_dist_from_columns(sn) == "SkewNormal"
-    assert _infer_dist_from_columns(nb) == "NegBin"
-    assert _infer_dist_from_columns(zinb) == "ZINB"
-    assert _infer_dist_from_columns(gamma) == "Gamma"
-    assert _infer_dist_from_columns(zagamma) == "ZAGamma"
-    assert _infer_dist_from_columns(bare) is None
+    assert infer_dist_from_columns(sn) == "SkewNormal"
+    assert infer_dist_from_columns(nb) == "NegBin"
+    assert infer_dist_from_columns(zinb) == "ZINB"
+    assert infer_dist_from_columns(gamma) == "Gamma"
+    assert infer_dist_from_columns(zagamma) == "ZAGamma"
+    assert infer_dist_from_columns(bare) is None
 
 
 def test_gate_row_uses_analytical_g4_when_dist_columns_present():
@@ -966,9 +966,9 @@ def test_fit_skewnorm_dispersion_skew_recovers_underskew():
     c, s = fit_skewnorm_dispersion_skew(mean, sigma, skew0, y)
 
     assert s > 1.0
-    from sportstradamus.training.skewnorm_dispersion import _DISPERSION_SKEW_BOUNDS
+    from sportstradamus.training.skewnorm_dispersion import DISPERSION_SKEW_BOUNDS
 
-    assert _DISPERSION_SKEW_BOUNDS[0] <= s <= _DISPERSION_SKEW_BOUNDS[1]
+    assert DISPERSION_SKEW_BOUNDS[0] <= s <= DISPERSION_SKEW_BOUNDS[1]
     assert (
         _sn_pit_ks(mean, sigma, skew0, y, c, s)
         < _sn_pit_ks(mean, sigma, skew0, y, c_only, 0.0) - 0.02
@@ -1176,9 +1176,9 @@ def _mix_frame(n: int = 200, seed: int = 4) -> pd.DataFrame:
             "Date": _game_dates(n),
         }
     )
-    median = _pred_ppf(df, "Mixture", 0.5, strategy=_MIX_STRATEGY)
+    median = pred_ppf(df, "Mixture", 0.5, strategy=_MIX_STRATEGY)
     df["Line"] = np.round(median) + 0.5
-    cdf_at_line, _ = _pred_cdf_pmf(df, "Mixture", df["Line"].to_numpy(), strategy=_MIX_STRATEGY)
+    cdf_at_line, _ = pred_cdf_pmf(df, "Mixture", df["Line"].to_numpy(), strategy=_MIX_STRATEGY)
     df["P"] = 1.0 - cdf_at_line
     df["Odds"] = 0.5
     return df
@@ -1186,12 +1186,12 @@ def _mix_frame(n: int = 200, seed: int = 4) -> pd.DataFrame:
 
 def test_infer_dist_and_load_test_set_keep_mix_columns(tmp_path):
     df = _mix_frame(50)
-    assert _infer_dist_from_columns(df) == "Mixture"
+    assert infer_dist_from_columns(df) == "Mixture"
     csv = tmp_path / "NBA_PTS.csv"
     df.to_csv(csv, index=False)
     loaded = load_test_set(csv, "EV")
     assert set(loaded.columns) >= _MIX_COLS
-    assert _infer_dist_from_columns(loaded) == "Mixture"
+    assert infer_dist_from_columns(loaded) == "Mixture"
 
 
 def test_mixture_pit_uniform_pins_decode_and_cdf_composition():
@@ -1202,7 +1202,7 @@ def test_mixture_pit_uniform_pins_decode_and_cdf_composition():
     single-deterministic-draw (continuous) branch.
     """
     df = _mix_frame()
-    pit, pmf = _pred_cdf_pmf(df, "Mixture", df["Result"].to_numpy(), strategy=_MIX_STRATEGY)
+    pit, pmf = pred_cdf_pmf(df, "Mixture", df["Result"].to_numpy(), strategy=_MIX_STRATEGY)
     np.testing.assert_array_equal(pmf, np.zeros(len(df)))
     assert _ks_uniform(pit) < 0.08
 
@@ -1226,7 +1226,7 @@ def test_mixture_degenerate_w1_reproduces_plain_normal_cdf():
         }
     )
     y = 1.1 * meanyr + np.linspace(-1.0, 1.0, n)
-    cdf, _ = _pred_cdf_pmf(df, "Mixture", y, strategy=_MIX_STRATEGY)
+    cdf, _ = pred_cdf_pmf(df, "Mixture", y, strategy=_MIX_STRATEGY)
     np.testing.assert_allclose(cdf, norm.cdf(y, loc=1.1 * meanyr, scale=0.2 * meanyr), atol=1e-12)
 
 
@@ -1352,7 +1352,7 @@ def _candidate_frame() -> pd.DataFrame:
 def test_receiving_v3_gate4_transforms_outcome_endpoints_before_randomization():
     frame = _candidate_frame()
     actual = frame["Result"].to_numpy(dtype=float)
-    raw_upper, raw_mass = _pred_cdf_pmf(frame, "SkewNormal", actual, strategy="none")
+    raw_upper, raw_mass = pred_cdf_pmf(frame, "SkewNormal", actual, strategy="none")
     expected = receiving.two_part_randomized_pit(
         _calibration_blob(),
         raw_upper - raw_mass,

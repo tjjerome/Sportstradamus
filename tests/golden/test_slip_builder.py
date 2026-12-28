@@ -32,7 +32,7 @@ from sportstradamus.dashboard.components.slip_builder import (
     slip_shrinkage,
 )
 from sportstradamus.dashboard.components.slip_readout import rail_lines
-from sportstradamus.dashboard.components.slip_state import _LEGS, _legs_from_records, load_slip
+from sportstradamus.dashboard.components.slip_state import LEGS, _legs_from_records, load_slip
 from sportstradamus.dashboard.slip_engine import SlipScore, modifier_map, slip_headline
 from sportstradamus.helpers.io import PAIR_MODIFIER_COLS
 from sportstradamus.leg_schema import build_leg
@@ -70,7 +70,7 @@ def setup_function() -> None:
     # xdist reuses one worker process across several tests in this file, so every key
     # a test can write (the slip, the map's value and applied seq, the detail stack) must
     # be reset here or a later test inherits it.
-    st.session_state[_LEGS] = []
+    st.session_state[LEGS] = []
     st.session_state.pop("cb_constellation", None)
     st.session_state.pop("cb_constellation_seq", None)
     st.session_state.pop("detail_stack", None)
@@ -117,7 +117,7 @@ def test_apply_ignores_a_value_at_or_below_the_applied_seq():
     assert _apply_constellation_action("cb_constellation", pd.DataFrame(), pool, None) is False
     stale = _emit(4, {"A|PTS|Over": False})
     assert _apply_constellation_action(stale, pd.DataFrame(), pool, None) is False
-    assert [leg["player"] for leg in st.session_state[_LEGS]] == ["A"]
+    assert [leg["player"] for leg in st.session_state[LEGS]] == ["A"]
 
 
 def test_apply_lands_every_intent_one_value_carries():
@@ -130,7 +130,7 @@ def test_apply_lands_every_intent_one_value_carries():
     _apply_constellation_action(_emit(1, {"A|PTS|Over": True}), pd.DataFrame(), pool, None)
     value = _emit(2, {"A|PTS|Over": False, "C|REB|Over": True})
     _apply_constellation_action(value, pd.DataFrame(), pool, None)
-    assert [leg["player"] for leg in st.session_state[_LEGS]] == ["C"]
+    assert [leg["player"] for leg in st.session_state[LEGS]] == ["C"]
 
 
 def test_apply_lands_intents_and_opens_detail_from_one_value():
@@ -140,7 +140,7 @@ def test_apply_lands_intents_and_opens_detail_from_one_value():
     )
     value = _emit(1, {"A|PTS|Over": True}, detail="C|REB|Over")
     _apply_constellation_action(value, offers, offers, None)
-    assert [leg["player"] for leg in st.session_state[_LEGS]] == ["A"]
+    assert [leg["player"] for leg in st.session_state[LEGS]] == ["A"]
     assert offers.loc[st.session_state.detail_stack[-1], "Player"] == "C"
 
 
@@ -152,10 +152,10 @@ def test_a_click_on_an_alternate_star_adds_that_rung_and_one_on_the_main_adds_th
     }
     pool = _pool_df(alt, _offer("A", "PTS", "Over", 25.5, "NYK/SAS", "NYK", "Underdog", 0.3))
     _apply_constellation_action(_emit(1, {"A|PTS|Over|23.5": True}), pd.DataFrame(), pool, None)
-    assert [leg["line"] for leg in st.session_state[_LEGS]] == [23.5]
+    assert [leg["line"] for leg in st.session_state[LEGS]] == [23.5]
     value = _emit(2, {"A|PTS|Over|23.5": False, "A|PTS|Over": True})
     _apply_constellation_action(value, pd.DataFrame(), pool, None)
-    assert [leg["line"] for leg in st.session_state[_LEGS]] == [25.5]
+    assert [leg["line"] for leg in st.session_state[LEGS]] == [25.5]
 
 
 def test_open_offer_detail_resolves_a_wider_dot_against_the_full_offers_frame():
@@ -240,7 +240,7 @@ def test_a_reopened_slip_reads_the_fit_off_the_board():
     ]
     slip = {"platform": "Underdog", "legs": stored, "builder_type": "constellation"}
     load_slip(slip | {"slip_id": "s1"}, board)
-    assert [(leg["fit_prob"], leg["ev"], leg["pick"]) for leg in st.session_state[_LEGS]] == [
+    assert [(leg["fit_prob"], leg["ev"], leg["pick"]) for leg in st.session_state[LEGS]] == [
         (0.48, 0.96, True),
         (0.45, 0.9, False),
     ]

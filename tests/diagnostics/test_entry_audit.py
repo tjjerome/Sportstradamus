@@ -8,7 +8,7 @@ from click.testing import CliRunner
 
 from sportstradamus.scripts.entry_audit import legacy_flex, main, user_days
 from sportstradamus.scripts.entry_ranking import captured_top_five, top_five
-from sportstradamus.strategies import _ledger_bankroll, entry_boards
+from sportstradamus.strategies import entry_boards, ledger_bankroll
 from tests.golden.test_ledger import DATE, _offer_row
 
 
@@ -149,7 +149,7 @@ def test_legacy_flex_requires_both_sides_before_commitment(tmp_path):
 
 def test_audit_reports_unevaluated_board_without_retained_rows(tmp_path, monkeypatch):
     monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path)
-    monkeypatch.setattr(_ledger_bankroll, "SETTLED_ENTRIES_PATH", tmp_path / "empty.parquet")
+    monkeypatch.setattr(ledger_bankroll, "SETTLED_ENTRIES_PATH", tmp_path / "empty.parquet")
     history = tmp_path / "history.parquet"
     frame = pd.DataFrame([_published_player("A", 0.5)])
     stamp = pd.Timestamp(DATE) + pd.Timedelta(hours=14)

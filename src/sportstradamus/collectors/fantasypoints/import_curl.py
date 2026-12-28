@@ -16,7 +16,7 @@ from urllib.parse import parse_qsl, urlsplit, urlunsplit
 import click
 
 from sportstradamus.collectors.auth import (
-    _STRIPPED_CURL_HEADERS,
+    STRIPPED_CURL_HEADERS,
     parse_curl_tokens,
     tokenize_curl,
 )
@@ -132,7 +132,7 @@ def parse_curl_to_spec(
     if parsed["url"] is None:
         raise ValueError("No URL found in curl command.")
     filtered_headers = {
-        k: v for k, v in parsed["headers"].items() if k.lower() not in _STRIPPED_CURL_HEADERS
+        k: v for k, v in parsed["headers"].items() if k.lower() not in STRIPPED_CURL_HEADERS
     }
     url_parts = urlsplit(parsed["url"])
     params = dict(parse_qsl(url_parts.query, keep_blank_values=True)) | _PERIOD_PARAM_TEMPLATES

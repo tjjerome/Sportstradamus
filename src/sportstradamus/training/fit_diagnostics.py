@@ -5,13 +5,13 @@ import pandas as pd
 from sklearn.metrics import accuracy_score, log_loss, precision_score, roc_auc_score
 
 from sportstradamus.helpers import get_logger, get_odds
-from sportstradamus.helpers.distributions import _DP_PHI_CEILING, _DP_PHI_FLOOR
+from sportstradamus.helpers.distributions import DP_PHI_CEILING, DP_PHI_FLOOR
 from sportstradamus.training.book_evidence import (
-    _blend_fit_cluster_count,
-    _split_quote_authenticity_mask,
+    blend_fit_cluster_count,
+    split_quote_authenticity_mask,
 )
-from sportstradamus.training.decode import _mixture_moments
-from sportstradamus.training.distribution_selection import _COUNT_BRANCH_R_CAP
+from sportstradamus.training.decode import mixture_moments
+from sportstradamus.training.distribution_selection import COUNT_BRANCH_R_CAP
 from sportstradamus.training.gate_probability import PROBA_CLIP
 from sportstradamus.training.labels import PUSH, over_label
 
@@ -188,7 +188,7 @@ def _step_compute_mode_stats(
     }
 
 
-def _zero_inflated_outcome_mean(
+def zero_inflated_outcome_mean(
     base_mean: np.ndarray, dist: str, gate: np.ndarray | None
 ) -> np.ndarray:
     """E[Y] = (1-π)·μ for zero-adjusted cells; the base mean otherwise.
@@ -230,7 +230,7 @@ def _diag_shape(
         if dist == "SkewNormal":
             sigma_norm = prob_params["scale"].to_numpy(dtype=float)
         else:
-            _, sigma_norm = _mixture_moments(
+            _, sigma_norm = mixture_moments(
                 prob_params["mix_prob_1"].to_numpy(dtype=float),
                 prob_params["loc_1"].to_numpy(dtype=float),
                 prob_params["scale_1"].to_numpy(dtype=float),
@@ -251,24 +251,24 @@ def _diag_shape(
             np.clip(
                 test_mean_yr**2 / max(test_std_yr**2 - test_mean_yr, 1e-6),
                 1,
-                _COUNT_BRANCH_R_CAP,
+                COUNT_BRANCH_R_CAP,
             )
         )
         diag_model_shape = float(prob_params["total_count"].mean())
         per_player_emp_r = player_stats.mean() ** 2 / np.maximum(
             player_stats.var() - player_stats.mean(), 0.01
         )
-        per_player_emp_r = np.minimum(per_player_emp_r, _COUNT_BRANCH_R_CAP)
+        per_player_emp_r = np.minimum(per_player_emp_r, COUNT_BRANCH_R_CAP)
         diag_empirical_shape = float(np.median(per_player_emp_r))
         diag_shape_label = "r"
     elif dist == "DPO":
         # Moment estimator: var = mu/phi ⇒ phi = mu/var, clipped to the family's hard bounds.
         diag_start_shape = float(
-            np.clip(test_mean_yr / max(test_std_yr**2, 1e-6), _DP_PHI_FLOOR, _DP_PHI_CEILING)
+            np.clip(test_mean_yr / max(test_std_yr**2, 1e-6), DP_PHI_FLOOR, DP_PHI_CEILING)
         )
         diag_model_shape = float(prob_params["phi"].mean())
         per_player_emp_phi = player_stats.mean() / np.maximum(player_stats.var(), 0.01)
-        per_player_emp_phi = np.minimum(per_player_emp_phi, _DP_PHI_CEILING)
+        per_player_emp_phi = np.minimum(per_player_emp_phi, DP_PHI_CEILING)
         diag_empirical_shape = float(np.median(per_player_emp_phi))
         diag_shape_label = "phi"
     return diag_shape_label, diag_start_shape, diag_model_shape, diag_empirical_shape
@@ -359,7 +359,7 @@ def _step_compute_diagnostics(
     X_test = splits["X_test"]
     y_test = splits["y_test"]
     B_test = splits["B_test"]
-    authentic_val = _split_quote_authenticity_mask(splits, "validation")
+    authentic_val = split_quote_authenticity_mask(splits, "validation")
 
     test_mean_yr = X_test["MeanYr"].mean()
     test_std_yr = X_test["STDYr"].mean()
@@ -382,7 +382,7 @@ def _step_compute_diagnostics(
     # outcomes (Result, Line), so zero-inflated count cells reapply the gate that
     # weighted_mean (base-μ betting convention) factors out. The get_odds/cf path
     # further down keeps using weighted_mean and reapplies the gate itself.
-    ev_full = _zero_inflated_outcome_mean(weighted_mean, dist, gate_blend_test)
+    ev_full = zero_inflated_outcome_mean(weighted_mean, dist, gate_blend_test)
     diag_model_ev = float(ev_full.mean())
     diag_mean_line = float(B_test["Line"].mean())
     diag_ev_minus_line = float((ev_full - B_test["Line"].to_numpy()).mean())
@@ -422,11 +422,11 @@ def _step_compute_diagnostics(
         "ev_meanyr_corr": diag_ev_meanyr_corr,
         "result_meanyr_corr": diag_result_meanyr_corr,
         "n_authentic_validation": int(authentic_val.sum()),
-        "n_blend_fit_clusters": _blend_fit_cluster_count(splits, authentic_val),
+        "n_blend_fit_clusters": blend_fit_cluster_count(splits, authentic_val),
     }
 
 
-def _step_evaluate_served(
+def step_evaluate_served(
     splits: dict,
     served: dict,
     dist_info: dict,
@@ -447,7 +447,7 @@ def _step_evaluate_served(
     y_proba_raw = served["y_proba_raw"]
 
     val_book_proba = splits["B_validation"]["Odds"].to_numpy(dtype=float)
-    authentic_val = _split_quote_authenticity_mask(splits, "validation")
+    authentic_val = split_quote_authenticity_mask(splits, "validation")
     if fused["model_weight"] == 1.0:
         # The evidence floor refused the blend fit (a fit never returns 1.0; the cap is
         # calibration._MODEL_WEIGHT_MAX), so the same rows have no book evidence to score

@@ -43,7 +43,7 @@ import pandas as pd
 
 from sportstradamus.helpers.io import (
     FEATURE_LOG_DIR,
-    _atomic_write_parquet,
+    atomic_write_parquet,
     market_file_slug,
     read_parquet_safe,
 )
@@ -131,7 +131,7 @@ def upsert_feature_log(
         path = Path(str(FEATURE_LOG_DIR)) / f"date={game_date}" / f"{slug}.parquet"
         logged = read_parquet_safe(path)
         merged = day if logged.empty else pd.concat([logged, day], ignore_index=True)
-        _atomic_write_parquet(
+        atomic_write_parquet(
             merged.drop_duplicates(FEATURE_LOG_KEY, keep="last"), path, compression="zstd"
         )
 

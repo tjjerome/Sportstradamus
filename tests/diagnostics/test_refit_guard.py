@@ -262,7 +262,7 @@ def logged(tmp_path, monkeypatch) -> pd.DataFrame:
     monkeypatch.setattr(feature_log, "FEATURE_LOG_DIR", tmp_path / "feature_log")
     monkeypatch.setattr(feature_parity, "MODELS_DIR", tmp_path / "models")
     monkeypatch.setattr(feature_parity, "TRAINING_DATA_DIR", tmp_path / "training_data")
-    monkeypatch.setattr(feature_parity, "_build_prob_params", _booster)
+    monkeypatch.setattr(feature_parity, "build_prob_params", _booster)
     old = _filedict(1.0, _OLD)
     _save(tmp_path / "models" / "prior" / f"{_CELL}__{_OLD}.mdl", old)
     matrix = []
@@ -270,7 +270,7 @@ def logged(tmp_path, monkeypatch) -> pd.DataFrame:
         features = _features(seed)
         served = features.assign(Avg5=features["Avg5"] + 0.3)
         outputs = _booster(old, "PTS", None, served)
-        mp._decode_model_params(outputs, "DPO", served, 0.0, None, "none", None)
+        mp.decode_served_params(outputs, "DPO", served, 0.0, None, "none", None)
         upsert_feature_log(
             "NBA",
             "PTS",

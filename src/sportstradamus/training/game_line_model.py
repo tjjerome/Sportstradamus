@@ -9,7 +9,7 @@ import pandas as pd
 from lightgbmlss.distributions.Gaussian import Gaussian
 from lightgbmlss.model import LightGBMLSS
 
-from sportstradamus.helpers.io import _atomic_tmp
+from sportstradamus.helpers.io import atomic_tmp
 from sportstradamus.model import football_centers as nfl
 from sportstradamus.model import game_calibration as calibration
 from sportstradamus.model.game_line_model import (
@@ -73,7 +73,7 @@ def refit(stats: Stats) -> None:
             model.start_values = [labels.mean(), np.log(labels.std())]
             model.train(PARAMS.copy(), lgb.Dataset(features, label=labels), num_boost_round=ROUNDS)
             artifact[target] = model
-    with _atomic_tmp(path) as pending, pending.open("wb") as stream:
+    with atomic_tmp(path) as pending, pending.open("wb") as stream:
         pickle.dump(artifact, stream)
 
 
@@ -109,7 +109,7 @@ def _update(league, games, data, path, cutoff, history):
                 observed["error_margin"] = actual.home_score - actual.away_score - observed.margin
             observed[["ref_total", "ref_margin"]] = data["lines"][fresh]
             history = pd.concat([history, observed], verify_integrity=True)
-            with _atomic_tmp(path.with_suffix(".parquet")) as pending:
+            with atomic_tmp(path.with_suffix(".parquet")) as pending:
                 history.to_parquet(pending)
     return history.loc[history.date.le(cutoff)]
 

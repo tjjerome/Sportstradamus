@@ -13,7 +13,7 @@ from sportstradamus.training import baselines
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
 
 
-def _mixture_moments(w1, loc1, scale1, loc2, scale2):
+def mixture_moments(w1, loc1, scale1, loc2, scale2):
     """Mean and sd of a 2-component Gaussian mixture (same-length arrays)."""
     mean = w1 * loc1 + (1 - w1) * loc2
     second = w1 * (scale1**2 + loc1**2) + (1 - w1) * (scale2**2 + loc2**2)
@@ -40,17 +40,17 @@ def _decode_mixture_frame(prob_params, X, strategy, global_mean, denom_col) -> d
     }
 
 
-def _shift_mixture(mix: dict, shift: np.ndarray) -> dict:
+def shift_mixture(mix: dict, shift: np.ndarray) -> dict:
     """Location-shift a decoded mixture dict (blend moves the mean, shape stays)."""
     return {**mix, "loc1": mix["loc1"] + shift, "loc2": mix["loc2"] + shift}
 
 
-def _scale_mixture(mix: dict, c: float) -> dict:
+def scale_mixture(mix: dict, c: float) -> dict:
     """Dispersion-calibrate a decoded mixture dict (both component scales by ``c``)."""
     return {**mix, "scale1": mix["scale1"] * c, "scale2": mix["scale2"] * c}
 
 
-def _step_decode_predictions(
+def step_decode_predictions(
     prob_params: pd.DataFrame,
     prob_params_validation: pd.DataFrame,
     X_test,
@@ -80,8 +80,8 @@ def _step_decode_predictions(
         mix_val = _decode_mixture_frame(
             prob_params_validation, X_validation, strategy, global_mean, denom_col
         )
-        decoded_test = DecodedParams(ev=_mixture_moments(**mix_test)[0])
-        decoded_val = DecodedParams(ev=_mixture_moments(**mix_val)[0])
+        decoded_test = DecodedParams(ev=mixture_moments(**mix_test)[0])
+        decoded_val = DecodedParams(ev=mixture_moments(**mix_val)[0])
     else:
         mix_test = mix_val = None
         offset_meta = None if strategy is None else strategy.offset_meta(global_mean, denom_col)

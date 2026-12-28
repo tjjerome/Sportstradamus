@@ -34,7 +34,7 @@ from sportstradamus.collectors.auth import AuthFields, ResolvedAuth
 from sportstradamus.collectors.catalog import EndpointSpec
 from sportstradamus.collectors.cli import Source
 from sportstradamus.collectors.transport import CollectorAuthError, CookieClient
-from sportstradamus.helpers.io import _atomic_write_csv
+from sportstradamus.helpers.io import atomic_write_csv
 
 CATALOG_PATH = Path(str(pkg_resources.files(data) / "config" / "cleaningtheglass_endpoints.json"))
 
@@ -164,7 +164,7 @@ def _write_roster_seed(spec: EndpointSpec, table: pd.DataFrame, season: int) -> 
     season_label = f"{season}-{(season + 1) % 100:02d}"
     path = tabular.PLAYER_DATA_BASE / "NBA" / f"nba_players_{season_label}.csv"
     seed = _roster_seed(table)
-    _atomic_write_csv(seed, path)
+    atomic_write_csv(seed, path)
     click.echo(f"  roster seed: wrote {len(seed)} rows -> {path}", err=True)
 
 

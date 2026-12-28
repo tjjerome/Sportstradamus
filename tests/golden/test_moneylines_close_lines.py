@@ -120,7 +120,7 @@ def _wire(monkeypatch, tmp_path, events, fake_get, spooled=(), write_error=None)
     monkeypatch.setattr(moneylines, "write_close_line_captures", _write_spool)
     monkeypatch.setattr(moneylines, "Archive", _archive)
     monkeypatch.setattr(moneylines, "_archive_event_props", _archive_event_props)
-    monkeypatch.setattr(moneylines, "_get_with_retry", fake_get)
+    monkeypatch.setattr(moneylines, "get_with_retry", fake_get)
     return wired
 
 
@@ -391,9 +391,7 @@ def _wire_activity(monkeypatch, tmp_path, events_by_sport, previous=None):
     monkeypatch.setattr(io, "LEAGUE_ACTIVITY_PATH", path)
     if previous is not None:
         path.write_text(json.dumps({"updated": _NOW.isoformat(), "leagues": previous}))
-    monkeypatch.setattr(
-        moneylines, "_get_with_retry", lambda url, params=None: events_by_sport[url]
-    )
+    monkeypatch.setattr(moneylines, "get_with_retry", lambda url, params=None: events_by_sport[url])
     return path
 
 

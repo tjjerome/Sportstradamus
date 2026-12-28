@@ -27,9 +27,9 @@ from sportstradamus.dashboard.components.pair_note import render_pair_note
 from sportstradamus.dashboard.components.slip_builder import render_lock_in, slip_shrinkage
 from sportstradamus.dashboard.components.slip_readout import ev_text, rail_lines
 from sportstradamus.dashboard.components.slip_state import (
-    _BANKROLL,
-    _LEGS,
-    _PLATFORM,
+    BANKROLL,
+    LEGS,
+    PLATFORM,
     bankroll_input,
     remove_leg,
 )
@@ -66,7 +66,7 @@ _DOCK_CSS = """
 
 def render_slip_dock() -> None:
     """Render the bar (and, when toggled open, the sheet) for a non-empty slip."""
-    legs = st.session_state[_LEGS]
+    legs = st.session_state[LEGS]
     if not legs:
         return
     st.markdown(_DOCK_CSS, unsafe_allow_html=True)
@@ -97,11 +97,11 @@ def _price(legs: Sequence[dict]) -> SlipScore | None:
         legs,
         load_pair_rho(),
         load_pair_modifiers(),
-        platform=st.session_state[_PLATFORM],
-        bankroll=Decimal(str(st.session_state[_BANKROLL])),
+        platform=st.session_state[PLATFORM],
+        bankroll=Decimal(str(st.session_state[BANKROLL])),
         shrinkage=slip_shrinkage(legs),
-        mixed_quote=active_mixed_quote(legs, st.session_state[_PLATFORM]),
-        payout_tiers=active_payout_tiers(legs, st.session_state[_PLATFORM]),
+        mixed_quote=active_mixed_quote(legs, st.session_state[PLATFORM]),
+        payout_tiers=active_payout_tiers(legs, st.session_state[PLATFORM]),
     )
 
 
@@ -130,14 +130,14 @@ def _render_sheet(legs: Sequence[dict], score: SlipScore | None) -> None:
     bankroll_input(key="_bankroll_dock")
     if score is None:
         return
-    platform = st.session_state[_PLATFORM]
+    platform = st.session_state[PLATFORM]
     valid, reason = validate_parlay_legs(legs, platform=platform)
     if not valid:
         st.warning(reason)
     else:
         render_entry_quote(legs, platform, key="slip_dock")
         score = _price(legs)
-    render_pair_note(score, legs, st.session_state[_PLATFORM])
+    render_pair_note(score, legs, st.session_state[PLATFORM])
     for line in rail_lines(score, legs):
         st.caption(line)
     render_lock_in(score, "", slip_shrinkage(legs), "slip_dock", can_lock=valid and score.lockable)

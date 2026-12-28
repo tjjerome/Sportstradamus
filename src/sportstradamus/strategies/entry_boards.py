@@ -9,7 +9,7 @@ import pandas as pd
 from sportstradamus import clv
 from sportstradamus.helpers import archive_market
 from sportstradamus.helpers.config import OWNER_ZONE
-from sportstradamus.helpers.io import ENTRY_BOARDS_DIR, _atomic_write_parquet
+from sportstradamus.helpers.io import ENTRY_BOARDS_DIR, atomic_write_parquet
 from sportstradamus.helpers.provenance import git_sha
 from sportstradamus.realized import last_scored_lines
 
@@ -39,11 +39,11 @@ def capture_board(
     path = ENTRY_BOARDS_DIR / day / published.strftime(BOARD_STAMP)
     pair = ["Platform", "League", "Date", "Game", "leg_a", "leg_b"]
     corr = pd.DataFrame(pairs, columns=[*pair, "rho", "modifier"]).drop_duplicates(pair)
-    _atomic_write_parquet(corr, path / "pairs.parquet", compression="zstd")
-    _atomic_write_parquet(simulation.legs(scored), path / "sim_legs.parquet", compression="zstd")
-    _atomic_write_parquet(simulation.games(scored), path / "sim_games.parquet", compression="zstd")
-    _atomic_write_parquet(forecasts(scored), path / "game_forecasts.parquet", compression="zstd")
-    _atomic_write_parquet(frame, path / "offers.parquet", compression="zstd")
+    atomic_write_parquet(corr, path / "pairs.parquet", compression="zstd")
+    atomic_write_parquet(simulation.legs(scored), path / "sim_legs.parquet", compression="zstd")
+    atomic_write_parquet(simulation.games(scored), path / "sim_games.parquet", compression="zstd")
+    atomic_write_parquet(forecasts(scored), path / "game_forecasts.parquet", compression="zstd")
+    atomic_write_parquet(frame, path / "offers.parquet", compression="zstd")
     return True
 
 

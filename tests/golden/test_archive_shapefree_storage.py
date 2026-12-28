@@ -583,7 +583,7 @@ def test_concurrent_writers_of_one_target_all_land_a_whole_file(tmp_path):
 
     def write(frame):
         start.wait()
-        io._atomic_write_parquet(frame, target)
+        io.atomic_write_parquet(frame, target)
 
     with ThreadPoolExecutor(_WRITERS) as pool:
         list(pool.map(write, frames))
@@ -604,10 +604,10 @@ class _FailsMidWrite:
 def test_a_failed_write_removes_its_temp_and_keeps_the_target(tmp_path):
     target = tmp_path / "game_starts.parquet"
     stored = pd.DataFrame({"row": [1, 2, 3]})
-    io._atomic_write_parquet(stored, target)
+    io.atomic_write_parquet(stored, target)
 
     with pytest.raises(OSError, match="disk full"):
-        io._atomic_write_parquet(_FailsMidWrite(), target)
+        io.atomic_write_parquet(_FailsMidWrite(), target)
 
     pd.testing.assert_frame_equal(pd.read_parquet(target), stored)
     assert list(tmp_path.iterdir()) == [target]

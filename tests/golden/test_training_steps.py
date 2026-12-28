@@ -22,14 +22,14 @@ import pytest
 from sportstradamus.hurdle import HurdleZINB
 from sportstradamus.stats import StatsNBA, StatsNFL, StatsNHL, StatsWNBA
 from sportstradamus.training import plain_baseline
-from sportstradamus.training.artifacts import _deterministic_dump_suffix
+from sportstradamus.training.artifacts import deterministic_dump_suffix
 from sportstradamus.training.distribution_selection import (
     LOSS_AUTO,
     _data_driven_dist,
     _resolve_dist,
-    _resolve_loss_fn,
+    resolve_loss_fn,
 )
-from sportstradamus.training.hyperparams import _step_select_hyperparams
+from sportstradamus.training.hyperparams import step_select_hyperparams
 from sportstradamus.training.labels import PUSH, over_label
 from sportstradamus.training.lss_fit import LGB_DETERMINISM
 from sportstradamus.training.role_specs import (
@@ -87,10 +87,10 @@ def test_every_continuous_cell_outside_mlb_has_a_well_formed_role_spec():
 
 
 def test_loss_auto_sentinel_yields_the_per_family_default_and_explicit_wins():
-    assert _resolve_loss_fn("crps", LOSS_AUTO) == "crps"
-    assert _resolve_loss_fn("nll", LOSS_AUTO) == "nll"
-    assert _resolve_loss_fn("crps", "nll") == "nll"
-    assert _resolve_loss_fn("nll", "crps") == "crps"
+    assert resolve_loss_fn("crps", LOSS_AUTO) == "crps"
+    assert resolve_loss_fn("nll", LOSS_AUTO) == "nll"
+    assert resolve_loss_fn("crps", "nll") == "nll"
+    assert resolve_loss_fn("nll", "crps") == "crps"
 
 
 def test_data_driven_dist_is_the_fallback_for_an_unset_cell():
@@ -115,10 +115,10 @@ def test_resolve_dist_configured_is_authoritative_and_silent(caplog):
 def test_deterministic_dump_suffix_keys_on_trained_arch_not_raw_zinb_mode():
     # The bug: a --dist NegBin corner on a hurdle-pinned cell (e.g. WNBA TOV) trains plain NegBin
     # and must dump to the non-hurdle path.
-    assert _deterministic_dump_suffix("NegBin", "hurdle") == ""
-    assert _deterministic_dump_suffix("ZINB", "hurdle") == "_hurdle"
-    assert _deterministic_dump_suffix("ZINB", "joint") == ""
-    assert _deterministic_dump_suffix("SkewNormal", "joint") == ""
+    assert deterministic_dump_suffix("NegBin", "hurdle") == ""
+    assert deterministic_dump_suffix("ZINB", "hurdle") == "_hurdle"
+    assert deterministic_dump_suffix("ZINB", "joint") == ""
+    assert deterministic_dump_suffix("SkewNormal", "joint") == ""
 
 
 def test_prune_keeps_the_seeding_columns_even_when_constant():
@@ -178,7 +178,7 @@ def test_stale_hurdle_warm_start_vector_is_resized_and_other_params_kept():
     X_train = _frame(["MeanYr", "a", "b"])
     warm = {"opt_rounds": 200, "num_leaves": 41, "monotone_constraints": [0] * 419}
 
-    opt_params, monotone = _step_select_hyperparams(
+    opt_params, monotone = step_select_hyperparams(
         X_train, "ZINB", None, warm, None, use_hurdle=True, deterministic=False
     )
 
@@ -192,10 +192,10 @@ def test_stale_hurdle_warm_start_vector_is_resized_and_other_params_kept():
 def test_meanyr_constraint_is_positional_and_count_families_get_none():
     X_train = _frame(["a", "MeanYr", "b"])
 
-    hurdle_params, hurdle_monotone = _step_select_hyperparams(
+    hurdle_params, hurdle_monotone = step_select_hyperparams(
         X_train, "ZINB", None, None, None, use_hurdle=True, deterministic=False
     )
-    _, skew_monotone = _step_select_hyperparams(
+    _, skew_monotone = step_select_hyperparams(
         X_train, "SkewNormal", None, None, None, use_hurdle=True, deterministic=False
     )
 
@@ -275,7 +275,7 @@ _QUOTE_CLASSES = ("authentic", "pickem", "derived", "synthetic")
 
 
 def _plain_cell(classes=_QUOTE_CLASSES):
-    """A synthetic cell shaped like ``train_market``'s splits after ``_step_predict_splits``.
+    """A synthetic cell shaped like ``train_market``'s splits after ``step_predict_splits``.
 
     The splits are sorted by label and the labels are shuffled against date order, so only a
     date sort finds the newest rows. ``Home`` is a pandas categorical, as the pipeline casts it.

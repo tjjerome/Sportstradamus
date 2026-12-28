@@ -28,7 +28,7 @@ from collections.abc import Callable, Iterable
 from datetime import date
 from typing import TypeVar
 
-from sportstradamus.helpers.io import STAGE_STAMPS_PATH, _atomic_write_json, _read_json
+from sportstradamus.helpers.io import STAGE_STAMPS_PATH, atomic_write_json, read_json
 
 logger = logging.getLogger(__name__)
 
@@ -119,17 +119,17 @@ class Stages:
         next date: a new box, or a job taking over a cron line's work, would otherwise run every
         due stage on its first night, the monthly gate-status PR among them.
         """
-        stamps = _read_json(STAGE_STAMPS_PATH, {})
+        stamps = read_json(STAGE_STAMPS_PATH, {})
         if name not in stamps:
             stamps[name] = scheduled.isoformat()
-            _atomic_write_json(stamps, STAGE_STAMPS_PATH)
+            atomic_write_json(stamps, STAGE_STAMPS_PATH)
             return None
         if date.fromisoformat(stamps[name]) >= scheduled:
             return None
         result = self.run(name, fn, *args, optional=True, **kwargs)
         if name not in self.failed and name not in self.skipped:
             stamps[name] = date.today().isoformat()
-            _atomic_write_json(stamps, STAGE_STAMPS_PATH)
+            atomic_write_json(stamps, STAGE_STAMPS_PATH)
         return result
 
     def _skip(self, name: str, reason: str) -> None:

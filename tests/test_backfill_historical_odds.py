@@ -270,7 +270,7 @@ def _stub_surplus(monkeypatch, *allowances):
     granted = iter(allowances)
     quota = SimpleNamespace(headers={"X-Requests-Remaining": "5000"})
     monkeypatch.setattr(
-        bho, "_get_with_retry", lambda url, params=None: probes.append(params) or quota
+        bho, "get_with_retry", lambda url, params=None: probes.append(params) or quota
     )
     monkeypatch.setattr(
         bho.odds_budget,
@@ -438,7 +438,7 @@ def test_early_windows_buy_the_newest_dates_the_game_halfs_leftover_covers(
     monkeypatch.setattr(bho, "_game_dates", lambda league, markets, start, end: list(WEEK_ONE))
     monkeypatch.setattr(bho, "_games_per_date", lambda league, dates: dict(ARCHIVED_GAMES))
     quota = SimpleNamespace(headers={"X-Requests-Remaining": "5000"})
-    monkeypatch.setattr(bho, "_get_with_retry", lambda url, params=None: quota)
+    monkeypatch.setattr(bho, "get_with_retry", lambda url, params=None: quota)
     monkeypatch.setattr(
         bho.odds_budget, "game_backfill_allowance", lambda now, remaining, cfg: allowance
     )

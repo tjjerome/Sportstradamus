@@ -1,11 +1,11 @@
-"""Live-path check for the count branch of ``_calibration_penalty`` (Lever 1).
+"""Live-path check for the count branch of ``build_calibration_penalty`` (Lever 1).
 
 Builds the per-trial served-PIT-KS evaluator exactly as ``train_market`` does for
 a count cell under ``hpo_selection="calibrated"`` and evaluates it once on real
 cached NBA_PF features: a real ``model.cv(..., return_cvbooster=True)`` -> pooled
 OOF decode -> scalar dispersion-c fit -> randomized-PIT KS (no refit). Asserts the
 evaluator returns a finite KS in [0, 1] for both a plain NegBin and a joint ZINB
-(the gated frame path) — the contract ``_pick_calibrated_candidate`` relies on to
+(the gated frame path) — the contract ``pick_calibrated_candidate`` relies on to
 rank trials.
 
 Marked @pytest.mark.integration. Skips cleanly if the cached PF parquet is
@@ -24,7 +24,7 @@ from lightgbmlss.distributions.ZINB import ZINB
 
 from sportstradamus import data
 from sportstradamus.stats import StatsNBA
-from sportstradamus.training.calibrated_search import _calibration_penalty
+from sportstradamus.training.calibrated_search import build_calibration_penalty
 from sportstradamus.training.hyperparams import DETERMINISTIC_FIXED_PARAMS
 
 # Same subsample budget as the other live-path fixtures: one evaluator call is one
@@ -119,7 +119,7 @@ def _dist_info(dist: str, dist_obj) -> dict:
 def test_count_closure_returns_finite_ks(dist, dist_obj_factory):
     splits, params = _splits_and_params()
     dist_obj = dist_obj_factory()
-    closure = _calibration_penalty(splits, _dist_info(dist, dist_obj))
+    closure = build_calibration_penalty(splits, _dist_info(dist, dist_obj))
     cvbooster, folds = _cv_artifacts(dist, dist_obj, splits, params)
 
     ks = closure(params, cvbooster=cvbooster, folds=folds, opt_rounds=int(params["opt_rounds"]))

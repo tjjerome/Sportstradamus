@@ -15,7 +15,7 @@ from copy import deepcopy
 
 import pytest
 
-from sportstradamus.model.model_prob import _resolve_serving_strategy
+from sportstradamus.model.model_prob import resolve_serving_strategy
 from sportstradamus.training.model_strategy import (
     BASE_STRUCTURAL_STRATEGY,
     MODEL_STRATEGY_MODEL_KEY,
@@ -67,7 +67,7 @@ def _receiving_model(*, status: str = "active", include_split: bool = True) -> d
 
 
 def test_generic_active_identity_selects_structural_dispatch():
-    identity = _resolve_serving_strategy(_receiving_model(), "NFL", "receiving yards")
+    identity = resolve_serving_strategy(_receiving_model(), "NFL", "receiving yards")
 
     assert identity.structural_strategy == (TWO_PART_STRATEGY)
 
@@ -75,7 +75,7 @@ def test_generic_active_identity_selects_structural_dispatch():
 def test_identity_absent_base_legacy_model_remains_serveable(subtests):
     for distribution in ["SkewNormal", "DPO"]:
         with subtests.test(distribution=distribution):
-            identity = _resolve_serving_strategy(
+            identity = resolve_serving_strategy(
                 {"distribution": distribution},
                 "NFL",
                 "passing yards",
@@ -88,7 +88,7 @@ def test_identity_absent_base_legacy_model_remains_serveable(subtests):
 
 def test_identity_absent_research_only_legacy_model_cannot_serve():
     with pytest.raises(ValueError, match="lacks serve capability"):
-        _resolve_serving_strategy(
+        resolve_serving_strategy(
             {"distribution": "Mixture"},
             "WNBA",
             "points",
@@ -97,12 +97,12 @@ def test_identity_absent_research_only_legacy_model_cannot_serve():
 
 def test_generic_identity_for_wrong_cell_fails_closed():
     with pytest.raises(ValueError, match="wrong-cell strategy identity"):
-        _resolve_serving_strategy(_receiving_model(), "NFL", "rushing yards")
+        resolve_serving_strategy(_receiving_model(), "NFL", "rushing yards")
 
 
 def test_inactive_generic_identity_cannot_serve():
     with pytest.raises(InactiveStrategyArtifactError, match="cannot serve"):
-        _resolve_serving_strategy(
+        resolve_serving_strategy(
             _receiving_model(status="killed_fallback"),
             "NFL",
             "receiving yards",
@@ -118,7 +118,7 @@ def test_tampered_corner_identity_fails_closed(subtests):
             )
 
             with pytest.raises(ValueError, match=r"strategy controls|corner fingerprint"):
-                _resolve_serving_strategy(model, "NFL", "receiving yards")
+                resolve_serving_strategy(model, "NFL", "receiving yards")
 
 
 def test_generic_runtime_transform_must_match_signed_controls(subtests):
@@ -133,7 +133,7 @@ def test_generic_runtime_transform_must_match_signed_controls(subtests):
             model[field] = value
 
             with pytest.raises(ValueError, match=message):
-                _resolve_serving_strategy(model, "NFL", "receiving yards")
+                resolve_serving_strategy(model, "NFL", "receiving yards")
 
 
 def test_generic_research_only_strategy_cannot_serve():
@@ -155,7 +155,7 @@ def test_generic_research_only_strategy_cannot_serve():
     }
 
     with pytest.raises(ValueError, match="not applicable/capable"):
-        _resolve_serving_strategy(model, "WNBA", "points")
+        resolve_serving_strategy(model, "WNBA", "points")
 
 
 _SIGNATURE_MATRIX_HASH = "matrix-sha"

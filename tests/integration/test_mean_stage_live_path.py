@@ -104,7 +104,7 @@ def _prob_params(dist, players):
 
 
 def _filedict(dist, slug, blob):
-    # Only the keys model_prob reads — _build_prob_params is monkeypatched. temperature
+    # Only the keys model_prob reads — build_prob_params is monkeypatched. temperature
     # and dispersion_cal are neutral so the corrector is the only mean transform.
     return {
         "cv": 1.0,
@@ -137,7 +137,7 @@ def _score(monkeypatch, tmp_path, dist, slug, blob, player_stats, offers, player
     monkeypatch.setattr(mp, "stat_cv", {_LEAGUE: {_MARKET: 1.0}})
     monkeypatch.setattr(mp, "stat_dist", {_LEAGUE: {_MARKET: dist}})
     monkeypatch.setattr(mp, "stat_zi", {_LEAGUE: {_MARKET: _ZI_GATE}} if dist == "ZINB" else {})
-    monkeypatch.setattr(mp, "_build_prob_params", lambda *a, **k: _prob_params(dist, players))
+    monkeypatch.setattr(mp, "build_prob_params", lambda *a, **k: _prob_params(dist, players))
     return pd.DataFrame(
         mp.model_prob(offers, _LEAGUE, _MARKET, _PLATFORM, _StubStats(), player_stats)
     )

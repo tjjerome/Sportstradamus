@@ -66,7 +66,7 @@ from sportstradamus.helpers.io import market_file_slug, model_pickle_path, prune
 from sportstradamus.scripts.priced_score import STATISTICS, p2_rungs
 from sportstradamus.scripts.tail_pricing import price_dumps
 
-# _cell_context, _priced_baseline, _archive_read_only and NOMINEE_LEDGER_PATH are read off their
+# cell_context, priced_baseline, archive_read_only and NOMINEE_LEDGER_PATH are read off their
 # sweep modules at call time, not imported: one binding means one monkeypatch covers every caller.
 from sportstradamus.training.gate_rows import SHIP_PRED_COL
 from sportstradamus.training.model_strategy import (
@@ -81,10 +81,10 @@ from sportstradamus.training.model_strategy import (
 from sportstradamus.training.model_strategy.identity import corner_fingerprint
 from sportstradamus.training.model_strategy.progress import human_seconds, wrapped
 from sportstradamus.training.model_strategy.registry import CellContext
-from sportstradamus.training.model_strategy.sweep_corners import _incumbent_corner
-from sportstradamus.training.model_strategy.sweep_trials import _TEST_SETS_ROOT
+from sportstradamus.training.model_strategy.sweep_corners import incumbent_corner
+from sportstradamus.training.model_strategy.sweep_trials import TEST_SETS_ROOT
 from sportstradamus.training.ship_config import WITHHELD, load_stat_meta
-from sportstradamus.training.supersede import _supersede_headline, supersede_verdict
+from sportstradamus.training.supersede import supersede_headline, supersede_verdict
 from sportstradamus.training.testset import load_test_set
 
 _SHIPPED_DEVEL = "devel"
@@ -160,11 +160,11 @@ def _priced_guard(cand: dict, backup: pathlib.Path | None, w_refit: float) -> li
     """
     lg, mkt = cand["league"], cand["market"]
     slug = market_file_slug(lg, mkt)
-    refit = _TEST_SETS_ROOT / f"{slug}.csv"
+    refit = TEST_SETS_ROOT / f"{slug}.csv"
     baseline = None if backup is None else load_test_set(backup / refit.name, SHIP_PRED_COL)
     p2 = None
     if cand["priced_tier"] == "P2":
-        with sweep_trials._archive_read_only() as con:
+        with sweep_trials.archive_read_only() as con:
             arms = [
                 price_dumps([dump], con, _EVERY_DATE, models)
                 for dump, models in (
@@ -229,7 +229,7 @@ def _supersede_failures(verdict: dict, w_in: float, w_out: float) -> list[str]:
     The walk's blind ranking and the canonical refit's test-half read apply this one rule. Both
     weights, the incumbent's and the candidate's, print on the headline.
     """
-    click.echo(f"  {_supersede_headline(verdict)}  w {w_in:.3f}→{w_out:.3f}")
+    click.echo(f"  {supersede_headline(verdict)}  w {w_in:.3f}→{w_out:.3f}")
     return _failed_legs(verdict)
 
 
@@ -268,7 +268,7 @@ def _supersede_one(
             return (lg, mkt, "HELD", prefix + failed)
         verdict = supersede_verdict(
             load_test_set(backup / f"{slug}.csv", SHIP_PRED_COL),
-            load_test_set(_TEST_SETS_ROOT / f"{slug}.csv", SHIP_PRED_COL),
+            load_test_set(TEST_SETS_ROOT / f"{slug}.csv", SHIP_PRED_COL),
             SHIP_PRED_COL,
             league=lg,
             market=mkt,
@@ -375,8 +375,8 @@ def _undecided(nominated: list[dict]) -> list[tuple[str, dict]]:
 
 def _incumbent_fingerprint(league: str, market: str) -> str | None:
     """Corner fingerprint of the recipe a live cell serves, or ``None`` once it left the grid."""
-    context = sweep_cells._cell_context(league, market)
-    incumbent = _incumbent_corner(context)
+    context = sweep_cells.cell_context(league, market)
+    incumbent = incumbent_corner(context)
     if incumbent is None:
         return None
     return corner_fingerprint(*incumbent, str(context.matrix_sha256))
@@ -416,7 +416,7 @@ def _priced_pick(
     stat_meta recipe.
     """
     slug = market_file_slug(context.league, context.market)
-    incumbent = _incumbent_corner(context)
+    incumbent = incumbent_corner(context)
     recipe = {} if incumbent is None else {"strategy": incumbent[0].slug, **incumbent[1]}
     reads, rows = {}, []
     for label, run in contenders:
@@ -486,8 +486,8 @@ def _top_blind_passer(
     source = reference or next((run for _, run in contenders if run.row is not None), None)
     baseline = None
     if source is not None:
-        context = sweep_cells._cell_context(source.candidate["league"], source.candidate["market"])
-        baseline = sweep_priced._priced_baseline(context, source.dump)
+        context = sweep_cells.cell_context(source.candidate["league"], source.candidate["market"])
+        baseline = sweep_priced.priced_baseline(context, source.dump)
     if baseline is None:
         return _slack_pick(contenders, reference)
     return _priced_pick(contenders, baseline, context)

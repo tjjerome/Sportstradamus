@@ -21,8 +21,8 @@ from typing import NamedTuple
 import pandas as pd
 
 from sportstradamus.dashboard.components.constellation_spacing import (
-    _FRAME_INSET,
-    _STAR_GAP_PX,
+    FRAME_INSET,
+    STAR_GAP_PX,
     X_RANGE,
     Y_RANGE,
 )
@@ -97,7 +97,7 @@ def frame_y(
     """
     area = dict.fromkeys((-1.0, 0.0, 1.0), 0.0)
     for key, size in sizes.items():
-        area[sides[key]] += (size + _STAR_GAP_PX) ** 2
+        area[sides[key]] += (size + STAR_GAP_PX) ** 2
     need = max(2 * area[-1.0], 2 * area[1.0], sum(area.values()))
-    height = need / (FILL_CEILING * 2 * X_RANGE * _FRAME_INSET * px[0])
-    return max(Y_RANGE, height / (2 * _FRAME_INSET * px[1]))
+    height = need / (FILL_CEILING * 2 * X_RANGE * FRAME_INSET * px[0])
+    return max(Y_RANGE, height / (2 * FRAME_INSET * px[1]))

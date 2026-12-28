@@ -111,7 +111,7 @@ class _FakeStats:
 
 
 def test_build_prob_params_seeds_from_the_strategy_and_the_pickle(monkeypatch):
-    """Call-site pin: ``_build_prob_params`` seeds ``set_model_start_values`` with the
+    """Call-site pin: ``build_prob_params`` seeds ``set_model_start_values`` with the
     offset_mode the *strategy* dictates. A revert to the old hardcoded
     ``offset_meta["method"] == "eb_additive"`` check seeds ``mean10_additive`` False — the
     regression that shipped the live 2x. ``sn_param`` is read off the pickle filedict: seeding a
@@ -128,7 +128,7 @@ def test_build_prob_params_seeds_from_the_strategy_and_the_pickle(monkeypatch):
     )
 
     def build(slug, filedict_extra=None):
-        _MP._build_prob_params(
+        _MP.build_prob_params(
             {"model": _FakeModel(), **(filedict_extra or {})},
             "PTS",
             _FakeStats(),

@@ -10,7 +10,7 @@ from typing import TypeVar
 
 import pandas as pd
 
-from sportstradamus.helpers.io import SIM_FAILURES_PATH, _atomic_write_parquet, read_parquet_safe
+from sportstradamus.helpers.io import SIM_FAILURES_PATH, atomic_write_parquet, read_parquet_safe
 from sportstradamus.spiderLogger import logger
 
 # Days a failure stays on record: a season's recurring faults, in a file that stays small.
@@ -70,7 +70,7 @@ def _record(step: Callable, code: str, failure: Exception) -> None:
     try:
         record = pd.concat([read_parquet_safe(SIM_FAILURES_PATH), row], ignore_index=True)
         recent = record[record["time"] >= now - pd.Timedelta(days=RECORD_DAYS)]
-        _atomic_write_parquet(recent, SIM_FAILURES_PATH)
+        atomic_write_parquet(recent, SIM_FAILURES_PATH)
     except (OSError, ValueError):
         # The record must cost the board nothing either, and pyarrow raises a ValueError on
         # a file it cannot parse.

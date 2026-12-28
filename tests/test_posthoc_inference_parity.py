@@ -46,7 +46,7 @@ def test_inference_ignores_mean_stage_at_prob_seam():
 def test_mean_stage_seam_matches_across_train_and_serve():
     """Both paths correct the FUSED mean, so the same blob lands on the same object.
 
-    The training side pools in ``_step_fuse_predictions`` and corrects in
+    The training side pools in ``step_fuse_predictions`` and corrects in
     ``_step_correct_fused_mean``; the live side does both inside ``_blend_with_book``.
     Feeding the training side the pool the live side computed isolates the seam: if
     either moved the corrector back to the model leg, these would diverge by the log

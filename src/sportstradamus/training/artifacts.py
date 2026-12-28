@@ -9,11 +9,11 @@ import pandas as pd
 
 from sportstradamus import data
 from sportstradamus.helpers import skewnormal_loc_from_mean
-from sportstradamus.helpers.distributions import _dp_mu_from_mean
+from sportstradamus.helpers.distributions import dp_mu_from_mean
 from sportstradamus.training import baselines
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
-    _aligned_rows,
-    _persist_structural_columns,
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_shared import (
+    aligned_rows,
+    persist_structural_columns,
 )
 from sportstradamus.training.model_strategy import (
     BASE_STRUCTURAL_STRATEGY,
@@ -30,7 +30,7 @@ from sportstradamus.training.prior_models import keep_prior_model
 # path is stable regardless of cwd. parents[3] of
 # src/sportstradamus/training/artifacts.py is the repo root.
 _REPO_ROOT = Path(__file__).resolve().parents[3]
-_DETERMINISTIC_MODEL_ROOT = _REPO_ROOT / "research" / "models" / "deterministic"
+DETERMINISTIC_MODEL_ROOT = _REPO_ROOT / "research" / "models" / "deterministic"
 
 
 def _persist_player_metadata(X_test: pd.DataFrame, splits: dict) -> None:
@@ -42,7 +42,7 @@ def _persist_player_metadata(X_test: pd.DataFrame, splits: dict) -> None:
     X_test["Date"] = splits["dates_test"]
 
 
-def _deterministic_dump_suffix(dist: str, zinb_mode: str | None) -> str:
+def deterministic_dump_suffix(dist: str, zinb_mode: str | None) -> str:
     """Deterministic dump subdir suffix, keyed on the *trained* architecture.
 
     The hurdle two-stage model engages only when ``dist == "ZINB" and zinb_mode == "hurdle"``
@@ -61,7 +61,7 @@ def _deterministic_dump_subdir(
     structural_strategy: str = BASE_STRUCTURAL_STRATEGY,
 ) -> str:
     """Research artifact namespace, preserving the legacy default exactly."""
-    subdir = f"{target_normalization}{_deterministic_dump_suffix(dist, zinb_mode)}"
+    subdir = f"{target_normalization}{deterministic_dump_suffix(dist, zinb_mode)}"
     strategy_slug = structural_strategy if structural_strategy != BASE_STRUCTURAL_STRATEGY else dist
     return artifact_namespace(subdir, get_strategy(strategy_slug))
 
@@ -136,7 +136,7 @@ def _stage_family_shape_columns(
             raise ValueError("DPO artifact persistence requires served phi_test")
         # DP_MU is the natural parameter, not the mean. Invert the served mean
         # after fusion while holding the served, dispersion-calibrated phi fixed.
-        X_test["DP_MU"] = _dp_mu_from_mean(weighted_mean, phi_test)
+        X_test["DP_MU"] = dp_mu_from_mean(weighted_mean, phi_test)
         X_test["DP_PHI"] = phi_test
     elif dist in ("Gamma", "ZAGamma"):
         if dist == "ZAGamma":
@@ -144,7 +144,7 @@ def _stage_family_shape_columns(
         X_test["Alpha"] = prob_params["concentration"]
 
 
-def _step_persist_artifacts(
+def step_persist_artifacts(
     *,
     filedict: dict,
     splits: dict,
@@ -240,13 +240,13 @@ def _step_persist_artifacts(
         # cross-fit fold otherwise, so the CSV-only scorecard can apply g to the PIT before
         # the Gate-4 KS (mirrors DenomCol/GlobalMean). Absent column => no warp =>
         # byte-identical to a pre-Rung-C cell.
-        X_test["PITRecalKnots"] = _aligned_rows(
+        X_test["PITRecalKnots"] = aligned_rows(
             structural_rows, "pit_recal_by_row", X_test.index
         ).to_numpy()
 
     X_test["P"] = y_proba_filt[:, 1]
     if structural_rows["prepool_over"] is not None:
-        prepool = _aligned_rows(structural_rows, "prepool_over", X_test.index).to_numpy(dtype=float)
+        prepool = aligned_rows(structural_rows, "prepool_over", X_test.index).to_numpy(dtype=float)
         if not np.isfinite(prepool).all():
             raise ValueError("pre-pool probability must be finite and row-aligned")
         X_test["P_PrePool"] = prepool
@@ -266,7 +266,7 @@ def _step_persist_artifacts(
     _persist_player_metadata(X_test, splits)
     for column, value in artifact_identity_columns(filedict[MODEL_STRATEGY_MODEL_KEY]).items():
         X_test[column] = value
-    _persist_structural_columns(
+    persist_structural_columns(
         X_test, structural_strategy=structural_strategy, rows=structural_rows
     )
 
@@ -289,7 +289,7 @@ def _step_persist_artifacts(
             structural_strategy,
         )
         csv_subdir = f"deterministic/{strategy_subdir}/"
-        mdl_dir = _DETERMINISTIC_MODEL_ROOT / strategy_subdir
+        mdl_dir = DETERMINISTIC_MODEL_ROOT / strategy_subdir
     else:
         csv_subdir = ""
         mdl_dir = Path(str(pkg_resources.files(data) / "models"))

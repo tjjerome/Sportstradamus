@@ -36,7 +36,7 @@ from tqdm import tqdm
 
 from sportstradamus.helpers.io import (
     HISTORY_PATH,
-    _atomic_write_parquet,
+    atomic_write_parquet,
     read_history,
 )
 
@@ -127,7 +127,7 @@ def backfill_history_eras(output: Path | None) -> None:
         for _, cell in tqdm(cells, desc="Segmenting history eras", unit="cell")
     ]
     eras = pd.concat(era_frames, ignore_index=True)
-    _atomic_write_parquet(eras, out_path)
+    atomic_write_parquet(eras, out_path)
 
     n_eras = eras.groupby(["League", "Market"])["era_id"].nunique().sum()
     click.echo(

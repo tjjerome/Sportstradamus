@@ -16,9 +16,9 @@ from sportstradamus.helpers.distributions import apply_cdf_recal
 from sportstradamus.helpers.integer_distribution import RANDOMIZED_PIT_DRAWS, RANDOMIZED_PIT_SEED
 from sportstradamus.training.group_conditional_cdf import ks_supremum, two_part_cdf_endpoints
 from sportstradamus.training.model_strategy import BASE_STRUCTURAL_STRATEGY, validate_strategy_frame
-from sportstradamus.training.predictive import _iqr, _iqr_pred_analytical, _pred_cdf_pmf, _pred_ppf
+from sportstradamus.training.predictive import iqr, iqr_pred_analytical, pred_cdf_pmf, pred_ppf
 from sportstradamus.training.structural_strategies import AFFINE_STRATEGY, TWO_PART_STRATEGY
-from sportstradamus.training.testset import _two_part_contract
+from sportstradamus.training.testset import two_part_contract
 
 # Gate 4 is the predictive-shape gate: KS distance of the randomized PIT from Uniform.
 # PIT-KS = sup|F_model - F_true| = the worst-case probability error across all quantiles =
@@ -76,7 +76,7 @@ def _two_part_cdf_endpoints(
     strategy: str,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Rebuild and transform the two outcome CDF endpoints for the two-part strategy."""
-    contract = _two_part_contract(df)
+    contract = two_part_contract(df)
     if contract is None:
         raise ValueError("a two-part frame must carry the two-part row contract")
     if dist != "SkewNormal":
@@ -85,7 +85,7 @@ def _two_part_cdf_endpoints(
         raise ValueError("two-part must use StructuralCalibration, not PITRecalKnots")
 
     blobs, payloads, persisted_f0, roles, positions = contract
-    raw_f0, _ = _pred_cdf_pmf(
+    raw_f0, _ = pred_cdf_pmf(
         df,
         dist,
         np.zeros(len(df), dtype=float),
@@ -94,7 +94,7 @@ def _two_part_cdf_endpoints(
     if not np.allclose(persisted_f0, raw_f0, rtol=1e-12, atol=1e-12):
         raise ValueError("StructuralF0 does not match the persisted served SkewNormal shape")
 
-    raw_upper, raw_mass = _pred_cdf_pmf(df, dist, y, strategy=strategy)
+    raw_upper, raw_mass = pred_cdf_pmf(df, dist, y, strategy=strategy)
     raw_lower = raw_upper - raw_mass
     lower = np.empty(len(df), dtype=float)
     upper = np.empty(len(df), dtype=float)
@@ -158,7 +158,7 @@ def randomized_pit_draws(
     }:
         raise ValueError(f"no scorecard adapter for structural strategy {structural_strategy!r}")
 
-    cdf, pmf = _pred_cdf_pmf(df, dist, y, strategy=strategy)
+    cdf, pmf = pred_cdf_pmf(df, dist, y, strategy=strategy)
     # §6.1 Rung C: warp each PIT draw through the served whole-CDF map g (identity unless the
     # cell persisted a PITRecalKnots column), so Gate 4 scores the recalibrated predictive.
     upper = _apply_pit_recal_by_row(df, cdf)
@@ -212,10 +212,10 @@ def dispersion_diagnostics(
     draws = randomized_pit_draws(df, dist, actual, strategy=strategy)
     pit_ks = float(np.mean([_ks_uniform(u) for u in draws]))
     tail_pit_ks = float(np.mean([_tail_ks_uniform(u) for u in draws]))
-    lo50 = _pred_ppf(df, dist, 0.25, strategy=strategy)
-    hi50 = _pred_ppf(df, dist, 0.75, strategy=strategy)
-    lo80 = _pred_ppf(df, dist, 0.10, strategy=strategy)
-    hi80 = _pred_ppf(df, dist, 0.90, strategy=strategy)
+    lo50 = pred_ppf(df, dist, 0.25, strategy=strategy)
+    hi50 = pred_ppf(df, dist, 0.75, strategy=strategy)
+    lo80 = pred_ppf(df, dist, 0.10, strategy=strategy)
+    hi80 = pred_ppf(df, dist, 0.90, strategy=strategy)
     cov50 = float(np.mean((actual >= lo50) & (actual <= hi50)))
     cov80 = float(np.mean((actual >= lo80) & (actual <= hi80)))
     return pit_ks, tail_pit_ks, cov50, cov80
@@ -233,9 +233,9 @@ def gate4_iqr_spread(
 
     When ``df`` + ``dist`` are supplied (the typical real-cell call from
     :func:`gate_row`), the predicted IQR is the **pooled analytical IQR** of
-    the per-row predictive distribution — `_iqr_pred_analytical`. Without them
+    the per-row predictive distribution — `iqr_pred_analytical`. Without them
     (oracle row, legacy synthetic frames) the predicted IQR falls back to the
-    point estimator ``_iqr(pred)`` so the oracle (`pred = actual`) keeps
+    point estimator ``iqr(pred)`` so the oracle (`pred = actual`) keeps
     returning ``ratio = 1.0``.
 
     Degenerate handling (Ship 75 Step 0.4): when ``iqr_true = 0``, the
@@ -243,11 +243,11 @@ def gate4_iqr_spread(
     truth), but ``iqr_pred > 0`` gets ``ratio = inf`` (the gate fails — model
     spreads where truth is point-mass).
     """
-    iqr_true = _iqr(actual)
+    iqr_true = iqr(actual)
     if df is not None and dist is not None:
-        iqr_pred = _iqr_pred_analytical(df, dist, strategy=strategy or _DECODE_FALLBACK_STRATEGY)
+        iqr_pred = iqr_pred_analytical(df, dist, strategy=strategy or DECODE_FALLBACK_STRATEGY)
     else:
-        iqr_pred = _iqr(pred)
+        iqr_pred = iqr(pred)
     if iqr_true == 0:  # noqa: SIM108 — doubly-nested ternary is unreadable here
         ratio = 1.0 if iqr_pred == 0 else float("inf")
     else:
@@ -255,4 +255,4 @@ def gate4_iqr_spread(
     return iqr_pred, iqr_true, ratio
 
 
-_DECODE_FALLBACK_STRATEGY: str = "ratio_meanyr"
+DECODE_FALLBACK_STRATEGY: str = "ratio_meanyr"

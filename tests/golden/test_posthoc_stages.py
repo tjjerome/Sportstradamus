@@ -21,11 +21,11 @@ from scipy.special import expit, logit
 
 from sportstradamus.helpers.distributions import fused_loc
 from sportstradamus.training import line_probabilities, posthoc
-from sportstradamus.training.dispersion import _step_calibrate_dispersion
+from sportstradamus.training.dispersion import step_calibrate_dispersion
 from sportstradamus.training.line_probabilities import (
-    _build_y_proba_raw,
-    _step_calibrate_temperature,
-    _step_compute_test_probabilities,
+    build_y_proba_raw,
+    step_calibrate_temperature,
+    step_compute_test_probabilities,
 )
 from sportstradamus.training.model_strategy import get_strategy, registered_strategies
 
@@ -236,8 +236,8 @@ def test_crossfit_keeps_randomized_draws_grouped_by_source_row(monkeypatch):
 
 
 def test_calibrate_dispersion_rung_c_hands_served_val_params_downstream():
-    # Rung C bypasses the scalar (c, skew) fit, but _step_calibrate_temperature and
-    # _step_compute_test_probabilities still read the served (raw) val/test params off the
+    # Rung C bypasses the scalar (c, skew) fit, but step_calibrate_temperature and
+    # step_compute_test_probabilities still read the served (raw) val/test params off the
     # returned dict; leaving any None crashes get_odds (ev=None). Pins that contract.
     rng = np.random.default_rng(9)
     n = 500
@@ -260,7 +260,7 @@ def test_calibrate_dispersion_rung_c_hands_served_val_params_downstream():
         "mix_blend_val": None,
     }
     splits = {"y_validation": pd.DataFrame({"Result": rng.gamma(2.0, 3.0, n)})}
-    out = _step_calibrate_dispersion(
+    out = step_calibrate_dispersion(
         fused, splits, "SkewNormal", 100.0, posthoc_slug="cdf_recal_isotonic"
     )
     for key in (
@@ -290,14 +290,14 @@ def test_step_compute_test_probabilities_warps_over_through_g():
     # cell is *served* with the whole-CDF map applied, so the test-set over-prob the
     # pipeline records must be ``1 − g(F(line))``. A no-blob run must stay an exact no-op.
     fused, splits, base, blob = _skewnormal_inputs()
-    raw = _step_compute_test_probabilities(
+    raw = step_compute_test_probabilities(
         fused, {**base, "pit_recal_blob": None}, splits, {}, "SkewNormal", 1
     )
-    rerun = _step_compute_test_probabilities(
+    rerun = step_compute_test_probabilities(
         fused, {**base, "pit_recal_blob": None}, splits, {}, "SkewNormal", 1
     )
     np.testing.assert_array_equal(raw, rerun)
-    warped = _step_compute_test_probabilities(
+    warped = step_compute_test_probabilities(
         fused, {**base, "pit_recal_blob": blob}, splits, {}, "SkewNormal", 1
     )
     np.testing.assert_allclose(warped[:, 1], 1.0 - posthoc.apply_cdf_recal(blob, raw[:, 0]))
@@ -330,15 +330,15 @@ def test_skewnormal_probabilities_price_pushes_at_the_cell_step(monkeypatch):
         return real_get_odds(*args, **kwargs)
 
     monkeypatch.setattr(line_probabilities, "get_odds", recording_get_odds)
-    _step_compute_test_probabilities(fused, calibrated, splits, {}, "SkewNormal", 0.5)
-    _step_calibrate_temperature(fused, calibrated, splits, {}, "SkewNormal", 0.5)
+    step_compute_test_probabilities(fused, calibrated, splits, {}, "SkewNormal", 0.5)
+    step_calibrate_temperature(fused, calibrated, splits, {}, "SkewNormal", 0.5)
     decoded = {
         "ev": fused["weighted_mean"],
         "gate_test": fused["gate_blend_test"],
         "sn_sigma_test": base["sn_sigma_blend_test"],
         "sn_alpha_test": base["sn_alpha_blend_test"],
     }
-    _build_y_proba_raw(splits["B_test"], decoded, "SkewNormal", 0.5)
+    build_y_proba_raw(splits["B_test"], decoded, "SkewNormal", 0.5)
     assert steps_seen == [0.5, 0.5, 0.5]
 
 

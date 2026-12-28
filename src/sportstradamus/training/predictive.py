@@ -14,7 +14,7 @@ from scipy.stats import gamma as _scipy_gamma
 from scipy.stats import nbinom as _scipy_nbinom
 from scipy.stats import skewnorm as _scipy_skewnorm
 
-from sportstradamus.helpers.distributions import _dp_cdf_pmf, _dp_ppf, _mixnorm_cdf
+from sportstradamus.helpers.distributions import dp_cdf_pmf, dp_ppf, mixnorm_cdf
 from sportstradamus.training.baselines import get_target_normalization
 from sportstradamus.training.testset import (
     ACTUAL_COL,
@@ -24,7 +24,7 @@ from sportstradamus.training.testset import (
 )
 
 
-def _iqr(values: np.ndarray) -> float:
+def iqr(values: np.ndarray) -> float:
     """Inter-quartile range (75th - 25th percentile) of ``values``."""
     p75, p25 = np.percentile(np.asarray(values, dtype=float), [75, 25])
     return float(p75 - p25)
@@ -77,18 +77,18 @@ def _mix_ppf(
     hi = np.maximum(loc1, loc2) + _MIX_PPF_BRACKET_SIGMAS * smax
     for _ in range(_MIX_PPF_BISECT_ITERS):
         mid = 0.5 * (lo + hi)
-        below = _mixnorm_cdf(mid, w1, loc1, scale1, loc2, scale2) < q
+        below = mixnorm_cdf(mid, w1, loc1, scale1, loc2, scale2) < q
         lo = np.where(below, mid, lo)
         hi = np.where(below, hi, mid)
     return 0.5 * (lo + hi)
 
 
-def _infer_dist_from_columns(df: pd.DataFrame) -> str | None:
+def infer_dist_from_columns(df: pd.DataFrame) -> str | None:
     """Identify the distribution family from per-row parameter columns.
 
     Returns one of :data:`COMPONENT_SUM_DIST`, ``"Mixture"``, ``"SkewNormal"``,
     ``"NegBin"``, ``"ZINB"``, ``"DPO"``, ``"Gamma"``, ``"ZAGamma"`` based on which
-    params ``training.artifacts._step_persist_artifacts`` dumped into the
+    params ``training.artifacts.step_persist_artifacts`` dumped into the
     test-set CSV. ``None`` for legacy / synthetic frames
     missing every distribution param — those keep the back-compat point-IQR
     semantics.
@@ -193,7 +193,7 @@ def _decode_mix_params(
     )
 
 
-def _pred_ppf(df: pd.DataFrame, dist: str, q: float, *, strategy: str) -> np.ndarray:
+def pred_ppf(df: pd.DataFrame, dist: str, q: float, *, strategy: str) -> np.ndarray:
     """Per-row inverse CDF ``F⁻¹(q)`` of the predictive distribution.
 
     Shared by the Gate-4 pooled IQR and the PIT / coverage over-dispersion
@@ -247,7 +247,7 @@ def _pred_ppf(df: pd.DataFrame, dist: str, q: float, *, strategy: str) -> np.nda
     if dist == "DPO":
         mu = df["DP_MU"].to_numpy(dtype=float)
         phi = df["DP_PHI"].to_numpy(dtype=float)
-        return _dp_ppf(q, mu, phi)
+        return dp_ppf(q, mu, phi)
     if dist == "Gamma":
         # rate = concentration / EV; scale = 1 / rate = EV / concentration.
         a = df["Alpha"].to_numpy(dtype=float)
@@ -265,10 +265,10 @@ def _pred_ppf(df: pd.DataFrame, dist: str, q: float, *, strategy: str) -> np.nda
     raise ValueError(f"Unknown distribution family for analytical IQR: {dist!r}")
 
 
-def _iqr_pred_analytical(df: pd.DataFrame, dist: str, *, strategy: str) -> float:
+def iqr_pred_analytical(df: pd.DataFrame, dist: str, *, strategy: str) -> float:
     """Pooled analytical IQR of the predicted distribution across all rows.
 
-    Per-row ``q25 = F⁻¹(0.25)`` and ``q75 = F⁻¹(0.75)`` (via :func:`_pred_ppf`)
+    Per-row ``q25 = F⁻¹(0.25)`` and ``q75 = F⁻¹(0.75)`` (via :func:`pred_ppf`)
     are concatenated and the bag's ``percentile(75) − percentile(25)`` is the
     pooled IQR — a discrete approximation to the mixture-predictive IQR,
     validated against sample-based pooled IQR (M=1000, five real cells) to ≤ 0.001 on
@@ -276,12 +276,12 @@ def _iqr_pred_analytical(df: pd.DataFrame, dist: str, *, strategy: str) -> float
     sharpness-vs-calibration category error (Gneiting & Raftery 2007): conditional means
     always lose to realized-outcome spread.
     """
-    q25 = _pred_ppf(df, dist, 0.25, strategy=strategy)
-    q75 = _pred_ppf(df, dist, 0.75, strategy=strategy)
-    return _iqr(np.concatenate([q25, q75]))
+    q25 = pred_ppf(df, dist, 0.25, strategy=strategy)
+    q75 = pred_ppf(df, dist, 0.75, strategy=strategy)
+    return iqr(np.concatenate([q25, q75]))
 
 
-def _pred_cdf_pmf(
+def pred_cdf_pmf(
     df: pd.DataFrame, dist: str, y: np.ndarray, *, strategy: str
 ) -> tuple[np.ndarray, np.ndarray]:
     """Per-row predictive CDF ``F(y)`` and outcome point-mass ``P(Y=y)``.
@@ -322,7 +322,7 @@ def _pred_cdf_pmf(
         pmf = np.where(np.isclose(y, 0.0), gate, 0.0)
         return cdf, pmf
     if dist == "Mixture":
-        return _mixnorm_cdf(y, *_decode_mix_params(df, strategy)), np.zeros_like(y)
+        return mixnorm_cdf(y, *_decode_mix_params(df, strategy)), np.zeros_like(y)
     if dist in ("NegBin", "ZINB"):
         r = df["R"].to_numpy(dtype=float)
         p = df["NB_P"].to_numpy(dtype=float)
@@ -336,7 +336,7 @@ def _pred_cdf_pmf(
     if dist == "DPO":
         mu = df["DP_MU"].to_numpy(dtype=float)
         phi = df["DP_PHI"].to_numpy(dtype=float)
-        return _dp_cdf_pmf(y, mu, phi)
+        return dp_cdf_pmf(y, mu, phi)
     if dist in ("Gamma", "ZAGamma"):
         a = df["Alpha"].to_numpy(dtype=float)
         ev = df["EV"].to_numpy(dtype=float)

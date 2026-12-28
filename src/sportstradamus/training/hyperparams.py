@@ -15,6 +15,8 @@ logger = get_logger(__name__)
 _PROGRESS_EVERY_S = 2.0
 
 
+# Saved model pickles store this class by its module and name, so it keeps the underscore that
+# three modules import: a rename would stop every existing model loading.
 class _BoundedResponseFn:
     """Picklable callable that clamps a response function's output."""
 
@@ -54,7 +56,7 @@ def _suggest_params(trial, hp_dict):
 
 def _collect_calibrated_candidates(trials):
     """Every completed Lever-1 trial as a param dict tagged with its raw ``cv_loss`` and ``pit_ks``,
-    sorted by CRPS — the candidate set :func:`_pick_calibrated_candidate` picks the final HP from.
+    sorted by CRPS — the candidate set :func:`pick_calibrated_candidate` picks the final HP from.
     """
     completed = sorted(
         (t for t in trials if "pit_ks" in t.user_attrs),
@@ -145,7 +147,7 @@ def run_hyper_opt(
     KDE first, infeasible ones rank by violation) instead of a scalarized hinge, so scarce
     feasibility can no longer collapse the search into a pure PIT-KS minimizer. The return is then
     every completed trial's param dict tagged with its raw ``cv_loss``
-    and ``pit_ks``, sorted by ``cv_loss``, for :func:`_pick_calibrated_candidate`'s final pick.
+    and ``pit_ks``, sorted by ``cv_loss``, for :func:`pick_calibrated_candidate`'s final pick.
     """
     # Deferred: lightgbm and optuna are heavy, and only a search needs them.
     import lightgbm as lgb
@@ -290,7 +292,7 @@ DETERMINISTIC_FIXED_PARAMS = {
 }
 
 
-def _step_select_hyperparams(
+def step_select_hyperparams(
     X_train,
     dist: str,
     model,
@@ -307,7 +309,7 @@ def _step_select_hyperparams(
 
     When ``calibration_penalty`` is given (Lever 1, calibrated HP selection) the Optuna
     sampler is feasibility-constrained on the out-of-fold PIT-KS and the paths return every
-    completed trial (a list) for the caller's :func:`_pick_calibrated_candidate` final pick;
+    completed trial (a list) for the caller's :func:`pick_calibrated_candidate` final pick;
     every other case returns the single best param dict as before.
 
     Args:
@@ -317,7 +319,7 @@ def _step_select_hyperparams(
         use_hurdle: True when the hurdle path will fit the model later.
         deterministic: If True, use ``DETERMINISTIC_FIXED_PARAMS`` verbatim.
         calibration_penalty: Per-trial PIT-KS evaluator returned by
-            :func:`_calibration_penalty`; ``None`` for the plain-CRPS path.
+            :func:`build_calibration_penalty`; ``None`` for the plain-CRPS path.
         penalty_threshold: Gate-4 PIT-KS threshold paired with
             ``calibration_penalty``; ``None`` when penalty is None.
         opt_params_in: Warm-start params from the existing pickle, if any.

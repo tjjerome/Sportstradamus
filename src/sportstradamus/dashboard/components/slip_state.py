@@ -27,11 +27,11 @@ from sportstradamus.helpers import archive_market
 from sportstradamus.helpers.io import upsert_user_slip
 from sportstradamus.leg_schema import build_leg, game_key
 
-_LEGS = "slip_legs"
-_PLATFORM = "slip_platform"
-_BUILDER = "slip_builder"  # "constellation" | "simple"
-_BANKROLL = "slip_bankroll"
-_EDIT_ID = "edit_slip_id"
+LEGS = "slip_legs"
+PLATFORM = "slip_platform"
+BUILDER = "slip_builder"  # "constellation" | "simple"
+BANKROLL = "slip_bankroll"
+EDIT_ID = "edit_slip_id"
 # The app every page opens on (owner, 12-24): its button leads the platform toggle.
 DEFAULT_PLATFORM = "Underdog"
 
@@ -39,11 +39,11 @@ DEFAULT_PLATFORM = "Underdog"
 def init_slip_state() -> None:
     """Seed the plain (non-widget) slip-state keys once per session."""
     ss = st.session_state
-    ss.setdefault(_LEGS, [])
-    ss.setdefault(_PLATFORM, DEFAULT_PLATFORM)
-    ss.setdefault(_BUILDER, "constellation")
-    ss.setdefault(_BANKROLL, 1000.0)
-    ss.setdefault(_EDIT_ID, None)
+    ss.setdefault(LEGS, [])
+    ss.setdefault(PLATFORM, DEFAULT_PLATFORM)
+    ss.setdefault(BUILDER, "constellation")
+    ss.setdefault(BANKROLL, 1000.0)
+    ss.setdefault(EDIT_ID, None)
 
 
 def bankroll_input(key: str = "_bankroll_widget") -> None:
@@ -57,11 +57,11 @@ def bankroll_input(key: str = "_bankroll_widget") -> None:
     value = st.number_input(
         "Bankroll ($)",
         min_value=0.0,
-        value=float(st.session_state[_BANKROLL]),
+        value=float(st.session_state[BANKROLL]),
         step=50.0,
         key=key,
     )
-    st.session_state[_BANKROLL] = value
+    st.session_state[BANKROLL] = value
 
 
 def platform_toggle(platforms: Sequence[str], key: str, *, locked: bool = False) -> str:
@@ -73,7 +73,7 @@ def platform_toggle(platforms: Sequence[str], key: str, *, locked: bool = False)
     """
     ss = st.session_state
     options = sorted(platforms, key=lambda app: (app != DEFAULT_PLATFORM, app))
-    preferred = ss.get("entry_platform", ss[_PLATFORM])
+    preferred = ss.get("entry_platform", ss[PLATFORM])
     if preferred not in options:
         preferred = options[0]
     # A second press on the active button deselects it: the page stays on that app.
@@ -132,11 +132,11 @@ def load_slip(slip_row: Mapping, offers: pd.DataFrame) -> None:
     """Reopen a locked slip in its builder for editing (re-lock updates in place)."""
     platform = slip_row["platform"]
     clear_quotes()
-    st.session_state[_LEGS] = _legs_from_records(slip_row["legs"], platform, offers)
-    st.session_state[_PLATFORM] = platform
+    st.session_state[LEGS] = _legs_from_records(slip_row["legs"], platform, offers)
+    st.session_state[PLATFORM] = platform
     st.session_state.entry_platform = platform
-    st.session_state[_BUILDER] = slip_row["builder_type"]
-    st.session_state[_EDIT_ID] = slip_row["slip_id"]
+    st.session_state[BUILDER] = slip_row["builder_type"]
+    st.session_state[EDIT_ID] = slip_row["slip_id"]
 
 
 def load_story(story_legs: Sequence[Mapping], platform: str, offers: pd.DataFrame) -> None:
@@ -146,32 +146,32 @@ def load_story(story_legs: Sequence[Mapping], platform: str, offers: pd.DataFram
     (``leg_schema.build_leg`` output), re-resolved against the live board.
     """
     clear_quotes()
-    st.session_state[_LEGS] = _legs_from_records(story_legs, platform, offers)
-    st.session_state[_PLATFORM] = platform
-    st.session_state[_BUILDER] = "constellation"
-    st.session_state[_EDIT_ID] = None
+    st.session_state[LEGS] = _legs_from_records(story_legs, platform, offers)
+    st.session_state[PLATFORM] = platform
+    st.session_state[BUILDER] = "constellation"
+    st.session_state[EDIT_ID] = None
 
 
 def add_to_simple_slip(row: Mapping) -> None:
     """Carry an active slip between the two builders without replacing selected legs."""
     ss = st.session_state
-    if not ss[_LEGS]:
-        ss[_EDIT_ID] = None
-        ss[_PLATFORM] = row["Platform"]
-    if row["Platform"] != ss[_PLATFORM]:
+    if not ss[LEGS]:
+        ss[EDIT_ID] = None
+        ss[PLATFORM] = row["Platform"]
+    if row["Platform"] != ss[PLATFORM]:
         return
-    ss[_BUILDER] = "simple"
+    ss[BUILDER] = "simple"
     add_leg(row)
 
 
 def add_leg(row: Mapping) -> None:
     """Append an offer row to the active slip as it stands, whichever builder holds it."""
     clear_quotes()
-    st.session_state[_LEGS].append(build_leg(row))
+    st.session_state[LEGS].append(build_leg(row))
 
 
 def remove_leg(i: int) -> None:
-    legs = st.session_state[_LEGS]
+    legs = st.session_state[LEGS]
     if 0 <= i < len(legs):
         clear_quotes()
         legs.pop(i)
@@ -179,8 +179,8 @@ def remove_leg(i: int) -> None:
 
 def clear_slip() -> None:
     clear_quotes()
-    st.session_state[_LEGS] = []
-    st.session_state[_EDIT_ID] = None
+    st.session_state[LEGS] = []
+    st.session_state[EDIT_ID] = None
 
 
 def lock_in(score: SlipScore, headline: str, shrinkage: float) -> None:
@@ -191,14 +191,14 @@ def lock_in(score: SlipScore, headline: str, shrinkage: float) -> None:
     display-string projection. ``ev`` (the fitted value, ``None`` on a slip the fit did
     not price) is stored beside ``model_ev`` (the model's claim).
     """
-    legs = st.session_state[_LEGS]
+    legs = st.session_state[LEGS]
     games = set(map(game_key, legs))
     leagues = {leg["league"] for leg in legs}
     row = {
-        "slip_id": st.session_state[_EDIT_ID] or str(uuid.uuid4()),
+        "slip_id": st.session_state[EDIT_ID] or str(uuid.uuid4()),
         "saved_at": datetime.now().isoformat(timespec="seconds"),
-        "builder_type": st.session_state[_BUILDER],
-        "platform": st.session_state[_PLATFORM],
+        "builder_type": st.session_state[BUILDER],
+        "platform": st.session_state[PLATFORM],
         "League": leagues.pop() if len(leagues) == 1 else "MULTI",
         "Game": legs[0]["game"] if len(games) == 1 else "MULTI",
         "legs": legs,
@@ -210,11 +210,11 @@ def lock_in(score: SlipScore, headline: str, shrinkage: float) -> None:
         "pricing_version": "entry_v1",
         "pair_modifier": math.prod(modifier for _, _, modifier in score.pair_mods),
         "payout_tiers": list(score.tiers),
-        "payout_quoted": active_payout_tiers(legs, st.session_state[_PLATFORM]) is not None,
+        "payout_quoted": active_payout_tiers(legs, st.session_state[PLATFORM]) is not None,
         "payout_approximate": score.payout_approximate,
         "ev": score.ev,
         "model_ev": score.model_ev,
-        "bankroll": float(st.session_state[_BANKROLL]),
+        "bankroll": float(st.session_state[BANKROLL]),
         "stake": float(score.stake),
         "shrinkage": shrinkage,
         "headline": headline,

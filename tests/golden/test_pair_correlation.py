@@ -712,16 +712,16 @@ def no_simulation_store(monkeypatch) -> None:
 
 @pytest.fixture
 def writes(tmp_path, monkeypatch) -> list:
-    """The store lands under ``tmp_path``; each ``_atomic_write_parquet`` call lists its path."""
+    """The store lands under ``tmp_path``; each ``atomic_write_parquet`` call lists its path."""
     monkeypatch.setattr(pair_links, "LEAGUES_DIR", tmp_path)
     paths = []
-    write = pair_links._atomic_write_parquet
+    write = pair_links.atomic_write_parquet
 
     def recorded(frame, path):
         paths.append(path)
         write(frame, path)
 
-    monkeypatch.setattr(pair_links, "_atomic_write_parquet", recorded)
+    monkeypatch.setattr(pair_links, "atomic_write_parquet", recorded)
     return paths
 
 

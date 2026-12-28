@@ -3,7 +3,7 @@
 import pandas as pd
 
 from sportstradamus.strategies import entry_boards
-from sportstradamus.strategies._ledger_selection import Entry, candidates
+from sportstradamus.strategies.ledger_selection import Entry, candidates
 
 # Keep eligibility fixed to the replay, even if new sports or platforms launch.
 _LEAGUES = ("NBA", "NFL", "NHL")

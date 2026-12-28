@@ -40,15 +40,15 @@ from sportstradamus.dashboard.components.constellation_slate import (
 )
 from sportstradamus.dashboard.components.constellation_spacing import (
     _CAPTION_GAP_PX,
-    _CHAR_WIDTH_EM,
-    _FRAME_INSET,
     _LINE_HEIGHT_EM,
     _PLACEMENTS,
-    _STAR_GAP_PX,
+    CHAR_WIDTH_EM,
     DEFAULT_STARS,
+    FRAME_INSET,
     MIN_PER_TEAM,
     PX_PER_UNIT,
     PX_PER_UNIT_MOBILE,
+    STAR_GAP_PX,
     X_RANGE,
     Y_RANGE,
     default_stars,
@@ -386,7 +386,7 @@ def test_main_stars_keep_their_clearance_on_both_viewports():
             (ax, ay), size_a, *_ = stars[one]
             (bx, by), size_b, *_ = stars[other]
             apart = math.hypot((ax - bx) * px[0], (ay - by) * px[1])
-            assert apart >= (size_a + size_b) / 2 + _STAR_GAP_PX - 1e-9, (one, other, mobile, wider)
+            assert apart >= (size_a + size_b) / 2 + STAR_GAP_PX - 1e-9, (one, other, mobile, wider)
 
 
 def test_a_busy_games_stars_all_sit_on_the_drawing():
@@ -425,7 +425,7 @@ def test_caption_boxes_never_overlap():
             if not text:
                 continue
             height = _LINE_HEIGHT_EM * font_px
-            width = len(text) * _CHAR_WIDTH_EM * font_px
+            width = len(text) * CHAR_WIDTH_EM * font_px
             dx, dy = _SHIFT[place]
             shift_x = dx * (size / 2 + _CAPTION_GAP_PX + width / 2)
             shift_y = dy * (size / 2 + _CAPTION_GAP_PX + height / 2)
@@ -488,14 +488,14 @@ def test_deep_stars_clear_every_main_star():
     for one, other in itertools.combinations(sorted(stars), 2):
         (pos_a, size_a), (pos_b, size_b) = stars[one], stars[other]
         gap = _apart(pos_a, pos_b, PX_PER_UNIT) - (size_a + size_b) / 2
-        assert gap >= _STAR_GAP_PX - 1e-9, (one, other, gap)
+        assert gap >= STAR_GAP_PX - 1e-9, (one, other, gap)
 
 
 def test_deep_stars_never_leave_the_frame():
     pool = pd.DataFrame([_dp_row("A", "NYK", 0.4), _dp_row("Z", "SAS", 0.35)])
     deep_pool = pd.DataFrame([_dp_row(f"D{i:02d}", ("NYK", "SAS")[i % 2], None) for i in range(24)])
     for (x, y), _ in _dp_stars(constellation_figure([], None, pool, deep_pool=deep_pool)).values():
-        assert abs(x) <= X_RANGE * _FRAME_INSET and abs(y) <= Y_RANGE * _FRAME_INSET
+        assert abs(x) <= X_RANGE * FRAME_INSET and abs(y) <= Y_RANGE * FRAME_INSET
 
 
 def _wd_ladder(n: int, *, teams: tuple[str, str] = ("NYK", "SAS")) -> pd.DataFrame:

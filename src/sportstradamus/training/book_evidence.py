@@ -10,7 +10,7 @@ from sportstradamus.training import calibration
 logger = get_logger(__name__)
 
 
-def _split_quote_authenticity_mask(splits: dict, split: str) -> np.ndarray:
+def split_quote_authenticity_mask(splits: dict, split: str) -> np.ndarray:
     """Return a row-aligned mask for quotes that may contribute book evidence.
 
     Current matrices carry the explicit provenance contract, where only a sportsbook
@@ -44,17 +44,17 @@ def _split_quote_authenticity_mask(splits: dict, split: str) -> np.ndarray:
     return (archived_values & ~synthetic_values).to_numpy(dtype=bool)
 
 
-def _authentic_book_over(splits: dict, split: str) -> np.ndarray:
+def authentic_book_over(splits: dict, split: str) -> np.ndarray:
     """Per-row book over-probability of ``split``, NaN where the row has no authentic quote.
 
     Synthetic and EV-inverted quotes carry no market opinion. ``fit_posthoc`` (``book=``) and
     ``apply_book_pull`` both read NaN as "no book".
     """
     book = splits[f"B_{split}"]["Odds"].to_numpy(dtype=float)
-    return np.where(_split_quote_authenticity_mask(splits, split), book, np.nan)
+    return np.where(split_quote_authenticity_mask(splits, split), book, np.nan)
 
 
-def _blend_fit_clusters(splits: dict, mask: np.ndarray) -> np.ndarray:
+def blend_fit_clusters(splits: dict, mask: np.ndarray) -> np.ndarray:
     """Per-row cluster ids for the blend-weight fit: player identity, with the same
     date fallback for team markets as :func:`_calibration_folds`.
     """
@@ -62,16 +62,16 @@ def _blend_fit_clusters(splits: dict, mask: np.ndarray) -> np.ndarray:
     if key is None:
         key = splits["dates_validation"]
     # The metadata series keep the Date-sorted split order while B_validation (and the mask
-    # built over its index) were index-sorted in _step_predict_splits: align by label.
+    # built over its index) were index-sorted in step_predict_splits: align by label.
     return key.reindex(splits["B_validation"].index).to_numpy()[mask]
 
 
-def _blend_fit_cluster_count(splits: dict, mask: np.ndarray) -> int:
+def blend_fit_cluster_count(splits: dict, mask: np.ndarray) -> int:
     """Distinct clusters the blend-weight fit would see under ``mask``."""
-    return len(np.unique(_blend_fit_clusters(splits, mask))) if mask.any() else 0
+    return len(np.unique(blend_fit_clusters(splits, mask))) if mask.any() else 0
 
 
-def _blend_fit_supported(splits: dict, mask: np.ndarray) -> bool:
+def blend_fit_supported(splits: dict, mask: np.ndarray) -> bool:
     """Whether the authentic validation rows carry enough evidence to fit a blend weight.
 
     The floor is the one the 1-SE rule's clustered SE already uses; below it the fit is a
@@ -81,8 +81,8 @@ def _blend_fit_supported(splits: dict, mask: np.ndarray) -> bool:
     cell just above it can fit ``w`` on the whole frame while its folds — and the dumped test
     rows — serve model-only.
     """
-    n_clusters = _blend_fit_cluster_count(splits, mask)
-    if n_clusters >= calibration._ONE_SE_MIN_CLUSTERS:
+    n_clusters = blend_fit_cluster_count(splits, mask)
+    if n_clusters >= calibration.ONE_SE_MIN_CLUSTERS:
         return True
     if mask.any():
         logger.warning(
@@ -90,6 +90,6 @@ def _blend_fit_supported(splits: dict, mask: np.ndarray) -> bool:
             "(floor %d); serving model-only",
             int(mask.sum()),
             n_clusters,
-            calibration._ONE_SE_MIN_CLUSTERS,
+            calibration.ONE_SE_MIN_CLUSTERS,
         )
     return False

@@ -54,7 +54,7 @@ def _deduplicated(
     return unique
 
 
-def _seed_corners(context: CellContext) -> list[tuple[StrategySpec, dict[str, str]]]:
+def seed_corners(context: CellContext) -> list[tuple[StrategySpec, dict[str, str]]]:
     """The cell's independently proven recipes, then its reconstructed stat_meta incumbent.
 
     These are the corners confirmation may nominate without a board row behind them: each
@@ -62,13 +62,13 @@ def _seed_corners(context: CellContext) -> list[tuple[StrategySpec, dict[str, st
     reads this directly.
     """
     candidates = _declared_corners(CONFIRM_EVIDENCE_CORNERS, context)
-    incumbent = _incumbent_corner(context)
+    incumbent = incumbent_corner(context)
     if incumbent is not None:
         candidates.append(incumbent)
     return _deduplicated(context, candidates)
 
 
-def _enqueued_corners(context: CellContext) -> list[tuple[StrategySpec, dict[str, str]]]:
+def enqueued_corners(context: CellContext) -> list[tuple[StrategySpec, dict[str, str]]]:
     """Every corner the sweep evaluates ahead of the sampler, in enqueue order.
 
     Mandatory cell corners lead — a recipe whose evidence predates the current matrix has to be
@@ -80,7 +80,7 @@ def _enqueued_corners(context: CellContext) -> list[tuple[StrategySpec, dict[str
     return _deduplicated(
         context,
         _declared_corners(MANDATORY_SWEEP_CORNERS, context)
-        + _seed_corners(context)
+        + seed_corners(context)
         + _frontier_corners(context),
     )
 
@@ -131,7 +131,7 @@ def _spec_frontier(context: CellContext, spec: StrategySpec) -> list[dict[str, s
     return frontier
 
 
-def _incumbent_corner(context: CellContext) -> tuple[StrategySpec, dict[str, str]] | None:
+def incumbent_corner(context: CellContext) -> tuple[StrategySpec, dict[str, str]] | None:
     """The cell's current stat_meta recipe read back as a registered corner, if it still is one.
 
     Controls the cell never persisted are filled from the strategy's historical effective

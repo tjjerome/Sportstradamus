@@ -23,7 +23,7 @@ import pandas as pd
 from sportstradamus import data
 from sportstradamus.helpers.io import (
     LEAGUES_DIR,
-    _atomic_write_json,
+    atomic_write_json,
     market_file_slug,
     read_gamelog,
     read_history,
@@ -350,7 +350,7 @@ def refit(stat_data: Stats) -> None:
         "pairs": int(by_scope.sum()),
     }
     rounded = json.loads(json.dumps(table), parse_float=lambda text: round(float(text), _PLACES))
-    _atomic_write_json(
+    atomic_write_json(
         {"fitted": fitted, "table": rounded},
         LEAGUES_DIR / league.lower() / pair_correlation.TABLE_FILE,
     )

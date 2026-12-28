@@ -48,9 +48,9 @@ from sportstradamus.dashboard.components.satellite_picker import (
 from sportstradamus.dashboard.components.scars import coming_scar
 from sportstradamus.dashboard.components.slip_readout import rail_lines
 from sportstradamus.dashboard.components.slip_state import (
-    _BANKROLL,
-    _LEGS,
-    _PLATFORM,
+    BANKROLL,
+    LEGS,
+    PLATFORM,
     add_leg,
     clear_slip,
     lock_in,
@@ -148,8 +148,8 @@ def render_constellation_builder(
     if focus is None:
         st.info("Pick a game above to see its constellation.")
         return
-    legs = st.session_state[_LEGS]
-    platform = st.session_state[_PLATFORM]
+    legs = st.session_state[LEGS]
+    platform = st.session_state[PLATFORM]
     league, date, game = focus
     pool = offers.loc[game_mask(offers, league, game, date) & (offers["Platform"] == platform)]
     # Every focus-game leg goes to the map: the figure promotes anything outside its
@@ -215,13 +215,13 @@ def _render_leg_panel(
 
 def render_simple_builder(pair_rho: Mapping, mods: Mapping, *, key_prefix: str = "sb") -> None:
     """Any-game grade-only editor (no thesis); legs come from a Board selection."""
-    legs = st.session_state[_LEGS]
+    legs = st.session_state[LEGS]
     if not legs:
         return
     _render_leg_list(key_prefix)
     if len(legs) < 2:
         return
-    platform = st.session_state[_PLATFORM]
+    platform = st.session_state[PLATFORM]
     valid, reason = validate_parlay_legs(legs, platform=platform)
     if not valid:
         st.warning(reason)
@@ -252,7 +252,7 @@ def _render_price(
         pair_rho,
         mods,
         platform=platform,
-        bankroll=Decimal(str(st.session_state[_BANKROLL])),
+        bankroll=Decimal(str(st.session_state[BANKROLL])),
         shrinkage=shrink,
         mixed_quote=active_mixed_quote(legs, platform),
         payout_tiers=active_payout_tiers(legs, platform),
@@ -271,7 +271,7 @@ def _render_leg_list(
     it on the map, and ``columns`` then flows that read-only list across that many
     side-by-side columns.
     """
-    legs = st.session_state[_LEGS]
+    legs = st.session_state[LEGS]
     cols = st.columns(columns) if not removable and columns > 1 else None
     shown = 0
     for i, leg in enumerate(legs):
@@ -375,7 +375,7 @@ def _draw_detail_dialog(offers: pd.DataFrame) -> None:
     row = offers.loc[stack[-1]]
     game_pool = offers[
         game_mask(offers, row["League"], row["Game"], row["Date"])
-        & (offers["Platform"] == st.session_state[_PLATFORM])
+        & (offers["Platform"] == st.session_state[PLATFORM])
     ]
     show_detail(row, game_pool)
 
@@ -392,7 +392,7 @@ def _apply_constellation_action(
     only moves the slip toward its state and a repeat is a no-op: a lit star missing from
     the slip is added from its ``pool`` row (an ordinary or deep star), else its
     ``wider_groups`` row (a sky star from another game); an unlit star in the slip is
-    removed. Matches run against the canonical slip (``st.session_state[_LEGS]``) — the
+    removed. Matches run against the canonical slip (``st.session_state[LEGS]``) — the
     map is drawn over the focus game's *filtered* leg view, so matching that throwaway
     copy would drop an add and mis-index a remove once a slip has cross-game legs.
     ``detail`` seeds the offer dialog without touching the slip. The applied ``seq`` is
@@ -403,7 +403,7 @@ def _apply_constellation_action(
     if value is None or value["seq"] <= st.session_state.get(applied_key, 0):
         return False
     st.session_state[applied_key] = value["seq"]
-    legs = st.session_state[_LEGS]
+    legs = st.session_state[LEGS]
     mains = ladder_mains(pool)
     for star, lit in value["lit"].items():
         keys = [star_key(leg, mains) for leg in legs]

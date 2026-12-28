@@ -18,7 +18,7 @@ from sportstradamus.prediction.joint import pair_excess
 from sportstradamus.prediction.payouts import UNDERDOG_FLEX_CAP
 from sportstradamus.scripts import entry_ranking
 from sportstradamus.strategies import entry_replay
-from sportstradamus.strategies._ledger_selection import candidates
+from sportstradamus.strategies.ledger_selection import candidates
 
 # Keep date resampling reproducible on reruns.
 _SEED = 1216

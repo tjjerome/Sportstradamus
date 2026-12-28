@@ -1,7 +1,7 @@
 """Score one trained corner through the production ship gates.
 
-``_score_corner`` loads a corner's dump and runs ``gate_row`` and ``apply_thresholds`` on it,
-the code production ships on, with no re-fit on the scored rows. ``_run_and_score`` trains the
+``score_corner`` loads a corner's dump and runs ``gate_row`` and ``apply_thresholds`` on it,
+the code production ships on, with no re-fit on the scored rows. ``run_and_score_corner`` trains the
 corner first and records a failed training as a non-shipping row, so one bad corner never
 loses a cell's board.
 """
@@ -26,12 +26,12 @@ from sportstradamus.training.model_strategy.registry import (
     corner_fingerprint,
     get_strategy,
 )
-from sportstradamus.training.model_strategy.sweep_cells import _cell_context
+from sportstradamus.training.model_strategy.sweep_cells import cell_context
 from sportstradamus.training.model_strategy.sweep_trials import (
-    _MEDITATE_TRIAL_TIMEOUT_S,
-    _decode_strategy,
-    _dump_paths,
-    _run_deterministic_meditate,
+    MEDITATE_TRIAL_TIMEOUT_S,
+    corner_decode_strategy,
+    dump_paths,
+    run_deterministic_meditate,
 )
 from sportstradamus.training.testset import load_test_set
 
@@ -40,7 +40,7 @@ from sportstradamus.training.testset import load_test_set
 # ZINB), a timeout, or a numerical blow-up. A sweep over hundreds of corners records the bad one
 # non-shipping and continues rather than losing the whole board; -inf slack sorts it last and keeps
 # it out of every ship/candidate filter.
-_FAILED_CORNER_SLACK: float = float("-inf")
+FAILED_CORNER_SLACK: float = float("-inf")
 
 # Deterministic trials rank on the holdout-blind cross-fit frame (meditate --holdout-blind), never
 # on the rows the ship gate scores. The marker rides every row so the 1161 legacy rows — same gate
@@ -52,7 +52,7 @@ EVAL_SPLIT_CROSSFIT: str = "crossfit_validation"
 EVAL_SPLIT_TEST: str = "test"
 
 
-def _score_corner(
+def score_corner(
     league: str,
     market: str,
     corner: dict[str, str],
@@ -67,13 +67,13 @@ def _score_corner(
     normalization or the canonical no-transform count value. ``dispersion_cal`` / ``skew_cal`` are read
     from the pickle for context only (a count cell dumps ``skew_cal`` absent → 0.0).
 
-    The paths are the caller's: the sweep's deterministic dump (:func:`_dump_paths`), or the
+    The paths are the caller's: the sweep's deterministic dump (:func:`dump_paths`), or the
     confirm walk's blind full-HPO sandbox. Both hold cross-fit validation rows, so one scorer ranks
     both.
     """
     df = load_test_set(csv_path, SHIP_PRED_COL)
     filedict = pd.read_pickle(mdl_path)  # noqa: S301 - a model file this box wrote
-    context = _cell_context(league, market)
+    context = cell_context(league, market)
     artifact_identity = validate_strategy_artifacts(
         spec,
         corner,
@@ -83,7 +83,7 @@ def _score_corner(
         market=market,
         matrix_hash=str(context.matrix_sha256),
     )
-    decode = _decode_strategy(corner)
+    decode = corner_decode_strategy(corner)
     row = apply_thresholds(
         gate_row(
             df,
@@ -128,35 +128,35 @@ def _score_corner(
     }
 
 
-def _failed_gates(row: object) -> list[str]:
+def failed_gates(row: object) -> list[str]:
     """The scored gates a corner fails (empty when it ships). Accepts a dict or a DataFrame row."""
     return [g for g in SHIP_GATES if not row.get(f"{g}_pass", True)]
 
 
-def _verdict(row: object) -> str:
+def corner_verdict(row: object) -> str:
     """``SHIP`` or ``KILL: g4 g5`` naming the failing gates — the human-scannable corner outcome."""
     if row.get("ships"):
         return "SHIP"
-    failed = _failed_gates(row)
+    failed = failed_gates(row)
     return "KILL: " + " ".join(failed) if failed else "KILL"
 
 
-def _run_and_score(
+def run_and_score_corner(
     league: str,
     market: str,
     strategy_slug: str,
     corner: dict[str, str],
-    timeout_s: int = _MEDITATE_TRIAL_TIMEOUT_S,
+    timeout_s: int = MEDITATE_TRIAL_TIMEOUT_S,
 ) -> dict[str, object]:
     """Train the ``corner`` retrain trial and score it; tag the row with its family.
 
     Calibration is not re-fit here: the dump already carries the pipeline's cross-fit
-    out-of-fold calibration, and :func:`_score_corner` reads it off the dump via the production
+    out-of-fold calibration, and :func:`score_corner` reads it off the dump via the production
     :func:`gate_rows.gate_row` — no test re-fit. The dump is keyed by subdir, so scoring right after
     this trial's train — before the next sequential trial overwrites it — keeps the loss/mode axes
     honest without a per-corner dump path (which is also why the sweep always retrains rather than
     reusing a dump). A corner whose meditate errors or times out is caught and returned as a
-    non-shipping row (:data:`_FAILED_CORNER_SLACK`) naming the exception in ``failure``, so one bad
+    non-shipping row (:data:`FAILED_CORNER_SLACK`) naming the exception in ``failure``, so one bad
     corner never aborts the board — and, cached under its fingerprint, so a resumed run never
     retrains a reliable crash. Display is the caller's: :class:`SearchProgress` renders the row.
 
@@ -166,7 +166,7 @@ def _run_and_score(
     ``--resume`` would then never retrain any of them.
     """
     spec = get_strategy(strategy_slug)
-    context = _cell_context(league, market)
+    context = cell_context(league, market)
     identity = build_artifact_identity(
         spec.slug,
         league,
@@ -178,10 +178,8 @@ def _run_and_score(
     # built from these samples needs to include — that wait is real time the operator waits.
     start = time.monotonic()
     try:
-        _run_deterministic_meditate(league, market, corner, spec, timeout_s)
-        row = _score_corner(
-            league, market, corner, spec, *_dump_paths(league, market, corner, spec)
-        )
+        run_deterministic_meditate(league, market, corner, spec, timeout_s)
+        row = score_corner(league, market, corner, spec, *dump_paths(league, market, corner, spec))
     except (
         InactiveStrategyArtifactError,
         subprocess.CalledProcessError,
@@ -191,7 +189,7 @@ def _run_and_score(
             raise
         row = {
             **corner,
-            "slack": _FAILED_CORNER_SLACK,
+            "slack": FAILED_CORNER_SLACK,
             "ships": False,
             "eval_split": EVAL_SPLIT_CROSSFIT,
             "failure": type(exc).__name__,

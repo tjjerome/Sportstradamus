@@ -11,28 +11,28 @@ import pathlib
 import numpy as np
 import pandas as pd
 
-from sportstradamus.helpers.io import _atomic_write_parquet, market_file_slug
+from sportstradamus.helpers.io import atomic_write_parquet, market_file_slug
 from sportstradamus.helpers.training_quotes import AUTHENTIC, PRICED_AUTHENTICITY
 from sportstradamus.scripts.tail_pricing import ladder_rungs
 from sportstradamus.training.gate_rows import SHIP_PRED_COL
 from sportstradamus.training.model_strategy import priced_select
 from sportstradamus.training.model_strategy.progress import echo_above_bar
 from sportstradamus.training.model_strategy.registry import CellContext, StrategySpec
-from sportstradamus.training.model_strategy.sweep_board import _board_float
-from sportstradamus.training.model_strategy.sweep_cells import _REPO_ROOT, _training_matrix_path
-from sportstradamus.training.model_strategy.sweep_scoring import _failed_gates
-from sportstradamus.training.model_strategy.sweep_trials import _archive_read_only, _dump_paths
+from sportstradamus.training.model_strategy.sweep_board import board_float
+from sportstradamus.training.model_strategy.sweep_cells import REPO_ROOT, training_matrix_path
+from sportstradamus.training.model_strategy.sweep_scoring import failed_gates
+from sportstradamus.training.model_strategy.sweep_trials import archive_read_only, dump_paths
 from sportstradamus.training.ship_config import STAT_META_PATH, WITHHELD, load_stat_meta
 from sportstradamus.training.testset import load_test_set
 
 # A priced cell's ladder rungs, read once per matrix and kept for every later sweep of it (PR-1.3).
-_PRICED_RUNGS_ROOT = _REPO_ROOT / "research" / "priced_rungs"
+_PRICED_RUNGS_ROOT = REPO_ROOT / "research" / "priced_rungs"
 # A priced cell's TPE value for a corner PR-1.4 excludes: past every eligible corner's shrunk
 # contrast (a few units at most), less its slack, so slack still orders the excluded.
 _INFEASIBLE_OBJECTIVE = 1e9
 
 
-def _priced_baseline(context: CellContext, csv_path: pathlib.Path) -> priced_select.Baseline | None:
+def priced_baseline(context: CellContext, csv_path: pathlib.Path) -> priced_select.Baseline | None:
     """What a cell's recipes are priced against under PR-1, or ``None`` on a tier-U cell.
 
     ``csv_path`` is a blind dump of the cell's validation half: the incumbent's on a live cell,
@@ -58,12 +58,12 @@ def _priced_baseline(context: CellContext, csv_path: pathlib.Path) -> priced_sel
                     "player": rows["Player"].to_numpy(),
                 }
             )
-            with _archive_read_only() as con:
+            with archive_read_only() as con:
                 found = ladder_rungs(con, league, market, keys)
             posted = rows.iloc[found["rid"].to_numpy()][["Player", "Date", "Result"]]
             # Atomic: a sweep killed mid-write would leave a truncated cache every later sweep
             # of the cell reads as a hit.
-            _atomic_write_parquet(
+            atomic_write_parquet(
                 posted.reset_index(drop=True).assign(
                     Platform=found["platform"], Line=found["line"], last_poll=found["last_poll"]
                 ),
@@ -74,11 +74,11 @@ def _priced_baseline(context: CellContext, csv_path: pathlib.Path) -> priced_sel
         incumbent = rows
     if tier == "U":
         return None
-    matrix = pd.read_parquet(_training_matrix_path(league, market), columns=["Result"])
+    matrix = pd.read_parquet(training_matrix_path(league, market), columns=["Result"])
     return priced_select.Baseline(tier, incumbent, float(matrix["Result"].max()))
 
 
-def _priced(
+def priced(
     row: dict[str, object],
     baseline: priced_select.Baseline | None,
     context: CellContext,
@@ -88,7 +88,7 @@ def _priced(
     """``row`` with PR-1 columns read off the corner's dump before the next corner overwrites it."""
     if baseline is None or "failure" in row:
         return row
-    csv_path, _ = _dump_paths(context.league, context.market, corner, spec)
+    csv_path, _ = dump_paths(context.league, context.market, corner, spec)
     dump = load_test_set(csv_path, SHIP_PRED_COL)
     cell = market_file_slug(context.league, context.market)
     return {**row, **priced_select.selection_columns(dump, baseline, cell)}
@@ -96,11 +96,11 @@ def _priced(
 
 def _priced_eligible(row: dict[str, object]) -> bool:
     """PR-1.4: all six gates pass and no served mean past twice the matrix's largest outcome."""
-    ratio = _board_float(row, "priced_mean_ratio")
+    ratio = board_float(row, "priced_mean_ratio")
     return bool(row["ships"]) and ratio is not None and ratio <= priced_select.MEAN_SANITY
 
 
-def _objective_value(row: dict[str, object], baseline: priced_select.Baseline | None) -> float:
+def objective_value(row: dict[str, object], baseline: priced_select.Baseline | None) -> float:
     """What TPE minimizes for a corner: a priced cell's shrunk contrast, else negated slack.
 
     Slack stays RAW: pricing the ledger discounts into it would let the sampler optimize against
@@ -109,22 +109,22 @@ def _objective_value(row: dict[str, object], baseline: priced_select.Baseline | 
     """
     if baseline is None:
         return -float(row["slack"])
-    shrunk = _board_float(row, "priced_shrunk")
+    shrunk = board_float(row, "priced_shrunk")
     if shrunk is not None and _priced_eligible(row):
         return shrunk
     return _INFEASIBLE_OBJECTIVE - float(row["slack"])
 
 
-def _echo_best_excluded(league: str, market: str, scored: dict[str, dict[str, object]]) -> None:
+def echo_best_excluded(league: str, market: str, scored: dict[str, dict[str, object]]) -> None:
     """PR-1.4's record: the best priced corner eligibility excluded, and what excluded it."""
     excluded = [
         row
         for row in scored.values()
-        if _board_float(row, "priced_shrunk") is not None and not _priced_eligible(row)
+        if board_float(row, "priced_shrunk") is not None and not _priced_eligible(row)
     ]
     if excluded:
         best = min(excluded, key=lambda row: float(row["priced_shrunk"]))
-        why = " ".join(_failed_gates(best)) or "mean scan"
+        why = " ".join(failed_gates(best)) or "mean scan"
         echo_above_bar(
             f"  {league} {market}: best excluded priced corner {best['family']} "
             f"{best['controls_json']} shrunk {float(best['priced_shrunk']):+.3f} ({why})"

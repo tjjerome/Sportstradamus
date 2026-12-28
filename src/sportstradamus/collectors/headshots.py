@@ -36,7 +36,7 @@ from PIL import Image
 from tqdm import tqdm
 
 from sportstradamus import data
-from sportstradamus.helpers.io import _atomic_write_parquet, _gamelog_paths, read_parquet_safe
+from sportstradamus.helpers.io import atomic_write_parquet, gamelog_paths, read_parquet_safe
 from sportstradamus.helpers.scraping import Scrape
 from sportstradamus.helpers.text import remove_accents
 
@@ -125,7 +125,7 @@ def _enumerate(league: str) -> pd.DataFrame:
     """
     id_col, name_col, team_col = _GAMELOG_COLUMNS[league]
     columns = [id_col, name_col, team_col] + (["season"] if league == "NFL" else [])
-    gamelog = read_parquet_safe(_gamelog_paths(league)["gamelog"], columns=columns)
+    gamelog = read_parquet_safe(gamelog_paths(league)["gamelog"], columns=columns)
     players = pd.DataFrame(
         {
             "id": gamelog[id_col].astype(str),
@@ -244,5 +244,5 @@ def headshots(leagues: tuple[str, ...], force: bool) -> None:
                     "status": status,
                 }
     finally:
-        _atomic_write_parquet(pd.DataFrame(list(index.values())), INDEX_PATH)
+        atomic_write_parquet(pd.DataFrame(list(index.values())), INDEX_PATH)
         click.echo("headshots: " + " ".join(f"{k}={v}" for k, v in sorted(counts.items())))

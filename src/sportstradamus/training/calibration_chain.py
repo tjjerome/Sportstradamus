@@ -8,30 +8,30 @@ import pandas as pd
 
 from sportstradamus.helpers import apply_book_pull, apply_temperature
 from sportstradamus.training import posthoc
-from sportstradamus.training.book_evidence import _authentic_book_over, _blend_fit_clusters
-from sportstradamus.training.decode import _shift_mixture, _step_decode_predictions
-from sportstradamus.training.dispersion import _step_calibrate_dispersion
-from sportstradamus.training.fusion import _step_fuse_predictions
+from sportstradamus.training.book_evidence import authentic_book_over, blend_fit_clusters
+from sportstradamus.training.decode import shift_mixture, step_decode_predictions
+from sportstradamus.training.dispersion import step_calibrate_dispersion
+from sportstradamus.training.fusion import step_fuse_predictions
 from sportstradamus.training.group_conditional_cdf import (
     AffineCalibrationFit,
     AffinePredictive,
     TwoPartCalibrationFit,
     affine_cdf_endpoints,
 )
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_affine import (
-    _step_apply_affine_groupcdf_candidate,
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_affine import (
+    step_apply_affine_groupcdf_candidate,
 )
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_shared import (
     STRUCTURAL_ROW_FIELDS,
 )
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part import (
-    _step_apply_two_part_groupcdf_candidate,
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_two_part import (
+    step_apply_two_part_groupcdf_candidate,
 )
 from sportstradamus.training.labels import over_label
 from sportstradamus.training.line_probabilities import (
-    _build_y_proba_raw,
-    _step_calibrate_temperature,
-    _step_compute_test_probabilities,
+    build_y_proba_raw,
+    step_calibrate_temperature,
+    step_compute_test_probabilities,
 )
 from sportstradamus.training.structural_strategies import AFFINE_STRATEGY, TWO_PART_STRATEGY
 
@@ -72,10 +72,10 @@ def _step_correct_fused_mean(
         posthoc_slug, blob, fused["weighted_mean_val"], gate_val
     )
     if dist == "Mixture":
-        fused["mix_blend_test"] = _shift_mixture(
+        fused["mix_blend_test"] = shift_mixture(
             fused["mix_blend_test"], corrected_test - fused["weighted_mean"]
         )
-        fused["mix_blend_val"] = _shift_mixture(
+        fused["mix_blend_val"] = shift_mixture(
             fused["mix_blend_val"], corrected_val - fused["weighted_mean_val"]
         )
     fused["weighted_mean"] = corrected_test
@@ -100,14 +100,14 @@ def _structural_gate_inputs(
     """Return the unified gate-input tuple for the standard and structural paths.
 
     The structural candidates carry their own already-pooled probabilities, so
-    they bypass ``_step_calibrate_temperature`` and the prob-stage post-hoc; the
+    they bypass ``step_calibrate_temperature`` and the prob-stage post-hoc; the
     standard path fits temperature and layers the post-hoc corrector, then pulls the
     test over-probability toward the book by the cell's ``book_pull`` share on rows
     with an authentic sportsbook quote, as serving does. Both yield the same keys the
     downstream scorecard consumes.
     """
     if structural_strategy == TWO_PART_STRATEGY:
-        calibrated, _ = _step_apply_two_part_groupcdf_candidate(
+        calibrated, _ = step_apply_two_part_groupcdf_candidate(
             calibrated, fused, splits, experiment_context
         )
         receiving_fit: TwoPartCalibrationFit = calibrated["receiving_candidate_fit"]
@@ -120,7 +120,7 @@ def _structural_gate_inputs(
         posthoc_blob = None
         test_calibrated_over = receiving_test.pooled_over
     elif structural_strategy == AFFINE_STRATEGY:
-        calibrated, experiment_context = _step_apply_affine_groupcdf_candidate(
+        calibrated, experiment_context = step_apply_affine_groupcdf_candidate(
             calibrated, fused, splits, experiment_context
         )
         rushing_fit: AffineCalibrationFit = calibrated["rushing_candidate_fit"]
@@ -143,10 +143,10 @@ def _structural_gate_inputs(
         posthoc_blob = None
         test_calibrated_over = rushing_test.pooled_over
     else:
-        y_proba_no_filt = _step_compute_test_probabilities(
+        y_proba_no_filt = step_compute_test_probabilities(
             fused, calibrated, splits, decoded, dist, step
         )
-        T_opt, val_calibrated, model_calib, y_class_val = _step_calibrate_temperature(
+        T_opt, val_calibrated, model_calib, y_class_val = step_calibrate_temperature(
             fused, calibrated, splits, decoded, dist, step
         )
         posthoc_blob = mean_posthoc_blob  # None unless the slug is a MEAN_STAGE corrector
@@ -155,8 +155,8 @@ def _structural_gate_inputs(
                 posthoc_slug,
                 val_calibrated,
                 y_class_val,
-                clusters=_blend_fit_clusters(splits, np.ones(len(y_class_val), dtype=bool)),
-                book=_authentic_book_over(splits, "validation"),
+                clusters=blend_fit_clusters(splits, np.ones(len(y_class_val), dtype=bool)),
+                book=authentic_book_over(splits, "validation"),
             )
             val_calibrated = posthoc.apply_posthoc(posthoc_slug, posthoc_blob, val_calibrated)
         test_calibrated_over = apply_temperature(y_proba_no_filt[:, 1], T_opt)
@@ -165,7 +165,7 @@ def _structural_gate_inputs(
                 posthoc_slug, posthoc_blob, test_calibrated_over
             )
         if book_pull is not None:
-            book = _authentic_book_over(splits, "test")
+            book = authentic_book_over(splits, "test")
             test_calibrated_over = apply_book_pull(test_calibrated_over, book, book_pull)
         return {
             "calibrated": calibrated,
@@ -226,7 +226,7 @@ def _structural_rows(
     return rows
 
 
-def _step_calibrate_and_serve(
+def step_calibrate_and_serve(
     splits: dict,
     preds: dict,
     dist_info: dict,
@@ -254,11 +254,11 @@ def _step_calibrate_and_serve(
     The ``book_pull`` share is the cell's committed knob, never fit: it moves only the
     served test over-probability, after the prob-stage corrector.
     Nothing here refits the GBDT: the model's predictions arrive ready in ``preds``.
-    That is what lets :func:`_step_crossfit_calibrate_and_serve` rotate the two frames
+    That is what lets :func:`step_crossfit_calibrate_and_serve` rotate the two frames
     over folds of a single split and pay only this chain.
     """
     prob_params = preds["prob_params"]
-    decoded = _step_decode_predictions(
+    decoded = step_decode_predictions(
         prob_params,
         preds["prob_params_validation"],
         splits["X_test"],
@@ -270,9 +270,9 @@ def _step_calibrate_and_serve(
         hist_gate,
         mean_anchor,
     )
-    fused = _step_fuse_predictions(decoded, splits, dist, cv, hist_gate, blending=blending)
+    fused = step_fuse_predictions(decoded, splits, dist, cv, hist_gate, blending=blending)
     mean_posthoc_blob = _step_correct_fused_mean(fused, splits, dist, posthoc_slug)
-    calibrated = _step_calibrate_dispersion(
+    calibrated = step_calibrate_dispersion(
         fused,
         splits,
         dist,
@@ -309,5 +309,5 @@ def _step_calibrate_and_serve(
         "y_class_val": gate_inputs["y_class_val"],
         "posthoc_blob": gate_inputs["posthoc_blob"],
         "y_proba_filt": np.array([1 - test_calibrated_over, test_calibrated_over]).transpose(),
-        "y_proba_raw": _build_y_proba_raw(splits["B_test"], decoded, dist, step),
+        "y_proba_raw": build_y_proba_raw(splits["B_test"], decoded, dist, step),
     }

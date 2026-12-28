@@ -3,7 +3,7 @@
 ``resolve_history`` fills each prediction's realized ``Actual``, and
 ``annotate_offer_outcomes`` grades each offer (``Result`` / ``Hit``) and prices it at the
 platform payout (``Model EV`` / ``Market EV`` / ``Kelly``); ``check_bet`` and
-``_resolve_leg`` grade parlay and slip legs. ``precompute_profit_sim_summary`` is the
+``resolve_leg`` grade parlay and slip legs. ``precompute_profit_sim_summary`` is the
 strategy x horizon grid nightly writes for Receipts. The rest are scoring rules: Brier
 skill against a base rate and against the book, the Murphy decomposition, and
 prediction-interval coverage. Realized performance itself is priced in ``realized``.
@@ -21,7 +21,7 @@ from tqdm import tqdm
 
 from sportstradamus.game_lines import GAME_FIELDS
 from sportstradamus.helpers import MAX_FAVORED_PAYOUT, platform_payout
-from sportstradamus.helpers.distributions import _dp_mu_from_mean, _dp_ppf
+from sportstradamus.helpers.distributions import dp_mu_from_mean, dp_ppf
 from sportstradamus.stats.game_scores import SettledGames
 from sportstradamus.strategies.profit_sim import (
     N_MONTE_CARLO_DEFAULT,
@@ -42,7 +42,7 @@ TIMEFRAMES = [
 ]
 
 
-def _gameday_rows_for(gamelog, ls, date, game, game_id=None):
+def gameday_rows_for(gamelog, ls, date, game, game_id=None):
     """Gamelog rows for a game's teams (``game`` is ``"AWAY/HOME"``) on ``date``.
 
     Narrowed to the teams before their dates are parsed: reflect calls this once per
@@ -80,7 +80,7 @@ def _leg_result_value(game, ls, player, market):
     return r1.iat[0] + r2.iat[0]
 
 
-def _resolve_leg(game, ls, leg: Mapping):
+def resolve_leg(game, ls, leg: Mapping):
     """Resolve one structured leg to 1 (miss), 0 (hit), or None (skip/push)."""
     stat = leg.get("stat") or leg.get("market")
     result_val = _leg_result_value(game, ls, leg["player"], stat)
@@ -115,7 +115,7 @@ def check_bet(bet, stats, settled: SettledGames | None = None):
     ls = stat_obj.log_strings
 
     game_id = next((leg["game_id"] for leg in bet.legs if leg.get("game_id")), None)
-    game = _gameday_rows_for(stat_obj.gamelog, ls, bet.Date, bet.Game, game_id)
+    game = gameday_rows_for(stat_obj.gamelog, ls, bet.Date, bet.Game, game_id)
     if game.empty:
         return np.nan, np.nan
 
@@ -128,7 +128,7 @@ def check_bet(bet, stats, settled: SettledGames | None = None):
                 return np.nan, np.nan
             outcome = {"win": 0, "loss": 1}.get(result)
         else:
-            outcome = _resolve_leg(game, ls, leg)
+            outcome = resolve_leg(game, ls, leg)
         if outcome is None:
             continue
         legs += 1
@@ -526,8 +526,8 @@ def _quantiles(valid: pd.DataFrame, qs: np.ndarray) -> np.ndarray:
     for start in range(0, len(dp_rows), _DP_COVERAGE_ROWS):
         chunk = slice(start, start + _DP_COVERAGE_ROWS)
         rows = dp_rows[chunk]
-        mu = _dp_mu_from_mean(ev[rows], phi[chunk])
-        out[:, rows] = [_dp_ppf(level, mu, phi[chunk]) for level in qs]
+        mu = dp_mu_from_mean(ev[rows], phi[chunk])
+        out[:, rows] = [dp_ppf(level, mu, phi[chunk]) for level in qs]
 
     nb = np.isin(dist, ("NegBin", "ZINB"))
     r = np.where(np.isnan(param), 1 / cv, param)[nb]

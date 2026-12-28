@@ -32,7 +32,7 @@ from sportstradamus.training import posthoc
 from sportstradamus.training.hyperparams import DETERMINISTIC_FIXED_PARAMS
 from sportstradamus.training.lss_fit import fit_predict_params
 from sportstradamus.training.model_fit import DETERMINISTIC_SEED
-from sportstradamus.training.splits import _step_build_splits
+from sportstradamus.training.splits import step_build_splits
 
 mp = importlib.import_module("sportstradamus.model.model_prob")
 
@@ -66,7 +66,7 @@ def _fit_real_skewnormal_params():
     if not parquet.is_file():
         pytest.skip(f"cached {_LEAGUE}_{_MARKET}.parquet not present")
     m = pd.read_parquet(parquet).sort_values(["Date"]).head(_N_TRAIN_ROWS).reset_index(drop=True)
-    splits = _step_build_splits(m, StatsNBA(), _MARKET, "ratio_meanyr")
+    splits = step_build_splits(m, StatsNBA(), _MARKET, "ratio_meanyr")
     params = {
         **DETERMINISTIC_FIXED_PARAMS,
         "feature_fraction": 0.8,
@@ -89,7 +89,7 @@ def _fit_real_skewnormal_params():
 
 
 def _filedict(pit_recal_blob):
-    # Only the keys model_prob reads — _build_prob_params is monkeypatched, so no model
+    # Only the keys model_prob reads — build_prob_params is monkeypatched, so no model
     # object or expected_columns are needed. temperature=1.0 makes the warp the only
     # transform between the raw over-prob and Model Over, so the parity check is exact.
     return {
@@ -123,7 +123,7 @@ def _score(monkeypatch, tmp_path, prob_params, player_stats, offers, pit_recal_b
     monkeypatch.setattr(mp, "stat_cv", {_LEAGUE: {_MARKET: 1.0}})
     monkeypatch.setattr(mp, "stat_dist", {_LEAGUE: {_MARKET: "SkewNormal"}})
     monkeypatch.setattr(mp, "stat_zi", {})
-    monkeypatch.setattr(mp, "_build_prob_params", lambda *a, **k: prob_params.copy())
+    monkeypatch.setattr(mp, "build_prob_params", lambda *a, **k: prob_params.copy())
     return pd.DataFrame(
         mp.model_prob(offers, _LEAGUE, _MARKET, _PLATFORM, _StubStats(), player_stats)
     )
@@ -172,7 +172,7 @@ def test_cdf_recal_warps_served_win_prob_end_to_end(tmp_path, monkeypatch):
 
     base_over, warp_over = _over("base"), _over("warp")
 
-    # _finalize_records caps confidence at _MAX_CONFIDENCE (0.9) on both runs, which masks
+    # _finalize_records caps confidence at MAX_CONFIDENCE (0.9) on both runs, which masks
     # the exact warp on rows it pushes past the cap; verify parity on the interior rows the
     # shared clamp leaves untouched (base == raw over there).
     interior = (base_over > 0.101) & (base_over < 0.899) & (warp_over > 0.101) & (warp_over < 0.899)

@@ -33,7 +33,7 @@ from sportstradamus.spiderLogger import logger
 archive = LazyArchive()
 
 # Maximum allowed model confidence before applying a boost.
-_MAX_CONFIDENCE = 0.90
+MAX_CONFIDENCE = 0.90
 
 # A chosen side paying more than this many even picks is an outlier (e.g. a discounted
 # special) that distorts the per-player distance ranking, so it is filtered out. Set as
@@ -273,8 +273,8 @@ def finalize_records(
         # (the dashboard coerces "" → NaT → non-urgent countdown).
         offer_df["Commence"] = ""
 
-    offer_df["Model Over"] = offer_df["Model Over"].clip(upper=_MAX_CONFIDENCE)
-    offer_df["Model Under"] = offer_df["Model Under"].clip(upper=_MAX_CONFIDENCE)
+    offer_df["Model Over"] = offer_df["Model Over"].clip(upper=MAX_CONFIDENCE)
+    offer_df["Model Under"] = offer_df["Model Under"].clip(upper=MAX_CONFIDENCE)
 
     offer_df["Win Prob"] = offer_df[["Model Over", "Model Under"]].max(axis=1)
     offer_df["Bet"] = offer_df[["Model Over", "Model Under"]].idxmax(axis=1).str[6:]

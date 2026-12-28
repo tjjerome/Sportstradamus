@@ -20,17 +20,17 @@ from sportstradamus.training.model_strategy.registry import (
     distribution_class,
     get_strategy,
 )
-from sportstradamus.training.model_strategy.sweep_board import _board_float, _read_board
-from sportstradamus.training.model_strategy.sweep_cells import _DIST_CLASSES, _REPO_ROOT
+from sportstradamus.training.model_strategy.sweep_board import board_float, read_board
+from sportstradamus.training.model_strategy.sweep_cells import DIST_CLASSES, REPO_ROOT
 from sportstradamus.training.model_strategy.sweep_scoring import (
-    _FAILED_CORNER_SLACK,
     EVAL_SPLIT_CROSSFIT,
+    FAILED_CORNER_SLACK,
 )
 
 # Where the confirm walk appends each nominee's blind full-HPO gate row and each cell's one
 # test-half verdict (``eval_split`` tells them apart); the board reads the blind rows back to price
 # how full-HPO runs land relative to board scores.
-NOMINEE_LEDGER_PATH: pathlib.Path = _REPO_ROOT / "research" / "confirm_nominee_gates.csv"
+NOMINEE_LEDGER_PATH: pathlib.Path = REPO_ROOT / "research" / "confirm_nominee_gates.csv"
 
 # The gate scalars with a board-side counterpart to discount. g6's legs are CI bounds against
 # per-row references, so it has no discountable scalar and is left alone.
@@ -44,7 +44,7 @@ _DISCOUNTED_GATES: tuple[str, ...] = (
 
 # The dispersion calibrator floors at 0.1, so a ledger row on the floor (float wobble included) is
 # a diverged SkewNormal fit, not a calibration measurement — it never informs the discounts.
-_DIVERGED_DISPERSION_CAL: float = 0.1005
+DIVERGED_DISPERSION_CAL: float = 0.1005
 
 # Below this many usable ledger observations the per-gate quantiles and the rollup's ship-rate
 # cells are noise, so the discounts and the calibrated-expectations table stay inert.
@@ -60,7 +60,7 @@ _MIN_LEDGER_CELLS: int = 3
 _RANK_DISCOUNT_QUANTILE: float = 0.75
 _VETO_DISCOUNT_QUANTILE: float = 0.50
 
-_GateDiscounts = dict[str, float]
+GateDiscounts = dict[str, float]
 
 # A board nominee's ledger `source` label carries the slack it was nominated at.
 _BOARD_SLACK_PATTERN = re.compile(r"board slack ([+-]\d+\.\d+)")
@@ -71,7 +71,7 @@ _SLACK_BAND_EDGES: tuple[float, float] = (0.05, 0.15)
 _SLACK_BAND_LABELS: tuple[str, ...] = ("<0.05", "0.05-0.15", ">=0.15")
 
 
-def _crossfit_ledger(ledger: pd.DataFrame) -> pd.DataFrame:
+def crossfit_ledger(ledger: pd.DataFrame) -> pd.DataFrame:
     """The ledger's blind rows, scored on the cross-fit validation half the board also scores.
 
     A row with no ``eval_split`` predates the column and was a test-half confirm, so it is never
@@ -82,7 +82,7 @@ def _crossfit_ledger(ledger: pd.DataFrame) -> pd.DataFrame:
     return ledger[ledger["eval_split"].eq(EVAL_SPLIT_CROSSFIT)]
 
 
-def _ledger_gate_discounts(out: str | None) -> tuple[_GateDiscounts, _GateDiscounts]:
+def ledger_gate_discounts(out: str | None) -> tuple[GateDiscounts, GateDiscounts]:
     """Per-gate blind-minus-board shifts from the nominee ledger, priced at two quantiles.
 
     Full-HPO runs land systematically worse than the deterministic board on the same corner (the
@@ -100,11 +100,11 @@ def _ledger_gate_discounts(out: str | None) -> tuple[_GateDiscounts, _GateDiscou
     (brief R1). ``({}, {})`` (inert) when the ledger is absent, unpairable, or thinner than
     :data:`_MIN_LEDGER_ROWS` pairs drawn from :data:`_MIN_LEDGER_CELLS` distinct cells.
     """
-    inert: tuple[_GateDiscounts, _GateDiscounts] = ({}, {})
+    inert: tuple[GateDiscounts, GateDiscounts] = ({}, {})
     if not NOMINEE_LEDGER_PATH.exists():
         return inert
-    ledger = _crossfit_ledger(pd.read_csv(NOMINEE_LEDGER_PATH))
-    diverged = pd.to_numeric(ledger["dispersion_cal"], errors="coerce") <= _DIVERGED_DISPERSION_CAL
+    ledger = crossfit_ledger(pd.read_csv(NOMINEE_LEDGER_PATH))
+    diverged = pd.to_numeric(ledger["dispersion_cal"], errors="coerce") <= DIVERGED_DISPERSION_CAL
     ledger = ledger[~diverged]
     # A pair measures the board→blind gap under the scoring code that produced it. A registry
     # change (new axis value, stage reorder) rotates strategy signatures, and pairs recorded under
@@ -128,7 +128,7 @@ def _ledger_gate_discounts(out: str | None) -> tuple[_GateDiscounts, _GateDiscou
         if out is None or not pathlib.Path(out).exists():
             return inert
         paired = ledger.merge(
-            _read_board(pathlib.Path(out)),
+            read_board(pathlib.Path(out)),
             left_on=["league", "market", "strategy_slug", "strategy_controls_json"],
             right_on=["league", "market", "strategy_slug", "controls_json"],
             suffixes=("", "_board"),
@@ -151,7 +151,7 @@ def _ledger_gate_discounts(out: str | None) -> tuple[_GateDiscounts, _GateDiscou
     )
 
 
-def _discounted_slack(row: dict[str, object], discounts: _GateDiscounts) -> float:
+def discounted_slack(row: dict[str, object], discounts: GateDiscounts) -> float:
     """``slack`` recomputed with each gate scalar adjusted by its measured blind-minus-board shift.
 
     Equal to ``slack`` when the discounts are inert, and a failed corner stays ``-inf``. Capped at
@@ -159,16 +159,16 @@ def _discounted_slack(row: dict[str, object], discounts: _GateDiscounts) -> floa
     g6-bound row above its honest rank.
     """
     slack = float(row["slack"])
-    if not discounts or slack == _FAILED_CORNER_SLACK:
+    if not discounts or slack == FAILED_CORNER_SLACK:
         return slack
-    adjusted: dict[str, object] = {"g4_pit_ks_max": _board_float(row, "g4_pit_ks_max")}
+    adjusted: dict[str, object] = {"g4_pit_ks_max": board_float(row, "g4_pit_ks_max")}
     for gate in _DISCOUNTED_GATES:
-        value = _board_float(row, gate)
+        value = board_float(row, gate)
         adjusted[gate] = None if value is None else value + discounts.get(gate, 0.0)
     return min(min_gate_slack(adjusted), slack)
 
 
-def _confirm_risk(row: dict[str, object], context: CellContext, discounts: _GateDiscounts) -> str:
+def confirm_risk(row: dict[str, object], context: CellContext, discounts: GateDiscounts) -> str:
     """``"high"`` when the corner matches a shape the ledger shows failing confirm, else ``""``.
 
     Two measured shapes: a continuous-class family on an integer-lattice target (the diverged
@@ -176,7 +176,7 @@ def _confirm_risk(row: dict[str, object], context: CellContext, discounts: _Gate
     """
     if distribution_class(str(row["family"])) == "continuous" and context.target_is_integer:
         return "high"
-    g4, g4_max = _board_float(row, "g4_pit_ks"), _board_float(row, "g4_pit_ks_max")
+    g4, g4_max = board_float(row, "g4_pit_ks"), board_float(row, "g4_pit_ks_max")
     if g4 is None or g4_max is None:
         return ""
     return "high" if g4 + discounts.get("g4_pit_ks", 0.0) >= g4_max else ""
@@ -202,7 +202,7 @@ def _ledger_board_slack(ledger: pd.DataFrame) -> pd.Series:
     return labels.str.extract(_BOARD_SLACK_PATTERN, expand=False).astype(float)
 
 
-def _print_ledger_expectations() -> None:
+def print_ledger_expectations() -> None:
     """Calibrated blind odds: P(ship) per board-slack band × family class, from the ledger.
 
     Raw board rank is anti-predictive at the top (slack >= +0.19 shipped 1/9 on test-half
@@ -213,7 +213,7 @@ def _print_ledger_expectations() -> None:
     """
     if not NOMINEE_LEDGER_PATH.exists():
         return
-    ledger = _crossfit_ledger(pd.read_csv(NOMINEE_LEDGER_PATH))
+    ledger = crossfit_ledger(pd.read_csv(NOMINEE_LEDGER_PATH))
     families = (
         ledger["distribution"] if "distribution" in ledger.columns else ledger["strategy_slug"]
     )
@@ -239,7 +239,7 @@ def _print_ledger_expectations() -> None:
     table = []
     for band in _SLACK_BAND_LABELS:
         cells = [band]
-        for family_class in _DIST_CLASSES:
+        for family_class in DIST_CLASSES:
             if (band, family_class) in rates.index:
                 rate, n = rates.loc[(band, family_class)]
                 cells.append(f"{rate:.0%} ({int(n)})")
@@ -249,4 +249,4 @@ def _print_ledger_expectations() -> None:
     click.echo(
         f"\nblind full-HPO P(ship) by board slack × family class ({len(nominees)} ledger nominees):"
     )
-    click.echo(tabulate.tabulate(table, headers=["board slack", *_DIST_CLASSES], tablefmt="github"))
+    click.echo(tabulate.tabulate(table, headers=["board slack", *DIST_CLASSES], tablefmt="github"))

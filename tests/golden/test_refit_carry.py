@@ -276,8 +276,8 @@ def test_serving_paths_score_the_refit_alike_whichever_levels_a_batch_holds(runs
             )
 
             rows = slate.copy()
-            structural = mp._resolve_serving_strategy(on, LEAGUE, MARKET).structural_strategy
-            market = mp._build_prob_params(
+            structural = mp.resolve_serving_strategy(on, LEAGUE, MARKET).structural_strategy
+            market = mp.build_prob_params(
                 on,
                 MARKET,
                 SimpleNamespace(volume_stats=()),
@@ -288,7 +288,7 @@ def test_serving_paths_score_the_refit_alike_whichever_levels_a_batch_holds(runs
                 structural,
             )
             # model_prob's frame carries more than the model's columns, in its own order.
-            mp._decode_model_params(
+            mp.decode_served_params(
                 market,
                 on["distribution"],
                 rows[rows.columns[::-1]].assign(**{"Market Projection": 1.0}),

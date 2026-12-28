@@ -27,8 +27,8 @@ from scipy.stats import gamma, nbinom, norm, poisson, qmc, skewnorm
 
 from sportstradamus import data
 from sportstradamus.helpers.distributions import (
-    _dp_log_pmf_grid,
-    _dp_mu_from_mean,
+    dp_log_pmf_grid,
+    dp_mu_from_mean,
     skewnormal_loc_from_mean,
 )
 
@@ -164,7 +164,7 @@ def _family_ppf(u: np.ndarray, c: ComboComponent) -> np.ndarray:
         return nbinom.ppf(u, r, r / (r + c.mean))
     if c.dist == "DPO":
         phi = np.array([c.phi if c.phi is not None else 1.0 / (1.0 + c.cv * c.mean)])
-        grid, log_pmf = _dp_log_pmf_grid(_dp_mu_from_mean(np.array([c.mean]), phi), phi)
+        grid, log_pmf = dp_log_pmf_grid(dp_mu_from_mean(np.array([c.mean]), phi), phi)
         cdf = np.clip(np.cumsum(np.exp(log_pmf[:, 0])), 0.0, 1.0)
         return grid[np.minimum(np.searchsorted(cdf, u), grid.size - 1)]
     if c.dist in ("SkewNormal", "Normal"):

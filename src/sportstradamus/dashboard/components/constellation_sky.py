@@ -18,13 +18,13 @@ import random
 from collections.abc import Mapping
 
 from sportstradamus.dashboard.components.constellation_spacing import (
-    _CELL_PX,
-    _CHAR_WIDTH_EM,
-    _FRAME_INSET,
-    _STAR_GAP_PX,
+    CELL_PX,
+    CHAR_WIDTH_EM,
+    FRAME_INSET,
+    STAR_GAP_PX,
     X_RANGE,
-    _box,
-    _clash,
+    centered_box,
+    throw_clash,
 )
 
 # Clear air between a sky star and the map's outermost glyph: a sky star that
@@ -74,7 +74,7 @@ def throw_cluster(
     rng = random.Random(int(hashlib.md5(game.encode(), usedforsecurity=False).hexdigest(), 16))
     lift = _label_lift(size, label_px)
     pad = _label_pad(size)
-    width = len(game) * _CHAR_WIDTH_EM * label_px + 2 * pad
+    width = len(game) * CHAR_WIDTH_EM * label_px + 2 * pad
     height = _LABEL_LINE_PX * label_px + 2 * pad
     lo = _tight_reach(members, size)
     hi = max(lo, _WIDER_REACH_MAX)
@@ -90,8 +90,8 @@ def throw_cluster(
         label_y = min(py for _, py in points) - lift
         if label_y - height / 2 < frame[1]:
             label_y = max(py for _, py in points) + lift
-        label = _box(x, label_y, width, height)
-        clash = _clash((x, y, room), label, blocks, rects, discs, frame)
+        label = centered_box(x, label_y, width, height)
+        clash = throw_clash((x, y, room), label, blocks, rects, discs, frame)
         if best is None or clash < best[0]:
             best = (clash, (x, y, room), label, points, label_y)
         if not clash:
@@ -121,7 +121,7 @@ def _tight_reach(members: int, size: float) -> float:
     One glyph's worth of area per member, so the legs rarely collide and a settle
     nudge stays inside the reach the throw reserved.
     """
-    return max(_WIDER_REACH_MIN, math.sqrt(members) * (size + _STAR_GAP_PX) / 2)
+    return max(_WIDER_REACH_MIN, math.sqrt(members) * (size + STAR_GAP_PX) / 2)
 
 
 def _band_room(members: int, size: float, label_px: float) -> tuple[float, float]:
@@ -169,7 +169,7 @@ def sky_bands(
     is dropped — which is how the desktop ends up with only its two side bands
     and the phone, whose map spans the width, with only the two it grew in y.
     """
-    left, bottom = -X_RANGE * _FRAME_INSET * px[0], -sky_y * _FRAME_INSET * px[1]
+    left, bottom = -X_RANGE * FRAME_INSET * px[0], -sky_y * FRAME_INSET * px[1]
     right, top = -left, -bottom
     x0, y0, x1, y1 = box
     beside, stacked = _band_room(members, size, label_px)
@@ -211,5 +211,5 @@ def grown_sky(
         return sky_y
     # A lattice cell of play past the gutter test: the sky opens the same amount
     # above and below, and the band that lands an ulp short would be dropped.
-    clear = max(box[3], -box[1]) + _band_room(members, size, label_px)[1] + _CELL_PX
-    return max(sky_y, clear / (px[1] * _FRAME_INSET))
+    clear = max(box[3], -box[1]) + _band_room(members, size, label_px)[1] + CELL_PX
+    return max(sky_y, clear / (px[1] * FRAME_INSET))

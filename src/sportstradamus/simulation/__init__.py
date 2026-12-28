@@ -44,7 +44,7 @@ from sportstradamus.helpers import BOARD_TEAMS
 from sportstradamus.helpers.io import (
     SIM_LEG_KEYS,
     SIM_SCORES_PATH,
-    _atomic_write_parquet,
+    atomic_write_parquet,
     read_parquet_safe,
 )
 from sportstradamus.simulation import game_lines, scripts, snapshot, store
@@ -238,7 +238,7 @@ def record_scores(scored_at: pd.Timestamp) -> None:
     existing = read_parquet_safe(SIM_SCORES_PATH)
     combined = pd.concat([existing, pd.DataFrame(records)], ignore_index=True)
     latest = combined.sort_values("scored_at").drop_duplicates(["league", "game_id"], keep="last")
-    _atomic_write_parquet(latest, SIM_SCORES_PATH)
+    atomic_write_parquet(latest, SIM_SCORES_PATH)
 
 
 def game_draws(scored_at: pd.Timestamp, league: str, game_id: str) -> Simulated | None:

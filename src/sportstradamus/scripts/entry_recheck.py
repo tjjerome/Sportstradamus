@@ -14,7 +14,7 @@ from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.scripts import forward_recheck
 from sportstradamus.scripts.entry_audit import user_days
 from sportstradamus.strategies import entry_boards, entry_replay, recheck
-from sportstradamus.strategies._ledger_selection import (
+from sportstradamus.strategies.ledger_selection import (
     LEDGER_REPLICATES,
     select_entries,
 )
@@ -61,7 +61,7 @@ def _settle(day, chosen, history):
             rows[persona, copy].append(
                 (entry.value - 1, gross, entry.approximate, len(entry.legs), entry.platform)
             )
-        daily.append(entry_replay._daily(day, order, rows, LEDGER_REPLICATES))
+        daily.append(entry_replay.daily_rows(day, order, rows, LEDGER_REPLICATES))
     return pd.concat(daily, ignore_index=True)
 
 

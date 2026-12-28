@@ -10,7 +10,7 @@ import math
 
 import pandas as pd
 
-# _cell_context and NOMINEE_LEDGER_PATH are read off their sweep modules at call time, not
+# cell_context and NOMINEE_LEDGER_PATH are read off their sweep modules at call time, not
 # imported: other confirm modules read them too, and one binding means one monkeypatch covers
 # every caller.
 from sportstradamus.training.model_strategy import priced_select, sweep_cells, sweep_ledger
@@ -32,7 +32,7 @@ from sportstradamus.training.model_strategy.registry import (
     strategy_controls,
     strategy_persistence_edits,
 )
-from sportstradamus.training.model_strategy.sweep_corners import _seed_corners
+from sportstradamus.training.model_strategy.sweep_corners import seed_corners
 from sportstradamus.training.model_strategy.sweep_scoring import EVAL_SPLIT_CROSSFIT
 from sportstradamus.training.posthoc import PROB_STAGE
 from sportstradamus.training.ship_config import WITHHELD
@@ -131,7 +131,7 @@ def _nominees(sub: pd.DataFrame, *, live: bool = False) -> list[dict]:
     ``board_rank`` so :func:`candidates` can walk the strongest cells first.
     """
     lg, mkt = sub["league"].iloc[0], sub["market"].iloc[0]
-    context = sweep_cells._cell_context(lg, mkt)
+    context = sweep_cells.cell_context(lg, mkt)
     admissible = _with_priced_rank(sub[sub["eval_split"].astype("string").eq(EVAL_SPLIT_CROSSFIT)])
     rank_column = _rank_column(admissible, live=live)
     # A board read back off disk carries pd.NA in any column its sweep predates, and `pd.NA > 0` is
@@ -153,7 +153,7 @@ def _nominees(sub: pd.DataFrame, *, live: bool = False) -> list[dict]:
     backup = _count_class_backup(ranked, nominated, context, lg, mkt)
     if backup is not None:
         nominated.insert(1, backup)
-    for spec, controls in _seed_corners(context):
+    for spec, controls in seed_corners(context):
         cand = _corner_candidate(context, spec, lg, mkt, controls, slack=math.nan, split=None)
         if cand is not None:
             nominated.append({**cand, "source": "seed/incumbent"})

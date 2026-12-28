@@ -36,7 +36,7 @@ import requests
 from tqdm import tqdm
 
 from sportstradamus.collectors import weather
-from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_parquet
+from sportstradamus.helpers.io import LEAGUES_DIR, atomic_write_parquet
 from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
 
 _LEAGUES = ("NFL", "MLB")
@@ -239,7 +239,7 @@ def _flush(stored: dict[str, pd.DataFrame], held: dict[str, list[pd.DataFrame]])
     for league, frames in held.items():
         if frames:
             stored[league] = pd.concat([stored[league], *frames], ignore_index=True)
-            _atomic_write_parquet(stored[league], _history_path(league))
+            atomic_write_parquet(stored[league], _history_path(league))
             frames.clear()
 
 

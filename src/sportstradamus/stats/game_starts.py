@@ -33,7 +33,7 @@ from sportstradamus.collectors.weather import (
 )
 from sportstradamus.helpers import Scrape
 from sportstradamus.helpers.archive import TRAINING_LOOKBACK
-from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_parquet
+from sportstradamus.helpers.io import LEAGUES_DIR, atomic_write_parquet
 from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import nba_client
@@ -107,7 +107,7 @@ def game_starts(league: str, games: pd.DataFrame) -> pd.Series:
             {"game_id": missing["game_id"], "start": missing["game_id"].map(fetched)}
         )
         stored = pd.concat([stored, added.astype({"start": "datetime64[ns]"})], ignore_index=True)
-        _atomic_write_parquet(stored, path)
+        atomic_write_parquet(stored, path)
     return stored.set_index("game_id")["start"]
 
 

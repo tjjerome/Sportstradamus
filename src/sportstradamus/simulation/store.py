@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from sportstradamus.helpers.io import SIM_DRAWS_DIR, _atomic_tmp
+from sportstradamus.helpers.io import SIM_DRAWS_DIR, atomic_tmp
 from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.inputs import Game
 
@@ -116,7 +116,7 @@ def write(game: Game, stored: Stored) -> None:
     }
     # ``np.savez_compressed``'s file at a level of its own choosing: ``np.load`` reads it.
     with (
-        _atomic_tmp(path_of(game)) as tmp,
+        atomic_tmp(path_of(game)) as tmp,
         zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=_DEFLATE_LEVEL) as archive,
     ):
         for name, array in arrays.items():

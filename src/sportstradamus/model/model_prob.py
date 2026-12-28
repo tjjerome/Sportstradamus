@@ -39,7 +39,7 @@ from sportstradamus.helpers import (
     stat_zi,
 )
 from sportstradamus.helpers.config import RUNG_BOOK_LEG
-from sportstradamus.helpers.distributions import _DP_PHI_CEILING
+from sportstradamus.helpers.distributions import DP_PHI_CEILING
 from sportstradamus.helpers.io import (
     market_file_slug,
     model_pickle_path,
@@ -131,12 +131,12 @@ _OWN_SCALE_FLOOR: float = 0.5
 # debutant, or a position player on a foreign stat line); the clamp can't help, so drop it.
 _OWN_SCALE_MIN: float = 0.1
 
-# Training brackets the dispersion fit in skewnorm_dispersion._DISPERSION_C_BOUNDS = (0.1, 10.0);
+# Training brackets the dispersion fit in skewnorm_dispersion.DISPERSION_C_BOUNDS = (0.1, 10.0);
 # a value pinned at either end is a diverged fit, not a measurement, and serving it rescales
 # the predictive shape up to 10x too narrow (SkewNormal pins at the floor, count families at
 # the cap) — the 2026-08 WNBA overconfident-unders vector. Local constants, not an import: the
 # scorecard/sweep modules (click, tabulate, Optuna) stay out of the serving import path. The
-# tolerances absorb float wobble around the bounds, mirroring sweep_ledger._DIVERGED_DISPERSION_CAL.
+# tolerances absorb float wobble around the bounds, mirroring sweep_ledger.DIVERGED_DISPERSION_CAL.
 # Known gap: DPO's train-time cap is dynamic (min(10, ceiling/max(phi))), so a DPO fit pinned
 # below 9.95 escapes detection; the in-family phi re-clip in _dispersion_calibrate bounds it.
 _DIVERGED_DISPERSION_FLOOR: float = 0.1005
@@ -229,7 +229,7 @@ def _apply_cdf_recal_over(raw_over: np.ndarray, pit_recal_blob: dict | None) -> 
 
     The recalibrated served CDF is ``F* = g∘F``, so the over-prob becomes
     ``1 − g(F(line)) = 1 − g(1 − over_raw)``. Mirrors the training-side warp in
-    ``line_probabilities._step_compute_test_probabilities`` so the live probability matches the
+    ``line_probabilities.step_compute_test_probabilities`` so the live probability matches the
     offline-gated one. A legacy pickle (``pit_recal_blob`` is None) returns ``raw_over``
     untouched — the ``1 − (1 − x)`` round-trip would perturb it at float epsilon.
     """
@@ -257,7 +257,7 @@ def _book_cell_params(
     return dist, cv, gate, step
 
 
-def _build_prob_params(
+def build_prob_params(
     filedict: dict,
     market: str,
     stat_data,
@@ -341,7 +341,7 @@ def _overlay_affine_experts(
         prob_params.loc[rows.index, :] = expert_params.to_numpy()
 
 
-def _resolve_serving_strategy(filedict: dict, league: str, market: str) -> ArtifactIdentity:
+def resolve_serving_strategy(filedict: dict, league: str, market: str) -> ArtifactIdentity:
     """Validate the strategy identity before any strategy-specific serving work."""
     identity = resolve_report_identity(filedict, league, market)
     if MODEL_STRATEGY_MODEL_KEY not in filedict:
@@ -380,7 +380,7 @@ def _resolve_serving_strategy(filedict: dict, league: str, market: str) -> Artif
     return identity
 
 
-def _decode_model_params(
+def decode_served_params(
     prob_params: pd.DataFrame,
     dist: str,
     playerStats: pd.DataFrame,
@@ -430,7 +430,7 @@ def _decode_model_params(
 
 def _clamp_shape_ceiling(offer_df: pd.DataFrame, dist: str, shape_ceiling) -> None:
     # DPO is deliberately absent: its phi is hard-bounded in-family (the DP kernel
-    # clips to _DP_PHI_CEILING), so the NB r-ceiling semantics do not apply and DPO
+    # clips to DP_PHI_CEILING), so the NB r-ceiling semantics do not apply and DPO
     # pickles persist no shape_ceiling.
     if shape_ceiling is None:
         return
@@ -950,7 +950,7 @@ def _blend_with_book(
     # The mean-stage corrector recalibrates the POOL, not its legs: a log opinion pool is
     # not mean-preserving, so a pre-fusion correction is multiplied straight back down by
     # rho^(1-w). Ranjan & Gneiting (2010) Thm 1 — recalibrate the combination. Mirrors
-    # calibration_chain._step_calibrate_and_serve, which corrects the same object one stage later.
+    # calibration_chain.step_calibrate_and_serve, which corrects the same object one stage later.
     base_mean = correct_fused_mean(posthoc_slug, posthoc_blob, base_mean, gate_blend)
     if gate_blend is not None:
         offer_df["Projection"] = (1 - gate_blend) * base_mean
@@ -982,7 +982,7 @@ def _dispersion_calibrate(
     offer_df: pd.DataFrame, dist: str, dispersion_cal: float, skew_cal: float
 ) -> None:
     # The skew shift is derived into loc downstream by get_odds (mean held fixed),
-    # so it must land before _model_over_and_push reads Model Skew.
+    # so it must land before model_over_and_push reads Model Skew.
     # A skew-only cell (c == 1, s != 0) must still enter — guard on both knobs.
     if dispersion_cal == 1.0 and skew_cal == 0.0:
         return
@@ -1000,12 +1000,12 @@ def _dispersion_calibrate(
     if dist == "DPO":
         # phi is hard-bounded in-family; re-clip after scaling so a >1
         # dispersion_cal can't push it past the DP kernel's supported band.
-        offer_df["Model Phi"] = np.minimum(offer_df["Model Phi"], _DP_PHI_CEILING)
+        offer_df["Model Phi"] = np.minimum(offer_df["Model Phi"], DP_PHI_CEILING)
     elif dist == "SkewNormal":
         offer_df["Model Skew"] = offer_df["Model Skew"] + skew_cal
 
 
-def _model_over_and_push(offer_df: pd.DataFrame, dist: str, cv: float, step, base_mean):
+def model_over_and_push(offer_df: pd.DataFrame, dist: str, cv: float, step, base_mean):
     r = col_or_none(offer_df, "Model R", dist in ("NegBin", "ZINB"))
     alpha = col_or_none(offer_df, "Model Alpha", dist in ("Gamma", "ZAGamma"))
     phi = col_or_none(offer_df, "Model Phi", dist == "DPO")
@@ -1051,7 +1051,7 @@ def _served_over_and_push(
     ``book_pull`` pulls each authentically quoted price toward ``Market EV``, the book's
     over-probability at the offer's line (``apply_book_pull``); ``None`` pulls nothing.
     """
-    raw_over, push = _model_over_and_push(offer_df, dist, cv, step, base_mean)
+    raw_over, push = model_over_and_push(offer_df, dist, cv, step, base_mean)
     # §6.1 Rung C reshapes the whole served CDF (over = 1 − g(1 − over_raw)) before the
     # binary-prob temperature/posthoc, matching the training-side warp + Gate-4 PIT.
     raw_over = _apply_cdf_recal_over(raw_over, pit_recal_blob)
@@ -1063,7 +1063,7 @@ def _served_over_and_push(
     if moved.any():
         at_quote = offer_df.loc[moved].assign(Line=quote_line[moved])
         raw_ref = _apply_cdf_recal_over(
-            _model_over_and_push(at_quote, dist, cv, step, base_mean[moved])[0], pit_recal_blob
+            model_over_and_push(at_quote, dist, cv, step, base_mean[moved])[0], pit_recal_blob
         )
         served_ref = _apply_prob_posthoc(
             apply_temperature(raw_ref, temperature), posthoc_slug, posthoc_blob
@@ -1136,7 +1136,7 @@ def model_prob(
     shape_ceiling = filedict.get("shape_ceiling")
     dist = filedict["distribution"]
     try:
-        strategy_identity = _resolve_serving_strategy(filedict, league, market)
+        strategy_identity = resolve_serving_strategy(filedict, league, market)
     except ValueError as e:
         # A known-unservable cell, not a crash: warn without a traceback rather than let
         # score_league's per-market bulkhead log this one as an unexpected failure.
@@ -1184,7 +1184,7 @@ def model_prob(
         stat_zi.get(league, {}).get(market, 0) if dist in ("ZINB", "ZAGamma", "SkewNormal") else 0
     )
 
-    prob_params = _build_prob_params(
+    prob_params = build_prob_params(
         filedict,
         market,
         stat_data,
@@ -1206,7 +1206,7 @@ def model_prob(
     playerStats["Books STD"] = sds
     annotate_quote_provenance(playerStats, quotes)
 
-    _decode_model_params(
+    decode_served_params(
         prob_params, dist, playerStats, hist_gate, offset_meta, target_normalization, mean_anchor
     )
 
@@ -1258,7 +1258,7 @@ def model_prob(
             f"{filename} book leg from sportsbook rungs on {n_rung} of {len(offer_df)} offers"
         )
     # Read before the blend, which rewrites Projection and the shape columns in place.
-    offer_df["Standalone Prob"] = _model_over_and_push(
+    offer_df["Standalone Prob"] = model_over_and_push(
         offer_df, dist, cv, step, offer_df["Projection"].to_numpy()
     )[0]
     offer_df["Skew Cal"] = skew_cal

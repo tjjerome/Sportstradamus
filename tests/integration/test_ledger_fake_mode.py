@@ -8,13 +8,13 @@ from click.testing import CliRunner
 
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.helpers.config import OWNER_ZONE
-from sportstradamus.strategies import _ledger_store, entry_boards, entry_replay, ledger
+from sportstradamus.strategies import entry_boards, entry_replay, ledger, ledger_store
 from tests.golden.test_ledger import _offer_row
 
 
 @pytest.mark.integration
 def test_ledger_fresh_boards_and_retries(monkeypatch, tmp_path):
-    monkeypatch.setattr(_ledger_store, "ENTRIES_DIR", tmp_path / "entries")
+    monkeypatch.setattr(ledger_store, "ENTRIES_DIR", tmp_path / "entries")
     monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path / "boards")
     now = pd.Timestamp.now("UTC").tz_localize(None)
     today = now.tz_localize("UTC").tz_convert(OWNER_ZONE).date()
@@ -51,7 +51,7 @@ def test_ledger_fresh_boards_and_retries(monkeypatch, tmp_path):
         assert runner.invoke(ledger.ledger_commit, args, catch_exceptions=False).exit_code == 0
         assert ledger.due_slot(stamp.tz_localize("UTC")) is None
         assert "committed 0 new" in runner.invoke(ledger.ledger_commit, args).output
-    records = _ledger_store.read_records(today)
+    records = ledger_store.read_records(today)
     assert {r["platform"] for r in records} == {"Underdog", "Sleeper"}
     assert {r["policy_version"] for r in records} == {"policy_v6"}
     assert all(r["ev"] > 0 and r["payout_tiers"] and r["stake"] == "1.00" for r in records)
@@ -67,7 +67,7 @@ def test_ledger_fresh_boards_and_retries(monkeypatch, tmp_path):
 
 @pytest.mark.integration
 def test_rechecked_ledger_locks_the_earlier_quote_independently(monkeypatch, tmp_path):
-    monkeypatch.setattr(_ledger_store, "ENTRIES_DIR", tmp_path / "entries")
+    monkeypatch.setattr(ledger_store, "ENTRIES_DIR", tmp_path / "entries")
     monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path / "boards")
     now = pd.Timestamp.now("UTC")
     today = now.tz_convert(OWNER_ZONE).date()
@@ -108,7 +108,7 @@ def test_rechecked_ledger_locks_the_earlier_quote_independently(monkeypatch, tmp
         assert meta["policy"] == ledger.RECHECK_POLICY
         assert pd.Timestamp(meta["checked_at"]) >= stamp
         markers.append(meta)
-    records = _ledger_store.read_records(today)
+    records = ledger_store.read_records(today)
     delayed = [r for r in records if r["policy_version"] == ledger.RECHECK_POLICY]
     normal = [r for r in records if r["policy_version"] == ledger.POLICY_VERSION]
     assert [m["count"] for m in markers] == [0, len(delayed), 0, 0, 0]

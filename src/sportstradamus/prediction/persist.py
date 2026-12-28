@@ -31,8 +31,8 @@ from sportstradamus.helpers.io import (
     PAIR_MODIFIER_COLS,
     SCRIPT_COLS,
     SIM_LEG_KEYS,
-    _atomic_write_json,
-    _atomic_write_parquet,
+    atomic_write_json,
+    atomic_write_parquet,
     upsert_story_log,
 )
 from sportstradamus.prediction.stories import STORIES_VERSION
@@ -156,9 +156,9 @@ def write_current_offers(
     offers_out = _normalize_offers(offers)
     parlays_out = _normalize_parlays(parlays)
 
-    _atomic_write_parquet(offers_out, CURRENT_OFFERS_PATH)
-    _atomic_write_parquet(parlays_out, CURRENT_PARLAYS_PATH)
-    _atomic_write_json(
+    atomic_write_parquet(offers_out, CURRENT_OFFERS_PATH)
+    atomic_write_parquet(parlays_out, CURRENT_PARLAYS_PATH)
+    atomic_write_json(
         {
             "generated_at": datetime.datetime.utcnow().isoformat() + "Z",
             "leagues": sorted(set(leagues)),
@@ -185,7 +185,7 @@ def write_current_sim_legs(legs: pd.DataFrame, offers: pd.DataFrame) -> None:
     # A run whose every platform failed hands over a frame without even its columns.
     posted = pd.MultiIndex.from_frame(offers.reindex(columns=SIM_LEG_KEYS))
     kept = legs[pd.MultiIndex.from_frame(legs[SIM_LEG_KEYS]).isin(posted)]
-    _atomic_write_parquet(kept[[*SIM_LEG_KEYS, "Values", "Mass"]], CURRENT_SIM_LEGS_PATH)
+    atomic_write_parquet(kept[[*SIM_LEG_KEYS, "Values", "Mass"]], CURRENT_SIM_LEGS_PATH)
 
 
 def write_current_sim_games(games: pd.DataFrame) -> None:
@@ -194,12 +194,12 @@ def write_current_sim_games(games: pd.DataFrame) -> None:
     ``games`` is the run's ``simulation.games``, column-stable when the run simulated none, so
     a header-only sidecar still writes. The dashboard reads a game's simulated lines off it.
     """
-    _atomic_write_parquet(games, CURRENT_SIM_GAMES_PATH)
+    atomic_write_parquet(games, CURRENT_SIM_GAMES_PATH)
 
 
 def write_game_forecasts(games: pd.DataFrame) -> None:
     """Publish the shared full and segment game distributions for the Games page."""
-    _atomic_write_parquet(games, CURRENT_GAME_FORECASTS_PATH)
+    atomic_write_parquet(games, CURRENT_GAME_FORECASTS_PATH)
 
 
 def write_current_game_corr(corr_rows: list[dict] | pd.DataFrame) -> None:
@@ -223,12 +223,12 @@ def write_current_game_corr(corr_rows: list[dict] | pd.DataFrame) -> None:
     rho_df = df[[*pair, "rho"]]
     if not rho_df.empty:
         rho_df = rho_df.drop_duplicates(subset=pair, ignore_index=True)
-    _atomic_write_parquet(rho_df, CURRENT_GAME_CORR_PATH)
+    atomic_write_parquet(rho_df, CURRENT_GAME_CORR_PATH)
 
     mod_df = df.loc[df["modifier"] != 1.0, PAIR_MODIFIER_COLS]
     if not mod_df.empty:
         mod_df = mod_df.drop_duplicates(subset=["Platform", *pair], ignore_index=True)
-    _atomic_write_parquet(mod_df, CURRENT_PAIR_MODIFIERS_PATH)
+    atomic_write_parquet(mod_df, CURRENT_PAIR_MODIFIERS_PATH)
 
 
 def write_current_game_context(context: pd.DataFrame) -> None:
@@ -238,7 +238,7 @@ def write_current_game_context(context: pd.DataFrame) -> None:
     ``(League, Game, Date)`` — game shape, derived spread, favorite). Written even when
     empty so the dashboard reflects the latest run.
     """
-    _atomic_write_parquet(context, CURRENT_GAME_CONTEXT_PATH)
+    atomic_write_parquet(context, CURRENT_GAME_CONTEXT_PATH)
 
 
 def write_line_movement(movement: pd.DataFrame) -> None:
@@ -253,7 +253,7 @@ def write_line_movement(movement: pd.DataFrame) -> None:
     either line changed. Column-stable on an empty slate, so a header-only
     snapshot still writes for the dashboard to read.
     """
-    _atomic_write_parquet(movement, CURRENT_LINE_MOVEMENT_PATH)
+    atomic_write_parquet(movement, CURRENT_LINE_MOVEMENT_PATH)
 
 
 def write_current_game_stories(stories: pd.DataFrame) -> None:
@@ -275,7 +275,7 @@ def write_current_game_stories(stories: pd.DataFrame) -> None:
     ``build_game_stories`` returns a column-stable frame even with no stories, so
     an empty slate still writes a header-only snapshot the dashboard can read.
     """
-    _atomic_write_parquet(stories, CURRENT_GAME_STORIES_PATH)
+    atomic_write_parquet(stories, CURRENT_GAME_STORIES_PATH)
 
 
 def write_story_log(stories: pd.DataFrame, scored_at: pd.Timestamp) -> None:
@@ -297,7 +297,7 @@ def write_current_offer_details(details: pd.DataFrame) -> None:
     recomputing. Column-stable even on an empty slate, so a header-only snapshot
     still writes for the dashboard to read.
     """
-    _atomic_write_parquet(details, CURRENT_OFFER_DETAILS_PATH)
+    atomic_write_parquet(details, CURRENT_OFFER_DETAILS_PATH)
 
 
 def _normalize_offers(offers: pd.DataFrame) -> pd.DataFrame:

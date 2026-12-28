@@ -55,11 +55,11 @@ from sportstradamus.helpers.config import read_keys
 from sportstradamus.moneylines import (
     ODDS_API_SPORTS_URL,
     OddsAPIAuthError,
-    _get_with_retry,
-    _region_markets,
     get_game_markets,
     get_moneylines,
     get_props,
+    get_with_retry,
+    region_market_calls,
 )
 
 # Matches Archive's default DB location (resolved relative to the repo cwd). Opened read-write,
@@ -236,10 +236,10 @@ def _affordable_runs(dates, league, props, paying_key):
     leaves credits over. Each run is planned on the balance the one before it left, until
     the next date does not fit; a run ends there rather than buying a cheaper date behind it.
     """
-    per_game = HISTORICAL_MARKET_COST * sum(len(m) for _, m in _region_markets(league, props))
+    per_game = HISTORICAL_MARKET_COST * sum(len(m) for _, m in region_market_calls(league, props))
     games = _games_per_date(league, dates)
     while dates:
-        quota = _get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": paying_key})
+        quota = get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": paying_key})
         remaining = int(quota.headers["X-Requests-Remaining"])
         allowance = odds_budget.backfill_allowance(
             datetime.datetime.now(datetime.UTC), remaining, odds_budget.BUDGET_CFG
@@ -616,7 +616,7 @@ def backfill_early_windows(key_name: str, today: datetime.date) -> None:
             )
             for d in dates
         ]
-    quota = _get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": paying_key})
+    quota = get_with_retry(ODDS_API_SPORTS_URL, params={"apiKey": paying_key})
     allowance = odds_budget.game_backfill_allowance(
         datetime.datetime.now(datetime.UTC),
         int(quota.headers["X-Requests-Remaining"]),

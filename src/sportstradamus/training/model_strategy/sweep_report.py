@@ -21,10 +21,10 @@ from sportstradamus.training.model_strategy.registry import (
     parse_controls,
     strategy_persistence_edits,
 )
-from sportstradamus.training.model_strategy.sweep_board import _AXIS_COLUMNS
-from sportstradamus.training.model_strategy.sweep_cells import _cell_context
-from sportstradamus.training.model_strategy.sweep_ledger import _print_ledger_expectations
-from sportstradamus.training.model_strategy.sweep_scoring import _failed_gates, _verdict
+from sportstradamus.training.model_strategy.sweep_board import AXIS_COLUMNS
+from sportstradamus.training.model_strategy.sweep_cells import cell_context
+from sportstradamus.training.model_strategy.sweep_ledger import print_ledger_expectations
+from sportstradamus.training.model_strategy.sweep_scoring import corner_verdict, failed_gates
 
 # Cell-summary layout. The four fixed columns plus the github borders cost this much, and what is
 # left goes to the corner label; below the floor the label stops being identifiable at all.
@@ -46,7 +46,7 @@ def _stat_meta_edit(row: object) -> str:
     """
     spec = get_strategy(row["strategy_slug"])
     edits = strategy_persistence_edits(
-        _cell_context(row["league"], row["market"]), spec, parse_controls(row["controls_json"])
+        cell_context(row["league"], row["market"]), spec, parse_controls(row["controls_json"])
     )
     return ", ".join(f"{field}={value}" for field, value in edits.items())
 
@@ -58,11 +58,11 @@ def _axis_order(controls: dict[str, str]) -> dict[str, str]:
     parsed back out of it alphabetical: `blending_loss_fn` ahead of `dist`. A positional label has to
     read the same everywhere, and a live corner comes off ``suggest_corner`` in this order already.
     """
-    known = {axis: controls[axis] for axis in _AXIS_COLUMNS if axis in controls}
+    known = {axis: controls[axis] for axis in AXIS_COLUMNS if axis in controls}
     return known | {axis: value for axis, value in controls.items() if axis not in known}
 
 
-def _print_cell_summary(board: pd.DataFrame, *, verbosity: int = NORMAL) -> None:
+def print_cell_summary(board: pd.DataFrame, *, verbosity: int = NORMAL) -> None:
     """One cell's verdict + the exact stat_meta.json edit to ship it, over a narrow per-corner table.
 
     The board CSV keeps every column and every corner; the screen shows the verdict, what to change in
@@ -74,7 +74,7 @@ def _print_cell_summary(board: pd.DataFrame, *, verbosity: int = NORMAL) -> None
     ships = bool(best["ships"])
     click.echo(
         click.style(f"\n{best['league']} {best['market']} — ", bold=True)
-        + click.style(_verdict(best), fg="green" if ships else "red", bold=True)
+        + click.style(corner_verdict(best), fg="green" if ships else "red", bold=True)
         + click.style(f" (best slack {float(best['slack']):+.3f})", bold=True)
     )
     if ships:
@@ -89,7 +89,7 @@ def _print_cell_summary(board: pd.DataFrame, *, verbosity: int = NORMAL) -> None
             f"{float(r['slack']):+.3f}",
             f"{float(r['discounted_slack']):+.3f}",
             r["confirm_risk"] or "-",
-            " ".join(_failed_gates(r)) or "-",
+            " ".join(failed_gates(r)) or "-",
         ]
         for _, r in shown.iterrows()
     ]
@@ -108,14 +108,14 @@ def _print_cell_summary(board: pd.DataFrame, *, verbosity: int = NORMAL) -> None
         click.echo(f"  +{len(board) - len(shown)} more corners on the board")
 
 
-def _print_board_rollup(board: pd.DataFrame) -> None:
+def print_board_rollup(board: pd.DataFrame) -> None:
     """Board-wide tally + a scannable 'what to edit' table: one row per shipping cell naming the
     exact stat_meta.json fields to set. This is the takeaway — no cross-referencing the board CSV.
     """
     cells = list(board.groupby(["league", "market"], sort=False))
     shipping = [(lg, mkt, sub) for (lg, mkt), sub in cells if bool(sub["ships"].any())]
     click.echo(f"\n{len(cells)} cells swept · {len(shipping)} with a shipping corner")
-    _print_ledger_expectations()
+    print_ledger_expectations()
     if not shipping:
         return
     click.echo("\nTo ship a cell, set these fields in its data/config/stat_meta.json entry:")
@@ -132,7 +132,7 @@ def _print_board_rollup(board: pd.DataFrame) -> None:
         click.echo(wrapped(_stat_meta_edit(best), "    ", "    "))
 
 
-def _warn_unsweepable(
+def warn_unsweepable(
     missing: list[tuple[str, str]], no_families: list[tuple[str, str]], dist_class: str
 ) -> int:
     """Warn once per cell the board cannot sweep, and return how many were skipped."""

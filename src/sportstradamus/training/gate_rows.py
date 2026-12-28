@@ -15,15 +15,14 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.training.gate_mean import (
-    _raw_segment_z,
     gate6_legs,
     gate23_segment_match,
+    raw_segment_z,
     segment_masks,
     zero_inflated_mean,
 )
 from sportstradamus.training.gate_probability import (
-    _book_thin,
-    _standalone_g1_hi,
+    book_thin,
     brier_skill_vs_book,
     calibration_inputs,
     ece_debias_offset,
@@ -31,16 +30,17 @@ from sportstradamus.training.gate_probability import (
     gate1_brier_ci_clustered,
     gate5_ece_equal_mass,
     priced_brier_inputs,
+    standalone_g1_hi,
 )
 from sportstradamus.training.gate_shape import (
-    _DECODE_FALLBACK_STRATEGY,
+    DECODE_FALLBACK_STRATEGY,
     dispersion_diagnostics,
     gate4_iqr_spread,
     gate4_pit_ks_threshold,
 )
 from sportstradamus.training.gate_thresholds import apply_thresholds
 from sportstradamus.training.model_strategy import parse_controls, validate_strategy_frame
-from sportstradamus.training.predictive import _infer_dist_from_columns
+from sportstradamus.training.predictive import infer_dist_from_columns
 from sportstradamus.training.ship_config import STAT_META_PATH, TARGET_NORM_NONE, load_stat_meta
 from sportstradamus.training.testset import ACTUAL_COL
 
@@ -113,7 +113,7 @@ def _resolve_decode_strategy(league: str, market_stem: str) -> str:
         .get(market_with_spaces, {})
         .get("target_normalization", TARGET_NORM_NONE)
     )
-    return _DECODE_FALLBACK_STRATEGY if target_norm == TARGET_NORM_NONE else target_norm
+    return DECODE_FALLBACK_STRATEGY if target_norm == TARGET_NORM_NONE else target_norm
 
 
 def _signed_decode_strategy(df: pd.DataFrame) -> str | None:
@@ -123,7 +123,7 @@ def _signed_decode_strategy(df: pd.DataFrame) -> str | None:
     return parse_controls(identity.controls_json).get("normalization", TARGET_NORM_NONE)
 
 
-def _decode_strategy_for_frame(df: pd.DataFrame, league: str = "", market: str = "") -> str | None:
+def decode_strategy_for_frame(df: pd.DataFrame, league: str = "", market: str = "") -> str | None:
     signed = _signed_decode_strategy(df)
     if signed is not None:
         return signed
@@ -177,7 +177,7 @@ def gate_row(
     _, _, _, _, g2_z_oracle = gate23_segment_match(actual, actual, star_mask)
     g3_pred, g3_true, g3_abs, g3_sigma, g3_z = gate23_segment_match(bias_pred, actual, bench_mask)
     _, _, _, _, g3_z_oracle = gate23_segment_match(actual, actual, bench_mask)
-    g2_z_raw, g3_z_raw = _raw_segment_z(df, actual, star_mask, bench_mask)
+    g2_z_raw, g3_z_raw = raw_segment_z(df, actual, star_mask, bench_mask)
 
     # Gate 4 — randomized-PIT KS-uniformity of the predictive CDF (whole-distribution
     # calibration; the worst-case alt-line mispricing), with its per-cell threshold. The
@@ -187,7 +187,7 @@ def gate_row(
     # them. ``decode_strategy`` is the persisted training normalization (signed CSV
     # controls, or stat_meta for an identity-absent legacy frame); ``strategy`` is only
     # the run label kept for the row.
-    g4_dist = _infer_dist_from_columns(df)
+    g4_dist = infer_dist_from_columns(df)
     decode_for_g4 = decode_strategy or strategy
     g_pit_ks = g_tail_pit_ks = g_cov50 = g_cov80 = None
     if g4_dist is not None:
@@ -221,7 +221,7 @@ def gate_row(
             g1_clustered_hi = gate1_brier_ci_clustered(
                 p_model_b, p_book, y_b, df.loc[priced_index, "Player"].to_numpy()
             )[2]
-        g1_standalone_hi = _standalone_g1_hi(df, p_book, y_b, priced_index, dates)
+        g1_standalone_hi = standalone_g1_hi(df, p_book, y_b, priced_index, dates)
 
     # Gate 5 — model-only calibration. Needs P + Line (NOT Odds) — Gate 5 checks the
     # model's probabilities against outcomes; the book doesn't enter. Blank only if
@@ -269,7 +269,7 @@ def gate_row(
         "g1_clustered_ci_hi": r(g1_clustered_hi),
         "g1_brier_diff_ci_hi_standalone": r(g1_standalone_hi),
         "g1_brier_skill_score": r(bss),
-        "g1_book_thin": _book_thin(df),
+        "g1_book_thin": book_thin(df),
         "g2_star_pred_mean": r(g2_pred),
         "g2_star_true_mean": r(g2_true),
         "g2_star_abs_diff": r(g2_abs),
@@ -344,7 +344,7 @@ def compute_gates(
         ``n_validation``.
     """
     market_stem = market.replace(" ", "-")
-    decode_strategy = _decode_strategy_for_frame(test_set_df, league, market_stem)
+    decode_strategy = decode_strategy_for_frame(test_set_df, league, market_stem)
     row = apply_thresholds(
         gate_row(
             test_set_df,

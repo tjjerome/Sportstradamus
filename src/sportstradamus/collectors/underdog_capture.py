@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from sportstradamus.helpers.io import _atomic_write_json, write_capture_parquet
+from sportstradamus.helpers.io import atomic_write_json, write_capture_parquet
 from sportstradamus.spiderLogger import logger
 
 _CONTRACT_FIELDS = {
@@ -308,4 +308,4 @@ def write_entry_capture(
         logger.warning(f"{len(empty)} Underdog pills answered empty: {empty}")
     write_capture_parquet(entry_rows(pills, polled_at), capture_dir / "entry_counts", polled_at)
     if statuses:
-        _atomic_write_json(statuses, capture_dir / "lineup_statuses.json")
+        atomic_write_json(statuses, capture_dir / "lineup_statuses.json")

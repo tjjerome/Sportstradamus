@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 
 from sportstradamus.game_lines import GAME_FIELDS
-from sportstradamus.helpers.io import _atomic_write_parquet, read_parquet_safe
+from sportstradamus.helpers.io import atomic_write_parquet, read_parquet_safe
 
 _FORECAST_COLS = [
     "League",
@@ -95,7 +95,7 @@ def _write_slate(
         # An early game dropping off a later schedule cannot reopen the slate.
         start = min(start, prior["Slate Start"].iloc[0])
     if published_at < start:
-        _atomic_write_parquet(
+        atomic_write_parquet(
             slate.assign(
                 **{"Scored At": scored_at, "Game Published At": published_at, "Slate Start": start}
             ),

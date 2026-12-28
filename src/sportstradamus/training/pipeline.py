@@ -18,42 +18,42 @@ from sportstradamus.helpers.io import market_file_slug, model_pickle_path
 from sportstradamus.helpers.stages import progress
 from sportstradamus.stats.model_dependencies import DEPENDENCY_NAMESPACE
 from sportstradamus.training import calibration, posthoc
-from sportstradamus.training.artifacts import _step_persist_artifacts
+from sportstradamus.training.artifacts import step_persist_artifacts
 from sportstradamus.training.calibrated_search import (
-    _OOF_KS_MAX_ROWS,
-    _calibration_penalty,
-    _pick_calibrated_candidate,
+    OOF_KS_MAX_ROWS,
+    build_calibration_penalty,
+    pick_calibrated_candidate,
 )
 from sportstradamus.training.calibration import fit_book_weights
-from sportstradamus.training.calibration_chain import _step_calibrate_and_serve
+from sportstradamus.training.calibration_chain import step_calibrate_and_serve
 from sportstradamus.training.config import load_distribution_config, save_book_shape_config
 from sportstradamus.training.crossfit import (
-    _calibration_fit_partitions,
-    _step_crossfit_calibrate_and_serve,
+    calibration_fit_partitions,
+    step_crossfit_calibrate_and_serve,
 )
 from sportstradamus.training.distribution_selection import (
     LOSS_AUTO,
-    _resolve_loss_fn,
-    _step_select_distribution,
+    resolve_loss_fn,
+    step_select_distribution,
 )
 from sportstradamus.training.fit_diagnostics import (
-    _step_evaluate_served,
-    _zero_inflated_outcome_mean,
+    step_evaluate_served,
+    zero_inflated_outcome_mean,
 )
 from sportstradamus.training.gate_shape import gate4_pit_ks_threshold
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part import (
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_two_part import (
     pin_two_part_grouping,
 )
-from sportstradamus.training.hyperparams import _step_select_hyperparams
+from sportstradamus.training.hyperparams import step_select_hyperparams
 from sportstradamus.training.lss_fit import LGB_DETERMINISM
-from sportstradamus.training.matrix import _step_prepare_matrix
+from sportstradamus.training.matrix import step_prepare_matrix
 from sportstradamus.training.model_fit import (
-    _step_build_lss_model,
-    _step_fit_affine_experts,
-    _step_fit_model,
-    _step_predict_splits,
+    step_build_lss_model,
+    step_fit_affine_experts,
+    step_fit_model,
+    step_predict_splits,
 )
-from sportstradamus.training.model_pickle import _build_filedict
+from sportstradamus.training.model_pickle import build_filedict
 from sportstradamus.training.model_strategy import (
     BASE_STRUCTURAL_STRATEGY,
     CAP_DETERMINISTIC_TRAIN,
@@ -66,7 +66,7 @@ from sportstradamus.training.model_strategy import (
 from sportstradamus.training.plain_baseline import fit_plain_baseline, plain_diagnostics
 from sportstradamus.training.refit import finish_refit, lss_refit_rows, resolve_refit
 from sportstradamus.training.shap import compute_market_importance
-from sportstradamus.training.splits import _step_build_splits
+from sportstradamus.training.splits import step_build_splits
 from sportstradamus.training.structural_context import (
     build_affine_expert_context,
     build_two_part_context,
@@ -202,7 +202,7 @@ def _step_build_experiment_context(
         )
         if holdout_blind and experiment_context["status"] == "active":
             experiment_context["pinned_grouping"] = pin_two_part_grouping(
-                splits, experiment_context, _calibration_fit_partitions(splits)
+                splits, experiment_context, calibration_fit_partitions(splits)
             )
     elif structural_strategy in AFFINE_EXPERT_EXPERIMENTS:
         experiment_context = build_affine_expert_context(
@@ -244,7 +244,7 @@ def _step_validate_strategy(
         # resolve `auto` against their own "nll" default, which a bare "crps" here
         # contradicted -- every count cell then failed the corner check on a control the
         # spec fixes. Families that leave it unpinned (SkewNormal) keep the "crps" default.
-        "dist_training_loss": _resolve_loss_fn(
+        "dist_training_loss": resolve_loss_fn(
             selected_spec.fixed_controls.get("dist_training_loss", "crps"), dist_training_loss
         ),
         "sn_param": sn_param,
@@ -319,10 +319,10 @@ def _step_search_hyperparams(
     # Pinned params already carry the pick of the run that wrote them; there is nothing to rank.
     calibrated_search = hpo_selection == "calibrated" and pinned is None
     if calibrated_search and not use_hurdle and dist != "Mixture":
-        # Hurdle skips Optuna entirely (_step_select_hyperparams), so there is nothing to
+        # Hurdle skips Optuna entirely (step_select_hyperparams), so there is nothing to
         # select. Mixture has no per-trial served-KS closure (its params frame doesn't fit
-        # either _calibration_penalty branch); calibrated falls back to loss selection.
-        penalty = _calibration_penalty(splits, dist_info, blending=blending)
+        # either build_calibration_penalty branch); calibrated falls back to loss selection.
+        penalty = build_calibration_penalty(splits, dist_info, blending=blending)
         penalty_threshold = gate4_pit_ks_threshold(len(splits["y_validation"]))
     elif calibrated_search:
         logger.warning(
@@ -333,7 +333,7 @@ def _step_search_hyperparams(
             "hurdle" if use_hurdle else "Mixture",
         )
     progress("hyperparameter search")
-    opt_params, _ = _step_select_hyperparams(
+    opt_params, _ = step_select_hyperparams(
         splits["X_train"],
         dist,
         model,
@@ -346,8 +346,8 @@ def _step_search_hyperparams(
         pinned=pinned,
     )
     if isinstance(opt_params, list):
-        picked = _pick_calibrated_candidate(
-            opt_params, penalty_threshold, min(len(splits["X_train"]), _OOF_KS_MAX_ROWS)
+        picked = pick_calibrated_candidate(
+            opt_params, penalty_threshold, min(len(splits["X_train"]), OOF_KS_MAX_ROWS)
         )
         opt_params = {k: v for k, v in picked.items() if k not in ("cv_loss", "pit_ks")}
     return opt_params
@@ -481,13 +481,13 @@ def train_market(
     filedict = init["filedict"]
     # init["dist"] is the existing pickle's family, used only for the pre-selection odds synth
     # below; the authoritative training dist (and the --dist override) is applied at
-    # _step_select_distribution, which overwrites this local.
+    # step_select_distribution, which overwrites this local.
     dist = init["dist"]
     cv = init["cv"]
     filename = init["filename"]
 
     progress("matrix")
-    prepared = _step_prepare_matrix(
+    prepared = step_prepare_matrix(
         filename,
         league_start_date,
         stat_data,
@@ -510,7 +510,7 @@ def train_market(
     M, step, matrix_hash = prepared
 
     progress("distribution")
-    splits = _step_build_splits(
+    splits = step_build_splits(
         M,
         stat_data,
         market,
@@ -521,7 +521,7 @@ def train_market(
     experiment_context = _step_build_experiment_context(
         splits, league, market, structural_strategy, holdout_blind=holdout_blind
     )
-    dist_info = _step_select_distribution(
+    dist_info = step_select_distribution(
         splits,
         stat_data,
         market,
@@ -583,7 +583,7 @@ def train_market(
         isolated=isolated_run,
     )
 
-    model = _step_build_lss_model(
+    model = step_build_lss_model(
         dist,
         dist_info["dist_obj"],
         splits["X_train"],
@@ -617,7 +617,7 @@ def train_market(
         "sn_param": sn_param,
     }
     progress("fit")
-    model = _step_fit_model(
+    model = step_fit_model(
         dist,
         dist_info["dist_obj"],
         splits["X_train"],
@@ -627,7 +627,7 @@ def train_market(
     )
     expert_models: dict[int, object] = {}
     if structural_strategy in AFFINE_EXPERT_EXPERIMENTS:
-        expert_models, experiment_context = _step_fit_affine_experts(
+        expert_models, experiment_context = step_fit_affine_experts(
             experiment_context,
             dist=dist,
             dist_obj=dist_info["dist_obj"],
@@ -637,7 +637,7 @@ def train_market(
         )
 
     progress("calibrate")
-    preds = _step_predict_splits(
+    preds = step_predict_splits(
         model,
         dist,
         splits,
@@ -651,12 +651,12 @@ def train_market(
     )
     if structural_strategy in AFFINE_EXPERT_EXPERIMENTS:
         experiment_context = preds["structural_context"]
-    # After _step_predict_splits: its in-place index sort orders the plain fit's same-date rows.
+    # After step_predict_splits: its in-place index sort orders the plain fit's same-date rows.
     plain = fit_plain_baseline(splits, M["Date"], LGB_DETERMINISM if deterministic else {})
     anchored = (mean_anchor or cell_mean_anchor(league, market)) == PLAIN_MEAN_ANCHOR
     anchor = plain.booster if anchored else None
     pull = cell_book_pull(league, market)
-    calibrate = _step_crossfit_calibrate_and_serve if holdout_blind else _step_calibrate_and_serve
+    calibrate = step_crossfit_calibrate_and_serve if holdout_blind else step_calibrate_and_serve
     served = calibrate(
         splits,
         preds,
@@ -684,7 +684,7 @@ def train_market(
     y_proba_filt = served["y_proba_filt"]
     y_proba_raw = served["y_proba_raw"]
 
-    skill, mode_stats, diag = _step_evaluate_served(
+    skill, mode_stats, diag = step_evaluate_served(
         splits, served, dist_info, league=league, market=market, dist=dist, cv=cv, step=step
     )
 
@@ -693,7 +693,7 @@ def train_market(
     served_model, served_anchor, refit_record = model, anchor, {}
     if refit_all:
         progress("refit")
-        served_model = _step_fit_model(
+        served_model = step_fit_model(
             dist,
             dist_info["dist_obj"],
             *lss_refit_rows(splits, dist_info),
@@ -708,7 +708,7 @@ def train_market(
             anchor=anchor,
             determinism=LGB_DETERMINISM if deterministic else {},
         )
-    filedict = _build_filedict(
+    filedict = build_filedict(
         model=served_model,
         step=step,
         mode_stats=mode_stats,
@@ -761,12 +761,12 @@ def train_market(
     # the zero-inclusive outcome, the scale the plain regression predicts on.
     filedict["diagnostics"].update(
         plain_diagnostics(
-            splits, plain, _zero_inflated_outcome_mean(decoded["ev"], dist, decoded["gate_test"])
+            splits, plain, zero_inflated_outcome_mean(decoded["ev"], dist, decoded["gate_test"])
         )
     )
 
     progress("persist")
-    _step_persist_artifacts(
+    step_persist_artifacts(
         filedict=filedict,
         splits=splits,
         prob_params=prob_params,

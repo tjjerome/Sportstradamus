@@ -6,10 +6,10 @@ read-modify-write idiom) and derives a compounding per-``(policy_version,
 persona, replicate_id)`` paper bankroll trajectory in
 ``data/ledger/bankroll.parquet``: a new policy version starts its own
 trajectory from the seed bankroll, so two versions are never pooled.
-Pure sink -- nothing upstream (``_ledger_selection``, ``ledger``) imports this
+Pure sink -- nothing upstream (``ledger_selection``, ``ledger``) imports this
 module or reads its output back; sizing must never be a function of settled
 P&L. Idempotent against re-running the same date twice: a re-run's
-``settled_rows`` is empty once ``_ledger_settlement.settle_day`` has left out
+``settled_rows`` is empty once ``ledger_settlement.settle_day`` has left out
 what :func:`read_settled_entries` shows as settled, and both writers below
 no-op on empty input.
 """
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from sportstradamus.helpers.io import _atomic_write_parquet, read_parquet_safe
+from sportstradamus.helpers.io import atomic_write_parquet, read_parquet_safe
 
 SETTLED_ENTRIES_PATH = Path("data") / "ledger" / "settled_entries.parquet"
 BANKROLL_PATH = Path("data") / "ledger" / "bankroll.parquet"
@@ -74,7 +74,7 @@ def read_settled_entries(date: datetime.date) -> list[dict]:
     """Rows of the settled-entries table for slate ``date``.
 
     Empty-safe: returns ``[]`` before the first settlement ever runs.
-    ``_ledger_settlement.settleable_entries`` reads these to leave what has
+    ``ledger_settlement.settleable_entries`` reads these to leave what has
     settled out of its resolve pass -- the idempotency check for the whole
     settlement pipeline, not just this module's half.
     """
@@ -107,7 +107,7 @@ def write_settled_entries(rows: list[dict]) -> None:
     combined = (
         pd.concat([existing, new_rows], ignore_index=True) if not existing.empty else new_rows
     )
-    _atomic_write_parquet(combined, SETTLED_ENTRIES_PATH)
+    atomic_write_parquet(combined, SETTLED_ENTRIES_PATH)
 
 
 def update_bankroll(date: datetime.date, settled_rows: list[dict]) -> None:
@@ -147,7 +147,7 @@ def update_bankroll(date: datetime.date, settled_rows: list[dict]) -> None:
         )
     new_df = pd.DataFrame(new_rows)
     combined = pd.concat([existing, new_df], ignore_index=True) if not existing.empty else new_df
-    _atomic_write_parquet(combined[list(_BANKROLL_COLUMNS)], BANKROLL_PATH)
+    atomic_write_parquet(combined[list(_BANKROLL_COLUMNS)], BANKROLL_PATH)
 
 
 def _latest_ending_bankroll(

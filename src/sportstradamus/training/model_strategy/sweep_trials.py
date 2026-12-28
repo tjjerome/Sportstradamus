@@ -17,12 +17,12 @@ import time
 import duckdb
 
 from sportstradamus import data as _data_pkg
-from sportstradamus.helpers.archive import _DEFAULT_DB_PATH
+from sportstradamus.helpers.archive import DEFAULT_DB_PATH
 from sportstradamus.helpers.io import market_file_slug
 from sportstradamus.helpers.locks import ORCHESTRATED_ENV_VAR
 from sportstradamus.training.artifacts import (
-    _DETERMINISTIC_MODEL_ROOT,
-    _deterministic_dump_suffix,
+    DETERMINISTIC_MODEL_ROOT,
+    deterministic_dump_suffix,
 )
 from sportstradamus.training.model_strategy.progress import echo_above_bar
 from sportstradamus.training.model_strategy.registry import (
@@ -31,11 +31,11 @@ from sportstradamus.training.model_strategy.registry import (
     meditate_command,
     strategy_cli_args,
 )
-from sportstradamus.training.model_strategy.sweep_cells import _REPO_ROOT, _cell_context
+from sportstradamus.training.model_strategy.sweep_cells import REPO_ROOT, cell_context
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
 
-_TEST_SETS_ROOT = pathlib.Path(str(pkg_resources.files(_data_pkg) / "test_sets"))
-_DETERMINISTIC_LOG_ROOT = _REPO_ROOT / "research" / "logs" / "deterministic"
+TEST_SETS_ROOT = pathlib.Path(str(pkg_resources.files(_data_pkg) / "test_sets"))
+_DETERMINISTIC_LOG_ROOT = REPO_ROOT / "research" / "logs" / "deterministic"
 
 # Hard ceiling on one deterministic trial, and the cap for a cell nothing has been measured for yet.
 # A corner's median is 33 s and its p95 is 385 s, so 300 s cuts 6.5% of the 2208 measured corners —
@@ -43,18 +43,18 @@ _DETERMINISTIC_LOG_ROOT = _REPO_ROOT / "research" / "logs" / "deterministic"
 # 35.8%), so only 4 of 81 cells have their best corner above it and only MLB hits ships uncapped and
 # not at 300 s, its winner sitting at 342 s. A cut corner is retried rather than cached, so the cost
 # of the ones this does catch is one retry, not a lost recipe.
-_MEDITATE_TRIAL_TIMEOUT_S = 300
+MEDITATE_TRIAL_TIMEOUT_S = 300
 # Once a cell has timings, its own worst *finished* corner sets the cap instead: a timeout is a hang
 # detector, not a work limit, and five minutes of silence on a cell whose corners run 15 s is a long
 # time to find out. The floor is what keeps that from becoming a work limit in turn — the 7 cells
 # whose slowest corner is under a minute run ~44 s at worst, so 120 s tolerates an outlier without
 # cutting one. At this ceiling 60 of 81 cells sit at it and 21 are genuinely adaptive.
-_TIMEOUT_HEADROOM = 2.0
-_TIMEOUT_FLOOR_S = 120
+TIMEOUT_HEADROOM = 2.0
+TIMEOUT_FLOOR_S = 120
 
-# The `failure` value _run_and_score records for a timed-out corner; _cached_corners refuses to reuse
+# The `failure` value run_and_score_corner records for a timed-out corner; cached_corners refuses to reuse
 # one, so `--resume` retrains it.
-_TIMEOUT_FAILURE = subprocess.TimeoutExpired.__name__
+TIMEOUT_FAILURE = subprocess.TimeoutExpired.__name__
 
 # A DuckDB read-write connection takes a process-exclusive lock on archive.duckdb; a meditate that
 # opens the archive while a cron job holds it fails immediately with this line (DuckDB throws rather
@@ -78,7 +78,7 @@ _NATIVE_ABORT_PATTERN = re.compile(
 )
 
 
-def _decode_strategy(corner: dict[str, str]) -> str:
+def corner_decode_strategy(corner: dict[str, str]) -> str:
     """The registered continuous transform, or canonical no-transform for a count corner.
 
     One source of truth for both the scorecard ``decode_strategy`` and the leading token of the
@@ -90,18 +90,18 @@ def _decode_strategy(corner: dict[str, str]) -> str:
 def _dump_subdir(corner: dict[str, str], spec: StrategySpec) -> str:
     """Resolve the canonical deterministic namespace for one strategy corner."""
     trained_dist = corner.get("dist", spec.family)
-    suffix = _deterministic_dump_suffix(trained_dist, corner.get("zinb_mode"))
-    return artifact_namespace(f"{_decode_strategy(corner)}{suffix}", spec)
+    suffix = deterministic_dump_suffix(trained_dist, corner.get("zinb_mode"))
+    return artifact_namespace(f"{corner_decode_strategy(corner)}{suffix}", spec)
 
 
-def _dump_paths(
+def dump_paths(
     league: str, market: str, corner: dict[str, str], spec: StrategySpec
 ) -> tuple[pathlib.Path, pathlib.Path]:
     """CSV under ``test_sets/deterministic/<subdir>/`` and pickle under ``research/models/deterministic/<subdir>/``."""
     subdir = _dump_subdir(corner, spec)
     filename = market_file_slug(league, market)
-    csv = _TEST_SETS_ROOT / "deterministic" / subdir / f"{filename}.csv"
-    mdl = _DETERMINISTIC_MODEL_ROOT / subdir / f"{filename}.mdl"
+    csv = TEST_SETS_ROOT / "deterministic" / subdir / f"{filename}.csv"
+    mdl = DETERMINISTIC_MODEL_ROOT / subdir / f"{filename}.mdl"
     return csv, mdl
 
 
@@ -130,7 +130,7 @@ def _is_archive_lock_error(log_path: pathlib.Path) -> bool:
     return _LOCK_ERROR_SIGNATURE in _log_tail(log_path)
 
 
-def _failure_reason(exc: subprocess.CalledProcessError | subprocess.TimeoutExpired) -> str:
+def failure_reason(exc: subprocess.CalledProcessError | subprocess.TimeoutExpired) -> str:
     """Why a meditate subprocess failed, in the terms triage needs.
 
     A negative return code is a signal death, not an exit status: the interpreter never raised, so
@@ -145,14 +145,14 @@ def _failure_reason(exc: subprocess.CalledProcessError | subprocess.TimeoutExpir
     return f"native abort ({signal.Signals(-exc.returncode).name})"
 
 
-def _run_meditate_with_lock_retry(cmd: list[str], log_path: pathlib.Path, *, timeout: int) -> None:
+def run_meditate_with_lock_retry(cmd: list[str], log_path: pathlib.Path, *, timeout: int) -> None:
     """Run a ``meditate`` subprocess, capturing output to ``log_path``, retrying an archive-lock clash.
 
     A non-zero exit whose log shows the DuckDB write-lock collision (:data:`_LOCK_ERROR_SIGNATURE`)
     is transient — a cron archive job holds the lock — so wait per :data:`_LOCK_RETRY_WAITS_S` and
     retry (each attempt truncates the log, so a final tail reflects the last try). Every other failure
     — a real non-zero exit, a native abort, a timeout, or exhausted lock retries — surfaces its
-    :func:`_failure_reason` and the log tail and re-raises, so the deterministic sweep stays fail-loud
+    :func:`failure_reason` and the log tail and re-raises, so the deterministic sweep stays fail-loud
     (the crash kills the Optuna study) and the confirm loop can turn the raise into a HELD/REVERTED
     verdict that names the cause.
 
@@ -169,7 +169,7 @@ def _run_meditate_with_lock_retry(cmd: list[str], log_path: pathlib.Path, *, tim
             try:
                 subprocess.run(
                     cmd,
-                    cwd=_REPO_ROOT,
+                    cwd=REPO_ROOT,
                     check=True,
                     timeout=timeout,
                     stdout=log,
@@ -187,7 +187,7 @@ def _run_meditate_with_lock_retry(cmd: list[str], log_path: pathlib.Path, *, tim
                 abort = _NATIVE_ABORT_PATTERN.search(_log_tail(log_path))
                 signature = f": {abort.group()}" if abort else ""
                 echo_above_bar(
-                    f"  meditate failed — {_failure_reason(exc)}{signature} — see {log_path}",
+                    f"  meditate failed — {failure_reason(exc)}{signature} — see {log_path}",
                     fg="red",
                     err=True,
                 )
@@ -199,14 +199,14 @@ def _run_meditate_with_lock_retry(cmd: list[str], log_path: pathlib.Path, *, tim
                 raise
 
 
-def _archive_read_only() -> duckdb.DuckDBPyConnection:
+def archive_read_only() -> duckdb.DuckDBPyConnection:
     """A read-only connection to the odds archive, waiting out a cron job's write lock.
 
-    The path resolves as meditate resolves it from :data:`_REPO_ROOT`. Unlike
+    The path resolves as meditate resolves it from :data:`REPO_ROOT`. Unlike
     ``tail_pricing.open_archive`` this leaves the environment alone, because this process's meditate
     children inherit it, and it caps DuckDB's memory (:data:`_ARCHIVE_MEMORY_LIMIT`).
     """
-    path = _REPO_ROOT / os.environ.get("SPORTSTRADAMUS_ARCHIVE_DB", _DEFAULT_DB_PATH)
+    path = REPO_ROOT / os.environ.get("SPORTSTRADAMUS_ARCHIVE_DB", DEFAULT_DB_PATH)
     waits = iter(_LOCK_RETRY_WAITS_S)
     while True:
         try:
@@ -221,7 +221,7 @@ def _archive_read_only() -> duckdb.DuckDBPyConnection:
             time.sleep(wait)
 
 
-def _run_deterministic_meditate(
+def run_deterministic_meditate(
     league: str, market: str, corner: dict[str, str], spec: StrategySpec, timeout_s: int
 ) -> None:
     """Train one deterministic ``(cell, corner)`` trial via meditate.
@@ -235,7 +235,7 @@ def _run_deterministic_meditate(
     a *ranking* stand-in.
 
     meditate's full training log is captured to a per-corner file rather than streamed, so the sweep's
-    own progress and verdict stay readable; :func:`_run_meditate_with_lock_retry` surfaces a failed
+    own progress and verdict stay readable; :func:`run_meditate_with_lock_retry` surfaces a failed
     trial's tail and retries a transient archive-lock clash.
     """
     cmd = meditate_command(
@@ -245,5 +245,5 @@ def _run_deterministic_meditate(
         "--bypass-withholding",
         "--holdout-blind",
     )
-    cmd += strategy_cli_args(_cell_context(league, market), spec, corner)
-    _run_meditate_with_lock_retry(cmd, _log_path(league, market, corner, spec), timeout=timeout_s)
+    cmd += strategy_cli_args(cell_context(league, market), spec, corner)
+    run_meditate_with_lock_retry(cmd, _log_path(league, market, corner, spec), timeout=timeout_s)

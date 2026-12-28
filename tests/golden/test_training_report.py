@@ -1,6 +1,6 @@
 """meditate's report: the wide ``model_stats`` row, its gate layer and the warn-only ship gate.
 
-``_wide_row`` tolerates None-valued diagnostics: ``_step_select_distribution`` once stored
+``_wide_row`` tolerates None-valued diagnostics: ``step_select_distribution`` once stored
 ``marginal_shape = None`` on SkewNormal cells, and ``float(None)`` crashed
 ``meditate --bypass-withholding`` on NBA FG3A after Optuna completed. The gate layer binds a
 cell's gates to the exact model-strategy artifact its test set came from. A served cell whose

@@ -19,7 +19,7 @@ from sportstradamus.helpers import remove_accents
 from sportstradamus.helpers.io import (
     LEAGUES_DIR,
     VOLUME_STATS,
-    _atomic_write_parquet,
+    atomic_write_parquet,
     read_gamelog,
     write_gamelog,
 )
@@ -455,7 +455,7 @@ class StatsNFL(Stats):
             return sched
         teams = ["away_team", "home_team"]
         sched[teams] = sched[teams].replace(BOARD_TEAMS["NFL"])
-        _atomic_write_parquet(sched, LEAGUES_DIR / "nfl" / "schedule.parquet")
+        atomic_write_parquet(sched, LEAGUES_DIR / "nfl" / "schedule.parquet")
         return sched.loc[sched["season"].eq(self.season_start.year)].copy()
 
     def _compute_upcoming_games(self, sched):

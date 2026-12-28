@@ -23,10 +23,10 @@ from sportstradamus.scripts.inject_backfilled_odds import resolve_cached_quotes
 from sportstradamus.stats import base as base_mod
 from sportstradamus.stats import game_starts
 from sportstradamus.training.data import _clip_lines
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_affine import (
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_affine import (
     _affine_authenticity_mask,
 )
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part import (
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_two_part import (
     _explicit_quote_authenticity_mask,
 )
 from sportstradamus.training.matrix import (

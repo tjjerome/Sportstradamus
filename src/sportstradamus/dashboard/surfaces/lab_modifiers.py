@@ -27,7 +27,7 @@ from sportstradamus.dashboard.components.hero import (
     section,
     stat_strip,
 )
-from sportstradamus.dashboard.components.slip_state import _LEGS, _PLATFORM
+from sportstradamus.dashboard.components.slip_state import LEGS, PLATFORM
 from sportstradamus.dashboard.data import load_current_offers
 from sportstradamus.dashboard.legs import find_offer_idx, leg_cell_market
 from sportstradamus.helpers.config import apply_modifier_overrides
@@ -143,8 +143,8 @@ source_options = ["Current slip"] + ([] if slips.empty else ["Locked slip"])
 source = st.radio("Slip source", source_options, horizontal=True, label_visibility="collapsed")
 
 if source == "Current slip":
-    raw_legs = list(st.session_state[_LEGS])
-    platform = st.session_state[_PLATFORM]
+    raw_legs = list(st.session_state[LEGS])
+    platform = st.session_state[PLATFORM]
     source_id = "rail"
 else:
     slips = slips.sort_values("saved_at", ascending=False)

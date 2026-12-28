@@ -54,7 +54,7 @@ def _gamma1_response(x):
     return _GAMMA1_MAX * torch.tanh(x)
 
 
-def _centered_to_direct(mean, sd, gamma1, xp):
+def centered_to_direct(mean, sd, gamma1, xp):
     """Azzalini's closed-form CP -> DP map.
 
     ``xp`` is ``torch`` (inside the distribution — autograd-clean) or ``numpy``
@@ -98,7 +98,7 @@ class CenteredSkewNormalTorch(SkewNormalTorch):
 
     def __init__(self, mean, sd, gamma1, validate_args=None):
         mean, sd, gamma1 = (torch.as_tensor(v, dtype=torch.float32) for v in (mean, sd, gamma1))
-        loc, scale, alpha = _centered_to_direct(mean, sd, gamma1, torch)
+        loc, scale, alpha = centered_to_direct(mean, sd, gamma1, torch)
         super().__init__(loc, scale, alpha, validate_args=validate_args)
 
 
@@ -161,7 +161,7 @@ class CenteredSkewNormal(SkewNormal):
             booster, data, start_values, pred_type, n_samples, quantiles, seed
         )
         if pred_type in ("parameters", "expectiles"):
-            loc, scale, alpha = _centered_to_direct(
+            loc, scale, alpha = centered_to_direct(
                 pred["mean"].to_numpy(),
                 pred["sd"].to_numpy(),
                 pred["gamma1"].to_numpy(),

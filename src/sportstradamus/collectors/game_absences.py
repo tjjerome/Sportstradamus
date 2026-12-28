@@ -44,7 +44,7 @@ import requests
 from nba_api.stats.endpoints import BoxScoreSummaryV3, BoxScoreTraditionalV3
 from tqdm import tqdm
 
-from sportstradamus.helpers.io import _atomic_write_parquet, _gamelog_paths, read_parquet_safe
+from sportstradamus.helpers.io import atomic_write_parquet, gamelog_paths, read_parquet_safe
 from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats.nba_client import NBA_HOST, WNBA_HOST, NBAStatsError, StatsHost, fetch
@@ -70,7 +70,7 @@ _Absence = tuple[str, int, str, str]
 
 def _games(league: str, season: int) -> pd.DataFrame:
     """The season's gamelog games by date: ``game_id``, ``game_date``, and NHL ``away``/``home``."""
-    path = _gamelog_paths(league)["gamelog"]
+    path = gamelog_paths(league)["gamelog"]
     if league == "NHL":
         log = pd.read_parquet(path, columns=["gameId", "gameDate", "team", "opponent", "home"])
         log = log[game_season(log["gameId"]) == season].drop_duplicates("gameId")
@@ -169,7 +169,7 @@ def update_season(league: str, season: int, path: Path, budget_s: float | None =
         fetched = pd.DataFrame(rows, columns=list(ABSENCE_DTYPES)).astype(ABSENCE_DTYPES)
         frame = pd.concat([stored, fetched], ignore_index=True)
         if rows:
-            _atomic_write_parquet(frame, path)
+            atomic_write_parquet(frame, path)
     if failed:
         logger.warning(
             f"{league} {season}: {failed} of {len(pending)} games not fetched; rerun to retry them"

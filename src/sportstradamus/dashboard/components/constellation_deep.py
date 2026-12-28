@@ -39,8 +39,8 @@ from types import MappingProxyType
 import plotly.graph_objects as go
 
 from sportstradamus.dashboard.components.constellation_spacing import (
-    _FRAME_INSET,
-    _STAR_GAP_PX,
+    FRAME_INSET,
+    STAR_GAP_PX,
     X_RANGE,
     Y_RANGE,
     settle,
@@ -56,7 +56,7 @@ from sportstradamus.dashboard.components.constellation_traces import (
 # The legs the fit did not price: a flat cool gray, distinct from both a team color
 # and GRAY (the unknown-team fallback and the label color), so it reads as "not
 # priced" rather than as one more desaturated candidate.
-_DEEP_COLOR = "#5f6b80"
+DEEP_COLOR = "#5f6b80"
 # Over the engraving's FILLER_SIZE (6) so a lens star never reads as decoration,
 # under the main map's floor (SIZE_MIN 14) so it never outranks a real star.
 DEEP_SIZE_MIN, DEEP_SIZE_MAX = 7, 13
@@ -144,7 +144,7 @@ def deep_positions(
         for one, other in ((node_a, node_b), (node_b, node_a)):
             if one in rest and other in main_pos:
                 ties[one].append((abs(rho), other))
-    side = {key: _half(node_team.get(key), teams) for key in tier}
+    side = {key: team_half(node_team.get(key), teams) for key in tier}
     mains_px = {key: (x * px[0], y * px[1]) for key, (x, y) in main_pos.items()}
     anchors: dict[str, tuple[float, float]] = {}
     candidates: dict[str, list[tuple[float, float]]] = {}
@@ -204,7 +204,7 @@ def _scatter_darts(
     size = sizes[key]
     at = (target[0] * px[0], target[1] * px[1])
     home = min(mains_px, key=lambda main: math.dist(at, mains_px[main]), default=None)
-    r_lo = size / 2 + _STAR_GAP_PX + (sizes[home] / 2 if home else 0.0)
+    r_lo = size / 2 + STAR_GAP_PX + (sizes[home] / 2 if home else 0.0)
     rng = random.Random(int(hashlib.md5(key.encode(), usedforsecurity=False).hexdigest(), 16))
     own: list[tuple[float, float]] = []
     other: list[tuple[float, float]] = []
@@ -214,7 +214,7 @@ def _scatter_darts(
             radius = r_lo + DEEP_SCATTER_PX * (ring + rng.random())
             dart = (at[0] + radius * math.cos(angle), at[1] + radius * math.sin(angle))
             x, y = dart[0] / px[0], dart[1] / px[1]
-            if x * side < 0 or abs(x) > frame[0] * _FRAME_INSET or abs(y) > frame[1] * _FRAME_INSET:
+            if x * side < 0 or abs(x) > frame[0] * FRAME_INSET or abs(y) > frame[1] * FRAME_INSET:
                 continue
             nearest = min(mains_px, key=lambda main: math.dist(dart, mains_px[main]), default=None)
             (own if nearest == home else other).append((x, y))
@@ -248,7 +248,7 @@ def _open_target(
     ]
 
 
-def _half(team: str | None, teams: Sequence[str]) -> float:
+def team_half(team: str | None, teams: Sequence[str]) -> float:
     """-1 / +1 for the half a team owns; 0 for a team that is neither side."""
     return teams.index(team) * 2.0 - 1.0 if team in teams else 0.0
 

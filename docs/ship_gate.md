@@ -202,7 +202,7 @@ as the reported `g4_iqr_ratio`.
   so a DFS-only cell is book-less and ships on gates 2–6 at weight 1.0 (owner decision
   2026-09-29).
 - **Gate 1 book-thin** (`g1_book_thin`: sportsbook-priced rows, `QuoteAuthenticity ==
-  "authentic"`, spanning fewer than `calibration._ONE_SE_MIN_CLUSTERS` distinct players, dates
+  "authentic"`, spanning fewer than `calibration.ONE_SE_MIN_CLUSTERS` distinct players, dates
   for team markets): **fail**. So thin a book cannot score Gate 1, and the blend-weight fit
   falls to weight 1.0 on the same floor, so a pass would grant full trust with no book
   evidence. I6d's levelling can thin a quoted cell's book that way (owner, 2026-10-27).

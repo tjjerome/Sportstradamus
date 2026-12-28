@@ -40,17 +40,17 @@ from sportstradamus.training.group_conditional_cdf._contracts import (
 from sportstradamus.training.group_conditional_cdf._contracts import (
     ROLE_VALUES as TWO_PART_ROLE_VALUES,
 )
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
-    _AUDIT_CITL_RATIO_MIN,
-    _AUDIT_OVER_RATE_ERROR_MAX,
-    _AUDIT_RECENT_RATIO_MIN,
-    _adapter_schema_version,
-    _ks_uniform,
-    _oof_brier_arrays,
-    _validation_split_fingerprint,
-)
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part_support import (
     _two_part_nested_support_audit,
+)
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_shared import (
+    AUDIT_CITL_RATIO_MIN,
+    AUDIT_OVER_RATE_ERROR_MAX,
+    AUDIT_RECENT_RATIO_MIN,
+    adapter_schema_version,
+    ks_uniform,
+    oof_brier_arrays,
+    validation_split_fingerprint,
 )
 from sportstradamus.training.labels import over_label
 from sportstradamus.training.structural_strategies import (
@@ -200,7 +200,7 @@ def _two_part_pit_diagnostics(
     codes = discover_codes(positions)
 
     def mean_ks(draws: np.ndarray) -> float:
-        return float(np.mean([_ks_uniform(draw) for draw in draws]))
+        return float(np.mean([ks_uniform(draw) for draw in draws]))
 
     return {
         "global": mean_ks(fit.oof_pit_draws),
@@ -208,7 +208,7 @@ def _two_part_pit_diagnostics(
             role: mean_ks(fit.oof_pit_draws[:, roles == role]) for role in TWO_PART_ROLE_VALUES
         },
         "role_positive": {
-            role: _ks_uniform(fit.oof_positive_pit[(roles == role) & positive])
+            role: ks_uniform(fit.oof_positive_pit[(roles == role) & positive])
             for role in TWO_PART_ROLE_VALUES
         },
         "position_full": {
@@ -216,7 +216,7 @@ def _two_part_pit_diagnostics(
             for position in codes
         },
         "position_positive": {
-            str(position): _ks_uniform(fit.oof_positive_pit[(positions == position) & positive])
+            str(position): ks_uniform(fit.oof_positive_pit[(positions == position) & positive])
             for position in codes
         },
     }
@@ -232,7 +232,7 @@ def _two_part_candidate_oof_audit(
 ) -> dict:
     """Run all six guards on nested OOF validation predictions before test access."""
     # style: allow-complexity -- aggregates independent out-of-fold guards on the two-part candidate
-    result, players, outcome, book, brier_delta, row_ci, player_ci = _oof_brier_arrays(fit, splits)
+    result, players, outcome, book, brier_delta, row_ci, player_ci = oof_brier_arrays(fit, splits)
 
     marginal_mean = np.asarray(fused["weighted_mean_val"], dtype=float) * (1.0 - gate)
     gate_frame = splits["X_validation"].copy()
@@ -286,15 +286,15 @@ def _two_part_candidate_oof_audit(
         ),
         "gate5": np.isfinite(ece)
         and ece < GATE5_ECE_MAX
-        and rate_error < _AUDIT_OVER_RATE_ERROR_MAX,
-        "gate6_recent": recent_corr < GATE6_FIRE_ON or recent_ratio[2] >= _AUDIT_RECENT_RATIO_MIN,
-        "gate6_citl": np.isfinite(citl_ratio[2]) and citl_ratio[2] >= _AUDIT_CITL_RATIO_MIN,
+        and rate_error < AUDIT_OVER_RATE_ERROR_MAX,
+        "gate6_recent": recent_corr < GATE6_FIRE_ON or recent_ratio[2] >= AUDIT_RECENT_RATIO_MIN,
+        "gate6_citl": np.isfinite(citl_ratio[2]) and citl_ratio[2] >= AUDIT_CITL_RATIO_MIN,
     }
     audit = {
         "guards": guards,
         "validation_rows": len(result),
         "validation_players": int(pd.Series(players).nunique()),
-        "split_fingerprint_sha256": _validation_split_fingerprint(splits),
+        "split_fingerprint_sha256": validation_split_fingerprint(splits),
         "gate1": {
             "model_brier": float(np.mean((fit.oof_pooled_over - outcome) ** 2)),
             "book_brier": float(np.mean((book - outcome) ** 2)),
@@ -332,7 +332,7 @@ def _two_part_candidate_oof_audit(
     return audit
 
 
-def _step_apply_two_part_groupcdf_candidate(
+def step_apply_two_part_groupcdf_candidate(
     calibrated: dict,
     fused: dict,
     splits: dict,
@@ -483,7 +483,7 @@ def _step_apply_two_part_groupcdf_candidate(
             "receiving_candidate_calibration_payload": calibration_payload,
             "structural_routes": context["routes"],
             "structural_calibration_blob": {
-                "schema_version": _adapter_schema_version(TWO_PART_STRATEGY),
+                "schema_version": adapter_schema_version(TWO_PART_STRATEGY),
                 "slug": TWO_PART_STRATEGY,
                 "status": "active",
                 "kill_reason": None,

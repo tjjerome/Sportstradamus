@@ -25,7 +25,7 @@ from sportstradamus.helpers.bootstrap import CI_HIGH_PCT, CI_LOW_PCT, N_BOOT
 from sportstradamus.helpers.io import (
     HISTORY_PATH,
     PARLAY_HIST_DIR,
-    _atomic_write_parquet,
+    atomic_write_parquet,
     read_history,
     read_parquet_columns,
 )
@@ -78,8 +78,8 @@ def _fit_check(
     """
     gain = live_fit.fit_gain(walked, rng)
     bands = live_fit.ev_bands(walked, rng)
-    _atomic_write_parquet(gain, out / "fit_gain.parquet")
-    _atomic_write_parquet(bands, out / "ev_bands.parquet")
+    atomic_write_parquet(gain, out / "fit_gain.parquet")
+    atomic_write_parquet(bands, out / "ev_bands.parquet")
     cleared = (walked["Fit Prob Low"] * walked["Payout"] >= 1).sum()
     gaps = {play: _gap_to_rule(sides, play, rng) for play in ("ev_rank", "ev_pick")}
     dates = walked["Date"]
@@ -185,8 +185,8 @@ def main(
     entry_table = plays.entry_record(entries, np.random.default_rng(plays.RECORD_SEED))
 
     out.mkdir(parents=True, exist_ok=True)
-    _atomic_write_parquet(play_table, out / "play_record.parquet")
-    _atomic_write_parquet(entry_table, out / "entry_record.parquet")
+    atomic_write_parquet(play_table, out / "play_record.parquet")
+    atomic_write_parquet(entry_table, out / "entry_record.parquet")
     power_cols = [col for col in play_table.columns if col.startswith("power")]
     tables = {
         "Legs of each play": play_table.drop(columns=[*_WINDOW_COLS, *power_cols]),

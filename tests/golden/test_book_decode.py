@@ -500,12 +500,12 @@ def _served_over(monkeypatch, book_pull):
     """Training's dump ``P``: the stages before the pull stubbed, the pull itself real."""
     monkeypatch.setattr(
         calibration_chain,
-        "_step_compute_test_probabilities",
+        "step_compute_test_probabilities",
         lambda *args: np.column_stack((1 - _RAW_OVER, _RAW_OVER)),
     )
     monkeypatch.setattr(
         calibration_chain,
-        "_step_calibrate_temperature",
+        "step_calibrate_temperature",
         lambda *args: (_TEMPERATURE, None, None, None),
     )
     splits = {"B_test": pd.DataFrame({"Odds": _BOOK_OVER}), "quote_authenticity_test": _QUOTES}
@@ -534,8 +534,8 @@ def test_training_pulls_only_authentic_rows_toward_the_book(monkeypatch):
 
 def test_the_pickle_carries_the_pull_as_a_float_only_when_set():
     kwargs = _minimal_filedict_kwargs()
-    assert "book_pull" not in model_pickle._build_filedict(**kwargs)
-    pulled = model_pickle._build_filedict(**kwargs, book_pull=1)["book_pull"]
+    assert "book_pull" not in model_pickle.build_filedict(**kwargs)
+    pulled = model_pickle.build_filedict(**kwargs, book_pull=1)["book_pull"]
     assert isinstance(pulled, float)
     assert pulled == 1
 

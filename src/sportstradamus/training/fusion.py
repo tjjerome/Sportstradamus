@@ -9,11 +9,11 @@ import numpy as np
 from sportstradamus.helpers import GATE_PUBLISH_THRESHOLD, fused_loc
 from sportstradamus.training import calibration
 from sportstradamus.training.book_evidence import (
-    _blend_fit_clusters,
-    _blend_fit_supported,
-    _split_quote_authenticity_mask,
+    blend_fit_clusters,
+    blend_fit_supported,
+    split_quote_authenticity_mask,
 )
-from sportstradamus.training.decode import _mixture_moments, _shift_mixture
+from sportstradamus.training.decode import mixture_moments, shift_mixture
 
 
 def _fuse_skewnormal(out, decoded, splits, cv, hist_gate, blending):
@@ -23,8 +23,8 @@ def _fuse_skewnormal(out, decoded, splits, cv, hist_gate, blending):
     book_ev_test = splits["B_test"]["EV"].to_numpy()
     book_ev_val = splits["B_validation"]["EV"].to_numpy()
     y_val_result = splits["y_validation"]["Result"].to_numpy()
-    authentic_test = _split_quote_authenticity_mask(splits, "test")
-    authentic_val = _split_quote_authenticity_mask(splits, "validation")
+    authentic_test = split_quote_authenticity_mask(splits, "test")
+    authentic_val = split_quote_authenticity_mask(splits, "validation")
 
     # SkewNormal book EVs are archived without a zero gate. The external hurdle
     # belongs to the positive-only model head, so the two blend endpoints are
@@ -34,7 +34,7 @@ def _fuse_skewnormal(out, decoded, splits, cv, hist_gate, blending):
         if hist_gate > GATE_PUBLISH_THRESHOLD and decoded["gate_validation"] is not None
         else {}
     )
-    if _blend_fit_supported(splits, authentic_val):
+    if blend_fit_supported(splits, authentic_val):
         model_weight = calibration.fit_blend_weight(
             blending,
             ev_validation[authentic_val],
@@ -44,7 +44,7 @@ def _fuse_skewnormal(out, decoded, splits, cv, hist_gate, blending):
             cv=cv,
             model_sigma=decoded["sn_sigma_val"][authentic_val],
             model_skew_alpha=decoded["sn_alpha_val"][authentic_val],
-            clusters=_blend_fit_clusters(splits, authentic_val),
+            clusters=blend_fit_clusters(splits, authentic_val),
             **{
                 key: (value[authentic_val] if isinstance(value, np.ndarray) else value)
                 for key, value in _val_gate_kwargs.items()
@@ -109,12 +109,12 @@ def _fuse_mixture(out, decoded, splits, cv, blending):
     book_ev_test = splits["B_test"]["EV"].to_numpy()
     book_ev_val = splits["B_validation"]["EV"].to_numpy()
     y_val_result = splits["y_validation"]["Result"].to_numpy()
-    _, mix_sd_val = _mixture_moments(**decoded["mix_val"])
-    _, mix_sd_test = _mixture_moments(**decoded["mix_test"])
-    authentic_test = _split_quote_authenticity_mask(splits, "test")
-    authentic_val = _split_quote_authenticity_mask(splits, "validation")
+    _, mix_sd_val = mixture_moments(**decoded["mix_val"])
+    _, mix_sd_test = mixture_moments(**decoded["mix_test"])
+    authentic_test = split_quote_authenticity_mask(splits, "test")
+    authentic_val = split_quote_authenticity_mask(splits, "validation")
 
-    if _blend_fit_supported(splits, authentic_val):
+    if blend_fit_supported(splits, authentic_val):
         model_weight = calibration.fit_blend_weight(
             blending,
             ev_validation[authentic_val],
@@ -124,7 +124,7 @@ def _fuse_mixture(out, decoded, splits, cv, blending):
             cv=cv,
             model_sigma=mix_sd_val[authentic_val],
             model_skew_alpha=np.zeros(int(authentic_val.sum()), dtype=float),
-            clusters=_blend_fit_clusters(splits, authentic_val),
+            clusters=blend_fit_clusters(splits, authentic_val),
         )
     else:
         model_weight = 1.0
@@ -151,8 +151,8 @@ def _fuse_mixture(out, decoded, splits, cv, blending):
             "model_weight": model_weight,
             "weighted_mean": weighted_mean,
             "weighted_mean_val": weighted_mean_val,
-            "mix_blend_test": _shift_mixture(decoded["mix_test"], weighted_mean - ev),
-            "mix_blend_val": _shift_mixture(decoded["mix_val"], weighted_mean_val - ev_validation),
+            "mix_blend_test": shift_mixture(decoded["mix_test"], weighted_mean - ev),
+            "mix_blend_val": shift_mixture(decoded["mix_val"], weighted_mean_val - ev_validation),
         }
     )
     return out
@@ -162,12 +162,12 @@ def _fit_nonsn_weight(out, decoded, splits, base_dist, dist, cv, hist_gate, blen
     """Fit model_weight for the NegBin / Gamma families (shared preamble)."""
     book_ev_val = splits["B_validation"]["EV"].to_numpy()
     y_val_result = splits["y_validation"]["Result"].to_numpy()
-    authentic_val = _split_quote_authenticity_mask(splits, "validation")
+    authentic_val = split_quote_authenticity_mask(splits, "validation")
 
     _zi_kwargs = {}
     if dist in ("ZINB", "ZAGamma") and hist_gate > 0:
         _zi_kwargs = {"gate_model": decoded["gate_validation"], "gate_book": hist_gate}
-    if _blend_fit_supported(splits, authentic_val):
+    if blend_fit_supported(splits, authentic_val):
         model_weight = calibration.fit_blend_weight(
             blending,
             decoded["ev_validation"][authentic_val],
@@ -185,7 +185,7 @@ def _fit_nonsn_weight(out, decoded, splits, base_dist, dist, cv, hist_gate, blen
                 else None
             ),
             cv=cv,
-            clusters=_blend_fit_clusters(splits, authentic_val),
+            clusters=blend_fit_clusters(splits, authentic_val),
             **{
                 key: (value[authentic_val] if isinstance(value, np.ndarray) else value)
                 for key, value in _zi_kwargs.items()
@@ -203,8 +203,8 @@ def _fuse_negbin(out, decoded, splits, model_weight, cv, hist_gate, dist):
     ev_validation = decoded["ev_validation"]
     book_ev_test = splits["B_test"]["EV"].to_numpy()
     book_ev_val = splits["B_validation"]["EV"].to_numpy()
-    test_weight = np.where(_split_quote_authenticity_mask(splits, "test"), model_weight, 1.0)
-    val_weight = np.where(_split_quote_authenticity_mask(splits, "validation"), model_weight, 1.0)
+    test_weight = np.where(split_quote_authenticity_mask(splits, "test"), model_weight, 1.0)
+    val_weight = np.where(split_quote_authenticity_mask(splits, "validation"), model_weight, 1.0)
 
     _zi_test = (
         {"gate_model": decoded["gate_test"], "gate_book": hist_gate} if dist == "ZINB" else {}
@@ -252,10 +252,10 @@ def _fuse_dpo(out, decoded, splits, cv, blending):
     book_ev_test = splits["B_test"]["EV"].to_numpy()
     book_ev_val = splits["B_validation"]["EV"].to_numpy()
     y_val_result = splits["y_validation"]["Result"].to_numpy()
-    authentic_test = _split_quote_authenticity_mask(splits, "test")
-    authentic_val = _split_quote_authenticity_mask(splits, "validation")
+    authentic_test = split_quote_authenticity_mask(splits, "test")
+    authentic_val = split_quote_authenticity_mask(splits, "validation")
 
-    if _blend_fit_supported(splits, authentic_val):
+    if blend_fit_supported(splits, authentic_val):
         model_weight = calibration.fit_dpo_weight(
             decoded["ev_validation"][authentic_val],
             book_ev_val[authentic_val],
@@ -263,7 +263,7 @@ def _fuse_dpo(out, decoded, splits, cv, blending):
             decoded["phi_validation"][authentic_val],
             cv,
             blending,
-            clusters=_blend_fit_clusters(splits, authentic_val),
+            clusters=blend_fit_clusters(splits, authentic_val),
         )
     else:
         model_weight = 1.0
@@ -301,8 +301,8 @@ def _fuse_gamma(out, decoded, splits, model_weight, cv, hist_gate, dist):
     ev_validation = decoded["ev_validation"]
     book_ev_test = splits["B_test"]["EV"].to_numpy()
     book_ev_val = splits["B_validation"]["EV"].to_numpy()
-    test_weight = np.where(_split_quote_authenticity_mask(splits, "test"), model_weight, 1.0)
-    val_weight = np.where(_split_quote_authenticity_mask(splits, "validation"), model_weight, 1.0)
+    test_weight = np.where(split_quote_authenticity_mask(splits, "test"), model_weight, 1.0)
+    val_weight = np.where(split_quote_authenticity_mask(splits, "validation"), model_weight, 1.0)
 
     _zi_test = (
         {"gate_model": decoded["gate_test"], "gate_book": hist_gate} if dist == "ZAGamma" else {}
@@ -344,7 +344,7 @@ def _fuse_gamma(out, decoded, splits, model_weight, cv, hist_gate, dist):
     return out
 
 
-def _step_fuse_predictions(
+def step_fuse_predictions(
     decoded: dict,
     splits: dict,
     dist: str,
@@ -355,10 +355,10 @@ def _step_fuse_predictions(
     """Fit model_weight, then fuse model+book predictions on test and validation.
 
     Args:
-        decoded: Output of ``_step_decode_predictions``.
-        splits: Output of ``_step_build_splits`` (post-prediction sorted).
+        decoded: Output of ``step_decode_predictions``.
+        splits: Output of ``step_build_splits`` (post-prediction sorted).
         dist: Distribution name.
-        cv: Coefficient of variation from ``_step_select_distribution``.
+        cv: Coefficient of variation from ``step_select_distribution``.
         hist_gate: Historical zero rate.
         blending: Blending loss slug forwarded to ``calibration.fit_blend_weight``.
 

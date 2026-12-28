@@ -24,13 +24,13 @@ from sportstradamus.dashboard.components.constellation_alts import (
     frame_y,
 )
 from sportstradamus.dashboard.components.constellation_deep import (
-    _DEEP_COLOR,
     DEEP_ALPHA_MIN,
+    DEEP_COLOR,
     DEEP_EDGES_PER_STAR,
-    _half,
     add_deep_trace,
     deep_positions,
     deep_tier,
+    team_half,
 )
 from sportstradamus.dashboard.components.constellation_slate import MIN_LINE_RHO, game_edges
 from sportstradamus.dashboard.components.constellation_spacing import X_RANGE, Y_RANGE
@@ -123,7 +123,7 @@ def add_deep_layer(
         # fit did not price wears the lens's own gray — at both ends of a game line's
         # gradient, so a click still paints the two teams onto it.
         colors=[
-            fill if info[k]["ev"] is not None else [_DEEP_COLOR] * len(fill)
+            fill if info[k]["ev"] is not None else [DEEP_COLOR] * len(fill)
             for k, fill in zip(shown, dimmed, strict=True)
         ],
         flip_colors=full,
@@ -214,7 +214,7 @@ def _place(
     if not deep and not alts:
         return
     sides = {key: float(np.sign(x)) for key, (x, _) in main_pos.items()}
-    sides |= {key: _half(node_team[key], teams) for key in promoted + deep + alts}
+    sides |= {key: team_half(node_team[key], teams) for key in promoted + deep + alts}
     frame = (X_RANGE, frame_y({key: sizes[key] for key in sides}, sides, px))
     if frame[1] > Y_RANGE:
         open_frame(fig, frame[1], px[1])

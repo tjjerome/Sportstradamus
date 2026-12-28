@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.helpers import get_odds
-from sportstradamus.helpers.distributions import _dp_mu_from_mean
+from sportstradamus.helpers.distributions import dp_mu_from_mean
 from sportstradamus.training import (
     artifacts,
     baselines,
@@ -16,7 +16,7 @@ from sportstradamus.training import (
     model_fit,
 )
 from sportstradamus.training.gate_probability import priced_brier_inputs
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_shared import (
     STRUCTURAL_ROW_FIELDS,
 )
 from sportstradamus.training.model_strategy import (
@@ -25,8 +25,8 @@ from sportstradamus.training.model_strategy import (
     get_strategy,
     validate_strategy_artifacts,
 )
-from sportstradamus.training.predictive import _pred_cdf_pmf
-from sportstradamus.training.splits import _step_build_splits
+from sportstradamus.training.predictive import pred_cdf_pmf
+from sportstradamus.training.splits import step_build_splits
 
 SERVED_MEAN = np.array([2.4, 7.8])
 SERVED_R = np.array([3.2, 11.0])
@@ -164,11 +164,11 @@ def test_persist_converts_internal_book_over_to_scorecard_under(anchored, monkey
         ).as_model_blob(),
     }
     if anchored:
-        # Any picklable object stands in for the booster _build_filedict stores.
+        # Any picklable object stands in for the booster build_filedict stores.
         filedict["mean_anchor"] = "plain booster"
     monkeypatch.setattr(artifacts.pkg_resources, "files", lambda _package: tmp_path)
 
-    artifacts._step_persist_artifacts(
+    artifacts.step_persist_artifacts(
         filedict=filedict,
         splits=splits,
         prob_params=pd.concat([_raw_params()] * reps).set_axis(index),
@@ -238,7 +238,7 @@ def test_split_metadata_stays_aligned_when_prediction_sorts_test_rows(monkeypatc
             return ["Home", "Feature"]
 
     # Descending labels make the held-out metadata order differ from the sorted
-    # order enforced by ``_step_predict_splits``.
+    # order enforced by ``step_predict_splits``.
     index = pd.Index(range(300, 200, -1))
     matrix = pd.DataFrame(
         {
@@ -254,7 +254,7 @@ def test_split_metadata_stays_aligned_when_prediction_sorts_test_rows(monkeypatc
         },
         index=index,
     )
-    splits = _step_build_splits(matrix, _StatData(), "receiving yards")
+    splits = step_build_splits(matrix, _StatData(), "receiving yards")
     unsorted_test_index = splits["X_test"].index.copy()
     assert not unsorted_test_index.is_monotonic_increasing
 
@@ -262,7 +262,7 @@ def test_split_metadata_stays_aligned_when_prediction_sorts_test_rows(monkeypatc
         return pd.DataFrame({"location": np.arange(len(frame), dtype=float)}, index=frame.index)
 
     monkeypatch.setattr(model_fit, "predict_lss_params", _predict)
-    model_fit._step_predict_splits(
+    model_fit.step_predict_splits(
         object(),
         "SkewNormal",
         splits,
@@ -301,8 +301,8 @@ def test_validation_assignment_is_stable_when_held_out_rows_are_added():
             }
         )
 
-    original = _step_build_splits(matrix(100), _StatData(), "receiving yards")
-    extended = _step_build_splits(matrix(101), _StatData(), "receiving yards")
+    original = step_build_splits(matrix(100), _StatData(), "receiving yards")
+    extended = step_build_splits(matrix(101), _StatData(), "receiving yards")
 
     original_roles = {
         **dict.fromkeys(original["X_test"].index, "test"),
@@ -338,7 +338,7 @@ def test_staged_count_shape_uses_served_parameters_not_raw_heads():
             continue
 
         np.testing.assert_array_equal(frame["DP_PHI"], SERVED_PHI)
-        np.testing.assert_allclose(frame["DP_MU"], _dp_mu_from_mean(SERVED_MEAN, SERVED_PHI))
+        np.testing.assert_allclose(frame["DP_MU"], dp_mu_from_mean(SERVED_MEAN, SERVED_PHI))
         assert not np.array_equal(frame["DP_PHI"], _raw_params()["phi"])
         assert not np.array_equal(frame["DP_MU"], _raw_params()["mu"])
 
@@ -352,7 +352,7 @@ def test_scorecard_mid_cdf_matches_priced_served_distribution():
             gate_blend_test=gate,
             phi_test=SERVED_PHI if dist == "DPO" else None,
         )
-        cdf, pmf = _pred_cdf_pmf(frame, dist, INTEGER_LINES, strategy="ratio_meanyr")
+        cdf, pmf = pred_cdf_pmf(frame, dist, INTEGER_LINES, strategy="ratio_meanyr")
         scorecard_under = cdf - 0.5 * pmf
 
         if dist in ("NegBin", "ZINB"):
@@ -380,7 +380,7 @@ def test_dpo_count_path_target_normalization_is_probability_inert():
     decoded = {}
     for slug in ("none", "ratio_meanyr"):
         strategy = None if slug == "none" else baselines.get_target_normalization(slug)
-        decoded[slug] = decode._step_decode_predictions(
+        decoded[slug] = decode.step_decode_predictions(
             params,
             params.copy(),
             features,
@@ -406,8 +406,8 @@ def test_dpo_count_path_target_normalization_is_probability_inert():
         for slug in ("none", "ratio_meanyr")
     }
     pd.testing.assert_frame_equal(staged["none"], staged["ratio_meanyr"])
-    none_cdf, none_pmf = _pred_cdf_pmf(staged["none"], "DPO", INTEGER_LINES, strategy="none")
-    ratio_cdf, ratio_pmf = _pred_cdf_pmf(
+    none_cdf, none_pmf = pred_cdf_pmf(staged["none"], "DPO", INTEGER_LINES, strategy="none")
+    ratio_cdf, ratio_pmf = pred_cdf_pmf(
         staged["ratio_meanyr"], "DPO", INTEGER_LINES, strategy="ratio_meanyr"
     )
     np.testing.assert_array_equal(none_cdf, ratio_cdf)
@@ -436,7 +436,7 @@ def test_dpo_distribution_selection_accepts_canonical_none_without_transform(mon
             "X_train": pd.DataFrame({"MeanYr": [1.0, 2.0, 1.5, 2.5]}),
             "y_train_labels": np.array([0.0, 1.0, 2.0, 1.0]),
         }
-        selected[slug] = distribution_selection._step_select_distribution(
+        selected[slug] = distribution_selection.step_select_distribution(
             splits,
             _StatData(),
             market,

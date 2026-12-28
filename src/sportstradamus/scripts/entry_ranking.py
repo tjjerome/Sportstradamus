@@ -8,7 +8,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from sportstradamus.blend.game_validation import (
-    _GAME_SELECTION,
+    GAME_SELECTION,
     game_replay_starts,
     pregame_game_board,
 )
@@ -116,7 +116,7 @@ def _published(frame, history):
     games = pd.DataFrame()
     if "Game Market" in frame:
         games = frame[frame["Game Market"].notna()]
-        games = _with_grades(games, history, ["League", *_GAME_SELECTION], "Game Result")
+        games = _with_grades(games, history, ["League", *GAME_SELECTION], "Game Result")
     return _priced(players, games, 2, True)
 
 

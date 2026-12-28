@@ -64,13 +64,13 @@ S1-only waiver against a book-riding incumbent); PR-1 removed it with the floor.
 
 ## Guards landed by this lane
 
-- Weight fit requires `calibration._ONE_SE_MIN_CLUSTERS` distinct authentic validation clusters
+- Weight fit requires `calibration.ONE_SE_MIN_CLUSTERS` distinct authentic validation clusters
   (players; dates for team markets); below it the cell serves model-only (`w = 1.0`), logs why,
   and its skill / Kelly columns are NaN — the same rows are no book to score against (batter
   strikeouts carried `kelly_shrinkage` 0.052 from two rows). `n_authentic_validation` and
   `n_blend_fit_clusters` are persisted per cell (`model_stats`; the board carries the rows).
 - The cluster ids behind that fit — and the 1-SE clustered SE and the post-hoc cluster folds —
-  now align by label. `_blend_fit_clusters` picked positionally against an index-sorted mask,
+  now align by label. `blend_fit_clusters` picked positionally against an index-sorted mask,
   so on the production path 88–99% of rows carried another player's id (pre-existing; the
   cross-fit board was unaffected, so no `implementation_version` bump; served `crps_1se` weights
   refit honestly on the next retrain).

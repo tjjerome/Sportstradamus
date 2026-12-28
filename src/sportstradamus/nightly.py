@@ -35,14 +35,14 @@ from tqdm import tqdm
 
 from sportstradamus import clv, data, plays, realized, simulation
 from sportstradamus.analysis import (
-    _gameday_rows_for,
-    _resolve_leg,
     annotate_offer_outcomes,
     check_bet,
     compute_book_brier_skill_score,
     game_leg_result,
+    gameday_rows_for,
     precompute_profit_sim_summary,
     resolve_history,
+    resolve_leg,
 )
 from sportstradamus.blend import live_fit, pillar_scores
 from sportstradamus.blend.game_app_replay import (
@@ -72,9 +72,9 @@ from sportstradamus.helpers.io import (
     PLAY_RECORD_PATH,
     PROFIT_SIM_SUMMARY_PATH,
     REALIZED_BY_SIDE_PATH,
-    _atomic_write_json,
-    _atomic_write_parquet,
     archive_settled_slips,
+    atomic_write_json,
+    atomic_write_parquet,
     read_history,
     read_parlay_hist,
     read_user_slips,
@@ -91,7 +91,7 @@ from sportstradamus.realized import calibration_summary, compute_realized_by_sid
 from sportstradamus.simulation import health, monitor
 from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, pair_links
 from sportstradamus.stats.game_scores import SettledGames
-from sportstradamus.strategies import _ledger_bankroll, _ledger_settlement, _ledger_store
+from sportstradamus.strategies import ledger_bankroll, ledger_settlement, ledger_store
 from sportstradamus.strategies.entry_replay import write_entry_results
 from sportstradamus.training import pair_mix
 from sportstradamus.upkeep import run_upkeep
@@ -329,7 +329,7 @@ def _settled_offers(history: pd.DataFrame):
     return settled
 
 
-def _compute_live_metrics(history: pd.DataFrame, *, now: datetime | None = None) -> pd.DataFrame:
+def compute_live_metrics(history: pd.DataFrame, *, now: datetime | None = None) -> pd.DataFrame:
     """Per-(league, market) Gate 2 metrics over 7- and 30-day rolling windows.
 
     Stage 0 deliverable 0.2. Writes are owned by the reflect pipeline; the
@@ -389,15 +389,15 @@ def _warn_calibration_divergence(metrics: pd.DataFrame) -> None:
 
 
 def _precompute_live_metrics(history):
-    metrics = _compute_live_metrics(history)
-    _atomic_write_parquet(metrics, LIVE_METRICS_PATH)
+    metrics = compute_live_metrics(history)
+    atomic_write_parquet(metrics, LIVE_METRICS_PATH)
     logger.info(f"Live metrics: wrote {len(metrics)} rows to {LIVE_METRICS_PATH.name}")
     _warn_calibration_divergence(metrics)
 
 
 def _precompute_profit_sim(history):
     summary = precompute_profit_sim_summary(annotate_offer_outcomes(history))
-    _atomic_write_parquet(summary, PROFIT_SIM_SUMMARY_PATH)
+    atomic_write_parquet(summary, PROFIT_SIM_SUMMARY_PATH)
     logger.info(
         f"Profit sim: wrote {len(summary)} strategy-horizon rows to {PROFIT_SIM_SUMMARY_PATH.name}"
     )
@@ -405,7 +405,7 @@ def _precompute_profit_sim(history):
 
 def _precompute_calibration(history):
     summary = calibration_summary(settled_offers(history))
-    _atomic_write_parquet(summary, CALIBRATION_SUMMARY_PATH)
+    atomic_write_parquet(summary, CALIBRATION_SUMMARY_PATH)
     logger.info(
         f"Calibration: wrote {len(summary)} bin-split rows to {CALIBRATION_SUMMARY_PATH.name}"
     )
@@ -413,7 +413,7 @@ def _precompute_calibration(history):
 
 def _precompute_realized_by_side(history):
     ledger = compute_realized_by_side(history)
-    _atomic_write_parquet(ledger, REALIZED_BY_SIDE_PATH)
+    atomic_write_parquet(ledger, REALIZED_BY_SIDE_PATH)
     window = max(LIVE_METRICS_WINDOWS)
     by_side = ledger[
         (ledger["window_days"] == window)
@@ -463,7 +463,7 @@ def _precompute_live_gap(history):
         now=datetime.now(UTC),
         rng=np.random.default_rng(_LIVE_GAP_SEED),
     )
-    _atomic_write_parquet(gaps, LIVE_GAP_PATH)
+    atomic_write_parquet(gaps, LIVE_GAP_PATH)
     high, low = (gaps["live_gap_lo"] > 0).sum(), (gaps["live_gap_hi"] < 0).sum()
     logger.info(
         f"Live gap: wrote {len(gaps)} cell rows to {LIVE_GAP_PATH.name}; "
@@ -475,7 +475,7 @@ def _precompute_play_record(history):
     record = plays.trailing_record(
         settled_offers(history), datetime.now(UTC), np.random.default_rng(plays.RECORD_SEED)
     )
-    _atomic_write_parquet(record, PLAY_RECORD_PATH)
+    atomic_write_parquet(record, PLAY_RECORD_PATH)
     logger.info(f"Play record: wrote {len(record)} play rows to {PLAY_RECORD_PATH.name}")
 
 
@@ -502,7 +502,7 @@ def _precompute_live_fit(history, stats):
     table = live_fit.fit(
         recent, changes=model_changes, game_as_of=today, game_slate_starts=slate_starts
     )
-    _atomic_write_parquet(table, LIVE_FIT_PATH)
+    atomic_write_parquet(table, LIVE_FIT_PATH)
     logger.info(
         f"EV fit: wrote {len(table)} fits on {table['n_legs'].sum()} legs to {LIVE_FIT_PATH.name}"
     )
@@ -516,7 +516,7 @@ def _precompute_live_fit(history, stats):
 def _precompute_game_app_replay(stats, history: pd.DataFrame | None) -> None:
     today = simulation.game_day(pd.Timestamp.now("UTC").tz_localize(None))
     report = app_price_scorecard(GAME_APP_REPLAY_DIR, stats, today, history=history)
-    _atomic_write_parquet(report, GAME_APP_REPLAY_SCORECARD_PATH)
+    atomic_write_parquet(report, GAME_APP_REPLAY_SCORECARD_PATH)
     logger.info(f"Game app replay: wrote {len(report)} score rows")
 
 
@@ -524,8 +524,8 @@ def _precompute_pillar_scores(recent):
     start = perf_counter()
     scores = pillar_scores.scores(recent, np.random.default_rng(_PILLAR_SCORES_SEED))
     bins = pillar_scores.calibration(recent)
-    _atomic_write_parquet(scores, PILLAR_SCORES_PATH)
-    _atomic_write_parquet(bins, PILLAR_CALIBRATION_PATH)
+    atomic_write_parquet(scores, PILLAR_SCORES_PATH)
+    atomic_write_parquet(bins, PILLAR_CALIBRATION_PATH)
     logger.info(
         f"Pillar scores: wrote {len(scores)} score rows to {PILLAR_SCORES_PATH.name} and "
         f"{len(bins)} calibration bins to {PILLAR_CALIBRATION_PATH.name} "
@@ -535,7 +535,7 @@ def _precompute_pillar_scores(recent):
 
 def _refit_book_consensus(stats):
     stored = book_consensus.refit(Archive(), stats)
-    _atomic_write_json(stored, BOOK_CONSENSUS_PATH)
+    atomic_write_json(stored, BOOK_CONSENSUS_PATH)
     logger.info(
         f"Book weights: wrote {len(stored['leagues'])} leagues to {BOOK_CONSENSUS_PATH.name}"
     )
@@ -733,7 +733,7 @@ def _resolve_user_slips(stats, history_only):
 
     Mirrors :func:`_resolve_parlays` but resolves each leg against its own
     league/game/date (a slip may span games), so it reuses the per-leg
-    ``analysis._resolve_leg`` rather than the single-game ``check_bet``.
+    ``analysis.resolve_leg`` rather than the single-game ``check_bet``.
     Returns ``(graded, cleared)``.
     """
     if history_only:
@@ -786,12 +786,12 @@ def _grade_slip(row, stats, settled=None):
             continue
         stat_obj = stats[league]
         ls = stat_obj.log_strings
-        game_rows = _gameday_rows_for(
+        game_rows = gameday_rows_for(
             stat_obj.gamelog, ls, leg["date"], leg["game"], leg.get("game_id")
         )
         if game_rows.empty:
             return None
-        per_leg.append(_resolve_leg(game_rows, ls, leg))
+        per_leg.append(resolve_leg(game_rows, ls, leg))
     return _slip_outcome(row, per_leg, game_index, game_result)
 
 
@@ -855,7 +855,7 @@ def _slip_status(play_type, hits, effective):
     return "lost"
 
 
-_LEDGER_ENTRIES_DIR = _ledger_store.ENTRIES_DIR
+_LEDGER_ENTRIES_DIR = ledger_store.ENTRIES_DIR
 
 
 def _ledger_entry_dates() -> list[date]:
@@ -869,8 +869,8 @@ def _resolve_ledger(stats, history_only):
     """Settle the simulated-bettor ledger's committed entries against final game logs.
 
     Mirrors :func:`_resolve_user_slips`'s ``history_only`` gate; all
-    resolution/payout logic is delegated to ``_ledger_settlement`` /
-    ``_ledger_bankroll`` — this function is pure orchestration.
+    resolution/payout logic is delegated to ``ledger_settlement`` /
+    ``ledger_bankroll`` — this function is pure orchestration.
     """
     if history_only:
         return 0
@@ -878,11 +878,11 @@ def _resolve_ledger(stats, history_only):
     dates = _ledger_entry_dates()
     total = 0
     for day in dates:
-        rows = _ledger_settlement.settle_day(day, stats, archive)
+        rows = ledger_settlement.settle_day(day, stats, archive)
         if not rows:
             continue
-        _ledger_bankroll.write_settled_entries(rows)
-        _ledger_bankroll.update_bankroll(day, rows)
+        ledger_bankroll.write_settled_entries(rows)
+        ledger_bankroll.update_bankroll(day, rows)
         total += len(rows)
     logger.info(f"Ledger: settled {total} entries across {len(dates)} slate dates")
     return total
@@ -902,7 +902,7 @@ def _write_resolve_meta(
         "history_pending": int(history["Actual"].isna().sum()),
     }
     # Atomic: the dashboard reads this file while the job runs and fails on half a file.
-    _atomic_write_json(meta, pkg_resources.files(data) / "runtime" / "resolve_meta.json")
+    atomic_write_json(meta, pkg_resources.files(data) / "runtime" / "resolve_meta.json")
 
     click.echo(
         f"Done. History: {n_resolved_hist} resolved. "

@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus import data as _data_pkg
-from sportstradamus.helpers.io import _atomic_write_csv
+from sportstradamus.helpers.io import atomic_write_csv
 from sportstradamus.training.model_strategy import priced_select
 from sportstradamus.training.model_strategy.registry import (
     BASE_STRUCTURAL_STRATEGY,
@@ -27,19 +27,19 @@ from sportstradamus.training.model_strategy.registry import (
 )
 from sportstradamus.training.model_strategy.sweep_scoring import EVAL_SPLIT_CROSSFIT
 from sportstradamus.training.model_strategy.sweep_trials import (
-    _MEDITATE_TRIAL_TIMEOUT_S,
-    _TIMEOUT_FAILURE,
-    _TIMEOUT_FLOOR_S,
-    _TIMEOUT_HEADROOM,
+    MEDITATE_TRIAL_TIMEOUT_S,
+    TIMEOUT_FAILURE,
+    TIMEOUT_FLOOR_S,
+    TIMEOUT_HEADROOM,
 )
 
-# Serializes _upsert_cell's read-modify-write of the board CSV across concurrently swept cells.
+# Serializes upsert_cell's read-modify-write of the board CSV across concurrently swept cells.
 _BOARD_WRITE_LOCK = threading.Lock()
 
 # Common human-readable controls ride beside the canonical ``controls_json``. A future strategy can
 # add a control without changing this schema: the JSON remains authoritative even when the control
 # has no convenience column here.
-_AXIS_COLUMNS: list[str] = [
+AXIS_COLUMNS: list[str] = [
     "dist",
     "normalization",
     "dist_training_loss",
@@ -51,7 +51,7 @@ _AXIS_COLUMNS: list[str] = [
     "stabilization",
     "posthoc",
 ]
-_BOARD_COLUMNS: list[str] = [
+BOARD_COLUMNS: list[str] = [
     "league",
     "market",
     "family",
@@ -63,7 +63,7 @@ _BOARD_COLUMNS: list[str] = [
     "strategy_status",
     "controls_json",
     "corner_fingerprint",
-    *_AXIS_COLUMNS,
+    *AXIS_COLUMNS,
     "slack",
     "ships",
     "discounted_slack",
@@ -122,7 +122,7 @@ STRATEGY_RESEARCH_BOARD: pathlib.Path = pathlib.Path(
 )
 
 
-def _board_float(row: dict[str, object], column: str) -> float | None:
+def board_float(row: dict[str, object], column: str) -> float | None:
     """A board row's numeric field as float, ``None`` when blank — cached CSV rows carry strings."""
     value = row.get(column)
     if value is None or pd.isna(value):
@@ -130,13 +130,13 @@ def _board_float(row: dict[str, object], column: str) -> float | None:
     return float(value)
 
 
-def _board_text(row: dict[str, object], column: str) -> str | None:
+def board_text(row: dict[str, object], column: str) -> str | None:
     """A board row's text field, ``None`` when blank — a cached CSV row carries ``pd.NA``."""
     value = row.get(column)
     return None if value is None or pd.isna(value) else str(value)
 
 
-def _cell_mean_seconds(out: str | None) -> tuple[dict[tuple[str, str], float], float | None]:
+def cell_mean_seconds(out: str | None) -> tuple[dict[tuple[str, str], float], float | None]:
     """Mean corner seconds per cell from the board's ``elapsed_s`` history, plus the all-cells mean.
 
     Mean rather than median: a search ETA is a *sum* over the corners still to run, and E[sum] is
@@ -145,7 +145,7 @@ def _cell_mean_seconds(out: str | None) -> tuple[dict[tuple[str, str], float], f
     """
     if out is None or not pathlib.Path(out).exists():
         return {}, None
-    board = _read_board(pathlib.Path(out))
+    board = read_board(pathlib.Path(out))
     elapsed = pd.to_numeric(board["elapsed_s"], errors="coerce")
     timed = board.assign(elapsed_s=elapsed).dropna(subset=["elapsed_s"])
     if timed.empty:
@@ -154,12 +154,12 @@ def _cell_mean_seconds(out: str | None) -> tuple[dict[tuple[str, str], float], f
     return {cell: float(mean) for cell, mean in per_cell.items()}, float(timed["elapsed_s"].mean())
 
 
-def _cell_timeout_seconds(out: str | None, league: str, market: str) -> int:
+def cell_timeout_seconds(out: str | None, league: str, market: str) -> int:
     """This cell's trial ceiling: headroom over its own slowest measured corner, else the flat one.
 
     Maximum rather than a quantile because the spread *inside* one cell is wide — NBA BLK's corners
     run 12 s to 906 s on the same target — so anything but the worst legitimate corner cuts real work.
-    Clamped both ways by :data:`_TIMEOUT_FLOOR_S` and :data:`_MEDITATE_TRIAL_TIMEOUT_S`.
+    Clamped both ways by :data:`TIMEOUT_FLOOR_S` and :data:`MEDITATE_TRIAL_TIMEOUT_S`.
 
     Only corners that *finished* are evidence. A timed-out one measures the cap that killed it, so
     counting it would make each run's cap twice the last one's until it pinned at the ceiling — on
@@ -167,28 +167,28 @@ def _cell_timeout_seconds(out: str | None, league: str, market: str) -> int:
     """
     path = pathlib.Path(out) if out else None
     if path is None or not path.exists():
-        return _MEDITATE_TRIAL_TIMEOUT_S
-    board = _read_board(path)
-    # A blank `failure` reads back as pd.NA; `!= _TIMEOUT_FAILURE` against pd.NA is pd.NA, not
+        return MEDITATE_TRIAL_TIMEOUT_S
+    board = read_board(path)
+    # A blank `failure` reads back as pd.NA; `!= TIMEOUT_FAILURE` against pd.NA is pd.NA, not
     # True, so every finished corner would silently drop out of the mask without the cast + fillna.
     cell = board[
         (board["league"] == league)
         & (board["market"] == market)
-        & (board["failure"].astype("string").fillna("") != _TIMEOUT_FAILURE)
+        & (board["failure"].astype("string").fillna("") != TIMEOUT_FAILURE)
     ]
     slowest = pd.to_numeric(cell["elapsed_s"], errors="coerce").max()
     if not np.isfinite(slowest):
-        return _MEDITATE_TRIAL_TIMEOUT_S
-    return int(min(_MEDITATE_TRIAL_TIMEOUT_S, max(_TIMEOUT_FLOOR_S, _TIMEOUT_HEADROOM * slowest)))
+        return MEDITATE_TRIAL_TIMEOUT_S
+    return int(min(MEDITATE_TRIAL_TIMEOUT_S, max(TIMEOUT_FLOOR_S, TIMEOUT_HEADROOM * slowest)))
 
 
-def _read_board(path: pathlib.Path) -> pd.DataFrame:
+def read_board(path: pathlib.Path) -> pd.DataFrame:
     """Load any legacy board into the current ordered schema."""
     board = pd.read_csv(path, keep_default_na=False).replace("", pd.NA)
-    for column in _BOARD_COLUMNS:
+    for column in BOARD_COLUMNS:
         if column not in board:
             board[column] = pd.NA
-    return board.reindex(columns=_BOARD_COLUMNS)
+    return board.reindex(columns=BOARD_COLUMNS)
 
 
 def _split_contract_ok(spec: StrategySpec, split: object) -> bool:
@@ -241,7 +241,7 @@ def _current_row_identity(
     }
 
 
-def _cached_corners(
+def cached_corners(
     out: str | None, league: str, market: str, context: CellContext
 ) -> dict[str, dict[str, object]]:
     """Admissible prior rows for one cell, keyed by corner fingerprint, for reuse without retraining.
@@ -253,17 +253,17 @@ def _cached_corners(
     """
     if out is None or not pathlib.Path(out).exists():
         return {}
-    prior = _read_board(pathlib.Path(out))
+    prior = read_board(pathlib.Path(out))
     cell_rows = prior[(prior["league"] == league) & (prior["market"] == market)]
     return {
         str(source["corner_fingerprint"]): source.drop(labels=["league", "market"]).to_dict()
         for _, source in cell_rows.iterrows()
         if _row_matches_contract(source, context)
-        and _board_text(source, "failure") != _TIMEOUT_FAILURE
+        and board_text(source, "failure") != TIMEOUT_FAILURE
     }
 
 
-def _upsert_cell(cell_board: pd.DataFrame, out: str) -> None:
+def upsert_cell(cell_board: pd.DataFrame, out: str) -> None:
     """Merge one cell's rows into the board CSV at ``out`` — replacing any prior rows for that
     cell — so a single-cell run refreshes the living board instead of clobbering it.
 
@@ -274,7 +274,7 @@ def _upsert_cell(cell_board: pd.DataFrame, out: str) -> None:
     and a read between an in-place write's truncate and its rows parsed an empty file.
 
     ``keep``'s all-NA columns are dropped before the concat and restored by the reindex after it.
-    :func:`_read_board` backfills any column a board predates as a ``pd.NA`` scalar, which lands as
+    :func:`read_board` backfills any column a board predates as a ``pd.NA`` scalar, which lands as
     an all-NA *object* column; concatenating one of those against this cell's real dtypes is what
     pandas 2.x warns about, once per scored corner. Round-trips the same values either way — the
     reindex puts every dropped column back, still empty.
@@ -282,12 +282,12 @@ def _upsert_cell(cell_board: pd.DataFrame, out: str) -> None:
     path = pathlib.Path(out)
     with _BOARD_WRITE_LOCK:
         if path.exists():
-            prior = _read_board(path)
+            prior = read_board(path)
             league, market = cell_board["league"].iloc[0], cell_board["market"].iloc[0]
             keep = prior[~((prior["league"] == league) & (prior["market"] == market))]
             merged = pd.concat(
                 [keep.dropna(axis="columns", how="all"), cell_board], ignore_index=True
             )
-            _atomic_write_csv(merged.reindex(columns=_BOARD_COLUMNS), path)
+            atomic_write_csv(merged.reindex(columns=BOARD_COLUMNS), path)
         else:
-            _atomic_write_csv(cell_board, path)
+            atomic_write_csv(cell_board, path)

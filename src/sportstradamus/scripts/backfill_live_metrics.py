@@ -2,7 +2,7 @@
 """One-shot backfill of ``data/runtime/live_metrics_per_market.parquet``.
 
 Walks backward through ``history.parquet`` for the last ``--days`` days,
-invoking :func:`sportstradamus.nightly._compute_live_metrics` once per
+invoking :func:`sportstradamus.nightly.compute_live_metrics` once per
 ``--step``-day endpoint, then merges the resulting rows with any existing
 output parquet (deduplicated on ``(league, market, computed_at, window_days)``,
 last-write wins). Stage 0 deliverable 0.5 — never called from cron.
@@ -24,10 +24,10 @@ from tqdm import tqdm
 
 from sportstradamus.helpers.io import (
     LIVE_METRICS_PATH,
-    _atomic_write_parquet,
+    atomic_write_parquet,
     read_history,
 )
-from sportstradamus.nightly import _compute_live_metrics
+from sportstradamus.nightly import compute_live_metrics
 
 _KEY_COLUMNS = ("league", "market", "computed_at", "window_days")
 
@@ -83,7 +83,7 @@ def main(days: int, step: int, output: Path | None) -> None:
     endpoints = _endpoints(days, step, now)
     batches: list[pd.DataFrame] = []
     for endpoint in tqdm(endpoints, desc="Backfilling live metrics"):
-        batch = _compute_live_metrics(history, now=endpoint)
+        batch = compute_live_metrics(history, now=endpoint)
         if not batch.empty:
             batches.append(batch)
 
@@ -93,7 +93,7 @@ def main(days: int, step: int, output: Path | None) -> None:
 
     new_rows = pd.concat(batches, ignore_index=True)
     merged = _merge_with_existing(new_rows, out_path)
-    _atomic_write_parquet(merged, out_path)
+    atomic_write_parquet(merged, out_path)
     click.echo(f"Wrote {len(merged)} rows ({len(new_rows)} new) to {out_path}.")
 
 

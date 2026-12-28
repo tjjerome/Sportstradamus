@@ -26,7 +26,7 @@ from sportstradamus.training import baselines
 from sportstradamus.training.hyperparams import DETERMINISTIC_FIXED_PARAMS
 from sportstradamus.training.lss_fit import fit_predict_params
 from sportstradamus.training.model_fit import DETERMINISTIC_SEED
-from sportstradamus.training.splits import _step_build_splits
+from sportstradamus.training.splits import step_build_splits
 
 _GATE_N_ROWS = 4000
 _PROJ_MIN = "Player proj MIN mean"
@@ -41,7 +41,7 @@ def test_ratio_projvol_live_decode_uses_persisted_projected_volume():
     if _PROJ_MIN not in M.columns:
         pytest.skip("fixture lacks the projected-volume column")
 
-    splits = _step_build_splits(M, StatsNBA(), "FGA", "ratio_projvol")
+    splits = step_build_splits(M, StatsNBA(), "FGA", "ratio_projvol")
     X_train, X_test = splits["X_train"], splits["X_test"].reset_index(drop=True)
     y_train_labels = splits["y_train_labels"].astype(float)
     global_mean = float(y_train_labels.mean())

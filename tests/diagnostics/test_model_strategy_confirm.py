@@ -73,7 +73,7 @@ def _fixed_cell_context(monkeypatch):
             _MATRIX_SHA,
         )
 
-    monkeypatch.setattr(sweep_cells, "_cell_context", context)
+    monkeypatch.setattr(sweep_cells, "cell_context", context)
 
 
 @pytest.fixture(autouse=True)
@@ -103,7 +103,7 @@ def _no_seed_corners(monkeypatch):
     The real ``_seed_corners`` reads the repo's committed stat_meta.json; the seed-lane tests
     below patch explicit corners back in.
     """
-    monkeypatch.setattr(mcn, "_seed_corners", lambda context: [])
+    monkeypatch.setattr(mcn, "seed_corners", lambda context: [])
 
 
 @pytest.fixture(autouse=True)
@@ -119,7 +119,7 @@ def _no_real_meditate(monkeypatch):
     """
     monkeypatch.setattr(
         mcr,
-        "_run_meditate_with_lock_retry",
+        "run_meditate_with_lock_retry",
         lambda *args, **kwargs: pytest.fail("a test reached the real meditate subprocess"),
     )
 
@@ -129,7 +129,7 @@ def _unpriced_cells(monkeypatch):
     """Rank every cell as tier U, on slack: the real baseline reads a dump and the odds archive.
     The priced-walk tests below put a baseline back.
     """
-    monkeypatch.setattr(sweep_priced, "_priced_baseline", lambda context, csv_path: None)
+    monkeypatch.setattr(sweep_priced, "priced_baseline", lambda context, csv_path: None)
 
 
 @pytest.fixture(autouse=True)
@@ -301,7 +301,7 @@ def _withheld_meta(board):
 def _seed_corners(monkeypatch, *controls):
     monkeypatch.setattr(
         mcn,
-        "_seed_corners",
+        "seed_corners",
         lambda context: [(get_strategy(c["dist"]), c) for c in controls],
     )
 
@@ -501,7 +501,7 @@ def _integer_target_context(monkeypatch):
             target_is_integer=True,
         )
 
-    monkeypatch.setattr(sweep_cells, "_cell_context", context)
+    monkeypatch.setattr(sweep_cells, "cell_context", context)
 
 
 def _all_sn_top(*, count_slack=None):
@@ -902,19 +902,19 @@ def test_run_meditate_reports_why_the_subprocess_failed(monkeypatch, tmp_path):
     def run():
         return mcr._run_meditate(cand, [], log_path=tmp_path / "meditate.log", label="run")
 
-    monkeypatch.setattr(mcr, "_run_meditate_with_lock_retry", lambda cmd, path, timeout: None)
+    monkeypatch.setattr(mcr, "run_meditate_with_lock_retry", lambda cmd, path, timeout: None)
     assert run() == ""
 
     def boom(*a, **k):
         raise mcr.subprocess.CalledProcessError(1, "meditate")
 
-    monkeypatch.setattr(mcr, "_run_meditate_with_lock_retry", boom)
+    monkeypatch.setattr(mcr, "run_meditate_with_lock_retry", boom)
     assert run() == "exit 1"
 
     def abort(*a, **k):
         raise mcr.subprocess.CalledProcessError(-signal.SIGABRT, "meditate")
 
-    monkeypatch.setattr(mcr, "_run_meditate_with_lock_retry", abort)
+    monkeypatch.setattr(mcr, "run_meditate_with_lock_retry", abort)
     assert run() == "native abort (SIGABRT)"
     assert cand["elapsed_s"] >= 0  # timed even when the run fails
 
@@ -929,12 +929,10 @@ def test_run_blind_forwards_every_control_and_never_writes_stat_meta(monkeypatch
     )
     commands, scored = [], []
     monkeypatch.setattr(
-        mcr, "_run_meditate_with_lock_retry", lambda cmd, path, timeout: commands.append(cmd)
+        mcr, "run_meditate_with_lock_retry", lambda cmd, path, timeout: commands.append(cmd)
     )
     score = _scorer()
-    monkeypatch.setattr(
-        mcr, "_score_corner", lambda *args: scored.append(args[-2:]) or score(*args)
-    )
+    monkeypatch.setattr(mcr, "score_corner", lambda *args: scored.append(args[-2:]) or score(*args))
     controls = _sn_controls("ratio_meanyr", "crps", "nll", posthoc="prob_recal_platt")
     ordinary = _nominate(_signed_row("NBA", "PTS", "SkewNormal", controls, True, 0.2))[0]
 
@@ -970,7 +968,7 @@ def test_run_blind_never_scores_a_dump_an_earlier_walk_left(monkeypatch, tmp_pat
     exits clean without writing one must fail rather than be scored on the stale file.
     """
     monkeypatch.setattr(mcr, "_CONFIRM_LOG_ROOT", tmp_path)
-    monkeypatch.setattr(mcr, "_run_meditate_with_lock_retry", lambda cmd, path, timeout: None)
+    monkeypatch.setattr(mcr, "run_meditate_with_lock_retry", lambda cmd, path, timeout: None)
     score = _scorer()
 
     def score_if_written(league, market, corner, spec, csv_path, mdl_path):
@@ -978,7 +976,7 @@ def test_run_blind_never_scores_a_dump_an_earlier_walk_left(monkeypatch, tmp_pat
             raise FileNotFoundError(csv_path)
         return score(league, market, corner, spec, csv_path, mdl_path)
 
-    monkeypatch.setattr(mcr, "_score_corner", score_if_written)
+    monkeypatch.setattr(mcr, "score_corner", score_if_written)
     cand = _nominate(_sn_row("ratio_meanyr", "crps", "nll", True, 0.2))[0]
     stale = mcr._run_blind(cand, "loss").dump
     stale.parent.mkdir(parents=True)
@@ -995,7 +993,7 @@ def test_run_canonical_refits_from_the_blind_pickle_and_reads_persisted_controls
     """
     commands = []
     monkeypatch.setattr(
-        mcr, "_run_meditate_with_lock_retry", lambda cmd, path, timeout: commands.append(cmd)
+        mcr, "run_meditate_with_lock_retry", lambda cmd, path, timeout: commands.append(cmd)
     )
     monkeypatch.setattr(mcr, "_cell_row", lambda league, market, columns: None)
     controls = _sn_controls("ratio_meanyr", "crps", "nll", posthoc="prob_recal_platt")
@@ -1026,7 +1024,7 @@ def test_pin_cell_matrix_freezes_the_frame_every_nominee_trains_on(monkeypatch, 
     monkeypatch.setattr(mcr, "_CONFIRM_LOG_ROOT", tmp_path / "confirm")
     source = tmp_path / "WNBA_AST.parquet"
     pd.DataFrame({"Result": [3.0, 5.0], "MeanYr": [4.1, 4.4]}).to_parquet(source)
-    monkeypatch.setattr(mcr, "_training_matrix_path", lambda league, market: source)
+    monkeypatch.setattr(mcr, "training_matrix_path", lambda league, market: source)
 
     frozen_dir = _REAL_PIN_CELL_MATRIX("WNBA", "AST")
 
@@ -1044,9 +1042,9 @@ def test_pin_cell_matrix_freezes_the_frame_every_nominee_trains_on(monkeypatch, 
 
     commands = []
     monkeypatch.setattr(
-        mcr, "_run_meditate_with_lock_retry", lambda cmd, path, timeout: commands.append(cmd)
+        mcr, "run_meditate_with_lock_retry", lambda cmd, path, timeout: commands.append(cmd)
     )
-    monkeypatch.setattr(mcr, "_score_corner", _scorer())
+    monkeypatch.setattr(mcr, "score_corner", _scorer())
     monkeypatch.setattr(mcr, "_cell_row", lambda league, market, columns: None)
     first, second = (
         _nominate(row)[0]
@@ -1067,7 +1065,7 @@ def test_pin_cell_matrix_fails_loud_without_a_cached_matrix(monkeypatch, tmp_pat
     """A swept cell always has a cached parquet; a missing one is a broken invariant, not a skip."""
     monkeypatch.setattr(mcr, "_CONFIRM_LOG_ROOT", tmp_path)
     monkeypatch.setattr(
-        mcr, "_training_matrix_path", lambda league, market: tmp_path / "absent.parquet"
+        mcr, "training_matrix_path", lambda league, market: tmp_path / "absent.parquet"
     )
     with pytest.raises(FileNotFoundError):
         _REAL_PIN_CELL_MATRIX("WNBA", "AST")
@@ -1365,11 +1363,9 @@ def test_blind_retry_runs_calibrated_and_both_rows_reach_the_ledger(monkeypatch,
     )
     commands = []
     monkeypatch.setattr(
-        mcr, "_run_meditate_with_lock_retry", lambda cmd, path, timeout: commands.append(cmd)
+        mcr, "run_meditate_with_lock_retry", lambda cmd, path, timeout: commands.append(cmd)
     )
-    monkeypatch.setattr(
-        mcr, "_score_corner", _in_turn(_scorer(failed=("g4",)), _scorer(slack=0.02))
-    )
+    monkeypatch.setattr(mcr, "score_corner", _in_turn(_scorer(failed=("g4",)), _scorer(slack=0.02)))
     cand = _nominate(_sn_row("ratio_meanyr", "crps", "nll", True, 0.2))[0]
     meta = {"WNBA": {"AST": _sn_original()}}
 
@@ -1593,8 +1589,8 @@ def _priced_cell(monkeypatch, shrunk):
     ``shrunk[sandbox name]`` with s 1.0, and the cell serves no recipe to count axis changes from.
     """
     baseline = mc.priced_select.Baseline("P1", None, 10.0)
-    monkeypatch.setattr(sweep_priced, "_priced_baseline", lambda context, csv_path: baseline)
-    monkeypatch.setattr(mc, "_incumbent_corner", lambda context: None)
+    monkeypatch.setattr(sweep_priced, "priced_baseline", lambda context, csv_path: baseline)
+    monkeypatch.setattr(mc, "incumbent_corner", lambda context: None)
     monkeypatch.setattr(mc, "load_test_set", lambda path, col: path)
 
     def read(dump, baseline, cell):
@@ -1862,9 +1858,9 @@ def test_walk_persists_only_its_pick_and_no_blind_run_writes_stat_meta(monkeypat
     monkeypatch.setattr(mcr, "snapshot_cell", lambda lg, mkt: tmp_path / "snapshot")
     runs = []
     monkeypatch.setattr(
-        mcr, "_run_meditate_with_lock_retry", lambda cmd, path, timeout: runs.append(len(writes))
+        mcr, "run_meditate_with_lock_retry", lambda cmd, path, timeout: runs.append(len(writes))
     )
-    monkeypatch.setattr(mcr, "_score_corner", _in_turn(_scorer(slack=0.05), _scorer(slack=0.25)))
+    monkeypatch.setattr(mcr, "score_corner", _in_turn(_scorer(slack=0.05), _scorer(slack=0.25)))
     monkeypatch.setattr(mcr, "confirm_meditate", lambda lg, mkt, cand: [])
     monkeypatch.setattr(mcr, "served_weight", lambda path: 0.4)
     nominated = _nominate(
@@ -2612,8 +2608,8 @@ def test_ledger_tags_blind_rows_crossfit_and_the_canonical_refit_test(monkeypatc
     expect, controls folded into ``strategy_controls_json``; the cell's one canonical refit lands
     its model_stats row as the test-half read.
     """
-    monkeypatch.setattr(mcr, "_run_meditate_with_lock_retry", lambda cmd, path, timeout: None)
-    monkeypatch.setattr(mcr, "_score_corner", _scorer(slack=0.15))
+    monkeypatch.setattr(mcr, "run_meditate_with_lock_retry", lambda cmd, path, timeout: None)
+    monkeypatch.setattr(mcr, "score_corner", _scorer(slack=0.15))
     cand = _nominate(_sn_row("ratio_meanyr", "crps", "nll", True, 0.2))[0]
     run = mcr._run_blind(cand, "loss")
     stats_row = pd.Series({"league": "WNBA", "market": "AST", "ship": True, "dispersion_cal": 1.0})
@@ -2792,7 +2788,7 @@ def test_structural_corners_confirm_only_through_a_board_row_carrying_a_split_fi
     A structural artifact's fingerprint only exists after the retrain, so nominating the recipe
     straight from the seed register would sign a candidate whose identity check must fail.
     """
-    context = sweep_cells._cell_context("NFL", "receiving yards")
+    context = sweep_cells.cell_context("NFL", "receiving yards")
     spec = get_strategy(TWO_PART_STRATEGY)
     controls = dict(spec.fixed_controls)
 

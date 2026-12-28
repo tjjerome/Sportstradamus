@@ -177,8 +177,8 @@ def test_experts_fit_per_discovered_position_with_pooled_columns_labels_and_para
         code = int(pd.to_numeric(X_train["Player position"]).iloc[0])
         return f"expert-{code}"
 
-    monkeypatch.setattr(model_fit, "_step_fit_model", _fit)
-    experts, fitted_context = model_fit._step_fit_affine_experts(
+    monkeypatch.setattr(model_fit, "step_fit_model", _fit)
+    experts, fitted_context = model_fit.step_fit_affine_experts(
         context,
         dist="SkewNormal",
         dist_obj="same-dist-object",
@@ -257,7 +257,7 @@ def test_prediction_dispatch_overwrites_by_index_and_keeps_unknown_pooled(monkey
         )
 
     monkeypatch.setattr(model_fit, "predict_lss_params", _predict)
-    result = model_fit._step_predict_splits(
+    result = model_fit.step_predict_splits(
         "pooled",
         "SkewNormal",
         splits,
@@ -287,7 +287,7 @@ def test_nonfinite_expert_prediction_kills_and_atomically_restores_all_pooled(mo
         return pd.DataFrame({"loc": values, "scale": 1.0, "skewness": 0.0}, index=frame.index)
 
     monkeypatch.setattr(model_fit, "predict_lss_params", _predict)
-    result = model_fit._step_predict_splits(
+    result = model_fit.step_predict_splits(
         "pooled",
         "SkewNormal",
         splits,

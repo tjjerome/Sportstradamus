@@ -31,7 +31,7 @@ from typing import NamedTuple
 
 from sportstradamus import data
 from sportstradamus.helpers.config import apply_modifier_overrides
-from sportstradamus.helpers.io import MODIFIER_OVERRIDES_PATH, _atomic_tmp
+from sportstradamus.helpers.io import MODIFIER_OVERRIDES_PATH, atomic_tmp
 from sportstradamus.leg_schema import GameKey
 
 # A learned modifier is a ratio of two operator-read quotes; the app displays
@@ -151,7 +151,7 @@ def _prune_synced_rakes(rake_overrides: dict, rake_config: dict) -> int:
 
 def _write_config(path: Path, payload: dict, *, indent: int) -> None:
     """Replace a committed config whole: scoring reads these files while the fold runs."""
-    with _atomic_tmp(path) as tmp:
+    with atomic_tmp(path) as tmp:
         tmp.write_text(json.dumps(payload, indent=indent) + "\n")
 
 

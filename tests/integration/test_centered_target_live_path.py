@@ -55,7 +55,7 @@ def test_centered_skewnormal_live_decode_finite_and_uninflated(slug):
 
     M = pd.read_parquet(parquet).sort_values(["Date"]).head(_GATE_N_ROWS).reset_index(drop=True)
     cols = StatsNBA().get_stat_columns("FGA")
-    # reindex (not M[cols]) matches production _step_build_splits: a feature_filter
+    # reindex (not M[cols]) matches production step_build_splits: a feature_filter
     # addition not yet regenerated into the cached parquet fills NaN, not KeyError.
     X = M.reindex(columns=cols).copy()
     for c in ("Home", "Player position"):

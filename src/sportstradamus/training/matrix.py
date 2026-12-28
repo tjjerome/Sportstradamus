@@ -127,7 +127,7 @@ def _step_load_matrix(
     if unpriced:
         # Raise before the caller persists: cached rows predating the provenance block concat
         # against fresh rows carrying it, and pd.concat back-fills all of history with NaN. Any
-        # reader would have to guess, and _split_quote_authenticity_mask's legacy fallback guesses
+        # reader would have to guess, and split_quote_authenticity_mask's legacy fallback guesses
         # "authentic", letting synthetic quotes buy book evidence.
         raise ValueError(
             f"{league} {market}: {unpriced} of {len(M)} rows carry a half-populated odds-provenance "
@@ -265,7 +265,7 @@ def _step_persist_matrix(
     return M
 
 
-def _step_prepare_matrix(
+def step_prepare_matrix(
     filename: str,
     league_start_date,
     stat_data,

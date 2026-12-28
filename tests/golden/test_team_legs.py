@@ -42,7 +42,7 @@ from sportstradamus.prediction.stories.legs import (
 from sportstradamus.prediction.stories.why import attach_offer_why
 from sportstradamus.simulation.draws import GameDraws
 from sportstradamus.simulation.run import Simulated
-from sportstradamus.strategies._ledger_selection import candidates
+from sportstradamus.strategies.ledger_selection import candidates
 from tests.golden.test_correlation_helpers import _mlb_legs, _mlb_stats, _stats_for
 from tests.golden.test_ledger import DATE as SLATE
 from tests.golden.test_ledger import _offer_row

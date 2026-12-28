@@ -17,7 +17,7 @@ from sportstradamus.helpers.io import (
     CURRENT_OFFERS_PATH,
     SIM_FITS_PATH,
     SIM_HEALTH_PATH,
-    _atomic_write_parquet,
+    atomic_write_parquet,
     read_parquet_safe,
 )
 from sportstradamus.simulation import failures, monitor, play_store
@@ -62,7 +62,7 @@ def _check_league(code: str, stat_data: Stats, now: pd.Timestamp) -> pd.DataFram
     if len(held):
         rerun = (held["league"] == code) & (held["checked_at"].map(simulation.game_day) == today)
         held = held[~rerun]
-    _atomic_write_parquet(pd.concat([held, rows], ignore_index=True), SIM_HEALTH_PATH)
+    atomic_write_parquet(pd.concat([held, rows], ignore_index=True), SIM_HEALTH_PATH)
     return rows
 
 

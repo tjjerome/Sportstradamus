@@ -5,7 +5,7 @@ The integration suite runs ``confer --fixture-dir``, so it exercises
 body (sports-index resolution, request building, the per-event fetch loop and the
 ``upcoming_events`` ledger) nor ``get_moneylines``, which ``confer`` calls only without a
 fixture dir. These pin both on synthetic Odds API payloads: the governor's ``leagues``
-narrowing, the credit-neutral region split, ``_get_with_retry``'s one retry, the game-odds
+narrowing, the credit-neutral region split, ``get_with_retry``'s one retry, the game-odds
 writes and their historical stamp, the team-name fold, and the parser's ladder and
 one-sided de-vig rules.
 
@@ -123,7 +123,7 @@ def _wire_props(monkeypatch, sports, calls):
         calls.append(url)
         return _FakeResponse(routes[url])
 
-    monkeypatch.setattr(moneylines, "_get_with_retry", fake_get)
+    monkeypatch.setattr(moneylines, "get_with_retry", fake_get)
     monkeypatch.setattr(moneylines, "read_upcoming_events", list)
 
 
@@ -221,7 +221,7 @@ def test_game_markets_cover_the_soonest_early_windows_first_and_the_morning_skip
         kinds.add(odds_budget.run_summary()["kind"])
         return _FakeResponse({**_GAME, "bookmakers": []})
 
-    monkeypatch.setattr(moneylines, "_get_with_retry", fake_get)
+    monkeypatch.setattr(moneylines, "get_with_retry", fake_get)
     early = {"totals_h1", "spreads_h1", "h2h_h1", "h2h_3_way_h1"}
     for credits, bought in ((4, {"soon"}), (8, {"soon", "later"}), (16, {"soon", "later"})):
         calls.clear()
@@ -247,13 +247,13 @@ def test_region_split_is_credit_neutral() -> None:
     """
     props = {"NBA": {"player_points": "PTS", "player_turnovers": "TOV"}}
 
-    calls = moneylines._region_markets("NBA", props)
+    calls = moneylines.region_market_calls("NBA", props)
 
     assert dict(calls) == {"us": ["player_points"], "us2": ["player_turnovers"]}
     billed = sum(len(markets) * len(regions.split(",")) for regions, markets in calls)
     assert billed == len(props["NBA"])
 
-    us, us2 = moneylines._region_markets("MLB", {"MLB": {"batter_hits": "hits"}})
+    us, us2 = moneylines.region_market_calls("MLB", {"MLB": {"batter_hits": "hits"}})
     assert us == ("us", ["batter_hits", "totals_1st_1_innings", "spreads_1st_1_innings"])
     assert us2 == ("us2", [])
 
@@ -283,14 +283,14 @@ def test_get_with_retry_retries_a_blip_or_a_429_once(monkeypatch) -> None:
         ok = _FakeResponse({})
         gets, sleeps, recorded = _wire_http(monkeypatch, [first, ok])
 
-        assert moneylines._get_with_retry(moneylines.ODDS_API_SPORTS_URL, {"apiKey": "k"}) is ok
+        assert moneylines.get_with_retry(moneylines.ODDS_API_SPORTS_URL, {"apiKey": "k"}) is ok
         assert (len(gets), sleeps, recorded) == (2, [1], [ok])
 
     gets, _, recorded = _wire_http(
         monkeypatch, [requests.ReadTimeout("first"), requests.ReadTimeout("second")]
     )
     with pytest.raises(requests.ReadTimeout, match="second"):
-        moneylines._get_with_retry(moneylines.ODDS_API_SPORTS_URL, {"apiKey": "k"})
+        moneylines.get_with_retry(moneylines.ODDS_API_SPORTS_URL, {"apiKey": "k"})
     assert (len(gets), recorded) == (2, [])
 
 
@@ -304,7 +304,7 @@ def test_a_network_error_never_carries_the_api_key(monkeypatch) -> None:
     _wire_http(monkeypatch, [requests.ConnectionError(refused), requests.ConnectionError(refused)])
 
     with pytest.raises(requests.ConnectionError, match="Max retries exceeded") as raised:
-        moneylines._get_with_retry(moneylines.ODDS_API_SPORTS_URL, params)
+        moneylines.get_with_retry(moneylines.ODDS_API_SPORTS_URL, params)
 
     # The traceback quotes this test's source lines, so the key is never spelled whole here.
     assert params["apiKey"] not in "".join(traceback.format_exception(raised.value))
@@ -316,7 +316,7 @@ def test_a_blank_api_key_leaves_a_network_errors_text_as_it_was(monkeypatch) -> 
     _wire_http(monkeypatch, [requests.ConnectionError(refused), requests.ConnectionError(refused)])
 
     with pytest.raises(requests.ConnectionError) as raised:
-        moneylines._get_with_retry(moneylines.ODDS_API_SPORTS_URL, {"apiKey": ""})
+        moneylines.get_with_retry(moneylines.ODDS_API_SPORTS_URL, {"apiKey": ""})
 
     assert str(raised.value) == refused
 
@@ -391,7 +391,7 @@ def test_get_moneylines_writes_team_books(monkeypatch) -> None:
         calls.append((url, dict(params)))
         return _FakeResponse(routes[url])
 
-    monkeypatch.setattr(moneylines, "_get_with_retry", fake_get)
+    monkeypatch.setattr(moneylines, "get_with_retry", fake_get)
     archive = _TeamArchive()
 
     returned = moneylines.get_moneylines(archive, _KEYS, date=_DATE)
@@ -427,7 +427,7 @@ def test_get_moneylines_stamps_a_historical_snapshot_with_its_as_of_time(monkeyp
     """
     games = [_game("Los Angeles Lakers", "Boston Celtics", commence="2025-06-02T00:00:00Z")]
     monkeypatch.setattr(
-        moneylines, "_get_with_retry", lambda url, params=None: _FakeResponse({"data": games})
+        moneylines, "get_with_retry", lambda url, params=None: _FakeResponse({"data": games})
     )
     for as_of in (
         datetime(2025, 6, 1, 6, 0, tzinfo=UTC),
@@ -450,7 +450,7 @@ def test_the_day_window_is_whole_days_of_elapsed_time_across_a_clock_change(monk
         games = [_game("Los Angeles Lakers", "Boston Celtics", commence=commence)]
         monkeypatch.setattr(
             moneylines,
-            "_get_with_retry",
+            "get_with_retry",
             lambda url, params=None, games=games: _FakeResponse({"data": games}),
         )
         archive = _TeamArchive()
@@ -505,7 +505,7 @@ def test_get_moneylines_writes_both_sides_when_a_team_name_has_a_digit(monkeypat
     ):
         game = _game(home, away)
         monkeypatch.setattr(
-            moneylines, "_get_with_retry", lambda url, params=None, g=game: _FakeResponse([g])
+            moneylines, "get_with_retry", lambda url, params=None, g=game: _FakeResponse([g])
         )
         archive = _TeamArchive()
 

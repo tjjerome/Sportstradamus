@@ -1,6 +1,6 @@
 """Pins for model-version attribution (WS-1 Stage 0).
 
-Train-time :func:`sportstradamus.training.model_pickle._build_filedict` appends a
+Train-time :func:`sportstradamus.training.model_pickle.build_filedict` appends a
 ``trained_at`` / ``model_version`` pair to the model pickle; serve-time
 :func:`sportstradamus.helpers.io.resolve_model_version` reads it back
 and synthesizes a stable ``legacy.<sha>`` for the pre-stamp pickles. These pins
@@ -38,10 +38,10 @@ import pytest
 from sportstradamus.helpers import io as helpers_io
 from sportstradamus.helpers.io import resolve_model_version
 from sportstradamus.training import artifacts, prior_models
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_shared import (
     STRUCTURAL_ROW_FIELDS,
 )
-from sportstradamus.training.model_pickle import _build_filedict, _model_version
+from sportstradamus.training.model_pickle import _model_version, build_filedict
 from sportstradamus.training.model_strategy import (
     MODEL_STRATEGY_MODEL_KEY,
     corner_fingerprint,
@@ -62,7 +62,7 @@ class _StubStrategy:
 
 
 def _minimal_filedict_kwargs() -> dict:
-    """The smallest kwarg set ``_build_filedict`` reads to assemble the dict."""
+    """The smallest kwarg set ``build_filedict`` reads to assemble the dict."""
     mode_stats = dict.fromkeys(("acc", "prec", "under_prec", "over_pct", "sharp", "ll"), 0.0)
     skill = {
         "model_metrics": {"brier": 0.2},
@@ -162,7 +162,7 @@ def test_model_version_wellformed_and_deterministic():
 
 
 def test_build_filedict_carries_wellformed_version():
-    fd = _build_filedict(**_minimal_filedict_kwargs())
+    fd = build_filedict(**_minimal_filedict_kwargs())
 
     assert "trained_at" in fd and "model_version" in fd
     # trained_at is an ISO-8601 UTC timestamp; model_version is derived from it.
@@ -177,7 +177,7 @@ def test_build_filedict_appends_blend_fit_evidence_counts():
     kwargs = _minimal_filedict_kwargs()
     kwargs["diag"] = {**kwargs["diag"], "n_authentic_validation": 214, "n_blend_fit_clusters": 37}
 
-    diagnostics = _build_filedict(**kwargs)["diagnostics"]
+    diagnostics = build_filedict(**kwargs)["diagnostics"]
 
     assert diagnostics["n_authentic_validation"] == 214
     assert diagnostics["n_blend_fit_clusters"] == 37
@@ -186,7 +186,7 @@ def test_build_filedict_appends_blend_fit_evidence_counts():
 
 
 def test_build_filedict_carries_cell_bound_model_strategy_identity():
-    fd = _build_filedict(**_minimal_filedict_kwargs())
+    fd = build_filedict(**_minimal_filedict_kwargs())
 
     identity = fd[MODEL_STRATEGY_MODEL_KEY]
     assert identity["strategy_slug"] == "SkewNormal"
@@ -202,7 +202,7 @@ def test_build_filedict_carries_cell_bound_model_strategy_identity():
 
 def test_model_strategy_corner_fingerprint_changes_with_each_selected_control():
     baseline_kwargs = _minimal_filedict_kwargs()
-    baseline = _build_filedict(**baseline_kwargs)[MODEL_STRATEGY_MODEL_KEY]
+    baseline = build_filedict(**baseline_kwargs)[MODEL_STRATEGY_MODEL_KEY]
     controls = baseline_kwargs["selected_controls"]
     spec = get_strategy("SkewNormal")
     assert baseline["corner_fingerprint"] == corner_fingerprint(
@@ -250,7 +250,7 @@ def test_build_filedict_keeps_nfl_payload_as_structural_adapter_state():
         }
     )
 
-    fd = _build_filedict(**kwargs)
+    fd = build_filedict(**kwargs)
 
     assert fd["structural_calibration"] is payload
     identity = fd[MODEL_STRATEGY_MODEL_KEY]
@@ -266,7 +266,7 @@ def test_stamp_is_purely_additive():
     keys are the *only* difference between a stamped filedict and the same dict
     with them stripped (the legacy shape).
     """
-    fd = _build_filedict(**_minimal_filedict_kwargs())
+    fd = build_filedict(**_minimal_filedict_kwargs())
     legacy_shape = {k: v for k, v in fd.items() if k not in ("trained_at", "model_version")}
 
     assert set(fd) - set(legacy_shape) == {"trained_at", "model_version"}
@@ -324,7 +324,7 @@ def models_dir(monkeypatch, tmp_path):
 
 def _save_model(model_version: str, *, deterministic=False, artifact_output=None) -> None:
     """Run the real save site once for the NBA PTS cell, stamping ``model_version``."""
-    artifacts._step_persist_artifacts(
+    artifacts.step_persist_artifacts(
         filedict={"model_version": model_version, MODEL_STRATEGY_MODEL_KEY: {}},
         splits={
             "X_test": pd.DataFrame({"MeanYr": [3.0, 8.0]}),
@@ -455,7 +455,7 @@ def test_prune_counts_from_supersession_and_drops_only_expired_files(models_dir)
 
 def test_sandbox_overwrites_keep_nothing(models_dir, monkeypatch, tmp_path):
     # The strictest deterministic layout: its output nested inside the models dir.
-    monkeypatch.setattr(artifacts, "_DETERMINISTIC_MODEL_ROOT", models_dir / "deterministic")
+    monkeypatch.setattr(artifacts, "DETERMINISTIC_MODEL_ROOT", models_dir / "deterministic")
     for sandbox in ({"artifact_output": tmp_path / "artifacts"}, {"deterministic": True}):
         for model_version in (OUTGOING, INCOMING):
             _save_model(model_version, **sandbox)

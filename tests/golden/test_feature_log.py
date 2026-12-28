@@ -295,7 +295,7 @@ class _StubArchive:
 
 
 def _predict(_filedict, _market, _stat_data, player_stats, *_args) -> pd.DataFrame:
-    """Stand in for the booster, keeping ``_build_prob_params``' in-place category cast."""
+    """Stand in for the booster, keeping ``build_prob_params``' in-place category cast."""
     for column in ("Home", "Player position"):
         player_stats[column] = player_stats[column].astype("category")
     return pd.DataFrame(
@@ -328,7 +328,7 @@ def _score(
     stub_archive = _StubArchive(unquoted)
     monkeypatch.setattr(mp, "model_pickle_path", lambda _league, _market: str(pickle_path))
     monkeypatch.setattr(mp, "stat_zi", stat_zi or {})
-    monkeypatch.setattr(mp, "_build_prob_params", predict)
+    monkeypatch.setattr(mp, "build_prob_params", predict)
     monkeypatch.setattr(book_quotes, "archive", stub_archive)
     monkeypatch.setattr(offer_records, "archive", stub_archive)
     offers = [
@@ -494,7 +494,7 @@ def test_a_skewnormal_win_prob_reprices_from_its_record(log_dir, monkeypatch, tm
         # Projection is the gated marginal mean; the pricing reads the mean of the ungated part.
         base_mean = (served["Projection"] / (1 - served["Gate"])).to_numpy()
         step = served["Step"].iat[0]
-        over = mp._model_over_and_push(shape, "SkewNormal", served["CV"].iat[0], step, base_mean)[0]
+        over = mp.model_over_and_push(shape, "SkewNormal", served["CV"].iat[0], step, base_mean)[0]
         return np.where(served["Bet"] == "Over", over, 1 - over)
 
     assert served[["Hist Gate", "Skew Cal"]].drop_duplicates().to_dict("records") == [
@@ -643,7 +643,7 @@ def test_failed_log_write_costs_no_prediction(log_dir, monkeypatch, tmp_path, ca
         def fail(*_args, error=error, **_kwargs):
             raise error
 
-        monkeypatch.setattr(feature_log, "_atomic_write_parquet", fail)
+        monkeypatch.setattr(feature_log, "atomic_write_parquet", fail)
         caplog.clear()
         with caplog.at_level(logging.ERROR, logger="log"):
             served_without_log = _score(monkeypatch, tmp_path)

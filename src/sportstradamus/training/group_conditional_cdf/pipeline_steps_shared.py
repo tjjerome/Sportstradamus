@@ -20,9 +20,9 @@ from sportstradamus.training.model_strategy import BASE_STRUCTURAL_STRATEGY, get
 # over-rate guard is the largest gap the audit accepts between the pooled over rate and the
 # realized one. The two ratio floors are the ship gate's NFL star reference and unity, each less
 # the Gate-6 margin; they stay literals because 0.94 - 0.03 is not 0.91 in floating point.
-_AUDIT_OVER_RATE_ERROR_MAX: float = 0.035
-_AUDIT_RECENT_RATIO_MIN: float = 0.91
-_AUDIT_CITL_RATIO_MIN: float = 0.97
+AUDIT_OVER_RATE_ERROR_MAX: float = 0.035
+AUDIT_RECENT_RATIO_MIN: float = 0.91
+AUDIT_CITL_RATIO_MIN: float = 0.97
 
 # Every fit-dependent structural value the served CSV carries per row. Cross-fit training
 # stitches these fold by fold, so each one is a row-indexed Series (``None`` where the active
@@ -44,7 +44,7 @@ _TWO_PART_ROW_FIELDS: tuple[str, ...] = (
 )
 
 
-def _adapter_schema_version(slug: str) -> int:
+def adapter_schema_version(slug: str) -> int:
     """The registered artifact-schema version a fitted adapter blob must echo.
 
     Read from the registry rather than repeated as a literal so the pickle wrapper and the
@@ -53,7 +53,7 @@ def _adapter_schema_version(slug: str) -> int:
     return get_strategy(slug).artifact_schema_version
 
 
-def _aligned_rows(rows: dict[str, pd.Series | None], field: str, index: pd.Index) -> pd.Series:
+def aligned_rows(rows: dict[str, pd.Series | None], field: str, index: pd.Index) -> pd.Series:
     """One structural row field reindexed onto the persisted rows, failing loud on a gap."""
     values = rows[field].reindex(index)
     if values.isna().any():
@@ -61,7 +61,7 @@ def _aligned_rows(rows: dict[str, pd.Series | None], field: str, index: pd.Index
     return values
 
 
-def _persist_structural_columns(
+def persist_structural_columns(
     X_test: pd.DataFrame, *, structural_strategy: str, rows: dict[str, pd.Series | None]
 ) -> None:
     """Write the structural routing + two-part audit columns onto ``X_test``.
@@ -73,7 +73,7 @@ def _persist_structural_columns(
     if structural_strategy != BASE_STRUCTURAL_STRATEGY:
         if rows["test_route"] is None:
             raise ValueError("structural candidate persistence requires auditable routes")
-        test_routes = _aligned_rows(rows, "test_route", X_test.index)
+        test_routes = aligned_rows(rows, "test_route", X_test.index)
         X_test["StructuralAdapterStrategy"] = structural_strategy
         X_test["StructuralRoute"] = test_routes
         X_test["StructuralFallback"] = test_routes.eq("pooled_fallback")
@@ -82,20 +82,20 @@ def _persist_structural_columns(
         return
     if not all(present):
         raise ValueError("two-part persistence requires its complete row contract")
-    f0 = _aligned_rows(rows, "two_part_f0", X_test.index).to_numpy(dtype=float)
+    f0 = aligned_rows(rows, "two_part_f0", X_test.index).to_numpy(dtype=float)
     if not np.isfinite(f0).all():
         raise ValueError("two-part F(0) must be finite and row-aligned")
-    X_test["StructuralCalibration"] = _aligned_rows(
+    X_test["StructuralCalibration"] = aligned_rows(
         rows, "two_part_calibration_by_row", X_test.index
     ).to_numpy()
     X_test["StructuralF0"] = f0
-    X_test["StructuralRole"] = _aligned_rows(rows, "two_part_role", X_test.index).to_numpy()
-    X_test["StructuralPosition"] = _aligned_rows(rows, "two_part_position", X_test.index).to_numpy(
+    X_test["StructuralRole"] = aligned_rows(rows, "two_part_role", X_test.index).to_numpy()
+    X_test["StructuralPosition"] = aligned_rows(rows, "two_part_position", X_test.index).to_numpy(
         dtype=int
     )
 
 
-def _ks_uniform(values: np.ndarray) -> float:
+def ks_uniform(values: np.ndarray) -> float:
     """One-sample KS distance to Uniform(0, 1), without scipy fit state."""
     ordered = np.sort(np.clip(np.asarray(values, dtype=float), 0.0, 1.0))
     if len(ordered) == 0:
@@ -103,7 +103,7 @@ def _ks_uniform(values: np.ndarray) -> float:
     return ks_supremum(ordered)
 
 
-def _validation_split_fingerprint(splits: dict) -> str:
+def validation_split_fingerprint(splits: dict) -> str:
     """Fingerprint the exact row identities and priced outcomes used by a calibrator."""
     index = splits["X_validation"].index
     players = splits["players_validation"].reindex(index).astype(str)
@@ -122,7 +122,7 @@ def _validation_split_fingerprint(splits: dict) -> str:
     return hashlib.sha256(row_hashes.tobytes()).hexdigest()
 
 
-def _oof_brier_arrays(fit, splits: dict):
+def oof_brier_arrays(fit, splits: dict):
     """Priced validation outcomes and book-relative Brier CIs for a structural candidate.
 
     The two-part and affine OOF audits open with the identical setup — same

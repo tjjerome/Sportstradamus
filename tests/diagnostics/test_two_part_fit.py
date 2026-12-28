@@ -15,10 +15,10 @@ from scipy.stats import skewnorm
 from sportstradamus.helpers import skewnormal_loc_from_mean
 from sportstradamus.helpers.integer_distribution import RANDOMIZED_PIT_DRAWS
 from sportstradamus.training import group_conditional_cdf as receiving
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part import (
-    _step_apply_two_part_groupcdf_candidate,
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_two_part import (
     _two_part_support_rows,
     pin_two_part_grouping,
+    step_apply_two_part_groupcdf_candidate,
 )
 
 
@@ -199,7 +199,7 @@ def test_two_part_step_runs_on_tie_rows_and_counts_each_as_half_an_over():
 
     assert set(_two_part_support_rows(splits, context, index)[1][tie]) == {0.5}
     context["pinned_grouping"] = pin_two_part_grouping(splits, context, [index])
-    calibrated, _ = _step_apply_two_part_groupcdf_candidate({}, fused, splits, context)
+    calibrated, _ = step_apply_two_part_groupcdf_candidate({}, fused, splits, context)
 
     # Both numbers move if a tie is scored as an Over: it would join class 1, and cost the book
     # (1 - p)^2 where half an Over costs it (0.5 - p)^2.

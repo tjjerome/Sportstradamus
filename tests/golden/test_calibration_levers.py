@@ -1,11 +1,11 @@
 """Calibration levers in the training fit, one representative each.
 
 Lever 2 (`count_dispersion_objective: pit_ks`): count-branch dispersion calibration
-re-targeted from CRPS to the Gate-4 randomized-PIT KS (`_dispersion_pit_ks_loss`).
+re-targeted from CRPS to the Gate-4 randomized-PIT KS (`dispersion_pit_ks_loss`).
 Lever 1 v3 (`hpo_selection: calibrated`): the Optuna objective is the raw CV loss and the
 trial's out-of-fold PIT-KS reaches the TPE sampler as a feasibility constraint; the OOF
 param frame comes from the fold boosters `model.cv` already trained
-(`predict_cv_oof_params`); the pick is `_pick_calibrated_candidate`. Briefs:
+(`predict_cv_oof_params`); the pick is `pick_calibrated_candidate`. Briefs:
 /tmp/researcher_calibration_hp.md, /tmp/researcher_lever1_v3.md.
 
 SkewNormal head clamps (research/briefs/researcher_hpo_objective_alignment.md R1): the
@@ -28,7 +28,7 @@ from sportstradamus.training.hyperparams import _BoundedResponseFn
 def test_dispersion_pit_ks_loss_negbin_minimized_at_calibrating_scale():
     """The count PIT-KS loss is lower at the ``c`` that restores the true NegBin
     shape than at the over-dispersed blended shape."""
-    from sportstradamus.training.dispersion import _dispersion_pit_ks_loss
+    from sportstradamus.training.dispersion import dispersion_pit_ks_loss
 
     rng = np.random.default_rng(0)
     n, r_true, mu = 6000, 12.0, 5.0
@@ -39,7 +39,7 @@ def test_dispersion_pit_ks_loss_negbin_minimized_at_calibrating_scale():
     mean = np.full(n, mu)
 
     def loss(c):
-        return _dispersion_pit_ks_loss(
+        return dispersion_pit_ks_loss(
             c,
             dist="NegBin",
             y_val_arr=y,
@@ -56,7 +56,7 @@ def test_pick_calibrated_candidate_infeasible_uses_one_se_rule():
     """When no trial clears the raw threshold, the pick is the lowest-CRPS trial within one
     KS sampling SE of the best-calibrated trial — never the bare min-pit_ks trial, the
     single most winner's-cursed of ~300 noisy KS draws (Lever-1-v3 brief, R3)."""
-    from sportstradamus.training.calibrated_search import _pick_calibrated_candidate
+    from sportstradamus.training.calibrated_search import pick_calibrated_candidate
 
     # SE = 0.2606/sqrt(970) ≈ 0.0084: 0.081 sits inside min 0.080 + SE, 0.095 outside.
     candidates = [
@@ -64,7 +64,7 @@ def test_pick_calibrated_candidate_infeasible_uses_one_se_rule():
         {"name": "min_ks", "cv_loss": 1.5, "pit_ks": 0.080},
         {"name": "tied_sharper", "cv_loss": 1.2, "pit_ks": 0.081},
     ]
-    picked = _pick_calibrated_candidate(candidates, threshold=0.05, n_rows=970)
+    picked = pick_calibrated_candidate(candidates, threshold=0.05, n_rows=970)
     assert picked["name"] == "tied_sharper"
 
 
@@ -260,7 +260,7 @@ def test_temperature_fit_counts_a_tie_as_half_an_over():
     from sportstradamus.helpers import get_odds
     from sportstradamus.training.line_probabilities import (
         _brier_temperature_loss,
-        _step_calibrate_temperature,
+        step_calibrate_temperature,
     )
 
     rng = np.random.default_rng(0)
@@ -273,7 +273,7 @@ def test_temperature_fit_counts_a_tie_as_half_an_over():
         "B_validation": pd.DataFrame({"Line": line}),
     }
     calibrated = {"val_weighted_mean": mean, "r_blend_val": np.full(n, r)}
-    temperature, _, _, label = _step_calibrate_temperature(
+    temperature, _, _, label = step_calibrate_temperature(
         {"gate_blend_val": None}, calibrated, splits, {}, "NegBin", 1
     )
 

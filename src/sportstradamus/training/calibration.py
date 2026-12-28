@@ -15,7 +15,7 @@ from sportstradamus.helpers import (
     skewnormal_loc_from_mean,
     stat_cv,
 )
-from sportstradamus.helpers.distributions import _dp_cdf_pmf, _dp_mu_from_mean
+from sportstradamus.helpers.distributions import dp_cdf_pmf, dp_mu_from_mean
 from sportstradamus.helpers.training_quotes import DFS_PLATFORM_BOOKS
 from sportstradamus.training.config import load_distribution_config
 
@@ -46,9 +46,9 @@ _ONE_SE_BOOTSTRAP_DRAWS: int = 2000
 _ONE_SE_BOOTSTRAP_SEED: int = 1729
 # Below this many distinct clusters the clustered SE is too noisy to trust; the fit
 # collapses to the plain grid argmin instead. Also the evidence floor for fitting a blend
-# weight at all (book_evidence._blend_fit_supported) and for scoring Gate 1
+# weight at all (book_evidence.blend_fit_supported) and for scoring Gate 1
 # (gate_probability._priced_rows): moving it moves all three together.
-_ONE_SE_MIN_CLUSTERS: int = 10
+ONE_SE_MIN_CLUSTERS: int = 10
 
 # Minimum graded (book line vs realized result) samples before per-book weights
 # are fit. With fewer, the fit overfits a handful of games, so the caller keeps
@@ -557,7 +557,7 @@ def _one_se_weight(losses: np.ndarray, clusters) -> float:
     weight below the argmin, the SE is the player-clustered paired bootstrap of the per-row
     loss difference against the argmin column — whole clusters resampled with replacement,
     ``helpers.bootstrap.bootstrap_mean_ci_clustered``'s idiom. The rule only restricts: with no
-    usable clusters (``None`` or fewer than ``_ONE_SE_MIN_CLUSTERS`` distinct), a non-finite
+    usable clusters (``None`` or fewer than ``ONE_SE_MIN_CLUSTERS`` distinct), a non-finite
     SE, or no smaller weight inside the band, it returns the plain argmin.
     """
     mean_loss = losses.mean(axis=0)
@@ -566,7 +566,7 @@ def _one_se_weight(losses: np.ndarray, clusters) -> float:
         return float(_ONE_SE_GRID[star])
     _, codes = np.unique(np.asarray(clusters), return_inverse=True)
     n_clusters = int(codes.max()) + 1
-    if n_clusters < _ONE_SE_MIN_CLUSTERS:
+    if n_clusters < ONE_SE_MIN_CLUSTERS:
         return float(_ONE_SE_GRID[star])
 
     rng = np.random.default_rng(_ONE_SE_BOOTSTRAP_SEED)
@@ -644,7 +644,7 @@ def fit_dpo_weight(model_ev, book_ev, result, model_phi, cv, blending, clusters=
 
     def _blended(w):
         mean_bl, phi_bl, _ = fused_loc(w, model_ev, book_ev, cv, "DPO", phi=model_phi)
-        return _dp_mu_from_mean(mean_bl, phi_bl), phi_bl
+        return dp_mu_from_mean(mean_bl, phi_bl), phi_bl
 
     if blending == "crps_1se":
         losses = np.column_stack([dp_crps(result, *_blended(w)) for w in _ONE_SE_GRID])
@@ -660,7 +660,7 @@ def fit_dpo_weight(model_ev, book_ev, result, model_phi, cv, blending, clusters=
 
         def objective(w):
             mu_bl, phi_bl = _blended(w)
-            _, pmf = _dp_cdf_pmf(result, mu_bl, phi_bl)
+            _, pmf = dp_cdf_pmf(result, mu_bl, phi_bl)
             with np.errstate(divide="ignore"):
                 logpmf = np.log(pmf)
             return float(-np.mean(np.clip(logpmf, _WEIGHT_LOGLIK_CLAMP, 0.0)))

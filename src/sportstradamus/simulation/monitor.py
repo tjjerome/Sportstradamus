@@ -22,7 +22,7 @@ from tqdm import tqdm
 from sportstradamus import simulation
 from sportstradamus.helpers import BOARD_TEAMS
 from sportstradamus.helpers.archive import Archive, archive_market
-from sportstradamus.helpers.io import SIM_REPLAY_DIR, _atomic_write_parquet, read_parquet_safe
+from sportstradamus.helpers.io import SIM_REPLAY_DIR, atomic_write_parquet, read_parquet_safe
 from sportstradamus.simulation import report, validate
 from sportstradamus.simulation.failures import guarded
 from sportstradamus.simulation.inputs import Game, book_totals, line_quotes, margin_of
@@ -176,7 +176,7 @@ def _replay_game(
         "in_sample": in_sample,
     }
     if pairs:
-        _atomic_write_parquet(frames["pairs"].assign(**stamps), pair_file(game))
+        atomic_write_parquet(frames["pairs"].assign(**stamps), pair_file(game))
     for name in FRAMES:
         _keep(name, frames[name].assign(**stamps), game.game_id, table["layout"])
     return True
@@ -223,4 +223,4 @@ def _keep(name: str, rows: pd.DataFrame, game_id: str, layout: int) -> None:
     if len(held):
         replaced = (held["game_id"] == game_id) & (held["layout"] == layout)
         rows = pd.concat([held[~replaced], rows], ignore_index=True)
-    _atomic_write_parquet(rows, path)
+    atomic_write_parquet(rows, path)

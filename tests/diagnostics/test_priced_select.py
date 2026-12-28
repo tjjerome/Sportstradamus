@@ -84,13 +84,13 @@ def test_a_refit_whose_blend_weight_drifted_must_read_better_than_the_incumbent(
 def test_a_tier_u_cell_keeps_the_slack_ranking(monkeypatch):
     """No priced baseline: TPE maximizes raw slack and confirm refits the best-slack blind pass."""
     row = {"slack": 0.2, "ships": True, "priced_shrunk": -1.0, "priced_mean_ratio": 1.0}
-    assert sweep_priced._objective_value(row, None) == -0.2
+    assert sweep_priced.objective_value(row, None) == -0.2
     priced = priced_select.Baseline("P1", None, 10.0)
-    assert sweep_priced._objective_value(row, priced) == -1.0
-    assert sweep_priced._objective_value({**row, "priced_mean_ratio": 2.5}, priced) > 1e8
+    assert sweep_priced.objective_value(row, priced) == -1.0
+    assert sweep_priced.objective_value({**row, "priced_mean_ratio": 2.5}, priced) > 1e8
 
-    monkeypatch.setattr(sweep_cells, "_cell_context", lambda league, market: None)
-    monkeypatch.setattr(sweep_priced, "_priced_baseline", lambda context, dump: None)
+    monkeypatch.setattr(sweep_cells, "cell_context", lambda league, market: None)
+    monkeypatch.setattr(sweep_priced, "priced_baseline", lambda context, dump: None)
     cand = {"league": "WNBA", "market": "AST"}
     measured = [
         (label, [BlindRun(cand, label, label, failed, {"slack": slack, "model_weight": 0.5})])

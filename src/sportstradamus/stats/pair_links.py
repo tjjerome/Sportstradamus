@@ -36,7 +36,7 @@ import pandas as pd
 from nba_api.stats.endpoints import playbyplayv3
 from tqdm import tqdm
 
-from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_parquet
+from sportstradamus.helpers.io import LEAGUES_DIR, atomic_write_parquet
 from sportstradamus.simulation import play_store
 from sportstradamus.simulation.baseball import usage as baseball
 from sportstradamus.simulation.basketball import pbp
@@ -131,7 +131,7 @@ def update(stats: dict[str, Stats], budget_s: float = BUDGET_S) -> int:
             if game_id in unsimulated:
                 payloads[game_id] = payload
         if fetched:
-            _atomic_write_parquet(pd.concat([stored, *fetched], ignore_index=True), path)
+            atomic_write_parquet(pd.concat([stored, *fetched], ignore_index=True), path)
         stored_games += len(fetched)
         if payloads:
             guarded(PLAY_STORES[league].update, league, payloads.items(), gamelog)

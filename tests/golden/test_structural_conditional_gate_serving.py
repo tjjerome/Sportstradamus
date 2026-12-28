@@ -21,8 +21,8 @@ from sportstradamus.model.model_prob import (
     _affine_candidate_calibration,
     _apply_affine_candidate_distribution,
     _apply_two_part_candidate_distribution,
-    _build_prob_params,
     _two_part_candidate_state,
+    build_prob_params,
 )
 from sportstradamus.training.group_conditional_cdf import (
     AffinePredictive,
@@ -424,7 +424,7 @@ def test_rushing_candidate_live_prediction_routes_qb_rb_experts(monkeypatch):
         "sn_param": "direct",
     }
 
-    params = _build_prob_params(
+    params = build_prob_params(
         filedict,
         "rushing yards",
         _Stats(),
@@ -439,7 +439,7 @@ def test_rushing_candidate_live_prediction_routes_qb_rb_experts(monkeypatch):
     assert params.loc["rb", "loc"] == 303.0
     assert params.loc["wr", "loc"] == 10.0
 
-    pooled = _build_prob_params(
+    pooled = build_prob_params(
         filedict,
         "rushing yards",
         _Stats(),

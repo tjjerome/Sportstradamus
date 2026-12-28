@@ -37,11 +37,11 @@ import tabulate
 from sportstradamus import data
 from sportstradamus.helpers.io import read_history
 from sportstradamus.helpers.provenance import git_sha
-from sportstradamus.training.gate_mean import _corr, segment_masks
+from sportstradamus.training.gate_mean import pearson_corr, segment_masks
 from sportstradamus.training.gate_probability import brier_skill_vs_book
 from sportstradamus.training.gate_rows import (
     SHIP_PRED_COL,
-    _decode_strategy_for_frame,
+    decode_strategy_for_frame,
     gate_row,
     write_gate_scorecard,
 )
@@ -49,11 +49,11 @@ from sportstradamus.training.gate_thresholds import SHIP_GATES, apply_thresholds
 from sportstradamus.training.markets import ALL_MARKETS
 from sportstradamus.training.model_strategy import validate_strategy_frame
 from sportstradamus.training.scorecard_live import (
-    _history_to_eval_frame,
-    _load_league_stats_lookup,
-    _resolve_live_cells,
+    history_to_eval_frame,
+    load_league_stats_lookup,
+    resolve_live_cells,
 )
-from sportstradamus.training.supersede import _supersede_headline, supersede_verdict
+from sportstradamus.training.supersede import supersede_headline, supersede_verdict
 from sportstradamus.training.testset import ACTUAL_COL, DECILE_COL, N_DECILES, load_test_set
 
 # Breadth target — at least this fraction of each league's markets should clear the
@@ -204,8 +204,8 @@ def scorecard(
         top_decile_bias=float(top["bias"]),
         compression_ratio=_compression_ratio(actual, pred),
         top_decile_compression_ratio=_compression_ratio(actual[star_mask], pred[star_mask]),
-        pred_meanyr_corr=_corr(meanyr, pred - meanyr),
-        result_meanyr_corr=_corr(meanyr, actual - meanyr),
+        pred_meanyr_corr=pearson_corr(meanyr, pred - meanyr),
+        result_meanyr_corr=pearson_corr(meanyr, actual - meanyr),
         brier_skill_score=brier_skill,
         bottom_quartile_bias=bottom_quartile_bias,
         bottom_quartile_mean=bottom_quartile_mean,
@@ -504,12 +504,12 @@ def main(
         history = read_history()
         if history.empty:
             raise click.UsageError("history.parquet is empty; nothing to score.")
-        cells = _resolve_live_cells(history, league, market)
+        cells = resolve_live_cells(history, league, market)
         if not cells:
             raise click.UsageError("No settled offers match the --league/--market filters.")
         for cell_league, cell_market in cells:
-            lookup = _load_league_stats_lookup(cell_league)
-            frame = _history_to_eval_frame(history, cell_league, cell_market, live_window, lookup)
+            lookup = load_league_stats_lookup(cell_league)
+            frame = history_to_eval_frame(history, cell_league, cell_market, live_window, lookup)
             if frame.empty:
                 click.echo(f"{cell_league}_{cell_market}: no offers in last {live_window}d.")
                 continue
@@ -538,8 +538,8 @@ def main(
         b_df = load_test_set(baseline, pred_col)
         c_df = load_test_set(candidate, pred_col)
         diff_league, diff_market = _resolve_diff_cell(b_df, c_df, league, market)
-        baseline_decode = _decode_strategy_for_frame(b_df, diff_league, diff_market)
-        candidate_decode = _decode_strategy_for_frame(c_df, diff_league, diff_market)
+        baseline_decode = decode_strategy_for_frame(b_df, diff_league, diff_market)
+        candidate_decode = decode_strategy_for_frame(c_df, diff_league, diff_market)
         b_row = apply_thresholds(
             gate_row(
                 b_df,
@@ -574,7 +574,7 @@ def main(
             market=diff_market,
             strategy=strategy,
         )
-        click.echo(f"\nsupersede: {_supersede_headline(verdict)}")
+        click.echo(f"\nsupersede: {supersede_headline(verdict)}")
         return
 
     resolved_dir = test_sets_dir or Path(str(pkg_resources.files(data) / "test_sets"))
@@ -590,7 +590,7 @@ def main(
         lg, _, mkt = stem.partition("_")
         df = load_test_set(path, pred_col)
         card = scorecard(df, pred_col, strategy=strategy, league=lg, market=mkt, n_deciles=deciles)
-        decode_strategy = _decode_strategy_for_frame(df, lg, mkt)
+        decode_strategy = decode_strategy_for_frame(df, lg, mkt)
         row = apply_thresholds(
             gate_row(
                 df,

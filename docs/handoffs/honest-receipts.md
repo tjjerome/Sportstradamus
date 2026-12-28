@@ -411,7 +411,7 @@ the I4 bullet); the `SPORTSTRADAMUS_ARCHIVE_DB` default-path expression now repe
 beside `helpers/archive.py`. `docs/ship_gate.md`'s devel → main row no longer describes a
 `profit_sim_kelly_yield ≥ 0` money rule: no code implemented it and the owner's rule forbids it.
 Three grading rules the cleanup pass's style review found, none reached today:
-`analysis._resolve_leg` grades a leg whose realized value is NaN as a hit (no NaN sits in the
+`analysis.resolve_leg` grades a leg whose realized value is NaN as a hit (no NaN sits in the
 78 served market columns of the training box's gamelogs); a `" vs. "` parlay leg is graded on
 the sum of its two players where its offer row is graded on their difference (no matchup offer
 is scraped); and, until 2026-10-17 (`train-live-gap-tools`), `underdog_pickem._parlay_shrinkage`
@@ -584,8 +584,8 @@ inside its group; §8 restates each open one as a plain question.
      then three stored cells read a worse calibration error under the new label, all inside the
      gate's .075 (NFL `qb tds` .015 → .063, NFL targets .000 → .060, WNBA TOV .020 → .033), and
      `model_stats.parquet` mixes the two labels from the first `meditate` after the change until
-     every cell has retrained. `step` reaches SkewNormal `get_odds` in `_step_compute_test_probabilities` and
-     `_step_calibrate_temperature` since 2026-10-17 (`lever-t`, df0b8a7c); a SkewNormal cell's
+     every cell has retrained. `step` reaches SkewNormal `get_odds` in `step_compute_test_probabilities` and
+     `step_calibrate_temperature` since 2026-10-17 (`lever-t`, df0b8a7c); a SkewNormal cell's
      test-set `P` and temperature move at its next retrain. I6b is optional: align
      training's non-authentic fusion to serving, never the reverse.
   5. **I6d NFL at-market information** (research; no method is guaranteed). Order: after I6e's parity
@@ -643,7 +643,7 @@ inside its group; §8 restates each open one as a plain question.
      before it, and reads the close as of it. The read moved with the gate because 20:00 UTC is
      before kickoff on 77 % of the rows that carry one: on 200 evening predictions of one day
      the close as of kickoff differed from the 20:00 read on 78 %, by .009 on average. A ledger
-     leg is read at the same instant (`_ledger_settlement.join_clv`). Rows closed before the
+     leg is read at the same instant (`ledger_settlement.join_clv`). Rows closed before the
      change keep the close they have, so closing-line value and the Kelly trust figure built on
      it mix the two reads until the old rows age out of their windows.
   2. **A prop counts once.** `realized.settled_offers` keeps, for each prop and platform (`Date`,

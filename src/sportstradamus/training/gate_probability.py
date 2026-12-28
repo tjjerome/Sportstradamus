@@ -16,7 +16,7 @@ from sportstradamus.helpers.bootstrap import (
     bootstrap_mean_ci_clustered,
 )
 from sportstradamus.helpers.training_quotes import AUTHENTIC, AUTHENTICITY_VALUES
-from sportstradamus.training.calibration import _ONE_SE_MIN_CLUSTERS
+from sportstradamus.training.calibration import ONE_SE_MIN_CLUSTERS
 from sportstradamus.training.labels import over_label
 from sportstradamus.training.testset import ACTUAL_COL
 
@@ -77,7 +77,7 @@ def _sportsbook_rows(df: pd.DataFrame) -> pd.DataFrame | None:
 
 def _below_cluster_floor(df: pd.DataFrame, sub: pd.DataFrame) -> bool:
     key = "Player" if "Player" in df.columns else "Date"
-    return df.loc[sub.index, key].nunique() < _ONE_SE_MIN_CLUSTERS
+    return df.loc[sub.index, key].nunique() < ONE_SE_MIN_CLUSTERS
 
 
 def _priced_rows(df: pd.DataFrame) -> pd.DataFrame | None:
@@ -89,10 +89,10 @@ def _priced_rows(df: pd.DataFrame) -> pd.DataFrame | None:
     ``pickem`` quote is a real line priced at the platform's even payout, so beating
     it is beating a coin flip; legacy artifacts without provenance retain their
     historical finite-price behavior. A one-row book is no book: below
-    :data:`~sportstradamus.training.calibration._ONE_SE_MIN_CLUSTERS` distinct
+    :data:`~sportstradamus.training.calibration.ONE_SE_MIN_CLUSTERS` distinct
     players (dates when the dump has no ``Player``, as team markets cluster), the
     authentic set is too thin to score Gate 1 against — the same floor the blend-weight
-    fit applies to its priced rows — and :func:`_book_thin` fails the gate instead.
+    fit applies to its priced rows — and :func:`book_thin` fails the gate instead.
     """
     sub = _sportsbook_rows(df)
     if sub is None or ("QuoteAuthenticity" in df.columns and _below_cluster_floor(df, sub)):
@@ -100,7 +100,7 @@ def _priced_rows(df: pd.DataFrame) -> pd.DataFrame | None:
     return sub
 
 
-def _book_thin(df: pd.DataFrame) -> bool:
+def book_thin(df: pd.DataFrame) -> bool:
     """Sportsbook rows priced the cell, but too few clusters to score Gate 1 against them.
 
     I6d's w guard (owner, 2026-10-27): such a cell fails Gate 1 instead of passing as
@@ -155,7 +155,7 @@ def brier_skill_vs_book(df: pd.DataFrame) -> float | None:
     return 1.0 - brier_model / brier_book
 
 
-def _standalone_g1_hi(
+def standalone_g1_hi(
     df: pd.DataFrame, p_book: np.ndarray, y: np.ndarray, index: pd.Index, dates: np.ndarray
 ) -> float | None:
     """Gate-1 CI upper bound for the *pre-blend* model probabilities (``P_standalone``).

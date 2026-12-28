@@ -9,12 +9,12 @@ import click
 import pandas as pd
 
 from sportstradamus.helpers.config import OWNER_ZONE
-from sportstradamus.helpers.io import _atomic_write_json
+from sportstradamus.helpers.io import atomic_write_json
 from sportstradamus.helpers.provenance import git_sha
 from sportstradamus.leg_schema import game_key, leg_label
 from sportstradamus.prediction.payouts import POWER_MAX_SIZE
-from sportstradamus.strategies import _ledger_store, entry_boards, recheck
-from sportstradamus.strategies._ledger_selection import (
+from sportstradamus.strategies import entry_boards, ledger_store, recheck
+from sportstradamus.strategies.ledger_selection import (
     FLAT_STAKE,
     RUN_SLOTS,
     Entry,
@@ -96,7 +96,7 @@ def run_commit(date: datetime.date, run_slot: str) -> int:
     stamp = paths[-1].parent.name
     previous = [
         r
-        for r in _ledger_store.read_records(date)
+        for r in ledger_store.read_records(date)
         if r["policy_version"] in (POLICY_VERSION, RECHECK_POLICY)
     ]
     marker = paths[-1].with_name("committed")
@@ -116,9 +116,9 @@ def run_commit(date: datetime.date, run_slot: str) -> int:
             recheck.players(earlier), recheck.players(offers), pd.Timestamp(forecast), now
         )
         checked = batch(date, run_slot, previous, stamp, sha, recheck.pool(stable), forecast)
-    count = _ledger_store.append_entries(date, records + checked)
+    count = ledger_store.append_entries(date, records + checked)
     # Distinguish a checked board with zero qualifying entries from a missed run.
-    _atomic_write_json(
+    atomic_write_json(
         {
             "policy": RECHECK_POLICY,
             "checked_at": now.isoformat(),
@@ -143,9 +143,7 @@ def due_slot(now: datetime.datetime) -> str | None:
 def commit_slot(run_slot: str) -> None:
     today = datetime.datetime.now(OWNER_ZONE).date()
     appended = run_commit(today, run_slot)
-    click.echo(
-        f"committed {appended} new {run_slot} entries -> {_ledger_store.entries_path(today)}"
-    )
+    click.echo(f"committed {appended} new {run_slot} entries -> {ledger_store.entries_path(today)}")
 
 
 ledger_commit = click.command(

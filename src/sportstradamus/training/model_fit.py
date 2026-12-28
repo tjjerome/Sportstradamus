@@ -18,7 +18,7 @@ from sportstradamus.training.structural_strategies import AFFINE_EXPERT_EXPERIME
 DETERMINISTIC_SEED = 1234
 
 
-def _step_build_lss_model(
+def step_build_lss_model(
     dist: str,
     dist_obj,
     X_train,
@@ -59,7 +59,7 @@ def _step_build_lss_model(
     return model
 
 
-def _step_fit_model(
+def step_fit_model(
     dist: str,
     dist_obj,
     X_train,
@@ -110,7 +110,7 @@ def _kill_experiment_context(context: dict, splits: dict, reason: str) -> dict:
     }
 
 
-def _step_fit_affine_experts(
+def step_fit_affine_experts(
     context: dict,
     *,
     dist: str,
@@ -140,7 +140,7 @@ def _step_fit_affine_experts(
                 splits,
                 f"missing eligible train rows for position code {code}",
             )
-        expert_models[code] = _step_fit_model(
+        expert_models[code] = step_fit_model(
             dist,
             dist_obj,
             X_train.loc[positions.eq(code)],
@@ -273,7 +273,7 @@ def _stitch_affine_expert_params(
     return stitched, context
 
 
-def _step_predict_splits(
+def step_predict_splits(
     model,
     dist: str,
     splits: dict,

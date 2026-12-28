@@ -44,12 +44,12 @@ from sportstradamus.helpers.bootstrap import bootstrap_mean_ci_clustered
 from sportstradamus.helpers.distributions import DFS_FAIR_PICK_PROB
 from sportstradamus.helpers.io import (
     REALIZED_REPLAY_PATH,
-    _atomic_write_csv,
-    _atomic_write_parquet,
+    atomic_write_csv,
+    atomic_write_parquet,
     read_history,
 )
 from sportstradamus.helpers.training_quotes import AUTHENTIC, PICKEM
-from sportstradamus.model.offer_records import _MAX_CONFIDENCE, UNQUOTED_BOOK_DISAGREEMENT_MAX
+from sportstradamus.model.offer_records import MAX_CONFIDENCE, UNQUOTED_BOOK_DISAGREEMENT_MAX
 from sportstradamus.scripts.tail_pricing import (
     SERVED_MODELS_DIR,
     dump_paths,
@@ -152,7 +152,7 @@ def replay_offers(test: pd.DataFrame, league: str, market: str, version: str) ->
     over = rows["P"].to_numpy() >= 0.5
     actual, line = rows["Result"].to_numpy(float), rows["Line"].to_numpy(float)
     book_over = 1 - rows["Odds"].to_numpy(float)
-    win_prob = np.minimum(np.where(over, rows["P"], 1 - rows["P"]), _MAX_CONFIDENCE)
+    win_prob = np.minimum(np.where(over, rows["P"], 1 - rows["P"]), MAX_CONFIDENCE)
     offers = pd.DataFrame(
         {
             "League": league,
@@ -495,7 +495,7 @@ def main(
         live_until=until,
         computed_at=pd.Timestamp(datetime.now(UTC)).tz_localize(None),
     )[list(REPLAY_COLUMNS)].astype({"agrees": "boolean", "l2_flag": "boolean"})
-    _atomic_write_csv(table, out)
-    _atomic_write_parquet(table, parquet)
+    atomic_write_csv(table, out)
+    atomic_write_parquet(table, parquet)
     _echo_report(table)
     click.echo(f"wrote {len(table)} rows to {out} and {parquet}")

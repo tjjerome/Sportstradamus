@@ -12,9 +12,9 @@ from sportstradamus.dashboard.components.offer_cards import render_offer_cards
 from sportstradamus.dashboard.components.scars import LINES_LANE, coming_scar
 from sportstradamus.dashboard.components.slip_builder import render_simple_builder
 from sportstradamus.dashboard.components.slip_state import (
-    _EDIT_ID,
-    _LEGS,
-    _PLATFORM,
+    EDIT_ID,
+    LEGS,
+    PLATFORM,
     add_to_simple_slip,
     platform_toggle,
 )
@@ -86,7 +86,7 @@ SORTS = {
 platform_col, sort_col, search_col = st.columns([1, 1.4, 2])
 with platform_col:
     platform = platform_toggle(offers["Platform"].dropna().unique(), "board_platform")
-other_platform = bool(st.session_state[_LEGS]) and platform != st.session_state[_PLATFORM]
+other_platform = bool(st.session_state[LEGS]) and platform != st.session_state[PLATFORM]
 sort_key = (
     sort_col.segmented_control(
         "Sort by", list(SORTS), default="EV", key="board_sort", label_visibility="collapsed"
@@ -98,10 +98,10 @@ query = search_col.text_input(
 )
 offers = price_board(offers.loc[offers["Platform"].eq(platform)])
 offers = columns.add_minutes_to_start(columns.add_consensus_edge(offers))
-legs = st.session_state[_LEGS]
+legs = st.session_state[LEGS]
 
 if other_platform:
-    st.info(f"Slip is on {st.session_state[_PLATFORM]}. Clear it to add {platform} legs.")
+    st.info(f"Slip is on {st.session_state[PLATFORM]}. Clear it to add {platform} legs.")
 filter_host = st.expander("Filters")
 with filter_host:
     today_col, alt_col, corr_col = st.columns(3)
@@ -153,7 +153,7 @@ with filter_host:
 
 
 # Every filter is one more cut of the same frame, so any combination layers.
-filtered = unlocked(offers, load_user_slips(), st.session_state[_EDIT_ID])
+filtered = unlocked(offers, load_user_slips(), st.session_state[EDIT_ID])
 if today_only:
     today = pd.Timestamp.now(OWNER_ZONE).date().isoformat()
     filtered = filtered.loc[filtered["Date"].astype(str).str[:10].eq(today)]

@@ -42,7 +42,7 @@ def _model_version(
     return f"{trained_at[:10].replace('-', '')}.{norm or 'none'}.{sha8}"
 
 
-def _build_filedict(
+def build_filedict(
     *,
     model,
     step,

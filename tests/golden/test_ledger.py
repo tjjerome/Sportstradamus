@@ -14,21 +14,21 @@ from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.helpers import io as helpers_io
 from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
-from sportstradamus.strategies import _ledger_selection as sel
 from sportstradamus.strategies import (
-    _ledger_store,
     entry_boards,
     entry_replay,
     ledger,
+    ledger_store,
     underdog_pickem,
 )
+from sportstradamus.strategies import ledger_selection as sel
 
 DATE = datetime.date(2026, 7, 12)
 
 
 def _redirect_store(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
-        _ledger_store,
+        ledger_store,
         "entries_path",
         lambda date: tmp_path / f"{date.isoformat()}.jsonl",
     )
@@ -68,9 +68,9 @@ def test_copies_that_draw_the_same_candidate_each_keep_it(monkeypatch, tmp_path)
     """A candidate's id is the same whoever draws it. Up to policy_v3 the store kept an id
     once per day, so a copy lost every candidate an earlier copy had drawn."""
     _redirect_store(monkeypatch, tmp_path)
-    _ledger_store.append_entries(DATE, [_store_record("shared", persona="safe", replicate_id=0)])
+    ledger_store.append_entries(DATE, [_store_record("shared", persona="safe", replicate_id=0)])
 
-    written = _ledger_store.append_entries(
+    written = ledger_store.append_entries(
         DATE,
         [
             _store_record("shared", persona="safe", replicate_id=1),
@@ -79,7 +79,7 @@ def test_copies_that_draw_the_same_candidate_each_keep_it(monkeypatch, tmp_path)
     )
 
     assert written == 2
-    assert sorted(_ledger_store.entry_key(rec) for rec in _ledger_store.read_records(DATE)) == [
+    assert sorted(ledger_store.entry_key(rec) for rec in ledger_store.read_records(DATE)) == [
         ("shared", "high_ev", 0),
         ("shared", "safe", 0),
         ("shared", "safe", 1),
@@ -91,9 +91,9 @@ def test_copy_cannot_hold_a_candidate_twice_in_a_day(monkeypatch, tmp_path) -> N
     morning = _store_record("shared", run_slot="morning", persona="safe", replicate_id=0)
     afternoon = _store_record("shared", run_slot="afternoon", persona="safe", replicate_id=0)
 
-    assert _ledger_store.append_entries(DATE, [morning, dict(morning)]) == 1
-    assert _ledger_store.append_entries(DATE, [afternoon]) == 0
-    assert _ledger_store.read_records(DATE) == [morning]
+    assert ledger_store.append_entries(DATE, [morning, dict(morning)]) == 1
+    assert ledger_store.append_entries(DATE, [afternoon]) == 0
+    assert ledger_store.read_records(DATE) == [morning]
 
 
 def _scored_record(**values) -> dict:
@@ -409,7 +409,7 @@ def test_replay_counts_captured_player_days_before_fitting_and_without_grades(
 ):
     monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path)
     monkeypatch.setattr(
-        entry_replay._ledger_bankroll, "SETTLED_ENTRIES_PATH", tmp_path / "settled.parquet"
+        entry_replay.ledger_bankroll, "SETTLED_ENTRIES_PATH", tmp_path / "settled.parquet"
     )
     _redirect_store(monkeypatch, tmp_path)
     offers = pd.DataFrame([_offer_row("A", "BOS/MIA"), _offer_row("B", "NYK/LAL")])

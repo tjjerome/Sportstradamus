@@ -462,7 +462,7 @@ def resolve_denom_col(
     ``ratio_projvol`` divides by a market-specific projected-volume feature
     (``Player proj {vol} mean``); every other strategy uses the season mean
     (``MeanYr_nonzero`` for zero-inflated cells, else ``MeanYr``). The chosen
-    column flows through ``distribution_selection._step_select_distribution`` to the model
+    column flows through ``distribution_selection.step_select_distribution`` to the model
     pickle's ``offset_meta``, the served-predictive ``DenomCol`` dump, and the
     Gate-4 scorecard decode, so train, serve, and gate share one denominator.
 
@@ -563,7 +563,7 @@ def serve_offset_mode(dist: str, target_normalization: str) -> bool:
     """Whether serve seeds the SkewNormal with the centered-residual offset.
 
     Mirrors training's ``offset_mode = strategy.start_mode_flag == "offset"``
-    (``distribution_selection._step_select_distribution``) so a model trained against any offset strategy seeds
+    (``distribution_selection.step_select_distribution``) so a model trained against any offset strategy seeds
     the same way at predict time. Derived from the registry — not a hardcoded
     ``offset_meta["method"]`` string — so a new offset strategy needs no serve-side
     edit. Only the SkewNormal seed consumes ``offset_mode``; the ``dist`` guard

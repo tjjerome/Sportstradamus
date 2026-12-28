@@ -32,7 +32,7 @@ from sportstradamus.helpers import (
     fused_loc,
     get_odds,
 )
-from sportstradamus.helpers.distributions import _DP_PHI_CEILING, DecodedParams, predictive_std
+from sportstradamus.helpers.distributions import DP_PHI_CEILING, DecodedParams, predictive_std
 from sportstradamus.helpers.io import MODELS_DIR, model_pickle_path, resolve_model_version
 from sportstradamus.helpers.training_quotes import AUTHENTIC, DFS_PLATFORM_BOOKS
 from sportstradamus.model.offer_records import book_over_prob
@@ -246,7 +246,7 @@ def serve(
         phi_model = rows["DP_PHI_model"].to_numpy(float)
         base, phi, gate = fused_loc(w_row, ev_model, ev_book, cv, dist, phi=phi_model)
         base = correct_fused_mean(slug, blob, base, gate)
-        shape = DecodedParams(ev=base, phi=np.minimum(phi * shape_cal, _DP_PHI_CEILING))
+        shape = DecodedParams(ev=base, phi=np.minimum(phi * shape_cal, DP_PHI_CEILING))
         odds_kw = {"phi": shape.phi}
     else:
         gate_kw = {}

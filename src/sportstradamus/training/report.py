@@ -29,8 +29,8 @@ from sportstradamus.helpers import get_logger
 from sportstradamus.helpers.io import (
     MODEL_STATS_CSV_PATH,
     MODEL_STATS_PATH,
-    _atomic_write_csv,
-    _atomic_write_parquet,
+    atomic_write_csv,
+    atomic_write_parquet,
     market_file_slug,
 )
 from sportstradamus.helpers.training_quotes import AUTHENTIC
@@ -68,7 +68,7 @@ _GATE_PASS_COLS = (
 )
 
 # ``training.gate_rows.compute_gates`` reads per-cell test-set CSVs from this
-# directory. ``meditate`` dumps them (``training.artifacts._step_persist_artifacts``)
+# directory. ``meditate`` dumps them (``training.artifacts.step_persist_artifacts``)
 # at the end of every cell-training run.
 _TEST_SETS_DIR = pkg_resources.files(data) / "test_sets"
 
@@ -78,7 +78,7 @@ _SHAPE_DENOM_FLOOR: float = 0.01
 
 # model_stats column -> ArtifactIdentity attribute. The two names diverge because the
 # parquet prefixes what the identity spells bare (`signature` -> `strategy_signature`).
-_IDENTITY_COLUMNS = {
+IDENTITY_COLUMNS = {
     "strategy_slug": "strategy_slug",
     "structural_strategy": "structural_strategy",
     "strategy_signature": "signature",
@@ -170,8 +170,7 @@ def _identity_block(model: dict, league: str, market: str) -> tuple[dict, Artifa
         )
         identity = None
     return {
-        col: getattr(identity, attr) if identity else None
-        for col, attr in _IDENTITY_COLUMNS.items()
+        col: getattr(identity, attr) if identity else None for col, attr in IDENTITY_COLUMNS.items()
     }, identity
 
 
@@ -484,5 +483,5 @@ def write_model_stats(
         df["betting_active"] = df["ship"].fillna(False).astype(bool) & (
             df["kelly_shrinkage"].fillna(0.0) > 0
         )
-    _atomic_write_parquet(df, MODEL_STATS_PATH)
-    _atomic_write_csv(df, MODEL_STATS_CSV_PATH)
+    atomic_write_parquet(df, MODEL_STATS_PATH)
+    atomic_write_csv(df, MODEL_STATS_CSV_PATH)

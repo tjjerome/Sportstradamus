@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.helpers.bootstrap import GATE_SEED, bootstrap_ratio_ci_clustered
-from sportstradamus.training.predictive import _infer_dist_from_columns
+from sportstradamus.training.predictive import infer_dist_from_columns
 from sportstradamus.training.testset import ACTUAL_COL, DECILE_COL, N_DECILES
 
 # Bottom-mean QUARTILE = the bench segment (Gate 3); the top-mean DECILE (N_DECILES)
@@ -56,7 +56,7 @@ _GATE6_STAR_REF_BASKETBALL: float = 0.95
 _GATE6_STAR_REF_NFL: float = 0.94
 
 
-def _corr(x: np.ndarray, y: np.ndarray) -> float:
+def pearson_corr(x: np.ndarray, y: np.ndarray) -> float:
     """Pearson correlation, NaN-safe for degenerate (zero-variance) inputs."""
     if len(x) < 2 or np.std(x) == 0.0 or np.std(y) == 0.0:
         return float("nan")
@@ -106,7 +106,7 @@ def gate23_segment_match(
     return pred_mean, true_mean, abs_diff, sigma, z
 
 
-def _raw_segment_z(
+def raw_segment_z(
     df: pd.DataFrame, actual: np.ndarray, star_mask: np.ndarray, bench_mask: np.ndarray
 ) -> tuple[float | None, float | None]:
     """Star/bench bias z's computed on the raw model mean ``EV`` — reported beside the
@@ -137,7 +137,7 @@ def zero_inflated_mean(df: pd.DataFrame, pred: np.ndarray) -> np.ndarray:
     large (bench players; star goal-line backs). An ungated SkewNormal has no ``Gate``
     column and therefore remains unchanged.
     """
-    if _infer_dist_from_columns(df) in ("ZINB", "ZAGamma", "SkewNormal") and "Gate" in df:
+    if infer_dist_from_columns(df) in ("ZINB", "ZAGamma", "SkewNormal") and "Gate" in df:
         return pred * (1.0 - df["Gate"].to_numpy(dtype=float))
     return pred
 
@@ -195,7 +195,7 @@ def gate6_legs(
     rng = np.random.default_rng(GATE_SEED)
     out = dict(_GATE6_BLANK_LEGS)
 
-    corr = _corr(mean10, result)
+    corr = pearson_corr(mean10, result)
     out["g6_recent_corr"] = corr if np.isfinite(corr) else None
 
     stable = np.abs(mean10 / meanyr - 1.0) <= GATE6_STABLE_BAND
@@ -214,7 +214,7 @@ def gate6_legs(
                 _GATE6_STAR_REF_NFL if league == "NFL" else _GATE6_STAR_REF_BASKETBALL
             )
 
-    if _infer_dist_from_columns(df) in ("NegBin", "ZINB", "DPO"):
+    if infer_dist_from_columns(df) in ("NegBin", "ZINB", "DPO"):
         bench = stable & (meanyr <= np.quantile(meanyr, BOTTOM_QUARTILE_FRAC))
         if (
             int(bench.sum()) >= _GATE6_MIN_STAR_ROWS

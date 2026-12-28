@@ -8,8 +8,8 @@ from pathlib import Path
 import pandas as pd
 from tqdm import tqdm
 
-from sportstradamus.strategies import _ledger_store, entry_boards, entry_replay, ledger, recheck
-from sportstradamus.strategies._ledger_selection import LEDGER_REPLICATES
+from sportstradamus.strategies import entry_boards, entry_replay, ledger, ledger_store, recheck
+from sportstradamus.strategies.ledger_selection import LEDGER_REPLICATES
 
 
 def _settled(directory, since, until):
@@ -31,10 +31,10 @@ def _settled(directory, since, until):
 
 def _match(records, expected, checked, deadlines):
     # Replay can disprove a decision, but never supply a missing commitment or its payout.
-    proposals = {_ledger_store.entry_key(r): r for r in expected}
+    proposals = {ledger_store.entry_key(r): r for r in expected}
     matched = []
     for rec in records:
-        proposal = proposals.pop(_ledger_store.entry_key(rec), None)
+        proposal = proposals.pop(ledger_store.entry_key(rec), None)
         if proposal is None:
             continue
         for key in ("committed_at", "run_slot"):
@@ -110,7 +110,7 @@ def _day(day, paths, records, payouts):
             stats["boards"] += 1
             stats["versions"].update(current["Board Version"].unique())
             for rec in _verify(path, current, previous, held, batch, stats):
-                paid = payouts.get((day, *_ledger_store.entry_key(rec)))
+                paid = payouts.get((day, *ledger_store.entry_key(rec)))
                 rows[rec["persona"], rec["replicate_id"]].append(
                     (rec["ev"], paid, rec["payout_approximate"], rec["entry_size"], rec["platform"])
                 )
@@ -118,7 +118,7 @@ def _day(day, paths, records, payouts):
         # A failed verification cannot free a slot or allow a later substitute.
         held.extend(batch)
         previous = stamp, current
-    result = entry_replay._daily(day, "Forward recheck", rows, LEDGER_REPLICATES)
+    result = entry_replay.daily_rows(day, "Forward recheck", rows, LEDGER_REPLICATES)
     stats["invalid"] = len(records) - stats["verified"]
     stats["pending"] = stats["verified"] - int(result.graded.sum())
     stats["complete"] = (
@@ -143,7 +143,7 @@ def audit(
         paths = sorted((root / day).glob("*/offers.parquet"))
         records = [
             r
-            for r in _ledger_store.read_records(
+            for r in ledger_store.read_records(
                 date.fromisoformat(day), directory=ledger_dir / "entries"
             )
             if r["policy_version"] == ledger.RECHECK_POLICY

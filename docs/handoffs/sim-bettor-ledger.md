@@ -29,7 +29,7 @@ replacement: `profit_sim.py` is load-bearing for the S3 supersede gate
 
 1. [`strategies/entry_boards.py`](../../src/sportstradamus/strategies/entry_boards.py)
    and [`strategies/ledger.py`](../../src/sportstradamus/strategies/ledger.py) capture and commit.
-2. [`strategies/_ledger_selection.py`](../../src/sportstradamus/strategies/_ledger_selection.py)
+2. [`strategies/ledger_selection.py`](../../src/sportstradamus/strategies/ledger_selection.py)
    and [`strategies/entry_replay.py`](../../src/sportstradamus/strategies/entry_replay.py)
    select and compare entries.
 3. [`clv.py`](../../src/sportstradamus/clv.py) +
@@ -462,7 +462,7 @@ multiplier scaled by the per-pick baseline). Every settled row carries its
 the $5,000 seed instead of continuing a v1 balance. Stage-3 analytics
 report the versions apart, never pooled (§4).
 
-**Store scar (v1 to v3).** `_ledger_store.append_entries` refuses a
+**Store scar (v1 to v3).** `ledger_store.append_entries` refuses a
 record whose `id` is already in the day's file, whichever bettor wrote
 it. Replicate 0's morning draw is therefore whole, and every later draw
 (replicates 1–39, the afternoon run) keeps only the entries no bettor
@@ -556,7 +556,7 @@ chain repaired; whatever v1 to v3 state and this section does not replace
 still holds. The commit path stamps every new record `policy_v4`.
 
 **Forty copies.** Within a slate date an entry is its candidate `id`
-plus the copy holding it (`_ledger_store.entry_key`: `id`, `persona`,
+plus the copy holding it (`ledger_store.entry_key`: `id`, `persona`,
 `replicate_id`). The store refuses a record only when that copy already
 holds that candidate that day, on disk or earlier in the same batch. A
 candidate's `id` is the same whoever draws it, so two copies that draw
@@ -564,14 +564,14 @@ one candidate each hold an entry of their own. This closes the store scar
 of v1 to v3.
 
 **Retry.** A commit run leaves alone a replicate that already holds a
-record from the slot (`_ledger_store.committed_replicates`). Drawn again,
+record from the slot (`ledger_store.committed_replicates`). Drawn again,
 it would count its first draw against the daily budget and add other
 entries. On the same board a re-run adds nothing; after a crash it
 completes the replicates that had not written.
 
 **Settlement match.** A v4 record is matched to its settled row on the
 same key. Records of v1 to v3 keep the match on `id` alone
-(`_ledger_settlement._ID_KEYED_POLICIES`): production's `policy_v1` files
+(`ledger_settlement._ID_KEYED_POLICIES`): production's `policy_v1` files
 of August 2026 carry empty leg labels, so every entry of one size shares
 an `id`, and 80 committed v1 records have no settled row because that id
 held them back. Matched by copy, 42 of them would settle now, two months
@@ -671,7 +671,7 @@ entry's `joint_prob` is its fitted value over what it pays when every pick
 hits.
 
 **Stakes.** Safe, High-EV, Even-picks and EV-picks stake a flat $25 an
-entry (`_ledger_selection.FLAT_STAKE`: the copy's $5,000 times the 0.5 %
+entry (`ledger_selection.FLAT_STAKE`: the copy's $5,000 times the 0.5 %
 cap v4's Kelly stakes were clipped at). Kelly-growth keeps its joint Kelly
 portfolio, now over the drawn entries' fitted chances: it commits nothing
 until a drawn entry's fitted value clears 1, and that silence is its
@@ -915,7 +915,7 @@ ledger and keep these estimates separate from v6 results.
   `feature/sleeper-parity`, not yet merged `devel`) · Sleeper candidates now
   flow through this ledger: `build_candidate_universe`/`run_commit` draw both
   platforms from one shared pool/budget per persona — no bankroll-schema
-  change needed (`_ledger_bankroll.py`'s `(persona, replicate_id)` grouping
+  change needed (`ledger_bankroll.py`'s `(persona, replicate_id)` grouping
   was already platform-agnostic), but the committed-record schema gained an
   additive `platform` field (pre-existing records on disk have none;
   `settle_entry` reads it via `.get("platform", "Underdog")`, never
@@ -936,9 +936,9 @@ ledger and keep these estimates separate from v6 results.
   latent bug where `_ledger_cross_game.py` left `stat` as the raw platform
   market name instead of the canonical key. Free to amend — zero live
   entries existed anywhere on disk. Settlement itself: 2 new modules
-  (`_ledger_settlement.py` — dedup/resolve/CLV-join/payout,
-  `_ledger_bankroll.py` — parquet persistence + compounding bankroll), a
-  thin `nightly.py:reflect` hook (`_resolve_ledger`), `_gameday_rows_for`
+  (`ledger_settlement.py` — dedup/resolve/CLV-join/payout,
+  `ledger_bankroll.py` — parquet persistence + compounding bankroll), a
+  thin `nightly.py:reflect` hook (`_resolve_ledger`), `gameday_rows_for`
   relocated `nightly.py` → `analysis.py` (removes a backwards
   `strategies/ → nightly` import). Resolves the day's distinct legs once
   and broadcasts outcomes across every citing entry, not per-entry, per
@@ -951,7 +951,7 @@ ledger and keep these estimates separate from v6 results.
   stage-1 entry below], 24/24 integration) · next: owner review + push,
   then stage 3 (analytics + dashboard, circuit breaker)
 - 2026-07-12 · stage 1 commit path built (local, unpushed): 4 new modules
-  (`_ledger_store.py` JSONL append+idempotency, `_ledger_selection.py`
+  (`ledger_store.py` JSONL append+idempotency, `ledger_selection.py`
   `LedgerCandidate`+RNG+Jaccard-draw+personas, `_ledger_cross_game.py`
   independence-assumed cross-game builder pricing via
   `prediction.payouts.expected_payout_with_pushes` not a hand-rolled

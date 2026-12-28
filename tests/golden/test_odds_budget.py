@@ -655,7 +655,7 @@ def _fake_governed_probe(monkeypatch, remaining, floor_per_day, league_costs) ->
         {"X-Requests-Remaining": str(remaining)},
         payload=[{"title": "NBA", "key": "basketball_nba", "active": True}],
     )
-    monkeypatch.setattr(moneylines, "_get_with_retry", lambda url, params=None: probe)
+    monkeypatch.setattr(moneylines, "get_with_retry", lambda url, params=None: probe)
     monkeypatch.setattr(
         moneylines, "_classify_league_activity", lambda key, active: {"NBA": "live"}
     )

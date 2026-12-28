@@ -74,7 +74,7 @@ _DIVERGENCE_MIN_BOOKS = 3
 _DIVERGENCE_ABS_FLOOR = 2.0
 # High lines jitter proportionally, so the tolerance also scales with the median.
 _DIVERGENCE_REL_FACTOR = 0.25
-_DEFAULT_DB_PATH = Path("archive/archive.duckdb")
+DEFAULT_DB_PATH = Path("archive/archive.duckdb")
 
 # clean_archive's default cutoff: the retention window carried over from the
 # original klepto-backed archive.
@@ -380,7 +380,7 @@ class Archive:
             return
         self._initialized = True
 
-        db_path = Path(os.environ.get("SPORTSTRADAMUS_ARCHIVE_DB", _DEFAULT_DB_PATH))
+        db_path = Path(os.environ.get("SPORTSTRADAMUS_ARCHIVE_DB", DEFAULT_DB_PATH))
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self._connection = self._connect_with_wal_recovery(db_path)
         if os.environ.get("SPORTSTRADAMUS_ARCHIVE_READ_ONLY") != "1":

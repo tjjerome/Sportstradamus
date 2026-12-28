@@ -55,10 +55,10 @@ DECILE_COL = "MeanYr"
 ACTUAL_COL = "Result"
 
 # A predictive with no closed-form family (a weighted sum of component predictives, a game
-# simulation's draws) has no per-row family params for `_infer_dist_from_columns` to key on, so
+# simulation's draws) has no per-row family params for `infer_dist_from_columns` to key on, so
 # Gate 4 would silently fall back to the point-IQR estimator. Instead its producer persists the
 # CDF endpoints it sampled, and the gate reads them. The four quantiles are the complete set the gate asks for
-# (`_iqr_pred_analytical` at 0.25/0.75, `dispersion_diagnostics` at 0.10/0.25/0.75/0.90);
+# (`iqr_pred_analytical` at 0.25/0.75, `dispersion_diagnostics` at 0.10/0.25/0.75/0.90);
 # `SUM_CDF` / `SUM_PMF` are evaluated at the row's own realized outcome and nowhere else.
 COMPONENT_SUM_DIST = "ComponentSum"
 COMPONENT_SUM_QUANTILE_COLUMNS: dict[float, str] = {
@@ -120,9 +120,9 @@ def load_test_set(path: Path, pred_col: str) -> pd.DataFrame:
         "Book_EV",
     } & set(df.columns)
     # Per-row distribution params (Operation Ship 75 Step 0.2 G4 audit).
-    # ``training.artifacts._step_persist_artifacts`` dumps these; older CSVs
+    # ``training.artifacts.step_persist_artifacts`` dumps these; older CSVs
     # predating that dump simply leave them out and the
-    # gate falls back to the point-IQR estimator via `_infer_dist_from_columns`
+    # gate falls back to the point-IQR estimator via `infer_dist_from_columns`
     # returning None.
     decode_denom_cols: set[str] = set()
     if "DenomCol" in df.columns:
@@ -185,11 +185,11 @@ def load_test_set(path: Path, pred_col: str) -> pd.DataFrame:
     required_view = out[list(required)].replace([np.inf, -np.inf], np.nan)
     out = out[required_view.notna().all(axis=1)]
     validate_strategy_frame(out)
-    _two_part_contract(out)
+    two_part_contract(out)
     return out
 
 
-def _two_part_contract(
+def two_part_contract(
     df: pd.DataFrame,
 ) -> tuple[dict[str, Mapping[str, object]], pd.Series, np.ndarray, np.ndarray, np.ndarray] | None:
     """Validate and decode the two-part row contract when it is present.

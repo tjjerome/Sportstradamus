@@ -22,9 +22,9 @@ from sportstradamus.helpers.combined_markets import POST_RNG_SEED
 from sportstradamus.helpers.io import VOLUME_STATS, write_gamelog
 from sportstradamus.helpers.text import ABBR_MAP, MLB_FINAL_BOX_SCORE_STATES, mlb_game_is_over
 from sportstradamus.stats.base import (
-    _SCHEDULE_LOOKAHEAD_DAYS,
     GAMELOG_RETENTION_DAYS,
     MIN_PARTICIPATION_RATE,
+    SCHEDULE_LOOKAHEAD_DAYS,
     Stats,
     archive,
     earliest_game_dates,
@@ -946,7 +946,7 @@ class StatsMLB(Stats):
         next_day = max(next_day, self.season_start)
         next_day = min(next_day, today)
         end_date = next_day + timedelta(days=_UPDATE_SPAN_DAYS)
-        end_date = min(end_date, today + timedelta(days=_SCHEDULE_LOOKAHEAD_DAYS - 1))
+        end_date = min(end_date, today + timedelta(days=SCHEDULE_LOOKAHEAD_DAYS - 1))
         mlb_games = mlb.schedule(
             start_date=next_day.strftime("%Y-%m-%d"), end_date=end_date.strftime("%Y-%m-%d")
         )

@@ -69,7 +69,7 @@ MIN_PARTICIPATION_RATE: float = 0.1
 
 # Month (1-12) on/after which a league's season is labeled by the starting
 # calendar year. Aug+ rolls the season year forward for fall/winter leagues.
-_SEASON_ROLLOVER_MONTH: int = 8
+SEASON_ROLLOVER_MONTH: int = 8
 
 # No league's season, playoffs included, runs this long: a feed opener further than this past
 # the season start a class holds opens a new season, a nearer one is a mid-season capture, and
@@ -79,7 +79,7 @@ SEASON_MAX_DAYS: int = 300
 # Days ahead (including today) that the NBA, WNBA and MLB schedule fetches cover.
 # Three days covers today + tomorrow + day-after so late-night runs don't miss
 # next-day tip-offs, and an offer dated a day or two ahead finds its own game.
-_SCHEDULE_LOOKAHEAD_DAYS: int = 3
+SCHEDULE_LOOKAHEAD_DAYS: int = 3
 
 # A "blowout" is a game lopsided enough to suppress a starter's volume. Each
 # threshold is the |implied spread| (own minus opponent implied total, league
@@ -277,7 +277,7 @@ def fetch_upcoming_games(
         return {}, {}
 
     window = {
-        (today + timedelta(days=offset)).isoformat() for offset in range(_SCHEDULE_LOOKAHEAD_DAYS)
+        (today + timedelta(days=offset)).isoformat() for offset in range(SCHEDULE_LOOKAHEAD_DAYS)
     }
     upcoming_games: dict[str, dict] = {}
     games_by_date: dict[tuple[str, str], dict] = {}
@@ -1132,7 +1132,7 @@ class Stats:
         players = set(players)
         season = (
             date.year
-            if ((date.month >= _SEASON_ROLLOVER_MONTH) or (self.league in ["WNBA", "MLB"]))
+            if ((date.month >= SEASON_ROLLOVER_MONTH) or (self.league in ["WNBA", "MLB"]))
             else date.year - 1
         )
 

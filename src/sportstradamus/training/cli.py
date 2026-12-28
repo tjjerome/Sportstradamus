@@ -41,13 +41,13 @@ from sportstradamus.training import (
 from sportstradamus.training.calibration import fit_book_weights
 from sportstradamus.training.correlate import correlate
 from sportstradamus.training.distribution_selection import (
-    _FORCEABLE_DISTS,
     DIST_TRAINING_LOSS_CHOICES,
+    FORCEABLE_DISTS,
     LOSS_AUTO,
 )
 from sportstradamus.training.gate_thresholds import SHIP_GATES
 from sportstradamus.training.hyperparams import LGB_THREADS
-from sportstradamus.training.line_probabilities import _TEMPERATURE_BOUNDS
+from sportstradamus.training.line_probabilities import TEMPERATURE_BOUNDS
 from sportstradamus.training.markets import ALL_MARKETS, select_markets
 from sportstradamus.training.pipeline import train_market
 from sportstradamus.training.posthoc import POSTHOC_SLUGS, STRUCTURAL_STAGE
@@ -77,7 +77,7 @@ faulthandler.enable()
 # --deterministic (which pins RNGs via seed_everything with a fixed value).
 _RNG_SEED: int = 69
 # The bounded temperature search stops within its 1e-5 tolerance of a bound, never on it.
-_TEMPERATURE_CAP: float = _TEMPERATURE_BOUNDS[1] - 1e-3
+_TEMPERATURE_CAP: float = TEMPERATURE_BOUNDS[1] - 1e-3
 
 
 def _na_fmt(value, spec: str) -> str:
@@ -519,7 +519,7 @@ def _plan_run(stat_structs, active_markets, *, refresh: bool, reports: bool, ref
 )
 @click.option(
     "--dist",
-    type=click.Choice([LOSS_AUTO, *sorted(_FORCEABLE_DISTS)]),
+    type=click.Choice([LOSS_AUTO, *sorted(FORCEABLE_DISTS)]),
     default=LOSS_AUTO,
     show_default=True,
     hidden=True,

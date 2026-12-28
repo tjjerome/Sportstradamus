@@ -42,7 +42,7 @@ from tqdm import tqdm
 
 from sportstradamus.collectors import game_absences
 from sportstradamus.collectors.tabular import PLAYER_DATA_BASE
-from sportstradamus.helpers.io import _atomic_write_parquet
+from sportstradamus.helpers.io import atomic_write_parquet
 from sportstradamus.helpers.scraping import REQUEST_TIMEOUT_S
 
 _LEAGUES = ("NFL", "MLB", *game_absences.ABSENCE_LEAGUES)
@@ -203,13 +203,13 @@ def injury_history(leagues: tuple[str, ...], seasons: tuple[int, ...]) -> None:
             written[f"{league}/{season}"] = game_absences.update_season(league, season, injuries)
         else:
             frame = nfl.import_injuries([season]) if league == "NFL" else _mlb_injuries(season)
-            _atomic_write_parquet(frame, injuries)
+            atomic_write_parquet(frame, injuries)
             written[f"{league}/{season}"] = len(frame)
         if league == "NHL":
             moves = _nhl_injured_reserve(season)
             # An empty year, or a blank reply, never overwrites a year already stored.
             if not moves.empty:
-                _atomic_write_parquet(
+                atomic_write_parquet(
                     moves, PLAYER_DATA_BASE / "NHL" / "injured_reserve" / f"{season}.parquet"
                 )
             written[f"NHL-IR/{season}"] = len(moves)

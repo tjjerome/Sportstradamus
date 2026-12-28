@@ -18,7 +18,6 @@ from sportstradamus.nightly import (
     _MIN_BETS_FOR_PRECISION,
     LIVE_METRICS_COLUMNS,
     LIVE_METRICS_WINDOWS,
-    _compute_live_metrics,
     _precompute_calibration,
     _precompute_live_fit,
     _precompute_pillar_scores,
@@ -28,6 +27,7 @@ from sportstradamus.nightly import (
     _profit_sim_yield,
     _settled_offers,
     _side_precision,
+    compute_live_metrics,
 )
 from sportstradamus.realized import REALIZED_BY_SIDE_COLS, settled_offers
 
@@ -97,7 +97,7 @@ def _build_history_fixture(now: datetime = NOW, n_per_cell: int = 18) -> pd.Data
 
 def test_compute_live_metrics_schema_and_key_uniqueness():
     history = _build_history_fixture()
-    metrics = _compute_live_metrics(history, now=NOW)
+    metrics = compute_live_metrics(history, now=NOW)
 
     assert list(metrics.columns) == list(LIVE_METRICS_COLUMNS)
     assert set(metrics["window_days"].unique()) == set(LIVE_METRICS_WINDOWS)
@@ -115,7 +115,7 @@ def test_compute_live_metrics_schema_and_key_uniqueness():
 
 def test_compute_live_metrics_includes_all_six_cells_in_30d_window():
     history = _build_history_fixture()
-    metrics = _compute_live_metrics(history, now=NOW)
+    metrics = compute_live_metrics(history, now=NOW)
     cells_30d = metrics.loc[metrics["window_days"] == 30, ["league", "market"]]
     assert len(cells_30d.drop_duplicates()) == 6
 
@@ -149,7 +149,7 @@ def test_compute_live_metrics_handles_empty_window():
             }
         )
     history = pd.DataFrame(rows)
-    metrics = _compute_live_metrics(history, now=NOW)
+    metrics = compute_live_metrics(history, now=NOW)
     row_7d = metrics[(metrics["window_days"] == 7) & (metrics["league"] == "NBA")].iloc[0]
     assert row_7d["n_settled"] == 0
     assert math.isnan(row_7d["book_bss"])
@@ -160,7 +160,7 @@ def test_compute_live_metrics_handles_empty_window():
 
 
 def test_compute_live_metrics_empty_history_returns_empty_schema():
-    metrics = _compute_live_metrics(pd.DataFrame(), now=NOW)
+    metrics = compute_live_metrics(pd.DataFrame(), now=NOW)
     assert metrics.empty
     assert list(metrics.columns) == list(LIVE_METRICS_COLUMNS)
 
@@ -179,7 +179,7 @@ def test_compute_live_metrics_no_settled_returns_empty():
                 "Actual": np.nan,
             }
         )
-    metrics = _compute_live_metrics(pd.DataFrame(rows), now=NOW)
+    metrics = compute_live_metrics(pd.DataFrame(rows), now=NOW)
     assert metrics.empty
     assert list(metrics.columns) == list(LIVE_METRICS_COLUMNS)
 
@@ -218,7 +218,7 @@ def test_settled_offers_excludes_legacy_and_push_rows():
     settled = _settled_offers(history)
     assert sorted(settled["Player"]) == ["Hit_1", "Hit_2", "Miss"]
 
-    metrics = _compute_live_metrics(history, now=NOW)
+    metrics = compute_live_metrics(history, now=NOW)
     row_30d = metrics[metrics["window_days"] == 30].iloc[0]
     assert row_30d["n_settled"] == 3
     # 2 Overs of 3 decided; a leaked push or legacy row would give 2/4 or 2/5.
@@ -261,7 +261,7 @@ def test_compute_live_metrics_profit_sim_yield_signs():
             }
         )
     history = pd.DataFrame(win_rows + lose_rows)
-    metrics = _compute_live_metrics(history, now=NOW)
+    metrics = compute_live_metrics(history, now=NOW)
     nba_30d = metrics[(metrics["league"] == "NBA") & (metrics["window_days"] == 30)].iloc[0]
     wnba_30d = metrics[(metrics["league"] == "WNBA") & (metrics["window_days"] == 30)].iloc[0]
     assert nba_30d["profit_sim_yield"] == pytest.approx(1.0, abs=1e-6)
@@ -381,11 +381,11 @@ def test_side_precision_excludes_unposted_rows():
 
 
 def test_compute_live_metrics_populates_precision_columns():
-    """`_compute_live_metrics` plumbs precision_{over,under}_live through to the parquet schema."""
+    """`compute_live_metrics` plumbs precision_{over,under}_live through to the parquet schema."""
     # 120 rows/cell with random 50/50 sides yields ~60 per side — comfortably
     # above _MIN_BETS_FOR_PRECISION (30) so both sides report a finite value.
     history = _build_history_fixture(n_per_cell=120)
-    metrics = _compute_live_metrics(history, now=NOW)
+    metrics = compute_live_metrics(history, now=NOW)
     # 30d window covers the full fixture (rng spans 0-40 days back).
     nba_pts_30d = metrics[
         (metrics["league"] == "NBA") & (metrics["market"] == "PTS") & (metrics["window_days"] == 30)
@@ -548,7 +548,7 @@ def test_precompute_live_fit_gives_pillar_diagnostics_one_pregame_row_per_select
 
     monkeypatch.setattr(nightly.simulation, "game_day", lambda _: today)
     monkeypatch.setattr(nightly, "write_history", lambda _: None)
-    monkeypatch.setattr(nightly, "_atomic_write_parquet", lambda *_: None)
+    monkeypatch.setattr(nightly, "atomic_write_parquet", lambda *_: None)
     monkeypatch.setattr(live_fit, "fit", fit)
 
     diagnostics = _precompute_live_fit(pd.DataFrame(rows), {})

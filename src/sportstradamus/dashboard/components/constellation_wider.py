@@ -34,7 +34,7 @@ from sportstradamus.dashboard.components.constellation_sky import (
     throw_cluster,
 )
 from sportstradamus.dashboard.components.constellation_spacing import (
-    _FRAME_INSET,
+    FRAME_INSET,
     X_RANGE,
     Y_RANGE,
     settle,
@@ -109,10 +109,10 @@ def wider_positions(
     if not bands:
         return {}, []
     frame = (
-        -X_RANGE * _FRAME_INSET * px[0],
-        -sky_y * _FRAME_INSET * px[1],
-        X_RANGE * _FRAME_INSET * px[0],
-        sky_y * _FRAME_INSET * px[1],
+        -X_RANGE * FRAME_INSET * px[0],
+        -sky_y * FRAME_INSET * px[1],
+        X_RANGE * FRAME_INSET * px[0],
+        sky_y * FRAME_INSET * px[1],
     )
     # A label may use the map's margin — text beside the outermost star reads as a
     # name, where a sky star there reads as one of the map's own.

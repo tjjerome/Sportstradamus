@@ -55,12 +55,12 @@ from sportstradamus.stats.nfl_fp_aggregation import (
     weighted_rate,
 )
 from sportstradamus.stats.nfl_fp_loader import (
-    _COMP_POSITIONS,
-    _RB_ROLE_ALIASES,
-    _join_nfl_players,
-    _load_pbp_named_by_player,
+    COMP_POSITIONS,
+    RB_ROLE_ALIASES,
     derive_comp_metrics,
     join_local_nfl_players,
+    join_nfl_players,
+    load_pbp_named_by_player,
 )
 
 # ANY/A formula constants per the standard pro-football-reference definition.
@@ -1365,8 +1365,8 @@ def _finalize_player_frame(
 
     by_player_id = _derive_aggregate_metrics(by_player_id)
     if "POS" in by_player_id.columns:
-        by_player_id.loc[by_player_id["POS"].isin(_RB_ROLE_ALIASES), "POS"] = "RB"
-        by_player_id = by_player_id.loc[by_player_id["POS"].isin(_COMP_POSITIONS)]
+        by_player_id.loc[by_player_id["POS"].isin(RB_ROLE_ALIASES), "POS"] = "RB"
+        by_player_id = by_player_id.loc[by_player_id["POS"].isin(COMP_POSITIONS)]
     by_player_id = by_player_id.rename(columns={"POS": "position", "G": "player_game_count"})
     by_player_id = _broadcast_team_coverage(by_player_id, windows)
     by_player_id = derive_comp_metrics(by_player_id)
@@ -1376,11 +1376,11 @@ def _finalize_player_frame(
         return join_local_nfl_players(by_player_id)
 
     target_season = max(w[0] for w in windows)
-    pbp = _load_pbp_named_by_player(target_season)
+    pbp = load_pbp_named_by_player(target_season)
     if pbp is not None and not by_player_id.empty:
         by_player_id = by_player_id.combine_first(pbp)
 
-    return _join_nfl_players(by_player_id)
+    return join_nfl_players(by_player_id)
 
 
 def _aggregate_separation_by_routes(

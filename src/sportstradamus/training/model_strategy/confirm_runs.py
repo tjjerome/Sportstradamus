@@ -19,7 +19,7 @@ import pandas as pd
 
 from sportstradamus.helpers.io import (
     MODEL_STATS_PATH,
-    _atomic_tmp,
+    atomic_tmp,
     market_file_slug,
     model_pickle_path,
 )
@@ -31,7 +31,7 @@ from sportstradamus.training.lineage import (
     file_sha,
 )
 
-# _cell_context and NOMINEE_LEDGER_PATH are read off their sweep modules at call time, not
+# cell_context and NOMINEE_LEDGER_PATH are read off their sweep modules at call time, not
 # imported: other confirm modules read them too, and one binding means one monkeypatch covers
 # every caller.
 from sportstradamus.training.model_strategy import sweep_cells, sweep_ledger
@@ -48,23 +48,23 @@ from sportstradamus.training.model_strategy.registry import (
     strategy_cli_args,
     strategy_full_hpo_cli_args,
 )
-from sportstradamus.training.model_strategy.sweep_cells import _training_matrix_path
+from sportstradamus.training.model_strategy.sweep_cells import training_matrix_path
 from sportstradamus.training.model_strategy.sweep_ledger import (
-    _DIVERGED_DISPERSION_CAL,
-    _crossfit_ledger,
+    DIVERGED_DISPERSION_CAL,
+    crossfit_ledger,
 )
 from sportstradamus.training.model_strategy.sweep_scoring import (
     EVAL_SPLIT_CROSSFIT,
     EVAL_SPLIT_TEST,
-    _failed_gates,
-    _score_corner,
+    failed_gates,
+    score_corner,
 )
 from sportstradamus.training.model_strategy.sweep_trials import (
-    _TEST_SETS_ROOT,
-    _failure_reason,
-    _run_meditate_with_lock_retry,
+    TEST_SETS_ROOT,
+    failure_reason,
+    run_meditate_with_lock_retry,
 )
-from sportstradamus.training.report import _IDENTITY_COLUMNS
+from sportstradamus.training.report import IDENTITY_COLUMNS
 from sportstradamus.training.ship_config import STAT_META_PATH
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
@@ -75,7 +75,7 @@ _CONFIRM_LOG_ROOT = _REPO_ROOT / "research" / "logs" / "confirm"
 # refit auto-reverts.
 _CONFIRM_TIMEOUT_S = 4 * 3600
 # The exact model_stats identity columns the official ship verdict is bound to.
-_SHIP_IDENTITY_COLUMNS = ["league", "market", *_IDENTITY_COLUMNS, "ship"]
+_SHIP_IDENTITY_COLUMNS = ["league", "market", *IDENTITY_COLUMNS, "ship"]
 # The six ship-gate booleans in model_stats.parquet (nullable BooleanDtype; pd.NA means the
 # scorecard never ran, which counts as not passing here).
 _GATE_COLS: tuple[str, ...] = tuple(f"{g}_pass" for g in SHIP_GATES)
@@ -97,7 +97,7 @@ _LEDGER_NAMES: dict[str, str] = {
 
 def atomic_write_meta(meta: dict) -> None:
     """Write stat_meta.json atomically at its native 4-space indent for a minimal review diff."""
-    with _atomic_tmp(STAT_META) as tmp, tmp.open("w") as fh:
+    with atomic_tmp(STAT_META) as tmp, tmp.open("w") as fh:
         json.dump(meta, fh, indent=4)
         fh.write("\n")
 
@@ -130,7 +130,7 @@ def _cell_artifacts(league: str, market: str) -> list[pathlib.Path]:
     config_dir = STAT_META.parent
     return [
         model_pickle_path(league, market),
-        _TEST_SETS_ROOT / f"{slug}.csv",
+        TEST_SETS_ROOT / f"{slug}.csv",
         MODEL_STATS_PATH,
         MODEL_STATS_PATH.with_suffix(".csv"),
         training_dir / "feature_importances.csv",
@@ -222,10 +222,10 @@ def _record_ledger_row(candidate: dict, gates: dict, eval_split: str) -> bool:
     nothing production reads it.
 
     Returns whether the fit diverged — ``dispersion_cal`` on its floor
-    (:data:`_DIVERGED_DISPERSION_CAL`) — which is also recorded as the ``diverged`` column.
+    (:data:`DIVERGED_DISPERSION_CAL`) — which is also recorded as the ``diverged`` column.
     """
     dispersion = gates.get("dispersion_cal")
-    diverged = bool(pd.notna(dispersion) and float(dispersion) <= _DIVERGED_DISPERSION_CAL)
+    diverged = bool(pd.notna(dispersion) and float(dispersion) <= DIVERGED_DISPERSION_CAL)
     ledger = pd.DataFrame(
         [
             {
@@ -277,7 +277,7 @@ def pin_cell_matrix(league: str, market: str) -> pathlib.Path:
     requires one — so a missing source fails loud here. The snapshot stays on disk after the walk
     (research/ is gitignored), matching the ``incumbent_backup`` pattern.
     """
-    source = _training_matrix_path(league, market)
+    source = training_matrix_path(league, market)
     frozen_dir = _frozen_matrix_dir(league, market)
     shutil.rmtree(frozen_dir, ignore_errors=True)
     frozen_dir.mkdir(parents=True)
@@ -310,11 +310,11 @@ def _run_meditate(
     :func:`pin_cell_matrix` froze (``--frozen-matrix-dir``), so they all score the same rows.
     ``--force`` is still required: a frozen-input run appends no new rows, and without it a cell
     whose pickle already exists skips silently and never rewrites its outputs. A failure returns its
-    :func:`_failure_reason` rather than a bare flag — a native abort inside the fit and an ordinary
+    :func:`failure_reason` rather than a bare flag — a native abort inside the fit and an ordinary
     non-zero exit call for completely different triage, and reporting both as one "retrain error"
     is what sent the last investigation looking for a Python exception that never existed. The
     caller must not trust a possibly-stale artifact either way; a transient archive-lock clash is
-    retried first (:func:`_run_meditate_with_lock_retry`).
+    retried first (:func:`run_meditate_with_lock_retry`).
     """
     lg, mkt = candidate["league"], candidate["market"]
     cmd = meditate_command(
@@ -324,9 +324,9 @@ def _run_meditate(
     started = time.monotonic()
     try:
         with elapsed_ticker(f"  {lg} {mkt} {label}", expected):
-            _run_meditate_with_lock_retry(cmd, log_path, timeout=_CONFIRM_TIMEOUT_S)
+            run_meditate_with_lock_retry(cmd, log_path, timeout=_CONFIRM_TIMEOUT_S)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-        return _failure_reason(exc)
+        return failure_reason(exc)
     finally:
         # Carried on the candidate rather than a module global: the same dict already threads the
         # walk, and _record_ledger_row is the next thing to read it.
@@ -359,7 +359,7 @@ def confirm_median_seconds(league: str | None = None, market: str | None = None)
     """
     if not sweep_ledger.NOMINEE_LEDGER_PATH.exists():
         return None
-    ledger = _crossfit_ledger(pd.read_csv(sweep_ledger.NOMINEE_LEDGER_PATH))
+    ledger = crossfit_ledger(pd.read_csv(sweep_ledger.NOMINEE_LEDGER_PATH))
     if "elapsed_s" not in ledger.columns:
         return None
     ledger = ledger.assign(elapsed_s=pd.to_numeric(ledger["elapsed_s"], errors="coerce")).dropna(
@@ -429,7 +429,7 @@ def _produced_artifacts_match(
     different matrix — a stale artifact the retrain never replaced — fails here.
     """
     spec = get_strategy(candidate["strategy_slug"])
-    csv_path = _TEST_SETS_ROOT / f"{market_file_slug(league, market)}.csv"
+    csv_path = TEST_SETS_ROOT / f"{market_file_slug(league, market)}.csv"
     try:
         frame = pd.read_csv(csv_path, keep_default_na=False)
         model = pd.read_pickle(model_pickle_path(league, market))  # noqa: S301 - a model file this box wrote
@@ -484,7 +484,7 @@ def _cofailures_within_band(row: pd.Series) -> bool:
     others_failing = [c for c in _GATE_COLS if c != "g4_pass" and not _gate_passed(row[c])]
     if others_failing == ["g1_pass"]:
         hi = row["g1_brier_diff_ci_hi"]
-        # A book-thin Gate 1 (gate_probability._book_thin) fails with no bound, so it has no band.
+        # A book-thin Gate 1 (gate_probability.book_thin) fails with no bound, so it has no band.
         return hi is not None and bool(hi - GATE1_NONINF_MARGIN <= _G1_RETRY_NOISE_BAND)
     return not others_failing
 
@@ -528,7 +528,7 @@ def _run_blind(candidate: dict, hpo_selection: str) -> BlindRun:
     read from a persisted edit: every control rides as its flag, and so does ``hpo_selection``
     unless the corner pins it, so stat_meta.json is never written for a blind run. The namespace is
     the one a canonical run reads (:data:`DEPENDENCY_NAMESPACE`), and ``--bypass-withholding`` lets
-    a withheld cell train. The board's own scorer (:func:`_score_corner`) reads the dump, and its
+    a withheld cell train. The board's own scorer (:func:`score_corner`) reads the dump, and its
     row lands in the ledger as a cross-fit row.
     """
     lg, mkt = candidate["league"], candidate["market"]
@@ -552,7 +552,7 @@ def _run_blind(candidate: dict, hpo_selection: str) -> BlindRun:
             "--dependency-namespace",
             DEPENDENCY_NAMESPACE,
             "--bypass-withholding",
-            *strategy_cli_args(sweep_cells._cell_context(lg, mkt), spec, candidate["controls"]),
+            *strategy_cli_args(sweep_cells.cell_context(lg, mkt), spec, candidate["controls"]),
             *selection,
         ],
         log_path=sandbox / "meditate.log",
@@ -565,7 +565,7 @@ def _run_blind(candidate: dict, hpo_selection: str) -> BlindRun:
     if error:
         return run._replace(failed=[f"retrain {error}"])
     try:
-        scored = _score_corner(lg, mkt, candidate["controls"], spec, run.dump, run.model)
+        scored = score_corner(lg, mkt, candidate["controls"], spec, run.dump, run.model)
     except (OSError, ValueError, KeyError, TypeError):
         return run._replace(failed=["artifact identity"])
     identity = _candidate_identity(candidate, scored["matrix_hash"])
@@ -574,7 +574,7 @@ def _run_blind(candidate: dict, hpo_selection: str) -> BlindRun:
         "market": mkt,
         "distribution": candidate["family"],
         "hpo_selection": hpo_selection,
-        **{column: getattr(identity, attr) for column, attr in _IDENTITY_COLUMNS.items()},
+        **{column: getattr(identity, attr) for column, attr in IDENTITY_COLUMNS.items()},
         **{
             _LEDGER_NAMES.get(name, name): value
             for name, value in scored.items()
@@ -582,7 +582,7 @@ def _run_blind(candidate: dict, hpo_selection: str) -> BlindRun:
         },
     }
     diverged = _record_ledger_row(candidate, row, EVAL_SPLIT_CROSSFIT)
-    failed = _failed_gates(row)
+    failed = failed_gates(row)
     click.echo(
         f"  blind {' '.join(failed) or 'pass'}: slack {row['slack']:+.3f}, "
         f"w={row['model_weight']:.3f}"
@@ -630,7 +630,7 @@ def run_canonical(league: str, market: str, candidate: dict) -> tuple[str, bool]
             "--params-from",
             str(candidate["params_from"]),
             *strategy_full_hpo_cli_args(
-                sweep_cells._cell_context(league, market), spec, candidate["controls"]
+                sweep_cells.cell_context(league, market), spec, candidate["controls"]
             ),
         ],
         log_path=_CONFIRM_LOG_ROOT / f"{market_file_slug(league, market)}.log",

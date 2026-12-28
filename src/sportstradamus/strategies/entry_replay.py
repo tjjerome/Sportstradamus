@@ -14,21 +14,21 @@ from sportstradamus.helpers import archive_market
 from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.helpers.io import (
     ENTRY_RESULTS_PATH,
-    _atomic_write_parquet,
+    atomic_write_parquet,
     read_parquet_safe,
 )
 from sportstradamus.history_schema import HISTORY_RETENTION_DAYS
 from sportstradamus.prediction.entry_pricing import settled_multiplier
 from sportstradamus.prediction.payouts import LEG_LOSS, LEG_PUSH, LEG_WIN, POWER_MAX_SIZE
-from sportstradamus.strategies import _ledger_bankroll, _ledger_store, entry_boards
-from sportstradamus.strategies._ledger_selection import (
+from sportstradamus.strategies import entry_boards, ledger_bankroll, ledger_store
+from sportstradamus.strategies.ledger import POLICY_VERSION
+from sportstradamus.strategies.ledger_selection import (
     LEDGER_REPLICATES,
     PERSONAS,
     Entry,
     candidates,
     select_entries,
 )
-from sportstradamus.strategies.ledger import POLICY_VERSION
 
 # Shared random paths are averaged within each game day before resampling dates.
 _BOOTSTRAPS = 2000
@@ -51,7 +51,7 @@ def graded_return(entry: Entry, actuals: dict) -> float | None:
     )
 
 
-def _daily(day, source, rows, replicates):
+def daily_rows(day, source, rows, replicates):
     # One row even on a no-play date. Replicates do not multiply the evidence.
     out = []
     for persona in PERSONAS:
@@ -120,22 +120,22 @@ def replay_day(
     if paths and not observed:
         return pd.DataFrame()
     source = "Captured boards" if paths else "Partial history"
-    return _daily(day, source, rows, replicates).assign(
+    return daily_rows(day, source, rows, replicates).assign(
         boards=len(observed), evaluated=sum(observed)
     )
 
 
 def _forward(day, settled):
-    committed = _ledger_store.read_records(date.fromisoformat(day))
+    committed = ledger_store.read_records(date.fromisoformat(day))
     rows = {}
     for rec in committed:
         if rec["policy_version"] != POLICY_VERSION:
             continue
-        mult = settled.get((day, *_ledger_store.entry_key(rec)))
+        mult = settled.get((day, *ledger_store.entry_key(rec)))
         rows.setdefault((rec["persona"], rec["replicate_id"]), []).append(
             (rec["ev"], mult, rec["payout_approximate"], rec["entry_size"], rec["platform"])
         )
-    return _daily(day, "Forward paper", rows, LEDGER_REPLICATES)
+    return daily_rows(day, "Forward paper", rows, LEDGER_REPLICATES)
 
 
 def replay(
@@ -159,7 +159,7 @@ def replay(
 
 def _days(history, days, prior):
     groups = history.groupby("Date")
-    settled = read_parquet_safe(_ledger_bankroll.SETTLED_ENTRIES_PATH)
+    settled = read_parquet_safe(ledger_bankroll.SETTLED_ENTRIES_PATH)
     payouts = {
         (r.date, r.id, r.persona, r.replicate_id): r.realized_multiplier
         for r in settled.itertuples()
@@ -196,7 +196,7 @@ def _refresh(cached, captured):
 def write_entry_results(history: pd.DataFrame) -> None:
     now = pd.Timestamp.now(OWNER_ZONE).date()
     results = replay(history, now, read_parquet_safe(ENTRY_RESULTS_PATH))
-    _atomic_write_parquet(results, ENTRY_RESULTS_PATH)
+    atomic_write_parquet(results, ENTRY_RESULTS_PATH)
 
 
 def _interval(daily: pd.DataFrame) -> tuple[float, float]:

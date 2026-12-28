@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from sportstradamus.helpers.io import PAIR_MIX_PATH, _atomic_write_parquet, read_parquet_safe
+from sportstradamus.helpers.io import PAIR_MIX_PATH, atomic_write_parquet, read_parquet_safe
 from sportstradamus.prediction import pair_correlation
 from sportstradamus.simulation import monitor
 from sportstradamus.simulation.failures import guarded
@@ -48,7 +48,7 @@ def keep_evidence(stats: Mapping[str, Stats], history: pd.DataFrame) -> None:
         is not None
     ]
     if fresh:
-        _atomic_write_parquet(pd.concat([held, *fresh], ignore_index=True), PAIR_MIX_PATH)
+        atomic_write_parquet(pd.concat([held, *fresh], ignore_index=True), PAIR_MIX_PATH)
         pair_correlation.mixes.cache_clear()
     for league, mix in pair_correlation.mixes().items():
         logger.info(f"[{league}] pair mix: {mix}")

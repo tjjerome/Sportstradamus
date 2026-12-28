@@ -40,9 +40,9 @@ from tqdm import tqdm
 from sportstradamus import data
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, key_rng, platform_payout
 from sportstradamus.helpers.bootstrap import bootstrap_mean_ci_clustered
-from sportstradamus.helpers.io import TAIL_SCORECARD_PATH, _atomic_write_parquet, read_history
+from sportstradamus.helpers.io import TAIL_SCORECARD_PATH, atomic_write_parquet, read_history
 from sportstradamus.model.offer_records import (
-    _MAX_CONFIDENCE,
+    MAX_CONFIDENCE,
     SCORED_RECORD_COLS,
     finalize_records,
 )
@@ -283,7 +283,7 @@ def _bulk(rungs: pd.DataFrame) -> dict[str, float]:
     graded = rungs[rungs["Actual"] != rungs["Line"]]
     over = (graded["Actual"] > graded["Line"]).to_numpy(float)
     p = graded["p_serving"].to_numpy(float)
-    read_over, read_under = np.minimum(p, _MAX_CONFIDENCE), np.minimum(1 - p, _MAX_CONFIDENCE)
+    read_over, read_under = np.minimum(p, MAX_CONFIDENCE), np.minimum(1 - p, MAX_CONFIDENCE)
     hit = np.where(read_over >= read_under, over, 1 - over)
     return {
         "bulk_log_loss": log_loss(over, p, labels=[0, 1]),
@@ -410,7 +410,7 @@ def _write_sidecar(sidecar: pd.DataFrame, path: Path) -> None:
             pd.MultiIndex.from_frame(sidecar[["league", "market"]])
         )
         sidecar = pd.concat([existing[~rescored], sidecar], ignore_index=True)
-    _atomic_write_parquet(sidecar, path)
+    atomic_write_parquet(sidecar, path)
 
 
 def _history_since(start: str) -> pd.DataFrame:

@@ -25,10 +25,10 @@ from sportstradamus.training.hyperparams import _BoundedResponseFn
 _SKEWNORMAL_MEAN_THRESHOLD: float = 2.0
 # Families a cell may pin in stat_meta.json `dist` to force its training branch; an unset / "auto"
 # cell defers to the data-driven rule (_data_driven_dist). ZAGamma/Gamma are not produced by
-# _step_select_distribution, so they are not forceable here. DPO and Mixture are force-only —
+# step_select_distribution, so they are not forceable here. DPO and Mixture are force-only —
 # no data-driven rule routes to them (WS-3 §6.6: zero-deflation count cells pin DPO; the
 # boom/bust heavy-right-tail continuous cells pin Mixture — 2-component Gaussian).
-_FORCEABLE_DISTS: frozenset[str] = frozenset({"SkewNormal", "ZINB", "NegBin", "DPO", "Mixture"})
+FORCEABLE_DISTS: frozenset[str] = frozenset({"SkewNormal", "ZINB", "NegBin", "DPO", "Mixture"})
 # Two Gaussian components: the Mixture family exists to add ONE extra mode for the
 # boom/bust upper tail; more components overfit the thin right tail the family targets.
 _MIXTURE_COMPONENTS: int = 2
@@ -64,7 +64,7 @@ _SKEWNORMAL_CV_FLOOR: float = 0.05
 _EXCESS_VARIANCE_FLOOR: float = 0.01
 # Shape parameter cap for the NegBin / ZINB count branch.  Very large R values
 # collapse NegBin toward Poisson and destabilize optimization.
-_COUNT_BRANCH_R_CAP: int = 50
+COUNT_BRANCH_R_CAP: int = 50
 # Quantile of per-player NegBin R estimates used as the marginal shape prior.
 # 95th-percentile trims outlier players without discarding the heavy tail.
 _MARGINAL_SHAPE_QUANTILE: float = 0.95
@@ -87,7 +87,7 @@ LOSS_AUTO: str = "auto"
 DIST_TRAINING_LOSS_CHOICES: tuple[str, ...] = (LOSS_AUTO, "nll", "crps")
 
 
-def _resolve_loss_fn(family_default: str, override: str) -> str:
+def resolve_loss_fn(family_default: str, override: str) -> str:
     """Shared by the training-loss and blending-loss axes so ``auto`` reproduces production for each context."""
     return family_default if override == LOSS_AUTO else override
 
@@ -112,10 +112,10 @@ def _resolve_dist(configured: str | None, data_dist: str, league: str, market: s
     """
     if configured in (None, "auto"):
         return data_dist
-    if configured not in _FORCEABLE_DISTS:
+    if configured not in FORCEABLE_DISTS:
         raise ValueError(
             f"{league} {market}: stat_meta dist {configured!r} is not a forceable family; "
-            f"use one of {sorted(_FORCEABLE_DISTS)} or 'auto'"
+            f"use one of {sorted(FORCEABLE_DISTS)} or 'auto'"
         )
     return configured
 
@@ -136,7 +136,7 @@ def _skewnormal_dist_obj(
     rides the pickle, so the final refit, the warm cron, and inference share the
     bound.
     """
-    loss_fn = _resolve_loss_fn("crps", dist_training_loss)
+    loss_fn = resolve_loss_fn("crps", dist_training_loss)
     q75, q25 = np.percentile(y_train_labels, [75, 25])
     label_scale = (q75 - q25) / _IQR_TO_SIGMA
     scale_ceiling = _SKEWNORMAL_SCALE_ROBUST_CEILING * label_scale
@@ -183,7 +183,7 @@ def _continuous_dist_obj(
     mix = Mixture(
         Gaussian(
             stabilization=stabilization,
-            loss_fn=_resolve_loss_fn("nll", dist_training_loss),
+            loss_fn=resolve_loss_fn("nll", dist_training_loss),
         ),
         M=_MIXTURE_COMPONENTS,
     )
@@ -201,7 +201,7 @@ def _continuous_dist_obj(
     return mix
 
 
-def _step_select_distribution(
+def step_select_distribution(
     splits: dict,
     stat_data,
     market: str,
@@ -233,7 +233,7 @@ def _step_select_distribution(
     ``isolated``.
 
     Args:
-        splits: Output of ``_step_build_splits``.
+        splits: Output of ``step_build_splits``.
         stat_data: Stats instance (gamelog + log_strings).
         market: Market name.
         league: League slug.
@@ -336,25 +336,25 @@ def _step_select_distribution(
         # zero-rate pick) or the force-only "DPO".
         if dist == "NegBin":
             dist_obj = NegativeBinomial(
-                stabilization=stabilization, loss_fn=_resolve_loss_fn("nll", dist_training_loss)
+                stabilization=stabilization, loss_fn=resolve_loss_fn("nll", dist_training_loss)
             )
         elif dist == "DPO":
             # nll is the family default; a forced crps corner must fail loudly in the
             # DoublePoisson ctor (no rsample → no crps path), never silently remap.
             dist_obj = DoublePoisson(
-                stabilization=stabilization, loss_fn=_resolve_loss_fn("nll", dist_training_loss)
+                stabilization=stabilization, loss_fn=resolve_loss_fn("nll", dist_training_loss)
             )
         elif zinb_mode == "joint":
             # Legacy jointly-fit LightGBMLSS ZINB path — byte-identical to pre-P2.B.
             dist_obj = ZINB(
-                stabilization=stabilization, loss_fn=_resolve_loss_fn("nll", dist_training_loss)
+                stabilization=stabilization, loss_fn=resolve_loss_fn("nll", dist_training_loss)
             )
         # else: hurdle path — dist_obj is not constructed; HurdleZINB is built at fit time.
 
         per_player_r = player_stats.mean() ** 2 / np.maximum(
             player_stats.var() - player_stats.mean(), _EXCESS_VARIANCE_FLOOR
         )
-        per_player_r = np.minimum(per_player_r, _COUNT_BRANCH_R_CAP)
+        per_player_r = np.minimum(per_player_r, COUNT_BRANCH_R_CAP)
 
         marginal_shape = max(
             float(np.quantile(per_player_r, _MARGINAL_SHAPE_QUANTILE)),

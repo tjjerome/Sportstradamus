@@ -4,9 +4,9 @@ A cell whose stat_meta sets ``mean_anchor: "plain"`` carries the plain squared-e
 (``training/plain_baseline.py``) in its pickle, and ``baselines.decode_model_params`` swaps the
 decoded mean for the booster's prediction while every shape field stays as decoded. The knob sits
 outside the strategy identity, so either pickle signs the corner it always did. Four paths
-decode a pickle: the market path (``model_prob._decode_model_params``), the feature-parity
+decode a pickle: the market path (``model_prob.decode_served_params``), the feature-parity
 monitor (``feature_parity.score``), the volume-projection head
-(``stats.volume.load_volume_model_params``) and training (``decode._step_decode_predictions``). For a
+(``stats.volume.load_volume_model_params``) and training (``decode.step_decode_predictions``). For a
 gated SkewNormal, a NegBin and a Double Poisson cell these pins hold that:
 
 - serving resolves the pickle's identity, and the four paths decode the same mean and shape,
@@ -253,11 +253,11 @@ def _decode_four_ways(dist: str, booster, monkeypatch) -> dict[str, DecodedParam
     case = CASES[dist]
     filedict = _pickle(dist, booster)
     # Serving refuses a pickle whose signed identity does not resolve, before it decodes.
-    mp._resolve_serving_strategy(filedict, LEAGUE, MARKET)
+    mp.resolve_serving_strategy(filedict, LEAGUE, MARKET)
     params = pd.DataFrame(case["params"], index=PLAYERS)
     served = _served_frame()
 
-    trained = decode._step_decode_predictions(
+    trained = decode.step_decode_predictions(
         params,
         params,
         served,
@@ -272,7 +272,7 @@ def _decode_four_ways(dist: str, booster, monkeypatch) -> dict[str, DecodedParam
     # model_prob's frame carries more than the model's columns, in its own order.
     market_rows = served[served.columns[::-1]].assign(**{"Market Projection": 1.0})
     market = params.copy()
-    mp._decode_model_params(
+    mp.decode_served_params(
         market,
         dist,
         market_rows,
@@ -375,7 +375,7 @@ def test_a_pickle_without_the_key_still_serves_and_decodes_byte_identical(monkey
             case = CASES[dist]
             filedict = _pickle(dist, None)
             assert "mean_anchor" not in filedict
-            identity = mp._resolve_serving_strategy(filedict, LEAGUE, MARKET)
+            identity = mp.resolve_serving_strategy(filedict, LEAGUE, MARKET)
             assert identity.implementation_version == case["version"]
 
             params = pd.DataFrame(case["params"], index=PLAYERS)

@@ -104,14 +104,14 @@ def _features(n: int = 8) -> pd.DataFrame:
 
 def _outputs(filedict: dict, features: pd.DataFrame) -> pd.DataFrame:
     outputs = _booster(filedict, "PTS", None, features)
-    mp._decode_model_params(outputs, "DPO", features, 0.0, None, "none", None)
+    mp.decode_served_params(outputs, "DPO", features, 0.0, None, "none", None)
     return outputs
 
 
 def _over(filedict: dict, features: pd.DataFrame) -> np.ndarray:
     """The over-probability at the fixtures' 2.5 line, wired here and not through the module."""
     outputs = _outputs(filedict, features)
-    return mp._model_over_and_push(
+    return mp.model_over_and_push(
         outputs.assign(Line=2.5), "DPO", 1.0, 1.0, outputs["Projection"].to_numpy()
     )[0]
 
@@ -169,7 +169,7 @@ def world(tmp_path, monkeypatch) -> Path:
     monkeypatch.setattr(feature_log, "FEATURE_LOG_DIR", tmp_path / "feature_log")
     monkeypatch.setattr(feature_parity, "MODELS_DIR", tmp_path / "models")
     monkeypatch.setattr(feature_parity, "TRAINING_DATA_DIR", tmp_path / "training_data")
-    monkeypatch.setattr(feature_parity, "_build_prob_params", _booster)
+    monkeypatch.setattr(feature_parity, "build_prob_params", _booster)
     history = pd.DataFrame(columns=_HISTORY_COLUMNS)
     monkeypatch.setattr(feature_parity, "read_history", lambda: history)
     (tmp_path / "training_data").mkdir()
@@ -180,13 +180,13 @@ def world(tmp_path, monkeypatch) -> Path:
 def gates(monkeypatch) -> list[float]:
     """The zero-rate gate of every decode the script runs, in order."""
     seen = []
-    decode = feature_parity._decode_model_params
+    decode = feature_parity.decode_served_params
 
     def recording(outputs, dist, frame, hist_gate, *rest):
         seen.append(hist_gate)
         decode(outputs, dist, frame, hist_gate, *rest)
 
-    monkeypatch.setattr(feature_parity, "_decode_model_params", recording)
+    monkeypatch.setattr(feature_parity, "decode_served_params", recording)
     return seen
 
 

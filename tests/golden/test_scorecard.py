@@ -18,7 +18,7 @@ from sportstradamus.helpers.bootstrap import (
     bootstrap_mean_ci,
     bootstrap_mean_ci_clustered,
 )
-from sportstradamus.helpers.distributions import _dp_cdf_pmf, _dp_ppf
+from sportstradamus.helpers.distributions import dp_cdf_pmf, dp_ppf
 from sportstradamus.training import posthoc, scorecard_live
 from sportstradamus.training.gate_mean import (
     _GATE6_STAR_REF_BASKETBALL,
@@ -61,9 +61,9 @@ from sportstradamus.training.model_strategy import (
 )
 from sportstradamus.training.predictive import (
     _decode_sn_loc_scale,
-    _infer_dist_from_columns,
-    _pred_cdf_pmf,
-    _pred_ppf,
+    infer_dist_from_columns,
+    pred_cdf_pmf,
+    pred_ppf,
 )
 from sportstradamus.training.scorecard import main, scorecard
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
@@ -450,7 +450,7 @@ def _authenticity_frame(n: int, n_players: int, *, seed: int = 21) -> pd.DataFra
 
 
 def test_sportsbook_rows_below_cluster_floor_fail_gate1():
-    """Below ``calibration._ONE_SE_MIN_CLUSTERS`` distinct players an authentic book is too
+    """Below ``calibration.ONE_SE_MIN_CLUSTERS`` distinct players an authentic book is too
     thin to score Gate 1 against, but the cell is not book-less: I6d's w guard fails Gate 1
     rather than auto-passing it, because the blend weight falls to 1.0 on the same floor and
     a blank pass would grant full trust with no book evidence. 12 authentic rows, 2 players.
@@ -775,7 +775,7 @@ def _build_live_offer(line, bet, model_p, books_p):
 def _build_live_history_fixture(n: int = 60, market: str = "PTS") -> pd.DataFrame:
     rng = np.random.default_rng(13)
     rows = []
-    # Anchor to the real now: _history_to_eval_frame filters against datetime.now()'s
+    # Anchor to the real now: history_to_eval_frame filters against datetime.now()'s
     # window, so a hardcoded date silently ages out of the window as the calendar advances.
     today = datetime.now()
     for idx in range(n):
@@ -813,7 +813,7 @@ def test_live_window_cli_smoke_with_mock_stats(monkeypatch):
     history = _build_live_history_fixture(n=80, market="PTS")
     monkeypatch.setattr("sportstradamus.training.scorecard.read_history", lambda: history)
     monkeypatch.setattr(
-        "sportstradamus.training.scorecard._load_league_stats_lookup",
+        "sportstradamus.training.scorecard.load_league_stats_lookup",
         lambda league: lambda player, market, date: 20.0,
     )
     runner = CliRunner()
@@ -849,11 +849,11 @@ def test_live_window_reads_each_leagues_own_player_column(monkeypatch):
 
     monkeypatch.setattr("sportstradamus.training.scorecard.read_history", lambda: history)
     monkeypatch.setattr("sportstradamus.nightly.LEAGUE_CLASSES", {"NBA": FakeStats})
-    scorecard_live._load_league_stats_lookup.cache_clear()
+    scorecard_live.load_league_stats_lookup.cache_clear()
     result = CliRunner().invoke(
         main, ["--live-window", "30", "--league", "NBA", "--market", "PTS", "--no-log"]
     )
-    scorecard_live._load_league_stats_lookup.cache_clear()
+    scorecard_live.load_league_stats_lookup.cache_clear()
     assert result.exit_code == 0, result.output
     assert "no offers" not in result.output
 
@@ -870,11 +870,11 @@ def test_live_window_scores_no_rows_for_a_league_with_no_gamelog_on_this_box(mon
     history = _build_live_history_fixture(n=80, market="PTS")
     monkeypatch.setattr("sportstradamus.training.scorecard.read_history", lambda: history)
     monkeypatch.setattr("sportstradamus.nightly.LEAGUE_CLASSES", {"NBA": FakeStats})
-    scorecard_live._load_league_stats_lookup.cache_clear()
+    scorecard_live.load_league_stats_lookup.cache_clear()
     result = CliRunner().invoke(
         main, ["--live-window", "30", "--league", "NBA", "--market", "PTS", "--no-log"]
     )
-    scorecard_live._load_league_stats_lookup.cache_clear()
+    scorecard_live.load_league_stats_lookup.cache_clear()
     assert result.exit_code == 0, result.output
     assert "no offers" in result.output
 
@@ -934,8 +934,8 @@ def test_randomized_pit_ks_collapses_count_lattice():
             "NB_P": np.full_like(y, nb_p),
         }
     )
-    assert _infer_dist_from_columns(df) == "NegBin"
-    cdf, pmf = _pred_cdf_pmf(df, "NegBin", y, strategy="baseline")
+    assert infer_dist_from_columns(df) == "NegBin"
+    cdf, pmf = pred_cdf_pmf(df, "NegBin", y, strategy="baseline")
     mid_ks = _ks_uniform(cdf - 0.5 * pmf)
     rand_ks = randomized_pit_ks(df, "NegBin", y, strategy="baseline")
     assert rand_ks < mid_ks - 0.02  # randomization removes the discreteness inflation
@@ -1152,9 +1152,9 @@ def _dpo_frame(n: int = 600, seed: int = 0) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     mu = rng.uniform(*_DPO_MU_RANGE, n)
     phi = rng.uniform(*_DPO_PHI_RANGE, n)
-    y = _dp_ppf(rng.uniform(size=n), mu, phi)
+    y = dp_ppf(rng.uniform(size=n), mu, phi)
     line = np.round(mu) + 0.5
-    cdf_at_line, _ = _dp_cdf_pmf(np.floor(line), mu, phi)
+    cdf_at_line, _ = dp_cdf_pmf(np.floor(line), mu, phi)
     return pd.DataFrame(
         {
             "MeanYr": mu,
@@ -1213,10 +1213,10 @@ def _as_component_sum(source: pd.DataFrame, dist: str, params: list[str]) -> pd.
     routes: re-derived from parameters, and read back from sampled endpoints.
     """
     actual = source[ACTUAL_COL].to_numpy(dtype=float)
-    cdf, pmf = _pred_cdf_pmf(source, dist, actual, strategy=_SUM_STRATEGY)
+    cdf, pmf = pred_cdf_pmf(source, dist, actual, strategy=_SUM_STRATEGY)
     endpoints = {"SUM_CDF": cdf, "SUM_PMF": pmf}
     for q, column in COMPONENT_SUM_QUANTILE_COLUMNS.items():
-        endpoints[column] = _pred_ppf(source, dist, q, strategy=_SUM_STRATEGY)
+        endpoints[column] = pred_ppf(source, dist, q, strategy=_SUM_STRATEGY)
     return source.drop(columns=params).assign(**endpoints)
 
 
@@ -1248,7 +1248,7 @@ def _skewnormal_priced_frame(n: int = 900, seed: int = 5) -> pd.DataFrame:
         }
     )
     df["Line"] = np.round(df["Blended_EV"]) + 0.5
-    cdf_at_line, _ = _pred_cdf_pmf(df, "SkewNormal", df["Line"].to_numpy(), strategy=_SUM_STRATEGY)
+    cdf_at_line, _ = pred_cdf_pmf(df, "SkewNormal", df["Line"].to_numpy(), strategy=_SUM_STRATEGY)
     df["P"] = 1.0 - cdf_at_line
     df["Odds"] = 0.5
     return df
@@ -1277,7 +1277,7 @@ def test_persisted_endpoints_reproduce_the_family_they_were_generated_from(
     ``SUM_PMF > 0`` path, where the seeded randomized PIT spreads each integer's jump.
     """
     endpoints = _as_component_sum(source, dist, params)
-    assert _infer_dist_from_columns(endpoints) == COMPONENT_SUM_DIST
+    assert infer_dist_from_columns(endpoints) == COMPONENT_SUM_DIST
 
     cell = {"league": "NBA", "market": market, "strategy": _SUM_STRATEGY}
     closed_form = gate_row(source, pred_col, **cell)

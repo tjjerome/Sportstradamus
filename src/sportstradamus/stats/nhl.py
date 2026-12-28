@@ -22,8 +22,8 @@ from sportstradamus.helpers import (
 )
 from sportstradamus.helpers.io import VOLUME_STATS, write_gamelog
 from sportstradamus.stats.base import (
-    _SEASON_ROLLOVER_MONTH,
     GAMELOG_RETENTION_DAYS,
+    SEASON_ROLLOVER_MONTH,
     Stats,
     archive,
     scraper,
@@ -302,10 +302,10 @@ class StatsNHL(Stats):
     def _current_season_key(self, target_game_date: date) -> int:
         """Return the ``self.players`` key (season start year) holding ``target_game_date``.
 
-        The key rolls over in August with the depth charts (``_SEASON_ROLLOVER_MONTH``), so an
+        The key rolls over in August with the depth charts (``SEASON_ROLLOVER_MONTH``), so an
         offseason date belongs to the coming season: 2026-09-30 -> 2026, 2026-07-31 -> 2025.
         """
-        if target_game_date.month >= _SEASON_ROLLOVER_MONTH:
+        if target_game_date.month >= SEASON_ROLLOVER_MONTH:
             return target_game_date.year
         return target_game_date.year - 1
 

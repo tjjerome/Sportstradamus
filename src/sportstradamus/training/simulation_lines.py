@@ -9,7 +9,7 @@ import pandas as pd
 from sklearn.linear_model import Ridge
 
 from sportstradamus.helpers import BOARD_TEAMS
-from sportstradamus.helpers.io import SIM_SCORES_PATH, _atomic_tmp, read_parquet_safe
+from sportstradamus.helpers.io import SIM_SCORES_PATH, atomic_tmp, read_parquet_safe
 from sportstradamus.model.game_calibration import BOOK_SHARE, FIRST_SEASON, fit_strength
 from sportstradamus.model.game_thresholds import PARAMS, ROUNDS
 from sportstradamus.simulation.game_lines import (
@@ -58,7 +58,7 @@ def refit(stats: Stats) -> None:
     if league == "NFL":
         games, strength = _football(games, season.year)
     fit = _train(league, games, season, strength, cutoff)
-    with _atomic_tmp(artifact_path(league)) as temp, temp.open("wb") as stream:
+    with atomic_tmp(artifact_path(league)) as temp, temp.open("wb") as stream:
         pickle.dump(fit, stream)
 
 

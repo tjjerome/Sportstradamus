@@ -4,9 +4,9 @@ Lever 1 (v3) has two halves that only exist together at train time:
   * `run_hyper_opt(calibration_penalty=…)` runs a raw-CV-loss objective with the trial's
     out-of-fold PIT-KS fed to the TPE sampler as a feasibility constraint, and returns every
     completed trial tagged with raw `cv_loss` + `pit_ks` (a real optuna+lightgbm cv search).
-  * `_calibration_penalty` builds the per-trial served-PIT-KS evaluator over the cv fold
+  * `build_calibration_penalty` builds the per-trial served-PIT-KS evaluator over the cv fold
     boosters (`evaluate(params, *, cvbooster, folds, opt_rounds)` — no refit);
-    `_pick_calibrated_candidate` makes the final 1-SE feasible pick.
+    `pick_calibrated_candidate` makes the final 1-SE feasible pick.
 
 Marked ``@pytest.mark.integration``: real lightgbm fits, offline, no network.
 """
@@ -90,8 +90,8 @@ def test_calibration_penalty_scores_skewnormal_then_pick_selects(monkeypatch):
     from sportstradamus.skew_normal import SkewNormal
     from sportstradamus.training import baselines, calibrated_search
     from sportstradamus.training.calibrated_search import (
-        _calibration_penalty,
-        _pick_calibrated_candidate,
+        build_calibration_penalty,
+        pick_calibrated_candidate,
     )
     from sportstradamus.training.gate_shape import gate4_pit_ks_threshold
     from sportstradamus.training.hyperparams import (
@@ -149,13 +149,13 @@ def test_calibration_penalty_scores_skewnormal_then_pick_selects(monkeypatch):
     }
     n_feat = X.shape[1]
     sn_ks_probes = []
-    real_sn_ks = calibrated_search._served_sn_pit_ks
+    real_sn_ks = calibrated_search.served_sn_pit_ks
 
     def _spy_sn_ks(mean, sigma, skew, y, c, s, gate=None):
         sn_ks_probes.append((float(c), float(s)))
         return real_sn_ks(mean, sigma, skew, y, c, s, gate)
 
-    monkeypatch.setattr(calibrated_search, "_served_sn_pit_ks", _spy_sn_ks)
+    monkeypatch.setattr(calibrated_search, "served_sn_pit_ks", _spy_sn_ks)
 
     blend_weights = []
     real_blend_fit = calibrated_search.calibration.fit_blend_weight
@@ -166,7 +166,7 @@ def test_calibration_penalty_scores_skewnormal_then_pick_selects(monkeypatch):
         return w
 
     monkeypatch.setattr(calibrated_search.calibration, "fit_blend_weight", _spy_blend_fit)
-    served_pit_ks = _calibration_penalty(splits, dist_info)
+    served_pit_ks = build_calibration_penalty(splits, dist_info)
 
     # The trial artifacts the evaluator now consumes: a real cv per candidate with explicit
     # contiguous folds and return_cvbooster, exactly as run_hyper_opt builds them.
@@ -217,6 +217,6 @@ def test_calibration_penalty_scores_skewnormal_then_pick_selects(monkeypatch):
     assert all(0.0 <= w <= 1.0 for w in blend_weights)
 
     threshold = gate4_pit_ks_threshold(len(splits["y_validation"]))
-    winner = _pick_calibrated_candidate(candidates, threshold, len(splits["X_train"]))
+    winner = pick_calibrated_candidate(candidates, threshold, len(splits["X_train"]))
     assert winner in candidates
     assert winner["num_leaves"] in (8, 31, 63)

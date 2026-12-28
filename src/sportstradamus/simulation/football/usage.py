@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from sportstradamus.helpers.io import LEAGUES_DIR, _atomic_write_parquet, read_parquet_safe
+from sportstradamus.helpers.io import LEAGUES_DIR, atomic_write_parquet, read_parquet_safe
 from sportstradamus.helpers.text import BOARD_TEAMS
 from sportstradamus.simulation.football import fit
 from sportstradamus.simulation.football import situation as sit
@@ -65,7 +65,7 @@ def update(season: int) -> None:
         fresh.append((*summarize(plays), listed, drive_efficiency(plays)))
     for path, kept, new in zip(paths, stored, zip(*fresh, strict=True), strict=True):
         earlier = kept[~kept["season"].isin(stale)] if len(kept) else kept
-        _atomic_write_parquet(pd.concat([earlier, *new], ignore_index=True), path)
+        atomic_write_parquet(pd.concat([earlier, *new], ignore_index=True), path)
 
 
 def read_store() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:

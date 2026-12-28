@@ -23,7 +23,7 @@ def _select_isolated_count_distribution(dist_override: str, pinned: dict | None 
         "X_train": pd.DataFrame({"MeanYr": [1.0, 2.0, 1.5, 2.5]}),
         "y_train_labels": np.array([0.0, 1.0, 2.0, 1.0]),
     }
-    return distribution_selection._step_select_distribution(
+    return distribution_selection.step_select_distribution(
         splits,
         _CountStats(),
         "passing tds",
@@ -75,7 +75,7 @@ def test_pinned_params_skip_the_search_and_take_the_current_monotone(monkeypatch
     monkeypatch.setattr(hyperparams, "run_hyper_opt", search)
     pinned = {"params": {"num_leaves": 9, "opt_rounds": 7, "monotone_constraints": [0]}}
 
-    params, monotone = hyperparams._step_select_hyperparams(
+    params, monotone = hyperparams.step_select_hyperparams(
         pd.DataFrame({"a": [1.0], "MeanYr": [2.0]}),
         "SkewNormal",
         None,

@@ -11,20 +11,20 @@ from sportstradamus.helpers import (
     negbin_crps,
     skewnormal_loc_from_mean,
 )
-from sportstradamus.helpers.distributions import _DP_PHI_CEILING, _dp_mu_from_mean
+from sportstradamus.helpers.distributions import DP_PHI_CEILING, dp_mu_from_mean
 from sportstradamus.training import posthoc
-from sportstradamus.training.decode import _scale_mixture
+from sportstradamus.training.decode import scale_mixture
 from sportstradamus.training.gate_shape import randomized_pit_draws, randomized_pit_ks
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
 from sportstradamus.training.skewnorm_dispersion import (
-    _DISPERSION_C_BOUNDS,
+    DISPERSION_C_BOUNDS,
     fit_skewnorm_dispersion_skew,
 )
 
 logger = get_logger(__name__)
 
 # Every family's scalar fit searches the SkewNormal range; a shape ceiling can only lower the cap.
-_C_FLOOR, _C_CAP = _DISPERSION_C_BOUNDS
+_C_FLOOR, _C_CAP = DISPERSION_C_BOUNDS
 # Weight of the log(c)² brake both count objectives add, so a flat objective cannot drive
 # ``c`` to an extreme.
 _LOG_C_PENALTY: float = 0.01
@@ -44,7 +44,7 @@ def _dispersion_crps_loss(
     """CRPS-style dispersion calibration loss for a single scaling factor ``c``.
 
     Pure: no closures over module state. Used by ``minimize_scalar`` inside
-    ``_step_calibrate_dispersion``.
+    ``step_calibrate_dispersion``.
 
     Args:
         c: Multiplicative scale on the model shape (NegBin r, Gamma α, DPO φ —
@@ -64,7 +64,7 @@ def _dispersion_crps_loss(
         phi_cal = phi_blend_val * c
         # dp_crps takes the natural (mu, phi) — re-invert mu at each c so the
         # served mean is held fixed while only the dispersion moves.
-        crps = dp_crps(y_val_arr, _dp_mu_from_mean(val_weighted_mean, phi_cal), phi_cal)
+        crps = dp_crps(y_val_arr, dp_mu_from_mean(val_weighted_mean, phi_cal), phi_cal)
     elif dist in ("NegBin", "ZINB"):
         r_cal = r_blend_val * c
         p_cal = r_cal / (r_cal + val_weighted_mean)
@@ -77,7 +77,7 @@ def _dispersion_crps_loss(
     return np.mean(crps) + reg
 
 
-def _count_pit_frame(
+def count_pit_frame(
     dist: str,
     c: float,
     val_weighted_mean: np.ndarray,
@@ -97,11 +97,11 @@ def _count_pit_frame(
         # DP_MU/DP_PHI is the scorecard's DPO param-frame contract; natural mu is
         # re-inverted at each c so the served mean stays fixed (like NB_P below).
         params = pd.DataFrame(
-            {"DP_MU": _dp_mu_from_mean(val_weighted_mean, phi_cal), "DP_PHI": phi_cal}
+            {"DP_MU": dp_mu_from_mean(val_weighted_mean, phi_cal), "DP_PHI": phi_cal}
         )
     elif dist in ("NegBin", "ZINB"):
         r_cal = r_blend_val * c
-        # `_pred_cdf_pmf` reads NB_P as the failure prob (scipy success = 1 − NB_P), so the
+        # `pred_cdf_pmf` reads NB_P as the failure prob (scipy success = 1 − NB_P), so the
         # served mean is r·NB_P/(1−NB_P); hold it at val_weighted_mean ⇒ NB_P = mean/(r+mean).
         # (The CRPS path's `p_cal = r/(r+mean)` is `negbin_crps`'s reciprocal convention.)
         nb_p = val_weighted_mean / (r_cal + val_weighted_mean)
@@ -113,7 +113,7 @@ def _count_pit_frame(
     return params
 
 
-def _dispersion_pit_ks_loss(
+def dispersion_pit_ks_loss(
     c: float,
     *,
     dist: str,
@@ -131,7 +131,7 @@ def _dispersion_pit_ks_loss(
     scale on the served PIT-KS). The same ``_LOG_C_PENALTY·log(c)²`` brake as the CRPS path keeps a
     flat objective from driving ``c`` to an extreme (research brief open-question 2 guard).
     """
-    params = _count_pit_frame(
+    params = count_pit_frame(
         dist, c, val_weighted_mean, gate_blend_val, r_blend_val, alpha_blend_val, phi_blend_val
     )
     ks = randomized_pit_ks(params, dist, y_val_arr, strategy=TARGET_NORM_NONE)
@@ -142,7 +142,7 @@ def _dispersion_pit_ks_loss(
 def _blended_val_pit(fused: dict, y_val: np.ndarray) -> np.ndarray:
     """Per-row served PIT ``F(y)`` of the RAW blended SkewNormal validation predictive.
 
-    The Rung C fit input: builds the same served-space df as :func:`_served_sn_pit_ks`
+    The Rung C fit input: builds the same served-space df as :func:`served_sn_pit_ks`
     (so the map is fit on the exact predictive Gate 4 scores) and averages the
     randomized-PIT draws to one value per row (a single ``F(y)`` for the continuous head).
     """
@@ -190,17 +190,17 @@ def _calibrate_mixture_dispersion(out: dict, fused: dict, y_val_arr: np.ndarray)
 
     def _served_pit_ks(c: float) -> float:
         return randomized_pit_ks(
-            _mixture_pit_frame(_scale_mixture(mix_val, c)),
+            _mixture_pit_frame(scale_mixture(mix_val, c)),
             "Mixture",
             y_val_arr,
             strategy=TARGET_NORM_NONE,
         )
 
-    disp_result = minimize_scalar(_served_pit_ks, bounds=_DISPERSION_C_BOUNDS, method="bounded")
+    disp_result = minimize_scalar(_served_pit_ks, bounds=DISPERSION_C_BOUNDS, method="bounded")
     c_opt = disp_result.x
     out["c_opt"] = c_opt
-    out["mix_blend_test"] = _scale_mixture(fused["mix_blend_test"], c_opt)
-    out["mix_blend_val"] = _scale_mixture(mix_val, c_opt)
+    out["mix_blend_test"] = scale_mixture(fused["mix_blend_test"], c_opt)
+    out["mix_blend_val"] = scale_mixture(mix_val, c_opt)
     out["val_weighted_mean_val"] = fused["weighted_mean_val"]
     return out
 
@@ -213,13 +213,13 @@ def _calibrate_dpo_dispersion(
     Same objective pair (CRPS / Gate-4 PIT-KS) as the NB/Gamma branch; ``c > 1``
     NARROWS the predictive (var = μ/φ), the same direction as NegBin ``r·c``. The
     bracket caps ``c`` so the scaled ``phi`` stays inside the family's hard
-    ceiling (``phi_max·c ≤ _DP_PHI_CEILING``) — the NB shape_ceiling does not apply.
+    ceiling (``phi_max·c ≤ DP_PHI_CEILING``) — the NB shape_ceiling does not apply.
     """
     phi_blend_val = fused["phi_blend_val"]
     val_weighted_mean = fused["weighted_mean_val"]
-    upper_bound = min(_C_CAP, _DP_PHI_CEILING / float(np.max(phi_blend_val)))
+    upper_bound = min(_C_CAP, DP_PHI_CEILING / float(np.max(phi_blend_val)))
     disp_loss = (
-        _dispersion_pit_ks_loss if count_dispersion_objective == "pit_ks" else _dispersion_crps_loss
+        dispersion_pit_ks_loss if count_dispersion_objective == "pit_ks" else _dispersion_crps_loss
     )
     disp_result = minimize_scalar(
         lambda c: disp_loss(
@@ -262,7 +262,7 @@ def _calibrate_count_dispersion(
     # Lever 2: minimize the served Gate-4 PIT-KS instead of CRPS when opted in. Same
     # signature, so the objective is a drop-in swap; default keeps the CRPS production path.
     disp_loss = (
-        _dispersion_pit_ks_loss if count_dispersion_objective == "pit_ks" else _dispersion_crps_loss
+        dispersion_pit_ks_loss if count_dispersion_objective == "pit_ks" else _dispersion_crps_loss
     )
     disp_result = minimize_scalar(
         lambda c: disp_loss(
@@ -291,7 +291,7 @@ def _calibrate_count_dispersion(
     return out
 
 
-def _step_calibrate_dispersion(
+def step_calibrate_dispersion(
     fused: dict,
     splits: dict,
     dist: str,
