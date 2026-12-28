@@ -39,9 +39,6 @@ from sportstradamus.dashboard.components.constellation_slate import (
     template_strokes,
 )
 from sportstradamus.dashboard.components.constellation_spacing import (
-    _CAPTION_GAP_PX,
-    _LINE_HEIGHT_EM,
-    _PLACEMENTS,
     CHAR_WIDTH_EM,
     DEFAULT_STARS,
     FRAME_INSET,
@@ -271,7 +268,17 @@ def _rect(cx: float, cy: float, width: float, height: float) -> tuple[float, ...
     return (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2)
 
 
-_SHIFT = {place: (dx, dy) for place, dx, dy in _PLACEMENTS}
+# How plotly draws a caption, so the test measures the box the page shows: a textposition
+# as the unit shift of the text box from its star, one line 1.25 em tall, and the 1 px
+# hairline the layout leaves between a glyph and its own caption.
+_SHIFT = {
+    "top center": (0.0, 1.0),
+    "bottom center": (0.0, -1.0),
+    "middle right": (1.0, 0.0),
+    "middle left": (-1.0, 0.0),
+}
+_LINE_HEIGHT_EM = 1.25
+_CAPTION_GAP_PX = 1
 
 
 def _disjoint(one: tuple[float, ...], other: tuple[float, ...]) -> bool:
