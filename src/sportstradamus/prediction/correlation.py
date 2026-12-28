@@ -13,7 +13,6 @@ top parlay combinations.
 from __future__ import annotations
 
 import re
-import warnings
 from itertools import combinations
 from typing import Literal
 
@@ -68,6 +67,30 @@ _LEAGUE_USAGE_TIEBREAKER = {
 # resolved slot falls outside the lineup — a pitcher, or a hitter get_depth could
 # not place — takes the pitcher label.
 _MLB_LINEUP_SLOTS: int = 9
+
+# An entry's columns (``parlay.beam_search_parlays``) and what each holds. The frame the
+# games' entries are appended to starts empty, and pandas types a column appended to an
+# untyped empty one by a rule it is retiring: stated here, a number stays a number.
+_ENTRY_DTYPES: dict[str, type] = {
+    "Game": object,
+    "Date": object,
+    "League": object,
+    "Platform": object,
+    "EV": float,
+    "Model EV": float,
+    "Market EV": float,
+    "Boost": float,
+    "Rec Bet": float,
+    "legs": object,
+    "Bet ID": object,
+    "P": float,
+    "PB": float,
+    "Bet Size": int,
+    "Corr Pairs": object,
+    "Boost Pairs": object,
+    "Fit Indep P": float,
+    "Indep PB": float,
+}
 
 
 def _role_shares(league: str, stat_data) -> pd.DataFrame:
@@ -276,7 +299,7 @@ def _resolve_player_positions(league_df, league, stat_data):
     """
     is_line = league_df["Market Level"] != "player"
     lines = league_df[is_line]
-    league_df = league_df[~is_line]
+    league_df = league_df[~is_line].copy()
     if league != "MLB":
         league_df["Player position"] = league_df["Player position"].apply(
             # A float code: a line record's NaN position turns the whole column float.
@@ -287,9 +310,8 @@ def _resolve_player_positions(league_df, league, stat_data):
             )
         )
         combo_df = league_df.loc[league_df.Player.str.contains(" + ", regex=False)]
-        league_df = league_df.loc[~league_df.index.isin(combo_df.index)]
-        player_df = league_df[["Player", "Team", "Player position"]]
-        player_df.drop_duplicates(inplace=True)
+        league_df = league_df.loc[~league_df.index.isin(combo_df.index)].copy()
+        player_df = league_df[["Player", "Team", "Player position"]].drop_duplicates()
         stat_data.profile_market(_LEAGUE_USAGE_STAT[league])
         usage = pd.DataFrame(
             stat_data.playerProfile[
@@ -366,13 +388,13 @@ def _assemble_game_frame(date_df, team):
     """
     team_df = date_df.loc[date_df["Team"] == team]
     opp = team_df.Opponent.mode().values[0]
-    opp_df = date_df.loc[date_df["Team"] == opp]
+    opp_df = date_df.loc[date_df["Team"] == opp].copy()
     if not opp_df.empty:
         opp_df["cMarket"] = opp_df.apply(lambda x: ["_OPP_" + c for c in x["cMarket"]], axis=1)
     split_df = date_df.loc[
         date_df["Team"].str.contains("/")
         & (date_df["Team"].str.contains(team) | date_df["Team"].str.contains(opp))
-    ]
+    ].copy()
     if not split_df.empty:
         split_df["cMarket"] = split_df.apply(
             lambda x: [
@@ -728,8 +750,6 @@ def find_correlation(
 
     logger.info("Finding Correlations")
 
-    warnings.simplefilter("ignore")
-
     df = pd.DataFrame(offers)
     combo_mask = df["Team"].apply(lambda x: len(set(x.split("/"))) == 1)
     df.loc[combo_mask, "Team"] = df.loc[combo_mask, "Team"].apply(lambda x: x.split("/")[0])
@@ -747,35 +767,14 @@ def find_correlation(
     ]
     # The board shows a ladder's main rung only; its alternates are still scored and kept.
     df["Main Line"] = team_legs.main_line(df, EVEN_PICK_PAYOUT[platform])
-    parlay_df = pd.DataFrame(
-        columns=[
-            "Game",
-            "Date",
-            "League",
-            "Platform",
-            "EV",
-            "Model EV",
-            "Market EV",
-            "Boost",
-            "Rec Bet",
-            "legs",
-            "Bet ID",
-            "P",
-            "PB",
-            "Bet Size",
-            "Corr Pairs",
-            "Boost Pairs",
-            "Fit Indep P",
-            "Indep PB",
-        ]
-    )
+    parlay_df = pd.DataFrame(columns=list(_ENTRY_DTYPES)).astype(_ENTRY_DTYPES)
     # ``search_payouts`` is the single-multiplier-per-size list the beam search prices each
     # size at (0.0 where the variant offers none); ``full_payouts`` is the per-(size,
     # miss-count) lookup driving push-aware EV and the display Boost column.
     search_payouts, full_payouts = payout_curve_for(platform, contest_variant)
 
     for league in ["NFL", "NBA", "WNBA", "MLB", "NHL"]:
-        league_df = df.loc[df["League"] == league]
+        league_df = df.loc[df["League"] == league].copy()
         if league_df.empty:
             continue
         stat_data = stats.get(league)

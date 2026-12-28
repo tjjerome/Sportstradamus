@@ -12,6 +12,7 @@ snapshot (platform- and line-independent) and the per-platform pair-modifier sna
 
 from __future__ import annotations
 
+import warnings
 from itertools import permutations
 
 import numpy as np
@@ -179,6 +180,29 @@ def test_find_correlation_builds_one_game_frame_per_game_date(monkeypatch) -> No
         partners = leg["Corr Same"] + leg["Corr Opp"]
         assert partners
         assert {(p["player"], p["line"]) for p in partners} <= lines_on[leg["Date"]]
+
+
+def test_find_correlation_warns_of_nothing_and_leaves_the_callers_warnings_on(
+    monkeypatch,
+) -> None:
+    """The search once switched every warning off for the rest of the process. One it hid:
+    a game's entries were appended to an empty frame of untyped columns, which pandas warns
+    a later version will answer by turning each number column into objects."""
+    _stub_corr_sources(monkeypatch, dict.fromkeys(permutations(_WNBA_TOKENS, 2), 0.2))
+    offers = _stamped(_wnba_offers())
+    stats = {
+        "WNBA": _stats_for("WNBA", [o["Player"] for o in offers], "MIN short", "USG_PCT short")
+    }
+
+    with warnings.catch_warnings(), pd.option_context("mode.chained_assignment", "warn"):
+        warnings.simplefilter("error")
+        filters = list(warnings.filters)
+        _, parlay_df = find_correlation(offers, stats, "Underdog", contest_variant="power")
+        assert warnings.filters == filters
+
+    assert not parlay_df.empty
+    assert pd.api.types.is_integer_dtype(parlay_df["Bet Size"])
+    assert pd.api.types.is_float_dtype(parlay_df["EV"])
 
 
 def test_a_name_holding_vs_is_a_player_and_only_a_plus_makes_a_combo() -> None:
