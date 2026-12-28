@@ -17,7 +17,6 @@ from sportstradamus.skew_normal_centered import (
     _GAMMA1_MAX,
     CenteredSkewNormal,
     CenteredSkewNormalTorch,
-    _gamma1_response,
     centered_to_direct,
 )
 
@@ -74,7 +73,7 @@ def test_numpy_and_torch_mappings_agree():
 
 def test_gamma1_response_bounded_inside_attainable_max():
     raw = torch.tensor([-50.0, -3.0, 0.0, 3.0, 50.0])
-    g1 = _gamma1_response(raw)
+    g1 = CenteredSkewNormal().param_dict["gamma1"](raw)
     assert torch.all(g1.abs() <= _GAMMA1_MAX)
     assert _GAMMA1_MAX < _SN_GAMMA1_ATTAINABLE_MAX
     assert g1[2].item() == 0.0

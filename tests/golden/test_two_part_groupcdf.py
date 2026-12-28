@@ -19,9 +19,6 @@ from sportstradamus.training.group_conditional_cdf._line_head import fit_tempera
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part_support import (
     _two_part_nested_support_audit,
 )
-from sportstradamus.training.group_conditional_cdf._pool import (
-    fixed_pool_blob,
-)
 from sportstradamus.training.group_conditional_cdf.pipeline_steps_two_part import (
     _skewnormal_cdf_endpoints,
     pin_two_part_grouping,
@@ -75,7 +72,16 @@ def _manual_blob():
             "rb_boundary_residual": 0.3,
             "boundary_residual_positions": [3],
         },
-        "probability_pool": fixed_pool_blob(),
+        # The fixed 80/20 policy pool, spelled out: a blob is valid only with exactly this one.
+        "probability_pool": {
+            "kind": "fixed_linear_probability_pool",
+            "model_weight": 0.2,
+            "book_weight": 0.8,
+            "source": "policy_prior",
+            "estimated": False,
+            "authenticity": "Archived==True and Odds_synthetic is explicitly False",
+            "missing_book": "unpooled_model_fallback",
+        },
     }
 
 

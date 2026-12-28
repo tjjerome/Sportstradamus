@@ -50,7 +50,8 @@ def test_prob_recal_reduces_brier(slug):
 def test_platt_on_a_binary_label_is_the_direct_logistic_fit():
     p, y, _ = _miscalibrated_probs()
     blob = posthoc.fit_posthoc("prob_recal_platt", p, y)
-    direct = LogisticRegression(C=posthoc._PLATT_C).fit(logit(p).reshape(-1, 1), y)
+    # C this large is an unregularized fit: the calibration MLE.
+    direct = LogisticRegression(C=1e6).fit(logit(p).reshape(-1, 1), y)
     assert (blob["a"], blob["b"]) == (direct.coef_[0, 0], direct.intercept_[0])
 
 
