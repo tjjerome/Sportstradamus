@@ -56,6 +56,7 @@ from sportstradamus.training.model_strategy import (
     strategy_controls,
     strategy_persistence_edits,
     sweep,
+    sweep_cells,
     tpe_search,
     validate_strategy_artifacts,
     validate_strategy_frame,
@@ -130,7 +131,7 @@ _SN_CORNER = {
 @pytest.fixture(autouse=True)
 def _fixed_matrix_contract(monkeypatch):
     monkeypatch.setattr(
-        sweep,
+        sweep_cells,
         "_training_matrix_contract",
         lambda league, market: (
             _STRUCTURAL_CELL_COLUMNS.get((league, market), frozenset()),
@@ -501,9 +502,11 @@ def test_every_count_spec_pins_the_only_loss_its_constructor_accepts():
 def test_a_count_corner_carries_nll_down_both_meditate_paths(monkeypatch):
     """The sweep passes the loss as a flag; confirm persists it. Neither may inherit the cell's."""
     monkeypatch.setattr(
-        sweep, "_training_matrix_contract", lambda lg, mkt: (frozenset(), _MATRIX_SHA, True, 4.0)
+        sweep_cells,
+        "_training_matrix_contract",
+        lambda lg, mkt: (frozenset(), _MATRIX_SHA, True, 4.0),
     )
-    context = sweep._cell_context("WNBA", "OREB")
+    context = sweep_cells._cell_context("WNBA", "OREB")
     spec = get_strategy("DPO")
     corner = strategy_controls(spec)[0]
 
@@ -764,24 +767,30 @@ def test_cell_families_admits_on_target_shape_not_the_stat_meta_class(monkeypatc
             41.2,
         ),
     }
-    monkeypatch.setattr(sweep, "load_stat_meta", lambda path: fake)
-    monkeypatch.setattr(sweep, "_training_matrix_contract", lambda lg, mkt: contracts[(lg, mkt)])
+    monkeypatch.setattr(sweep_cells, "load_stat_meta", lambda path: fake)
+    monkeypatch.setattr(
+        sweep_cells, "_training_matrix_contract", lambda lg, mkt: contracts[(lg, mkt)]
+    )
 
     every_base = ("SkewNormal", "ZINB", "NegBin", "DPO")
-    assert sweep._cell_families("MLB", "pitcher strikeouts") == every_base
+    assert sweep_cells._cell_families("MLB", "pitcher strikeouts") == every_base
     # A SkewNormal-configured cell with an integer low-mean target still gets the count families.
-    assert sweep._cell_families("WNBA", "AST") == every_base
+    assert sweep_cells._cell_families("WNBA", "AST") == every_base
     # This cell's fake contract carries no columns, so neither structural spec is applicable.
-    assert sweep._cell_families("NFL", "passing yards") == ("SkewNormal",)
+    assert sweep_cells._cell_families("NFL", "passing yards") == ("SkewNormal",)
     # A non-integer target keeps the count families out even at a mean well under the ceiling;
     # this cell does carry the structural columns, so both structural methods rank on it.
-    assert sweep._cell_families("NFL", "receiving yards") == ("SkewNormal", RECEIVING, RUSHING)
+    assert sweep_cells._cell_families("NFL", "receiving yards") == (
+        "SkewNormal",
+        RECEIVING,
+        RUSHING,
+    )
     with pytest.raises(click.UsageError):
-        sweep._cell_families("MLB", "hits allowed")
+        sweep_cells._cell_families("MLB", "hits allowed")
     # --dist-class filters families, not cells: every eligible cell keeps only that class's pool.
-    assert sweep._cell_families("WNBA", "AST", "count") == ("ZINB", "NegBin", "DPO")
-    assert sweep._cell_families("MLB", "pitcher strikeouts", "continuous") == ("SkewNormal",)
-    assert sweep._cell_families("NFL", "passing yards", "count") == ()
+    assert sweep_cells._cell_families("WNBA", "AST", "count") == ("ZINB", "NegBin", "DPO")
+    assert sweep_cells._cell_families("MLB", "pitcher strikeouts", "continuous") == ("SkewNormal",)
+    assert sweep_cells._cell_families("NFL", "passing yards", "count") == ()
 
 
 def test_cell_families_carries_every_enrolled_structural_spec(monkeypatch):
@@ -797,16 +806,16 @@ def test_cell_families_carries_every_enrolled_structural_spec(monkeypatch):
             "rushing yards": {"dist": "SkewNormal"},
         }
     }
-    monkeypatch.setattr(sweep, "load_stat_meta", lambda path: fake)
+    monkeypatch.setattr(sweep_cells, "load_stat_meta", lambda path: fake)
     for market in ("receiving yards", "rushing yards"):
         enrolled = {
             spec.slug
             for spec in strategies_for_cell(
-                sweep._cell_context("NFL", market), required_capabilities=SWEEP_CAPABILITIES
+                sweep_cells._cell_context("NFL", market), required_capabilities=SWEEP_CAPABILITIES
             )
         }
         assert {RECEIVING, RUSHING} <= enrolled
-        assert {RECEIVING, RUSHING} <= set(sweep._cell_families("NFL", market))
+        assert {RECEIVING, RUSHING} <= set(sweep_cells._cell_families("NFL", market))
 
 
 def test_structural_strategies_are_market_agnostic_sweep_candidates():
@@ -849,13 +858,13 @@ def test_cached_matrix_contract_reads_schema_target_moments_and_resha_when_parqu
     count-family admission — a fractional Result is not an integer lattice; whole floats are.
     """
     monkeypatch.undo()  # exercise the real helper, not this module's fixed-contract fixture
-    monkeypatch.setattr(sweep, "_TRAINING_DATA_ROOT", tmp_path)
-    sweep._read_training_matrix_contract.cache_clear()
-    path = sweep._training_matrix_path("NFL", "receiving yards")
+    monkeypatch.setattr(sweep_cells, "_TRAINING_DATA_ROOT", tmp_path)
+    sweep_cells._read_training_matrix_contract.cache_clear()
+    path = sweep_cells._training_matrix_path("NFL", "receiving yards")
     pd.DataFrame({"Player position": ["WR"], "Result": [10.5], "route_feature": [1.0]}).to_parquet(
         path
     )
-    columns_before, sha_before, integer_before, mean_before = sweep._training_matrix_contract(
+    columns_before, sha_before, integer_before, mean_before = sweep_cells._training_matrix_contract(
         "NFL", "receiving yards"
     )
 
@@ -866,7 +875,7 @@ def test_cached_matrix_contract_reads_schema_target_moments_and_resha_when_parqu
             "route_feature": [1.0, 2.0],
         }
     ).to_parquet(path)
-    columns_after, sha_after, integer_after, mean_after = sweep._training_matrix_contract(
+    columns_after, sha_after, integer_after, mean_after = sweep_cells._training_matrix_contract(
         "NFL", "receiving yards"
     )
 
@@ -880,14 +889,16 @@ def test_cached_matrix_contract_reads_schema_target_moments_and_resha_when_parqu
 def test_cell_trial_count_is_the_reachable_grid_capped_by_the_budget():
     """A cell contributes its reachable corners, or the per-cell budget when the grid is bigger."""
     assert (
-        tpe_search.reachable_corners(sweep._cell_context("MLB", "pitcher strikeouts"), ("NegBin",))
+        tpe_search.reachable_corners(
+            sweep_cells._cell_context("MLB", "pitcher strikeouts"), ("NegBin",)
+        )
         == 36
     )
-    assert sweep._cell_trial_count("MLB", "pitcher strikeouts", ("NegBin",), 48) == 36
+    assert sweep_cells._cell_trial_count("MLB", "pitcher strikeouts", ("NegBin",), 48) == 36
     # ZINB + NegBin + DPO = 144 reachable, so the 48-trial budget binds.
     families = ("ZINB", "NegBin", "DPO")
-    assert sweep._cell_trial_count("MLB", "pitcher strikeouts", families, 48) == 48
-    assert sweep._cell_trial_count("MLB", "pitcher strikeouts", families, 200) == 144
+    assert sweep_cells._cell_trial_count("MLB", "pitcher strikeouts", families, 48) == 48
+    assert sweep_cells._cell_trial_count("MLB", "pitcher strikeouts", families, 200) == 144
 
 
 @needs_matrices
@@ -900,8 +911,8 @@ def test_ratio_projvol_is_pruned_per_cell_by_its_denominator_mapping(monkeypatch
     """
     monkeypatch.undo()  # real matrices: the denominator resolves against the cached schema
     sn = get_strategy("SkewNormal")
-    pruned = tpe_search.cell_axis_choices(sweep._cell_context("NHL", "saves"), sn)
-    kept = tpe_search.cell_axis_choices(sweep._cell_context("NFL", "passing yards"), sn)
+    pruned = tpe_search.cell_axis_choices(sweep_cells._cell_context("NHL", "saves"), sn)
+    kept = tpe_search.cell_axis_choices(sweep_cells._cell_context("NFL", "passing yards"), sn)
     assert "ratio_projvol" not in pruned["normalization"]
     assert "ratio_projvol" in kept["normalization"]
 
@@ -912,12 +923,17 @@ def test_reachable_corners_on_the_live_nfl_matrices(monkeypatch):
     monkeypatch.undo()  # real matrices: target lattice + mean decide count-family admission
     # 336 SkewNormal + 72 ZINB + 36 NegBin + 36 DPO — a low-mean integer target. Mixture
     # declares more but has no serve path, so SWEEP_CAPABILITIES keeps it out of the pool.
-    tds = sweep._cell_context("NFL", "passing tds")
-    assert tpe_search.reachable_corners(tds, sweep._cell_families("NFL", "passing tds")) == 480
+    tds = sweep_cells._cell_context("NFL", "passing tds")
+    assert (
+        tpe_search.reachable_corners(tds, sweep_cells._cell_families("NFL", "passing tds")) == 480
+    )
     # 336 SkewNormal plus one fixed corner per enrolled structural spec: the mean-226.7 target is
     # over the count-admission ceiling, so no count family reaches this cell.
-    yards = sweep._cell_context("NFL", "passing yards")
-    assert tpe_search.reachable_corners(yards, sweep._cell_families("NFL", "passing yards")) == 338
+    yards = sweep_cells._cell_context("NFL", "passing yards")
+    assert (
+        tpe_search.reachable_corners(yards, sweep_cells._cell_families("NFL", "passing yards"))
+        == 338
+    )
 
 
 def test_decode_strategy_is_registered_norm_for_sn_and_none_for_count():
@@ -1162,7 +1178,7 @@ def test_search_cell_evaluates_the_seed_corner_first(monkeypatch):
         for league, market, _, controls in CONFIRM_EVIDENCE_CORNERS
         if (league, market) == ("NFL", "passing tds")
     )
-    context = sweep._cell_context("NFL", "passing tds")
+    context = sweep_cells._cell_context("NFL", "passing tds")
     enqueued = [(spec.slug, corner) for spec, corner in sweep._enqueued_corners(context)]
     assert enqueued.count(("DPO", seed)) == 1
 
@@ -1211,7 +1227,7 @@ def test_frontier_corners_cover_normalization_by_shaping_posthoc_grid():
 
 def test_enqueued_corners_include_the_frontier_deduplicated():
     """Frontier corners enqueue after the seeds and never duplicate a fingerprint."""
-    context = sweep._cell_context("WNBA", "MIN")
+    context = sweep_cells._cell_context("WNBA", "MIN")
     enqueued = sweep._enqueued_corners(context)
     prints = [corner_fingerprint(s, c, str(context.matrix_sha256)) for s, c in enqueued]
     assert len(prints) == len(set(prints))
@@ -1254,7 +1270,7 @@ def test_shaping_probes_cover_the_top_two_bases_with_the_cdf_corrector(monkeypat
     :data:`sweep._SHAPING_PROBE_ANCHORS` distinct base recipes each get their cdf twin scored —
     deterministic coverage of the one mechanism the board cannot rank, budget-exempt.
     """
-    context = sweep._cell_context("WNBA", "MIN")
+    context = sweep_cells._cell_context("WNBA", "MIN")
     scored = dict(
         [
             _probe_scored_row(
@@ -1305,7 +1321,7 @@ def test_shaping_probes_skip_covered_known_and_foreign_anchors(monkeypatch):
     """An anchor already carrying the corrector is covered; a probe fingerprint already evaluated
     is not re-bought; a family without the corrector in its posthoc axis is never probed.
     """
-    context = sweep._cell_context("WNBA", "MIN")
+    context = sweep_cells._cell_context("WNBA", "MIN")
     leader_fp, leader = _probe_scored_row(
         context, _probe_corner("ratio_meanyr", "nll", "crps_1se", "cdf_recal_isotonic"), 0.06
     )
@@ -1644,23 +1660,23 @@ def test_select_board_cells_withheld_default_shipped_flag_and_data_filter(monkey
     }
     fake_markets = {"WNBA": ["AST", "PTS", "STL"], "MLB": ["pitcher strikeouts", "hits allowed"]}
     has_data = {("WNBA", "AST"), ("WNBA", "PTS"), ("MLB", "pitcher strikeouts")}
-    monkeypatch.setattr(sweep, "load_stat_meta", lambda path: fake)
-    monkeypatch.setattr(sweep, "ALL_MARKETS", fake_markets)
-    monkeypatch.setattr(sweep, "_has_training_data", lambda lg, mkt: (lg, mkt) in has_data)
+    monkeypatch.setattr(sweep_cells, "load_stat_meta", lambda path: fake)
+    monkeypatch.setattr(sweep_cells, "ALL_MARKETS", fake_markets)
+    monkeypatch.setattr(sweep_cells, "_has_training_data", lambda lg, mkt: (lg, mkt) in has_data)
 
     with pytest.raises(click.UsageError, match="MLB hits allowed"):
-        sweep._select_board_cells()
+        sweep_cells._select_board_cells()
     del fake["MLB"]["hits allowed"]
 
-    sweepable, missing, no_families = sweep._select_board_cells()
+    sweepable, missing, no_families = sweep_cells._select_board_cells()
     assert set(sweepable) == {("WNBA", "AST"), ("MLB", "pitcher strikeouts")}
     assert missing == [("WNBA", "STL")]  # withheld + registry, but no cached matrix
     assert no_families == []
     # --include-shipped pulls in the devel cell (it has data); STL still missing.
-    incl, _, _ = sweep._select_board_cells(include_shipped=True)
+    incl, _, _ = sweep_cells._select_board_cells(include_shipped=True)
     assert ("WNBA", "PTS") in incl
     # League filter narrows to that league's sweepable cells.
-    sweepable_wnba, _, _ = sweep._select_board_cells("WNBA")
+    sweepable_wnba, _, _ = sweep_cells._select_board_cells("WNBA")
     assert list(sweepable_wnba) == [("WNBA", "AST")]
 
 
@@ -1690,24 +1706,26 @@ def test_select_board_cells_dist_class_filters_families_and_sets_aside_empty_cel
         ("NFL", "passing yards"): (frozenset(), _MATRIX_SHA, True, 230.0),
     }
     fake_markets = {"WNBA": ["AST"], "MLB": ["pitcher strikeouts"], "NFL": ["passing yards"]}
-    monkeypatch.setattr(sweep, "load_stat_meta", lambda path: fake)
-    monkeypatch.setattr(sweep, "_training_matrix_contract", lambda lg, mkt: contracts[(lg, mkt)])
-    monkeypatch.setattr(sweep, "ALL_MARKETS", fake_markets)
-    monkeypatch.setattr(sweep, "_has_training_data", lambda lg, mkt: True)
+    monkeypatch.setattr(sweep_cells, "load_stat_meta", lambda path: fake)
+    monkeypatch.setattr(
+        sweep_cells, "_training_matrix_contract", lambda lg, mkt: contracts[(lg, mkt)]
+    )
+    monkeypatch.setattr(sweep_cells, "ALL_MARKETS", fake_markets)
+    monkeypatch.setattr(sweep_cells, "_has_training_data", lambda lg, mkt: True)
 
-    count, _, no_families = sweep._select_board_cells(dist_class="count")
+    count, _, no_families = sweep_cells._select_board_cells(dist_class="count")
     assert count == {
         ("WNBA", "AST"): ("ZINB", "NegBin", "DPO"),
         ("MLB", "pitcher strikeouts"): ("ZINB", "NegBin", "DPO"),
     }
     assert no_families == [("NFL", "passing yards")]
 
-    continuous, _, none_left = sweep._select_board_cells(dist_class="continuous")
+    continuous, _, none_left = sweep_cells._select_board_cells(dist_class="continuous")
     assert set(continuous) == set(contracts)
     assert all(families == ("SkewNormal",) for families in continuous.values())
     assert none_left == []
 
-    every, _, _ = sweep._select_board_cells(dist_class="all")
+    every, _, _ = sweep_cells._select_board_cells(dist_class="all")
     assert every[("MLB", "pitcher strikeouts")] == ("SkewNormal", "ZINB", "NegBin", "DPO")
 
 
@@ -1843,7 +1861,7 @@ def test_row_matches_contract_admits_a_current_corner_and_rejects_drift():
     cell = ("MLB", "pitcher strikeouts")
     spec = get_strategy("NegBin")
     controls = strategy_controls(spec)[0]
-    context = sweep._cell_context(*cell)
+    context = sweep_cells._cell_context(*cell)
     row = _board_row(*cell, spec.slug, controls)
     assert sweep._row_matches_contract(pd.Series(row), context)
 
@@ -1869,7 +1887,7 @@ def test_legacy_holdout_scored_rows_never_enter_the_corner_cache(tmp_path):
     older CSV entirely — and reusing one would mix two different frames on one board.
     """
     cell = ("MLB", "pitcher strikeouts")
-    context = sweep._cell_context(*cell)
+    context = sweep_cells._cell_context(*cell)
     row = _board_row(*cell, "NegBin", strategy_controls(get_strategy("NegBin"))[0])
     out = tmp_path / "board.csv"
 
@@ -1901,7 +1919,7 @@ def test_search_cell_reuses_cached_corners_instead_of_retraining(monkeypatch, tm
 
     first = sweep.search_cell(*cell, families=("NegBin",), max_trials=8)
     sweep._upsert_cell(first, out)
-    cached = sweep._cached_corners(out, *cell, sweep._cell_context(*cell))
+    cached = sweep._cached_corners(out, *cell, sweep_cells._cell_context(*cell))
     assert set(cached) == set(first["corner_fingerprint"])
 
     trained.clear()
@@ -1974,7 +1992,7 @@ def test_a_cell_killed_mid_search_keeps_the_corners_it_already_trained(monkeypat
     assert len(banked) == 2
     assert set(banked["market"]) == {cell[1]}
     # ... and a resume treats them as already-scored rather than retraining them.
-    assert set(sweep._cached_corners(str(out), *cell, sweep._cell_context(*cell))) == set(
+    assert set(sweep._cached_corners(str(out), *cell, sweep_cells._cell_context(*cell))) == set(
         banked["corner_fingerprint"]
     )
 
@@ -1993,7 +2011,7 @@ def test_budget_counts_retrains_not_trials(monkeypatch, tmp_path):
 
     seeded = sweep.search_cell(*cell, families=("NegBin",), max_trials=4)
     sweep._upsert_cell(seeded, out)
-    cached = sweep._cached_corners(out, *cell, sweep._cell_context(*cell))
+    cached = sweep._cached_corners(out, *cell, sweep_cells._cell_context(*cell))
     assert cached
 
     trained.clear()
@@ -2153,7 +2171,9 @@ def test_stat_meta_edit_is_family_aware():
 def test_cli_runs_a_single_cell_under_the_max_trials_budget(monkeypatch, tmp_path):
     """``--league``/``--market`` sweeps one cell; ``--max-trials`` overrides the per-cell budget."""
     monkeypatch.setattr(
-        sweep, "_cell_families", lambda lg, mkt, dist_class=sweep._DIST_CLASS_ALL: ("SkewNormal",)
+        sweep,
+        "_cell_families",
+        lambda lg, mkt, dist_class=sweep_cells._DIST_CLASS_ALL: ("SkewNormal",),
     )
     monkeypatch.setattr(sweep, "_run_and_score", _fake_run_and_score)
     out = str(tmp_path / "board.csv")
@@ -2173,7 +2193,9 @@ def test_cli_runs_a_single_cell_under_the_max_trials_budget(monkeypatch, tmp_pat
 def test_cli_confirm_invokes_run_confirm(monkeypatch, tmp_path):
     """``--confirm`` hands the ranked board to the confirm loop (which is mocked here)."""
     monkeypatch.setattr(
-        sweep, "_cell_families", lambda lg, mkt, dist_class=sweep._DIST_CLASS_ALL: ("SkewNormal",)
+        sweep,
+        "_cell_families",
+        lambda lg, mkt, dist_class=sweep_cells._DIST_CLASS_ALL: ("SkewNormal",),
     )
     monkeypatch.setattr(sweep, "_run_and_score", _fake_run_and_score)
     seen = {}
@@ -2270,7 +2292,9 @@ def test_cli_single_cell_upserts_into_existing_board(monkeypatch, tmp_path):
     others — so it refreshes the living board instead of clobbering it.
     """
     monkeypatch.setattr(
-        sweep, "_cell_families", lambda lg, mkt, dist_class=sweep._DIST_CLASS_ALL: ("SkewNormal",)
+        sweep,
+        "_cell_families",
+        lambda lg, mkt, dist_class=sweep_cells._DIST_CLASS_ALL: ("SkewNormal",),
     )
     monkeypatch.setattr(sweep, "_run_and_score", _fake_run_and_score)
     out = str(tmp_path / "board.csv")
@@ -2551,7 +2575,9 @@ def test_rank_cell_board_discounted_slack_reranks_and_matches_slack_when_inert()
 
 
 def test_confirm_risk_flags_continuous_on_integer_target_and_g4_inside_inflation(monkeypatch):
-    context = sweep._cell_context("WNBA", "AST")  # integer target via the fixed matrix contract
+    context = sweep_cells._cell_context(
+        "WNBA", "AST"
+    )  # integer target via the fixed matrix contract
     sn = {"family": "SkewNormal", **_gate_scalars(0.01, 0.05)}
     assert sweep._confirm_risk(sn, context, {}) == "high"
 
@@ -2562,9 +2588,11 @@ def test_confirm_risk_flags_continuous_on_integer_target_and_g4_inside_inflation
 
     # On a non-integer target the continuous family alone is not a risk shape.
     monkeypatch.setattr(
-        sweep, "_training_matrix_contract", lambda lg, mkt: (frozenset(), _MATRIX_SHA, False, 41.2)
+        sweep_cells,
+        "_training_matrix_contract",
+        lambda lg, mkt: (frozenset(), _MATRIX_SHA, False, 41.2),
     )
-    assert sweep._confirm_risk(sn, sweep._cell_context("WNBA", "AST"), {}) == ""
+    assert sweep._confirm_risk(sn, sweep_cells._cell_context("WNBA", "AST"), {}) == ""
 
 
 def _priced_against(monkeypatch, incumbent_slack, *challenger_slacks):
@@ -2572,7 +2600,7 @@ def _priced_against(monkeypatch, incumbent_slack, *challenger_slacks):
     spec = get_strategy("SkewNormal")
     corners = strategy_controls(spec)[: 1 + len(challenger_slacks)]
     monkeypatch.setattr(sweep, "_incumbent_corner", lambda context: (spec, corners[0]))
-    context = sweep._cell_context("WNBA", "AST")
+    context = sweep_cells._cell_context("WNBA", "AST")
     return sweep._with_incumbent_margin(
         [
             {
@@ -3127,7 +3155,7 @@ def test_a_timed_out_corner_is_retried_on_resume_but_a_crash_is_not(tmp_path):
     """
     out = str(tmp_path / "board.csv")
     cell = ("MLB", "pitcher strikeouts")
-    context = sweep._cell_context(*cell)
+    context = sweep_cells._cell_context(*cell)
     controls = strategy_controls(get_strategy("NegBin"))
     rows = []
     for failure, corner in zip(["TimeoutExpired", "CalledProcessError"], controls, strict=False):
@@ -3199,7 +3227,7 @@ def test_enqueued_corners_do_not_consume_early_stop_patience():
 def test_abandonment_survives_a_resume(monkeypatch):
     """A resumed cell must not re-litigate families its reused rows already ruled out."""
     cell = ("MLB", "pitcher strikeouts")
-    context = sweep._cell_context(*cell)
+    context = sweep_cells._cell_context(*cell)
     cached = {}
     for spec_slug, slack in (("NegBin", 0.4), ("ZINB", -0.9)):
         spec = get_strategy(spec_slug)
@@ -3329,19 +3357,20 @@ def test_mandatory_corners_lead_the_enqueue_order_ahead_of_evidence_and_the_incu
     considered them. Assert each source's position, not the exact list — the incumbent is whatever
     the cell last shipped.
     """
-    monkeypatch.setattr(
-        sweep,
-        "load_stat_meta",
-        lambda path: {
-            "NFL": {
-                "receiving yards": {
-                    "dist": "DPO",
-                    "dist_training_loss": "nll",
-                    "posthoc": "roe_mean",
+    for sweep_module in (sweep_cells, sweep):
+        monkeypatch.setattr(
+            sweep_module,
+            "load_stat_meta",
+            lambda path: {
+                "NFL": {
+                    "receiving yards": {
+                        "dist": "DPO",
+                        "dist_training_loss": "nll",
+                        "posthoc": "roe_mean",
+                    }
                 }
-            }
-        },
-    )
+            },
+        )
     mandatory = next(
         (slug, controls)
         for league, market, slug, controls in MANDATORY_SWEEP_CORNERS
@@ -3355,7 +3384,9 @@ def test_mandatory_corners_lead_the_enqueue_order_ahead_of_evidence_and_the_incu
 
     enqueued = [
         (spec.slug, corner)
-        for spec, corner in sweep._enqueued_corners(sweep._cell_context("NFL", "receiving yards"))
+        for spec, corner in sweep._enqueued_corners(
+            sweep_cells._cell_context("NFL", "receiving yards")
+        )
     ]
 
     assert enqueued[0] == mandatory
@@ -3365,7 +3396,9 @@ def test_mandatory_corners_lead_the_enqueue_order_ahead_of_evidence_and_the_incu
     assert enqueued[2] == ("DPO", _dpo_controls("crps", "nll", "roe_mean"))
     frontier = {
         str((spec.slug, corner))
-        for spec, corner in sweep._frontier_corners(sweep._cell_context("NFL", "receiving yards"))
+        for spec, corner in sweep._frontier_corners(
+            sweep_cells._cell_context("NFL", "receiving yards")
+        )
     }
     assert {str(pair) for pair in enqueued[3:]} <= frontier
     assert len(enqueued) == len(set(map(str, enqueued)))
@@ -3373,7 +3406,7 @@ def test_mandatory_corners_lead_the_enqueue_order_ahead_of_evidence_and_the_incu
 
 def test_mandatory_corner_identity_is_matrix_bound_so_a_rebuild_forces_reevaluation(monkeypatch):
     """A seed declares a recipe, never an evaluation: the matrix hash is what a board row keys on."""
-    context = sweep._cell_context("NFL", "receiving yards")
+    context = sweep_cells._cell_context("NFL", "receiving yards")
     rebuilt = CellContext(
         context.league,
         context.market,
@@ -3442,9 +3475,10 @@ def test_mandatory_corner_identity_is_matrix_bound_so_a_rebuild_forces_reevaluat
 def test_incumbent_reconstruction_fills_unpersisted_controls_from_historical_defaults(
     monkeypatch, cell, expected
 ):
-    monkeypatch.setattr(sweep, "load_stat_meta", lambda path: {"WNBA": {"AST": cell}})
+    for sweep_module in (sweep_cells, sweep):
+        monkeypatch.setattr(sweep_module, "load_stat_meta", lambda path: {"WNBA": {"AST": cell}})
 
-    incumbent = sweep._incumbent_corner(sweep._cell_context("WNBA", "AST"))
+    incumbent = sweep._incumbent_corner(sweep_cells._cell_context("WNBA", "AST"))
 
     assert (None if incumbent is None else incumbent[1]) == expected
 

@@ -12,7 +12,7 @@ import pandas as pd
 
 # _cell_context and NOMINEE_LEDGER_PATH are read off sweep at call time, not imported: other
 # confirm modules read them too, and one binding means one monkeypatch covers every caller.
-from sportstradamus.training.model_strategy import priced_select, sweep
+from sportstradamus.training.model_strategy import priced_select, sweep, sweep_cells
 from sportstradamus.training.model_strategy.identity import (
     ArtifactIdentity,
     build_artifact_identity,
@@ -129,7 +129,7 @@ def _nominees(sub: pd.DataFrame, *, live: bool = False) -> list[dict]:
     ``board_rank`` so :func:`candidates` can walk the strongest cells first.
     """
     lg, mkt = sub["league"].iloc[0], sub["market"].iloc[0]
-    context = sweep._cell_context(lg, mkt)
+    context = sweep_cells._cell_context(lg, mkt)
     admissible = _with_priced_rank(sub[sub["eval_split"].astype("string").eq(EVAL_SPLIT_CROSSFIT)])
     rank_column = _rank_column(admissible, live=live)
     # A board read back off disk carries pd.NA in any column its sweep predates, and `pd.NA > 0` is

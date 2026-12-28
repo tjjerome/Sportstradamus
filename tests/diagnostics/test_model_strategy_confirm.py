@@ -29,6 +29,7 @@ from sportstradamus.training.model_strategy import (
     get_strategy,
     registered_strategies,
     sweep,
+    sweep_cells,
 )
 from sportstradamus.training.model_strategy import confirm as mc
 from sportstradamus.training.model_strategy import confirm_nominees as mcn
@@ -67,7 +68,7 @@ def _fixed_cell_context(monkeypatch):
             _MATRIX_SHA,
         )
 
-    monkeypatch.setattr(sweep, "_cell_context", context)
+    monkeypatch.setattr(sweep_cells, "_cell_context", context)
 
 
 @pytest.fixture(autouse=True)
@@ -495,7 +496,7 @@ def _integer_target_context(monkeypatch):
             target_is_integer=True,
         )
 
-    monkeypatch.setattr(sweep, "_cell_context", context)
+    monkeypatch.setattr(sweep_cells, "_cell_context", context)
 
 
 def _all_sn_top(*, count_slack=None):
@@ -2786,7 +2787,7 @@ def test_structural_corners_confirm_only_through_a_board_row_carrying_a_split_fi
     A structural artifact's fingerprint only exists after the retrain, so nominating the recipe
     straight from the seed register would sign a candidate whose identity check must fail.
     """
-    context = sweep._cell_context("NFL", "receiving yards")
+    context = sweep_cells._cell_context("NFL", "receiving yards")
     spec = get_strategy(TWO_PART_STRATEGY)
     controls = dict(spec.fixed_controls)
 

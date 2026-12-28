@@ -33,7 +33,7 @@ from sportstradamus.training.lineage import (
 
 # _cell_context and NOMINEE_LEDGER_PATH are read off sweep at call time, not imported: other
 # confirm modules read them too, and one binding means one monkeypatch covers every caller.
-from sportstradamus.training.model_strategy import sweep
+from sportstradamus.training.model_strategy import sweep, sweep_cells
 from sportstradamus.training.model_strategy.identity import (
     ArtifactIdentity,
     corner_fingerprint,
@@ -58,8 +58,8 @@ from sportstradamus.training.model_strategy.sweep import (
     _failure_reason,
     _run_meditate_with_lock_retry,
     _score_corner,
-    _training_matrix_path,
 )
+from sportstradamus.training.model_strategy.sweep_cells import _training_matrix_path
 from sportstradamus.training.report import _IDENTITY_COLUMNS
 from sportstradamus.training.ship_config import STAT_META_PATH
 
@@ -559,7 +559,7 @@ def _run_blind(candidate: dict, hpo_selection: str) -> BlindRun:
             "--dependency-namespace",
             DEPENDENCY_NAMESPACE,
             "--bypass-withholding",
-            *strategy_cli_args(sweep._cell_context(lg, mkt), spec, candidate["controls"]),
+            *strategy_cli_args(sweep_cells._cell_context(lg, mkt), spec, candidate["controls"]),
             *selection,
         ],
         log_path=sandbox / "meditate.log",
@@ -637,7 +637,7 @@ def run_canonical(league: str, market: str, candidate: dict) -> tuple[str, bool]
             "--params-from",
             str(candidate["params_from"]),
             *strategy_full_hpo_cli_args(
-                sweep._cell_context(league, market), spec, candidate["controls"]
+                sweep_cells._cell_context(league, market), spec, candidate["controls"]
             ),
         ],
         log_path=_CONFIRM_LOG_ROOT / f"{market_file_slug(league, market)}.log",

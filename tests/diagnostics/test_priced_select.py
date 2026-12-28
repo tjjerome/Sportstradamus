@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.helpers.training_quotes import AUTHENTIC, PRICED_AUTHENTICITY
-from sportstradamus.training.model_strategy import confirm, priced_select, sweep
+from sportstradamus.training.model_strategy import confirm, priced_select, sweep, sweep_cells
 from sportstradamus.training.model_strategy.confirm_runs import BlindRun
 
 
@@ -84,7 +84,7 @@ def test_a_tier_u_cell_keeps_the_slack_ranking(monkeypatch):
     assert sweep._objective_value(row, priced) == -1.0
     assert sweep._objective_value({**row, "priced_mean_ratio": 2.5}, priced) > 1e8
 
-    monkeypatch.setattr(sweep, "_cell_context", lambda league, market: None)
+    monkeypatch.setattr(sweep_cells, "_cell_context", lambda league, market: None)
     monkeypatch.setattr(sweep, "_priced_baseline", lambda context, dump: None)
     cand = {"league": "WNBA", "market": "AST"}
     measured = [

@@ -73,6 +73,7 @@ from sportstradamus.training.model_strategy import (
     confirm_runs,
     priced_select,
     sweep,
+    sweep_cells,
 )
 from sportstradamus.training.model_strategy.identity import corner_fingerprint
 from sportstradamus.training.model_strategy.progress import human_seconds, wrapped
@@ -374,7 +375,7 @@ def _undecided(nominated: list[dict]) -> list[tuple[str, dict]]:
 
 def _incumbent_fingerprint(league: str, market: str) -> str | None:
     """Corner fingerprint of the recipe a live cell serves, or ``None`` once it left the grid."""
-    context = sweep._cell_context(league, market)
+    context = sweep_cells._cell_context(league, market)
     incumbent = _incumbent_corner(context)
     if incumbent is None:
         return None
@@ -485,7 +486,7 @@ def _top_blind_passer(
     source = reference or next((run for _, run in contenders if run.row is not None), None)
     baseline = None
     if source is not None:
-        context = sweep._cell_context(source.candidate["league"], source.candidate["market"])
+        context = sweep_cells._cell_context(source.candidate["league"], source.candidate["market"])
         baseline = sweep._priced_baseline(context, source.dump)
     if baseline is None:
         return _slack_pick(contenders, reference)
