@@ -126,6 +126,13 @@ def test_reflect_runs_its_stages_in_order_then_its_upkeep_unless_it_skips_reques
             assert isinstance(stages, Stages) and today == date.today()
 
 
+def test_reflect_names_the_leagues_it_takes_when_given_another():
+    result = CliRunner().invoke(nightly.run, ["--league", "nba"])
+
+    assert result.exit_code == 2, result.output
+    assert "'nba' is not one of 'NBA'" in result.output
+
+
 def test_reflect_hands_each_stage_the_stats_history_and_clock_it_reads(reflect):
     result = CliRunner().invoke(nightly.run)
 

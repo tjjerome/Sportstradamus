@@ -14,7 +14,7 @@ shrinkage, so the caller decides how far its ``win_prob`` is trusted.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import ROUND_DOWN, Decimal
+from decimal import ROUND_DOWN, Decimal, InvalidOperation
 
 import click
 import cvxpy
@@ -199,8 +199,15 @@ def _size_candidates(
     return sized_p, sized_b, bet_ids
 
 
+def _dollars(_ctx: click.Context, _param: click.Parameter, value: str) -> Decimal:
+    try:
+        return Decimal(value)
+    except InvalidOperation:
+        raise click.BadParameter("pass a dollar amount, e.g. 1000 or 1000.50") from None
+
+
 @click.command()
-@click.option("--bankroll", type=str, required=True, help="Bankroll in dollars.")
+@click.option("--bankroll", type=str, required=True, callback=_dollars, help="Bankroll in dollars.")
 @click.option(
     "--from",
     "yaml_path",
@@ -215,17 +222,16 @@ def _size_candidates(
     show_default=True,
     help="Kelly fraction multiplier.",
 )
-def kelly(bankroll: str, yaml_path: str, fraction: float) -> None:
+def kelly(bankroll: Decimal, yaml_path: str, fraction: float) -> None:
     """Re-size stakes from a recommendations YAML and print a table."""
     with open(yaml_path) as fh:
         doc = yaml.safe_load(fh)
 
     entries = doc.get("entries", []) if isinstance(doc, dict) else []
-    bankroll_dec = Decimal(bankroll)
     rows = []
     for entry in entries:
         stake = fractional_kelly_stake(
-            bankroll=bankroll_dec,
+            bankroll=bankroll,
             win_prob=float(entry.get("joint_prob", 0.0)),
             payout_multiplier=Decimal(str(entry.get("payout_multiplier", 0))),
             fraction=fraction,

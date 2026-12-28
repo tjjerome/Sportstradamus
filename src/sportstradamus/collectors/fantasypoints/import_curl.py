@@ -79,16 +79,19 @@ def import_curl(
         raise click.ClickException(
             f"Endpoint named {name!r} already exists. Pass --replace to overwrite."
         )
-    if not replace and name not in existing_by_name and not output_subdir:
+    if name not in existing_by_name and not output_subdir:
         raise click.ClickException("--output-subdir is required when registering a new entry.")
     effective_subdir = output_subdir or existing[existing_by_name[name]].output_subdir
-    spec = parse_curl_to_spec(
-        curl_file.read_text(),
-        name=name,
-        output_subdir=effective_subdir,
-        response_format=response_format,
-        weekly=weekly,
-    )
+    try:
+        spec = parse_curl_to_spec(
+            curl_file.read_text(),
+            name=name,
+            output_subdir=effective_subdir,
+            response_format=response_format,
+            weekly=weekly,
+        )
+    except ValueError as exc:
+        raise click.ClickException(f"{curl_file}: {exc}") from exc
     if name in existing_by_name:
         existing[existing_by_name[name]] = spec
         verb = "Replaced"

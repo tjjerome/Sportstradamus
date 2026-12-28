@@ -44,8 +44,6 @@ from sportstradamus.training.ship_config import (
 
 
 def _load_meta(path: Path) -> dict[str, dict[str, dict]]:
-    if not path.exists():
-        return {}
     with open(path) as fh:
         return json.load(fh)
 
@@ -135,7 +133,7 @@ def promote_for_main(
 )
 @click.option(
     "--meta",
-    type=click.Path(path_type=Path),
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
     default=None,
     help="stat_meta.json path (defaults to data/config/stat_meta.json).",
 )

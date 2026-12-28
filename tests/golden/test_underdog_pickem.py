@@ -46,6 +46,7 @@ from sportstradamus.strategies.profit_sim import (
 from sportstradamus.strategies.underdog_pickem import (
     PickemConfig,
     construct_entries,
+    pickem_build,
 )
 from tests.golden.test_ledger import _pool_load
 
@@ -254,6 +255,20 @@ def test_bet_kelly_sizes_the_yaml_bet_pickem_emits_on_each_entrys_fitted_chance(
     rows = [line.split("|") for line in result.output.splitlines()[2:]]
     stake_by_ev = {float(cells[6]): float(cells[7]) for cells in rows}
     assert stake_by_ev == {0.2: 5.0, -0.1: 0.0}
+
+
+def test_bet_commands_say_what_to_pass_for_a_malformed_bankroll_or_date(tmp_path: Path):
+    rec = tmp_path / "rec.yaml"
+    rec.write_text("entries: []\n")
+    cases = [
+        (kelly, ["--bankroll", "1k", "--from", str(rec)], "pass a dollar amount"),
+        (pickem_build, ["--date", "tomorrow"], "pass YYYY-MM-DD or 'today'"),
+    ]
+    for command, args, hint in cases:
+        result = CliRunner().invoke(command, args)
+
+        assert result.exit_code == 2, result.output
+        assert hint in result.output
 
 
 def test_positive_ev_matches_closed_form():

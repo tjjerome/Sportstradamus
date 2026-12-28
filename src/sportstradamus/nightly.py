@@ -552,7 +552,12 @@ def _fold_overrides():
 
 
 @click.command()
-@click.option("--league", default=None, help="Resolve only this league (default: all).")
+@click.option(
+    "--league",
+    type=click.Choice(list(LEAGUE_CLASSES)),
+    default=None,
+    help="Resolve only this league (default: all).",
+)
 @click.option(
     "--skip-update",
     is_flag=True,

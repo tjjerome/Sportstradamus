@@ -1261,26 +1261,48 @@ def test_cli_import_curl_rejects_duplicate_name(tmp_path):
     assert "--replace" in result.output
 
 
-def test_cli_import_curl_replace_errors_on_missing_name(tmp_path):
-    """``--replace`` without an existing name and no --output-subdir is an error."""
+def test_cli_import_curl_asks_for_output_subdir_on_a_new_name_with_or_without_replace(tmp_path):
     catalog_path = tmp_path / "catalog.json"
     save_catalog([], catalog_path)
     curl_path = tmp_path / "snippet.curl"
     curl_path.write_text("curl 'https://x/' -X POST")
-    runner = CliRunner()
-    result = runner.invoke(
+    args = [
+        "import-curl",
+        str(curl_path),
+        "--name",
+        "never_existed",
+        "--catalog",
+        str(catalog_path),
+    ]
+    for flags in ([], ["--replace"]):
+        result = CliRunner().invoke(fp_fetch, [*args, *flags])
+
+        assert result.exit_code == 1, result.output
+        assert "--output-subdir is required" in result.output
+
+
+def test_cli_import_curl_names_a_file_that_holds_no_curl_command(tmp_path):
+    catalog_path = tmp_path / "catalog.json"
+    save_catalog([], catalog_path)
+    curl_path = tmp_path / "snippet.curl"
+    curl_path.write_text("wget https://x/")
+
+    result = CliRunner().invoke(
         fp_fetch,
         [
             "import-curl",
             str(curl_path),
             "--name",
-            "never_existed",
+            "x",
+            "--output-subdir",
+            "team/x",
             "--catalog",
             str(catalog_path),
         ],
     )
-    assert result.exit_code != 0
-    assert "--output-subdir" in result.output
+
+    assert result.exit_code == 1, result.output
+    assert f"{curl_path}: Input does not look like a curl command." in result.output
 
 
 def test_parse_table_response_extracts_rows_and_columns():

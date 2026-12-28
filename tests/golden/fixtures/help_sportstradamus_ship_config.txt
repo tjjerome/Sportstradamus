@@ -14,7 +14,7 @@ Options:
                          cell this is housekeeping: it already serves the book
                          consensus on its quoted offers and drops its unquoted
                          props.
-  --meta PATH            stat_meta.json path (defaults to
+  --meta FILE            stat_meta.json path (defaults to
                          data/config/stat_meta.json).
   --model-stats PATH     Gate 1 parquet path (defaults to
                          data/training/model_stats.parquet). Read for both

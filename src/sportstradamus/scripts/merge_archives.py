@@ -229,13 +229,13 @@ def merge_archives(
 @click.option(
     "--source",
     required=True,
-    type=click.Path(path_type=Path),
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
     help="Archive to merge FROM (opened read-only, never modified).",
 )
 @click.option(
     "--target",
     default=_DEFAULT_TARGET,
-    type=click.Path(path_type=Path),
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
     help="Archive to merge INTO, rebuilt in place as the union "
     "(default: $SPORTSTRADAMUS_ARCHIVE_DB or archive/archive.duckdb).",
 )

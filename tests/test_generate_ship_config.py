@@ -136,6 +136,14 @@ def test_load_ship_config_rejects_count_with_real_strategy(tmp_path):
         load_ship_config(branch="devel", path=meta_path)
 
 
+def test_cli_rejects_a_meta_path_that_names_no_file(tmp_path):
+    """Once reported as zero cells, 'stat_meta.json validated'."""
+    result = _invoke(["--branch", "devel", "--meta", str(tmp_path / "stat_meta.jsn")])
+
+    assert result.exit_code == 2, result.output
+    assert "does not exist" in result.output
+
+
 def test_cli_devel_validates_and_summarizes(tmp_path):
     meta_path = tmp_path / "stat_meta.json"
     _write(

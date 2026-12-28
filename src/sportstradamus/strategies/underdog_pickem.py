@@ -179,8 +179,23 @@ def pool_load(
     return boards, failed
 
 
+def _slate_date(_ctx: click.Context, _param: click.Parameter, value: str) -> datetime.date:
+    if value == "today":
+        return datetime.date.today()
+    try:
+        return datetime.date.fromisoformat(value)
+    except ValueError:
+        raise click.BadParameter("pass YYYY-MM-DD or 'today'") from None
+
+
 @click.command()
-@click.option("--date", default="today", help="Slate date (YYYY-MM-DD or 'today').")
+@click.option(
+    "--date",
+    "slate_date",
+    default="today",
+    callback=_slate_date,
+    help="Slate date (YYYY-MM-DD or 'today').",
+)
 @click.option(
     "--platform",
     type=click.Choice(["Underdog", "Sleeper"], case_sensitive=False),
@@ -195,9 +210,8 @@ def pool_load(
     default=None,
     help="Override output YAML path.",
 )
-def pickem_build(date: str, platform: str, out_path: str | None) -> None:
+def pickem_build(slate_date: datetime.date, platform: str, out_path: str | None) -> None:
     """Build the slate's Pick'em entries, ranked by fitted EV and unstaked, as a recommendations YAML."""
-    slate_date = datetime.date.today() if date == "today" else datetime.date.fromisoformat(date)
     config = PickemConfig()
     entries = construct_entries(config, platform=platform)
     target = (
