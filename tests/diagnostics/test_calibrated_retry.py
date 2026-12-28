@@ -53,6 +53,8 @@ def test_gate_passed_na_safe():
         (_row(), "loss", "joint", True),
         (_row(distribution="ZINB"), "loss", "joint", True),
         (_row(distribution="DPO"), "loss", "joint", True),
+        # A blank Gate 4 (a non-finite PIT-KS, the blind scorer's None) has no excess: blocks.
+        (_row(g4_pit_ks=None), "loss", "joint", False),
         # Far miss (excess 0.049, the structural band): margin decides, not gate identity.
         (_row(g4_pit_ks=0.099), "loss", "joint", False),
         # Double near miss (NHL goalsAgainst, brief R3): g4 excess 0.0059, g1 over its bar by 0.0009.

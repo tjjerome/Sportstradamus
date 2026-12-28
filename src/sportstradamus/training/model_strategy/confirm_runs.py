@@ -473,7 +473,10 @@ def _g4_only_retry_wanted(row: pd.Series, cell_hpo_selection: str, cell_zinb_mod
         return False
     if _gate_passed(row["ship"]) or _gate_passed(row["g4_pass"]):
         return False
-    if not row["g4_pit_ks"] - row["g4_pit_ks_max"] <= _G4_RETRY_MAX_EXCESS:
+    pit_ks = row["g4_pit_ks"]
+    # A non-finite PIT-KS fails Gate 4 with a blank value (the blind scorer's None), so it has
+    # no excess to be near.
+    if pit_ks is None or not pit_ks - row["g4_pit_ks_max"] <= _G4_RETRY_MAX_EXCESS:
         return False
     return _cofailures_within_band(row)
 
