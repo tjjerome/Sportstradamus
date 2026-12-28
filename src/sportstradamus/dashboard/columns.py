@@ -36,7 +36,8 @@ MOVE_SPARK = "Move Spark"
 MOVE_SUMMARY = "Move Summary"
 MOVE_TEXT = "Move Text"
 STARTS = "Starts"
-_EV_BREAK_EVEN = 1.0
+# EV is the expected return of one unit staked, so an offer breaks even at 1.
+EV_BREAK_EVEN = 1.0
 
 LABELS = {
     "Fit Prob": "Win %",
@@ -116,7 +117,7 @@ def add_consensus_edge(df: pd.DataFrame) -> pd.DataFrame:
     """Append the derived ``Consensus Edge`` (``Market EV − 1``) when ``Market EV`` is present."""
     df = df.copy()
     if "Market EV" in df.columns:
-        df[CONSENSUS_EDGE] = pd.to_numeric(df["Market EV"], errors="coerce") - _EV_BREAK_EVEN
+        df[CONSENSUS_EDGE] = pd.to_numeric(df["Market EV"], errors="coerce") - EV_BREAK_EVEN
     return df
 
 

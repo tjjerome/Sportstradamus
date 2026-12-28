@@ -7,6 +7,9 @@ import pandas as pd
 from sportstradamus.dashboard.data import load_gamelog
 from sportstradamus.dashboard.theme import GRAY, GREEN, RED
 
+# Most recent games the History tab draws, overall and against one opponent.
+_HISTORY_GAMES = 10
+
 # A value on the line is a push: the stake comes back, so it is neither an Over nor an Under and
 # the History and Model charts draw it in the neutral gray, not a settled side's green or red. The
 # split keys off position against the line, so a color legend would be chart junk (mockup rev 3).
@@ -93,7 +96,7 @@ def build_recent_history(
     pg = gl[gl[pcol] == row["Player"]].copy()
     if _has_cols(pg, dcol):
         pg = pg.sort_values(dcol)
-    pg = pg.tail(10)
+    pg = pg.tail(_HISTORY_GAMES)
 
     if _has_cols(pg, ocol, hcol):
         labels = np.where(pg[hcol].astype(bool), "", "@") + pg[ocol].astype(str)
@@ -121,7 +124,7 @@ def build_h2h_history(
     games = gl[(gl[pcol] == row["Player"]) & (gl[ocol] == opponent)].copy()
     if _has_cols(games, dcol):
         games = games.sort_values(dcol)
-    games = games.tail(10)
+    games = games.tail(_HISTORY_GAMES)
     if games.empty:
         return pd.DataFrame()
 

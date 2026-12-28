@@ -245,7 +245,9 @@ for col in ("Fit Prob", "Kelly", columns.CONSENSUS_EDGE, "App gap"):
 for col in ("Fit Median", "Boost"):
     if col in grid_df.columns:
         grid_df[col] = pd.to_numeric(grid_df[col], errors="coerce").round(2)
-grid_df["Above break-even"] = grid_df["EV"].gt(1.0).map({True: "yes", False: "no"})
+grid_df["Above break-even"] = (
+    grid_df["EV"].gt(columns.EV_BREAK_EVEN).map({True: "yes", False: "no"})
+)
 grid_df = grid_df.rename(columns=columns.LABELS)
 
 # columns.LABELS renames the columns before the grid ever sees the frame, so every lookup

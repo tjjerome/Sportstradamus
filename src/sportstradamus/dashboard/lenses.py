@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import pandas as pd
 
+from sportstradamus.dashboard.columns import EV_BREAK_EVEN
 from sportstradamus.helpers import archive_market
 from sportstradamus.leg_schema import leg_level
 from sportstradamus.prediction.entry_pricing import contextual_ev
 
-_EV_BREAK_EVEN = 1.0
 # Every page prices a player leg as one pick of a 3-pick Power entry (owner, 12-24); only the
 # astrolabe reads the slip's own size.
 BOARD_ENTRY_SIZE = 3
@@ -35,7 +35,7 @@ def price_board(offers: pd.DataFrame) -> pd.DataFrame:
             contextual_ev(rows, BOARD_ENTRY_SIZE, source) if source in rows else float("nan")
         )
     payout = board["EV"] / board["Fit Prob"]
-    kelly = (board["EV"] - _EV_BREAK_EVEN) / (payout - 1)
+    kelly = (board["EV"] - EV_BREAK_EVEN) / (payout - 1)
     board["Kelly"] = kelly.where(payout > 1).clip(lower=0).fillna(0.0)
     return board
 

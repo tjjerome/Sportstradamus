@@ -58,6 +58,16 @@ from sportstradamus.helpers import archive_market
 # to discriminate, flagged as likely under-dispersed.
 _LOW_SHARPNESS_STD = 0.04
 
+# Fewest posted offers a league-market needs for a row of the accuracy table, and for a
+# Murphy decomposition.
+_MIN_ACCURACY_OFFERS = 5
+_MIN_DECOMPOSITION_OFFERS = 20
+# Fewest predictions that make an interval's coverage worth reading: in all, and in one league.
+_MIN_COVERAGE_PREDICTIONS = 20
+_MIN_LEAGUE_COVERAGE_PREDICTIONS = 10
+# An interval whose coverage lands within this of its nominal level reads "Good".
+_COVERAGE_TOLERANCE = 0.05
+
 # "Start here" strip width: the worst-BSS cells surfaced as metric tiles above the
 # market table (spec: find-the-weak-spots framing, the opposite intent from Receipts).
 _START_HERE_COUNT = 3
@@ -131,7 +141,7 @@ section(
 )
 market_rows = []
 for (league, market), grp in df.groupby(["League", "Market"]):
-    if len(grp) < 5:
+    if len(grp) < _MIN_ACCURACY_OFFERS:
         continue
     hits = grp["Hit"]
     pred_over_pct = (grp["Bet"] == "Over").mean()
@@ -282,7 +292,7 @@ section(
 )
 decomp_rows = []
 for (league, market), grp in df.groupby(["League", "Market"]):
-    if len(grp) < 20:
+    if len(grp) < _MIN_DECOMPOSITION_OFFERS:
         continue
     d = murphy_decomposition(grp)
     d["League"] = league
@@ -297,7 +307,7 @@ if decomp_rows:
 
 if "Dist" in pred_df.columns and "Actual" in pred_df.columns:
     cov_df = pred_df.dropna(subset=["Dist", "Actual"])
-    if len(cov_df) >= 20:
+    if len(cov_df) >= _MIN_COVERAGE_PREDICTIONS:
         section(
             "Interval coverage",
             hint="Prediction interval coverage: share of actuals inside each nominal interval.",
@@ -309,7 +319,7 @@ if "Dist" in pred_df.columns and "Actual" in pred_df.columns:
                     "Nominal Level": f"{int(level * 100)}%",
                     "Actual Coverage": f"{cov:.1%}",
                     "Status": "Good"
-                    if abs(cov - level) < 0.05
+                    if abs(cov - level) < _COVERAGE_TOLERANCE
                     else ("Overconfident" if cov < level else "Underconfident"),
                 }
                 for level, cov in hits.mean().items()
@@ -318,7 +328,7 @@ if "Dist" in pred_df.columns and "Actual" in pred_df.columns:
         st.dataframe(cov_display, width="stretch", hide_index=True)
 
         by_league = hits.groupby(cov_df["League"])
-        league_cov = by_league.mean().loc[by_league.size() >= 10]
+        league_cov = by_league.mean().loc[by_league.size() >= _MIN_LEAGUE_COVERAGE_PREDICTIONS]
         if not league_cov.empty:
             cov_rows = league_cov.melt(
                 var_name="Nominal", value_name="Actual", ignore_index=False
