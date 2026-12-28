@@ -513,8 +513,8 @@ _PARLAY_ROWS = [
 ]
 
 
-def test_lab_correlations_renders_heatmap_and_panels(monkeypatch, tmp_path):
-    """P8 Task B3 smoke: Lab Correlations navigates clean with the new heatmap section.
+def _correlations_lab(monkeypatch, tmp_path, rows: list[dict]) -> AppTest:
+    """Lab Correlations over a parlay history of ``rows``.
 
     ``load_parlays`` reads through ``helpers.io.read_parlay_hist``, which reads
     ``io``'s own ``PARLAY_HIST_PATH`` binding directly rather than the name
@@ -522,7 +522,7 @@ def test_lab_correlations_renders_heatmap_and_panels(monkeypatch, tmp_path):
     ~1.7M-row production ``parlay_hist.parquet`` loads instead of the fixture.
     """
     fixture = tmp_path / "parlay_hist.parquet"
-    pd.DataFrame(_PARLAY_ROWS).to_parquet(fixture)
+    pd.DataFrame(rows).to_parquet(fixture)
     monkeypatch.setattr("sportstradamus.helpers.io.PARLAY_HIST_PATH", fixture)
     monkeypatch.setattr("sportstradamus.helpers.io.PARLAY_HIST_DIR", tmp_path / "parlay_hist")
     monkeypatch.setattr("sportstradamus.dashboard.data.PARLAY_HIST_PATH", fixture)
@@ -533,7 +533,22 @@ def test_lab_correlations_renders_heatmap_and_panels(monkeypatch, tmp_path):
     at._page_hash = calc_hash("lab-correlations")  # see module docstring
     at.run()
     assert not at.exception
+    return at
+
+
+def test_lab_correlations_renders_heatmap_and_panels(monkeypatch, tmp_path):
+    """P8 Task B3 smoke: Lab Correlations navigates clean with the new heatmap section."""
+    at = _correlations_lab(monkeypatch, tmp_path, _PARLAY_ROWS)
     assert _hero_kicker(at) == "CORRELATIONS"
+
+
+def test_lab_correlations_tells_a_hit_from_a_miss_by_shape(monkeypatch, tmp_path):
+    """The value-add scatter marked a hit green and a miss red on one shape: colour alone."""
+    at = _correlations_lab(monkeypatch, tmp_path, _PARLAY_ROWS)
+    scatter = json.loads(at.get("plotly_chart")[0].proto.spec)
+    shapes = {trace["name"]: trace["marker"]["symbol"] for trace in scatter["data"][:2]}
+    assert set(shapes) == {"Hit", "Miss"}
+    assert shapes["Hit"] != shapes["Miss"]
 
 
 def _diag_row(league: str, market: str, i: int) -> dict:

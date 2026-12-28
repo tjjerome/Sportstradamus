@@ -199,6 +199,9 @@ if has_indep and has_corr:
         y="p_corr",
         color="Outcome",
         color_discrete_map={"Hit": theme.GREEN, "Miss": theme.RED},
+        # A shape beside the colour: green against red alone is lost to a colour-blind reader.
+        symbol="Outcome",
+        symbol_map={"Hit": "circle", "Miss": "x"},
         opacity=0.5,
         labels={
             "p_indep": "Independent joint probability",
