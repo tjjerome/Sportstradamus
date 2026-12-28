@@ -182,20 +182,20 @@ for i, leg in enumerate(raw_legs):
     label = leg_label(leg)
     c_label.markdown(label)
     key_val = c_key.text_input(
-        "pair key",
+        f"pair key, {label}",
         value=_default_key(leg, offers, platform),
         key=f"mod_key_{slip_key}_{i}",
         label_visibility="collapsed",
     )
     bet_val = c_bet.selectbox(
-        "bet",
+        f"bet, {label}",
         ["Over", "Under"],
         index=0 if str(leg["bet"]) in {"Over", "Higher"} else 1,
         key=f"mod_bet_{slip_key}_{i}",
         label_visibility="collapsed",
     )
     mult_val = c_mult.number_input(
-        "multiplier",
+        f"multiplier, {label}",
         min_value=_MIN_LEG_MULTIPLIER,
         value=float(leg.get("boost") or 1.0),
         step=0.01,

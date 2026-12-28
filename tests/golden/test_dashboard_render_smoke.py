@@ -1089,6 +1089,15 @@ def test_lab_modifiers_offers_every_locked_slip(monkeypatch, tmp_path):
     assert len(at.text_input) == 3
 
 
+def test_lab_modifiers_names_the_leg_each_input_belongs_to(monkeypatch, tmp_path):
+    at, _ = _modifiers_lab(monkeypatch, tmp_path, _OFFER_ROWS[:2], "G")
+    at.run()
+    labels = [box.label for box in (*at.text_input, *at.number_input)]
+    for player in ("J. Brunson", "A. Wilson"):
+        assert len([label for label in labels if player in label]) == 2
+        assert [box for box in at.selectbox if player in box.label]
+
+
 def test_games_loads_a_game_scripts_preset_into_the_slip(monkeypatch, tmp_path):
     """Choosing a game script leaves the slip alone; its load button seeds the constellation,
     a game line on the preset's own rung and side."""
