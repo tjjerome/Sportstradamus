@@ -502,6 +502,13 @@ def test_refused_pair_blocks_the_lock(monkeypatch, tmp_path):
     assert at.button(key="slip_dock_lock").disabled
 
 
+def test_the_dock_toggle_says_what_its_press_does():
+    at = _dock_test([_dk_leg("Jalen Brunson", "PTS", "NYK")])
+    for says in ("Open the slip", "Close the slip"):
+        assert at.button(key="slip_dock_toggle").help == says
+        at.button(key="slip_dock_toggle").click().run()
+
+
 def test_lock_stores_the_fitted_ev_beside_the_model_ev(monkeypatch, tmp_path):
     """A priced slip locks with its ev and its model_ev; an unpriced one with no ev."""
     path = tmp_path / "user_slips.parquet"

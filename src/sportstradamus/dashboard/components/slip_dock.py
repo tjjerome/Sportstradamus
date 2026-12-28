@@ -81,7 +81,7 @@ def render_slip_dock() -> None:
         if toggle_col.button(
             ":material/expand_less:" if not opened else ":material/expand_more:",
             key="slip_dock_toggle",
-            help="Open the slip",
+            help="Close the slip" if opened else "Open the slip",
         ):
             st.session_state[_OPEN] = not opened
             st.rerun()
