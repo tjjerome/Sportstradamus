@@ -87,8 +87,6 @@ AFFINE_CONFIG = StrategyConfig(
     map_impl="group_empirical_cdf",
 )
 
-TWO_PART_ROLES = ROLE_VALUES
-
 
 def discover_codes(position: np.ndarray) -> tuple[int, ...]:
     """Recover the sorted integer group codes present in the training column."""

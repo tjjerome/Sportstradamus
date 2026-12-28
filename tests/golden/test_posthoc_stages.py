@@ -261,7 +261,7 @@ def test_calibrate_dispersion_rung_c_hands_served_val_params_downstream():
     }
     splits = {"y_validation": pd.DataFrame({"Result": rng.gamma(2.0, 3.0, n)})}
     out = _step_calibrate_dispersion(
-        {}, fused, splits, "SkewNormal", 1.0, 0.0, 100.0, 0.5, posthoc_slug="cdf_recal_isotonic"
+        fused, splits, "SkewNormal", 100.0, posthoc_slug="cdf_recal_isotonic"
     )
     for key in (
         "val_weighted_mean_val",

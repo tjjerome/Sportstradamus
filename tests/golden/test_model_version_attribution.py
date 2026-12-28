@@ -339,7 +339,6 @@ def _save_model(model_version: str, *, deterministic=False, artifact_output=None
         y_proba_filt=np.full((2, 2), 0.5),
         y_proba_raw=np.full((2, 2), 0.5),
         dist="Gamma",
-        hist_gate=0.0,
         filename="NBA_PTS",
         deterministic=deterministic,
         target_normalization="none",

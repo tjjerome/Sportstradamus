@@ -153,12 +153,6 @@ def _step_fit_affine_experts(
             deterministic=deterministic,
             sn_param=sn_param,
         )
-        if expert_models[code] is None:
-            return {}, _kill_experiment_context(
-                context,
-                splits,
-                f"missing fitted expert for position code {code}",
-            )
     return expert_models, context
 
 

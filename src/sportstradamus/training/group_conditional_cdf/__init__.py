@@ -61,10 +61,6 @@ from sportstradamus.training.group_conditional_cdf._contracts import (
 from sportstradamus.training.group_conditional_cdf._fit import fit_group_conditional_cdf
 from sportstradamus.training.group_conditional_cdf._maps import ks_supremum
 
-CANDIDATE_NAME = TWO_PART_STRATEGY_NAME
-SCHEMA_VERSION = TWO_PART_SCHEMA_VERSION
-POSITION_CODES = TWO_PART_POSITION_CODES
-
 
 def fit_two_part_groupcdf(
     result_cdf_upper: np.ndarray,
@@ -149,13 +145,10 @@ __all__ = (
     "AFFINE_POSITION_CODES",
     "AFFINE_SCHEMA_VERSION",
     "AFFINE_STRATEGY_NAME",
-    "CANDIDATE_NAME",
     "LEGACY_AFFINE_SCHEMA_VERSION",
     "MARGINAL_MEAN_FLOOR",
     "PLAYER_CV_FOLDS",
-    "POSITION_CODES",
     "ROLE_VALUES",
-    "SCHEMA_VERSION",
     "TWO_PART_CONFIG",
     "TWO_PART_POSITION_CODES",
     "TWO_PART_SCHEMA_VERSION",

@@ -273,14 +273,10 @@ def _step_calibrate_and_serve(
     fused = _step_fuse_predictions(decoded, splits, dist, cv, hist_gate, blending=blending)
     mean_posthoc_blob = _step_correct_fused_mean(fused, splits, dist, posthoc_slug)
     calibrated = _step_calibrate_dispersion(
-        decoded,
         fused,
         splits,
         dist,
-        cv,
-        hist_gate,
         shape_ceiling,
-        fused["model_weight"],
         count_dispersion_objective=count_dispersion_objective,
         posthoc_slug=posthoc_slug,
     )

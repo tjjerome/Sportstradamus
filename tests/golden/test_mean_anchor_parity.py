@@ -356,7 +356,6 @@ def test_scorecard_decode_of_the_dump_recovers_the_anchored_mean(anchor, monkeyp
                 target_normalization=case["slug"],
                 global_mean=SN_GLOBAL_MEAN,
                 denom_col=case["denom_col"],
-                hist_gate=case["hist_gate"],
             )
 
             if dist == "SkewNormal":

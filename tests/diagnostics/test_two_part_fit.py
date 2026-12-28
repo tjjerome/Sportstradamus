@@ -101,7 +101,7 @@ def test_nested_player_cv_fit_returns_finite_reusable_outputs():
     assert set(fit.blob["cdf"]["positive"]) == {
         f"{role}_pos{position}"
         for role in receiving.ROLE_VALUES
-        for position in receiving.POSITION_CODES
+        for position in receiving.TWO_PART_POSITION_CODES
     }
 
 
@@ -131,7 +131,7 @@ def test_default_fit_stays_position_grouped_without_grouping_tag():
     assert set(fit.blob["cdf"]["positive"]) == {
         f"{role}_pos{position}"
         for role in receiving.ROLE_VALUES
-        for position in receiving.POSITION_CODES
+        for position in receiving.TWO_PART_POSITION_CODES
     }
 
 

@@ -49,11 +49,11 @@ def _manual_blob():
     positive = {
         f"{role}_pos{position}": (curved if role == "low" and position == 2 else _identity_map(1.0))
         for role in receiving.ROLE_VALUES
-        for position in receiving.POSITION_CODES
+        for position in receiving.TWO_PART_POSITION_CODES
     }
     return {
-        "kind": receiving.CANDIDATE_NAME,
-        "schema_version": receiving.SCHEMA_VERSION,
+        "kind": receiving.TWO_PART_STRATEGY_NAME,
+        "schema_version": receiving.TWO_PART_SCHEMA_VERSION,
         "line_probability_only": True,
         "temperature_fit_scope": "pre_map_raw_endpoint_settlement",
         "temperature": 2.0,
@@ -148,7 +148,7 @@ def test_portable_blob_round_trip_reproduces_cdf_and_line_application():
     )
     for field in original.__dataclass_fields__:
         np.testing.assert_array_equal(getattr(original, field), getattr(reloaded, field))
-    assert json.loads(payload)["kind"] == receiving.CANDIDATE_NAME
+    assert json.loads(payload)["kind"] == receiving.TWO_PART_STRATEGY_NAME
 
 
 def test_temperature_counts_a_tie_as_half_of_each_side():

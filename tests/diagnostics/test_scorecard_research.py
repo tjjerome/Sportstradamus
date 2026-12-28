@@ -1251,9 +1251,9 @@ _SPLIT_FINGERPRINT = "b" * 64
 
 
 def _strategy_identity_columns() -> dict[str, object]:
-    spec = get_strategy(receiving.CANDIDATE_NAME)
+    spec = get_strategy(receiving.TWO_PART_STRATEGY_NAME)
     legacy_payload = {
-        "schema_version": receiving.SCHEMA_VERSION,
+        "schema_version": receiving.TWO_PART_SCHEMA_VERSION,
         "status": "active",
         "validation_audit": {"split_fingerprint_sha256": _SPLIT_FINGERPRINT},
     }
@@ -1285,8 +1285,8 @@ def _calibration_blob() -> dict[str, object]:
         "y": [0.0, 0.2, 1.0],
     }
     return {
-        "kind": receiving.CANDIDATE_NAME,
-        "schema_version": receiving.SCHEMA_VERSION,
+        "kind": receiving.TWO_PART_STRATEGY_NAME,
+        "schema_version": receiving.TWO_PART_SCHEMA_VERSION,
         "line_probability_only": True,
         "temperature_fit_scope": "pre_map_raw_endpoint_settlement",
         "temperature": 1.4,
@@ -1303,7 +1303,7 @@ def _calibration_blob() -> dict[str, object]:
             "positive": {
                 f"{role}_pos{position}": curved.copy()
                 for role in receiving.ROLE_VALUES
-                for position in receiving.POSITION_CODES
+                for position in receiving.TWO_PART_POSITION_CODES
             },
             "rb_boundary_residual": 0.25,
             "boundary_residual_positions": [3],
@@ -1334,7 +1334,7 @@ def _candidate_frame() -> pd.DataFrame:
             "SN_Scale": scale,
             "SN_Alpha": alpha,
             "Gate": gate,
-            "StructuralAdapterStrategy": receiving.CANDIDATE_NAME,
+            "StructuralAdapterStrategy": receiving.TWO_PART_STRATEGY_NAME,
             "StructuralRoute": np.array(["low", "low", "high", "high", "low", "high"]),
             "StructuralFallback": False,
             "StructuralCalibration": receiving.serialize_two_part_calibration(_calibration_blob()),

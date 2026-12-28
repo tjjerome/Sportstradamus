@@ -292,14 +292,10 @@ def _calibrate_count_dispersion(
 
 
 def _step_calibrate_dispersion(
-    decoded: dict,
     fused: dict,
     splits: dict,
     dist: str,
-    cv: float,
-    hist_gate: float,
     shape_ceiling,
-    model_weight,
     *,
     count_dispersion_objective: str = "crps",
     posthoc_slug: str = "none",

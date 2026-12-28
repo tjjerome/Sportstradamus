@@ -82,7 +82,6 @@ def test_staged_skewnormal_gate_is_fused_served_gate():
         target_normalization="ratio_meanyr",
         global_mean=5.0,
         denom_col="MeanYr",
-        hist_gate=0.91,
     )
     np.testing.assert_array_equal(frame["Gate"], SERVED_GATE)
 
@@ -111,7 +110,6 @@ def _stage_count_shape(
         target_normalization=target_normalization,
         global_mean=5.0,
         denom_col="MeanYr",
-        hist_gate=0.0,
     )
     return frame
 
@@ -180,7 +178,6 @@ def test_persist_converts_internal_book_over_to_scorecard_under(anchored, monkey
         y_proba_filt=np.column_stack([1.0 - model_over, model_over]),
         y_proba_raw=np.column_stack([1.0 - model_over, model_over]),
         dist="NegBin",
-        hist_gate=0.0,
         filename="NFL_artifact_parity",
         deterministic=False,
         target_normalization="ratio_meanyr",

@@ -241,7 +241,6 @@ def _step_apply_affine_groupcdf_candidate(
             "rushing_candidate_fit": fit,
             "rushing_candidate_test": test_output,
             "rushing_candidate_test_base": predictive_test,
-            "rushing_candidate_validation": validation_output,
             "structural_routes": context["routes"],
             "structural_pit_maps": pd.Series(positions_test.astype(int), index=index_test).map(
                 {

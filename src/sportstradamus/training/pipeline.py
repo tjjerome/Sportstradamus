@@ -132,27 +132,23 @@ def _step_init_market(
     if full_rebuild or isolated:
         filedict = {}
         dist = stat_dist[league].get(market)
-        cv = stat_cv[league].get(market, 1)
         step = None
     elif os.path.isfile(filepath):
         with open(filepath, "rb") as infile:
             filedict = pickle.load(infile)
             dist = filedict["distribution"]
-            cv = filedict["cv"]
             step = filedict["step"]
         need_model = False
     else:
         filedict = {}
         dist = None
-        cv = stat_cv[league].get(market, 1)
         step = None
 
     logger.info("Training %s - %s", league, market)
-    cv = stat_cv[league].get(market, 1)
     return {
         "filedict": filedict,
         "dist": dist,
-        "cv": cv,
+        "cv": stat_cv[league].get(market, 1),
         "step": step,
         "need_model": need_model,
         "book_weights": book_weights,
@@ -780,7 +776,6 @@ def train_market(
         y_proba_filt=y_proba_filt,
         y_proba_raw=y_proba_raw,
         dist=dist,
-        hist_gate=hist_gate,
         filename=filename,
         deterministic=deterministic,
         target_normalization=target_normalization,
@@ -810,6 +805,3 @@ def train_market(
         test_df = splits["X_test"].copy()
         test_df["Result"] = splits["y_test"]["Result"].to_numpy()
         compute_market_importance(league, market, model, test_df)
-
-    del filedict
-    del model

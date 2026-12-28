@@ -81,7 +81,6 @@ def _stage_family_shape_columns(
     target_normalization: str,
     global_mean: float,
     denom_col: str,
-    hist_gate: float,
 ) -> None:
     """Stage the family's served shape columns onto the test-set frame.
 
@@ -156,7 +155,6 @@ def _step_persist_artifacts(
     y_proba_filt: np.ndarray,
     y_proba_raw: np.ndarray,
     dist: str,
-    hist_gate: float,
     filename: str,
     deterministic: bool,
     target_normalization: str,
@@ -235,7 +233,6 @@ def _step_persist_artifacts(
         target_normalization=target_normalization,
         global_mean=global_mean,
         denom_col=denom_col,
-        hist_gate=hist_gate,
     )
 
     if structural_rows["pit_recal_by_row"] is not None:
