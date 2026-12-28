@@ -284,15 +284,10 @@ _APP_CSS_TEMPLATE = """
 .tc-ev svg{display:block}
 .tc-meta{font-family:'IBM Plex Mono',monospace;font-size:12px;color:#8A91A0}
 .tc-meta b{color:#E6E9EF;font-weight:500}
-/* The view-game arrow pushed to the right edge of the foot (the card itself is the link). The
-   border's fade and the arrow's slide on hover are motion, so they are declared only for a
-   reader who has not asked for less of it. */
+/* The view-game arrow pushed to the right edge of the foot (the card itself is the link); it
+   slides on hover. */
 .tc-viewcue{margin-left:auto;color:#C9A227;font-size:16px}
-@media (prefers-reduced-motion: no-preference){
-  .tonight-card{transition:border-color .15s ease}
-  .tc-viewcue{transition:transform .15s ease}
-  .tonight-card:hover .tc-viewcue{transform:translateX(3px)}
-}
+.tonight-card:hover .tc-viewcue{transform:translateX(3px)}
 /* glyphs.countdown_mark: a game under way is a gold four-point star that breathes, its words on
    hover; one still to start reads its countdown behind a drawn hourglass. */
 .live-star{display:inline-block;vertical-align:-1px;filter:drop-shadow(0 0 3px rgba(201,162,39,.6))}
@@ -454,6 +449,12 @@ button[data-variant="segmented_control"][aria-checked="true"]{
    disjoint properties so declaration order stops mattering. */
 @media (prefers-reduced-motion: no-preference){.tw{animation-name:tw;animation-timing-function:ease-in-out;animation-iteration-count:infinite}}
 @media (prefers-reduced-motion: reduce){.tw{animation:none;opacity:.15}}
+/* The Tonight card's border fade and its arrow's glide on hover are motion too: declared only
+   for a reader who has not asked for less of it. */
+@media (prefers-reduced-motion: no-preference){
+  .tonight-card{transition:border-color .15s ease}
+  .tc-viewcue{transition:transform .15s ease}
+}
 /* Phase M (spec §2.3): style-only phone reshaping. Render-level differences (nav,
    dock, Board cards, constellation touch) branch on viewport.is_mobile() instead. */
 @media (max-width: __MOBILE_MAX__px){

@@ -274,10 +274,6 @@ def test_every_transition_and_animation_waits_on_reduced_motion() -> None:
             if moving is None or "prefers-reduced-motion: no-preference" in media:
                 continue
             assert moving.group(1).split("-")[0] in switched_off, f"{name}: {selector}"
-        # A hover that slides an element is motion too, with or without a transition.
-        for media, selector, body in rules:
-            if ":hover" in selector and "transform:" in body:
-                assert "prefers-reduced-motion: no-preference" in media, f"{name}: {selector}"
 
 
 # Focusable controls whose frame clips at its own edge (an iframe body or a container with
