@@ -54,7 +54,6 @@ def fetch_and_write_one(
     season: int,
     week: int,
     period: str | None = None,
-    request_body: dict | list | None = None,
     refetch: bool = False,
     after_write: AfterWrite | None = None,
 ) -> RunResult:
@@ -86,7 +85,6 @@ def fetch_and_write_one(
         week=week,
         period=period,
         status=RESULT_FETCH_FAILED,
-        request_body=request_body,
     )
     try:
         target = path_for(spec)
@@ -185,7 +183,6 @@ def run_specs(
     specs: list[EndpointSpec],
     *,
     fetch_one: FetchOne,
-    request_body_for: Callable[[EndpointSpec], dict | list | None],
     path_for: PathFor,
     transform: Transform,
     report_prefix: str,
@@ -212,7 +209,6 @@ def run_specs(
             log=log,
             season=season,
             week=week,
-            request_body=request_body_for(spec),
             refetch=refetch,
             after_write=after_write,
         )
@@ -235,7 +231,6 @@ def backfill_specs(
     seasons: list[int],
     weeks: list[int],
     make_fetch_one: Callable[..., tuple[Any | None, dict[str, Any] | None]],
-    request_body_for: Callable[..., dict | list | None],
     path_for_cell: Callable[[EndpointSpec, int, int], Path],
     would_skip: Callable[[EndpointSpec, int, int], bool],
     transform: Transform,
@@ -249,8 +244,7 @@ def backfill_specs(
 ) -> None:
     """Iterate (season x week x spec), pacing between calls, then dump the report.
 
-    ``make_fetch_one`` and ``request_body_for`` are called per (spec, season,
-    week) cell. Pacing is conservative: a short pause between endpoints in the
+    ``make_fetch_one`` is called per (spec, season, week) cell. Pacing is conservative: a short pause between endpoints in the
     same week, a longer one on a week transition; cached cells skip the pause
     so resuming a half-finished backfill is near-instant.
     """
@@ -262,7 +256,6 @@ def backfill_specs(
         total=total,
         desc=desc,
         make_fetch_one=make_fetch_one,
-        request_body_for=request_body_for,
         path_for_cell=path_for_cell,
         would_skip=would_skip,
         transform=transform,
@@ -290,7 +283,6 @@ def _backfill_walk(
     total,
     desc,
     make_fetch_one,
-    request_body_for,
     path_for_cell,
     would_skip,
     transform,
@@ -324,7 +316,6 @@ def _backfill_walk(
                 log=log,
                 season=season,
                 week=week,
-                request_body=request_body_for(spec, season, week),
                 refetch=refetch,
             )
             bar.update(1)

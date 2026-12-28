@@ -1682,8 +1682,10 @@ def test_cli_run_writes_report_with_per_spec_outcomes(monkeypatch, tmp_path):
     assert by_name["player_will_fail"]["http_status"] == 500
     # Response preview included so I can diagnose the failure mode:
     assert "upstream is having a moment" in (by_name["player_will_fail"]["response_preview"] or "")
-    # The request is all in the URL now, so that is what the report has to carry:
-    assert by_name["player_passing_basic"]["request_body"] is None
+    # The request is all in the URL, so that is what the report carries: no body field, and
+    # no cache switch, which this API never had.
+    assert "request_body" not in by_name["player_passing_basic"]
+    assert "use_cache" not in report["context"]
     assert by_name["player_passing_basic"]["url"].endswith("/passing?seasons=2025&regWeeks=5")
 
 

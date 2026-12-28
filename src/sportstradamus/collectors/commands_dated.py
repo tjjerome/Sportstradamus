@@ -81,9 +81,8 @@ def build_run_dated(source: Source):
         runner.run_specs(
             specs,
             fetch_one=lambda spec: dispatch.dispatch_capturing_errors(
-                source, client, spec, season=season, week=0, mode=None, use_cache=True, log=log
+                source, client, spec, season=season, week=0, mode=None, log=log
             ),
-            request_body_for=lambda spec: None,
             path_for=lambda spec: source.path_for(spec, season=season, date=stamp),
             transform=source.transform,
             report_prefix=source.report_prefix,

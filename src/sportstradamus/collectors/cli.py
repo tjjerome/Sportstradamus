@@ -27,8 +27,7 @@ class Source:
     """Everything :func:`build_source_cli` needs to wire one source.
 
     Callables receive the resolved CLI context (``season`` / ``week`` /
-    ``mode`` / ``use_cache``) as keyword arguments; each closure reads the
-    ones it needs.
+    ``mode``) as keyword arguments; each closure reads the ones it needs.
     """
 
     name: str
@@ -40,10 +39,8 @@ class Source:
     dispatch: Callable[..., Any]
     transform: Callable[..., Any]
     report_prefix: str
-    # Week-source-only (Fantasy Points): the request-body renderer for the run
-    # report, and the parquet spot-check verifier. Date sources leave these
-    # ``None`` — their run has no request body and their ``verify`` is generic.
-    render_request_body: Callable[..., Any] | None = None
+    # Week-source-only (Fantasy Points): the parquet spot-check verifier. Date
+    # sources leave it ``None`` — their ``verify`` is generic.
     verify_fn: Callable[..., dict[str, list]] | None = None
     # Sources whose credential can be minted from stored login details set
     # this; it returns a fresh cookie and persists it. Tried before the

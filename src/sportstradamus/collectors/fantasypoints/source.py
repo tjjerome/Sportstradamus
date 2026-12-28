@@ -132,7 +132,6 @@ def _dispatch(
     season: int,
     week: int,
     mode: Mode = DEFAULT_MODE,
-    use_cache: bool = True,
     split_weeks: Sequence[int] | None = None,
 ) -> dict | list | str | bytes:
     """GET one endpoint spec with its catalog filters plus the period window.
@@ -146,9 +145,6 @@ def _dispatch(
     per entity-week (``fp-fetch season``); ``week`` then only renders the
     catalog's ``{week}`` placeholder, which the window overrides, and
     ``mode`` is unused.
-
-    ``use_cache`` is accepted for CLI symmetry; the new API has no cache
-    control, so it is ignored.
     """
     period = (
         split_period_params(season=season, folder_weeks=split_weeks)
@@ -159,14 +155,6 @@ def _dispatch(
     return client.get(spec.url, params=params, headers=spec.extra_headers, accept="json")
 
 
-def _render_request_body(spec: EndpointSpec, **_context) -> None:
-    """No request bodies on this API; the run report records the URL instead.
-
-    Required by the week-centric command builders, which call it
-    unconditionally.
-    """
-
-
 FP_SOURCE = Source(
     name="fp-fetch",
     help="Snapshot Fantasy Points Data Suite tools to disk.",
@@ -175,7 +163,6 @@ FP_SOURCE = Source(
     default_context=_default_context,
     path_for=parquet_path_for_spec,
     dispatch=_dispatch,
-    render_request_body=_render_request_body,
     transform=parse_table_response,
     verify_fn=verify_catalog,
     renew_auth=renew_session,

@@ -31,9 +31,9 @@ _AUTH_PROMPT_SEPARATOR_WIDTH = 60
 def dispatch_capturing_errors(source, client, spec, *, log, **context):
     """Return ``(body, None)`` or ``(None, err_dict)`` for one spec.
 
-    ``context`` is the resolved run context (``season`` / ``week`` / ``mode``
-    / ``use_cache``, plus any source-specific switch) and is forwarded to
-    the source's dispatch verbatim.
+    ``context`` is the resolved run context (``season`` / ``week`` / ``mode``,
+    plus any source-specific switch) and is forwarded to the source's
+    dispatch verbatim.
 
     On 401/403 the credential is renewed once and the call retried — from
     the source's stored login where it has one (so cron recovers on its

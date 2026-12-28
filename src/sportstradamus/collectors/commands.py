@@ -40,14 +40,6 @@ def build_run(source: Source):
     @mode_option(source.modes, source.default_mode)
     @click.option("--dry-run", is_flag=True, help="Print resolved URLs and parquet paths only.")
     @click.option(
-        "--no-cache",
-        "no_cache",
-        is_flag=True,
-        help="Flip ``useCache`` to ``False`` on every v2 body — bypasses the "
-        "server-side result cache. Use when a previous broken-body run may "
-        "have cached an empty result under the same query hash.",
-    )
-    @click.option(
         "--refetch",
         is_flag=True,
         help="Re-download even if a non-empty parquet already exists for this "
@@ -56,7 +48,7 @@ def build_run(source: Source):
     )
     @CATALOG_OPTION
     @LOG_LEVEL_OPTION
-    def run(season, week, only, dry_run, no_cache, refetch, catalog_path, log_level, **kw) -> None:
+    def run(season, week, only, dry_run, refetch, catalog_path, log_level, **kw) -> None:
         """Walk the catalog, fetch every endpoint, write one parquet per tool.
 
         Defaults to the most recently completed period. On a 401 mid-batch in
@@ -80,35 +72,18 @@ def build_run(source: Source):
                 specs, source, season=season, week=week, mode=mode, refetch=refetch
             )
             return
-        use_cache = not no_cache
         client = source.client()
         runner.run_specs(
             specs,
             fetch_one=lambda spec: dispatch.dispatch_capturing_errors(
-                source,
-                client,
-                spec,
-                season=season,
-                week=week,
-                mode=mode,
-                use_cache=use_cache,
-                log=log,
-            ),
-            request_body_for=lambda spec: source.render_request_body(
-                spec, season=season, week=week, mode=mode, use_cache=use_cache
+                source, client, spec, season=season, week=week, mode=mode, log=log
             ),
             path_for=lambda spec: source.path_for(spec, season=season, week=week, mode=mode),
             transform=source.transform,
             report_prefix=source.report_prefix,
             desc=source.name,
             command="run",
-            extra={
-                "season": season,
-                "week": week,
-                "mode": mode,
-                "use_cache": use_cache,
-                "refetch": refetch,
-            },
+            extra={"season": season, "week": week, "mode": mode, "refetch": refetch},
             log=log,
             season=season,
             week=week,
@@ -168,12 +143,6 @@ def build_backfill(source: Source):
     )
     @mode_option(source.modes, source.default_mode)
     @click.option(
-        "--no-cache",
-        "no_cache",
-        is_flag=True,
-        help="Same as ``run --no-cache`` — bypass the server-side cache.",
-    )
-    @click.option(
         "--refetch",
         is_flag=True,
         help="Re-download even if a non-empty parquet already exists for a given "
@@ -193,7 +162,6 @@ def build_backfill(source: Source):
         request_pause_max,
         week_pause_min,
         week_pause_max,
-        no_cache,
         refetch,
         catalog_path,
         log_level,
@@ -221,7 +189,6 @@ def build_backfill(source: Source):
                 f"({len(specs)} tools x {len(weeks)} weeks x {len(seasons)} seasons)."
             )
             return
-        use_cache = not no_cache
         # Drive pacing from this loop, not the client, so the week-transition
         # pause is visible alongside the per-spec pause.
         client = source.client(inter_request_sleep_s=0)
@@ -230,10 +197,7 @@ def build_backfill(source: Source):
             seasons=seasons,
             weeks=weeks,
             make_fetch_one=lambda spec, s, w: dispatch.dispatch_capturing_errors(
-                source, client, spec, season=s, week=w, mode=mode, use_cache=use_cache, log=log
-            ),
-            request_body_for=lambda spec, s, w: source.render_request_body(
-                spec, season=s, week=w, mode=mode, use_cache=use_cache
+                source, client, spec, season=s, week=w, mode=mode, log=log
             ),
             path_for_cell=lambda spec, s, w: source.path_for(spec, season=s, week=w, mode=mode),
             would_skip=lambda spec, s, w: dispatch.would_skip(
@@ -242,13 +206,7 @@ def build_backfill(source: Source):
             transform=source.transform,
             report_prefix=source.report_prefix,
             desc=f"{source.name}-backfill",
-            extra={
-                "seasons": seasons,
-                "weeks": weeks,
-                "mode": mode,
-                "use_cache": use_cache,
-                "refetch": refetch,
-            },
+            extra={"seasons": seasons, "weeks": weeks, "mode": mode, "refetch": refetch},
             log=log,
             refetch=refetch,
             request_range=(request_pause_min, request_pause_max),

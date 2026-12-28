@@ -92,7 +92,7 @@ def _default_context(season: int | None, _week: int | None) -> dict[str, int]:
 
 
 def _dispatch(client: CookieClient, spec: EndpointSpec, *, season: int, **_ignored) -> str:
-    """GET one CTG stats page. Week / mode / use_cache are unused here.
+    """GET one CTG stats page. Week / mode are unused here.
 
     Raises:
         CollectorAuthError: The page lacks the data call, so CTG gated it or changed its
