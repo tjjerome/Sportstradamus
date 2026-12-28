@@ -27,7 +27,6 @@ import pytest
 from sportstradamus import history_schema
 from sportstradamus.analysis import annotate_offer_outcomes
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, stat_map, stat_meta
-from sportstradamus.helpers.archive import _dfs_offer_probs
 from sportstradamus.model import offer_records, serve
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.prediction import persist, scoring
@@ -288,14 +287,19 @@ def test_team_lines_are_archived_before_player_scoring_can_raise(monkeypatch, re
     assert recorder.markets == _TEAM_LABELS
 
 
-def test_the_board_snapshot_keeps_the_level_and_lists_every_column_once():
+def test_the_board_snapshot_keeps_the_level_and_lists_every_column_once(tmp_path, monkeypatch):
+    for name in ("CURRENT_OFFERS_PATH", "CURRENT_PARLAYS_PATH", "CURRENT_META_PATH"):
+        monkeypatch.setattr(persist, name, tmp_path / getattr(persist, name).name)
     leg = {"Player": "BOS", "Market": "team points", "Market Level": "team", "Model EV": 1.1}
 
-    snapshot = persist._normalize_offers(pd.DataFrame([leg | {"EV": 1.0}]))
+    persist.write_current_offers(pd.DataFrame([leg | {"EV": 1.0}]), pd.DataFrame(), [], [])
 
-    assert snapshot["Market Level"].tolist() == ["team"]
-    # A column listed twice would make the frame unwritable as parquet.
-    assert len(persist._OFFER_KEEP_COLS) == len(set(persist._OFFER_KEEP_COLS))
+    assert pd.read_parquet(persist.CURRENT_OFFERS_PATH)["Market Level"].tolist() == ["team"]
+    # A board with no offer is written under every column the snapshot keeps, and a column
+    # listed twice would make that frame unwritable as parquet.
+    persist.write_current_offers(pd.DataFrame(), pd.DataFrame(), [], [])
+    kept = pd.read_parquet(persist.CURRENT_OFFERS_PATH).columns
+    assert "Market Level" in kept and kept.is_unique
 
 
 def test_a_scored_record_carries_the_level_history_stores():
@@ -413,8 +417,9 @@ def test_unquoted_one_sided_market_prob_is_the_price_the_archive_stores():
     # on the leg both are the platform's own price, so an unmoved rung has to read the same
     # in the two places or it shows a closing-line move that never happened.
     rec = _finalize(_row("Case E", 0.45, 0.1, 1.4) | {"Market EV": np.nan}, "Underdog")
-    stored_over, _ = _dfs_offer_probs({"Boost_Over": 1.4, "Boost_Under": 0}, "Underdog")
-    assert rec["Market Prob"] == pytest.approx(stored_over)
+    # Archive.add_dfs stores a one-sided Underdog rung at its full payout's break-even
+    # (test_get_ev_robustness pins that write).
+    assert rec["Market Prob"] == pytest.approx(1 / (1.4 * UNDERDOG_BOOST_BASELINE))
 
 
 # (player, raw Over boost, Model Over) per platform; Over always wins the side.

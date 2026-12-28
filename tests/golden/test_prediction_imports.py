@@ -17,12 +17,12 @@ def test_beam_search_parlays_canonical_import() -> None:
 
 def test_parlay_helpers_canonical_import() -> None:
     """Parlay helpers live in payouts.py / joint.py — correlation.py is not their home."""
-    from sportstradamus.prediction.joint import _nearest_psd
+    from sportstradamus.prediction.joint import psd_or_none
     from sportstradamus.prediction.payouts import (
         expected_payout_with_pushes,
         payout_curve_for,
     )
 
     assert callable(payout_curve_for)
-    assert callable(_nearest_psd)
+    assert callable(psd_or_none)
     assert callable(expected_payout_with_pushes)

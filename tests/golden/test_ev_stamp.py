@@ -315,14 +315,17 @@ def test_price_curves_reprices_each_offer_off_its_player_markets_one_curve(fit_p
     assert after["Pick"].tolist() == [False, True, True, True]
 
 
-def test_the_board_snapshot_keeps_the_stamp():
+def test_the_board_snapshot_keeps_the_stamp(tmp_path, monkeypatch):
+    for name in ("CURRENT_OFFERS_PATH", "CURRENT_PARLAYS_PATH", "CURRENT_META_PATH"):
+        monkeypatch.setattr(persist, name, tmp_path / getattr(persist, name).name)
     ladder = _Ladder({("NHL", "shots", DAY): _rungs([("Ann", "dk", 2.5, 0.60, 10)])})
     records = [_record("Ann", "Over"), _record("Dee", "Under", win_prob=0.55)]
     stamp_records(records, "Underdog", SCORED_AT, ladder, {})
     scored = pd.DataFrame(records)
 
-    snapshot = persist._normalize_offers(scored)
+    persist.write_current_offers(scored, pd.DataFrame(), ["NHL"], ["Underdog"])
 
+    snapshot = pd.read_parquet(persist.CURRENT_OFFERS_PATH)
     assert snapshot["Player"].tolist() == ["Ann", "Dee"]
     pd.testing.assert_frame_equal(snapshot[EV_STAMP_COLS], scored[EV_STAMP_COLS])
 

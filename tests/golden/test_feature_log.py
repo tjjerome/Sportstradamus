@@ -508,7 +508,10 @@ def test_a_skewnormal_win_prob_reprices_from_its_record(log_dir, monkeypatch, tm
     # The dashboard snapshot keeps the served shape the fit's curve is drawn from, and none of
     # the other history-only columns. It orders by the stamp's EV, which a scoring run lays on
     # after this test's records.
-    snapshot = persist._normalize_offers(served.assign(EV=np.nan))
+    for name in ("CURRENT_OFFERS_PATH", "CURRENT_PARLAYS_PATH", "CURRENT_META_PATH"):
+        monkeypatch.setattr(persist, name, tmp_path / getattr(persist, name).name)
+    persist.write_current_offers(served.assign(EV=np.nan), pd.DataFrame(), [_LEAGUE], [_PLATFORM])
+    snapshot = pd.read_parquet(persist.CURRENT_OFFERS_PATH)
     shape = ["Player", "Model Param", "Served Skew"]
     pd.testing.assert_frame_equal(
         snapshot[shape].sort_values("Player", ignore_index=True), served[shape]

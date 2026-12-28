@@ -15,7 +15,7 @@ import pytest
 from sportstradamus.helpers import sleeper_payouts, underdog_payouts
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction import persist
-from sportstradamus.prediction.joint import _nearest_psd
+from sportstradamus.prediction.joint import psd_or_none
 from sportstradamus.prediction.parlay import (
     GameArrays,
     beam_search_parlays,
@@ -44,7 +44,7 @@ def test_nearest_psd_repairs_negative_eigenvalue() -> None:
     )
     assert np.min(np.linalg.eigvalsh(bad)) < 0, "test setup invalid"
 
-    repaired = _nearest_psd(bad)
+    repaired = psd_or_none(bad)
 
     eigvals = np.linalg.eigvalsh(repaired)
     # After eigenvalue clipping + diagonal rescale, the min eigenvalue is
@@ -163,7 +163,7 @@ def _beam_inputs(p_fit=(0.82,) * 4, p_model=None, payouts=(3.0, 6.0, 10.0)) -> d
     }
 
 
-def test_the_parlay_snapshot_lists_entries_highest_ev_first() -> None:
+def test_the_parlay_snapshot_lists_entries_highest_ev_first(tmp_path, monkeypatch) -> None:
     """``current_parlays`` is the search's rows by their fitted value, less the internal
     columns the board does not show. The model values these entries in another order: its
     highest, the four-leg one, is worth least at the fitted chances."""
@@ -171,9 +171,12 @@ def test_the_parlay_snapshot_lists_entries_highest_ev_first() -> None:
         **_beam_inputs(p_fit=(0.51, 0.52, 0.54, 0.56), p_model=(0.76, 0.74, 0.72, 0.70))
     )
     lowest_first = pd.DataFrame(rows[::-1])
+    for name in ("CURRENT_OFFERS_PATH", "CURRENT_PARLAYS_PATH", "CURRENT_META_PATH"):
+        monkeypatch.setattr(persist, name, tmp_path / getattr(persist, name).name)
 
-    snapshot = persist._normalize_parlays(lowest_first)
+    persist.write_current_offers(pd.DataFrame(), lowest_first, ["NBA"], ["Underdog"])
 
+    snapshot = pd.read_parquet(persist.CURRENT_PARLAYS_PATH)
     assert snapshot["EV"].tolist() == [row["EV"] for row in rows]
     assert snapshot["Model EV"].idxmax() == len(rows) - 1
     assert list(snapshot.columns) == [
