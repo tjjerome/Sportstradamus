@@ -10,6 +10,8 @@ on:
 
 permissions:
   contents: read
+  # gitleaks lists a pull request's commits to scan them.
+  pull-requests: read
 
 jobs:
   quality:
