@@ -44,6 +44,7 @@ from sportstradamus.helpers import (
     stat_cv,
     stat_dist,
 )
+from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.helpers.distributions import (
     ONE_SIDED_JUICE,
     SN_MAX_MEAN_FACTOR,
@@ -51,7 +52,7 @@ from sportstradamus.helpers.distributions import (
     no_vig_odds,
 )
 
-_CHICAGO = odds_budget.CENTRAL
+_CHICAGO = OWNER_ZONE
 # Today's Chicago noon, so ``get_moneylines``' historical check reads False on any host.
 _TODAY = datetime.today()
 _DATE = datetime(_TODAY.year, _TODAY.month, _TODAY.day, 12, 0, tzinfo=_CHICAGO)

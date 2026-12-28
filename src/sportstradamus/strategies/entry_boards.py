@@ -8,14 +8,13 @@ import pandas as pd
 
 from sportstradamus import clv
 from sportstradamus.helpers import archive_market
+from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.helpers.io import ENTRY_BOARDS_DIR, _atomic_write_parquet
 from sportstradamus.helpers.provenance import git_sha
 from sportstradamus.realized import last_scored_lines
 
 # Use the same margin as the public board's posted-offer history.
 BET_MARGIN = pd.Timedelta(minutes=5)
-# The daily paper budget and its locks reset at midnight Central.
-BOARD_ZONE = "America/Chicago"
 BOARD_STAMP = "%Y%m%dT%H%M%S.%f"
 
 
@@ -36,7 +35,7 @@ def capture_board(
     frame["Published At"] = published
     frame["Board Version"] = git_sha()
     frame["Kickoff"] = clv.known_commence_times(frame)
-    day = published.tz_localize("UTC").tz_convert(BOARD_ZONE).date().isoformat()
+    day = published.tz_localize("UTC").tz_convert(OWNER_ZONE).date().isoformat()
     path = ENTRY_BOARDS_DIR / day / published.strftime(BOARD_STAMP)
     pair = ["Platform", "League", "Date", "Game", "leg_a", "leg_b"]
     corr = pd.DataFrame(pairs, columns=[*pair, "rho", "modifier"]).drop_duplicates(pair)
@@ -81,7 +80,7 @@ def historical_boards(day: str, rows: pd.DataFrame) -> Iterator[tuple[pd.DataFra
             yield read_board(path, day)
         return
     players = retained_players(rows)
-    local = pd.to_datetime(players["Scored At"], utc=True).dt.tz_convert(BOARD_ZONE)
+    local = pd.to_datetime(players["Scored At"], utc=True).dt.tz_convert(OWNER_ZONE)
     players = players[local.dt.strftime("%Y-%m-%d").eq(day)].copy()
     players["Game"] = [
         "/".join(sorted((t, o))) for t, o in zip(players.Team, players.Opponent, strict=True)

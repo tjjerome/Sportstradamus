@@ -74,9 +74,9 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlsplit
-from zoneinfo import ZoneInfo
 
 from sportstradamus import creds, data
+from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.helpers.io import ODDS_USAGE_LEDGER_PATH, _atomic_tmp, read_league_activity
 
 with (pkg_resources.files(data) / "config" / "odds_api_budget.json").open() as infile:
@@ -144,8 +144,6 @@ BACKFILL_PACE_FLOOR_DAYS = 1.0
 _FLOOR_KINDS = ("morning_games", "close_lines")
 # The run kinds whose per-event spend is player props, the basis of a league's run cost.
 _PROPS_KINDS = ("morning", "broad")
-# The owner's clock: a day, and so its morning run, starts at midnight Central.
-CENTRAL = ZoneInfo("America/Chicago")
 # The day's first broad slot is the morning quote, paid from the floor reserve; the rest
 # share what the reserve leaves.
 _MORNING_SLOTS = 1
@@ -282,7 +280,9 @@ def _read_ledger(ledger: Path) -> list[tuple[datetime, str, dict]]:
 
 def morning_due(now: datetime) -> bool:
     """True until a morning run has touched the API since midnight Central."""
-    midnight = datetime.combine(now.astimezone(CENTRAL).date(), datetime.min.time(), tzinfo=CENTRAL)
+    midnight = datetime.combine(
+        now.astimezone(OWNER_ZONE).date(), datetime.min.time(), tzinfo=OWNER_ZONE
+    )
     return not any(
         ts >= midnight and r["kind"] == "morning"
         for ts, _, r in _read_ledger(Path(str(ODDS_USAGE_LEDGER_PATH)))
@@ -428,7 +428,7 @@ def season_opener(league: str) -> date | None:
     opener = leagues.get(league, {}).get("opener")
     if opener is None:
         return None
-    return datetime.fromisoformat(opener).astimezone(CENTRAL).date()
+    return datetime.fromisoformat(opener).astimezone(OWNER_ZONE).date()
 
 
 def update_window_open(league: str, season_start: date) -> bool:

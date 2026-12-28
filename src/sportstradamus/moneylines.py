@@ -71,6 +71,7 @@ from sportstradamus.helpers import (
     stat_map,
 )
 from sportstradamus.helpers.cli_options import LOG_LEVEL_OPTION
+from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.helpers.distributions import ev_ceiling
 from sportstradamus.helpers.io import (
     read_close_line_captures,
@@ -540,7 +541,7 @@ def _parse_market_books(game):
 
 def _store_game_moneylines(archive, game, league, date, day_delta, observed_at):
     """Resolve one game's date + teams and write its moneyline/totals books."""
-    game_date = datetime.fromisoformat(game["commence_time"]).astimezone(odds_budget.CENTRAL)
+    game_date = datetime.fromisoformat(game["commence_time"]).astimezone(OWNER_ZONE)
     if game_date > date + timedelta(days=day_delta):
         return
     game_date = game_date.strftime("%Y-%m-%d")
@@ -590,7 +591,7 @@ def get_moneylines(
     rows fetched for a historical ``date`` are stamped with that as-of time, not
     with the time of the run. ``date`` defaults to the time of the call.
     """
-    date = date or datetime.now().astimezone(odds_budget.CENTRAL)
+    date = date or datetime.now().astimezone(OWNER_ZONE)
     historical = date.date() != datetime.today().date()
     # A historical snapshot keeps its own as-of time, not the day the backfill ran, so the
     # training cutoff reads it as the pre-game quote it is.
@@ -718,9 +719,7 @@ def _event_slate(sports, props, date, req):
             logger.warning(f"props: {league} events feed returned status {events.status_code}")
             continue
         for event in events.json()["data"] if req.historical else events.json():
-            game_date = datetime.fromisoformat(event["commence_time"]).astimezone(
-                odds_budget.CENTRAL
-            )
+            game_date = datetime.fromisoformat(event["commence_time"]).astimezone(OWNER_ZONE)
             if game_date <= date + timedelta(days=req.day_delta):
                 slate.append((sport, league, event, game_date, _region_markets(league, props)))
     return slate
@@ -755,7 +754,7 @@ def get_props(
     (the broad-run budget governor passes its allowance). ``date`` defaults to the time
     of the call.
     """
-    date = date or datetime.now().astimezone(odds_budget.CENTRAL)
+    date = date or datetime.now().astimezone(OWNER_ZONE)
     historical = date.date() != datetime.today().date()
 
     if fixture_dir is not None:
@@ -795,8 +794,7 @@ def get_props(
 
 def _game_slate(sports, req, as_of, today_only):
     """``(start, sport_key, league, event)`` for each game after ``as_of``, soonest first."""
-    central = odds_budget.CENTRAL
-    horizon = datetime.now(central) + timedelta(days=req.day_delta)
+    horizon = datetime.now(OWNER_ZONE) + timedelta(days=req.day_delta)
     slate = []
     for sport_key, league in sports:
         events = _get_with_retry(req.event_url_template.format(sport=sport_key), params=req.params)
@@ -804,8 +802,8 @@ def _game_slate(sports, req, as_of, today_only):
             logger.warning(f"game markets: {league} events feed returned {events.status_code}")
             continue
         for event in events.json()["data"] if req.historical else events.json():
-            start = datetime.fromisoformat(event["commence_time"]).astimezone(central)
-            same_day = start.date() == as_of.astimezone(central).date()
+            start = datetime.fromisoformat(event["commence_time"]).astimezone(OWNER_ZONE)
+            same_day = start.date() == as_of.astimezone(OWNER_ZONE).date()
             if as_of < start <= horizon and (same_day or not today_only):
                 slate.append((start, sport_key, league, event))
     return sorted(slate, key=itemgetter(0))
@@ -844,7 +842,7 @@ def get_game_markets(
     sports = _props_sports(apikey, sport, key, historical, leagues)
     if sports is None:
         return archive
-    as_of = date or datetime.now(odds_budget.CENTRAL)
+    as_of = date or datetime.now(OWNER_ZONE)
     req = _props_request(apikey, as_of, historical)
     observed_at = as_of.astimezone(UTC).replace(tzinfo=None) if historical else None
     kind = "backfill_games" if historical else "morning_games" if morning else "broad_games"
@@ -1121,9 +1119,7 @@ def _get_props_from_fixtures(archive, props, fixture_dir: Path, date):
             events = json.load(infile)
 
         for event in events:
-            game_date = datetime.fromisoformat(event["commence_time"]).astimezone(
-                odds_budget.CENTRAL
-            )
+            game_date = datetime.fromisoformat(event["commence_time"]).astimezone(OWNER_ZONE)
             if game_date > date + timedelta(days=_LIVE_DAY_WINDOW):
                 continue
             game_date_str = game_date.strftime("%Y-%m-%d")
@@ -1233,7 +1229,7 @@ def _ingest_close_line_captures(captures, props):
             for c in pending:
                 game_date = (
                     datetime.fromisoformat(c["commence_time"])
-                    .astimezone(odds_budget.CENTRAL)
+                    .astimezone(OWNER_ZONE)
                     .strftime("%Y-%m-%d")
                 )
                 observed_at = datetime.fromisoformat(c["observed_at"])

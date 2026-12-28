@@ -19,7 +19,6 @@ from sportstradamus.dashboard.components.slip_state import (
     platform_toggle,
 )
 from sportstradamus.dashboard.data import (
-    OWNER_TZ,
     format_ts,
     load_current_line_movement,
     load_current_meta,
@@ -34,6 +33,7 @@ from sportstradamus.dashboard.lenses import price_board, unlocked
 from sportstradamus.dashboard.slip_engine import slip_correlation
 from sportstradamus.dashboard.viewport import is_mobile
 from sportstradamus.helpers import market_display_name
+from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.prediction.team_legs import is_line
 
 meta = load_current_meta()
@@ -155,7 +155,7 @@ with filter_host:
 # Every filter is one more cut of the same frame, so any combination layers.
 filtered = unlocked(offers, load_user_slips(), st.session_state[_EDIT_ID])
 if today_only:
-    today = pd.Timestamp.now(OWNER_TZ).date().isoformat()
+    today = pd.Timestamp.now(OWNER_ZONE).date().isoformat()
     filtered = filtered.loc[filtered["Date"].astype(str).str[:10].eq(today)]
 if not show_alts:
     filtered = filtered.loc[filtered["Main Line"]]

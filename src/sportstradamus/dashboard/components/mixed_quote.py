@@ -12,6 +12,7 @@ import streamlit as st
 from sportstradamus.clv import known_commence_times
 from sportstradamus.dashboard import data
 from sportstradamus.dashboard.legs import find_offer_idx, fixture_offers
+from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.prediction.mixed_entries import QUOTE_GAME_RESULTS, MixedQuote
 from sportstradamus.prediction.payouts import POWER_MAX_SIZE, UNDERDOG_FLEX_CAP
 from sportstradamus.prediction.team_legs import is_line, lines_allowed
@@ -62,7 +63,7 @@ def _open_offer(leg: Mapping, game: pd.DataFrame, platform: str, now: pd.Timesta
     if pd.notna(kickoff):
         return kickoff > now.tz_localize(None)
     updated = pd.Timestamp(data.CURRENT_OFFERS_PATH.stat().st_mtime, unit="s", tz="UTC")
-    today = now.tz_convert(data.OWNER_TZ).date().isoformat()
+    today = now.tz_convert(OWNER_ZONE).date().isoformat()
     return leg["date"] >= today and now - _BOARD_MAX_AGE <= updated <= now
 
 

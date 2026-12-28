@@ -112,8 +112,6 @@ TIMEFRAME_OPTIONS = {
     "Last year": 365,
 }
 
-# The owner's clock dates the slate (the crontab runs on Central time).
-OWNER_TZ = "America/Chicago"
 
 # Entries per snapshot loader. A loader is keyed on its file's mtime, so a cron rewrite
 # makes a new entry and the stale one is evicted as least recently used; no TTL, because a

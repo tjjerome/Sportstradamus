@@ -12,6 +12,7 @@ from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
 from sportstradamus.books import PLATFORMS
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.helpers import io as helpers_io
+from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.model.offer_records import SCORED_RECORD_COLS
 from sportstradamus.strategies import _ledger_selection as sel
 from sportstradamus.strategies import (
@@ -463,6 +464,4 @@ def test_ledger_rejects_stale_inputs(monkeypatch, tmp_path):
     stale = pd.Timestamp.now("UTC").tz_localize(None) - pd.Timedelta(hours=3)
     entry_boards.capture_board(pd.DataFrame([_offer_row("Player", "NYK/LAL")]), [], stale, stale)
     with pytest.raises(RuntimeError, match="too old"):
-        ledger.run_commit(
-            stale.tz_localize("UTC").tz_convert(entry_boards.BOARD_ZONE).date(), "morning"
-        )
+        ledger.run_commit(stale.tz_localize("UTC").tz_convert(OWNER_ZONE).date(), "morning")

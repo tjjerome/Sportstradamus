@@ -36,6 +36,7 @@ changed models scored (``live_fit.fit``; docs/handoffs/profit-engine.md 5.1).
 
 import importlib.resources as pkg_resources
 import json
+from zoneinfo import ZoneInfo
 
 import numpy as np
 
@@ -45,6 +46,10 @@ from sportstradamus.helpers.distributions import (
     _DP_PHI_FLOOR,
     skewnormal_params_from_moments,
 )
+
+# The owner's clock (the crontab runs on Central time): a slate's day, the odds budget's day
+# and the paper budget's day all turn over at this zone's midnight.
+OWNER_ZONE = ZoneInfo("America/Chicago")
 
 _config_dir = pkg_resources.files(data) / "config"
 

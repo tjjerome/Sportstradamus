@@ -10,6 +10,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from sportstradamus.helpers import archive_market
+from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.scripts import forward_recheck
 from sportstradamus.scripts.entry_audit import user_days
 from sportstradamus.strategies import entry_boards, entry_replay, recheck
@@ -70,7 +71,7 @@ def _visits(observations, every):
     for now, later in observations:
         if previous is not None:
             stamp, board = previous
-            hour = stamp.tz_localize("UTC").tz_convert(entry_boards.BOARD_ZONE).hour
+            hour = stamp.tz_localize("UTC").tz_convert(OWNER_ZONE).hour
             window = bisect_right(_WINDOWS, hour)
             if not board.empty and (every or window not in seen):
                 seen.add(window)

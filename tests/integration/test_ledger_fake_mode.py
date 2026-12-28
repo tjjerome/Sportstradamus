@@ -7,6 +7,7 @@ import pytest
 from click.testing import CliRunner
 
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
+from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.strategies import _ledger_store, entry_boards, entry_replay, ledger
 from tests.golden.test_ledger import _offer_row
 
@@ -16,7 +17,7 @@ def test_ledger_fresh_boards_and_retries(monkeypatch, tmp_path):
     monkeypatch.setattr(_ledger_store, "ENTRIES_DIR", tmp_path / "entries")
     monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path / "boards")
     now = pd.Timestamp.now("UTC").tz_localize(None)
-    today = now.tz_localize("UTC").tz_convert(entry_boards.BOARD_ZONE).date()
+    today = now.tz_localize("UTC").tz_convert(OWNER_ZONE).date()
     rows = []
     for platform, boost in [("Underdog", 1), ("Sleeper", 1.95)]:
         rows.extend(
@@ -69,7 +70,7 @@ def test_rechecked_ledger_locks_the_earlier_quote_independently(monkeypatch, tmp
     monkeypatch.setattr(_ledger_store, "ENTRIES_DIR", tmp_path / "entries")
     monkeypatch.setattr(entry_boards, "ENTRY_BOARDS_DIR", tmp_path / "boards")
     now = pd.Timestamp.now("UTC")
-    today = now.tz_convert(entry_boards.BOARD_ZONE).date()
+    today = now.tz_convert(OWNER_ZONE).date()
     a, b, c, d = [
         _offer_row(p, game)
         | {"Boost_Over": UNDERDOG_BOOST_BASELINE, "Boost_Under": UNDERDOG_BOOST_BASELINE}

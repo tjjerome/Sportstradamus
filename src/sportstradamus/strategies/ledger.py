@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import datetime
 import hashlib
-from zoneinfo import ZoneInfo
 
 import click
 import pandas as pd
 
+from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.helpers.io import _atomic_write_json
 from sportstradamus.helpers.provenance import git_sha
 from sportstradamus.leg_schema import game_key, leg_label
@@ -131,7 +131,7 @@ def run_commit(date: datetime.date, run_slot: str) -> int:
 
 
 def due_slot(now: datetime.datetime) -> str | None:
-    local = now.astimezone(ZoneInfo(entry_boards.BOARD_ZONE))
+    local = now.astimezone(OWNER_ZONE)
     paths = entry_boards.boards(local.date().isoformat())
     if not paths:
         return None
@@ -141,7 +141,7 @@ def due_slot(now: datetime.datetime) -> str | None:
 
 
 def commit_slot(run_slot: str) -> None:
-    today = datetime.datetime.now(ZoneInfo(entry_boards.BOARD_ZONE)).date()
+    today = datetime.datetime.now(OWNER_ZONE).date()
     appended = run_commit(today, run_slot)
     click.echo(
         f"committed {appended} new {run_slot} entries -> {_ledger_store.entries_path(today)}"

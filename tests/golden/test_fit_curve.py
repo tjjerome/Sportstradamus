@@ -23,6 +23,7 @@ from sportstradamus.blend import ev_stamp, fit_curve, live_fit, tilt
 from sportstradamus.blend.ev_stamp import price_curves, stamp_records
 from sportstradamus.dashboard import data as dashboard_data
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
+from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.helpers.distributions import (
     apply_cdf_recal,
     predictive_cdf,
@@ -660,7 +661,7 @@ def test_captured_board_reproduces_shared_curves_after_the_next_run(world, tmp_p
     entry_boards.capture_board(board, [], RUN, RUN)
     assert simulation.legs(RUN + pd.Timedelta(hours=1)).empty
 
-    day = RUN.tz_localize("UTC").tz_convert(entry_boards.BOARD_ZONE).date().isoformat()
+    day = RUN.tz_localize("UTC").tz_convert(OWNER_ZONE).date().isoformat()
     (path,) = entry_boards.boards(day)
     pd.testing.assert_frame_equal(pd.read_parquet(path.with_name("sim_games.parquet")), games)
     legs = pd.read_parquet(path.with_name("sim_legs.parquet")).set_index(SIM_LEG_KEYS)

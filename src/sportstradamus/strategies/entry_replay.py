@@ -11,6 +11,7 @@ from tqdm import tqdm
 
 from sportstradamus.books import PLATFORMS
 from sportstradamus.helpers import archive_market
+from sportstradamus.helpers.config import OWNER_ZONE
 from sportstradamus.helpers.io import (
     ENTRY_RESULTS_PATH,
     _atomic_write_parquet,
@@ -193,7 +194,7 @@ def _refresh(cached, captured):
 
 
 def write_entry_results(history: pd.DataFrame) -> None:
-    now = pd.Timestamp.now(entry_boards.BOARD_ZONE).date()
+    now = pd.Timestamp.now(OWNER_ZONE).date()
     results = replay(history, now, read_parquet_safe(ENTRY_RESULTS_PATH))
     _atomic_write_parquet(results, ENTRY_RESULTS_PATH)
 
