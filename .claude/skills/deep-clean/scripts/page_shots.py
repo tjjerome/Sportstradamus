@@ -38,6 +38,11 @@ PHONE = {
 # The custom components draw after Streamlit reports the run finished.
 SETTLE_MS = 6000
 RUN_TIMEOUT_MS = 60000
+# Streamlit scrolls its main pane, not the document, so a full-page shot stops at the first screen:
+# the window grows to the pane's height instead, up to a cap Chromium still renders.
+PANE_HEIGHT_JS = "() => document.querySelector('[data-testid=stMain]').scrollHeight"
+MAX_HEIGHT_PX = 12000
+REFLOW_MS = 2500
 WIDTHS_JS = "() => ({page: document.documentElement.scrollWidth, window: window.innerWidth})"
 
 
@@ -62,11 +67,16 @@ def visit(page, url, image):
     except PlaywrightTimeout:
         errors.append(f"still running after {RUN_TIMEOUT_MS // 1000} s")
     page.wait_for_timeout(SETTLE_MS)
-    page.screenshot(path=str(image), full_page=True)
+    widths, window = page.evaluate(WIDTHS_JS), page.viewport_size
+    tall = max(window["height"], min(page.evaluate(PANE_HEIGHT_JS), MAX_HEIGHT_PX))
+    page.set_viewport_size({"width": window["width"], "height": tall})
+    page.wait_for_timeout(REFLOW_MS)
+    page.screenshot(path=str(image))
+    page.set_viewport_size(window)
     page.remove_listener("console", on_console)
     page.remove_listener("pageerror", on_error)
     return {
-        "widths": page.evaluate(WIDTHS_JS),
+        "widths": widths,
         "console_errors": console,
         "page_errors": errors,
         "exceptions": page.locator('[data-testid="stException"]').all_inner_texts(),
