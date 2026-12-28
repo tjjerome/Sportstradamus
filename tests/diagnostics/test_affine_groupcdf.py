@@ -7,7 +7,6 @@ from scipy.stats import skewnorm
 from sportstradamus.helpers.distributions import skewnormal_loc_from_mean
 from sportstradamus.helpers.integer_distribution import RANDOMIZED_PIT_DRAWS
 from sportstradamus.training import group_conditional_cdf as rushing
-from sportstradamus.training.group_conditional_cdf import _affine as rushing_cdf
 from sportstradamus.training.group_conditional_cdf.probability_pool import (
     apply_probability_pool,
     fit_probability_pool,
@@ -260,11 +259,25 @@ def test_fit_rejects_missing_player_before_string_cast(missing):
 
 
 def test_lambda_ties_prefer_lower_shrink(monkeypatch):
-    monkeypatch.setattr(rushing_cdf, "ks_uniform", lambda _values: 0.25)
-    draws = np.linspace(0.01, 0.99, 250).reshape(25, 10)
-    players = np.array([f"p{i}" for i in range(10)])
+    """Every shrinkage scores the same, so each fold and the final fit keep the lowest."""
+    monkeypatch.setattr(
+        "sportstradamus.training.group_conditional_cdf._affine.ks_uniform", lambda _values: 0.25
+    )
+    predictive, result, line, book, position, player = _synthetic_validation()
 
-    assert rushing_cdf.select_lambda(draws, players) == 0.0
+    fit = rushing.fit_affine_groupcdf(
+        predictive,
+        result,
+        line,
+        book,
+        np.ones(len(result), dtype=bool),
+        position,
+        player,
+        expected_codes=(1, 3),
+    )
+
+    assert fit.fold_lambdas == ((0.0, 0.0),) * rushing.PLAYER_CV_FOLDS
+    assert [group_map["lam"] for group_map in fit.blob["position_cdf"].values()] == [0.0, 0.0]
 
 
 def test_nested_player_cv_fit_is_finite_stable_and_reusable():
