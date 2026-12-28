@@ -53,7 +53,7 @@ attempts on them are pure waste — part of the original "systemic g4 failure" p
 for these retries. Change: encode the shape-bound list so the sweep/confirm machinery skips
 them —
 
-- `_g4_only_retry_wanted` (confirm path) must not fire the calibrated retry on a listed cell;
+- `g4_only_retry_wanted` (confirm path) must not fire the calibrated retry on a listed cell;
 - the board must not nominate a listed cell for a g4-rescue-shaped confirm.
 
 Keep the mechanism boring: a small explicit list or a per-cell stat_meta field, whichever the

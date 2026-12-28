@@ -117,9 +117,9 @@ def test_book_citl_fits_on_quoted_rows_only():
     # Too few quoted rows is identity.
     x, y, book = _citl_synthetic(60, seed=5)
     sparse = np.full(x.size, np.nan)
-    sparse[: posthoc._MIN_FIT_ROWS - 1] = book[: posthoc._MIN_FIT_ROWS - 1]
+    sparse[: posthoc.MIN_FIT_ROWS - 1] = book[: posthoc.MIN_FIT_ROWS - 1]
     assert posthoc.fit_posthoc(_CITL, x, y, book=sparse) is None
-    sparse[posthoc._MIN_FIT_ROWS - 1] = book[posthoc._MIN_FIT_ROWS - 1]
+    sparse[posthoc.MIN_FIT_ROWS - 1] = book[posthoc.MIN_FIT_ROWS - 1]
     assert posthoc.fit_posthoc(_CITL, x, y, book=sparse) is not None
 
 

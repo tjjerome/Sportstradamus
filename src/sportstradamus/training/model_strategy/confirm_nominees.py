@@ -57,7 +57,7 @@ _CONFIRM_CAPABILITIES = frozenset({CAP_CONFIRM, CAP_FULL_HPO, CAP_SCORE, CAP_SER
 # ship the recipes that only pass under real HPO, so nominating the top few — rather than requiring
 # a deterministic `ships` — is what makes confirmation reachable at all for the popular NFL passing
 # markets, whose boards carry zero shipping rows.
-_CONFIRM_TOP_K: int = 3
+CONFIRM_TOP_K: int = 3
 # Controls that change the shape of the predictive distribution, and therefore the PIT Gate 4
 # scores. Two corners agreeing on all of them (and on their family) fail Gate 4 identically.
 _GATE4_MECHANISM_CONTROLS: tuple[str, ...] = (
@@ -213,7 +213,7 @@ def decided_pairs() -> set[tuple[str, str]]:
     )
 
 
-def _gate4_mechanism(candidate: dict) -> tuple[str, ...]:
+def gate4_mechanism(candidate: dict) -> tuple[str, ...]:
     """What a corner does to the predictive PIT — the thing Gate 4 actually scores.
 
     Two corners sharing this key fail Gate 4 the same way, so walking both spends a full-HPO
@@ -239,7 +239,7 @@ def _board_lane(
     :func:`_nominees`), best rank first. The leader always goes first — the board's own opinion is
     the best single guess. After that a corner earns its slot by being *different*: first the
     highest-ranked unseen family, then the highest-ranked unseen Gate-4 mechanism — with a
-    PIT-reshaping corner taking an exactly tied slot (:func:`_next_slot`) — and only then the
+    PIT-reshaping corner taking an exactly tied slot (:func:`next_slot`) — and only then the
     next corner by rank. Without it a cell whose top three rows are near-identical ZINB corners
     spends its whole walk relearning one verdict while a positive DPO or structural row never
     runs.
@@ -256,18 +256,18 @@ def _board_lane(
     families: set[str] = set()
     mechanisms: set[tuple[str, ...]] = set()
     remaining = list(range(len(pool)))
-    while remaining and len(lane) < _CONFIRM_TOP_K:
+    while remaining and len(lane) < CONFIRM_TOP_K:
         pick = (
-            _next_slot(pool, rank_values, remaining, families, mechanisms) if lane else remaining[0]
+            next_slot(pool, rank_values, remaining, families, mechanisms) if lane else remaining[0]
         )
         remaining.remove(pick)
         lane.append(pool[pick])
         families.add(pool[pick]["strategy_slug"])
-        mechanisms.add(_gate4_mechanism(pool[pick]))
+        mechanisms.add(gate4_mechanism(pool[pick]))
     return lane
 
 
-def _next_slot(
+def next_slot(
     pool: list[dict],
     rank_values: list[float],
     remaining: list[int],
@@ -285,15 +285,15 @@ def _next_slot(
     pick = next(unseen_family, None)
     if pick is not None:
         return pick
-    unseen = [index for index in remaining if _gate4_mechanism(pool[index]) not in mechanisms]
+    unseen = [index for index in remaining if gate4_mechanism(pool[index]) not in mechanisms]
     pick = unseen[0] if unseen else remaining[0]
     lane_reshapes = any(mechanism[-1] for mechanism in mechanisms)
-    if not lane_reshapes and not _gate4_mechanism(pool[pick])[-1]:
+    if not lane_reshapes and not gate4_mechanism(pool[pick])[-1]:
         tied_reshaper = next(
             (
                 index
                 for index in unseen
-                if _gate4_mechanism(pool[index])[-1]
+                if gate4_mechanism(pool[index])[-1]
                 and abs(rank_values[index] - rank_values[pick]) <= _SHAPING_SLOT_TIE_TOL
             ),
             None,

@@ -13,7 +13,7 @@ import pytest
 from sportstradamus.helpers import feature_filter, stat_meta
 from sportstradamus.stats import StatsNFL
 from sportstradamus.training.baselines import TARGET_NORMALIZATION_SLUGS, get_target_normalization
-from sportstradamus.training.splits import _SEEDING_REQUIRED_COLUMNS
+from sportstradamus.training.splits import SEEDING_REQUIRED_COLUMNS
 
 
 def test_a_selected_list_holds_every_column_training_reads_by_name():
@@ -22,7 +22,7 @@ def test_a_selected_list_holds_every_column_training_reads_by_name():
             continue
         for market, columns in buckets.get("Selected", {}).items():
             slug = stat_meta[league][market]["target_normalization"]
-            read_by_name = {*_SEEDING_REQUIRED_COLUMNS, "Home"}
+            read_by_name = {*SEEDING_REQUIRED_COLUMNS, "Home"}
             # ratio_projvol's denominator is carried in from the matrix whatever the list holds.
             if slug in TARGET_NORMALIZATION_SLUGS and slug != "ratio_projvol":
                 meta = get_target_normalization(slug).offset_meta(0.0)

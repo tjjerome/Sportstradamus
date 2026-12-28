@@ -15,8 +15,8 @@ from click.testing import CliRunner
 from sportstradamus import data
 from sportstradamus.moneylines import (
     OddsAPIAuthError,
-    _archive_event_props,
-    _historical_observed_at,
+    archive_event_props,
+    historical_observed_at,
 )
 from sportstradamus.scripts import backfill_historical_odds as bho
 
@@ -140,9 +140,9 @@ def test_backfill_close_layer_skips_lines_and_stamps_close_hour(
 
 def test_historical_observed_at_hour_override():
     d = datetime.datetime(2025, 6, 10)
-    assert _historical_observed_at(True, d).hour == 1
-    assert _historical_observed_at(True, d, bho.CLOSE_LAYER_HOUR).hour == 23
-    assert _historical_observed_at(False, d, 23) is None
+    assert historical_observed_at(True, d).hour == 1
+    assert historical_observed_at(True, d, bho.CLOSE_LAYER_HOUR).hour == 23
+    assert historical_observed_at(False, d, 23) is None
 
 
 def _alt_game(market_key, extra_markets=()):
@@ -175,7 +175,7 @@ class _RecordingArchive:
 def test_alternate_market_feeds_ladder_only():
     props = {"MLB": {"batter_hits": "hits", "batter_hits_alternate": "hits"}}
     archive = _RecordingArchive()
-    _archive_event_props(
+    archive_event_props(
         archive, _alt_game("batter_hits_alternate"), "MLB", props, "2025-06-10", None
     )
     assert archive.merged == []
@@ -199,7 +199,7 @@ def test_standard_market_still_prices_ev():
         ],
     )
     archive = _RecordingArchive()
-    _archive_event_props(archive, game, "MLB", props, "2025-06-10", None)
+    archive_event_props(archive, game, "MLB", props, "2025-06-10", None)
     assert [(m, p) for m, p, _ in archive.merged] == [("hits", "Aaron Judge")]
     (_market, _entity, _book, rungs) = archive.ladders[0]
     assert len(rungs) == 4

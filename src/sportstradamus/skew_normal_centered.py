@@ -36,7 +36,7 @@ from sportstradamus.skew_normal import SkewNormal, SkewNormalTorch
 # cancellation territory (alpha ~ 250, exploding hessians; observed killing
 # boosting at ~4 rounds). 0.99 keeps the radicand at ~3.4e-3 (alpha capped
 # ~28.4), float32-safe with bounded hessians.
-_GAMMA1_MAX = 0.99
+GAMMA1_MAX = 0.99
 
 # Floor on the alpha radicand 1 - (pi/2 - 1) r^2. At the gamma1 bound its true
 # value is ~3.4e-3; the floor only absorbs float noise, it never binds in exact
@@ -50,8 +50,8 @@ _SQRT_2_OVER_PI = math.sqrt(2.0 / math.pi)
 
 
 def _gamma1_response(x):
-    """Bounded response for the skewness head: (-_GAMMA1_MAX, _GAMMA1_MAX)."""
-    return _GAMMA1_MAX * torch.tanh(x)
+    """Bounded response for the skewness head: (-GAMMA1_MAX, GAMMA1_MAX)."""
+    return GAMMA1_MAX * torch.tanh(x)
 
 
 def centered_to_direct(mean, sd, gamma1, xp):
@@ -112,7 +112,7 @@ class CenteredSkewNormal(SkewNormal):
     sd : torch.Tensor
         Predictive standard deviation (strictly positive).
     gamma1 : torch.Tensor
-        Pearson skewness, bounded to (-_GAMMA1_MAX, _GAMMA1_MAX) by a tanh
+        Pearson skewness, bounded to (-GAMMA1_MAX, GAMMA1_MAX) by a tanh
         response.
 
     Constructor arguments are identical to :class:`SkewNormal` (stabilization,

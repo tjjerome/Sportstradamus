@@ -14,7 +14,7 @@ exposed by :mod:`sportstradamus.stats.nfl_fp_weekly`, so
 target ``(season, week)`` and get a leakage-clean lookback profile that
 plugs into the same downstream code path as :func:`load_one_year`.
 
-The bridge is a single recipe table — :data:`_AGGREGATE_RECIPES` — that
+The bridge is a single recipe table — :data:`AGGREGATE_RECIPES` — that
 encodes, per output column, which file_kind to read and which aggregation
 pattern (sum / weighted_rate / weighted_mean / game_mean from
 :mod:`nfl_fp_aggregation`) turns the per-game rows into a season-to-date
@@ -124,7 +124,7 @@ class _Recipe:
 #
 # Recipes that need a multi-column formula (ANY/A, sep_routes_mean) are
 # computed in :func:`_derive_aggregate_metrics` after this table runs.
-_AGGREGATE_RECIPES: tuple[_Recipe, ...] = (
+AGGREGATE_RECIPES: tuple[_Recipe, ...] = (
     # passing_advanced -- QB primary file
     _Recipe("pass_adv_DB", "passing_advanced", "sum", ("playerStatsPassingDropbacksTotal",)),
     _Recipe("pass_adv_SCRM", "passing_advanced", "sum", ("playerStatsPassingScramblesTotal",)),
@@ -1017,7 +1017,7 @@ def load_through_one_year(
     """Aggregate per-game FP snapshots into a leakage-clean comp profile.
 
     Reads weeks ``1..target_week`` of ``season`` from
-    :func:`nfl_fp_weekly.load_through`, applies :data:`_AGGREGATE_RECIPES`
+    :func:`nfl_fp_weekly.load_through`, applies :data:`AGGREGATE_RECIPES`
     per file_kind, joins PBP/NGS aggregates the same way
     :func:`nfl_fp_loader.load_one_year` does, and returns a DataFrame
     with the same downstream shape (indexed by accent-stripped player
@@ -1139,13 +1139,13 @@ def _broadcast_team_coverage(
 
 
 def _aggregate_recipes(windows: Sequence[tuple[int, int, int]]) -> pd.DataFrame:
-    """Apply :data:`_AGGREGATE_RECIPES`, grouping reads by file_kind to avoid duplicate IO.
+    """Apply :data:`AGGREGATE_RECIPES`, grouping reads by file_kind to avoid duplicate IO.
 
     Pools per-game rows across every window before per-recipe aggregation
     so a player's stats from multiple seasons land in one aggregate row.
     """
     by_kind: dict[str, list[_Recipe]] = {}
-    for recipe in _AGGREGATE_RECIPES:
+    for recipe in AGGREGATE_RECIPES:
         by_kind.setdefault(recipe.file_kind, []).append(recipe)
 
     out = pd.DataFrame()
@@ -1153,7 +1153,7 @@ def _aggregate_recipes(windows: Sequence[tuple[int, int, int]]) -> pd.DataFrame:
         df = _load_kind_multi(windows, file_kind)
         if df.empty:
             continue
-        kind_frame = _apply_recipes(df, recipes)
+        kind_frame = apply_recipes(df, recipes)
         if kind_frame.empty:
             continue
         out = out.combine_first(kind_frame) if not out.empty else kind_frame
@@ -1172,7 +1172,7 @@ def _load_kind_multi(windows: Sequence[tuple[int, int, int]], file_kind: str) ->
     return pd.concat(frames, ignore_index=True)
 
 
-def _apply_recipes(df: pd.DataFrame, recipes: Sequence[_Recipe]) -> pd.DataFrame:
+def apply_recipes(df: pd.DataFrame, recipes: Sequence[_Recipe]) -> pd.DataFrame:
     """Run each recipe against the file's per-game DataFrame, return a wide frame."""
     out = pd.DataFrame()
     for recipe in recipes:
@@ -1203,7 +1203,7 @@ def _dispatch(df: pd.DataFrame, recipe: _Recipe) -> pd.Series | None:
     return None
 
 
-def _iter_bucket_payloads(df: pd.DataFrame) -> Iterator[tuple[object, dict[str, object]]]:
+def iter_bucket_payloads(df: pd.DataFrame) -> Iterator[tuple[object, dict[str, object]]]:
     """Yield ``(player_id, payload)`` for each row whose JSON ``bucket`` parses to a dict.
 
     Shared preamble for the separation/coverage aggregators — each reads the
@@ -1244,7 +1244,7 @@ def _explode_scheme_long_rows(df, schemes, value_key, weight_key, bucket_col):
     and rows missing the value or weight key.
     """
     long_rows: list[dict[str, object]] = []
-    for player_id, payload in _iter_bucket_payloads(df):
+    for player_id, payload in iter_bucket_payloads(df):
         for bucket_name, key in schemes.items():
             inner = payload.get(key)
             if not isinstance(inner, dict):
@@ -1269,7 +1269,7 @@ def _explode_route_long_rows(df, value_key, weight_key):
     column whose top-level keys are route names (not a fixed scheme map).
     """
     long_rows: list[dict[str, object]] = []
-    for player_id, payload in _iter_bucket_payloads(df):
+    for player_id, payload in iter_bucket_payloads(df):
         for route_key, route_payload in payload.items():
             if not isinstance(route_payload, dict):
                 continue
@@ -1526,7 +1526,7 @@ def _aggregate_separation_by_alignment_bucket(
         return pd.DataFrame()
 
     long_rows: list[dict[str, object]] = []
-    for player_id, payload in _iter_bucket_payloads(df):
+    for player_id, payload in iter_bucket_payloads(df):
         for align_name, key in _SEP_BY_ALIGNMENT_BUCKETS.items():
             inner = payload.get(key)
             if not isinstance(inner, dict):

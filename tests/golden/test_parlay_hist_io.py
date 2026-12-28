@@ -326,7 +326,7 @@ def test_resolve_grades_power_flex_and_skips_unplayed(tmp_path, monkeypatch):
     )
     io.write_user_slips(slips)
 
-    graded, _ = nightly._resolve_user_slips(stats, history_only=False)
+    graded, _ = nightly.resolve_user_slips(stats, history_only=False)
     assert graded == 3  # the unplayed slip is skipped, not graded
 
     out = io.read_settled_slips().set_index("slip_id")

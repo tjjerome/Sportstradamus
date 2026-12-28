@@ -97,12 +97,12 @@ def _history_path(league: str) -> Path:
     return LEAGUES_DIR / league.lower() / "weather_history.parquet"
 
 
-def _cost(variables: int, start: date, end: date) -> float:
+def request_cost(variables: int, start: date, end: date) -> float:
     days = (end - start).days + 1
     return max(1, variables / _BILLED_VARIABLES * max(1, days / _BILLED_DAYS))
 
 
-def _spans(days: list[date], variables: int) -> list[list[date]]:
+def request_spans(days: list[date], variables: int) -> list[list[date]]:
     """Inclusive date spans covering ``days``, one request each.
 
     Consecutive days form runs; a run joins the span before it, gap and all, while one request
@@ -116,8 +116,8 @@ def _spans(days: list[date], variables: int) -> list[list[date]]:
             runs.append([day, day])
     spans = runs[:1]
     for start, end in runs[1:]:
-        joined = _cost(variables, spans[-1][0], end)
-        if joined <= _cost(variables, *spans[-1]) + _cost(variables, start, end):
+        joined = request_cost(variables, spans[-1][0], end)
+        if joined <= request_cost(variables, *spans[-1]) + request_cost(variables, start, end):
             spans[-1][1] = end
         else:
             spans.append([start, end])
@@ -174,14 +174,16 @@ def _plan(
     plan = []
     for (season, source, _), venue_games in missing[~dome].groupby(["season", "source", "venue"]):
         variables = len(_VARIABLES[source])
-        for start, end in _spans([*venue_games["first_day"], *venue_games["last_day"]], variables):
+        for start, end in request_spans(
+            [*venue_games["first_day"], *venue_games["last_day"]], variables
+        ):
             inside = venue_games[venue_games["first_day"].between(start, end)]
-            cost = _cost(variables, start, end)
+            cost = request_cost(variables, start, end)
             plan.append(_Request(league, season, source, start, end, inside, cost))
     return plan, missing[dome]
 
 
-def _by_lead(hourly: pd.DataFrame) -> pd.DataFrame:
+def by_lead(hourly: pd.DataFrame) -> pd.DataFrame:
     """A Previous Runs reply long: one row per (venue, forecast_hour, lead_days)."""
     leads = [
         hourly[["venue", "forecast_hour", *cols]].rename(columns=cols).assign(lead_days=lead)
@@ -209,7 +211,7 @@ def _fetch(request: _Request) -> tuple[pd.DataFrame, float]:
         )
     response.raise_for_status()
     hourly = weather.hourly_frame(response.json(), venue["venue"].tolist())
-    hourly = _by_lead(hourly) if request.source == "previous_runs" else hourly.assign(lead_days=0)
+    hourly = by_lead(hourly) if request.source == "previous_runs" else hourly.assign(lead_days=0)
     rows = weather.window_rows(request.games, hourly).assign(
         precipitation_probability=np.nan, source=request.source
     )

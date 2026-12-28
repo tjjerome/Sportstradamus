@@ -34,7 +34,7 @@ from sportstradamus.training.role_specs import (
     position_label,
     role_spec_for,
 )
-from sportstradamus.training.splits import _SEEDING_REQUIRED_COLUMNS, step_build_splits
+from sportstradamus.training.splits import SEEDING_REQUIRED_COLUMNS, step_build_splits
 
 
 def test_tie_is_half_an_over_and_a_missing_side_an_under():
@@ -195,7 +195,7 @@ def test_prune_keeps_the_seeding_columns_even_when_constant():
 
     keep = _trained_columns(X)
 
-    for col in _SEEDING_REQUIRED_COLUMNS:
+    for col in SEEDING_REQUIRED_COLUMNS:
         assert col in keep, f"{col} must survive pruning (consumed by set_model_start_values)"
     assert "informative_feature" in keep
     assert "unrelated_constant" not in keep
@@ -401,7 +401,7 @@ def test_plain_model_beats_a_noisier_served_mean_and_reads_priced_rows_by_label(
     assert diagnostics["plain_mse_ratio_priced"] == pytest.approx(
         plain_error[priced].mean() / served_error[priced].mean()
     )
-    assert 0 < diagnostics["plain_rounds"] < plain_baseline._MAX_ROUNDS
+    assert 0 < diagnostics["plain_rounds"] < plain_baseline.MAX_ROUNDS
     np.testing.assert_array_equal(plain.booster.predict(splits["X_test"]), plain.predictions)
     for key, frame in before.items():
         assert frame.equals(splits[key]), f"fit_plain_baseline changed splits[{key!r}]"
@@ -409,7 +409,7 @@ def test_plain_model_beats_a_noisier_served_mean_and_reads_priced_rows_by_label(
     # Early stopping reads the newest rows of the train part, and never a test row.
     train = splits["y_train"].index
     fit_rows, stop_rows = seen["fit"], seen["stop"]
-    assert len(fit_rows) == int(len(train) * plain_baseline._FIT_SHARE)
+    assert len(fit_rows) == int(len(train) * plain_baseline.FIT_SHARE)
     assert fit_rows.append(stop_rows).sort_values().equals(train)
     assert dates.loc[stop_rows].min() >= dates.loc[fit_rows].max()
     assert not fit_rows.append(stop_rows).isin(splits["X_test"].index).any()

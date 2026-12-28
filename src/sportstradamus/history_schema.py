@@ -78,7 +78,7 @@ DECISION_COLS = [
     *GAME_HISTORY_COLS,
     # One UTC stamp per prophecize run, so a row joins the archive state that run saw. A
     # row is the last scoring whose board went out before its game
-    # (prediction.cli._recordable); realized.settled_offers counts a prop at the lines
+    # (prediction.cli.recordable_rows); realized.settled_offers counts a prop at the lines
     # that scoring still held.
     "Scored At",
     # The sportsbook consensus line, NaN when no sportsbook posts one.

@@ -31,7 +31,7 @@ from sportstradamus.dashboard import assets, theme
 from sportstradamus.dashboard.components import form_spark
 from sportstradamus.dashboard.components.form_spark import form_sparks
 from sportstradamus.dashboard.components.glyphs import game_shape_glyph
-from sportstradamus.dashboard.components.satellite_picker import _PER_GAME_CAP, satellite_groups
+from sportstradamus.dashboard.components.satellite_picker import PER_GAME_CAP, satellite_groups
 from sportstradamus.dashboard.components.spark_svg import form_svg, move_color, movement_svg
 from sportstradamus.dashboard.components.tickets import build_tickets
 from sportstradamus.dashboard.theme import GRAY, GRAY_SECONDARY, team_colors
@@ -508,7 +508,7 @@ def _offer(player, market, bet, line, game, team, platform, ev):
 def test_caps_per_game_and_ranks_games_by_best_ev():
     rows = [
         _offer(f"P{i}", "PTS", "Over", 20 + i, "BOS/MIA", "BOS", "Underdog", 0.80 + i * 0.001)
-        for i in range(_PER_GAME_CAP + 3)
+        for i in range(PER_GAME_CAP + 3)
     ]
     rows.append(_offer("Top", "PTS", "Over", 40.5, "DEN/LAL", "DEN", "Underdog", 0.95))
     groups = satellite_groups(
@@ -519,19 +519,19 @@ def test_caps_per_game_and_ranks_games_by_best_ev():
     )
     assert groups[0][0] == "DEN/LAL"  # the highest-EV leg leads
     bos = dict(groups)["BOS/MIA"]
-    assert len(bos) == _PER_GAME_CAP  # capped per game
-    assert [r["Player"] for r in bos] == [f"P{i}" for i in range(_PER_GAME_CAP + 2, 2, -1)]
+    assert len(bos) == PER_GAME_CAP  # capped per game
+    assert [r["Player"] for r in bos] == [f"P{i}" for i in range(PER_GAME_CAP + 2, 2, -1)]
 
 
 def test_a_legs_alt_lines_count_once_at_their_best_ev():
     """Alt lines share one leg key, so they are one sky star and take one slot of the cap."""
     alts = [
         _offer("Alt", "PTS", "Over", 20.5 + i, "BOS/MIA", "BOS", "Underdog", 0.99 - i * 0.01)
-        for i in range(_PER_GAME_CAP)
+        for i in range(PER_GAME_CAP)
     ]
     others = [
         _offer(f"P{i}", "REB", "Over", 8.5, "BOS/MIA", "MIA", "Underdog", 0.80 - i * 0.01)
-        for i in range(_PER_GAME_CAP - 1)
+        for i in range(PER_GAME_CAP - 1)
     ]
     # Worst alt line first, so keeping a key's first row instead of its best one fails.
     offers = pd.DataFrame([*reversed(alts), *others])
@@ -539,7 +539,7 @@ def test_a_legs_alt_lines_count_once_at_their_best_ev():
         offers, focus=("NBA", "2026-06-14", "NYK/SAS"), platform="Underdog", exclude_keys=set()
     )
     rows = dict(groups)["BOS/MIA"]
-    assert [r["Player"] for r in rows] == ["Alt", *(f"P{i}" for i in range(_PER_GAME_CAP - 1))]
+    assert [r["Player"] for r in rows] == ["Alt", *(f"P{i}" for i in range(PER_GAME_CAP - 1))]
     assert rows[0]["Line"] == 20.5
 
 

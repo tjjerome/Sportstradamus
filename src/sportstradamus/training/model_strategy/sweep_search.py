@@ -106,7 +106,7 @@ def _record_scored(
     write, an interrupt anywhere in a multi-hour cell throws away every corner it had trained.
     """
     if out is not None:
-        upsert_cell(_rank_cell_board(league, market, scored, discounts, veto_discounts), out)
+        upsert_cell(rank_cell_board(league, market, scored, discounts, veto_discounts), out)
 
 
 def _echo_scored(
@@ -162,7 +162,7 @@ def _scored_incumbent(
     return {corner_fingerprint(spec, corner, str(context.matrix_sha256)): row}, baseline
 
 
-def _shaping_probes(
+def shaping_probes(
     context: CellContext,
     families: tuple[str, ...],
     evaluated: dict[str, dict[str, object]],
@@ -352,13 +352,13 @@ def search_cell(
             callbacks=[state.stop_if_done, stop_when_budget_spent],
         )
         scored.update(
-            _shaping_probes(
+            shaping_probes(
                 context, families, evaluated, scored, discounts, baseline, timeout_s, progress
             )
         )
         echo_best_excluded(league, market, scored)
         _record_scored(league, market, scored, discounts, veto_discounts, out)
-    return _rank_cell_board(league, market, scored, discounts, veto_discounts)
+    return rank_cell_board(league, market, scored, discounts, veto_discounts)
 
 
 def _prior_standings(evaluated: dict[str, dict[str, object]]) -> list[tuple[str, float]]:
@@ -409,7 +409,7 @@ def _with_incumbent_margin(rows: list[dict[str, object]], context: CellContext) 
     ]
 
 
-def _rank_cell_board(
+def rank_cell_board(
     league: str,
     market: str,
     scored: dict[str, dict[str, object]],

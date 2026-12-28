@@ -241,7 +241,7 @@ def fill_from_archive(
     read and the instant it must be past to carry a close: the read is reproducible only
     from then on, and before it returns the newest quote so far. So a row whose kickoff
     is still ahead of ``now`` is left unfilled, and one that already carries a close
-    loses its closing trio: ``prediction.cli._upsert_history`` lets a closed row beat
+    loses its closing trio: ``prediction.cli.upserted_history`` lets a closed row beat
     every later scoring of the same offer, so a row closed early stops updating before
     its game. A row with neither a kickoff nor a parseable date has nothing to wait for
     and is filled whenever it is pending.

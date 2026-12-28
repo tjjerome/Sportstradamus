@@ -274,7 +274,7 @@ def annotate_quote_provenance(frame: pd.DataFrame, quotes: Sequence[TrainingQuot
 
     The columns let a served leg be traced to its quote (cohort or component sum, how many
     books, what line, how fresh). Two scoring steps read them, both in
-    ``model_prob._served_over_and_push``: the model path anchors an offer off an authentic
+    ``model_prob.served_over_and_push``: the model path anchors an offer off an authentic
     quote's ``Quote Line`` at the price it serves there, and a pickle's ``book_pull`` pulls an
     authentic row's price toward the book's. ``None`` marks a row no servable quote backed,
     the model path's model-only blend, and leaves its columns None/NaN/NaT.

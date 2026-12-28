@@ -47,7 +47,7 @@ league; the live instruments (§6) read the fixed versions over a stable window;
 3. **The offline gates are optimistic by construction.** The held-out 30 % is split into validation and
    test by a hash of (Player, Date): the two halves cover the same period and the same games, and every
    calibrator (temperature, blend weight, post-hoc correctors, dispersion) is fit on the validation half
-   and scored on the interleaved test half. The confirm walk (`model_strategy/confirm.py::_walk_nominees`)
+   and scored on the interleaved test half. The confirm walk (`model_strategy/confirm.py::walk_nominees`)
    retrains a cell's nominees in order and ships the first one that passes the gates on those test rows
    (NFL yards shipped its third nominee; the ledger holds 81 full-HPO attempts over 15 NFL cells, 27
    shipped); the Gate-4 near-miss retry, the supersede comparisons and the manual ship flips read the

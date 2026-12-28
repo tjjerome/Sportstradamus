@@ -15,13 +15,13 @@ from scipy.stats import skewnorm
 
 from sportstradamus.helpers import skewnormal_loc_from_mean
 from sportstradamus.training import group_conditional_cdf as receiving
-from sportstradamus.training.group_conditional_cdf._line_head import fit_temperature_two_part
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part_support import (
-    _two_part_nested_support_audit,
-)
+from sportstradamus.training.group_conditional_cdf import fit_temperature_two_part
 from sportstradamus.training.group_conditional_cdf.pipeline_steps_two_part import (
-    _skewnormal_cdf_endpoints,
     pin_two_part_grouping,
+    skewnormal_cdf_endpoints,
+)
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_two_part_support import (
+    two_part_nested_support_audit,
 )
 from sportstradamus.training.structural_context import build_two_part_context
 from sportstradamus.training.structural_strategies import ROLE_COLUMNS, TWO_PART_STRATEGY
@@ -201,9 +201,7 @@ def _support_audit_frame(
 
 def test_support_audit_falls_back_to_role_only_when_position_granular_fails():
     result, outcome, authentic, players, roles, positions = _support_audit_frame()
-    audit = _two_part_nested_support_audit(
-        result, outcome, authentic, players, roles, positions, ()
-    )
+    audit = two_part_nested_support_audit(result, outcome, authentic, players, roles, positions, ())
     assert audit["grouping"] == "role_only"
     assert set(audit["positive_map_minimum_support"]) == set(receiving.ROLE_VALUES)
 
@@ -266,7 +264,7 @@ def test_receiving_endpoint_helper_preserves_role_specific_zero_atom():
     gate = np.array([0.18, 0.06])
     points = np.array([0.0, 12.0])
 
-    lower, upper = _skewnormal_cdf_endpoints(mean, sigma, alpha, gate, points)
+    lower, upper = skewnormal_cdf_endpoints(mean, sigma, alpha, gate, points)
     loc = skewnormal_loc_from_mean(mean, sigma, alpha)
     base = skewnorm.cdf(points, alpha, loc=loc, scale=sigma)
 

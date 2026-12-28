@@ -70,7 +70,7 @@ _ONE_SIDED_TOL = 0.02
 # The archive prices a one-sided Underdog rung through UNDERDOG_BOOST_BASELINE, so a rung
 # last polled before the deploy that moved it (archive clock, naive UTC) holds the old value.
 _BASELINE_BEFORE_MOVE = 1.78
-_BASELINE_MOVED_AT = pd.Timestamp("2026-10-05 12:00")
+BASELINE_MOVED_AT = pd.Timestamp("2026-10-05 12:00")
 
 # Spec section 6 (reproduction line): a version's first four served days against the rest.
 FRESH_VERSION_DAYS = 3
@@ -161,7 +161,7 @@ def side_boosts(rungs: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     per_boost = platform_payout(1.0, rungs["Platform"])  # full payout per unit of raw boost
     # What the archive counted a unit of raw boost as when it stored a one-sided price.
-    at_old_baseline = rungs["Platform"].eq("Underdog") & (rungs["last_poll"] < _BASELINE_MOVED_AT)
+    at_old_baseline = rungs["Platform"].eq("Underdog") & (rungs["last_poll"] < BASELINE_MOVED_AT)
     stored_per_boost = np.where(at_old_baseline, _BASELINE_BEFORE_MOVE, per_boost)
     live_payout = rungs["Live Boost"] * per_boost
     price = {"Over": rungs["p_dfs"], "Under": 1 - rungs["p_dfs"]}
@@ -322,7 +322,7 @@ def _in_scope(frame: pd.DataFrame, scope: str, key: str) -> pd.DataFrame:
     return frame if scope == "overall" else frame[frame[_SCOPE_COLUMNS[scope]].eq(key)]
 
 
-def _summarize(
+def summarize(
     rungs: pd.DataFrame,
     selected: pd.DataFrame,
     trained: pd.DataFrame,
@@ -375,7 +375,7 @@ def _summarize(
     return pd.DataFrame(records)
 
 
-def _cell_sidecar(
+def cell_sidecar(
     summary: pd.DataFrame, windows: pd.DataFrame, knobs: dict[str, dict], start: str
 ) -> pd.DataFrame:
     """One row per cell for ``TAIL_SCORECARD_PATH``, the gap read graduation shows beside the gates.
@@ -398,7 +398,7 @@ def _cell_sidecar(
     return sidecar[_SIDECAR_COLUMNS].astype(_SIDECAR_DTYPES)
 
 
-def _write_sidecar(sidecar: pd.DataFrame, path: Path) -> None:
+def write_sidecar(sidecar: pd.DataFrame, path: Path) -> None:
     """Upsert by cell: a --league run replaces its own cells' rows and keeps every other row.
 
     A cell this run did not score keeps its last read (``computed_at`` dates it), so a
@@ -539,10 +539,10 @@ def main(leagues: tuple[str, ...], archive: Path, out: Path, parquet: Path) -> N
     )
     live = live[live["Date"].le(live["Date End"])]
 
-    summary = _summarize(rungs, selected, trained, live, pd.DataFrame(cells))
+    summary = summarize(rungs, selected, trained, live, pd.DataFrame(cells))
     information = information_table(pd.concat(informative, ignore_index=True), _BOOTSTRAP_SEED)
     pd.concat([summary, information, skipped], ignore_index=True).to_csv(out, index=False)
-    _write_sidecar(_cell_sidecar(summary, windows, knobs, start), parquet)
+    write_sidecar(cell_sidecar(summary, windows, knobs, start), parquet)
 
     _print_tables(summary, information, overround)
     print(f"wrote {out} and {parquet}")

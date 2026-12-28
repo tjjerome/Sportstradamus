@@ -32,7 +32,7 @@ from sportstradamus.dashboard.components.deep_dive_movement import (
     render_movement_tab,
 )
 from sportstradamus.dashboard.components.deep_dive_tabs import (
-    _ranked_partners,
+    ranked_partners,
     render_comps_tab,
     render_other_stats_tab,
 )
@@ -42,7 +42,7 @@ from sportstradamus.dashboard.theme import DIVERGING_COLORS, GRAY, GREEN, RED
 from sportstradamus.helpers import stat_map
 from sportstradamus.helpers.io import LINE_MOVEMENT_COLS, SIM_LEG_KEYS
 from sportstradamus.leg_schema import build_leg, leg_label
-from sportstradamus.prediction.correlation import _corr_partners
+from sportstradamus.prediction.correlation import corr_partners
 from tests.golden.sim_game_rows import sim_games
 
 _SIM_SCAR = '<div class="celestial-kicker">◈ Game simulation — coming</div>'
@@ -679,7 +679,7 @@ def test_render_draws_both_lines_moves_then_chart_at_the_rows_line(monkeypatch):
 
 def _corr_fixture() -> tuple[pd.DataFrame, dict, dict]:
     """A focus offer (idx 10) + two candidates (11, 12) on a non-0-based index, plus the
-    pair map carrying their positive rho — the shape ``_ranked_partners``
+    pair map carrying their positive rho — the shape ``ranked_partners``
     resolves against. The fit and the claim rank the two pairs in opposite orders."""
     filtered = pd.DataFrame(
         {
@@ -729,9 +729,7 @@ def test_ranked_partners_list_every_priced_pair_best_ev_first():
     """Both pairs price under 1 and still show, by the fitted EV: the claim would put
     J. Young first."""
     filtered, focus_leg, pair_rho = _corr_fixture()
-    ranked = _ranked_partners(
-        [_YOUNG, _BOSTON], filtered, focus_leg, pair_rho, _NO_MODS, "Underdog"
-    )
+    ranked = ranked_partners([_YOUNG, _BOSTON], filtered, focus_leg, pair_rho, _NO_MODS, "Underdog")
 
     assert [(item["player"], idx) for item, idx, _pair in ranked] == [
         ("A. Boston", 12),
@@ -778,7 +776,7 @@ def test_line_partners_follow_the_priced_pairs_by_lift():
     lva = {"player": "LVA", "market": "Points", "bet": "Over", "line": 88.5, "mult": 1.08}
     ind = {"player": "IND", "market": "Points", "bet": "Over", "line": 81.5, "mult": 1.15}
 
-    ranked = _ranked_partners(
+    ranked = ranked_partners(
         [lva, _YOUNG, ind, _BOSTON], filtered, focus_leg, pair_rho, _NO_MODS, "Underdog"
     )
     assert [(idx, pair is None) for _item, idx, pair in ranked] == [
@@ -796,7 +794,7 @@ def test_line_partners_follow_the_priced_pairs_by_lift():
         ],
         index=[15, 16, 17],
     )
-    capped = _ranked_partners(
+    capped = ranked_partners(
         [lva, ind, _YOUNG, _BOSTON, *extra],
         pd.concat([filtered, extra_rows]),
         focus_leg,
@@ -893,7 +891,7 @@ def test_corr_partner_lookup_pins_platform_across_markets_and_lines():
     check — two different props on the same player would collide (and, since
     ``filtered`` can hold both platforms at once on Board, so could two books' rows).
     The structured partner record now carries player/market/bet/line, and
-    ``_ranked_partners`` resolves it via ``find_offer_idx`` pinned to the *displayed
+    ``ranked_partners`` resolves it via ``find_offer_idx`` pinned to the *displayed
     offer's own* platform — the fix threaded through in this task."""
     filtered = pd.DataFrame(
         {
@@ -938,7 +936,7 @@ def test_stored_partner_resolves_on_a_board_renamed_through_the_platform_map():
     )
     board = scored.assign(Market=scored["Market"].map(stat_map["Underdog"]), Platform="Underdog")
 
-    partners = _corr_partners(scored, stat_map["Underdog"])
+    partners = corr_partners(scored, stat_map["Underdog"])
 
     assert [find_offer_idx(partner, board, platform="Underdog") for partner in partners] == [0, 1]
     assert [leg_label(partner) for partner in partners] == [

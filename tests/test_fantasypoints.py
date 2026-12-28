@@ -1488,7 +1488,7 @@ def _available_columns_by_file_kind() -> dict[str, dict[str, set[str]]]:
     for spec in load_catalog(FP_SOURCE.catalog_path):
         path = parquet_path_for_spec(spec, season=2026, week=1)
         grain = "player" if transform_mod.PLAYER_DATA_BASE in path.parents else "team"
-        key = column_map.map_key(*transform_mod._route_spec(spec))
+        key = column_map.map_key(*transform_mod.route_spec(spec))
         entry = column_map.load_column_map().get(key, {})
         legacy = set(entry.get("rename", {}).values()) | set(entry.get("derive", {}))
         if entry.get("bucket"):
@@ -1537,8 +1537,8 @@ def test_every_aggregate_output_column_survives_the_new_schema():
     available = _available_columns_by_file_kind()
     unsatisfiable = {}
     for recipes, grain in (
-        (nfl_fp_weekly_aggregate._AGGREGATE_RECIPES, "player"),
-        (nfl_fp_team_weekly_aggregate._ALL_RECIPES, "team"),
+        (nfl_fp_weekly_aggregate.AGGREGATE_RECIPES, "player"),
+        (nfl_fp_team_weekly_aggregate.ALL_RECIPES, "team"),
     ):
         by_output = {}
         for recipe in recipes:

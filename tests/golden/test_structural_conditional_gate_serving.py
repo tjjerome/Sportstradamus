@@ -18,11 +18,11 @@ from scipy.stats import skewnorm
 
 from sportstradamus.helpers import skewnormal_loc_from_mean
 from sportstradamus.model.model_prob import (
-    _affine_candidate_calibration,
-    _apply_affine_candidate_distribution,
-    _apply_two_part_candidate_distribution,
-    _two_part_candidate_state,
+    apply_affine_candidate_distribution,
+    apply_two_part_candidate_distribution,
     build_prob_params,
+    validated_affine_calibration,
+    validated_two_part_state,
 )
 from sportstradamus.training.group_conditional_cdf import (
     AffinePredictive,
@@ -154,7 +154,7 @@ def _two_part_frame(book_over=(0.58, 0.44)) -> pd.DataFrame:
 
 
 def test_receiving_candidate_live_endpoint_operator_matches_shared_application():
-    calibration, routing = _two_part_candidate_state(_two_part_candidate_blob())
+    calibration, routing = validated_two_part_state(_two_part_candidate_blob())
     frame = _two_part_frame()
     mean = np.array([38.0, 27.0])
     line = frame["Line"].to_numpy()
@@ -181,7 +181,7 @@ def test_receiving_candidate_live_endpoint_operator_matches_shared_application()
         np.array([True, True]),
     )
 
-    served = _apply_two_part_candidate_distribution(
+    served = apply_two_part_candidate_distribution(
         frame, mean, calibration, routing, _TWO_PART_SPEC
     )
 
@@ -194,13 +194,13 @@ def test_receiving_candidate_live_endpoint_operator_matches_shared_application()
 def test_receiving_candidate_calibration_roundtrip_is_serve_exact():
     calibration = _two_part_calibration_blob()
     restored = deserialize_two_part_calibration(serialize_two_part_calibration(calibration))
-    original_state = _two_part_candidate_state(_two_part_candidate_blob(calibration))
-    restored_state = _two_part_candidate_state(_two_part_candidate_blob(restored))
+    original_state = validated_two_part_state(_two_part_candidate_blob(calibration))
+    restored_state = validated_two_part_state(_two_part_candidate_blob(restored))
     frame = _two_part_frame()
     mean = np.array([38.0, 27.0])
 
-    original = _apply_two_part_candidate_distribution(frame, mean, *original_state, _TWO_PART_SPEC)
-    reloaded = _apply_two_part_candidate_distribution(frame, mean, *restored_state, _TWO_PART_SPEC)
+    original = apply_two_part_candidate_distribution(frame, mean, *original_state, _TWO_PART_SPEC)
+    reloaded = apply_two_part_candidate_distribution(frame, mean, *restored_state, _TWO_PART_SPEC)
 
     for field in original.__dataclass_fields__:
         np.testing.assert_array_equal(getattr(original, field), getattr(reloaded, field))
@@ -229,7 +229,7 @@ def test_receiving_candidate_rejects_partial_artifact_state(mutate, message):
     mutate(experiment)
 
     with pytest.raises(ValueError, match=message):
-        _two_part_candidate_state(experiment)
+        validated_two_part_state(experiment)
 
 
 def test_two_part_candidate_serves_on_non_nfl_cell_without_preauthoring():
@@ -293,7 +293,7 @@ def test_two_part_candidate_serves_on_non_nfl_cell_without_preauthoring():
         "calibration": calibration,
     }
 
-    calibration_state, routing = _two_part_candidate_state(blob)
+    calibration_state, routing = validated_two_part_state(blob)
 
     frame = pd.DataFrame(
         {
@@ -308,7 +308,7 @@ def test_two_part_candidate_serves_on_non_nfl_cell_without_preauthoring():
             spec.role_columns[2]: [0.58, 0.52],
         }
     )
-    served = _apply_two_part_candidate_distribution(
+    served = apply_two_part_candidate_distribution(
         frame, np.array([26.0, 17.0]), calibration_state, routing, spec
     )
 
@@ -353,7 +353,7 @@ def _affine_candidate_blob() -> dict:
 
 def test_rushing_candidate_live_distribution_matches_shared_application():
     experiment = _affine_candidate_blob()
-    calibration = _affine_candidate_calibration(experiment)
+    calibration = validated_affine_calibration(experiment)
     frame = pd.DataFrame(
         {
             "Player position": [1, 3],
@@ -379,7 +379,7 @@ def test_rushing_candidate_live_distribution_matches_shared_application():
         frame["Player position"].to_numpy(),
     )
 
-    served_mean, served_over = _apply_affine_candidate_distribution(
+    served_mean, served_over = apply_affine_candidate_distribution(
         frame,
         conditional_mean,
         calibration,

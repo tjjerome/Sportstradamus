@@ -21,10 +21,10 @@ from scipy.stats import nbinom, norm, poisson, skewnorm
 from sportstradamus.helpers import DecodedParams, predictive_std, shape_from_moments
 from sportstradamus.helpers import integer_distribution as integer
 from sportstradamus.helpers.distributions import (
-    _SN_CENTERED_GAMMA1_BOUND,
     DP_PHI_CEILING,
     DP_PHI_FLOOR,
     ONE_SIDED_JUICE,
+    SN_CENTERED_GAMMA1_BOUND,
     decode_predictive_mean,
     dp_crps,
     dp_log_pmf_grid,
@@ -398,7 +398,7 @@ def test_centered_skewnormal_seed_matches_the_direct_mean_and_sd():
     np.testing.assert_allclose(sv[:, 0], _SN_X["MeanYr"])
     np.testing.assert_allclose(np.exp(sv[:, 1]), _SN_X["STDYr"])
     # gamma1 starts just off zero, where the CP-to-DP inversion's gradient is finite.
-    np.testing.assert_allclose(_SN_CENTERED_GAMMA1_BOUND * np.tanh(sv[:, 2]), 0.05)
+    np.testing.assert_allclose(SN_CENTERED_GAMMA1_BOUND * np.tanh(sv[:, 2]), 0.05)
     for branch in ({}, {"offset_mode": True}, {"normalized": True}):
         direct = _start_values("SkewNormal", _SN_X, sn_param="direct", **branch)
         centered = _start_values("SkewNormal", _SN_X, sn_param="centered", **branch)
@@ -411,7 +411,7 @@ def test_gamma1_bound_cross_pin():
     pytest.importorskip("torch")
     from sportstradamus import skew_normal_centered
 
-    assert _SN_CENTERED_GAMMA1_BOUND == skew_normal_centered._GAMMA1_MAX
+    assert SN_CENTERED_GAMMA1_BOUND == skew_normal_centered.GAMMA1_MAX
 
 
 def test_dpo_start_values_shape_and_space():

@@ -64,7 +64,7 @@ def _stamp() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _run(cmd: list[str], log_path: Path | None, on_text: Callable[[str], None]) -> int:
+def run_child(cmd: list[str], log_path: Path | None, on_text: Callable[[str], None]) -> int:
     """Run ``cmd`` to its end, appending its output to ``log_path`` and handing new text to
     ``on_text`` every tick; with no log, its output goes to this terminal.
 
@@ -164,7 +164,7 @@ def _pull(state: RunState, capture: bool, tick: Callable[[], None]) -> bool:
             state.phase("sync from prod", "running", steps[-1][:STEP_CHARS])
         tick()
 
-    code = _run(cmd, log_path if capture else None, show_step)
+    code = run_child(cmd, log_path if capture else None, show_step)
     if capture:
         with open(log_path, "a") as log:
             log.write(f"exit={code}\n")
@@ -184,7 +184,7 @@ def _train(state: RunState, argv: list[str], log_path: Path | None, tick) -> int
         state.feed(text)
         tick()
 
-    code = _run(argv, log_path, fold)
+    code = run_child(argv, log_path, fold)
     if log_path:
         verdict = "OK" if code == 0 else "FAIL"
         with open(log_path, "a") as log:
@@ -238,7 +238,7 @@ def _push(console: Console, league: str) -> int:
     start = time.time()
     with open(log_path, "a") as log:
         log.write(f"start {_stamp()}\n")
-    code = _run(cmd, log_path, lambda _text: None)
+    code = run_child(cmd, log_path, lambda _text: None)
     took = round(time.time() - start)
     if code == 0:
         console.print(f"[green]pushed[/green] in {took}s")

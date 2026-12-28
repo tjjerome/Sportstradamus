@@ -195,10 +195,10 @@ def _two_part_calibrated(index: pd.Index, payload: str) -> dict:
 def test_structural_rows_normalize_each_method_onto_one_row_shape():
     """All three paths return the same field set; a field the method never fits stays ``None``."""
     index = pd.Index([4, 9])
-    two_part = calibration_chain._structural_rows(
+    two_part = calibration_chain.structural_rows(
         TWO_PART_STRATEGY, _two_part_calibrated(index, "{payload}"), index
     )
-    affine = calibration_chain._structural_rows(
+    affine = calibration_chain.structural_rows(
         AFFINE_STRATEGY,
         {
             "structural_routes": {"test": pd.Series("QB", index=index, dtype="object")},
@@ -207,10 +207,10 @@ def test_structural_rows_normalize_each_method_onto_one_row_shape():
         },
         index,
     )
-    base = calibration_chain._structural_rows(
+    base = calibration_chain.structural_rows(
         "none", {"pit_recal_blob": {"kind": "isotonic_pit"}}, index
     )
-    plain = calibration_chain._structural_rows("none", {}, index)
+    plain = calibration_chain.structural_rows("none", {}, index)
 
     for rows in (two_part, affine, base, plain):
         assert set(rows) == set(STRUCTURAL_ROW_FIELDS)

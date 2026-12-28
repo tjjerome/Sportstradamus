@@ -140,7 +140,7 @@ beam and the kept rows are all chosen by rank, so a game whose every leg sits un
 break-even still builds entries.
 
 The pool is the game's legs the fit priced, highest `EV` first, one side of a line,
-under the per-player, per-team and per-game caps (`_select_bet_offers`,
+under the per-player, per-team and per-game caps (`select_bet_offers`,
 `prediction/correlation.py`). A ranked pool always fills to its cap, and the search's
 cost grows with it: at the caps a game costs about 2.3 s, 4.2 s at most (154 saved
 game and app pairs, 2026-12-17 to 12-20).

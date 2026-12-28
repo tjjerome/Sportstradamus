@@ -121,7 +121,7 @@ def test_game_not_over_keeps_its_schedule_entry(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(stats_mlb.mlb, "boxscore_data", lambda game_id: _BOXSCORE)
 
     for status in _NOT_OVER:
-        upcoming, _ = stats_mlb._build_mlb_upcoming_games([_game(status)], _TEAMS, _TODAY)
+        upcoming, _ = stats_mlb.build_mlb_upcoming_games([_game(status)], _TEAMS, _TODAY)
 
         assert upcoming["BOS"]["Home"], status
         assert not upcoming["NYY"]["Home"], status
@@ -133,7 +133,7 @@ def test_game_over_leaves_the_schedule_map(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(stats_mlb.mlb, "boxscore_data", lambda game_id: _BOXSCORE)
 
     for status in _OVER:
-        assert stats_mlb._build_mlb_upcoming_games([_game(status)], _TEAMS, _TODAY) == ({}, {}), (
+        assert stats_mlb.build_mlb_upcoming_games([_game(status)], _TEAMS, _TODAY) == ({}, {}), (
             status
         )
 
@@ -145,7 +145,7 @@ def test_a_later_dated_game_is_listed_by_day_only_with_no_box_score_request(
     asked = []
     monkeypatch.setattr(stats_mlb.mlb, "boxscore_data", asked.append)
 
-    upcoming, by_date = stats_mlb._build_mlb_upcoming_games(
+    upcoming, by_date = stats_mlb.build_mlb_upcoming_games(
         [_game("Scheduled", game_date=_TOMORROW, game_type="D")], _TEAMS, _TODAY
     )
 
@@ -182,7 +182,7 @@ def test_washington_and_arizona_are_listed_under_the_codes_the_offers_use(
     monkeypatch.setattr(stats_mlb.mlb, "boxscore_data", lambda game_id: _BOXSCORE)
     teams = {"teams": [{"id": 1, "abbreviation": "WSH"}, {"id": 2, "abbreviation": "AZ"}]}
 
-    upcoming, by_date = stats_mlb._build_mlb_upcoming_games([_game("Scheduled")], teams, _TODAY)
+    upcoming, by_date = stats_mlb.build_mlb_upcoming_games([_game("Scheduled")], teams, _TODAY)
 
     assert sorted(upcoming) == ["ARI", "WAS"]
     assert upcoming["WAS"]["Opponent"] == "ARI"
@@ -207,7 +207,7 @@ def test_a_batting_order_is_spelled_as_the_gamelog_and_the_offers_spell_it(
     }
     monkeypatch.setattr(stats_mlb.mlb, "boxscore_data", lambda game_id: box_score)
 
-    upcoming, _ = stats_mlb._build_mlb_upcoming_games([_game("Scheduled")], _TEAMS, _TODAY)
+    upcoming, _ = stats_mlb.build_mlb_upcoming_games([_game("Scheduled")], _TEAMS, _TODAY)
 
     assert upcoming["NYY"]["Batting Order"] == ["Julio Rodriguez", "Jazz Chisholm"]
 
@@ -228,7 +228,7 @@ def test_a_game_through_today_is_also_listed_under_its_own_day(
     """Under the next-game map's own keys, so the nightcap keeps its suffix."""
     monkeypatch.setattr(stats_mlb.mlb, "boxscore_data", lambda game_id: _BOXSCORE)
 
-    upcoming, by_date = stats_mlb._build_mlb_upcoming_games(_feed_through_today(), _TEAMS, _TODAY)
+    upcoming, by_date = stats_mlb.build_mlb_upcoming_games(_feed_through_today(), _TEAMS, _TODAY)
 
     today = _TODAY.isoformat()
     assert set(by_date) == {
@@ -257,8 +257,8 @@ def test_the_next_game_map_is_what_it_was_when_the_request_ended_today(
     ]
     before = _builder_before_later_days(through_today, _TEAMS)
 
-    upcoming, _ = stats_mlb._build_mlb_upcoming_games(through_today, _TEAMS, _TODAY)
-    upcoming_with_later, by_date = stats_mlb._build_mlb_upcoming_games(
+    upcoming, _ = stats_mlb.build_mlb_upcoming_games(through_today, _TEAMS, _TODAY)
+    upcoming_with_later, by_date = stats_mlb.build_mlb_upcoming_games(
         [*through_today, *later], _TEAMS, _TODAY
     )
 
@@ -323,13 +323,13 @@ def test_the_schedule_request_reaches_two_days_past_today(
 def test_a_game_whose_box_score_is_final_is_parsed() -> None:
     """A game called early ends as ``Completed Early`` for good, so nothing later parses it."""
     for status in _BOX_SCORE_FINAL:
-        assert stats_mlb._mlb_final_game_ids([_game(status)], prev_game_ids=[]) == [7], status
+        assert stats_mlb.mlb_final_game_ids([_game(status)], prev_game_ids=[]) == [7], status
 
 
 def test_a_game_with_no_final_box_score_is_not_parsed() -> None:
     """``Game Over`` waits: the feed lists that game again as ``Final``."""
     for status in [*_NOT_OVER, *_OVER_WITH_NO_BOX_SCORE]:
-        assert stats_mlb._mlb_final_game_ids([_game(status)], prev_game_ids=[]) == [], status
+        assert stats_mlb.mlb_final_game_ids([_game(status)], prev_game_ids=[]) == [], status
 
 
 def test_probable_pitchers_keep_todays_starter_through_warmup(

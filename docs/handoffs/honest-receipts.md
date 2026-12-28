@@ -365,7 +365,7 @@ nowhere on the page.
 | 7 | `e339e047` | The dashboard's parlay search looks a leg's trust up under the league's own market key (decision 23) |
 | 7 | `21e00ebd` | A new NFL row takes the game line of its own game day (decision 21): the schedule joins on team and week |
 | 7 | `33ce9b28` | A push is half an Over in training (decision 19, I6a): `training/labels.over_label` at the eleven label sites, the ship gates' label included |
-| 8 | `cf0f374e` | A new NBA or WNBA season starts on last season's rosters (decision 26): `Stats._roster_player_df` falls back to last season's (player by player since decision 37), `nba._roster_seed_path` reads the newest earlier seed file, and one `_merge_season_roster` adds a team the season lacks (production's WNBA 2026 roster held 6 of 15 teams) |
+| 8 | `cf0f374e` | A new NBA or WNBA season starts on last season's rosters (decision 26): `Stats._roster_player_df` falls back to last season's (player by player since decision 37), `nba.roster_seed_path` reads the newest earlier seed file, and one `_merge_season_roster` adds a team the season lacks (production's WNBA 2026 roster held 6 of 15 teams) |
 | 8 | `f3713b95` | A pre-season game is never priced (decision 26): `prediction/scoring._in_season_markets` drops an offer dated before the feed's opening night, after it is archived |
 | 9 | `d35a8aa3` | The Tonight card shows the lead story's headline with no side arrow (decision 27); `narrative.game_lead_side` retired to `src/deprecated/` |
 | 9 | `0212ca65` | Over leads fill toward half of each date's games (decision 27): `stories/lead._pick_sides` (its docstring) |
@@ -376,12 +376,12 @@ nowhere on the page.
 | 9 | `67309a51` | A rebuilt base profile forgets the market it held (decision 29): `Stats.base_profile` clears `profiled_market`, so an MLB matrix build profiles the market on every game day |
 | 10 | `148f81a1`, `2fbc8d14` | Last season's roster row stands in for a player the season does not hold (decision 37): `Stats._roster_player_df` for the NBA, the WNBA and the NHL; the NHL update merges a pull into the season's roster, so a blocked pull cannot empty it |
 | 10 | `911fc9a6` | One loader for the board run and the ledger build (decision 38): `stats.load_live_leagues`; a league whose update raises sits the run out, and `prophecize` exits 1 after its snapshots |
-| 10 | `d7ba4766` | A stored correlation partner names its market as the board does and carries its league (decision 39): `correlation._corr_partners` |
+| 10 | `d7ba4766` | A stored correlation partner names its market as the board does and carries its league (decision 39): `correlation.corr_partners` |
 | 10 | `e71f748e` | The WNBA shot map's team code goes through the alias map (decision 40), so Portland's players stay in the player frame |
 | 10 | `03395751`, `59e79056` | A league's opening night is pinned (decision 41): `moneylines._is_opening_night` captures it only after more than 60 days without a game and idle records keep it; `Stats.update` adopts it only when more than 300 days after the start it holds |
 | 11 | `6b9e00c7`, `d55a49eb`, `e91f6d1a`, `9fce9cf1`, `25976d05`, `3f5f5382` | The cleanup pass (decision 42), nothing computed differently: `check_bet`, `beam_search_parlays`, `construct_entries` and `build_entries_from_scored` drop a parameter each never read; `odds_budget.feed_ts` goes for `datetime.fromisoformat`; "no season runs 300 days" is one constant, `stats.base.SEASON_MAX_DAYS`, where it was written seven times, and the test five league updates each made with it is one method, `Stats._full_clean_due` (`9ddfe5af`, `5d0cc5c5`); the unused parlay-history plot goes to `src/deprecated/`. One thing a reader of the box can see: the empty `logs/<date>/pickem-build.jsonl` no longer appears |
 | 12 | `4dc766e5` | A Sleeper home team with a remapped code reads its real opponent (decision 46): `books/sleeper.py` picks the opponent against the game's remapped codes |
-| 12 | `82d04c5b` | An MLB game keeps its schedule entry until it is over (decision 45): `helpers/text.mlb_game_is_over`, read by `stats/mlb._build_mlb_upcoming_games` and the probable-pitcher table |
+| 12 | `82d04c5b` | An MLB game keeps its schedule entry until it is over (decision 45): `helpers/text.mlb_game_is_over`, read by `stats/mlb.build_mlb_upcoming_games` and the probable-pitcher table |
 | 12 | `5982fc4e` | MLB's two comp tables are in the file list of `scripts/sync_to_prod.sh` (decision 43) |
 | 12 | `cf64d023`, `6a3602fb` | `Stats.get_depth` ranks the usage column alone (decision 44), so every NHL matrix build no longer raises on its first game day |
 | 13 | `6e13a11b`, `a63b9107`, `3bd8ff59`, `6a6df14e` | A later date's offer reads its own game's schedule (decision 50): `Stats.upcoming_game(team, date)` over the dated map; the date maps, the feature log and the parlay search's depth records take a player's earliest offer |
@@ -461,7 +461,7 @@ inside its group; §8 restates each open one as a plain question.
   via `helpers/io`; NaN where no fit, never full trust); a `reflect` refit step after the realized
   ledger; `offer_records.finalize_records` sets `Trust Prob`, `Trust EV`, `Rec Rule` and a decision-time
   `Recommended` flag after clip/argmax/phantom gate; consumers one subagent each (`stories/menu.py`,
-  `correlation.py::_select_bet_offers`, `strategies/kelly.py`); a `policy_v2` ledger persona A/B'd
+  `correlation.py::select_bet_offers`, `strategies/kelly.py`); a `policy_v2` ledger persona A/B'd
   against `policy_v1`; Receipts shows model read and trust read side by side.
 - **I5 parlay pricer — built (decisions 8, 9; R2's ranked list, §5): a factual refresh, not a
   calibration fix.** I5a-1 `UNDERDOG_BOOST_BASELINE` = 1.83 (§3). I5a-2 `underdog_payouts.json` Power
@@ -1013,7 +1013,7 @@ eras.
   day's schedule until decisions 45 and 50, and history keeps that scoring for about nine rows
   in ten of the games measured. The schedule map
   (`upcoming_games`) is the only source of an upcoming row's `Home` flag, opposing starter and
-  posted batting order. `_build_mlb_upcoming_games` kept a game only while the feed called it
+  posted batting order. `build_mlb_upcoming_games` kept a game only while the feed called it
   `Pre-Game` or `Scheduled`; the feed moves a game to `Warmup` before first pitch (a delayed
   one to `Delayed Start: Rain`), and the board run of :50 is the last before a game listed on
   the hour. The map also stops at the server's today, so an offer for tomorrow has no entry.
@@ -1062,7 +1062,7 @@ eras.
   n` differ between a served row and the matrix row of the same player and date on 94 to 97 %
   of rows, by 0.7 to 0.8 standard deviations; they carry 2 to 5.6 % of |SHAP| in the hitter
   cells (decision 43).
-- A rain-shortened MLB game never reached the gamelog. `_mlb_final_game_ids` took a game
+- A rain-shortened MLB game never reached the gamelog. `mlb_final_game_ids` took a game
   whose state was exactly `Final`, and the feed ends a called game as `Completed Early` for
   good. The gamelog lacked 11 such games (4 in 2024, 5 in 2025, 2 in 2026) and two `Final`
   games of 2025-03-27 that parse today: each of their players lacked one game in the rolling

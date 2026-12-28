@@ -2,7 +2,7 @@
 
 ``pipeline.train_market`` applies ``posthoc.apply_posthoc`` to the test-set
 over-probabilities (what the offline ship gates score); ``model_prob`` applies the same
-corrector inside ``_served_over_and_push`` to the live over-probabilities. If they diverge, a
+corrector inside ``served_over_and_push`` to the live over-probabilities. If they diverge, a
 cell ships offline but behaves differently in production. These tests pin them together.
 """
 
@@ -10,9 +10,9 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.model.model_prob import (
-    _blend_with_book,
-    _served_over_and_push,
+    blend_with_book,
     model_over_and_push,
+    served_over_and_push,
 )
 from sportstradamus.training import posthoc
 from tests.golden.test_book_decode import calibrate_and_serve
@@ -35,7 +35,7 @@ def _raw_over():
 
 def _served_over(slug, blob):
     """The live over-probability with no temperature, so the post-hoc is the only transform."""
-    return _served_over_and_push(_offers(), "NegBin", 1.0, 1, _MEANS, None, None, slug, blob)[0]
+    return served_over_and_push(_offers(), "NegBin", 1.0, 1, _MEANS, None, None, slug, blob)[0]
 
 
 def _fitted_blob(slug):
@@ -73,7 +73,7 @@ def test_mean_stage_seam_matches_across_train_and_serve(monkeypatch):
     """Both paths correct the FUSED mean, so the same blob lands on the same object.
 
     The training side pools in ``step_fuse_predictions`` and corrects the pool inside
-    ``step_calibrate_and_serve``; the live side does both inside ``_blend_with_book``.
+    ``step_calibrate_and_serve``; the live side does both inside ``blend_with_book``.
     Feeding the training side the pool the live side computed isolates the seam: if
     either moved the corrector back to the model leg, these would diverge by the log
     pool's ``rho^(1-w)`` haircut.
@@ -93,7 +93,7 @@ def test_mean_stage_seam_matches_across_train_and_serve(monkeypatch):
             }
         )
         return np.asarray(
-            _blend_with_book(offer_df, "NegBin", 0.6, 1.0, 0.0, "NBA", "BLK", slug, blob),
+            blend_with_book(offer_df, "NegBin", 0.6, 1.0, 0.0, "NBA", "BLK", slug, blob),
             dtype=float,
         )
 

@@ -142,7 +142,7 @@ def _load(connection: duckdb.DuckDBPyConnection, league: str, market: str) -> pd
     return rows
 
 
-def _references(rows: pd.DataFrame) -> dict[str, pd.Series]:
+def reference_layers(rows: pd.DataFrame) -> dict[str, pd.Series]:
     """Per reference layer, the mean cleaned native ``under_prob`` of each ``_KEY`` (§5)."""
     under = rows["under_prob"]
     # A row with no price or no rung compares False here, so it never references.
@@ -155,7 +155,7 @@ def _references(rows: pd.DataFrame) -> dict[str, pd.Series]:
     }
 
 
-def _halves(matched: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame] | None:
+def fit_and_validation_halves(matched: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame] | None:
     """The fit half, the first ⌈n/2⌉ matched game dates, and the validation half (§6).
 
     None when either half holds fewer than ``MIN_HALF_ROWS`` rows: untestable against them.
@@ -218,7 +218,7 @@ def _usable(name: str, rows: pd.DataFrame) -> pd.DataFrame:
     return rows[np.array(decodable, dtype=bool)]
 
 
-def _evaluate(name: str, fit: pd.DataFrame, val: pd.DataFrame) -> dict | None:
+def evaluate(name: str, fit: pd.DataFrame, val: pd.DataFrame) -> dict | None:
     """One candidate's numbers on the validation half (§8, §9).
 
     A parametric candidate fits log cv by the mean squared difference from the reference on at
@@ -265,14 +265,14 @@ def _evaluate(name: str, fit: pd.DataFrame, val: pd.DataFrame) -> dict | None:
     }
 
 
-def _test_block(
+def judge_block(
     block_rows: pd.DataFrame, references: dict[str, pd.Series], code_history: str | None
 ) -> dict:
     """One migrated block's record: ``accept`` at the first candidate that passes, else ``demote``.
 
     The block is tested against the first reference layer it is testable against (§5, §6), its
     candidates in order (§7, §9). An untestable block comes back ``tested`` False with no
-    verdict, for ``_inherit`` to settle (§10).
+    verdict, for ``inherit`` to settle (§10).
     """
     record = {
         "verdict": None,
@@ -287,7 +287,7 @@ def _test_block(
     for layer in _REFERENCE_LAYERS:
         matched = block_rows.join(references[layer], on=_KEY, how="inner")
         record["matched"][layer] = len(matched)
-        halves = _halves(matched)
+        halves = fit_and_validation_halves(matched)
         if halves is None:
             continue
         fit, val = halves
@@ -302,7 +302,7 @@ def _test_block(
             candidates={},
         )
         for name in _candidate_order(code_history):
-            outcome = _evaluate(name, fit, val)
+            outcome = evaluate(name, fit, val)
             record["candidates"][name] = outcome
             if outcome is not None and outcome["passes"]:
                 cv = None if outcome["log_cv"] is None else math.exp(outcome["log_cv"])
@@ -312,7 +312,7 @@ def _test_block(
     return record
 
 
-def _inherit(blocks: list[dict]) -> list[dict]:
+def inherit(blocks: list[dict]) -> list[dict]:
     """Every block with a verdict: each untested one settled by §10.
 
     A backfill block takes the verdict of the nearest tested season of its (league, market,
@@ -378,7 +378,7 @@ def _fit_cell(
 ) -> tuple[list[dict], pd.DataFrame]:
     """One cell's migrated-block records, before inheritance, and its M0(b) consistency."""
     rows = _load(connection, league, market)
-    references = _references(rows)
+    references = reference_layers(rows)
     blocks = []
     levelled = rows[rows["layer"] != _CLOSE_LAYER]
     for (layer, block), group in levelled.groupby(["block_layer", "block"]):
@@ -387,7 +387,7 @@ def _fit_cell(
             continue
         # §7: a live epoch reads the config of its first day, a backfill block one fixed day.
         on = datetime.date.fromisoformat(f"{block}-01") if layer == LIVE else _BACKFILL_CONFIG_DATE
-        record = _test_block(migrated, references, family_on(history, league, market, on))
+        record = judge_block(migrated, references, family_on(history, league, market, on))
         blocks.append(
             {
                 "league": league,
@@ -449,7 +449,7 @@ def main(leagues: tuple[str, ...], archive: Path, out: Path | None) -> None:
         cell_blocks, consistency[league, market] = _fit_cell(connection, league, market, history)
         blocks += cell_blocks
     connection.close()
-    blocks = sorted(_inherit(blocks), key=itemgetter("league", "market", "layer", "block"))
+    blocks = sorted(inherit(blocks), key=itemgetter("league", "market", "layer", "block"))
 
     out = out or _TABLE_PATH
     # One block per line keeps the committed table's diff readable.

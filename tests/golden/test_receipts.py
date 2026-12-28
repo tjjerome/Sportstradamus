@@ -6,7 +6,7 @@ band; ``cohort_summary``, ``worst_month`` and ``calibration_summary`` aggregate 
 Receipts page reconciles with that ledger: its hero shows the recommended cohort the ledger
 sums over the same window, its by-side grid and charts read the same rows, and the sport
 switch narrows the by-side panel. The page runs in place through ``app.py`` with every
-snapshot it reads pointed at a temp file. ``nightly._precompute_live_gap`` writes the
+snapshot it reads pointed at a temp file. ``nightly.precompute_live_gap`` writes the
 per-cell gap between the recommended legs' claimed and realized hit rate.
 """
 
@@ -38,7 +38,7 @@ from sportstradamus.history_schema import HISTORY_COLS
 from sportstradamus.nightly import (
     LIVE_GAP_COLUMNS,
     LIVE_METRICS_WINDOWS,
-    _precompute_live_gap,
+    precompute_live_gap,
     recommended_gap_by_cell,
 )
 from sportstradamus.realized import (
@@ -688,7 +688,7 @@ def test_precompute_writes_the_graduation_window(tmp_path, monkeypatch):
     monkeypatch.setattr(nightly, "LIVE_GAP_PATH", path)
     # Dated off the wall clock: the writer anchors its window on now.
     today = datetime.now().date().isoformat()
-    _precompute_live_gap(_history(*(row | {"Date": today} for row in _PTS)))
+    precompute_live_gap(_history(*(row | {"Date": today} for row in _PTS)))
     out = pd.read_parquet(path)
     assert out.dtypes.astype(str).to_dict() == _EXPECTED_DTYPES
     assert out["window_days"].tolist() == [max(LIVE_METRICS_WINDOWS)]

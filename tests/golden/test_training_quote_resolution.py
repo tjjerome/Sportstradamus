@@ -23,10 +23,10 @@ from sportstradamus.scripts.inject_backfilled_odds import resolve_cached_quotes
 from sportstradamus.stats import base as base_mod
 from sportstradamus.stats import game_starts
 from sportstradamus.training.group_conditional_cdf.pipeline_steps_affine import (
-    _affine_authenticity_mask,
+    affine_authenticity_mask,
 )
 from sportstradamus.training.group_conditional_cdf.pipeline_steps_two_part import (
-    _explicit_quote_authenticity_mask,
+    explicit_quote_authenticity_mask,
 )
 from sportstradamus.training.matrix_audit import audit_matrix
 from tests.golden.test_matrix_rebuild_lineage import StubStats, prepare_matrix
@@ -475,6 +475,6 @@ def test_structural_pool_mask_uses_only_explicit_authenticity():
     values = pd.Series(["authentic", "pickem", "derived", "synthetic"], index=index)
     expected = [True, False, False, False]
 
-    assert _explicit_quote_authenticity_mask(values, index).tolist() == expected
+    assert explicit_quote_authenticity_mask(values, index).tolist() == expected
     splits = {"quote_authenticity_validation": values}
-    assert _affine_authenticity_mask(splits, "validation", index).tolist() == expected
+    assert affine_authenticity_mask(splits, "validation", index).tolist() == expected

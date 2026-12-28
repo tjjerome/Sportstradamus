@@ -311,11 +311,11 @@ def test_nonfinite_expert_prediction_kills_and_atomically_restores_all_pooled(mo
 
 
 def test_affine_candidate_has_separate_namespace_and_default_is_unchanged():
-    assert artifacts._deterministic_dump_subdir("SkewNormal", "joint", "ratio_meanyr") == (
+    assert artifacts.deterministic_dump_subdir("SkewNormal", "joint", "ratio_meanyr") == (
         "ratio_meanyr"
     )
     assert (
-        artifacts._deterministic_dump_subdir(
+        artifacts.deterministic_dump_subdir(
             "SkewNormal",
             "joint",
             "ratio_meanyr",

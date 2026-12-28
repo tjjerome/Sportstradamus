@@ -40,9 +40,6 @@ from sportstradamus.training.group_conditional_cdf._contracts import (
 from sportstradamus.training.group_conditional_cdf._contracts import (
     ROLE_VALUES as TWO_PART_ROLE_VALUES,
 )
-from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part_support import (
-    _two_part_nested_support_audit,
-)
 from sportstradamus.training.group_conditional_cdf.pipeline_steps_shared import (
     AUDIT_CITL_RATIO_MIN,
     AUDIT_OVER_RATE_ERROR_MAX,
@@ -51,6 +48,9 @@ from sportstradamus.training.group_conditional_cdf.pipeline_steps_shared import 
     ks_uniform,
     oof_brier_arrays,
     validation_split_fingerprint,
+)
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_two_part_support import (
+    two_part_nested_support_audit,
 )
 from sportstradamus.training.labels import over_label
 from sportstradamus.training.structural_strategies import (
@@ -69,7 +69,7 @@ def _explicit_boolean_mask(values, expected: bool) -> np.ndarray:
     )
 
 
-def _explicit_quote_authenticity_mask(values, index: pd.Index) -> np.ndarray:
+def explicit_quote_authenticity_mask(values, index: pd.Index) -> np.ndarray:
     """Pool only rows whose aligned provenance explicitly says ``authentic``."""
     series = pd.Series(values).reindex(index)
     if series.isna().any():
@@ -99,7 +99,7 @@ def _required_series(
 def _two_part_authentic_mask(splits: dict, split: str, index: pd.Index) -> np.ndarray:
     """Rows whose quote provenance explicitly says ``authentic``, however the matrix records it."""
     if splits.get(f"quote_authenticity_{split}") is not None:
-        return _explicit_quote_authenticity_mask(
+        return explicit_quote_authenticity_mask(
             _required_series(splits, f"quote_authenticity_{split}", index), index
         )
     # Legacy matrices retain their old compatibility projection. New provenance-bearing
@@ -144,7 +144,7 @@ def pin_two_part_grouping(splits: dict, context: dict, partitions: list[pd.Index
     for grouping in ("role_by_position", "role_only"):
         try:
             for partition in rows:
-                _two_part_nested_support_audit(*partition, pinned_grouping=grouping)
+                two_part_nested_support_audit(*partition, pinned_grouping=grouping)
         except ValueError:
             continue
         return grouping
@@ -164,7 +164,7 @@ def _two_part_gate_vector(value, length: int) -> np.ndarray:
     return gate
 
 
-def _skewnormal_cdf_endpoints(mean, sigma, alpha, gate, point) -> tuple[np.ndarray, np.ndarray]:
+def skewnormal_cdf_endpoints(mean, sigma, alpha, gate, point) -> tuple[np.ndarray, np.ndarray]:
     """Return the served zero-adjusted SkewNormal CDF immediately below/at each point."""
     means = np.asarray(mean, dtype=float)
     scales = np.asarray(sigma, dtype=float)
@@ -396,25 +396,25 @@ def step_apply_two_part_groupcdf_candidate(
     book_val = splits["B_validation"]["Odds"].reindex(index_val).to_numpy(dtype=float)
     line_test = splits["B_test"]["Line"].reindex(index_test).to_numpy(dtype=float)
     book_test = splits["B_test"]["Odds"].reindex(index_test).to_numpy(dtype=float)
-    result_lower, result_upper = _skewnormal_cdf_endpoints(
+    result_lower, result_upper = skewnormal_cdf_endpoints(
         mean_val, sigma_val, alpha_val, gate_val, result
     )
-    _, zero_val = _skewnormal_cdf_endpoints(
+    _, zero_val = skewnormal_cdf_endpoints(
         mean_val, sigma_val, alpha_val, gate_val, np.zeros(len(index_val))
     )
-    _, zero_test = _skewnormal_cdf_endpoints(
+    _, zero_test = skewnormal_cdf_endpoints(
         mean_test, sigma_test, alpha_test, gate_test, np.zeros(len(index_test))
     )
-    _, line_low_val = _skewnormal_cdf_endpoints(
+    _, line_low_val = skewnormal_cdf_endpoints(
         mean_val, sigma_val, alpha_val, gate_val, np.ceil(line_val - 1.0)
     )
-    _, line_high_val = _skewnormal_cdf_endpoints(
+    _, line_high_val = skewnormal_cdf_endpoints(
         mean_val, sigma_val, alpha_val, gate_val, np.floor(line_val + 1.0)
     )
-    _, line_low_test = _skewnormal_cdf_endpoints(
+    _, line_low_test = skewnormal_cdf_endpoints(
         mean_test, sigma_test, alpha_test, gate_test, np.ceil(line_test - 1.0)
     )
-    _, line_high_test = _skewnormal_cdf_endpoints(
+    _, line_high_test = skewnormal_cdf_endpoints(
         mean_test, sigma_test, alpha_test, gate_test, np.floor(line_test + 1.0)
     )
 
@@ -422,7 +422,7 @@ def step_apply_two_part_groupcdf_candidate(
     authentic_test = _two_part_authentic_mask(splits, "test", index_test)
     outcome = over_label(result, line_val)
     residual_positions = tuple(context["boundary_residual_positions"])
-    support_audit = _two_part_nested_support_audit(
+    support_audit = two_part_nested_support_audit(
         result,
         outcome,
         authentic_val,

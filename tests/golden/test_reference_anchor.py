@@ -63,8 +63,8 @@ def test_serving_keeps_a_saturated_price_at_the_quote_line():
         "posthoc_blob": _SATURATING_ISOTONIC,
     }
 
-    served, _ = mp._served_over_and_push(offers, **cell)
-    unanchored, _ = mp._served_over_and_push(offers.assign(**{"Quote Line": np.nan}), **cell)
+    served, _ = mp.served_over_and_push(offers, **cell)
+    unanchored, _ = mp.served_over_and_push(offers.assign(**{"Quote Line": np.nan}), **cell)
 
     assert unanchored[0] > 1 - REFERENCE_ANCHOR_CLIP
     np.testing.assert_array_equal(served[[0, 2]], unanchored[[0, 2]])

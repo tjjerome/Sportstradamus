@@ -225,10 +225,10 @@ def _assert_prophecize_writes_the_board(
     # Story-menu writer fired with a column-stable frame. It is empty here: the
     # stubbed find_correlation populates no story_sink, so the generator yields no
     # stories (story generation itself is covered by tests/golden/test_story_menu).
-    from sportstradamus.prediction.stories.menu import _STORY_COLS
+    from sportstradamus.prediction.stories.menu import STORY_COLS
 
     assert writes["stories"], "write_current_game_stories was never invoked"
-    assert list(writes["stories"][0].columns) == _STORY_COLS
+    assert list(writes["stories"][0].columns) == STORY_COLS
 
 
 @pytest.mark.integration

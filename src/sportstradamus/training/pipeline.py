@@ -156,7 +156,7 @@ def _step_init_market(
     }
 
 
-def _step_persist_book_shape(
+def step_persist_book_shape(
     M: pd.DataFrame,
     league: str,
     market: str,
@@ -574,7 +574,7 @@ def train_market(
     # the synthetic fallback lines, so binning all rows still conditions on real book lines.
     # Double Poisson cells fit the same variance curve for book_count_dispersion, which
     # replaces the marginal-cv variance convention when inverting a quote to a mean.
-    _step_persist_book_shape(
+    step_persist_book_shape(
         M,
         league,
         market,

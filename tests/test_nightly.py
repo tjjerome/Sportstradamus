@@ -15,15 +15,15 @@ from sportstradamus.blend import live_fit, pillar_scores
 from sportstradamus.helpers import io
 from sportstradamus.helpers.io import read_parquet_safe
 from sportstradamus.nightly import (
-    _MIN_BETS_FOR_PRECISION,
     LIVE_METRICS_COLUMNS,
     LIVE_METRICS_WINDOWS,
-    _precompute_calibration,
-    _precompute_live_fit,
-    _precompute_pillar_scores,
-    _precompute_play_record,
-    _precompute_realized_by_side,
+    MIN_BETS_FOR_PRECISION,
     compute_live_metrics,
+    precompute_calibration,
+    precompute_live_fit,
+    precompute_pillar_scores,
+    precompute_play_record,
+    precompute_realized_by_side,
 )
 from sportstradamus.realized import REALIZED_BY_SIDE_COLS, settled_offers
 
@@ -329,8 +329,8 @@ def test_side_precision_reports_hit_rate_per_side():
 
 
 def test_side_precision_returns_nan_when_n_below_threshold():
-    """Below `_MIN_BETS_FOR_PRECISION`, return NaN — small-n hit rates are noise."""
-    n_small = _MIN_BETS_FOR_PRECISION - 1
+    """Below `MIN_BETS_FOR_PRECISION`, return NaN — small-n hit rates are noise."""
+    n_small = MIN_BETS_FOR_PRECISION - 1
     cell = _cell_metrics(
         [_settled_bet("Over", "Over")] * n_small
         + [_settled_bet("Under", "Under")] * 25
@@ -351,14 +351,14 @@ def test_side_precision_excludes_unposted_rows():
         )
         return cell["precision_under_live"]
 
-    assert _unders(_MIN_BETS_FOR_PRECISION) == pytest.approx(0.5)
-    assert math.isnan(_unders(_MIN_BETS_FOR_PRECISION - 1))
+    assert _unders(MIN_BETS_FOR_PRECISION) == pytest.approx(0.5)
+    assert math.isnan(_unders(MIN_BETS_FOR_PRECISION - 1))
 
 
 def test_compute_live_metrics_populates_precision_columns():
     """`compute_live_metrics` plumbs precision_{over,under}_live through to the parquet schema."""
     # 120 rows/cell with random 50/50 sides yields ~60 per side — comfortably
-    # above _MIN_BETS_FOR_PRECISION (30) so both sides report a finite value.
+    # above MIN_BETS_FOR_PRECISION (30) so both sides report a finite value.
     history = _build_history_fixture(n_per_cell=120)
     metrics = compute_live_metrics(history, now=NOW)
     # 30d window covers the full fixture (rng spans 0-40 days back).
@@ -374,7 +374,7 @@ def test_precompute_realized_by_side_writes_parquet(tmp_path, monkeypatch):
     path = tmp_path / "realized_by_side.parquet"
     monkeypatch.setattr(nightly, "REALIZED_BY_SIDE_PATH", path)
     # Dated off the wall clock: compute_realized_by_side anchors its windows on today.
-    _precompute_realized_by_side(_build_history_fixture(now=datetime.now()))
+    precompute_realized_by_side(_build_history_fixture(now=datetime.now()))
     ledger = pd.read_parquet(path)
     assert list(ledger.columns) == REALIZED_BY_SIDE_COLS
     assert not ledger.empty
@@ -390,7 +390,7 @@ def test_precompute_play_record_writes_the_money_table(tmp_path, monkeypatch):
         Date=yesterday, Opponent="AWAY", **{"Payout Over": 1.83, "Payout Under": 1.83}
     )
 
-    _precompute_play_record(history)
+    precompute_play_record(history)
 
     record = pd.read_parquet(path)
     assert list(record.columns) == plays.PLAY_RECORD_COLS
@@ -427,7 +427,7 @@ def test_precompute_live_fit_leaves_unpublished_pillars_missing(tmp_path, monkey
     history.loc[1, "Commence"] = history.loc[1, "Scored At"].isoformat()
     original = history.copy()
 
-    recent = _precompute_live_fit(history, {})
+    recent = precompute_live_fit(history, {})
 
     pd.testing.assert_frame_equal(history, original)
     assert recent.index.intersection([0, 1]).empty
@@ -449,7 +449,7 @@ def test_precompute_live_fit_fits_the_registered_model_changes(tmp_path, monkeyp
     monkeypatch.setattr(nightly, "write_history", lambda history: None)
     monkeypatch.setattr(nightly, "model_changes", [change])
 
-    _precompute_live_fit(_even_pick_history(now), {})
+    precompute_live_fit(_even_pick_history(now), {})
 
     earned = pd.read_parquet(path).set_index("league")["w_model_change"]
     assert np.isfinite(earned["NBA"])
@@ -469,7 +469,7 @@ def test_precompute_live_fit_hands_back_the_settled_window_it_fitted_on(tmp_path
     # morning: the day past the window is counted off the same day here.
     monkeypatch.setattr(nightly.simulation, "game_day", lambda _: pd.Timestamp(now).normalize())
 
-    recent = _precompute_live_fit(history, {})
+    recent = precompute_live_fit(history, {})
 
     assert recent["Book Class"].eq("C").all()
     assert recent["Date"].gt(stale).all()
@@ -526,7 +526,7 @@ def test_precompute_live_fit_gives_pillar_diagnostics_one_pregame_row_per_select
     monkeypatch.setattr(nightly, "atomic_write_parquet", lambda *_: None)
     monkeypatch.setattr(live_fit, "fit", fit)
 
-    diagnostics = _precompute_live_fit(pd.DataFrame(rows), {})
+    diagnostics = precompute_live_fit(pd.DataFrame(rows), {})
 
     [fit_input] = fitted
     assert set(fit_input.index) == {"older", "win", "in-game", "push", "pending"}
@@ -569,7 +569,7 @@ def test_precompute_pillar_scores_writes_the_scorecard_and_its_calibration(tmp_p
     monkeypatch.setattr(nightly, "PILLAR_CALIBRATION_PATH", bins_path)
     window = _priced_window()
 
-    _precompute_pillar_scores(window)
+    precompute_pillar_scores(window)
 
     scores, bins = pd.read_parquet(scores_path), pd.read_parquet(bins_path)
     assert list(scores.columns) == pillar_scores.SCORE_COLS
@@ -589,7 +589,7 @@ def test_precompute_pillar_scores_writes_empty_tables_for_a_window_with_no_settl
     monkeypatch.setattr(nightly, "PILLAR_SCORES_PATH", scores_path)
     monkeypatch.setattr(nightly, "PILLAR_CALIBRATION_PATH", bins_path)
 
-    _precompute_pillar_scores(_priced_window().iloc[:0])
+    precompute_pillar_scores(_priced_window().iloc[:0])
 
     scores, bins = read_parquet_safe(scores_path), read_parquet_safe(bins_path)
     assert scores.empty
@@ -601,7 +601,7 @@ def test_precompute_pillar_scores_writes_empty_tables_for_a_window_with_no_settl
 def test_precompute_calibration_writes_the_realized_summary(tmp_path, monkeypatch):
     path = tmp_path / "calibration_summary.parquet"
     monkeypatch.setattr(nightly, "CALIBRATION_SUMMARY_PATH", path)
-    _precompute_calibration(_build_history_fixture())
+    precompute_calibration(_build_history_fixture())
     summary = pd.read_parquet(path)
     assert set(summary["Cohort"]) == {"posted", "recommended"}
 
@@ -621,7 +621,7 @@ def test_refit_book_consensus_writes_the_tables_the_scoring_run_reads(tmp_path, 
     monkeypatch.setattr(nightly, "BOOK_CONSENSUS_PATH", path)
     monkeypatch.setattr(nightly.book_consensus, "refit", refit)
 
-    nightly._refit_book_consensus({"NHL": "the league's stats"})
+    nightly.refit_book_consensus({"NHL": "the league's stats"})
 
     assert asked == [{"NHL": "the league's stats"}]
     assert json.loads(path.read_text()) == refitted
@@ -647,7 +647,7 @@ def test_grading_moves_settled_and_stale_slips_to_the_archive_and_keeps_a_slip_l
 
     monkeypatch.setattr(nightly, "_grade_slip", grade)
 
-    assert nightly._resolve_user_slips({}, history_only=False) == (1, 2)
+    assert nightly.resolve_user_slips({}, history_only=False) == (1, 2)
 
     archive = io.read_settled_slips().set_index("slip_id")["status"].to_dict()
     assert archive == {"settled": "won", "stale": "void"}

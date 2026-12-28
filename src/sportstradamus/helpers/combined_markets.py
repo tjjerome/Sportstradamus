@@ -182,7 +182,7 @@ def _family_ppf(u: np.ndarray, c: ComboComponent) -> np.ndarray:
     raise ValueError(f"combo kernel cannot invert family {c.dist!r}")
 
 
-def _component_ppf(u: np.ndarray, c: ComboComponent) -> np.ndarray:
+def component_ppf(u: np.ndarray, c: ComboComponent) -> np.ndarray:
     """Marginal quantile u -> x for one component.
 
     Discrete families use the generalized (floor) inverse ``min{k : F(k) >= u}``
@@ -276,7 +276,7 @@ def combo_sum_quote(
     z = _base_gaussian(d) @ np.linalg.cholesky(_psd_repaired(corr)).T
     u = np.clip(norm.cdf(z), _U_EPS, 1.0 - _U_EPS)
 
-    draws = {c.market: _component_ppf(u[:, k], c) for k, c in enumerate(comps)}
+    draws = {c.market: component_ppf(u[:, k], c) for k, c in enumerate(comps)}
     total = np.zeros(u.shape[0])
     for c in comps:
         total += c.weight * draws[c.market]

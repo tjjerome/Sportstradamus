@@ -35,7 +35,7 @@ replacement: `profit_sim.py` is load-bearing for the S3 supersede gate
 3. [`clv.py`](../../src/sportstradamus/clv.py) +
    [`nightly.py`](../../src/sportstradamus/nightly.py) `run` (the `reflect`
    command) — the settlement + CLV machinery stage 2 extended
-   (`_resolve_ledger`).
+   (`resolve_ledger`).
 4. [`strategies/profit_sim.py`](../../src/sportstradamus/strategies/profit_sim.py)
    — read-only; the retrospective sibling whose presets inform the policy.
 5. [`docs/OPERATIONS.md`](../OPERATIONS.md) — `run_job.sh` semantics (flock,
@@ -938,7 +938,7 @@ ledger and keep these estimates separate from v6 results.
   entries existed anywhere on disk. Settlement itself: 2 new modules
   (`ledger_settlement.py` — dedup/resolve/CLV-join/payout,
   `ledger_bankroll.py` — parquet persistence + compounding bankroll), a
-  thin `nightly.py:reflect` hook (`_resolve_ledger`), `gameday_rows_for`
+  thin `nightly.py:reflect` hook (`resolve_ledger`), `gameday_rows_for`
   relocated `nightly.py` → `analysis.py` (removes a backwards
   `strategies/ → nightly` import). Resolves the day's distinct legs once
   and broadcasts outcomes across every citing entry, not per-entry, per

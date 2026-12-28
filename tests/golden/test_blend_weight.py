@@ -63,7 +63,7 @@ def test_other_slugs_tolerate_clusters_kwarg():
             cv=0.5,
             clusters=np.arange(n),
         )
-        assert calibration._MODEL_WEIGHT_MIN - 1e-9 <= w <= calibration._MODEL_WEIGHT_MAX + 1e-9
+        assert calibration.MODEL_WEIGHT_MIN - 1e-9 <= w <= calibration.MODEL_WEIGHT_MAX + 1e-9
 
 
 def test_fit_blend_weight_crps_returns_bounded_weight_each_family():
@@ -85,7 +85,7 @@ def test_fit_blend_weight_crps_returns_bounded_weight_each_family():
     for fam in families:
         dist = fam.pop("dist")
         w = calibration.fit_blend_weight("crps", model_ev, odds_ev, result, dist, **fam)
-        assert calibration._MODEL_WEIGHT_MIN - 1e-9 <= w <= calibration._MODEL_WEIGHT_MAX + 1e-9
+        assert calibration.MODEL_WEIGHT_MIN - 1e-9 <= w <= calibration.MODEL_WEIGHT_MAX + 1e-9
 
 
 @pytest.mark.slow
@@ -186,7 +186,7 @@ def test_no_edge_cell_floors_while_plain_crps_chases_noise():
         model_ev, book_ev, result, "SkewNormal", clusters=players, **kwargs
     )
     w_crps = calibration.fit_model_weight_crps(model_ev, book_ev, result, "SkewNormal", **kwargs)
-    assert w_1se == pytest.approx(calibration._MODEL_WEIGHT_MIN)
+    assert w_1se == pytest.approx(calibration.MODEL_WEIGHT_MIN)
     assert w_crps > 0.15
 
 

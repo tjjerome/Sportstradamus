@@ -29,10 +29,10 @@ _PARAMS = {
     "reg_lambda": 5.0,
 }
 # A ceiling, not a choice: early stopping ends the fit long before it (NBA PRA stops near 600).
-_MAX_ROUNDS = 3000
+MAX_ROUNDS = 3000
 # Older share of the train part, by date, the plain model fits on; the newest rest picks its
 # round count, so the stopping rows sit closest in time to the test rows.
-_FIT_SHARE = 0.85
+FIT_SHARE = 0.85
 # Rounds without a lower squared error on the stopping rows before the fit stops.
 _STOPPING_ROUNDS = 100
 # One fixed seed: one reproducible fit, not the study's three-seed average.
@@ -83,9 +83,9 @@ def fit_plain_baseline(
     features = splits["X"]
     y_train = splits["y_train"]["Result"]
     by_date = dates.loc[y_train.index].sort_values(kind="stable").index
-    n_fit = int(len(by_date) * _FIT_SHARE)
+    n_fit = int(len(by_date) * FIT_SHARE)
     fit_rows, stop_rows = by_date[:n_fit], by_date[n_fit:]
-    model = _plain_regressor(_MAX_ROUNDS, determinism)
+    model = _plain_regressor(MAX_ROUNDS, determinism)
     model.fit(
         features.loc[fit_rows],
         y_train.loc[fit_rows],

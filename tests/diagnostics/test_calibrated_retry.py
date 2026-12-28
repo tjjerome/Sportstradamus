@@ -15,7 +15,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.training.model_strategy import confirm_runs
-from sportstradamus.training.model_strategy.confirm_runs import _g4_only_retry_wanted
+from sportstradamus.training.model_strategy.confirm_runs import g4_only_retry_wanted
 
 _ALL_PASS = {f"g{i}_pass": True for i in range(1, 7)}
 
@@ -86,7 +86,7 @@ def _row(**overrides) -> pd.Series:
     ],
 )
 def test_g4_only_retry_predicate(row, hpo_selection, zinb_mode, wanted):
-    assert _g4_only_retry_wanted(row, hpo_selection, zinb_mode) is wanted
+    assert g4_only_retry_wanted(row, hpo_selection, zinb_mode) is wanted
 
 
 def _candidate() -> dict:

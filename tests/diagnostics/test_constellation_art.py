@@ -123,7 +123,7 @@ def test_layer_is_tinted_translucent_and_cropped_with_a_margin():
 
 def test_layer_caps_the_longest_side():
     out = art.layer(_ring((50, 50, 850, 850)), "ink")
-    assert max(out.size) == art._LAYER_MAX_PX
+    assert max(out.size) == art.LAYER_MAX_PX
 
 
 def test_layer_stores_alpha_in_a_few_even_steps():
@@ -216,7 +216,7 @@ def test_shipped_row_is_complete_and_its_layer_is_web_sized(slug, row):
         assert row["source_url"].startswith("https://"), f"{slug}: source missing, no https URL"
     with Image.open(_SHIPPED / row["file"]) as layer:
         assert layer.mode == "RGBA"
-        assert max(layer.size) <= art._LAYER_MAX_PX
+        assert max(layer.size) <= art.LAYER_MAX_PX
         pixels = np.asarray(layer)
         assert (pixels[pixels[..., 3] > 0][:, :3] == _THEME_BLUE).all(), f"{slug} is off-tint"
 
@@ -306,7 +306,7 @@ def _fake_openclipart(monkeypatch, hits: int = 2, unrendered: int | None = None)
         f'<img src="/image/800px/{1000 + i}" alt="Item {i}" /> </a> </div>'
         for i in range(hits)
     )
-    thumb = _png_bytes(Image.new("RGBA", (art._THUMB_PX, 180), (0, 0, 0, 0)))
+    thumb = _png_bytes(Image.new("RGBA", (art.THUMB_PX, 180), (0, 0, 0, 0)))
 
     def fake_get(url, params=None):
         asked.append((url, params))
@@ -355,11 +355,11 @@ def test_search_parses_openclipart_hits_in_page_order(monkeypatch):
 
 
 def test_search_keeps_only_the_first_few_hits(monkeypatch):
-    _fake_openclipart(monkeypatch, hits=art._CANDIDATES_PER_TEMPLATE + 3)
+    _fake_openclipart(monkeypatch, hits=art.CANDIDATES_PER_TEMPLATE + 3)
 
     hits = art.search_openclipart("anything")
 
-    assert [hit["id"] for hit in hits] == list(range(1000, 1000 + art._CANDIDATES_PER_TEMPLATE))
+    assert [hit["id"] for hit in hits] == list(range(1000, 1000 + art.CANDIDATES_PER_TEMPLATE))
 
 
 def test_search_command_writes_candidates_thumbs_and_one_sheet_per_group(tmp_path, monkeypatch):
@@ -376,8 +376,8 @@ def test_search_command_writes_candidates_thumbs_and_one_sheet_per_group(tmp_pat
     queries = [params["query"] for url, params in asked if "/search/" in url]
     assert queries == ["baseball bat", "basketball hoop"]
     thumbs = [url for url, _ in asked if "/image/" in url]
-    assert thumbs and all(f"/image/{art._THUMB_FETCH_PX}px/" in url for url in thumbs)
-    assert art._THUMB_FETCH_PX > art._THUMB_PX, "fetched above the tile size, never below"
+    assert thumbs and all(f"/image/{art.THUMB_FETCH_PX}px/" in url for url in thumbs)
+    assert art.THUMB_FETCH_PX > art.THUMB_PX, "fetched above the tile size, never below"
     rows = json.loads((out / "candidates.json").read_text(encoding="utf-8"))["templates"]
     assert rows["the-hoop"] == {
         "query": "basketball hoop",
@@ -393,7 +393,7 @@ def test_search_command_writes_candidates_thumbs_and_one_sheet_per_group(tmp_pat
     ]
     with Image.open(out / "sheet-MLB-1.png") as sheet:
         # A 170 px label column, a 260 px tile per candidate, one 300 px row.
-        assert sheet.size == (170 + art._CANDIDATES_PER_TEMPLATE * 260, 300)
+        assert sheet.size == (170 + art.CANDIDATES_PER_TEMPLATE * 260, 300)
 
 
 def test_search_sheet_survives_a_thumbnail_openclipart_did_not_render(tmp_path, monkeypatch):

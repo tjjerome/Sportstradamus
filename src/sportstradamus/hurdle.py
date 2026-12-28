@@ -80,7 +80,7 @@ _LGB_ALLOWED_KEYS: frozenset[str] = frozenset(
 )
 
 
-class _ZeroTruncatedNB:
+class ZeroTruncatedNB:
     """torch ``NegativeBinomial`` whose ``log_prob`` is zero-truncated (ZTNB).
 
     Validated building block for a future marginalized-ZINB (MZINB) head — it is
@@ -110,8 +110,10 @@ class _ZeroTruncatedNB:
         self._nb = NegativeBinomial(total_count=total_count, probs=probs, **kwargs)
 
     def __getattr__(self, name: str) -> Any:
-        # Delegate everything except loss to the wrapped NB. Guard ``_nb`` so a
-        # pre-init / unpickled access raises cleanly instead of recursing.
+        """Delegate everything except the loss to the wrapped NB.
+
+        ``_nb`` is guarded so a pre-init or unpickled access raises instead of recursing.
+        """
         if name == "_nb":
             raise AttributeError(name)
         return getattr(self._nb, name)

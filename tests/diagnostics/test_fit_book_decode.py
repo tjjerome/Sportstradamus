@@ -17,13 +17,13 @@ from click.testing import CliRunner
 from sportstradamus.helpers.book_levelling import decode_under
 from sportstradamus.scripts.fit_book_decode import (
     LOG_CV_BOUNDS,
-    _evaluate,
-    _halves,
-    _inherit,
-    _references,
-    _test_block,
+    evaluate,
     family_on,
+    fit_and_validation_halves,
+    inherit,
+    judge_block,
     main,
+    reference_layers,
 )
 
 
@@ -40,13 +40,13 @@ def _dated(dates: list[str], per_date: list[int]) -> pd.DataFrame:
     ],
 )
 def test_the_fit_half_is_the_first_half_of_the_matched_dates(dates, fit_dates):
-    fit, val = _halves(_dated(dates, [40] * len(dates)))
+    fit, val = fit_and_validation_halves(_dated(dates, [40] * len(dates)))
     assert sorted(fit["game_date"].unique()) == list(pd.to_datetime(dates[:fit_dates]))
     assert sorted(val["game_date"].unique()) == list(pd.to_datetime(dates[fit_dates:]))
 
 
 def test_a_half_under_the_floor_leaves_the_block_untestable():
-    assert _halves(_dated(["2025-11-01", "2025-11-02"], [40, 29])) is None
+    assert fit_and_validation_halves(_dated(["2025-11-01", "2025-11-02"], [40, 29])) is None
 
 
 def test_the_code_history_family_is_the_last_config_on_or_before_the_date():
@@ -73,7 +73,7 @@ def test_the_references_drop_a_disagreeing_rung_and_an_even_price():
             {**key, "layer": "23:00", "native": True, "under_prob": 0.20, "p_over": 0.80},
         ]
     )
-    references = _references(rows)
+    references = reference_layers(rows)
     assert references["01:00"][tuple(key.values())] == pytest.approx(0.42)
     assert references["23:00"][tuple(key.values())] == pytest.approx(0.20)
 
@@ -97,12 +97,12 @@ def _block(stored_shift: float) -> tuple[pd.DataFrame, dict[str, pd.Series]]:
     )
     reference = decode_under("NegBin", keys["line"].to_numpy(), keys["ev"].to_numpy(), _BLOCK_CV)
     native = keys.assign(under_prob=reference, p_over=1 - reference, layer="01:00", native=True)
-    return keys.assign(under_prob=reference + stored_shift), _references(native)
+    return keys.assign(under_prob=reference + stored_shift), reference_layers(native)
 
 
 def test_a_level_stored_price_is_accepted_without_a_parameter():
     rows, references = _block(stored_shift=0.001)
-    record = _test_block(rows, references, None)
+    record = judge_block(rows, references, None)
     assert record["tested"] and record["reference_layer"] == "01:00"
     assert (record["verdict"], record["family"], record["cv"]) == ("accept", "stored", None)
     assert record["candidates"]["stored"]["log_cv"] is None
@@ -110,7 +110,7 @@ def test_a_level_stored_price_is_accepted_without_a_parameter():
 
 def test_an_off_level_block_is_accepted_at_its_code_history_family():
     rows, references = _block(stored_shift=0.2)
-    record = _test_block(rows, references, "NegBin")
+    record = judge_block(rows, references, "NegBin")
     assert list(record["candidates"]) == ["stored", "NegBin"]
     assert record["candidates"]["stored"] is None or not record["candidates"]["stored"]["passes"]
     assert (record["verdict"], record["family"]) == ("accept", "NegBin")
@@ -122,8 +122,8 @@ def test_the_code_history_family_tries_second_and_once():
     rows, references = _block(stored_shift=0.2)
     # Native prices no family decodes, so the block runs its whole candidate order and demotes.
     references["01:00"][:] = np.random.default_rng(7).uniform(0.05, 0.45, len(rows))
-    coded = _test_block(rows.assign(under_prob=0.9), references, "NegBin")
-    unconfigured = _test_block(rows.assign(under_prob=0.9), references, None)
+    coded = judge_block(rows.assign(under_prob=0.9), references, "NegBin")
+    unconfigured = judge_block(rows.assign(under_prob=0.9), references, None)
     assert (coded["verdict"], unconfigured["verdict"]) == ("demote", "demote")
     assert list(coded["candidates"]) == ["stored", "NegBin", "SkewNormal", "Poisson", "Gamma"]
     assert list(unconfigured["candidates"]) == [
@@ -139,7 +139,7 @@ def test_a_fit_at_its_bound_does_not_pass():
     # Lines a half-point either side of ev: the decode leans off .5 symmetrically, so the bars
     # hold at the widest cv and only the bound rule can refuse it.
     rows = pd.DataFrame({"line": np.tile([2.5, 1.5], 40), "ev": 2.0, "reference": 0.5})
-    outcome = _evaluate("SkewNormal", rows.iloc[:40], rows.iloc[40:])
+    outcome = evaluate("SkewNormal", rows.iloc[:40], rows.iloc[40:])
     assert abs(outcome["mean_diff"]) <= 0.01 and outcome["median_abs_diff"] <= 0.03
     assert outcome["log_cv"] > LOG_CV_BOUNDS[1] - 1e-3
     assert outcome["interior"] is False
@@ -160,7 +160,7 @@ def _record(layer: str, block: str, verdict=None, family=None, cv=None) -> dict:
 
 
 def _settled(blocks: list[dict], layer: str, block: str) -> dict:
-    return next(b for b in _inherit(blocks) if (b["layer"], b["block"]) == (layer, block))
+    return next(b for b in inherit(blocks) if (b["layer"], b["block"]) == (layer, block))
 
 
 def test_an_untested_season_inherits_its_nearest_tested_season():

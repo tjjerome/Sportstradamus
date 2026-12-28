@@ -949,7 +949,7 @@ defect fixes never stop.
   quote's own hold be read with no fitted term.
 - **M1. The board a bettor can act on.** A run takes about 25 minutes and publishes once, at its
   end; games start on the hour or the half hour. History records a row only when its game was at
-  least five minutes ahead as the board went out (`prediction.cli._recordable`): a later scoring
+  least five minutes ahead as the board went out (`prediction.cli.recordable_rows`): a later scoring
   leaves the stored row alone and an offer first seen that late is never stored, so the money
   record, the closing-line value and the fit read boards a bettor could act on. Rows of games
   through 2026-11-25 hold each offer's last scoring instead, which landed too late for about

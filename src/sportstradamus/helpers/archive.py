@@ -208,7 +208,7 @@ def _sportsbook_line(quotes: Iterable[tuple[str, float | None]]) -> float:
     )
 
 
-def _dfs_offer_probs(offer: dict, platform: str) -> list[float]:
+def dfs_offer_probs(offer: dict, platform: str) -> list[float]:
     """Payout-implied ``[p_over, p_under]`` for one DFS offer.
 
     ``Boost_Over``/``Boost_Under`` are full decimal payouts on Sleeper but
@@ -1289,7 +1289,7 @@ class Archive:
         # rule prediction.line_movement applies, so the archived tier is the one that book's
         # tracked line follows. The raw boost can't rank them — a 1.0 payout is certainty.
         priced = sorted(
-            ((o, *_dfs_offer_probs(o, platform)) for o in offers if o["Line"]),
+            ((o, *dfs_offer_probs(o, platform)) for o in offers if o["Line"]),
             key=lambda tier: (abs(tier[1] - 0.5), -float(tier[0]["Line"])),
         )
 

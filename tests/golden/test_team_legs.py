@@ -27,7 +27,7 @@ from sportstradamus import simulation
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.leg_schema import build_leg
 from sportstradamus.prediction import correlation, pair_correlation, team_legs
-from sportstradamus.prediction.correlation import _select_bet_offers, find_correlation
+from sportstradamus.prediction.correlation import find_correlation, select_bet_offers
 from sportstradamus.prediction.stories import menu
 from sportstradamus.prediction.stories.lead import attach_prominence
 from sportstradamus.prediction.stories.legs import (
@@ -316,7 +316,7 @@ def test_a_games_pool_adds_its_best_lines_outside_the_player_caps(monkeypatch, l
         {"Market Level": "player", "Main Line": True}
     )
 
-    pool = _select_bet_offers(game_df)
+    pool = select_bet_offers(game_df)
 
     # The player caps fill as they do without the lines, dropping BOS0; the four best
     # spreads join them whatever the caps, and the alternate rung, best of all, never does.

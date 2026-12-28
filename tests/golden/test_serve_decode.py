@@ -34,7 +34,7 @@ import pytest
 
 from sportstradamus.helpers import stat_meta
 from sportstradamus.model import serve
-from sportstradamus.model.model_prob import _serving_dispersion_cal
+from sportstradamus.model.model_prob import serving_dispersion_cal
 from sportstradamus.training.baselines import (
     TARGET_NORMALIZATION_SLUGS,
     get_target_normalization,
@@ -256,7 +256,7 @@ def test_diverged_dispersion_serves_unscaled(caplog):
     ]:
         caplog.clear()
         with caplog.at_level(logging.WARNING, logger="log"):
-            result = _serving_dispersion_cal(dispersion_cal, skew_cal, "WNBA_PTS")
+            result = serving_dispersion_cal(dispersion_cal, skew_cal, "WNBA_PTS")
         assert result == (1.0, 0.0), dispersion_cal
         assert "pinned at its fit bound" in caplog.text
         assert "WNBA_PTS" in caplog.text
@@ -270,7 +270,7 @@ def test_healthy_dispersion_passes_through(caplog):
         (9.94, 0.0),  # just below the cap tolerance
     ]:
         with caplog.at_level(logging.WARNING, logger="log"):
-            result = _serving_dispersion_cal(dispersion_cal, skew_cal, "WNBA_PTS")
+            result = serving_dispersion_cal(dispersion_cal, skew_cal, "WNBA_PTS")
         assert result == (dispersion_cal, skew_cal)
     assert "pinned at its fit bound" not in caplog.text
 

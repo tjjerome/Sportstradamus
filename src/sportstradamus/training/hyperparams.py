@@ -88,7 +88,7 @@ def _clamp_seed_params(hp_dict: dict, initial_params: dict) -> dict:
     return seed
 
 
-def _materialise_fold_datasets(train_set, valid_set, params):
+def materialise_fold_datasets(train_set, valid_set, params):
     """Rebuild cv's two folds as plain Datasets sharing the full frame's bin mappers.
 
     ``lgb.cv`` slices its folds with ``Dataset.subset``, and building a Booster over a subset
@@ -155,7 +155,7 @@ def run_hyper_opt(
     from optuna.samplers import TPESampler
 
     # LightGBM drops the raw frame at construct time unless told otherwise, and
-    # _materialise_fold_datasets reads it back off the Dataset to rebuild each fold. Set here
+    # materialise_fold_datasets reads it back off the Dataset to rebuild each fold. Set here
     # rather than at the caller so every entry point gets the working configuration.
     train_set.free_raw_data = False
 
@@ -183,7 +183,7 @@ def run_hyper_opt(
             num_boost_round=num_boost_round,
             folds=folds,
             nfold=nfold,
-            fpreproc=_materialise_fold_datasets,
+            fpreproc=materialise_fold_datasets,
             callbacks=[early_stopping_callback],
             seed=None,
             return_cvbooster=calibration_penalty is not None,

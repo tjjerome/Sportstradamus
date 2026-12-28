@@ -398,7 +398,7 @@ A served predictive is built in four independently-swappable stages,
 
 | Axis | Values | Executable today | Unbuilt |
 |---|---|---|---|
-| **Normalization** (retrain) | `ratio_meanyr`, `centered_additive_mean10`, `centered_additive_eb_meanyr_k10`, `ratio_projvol` | 3 of 4 carry a Gate-4 SkewNormal decode (`predictive._decode_sn_loc_scale`; EB off the dumped `GlobalMean`) | `ratio_projvol` refuted → §6.9 count offset (§6.2) |
+| **Normalization** (retrain) | `ratio_meanyr`, `centered_additive_mean10`, `centered_additive_eb_meanyr_k10`, `ratio_projvol` | 3 of 4 carry a Gate-4 SkewNormal decode (`predictive.decode_sn_loc_scale`; EB off the dumped `GlobalMean`) | `ratio_projvol` refuted → §6.9 count offset (§6.2) |
 | **Model/loss** (retrain) | dist-loss `nll`/`crps`; variance / soft-cal regularizer; calibration-constrained HP selection; σ-head stabilization | dist-loss via `--dist-training-loss`; HP selection via `--hpo-selection calibrated`; stabilization via `--stabilization MAD\|L2` (§6.1) | in-training PIT regularizer / decoupled-σ fit (§6.5) |
 | **Blend** (retrain weight + research-gated structure) | blend-loss `nll`/`crps`; `fused_loc` pool; book recovery; BLP wrapper; p_book noise | blend-loss via `--blending-loss-fn` (`fit_model_weight_crps` built); current `fused_loc` pool | density-LOP fix, power de-vig, book recovery, p_book noise, free post-hoc `w`-refit (§6.5); **BLP + decoupled blend probed NO-GO** (§3.4, §10 2026-06-26) |
 | **Calibration** (auto-fit, not searched) | location (`roe_mean`/`isotonic_mean`); scale+shape (`dispersion_cal` + joint `skew_cal`; count PIT-KS retarget); full-CDF (isotonic-PIT / IDR) | location + scale+shape shipped; count PIT-KS retarget via `--count-dispersion-objective pit_ks` (§6.1 Rung B′); whole-CDF isotonic-PIT recal shipped on **continuous** cells (§6.1 Rung C — PA ships, `[[rung_c_whole_cdf_recal]]`) | Rung-C-on-**count** dead (`[[rung_c_whole_cdf_recal]]`); IDR variant unbuilt |
@@ -693,7 +693,7 @@ Entry: cell fails g4 (either direction) or g2/g3.
   served predictive PIT is Uniform, inside
   [`dispersion.step_calibrate_dispersion`](../../src/sportstradamus/training/dispersion.py) with
   objective `gate_shape.randomized_pit_ks`, applied via
-  [`model_prob._dispersion_calibrate`](../../src/sportstradamus/model/model_prob.py). The
+  [`model_prob.dispersion_calibrate`](../../src/sportstradamus/model/model_prob.py). The
   additive skew `skew_cal` on the served SkewNormal `alpha` is fit *jointly* with `c` against
   the same PIT-KS — additive not multiplicative because the direct parameterization has a
   Fisher-information singularity at `alpha = 0` (Hallin & Ley 2014), so `alpha × k` injects no
@@ -1617,7 +1617,7 @@ Copula research is **done** (R3 brief
   tails AND pooled pseudo-MLE with one ν per league gives ΔAIC≥10, ν̂≤15 — never per-pair ν). EB
   shrinkage is **two-level hierarchical in Fisher-z** (team → pair-type mean → 0), not the
   incumbent's shrink-thin-pairs-toward-zero (a bias against the lane's own edge). Reuse
-  `correlate.py` (`_residualize_gamelog`, the cache, matmul Spearman, `2·sin(πρ_S/6)` remap,
+  `correlate.py` (`residualize_gamelog`, the cache, matmul Spearman, `2·sin(πρ_S/6)` remap,
   `_nearest_psd`). **Census script** `census_parlay_pairs.py` (read-only Sonnet task over the
   `{LEAGUE}_corr.parquet` caches); **kill rule: a league is viable iff ≥15 fit-eligible pair-types
   reach N≥300.** PIT source = re-score holdout rows through the production pickle + serving decode
@@ -1768,7 +1768,7 @@ change into the test window; this checklist makes the window safe.
 | Change type | Inference-side work | Precedent |
 |---|---|---|
 | Training-only (loss change, monotone constraint, per-parameter Optuna, reweighting) | None — output schema unchanged | Stage B1 ZTNB attempt |
-| New target / baseline strategy | Inverse decode via `baselines.get_target_normalization(slug).decode_loc/decode_scale` (serve: `baselines.decode_model_params`, which `model_prob._decode_skewnormal` calls); matching `*_Ratio` feature in `get_stats`; `target_normalization` + `offset_meta` keys round-trip | P1 `centered_additive_*` |
+| New target / baseline strategy | Inverse decode via `baselines.get_target_normalization(slug).decode_loc/decode_scale` (serve: `baselines.decode_model_params`, which `model_prob.decode_skewnormal` calls); matching `*_Ratio` feature in `get_stats`; `target_normalization` + `offset_meta` keys round-trip | P1 `centered_additive_*` |
 | New distribution head (SHASH, CMP, MZINB, PGBM, MEGB, gbex) | (a) decode block in `model_prob.py`; (b) `get_ev` / `get_odds` / `fused_loc` / `set_model_start_values` accept the new `dist`; (c) `dist` in `build_filedict` + legacy fallback; (d) live-path test mirroring [`test_zinb_hurdle_live_path.py`](../../tests/integration/test_zinb_hurdle_live_path.py) | P2.B HurdleZINB |
 | Post-hoc calibration object (Rung-C map, CQR, `bias_correction`) | Pickle as a new key; load in `model_prob`, apply after decode (before/after `fused_loc` per what's calibrated); byte-identical round-trip test | `temperature` field |
 | New player-level feature | Column in BOTH `get_training_matrix` and `get_stats`, computed identically, leakage-safe; same dtype/index; `feature_filter.json` registration | `MeanYr` / `Mean10` / `*_Ratio` |

@@ -28,7 +28,7 @@ ORCHESTRATED_ENV_VAR = "SPORTSTRADAMUS_ORCHESTRATED"
 # Relocates every lock file. Two checkouts on one box own separate data dirs and should not
 # block each other, and parallel test workers must not contend on the real paths — the same
 # escape hatch SPORTSTRADAMUS_ARCHIVE_DB gives the archive.
-_LOCK_DIR_ENV = "SPORTSTRADAMUS_LOCK_DIR"
+LOCK_DIR_ENV = "SPORTSTRADAMUS_LOCK_DIR"
 
 _POLL_S = 2
 
@@ -46,7 +46,7 @@ class LockTimeoutError(RuntimeError):
 
 
 def _resolve(path: str) -> str:
-    override = os.environ.get(_LOCK_DIR_ENV)
+    override = os.environ.get(LOCK_DIR_ENV)
     return str(Path(override) / Path(path).name) if override else path
 
 

@@ -149,30 +149,33 @@ def test_the_bill_matches_what_open_meteo_charged():
     """X-RateLimit-Cost seen: 56 variables over 3 days 5.6, 7 over 397 days 19.85, 7 over 2 1.0."""
     day = date(2024, 6, 1)
 
-    assert wh._cost(56, day, day + timedelta(days=2)) == pytest.approx(5.6)
-    assert wh._cost(7, day, day + timedelta(days=396)) == pytest.approx(19.85)
-    assert wh._cost(7, day, day + timedelta(days=1)) == 1.0
+    assert wh.request_cost(56, day, day + timedelta(days=2)) == pytest.approx(5.6)
+    assert wh.request_cost(7, day, day + timedelta(days=396)) == pytest.approx(19.85)
+    assert wh.request_cost(7, day, day + timedelta(days=1)) == 1.0
 
 
 def test_spans_join_across_a_gap_only_while_one_request_bills_no_more_than_two():
     """56 variables bill 5.6 for any span up to 14 days, 0.4 a day beyond; 7 bill 1 up to 20."""
     day = [date(2025, 6, 1) + timedelta(days=offset) for offset in range(70)]
 
-    assert wh._spans([day[3], day[1], day[2], day[1]], 56) == [[day[1], day[3]]]
-    assert wh._spans([day[0], day[7]], 56) == [[day[0], day[7]]]
-    assert wh._spans([day[0], day[35]], 56) == [[day[0], day[0]], [day[35], day[35]]]
+    assert wh.request_spans([day[3], day[1], day[2], day[1]], 56) == [[day[1], day[3]]]
+    assert wh.request_spans([day[0], day[7]], 56) == [[day[0], day[7]]]
+    assert wh.request_spans([day[0], day[35]], 56) == [[day[0], day[0]], [day[35], day[35]]]
     # 28 days joined bill 11.2, the same as two apart: a tie joins; 29 days bill 11.6.
-    assert wh._spans([day[0], day[27]], 56) == [[day[0], day[27]]]
-    assert wh._spans([day[0], day[28]], 56) == [[day[0], day[0]], [day[28], day[28]]]
+    assert wh.request_spans([day[0], day[27]], 56) == [[day[0], day[27]]]
+    assert wh.request_spans([day[0], day[28]], 56) == [[day[0], day[0]], [day[28], day[28]]]
     # Joined, two 14-day runs 10 days apart bill 15.2 against 11.2 apart, although the second
     # run's first day alone would join (10.0 against 11.2): runs join whole, not day by day.
     two_runs = [*day[0:14], *day[24:38]]
-    assert wh._spans(two_runs, 56) == [[day[0], day[13]], [day[24], day[37]]]
+    assert wh.request_spans(two_runs, 56) == [[day[0], day[13]], [day[24], day[37]]]
     # One missing day splits runs too: 29 days joined bill 11.6 against 11.2 apart.
-    assert wh._spans([*day[0:14], *day[15:29]], 56) == [[day[0], day[13]], [day[15], day[28]]]
-    assert wh._spans([day[0], *day[5:8]], 56) == [[day[0], day[7]]]
-    assert wh._spans([day[0], day[7], day[14], day[21], day[28]], 7) == [[day[0], day[28]]]
-    assert wh._spans([day[0], day[60]], 7) == [[day[0], day[0]], [day[60], day[60]]]
+    assert wh.request_spans([*day[0:14], *day[15:29]], 56) == [
+        [day[0], day[13]],
+        [day[15], day[28]],
+    ]
+    assert wh.request_spans([day[0], *day[5:8]], 56) == [[day[0], day[7]]]
+    assert wh.request_spans([day[0], day[7], day[14], day[21], day[28]], 7) == [[day[0], day[28]]]
+    assert wh.request_spans([day[0], day[60]], 7) == [[day[0], day[0]], [day[60], day[60]]]
 
 
 def test_previous_runs_columns_reshape_to_one_row_per_lead():
@@ -184,7 +187,7 @@ def test_previous_runs_columns_reshape_to_one_row_per_lead():
     hour = pd.Timestamp("2025-09-14 17:00")
     hourly = pd.DataFrame({"venue": ["Lambeau Field"], "forecast_hour": [hour], **values})
 
-    long = wh._by_lead(hourly)
+    long = wh.by_lead(hourly)
 
     expected = pd.DataFrame(0.0, index=range(8), columns=_ARCHIVED)
     expected.loc[0, "temperature_2m"] = 61.0

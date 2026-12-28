@@ -486,7 +486,7 @@ def _rpr_bucket_recipes() -> tuple[_TeamRecipe, ...]:
     )
 
 
-_ALL_RECIPES: tuple[_TeamRecipe, ...] = _RECIPES + _rpr_bucket_recipes()
+ALL_RECIPES: tuple[_TeamRecipe, ...] = _RECIPES + _rpr_bucket_recipes()
 
 
 def load_team_and_defense_features(
@@ -530,7 +530,7 @@ def load_team_and_defense_features(
 
 def _recipes_by_kind(grain: str) -> dict[str, list[_TeamRecipe]]:
     by_kind: dict[str, list[_TeamRecipe]] = {}
-    for recipe in _ALL_RECIPES:
+    for recipe in ALL_RECIPES:
         if recipe.grain != grain:
             continue
         by_kind.setdefault(recipe.file_kind, []).append(recipe)
@@ -611,7 +611,7 @@ def _apply_recipes(df: pd.DataFrame, recipes: Sequence[_TeamRecipe]) -> pd.DataF
 
     Args:
         df: Raw pooled per-game rows for one ``file_kind``.
-        recipes: Subset of ``_ALL_RECIPES`` filtered to one ``file_kind`` and ``grain``.
+        recipes: Subset of ``ALL_RECIPES`` filtered to one ``file_kind`` and ``grain``.
 
     Returns:
         Wide DataFrame indexed by ``TEAM_GROUP_COL``, which ``_pool_windows`` has

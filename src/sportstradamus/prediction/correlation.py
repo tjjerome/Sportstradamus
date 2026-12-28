@@ -437,7 +437,7 @@ def _date_game_frames(date_df, date):
             yield game_df, team, opp, date
 
 
-def _select_bet_offers(game_df):
+def select_bet_offers(game_df):
     """The game's pool, the legs its entries and stories are built from.
 
     The legs the fit priced, highest ``EV`` first: one side of a line, then as many player
@@ -461,7 +461,7 @@ def _select_bet_offers(game_df):
     return pd.concat([pool, ranked[is_line].head(team_legs.MAX_GAME_LINES)])
 
 
-def _corr_partners(legs: pd.DataFrame, market_map: dict[str, str]) -> list[dict]:
+def corr_partners(legs: pd.DataFrame, market_map: dict[str, str]) -> list[dict]:
     """One structured record per correlated partner: player/market/bet/line/league/mult.
 
     ``market`` is the board's name for it (``market_map`` mirrors the remap ``cli``
@@ -518,8 +518,8 @@ def _annotate_correlation_columns(df, game_df, pool, g, market_map):
         for key in ("Game ID", "Game Option ID"):
             if pd.notna(offer.get(key)) and offer[key]:
                 mask &= df[key].eq(offer[key])
-        same_partners = _corr_partners(same, market_map)
-        other_partners = _corr_partners(other, market_map)
+        same_partners = corr_partners(same, market_map)
+        other_partners = corr_partners(other, market_map)
         df.loc[mask, "Corr Same"] = pd.Series([same_partners] * mask.sum(), index=df.index[mask])
         df.loc[mask, "Corr Opp"] = pd.Series([other_partners] * mask.sum(), index=df.index[mask])
 
@@ -644,7 +644,7 @@ def _process_league_games(
         c_map = _model_corr_map(game_df, date, league, table, role_shares, links)
         game_df.reset_index(drop=True, inplace=True)
         game_dict = game_df.to_dict("index")
-        pool = _select_bet_offers(game_df)
+        pool = select_bet_offers(game_df)
         bet_df = pool.to_dict("index")
 
         game = "/".join(sorted([team, opp]))

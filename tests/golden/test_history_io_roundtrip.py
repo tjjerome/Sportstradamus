@@ -24,8 +24,8 @@ from sportstradamus.analysis import resolve_history
 from sportstradamus.blend.ev_stamp import EV_STAMP_COLS
 from sportstradamus.helpers import io
 from sportstradamus.history_schema import DECISION_COLS, HISTORY_COLS
-from sportstradamus.nightly import _warn_calibration_divergence
-from sportstradamus.prediction.cli import _recordable, _upsert_history
+from sportstradamus.nightly import warn_calibration_divergence
+from sportstradamus.prediction.cli import recordable_rows, upserted_history
 
 # The columns a file written before them reads as NaN, in the order the read adds them.
 _FILLED = [
@@ -201,7 +201,7 @@ def test_a_row_whose_game_has_started_is_not_recorded():
         ]
     )
 
-    assert _recordable(_empty(), scored, PUBLISHED)["Player"].tolist() == ["A", "C"]
+    assert recordable_rows(_empty(), scored, PUBLISHED)["Player"].tolist() == ["A", "C"]
 
 
 def test_a_late_rescore_leaves_the_stored_row_of_the_last_run_in_time():
@@ -211,7 +211,7 @@ def test_a_late_rescore_leaves_the_stored_row_of_the_last_run_in_time():
     )
     rescored = pd.DataFrame([_ticked_row("B", "LAL", "Underdog", _STARTED, **{"Win Prob": 0.9})])
 
-    history = _upsert_history(stored, _recordable(stored, rescored, PUBLISHED))
+    history = upserted_history(stored, recordable_rows(stored, rescored, PUBLISHED))
 
     assert history[["Win Prob", "First Scored At"]].to_dict("records") == [
         {"Win Prob": 0.6, "First Scored At": in_time}
@@ -230,7 +230,7 @@ def test_a_row_with_no_start_time_borrows_its_teams_from_a_stored_row():
         ]
     )
 
-    assert _recordable(stored, scored, PUBLISHED)["Player"].tolist() == ["A", "E"]
+    assert recordable_rows(stored, scored, PUBLISHED)["Player"].tolist() == ["A", "E"]
 
 
 def _decision_row(line: float, platform: str, **extra) -> dict:
@@ -274,7 +274,7 @@ def test_upsert_over_pre_schema_rows_round_trips(tmp_path, monkeypatch):
             )
         ]
     )
-    io.write_history(_upsert_history(old, new))
+    io.write_history(upserted_history(old, new))
     back = io.read_history().set_index("Platform")
 
     # concat appends the columns the older rows lacked; readers go by name, not order. A file
@@ -331,7 +331,7 @@ def test_a_history_stored_before_the_ev_stamp_takes_stamped_rows(tmp_path, monke
         [_decision_row(24.5, "Underdog", **_STAMP), _decision_row(23.5, "Underdog", **unquoted)]
     )
 
-    io.write_history(_upsert_history(stored, scored))
+    io.write_history(upserted_history(stored, scored))
     back = io.read_history().set_index("Line")[EV_STAMP_COLS]
 
     assert back.loc[24.5].to_dict() == _STAMP
@@ -368,7 +368,7 @@ def test_a_rescore_keeps_the_stamp_its_key_was_first_stored_with():
         ]
     )
 
-    upserted = _upsert_history(stored, rescored).set_index("Line")
+    upserted = upserted_history(stored, rescored).set_index("Line")
 
     assert sorted(upserted.index) == [23.5, 24.5, 25.5, 26.5]
     # The re-scored row is the one kept, under the stamp its key was stored with.
@@ -511,7 +511,7 @@ def test_warn_fires_only_on_divergent_30d_cell(caplog, plain_logger):
         ]
     )
     with caplog.at_level(logging.WARNING, logger="nightly-cal-test"):
-        _warn_calibration_divergence(metrics)
+        warn_calibration_divergence(metrics)
 
     warns = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warns) == 1

@@ -450,7 +450,7 @@ def step_evaluate_served(
     authentic_val = split_quote_authenticity_mask(splits, "validation")
     if fused["model_weight"] == 1.0:
         # The evidence floor refused the blend fit (a fit never returns 1.0; the cap is
-        # calibration._MODEL_WEIGHT_MAX), so the same rows have no book evidence to score
+        # calibration.MODEL_WEIGHT_MAX), so the same rows have no book evidence to score
         # skill or Kelly shrinkage against either.
         authentic_val = np.zeros_like(authentic_val)
     skill = _step_compute_skill_metrics(

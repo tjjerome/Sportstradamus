@@ -1205,10 +1205,10 @@ def _softplus_inv(x):
     )
 
 
-# Mirrors skew_normal_centered._GAMMA1_MAX (the tanh response bound on the
+# Mirrors skew_normal_centered.GAMMA1_MAX (the tanh response bound on the
 # centered gamma1 head); duplicated so this module's import graph stays
 # torch-free, cross-pinned by tests/golden/test_distributions.py.
-_SN_CENTERED_GAMMA1_BOUND = 0.99
+SN_CENTERED_GAMMA1_BOUND = 0.99
 # Exactly-0 gamma1 has an infinite cube-root gradient in the CP→DP inversion
 # (R2 brief risk iii), so the centered seed starts slightly off-zero; positive
 # because X carries no skew-sign information.
@@ -1236,7 +1236,7 @@ def _skewnormal_start_values(mu, std, n, offset_mode, normalized, sn_param):
     if sn_param == "centered":
         # The direct alpha seed is 0, so loc/scale above are exactly the
         # predictive mean/sd — the centered (mean, sd) heads reuse them as is.
-        gamma1_raw = np.arctanh(_SN_CENTERED_GAMMA1_SEED / _SN_CENTERED_GAMMA1_BOUND)
+        gamma1_raw = np.arctanh(_SN_CENTERED_GAMMA1_SEED / SN_CENTERED_GAMMA1_BOUND)
         return np.column_stack([loc, log_scale, np.full(n, gamma1_raw)])
     alpha_skew = np.zeros(n)  # Start symmetric.
     return np.column_stack([loc, log_scale, alpha_skew])

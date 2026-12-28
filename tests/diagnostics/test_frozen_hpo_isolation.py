@@ -55,7 +55,7 @@ def test_isolated_skewnormal_fit_does_not_write_book_shape_config(monkeypatch):
     monkeypatch.setattr(pipe.calibration, "fit_book_shape", fit_book_shape)
     monkeypatch.setattr(pipe, "save_book_shape_config", save_book_shape)
 
-    pipe._step_persist_book_shape(
+    pipe.step_persist_book_shape(
         pd.DataFrame({"Result": [1.0], "Line": [1.5]}),
         "NFL",
         "passing yards",

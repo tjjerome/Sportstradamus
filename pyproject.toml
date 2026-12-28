@@ -487,7 +487,7 @@ ignore_names = [
     # story-log reader (docs/story_voice.md, docs/OPERATIONS.md).
     "prop_price_scorecard", "read_story_log",
     # Kept unwired on purpose for a marginalized-ZINB head (docs/operation_ship_references.md).
-    "_ZeroTruncatedNB",
+    "ZeroTruncatedNB",
     # The exact integer kernel, research-only until the owner picks a push contract
     # (docs/handoffs/model_improvement_track.md "Structured integer follow-on").
     "randomized_pit", "settlement_probabilities",

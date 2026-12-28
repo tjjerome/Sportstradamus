@@ -147,7 +147,7 @@ class _StubArchive:
 def test_home_defaults_false_and_stays_bool_when_team_missing_from_upcoming_games(monkeypatch):
     """Regression: a team absent from ``upcoming_games`` (e.g. an MLB doubleheader team
     whose only qualifying entry got a game-2 suffix key -- ``mlb.py``
-    ``_build_mlb_upcoming_games``) must default ``Home`` to ``False``, not leak ``None``.
+    ``build_mlb_upcoming_games``) must default ``Home`` to ``False``, not leak ``None``.
     ``get_stats``'s blanket ``fillna(0)`` turns a stray ``None`` into an *int* ``0``,
     poisoning an otherwise-bool column to ``object`` dtype and crashing pyarrow's
     parquet write (mixed bool/int in a column it infers as ``boolean``).

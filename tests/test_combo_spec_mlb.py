@@ -22,7 +22,7 @@ from sportstradamus.stats.mlb import (
     LEAGUE_HIT_SHARES,
     SP_WIN_RATIO_BUCKETS,
     StatsMLB,
-    _multinomial_split,
+    multinomial_split,
 )
 
 QUOTE_DATE = "2026-08-30"
@@ -104,7 +104,7 @@ def test_spec_none_outside_the_four():
 
 def test_multinomial_split_sums_and_means():
     hits = np.random.default_rng(7).integers(0, 6, size=20000)
-    split = _multinomial_split(np.random.default_rng(POST_RNG_SEED), hits, LEAGUE_HIT_SHARES)
+    split = multinomial_split(np.random.default_rng(POST_RNG_SEED), hits, LEAGUE_HIT_SHARES)
     assert np.array_equal(sum(split), hits)
     for share, counts in zip(LEAGUE_HIT_SHARES, split, strict=True):
         assert counts.min() >= 0

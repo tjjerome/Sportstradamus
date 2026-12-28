@@ -30,7 +30,7 @@ from sportstradamus.books.game_quotes import game_offer
 from sportstradamus.collectors.underdog_capture import GameAlternateSnapshot, write_poll_capture
 from sportstradamus.game_lines import contract_ev
 from sportstradamus.helpers.io import SIM_GAME_KEYS
-from sportstradamus.prediction.cli import _upsert_history
+from sportstradamus.prediction.cli import upserted_history
 from sportstradamus.prediction.game_replay_capture import capture_app_board
 from sportstradamus.stats import game_inputs, game_scores
 from tests.golden.sim_game_rows import sim_games
@@ -343,7 +343,7 @@ def test_game_validation_grades_each_line_at_its_pregame_posted_price():
     later = row | {"Game Cost": "0.62", "Game Published At": pd.Timestamp("2026-12-04 23:41")}
     slate = pd.MultiIndex.from_tuples([("NBA", "2026-12-04")], names=["League", "Date"])
     starts = pd.Series(pd.Timestamp("2026-12-04T22:30Z"), index=slate)
-    saved = _upsert_history(history, pd.DataFrame([later]), slate_starts=starts)
+    saved = upserted_history(history, pd.DataFrame([later]), slate_starts=starts)
     assert saved.loc[saved["Game Option ID"].eq("posted-line"), "Game Cost"].tolist() == ["0.48"]
 
 

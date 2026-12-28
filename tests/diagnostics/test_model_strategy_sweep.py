@@ -713,7 +713,7 @@ def test_sn_param_axis_swept_persisted_and_dump_inert():
 
 
 def test_dump_subdir_matches_meditate_keying():
-    """The dump subdir mirrors ``artifacts._deterministic_dump_subdir``: SN uses the normalization; a ZINB corner uses the
+    """The dump subdir mirrors ``artifacts.deterministic_dump_subdir``: SN uses the normalization; a ZINB corner uses the
     canonical ``none`` count namespace, with a ``_hurdle`` suffix in hurdle mode.
     """
 
@@ -1212,7 +1212,7 @@ def test_frontier_corners_cover_normalization_by_shaping_posthoc_grid():
     recalibrator from ``none``, so extra members of that class buy no frontier information.
     """
     cell = CellContext("WNBA", "MIN", "SkewNormal", "continuous", frozenset(), _MATRIX_SHA)
-    corners = sweep_corners._frontier_corners(cell)
+    corners = sweep_corners.frontier_corners(cell)
     spec = get_strategy("SkewNormal")
     # The frontier respects per-cell axis pruning: a normalization the cell cannot train
     # (ratio_projvol without a volume denominator) must not burn an enqueued trial on a
@@ -1243,7 +1243,7 @@ def test_enqueued_corners_include_the_frontier_deduplicated():
     assert len(prints) == len(set(prints))
     frontier = {
         corner_fingerprint(s, c, str(context.matrix_sha256))
-        for s, c in sweep_corners._frontier_corners(context)
+        for s, c in sweep_corners.frontier_corners(context)
     }
     assert frontier <= set(prints)
 
@@ -1305,7 +1305,7 @@ def test_shaping_probes_cover_the_top_two_bases_with_the_cdf_corrector(monkeypat
 
     trained = []
     monkeypatch.setattr(sweep_search, "run_and_score_corner", _spy_run_and_score(trained))
-    probes = sweep_search._shaping_probes(
+    probes = sweep_search.shaping_probes(
         context,
         ("SkewNormal",),
         dict(scored),
@@ -1344,7 +1344,7 @@ def test_shaping_probes_skip_covered_known_and_foreign_anchors(monkeypatch):
     scored = {leader_fp: leader, runner_fp: runner}
     trained = []
     monkeypatch.setattr(sweep_search, "run_and_score_corner", _spy_run_and_score(trained))
-    probes = sweep_search._shaping_probes(
+    probes = sweep_search.shaping_probes(
         context,
         ("SkewNormal",),
         {**scored, probe_fp: probe_row},
@@ -1360,7 +1360,7 @@ def test_shaping_probes_skip_covered_known_and_foreign_anchors(monkeypatch):
         context, _probe_corner("ratio_meanyr", "crps", "nll", "none"), 0.1
     )
     count_row["family"] = count_row["strategy_slug"] = "ZINB"
-    probes = sweep_search._shaping_probes(
+    probes = sweep_search.shaping_probes(
         context,
         ("ZINB",),
         {count_fp: count_row},
@@ -1413,8 +1413,8 @@ def test_rank_cell_board_breaks_ties_deterministically_by_fingerprint():
             "corner_fingerprint": "ccc",
         },
     }
-    forward = sweep_search._rank_cell_board("WNBA", "AST", tied)
-    reversed_in = sweep_search._rank_cell_board("WNBA", "AST", dict(reversed(list(tied.items()))))
+    forward = sweep_search.rank_cell_board("WNBA", "AST", tied)
+    reversed_in = sweep_search.rank_cell_board("WNBA", "AST", dict(reversed(list(tied.items()))))
     assert forward["corner_fingerprint"].tolist() == ["ccc", "aaa", "bbb"]
     assert reversed_in["corner_fingerprint"].tolist() == forward["corner_fingerprint"].tolist()
 
@@ -1785,7 +1785,7 @@ def test_run_board_mode_warns_skipped_cells_and_passes_filters(monkeypatch, tmp_
 def _cell_frame(league, market, **kwargs):
     """A one-row board frame for a cell — the shape ``search_cell`` returns for the run_board tests.
 
-    Reindexed to the full board schema exactly as ``_rank_cell_board`` does, so a stub can't drift
+    Reindexed to the full board schema exactly as ``rank_cell_board`` does, so a stub can't drift
     into promising columns (``elapsed_s``) the real return value always carries.
     """
     del kwargs  # budget/families/cache are asserted by the tests that care
@@ -2587,11 +2587,11 @@ def test_rank_cell_board_discounted_slack_reranks_and_matches_slack_when_inert()
         },
     }
 
-    inert = sweep_search._rank_cell_board("WNBA", "AST", scored)
+    inert = sweep_search.rank_cell_board("WNBA", "AST", scored)
     assert inert["discounted_slack"].tolist() == inert["slack"].tolist()
     assert inert["controls_json"].tolist() == ["thin-headroom", "wide-scale", "g6-bound", "dead"]
 
-    ranked = sweep_search._rank_cell_board("WNBA", "AST", scored, {"g4_pit_ks": 0.02})
+    ranked = sweep_search.rank_cell_board("WNBA", "AST", scored, {"g4_pit_ks": 0.02})
     assert ranked["controls_json"].tolist() == ["wide-scale", "g6-bound", "thin-headroom", "dead"]
     by_marker = ranked.set_index("controls_json")
     assert by_marker.loc["thin-headroom", "discounted_slack"] == pytest.approx(-0.3)
@@ -2607,7 +2607,7 @@ def test_rank_cell_board_discounted_slack_reranks_and_matches_slack_when_inert()
 
     # The veto column prices the same rows under the milder q50 discounts: the thin-headroom
     # corner survives the veto (+0.045 + 0.004 < 0.05) while ranking already wrote it off.
-    two_tier = sweep_search._rank_cell_board(
+    two_tier = sweep_search.rank_cell_board(
         "WNBA", "AST", scored, {"g4_pit_ks": 0.02}, veto_discounts={"g4_pit_ks": 0.004}
     )
     tiers = two_tier.set_index("controls_json")
@@ -2650,7 +2650,7 @@ def _priced_against(monkeypatch, incumbent_slack, *challenger_slacks):
         fingerprint: _scored_row(fingerprint, "SkewNormal", slack, {})
         for fingerprint, slack in zip(prints, (incumbent_slack, *challenger_slacks), strict=True)
     }
-    board = sweep_search._rank_cell_board("WNBA", "AST", scored)
+    board = sweep_search.rank_cell_board("WNBA", "AST", scored)
     # The board ranks by slack; the tests read the corners in the order given.
     return board.set_index("corner_fingerprint").loc[prints].to_dict("records")
 
@@ -2962,27 +2962,27 @@ def test_board_eta_prices_untimed_cells_at_the_fallback_not_zero():
     budgets = dict.fromkeys(cells, 48)
     timed_one = {("NBA", "FGA"): 300.0}
 
-    eta = sweep._board_eta(cells, budgets, timed_one, fallback=300.0)
+    eta = sweep.board_eta(cells, budgets, timed_one, fallback=300.0)
 
     assert eta == 3 * 48 * 300.0, "untimed cells must be priced, not skipped"
     # With no prior board, the cells this run already finished stand in as the fallback — else a
     # first run reports nothing the whole way through despite having timed most of its own cells.
-    assert sweep._board_eta(cells, budgets, timed_one, fallback=None) == 3 * 48 * 300.0
+    assert sweep.board_eta(cells, budgets, timed_one, fallback=None) == 3 * 48 * 300.0
     # Nothing measured anywhere is the one honest "no estimate" case.
-    assert sweep._board_eta(cells, budgets, {}, fallback=None) is None
-    assert sweep._board_eta([], budgets, timed_one, fallback=300.0) is None
+    assert sweep.board_eta(cells, budgets, {}, fallback=None) is None
+    assert sweep.board_eta([], budgets, timed_one, fallback=300.0) is None
 
 
 def test_board_countdown_reports_running_total_and_remaining(capsys, monkeypatch):
     """A multi-day sit needs elapsed-so-far and time-left on one line, not just at the end."""
     monkeypatch.setenv("COLUMNS", "120")
     left = [("NBA", f"M{i}") for i in range(8)]
-    sweep._echo_board_countdown("NBA FGA", "SHIP +0.076", 720.0, 7800.0, left, 9600.0)
+    sweep.echo_board_countdown("NBA FGA", "SHIP +0.076", 720.0, 7800.0, left, 9600.0)
     line = capsys.readouterr().out
     assert "NBA FGA SHIP +0.076 in 12m" in line
     assert "run 2h10m" in line and "8 cells left" in line and "<=2h40m" in line
 
-    sweep._echo_board_countdown("NBA FGA", "no ship (best -0.096)", 720.0, 7800.0, [], None)
+    sweep.echo_board_countdown("NBA FGA", "no ship (best -0.096)", 720.0, 7800.0, [], None)
     assert "cells left" not in capsys.readouterr().out
 
 
@@ -3391,14 +3391,14 @@ def test_board_eta_divides_by_workers_but_never_beats_the_slowest_cell():
     budgets = dict.fromkeys(cells, 10)
     means = {("NBA", "FGA"): 100.0, ("WNBA", "AST"): 1.0, ("NFL", "carries"): 1.0}
 
-    serial = sweep._board_eta(cells, budgets, means, 1.0, 1)
+    serial = sweep.board_eta(cells, budgets, means, 1.0, 1)
     assert serial == pytest.approx(10 * (100.0 + 1.0 + 1.0 + 1.0))
     # No number of workers finishes sooner than the 1000 s cell one of them is stuck with.
-    assert sweep._board_eta(cells, budgets, means, 1.0, 4) == pytest.approx(1000.0)
+    assert sweep.board_eta(cells, budgets, means, 1.0, 4) == pytest.approx(1000.0)
 
     # Balanced cells have no such floor, so there the workers simply divide the work.
     even = dict.fromkeys(cells, 20.0)
-    assert sweep._board_eta(cells, budgets, even, 1.0, 4) == pytest.approx(200.0)
+    assert sweep.board_eta(cells, budgets, even, 1.0, 4) == pytest.approx(200.0)
 
 
 def test_cell_verdict_names_the_outcome_for_a_parallel_run(monkeypatch, capsys):
@@ -3469,7 +3469,7 @@ def test_mandatory_corners_lead_the_enqueue_order_ahead_of_evidence_and_the_incu
     assert enqueued[2] == ("DPO", _dpo_controls("crps", "nll", "roe_mean"))
     frontier = {
         str((spec.slug, corner))
-        for spec, corner in sweep_corners._frontier_corners(
+        for spec, corner in sweep_corners.frontier_corners(
             sweep_cells.cell_context("NFL", "receiving yards")
         )
     }

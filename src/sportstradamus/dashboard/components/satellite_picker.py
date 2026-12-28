@@ -28,7 +28,7 @@ from sportstradamus.prediction.team_legs import corr_key
 
 # Top legs offered per other game — enough to grab a small second cluster, few enough
 # that one game's sky cluster still reads as a group.
-_PER_GAME_CAP = 6
+PER_GAME_CAP = 6
 
 
 def satellite_groups(
@@ -42,7 +42,7 @@ def satellite_groups(
 
     Filters ``offers`` to the legs the fit priced on ``platform`` in games other than
     ``focus``, drops anything already in the slip (``exclude_keys`` of
-    ``corr_key``), keeps each game's top ``_PER_GAME_CAP`` legs by ``EV``, and orders the
+    ``corr_key``), keeps each game's top ``PER_GAME_CAP`` legs by ``EV``, and orders the
     games by their single highest-EV leg so the best options lead. A leg's alt lines
     share one ``corr_key`` and the sky draws one star per key, so each leg is offered
     once, on its best-EV line. Only the ``WIDER_GAMES`` games the lens draws come back:
@@ -63,7 +63,7 @@ def satellite_groups(
             best.setdefault(corr_key(row), row)
         rows = [row for key, row in best.items() if key not in exclude_keys]
         if rows:
-            groups.append((str(game), rows[:_PER_GAME_CAP]))
+            groups.append((str(game), rows[:PER_GAME_CAP]))
     groups.sort(key=lambda g: float(g[1][0]["EV"]), reverse=True)
     return groups[:WIDER_GAMES]
 

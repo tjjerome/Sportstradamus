@@ -42,7 +42,7 @@ def _scaffold_meditate(monkeypatch, tmp_path, *, configured_target, cell_meta):
     monkeypatch.setattr(training_cli, "correlate", MagicMock())
     monkeypatch.setattr(training_cli, "train_market", train_market)
     monkeypatch.setattr(training_cli, "report", MagicMock())
-    monkeypatch.setattr(training_cli, "_warn_ship_gate", MagicMock())
+    monkeypatch.setattr(training_cli, "warn_ship_gate", MagicMock())
     return train_market
 
 

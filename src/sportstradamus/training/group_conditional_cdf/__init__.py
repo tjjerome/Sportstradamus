@@ -49,6 +49,7 @@ from sportstradamus.training.group_conditional_cdf._contracts import (
 )
 from sportstradamus.training.group_conditional_cdf._fit_affine import fit_affine
 from sportstradamus.training.group_conditional_cdf._fit_two_part import fit_two_part
+from sportstradamus.training.group_conditional_cdf._line_head import fit_temperature_two_part
 from sportstradamus.training.group_conditional_cdf._maps import ks_supremum
 
 
@@ -148,6 +149,7 @@ __all__ = (
     "deserialize_affine_calibration",
     "deserialize_two_part_calibration",
     "fit_affine_groupcdf",
+    "fit_temperature_two_part",
     "fit_two_part_groupcdf",
     "ks_supremum",
     "serialize_affine_calibration",

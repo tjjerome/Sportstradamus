@@ -114,7 +114,7 @@ _BOOK_EV_LINE_CAP: float = 10.0
 # a book mean is capped at this many model predictive SDs from the model mean
 # (|mu_book - mu_hat| <= K*SD). Wide enough (4 SD) that a genuinely disagreeing
 # book stays an independent vote; only ill-conditioned-tail / corrupt rows bind.
-_BOOK_EV_MODEL_SD_CAP: float = 4.0
+BOOK_EV_MODEL_SD_CAP: float = 4.0
 
 # Symmetric guard on the model side: a model mean beyond this multiple of the player's
 # own realized scale (max of MeanYr / Mean10 / STDYr) is a sparse-leaf blow-up of the
@@ -138,7 +138,7 @@ _OWN_SCALE_MIN: float = 0.1
 # scorecard/sweep modules (click, tabulate, Optuna) stay out of the serving import path. The
 # tolerances absorb float wobble around the bounds, mirroring sweep_ledger.DIVERGED_DISPERSION_CAL.
 # Known gap: DPO's train-time cap is dynamic (min(10, ceiling/max(phi))), so a DPO fit pinned
-# below 9.95 escapes detection; the in-family phi re-clip in _dispersion_calibrate bounds it.
+# below 9.95 escapes detection; the in-family phi re-clip in dispersion_calibrate bounds it.
 _DIVERGED_DISPERSION_FLOOR: float = 0.1005
 _DIVERGED_DISPERSION_CEIL: float = 9.95
 
@@ -156,7 +156,7 @@ def normalize_market(league: str, market: str, platform: str) -> str:
     return archive_market(league, stat_map[platform].get(market, market))
 
 
-def _decode_skewnormal(
+def decode_skewnormal(
     prob_params: pd.DataFrame,
     playerStats: pd.DataFrame,
     hist_gate: float,
@@ -275,7 +275,7 @@ def build_prob_params(
             columns={f"proj {market} mean": "Projection", f"proj {market} std": "Model Param"},
             inplace=True,
         )
-        # The volume path publishes a predictive mean/SD, but _blend_with_book reads the
+        # The volume path publishes a predictive mean/SD, but blend_with_book reads the
         # family's own shape column; recover it rather than let the blend see a None.
         shape = shape_from_moments(dist, prob_params["Projection"], prob_params["Model Param"])
         if shape is not None:
@@ -393,7 +393,7 @@ def decode_served_params(
         if "loc" in prob_params.columns:
             # Dispatch SkewNormal loc/scale through the baselines registry so the
             # train-side forward transform and predict-side inverse cannot drift.
-            _decode_skewnormal(
+            decode_skewnormal(
                 prob_params, playerStats, hist_gate, offset_meta, target_normalization, mean_anchor
             )
         return
@@ -477,7 +477,7 @@ def _valid_two_part_routing_shape(routing: object) -> bool:
     return valid_role_columns and valid_positions
 
 
-def _two_part_candidate_state(
+def validated_two_part_state(
     experiment_blob: dict,
 ) -> tuple[dict, dict]:
     """Return the active two-part calibration and feature-routing state."""
@@ -657,7 +657,7 @@ def _two_part_candidate_cdf(
     return cdf
 
 
-def _apply_two_part_candidate_distribution(
+def apply_two_part_candidate_distribution(
     offer_df: pd.DataFrame,
     base_mean: np.ndarray,
     calibration: dict,
@@ -691,7 +691,7 @@ def _apply_two_part_candidate_distribution(
     )
 
 
-def _affine_candidate_calibration(experiment_blob: dict) -> dict:
+def validated_affine_calibration(experiment_blob: dict) -> dict:
     """Return the active affine calibration payload, rejecting partial pickles."""
     if not isinstance(experiment_blob, dict):
         raise ValueError("affine candidate is missing its algorithm state")
@@ -711,7 +711,7 @@ def _affine_supported_codes(calibration: dict) -> tuple[int, ...]:
     return tuple(int(code) for code in calibration["position_cdf"])
 
 
-def _apply_affine_candidate_distribution(
+def apply_affine_candidate_distribution(
     offer_df: pd.DataFrame,
     base_mean: np.ndarray,
     calibration: dict,
@@ -794,7 +794,7 @@ def _sanitize_book_ev(
     A book projected mean beyond ``_BOOK_EV_LINE_CAP`` times its line is bad data or
     an ill-conditioned count-tail inversion (``mu = -log(1-p)`` blows up as p->1) and
     would dominate ``fused_loc``'s log-opinion pool. Such runaway rows are shrunk
-    toward the model mean — capped at ``model_ev + _BOOK_EV_MODEL_SD_CAP * SD`` —
+    toward the model mean — capped at ``model_ev + BOOK_EV_MODEL_SD_CAP * SD`` —
     rather than discarded to the line. The warning reports the worst offender's
     ev/line ratio so a benign DFS-clamp placeholder (~5x line on a high-zero-rate
     count) reads apart from a pre-clamp archive runaway (>1000x).
@@ -802,7 +802,7 @@ def _sanitize_book_ev(
     runaway = books_ev > _BOOK_EV_LINE_CAP * np.clip(line, 0.5, None)
     if not runaway.any():
         return books_ev
-    band = model_ev + _BOOK_EV_MODEL_SD_CAP * np.clip(model_sd, 1e-9, None)
+    band = model_ev + BOOK_EV_MODEL_SD_CAP * np.clip(model_sd, 1e-9, None)
     ratio = books_ev / np.clip(line, 0.5, None)
     worst = int(np.argmax(np.where(runaway, ratio, -np.inf)))
     logger.warning(
@@ -825,7 +825,7 @@ def _own_scale(offer_df: pd.DataFrame) -> np.ndarray | None:
     return np.nan_to_num(offer_df[cols].to_numpy(dtype=float)).max(axis=1)
 
 
-def _sanitize_model_ev(offer_df: pd.DataFrame, dist: str) -> None:
+def sanitize_model_ev(offer_df: pd.DataFrame, dist: str) -> None:
     """Winsorize a runaway model mean toward the player's own realized scale.
 
     Symmetric with :func:`_sanitize_book_ev` (which shrinks an implausible *book*
@@ -855,12 +855,12 @@ def _sanitize_model_ev(offer_df: pd.DataFrame, dist: str) -> None:
     )
 
 
-def _drop_no_history_offers(offer_df: pd.DataFrame) -> pd.DataFrame:
+def drop_no_history_offers(offer_df: pd.DataFrame) -> pd.DataFrame:
     """Drop single-player offers with no informative own-scale history.
 
     A debutant or a position player forced onto a foreign stat line (a running back
     on a passing-yards line) has ~0 own-scale, so the model mean rests on nothing and
-    :func:`_sanitize_model_ev` has no anchor. Player-vs-player combos carry no
+    :func:`sanitize_model_ev` has no anchor. Player-vs-player combos carry no
     per-player own-scale and are kept.
     """
     own = _own_scale(offer_df)
@@ -870,7 +870,7 @@ def _drop_no_history_offers(offer_df: pd.DataFrame) -> pd.DataFrame:
     return offer_df.loc[keep]
 
 
-def _blend_with_book(
+def blend_with_book(
     offer_df: pd.DataFrame,
     dist: str,
     model_weight: float,
@@ -960,7 +960,7 @@ def _blend_with_book(
     return base_mean
 
 
-def _serving_dispersion_cal(
+def serving_dispersion_cal(
     dispersion_cal: float, skew_cal: float, cell: str
 ) -> tuple[float, float]:
     """Neutralize a diverged dispersion fit at serve time; healthy values pass through.
@@ -978,7 +978,7 @@ def _serving_dispersion_cal(
     return dispersion_cal, skew_cal
 
 
-def _dispersion_calibrate(
+def dispersion_calibrate(
     offer_df: pd.DataFrame, dist: str, dispersion_cal: float, skew_cal: float
 ) -> None:
     # The skew shift is derived into loc downstream by get_odds (mean held fixed),
@@ -1029,7 +1029,7 @@ def model_over_and_push(offer_df: pd.DataFrame, dist: str, cv: float, step, base
     return 1 - raw_under, push
 
 
-def _served_over_and_push(
+def served_over_and_push(
     offer_df: pd.DataFrame,
     dist: str,
     cv: float,
@@ -1130,7 +1130,7 @@ def model_prob(
     cv = filedict["cv"]
     model_weight = filedict["weight"]
     temperature = filedict.get("temperature", None)
-    dispersion_cal, skew_cal = _serving_dispersion_cal(
+    dispersion_cal, skew_cal = serving_dispersion_cal(
         filedict.get("dispersion_cal", 1.0), filedict.get("skew_cal", 0.0), filename
     )
     shape_ceiling = filedict.get("shape_ceiling")
@@ -1160,12 +1160,12 @@ def model_prob(
     mean_anchor = filedict.get("mean_anchor")
     book_pull = filedict.get("book_pull")
     two_part_candidate_state = (
-        _two_part_candidate_state(structural_calibration)
+        validated_two_part_state(structural_calibration)
         if structural_strategy == TWO_PART_STRATEGY
         else None
     )
     affine_candidate_calibration = (
-        _affine_candidate_calibration(structural_calibration)
+        validated_affine_calibration(structural_calibration)
         if structural_strategy == AFFINE_STRATEGY
         else None
     )
@@ -1233,7 +1233,7 @@ def model_prob(
 
     offer_df = offer_df.join(playerStats).join(prob_params).reset_index(drop=True)
     offer_df = offer_df.loc[~offer_df[["Market Projection", "Projection"]].isna().all(axis=1)]
-    offer_df = _drop_no_history_offers(offer_df)
+    offer_df = drop_no_history_offers(offer_df)
     if affine_candidate_calibration is not None:
         position = pd.to_numeric(offer_df.get("Player position"), errors="coerce")
         supported = position.isin(_affine_supported_codes(affine_candidate_calibration))
@@ -1250,7 +1250,7 @@ def model_prob(
         offer_df, dist, cv, step, hist_gate or None, league, market
     )
     _clamp_shape_ceiling(offer_df, dist, shape_ceiling)
-    _sanitize_model_ev(offer_df, dist)
+    sanitize_model_ev(offer_df, dist)
     # After the sanitizer: a hurdle row's gate is solved against the model mean the blend pools.
     if book_leg(league, market) == RUNG_BOOK_LEG:
         n_rung = apply_rung_book_leg(offer_df, league, market, dist, cv, hist_gate, date_map)
@@ -1264,7 +1264,7 @@ def model_prob(
     offer_df["Skew Cal"] = skew_cal
     offer_df["Hist Gate"] = hist_gate
     offer_df["Model Weight"] = model_weight
-    base_mean = _blend_with_book(
+    base_mean = blend_with_book(
         offer_df, dist, model_weight, cv, hist_gate, league, market, posthoc_slug, posthoc_blob
     )
 
@@ -1273,21 +1273,21 @@ def model_prob(
         gate_book = col_or_none(offer_df, "Book Gate")
         gate = hist_gate if gate_book is None else gate_book
         offer_df["Market Projection"] = (1 - gate) * offer_df["Market Projection"]
-    _dispersion_calibrate(offer_df, dist, dispersion_cal, skew_cal)
+    dispersion_calibrate(offer_df, dist, dispersion_cal, skew_cal)
 
     two_part_candidate_output = None
     if two_part_candidate_state is not None:
-        two_part_candidate_output = _apply_two_part_candidate_distribution(
+        two_part_candidate_output = apply_two_part_candidate_distribution(
             offer_df, base_mean, *two_part_candidate_state, two_part_role_spec
         )
 
     affine_candidate_over = None
     if affine_candidate_calibration is not None:
-        base_mean, affine_candidate_over = _apply_affine_candidate_distribution(
+        base_mean, affine_candidate_over = apply_affine_candidate_distribution(
             offer_df, base_mean, affine_candidate_calibration
         )
 
-    cal_over, push = _served_over_and_push(
+    cal_over, push = served_over_and_push(
         offer_df,
         dist,
         cv,

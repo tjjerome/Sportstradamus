@@ -315,7 +315,7 @@ and their repricing of event × pick pairs) stand as its inputs.
 
 - Conflict order: command output > AGENTS.md/CONTRIBUTING.md >
   [`model_improvement_track.md`](model_improvement_track.md) > this brief > roadmap v3.
-- **Reuse before you write.** `_residualize_gamelog`, the matmul Spearman+overlap trick, and
+- **Reuse before you write.** `residualize_gamelog`, the matmul Spearman+overlap trick, and
   the Fisher-z EB machinery live in `training/correlate.py` / the copula brief — every new
   ρ estimator in this lane parameterizes or extends them, never re-implements beside them.
 - **Marginals are read-only here.** This lane never edits distribution families,

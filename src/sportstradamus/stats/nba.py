@@ -107,7 +107,7 @@ _DATED_COMP_FIELDS = (
 )
 
 
-def _roster_seed_path(season: str) -> Path:
+def roster_seed_path(season: str) -> Path:
     """The season's roster seed file, else the newest earlier season's."""
     wanted = _ROSTER_SEED_DIR / f"nba_players_{season}.csv"
     if wanted.is_file():
@@ -732,7 +732,7 @@ class StatsNBA(Stats):
         latest_date = self._latest_gamelog_date()
         today = datetime.today().date()
 
-        player_df = pd.read_csv(_roster_seed_path(self.season))
+        player_df = pd.read_csv(roster_seed_path(self.season))
         player_df.Player = player_df.Player.apply(remove_accents)
         player_df.rename(
             columns={

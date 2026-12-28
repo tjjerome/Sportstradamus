@@ -175,7 +175,7 @@ def test_backfill_through_unpublished_season_files(monkeypatch):
 
 def test_other_http_failures_still_raise(monkeypatch):
     for code, past_grace in ((503, False), (404, True)):
-        age = nfl_module._NFLVERSE_PUBLISH_GRACE_DAYS + 1 if past_grace else 1
+        age = nfl_module.NFLVERSE_PUBLISH_GRACE_DAYS + 1 if past_grace else 1
         s = _stats(monkeypatch, _http_error(code), age)
 
         with pytest.raises(HTTPError):

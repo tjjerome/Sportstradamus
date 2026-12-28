@@ -366,7 +366,7 @@ def test_nominees_cap_the_board_lane_at_top_k():
         _sn_row("ratio_projvol", "crps", "crps", False, 0.20),
     ]
     nominated = _nominate(*board)
-    assert len(nominated) == mcn._CONFIRM_TOP_K
+    assert len(nominated) == mcn.CONFIRM_TOP_K
     assert [n["slack"] for n in nominated] == [0.40, 0.30, 0.20]
 
 
@@ -558,18 +558,18 @@ def test_nominees_interleave_noop_when_count_already_in_top_slots(monkeypatch):
 def test_nominees_interleave_noop_without_a_count_board_row(monkeypatch):
     _integer_target_context(monkeypatch)
     nominated = _nominate(*_all_sn_top())
-    assert [n["family"] for n in nominated] == ["SkewNormal"] * mcn._CONFIRM_TOP_K
+    assert [n["family"] for n in nominated] == ["SkewNormal"] * mcn.CONFIRM_TOP_K
 
 
 def test_nominees_interleave_noop_on_non_integer_target():
     """The count-class backup is integer-target gated; mechanism diversity is not.
 
     The default fixture context carries no integer-lattice fact, so the backup adds nothing and
-    the lane stays at ``_CONFIRM_TOP_K``. Diversity still orders those slots, so the count corner
+    the lane stays at ``CONFIRM_TOP_K``. Diversity still orders those slots, so the count corner
     reaches slot 2 on its own — the backup's job here is only the extra insert it declines to make.
     """
     nominated = _nominate(*_all_sn_top(count_slack=0.05))
-    assert len(nominated) == mcn._CONFIRM_TOP_K
+    assert len(nominated) == mcn.CONFIRM_TOP_K
     assert [n["family"] for n in nominated] == ["SkewNormal", "NegBin", "SkewNormal"]
 
 
@@ -577,7 +577,7 @@ def test_nominees_interleave_never_borrows_a_non_positive_count_corner(monkeypat
     """The count-class backup honors the same board-confidence bar as the lane it patches."""
     _integer_target_context(monkeypatch)
     nominated = _nominate(*_all_sn_top(count_slack=-0.05))
-    assert [n["family"] for n in nominated] == ["SkewNormal"] * mcn._CONFIRM_TOP_K
+    assert [n["family"] for n in nominated] == ["SkewNormal"] * mcn.CONFIRM_TOP_K
 
 
 def test_nominees_sort_by_discounted_slack_when_present_else_slack():
@@ -674,7 +674,7 @@ def test_nominees_drop_ledger_decided_corners_at_selection():
 
     nominated = _nominate(decided, stale, *fresh)
     board = [n for n in nominated if n["source"].startswith("board")]
-    assert len(board) == mcn._CONFIRM_TOP_K
+    assert len(board) == mcn.CONFIRM_TOP_K
     slacks = [n["slack"] for n in board]
     assert decided["corner_fingerprint"] not in {n["corner_fingerprint"] for n in nominated}
     assert slacks[0] == 0.35  # the stale-matrix corner leads — its verdict no longer binds
@@ -700,20 +700,20 @@ def test_next_slot_promotes_a_shaping_corner_at_an_exact_tie_only():
     plain = cand("ratio_meanyr", "nll", "nll", "none", 0.06)
     shaped = cand("ratio_meanyr", "nll", "crps", "cdf_recal_isotonic", 0.06)
     pool, ranks = [platt, plain, shaped], [0.06, 0.06, 0.06]
-    lane_state = ({"SkewNormal"}, {mcn._gate4_mechanism(platt)})
+    lane_state = ({"SkewNormal"}, {mcn.gate4_mechanism(platt)})
 
     # Exact tie, no reshaper in the lane: the reshaper wins the slot over the plain corner.
-    pick = mcn._next_slot(pool, ranks, [1, 2], *lane_state)
+    pick = mcn.next_slot(pool, ranks, [1, 2], *lane_state)
     assert pick == 2
 
     # The reshaper ranks strictly lower: the plain rule stands.
-    pick = mcn._next_slot(pool, [0.06, 0.06, 0.05], [1, 2], *lane_state)
+    pick = mcn.next_slot(pool, [0.06, 0.06, 0.05], [1, 2], *lane_state)
     assert pick == 1
 
     # The lane already carries a reshaper: no preference fires even over a tied reshaper.
-    seen = ({"SkewNormal"}, {mcn._gate4_mechanism(platt), mcn._gate4_mechanism(shaped)})
+    seen = ({"SkewNormal"}, {mcn.gate4_mechanism(platt), mcn.gate4_mechanism(shaped)})
     shaped_crps = cand("ratio_meanyr", "crps", "nll", "cdf_recal_isotonic", 0.06)
-    pick = mcn._next_slot([platt, plain, shaped_crps], [0.06, 0.06, 0.06], [1, 2], *seen)
+    pick = mcn.next_slot([platt, plain, shaped_crps], [0.06, 0.06, 0.06], [1, 2], *seen)
     assert pick == 1
 
 
@@ -726,12 +726,12 @@ def test_walk_nominees_skips_ledger_decided_nominees_before_any_blind_run(monkey
     measured = _stub_blind(monkeypatch, {})
     attempt, _ = _attempt_spy("REVERTED", ["g4"])
 
-    result = mc._walk_nominees({}, nominated, attempt)
+    result = mc.walk_nominees({}, nominated, attempt)
     assert measured == ["board slack +0.300"]
     assert result == ("WNBA", "AST", "REVERTED", ["g4"], "1/2 board slack +0.300")
     assert "1 nominee(s) already decided on this matrix" in capsys.readouterr().out
 
-    result = mc._walk_nominees({}, nominated[1:], _never_read)
+    result = mc.walk_nominees({}, nominated[1:], _never_read)
     assert result == ("WNBA", "AST", "SKIPPED", ["prior verdict on this matrix"], "-")
 
 
@@ -1085,7 +1085,7 @@ def test_walk_nominees_pins_the_matrix_once_per_cell(monkeypatch):
     )
     _stub_blind(monkeypatch, {})
     nominated = _walk_stubs("board slack +0.300", "board slack +0.200")
-    mc._walk_nominees({}, nominated, lambda meta, cand: ("WNBA", "AST", "REVERTED", ["g4"]))
+    mc.walk_nominees({}, nominated, lambda meta, cand: ("WNBA", "AST", "REVERTED", ["g4"]))
     assert pinned == [("WNBA", "AST")]
 
 
@@ -1293,7 +1293,7 @@ def test_confirm_one_pass_keeps_devel(monkeypatch, tmp_path):
         "priced_tier": "U",
         "nominee_weight": 0.4,
     }
-    assert mc._confirm_one(meta, cand) == ("WNBA", "AST", "SHIPPED", [])
+    assert mc.confirm_one(meta, cand) == ("WNBA", "AST", "SHIPPED", [])
     # Persisted: the edits + shipped=devel; no revert, no prune. A shipping centered corner
     # writes sn_param="centered" — the warm cron retrain reads it back from stat_meta.
     assert meta["WNBA"]["AST"]["shipped"] == "devel"
@@ -1329,7 +1329,7 @@ def test_confirm_one_fail_reverts_stat_meta_and_prunes_pickle(monkeypatch):
         "market": "AST",
         "edits": {"target_normalization": "centered_additive_mean10", "blending": "crps"},
     }
-    assert mc._confirm_one(meta, cand) == ("WNBA", "AST", "REVERTED", ["g4"])
+    assert mc.confirm_one(meta, cand) == ("WNBA", "AST", "REVERTED", ["g4"])
     assert meta["WNBA"]["AST"] == original  # fully reverted
     assert restored == [("WNBA", "AST", mc.pathlib.Path("/tmp/snapshot"))]
     assert pruned == [("WNBA", "AST")]  # pickle pruned — the cell cannot serve
@@ -1367,7 +1367,7 @@ def test_confirm_one_exception_restores_once_after_single_candidate_transition(
     }
 
     with pytest.raises(RuntimeError, match="boom"):
-        mc._confirm_one(meta, candidate)
+        mc.confirm_one(meta, candidate)
 
     assert len(states) == 2
     assert states[0]["WNBA"]["AST"]["shipped"] == "devel"
@@ -1427,7 +1427,7 @@ def test_a_ranked_retry_ships_and_persists_its_pin(monkeypatch, tmp_path):
         mc, "prune_model_pickle", lambda lg, mkt: pytest.fail("a shipped retry must not prune")
     )
 
-    result = mc._walk_nominees(meta, [cand], mc._confirm_one)
+    result = mc.walk_nominees(meta, [cand], mc.confirm_one)
 
     assert result == ("WNBA", "AST", "SHIPPED", [], "1/1 board slack +0.200")
     assert refits[0]["params_from"] == _blind_run(retry).model
@@ -1456,7 +1456,7 @@ def test_a_ranked_retry_whose_refit_fails_reverts_its_pin(monkeypatch, tmp_path)
     pruned = []
     monkeypatch.setattr(mc, "prune_model_pickle", lambda lg, mkt: pruned.append((lg, mkt)) or True)
 
-    result = mc._walk_nominees(meta, [cand], mc._confirm_one)
+    result = mc.walk_nominees(meta, [cand], mc.confirm_one)
 
     assert result == ("WNBA", "AST", "REVERTED", ["g4"], "1/1 board slack +0.200")
     assert meta["WNBA"]["AST"] == original  # the pin reverted with everything else
@@ -1569,7 +1569,7 @@ def test_walk_nominees_refits_the_top_blind_passer_from_its_sandbox_pickle(monke
     )
     attempt, attempted = _attempt_spy()
 
-    result = mc._walk_nominees({}, nominated, attempt)
+    result = mc.walk_nominees({}, nominated, attempt)
 
     assert measured == [n["source"] for n in nominated]
     assert [cand["source"] for cand in attempted] == ["seed/incumbent"]
@@ -1589,7 +1589,7 @@ def test_walk_nominees_reads_the_test_half_once_and_stops_on_its_failure(monkeyp
     )
     attempt, attempted = _attempt_spy("REVERTED", ["g4"])
 
-    assert mc._walk_nominees({}, nominated, attempt) == (
+    assert mc.walk_nominees({}, nominated, attempt) == (
         "WNBA",
         "AST",
         "REVERTED",
@@ -1602,7 +1602,7 @@ def test_walk_nominees_reads_the_test_half_once_and_stops_on_its_failure(monkeyp
 def test_walk_nominees_holds_a_cell_with_no_blind_passer(monkeypatch):
     nominated = _walk_stubs("board slack +0.300", "seed/incumbent")
     _stub_blind(monkeypatch, {n["source"]: {"failed": ["g4"]} for n in nominated})
-    assert mc._walk_nominees({}, nominated, _never_read) == (
+    assert mc.walk_nominees({}, nominated, _never_read) == (
         "WNBA",
         "AST",
         "HELD",
@@ -1645,13 +1645,13 @@ def test_priced_walk_refits_the_nominee_whose_shrunk_contrast_clears_the_margin(
     _priced_cell(monkeypatch, {"fp-1__loss": -0.1, "fp-2__loss": -2.0})
     attempt, attempted = _attempt_spy()
 
-    assert mc._walk_nominees({}, nominated, attempt)[4] == "2/2 board slack +0.200"
+    assert mc.walk_nominees({}, nominated, attempt)[4] == "2/2 board slack +0.200"
     assert attempted[0]["priced_tier"] == "P1"
     assert attempted[0]["priced_shrunk"] == -2.0
     assert attempted[0]["nominee_weight"] == 0.7
 
     _priced_cell(monkeypatch, {"fp-1__loss": -0.4, "fp-2__loss": 0.3})
-    held = mc._walk_nominees({}, nominated, _never_read)
+    held = mc.walk_nominees({}, nominated, _never_read)
     assert held[2] == "HELD"
     assert held[3][0].startswith("tier P1: 1/2 board slack +0.300 short of the margin")
 
@@ -1694,7 +1694,7 @@ def test_priced_guard_meets_the_book_on_a_withheld_cell_and_logs_every_read(monk
         """Why the withheld pick's refit, serving ``mean`` at blend weight ``w_refit``, reverts."""
         monkeypatch.setattr(mc, "load_test_set", lambda path, col: rows.assign(Blended_EV=mean))
         monkeypatch.setattr(mcr, "served_weight", lambda path: w_refit)
-        return mc._confirm_one({"WNBA": {"AST": _sn_original()}}, cand)[3]
+        return mc.confirm_one({"WNBA": {"AST": _sn_original()}}, cand)[3]
 
     assert guard(rows.Result, 0.45) == []
     assert [reason.split()[0] for reason in guard(20.0, 0.45)] == ["p1_dmse"] * 2
@@ -1723,7 +1723,7 @@ def test_withheld_priced_pick_reverts_on_the_guard_against_the_book(monkeypatch,
     monkeypatch.setattr(mc, "prune_model_pickle", lambda lg, mkt: pruned.append((lg, mkt)))
     cand = {"league": "WNBA", "market": "AST", "edits": {}, "priced_tier": "P1"}
     cand["nominee_weight"] = 0.4
-    assert mc._confirm_one(meta, cand) == ("WNBA", "AST", "REVERTED", ["against None"])
+    assert mc.confirm_one(meta, cand) == ("WNBA", "AST", "REVERTED", ["against None"])
     assert meta["WNBA"]["AST"] == original
     assert pruned == [("WNBA", "AST")]
 
@@ -1761,7 +1761,7 @@ def test_live_walk_ranks_contenders_against_the_incumbent_blind_run(monkeypatch)
     compared = _live_verdicts(monkeypatch, {"fp-2__loss"})
     attempt, attempted = _attempt_spy("SUPERSEDED")
 
-    result = mc._walk_nominees({}, nominated, attempt, live=True)
+    result = mc.walk_nominees({}, nominated, attempt, live=True)
 
     assert compared == [("fp-3__loss", "fp-1__loss"), ("fp-3__loss", "fp-2__loss")]
     assert [c["source"] for c in attempted] == ["board slack +0.200"]
@@ -1786,7 +1786,7 @@ def test_live_walk_lets_the_incumbents_calibrated_retry_contend(monkeypatch):
     compared = _live_verdicts(monkeypatch, {"fp-2__calibrated"})
     attempt, attempted = _attempt_spy("SUPERSEDED")
 
-    result = mc._walk_nominees({}, nominated, attempt, live=True)
+    result = mc.walk_nominees({}, nominated, attempt, live=True)
 
     assert compared == [("fp-2__loss", "fp-2__calibrated")]
     assert attempted[0]["edits"] == {"hpo_selection": "calibrated"}
@@ -1800,7 +1800,7 @@ def test_live_walk_holds_a_cell_without_a_scored_incumbent_baseline(monkeypatch)
     nominated = _walk_stubs("board slack +0.300", "seed/incumbent")
     monkeypatch.setattr(mc, "_incumbent_fingerprint", lambda league, market: "fp-gone")
     monkeypatch.setattr(mcr, "measure_blind", lambda meta, cand: pytest.fail("nothing may run"))
-    assert mc._walk_nominees({}, nominated, _never_read, live=True) == (
+    assert mc.walk_nominees({}, nominated, _never_read, live=True) == (
         "WNBA",
         "AST",
         "HELD",
@@ -1815,7 +1815,7 @@ def test_live_walk_holds_a_cell_without_a_scored_incumbent_baseline(monkeypatch)
         "measure_blind",
         lambda meta, cand: [unscored if cand is nominated[1] else _blind_run(cand, slack=0.3)],
     )
-    assert mc._walk_nominees({}, nominated, _never_read, live=True) == (
+    assert mc.walk_nominees({}, nominated, _never_read, live=True) == (
         "WNBA",
         "AST",
         "HELD",
@@ -1848,7 +1848,7 @@ def test_live_walk_runs_the_incumbent_baseline_first_and_ranks_in_nomination_ord
     compared = _live_verdicts(monkeypatch, {"fp-1__loss", "fp-2__calibrated"})
     attempt, _ = _attempt_spy("SUPERSEDED")
 
-    result = mc._walk_nominees({}, nominated, attempt, live=True)
+    result = mc.walk_nominees({}, nominated, attempt, live=True)
 
     assert measured == ["seed/incumbent", "board slack +0.300"]
     assert compared == [("fp-2__loss", "fp-1__loss"), ("fp-2__loss", "fp-2__calibrated")]
@@ -1872,7 +1872,7 @@ def test_a_broken_incumbent_baseline_holds_the_cell_before_its_other_nominees_tr
 
     monkeypatch.setattr(mcr, "measure_blind", measure)
 
-    assert mc._walk_nominees({}, nominated, _never_read, live=True) == (
+    assert mc.walk_nominees({}, nominated, _never_read, live=True) == (
         "WNBA",
         "AST",
         "HELD",
@@ -1903,7 +1903,7 @@ def test_walk_persists_only_its_pick_and_no_blind_run_writes_stat_meta(monkeypat
         _sn_row("centered_additive_mean10", "crps", "crps", True, 0.2),
     )
 
-    result = mc._walk_nominees(meta, nominated, mc._confirm_one)
+    result = mc.walk_nominees(meta, nominated, mc.confirm_one)
 
     assert result == ("WNBA", "AST", "SHIPPED", [], "2/2 board slack +0.200")
     assert runs == [0, 0]  # both blind runs trained before any stat_meta write
@@ -1984,14 +1984,14 @@ def _walk_first(monkeypatch):
     """
     monkeypatch.setattr(
         mc,
-        "_walk_nominees",
+        "walk_nominees",
         lambda meta, nominated, attempt, **kw: (*attempt(meta, nominated[0]), "1/1"),
     )
 
 
 def test_run_confirm_mixed_board_routes_withheld_and_shipped(monkeypatch, capsys):
-    """One --confirm run auto-ships the withheld cell via _confirm_one and supersession-tests the live
-    cell via _supersede_one — a single combined report."""
+    """One --confirm run auto-ships the withheld cell via confirm_one and supersession-tests the live
+    cell via supersede_one — a single combined report."""
     board = pd.DataFrame(
         [
             _sn_row("centered_additive_mean10", "crps", "crps", True, 0.25),  # WNBA AST (withheld)
@@ -2022,12 +2022,12 @@ def test_run_confirm_mixed_board_routes_withheld_and_shipped(monkeypatch, capsys
     calls = {"confirm": [], "supersede": []}
     monkeypatch.setattr(
         mc,
-        "_confirm_one",
+        "confirm_one",
         lambda m, c, **kw: calls["confirm"].append(c["market"]) or ("WNBA", "AST", "SHIPPED", []),
     )
     monkeypatch.setattr(
         mc,
-        "_supersede_one",
+        "supersede_one",
         lambda m, c, **kw: (
             calls["supersede"].append(c["market"]) or ("NBA", "PTS", "SUPERSEDED", [])
         ),
@@ -2066,12 +2066,12 @@ def test_run_confirm_fresh_only_skips_the_live_lane(monkeypatch, capsys):
     confirmed = []
     monkeypatch.setattr(
         mc,
-        "_confirm_one",
+        "confirm_one",
         lambda m, c, **kw: confirmed.append(c["market"]) or ("WNBA", "AST", "SHIPPED", []),
     )
     monkeypatch.setattr(
         mc,
-        "_supersede_one",
+        "supersede_one",
         lambda m, c, **kw: pytest.fail("fresh_only must never walk the live lane"),
     )
 
@@ -2105,7 +2105,7 @@ def test_run_confirm_deadline_skips_cells_not_yet_started(monkeypatch, capsys):
     confirmed = []
     monkeypatch.setattr(
         mc,
-        "_confirm_one",
+        "confirm_one",
         lambda m, c, **kw: (
             confirmed.append((c["league"], c["market"]))
             or (c["league"], c["market"], "SHIPPED", [])
@@ -2147,7 +2147,7 @@ def test_walk_nominees_skips_a_corner_the_ledger_already_decided(monkeypatch):
     measured = _stub_blind(monkeypatch, {})
     attempt, attempted = _attempt_spy("REVERTED", ["g4"])
 
-    result = mc._walk_nominees(
+    result = mc.walk_nominees(
         meta, mcn.candidates(pd.DataFrame([decided, fresh, stale]), meta)[0], attempt
     )
     # The decided leader never nominates; the stale-matrix row runs blind beside the fresh one.
@@ -2204,7 +2204,7 @@ def test_run_confirm_skips_activation_gated_league(monkeypatch, capsys):
     confirmed = []
     monkeypatch.setattr(
         mc,
-        "_confirm_one",
+        "confirm_one",
         lambda m, c, **kw: confirmed.append(c["market"]) or ("WNBA", "AST", "SHIPPED", []),
     )
 
@@ -2312,7 +2312,7 @@ def _shipped_meta():
 
 
 def _supersede_cand(tier="U"):
-    """A live cell's pick as the walk hands it to ``_supersede_one``."""
+    """A live cell's pick as the walk hands it to ``supersede_one``."""
     row = _signed_row(
         "NBA",
         "PTS",
@@ -2341,7 +2341,7 @@ def _verdict(*, ship, s1=True, s2=True, s3=True):
 
 
 def _patch_supersede_io(monkeypatch, *, verdict, meditate_ok=True, model_stats_ok=True):
-    """Patch the heavy IO of _supersede_one; return (restored, pruned) spy lists."""
+    """Patch the heavy IO of supersede_one; return (restored, pruned) spy lists."""
     monkeypatch.setattr(mcr, "snapshot_cell", lambda lg, mkt: mc.pathlib.Path("/tmp/bk"))
     monkeypatch.setattr(mcr, "served_weight", lambda path: 0.4)
     monkeypatch.setattr(
@@ -2370,7 +2370,7 @@ def test_supersede_hold_restores_incumbent_and_never_prunes(monkeypatch, capsys)
     """The safety-critical path: a HOLD verdict restores the incumbent and never prunes the live pickle."""
     meta = _shipped_meta()
     restored, pruned = _patch_supersede_io(monkeypatch, verdict=_verdict(ship=False, s3=False))
-    result = mc._supersede_one(meta, _supersede_cand())
+    result = mc.supersede_one(meta, _supersede_cand())
     assert result[:3] == ("NBA", "PTS", "HELD")
     assert result[3] == ["S3"]  # only S3 failed
     assert restored[0][:2] == ("NBA", "PTS")
@@ -2382,7 +2382,7 @@ def test_supersede_prepends_diverged_on_a_held_verdict(monkeypatch):
     meta = _shipped_meta()
     _patch_supersede_io(monkeypatch, verdict=_verdict(ship=False, s3=False))
     monkeypatch.setattr(mcr, "run_canonical", lambda lg, mkt, cand: ("", True))
-    result = mc._supersede_one(meta, _supersede_cand())
+    result = mc.supersede_one(meta, _supersede_cand())
     assert result[:3] == ("NBA", "PTS", "HELD")
     assert result[3] == ["diverged", "S3"]
 
@@ -2391,7 +2391,7 @@ def test_supersede_pass_and_yes_keeps_candidate(monkeypatch):
     meta = _shipped_meta()
     restored, pruned = _patch_supersede_io(monkeypatch, verdict=_verdict(ship=True))
     monkeypatch.setattr(mc.click, "confirm", lambda *a, **k: True)
-    result = mc._supersede_one(meta, _supersede_cand())
+    result = mc.supersede_one(meta, _supersede_cand())
     assert result[:3] == ("NBA", "PTS", "SUPERSEDED")
     assert restored == []  # winning candidate kept in place
     assert pruned == []
@@ -2414,7 +2414,7 @@ def test_live_walk_promotes_a_ranked_retry_with_its_pin(monkeypatch):
     }
     monkeypatch.setattr(mcr, "measure_blind", lambda m, c: runs[c["source"]])
 
-    result = mc._walk_nominees(meta, [cand, incumbent], mc._supersede_one, live=True)
+    result = mc.walk_nominees(meta, [cand, incumbent], mc.supersede_one, live=True)
 
     assert result[:3] == ("NBA", "PTS", "SUPERSEDED")
     assert meta["NBA"]["PTS"]["hpo_selection"] == "calibrated"
@@ -2430,7 +2430,7 @@ def test_supersede_auto_promote_swaps_without_prompting(monkeypatch, capsys):
     monkeypatch.setattr(
         mc.click, "confirm", lambda *a, **k: pytest.fail("auto_promote must not prompt")
     )
-    result = mc._supersede_one(meta, _supersede_cand(), auto_promote=True)
+    result = mc.supersede_one(meta, _supersede_cand(), auto_promote=True)
     assert result[:3] == ("NBA", "PTS", "SUPERSEDED")
     assert restored == [] and pruned == []
     assert "auto-promoting NBA PTS" in capsys.readouterr().out
@@ -2441,7 +2441,7 @@ def test_supersede_auto_promote_still_holds_a_losing_verdict(monkeypatch):
     incumbent, so an unattended run can never swap in a worse model."""
     meta = _shipped_meta()
     restored, pruned = _patch_supersede_io(monkeypatch, verdict=_verdict(ship=False, s3=False))
-    result = mc._supersede_one(meta, _supersede_cand(), auto_promote=True)
+    result = mc.supersede_one(meta, _supersede_cand(), auto_promote=True)
     assert result[:3] == ("NBA", "PTS", "HELD")
     assert restored[0][:2] == ("NBA", "PTS") and pruned == []
 
@@ -2471,11 +2471,11 @@ def test_run_confirm_threads_the_run_flags_into_both_lanes(monkeypatch):
     monkeypatch.setattr(mcr, "backup_stat_meta", lambda: mc.pathlib.Path("/tmp/stat_meta.bak.json"))
     seen = {}
     monkeypatch.setattr(
-        mc, "_supersede_one", lambda m, c, **kw: seen.update(live=kw) or ("NBA", "PTS", "HELD", [])
+        mc, "supersede_one", lambda m, c, **kw: seen.update(live=kw) or ("NBA", "PTS", "HELD", [])
     )
     monkeypatch.setattr(
         mc,
-        "_confirm_one",
+        "confirm_one",
         lambda m, c, **kw: seen.update(fresh=kw) or ("WNBA", "AST", "SHIPPED", []),
     )
 
@@ -2483,7 +2483,7 @@ def test_run_confirm_threads_the_run_flags_into_both_lanes(monkeypatch):
         seen[f"walk {nominated[0]['market']}"] = kw
         return (*attempt(meta, nominated[0]), "1/1")
 
-    monkeypatch.setattr(mc, "_walk_nominees", walk)
+    monkeypatch.setattr(mc, "walk_nominees", walk)
 
     mc.run_confirm(board, yes=True, auto_promote=True)
 
@@ -2511,24 +2511,24 @@ def test_priced_supersede_is_decided_by_s1_and_the_harm_guard(monkeypatch, capsy
     monkeypatch.setattr(mc, "_priced_guard", lambda cand, backup, w: guard.append(w) or [])
     _patch_supersede_io(monkeypatch, verdict=_verdict(ship=False, s2=False, s3=False))
     _patch_weights(monkeypatch, incumbent=0.5, candidate=0.45)
-    assert mc._supersede_one(meta, _supersede_cand("P1"), auto_promote=True)[2] == "SUPERSEDED"
+    assert mc.supersede_one(meta, _supersede_cand("P1"), auto_promote=True)[2] == "SUPERSEDED"
     assert guard == [0.45]
     assert "w 0.400 (nominee) -> 0.450 (refit)" in capsys.readouterr().out
     # The same verdict holds a tier-U pick on S2/S3.
-    assert mc._supersede_one(meta, _supersede_cand(), auto_promote=True)[3] == ["S2", "S3"]
+    assert mc.supersede_one(meta, _supersede_cand(), auto_promote=True)[3] == ["S2", "S3"]
 
     monkeypatch.setattr(mc, "_priced_guard", lambda cand, backup, w: ["p1_dmse +2.000 above +1s"])
-    held = mc._supersede_one(meta, _supersede_cand("P1"), auto_promote=True)
+    held = mc.supersede_one(meta, _supersede_cand("P1"), auto_promote=True)
     assert held[2:] == ("HELD", ["p1_dmse +2.000 above +1s"])
     monkeypatch.setattr(mc, "supersede_verdict", lambda *a, **k: _verdict(ship=False, s1=False))
-    assert mc._supersede_one(meta, _supersede_cand("P1"), auto_promote=True)[3][0] == "S1"
+    assert mc.supersede_one(meta, _supersede_cand("P1"), auto_promote=True)[3][0] == "S1"
 
 
 def test_supersede_pass_but_no_restores_incumbent(monkeypatch):
     meta = _shipped_meta()
     restored, _ = _patch_supersede_io(monkeypatch, verdict=_verdict(ship=True))
     monkeypatch.setattr(mc.click, "confirm", lambda *a, **k: False)
-    result = mc._supersede_one(meta, _supersede_cand())
+    result = mc.supersede_one(meta, _supersede_cand())
     assert result[:3] == ("NBA", "PTS", "HELD")
     assert result[3] == ["declined"]
     assert restored[0][:2] == ("NBA", "PTS")
@@ -2539,7 +2539,7 @@ def test_supersede_meditate_error_restores_incumbent(monkeypatch):
     restored, pruned = _patch_supersede_io(
         monkeypatch, verdict=_verdict(ship=True), meditate_ok=False
     )
-    result = mc._supersede_one(meta, _supersede_cand())
+    result = mc.supersede_one(meta, _supersede_cand())
     assert result[:3] == ("NBA", "PTS", "HELD")
     assert result[3] == ["retrain exit 1"]
     assert restored[0][:2] == ("NBA", "PTS")
@@ -2563,19 +2563,19 @@ def test_supersede_names_the_gate_a_live_refit_fails(monkeypatch):
         lambda *a, **k: pytest.fail("a gate miss must stop before S1/S2/S3"),
     )
 
-    assert mc._supersede_one(meta, _supersede_cand()) == ("NBA", "PTS", "HELD", ["g4"])
+    assert mc.supersede_one(meta, _supersede_cand()) == ("NBA", "PTS", "HELD", ["g4"])
     assert restored[0][:2] == ("NBA", "PTS")
     assert pruned == []
 
     monkeypatch.setattr(mcr, "run_canonical", lambda lg, mkt, cand: ("", True))
-    assert mc._supersede_one(meta, _supersede_cand())[3] == ["diverged", "g4"]
+    assert mc.supersede_one(meta, _supersede_cand())[3] == ["diverged", "g4"]
 
 
 def test_supersede_artifact_identity_failure_restores_incumbent(monkeypatch):
     meta = _shipped_meta()
     restored, pruned = _patch_supersede_io(monkeypatch, verdict=_verdict(ship=True))
     monkeypatch.setattr(mcr, "_produced_artifacts_match", lambda *args: False)
-    result = mc._supersede_one(meta, _supersede_cand())
+    result = mc.supersede_one(meta, _supersede_cand())
     assert result == ("NBA", "PTS", "HELD", ["artifact identity"])
     assert restored[0][:2] == ("NBA", "PTS")
     assert pruned == []
@@ -2613,7 +2613,7 @@ def test_supersede_model_stats_identity_or_ship_failure_restores_before_verdict_
         lambda *args, **kwargs: pytest.fail("model_stats failure must never prompt"),
     )
 
-    result = mc._supersede_one(meta, cand)
+    result = mc.supersede_one(meta, cand)
 
     assert result == ("NBA", "PTS", "HELD", ["model_stats identity/ship"])
     identity = build_artifact_identity(
@@ -2634,7 +2634,7 @@ def test_supersede_restores_on_verdict_exception(monkeypatch):
 
     monkeypatch.setattr(mc, "supersede_verdict", boom)
     with pytest.raises(RuntimeError):
-        mc._supersede_one(meta, _supersede_cand())
+        mc.supersede_one(meta, _supersede_cand())
     assert restored[0][:2] == ("NBA", "PTS")
 
 
@@ -2789,16 +2789,16 @@ def test_nominees_treat_probability_only_recalibrators_as_the_leaders_gate4_mech
     rank order — and a mean-stage corrector, which does reshape what Gate 4 sees, outranks them.
     """
     leader = _sn_controls("ratio_meanyr", "crps", "nll")
-    assert mcn._gate4_mechanism({"strategy_slug": "SkewNormal", "controls": leader}) == (
-        mcn._gate4_mechanism(
+    assert mcn.gate4_mechanism({"strategy_slug": "SkewNormal", "controls": leader}) == (
+        mcn.gate4_mechanism(
             {
                 "strategy_slug": "SkewNormal",
                 "controls": {**leader, "posthoc": "prob_recal_platt"},
             }
         )
     )
-    assert mcn._gate4_mechanism({"strategy_slug": "SkewNormal", "controls": leader}) != (
-        mcn._gate4_mechanism(
+    assert mcn.gate4_mechanism({"strategy_slug": "SkewNormal", "controls": leader}) != (
+        mcn.gate4_mechanism(
             {"strategy_slug": "SkewNormal", "controls": {**leader, "posthoc": "roe_mean"}}
         )
     )

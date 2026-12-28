@@ -31,7 +31,7 @@ from PIL import Image
 
 from sportstradamus.dashboard.assets import LINE_ALPHA
 from sportstradamus.dashboard.components import constellation_shapes as cs
-from sportstradamus.dashboard.components.constellation_layout import _SEAT_BAND
+from sportstradamus.dashboard.components.constellation_layout import SEAT_BAND
 from sportstradamus.dashboard.components.constellation_slate import template_strokes
 
 _REPO = Path(__file__).resolve().parents[2]
@@ -229,7 +229,7 @@ def test_every_side_of_every_drawing_has_line_for_extra_stars(raw):
     """A busy game's extra legs are seated on their own half's lines, a game line's about the axis."""
     for slug, tpl in raw["templates"].items():
         strokes = template_strokes(tpl)
-        for side, (low, high) in _SEAT_BAND.items():
+        for side, (low, high) in SEAT_BAND.items():
             seats = np.count_nonzero((strokes[:, 0] >= low) & (strokes[:, 0] <= high))
             assert seats > _MAX_VERTS, f"{slug} has {seats} places on side {side}"
 

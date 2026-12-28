@@ -54,7 +54,7 @@ def deterministic_dump_suffix(dist: str, zinb_mode: str | None) -> str:
     return "_hurdle" if dist == "ZINB" and zinb_mode == "hurdle" else ""
 
 
-def _deterministic_dump_subdir(
+def deterministic_dump_subdir(
     dist: str,
     zinb_mode: str,
     target_normalization: str,
@@ -66,7 +66,7 @@ def _deterministic_dump_subdir(
     return artifact_namespace(subdir, get_strategy(strategy_slug))
 
 
-def _stage_family_shape_columns(
+def stage_family_shape_columns(
     X_test: pd.DataFrame,
     *,
     dist: str,
@@ -106,7 +106,7 @@ def _stage_family_shape_columns(
         # betting path serves with (else its dispersion is mis-scaled and g4 fails).
         X_test["DenomCol"] = denom_col
         # The EB-prior normalizations decode loc by re-adding an empirical-Bayes prior that
-        # shrinks toward global_mean; persist it so the scorecard's `_decode_sn_loc_scale`
+        # shrinks toward global_mean; persist it so the scorecard's `decode_sn_loc_scale`
         # recovers the served loc instead of shrinking toward 0. Ratio/Mean10 decodes ignore it.
         X_test["GlobalMean"] = global_mean
         if gate_blend_test is not None:
@@ -208,7 +208,7 @@ def step_persist_artifacts(
         X_test["MeanAnchor"] = plain_mean
     # Pre-blend probe inputs: with the book base mean and the model-only shape in absolute
     # EV space, an offline pass re-runs fused_loc at any weight instead of inverting the
-    # served pool. _stage_family_shape_columns stays the served-shape contract.
+    # served pool. stage_family_shape_columns stays the served-shape contract.
     X_test["Book_EV"] = B_test["EV"].values
     if dist == "SkewNormal":
         X_test["SN_Sigma_model"] = decoded["sn_sigma_test"]
@@ -219,7 +219,7 @@ def step_persist_artifacts(
             X_test["Gate_model"] = decoded["gate_test"]
     elif dist == "DPO":
         X_test["DP_PHI_model"] = decoded["phi"]
-    _stage_family_shape_columns(
+    stage_family_shape_columns(
         X_test,
         dist=dist,
         prob_params=prob_params,
@@ -282,7 +282,7 @@ def step_persist_artifacts(
         csv_filepath = artifact_output / "test_sets" / f"{filename}.csv"
         mdl_filepath = artifact_output / f"{filename}.mdl"
     elif deterministic:
-        strategy_subdir = _deterministic_dump_subdir(
+        strategy_subdir = deterministic_dump_subdir(
             dist,
             zinb_mode,
             target_normalization,

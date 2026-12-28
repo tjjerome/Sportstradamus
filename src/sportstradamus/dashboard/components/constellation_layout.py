@@ -41,7 +41,7 @@ _EXPLODE_R0, _EXPLODE_DR, _EXPLODE_RMAX = 0.05, 0.015, 0.11
 
 # The x band each side's extra seats come from: its own half, and for a leg on neither team
 # a strip about the axis, where the layout puts a cross-matchup star anyway.
-_SEAT_BAND = {"L": (-1.0, 0.0), "R": (0.0, 1.0), None: (-0.2, 0.2)}
+SEAT_BAND = {"L": (-1.0, 0.0), "R": (0.0, 1.0), None: (-0.2, 0.2)}
 
 # A straight tie is sampled at this many points, and a point this close to a line of the
 # drawing (template units, about a star's own radius) counts as running along it.
@@ -206,7 +206,7 @@ def _extra_seats(
     of the drawing. Taking the emptiest stretch of line each time spreads them over the whole
     object and, unlike a seeded throw, deals the same game the same way with no draw at all.
     """
-    low, high = _SEAT_BAND[side]
+    low, high = SEAT_BAND[side]
     points = strokes[(strokes[:, 0] >= low) & (strokes[:, 0] <= high)]
     room = np.min([np.hypot(*(points - seat).T) for seat in taken], axis=0)
     seats = []

@@ -102,7 +102,7 @@ def test_sync_pulls_trains_and_pushes_by_the_owners_policy(monkeypatch, tmp_path
     for pull, train, answer, kinds, exit_code in cases:
         calls = []
         codes = {"sync_from_prod": pull, "train": train, "sync_to_prod": 0}
-        monkeypatch.setattr(supervisor, "_run", _fake_run(codes, calls))
+        monkeypatch.setattr(supervisor, "run_child", _fake_run(codes, calls))
 
         result = CliRunner().invoke(
             meditate, ["--sync", "--league", "NFL", "--force"], input=answer
@@ -126,7 +126,7 @@ def test_child_output_reaches_the_log_and_the_view(tmp_path):
     log_path.write_text("earlier run\n")
     seen = []
 
-    code = supervisor._run(
+    code = supervisor.run_child(
         [sys.executable, "-c", "import sys; print('trained'); sys.exit(3)"], log_path, seen.append
     )
 

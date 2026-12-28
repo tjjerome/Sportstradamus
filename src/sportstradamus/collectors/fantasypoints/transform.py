@@ -110,7 +110,7 @@ def parse_table_response(
     if week is not None:
         df["gameWeek"] = week
     if spec is not None:
-        df = apply_column_map(df, *_route_spec(spec))
+        df = apply_column_map(df, *route_spec(spec))
     for col in df.columns:
         if df[col].map(lambda v: isinstance(v, list | dict)).any():
             df[col] = df[col].map(_to_json_string)
@@ -207,7 +207,7 @@ def parquet_path_for_spec(
         ValueError: When neither routing rule matches a known context,
             or when ``mode`` is not recognised.
     """
-    context, tool = _route_spec(spec)
+    context, tool = route_spec(spec)
     mode_suffix = _MODE_SUFFIX.get(mode)
     if mode_suffix is None:
         raise ValueError(f"Unknown mode {mode!r}. Use weekly / season_to_date / postseason.")
@@ -231,7 +231,7 @@ def parquet_path_for_spec(
     return base / filename
 
 
-def _route_spec(spec: EndpointSpec) -> tuple[str, str]:
+def route_spec(spec: EndpointSpec) -> tuple[str, str]:
     """Return ``(context, tool_slug)`` for one spec, preferring the name prefix."""
     for context, prefix in _CONTEXT_TO_PREFIX.items():
         if spec.name.startswith(prefix):

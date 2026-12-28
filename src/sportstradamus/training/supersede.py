@@ -105,7 +105,7 @@ def _align_supersede_events(
     )
 
 
-def _supersede_paired_brier_ci(
+def supersede_paired_brier_ci(
     b_df: pd.DataFrame, c_df: pd.DataFrame
 ) -> tuple[int, float, float, float] | None:
     """S2 — paired Brier CI on exact shared events from two test sets.
@@ -140,7 +140,7 @@ def _supersede_paired_brier_ci(
     return len(b_aligned), mean, lo, hi
 
 
-def _test_set_to_bet_frame(df: pd.DataFrame, pred_col: str) -> pd.DataFrame:
+def bet_frame_from_test_set(df: pd.DataFrame, pred_col: str) -> pd.DataFrame:
     """Adapt a test-set frame to the per-bet schema ``simulate_kelly_all`` expects.
 
     For each event the model picks the **EV side** (``over`` if ``pred >= Line`` else
@@ -198,7 +198,7 @@ def _test_set_to_bet_frame(df: pd.DataFrame, pred_col: str) -> pd.DataFrame:
     )
 
 
-def _memmel_sharpe_z(b_returns: np.ndarray, c_returns: np.ndarray) -> tuple[float, float, float]:
+def memmel_sharpe_z(b_returns: np.ndarray, c_returns: np.ndarray) -> tuple[float, float, float]:
     """Memmel (2003) closed-form test for the difference of paired Sharpe ratios.
 
     Given paired return series with means μ_b, μ_c, stdevs σ_b, σ_c, and
@@ -249,7 +249,7 @@ def _memmel_sharpe_z(b_returns: np.ndarray, c_returns: np.ndarray) -> tuple[floa
     return sr_b, sr_c, float(z)
 
 
-def _supersede_paired_sharpe(
+def supersede_paired_sharpe(
     b_df: pd.DataFrame, c_df: pd.DataFrame, pred_col: str
 ) -> tuple[float, float, float] | None:
     """S3 — paired Sharpe + Memmel z from a Kelly-all sim on shared events.
@@ -273,8 +273,8 @@ def _supersede_paired_sharpe(
     ).all(axis=1)
     if not usable.any():
         return None
-    b_bets = _test_set_to_bet_frame(b_aligned.loc[usable], pred_col)
-    c_bets = _test_set_to_bet_frame(c_aligned.loc[usable], pred_col)
+    b_bets = bet_frame_from_test_set(b_aligned.loc[usable], pred_col)
+    c_bets = bet_frame_from_test_set(c_aligned.loc[usable], pred_col)
     if b_bets.empty or c_bets.empty:
         return None
     b_sim = simulate_kelly_all(
@@ -285,7 +285,7 @@ def _supersede_paired_sharpe(
     )
     b_returns = extract_sim_returns(b_sim, _SUPERSEDE_S3_INITIAL_BANKROLL)
     c_returns = extract_sim_returns(c_sim, _SUPERSEDE_S3_INITIAL_BANKROLL)
-    sr_b, sr_c, z = _memmel_sharpe_z(b_returns, c_returns)
+    sr_b, sr_c, z = memmel_sharpe_z(b_returns, c_returns)
     return float(sr_b), float(sr_c), float(z)
 
 
@@ -320,14 +320,14 @@ def supersede_verdict(
     )
     out["s1_pass"] = bool(c_row.get("ship", False))
 
-    s2 = _supersede_paired_brier_ci(b_df, c_df)
+    s2 = supersede_paired_brier_ci(b_df, c_df)
     if s2 is None:
         out.update(s2_n=None, s2_mean=None, s2_ci_lo=None, s2_ci_hi=None, s2_pass=False)
     else:
         n, mean, lo, hi = s2
         out.update(s2_n=n, s2_mean=mean, s2_ci_lo=lo, s2_ci_hi=hi, s2_pass=lo > 0)
 
-    s3 = _supersede_paired_sharpe(b_df, c_df, pred_col)
+    s3 = supersede_paired_sharpe(b_df, c_df, pred_col)
     if s3 is None:
         out.update(
             s3_sharpe_baseline=None,

@@ -129,7 +129,7 @@ _SN_DECODE_STRATEGIES: frozenset[str] = frozenset(
 )
 
 
-def _decode_sn_loc_scale(df: pd.DataFrame, strategy: str) -> tuple[np.ndarray, np.ndarray]:
+def decode_sn_loc_scale(df: pd.DataFrame, strategy: str) -> tuple[np.ndarray, np.ndarray]:
     """Decode raw SkewNormal ``loc`` / ``scale`` to EV-space per strategy.
 
     Dispatches through the canonical ``baselines`` registry so the gate scores the
@@ -171,7 +171,7 @@ def _decode_mix_params(
     locs/scales in the cell's NORMALIZED space exactly like ``SN_Loc`` /
     ``SN_Scale``, so both component locs run through ``decode_loc`` and both
     scales through ``decode_scale`` with the same ``GlobalMean`` / ``DenomCol``
-    fallbacks as :func:`_decode_sn_loc_scale`. The component weight is a
+    fallbacks as :func:`decode_sn_loc_scale`. The component weight is a
     probability — scale-free, returned as-is.
     """
     w1 = df["MIX_W1"].to_numpy(dtype=float)
@@ -215,7 +215,7 @@ def pred_ppf(df: pd.DataFrame, dist: str, q: float, *, strategy: str) -> np.ndar
             raise ValueError(f"{COMPONENT_SUM_DIST} persists no endpoint for quantile {q!r}")
         return df[column].to_numpy(dtype=float)
     if dist == "SkewNormal":
-        loc, scale = _decode_sn_loc_scale(df, strategy)
+        loc, scale = decode_sn_loc_scale(df, strategy)
         alpha = df["SN_Alpha"].to_numpy(dtype=float)
         if "Gate" not in df.columns:
             return _scipy_skewnorm.ppf(q, alpha, loc=loc, scale=scale)
@@ -307,7 +307,7 @@ def pred_cdf_pmf(
             df["SUM_PMF"].to_numpy(dtype=float),
         )
     if dist == "SkewNormal":
-        loc, scale = _decode_sn_loc_scale(df, strategy)
+        loc, scale = decode_sn_loc_scale(df, strategy)
         alpha = df["SN_Alpha"].to_numpy(dtype=float)
         cdf = _scipy_skewnorm.cdf(y, alpha, loc=loc, scale=scale)
         if "Gate" not in df.columns:

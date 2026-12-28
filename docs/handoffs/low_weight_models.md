@@ -173,9 +173,9 @@ all (S2 +0.0048 [+0.0021, +0.0074], S3 z +1.78).
 
 ## Do not retry without new evidence
 
-Raising `_MODEL_WEIGHT_MAX`; a Brier-at-line weight objective; a second book-quality weight;
+Raising `MODEL_WEIGHT_MAX`; a Brier-at-line weight objective; a second book-quality weight;
 shaped book inside the blend; BLP / decoupled blend; model-only quality as an HPO objective
-(Goodharts). Lowering `_MODEL_WEIGHT_MIN` is an owner policy call. Sources:
+(Goodharts). Lowering `MODEL_WEIGHT_MIN` is an owner policy call. Sources:
 `docs/archive/researcher_blend_weight_slug.md`, `docs/archive/researcher_passing_g1.md`,
 [mean_corrector_stage_order.md](../archive/mean_corrector_stage_order.md).
 
@@ -183,7 +183,7 @@ shaped book inside the blend; BLP / decoupled blend; model-only quality as an HP
 
 - The `WEAK` cells (model at par with or slightly below the line) are the honest sharp-book case;
   the levers there are model-quality research (hierarchical pooling, more seasons).
-- `model_prob._blend_with_book` applies the scalar `w` to every row and still pools the book's
+- `model_prob.blend_with_book` applies the scalar `w` to every row and still pools the book's
   constant-CV dispersion on rows with no quote, while training pins such rows at `w = 1.0`.
 
 ## Changelog

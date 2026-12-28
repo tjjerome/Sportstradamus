@@ -437,7 +437,7 @@ def test_fill_from_archive_leaves_group_unfilled_while_cut_is_ahead():
 
 def test_fill_from_archive_clears_close_stamped_before_cut():
     """A row closed ahead of its cut loses the closing trio (a closed row beats every
-    later scoring in ``prediction.cli._upsert_history``, so it would stop updating);
+    later scoring in ``prediction.cli.upserted_history``, so it would stop updating);
     a row whose cut has passed keeps its close."""
     history = _build_history()
     history.loc[0, _CLOSING_TRIO] = [0.62, 0.07, 0.02]

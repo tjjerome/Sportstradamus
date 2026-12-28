@@ -59,7 +59,7 @@ POSTHOC_SLUGS: frozenset[str] = PROB_STAGE | MEAN_STAGE | CDF_STAGE | STRUCTURAL
 
 # Below this many finite rows a corrector overfits more than it calibrates; fall
 # back to identity (the offline ship gate then judges the uncorrected cell).
-_MIN_FIT_ROWS: int = 10
+MIN_FIT_ROWS: int = 10
 _PROB_CLIP: float = 1e-4
 # Effectively unregularized Platt scaling — we want the calibration MLE, not a
 # shrunk-toward-zero slope.
@@ -123,7 +123,7 @@ def fit_posthoc(
     y = np.asarray(y, dtype=float)
     finite = np.isfinite(x) & np.isfinite(y)
     x, y = x[finite], y[finite]
-    if len(x) < _MIN_FIT_ROWS or np.ptp(x) == 0.0:
+    if len(x) < MIN_FIT_ROWS or np.ptp(x) == 0.0:
         return None
     if slug == "prob_recal_book_citl":
         return _fit_book_citl(x, np.asarray(book, dtype=float)[finite])
@@ -210,7 +210,7 @@ def fit_isotonic_pit(
     """
     pit = np.asarray(pit, dtype=float)
     pit = pit[np.isfinite(pit)]
-    if len(pit) < _MIN_FIT_ROWS:
+    if len(pit) < MIN_FIT_ROWS:
         return None
     n = len(pit)
     sorted_pit = np.sort(pit, kind="stable")
@@ -253,7 +253,7 @@ def select_pit_recal(
     is the number to gate on; ``blob`` is ``None`` (apply nothing) below the fit-row floor.
     """
     draws = _pit_draw_matrix(pit)
-    if draws.shape[1] < _MIN_FIT_ROWS:
+    if draws.shape[1] < MIN_FIT_ROWS:
         return None, float("nan")
     best_lam, best_ks = lambdas[0], float("inf")
     for lam in lambdas:
@@ -276,7 +276,7 @@ def _crossfit_pit_ks(pit: np.ndarray, lam: float, k: int) -> float:
     """
     draws = _pit_draw_matrix(pit)
     n = draws.shape[1]
-    folds_n = max(2, min(k, n // _MIN_FIT_ROWS))
+    folds_n = max(2, min(k, n // MIN_FIT_ROWS))
     if folds_n < 2:
         blob = fit_isotonic_pit(draws.reshape(-1), lam=lam)
         return float(np.mean([_pit_ks(apply_cdf_recal(blob, draw)) for draw in draws]))
@@ -327,7 +327,7 @@ def _fit_book_citl(x: np.ndarray, book: np.ndarray) -> dict | None:
     market consensus never consults outcomes, so it cannot overfit the fold.
     """
     quoted = np.isfinite(book)
-    if quoted.sum() < _MIN_FIT_ROWS:
+    if quoted.sum() < MIN_FIT_ROWS:
         return None
     feat = logit(np.clip(x[quoted], _PROB_CLIP, 1 - _PROB_CLIP))
     target = float(book[quoted].mean())

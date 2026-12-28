@@ -30,13 +30,13 @@ logger = get_logger(__name__)
 # bookmaker signal even when the model is dominant; 0.9 keeps a minimum model
 # signal even when the bookmaker is dominant. Both ends prevent degenerate
 # all-one-source blends that give log-likelihood no room to improve.
-_MODEL_WEIGHT_MIN: float = 0.05
-_MODEL_WEIGHT_MAX: float = 0.9
+MODEL_WEIGHT_MIN: float = 0.05
+MODEL_WEIGHT_MAX: float = 0.9
 
 # crps_1se grid: 35 points give 0.025 steps over the weight bounds — fine enough that
 # the 1-SE pick is grid-limited, coarse enough that the n×35 loss matrix stays cheap.
 _ONE_SE_GRID_POINTS: int = 35
-_ONE_SE_GRID: np.ndarray = np.linspace(_MODEL_WEIGHT_MIN, _MODEL_WEIGHT_MAX, _ONE_SE_GRID_POINTS)
+_ONE_SE_GRID: np.ndarray = np.linspace(MODEL_WEIGHT_MIN, MODEL_WEIGHT_MAX, _ONE_SE_GRID_POINTS)
 # κ = one standard error — the single global shrinkage intensity; never tuned per cell
 # or league (a per-cell κ reopens the selection channel the brief warns about).
 _ONE_SE_KAPPA: float = 1.0
@@ -296,9 +296,9 @@ def fit_book_shape(
 
 
 def _minimize_weight(objective) -> float:
-    """Minimize a per-weight blend objective over ``[_MODEL_WEIGHT_MIN, _MODEL_WEIGHT_MAX]`` (TNC)."""
+    """Minimize a per-weight blend objective over ``[MODEL_WEIGHT_MIN, MODEL_WEIGHT_MAX]`` (TNC)."""
     res = minimize(
-        objective, 0.5, bounds=[(_MODEL_WEIGHT_MIN, _MODEL_WEIGHT_MAX)], tol=1e-8, method="TNC"
+        objective, 0.5, bounds=[(MODEL_WEIGHT_MIN, MODEL_WEIGHT_MAX)], tol=1e-8, method="TNC"
     )
     return res.x[0]
 

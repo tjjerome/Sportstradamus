@@ -160,14 +160,14 @@ lookups are now a parquet read.
 `hurdle_nb_ztnb`.**
 
 **B1.1 — ZTNB likelihood fix: hypothesis REFUTED.** Zero-truncated NB
-(`_ZeroTruncatedNB`) is correct in isolation (scipy-verified) but
+(`ZeroTruncatedNB`) is correct in isolation (scipy-verified) but
 **incompatible with the frozen derived-π hurdle decode.** On FG3M (a
 P2.B SHIP), the ZTNB count component implies `NB(0) ≈ 0.41` vs
 observed `q ≈ 0.31`, so on **65% of rows `NB(0) > q`** → π clips to 0
 → identity breaks (`test_zinb_hurdle_live_path` diff 0.136 vs 0.02
 tol). The fix would regress the 6 P2.B SHIP markets.
 
-`_ZeroTruncatedNB` kept as an unwired, test-covered block for the
+`ZeroTruncatedNB` kept as an unwired, test-covered block for the
 MZINB head (B3) if it's ever revived.
 
 **B1.2 — routing diagnostics:** read-only

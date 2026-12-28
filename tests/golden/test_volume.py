@@ -24,7 +24,7 @@ import pytest
 
 from sportstradamus.helpers.distributions import dp_log_pmf_grid
 from sportstradamus.helpers.io import VOLUME_STATS
-from sportstradamus.model.model_prob import _decode_skewnormal
+from sportstradamus.model.model_prob import decode_skewnormal
 from sportstradamus.stats import StatsMLB, StatsNBA, StatsNFL, StatsNHL, StatsWNBA, volume
 from sportstradamus.stats.volume import (
     apply_volume_budget,
@@ -283,7 +283,7 @@ def test_volume_decode_matches_the_market_path_decode(_stub_start_values):
         },
     )
 
-    market_path = _decode_skewnormal(params.copy(), player_stats, 0.0, meta, "ratio_meanyr")
+    market_path = decode_skewnormal(params.copy(), player_stats, 0.0, meta, "ratio_meanyr")
     np.testing.assert_array_equal(
         stub.playerProfile["proj attempts mean"].to_numpy(), market_path["Projection"].to_numpy()
     )

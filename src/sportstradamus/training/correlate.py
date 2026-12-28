@@ -286,7 +286,7 @@ def _cache_key_matches(league: str, cache_key: dict) -> bool:
     return prior.get("cache_key") == cache_key
 
 
-def _residualize_gamelog(
+def residualize_gamelog(
     gamelog: pd.DataFrame,
     player_col: str,
     date_col: str,
@@ -359,7 +359,7 @@ def _build_team_game_records(
     log_str = log.log_strings
 
     flat_stats = sorted({s for col_lists in stats.values() for s in col_lists})
-    residualized = _residualize_gamelog(
+    residualized = residualize_gamelog(
         log.gamelog,
         log_str["player"],
         log_str["date"],

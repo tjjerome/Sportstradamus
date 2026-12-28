@@ -51,7 +51,7 @@ def _step_correct_fused_mean(
 
     Every mean-dependent served parameter is re-derived downstream from
     ``weighted_mean`` — ``NB_P``, ``DP_MU`` and ``SN_Loc`` in
-    :func:`_stage_family_shape_columns`, ``beta`` in :func:`_calibrate_count_dispersion`
+    :func:`stage_family_shape_columns`, ``beta`` in :func:`_calibrate_count_dispersion`
     — so only Mixture, whose components carry the location, needs re-encoding here.
 
     Returns the fitted corrector for the pickle, or ``None`` when the cell has no
@@ -191,7 +191,7 @@ def _structural_gate_inputs(
     }
 
 
-def _structural_rows(
+def structural_rows(
     structural_strategy: str, calibrated: dict, index: pd.Index
 ) -> dict[str, pd.Series | None]:
     """Every fit-dependent served value the CSV carries per row, as row-indexed Series.
@@ -298,7 +298,7 @@ def step_calibrate_and_serve(
         "prob_params": prob_params,
         "decoded": decoded,
         "fused": fused,
-        "structural_rows": _structural_rows(
+        "structural_rows": structural_rows(
             structural_strategy, gate_inputs["calibrated"], splits["X_test"].index
         ),
         "calibrated": gate_inputs["calibrated"],

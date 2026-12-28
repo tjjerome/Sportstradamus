@@ -71,7 +71,7 @@ _ALPHA_FLOOR = 2 / 255
 _CROP_MARGIN = 0.06
 
 # Brief §7: commit web-sized files only — git keeps every version of a binary.
-_LAYER_MAX_PX = 600
+LAYER_MAX_PX = 600
 
 # Sixteen alpha levels band invisibly at the layer's on-screen opacity and shrink the PNGs
 # by about two thirds — what keeps a hundred layers under the brief's §8 line.
@@ -99,12 +99,12 @@ _REQUEST_PAUSE_S = 1.0
 _REQUEST_TIMEOUT_S = 30
 
 # Enough to choose from per template while a review row stays one screen wide.
-_CANDIDATES_PER_TEMPLATE = 6
+CANDIDATES_PER_TEMPLATE = 6
 
 # The review sheet tiles thumbnails at 250 px, but openclipart's 250 px render is a
 # placeholder for most recent uploads; 400 px is the smallest size that answers.
-_THUMB_PX = 250
-_THUMB_FETCH_PX = 400
+THUMB_PX = 250
+THUMB_FETCH_PX = 400
 
 # Review-sheet geometry: label column, thumb plus gutter, thumb plus caption, and one
 # league's dozen templates per page (the general set pages the same way).
@@ -188,7 +188,7 @@ def layer(rgb: Image.Image, mode: str) -> Image.Image:
     # Only the alpha is resampled; the colour is laid on afterwards so every visible
     # pixel stays exactly the tint instead of drifting at the translucent fringe.
     alpha_band = Image.fromarray(np.round(alpha * 255).astype(np.uint8), "L").crop(box)
-    alpha_band.thumbnail((_LAYER_MAX_PX, _LAYER_MAX_PX), Image.Resampling.LANCZOS)
+    alpha_band.thumbnail((LAYER_MAX_PX, LAYER_MAX_PX), Image.Resampling.LANCZOS)
     step = 255 // (_ALPHA_LEVELS - 1)
     alpha_band = alpha_band.point(lambda pixel: round(pixel / step) * step)
     out = Image.new("RGBA", alpha_band.size, _TINT)
@@ -221,7 +221,7 @@ def search_openclipart(query: str) -> list[dict]:
     page = _get(f"{_OPENCLIPART}/search/", params={"query": query}).text
     return [
         {"id": int(oca_id), "title": html.unescape(title)}
-        for oca_id, title in _ARTWORK.findall(page)[:_CANDIDATES_PER_TEMPLATE]
+        for oca_id, title in _ARTWORK.findall(page)[:CANDIDATES_PER_TEMPLATE]
     ]
 
 
@@ -237,7 +237,7 @@ def _review_sheets(out: Path, rows: dict) -> None:
     for stale in out.glob("sheet-*.png"):
         stale.unlink()
     font = ImageFont.load_default(size=_SHEET_LABEL_PT)
-    width = _CAND_LABEL_PX + _CANDIDATES_PER_TEMPLATE * _CAND_TILE_PX
+    width = _CAND_LABEL_PX + CANDIDATES_PER_TEMPLATE * _CAND_TILE_PX
     for group, slugs in groups.items():
         for page, start in enumerate(range(0, len(slugs), _CAND_ROWS_PER_PAGE), 1):
             chunk = slugs[start : start + _CAND_ROWS_PER_PAGE]
@@ -252,13 +252,13 @@ def _review_sheets(out: Path, rows: dict) -> None:
                     try:
                         with Image.open(out / "thumbs" / f"{hit['id']}.png") as stored:
                             thumb = stored.convert("RGBA")
-                            thumb.thumbnail((_THUMB_PX, _THUMB_PX))
+                            thumb.thumbnail((THUMB_PX, THUMB_PX))
                             canvas.paste(thumb, (left, top), thumb)
                     except UnidentifiedImageError:
                         # A few old ids answer 200 with an empty body instead of a 404.
                         draw.text((left, top + 8), "no preview", fill=GRAY, font=font)
                     caption = f"{hit['id']}  {hit['title'][:_CAND_CAPTION_CHARS]}"
-                    draw.text((left, top + _THUMB_PX + 6), caption, fill="black", font=font)
+                    draw.text((left, top + THUMB_PX + 6), caption, fill="black", font=font)
             canvas.save(out / f"sheet-{group}-{page}.png")
 
 
@@ -323,7 +323,7 @@ def search(slugs: tuple[str, ...], out: Path, query: str | None) -> None:
         text = query or _query(slug)
         hits = search_openclipart(text)
         for hit in hits:
-            thumb = _get(f"{_OPENCLIPART}/image/{_THUMB_FETCH_PX}px/{hit['id']}").content
+            thumb = _get(f"{_OPENCLIPART}/image/{THUMB_FETCH_PX}px/{hit['id']}").content
             (out / "thumbs" / f"{hit['id']}.png").write_bytes(thumb)
         rows[slug] = {"query": text, "candidates": hits}
         rows = {name: rows[name] for name in shape_catalog()["templates"] if name in rows}

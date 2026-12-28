@@ -187,13 +187,13 @@ def _sweep_cells(
             if not timed.empty:
                 means[(league, market)] = float(timed.mean())
             left = [c for c, done in zip(cells, boards, strict=True) if done is None]
-            _echo_board_countdown(
+            echo_board_countdown(
                 f"{league} {market}",
                 _cell_verdict(cell_board),
                 time.monotonic() - started,
                 time.monotonic() - started_at,
                 left,
-                _board_eta(left, budgets, means, fallback, jobs),
+                board_eta(left, budgets, means, fallback, jobs),
             )
 
     with contextlib.closing(board), ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -215,7 +215,7 @@ def _drain(futures: list[Future]) -> None:
             echo_above_bar(f"  cell failed — {type(exc).__name__}: {exc}", fg="red", err=True)
 
 
-def _board_eta(
+def board_eta(
     cells: list[tuple[str, str]],
     budgets: dict[tuple[str, str], int],
     means: dict[tuple[str, str], float],
@@ -257,7 +257,7 @@ def _cell_verdict(cell_board: pd.DataFrame) -> str:
     return f"SHIP {best:+.3f}" if ships else f"no ship (best {best:+.3f})"
 
 
-def _echo_board_countdown(
+def echo_board_countdown(
     cell: str,
     verdict: str,
     cell_elapsed: float,
@@ -311,7 +311,7 @@ def _run_board_mode(
     scope = f" ({league})" if league else ""
     note = f" · {skipped} skipped" if skipped else ""
     jobs = min(jobs, len(cells))
-    eta = _board_eta(cells, budgets, means, fallback, jobs)
+    eta = board_eta(cells, budgets, means, fallback, jobs)
     click.echo(
         f"board{scope}: {len(cells)} cells to sweep{note} · {jobs} at a time"
         f" · <={trials} deterministic trainings"

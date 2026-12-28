@@ -82,23 +82,23 @@ def reflect(monkeypatch):
     monkeypatch.setattr(nightly, "_close_history", lambda history: history)
     for step in (
         "_resolve_parlays",
-        "_resolve_user_slips",
-        "_resolve_ledger",
-        "_write_resolve_meta",
+        "resolve_user_slips",
+        "resolve_ledger",
+        "write_resolve_meta",
         "_precompute_live_metrics",
-        "_precompute_realized_by_side",
-        "_precompute_live_gap",
+        "precompute_realized_by_side",
+        "precompute_live_gap",
         "write_entry_results",
         "_precompute_profit_sim",
-        "_precompute_calibration",
+        "precompute_calibration",
         "_fold_overrides",
-        "_precompute_play_record",
+        "precompute_play_record",
         "_precompute_game_app_replay",
-        "_refit_book_consensus",
+        "refit_book_consensus",
     ):
         monkeypatch.setattr(nightly, step, MagicMock(return_value=0))
-    monkeypatch.setattr(nightly, "_precompute_live_fit", steps.fit)
-    monkeypatch.setattr(nightly, "_precompute_pillar_scores", steps.scores)
+    monkeypatch.setattr(nightly, "precompute_live_fit", steps.fit)
+    monkeypatch.setattr(nightly, "precompute_pillar_scores", steps.scores)
     monkeypatch.setattr(nightly.simulation, "update", MagicMock())
     monkeypatch.setattr(nightly.pair_links, "update", steps.links)
     monkeypatch.setattr(nightly.monitor, "replay_finished", steps.replay)

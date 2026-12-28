@@ -31,7 +31,7 @@ import pytest
 from sportstradamus.helpers import odds_budget
 from sportstradamus.stats import StatsNBA, StatsNFL, StatsNHL, StatsWNBA, base, nba
 from sportstradamus.stats import nfl as nfl_module
-from sportstradamus.stats.base import SEASON_MAX_DAYS, Stats, _opening_day
+from sportstradamus.stats.base import SEASON_MAX_DAYS, Stats, opening_day
 from sportstradamus.stats.nfl import NFL_FANTASY_RECEPTION_POINTS
 
 _CONSTANT_START = date(2025, 10, 1)
@@ -163,7 +163,7 @@ def test_a_day_outside_the_held_season_counts_from_its_gamelog_opener():
         (case, type_name): found
         for type_name, as_type in _DATE_TYPES.items()
         for case, (held, day, opener) in cases.items()
-        if (found := _opening_day(day, held, _season_gamelog(as_type)["GAME_DATE"])) != opener
+        if (found := opening_day(day, held, _season_gamelog(as_type)["GAME_DATE"])) != opener
     }
     assert wrong == {}
 
@@ -208,7 +208,7 @@ def test_roster_seed_falls_back_to_the_newest_earlier_season(monkeypatch, tmp_pa
     monkeypatch.setattr(nba, "_ROSTER_SEED_DIR", tmp_path)
 
     with caplog.at_level(logging.WARNING, logger="log"):
-        seed = nba._roster_seed_path("2026-27")
+        seed = nba.roster_seed_path("2026-27")
 
     assert seed == tmp_path / "nba_players_2025-26.csv"
     assert "nba_players_2026-27.csv is missing" in caplog.text

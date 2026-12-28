@@ -164,7 +164,7 @@ _TOP_DECILE_MIN_OFFERS = 10
 # Below 30, the conditional hit rate is dominated by sampling noise (~9pp se).
 # This is the per-side analogue of MIN_SETTLED_FOR_GRADUATION (which is the
 # whole-cell threshold used by graduation.py).
-_MIN_BETS_FOR_PRECISION = 30
+MIN_BETS_FOR_PRECISION = 30
 # Clip bookmaker probabilities to avoid divide-by-zero in fair-odds payouts.
 _BOOKS_P_CLIP = 1e-3
 # Kelly stake fraction cap of the live profit sim (display only, never a ship gate), mirroring
@@ -197,13 +197,13 @@ def _side_precision(group: pd.DataFrame, side: str) -> float:
 
     Unposted rows (``Boost == 0``) are excluded because they hit ~83% and would mask every
     Under failure now that Gate 2 demotes on either side's precision. ``side`` is
-    ``"Over"`` or ``"Under"``. Returns NaN when fewer than :data:`_MIN_BETS_FOR_PRECISION`
+    ``"Over"`` or ``"Under"``. Returns NaN when fewer than :data:`MIN_BETS_FOR_PRECISION`
     posted rows recommended that side — the conditional hit rate is too noisy at small n
     to gate a graduation decision.
     """
     bets = _bettable(group)
     bets = bets[bets["Bet"] == side]
-    if len(bets) < _MIN_BETS_FOR_PRECISION:
+    if len(bets) < MIN_BETS_FOR_PRECISION:
         return float("nan")
     return float((bets["Result"] == side).mean())
 
@@ -363,7 +363,7 @@ def compute_live_metrics(history: pd.DataFrame, *, now: datetime | None = None) 
     return pd.DataFrame(rows, columns=LIVE_METRICS_COLUMNS).astype(_LIVE_METRICS_DTYPES)
 
 
-def _warn_calibration_divergence(metrics: pd.DataFrame) -> None:
+def warn_calibration_divergence(metrics: pd.DataFrame) -> None:
     """WARN per cell whose 30-day bet mix diverges from realized outcomes.
 
     The 2026-08 WNBA PRA consensus poisoning sat invisible for ~4 weeks: CLV
@@ -392,7 +392,7 @@ def _precompute_live_metrics(history):
     metrics = compute_live_metrics(history)
     atomic_write_parquet(metrics, LIVE_METRICS_PATH)
     logger.info(f"Live metrics: wrote {len(metrics)} rows to {LIVE_METRICS_PATH.name}")
-    _warn_calibration_divergence(metrics)
+    warn_calibration_divergence(metrics)
 
 
 def _precompute_profit_sim(history):
@@ -403,7 +403,7 @@ def _precompute_profit_sim(history):
     )
 
 
-def _precompute_calibration(history):
+def precompute_calibration(history):
     summary = calibration_summary(settled_offers(history))
     atomic_write_parquet(summary, CALIBRATION_SUMMARY_PATH)
     logger.info(
@@ -411,7 +411,7 @@ def _precompute_calibration(history):
     )
 
 
-def _precompute_realized_by_side(history):
+def precompute_realized_by_side(history):
     ledger = compute_realized_by_side(history)
     atomic_write_parquet(ledger, REALIZED_BY_SIDE_PATH)
     window = max(LIVE_METRICS_WINDOWS)
@@ -455,7 +455,7 @@ def recommended_gap_by_cell(
     return pd.DataFrame(rows, columns=LIVE_GAP_COLUMNS).astype(_LIVE_GAP_DTYPES)
 
 
-def _precompute_live_gap(history):
+def precompute_live_gap(history):
     window_days = max(LIVE_METRICS_WINDOWS)
     gaps = recommended_gap_by_cell(
         settled_offers(history),
@@ -471,7 +471,7 @@ def _precompute_live_gap(history):
     )
 
 
-def _precompute_play_record(history):
+def precompute_play_record(history):
     record = plays.trailing_record(
         settled_offers(history), datetime.now(UTC), np.random.default_rng(plays.RECORD_SEED)
     )
@@ -479,7 +479,7 @@ def _precompute_play_record(history):
     logger.info(f"Play record: wrote {len(record)} play rows to {PLAY_RECORD_PATH.name}")
 
 
-def _precompute_live_fit(history, stats):
+def precompute_live_fit(history, stats):
     # Only a scoring run can add evidence. A newer simulation or book table may know the result.
     today = simulation.game_day(pd.Timestamp.now("UTC").tz_localize(None))
     start = today - pd.Timedelta(days=live_fit.FIT_WINDOW_DAYS)
@@ -520,7 +520,7 @@ def _precompute_game_app_replay(stats, history: pd.DataFrame | None) -> None:
     logger.info(f"Game app replay: wrote {len(report)} score rows")
 
 
-def _precompute_pillar_scores(recent):
+def precompute_pillar_scores(recent):
     start = perf_counter()
     scores = pillar_scores.scores(recent, np.random.default_rng(_PILLAR_SCORES_SEED))
     bins = pillar_scores.calibration(recent)
@@ -533,7 +533,7 @@ def _precompute_pillar_scores(recent):
     )
 
 
-def _refit_book_consensus(stats):
+def refit_book_consensus(stats):
     stored = book_consensus.refit(Archive(), stats)
     atomic_write_json(stored, BOOK_CONSENSUS_PATH)
     logger.info(
@@ -584,12 +584,12 @@ def run(league, skip_update, history_only, log_level):
         history = closed
     n_resolved_parl = stages.run("grade parlays", _resolve_parlays, stats, history_only)
     n_resolved_slips, n_cleared_slips = stages.run(
-        "grade slips", _resolve_user_slips, stats, history_only
+        "grade slips", resolve_user_slips, stats, history_only
     ) or (None, None)
-    n_resolved_ledger = stages.run("settle ledger", _resolve_ledger, stats, history_only)
+    n_resolved_ledger = stages.run("settle ledger", resolve_ledger, stats, history_only)
     stages.run(
         "resolve meta",
-        _write_resolve_meta,
+        write_resolve_meta,
         history,
         n_resolved_hist,
         n_resolved_parl,
@@ -599,18 +599,18 @@ def run(league, skip_update, history_only, log_level):
         needs=graded,
     )
     stages.run("live metrics", _precompute_live_metrics, history, needs=graded)
-    stages.run("realized by side", _precompute_realized_by_side, history, needs=graded)
-    stages.run("live gap", _precompute_live_gap, history, needs=graded)
+    stages.run("realized by side", precompute_realized_by_side, history, needs=graded)
+    stages.run("live gap", precompute_live_gap, history, needs=graded)
     stages.run("entry replay", write_entry_results, history, needs=graded)
     stages.run("profit sim", _precompute_profit_sim, history, needs=graded)
-    stages.run("calibration", _precompute_calibration, history, needs=graded)
+    stages.run("calibration", precompute_calibration, history, needs=graded)
     stages.run("fold overrides", _fold_overrides)
-    stages.run("play record", _precompute_play_record, history, needs=graded)
+    stages.run("play record", precompute_play_record, history, needs=graded)
     if not skip_update:
         stages.run("sim update", simulation.update, stats)
-    recent = stages.run("ev fit", _precompute_live_fit, history, stats, needs=graded)
+    recent = stages.run("ev fit", precompute_live_fit, history, stats, needs=graded)
     stages.run("game app replay", _precompute_game_app_replay, stats, history)
-    stages.run("book weights", _refit_book_consensus, stats)
+    stages.run("book weights", refit_book_consensus, stats)
     if not skip_update:
         stages.run("pair links", pair_links.update, stats)
     now = pd.Timestamp.now(tz="UTC").tz_localize(None)
@@ -625,7 +625,7 @@ def run(league, skip_update, history_only, log_level):
     if not skip_update:
         stages.run("sim refit", simulation.refit_due, stats, now)
     stages.run("sim prewarm", lambda: simulation.prewarm(stats, Archive(), now))
-    stages.run("pillar scores", _precompute_pillar_scores, recent, needs=("ev fit",))
+    stages.run("pillar scores", precompute_pillar_scores, recent, needs=("ev fit",))
     stages.run("sim health", lambda: logger.info(health.check(stats, now)))
     if not skip_update:
         # Every upkeep stage makes requests, which --skip-update promises not to.
@@ -733,7 +733,7 @@ _STALE_SLIP_DAYS = 3
 _VOID_PAYOUT = 1.0
 
 
-def _resolve_user_slips(stats, history_only):
+def resolve_user_slips(stats, history_only):
     """Grade pending dashboard-built slips, archive every settled one, and clear it off the shelf.
 
     Mirrors :func:`_resolve_parlays` but resolves each leg against its own
@@ -870,10 +870,10 @@ def _ledger_entry_dates() -> list[date]:
     return sorted(date.fromisoformat(p.stem) for p in _LEDGER_ENTRIES_DIR.glob("*.jsonl"))
 
 
-def _resolve_ledger(stats, history_only):
+def resolve_ledger(stats, history_only):
     """Settle the simulated-bettor ledger's committed entries against final game logs.
 
-    Mirrors :func:`_resolve_user_slips`'s ``history_only`` gate; all
+    Mirrors :func:`resolve_user_slips`'s ``history_only`` gate; all
     resolution/payout logic is delegated to ``ledger_settlement`` /
     ``ledger_bankroll`` — this function is pure orchestration.
     """
@@ -893,7 +893,7 @@ def _resolve_ledger(stats, history_only):
     return total
 
 
-def _write_resolve_meta(
+def write_resolve_meta(
     history, n_resolved_hist, n_resolved_parl, n_resolved_slips, n_cleared_slips, n_resolved_ledger
 ):
     meta = {

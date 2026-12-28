@@ -73,7 +73,7 @@ _RATIO_TARGET_FLOOR: float = 0.01
 # Lowest mean a count family takes from the plain anchor: a squared-error booster can
 # predict at or below zero, and NegBin's p = r / (r + mean) and the Double Poisson's mean
 # inversion both need a positive mean.
-_ANCHOR_MEAN_FLOOR: float = 1e-3
+ANCHOR_MEAN_FLOOR: float = 1e-3
 
 # Fallback denominator for ``ratio_projvol`` when a volume projection is missing:
 # degrades cleanly to ``ratio_meanyr`` semantics and is present in every
@@ -601,7 +601,7 @@ def decode_model_params(
     as decoded, so ``get_odds`` moves the location with the mean. ``ev`` is the base
     component's mean, so a published zero gate divides back out of the anchor: the
     zero-inclusive mean, ``(1 - gate) * ev``, is then the anchor's own prediction. Count
-    families floor the anchor at :data:`_ANCHOR_MEAN_FLOOR` first; SkewNormal takes it as is.
+    families floor the anchor at :data:`ANCHOR_MEAN_FLOOR` first; SkewNormal takes it as is.
 
     Args:
         prob_params: ``predict(pred_type="parameters")`` frame. SkewNormal needs
@@ -644,6 +644,6 @@ def decode_model_params(
     columns = {column.replace(" ", "_"): column for column in X.columns}
     anchor = mean_anchor.predict(X[[columns[name] for name in mean_anchor.feature_name()]])
     if dist != "SkewNormal":
-        anchor = np.maximum(anchor, _ANCHOR_MEAN_FLOOR)
+        anchor = np.maximum(anchor, ANCHOR_MEAN_FLOOR)
     gate = 0.0 if decoded.gate is None else decoded.gate
     return replace(decoded, ev=anchor / (1 - gate))

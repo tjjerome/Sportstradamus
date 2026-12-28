@@ -24,8 +24,8 @@ from sportstradamus.dashboard.data import load_corr_market_summary
 from sportstradamus.training.cli import meditate
 from sportstradamus.training.correlate import (
     ROLLING_WINDOW_GAMES,
-    _residualize_gamelog,
     correlate,
+    residualize_gamelog,
 )
 
 
@@ -51,7 +51,7 @@ def test_residualization_breaks_shared_trends() -> None:
         }
     )
 
-    out = _residualize_gamelog(gamelog, "player", "date", ["stat"])
+    out = residualize_gamelog(gamelog, "player", "date", ["stat"])
     a_resid = out.loc[out.player == "A", "stat"].to_numpy()
     b_resid = out.loc[out.player == "B", "stat"].to_numpy()
     valid = ~np.isnan(a_resid) & ~np.isnan(b_resid)

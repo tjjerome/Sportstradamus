@@ -43,7 +43,7 @@ GRADUATION_WINDOW_DAYS = 30
 # model bias and produces false-positive demotes (a research-analyst read of
 # FG3M, 2026-05-24). Below 0.50 that side's recommendations lose more often
 # than they win, a losing strategy at any boost ≤ 2.0×. A side's live
-# precision is NaN when it has fewer than `_MIN_BETS_FOR_PRECISION` bets in
+# precision is NaN when it has fewer than `MIN_BETS_FOR_PRECISION` bets in
 # the window (see `nightly.py`); NaN means no evidence for that side, so the
 # check is skipped only for that side, not the whole cell.
 MIN_PRECISION_SIDE = 0.50
@@ -95,7 +95,7 @@ def classify_lifecycle(
         precision_over_live: Live 30d hit rate among ``Bet="Over"`` rows
             (i.e. P(Result=Over | Bet=Over)). NaN -> no evidence for this
             side, so its precision check is skipped (typically because the
-            cell has fewer Over bets than ``nightly._MIN_BETS_FOR_PRECISION``).
+            cell has fewer Over bets than ``nightly.MIN_BETS_FOR_PRECISION``).
         precision_under_live: Same metric for ``Bet="Under"`` rows.
 
     Returns:

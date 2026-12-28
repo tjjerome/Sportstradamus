@@ -8,7 +8,7 @@ and published 6-8 threes. Offline never saw it because the historical archive
 holds real two-sided prices, not DFS-boost runaways.
 
 This gate locks the invariant that broke: the live blend
-(``model_prob._blend_with_book``) driven by the *production* model artifact must
+(``model_prob.blend_with_book``) driven by the *production* model artifact must
 stay within the offline-decoded model's support even when the archived book EV is
 corrupt. It is the end-to-end backstop behind the two unit gates
 (``tests/golden/test_get_ev_robustness.py`` — generation;
@@ -86,7 +86,7 @@ def _blend(model_ev, decoded, line, books_ev):
             "Model Gate": np.asarray(decoded.gate, dtype=float),
         }
     )
-    base_mean = mp._blend_with_book(
+    base_mean = mp.blend_with_book(
         offer_df, "ZINB", model_weight=0.85, cv=0.566, hist_gate=0.337, league="NBA", market="FG3M"
     )
     return offer_df["Projection"].to_numpy(), np.asarray(base_mean, dtype=float)

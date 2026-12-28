@@ -14,7 +14,7 @@ import torch
 
 from sportstradamus.skew_normal import SkewNormalTorch
 from sportstradamus.skew_normal_centered import (
-    _GAMMA1_MAX,
+    GAMMA1_MAX,
     CenteredSkewNormal,
     CenteredSkewNormalTorch,
     centered_to_direct,
@@ -74,8 +74,8 @@ def test_numpy_and_torch_mappings_agree():
 def test_gamma1_response_bounded_inside_attainable_max():
     raw = torch.tensor([-50.0, -3.0, 0.0, 3.0, 50.0])
     g1 = CenteredSkewNormal().param_dict["gamma1"](raw)
-    assert torch.all(g1.abs() <= _GAMMA1_MAX)
-    assert _GAMMA1_MAX < _SN_GAMMA1_ATTAINABLE_MAX
+    assert torch.all(g1.abs() <= GAMMA1_MAX)
+    assert GAMMA1_MAX < _SN_GAMMA1_ATTAINABLE_MAX
     assert g1[2].item() == 0.0
     # Mapped alpha stays finite even railed against the response bound.
     _, _, alpha = centered_to_direct(
@@ -121,7 +121,7 @@ def test_wrapper_contract_and_predict_reemits_direct_params():
     # (mean, log sd, atanh(gamma1/bound)) — the auto start-value fallback seeds
     # all heads at 0.5, which stalls the mean head under stabilization.
     g1_seed = float(np.clip(skew(y), -0.5, 0.5))
-    model.start_values = np.array([y.mean(), math.log(y.std()), math.atanh(g1_seed / _GAMMA1_MAX)])
+    model.start_values = np.array([y.mean(), math.log(y.std()), math.atanh(g1_seed / GAMMA1_MAX)])
     torch.manual_seed(0)
     model.train(
         {"num_leaves": 7, "learning_rate": 0.1, "verbose": -1, "seed": 1},

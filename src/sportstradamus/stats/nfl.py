@@ -160,7 +160,7 @@ _GAMELOG_RETENTION_DAYS: int = 2191  # 6 * 365 + 1 leap day
 # games are charted, so for a while after the opener a 404 on them means "not yet".
 # Two weeks clears FTN's 48 h charting lag with room for PFR; a 404 past that means
 # the release moved, and the backfill fails loud.
-_NFLVERSE_PUBLISH_GRACE_DAYS: int = 14
+NFLVERSE_PUBLISH_GRACE_DAYS: int = 14
 
 # Weekly PFR columns the pbp stats read; the empty stand-in carries them until the
 # season's PFR files exist.
@@ -918,7 +918,7 @@ class StatsNFL(Stats):
         """
         season_age = datetime.today().date() - self.season_start
         if exc.code != HTTPStatus.NOT_FOUND or season_age > timedelta(
-            days=_NFLVERSE_PUBLISH_GRACE_DAYS
+            days=NFLVERSE_PUBLISH_GRACE_DAYS
         ):
             raise exc
         logger.warning("nflverse file not published yet, backfilling without it: %s", exc.url)

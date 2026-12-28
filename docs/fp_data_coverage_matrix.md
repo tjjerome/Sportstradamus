@@ -851,11 +851,11 @@ All 13 route keys are parsed by `_aggregate_separation_by_routes`; helper emits 
 
 ## Cheap-win candidate list
 
-Priority-ordered by estimated LOC ascending. "Recipe LOC" assumes a single `_Recipe(...)` tuple addition to `_AGGREGATE_RECIPES` in `nfl_fp_weekly_aggregate.py` (4 LOC for `sum`/`game_mean`, 8 LOC for `weighted_rate` / `weighted_mean`). "Helper LOC" assumes the pattern of an existing bucket-parser (40–60 LOC for a new helper, ~10 LOC to add a key to an existing one). A new recipe or helper output needs no further edit to reach the training matrix: `nfl_comp_profile.compute_fp_asof_features` renames every aggregate column to `{col}_asof`, and training takes the full candidate set.
+Priority-ordered by estimated LOC ascending. "Recipe LOC" assumes a single `_Recipe(...)` tuple addition to `AGGREGATE_RECIPES` in `nfl_fp_weekly_aggregate.py` (4 LOC for `sum`/`game_mean`, 8 LOC for `weighted_rate` / `weighted_mean`). "Helper LOC" assumes the pattern of an existing bucket-parser (40–60 LOC for a new helper, ~10 LOC to add a key to an existing one). A new recipe or helper output needs no further edit to reach the training matrix: `nfl_comp_profile.compute_fp_asof_features` renames every aggregate column to `{col}_asof`, and training takes the full candidate set.
 
 ### Tier 1 — shipped: top-level columns, single `_Recipe` row (~4–8 LOC each)
 
-Every row below is a recipe output in `_AGGREGATE_RECIPES` (`stats/nfl_fp_weekly_aggregate.py`).
+Every row below is a recipe output in `AGGREGATE_RECIPES` (`stats/nfl_fp_weekly_aggregate.py`).
 
 | parquet kind | unused column(s) | proposed recipe output | pattern | LOC | note |
 |---|---|---|---|---|---|

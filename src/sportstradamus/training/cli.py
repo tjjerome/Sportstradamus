@@ -93,7 +93,7 @@ def _warning_flags(row) -> list[str]:
     return flags
 
 
-def _warn_ship_gate(
+def warn_ship_gate(
     active_markets: dict[str, list[str]],
     ship_config: ShipConfig,
     loaded_leagues: set[str],
@@ -1064,7 +1064,7 @@ def meditate(
 
     if reports:
         updated = {lg for lg in stat_structs if f"update {lg}" not in stages.failed}
-        stages.run("ship gate warnings", _warn_ship_gate, active_markets, ship_config, updated, log)
+        stages.run("ship gate warnings", warn_ship_gate, active_markets, ship_config, updated, log)
     for name, refit_fn, struct, needs in refits:
         stages.run(name, refit_fn, struct, needs=needs)
     stages.finish()

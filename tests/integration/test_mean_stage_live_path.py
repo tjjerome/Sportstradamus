@@ -41,7 +41,7 @@ pytestmark = pytest.mark.integration
 _LEAGUE, _MARKET, _PLATFORM = "NBA", "BLK", "Underdog"
 _N_OFFERS = 30
 _LINE = 1.5
-# Well below _MODEL_WEIGHT_MAX so the pool is a real pool; at w = 1 the two stage
+# Well below MODEL_WEIGHT_MAX so the pool is a real pool; at w = 1 the two stage
 # orders coincide and the test would pass vacuously.
 _MODEL_WEIGHT = 0.6
 # A book that disagrees with the model on level — rho != 1 is what makes the

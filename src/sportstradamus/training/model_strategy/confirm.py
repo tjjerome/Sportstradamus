@@ -3,7 +3,7 @@
 The strategy sweep (:mod:`sportstradamus.training.model_strategy.sweep`) *ranks* corners on fixed-HP
 deterministic trials — it never ships. This module turns a ranked board into shipped cells:
 
-1. For each cell, nominate the top :data:`confirm_nominees._CONFIRM_TOP_K` corners **across the
+1. For each cell, nominate the top :data:`confirm_nominees.CONFIRM_TOP_K` corners **across the
    cell's swept families** by ship slack (a priced cell's, by its shrunk priced contrast) — a
    count cell's slice carries ZINB, NegBin and DPO corners ranked together — then its seed
    corners and its incumbent. Every swept axis has a ``stat_meta.json`` field, and each
@@ -111,7 +111,7 @@ _PICK_LOG_COLUMNS = (
 )
 
 
-def _confirm_one(meta: dict, cand: dict) -> tuple[str, str, str, list[str]]:
+def confirm_one(meta: dict, cand: dict) -> tuple[str, str, str, list[str]]:
     """Persist and refit the walk's pick, then keep it (devel) or revert it (stat_meta + pickle).
 
     The pickle prune on failure keeps the artifact set honest: serving already prices a
@@ -233,7 +233,7 @@ def _supersede_failures(verdict: dict, w_in: float, w_out: float) -> list[str]:
     return _failed_legs(verdict)
 
 
-def _supersede_one(
+def supersede_one(
     meta: dict, cand: dict, *, auto_promote: bool = False
 ) -> tuple[str, str, str, list[str]]:
     """Supersession-test the walk's pick on one live cell; promote it or restore the incumbent.
@@ -493,7 +493,7 @@ def _top_blind_passer(
     return _priced_pick(contenders, baseline, context)
 
 
-def _walk_nominees(
+def walk_nominees(
     meta: dict,
     nominated: list[dict],
     attempt,
@@ -504,7 +504,7 @@ def _walk_nominees(
 
     The cell's training matrix is pinned once here (:func:`confirm_runs.pin_cell_matrix`) and every
     undecided nominee runs blind on it (:func:`confirm_runs.measure_blind`); none touches
-    stat_meta.json. ``attempt`` — :func:`_confirm_one` or :func:`_supersede_one` — then persists the
+    stat_meta.json. ``attempt`` — :func:`confirm_one` or :func:`supersede_one` — then persists the
     pick and refits it from its sandbox pickle, and that refit's ship-holdout verdict is the cell's:
     a failure is reverted by ``attempt``'s own ``finally`` and ends the walk, because reading a
     second nominee on the test half would be selection on the test half again. With no pick
@@ -566,16 +566,16 @@ def _walk_lanes(
     at most one cell. :func:`confirm_nominees.candidates` ordered the cells best-first, which is
     what makes the cut land on the weakest tail.
     """
-    supersede = functools.partial(_supersede_one, auto_promote=auto_promote)
+    supersede = functools.partial(supersede_one, auto_promote=auto_promote)
     deadline = None if deadline_hours is None else time.monotonic() + deadline_hours * 3600
     results = []
-    for lane, attempt, live in ((fresh, _confirm_one, False), (shipped, supersede, True)):
+    for lane, attempt, live in ((fresh, confirm_one, False), (shipped, supersede, True)):
         for nominated in lane:
             if deadline is not None and time.monotonic() > deadline:
                 lead = nominated[0]
                 results.append((lead["league"], lead["market"], "SKIPPED", ["deadline"], "-"))
                 continue
-            results.append(_walk_nominees(meta, nominated, attempt, live=live))
+            results.append(walk_nominees(meta, nominated, attempt, live=live))
     return results
 
 
@@ -593,7 +593,7 @@ def run_confirm(
     ``board`` is the in-memory sweep result (a row per corner). Each cell nominates its top corners
     plus any seed and its incumbent. Every nominee runs at full HPO in a research sandbox, scored
     on the cross-fit validation half, and only the cell's pick is persisted and refit canonically,
-    its ship holdout read once (:func:`_walk_nominees`). A priced cell picks on its priced contrast
+    its ship holdout read once (:func:`walk_nominees`). A priced cell picks on its priced contrast
     with the incumbent (rule PR-1); a tier-U cell keeps the slack ranking. A withheld cell keeps
     its pick on a clean 6/6 and, when priced, the harm guard (else reverted+pruned). An
     already-shipped cell (present when the sweep ran ``--include-shipped``) swaps its pick in only

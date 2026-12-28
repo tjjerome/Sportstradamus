@@ -175,7 +175,7 @@ _SP_WIN_FIT_MIN_STARTS = 500
 _SP_WIN_P_CLIP = 0.01
 
 
-def _multinomial_split(rng, hits, shares):
+def multinomial_split(rng, hits, shares):
     """Split integer hit-count draws across the four hit types.
 
     Binomial ladder — X1 ~ Bin(H, s1), X2 ~ Bin(H - X1, s2 / (1 - s1)), ... —
@@ -220,7 +220,7 @@ def _build_hit_split_post(stats_obj, player, date, *, market):
 
     def post(draws):
         rng = np.random.default_rng(POST_RNG_SEED)
-        split = _multinomial_split(rng, np.rint(draws["hits"]).astype(np.int64), shares)
+        split = multinomial_split(rng, np.rint(draws["hits"]).astype(np.int64), shares)
         term = np.full(draws["hits"].shape, offset)
         for weight, type_counts in zip(weights, split, strict=True):
             term = term + weight * type_counts
@@ -255,7 +255,7 @@ def mlb_team_abbr(mlb_teams, team_id):
     return ABBR_MAP.get(abbreviation, abbreviation)
 
 
-def _build_mlb_upcoming_games(mlb_games, mlb_teams, today):
+def build_mlb_upcoming_games(mlb_games, mlb_teams, today):
     mlb_upcoming_games = {}
     mlb_upcoming_games_by_date = {}
     for game in mlb_games:
@@ -308,7 +308,7 @@ def _build_mlb_upcoming_games(mlb_games, mlb_teams, today):
     return mlb_upcoming_games, mlb_upcoming_games_by_date
 
 
-def _mlb_final_game_ids(mlb_games, prev_game_ids):
+def mlb_final_game_ids(mlb_games, prev_game_ids):
     return [
         game["game_id"]
         for game in mlb_games
@@ -951,13 +951,13 @@ class StatsMLB(Stats):
             start_date=next_day.strftime("%Y-%m-%d"), end_date=end_date.strftime("%Y-%m-%d")
         )
         mlb_teams = mlb.get("teams", {"sportId": MLB_SPORT_ID})
-        self.upcoming_games, self.upcoming_games_by_date = _build_mlb_upcoming_games(
+        self.upcoming_games, self.upcoming_games_by_date = build_mlb_upcoming_games(
             mlb_games, mlb_teams, today
         )
         self._refresh_handedness()
 
         prev_game_ids = [] if self.gamelog.empty else self.gamelog.gameId.unique()
-        mlb_game_ids = _mlb_final_game_ids(mlb_games, prev_game_ids)
+        mlb_game_ids = mlb_final_game_ids(mlb_games, prev_game_ids)
 
         for id in tqdm(mlb_game_ids, desc="Getting MLB Stats"):
             self.parse_game(id)

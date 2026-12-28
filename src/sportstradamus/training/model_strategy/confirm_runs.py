@@ -452,7 +452,7 @@ def _gate_passed(value) -> bool:
     return pd.notna(value) and bool(value)
 
 
-def _g4_only_retry_wanted(row: pd.Series, cell_hpo_selection: str, cell_zinb_mode: str) -> bool:
+def g4_only_retry_wanted(row: pd.Series, cell_hpo_selection: str, cell_zinb_mode: str) -> bool:
     """Whether a cell earns the one-shot calibrated-HPO retry.
 
     Fires only for cells trained under ``loss`` selection whose fresh
@@ -499,7 +499,7 @@ def _retry_calibrated_wanted(candidate: dict, row: dict[str, object], cell: dict
     """
     if get_strategy(candidate["strategy_slug"]).is_structural:
         return False
-    return _g4_only_retry_wanted(
+    return g4_only_retry_wanted(
         pd.Series(row), cell.get("hpo_selection", "loss"), cell.get("zinb_mode", "joint")
     )
 

@@ -64,7 +64,7 @@ from sportstradamus.training.scorecard import main, scorecard
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
 from sportstradamus.training.skewnorm_dispersion import fit_skewnorm_dispersion_c
 from sportstradamus.training.supersede import (
-    _memmel_sharpe_z,
+    memmel_sharpe_z,
     supersede_verdict,
 )
 from sportstradamus.training.testset import (
@@ -351,7 +351,7 @@ def test_memmel_sharpe_z_positive_when_candidate_genuinely_better():
     n = 1500
     b = rng.normal(0.0005, 0.02, n)
     c = b + rng.normal(0.0008, 0.005, n)  # genuine positive shift
-    sr_b, sr_c, z = _memmel_sharpe_z(b, c)
+    sr_b, sr_c, z = memmel_sharpe_z(b, c)
     assert sr_c > sr_b
     assert z > 1.645
 

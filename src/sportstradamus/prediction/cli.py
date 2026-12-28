@@ -12,7 +12,7 @@ its end so the job alerts.
 4. Snapshot scored offers + parlays as parquet for the Streamlit dashboard, and the new
    parlays to the ``data/runtime/parlay_hist/`` day partitions
 5. Persist a rolling year of predictions to ``data/runtime/history.parquet``, a row only
-   while its game is still ahead of the board (:func:`_recordable`)
+   while its game is still ahead of the board (:func:`recordable_rows`)
 6. Write the scored records the searches read to ``data/runtime/ledger_pool.parquet``
 """
 
@@ -356,7 +356,7 @@ def main(progress, contest_variant, log_level):
         )
         slate_starts = stages.run(
             "game replay board",
-            _record_game_replay,
+            record_game_replay,
             snapshot_offers,
             stats,
             scored_at,
@@ -365,7 +365,7 @@ def main(progress, contest_variant, log_level):
         )
         stages.run(
             "history",
-            _record_history,
+            record_history,
             all_offers,
             snapshot_offers,
             scored_at,
@@ -396,7 +396,7 @@ def _capture(stats: dict, scored_at: pd.Timestamp) -> None:
     capture_injuries(scored_at)
 
 
-def _record_game_replay(
+def record_game_replay(
     offers: pd.DataFrame, stats: dict, scored_at: pd.Timestamp, published_at: pd.Timestamp
 ) -> pd.Series | None:
     if "Game Market" not in offers or not offers["Game Market"].notna().any():
@@ -576,7 +576,7 @@ def _attach_archive_lines(snapshot_offers: pd.DataFrame) -> pd.DataFrame:
     return snapshot_offers
 
 
-def _record_history(
+def record_history(
     all_offers: list[pd.DataFrame],
     snapshot_offers: pd.DataFrame,
     scored_at: pd.Timestamp,
@@ -633,8 +633,8 @@ def _record_history(
             GAME_APP_REPLAY_DIR, games["League"].unique(), today + pd.Timedelta(days=1)
         )
         slate_starts = game_replay_starts(games, pd.concat([slate_starts, captured]))
-    history = _upsert_history(
-        history, _recordable(history, new_df, published_at), slate_starts=slate_starts
+    history = upserted_history(
+        history, recordable_rows(history, new_df, published_at), slate_starts=slate_starts
     )
 
     if "Actual" not in history.columns:
@@ -648,7 +648,7 @@ def _record_history(
     write_history(history)
 
 
-def _recordable(
+def recordable_rows(
     history: pd.DataFrame, new_df: pd.DataFrame, published_at: pd.Timestamp
 ) -> pd.DataFrame:
     """This run's rows a bettor could still act on when its board was published.
@@ -676,7 +676,7 @@ def _recordable(
     return new_df[~too_late.to_numpy()]
 
 
-def _upsert_history(
+def upserted_history(
     history: pd.DataFrame, new_df: pd.DataFrame, *, slate_starts: pd.Series | None = None
 ) -> pd.DataFrame:
     """Upsert freshly scored offer rows into ``history``, deduped by (key, Line, Platform).

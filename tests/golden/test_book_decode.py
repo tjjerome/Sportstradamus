@@ -32,7 +32,7 @@ from sportstradamus.helpers.training_quotes import (
     PICKEM,
     ArchivedBookQuote,
 )
-from sportstradamus.model.model_prob import _BOOK_EV_MODEL_SD_CAP, _blend_with_book
+from sportstradamus.model.model_prob import BOOK_EV_MODEL_SD_CAP, blend_with_book
 from sportstradamus.model.offer_records import book_over_prob
 from sportstradamus.stats import base as base_mod
 from sportstradamus.training import calibration_chain, model_pickle
@@ -380,18 +380,18 @@ def _sn_blend_df():
 def test_blend_with_book_collapses_to_cv(monkeypatch):
     """The WS2 settling experiment found the shaped book loses the served blend OOS.
 
-    So ``_blend_with_book`` keeps the symmetric book leg: its output must be independent of a
+    So ``blend_with_book`` keeps the symmetric book leg: its output must be independent of a
     fitted book_shape, even though the book-only ``book_over_prob`` path does read the shape.
     """
     league, market = "WNBA", "AST"
     cv = config.stat_cv[league][market]
 
     df0 = _sn_blend_df()
-    base0 = _blend_with_book(df0, "SkewNormal", 0.6, cv, 0.0, league, market)
+    base0 = blend_with_book(df0, "SkewNormal", 0.6, cv, 0.0, league, market)
 
     monkeypatch.setitem(config.stat_meta[league][market], "book_shape", _OVER_SHAPE)
     df1 = _sn_blend_df()
-    base1 = _blend_with_book(df1, "SkewNormal", 0.6, cv, 0.0, league, market)
+    base1 = blend_with_book(df1, "SkewNormal", 0.6, cv, 0.0, league, market)
 
     assert list(base0) == pytest.approx(list(base1), abs=1e-12)
     assert list(df0["Model Sigma"]) == pytest.approx(list(df1["Model Sigma"]), abs=1e-12)
@@ -410,7 +410,7 @@ def test_skewnormal_model_gate_does_not_contaminate_book_endpoint():
             "Model Gate": [0.2, 0.3],
         }
     )
-    base = _blend_with_book(
+    base = blend_with_book(
         frame,
         "SkewNormal",
         model_weight=0.0,
@@ -441,8 +441,8 @@ def test_sanitize_only_clamps_runaway_rows():
         }
     )
     # At model weight 0 the pool returns the book mean it was handed, so the guard shows alone.
-    out = _blend_with_book(frame, "SkewNormal", 0.0, 0.5, 0.0, "NBA", "FG3M")
-    assert out[0] == pytest.approx(2.7 + _BOOK_EV_MODEL_SD_CAP * 1.7)
+    out = blend_with_book(frame, "SkewNormal", 0.0, 0.5, 0.0, "NBA", "FG3M")
+    assert out[0] == pytest.approx(2.7 + BOOK_EV_MODEL_SD_CAP * 1.7)
     np.testing.assert_allclose(out[1:], books[1:], rtol=1e-12)
 
 
@@ -459,7 +459,7 @@ def test_corrupt_book_ev_does_not_inflate_blend():
             "Model Gate": [0.10, 0.20, 0.30],
         }
     )
-    _blend_with_book(
+    blend_with_book(
         offer_df, "ZINB", model_weight=0.85, cv=0.566, hist_gate=0.337, league="NBA", market="FG3M"
     )
     blended = offer_df["Projection"].to_numpy()

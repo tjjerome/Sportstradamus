@@ -46,7 +46,7 @@ from sportstradamus.training.group_conditional_cdf.pipeline_steps_shared import 
 from sportstradamus.training.structural_strategies import AFFINE_STRATEGY
 
 
-def _affine_authenticity_mask(splits: dict, split: str, index: pd.Index) -> np.ndarray:
+def affine_authenticity_mask(splits: dict, split: str, index: pd.Index) -> np.ndarray:
     """Recover an explicit row-aligned authenticity mask for schema-2 pooling."""
     quote_key = f"quote_authenticity_{split}"
     if splits.get(quote_key) is not None:
@@ -183,8 +183,8 @@ def step_apply_affine_groupcdf_candidate(
     positions_val = context["positions"]["validation"].reindex(index_val).to_numpy(dtype=float)
     positions_test = context["positions"]["test"].reindex(index_test).to_numpy(dtype=float)
     players_val = splits["players_validation"].reindex(index_val).astype(str).to_numpy()
-    authentic_val = _affine_authenticity_mask(splits, "validation", index_val)
-    authentic_test = _affine_authenticity_mask(splits, "test", index_test)
+    authentic_val = affine_authenticity_mask(splits, "validation", index_val)
+    authentic_test = affine_authenticity_mask(splits, "test", index_test)
 
     def _gate_vector(value, length: int) -> np.ndarray:
         if value is None:

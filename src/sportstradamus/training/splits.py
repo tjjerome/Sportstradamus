@@ -21,7 +21,7 @@ _VALIDATION_HASH_THRESHOLD: int = 1 << 63
 # (helpers/distributions.py) reads these unconditionally. Canonical
 # failure: NBA MIN has ZeroYr ≡ 0 (gamelog excludes DNPs → minutes
 # never zero). LightGBM cost of carrying a constant feature is negligible.
-_SEEDING_REQUIRED_COLUMNS: tuple[str, ...] = ("MeanYr", "STDYr", "ZeroYr")
+SEEDING_REQUIRED_COLUMNS: tuple[str, ...] = ("MeanYr", "STDYr", "ZeroYr")
 
 
 def _prune_uninformative_features(X_train: pd.DataFrame, categorical_cols: list[str]) -> list[str]:
@@ -34,14 +34,14 @@ def _prune_uninformative_features(X_train: pd.DataFrame, categorical_cols: list[
     the retained data do not already provide. Removing only the explicit alias
     preserves every other feature and its feature-subsampling weight.
 
-    Categorical columns and ``_SEEDING_REQUIRED_COLUMNS`` are always kept.
+    Categorical columns and ``SEEDING_REQUIRED_COLUMNS`` are always kept.
     LightGBM treats categoricals as a special split type, and the seeding
     columns are consumed unconditionally by ``set_model_start_values``
     regardless of whether they have splittable variance.
     """
     keep: list[str] = []
     for col in X_train.columns:
-        if col in categorical_cols or col in _SEEDING_REQUIRED_COLUMNS:
+        if col in categorical_cols or col in SEEDING_REQUIRED_COLUMNS:
             keep.append(col)
             continue
         s = X_train[col]

@@ -339,11 +339,11 @@ def test_game_replay_uses_the_official_first_kickoff_even_if_that_game_has_no_of
     save = Mock()
     monkeypatch.setattr(prediction_cli, "capture_app_board", save)
     poll = pd.Timestamp(f"{day} 17:46")
-    prediction_cli._record_game_replay(board, {"NFL": nfl}, poll, poll + pd.Timedelta(minutes=7))
+    prediction_cli.record_game_replay(board, {"NFL": nfl}, poll, poll + pd.Timedelta(minutes=7))
     assert save.call_args.args[3].loc[("NFL", day)] == pd.Timestamp(f"{day}T18:00:00Z")
 
     poll = pd.Timestamp(f"{day} 18:07")
-    prediction_cli._record_game_replay(board, {"NFL": nfl}, poll, poll + pd.Timedelta(minutes=7))
+    prediction_cli.record_game_replay(board, {"NFL": nfl}, poll, poll + pd.Timedelta(minutes=7))
     assert save.call_args.args[3].empty
     assert save.call_args.kwargs["shared_starts"].loc[day] == pd.Timestamp(f"{day}T18:00:00Z")
 
@@ -615,7 +615,7 @@ def test_history_keeps_the_game_forecast_available_before_the_slate_started(monk
     monkeypatch.setattr(prediction_cli, "write_history", writer)
     monkeypatch.setattr(prediction_cli, "read_history", pd.DataFrame)
     before_start = now - pd.Timedelta(hours=2)
-    prediction_cli._record_history([early, late], pd.DataFrame(), before_start, before_start)
+    prediction_cli.record_history([early, late], pd.DataFrame(), before_start, before_start)
     recorded = writer.call_args.args[0]
     official = pd.Series(
         [pd.Timestamp(early["Commence"].iat[0])],
@@ -626,7 +626,7 @@ def test_history_keeps_the_game_forecast_available_before_the_slate_started(monk
         (recorded.loc[recorded["Game Option ID"].eq("late")], official),
     ):
         monkeypatch.setattr(prediction_cli, "read_history", lambda history=history: history)
-        prediction_cli._record_history(
+        prediction_cli.record_history(
             [late.assign(**{"Win Prob": 0.64})], pd.DataFrame(), now, now, slate_starts=slate_starts
         )
         saved = writer.call_args.args[0].set_index("Game Option ID").loc["late"]
@@ -642,13 +642,13 @@ def test_what_could_be_bet_is_judged_from_when_the_board_went_out(monkeypatch, t
     writers.write_current_offer_details.side_effect = lambda *args: clock.setdefault(
         "board_out", _utc_now()
     )
-    recordable = prediction_cli._recordable
+    recordable = prediction_cli.recordable_rows
 
     def spy(history, new_df, published_at):
         clock["published_at"] = published_at
         return recordable(history, new_df, published_at)
 
-    monkeypatch.setattr(prediction_cli, "_recordable", spy)
+    monkeypatch.setattr(prediction_cli, "recordable_rows", spy)
 
     _run_board(monkeypatch, tmp_path, offers=_nhl_assists_slate(), writers=writers)
 

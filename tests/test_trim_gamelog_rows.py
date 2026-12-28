@@ -26,13 +26,13 @@ def _usable_dates(gamelog):
 
 
 def test_production_window_values():
-    assert base._TRAINING_WINDOW_ROWS == {"NFL": 50_000, "MLB": 95_000, "NHL": 110_000}
-    assert base._TRAINING_WINDOW_ROWS_DEFAULT == 21_500
+    assert base.TRAINING_WINDOW_ROWS == {"NFL": 50_000, "MLB": 95_000, "NHL": 110_000}
+    assert base.TRAINING_WINDOW_ROWS_DEFAULT == 21_500
 
 
 def test_league_window_drives_training_start(monkeypatch):
-    monkeypatch.setattr(base, "_TRAINING_WINDOW_ROWS", {"MLB": 30})
-    monkeypatch.setattr(base, "_TRAINING_WINDOW_ROWS_DEFAULT", 10)
+    monkeypatch.setattr(base, "TRAINING_WINDOW_ROWS", {"MLB": 30})
+    monkeypatch.setattr(base, "TRAINING_WINDOW_ROWS_DEFAULT", 10)
     log = _gamelog()
     usable = _usable_dates(log)
 
@@ -45,7 +45,7 @@ def test_league_window_drives_training_start(monkeypatch):
 
 
 def test_window_self_clamps_to_usable_rows(monkeypatch):
-    monkeypatch.setattr(base, "_TRAINING_WINDOW_ROWS", {"MLB": 1_000_000})
+    monkeypatch.setattr(base, "TRAINING_WINDOW_ROWS", {"MLB": 1_000_000})
     log = _gamelog()
     usable = _usable_dates(log)
 

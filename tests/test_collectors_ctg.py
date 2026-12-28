@@ -201,7 +201,7 @@ def test_player_stats_run_rewrites_the_roster_seed_the_next_update_reads(seed_di
     result = _run([])
 
     assert result.exit_code == 0, result.output
-    assert nba._roster_seed_path("2026-27") == seed
+    assert nba.roster_seed_path("2026-27") == seed
     assert seed.read_text().splitlines() == [EXPORT_HEADER, *EXPORT_LINES]
     assert not list(seed_dir.glob("*.tmp"))
 

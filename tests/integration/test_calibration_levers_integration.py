@@ -96,7 +96,7 @@ def test_calibration_penalty_scores_skewnormal_then_pick_selects(monkeypatch):
     from sportstradamus.training.gate_shape import gate4_pit_ks_threshold
     from sportstradamus.training.hyperparams import (
         DETERMINISTIC_FIXED_PARAMS,
-        _materialise_fold_datasets,
+        materialise_fold_datasets,
     )
 
     rng = np.random.default_rng(3)
@@ -194,7 +194,7 @@ def test_calibration_penalty_scores_skewnormal_then_pick_selects(monkeypatch):
             dtrain,
             num_boost_round=int(params["opt_rounds"]),
             folds=folds,
-            fpreproc=_materialise_fold_datasets,
+            fpreproc=materialise_fold_datasets,
             return_cvbooster=True,
         )
         cand["pit_ks"] = served_pit_ks(

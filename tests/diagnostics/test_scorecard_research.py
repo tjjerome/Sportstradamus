@@ -51,10 +51,10 @@ from sportstradamus.training.skewnorm_dispersion import (
 )
 from sportstradamus.training.structural_strategies import TWO_PART_STRATEGY
 from sportstradamus.training.supersede import (
-    _memmel_sharpe_z,
-    _supersede_paired_brier_ci,
-    _supersede_paired_sharpe,
-    _test_set_to_bet_frame,
+    bet_frame_from_test_set,
+    memmel_sharpe_z,
+    supersede_paired_brier_ci,
+    supersede_paired_sharpe,
     supersede_verdict,
 )
 from sportstradamus.training.testset import load_test_set
@@ -437,7 +437,7 @@ def test_memmel_sharpe_z_identical_returns_zero():
     """Two identical return streams → SR_diff = 0 → z exactly 0."""
     rng = np.random.default_rng(7)
     r = rng.normal(0.001, 0.02, 500)
-    sr_b, sr_c, z = _memmel_sharpe_z(r, r.copy())
+    sr_b, sr_c, z = memmel_sharpe_z(r, r.copy())
     assert sr_b == pytest.approx(sr_c)
     assert z == pytest.approx(0.0, abs=1e-9)
 
@@ -453,7 +453,7 @@ def test_memmel_sharpe_z_near_identical_models_under_critical():
         rng_i = np.random.default_rng(100 + i)
         b = base + rng_i.normal(0, 1e-4, 1000)
         c = base + rng_i.normal(0, 1e-4, 1000)
-        _, _, z = _memmel_sharpe_z(b, c)
+        _, _, z = memmel_sharpe_z(b, c)
         if z > _S3_Z_MIN:
             type1_rejects += 1
     # Under one-sided α=0.05, expected ~2 of 40. The audit's bare-comparison
@@ -474,8 +474,8 @@ def test_memmel_sharpe_z_correlation_tightens_se():
     # Independent pair: same marginals but no shared shock.
     b_ind = rng.normal(common.mean(), common.std(), n) + rng.normal(0.0005, 0.001, n)
     c_ind = rng.normal(common.mean(), common.std(), n) + rng.normal(0.0006, 0.001, n)
-    _, _, z_corr = _memmel_sharpe_z(b_corr, c_corr)
-    _, _, z_ind = _memmel_sharpe_z(b_ind, c_ind)
+    _, _, z_corr = memmel_sharpe_z(b_corr, c_corr)
+    _, _, z_ind = memmel_sharpe_z(b_ind, c_ind)
     # Same expected SR difference, but correlated pair gets a sharper z.
     assert abs(z_corr) > abs(z_ind)
 
@@ -485,7 +485,7 @@ def test_memmel_sharpe_z_handles_zero_variance_returns():
     rng = np.random.default_rng(19)
     flat = np.zeros(200)
     r = rng.normal(0.001, 0.02, 200)
-    _, _, z = _memmel_sharpe_z(flat, r)
+    _, _, z = memmel_sharpe_z(flat, r)
     assert np.isfinite(z) or z == 0.0  # implementation must not crash
 
 
@@ -599,7 +599,7 @@ def test_paired_brier_ci_positive_when_candidate_beats_baseline():
     # Brier strictly lower per event ⇒ d_i > 0 ⇒ CI lo > 0. Need a decent N for
     # the bootstrap CI to be tight enough to strictly exclude 0.
     b_df, c_df = _supersede_pair(n=4000)
-    res = _supersede_paired_brier_ci(b_df, c_df)
+    res = supersede_paired_brier_ci(b_df, c_df)
     assert res is not None
     n, mean, ci_lo, _ci_hi = res
     assert n == len(b_df)
@@ -612,7 +612,7 @@ def test_paired_brier_ci_negative_when_baseline_beats_candidate():
     # mid-regressed-but-still-signal P. Needs n large + noise large for the CI
     # to land strictly below 0.
     b_df, c_df = _supersede_pair(n=4000, candidate_calibration_noise=0.8)
-    res = _supersede_paired_brier_ci(b_df, c_df)
+    res = supersede_paired_brier_ci(b_df, c_df)
     assert res is not None
     _, mean, _ci_lo, ci_hi = res
     assert mean < 0
@@ -623,30 +623,30 @@ def test_paired_brier_scores_a_tie_as_half_an_over():
     b_df, c_df = _supersede_pair(n=50)
     for frame in (b_df, c_df):
         frame["Result"] = frame["Line"]
-    _, mean, _, _ = _supersede_paired_brier_ci(b_df, c_df)
+    _, mean, _, _ = supersede_paired_brier_ci(b_df, c_df)
     assert mean == pytest.approx(np.mean((b_df["P"] - 0.5) ** 2 - (c_df["P"] - 0.5) ** 2))
 
 
 def test_paired_brier_ci_returns_none_when_inputs_lack_p():
     df = pd.DataFrame({"MeanYr": [1.0], "Result": [1.0], "EV": [1.0], "Line": [1.0]})
-    assert _supersede_paired_brier_ci(df, df) is None
+    assert supersede_paired_brier_ci(df, df) is None
 
 
 def test_paired_brier_ci_returns_none_on_disjoint_events():
     b_df, c_df = _supersede_pair(n=50)
     c_df["Player"] = "different-" + c_df["Player"]
-    assert _supersede_paired_brier_ci(b_df, c_df) is None
+    assert supersede_paired_brier_ci(b_df, c_df) is None
 
 
 def test_supersede_pairing_ignores_row_order_and_range_index():
     b_df, c_df = _supersede_pair(n=500)
-    expected_brier = _supersede_paired_brier_ci(b_df, c_df)
-    expected_sharpe = _supersede_paired_sharpe(b_df, c_df, "EV")
+    expected_brier = supersede_paired_brier_ci(b_df, c_df)
+    expected_sharpe = supersede_paired_sharpe(b_df, c_df, "EV")
     reordered = c_df.sample(frac=1.0, random_state=9).reset_index(drop=True)
     b_df.index = b_df.index + 5000
 
-    actual_brier = _supersede_paired_brier_ci(b_df, reordered)
-    actual_sharpe = _supersede_paired_sharpe(b_df, reordered, "EV")
+    actual_brier = supersede_paired_brier_ci(b_df, reordered)
+    actual_sharpe = supersede_paired_sharpe(b_df, reordered, "EV")
 
     assert actual_brier == pytest.approx(expected_brier)
     assert actual_sharpe == pytest.approx(expected_sharpe)
@@ -657,13 +657,13 @@ def test_supersede_pairing_keeps_exact_shared_event_intersection():
     b_subset = b_df.iloc[:40].reset_index(drop=True)
     c_subset = c_df.iloc[20:].sample(frac=1.0, random_state=4).reset_index(drop=True)
 
-    brier = _supersede_paired_brier_ci(b_subset, c_subset)
-    sharpe = _supersede_paired_sharpe(b_subset, c_subset, "EV")
+    brier = supersede_paired_brier_ci(b_subset, c_subset)
+    sharpe = supersede_paired_sharpe(b_subset, c_subset, "EV")
 
     assert brier is not None and brier[0] == 20
     shared = slice(20, 40)
     assert sharpe == pytest.approx(
-        _supersede_paired_sharpe(b_df.iloc[shared], c_df.iloc[shared], "EV")
+        supersede_paired_sharpe(b_df.iloc[shared], c_df.iloc[shared], "EV")
     )
 
 
@@ -672,16 +672,16 @@ def test_supersede_pairing_holds_when_event_identity_is_missing(column):
     b_df, c_df = _supersede_pair(n=50)
     c_df = c_df.drop(columns=[column])
 
-    assert _supersede_paired_brier_ci(b_df, c_df) is None
-    assert _supersede_paired_sharpe(b_df, c_df, "EV") is None
+    assert supersede_paired_brier_ci(b_df, c_df) is None
+    assert supersede_paired_sharpe(b_df, c_df, "EV") is None
 
 
 def test_supersede_pairing_does_not_pair_mismatched_outcomes():
     b_df, c_df = _supersede_pair(n=50)
     c_df["Result"] += 1.0
 
-    assert _supersede_paired_brier_ci(b_df, c_df) is None
-    assert _supersede_paired_sharpe(b_df, c_df, "EV") is None
+    assert supersede_paired_brier_ci(b_df, c_df) is None
+    assert supersede_paired_sharpe(b_df, c_df, "EV") is None
 
 
 def test_supersede_pairing_holds_on_ambiguous_duplicate_event_identity():
@@ -689,8 +689,8 @@ def test_supersede_pairing_holds_on_ambiguous_duplicate_event_identity():
     b_df = pd.concat([b_df, b_df.iloc[[0]]], ignore_index=True)
     c_df = pd.concat([c_df, c_df.iloc[[0]]], ignore_index=True)
 
-    assert _supersede_paired_brier_ci(b_df, c_df) is None
-    assert _supersede_paired_sharpe(b_df, c_df, "EV") is None
+    assert supersede_paired_brier_ci(b_df, c_df) is None
+    assert supersede_paired_sharpe(b_df, c_df, "EV") is None
 
 
 def test_test_set_to_bet_frame_picks_ev_side_and_decimal_payout():
@@ -705,7 +705,7 @@ def test_test_set_to_bet_frame_picks_ev_side_and_decimal_payout():
             "P": [0.6, 0.6, 0.6],
         }
     )
-    bets = _test_set_to_bet_frame(df, "EV")
+    bets = bet_frame_from_test_set(df, "EV")
     # Row 2 ties its line: a push returns the stake, so it is no bet row.
     assert len(bets) == 2
     assert (bets["Platform"] == "Sleeper").all()
@@ -718,7 +718,7 @@ def test_test_set_to_bet_frame_picks_ev_side_and_decimal_payout():
 
 def test_test_set_to_bet_frame_returns_empty_without_odds():
     df = pd.DataFrame({"MeanYr": [1.0], "Result": [1.0], "EV": [1.0], "Line": [1.0], "P": [0.5]})
-    bets = _test_set_to_bet_frame(df, "EV")
+    bets = bet_frame_from_test_set(df, "EV")
     assert bets.empty
 
 
@@ -734,7 +734,7 @@ def test_test_set_to_bet_frame_picks_under_when_ev_below_line():
             "P": [0.4],
         }
     )
-    bets = _test_set_to_bet_frame(df, "EV")
+    bets = bet_frame_from_test_set(df, "EV")
     assert bets["Boost"].iloc[0] == pytest.approx(1.0 / 0.55)
     # Hit: Result (8) < Line (10) ⇒ under wins.
     assert bool(bets["Hit"].iloc[0]) is True
@@ -744,7 +744,7 @@ def test_test_set_to_bet_frame_picks_under_when_ev_below_line():
 
 def test_paired_sharpe_returns_finite_pair():
     b_df, c_df = _supersede_pair()
-    res = _supersede_paired_sharpe(b_df, c_df, "EV")
+    res = supersede_paired_sharpe(b_df, c_df, "EV")
     assert res is not None
     sb, sc, z = res
     assert np.isfinite(sb)
@@ -758,7 +758,7 @@ def test_paired_sharpe_candidate_higher_when_better_calibrated():
     # positive Memmel z (the paired-inference test that supersedes the bare
     # ``sc > sb`` rule).
     b_df, c_df = _supersede_pair(n=2000)
-    res = _supersede_paired_sharpe(b_df, c_df, "EV")
+    res = supersede_paired_sharpe(b_df, c_df, "EV")
     assert res is not None
     sb, sc, z = res
     assert sc > sb
@@ -768,7 +768,7 @@ def test_paired_sharpe_candidate_higher_when_better_calibrated():
 def test_paired_sharpe_returns_none_on_disjoint_events():
     b_df, c_df = _supersede_pair(n=20)
     c_df["Date"] = c_df["Date"] + pd.Timedelta(days=1000)
-    assert _supersede_paired_sharpe(b_df, c_df, "EV") is None
+    assert supersede_paired_sharpe(b_df, c_df, "EV") is None
 
 
 def test_supersede_verdict_ships_when_all_three_pass():

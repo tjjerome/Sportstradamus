@@ -310,7 +310,7 @@ def _two_part_support_guards(
     }
 
 
-def _two_part_nested_support_audit(
+def two_part_nested_support_audit(
     result: np.ndarray,
     outcome: np.ndarray,
     authentic: np.ndarray,

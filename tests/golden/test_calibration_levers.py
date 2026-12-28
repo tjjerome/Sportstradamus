@@ -111,7 +111,7 @@ def test_predict_cv_oof_params_matches_predict_lss_params_layout():
     from sportstradamus.helpers import set_model_start_values
     from sportstradamus.skew_normal import SkewNormal
     from sportstradamus.training.calibrated_search import predict_cv_oof_params
-    from sportstradamus.training.hyperparams import _materialise_fold_datasets
+    from sportstradamus.training.hyperparams import materialise_fold_datasets
     from sportstradamus.training.lss_fit import predict_lss_params
 
     rng = np.random.default_rng(0)
@@ -140,7 +140,7 @@ def test_predict_cv_oof_params_matches_predict_lss_params_layout():
         dtrain,
         num_boost_round=10,
         folds=folds,
-        fpreproc=_materialise_fold_datasets,
+        fpreproc=materialise_fold_datasets,
         return_cvbooster=True,
     )
     oof = predict_cv_oof_params(

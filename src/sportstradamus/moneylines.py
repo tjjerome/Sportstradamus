@@ -266,7 +266,7 @@ def _league_activity_record(prev, commences, now):
     return record
 
 
-def _classify_league_activity(key, sports):
+def classify_league_activity(key, sports):
     """Tier each index-active league of interest via its free events feed.
 
     Fetches ``/events`` (cost 0) per league, tiers by days to the earliest
@@ -332,7 +332,7 @@ def _resolve_broad_run_leagues(keys, cli_log):
     active = [s for s in res.json() if _active_in_scope(s)]
     remaining = int(res.headers["X-Requests-Remaining"])
     cfg = odds_budget.BUDGET_CFG
-    tiers = _classify_league_activity(keys["odds_api_plus"], active)
+    tiers = classify_league_activity(keys["odds_api_plus"], active)
     now = datetime.now(UTC)
     floor_per_day, league_costs, last_paid = odds_budget.estimate_costs(now, cfg)
     decision = odds_budget.broad_run_allowance(
@@ -755,7 +755,7 @@ def get_props(
     """Fetch per-event player-prop markets and store book-level EVs.
 
     ``observed_at_hour`` overrides the historical snapshot stamp (default
-    game-day 01:00): close-layer backfills stamp 23:00 (:func:`_historical_observed_at`
+    game-day 01:00): close-layer backfills stamp 23:00 (:func:`historical_observed_at`
     says which training reads take it). ``leagues`` narrows the ``sport="All"`` slate
     (the broad-run budget governor passes its allowance). ``date`` defaults to the time
     of the call.
@@ -780,8 +780,8 @@ def get_props(
         if payload is None:
             continue
 
-        observed_at = _historical_observed_at(req.historical, game_date, observed_at_hour)
-        _archive_event_props(
+        observed_at = historical_observed_at(req.historical, game_date, observed_at_hour)
+        archive_event_props(
             archive,
             payload,
             league,
@@ -862,11 +862,11 @@ def get_game_markets(
                 return archive
             if payload:
                 day = start.strftime("%Y-%m-%d")
-                _archive_event_props(archive, payload, league, {}, day, observed_at)
+                archive_event_props(archive, payload, league, {}, day, observed_at)
     return archive
 
 
-def _historical_observed_at(historical, game_date, hour=None):
+def historical_observed_at(historical, game_date, hour=None):
     """Snapshot stamp for backfilled rows, or ``None`` for live runs.
 
     Live writes default to ``utcnow()``. Backfilled rows stamp game-day
@@ -1040,7 +1040,7 @@ def _write_event_game_markets(
         )
 
 
-def _archive_event_props(archive, game, league, props, game_date, observed_at=None):
+def archive_event_props(archive, game, league, props, game_date, observed_at=None):
     """Parse one Odds API event response and write its odds into ``archive``.
 
     Splits markets into player props (per-player EV and consensus lines),
@@ -1093,7 +1093,7 @@ def _get_props_from_fixtures(archive, props, fixture_dir: Path, date):
     Mirrors the live ``get_props`` flow but swaps the three HTTP touchpoints
     (sports index, per-sport events, per-event odds) for JSON files on disk.
     The downstream pipeline — archive writes, ledger updates, prop parsing
-    via :func:`_archive_event_props` — is path-identical to a live run so
+    via :func:`archive_event_props` — is path-identical to a live run so
     the integration test exercises the same code paths.
 
     Expected fixture layout::
@@ -1136,7 +1136,7 @@ def _get_props_from_fixtures(archive, props, fixture_dir: Path, date):
             with odds_path.open() as infile:
                 game = json.load(infile)
 
-            _archive_event_props(archive, game, league, props, game_date_str)
+            archive_event_props(archive, game, league, props, game_date_str)
             _record_upcoming_event(ledger, sport, event, league)
 
     write_upcoming_events(_prune_upcoming_events(list(ledger.values())))
@@ -1238,7 +1238,7 @@ def _ingest_close_line_captures(captures, props):
                     .strftime("%Y-%m-%d")
                 )
                 observed_at = datetime.fromisoformat(c["observed_at"])
-                _archive_event_props(archive, c["game"], c["league"], props, game_date, observed_at)
+                archive_event_props(archive, c["game"], c["league"], props, game_date, observed_at)
             archive.write()
     except LockTimeoutError as exc:
         logger.info(f"vigil: {len(pending)} capture(s) spooled; {exc}")

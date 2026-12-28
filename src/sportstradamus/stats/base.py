@@ -129,8 +129,8 @@ _SERIES_FEATURE_COLS = ("SeriesWins", "SeriesLosses", "FacingElimination", "CanC
 # Targets ~2 seasons each: NFL ~50k (few games, many players/game), MLB ~95k,
 # NHL ~110k (dense daily slates). Other leagues keep the historical 21,500
 # (~1 season NBA). min(ROWS, usable) self-clamps on shallow gamelogs.
-_TRAINING_WINDOW_ROWS = {"NFL": 50_000, "MLB": 95_000, "NHL": 110_000}
-_TRAINING_WINDOW_ROWS_DEFAULT = 21_500
+TRAINING_WINDOW_ROWS = {"NFL": 50_000, "MLB": 95_000, "NHL": 110_000}
+TRAINING_WINDOW_ROWS_DEFAULT = 21_500
 
 # get_training_matrix builds rows for gamedays up to this many days before today when its
 # caller passes no cutoff_date.
@@ -202,7 +202,7 @@ clean_data = False
 pd.set_option("future.no_silent_downcasting", True)
 
 
-def _opening_day(day: date, season_start: date, game_dates: pd.Series) -> date:
+def opening_day(day: date, season_start: date, game_dates: pd.Series) -> date:
     """The opening day of the season ``day`` falls in.
 
     ``season_start``, the opener a class holds, while ``day`` is at most ``SEASON_MAX_DAYS``
@@ -1287,7 +1287,7 @@ class Stats:
         stats["STDYr"] = playergames.groupby(player_col)[market].std()
         last_date = pd.to_datetime(playergames.groupby(player_col)[self.log_strings["date"]].last())
         stats["DaysOff"] = (pd.Timestamp(date) - last_date).dt.days
-        opener = _opening_day(date, self.season_start, self.gamelog[self.log_strings["date"]])
+        opener = opening_day(date, self.season_start, self.gamelog[self.log_strings["date"]])
         stats["DaysIntoSeason"] = (date - opener).days
         stats["GamesPlayed"] = playergames.groupby(player_col)[market].count()
         zero_counts = playergames.loc[playergames[market] == 0].groupby(player_col).size()
@@ -1959,7 +1959,7 @@ class Stats:
 
     def trim_gamelog(self):
         """Trims the gamelog to the league's training-window rows plus the log window they read."""
-        ROWS = _TRAINING_WINDOW_ROWS.get(self.league, _TRAINING_WINDOW_ROWS_DEFAULT)
+        ROWS = TRAINING_WINDOW_ROWS.get(self.league, TRAINING_WINDOW_ROWS_DEFAULT)
 
         usage = self.gamelog[self.log_strings["usage"]]
         usable_gamelog = self.gamelog[usage >= usage.quantile(_USAGE_FLOOR_QUANTILE)]

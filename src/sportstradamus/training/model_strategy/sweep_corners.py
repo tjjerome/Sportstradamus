@@ -74,18 +74,18 @@ def enqueued_corners(context: CellContext) -> list[tuple[StrategySpec, dict[str,
     Mandatory cell corners lead — a recipe whose evidence predates the current matrix has to be
     re-measured on it before a budgeted search can be said to have considered it — then the
     confirm-evidence corners, then the incumbent, then the gate-axis frontier
-    (:func:`_frontier_corners`). Enqueuing these beats hoping TPE rediscovers them at ~15% grid
+    (:func:`frontier_corners`). Enqueuing these beats hoping TPE rediscovers them at ~15% grid
     coverage.
     """
     return _deduplicated(
         context,
         _declared_corners(MANDATORY_SWEEP_CORNERS, context)
         + seed_corners(context)
-        + _frontier_corners(context),
+        + frontier_corners(context),
     )
 
 
-def _frontier_corners(context: CellContext) -> list[tuple[StrategySpec, dict[str, str]]]:
+def frontier_corners(context: CellContext) -> list[tuple[StrategySpec, dict[str, str]]]:
     """One default-controls corner per (normalization, PIT-shaping posthoc) frontier point.
 
     Gate evidence is axis-structured — normalization moves the mean gates (g2/g3/g6), the

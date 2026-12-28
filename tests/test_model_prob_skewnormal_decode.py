@@ -18,7 +18,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from sportstradamus.model.model_prob import _dispersion_calibrate, decode_served_params
+from sportstradamus.model.model_prob import decode_served_params, dispersion_calibrate
 from sportstradamus.training.baselines import EB_SHRINKAGE_K, compute_eb_prior
 
 # Floor applied to ``MeanYr`` before division. Mirrors the value pinned in
@@ -282,14 +282,14 @@ def test_dispersion_calibrate_scales_skewnormal_sigma():
     scored on the test CSV and what the parlay builder must price.
     """
     offer_df = pd.DataFrame({"Model Sigma": [2.0, 3.0, 4.0], "Model Skew": [0.0, 1.0, -1.0]})
-    _dispersion_calibrate(offer_df, "SkewNormal", 1.5, 0.0)
+    dispersion_calibrate(offer_df, "SkewNormal", 1.5, 0.0)
     np.testing.assert_allclose(offer_df["Model Sigma"].to_numpy(), [3.0, 4.5, 6.0])
     np.testing.assert_array_equal(offer_df["Model Skew"].to_numpy(), [0.0, 1.0, -1.0])
 
 
 def test_dispersion_calibrate_unit_factor_leaves_skewnormal_sigma_untouched():
     offer_df = pd.DataFrame({"Model Sigma": [2.0, 3.0], "Model Skew": [0.0, 1.0]})
-    _dispersion_calibrate(offer_df, "SkewNormal", 1.0, 0.0)
+    dispersion_calibrate(offer_df, "SkewNormal", 1.0, 0.0)
     np.testing.assert_array_equal(offer_df["Model Sigma"].to_numpy(), [2.0, 3.0])
     np.testing.assert_array_equal(offer_df["Model Skew"].to_numpy(), [0.0, 1.0])
 
@@ -297,7 +297,7 @@ def test_dispersion_calibrate_unit_factor_leaves_skewnormal_sigma_untouched():
 def test_dispersion_calibrate_shifts_skewnormal_skew():
     """Lever 4a: the additive skew shift lands on ``Model Skew`` while sigma still scales."""
     offer_df = pd.DataFrame({"Model Sigma": [2.0, 3.0, 4.0], "Model Skew": [0.0, 1.0, -1.0]})
-    _dispersion_calibrate(offer_df, "SkewNormal", 1.5, 0.8)
+    dispersion_calibrate(offer_df, "SkewNormal", 1.5, 0.8)
     np.testing.assert_allclose(offer_df["Model Sigma"].to_numpy(), [3.0, 4.5, 6.0])
     np.testing.assert_allclose(offer_df["Model Skew"].to_numpy(), [0.8, 1.8, -0.2])
 
@@ -307,7 +307,7 @@ def test_dispersion_calibrate_skew_only_does_not_early_return():
     knobs, else the skew shift silently no-ops when the scale needs no change.
     """
     offer_df = pd.DataFrame({"Model Sigma": [2.0, 3.0], "Model Skew": [0.0, 1.0]})
-    _dispersion_calibrate(offer_df, "SkewNormal", 1.0, 0.5)
+    dispersion_calibrate(offer_df, "SkewNormal", 1.0, 0.5)
     np.testing.assert_array_equal(offer_df["Model Sigma"].to_numpy(), [2.0, 3.0])
     np.testing.assert_allclose(offer_df["Model Skew"].to_numpy(), [0.5, 1.5])
 
@@ -317,14 +317,14 @@ def test_served_dispersion_dump_prices_identically_to_inference():
     dump prices byte-for-byte like the one inference serves after dispersion calibration.
 
     Routes both the inference params (blended sigma × c via the real
-    ``_dispersion_calibrate``) and the gate-decoded params (persist's served-loc
-    derivation + ``baselines.encode`` → scorecard ``_decode_sn_loc_scale``) through the
+    ``dispersion_calibrate``) and the gate-decoded params (persist's served-loc
+    derivation + ``baselines.encode`` → scorecard ``decode_sn_loc_scale``) through the
     real ``get_odds`` and asserts identical under-probabilities. A drift in the loc
     formula, the encode/decode inverse, or the apply order breaks it.
     """
     from sportstradamus.helpers.distributions import get_odds
     from sportstradamus.training.baselines import get_target_normalization
-    from sportstradamus.training.predictive import _decode_sn_loc_scale
+    from sportstradamus.training.predictive import decode_sn_loc_scale
 
     rng = np.random.default_rng(11)
     n = 12
@@ -337,7 +337,7 @@ def test_served_dispersion_dump_prices_identically_to_inference():
 
     # Inference: dispersion applied to the post-blend sigma, then priced.
     offer = pd.DataFrame({"Model Sigma": blended_sigma.copy(), "Model Skew": skew})
-    _dispersion_calibrate(offer, "SkewNormal", c, 0.0)
+    dispersion_calibrate(offer, "SkewNormal", c, 0.0)
     served_sigma = offer["Model Sigma"].to_numpy()
     under_inf = get_odds(line, mean, "SkewNormal", sigma=served_sigma, skew_alpha=skew)
 
@@ -356,7 +356,7 @@ def test_served_dispersion_dump_prices_identically_to_inference():
     )
 
     # Gate: decode, reconstruct the held-fixed mean, price through the same odds path.
-    loc_g, scale_g = _decode_sn_loc_scale(dumped, "ratio_meanyr")
+    loc_g, scale_g = decode_sn_loc_scale(dumped, "ratio_meanyr")
     decoded_mean = loc_g + scale_g * shift
     under_gate = get_odds(line, decoded_mean, "SkewNormal", sigma=scale_g, skew_alpha=skew)
 
@@ -375,7 +375,7 @@ def test_served_skew_dump_prices_identically_to_inference():
     """
     from sportstradamus.helpers.distributions import get_odds, skewnormal_loc_from_mean
     from sportstradamus.training.baselines import get_target_normalization
-    from sportstradamus.training.predictive import _decode_sn_loc_scale
+    from sportstradamus.training.predictive import decode_sn_loc_scale
 
     rng = np.random.default_rng(13)
     n = 12
@@ -388,7 +388,7 @@ def test_served_skew_dump_prices_identically_to_inference():
 
     # Inference: dispersion + skew applied to the post-blend params, then priced.
     offer = pd.DataFrame({"Model Sigma": blended_sigma.copy(), "Model Skew": skew.copy()})
-    _dispersion_calibrate(offer, "SkewNormal", c, s)
+    dispersion_calibrate(offer, "SkewNormal", c, s)
     served_sigma = offer["Model Sigma"].to_numpy()
     served_skew = offer["Model Skew"].to_numpy()
     under_inf = get_odds(line, mean, "SkewNormal", sigma=served_sigma, skew_alpha=served_skew)
@@ -406,7 +406,7 @@ def test_served_skew_dump_prices_identically_to_inference():
         }
     )
 
-    loc_g, scale_g = _decode_sn_loc_scale(dumped, "ratio_meanyr")
+    loc_g, scale_g = decode_sn_loc_scale(dumped, "ratio_meanyr")
     alpha_g = dumped["SN_Alpha"].to_numpy()
     shift_g = (alpha_g / np.sqrt(1 + alpha_g**2)) * np.sqrt(2 / np.pi)
     decoded_mean = loc_g + scale_g * shift_g

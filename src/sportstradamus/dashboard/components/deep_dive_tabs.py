@@ -188,7 +188,7 @@ def render_other_stats_tab(detail: pd.Series | None, row: pd.Series) -> None:
     st.markdown(f'<div class="detail-rows">{rows}</div>', unsafe_allow_html=True)
 
 
-def _ranked_partners(
+def ranked_partners(
     items: list[dict],
     filtered: pd.DataFrame,
     focus_leg: dict,
@@ -265,7 +265,7 @@ def _render_corr_cards(
 ) -> None:
     """Render one correlated-partner group under ``heading``, a team mark.
 
-    ``ranked`` are the partners ``_ranked_partners`` already resolved to their offer rows, so
+    ``ranked`` are the partners ``ranked_partners`` already resolved to their offer rows, so
     the row's view/add lookup is fixed to the displayed offer's own book (``find_correlation``
     runs once per platform; ``filtered`` can hold both books for a game, so the resolution is
     pinned). A pair draws its EV bar; a line, which has no pair price, its lift. The label
@@ -349,8 +349,8 @@ def render_corr_tab(row: pd.Series, filtered: pd.DataFrame) -> None:
     focus_leg = build_leg(row)
     pair_rho = load_pair_rho()
     mods = load_pair_modifiers()
-    same = _ranked_partners(same_items, filtered, focus_leg, pair_rho, mods, platform)
-    opp = _ranked_partners(opp_items, filtered, focus_leg, pair_rho, mods, platform)
+    same = ranked_partners(same_items, filtered, focus_leg, pair_rho, mods, platform)
+    opp = ranked_partners(opp_items, filtered, focus_leg, pair_rho, mods, platform)
     league = str(row.get("League", ""))
     _render_corr_cards(same, team_mark(league, str(row["Team"])), filtered, "corr_same")
     _render_corr_cards(opp, team_mark(league, str(row["Opponent"])), filtered, "corr_opp")

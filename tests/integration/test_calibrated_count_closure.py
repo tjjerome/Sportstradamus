@@ -72,7 +72,7 @@ def _cv_artifacts(dist: str, dist_obj, splits: dict, params: dict):
     from lightgbmlss.model import LightGBMLSS
 
     from sportstradamus.helpers import set_model_start_values
-    from sportstradamus.training.hyperparams import _materialise_fold_datasets
+    from sportstradamus.training.hyperparams import materialise_fold_datasets
 
     model = LightGBMLSS(dist_obj)
     set_model_start_values(model, dist, splits["X_train"], shape_ceiling=50.0)
@@ -85,7 +85,7 @@ def _cv_artifacts(dist: str, dist_obj, splits: dict, params: dict):
         dtrain,
         num_boost_round=int(params["opt_rounds"]),
         folds=folds,
-        fpreproc=_materialise_fold_datasets,
+        fpreproc=materialise_fold_datasets,
         return_cvbooster=True,
     )
     return cv_result["cvbooster"], folds

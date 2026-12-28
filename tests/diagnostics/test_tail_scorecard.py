@@ -28,7 +28,7 @@ import pytest
 from click.testing import CliRunner
 
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, archive
-from sportstradamus.helpers.archive import _dfs_offer_probs
+from sportstradamus.helpers.archive import dfs_offer_probs
 from sportstradamus.model import offer_records
 from sportstradamus.model.offer_records import book_over_prob, finalize_records
 from sportstradamus.realized import RECOMMENDED_EDGE_MIN, RECOMMENDED_PAYOUT_MAX
@@ -40,13 +40,13 @@ from sportstradamus.scripts.tail_pricing import (
     reconstruction_error,
 )
 from sportstradamus.scripts.tail_scorecard import (
-    _BASELINE_MOVED_AT,
-    _cell_sidecar,
-    _summarize,
-    _write_sidecar,
+    BASELINE_MOVED_AT,
+    cell_sidecar,
     main,
     replay_edge_rule,
     side_boosts,
+    summarize,
+    write_sidecar,
 )
 
 pytestmark = pytest.mark.diagnostics
@@ -387,8 +387,8 @@ Sleeper,2.6,0,Under
     ("last_poll", "even_pick"),
     [
         # Polled since the per-pick value moved: whatever Archive.add_dfs encodes at today.
-        (_BASELINE_MOVED_AT, UNDERDOG_BOOST_BASELINE),
-        (_BASELINE_MOVED_AT - pd.Timedelta(seconds=1), 1.78),
+        (BASELINE_MOVED_AT, UNDERDOG_BOOST_BASELINE),
+        (BASELINE_MOVED_AT - pd.Timedelta(seconds=1), 1.78),
     ],
 )
 def test_side_boosts_inverts_the_archive_encoding_of_the_rungs_era(
@@ -398,7 +398,7 @@ def test_side_boosts_inverts_the_archive_encoding_of_the_rungs_era(
     posted = pd.read_csv(io.StringIO(_POSTED))
     sides = ["Boost_Over", "Boost_Under"]
     rungs = posted[["Platform", "Live Bet"]].assign(
-        p_dfs=[_dfs_offer_probs(rung, rung["Platform"])[0] for rung in posted.to_dict("records")],
+        p_dfs=[dfs_offer_probs(rung, rung["Platform"])[0] for rung in posted.to_dict("records")],
         last_poll=last_poll,
         **{"Live Boost": posted[sides[0]].where(posted["Live Bet"].eq("Over"), posted[sides[1]])},
     )
@@ -506,7 +506,7 @@ def test_archive_opens_read_only(tmp_path, monkeypatch):
 
 
 def _scorecard_frames(cell: str, league: str, market: str, seed: int) -> tuple[pd.DataFrame, ...]:
-    """``_summarize``'s five inputs for one cell: 12 settled legs over 6 days, fixed by ``seed``."""
+    """``summarize``'s five inputs for one cell: 12 settled legs over 6 days, fixed by ``seed``."""
     rng = np.random.default_rng(seed)
     n = 12
     win_prob = rng.uniform(0.55, 0.85, n)
@@ -557,16 +557,16 @@ def _two_cell_sidecar() -> tuple[pd.DataFrame, pd.DataFrame]:
         _scorecard_frames("NFL_receptions", "NFL", "receptions", seed=1),
         _scorecard_frames("MLB_total-bases", "MLB", "total bases", seed=2),
     )
-    summary = _summarize(rungs, selected, trained, live, cells)
+    summary = summarize(rungs, selected, trained, live, cells)
     windows = rungs.groupby(["League", "Market", "cell"], as_index=False)["Date"].max()
-    return summary, _cell_sidecar(summary, windows, _KNOBS_BY_CELL, "2026-09-01")
+    return summary, cell_sidecar(summary, windows, _KNOBS_BY_CELL, "2026-09-01")
 
 
 def test_sidecar_row_is_the_cells_headline_row_under_its_identity(tmp_path):
     summary, sidecar = _two_cell_sidecar()
     path = tmp_path / "tail_scorecard.parquet"
 
-    _write_sidecar(sidecar, path)
+    write_sidecar(sidecar, path)
     sidecar = pd.read_parquet(path)
 
     headline_as_written = [
@@ -624,13 +624,13 @@ def test_sidecar_row_is_the_cells_headline_row_under_its_identity(tmp_path):
 def test_sidecar_write_keeps_the_leagues_a_partial_run_did_not_score(tmp_path):
     path = tmp_path / "tail_scorecard.parquet"
     _, both = _two_cell_sidecar()
-    _write_sidecar(both, path)
+    write_sidecar(both, path)
     # A --league MLB run: its cell read again, under a retrained pickle.
     rescored = both[both["league"].eq("MLB")].assign(
         gap=lambda frame: frame["gap"] + 0.1, model_version="20261101.none.0badf00d"
     )
 
-    _write_sidecar(rescored, path)
+    write_sidecar(rescored, path)
 
     got = pd.read_parquet(path)
     assert got["key"].tolist() == ["NFL_receptions", "MLB_total-bases"]
@@ -646,8 +646,8 @@ def test_cell_ci_is_the_same_alone_and_beside_another_cell():
     receptions = _scorecard_frames("NFL_receptions", "NFL", "receptions", seed=1)
     carries = _scorecard_frames("NFL_carries", "NFL", "carries", seed=2)
 
-    alone = _summarize(*receptions)
-    beside = _summarize(*_stack(receptions, carries))
+    alone = summarize(*receptions)
+    beside = summarize(*_stack(receptions, carries))
 
     def cell_row(summary: pd.DataFrame) -> pd.Series:
         return summary[summary["scope"].eq("cell") & summary["key"].eq("NFL_receptions")].iloc[0]

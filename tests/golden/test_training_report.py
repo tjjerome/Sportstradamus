@@ -267,7 +267,7 @@ def _warn_env(monkeypatch, tmp_path):
         monkeypatch.setattr(
             training_cli, "prune_model_pickle", lambda lg, mkt: pruned.append((lg, mkt))
         )
-        training_cli._warn_ship_gate(active_markets, ship_config, loaded_leagues, MagicMock())
+        training_cli.warn_ship_gate(active_markets, ship_config, loaded_leagues, MagicMock())
         return pruned
 
     return run

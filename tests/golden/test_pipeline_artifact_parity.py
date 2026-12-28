@@ -95,7 +95,7 @@ def test_rung_c_validation_pit_randomizes_served_skewnormal_gate(monkeypatch):
 
 def test_staged_skewnormal_gate_is_fused_served_gate():
     frame = pd.DataFrame({"MeanYr": [3.0, 8.0]})
-    artifacts._stage_family_shape_columns(
+    artifacts.stage_family_shape_columns(
         frame,
         dist="SkewNormal",
         prob_params=_raw_params(),
@@ -123,7 +123,7 @@ def _stage_count_shape(
 ) -> pd.DataFrame:
     """Stage one count family's scorecard columns from explicit served parameters."""
     frame = pd.DataFrame({"MeanYr": [3.0, 8.0]})
-    artifacts._stage_family_shape_columns(
+    artifacts.stage_family_shape_columns(
         frame,
         dist=dist,
         prob_params=_raw_params(),

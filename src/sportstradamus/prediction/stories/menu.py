@@ -55,7 +55,7 @@ _READ_COLS = ["sim_joint", "script", "script_joint", "script_mark", "script_team
 _MIN_TOGETHER: int = 2
 
 # ``lead`` is written by ``assign_leads`` over the finished frame, not per row.
-_STORY_COLS = [
+STORY_COLS = [
     "platform",
     "League",
     "Game",
@@ -106,7 +106,7 @@ def build_game_stories(
         )
         scripts = (sims or {}).get((sctx.league, sctx.date, sctx.game))
         rows.extend(_stories_for_game(sctx, index, seen[sctx.platform, sctx.date], scripts))
-    return assign_leads(pd.DataFrame(rows, columns=_STORY_COLS), commence_by_game)
+    return assign_leads(pd.DataFrame(rows, columns=STORY_COLS), commence_by_game)
 
 
 def _stories_for_game(

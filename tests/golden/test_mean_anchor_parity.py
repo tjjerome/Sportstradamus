@@ -47,7 +47,7 @@ from sportstradamus.training.model_strategy import (
     build_artifact_identity,
 )
 from sportstradamus.training.plain_baseline import fit_plain_baseline
-from sportstradamus.training.predictive import _decode_sn_loc_scale
+from sportstradamus.training.predictive import decode_sn_loc_scale
 
 mp = importlib.import_module("sportstradamus.model.model_prob")
 
@@ -328,7 +328,7 @@ def test_every_path_serves_the_anchor_mean_with_the_unanchored_shape(anchor, mon
             else:
                 assert served.gate is None
                 np.testing.assert_array_equal(
-                    served.ev, np.maximum(raw, baselines._ANCHOR_MEAN_FLOOR)
+                    served.ev, np.maximum(raw, baselines.ANCHOR_MEAN_FLOOR)
                 )
             assert not np.allclose(served.ev, unanchored["training"].ev)
             _assert_same(replace(served, ev=unanchored["training"].ev), unanchored["training"])
@@ -341,7 +341,7 @@ def test_scorecard_decode_of_the_dump_recovers_the_anchored_mean(anchor, monkeyp
             case = CASES[dist]
             dump = _served_frame()
 
-            artifacts._stage_family_shape_columns(
+            artifacts.stage_family_shape_columns(
                 dump,
                 dist=dist,
                 prob_params=pd.DataFrame(case["params"], index=PLAYERS),
@@ -358,7 +358,7 @@ def test_scorecard_decode_of_the_dump_recovers_the_anchored_mean(anchor, monkeyp
             )
 
             if dist == "SkewNormal":
-                loc, scale = _decode_sn_loc_scale(dump, case["slug"])
+                loc, scale = decode_sn_loc_scale(dump, case["slug"])
                 np.testing.assert_allclose(skewnorm.mean(dump["SN_Alpha"], loc, scale), served.ev)
             elif dist == "NegBin":
                 np.testing.assert_allclose(nbinom.mean(dump["R"], 1.0 - dump["NB_P"]), served.ev)
@@ -425,4 +425,4 @@ def test_count_family_floors_the_anchor_above_zero(subtests):
                 mean_anchor=_BelowZeroAnchor(),
             )
 
-            np.testing.assert_array_equal(decoded.ev, baselines._ANCHOR_MEAN_FLOOR)
+            np.testing.assert_array_equal(decoded.ev, baselines.ANCHOR_MEAN_FLOOR)
