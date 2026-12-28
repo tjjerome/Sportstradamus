@@ -275,6 +275,8 @@ def test_bet_commands_say_what_to_pass_for_a_malformed_bankroll_or_date(tmp_path
     rec.write_text("entries: []\n")
     cases = [
         (kelly, ["--bankroll", "1k", "--from", str(rec)], "pass a dollar amount"),
+        (kelly, ["--bankroll", "nan", "--from", str(rec)], "pass a dollar amount"),
+        (kelly, ["--bankroll", "inf", "--from", str(rec)], "pass a dollar amount"),
         (pickem_build, ["--date", "tomorrow"], "pass YYYY-MM-DD or 'today'"),
     ]
     for command, args, hint in cases:

@@ -199,18 +199,18 @@ def test_missing_source_fails_loud(tmp_path):
         merge_archives(tmp_path / "nope.duckdb", target)
 
 
-def test_cli_rejects_a_missing_source_before_it_waits_on_the_archive_lock(tmp_path, monkeypatch):
-    target = tmp_path / "dev.duckdb"
-    _build(target, [A_ODDS], [])
+def test_cli_rejects_a_missing_archive_before_it_waits_on_the_archive_lock(tmp_path, monkeypatch):
+    present, missing = tmp_path / "dev.duckdb", tmp_path / "nope.duckdb"
+    _build(present, [A_ODDS], [])
     monkeypatch.setattr(merge_archives_cli, "file_lock", pytest.fail)
 
-    result = CliRunner().invoke(
-        merge_archives_cli.main,
-        ["--source", str(tmp_path / "nope.duckdb"), "--target", str(target)],
-    )
+    for source, target in ((missing, present), (present, missing)):
+        result = CliRunner().invoke(
+            merge_archives_cli.main, ["--source", str(source), "--target", str(target)]
+        )
 
-    assert result.exit_code == 2, result.output
-    assert "does not exist" in result.output
+        assert result.exit_code == 2, result.output
+        assert "does not exist" in result.output
 
 
 def test_merge_keeps_shapefree_quotes_over_unmigrated_source(tmp_path):

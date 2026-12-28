@@ -201,9 +201,12 @@ def _size_candidates(
 
 def _dollars(_ctx: click.Context, _param: click.Parameter, value: str) -> Decimal:
     try:
-        return Decimal(value)
+        amount = Decimal(value)
     except InvalidOperation:
-        raise click.BadParameter("pass a dollar amount, e.g. 1000 or 1000.50") from None
+        amount = Decimal("NaN")
+    if not amount.is_finite():
+        raise click.BadParameter("pass a dollar amount, e.g. 1000 or 1000.50")
+    return amount
 
 
 @click.command()
