@@ -1,7 +1,7 @@
 """The Odds API jobs: ``vigil``'s close-line pass, ``confer``'s stages and the league-activity
 classifier behind the budget governor.
 
-``_close_lines_pass`` pins the closing-window event selection against the ``upcoming_events``
+``vigil``'s pass pins the closing-window event selection against the ``upcoming_events``
 ledger (past-commence pruning, and the no-op tick that calls no API, takes no lock and writes
 nothing), the plus-key routing with its one-shot margin-key fallback, and the capture spool:
 every fetch is spooled before it is archived, a busy archive lock leaves it there, and a later
@@ -88,8 +88,11 @@ def _wire(monkeypatch, tmp_path, events, fake_get, spooled=(), write_error=None)
     The spool round-trips through JSON on every read and write, as the file does.
     """
     monkeypatch.setattr(odds_budget, "ODDS_USAGE_LEDGER_PATH", tmp_path / "ledger.jsonl")
-    odds_budget.set_run_context("close_lines")
     monkeypatch.setenv(_LOCK_DIR_ENV, str(tmp_path))
+    # get_logger writes its logs/ under the working directory.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(moneylines, "read_keys", lambda: _KEYS)
+    monkeypatch.setitem(moneylines.stat_map, "Odds API", _PROPS)
     wired = SimpleNamespace(
         spool=json.loads(json.dumps(list(spooled))),
         spool_writes=0,
@@ -124,6 +127,12 @@ def _wire(monkeypatch, tmp_path, events, fake_get, spooled=(), write_error=None)
     return wired
 
 
+def _vigil() -> None:
+    """One ``vigil`` tick, as cron runs it."""
+    result = CliRunner().invoke(moneylines.vigil, [], catch_exceptions=False)
+    assert result.exit_code == 0, result.output
+
+
 def test_close_lines_fetches_the_window_and_archives_it(monkeypatch, tmp_path) -> None:
     events = [
         _event(-10, "past"),
@@ -141,7 +150,7 @@ def test_close_lines_fetches_the_window_and_archives_it(monkeypatch, tmp_path) -
 
     wired = _wire(monkeypatch, tmp_path, events, fake_get)
 
-    moneylines._close_lines_pass(_KEYS, _PROPS)
+    _vigil()
 
     assert calls == [_event_url("due1"), _event_url("due2")]
     # The closing pass skips the books' alternate ladders to save credits.
@@ -159,7 +168,7 @@ def test_close_lines_tick_with_nothing_due_touches_nothing(monkeypatch, tmp_path
     spooled = [{**archived, "observed_at": "2026-10-22T23:40:00", "game": None}]
     wired = _wire(monkeypatch, tmp_path, events, _no_api, spooled=spooled)
 
-    moneylines._close_lines_pass(_KEYS, _PROPS)
+    _vigil()
 
     assert wired.archives == []
     assert wired.spool_writes == 0
@@ -173,7 +182,7 @@ def test_close_lines_spools_the_capture_while_the_archive_lock_is_busy(
     monkeypatch.setattr(moneylines, "CLOSE_LINES_LOCK_WAIT_S", 0)
 
     with file_lock(ARCHIVE_LOCK_FILE, timeout_s=0, label="prophecize", contention_hint=""):
-        moneylines._close_lines_pass(_KEYS, _PROPS)
+        _vigil()
 
     assert wired.archives == []
     [capture] = wired.spool
@@ -190,7 +199,7 @@ def test_close_lines_archives_a_spooled_capture_at_its_fetch_time(monkeypatch, t
     spooled = [{**event, "observed_at": fetched.isoformat(), "game": {"url": "spooled"}}]
     wired = _wire(monkeypatch, tmp_path, [event], _no_api, spooled=spooled)
 
-    moneylines._close_lines_pass(_KEYS, _PROPS)
+    _vigil()
 
     assert [(url, observed_at) for url, _, _, observed_at in wired.archived] == [
         ("spooled", fetched)
@@ -209,7 +218,7 @@ def test_close_lines_archives_a_started_game_under_its_chicago_date(monkeypatch,
     }
     wired = _wire(monkeypatch, tmp_path, [], _no_api, spooled=[started])
 
-    moneylines._close_lines_pass(_KEYS, _PROPS)
+    _vigil()
 
     # 00:15 UTC tips off at 7:15 pm the evening before in Chicago.
     assert wired.archived == [("spooled", "NBA", "2026-10-21", datetime(2026, 10, 21, 23, 55))]
@@ -228,7 +237,7 @@ def test_close_lines_falls_back_to_margin_key_once(monkeypatch, tmp_path) -> Non
 
     wired = _wire(monkeypatch, tmp_path, events, fake_get)
 
-    moneylines._close_lines_pass(_KEYS, _PROPS)
+    _vigil()
 
     assert calls == [
         (_event_url("due1"), "fake-plus"),
@@ -248,7 +257,7 @@ def test_close_lines_archive_failure_raises_and_keeps_the_spool(monkeypatch, tmp
     )
 
     with pytest.raises(RuntimeError, match="duckdb write failed"):
-        moneylines._close_lines_pass(_KEYS, _PROPS)
+        _vigil()
 
     assert [c["game"]["url"] for c in wired.spool] == [_event_url("due1")]
 
@@ -266,11 +275,11 @@ def test_close_lines_failed_fetch_stays_due(monkeypatch, tmp_path, caplog) -> No
     wired = _wire(monkeypatch, tmp_path, events, fake_get)
 
     with caplog.at_level(logging.WARNING, logger="log"):
-        moneylines._close_lines_pass(_KEYS, _PROPS)
+        _vigil()
     assert [c["event_id"] for c in wired.spool] == ["due2"]
     assert f"due1 us returned status {int(status)}" in caplog.text
 
-    moneylines._close_lines_pass(_KEYS, _PROPS)
+    _vigil()
     assert calls == [_event_url("due1"), _event_url("due2"), _event_url("due1")]
     assert [c["event_id"] for c in wired.spool] == ["due2", "due1"]
 
@@ -302,7 +311,7 @@ def _wire_confer(monkeypatch, tmp_path, admission, slot=None):
     monkeypatch.setattr(
         moneylines,
         "_resolve_broad_run_leagues",
-        lambda keys, log: admission and moneylines._Admission(*admission, False),
+        lambda keys, log: admission and (*admission, False),
     )
     monkeypatch.setattr(moneylines, "Archive", lambda: archive)
     monkeypatch.setattr(moneylines, "get_moneylines", lambda archive, keys, leagues: archive)
