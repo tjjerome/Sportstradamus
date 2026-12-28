@@ -95,9 +95,9 @@ def test_check_graduation_synthetic_parquets(tmp_path):
     result = runner.invoke(
         main,
         [
-            "--model-stats-path",
+            "--model-stats",
             str(model_stats),
-            "--live-metrics-path",
+            "--live-metrics",
             str(live_metrics),
         ],
     )
@@ -131,9 +131,9 @@ def test_check_graduation_filters_by_league(tmp_path):
         [
             "--league",
             "NBA",
-            "--model-stats-path",
+            "--model-stats",
             str(model_stats),
-            "--live-metrics-path",
+            "--live-metrics",
             str(live_metrics),
         ],
     )
@@ -152,9 +152,9 @@ def test_check_graduation_missing_live_parquet_classifies_all_as_in_test(tmp_pat
     result = runner.invoke(
         main,
         [
-            "--model-stats-path",
+            "--model-stats",
             str(model_stats),
-            "--live-metrics-path",
+            "--live-metrics",
             str(missing_live),
         ],
     )
@@ -170,9 +170,9 @@ def test_check_graduation_missing_model_stats_errors(tmp_path):
     result = runner.invoke(
         main,
         [
-            "--model-stats-path",
+            "--model-stats",
             str(tmp_path / "missing.parquet"),
-            "--live-metrics-path",
+            "--live-metrics",
             str(tmp_path / "also_missing.parquet"),
         ],
     )
@@ -214,7 +214,7 @@ def test_check_graduation_prints_the_tail_read(tmp_path, monkeypatch):
     )
 
     result = CliRunner().invoke(
-        main, ["--model-stats-path", str(model_stats), "--live-metrics-path", str(live_metrics)]
+        main, ["--model-stats", str(model_stats), "--live-metrics", str(live_metrics)]
     )
     assert result.exit_code == 0, result.output
     lines = result.output.splitlines()

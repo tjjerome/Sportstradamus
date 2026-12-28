@@ -55,7 +55,7 @@ def _run(monkeypatch, tmp_path, history):
         "sportstradamus.scripts.backfill_history_eras.read_history", lambda: history
     )
     out = tmp_path / "history_eras.parquet"
-    result = CliRunner().invoke(backfill_history_eras, ["--output", str(out)])
+    result = CliRunner().invoke(backfill_history_eras, ["--out", str(out)])
     assert result.exit_code == 0, result.output
     return result, pd.read_parquet(out)
 
@@ -118,6 +118,6 @@ def test_flip_date_annotates_recent_eras(monkeypatch, tmp_path):
 def test_empty_history_exits_zero(monkeypatch, tmp_path):
     monkeypatch.setattr("sportstradamus.scripts.backfill_history_eras.read_history", pd.DataFrame)
     out = tmp_path / "out.parquet"
-    result = CliRunner().invoke(backfill_history_eras, ["--output", str(out)])
+    result = CliRunner().invoke(backfill_history_eras, ["--out", str(out)])
     assert result.exit_code == 0
     assert "empty" in result.output.lower()

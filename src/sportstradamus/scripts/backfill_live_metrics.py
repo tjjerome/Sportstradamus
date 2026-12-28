@@ -10,7 +10,7 @@ last-write wins). Stage 0 deliverable 0.5 — never called from cron.
 Usage
 -----
     sportstradamus admin backfill-live-metrics --days 90
-    sportstradamus admin backfill-live-metrics --days 30 --step 7 --output /tmp/live.parquet
+    sportstradamus admin backfill-live-metrics --days 30 --step 7 --out /tmp/live.parquet
 """
 
 from __future__ import annotations
@@ -58,7 +58,8 @@ def _merge_with_existing(new_rows: pd.DataFrame, output: Path) -> pd.DataFrame:
     help="Days between successive computed_at endpoints walking backward.",
 )
 @click.option(
-    "--output",
+    "--out",
+    "output",
     type=click.Path(path_type=Path),
     default=None,
     help=(

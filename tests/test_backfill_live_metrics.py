@@ -62,7 +62,7 @@ def test_backfill_walks_window_endpoints(monkeypatch, tmp_path):
     )
     out = tmp_path / "live_metrics.parquet"
     runner = CliRunner()
-    result = runner.invoke(main, ["--days", "30", "--step", "7", "--output", str(out)])
+    result = runner.invoke(main, ["--days", "30", "--step", "7", "--out", str(out)])
     assert result.exit_code == 0, result.output
     assert out.exists()
     written = pd.read_parquet(out)
@@ -83,9 +83,9 @@ def test_backfill_idempotent_rerun_dedupes_on_key(monkeypatch, tmp_path):
     )
     out = tmp_path / "live_metrics.parquet"
     runner = CliRunner()
-    runner.invoke(main, ["--days", "21", "--step", "7", "--output", str(out)])
+    runner.invoke(main, ["--days", "21", "--step", "7", "--out", str(out)])
     first = pd.read_parquet(out)
-    runner.invoke(main, ["--days", "21", "--step", "7", "--output", str(out)])
+    runner.invoke(main, ["--days", "21", "--step", "7", "--out", str(out)])
     second = pd.read_parquet(out)
     key = ["league", "market", "computed_at", "window_days"]
     assert not second.duplicated(subset=key).any()
@@ -120,7 +120,7 @@ def test_backfill_merges_with_existing_parquet(monkeypatch, tmp_path):
     seed["n_settled"] = seed["n_settled"].astype("int64")
     seed.to_parquet(out, engine="pyarrow", index=False)
 
-    result = runner.invoke(main, ["--days", "21", "--step", "7", "--output", str(out)])
+    result = runner.invoke(main, ["--days", "21", "--step", "7", "--out", str(out)])
     assert result.exit_code == 0, result.output
     written = pd.read_parquet(out)
     assert (written["league"] == "LEGACY").any()
@@ -130,7 +130,7 @@ def test_backfill_empty_history_exits_zero(monkeypatch, tmp_path):
     monkeypatch.setattr("sportstradamus.scripts.backfill_live_metrics.read_history", pd.DataFrame)
     runner = CliRunner()
     out = tmp_path / "out.parquet"
-    result = runner.invoke(main, ["--days", "30", "--output", str(out)])
+    result = runner.invoke(main, ["--days", "30", "--out", str(out)])
     assert result.exit_code == 0
     assert "empty" in result.output.lower() or "no" in result.output.lower()
 
@@ -139,6 +139,6 @@ def test_backfill_rejects_step_zero(monkeypatch, tmp_path):
     monkeypatch.setattr("sportstradamus.scripts.backfill_live_metrics.read_history", pd.DataFrame)
     runner = CliRunner()
     out = tmp_path / "out.parquet"
-    result = runner.invoke(main, ["--days", "30", "--step", "0", "--output", str(out)])
+    result = runner.invoke(main, ["--days", "30", "--step", "0", "--out", str(out)])
     assert result.exit_code != 0
     assert "step" in result.output.lower()

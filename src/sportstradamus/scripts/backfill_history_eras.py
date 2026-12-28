@@ -22,7 +22,7 @@ one-to-one. Read-only w.r.t. everything except that output parquet.
 Usage
 -----
     sportstradamus admin backfill-history-eras
-    sportstradamus admin backfill-history-eras --output /tmp/eras.parquet
+    sportstradamus admin backfill-history-eras --out /tmp/eras.parquet
 """
 
 from __future__ import annotations
@@ -107,7 +107,8 @@ def _cell_eras(cell: pd.DataFrame, flip_dates: list[str]) -> pd.DataFrame:
 
 @click.command()
 @click.option(
-    "--output",
+    "--out",
+    "output",
     type=click.Path(path_type=Path),
     default=None,
     help="Override the output parquet path (defaults to data/runtime/history_eras.parquet).",
