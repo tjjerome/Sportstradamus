@@ -46,6 +46,7 @@ import optuna
 import pandas as pd
 
 from sportstradamus.helpers.locks import TRAINING_ARTIFACTS_LOCK_FILE, file_lock
+from sportstradamus.training.model_strategy import confirm as confirm_walk
 from sportstradamus.training.model_strategy.progress import (
     NORMAL,
     QUIET,
@@ -690,9 +691,6 @@ def main(
     click.echo(f"\nswept in {human_seconds(time.monotonic() - started)} · board: {out}")
 
     if confirm:
-        # Deferred: only a --confirm run loads the confirm walk.
-        from sportstradamus.training.model_strategy.confirm import run_confirm
-
         # The walk snapshots and restores each cell's production artifacts around its retrain,
         # which only holds while nothing else writes them. Claimed here at the process boundary
         # rather than inside run_confirm so the walk logic stays a plain testable function.
@@ -702,7 +700,7 @@ def main(
             label="confirm walk",
             contention_hint="Wait for it to finish, or kill it, before starting another.",
         ):
-            run_confirm(
+            confirm_walk.run_confirm(
                 board,
                 yes=yes,
                 max_nominees=confirm_nominees,

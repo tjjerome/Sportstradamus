@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.helpers.bootstrap import _bootstrap_mean_ci
+from sportstradamus.strategies.profit_sim import extract_sim_returns, simulate_kelly_all
 from sportstradamus.training.gate_probability import _PROBA_CLIP, _calibration_inputs
 from sportstradamus.training.gate_rows import _decode_strategy_for_frame, gate_row
 from sportstradamus.training.gate_thresholds import apply_thresholds
@@ -258,10 +259,6 @@ def _supersede_paired_sharpe(
     or empty intersection). The verdict layer ships on ``z > 1.645``; the
     raw Sharpe pair is preserved for the headline + scorecard row.
     """
-    # Imported here to keep ``compression_eval``'s import surface minimal — the
-    # supersede path is the only one that needs the profit-sim lib.
-    from sportstradamus.strategies.profit_sim import extract_sim_returns, simulate_kelly_all
-
     aligned = _align_supersede_events(b_df, c_df)
     if aligned is None:
         return None

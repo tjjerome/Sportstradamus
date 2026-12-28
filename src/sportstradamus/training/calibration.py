@@ -3,6 +3,7 @@
 import numpy as np
 from scipy.optimize import minimize
 from scipy.stats import gamma, nbinom, norm, poisson, skew, skewnorm
+from sklearn.metrics import log_loss
 
 from sportstradamus.helpers import (
     dp_crps,
@@ -16,6 +17,7 @@ from sportstradamus.helpers import (
 )
 from sportstradamus.helpers.distributions import _dp_cdf_pmf, _dp_mu_from_mean
 from sportstradamus.helpers.training_quotes import DFS_PLATFORM_BOOKS
+from sportstradamus.training.config import load_distribution_config
 
 # Per-observation log-likelihood clamp of every nll blend-weight fit (fit_model_weight,
 # fit_dpo_weight): an outlier cannot dominate the mean, and every family's w is fit on
@@ -145,7 +147,6 @@ def _make_book_objective(market, dist, cv):
     projection; everything else uses a precision-weighted Normal logpdf.
     """
     if market == "Moneyline":
-        from sklearn.metrics import log_loss
 
         def objective(w, x, y):
             prob = np.exp(
@@ -184,8 +185,6 @@ def _make_book_objective(market, dist, cv):
 
 def fit_book_weights(league: str, market: str, stat_data, archive, book_weights: dict) -> dict:
     """Fit optimal weights for multiple sportsbooks using historical accuracy."""
-    from sportstradamus.training.config import load_distribution_config
-
     logger.info("Fitting Book Weights - %s, %s", league, market)
     df = archive.to_pandas(league, market)
     df = df[[col for col in df.columns if col != "pinnacle" and col not in DFS_PLATFORM_BOOKS]]
