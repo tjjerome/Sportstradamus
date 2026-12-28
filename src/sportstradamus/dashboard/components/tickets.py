@@ -53,20 +53,17 @@ def _leg_outcomes(row: pd.Series) -> list[tuple[str, str]]:
     ]
 
 
-def _value(row: pd.Series, status: str) -> tuple[str, float]:
-    """``(label, dollar_amount)``: realized "Return" once graded, potential
-    "To win" while still pending. A ``partial`` row's ``payout_realized`` is
-    NaN today (``nightly._grade_slip``'s realized dict has no ``"partial"``
-    key), so this treats "ungraded dollar figure" as 0 rather than crashing
-    or fabricating a number from NaN.
+def _value(row: pd.Series, status: str) -> tuple[str, float | None]:
+    """``(label, dollar_amount)``: realized "Return" once graded, potential "To win" while
+    still pending. ``None`` when no payout was recorded: nightly grades a slip locked before
+    payout tiers were stored as ``partial`` without knowing what it paid.
     """
     stake = float(row.get("stake", 0.0) or 0.0)
     if status == "pending":
         multiplier = float(row.get("payout_multiplier", 0.0) or 0.0)
         return "To win", stake * multiplier
     realized = row.get("payout_realized")
-    realized = float(realized) if pd.notna(realized) else 0.0
-    return "Return", stake * realized
+    return "Return", stake * float(realized) if pd.notna(realized) else None
 
 
 def build_tickets(user_slips: pd.DataFrame) -> list[dict]:
@@ -146,6 +143,9 @@ def render_tickets(tickets: list[dict]) -> None:
                 metrics = [
                     *ev_metrics(ticket["ev"], ticket["model_ev"]),
                     ("Stake", f"${ticket['stake']:,.0f}"),
-                    (ticket["value_label"], f"${ticket['value']:,.0f}"),
+                    (
+                        ticket["value_label"],
+                        "—" if ticket["value"] is None else f"${ticket['value']:,.0f}",
+                    ),
                 ]
                 stat_strip([Stat(label, value) for label, value in metrics])

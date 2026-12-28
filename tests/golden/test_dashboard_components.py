@@ -631,24 +631,33 @@ def test_won_slip_status_color_stamp_and_return():
     assert t["value"] == pytest.approx(72.0)
 
 
-def test_partial_slip_gets_its_own_treatment_not_won_or_lost():
-    # nightly._grade_slip's realized dict has no "partial" key -> payout_realized
-    # is NaN on a real partial row; the builder must not crash or silently
-    # reclassify it as won/lost.
-    row = _slip(
-        status="partial",
-        legs_hit=1,
-        result=json.dumps([0, 1]),
-        payout_realized=float("nan"),
-        graded_at="2026-07-01T02:00:00",
-    )
-    t = build_tickets(pd.DataFrame([row]))[0]
-    assert t["status"] == "partial"
-    assert t["color"] == theme.ORANGE
-    assert t["stamp"] == "PARTIAL"
-    # Nothing realized to report — must not fabricate a dollar amount from NaN.
-    assert t["value_label"] == "Return"
-    assert t["value"] == pytest.approx(0.0)
+def _tickets():  # an AppTest script body: it runs without this module's imports
+    import pandas as pd
+    import streamlit as st
+
+    from sportstradamus.dashboard.components.tickets import build_tickets, render_tickets
+
+    render_tickets(build_tickets(pd.DataFrame(st.session_state["slips"])))
+
+
+def test_a_partial_slip_shows_its_return_and_a_dash_when_none_was_recorded():
+    """Neither won nor lost. Nightly grades a slip locked before payout tiers were stored as
+    partial with no payout; it cashed for an unknown sum, so its return is a dash, not $0."""
+    graded = {"status": "partial", "legs_hit": 1, "result": json.dumps([0, 1])}
+    at = AppTest.from_function(_tickets, default_timeout=15)
+    at.session_state["slips"] = [
+        _slip(**graded, payout_realized=2.5),
+        _slip(**graded, payout_realized=float("nan")),
+    ]
+    at.run()
+    assert not at.exception
+    assert sum(":orange[**PARTIAL**]" in m.value for m in at.markdown) == 2
+    returns = [
+        re.search(r'Return</div><div class="stat-value">([^<]*)<', m.value)[1]
+        for m in at.markdown
+        if "Return" in m.value
+    ]
+    assert returns == ["$30", "—"]
 
 
 def test_a_ticket_carries_the_fitted_ev_beside_the_model_ev_and_the_stake():
