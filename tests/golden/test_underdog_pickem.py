@@ -1,15 +1,14 @@
 """The strategies package: ``bet pickem``'s entries, Kelly staking and the profit sim.
 
 ``construct_entries`` builds, ranks and dedupes each variant's entries off the board and
-``emit_yaml`` writes the recommendations ``bet kelly`` re-sizes. ``strategies.kelly`` sizes a
-stake on fractional Kelly under its caps. ``strategies.profit_sim`` is the Monte-Carlo sim
-the ship gate and Receipts read, with ``precompute_profit_sim_summary``'s nightly grid and
+``bet pickem`` writes them as the recommendations ``bet kelly`` re-sizes. ``strategies.kelly``
+sizes a stake on fractional Kelly under its caps. ``strategies.profit_sim`` is the Monte-Carlo
+sim the ship gate and Receipts read, with ``precompute_profit_sim_summary``'s nightly grid and
 ``helpers.platform_payout``'s Boost-to-payout conversion beside it.
 """
 
 from __future__ import annotations
 
-import datetime
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -28,7 +27,6 @@ from sportstradamus.helpers import (
     io,
     platform_payout,
 )
-from sportstradamus.strategies._pickem_emit import emit_yaml
 from sportstradamus.strategies.kelly import (
     DEFAULT_KELLY_FRACTION,
     MAX_FRACTION_OF_BANKROLL,
@@ -184,22 +182,23 @@ def test_entry_hit_chance_and_value_come_from_the_rows_fitted_ev():
     assert entry.ev == pytest.approx(-0.10)
 
 
-def test_construct_entries_yaml_roundtrip(tmp_path: Path):
-    cfg = PickemConfig(
-        entry_sizes=(3,),
-        contest_variants=("power",),
-    )
-    parlay_dfs = {"power": pd.DataFrame([_parlay(["L1", "L2", "L3"], model_ev=1.5)])}
-    entries = construct_entries(
-        cfg,
-        parlay_dfs=parlay_dfs,
-    )
-    assert len(entries) == 1
+def _bet_pickem(out_path: Path) -> None:
+    """``bet pickem`` for the 2026-05-08 slate, its recommendations written to ``out_path``."""
+    result = CliRunner().invoke(pickem_build, ["--date", "2026-05-08", "--out", str(out_path)])
+    assert result.exit_code == 0, result.output
 
+
+def test_bet_pickem_writes_its_boards_entries_as_yaml(monkeypatch, tmp_path: Path):
+    _only_underdog_loaded(
+        monkeypatch, {"power": pd.DataFrame([_parlay(["L1", "L2", "L3"], model_ev=1.5)])}
+    )
     yaml = pytest.importorskip("yaml")
     out_path = tmp_path / "rec.yaml"
-    emit_yaml(entries, datetime.date(2026, 5, 8), cfg, out_path)
+
+    _bet_pickem(out_path)
+
     payload = yaml.safe_load(out_path.read_text())
+    assert len(payload["entries"]) == 1
     assert payload["date"] == "2026-05-08"
     assert payload["entries"][0]["contest_variant"] == "power"
     assert payload["entries"][0]["entry_size"] == 3
@@ -251,20 +250,17 @@ def test_entry_carries_the_product_of_its_pair_modifiers():
     assert entry.pair_modifier == pytest.approx(0.72)
 
 
-def test_bet_kelly_sizes_the_yaml_bet_pickem_emits_on_each_entrys_fitted_chance(tmp_path: Path):
+def test_bet_kelly_sizes_the_yaml_bet_pickem_emits_on_each_entrys_fitted_chance(
+    monkeypatch, tmp_path: Path
+):
     """An entry valued above 1 gets a Kelly stake (here the 0.5 % cap of a 1,000 bankroll);
     one valued under 1 gets none, though the model claims 2.5 for both."""
-    cfg = PickemConfig(entry_sizes=(3,), contest_variants=("power",))
     parlays = pd.DataFrame(
         [_parlay(["W1", "W2", "W3"], ev=1.2), _parlay(["L1", "L2", "L3"], ev=0.9)]
     )
+    _only_underdog_loaded(monkeypatch, {"power": parlays})
     out_path = tmp_path / "rec.yaml"
-    emit_yaml(
-        construct_entries(cfg, parlay_dfs={"power": parlays}),
-        datetime.date(2026, 5, 8),
-        cfg,
-        out_path,
-    )
+    _bet_pickem(out_path)
 
     result = CliRunner().invoke(kelly, ["--bankroll", "1000", "--from", str(out_path)])
 
