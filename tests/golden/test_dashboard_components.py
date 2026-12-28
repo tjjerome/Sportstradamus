@@ -30,7 +30,7 @@ from sportstradamus.collectors import headshots
 from sportstradamus.dashboard import assets, theme
 from sportstradamus.dashboard.components import form_spark
 from sportstradamus.dashboard.components.form_spark import form_sparks
-from sportstradamus.dashboard.components.glyphs import _GLYPHS
+from sportstradamus.dashboard.components.glyphs import game_shape_glyph
 from sportstradamus.dashboard.components.satellite_picker import _PER_GAME_CAP, satellite_groups
 from sportstradamus.dashboard.components.spark_svg import form_svg, move_color, movement_svg
 from sportstradamus.dashboard.components.tickets import build_tickets
@@ -181,7 +181,7 @@ _TOKEN_HEXES = {"#C9A227", "#8A91A0", "#fff", "#6f560f", "#7a5f18"}
 
 def test_glyphs_draw_only_in_token_colors():
     for shape in _SHAPES:
-        used = set(re.findall(r"#[0-9A-Fa-f]{3,8}", _GLYPHS[shape]))
+        used = set(re.findall(r"#[0-9A-Fa-f]{3,8}", game_shape_glyph(shape)))
         assert used <= _TOKEN_HEXES, f"{shape} glyph is off-token: {used - _TOKEN_HEXES}"
 
 
@@ -475,7 +475,6 @@ def test_two_players_sharing_a_name_on_one_figure_both_fall_back_to_initials(cac
     (tmp_path / "wnba" / "3.webp").write_bytes(
         (tmp_path / "wnba" / "1.webp").read_bytes() + b"\x00"
     )
-    assets._headshot_rows.cache_clear()
     pd.concat([index, twin]).to_parquet(tmp_path / "index.parquet", index=False)
     uris = assets.headshot_uris(
         _hs_pool(
