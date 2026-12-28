@@ -14,9 +14,7 @@ from lightgbmlss.model import LightGBMLSS
 
 from sportstradamus import data
 from sportstradamus.helpers import (
-    get_ev,
     get_logger,
-    get_odds,
     set_model_start_values,
     stat_cv,
     stat_zi,
@@ -51,7 +49,6 @@ from sportstradamus.training.crossfit import (
     _calibration_fit_partitions,
     _step_crossfit_calibrate_and_serve,
 )
-from sportstradamus.training.data import trim_matrix
 from sportstradamus.training.distribution_selection import (
     LOSS_AUTO,
     _resolve_loss_fn,
@@ -72,8 +69,6 @@ from sportstradamus.training.hyperparams import (
 )
 from sportstradamus.training.labels import over_label
 from sportstradamus.training.lineage import (
-    MATRIX_TRIM_SEED,
-    validate_matrix_manifest,
     write_matrix_manifest,
 )
 from sportstradamus.training.lss_fit import (
@@ -83,7 +78,11 @@ from sportstradamus.training.lss_fit import (
     predict_hurdle_params,
     predict_lss_params,
 )
-from sportstradamus.training.matrix_audit import incomplete_provenance_rows
+from sportstradamus.training.matrix import (
+    _step_load_matrix,
+    _step_persist_matrix,
+    _step_synthesize_odds,
+)
 from sportstradamus.training.model_pickle import _build_filedict
 from sportstradamus.training.model_strategy import (
     BASE_STRUCTURAL_STRATEGY,
@@ -205,257 +204,6 @@ def _step_init_market(
         "book_weights": book_weights,
         "filename": filename,
     }
-
-
-def _step_load_matrix(
-    filename: str,
-    league_start_date,
-    stat_data,
-    league: str,
-    market: str,
-    *,
-    deterministic: bool,
-    force: bool,
-    need_model: bool,
-    full_rebuild: bool = False,
-    matrix_output: Path | None = None,
-    dependency_root: Path | None = None,
-    dependency_namespace: str = DEPENDENCY_NAMESPACE,
-    matrix_input: Path | None = None,
-) -> tuple[pd.DataFrame, object, pd.Series] | None:
-    """Load cached training parquet, fetch new rows, concat. Returns None on early-exit.
-
-    Args:
-        filename: Slugified market identifier (used to derive parquet path).
-        league_start_date: Earliest cutoff date for training rows.
-        stat_data: ``Stats`` instance (provides ``get_training_matrix``).
-        league: League slug (used only for the no-data message).
-        market: Market name.
-        deterministic: If True, freeze input to cached parquet only.
-        force: If True, train even when no new rows arrived.
-        need_model: True if no existing model pickle was found.
-
-    Returns:
-        ``(M, training_data_path, new_rows)`` where ``M`` is the combined matrix and
-        ``new_rows`` masks the rows fetched this run (every row on a rebuild or cold start),
-        or ``None`` when there is nothing to train on.
-    """
-    # style: allow-complexity — four mutually exclusive matrix sources (frozen input, full
-    # rebuild, incremental cache, cold start) then one shared assemble-and-validate tail.
-    canonical_path = Path(str(pkg_resources.files(data) / f"training_data/{filename}.parquet"))
-    if matrix_input is not None:
-        filepath = matrix_input
-        if not filepath.is_file():
-            raise FileNotFoundError(f"frozen matrix input does not exist: {filepath}")
-        M = pd.read_parquet(filepath)
-        validate_matrix_manifest(filepath, M)
-        cutoff_date = league_start_date
-        stat_data.snapshot_only_rebuild = True
-    elif full_rebuild:
-        if league == "NFL":
-            from sportstradamus.stats import nfl_fp_team_weekly, nfl_fp_weekly
-
-            nfl_fp_weekly.enable_snapshot_cache()
-            nfl_fp_team_weekly.enable_snapshot_cache()
-        if matrix_output is None:
-            raise ValueError("full rebuild requires a quarantine matrix output directory")
-        canonical_root = canonical_path.parent.resolve()
-        output_root = matrix_output.resolve()
-        if output_root == canonical_root or canonical_root in output_root.parents:
-            raise ValueError("full rebuild output must be outside canonical training_data")
-        filepath = matrix_output / f"{filename}.parquet"
-        filepath.parent.mkdir(parents=True, exist_ok=True)
-        M = pd.DataFrame()
-        cutoff_date = league_start_date
-        stat_data.model_dependency_root = dependency_root or Path(
-            str(pkg_resources.files(data) / "model_dependencies")
-        )
-        stat_data.model_dependency_namespace = dependency_namespace
-        stat_data.snapshot_only_rebuild = True
-    elif os.path.isfile(canonical_path):
-        filepath = canonical_path
-        M = pd.read_parquet(filepath)
-        cutoff_date = pd.to_datetime(M["Date"]).max().date()
-        M = M.loc[
-            (pd.to_datetime(M.Date).dt.date <= cutoff_date)
-            & (pd.to_datetime(M.Date).dt.date > league_start_date)
-        ]
-    else:
-        filepath = canonical_path
-        cutoff_date = league_start_date
-        M = pd.DataFrame()
-
-    new_M = (
-        pd.DataFrame()
-        if deterministic or matrix_input is not None
-        else stat_data.get_training_matrix(market, cutoff_date)
-    )
-
-    if new_M.empty and not force and not need_model:
-        return None
-
-    # Positional: built before the concat below, M (cached) first and new_M (fetched)
-    # second, matching the concat's row order. drop_duplicates(keep="last") then keeps
-    # the fetched copy of a (Player, Date) collision, so re-indexing this mask by
-    # M.index afterward still tags the survivor correctly.
-    new_rows = pd.Series([False] * len(M) + [True] * len(new_M))
-    M = pd.concat([M, new_M], ignore_index=True)
-    if M.empty:
-        logger.warning("  No usable training data for %s %s, skipping", league, market)
-        return None
-    M.Date = pd.to_datetime(M.Date, format="mixed")
-    if "Player" in M.columns:
-        M = M.drop_duplicates(subset=["Player", "Date"], keep="last")
-        new_rows = new_rows.loc[M.index]
-    unpriced = incomplete_provenance_rows(M)
-    if unpriced:
-        # Raise before the caller persists: cached rows predating the provenance block concat
-        # against fresh rows carrying it, and pd.concat back-fills all of history with NaN. Any
-        # reader would have to guess, and _split_quote_authenticity_mask's legacy fallback guesses
-        # "authentic", letting synthetic quotes buy book evidence.
-        raise ValueError(
-            f"{league} {market}: {unpriced} of {len(M)} rows carry a half-populated odds-provenance "
-            "block, so the matrix mixes two incompatible eras. Repair it with "
-            "`python -m sportstradamus.scripts.inject_backfilled_odds "
-            f'--league {league} --markets "{market}"`, which re-resolves the block from the '
-            "archive through the training join's own resolver, then retrain."
-        )
-    return M, filepath, new_rows
-
-
-def _step_synthesize_odds(
-    M: pd.DataFrame, league: str, market: str, dist: str | None, cv: float
-) -> tuple[pd.DataFrame, float]:
-    """Fill missing/zero Odds rows with synthesized values from EV (or 0.5 fallback).
-
-    The historical-zero gate is consulted only when ``dist`` is already a
-    zero-inflated kind (``ZINB``/``ZAGamma``); first-time training uses 0.
-
-    Args:
-        M: The combined training matrix (mutated in place via ``.loc``).
-        league: League slug (for ``stat_zi`` lookup).
-        market: Market name (for ``stat_zi`` lookup).
-        dist: Existing distribution name from the pickle, if any.
-        cv: Coefficient of variation used to invert the EV→odds mapping.
-
-    Returns:
-        ``(M, step)`` where ``step`` is the smallest positive gap between
-        unique ``Result`` values (the rounding granularity of the stat).
-    """
-    step = M["Result"].drop_duplicates().sort_values().diff().min()
-    _prep_gate = stat_zi.get(league, {}).get(market, 0) if dist in ("ZINB", "ZAGamma") else 0
-    # Synthetic odds are a cv-based book stand-in for rows lacking a real line, generated
-    # BEFORE any model is fit — so there are no fitted mixture params to pass. Route Mixture
-    # through the SkewNormal cv-fallback (get_odds derives sigma=ev*cv, skew=0): a plain
-    # continuous prior, which is all a fabricated line needs.
-    synth_dist = "SkewNormal" if dist == "Mixture" else dist
-    synthetic_mask = M.Odds.isna() | (M.Odds == 0)
-    for i, row in M.loc[synthetic_mask].iterrows():
-        if np.isnan(row["EV"]) or row["EV"] <= 0:
-            M.loc[i, "Odds"] = 0.5
-            M.loc[i, "EV"] = get_ev(
-                M.loc[i, "Line"], 0.5, cv=cv, dist=synth_dist, gate=_prep_gate or None
-            )
-            M.loc[i, "Odds_synthetic"] = True
-            if "QuoteSource" in M.columns:
-                M.loc[i, "QuoteSource"] = "neutral_fallback"
-                M.loc[i, "QuoteAuthenticity"] = "synthetic"
-                M.loc[i, "QuoteSyntheticReason"] = "no_usable_book_probability"
-                M.loc[i, "Archived"] = False
-        else:
-            M.loc[i, "Odds"] = 1 - get_odds(
-                row["Line"], row["EV"], synth_dist, cv=cv, step=step, gate=_prep_gate or None
-            )
-            M.loc[i, "Odds_synthetic"] = True
-            if "QuoteSource" in M.columns:
-                M.loc[i, "QuoteSource"] = "pipeline_ev_inversion"
-                M.loc[i, "QuoteAuthenticity"] = "derived"
-                M.loc[i, "QuoteSyntheticReason"] = "ev_inversion"
-                M.loc[i, "Archived"] = False
-    return M, step
-
-
-_PRETRIM_LINE_COLUMN = "__PreTrimLine"
-# trim_matrix never balances a matrix below this many rows. Raised from 15,000 on 2026-09-27:
-# the NFL WR/RB/TE cells (20k+ rows before trimming since the gamelog-keyed depth fix) were
-# losing a fifth of their unquoted rows to the balancing; at 20,000 they keep 2.4-5.8k more.
-_MATRIX_TRIM_FLOOR = 20000
-
-
-def _reconcile_clipped_neutral_quotes(
-    M: pd.DataFrame,
-    *,
-    league: str,
-    market: str,
-    dist: str | None,
-    cv: float,
-) -> pd.DataFrame:
-    """Keep neutral synthetic quote tuples coherent after line clipping.
-
-    ``trim_matrix`` may clip a fallback line to the observed market range. A
-    neutral quote has no bookmaker probability or EV to preserve, so its EV
-    must be regenerated from the clipped line instead of retaining the
-    pre-clip value under misleading neutral provenance.
-    """
-    if _PRETRIM_LINE_COLUMN not in M:
-        return M
-    changed_line = ~np.isclose(
-        pd.to_numeric(M["Line"], errors="coerce"),
-        pd.to_numeric(M[_PRETRIM_LINE_COLUMN], errors="coerce"),
-        equal_nan=True,
-    )
-    if {"QuoteSource", "QuoteAuthenticity"} <= set(M.columns):
-        neutral = (
-            changed_line
-            & M["QuoteAuthenticity"].eq("synthetic")
-            & M["QuoteSource"].isin(("neutral_fallback", "model_fallback"))
-        )
-        if neutral.any():
-            prep_gate = stat_zi.get(league, {}).get(market, 0) if dist in ("ZINB", "ZAGamma") else 0
-            synth_dist = "SkewNormal" if dist == "Mixture" else dist
-            M.loc[neutral, "Odds"] = 0.5
-            M.loc[neutral, "EV"] = [
-                get_ev(line, 0.5, cv=cv, dist=synth_dist, gate=prep_gate or None)
-                for line in M.loc[neutral, "Line"]
-            ]
-    return M.drop(columns=_PRETRIM_LINE_COLUMN)
-
-
-def _step_persist_matrix(
-    M: pd.DataFrame,
-    filepath,
-    *,
-    deterministic: bool,
-    full_rebuild: bool = False,
-    immutable_input: bool = False,
-    league: str | None = None,
-    market: str | None = None,
-    dist: str | None = None,
-    cv: float = 1.0,
-    new_rows: pd.Series | None = None,
-) -> pd.DataFrame:
-    """Trim the matrix and write it to parquet; deterministic mode skips the write."""
-    if immutable_input:
-        return M
-    if _PRETRIM_LINE_COLUMN in M:
-        raise ValueError(f"reserved matrix column is present: {_PRETRIM_LINE_COLUMN}")
-    M[_PRETRIM_LINE_COLUMN] = M["Line"]
-    M = trim_matrix(M, _MATRIX_TRIM_FLOOR, seed=MATRIX_TRIM_SEED, new_rows=new_rows)
-    if league is not None and market is not None:
-        M = _reconcile_clipped_neutral_quotes(
-            M,
-            league=league,
-            market=market,
-            dist=dist,
-            cv=cv,
-        )
-    else:
-        M = M.drop(columns=_PRETRIM_LINE_COLUMN)
-    if full_rebuild:
-        M = M.reindex(sorted(M.columns), axis=1)
-    if not deterministic:
-        M.to_parquet(filepath, compression="zstd", index=True)
-    return M
 
 
 # Must survive pruning even when constant: `set_model_start_values`

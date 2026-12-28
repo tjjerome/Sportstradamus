@@ -29,12 +29,12 @@ from sportstradamus.training.group_conditional_cdf._pipeline_steps_affine import
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part import (
     _explicit_quote_authenticity_mask,
 )
-from sportstradamus.training.matrix_audit import audit_matrix
-from sportstradamus.training.pipeline import (
+from sportstradamus.training.matrix import (
     _PRETRIM_LINE_COLUMN,
     _reconcile_clipped_neutral_quotes,
     _step_synthesize_odds,
 )
+from sportstradamus.training.matrix_audit import audit_matrix
 
 _AT_1 = datetime.datetime(2026, 5, 8, 10)
 _AT_2 = datetime.datetime(2026, 5, 8, 11)

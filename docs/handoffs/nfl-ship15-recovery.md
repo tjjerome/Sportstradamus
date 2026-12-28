@@ -368,7 +368,7 @@ on every board and need nothing. Interceptions is the owner's lowest-priority ce
    targets projection while the withheld cell's own offers serve the book consensus. The kept
    pickle is not retrained either: a withheld denominator ages until the cell ships or a
    `--bypass-withholding` run refreshes it.
-2. **Trim floor — decided 2026-09-27.** `pipeline._MATRIX_TRIM_FLOOR` is 20,000 (`0a22c0a9`;
+2. **Trim floor — decided 2026-09-27.** `matrix._MATRIX_TRIM_FLOOR` is 20,000 (`0a22c0a9`;
    was a literal 15,000). The floor is the row count below which `trim_matrix` never balances,
    so at 20,000 the six WR/RB/TE cells the old floor was cutting gained 2.4–5.8k rows: targets
    14,548 → 18,915 (now below the floor, unbalanced), yards 14,546 → 19,863, receiving yards

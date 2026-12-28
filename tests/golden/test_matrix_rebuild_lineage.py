@@ -19,11 +19,11 @@ from sportstradamus.stats.model_dependencies import (
     DEPENDENCY_NAMESPACE,
     load_model_dependency,
 )
-from sportstradamus.training import pipeline
+from sportstradamus.training import matrix as matrix_steps
 from sportstradamus.training.cli import _validate_mode_flags, meditate
 from sportstradamus.training.data import trim_matrix
 from sportstradamus.training.lineage import validate_matrix_manifest, write_matrix_manifest
-from sportstradamus.training.pipeline import _step_load_matrix
+from sportstradamus.training.matrix import _step_load_matrix
 
 
 class _Stats:
@@ -121,7 +121,7 @@ def test_incremental_load_marks_only_the_fetched_rows_new(tmp_path, monkeypatch)
     cache_dir = tmp_path / "training_data"
     cache_dir.mkdir()
     _matrix().to_parquet(cache_dir / "NFL_passing-yards.parquet")
-    monkeypatch.setattr(pipeline, "pkg_resources", SimpleNamespace(files=lambda _pkg: tmp_path))
+    monkeypatch.setattr(matrix_steps, "pkg_resources", SimpleNamespace(files=lambda _pkg: tmp_path))
     fetched = _matrix().assign(
         Player=["E", "F", "G", "H"],
         Date=["2025-02-01", "2025-02-02", "2025-02-03", "2025-02-04"],

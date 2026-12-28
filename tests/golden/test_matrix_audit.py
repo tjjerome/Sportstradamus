@@ -14,8 +14,8 @@ import pandas as pd
 import pytest
 from click.testing import CliRunner
 
-import sportstradamus.training.pipeline as pipe
 from sportstradamus.helpers.training_quotes import PROVENANCE_COLUMNS
+from sportstradamus.training.matrix import _step_load_matrix
 from sportstradamus.training.matrix_audit import audit_matrix, main
 
 
@@ -171,7 +171,7 @@ def _matrix(**overrides) -> pd.DataFrame:
 
 def _load(frame: pd.DataFrame, tmp_path):
     stat_data = SimpleNamespace(get_training_matrix=lambda market, cutoff: frame)
-    return pipe._step_load_matrix(
+    return _step_load_matrix(
         "MLB_runs-allowed",
         _LEAGUE_START,
         stat_data,
