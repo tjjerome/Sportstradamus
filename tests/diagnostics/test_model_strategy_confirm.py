@@ -30,11 +30,15 @@ from sportstradamus.training.model_strategy import (
     registered_strategies,
     sweep,
     sweep_cells,
+    sweep_scoring,
 )
 from sportstradamus.training.model_strategy import confirm as mc
 from sportstradamus.training.model_strategy import confirm_nominees as mcn
 from sportstradamus.training.model_strategy import confirm_runs as mcr
-from sportstradamus.training.model_strategy.sweep import EVAL_SPLIT_CROSSFIT, EVAL_SPLIT_TEST
+from sportstradamus.training.model_strategy.sweep_scoring import (
+    EVAL_SPLIT_CROSSFIT,
+    EVAL_SPLIT_TEST,
+)
 from sportstradamus.training.role_specs import role_spec_for
 from sportstradamus.training.structural_strategies import AFFINE_STRATEGY, TWO_PART_STRATEGY
 
@@ -1513,7 +1517,7 @@ def _scorer(*, failed=(), slack=0.1, weight=0.5):
             **corner,
             "slack": slack,
             "ships": not failed,
-            **{f"{gate}_pass": gate not in failed for gate in sweep._GATES},
+            **{f"{gate}_pass": gate not in failed for gate in sweep_scoring._GATES},
             "g1_brier_diff_ci_hi": 0.003,
             "g4_pit_ks": 0.055 if "g4" in failed else 0.04,
             "g4_pit_ks_max": 0.05,

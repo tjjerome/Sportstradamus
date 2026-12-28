@@ -79,7 +79,8 @@ from sportstradamus.training.model_strategy import (
 from sportstradamus.training.model_strategy.identity import corner_fingerprint
 from sportstradamus.training.model_strategy.progress import human_seconds, wrapped
 from sportstradamus.training.model_strategy.registry import CellContext
-from sportstradamus.training.model_strategy.sweep import _SHIP_PRED_COL, _incumbent_corner
+from sportstradamus.training.model_strategy.sweep import _incumbent_corner
+from sportstradamus.training.model_strategy.sweep_scoring import _SHIP_PRED_COL
 from sportstradamus.training.model_strategy.sweep_trials import _TEST_SETS_ROOT
 from sportstradamus.training.ship_config import WITHHELD, load_stat_meta
 from sportstradamus.training.supersede import _supersede_headline, supersede_verdict

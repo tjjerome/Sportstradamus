@@ -31,7 +31,8 @@ from sportstradamus.training.model_strategy.registry import (
     strategy_controls,
     strategy_persistence_edits,
 )
-from sportstradamus.training.model_strategy.sweep import EVAL_SPLIT_CROSSFIT, _seed_corners
+from sportstradamus.training.model_strategy.sweep import _seed_corners
+from sportstradamus.training.model_strategy.sweep_scoring import EVAL_SPLIT_CROSSFIT
 from sportstradamus.training.posthoc import PROB_STAGE
 from sportstradamus.training.ship_config import WITHHELD
 

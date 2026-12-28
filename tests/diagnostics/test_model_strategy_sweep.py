@@ -57,6 +57,7 @@ from sportstradamus.training.model_strategy import (
     strategy_persistence_edits,
     sweep,
     sweep_cells,
+    sweep_scoring,
     sweep_trials,
     tpe_search,
     validate_strategy_artifacts,
@@ -273,7 +274,7 @@ def _fake_run_and_score(league, market, family, corner, timeout_s=None):
         "corner_fingerprint": identity.corner_fingerprint,
         "matrix_hash": _MATRIX_SHA,
         "split_fingerprint": identity.split_fingerprint,
-        "eval_split": sweep.EVAL_SPLIT_CROSSFIT,
+        "eval_split": sweep_scoring.EVAL_SPLIT_CROSSFIT,
     }
 
 
@@ -685,7 +686,7 @@ def test_dist_axis_flag_and_class_maps():
     assert set(sweep._AXIS_COLUMNS) <= set(sweep._BOARD_COLUMNS)
     # The frame a corner was scored on rides beside the split it was fingerprinted against.
     assert sweep._BOARD_COLUMNS[sweep._BOARD_COLUMNS.index("split_fingerprint") + 1] == "eval_split"
-    assert sweep.EVAL_SPLIT_CROSSFIT == "crossfit_validation"
+    assert sweep_scoring.EVAL_SPLIT_CROSSFIT == "crossfit_validation"
 
 
 def test_sn_param_axis_swept_persisted_and_dump_inert():
@@ -964,12 +965,14 @@ def test_score_corner_runs_production_gate_for_sn(monkeypatch):
 
     model.update(dispersion_cal=1.27, skew_cal=2.3)
     read = []
-    monkeypatch.setattr(sweep, "load_test_set", lambda path, col: read.append(path) or frame)
-    monkeypatch.setattr(sweep.pd, "read_pickle", lambda path: read.append(path) or model)
-    monkeypatch.setattr(sweep, "gate_row", fake_gate_row)
-    monkeypatch.setattr(sweep, "apply_thresholds", lambda row: row)
+    monkeypatch.setattr(
+        sweep_scoring, "load_test_set", lambda path, col: read.append(path) or frame
+    )
+    monkeypatch.setattr(sweep_scoring.pd, "read_pickle", lambda path: read.append(path) or model)
+    monkeypatch.setattr(sweep_scoring, "gate_row", fake_gate_row)
+    monkeypatch.setattr(sweep_scoring, "apply_thresholds", lambda row: row)
 
-    row = sweep._score_corner("WNBA", "AST", corner, spec, *_DUMP)
+    row = sweep_scoring._score_corner("WNBA", "AST", corner, spec, *_DUMP)
 
     # The caller names the dump: the sweep's deterministic one, or confirm's blind sandbox.
     assert read == list(_DUMP)
@@ -997,15 +1000,18 @@ def test_score_corner_reads_n_authentic_validation_from_diagnostics(monkeypatch)
         "posthoc": "none",
     }
     monkeypatch.setattr(
-        sweep, "gate_row", lambda df, pred_col, **kw: _canned_row(ship=True, g4_pit_ks=0.03)
+        sweep_scoring, "gate_row", lambda df, pred_col, **kw: _canned_row(ship=True, g4_pit_ks=0.03)
     )
-    monkeypatch.setattr(sweep, "apply_thresholds", lambda row: row)
+    monkeypatch.setattr(sweep_scoring, "apply_thresholds", lambda row: row)
 
     frame, model = _artifact(spec, "WNBA", "AST", corner)
     model["diagnostics"] = {"n_authentic_validation": 42}
-    monkeypatch.setattr(sweep, "load_test_set", lambda path, col: frame)
-    monkeypatch.setattr(sweep.pd, "read_pickle", lambda path: model)
-    assert sweep._score_corner("WNBA", "AST", corner, spec, *_DUMP)["n_authentic_validation"] == 42
+    monkeypatch.setattr(sweep_scoring, "load_test_set", lambda path, col: frame)
+    monkeypatch.setattr(sweep_scoring.pd, "read_pickle", lambda path: model)
+    assert (
+        sweep_scoring._score_corner("WNBA", "AST", corner, spec, *_DUMP)["n_authentic_validation"]
+        == 42
+    )
 
 
 def test_score_corner_decodes_zinb_with_none_and_no_skew(monkeypatch):
@@ -1028,12 +1034,12 @@ def test_score_corner_decodes_zinb_with_none_and_no_skew(monkeypatch):
         captured.update(kwargs)
         return _canned_row(ship=True, g4_pit_ks=0.02)
 
-    monkeypatch.setattr(sweep, "load_test_set", lambda path, col: frame)
-    monkeypatch.setattr(sweep.pd, "read_pickle", lambda path: model)  # no skew_cal
-    monkeypatch.setattr(sweep, "gate_row", fake_gate_row)
-    monkeypatch.setattr(sweep, "apply_thresholds", lambda row: row)
+    monkeypatch.setattr(sweep_scoring, "load_test_set", lambda path, col: frame)
+    monkeypatch.setattr(sweep_scoring.pd, "read_pickle", lambda path: model)  # no skew_cal
+    monkeypatch.setattr(sweep_scoring, "gate_row", fake_gate_row)
+    monkeypatch.setattr(sweep_scoring, "apply_thresholds", lambda row: row)
 
-    row = sweep._score_corner("MLB", "pitcher strikeouts", corner, spec, *_DUMP)
+    row = sweep_scoring._score_corner("MLB", "pitcher strikeouts", corner, spec, *_DUMP)
     assert captured["decode_strategy"] == "none"
     assert row["zinb_mode"] == "hurdle"
     assert row["skew_cal"] == 0.0
@@ -1044,31 +1050,33 @@ def test_score_corner_requires_matching_active_structural_artifacts(monkeypatch)
     spec = get_strategy(slug)
     corner = dict(spec.fixed_controls)
     frame, model = _artifact(spec, "NFL", "rushing yards", corner)
-    monkeypatch.setattr(sweep, "load_test_set", lambda path, col: frame)
-    monkeypatch.setattr(sweep.pd, "read_pickle", lambda path: model)
+    monkeypatch.setattr(sweep_scoring, "load_test_set", lambda path, col: frame)
+    monkeypatch.setattr(sweep_scoring.pd, "read_pickle", lambda path: model)
     monkeypatch.setattr(
-        sweep,
+        sweep_scoring,
         "gate_row",
         lambda *args, **kwargs: _canned_row(ship=True, g4_pit_ks=0.02),
     )
-    monkeypatch.setattr(sweep, "apply_thresholds", lambda row: row)
-    assert sweep._score_corner("NFL", "rushing yards", corner, spec, *_DUMP)["ships"] is True
+    monkeypatch.setattr(sweep_scoring, "apply_thresholds", lambda row: row)
+    assert (
+        sweep_scoring._score_corner("NFL", "rushing yards", corner, spec, *_DUMP)["ships"] is True
+    )
 
     _, killed = _artifact(spec, "NFL", "rushing yards", corner, status="killed_fallback")
-    monkeypatch.setattr(sweep.pd, "read_pickle", lambda path: killed)
+    monkeypatch.setattr(sweep_scoring.pd, "read_pickle", lambda path: killed)
     with pytest.raises(InactiveStrategyArtifactError, match="inactive strategy artifact"):
-        sweep._score_corner("NFL", "rushing yards", corner, spec, *_DUMP)
+        sweep_scoring._score_corner("NFL", "rushing yards", corner, spec, *_DUMP)
 
 
 def test_verdict_and_failed_gates_include_g6():
-    assert sweep._verdict({"ships": True}) == "SHIP"
+    assert sweep_scoring._verdict({"ships": True}) == "SHIP"
     killed = {"ships": False, "g1_pass": True, "g4_pass": False, "g6_pass": False}
-    assert sweep._failed_gates(killed) == ["g4", "g6"]
-    assert sweep._verdict(killed) == "KILL: g4 g6"
+    assert sweep_scoring._failed_gates(killed) == ["g4", "g6"]
+    assert sweep_scoring._verdict(killed) == "KILL: g4 g6"
 
 
 def test_run_and_score_tags_family_and_uses_honest_gate(monkeypatch):
-    monkeypatch.setattr(sweep, "_run_deterministic_meditate", lambda *a, **k: None)
+    monkeypatch.setattr(sweep_scoring, "_run_deterministic_meditate", lambda *a, **k: None)
     captured = {}
 
     def fake_score(league, market, corner, spec, csv_path, mdl_path):
@@ -1076,7 +1084,7 @@ def test_run_and_score_tags_family_and_uses_honest_gate(monkeypatch):
         captured["dump"] = (csv_path, mdl_path)
         return {**corner, "slack": 0.1, "ships": True}
 
-    monkeypatch.setattr(sweep, "_score_corner", fake_score)
+    monkeypatch.setattr(sweep_scoring, "_score_corner", fake_score)
     corner = {
         "dist": "SkewNormal",
         "normalization": "ratio_meanyr",
@@ -1085,7 +1093,7 @@ def test_run_and_score_tags_family_and_uses_honest_gate(monkeypatch):
         "blending_loss_fn": "crps",
         "posthoc": "none",
     }
-    row = sweep._run_and_score("WNBA", "AST", "SkewNormal", corner)
+    row = sweep_scoring._run_and_score("WNBA", "AST", "SkewNormal", corner)
     assert captured["corner"] == corner
     assert captured["dump"] == sweep_trials._dump_paths(
         "WNBA", "AST", corner, get_strategy("SkewNormal")
@@ -1100,39 +1108,41 @@ def test_run_and_score_records_failed_corner_non_shipping(monkeypatch):
     def boom(*a, **k):
         raise subprocess.CalledProcessError(1, "meditate")
 
-    monkeypatch.setattr(sweep, "_run_deterministic_meditate", boom)
+    monkeypatch.setattr(sweep_scoring, "_run_deterministic_meditate", boom)
     monkeypatch.setattr(
-        sweep, "_score_corner", lambda *a, **k: pytest.fail("a failed corner must not be scored")
+        sweep_scoring,
+        "_score_corner",
+        lambda *a, **k: pytest.fail("a failed corner must not be scored"),
     )
-    row = sweep._run_and_score("NHL", "blocked", "SkewNormal", dict(_SN_CORNER))
+    row = sweep_scoring._run_and_score("NHL", "blocked", "SkewNormal", dict(_SN_CORNER))
     assert row["ships"] is False
-    assert row["slack"] == sweep._FAILED_CORNER_SLACK
+    assert row["slack"] == sweep_scoring._FAILED_CORNER_SLACK
     assert row["family"] == "SkewNormal"
     assert row["normalization"] == "ratio_meanyr"  # corner axes preserved for the board
     # A failed corner is still a cross-fit verdict, so it caches and never retrains on resume.
-    assert row["eval_split"] == sweep.EVAL_SPLIT_CROSSFIT
+    assert row["eval_split"] == sweep_scoring.EVAL_SPLIT_CROSSFIT
 
 
 def test_run_and_score_records_inactive_explicit_strategy_but_not_other_identity_errors(
     monkeypatch,
 ):
     spec = get_strategy(RUSHING)
-    monkeypatch.setattr(sweep, "_run_deterministic_meditate", lambda *args: None)
+    monkeypatch.setattr(sweep_scoring, "_run_deterministic_meditate", lambda *args: None)
     monkeypatch.setattr(
-        sweep,
+        sweep_scoring,
         "_score_corner",
         lambda *args: (_ for _ in ()).throw(InactiveStrategyArtifactError("fallback")),
     )
-    row = sweep._run_and_score("NFL", "rushing yards", spec.slug, dict(spec.fixed_controls))
-    assert row["ships"] is False and row["slack"] == sweep._FAILED_CORNER_SLACK
+    row = sweep_scoring._run_and_score("NFL", "rushing yards", spec.slug, dict(spec.fixed_controls))
+    assert row["ships"] is False and row["slack"] == sweep_scoring._FAILED_CORNER_SLACK
 
     monkeypatch.setattr(
-        sweep,
+        sweep_scoring,
         "_score_corner",
         lambda *args: (_ for _ in ()).throw(ValueError("wrong matrix")),
     )
     with pytest.raises(ValueError, match="wrong matrix"):
-        sweep._run_and_score("NFL", "rushing yards", spec.slug, dict(spec.fixed_controls))
+        sweep_scoring._run_and_score("NFL", "rushing yards", spec.slug, dict(spec.fixed_controls))
 
 
 # --- per-cell budgeted study ------------------------------------------------------------------
@@ -1163,7 +1173,7 @@ def test_search_cell_samples_the_sn_grid_under_budget_and_ranks(monkeypatch):
         json.loads(row["controls_json"])["posthoc"] == row["posthoc"] for _, row in board.iterrows()
     )
     # Every row is a cross-fit verdict, and g6 is surfaced.
-    assert (board["eval_split"] == sweep.EVAL_SPLIT_CROSSFIT).all()
+    assert (board["eval_split"] == sweep_scoring.EVAL_SPLIT_CROSSFIT).all()
     assert "g6_pass" in board.columns
 
 
@@ -1293,7 +1303,7 @@ def test_shaping_probes_cover_the_top_two_bases_with_the_cdf_corrector(monkeypat
     failed_fp, failed = _probe_scored_row(
         context, _probe_corner("centered_additive_eb_meanyr_k10", "nll", "nll", "none"), 0.9
     )
-    failed["slack"] = sweep._FAILED_CORNER_SLACK
+    failed["slack"] = sweep_scoring._FAILED_CORNER_SLACK
     scored[failed_fp] = failed
 
     trained = []
@@ -1451,15 +1461,15 @@ def test_search_cell_survives_a_failing_corner(monkeypatch):
         if corner["dist_training_loss"] == "crps":
             raise subprocess.CalledProcessError(1, "meditate")
 
-    monkeypatch.setattr(sweep, "_run_deterministic_meditate", maybe_fail)
+    monkeypatch.setattr(sweep_scoring, "_run_deterministic_meditate", maybe_fail)
     monkeypatch.setattr(
-        sweep,
+        sweep_scoring,
         "_score_corner",
         lambda lg, mkt, corner, spec, csv_path, mdl_path: {**corner, "slack": 0.1, "ships": True},
     )
     board = sweep.search_cell("NHL", "blocked")
 
-    failed = board[board["slack"] == sweep._FAILED_CORNER_SLACK]
+    failed = board[board["slack"] == sweep_scoring._FAILED_CORNER_SLACK]
     scored = board[board["dist_training_loss"] == "nll"]
     assert not failed.empty and not scored.empty
     assert (failed["dist_training_loss"] == "crps").all()
@@ -1467,7 +1477,7 @@ def test_search_cell_survives_a_failing_corner(monkeypatch):
     assert (scored["slack"] == 0.1).all()
     # A failed corner is tagged with the search frame like any other, so it caches under its
     # fingerprint and a resume never retrains a reliable crash.
-    assert (failed["eval_split"] == sweep.EVAL_SPLIT_CROSSFIT).all()
+    assert (failed["eval_split"] == sweep_scoring.EVAL_SPLIT_CROSSFIT).all()
 
 
 def test_run_deterministic_meditate_builds_corner_flags(monkeypatch, tmp_path):
@@ -2336,7 +2346,7 @@ def _ledger_row(**overrides):
     """One blind nominee-ledger row (confirm's cross-fit gate row, the half the board scores)."""
     row = {
         "recorded_at": "2026-07-28T00:00:00",
-        "eval_split": sweep.EVAL_SPLIT_CROSSFIT,
+        "eval_split": sweep_scoring.EVAL_SPLIT_CROSSFIT,
         "strategy_slug": "SkewNormal",
         # Discount pairs are signature-scoped: a row recorded under rotated-away code is
         # dropped, so the synthetic rows must carry the live signature to count as pairs.
@@ -2490,7 +2500,9 @@ def test_ledger_readers_price_blind_rows_only(capsys):
         _ledger_row(league=league, market=market, g4_pit_ks=0.01 * (i + 1), **echo)
         for i, (league, market) in enumerate(cells * 2)
     ]
-    test_half = [{**row, "eval_split": sweep.EVAL_SPLIT_TEST, "g4_pit_ks": 1.0} for row in blind]
+    test_half = [
+        {**row, "eval_split": sweep_scoring.EVAL_SPLIT_TEST, "g4_pit_ks": 1.0} for row in blind
+    ]
 
     pd.DataFrame(blind + test_half).to_csv(sweep.NOMINEE_LEDGER_PATH, index=False)
     assert sweep._ledger_gate_discounts(None)[1]["g4_pit_ks"] == pytest.approx(0.045)
@@ -2545,7 +2557,7 @@ def test_rank_cell_board_discounted_slack_reranks_and_matches_slack_when_inert()
             "strategy_slug": "SkewNormal",
             "controls_json": "dead",
             "corner_fingerprint": "dead",
-            "slack": sweep._FAILED_CORNER_SLACK,
+            "slack": sweep_scoring._FAILED_CORNER_SLACK,
             "ships": False,
         },
     }
@@ -2561,7 +2573,7 @@ def test_rank_cell_board_discounted_slack_reranks_and_matches_slack_when_inert()
     assert by_marker.loc["wide-scale", "discounted_slack"] == pytest.approx(0.05)
     # g6-bound: the g1-g5 recompute (0.4) exceeds the stored slack, so the cap holds it at 0.02.
     assert by_marker.loc["g6-bound", "discounted_slack"] == pytest.approx(0.02)
-    assert by_marker.loc["dead", "discounted_slack"] == sweep._FAILED_CORNER_SLACK
+    assert by_marker.loc["dead", "discounted_slack"] == sweep_scoring._FAILED_CORNER_SLACK
     # Raw slack and raw gate values stay untouched — only the ranking column shifts.
     assert by_marker.loc["thin-headroom", "slack"] == pytest.approx(0.10)
     assert by_marker.loc["thin-headroom", "g4_pit_ks"] == pytest.approx(0.045)
@@ -2636,7 +2648,7 @@ def test_board_prices_every_corner_against_the_cells_serving_recipe(monkeypatch)
 @pytest.mark.parametrize(
     "baseline_slack, why",
     [
-        (sweep._FAILED_CORNER_SLACK, "the fit crashed, so it measured nothing"),
+        (sweep_scoring._FAILED_CORNER_SLACK, "the fit crashed, so it measured nothing"),
         (-12.0, "it scored, but disagrees with the cell shipping today"),
     ],
 )
@@ -3080,23 +3092,26 @@ def test_a_ctrl_c_is_not_recorded_as_a_failed_corner(monkeypatch):
     cache it under its fingerprint, so ``--resume`` would never retrain any of them.
     """
     monkeypatch.setattr(
-        sweep,
+        sweep_scoring,
         "_run_deterministic_meditate",
         lambda *a, **k: (_ for _ in ()).throw(
             subprocess.CalledProcessError(-signal.SIGINT, "meditate")
         ),
     )
     with pytest.raises(subprocess.CalledProcessError):
-        sweep._run_and_score("WNBA", "AST", "SkewNormal", dict(_SN_CORNER), _TIMEOUT)
+        sweep_scoring._run_and_score("WNBA", "AST", "SkewNormal", dict(_SN_CORNER), _TIMEOUT)
 
     # An ordinary non-zero exit is still the corner's own problem and still gets banked.
     monkeypatch.setattr(
-        sweep,
+        sweep_scoring,
         "_run_deterministic_meditate",
         lambda *a, **k: (_ for _ in ()).throw(subprocess.CalledProcessError(1, "meditate")),
     )
-    row = sweep._run_and_score("WNBA", "AST", "SkewNormal", dict(_SN_CORNER), _TIMEOUT)
-    assert row["failure"] == "CalledProcessError" and row["slack"] == sweep._FAILED_CORNER_SLACK
+    row = sweep_scoring._run_and_score("WNBA", "AST", "SkewNormal", dict(_SN_CORNER), _TIMEOUT)
+    assert (
+        row["failure"] == "CalledProcessError"
+        and row["slack"] == sweep_scoring._FAILED_CORNER_SLACK
+    )
 
 
 def test_cell_timeout_tracks_the_cell_and_never_exceeds_the_flat_ceiling(tmp_path):
@@ -3167,7 +3182,7 @@ def test_a_timed_out_corner_is_retried_on_resume_but_a_crash_is_not(tmp_path):
         row = _board_row(*cell, "NegBin", corner)
         rows.append({**row, "failure": failure, "matrix_hash": context.matrix_sha256})
     frame = pd.DataFrame(rows).reindex(columns=sweep._BOARD_COLUMNS)
-    frame["eval_split"] = sweep.EVAL_SPLIT_CROSSFIT
+    frame["eval_split"] = sweep_scoring.EVAL_SPLIT_CROSSFIT
     frame.to_csv(out, index=False)
 
     cached = sweep._cached_corners(out, *cell, context)
