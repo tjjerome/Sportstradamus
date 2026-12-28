@@ -77,23 +77,6 @@ def test_latest_before_none_when_all_after(store, tmp_path):
     assert store.latest_before(_SEASON, date(2026, 1, 1)) is None
 
 
-def test_load_asof_returns_prior_snapshot(store, tmp_path):
-    _write_snapshot(tmp_path, "2026-01-01", 3)
-    _write_snapshot(tmp_path, "2026-01-08", 7)
-    frame = store.load_asof(_SEASON, date(2026, 1, 8), _TOOL)
-    assert frame is not None and len(frame) == 3  # the 1st, not the same-day 8th
-
-
-def test_load_asof_none_when_no_prior(store, tmp_path):
-    _write_snapshot(tmp_path, "2026-01-08", 3)
-    assert store.load_asof(_SEASON, date(2026, 1, 1), _TOOL) is None
-
-
-def test_load_asof_none_for_missing_tool(store, tmp_path):
-    _write_snapshot(tmp_path, "2026-01-01", 3)
-    assert store.load_asof(_SEASON, date(2026, 1, 8), "no_such_tool") is None
-
-
 def test_available_tools_lists_sorted_stems(store, tmp_path):
     _write_tool(tmp_path, "2026-01-01", "player_usage", pd.DataFrame({"name": ["X"]}))
     _write_tool(tmp_path, "2026-01-01", "player_shooting", pd.DataFrame({"name": ["X"]}))

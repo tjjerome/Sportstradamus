@@ -16,7 +16,6 @@ import hashlib
 import os
 import re
 from collections import OrderedDict
-from collections.abc import Iterable
 from importlib import resources as pkg_resources
 from importlib.resources.abc import Traversable
 from pathlib import Path
@@ -50,12 +49,6 @@ class SnapshotStore:
     def enable_cache(self) -> None:
         """Enable bounded, process-local parquet caching for frozen rebuild inputs."""
         self._cache_enabled = True
-
-    def disable_cache(self) -> None:
-        """Disable and clear the frozen-input cache."""
-        self._cache_enabled = False
-        self._snapshot_cache.clear()
-        self._consumed_hashes.clear()
 
     def consumed_hashes(self) -> dict[str, str]:
         """Return hashes of snapshot files read while frozen-input caching was active."""
@@ -241,57 +234,3 @@ class SnapshotStore:
         if last_week < 1:
             raise ValueError(f"last_week={last_week} must be >= 1")
         return self.load_window(season, 1, last_week, file_kind)
-
-    def load_all_snapshots(
-        self,
-        season: int,
-        file_kind: str,
-    ) -> dict[int, pd.DataFrame]:
-        """Return ``{snapshot_week: DataFrame}`` for every parsing snapshot of ``file_kind``.
-
-        Un-concatenated, for diagnostics and snapshot-drift analysis;
-        production paths use :meth:`load_window` / :meth:`load_through`.
-        """
-        out: dict[int, pd.DataFrame] = {}
-        for week in self.available_snapshots(season):
-            df = self.load_snapshot(season, week, file_kind)
-            if df is not None and not df.empty:
-                out[week] = df
-        return out
-
-    def snapshot_inventory(self, seasons: Iterable[int] | None = None) -> pd.DataFrame:
-        """Inventory which snapshots+files exist on disk.
-
-        Args:
-            seasons: Iterable of season years, or ``None`` to scan every
-                numeric subdirectory under ``base_dir``.
-
-        Returns:
-            DataFrame with columns ``["season", "snapshot_week",
-            *file_kinds]``; each kind column is ``True`` when that parquet
-            exists in the snapshot directory. Empty (correct columns, zero
-            rows) when no snapshots are found. Used by operator tools to
-            confirm a download is complete before swapping production over.
-        """
-        if seasons is None:
-            root = pkg_resources.files(data) / self.base_dir
-            if not os.path.exists(root):
-                return pd.DataFrame(columns=["season", "snapshot_week", *self.file_kinds])
-            season_entries = sorted(
-                int(entry.name) for entry in Path(str(root)).iterdir() if entry.name.isdigit()
-            )
-        else:
-            season_entries = sorted(seasons)
-
-        rows: list[dict[str, object]] = []
-        for season in season_entries:
-            for week in self.available_snapshots(season):
-                directory = self.snapshot_dir(season, week)
-                if directory is None:
-                    continue
-                row: dict[str, object] = {"season": season, "snapshot_week": week}
-                for kind, basename in self.file_kinds.items():
-                    row[kind] = os.path.exists(directory / basename)
-                rows.append(row)
-
-        return pd.DataFrame(rows, columns=["season", "snapshot_week", *self.file_kinds])

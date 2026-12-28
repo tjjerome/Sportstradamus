@@ -90,21 +90,6 @@ FILE_KINDS: dict[str, str] = {
     "wr_coverage_matchup_cover6": "wr_coverage_matchup_cover6.parquet",
 }
 
-# Kinds the current API only exposes behind a request filter, where the
-# legacy API carried the same numbers inside the unfiltered tool's response.
-# Both spellings are read so archived legacy snapshots and new pulls
-# aggregate identically; a full history re-pull retires the legacy leg.
-FILTERED_SPLIT_KINDS: frozenset[str] = frozenset(
-    {
-        "offense_snaps_inside10",
-        "offense_snaps_inside20",
-        "wr_coverage_matchup_cover2",
-        "wr_coverage_matchup_cover3",
-        "wr_coverage_matchup_cover4",
-        "wr_coverage_matchup_cover6",
-    }
-)
-
 # File_kinds whose current parquets contain a single placeholder row
 # (a tile pull rather than the full per-game enumeration). Aggregating
 # these through :func:`load_window` will produce a useless result until
@@ -123,14 +108,10 @@ _store = SnapshotStore(base_dir="player_data/NFL", file_kinds=FILE_KINDS, label=
 # is justified parallelism -- same API, different config, no logic -- so the
 # duplicate-code check is silenced for it.
 # pylint: disable=duplicate-code
-snapshot_dir = _store.snapshot_dir
 available_snapshots = _store.available_snapshots
 load_snapshot = _store.load_snapshot
 load_window = _store.load_window
 load_window_or_empty = _store.load_window_or_empty
 load_through = _store.load_through
-load_all_snapshots = _store.load_all_snapshots
-snapshot_inventory = _store.snapshot_inventory
 enable_snapshot_cache = _store.enable_cache
-disable_snapshot_cache = _store.disable_cache
 consumed_snapshot_hashes = _store.consumed_hashes

@@ -332,15 +332,7 @@ _SAVANT_TEAM_META_COLS: frozenset[str] = frozenset()
 
 
 class StatsMLB(Stats):
-    """A class for handling and analyzing MLB statistics.
-    Inherits from the Stats parent class.
-
-    Additional Attributes:
-        gameIds (list): List of game ids in gamelog.
-
-    Additional Methods:
-        None
-    """
+    """MLB gamelog, profiles and features."""
 
     # MLB fills no team, age, position z, defense position or defense comps: each read 0 on
     # every row of every MLB matrix (docs/gbdt_feature_study.md §14 item 4). Position stays, as
@@ -352,7 +344,6 @@ class StatsMLB(Stats):
         """Initialize the StatsMLB instance."""
         super().__init__()
         self.season_start = datetime(2026, 3, 25).date()
-        self.gameIds = []
         self.gamelog = pd.DataFrame()
         self.teamlog = pd.DataFrame()
         self.park_factors = {}

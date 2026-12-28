@@ -112,17 +112,6 @@ class DatedSnapshotStore:
             )
             return None
 
-    def load_asof(self, season: int, game_date: date | datetime, tool: str) -> pd.DataFrame | None:
-        """Load ``tool`` from the latest snapshot strictly before ``game_date``.
-
-        ``None`` when no snapshot predates the game — the caller degrades to
-        gamelog-only features, so an absent backfill never leaks or crashes.
-        """
-        snap_date = self.latest_before(season, game_date)
-        if snap_date is None:
-            return None
-        return self.load_snapshot(season, snap_date, tool)
-
 
 def _asof_snapshot_frames(
     store: DatedSnapshotStore, season: int, snap_date: date, key_col: str

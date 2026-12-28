@@ -16,7 +16,7 @@ from sportstradamus import data
 from sportstradamus.collectors import game_absences
 from sportstradamus.collectors.tabular import PLAYER_DATA_BASE
 from sportstradamus.helpers import combo_props, remove_accents, stat_cv, stat_dist
-from sportstradamus.helpers.io import VOLUME_STATS, read_gamelog, write_gamelog
+from sportstradamus.helpers.io import VOLUME_STATS, write_gamelog
 from sportstradamus.spiderLogger import logger
 from sportstradamus.stats import availability, nba_client, nba_season_tables
 from sportstradamus.stats.base import (
@@ -447,13 +447,6 @@ class StatsNBA(Stats):
         self.tiebreaker_stat = "USG_PCT short"
         self._volume_model_cache = None
 
-    def load(self) -> None:
-        """Hydrate players, gamelog, and teamlog from the on-disk cache written by update()."""
-        nba_data = read_gamelog("nba")
-        self.players = nba_data["players"]
-        self.gamelog = nba_data["gamelog"]
-        self.teamlog = nba_data["teamlog"]
-
     def _build_player_profile_stats(self, stat_types, date):
         """Add minutes history and each per-minute rate pooled over the profile's two windows.
 
@@ -541,15 +534,6 @@ class StatsNBA(Stats):
             playerDict.update(team)
 
         return playerProfile, playerDict
-
-    def _comp_season_pair(self) -> tuple[str, str]:
-        """Return the ``(prior, current)`` ``self.players`` keys for comp assembly.
-
-        NBA keys are ``"YYYY-YY"`` strings; the WNBA subclass overrides this to
-        return integer-year keys.
-        """
-        prior = "-".join([str(int(n) - 1) for n in self.season.split("-")])
-        return prior, self.season
 
     def _current_season_key(self, target_game_date: date) -> str:
         """Return the ``self.players`` key for the season containing ``target_game_date``.

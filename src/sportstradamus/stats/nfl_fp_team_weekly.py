@@ -127,24 +127,6 @@ FILE_KINDS: dict[str, str] = {
     "rushing_basic_opp": "rushing_basic_opp.parquet",
 }
 
-# Logical kinds whose ``*_opp`` mirror is the defense-faced equivalent.
-# Useful for callers that want to iterate "all paired offensive kinds"
-# without enumerating manually.
-PAIRED_OFFENSE_DEFENSE_KINDS: frozenset[str] = frozenset(
-    {
-        "coverage_matrix",
-        "fantasy_points_scored",
-        "passing_advanced",
-        "passing_basic",
-        "proe_report",
-        "receiving_advanced",
-        "receiving_basic",
-        "rushing_advanced",
-        "rushing_basic",
-    }
-)
-
-
 _store = SnapshotStore(base_dir="team_data/NFL", file_kinds=FILE_KINDS, label="FP team weekly")
 
 # Expose the configured store's methods as this module's public loader API
@@ -152,14 +134,10 @@ _store = SnapshotStore(base_dir="team_data/NFL", file_kinds=FILE_KINDS, label="F
 # module is justified parallelism -- same API, different config, no logic --
 # so the duplicate-code check is silenced for it.
 # pylint: disable=duplicate-code
-snapshot_dir = _store.snapshot_dir
 available_snapshots = _store.available_snapshots
 load_snapshot = _store.load_snapshot
 load_window = _store.load_window
 load_window_or_empty = _store.load_window_or_empty
 load_through = _store.load_through
-load_all_snapshots = _store.load_all_snapshots
-snapshot_inventory = _store.snapshot_inventory
 enable_snapshot_cache = _store.enable_cache
-disable_snapshot_cache = _store.disable_cache
 consumed_snapshot_hashes = _store.consumed_hashes

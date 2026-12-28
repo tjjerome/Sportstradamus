@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.helpers import remove_accents
-from sportstradamus.helpers.io import read_gamelog, write_gamelog
+from sportstradamus.helpers.io import write_gamelog
 from sportstradamus.stats import nba_client, nba_season_tables
 from sportstradamus.stats.base import fetch_upcoming_games
 from sportstradamus.stats.nba import StatsNBA
@@ -112,13 +112,6 @@ class StatsWNBA(StatsNBA):
         ]
         prior_rounds = this_postseason.loc[this_postseason[opp_col] != opp, opp_col].nunique()
         return _WNBA_FIRST_ROUND_WINS if prior_rounds == 0 else _WNBA_LATER_ROUND_WINS
-
-    def load(self) -> None:
-        """Load data from files."""
-        wnba_data = read_gamelog("wnba")
-        self.players = wnba_data["players"]
-        self.gamelog = wnba_data["gamelog"]
-        self.teamlog = wnba_data["teamlog"]
 
     def _update(self) -> None:
         """Fetch new WNBA game logs from stats.wnba.com and merge into stored data."""
@@ -393,9 +386,6 @@ class StatsWNBA(StatsNBA):
 
         team_df["GAME_DATE"] = pd.to_datetime(team_df["GAME_DATE"]).astype(str)
         return team_df
-
-    def _comp_season_pair(self) -> tuple[int, int]:
-        return self.season_start.year - 1, self.season_start.year
 
     def _current_season_key(self, target_game_date: date) -> int:
         """WNBA override: integer-year season keys.

@@ -144,31 +144,11 @@ def _player_name(player_id, name: str) -> str:
 
 
 class StatsNHL(Stats):
-    """A class for handling and analyzing NHL statistics.
-    Inherits from the Stats parent class.
-
-    Additional Attributes:
-        skater_data (list): A list containing skater statistics.
-        goalie_data (list): A list containing goalie statistics.
-        season_start (datetime.datetime): The start date of the season.
-
-    Additional Methods:
-        None
-    """
+    """NHL gamelog, profiles and features."""
 
     def __init__(self):
         super().__init__()
         self.season_start = datetime(2025, 10, 7).date()
-        self.skater_stats = [
-            "GOE",
-            "Fenwick",
-            "TimeShare",
-            "ShotShare",
-            "Shot60",
-            "Blk60",
-            "Hit60",
-            "Ast60",
-        ]
         self.stat_types = {
             "skater": [
                 "GOE",

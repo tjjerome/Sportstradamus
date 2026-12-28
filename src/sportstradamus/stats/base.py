@@ -45,11 +45,6 @@ from sportstradamus.stats.comp_pool import flatten_comp_records
 from sportstradamus.stats.model_dependencies import DEPENDENCY_NAMESPACE, load_model_dependency
 from sportstradamus.stats.nba_client import NBAStatsError
 
-# Safety ceiling for comp z-scores. Anything beyond ±5σ is already noise;
-# ±10 is generous and acts as a guard against near-zero (but non-NaN) stds
-# produced by 2-comp players whose means nearly coincide. See profile_market.
-_COMP_Z_CLIP: float = 10.0
-
 # Empirical-Bayes prior count for the career expanding-mean shrinkage toward the
 # per-position baseline (same K/(K+n) Efron-Morris form as comp_features._COMP_EB_PRIOR_K). K is
 # the game count at which a player's own career mean and the position prior carry
@@ -362,10 +357,6 @@ class Stats:
         self.playerStats = {}
         self.edges = {}
         self.positions = []
-        self.dvp_index = {}
-        self.dvpoa_latest_date = datetime(year=1900, month=1, day=1).date()
-        self.bucket_latest_date = datetime(year=1900, month=1, day=1).date()
-        self.bucket_market = ""
         self.profile_latest_date = datetime(year=1900, month=1, day=1).date()
         self.profiled_market = ""
         self.volume_stats = []
