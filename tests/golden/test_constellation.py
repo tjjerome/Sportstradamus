@@ -895,6 +895,20 @@ def test_the_astrolabes_dials_are_decoration_to_a_screen_reader():
     assert re.search(r'<svg viewBox="0 0 300 300"[^>]* aria-hidden="true">', page)
 
 
+def test_the_star_map_is_walked_and_worked_from_the_keyboard():
+    """The map is the only place the Games page adds a leg, and it answered the pointer alone."""
+    page = (CONSTELLATION_JS.parent / "index.html").read_text()
+    chart = re.search(r'<div\s+id="chart"([^>]*)>', page).group(1)
+    assert 'tabindex="0"' in chart
+    assert "aria-label=" in chart
+    assert re.search(r'<div id="said"[^>]* role="status">', page)
+    script = CONSTELLATION_JS.read_text()
+    assert 'addEventListener("keydown", onKey)' in script
+    keys = script.split("function onKey(")[1].split("\n  }\n")[0]
+    for key in ("ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Enter", "Escape"):
+        assert key in keys, key
+
+
 def test_every_star_trace_a_click_flips_out_of_the_slip_has_a_flip_opacity(fixtures_dir):
     """``look`` reads the opacity a star out of the slip flips to off its trace's name, so a
     star trace Python draws under a name ``FLIP_OPACITY`` lacks would flip to ``undefined``.

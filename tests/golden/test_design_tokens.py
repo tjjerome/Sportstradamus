@@ -332,6 +332,7 @@ def test_every_transition_and_animation_waits_on_reduced_motion() -> None:
 # Focusable controls whose frame clips at its own edge (an iframe body or a container with
 # overflow hidden), so a ring drawn outside the control would be cut off.
 _CLIPPED_CONTROLS = {
+    "constellation_component": "#chart:focus-visible",
     "line_slider_component": ".rung:focus-visible",
     "slip_float_component": ".app:focus-visible",
 }

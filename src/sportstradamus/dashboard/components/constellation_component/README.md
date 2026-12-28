@@ -107,6 +107,14 @@ edge alignment, clicks and the wider glide live before bumping it.
   through to the stars beneath it; it takes the pointer, for hover-to-stay and **Full detail**,
   only once the pointer has rested on its star for 350 ms.
 
+### Keyboard
+
+- The map takes focus, its ring drawn inside the stage. The arrows walk the stars left to
+  right, each showing its card and its ties; Enter or Space toggles the star, whose card stays
+  open across the rerun; Tab goes on to the card's buttons; Escape closes the card. `#said`, a
+  visually hidden status line, reads each star's leg, EV and slip state to a screen reader. A
+  press or a hover hands the map back to the pointer.
+
 ### Motion and height
 
 - A lens change animates with WAAPI opacity and CSS transforms, never `Plotly.restyle`:

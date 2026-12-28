@@ -41,6 +41,7 @@
   const baseEdges = edgeSvg.querySelector("g.base");
   const chartDiv = document.getElementById("chart");
   const card = document.getElementById("card");
+  const said = document.getElementById("said");
   const SVG_NS = "http://www.w3.org/2000/svg";
   const CONFIG = { displayModeBar: false, scrollZoom: false, responsive: true };
   const LOWER_CONFIG = { staticPlot: true, responsive: true, displayModeBar: false };
@@ -108,6 +109,7 @@
   let holdTimer = null;
   let pointer = [0, 0]; // the pointer's last position, which a pending hide checks
   let activeKey = null; // key whose card is showing
+  let walked = null; // key of the star the keyboard is on; null while the pointer drives
 
   // --- Figure layers -----------------------------------------------------------
   function render(args) {
@@ -214,6 +216,7 @@
     Plotly.react(chartDiv, upper, without(layout, ["images", "shapes", "meta"]), CONFIG);
     if (!shown) attachHandlers();
     drawEdges();
+    if (walked) revisit();
     let motion = [];
     if (shown && !REDUCED_MOTION) {
       if (lens.deep && !shown.deep) {
@@ -617,6 +620,7 @@
         i: pt.pointNumber,
       };
       if (hidden(hit.star, hit.i)) return;
+      walked = null;
       preview(hit.star.keys[hit.i]);
       showCard(hit);
     });
@@ -667,6 +671,86 @@
     card.addEventListener("mouseleave", function () {
       if (!MOBILE) hideCard();
     });
+    document.addEventListener("keydown", onKey);
+    // A press hands the map back to the pointer before the focus it moves could close a card.
+    window.addEventListener(
+      "pointerdown",
+      function () {
+        walked = null;
+      },
+      true
+    );
+    [chartDiv, card].forEach(function (el) {
+      el.addEventListener("focusout", function (event) {
+        const to = event.relatedTarget;
+        if (walked && to !== chartDiv && !card.contains(to)) leave();
+      });
+    });
+  }
+
+  // --- Keyboard ----------------------------------------------------------------
+  // The arrows walk the stars left to right, each showing its card, and Enter or Space toggles
+  // the one they are on. Tab goes on to the card's own buttons, which answer Enter themselves.
+  function onKey(event) {
+    if (event.key === "Escape" && walked) leave();
+    if (event.target !== chartDiv) return;
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (step) {
+      event.preventDefault();
+      walk(step);
+    } else if (walked && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      toggle(walked);
+      revisit();
+    }
+  }
+
+  // Every star a pointer could reach, left to right.
+  function walkable() {
+    const out = [];
+    stars.forEach(function (star) {
+      star.keys.forEach(function (key, i) {
+        if (!hidden(star, i)) out.push({ star: star, i: i });
+      });
+    });
+    return out.sort(function (a, b) {
+      return a.star.x[a.i] - b.star.x[b.i];
+    });
+  }
+
+  function walk(step) {
+    const order = walkable();
+    if (!order.length) return;
+    const at = order.findIndex(isWalked);
+    const start = step > 0 ? -1 : order.length; // off the map: the first arrow lands on an end
+    visit(order[((at < 0 ? start : at) + step + order.length) % order.length]);
+  }
+
+  function isWalked(hit) {
+    return hit.star.keys[hit.i] === walked;
+  }
+
+  function visit(hit) {
+    const cd = hit.star.points[hit.i];
+    walked = cd[0];
+    preview(walked);
+    showCard(hit);
+    // A line's name is its whole label, market, side and line included.
+    const leg = cd.length > PLAYER_FIELDS ? cd[1] : cd.slice(1, 5).join(" ");
+    const ev = cd[7] === null ? "no EV" : "EV " + Number(cd[7]).toFixed(3);
+    said.textContent = [leg, ev, isLit(walked) ? "in the slip" : "not in the slip"].join(", ");
+  }
+
+  // Shows the walked star afresh after its state or the whole map changed, unless it is gone.
+  function revisit() {
+    const hit = walkable().find(isWalked);
+    if (hit) visit(hit);
+    else leave();
+  }
+
+  function leave() {
+    hideCard();
+    walked = null;
   }
 
   // The star under a click, picked by plotly's own closest-point rule so the star whose card
@@ -752,6 +836,8 @@
   }
 
   function hideCard() {
+    // Hiding the card would drop the keyboard's focus with it.
+    if (walked && card.contains(document.activeElement)) chartDiv.focus();
     clearTimeout(holdTimer);
     card.classList.remove("cst-held");
     card.classList.add("cst-hidden");
