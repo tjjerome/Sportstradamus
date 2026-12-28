@@ -199,7 +199,7 @@ def _zero_inflated_outcome_mean(
     against zero-INCLUSIVE outcomes (Result, Line), so they must reapply it. Gated
     SkewNormal is also trained on positive rows and carries a historical gate; plain
     SkewNormal, NegBin, and Gamma pass through. Mirrors
-    ``training.scorecard._zero_inflated_mean``.
+    ``training.gate_mean._zero_inflated_mean``.
     """
     if dist in ("ZINB", "ZAGamma", "SkewNormal") and gate is not None:
         return base_mean * (1.0 - gate)

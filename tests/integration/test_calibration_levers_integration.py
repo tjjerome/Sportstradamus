@@ -93,11 +93,11 @@ def test_calibration_penalty_scores_skewnormal_then_pick_selects(monkeypatch):
         _calibration_penalty,
         _pick_calibrated_candidate,
     )
+    from sportstradamus.training.gate_shape import _gate4_pit_ks_threshold
     from sportstradamus.training.hyperparams import (
         DETERMINISTIC_FIXED_PARAMS,
         _materialise_fold_datasets,
     )
-    from sportstradamus.training.scorecard import _gate4_pit_ks_threshold
 
     rng = np.random.default_rng(3)
     n = 1500

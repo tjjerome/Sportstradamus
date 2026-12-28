@@ -17,13 +17,13 @@ from sportstradamus.helpers.distributions import _DP_PHI_CEILING
 from sportstradamus.skew_normal_centered import CenteredSkewNormal, _centered_to_direct
 from sportstradamus.training import baselines, calibration
 from sportstradamus.training.dispersion import _count_pit_frame, _dispersion_pit_ks_loss
-from sportstradamus.training.scorecard import (
+from sportstradamus.training.gate_shape import _randomized_pit_ks
+from sportstradamus.training.ship_config import TARGET_NORM_NONE
+from sportstradamus.training.skewnorm_dispersion import (
     _DISPERSION_C_BOUNDS,
     _DISPERSION_SKEW_BOUNDS,
-    _randomized_pit_ks,
     _served_sn_pit_ks,
 )
-from sportstradamus.training.ship_config import TARGET_NORM_NONE
 
 logger = get_logger(__name__)
 

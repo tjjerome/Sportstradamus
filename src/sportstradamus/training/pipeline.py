@@ -40,6 +40,7 @@ from sportstradamus.training.fit_diagnostics import (
     _step_evaluate_served,
     _zero_inflated_outcome_mean,
 )
+from sportstradamus.training.gate_shape import _gate4_pit_ks_threshold
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_two_part import (
     pin_two_part_grouping,
 )
@@ -64,7 +65,6 @@ from sportstradamus.training.model_strategy import (
 )
 from sportstradamus.training.plain_baseline import fit_plain_baseline, plain_diagnostics
 from sportstradamus.training.refit import finish_refit, lss_refit_rows, resolve_refit
-from sportstradamus.training.scorecard import _gate4_pit_ks_threshold
 from sportstradamus.training.shap import compute_market_importance
 from sportstradamus.training.splits import _step_build_splits
 from sportstradamus.training.structural_context import (

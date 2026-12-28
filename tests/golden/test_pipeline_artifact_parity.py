@@ -15,6 +15,7 @@ from sportstradamus.training import (
     fit_diagnostics,
     model_fit,
 )
+from sportstradamus.training.gate_probability import _brier_inputs
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
     STRUCTURAL_ROW_FIELDS,
 )
@@ -25,7 +26,6 @@ from sportstradamus.training.model_strategy import (
     validate_strategy_artifacts,
 )
 from sportstradamus.training.predictive import _pred_cdf_pmf
-from sportstradamus.training.scorecard import _brier_inputs
 from sportstradamus.training.splits import _step_build_splits
 
 SERVED_MEAN = np.array([2.4, 7.8])

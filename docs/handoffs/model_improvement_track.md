@@ -692,7 +692,7 @@ Entry: cell fails g4 (either direction) or g2/g3.
 - **Rung B — scale + shape (joint `(c, skew_cal)`, shipped).** Per-cell scale `c` fit so the
   served predictive PIT is Uniform, inside
   [`dispersion._step_calibrate_dispersion`](../../src/sportstradamus/training/dispersion.py) with
-  objective `scorecard._randomized_pit_ks`, applied via
+  objective `gate_shape._randomized_pit_ks`, applied via
   [`model_prob._dispersion_calibrate`](../../src/sportstradamus/model/model_prob.py). The
   additive skew `skew_cal` on the served SkewNormal `alpha` is fit *jointly* with `c` against
   the same PIT-KS — additive not multiplicative because the direct parameterization has a
@@ -717,7 +717,7 @@ Entry: cell fails g4 (either direction) or g2/g3.
   the fit at the gate's own statistic is the obvious move; minimizing CRPS does not guarantee a
   calibrated PIT. Built as
   [`dispersion._dispersion_pit_ks_loss`](../../src/sportstradamus/training/dispersion.py) (mirrors
-  `_dispersion_crps_loss`, swaps the objective for `scorecard._randomized_pit_ks`), selected by
+  `_dispersion_crps_loss`, swaps the objective for `gate_shape._randomized_pit_ks`), selected by
   `meditate --count-dispersion-objective pit_ks`; default `crps` keeps production. **Exp-3
   verdict — default flip NOT adopted:** directionally right, an order of magnitude too small to
   matter. A 44-cell offline replay (6 seeded half-splits, base shape recovered by dividing out
