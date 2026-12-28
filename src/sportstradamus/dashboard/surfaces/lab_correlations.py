@@ -27,6 +27,7 @@ from sportstradamus.dashboard.data import (
     sport_filtered,
 )
 from sportstradamus.dashboard.surfaces.lab_correlations_charts import (
+    MIN_PAIR_OBSERVATIONS,
     corr_heatmap,
     worst_driver_pair,
 )
@@ -49,6 +50,10 @@ _PARLAY_SCALAR_COLS = (
 # history (1.7M rows) can't choke the browser. The metrics below still use the full frame.
 _SCATTER_MAX = 20_000
 _SCATTER_SEED = 17
+# The calibration chart's bins: this many, evenly from 0 to this quantile of the predicted
+# probabilities. The section's hover counts the parlays outside them.
+_CALIBRATION_BINS = 10
+_CALIBRATION_TOP_QUANTILE = 0.95
 
 meta = load_resolve_meta()
 page_hero("CORRELATIONS", format_ts(meta["last_run"]) if meta.get("last_run") else None)
@@ -143,7 +148,11 @@ if len(above_line) > 0 and len(below_line) > 0:
             f"{unboosted_rate:.1%} unboosted — the copula may be over-adjusting.{driver_note}"
         )
 
-section("Pair matrix", hint="Stat-pair correlation matrix for one league.")
+section(
+    "Pair matrix",
+    hint="Stat-pair correlation matrix for one league. A pair averaged over fewer than "
+    f"{MIN_PAIR_OBSERVATIONS} team samples is left blank.",
+)
 # One matrix is per-league; reuse the sidebar's league selection instead of a second league
 # picker. With exactly one league in scope there's nothing to choose, so the selectbox only
 # appears when the sidebar leaves more than one league selected.
@@ -313,10 +322,18 @@ for platform in sorted(resolved["Platform"].unique()):
         st.plotly_chart(fig_miss, width="stretch")
 
 if "p_corr" in resolved.columns and resolved["p_corr"].notna().any():
-    section("Calibration", hint="Parlay calibration: predicted correlated probability vs hit rate.")
     cal_df = resolved.dropna(subset=["p_corr"]).copy()
-    bins = np.linspace(0, cal_df["p_corr"].quantile(0.95), 11)
+    bins = np.linspace(
+        0, cal_df["p_corr"].quantile(_CALIBRATION_TOP_QUANTILE), _CALIBRATION_BINS + 1
+    )
     cal_df["p_bin"] = pd.cut(cal_df["p_corr"], bins=bins)
+    section(
+        "Calibration",
+        hint="Parlay calibration: predicted correlated probability vs hit rate, in "
+        f"{_CALIBRATION_BINS} bins up to the predictions' {_CALIBRATION_TOP_QUANTILE:.0%} "
+        f"quantile. The {cal_df['p_bin'].isna().sum():,} of {len(cal_df):,} parlays outside "
+        "them are not drawn.",
+    )
     cal_stats = (
         cal_df.groupby("p_bin", observed=False)
         .agg(

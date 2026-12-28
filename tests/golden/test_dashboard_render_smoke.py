@@ -536,6 +536,16 @@ def _correlations_lab(monkeypatch, tmp_path, rows: list[dict]) -> AppTest:
     return at
 
 
+def _section_hints(at: AppTest) -> dict[str, str]:
+    """Every ``hero.section`` heading on the page that carries a hover hint, name to hint."""
+    pattern = r'class="section-kicker" title="([^"]*)">◈ ([^<]*)<'
+    return {
+        html.unescape(name): html.unescape(hint)
+        for m in at.markdown
+        for hint, name in re.findall(pattern, m.value)
+    }
+
+
 def test_lab_correlations_renders_heatmap_and_panels(monkeypatch, tmp_path):
     """P8 Task B3 smoke: Lab Correlations navigates clean with the new heatmap section."""
     at = _correlations_lab(monkeypatch, tmp_path, _PARLAY_ROWS)
@@ -549,6 +559,17 @@ def test_lab_correlations_tells_a_hit_from_a_miss_by_shape(monkeypatch, tmp_path
     shapes = {trace["name"]: trace["marker"]["symbol"] for trace in scatter["data"][:2]}
     assert set(shapes) == {"Hit", "Miss"}
     assert shapes["Hit"] != shapes["Miss"]
+
+
+def test_lab_correlations_says_what_its_charts_leave_out(monkeypatch, tmp_path):
+    """The calibration bins stop at the 95th percentile of the predictions and the pair matrix
+    blanks a thin pair; each section's hover now says so, the calibration with its count."""
+    at = _correlations_lab(monkeypatch, tmp_path, _PARLAY_ROWS)
+    hints = _section_hints(at)
+    # The fixture's two predictions are 0.147 and 0.127: the first lies past the last bin.
+    assert "95% quantile" in hints["Calibration"]
+    assert "1 of 2 parlays outside them are not drawn" in hints["Calibration"]
+    assert "fewer than 3 team samples is left blank" in hints["Pair matrix"]
 
 
 def _diag_row(league: str, market: str, i: int) -> dict:
@@ -600,9 +621,8 @@ _DIAG_ROWS = (
 )
 
 
-def test_lab_diagnostics_renders_market_table_and_start_here_strip(monkeypatch, tmp_path):
-    """P8 Task B4 smoke: Lab Diagnostics navigates clean with the worst-BSS-first table,
-    the "start here" tiles, and the Family/Norm meta columns.
+def _diagnostics_lab(monkeypatch, tmp_path, rows: list[dict]) -> AppTest:
+    """Lab Diagnostics over a prediction history of ``rows``.
 
     ``load_history`` reads through ``helpers.io.read_history``, which reads ``io``'s own
     ``HISTORY_PATH`` binding directly rather than the name ``dashboard.data`` imports —
@@ -610,7 +630,7 @@ def test_lab_diagnostics_renders_market_table_and_start_here_strip(monkeypatch, 
     above. Also needs ``st.cache_data.clear()`` — see the module docstring's third gap.
     """
     fixture = tmp_path / "history.parquet"
-    pd.DataFrame(_DIAG_ROWS).to_parquet(fixture)
+    pd.DataFrame(rows).to_parquet(fixture)
     monkeypatch.setattr("sportstradamus.helpers.io.HISTORY_PATH", fixture)
     monkeypatch.setattr("sportstradamus.dashboard.data.HISTORY_PATH", fixture)
     st.cache_data.clear()
@@ -621,11 +641,29 @@ def test_lab_diagnostics_renders_market_table_and_start_here_strip(monkeypatch, 
     at._page_hash = calc_hash("lab-diagnostics")  # see module docstring
     at.run()
     assert not at.exception
+    return at
+
+
+def test_lab_diagnostics_renders_market_table_and_start_here_strip(monkeypatch, tmp_path):
+    """P8 Task B4 smoke: Lab Diagnostics navigates clean with the worst-BSS-first table,
+    the "start here" tiles, and the Family/Norm meta columns."""
+    at = _diagnostics_lab(monkeypatch, tmp_path, _DIAG_ROWS)
     assert _hero_kicker(at) == "DIAGNOSTICS"
     assert any("Posted sides only" in m.value for m in at.markdown)
     tile_labels = set(_stat_cells(at))
     assert {"NBA - PTS", "NBA - AST"} <= tile_labels
     assert "NBA - REB" not in tile_labels
+
+
+def test_lab_diagnostics_says_what_its_charts_leave_out(monkeypatch, tmp_path):
+    """The reliability bins open above an even chance, the sharpness view stops at the busiest
+    markets and a thin cell gets no row; each section's hover now says so."""
+    rows = [{**row, "Win Prob": 0.45} if i < 10 else row for i, row in enumerate(_DIAG_ROWS)]
+    hints = _section_hints(_diagnostics_lab(monkeypatch, tmp_path, rows))
+    assert "10 of 50 offers at or under 50% are not drawn" in hints["Reliability"]
+    assert "12 markets" in hints["Sharpness"]
+    assert "fewer than 5" in hints["Accuracy"]
+    assert "fewer than 20" in hints["Murphy decomposition"]
 
 
 def _training_cell(league: str, market: str, *, ship: bool, n_fails: int) -> dict:

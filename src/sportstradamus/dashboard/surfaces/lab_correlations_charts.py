@@ -11,7 +11,7 @@ from sportstradamus.helpers import market_display_name
 
 # Market pairs aggregated from fewer than this many (team x rank-prefix) rows
 # are too thin to trust — masked out of the heatmap rather than shown.
-_MIN_PAIR_OBSERVATIONS = 3
+MIN_PAIR_OBSERVATIONS = 3
 
 # theme.DIVERGING_COLORS is light-centred (cream at rho ~ 0) for white backgrounds; on the
 # app's dark surface a full grid of near-zero cells reads as a jarring bright block. Re-anchor
@@ -43,7 +43,7 @@ def corr_heatmap(summary: pd.DataFrame, league: str, scope: str) -> go.Figure:
     if scoped.empty:
         return go.Figure(data=[go.Heatmap(x=[], y=[], z=[])])
 
-    thin = scoped["n_teams"] < _MIN_PAIR_OBSERVATIONS
+    thin = scoped["n_teams"] < MIN_PAIR_OBSERVATIONS
     pivot = scoped.assign(rho_mean=scoped["rho_mean"].mask(thin)).pivot(
         index="market_b", columns="market_a", values="rho_mean"
     )

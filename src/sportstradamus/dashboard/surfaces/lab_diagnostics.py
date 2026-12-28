@@ -62,6 +62,8 @@ _LOW_SHARPNESS_STD = 0.04
 # Murphy decomposition.
 _MIN_ACCURACY_OFFERS = 5
 _MIN_DECOMPOSITION_OFFERS = 20
+# Markets the sharpness view draws, the ones with the most offers first.
+_SHARPNESS_MARKETS = 12
 # Fewest predictions that make an interval's coverage worth reading: in all, and in one league.
 _MIN_COVERAGE_PREDICTIONS = 20
 _MIN_LEAGUE_COVERAGE_PREDICTIONS = 10
@@ -137,7 +139,8 @@ if cutoff is not None:
 section(
     "Accuracy",
     hint="Accuracy by league-market. Posted sides only: a side the platform never posted was "
-    "never a bet. Each offer counts once per platform.",
+    "never a bet. Each offer counts once per platform. A league-market with fewer than "
+    f"{_MIN_ACCURACY_OFFERS} offers gets no row here, in Bias or in Skill.",
 )
 market_rows = []
 for (league, market), grp in df.groupby(["League", "Market"]):
@@ -222,7 +225,11 @@ if not market_df.empty:
     bias_df = bias_df.sort_values("Balance")
     st.plotly_chart(bias_bar(bias_df), width="stretch")
 
-section("Sharpness", hint="Prediction sharpness: the spread of Win Prob per market.")
+section(
+    "Sharpness",
+    hint="Prediction sharpness: the spread of Win Prob per market, for the "
+    f"{_SHARPNESS_MARKETS} markets with the most offers.",
+)
 selected_league = st.selectbox(
     "League for sharpness view",
     ["All", *sorted(df["League"].unique())],
@@ -232,7 +239,7 @@ selected_league = st.selectbox(
 sharp_df = df if selected_league == "All" else df.loc[df["League"] == selected_league]
 
 if not sharp_df.empty:
-    markets_to_show = sorted(sharp_df["Market"].value_counts().head(12).index)
+    markets_to_show = sorted(sharp_df["Market"].value_counts().head(_SHARPNESS_MARKETS).index)
     sharp_subset = sharp_df.loc[sharp_df["Market"].isin(markets_to_show)]
     st.plotly_chart(sharpness_histogram(sharp_subset, "Win Prob"), width="stretch")
 
@@ -262,10 +269,14 @@ if "Projection" in df.columns and "Line" in df.columns:
     div_stats["Div_Bucket"] = div_stats["Div_Bucket"].astype(str)
     st.plotly_chart(ev_divergence_bar(div_stats), width="stretch")
 
-section("Reliability", hint="Forecast quality by proper scoring rules: the reliability diagram.")
 cal_df = df.copy()
 bins = np.linspace(0.5, 1.0, 11)
 cal_df["bin"] = pd.cut(cal_df["Win Prob"], bins=bins)
+section(
+    "Reliability",
+    hint="Forecast quality by proper scoring rules: the reliability diagram. The "
+    f"{cal_df['bin'].isna().sum():,} of {len(cal_df):,} offers at or under 50% are not drawn.",
+)
 cal_stats = (
     cal_df.groupby("bin", observed=False)
     .agg(
@@ -288,7 +299,8 @@ section(
     "Murphy decomposition",
     hint="Brier score decomposition (Murphy 1973): BS = Reliability - Resolution + "
     "Uncertainty. Good models have low reliability (well-calibrated) and high resolution "
-    "(discriminative).",
+    "(discriminative). A league-market with fewer than "
+    f"{_MIN_DECOMPOSITION_OFFERS} offers gets no bar.",
 )
 decomp_rows = []
 for (league, market), grp in df.groupby(["League", "Market"]):
