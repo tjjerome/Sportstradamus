@@ -1131,6 +1131,14 @@ def test_cli_run_auth_error_exits_nonzero(monkeypatch, tmp_path):
     assert "expired" in result.output.lower()
 
 
+def test_cli_verify_rejects_a_catalog_path_that_names_no_file(tmp_path):
+    """Once 'Catalog is empty. Nothing to verify.' and exit 0, which cron reads as verified."""
+    result = CliRunner().invoke(fp_fetch, ["verify", "--catalog", str(tmp_path / "catalog.jsn")])
+
+    assert result.exit_code == 2, result.output
+    assert "does not exist" in result.output
+
+
 def test_cli_list_empty_catalog(tmp_path):
     catalog_path = tmp_path / "catalog.json"
     catalog_path.write_text("[]")

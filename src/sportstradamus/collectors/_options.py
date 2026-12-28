@@ -26,7 +26,7 @@ BACKFILL_WEEK_PAUSE_S: tuple[float, float] = (8.0, 28.0)
 CATALOG_OPTION = click.option(
     "--catalog",
     "catalog_path",
-    type=click.Path(path_type=Path, dir_okay=False),
+    type=click.Path(exists=True, path_type=Path, dir_okay=False),
     default=None,
     help="Override catalog path (default: bundled config).",
 )
