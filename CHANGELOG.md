@@ -17,6 +17,8 @@ reproduce the pre-release results.
 - `scripts/check.sh --full` gates on mypy (every module outside the ratchet list in `pyproject.toml`), vulture dead code and ruff's security rules; CI adds gitleaks, pip-audit and a pinned skip list (`tests/ci_skips.txt`).
 - A `DeprecationWarning` or `FutureWarning` raised from our own modules fails the test that reaches it.
 - `[tool.mutmut]` and CONTRIBUTING "Mutation runs": the payout and entry-pricing arithmetic, 964 of 1,050 mutants killed.
+- Two guard tests: the package imports only modules the main dependency group declares, and no module reaches another module's underscore name.
+- `/deep-clean`: the owner's code and UI checklists as a whole-repo sweep to run before a major version (`.claude/skills/deep-clean/`); `/tidy` stays the pass over one diff.
 - Closed-form tests for flex contributions, void repricing and Combo quotes, and each distribution family's price against scipy.
 - Constellation stars sit on their drawing: a busy game's extra stars trace its lines, and 80 templates' line-work was redrawn to follow the art.
 - Entries holding a game line carry an EV at the app's posted prices, in the search and on the slip, so one can be a game's best entry.
@@ -61,6 +63,9 @@ reproduce the pre-release results.
 ### Changed
 - The five largest modules are split along their seams, outputs bit-identical on a parity harness: `training/pipeline.py` (5,251 → 807 lines, 17 stage modules), `training/scorecard.py` (3,185 → 643, gates in `training/gate_*.py`), `stats/base.py` (2,975 → 2,029), `training/model_strategy/sweep.py` (2,566 → 714, `sweep_*.py`), `stats/nfl.py` (2,083 → 1,252). No re-export bridges: a moved name is imported from its new module (`docs/ARCHITECTURE.md` §Package Map).
 - The gate functions, ship-gate thresholds and bootstrap helpers other modules import are public names (`gate6_legs`, `SHIP_GATES`, `bootstrap_mean_ci`).
+- Every name another module or a test imports is public: 277 lost their underscore, and so did eight modules (`strategies/ledger_{bankroll,selection,settlement,store}.py`, `training/group_conditional_cdf/pipeline_steps_*.py`). `training.hyperparams._BoundedResponseFn` keeps its name because saved models store it.
+- Tests drive public functions, pipeline stages and commands instead of private helpers.
+- CLI spellings: `ship graduation --model-stats` / `--live-metrics` (was `--model-stats-path` / `--live-metrics-path`), and `--out` (was `--output`) on `admin backfill-history-eras` and `admin backfill-live-metrics`. `reflect --league` takes one of the five leagues.
 - `Stats.get_stats`, `get_volume_stats` and `check_combo_markets` require `date`; `base_profile`, `profile_market` and `get_depth` read today when called, not when stats was imported.
 - Failures that passed quietly now raise: a malformed meta file, a collector source answering 1xx or 3xx, an unknown FantasyPoints file kind, a two-part frame without its row contract.
 - Time zones come from `zoneinfo`; the owner's zone is `helpers.config.OWNER_ZONE` and the game day's zone `simulation.inputs.GAME_DAY_ZONE`.
@@ -136,8 +141,12 @@ reproduce the pre-release results.
 - Dependencies nothing imported: `pytz`, `line-profiler` (and its decorators on nine production functions), `h5py`, `scrapeops-python-requests`, `protobuf`, `sphinx-pdj-theme`, `sphinx-pyproject`.
 - Dead code in every package, with the tests that covered only it: `scripts/model_calibration/test_model_weight.py`, `fit_distro`, the group-CDF `StrategyConfig` dispatcher, the `Stats.parse_game` hook, `collector_snapshots.load_asof`, unread stats attributes and training arguments.
 - Two job logs tracked by accident (`logs/2026-05-07/`).
+- CLI options that did nothing: `fetch fp run|backfill --no-cache` (and the request body behind it) and `fetch fp import-curl --response-format`.
 
 ### Fixed
+- A bad command-line argument is a usage error that says what to pass, not a traceback: `reflect --league`, `bet kelly --bankroll`, `bet pickem --date`, `fetch fp import-curl`, `admin merge-archives`, `ship config --meta` and `fetch … verify --catalog`; `bet pickem` with no pool or board names the missing file.
+- `ship config --prune --dry-run` lists what the real run would prune; it read the file the dry run had not written.
+- The story build takes no median of a team with no total, so prophecize logs no `Mean of empty slice` warning.
 - `simulate game AWAY@HOME` with no `--date` reads today in the game day's zone, not off the box's clock.
 - A one-league `model_stats` send stops when a new bool or int column cannot be left empty on the other leagues' rows.
 - One Underdog alternate-line block page costs that market's rungs, not the whole board.
