@@ -182,10 +182,21 @@ def test_other_http_failures_still_raise(monkeypatch):
             s.parse_pbp(1, TEAM, s.season_start.year)
 
 
+# The weekly PFR stats the pbp parse reads.
+_PFR_WEEKLY_STATS = [
+    "times_pressured",
+    "rushing_broken_tackles",
+    "receiving_broken_tackles",
+    "rushing_yards_after_contact_avg",
+    "receiving_drop_pct",
+    "passing_drop_pct",
+]
+
+
 def test_pfr_spells_the_rams_like_the_logs(monkeypatch):
     s = _stats(monkeypatch, _ftn)
     pfr = pd.DataFrame(
-        {c: [0.0, 0.0] for c in nfl_module._PFR_WEEKLY_COLUMNS}
+        {c: [0.0, 0.0] for c in _PFR_WEEKLY_STATS}
         | {"pfr_player_name": ["Rams QB", "Seahawks QB"], "week": [1, 1]}
         | {"team": ["LA", TEAM], "opponent": [TEAM, "LA"]}
     )
@@ -214,6 +225,26 @@ _FTN_HELD = [
     "2026_06_MIA_SEA",
 ]
 _PFR_HELD = ["2026_01_NE_SEA", "2026_03_SEA_LAR", "2026_05_SEA_TB", "2026_06_MIA_SEA"]
+# The team-week columns only FTN charting feeds, those only weekly PFR feeds, and the
+# player columns the two sources feed: a week parsed before its game reached one is all zero.
+_FTN_TEAM_COLUMNS = [
+    "first_read_success_rate",
+    "first_read_success_rate_allowed",
+    "first_read_epa",
+    "first_read_epa_allowed",
+    "blitz_rate",
+    "epa_per_blitz",
+    "epa_allowed_per_blitz",
+]
+_PFR_TEAM_COLUMNS = ["pressure_per_pass", "pressure_allowed_per_pass"]
+_LATE_SOURCE_PLAYER_COLUMNS = [
+    "first read targets per route run",
+    "first read target share",
+    "receiver drops",
+    "breakaway yards",
+    "broken tackles",
+    "drop rate",
+]
 
 
 def test_reopen_sends_back_team_weeks_a_source_published_late(monkeypatch):
@@ -234,8 +265,8 @@ def test_reopen_sends_back_team_weeks_a_source_published_late(monkeypatch):
     s.teamlog = pd.DataFrame(
         [
             {"season": season, "week": week, "team": TEAM}
-            | dict.fromkeys(nfl_module._FTN_TEAM_COLUMNS, 0.0 if ftn_zero else 0.4)
-            | dict.fromkeys(nfl_module._PFR_TEAM_COLUMNS, 0.0 if pfr_zero else 0.3)
+            | dict.fromkeys(_FTN_TEAM_COLUMNS, 0.0 if ftn_zero else 0.4)
+            | dict.fromkeys(_PFR_TEAM_COLUMNS, 0.0 if pfr_zero else 0.3)
             # Published columns can hold a genuine zero: a defense that never blitzed or pressured.
             | {"blitz_rate": 0.0, "pressure_per_pass": 0.0}
             for season, week, _, ftn_zero, pfr_zero in weeks
@@ -244,7 +275,7 @@ def test_reopen_sends_back_team_weeks_a_source_published_late(monkeypatch):
     s.gamelog = pd.DataFrame(
         [
             {"season": season, "week": week, "team": TEAM, "game id": game}
-            | dict.fromkeys(nfl_module._LATE_SOURCE_PLAYER_COLUMNS, 0.0)
+            | dict.fromkeys(_LATE_SOURCE_PLAYER_COLUMNS, 0.0)
             for season, week, game, _, _ in weeks
         ]
     )
@@ -255,7 +286,7 @@ def test_reopen_sends_back_team_weeks_a_source_published_late(monkeypatch):
     # still unpublished, week 4's zero PFR columns still lack their game though FTN holds
     # it, week 5 parsed fine, and 2025 is not this season.
     reopened = {(2026, 1), (2026, 3), (2026, 6)}
-    flagged = s.gamelog[nfl_module._LATE_SOURCE_PLAYER_COLUMNS].isna().all(axis=1)
+    flagged = s.gamelog[_LATE_SOURCE_PLAYER_COLUMNS].isna().all(axis=1)
     assert set(zip(s.gamelog.season[flagged], s.gamelog.week[flagged], strict=True)) == reopened
     assert not s.gamelog.loc[~flagged].isna().any().any()
     kept = set(zip(s.teamlog.season, s.teamlog.week, strict=True))
@@ -268,7 +299,7 @@ def test_backfill_rebuilds_one_team_row_per_season_of_a_shared_week(monkeypatch)
     s = StatsNFL()
     s.gamelog = pd.DataFrame(
         {"season": [2024, 2025], "week": 5, "team": TEAM, "gameday": ["2024-10-06", "2025-10-05"]}
-        | dict.fromkeys(nfl_module._LATE_SOURCE_PLAYER_COLUMNS, np.nan)
+        | dict.fromkeys(_LATE_SOURCE_PLAYER_COLUMNS, np.nan)
     )
     s.teamlog = pd.DataFrame(columns=["season", "week", "team"])
     monkeypatch.setattr(s, "_backfill_schedule_fields", lambda i, row, sched: None)
@@ -286,7 +317,18 @@ def test_backfill_rebuilds_one_team_row_per_season_of_a_shared_week(monkeypatch)
 def test_current_season_pbp_skips_the_unpublished_participation_file(monkeypatch):
     roster_season = 2026
     calls: list[dict] = []
-    frame = pd.DataFrame({"play_id": [1]})
+    # One target and no qualifying passer or rusher: the receiver's cpoe is the whole table.
+    frame = pd.DataFrame(
+        {
+            "passer_player_id": [None],
+            "rusher_player_id": [None],
+            "play_type": ["pass"],
+            "qb_epa": [np.nan],
+            "success": [np.nan],
+            "receiver_player_id": ["00-1"],
+            "cpoe": [4.0],
+        }
+    )
 
     def import_pbp_data(years, **kwargs):
         calls.append(kwargs)
@@ -300,8 +342,14 @@ def test_current_season_pbp_skips_the_unpublished_participation_file(monkeypatch
 
     monkeypatch.setattr(nfl_pbp_agg.nflr, "get_current_season", get_current_season)
     monkeypatch.setattr(nfl_pbp_agg.nfl, "import_pbp_data", import_pbp_data)
+    monkeypatch.setattr(
+        nfl_pbp_agg.nfl, "import_ngs_data", lambda kind, years: pd.DataFrame({"week": []})
+    )
+    monkeypatch.setattr(nfl_pbp_agg, "_load_fp_te_inputs", lambda year: (None, None))
 
-    assert nfl_pbp_agg._safe_import_pbp(roster_season) is frame
+    aggregates = nfl_pbp_agg.compute_pbp_season_aggregates(roster_season)
+
+    assert aggregates.to_dict() == {"pbp_catch_rate_over_expected": {"00-1": 4.0}}
     assert calls == [{"include_participation": False}]
 
 
