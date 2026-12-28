@@ -60,6 +60,7 @@ from sportstradamus.training.model_strategy import (
     sweep_cells,
     sweep_corners,
     sweep_ledger,
+    sweep_report,
     sweep_scoring,
     sweep_search,
     sweep_trials,
@@ -2127,12 +2128,12 @@ def test_stat_meta_edit_is_family_aware():
         "structural_strategy": BASE_STRUCTURAL_STRATEGY,
         "controls_json": controls_json(sn_controls),
     }
-    assert sweep._stat_meta_edit(sn) == (
+    assert sweep_report._stat_meta_edit(sn) == (
         "dist=SkewNormal, target_normalization=centered_additive_mean10, dist_training_loss=nll, "
         "sn_param=centered, blending=crps, posthoc=prob_recal_platt"
     )
     receiving_base = {**sn, "league": "NFL", "market": "receiving yards"}
-    assert sweep._stat_meta_edit(receiving_base).endswith("posthoc=prob_recal_platt")
+    assert sweep_report._stat_meta_edit(receiving_base).endswith("posthoc=prob_recal_platt")
     # Count families persist dist first (pins the winning family, e.g. a ZINB→NegBin flip) and
     # pin target_normalization=none, which a win on a continuous-configured cell would otherwise
     # leave carrying a slug ship_config._validate_cell rejects.
@@ -2152,7 +2153,7 @@ def test_stat_meta_edit_is_family_aware():
         "structural_strategy": BASE_STRUCTURAL_STRATEGY,
         "controls_json": controls_json(zinb_controls),
     }
-    assert sweep._stat_meta_edit(zinb) == (
+    assert sweep_report._stat_meta_edit(zinb) == (
         "dist=ZINB, dist_training_loss=nll, count_dispersion_objective=pit_ks, blending=nll, "
         "posthoc=none, zinb_mode=hurdle, target_normalization=none"
     )
@@ -2171,7 +2172,7 @@ def test_stat_meta_edit_is_family_aware():
         "structural_strategy": BASE_STRUCTURAL_STRATEGY,
         "controls_json": controls_json(negbin_controls),
     }
-    assert sweep._stat_meta_edit(negbin) == (
+    assert sweep_report._stat_meta_edit(negbin) == (
         "dist=NegBin, dist_training_loss=nll, count_dispersion_objective=crps, blending=crps, "
         "posthoc=roe_mean, target_normalization=none"
     )
@@ -2187,7 +2188,7 @@ def test_stat_meta_edit_is_family_aware():
     # The method rides the ``posthoc`` calibration pool: its slug is the persisted posthoc
     # value, and no separate structural_strategy field is written. Unlike a base family it also
     # persists hpo_selection, because a structural spec pins the whole recipe.
-    assert sweep._stat_meta_edit(structural) == (
+    assert sweep_report._stat_meta_edit(structural) == (
         "dist=SkewNormal, target_normalization=ratio_meanyr, dist_training_loss=crps, "
         f"sn_param=direct, blending=nll, posthoc={RUSHING}, hpo_selection=loss"
     )
@@ -2787,7 +2788,7 @@ def test_cell_summary_shows_discounted_slack_and_risk(capsys, monkeypatch):
             }
         ]
     )
-    sweep._print_cell_summary(board)
+    sweep_report._print_cell_summary(board)
     out = capsys.readouterr().out
     assert "disc slack" in out and "risk" in out
     corner_line = next(line for line in out.splitlines() if "SkewNormal" in line)
@@ -2800,7 +2801,7 @@ def test_cell_summary_shows_discounted_slack_and_risk(capsys, monkeypatch):
 def test_rollup_prints_calibrated_expectations_and_skips_thin_ledger(capsys):
     board = pd.DataFrame({"league": ["WNBA"], "market": ["AST"], "ships": [False]})
 
-    sweep._print_board_rollup(board)  # no ledger at all
+    sweep_report._print_board_rollup(board)  # no ledger at all
     assert "P(ship)" not in capsys.readouterr().out
 
     count_row = {"distribution": "NegBin", "strategy_slug": "NegBin"}
@@ -2813,7 +2814,7 @@ def test_rollup_prints_calibrated_expectations_and_skips_thin_ledger(capsys):
         + [_ledger_row(source="seed/incumbent", ship=True)]  # no board slack → not usable
     )
     pd.DataFrame(rows).to_csv(sweep_ledger.NOMINEE_LEDGER_PATH, index=False)
-    sweep._print_board_rollup(board)
+    sweep_report._print_board_rollup(board)
     out = capsys.readouterr().out
     assert "P(ship)" in out and "(9 ledger nominees)" in out
     assert "50% (4)" in out  # continuous, <0.05
@@ -2826,11 +2827,11 @@ def test_rollup_prints_calibrated_expectations_and_skips_thin_ledger(capsys):
         source="rewritten label", board_slack=[0.03] * 4 + [0.10] * 4 + [0.20, None]
     )
     echoed.to_csv(sweep_ledger.NOMINEE_LEDGER_PATH, index=False)
-    sweep._print_board_rollup(board)
+    sweep_report._print_board_rollup(board)
     assert "(9 ledger nominees)" in capsys.readouterr().out
 
     pd.DataFrame(rows[:7]).to_csv(sweep_ledger.NOMINEE_LEDGER_PATH, index=False)
-    sweep._print_board_rollup(board)
+    sweep_report._print_board_rollup(board)
     assert "P(ship)" not in capsys.readouterr().out
 
 
@@ -2860,10 +2861,10 @@ def test_compress_corner_orders_family_first_and_clamps_to_budget():
         "dist": "SkewNormal",
         "normalization": "centered_additive_eb_meanyr_k10",
     }
-    label = progress.compress_corner(sweep._axis_order(corner), 200)
+    label = progress.compress_corner(sweep_report._axis_order(corner), 200)
     assert label.startswith("SkewNormal centered")  # family first, then registry axis order
     assert "posthoc=" not in label  # axis names are dropped; values are positional
-    assert len(progress.compress_corner(sweep._axis_order(corner), 20)) == 20
+    assert len(progress.compress_corner(sweep_report._axis_order(corner), 20)) == 20
 
 
 @pytest.mark.parametrize(
