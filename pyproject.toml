@@ -101,7 +101,7 @@ pylint = "^4.0.9"        # duplicate-code detector only; see [tool.pylint.*]
 # a silent 280 MB re-download. Bumping this line means running `playwright install`.
 playwright = "1.62.0"
 pytest-cov = "^7.1.0"
-vulture = "^2.16"        # dead-code gate; allowlist in scripts/vulture_allowlist.py
+vulture = "^2.16"        # dead-code gate; [tool.vulture] below
 pip-audit = "^2.10"      # lockfile vulnerability scan (CI)
 mutmut = "^3.3"          # mutation runs on the pricing modules; see CONTRIBUTING.md
 
@@ -455,6 +455,46 @@ ignore-comments = true
 ignore-docstrings = true
 ignore-imports = true
 ignore-signatures = true
+
+# Dead-code gate (scripts/check.sh --full). A name vulture cannot see being used is listed
+# here with how it is used; anything else it reports is deleted, not listed.
+[tool.vulture]
+paths = ["src/sportstradamus"]
+exclude = ["*/data/*"]
+min_confidence = 60
+# click registers a command by decorating it.
+ignore_decorators = ["@*.command", "@*.group", "@click.*"]
+ignore_names = [
+    # Record fields read by name: dataclasses.asdict, getattr over a field list, a parquet row.
+    "error_class", "error_message", "http_status", "response_preview", "spec_name",
+    "target_share", "red_zone_target_share", "carry_share", "red_zone_carry_share",
+    "top_decile_mean",
+    # Keys of the persisted group-CDF calibration blobs: TypedDict fields, written and read
+    # as dict keys.
+    "role_boundary", "rb_boundary_residual", "missing_book", "schema_version",
+    "line_probability_only", "temperature_fit_scope", "probability_pool", "position_cdf",
+    "affine_bounds", "fit_audit", "oof_mapped_low", "oof_mapped_high", "oof_candidate_over",
+    # A LightGBM Dataset setting, assigned on the object.
+    "free_raw_data",
+    # torch.distributions' protocol, read by torch and lightgbmlss.
+    "arg_constraints", "has_rsample", "rsample", "distribution_arg_names",
+    # Cache keys: arguments streamlit hashes and the function never reads.
+    "offers_path", "offers_mtime", "corr_mtime", "catalog_mtime_ns",
+    # scipy's optimiser passes these to its callback.
+    "xk", "convergence",
+    # Schema constants the tests hold a frame's columns to.
+    "CALIBRATION_COLS", "LEG_FIELDS",
+    # Hand tools the docs name: the prop price scorecard (docs/data_collectors.md) and the
+    # story-log reader (docs/story_voice.md, docs/OPERATIONS.md).
+    "prop_price_scorecard", "read_story_log",
+    # Kept unwired on purpose for a marginalized-ZINB head (docs/operation_ship_references.md).
+    "_ZeroTruncatedNB",
+    # The exact integer kernel, research-only until the owner picks a push contract
+    # (docs/handoffs/model_improvement_track.md "Structured integer follow-on").
+    "randomized_pit", "settlement_probabilities",
+    # The integration suite's training entry: five live-path tests fit through these.
+    "fit_predict_params", "fit_predict_hurdle_params",
+]
 
 # Mutation testing, run by hand on the pricing arithmetic (CONTRIBUTING.md "Mutation runs");
 # not a gate. Point source_paths at another module to test its tests.

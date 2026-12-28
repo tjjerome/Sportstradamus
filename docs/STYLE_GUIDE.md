@@ -206,6 +206,10 @@ that are almost always true. A loud traceback beats a quiet wrong answer.
 - No commented-out code. A layer that only forwards is dead code (§10, §18.7).
 - **Orphans:** after removing a caller, grep every call site; delete a zero-caller method along
   with the tests that cover only it.
+- `vulture` (`[tool.vulture]` in `pyproject.toml`, run by `check.sh --full`) fails on an unused
+  function, class, variable or attribute. A name it cannot see being used (a record field read
+  by name, a library protocol attribute) goes in `ignore_names` with how it is used; anything
+  else it reports is deleted.
 
 ---
 
@@ -217,6 +221,10 @@ that are almost always true. A loud traceback beats a quiet wrong answer.
 - Pin via Poetry. Heavy dependencies are core dependencies imported at module top (§5).
 - PyTorch is CPU-only from a custom Poetry source; weigh the production install before changing
   it.
+- CI audits the installed lockfile with `pip-audit` on every push and weekly. An advisory with
+  no fixed release is ignored by id in the workflow, with why it cannot be reached here.
+  Dependabot raises one grouped PR a week for minor and patch bumps and a PR of its own for a
+  major one.
 
 ---
 
@@ -363,12 +371,15 @@ Every layer binds every contributor; `scripts/check.sh` is the one home of the c
 | complexity ratchet (`.claude/hooks/complexity-gate.py`, §10 limits) | pre-commit (staged), Claude edit hook | yes |
 | no bare/optional-import `except` (`scripts/check_defensive_except.py`) | pre-commit | yes |
 | `pytest` (default run: everything but `slow`, `integration`, `diagnostics`) | `check.sh`, CI | yes |
-| `mypy` (modules outside the ratchet list), `pytest -m slow`, `pytest -m integration -n0`, pylint duplicate-code | `check.sh --full`: pre-push, CI | yes |
+| `mypy` (modules outside the ratchet list), `vulture`, `pytest -m slow`, `pytest -m integration -n0`, pylint duplicate-code | `check.sh --full`: pre-push, CI | yes |
+| `gitleaks` (new secrets; history findings baselined in `.gitleaksignore`) | pre-commit (staged), CI | yes |
+| `pip-audit` (lockfile advisories) | CI, weekly | yes |
 | `pytest -m diagnostics` | CI | yes |
 
 Claude Code sessions add edit-time hooks and the `/tidy` skill (`.claude/README.md`); nothing
 depends on them that this table does not also enforce. Configuration lives in `pyproject.toml`
-(`[tool.ruff]`, `[tool.mypy]`, `[tool.pylint]`) and `.pre-commit-config.yaml`.
+(`[tool.ruff]`, `[tool.mypy]`, `[tool.vulture]`, `[tool.pylint]`, `[tool.pytest.ini_options]`)
+and `.pre-commit-config.yaml`.
 
 Every entry in the Ruff `ignore` list is a standing decision with its reason beside it; a rule
 with no entry is enforced. When `ruff` flags something that feels wrong, fix this guide or the

@@ -62,7 +62,7 @@ The creds stub is just empty strings:
 
 ```bash
 scripts/check.sh          # fast: ruff check + format, the default pytest run
-scripts/check.sh --full   # + mypy, slow tests, integration (fake mode, no network), duplicate-code
+scripts/check.sh --full   # + mypy, vulture, slow tests, integration (fake mode, no network), duplicate-code
 ```
 
 Run the fast gate as you work; `--full` must pass before a PR is ready (the

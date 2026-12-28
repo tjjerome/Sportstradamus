@@ -16,7 +16,7 @@ something one person fixes months later.
 
 ```bash
 scripts/check.sh          # fast: ruff check + format, the default pytest run (≤ 30 s)
-scripts/check.sh --full   # + slow tests, integration (fake mode), pylint duplicate-code
+scripts/check.sh --full   # + mypy, vulture, slow tests, integration (fake mode), pylint duplicate-code
 ```
 
 Run the fast gate after every change and `--full` before a push (the git pre-push hook runs it;
