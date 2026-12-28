@@ -88,13 +88,15 @@ def test_calibration_penalty_scores_skewnormal_then_pick_selects(monkeypatch):
 
     from sportstradamus.helpers import set_model_start_values
     from sportstradamus.skew_normal import SkewNormal
-    from sportstradamus.training import baselines
-    from sportstradamus.training import pipeline as pipeline_mod
+    from sportstradamus.training import baselines, calibrated_search
+    from sportstradamus.training.calibrated_search import (
+        _calibration_penalty,
+        _pick_calibrated_candidate,
+    )
     from sportstradamus.training.hyperparams import (
         DETERMINISTIC_FIXED_PARAMS,
         _materialise_fold_datasets,
     )
-    from sportstradamus.training.pipeline import _calibration_penalty, _pick_calibrated_candidate
     from sportstradamus.training.scorecard import _gate4_pit_ks_threshold
 
     rng = np.random.default_rng(3)
@@ -147,23 +149,23 @@ def test_calibration_penalty_scores_skewnormal_then_pick_selects(monkeypatch):
     }
     n_feat = X.shape[1]
     sn_ks_probes = []
-    real_sn_ks = pipeline_mod._served_sn_pit_ks
+    real_sn_ks = calibrated_search._served_sn_pit_ks
 
     def _spy_sn_ks(mean, sigma, skew, y, c, s, gate=None):
         sn_ks_probes.append((float(c), float(s)))
         return real_sn_ks(mean, sigma, skew, y, c, s, gate)
 
-    monkeypatch.setattr(pipeline_mod, "_served_sn_pit_ks", _spy_sn_ks)
+    monkeypatch.setattr(calibrated_search, "_served_sn_pit_ks", _spy_sn_ks)
 
     blend_weights = []
-    real_blend_fit = pipeline_mod.calibration.fit_blend_weight
+    real_blend_fit = calibrated_search.calibration.fit_blend_weight
 
     def _spy_blend_fit(*args, **kwargs):
         w = real_blend_fit(*args, **kwargs)
         blend_weights.append(float(np.asarray(w).ravel()[0]))
         return w
 
-    monkeypatch.setattr(pipeline_mod.calibration, "fit_blend_weight", _spy_blend_fit)
+    monkeypatch.setattr(calibrated_search.calibration, "fit_blend_weight", _spy_blend_fit)
     served_pit_ks = _calibration_penalty(splits, dist_info)
 
     # The trial artifacts the evaluator now consumes: a real cv per candidate with explicit

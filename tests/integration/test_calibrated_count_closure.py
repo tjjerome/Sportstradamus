@@ -24,8 +24,8 @@ from lightgbmlss.distributions.ZINB import ZINB
 
 from sportstradamus import data
 from sportstradamus.stats import StatsNBA
+from sportstradamus.training.calibrated_search import _calibration_penalty
 from sportstradamus.training.hyperparams import DETERMINISTIC_FIXED_PARAMS
-from sportstradamus.training.pipeline import _calibration_penalty
 
 # Same subsample budget as the other live-path fixtures: one evaluator call is one
 # two-fold 30-round cv, so two families stay well under the suite's per-test wall-time.

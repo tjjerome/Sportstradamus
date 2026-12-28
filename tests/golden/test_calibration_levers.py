@@ -56,7 +56,7 @@ def test_pick_calibrated_candidate_infeasible_uses_one_se_rule():
     """When no trial clears the raw threshold, the pick is the lowest-CRPS trial within one
     KS sampling SE of the best-calibrated trial — never the bare min-pit_ks trial, the
     single most winner's-cursed of ~300 noisy KS draws (Lever-1-v3 brief, R3)."""
-    from sportstradamus.training.pipeline import _pick_calibrated_candidate
+    from sportstradamus.training.calibrated_search import _pick_calibrated_candidate
 
     # SE = 0.2606/sqrt(970) ≈ 0.0084: 0.081 sits inside min 0.080 + SE, 0.095 outside.
     candidates = [
@@ -109,9 +109,9 @@ def test_predict_cv_oof_params_matches_predict_lss_params_layout():
 
     from sportstradamus.helpers import set_model_start_values
     from sportstradamus.skew_normal import SkewNormal
+    from sportstradamus.training.calibrated_search import predict_cv_oof_params
     from sportstradamus.training.hyperparams import _materialise_fold_datasets
     from sportstradamus.training.lss_fit import predict_lss_params
-    from sportstradamus.training.pipeline import predict_cv_oof_params
 
     rng = np.random.default_rng(0)
     n = 300
@@ -166,7 +166,7 @@ def test_predict_cv_ensemble_params_averages_raw_margins_and_reemits_direct():
     import pandas as pd
 
     from sportstradamus.skew_normal_centered import CenteredSkewNormal
-    from sportstradamus.training.pipeline import (
+    from sportstradamus.training.calibrated_search import (
         _response_param_frame,
         predict_cv_ensemble_params,
     )

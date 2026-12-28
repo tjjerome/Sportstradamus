@@ -780,7 +780,7 @@ upstream of the polish. Both default to current production.
   the marginal residual SD is homoscedastically calibrated "for free." The fix is the *selection
   mechanism*, not the loss — v3 (brief `researcher_lever1_v3`): the Optuna objective is
   the **raw CV loss** and each trial's served PIT-KS — measured **out-of-fold** from the fold
-  boosters `model.cv` already trains (`pipeline.predict_cv_oof_params`; explicit contiguous
+  boosters `model.cv` already trains (`calibrated_search.predict_cv_oof_params`; explicit contiguous
   folds; no per-trial refit; ~4.7× the validation rows ⇒ 2.16× tighter KS) — reaches the sampler
   as a **feasibility constraint** (`TPESampler(constraints_func=…)`, optuna 4.9.0, Deb rule).
   This retires the v2 `CRPS + 10·max(0, KS − τ)` hinge, which was lexicographic whenever
@@ -791,12 +791,12 @@ upstream of the polish. Both default to current production.
   subject to calibration"; ESL §7.10 one-SE rule). Built across
   [`hyperparams.run_hyper_opt(calibration_penalty=…)`](../../src/sportstradamus/training/hyperparams.py)
   and the per-trial evaluator
-  [`pipeline._calibration_penalty`](../../src/sportstradamus/training/pipeline.py). The measure
+  [`calibrated_search._calibration_penalty`](../../src/sportstradamus/training/calibrated_search.py). The measure
   fits the gate's joint `(c, s)` (the v2 c-only closure's `s = 0` blindfold was worth 0.03–0.04
   KS on the NFL SN cells), and the SkewNormal statistic is the **max over two book-blended
   frames** — the OOF pool and the validation split, the latter predicted refit-free by averaging
-  the fold boosters' raw margins (`pipeline.predict_cv_ensemble_params`;
-  `pipeline._blend_oof_skewnormal` mirrors `_fuse_skewnormal` on both). Both legs are mandatory,
+  the fold boosters' raw margins (`calibrated_search.predict_cv_ensemble_params`;
+  `calibrated_search._blend_oof_skewnormal` mirrors `_fuse_skewnormal` on both). Both legs are mandatory,
   not optional fidelity, and each was forced by a live failure mode Exp-2 exposed on MLB hits
   allowed (model_weight ≈ 0.12): a **model-only** measure Goodharts on book-dominated cells (the
   static ladder's ≤0.004 blend gap on *fixed* artifacts inverted under search pressure — 280
