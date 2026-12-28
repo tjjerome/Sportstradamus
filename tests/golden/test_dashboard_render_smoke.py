@@ -701,6 +701,25 @@ def test_lab_diagnostics_says_what_its_charts_leave_out(monkeypatch, tmp_path):
     assert "fewer than 20" in hints["Murphy decomposition"]
 
 
+def test_lab_diagnostics_leaves_game_lines_to_their_own_section(monkeypatch, tmp_path):
+    """A settled game line has no trained cell and may have no Win Prob; the market sections
+    skip it, and Accuracy's hover says where it is scored."""
+    line = {
+        **_diag_row("NBA", "full moneyline away loss", 0),
+        "Boost": 2.5,
+        "Win Prob": None,
+        "Game Market": "moneyline",
+        "Game Result": "win",
+        "Game ID": "0022600399",
+    }
+    lines = [{**line, "Player": f"T{i}", "Game Option ID": str(i)} for i in range(25)]
+    at = _diagnostics_lab(monkeypatch, tmp_path, [*_DIAG_ROWS, *lines])
+    assert not [label for label in _stat_cells(at) if "moneyline" in label]
+    hints = _section_hints(at)
+    assert "of 50 offers" in hints["Reliability"]
+    assert "Game line replay" in hints["Accuracy"]
+
+
 def test_lab_diagnostics_marks_a_section_with_too_few_offers(monkeypatch, tmp_path):
     """Four settled offers are under every section's floor: Accuracy, Bias, Skill and Murphy
     decomposition stood as bare headings, and each now says why it is empty."""

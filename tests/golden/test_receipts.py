@@ -178,9 +178,9 @@ def test_the_page_filter_keeps_a_moved_prop_at_its_last_line_only():
 _APP = Path(__file__).resolve().parents[2] / "src/sportstradamus/dashboard/app.py"
 
 
-def _receipts_page(monkeypatch, tmp_path) -> AppTest:
+def _receipts_page(monkeypatch, tmp_path, history: pd.DataFrame = HISTORY) -> AppTest:
     history_path = tmp_path / "history.parquet"
-    HISTORY.to_parquet(history_path)
+    history.to_parquet(history_path)
     calibration_path = tmp_path / "calibration_summary.parquet"
     calibration_summary(settled_offers(HISTORY)).to_parquet(calibration_path)
     # Patch the module objects, never dotted strings: see test_dashboard_render_smoke.py's
@@ -242,6 +242,57 @@ def test_hero_shows_the_reconciled_recommended_cohort(monkeypatch, tmp_path):
         *(f"{m.label} {m.value} {m.delta}" for m in at.metric),
     ]
     assert not [text for text in rendered if "-110" in text or "−110" in text]
+
+
+def test_settled_game_lines_count_at_their_own_result_and_posted_price(monkeypatch, tmp_path):
+    """A game line settles by its ``Game Result`` at its posted decimal price, and one the model
+    never priced counts in the money figures and not in the Brier score.
+
+    The loader dropped the game columns, so an away moneyline that won a game the home side lost
+    by eight read as a loss (Actual -8 under Line 0), at Underdog's pick'em payout.
+    """
+    shared = {
+        "League": "NBA",
+        "Date": "2026-09-28",
+        "Line": 0.0,
+        "Bet": "Over",
+        "Platform": "Underdog",
+        "Actual": -8.0,
+        "Game Market": "moneyline",
+        "Game Result": "win",
+        "Game ID": "0022600399",
+        "Market Level": "matchup",
+    }
+    games = [
+        {
+            "Player": "DEN",
+            "Market": "full moneyline away loss",
+            "Boost": 2.36,
+            "Win Prob": 0.45,
+            "Game Option ID": "full",
+        },
+        {
+            "Player": "DEN",
+            "Market": "1h moneyline away loss",
+            "Boost": 2.5,
+            "Game Option ID": "first-half",
+        },
+    ]
+    rows = pd.DataFrame([shared | game for game in games]).reindex(columns=HISTORY_COLS)
+    at = _receipts_page(monkeypatch, tmp_path, pd.concat([HISTORY, rows], ignore_index=True))
+
+    players = window(settled_offers(HISTORY), 90, NOW)
+    picks = players[players["Recommended"]]
+    hero = _hero_text(at)
+    assert f"{picks['Unit'].sum() + 1.36:+,.0f}u · {len(picks) + 1} legs" in hero
+    roi = (players["Unit"].sum() + 1.36 + 1.5) / (len(players) + 2)
+    assert f"All posted sides in the window: {len(players) + 2} legs" in hero
+    assert f"ROI {roi:+.1%}" in hero
+
+    skeptic = next(m.body for m in at.markdown if "CLV beat rate" in m.body)
+    errors = [*(players["Win Prob"] - players["Hit"]) ** 2, (0.45 - 1) ** 2]
+    assert f">{np.mean(errors):.4f}<" in skeptic
+    assert f"{len(players) + 1} of {len(players) + 2} legs" in skeptic
 
 
 def test_sport_filter_narrows_the_by_side_panel(monkeypatch, tmp_path):

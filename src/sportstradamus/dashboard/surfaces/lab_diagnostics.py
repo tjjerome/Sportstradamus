@@ -141,7 +141,8 @@ section(
     "Accuracy",
     hint="Accuracy by league-market. Posted sides only: a side the platform never posted was "
     "never a bet. Each offer counts once per platform. A league-market with fewer than "
-    f"{_MIN_ACCURACY_OFFERS} offers gets no row here, in Bias or in Skill.",
+    f"{_MIN_ACCURACY_OFFERS} offers gets no row here, in Bias or in Skill. "
+    "Game lines have no trained cell; Game line replay scores them.",
 )
 market_rows = []
 for (league, market), grp in df.groupby(["League", "Market"]):

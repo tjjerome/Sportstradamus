@@ -129,6 +129,13 @@ _SLATE_DATE_ENTRIES = 8
 # files change only on deploy, so a 1-hour TTL is sufficient.
 _STATIC_CONFIG_TTL_SECONDS = 3600
 
+# The decision-time history columns the pages' numbers read; the loader drops the others, which
+# only research reads, to hold down a frame of about 1 GB. realized.last_scored_lines counts a
+# moved prop once by Scored At. A game line settles by its own result at its posted price
+# (analysis.annotate_offer_outcomes, realized.settled_offers): without the Game columns it reads
+# as a player prop, graded on Actual against Line and paid at the pick'em baseline.
+_PAGE_DECISION_COLS = ("Scored At", "Game Market", "Game Result", "Game ID", "Game Option ID")
+
 # Graded offer frames kept per filter setting: each is a few hundred MB pickled, and a few
 # cover flipping between the Receipts and Diagnostics filters.
 _OFFER_CACHE_ENTRIES = 4
@@ -181,11 +188,9 @@ def _load_history_cached(path: Path, mtime: float) -> pd.DataFrame:
     fresh cron write invalidates it. ``read_history()`` re-resolves the path
     itself, so ``path`` isn't touched in the body beyond keying the cache.
     """
-    # The decision-time columns are research inputs no page reads, except Scored At, by
-    # which realized.last_scored_lines counts a moved prop once; dropping the rest keeps the
-    # cached frame flat (errors="ignore": parquets written before they existed).
+    # errors="ignore": a parquet may predate a column.
     history = read_history().drop(
-        columns=[col for col in DECISION_COLS if col != "Scored At"], errors="ignore"
+        columns=[col for col in DECISION_COLS if col not in _PAGE_DECISION_COLS], errors="ignore"
     )
     if history.empty:
         return history
@@ -958,7 +963,8 @@ def posted_offers_or_stop(filters: dict) -> pd.DataFrame:
     ``realized.settled_offers`` over :func:`get_filtered_history`: one row per posted
     offer per platform carrying ``Payout``, ``Breakeven``, ``Hit``, ``Unit``,
     ``Recommended`` and ``Quote``. Unposted sides (``Boost == 0``) drop out here, so every
-    realized number a page shows reads the universe the nightly ledger prices.
+    realized number a page shows reads the universe the nightly ledger prices. A settled game
+    line the model never priced is in it with a blank ``Win Prob``.
     """
     offers = _posted_offers_cached(
         HISTORY_PATH,

@@ -125,7 +125,9 @@ st.download_button(
 
 section("Skeptic checks", hint="Closing-line value, Brier score and the worst month")
 clv_summary = clv.summarize(df)
-brier = brier_score_loss(df["Hit"], df["Win Prob"].clip(0, 1))
+# A game line the model never priced has money to count and no chance to score.
+priced = df.dropna(subset=["Win Prob"])
+brier = brier_score_loss(priced["Hit"], priced["Win Prob"].clip(0, 1)) if len(priced) else None
 book_skill = compute_book_brier_skill_score(df)
 
 stat_strip(
@@ -138,9 +140,11 @@ stat_strip(
         # A positive skill score is a Brier lower than the book's, so it reads green.
         Stat(
             "Brier",
-            f"{brier:.4f}",
+            f"{brier:.4f}" if brier is not None else "—",
             f"{book_skill:+.1%} vs book" if pd.notna(book_skill) else "",
             good=bool(book_skill > 0) if pd.notna(book_skill) else None,
+            title=f"Scored on the {len(priced):,} of {len(df):,} legs the model priced; the "
+            "comparison, on those a sportsbook priced too.",
         ),
         # Losers are shown, never hidden: a losing worst month reads red.
         Stat(
