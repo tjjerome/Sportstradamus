@@ -131,10 +131,10 @@ _OWN_SCALE_FLOOR: float = 0.5
 # debutant, or a position player on a foreign stat line); the clamp can't help, so drop it.
 _OWN_SCALE_MIN: float = 0.1
 
-# Training brackets the dispersion fit in scorecard._DISPERSION_C_BOUNDS = (0.1, 10.0); a value
-# pinned at either end is a diverged fit, not a measurement, and serving it rescales the
-# predictive shape up to 10x too narrow (SkewNormal pins at the floor, count families at the
-# cap) — the 2026-08 WNBA overconfident-unders vector. Local constants, not an import: the
+# Training brackets the dispersion fit in skewnorm_dispersion._DISPERSION_C_BOUNDS = (0.1, 10.0);
+# a value pinned at either end is a diverged fit, not a measurement, and serving it rescales
+# the predictive shape up to 10x too narrow (SkewNormal pins at the floor, count families at
+# the cap) — the 2026-08 WNBA overconfident-unders vector. Local constants, not an import: the
 # scorecard/sweep modules (click, tabulate, Optuna) stay out of the serving import path. The
 # tolerances absorb float wobble around the bounds, mirroring sweep._DIVERGED_DISPERSION_CAL.
 # Known gap: DPO's train-time cap is dynamic (min(10, ceiling/max(phi))), so a DPO fit pinned

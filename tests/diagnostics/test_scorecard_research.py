@@ -50,14 +50,16 @@ from sportstradamus.training.scorecard import (
     _test_set_to_bet_frame,
     apply_thresholds,
     compute_gates,
-    fit_skewnorm_dispersion_c,
-    fit_skewnorm_dispersion_skew,
     gate_row,
     main,
     min_gate_slack,
     supersede_verdict,
 )
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
+from sportstradamus.training.skewnorm_dispersion import (
+    fit_skewnorm_dispersion_c,
+    fit_skewnorm_dispersion_skew,
+)
 from sportstradamus.training.testset import load_test_set
 
 
@@ -964,7 +966,7 @@ def test_fit_skewnorm_dispersion_skew_recovers_underskew():
     c, s = fit_skewnorm_dispersion_skew(mean, sigma, skew0, y)
 
     assert s > 1.0
-    from sportstradamus.training.scorecard import _DISPERSION_SKEW_BOUNDS
+    from sportstradamus.training.skewnorm_dispersion import _DISPERSION_SKEW_BOUNDS
 
     assert _DISPERSION_SKEW_BOUNDS[0] <= s <= _DISPERSION_SKEW_BOUNDS[1]
     assert (

@@ -62,7 +62,6 @@ from sportstradamus.training.scorecard import (
     _segment_masks,
     apply_thresholds,
     compute_gates,
-    fit_skewnorm_dispersion_c,
     gate_row,
     main,
     scorecard,
@@ -70,6 +69,7 @@ from sportstradamus.training.scorecard import (
     write_gate_scorecard,
 )
 from sportstradamus.training.ship_config import TARGET_NORM_NONE
+from sportstradamus.training.skewnorm_dispersion import fit_skewnorm_dispersion_c
 from sportstradamus.training.testset import (
     ACTUAL_COL,
     COMPONENT_SUM_DIST,
