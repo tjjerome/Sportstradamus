@@ -2,9 +2,9 @@
 
 Split into submodules by concern:
 
-* :mod:`sportstradamus.helpers.config` — loads every JSON in ``data/`` and
-  ``creds/`` at import time and exposes the resulting dicts as module-level
-  constants. Changing a JSON shape means touching this file.
+* :mod:`sportstradamus.helpers.config` — loads every JSON in ``data/config/``
+  at import time and exposes the resulting dicts as module-level constants.
+  Changing a JSON shape means touching this file.
 * :mod:`sportstradamus.helpers.text` — name normalization and the MLB
   schedule readers (``remove_accents``, ``ABBR_MAP``, ``get_mlb_pitchers``).
 * :mod:`sportstradamus.helpers.distributions` — the distributional math
@@ -45,7 +45,6 @@ from sportstradamus.helpers.config import (
     model_changes,
     name_map,
     nhl_goalies,
-    odds_api,
     sleeper_payouts,
     stat_cv,
     stat_dist,
@@ -140,7 +139,6 @@ __all__ = [
     "negbin_crps",
     "nhl_goalies",
     "no_vig_odds",
-    "odds_api",
     "platform_payout",
     "predictive_std",
     "remove_accents",

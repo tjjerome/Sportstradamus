@@ -1,7 +1,6 @@
-"""Configuration + credential loading for the helpers package.
+"""Configuration loading for the helpers package.
 
-Every JSON file under ``src/sportstradamus/data/config/`` and the ``odds_api`` key
-from ``src/sportstradamus/creds/keys.json`` is loaded eagerly at import
+Every JSON file under ``src/sportstradamus/data/config/`` is loaded eagerly at import
 time. The resulting dicts are surfaced as module-level constants so callers
 can ``from sportstradamus.helpers import stat_cv`` etc. without paying a
 load cost per call site.
@@ -40,20 +39,12 @@ import json
 
 import numpy as np
 
-from sportstradamus import creds, data
+from sportstradamus import data
 from sportstradamus.helpers.distributions import (
     _DP_PHI_CEILING,
     _DP_PHI_FLOOR,
     skewnormal_params_from_moments,
 )
-
-# --- API keys ---------------------------------------------------------------
-
-with (pkg_resources.files(creds) / "keys.json").open() as infile:
-    _keys = json.load(infile)
-    odds_api = _keys["odds_api"]
-
-# --- Per-league / per-market config dicts ----------------------------------
 
 _config_dir = pkg_resources.files(data) / "config"
 
