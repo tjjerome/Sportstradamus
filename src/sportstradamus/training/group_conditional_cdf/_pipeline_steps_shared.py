@@ -16,6 +16,14 @@ from sportstradamus.training.group_conditional_cdf._maps import ks_supremum
 from sportstradamus.training.labels import over_label
 from sportstradamus.training.model_strategy import BASE_STRUCTURAL_STRATEGY, get_strategy
 
+# Guards of the structural out-of-fold audits that have no ship-gate constant to read. The
+# over-rate guard is the largest gap the audit accepts between the pooled over rate and the
+# realized one. The two ratio floors are the ship gate's NFL star reference and unity, each less
+# the Gate-6 margin; they stay literals because 0.94 - 0.03 is not 0.91 in floating point.
+_AUDIT_OVER_RATE_ERROR_MAX: float = 0.035
+_AUDIT_RECENT_RATIO_MIN: float = 0.91
+_AUDIT_CITL_RATIO_MIN: float = 0.97
+
 # Every fit-dependent structural value the served CSV carries per row. Cross-fit training
 # stitches these fold by fold, so each one is a row-indexed Series (``None`` where the active
 # method does not produce it) rather than a constant the whole frame shares.

@@ -35,6 +35,9 @@ from sportstradamus.training.group_conditional_cdf._contracts import (
     ROLE_VALUES as TWO_PART_ROLE_VALUES,
 )
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
+    _AUDIT_CITL_RATIO_MIN,
+    _AUDIT_OVER_RATE_ERROR_MAX,
+    _AUDIT_RECENT_RATIO_MIN,
     _adapter_schema_version,
     _ks_uniform,
     _oof_brier_arrays,
@@ -275,9 +278,11 @@ def _two_part_candidate_oof_audit(
         "gate4_position_positive": all(
             value <= POSITION_POSITIVE_PIT_GUARD for value in pits["position_positive"].values()
         ),
-        "gate5": np.isfinite(ece) and ece < _GATE5_ECE_MAX and rate_error < 0.035,
-        "gate6_recent": recent_corr < 0.58 or recent_ratio[2] >= 0.91,
-        "gate6_citl": np.isfinite(citl_ratio[2]) and citl_ratio[2] >= 0.97,
+        "gate5": np.isfinite(ece)
+        and ece < _GATE5_ECE_MAX
+        and rate_error < _AUDIT_OVER_RATE_ERROR_MAX,
+        "gate6_recent": recent_corr < 0.58 or recent_ratio[2] >= _AUDIT_RECENT_RATIO_MIN,
+        "gate6_citl": np.isfinite(citl_ratio[2]) and citl_ratio[2] >= _AUDIT_CITL_RATIO_MIN,
     }
     audit = {
         "guards": guards,

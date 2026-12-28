@@ -59,6 +59,9 @@ _IQR_TO_SIGMA: float = 1.349
 # Minimum coefficient of variation for the SkewNormal branch.  Prevents
 # degenerate near-zero CV when all players have nearly identical outcomes.
 _SKEWNORMAL_CV_FLOOR: float = 0.05
+# Floor on a player's variance-minus-mean in the method-of-moments NegBin shape, so an
+# equi- or under-dispersed player yields a large finite r instead of a division by zero.
+_EXCESS_VARIANCE_FLOOR: float = 0.01
 # Shape parameter cap for the NegBin / ZINB count branch.  Very large R values
 # collapse NegBin toward Poisson and destabilize optimization.
 _COUNT_BRANCH_R_CAP: int = 50
@@ -349,7 +352,7 @@ def _step_select_distribution(
         # else: hurdle path — dist_obj is not constructed; HurdleZINB is built at fit time.
 
         per_player_r = player_stats.mean() ** 2 / np.maximum(
-            player_stats.var() - player_stats.mean(), 0.01
+            player_stats.var() - player_stats.mean(), _EXCESS_VARIANCE_FLOOR
         )
         per_player_r = np.minimum(per_player_r, _COUNT_BRANCH_R_CAP)
 

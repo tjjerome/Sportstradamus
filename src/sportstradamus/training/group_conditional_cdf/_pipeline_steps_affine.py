@@ -30,6 +30,9 @@ from sportstradamus.training.group_conditional_cdf._contracts import (
     AffinePredictive,
 )
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
+    _AUDIT_CITL_RATIO_MIN,
+    _AUDIT_OVER_RATE_ERROR_MAX,
+    _AUDIT_RECENT_RATIO_MIN,
     _adapter_schema_version,
     _ks_uniform,
     _oof_brier_arrays,
@@ -146,9 +149,11 @@ def _affine_candidate_oof_audit(
         "gate4_positions": all(
             np.isfinite(value) and value <= 0.075 for value in pit_by_position.values()
         ),
-        "gate5": np.isfinite(ece) and ece < _GATE5_ECE_MAX and rate_error < 0.035,
-        "gate6_recent": np.isfinite(recent_ratio[2]) and recent_ratio[2] >= 0.91,
-        "gate6_citl": np.isfinite(citl_ratio[2]) and citl_ratio[2] >= 0.97,
+        "gate5": np.isfinite(ece)
+        and ece < _GATE5_ECE_MAX
+        and rate_error < _AUDIT_OVER_RATE_ERROR_MAX,
+        "gate6_recent": np.isfinite(recent_ratio[2]) and recent_ratio[2] >= _AUDIT_RECENT_RATIO_MIN,
+        "gate6_citl": np.isfinite(citl_ratio[2]) and citl_ratio[2] >= _AUDIT_CITL_RATIO_MIN,
     }
     audit["guards"] = guards
     failed = [name for name, passed in guards.items() if not passed]
