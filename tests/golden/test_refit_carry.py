@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import json
 import pickle
 from datetime import UTC, datetime
 from pathlib import Path
@@ -346,8 +347,11 @@ def test_the_cell_knob_decides_unless_overridden(monkeypatch):
     assert resolve_refit(LEAGUE, "other", None, **SERVABLE) is False
 
 
-def test_unknown_refit_rejected():
+def test_unknown_refit_rejected(tmp_path):
     cell = {"shipped": "withheld", "dist": "NegBin", "target_normalization": "none"}
-    ship_config._validate_cell(LEAGUE, MARKET, {**cell, "refit": "all"})
+    path = tmp_path / "stat_meta.json"
+    path.write_text(json.dumps({LEAGUE: {MARKET: {**cell, "refit": "all"}}}))
+    assert ship_config.load_ship_config(path=path) == {LEAGUE: {MARKET: ship_config.WITHHELD}}
+    path.write_text(json.dumps({LEAGUE: {MARKET: {**cell, "refit": "weekly"}}}))
     with pytest.raises(ValueError, match="unknown refit"):
-        ship_config._validate_cell(LEAGUE, MARKET, {**cell, "refit": "weekly"})
+        ship_config.load_ship_config(path=path)
