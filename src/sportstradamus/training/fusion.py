@@ -29,7 +29,7 @@ def _fuse_skewnormal(out, decoded, splits, cv, hist_gate, blending):
     # SkewNormal book EVs are archived without a zero gate. The external hurdle
     # belongs to the positive-only model head, so the two blend endpoints are
     # model_gate and zero. This preserves the ungated sportsbook endpoint at w=0.
-    _fit_gate_kwargs = (
+    _val_gate_kwargs = (
         {"gate_model": decoded["gate_validation"], "gate_book": 0.0}
         if hist_gate > GATE_PUBLISH_THRESHOLD and decoded["gate_validation"] is not None
         else {}
@@ -47,7 +47,7 @@ def _fuse_skewnormal(out, decoded, splits, cv, hist_gate, blending):
             clusters=_blend_fit_clusters(splits, authentic_val),
             **{
                 key: (value[authentic_val] if isinstance(value, np.ndarray) else value)
-                for key, value in _fit_gate_kwargs.items()
+                for key, value in _val_gate_kwargs.items()
             },
         )
     else:
@@ -55,11 +55,6 @@ def _fuse_skewnormal(out, decoded, splits, cv, hist_gate, blending):
     _test_gate_kwargs = (
         {"gate_model": decoded["gate_test"], "gate_book": 0.0}
         if hist_gate > GATE_PUBLISH_THRESHOLD and decoded["gate_test"] is not None
-        else {}
-    )
-    _val_gate_kwargs = (
-        {"gate_model": decoded["gate_validation"], "gate_book": 0.0}
-        if hist_gate > GATE_PUBLISH_THRESHOLD and decoded["gate_validation"] is not None
         else {}
     )
     test_weight = np.where(authentic_test, model_weight, 1.0)

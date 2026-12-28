@@ -12,10 +12,9 @@ import numpy as np
 import pandas as pd
 from scipy.stats import gamma as _scipy_gamma
 from scipy.stats import nbinom as _scipy_nbinom
-from scipy.stats import norm as _scipy_norm
 from scipy.stats import skewnorm as _scipy_skewnorm
 
-from sportstradamus.helpers.distributions import _dp_cdf_pmf, _dp_ppf
+from sportstradamus.helpers.distributions import _dp_cdf_pmf, _dp_ppf, _mixnorm_cdf
 from sportstradamus.training.baselines import get_target_normalization
 from sportstradamus.training.testset import (
     ACTUAL_COL,
@@ -64,20 +63,6 @@ def _zinb_ppf(q: float, r: np.ndarray, nb_p: np.ndarray, gate: np.ndarray) -> np
     return np.where(in_gate, 0.0, nb_q)
 
 
-def _mix_cdf(
-    y: np.ndarray,
-    w1: np.ndarray,
-    loc1: np.ndarray,
-    scale1: np.ndarray,
-    loc2: np.ndarray,
-    scale2: np.ndarray,
-) -> np.ndarray:
-    """CDF of the 2-component Gaussian mixture: ``w1·Φ₁(y) + (1−w1)·Φ₂(y)``."""
-    return w1 * _scipy_norm.cdf(y, loc=loc1, scale=scale1) + (1.0 - w1) * _scipy_norm.cdf(
-        y, loc=loc2, scale=scale2
-    )
-
-
 # Mixture-quantile bisection: every quantile lies within ±8·max(scale) of the component
 # locs (normal mass beyond 8σ ≈ 6e-16, under float64 CDF resolution), and 80 halvings
 # shrink that bracket past any further float64 refinement.
@@ -103,7 +88,7 @@ def _mix_ppf(
     hi = np.maximum(loc1, loc2) + _MIX_PPF_BRACKET_SIGMAS * smax
     for _ in range(_MIX_PPF_BISECT_ITERS):
         mid = 0.5 * (lo + hi)
-        below = _mix_cdf(mid, w1, loc1, scale1, loc2, scale2) < q
+        below = _mixnorm_cdf(mid, w1, loc1, scale1, loc2, scale2) < q
         lo = np.where(below, mid, lo)
         hi = np.where(below, hi, mid)
     return 0.5 * (lo + hi)
@@ -345,7 +330,7 @@ def _pred_cdf_pmf(
         pmf = np.where(np.isclose(y, 0.0), gate, 0.0)
         return cdf, pmf
     if dist == "Mixture":
-        return _mix_cdf(y, *_decode_mix_params(df, strategy)), np.zeros_like(y)
+        return _mixnorm_cdf(y, *_decode_mix_params(df, strategy)), np.zeros_like(y)
     if dist in ("NegBin", "ZINB"):
         r = df["R"].to_numpy(dtype=float)
         p = df["NB_P"].to_numpy(dtype=float)

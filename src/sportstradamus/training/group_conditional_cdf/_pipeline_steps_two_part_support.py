@@ -11,6 +11,9 @@ from sklearn.model_selection import GroupKFold
 
 from sportstradamus.training.group_conditional_cdf._config import discover_codes
 from sportstradamus.training.group_conditional_cdf._contracts import (
+    PLAYER_CV_FOLDS,
+)
+from sportstradamus.training.group_conditional_cdf._contracts import (
     ROLE_VALUES as TWO_PART_ROLE_VALUES,
 )
 
@@ -49,7 +52,7 @@ def _two_part_group_partitions(players: np.ndarray, all_rows: np.ndarray):
 
     def _group_splits(index: np.ndarray):
         local_players = players[index]
-        splitter = GroupKFold(n_splits=5)
+        splitter = GroupKFold(n_splits=PLAYER_CV_FOLDS)
         for fit_local, hold_local in splitter.split(np.zeros(len(index)), groups=local_players):
             yield index[fit_local], index[hold_local]
 

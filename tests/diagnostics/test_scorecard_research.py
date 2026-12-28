@@ -51,6 +51,7 @@ from sportstradamus.training.skewnorm_dispersion import (
     fit_skewnorm_dispersion_c,
     fit_skewnorm_dispersion_skew,
 )
+from sportstradamus.training.structural_strategies import TWO_PART_STRATEGY
 from sportstradamus.training.supersede import (
     _SUPERSEDE_S3_Z_MIN,
     _memmel_sharpe_z,
@@ -1251,7 +1252,7 @@ _SPLIT_FINGERPRINT = "b" * 64
 
 
 def _strategy_identity_columns() -> dict[str, object]:
-    spec = get_strategy(receiving.TWO_PART_STRATEGY_NAME)
+    spec = get_strategy(TWO_PART_STRATEGY)
     legacy_payload = {
         "schema_version": receiving.TWO_PART_SCHEMA_VERSION,
         "status": "active",
@@ -1285,7 +1286,7 @@ def _calibration_blob() -> dict[str, object]:
         "y": [0.0, 0.2, 1.0],
     }
     return {
-        "kind": receiving.TWO_PART_STRATEGY_NAME,
+        "kind": TWO_PART_STRATEGY,
         "schema_version": receiving.TWO_PART_SCHEMA_VERSION,
         "line_probability_only": True,
         "temperature_fit_scope": "pre_map_raw_endpoint_settlement",
@@ -1334,7 +1335,7 @@ def _candidate_frame() -> pd.DataFrame:
             "SN_Scale": scale,
             "SN_Alpha": alpha,
             "Gate": gate,
-            "StructuralAdapterStrategy": receiving.TWO_PART_STRATEGY_NAME,
+            "StructuralAdapterStrategy": TWO_PART_STRATEGY,
             "StructuralRoute": np.array(["low", "low", "high", "high", "low", "high"]),
             "StructuralFallback": False,
             "StructuralCalibration": receiving.serialize_two_part_calibration(_calibration_blob()),

@@ -7,10 +7,16 @@ import pandas as pd
 from scipy.stats import skewnorm
 
 from sportstradamus.helpers import skewnormal_loc_from_mean
-from sportstradamus.helpers.bootstrap import _bootstrap_ratio_ci_clustered
+from sportstradamus.helpers.bootstrap import _GATE1_SEED, _bootstrap_ratio_ci_clustered
 from sportstradamus.helpers.training_quotes import AUTHENTIC, AUTHENTICITY_VALUES
 from sportstradamus.training.gate_mean import _gate23_segment_match, _segment_masks
 from sportstradamus.training.gate_probability import _gate5_ece_debiased
+from sportstradamus.training.gate_thresholds import (
+    _GATE1_NONINF_MARGIN,
+    _GATE2_STAR_Z_MAX,
+    _GATE3_BENCH_Z_MAX,
+    _GATE5_ECE_MAX,
+)
 from sportstradamus.training.group_conditional_cdf import fit_two_part_groupcdf
 from sportstradamus.training.group_conditional_cdf._apply import (
     apply_two_part_line,
@@ -18,10 +24,15 @@ from sportstradamus.training.group_conditional_cdf._apply import (
 )
 from sportstradamus.training.group_conditional_cdf._config import discover_codes
 from sportstradamus.training.group_conditional_cdf._contracts import (
-    ROLE_VALUES as TWO_PART_ROLE_VALUES,
+    GLOBAL_PIT_GUARD,
+    POSITION_FULL_PIT_GUARD,
+    POSITION_POSITIVE_PIT_GUARD,
+    ROLE_FULL_PIT_GUARDS,
+    ROLE_POSITIVE_PIT_GUARDS,
+    TwoPartCalibrationFit,
 )
 from sportstradamus.training.group_conditional_cdf._contracts import (
-    TwoPartCalibrationFit,
+    ROLE_VALUES as TWO_PART_ROLE_VALUES,
 )
 from sportstradamus.training.group_conditional_cdf._pipeline_steps_shared import (
     _adapter_schema_version,
@@ -237,30 +248,34 @@ def _two_part_candidate_oof_audit(
         marginal_mean[stable_star],
         mean10[stable_star],
         players[stable_star],
-        np.random.default_rng(1729),
+        np.random.default_rng(_GATE1_SEED),
     )
     citl_ratio = _bootstrap_ratio_ci_clustered(
         marginal_mean[stable_star],
         result[stable_star],
         players[stable_star],
-        np.random.default_rng(1729),
+        np.random.default_rng(_GATE1_SEED),
     )
     recent_corr = float(np.corrcoef(mean10, result)[0, 1])
     guards = {
-        "gate1_row_ci": np.isfinite(row_ci[2]) and row_ci[2] < 0.005,
-        "gate1_player_ci": np.isfinite(player_ci[2]) and player_ci[2] < 0.005,
-        "gate2": np.isfinite(gate2_z) and gate2_z < 0.5,
-        "gate3": np.isfinite(gate3_z) and gate3_z < 0.5,
-        "gate4_global": pits["global"] <= 0.05,
-        "gate4_roles": all(value <= 0.09 for value in pits["role_full"].values()),
-        "gate4_role_positive": (
-            pits["role_positive"]["low"] <= 0.08 and pits["role_positive"]["high"] <= 0.09
+        "gate1_row_ci": np.isfinite(row_ci[2]) and row_ci[2] < _GATE1_NONINF_MARGIN,
+        "gate1_player_ci": np.isfinite(player_ci[2]) and player_ci[2] < _GATE1_NONINF_MARGIN,
+        "gate2": np.isfinite(gate2_z) and gate2_z < _GATE2_STAR_Z_MAX,
+        "gate3": np.isfinite(gate3_z) and gate3_z < _GATE3_BENCH_Z_MAX,
+        "gate4_global": pits["global"] <= GLOBAL_PIT_GUARD,
+        "gate4_roles": all(
+            value <= ROLE_FULL_PIT_GUARDS[role] for role, value in pits["role_full"].items()
         ),
-        "gate4_positions": all(value <= 0.08 for value in pits["position_full"].values()),
+        "gate4_role_positive": all(
+            value <= ROLE_POSITIVE_PIT_GUARDS[role] for role, value in pits["role_positive"].items()
+        ),
+        "gate4_positions": all(
+            value <= POSITION_FULL_PIT_GUARD for value in pits["position_full"].values()
+        ),
         "gate4_position_positive": all(
-            value <= 0.09 for value in pits["position_positive"].values()
+            value <= POSITION_POSITIVE_PIT_GUARD for value in pits["position_positive"].values()
         ),
-        "gate5": np.isfinite(ece) and ece < 0.075 and rate_error < 0.035,
+        "gate5": np.isfinite(ece) and ece < _GATE5_ECE_MAX and rate_error < 0.035,
         "gate6_recent": recent_corr < 0.58 or recent_ratio[2] >= 0.91,
         "gate6_citl": np.isfinite(citl_ratio[2]) and citl_ratio[2] >= 0.97,
     }

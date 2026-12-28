@@ -27,7 +27,7 @@ from sportstradamus.training.group_conditional_cdf._pool import (
     fixed_pool_blob,
 )
 from sportstradamus.training.structural_context import build_two_part_context
-from sportstradamus.training.structural_strategies import ROLE_COLUMNS
+from sportstradamus.training.structural_strategies import ROLE_COLUMNS, TWO_PART_STRATEGY
 
 
 def _identity_map(lam: float = 0.0):
@@ -52,7 +52,7 @@ def _manual_blob():
         for position in receiving.TWO_PART_POSITION_CODES
     }
     return {
-        "kind": receiving.TWO_PART_STRATEGY_NAME,
+        "kind": TWO_PART_STRATEGY,
         "schema_version": receiving.TWO_PART_SCHEMA_VERSION,
         "line_probability_only": True,
         "temperature_fit_scope": "pre_map_raw_endpoint_settlement",
@@ -148,7 +148,7 @@ def test_portable_blob_round_trip_reproduces_cdf_and_line_application():
     )
     for field in original.__dataclass_fields__:
         np.testing.assert_array_equal(getattr(original, field), getattr(reloaded, field))
-    assert json.loads(payload)["kind"] == receiving.TWO_PART_STRATEGY_NAME
+    assert json.loads(payload)["kind"] == TWO_PART_STRATEGY
 
 
 def test_temperature_counts_a_tie_as_half_of_each_side():

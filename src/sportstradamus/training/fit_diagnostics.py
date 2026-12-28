@@ -12,6 +12,7 @@ from sportstradamus.training.book_evidence import (
 )
 from sportstradamus.training.decode import _mixture_moments
 from sportstradamus.training.distribution_selection import _COUNT_BRANCH_R_CAP
+from sportstradamus.training.gate_probability import _PROBA_CLIP
 from sportstradamus.training.labels import PUSH, over_label
 
 logger = get_logger(__name__)
@@ -21,12 +22,10 @@ logger = get_logger(__name__)
 _ECE_BINS = 10
 # Avoid divide-by-zero when the bookmaker baseline Brier is degenerate.
 _BRIER_SKILL_DENOM_FLOOR = 1e-9
-# Probability clip used so log_loss / Brier never see exact 0 or 1.
-_PROBA_CLIP = 1e-6
 # Confidence cutoff for the mode-stats and diagnostic masks: only rows where
 # the model's top-class probability exceeds this are counted in precision /
 # accuracy / over% statistics. A training-side convention that no live path
-# applies; the calibration scripts under scripts/ use the same 0.54.
+# applies.
 _MODE_CONFIDENCE_THRESHOLD: float = 0.54
 # Minimum rows in an EV-conditioned, confidence-masked subset before its over-
 # rate is reported; thinner slices give a noisy mean, so the diagnostic is NaN.

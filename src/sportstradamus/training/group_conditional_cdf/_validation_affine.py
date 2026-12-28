@@ -19,7 +19,6 @@ from sportstradamus.training.group_conditional_cdf._contracts import (
     AFFINE_POSITION_CODES,
     AFFINE_SCHEMA_VERSION,
     AFFINE_SLOPE_BOUNDS,
-    AFFINE_STRATEGY_NAME,
     LEGACY_AFFINE_SCHEMA_VERSION,
     MARGINAL_MEAN_FLOOR,
     PIT_LAMBDAS,
@@ -35,6 +34,7 @@ from sportstradamus.training.group_conditional_cdf._validation import (
     optional_book_vector,
 )
 from sportstradamus.training.group_conditional_cdf.cdf_map_validation import cdf_map_blob_is_valid
+from sportstradamus.training.structural_strategies import AFFINE_STRATEGY
 
 
 def affine_positions(
@@ -161,7 +161,7 @@ def validated_affine_blob(blob: Mapping[str, object]) -> AffineCalibrationBlob:
     )
 
     schema = blob.get("schema_version")
-    if blob.get("kind") != AFFINE_STRATEGY_NAME or schema not in (
+    if blob.get("kind") != AFFINE_STRATEGY or schema not in (
         LEGACY_AFFINE_SCHEMA_VERSION,
         AFFINE_SCHEMA_VERSION,
     ):

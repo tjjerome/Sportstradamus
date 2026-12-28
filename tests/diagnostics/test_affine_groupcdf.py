@@ -13,6 +13,7 @@ from sportstradamus.training.group_conditional_cdf.probability_pool import (
     fit_probability_pool,
     validate_probability_pool_weights,
 )
+from sportstradamus.training.structural_strategies import AFFINE_STRATEGY
 
 
 def _identity_map(lam=0.0):
@@ -26,7 +27,7 @@ def _identity_map(lam=0.0):
 
 def _manual_blob():
     return {
-        "kind": rushing.AFFINE_STRATEGY_NAME,
+        "kind": AFFINE_STRATEGY,
         "schema_version": rushing.LEGACY_AFFINE_SCHEMA_VERSION,
         "line_probability_only": True,
         "affine": {
@@ -56,7 +57,7 @@ def _manual_blob():
 
 def _generalized_blob(codes=(1, 2, 3, 4, 5)):
     return {
-        "kind": rushing.AFFINE_STRATEGY_NAME,
+        "kind": AFFINE_STRATEGY,
         "schema_version": rushing.AFFINE_SCHEMA_VERSION,
         "line_probability_only": True,
         "affine": {
@@ -212,7 +213,7 @@ def test_portable_blob_round_trip_reproduces_application():
     original = rushing.apply_affine_groupcdf(blob, *args)
     reloaded = rushing.apply_affine_groupcdf(restored, *args)
 
-    assert json.loads(payload)["kind"] == rushing.AFFINE_STRATEGY_NAME
+    assert json.loads(payload)["kind"] == AFFINE_STRATEGY
     for field in original.__dataclass_fields__:
         np.testing.assert_array_equal(getattr(original, field), getattr(reloaded, field))
 

@@ -22,11 +22,11 @@ from sportstradamus.training.group_conditional_cdf._contracts import (
     ROLE_VALUES,
     TEMPERATURE_BOUNDS,
     TWO_PART_SCHEMA_VERSION,
-    TWO_PART_STRATEGY_NAME,
     CalibrationRows,
     TwoPartCalibrationBlob,
 )
 from sportstradamus.training.group_conditional_cdf.cdf_map_validation import cdf_map_blob_is_valid
+from sportstradamus.training.structural_strategies import TWO_PART_STRATEGY
 
 
 def subset_rows(rows: CalibrationRows, indices: np.ndarray) -> CalibrationRows:
@@ -207,7 +207,7 @@ def validated_two_part_blob(blob: Mapping[str, object]) -> TwoPartCalibrationBlo
     from sportstradamus.training.group_conditional_cdf._pool import fixed_pool_blob
 
     if (
-        blob.get("kind") != TWO_PART_STRATEGY_NAME
+        blob.get("kind") != TWO_PART_STRATEGY
         or blob.get("schema_version") != TWO_PART_SCHEMA_VERSION
     ):
         raise ValueError("unknown two-part calibration blob kind or schema")

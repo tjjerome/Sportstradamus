@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.helpers import get_logger
-from sportstradamus.helpers.training_quotes import AUTHENTICITY_VALUES
+from sportstradamus.helpers.training_quotes import AUTHENTIC, AUTHENTICITY_VALUES
 from sportstradamus.training import calibration
 
 logger = get_logger(__name__)
@@ -24,7 +24,7 @@ def _split_quote_authenticity_mask(splits: dict, split: str) -> np.ndarray:
         values = pd.Series(authenticity).reindex(index)
         if values.isna().any() or not values.isin(AUTHENTICITY_VALUES).all():
             raise ValueError(f"{split} quote authenticity is missing, unaligned, or unsupported")
-        return values.eq("authentic").to_numpy(dtype=bool)
+        return values.eq(AUTHENTIC).to_numpy(dtype=bool)
 
     archived = splits.get(f"archived_{split}")
     synthetic = splits.get(f"odds_synthetic_{split}")

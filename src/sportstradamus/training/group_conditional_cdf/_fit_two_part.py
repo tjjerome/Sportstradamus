@@ -25,7 +25,6 @@ from sportstradamus.training.group_conditional_cdf._contracts import (
     PLAYER_CV_FOLDS,
     ROLE_VALUES,
     TWO_PART_SCHEMA_VERSION,
-    TWO_PART_STRATEGY_NAME,
     TwoPartCalibrationBlob,
     TwoPartCalibrationFit,
 )
@@ -37,6 +36,7 @@ from sportstradamus.training.group_conditional_cdf._validation import (
     two_part_fit_inputs,
     validated_two_part_blob,
 )
+from sportstradamus.training.structural_strategies import TWO_PART_STRATEGY
 
 
 def fit_two_part(
@@ -156,7 +156,7 @@ def fit_two_part(
         rows, uniforms, *final_selection.lambdas, groups, residual_positions, grouping
     )
     blob: TwoPartCalibrationBlob = {
-        "kind": TWO_PART_STRATEGY_NAME,
+        "kind": TWO_PART_STRATEGY,
         "schema_version": TWO_PART_SCHEMA_VERSION,
         "line_probability_only": True,
         "temperature_fit_scope": "pre_map_raw_endpoint_settlement",

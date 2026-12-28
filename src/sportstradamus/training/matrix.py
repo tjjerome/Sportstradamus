@@ -10,6 +10,7 @@ import pandas as pd
 
 from sportstradamus import data
 from sportstradamus.helpers import get_ev, get_logger, get_odds, stat_zi
+from sportstradamus.helpers.training_quotes import DERIVED, SYNTHETIC
 from sportstradamus.stats.model_dependencies import DEPENDENCY_NAMESPACE
 from sportstradamus.training.data import trim_matrix
 from sportstradamus.training.lineage import (
@@ -174,7 +175,7 @@ def _step_synthesize_odds(
             M.loc[i, "Odds_synthetic"] = True
             if "QuoteSource" in M.columns:
                 M.loc[i, "QuoteSource"] = "neutral_fallback"
-                M.loc[i, "QuoteAuthenticity"] = "synthetic"
+                M.loc[i, "QuoteAuthenticity"] = SYNTHETIC
                 M.loc[i, "QuoteSyntheticReason"] = "no_usable_book_probability"
                 M.loc[i, "Archived"] = False
         else:
@@ -184,7 +185,7 @@ def _step_synthesize_odds(
             M.loc[i, "Odds_synthetic"] = True
             if "QuoteSource" in M.columns:
                 M.loc[i, "QuoteSource"] = "pipeline_ev_inversion"
-                M.loc[i, "QuoteAuthenticity"] = "derived"
+                M.loc[i, "QuoteAuthenticity"] = DERIVED
                 M.loc[i, "QuoteSyntheticReason"] = "ev_inversion"
                 M.loc[i, "Archived"] = False
     return M, step
@@ -222,7 +223,7 @@ def _reconcile_clipped_neutral_quotes(
     if {"QuoteSource", "QuoteAuthenticity"} <= set(M.columns):
         neutral = (
             changed_line
-            & M["QuoteAuthenticity"].eq("synthetic")
+            & M["QuoteAuthenticity"].eq(SYNTHETIC)
             & M["QuoteSource"].isin(("neutral_fallback", "model_fallback"))
         )
         if neutral.any():

@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from sportstradamus.helpers.bootstrap import (
+    _GATE1_SEED,
     _bootstrap_mean_ci,
     _bootstrap_mean_ci_clustered,
     _bootstrap_ratio_ci_clustered,
@@ -16,6 +17,12 @@ from sportstradamus.helpers.training_quotes import AUTHENTIC, AUTHENTICITY_VALUE
 from sportstradamus.training.gate_mean import _gate23_segment_match, _segment_masks
 from sportstradamus.training.gate_probability import _gate5_ece_debiased
 from sportstradamus.training.gate_shape import _gate4_pit_ks_threshold
+from sportstradamus.training.gate_thresholds import (
+    _GATE1_NONINF_MARGIN,
+    _GATE2_STAR_Z_MAX,
+    _GATE3_BENCH_Z_MAX,
+    _GATE5_ECE_MAX,
+)
 from sportstradamus.training.group_conditional_cdf import fit_affine_groupcdf
 from sportstradamus.training.group_conditional_cdf._apply import apply_affine_groupcdf
 from sportstradamus.training.group_conditional_cdf._contracts import (
@@ -67,12 +74,12 @@ def _affine_candidate_oof_audit(
         raise ValueError("affine validation has no authentic eligible book evidence")
     row_ci = _bootstrap_mean_ci(
         brier_delta[book_evidence],
-        np.random.default_rng(1729),
+        np.random.default_rng(_GATE1_SEED),
     )
     player_ci = _bootstrap_mean_ci_clustered(
         brier_delta[book_evidence],
         players[book_evidence],
-        np.random.default_rng(1729),
+        np.random.default_rng(_GATE1_SEED),
     )
 
     pit_global = float(np.mean([_ks_uniform(draw) for draw in fit.oof_pit_draws]))
@@ -97,13 +104,13 @@ def _affine_candidate_oof_audit(
         fit.oof_marginal_mean[star],
         mean10[star],
         players[star],
-        np.random.default_rng(1729),
+        np.random.default_rng(_GATE1_SEED),
     )
     citl_ratio = _bootstrap_ratio_ci_clustered(
         fit.oof_marginal_mean[star],
         result[star],
         players[star],
-        np.random.default_rng(1729),
+        np.random.default_rng(_GATE1_SEED),
     )
     ece = _gate5_ece_debiased(fit.oof_pooled_over, outcome)
     rate_error = abs(float(fit.oof_pooled_over.mean() - outcome.mean()))
@@ -131,15 +138,15 @@ def _affine_candidate_oof_audit(
         "fold_probability_pool_rhos": list(fit.fold_rhos),
     }
     guards = {
-        "gate1_row_ci": row_ci[2] < 0.005,
-        "gate1_player_ci": player_ci[2] < 0.005,
-        "gate2": np.isfinite(gate2_z) and gate2_z < 0.5,
-        "gate3": np.isfinite(gate3_z) and gate3_z < 0.5,
+        "gate1_row_ci": row_ci[2] < _GATE1_NONINF_MARGIN,
+        "gate1_player_ci": player_ci[2] < _GATE1_NONINF_MARGIN,
+        "gate2": np.isfinite(gate2_z) and gate2_z < _GATE2_STAR_Z_MAX,
+        "gate3": np.isfinite(gate3_z) and gate3_z < _GATE3_BENCH_Z_MAX,
         "gate4_global": np.isfinite(pit_global) and pit_global <= pit_limit,
         "gate4_positions": all(
             np.isfinite(value) and value <= 0.075 for value in pit_by_position.values()
         ),
-        "gate5": np.isfinite(ece) and ece < 0.075 and rate_error < 0.035,
+        "gate5": np.isfinite(ece) and ece < _GATE5_ECE_MAX and rate_error < 0.035,
         "gate6_recent": np.isfinite(recent_ratio[2]) and recent_ratio[2] >= 0.91,
         "gate6_citl": np.isfinite(citl_ratio[2]) and citl_ratio[2] >= 0.97,
     }

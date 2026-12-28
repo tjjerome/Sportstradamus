@@ -17,9 +17,7 @@ import numpy as np
 
 from sportstradamus.training.group_conditional_cdf.probability_pool import ProbabilityPoolBlob
 
-TWO_PART_STRATEGY_NAME = "role-position-two-part-groupcdf-fixedlinear-v3"
 TWO_PART_SCHEMA_VERSION = 3
-AFFINE_STRATEGY_NAME = "affine-groupcdf-bookpool-v1"
 LEGACY_AFFINE_SCHEMA_VERSION = 1
 AFFINE_SCHEMA_VERSION = 2
 

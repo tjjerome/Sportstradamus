@@ -36,8 +36,7 @@ _GATE5_DEBIAS_RESAMPLES: int = 200
 # Gate-1 paired-Brier bootstrap on the same probabilities.
 _GATE5_DEBIAS_SEED: int = 9173
 
-# Probability clip mirrors training/pipeline.py:_PROBA_CLIP so Brier never sees
-# exact 0 or 1 from either model or book.
+# Brier and log-loss never see exact 0 or 1 from either model or book.
 _PROBA_CLIP: float = 1e-6
 
 
