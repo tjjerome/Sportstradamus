@@ -74,7 +74,7 @@ def add_deep_layer(
     the promoted stars are placed first, on the base frame, and nothing the lens adds
     can move them. The tier's stars that are not in the slip, and their ties, are gated
     on the lens itself, so a lens-off figure with nothing beyond the cut stays
-    byte-identical to today's.
+    byte-identical to the base map.
 
     A promoted leg is sized against the main stars' own EV range, clamped to its
     ends, so it can never move a main star's size: those are the sizes ``settle``

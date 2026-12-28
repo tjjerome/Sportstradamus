@@ -223,15 +223,15 @@ def constellation_figure(
     for click handling; the layout never depends on the selection.
 
     ``deep_pool`` (the "look deeper" lens) and ``wider_groups`` (the "look wider"
-    lens) are both ``None`` by default, which reproduces today's figure byte-for-byte
+    lens) are both ``None`` by default, which leaves the base map byte-for-byte as it is
     — they are optional overlays, not a change to the base map. See the module
     docstring for what each draws. ``mobile`` lifts star sizes and label fonts to
     touch floors (positions untouched — DESIGN §4a grammar holds on both paths).
 
     ``shape`` is the constellation template this game was dealt for the night
     (``constellation_slate.slate_shapes``). ``None`` — a game too thin to carry
-    one, or a slate with nothing left to deal — reproduces the spring layout
-    byte-for-byte, so the shapeless path is exactly today's figure. The map is
+    one, or a slate with nothing left to deal — draws the spring layout
+    (``constellation_spring``) and no engraving. The map is
     never captioned with the shape's name: an engraving a viewer has to be told
     the name of isn't reading, so the drawing has to carry it alone.
 

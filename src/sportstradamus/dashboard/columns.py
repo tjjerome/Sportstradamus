@@ -223,9 +223,9 @@ def add_market_display(df: pd.DataFrame) -> pd.DataFrame:
     itself is left unchanged — offer matching and lens/filter logic key off the slug.
     """
     df = df.copy()
-    # A label its platform's map lacks reaches the board with no ``Market``: it reads blank.
     if "Game Fair Prob" in df and df["Game Fair Prob"].notna().any():
         df["App gap"] = df["Fit Prob"] - df["Game Fair Prob"]
+    # A label its platform's map lacks reaches the board with no ``Market``: it reads blank.
     df["Market Display"] = [
         market_display_name(lg, m)
         for lg, m in zip(df["League"], df["Market"].fillna(""), strict=True)

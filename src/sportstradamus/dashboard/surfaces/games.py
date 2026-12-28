@@ -1,9 +1,8 @@
 """Games — pick a game, see its constellation, build a slip.
 
-Folds the former Game + Slips surfaces together: a shared platform + game picker
-drives the nebula hero (matchup, shape glyph naming itself on hover, prophecy subline,
-Total/Spread), the game's team, matchup and game lines, and the interactive constellation.
-A slip is then built by clicking individual stars.
+A shared platform + game picker drives the nebula hero (matchup, shape glyph naming itself
+on hover, prophecy subline, Total/Spread), the game's team, matchup and game lines, and the
+interactive constellation. A slip is then built by clicking individual stars.
 """
 
 import html
@@ -137,8 +136,7 @@ def _render_hero(
     """Nebula game hero: matchup, shape glyph, prophecy subline, Total/Spread/Shape.
 
     ``strip`` is the game's :func:`narrative.context_strip` read; the hero is blank on a
-    game with no context row (unknown game — same graceful no-op as the banner this
-    replaces). The matchup line speaks full team names (:func:`theme.team_name`, abbrev
+    game with no context row (an unknown game). The matchup line speaks full team names (:func:`theme.team_name`, abbrev
     fallback); the prophecy subline is the story engine's lead headline for the game on
     ``platform`` (:func:`narrative.game_headline`).
     """
@@ -311,8 +309,7 @@ _LENS_LABELS = {"lens_deep": "Look deeper", "lens_wider": "Look wider"}
 def _render_lens_toggles() -> None:
     """Multi-select lens control over the map — either, both, or neither overlay.
 
-    Replaces the old "Add a leg from another game" / "Add a leg the model doesn't
-    like" expanders — both are now modes of the constellation figure itself
+    Both lenses are modes of the constellation figure itself
     (``constellation_figure``'s ``deep_pool`` / ``wider_groups``). Sets the two
     session-state bools ``render_constellation_builder`` reads.
     """

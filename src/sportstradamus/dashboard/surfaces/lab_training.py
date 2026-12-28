@@ -327,9 +327,8 @@ if not lifecycle.empty:
 else:
     stats[LIFECYCLE_COLS] = pd.NA
 
-# The former body Leagues/Markets multiselects duplicated the shared Lab filter panel
-# (rendered below) and defaulted to every market — a wall of chips. Keep only the
-# Lifecycle axis here; it isn't a stat_meta config dimension the shared panel covers.
+# Leagues and markets filter through the shared Lab panel (rendered below). Only the
+# Lifecycle axis is filtered here; it isn't a stat_meta config dimension that panel covers.
 lifecycle_states = sorted(stats["lifecycle_state"].dropna().unique())
 sel_lifecycle = (
     st.multiselect(

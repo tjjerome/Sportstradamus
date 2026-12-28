@@ -431,7 +431,7 @@ def _open_offer_detail(
     slip lives in session state, so opening detail never clears the parlay. A wider
     dot's row came from ``satellite_groups``'s own ``to_dict("records")`` (no frame
     index attached), so it's re-resolved against the full ``offers`` frame by its
-    fields, the same way the old satellite popover's "Full detail" button did.
+    fields.
     """
     match = _pool_match_for_key(pool, key)
     if match is not None:

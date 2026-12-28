@@ -1,8 +1,7 @@
 """Ship-gate matrix builder + thin render for the Lab Training surface.
 
 ``gate_matrix_frame`` is the pure sort/annotate step (unit-tested directly against
-synthetic frames); :func:`render_gate_matrix` is the one-line Streamlit call that
-turns its output into a themed grid.
+synthetic frames); :func:`render_gate_matrix` turns its output into a themed grid.
 """
 
 from __future__ import annotations

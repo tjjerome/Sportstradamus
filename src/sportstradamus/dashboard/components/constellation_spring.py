@@ -35,9 +35,9 @@ def star_positions(
 ) -> tuple[dict[str, tuple[float, float]], list[int]]:
     """Star positions, plus the template vertices no star filled.
 
-    Without a template this is the spring layout and an empty filler list — the
-    original behavior, untouched; with one, ``constellation_slate`` places the
-    stars on the shape, never knotting a line (a key in ``lines``) into a supernode.
+    Without a template this is the spring layout and an empty filler list; with one,
+    ``constellation_slate`` places the stars on the shape, never knotting a line (a key
+    in ``lines``) into a supernode.
     A line of no team is a game line, which the spring holds at the centre.
     """
     if template is None:

@@ -46,7 +46,7 @@ def render_game_lines(
     shows the book's Total, Spread and favorite from ``strip``, the hero's
     ``narrative.context_strip`` read, which is ``None`` for a game with no context row.
     """
-    # style: allow-complexity — render the snapshot, quote controls, and empty state together.
+    # style: allow-complexity — the forecast or snapshot cards and both scars' conditions together.
     keys = sim_games[SIM_GAME_KEYS].astype(str)
     simulated = sim_games.loc[(keys == [league, str(date), game]).all(axis=1)]
     slate = offers.loc[game_mask(offers, league, game, date) & offers["Platform"].eq(platform)]

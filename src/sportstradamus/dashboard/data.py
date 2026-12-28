@@ -845,8 +845,7 @@ def sidebar_filters(
 
     When ``time_window_key`` is set, a Time-window selectbox renders under the same
     Filters header and the returned dict's ``cutoff`` is the date that window starts at
-    (``None`` for "All time" or when no window is requested). This folds the two Lab
-    pages' formerly page-local time window into the one shared filter section.
+    (``None`` for "All time" or when no window is requested).
     """
     with st.sidebar:
         section("Filters")
