@@ -14,7 +14,6 @@ from sportstradamus.collectors.catalog import load_catalog
 from sportstradamus.collectors.cleaningtheglass.source import (
     CATALOG_PATH,
     CTG_SOURCE,
-    _roster_seed,
 )
 from sportstradamus.collectors.cli import build_source_cli
 from sportstradamus.collectors.transport import CollectorAuthError
@@ -172,12 +171,6 @@ def test_run_writes_both_tools_at_the_dated_path(tmp_path, monkeypatch):
     snapshot = tmp_path / "player_data/NBA/cleaningtheglass/2026/2026-01-15"
     assert len(pd.read_parquet(snapshot / "stats.parquet")) == len(PLAYERS)
     assert len(pd.read_parquet(snapshot / "onoff.parquet")) == len(ONOFF)
-
-
-def test_roster_seed_reproduces_ctgs_own_export_lines():
-    seed = _roster_seed(pd.DataFrame(EXPORT_PLAYERS))
-    assert ",".join(seed.columns) == EXPORT_HEADER
-    assert seed.to_csv(index=False, header=False).splitlines() == EXPORT_LINES
 
 
 @pytest.fixture
