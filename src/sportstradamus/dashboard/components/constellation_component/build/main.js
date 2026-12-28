@@ -722,7 +722,7 @@
         card.classList.add("cst-held");
       }, HOLD_MS);
     } else {
-      card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      card.scrollIntoView({ block: "nearest", behavior: REDUCED_MOTION ? "auto" : "smooth" });
     }
   }
 

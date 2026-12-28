@@ -830,6 +830,14 @@ def test_the_frame_height_is_posted_before_anything_that_can_throw():
     assert body.index("setFrameHeight(") < risky.start()
 
 
+def test_the_docked_card_scrolls_into_view_without_motion_when_less_is_asked_for():
+    """Every lens motion in ``main.js`` waits on ``REDUCED_MOTION``; the phone card's scroll
+    into view was a smooth scroll whatever the reader had asked for."""
+    scrolls = re.findall(r"scrollIntoView\(\{[^}]*\}\)", CONSTELLATION_JS.read_text())
+    assert scrolls
+    assert all("REDUCED_MOTION" in scroll for scroll in scrolls)
+
+
 def test_every_star_trace_a_click_flips_out_of_the_slip_has_a_flip_opacity(fixtures_dir):
     """``look`` reads the opacity a star out of the slip flips to off its trace's name, so a
     star trace Python draws under a name ``FLIP_OPACITY`` lacks would flip to ``undefined``.

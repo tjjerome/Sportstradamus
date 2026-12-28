@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import tomllib
+from collections.abc import Iterator
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[2]
@@ -38,6 +39,37 @@ _PARTY = re.compile(r"st\.(balloons|snow)\s*\(")
 def _theme() -> dict:
     with _CONFIG.open("rb") as fh:
         return tomllib.load(fh)["theme"]
+
+
+def _stylesheets() -> dict[str, str]:
+    """Every stylesheet the dashboard ships: ``theme.APP_CSS`` and each JS component's own."""
+    from sportstradamus.dashboard import theme
+
+    sheets = {"theme.APP_CSS": theme.APP_CSS}
+    for page in sorted((_SRC / "dashboard/components").glob("*_component/build/index.html")):
+        style = re.search(r"<style>(.*?)</style>", page.read_text(encoding="utf-8"), re.S)
+        assert style is not None, page
+        sheets[page.parent.parent.name] = style.group(1)
+    return sheets
+
+
+def _css_rules(css: str, media: str = "") -> Iterator[tuple[str, str, str]]:
+    """``(media query, selector, declarations)`` per style rule; ``@keyframes`` are skipped."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    pos = 0
+    while (opened := css.find("{", pos)) != -1:
+        # An @import ahead of the first rule ends in ";" and is no part of its selector.
+        prelude = css[pos:opened].rsplit(";", 1)[-1].strip()
+        depth, end = 1, opened + 1
+        while depth:
+            depth += {"{": 1, "}": -1}.get(css[end], 0)
+            end += 1
+        body = css[opened + 1 : end - 1]
+        if prelude.startswith("@media"):
+            yield from _css_rules(body, prelude)
+        elif not prelude.startswith("@"):
+            yield media, " ".join(prelude.split()), body
+        pos = end
 
 
 def _dashboard_files() -> list[Path]:
@@ -193,6 +225,31 @@ def test_mobile_media_block_present_and_resolved() -> None:
     assert f"@media (max-width: {theme.MOBILE_MAX_PX}px)" in theme.APP_CSS
     assert "__MOBILE_MAX__" not in theme.APP_CSS
     assert "__STARFIELD_DUST__" not in theme.APP_CSS
+
+
+_MOVES = re.compile(r"(?<![\w-])(transition|animation(?:-name)?)\s*:\s*(?!none)")
+
+
+def test_every_transition_and_animation_waits_on_reduced_motion() -> None:
+    """A transition or animation is declared for a reader who has not asked for less motion,
+    or the sheet switches that property off for one who has (the astrolabe's blanket rule)."""
+    for name, css in _stylesheets().items():
+        rules = list(_css_rules(css))
+        switched_off = {
+            prop
+            for media, selector, body in rules
+            if "prefers-reduced-motion: reduce" in media and selector == "*"
+            for prop in re.findall(r"(transition|animation)\s*:\s*none", body)
+        }
+        for media, selector, body in rules:
+            moving = _MOVES.search(body)
+            if moving is None or "prefers-reduced-motion: no-preference" in media:
+                continue
+            assert moving.group(1).split("-")[0] in switched_off, f"{name}: {selector}"
+        # A hover that slides an element is motion too, with or without a transition.
+        for media, selector, body in rules:
+            if ":hover" in selector and "transform:" in body:
+                assert "prefers-reduced-motion: no-preference" in media, f"{name}: {selector}"
 
 
 # The gold selected-state rules in theme.APP_CSS ride Streamlit-internal hooks (testids,

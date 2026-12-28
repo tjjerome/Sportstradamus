@@ -265,7 +265,7 @@ _APP_CSS_TEMPLATE = """
    mockup's celestial border (solid, not a gradient). */
 .tonight-card{position:relative;overflow:hidden;display:flex;gap:14px;border:1px solid #3a3450;
   border-radius:4px;padding:15px 17px;margin:12px 0;text-decoration:none;color:inherit;
-  cursor:pointer;transition:border-color .15s ease;
+  cursor:pointer;
   background:__TONIGHT_CARD_BG__}
 /* The card shell is a <div> (a block tag st.markdown passes verbatim; an outer <a> is not a
    CommonMark block tag, so the parser splits it into one box per child). A stretched, transparent
@@ -291,10 +291,15 @@ _APP_CSS_TEMPLATE = """
 .tc-ev svg{display:block}
 .tc-meta{font-family:'IBM Plex Mono',monospace;font-size:12px;color:#8A91A0}
 .tc-meta b{color:#E6E9EF;font-weight:500}
-/* The view-game arrow pushed to the right edge of the foot (the card itself is the link); it
-   slides on hover. */
-.tc-viewcue{margin-left:auto;color:#C9A227;font-size:16px;transition:transform .15s ease}
-.tonight-card:hover .tc-viewcue{transform:translateX(3px)}
+/* The view-game arrow pushed to the right edge of the foot (the card itself is the link). The
+   border's fade and the arrow's slide on hover are motion, so they are declared only for a
+   reader who has not asked for less of it. */
+.tc-viewcue{margin-left:auto;color:#C9A227;font-size:16px}
+@media (prefers-reduced-motion: no-preference){
+  .tonight-card{transition:border-color .15s ease}
+  .tc-viewcue{transition:transform .15s ease}
+  .tonight-card:hover .tc-viewcue{transform:translateX(3px)}
+}
 /* glyphs.countdown_mark: a game under way is a gold four-point star that breathes, its words on
    hover; one still to start reads its countdown behind a drawn hourglass. */
 .live-star{display:inline-block;vertical-align:-1px;filter:drop-shadow(0 0 3px rgba(201,162,39,.6))}
