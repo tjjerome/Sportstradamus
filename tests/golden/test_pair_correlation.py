@@ -802,7 +802,9 @@ def _links(frame: pd.DataFrame) -> dict[tuple[str, str], float]:
     return dict(zip(zip(frame["one"], frame["two"], strict=True), frame["links"], strict=True))
 
 
-def test_nba_passer_resolves_with_an_accent_or_a_suffix_in_one_source_only():
+def test_nba_passer_resolves_with_an_accent_or_a_suffix_in_one_source_only(
+    tmp_path, writes, monkeypatch
+):
     """The feed writes "Jokić" and "Porter Jr." where the gamelog writes "Nikola Jokic" and
     "Michael Porter"; an older gamelog row keeps the accent of "Vlatko Čančar"."""
     payload = _nba_game(
@@ -813,9 +815,18 @@ def test_nba_passer_resolves_with_an_accent_or_a_suffix_in_one_source_only():
         _make(_DEN, _PORTER, "Porter Jr. 24' 3PT Jump Shot (3 PTS) (Cancar 1 AST)"),
     )
 
-    links = pair_links._nba_links(payload, _DAY, _NBA_NAMES)
+    _nba_site(monkeypatch, {"0022500602": payload})
+    gamelog = pd.DataFrame(
+        [
+            ("0022500602", f"{_DAY}T00:00:00", player, _NBA_NAMES[player], "DEN")
+            for player in (_JOKIC, _PORTER, _MURRAY, _CANCAR)
+        ],
+        columns=_NBA_LOG_COLUMNS,
+    )
 
-    assert _links(links) == {
+    assert pair_links.update(_loaded(StatsNBA, gamelog)) == 1
+
+    assert _links(_stored(tmp_path, "nba")) == {
         (str(_JOKIC), str(_MURRAY)): 1.0,
         (str(_PORTER), str(_JOKIC)): 1.0,
         (str(_CANCAR), str(_PORTER)): 1.0,
@@ -911,7 +922,10 @@ def _store(tmp_path, league: str, *games: pd.DataFrame) -> None:
 def _passes(game_id: str, day: str, count: int) -> pd.DataFrame:
     """A stored NBA game in which Brunson found Towns ``count`` times, and no one else scored
     off a pass."""
-    return pair_links._store_rows(game_id, day, [(str(_BRUNSON), str(_TOWNS))] * count)
+    # A game with no pair keeps one blank row, so the store knows it was read.
+    one, two = (str(_BRUNSON), str(_TOWNS)) if count else (pd.NA, pd.NA)
+    row = {"game_id": [game_id], "date": [day], "one": [one], "two": [two]}
+    return pd.DataFrame(row, dtype="string").assign(links=float(count))
 
 
 def _read(links: pd.DataFrame, one: str, two: str) -> dict[str, float]:
@@ -932,7 +946,8 @@ def test_update_fetches_only_the_games_the_store_lacks_newest_first(
     assert pair_links.update(_loaded(StatsNHL, _nhl_log(*games))) == 2
 
     assert calls == [(_NHL_URL.format(game), 1) for game in (2025020602, 2025020603, 2025020601)]
-    assert clock.slept == [pair_links._NHL_REQUEST_GAP_S] * 3
+    # api-web publishes no rate limit: a fifth of a second between games.
+    assert clock.slept == [0.2] * 3
     stored = _stored(tmp_path, "nhl")
     assert sorted(zip(stored["game_id"], stored["date"], strict=True)) == [
         (str(game), _NHL_DAYS[game]) for game in games

@@ -622,6 +622,12 @@ def test_a_refused_game_is_logged_and_tried_again_until_it_has_failed_three_time
     assert refused["reason"].str.startswith("AST of player").all()
 
 
+def _linkless(game_id: str, day: str) -> pd.DataFrame:
+    """The link store's one blank row for a game it read and found no pair in."""
+    row = {"game_id": [game_id], "date": [day], "one": [pd.NA], "two": [pd.NA]}
+    return pd.DataFrame(row, dtype="string").assign(links=0.0)
+
+
 def test_one_fetch_feeds_the_links_and_the_simulations_store(leagues, site):
     """The link store already holds the older game and the simulation's holds neither: each
     game is asked for once, the older one's payload goes to the simulation's store alone, and
@@ -632,7 +638,7 @@ def test_one_fetch_feeds_the_links_and_the_simulations_store(leagues, site):
     stats = _loaded(feed_gamelog((older, "2026-01-13")))
     path = leagues / "nba" / "pair_links.parquet"
     path.parent.mkdir()
-    pair_links._store_rows(older, "2026-01-13", []).to_parquet(path)
+    _linkless(older, "2026-01-13").to_parquet(path)
 
     assert pair_links.update(stats) == 1
     assert pair_links.update(stats) == 0

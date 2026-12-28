@@ -135,6 +135,12 @@ def test_the_time_a_strength_changed_in_goes_half_to_each():
     assert pbp.spans(events).tolist() == [0, 300, 0, 120, 20, 60]
 
 
+def _linkless(game_id: str, day: str) -> pd.DataFrame:
+    """The link store's one blank row for a game it read and found no pair in."""
+    row = {"game_id": [game_id], "date": [day], "one": [pd.NA], "two": [pd.NA]}
+    return pd.DataFrame(row, dtype="string").assign(links=0.0)
+
+
 def test_one_fetch_feeds_the_links_and_the_simulations_store(leagues, site):
     """The link store already holds the older game: its payload goes to the simulation's store
     alone, and a second run asks for nothing."""
@@ -142,7 +148,7 @@ def test_one_fetch_feeds_the_links_and_the_simulations_store(leagues, site):
     site.answers = {GAME_ID: feed_payload(), str(older): feed_payload(older)}
     path = leagues / "nhl" / "pair_links.parquet"
     path.parent.mkdir()
-    pair_links._store_rows(str(older), "2026-01-10", []).to_parquet(path)
+    _linkless(str(older), "2026-01-10").to_parquet(path)
     stats = loaded(feed_gamelog(FEED_GAME, older))
 
     assert pair_links.update(stats) == 1
