@@ -25,9 +25,10 @@ GRAY = "#8A91A0"
 # so the (primary, secondary) fallback pair still reads as two distinct tones.
 GRAY_SECONDARY = "#5A6070"
 
-# The page ground and the button blue (DESIGN.md §2 backgroundColor and primaryColor), for
-# marks drawn outside Streamlit's own theming.
+# The page ground, the card surface and the button blue (DESIGN.md §2 backgroundColor,
+# secondaryBackgroundColor and primaryColor), for marks drawn outside Streamlit's own theming.
 BACKGROUND = "#0E1117"
+SURFACE = "#1A1D24"
 PRIMARY = "#2E6BE6"
 
 # Body text (DESIGN.md §2 textColor) — a neutral mark that must read at full contrast.
@@ -262,15 +263,19 @@ _APP_CSS_TEMPLATE = """
    glyph rides the right rail, its name on hover. .muted is the no-edge state. #3a3450 is the
    mockup's celestial border (solid, not a gradient). */
 .tonight-card{position:relative;overflow:hidden;display:flex;gap:14px;border:1px solid #3a3450;
-  border-radius:4px;padding:15px 17px;margin:12px 0;text-decoration:none;color:inherit;
-  cursor:pointer;
-  background:__TONIGHT_CARD_BG__}
-/* The card shell is a <div> (a block tag st.markdown passes verbatim; an outer <a> is not a
-   CommonMark block tag, so the parser splits it into one box per child). A stretched, transparent
-   <a> overlay (.tc-cardlink) turns the whole card into the View-game link; gold border on hover
-   signals it clicks through. */
-.tonight-card:hover{border-color:#C9A227}
-.tc-cardlink{position:absolute;inset:0;z-index:1;border-radius:inherit}
+  border-radius:4px;padding:15px 17px;margin:12px 0;background:__TONIGHT_CARD_BG__}
+/* tonight.py puts each card in a keyed container with one real button stretched over it, so a
+   click opens Games in the running session (a markup link reloads the page and starts a new
+   one, losing the slip). The button is transparent, inset by the card's own margin less the
+   -1rem Streamlit hangs under a markdown block; the card under it shows the button's hover as
+   a gold border and its keyboard focus as a ring. */
+[class*="st-key-tonight_card_"]{position:relative}
+[class*="st-key-tonight_go_"]{position:absolute !important;inset:12px 0 calc(12px - 1rem);
+  width:auto !important;z-index:1}
+[class*="st-key-tonight_go_"] button{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+[class*="st-key-tonight_card_"]:has(button:hover) .tonight-card:not(.muted){border-color:#C9A227}
+[class*="st-key-tonight_card_"]:has(button:focus-visible) .tonight-card{
+  outline:2px solid __PRIMARY__;outline-offset:2px}
 .tonight-card.muted{border-color:#2A2E37;background:__TONIGHT_CARD_MUTED_BG__}
 .tonight-card .tc-main{flex:1;min-width:0}
 .tonight-card .tc-side{flex:0 0 72px;display:flex;flex-direction:column;align-items:center;
@@ -289,10 +294,9 @@ _APP_CSS_TEMPLATE = """
 .tc-ev svg{display:block}
 .tc-meta{font-family:'IBM Plex Mono',monospace;font-size:12px;color:#8A91A0}
 .tc-meta b{color:#E6E9EF;font-weight:500}
-/* The view-game arrow pushed to the right edge of the foot (the card itself is the link); it
-   slides on hover. */
+/* The view-game arrow pushed to the right edge of the foot; it slides on hover. */
 .tc-viewcue{margin-left:auto;color:#C9A227;font-size:16px}
-.tonight-card:hover .tc-viewcue{transform:translateX(3px)}
+[class*="st-key-tonight_card_"]:has(button:hover) .tc-viewcue{transform:translateX(3px)}
 /* glyphs.countdown_mark: a game under way is a gold four-point star that breathes, its words on
    hover; one still to start reads its countdown behind a drawn hourglass, the time in mono
    inside the Cinzel kicker around it. */
@@ -491,6 +495,7 @@ APP_CSS = (
     .replace("__MOBILE_MAX__", str(MOBILE_MAX_PX))
     .replace("__TONIGHT_CARD_BG__", _TONIGHT_CARD_BG)
     .replace("__TONIGHT_CARD_MUTED_BG__", _TONIGHT_CARD_MUTED_BG)
+    .replace("__PRIMARY__", PRIMARY)
 )
 
 # Dust + wash render via .starfield's own CSS background above; these 11 divs are

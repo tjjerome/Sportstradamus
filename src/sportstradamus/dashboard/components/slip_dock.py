@@ -35,19 +35,19 @@ from sportstradamus.dashboard.components.slip_state import (
 )
 from sportstradamus.dashboard.data import load_pair_modifiers, load_pair_rho
 from sportstradamus.dashboard.slip_engine import SlipScore, score_slip
-from sportstradamus.dashboard.theme import TEXT
+from sportstradamus.dashboard.theme import SURFACE, TEXT
 from sportstradamus.leg_schema import leg_label
 from sportstradamus.prediction.stories.legs import validate_parlay_legs
 
 _OPEN = "slip_dock_open"
 
-# Fixed-bottom chrome for the .st-key-slip_dock container, on the surface token #1A1D24 under
-# a hairline of the gold one.
+# Fixed-bottom chrome for the .st-key-slip_dock container, on the surface token under a
+# hairline of the gold one.
 # The main-container bottom padding keeps the last page row tappable above the bar.
 _DOCK_CSS = """
 <style>
 .st-key-slip_dock{position:fixed;left:0;right:0;bottom:0;z-index:400;
-  background:#1A1D24;border-top:1px solid rgba(201,162,39,.42);border-radius:4px 4px 0 0;
+  background:__SURFACE__;border-top:1px solid rgba(201,162,39,.42);border-radius:4px 4px 0 0;
   box-shadow:0 -4px 18px rgba(0,0,0,.45);padding:8px 12px 10px !important;
   max-height:70vh;overflow-y:auto;overflow-x:hidden}
 .st-key-slip_dock [data-testid="stVerticalBlock"]{gap:.35rem}
@@ -61,7 +61,7 @@ _DOCK_CSS = """
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-testid="stMainBlockContainer"]{padding-bottom:120px}
 </style>
-""".replace("__TEXT__", TEXT)
+""".replace("__TEXT__", TEXT).replace("__SURFACE__", SURFACE)
 
 
 def render_slip_dock() -> None:

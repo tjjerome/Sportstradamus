@@ -57,7 +57,7 @@ from sportstradamus.dashboard.narrative import (
     game_mask,
     home_away,
 )
-from sportstradamus.dashboard.theme import BORDER, GOLD, GRAY, SEQUENTIAL_COLORS, team_name
+from sportstradamus.dashboard.theme import BORDER, GOLD, GRAY, SEQUENTIAL_COLORS, SURFACE, team_name
 from sportstradamus.leg_schema import GameKey, game_key
 
 # Hero shape glyph — matches the mockup's 74px .glyphwrap.
@@ -67,7 +67,7 @@ _HERO_GLYPH_SIZE = 74
 # ported from the mockup's own .hero background (docs/mockups/p8-games.html:35-39).
 _HERO_BG_FALLBACK = (
     f"radial-gradient(ellipse at 82% -10%, {SEQUENTIAL_COLORS[6]}29, transparent 46%),"
-    f"radial-gradient(ellipse at 12% 120%, {GOLD}12, transparent 45%),#1A1D24"
+    f"radial-gradient(ellipse at 12% 120%, {GOLD}12, transparent 45%),{SURFACE}"
 )
 # The ambient_games_hero manifest slot (the Receipts nebula, by owner request) replaces
 # the wash when its file is present; empty, this is _HERO_BG_FALLBACK unchanged.

@@ -242,13 +242,14 @@ def _tokens() -> dict[str, str]:
 
 
 def test_neutral_colors_mirror_config() -> None:
-    """theme's background, primary, text, border and gray are config.toml's, like the semantic
+    """theme's background, surface, primary, text, border and gray are config.toml's, like the semantic
     three above: glyphs and chart code reach them from theme.py without a TOML read."""
     from sportstradamus.dashboard import theme
 
     tokens = _tokens()
     mirrored = {
         "bg": theme.BACKGROUND,
+        "surface": theme.SURFACE,
         "primary": theme.PRIMARY,
         "text": theme.TEXT,
         "border": theme.BORDER,

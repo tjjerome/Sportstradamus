@@ -105,7 +105,7 @@ _HEAT_STRONG_EDGE = 10.0
 # engraved header degrades to a serif; small-caps + tracking + the engrave shadow carry it. Every
 # color is a design token: the slab is surface/background, gold is chrome only (frame, brackets,
 # rules, hover — never a data mark, DESIGN §2/§6), header ink is the neutral gray token.
-_SLAB_GRADIENT = "linear-gradient(158deg,#1A1D24 0%,#0E1117 100%)"  # surface → background tokens
+_SLAB_GRADIENT = f"linear-gradient(158deg,{theme.SURFACE} 0%,{theme.BACKGROUND} 100%)"
 _FRAME_GOLD = "rgba(201,162,39,0.45)"  # 1px tablet frame (the GOLD token in rgba form)
 _FRAME_HALO = "rgba(201,162,39,0.12)"  # faint ring just outside the frame
 _HEADER_RULE_GOLD = "rgba(201,162,39,0.28)"  # heavier gold rule under the header band

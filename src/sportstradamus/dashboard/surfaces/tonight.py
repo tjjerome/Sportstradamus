@@ -27,7 +27,7 @@ from sportstradamus.dashboard.narrative import (
     game_label,
     home_away,
 )
-from sportstradamus.dashboard.theme import GOLD, TONIGHT_CARD_HAS_ART
+from sportstradamus.dashboard.theme import TONIGHT_CARD_HAS_ART
 
 # Card-side glyph is the largest mark on the card; it carries the game shape alone, its name
 # on hover.
@@ -39,27 +39,6 @@ _EV_RING_PX = 22
 # slate and its kicker turns red. Needs the Commence tip-off timestamp on the offers;
 # absent it (older snapshots, Sleeper), every game reads as non-urgent.
 _URGENT_MINUTES = 60
-
-# A card is a keyed container holding its markup and one real button stretched over it, so a
-# click opens Games in the running session (a markup link reloads the page and starts a new
-# one, losing the slip). The button is transparent; the card under it keeps the hover look
-# theme.py gives a hovered card, restated here because the pointer now rests on the button, and
-# shows keyboard focus as a ring. The 12px inset is the card's own margin.
-# theme.py exports no constant for the primary token (config.toml's primaryColor), the colour
-# every other button's focus ring takes from the theme.
-_FOCUS_RING = "#2E6BE6"
-_CARD_CSS = f"""
-<style>
-[class*="st-key-tonight_card_"]{{position:relative}}
-[class*="st-key-tonight_go_"]{{position:absolute !important;inset:12px 0;width:auto !important;
-  z-index:1}}
-[class*="st-key-tonight_go_"] button{{position:absolute;inset:0;width:100%;height:100%;opacity:0}}
-[class*="st-key-tonight_card_"]:has(button:hover) .tonight-card:not(.muted){{border-color:{GOLD}}}
-[class*="st-key-tonight_card_"]:has(button:hover) .tc-viewcue{{transform:translateX(3px)}}
-[class*="st-key-tonight_card_"]:has(button:focus-visible) .tonight-card{{
-  outline:2px solid {_FOCUS_RING};outline-offset:2px}}
-</style>
-"""
 
 # Each card shows the next horizontal slice of the ambient_tonight image: theme.py scales
 # it to the column width and tiles it downward, and this script shifts every card's image
@@ -157,7 +136,6 @@ for (league, date_raw, game), group in offers.groupby(["League", "Date", "Game"]
 # leads, then the most picks, soonest tip-off as the tiebreak.
 cards.sort(key=lambda c: (0 if c["urgent"] else 1, -c["star"], -c["picks"], c["minutes"]))
 
-st.html(_CARD_CSS)
 for c in cards:
     league, home, away = c["league"], c["home"], c["away"]
     n_picks, offer_count, top_ev = c["picks"], c["offer_count"], c["top_ev"]
@@ -195,7 +173,8 @@ for c in cards:
         f"{game_shape_glyph(shape, size=_CARD_GLYPH_SIZE)}</div></div>"
     )
     # The Games page selects a game by its picker label, which also keys the card: a click
-    # stays with its game when a new snapshot reorders the slate.
+    # stays with its game when a new snapshot reorders the slate. theme.py lays the button
+    # over the card.
     game = game_label(league, home, away, c["date"])
     with st.container(key=f"tonight_card_{game}"):
         st.markdown(card, unsafe_allow_html=True)
