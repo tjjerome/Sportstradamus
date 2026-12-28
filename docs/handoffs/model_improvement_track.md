@@ -1371,9 +1371,12 @@ input gap is the parity build:
    carries batting order. The lever adds batting order as its own column (keeping the position
    flag).
    Document the skew: training sees the realized same-day lineup, live sees announced-or-mode.
-3. **A-3 / L-2 — time-gated MLB comps (depends on L-1).** The one documented open comp leakage
-   (`TODO(comp-leakage-mlb)` in `_ensure_comps`): MLB reuses today-state Savant affinity CSVs
-   across every training gameday. Build MLB comp profiles from as-of statcast aggregates, add an
+3. **A-3 / L-2 — time-gated MLB comps (depends on L-1).** The one documented open comp leakage.
+   Every other league's `_compute_comps` bounds its pool by `target_game_date`; `StatsMLB` has no
+   override and reads the Savant affinity CSVs `StatsMLB.load` loads
+   (`affinity_pitchersBySHV_matchScores.csv`, `affinity_hittersByHittingProfile_matchScores.csv`),
+   which are current-state only, so `Stats._ensure_comps` hands every training gameday the same
+   today-state pool. The fix needs historical baseballsavant exports. Build MLB comp profiles from as-of statcast aggregates, add an
    MLB block to `playerCompStats.json`, retire the affinity CSVs to cold-start fallback; extend
    the comp week-gating tests.
 4. **M-9 / D-2 — NHL foundation: goalie quality + xG breadth (greenfield).** The scraping

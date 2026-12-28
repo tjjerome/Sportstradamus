@@ -1259,7 +1259,7 @@ class StatsNBA(Stats):
         """
         market = "MIN"
         if not load_volume_model_params(self, offers, market, date):
-            return []
+            return
 
         # Budget parameters derived from historical gamelogs (methodology in
         # scale_team_volume_to_budget docstring):
@@ -1307,7 +1307,6 @@ class StatsNBA(Stats):
         # pylint: enable=duplicate-code
 
         self.playerProfile.fillna(0, inplace=True)
-        return None
 
     def _fantasy_combo_spec(self, market, player):
         if market in ("fantasy points prizepicks", "fantasy points underdog"):

@@ -789,10 +789,8 @@ class StatsNHL(Stats):
         for gameId, game_date_str in tqdm(ids, desc="Getting NHL Stats"):
             if datetime.strptime(game_date_str, "%Y-%m-%d").date() < today:
                 gamelog, teamlog = self.parse_game(gameId, game_date_str)
-                if type(gamelog) is list:
-                    nhl_gamelog.extend(gamelog)
-                if type(teamlog) is list:
-                    nhl_teamlog.extend(teamlog)
+                nhl_gamelog.extend(gamelog)
+                nhl_teamlog.extend(teamlog)
         return nhl_gamelog, nhl_teamlog
 
     def _merge_new_gamelogs(self, nhl_gamelog, nhl_teamlog):

@@ -457,8 +457,8 @@ change is about the seam.
 
 1. **Create `stats/{league}.py`** — subclass `Stats` from `stats/base.py`:
    - seed `self.league` and the `season_start` fallback constant
-   - implement `parse_game(game)` — parse one raw API game into the standard
-     gamelog columns
+   - implement `_update()` and the game parser it calls (`parse_game` in MLB and NHL) —
+     parse one raw API game into the standard gamelog columns
    - override `load()` / `update()` only for league-specific post-processing;
      the base class provides the uniform artifact load and the season-windowed
      update loop

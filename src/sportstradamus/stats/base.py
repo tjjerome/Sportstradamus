@@ -1,7 +1,7 @@
 """Stats base class: shared data loading, feature engineering, and prediction API."""
 
 import os.path
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Hashable, Iterable
 from datetime import date, datetime, timedelta
 from functools import cached_property
 from pathlib import Path
@@ -198,19 +198,6 @@ clean_data = False
 pd.set_option("future.no_silent_downcasting", True)
 
 
-def _profile_rows_for_teams(profile: pd.DataFrame, team_keys: pd.Index | list[str]) -> pd.DataFrame:
-    """Look up ``profile`` rows for ``team_keys``, tolerating any absent team.
-
-    A mid-season expansion franchise (the 2025 Golden State Valkyries, the 2026
-    Toronto Tempo) shows up in the gamelog before it accrues the teamlog history
-    that builds ``teamProfile`` / ``defenseProfile``; a plain ``.loc`` lookup then
-    raises ``KeyError``. ``reindex`` substitutes an all-NaN row, which LightGBM
-    consumes as a missing feature — the honest representation for a team with no
-    history. Replaces the former per-team hardcoded ``"GSV"`` guards.
-    """
-    return profile.reindex(team_keys)
-
-
 def _opening_day(day: date, season_start: date, game_dates: pd.Series) -> date:
     """The opening day of the season ``day`` falls in.
 
@@ -319,7 +306,6 @@ class Stats:
         season_start (date): The start date of the season.
 
     Methods:
-        parse_game(game): Hook: parses one game. No-op on base.
         load(): Loads game logs from a file.
         update(): Updates the gamelog with new game data.
         get_stats(market, offers, date): Builds the feature rows for the offered players.
@@ -458,16 +444,6 @@ class Stats:
             players = self.gamelog[player_column].apply(remove_accents)
             self._snapshot_player_name_cache = (key, players)
         return self._snapshot_player_name_cache[1]
-
-    def parse_game(self, game):
-        """Parse a single game API response and update ``self.gamelog``.
-
-        Args:
-            game (dict): A dictionary representing a game.
-
-        Returns:
-            None
-        """
 
     def load(self):
         """Read cached gamelog / teamlog / players artifacts for this league.
@@ -614,7 +590,7 @@ class Stats:
                 and the legacy lookahead leakage is not yet addressed.
         """
 
-    def _comp_target_key(self, date: "date") -> int:
+    def _comp_target_key(self, date: "date") -> Hashable:
         """Cache key for the comp pool active at ``date``.
 
         Default heuristic: the week index of the most-recent Wednesday on or
@@ -638,16 +614,6 @@ class Stats:
         row's comps "know" the 2025 player population. Inference passes
         ``today()``, so it builds one pool per process and reuses it.
         """
-        # TODO(comp-leakage-mlb): StatsNFL, StatsNBA, StatsWNBA, and StatsNHL
-        # all honor ``target_game_date`` and gate their comp pool on the
-        # appropriate season-cut. StatsMLB still relies on the today() affinity
-        # match-score CSVs (``affinity_pitchersBySHV_matchScores.csv`` /
-        # ``affinity_hittersByHittingProfile_matchScores.csv``) loaded in
-        # ``StatsMLB.load`` and has no ``_compute_comps`` override; the
-        # training matrix path therefore reuses that fixed snapshot across
-        # every gameday. A true fix needs historical baseballsavant exports
-        # (the published CSV is current-state only) so this leakage stays
-        # open until that data source is wired in.
         target_key = self._comp_target_key(date)
         if self._current_comps_key == target_key and self.comps:
             return
@@ -1618,14 +1584,12 @@ class Stats:
         if self.league != "MLB":
             stats = stats.loc[stats["Player depth"] > 0]
 
-        teamstats = _profile_rows_for_teams(self.teamProfile, stats.index.map(teams)).add_prefix(
-            "Team "
-        )
+        # reindex, not .loc: an expansion team plays before it has the teamlog history a
+        # profile is built from, and reads all-NaN, which LightGBM takes as missing.
+        teamstats = self.teamProfile.reindex(stats.index.map(teams)).add_prefix("Team ")
         teamstats.index = stats.index
         stats = stats.join(teamstats)
-        defstats = _profile_rows_for_teams(self.defenseProfile, stats.index.map(opponents)).astype(
-            float
-        )
+        defstats = self.defenseProfile.reindex(stats.index.map(opponents)).astype(float)
         if self.league == "MLB":
             defstats.loc[
                 [x in self.pitcherProfile.index for x in stats.index.map(pitchers)],

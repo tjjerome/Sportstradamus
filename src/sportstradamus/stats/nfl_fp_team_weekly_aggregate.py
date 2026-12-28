@@ -36,8 +36,8 @@ module routed through
 
 Output: two abbreviation-indexed DataFrames suitable for joining into
 ``teamProfile`` / ``defenseProfile``. Missing-team rows are absent from
-the result; :func:`sportstradamus.stats.base._profile_rows_for_teams`
-reindexes them as all-NaN at consumer side.
+the result; ``Stats._join_profiles`` reindexes them as all-NaN at
+consumer side.
 """
 
 from __future__ import annotations
