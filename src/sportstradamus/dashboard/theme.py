@@ -214,13 +214,6 @@ _APP_CSS_TEMPLATE = """
 .game-hero-glyph svg{width:100%;height:100%}
 .celestial-headline{font-family:'Cormorant Garamond',serif;font-style:italic;
   font-weight:600;color:#C9A227}
-/* Manuscript type (DESIGN §2): Spectral is the config.toml base for body + headings; these two
-   rules hold the line that a DATA numeral is never set in the serif body -- metric values/deltas
-   stay Plex Mono, metric labels take the Cinzel small-caps. !important because Streamlit's own theme
-   CSS mounts after this injected <style> and would otherwise win the source-order tie. Grid/table
-   numeric cells set their own inline mono, which already beats any class rule. */
-[data-testid="stMetricValue"],[data-testid="stMetricDelta"]{font-family:'IBM Plex Mono',monospace !important}
-[data-testid="stMetricLabel"]{font-family:'Cinzel',serif !important;letter-spacing:.06em}
 /* Page-hero header: the page's gold Cinzel oracle name with its bare timestamp on the same
    baseline, on a faint two-stop nebula wash (blue + gold <= 12%, DESIGN §3). The nav names the
    page, so no plain title repeats it. */

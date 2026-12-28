@@ -305,6 +305,43 @@ def test_no_stylesheet_hides_keyboard_focus() -> None:
         assert re.search(r"outline-offset\s*:\s*-\d+px", body), control
 
 
+# The Streamlit call that renders each widget theme.APP_CSS styles by its data-testid. A hook
+# with no entry is one every page has (the app container, a layout wrapper).
+_WIDGET_CALLS = {
+    "stMetric": (".metric(",),
+    "stDataFrame": (".dataframe(",),
+    "stDialog": ("st.dialog(",),
+    "stTab": (".tabs(",),
+    "stRadioOption": (".radio(",),
+    "stCheckbox": (".checkbox(", ".toggle("),
+    "stMultiSelectTagsContainer": (".multiselect(",),
+}
+
+
+def test_app_css_styles_no_widget_the_dashboard_never_renders() -> None:
+    """A rule for a widget no page calls is dead: the ``st.metric`` type rules outlived the
+    last metric row, which ``hero.stat_strip`` replaced."""
+    from sportstradamus.dashboard import theme
+
+    source = "".join(path.read_text(encoding="utf-8") for path in _dashboard_files())
+    for hook in sorted(set(re.findall(r'data-testid="(\w+)"', theme.APP_CSS))):
+        for widget, calls in _WIDGET_CALLS.items():
+            if hook.startswith(widget):
+                assert any(call in source for call in calls), f"{hook}: no page renders it"
+
+
+def test_component_pages_declare_no_token_they_never_read() -> None:
+    """Each JS component restates the tokens it needs as CSS variables (its iframe can't read
+    config.toml); one that nothing reads is a mirror kept for nothing."""
+    for page in sorted((_SRC / "dashboard/components").glob("*_component/build/index.html")):
+        markup = page.read_text(encoding="utf-8")
+        script = (page.parent / "main.js").read_text(encoding="utf-8")
+        root = re.search(r":root\s*\{(.*?)\}", markup, re.S)
+        assert root is not None, page
+        for token in re.findall(r"(--[\w-]+)\s*:", root.group(1)):
+            assert f"var({token})" in markup or f'"{token}"' in script, f"{page}: {token}"
+
+
 # The gold selected-state rules in theme.APP_CSS ride Streamlit-internal hooks (testids,
 # react-aria classes and data attributes). A Streamlit bump that renames one leaves its rule
 # dead with no error -- the 1.58 segmented_controlActive testid vanished that way and every
