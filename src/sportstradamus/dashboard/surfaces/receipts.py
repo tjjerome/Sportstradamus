@@ -187,7 +187,11 @@ with trend_col:
     st.plotly_chart(rolling_accuracy_chart(df, breakeven), width="stretch")
 
 with cal_col:
-    section("Calibration", hint="Predicted vs realized hit rate")
+    section(
+        "Calibration",
+        hint="Predicted vs realized hit rate of every posted leg, nightly: every sport, "
+        "whatever this page's filters",
+    )
     cal_summary = load_calibration_summary()
     # A snapshot written before the cohort split has no Cohort column; the next nightly
     # reflect rewrites it.
@@ -261,7 +265,11 @@ else:
             },
         )
 
-section("Benchmark", hint="Single-leg strategy benchmark")
+section(
+    "Benchmark",
+    hint="Single-leg strategy benchmark, run nightly: every sport, whatever this page's filters. "
+    "Tune the backtest follows the sport switch alone",
+)
 render_profit_sim_summary(load_profit_sim_summary())
 # A collapsed expander still runs its body: open state gates the Monte Carlo, the slowest
 # work on the page, so it runs only on request.

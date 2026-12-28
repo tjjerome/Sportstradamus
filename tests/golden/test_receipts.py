@@ -12,6 +12,7 @@ per-cell gap between the recommended legs' claimed and realized hit rate.
 
 from __future__ import annotations
 
+import html
 import importlib
 import itertools
 import json
@@ -325,6 +326,14 @@ def test_the_calibration_chart_shows_every_bin(monkeypatch, tmp_path):
     assert posted["Actual"].min() < 0.4
     low, high = chart["layout"]["yaxis"]["range"]
     assert posted["Actual"].between(low, high).all()
+
+
+def test_the_nightly_panels_say_the_page_filters_do_not_reach_them(monkeypatch, tmp_path):
+    at = _receipts_page(monkeypatch, tmp_path)
+    headings = [m.body for m in at.markdown if "section-kicker" in m.body]
+    for name in ("Calibration", "Benchmark"):
+        heading = next(h for h in headings if f"◈ {name}<" in h)
+        assert "every sport, whatever this page's filters" in html.unescape(heading)
 
 
 def test_cohort_figures_carry_explicit_signs():
