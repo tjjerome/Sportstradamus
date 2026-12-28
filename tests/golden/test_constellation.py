@@ -858,6 +858,24 @@ def test_the_cards_chart_rows_and_ladder_note_set_their_numerals_in_plex_mono():
     )
 
 
+def test_the_line_slider_answers_a_sliders_keys_and_says_its_range():
+    """``role="slider"`` promises the arrows both ways, Home and End, and a stated range: a
+    screen reader read the default 0 to 100 whatever lines the ladder held. A posted line's
+    button says it is the one on screen, which only its gold border did."""
+    script = LINE_SLIDER_JS.read_text()
+    for key in ("ArrowRight", "ArrowUp", "ArrowLeft", "ArrowDown", "Home", "End"):
+        assert key in script, key
+    for name in ("aria-valuemin", "aria-valuemax", "aria-valuetext", "aria-pressed"):
+        assert name in script, name
+
+
+def test_a_resent_payload_never_rebuilds_the_rungs_under_the_keyboard():
+    """Streamlit re-sends unchanged args after a frame-height change, and rebuilding the rungs
+    for one dropped the keyboard's place among them."""
+    body = LINE_SLIDER_JS.read_text().split("function render(")[1].split("\n  }\n")[0]
+    assert re.search(r"if \(!resent\) \{\s*drawRungs\(\);", body)
+
+
 def test_every_star_trace_a_click_flips_out_of_the_slip_has_a_flip_opacity(fixtures_dir):
     """``look`` reads the opacity a star out of the slip flips to off its trace's name, so a
     star trace Python draws under a name ``FLIP_OPACITY`` lacks would flip to ``undefined``.

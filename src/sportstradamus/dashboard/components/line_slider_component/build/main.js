@@ -112,6 +112,7 @@
   }
 
   function draw() {
+    const focused = svg.contains(document.activeElement);
     while (svg.firstChild) {
       svg.removeChild(svg.firstChild);
     }
@@ -188,12 +189,26 @@
     node("path", { class: "proj", d: "M" + (px - 6) + " " + base + "h12l-6 -9z" }, svg);
 
     const rule = node("line", { class: "app-line", y1: MARGIN.top - 6, y2: base }, svg);
-    const hit = node("g", { class: "knob-hit", tabindex: "0", role: "slider", "aria-label": "Line" }, svg);
+    const hit = node(
+      "g",
+      {
+        class: "knob-hit",
+        tabindex: "0",
+        role: "slider",
+        "aria-label": "Line",
+        "aria-valuemin": payload.stops[0].line,
+        "aria-valuemax": payload.stops[payload.stops.length - 1].line,
+      },
+      svg
+    );
     const knob = node("circle", { class: "knob", r: mobile ? 9 : 7, cy: MARGIN.top - 6 }, hit);
     const label = node("text", { class: "knob-label", y: MARGIN.top - 17, "text-anchor": "middle" }, svg);
     hit.addEventListener("keydown", onKey);
     lineParts = { rule: rule, knob: knob, label: label, hit: hit };
     place();
+    if (focused) {
+      hit.focus();
+    }
   }
 
   function place() {
@@ -205,6 +220,10 @@
     lineParts.label.setAttribute("x", x);
     lineParts.label.textContent = lineText(stop.line);
     lineParts.hit.setAttribute("aria-valuenow", stop.line);
+    lineParts.hit.setAttribute(
+      "aria-valuetext",
+      lineText(stop.line) + ", under " + pct(stop.under) + ", over " + pct(stop.over)
+    );
     bars.forEach(function (bar) {
       const side = bar[1] > stop.line ? "Over" : bar[1] < stop.line ? "Under" : "Push";
       bar[0].setAttribute("data-side", side);
@@ -254,7 +273,9 @@
     out.line.textContent = lineText(stop.line);
     out.lineSub.textContent = stop.push > 0 ? "push " + pct(stop.push) : "";
     Array.prototype.forEach.call(rungsBox.children, function (chip) {
-      chip.classList.toggle("active", Number(chip.dataset.line) === stop.line);
+      const active = Number(chip.dataset.line) === stop.line;
+      chip.classList.toggle("active", active);
+      chip.setAttribute("aria-pressed", active);
     });
   }
 
@@ -304,12 +325,20 @@
   }
 
   function onKey(event) {
-    const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    if (!delta) {
+    const last = payload.stops.length - 1;
+    const next = {
+      ArrowRight: at + 1,
+      ArrowUp: at + 1,
+      ArrowLeft: at - 1,
+      ArrowDown: at - 1,
+      Home: 0,
+      End: last,
+    }[event.key];
+    if (next === undefined) {
       return;
     }
     event.preventDefault();
-    at = Math.min(payload.stops.length - 1, Math.max(0, at + delta));
+    at = Math.min(last, Math.max(0, next));
     place();
   }
 
@@ -341,12 +370,17 @@
   }
 
   function render(args) {
+    // Streamlit re-sends unchanged args after a frame-height change: rebuilding the rungs for
+    // them would take the keyboard's focus off the one it is on.
+    const resent = JSON.stringify(args.payload) === JSON.stringify(payload);
     payload = args.payload;
     if (payload.line !== startLine) {
       startLine = payload.line;
       at = nearestStop(payload.line);
     }
-    drawRungs();
+    if (!resent) {
+      drawRungs();
+    }
     draw();
     scrollActive();
     setFrameHeight();

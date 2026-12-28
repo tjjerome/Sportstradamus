@@ -47,4 +47,4 @@ offer) resets it.
 - On a phone (`mobile`) the chart is shorter, drops its axis title, and the rung buttons run in
   one horizontally scrolling row with the active one centred. `touch-action: pan-y` keeps a
   vertical swipe scrolling the dialog while a horizontal drag moves the line.
-- The knob takes focus; ←/→ step one stop.
+- The knob takes focus: the arrows step one stop, Home and End go to the first and last.
