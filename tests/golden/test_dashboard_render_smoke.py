@@ -1023,6 +1023,8 @@ def test_lab_modifiers_two_click_save_writes_overlay(monkeypatch, tmp_path):
     assert not at.exception
     solved = json.loads(overlay_path.read_text())["modifiers"]["Underdog"]["NBA"]["team"]
     assert list(solved.values()) == [[0.9, 1.0]]
+    # The other direction was never quoted; the record has no way to leave it blank.
+    assert any("opp-dir had no value on record and now reads 1.0" in s.value for s in at.success)
 
 
 def test_lab_modifiers_rows_and_an_armed_save_belong_to_the_slip_they_were_entered_for(

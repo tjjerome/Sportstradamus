@@ -309,10 +309,16 @@ if st.session_state.get(pending_key):
         else:
             league, relation, key_str, slot = target
             value = round(value, MODIFIER_DECIMALS)
+            on_record = key_str in combos_platform.get(league, {}).get(relation, {})
             _write_pair_override(platform, combos_platform, target, value)
-            st.success(
-                f"Saved [{league}/{relation}/{_slot_name(slot)}] {key_str} = {value} to the overlay."
-            )
+            saved_msg = f"Saved [{league}/{relation}/{_slot_name(slot)}] {key_str} = {value} to the overlay."
+            # An entry holds two numbers and cannot say one of them is unknown.
+            if not on_record:
+                saved_msg += (
+                    f" Its {_slot_name(1 - slot)} had no value on record and now reads 1.0: "
+                    "check that one against a quote before trusting it."
+                )
+            st.success(saved_msg)
 
 # Pairwise isolation: every pair modifier on the slip is already on record and
 # legs + rake were just confirmed, so the residual has no unique attribution.
