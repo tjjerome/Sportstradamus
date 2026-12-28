@@ -23,6 +23,7 @@ from sportstradamus.dashboard.assets import headshot_disc, headshot_uris
 from sportstradamus.dashboard.components.constellation_slate import MIN_EDGE_RHO
 from sportstradamus.dashboard.components.deep_dive import omen_ring
 from sportstradamus.dashboard.components.glyphs import countdown_mark
+from sportstradamus.dashboard.components.hero import empty_mark
 from sportstradamus.dashboard.components.slip_state import add_to_simple_slip
 from sportstradamus.dashboard.legs import offer_subject
 from sportstradamus.dashboard.narrative import bet_arrow, team_mark
@@ -43,6 +44,9 @@ def render_offer_cards(offers: pd.DataFrame, *, can_add: bool = True) -> None:
     ``Fit Median``, the Board's projection, in the line's units, ``Starts`` in minutes and
     ``Slip Corr`` as the row's strongest ρ with the slip.
     """
+    if offers.empty:
+        empty_mark("No offers match")
+        return
     shown = st.session_state.setdefault(_SHOWN, _PAGE_SIZE)
     page = offers.head(shown)
     shots = headshot_uris(page)

@@ -319,6 +319,50 @@ def test_board_renders_condensed_grid(monkeypatch, tmp_path):
     assert _hero_kicker(at) == "THE BOARD"
 
 
+def _empty_marks(at: AppTest) -> list[str]:
+    """What each eclipse on the page says is missing."""
+    marks = (re.search(r'class="empty-mark" title="([^"]*)"', m.value) for m in at.markdown)
+    return [mark[1] for mark in marks if mark]
+
+
+@pytest.mark.slow
+def test_a_page_with_nothing_to_show_says_so(monkeypatch, tmp_path):
+    """No snapshot yet, one with no rows, a sport out of season, and a slate that starts on a
+    later day: every money-loop page draws, on a desk and on a phone, and marks what is
+    missing. The all-future slate leaves Tonight and Games their games and only the phone
+    Board, which has no grid to say it, a mark of its own."""
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    for name in vars(data_module):
+        if name.endswith("_PATH"):
+            monkeypatch.setattr(data_module, name, tmp_path / "absent" / name)
+    row = {**_OFFER_ROWS[0], "Fit Prob": 0.52, "EV": 0.96}
+    snapshots = {
+        "absent": None,
+        "no rows": pd.DataFrame([row]).iloc[:0],
+        "out of season": pd.DataFrame([row]),
+        "all future": pd.DataFrame([{**row, "Date": "2099-07-04"}]),
+    }
+    offers = tmp_path / "current_offers.parquet"
+    monkeypatch.setattr(data_module, "CURRENT_OFFERS_PATH", offers)
+    for state, snapshot in snapshots.items():
+        if snapshot is not None:
+            snapshot.to_parquet(offers)
+        for mobile in (False, True):
+            st.cache_data.clear()
+            at = AppTest.from_file(str(_APP), default_timeout=30)
+            at.session_state["_force_mobile"] = mobile
+            if state == "out of season":
+                at.session_state["_sport_widget"] = "NHL"
+            for page in ("tonight", "board", "games"):
+                at.switch_page(f"surfaces/{page}.py").run()
+                assert not at.exception, (state, mobile, page)
+                missing = [mark for mark in _empty_marks(at) if mark != "No locked slips"]
+                expected = ["No offers yet"]
+                if state == "all future":
+                    expected = ["No offers match"] if mobile and page == "board" else []
+                assert missing == expected, (state, mobile, page)
+
+
 # Mirrors prediction/parlay.py's row-construction contract: legs is a
 # list[dict] of leg_schema.LEG_FIELDS-shaped records, and Corr Pairs/Boost
 # Pairs are flat tuples over itertools.combinations(legs, 2) order.
