@@ -14,6 +14,7 @@ from sklearn.neighbors import BallTree
 from tqdm import tqdm
 
 from sportstradamus import data
+from sportstradamus.collectors.fantasypoints.transform import NFL_REGULAR_SEASON_WEEKS
 from sportstradamus.helpers import remove_accents
 from sportstradamus.helpers.io import (
     LEAGUES_DIR,
@@ -35,7 +36,6 @@ from sportstradamus.stats.nfl_columns import (
 )
 from sportstradamus.stats.nfl_comp_profile import (
     COMP_PRIOR_SEASON_DEPTH,
-    NFL_REGULAR_SEASON_WEEKS,
     compute_comp_profile,
     compute_fp_asof_features,
     lookback_windows,

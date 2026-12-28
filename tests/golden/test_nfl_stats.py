@@ -31,6 +31,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from sportstradamus.collectors.fantasypoints.transform import NFL_REGULAR_SEASON_WEEKS
 from sportstradamus.stats import (
     StatsNFL,
     base,
@@ -40,7 +41,7 @@ from sportstradamus.stats import (
     nfl_pbp_agg,
 )
 from sportstradamus.stats import nfl as nfl_module
-from sportstradamus.stats.nfl_comp_profile import NFL_REGULAR_SEASON_WEEKS, lookback_windows
+from sportstradamus.stats.nfl_comp_profile import lookback_windows
 
 TEAM = "SEA"
 RECEIVER = "Test Receiver"

@@ -8,6 +8,7 @@ target week and caches the results.
 
 import pandas as pd
 
+from sportstradamus.collectors.fantasypoints.transform import NFL_REGULAR_SEASON_WEEKS
 from sportstradamus.helpers import remove_accents
 from sportstradamus.stats import nfl_fp_loader, nfl_fp_weekly_aggregate
 
@@ -27,11 +28,6 @@ from sportstradamus.stats import nfl_fp_loader, nfl_fp_weekly_aggregate
 # build_comp_profile / lookback_windows.
 COMP_LOOKBACK_CURRENT_SEASON_ONLY_WEEK = 5
 COMP_LOOKBACK_PRIOR_SEASON_FROM_WEEK = 11
-
-# Default NFL regular-season length in weeks; the season-CSV path used 17
-# (pre-2021) / 18 (2021+). Phase-1.5 always reads the per-game weekly
-# snapshots, so 18 is the right ceiling for the comp lookback window.
-NFL_REGULAR_SEASON_WEEKS = 18
 
 # Number of prior NFL seasons retained in the legacy (None-date) fallback
 # path. Only used when ``build_comp_profile`` is called without a
