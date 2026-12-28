@@ -1,8 +1,5 @@
 """Chart/aggregation builders for the Lab Correlations surface (P8 Task B3)."""
 
-import collections
-import itertools
-
 import pandas as pd
 import plotly.graph_objects as go
 
@@ -69,38 +66,3 @@ def corr_heatmap(summary: pd.DataFrame, league: str, scope: str) -> go.Figure:
         height=max(400, len(column_labels) * 40),
     )
     return fig
-
-
-def worst_driver_pair(resolved: pd.DataFrame) -> tuple[str, str, int] | None:
-    """Most frequent market pair among boosted-but-missed parlays.
-
-    "Boosted" = correlated probability exceeded the independent probability
-    (``p_corr > p_indep``, the value-add scatter's split); "missed" =
-    ``Hit == 0``. Reconstructs pair identity from ``legs`` (list[dict] with a
-    ``market`` field, in ``bet_id`` order) since ``Boost Pairs``/``Corr Pairs``
-    are bare tuples over ``itertools.combinations(legs, 2)`` order — the same
-    order ``np.triu_indices`` produced them in at parlay-search time (P8 B3
-    context brief; verified against ``prediction/parlay.py``'s row builder).
-    This is a frequency count, not a boost-weighted score — a judgment call,
-    not a spec-dictated formula.
-
-    Returns ``(market_a, market_b, count)`` for the most frequent pair, or
-    ``None`` if there are no boosted misses or no ``legs`` data to pair from.
-    """
-    if "legs" not in resolved.columns:
-        return None
-
-    boosted_miss = resolved.loc[(resolved["Hit"] == 0) & (resolved["p_corr"] > resolved["p_indep"])]
-    if boosted_miss.empty:
-        return None
-
-    pair_counts = collections.Counter(
-        tuple(sorted((leg_a["market"], leg_b["market"])))
-        for legs in boosted_miss["legs"]
-        for leg_a, leg_b in itertools.combinations(legs, 2)
-    )
-    if not pair_counts:
-        return None
-
-    (market_a, market_b), count = pair_counts.most_common(1)[0]
-    return market_a, market_b, count

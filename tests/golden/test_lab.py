@@ -1,9 +1,8 @@
 """The Model Lab: its charts, its cell filters and the EV-fit panel.
 
 The Correlations page's value-add scatter plots the copula-adjusted joint, its heat map masks
-thin pairs and keeps markets that share a display name apart, and its worst-driver pair is the
-most frequent among boosted misses. Diagnostics' bias bar names its buckets and its coverage
-bar groups every nominal level. Training's lifecycle funnel keeps its stage order. The filters
+thin pairs and keeps markets that share a display name apart. Diagnostics' bias bar names its
+buckets and its coverage bar groups every nominal level. Training's lifecycle funnel keeps its stage order. The filters
 narrow cells across axes and keep a history row named by its platform under its model cell;
 ``load_stat_meta`` fills its sparse defaults. The EV-fit panel shows each weight beside its
 standard error.
@@ -25,7 +24,6 @@ from sportstradamus.dashboard.components.lab_filters import apply_lab_filters
 from sportstradamus.dashboard.data import load_stat_meta
 from sportstradamus.dashboard.surfaces.lab_correlations_charts import (
     corr_heatmap,
-    worst_driver_pair,
 )
 from sportstradamus.dashboard.surfaces.lab_diagnostics_charts import bias_bar, coverage_bar
 from sportstradamus.dashboard.surfaces.lab_training_charts import lifecycle_funnel
@@ -129,59 +127,6 @@ def test_corr_heatmap_keeps_markets_of_one_name_apart():
         assert list(axis.tickvals) == slugs
         assert list(axis.ticktext) == ["Points", "Fantasy Points", "Fantasy Points"]
     assert heat.text[0][1] == "Fantasy Points vs Points"
-
-
-def _leg(market: str, league: str = "NBA") -> dict:
-    return {"player": "P", "market": market, "league": league}
-
-
-def test_worst_driver_pair_picks_most_frequent_pair_among_boosted_misses():
-    resolved = pd.DataFrame(
-        [
-            {
-                "Hit": 0,
-                "p_corr": 0.5,
-                "p_indep": 0.4,
-                "legs": [_leg("AST"), _leg("TOV")],
-                "Boost Pairs": (1.3,),
-            },
-            {
-                "Hit": 0,
-                "p_corr": 0.5,
-                "p_indep": 0.4,
-                "legs": [_leg("AST"), _leg("TOV")],
-                "Boost Pairs": (1.4,),
-            },
-            {
-                "Hit": 0,
-                "p_corr": 0.6,
-                "p_indep": 0.5,
-                "legs": [_leg("PTS"), _leg("REB")],
-                "Boost Pairs": (1.1,),
-            },
-            # Boosted but a HIT — must not count toward the worst-pair tally.
-            {
-                "Hit": 1,
-                "p_corr": 0.7,
-                "p_indep": 0.5,
-                "legs": [_leg("STL"), _leg("BLK")],
-                "Boost Pairs": (1.9,),
-            },
-            # Missed but NOT boosted (p_corr <= p_indep) — must not count either.
-            {
-                "Hit": 0,
-                "p_corr": 0.3,
-                "p_indep": 0.35,
-                "legs": [_leg("FG3M"), _leg("FTM")],
-                "Boost Pairs": (0.9,),
-            },
-        ]
-    )
-    driver = worst_driver_pair(resolved)
-    assert driver is not None
-    market_a, market_b, count = driver
-    assert {market_a, market_b} == {"AST", "TOV"}
-    assert count == 2
 
 
 _BIAS_DF = pd.DataFrame(

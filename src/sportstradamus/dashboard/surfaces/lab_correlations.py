@@ -1,5 +1,7 @@
 """Lab Correlations — correlation effectiveness, hit rates, parlay calibration."""
 
+from functools import partial
+
 import numpy as np
 import pandas as pd
 import plotly.express as px
@@ -27,7 +29,6 @@ from sportstradamus.dashboard.data import (
 from sportstradamus.dashboard.surfaces.lab_correlations_charts import (
     MIN_PAIR_OBSERVATIONS,
     corr_heatmap,
-    worst_driver_pair,
 )
 
 # Lab Correlations only ever plots/aggregates these scalar parlay columns; projecting the
@@ -131,15 +132,9 @@ if len(above_line) > 0 and len(below_line) > 0:
     boosted_rate = above_line["Hit"].mean()
     unboosted_rate = below_line["Hit"].mean()
     if boosted_rate < unboosted_rate:
-        driver = worst_driver_pair(above_line)
-        driver_note = (
-            f" {driver[0]} ↔ {driver[1]} is the most frequent driver pair — check it first."
-            if driver is not None
-            else ""
-        )
         st.warning(
             f"Correlation isn't paying here: boosted parlays hit {boosted_rate:.1%} vs "
-            f"{unboosted_rate:.1%} unboosted — the copula may be over-adjusting.{driver_note}"
+            f"{unboosted_rate:.1%} unboosted — the copula may be over-adjusting."
         )
 
 section(
@@ -178,9 +173,7 @@ else:
 
 st.download_button(
     ":material/download:",
-    lambda frame=resolved: frame.drop(
-        columns=["Corr Pairs", "Boost Pairs", "Leg Probs"], errors="ignore"
-    ).to_csv(index=False),
+    partial(resolved.to_csv, index=False),
     "parlays_filtered.csv",
     "text/csv",
     help="Export the filtered parlays (CSV)",
@@ -244,29 +237,28 @@ else:
     )
 
 section("Boost vs hit", hint="Hit rate by correlation boost quintile; bar labels count parlays.")
-if "Boost" in resolved.columns:
-    boost_df = resolved.copy()
-    boost_df["Boost_Bucket"] = pd.qcut(boost_df["Boost"], q=5, duplicates="drop")
+boost_df = resolved.copy()
+boost_df["Boost_Bucket"] = pd.qcut(boost_df["Boost"], q=5, duplicates="drop")
 
-    boost_stats = (
-        boost_df.groupby("Boost_Bucket", observed=False)
-        .agg(
-            Hit_Rate=("Hit", "mean"),
-            Count=("Hit", "count"),
-        )
-        .reset_index()
+boost_stats = (
+    boost_df.groupby("Boost_Bucket", observed=False)
+    .agg(
+        Hit_Rate=("Hit", "mean"),
+        Count=("Hit", "count"),
     )
-    boost_stats["Boost_Bucket"] = boost_stats["Boost_Bucket"].astype(str)
+    .reset_index()
+)
+boost_stats["Boost_Bucket"] = boost_stats["Boost_Bucket"].astype(str)
 
-    fig_boost = px.bar(
-        boost_stats,
-        x="Boost_Bucket",
-        y="Hit_Rate",
-        text="Count",
-        labels={"Boost_Bucket": "Boost Range", "Hit_Rate": "Hit Rate"},
-    )
-    fig_boost.update_layout(height=400)
-    st.plotly_chart(fig_boost, width="stretch")
+fig_boost = px.bar(
+    boost_stats,
+    x="Boost_Bucket",
+    y="Hit_Rate",
+    text="Count",
+    labels={"Boost_Bucket": "Boost Range", "Hit_Rate": "Hit Rate"},
+)
+fig_boost.update_layout(height=400)
+st.plotly_chart(fig_boost, width="stretch")
 
 section("Parlay size", hint="Hit rate by parlay size, per platform.")
 
