@@ -625,7 +625,4 @@ def render_themed_grid(
         key=key,
     )
     selected = grid.selected_rows
-    # Newer streamlit-aggrid returns a DataFrame; older versions return a list.
-    if isinstance(selected, pd.DataFrame):
-        return selected.to_dict("records")
-    return selected or []
+    return [] if selected is None else selected.to_dict("records")

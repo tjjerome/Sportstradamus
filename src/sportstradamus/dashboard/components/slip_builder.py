@@ -213,9 +213,7 @@ def _render_leg_panel(
             )
 
 
-def render_simple_builder(
-    offers: pd.DataFrame, pair_rho: Mapping, mods: Mapping, *, key_prefix: str = "sb"
-) -> None:
+def render_simple_builder(pair_rho: Mapping, mods: Mapping, *, key_prefix: str = "sb") -> None:
     """Any-game grade-only editor (no thesis); legs come from a Board selection."""
     legs = st.session_state[_LEGS]
     if not legs:

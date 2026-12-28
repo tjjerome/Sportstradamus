@@ -170,7 +170,7 @@ def home_away(group: pd.DataFrame) -> tuple[str, str]:
             away = next((t for t in teams if t != home), "")
             if away:
                 return home, away
-    return (teams[0], teams[1]) if len(teams) == 2 else (teams[0] if teams else "", "")
+    return (teams[0], teams[1]) if len(teams) == 2 else (teams[0], "")
 
 
 def context_strip(ctx_df: pd.DataFrame, *, league: str, game: str, date) -> dict | None:

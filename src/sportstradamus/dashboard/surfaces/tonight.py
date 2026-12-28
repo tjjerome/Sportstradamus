@@ -92,13 +92,6 @@ if offers.empty:
 # A card reads its game's main lines, priced as the Board prices them.
 offers = price_board(offers.loc[offers["Main Line"]])
 
-# Group on the canonical Game key (not Team/Opponent) so a matchup's two
-# per-team orderings collapse to one card.
-game_key_cols = [c for c in ["League", "Date", "Game"] if c in offers.columns]
-if "Game" not in offers.columns:
-    st.info("Offer data missing game grouping columns.")
-    st.stop()
-
 # A game card reads the board's picks in its game. Their Star prominence is read against
 # the league's own slate max, so a league with no depth term (MLB tops out at 2.0) competes
 # on equal footing with one that has it.
@@ -107,13 +100,9 @@ league_star_max = offers.loc[picked].groupby("League")["Star"].max()
 
 now = pd.Timestamp.now(tz="UTC")
 cards = []
-for game_key, group in offers.groupby(game_key_cols, sort=False):
-    if isinstance(game_key, str):
-        game_key = (game_key,)
-    key_dict = dict(zip(game_key_cols, game_key, strict=False))
-    league = key_dict.get("League", "")
-    game = str(group["Game"].iloc[0])
-    date_raw = key_dict.get("Date", "")
+# Grouped on the canonical Game key (not Team/Opponent) so a matchup's two per-team orderings
+# collapse to one card.
+for (league, date_raw, game), group in offers.groupby(["League", "Date", "Game"], sort=False):
     home, away = home_away(group)
 
     # Picks dedupe to distinct Player/Market/Bet across books and alt-lines.
@@ -123,11 +112,7 @@ for game_key, group in offers.groupby(game_key_cols, sort=False):
     strip = context_strip(game_context, league=league, game=game, date=date_raw)
     # Commence is the full tip-off timestamp threaded from the scrapers; absent it (older
     # snapshots, Sleeper offers) minutes-to-tip is inf, so the game reads as non-urgent.
-    commence = (
-        pd.to_datetime(group["Commence"].iloc[0], utc=True, errors="coerce")
-        if "Commence" in group.columns
-        else pd.NaT
-    )
+    commence = pd.to_datetime(group["Commence"].iloc[0], utc=True, errors="coerce")
     minutes = (commence - now).total_seconds() / 60 if pd.notna(commence) else float("inf")
     best = group["EV"].idxmax() if group["EV"].notna().any() else None
     cards.append(

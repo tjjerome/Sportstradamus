@@ -339,7 +339,7 @@ if not mobile:
             if st.button(f"Add {leg_text} to slip", key="board_add_slip", disabled=other_platform):
                 add_to_simple_slip(full.to_dict())
                 st.rerun()
-render_simple_builder(filtered, load_pair_rho(), load_pair_modifiers())
+render_simple_builder(load_pair_rho(), load_pair_modifiers())
 
 with st.popover(":material/data_object:", help="Snapshot info"):
     st.json(meta)

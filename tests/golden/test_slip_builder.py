@@ -482,7 +482,7 @@ from sportstradamus.dashboard.components.slip_builder import render_simple_build
 from sportstradamus.dashboard.components.slip_state import init_slip_state
 
 init_slip_state()
-render_simple_builder(pd.DataFrame(), {}, st.session_state["mods"])
+render_simple_builder({}, st.session_state["mods"])
 """
 
 

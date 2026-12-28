@@ -92,7 +92,7 @@ def render_profit_sim_summary(summary: pd.DataFrame) -> None:
 
 
 def _prepare_sim_frame(history: pd.DataFrame) -> tuple[pd.DataFrame, str]:
-    """Explode + sport-filter + backfill Kelly/Model EV; return ``(df, prob_col)``.
+    """The resolved offers of the chosen sport, dated; return ``(df, prob_col)``.
 
     Returns an empty frame (with an ``st.info`` already shown) when nothing resolves.
     """
@@ -110,10 +110,6 @@ def _prepare_sim_frame(history: pd.DataFrame) -> tuple[pd.DataFrame, str]:
     prob_col = (
         "Win Prob" if "Win Prob" in df.columns and df["Win Prob"].notna().any() else "Model EV"
     )
-    if "Kelly" not in df.columns:
-        df["Kelly"] = df[prob_col] * df.get("Boost", 1)
-    if "Model EV" not in df.columns:
-        df["Model EV"] = df["Win Prob"] * df["Boost"]
     return df, prob_col
 
 

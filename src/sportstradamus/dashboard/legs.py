@@ -14,6 +14,7 @@ from sportstradamus.prediction.team_legs import corr_key, is_line
 
 __all__ = [
     "bet_word",
+    "display_correlations",
     "find_offer_idx",
     "fixture_offers",
     "last_name",
