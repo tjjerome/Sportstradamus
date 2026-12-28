@@ -24,7 +24,7 @@ import pandas as pd
 import pytest
 
 from sportstradamus.stats import StatsMLB, StatsNBA, base
-from sportstradamus.stats.base import _BLOWOUT_SPREAD_THRESHOLD, Stats, earliest_last
+from sportstradamus.stats.base import Stats, earliest_last
 
 # Two past-date games: a 20-point implied blowout (AAA/BBB) and a 4-point coin-flip
 # (CCC/DDD), so the threshold (NBA 10.0) is exercised on both sides in one frame.
@@ -123,7 +123,8 @@ def test_historical_game_context_keys_an_accented_gamelog_name_as_offers_do():
 
 def test_blowout_flag_matches_threshold_on_both_sides():
     out = _game_context_historical()
-    thr = _BLOWOUT_SPREAD_THRESHOLD["NBA"]
+    # The NBA's blowout spread, in points.
+    thr = 10.0
     # AAA/BBB implied spread is +-20 (> 10) -> blowout; CCC/DDD is +-4 (< 10) -> not.
     assert out.loc["P1", "Blowout"] == 1
     assert out.loc["P2", "Blowout"] == 1
