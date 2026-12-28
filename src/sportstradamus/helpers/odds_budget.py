@@ -198,12 +198,7 @@ def _endpoint_kind(path: str) -> str:
 
 
 def _sport_key(path: str) -> str | None:
-    parts = path.split("/")
-    try:
-        sport = parts[parts.index("sports") + 1]
-    except (ValueError, IndexError):
-        return None
-    return sport or None
+    return path.partition("/sports/")[2].split("/")[0] or None
 
 
 def record_response(url: str, params: dict | None, res) -> None:
