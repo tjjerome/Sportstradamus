@@ -91,6 +91,11 @@ A `DeprecationWarning` or `FutureWarning` raised from a `sportstradamus` module
 fails the test that reaches it (`filterwarnings` in `pyproject.toml`). Fix the
 call; the listed exceptions each wait on a named upgrade.
 
+CI holds none of the gitignored data, so some tests skip there and run on a box
+that has it. `tests/ci_skips.txt` lists them. A CI run fails on a skip that is
+not listed and on a listed test that ran: change the list in the commit that
+changes what skips.
+
 ### Mutation runs
 
 `mutmut` changes the code one operator at a time and reruns the tests that
