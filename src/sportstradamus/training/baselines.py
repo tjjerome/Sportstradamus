@@ -2,7 +2,7 @@
 
 Single source of truth for the forward target transform applied during
 training and the inverse decode applied at prediction time. The training
-pipeline (``training/pipeline.py``) and the live prediction path
+pipeline (``training/splits.py``, ``training/decode.py``) and the live prediction path
 (``model/model_prob.py``) both call into this module, so the two cannot
 drift between train and predict.
 

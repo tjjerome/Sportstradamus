@@ -140,7 +140,7 @@ def _assert_hurdle_params_bit_reproducible(parquet_name: str, stats, market: str
 
     cols = stats.get_stat_columns(market)
     # ``reindex`` over ``M[cols]`` matches production's resilience to stale
-    # cached parquets (see ``_step_build_splits`` in ``training/pipeline.py``).
+    # cached parquets (see ``_step_build_splits`` in ``training/splits.py``).
     # When a feature_filter addition lands before the cached training parquet
     # is regenerated, the missing columns fill with NaN; LightGBM handles
     # NaN deterministically so bit-reproducibility is preserved.

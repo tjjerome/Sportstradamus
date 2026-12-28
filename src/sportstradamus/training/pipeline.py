@@ -1,4 +1,4 @@
-"""Per-market training pipeline: data loading, model fitting, calibration, diagnostics."""
+"""Per-market training orchestrator: ``train_market`` runs the stage modules in order."""
 
 import importlib.resources as pkg_resources
 import json

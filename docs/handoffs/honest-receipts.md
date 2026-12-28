@@ -492,7 +492,8 @@ inside its group; §8 restates each open one as a plain question.
 - **I6 model information and train/serve alignment — R3's build order (§5), opened by decision 13.**
   The follow-on investigation (the stale 70 % boosters, the first-to-pass gate selection, the count
   cells' book leg, the disagreement band) is the `live-gap-2` lane ([live-gap-2.md](live-gap-2.md)).
-  None pulls or demotes a model. `pipeline.py` is over 5,000 lines: extract helpers, never grow it.
+  None pulls or demotes a model. `pipeline.py` is the `train_market` orchestrator: a new stage goes
+  in its stage module (`docs/ARCHITECTURE.md` §`training/`), never in the orchestrator.
   Retrains go through `meditate` and the existing gates unchanged.
   1. **I6e serve-time feature log + parity monitor — built** (no retrain, no served probability
      moves). `model_prob` upserts one row per scored player and game to

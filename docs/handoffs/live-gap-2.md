@@ -37,7 +37,7 @@ league; the live instruments (§6) read the fixed versions over a stable window;
    and the edge-captured ratio λ = (hit − book)/(read − book) is positive only on Unders (NFL +.08,
    NHL +.44) and negative on Overs in NFL, MLB and WNBA. The Under share of the board is the market's
    shape plus the argmax side, not a model tilt. Record: `~/backups/sportstradamus/2026-10-21-under-read/`.
-2. **The serving boosters are stale.** `training/pipeline.py` splits each matrix by date, puts the
+2. **The serving boosters are stale.** `training/splits.py` splits each matrix by date, puts the
    first 70 % in training (`_TRAIN_FRACTION`), fits the GBDT once on that slice and never refits. Where
    the cut falls today: NFL receptions 2024-12-15, yards 2024-12-08, carries 2024-12-08, tds 2025-01-05;
    NHL shots 2025-12-11, points 2025-12-13; NBA PTS/REB 2026-03-10 (the matrix starts 2025-11-12, one

@@ -217,7 +217,8 @@ def test_resolve_cell_knob_persists_per_cell_selection_and_honors_flag_override(
     count_dispersion_objective, zinb_mode) is what the production cron applies under the default 'auto' flag,
     so a tuned ship reproduces on retrain instead of losing its ship; an explicit flag forces every
     cell for a one-shot A/B."""
-    from sportstradamus.training.cli import LOSS_AUTO, _resolve_cell_knob
+    from sportstradamus.training.cli import _resolve_cell_knob
+    from sportstradamus.training.distribution_selection import LOSS_AUTO
 
     sm = {
         "WNBA": {

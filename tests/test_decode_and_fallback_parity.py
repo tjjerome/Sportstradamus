@@ -11,7 +11,7 @@ pipelines apart:
    (the user-stated equivalence).
 
 2. **Decode parity.** :func:`decode_predictive_mean` is the single decode kernel
-   shared by ``model.model_prob`` and ``training.pipeline``; it must
+   shared by ``model.model_prob`` and ``training.decode``; it must
    reproduce the closed-form means/shape the two pipelines used inline before the
    consolidation.
 """

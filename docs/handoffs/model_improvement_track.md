@@ -1685,7 +1685,7 @@ floor is retired with it.
    is reconstructable from data observable at `game_time − TRAINING_LOOKBACK`.
 2. **Train/live parity test per batch** (the §6.0.4 harness). Paired surfaces change in one PR —
    the two fill sites, any new context column's historical + upcoming branches.
-3. **Regen + deterministic A/B.** Two verified `pipeline.py` facts force the ordering:
+3. **Regen + deterministic A/B.** Two verified facts of `training/matrix.py` and `training/artifacts.py` force the ordering:
    `--deterministic` **never rebuilds the matrix** (cache-only load; parquet write skipped), and
    a **plain `meditate` publishes production artifacts** (only `--deterministic` redirects to
    the sandbox). So a new feature is invisible until the cache parquet is rebuilt, and the
@@ -1732,7 +1732,7 @@ poetry run python - <<'EOF'
 from sportstradamus.stats import StatsNFL
 from sportstradamus.training.data import trim_matrix
 from sportstradamus.training.lineage import MATRIX_TRIM_SEED
-from sportstradamus.training.pipeline import _MATRIX_TRIM_FLOOR
+from sportstradamus.training.matrix import _MATRIX_TRIM_FLOOR
 s = StatsNFL(); s.load(); s.update()   # update(): gamelog must be current
 M = trim_matrix(s.get_training_matrix("carries"), _MATRIX_TRIM_FLOOR, seed=MATRIX_TRIM_SEED)
 M.to_parquet("src/sportstradamus/data/training_data/NFL_carries.parquet",

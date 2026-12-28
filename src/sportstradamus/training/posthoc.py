@@ -13,7 +13,7 @@ the GBDT *target* (and its loc/scale decode); a corrector adjusts either the dec
 ``prob_recal_book_citl``) after the distribution is already formed.
 
 *Structural methods* (:data:`STRUCTURAL_STAGE`) reshape the target/CDF earlier in the
-fit rather than after it, so they are dispatched by ``training.pipeline`` to their own
+fit rather than after it, so they are dispatched by ``training.calibration_chain`` to their own
 group-conditional-CDF stage (context build + fit/apply) — never through
 :func:`fit_posthoc`, which treats a structural slug as identity. Their fitted state
 persists under the ``structural_calibration`` pickle key; serving dispatches on the
