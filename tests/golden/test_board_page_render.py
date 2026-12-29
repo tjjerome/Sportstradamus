@@ -406,7 +406,7 @@ def test_a_closed_offer_stays_closed_while_its_row_is_still_selected(monkeypatch
     assert at.session_state["detail_stack"] != []
 
     def dismiss_then_draw(df, **_):
-        deep_dive._close_detail()
+        deep_dive.close_detail()
         return df.head(1).to_dict("records")
 
     monkeypatch.setattr(grid_module, "render_themed_grid", dismiss_then_draw)

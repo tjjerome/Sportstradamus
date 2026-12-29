@@ -330,7 +330,7 @@ def _detail_row(
     return sub.iloc[0] if not sub.empty else None
 
 
-def _close_detail() -> None:
+def close_detail() -> None:
     """Empty the dialog's stack when its own close button dismisses it.
 
     ``last_grid_key`` stays: the Board's row is still selected, and forgetting it would read
@@ -339,7 +339,7 @@ def _close_detail() -> None:
     st.session_state.detail_stack = []
 
 
-@st.dialog("◈", width="large", on_dismiss=_close_detail)
+@st.dialog("◈", width="large", on_dismiss=close_detail)
 def show_detail(row: pd.Series, filtered: pd.DataFrame) -> None:
     """The offer-detail dialog for ``row``; ``filtered`` is the pool its Correlated tab draws on."""
     if len(st.session_state.detail_stack) > 1 and st.button(
