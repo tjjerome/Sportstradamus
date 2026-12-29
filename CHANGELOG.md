@@ -218,6 +218,7 @@ reproduce the pre-release results.
 - Model Lab Modifiers page no longer crashes on a banned pair; it solves the app's quote.
 
 ### Security
+- The sync scripts take the production address from a gitignored `.prod.env` and stop without it; TLS key and certificate files are ignored.
 - gitleaks scans each commit and each CI push (30 history findings baselined by fingerprint in `.gitleaksignore`); pip-audit checks the lockfile in CI and weekly; Dependabot groups minor and patch bumps.
 - API keys are masked in a failed request's error text and blanked in the body `run_job.sh` sends to healthchecks; the Odds API key is no longer loaded into the config module.
 - ruff's security rules are enforced; md5 and sha1 fingerprints are marked not-for-security; bumps filelock 4.7.0, tornado 6.6.2, pylint 4.2.1.

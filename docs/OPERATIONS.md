@@ -400,6 +400,14 @@ an NBA one (36 MB for a 13-game NFL slate), and a game's file is deleted once it
 passes. Each box keeps its own:
 `sync_from_prod.sh` leaves the directory out.
 
+Both sync scripts read where prod is from `.prod.env` at the project root of the box that runs
+them. The file is gitignored, since the repo is public, and a script stops without it:
+
+```bash
+PROD_SSH="${PROD_SSH:-<user>@<host>}"
+PROD_DIR="${PROD_DIR:-<repo-dir on prod>}"
+```
+
 The dev box's own crontab holds one line: the weekly pull of production's archive,
 runtime outputs and collector snapshots (`scripts/sync_from_prod.sh`), so nothing
 prod prunes (feature-log partitions, history rows) is lost before dev has a copy.

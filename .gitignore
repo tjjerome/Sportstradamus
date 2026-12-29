@@ -127,6 +127,11 @@ celerybeat.pid
 
 # Environments
 .env
+.prod.env
+# TLS material the prod box keeps beside its checkout
+*.key
+*.crt
+*.pem
 .venv
 env/
 venv/

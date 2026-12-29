@@ -23,20 +23,25 @@
 # with no script change needed. Every ssh/rsync uses a connect timeout so a
 # powered-off prod fails fast instead of hanging.
 #
-# Environment (optional overrides):
-#   PROD_SSH             ssh target for prod  (default: sportstradamus@192.168.1.84)
-#   PROD_DIR             prod project root    (default: /home/sportstradamus/Sportstradamus)
+# Environment. The repo is public, so where prod is lives in the gitignored .prod.env at the
+# project root (docs/OPERATIONS.md), which the script reads:
+#   PROD_SSH             ssh target for prod, user@host  (required)
+#   PROD_DIR             prod project root               (required)
+# Optional overrides:
 #   SSH_CONNECT_TIMEOUT  seconds before giving up if prod is off (default: 15)
 #   RSYNC_TIMEOUT        per-transfer I/O timeout in seconds      (default: 120)
 set -euo pipefail
 
-PROD_SSH="${PROD_SSH:-sportstradamus@192.168.1.84}"
-PROD_DIR="${PROD_DIR:-/home/sportstradamus/Sportstradamus}"
 SSH_CONNECT_TIMEOUT="${SSH_CONNECT_TIMEOUT:-15}"
 RSYNC_TIMEOUT="${RSYNC_TIMEOUT:-120}"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 LOCAL_DIR="$(dirname -- "$SCRIPT_DIR")"
+
+# shellcheck source=/dev/null
+[[ -r "$LOCAL_DIR/.prod.env" ]] && source "$LOCAL_DIR/.prod.env"
+: "${PROD_SSH:?not set: put PROD_SSH and PROD_DIR in $LOCAL_DIR/.prod.env}"
+: "${PROD_DIR:?not set: put PROD_SSH and PROD_DIR in $LOCAL_DIR/.prod.env}"
 
 DRY_RUN=0
 case "${1:-}" in
