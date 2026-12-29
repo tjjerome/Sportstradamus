@@ -15,6 +15,7 @@ import pytest
 from click.testing import CliRunner
 
 from sportstradamus.helpers.book_levelling import decode_under
+from sportstradamus.scripts import fit_book_decode
 from sportstradamus.scripts.fit_book_decode import (
     LOG_CV_BOUNDS,
     evaluate,
@@ -118,7 +119,13 @@ def test_an_off_level_block_is_accepted_at_its_code_history_family():
     assert record["candidates"]["NegBin"]["interior"] is True
 
 
-def test_the_code_history_family_tries_second_and_once():
+def test_the_code_history_family_tries_second_and_once(monkeypatch):
+    tried = []
+    monkeypatch.setattr(
+        fit_book_decode,
+        "evaluate",
+        lambda name, *halves: tried.append(name) or evaluate(name, *halves),
+    )
     rows, references = _block(stored_shift=0.2)
     # Native prices no family decodes, so the block runs its whole candidate order and demotes.
     references["01:00"][:] = np.random.default_rng(7).uniform(0.05, 0.45, len(rows))
@@ -133,6 +140,8 @@ def test_the_code_history_family_tries_second_and_once():
         "Poisson",
         "Gamma",
     ]
+    # The record holds each name once whatever was fitted, so the fits themselves are counted.
+    assert tried == [*coded["candidates"], *unconfigured["candidates"]]
 
 
 def test_a_fit_at_its_bound_does_not_pass():

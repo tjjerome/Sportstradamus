@@ -714,7 +714,8 @@ def test_sn_param_axis_swept_persisted_and_dump_inert():
 
 def test_dump_subdir_matches_meditate_keying():
     """The dump subdir mirrors ``artifacts.deterministic_dump_subdir``: SN uses the normalization; a ZINB corner uses the
-    canonical ``none`` count namespace, with a ``_hurdle`` suffix in hurdle mode.
+    canonical ``none`` count namespace, with a ``_hurdle`` suffix in hurdle mode; a structural
+    strategy appends its slug.
     """
 
     def subdir(league, market, corner, family):
@@ -738,6 +739,11 @@ def test_dump_subdir_matches_meditate_keying():
             "count_dispersion_objective": objective,
         }
         assert subdir(*strikeouts, corner, family) == "none"
+    # A structural corner never shares the plain corner's folder.
+    assert (
+        subdir("NFL", "rushing yards", {"normalization": "ratio_meanyr"}, RUSHING)
+        == f"ratio_meanyr__{RUSHING}"
+    )
 
 
 def test_cell_families_admits_on_target_shape_not_the_stat_meta_class(monkeypatch):

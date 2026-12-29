@@ -15,9 +15,13 @@ from scipy.stats import skewnorm
 from sportstradamus.helpers import skewnormal_loc_from_mean
 from sportstradamus.helpers.integer_distribution import RANDOMIZED_PIT_DRAWS
 from sportstradamus.training import group_conditional_cdf as receiving
+from sportstradamus.training.group_conditional_cdf import pipeline_steps_two_part
 from sportstradamus.training.group_conditional_cdf.pipeline_steps_two_part import (
     pin_two_part_grouping,
     step_apply_two_part_groupcdf_candidate,
+)
+from sportstradamus.training.group_conditional_cdf.pipeline_steps_two_part_support import (
+    two_part_nested_support_audit,
 )
 
 
@@ -166,7 +170,7 @@ def _supported_splits(rows: int, thin_position_positives: int | None = None):
     return splits, context, index
 
 
-def test_two_part_step_runs_on_tie_rows_and_counts_each_as_half_an_over():
+def test_two_part_step_runs_on_tie_rows_and_counts_each_as_half_an_over(monkeypatch):
     rows = 3000
     splits, context, index = _supported_splits(rows)
     # Outcomes drawn from the same gated SkewNormal the step is handed, so every guard passes and
@@ -196,7 +200,16 @@ def test_two_part_step_runs_on_tie_rows_and_counts_each_as_half_an_over():
     for split in ("val", "test"):
         fused |= {f"sn_sigma_blend_{split}": sigma, f"sn_alpha_blend_{split}": alpha}
 
+    audited = []
+
+    def audit(result, outcome, *args, **kwargs):
+        audited.append(outcome)
+        return two_part_nested_support_audit(result, outcome, *args, **kwargs)
+
+    monkeypatch.setattr(pipeline_steps_two_part, "two_part_nested_support_audit", audit)
     context["pinned_grouping"] = pin_two_part_grouping(splits, context, [index])
+    # The grouping is pinned on class counts that hold no tie on either side.
+    np.testing.assert_array_equal(audited[0], np.where(tie, 0.5, result > line))
     calibrated, _ = step_apply_two_part_groupcdf_candidate({}, fused, splits, context)
 
     # Both numbers move if a tie is scored as an Over: it would join class 1, and cost the book

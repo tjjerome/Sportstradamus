@@ -79,6 +79,8 @@ def _row(**overrides) -> pd.Series:
         (_row(g2_pass=False), "loss", "joint", False),
         # Scorecard never ran: every gate NA reads as not-passing, so g2-g6 block.
         (_row(**{f"g{i}_pass": pd.NA for i in range(1, 7)}), "loss", "joint", False),
+        # A blank gate read back as a float NaN is no pass either, though ``bool(nan)`` is True.
+        (_row(g5_pass=float("nan")), "loss", "joint", False),
         # NA g1 with no measured CI (scorecard never wrote one): no band to be within, so blocks.
         (_row(g1_pass=pd.NA, g1_brier_diff_ci_hi=float("nan")), "loss", "joint", False),
         # Vacuous g1 (no book): auto-passed with NaN values must not block a sole-g4 near miss.

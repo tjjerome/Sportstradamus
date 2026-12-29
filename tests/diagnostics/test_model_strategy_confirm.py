@@ -1995,6 +1995,8 @@ def test_run_confirm_mixed_board_routes_withheld_and_shipped(monkeypatch, capsys
     board = pd.DataFrame(
         [
             _sn_row("centered_additive_mean10", "crps", "crps", True, 0.25),  # WNBA AST (withheld)
+            # A second nominee of the same cell, which is still walked once.
+            _sn_row("ratio_meanyr", "crps", "crps", True, 0.20),
             _signed_row(
                 "NBA",
                 "PTS",
