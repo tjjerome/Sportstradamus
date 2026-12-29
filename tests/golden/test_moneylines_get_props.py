@@ -28,6 +28,7 @@ wiring.
 
 from __future__ import annotations
 
+import time
 import traceback
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
@@ -53,7 +54,7 @@ from sportstradamus.helpers.distributions import (
 
 _CHICAGO = OWNER_ZONE
 # Today's Chicago noon, so ``get_moneylines``' historical check reads False on any host.
-_TODAY = datetime.today()
+_TODAY = datetime.now(_CHICAGO)
 _DATE = datetime(_TODAY.year, _TODAY.month, _TODAY.day, 12, 0, tzinfo=_CHICAGO)
 _COMMENCE = (_DATE + timedelta(days=1)).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 _GAME_DATE = (_DATE + timedelta(days=1)).astimezone(_CHICAGO).strftime("%Y-%m-%d")
@@ -177,20 +178,33 @@ class _DayAfterImport(datetime):
     def now(cls, tz=None):
         return super().now(tz) + timedelta(days=1)
 
-    @classmethod
-    def today(cls):
-        return super().today() + timedelta(days=1)
+
+# At any hour the first is a day ahead of Chicago or the second a day behind it.
+_FAR_BOX_ZONES = ("Pacific/Kiritimati", "Pacific/Pago_Pago")
 
 
-def test_a_run_on_the_day_after_its_import_is_still_live(monkeypatch) -> None:
+def test_a_run_on_the_day_after_its_import_is_live_whatever_the_box_zone(
+    monkeypatch, subtests
+) -> None:
     calls = []
-    _wire_props(monkeypatch, _SPORTS, calls)
+    monkeypatch.setattr(
+        moneylines, "get_with_retry", lambda url, params: calls.append(url) or _FakeResponse([])
+    )
+    monkeypatch.setattr(moneylines, "read_upcoming_events", list)
     monkeypatch.setattr(moneylines, "write_upcoming_events", lambda events: None)
     monkeypatch.setattr(moneylines, "datetime", _DayAfterImport)
-
-    moneylines.get_props(_FakeArchive(), "kp", _PROPS)
-
-    assert moneylines.ODDS_API_SPORTS_URL in calls
+    try:
+        for zone in _FAR_BOX_ZONES:
+            with subtests.test(zone=zone), monkeypatch.context() as clock:
+                clock.setenv("TZ", zone)
+                time.tzset()
+                calls.clear()
+                moneylines.get_props(_FakeArchive(), "kp", _PROPS)
+                moneylines.get_moneylines(_TeamArchive(), _KEYS)
+                # A historical fetch never reads the index of active sports.
+                assert calls == [moneylines.ODDS_API_SPORTS_URL] * 2
+    finally:
+        time.tzset()
 
 
 def test_get_props_leagues_filter(monkeypatch) -> None:

@@ -597,8 +597,8 @@ def get_moneylines(
     rows fetched for a historical ``date`` are stamped with that as-of time, not
     with the time of the run. ``date`` defaults to the time of the call.
     """
-    date = date or datetime.now().astimezone(OWNER_ZONE)
-    historical = date.date() != datetime.today().date()
+    date = date or datetime.now(OWNER_ZONE)
+    historical = date.date() != datetime.now(OWNER_ZONE).date()
     # A historical snapshot keeps its own as-of time, not the day the backfill ran, so the
     # training cutoff reads it as the pre-game quote it is.
     observed_at = date.astimezone(UTC).replace(tzinfo=None) if historical else None
@@ -760,8 +760,8 @@ def get_props(
     (the broad-run budget governor passes its allowance). ``date`` defaults to the time
     of the call.
     """
-    date = date or datetime.now().astimezone(OWNER_ZONE)
-    historical = date.date() != datetime.today().date()
+    date = date or datetime.now(OWNER_ZONE)
+    historical = date.date() != datetime.now(OWNER_ZONE).date()
 
     if fixture_dir is not None:
         return _get_props_from_fixtures(archive, props, Path(fixture_dir), date)

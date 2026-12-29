@@ -111,8 +111,9 @@ Do them in this order; each wave ends with the proof in section 5 before the nex
 1. `/tidy` on the Python diff.
 2. `scripts/check.sh --full` and `pytest -m diagnostics`, with the skip list equal to the
    baseline's. One full gate at a time; never edit a worktree while its gate runs.
-3. The same commit on a clean tree with `CI=1` (a detached worktree of the sha with only
-   `tests/ci_fixtures` staged, as CI does): default, slow, integration and diagnostics tiers.
+3. The same commit on a clean tree with `CI=1 TZ=UTC`, CI's own clock (a detached worktree of
+   the sha with only `tests/ci_fixtures` staged, as CI does): default, slow, integration and
+   diagnostics tiers.
 4. The tests that need real data, in a data tree (`parity.md`): `pytest -m integration -n0`, and
    every other test the skip list names. About thirty integration tests, the train-to-serve and
    determinism ones among them, skip everywhere else, so a green gate says nothing about them.

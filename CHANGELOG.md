@@ -167,7 +167,7 @@ reproduce the pre-release results.
 - The confirm walk treats a blank Gate 4 as no retry instead of raising.
 - The meditate supervisor closes its log handles when a child fails to start; the odds backfill closes its archive connection when a query fails.
 - A board with no fitted chance is unpriced at every size with a float EV column, where pandas 3 would raise.
-- The odds fetch reads the clock when called, not when the module was imported.
+- The odds fetch reads the clock when called, not when the module was imported, and takes today from the owner's zone: a box on another zone read an evening's live run as a historical one and fetched nothing.
 - The entry search and two training functions no longer switch off warnings for the whole process.
 - An NFL offer past its team's next game reads its own game's side, weekday and playoff flag; MLB reads its own playoff flag and series round.
 - A slip, a story's lead, the Games page and the Modifiers lab read a game by league, date and matchup, so two leagues sharing a game label, or a matchup on two dates, no longer read each other's correlations, refused pairs or stories; the Games picker names the league.
