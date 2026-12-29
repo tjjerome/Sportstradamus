@@ -165,8 +165,9 @@ def test_predict_cv_ensemble_params_averages_raw_margins_and_reemits_direct():
     from types import SimpleNamespace
 
     import pandas as pd
+    from scipy.stats import skewnorm
 
-    from sportstradamus.skew_normal_centered import CenteredSkewNormal
+    from sportstradamus.skew_normal_centered import GAMMA1_MAX, CenteredSkewNormal
     from sportstradamus.training.calibrated_search import predict_cv_ensemble_params
 
     rng = np.random.default_rng(7)
@@ -176,23 +177,26 @@ def test_predict_cv_ensemble_params_averages_raw_margins_and_reemits_direct():
     start_values = rng.normal(scale=0.1, size=(n, dist_obj.n_dist_param))
     raw_a = rng.normal(scale=0.5, size=(n, dist_obj.n_dist_param))
     raw_b = rng.normal(scale=0.5, size=(n, dist_obj.n_dist_param))
-
-    def predict(*raw_margins):
-        boosters = [
+    cvbooster = SimpleNamespace(
+        boosters=[
             SimpleNamespace(predict=lambda X, raw_score, num_iteration, _r=r: _r)
-            for r in raw_margins
+            for r in (raw_a, raw_b)
         ]
-        cvbooster = SimpleNamespace(boosters=boosters)
-        return predict_cv_ensemble_params(cvbooster, 10, X, start_values, dist_obj)
+    )
 
-    ens = predict(raw_a, raw_b)
+    ens = predict_cv_ensemble_params(cvbooster, 10, X, start_values, dist_obj)
 
     assert list(ens.columns) == ["loc", "scale", "alpha"]
     assert (ens["scale"].to_numpy() > 0).all()
-    # One booster holding the mean margin is the same ensemble; the mean of the two boosters'
-    # response-space params is not, because the sd and gamma1 responses are not linear.
-    pd.testing.assert_frame_equal(ens, predict((raw_a + raw_b) / 2.0))
-    assert not np.allclose(ens, (predict(raw_a) + predict(raw_b)) / 2.0)
+    # Each row's own moments are the responses of its mean margin plus its start values: the
+    # mean as it is, the sd through exp, the skewness through a bounded tanh.
+    margin = (raw_a + raw_b) / 2.0 + start_values
+    mean, variance, skewness = skewnorm.stats(
+        ens["alpha"], loc=ens["loc"], scale=ens["scale"], moments="mvs"
+    )
+    np.testing.assert_allclose(mean, margin[:, 0], atol=1e-4)
+    np.testing.assert_allclose(np.sqrt(variance), np.exp(margin[:, 1]), rtol=1e-4)
+    np.testing.assert_allclose(skewness, GAMMA1_MAX * np.tanh(margin[:, 2]), atol=1e-4)
 
 
 def test_warm_start_seed_below_a_log_floor_is_clamped_into_the_search_space():

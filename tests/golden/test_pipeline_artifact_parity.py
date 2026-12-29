@@ -143,8 +143,8 @@ def _stage_count_shape(
 
 @pytest.mark.parametrize("anchored", [False, True])
 def test_persist_converts_internal_book_over_to_scorecard_under(anchored, monkeypatch, tmp_path):
-    # The scorecard's priced-row reader drops an authentic set below its cluster floor (dates,
-    # with no Player column), so the round-trip below needs a wider book than the two-row shape
+    # The scorecard's priced-row reader drops an authentic set below its cluster floor (players,
+    # or dates with no Player column), so the round-trip below needs a wider book than the two-row shape
     # fixtures above.
     reps = 6
     index = pd.Index(range(11, 11 + 2 * reps))
@@ -156,6 +156,8 @@ def test_persist_converts_internal_book_over_to_scorecard_under(anchored, monkey
     plain_mean = book_ev + 0.25
     preblend_r = np.tile(PREBLEND_R, reps)
     dates = [f"2026-01-{day:02d}" for day in range(1, 2 * reps + 1)]
+    # A team-level market has no player column to write.
+    players = None if anchored else [f"player-{label}" for label in index]
     splits = {
         "X_test": pd.DataFrame({"MeanYr": np.tile([3.0, 8.0], reps)}, index=index),
         "y_test": pd.DataFrame({"Result": np.tile([1.0, 10.0], reps)}, index=index),
@@ -163,8 +165,9 @@ def test_persist_converts_internal_book_over_to_scorecard_under(anchored, monkey
             {"Line": np.tile(INTEGER_LINES, reps), "Odds": book_over, "EV": book_ev},
             index=index,
         ),
-        "players_test": None,
-        # Reversed, so only a write aligned by index lands each date and source on its own row.
+        # Reversed, so only a write aligned by index lands each player, date and source on its
+        # own row.
+        "players_test": None if players is None else pd.Series(players, index=index).iloc[::-1],
         "dates_test": pd.Series(dates, index=index).iloc[::-1],
         "quote_authenticity_test": pd.Series(authenticity, index=index),
         "quote_source_test": pd.Series(sources, index=index).iloc[::-1],
@@ -238,6 +241,10 @@ def test_persist_converts_internal_book_over_to_scorecard_under(anchored, monkey
     assert persisted["QuoteAuthenticity"].tolist() == authenticity
     assert persisted["QuoteSource"].tolist() == sources
     assert persisted["Date"].tolist() == dates
+    if players is None:
+        assert "Player" not in persisted
+    else:
+        assert persisted["Player"].tolist() == players
     brier_inputs = priced_brier_inputs(persisted)
     assert brier_inputs is not None
     _, recovered_book_over, _, _ = brier_inputs
