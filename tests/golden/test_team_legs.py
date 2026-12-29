@@ -281,8 +281,13 @@ def test_a_line_record_with_no_listed_position_prices_as_one_listed_at_minus_one
 
 
 def test_an_entry_holds_a_line_beside_a_player_of_each_team_at_zero_correlation(monkeypatch, lines):
-    # Lines the fit likes over every player leg, so the search keeps entries holding one.
-    liked = [{**line, "Fit Prob": 0.70, "EV": 0.70 * line["Boost"]} for line in lines.values()]
+    # Lines the fit likes over every player leg, so the search keeps entries holding one. The
+    # visitors' line is no other line's subject, so only the line rule keeps it from pairing up.
+    away_points = {**lines["team"], "Player": "NYK", "Team": "NYK", "Opponent": "BOS"}
+    liked = [
+        {**line, "Fit Prob": 0.70, "EV": 0.70 * line["Boost"]}
+        for line in (*lines.values(), away_points)
+    ]
 
     _, parlay_df = _search(monkeypatch, [*_board(), *liked])
 

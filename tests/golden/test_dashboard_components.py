@@ -35,7 +35,9 @@ from sportstradamus.dashboard.components.glyphs import countdown_mark, game_shap
 from sportstradamus.dashboard.components.satellite_picker import PER_GAME_CAP, satellite_groups
 from sportstradamus.dashboard.components.spark_svg import form_svg, move_color, movement_svg
 from sportstradamus.dashboard.components.tickets import build_tickets
+from sportstradamus.dashboard.narrative import SHAPE_DISPLAY
 from sportstradamus.dashboard.theme import GRAY, GRAY_SECONDARY, team_colors
+from sportstradamus.prediction.stories.context import classify_shape
 from sportstradamus.prediction.team_legs import corr_key
 
 _HEXES = re.compile(r"#[0-9A-Fa-f]{6}")
@@ -214,6 +216,16 @@ def test_glyphs_draw_only_in_token_colors():
     for shape in _SHAPES:
         used = set(re.findall(r"#[0-9A-Fa-f]{3,8}", game_shape_glyph(shape)))
         assert used <= _TOKEN_HEXES, f"{shape} glyph is off-token: {used - _TOKEN_HEXES}"
+
+
+def test_every_game_shape_has_its_own_glyph():
+    # A shape the table lacks would draw as the clouded one, silently.
+    assert len({game_shape_glyph(shape) for shape in SHAPE_DISPLAY}) == len(SHAPE_DISPLAY)
+    assert set(SHAPE_DISPLAY) == {
+        classify_shape(total, margin)
+        for total in (None, 0.5, 1.0, 1.5)
+        for margin in (None, 0.0, 1.0)
+    }
 
 
 def test_countdown_sets_its_time_in_mono_and_names_the_live_star():
