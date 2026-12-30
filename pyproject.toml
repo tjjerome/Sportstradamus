@@ -88,7 +88,7 @@ seaborn = "^0.13.1"
 ruff = "0.15.8"         # exact-pin; keep == .pre-commit-config.yaml ruff rev (a caret floats the venv off the hook version → format ping-pong)
 mypy = "^2.3.0"
 pre-commit = "^3.7.0"
-pylint = "^3.2"          # duplicate-code detector only; see [tool.pylint.*]
+pylint = ">=3.2,<5.0"          # duplicate-code detector only; see [tool.pylint.*]
 # exact-pin: playwright ships a browser revision per release, so a caret would float
 # the venv onto a release wanting a revision ~/.cache/ms-playwright does not hold ->
 # a silent 280 MB re-download. Bumping this line means running `playwright install`.
