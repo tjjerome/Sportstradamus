@@ -482,6 +482,21 @@ def test_marker_lands_on_the_worst_months_final_row():
     assert marker.y[0] == pytest.approx(expected_point["Cumulative Profit"])
 
 
+def test_the_units_chart_labels_days_on_a_window_under_a_month(subtests):
+    """The axis ticked by month whatever it held, so a week's chart had no date on it."""
+    day_ms = 24 * 60 * 60 * 1000
+    for days, tick in (
+        (7, (day_ms, "%b %-d")),
+        (30, (7 * day_ms, "%b %-d")),
+        (90, ("M1", "%b '%y")),
+    ):
+        dates = pd.date_range(end="2026-12-30", periods=days).date
+        daily = pd.DataFrame({"_date": dates, "Profit": 1.0, "Cumulative Profit": range(days)})
+        with subtests.test(days=days):
+            axis = cumulative_profit_chart(daily, {}).layout.xaxis
+            assert (axis.dtick, axis.tickformat) == tick
+
+
 def test_rolling_accuracy_reference_line_sits_at_breakeven():
     offers = settled_offers(HISTORY).assign(_date=lambda o: pd.to_datetime(o["Date"]).dt.date)
     breakeven = cohort_summary(offers)["breakeven_rate"]

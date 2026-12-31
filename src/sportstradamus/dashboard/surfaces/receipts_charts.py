@@ -79,10 +79,15 @@ def reliability_diagram(cal_summary: pd.DataFrame) -> go.Figure:
 
 # Cumulative-units chart height (px) — unchanged from receipts.py's prior px.area default.
 _PROFIT_CHART_HEIGHT = 360
+# Its date axis ticks by month once it spans more than _MONTH_TICK_DAYS. A shorter window has
+# no month tick to show, so it ticks by day up to _DAILY_TICK_DAYS and by week past that.
+_MONTH_TICK_DAYS = 31
+_DAILY_TICK_DAYS = 10
+_DAY_MS = 24 * 60 * 60 * 1000
 
 
 def cumulative_profit_chart(daily_profit: pd.DataFrame, wm: dict) -> go.Figure:
-    """Cumulative-units area chart with month/signed-unit axes + a worst-drawdown marker.
+    """Cumulative-units area chart with date/signed-unit axes + a worst-drawdown marker.
 
     ``daily_profit`` is the surface's own per-day ``(_date, Profit, Cumulative Profit)``
     frame. ``wm`` is a ``worst_month()`` result (``{}`` when nothing resolved yet, in
@@ -96,7 +101,12 @@ def cumulative_profit_chart(daily_profit: pd.DataFrame, wm: dict) -> go.Figure:
         y="Cumulative Profit",
         labels={"_date": "Date", "Cumulative Profit": "Units"},
     )
-    fig.update_xaxes(dtick="M1", tickformat="%b '%y")
+    span_days = (daily_profit["_date"].max() - daily_profit["_date"].min()).days
+    if span_days > _MONTH_TICK_DAYS:
+        fig.update_xaxes(dtick="M1", tickformat="%b '%y")
+    else:
+        step_days = 1 if span_days <= _DAILY_TICK_DAYS else 7
+        fig.update_xaxes(dtick=step_days * _DAY_MS, tickformat="%b %-d")
     fig.update_yaxes(tickformat="+d")
     fig.update_layout(height=_PROFIT_CHART_HEIGHT)
 
