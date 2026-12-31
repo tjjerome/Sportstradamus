@@ -285,6 +285,7 @@ def test_write_resolve_meta_includes_ledger_resolved_field(monkeypatch, tmp_path
         n_resolved_slips=1,
         n_cleared_slips=1,
         n_resolved_ledger=5,
+        failed=[],
     )
 
     meta = json.loads((tmp_path / "runtime" / "resolve_meta.json").read_text())

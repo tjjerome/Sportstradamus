@@ -31,6 +31,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ### Fixed
 - A non-200 from Sleeper's lines or games feed fails prophecize's `score Sleeper` stage, as a timeout does; the stage used to pass with an empty Sleeper board.
+- `reflect` says "failed" for a grade or settle stage that failed, in its closing line (once "Parlays: None resolved.") and in a `failed` list in `resolve_meta.json`, which it now writes even when the history grade fails; Lab Diagnostics warns under its timestamp.
 - `fetch fp import-curl` refuses a curl that is not a GET; it used to record a POST and its body, which `run` then sent as a GET.
 - `fetch fp|ctg|savant run --refetch` (and `fetch fp backfill|season --refetch`) keeps the stored snapshot when the reply is empty, and records the reply as `empty`; it used to write the empty table over the rows.
 

@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import streamlit as st
+from streamlit.testing.v1 import AppTest
 
 from sportstradamus.helpers.io import SIM_LEG_KEYS
 from sportstradamus.prediction import persist
@@ -219,3 +220,30 @@ def test_meta_loaders_read_a_missing_file_as_empty_and_fail_on_a_malformed_one(
         path.write_text('{"last_run": ')
         with pytest.raises(json.JSONDecodeError):
             load()
+
+
+def _stats_page_banner():  # an AppTest script body: it runs without this module's imports
+    from sportstradamus.dashboard.data import load_resolved_history_or_stop
+
+    load_resolved_history_or_stop()
+
+
+def test_the_stats_page_banner_says_which_part_of_the_nightly_run_failed(monkeypatch):
+    """A failed grade wrote a fresh timestamp and nothing else, so the page read as up to date."""
+    data_module = importlib.import_module("sportstradamus.dashboard.data")
+    monkeypatch.setattr(data_module, "load_history", lambda: pd.DataFrame({"League": ["NFL"]}))
+    stamp = {"last_run": "2026-12-30 03:10"}
+    nights = [
+        (stamp, []),
+        (stamp | {"failed": []}, []),
+        (
+            stamp | {"failed": ["parlays", "ledger"], "parlays_resolved": None},
+            ["The nightly run failed to resolve: parlays, ledger."],
+        ),
+    ]
+    for meta, warnings in nights:
+        monkeypatch.setattr(data_module, "load_resolve_meta", lambda meta=meta: meta)
+        at = AppTest.from_function(_stats_page_banner, default_timeout=15).run()
+        assert not at.exception
+        assert [w.value for w in at.warning] == warnings
+        assert [c.value for c in at.caption] == [data_module.format_ts(stamp["last_run"])]

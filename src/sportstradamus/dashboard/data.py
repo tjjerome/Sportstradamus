@@ -738,9 +738,9 @@ def load_stat_tooltips() -> dict[str, dict[str, str]]:
 
 
 def load_resolve_meta() -> dict:
-    """Load nightly resolution metadata (last run time, counts).
+    """Load nightly resolution metadata (last run time, counts, what failed).
 
-    Returns a dict with keys: last_run, history_resolved, parlays_resolved.
+    Returns a dict with keys: last_run, history_resolved, parlays_resolved, failed.
     Returns empty dict if file doesn't exist (nightly hasn't run yet).
     """
     meta_path = pkg_resources.files(data) / "runtime" / "resolve_meta.json"
@@ -749,6 +749,16 @@ def load_resolve_meta() -> dict:
             return json.load(f)
     except FileNotFoundError:
         return {}
+
+
+def warn_failed_resolution(meta: dict) -> None:
+    """Warn when the nightly run behind ``meta`` failed a grade or settle stage.
+
+    Its timestamp is fresh all the same, so without this the page reads as up to date. A file
+    an older run wrote has no ``failed`` key.
+    """
+    if meta.get("failed"):
+        st.warning(f"The nightly run failed to resolve: {', '.join(meta['failed'])}.")
 
 
 def sport_filtered(df: pd.DataFrame, sport: str | None = None) -> pd.DataFrame:
@@ -933,6 +943,7 @@ def load_resolved_history_or_stop() -> pd.DataFrame:
     meta = load_resolve_meta()
     if meta.get("last_run"):
         st.caption(format_ts(meta["last_run"]))
+    warn_failed_resolution(meta)
     return history
 
 
