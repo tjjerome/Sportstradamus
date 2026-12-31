@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from sportstradamus.helpers import stages as stages_module
+from sportstradamus.helpers.locks import ARCHIVE_LOCK_FILE, LOCK_DIR_ENV
 from sportstradamus.helpers.stages import DEADLINE_ENV, Stages
 
 
@@ -185,7 +186,7 @@ def fake_box(tmp_path, monkeypatch):
         "PINGS": str(tmp_path / "pings"),
         "GIT_PULL": "0",
         "LOG_DIR": str(tmp_path / "logs"),
-        "LOCK_DIR": str(tmp_path),
+        LOCK_DIR_ENV: str(tmp_path),
         "SPORTSTRADAMUS_DIR": str(tmp_path),
         "HEALTHCHECK_URL_PROPHECIZE": "https://hc.invalid/check",
     }
@@ -235,6 +236,14 @@ def test_the_ping_opens_with_the_verdict_and_the_stage_summary(fake_box):
         assert summary == summary_line
         deadline = int(re.search(r"deadline=(\d+)", log).group(1))
         assert abs(deadline - time.time() - 1200) < 60
+
+
+def test_the_shell_takes_its_locks_in_the_folder_python_takes_its_own(fake_box, tmp_path):
+    """Under two variable names, setting one left the shell and Python locking different files."""
+    fake_box("", 0)
+
+    assert (tmp_path / Path(ARCHIVE_LOCK_FILE).name).exists()
+    assert (tmp_path / "sportstradamus-prophecize.lock").exists()
 
 
 def test_the_ping_blanks_an_api_key_a_failed_request_left_in_the_log(fake_box):

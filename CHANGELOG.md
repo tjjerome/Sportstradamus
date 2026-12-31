@@ -12,6 +12,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - `ship config --model-stats` / `--live-metrics`: a typed path that names no file is refused; under `--branch main` it once read as nothing graduated and demoted every `shipped: main` cell.
 - `bet ledger-commit` on a board over two hours old answers in one line (run `prophecize`) and exits 1; it ended in a traceback.
 - `admin realized-replay --league X` replaces only that league's rows in `realized_replay.parquet`; it left the file holding X alone.
+- `scripts/run_job.sh` takes its lock folder from `SPORTSTRADAMUS_LOCK_DIR`, the name `helpers/locks.py` reads; under its own `LOCK_DIR`, setting either left the shell and Python locking different files.
 
 ## [5.0.0] - 2026-12-28
 
