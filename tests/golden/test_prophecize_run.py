@@ -122,6 +122,18 @@ def test_a_league_is_loaded_and_handed_back_only_when_live(monkeypatch):
 _WRITER_PREFIXES = ("write_", "_write_", "upsert_", "trim_", "prune_", "snapshot_", "capture_")
 
 
+# The fake archive's ``(consensus, reference)`` lines by (league, archive market, date, player):
+# none unless a test files one, and a player with none reads 0.0 as the archive answers.
+_ARCHIVED_LINES: dict[tuple, tuple[float, float]] = {}
+
+
+def _slate_lines(league, market, date, players):
+    return {
+        player: _ARCHIVED_LINES.get((league, market, date, player), (0.0, 0.0))
+        for player in players
+    }
+
+
 # No offers, under the columns ``main`` reads before it checks a platform's frame for rows.
 _EMPTY_SLATE = pd.DataFrame(
     columns=["League", "Market", "Market Level", "Boost", "Boost_Over", "Boost_Under"]
@@ -196,8 +208,7 @@ def _run_board(
         SimpleNamespace(
             default_totals={},
             write=writers.archive_write,
-            get_line=lambda *key: None,
-            get_reference_line=lambda *key: None,
+            get_slate_lines=_slate_lines,
             get_team_market=lambda *key: np.nan,
         ),
     )
@@ -443,14 +454,20 @@ def test_board_stat_is_the_leagues_own_key_and_market_the_boards_name(monkeypatc
     """The board renames a market through its platform's map and ``Stat`` names it the
     way the league does, the gamelog column and archive key its readers look up: an NHL
     ``AST`` row is the ``assists`` stat. ``Market`` stays the board's name, which the
-    correlation slice, pair modifiers and line-movement rows all join on."""
+    correlation slice, pair modifiers and line-movement rows all join on. The board's two
+    archive lines are read under that key, and a row with no key reads none."""
+    filed = ("NHL", "assists", "2026-10-12", "Connor McDavid")
+    monkeypatch.setitem(_ARCHIVED_LINES, filed, (0.5, 1.5))
+
     result, writers = _run_board(monkeypatch, tmp_path, offers=_nhl_assists_slate())
 
     assert result.exit_code == 0
     board = writers.write_current_offers.call_args.args[0].set_index("Platform")
     assert board.loc["Underdog", ["Market", "Stat"]].tolist() == ["AST", "assists"]
+    assert board.loc["Underdog", ["Consensus Line", "Reference Line"]].tolist() == [0.5, 1.5]
     # Sleeper's map holds no "Assists" label: a market with no board name has no key.
     assert board.loc["Sleeper", ["Market", "Stat"]].isna().all()
+    assert board.loc["Sleeper", ["Consensus Line", "Reference Line"]].isna().all()
 
 
 def test_a_team_line_keeps_its_raw_label_on_the_board_and_in_history(monkeypatch, tmp_path):

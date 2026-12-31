@@ -923,6 +923,22 @@ class Archive:
         values, _ = self._observed_lines(league, market, d, [player], at).get(player, ([], None))
         return _consensus_line(values)
 
+    def get_slate_lines(
+        self, league: str, market: str, date: str | datetime.date, players: list[str]
+    ) -> dict[str, tuple[float, float]]:
+        """Each player's :meth:`get_line` and :meth:`get_reference_line`, in one read of the slate.
+
+        Returns:
+            ``(consensus, reference)`` by player, the two methods' own answers.
+        """
+        if _safe_date(date) is None:
+            return dict.fromkeys(players, (0.0, 0.0))
+        quoted = self.get_training_quote_inputs(league, market, date, players)
+        return {
+            player: (_sportsbook_line((row.book, row.line) for row in rows), reference)
+            for player, (rows, reference) in quoted.items()
+        }
+
     def to_pandas(self, league, market):
         """Flatten one league/market into a wide DataFrame.
 

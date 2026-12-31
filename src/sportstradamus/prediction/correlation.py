@@ -498,6 +498,12 @@ def _annotate_correlation_columns(df, game_df, pool, g, market_map):
     """
     C, M, lift = g.C, g.M, g.lift
     in_pool = game_df.index.isin(pool.index)
+    # A (Player, Market) pair can span more than one row (Sleeper alt lines), and
+    # the same pair plays again on a series' next date, which is another game.
+    # Grouped once a game, not masked once a leg: the board holds thousands of rows.
+    board_rows = df.groupby(["Player", "Market", "Date"], sort=False).indices
+    no_rows = np.array([], dtype=np.intp)
+    partners: dict[int, tuple[list[dict], list[dict]]] = {}
     for i, offer in game_df.iterrows():
         # M is 0 on the leg itself, on its player's other legs and on a banned pair.
         indices = in_pool & (C[:, i] > _DISPLAY_CORR_FLOOR) & (M[:, i] > 0)
@@ -506,22 +512,20 @@ def _annotate_correlation_columns(df, game_df, pool, g, market_map):
         corr = corr.sort_values("Corr Mult", ascending=False).groupby("Player").head(1)
         same = corr.loc[corr["Team"] == offer["Team"]]
         other = corr.loc[corr["Team"] != offer["Team"]]
-        # A (Player, Market) pair can span more than one row (Sleeper alt lines), and
-        # the same pair plays again on a series' next date, which is another game.
-        # Every matched row gets the list, assigned as a same-length Series: a bare
-        # list is cast to a 2D array, which mis-shapes on an empty partner list.
-        mask = (
-            (df["Player"] == offer["Player"])
-            & (df["Market"] == offer["Market"])
-            & (df["Date"] == offer["Date"])
-        )
+        rows = board_rows.get((offer["Player"], offer["Market"], offer["Date"]), no_rows)
         for key in ("Game ID", "Game Option ID"):
             if pd.notna(offer.get(key)) and offer[key]:
-                mask &= df[key].eq(offer[key])
-        same_partners = corr_partners(same, market_map)
-        other_partners = corr_partners(other, market_map)
-        df.loc[mask, "Corr Same"] = pd.Series([same_partners] * mask.sum(), index=df.index[mask])
-        df.loc[mask, "Corr Opp"] = pd.Series([other_partners] * mask.sum(), index=df.index[mask])
+                rows = rows[df[key].iloc[rows].eq(offer[key]).to_numpy()]
+        # A later leg of the same rows has the last word, as it did writing them in turn.
+        pair = corr_partners(same, market_map), corr_partners(other, market_map)
+        partners.update(dict.fromkeys(rows.tolist(), pair))
+    # Every matched row gets its list in a same-length Series: a bare list is cast to a 2D
+    # array, which mis-shapes on an empty partner list.
+    matched = df.index[list(partners)]
+    for column, side in (("Corr Same", 0), ("Corr Opp", 1)):
+        df.loc[matched, column] = pd.Series(
+            [pair[side] for pair in partners.values()], index=matched
+        )
 
 
 def _collect_game_corr(game_df, C, M, platform, league, date, game_label, market_map):

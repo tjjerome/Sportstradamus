@@ -572,10 +572,18 @@ def _attach_archive_lines(snapshot_offers: pd.DataFrame) -> pd.DataFrame:
         .fillna({"Market": ""})
         .itertuples(index=False, name=None)
     ]
-    consensus = {key: archive.get_line(*key) for key in set(archive_keys)}
-    reference = {key: line or archive.get_reference_line(*key) for key, line in consensus.items()}
-    snapshot_offers["Consensus Line"] = [consensus[key] or np.nan for key in archive_keys]
-    snapshot_offers["Reference Line"] = [reference[key] or np.nan for key in archive_keys]
+    # One read a slate (a league's market on a date), not one a player: the board holds
+    # thousands of players and a few hundred slates.
+    slates: dict[tuple, set[str]] = {}
+    for *slate, player in set(archive_keys):
+        slates.setdefault(tuple(slate), set()).add(player)
+    lines = {
+        (*slate, player): pair
+        for slate, players in slates.items()
+        for player, pair in archive.get_slate_lines(*slate, sorted(players)).items()
+    }
+    snapshot_offers["Consensus Line"] = [lines[key][0] or np.nan for key in archive_keys]
+    snapshot_offers["Reference Line"] = [lines[key][1] or np.nan for key in archive_keys]
     return snapshot_offers
 
 

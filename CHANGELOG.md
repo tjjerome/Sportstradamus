@@ -10,6 +10,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ### Changed
 - `dashboard/slip_engine.py` is `strategies/slip_engine.py`, and `NFL_REGULAR_SEASON_WEEKS` lives in `helpers.config`: the bettor ledger no longer imports the dashboard and NFL stats no longer import a collector.
+- `prophecize` reads the board's consensus and reference lines in one archive read a slate (`Archive.get_slate_lines`) and matches a game's legs to their board rows once a game; the board is the same, the line read about a sixth of its time and the partner lists under half.
 - `tail-scorecard`, `realized-replay`, `play-replay` and `feature-parity` are commands of a new `sportstradamus report` group; they left `admin`, which keeps archive and data maintenance.
 - One spelling per option. Date windows are `--start` / `--end`: `report play-replay` and the `dashboard_pillars`, `entry_recheck` and `entry_audit` scripts (were `--since` / `--until`), `simulate validate` (was `--from` / `--to`), `report realized-replay --live-start` / `--live-end` (were `--live-since` / `--live-until`). Output paths are `--out`: `admin merge-archives`, `comp_feature_stability`, `optimize_comp_weights` (were `--output`).
 

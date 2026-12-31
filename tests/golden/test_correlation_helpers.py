@@ -176,6 +176,36 @@ def test_find_correlation_builds_one_game_frame_per_game_date(monkeypatch) -> No
         assert {(p["player"], p["line"]) for p in partners} <= lines_on[leg["Date"]]
 
 
+def test_find_correlation_gives_every_rung_of_a_ladder_the_same_partner_lists(monkeypatch) -> None:
+    """A ladder is one player's market at several lines on one date: every rung's row
+    carries the same partners, and a partner list names the ladder by its main rung only."""
+    _stub_corr_sources(monkeypatch, dict.fromkeys(permutations(_WNBA_TOKENS, 2), 0.2))
+    main = _stamped(_wnba_offers())
+    alternate = main[0] | {"Line": main[0]["Line"] + 2.0, "Boost": 1.5 * UNDERDOG_BOOST_BASELINE}
+    offers = [alternate, *main]
+    stats = {
+        "WNBA": _stats_for("WNBA", [o["Player"] for o in offers], "MIN short", "USG_PCT short")
+    }
+
+    offer_df, _ = find_correlation(offers, stats, "Underdog", contest_variant="power")
+
+    ladder = offer_df.loc[offer_df["Player"] == main[0]["Player"]]
+    assert sorted(ladder["Line"]) == [main[0]["Line"], alternate["Line"]]
+    partners_of = {
+        "Corr Same": {"Jackie Young", "Kelsey Plum"},
+        "Corr Opp": {"Sabrina Ionescu", "Breanna Stewart", "Jonquel Jones"},
+    }
+    for column, players in partners_of.items():
+        assert ladder[column].iloc[0] == ladder[column].iloc[1]
+        assert {p["player"] for p in ladder[column].iloc[0]} == players
+    for _, leg in offer_df.iterrows():
+        partners = leg["Corr Same"] + leg["Corr Opp"]
+        assert leg["Player"] not in {p["player"] for p in partners}
+        assert {p["line"] for p in partners if p["player"] == main[0]["Player"]} <= {
+            main[0]["Line"]
+        }
+
+
 def test_find_correlation_warns_of_nothing_and_leaves_the_callers_warnings_on(
     monkeypatch,
 ) -> None:
