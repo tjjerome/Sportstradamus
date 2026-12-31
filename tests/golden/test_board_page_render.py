@@ -251,6 +251,36 @@ def test_a_team_search_lists_its_players_and_its_games_lines_and_layers(monkeypa
 
 
 @pytest.mark.slow
+def test_the_boards_sort_search_and_filters_are_still_set_on_the_way_back(monkeypatch, tmp_path):
+    """Streamlit drops a widget's value when another page opens, whatever its key, so a look
+    at Games cost the Board its sort, its search and every filter chosen."""
+    at = _board(monkeypatch, tmp_path, _MIXED)
+    chosen = {
+        "board_sort": ("segmented_control", "Win %"),
+        "board_search": ("text_input", "NYK"),
+        "board_today": ("toggle", False),
+        "board_alts": ("toggle", True),
+        "board_level": ("segmented_control", "Players"),
+        "board_side": ("segmented_control", "Over"),
+        "board_leagues": ("multiselect", ["NBA"]),
+        "board_markets": ("multiselect", ["Points"]),
+    }
+    for key, (kind, value) in chosen.items():
+        getattr(at, kind)(key=key).set_value(value).run()
+        assert not at.exception
+    chosen = {key: value for key, (_, value) in chosen.items()}
+    rows = _grid_rows(at)["Subject"].tolist()
+    assert rows
+
+    for page in ("games", "board"):
+        at.switch_page(f"surfaces/{page}.py")
+        at.run()
+        assert not at.exception
+    assert {key: at.session_state[key] for key in chosen} == chosen
+    assert _grid_rows(at)["Subject"].tolist() == rows
+
+
+@pytest.mark.slow
 def test_the_board_opens_on_today_and_main_lines_and_tags_an_alt(monkeypatch, tmp_path):
     yesterday = (pd.Timestamp(_TODAY) - pd.Timedelta(days=1)).date().isoformat()
     snapshot = [
