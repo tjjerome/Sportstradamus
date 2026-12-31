@@ -1436,6 +1436,7 @@ def test_a_hover_note_opens_on_a_tap_or_a_tab_too(monkeypatch):
         ".empty-mark:focus::after",
         ".reading:focus::after",
         ".reading span[tabindex]:focus::after",
+        ".receipts-rule:focus::after",
     }
 
 

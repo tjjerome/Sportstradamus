@@ -90,7 +90,7 @@ def _hero_stat(label: str, value: str, *, size: str, color: str = "") -> str:
     font_size = 38 if size == "xl" else 26
     color_style = f"color:{color};" if color else ""
     return (
-        f"<span><div style=\"font-family:'Cinzel',serif;font-size:9px;"
+        f"<span><div style=\"font-family:'Cinzel',serif;font-size:11px;"
         f'letter-spacing:.13em;text-transform:uppercase;color:{GRAY}">{label}</div>'
         f"<div style=\"font-family:'IBM Plex Mono',monospace;font-weight:600;"
         f'line-height:1;font-size:{font_size}px;{color_style}">{value}</div></span>'
@@ -127,7 +127,7 @@ def render_receipts_hero(recommended: dict[str, float], posted: dict[str, float]
         # A hover title never shows on a phone or to a keyboard: the kicker is a tab stop, and
         # theme.APP_CSS prints the title under the one that holds focus.
         f'<div class="receipts-rule" tabindex="0" title="{rule}" '
-        f"style=\"font-family:'Cinzel',serif;font-size:9.5px;"
+        f"style=\"font-family:'Cinzel',serif;font-size:11px;"
         f'letter-spacing:.18em;text-transform:uppercase;color:{GOLD};cursor:help">◈ The '
         f"{_MONO.format(f'{realized.RECOMMENDED_EDGE_MIN:.0%}')}-edge rule (old)</div>"
         f'<div style="display:flex;gap:34px;align-items:flex-end;flex-wrap:wrap;'

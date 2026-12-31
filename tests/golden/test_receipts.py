@@ -40,6 +40,7 @@ from sportstradamus.dashboard.surfaces.receipts_charts import (
     rolling_accuracy_chart,
 )
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE, platform_payout
+from sportstradamus.helpers.frames import concat_rows
 from sportstradamus.history_schema import HISTORY_COLS
 from sportstradamus.nightly import (
     LIVE_GAP_COLUMNS,
@@ -243,6 +244,9 @@ def test_hero_shows_the_reconciled_recommended_cohort(monkeypatch, tmp_path):
     # The rule's wording rides the kicker's hover title; a tab stop lets a tap or a Tab reach it.
     card = next(m.body for m in at.markdown if "-edge rule (old)" in m.body)
     assert '<div class="receipts-rule" tabindex="0" title="Model edge ≥ 5% at the platform' in card
+    # The hero's Cinzel labels hold the 11px floor the theme's do.
+    cinzel = re.findall(r"'Cinzel',serif;font-size:([\d.]+)px", card)
+    assert len(cinzel) == 7 and {float(size) for size in cinzel} == {11.0}
 
     rendered = [
         *(m.body for m in at.markdown),
@@ -288,7 +292,7 @@ def test_settled_game_lines_count_at_their_own_result_and_posted_price(monkeypat
         },
     ]
     rows = pd.DataFrame([shared | game for game in games]).reindex(columns=HISTORY_COLS)
-    at = _receipts_page(monkeypatch, tmp_path, pd.concat([HISTORY, rows], ignore_index=True))
+    at = _receipts_page(monkeypatch, tmp_path, concat_rows([HISTORY, rows], ignore_index=True))
 
     players = window(settled_offers(HISTORY), 90, NOW)
     picks = players[players["Recommended"]]
@@ -403,7 +407,7 @@ def test_edge_captured_reads_hit_model_and_book_on_the_legs_a_book_priced(monkey
     """A recommended leg no book priced has a result and a read but no book rate: counted in
     the first two alone it moved the ratio of the four Over legs a book did price."""
     unpriced = ("U", "NBA", "2026-09-28", "PTS", 20.5, "Over", "Sleeper", 1.75, 0.62, None, 25.0)
-    history = pd.concat(
+    history = concat_rows(
         [HISTORY, pd.DataFrame([unpriced], columns=_COLS[:-1]).assign(**{"Alt Line": False})],
         ignore_index=True,
     ).reindex(columns=HISTORY_COLS)

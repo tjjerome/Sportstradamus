@@ -331,7 +331,8 @@ in place of the AG-Grid, and the constellation touch flow (tap → docked card, 
 card button toggles — selection stays alpha + saturation, §4a grammar unchanged; the touch
 size floor scales stars, never reorders them). A Board card and the offer-detail header lead
 with the player's headshot disc (`assets.headshot_disc`: the cached face, else initials; a line
-has none). Receipts/Lab keep desktop layouts. Desktop
+has none). Receipts/Lab keep desktop layouts, but Simulation health's checks
+table shows Status, Check and Detail alone on a phone. Desktop
 rendering is pixel-unchanged; every mobile difference gates on `is_mobile()` or the media
 block.
 
