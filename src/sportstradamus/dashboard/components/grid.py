@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 import pandas as pd
-from st_aggrid import AgGrid, GridOptionsBuilder, GridUpdateMode, JsCode
+from st_aggrid import AgGrid, GridOptionsBuilder, JsCode
 
 from sportstradamus.dashboard import theme
 from sportstradamus.dashboard.narrative import bet_arrow
@@ -63,8 +63,9 @@ _COUNTDOWN_FORMATTER = JsCode(
 )
 
 # The sparkline cell holds a fixed 78px SVG box (spark_svg's geometry) plus the signed delta.
-# fit_columns_on_grid_load sizes every other column from its header text, which would clip
-# the trace, so this column states its own width and holds it as the flex floor.
+# The grid fits its columns to its width (``autoSizeStrategy``), sharing it out from each
+# header's text, which would clip the trace, so this column states its own width and holds it
+# as the flex floor.
 _SPARK_COL_WIDTH = 140
 # A fitted Board grid otherwise squeezes its first column into one letter per line.
 _BOARD_MIN_WIDTH = 56
@@ -559,7 +560,11 @@ def build_themed_grid_options(
     gb.configure_selection(selection_mode=selection_mode, use_checkbox=False)
     # enableBrowserTooltips renders the header tooltips as native browser titles (reliable;
     # AG Grid's own tooltip component otherwise needs extra wiring and a long show delay).
-    grid_opts = {"rowStyle": {"cursor": "pointer"}, "enableBrowserTooltips": True}
+    grid_opts = {
+        "rowStyle": {"cursor": "pointer"},
+        "enableBrowserTooltips": True,
+        "autoSizeStrategy": {"type": "fitGridWidth"},
+    }
     grid_opts.update(_row_style_options(flag_col, flag_below, rail_col, rail_colors))
     if glow_col is not None:
         grid_opts["rowClassRules"] = {
@@ -666,8 +671,8 @@ def render_themed_grid(
     grid = AgGrid(
         df,
         gridOptions=options,
-        update_mode=GridUpdateMode.SELECTION_CHANGED,
-        fit_columns_on_grid_load=True,
+        # A row click is all the page reads back: a sort or a filter stays in the browser.
+        update_on=["selectionChanged"],
         allow_unsafe_jscode=True,
         custom_css=_OBSIDIAN_CSS,
         height=height,

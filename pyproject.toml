@@ -535,7 +535,4 @@ filterwarnings = [
     # pandas 3 changes what an empty or all-NA frame contributes to a concat. Eight call sites
     # persist frames whose column dtypes ride on today's rule; they move with that upgrade.
     "default:The behavior of DataFrame concatenation with empty or all-NA entries:FutureWarning",
-    # streamlit-aggrid's replacement for update_mode fires on different grid events; the
-    # switch is a dashboard behaviour change, not a rename.
-    "default:GridUpdateMode is deprecated:DeprecationWarning",
 ]

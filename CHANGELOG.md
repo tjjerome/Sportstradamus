@@ -46,6 +46,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ### Changed
 - The four icon-only download buttons (Receipts, the entry replay, Lab Diagnostics, Lab Correlations) say what they export in a text label beside the icon, which a screen reader reads.
+- The themed grids rerun the page on a row click alone (`update_on`), no longer on every sort and filter, and state their own `autoSizeStrategy`; streamlit-aggrid's deprecated `update_mode` and `fit_columns_on_grid_load` are gone.
 
 ## [5.0.0] - 2026-12-28
 

@@ -405,6 +405,15 @@ def test_the_grid_stays_the_same_grid_as_the_clock_moves(monkeypatch, tmp_path):
     assert starts.isna()["C. Unpriced"]
 
 
+def test_the_grid_reruns_the_page_for_a_row_click_alone_and_fits_its_width(monkeypatch, tmp_path):
+    """A sort or a filter in the grid is the browser's own work and reruns nothing; the columns
+    share the grid's width."""
+    at = _board(monkeypatch, tmp_path)
+    drawn = json.loads(_grids(at)[0].proto.json_args)
+    assert drawn["update_on"] == ["selectionChanged"]
+    assert drawn["gridOptions"]["autoSizeStrategy"] == {"type": "fitGridWidth"}
+
+
 def test_a_closed_offer_stays_closed_while_its_row_is_still_selected(monkeypatch, tmp_path):
     """The grid keeps the row selected behind the dialog, for the add button below it; a second
     click on that row opens the offer again."""
