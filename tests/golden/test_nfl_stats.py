@@ -417,6 +417,32 @@ def test_current_season_pbp_skips_the_unpublished_participation_file(monkeypatch
     assert calls == [{"include_participation": False}]
 
 
+def test_a_season_aggregate_download_that_breaks_on_our_side_raises(monkeypatch):
+    """Only a failed download reads as no data: a changed column is not a missing season."""
+    monkeypatch.setattr(nfl_pbp_agg.nflr, "get_current_season", lambda roster=False: 2026)
+    monkeypatch.setattr(nfl_pbp_agg, "_load_fp_te_inputs", lambda year: (None, None))
+
+    def failed_download(*args, **kwargs):
+        raise HTTPError("https://example.invalid", 503, "unavailable", None, None)
+
+    def changed_column(*args, **kwargs):
+        raise KeyError("season")
+
+    def failed_pbp_download(*args, **kwargs):
+        raise NameError("name 'Error' is not defined")
+
+    monkeypatch.setattr(nfl_pbp_agg.nfl, "import_pbp_data", failed_pbp_download)
+    monkeypatch.setattr(nfl_pbp_agg.nfl, "import_ngs_data", failed_download)
+    assert nfl_pbp_agg.compute_pbp_season_aggregates(2025).empty
+
+    for broken in ("import_pbp_data", "import_ngs_data"):
+        monkeypatch.setattr(nfl_pbp_agg.nfl, "import_pbp_data", failed_pbp_download)
+        monkeypatch.setattr(nfl_pbp_agg.nfl, "import_ngs_data", failed_download)
+        monkeypatch.setattr(nfl_pbp_agg.nfl, broken, changed_column)
+        with pytest.raises(KeyError):
+            nfl_pbp_agg.compute_pbp_season_aggregates(2025)
+
+
 # The last finished Sunday and the Thursday before it, dated off today: _update keeps only
 # games already played, and re-reads every stored line once the season is 300 days old.
 SUNDAY = date.today() - timedelta(days=date.today().isoweekday())
