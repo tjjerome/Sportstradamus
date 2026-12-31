@@ -14,6 +14,7 @@ from sportstradamus.analysis import (
     compute_book_brier_skill_score,
     compute_brier_skill_score,
     interval_hits,
+    murphy_decomposition,
 )
 from sportstradamus.helpers import UNDERDOG_BOOST_BASELINE
 from sportstradamus.realized import RECOMMENDED_PAYOUT_MAX
@@ -51,14 +52,14 @@ def test_compute_book_brier_skill_score_matches_reference():
     assert compute_book_brier_skill_score(subset) == pytest.approx(expected, abs=1e-6)
 
 
-def test_compute_book_brier_skill_score_uses_model_fallback_when_model_p_missing():
+def test_a_blank_win_prob_scores_as_missing_never_as_the_model_ev():
+    # Model EV is a payout multiple, not a probability: scoring it would read as skill.
     subset = _seeded_subset(n=100, seed=7)
-    subset = subset.rename(columns={"Win Prob": "Model EV"})
-    hits = (subset["Bet"] == subset["Result"]).astype(int)
-    brier_model = brier_score_loss(hits, subset["Model EV"].clip(0, 1))
-    brier_book = brier_score_loss(hits, subset["Market Prob"].clip(0, 1))
-    expected = 1 - brier_model / brier_book
-    assert compute_book_brier_skill_score(subset) == pytest.approx(expected, abs=1e-6)
+    subset["Model EV"] = subset["Win Prob"]
+    subset["Win Prob"] = np.nan
+    assert math.isnan(compute_book_brier_skill_score(subset))
+    assert math.isnan(compute_brier_skill_score(subset))
+    assert all(math.isnan(value) for value in murphy_decomposition(subset).values())
 
 
 def test_compute_book_brier_skill_score_returns_nan_for_empty_subset():

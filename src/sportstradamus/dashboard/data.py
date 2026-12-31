@@ -811,10 +811,7 @@ def get_filtered_history(
         df["_date"] = pd.to_datetime(df["Date"], errors="coerce").dt.date
         df = df.loc[(df["_date"] >= date_range[0]) & (df["_date"] <= date_range[1])]
     if min_model_p is not None:
-        prob_col = (
-            "Win Prob" if "Win Prob" in df.columns and df["Win Prob"].notna().any() else "Model EV"
-        )
-        df = df.loc[df[prob_col] >= min_model_p]
+        df = df.loc[df["Win Prob"] >= min_model_p]
 
     return df
 

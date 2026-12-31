@@ -37,6 +37,8 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - `reflect` says "failed" for a grade or settle stage that failed, in its closing line (once "Parlays: None resolved.") and in a `failed` list in `resolve_meta.json`, which it now writes even when the history grade fails; Lab Diagnostics warns under its timestamp.
 - `fetch fp import-curl` refuses a curl that is not a GET; it used to record a POST and its body, which `run` then sent as a GET.
 - `fetch fp|ctg|savant run --refetch` (and `fetch fp backfill|season --refetch`) keeps the stored snapshot when the reply is empty, and records the reply as `empty`; it used to write the empty table over the rows.
+### Fixed
+- A blank `Win Prob` scores as missing in the Brier skill scores and the Murphy decomposition; `Model EV` no longer stands in for it.
 
 ## [5.0.0] - 2026-12-28
 

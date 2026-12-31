@@ -351,11 +351,6 @@ def precompute_profit_sim_summary(
     if universe.empty:
         return pd.DataFrame(columns=_PROFIT_SIM_SUMMARY_COLS)
 
-    prob_col = (
-        "Win Prob"
-        if "Win Prob" in universe.columns and universe["Win Prob"].notna().any()
-        else "Model EV"
-    )
     today = today or datetime.today().date()
 
     rows = []
@@ -366,7 +361,7 @@ def precompute_profit_sim_summary(
         for name, params in PROFIT_SIM_STRATEGIES.items():
             sim = simulate_strategy(
                 window,
-                prob_col=prob_col,
+                prob_col="Win Prob",
                 initial_bankroll=PROFIT_SIM_INITIAL_BANKROLL,
                 n_mc=n_mc,
                 **params,
@@ -394,16 +389,11 @@ def compute_brier_skill_score(subset, base_rate=0.5):
     """
     if len(subset) == 0:
         return np.nan
-    prob_col = (
-        "Win Prob"
-        if "Win Prob" in subset.columns and subset["Win Prob"].notna().any()
-        else "Model EV"
-    )
-    subset = subset[subset["Bet"].notna() & subset[prob_col].notna()]
+    subset = subset[subset["Bet"].notna() & subset["Win Prob"].notna()]
     if len(subset) == 0:
         return np.nan
     hits = (subset["Bet"] == subset["Result"]).astype(int)
-    brier = brier_score_loss(hits, subset[prob_col].clip(0, 1))
+    brier = brier_score_loss(hits, subset["Win Prob"].clip(0, 1))
     brier_ref = base_rate * (1 - base_rate)
     if brier_ref == 0:
         return np.nan
@@ -414,8 +404,8 @@ def compute_book_brier_skill_score(subset):
     """Brier Skill Score with the bookmaker as the reference baseline.
 
     Mirrors training-side ``brier_skill_vs_book``: ``1 - brier(model)/brier(book)``.
-    Hits are ``(Bet == Result)``; the model probability column is ``Win Prob`` with
-    a fallback to ``Model EV``; the book probability column is ``Market Prob``. Rows
+    Hits are ``(Bet == Result)``; the model probability column is ``Win Prob``, the
+    book probability column ``Market Prob``. Rows
     with no bet placed or a NaN model/book probability are excluded before scoring.
     Returns NaN if nothing is left to score, ``Market Prob`` is missing or all-NaN,
     or the book's Brier is zero (degenerate baseline).
@@ -424,18 +414,13 @@ def compute_book_brier_skill_score(subset):
         return np.nan
     if "Market Prob" not in subset.columns or subset["Market Prob"].isna().all():
         return np.nan
-    prob_col = (
-        "Win Prob"
-        if "Win Prob" in subset.columns and subset["Win Prob"].notna().any()
-        else "Model EV"
-    )
     subset = subset[
-        subset["Bet"].notna() & subset[prob_col].notna() & subset["Market Prob"].notna()
+        subset["Bet"].notna() & subset["Win Prob"].notna() & subset["Market Prob"].notna()
     ]
     if len(subset) == 0:
         return np.nan
     hits = (subset["Bet"] == subset["Result"]).astype(int)
-    brier_model = brier_score_loss(hits, subset[prob_col].clip(0, 1))
+    brier_model = brier_score_loss(hits, subset["Win Prob"].clip(0, 1))
     brier_book = brier_score_loss(hits, subset["Market Prob"].clip(0, 1))
     if brier_book == 0:
         return np.nan
@@ -448,18 +433,15 @@ def murphy_decomposition(subset):
     Murphy (1973) decomposition:
     BS = Reliability - Resolution + Uncertainty
 
-    Returns dict with keys: Reliability, Resolution, Uncertainty, Brier.
+    Returns dict with keys: Reliability, Resolution, Uncertainty, Brier, each NaN when no
+    row carries a ``Win Prob``.
     """
+    subset = subset[subset["Win Prob"].notna()]
     if len(subset) == 0:
         return {"Reliability": np.nan, "Resolution": np.nan, "Uncertainty": np.nan, "Brier": np.nan}
 
-    prob_col = (
-        "Win Prob"
-        if "Win Prob" in subset.columns and subset["Win Prob"].notna().any()
-        else "Model EV"
-    )
     hits = (subset["Bet"] == subset["Result"]).astype(float)
-    probs = subset[prob_col].clip(0, 1).values
+    probs = subset["Win Prob"].clip(0, 1).values
     bar_o = hits.mean()
 
     bins = np.linspace(0.5, 1.0, 11)
