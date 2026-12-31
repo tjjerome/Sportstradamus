@@ -130,6 +130,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 
 ### Changed
 - Tooling and plain libraries move to their current releases (pytest 9.2, pytest-xdist 3.9, mypy 2.5, playwright 1.66.1, pyyaml 6.0.5, idna 3.22, urllib3 2.8.1, matplotlib 3.11.2, altair 6.4, optuna-dashboard 0.21, nba-api 1.12, click 8.5); playwright's hand tools need `poetry run playwright install chromium` once.
+- Streamlit 1.69: no call the dashboard makes changed; its built-in status-box, code and sidebar colours and the divider's spacing are new defaults.
 
 ## [5.0.0] - 2026-12-28
 
