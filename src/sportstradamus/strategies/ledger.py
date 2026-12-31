@@ -152,8 +152,8 @@ def commit_slot(run_slot: str) -> None:
 
 @click.command(
     "ledger-commit",
-    help="Commit the latest board to the forward paper ledger. prophecize and confer run this "
-    "themselves when a slot is due.",
+    help="Commit the latest board to the forward paper ledger. The prophecize and confer jobs "
+    "run this themselves when a slot is due.",
 )
 @click.option(
     "--run-slot",
