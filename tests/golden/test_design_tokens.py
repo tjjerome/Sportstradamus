@@ -88,6 +88,13 @@ def test_config_toml_carries_fixed_identity() -> None:
         assert _BANNED_FONT.search(t[key]) is None, f"{key} uses an overused font"
 
 
+def test_the_toolbar_is_the_viewers() -> None:
+    """Streamlit's developer toolbar put a "Deploy" button on every page of a dashboard that
+    deploys by a git push."""
+    with _CONFIG.open("rb") as fh:
+        assert tomllib.load(fh)["client"]["toolbarMode"] == "viewer"
+
+
 def test_diverging_ramp_mirrors_config() -> None:
     """theme.DIVERGING_COLORS is the non-Streamlit mirror of config.toml chartDivergingColors.
 

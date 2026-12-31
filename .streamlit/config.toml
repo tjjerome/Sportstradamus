@@ -66,3 +66,9 @@ postScriptGC = false
 # constellation figure: repetitive JSON that permessage-deflate shrinks several-fold for a
 # little server CPU.
 enableWebsocketCompression = true
+
+[client]
+# Streamlit's default shows its developer options (Deploy, rerun, clear cache) to anyone on
+# localhost. The dashboard deploys by a git push, so every reader gets the viewer's toolbar:
+# the options menu keeps print and screen recording.
+toolbarMode = "viewer"
