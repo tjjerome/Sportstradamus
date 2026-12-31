@@ -124,7 +124,10 @@ def render_receipts_hero(recommended: dict[str, float], posted: dict[str, float]
     st.markdown(
         f'<div style="position:relative;overflow:hidden;border:1px solid {BORDER};'
         f'border-radius:4px;padding:18px 20px;background:{_HERO_BG}">'
-        f'<div title="{rule}" style="font-family:\'Cinzel\',serif;font-size:9.5px;'
+        # A hover title never shows on a phone or to a keyboard: the kicker is a tab stop, and
+        # theme.APP_CSS prints the title under the one that holds focus.
+        f'<div class="receipts-rule" tabindex="0" title="{rule}" '
+        f"style=\"font-family:'Cinzel',serif;font-size:9.5px;"
         f'letter-spacing:.18em;text-transform:uppercase;color:{GOLD};cursor:help">◈ The '
         f"{_MONO.format(f'{realized.RECOMMENDED_EDGE_MIN:.0%}')}-edge rule (old)</div>"
         f'<div style="display:flex;gap:34px;align-items:flex-end;flex-wrap:wrap;'

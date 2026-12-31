@@ -64,6 +64,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - Lab Diagnostics' Skill bars keep a red or blue step at zero skill; the ramp's cream middle read as a missing value.
 - Receipts' running-units chart labels days on a window of a month or less (each day up to ten, then each week); it ticked by month alone, so a one-week window showed no date.
 - The worst-month label on Receipts' running-units chart is set in `theme.RED_TEXT`, the red that clears AA at small sizes; its dot stays `RED`.
+- The Receipts hero's rule kicker is a tab stop, so a tap or a Tab reaches the rule's wording its hover title held; the Lab's section notes and what its charts leave out get the same route through the shared section heading.
 - The four icon-only download buttons (Receipts, the entry replay, Lab Diagnostics, Lab Correlations) say what they export in a text label beside the icon, which a screen reader reads.
 - The themed grids rerun the page on a row click alone (`update_on`), no longer on every sort and filter, and state their own `autoSizeStrategy`; streamlit-aggrid's deprecated `update_mode` and `fit_columns_on_grid_load` are gone.
 - A slip's bankroll and stake are `Decimal` from the bankroll widget to the saved file: `user_slips.parquet` and `user_slips_settled.parquet` hold them as `decimal128(12, 2)`. A file with float columns reads as the same amounts and is converted by the next save, delete or nightly archive.

@@ -240,6 +240,9 @@ def test_hero_shows_the_reconciled_recommended_cohort(monkeypatch, tmp_path):
     assert f"{recommended['units']:+,.0f}u · {recommended['n']:,} legs" in hero
     assert f"{recommended['roi']:+.1%}" in hero
     assert f"All posted sides in the window: {posted['n']:,} legs" in hero
+    # The rule's wording rides the kicker's hover title; a tab stop lets a tap or a Tab reach it.
+    card = next(m.body for m in at.markdown if "-edge rule (old)" in m.body)
+    assert '<div class="receipts-rule" tabindex="0" title="Model edge ≥ 5% at the platform' in card
 
     rendered = [
         *(m.body for m in at.markdown),
