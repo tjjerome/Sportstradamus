@@ -92,7 +92,7 @@ def _receipts_switches():  # an AppTest script body: it runs without this module
     from sportstradamus.dashboard.components.by_side import render_by_side
     from sportstradamus.dashboard.components.game_replay import render_game_replay
 
-    render_by_side(st.session_state["split"])
+    render_by_side(st.session_state["split"], st.session_state["split"])
     render_game_replay()
 
 

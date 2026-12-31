@@ -376,10 +376,29 @@ def test_cohort_figures_carry_explicit_signs():
 
 
 def test_edge_captured_is_the_realized_share_of_the_claimed_edge():
-    grid = by_side_grid(by_split(settled_offers(HISTORY)), "cell")
+    stats = by_split(settled_offers(HISTORY))
+    grid = by_side_grid(stats, stats, "cell")
     row = grid[(grid["Cell"] == "NBA/REB") & (grid["Side"] == "Under")].iloc[0]
     # B alone hit on a 0.64 read over a 0.52 book: (1 - 0.52) / (0.64 - 0.52).
     assert row["Edge captured"] == pytest.approx(4.0)
+
+
+def test_edge_captured_reads_hit_model_and_book_on_the_legs_a_book_priced(monkeypatch, tmp_path):
+    """A recommended leg no book priced has a result and a read but no book rate: counted in
+    the first two alone it moved the ratio of the four Over legs a book did price."""
+    unpriced = ("U", "NBA", "2026-09-28", "PTS", 20.5, "Over", "Sleeper", 1.75, 0.62, None, 25.0)
+    history = pd.concat(
+        [HISTORY, pd.DataFrame([unpriced], columns=_COLS[:-1]).assign(**{"Alt Line": False})],
+        ignore_index=True,
+    ).reindex(columns=HISTORY_COLS)
+    over = _by_side_grid_rows(_receipts_page(monkeypatch, tmp_path, history)).iloc[0]
+    assert (over["Side"], over["Bets"]) == ("Over", 5)
+    # Every leg counts in the columns beside it: I and U hit, two of five.
+    assert over["Hit%"] == pytest.approx(40.0)
+    assert over["Book%"] == pytest.approx(57.5)
+    # I alone hit of the four priced; reads 0.62, 0.62, 0.61, 0.72 over books 0.55, 0.55,
+    # 0.60, 0.60.
+    assert over["Edge captured"] == pytest.approx((0.25 - 0.575) / (0.6425 - 0.575))
 
 
 def _recommended_stats(history: pd.DataFrame = HISTORY) -> pd.DataFrame:
@@ -388,7 +407,7 @@ def _recommended_stats(history: pd.DataFrame = HISTORY) -> pd.DataFrame:
 
 
 def test_grid_sorts_keys_ascending_then_over_before_under():
-    out = by_side_grid(_recommended_stats(), "league")
+    out = by_side_grid(_recommended_stats(), _recommended_stats(), "league")
     assert list(zip(out["League"], out["Side"], strict=True)) == [
         ("NBA", "Over"),
         ("NBA", "Under"),
@@ -398,7 +417,7 @@ def test_grid_sorts_keys_ascending_then_over_before_under():
 
 
 def test_grid_scales_rates_to_percentage_points():
-    row = by_side_grid(_recommended_stats(), "side").iloc[0]
+    row = by_side_grid(_recommended_stats(), _recommended_stats(), "side").iloc[0]
     # The five Over legs: I and K hit; reads 0.62, 0.62, 0.61, 0.72, 0.72 over books
     # 0.55, 0.55, 0.60, 0.60, 0.60; the two Underdog legs pay the per-pick baseline and the
     # Sleeper legs 1.75, 1.5, 1.5.

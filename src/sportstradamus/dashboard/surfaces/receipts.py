@@ -184,7 +184,10 @@ with history_sections:
     )
 
     section("By side", hint="Realized by side at platform payouts")
-    render_by_side(realized.by_split(recommended))
+    render_by_side(
+        realized.by_split(recommended),
+        realized.by_split(recommended.dropna(subset=["Market Prob"])),
+    )
 
 trend_col, cal_col = st.columns(2)
 

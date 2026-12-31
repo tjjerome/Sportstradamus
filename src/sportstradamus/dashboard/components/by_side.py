@@ -1,8 +1,8 @@
 """Realized-by-side panel: the model's recommended Over and Under legs at the platforms' payouts.
 
 Folded into the Receipts surface (``surfaces/receipts.py``) under the skeptic checks. The page
-hands it ``realized.by_split`` of its window's recommended legs, so the sport switch, the
-sidebar filters and the page window all reach it. It shows a headline Over / Under ROI pair
+hands it ``realized.by_split`` of its window's recommended legs, and of those a book priced,
+so the sport switch, the sidebar filters and the page window all reach it. It shows a headline Over / Under ROI pair
 and a themed grid under one split. ``by_side_grid`` is the pure shaping step;
 ``render_by_side`` draws the split control and the grid.
 """
@@ -35,22 +35,29 @@ _EDGE_CAPTURED_HELP = (
 )
 
 
-def by_side_grid(stats: pd.DataFrame, split: str) -> pd.DataFrame:
+def by_side_grid(stats: pd.DataFrame, priced: pd.DataFrame, split: str) -> pd.DataFrame:
     """``stats`` (a ``realized.by_split`` result) under ``split``, shaped for the themed grid.
 
     One row per (key, side), keys ascending and Over before Under. The first column is the
     split's label and holds the ``key``; ``Hit%`` / ``Breakeven%`` / ``Model%`` / ``Book%``
     / ``ROI`` are the fractions in percentage points. ``Edge captured`` is ``(hit_rate -
-    book_rate) / (pred_rate - book_rate)``, NaN (a blank cell) where the model claims less
-    than ``_EDGE_CLAIM_MIN`` over the book. Empty in, empty out with the same columns.
+    book_rate) / (pred_rate - book_rate)`` read from ``priced``, ``by_split`` of the same legs
+    less those no book priced, so all three rates are of one set of legs. It is NaN (a blank
+    cell) where no leg has a book price or the model claims less than ``_EDGE_CLAIM_MIN`` over
+    the book. Empty in, empty out with the same columns.
     """
-    rows = stats[stats["split"] == split]
+    rows = stats[stats["split"] == split].merge(
+        priced[["split", "key", "side", "hit_rate", "pred_rate"]],
+        on=["split", "key", "side"],
+        how="left",
+        suffixes=("", "_priced"),
+    )
     rows = (
         rows.assign(side=pd.Categorical(rows["side"], _SIDE_ORDER))
         .sort_values(["key", "side"])
         .reset_index(drop=True)
     )
-    claimed = rows["pred_rate"] - rows["book_rate"]
+    claimed = rows["pred_rate_priced"] - rows["book_rate"]
     return pd.DataFrame(
         {
             _SPLIT_LABELS[split]: rows["key"],
@@ -61,7 +68,7 @@ def by_side_grid(stats: pd.DataFrame, split: str) -> pd.DataFrame:
             "Breakeven%": rows["breakeven_rate"] * 100,
             "Model%": rows["pred_rate"] * 100,
             "Book%": rows["book_rate"] * 100,
-            "Edge captured": ((rows["hit_rate"] - rows["book_rate"]) / claimed).where(
+            "Edge captured": ((rows["hit_rate_priced"] - rows["book_rate"]) / claimed).where(
                 claimed.abs() >= _EDGE_CLAIM_MIN
             ),
             "Units": rows["units"].round(1),
@@ -70,8 +77,11 @@ def by_side_grid(stats: pd.DataFrame, split: str) -> pd.DataFrame:
     )
 
 
-def render_by_side(stats: pd.DataFrame) -> None:
-    """Split control, the headline Over / Under ROI pair and the themed grid over ``stats``."""
+def render_by_side(stats: pd.DataFrame, priced: pd.DataFrame) -> None:
+    """Split control, the headline Over / Under ROI pair and the themed grid over ``stats``.
+
+    ``priced`` is :func:`by_side_grid`'s.
+    """
     if stats.empty:
         empty_mark("No recommended legs settled in this window")
         return
@@ -102,7 +112,7 @@ def render_by_side(stats: pd.DataFrame) -> None:
     )
 
     render_themed_grid(
-        by_side_grid(stats, split),
+        by_side_grid(stats, priced, split),
         numeric_cols=[
             "Bets",
             "Hit%",
