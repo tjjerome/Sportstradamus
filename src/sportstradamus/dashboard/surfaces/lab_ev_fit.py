@@ -68,6 +68,12 @@ for _size in POWER_ENTRY_SIZES:
         f"power{_size}_roi_lo": (f"Power {_size} lo", "95% low bound.", False),
         f"power{_size}_roi_hi": (f"Power {_size} hi", "95% high bound.", False),
     }
+# The record's least-read columns: the dates its legs span and every bound.
+_RECORD_FOLDED = [
+    "first_date",
+    "last_date",
+    *(col for col in _RECORD_COLS if col.endswith(("_lo", "_hi"))),
+]
 
 
 def _show(frame: pd.DataFrame, labels: dict) -> None:
@@ -86,6 +92,18 @@ def _show(frame: pd.DataFrame, labels: dict) -> None:
             else st.column_config.Column(help=hint)
         )
     st.dataframe(shown, hide_index=True, width="stretch", column_config=config)
+
+
+def _show_folded(
+    frame: pd.DataFrame, labels: dict, keys: list[str], folded: list[str], name: str
+) -> None:
+    """Draw ``frame`` less its ``folded`` columns, then those beside ``keys`` in expander ``name``.
+
+    Every column at once ran a table off its right edge with no sign that it scrolled.
+    """
+    _show(frame.drop(columns=folded), labels)
+    with st.expander(name):
+        _show(frame[[*keys, *folded]], labels)
 
 
 page_hero("EV FIT")
@@ -107,7 +125,13 @@ else:
     for term, name in _TERMS.items():
         labels |= {term: (name, None, False), f"se_{term}": (f"{name} SE", None, False)}
     # A table fitted before levels and the simulation's weight shows those columns blank.
-    _show(fit.reindex(columns=list(labels)), labels)
+    _show_folded(
+        fit.reindex(columns=list(labels)),
+        labels,
+        ["league", "kind", "book_class", "level"],
+        [f"se_{term}" for term in _TERMS],
+        "Standard errors",
+    )
 
 section(
     "Play record",
@@ -118,4 +142,6 @@ record = sport_filtered(load_play_record())
 if record.empty:
     empty_mark("No play record yet: the nightly job writes it.")
 else:
-    _show(record, _RECORD_COLS)
+    _show_folded(
+        record, _RECORD_COLS, ["play", "league", "kind"], _RECORD_FOLDED, "Dates and bounds"
+    )

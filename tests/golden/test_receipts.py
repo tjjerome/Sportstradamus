@@ -848,6 +848,11 @@ def test_receipts_separates_paper_results_from_partial_replay(monkeypatch, tmp_p
     ]
     assert at.selectbox(key="entry_evidence").value == "Partial history"
     assert at.dataframe[0].value["Graded ROI"].iloc[0] == 0.5
+    # The entry mix sits a fold below the table: beside the rest it ran off the right edge.
+    mix = ["Flex", "Sleeper", "Estimated payouts"]
+    assert not set(mix) & set(at.dataframe[0].value.columns)
+    assert at.expander[0].label == "Flex, Sleeper and estimated payouts"
+    assert at.expander[0].dataframe[0].value.columns.tolist() == mix
     at.selectbox(key="entry_evidence").select("Forward paper").run()
     assert not at.exception
     assert at.dataframe[0].value["Graded ROI"].iloc[0] == -1

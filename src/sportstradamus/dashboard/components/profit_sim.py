@@ -275,6 +275,7 @@ _STRATEGIES = {
     "value": "EV focused",
     "strongest": "Strongest available",
 }
+_ENTRY_MIX = {"flex": "Flex", "sleeper": "Sleeper", "estimated": "Estimated payouts"}
 
 
 def render_entry_results(results: pd.DataFrame) -> None:
@@ -316,9 +317,6 @@ def render_entry_results(results: pd.DataFrame) -> None:
         "three": "3 per day",
         "profitable": "Profitable days",
         "drawdown": "Drawdown (u)",
-        "flex": "Flex",
-        "sleeper": "Sleeper",
-        "estimated": "Estimated payouts",
     }
     formats = {key: "{:.1f}" for key in names if key != "interval"}
     formats.update(dict.fromkeys(["expected", "roi"], "{:+.1%}"))
@@ -329,6 +327,12 @@ def render_entry_results(results: pd.DataFrame) -> None:
         .style.format({names[k]: v for k, v in formats.items()}, na_rep="—"),
         width="stretch",
     )
+    # The entry mix is the table's least-read part; beside the rest it ran off the right edge.
+    with st.expander("Flex, Sleeper and estimated payouts"):
+        st.dataframe(
+            table[list(_ENTRY_MIX)].rename(columns=_ENTRY_MIX).style.format("{:.1f}", na_rep="—"),
+            width="stretch",
+        )
     with st.expander("Cumulative"):
         daily = (
             selected.groupby(["day", "strategy"])

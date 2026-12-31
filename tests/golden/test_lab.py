@@ -27,6 +27,7 @@ from sportstradamus.dashboard.surfaces.lab_correlations_charts import (
 )
 from sportstradamus.dashboard.surfaces.lab_diagnostics_charts import bias_bar, coverage_bar
 from sportstradamus.dashboard.surfaces.lab_training_charts import lifecycle_funnel
+from sportstradamus.plays import PLAY_RECORD_COLS
 
 _LAB_CORRELATIONS_SRC = Path(
     "src/sportstradamus/dashboard/surfaces/lab_correlations.py"
@@ -327,8 +328,11 @@ _FIT = [
 
 
 _RECORD = [
-    {"play": "model_edge", "league": "NHL", "kind": "underdog_even", "n": 900, "roi": -0.081},
-    {"play": "ev_pick", "league": "NHL", "kind": "underdog_even", "n": 269, "roi": 0.027},
+    dict.fromkeys(PLAY_RECORD_COLS, np.nan) | row
+    for row in (
+        {"play": "model_edge", "league": "NHL", "kind": "underdog_even", "n": 900, "roi": -0.081},
+        {"play": "ev_pick", "league": "NHL", "kind": "underdog_even", "n": 269, "roi": 0.027},
+    )
 ]
 
 
@@ -350,29 +354,51 @@ def _lab(monkeypatch, tmp_path, *, fit: list[dict], record: list[dict]) -> AppTe
     return at
 
 
-def test_lab_shows_each_weight_beside_its_standard_error_and_the_whole_record(
+def test_lab_shows_each_weight_its_standard_error_a_fold_below_and_the_whole_record(
     monkeypatch, tmp_path
 ):
+    """Beside one another the weights and their standard errors, and the record and its bounds,
+    ran each table off its right edge with no sign that it scrolled."""
     fit = [_FIT[0] | {"level": "game", "w_sim": 0.12, "se_w_sim": 0.04}]
     at = _lab(monkeypatch, tmp_path, fit=fit, record=_RECORD)
-    weights, record = (frame.value for frame in at.dataframe)
-    assert weights.columns.tolist() == [
+    weights, errors, record, bounds = (frame.value for frame in at.dataframe)
+    cell = ["League", "Pick kind", "Class", "Level"]
+    terms = ["App price", "Books", "Model", "Book stand-in", "Simulation"]
+    assert weights.columns.tolist() == [*cell, "Legs", *terms]
+    assert errors.columns.tolist() == [*cell, *(f"{term} SE" for term in terms)]
+    assert [fold.label for fold in at.expander] == ["Standard errors", "Dates and bounds"]
+    assert weights.loc[0, ["Level", "Books", "Simulation"]].tolist() == ["game", 0.31, 0.12]
+    assert errors.loc[0, ["Level", "Books SE", "Simulation SE"]].tolist() == ["game", 0.05, 0.04]
+    assert record[["Play", "Legs"]].values.tolist() == [["model_edge", 900], ["ev_pick", 269]]
+    assert record.columns.tolist() == [
+        "Play",
         "League",
         "Pick kind",
-        "Class",
-        "Level",
         "Legs",
-        "App price",
-        "App price SE",
-        "Books",
-        "Books SE",
-        "Model",
-        "Model SE",
-        "Book stand-in",
-        "Book stand-in SE",
-        "Simulation",
-        "Simulation SE",
+        "Dates",
+        "Claim",
+        "Hit",
+        "Break-even",
+        "Excess",
+        "ROI",
+        "Power 2 ROI",
+        "Power 3 ROI",
+        "Power 4 ROI",
     ]
-    assert weights.loc[0, ["Level", "Books", "Books SE"]].tolist() == ["game", 0.31, 0.05]
-    assert weights.loc[0, ["Simulation", "Simulation SE"]].tolist() == [0.12, 0.04]
-    assert record[["Play", "Legs"]].values.tolist() == [["model_edge", 900], ["ev_pick", 269]]
+    assert bounds.columns.tolist() == [
+        "Play",
+        "League",
+        "Pick kind",
+        "From",
+        "To",
+        "Excess lo",
+        "Excess hi",
+        "ROI lo",
+        "ROI hi",
+        "Power 2 lo",
+        "Power 2 hi",
+        "Power 3 lo",
+        "Power 3 hi",
+        "Power 4 lo",
+        "Power 4 hi",
+    ]
