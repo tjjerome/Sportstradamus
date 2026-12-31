@@ -442,6 +442,10 @@ input[data-testid="stNumberInputField"]{font-family:'IBM Plex Mono',monospace}
    iframe; st.dataframe is the one that needs a solid fill (DESIGN §3 "never behind dense
    tables or stat grids"). */
 [data-testid="stDataFrame"]{background:#12151C}
+/* The Games forecast panel (game_lines, keyed game_forecast_*) is a stat grid too: scores,
+   win chances, a total and a spread. It sits on the open page, so it takes the page's own
+   ground and the dust and twinkles stop at its border. */
+[class*="st-key-game_forecast"]{background:#0E1117}
 /* app.py injects this via st.markdown(unsafe_allow_html=True) -- its DOMPurify allows
    <style>/<script> (ADD_TAGS) but still strips <svg> outright, so the original
    SVG-based starfield rendered an empty .starfield with zero children. (st.html is

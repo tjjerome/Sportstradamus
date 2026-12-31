@@ -124,7 +124,8 @@ Altair / Vega-Lite inherit these automatically.
   is stock or commissioned only — no AI-generated images; the owner clears the license before a
   file lands (nothing in code checks it).
   The ambient **starfield** layer (`theme.APP_CSS`, wide layout) obeys these rules: static dust and
-  nebula washes stay ≤ 20% alpha and are occluded behind grids, dataframes, dialogs, and the sidebar.
+  nebula washes stay ≤ 20% alpha and are occluded behind grids, dataframes, the Games forecast
+  panel, dialogs, and the sidebar.
   One sanctioned exception: the animated twinkle accents (`.tw`) may exceed the 0.20 static ceiling,
   capped at **0.70 peak** alpha and **≤ 12 instances**; static ambient layers remain ≤ 0.20.
 - **Tables**: `streamlit-aggrid` (already a dependency), themed to these tokens, for the main stat

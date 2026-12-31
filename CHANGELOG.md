@@ -47,6 +47,7 @@ versions follow [SemVer](https://semver.org/). Detail lives in git history.
 - A leg no sportsbook prices has no consensus edge: it is out of the strategy backtest's pool, where it passed as a coin flip at any payout over 2, and its Cons Edge cell on the Board reads a dash.
 - The astrolabe's Lift and Edge legend dots take the color of the arc and the bead they key, red below zero; Lift was always gold and Edge always green.
 - The astrolabe's sparkles peak at 0.7 opacity, DESIGN.md's cap for a twinkle; they reached 0.8.
+- The starfield no longer shows behind the Games forecast panel's scores and chances: the panel takes the page's ground, as a table does (DESIGN.md §3, never behind a stat grid).
 
 ### Changed
 - The four icon-only download buttons (Receipts, the entry replay, Lab Diagnostics, Lab Correlations) say what they export in a text label beside the icon, which a screen reader reads.
